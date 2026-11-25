@@ -456,11 +456,11 @@ void doc_look(Doc& d) {
                     std::to_string(std::llround(bgAngle * 10.0));
     }
   }
-  const math::double4 upNow = s.camera->getProjectionMatrix() *
-                              s.camera->getViewMatrix() *
-                              math::double4{0, 1, 0, 1};
-  const float curHigh =
-      std::fabs(upNow.y) > 1e-6 ? (float)(2.0 * upNow.w / upNow.y) : 2.f;
+  // `d.camera.rig` already places the 2D screen plane at -kStageBack and scales
+  // it for the active camera's FOV / orthographic distance, so the viewport
+  // height in rig-local units is always constant regardless of camera motion.
+  constexpr float kRigBackdropHigh =
+      (float)(2.0 * kStageBack * (12.0 / 45.0) * 1.002);
   if (backdropKey != d.look.backdropIs) {
     if (d.look.backdrop)
       canvas_off(s, d.look.backdrop), d.look.backdrop = nullptr;
@@ -512,8 +512,8 @@ void doc_look(Doc& d) {
         }
       }
       if ((d.look.backdrop =
-               flat(s, "rect", (float)s.w / (float)s.h, mat4f{}, curHigh,
-                    baseColor, "opaque", float4{0.f}, fx))) {
+               flat(s, "rect", (float)s.w / (float)s.h, mat4f{},
+                    kRigBackdropHigh, baseColor, "opaque", float4{0.f}, fx))) {
         auto& faces = s.engine->getRenderableManager();
         for (const Stage::Renderable& made : s.renderables)
           if (made.of == d.look.backdrop->sheet)
@@ -521,16 +521,14 @@ void doc_look(Doc& d) {
                 faces.setChannel(faces.getInstance(made.thing), 0);
         d.look.backdrop->look->setDepthWrite(false),
             d.look.backdrop->look->setDepthCulling(false);
-        d.look.backdropHigh = curHigh;
+        d.look.backdropHigh = kRigBackdropHigh;
       }
     }
     d.look.backdropIs = backdropKey;
   }
   if (d.look.backdrop) {
-    const float k =
-        d.look.backdropHigh > 1e-5f ? curHigh / d.look.backdropHigh : 1.f;
     move(s, d.look.backdrop->sheet, [&](int, const mat4f&) {
-      return mat4f(d.camera.rig) * mat4f::scaling(float3{k, k, 1.f});
+      return mat4f(d.camera.rig);
     });
   }
 }
