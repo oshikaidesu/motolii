@@ -103,9 +103,12 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
         : renameRequested.value++,
     'thing.solo': () {
       // Live 42.15 and 42.19 S: solo the selected tracks.
-      final t = ws.selected;
-      if (t == null || !projectOpen(ws)) return;
-      ws.after(setLayerSwitch(ws, t, 'solo', ws.layer?.solo != true));
+      final ids = <int>{...ws.many, ?ws.selected};
+      if (ids.isEmpty || !projectOpen(ws)) return;
+      final next = ws.layer?.solo != true;
+      for (final t in ids) {
+        ws.after(setLayerSwitch(ws, t, 'solo', next));
+      }
     },
     'thing.isolate': () {
       if (!projectOpen(ws)) return;

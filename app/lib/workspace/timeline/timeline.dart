@@ -220,11 +220,23 @@ class _TimelinePaneState extends State<TimelinePane>
   void _tickNow(Duration e) {
     final ws = workspace!;
     // The engine keeps the clock. The playhead shows the time of the last frame it drew.
-    _lastFrame = (timeline_service.clockSeconds(ws) * WorkspaceController.fps)
-        .round()
-        .clamp(0, WorkspaceController.duration);
+    final nowSec = timeline_service.clockSeconds(ws);
+    _lastFrame = (nowSec * WorkspaceController.fps).round().clamp(
+      0,
+      WorkspaceController.duration,
+    );
     ws.frame = _lastFrame;
     _follow(_lastFrame);
+    if (!timeline_service.isLooping(ws)) {
+      final (_, wTo) = ws.work;
+      final endFrame = (wTo * WorkspaceController.fps).round().clamp(
+        0,
+        WorkspaceController.duration,
+      );
+      if (_lastFrame >= endFrame) {
+        ws.playing = false;
+      }
+    }
   }
 
   void _toggle() {
