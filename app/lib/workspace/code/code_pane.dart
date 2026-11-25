@@ -184,7 +184,7 @@ class _CodePaneState extends State<CodePane> {
           packCells.firstOrNull?.path ??
           src;
     }();
-    final lists = ws.viewOf('code.functions', true);
+    final lists = ws.viewOf('code.functions', false);
     void add() {
       setState(() => _why = '');
       emptyPut(
