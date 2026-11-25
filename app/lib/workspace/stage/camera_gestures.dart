@@ -14,7 +14,7 @@ import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-/// Creates and selects a camera layer immediately when none exists yet.
+/// Creates and selects a camera layer immediately when none exists yet, then returns to Select.
 void ensureCameraLayer(WorkspaceController ws) {
   if (!stageConnected(ws) || ws.hasCamera) return;
   stageBeginUndoStep(ws);
@@ -25,7 +25,9 @@ void ensureCameraLayer(WorkspaceController ws) {
     (t) => made = t,
   );
   ws.after(stageEndUndoStep(ws), (done, _) {
-    if (done && made > 0) ws.select(made);
+    if (!done || made <= 0) return;
+    ws.select(made);
+    ws.setView('stage.tool', 0);
   });
 }
 
