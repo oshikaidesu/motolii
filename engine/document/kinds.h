@@ -382,10 +382,14 @@ inline const DocValue doc_values[] = {
     {"room", "stage environment", 0, 0, false,
      "small_studio studio_small_02_2k lightroom venetian_crossroads_2k "
      "graffiti_shelter_2k parking_garage_2k pillars_2k"},
+    {"hdr_file", "stage environment", 0, 0, false, ""},
     {"environment", "stage environment", 0, 10, true, nullptr},
     {"environment_rotate", "stage environment", -1e6, 1e6, true, nullptr},
+    {"behind", "stage environment", 0, 0, false, "colour image hdr"},
     {"background", "stage environment", 0, 0, false, ""},
-    {"behind", "stage environment", 0, 0, false, "colour room"}};
+    {"background_gradient", "stage environment", 0, 0, false, "linear radial"},
+    {"background_angle", "stage environment", -1e6, 1e6, true, nullptr},
+    {"background_media", "stage environment", 0, 0, false, ""}};
 
 }  // namespace motolii
 

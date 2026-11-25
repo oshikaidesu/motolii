@@ -155,7 +155,9 @@ inline const DocCard doc_cards[] = {
      "intensity falloff cone shadows shadow_softness contact_shadows "
      "light_group sun_size sun_halo",
      "kind", "light"},
-    {"Room", "room environment environment_rotate behind background"},
+    {"Room",
+     "room hdr_file environment environment_rotate behind background "
+     "background_gradient background_angle background_media"},
     // A behaviour written as a file: its own parameters come under it, as a
     // script's do.
     {"Relation", "strength", "file", "relate"},

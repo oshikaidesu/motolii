@@ -50,8 +50,17 @@ class FileFooter extends StatelessWidget {
     final shape = c.ws.selected,
         fileKind = media.kindOf(n.id),
         shapeKind = shape == null ? '' : layerWord(c.ws, shape, 'kind'),
+        aim = c.ws.aim,
+        aimLayer = shapeKind == 'environment' ? shape! : 0,
+        aimsHdr = open && aim == 'hdr_file' && fileKind == 'environment',
+        aimsBgImage =
+            open &&
+            aim == 'background_media' &&
+            const {'image', 'picture'}.contains(fileKind),
+        aimsMedia = aimsHdr || aimsBgImage,
         fills =
             open &&
+            !aimsMedia &&
             shape != null &&
             const {'image', 'picture'}.contains(fileKind) &&
             shapeKind == 'shape' &&
@@ -90,7 +99,11 @@ class FileFooter extends StatelessWidget {
               if (info.data case final i? when i.isNotEmpty) i,
               media.metaOf(n),
             ].join(' · '),
-        action: fills
+        action: aimsHdr
+            ? 'Use HDR'
+            : aimsBgImage
+            ? 'Set background'
+            : fills
             ? 'Fill shape'
             : swaps
             ? 'Replace'
@@ -99,7 +112,7 @@ class FileFooter extends StatelessWidget {
             : 'Select',
         done: !can && layer == null,
         doneLabel: 'Folder', // Only folders and placeable files are listed, so what cannot be placed is a folder.
-        fresh: can && !fills && !swaps, // Placing creates a new layer, filling or replacing acts on the selected one.
+        fresh: can && !aimsMedia && !fills && !swaps, // Placing creates a new layer, filling or replacing acts on the selected one.
         more: all.length > 1
             ? DockHover(
                 key: const ValueKey('files-replace-all'),
@@ -135,7 +148,9 @@ class FileFooter extends StatelessWidget {
                 ),
                 _ => null,
               },
-        onAction: () => fills
+        onAction: () => aimsMedia
+            ? commands.applyAimed(aimLayer, aim!, n.id)
+            : fills
             ? commands.fillShape(shape, n.id)
             : swaps
             ? commands.replaceSource(shape, n.id)

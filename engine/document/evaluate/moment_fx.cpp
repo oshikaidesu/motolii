@@ -50,7 +50,19 @@ bool doc_holds_fx(Doc& d, int layer) {
   return doc_fx_files(doc_fx_steps(d, layer));
 }
 bool doc_own_fx(Doc& d, int layer) {
-  return doc_fx_files(doc_fx_steps(d, layer));
+  if (doc_fx_files(doc_fx_steps(d, layer))) return true;
+  // A 3D solid or extruded layer placed in `2d` space renders in its own
+  // depth-tested offscreen pass and composites in strict timeline order so
+  // spinning 3D overlays never penetrate the 3D scene behind.
+  const auto shown = d.on_stage.shown.find(layer);
+  if (shown != d.on_stage.shown.end() && shown->second.space == 2) {
+    if (shown->second.solid || shown->second.shape) return true;
+    if (shown->second.drawn && shown->second.drawn->boxed.z > 0.f &&
+        doc_literal(d, layer, "scale_z", d.stage ? d.stage->now : 0.0, 1) !=
+            0.0)
+      return true;
+  }
+  return false;
 }
 bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
   thing_effects(*d.stage, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
@@ -63,8 +75,8 @@ bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
   float2 half{0.f};
   float deep = 0.f;
   return shown != d.on_stage.shown.end() && !shown->second.solid &&
-         doc_members(d, layer) == 1 && doc_half(d, layer, &half, &deep) &&
-         deep == 0.f;
+         !shown->second.shape && doc_members(d, layer) == 1 &&
+         doc_half(d, layer, &half, &deep) && deep == 0.f;
 }
 bool doc_layer_shows(Doc& d, int layer, ThingFx& e) {
   thing_effects(*d.stage, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));

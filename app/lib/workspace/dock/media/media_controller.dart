@@ -43,6 +43,7 @@ class MediaController {
     'image' || 'picture' => AppGlyphs.image,
     'solid' => AppGlyphs.shape,
     'text' => AppGlyphs.font,
+    'environment' => AppGlyphs.light,
     // Its columns are put together by MediaCommands.placeSheet.
     'timesheet' => AppGlyphs.comp,
     _ => null,

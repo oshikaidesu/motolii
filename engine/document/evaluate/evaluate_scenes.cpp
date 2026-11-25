@@ -71,21 +71,30 @@ Scene* scene_holding(const Evaluation& evaluation, int layer) {
 // layer's index in the evaluation's `lies`, and `solid` whether it takes part
 // in depth sorting.
 void layer_ordered(Stage& s, DocShownLayer& t, int run, size_t i, bool solid) {
-  // The channel is the run index, capped at Filament's highest channel, 7.
-  if (const int channel = std::min(run, 7); channel != t.channel) {
+  // Channel 0 is reserved exclusively for the stage backdrop (`d.look.backdrop`),
+  // so every scene layer starts at channel 1 and can never be overwritten by it.
+  if (const int channel = std::min(run + 1, 7); channel != t.channel) {
     doc_parts(s, t,
               [&](RenderableManager& faces, RenderableManager::Instance one) {
                 faces.setChannel(one, (uint8_t)channel);
               });
     t.channel = channel;
   }
-  // The first time a flat layer is placed in a run, switch off its depth test
-  // and depth write.
-  if (t.run < 0 && !solid)
-    doc_material_instances(s, t, [](MaterialInstance* look) {
-      look->setDepthCulling(false), look->setDepthWrite(false);
+  // Keep depth test/write and global blend order strictly in sync whenever a
+  // layer starts or switches between 2D (timeline order only) and 2.5D/3D.
+  if (t.run < 0 || t.wasSolid != solid) {
+    doc_material_instances(s, t, [solid](MaterialInstance* look) {
+      look->setDepthCulling(solid), look->setDepthWrite(solid);
     });
-  if (t.lies != (int)i && !solid)
+    if (solid)
+      doc_parts(
+          s, t, [](RenderableManager& faces, RenderableManager::Instance one) {
+            for (size_t part = 0; part < faces.getPrimitiveCount(one); ++part)
+              faces.setGlobalBlendOrderEnabledAt(one, part, false);
+          });
+    t.wasSolid = solid;
+  }
+  if ((t.lies != (int)i || t.run < 0) && !solid)
     doc_parts(
         s, t, [&](RenderableManager& faces, RenderableManager::Instance one) {
           // Each flat layer gets 128 blend-order slots. Its copies are
@@ -118,7 +127,7 @@ void fx_sheet_laid(Doc& d, int layer, Scene* above, int run, size_t i,
       const auto one = faces.getInstance(made.thing);
       // The sheet's vertices are the screen corners, so it is never culled.
       faces.setCulling(one, false),
-          faces.setChannel(one, (uint8_t)std::min(run, 7)),
+          faces.setChannel(one, (uint8_t)std::min(run + 1, 7)),
           faces.setBlendOrderAt(one, 0, (uint16_t)(i * 128)),
           faces.setGlobalBlendOrderEnabledAt(one, 0, !deep);
     }
@@ -163,7 +172,12 @@ void layer_into_scene(const Evaluation& evaluation, size_t i) {
           s, t, [&](utils::Entity e) { was->remove(e), into->addEntity(e); });
     t.scene = into;
   }
-  layer_ordered(s, t, run, i, lies[i].solid);
+  // Keep self depth-testing on for 3D solids / extruded layers rendered inside
+  // their own offscreen 2D-overlay scene; their composited sheet (`fx_sheet_laid`)
+  // still uses strict timeline blend order with depth testing off.
+  const bool selfSolid = lies[i].solid ||
+                         (own && !shows && (t.solid || t.shape || lies[i].open));
+  layer_ordered(s, t, run, i, selfSolid);
   if (own) fx_sheet_laid(d, lies[i].layer, above, run, i, lies[i].solid);
 }
 
@@ -183,7 +197,7 @@ void evaluate_runs(Evaluation& evaluation) {
     // A camera, a behaviour or a light belongs to no run because nothing of it
     // is drawn.
     if (!lies[i].on || lies[i].shown->camera || lies[i].shown->behaviour ||
-        !lies[i].shown->light.isNull())
+        lies[i].shown->environment || !lies[i].shown->light.isNull())
       continue;
     const int sort = lies[i].solid ? 1 : 0;
     if (sorts.empty() || sorts.back() != sort) sorts.push_back(sort);

@@ -495,9 +495,19 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
   // is smaller when far, but keeps the angle it was given on the screen; 3D,
   // and a solid, is filmed as it is.
   const auto shown = d.on_stage.shown.find(layer);
+  const bool is2d = shown != d.on_stage.shown.end()
+                        ? shown->second.space == 2
+                        : doc_literal_word(d, layer, "space") == "2d";
+  if (is2d) {
+    // 2D layers pin their translation Z to the screen plane (z = 0) so Z
+    // offsets never change scale or clip, while keeping X/Y rotation intact so
+    // spinning 3D frames and badges can live as strict timeline overlays.
+    math::mat4 flat = place;
+    flat[3].z = 0.0;
+    return deeper ? flat : d.camera.rig * flat;
+  }
   if (deeper || shown == d.on_stage.shown.end() || shown->second.space == 3)
     return place;
-  if (shown->second.space == 2) return d.camera.rig * place;
   const math::double3 at = (place * math::double4{anchor, 1.0}).xyz;
   return math::mat4::translation(at) * d.camera.facing *
          math::mat4::translation(-at) * place;

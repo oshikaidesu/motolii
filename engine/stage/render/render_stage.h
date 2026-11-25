@@ -284,6 +284,18 @@ void apply_scissor(Stage& s, filament::MaterialInstance* look,
 // if the file is missing or has no spherical harmonics.
 bool room(Stage& s, const char* ktx, float intensity);
 
+// Runtime GPU-prefiltered IBL + Skybox built from any equirectangular .hdr file
+// via Filament's IBLPrefilterContext and stb_image.
+struct HdrRoom {
+  filament::Texture* skyCube = nullptr;
+  filament::Texture* reflections = nullptr;
+  filament::Texture* irradiance = nullptr;
+  filament::IndirectLight* light = nullptr;
+  filament::Skybox* sky = nullptr;
+};
+bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out);
+void hdr_room_off(Stage& s, HdrRoom& r);
+
 // Returns a 1x1 white image, created on first use.
 filament::Texture* white_point(Stage& s);
 

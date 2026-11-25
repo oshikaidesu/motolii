@@ -121,7 +121,7 @@ void evaluate_layer_states(Evaluation& evaluation) {
                            doc_visible(d, layer) &&
                            (!solo || solo_of(d, layer)) &&
                            in_isolated(d, layer),
-                       found->second.space != 2 || open || found->second.solid,
+                       !doc_holds_fx(d, layer) && found->second.space != 2,
                        since,
                        open};
     lies.push_back(one);

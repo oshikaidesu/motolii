@@ -200,7 +200,8 @@ bool layer_made(Rebuild& rebuild, LayerBuild& build) {
                 std::filesystem::path(file).filename().generic_string(),
       all = false;
   } else if (!made.video && !made.drawn && !made.solid && !made.shape &&
-             !made.camera && made.light.isNull() && kind != "behaviour") {
+             !made.camera && !made.environment && made.light.isNull() &&
+             kind != "behaviour") {
     d.error = why + ": the " + kind + " " +
               std::filesystem::path(file + shape).filename().generic_string() +
               " could not be made";
@@ -332,6 +333,13 @@ void doc_teardown(Doc& d) {
     canvas_off(s, d.look.backdrop);
     d.look.backdrop = nullptr;
   }
+  s.scene->setSkybox(nullptr);
+  for (auto& [k, hr] : d.look.hdrRooms) {
+    if (s.scene->getIndirectLight() == hr.light)
+      s.scene->setIndirectLight(nullptr);
+    hdr_room_off(s, hr);
+  }
+  d.look.hdrRooms.clear();
   for (int i = 0; i < (int)s.mattes.size(); ++i) release_matte(s, i);
   // Release any remaining non-default MaterialInstances before Engine::destroy,
   // since FEngine::shutdown destroys mMaterials before leftover instances.

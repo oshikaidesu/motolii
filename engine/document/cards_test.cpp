@@ -22,6 +22,8 @@
 
 #include "community/quickjs/panel_script.h"
 #include "document/document.h"
+#include "document/edit/keys_put.h"
+#include "document/edit/layer_edit.h"
 #include "document/evaluate/camera.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/place.h"
@@ -414,6 +416,68 @@ TEST(Cards, GroupLayerExpressionDrivesDirectChildrenAsArrayAndOpacity) {
   EXPECT_NEAR(grpM[3].x, 0.0, 1e-5);
 
   std::filesystem::remove_all(dir, ec);
+}
+
+TEST(Cards, StageAndEnvironmentSupportGradientImageAndHdrFile) {
+  Layer st("shape");
+  Stage dummy{1280, 720};
+  st.d->stage = &dummy;
+  // Hold an open step so doc_change skips Filament's doc_match (no GPU in unit test).
+  st.d->act.depth = 1;
+  st.d->act.together = true;
+  sqlite3_exec(st.d->file,
+               "create table layer(id integer primary key);"
+               "insert into layer(id) values(1);",
+               nullptr, nullptr, nullptr);
+  EXPECT_STREQ(doc_kind_of("/tmp/studio.hdr"), "environment");
+
+  // Stage settings (layer 0) accepts multi-stop gradient, image, and HDR modes.
+  EXPECT_TRUE(doc_say(*st.d, 0, "background", "0b1018 1e3a5f"));
+  EXPECT_TRUE(doc_say(*st.d, 0, "background_gradient", "radial"));
+  EXPECT_TRUE(doc_set(*st.d, 0, "background_angle", 45.0));
+  EXPECT_TRUE(doc_say(*st.d, 0, "background_media", "/tmp/bg.png"));
+  EXPECT_TRUE(doc_say(*st.d, 0, "hdr_file", "/tmp/studio.hdr"));
+  EXPECT_TRUE(doc_say(*st.d, 0, "behind", "hdr"));
+  EXPECT_TRUE(doc_say(*st.d, 0, "behind", "room"));  // legacy alias
+  EXPECT_TRUE(doc_say(*st.d, 0, "behind", "image"));
+  EXPECT_FALSE(doc_say(*st.d, 0, "background", "not-a-hex"));
+
+  std::string more;
+  const std::string stageCards = doc_cards_of(*st.d, 0, &more);
+  EXPECT_NE(stageCards.find("hdr_file"), std::string::npos) << stageCards;
+  EXPECT_NE(stageCards.find("background_media"), std::string::npos)
+      << stageCards;
+  EXPECT_NE(stageCards.find("background_gradient"), std::string::npos)
+      << stageCards;
+
+  // Adding a .hdr file creates a timeline environment layer with hdr_file set.
+  const int envId = doc_add(*st.d, "", "/tmp/studio.hdr");
+  ASSERT_GT(envId, 0) << st.d->error;
+  EXPECT_EQ(doc_word(*st.d, envId, "kind"), "environment");
+  EXPECT_EQ(doc_word(*st.d, envId, "hdr_file"), "/tmp/studio.hdr");
+  EXPECT_EQ(doc_word(*st.d, envId, "behind"), "hdr");
+  st.d->stage = nullptr;
+}
+
+TEST(Cards, Space2DPinsZWhileAllowing3DRotationOverlay) {
+  Layer doc("shape");
+  doc.Say("shape", "null", 1);
+  doc.Put("z", -3.0, 1);
+  doc.Say("kind", "shape", 2);
+  doc.Say("shape", "rect", 2);
+  doc.Say("space", "2d", 2);
+  doc.Put("parent", 1.0, 2);
+  doc.Put("x", 1.25, 2);
+  doc.Put("y", -0.5, 2);
+  doc.Put("z", 5.0, 2);
+  doc.Put("rotate_y", 45.0, 2);
+
+  const auto m = doc_place(*doc.d, 2, 0.0);
+  EXPECT_NEAR(m[3].x, 1.25, 1e-5);
+  EXPECT_NEAR(m[3].y, -0.5, 1e-5);
+  EXPECT_NEAR(m[3].z, 0.0, 1e-5);
+  // 3D rotation stays alive for spinning overlay frames/badges.
+  EXPECT_GT(std::fabs(m[0].z), 0.5);
 }
 
 }  // namespace

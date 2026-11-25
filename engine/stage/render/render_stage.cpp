@@ -3,14 +3,20 @@
 #include <filament/BufferObject.h>
 #include <filament/IndirectLight.h>
 #include <filament/RenderableManager.h>
+#include <filament/Skybox.h>
 #include <filament/TextureSampler.h>
 #include <filament/TransformManager.h>
 #include <filament/Viewport.h>
+#include <filament-iblprefilter/IBLPrefilterContext.h>
 #include <geometry/SurfaceOrientation.h>
 #include <ktxreader/Ktx1Reader.h>
+#include <math/half.h>
+#include <stb_image.h>
 #include <utils/EntityManager.h>
 #include <utils/Panic.h>
 
+#include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -232,6 +238,121 @@ bool room(Stage& s, const char* ktx, float intensity) {
                                 .intensity(intensity)
                                 .build(*s.engine));
   return true;
+}
+
+bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out) {
+  if (!out || !hdrPath || !*hdrPath) return false;
+  int srcW = 0, srcH = 0, comp = 0;
+  float* pixels = stbi_loadf(hdrPath, &srcW, &srcH, &comp, 4);
+  if (!pixels || srcW <= 0 || srcH <= 0) {
+    if (pixels) stbi_image_free(pixels);
+    return false;
+  }
+  // Normalize raw HDR luminance to match Filament's built-in cmgen studio
+  // exposure (roomLight = 60000 lux at EV100 ~15) so arbitrary user .hdr files
+  // never blow out to solid white or crush to black.
+  double logSum = 0.0;
+  size_t lumCount = 0;
+  const size_t srcPixels = (size_t)srcW * srcH;
+  const size_t stride = std::max<size_t>(1, srcPixels / 16384);
+  for (size_t i = 0; i < srcPixels; i += stride) {
+    const float* p = pixels + i * 4;
+    const float l = 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2];
+    if (std::isfinite(l) && l > 1e-4f) {
+      logSum += std::log((double)l);
+      ++lumCount;
+    }
+  }
+  const float avgLum =
+      lumCount > 0 ? (float)std::exp(logSum / (double)lumCount) : 1.0f;
+  const float normScale = std::clamp(0.25f / std::max(avgLum, 1e-4f), 0.0005f, 20.0f);
+
+  // EquirectangularToCubemap requires width == 2 * height and full mip chain.
+  uint32_t dstH = (uint32_t)std::clamp(srcH, 64, 1024);
+  uint32_t dstW = dstH * 2;
+  const size_t total = (size_t)dstW * dstH * 4;
+  auto* halfBuf = static_cast<math::half*>(malloc(total * sizeof(math::half)));
+  if (!halfBuf) {
+    stbi_image_free(pixels);
+    return false;
+  }
+  for (uint32_t y = 0; y < dstH; ++y) {
+    const float fy = ((float)y + 0.5f) * (float)srcH / (float)dstH - 0.5f;
+    const int y0 = std::clamp((int)std::floor(fy), 0, srcH - 1);
+    const int y1 = std::min(y0 + 1, srcH - 1);
+    const float ty = std::clamp(fy - (float)y0, 0.f, 1.f);
+    for (uint32_t x = 0; x < dstW; ++x) {
+      const float fx = ((float)x + 0.5f) * (float)srcW / (float)dstW - 0.5f;
+      const int x0 = ((int)std::floor(fx) % srcW + srcW) % srcW;
+      const int x1 = (x0 + 1) % srcW;
+      const float tx = fx - std::floor(fx);
+      const float* p00 = pixels + ((size_t)y0 * srcW + x0) * 4;
+      const float* p10 = pixels + ((size_t)y0 * srcW + x1) * 4;
+      const float* p01 = pixels + ((size_t)y1 * srcW + x0) * 4;
+      const float* p11 = pixels + ((size_t)y1 * srcW + x1) * 4;
+      math::half* dst = halfBuf + ((size_t)y * dstW + x) * 4;
+      for (int c = 0; c < 3; ++c) {
+        const float v0 = p00[c] + (p10[c] - p00[c]) * tx;
+        const float v1 = p01[c] + (p11[c] - p01[c]) * tx;
+        const float v = (v0 + (v1 - v0) * ty) * normScale;
+        dst[c] = math::half(std::isfinite(v) ? std::clamp(v, 0.f, 65000.f) : 0.f);
+      }
+      dst[3] = math::half(1.f);
+    }
+  }
+  stbi_image_free(pixels);
+
+  const uint8_t levels = (uint8_t)(std::floor(std::log2((double)dstW)) + 1);
+  Texture* equirect =
+      Texture::Builder()
+          .width(dstW)
+          .height(dstH)
+          .levels(levels)
+          .sampler(Texture::Sampler::SAMPLER_2D)
+          .format(Texture::InternalFormat::RGBA16F)
+          .usage(Texture::Usage::DEFAULT | Texture::Usage::GEN_MIPMAPPABLE)
+          .build(*s.engine);
+  equirect->setImage(
+      *s.engine, 0,
+      backend::PixelBufferDescriptor(
+          halfBuf, total * sizeof(math::half), backend::PixelDataFormat::RGBA,
+          backend::PixelDataType::HALF,
+          [](void* buf, size_t, void*) { free(buf); }));
+  equirect->generateMipmaps(*s.engine);
+
+  IBLPrefilterContext ctx(*s.engine);
+  IBLPrefilterContext::EquirectangularToCubemap eqToCube(ctx);
+  IBLPrefilterContext::SpecularFilter specFilter(ctx);
+  IBLPrefilterContext::IrradianceFilter irrFilter(ctx);
+
+  Texture* skyCube = eqToCube(equirect);
+  Texture* reflections = specFilter(skyCube);
+  Texture* irradiance = irrFilter(skyCube);
+  s.engine->destroy(equirect);
+
+  out->skyCube = skyCube;
+  out->reflections = reflections;
+  out->irradiance = irradiance;
+  out->light = IndirectLight::Builder()
+                   .reflections(reflections)
+                   .irradiance(irradiance)
+                   .intensity(intensity)
+                   .build(*s.engine);
+  out->sky = filament::Skybox::Builder()
+                 .environment(skyCube)
+                 .intensity(intensity)
+                 .showSun(true)
+                 .build(*s.engine);
+  return true;
+}
+
+void hdr_room_off(Stage& s, HdrRoom& r) {
+  if (!s.engine) return;
+  if (r.sky) s.engine->destroy(r.sky), r.sky = nullptr;
+  if (r.light) s.engine->destroy(r.light), r.light = nullptr;
+  if (r.irradiance) s.engine->destroy(r.irradiance), r.irradiance = nullptr;
+  if (r.reflections) s.engine->destroy(r.reflections), r.reflections = nullptr;
+  if (r.skyCube) s.engine->destroy(r.skyCube), r.skyCube = nullptr;
 }
 
 Texture* white_point(Stage& s) {

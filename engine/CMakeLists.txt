@@ -122,7 +122,7 @@ if(APPLE)
   target_link_libraries(filament_libraries INTERFACE
     ${FILAMENT}/out/wgpu/filament/motolii_probe/libmotolii_interop.a
     gltfio gltfio_core dracodec matp filament backend webgpu_dawn bluegl bluevk filabridge filaflat utils geometry smol-v
-    ibl ktxreader stb uberzlib zstd shaders perfetto abseil meshoptimizer camutils image basis_transcoder uberarchive
+    ibl filament-iblprefilter ktxreader stb uberzlib zstd shaders perfetto abseil meshoptimizer camutils image basis_transcoder uberarchive
     matdbg filamat civetweb viewer z
     "-framework Cocoa" "-framework SceneKit" "-framework ModelIO" "-framework Metal" "-framework CoreVideo"
     "-framework QuartzCore" "-framework IOSurface" "-framework IOKit" "-framework AVFoundation" "-framework CoreMedia"
@@ -134,7 +134,7 @@ else()
   target_link_libraries(filament_libraries INTERFACE
     ${FILAMENT}/out/wgpu/filament/motolii_probe/motolii_interop.lib
     gltfio gltfio_core dracodec matp filament backend webgpu_dawn bluegl filabridge filaflat utils geometry smol-v
-    ibl ktxreader stb uberzlib zstd shaders perfetto abseil meshoptimizer camutils image basis_transcoder uberarchive
+    ibl filament-iblprefilter ktxreader stb uberzlib zstd shaders perfetto abseil meshoptimizer camutils image basis_transcoder uberarchive
     matdbg filamat civetweb viewer
     d3d12 d3d11 dxgi dxguid onecore_apiset user32 gdi32 shlwapi ws2_32 winmm ole32 opengl32)
 endif()

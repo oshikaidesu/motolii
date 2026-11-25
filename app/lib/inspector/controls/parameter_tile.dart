@@ -207,13 +207,19 @@ class ParameterTile extends StatelessWidget {
         // Free text, possibly several lines. It is committed when the field loses focus and Esc restores it.
         return shell(ParameterWords(id: id), tall: true);
       case ParameterLook.color when p.unit == 'file':
-        // A file chosen from a shelf, such as a text layer's font from the Fonts shelf, as a colour is chosen from the Colors shelf.
+        // A file chosen from a shelf: media files link to Media, fonts link to Fonts.
+        final isMedia =
+            id == 'v_hdr_file' ||
+            id == 'v_background_media' ||
+            id == 'v_fill_media';
+        final raw = doc.strings[id] ?? '—';
+        final shown = raw.contains('/') ? raw.split('/').last : raw;
         return shell(
           Padding(
             padding: EdgeInsets.only(bottom: Shape.s(3)),
             child: LinkLine(
-              to: LinkTo.fonts,
-              value: doc.strings[id] ?? '—',
+              to: isMedia ? LinkTo.media : LinkTo.fonts,
+              value: shown.isEmpty ? '—' : shown,
               id: id,
             ),
           ),

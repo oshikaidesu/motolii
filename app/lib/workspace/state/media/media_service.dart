@@ -234,6 +234,28 @@ void fillShapeWith(WorkspaceController ws, int shape, String file) => ws.after(
   ws.inside!.later('say', layer: shape, name: 'fill_media', word: file),
 );
 
+/// Applies a media file to an aimed stage/environment file parameter
+/// (`hdr_file` or `background_media`), auto-selecting the matching `behind` mode.
+void applyAimedMedia(
+  WorkspaceController ws,
+  int targetLayer,
+  String prop,
+  String file,
+) {
+  final m = ws.inside!;
+  m.later('together', number: 1);
+  m.later('say', layer: targetLayer, name: prop, word: file);
+  if (prop == 'background_media') {
+    m.later('say', layer: targetLayer, name: 'behind', word: 'image');
+  } else if (prop == 'hdr_file') {
+    m.later('say', layer: targetLayer, name: 'behind', word: 'hdr');
+  }
+  ws.after(m.later('together'), (_, _) {
+    ws.aim = null;
+    ws.reread();
+  });
+}
+
 void replaceLayerSource(
   WorkspaceController ws,
   int layer,

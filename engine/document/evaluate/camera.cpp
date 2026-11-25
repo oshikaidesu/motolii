@@ -27,8 +27,10 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -290,26 +292,65 @@ void doc_look(Doc& d) {
   // Remember the intensity of the light that the canvas was opened with.
   if (d.look.roomLight <= 0.f && s.scene->getIndirectLight())
     d.look.roomLight = s.scene->getIndirectLight()->getIntensity();
-  std::string which = doc_word(d, envLayer, "room");
-  if (which.empty() && envLayer > 0) which = doc_word(d, 0, "room");
-  // The room that the canvas was opened with.
+  const auto envWord = [&](const char* name) {
+    const std::string w = doc_word(d, envLayer, name);
+    return (w.empty() && envLayer > 0) ? doc_word(d, 0, name) : w;
+  };
+  const auto resolveFile = [&](const std::string& raw) -> std::string {
+    if (raw.empty()) return "";
+    std::filesystem::path p(raw);
+    if (p.is_relative() && d.file) {
+      if (const char* db = sqlite3_db_filename(d.file, "main"); db && *db)
+        p = std::filesystem::path(db).parent_path() / p;
+    }
+    return p.generic_string();
+  };
+  const auto isHdrExt = [](const std::string& p) {
+    std::string ext = std::filesystem::path(p).extension().generic_string();
+    for (char& c : ext) c = (char)std::tolower((unsigned char)c);
+    return ext == ".hdr";
+  };
+
+  std::string hdrFile = resolveFile(envWord("hdr_file"));
+  std::string which = envWord("room");
+  if (hdrFile.empty() && isHdrExt(which)) hdrFile = resolveFile(which);
   if (which.empty()) which = "small_studio";
-  // Another room: its light is made once from its file and then reused. Every
-  // image laid over the canvas is lit by it too.
-  if (which != d.look.roomIs) {
+
+  std::string roomKey = which;
+  if (!hdrFile.empty()) {
+    std::error_code ec;
+    const auto stamp = std::filesystem::last_write_time(hdrFile, ec);
+    roomKey = "hdr:" + hdrFile + "@" +
+              std::to_string(ec ? 0LL : (long long)stamp.time_since_epoch().count());
+  }
+  // Another room or custom .hdr file: built once (GPU-prefiltered for .hdr)
+  // and cached. Every lit layer and glass reflection uses it.
+  if (roomKey != d.look.roomIs) {
     auto& made = d.look.rooms;
-    // The first time, register the light in use under the current room name, so
-    // that the canvas can switch back to it.
     if (!d.look.roomIs.empty() || made.empty())
       made.emplace(d.look.roomIs.empty() ? "small_studio" : d.look.roomIs,
                    s.scene->getIndirectLight());
-    const auto found = made.find(which);
-    if (found != made.end())
-      s.scene->setIndirectLight(found->second);
-    else if (room(s, ("out/" + which + "/" + which + "_ibl.ktx").c_str(),
-                  d.look.roomLight))
-      made[which] = s.scene->getIndirectLight();
-    d.look.roomIs = which;
+    if (!hdrFile.empty()) {
+      auto it = d.look.hdrRooms.find(roomKey);
+      if (it == d.look.hdrRooms.end()) {
+        HdrRoom hr;
+        if (hdr_room(s, hdrFile.c_str(), d.look.roomLight, &hr)) {
+          it = d.look.hdrRooms.emplace(roomKey, hr).first;
+          made[roomKey] = hr.light;
+          d.look.skies[roomKey] = hr.sky;
+        }
+      }
+      if (it != d.look.hdrRooms.end() && it->second.light)
+        s.scene->setIndirectLight(it->second.light);
+    } else {
+      const auto found = made.find(roomKey);
+      if (found != made.end())
+        s.scene->setIndirectLight(found->second);
+      else if (room(s, ("out/" + which + "/" + which + "_ibl.ktx").c_str(),
+                    d.look.roomLight))
+        made[roomKey] = s.scene->getIndirectLight();
+    }
+    d.look.roomIs = roomKey;
   }
   if (IndirectLight* room = s.scene->getIndirectLight()) {
     room->setIntensity(d.look.roomLight *
@@ -358,35 +399,34 @@ void doc_look(Doc& d) {
         return doc_number(d, 0, doc_screen_parameter(file, name).c_str(),
                           d.stage->now, usual);
       });
-  // The background color and behind mode come from the active environment
-  // layer (or layer 0 when none is active).
-  const std::string behindMode = [&] {
-    const std::string w = doc_word(d, envLayer, "behind");
-    return (w.empty() && envLayer > 0) ? doc_word(d, 0, "behind") : w;
-  }();
-  const std::string behind = [&] {
-    const std::string w = doc_word(d, envLayer, "background");
-    return (w.empty() && envLayer > 0) ? doc_word(d, 0, "background") : w;
-  }();
-  // The room itself is shown behind everything, as bright as it lights the
-  // canvas. Its sky image is made once for each room. Hidden while transparent
-  // stage preview is on so alpha areas show the viewport checkerboard.
-  if (!s.transparentStage && behindMode == "room") {
+  // The background mode, colors/gradient, image, or HDR skybox come from the
+  // active environment layer (or layer 0 when none is active).
+  const std::string behindMode = envWord("behind");
+  const bool behindHdr = behindMode == "hdr" || behindMode == "room";
+  const bool behindImage = behindMode == "image";
+  const std::string behind = envWord("background");
+  const std::string bgGrad = envWord("background_gradient");
+  const double bgAngle = doc_number(d, envLayer, "background_angle", s.now,
+                                    envLayer > 0
+                                        ? doc_number(d, 0, "background_angle",
+                                                     s.now, 0.0)
+                                        : 0.0);
+  const std::string bgMedia = resolveFile(envWord("background_media"));
+
+  // HDR skybox behind everything (supports both built-in studio KTX rooms and
+  // user-supplied .hdr files). Hidden while transparent stage preview is on.
+  if (!s.transparentStage && behindHdr) {
     auto& shown = d.look.skies;
     Skybox*& sky = shown[d.look.roomIs];
-    if (!sky) {
-      // The sky image refers to this memory, so it must stay alive.
+    if (!sky && hdrFile.empty()) {
       auto& kept = d.look.skyBytes;
-      kept.push_back(read_bytes("out/" + d.look.roomIs + "/" + d.look.roomIs +
-                                "_skybox.ktx"));
+      kept.push_back(read_bytes("out/" + which + "/" + which + "_skybox.ktx"));
       if (!kept.back().empty())
         if (Texture* tex = ktxreader::Ktx1Reader::createTexture(
                 s.engine,
                 new image::Ktx1Bundle(kept.back().data(),
                                       (uint32_t)kept.back().size()),
                 false))
-          // The sky shows the sun disc, which is one of the lights. Filament
-          // takes the brightness of the sky when it is made.
           sky = Skybox::Builder()
                     .environment(tex)
                     .intensity(d.look.roomLight)
@@ -397,39 +437,83 @@ void doc_look(Doc& d) {
     s.scene->setSkybox(sky);
   } else
     s.scene->setSkybox(nullptr);
-  // A background color is a flat rectangle as large as the canvas, attached to
-  // the camera, drawn first in the canvas view without writing depth, so every
-  // layer is drawn over it. Filament's sky is drawn after the layers it
-  // contains and a flat layer writes no depth, so a sky would be painted over
-  // them. The rectangle is opaque, because Filament draws blended sheets after
-  // all solid layers whatever their priority, so a blended backdrop was painted
-  // over the solids. There is no color when the room is the background.
-  const std::string colour =
-      (s.transparentStage || behindMode == "room") ? "" : behind;
-  const std::string backdropKey = colour + "@" + std::to_string(envLayer);
+
+  // Stage backdrop (solid color, multi-stop gradient, or image): drawn first
+  // with depth write/test off and matched to the active camera projection each
+  // frame so it never clips or penetrates 2D/2.5D/3D layers.
+  const bool wantBackdrop =
+      !s.transparentStage && !behindHdr &&
+      (behindImage ? !bgMedia.empty() : !behind.empty());
+  std::string backdropKey;
+  if (wantBackdrop) {
+    if (behindImage) {
+      std::error_code ec;
+      const auto stamp = std::filesystem::last_write_time(bgMedia, ec);
+      backdropKey = "img:" + bgMedia + "@" +
+                    std::to_string(ec ? 0LL : (long long)stamp.time_since_epoch().count());
+    } else {
+      backdropKey = "col:" + behind + "|" + bgGrad + "|" +
+                    std::to_string(std::llround(bgAngle * 10.0));
+    }
+  }
+  const math::double4 upNow = s.camera->getProjectionMatrix() *
+                              s.camera->getViewMatrix() *
+                              math::double4{0, 1, 0, 1};
+  const float curHigh =
+      std::fabs(upNow.y) > 1e-6 ? (float)(2.0 * upNow.w / upNow.y) : 2.f;
   if (backdropKey != d.look.backdropIs) {
     if (d.look.backdrop)
       canvas_off(s, d.look.backdrop), d.look.backdrop = nullptr;
-    if (!colour.empty()) {
-      const math::double4 up = s.camera->getProjectionMatrix() *
-                               s.camera->getViewMatrix() *
-                               math::double4{0, 1, 0, 1};
-      const auto hexEnv = [&](const char* name, float3 usual) {
-        const std::string w = doc_word(d, envLayer, name);
-        const std::string src = (w.empty() && envLayer > 0)
-                                    ? doc_word(d, 0, name)
-                                    : w;
-        unsigned rgb = 0;
-        return src.size() == 6 && std::sscanf(src.c_str(), "%x", &rgb) == 1
-                   ? float3{((rgb >> 16) & 255) / 255.f,
-                            ((rgb >> 8) & 255) / 255.f, (rgb & 255) / 255.f}
-                   : usual;
-      };
-      // Opaque, so that Filament draws it with the solid layers, first by its
-      // priority, and not over them with the blended sheets.
-      if ((d.look.backdrop = flat(s, "rect", (float)s.w / (float)s.h, mat4f{},
-                                  (float)(2.0 * up.w / up.y),
-                                  hexEnv("background", float3{0.f}), "opaque"))) {
+    if (wantBackdrop) {
+      Canvas2DFx fx{};
+      float3 baseColor{0.f};
+      if (behindImage) {
+        fx.media = bgMedia;
+      } else {
+        std::istringstream tokens(behind);
+        std::vector<float4> ramp;
+        std::vector<float> rampAt;
+        for (std::string tok; tokens >> tok;) {
+          const size_t mark = tok.find('@');
+          const std::string hex = tok.substr(0, mark);
+          if ((hex.size() != 6 && hex.size() != 8) ||
+              hex.find_first_not_of("0123456789abcdefABCDEF") !=
+                  std::string::npos)
+            continue;
+          const long rgb = std::strtol(hex.substr(0, 6).c_str(), nullptr, 16);
+          const float a = hex.size() == 8
+                              ? (float)std::strtol(hex.substr(6).c_str(),
+                                                   nullptr, 16) /
+                                    255.f
+                              : 1.f;
+          ramp.push_back(float4{(float)((rgb >> 16) & 255) / 255.f,
+                                (float)((rgb >> 8) & 255) / 255.f,
+                                (float)(rgb & 255) / 255.f, a});
+          rampAt.push_back(
+              mark == std::string::npos
+                  ? -1.f
+                  : std::clamp(std::strtof(tok.c_str() + mark + 1, nullptr),
+                               0.f, 1.f));
+        }
+        if (!ramp.empty()) baseColor = ramp[0].xyz;
+        if (ramp.size() >= 2) {
+          fx.ramp = std::move(ramp);
+          if (std::any_of(rampAt.begin(), rampAt.end(),
+                          [](float v) { return v >= 0.f; })) {
+            for (size_t i = 0; i < rampAt.size(); ++i) {
+              if (rampAt[i] < 0.f)
+                rampAt[i] = (float)i / (float)(rampAt.size() - 1);
+              if (i > 0) rampAt[i] = std::max(rampAt[i], rampAt[i - 1]);
+            }
+            fx.rampAt = std::move(rampAt);
+          }
+          fx.radial = bgGrad == "radial";
+          fx.rampAngle = (float)bgAngle;
+        }
+      }
+      if ((d.look.backdrop =
+               flat(s, "rect", (float)s.w / (float)s.h, mat4f{}, curHigh,
+                    baseColor, "opaque", float4{0.f}, fx))) {
         auto& faces = s.engine->getRenderableManager();
         for (const Stage::Renderable& made : s.renderables)
           if (made.of == d.look.backdrop->sheet)
@@ -437,13 +521,18 @@ void doc_look(Doc& d) {
                 faces.setChannel(faces.getInstance(made.thing), 0);
         d.look.backdrop->look->setDepthWrite(false),
             d.look.backdrop->look->setDepthCulling(false);
+        d.look.backdropHigh = curHigh;
       }
     }
     d.look.backdropIs = backdropKey;
   }
-  if (d.look.backdrop)
-    move(s, d.look.backdrop->sheet,
-         [&](int, const mat4f&) { return mat4f(d.camera.rig); });
+  if (d.look.backdrop) {
+    const float k =
+        d.look.backdropHigh > 1e-5f ? curHigh / d.look.backdropHigh : 1.f;
+    move(s, d.look.backdrop->sheet, [&](int, const mat4f&) {
+      return mat4f(d.camera.rig) * mat4f::scaling(float3{k, k, 1.f});
+    });
+  }
 }
 
 // -- evaluate_camera: the camera phases of doc_evaluate. --

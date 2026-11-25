@@ -107,8 +107,15 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
            false;
   if (word && !v->words)
     return d.error = std::string(name) + " is a number, told by set", false;
-  if (word && *v->words && !doc_among(v->words, word))
-    return d.error = std::string(name) + " is one of: " + v->words, false;
+  if (word && *v->words && !doc_among(v->words, word)) {
+    const bool behindRoomCompat =
+        !strcmp(name, "behind") && !strcmp(word, "room");
+    const bool roomHdrFile = !strcmp(name, "room") && *word &&
+                             (std::filesystem::path(word).extension() == ".hdr" ||
+                              std::filesystem::path(word).extension() == ".HDR");
+    if (!behindRoomCompat && !roomHdrFile)
+      return d.error = std::string(name) + " is one of: " + v->words, false;
+  }
   // A name that the layer's file has.
   if (word && *word &&
       (!strcmp(name, "marker") || !strcmp(name, "animation"))) {
@@ -155,8 +162,21 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
   const bool is_extra_stroke =
       std::string(name).size() > 7 &&
       std::string(name).substr(std::string(name).size() - 7) == ":stroke";
+  if (word && *word && !strcmp(name, "background")) {
+    std::istringstream all(word);
+    for (std::string tok; all >> tok;) {
+      const size_t at = tok.find('@');
+      const std::string hex = tok.substr(0, at);
+      if ((hex.size() != 6 && hex.size() != 8) ||
+          hex.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
+        return d.error =
+                   "background is one or more hex colours, as 0b1018 or "
+                   "0b1018 1e3a5f",
+               false;
+    }
+  }
   if (word && *word &&
-      (doc_among("background bevel_color side_color back_color", name) ||
+      (doc_among("bevel_color side_color back_color", name) ||
        is_extra_stroke || (!strcmp(name, "fill") && kind == "light")))
     if (strlen(word) != 6 || strspn(word, "0123456789abcdefABCDEF") != 6)
       return d.error = std::string(name) + " is six digits, as ff3366", false;
@@ -225,7 +245,8 @@ const char* doc_kind_of(const char* file) {
               {"sound", "mp3 wav m4a aac flac ogg opus"},
               {"image", "png jpg jpeg webp svg json lot mid js"},
               {"solid", "glb gltf ply"},
-              {"text", "ttf otf ttc"}};
+              {"text", "ttf otf ttc"},
+              {"environment", "hdr"}};
   std::string end = std::filesystem::path(file).extension().generic_string();
   for (char& c : end) c = (char)std::tolower((unsigned char)c);
   if (doc_among(doc_shapes, file)) return "solid";
@@ -307,11 +328,35 @@ int doc_add(Doc& d, const char* kind, const char* file) {
                       "id, 'space', 0.0, '2.5d' from layer order by id desc "
                       "limit 1"
                     : !strcmp(kind, "environment")
-                          ? std::string(
-                                "; insert into keyframe(layer, name, at, "
-                                "value) select id, 'room', 0.0, '") +
-                                file +
-                                "' from layer order by id desc limit 1"
+                          ? [&]() -> std::string {
+                              std::string ext =
+                                  std::filesystem::path(file)
+                                      .extension()
+                                      .generic_string();
+                              for (char& c : ext)
+                                c = (char)std::tolower((unsigned char)c);
+                              if (ext == ".hdr") {
+                                char* sql = sqlite3_mprintf(
+                                    "; insert into keyframe(layer, name, at, "
+                                    "value) select id, 'hdr_file', 0.0, %Q "
+                                    "from layer order by id desc limit 1; "
+                                    "insert into keyframe(layer, name, at, "
+                                    "value) select id, 'behind', 0.0, 'hdr' "
+                                    "from layer order by id desc limit 1",
+                                    file);
+                                std::string s(sql ? sql : "");
+                                sqlite3_free(sql);
+                                return s;
+                              }
+                              char* sql = sqlite3_mprintf(
+                                  "; insert into keyframe(layer, name, at, "
+                                  "value) select id, 'room', 0.0, %Q from "
+                                  "layer order by id desc limit 1",
+                                  file);
+                              std::string s(sql ? sql : "");
+                              sqlite3_free(sql);
+                              return s;
+                            }()
                           : "") +
                // The layer lasts as long as the project's layer_length
                // setting says, if it is set: AbsentMotion's New Layer

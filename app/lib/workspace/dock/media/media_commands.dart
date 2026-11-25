@@ -142,6 +142,9 @@ class MediaCommands {
 
   void fillShape(int shape, String file) => fillShapeWith(c.ws, shape, file);
 
+  void applyAimed(int layer, String prop, String file) =>
+      applyAimedMedia(c.ws, layer, prop, file);
+
   /// Replaces [layer]'s source file, keeping position, keyframes and effects.
   void replaceSource(int layer, String file) => replaceLayerSource(
     c.ws,

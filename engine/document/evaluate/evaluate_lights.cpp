@@ -47,14 +47,20 @@ void evaluate_lights(const Evaluation& evaluation) {
   Stage& s = evaluation.s;
   const double now = evaluation.now;
   const std::vector<EvaluatedLayer>& lies = evaluation.lies;
+  // Sync the stage's IBL into every offscreen layer/group scene so 2D-overlay
+  // 3D solids and grouped layers receive the exact same HDR lighting.
+  for (const auto& [layer, fx] : d.effects.layerFx)
+    if (fx.view && fx.view->getScene())
+      fx.view->getScene()->setIndirectLight(s.scene->getIndirectLight());
   for (const EvaluatedLayer& one : lies) {
     const utils::Entity e = one.shown->light;
     if (e.isNull()) continue;
     std::vector<Scene*> all{s.scene};
-    // Also the effects scenes of groups with effects of their own, so their
-    // layers are lit as on the stage.
-    for (const auto& [layer, e] : d.effects.layerFx)
-      if (e.view && doc_holds_fx(d, layer)) all.push_back(e.view->getScene());
+    // Also the offscreen scenes of groups and 2D-overlay 3D layers so they are
+    // lit identically to the stage.
+    for (const auto& [layer, fx] : d.effects.layerFx)
+      if (fx.view && (doc_holds_fx(d, layer) || doc_own_fx(d, layer)))
+        all.push_back(fx.view->getScene());
     for (Scene* sc : all)
       one.on ? (sc->hasEntity(e) ? void() : sc->addEntity(e)) : sc->remove(e);
     if (!one.on) continue;

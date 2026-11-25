@@ -50,6 +50,7 @@ struct DocShownLayer {
   filament::MaterialInstance* splatPlain = nullptr;
   bool splatDone = false;
   int run = -1, lies = -1;
+  bool wasSolid = false;
   // sketch: a p5.js sketch's mesh and what it was last made from (see
   // sketch.h).
   bool sketch = false;

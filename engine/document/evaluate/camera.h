@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "stage/render/render_stage.h"
+
 namespace filament {
 class IndirectLight;
 class Skybox;
@@ -41,13 +43,15 @@ struct DocLook {
   std::map<std::string, filament::Skybox*> skies;
   // The KTX bytes each skybox texture keeps a pointer into.
   std::vector<std::vector<uint8_t>> skyBytes;
+  // Runtime GPU-prefiltered HDR environments loaded from user .hdr files.
+  std::map<std::string, HdrRoom> hdrRooms;
   // The room behind everything, once one is set.
   filament::Skybox* sky = nullptr;
-  // The color behind everything: a flat color as large as the stage, drawn
-  // before everything else in the stage's own view.
+  // The color/gradient/image behind everything: drawn first without depth.
   Canvas2D* backdrop = nullptr;
-  // The color the backdrop was made in.
+  // The signature and reference height the backdrop was made with.
   std::string backdropIs;
+  float backdropHigh = 1.f;
 };
 
 // The camera the stage is seen through at the current time, as doc_evaluate

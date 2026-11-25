@@ -48,6 +48,10 @@ class TransformBody extends StatelessWidget {
         doc.watch('v_space'),
       ]),
       builder: (context, _) {
+        final pos = [
+          for (final id in const ['v_x', 'v_y', 'v_z'])
+            if (params.containsKey(id)) id,
+        ];
         final scale = [
           for (final id in const ['v_scale_x', 'v_scale_y', 'v_scale_z'])
             if (params.containsKey(id)) id,
@@ -83,14 +87,16 @@ class TransformBody extends StatelessWidget {
               TransformCanvas(params: params, linked: linked),
               SizedBox(height: InspectorSkin.titleGap),
             ],
-            const AxisHeader(),
-            TransformRow(
-              mark: (c, s) => drawMove(c, s, _lit(TransformZone.move)),
-              hot: TransformZone.move,
-              label: 'Position',
-              unit: params['v_x']?.unit ?? '',
-              cells: [field('v_x'), field('v_y'), field('v_z')],
-            ),
+            if (pos.isNotEmpty || scale.isNotEmpty || rotate.isNotEmpty)
+              const AxisHeader(),
+            if (pos.isNotEmpty)
+              TransformRow(
+                mark: (c, s) => drawMove(c, s, _lit(TransformZone.move)),
+                hot: TransformZone.move,
+                label: 'Position',
+                unit: params['v_x']?.unit ?? '',
+                cells: [for (final id in pos) field(id)],
+              ),
             if (scale.isNotEmpty)
               TransformRow(
                 mark: (c, s) => drawScale(
