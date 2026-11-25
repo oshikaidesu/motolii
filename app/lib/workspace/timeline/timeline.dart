@@ -47,6 +47,8 @@ class _TimelinePaneState extends State<TimelinePane>
   late final Ticker _ticker = createTicker(_tick);
   late final Ticker _reorderTicker = createTicker(_reorderTick);
   Duration _reorderLast = Duration.zero;
+  late final Ticker _dragScrollTicker = createTicker(_dragScrollTick);
+  Duration _dragScrollLast = Duration.zero;
   // One closure, kept so that the listener removed is the one that was added.
   late final VoidCallback _listener = _changed;
   late final VoidCallback _pickedListener = _revealSelected;
@@ -144,6 +146,14 @@ class _TimelinePaneState extends State<TimelinePane>
         cb?.call();
       });
     };
+    drag.onDragStateChanged = () {
+      if (drag.isDragging) {
+        _dragScrollLast = Duration.zero;
+        if (!_dragScrollTicker.isActive) _dragScrollTicker.start();
+      } else {
+        _dragScrollTicker.stop();
+      }
+    };
     HardwareKeyboard.instance.addHandler(_escapeKey);
     // Starts listening for requests from the app's commands (timeline_requests.dart).
     listenForRequests();
@@ -175,6 +185,7 @@ class _TimelinePaneState extends State<TimelinePane>
     workspace?.on[WorkspaceAspect.picked]!.removeListener(_pickedListener);
     _ticker.dispose();
     _reorderTicker.dispose();
+    _dragScrollTicker.dispose();
     _zoomAnim.dispose();
     _liftAnim.dispose();
     _shiftAnim.dispose();
@@ -292,6 +303,14 @@ class _TimelinePaneState extends State<TimelinePane>
       rows.autoScrollStep(dt);
     }
     _reorderLast = elapsed;
+  }
+
+  void _dragScrollTick(Duration elapsed) {
+    if (_dragScrollLast != Duration.zero) {
+      final dt = (elapsed - _dragScrollLast).inMicroseconds / 1e6;
+      drag.autoScrollStep(dt);
+    }
+    _dragScrollLast = elapsed;
   }
 
   void _zoomStep() {

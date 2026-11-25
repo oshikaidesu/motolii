@@ -123,8 +123,16 @@ void main() {
       // 16 px per frame: 120 - (490 - 10) / 16 = 90.
       expect(viewport.scroll, 90);
       viewport.setZoom(1, anchor: 120);
-      // 120 - (490 - 10) / 4 = 0, and at zoom 1 nothing can be scrolled.
+      // Fit resets scroll to 0 even when horizontal headroom exists.
       expect(viewport.scroll, 0);
+      expect(viewport.zoom, 1);
+      final withFloor = TimelineViewport(() => 240, minSpan: () => 300)
+        ..layout(trackWidth: 984, rowsHeight: 100, rows: 10)
+        ..setZoom(2, anchor: 120)
+        ..scrollTo(150)
+        ..setZoom(1, anchor: 120);
+      expect(withFloor.scroll, 0);
+      expect(withFloor.zoom, 1);
     });
 
     test('clampScroll keeps a scroll between the start and the last full '

@@ -117,11 +117,18 @@ class TimelineViewport extends ChangeNotifier {
   }
 
   /// Zooms to [z] relative to [fit], keeping frame [anchor] where it is on screen.
+  /// Zooming to 1 (Fit) resets scroll to 0 so frame 0 is never left off-screen by headroom.
   void setZoom(double z, {required int anchor}) {
     final nz = z.clamp(1.0, TimelineMetrics.maxZoom);
+    if (nz <= 1.0001) {
+      _pixelsPerFrame = null;
+      _scroll = 0;
+      notifyListeners();
+      return;
+    }
     final a = anchor, ax = view.x(a);
     final nextPpf = fit * nz;
-    _pixelsPerFrame = nz <= 1.0001 ? null : nextPpf;
+    _pixelsPerFrame = nextPpf;
     _scroll = clampScroll(a - (ax - TimelineMetrics.padL) / nextPpf);
     notifyListeners();
   }

@@ -137,25 +137,50 @@ class TrackDrag extends ChangeNotifier {
   }
 
   static const _edgeMargin = 40.0;
-  static const _edgeSpeed = 8.0;
+  static const _edgeSpeedPerSec = 420.0;
+  Offset? _dragPointer;
 
-  void _edgeScroll(double x) {
+  /// Callback invoked when a track drag starts/ends so the pane can drive continuous horizontal edge auto-scroll.
+  VoidCallback? onDragStateChanged;
+
+  /// Whether any horizontal drag (bar, keyframe slide/stretch, or selection box) is active.
+  bool get isDragging =>
+      _bar != null ||
+      _slide != null ||
+      _stretch != null ||
+      _selectionBox != null;
+
+  /// Advances horizontal edge auto-scroll while the pointer is held near the left or right track edge.
+  void autoScrollStep(double dtSeconds) {
+    final p = _dragPointer;
+    if (p == null || !isDragging) return;
     final w = _viewport.trackWidth;
-    if (x < _edgeMargin) {
-      _viewport.scrollBy(-_edgeSpeed * (1 - x / _edgeMargin));
-    } else if (x > w - _edgeMargin) {
-      _viewport.scrollBy(_edgeSpeed * (1 - (w - x) / _edgeMargin));
+    double speed = 0;
+    if (p.dx < _edgeMargin) {
+      final depth = (1 - p.dx / _edgeMargin).clamp(0.0, 1.0);
+      speed = -_edgeSpeedPerSec * depth * depth;
+    } else if (p.dx > w - _edgeMargin) {
+      final depth = (1 - (w - p.dx) / _edgeMargin).clamp(0.0, 1.0);
+      speed = _edgeSpeedPerSec * depth * depth;
+    }
+    if (speed == 0) return;
+    final before = _viewport.scroll;
+    _viewport.scrollBy(speed * math.min(dtSeconds, 0.1));
+    if (_viewport.scroll != before) {
+      move(p, fromAutoScroll: true);
     }
   }
 
   /// Drag start: bar, keyframe, or selection box.
   void down(Offset p) {
+    _dragPointer = p;
     if (!_grab(p)) {
       _selectionBox = (p, p);
       notifyListeners();
     } else if (_bar != null) {
       _viewport.freezeScale();
     }
+    onDragStateChanged?.call();
   }
 
   void _boxUp() {
@@ -193,8 +218,8 @@ class TrackDrag extends ChangeNotifier {
   }
 
   /// Drag update.
-  void move(Offset p) {
-    _edgeScroll(p.dx);
+  void move(Offset p, {bool fromAutoScroll = false}) {
+    _dragPointer = p;
     if (_selectionBox case (final from, _)?) {
       _selectionBox = (from, p);
       notifyListeners();
@@ -314,14 +339,20 @@ class TrackDrag extends ChangeNotifier {
 
   /// Drag end. [keep] false = cancelled; the engine discards the change.
   void up({bool keep = true}) {
+    _dragPointer = null;
     if (_restAt != null) {
       _restAt = null;
       notifyListeners();
     }
     if (_selectionBox != null) {
-      if (keep) return _boxUp();
+      if (keep) {
+        _boxUp();
+        onDragStateChanged?.call();
+        return;
+      }
       _selectionBox = null;
       notifyListeners();
+      onDragStateChanged?.call();
       return;
     }
     if (_fade case final fd?) {
@@ -350,6 +381,7 @@ class TrackDrag extends ChangeNotifier {
       _slid = 0;
       final ws = workspace!;
       keep ? ws.live.done(null, (_) => ws.reread()) : ws.live.cancel();
+      onDragStateChanged?.call();
       return;
     }
     if (_slide != null) {
@@ -359,6 +391,7 @@ class TrackDrag extends ChangeNotifier {
       _slid = 0;
       final ws = workspace!;
       keep ? ws.live.done(null, (_) => ws.reread()) : ws.live.cancel();
+      onDragStateChanged?.call();
       return;
     }
     final h = _bar, ws = workspace!;
@@ -372,6 +405,7 @@ class TrackDrag extends ChangeNotifier {
     _barShift = 0;
     _workWasFull = false;
     _dragStartDuration = 0;
+    onDragStateChanged?.call();
     if (_limitEdge != null) {
       _limitEdge = null;
       notifyListeners();
