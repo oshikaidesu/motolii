@@ -15,6 +15,20 @@ import 'package:motolii/bridge/motolii_writes.dart';
 
 const _channel = MethodChannel('motolii/stage');
 
+/// Closes any native engine left running by a previous isolate after a hot restart.
+Future<void> releaseLeakedStageEngine() async {
+  try {
+    await _channel.invokeMethod<bool>('releaseLeaked');
+  } catch (_) {}
+}
+
+/// Unregisters stage textures and clears the native handle tracker before calling `motolii_close`.
+Future<void> stopStageTextures(int handleAddress) async {
+  try {
+    await _channel.invokeMethod<void>('stop', {'handle': handleAddress});
+  } catch (_) {}
+}
+
 /// Cached video thumbnail, keyed by path + mtime.
 final _thumbnails = <String, Future<String?>>{};
 Future<String?> _thumbnail(

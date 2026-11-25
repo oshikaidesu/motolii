@@ -112,13 +112,59 @@ enum StageTexture {
   private typealias FrontFn = @convention(c) (UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
   private typealias FramesFn = @convention(c) (UnsafeMutableRawPointer?) -> UInt64
   private typealias FinishedFn = @convention(c) (UnsafeMutableRawPointer?, @convention(c) (UnsafeMutableRawPointer?) -> Void, UnsafeMutableRawPointer?) -> Void
+  private typealias CloseFn = @convention(c) (UnsafeMutableRawPointer?) -> Void
 
   private static var shared: [String: LiveTexture] = [:]
+  private static var activeLib: UnsafeMutableRawPointer?
+  private static var activeHandle: UnsafeMutableRawPointer?
+
+  private static func stopAllTextures() {
+    for tex in shared.values { tex.stop() }
+    shared.removeAll()
+  }
 
   static func attach(to controller: FlutterViewController) {
     let registrar = controller.registrar(forPlugin: "MotoliiStage")
     let channel = FlutterMethodChannel(name: "motolii/stage", binaryMessenger: registrar.messenger)
     channel.setMethodCallHandler { call, result in
+      if call.method == "stop" {
+        stopAllTextures()
+        if let a = call.arguments as? [String: Any], let handle = a["handle"] as? Int,
+           let inside = UnsafeMutableRawPointer(bitPattern: handle)
+        {
+          if let lib = activeLib, activeHandle == inside, let t = dlsym(lib, "motolii_finished") {
+            unsafeBitCast(t, to: FinishedFn.self)(inside, { _ in }, nil)
+          }
+          if activeHandle == inside {
+            activeHandle = nil
+            activeLib = nil
+          }
+        }
+        result(nil)
+        return
+      }
+      if call.method == "releaseLeaked" {
+        stopAllTextures()
+        guard let prevLib = activeLib, let prevHandle = activeHandle else {
+          result(false)
+          return
+        }
+        activeLib = nil
+        activeHandle = nil
+        if let t = dlsym(prevLib, "motolii_finished") {
+          unsafeBitCast(t, to: FinishedFn.self)(prevHandle, { _ in }, nil)
+        }
+        if let c = dlsym(prevLib, "motolii_close") {
+          let closeFn = unsafeBitCast(c, to: CloseFn.self)
+          DispatchQueue.global(qos: .userInitiated).async {
+            closeFn(prevHandle)
+            DispatchQueue.main.async { result(true) }
+          }
+        } else {
+          result(false)
+        }
+        return
+      }
       guard call.method == "start", let a = call.arguments as? [String: Any], let lib = a["lib"] as? String, let handle = a["handle"] as? Int else {
         result(FlutterMethodNotImplemented)
         return
@@ -128,6 +174,8 @@ enum StageTexture {
       shared[frontName] = nil
       if let h = dlopen(lib, RTLD_NOW), let f = dlsym(h, frontName), let n = dlsym(h, framesName) {
         let front = unsafeBitCast(f, to: FrontFn.self), frames = unsafeBitCast(n, to: FramesFn.self), inside = UnsafeMutableRawPointer(bitPattern: handle)
+        activeLib = h
+        activeHandle = inside
         shared[frontName] = LiveTexture(textures: registrar.textures, front: { front(inside) }, frames: { frames(inside) })
         if let t = dlsym(h, "motolii_finished") {
           unsafeBitCast(t, to: FinishedFn.self)(inside, { _ in DispatchQueue.main.async { StageTexture.shared.values.forEach { $0.check() } } }, nil)

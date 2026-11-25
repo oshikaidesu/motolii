@@ -15,6 +15,9 @@ class ProjectSession {
   /// The time of the engine's playhead in seconds, or 0 when none is open.
   double get now => _engine?.now ?? 0;
 
+  /// Closes any engine left alive across a hot restart before opening a new one.
+  static Future<void> releaseLeaked() => releaseLeakedStageEngine();
+
   /// Opens [doc] in the engine, creating it if it does not exist. False when the engine cannot open it.
   bool open(String doc) {
     _engine = Motolii.open(doc);
@@ -23,8 +26,20 @@ class ProjectSession {
 
   /// Closes the engine and forgets it.
   void close() {
-    _engine?.close();
+    final e = _engine;
     _engine = null;
+    if (e == null) return;
+    stopStageTextures(e.handle.address);
+    e.close();
+  }
+
+  /// Stops Flutter stage textures first, then closes the engine cleanly (used on project switch & hot restart).
+  Future<void> closeAsync() async {
+    final e = _engine;
+    _engine = null;
+    if (e == null) return;
+    await stopStageTextures(e.handle.address);
+    e.close();
   }
 
   /// Asks the engine to follow the elements as a project opens. It is sent before the controller is joined, so the

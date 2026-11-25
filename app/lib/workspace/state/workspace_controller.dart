@@ -134,6 +134,7 @@ class WorkspaceController extends ChangeNotifier {
   /// Host callbacks: resize and export.
   void Function(int wide, int high)? onSize;
   VoidCallback? onRender;
+  VoidCallback? onHotRestart;
 
   /// Where the next export is written. Null = default beside the project.
   String? renderTo;

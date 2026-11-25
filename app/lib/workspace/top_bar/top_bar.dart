@@ -209,8 +209,13 @@ class _HotRestartButton extends StatelessWidget {
   const _HotRestartButton();
 
   static void _restart(BuildContext context) {
+    final ws = WorkspaceScope.read(context);
+    if (ws.onHotRestart case final restart?) {
+      restart();
+      return;
+    }
     if (!triggerLiveHotRestart()) {
-      WorkspaceScope.read(context).notice = 'live.sh not attached';
+      ws.notice = 'live.sh not attached';
     }
   }
 
