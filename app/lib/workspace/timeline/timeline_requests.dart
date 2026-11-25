@@ -79,9 +79,9 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
         if (frames.isEmpty) return;
         final a = frames.reduce((p, q) => p < q ? p : q),
             b = frames.reduce((p, q) => p > q ? p : q),
-            span = (b - a).clamp(6, WorkspaceController.duration);
+            span = (b - a).clamp(6, viewport.span);
         _before ??= (viewport.zoom, viewport.scroll);
-        setZoom(WorkspaceController.duration / (span * 1.2), anchor: a);
+        setZoom(viewport.span / (span * 1.2), anchor: a);
         viewport.scrollTo(a - span * .1);
       case 'back':
         if (_before case (final z, final s)?) {

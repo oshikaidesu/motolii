@@ -29,30 +29,33 @@ class TimelineView {
 
 /// The timeline's zoom and scroll. [layout] does not notify (called while building).
 class TimelineViewport extends ChangeNotifier {
-  TimelineViewport(this._duration, {this.minHeadroom});
+  TimelineViewport(this._duration, {this.minSpan});
 
   final int Function() _duration;
-  final int Function()? minHeadroom;
-  int? _lockedDuration;
+  final int Function()? minSpan;
+  double? _pixelsPerFrame;
 
-  int get duration => _lockedDuration ?? _duration();
+  int get duration => _duration();
 
-  /// Freezes the scale reference duration during a bar drag so extending a bar past the end does not shrink the ruler under the pointer.
-  void lockDuration() {
-    _lockedDuration ??= _duration();
+  /// Minimum timeline span in frames (e.g. 10 s), so short projects always show enough room to extend bars.
+  int get span => math.max(duration, minSpan?.call() ?? 0);
+
+  /// Locks the current pixels-per-frame scale so extending or shortening layers never shrinks or jumps the ruler.
+  void freezeScale() {
+    _pixelsPerFrame ??= fit;
   }
 
-  /// Releases the frozen duration after a drag ends and clamps scroll to the updated project length.
-  void unlockDuration() {
-    if (_lockedDuration == null) return;
-    _lockedDuration = null;
-    _scroll = clampScroll(_scroll);
-    notifyListeners();
-  }
+  /// Pixels per frame at zoom 1 (whole timeline span fits).
+  double get fit => math.max(
+    .1,
+    (_trackWidth - TimelineMetrics.padL - TimelineMetrics.padR) / span,
+  );
 
-  /// 1 = whole project visible, [TimelineMetrics.maxZoom] = closest.
-  double get zoom => _zoom;
-  double _zoom = 1;
+  /// Current horizontal scale in pixels per frame. Stays detached from [duration] once frozen or zoomed.
+  double get pixelsPerFrame => _pixelsPerFrame ?? fit;
+
+  /// Relative zoom against [fit]. 1 = whole [span] fits; detached scales can exceed or drop below 1 when [duration] changes.
+  double get zoom => _pixelsPerFrame == null ? 1.0 : _pixelsPerFrame! / fit;
 
   double get scroll => _scroll;
   double _scroll = 0;
@@ -68,25 +71,26 @@ class TimelineViewport extends ChangeNotifier {
 
   int _rows = 0;
 
-  /// Pixels per frame at zoom 1 (whole project fits).
-  double get fit => math.max(
-    .1,
-    (_trackWidth - TimelineMetrics.padL - TimelineMetrics.padR) / duration,
+  TimelineView get view => TimelineView(pixelsPerFrame, _scroll);
+
+  double get visible => math.max(
+    1.0,
+    (_trackWidth - TimelineMetrics.padL - TimelineMetrics.padR) /
+        pixelsPerFrame,
   );
 
-  TimelineView get view => TimelineView(fit * _zoom, _scroll);
-
-  double get visible => duration / _zoom;
-
-  /// Extra horizontal scroll headroom past the project end so bars can be extended freely.
+  /// Extra horizontal scroll headroom past the timeline span so bars can always be extended further right.
   double get horizontalHeadroom =>
-      math.max(visible * 0.25, (minHeadroom?.call() ?? 0).toDouble());
+      math.max(visible * 0.25, (minSpan?.call() ?? 0).toDouble());
+
+  /// Total frame range covered by the overview strip (never shorter than [span] or the currently visible end).
+  double get overviewSpan => math.max(span.toDouble(), _scroll + visible);
 
   /// Extra vertical scroll headroom below the last row so the bottom row never sticks to the edge.
   static double get verticalHeadroom => TimelineMetrics.row * 3;
 
   double clampScroll(double s) => s
-      .clamp(0.0, math.max(0.0, duration - visible) + horizontalHeadroom)
+      .clamp(0.0, math.max(0.0, span - visible) + horizontalHeadroom)
       .toDouble();
 
   double clampVerticalScroll(int rows) => _verticalScroll
@@ -112,18 +116,19 @@ class TimelineViewport extends ChangeNotifier {
     _verticalScroll = clampVerticalScroll(rows);
   }
 
-  /// Zooms to [z], keeping frame [anchor] where it is on screen.
+  /// Zooms to [z] relative to [fit], keeping frame [anchor] where it is on screen.
   void setZoom(double z, {required int anchor}) {
     final nz = z.clamp(1.0, TimelineMetrics.maxZoom);
     final a = anchor, ax = view.x(a);
-    _zoom = nz;
-    _scroll = clampScroll(a - (ax - TimelineMetrics.padL) / (fit * nz));
+    final nextPpf = fit * nz;
+    _pixelsPerFrame = nz <= 1.0001 ? null : nextPpf;
+    _scroll = clampScroll(a - (ax - TimelineMetrics.padL) / nextPpf);
     notifyListeners();
   }
 
   /// Keeps frame [f] in view: jumps when it leaves, nudges in the outer 8 %.
   void follow(int f) {
-    if (_zoom <= 1) return;
+    if (_pixelsPerFrame == null && _scroll <= 0) return;
     final v = view, x = v.x(f);
     final right = _trackWidth - TimelineMetrics.padR;
     final was = _scroll;

@@ -17,11 +17,12 @@ class TimelineOverview extends StatefulWidget {
     super.key,
     required this.from,
     required this.to,
+    required this.total,
     required this.frame,
     required this.onPan,
     required this.onZoom,
   });
-  final double from, to;
+  final double from, to, total;
   final int frame;
   final ValueChanged<Offset> onPan;
   final void Function(double zoom, int anchor) onZoom;
@@ -34,7 +35,7 @@ class _OverviewState extends State<TimelineOverview> {
   _Grab? _grab;
 
   double _x(double f, double w) =>
-      4 + f / WorkspaceController.duration * (w - 8);
+      4 + f / math.max(1.0, widget.total) * (w - 8);
 
   _Grab _hitTest(Offset p, double w) {
     final a = _x(widget.from, w), b = _x(widget.to, w);
@@ -52,7 +53,7 @@ class _OverviewState extends State<TimelineOverview> {
   void _update(DragUpdateDetails d) {
     if (_grab == null) return;
     final w = (context.findRenderObject() as RenderBox).size.width;
-    final dur = WorkspaceController.duration.toDouble();
+    final dur = math.max(1.0, widget.total);
     final strip = w - 8;
     if (_grab == _Grab.body) return widget.onPan(d.localPosition);
 
@@ -87,6 +88,8 @@ class _OverviewState extends State<TimelineOverview> {
           painter: TimelineOverviewPainter(
             from: widget.from,
             to: widget.to,
+            total: widget.total,
+            duration: WorkspaceController.duration,
             frame: widget.frame,
             hot: _h,
           ),

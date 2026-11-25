@@ -164,9 +164,10 @@ class TimelineRulerPainter extends CustomPainter {
         markColors[f] ?? WindowTokens.toneText,
       ));
     }
+    final lastFrame = view.frameAt(s.width).ceil();
     if (view.pixelsPerFrame >= 3) {
       final f0 = view.scroll.floor();
-      for (var f = math.max(0, f0); f <= WorkspaceController.duration; f++) {
+      for (var f = math.max(0, f0); f <= lastFrame; f++) {
         final x = view.x(f).roundToDouble();
         if (x > s.width) break;
         if (f % fn != 0) {
@@ -175,17 +176,17 @@ class TimelineRulerPainter extends CustomPainter {
       }
     }
     final f0 = (view.scroll / fn).floor() * fn;
-    for (
-      var f = math.max(0.0, f0);
-      f <= WorkspaceController.duration;
-      f += fn
-    ) {
+    for (var f = math.max(0.0, f0); f <= lastFrame; f += fn) {
       final x = view.x(f).roundToDouble();
       if (x > s.width) break;
       final isMajor = f % mj == 0;
+      final pastEnd = f > WorkspaceController.duration;
       c.drawRect(
         Rect.fromLTWH(x, bottom - (isMajor ? 9 : 5), 1, isMajor ? 9 : 5),
-        p..color = isMajor ? Grey.g63 : Grey.g44,
+        p
+          ..color = pastEnd
+              ? (isMajor ? Grey.g44 : Grey.g26)
+              : (isMajor ? Grey.g63 : Grey.g44),
       );
       if (isMajor) {
         if (flags.any(
@@ -198,7 +199,8 @@ class TimelineRulerPainter extends CustomPainter {
         final sec = f ~/ fps, fr = (f % fps).round();
         final t = lineText(
           mj >= fps ? '${sec}s' : '$sec:${fr.toString().padLeft(2, '0')}',
-          TextStyles.value(Grey.g76).copyWith(fontSize: TextStyles.px(10)),
+          TextStyles.value(pastEnd ? Grey.g44 : Grey.g76)
+              .copyWith(fontSize: TextStyles.px(10)),
         );
         t.paint(c, Offset(x + 3, TimelineMetrics.band + 3));
         t.dispose();

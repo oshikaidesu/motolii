@@ -216,7 +216,11 @@ class TimelineHeader extends StatelessWidget {
               if (slide) ...[
                 MiniSlider(
                   key: const ValueKey('ws-tl-zoom'),
-                  values: [math.log(zoom) / math.log(TimelineMetrics.maxZoom)],
+                  values: [
+                    (math.log(zoom.clamp(1.0, TimelineMetrics.maxZoom)) /
+                            math.log(TimelineMetrics.maxZoom))
+                        .clamp(0.0, 1.0),
+                  ],
                   width: Shape.z(96),
                   step: .001,
                   height: 22,

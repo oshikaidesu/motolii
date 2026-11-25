@@ -11,7 +11,6 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Badge;
 import 'package:motolii/workspace/state/layer.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 
@@ -208,22 +207,35 @@ class TimelineOverviewPainter extends CustomPainter {
   const TimelineOverviewPainter({
     required this.from,
     required this.to,
+    required this.total,
+    required this.duration,
     required this.frame,
     required this.hot,
   });
-  final double from, to;
-  final int frame;
+  final double from, to, total;
+  final int duration, frame;
   final bool hot;
 
   @override
   void paint(Canvas c, Size s) {
-    final p = Paint(), w = s.width - 8;
-    double x(double f) => 4 + f / WorkspaceController.duration * w;
+    final p = Paint(), w = s.width - 8, span = math.max(1.0, total);
+    double x(double f) => 4 + (f / span).clamp(0.0, 1.0) * w;
     c.drawRect(Offset.zero & s, p..color = WindowTokens.body);
     c.drawRRect(
       RRect.fromLTRBR(4, 3, s.width - 4, s.height - 3, Shape.r(3)),
       p..color = Grey.g13,
     );
+    if (duration < span) {
+      c.drawRect(
+        Rect.fromLTWH(
+          x(duration.toDouble()).roundToDouble(),
+          3,
+          1,
+          s.height - 6,
+        ),
+        p..color = Grey.g38,
+      );
+    }
     c.drawRRect(
       RRect.fromLTRBR(
         x(from),
@@ -242,7 +254,12 @@ class TimelineOverviewPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(TimelineOverviewPainter o) =>
-      o.from != from || o.to != to || o.frame != frame || o.hot != hot;
+      o.from != from ||
+      o.to != to ||
+      o.total != total ||
+      o.duration != duration ||
+      o.frame != frame ||
+      o.hot != hot;
 }
 
 // ---------------------------------------------------------------- kind chip

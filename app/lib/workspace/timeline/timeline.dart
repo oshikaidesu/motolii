@@ -75,7 +75,7 @@ class _TimelinePaneState extends State<TimelinePane>
   @override
   final viewport = TimelineViewport(
     () => WorkspaceController.duration,
-    minHeadroom: () => WorkspaceController.fps * 10,
+    minSpan: () => WorkspaceController.fps * 10,
   );
 
   /// The beats, video frames, thumbnails and waveforms read for the rows.
@@ -283,7 +283,7 @@ class _TimelinePaneState extends State<TimelinePane>
     anchor: viewport.view
         .frameAt(at.dx)
         .round()
-        .clamp(0, WorkspaceController.duration),
+        .clamp(0, viewport.overviewSpan.round()),
   );
 
   @override
@@ -314,7 +314,7 @@ class _TimelinePaneState extends State<TimelinePane>
 
   @override
   void overviewTo(Offset p, double w) {
-    final f = (p.dx - 4) / (w - 8) * WorkspaceController.duration;
+    final f = (p.dx - 4) / (w - 8) * viewport.overviewSpan;
     viewport.scrollTo(f - viewport.visible / 2);
   }
 
@@ -342,16 +342,19 @@ class _TimelinePaneState extends State<TimelinePane>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TimelineHeader(
-                ws: ws,
-                loop: timeline_service.isLooping(ws),
-                zoom: viewport.zoom,
-                onToggle: _toggle,
-                onStep: _step,
-                onLoop: () =>
-                    setState(() => timeline_service.toggleLooping(ws)),
-                onZoom: setZoom,
-                onMark: setMark,
+              ListenableBuilder(
+                listenable: viewport,
+                builder: (_, _) => TimelineHeader(
+                  ws: ws,
+                  loop: timeline_service.isLooping(ws),
+                  zoom: viewport.zoom,
+                  onToggle: _toggle,
+                  onStep: _step,
+                  onLoop: () =>
+                      setState(() => timeline_service.toggleLooping(ws)),
+                  onZoom: setZoom,
+                  onMark: setMark,
+                ),
               ),
               Expanded(
                 child: Row(

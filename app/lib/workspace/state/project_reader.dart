@@ -459,9 +459,10 @@ class ProjectReader {
     ];
   }
 
-  (double, double) get work => _inside!.work;
+  (double, double) get work =>
+      _inside?.work ?? (0.0, _composition.duration / _frameRate);
 
-  List<(double, String)> get marks => _inside!.marks;
+  List<(double, String)> get marks => _inside?.marks ?? const [];
 
   /// Frames that J and K jump to.
   Set<int> stops({Set<int> skip = const {}}) => {

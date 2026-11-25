@@ -60,6 +60,7 @@ void _vLines(
   required Color fine,
   Beats? beats,
 }) {
+  if (w <= 0) return;
   final mj = majorTickSpacing(v.pixelsPerFrame, fps),
       fn = fineTickSpacing(v.pixelsPerFrame, fps, mj),
       p = Paint(),
@@ -104,7 +105,8 @@ void _vLines(
     if (x1 > x0) c.drawRect(Rect.fromLTRB(x0, top, x1, bottom), p);
   }
   final f0 = (v.scroll / fn).floor() * fn;
-  for (var f = f0; f <= WorkspaceController.duration; f += fn) {
+  final fEnd = v.frameAt(w).ceil();
+  for (var f = math.max(0.0, f0); f <= fEnd; f += fn) {
     final x = v.x(f).roundToDouble();
     if (x > w) break;
     if (x < 0) continue;
@@ -167,23 +169,30 @@ class TimelineTracksPainter extends CustomPainter {
         p..color = Grey.rowLine,
       );
     }
-    if (end < s.width) {
-      c.drawRect(
-        Rect.fromLTRB(end, 0, s.width, s.height),
-        p..color = WindowTokens.body,
-      );
-    }
     _vLines(
       c,
       view,
       fps,
-      math.min(s.width, end),
+      s.width,
       0,
       s.height,
       major: Grey.g20.withValues(alpha: 0.65),
       fine: Grey.g15.withValues(alpha: 0.45),
       beats: tempo,
     );
+    // Dim the headroom past the current project duration lightly while keeping rows and grid visible.
+    if (end < s.width) {
+      c.drawRect(
+        Rect.fromLTRB(math.max(0.0, end), 0, s.width, s.height),
+        p..color = Grey.g00.withValues(alpha: 0.22),
+      );
+      if (end >= 0) {
+        c.drawRect(
+          Rect.fromLTWH(end.roundToDouble(), 0, 1, s.height),
+          p..color = Grey.g38,
+        );
+      }
+    }
     final dragRow = rowsState?.draggingRowIndex;
     for (var i = 0; i < rows.length; i++) {
       if (i == dragRow) continue;

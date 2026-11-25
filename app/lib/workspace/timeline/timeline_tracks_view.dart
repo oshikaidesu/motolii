@@ -151,6 +151,7 @@ mixin TimelineTracksView<T extends StatefulWidget>
                   builder: (_, _) => TimelineOverview(
                     from: viewport.scroll,
                     to: viewport.scroll + viewport.visible,
+                    total: viewport.overviewSpan,
                     frame: ws.moment.value,
                     onPan: (p) => overviewTo(p, box.maxWidth),
                     onZoom: overviewZoom,

@@ -137,11 +137,33 @@ void main() {
       expect(viewport.clampScroll(-5), 0);
       expect(viewport.clampScroll(90), 90);
       expect(viewport.clampScroll(200), 195);
-      final withFloor = TimelineViewport(() => 240, minHeadroom: () => 300)
+      final withFloor = TimelineViewport(() => 240, minSpan: () => 300)
         ..layout(trackWidth: 984, rowsHeight: 100, rows: 10);
-      // 10 s floor (300 frames at 30 fps) exceeds 25% of 240 (60).
+      // 10 s floor (300 frames at 30 fps) sets the initial span to 300 frames and adds 300 frames of headroom.
+      expect(withFloor.span, 300);
+      expect(withFloor.visible, 300);
       expect(withFloor.clampScroll(500), 300);
     });
+
+    test(
+      'freezeScale keeps pixelsPerFrame fixed when duration grows past minSpan',
+      () {
+        var frames = 240;
+        final viewport = TimelineViewport(() => frames, minSpan: () => 300)
+          ..layout(trackWidth: 984, rowsHeight: 100, rows: 10);
+        expect(viewport.pixelsPerFrame, 3.2); // 960 / 300
+        viewport.freezeScale();
+        frames = 480;
+        expect(viewport.span, 480);
+        // Scale stays at 3.2 px/frame instead of shrinking to 2.0 px/frame.
+        expect(viewport.pixelsPerFrame, 3.2);
+        expect(viewport.visible, 300);
+        expect(viewport.overviewSpan, 480);
+        // Explicit Fit (zoom 1) refits to the grown span.
+        viewport.setZoom(1, anchor: 0);
+        expect(viewport.pixelsPerFrame, 2.0);
+      },
+    );
 
     test('scrollTo scrolls to a frame, kept inside the project headroom', () {
       final viewport = viewportOf()..setZoom(4, anchor: 0);
@@ -190,7 +212,8 @@ void main() {
         ..scrollTo(180);
       frames = 120;
       viewport.layout(trackWidth: 984, rowsHeight: 100, rows: 1);
-      expect(viewport.scroll, 97.5); // (120 - 30) + 30 * 0.25
+      // Scale stays at 16 px/frame (visible = 60), so max scroll is (120 - 60) + 60 * 0.25.
+      expect(viewport.scroll, 75);
     });
 
     test('a gesture tells the listeners once, laying out does not', () {
