@@ -184,7 +184,7 @@ class OptionsStrip extends StatelessWidget {
           onSelect: (i) => ws.setOverview(i == 1),
         ),
       ),
-      if (!ws.freeEye) _seg(c, 'cam.drag', const ['Orbit', 'Pan']),
+      if (!ws.freeEye) _seg(c, 'cam.drag', const ['Pan', 'Orbit']),
       if (ws.freeEye)
         Chip(
           key: const ValueKey('ws-camera-align-chip'),

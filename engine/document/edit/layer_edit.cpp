@@ -518,7 +518,9 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
       const double z = doc_number(d, layer, "z", now, 0);
       const double sx = doc_number(d, layer, "scale_x", now, 1);
       const double sy = doc_number(d, layer, "scale_y", now, 1);
-      double nx = x, ny = y, nz = z, nsx = sx, nsy = sy;
+      const double rot = doc_number(d, layer, "rotate", now, 0);
+      const double camRoll = cam ? doc_number(d, cam, "rotate", now, 0) : 0.0;
+      double nx = x, ny = y, nz = z, nsx = sx, nsy = sy, nrot = rot;
       bool convert = false;
       if (!was2d && next2d) {
         const math::double3 worldPos =
@@ -533,6 +535,7 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
           const math::double3 local =
               (aboveInv * math::double4{screenPt, 1.0}).xyz;
           nx = local.x, ny = local.y, nsx = sx * ratio, nsy = sy * ratio;
+          nrot = rot - camRoll;
           convert = true;
         }
       } else if (was2d && !next2d && rigScale > 1e-6) {
@@ -549,13 +552,15 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
             (aboveInv * math::double4{worldPos, 1.0}).xyz;
         nx = local.x, ny = local.y, nz = local.z;
         nsx = sx * ratio, nsy = sy * ratio;
+        nrot = rot + camRoll;
         convert = true;
       }
       const bool moved =
           convert &&
           (std::fabs(nx - x) > 1e-5 || std::fabs(ny - y) > 1e-5 ||
            (!next2d && std::fabs(nz - z) > 1e-5) ||
-           std::fabs(nsx - sx) > 1e-5 || std::fabs(nsy - sy) > 1e-5);
+           std::fabs(nsx - sx) > 1e-5 || std::fabs(nsy - sy) > 1e-5 ||
+           std::fabs(nrot - rot) > 1e-5);
       if (moved) {
         doc_act(d);
         bool ok = doc_change(
@@ -571,6 +576,8 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
           ok = doc_set(d, layer, "scale_x", nsx);
         if (ok && std::fabs(nsy - sy) > 1e-5)
           ok = doc_set(d, layer, "scale_y", nsy);
+        if (ok && std::fabs(nrot - rot) > 1e-5)
+          ok = doc_set(d, layer, "rotate", nrot);
         if (!ok) d.act.ok = false;
         return doc_acted(d) && ok;
       }

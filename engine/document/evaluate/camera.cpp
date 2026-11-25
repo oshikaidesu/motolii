@@ -582,11 +582,10 @@ void lens_at(Doc& d, int camera, double now, math::double3 eye,
   s.film->setFocusDistance((float)(focus > 0.0 ? focus : length(eye - look)));
 }
 
-// In the working view the Stage's orbital camera orbits the active camera's
-// frame centre while the project's own camera (film) keeps its own viewpoint
-// unchanged. The Stage view is always through `s.camera`; the Camera View is
-// always through `s.film`. Billboards and 2D layers face whichever camera the
-// current view uses, so they look correct in both views without any override.
+// In the working view the Stage's overview camera orbits the world centre so
+// dragging a Boxcam frame moves the frame across the canvas while the scene
+// stays anchored. The Stage view uses `s.camera`; the Camera View tab always
+// uses `s.film`. Billboards and 2D layers face whichever camera draws the view.
 void working_view_shown(Evaluation& evaluation, const math::double3& focus) {
   Doc& d = evaluation.d;
   Stage& s = evaluation.s;
@@ -655,9 +654,9 @@ void evaluate_camera(Evaluation& evaluation) {
                                        doc_number(d, camera, "shift_y", now, 0)}
                        : math::double2{0.0});
   lens_at(d, camera, now, eye, look);
-  // Switch Stage views between the orbital 3D View (`s.god`) and `s.film`.
+  // Switch Stage views between the overview camera (`s.god`) and `s.film`.
   god_view(s, d.working_camera.on);
-  if (d.working_camera.on) working_view_shown(evaluation, look);
+  if (d.working_camera.on) working_view_shown(evaluation, math::double3{0.0});
   // The stage view faces s.camera when the working camera is on; the camera
   // view always faces s.film. Scale the 2D rig by FOV so 2D backgrounds and
   // overlays stay screen-locked at any focal length.

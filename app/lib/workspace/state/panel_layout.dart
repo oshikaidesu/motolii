@@ -54,8 +54,8 @@ class PanelLayout {
       setView('stage.isolate', id != null && id > 0 ? id : null);
 
   /// The working camera's position as an orbit around the world's centre: yaw, pitch and distance.
-  /// Defaults slightly angled and pulled back so the Boxcam frame and camera body pin fit in 3D View.
-  List<double> get eye => viewOf('stage.eye', const [28.0, -18.0, 2.2]);
+  /// Defaults straight-on and pulled back so the Boxcam frame sits flat over the canvas.
+  List<double> get eye => viewOf('stage.eye', const [0.0, 0.0, 2.0]);
 
   /// The tool the user opened in the tool panel. Null lets the tool panel follow the selection.
   String? toolPanelManual;

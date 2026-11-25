@@ -199,7 +199,7 @@ class CameraGestures extends ChangeNotifier {
     });
   }
 
-  /// Starts the Camera tool's drag at [local]: orbits around the frame (or pans it when Shift is held).
+  /// Starts the Camera tool's drag at [local]: pans the Boxcam frame by default (or orbits when Shift is held).
   /// With no camera in the project, nothing is held and a notice says so.
   void orbitDragStart(Offset local) {
     final ws = _stage.workspace, cam = _cameraOf(ws);
@@ -216,7 +216,7 @@ class CameraGestures extends ChangeNotifier {
     ws.live.hold(cam);
     if (ws.playing) ws.playing = false;
     final pan =
-        (_stage.tool.cameraDrag == 1) !=
+        (_stage.tool.cameraDrag == 0) !=
         HardwareKeyboard.instance.isShiftPressed;
     if (pan) {
       // Pans the Boxcam frame directly in screen space.
