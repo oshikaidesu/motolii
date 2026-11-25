@@ -50,14 +50,41 @@ int? cameraTargetOf(WorkspaceController ws, int cam) {
   return id > 0 ? id : null;
 }
 
+/// Writes [value] to [prop] on [cam], keying at [now] when Animate All is on or [prop] is already keyed.
+void _writeCameraValue(
+  WorkspaceController ws,
+  int cam,
+  String prop,
+  double value,
+  double now,
+) {
+  final keyed = stageKeyTimes(ws, cam, prop).isNotEmpty;
+  if (ws.animating || keyed) {
+    if (!keyed && now > 0) {
+      stageKeyValue(
+        ws,
+        layer: cam,
+        name: prop,
+        seconds: 0,
+        number: stageValue(ws, cam, prop, 0) ?? 0,
+      );
+    }
+    stageKeyValue(ws, layer: cam, name: prop, seconds: now, number: value);
+  } else {
+    stageSetValue(ws, layer: cam, name: prop, number: value);
+  }
+}
+
 /// Locks camera [cam] onto [targetId] (Z-target), resetting frame offset so the subject sits centered.
+/// Keys `target` and offsets at the playhead when animating or already keyed, enabling smooth A->B transitions.
 void cameraLockTarget(WorkspaceController ws, int cam, int targetId) {
   if (!stageConnected(ws) || cam == targetId) return;
+  final at = ws.frame / WorkspaceController.fps;
   stageBeginUndoStep(ws);
-  stageSetValue(ws, layer: cam, name: 'target', number: targetId.toDouble());
-  stageSetValue(ws, layer: cam, name: 'x', number: 0);
-  stageSetValue(ws, layer: cam, name: 'y', number: 0);
-  stageSetValue(ws, layer: cam, name: 'z', number: 0);
+  _writeCameraValue(ws, cam, 'target', targetId.toDouble(), at);
+  _writeCameraValue(ws, cam, 'x', 0, at);
+  _writeCameraValue(ws, cam, 'y', 0, at);
+  _writeCameraValue(ws, cam, 'z', 0, at);
   ws.after(stageEndUndoStep(ws));
 }
 
@@ -74,19 +101,20 @@ void cameraReleaseTarget(WorkspaceController ws, int cam) {
   final cy = stageValue(ws, cam, 'y', at) ?? 0;
   final cz = stageValue(ws, cam, 'z', at) ?? 0;
   stageBeginUndoStep(ws);
-  stageSetValue(ws, layer: cam, name: 'x', number: tx + cx);
-  stageSetValue(ws, layer: cam, name: 'y', number: ty + cy);
-  stageSetValue(ws, layer: cam, name: 'z', number: tz + cz);
-  stageSetValue(ws, layer: cam, name: 'target', number: 0);
+  _writeCameraValue(ws, cam, 'x', tx + cx, at);
+  _writeCameraValue(ws, cam, 'y', ty + cy, at);
+  _writeCameraValue(ws, cam, 'z', tz + cz, at);
+  _writeCameraValue(ws, cam, 'target', 0, at);
   ws.after(stageEndUndoStep(ws));
 }
 
 /// Resets 3D look-in tilt/pan back to flat 0°/0° (pure Boxcam view).
 void cameraResetTilt(WorkspaceController ws, int cam) {
   if (!stageConnected(ws)) return;
+  final at = ws.frame / WorkspaceController.fps;
   stageBeginUndoStep(ws);
-  stageSetValue(ws, layer: cam, name: 'rotate_x', number: 0);
-  stageSetValue(ws, layer: cam, name: 'rotate_y', number: 0);
+  _writeCameraValue(ws, cam, 'rotate_x', 0, at);
+  _writeCameraValue(ws, cam, 'rotate_y', 0, at);
   ws.after(stageEndUndoStep(ws));
 }
 

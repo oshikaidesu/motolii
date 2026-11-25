@@ -179,19 +179,25 @@ class OptionsStrip extends StatelessWidget {
       Forms.worn.segment(
         c,
         ChoiceSpec(
-          labels: const ['Camera', '3D'],
+          labels: const ['Camera', 'Edit'],
           selected: ws.freeEye ? 1 : 0,
           onSelect: (i) => ws.setOverview(i == 1),
         ),
       ),
       if (!ws.freeEye) _seg(c, 'cam.drag', const ['Pan', 'Orbit']),
-      if (ws.freeEye)
+      if (ws.freeEye) ...[
+        Chip(
+          key: const ValueKey('ws-camera-front-view'),
+          label: 'Front',
+          onTap: () => ws.setView('stage.eye', const [0.0, 0.0, 2.0]),
+        ),
         Chip(
           key: const ValueKey('ws-camera-align-chip'),
           label: 'Match View',
           look: ChipLook.flat(WindowTokens.accent),
           onTap: () => cameraAlignToView(ws, cam),
         ),
+      ],
       Chip(label: 'Flat 0°', onTap: () => cameraResetTilt(ws, cam)),
       if (targetLayer != null)
         Chip(
@@ -202,7 +208,11 @@ class OptionsStrip extends StatelessWidget {
     ];
   }
 
-  List<Widget> _items(BuildContext c) => _joined(c, ws, paintOf(ws));
+  bool get _cameraActive =>
+      tool == 7 || (tool == 0 && layer?.kind == LayerKind.camera);
+
+  List<Widget> _items(BuildContext c) =>
+      _cameraActive ? _cameraStrip(c, ws) : _joined(c, ws, paintOf(ws));
 
   /// The tool's own settings (how it draws or moves) and the selected layer's values as the document has them.
   List<Widget> _joined(
@@ -292,7 +302,7 @@ class OptionsStrip extends StatelessWidget {
           SizedBox(
             width: Shape.z(62),
             child: Text(
-              stageTools[tool].$2.toUpperCase(),
+              _cameraActive ? 'CAMERA' : stageTools[tool].$2.toUpperCase(),
               style: TextStyles.micro(Grey.g56).bold.copyWith(letterSpacing: 1),
             ),
           ),

@@ -204,7 +204,7 @@ class _StageState extends State<_Stage> {
                     SizedBox(width: WindowTokens.gap),
                     Toggle(
                       key: const ValueKey('ws-stage-overview'),
-                      label: '3D View',
+                      label: 'Edit View',
                       icon: StageIcon.overview,
                       on: ws.freeEye,
                       onTap: () => ws.setOverview(!ws.freeEye),
