@@ -37,12 +37,12 @@
 
 | いつ | コマンド |
 |---|---|
-| 常時（Dart を触ったら） | `cd app && dart analyze lib` |
-| 常時（C++ を触ったら） | `./engine/check_syntax.sh` |
-| コミット前 | `cd app && flutter test` |
-| 全テストを走らせたい時 | `cd app && flutter test --dart-define=MOTOLII_RUN_EVERY_TEST=yes` |
+| 常時（Dart を触ったら） | `cd app && dart analyze lib` ＋ `./app/tool/test.sh`（変更関連テストのみ `--no-pub`、うっかり全テストを回さない） |
+| 常時（C++ を触ったら） | `./engine/check_syntax.sh`（変更ファイル＋依存先のみ。全体は `--all`） |
+| コミット前 | `./app/tool/test.sh --main`（メインテストのみ `--no-pub`） |
+| 全テストを走らせたい時 | `./app/tool/test.sh --all`（`flutter test --no-pub --dart-define=MOTOLII_RUN_EVERY_TEST=yes`） |
 | フレームレートを測りたい時 | [docs/TESTING.md](docs/TESTING.md) の「Frame timing」 |
-| C++ ユニットテスト | `engine/build.sh test`（重い・エンジンビルドを含む） |
+| C++ ユニットテスト | `engine/build.sh test [module]`（並列 `ctest`。単一モジュール名で絞れる） |
 | ミューテーション検査 | `cd app && mutation_test -b <xml>` — XML の書き方は下記 |
 
 ミューテーション検査（`pub global activate mutation_test` で入る）：対象ファイルとテストコマンドを XML に書いて走らせる。テストが変異を検出できなければ、テストに穴がある。

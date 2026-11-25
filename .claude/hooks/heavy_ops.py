@@ -14,6 +14,7 @@ import json, os, re, subprocess, sys
 BUILD = re.compile(r'(^|[\s;&|(/])(build\.sh|edit\.sh|drawings_unchanged\.sh|filament_webgpu\.sh|live\.sh)\b|engine/deps/\w+\.sh'
                    r'|\bflutter\s+(build|run)\b|\bxcodebuild\b|\bcmake\s+--build\b|(^|[\s;&|(])ninja\b')
 FLUTTER_DIRECT = re.compile(r'\bflutter\s+(build|run)\b')
+FLUTTER_TEST = re.compile(r'\bflutter\s+test\b([^\n;&|]*)')
 
 
 def deny(reason):
@@ -21,9 +22,28 @@ def deny(reason):
                                              'permissionDecisionReason': reason}}))
 
 
+def is_bare_full_flutter_test(command):
+    for m in FLUTTER_TEST.finditer(command):
+        args = m.group(1)
+        if 'tool/test.sh' in command:
+            continue
+        has_no_pub = '--no-pub' in args
+        has_explicit_target = bool(re.search(r'(^|\s)(test|tool|integration_test)/\S+', args))
+        has_every = 'MOTOLII_RUN_EVERY_TEST=yes' in args or 'MOTOLII_RUN_A11Y=yes' in args
+        if not has_no_pub or (not has_explicit_target and not has_every):
+            return True
+    return False
+
+
 def main():
     said = json.load(sys.stdin)
     command = str((said.get('tool_input') or {}).get('command', ''))
+    if is_bare_full_flutter_test(command):
+        return deny('うっかり全テスト／pub チェックを回さないように、`flutter test` ではなく `./app/tool/test.sh` を使う。\n'
+                    '- 変更関連テストだけ（2〜4秒）: ./app/tool/test.sh\n'
+                    '- コミット前のメインテスト全体（約16秒）: ./app/tool/test.sh --main\n'
+                    '- 全テスト: ./app/tool/test.sh --all\n'
+                    '- 個別ファイル指定: cd app && flutter test --no-pub test/...')
     if BUILD.search(command) and 'MOTOLII_BUILD_DRY=' not in command:
         top = subprocess.run(['git', '-C', said.get('cwd') or os.getcwd(), 'rev-parse', '--show-toplevel'], capture_output=True, text=True).stdout
         if said.get('agent_id') or '/.claude/worktrees/' in top:

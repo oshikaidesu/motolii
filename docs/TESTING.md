@@ -14,15 +14,17 @@ Run commands from the repository root unless noted otherwise.
 
 ### Flutter unit & widget tests (`app/test/`)
 
-```bash
-cd app && flutter test
-```
-
-By default, `flutter test` runs only **specification-backed tests** (tests whose expected values come from external specifications, published fixtures, or explicit calculations). Characterization tests that pin current behavior call `skipUnlessEveryTest()` from [`app/test/main_tests_only.dart`](../app/test/main_tests_only.dart) and are skipped unless explicitly enabled:
+Use [`app/tool/test.sh`](../app/tool/test.sh) so everyday runs use `flutter test --no-pub` and avoid accidentally compiling/running unrelated or skipped suites:
 
 ```bash
-cd app && flutter test --dart-define=MOTOLII_RUN_EVERY_TEST=yes
+./app/tool/test.sh                # only tests affected by changed Dart files (import-graph lookup, ~2-4 s)
+./app/tool/test.sh inspector      # only matching test files (--no-pub)
+./app/tool/test.sh --main         # all main specification tests (skips every-only files upfront, ~16 s)
+./app/tool/test.sh --all          # every test (--no-pub --dart-define=MOTOLII_RUN_EVERY_TEST=yes)
 ```
+
+For a single file directly, always pass `--no-pub`: `cd app && flutter test --no-pub test/skin/tokens_test.dart`.
+By default, main runs cover **specification-backed tests** (tests whose expected values come from external specifications, published fixtures, or explicit calculations). Characterization tests that pin current behavior call `skipUnlessEveryTest()` from [`app/test/main_tests_only.dart`](../app/test/main_tests_only.dart) and are skipped unless explicitly enabled (`--all` or `--dart-define=MOTOLII_RUN_EVERY_TEST=yes`).
 
 > Avoid `--run-skipped`, which also runs the user-folder test in `skin_folders_test.dart` against your real `~/.motolii`. To test it safely, pass a temp folder: `MOTOLII_OWN=$(mktemp -d) flutter test test/skin_folders_test.dart`.
 
