@@ -18,6 +18,7 @@ import 'package:naked_ui/naked_ui.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/perf_log_file.dart' show appendPerfLog;
 import 'package:motolii/workspace/state/document/document_reads.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
@@ -58,6 +59,8 @@ class _WaitedState extends State<Waited> {
   bool _moved = false;
   // The app's own slow frames, each with a time stamp. Only the last 200 are kept.
   final _late = <String>[];
+  // Engine broken lines already written to the debug perf log, to avoid duplicates.
+  final _loggedEngine = <String>{};
 
   // One frame's budget at 60 fps, in microseconds, as Flutter's performance overlay judges it.
   static const _beat = 1000000 ~/ 60;
@@ -92,7 +95,13 @@ class _WaitedState extends State<Waited> {
       // Count engine errors only while the window is shown.
       final newBroken = math.max(0, n - _inside);
       if (shown && newBroken > 0) {
-        log(engineBroken(ws) ?? '', name: 'engine.waited');
+        final raw = engineBroken(ws) ?? '';
+        log(raw, name: 'engine.waited');
+        for (final line in raw.split('\n')) {
+          if (line.isNotEmpty && _loggedEngine.add(line)) {
+            appendPerfLog('[engine] $line');
+          }
+        }
       }
       if (shown) _insideSeen += newBroken;
       _inside = n;
@@ -141,6 +150,7 @@ class _WaitedState extends State<Waited> {
           '$slow (build ${ms(build)}, raster ${ms(raster)}, all ${ms(f.totalSpan.inMicroseconds)})${kDebugMode ? ', a debug build: slower than the app' : ''}';
       _late.add(line);
       log(line, name: 'timings.slow');
+      appendPerfLog('[flutter] $line');
       if (_late.length > 200) _late.removeAt(0);
       _lateCount++;
     }
