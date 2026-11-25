@@ -10,6 +10,7 @@ import 'package:motolii/workspace/timeline/timeline_labels_view.dart';
 import 'dart:developer' show Timeline;
 import 'dart:math' as math;
 
+import 'package:flutter/physics.dart' show FrictionSimulation;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -49,6 +50,10 @@ class _TimelinePaneState extends State<TimelinePane>
   Duration _reorderLast = Duration.zero;
   late final Ticker _dragScrollTicker = createTicker(_dragScrollTick);
   Duration _dragScrollLast = Duration.zero;
+  late final Ticker _flingTicker = createTicker(_flingTick);
+  FrictionSimulation? _flingSim;
+  bool _flingHorizontal = true;
+  double _flingLastPos = 0;
   // One closure, kept so that the listener removed is the one that was added.
   late final VoidCallback _listener = _changed;
   late final VoidCallback _pickedListener = _revealSelected;
@@ -186,6 +191,7 @@ class _TimelinePaneState extends State<TimelinePane>
     _ticker.dispose();
     _reorderTicker.dispose();
     _dragScrollTicker.dispose();
+    _flingTicker.dispose();
     _zoomAnim.dispose();
     _liftAnim.dispose();
     _shiftAnim.dispose();
@@ -319,6 +325,32 @@ class _TimelinePaneState extends State<TimelinePane>
     _dragScrollLast = elapsed;
   }
 
+  void _stopFling() {
+    _flingSim = null;
+    if (_flingTicker.isActive) _flingTicker.stop();
+  }
+
+  void _flingTick(Duration elapsed) {
+    final sim = _flingSim;
+    if (sim == null) return _stopFling();
+    final t = elapsed.inMicroseconds / 1e6;
+    final pos = sim.x(t);
+    final delta = pos - _flingLastPos;
+    _flingLastPos = pos;
+    if (delta != 0) {
+      if (_flingHorizontal) {
+        final before = viewport.scroll;
+        viewport.scrollBy(delta);
+        if (viewport.scroll == before) return _stopFling();
+      } else {
+        final before = viewport.verticalScroll;
+        viewport.scrollRowsBy(delta);
+        if (viewport.verticalScroll == before) return _stopFling();
+      }
+    }
+    if (sim.dx(t).abs() < 8.0) _stopFling();
+  }
+
   void _zoomStep() {
     final t = Curves.easeOut.transform(_zoomAnim.value);
     final logFrom = math.log(_zoomFrom), logTo = math.log(_zoomTo);
@@ -354,18 +386,45 @@ class _TimelinePaneState extends State<TimelinePane>
   /// A two-finger trackpad slide scrolls the tracks like a wheel, in the opposite direction, so the content follows the fingers.
   /// A pinch zooms around the frame under the fingers, as in Final Cut, Cavalry and Theatre.js.
   @override
+  void fingersStart() => _stopFling();
+  @override
   void fingers(Offset by, Offset _) => scrollBy(-by);
   @override
-  void pinch(double by, Offset at) => viewport.setZoom(
-    viewport.zoom * by,
-    anchor: viewport.view
-        .frameAt(at.dx)
-        .round()
-        .clamp(0, viewport.overviewSpan.round()),
-  );
+  void fingersEnd(Offset velocity) {
+    if (HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isControlPressed) {
+      return;
+    }
+    final horiz =
+        HardwareKeyboard.instance.isShiftPressed ||
+        velocity.dx.abs() > velocity.dy.abs();
+    final speed = -(horiz
+        ? (velocity.dx.abs() > velocity.dy.abs() ? velocity.dx : velocity.dy)
+        : velocity.dy);
+    if (speed.abs() < 40) return;
+    _stopFling();
+    _flingHorizontal = horiz;
+    _flingLastPos = 0;
+    // macOS-like deceleration curve: smooth glide that settles quickly without feeling slippery.
+    _flingSim = FrictionSimulation(0.045, 0, speed.clamp(-6000.0, 6000.0));
+    _flingTicker.start();
+  }
+
+  @override
+  void pinch(double by, Offset at) {
+    _stopFling();
+    viewport.setZoom(
+      viewport.zoom * by,
+      anchor: viewport.view
+          .frameAt(at.dx)
+          .round()
+          .clamp(0, viewport.overviewSpan.round()),
+    );
+  }
 
   @override
   void scrollBy(Offset d) {
+    _stopFling();
     final sideways =
         HardwareKeyboard.instance.isShiftPressed || d.dx.abs() > d.dy.abs();
     if (HardwareKeyboard.instance.isMetaPressed ||

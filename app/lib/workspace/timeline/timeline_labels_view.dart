@@ -21,6 +21,8 @@ mixin TimelineLabelsView<T extends StatefulWidget>
     on State<T>, TimelineRequests<T> {
   /// Scrolls the rows (and the tracks beside them) by the wheel or two-finger movement [d].
   void scrollBy(Offset d);
+  void fingersStart();
+  void fingersEnd(Offset velocity);
 
   /// The layer's row number and name
   String numbered(WorkspaceController ws, int id) {
@@ -45,8 +47,10 @@ mixin TimelineLabelsView<T extends StatefulWidget>
           key: labelMenu,
           child: TwoFingerGestures(
             onWheel: scrollBy,
+            onPanStart: fingersStart,
             // The labels scroll vertically together with the track rows.
             onPan: (by, _) => scrollBy(Offset(0, -by.dy)),
+            onPanEnd: (v) => fingersEnd(Offset(0, v.dy)),
             child: ClipRect(
               child: LayoutBuilder(
                 builder: (context, box) {

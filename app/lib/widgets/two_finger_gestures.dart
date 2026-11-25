@@ -19,7 +19,9 @@ const pressingDevices = {
 class TwoFingerGestures extends StatefulWidget {
   const TwoFingerGestures({
     super.key,
+    this.onPanStart,
     this.onPan,
+    this.onPanEnd,
     this.onPinch,
     this.onPinchStep,
     this.onWheel,
@@ -33,8 +35,14 @@ class TwoFingerGestures extends StatefulWidget {
   /// Called with a mouse wheel's scroll delta and pointer position in local coordinates.
   final void Function(Offset by, Offset at)? onWheelAt;
 
+  /// Called when a two-finger trackpad gesture starts (e.g. to stop any active scroll inertia).
+  final VoidCallback? onPanStart;
+
   /// Called on each move with the movement of the fingers in local points and their position.
   final void Function(Offset by, Offset at)? onPan;
+
+  /// Called when a two-finger pan ends with its release velocity in pixels per second (skipped after a pinch).
+  final void Function(Offset velocity)? onPanEnd;
 
   /// Called on each change of the spread between the fingers with the scale ratio since the previous update and the position of the fingers.
   final void Function(double by, Offset at)? onPinch;
@@ -51,6 +59,11 @@ class _TwoFingerGesturesState extends State<TwoFingerGestures> {
   // Flutter's scale is relative to where the fingers touched down, so each change is converted to a ratio.
   // _spread accumulates that ratio until it triggers a pinch step.
   double _scale = 1, _spread = 1;
+  bool _pinched = false;
+  Offset _panTotal = Offset.zero;
+  VelocityTracker _tracker = VelocityTracker.withKind(
+    PointerDeviceKind.trackpad,
+  );
 
   @override
   Widget build(BuildContext context) => Listener(
@@ -60,9 +73,16 @@ class _TwoFingerGesturesState extends State<TwoFingerGestures> {
         widget.onWheelAt?.call(e.scrollDelta, e.localPosition);
       }
     },
-    onPointerPanZoomStart: (_) => _scale = _spread = 1,
+    onPointerPanZoomStart: (_) {
+      _scale = _spread = 1;
+      _pinched = false;
+      _panTotal = Offset.zero;
+      _tracker = VelocityTracker.withKind(PointerDeviceKind.trackpad);
+      widget.onPanStart?.call();
+    },
     onPointerPanZoomUpdate: (e) {
       if (e.scale != _scale) {
+        _pinched = true;
         widget.onPinch?.call(e.scale / _scale, e.localPosition);
         _spread *= e.scale / _scale;
         _scale = e.scale;
@@ -72,7 +92,14 @@ class _TwoFingerGesturesState extends State<TwoFingerGestures> {
         }
       }
       if (e.localPanDelta != Offset.zero) {
+        _panTotal += e.localPanDelta;
+        _tracker.addPosition(e.timeStamp, _panTotal);
         widget.onPan?.call(e.localPanDelta, e.localPosition);
+      }
+    },
+    onPointerPanZoomEnd: (_) {
+      if (!_pinched && widget.onPanEnd != null) {
+        widget.onPanEnd!(_tracker.getVelocity().pixelsPerSecond);
       }
     },
     child: widget.child,

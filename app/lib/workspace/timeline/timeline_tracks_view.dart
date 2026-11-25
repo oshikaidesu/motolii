@@ -31,7 +31,9 @@ mixin TimelineTracksView<T extends StatefulWidget>
 
   /// The wheel, a two-finger slide and a pinch on the tracks.
   void scrollBy(Offset d);
+  void fingersStart();
   void fingers(Offset by, Offset _);
+  void fingersEnd(Offset velocity);
   void pinch(double by, Offset at);
 
   /// Scrolls the tracks to where the overview strip was pressed at [p], when the strip is [w] wide.
@@ -108,7 +110,9 @@ mixin TimelineTracksView<T extends StatefulWidget>
                     ),
                     child: TwoFingerGestures(
                       onWheel: scrollBy,
+                      onPanStart: fingersStart,
                       onPan: fingers,
+                      onPanEnd: fingersEnd,
                       onPinch: pinch,
                       child: ContextMenu(
                         key: trackMenu,
