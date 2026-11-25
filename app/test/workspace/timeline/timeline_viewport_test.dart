@@ -6,6 +6,7 @@
 // high. A track area 984 px wide over a project of 240 frames therefore gives (984 - 10 - 14) / 240 = 4 px per frame.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
+import 'package:motolii/workspace/timeline/timeline_rows.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 
 import '../../main_tests_only.dart';
@@ -235,5 +236,24 @@ void main() {
       viewport.follow(200); // now in sight
       expect(told, 5);
     });
+  });
+
+  group('TimelineRows.edgeScrollSpeed', () {
+    test(
+      'returns 0 in the middle and ramps quadratically near top/bottom edges',
+      () {
+        expect(TimelineRows.edgeScrollSpeed(150, 300), 0);
+        final topGentle = TimelineRows.edgeScrollSpeed(40, 300);
+        final topFast = TimelineRows.edgeScrollSpeed(0, 300);
+        expect(topGentle, lessThan(0));
+        expect(topFast, lessThan(topGentle));
+        expect(topFast, closeTo(-TimelineMetrics.row * 12.0, 1e-6));
+        final bottomGentle = TimelineRows.edgeScrollSpeed(260, 300);
+        final bottomFast = TimelineRows.edgeScrollSpeed(300, 300);
+        expect(bottomGentle, greaterThan(0));
+        expect(bottomFast, greaterThan(bottomGentle));
+        expect(bottomFast, closeTo(TimelineMetrics.row * 12.0, 1e-6));
+      },
+    );
   });
 }

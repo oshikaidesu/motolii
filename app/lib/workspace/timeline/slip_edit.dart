@@ -23,6 +23,9 @@ class SlipEdit extends ChangeNotifier {
   // The whole video's extent when the drag started.
   (int, int)? _whole;
 
+  /// The whole source file's frame range cached when the current bar drag began, or null.
+  (int, int)? get whole => _whole;
+
   /// The frame range the whole source file would cover at the layer's current trim, or null.
   /// It is null when the layer is not a video or the file's length has not been read yet.
   (int, int)? wholeOf(WorkspaceController ws, Layer l) {

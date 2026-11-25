@@ -1,9 +1,12 @@
 // Engine calls the timeline makes: switches, keys, markers, work area, tempo, drags and media reads.
+import 'dart:math' as math;
+
 import 'package:motolii/bridge/motolii.dart' show mediaSecondsOf;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/storage/window_settings.dart';
 import 'package:motolii/workspace/edits/keyframe_edits.dart' show slideWrites;
 import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
     show SlideEntry, cacheSlide;
@@ -16,13 +19,23 @@ import 'package:motolii/workspace/timeline/audio_fade.dart'
 bool isConnected(WorkspaceController ws) => ws.inside != null;
 
 /// The engine's clock in seconds.
-double clockSeconds(WorkspaceController ws) => ws.inside!.now;
+double clockSeconds(WorkspaceController ws) => ws.inside?.now ?? 0.0;
 
-bool isLooping(WorkspaceController ws) => ws.inside!.looping;
+bool isLooping(WorkspaceController ws) => ws.inside?.looping ?? true;
+
+/// Applies the persisted `PlaybackLoop` setting once when a workspace attaches.
+void syncLoopPreference(WorkspaceController ws) {
+  final m = ws.inside;
+  final saved = WindowFile.get('PlaybackLoop');
+  if (m == null || saved == null) return;
+  m.looping = saved == 'true';
+}
 
 void toggleLooping(WorkspaceController ws) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return;
   m.looping = !m.looping;
+  WindowFile.set('PlaybackLoop', '${m.looping}');
 }
 
 double? layerValue(WorkspaceController ws, int layer, String name, double at) =>
@@ -108,6 +121,64 @@ void dragBarPart(WorkspaceController ws, String part, double seconds) {
 /// Ends a bar drag. [kept] = false reverts.
 int endBarDrag(WorkspaceController ws, bool kept) =>
     ws.inside!.later('drag_end', number: kept ? 1 : 0);
+
+/// Moves [layers] in time by [deltaSeconds] (including keyframes) in one undo step.
+int shiftLayersBy(
+  WorkspaceController ws,
+  List<int> layers,
+  double deltaSeconds,
+) {
+  final m = ws.inside!;
+  m.later('together', number: 1);
+  for (final id in layers) {
+    m.later('drag_start', layer: id);
+    m.later('drag_update', name: 'bar', number: deltaSeconds);
+    m.later('drag_end', number: 1);
+  }
+  return m.later('together');
+}
+
+/// Trims or extends each layer's start to [seconds]; when [seconds] is past a layer's end, moves its start there.
+int trimOrExtendStartToPlayhead(
+  WorkspaceController ws,
+  List<Layer> layers,
+  double seconds,
+) {
+  final m = ws.inside!;
+  final fps = WorkspaceController.fps;
+  m.later('together', number: 1);
+  for (final l in layers) {
+    final endSec = l.outF / fps;
+    final how = seconds < endSec - 1e-3 ? 'extend' : 'playhead';
+    m.later('time_align', word: '$how $seconds ${l.id}');
+  }
+  return m.later('together');
+}
+
+/// Trims or extends each layer's end to [seconds]; when [seconds] is before a layer's start, moves its end there.
+int trimOrExtendEndToPlayhead(
+  WorkspaceController ws,
+  List<Layer> layers,
+  double seconds,
+) {
+  final m = ws.inside!;
+  final fps = WorkspaceController.fps;
+  m.later('together', number: 1);
+  for (final l in layers) {
+    final startSec = l.inF / fps;
+    if (seconds > startSec + 1e-3) {
+      m.later(
+        'set',
+        layer: l.id,
+        name: 'duration',
+        number: math.max(1e-3, seconds - startSec),
+      );
+    } else {
+      m.later('time_align', word: 'playhead_end $seconds ${l.id}');
+    }
+  }
+  return m.later('together');
+}
 
 void grabLayer(WorkspaceController ws, int layer) => ws.inside!.take(layer);
 

@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/window_settings.dart';
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/workspace_aspect.dart';
@@ -44,6 +45,8 @@ class _TimelinePaneState extends State<TimelinePane>
         TimelineLabelsView<TimelinePane>,
         TimelineTracksView<TimelinePane> {
   late final Ticker _ticker = createTicker(_tick);
+  late final Ticker _reorderTicker = createTicker(_reorderTick);
+  Duration _reorderLast = Duration.zero;
   // One closure, kept so that the listener removed is the one that was added.
   late final VoidCallback _listener = _changed;
   final _focus = FocusNode(debugLabel: 'timeline');
@@ -123,10 +126,15 @@ class _TimelinePaneState extends State<TimelinePane>
     // only media and slip still need a widget rebuild (they feed the row data that the painters draw).
     media.addListener(_rebuild);
     _slip.addListener(_rebuild);
-    rows.onLiftStart = () => _liftAnim.forward(from: 0);
+    rows.onLiftStart = () {
+      _liftAnim.forward(from: 0);
+      _reorderLast = Duration.zero;
+      if (!_reorderTicker.isActive) _reorderTicker.start();
+    };
     rows.onShiftChanged = () => _shiftAnim.forward(from: 0);
     rows.onDropSettle = (done) {
       _liftAnim.stop();
+      _reorderTicker.stop();
       _onDropDone = done;
       _dropAnim.forward(from: 0).whenCompleteOrCancel(() {
         final cb = _onDropDone;
@@ -146,6 +154,7 @@ class _TimelinePaneState extends State<TimelinePane>
     if (ws != workspace) {
       workspace?.on[WorkspaceAspect.playing]!.removeListener(_listener);
       workspace = ws..on[WorkspaceAspect.playing]!.addListener(_listener);
+      timeline_service.syncLoopPreference(ws);
       if (ws.playing) {
         SchedulerBinding.instance.addPostFrameCallback(
           (_) => mounted ? _changed() : null,
@@ -159,6 +168,7 @@ class _TimelinePaneState extends State<TimelinePane>
     HardwareKeyboard.instance.removeHandler(_escapeKey);
     workspace?.on[WorkspaceAspect.playing]!.removeListener(_listener);
     _ticker.dispose();
+    _reorderTicker.dispose();
     _zoomAnim.dispose();
     _liftAnim.dispose();
     _shiftAnim.dispose();
@@ -258,6 +268,14 @@ class _TimelinePaneState extends State<TimelinePane>
   void _dropStep() =>
       rows.setDropProgress(Curves.easeOutCubic.transform(_dropAnim.value));
 
+  void _reorderTick(Duration elapsed) {
+    if (_reorderLast != Duration.zero) {
+      final dt = (elapsed - _reorderLast).inMicroseconds / 1e6;
+      rows.autoScrollStep(dt);
+    }
+    _reorderLast = elapsed;
+  }
+
   void _zoomStep() {
     final t = Curves.easeOut.transform(_zoomAnim.value);
     final logFrom = math.log(_zoomFrom), logTo = math.log(_zoomTo);
@@ -270,6 +288,7 @@ class _TimelinePaneState extends State<TimelinePane>
   /// Keeps the playhead in view when zoomed in: the view pages along as play or a scrub carries it off the edge.
   void _follow(int f) {
     if (!mounted) return;
+    if ((WindowFile.get('FollowPlayhead') ?? 'true') != 'true') return;
     viewport.follow(f);
   }
 
@@ -304,7 +323,8 @@ class _TimelinePaneState extends State<TimelinePane>
   }
 
   FrameSnap? _snapTo(List<SnapTarget> targets) =>
-      HardwareKeyboard.instance.isMetaPressed
+      HardwareKeyboard.instance.isMetaPressed ||
+          (WindowFile.get('SnapTimeline') ?? 'true') != 'true'
       ? null
       : FrameSnap(
           targets: targets,

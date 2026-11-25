@@ -75,10 +75,30 @@ List<ContextMenuItem> layerContextMenu(
       keys: keys('thing.duplicate'),
     ),
     ContextMenuItem(
+      ws.frame < l.inF
+          ? 'Extend Start to Playhead'
+          : ws.frame >= l.outF
+          ? 'Move Start to Playhead'
+          : 'Trim Start to Playhead',
+      ws.frame != l.inF ? () => say('time.extend') : null,
+      keys: keys('time.extend'),
+      why: 'The playhead is already at the start',
+    ),
+    ContextMenuItem(
       'Split',
       ws.frame > l.inF && ws.frame < l.outF ? () => say('thing.split') : null,
       keys: keys('thing.split'),
       why: 'The playhead is not inside it',
+    ),
+    ContextMenuItem(
+      ws.frame > l.outF
+          ? 'Extend End to Playhead'
+          : ws.frame <= l.inF
+          ? 'Move End to Playhead'
+          : 'Trim End to Playhead',
+      ws.frame != l.outF ? () => say('time.trim_end') : null,
+      keys: keys('time.trim_end'),
+      why: 'The playhead is already at the end',
     ),
     const ContextMenuItem.rule(),
     ContextMenuItem(

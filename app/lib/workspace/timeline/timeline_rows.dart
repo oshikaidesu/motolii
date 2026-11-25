@@ -46,6 +46,9 @@ class TimelineRows extends ChangeNotifier {
   double _lift = 0; // how far a label row has been carried up or down
   int? _draggingLayerId;
   int? _draggingRowIndex;
+  Set<int> _draggingDescendants = const {};
+  double? _dragPointerY;
+  double _dragViewHeight = 0;
   int _lastDelta = 0;
   double _liftAmount = 0;
   double _shiftProgress = 1;
@@ -59,6 +62,44 @@ class TimelineRows extends ChangeNotifier {
   VoidCallback? onLiftStart;
   VoidCallback? onShiftChanged;
   void Function(VoidCallback done)? onDropSettle;
+
+  /// Computes vertical auto-scroll speed (px/s) when dragging near the top or bottom edge of the row viewport.
+  static double edgeScrollSpeed(
+    double y,
+    double viewHeight, {
+    double zone = 56,
+  }) {
+    final reach = math.min(zone, viewHeight / 3);
+    if (reach <= 0) return 0;
+    final up = reach - y;
+    final down = y - (viewHeight - reach);
+    final depth = math.max(up, down) / reach;
+    if (depth <= 0) return 0;
+    final eased = math.min(depth, 1.0);
+    final slow = TimelineMetrics.row * 1.0;
+    final fast = TimelineMetrics.row * 12.0;
+    final speed = slow + (fast - slow) * (eased * eased);
+    return up > down ? -speed : speed;
+  }
+
+  /// Records the pointer's Y coordinate inside the rows viewport for edge auto-scroll during reorder.
+  void setDragPointerY(double y, double viewHeight) {
+    _dragPointerY = y;
+    _dragViewHeight = viewHeight;
+  }
+
+  /// Advances vertical auto-scroll by [dtSeconds] while dragging near the top/bottom edge.
+  void autoScrollStep(double dtSeconds) {
+    if (_draggingLayerId == null || isSettling) return;
+    final y = _dragPointerY;
+    if (y == null || _dragViewHeight <= 0) return;
+    final speed = edgeScrollSpeed(y, _dragViewHeight);
+    if (speed == 0) return;
+    final before = _viewport.verticalScroll;
+    _viewport.scrollRowsBy(speed * math.min(dtSeconds, 0.1));
+    final scrolled = _viewport.verticalScroll - before;
+    if (scrolled != 0) reorderBy(scrolled);
+  }
 
   /// Whether a layer row is currently lifted or settling into its drop slot.
   bool get isReordering => _draggingLayerId != null;
@@ -109,9 +150,27 @@ class TimelineRows extends ChangeNotifier {
     return _lift.clamp(minLift, maxLift);
   }
 
-  List<int> _visibleLayerRows() => [
+  bool _isDraggingMemberRow(int rowIndex) {
+    if (rowIndex == _draggingRowIndex) return true;
+    if (_draggingDescendants.isEmpty ||
+        rowIndex < 0 ||
+        rowIndex >= _order.length) {
+      return false;
+    }
+    final ws = workspace;
+    if (ws == null) return false;
+    final li = _order[rowIndex].layer;
+    if (li < 0 || li >= ws.layers.length) return false;
+    return _draggingDescendants.contains(ws.layers[li].id);
+  }
+
+  List<int> _visibleLayerRows({bool skipDragMembers = false}) => [
     for (var i = 0; i < _order.length; i++)
-      if (_order[i].value == null) i,
+      if (_order[i].value == null &&
+          (!skipDragMembers ||
+              i == _draggingRowIndex ||
+              !_isDraggingMemberRow(i)))
+        i,
   ];
 
   /// Signed count of visible layers the dragged row would move past if released now.
@@ -119,7 +178,7 @@ class TimelineRows extends ChangeNotifier {
     final row = _draggingRowIndex;
     if (row == null || _order.isEmpty) return 0;
     if (isSettling) return _lastDelta;
-    final layerRows = _visibleLayerRows();
+    final layerRows = _visibleLayerRows(skipDragMembers: true);
     final at = layerRows.indexOf(row);
     if (at < 0) return 0;
     final offset = dragOffsetY;
@@ -151,7 +210,7 @@ class TimelineRows extends ChangeNotifier {
   }
 
   int _targetBoundaryRow(int dragRow, int by) {
-    final layerRows = _visibleLayerRows();
+    final layerRows = _visibleLayerRows(skipDragMembers: true);
     final at = layerRows.indexOf(dragRow);
     if (at < 0) return dragRow;
     final target = (at + by).clamp(0, layerRows.length - 1);
@@ -165,20 +224,26 @@ class TimelineRows extends ChangeNotifier {
   double rowVisualOffset(int rowIndex) {
     final dragRow = _draggingRowIndex;
     if (dragRow == null || _order.isEmpty) return 0;
-    if (rowIndex == dragRow) return dragOffsetY;
+    if (_isDraggingMemberRow(rowIndex)) return dragOffsetY;
     final by = dragDeltaLayers;
     if (by == 0) return 0;
     final boundary = _targetBoundaryRow(dragRow, by);
+    final blockRows =
+        1 +
+        [
+          for (var i = 0; i < _order.length; i++)
+            if (i != dragRow && _isDraggingMemberRow(i)) i,
+        ].length;
     if (by < 0) {
       if (rowIndex >= boundary && rowIndex < dragRow) {
-        return TimelineMetrics.row;
+        return TimelineMetrics.row * blockRows;
       }
     } else {
       final dragLayer = _order[dragRow].layer;
       if (rowIndex > dragRow &&
           rowIndex < boundary &&
           _order[rowIndex].layer != dragLayer) {
-        return -TimelineMetrics.row;
+        return -TimelineMetrics.row * blockRows;
       }
     }
     return 0;
@@ -323,9 +388,12 @@ class TimelineRows extends ChangeNotifier {
     final away = ws.foldedAway,
         seen = [
           for (final o in order)
-            if (o.value == null) ws.layers[o.layer].id,
+            if (o.value == null &&
+                !_draggingDescendants.contains(ws.layers[o.layer].id))
+              ws.layers[o.layer].id,
         ],
         at = seen.indexOf(l.id);
+    if (at < 0) return 0;
     final past = by > 0
         ? seen.sublist(at + 1, math.min(at + 1 + by, seen.length))
         : seen.sublist(math.max(0, at + by), at);
@@ -340,6 +408,17 @@ class TimelineRows extends ChangeNotifier {
     if (isSettling) return;
     _draggingLayerId = l.id;
     _draggingRowIndex = rowIndex;
+    final ws = workspace;
+    if (ws != null) {
+      final byId = {for (final k in ws.layers) k.id: k};
+      _draggingDescendants = {
+        for (final k in ws.layers)
+          if (k.id != l.id && k.ancestors(byId).any((p) => p.id == l.id)) k.id,
+      };
+    } else {
+      _draggingDescendants = const {};
+    }
+    _dragPointerY = null;
     _lift = 0;
     _lastDelta = 0;
     _shiftProgress = 1;
@@ -381,6 +460,8 @@ class TimelineRows extends ChangeNotifier {
   void _clearReorderState() {
     _draggingLayerId = null;
     _draggingRowIndex = null;
+    _draggingDescendants = const {};
+    _dragPointerY = null;
     _lift = 0;
     _lastDelta = 0;
     _liftAmount = 0;

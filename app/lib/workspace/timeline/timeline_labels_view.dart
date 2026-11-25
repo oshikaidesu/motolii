@@ -198,8 +198,20 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                             labelRight(l, d.globalPosition),
                         // Count the whole drag from the pointer-down position.
                         dragStartBehavior: DragStartBehavior.down,
-                        onVerticalDragStart: (_) => rows.reorderStart(l, i),
-                        onVerticalDragUpdate: (d) => rows.reorderBy(d.delta.dy),
+                        onVerticalDragStart: (d) {
+                          rows.reorderStart(l, i);
+                          rows.setDragPointerY(
+                            rowTop + d.localPosition.dy,
+                            box.maxHeight,
+                          );
+                        },
+                        onVerticalDragUpdate: (d) {
+                          rows.setDragPointerY(
+                            rowTop + d.localPosition.dy,
+                            box.maxHeight,
+                          );
+                          rows.reorderBy(d.delta.dy);
+                        },
                         onVerticalDragEnd: (_) => rows.reorderEnd(l),
                         onVerticalDragCancel: rows.reorderCancel,
                         child: labelChild,

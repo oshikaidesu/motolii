@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/workspace/state/document/command_writes.dart';
 import 'package:motolii/workspace/state/media/timeline_service.dart'
-    show reorderLayer;
+    show reorderLayer, trimOrExtendEndToPlayhead, trimOrExtendStartToPlayhead;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/workspace.dart';
 
@@ -54,11 +54,20 @@ extension ArrangeCommands on WorkspaceState {
         'time.$how': () {
           // Acts on the selected layers in the order they were selected.
           final all = pickedLayers();
-          if (all.isNotEmpty) {
+          if (all.isEmpty) return;
+          final now = ws.frame / WorkspaceController.fps;
+          if (how == 'extend' || how == 'trim_end') {
+            final byId = {for (final l in ws.layers) l.id: l};
+            final layers = [for (final id in all) ?byId[id]];
+            if (layers.isEmpty) return;
             ws.after(
-              timeAlignPicked(ws, how, all, ws.frame / WorkspaceController.fps),
+              how == 'extend'
+                  ? trimOrExtendStartToPlayhead(ws, layers, now)
+                  : trimOrExtendEndToPlayhead(ws, layers, now),
             );
+            return;
           }
+          ws.after(timeAlignPicked(ws, how, all, now));
         },
     };
   }

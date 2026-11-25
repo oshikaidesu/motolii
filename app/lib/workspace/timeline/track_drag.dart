@@ -42,6 +42,24 @@ class TrackDrag extends ChangeNotifier {
 
   // Bar drag. The engine decides what a move does; the timeline only records grab point and delta.
   ({int id, String part, double grab, bool moved})? _bar;
+  // Additional layers moving together with a bar drag (multi-selection and group descendants).
+  List<int> _groupIds = const [];
+  int _groupMinIn = 0;
+  int _barShift = 0;
+  // Project length and work-out at drag start so extending the project carries a full-length work area along.
+  int _dragStartDuration = 0;
+  bool _workWasFull = false;
+  // Media trim boundary hit feedback (id and whether head or tail hit the source limit).
+  ({int id, bool isHead})? _limitEdge;
+
+  /// Layers currently following the dragged bar (excluding the lead bar itself).
+  Set<int> get groupBarIds => _groupIds.isEmpty ? const {} : _groupIds.toSet();
+
+  /// Current frame shift applied to [groupBarIds] while a bar drag is active.
+  int get groupBarShiftFrames => _barShift;
+
+  /// Trim handle currently hitting its media source boundary, or null.
+  ({int id, bool isHead})? get limitEdge => _limitEdge;
   // Audio fade-in / fade-out corner drag on a video/sound bar.
   ({
     int id,
@@ -269,8 +287,29 @@ class TrackDrag extends ChangeNotifier {
       if (h.part != 'tail') _barIn,
       if (h.part != 'head') _barOut,
     ]);
+    if (h.part == 'bar') {
+      by = math.max(by, -_groupMinIn);
+      if (by != _barShift) {
+        _barShift = by;
+        if (_groupIds.isNotEmpty) notifyListeners();
+      }
+    }
     if (h.part == 'tail') by = math.max(by, _barIn + 1 - _barOut);
     if (h.part == 'head') by = math.min(by, _barOut - 1 - _barIn);
+    ({int id, bool isHead})? nextLimit;
+    if (_slip.whole case final whole?) {
+      if (h.part == 'head' && _barIn + by < whole.$1) {
+        by = whole.$1 - _barIn;
+        nextLimit = (id: h.id, isHead: true);
+      } else if (h.part == 'tail' && _barOut + by > whole.$2) {
+        by = whole.$2 - _barOut;
+        nextLimit = (id: h.id, isHead: false);
+      }
+    }
+    if (nextLimit != _limitEdge) {
+      _limitEdge = nextLimit;
+      notifyListeners();
+    }
     timeline_service.dragBarPart(ws, h.part, by / WorkspaceController.fps);
     _bar = (id: h.id, part: h.part, grab: h.grab, moved: true);
     ws.respan(h.id);
@@ -326,9 +365,44 @@ class TrackDrag extends ChangeNotifier {
       return;
     }
     final h = _bar, ws = workspace!;
+    final groupIds = _groupIds;
+    final shift = _barShift;
+    final wasFullWork = _workWasFull;
+    final oldDuration = _dragStartDuration;
     _bar = null;
+    _groupIds = const [];
+    _groupMinIn = 0;
+    _barShift = 0;
+    _workWasFull = false;
+    _dragStartDuration = 0;
+    if (_limitEdge != null) {
+      _limitEdge = null;
+      notifyListeners();
+    } else if (groupIds.isNotEmpty) {
+      notifyListeners();
+    }
     if (h == null || !timeline_service.isConnected(ws)) return;
-    ws.live.letGo(keep: keep && h.moved);
+    final commit = keep && h.moved;
+    ws.live.letGo(keep: commit);
+    if (commit && h.part == 'bar' && groupIds.isNotEmpty && shift != 0) {
+      ws.after(
+        timeline_service.shiftLayersBy(
+          ws,
+          groupIds,
+          shift / WorkspaceController.fps,
+        ),
+      );
+    }
+    if (commit && wasFullWork && WorkspaceController.duration > oldDuration) {
+      final (wFrom, _) = ws.work;
+      ws.after(
+        timeline_service.setWorkArea(
+          ws,
+          wFrom,
+          WorkspaceController.duration / WorkspaceController.fps,
+        ),
+      );
+    }
   }
 
   /// The frame of the keyframe on [l]'s lane [name] closest to [x], within the hit radius; null when none is.
@@ -635,24 +709,58 @@ class TrackDrag extends ChangeNotifier {
       _targets = ws.snapTargets(skip: {l.id});
       return true;
     }
+    final part = off
+        ? 'slip'
+        : (p.dx - b).abs() <= 6
+        ? 'tail'
+        : ((p.dx - a).abs() <= 6 ? 'head' : 'bar');
     ws.live.hold(l.id);
-    ws.select(l.id);
+    // Keep multi-selection when grabbing one of the selected bars.
+    if (!(part == 'bar' && ws.many.length > 1 && ws.many.contains(l.id))) {
+      ws.select(l.id);
+    }
     if (ws.playing) ws.playing = false;
     _barIn = l.inF;
     _barOut = l.outF;
-    _targets = ws.snapTargets(skip: {l.id, ...ws.many});
+    _barShift = 0;
+    _limitEdge = null;
+    _dragStartDuration = WorkspaceController.duration;
+    final (_, workTo) = ws.work;
+    _workWasFull =
+        (workTo * WorkspaceController.fps).round() >= _dragStartDuration - 1;
+    if (part == 'bar') {
+      final seeds = <int>{
+        l.id,
+        if (ws.many.length > 1 && ws.many.contains(l.id)) ...ws.many,
+      };
+      final byId = {for (final k in ws.layers) k.id: k};
+      final members = <int>{...seeds};
+      for (final k in ws.layers) {
+        if (k.ancestors(byId).any((p) => seeds.contains(p.id))) {
+          members.add(k.id);
+        }
+      }
+      final flags = RowFlags(ws);
+      final others = <int>[
+        for (final id in members)
+          if (id != l.id && !flags.isLocked(id)) id,
+      ];
+      _groupIds = others;
+      var minIn = l.inF;
+      for (final id in others) {
+        if (byId[id] case final layer?) {
+          if (layer.inF < minIn) minIn = layer.inF;
+        }
+      }
+      _groupMinIn = minIn;
+    } else {
+      _groupIds = const [];
+      _groupMinIn = l.inF;
+    }
+    _targets = ws.snapTargets(skip: {l.id, ..._groupIds, ...ws.many});
     _slip.start(ws, l);
     if (off && (ws.frame < l.inF || ws.frame >= l.outF)) ws.frame = l.inF;
-    _bar = (
-      id: l.id,
-      part: off
-          ? 'slip'
-          : (p.dx - b).abs() <= 6
-          ? 'tail'
-          : ((p.dx - a).abs() <= 6 ? 'head' : 'bar'),
-      grab: v.frameAt(p.dx),
-      moved: false,
-    );
+    _bar = (id: l.id, part: part, grab: v.frameAt(p.dx), moved: false);
     return true;
   }
 }

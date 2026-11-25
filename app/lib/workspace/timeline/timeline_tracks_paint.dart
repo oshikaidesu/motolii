@@ -251,9 +251,13 @@ class TimelineTracksPainter extends CustomPainter {
 
   void _row(Canvas c, Size s, TimelineRow r, double cy, {double lift = 0}) {
     final view = viewport.view;
+    final shift = drag.groupBarIds.contains(r.id)
+        ? drag.groupBarShiftFrames
+        : 0;
+    final inF = r.inF + shift, outF = r.outF + shift;
     if (r.lane case final pts?) {
       // Draw the bar's extent behind the lane, so the lane has a visible in/out range.
-      final x0 = view.x(r.inF), x1 = math.max(view.x(r.outF), x0 + 4);
+      final x0 = view.x(inF), x1 = math.max(view.x(outF), x0 + 4);
       if (x1 >= 0 && x0 <= s.width) {
         final fill = trackBarFill(r);
         final h = TimelineMetrics.row - 9;
@@ -270,8 +274,8 @@ class TimelineTracksPainter extends CustomPainter {
       return pts.isEmpty ? null : _lane(c, s, r, pts, cy);
     }
     final p = Paint(),
-        x0 = view.x(r.inF),
-        x1 = math.max(view.x(r.outF), x0 + 4),
+        x0 = view.x(inF),
+        x1 = math.max(view.x(outF), x0 + 4),
         h = Forms.worn.trackBar(selected: r.selected);
     if (r.whole case (final a, final b)?) {
       c.drawRect(
@@ -321,9 +325,18 @@ class TimelineTracksPainter extends CustomPainter {
     }
     c.save();
     c.clipRRect(rr);
-    // The trim handles at both ends are wide and have a light notch.
-    c.drawRect(Rect.fromLTWH(x0, bar.top, 5, bar.height), p..color = grip);
-    c.drawRect(Rect.fromLTWH(x1 - 5, bar.top, 5, bar.height), p..color = grip);
+    // The trim handles at both ends are wide and have a light notch; turn alert when hitting media bounds.
+    final limit = drag.limitEdge;
+    final headLimit = limit != null && limit.id == r.id && limit.isHead;
+    final tailLimit = limit != null && limit.id == r.id && !limit.isHead;
+    c.drawRect(
+      Rect.fromLTWH(x0, bar.top, 5, bar.height),
+      p..color = headLimit ? WindowTokens.alert : grip,
+    );
+    c.drawRect(
+      Rect.fromLTWH(x1 - 5, bar.top, 5, bar.height),
+      p..color = tailLimit ? WindowTokens.alert : grip,
+    );
     final notch = ink.withAlpha(r.selected ? 200 : 120);
     c.drawRect(
       Rect.fromLTWH(x0 + 2, bar.top + 4, 1.5, bar.height - 8),
@@ -430,7 +443,7 @@ class TimelineTracksPainter extends CustomPainter {
     }
     for (final st in r.stretches) {
       // The easing between each keyframe and the next, drawn as a thin line inside the bar
-      final xa = view.x(st.from), xb = view.x(st.to);
+      final xa = view.x(st.from + shift), xb = view.x(st.to + shift);
       if (xb - xa < 6 || xb < 0 || xa > s.width) continue;
       final h = bar.height * .72, base = cy + h / 2;
       final line = Path()
@@ -454,7 +467,7 @@ class TimelineTracksPainter extends CustomPainter {
       );
     }
     for (final k in r.keys) {
-      final x = view.x(k);
+      final x = view.x(k + shift);
       if (x < -8 || x > s.width + 8) continue;
       final on = r.picked.contains(k);
       final rad = on ? TimelineMetrics.keyPicked : TimelineMetrics.key;
