@@ -160,6 +160,39 @@ int shiftLayersBy(
   return m.later('together');
 }
 
+/// Reorders all layers in [movingIds] as one contiguous block before [insertBeforeLayerId]
+/// (or at the bottom when [insertBeforeLayerId] is null), preserving their relative order in one undo step.
+int reorderLayers(
+  WorkspaceController ws,
+  Set<int> movingIds,
+  int? insertBeforeLayerId,
+) {
+  final m = ws.inside!;
+  final cur = [for (final l in ws.layers) l.id];
+  final moving = [
+    for (final id in cur)
+      if (movingIds.contains(id)) id,
+  ];
+  m.later('together', number: 1);
+  for (final id in moving) {
+    final from = cur.indexOf(id);
+    if (from < 0) continue;
+    int to;
+    if (insertBeforeLayerId == null) {
+      to = cur.length - 1;
+    } else {
+      final anchor = cur.indexOf(insertBeforeLayerId);
+      if (anchor < 0) continue;
+      to = from < anchor ? anchor - 1 : anchor;
+    }
+    if (from == to) continue;
+    cur.removeAt(from);
+    cur.insert(to, id);
+    m.later('raise', layer: id, number: (from - to).toDouble());
+  }
+  return m.later('together');
+}
+
 /// Trims or extends each layer's start to [seconds]; when [seconds] is past a layer's end, moves its start there.
 int trimOrExtendStartToPlayhead(
   WorkspaceController ws,

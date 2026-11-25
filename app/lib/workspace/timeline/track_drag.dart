@@ -44,8 +44,10 @@ class TrackDrag extends ChangeNotifier {
   ({int id, String part, double grab, bool moved})? _bar;
   // Additional layers moving together with a bar drag (multi-selection and group descendants).
   List<int> _groupIds = const [];
+  Set<int> _movingSet = const {};
   int _groupMinIn = 0;
   int _barShift = 0;
+  int? _lastBarBy;
   // Project length and work-out at drag start so extending the project carries a full-length work area along.
   int _dragStartDuration = 0;
   bool _workWasFull = false;
@@ -57,6 +59,21 @@ class TrackDrag extends ChangeNotifier {
 
   /// Current frame shift applied to [groupBarIds] while a bar drag is active.
   int get groupBarShiftFrames => _barShift;
+
+  /// Live range preview `(inF, outF)` for layer [id] while a bar drag is active, or null if unaffected.
+  /// Moves lead bar, descendants, and multi-selected bars in lockstep without per-event widget rebuilds.
+  ({int inF, int outF})? barRangePreview(int? id, int inF, int outF) {
+    final h = _bar;
+    if (h == null || id == null || _barShift == 0) return null;
+    if (h.part == 'bar' && _movingSet.contains(id)) {
+      return (inF: inF + _barShift, outF: outF + _barShift);
+    }
+    if (id == h.id) {
+      if (h.part == 'head') return (inF: inF + _barShift, outF: outF);
+      if (h.part == 'tail') return (inF: inF, outF: outF + _barShift);
+    }
+    return null;
+  }
 
   /// Trim handle currently hitting its media source boundary, or null.
   ({int id, bool isHead})? get limitEdge => _limitEdge;
@@ -311,10 +328,6 @@ class TrackDrag extends ChangeNotifier {
     ]);
     if (h.part == 'bar') {
       by = math.max(by, -_groupMinIn);
-      if (by != _barShift) {
-        _barShift = by;
-        if (_groupIds.isNotEmpty) notifyListeners();
-      }
     }
     if (h.part == 'tail') by = math.max(by, _barIn + 1 - _barOut);
     if (h.part == 'head') by = math.min(by, _barOut - 1 - _barIn);
@@ -328,13 +341,17 @@ class TrackDrag extends ChangeNotifier {
         nextLimit = (id: h.id, isHead: false);
       }
     }
-    if (nextLimit != _limitEdge) {
-      _limitEdge = nextLimit;
-      notifyListeners();
-    }
-    timeline_service.dragBarPart(ws, h.part, by / WorkspaceController.fps);
+    if (by == _lastBarBy && nextLimit == _limitEdge) return;
+    _lastBarBy = by;
+    _barShift = by;
+    _limitEdge = nextLimit;
     _bar = (id: h.id, part: h.part, grab: h.grab, moved: true);
-    ws.respan(h.id);
+    // Group/multi-bar moves commit all layers together in one undo step on release,
+    // avoiding lead-vs-child desync and per-event full widget rebuilds during drag.
+    if (_groupIds.isEmpty) {
+      timeline_service.dragBarPart(ws, h.part, by / WorkspaceController.fps);
+    }
+    notifyListeners();
   }
 
   /// Drag end. [keep] false = cancelled; the engine discards the change.
@@ -401,28 +418,29 @@ class TrackDrag extends ChangeNotifier {
     final oldDuration = _dragStartDuration;
     _bar = null;
     _groupIds = const [];
+    _movingSet = const {};
     _groupMinIn = 0;
     _barShift = 0;
+    _lastBarBy = null;
     _workWasFull = false;
     _dragStartDuration = 0;
     onDragStateChanged?.call();
-    if (_limitEdge != null) {
-      _limitEdge = null;
-      notifyListeners();
-    } else if (groupIds.isNotEmpty) {
-      notifyListeners();
-    }
+    _limitEdge = null;
+    notifyListeners();
     if (h == null || !timeline_service.isConnected(ws)) return;
-    final commit = keep && h.moved;
-    ws.live.letGo(keep: commit);
-    if (commit && h.part == 'bar' && groupIds.isNotEmpty && shift != 0) {
-      ws.after(
-        timeline_service.shiftLayersBy(
-          ws,
-          groupIds,
-          shift / WorkspaceController.fps,
-        ),
-      );
+    final commit = keep && h.moved && shift != 0;
+    if (h.part == 'bar' && groupIds.isNotEmpty) {
+      ws.live.letGo(keep: false);
+      if (commit) {
+        ws.after(
+          timeline_service.shiftLayersBy(ws, [
+            h.id,
+            ...groupIds,
+          ], shift / WorkspaceController.fps),
+        );
+      }
+    } else {
+      ws.live.letGo(keep: keep && h.moved);
     }
     if (commit && wasFullWork && WorkspaceController.duration > oldDuration) {
       final (wFrom, _) = ws.work;
@@ -758,6 +776,7 @@ class TrackDrag extends ChangeNotifier {
     _barIn = l.inF;
     _barOut = l.outF;
     _barShift = 0;
+    _lastBarBy = null;
     _limitEdge = null;
     _dragStartDuration = WorkspaceController.duration;
     final (_, workTo) = ws.work;
@@ -774,6 +793,7 @@ class TrackDrag extends ChangeNotifier {
           if (id != l.id) id,
       ];
       _groupIds = others;
+      _movingSet = {l.id, ...others};
       var minIn = l.inF;
       for (final id in others) {
         if (byId[id] case final layer?) {

@@ -150,6 +150,9 @@ class TimelineRows extends ChangeNotifier {
     return _lift.clamp(minLift, maxLift);
   }
 
+  /// True when [rowIndex] is part of the currently dragged row block (lead row, multi-selected peers, or descendants).
+  bool isDraggingRow(int rowIndex) => _isDraggingMemberRow(rowIndex);
+
   bool _isDraggingMemberRow(int rowIndex) {
     if (rowIndex == _draggingRowIndex) return true;
     if (_draggingDescendants.isEmpty ||
@@ -404,17 +407,24 @@ class TimelineRows extends ChangeNotifier {
     );
   }
 
-  /// A drag of a row's label up or down starts, lifting the row in depth.
+  /// A drag of a row's label up or down starts, lifting the row (and any multi-selected peers / descendants) in depth.
   void reorderStart(Layer l, int rowIndex) {
     if (isSettling) return;
     _draggingLayerId = l.id;
     _draggingRowIndex = rowIndex;
     final ws = workspace;
     if (ws != null) {
+      final seeds = <int>{
+        l.id,
+        if (ws.many.length > 1 && ws.many.contains(l.id)) ...ws.many,
+      };
       final byId = {for (final k in ws.layers) k.id: k};
       _draggingDescendants = {
         for (final k in ws.layers)
-          if (k.id != l.id && k.ancestors(byId).any((p) => p.id == l.id)) k.id,
+          if (k.id != l.id &&
+              (seeds.contains(k.id) ||
+                  k.ancestors(byId).any((p) => seeds.contains(p.id))))
+            k.id,
       };
     } else {
       _draggingDescendants = const {};
@@ -476,10 +486,30 @@ class TimelineRows extends ChangeNotifier {
 
   void _finishReorder(Layer? commitLayer, int by) {
     final ws = workspace;
+    final dragRow = _draggingRowIndex;
     if (commitLayer != null &&
+        dragRow != null &&
         ws != null &&
         timeline_service.isConnected(ws) &&
         by != 0) {
+      final movingIds = <int>{commitLayer.id, ..._draggingDescendants};
+      if (movingIds.length > 1) {
+        final boundary = _targetBoundaryRow(dragRow, by);
+        int? insertBefore;
+        for (var i = boundary; i < _order.length; i++) {
+          if (_order[i].value != null) continue;
+          final candidate = ws.layers[_order[i].layer].id;
+          if (!movingIds.contains(candidate)) {
+            insertBefore = candidate;
+            break;
+          }
+        }
+        ws.after(
+          timeline_service.reorderLayers(ws, movingIds, insertBefore),
+          (_, _) => _clearReorderState(),
+        );
+        return;
+      }
       // Hold settled visual offsets until the engine's reordered snapshot arrives to prevent a 1-frame snap-back flicker.
       ws.after(
         timeline_service.reorderLayer(

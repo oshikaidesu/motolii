@@ -193,9 +193,8 @@ class TimelineTracksPainter extends CustomPainter {
         );
       }
     }
-    final dragRow = rowsState?.draggingRowIndex;
     for (var i = 0; i < rows.length; i++) {
-      if (i == dragRow) continue;
+      if (rowsState?.isDraggingRow(i) == true) continue;
       final offset = rowsState?.animatedRowOffset(i) ?? 0;
       final top = i * TimelineMetrics.row - vscroll + offset;
       if (top > s.height || top + TimelineMetrics.row < 0) continue;
@@ -209,15 +208,10 @@ class TimelineTracksPainter extends CustomPainter {
           p..color = WindowTokens.body.withValues(alpha: 0.36 * lift),
         );
       }
-      if (dragRow != null && dragRow < rows.length) {
-        final top = dragRow * TimelineMetrics.row - vscroll + rs.dragOffsetY;
-        _row(
-          c,
-          s,
-          rows[dragRow],
-          top + TimelineMetrics.row / 2 - .5,
-          lift: lift,
-        );
+      for (var i = 0; i < rows.length; i++) {
+        if (!rs.isDraggingRow(i)) continue;
+        final top = i * TimelineMetrics.row - vscroll + rs.dragOffsetY;
+        _row(c, s, rows[i], top + TimelineMetrics.row / 2 - .5, lift: lift);
       }
     }
     if (restAt case final t?) {
@@ -251,10 +245,12 @@ class TimelineTracksPainter extends CustomPainter {
 
   void _row(Canvas c, Size s, TimelineRow r, double cy, {double lift = 0}) {
     final view = viewport.view;
-    final shift = drag.groupBarIds.contains(r.id)
-        ? drag.groupBarShiftFrames
+    final preview = drag.barRangePreview(r.id, r.inF, r.outF);
+    final inF = preview?.inF ?? r.inF, outF = preview?.outF ?? r.outF;
+    final shift =
+        preview != null && (preview.outF - preview.inF) == (r.outF - r.inF)
+        ? preview.inF - r.inF
         : 0;
-    final inF = r.inF + shift, outF = r.outF + shift;
     if (r.lane case final pts?) {
       // Draw the bar's extent behind the lane, so the lane has a visible in/out range.
       final x0 = view.x(inF), x1 = math.max(view.x(outF), x0 + 4);

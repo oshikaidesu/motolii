@@ -150,8 +150,10 @@ void pasteCardValues(WorkspaceController ws, int t, String file) {
 }
 
 /// Puts down a value the user has dragged, unchanged, without waiting for the engine.
-void putDownValue(WorkspaceController ws) =>
-    ws.after(ws.inside!.later('drag_end'));
+void putDownValue(WorkspaceController ws) {
+  ws.live.scrubbing.value = false;
+  ws.after(ws.inside!.later('drag_end'));
+}
 
 /// Applies a keyframe mark chosen in the inspector: a keyframe at the playhead, that keyframe removed, or no keyframes at all.
 void applyKeyframeMark(

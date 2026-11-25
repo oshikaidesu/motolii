@@ -55,7 +55,6 @@ mixin TimelineLabelsView<T extends StatefulWidget>
               child: LayoutBuilder(
                 builder: (context, box) {
                   final top = viewport.clampVerticalScroll(drawn.length);
-                  final dragRow = rows.draggingRowIndex;
                   final reordering = rows.isReordering;
                   final lift = rows.liftAmount;
                   const slideDuration = Duration(milliseconds: 120);
@@ -63,7 +62,7 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                   Widget buildRow(int i) {
                     final offset = rows.rowVisualOffset(i);
                     final rowTop = i * TimelineMetrics.row - top + offset;
-                    final isDragged = i == dragRow;
+                    final isDragged = rows.isDraggingRow(i);
                     final dur = reordering && !isDragged
                         ? slideDuration
                         : Duration.zero;
@@ -236,7 +235,7 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                   return Stack(
                     children: [
                       for (var i = 0; i < drawn.length; i++)
-                        if (i != dragRow) buildRow(i),
+                        if (!rows.isDraggingRow(i)) buildRow(i),
                       if (reordering && lift > 0)
                         Positioned.fill(
                           child: IgnorePointer(
@@ -247,8 +246,8 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                             ),
                           ),
                         ),
-                      if (dragRow != null && dragRow < drawn.length)
-                        buildRow(dragRow),
+                      for (var i = 0; i < drawn.length; i++)
+                        if (rows.isDraggingRow(i)) buildRow(i),
                       for (var i = 0; i < drawn.length; i++)
                         if (rows.order[i].value == null)
                           // The rename field is written over the label (Cmd+R).

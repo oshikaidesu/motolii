@@ -119,6 +119,7 @@ void writeNumbers(
   required bool live,
 }) {
   final m = ws.inside!, t = id ?? 0;
+  ws.live.scrubbing.value = live;
   // A word chosen on one of the engine's own cards is written as that word.
   final said = {
     for (final e in changed.entries)
