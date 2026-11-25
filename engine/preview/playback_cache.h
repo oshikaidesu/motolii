@@ -62,6 +62,9 @@ struct StageCache {
   // The cached frames as ranges, "from to from to", for the app to mark on its
   // timeline
   std::string runs;
+  // True once any frame in the work area exceeded budget; caches continuously
+  // from that point so the timeline cache bar and read-ahead stay contiguous.
+  bool needed = false;
   // Index of the frame being read from disk ahead of time on its own thread, or
   // -1.
   int ahead = -1;

@@ -155,6 +155,7 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
   }
   k.state.assign((size_t)std::max(1.0, std::ceil(doc_seconds(d) * rate)) + 1,
                  0);
+  k.needed = false;
   // Reset each pointer as it is destroyed. `shown` is created during playback
   // rather than with the target, so a stale pointer would be destroyed twice,
   // and a stale `target` would be drawn into after it was destroyed.
@@ -173,7 +174,10 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
   // an undo.
   for (int i = 0; i < (int)k.state.size(); ++i) {
     std::error_code e;
-    if (std::filesystem::exists(stage_cache_file(k, i), e)) k.state[i] = 2;
+    if (std::filesystem::exists(stage_cache_file(k, i), e)) {
+      k.state[i] = 2;
+      k.needed = true;
+    }
   }
   stage_cache_tell(k);
 }
@@ -259,7 +263,12 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
   // The stage's time goes back to the playhead. Leaving it at the cached
   // frame's time made a song placed with the playhead at 0 start at 4.6 s.
   s.now = playhead;
-  if (took > budget_ms) {
+  // GPU timing here includes readPixels readback, so require 1.5x budget on GPU
+  // to avoid false positives on light scenes; once a heavy frame is seen, cache
+  // continuously so read-ahead and the cache bar never fragment.
+  const bool heavy = moment > budget_ms || gpu > budget_ms * 1.5;
+  if (heavy) k.needed = true;
+  if (k.needed) {
     ++cache_unwritten;
     cache_write(stage_cache_file(k, at), std::move(*pixels));
     k.state[at] = 2;

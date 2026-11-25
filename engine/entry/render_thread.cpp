@@ -38,8 +38,6 @@ void live_camera(Motolii* m) {
   const bool desk = m->live->desk && s.desk.w, camera = d.working_camera.on;
   if (desk) {
     live_draw(s, m->live);
-    // The stage's own frame is already the camera's.
-    if (!camera && (s.over || !s.before.empty())) return;
     s.engine->destroy(m->live->pending), m->live->pending = nullptr;
   }
   std::lock_guard<std::recursive_timed_mutex> holding(d.lock);
