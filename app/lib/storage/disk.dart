@@ -20,9 +20,19 @@ ImageProvider imageFile(String path, {int? cacheWidth}) {
 
 /// Sends SIGUSR2 to the `app/tool/live.sh` flutter-attach process for a 1-second hot restart.
 bool triggerLiveHotRestart() {
-  final f = File('build/live.pid');
-  final pid = f.existsSync() ? f.readAsStringSync().trim() : '';
-  if (pid.isEmpty) return false;
-  Process.run('kill', ['-USR2', pid]);
-  return true;
+  const engineDir = String.fromEnvironment('MOTOLII_DIR');
+  final candidates = [
+    if (engineDir.isNotEmpty)
+      '${Directory(engineDir).parent.path}/app/build/live.pid',
+    'build/live.pid',
+  ];
+  for (final path in candidates) {
+    final f = File(path);
+    if (!f.existsSync()) continue;
+    final pid = f.readAsStringSync().trim();
+    if (pid.isEmpty) continue;
+    Process.run('kill', ['-USR2', pid]);
+    return true;
+  }
+  return false;
 }
