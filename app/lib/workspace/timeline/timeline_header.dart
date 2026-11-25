@@ -35,12 +35,13 @@ class TimelineHeader extends StatelessWidget {
     required this.onStep,
     required this.onLoop,
     required this.onZoom,
+    required this.onFit,
     required this.onMark,
   });
   final WorkspaceController ws;
   final bool loop;
   final double zoom;
-  final VoidCallback onToggle, onLoop, onMark;
+  final VoidCallback onToggle, onLoop, onFit, onMark;
   final ValueChanged<int> onStep;
   final void Function(double z, {int? anchor}) onZoom;
 
@@ -217,8 +218,15 @@ class TimelineHeader extends StatelessWidget {
                 MiniSlider(
                   key: const ValueKey('ws-tl-zoom'),
                   values: [
-                    (math.log(zoom.clamp(1.0, TimelineMetrics.maxZoom)) /
-                            math.log(TimelineMetrics.maxZoom))
+                    ((math.log(
+                                  zoom.clamp(
+                                    TimelineMetrics.minZoom,
+                                    TimelineMetrics.maxZoom,
+                                  ),
+                                ) -
+                                math.log(TimelineMetrics.minZoom)) /
+                            (math.log(TimelineMetrics.maxZoom) -
+                                math.log(TimelineMetrics.minZoom)))
                         .clamp(0.0, 1.0),
                   ],
                   width: Shape.z(96),
@@ -230,7 +238,13 @@ class TimelineHeader extends StatelessWidget {
                   thumb: const Size.square(12),
                   thumbColor: Grey.g91,
                   onChanged: (v) => onZoom(
-                    math.pow(TimelineMetrics.maxZoom, v.first).toDouble(),
+                    TimelineMetrics.minZoom *
+                        math
+                            .pow(
+                              TimelineMetrics.maxZoom / TimelineMetrics.minZoom,
+                              v.first,
+                            )
+                            .toDouble(),
                   ),
                 ),
                 SizedBox(width: Shape.s(4)),
@@ -250,8 +264,8 @@ class TimelineHeader extends StatelessWidget {
                 size: Shape.z(22),
                 width: Shape.z(46),
                 label: 'Fit',
-                lit: zoom <= 1.001,
-                onTap: () => onZoom(1),
+                lit: (zoom - 1.0).abs() <= 0.01,
+                onTap: onFit,
               ),
             ],
           );

@@ -117,19 +117,20 @@ class TimelineViewport extends ChangeNotifier {
   }
 
   /// Zooms to [z] relative to [fit], keeping frame [anchor] where it is on screen.
-  /// Zooming to 1 (Fit) resets scroll to 0 so frame 0 is never left off-screen by headroom.
+  /// Allows zooming out below 1 so users can see past the current project length without snapping to Fit.
   void setZoom(double z, {required int anchor}) {
-    final nz = z.clamp(1.0, TimelineMetrics.maxZoom);
-    if (nz <= 1.0001) {
-      _pixelsPerFrame = null;
-      _scroll = 0;
-      notifyListeners();
-      return;
-    }
+    final nz = z.clamp(TimelineMetrics.minZoom, TimelineMetrics.maxZoom);
     final a = anchor, ax = view.x(a);
     final nextPpf = fit * nz;
     _pixelsPerFrame = nextPpf;
     _scroll = clampScroll(a - (ax - TimelineMetrics.padL) / nextPpf);
+    notifyListeners();
+  }
+
+  /// Explicitly fits the whole [span] into the track width and returns scroll to frame 0.
+  void fitToSpan() {
+    _pixelsPerFrame = null;
+    _scroll = 0;
     notifyListeners();
   }
 

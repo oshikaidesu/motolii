@@ -283,9 +283,15 @@ class _TimelinePaneState extends State<TimelinePane>
   @override
   void setZoom(double z, {int? anchor}) {
     _zoomFrom = viewport.zoom;
-    _zoomTo = z.clamp(1.0, TimelineMetrics.maxZoom);
+    _zoomTo = z.clamp(TimelineMetrics.minZoom, TimelineMetrics.maxZoom);
     _zoomAnchor = anchor ?? workspace!.frame;
     _zoomAnim.forward(from: 0);
+  }
+
+  @override
+  void fitView() {
+    _zoomAnim.stop();
+    viewport.fitToSpan();
   }
 
   void _liftStep() =>
@@ -426,6 +432,7 @@ class _TimelinePaneState extends State<TimelinePane>
                   onLoop: () =>
                       setState(() => timeline_service.toggleLooping(ws)),
                   onZoom: setZoom,
+                  onFit: fitView,
                   onMark: setMark,
                 ),
               ),

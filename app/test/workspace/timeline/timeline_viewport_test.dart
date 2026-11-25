@@ -110,27 +110,29 @@ void main() {
       expect(end.scroll, 120);
     });
 
-    test('setZoom keeps the zoom between 1 and the largest zoom', () {
+    test('setZoom keeps the zoom between minZoom and the largest zoom', () {
       final viewport = viewportOf();
       viewport.setZoom(100, anchor: 0);
       expect(viewport.zoom, 16);
-      viewport.setZoom(.25, anchor: 0);
-      expect(viewport.zoom, 1);
+      viewport.setZoom(.05, anchor: 0);
+      expect(viewport.zoom, TimelineMetrics.minZoom);
     });
 
-    test('zooming out to 1 brings the scroll back to the start', () {
+    test('zooming out below 1 stays zoomed out without forcing Fit, while fitToSpan resets to 1 and scroll 0', () {
       final viewport = viewportOf()..setZoom(4, anchor: 120);
       // 16 px per frame: 120 - (490 - 10) / 16 = 90.
       expect(viewport.scroll, 90);
-      viewport.setZoom(1, anchor: 120);
-      // Fit resets scroll to 0 even when horizontal headroom exists.
+      viewport.setZoom(0.5, anchor: 120);
+      expect(viewport.zoom, 0.5);
+      expect(viewport.visible, 480);
+      viewport.fitToSpan();
       expect(viewport.scroll, 0);
       expect(viewport.zoom, 1);
       final withFloor = TimelineViewport(() => 240, minSpan: () => 300)
         ..layout(trackWidth: 984, rowsHeight: 100, rows: 10)
         ..setZoom(2, anchor: 120)
         ..scrollTo(150)
-        ..setZoom(1, anchor: 120);
+        ..fitToSpan();
       expect(withFloor.scroll, 0);
       expect(withFloor.zoom, 1);
     });

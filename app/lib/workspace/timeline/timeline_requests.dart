@@ -26,6 +26,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
   TimelineRows get rows;
 
   void setZoom(double z, {int? anchor});
+  void fitView();
 
   final rulerMenu = GlobalKey<ContextMenuState>();
   final trackMenu = GlobalKey<ContextMenuState>();
@@ -69,7 +70,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
       case 'out':
         setZoom(viewport.zoom / 1.5);
       case 'fit':
-        setZoom(1);
+        fitView();
       case 'selection':
         final frames = ws.keys.isNotEmpty
             ? [for (final k in ws.keys) k.frame]
@@ -131,7 +132,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     if (ws != null && (ws.keys.isNotEmpty || ws.layer != null)) {
       return requestTimeline('selection');
     }
-    setZoom(1);
+    fitView();
   }
 
   /// Right-click on the ruler: marker menu or add-marker menu.

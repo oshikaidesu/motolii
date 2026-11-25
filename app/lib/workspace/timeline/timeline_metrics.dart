@@ -28,5 +28,6 @@ abstract final class TimelineMetrics {
   static double get key => Shape.z(4.5);
   static double get keyPicked => Shape.z(6.0);
   static double get chip => Shape.z(14.0);
+  static const minZoom = 0.2;
   static const maxZoom = 16.0;
 }
