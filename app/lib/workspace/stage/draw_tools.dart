@@ -318,7 +318,16 @@ class DrawTools extends ChangeNotifier {
         layer: first ? _stage.selected ?? 0 : -1,
         word: '${a.dx} ${a.dy} ${h.dx} ${h.dy}',
       ),
-      null,
+      first
+          ? null
+          : (done, _) {
+              if (!done || made <= 0) return;
+              if (stageWord(ws, made, 'path').trimRight().endsWith('Z')) {
+                endPenPath();
+                ws.setView('stage.tool', 0);
+                notifyListeners();
+              }
+            },
       (t) => made = t,
     ); // On the first point a closed selected path gains or loses a point; otherwise a new path begins.
     if (first) {
@@ -383,6 +392,7 @@ class DrawTools extends ChangeNotifier {
       stageEndUndoStep(ws),
       (done, _) => done && made > 0 ? ws.select(made) : null,
     );
+    ws.setView('stage.tool', 0);
   }
 
   /// Turns the brush stroke into a drawing layer, or erases from the selected drawing with the eraser.
@@ -458,5 +468,6 @@ class DrawTools extends ChangeNotifier {
       stageEndUndoStep(ws),
       (done, _) => done && made > 0 ? ws.select(made) : null,
     );
+    ws.setView('stage.tool', 0);
   }
 }

@@ -195,6 +195,7 @@ class _StageViewState extends State<StageView>
       }
       if (widget.tool.make == 'pen' && _draw.penLast != null) {
         _draw.endPenPath();
+        WorkspaceScope.read(context).setView('stage.tool', 0);
         setState(() {});
         return true;
       }
@@ -207,6 +208,7 @@ class _StageViewState extends State<StageView>
         widget.tool.make == 'pen' &&
         _draw.penLast != null) {
       _draw.endPenPath();
+      WorkspaceScope.read(context).setView('stage.tool', 0);
       setState(() {});
       return true;
     }
