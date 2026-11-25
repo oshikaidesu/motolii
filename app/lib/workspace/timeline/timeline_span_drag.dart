@@ -1,0 +1,310 @@
+// Pure time-range drag engine for timeline bars, group/multi-selection blocks, and keyframes.
+// Keeps horizontal drag math (clamping, snapping, range preview, keyframe slide/stagger/stretch)
+// completely decoupled from Flutter widgets and engine FFI so dragging runs at 120 fps with zero rebuilds.
+import 'dart:math' as math;
+
+import 'package:motolii/workspace/timeline/frame_snap.dart';
+
+/// Which horizontal drag operation is active on the timeline.
+enum SpanDragKind { none, bar, head, tail, slip, keySlide, keyStretch }
+
+/// A keyframe coordinate `(layer, frame)` targeted by a keyframe drag.
+typedef SpanKey = ({int layer, int frame});
+
+/// Immutable snapshot of a contiguous time-range block (lead layer + multi-selected peers + descendants).
+class SpanBlock {
+  const SpanBlock({
+    required this.leadId,
+    required this.leadIn,
+    required this.leadOut,
+    required this.memberIds,
+    required this.minIn,
+    required this.maxOut,
+    this.sourceBounds,
+  });
+
+  final int leadId;
+  final int leadIn;
+  final int leadOut;
+
+  /// All layers moving as one time block (includes [leadId], multi-selected layers, and descendants).
+  final Set<int> memberIds;
+
+  /// Earliest in-frame across [memberIds] at drag start (clamps left travel so no member goes < 0).
+  final int minIn;
+
+  /// Latest out-frame across [memberIds] at drag start (provides group right-edge snap).
+  final int maxOut;
+
+  /// Optional media source `(minIn, maxOut)` for the lead layer when trimming or slipping video/audio.
+  final (int, int)? sourceBounds;
+
+  bool get isMulti => memberIds.length > 1;
+}
+
+/// Pure stateful calculator for horizontal timeline drags.
+class TimelineSpanDrag {
+  SpanDragKind _kind = SpanDragKind.none;
+  SpanBlock? _block;
+  double _grabFrame = 0;
+  int _delta = 0;
+  int? _lastDelta;
+  bool _moved = false;
+  ({int id, bool isHead})? _limitEdge;
+  SnapTarget? _snappedAt;
+
+  // Keyframe slide / stagger / stretch state.
+  List<SpanKey> _keys = const [];
+  Map<SpanKey, int> _keyTargets = const {};
+  int _keyGrab = 0;
+  bool _stagger = false;
+  int _stretchAnchor = 0;
+  int _stretchFrom = 0;
+  int _stretchTo = 0;
+  int _stretchEdge = 0;
+
+  SpanDragKind get kind => _kind;
+  bool get active => _kind != SpanDragKind.none;
+  bool get moved => _moved;
+  SpanBlock? get block => _block;
+  int get delta => _delta;
+  ({int id, bool isHead})? get limitEdge => _limitEdge;
+  SnapTarget? get snappedAt => _snappedAt;
+  bool get stagger => _stagger;
+
+  /// Active stretch handle endpoints `(lo, hi)` while stretching, or null when idle.
+  (int, int)? get liveStretchHandles {
+    if (_kind != SpanDragKind.keyStretch) return null;
+    final lo = math.min(_stretchAnchor, _stretchEdge);
+    final hi = math.max(_stretchAnchor, _stretchEdge);
+    return lo < hi ? (lo, hi) : null;
+  }
+
+  /// Begins a bar move, head/tail trim, or slip drag for [block].
+  void beginBar({
+    required SpanDragKind kind,
+    required SpanBlock block,
+    required double grabFrame,
+  }) {
+    assert(
+      kind == SpanDragKind.bar ||
+          kind == SpanDragKind.head ||
+          kind == SpanDragKind.tail ||
+          kind == SpanDragKind.slip,
+    );
+    clear();
+    _kind = kind;
+    _block = block;
+    _grabFrame = grabFrame;
+  }
+
+  /// Updates an active bar/trim/slip drag to pointer [frameAtPointer].
+  /// Returns true only when the quantized delta, snap guide, or media-limit state changed.
+  bool updateBar(
+    double frameAtPointer, {
+    ({int by, SnapTarget? caught})? Function(int by, List<int> ends)? snap,
+  }) {
+    final b = _block;
+    if (b == null) return false;
+    var by = (frameAtPointer - _grabFrame).round();
+
+    if (_kind == SpanDragKind.slip) {
+      final whole = b.sourceBounds;
+      if (whole != null) {
+        by = by.clamp(
+          math.min(0, b.leadOut - whole.$2),
+          math.max(0, b.leadIn - whole.$1),
+        );
+      }
+      if (by == _lastDelta) return false;
+      _lastDelta = by;
+      _delta = by;
+      _moved = true;
+      return true;
+    }
+
+    final ends = <int>[
+      if (_kind != SpanDragKind.tail) b.leadIn,
+      if (_kind != SpanDragKind.head) b.leadOut,
+      if (_kind == SpanDragKind.bar && b.minIn != b.leadIn) b.minIn,
+      if (_kind == SpanDragKind.bar && b.maxOut != b.leadOut) b.maxOut,
+    ];
+    final snapped = snap?.call(by, ends);
+    final nextSnap = snapped?.caught;
+    if (snapped != null) by = snapped.by;
+
+    if (_kind == SpanDragKind.bar) {
+      by = math.max(by, -b.minIn);
+    } else if (_kind == SpanDragKind.tail) {
+      by = math.max(by, b.leadIn + 1 - b.leadOut);
+    } else if (_kind == SpanDragKind.head) {
+      by = math.min(by, b.leadOut - 1 - b.leadIn);
+      by = math.max(by, -b.leadIn);
+    }
+
+    ({int id, bool isHead})? nextLimit;
+    if (b.sourceBounds case final whole?) {
+      if (_kind == SpanDragKind.head && b.leadIn + by < whole.$1) {
+        by = whole.$1 - b.leadIn;
+        nextLimit = (id: b.leadId, isHead: true);
+      } else if (_kind == SpanDragKind.tail && b.leadOut + by > whole.$2) {
+        by = whole.$2 - b.leadOut;
+        nextLimit = (id: b.leadId, isHead: false);
+      }
+    }
+
+    if (by == _lastDelta && nextLimit == _limitEdge && nextSnap == _snappedAt) {
+      return false;
+    }
+    _lastDelta = by;
+    _delta = by;
+    _limitEdge = nextLimit;
+    _snappedAt = nextSnap;
+    _moved = true;
+    return true;
+  }
+
+  /// Begins a keyframe slide (or Control+Alt stagger) drag for [keys].
+  void beginKeySlide({required List<SpanKey> keys, required int grabFrame}) {
+    clear();
+    _kind = SpanDragKind.keySlide;
+    _keys = List<SpanKey>.of(keys)..sort((a, b) => a.frame.compareTo(b.frame));
+    _keyGrab = grabFrame;
+    _keyTargets = {for (final k in _keys) k: k.frame};
+  }
+
+  /// Updates an active keyframe slide/stagger drag to [frameAtPointer].
+  /// Returns true only when mapped target frames or snap indicator changed.
+  bool updateKeySlide(
+    double frameAtPointer, {
+    required bool stagger,
+    ({int by, SnapTarget? caught})? Function(int by, List<int> ends)? snap,
+  }) {
+    if (_kind != SpanDragKind.keySlide) return false;
+    var by = frameAtPointer.round() - _keyGrab;
+    final snapped = snap?.call(by, [_keyGrab]);
+    final nextSnap = snapped?.caught;
+    if (snapped != null) by = snapped.by;
+
+    if (by == _lastDelta && stagger == _stagger && nextSnap == _snappedAt) {
+      return false;
+    }
+    _lastDelta = by;
+    _delta = by;
+    _stagger = stagger;
+    _snappedAt = nextSnap;
+    _moved = true;
+
+    final next = <SpanKey, int>{};
+    if (stagger && _keys.length >= 2) {
+      final n = _keys.length - 1;
+      for (var i = 0; i < _keys.length; i++) {
+        final k = _keys[i];
+        next[k] = math.max(0, k.frame + (by * i / n).round());
+      }
+    } else {
+      for (final k in _keys) {
+        next[k] = math.max(0, k.frame + by);
+      }
+    }
+    _keyTargets = next;
+    return true;
+  }
+
+  /// Begins a proportional keyframe stretch about [anchorFrame].
+  void beginKeyStretch({
+    required List<SpanKey> keys,
+    required int anchorFrame,
+    required int fromFrame,
+    required int toFrame,
+  }) {
+    clear();
+    _kind = SpanDragKind.keyStretch;
+    _keys = List<SpanKey>.of(keys);
+    _stretchAnchor = anchorFrame;
+    _stretchFrom = fromFrame;
+    _stretchTo = toFrame;
+    _stretchEdge = anchorFrame == fromFrame ? toFrame : fromFrame;
+    _keyTargets = {for (final k in _keys) k: k.frame};
+  }
+
+  /// Updates an active keyframe stretch to [frameAtPointer].
+  /// Always computes directly from original keyframe positions (no cumulative drift).
+  bool updateKeyStretch(double frameAtPointer) {
+    if (_kind != SpanDragKind.keyStretch) return false;
+    final span = _stretchTo - _stretchFrom;
+    if (span <= 0) return false;
+    final newEdge = math.max(0, frameAtPointer.round());
+    if (newEdge == _lastDelta) return false;
+    _lastDelta = newEdge;
+    _stretchEdge = newEdge;
+    _moved = true;
+
+    final newSpan = math.max(1, (newEdge - _stretchAnchor).abs());
+    final scale = newSpan / span;
+    final next = <SpanKey, int>{};
+    for (final k in _keys) {
+      next[k] = math.max(
+        0,
+        _stretchAnchor + ((k.frame - _stretchAnchor) * scale).round(),
+      );
+    }
+    _keyTargets = next;
+    return true;
+  }
+
+  /// Live `(inF, outF)` preview for bar [id], or null if unaffected by the active drag.
+  ({int inF, int outF})? previewBar(int? id, int inF, int outF) {
+    final b = _block;
+    if (b == null || id == null || _delta == 0) return null;
+    if (_kind == SpanDragKind.bar && b.memberIds.contains(id)) {
+      return (inF: inF + _delta, outF: outF + _delta);
+    }
+    if (id == b.leadId) {
+      if (_kind == SpanDragKind.head) return (inF: inF + _delta, outF: outF);
+      if (_kind == SpanDragKind.tail) return (inF: inF, outF: outF + _delta);
+    }
+    return null;
+  }
+
+  /// Live preview frame for a keyframe at `(layerId, origFrame)`.
+  /// Works identically for bar-block shifts, keyframe slides, stagger, and stretches.
+  int previewKeyFrame(int? layerId, int origFrame) {
+    if (layerId == null) return origFrame;
+    if (_kind == SpanDragKind.bar) {
+      final b = _block;
+      if (b != null && b.memberIds.contains(layerId)) {
+        return math.max(0, origFrame + _delta);
+      }
+      return origFrame;
+    }
+    if (_kind == SpanDragKind.keySlide || _kind == SpanDragKind.keyStretch) {
+      return _keyTargets[(layer: layerId, frame: origFrame)] ?? origFrame;
+    }
+    return origFrame;
+  }
+
+  /// Target frame for a dragged keyframe when committing to the engine on release.
+  int targetFrameFor(int layer, int origFrame) =>
+      _keyTargets[(layer: layer, frame: origFrame)] ?? origFrame;
+
+  /// Clears all drag state back to idle.
+  void clear() {
+    _kind = SpanDragKind.none;
+    _block = null;
+    _grabFrame = 0;
+    _delta = 0;
+    _lastDelta = null;
+    _moved = false;
+    _limitEdge = null;
+    _snappedAt = null;
+    _keys = const [];
+    _keyTargets = const {};
+    _keyGrab = 0;
+    _stagger = false;
+    _stretchAnchor = 0;
+    _stretchFrom = 0;
+    _stretchTo = 0;
+    _stretchEdge = 0;
+  }
+}

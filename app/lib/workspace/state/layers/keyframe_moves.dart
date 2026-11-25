@@ -143,6 +143,28 @@ Iterable<int> stretchSlideWrites(
   );
 }
 
+/// Commits all cached keyframes in one `slide_keys` batch from their original frames to [targetFrameOf].
+/// Avoids intermediate SQLite writes during drag and prevents cumulative drift on stretch drags.
+Iterable<int> commitCachedKeyMoves(
+  Motolii m,
+  List<SlideEntry> cache,
+  int Function(int layer, int origFrame) targetFrameOf,
+) {
+  final fps = WorkspaceController.fps;
+  final fromTimes = <double>[];
+  final toTimes = <double>[];
+  final moved = <SlideEntry>[];
+  for (final e in cache) {
+    final target = targetFrameOf(e.layer, e.frame);
+    if (target == e.frame) continue;
+    moved.add(e);
+    fromTimes.add(math.max(0, e.frame) / fps);
+    toTimes.add(math.max(0, target) / fps);
+  }
+  if (moved.isEmpty) return const [];
+  return _slideKeysPacked(m, moved, fromTimes, toTimes);
+}
+
 /// The writes that slide [keys] by [by] frames, for [WorkspaceController.live] to apply at each step of a drag.
 LiveWrites slideWritesOf(Iterable<SelectedKeyframe> keys, int by) =>
     (m) => slideWrites(m, keys, by);

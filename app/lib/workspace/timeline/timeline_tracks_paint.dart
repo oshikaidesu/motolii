@@ -18,6 +18,7 @@ import 'package:motolii/workspace/timeline/timeline_paint.dart';
 import 'package:motolii/workspace/timeline/timeline_rows.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 import 'package:motolii/workspace/timeline/frame_snap.dart';
+import 'package:motolii/workspace/timeline/slip_edit.dart';
 import 'package:motolii/workspace/timeline/track_drag.dart';
 
 /// The bar's fill: the layer kind's hue, a step quieter when not selected. A hidden or soloed-out layer is grey.
@@ -126,15 +127,17 @@ class TimelineTracksPainter extends CustomPainter {
     required this.fps,
     required this.drag,
     this.rowsState,
+    this.slip,
     this.tempo,
   }) : view = viewport.view,
        vscroll = viewport.verticalScroll,
        restAt = drag.snappedAt,
-       super(repaint: Listenable.merge([viewport, drag, ?rowsState]));
+       super(repaint: Listenable.merge([viewport, drag, ?rowsState, ?slip]));
   final List<TimelineRow> rows;
   final TimelineViewport viewport;
   final TrackDrag drag;
   final TimelineRows? rowsState;
+  final SlipEdit? slip;
   final Beats? tempo;
   final TimelineView view;
   final int fps;
@@ -247,10 +250,6 @@ class TimelineTracksPainter extends CustomPainter {
     final view = viewport.view;
     final preview = drag.barRangePreview(r.id, r.inF, r.outF);
     final inF = preview?.inF ?? r.inF, outF = preview?.outF ?? r.outF;
-    final shift =
-        preview != null && (preview.outF - preview.inF) == (r.outF - r.inF)
-        ? preview.inF - r.inF
-        : 0;
     if (r.lane case final pts?) {
       // Draw the bar's extent behind the lane, so the lane has a visible in/out range.
       final x0 = view.x(inF), x1 = math.max(view.x(outF), x0 + 4);
@@ -377,7 +376,7 @@ class TimelineTracksPainter extends CustomPainter {
       }
     }
     if (r.wave case final w? when r.frames == null || r.frames!.isEmpty) {
-      _wave(c, bar, ink, fill, r.inF, w);
+      _wave(c, bar, ink, fill, inF, w);
     }
     if (r.hasAudio && bar.width >= 22) {
       final preview = drag.fadePreview;
@@ -387,17 +386,7 @@ class TimelineTracksPainter extends CustomPainter {
       final fo = preview != null && preview.id == r.id
           ? preview.fadeOutF
           : r.fadeOutF;
-      _audioFades(
-        c,
-        bar,
-        view,
-        r.inF,
-        r.outF,
-        fi,
-        fo,
-        ink,
-        selected: r.selected,
-      );
+      _audioFades(c, bar, view, inF, outF, fi, fo, ink, selected: r.selected);
     }
     if (r.clipped) {
       // The arrow marks a layer clipped to the layer below.
@@ -439,7 +428,8 @@ class TimelineTracksPainter extends CustomPainter {
     }
     for (final st in r.stretches) {
       // The easing between each keyframe and the next, drawn as a thin line inside the bar
-      final xa = view.x(st.from + shift), xb = view.x(st.to + shift);
+      final xa = view.x(drag.previewKeyFrame(r.id, st.from)),
+          xb = view.x(drag.previewKeyFrame(r.id, st.to));
       if (xb - xa < 6 || xb < 0 || xa > s.width) continue;
       final h = bar.height * .72, base = cy + h / 2;
       final line = Path()
@@ -463,7 +453,7 @@ class TimelineTracksPainter extends CustomPainter {
       );
     }
     for (final k in r.keys) {
-      final x = view.x(k + shift);
+      final x = view.x(drag.previewKeyFrame(r.id, k));
       if (x < -8 || x > s.width + 8) continue;
       final on = r.picked.contains(k);
       final rad = on ? TimelineMetrics.keyPicked : TimelineMetrics.key;
@@ -512,7 +502,8 @@ class TimelineTracksPainter extends CustomPainter {
     final top = cy - TimelineMetrics.row / 2 + 4,
         h = TimelineMetrics.row - 9,
         col = Color.lerp(trackBarFill(r), Grey.g100, r.dim ? .25 : .6)!;
-    Offset at((int, double) q) => Offset(view.x(q.$1), top + (1 - q.$2) * h);
+    Offset at((int, double) q) =>
+        Offset(view.x(drag.previewKeyFrame(r.id, q.$1)), top + (1 - q.$2) * h);
     final line = Path()..moveTo(at(pts.first).dx, at(pts.first).dy);
     for (var i = 0; i < pts.length; i++) {
       final a = at(pts[i]),

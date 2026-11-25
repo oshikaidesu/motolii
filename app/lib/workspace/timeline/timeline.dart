@@ -94,7 +94,8 @@ class _TimelinePaneState extends State<TimelinePane>
   final media = TimelineMediaCache();
 
   /// Where a trimmed video's whole source lies along its row, and the drag that slips it.
-  late final _slip = SlipEdit(media: media);
+  @override
+  late final slip = SlipEdit(media: media);
 
   /// The work area and the markers on the ruler, and the drag in hand there.
   @override
@@ -110,7 +111,7 @@ class _TimelinePaneState extends State<TimelinePane>
     workspaceOf: () => workspace,
     viewport: viewport,
     media: media,
-    slip: _slip,
+    slip: slip,
   );
 
   /// The bar, keyframe or selection box being dragged on the tracks, and the cursor over them.
@@ -119,7 +120,7 @@ class _TimelinePaneState extends State<TimelinePane>
     workspaceOf: () => workspace,
     viewport: viewport,
     rows: rows,
-    slip: _slip,
+    slip: slip,
     snapTo: _snapTo,
   );
   int _lastFrame = -1;
@@ -130,10 +131,9 @@ class _TimelinePaneState extends State<TimelinePane>
   @override
   void initState() {
     super.initState();
-    // viewport, ruler and drag repaint via the painters' repaint: parameter and ListenableBuilders;
-    // only media and slip still need a widget rebuild (they feed the row data that the painters draw).
+    // viewport, ruler, drag and slip repaint directly via CustomPainter.repaint without rebuilding widgets;
+    // only async media loads (frames/waveforms) trigger a widget rebuild.
     media.addListener(_rebuild);
-    _slip.addListener(_rebuild);
     rows.onLiftStart = () {
       _liftAnim.forward(from: 0);
       _reorderLast = Duration.zero;
@@ -199,7 +199,7 @@ class _TimelinePaneState extends State<TimelinePane>
     media.dispose();
     ruler.dispose();
     rows.dispose();
-    _slip.dispose();
+    slip.dispose();
     drag.dispose();
     _focus.dispose();
     disposeRequests();

@@ -10,6 +10,7 @@ import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/widgets/text_gestures.dart';
 import 'package:motolii/widgets/two_finger_gestures.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/slip_edit.dart';
 import 'package:motolii/workspace/timeline/timeline_cache_painter.dart';
 import 'package:motolii/workspace/timeline/timeline_media_cache.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
@@ -25,6 +26,9 @@ mixin TimelineTracksView<T extends StatefulWidget>
     on State<T>, TimelineRequests<T> {
   /// The bar, keyframe or selection box being dragged on the tracks, and the cursor over them.
   TrackDrag get drag;
+
+  /// Slip editing state (notifies the track painter directly without rebuilding timeline widgets).
+  SlipEdit get slip;
 
   /// The beats, video frames, thumbnails and waveforms read for the rows.
   TimelineMediaCache get media;
@@ -100,11 +104,11 @@ mixin TimelineTracksView<T extends StatefulWidget>
                   ),
                 ),
                 Expanded(
-                  // The cursor updates from drag without rebuilding the tracks.
-                  child: ListenableBuilder(
-                    listenable: drag,
-                    builder: (_, child) => MouseRegion(
-                      cursor: drag.cursor,
+                  // Cursor updates only rebuild MouseRegion when the cursor icon itself changes.
+                  child: ValueListenableBuilder<MouseCursor>(
+                    valueListenable: drag.cursorNotifier,
+                    builder: (_, cursor, child) => MouseRegion(
+                      cursor: cursor,
                       onHover: (e) => drag.hover(e.localPosition),
                       child: child,
                     ),
@@ -139,6 +143,7 @@ mixin TimelineTracksView<T extends StatefulWidget>
                                   fps: WorkspaceController.fps,
                                   drag: drag,
                                   rowsState: rows,
+                                  slip: slip,
                                   tempo: ws.beats,
                                 ),
                               ),
@@ -183,11 +188,11 @@ mixin TimelineTracksView<T extends StatefulWidget>
                 ),
               ),
             ),
-            // The selection box rebuilds from drag without rebuilding the painters or the whole timeline.
-            ListenableBuilder(
-              listenable: drag,
-              builder: (_, _) {
-                if (drag.selectionBox case (final a, final b)?) {
+            // The selection box rebuilds only while a lasso drag is active, never during bar/keyframe drags.
+            ValueListenableBuilder<(Offset, Offset)?>(
+              valueListenable: drag.selectionBoxNotifier,
+              builder: (_, box, _) {
+                if (box case (final a, final b)?) {
                   return Positioned.fromRect(
                     rect: Rect.fromPoints(
                       a,
