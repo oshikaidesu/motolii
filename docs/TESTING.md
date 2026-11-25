@@ -9,7 +9,7 @@ Run commands from the repository root unless noted otherwise.
 ### Static checks (no build required)
 
 - **Dart:** `cd app && dart analyze lib`
-- **C++:** `./engine/check_syntax.sh` runs `clang++ -fsyntax-only` with CMake's flags (pass a path fragment to scope it, e.g. `./engine/check_syntax.sh document/undo.cpp`).
+- **C++:** `./engine/check_syntax.sh` runs `clang++ -fsyntax-only` with CMake's flags on changed C++ sources (and dependents of changed headers via `.o.d`); pass `--all` for every source or a path fragment to scope it (e.g. `./engine/check_syntax.sh document/undo.cpp`).
 - **Markdown & shelf paths:** `python3 .githooks/path_check.py --all` checks that every path referenced in docs and shelf files exists.
 
 ### Flutter unit & widget tests (`app/test/`)
@@ -26,7 +26,7 @@ cd app && flutter test --dart-define=MOTOLII_RUN_EVERY_TEST=yes
 
 > Avoid `--run-skipped`, which also runs the user-folder test in `skin_folders_test.dart` against your real `~/.motolii`. To test it safely, pass a temp folder: `MOTOLII_OWN=$(mktemp -d) flutter test test/skin_folders_test.dart`.
 
-Most Flutter tests require no compiled engine; `app/test/accessibility_guidelines_test.dart` opens the real `Workspace` and is skipped if `engine/out/libmotolii.dylib` is not built.
+Most Flutter tests require no compiled engine; `app/test/accessibility_guidelines_test.dart` opens the real `Workspace` (~70 s) and is opted in via `--dart-define=MOTOLII_RUN_A11Y=yes` (or `MOTOLII_RUN_EVERY_TEST=yes`) when `engine/out/libmotolii.dylib` is built.
 
 ### Frame timing (requires a macOS GUI session)
 
@@ -41,9 +41,10 @@ Scrolls the Timeline by 120 wheel notches and fails if any frame exceeds the ~16
 
 ```bash
 engine/build.sh test
+engine/build.sh test motion   # build & run one module's test target alone
 ```
 
-Builds the engine and runs all GoogleTest targets (`<name>_test.cpp` files discovered by [`engine/CMakeLists.txt`](../engine/CMakeLists.txt)). To build and run a single module's tests from `engine/`:
+Builds the engine and runs all GoogleTest targets in parallel (`<name>_test.cpp` files discovered by [`engine/CMakeLists.txt`](../engine/CMakeLists.txt)). `engine/build.sh` automatically uses `sccache`/`ccache` when installed (set `MOTOLII_NO_CACHE=1` to disable) and skips no-op `lib`/`edit` rebuilds when no inputs changed (set `MOTOLII_FORCE_BUILD=1` to force). To filter individual CTest cases from `engine/`:
 
 ```bash
 cmake --build out/cmake --target motolii_motion_test && ctest --test-dir out/cmake -R '^Easing'

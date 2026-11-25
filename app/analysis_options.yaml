@@ -5,6 +5,8 @@ analyzer:
     - build/**
     - macos/**
     - windows/**
+    - mutation-test-report/**
+    - tool/gallery/out/**
 
 linter:
   rules:

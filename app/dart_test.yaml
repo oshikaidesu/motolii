@@ -1,0 +1,2 @@
+# Run Flutter tests with higher concurrency (default is cores / 2).
+concurrency: 10

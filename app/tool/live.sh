@@ -87,12 +87,12 @@ build_unlock   # (the window is open: what it builds from here is its own)
 run=$!
 until [ -f "$pid" ] || ! kill -0 $run 2>/dev/null; do sleep 0.1; done
 echo "live.sh: open (pid $window): a saved .dart reloads in it, engine/build.sh lib restarts it; close the window to end"
-while kill -0 $window 2>/dev/null; do   # (once a second: a .dart newer than the last reload, then reload)
-    sleep 1
+while kill -0 $window 2>/dev/null; do   # (poll frequently: a .dart newer than the last reload, then reload)
+    sleep 0.25
     if [ -f "$pid" ] && [ ../engine/out/libmotolii.dylib -nt "$engine" ]; then   # (the engine rebuilt: a hot restart opens the new one, see Motolii._liveCopy)
         touch "$seen" "$engine"
         kill -USR2 "$(cat "$pid")" 2>/dev/null && echo "live.sh: engine rebuilt, restarted"
-    elif [ -f "$pid" ] && [ -n "$(find lib -name '*.dart' -newer "$seen" | head -1)" ]; then
+    elif [ -f "$pid" ] && [ -n "$(find lib -name '*.dart' -newer "$seen" -print -quit)" ]; then
         touch "$seen"
         kill -USR1 "$(cat "$pid")" 2>/dev/null && echo "live.sh: reloaded"
     fi

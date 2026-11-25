@@ -2,7 +2,7 @@
 // applied to the app's real window (Workspace on a new document, the engine library loaded through FFI).
 // Expected values live in flutter_test, not here. Failures are information about the UI; do not edit the UI to pass.
 // Skipped where engine/out/libmotolii.dylib (.dll on Windows) is not built (engine/edit.sh).
-//   cd app && flutter test --no-pub test/accessibility_guidelines_test.dart
+//   cd app && flutter test --no-pub --dart-define=MOTOLII_RUN_A11Y=yes test/accessibility_guidelines_test.dart
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -28,6 +28,11 @@ import 'package:motolii/workspace/state/window_zoom.dart' show WindowZoom;
 
 final _built = File('$motoliiDir/out/libmotolii.$libraryExtension')
     .existsSync();
+// Opens the real engine (~70s); opt in so everyday `flutter test` stays fast.
+const _enabled =
+    String.fromEnvironment('MOTOLII_RUN_A11Y') == 'yes' ||
+    String.fromEnvironment('MOTOLII_RUN_EVERY_TEST') == 'yes';
+final _skip = !_built || !_enabled;
 
 File _tmp(String name) =>
     File('${Directory.systemTemp.createTempSync(name).path}/$name.json');
@@ -90,6 +95,12 @@ void main() {
   for (final MapEntry(key: name, value: guideline) in guidelines.entries) {
     testWidgets('the real window meets $name', (t) async {
       final SemanticsHandle semantics = t.ensureSemantics();
+      addTearDown(() async {
+        semantics.dispose();
+        await t.runAsync(RecipeMotions.stop);
+        await t.pumpWidget(const SizedBox());
+        t.view.reset();
+      });
       await _open(t);
       expect(
         find.byType(TimelinePane),
@@ -99,21 +110,19 @@ void main() {
       t.takeException(); // (a layout overflow on opening is its own test below, not counted against each guideline)
       await expectLater(t, meetsGuideline(guideline));
       t.takeException();
-      semantics.dispose();
-      await t.runAsync(RecipeMotions.stop);
-      await t.pumpWidget(const SizedBox());
-      t.view.reset();
-    }, skip: !_built);
+    }, skip: _skip);
   }
   testWidgets(
     'the real window opens without a framework exception (layout overflow etc.)',
     (t) async {
+      addTearDown(() async {
+        await t.runAsync(RecipeMotions.stop);
+        await t.pumpWidget(const SizedBox());
+        t.view.reset();
+      });
       await _open(t);
       expect(t.takeException(), isNull);
-      await t.runAsync(RecipeMotions.stop);
-      await t.pumpWidget(const SizedBox());
-      t.view.reset();
     },
-    skip: !_built,
+    skip: _skip,
   );
 }
