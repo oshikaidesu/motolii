@@ -383,8 +383,14 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       if (!m->playback.playing || m->d->working_camera.asked ||
           m->window.second || m->s->transparentStage ||
           !stage_cache_show(m->playback.cache, *m->s, m->live, m->playback.now,
-                            RATE))
+                            RATE)) {
+        if (m->playback.cache.dirty_scene) {
+          std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
+          time_is(*m->s, m->playback.now);
+          m->playback.cache.dirty_scene = false;
+        }
         live_camera(m);
+      }
       const auto rendered = std::chrono::steady_clock::now();
       lap(5);
       // Every 30 frames, measure GPU time and adjust resolution if needed.

@@ -8,7 +8,9 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/gestures.dart'
     show
         GestureBinding,
+        PointerDownEvent,
         PointerEvent,
+        PointerMoveEvent,
         PointerPanZoomUpdateEvent,
         PointerScrollEvent;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
@@ -57,6 +59,8 @@ class _WaitedState extends State<Waited> {
   String? _doc;
   // True if playback ran, or a pointer was down or scrolling, since the last frame timings arrived.
   bool _moved = false;
+  // Last user input kind for slow-frame diagnostics ('drag', 'click', 'scroll', 'pinch').
+  String _lastInput = '';
   // The app's own slow frames, each with a time stamp. Only the last 200 are kept.
   final _late = <String>[];
   // Engine broken lines already written to the debug perf log, to avoid duplicates.
@@ -96,10 +100,11 @@ class _WaitedState extends State<Waited> {
       final newBroken = math.max(0, n - _inside);
       if (shown && newBroken > 0) {
         final raw = engineBroken(ws) ?? '';
+        final ctx = _actionContext(ws);
         log(raw, name: 'engine.waited');
         for (final line in raw.split('\n')) {
           if (line.isNotEmpty && _loggedEngine.add(line)) {
-            appendPerfLog('[engine] $line');
+            appendPerfLog('[engine] [$ctx] $line');
           }
         }
       }
@@ -110,9 +115,36 @@ class _WaitedState extends State<Waited> {
   }
 
   void _pointer(PointerEvent e) {
-    if (e.down || e is PointerScrollEvent || e is PointerPanZoomUpdateEvent) {
+    if (e is PointerScrollEvent) {
+      _moved = true;
+      _lastInput = 'scroll';
+    } else if (e is PointerPanZoomUpdateEvent) {
+      _moved = true;
+      _lastInput = 'trackpad';
+    } else if (e is PointerMoveEvent && e.down) {
+      _moved = true;
+      _lastInput = 'drag';
+    } else if (e is PointerDownEvent) {
+      _moved = true;
+      _lastInput = 'click';
+    } else if (e.down) {
       _moved = true;
     }
+  }
+
+  String _actionContext(dynamic ws) {
+    final parts = <String>[
+      if (ws.playing as bool)
+        'playing F${ws.frame}'
+      else if (_lastInput.isNotEmpty)
+        '$_lastInput F${ws.frame}'
+      else
+        'idle F${ws.frame}',
+      if (ws.layer?.name case final String name) name,
+      if ((ws.recentActivity as List<String>).isNotEmpty)
+        (ws.recentActivity as List<String>).last,
+    ];
+    return parts.join(' · ');
   }
 
   /// Handles Flutter's per-frame timings ([FrameTiming]).
@@ -145,9 +177,11 @@ class _WaitedState extends State<Waited> {
         if (build > _beat) "the window's build ${ms(build)} ms",
         if (raster > _beat) "the window's raster ${ms(raster)} ms",
       ].join(', ');
+      final ws = WorkspaceScope.read(context);
+      final ctx = _actionContext(ws);
       final line =
           '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}:${at.second.toString().padLeft(2, '0')}.${at.millisecond.toString().padLeft(3, '0')} '
-          '$slow (build ${ms(build)}, raster ${ms(raster)}, all ${ms(f.totalSpan.inMicroseconds)})${kDebugMode ? ', a debug build: slower than the app' : ''}';
+          '[$ctx] $slow (build ${ms(build)}, raster ${ms(raster)}, all ${ms(f.totalSpan.inMicroseconds)})${kDebugMode ? ', a debug build: slower than the app' : ''}';
       _late.add(line);
       log(line, name: 'timings.slow');
       appendPerfLog('[flutter] $line');

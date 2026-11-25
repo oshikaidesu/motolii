@@ -219,6 +219,7 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
     const DocExact exact(d);
     time_is(s, (double)at / rate);
   }
+  k.dirty_scene = true;
   // The render thread's share of the time, measured as it is during playback.
   const double moment = std::chrono::duration<double, std::milli>(
                             std::chrono::steady_clock::now() - t0)

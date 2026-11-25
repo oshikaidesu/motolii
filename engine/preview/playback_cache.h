@@ -65,6 +65,9 @@ struct StageCache {
   // True once any frame in the work area exceeded budget; caches continuously
   // from that point so the timeline cache bar and read-ahead stay contiguous.
   bool needed = false;
+  // True while stage_cache_one left scene layers posed at a background frame
+  // rather than the playhead; cleared by restoring playhead before live draw.
+  bool dirty_scene = false;
   // Index of the frame being read from disk ahead of time on its own thread, or
   // -1.
   int ahead = -1;
