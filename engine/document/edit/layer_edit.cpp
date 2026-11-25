@@ -1,5 +1,9 @@
 #include "document/edit/layer_edit.h"
 
+#include <filament/Camera.h>
+#include <math/mat4.h>
+#include <math/vec3.h>
+#include <math/vec4.h>
 #include <sqlite3.h>
 
 #include <algorithm>
@@ -21,7 +25,9 @@
 #include "document/edit/keys_put.h"
 #include "document/edit/parent.h"
 #include "document/edit/relate.h"
+#include "document/evaluate/camera.h"
 #include "document/evaluate/fx_list.h"
+#include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
@@ -30,6 +36,7 @@
 #include "document/scripts/recipes.h"
 #include "document/scripts/scripts.h"
 #include "document/undo.h"
+#include "stage/render/render_stage.h"
 
 namespace motolii {
 
@@ -487,6 +494,87 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
     doc_act(d);
     doc_say(d, layer, "fill_media", ""), doc_say(d, layer, name, word);
     return doc_acted(d);
+  }
+  // Keep on-screen position and apparent size unchanged when switching between
+  // screen-locked 2D and world-space 2.5D/3D under the active camera.
+  if (!strcmp(name, "space") && word && layer > 0 && d.stage && d.stage->film &&
+      doc_knows(d, layer, name, nullptr, word)) {
+    const std::string prev = doc_literal_word(d, layer, "space");
+    const bool was2d = prev == "2d";
+    const bool next2d = !strcmp(word, "2d");
+    if (was2d != next2d) {
+      namespace math = filament::math;
+      const double now = d.stage->now;
+      const int cam = doc_active_camera(d, now);
+      const DocViewCamera seen = doc_view_camera_of(d, cam, now);
+      const bool ortho =
+          cam && doc_word(d, cam, "projection") == "orthographic";
+      const double rigScale = doc_camera_rig_scale(d, cam, seen, false);
+      const math::mat4 filmModel = d.stage->film->getModelMatrix();
+      const math::mat4 above = doc_above(d, layer, now);
+      const math::mat4 aboveInv = inverse(above);
+      const double x = doc_number(d, layer, "x", now, 0);
+      const double y = doc_number(d, layer, "y", now, 0);
+      const double z = doc_number(d, layer, "z", now, 0);
+      const double sx = doc_number(d, layer, "scale_x", now, 1);
+      const double sy = doc_number(d, layer, "scale_y", now, 1);
+      double nx = x, ny = y, nz = z, nsx = sx, nsy = sy;
+      bool convert = false;
+      if (!was2d && next2d) {
+        const math::double3 worldPos =
+            (above * math::double4{x, y, z, 1.0}).xyz;
+        const math::double3 camLocal =
+            (inverse(filmModel) * math::double4{worldPos, 1.0}).xyz;
+        if (camLocal.z < -1e-4 && rigScale > 1e-6) {
+          const double t = ortho ? 1.0 : -kStageBack / camLocal.z;
+          const double ratio = t / rigScale;
+          const math::double3 screenPt{camLocal.x * ratio, camLocal.y * ratio,
+                                       0.0};
+          const math::double3 local =
+              (aboveInv * math::double4{screenPt, 1.0}).xyz;
+          nx = local.x, ny = local.y, nsx = sx * ratio, nsy = sy * ratio;
+          convert = true;
+        }
+      } else if (was2d && !next2d && rigScale > 1e-6) {
+        const math::double3 screenPt =
+            (above * math::double4{x, y, 0.0, 1.0}).xyz;
+        const double dist = kStageBack * seen.far;
+        const double t = ortho ? 1.0 : seen.far;
+        const double ratio = rigScale * t;
+        const math::double3 camLocal{screenPt.x * ratio, screenPt.y * ratio,
+                                     -dist};
+        const math::double3 worldPos =
+            (filmModel * math::double4{camLocal, 1.0}).xyz;
+        const math::double3 local =
+            (aboveInv * math::double4{worldPos, 1.0}).xyz;
+        nx = local.x, ny = local.y, nz = local.z;
+        nsx = sx * ratio, nsy = sy * ratio;
+        convert = true;
+      }
+      const bool moved =
+          convert &&
+          (std::fabs(nx - x) > 1e-5 || std::fabs(ny - y) > 1e-5 ||
+           (!next2d && std::fabs(nz - z) > 1e-5) ||
+           std::fabs(nsx - sx) > 1e-5 || std::fabs(nsy - sy) > 1e-5);
+      if (moved) {
+        doc_act(d);
+        bool ok = doc_change(
+            d, sqlite3_mprintf(
+                   "insert into keyframe(layer, name, at, value) values(%d, %Q,"
+                   " 0.0, %Q) on conflict do update set value = excluded.value",
+                   layer, name, word));
+        if (ok && std::fabs(nx - x) > 1e-5) ok = doc_set(d, layer, "x", nx);
+        if (ok && std::fabs(ny - y) > 1e-5) ok = doc_set(d, layer, "y", ny);
+        if (ok && !next2d && std::fabs(nz - z) > 1e-5)
+          ok = doc_set(d, layer, "z", nz);
+        if (ok && std::fabs(nsx - sx) > 1e-5)
+          ok = doc_set(d, layer, "scale_x", nsx);
+        if (ok && std::fabs(nsy - sy) > 1e-5)
+          ok = doc_set(d, layer, "scale_y", nsy);
+        if (!ok) d.act.ok = false;
+        return doc_acted(d) && ok;
+      }
+    }
   }
   if (doc_knows(d, layer, name, nullptr, word)) {
     DocScript* sc =

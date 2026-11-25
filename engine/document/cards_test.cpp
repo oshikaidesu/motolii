@@ -480,5 +480,29 @@ TEST(Cards, Space2DPinsZWhileAllowing3DRotationOverlay) {
   EXPECT_GT(std::fabs(m[0].z), 0.5);
 }
 
+TEST(Cards, CameraRigScaleKeeps2DScreenLockedAcrossFovAndOrtho) {
+  Layer doc("camera");
+  // Default 45 mm lens -> rigScale == 1.0.
+  const auto defCam = doc_view_camera_of(*doc.d, 1, 0.0);
+  EXPECT_NEAR(doc_camera_rig_scale(*doc.d, 1, defCam, false), 1.0, 1e-6);
+
+  // Wide 22.5 mm lens doubles tan(fov/2) -> rigScale == 2.0 so 2D stays fixed.
+  doc.Put("focal_length", 22.5, 1);
+  const auto wideCam = doc_view_camera_of(*doc.d, 1, 0.0);
+  EXPECT_NEAR(doc_camera_rig_scale(*doc.d, 1, wideCam, false), 2.0, 1e-6);
+
+  // Telephoto 90 mm lens halves tan(fov/2) -> rigScale == 0.5.
+  doc.Put("focal_length", 90.0, 1);
+  const auto teleCam = doc_view_camera_of(*doc.d, 1, 0.0);
+  EXPECT_NEAR(doc_camera_rig_scale(*doc.d, 1, teleCam, false), 0.5, 1e-6);
+
+  // Orthographic camera scales by distance too.
+  doc.Say("projection", "orthographic", 1);
+  doc.Put("focal_length", 45.0, 1);
+  doc.Put("distance", 2.0, 1);
+  const auto orthoCam = doc_view_camera_of(*doc.d, 1, 0.0);
+  EXPECT_NEAR(doc_camera_rig_scale(*doc.d, 1, orthoCam, false), 2.0, 1e-6);
+}
+
 }  // namespace
 }  // namespace motolii

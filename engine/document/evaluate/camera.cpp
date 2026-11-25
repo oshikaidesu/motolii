@@ -607,6 +607,22 @@ void working_view_shown(Evaluation& evaluation, const math::double3& focus) {
 
 }  // namespace
 
+int doc_active_camera(Doc& d, double now) {
+  return camera_layer_now(d, doc_laid(d), now);
+}
+
+double doc_camera_rig_scale(Doc& d, int camera, const DocViewCamera& seen,
+                            bool working_view) {
+  // Default 45 mm lens on 24 mm sensor height: tan(fov0/2) = 12 / 45.
+  constexpr double baseTanHalf = 12.0 / 45.0;
+  if (working_view) {
+    return std::tan(15.0 * (double)TAU / 360.0) / baseTanHalf;
+  }
+  const bool ortho =
+      camera && doc_word(d, camera, "projection") == "orthographic";
+  return (ortho ? seen.far : 1.0) * std::tan(0.5 * seen.fov) / baseTanHalf;
+}
+
 // The camera is the last camera layer in stacking order that is active now.
 // With none, the stage's own camera is used.
 void evaluate_camera(Evaluation& evaluation) {
@@ -643,12 +659,16 @@ void evaluate_camera(Evaluation& evaluation) {
   god_view(s, d.working_camera.on);
   if (d.working_camera.on) working_view_shown(evaluation, look);
   // The stage view faces s.camera when the working camera is on; the camera
-  // view always faces s.film. Billboards and 2D layers use the facing camera
-  // so they look correct in whichever view is shown (Blender's behaviour).
+  // view always faces s.film. Scale the 2D rig by FOV so 2D backgrounds and
+  // overlays stay screen-locked at any focal length.
   filament::Camera* const facing_cam = d.working_camera.on ? s.camera : s.film;
-  d.camera.rig = facing_cam->getModelMatrix() *
-                 math::mat4::translation(math::double3{0, 0, -kStageBack});
-  d.camera.facing = math::mat4(d.camera.rig.upperLeft());
+  const math::mat4 camModel = facing_cam->getModelMatrix();
+  const double rigScale =
+      doc_camera_rig_scale(d, camera, seen, d.working_camera.on);
+  d.camera.facing = math::mat4(camModel.upperLeft());
+  d.camera.rig = camModel *
+                 math::mat4::translation(math::double3{0, 0, -kStageBack}) *
+                 math::mat4::scaling(math::double3{rigScale, rigScale, 1.0});
 }
 
 // The camera's lens is enabled on the stage's own view when solid layers are

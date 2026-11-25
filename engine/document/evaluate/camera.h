@@ -96,6 +96,12 @@ struct DocViewCamera {
 // down) and rotate (roll). The eye is `distance` times the default distance of
 // 6 units away, and the field of view of 30 degrees narrows with `zoom`.
 DocViewCamera doc_view_camera_of(Doc& d, int camera, double now);
+// Returns the active camera layer at `now`, or 0 when none is active.
+int doc_active_camera(Doc& d, double now);
+// Scale applied to the 2D screen-space rig at -kStageBack so 2D layers keep a
+// constant on-screen size regardless of camera FOV or orthographic distance.
+double doc_camera_rig_scale(Doc& d, int camera, const DocViewCamera& seen,
+                            bool working_view);
 // Applies the look of the project to the canvas: color grading, bloom and lens
 // flare, vignette, fog, ambient occlusion and screen space reflections from the
 // Filament settings files on the canvas and on layers (all off, and a linear
