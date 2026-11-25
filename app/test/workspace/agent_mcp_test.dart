@@ -14,11 +14,13 @@ import 'package:motolii/widgets/custom_ui/panel_node.dart'
 import 'package:motolii/workspace/agent/agent_pane.dart'
     show AgentStarterPrompts;
 import 'package:motolii/workspace/agent/agent_registry.dart' show agentRegistry;
-import 'package:motolii/workspace/agent/layer_code.dart' show buildMotoliiGuide;
+import 'package:motolii/workspace/agent/layer_code.dart'
+    show buildMotoliiGuide, composerHintFor, isCodeWorkspace;
 import 'package:motolii/workspace/state/custom_panel_service.dart'
     show normalizePanelColorWord;
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
     show isVismPackPath, readVismPack, vismPackCells;
+import 'package:motolii/workspace/state/workspace_controller.dart';
 
 class _PassthroughHttpOverrides extends HttpOverrides {}
 
@@ -269,6 +271,20 @@ struct Params {
       expect(names.resolve('aura_speed'), 'a1b2c3:js_aura_speed');
       expect(names.resolve('aura_glow'), 'a1b2c3:js_aura_glow');
       expect(names.resolve('glow'), 'a1b2c3:js_aura_glow');
+    },
+  );
+
+  test(
+    'CODE workspace mode switches ACP awareness, hint, and activity log',
+    () {
+      final ws = WorkspaceController();
+      expect(isCodeWorkspace(ws), isFalse);
+      expect(composerHintFor(ws, 'Cursor'), contains('タイトル演出'));
+
+      ws.setView('workspace', 'Code');
+      expect(isCodeWorkspace(ws), isTrue);
+      expect(ws.recentActivity, contains('switched to Code workspace'));
+      expect(composerHintFor(ws, 'Cursor'), contains('p5.js'));
     },
   );
 }

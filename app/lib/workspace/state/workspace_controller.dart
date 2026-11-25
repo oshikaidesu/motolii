@@ -277,7 +277,14 @@ class WorkspaceController extends ChangeNotifier {
   );
   Map<String, Object?> get view => layout.view;
   T viewOf<T>(String name, T otherwise) => layout.viewOf(name, otherwise);
-  void setView(String name, Object? value) => layout.setView(name, value);
+  void setView(String name, Object? value) {
+    final prev = layout.view[name];
+    layout.setView(name, value);
+    if (name == 'workspace' && prev != value && value is String) {
+      recordActivity('switched to $value workspace');
+    }
+  }
+
   bool get hasCamera => layout.hasCamera;
   bool get freeEye => layout.freeEye;
   void setOverview(bool on) => layout.setOverview(on);

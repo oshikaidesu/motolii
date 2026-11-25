@@ -375,6 +375,7 @@ class _AgentPaneState extends State<AgentPane> {
                       final ws = WorkspaceScope.of(context, {
                         WorkspaceAspect.picked,
                         WorkspaceAspect.structure,
+                        WorkspaceAspect.view,
                       });
                       return AgentComposer(
                         talk: talk,
@@ -531,6 +532,7 @@ class _AgentPaneState extends State<AgentPane> {
       WorkspaceAspect.document,
       WorkspaceAspect.layers,
       WorkspaceAspect.structure,
+      WorkspaceAspect.view,
     });
     return ListenableBuilder(
       listenable: ws.playhead.moment,
@@ -567,6 +569,7 @@ class _AgentPaneState extends State<AgentPane> {
       WorkspaceAspect.document,
       WorkspaceAspect.layers,
       WorkspaceAspect.structure,
+      WorkspaceAspect.view,
     });
     final chips = contextChipsFor(ws);
     if (chips.isEmpty) return const SizedBox.shrink();

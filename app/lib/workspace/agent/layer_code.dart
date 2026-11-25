@@ -14,7 +14,23 @@ import 'package:motolii/workspace/state/custom_panel_service.dart'
 import 'package:motolii/workspace/state/document/expression_engine.dart';
 import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
+import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+    show isVismPackPath, vismPackCells;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+
+/// Whether the user currently has the top-bar `CODE` workspace active.
+bool isCodeWorkspace(WorkspaceController ws) =>
+    ws.viewOf('workspace', 'Standard') == 'Code';
+
+bool _layerHasVismPack(WorkspaceController ws, LayerCode? code) =>
+    code != null &&
+    code.cards.any((c) => isVismPackPath(EffectCode.source(c.$2)));
+
+int _layerCodeCount(WorkspaceController ws, int layerId, LayerCode? code) {
+  final byCard = code?.cards.length ?? 0;
+  final byFx = ws.fxOf(layerId).length;
+  return byCard > byFx ? byCard : byFx;
+}
 
 class LayerCode {
   const LayerCode(this.thing, this.layer, this.cards, this.values, this.picked);
@@ -64,6 +80,7 @@ String situationSummary(WorkspaceController ws) {
   final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
   final sec = ws.frame / fps;
   final parts = <String>[];
+  if (isCodeWorkspace(ws)) parts.add('CODE');
   if (ws.isolatedGroup case final g?) {
     final gName =
         ws.layers.where((l) => l.id == g).firstOrNull?.name ?? 'Group $g';
@@ -237,8 +254,16 @@ Future<List<ContentBlock>> ownedFor(
         title: 'Stage Preview',
         uri: Uri.file(p).toString(),
       ),
-    for (final (t, f) in files)
+    for (final (t, f) in files) ...[
       ResourceLink(name: t, title: t, uri: Uri.file(f).toString()),
+      if (isVismPackPath(f))
+        for (final c in vismPackCells(f))
+          ResourceLink(
+            name: c.path.split('/').last,
+            title: '$t · ${c.role}',
+            uri: Uri.file(c.path).toString(),
+          ),
+    ],
     ...extraBlocks,
   ];
 }
@@ -257,6 +282,7 @@ List<String> _describeSituation(
   final hasCamera = ws.layers.any((l) => l.kind == LayerKind.camera);
   final lines = <String>[
     'Current Motolii editing situation (use this to infer the user\'s intent without asking them to repeat context):',
+    if (isCodeWorkspace(ws)) '- Active workspace mode: CODE (the user explicitly opened the Code workspace — Inspector + Code Notebook + Stage side-by-side — so they are inspecting, writing, debugging, extending, or bundling code / Vism packs rather than just nudging timeline transforms).',
     '- Composition: ${comp.width.round()}x${comp.height.round()} @ ${fps}fps, '
         'duration ${totalSec.toStringAsFixed(2)}s, playhead at ${sec.toStringAsFixed(2)}s (frame ${ws.frame})'
         '${workTo > workFrom ? ', work area ${workFrom.toStringAsFixed(2)}s..${workTo.toStringAsFixed(2)}s' : ''}'
@@ -299,6 +325,11 @@ List<String> _describeSituation(
       );
       for (final (t, f) in files) {
         lines.add('  * $t: $f');
+        if (isVismPackPath(f)) {
+          for (final c in vismPackCells(f)) {
+            lines.add('    - [${c.role}] ${c.path}');
+          }
+        }
       }
     }
   } else {
@@ -338,8 +369,71 @@ List<ContextChip> contextChipsFor(WorkspaceController ws) {
   if (!projectOpen(ws)) return const [];
   final chips = <ContextChip>[];
   final sel = ws.layer;
+  final selCode = sel != null ? layerCode(ws) : null;
   final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
   final totalSec = WorkspaceController.duration / fps;
+  final inCode = isCodeWorkspace(ws);
+
+  if (inCode) {
+    if (sel != null) {
+      final hasPack = _layerHasVismPack(ws, selCode);
+      final fxCount = _layerCodeCount(ws, sel.id, selCode);
+      final children = ws.layers.where((l) => l.parent == sel.id).length;
+      if (hasPack) {
+        chips.add((
+          id: 'code-pack-step',
+          label: 'ステップを1本足す',
+          prompt: '選択中レイヤーのVismパック（vism.json）に、今の表現と相性のいいコードステップ（WGSL/ISF/p5.js/Expression）を1本追加して、Inspector Vismカードにも操作を統合して',
+        ));
+        chips.add((
+          id: 'code-pack-ui',
+          label: 'Vism UI を磨く',
+          prompt: '選択中レイヤーのVismパックの .ui.js を読み、ステージ上の変化がもっと直感的に見えて直接操作しやすい可視化UIにブラッシュアップして',
+        ));
+      } else if (fxCount >= 2) {
+        chips.add((
+          id: 'code-bundle-pack',
+          label: '1枚のVismパックに束ねる',
+          prompt: '選択中レイヤーに重なっている複数コードを1つのVismパック（vism.json + .ui.js）に束ねて、Codeパネルでは入れ子セル・Inspectorでは1枚の可視化カードにして',
+        ));
+        chips.add((
+          id: 'code-refine',
+          label: 'コードを整理・拡張',
+          prompt: '選択中レイヤーのコードを読み、表現をもう一段良くする拡張やバグ修正を提案・実装して',
+        ));
+      } else if (fxCount == 1) {
+        chips.add((
+          id: 'code-add-vism',
+          label: '可視化付きVismカード化',
+          prompt: '選択中レイヤーのコードに直感的な可視化・直接操作ができる Inspector Vism（.ui.js または vism.json パック）を付けて',
+        ));
+        chips.add((
+          id: 'code-refine',
+          label: 'このコードを拡張・調整',
+          prompt: '選択中レイヤーのコードを見て、パラメータや表現をもう一段気持ちよく拡張して',
+        ));
+      } else if (sel.kind == LayerKind.group && children >= 2) {
+        chips.add((
+          id: 'code-group-array',
+          label: '子レイヤーの配列式を書く',
+          prompt: 'このグループの子レイヤー群を配列処理（each）で動かす式＋シェーダーのVismパックを書いて',
+        ));
+      } else {
+        chips.add((
+          id: 'code-start',
+          label: '式・シェーダーを書き始める',
+          prompt: '選択中レイヤーに合う Expression / シェーダー / Vism パックをコードから作って',
+        ));
+      }
+    } else {
+      chips.add((
+        id: 'code-new-pack',
+        label: 'Vismパックを新規作成',
+        prompt: '今のシーンに映えるマルチコードの Inspector Vism パック（vism.json + .ui.js）を作って',
+      ));
+    }
+    return chips.take(2).toList();
+  }
 
   if (ws.stretches.isNotEmpty) {
     chips.add((
@@ -349,8 +443,9 @@ List<ContextChip> contextChipsFor(WorkspaceController ws) {
     ));
   }
   if (sel != null) {
-    final fxCount = ws.fxOf(sel.id).length;
-    if (fxCount >= 2) {
+    final hasPack = _layerHasVismPack(ws, selCode);
+    final fxCount = _layerCodeCount(ws, sel.id, selCode);
+    if (fxCount >= 2 && !hasPack) {
       chips.add((
         id: 'pack-vism',
         label: '1枚のVismパックに束ねる',
@@ -359,11 +454,19 @@ List<ContextChip> contextChipsFor(WorkspaceController ws) {
     }
     final children = ws.layers.where((l) => l.parent == sel.id).length;
     if (sel.kind == LayerKind.group && children >= 2) {
-      chips.add((
-        id: 'group-array',
-        label: '子レイヤーを配列アニメ化',
-        prompt: 'このグループの子レイヤー群を配列処理（each）でリピーター／スタッガー風に動かし、Inspector Vismカードで可視化・調整できるようにして',
-      ));
+      chips.add(
+        hasPack
+            ? (
+                id: 'group-array-tune',
+                label: '配列の動き・見た目を詰める',
+                prompt: 'このグループに付いているVismパックの配列モーションとシェーダーを見て、もっと気持ちいい動き・質感にブラッシュアップして',
+              )
+            : (
+                id: 'group-array',
+                label: '子レイヤーを配列アニメ化',
+                prompt: 'このグループの子レイヤー群を配列処理（each）でリピーター／スタッガー風に動かし、Inspector Vismカードで可視化・調整できるようにして',
+              ),
+      );
     }
   }
   if (ws.many.length > 1) {
@@ -409,6 +512,17 @@ List<ContextChip> contextChipsFor(WorkspaceController ws) {
 
 /// Quiet, context-sensitive single-line placeholder for the composer.
 String composerHintFor(WorkspaceController ws, String agentName) {
+  final sel = ws.layer;
+  final selCode = sel != null ? layerCode(ws) : null;
+  if (isCodeWorkspace(ws)) {
+    if (sel != null && _layerHasVismPack(ws, selCode)) {
+      return '例:「motion.jsに揺らぎ足して」「UIにスライダー追加」…';
+    }
+    if (sel != null && _layerCodeCount(ws, sel.id, selCode) > 0) {
+      return '例:「このコードをVismパックにして」「バグ直して」…';
+    }
+    return '例:「p5.jsで背景描いて」「WGSLでグリッチ書いて」…';
+  }
   if (!projectOpen(ws) || ws.layers.isEmpty) {
     return '例:「タイトル演出を一緒に考えて」「3Dと音で…」';
   }
@@ -418,12 +532,14 @@ String composerHintFor(WorkspaceController ws, String agentName) {
   if (ws.many.length > 1) {
     return '例:「順番にずらして」「グループにして配列で動かして」…';
   }
-  final sel = ws.layer;
   if (sel != null) {
     if (sel.kind == LayerKind.group) {
+      if (_layerHasVismPack(ws, selCode)) {
+        return '例:「もう少し大胆に波打たせて」「オーラ弱めに」…';
+      }
       return '例:「子レイヤーを波打たせて」「Vismカードで操れるように」…';
     }
-    if (ws.fxOf(sel.id).length >= 2) {
+    if (_layerCodeCount(ws, sel.id, selCode) >= 2) {
       return '例:「重ねたFXを1枚のVismにまとめて」「強すぎた」…';
     }
     return '例:「ここ物足りない」「可視化付きVismカードにして」…';

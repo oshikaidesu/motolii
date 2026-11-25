@@ -172,6 +172,18 @@ class _CodePaneState extends State<CodePane> {
     ];
     final beside =
         open.where((c) => c.$1 == asked?.$1).firstOrNull ?? open.firstOrNull;
+    final besideFile = () {
+      if (beside == null) return null;
+      final src = EffectCode.source(beside.$2.word);
+      if (!isVismPackPath(src)) return src;
+      final packCells = vismPackCells(src);
+      return packCells
+              .where((c) => !c.path.endsWith('.ui.js'))
+              .firstOrNull
+              ?.path ??
+          packCells.firstOrNull?.path ??
+          src;
+    }();
     final lists = ws.viewOf('code.functions', true);
     void add() {
       setState(() => _why = '');
@@ -278,9 +290,7 @@ class _CodePaneState extends State<CodePane> {
                   // A press in the list writes into the code, so it does not take the keys from it (CodeField).
                   child: TapRegion(
                     groupId: CodeField,
-                    child: FunctionsPanel(
-                      beside == null ? null : EffectCode.source(beside.$2.word),
-                    ),
+                    child: FunctionsPanel(besideFile),
                   ),
                 ),
               ],
@@ -522,11 +532,24 @@ class _PackNestedCells extends StatefulWidget {
 
 class _PackNestedCellsState extends State<_PackNestedCells> {
   final Set<String> _closed = {};
+  bool _initializedFolds = false;
   final Map<String, String> _errors = {};
   String? _ownedManifest;
 
   String get _manifest =>
       _ownedManifest ?? EffectCode.source(widget.manifestWord);
+
+  void _ensureInitialFolds(List<({String role, String path})> cells) {
+    if (_initializedFolds) return;
+    _initializedFolds = true;
+    // Start with the `.ui.js` sub-cell collapsed when executable steps exist so
+    // the nested notebook immediately shows every step's code alongside the UI header.
+    if (cells.length >= 2) {
+      for (final c in cells) {
+        if (c.path.endsWith('.ui.js')) _closed.add(c.path.split('/').last);
+      }
+    }
+  }
 
   void _saveSubFile(String subPath, String text) {
     final ws = widget.ws;
@@ -569,6 +592,7 @@ class _PackNestedCellsState extends State<_PackNestedCells> {
   @override
   Widget build(BuildContext context) {
     final cells = vismPackCells(_manifest);
+    _ensureInitialFolds(cells);
     return Container(
       margin: EdgeInsets.fromLTRB(
         WindowTokens.inset + Shape.s(8),
