@@ -10,7 +10,6 @@ import 'package:motolii/workspace/timeline/timeline_labels_view.dart';
 import 'dart:developer' show Timeline;
 import 'dart:math' as math;
 
-import 'package:flutter/physics.dart' show FrictionSimulation;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -51,9 +50,9 @@ class _TimelinePaneState extends State<TimelinePane>
   late final Ticker _dragScrollTicker = createTicker(_dragScrollTick);
   Duration _dragScrollLast = Duration.zero;
   late final Ticker _flingTicker = createTicker(_flingTick);
-  FrictionSimulation? _flingSim;
+  Simulation? _flingSim;
   bool _flingHorizontal = true;
-  double _flingLastPos = 0;
+  double _flingPpf = 1;
   // One closure, kept so that the listener removed is the one that was added.
   late final VoidCallback _listener = _changed;
   late final VoidCallback _pickedListener = _revealSelected;
@@ -335,20 +334,20 @@ class _TimelinePaneState extends State<TimelinePane>
     if (sim == null) return _stopFling();
     final t = elapsed.inMicroseconds / 1e6;
     final pos = sim.x(t);
-    final delta = pos - _flingLastPos;
-    _flingLastPos = pos;
-    if (delta != 0) {
-      if (_flingHorizontal) {
-        final before = viewport.scroll;
-        viewport.scrollBy(delta);
-        if (viewport.scroll == before) return _stopFling();
-      } else {
-        final before = viewport.verticalScroll;
-        viewport.scrollRowsBy(delta);
-        if (viewport.verticalScroll == before) return _stopFling();
+    if (_flingHorizontal) {
+      final before = viewport.scroll;
+      viewport.scrollTo(pos / _flingPpf);
+      if (t > 0 && viewport.scroll == before && sim.dx(t).abs() > 1) {
+        return _stopFling();
+      }
+    } else {
+      final before = viewport.verticalScroll;
+      viewport.scrollRowsBy(pos - before);
+      if (t > 0 && viewport.verticalScroll == before && sim.dx(t).abs() > 1) {
+        return _stopFling();
       }
     }
-    if (sim.dx(t).abs() < 8.0) _stopFling();
+    if (sim.isDone(t)) _stopFling();
   }
 
   void _zoomStep() {
@@ -403,10 +402,37 @@ class _TimelinePaneState extends State<TimelinePane>
         : velocity.dy);
     if (speed.abs() < 40) return;
     _stopFling();
+    final ppf = viewport.view.pixelsPerFrame;
+    final metrics = horiz
+        ? FixedScrollMetrics(
+            minScrollExtent: 0,
+            maxScrollExtent: viewport.clampScroll(double.infinity) * ppf,
+            pixels: viewport.scroll * ppf,
+            viewportDimension: viewport.trackWidth,
+            axisDirection: AxisDirection.right,
+            devicePixelRatio: View.of(context).devicePixelRatio,
+          )
+        : FixedScrollMetrics(
+            minScrollExtent: 0,
+            maxScrollExtent: math.max(
+              0.0,
+              rows.order.length * TimelineMetrics.row +
+                  TimelineViewport.verticalHeadroom -
+                  viewport.rowsHeight,
+            ),
+            pixels: viewport.verticalScroll,
+            viewportDimension: viewport.rowsHeight,
+            axisDirection: AxisDirection.down,
+            devicePixelRatio: View.of(context).devicePixelRatio,
+          );
+    final sim = const BouncingScrollPhysics().createBallisticSimulation(
+      metrics,
+      speed,
+    );
+    if (sim == null) return;
     _flingHorizontal = horiz;
-    _flingLastPos = 0;
-    // macOS-like deceleration curve: smooth glide that settles quickly without feeling slippery.
-    _flingSim = FrictionSimulation(0.045, 0, speed.clamp(-6000.0, 6000.0));
+    _flingPpf = ppf;
+    _flingSim = sim;
     _flingTicker.start();
   }
 
