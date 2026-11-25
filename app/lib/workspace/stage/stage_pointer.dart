@@ -45,8 +45,7 @@ class StagePointer {
     last = local;
     if (tool().make == 'camera') {
       final w = ws();
-      if (w.freeEye &&
-          stageConnected(w) &&
+      if (stageConnected(w) &&
           camera.gizmoDragStart(v, local, wholeFrame: false)) {
         return;
       }

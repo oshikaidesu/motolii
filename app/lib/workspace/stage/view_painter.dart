@@ -195,7 +195,13 @@ class ViewPainter extends CustomPainter {
       _gizmo(c, id);
     }
     if (cameraMode && scene.gizmos.isEmpty) {
-      _viewfinder(c, comp);
+      final frame = [
+        comp.topLeft,
+        comp.topRight,
+        comp.bottomRight,
+        comp.bottomLeft,
+      ];
+      _drawBoxcamFrame(c, frame, comp.center, picked: true);
     }
     if (ArtGeometry.boxOf(scene, cameraTarget) case final b?) {
       _lockBrackets(c, b);
@@ -374,17 +380,26 @@ class ViewPainter extends CustomPainter {
     }
   }
 
-  /// Draws a camera in 3D View as a pure Boxcam frame: rectangular outline,
-  /// subtle rule-of-thirds guides, centre dot, and (when selected) corner resize
-  /// handles plus top roll knob. No frustum pyramid lines or rear eye handle.
+  /// Draws a camera as a pure Boxcam frame: rectangular outline, subtle
+  /// rule-of-thirds guides, centre dot, and (when selected) corner resize
+  /// handles plus top roll knob.
   void _gizmo(Canvas c, int id) {
     final g = [
           for (final p in scene.gizmo(id)) p == null ? null : v.toScreen(p),
         ],
         picked = id == sel;
     if (g.length < 5) return;
-    final ink = picked ? WindowTokens.accent : Grey.g76,
-        frame = [g[0], g[1], g[2], g[3]].nonNulls.toList();
+    final frame = [g[0], g[1], g[2], g[3]].nonNulls.toList();
+    _drawBoxcamFrame(c, frame, g[4], picked: picked);
+  }
+
+  void _drawBoxcamFrame(
+    Canvas c,
+    List<Offset> frame,
+    Offset? look, {
+    required bool picked,
+  }) {
+    final ink = picked ? WindowTokens.accent : Grey.g76;
     if (frame.length == 4) {
       _legible(c, Path()..addPolygon(frame, true), ink, picked ? 2 : 1.2);
       final guide = linePaint(ink.withValues(alpha: .24), 1);
@@ -426,7 +441,7 @@ class ViewPainter extends CustomPainter {
         }
       }
     }
-    if (g[4] case final look?) {
+    if (look != null) {
       c.drawCircle(look, 3.5, linePaint(Grey.g00, 2.8));
       c.drawCircle(look, 3.5, linePaint(ink, 1.4));
     }
@@ -452,43 +467,6 @@ class ViewPainter extends CustomPainter {
         ..lineTo(d.dx, d.dy);
     }
     _legible(c, path, WindowTokens.toneCamera, 1.8);
-  }
-
-  /// Subtle viewfinder frame chrome while Camera Mode is active in Camera View.
-  void _viewfinder(Canvas c, Rect comp) {
-    final cam = WindowTokens.toneCamera;
-    final inset = comp.deflate(6);
-    if (inset.width < 24 || inset.height < 24) return;
-    final k = math.min(18.0, math.min(inset.width, inset.height) * .08);
-    final corners = Path();
-    for (final (o, dx, dy) in [
-      (inset.topLeft, 1.0, 1.0),
-      (inset.topRight, -1.0, 1.0),
-      (inset.bottomRight, -1.0, -1.0),
-      (inset.bottomLeft, 1.0, -1.0),
-    ]) {
-      corners
-        ..moveTo(o.dx + dx * k, o.dy)
-        ..lineTo(o.dx, o.dy)
-        ..lineTo(o.dx, o.dy + dy * k);
-    }
-    _legible(c, corners, cam.withValues(alpha: .85), 1.6);
-    final m = comp.center;
-    final cross = Path()
-      ..moveTo(m.dx - 7, m.dy)
-      ..lineTo(m.dx - 2.5, m.dy)
-      ..moveTo(m.dx + 2.5, m.dy)
-      ..lineTo(m.dx + 7, m.dy)
-      ..moveTo(m.dx, m.dy - 7)
-      ..lineTo(m.dx, m.dy - 2.5)
-      ..moveTo(m.dx, m.dy + 2.5)
-      ..lineTo(m.dx, m.dy + 7);
-    _legible(c, cross, cam.withValues(alpha: .55), 1.0);
-    if (cameraOrbiting) {
-      final r = math.min(comp.width, comp.height) * .28;
-      c.drawCircle(m, r, linePaint(Grey.g00.withValues(alpha: .35), 2.5));
-      c.drawCircle(m, r, linePaint(cam.withValues(alpha: .42), 1.1));
-    }
   }
 
   /// Visual invitation reticle on a hovered layer in Camera Mode (click to Z-target).

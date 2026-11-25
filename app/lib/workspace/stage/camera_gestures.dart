@@ -273,47 +273,65 @@ class CameraGestures extends ChangeNotifier {
     final ws = _stage.workspace,
         scene = _stage.scene,
         at = ws.frame / WorkspaceController.fps;
-    for (final id in scene.gizmos.keys) {
-      final g = [
-            for (final p in scene.gizmo(id)) p == null ? null : v.toScreen(p),
-          ],
-          cam = id;
-      if (g.length < 5) continue;
-      final frame = [g[0], g[1], g[2], g[3]].nonNulls.toList();
+    bool tryFrame(int id, List<Offset> frame, Offset? look, bool selected) {
       final rollKnob = cameraFrameRollKnob(frame);
       bool on(Offset? p, double reach) =>
           p != null && (p - local).distance <= reach;
       final String by;
-      if (_stage.selected == id && on(rollKnob, 14) && g[4] != null) {
+      if (selected && on(rollKnob, 14) && look != null) {
         by = 'gizmo roll';
-        final delta = local - g[4]!;
+        final delta = local - look;
         _rollFrom = (
-          rotate: stageValue(ws, cam, 'rotate', at) ?? 0,
+          rotate: stageValue(ws, id, 'rotate', at) ?? 0,
           angle: math.atan2(delta.dy, delta.dx),
-          middle: g[4]!,
+          middle: look,
         );
-      } else if (_stage.selected == id &&
-          frame.any((p) => on(p, 14)) &&
-          g[4] != null) {
+      } else if (selected && frame.any((p) => on(p, 14)) && look != null) {
         by = 'gizmo frame';
         _frameFrom = (
-          distance: stageValue(ws, cam, 'distance', at) ?? 1,
-          reach: math.max((local - g[4]!).distance, 1.0),
-          middle: g[4]!,
+          distance: stageValue(ws, id, 'distance', at) ?? 1,
+          reach: math.max((local - look).distance, 1.0),
+          middle: look,
         );
-      } else if (on(g[4], 12) ||
+      } else if (on(look, 12) ||
           (wholeFrame &&
               frame.length == 4 &&
               (Path()..addPolygon(frame, true)).contains(local))) {
         by = 'place';
       } else {
-        continue;
+        return false;
       }
-      ws.live.hold(cam);
+      ws.live.hold(id);
       ws.select(id);
       if (ws.playing) ws.playing = false;
       _drag.held = (from: local, moved: false, by: by == 'place' ? null : by);
       return true;
+    }
+
+    for (final id in scene.gizmos.keys) {
+      final g = [
+        for (final p in scene.gizmo(id)) p == null ? null : v.toScreen(p),
+      ];
+      if (g.length < 5) continue;
+      final frame = [g[0], g[1], g[2], g[3]].nonNulls.toList();
+      if (tryFrame(id, frame, g[4], _stage.selected == id)) return true;
+    }
+    // In camera-through view, the composition rect itself is the Boxcam frame while in camera mode.
+    if (scene.gizmos.isEmpty) {
+      final cam = _cameraOf(ws);
+      final camMode =
+          _stage.tool.make == 'camera' ||
+          (_stage.selected != null && _stage.selected == cam);
+      if (cam != null && camMode) {
+        final comp = v.compositionRect;
+        final frame = [
+          comp.topLeft,
+          comp.topRight,
+          comp.bottomRight,
+          comp.bottomLeft,
+        ];
+        if (tryFrame(cam, frame, comp.center, true)) return true;
+      }
     }
     return false;
   }
