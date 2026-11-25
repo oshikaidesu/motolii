@@ -239,19 +239,17 @@ class ChipLook {
     text: (c) => TextStyles.micro(c).bold,
   );
 
-  /// The dock's tag. [edge] adds a dark ring for legibility on unknown backgrounds.
+  /// The dock's tag: borderless colored text (with a subtle scrim when [edge] is set over thumbnails).
   static ChipLook tag(Color? hue, {bool edge = false}) => ChipLook(
-    height: edge ? 16 : 14,
-    padX: 4,
+    height: edge ? 18 : 16,
+    padX: edge ? 6 : 2,
     radius: WindowTokens.chipRadius,
     center: true,
-    fill: hue ?? WindowTokens.accent,
-    ink: hue == null ? WindowTokens.onAccent : WindowTokens.onAccent,
-    edge: edge ? WindowTokens.onAccent : null,
-    edgeWidth: 1.5,
+    fill: edge ? Grey.g00.withValues(alpha: 0.58) : null,
+    ink: hue ?? WindowTokens.accent,
     press: false,
     text: (c) =>
-        TextStyles.micro(c).bold.copyWith(letterSpacing: .4, height: 1),
+        TextStyles.micro(c).bold.copyWith(letterSpacing: .5, height: 1.1),
   );
 
   /// A bare grey word that brightens on hover. No fill, no padding.

@@ -73,7 +73,9 @@ class ColorCommands {
     if (c.ws.aim case final aim?) {
       // A stroke colored while width is 0 gets width 6 (one undo step).
       final isStroke = aim == 'stroke' || aim.endsWith(':stroke');
-      final widthProp = aim == 'stroke'
+      final widthProp = !isStroke
+          ? ''
+          : aim == 'stroke'
           ? 'stroke_width'
           : '${aim.substring(0, aim.length - 6)}stroke_width';
       final edged =

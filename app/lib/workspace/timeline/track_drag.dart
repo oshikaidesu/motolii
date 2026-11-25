@@ -135,6 +135,8 @@ class TrackDrag extends ChangeNotifier {
     if (!_grab(p)) {
       _selectionBox = (p, p);
       notifyListeners();
+    } else if (_bar != null) {
+      _viewport.lockDuration();
     }
   }
 
@@ -325,6 +327,7 @@ class TrackDrag extends ChangeNotifier {
     }
     final h = _bar, ws = workspace!;
     _bar = null;
+    _viewport.unlockDuration();
     if (h == null || !timeline_service.isConnected(ws)) return;
     ws.live.letGo(keep: keep && h.moved);
   }

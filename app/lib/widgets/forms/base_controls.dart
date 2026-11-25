@@ -7,6 +7,8 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/forms/forms.dart';
+import 'package:motolii/widgets/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 
 abstract final class BaseControls {
   /// A row of round options in a well, with the selected one filled.
@@ -173,10 +175,19 @@ abstract final class BaseControls {
     double bottom = 1,
   }) {
     final row = Padding(
-      padding: EdgeInsets.only(left: Shape.s(left), right: Shape.s(6)),
+      padding: EdgeInsets.only(
+        left: Shape.s(left > 4 ? left - 4 : left),
+        right: Shape.s(6),
+      ),
       child: Row(
         children: [
           if (mark != null) ...[mark, SizedBox(width: Shape.s(6))],
+          Glyph(
+            TimelineGlyphs.grip,
+            size: 10,
+            color: t.hot || t.selected ? Grey.g63 : Grey.g38,
+          ),
+          SizedBox(width: Shape.s(2)),
           SizedBox(
             width: 14,
             child: Text(

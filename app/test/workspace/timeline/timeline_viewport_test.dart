@@ -127,22 +127,28 @@ void main() {
     });
 
     test('clampScroll keeps a scroll between the start and the last full '
-        'view', () {
+        'view plus horizontal headroom', () {
       final viewport = viewportOf();
-      expect(viewport.clampScroll(50), 0); // zoom 1: 240 - 240 = 0 at most
+      // Zoom 1 shows 240 frames; 25% headroom allows scrolling up to 60 frames past the end.
+      expect(viewport.clampScroll(50), 50);
+      expect(viewport.clampScroll(90), 60);
       viewport.setZoom(4, anchor: 0);
-      // Zoom 4 shows 60 frames, so the furthest scroll is 240 - 60 = 180.
+      // Zoom 4 shows 60 frames, so furthest scroll is (240 - 60) + 60 * 0.25 = 195.
       expect(viewport.clampScroll(-5), 0);
       expect(viewport.clampScroll(90), 90);
-      expect(viewport.clampScroll(200), 180);
+      expect(viewport.clampScroll(200), 195);
+      final withFloor = TimelineViewport(() => 240, minHeadroom: () => 300)
+        ..layout(trackWidth: 984, rowsHeight: 100, rows: 10);
+      // 10 s floor (300 frames at 30 fps) exceeds 25% of 240 (60).
+      expect(withFloor.clampScroll(500), 300);
     });
 
-    test('scrollTo scrolls to a frame, kept inside the project', () {
+    test('scrollTo scrolls to a frame, kept inside the project headroom', () {
       final viewport = viewportOf()..setZoom(4, anchor: 0);
       viewport.scrollTo(42.5);
       expect(viewport.scroll, 42.5);
       viewport.scrollTo(999);
-      expect(viewport.scroll, 180); // 240 - 240 / 4
+      expect(viewport.scroll, 195); // (240 - 60) + 60 * 0.25
       viewport.scrollTo(-1);
       expect(viewport.scroll, 0);
     });
@@ -167,10 +173,13 @@ void main() {
       expect(told, 0);
     });
 
-    test('rows that all fit cannot be scrolled', () {
+    test('rows include 3 rows of vertical headroom below the last row', () {
       final viewport = viewportOf(rows: 3)..scrollRowsBy(50);
-      // 3 rows are 72 px high, less than the 100 px there is.
-      expect(viewport.clampVerticalScroll(3), 0);
+      // 3 rows (72 px) + 3-row headroom (72 px) - 100 px height = 44 px max scroll.
+      expect(viewport.clampVerticalScroll(3), 44);
+      final few = viewportOf(rows: 1)..scrollRowsBy(50);
+      // 1 row (24 px) + 72 px headroom = 96 px <= 100 px height -> 0.
+      expect(few.clampVerticalScroll(1), 0);
     });
 
     test('layout keeps the scroll inside a project that became shorter', () {
@@ -181,7 +190,7 @@ void main() {
         ..scrollTo(180);
       frames = 120;
       viewport.layout(trackWidth: 984, rowsHeight: 100, rows: 1);
-      expect(viewport.scroll, 90); // 120 - 120 / 4
+      expect(viewport.scroll, 97.5); // (120 - 30) + 30 * 0.25
     });
 
     test('a gesture tells the listeners once, laying out does not', () {

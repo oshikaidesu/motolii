@@ -131,9 +131,9 @@ String buildMotoliiGuide({
     '- Spaces & stacking: `2d` layers ignore Z and 3D X/Y tilt and strictly follow timeline order (never clip/penetrate 3D). Default new layers are `2.5d` (camera-facing in world space); use `2d` for strict overlay layers.',
     '- Colors (`fill`, `stroke`, `background`, etc.): 6-digit hex without `#`, e.g. `ff3366`.',
     '- Expressions vs shaders: attach `.js` expressions via `say` `name: "script"` (or as an `fx` step; up to 8 `--track@` params, exposed as `js_<param>` after commit); attach `.fs`/`.wgsl` shaders via `fx`. Never `set` newly created `js_*` params in the same undo group as attaching the script/fx — put initial values in the script/shader defaults and let subsequent edits or Inspector Vism cards tweak them.',
-    '- Vism first (Inspector Vism > Dock panel): Vism is NOT a plain knob macro — it is a visual, direct-manipulation instrument (`ui.svg`, `ui.scene3d`, `ui.shader`, `ui.waveform`, `ui.curve`, `ui.sequencer`, `ui.picker`) that lives inside the layer/group\'s Inspector `ValuesCard`. Prefer Inspector Vism (`<effect>.ui.js` or a multi-code `vism.json` pack combining Expression + p5.js/WGSL/ISF/TSL into one card with nested Code notebook cells). Use `panels/*.js` only for cross-layer workflow utilities.',
-    '- Group array motion: attaching an expression (or Vism pack containing an expression) to a group layer runs `each(i, n, t, k, at)` across its child layers `[0..n-1]`, enabling repeater/stagger/falloff choreography across mixed children.',
-    '- Craft principle: leverage existing Motolii strengths (shelves/ shaders, expressions, presets, 3D solids/lights/camera, Jolt rigid_body, SVG assets, audio FFT, Inspector Vism packs) instead of building crude placeholder shapes from scratch.',
+    '- Vism on demand only: do NOT create Vism files (`.ui.js`, `vism.json` packs, or `panels/*.js`) unless the user explicitly asks to bundle or package repeated work into a reusable Vism tool/card. For everyday motion and look building, use native layers, keyframes, built-in `shelves/` effects/expressions, or plain `.js`/`.fs`/`.wgsl` code directly.',
+    '- Group array motion: attaching an expression to a group layer runs `each(i, n, t, k, at)` across its child layers `[0..n-1]`, enabling repeater/stagger/falloff choreography across mixed children.',
+    '- Craft principle: leverage existing Motolii strengths (shelves/ shaders, expressions, presets, 3D solids/lights/camera, Jolt rigid_body, SVG assets, audio FFT) instead of building crude placeholder shapes from scratch.',
     '- Implicit & creative partner mode: users often speak tersely ("ここ寂しい", "ちょっと強い", "1枚にまとめて") relying on your awareness of `Recent user activity`, selection, playhead, keyframes, and `stage.png`. Infer intent directly. When the user asks for critique/brainstorming, do NOT mutate the scene yet — inspect `stage.png`, timing, and layers, give concrete critique, and offer 2-3 options you can apply in 1 undo once they pick one.',
     'Fallback ops file (when MCP is unavailable): write a JSON array or {"ops":[...],"notice":"..."} to $opsPath. '
         'Motolii applies $opsPath ONCE when your turn ends (never mid-turn) and writes commit status/errors to $opsResultPath plus refreshed scene.json & stage.png. '
@@ -283,7 +283,7 @@ List<String> _describeSituation(
   final hasCamera = ws.layers.any((l) => l.kind == LayerKind.camera);
   final lines = <String>[
     'Current Motolii editing situation (use this to infer the user\'s intent without asking them to repeat context):',
-    if (isCodeWorkspace(ws)) '- Active workspace mode: CODE (the user explicitly opened the Code workspace — Inspector + Code Notebook + Stage side-by-side — so they are inspecting, writing, debugging, extending, or bundling code / Vism packs rather than just nudging timeline transforms).',
+    if (isCodeWorkspace(ws)) '- Active workspace mode: CODE (the user opened the Code workspace — Inspector + Code Notebook + Stage side-by-side — so they are inspecting, writing, debugging, or extending expressions/shaders rather than just nudging timeline transforms).',
     '- Composition: ${comp.width.round()}x${comp.height.round()} @ ${fps}fps, '
         'duration ${totalSec.toStringAsFixed(2)}s, playhead at ${sec.toStringAsFixed(2)}s (frame ${ws.frame})'
         '${workTo > workFrom ? ', work area ${workFrom.toStringAsFixed(2)}s..${workTo.toStringAsFixed(2)}s' : ''}'
@@ -404,33 +404,33 @@ List<ContextChip> contextChipsFor(WorkspaceController ws) {
         ));
       } else if (fxCount == 1) {
         chips.add((
-          id: 'code-add-vism',
-          label: '可視化付きVismカード化',
-          prompt: '選択中レイヤーのコードに直感的な可視化・直接操作ができる Inspector Vism（.ui.js または vism.json パック）を付けて',
-        ));
-        chips.add((
           id: 'code-refine',
           label: 'このコードを拡張・調整',
           prompt: '選択中レイヤーのコードを見て、パラメータや表現をもう一段気持ちよく拡張して',
+        ));
+        chips.add((
+          id: 'code-debug',
+          label: '動き・バグを直す',
+          prompt: '選択中レイヤーのコードを読み、不具合や不自然な挙動があれば直して',
         ));
       } else if (sel.kind == LayerKind.group && children >= 2) {
         chips.add((
           id: 'code-group-array',
           label: '子レイヤーの配列式を書く',
-          prompt: 'このグループの子レイヤー群を配列処理（each）で動かす式＋シェーダーのVismパックを書いて',
+          prompt: 'このグループの子レイヤー群を配列処理（each）で動かす式を書いて',
         ));
       } else {
         chips.add((
           id: 'code-start',
           label: '式・シェーダーを書き始める',
-          prompt: '選択中レイヤーに合う Expression / シェーダー / Vism パックをコードから作って',
+          prompt: '選択中レイヤーに合う Expression またはシェーダー（.js / .fs / .wgsl）をコードから作って',
         ));
       }
     } else {
       chips.add((
-        id: 'code-new-pack',
-        label: 'Vismパックを新規作成',
-        prompt: '今のシーンに映えるマルチコードの Inspector Vism パック（vism.json + .ui.js）を作って',
+        id: 'code-new-fx',
+        label: 'シェーダー・式を新規作成',
+        prompt: '今のシーンに映える Expression またはシェーダー（.js / .fs / .wgsl）を書いて',
       ));
     }
     return chips.take(2).toList();
@@ -465,16 +465,16 @@ List<ContextChip> contextChipsFor(WorkspaceController ws) {
             : (
                 id: 'group-array',
                 label: '子レイヤーを配列アニメ化',
-                prompt: 'このグループの子レイヤー群を配列処理（each）でリピーター／スタッガー風に動かし、Inspector Vismカードで可視化・調整できるようにして',
+                prompt: 'このグループの子レイヤー群を配列処理（each）でリピーター／スタッガー風に動かして',
               ),
       );
     }
   }
   if (ws.many.length > 1) {
     chips.add((
-      id: 'multi-group-vism',
+      id: 'multi-group-array',
       label: 'まとめて配列アニメ化',
-      prompt: '選択中のレイヤー群をグループ化して配列モーションと可視化付きInspector Vismカードを付けて',
+      prompt: '選択中のレイヤー群をグループ化して配列モーション（each）を付けて',
     ));
   }
   if (chips.length < 2 && ws.layers.isNotEmpty && totalSec >= 2.0) {
@@ -490,7 +490,7 @@ List<ContextChip> contextChipsFor(WorkspaceController ws) {
         id: 'hold-after-intro',
         label: '${maxSec.toStringAsFixed(1)}s以降の余韻を足す',
         prompt:
-            '${maxSec.toStringAsFixed(1)}sまでの既存モーションは活かしつつ、それ以降も画面が生きて見える演出とInspector Vismカードを提案・構築して',
+            '${maxSec.toStringAsFixed(1)}sまでの既存モーションは活かしつつ、それ以降も画面が生きて見える演出を提案・構築して',
       ));
     }
   }
@@ -498,7 +498,7 @@ List<ContextChip> contextChipsFor(WorkspaceController ws) {
     chips.add((
       id: 'audio-link',
       label: '音・ビートに連動',
-      prompt: 'このシーンの音声・ビートに合わせて反応する表現と可視化付きInspector Vismカードを付けて',
+      prompt: 'このシーンの音声・ビートに合わせて反応する動きや演出を付けて',
     ));
   }
   if (chips.isEmpty && ws.layers.isNotEmpty) {
@@ -520,7 +520,7 @@ String composerHintFor(WorkspaceController ws, String agentName) {
       return '例:「motion.jsに揺らぎ足して」「UIにスライダー追加」…';
     }
     if (sel != null && _layerCodeCount(ws, sel.id, selCode) > 0) {
-      return '例:「このコードをVismパックにして」「バグ直して」…';
+      return '例:「この式に揺らぎ足して」「バグ直して」…';
     }
     return '例:「p5.jsで背景描いて」「WGSLでグリッチ書いて」…';
   }
@@ -538,12 +538,12 @@ String composerHintFor(WorkspaceController ws, String agentName) {
       if (_layerHasVismPack(ws, selCode)) {
         return '例:「もう少し大胆に波打たせて」「オーラ弱めに」…';
       }
-      return '例:「子レイヤーを波打たせて」「Vismカードで操れるように」…';
+      return '例:「子レイヤーを波打たせて」「順番にずらして」…';
     }
     if (_layerCodeCount(ws, sel.id, selCode) >= 2) {
-      return '例:「重ねたFXを1枚のVismにまとめて」「強すぎた」…';
+      return '例:「重ねたFXのバランス整えて」「強すぎた」…';
     }
-    return '例:「ここ物足りない」「可視化付きVismカードにして」…';
+    return '例:「ここ物足りない」「もう少し気持ちよく動かして」…';
   }
   return '一言でOK（例:「ここ寂しい」「次どう繋ごう？」）';
 }

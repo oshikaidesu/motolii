@@ -65,7 +65,8 @@ enum TimelineGlyphs implements GlyphKind {
   loop,
   fit,
   plus,
-  minus;
+  minus,
+  grip;
 
   @override
   String get skin => 'tp.$name';
@@ -172,6 +173,11 @@ enum TimelineGlyphs implements GlyphKind {
         c.drawLine(const Offset(0, -4), const Offset(0, 4), line);
       case TimelineGlyphs.minus:
         c.drawLine(const Offset(-4, 0), const Offset(4, 0), line);
+      case TimelineGlyphs.grip:
+        for (final y in const [-3.2, 0.0, 3.2]) {
+          c.drawCircle(Offset(-1.7, y), 0.95, fill);
+          c.drawCircle(Offset(1.7, y), 0.95, fill);
+        }
     }
   }
 }

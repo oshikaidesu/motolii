@@ -14,10 +14,8 @@ import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
-
-/// The badge shown for a font without Latin letters. Latin text set in it is drawn in the fallback font
-/// (see type_fallback), and the inspector says so.
-const _noLatin = 'NO LATIN';
+import 'package:motolii/workspace/state/layer.dart' show LayerKind;
+import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 
 /// The text style that sets text in the font [f], from its file: the file name is often not the family name
 /// (Songti.ttc is "Songti SC"), and the regular face of a family is not always the face the stage sets, so the file
@@ -42,30 +40,46 @@ Widget fontTile(
   final commands = FontCommands(c, controller);
   final sel = c.sel == f.family, star = c.starred(f.family);
   final tags = f.script ?? controller.tagsOf(f, c.ws).take(2).join(' ');
+  final activeLayer = c.ws.layer;
+  final onText = activeLayer != null && activeLayer.kind == LayerKind.text;
+  final liveText = onText
+      ? layerWord(
+          c.ws,
+          activeLayer.id,
+          'text',
+        ).replaceAll(RegExp(r'\s+'), ' ').trim()
+      : '';
+  final listSample = liveText.isNotEmpty
+      ? liveText
+      : (f.sample ?? fontSampleLine);
+  final cardSample = liveText.isNotEmpty ? liveText : (f.sample ?? 'Motion');
   return ShelfTile(
     ShelfItem(f.family, f.family, label: f.script ?? '', about: f.sample ?? ''),
     shelfLooks['Fonts']!,
     list: list,
     picked: sel,
     picks: false,
+    // Single-click applies immediately on a text layer (no 300ms double-tap delay).
     onTap: () {
       c.pick(f.family);
-      commands.toRole(f);
+      if (onText) {
+        commands.setFont(f);
+      } else {
+        commands.toRole(f);
+      }
     },
-    // A double-click sets the font. Dragging the tile into the preview does the same.
-    onApply: () => commands.setFont(f),
     art: (_) => list
         ? FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
-              f.sample ?? fontSampleLine,
+              listSample,
               maxLines: 1,
               style: fontFaceStyle(f, 17, dockInk(sel, Grey.g95)),
             ),
           )
         : Text(
-            f.sample ?? 'Motion',
+            cardSample,
             maxLines: 1,
             softWrap: false,
             overflow: TextOverflow.fade,
@@ -73,10 +87,6 @@ Widget fontTile(
           ),
     says: '${f.family}  ·  $tags',
     marks: [
-      if (f.script != null) ...[
-        SizedBox(width: Shape.s(6)),
-        Chip(label: _noLatin, look: ChipLook.tag(null)),
-      ],
       if (usedBy case final u?) ...[
         SizedBox(width: Shape.s(6)),
         Chip(label: u, look: ChipLook.tag(sel ? null : WindowTokens.toneText)),

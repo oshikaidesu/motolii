@@ -29,11 +29,26 @@ class TimelineView {
 
 /// The timeline's zoom and scroll. [layout] does not notify (called while building).
 class TimelineViewport extends ChangeNotifier {
-  TimelineViewport(this._duration);
+  TimelineViewport(this._duration, {this.minHeadroom});
 
   final int Function() _duration;
+  final int Function()? minHeadroom;
+  int? _lockedDuration;
 
-  int get duration => _duration();
+  int get duration => _lockedDuration ?? _duration();
+
+  /// Freezes the scale reference duration during a bar drag so extending a bar past the end does not shrink the ruler under the pointer.
+  void lockDuration() {
+    _lockedDuration ??= _duration();
+  }
+
+  /// Releases the frozen duration after a drag ends and clamps scroll to the updated project length.
+  void unlockDuration() {
+    if (_lockedDuration == null) return;
+    _lockedDuration = null;
+    _scroll = clampScroll(_scroll);
+    notifyListeners();
+  }
 
   /// 1 = whole project visible, [TimelineMetrics.maxZoom] = closest.
   double get zoom => _zoom;
@@ -63,11 +78,25 @@ class TimelineViewport extends ChangeNotifier {
 
   double get visible => duration / _zoom;
 
-  double clampScroll(double s) =>
-      s.clamp(0.0, math.max(0.0, duration - visible)).toDouble();
+  /// Extra horizontal scroll headroom past the project end so bars can be extended freely.
+  double get horizontalHeadroom =>
+      math.max(visible * 0.25, (minHeadroom?.call() ?? 0).toDouble());
+
+  /// Extra vertical scroll headroom below the last row so the bottom row never sticks to the edge.
+  static double get verticalHeadroom => TimelineMetrics.row * 3;
+
+  double clampScroll(double s) => s
+      .clamp(0.0, math.max(0.0, duration - visible) + horizontalHeadroom)
+      .toDouble();
 
   double clampVerticalScroll(int rows) => _verticalScroll
-      .clamp(0.0, math.max(0.0, rows * TimelineMetrics.row - _rowsHeight))
+      .clamp(
+        0.0,
+        math.max(
+          0.0,
+          rows * TimelineMetrics.row + verticalHeadroom - _rowsHeight,
+        ),
+      )
       .toDouble();
 
   /// Updates track dimensions and clamps both scrolls.
@@ -128,7 +157,10 @@ class TimelineViewport extends ChangeNotifier {
 
   /// Scrolls the rows down by [pixels].
   void scrollRowsBy(double pixels) {
-    final max = math.max(0.0, _rows * TimelineMetrics.row - _rowsHeight);
+    final max = math.max(
+      0.0,
+      _rows * TimelineMetrics.row + verticalHeadroom - _rowsHeight,
+    );
     _verticalScroll = (_verticalScroll + pixels).clamp(0.0, max).toDouble();
     notifyListeners();
   }

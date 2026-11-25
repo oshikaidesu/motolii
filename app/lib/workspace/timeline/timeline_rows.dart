@@ -378,8 +378,7 @@ class TimelineRows extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _finishReorder(Layer? commitLayer, int by) {
-    final ws = workspace;
+  void _clearReorderState() {
     _draggingLayerId = null;
     _draggingRowIndex = null;
     _lift = 0;
@@ -391,18 +390,26 @@ class TimelineRows extends ChangeNotifier {
     _settleTo = null;
     _settleProgress = 0;
     notifyListeners();
+  }
+
+  void _finishReorder(Layer? commitLayer, int by) {
+    final ws = workspace;
     if (commitLayer != null &&
         ws != null &&
         timeline_service.isConnected(ws) &&
         by != 0) {
+      // Hold settled visual offsets until the engine's reordered snapshot arrives to prevent a 1-frame snap-back flicker.
       ws.after(
         timeline_service.reorderLayer(
           ws,
           commitLayer.id,
           (by > 0 ? -1 : 1) * _places(ws, commitLayer, by).toDouble(),
         ),
+        (_, _) => _clearReorderState(),
       );
+      return;
     }
+    _clearReorderState();
   }
 
   double _landingOffset(int dragRow, int by) {

@@ -137,7 +137,53 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                       );
                     }
                     final l = ws.layers[rows.order[i].layer];
-                    Widget rowWidget = MouseRegion(
+                    Widget labelChild = TimelineLabelRow(
+                      // The layer's number, not the row's: After Effects' # column counts layers only, not property lanes.
+                      index: rows.order[i].layer,
+                      depth: ws.depth(l),
+                      row: drawn[i],
+                      hidden: RowFlags(ws).isHidden(l.id),
+                      solo: RowFlags(ws).isSolo(l.id),
+                      lanes: l.kind == LayerKind.group
+                          ? ws.groupOpen(l.id)
+                          : l.keys.isEmpty && l.links.isEmpty && !l.lined
+                          ? null
+                          : ws.lanesOpen(l.id),
+                      onLanes: () => l.kind == LayerKind.group
+                          ? ws.turnGroup(l.id)
+                          : ws.twirl([l.id]),
+                      // Shift takes the rows from the last one picked; Cmd adds or removes this layer.
+                      onSelect: () => clickLayer(
+                        ws,
+                        l.id,
+                        order: [for (final k in ws.layers) k.id],
+                      ),
+                      onEye: () => RowFlags(ws).toggleHidden(l.id),
+                      onSolo: () => RowFlags(ws).toggle('solo', l.id),
+                      onLock: () => RowFlags(ws).toggle('lock', l.id),
+                      clip: l.clipped,
+                      onClip: () => RowFlags(ws).toggleClipped(l.id),
+                    );
+                    if (isDragged && lift > 0) {
+                      // Keep GestureDetector outside the lift wrapper so changing lift does not dispose the active drag recognizer.
+                      labelChild = Transform.scale(
+                        scale: 1.0 + 0.015 * lift,
+                        alignment: Alignment.center,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            boxShadow: [
+                              BoxShadow(
+                                color: Grey.g00.withValues(alpha: 0.55 * lift),
+                                blurRadius: 14 * lift,
+                                offset: Offset(0, 5 * lift),
+                              ),
+                            ],
+                          ),
+                          child: labelChild,
+                        ),
+                      );
+                    }
+                    final rowWidget = MouseRegion(
                       cursor: isDragged
                           ? SystemMouseCursors.grabbing
                           : SystemMouseCursors.grab,
@@ -156,54 +202,9 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                         onVerticalDragUpdate: (d) => rows.reorderBy(d.delta.dy),
                         onVerticalDragEnd: (_) => rows.reorderEnd(l),
                         onVerticalDragCancel: rows.reorderCancel,
-                        child: TimelineLabelRow(
-                          // The layer's number, not the row's: After Effects' # column counts layers only, not property lanes.
-                          index: rows.order[i].layer,
-                          depth: ws.depth(l),
-                          row: drawn[i],
-                          hidden: RowFlags(ws).isHidden(l.id),
-                          solo: RowFlags(ws).isSolo(l.id),
-                          lanes: l.kind == LayerKind.group
-                              ? ws.groupOpen(l.id)
-                              : l.keys.isEmpty && l.links.isEmpty && !l.lined
-                              ? null
-                              : ws.lanesOpen(l.id),
-                          onLanes: () => l.kind == LayerKind.group
-                              ? ws.turnGroup(l.id)
-                              : ws.twirl([l.id]),
-                          // Shift takes the rows from the last one picked; Cmd adds or removes this layer.
-                          onSelect: () => clickLayer(
-                            ws,
-                            l.id,
-                            order: [for (final k in ws.layers) k.id],
-                          ),
-                          onEye: () => RowFlags(ws).toggleHidden(l.id),
-                          onSolo: () => RowFlags(ws).toggle('solo', l.id),
-                          onLock: () => RowFlags(ws).toggle('lock', l.id),
-                          clip: l.clipped,
-                          onClip: () => RowFlags(ws).toggleClipped(l.id),
-                        ),
+                        child: labelChild,
                       ),
                     );
-                    if (isDragged && lift > 0) {
-                      // AbsentMotion-style depth lift: subtle scale + shadow, zero borders or drop lines.
-                      rowWidget = Transform.scale(
-                        scale: 1.0 + 0.015 * lift,
-                        alignment: Alignment.center,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            boxShadow: [
-                              BoxShadow(
-                                color: Grey.g00.withValues(alpha: 0.55 * lift),
-                                blurRadius: 14 * lift,
-                                offset: Offset(0, 5 * lift),
-                              ),
-                            ],
-                          ),
-                          child: rowWidget,
-                        ),
-                      );
-                    }
                     return AnimatedPositioned(
                       key: ValueKey('ws-tl-label-${l.id}'),
                       duration: dur,

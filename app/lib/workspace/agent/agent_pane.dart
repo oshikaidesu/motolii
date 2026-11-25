@@ -1085,9 +1085,9 @@ List<AgentStarter> startersFor(WorkspaceController ws) {
         prompt: '3Dガラスオブジェクトとライト・カメラを置いて、ビートに合わせて物理で弾むシーンを作って',
       ),
       (
-        id: 'empty-vism',
-        title: '専用 Vism パネルを生やす',
-        prompt: 'カメラワークやエフェクトをぐりぐり操作できる専用 Vism パネルを作ってドッキング表示して',
+        id: 'empty-audio',
+        title: '音・ビートに反応する演出',
+        prompt: '音やビートに合わせてシェイプや光が気持ちよく反応するシーンを組んで',
       ),
     ];
   }
@@ -1114,9 +1114,9 @@ List<AgentStarter> startersFor(WorkspaceController ws) {
         prompt: 'フォーカス中のグループ内のパーツに適切な pivot と親子関係、遅延揺れエクスプレッションを組んで',
       ),
       (
-        id: 'focus-picker',
-        title: '専用リグ操作 Vism パネル',
-        prompt: 'このグループを直感的に動かせる専用 Vism パネル（ボディピッカー＆表情プリセット）を作って開いて',
+        id: 'focus-look',
+        title: 'グループの色と光を整える',
+        prompt: 'このグループ内の色バランス・グロー・質感を見やすく一体感のある見た目に整えて',
       ),
       (
         id: 'focus-motion',
@@ -1143,9 +1143,9 @@ List<AgentStarter> startersFor(WorkspaceController ws) {
         prompt: '選択中のレイヤーを先頭リーダーに連動する親子・遅延追従リグにして',
       ),
       (
-        id: 'multi-panel',
-        title: '一括操作 Vism パネルを作る',
-        prompt: '選択中のレイヤー群をまとめて操作できる専用 Vism パネルを作って開いて',
+        id: 'multi-array',
+        title: 'グループ化して配列アニメ',
+        prompt: '選択中のレイヤー群をグループ化して配列モーション（each）で動かして',
       ),
       (
         id: 'multi-layout',
@@ -1173,9 +1173,9 @@ List<AgentStarter> startersFor(WorkspaceController ws) {
         prompt: 'このテキストを strokes で輪郭パーツ分解して、リズムに合わせて弾け飛ぶ登場演出にして',
       ),
       (
-        id: 'text-card',
-        title: 'カスタムカード付きエフェクト',
-        prompt: 'このテキストに専用シェーダーと Vism 操作カード（.ui.js）を付けて',
+        id: 'text-fx',
+        title: '質感・グロー演出を足す',
+        prompt: 'このテキストに映えるグローや質感エフェクトを重ねて',
       ),
     ];
   }
@@ -1191,9 +1191,9 @@ List<AgentStarter> startersFor(WorkspaceController ws) {
       prompt: '今の再生位置から次にどう繋ぐと気持ちいいか、Motoliiの表現を活かした展開案を一緒に考えて',
     ),
     (
-      id: 'custom-card',
-      title: 'カスタムカード付きエフェクト',
-      prompt: '選択中レイヤーにグリッチ風シェーダー（.fs）とカスタム操作カード（.ui.js）を作って',
+      id: 'shader-fx',
+      title: 'グリッチ・質感シェーダーを足す',
+      prompt: '選択中レイヤーに映えるグリッチや質感シェーダー（.fs / .wgsl）を付けて',
     ),
     (
       id: 'audio-bounce',
