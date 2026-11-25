@@ -75,23 +75,33 @@ elif ! dart_only; then
     codesign --force --sign - --timestamp=none "$app/Contents/Frameworks/App.framework/App" 2> /dev/null
 fi
 
-"$app/Contents/MacOS/Motolii" > "$said" 2>&1 &
-window=$!
+launch_window() {
+    rm -f "$pid"
+    "$app/Contents/MacOS/Motolii" > "$said" 2>&1 &
+    window=$!
+    until url=$(grep -o 'http://127.0.0.1:[0-9]*/[^ ]*/' "$said" | head -1); [ -n "$url" ]; do
+        kill -0 $window 2>/dev/null || { cat "$said"; return 1; }
+        sleep 0.1
+    done
+    "$FLUTTER" attach -d macos --debug-url "$url" --pid-file "$pid" $defines < /dev/null &
+    run=$!
+    until [ -f "$pid" ] || ! kill -0 $run 2>/dev/null; do sleep 0.1; done
+}
+
+window="" run=""
 trap 'kill $window $run 2>/dev/null' EXIT INT TERM
-until url=$(grep -o 'http://127.0.0.1:[0-9]*/[^ ]*/' "$said" | head -1); [ -n "$url" ]; do
-    kill -0 $window 2>/dev/null || { cat "$said"; exit 1; }
-    sleep 0.1
-done
+launch_window || exit 1
 build_unlock   # (the window is open: what it builds from here is its own)
-"$FLUTTER" attach -d macos --debug-url "$url" --pid-file "$pid" $defines < /dev/null &
-run=$!
-until [ -f "$pid" ] || ! kill -0 $run 2>/dev/null; do sleep 0.1; done
-echo "live.sh: open (pid $window): a saved .dart reloads in it, engine/build.sh lib restarts it; close the window to end"
+echo "live.sh: open (pid $window): a saved .dart reloads in it, engine/build.sh lib relaunches it; close the window to end"
 while kill -0 $window 2>/dev/null; do   # (poll frequently: a .dart newer than the last reload, then reload)
     sleep 0.25
-    if [ -f "$pid" ] && [ ../engine/out/libmotolii.dylib -nt "$engine" ]; then   # (the engine rebuilt: a hot restart opens the new one, see Motolii._liveCopy)
+    if [ ../engine/out/libmotolii.dylib -nt "$engine" ]; then
+        # Clean process relaunch avoids stale dylib/Filament state on engine rebuilds.
         touch "$seen" "$engine"
-        kill -USR2 "$(cat "$pid")" 2>/dev/null && echo "live.sh: engine rebuilt, restarted"
+        kill $run $window 2>/dev/null
+        wait $window 2>/dev/null
+        dart_only > /dev/null 2>&1 || true
+        launch_window && echo "live.sh: engine rebuilt, relaunched (pid $window)" || break
     elif [ -f "$pid" ] && [ -n "$(find lib -name '*.dart' -newer "$seen" -print -quit)" ]; then
         touch "$seen"
         kill -USR1 "$(cat "$pid")" 2>/dev/null && echo "live.sh: reloaded"
