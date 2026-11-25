@@ -169,4 +169,25 @@ class TimelineViewport extends ChangeNotifier {
     _verticalScroll = (_verticalScroll + pixels).clamp(0.0, max).toDouble();
     notifyListeners();
   }
+
+  /// Ensures [rowIndex] is inside the vertical viewport; scrolls it toward the centre only when out of view.
+  void revealRow(int rowIndex, int totalRows) {
+    if (rowIndex < 0 || rowIndex >= totalRows || _rowsHeight <= 0) return;
+    final rowTop = rowIndex * TimelineMetrics.row;
+    final rowBottom = rowTop + TimelineMetrics.row;
+    if (rowTop >= _verticalScroll &&
+        rowBottom <= _verticalScroll + _rowsHeight) {
+      return;
+    }
+    final max = math.max(
+      0.0,
+      totalRows * TimelineMetrics.row + verticalHeadroom - _rowsHeight,
+    );
+    final next = (rowTop + TimelineMetrics.row / 2 - _rowsHeight / 2)
+        .clamp(0.0, max)
+        .toDouble();
+    if (next == _verticalScroll) return;
+    _verticalScroll = next;
+    notifyListeners();
+  }
 }

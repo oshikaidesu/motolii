@@ -1,4 +1,6 @@
 // The engine's side of moving, removing and copying keyframes on the timeline. Each is one undo step.
+import 'dart:math' as math;
+
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
@@ -81,12 +83,12 @@ Iterable<int> cachedSlideWrites(
   int by,
 ) {
   if (by == slid) return const [];
-  final dur = WorkspaceController.duration, fps = WorkspaceController.fps;
+  final fps = WorkspaceController.fps;
   return _slideKeysPacked(
     m,
     cache,
-    [for (final e in cache) (e.frame + slid).clamp(0, dur) / fps],
-    [for (final e in cache) (e.frame + by).clamp(0, dur) / fps],
+    [for (final e in cache) math.max(0, e.frame + slid) / fps],
+    [for (final e in cache) math.max(0, e.frame + by) / fps],
   );
 }
 
@@ -103,18 +105,18 @@ Iterable<int> staggerSlideWrites(
   if (cache.length < 2) {
     return cachedSlideWrites(m, cache, slid?.firstOrNull ?? 0, by);
   }
-  final dur = WorkspaceController.duration, fps = WorkspaceController.fps;
+  final fps = WorkspaceController.fps;
   final n = cache.length - 1;
   return _slideKeysPacked(
     m,
     cache,
     [
       for (var i = 0; i < cache.length; i++)
-        (cache[i].frame + (slid?[i] ?? 0)).clamp(0, dur) / fps,
+        math.max(0, cache[i].frame + (slid?[i] ?? 0)) / fps,
     ],
     [
       for (var i = 0; i < cache.length; i++)
-        (cache[i].frame + (by * i / n).round()).clamp(0, dur) / fps,
+        math.max(0, cache[i].frame + (by * i / n).round()) / fps,
     ],
   );
 }
@@ -129,14 +131,14 @@ Iterable<int> stretchSlideWrites(
   double scale,
   int slid,
 ) {
-  final dur = WorkspaceController.duration, fps = WorkspaceController.fps;
+  final fps = WorkspaceController.fps;
   return _slideKeysPacked(
     m,
     cache,
-    [for (final e in cache) (e.frame + slid).clamp(0, dur) / fps],
+    [for (final e in cache) math.max(0, e.frame + slid) / fps],
     [
       for (final e in cache)
-        (anchor + ((e.frame - anchor) * scale).round()).clamp(0, dur) / fps,
+        math.max(0, anchor + ((e.frame - anchor) * scale).round()) / fps,
     ],
   );
 }
@@ -151,11 +153,11 @@ Iterable<int> slideWrites(Motolii m, Iterable<SelectedKeyframe> keys, int by) {
   if (by == 0) return const [];
   final buf = StringBuffer();
   final layers = <int>{};
-  final fps = WorkspaceController.fps, dur = WorkspaceController.duration;
+  final fps = WorkspaceController.fps;
   for (final k in keys) {
     final t = k.layer;
     final at = k.frame / fps;
-    final to = (k.frame + by).clamp(0, dur) / fps;
+    final to = math.max(0, k.frame + by) / fps;
     for (final n in m.moving(t)) {
       if (!m.keyTimes(t, n).any((s) => (s - at).abs() < .5 / fps)) continue;
       buf.write('$t\t$n\t$at\t$to\t${m.value(t, n, at) ?? 0}');

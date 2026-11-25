@@ -256,4 +256,19 @@ void main() {
       },
     );
   });
+
+  group('TimelineViewport.revealRow', () {
+    test(
+      'scrolls out-of-view rows into view and leaves visible rows untouched',
+      () {
+        final viewport = viewportOf(rows: 20);
+        viewport.revealRow(2, 20);
+        expect(viewport.verticalScroll, 0);
+        viewport.revealRow(10, 20);
+        expect(viewport.verticalScroll, 202);
+        viewport.revealRow(10, 20);
+        expect(viewport.verticalScroll, 202);
+      },
+    );
+  });
 }

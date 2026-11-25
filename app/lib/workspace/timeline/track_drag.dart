@@ -174,7 +174,7 @@ class TrackDrag extends ChangeNotifier {
           top = i * TimelineMetrics.row - _viewport.verticalScroll;
       if (top + TimelineMetrics.row < r.top ||
           top > r.bottom ||
-          RowFlags(ws).isLocked(l.id)) {
+          RowFlags(ws).isEffectivelyLocked(l.id)) {
         continue;
       }
       for (final k in l.keys) {
@@ -229,11 +229,8 @@ class TrackDrag extends ChangeNotifier {
       final span = st.to - st.from;
       if (span <= 0) return;
       ws.live.move((m) {
-        final newEdge = f.clamp(0, WorkspaceController.duration);
-        final newSpan = (newEdge - st.anchor).abs().clamp(
-          1,
-          WorkspaceController.duration,
-        );
+        final newEdge = math.max(0, f);
+        final newSpan = math.max(1, (newEdge - st.anchor).abs());
         final scale = newSpan / span;
         final changed = stretchSlideWrites(
           m,
@@ -429,7 +426,7 @@ class TrackDrag extends ChangeNotifier {
     if (!timeline_service.isConnected(ws) ||
         r == null ||
         r.value == null ||
-        RowFlags(ws).isLocked(r.l.id)) {
+        RowFlags(ws).isEffectivelyLocked(r.l.id)) {
       return;
     }
     final name = r.value!,
@@ -454,8 +451,7 @@ class TrackDrag extends ChangeNotifier {
           ws,
           r.l.id,
           name,
-          f.round().clamp(0, WorkspaceController.duration) /
-              WorkspaceController.fps,
+          math.max(0, f.round()) / WorkspaceController.fps,
         ),
       );
     }
@@ -488,7 +484,7 @@ class TrackDrag extends ChangeNotifier {
         i * TimelineMetrics.row -
         _viewport.verticalScroll +
         TimelineMetrics.row / 2;
-    if (!RowFlags(ws).isLocked(l.id) &&
+    if (!RowFlags(ws).isEffectivelyLocked(l.id) &&
         (p.dy - cy).abs() <= TimelineMetrics.bar / 2 + 2) {
       int? best;
       var bd = TimelineMetrics.keyPicked + 2;
@@ -532,7 +528,9 @@ class TrackDrag extends ChangeNotifier {
   /// Returns `true` for fade-in corner, `false` for fade-out corner, or `null` if [p]
   /// is not on an audio fade handle of row [i] / layer [l].
   bool? _fadeHandleAt(WorkspaceController ws, int i, Layer l, Offset p) {
-    if (!layerHasAudio(l) || RowFlags(ws).isLocked(l.id)) return null;
+    if (!layerHasAudio(l) || RowFlags(ws).isEffectivelyLocked(l.id)) {
+      return null;
+    }
     final v = _viewport.view;
     final a = v.x(l.inF), b = v.x(l.outF);
     if (b - a < 22) return null;
@@ -574,7 +572,9 @@ class TrackDrag extends ChangeNotifier {
           ? SystemMouseCursors.click
           : SystemMouseCursors.precise;
     }
-    if (RowFlags(ws).isLocked(l.id) || p.dx < a - 6 || p.dx > b + 6) {
+    if (RowFlags(ws).isEffectivelyLocked(l.id) ||
+        p.dx < a - 6 ||
+        p.dx > b + 6) {
       return _onPale(ws, l, p)
           ? SystemMouseCursors.grab
           : SystemMouseCursors.precise;
@@ -617,7 +617,7 @@ class TrackDrag extends ChangeNotifier {
     // Lane keyframes can be dragged in time.
     if (r.value != null) {
       final name = r.value!;
-      if (RowFlags(ws).isLocked(r.l.id)) return true;
+      if (RowFlags(ws).isEffectivelyLocked(r.l.id)) return true;
       if (_keyNear(r.l, name, p.dx) case final frame?) {
         final held = (layer: r.l.id, frame: frame),
             all = ws.keys.contains(held) ? ws.keys.toList() : [held];
@@ -658,7 +658,8 @@ class TrackDrag extends ChangeNotifier {
     }
     final l = r.l, a = v.x(l.inF), b = v.x(l.outF);
     final off = p.dx < a - 6 || p.dx > b + 6;
-    if (RowFlags(workspace!).isLocked(l.id) || (off && !_onPale(ws, l, p))) {
+    if (RowFlags(workspace!).isEffectivelyLocked(l.id) ||
+        (off && !_onPale(ws, l, p))) {
       return false;
     }
     if (_fadeHandleAt(ws, r.i, l, p) case final isIn?) {
@@ -734,16 +735,9 @@ class TrackDrag extends ChangeNotifier {
         if (ws.many.length > 1 && ws.many.contains(l.id)) ...ws.many,
       };
       final byId = {for (final k in ws.layers) k.id: k};
-      final members = <int>{...seeds};
-      for (final k in ws.layers) {
-        if (k.ancestors(byId).any((p) => seeds.contains(p.id))) {
-          members.add(k.id);
-        }
-      }
-      final flags = RowFlags(ws);
-      final others = <int>[
-        for (final id in members)
-          if (id != l.id && !flags.isLocked(id)) id,
+      final others = [
+        for (final id in timeline_service.expandWithDescendants(ws, seeds))
+          if (id != l.id) id,
       ];
       _groupIds = others;
       var minIn = l.inF;

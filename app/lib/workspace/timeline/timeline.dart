@@ -49,6 +49,8 @@ class _TimelinePaneState extends State<TimelinePane>
   Duration _reorderLast = Duration.zero;
   // One closure, kept so that the listener removed is the one that was added.
   late final VoidCallback _listener = _changed;
+  late final VoidCallback _pickedListener = _revealSelected;
+  int? _lastRevealedId;
   final _focus = FocusNode(debugLabel: 'timeline');
 
   late final _zoomAnim = AnimationController(
@@ -153,7 +155,10 @@ class _TimelinePaneState extends State<TimelinePane>
     final ws = WorkspaceScope.read(context);
     if (ws != workspace) {
       workspace?.on[WorkspaceAspect.playing]!.removeListener(_listener);
-      workspace = ws..on[WorkspaceAspect.playing]!.addListener(_listener);
+      workspace?.on[WorkspaceAspect.picked]!.removeListener(_pickedListener);
+      workspace = ws
+        ..on[WorkspaceAspect.playing]!.addListener(_listener)
+        ..on[WorkspaceAspect.picked]!.addListener(_pickedListener);
       timeline_service.syncLoopPreference(ws);
       if (ws.playing) {
         SchedulerBinding.instance.addPostFrameCallback(
@@ -167,6 +172,7 @@ class _TimelinePaneState extends State<TimelinePane>
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_escapeKey);
     workspace?.on[WorkspaceAspect.playing]!.removeListener(_listener);
+    workspace?.on[WorkspaceAspect.picked]!.removeListener(_pickedListener);
     _ticker.dispose();
     _reorderTicker.dispose();
     _zoomAnim.dispose();
@@ -283,6 +289,22 @@ class _TimelinePaneState extends State<TimelinePane>
       math.exp(logFrom + (logTo - logFrom) * t),
       anchor: _zoomAnchor,
     );
+  }
+
+  void _revealSelected() {
+    final ws = workspace;
+    final id = ws?.selected;
+    if (!mounted || ws == null || id == null || id == _lastRevealedId) {
+      _lastRevealedId = id;
+      return;
+    }
+    _lastRevealedId = id;
+    final rowIndex = rows.order.indexWhere(
+      (o) => o.value == null && ws.layers[o.layer].id == id,
+    );
+    if (rowIndex >= 0) {
+      viewport.revealRow(rowIndex, rows.order.length);
+    }
   }
 
   /// Keeps the playhead in view when zoomed in: the view pages along as play or a scrub carries it off the edge.

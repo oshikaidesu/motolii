@@ -352,9 +352,10 @@ class TimelineRows extends ChangeNotifier {
               },
               selected: l.id == sel || lit.contains(l.id),
               dim:
-                  (l.kind != LayerKind.audio && flags.isHidden(l.id)) ||
+                  (l.kind != LayerKind.audio &&
+                      flags.isEffectivelyHidden(l.id)) ||
                   (flags.anySolo && !flags.isSolo(l.id)),
-              locked: flags.isLocked(l.id),
+              locked: flags.isEffectivelyLocked(l.id),
               clipped: l.clipped,
               hasAudio: audio,
               fadeInF: fade.fadeInF,

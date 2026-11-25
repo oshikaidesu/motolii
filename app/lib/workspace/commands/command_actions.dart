@@ -3,6 +3,8 @@
 // Each command names the manual section it comes from. Where Live has no such key, the app that does is named.
 // This file defines what each command does to the workspace state. keymap.dart maps keys to commands,
 // and the user's keybindings.json can override that mapping.
+import 'dart:math' as math;
+
 import 'package:motolii/widgets/gestures.dart';
 import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/edits/keyframe_edits.dart';
@@ -11,7 +13,7 @@ import 'package:motolii/workspace/stage/camera_gestures.dart'
 import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
-    show dragBarPart, endBarDrag, grabLayer, setLayerSwitch;
+    show expandWithDescendants, setLayerSwitch, shiftLayersBy;
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageCameraLayer;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -48,11 +50,20 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
       ]); // The keyframes stay selected at their new frames.
       return;
     }
-    final t = ws.selected;
-    if (t == null) return step(by);
-    grabLayer(ws, t);
-    dragBarPart(ws, 'bar', by / WorkspaceController.fps);
-    ws.after(endBarDrag(ws, true));
+    final seeds = <int>{...ws.many, ?ws.selected};
+    if (seeds.isEmpty) return step(by);
+    final ids = expandWithDescendants(ws, seeds);
+    if (ids.isEmpty) return;
+    final byId = {for (final l in ws.layers) l.id: l};
+    var minIn = 1 << 30;
+    for (final id in ids) {
+      if (byId[id] case final layer?) {
+        if (layer.inF < minIn) minIn = layer.inF;
+      }
+    }
+    final actual = math.max(by, -minIn);
+    if (actual == 0) return;
+    ws.after(shiftLayersBy(ws, ids, actual / WorkspaceController.fps));
   }
 
   /// Selects the layer [by] rows from the selected one.

@@ -223,14 +223,32 @@ extension LayerCommands on WorkspaceState {
         ws.after(sayWord(ws, g, 'element', ''), (_, _) => ws.reread());
       },
       'thing.split': () {
-        final t = ws.selected;
-        if (t == null) return;
-        // The part after the playhead becomes selected
-        ws.after(
-          splitLayerAt(ws, t, ws.frame / WorkspaceController.fps),
-          null,
-          (made) => ws.select(made),
-        );
+        if (!projectOpen(ws)) return;
+        final all = pickedLayers();
+        if (all.isEmpty) return;
+        final byId = {for (final l in ws.layers) l.id: l};
+        final targets = [
+          for (final id in all)
+            if (byId[id] case final l?
+                when ws.frame > l.inF && ws.frame < l.outF)
+              id,
+        ];
+        if (targets.isEmpty) return;
+        final at = ws.frame / WorkspaceController.fps;
+        if (targets.length == 1) {
+          // The part after the playhead becomes selected.
+          ws.after(
+            splitLayerAt(ws, targets.single, at),
+            null,
+            (made) => ws.select(made),
+          );
+          return;
+        }
+        groupBegin(ws);
+        for (final id in targets) {
+          splitLayerAt(ws, id, at);
+        }
+        ws.after(groupEnd(ws));
       },
       'layers.sequence': () => ws.after(sequenceLayers(ws)),
       'sound.duck': () async {

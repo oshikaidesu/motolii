@@ -17,6 +17,13 @@ class RowFlags {
   /// Hiding sets the layer's visible property to 0 in the project, so the layer is not on the canvas.
   bool isHidden(int id) => workspace.layers.any((l) => l.id == id && l.hidden);
 
+  /// Whether [id] or any of its ancestor groups is hidden.
+  bool isEffectivelyHidden(int id) {
+    final byId = {for (final l in workspace.layers) l.id: l};
+    final l = byId[id];
+    return l != null && (l.hidden || l.ancestors(byId).any((p) => p.hidden));
+  }
+
   /// Hides the layer [id], or shows it again. It is one undo step.
   void toggleHidden(int id) {
     workspace.after(
@@ -29,6 +36,13 @@ class RowFlags {
 
   /// Whether the layer [id] is locked. The engine refuses to change a locked layer and reports an error.
   bool isLocked(int id) => workspace.layers.any((l) => l.id == id && l.locked);
+
+  /// Whether [id] or any of its ancestor groups is locked.
+  bool isEffectivelyLocked(int id) {
+    final byId = {for (final l in workspace.layers) l.id: l};
+    final l = byId[id];
+    return l != null && (l.locked || l.ancestors(byId).any((p) => p.locked));
+  }
 
   /// Whether the layer [id] is clipped to the layer below it.
   bool isClipped(int id) =>

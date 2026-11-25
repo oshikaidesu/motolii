@@ -122,6 +122,28 @@ void dragBarPart(WorkspaceController ws, String part, double seconds) {
 int endBarDrag(WorkspaceController ws, bool kept) =>
     ws.inside!.later('drag_end', number: kept ? 1 : 0);
 
+/// Expands [seeds] with all unlocked descendant layers (so moving a group moves its children together).
+List<int> expandWithDescendants(
+  WorkspaceController ws,
+  Iterable<int> seeds, {
+  bool excludeLocked = true,
+}) {
+  final seedSet = seeds.toSet();
+  if (seedSet.isEmpty) return const [];
+  final byId = {for (final l in ws.layers) l.id: l};
+  bool locked(Layer l) => l.locked || l.ancestors(byId).any((p) => p.locked);
+  final out = <int>[];
+  for (final l in ws.layers) {
+    final inGroup =
+        seedSet.contains(l.id) ||
+        l.ancestors(byId).any((p) => seedSet.contains(p.id));
+    if (inGroup && (!excludeLocked || !locked(l))) {
+      out.add(l.id);
+    }
+  }
+  return out;
+}
+
 /// Moves [layers] in time by [deltaSeconds] (including keyframes) in one undo step.
 int shiftLayersBy(
   WorkspaceController ws,
