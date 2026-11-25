@@ -10,18 +10,21 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
+import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/controls.dart' show Chip, ChipLook;
 
-// Only the rotation values drive the picture.
-const _watched = {'v_rotate_x', 'v_rotate_y', 'v_rotate'};
+// Rotation values drive the gimbal; v_target drives the Z-target status bar.
+const _watched = {'v_rotate_x', 'v_rotate_y', 'v_rotate', 'v_target'};
 
-/// The Camera card's picture: a live gimbal of where the camera points.
-/// Drag to orbit; double-tap to reset the view.
+/// The Camera card's picture: a Z-target status bar above a live orientation gimbal.
+/// Drag the gimbal to orbit; double-tap to reset the view.
 class CameraBody extends StatelessWidget {
   const CameraBody(this.card, {super.key});
   final CardDeclaration card;
 
-  /// The picture reads rotation but replaces no block: every lens value on the
+  /// The picture reads rotation and target but replaces no block: every lens value on the
   /// card still shows as its own number below.
   static const drawn = <String>{};
 
@@ -30,10 +33,131 @@ class CameraBody extends StatelessWidget {
     final doc = InspectorScope.of(context).doc;
     return ListenableBuilder(
       listenable: Listenable.merge([for (final id in _watched) doc.watch(id)]),
-      builder: (context, _) => _Gimbal(
-        rotateX: doc.get('v_rotate_x') ?? 0.0,
-        rotateY: doc.get('v_rotate_y') ?? 0.0,
-        rotate: doc.get('v_rotate') ?? 0.0,
+      builder: (context, _) {
+        final targetId = (doc.get('v_target') ?? 0.0).round();
+        final choices = doc.actions.layerChoices?.call() ?? const [];
+        final targetName = targetId > 0
+            ? choices.where((c) => c.id == targetId).firstOrNull?.name ??
+                  'Layer $targetId'
+            : null;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _TargetBar(
+              targetId: targetId > 0 ? targetId : null,
+              targetName: targetName,
+              picking: doc.actions.pickingTarget,
+              onPick: doc.actions.onPickTarget,
+              onRelease: doc.actions.onReleaseTarget,
+            ),
+            _Gimbal(
+              rotateX: doc.get('v_rotate_x') ?? 0.0,
+              rotateY: doc.get('v_rotate_y') ?? 0.0,
+              rotate: doc.get('v_rotate') ?? 0.0,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _TargetBar extends StatelessWidget {
+  const _TargetBar({
+    required this.targetId,
+    required this.targetName,
+    required this.picking,
+    required this.onPick,
+    required this.onRelease,
+  });
+  final int? targetId;
+  final String? targetName;
+  final bool picking;
+  final VoidCallback? onPick;
+  final VoidCallback? onRelease;
+
+  @override
+  Widget build(BuildContext context) {
+    final locked = targetId != null && targetName != null;
+    final dotColor = locked
+        ? layerLabelColor(targetId!)
+        : (picking ? WindowTokens.toneCamera : Grey.g56);
+    return Container(
+      margin: EdgeInsets.only(bottom: Shape.s(6)),
+      padding: EdgeInsets.symmetric(
+        horizontal: Shape.s(8),
+        vertical: Shape.s(5),
+      ),
+      decoration: BoxDecoration(
+        color: picking
+            ? WindowTokens.toneCamera.withValues(alpha: .12)
+            : locked
+            ? WindowTokens.toneCamera.withValues(alpha: .08)
+            : Grey.g10,
+        borderRadius: Shape.round(WindowTokens.chipRadius),
+        border: Border.all(
+          color: picking || locked
+              ? WindowTokens.toneCamera.withValues(alpha: .45)
+              : WindowTokens.line,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: Shape.z(7),
+            height: Shape.z(7),
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+          ),
+          SizedBox(width: Shape.s(6)),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  picking
+                      ? 'Click a layer on Stage…'
+                      : locked
+                      ? 'Z-Target · $targetName'
+                      : 'Z-Target · Free',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyles.micro(
+                    picking || locked ? Grey.g91 : Grey.g63,
+                  ).bold,
+                ),
+                if (locked && !picking)
+                  Text(
+                    'Position = offset from target',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyles.micro(Grey.g56),
+                  ),
+              ],
+            ),
+          ),
+          if (onPick != null) ...[
+            SizedBox(width: Shape.s(6)),
+            Chip(
+              key: const ValueKey('ws-camera-pick-target'),
+              label: picking ? 'Cancel' : (locked ? 'Change' : 'Pick'),
+              look: picking
+                  ? ChipLook.flat(WindowTokens.toneCamera)
+                  : ChipLook.flat(Grey.g20),
+              onTap: onPick,
+            ),
+          ],
+          if (locked && onRelease != null) ...[
+            SizedBox(width: Shape.s(4)),
+            Chip(
+              key: const ValueKey('ws-camera-release-target'),
+              label: '×',
+              look: ChipLook.flat(Grey.g20),
+              onTap: onRelease,
+            ),
+          ],
+        ],
       ),
     );
   }

@@ -199,6 +199,10 @@ class _StageViewState extends State<StageView>
         setState(() {});
         return true;
       }
+      if (WorkspaceScope.read(context).viewOf('stage.pickTarget', false)) {
+        WorkspaceScope.read(context).setView('stage.pickTarget', false);
+        return true;
+      }
       if (widget.tool.make == 'camera' && _camera.releaseIfLocked()) {
         return true;
       }
@@ -383,13 +387,20 @@ class _StageViewState extends State<StageView>
               trail = trailOf.of(WorkspaceScope.read(context), widget.selected);
           final wsNow = WorkspaceScope.read(context);
           final activeCam = stageCameraLayer(wsNow, widget.selected);
+          final selectedIsCamera =
+              widget.selected != null &&
+              scene.layer(widget.selected)?.kind == LayerKind.camera;
+          final pickingTarget =
+              wsNow.viewOf('stage.pickTarget', false) && activeCam != null;
           final lockedTarget = activeCam == null
               ? null
               : cameraTargetOf(wsNow, activeCam);
-          final inCamView =
-              widget.tool.make == 'camera' &&
-              activeCam != null &&
-              !wsNow.freeEye;
+          final camActive =
+              (widget.tool.make == 'camera' ||
+                  selectedIsCamera ||
+                  pickingTarget) &&
+              activeCam != null;
+          final inCamView = camActive && !wsNow.freeEye;
           // What the stage paints around and over the preview: the one painter, once for all of it or once for each side of the engine's image.
           ViewPainter painter(ViewPart part, {bool marked = false}) =>
               ViewPainter(
@@ -412,9 +423,12 @@ class _StageViewState extends State<StageView>
                 form: _formOf(),
                 crop: _cropOf(),
                 cameraTarget: lockedTarget,
-                cameraMode: widget.tool.make == 'camera' && activeCam != null,
+                cameraMode: camActive,
                 cameraOrbiting: _drag.held?.by == 'orbit',
-                cameraHover: inCamView ? _hover : null,
+                cameraHover:
+                    (widget.tool.make == 'camera' && inCamView) || pickingTarget
+                    ? _hover
+                    : null,
                 falloffRing: _drag.falloffRing,
               );
           desk.follow(
@@ -424,10 +438,22 @@ class _StageViewState extends State<StageView>
             textured: widget.texture != null,
           );
           desk.pick(
-            scrubbing || inCamView ? null : widget.selected,
-            scrubbing || inCamView ? null : _hover,
+            scrubbing ||
+                    (widget.tool.make == 'camera' && inCamView) ||
+                    pickingTarget
+                ? null
+                : widget.selected,
+            scrubbing ||
+                    (widget.tool.make == 'camera' && inCamView) ||
+                    pickingTarget
+                ? null
+                : _hover,
           );
-          final stageCursor = widget.tool.make == 'camera'
+          final stageCursor = pickingTarget
+              ? (_hover != null && _hover != activeCam
+                    ? SystemMouseCursors.click
+                    : SystemMouseCursors.precise)
+              : widget.tool.make == 'camera'
               ? (_drag.held != null
                     ? SystemMouseCursors.grabbing
                     : (inCamView && _hover != null && _hover != activeCam
@@ -531,6 +557,20 @@ class _StageViewState extends State<StageView>
                     }
                     final hit = _hitLocal(v, d.localPosition),
                         ws = WorkspaceScope.read(context);
+                    if (pickingTarget) {
+                      ws.setView('stage.pickTarget', false);
+                      if (hit != null && hit != activeCam) {
+                        _camera.tapLayer(hit);
+                      }
+                      return;
+                    }
+                    if (selectedIsCamera &&
+                        HardwareKeyboard.instance.isAltPressed &&
+                        hit != null &&
+                        hit != activeCam) {
+                      _camera.tapLayer(hit);
+                      return;
+                    }
                     final keys = clickKeys();
                     if (keys.add || keys.span) {
                       return hit == null ? null : clickLayer(ws, hit); // Shift or Cmd adds or removes the layer; on empty space nothing is lost.

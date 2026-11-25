@@ -73,6 +73,13 @@ class StagePointer {
       return;
     }
     if (connected && id == null) {
+      // Camera selected in camera-through view: empty-space drag pans/orbits the camera directly.
+      final selectedIsCamera =
+          w.selected != null &&
+          w.layers.any((l) => l.id == w.selected && l.kind.name == 'camera');
+      if (selectedIsCamera && !w.freeEye) {
+        return camera.orbitDragStart(local);
+      }
       // Nothing under the pointer: draw a lasso.
       w.select(null);
       draw.lassoDragStart(local);

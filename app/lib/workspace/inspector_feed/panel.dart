@@ -20,6 +20,8 @@ import 'package:motolii/workspace/inspector_feed/keyframe_marks.dart';
 import 'package:motolii/workspace/inspector_feed/relation_stack.dart';
 import 'package:motolii/workspace/inspector_feed/values.dart';
 import 'package:motolii/workspace/shelf/effect_code.dart';
+import 'package:motolii/workspace/stage/camera_gestures.dart'
+    show cameraReleaseTarget;
 import 'package:motolii/workspace/state/custom_panel_service.dart'
     show cardCustomUiOf;
 import 'package:motolii/workspace/state/engine_access.dart';
@@ -117,6 +119,7 @@ class _InspectorPanelState extends State<InspectorPane> {
     WorkspaceAspect.document,
     WorkspaceAspect.picked,
     WorkspaceAspect.animating,
+    WorkspaceAspect.view,
   ]; // (what the inspector shows: the picked thing's cards, Animate all)
   void _changed() => Timeline.timeSync(
     'inspector at a moment',
@@ -340,6 +343,17 @@ class _InspectorPanelState extends State<InspectorPane> {
         cardCustomUi: l == null
             ? null
             : (title, names) => cardCustomUiOf(ws, l.id, title, names),
+        pickingTarget:
+            l?.kind == LayerKind.camera && ws.viewOf('stage.pickTarget', false),
+        onPickTarget: l?.kind != LayerKind.camera
+            ? null
+            : () => ws.setView(
+                'stage.pickTarget',
+                !ws.viewOf('stage.pickTarget', false),
+              ),
+        onReleaseTarget: l?.kind != LayerKind.camera
+            ? null
+            : () => cameraReleaseTarget(ws, l!.id),
       ),
       snapshot: InspectorSnapshot(
         numbers: WorkspaceController.timed(

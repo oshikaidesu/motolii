@@ -48,6 +48,9 @@ class CardActions {
     this.propScale,
     this.layerChoices,
     this.cardCustomUi,
+    this.pickingTarget = false,
+    this.onPickTarget,
+    this.onReleaseTarget,
   });
 
   /// Moves a card that can move (see [InspectedLayer.movable]) by that many places in its stack.
@@ -114,4 +117,13 @@ class CardActions {
 
   /// Custom QuickJS Inspector card UI for an effect (sidecar `.ui.js` or co-located `renderCard`), or null.
   final CardCustomUi? Function(String title, List<String> names)? cardCustomUi;
+
+  /// True while the Stage is armed to pick a Z-target layer on the next click.
+  final bool pickingTarget;
+
+  /// Toggles Stage Z-target pick mode for the inspected camera.
+  final VoidCallback? onPickTarget;
+
+  /// Releases the inspected camera's Z-target without jumping its world framing.
+  final VoidCallback? onReleaseTarget;
 }
