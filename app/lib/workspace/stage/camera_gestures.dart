@@ -327,7 +327,11 @@ class CameraGestures extends ChangeNotifier {
       final r = _rollFrom!;
       final now = local - r.middle;
       final deltaDeg = (math.atan2(now.dy, now.dx) - r.angle) * 180 / math.pi;
-      stageUpdateDrag(ws, 'rotate', r.rotate - deltaDeg);
+      var next = r.rotate - deltaDeg;
+      if (HardwareKeyboard.instance.isShiftPressed) {
+        next = (next / 15.0).round() * 15.0;
+      }
+      stageUpdateDrag(ws, 'rotate', next);
       _drag.held = (from: h.from, moved: true, by: h.by);
       return true;
     }

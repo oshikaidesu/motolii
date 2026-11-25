@@ -186,10 +186,20 @@ class OptionsStrip extends StatelessWidget {
       ),
       if (!ws.freeEye) _seg(c, 'cam.drag', const ['Pan', 'Orbit']),
       if (ws.freeEye) ...[
-        Chip(
-          key: const ValueKey('ws-camera-front-view'),
-          label: 'Front',
-          onTap: () => ws.setView('stage.eye', const [0.0, 0.0, 2.0]),
+        Forms.worn.segment(
+          c,
+          ChoiceSpec(
+            labels: const ['Front', '3D', 'Top'],
+            selected: _editViewPreset(ws.eye),
+            onSelect: (i) => ws.setView(
+              'stage.eye',
+              const [
+                [0.0, 0.0, 2.0],
+                [28.0, -18.0, 2.2],
+                [0.0, -85.0, 2.5],
+              ][i],
+            ),
+          ),
         ),
         Chip(
           key: const ValueKey('ws-camera-align-chip'),
@@ -206,6 +216,14 @@ class OptionsStrip extends StatelessWidget {
           onTap: () => cameraReleaseTarget(ws, cam),
         ),
     ];
+  }
+
+  static int _editViewPreset(List<double> eye) {
+    if (eye.length < 2) return 0;
+    if (eye[0].abs() < 1 && eye[1].abs() < 1) return 0;
+    if (eye[0].abs() < 1 && (eye[1] + 85).abs() < 5) return 2;
+    if ((eye[0] - 28).abs() < 5 && (eye[1] + 18).abs() < 5) return 1;
+    return -1;
   }
 
   bool get _cameraActive =>
