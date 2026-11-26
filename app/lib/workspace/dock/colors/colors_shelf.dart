@@ -262,6 +262,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
                       onDrag: (down) => down
                           ? commands.beginUndoStep()
                           : commands.endUndoStep(),
+                      onCancel: commands.cancelUndoStep,
                     ),
                     SizedBox(height: Shape.s(6)),
                     Wrap(

@@ -54,6 +54,7 @@ class GradientStops extends StatefulWidget {
     this.onPick, {
     super.key,
     this.onDrag,
+    this.onCancel,
   });
 
   /// What the shelf keeps between builds: the stop the picker edits is the one marked.
@@ -70,6 +71,9 @@ class GradientStops extends StatefulWidget {
 
   /// Called with true when a drag starts and false when it ends, so the caller can make it one undo step.
   final ValueChanged<bool>? onDrag;
+
+  /// Called when a drag is cancelled (Escape or pointer cancel).
+  final VoidCallback? onCancel;
   @override
   State<GradientStops> createState() => _GradientStopsState();
 }
@@ -101,8 +105,12 @@ class _GradientStopsState extends State<GradientStops> {
       _held = null;
       _before = null;
     });
-    if (before != null) widget.onChanged(before);
-    widget.onDrag?.call(false);
+    if (widget.onCancel != null) {
+      widget.onCancel!();
+    } else {
+      if (before != null) widget.onChanged(before);
+      widget.onDrag?.call(false);
+    }
   }
 
   @override

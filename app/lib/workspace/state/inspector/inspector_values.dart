@@ -12,8 +12,6 @@ import 'package:motolii/workspace/state/document/document_reads.dart'
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-int? _dragged;
-
 /// The time of the frame on the canvas (available without waiting for the playhead to sync).
 double drawnTime(WorkspaceController ws) =>
     documentNow(ws) ?? ws.frame / WorkspaceController.fps;
@@ -87,7 +85,6 @@ Map<String, double> layerPlacement(WorkspaceController ws, int id) {
 /// All card values for the selected layer, in the inspector's ids.
 Map<String, double> layerTransform(WorkspaceController ws, int? id) {
   if (ws.inside case final m?) {
-    final t = id;
     if (id == null) {
       // No selection → stage values (layer 0).
       final at = drawnTime(ws);
@@ -96,8 +93,7 @@ Map<String, double> layerTransform(WorkspaceController ws, int? id) {
           for (final n in names) 'v_$n': _onCard(ws, 0, n, at),
       };
     }
-    if (t == null) return const {};
-    final at = drawnTime(ws);
+    final t = id, at = drawnTime(ws);
     // Adding 0 turns -0.0 into 0.0.
     double r1(double x) => (x * 10).roundToDouble() / 10 + 0;
     return {
@@ -168,25 +164,28 @@ void writeNumbers(
     }
     if (changed.isEmpty) return;
   }
-  final now = ws.frame / WorkspaceController.fps, dragged = _dragged == t;
+  final now = ws.frame / WorkspaceController.fps,
+      dragged = ws.live.carriedLayer == t;
   if (!dragged) {
-    // The drag starts once. Later steps only update it.
-    m.take(t);
-    _found.clear();
+    // The drag starts once through LiveEdit so Esc/cancel/project-switch all share one owner.
+    if (ws.live.isCarry) ws.live.letGo(keep: true);
+    if (ws.live.isOpen) ws.live.done();
+    ws.live.hold(t, scrub: live);
+  } else {
+    ws.live.scrubbing.value = live;
   }
-  _dragged = live ? t : null;
   String? why;
   final carried = <String, double>{};
   for (final e in changed.entries) {
     final to = _asDocument(ws, t, e.key, e.value);
     if (to != null) {
-      _found[to.$1] ??= m.value(t, to.$1, now) ?? to.$2;
+      ws.live.carryStart[to.$1] ??= m.value(t, to.$1, now) ?? to.$2;
       carried[to.$1] = to.$2;
       if (live) {
-        if (!m.dragUpdate(to.$1, to.$2)) why ??= m.error;
+        if (!ws.live.update(to.$1, to.$2)) why ??= m.error;
       } else {
         // Keep settled commits on the FIFO later queue so drag_start / drag_update / drag_end stay ordered.
-        m.later('drag_update', name: to.$1, number: to.$2);
+        ws.live.updateLater(to.$1, to.$2);
       }
     } else {
       // A property the document has no value for reports that, instead of silently keeping the number.
@@ -199,8 +198,17 @@ void writeNumbers(
     if (why != null) tellRefusal(ws, why);
   } else {
     final also = _withIt(ws, t);
-    if (also.isNotEmpty) m.later('together', number: 1);
-    var kept = m.later('drag_end', number: 1);
+    final starts = Map.of(ws.live.carryStart);
+    if (also.isEmpty) {
+      ws.live.letGo(
+        keep: true,
+        then: (done, no) => tellRefusal(ws, why ?? (done ? null : no)),
+      );
+      return;
+    }
+    ws.live.releaseLocal();
+    m.later('together', number: 1);
+    m.later('drag_end', number: 1);
     for (final o in also) {
       // Multi-select: a dragged number moves by the same delta, a typed number sets the absolute value.
       m.take(o);
@@ -209,28 +217,17 @@ void writeNumbers(
           'drag_update',
           name: e.key,
           number: dragged
-              ? (m.value(o, e.key, now) ?? e.value) + e.value - _found[e.key]!
+              ? (m.value(o, e.key, now) ?? e.value) + e.value - starts[e.key]!
               : e.value,
         );
       }
       m.later('drag_end', number: 1);
     }
-    if (also.isNotEmpty) kept = m.later('together');
-    _found.clear();
+    final kept = m.later('together');
     // Released: fire-and-forget.
     ws.after(kept, (done, no) => tellRefusal(ws, why ?? (done ? null : no)));
   }
 }
-
-/// Clears local drag-tracking state after a cancelled drag (Esc) so the next edit always calls `m.take`.
-void resetInspectorDrag() {
-  _dragged = null;
-  _draggedWordLayer = null;
-  _found.clear();
-}
-
-/// Values at drag start, for computing deltas.
-final _found = <String, double>{};
 
 /// The other layers in the multi-selection besides [t].
 List<int> _withIt(WorkspaceController ws, int t) => ws.many.contains(t)
@@ -240,8 +237,6 @@ List<int> _withIt(WorkspaceController ws, int t) => ws.many.contains(t)
       ]
     : const [];
 
-int? _draggedWordLayer;
-
 /// Writes words to the document. While [live], held in engine memory (zero SQLite writes);
 /// on release, committed as one undo step via drag_end.
 bool writeWords(
@@ -250,30 +245,32 @@ bool writeWords(
   Map<String, String> changed, {
   bool live = false,
 }) {
-  final m = ws.inside, t = id;
-  if (m == null || t == null) return false;
-  ws.live.scrubbing.value = live;
-  final wasDragging = _draggedWordLayer == t;
+  final m = ws.inside;
+  if (m == null) return false;
+  final t = id ?? 0;
+  final wasDragging = ws.live.carriedLayer == t;
   if (live) {
-    if (!wasDragging) m.take(t);
-    _draggedWordLayer = t;
+    if (!wasDragging) {
+      if (ws.live.isCarry) ws.live.letGo(keep: true);
+      if (ws.live.isOpen) ws.live.done();
+      ws.live.hold(t, scrub: true);
+    }
     for (final e in changed.entries) {
       if (e.key.startsWith('v_')) {
-        m.dragUpdateWord(e.key.substring(2), e.value);
+        ws.live.updateWord(e.key.substring(2), e.value);
       }
     }
     return true;
   }
   if (wasDragging) {
-    _draggedWordLayer = null;
     for (final e in changed.entries) {
       if (e.key.startsWith('v_')) {
-        m.dragUpdateWord(e.key.substring(2), e.value);
+        ws.live.updateWord(e.key.substring(2), e.value);
       }
     }
-    ws.after(
-      m.later('drag_end', number: 1),
-      (done, why) => tellRefusal(ws, done ? null : why),
+    ws.live.letGo(
+      keep: true,
+      then: (done, why) => tellRefusal(ws, done ? null : why),
     );
     return true;
   }

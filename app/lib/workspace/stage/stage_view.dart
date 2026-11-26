@@ -198,6 +198,7 @@ class _StageViewState extends State<StageView>
       if (_draw.drawFrom != null ||
           _draw.brush != null ||
           _draw.lasso != null ||
+          _drag.isPullingGuide ||
           _drag.held != null) {
         pointer.cancel();
         return true;

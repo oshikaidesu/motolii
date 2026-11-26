@@ -8,8 +8,6 @@ import 'package:motolii/inspector/inspector_state.dart'
     show KeyframeState, propOf;
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
-import 'package:motolii/workspace/state/inspector/inspector_values.dart'
-    show resetInspectorDrag;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// The titles of the effect cards of layer [t], in effect order.
@@ -153,9 +151,10 @@ void pasteCardValues(WorkspaceController ws, int t, String file) {
 
 /// Puts down a value the user has dragged, unchanged, without waiting for the engine.
 void putDownValue(WorkspaceController ws) {
-  resetInspectorDrag();
-  ws.live.scrubbing.value = false;
-  ws.after(ws.inside!.later('drag_end'));
+  if (!ws.live.cancel()) {
+    ws.live.scrubbing.value = false;
+    ws.after(ws.inside!.later('drag_end'));
+  }
 }
 
 /// Applies a keyframe mark chosen in the inspector: a keyframe at the playhead, that keyframe removed, or no keyframes at all.

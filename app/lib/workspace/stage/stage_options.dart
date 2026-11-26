@@ -258,12 +258,7 @@ class OptionsStrip extends StatelessWidget {
             // Aligns the selected text's lines and anchor in one undo step, respecting Animate all via doc_put.
             final t = ws.selected;
             if (t == null || !stageConnected(ws)) return;
-            if (ws.live.isCarry) ws.live.letGo(keep: true);
-            if (ws.live.isOpen) ws.live.done();
-            ws.live.hold(t);
-            ws.live.update('align', i / 2);
-            ws.live.update('anchor_x', i - 1.0);
-            ws.live.letGo(keep: true);
+            ws.live.put(t, {'align': i / 2, 'anchor_x': i - 1.0});
           },
         ),
       ),

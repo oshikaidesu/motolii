@@ -56,15 +56,7 @@ void _putCameraValues(
   WorkspaceController ws,
   int cam,
   Map<String, double> values,
-) {
-  if (ws.live.isCarry) ws.live.letGo(keep: true);
-  if (ws.live.isOpen) ws.live.done();
-  ws.live.hold(cam);
-  for (final MapEntry(:key, :value) in values.entries) {
-    ws.live.update(key, value);
-  }
-  ws.live.letGo(keep: true);
-}
+) => ws.live.put(cam, values);
 
 /// Locks camera [cam] onto [targetId] (Z-target), resetting frame offset so the subject sits centered.
 /// Keys `target` and offsets at the playhead when animating or already keyed, enabling smooth A->B transitions.
@@ -324,6 +316,7 @@ class CameraGestures extends ChangeNotifier {
       }
       stageUpdateDrag(ws, 'rotate', next);
       _drag.held = (from: h.from, moved: true, by: h.by);
+      notifyListeners();
       return true;
     }
     if (h.by == 'gizmo frame' && _frameFrom != null) {
@@ -335,6 +328,7 @@ class CameraGestures extends ChangeNotifier {
       );
       stageUpdateDrag(ws, 'distance', next);
       _drag.held = (from: h.from, moved: true, by: h.by);
+      notifyListeners();
       return true;
     }
     if (h.by == 'orbit' && _orbitFrom != null) {

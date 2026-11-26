@@ -20,7 +20,11 @@ class LiveEdit {
   final WorkspaceController ws;
 
   bool _open = false, _going = false, _carry = false, _keysOnly = false;
+  int? _carriedLayer;
   LiveWrites? _waiting;
+
+  /// Starting values recorded at the beginning of a carry drag (for multi-select deltas).
+  final carryStart = <String, double>{};
 
   /// True while a live-writes scrub (inspector slider, dial, colour, ease) is
   /// active, so the stage hides gizmos and selection chrome to keep the picture clear.
@@ -31,6 +35,9 @@ class LiveEdit {
 
   /// Whether the open gesture is an in-memory carry drag.
   bool get isCarry => _carry;
+
+  /// The layer currently held by a carry drag, or null when no carry is active.
+  int? get carriedLayer => _carry ? _carriedLayer : null;
 
   // ---- carry ------------------------------------------------
 
@@ -43,6 +50,8 @@ class LiveEdit {
     ws.inside!.take(layer);
     _open = true;
     _carry = true;
+    _carriedLayer = layer;
+    carryStart.clear();
     if (scrub) scrubbing.value = true;
   }
 
@@ -54,12 +63,21 @@ class LiveEdit {
     ws.inside!.takeBars(layers);
     _open = true;
     _carry = true;
+    _carriedLayer = null;
+    carryStart.clear();
   }
 
   /// Sends a numeric value into the carry drag. [name] is the property name and [a] is its new value.
-  void update(String name, double a, [double b = 0]) {
+  /// Returns false when the engine refused the value (see [Motolii.error]).
+  bool update(String name, double a, [double b = 0]) {
     assert(_carry, 'update is for carry gestures');
-    ws.inside?.dragUpdate(name, a, b);
+    return ws.inside?.dragUpdate(name, a, b) ?? false;
+  }
+
+  /// Queues a numeric carry update in FIFO order on the engine's `later` queue (for settled commits).
+  void updateLater(String name, double a) {
+    assert(_carry, 'updateLater is for carry gestures');
+    ws.inside?.later('drag_update', name: name, number: a);
   }
 
   /// Sends a word/color value into the carry drag (held in memory; zero SQLite writes until [letGo]).
@@ -73,9 +91,32 @@ class LiveEdit {
     if (!_carry) return;
     _open = false;
     _carry = false;
+    _carriedLayer = null;
+    carryStart.clear();
     scrubbing.value = false;
     final m = ws.inside;
     if (m != null) ws.after(m.later('drag_end', number: keep ? 1 : 0), then);
+  }
+
+  /// Closes any open carry state locally without sending `drag_end` (when the caller queues `drag_end` inside a group).
+  void releaseLocal() {
+    _open = false;
+    _carry = false;
+    _carriedLayer = null;
+    carryStart.clear();
+    scrubbing.value = false;
+  }
+
+  /// One-shot write of numeric [values] on [layer] as a single undo step via carry.
+  void put(int layer, Map<String, double> values) {
+    if (values.isEmpty || ws.inside == null) return;
+    if (_carry) letGo(keep: true);
+    if (_open) done();
+    hold(layer);
+    for (final MapEntry(:key, :value) in values.entries) {
+      updateLater(key, value);
+    }
+    letGo(keep: true);
   }
 
   // ---- live writes ------------------------------------------
@@ -138,8 +179,10 @@ class LiveEdit {
     _open = false;
     _going = false;
     _carry = false;
+    _carriedLayer = null;
     _keysOnly = false;
     _waiting = null;
+    carryStart.clear();
     scrubbing.value = false;
   }
 
@@ -151,7 +194,9 @@ class LiveEdit {
     if (_carry) {
       _open = false;
       _carry = false;
+      _carriedLayer = null;
       _going = false;
+      carryStart.clear();
       scrubbing.value = false;
       ws.after(m.later('drag_end', number: 0));
       return true;

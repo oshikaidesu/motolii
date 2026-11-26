@@ -210,6 +210,12 @@ class ColorCommands {
   /// Starts a live-drag. Colours until [endUndoStep] are one undo step.
   void beginUndoStep() => _dragged = true;
 
+  /// Cancels an active live-drag, reverting to pre-drag state.
+  void cancelUndoStep() {
+    _dragged = false;
+    c.ws.live.cancel();
+  }
+
   /// Ends the live-drag (commits carry or live-writes as one undo step).
   void endUndoStep() {
     _dragged = false;
