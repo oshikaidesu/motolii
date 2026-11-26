@@ -91,7 +91,6 @@ const defaultKeys = <(String, String)>[
   ('end', 'frame.last'),
   // The canvas tools, with the letters stage.dart lists
   ('v', 'tool.select'),
-  ('m', 'tool.move'),
   ('r', 'tool.rectangle'),
   ('e', 'tool.ellipse'),
   ('p', 'tool.pen'),

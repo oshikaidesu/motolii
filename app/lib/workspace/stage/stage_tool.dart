@@ -6,7 +6,6 @@ import 'package:motolii/widgets/glyphs.dart';
 /// The tools of the stage's tool column, in order: each one's glyph, its name and the letter that selects it.
 const stageTools = [
   (Glyphs.select, 'Select', 'V'),
-  (Glyphs.move, 'Move', 'M'),
   (Glyphs.rect, 'Rectangle', 'R'),
   (Glyphs.ellipse, 'Ellipse', 'E'),
   (Glyphs.pen, 'Pen', 'P'),
@@ -23,7 +22,6 @@ class StageTool {
   /// A tool that creates [make], or selects and moves layers when [make] is null.
   const StageTool({
     this.make,
-    this.axis = 0,
     this.fromCentre = false,
     this.snap = false,
     this.pivots = false,
@@ -38,9 +36,6 @@ class StageTool {
   /// What the selected tool creates when dragged across the stage (rect, circle, line, text, brush).
   /// Null means the user is selecting and moving layers instead.
   final String? make;
-
-  /// The Move tool's constraint: 0 free, 1 along x only, 2 along y only.
-  final int axis;
 
   /// Whether an ellipse is drawn out from its centre.
   final bool fromCentre;

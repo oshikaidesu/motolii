@@ -53,6 +53,8 @@ class StageView extends StatefulWidget {
     required this.grid,
     required this.safe,
     this.alpha = false,
+    this.rulers = false,
+    this.navigator = false,
     required this.cursor,
     this.onPoke,
     this.texture,
@@ -72,7 +74,7 @@ class StageView extends StatefulWidget {
   final int? selected;
   final int zoom;
   final int zoomReset;
-  final bool grid, safe, alpha;
+  final bool grid, safe, alpha, rulers, navigator;
 
   /// The pointer in composition px while it is over the viewport; the HUD and the rulers read it.
   final ValueNotifier<Offset?> cursor;
@@ -282,6 +284,8 @@ class _StageViewState extends State<StageView>
     _lastTick = Duration.zero;
   }
 
+  double get _ruler => widget.rulers ? StageTokens.ruler : 0;
+
   void _applyZoom(StageViewport v, double nextScale, Offset anchor) {
     final clamped = nextScale.clamp(.05, 16.0);
     final nextPan = v.zoomPan(anchor, clamped);
@@ -291,7 +295,7 @@ class _StageViewState extends State<StageView>
       zoom: widget.zoom,
       customScale: clamped,
       pan: nextPan,
-      ruler: StageTokens.ruler,
+      ruler: _ruler,
       margin: StageTokens.fitMargin,
     );
     setState(() {
@@ -345,7 +349,7 @@ class _StageViewState extends State<StageView>
     zoom: widget.zoom,
     customScale: _customScale,
     pan: _pan,
-    ruler: StageTokens.ruler,
+    ruler: _ruler,
     margin: StageTokens.fitMargin,
   );
 
@@ -704,11 +708,12 @@ class _StageViewState extends State<StageView>
                               ),
                             ),
                           ),
-                        IgnorePointer(
-                          child: CustomPaint(
-                            painter: RulerPainter(v, widget.cursor, scene),
+                        if (widget.rulers)
+                          IgnorePointer(
+                            child: CustomPaint(
+                              painter: RulerPainter(v, widget.cursor, scene),
+                            ),
                           ),
-                        ),
                         PickMarks(scene: scene, v: v, lasso: _draw.lasso),
                         // The brush path so far, drawn thin; once released the stroke belongs to the engine.
                         if (_draw.brush case final way?)
@@ -716,11 +721,12 @@ class _StageViewState extends State<StageView>
                             child: CustomPaint(painter: BrushWay(way)),
                           ),
                         Positioned(
-                          left: StageTokens.ruler + StageTokens.pad,
+                          left: _ruler + StageTokens.pad,
                           bottom: StageTokens.pad,
                           child: Hud(scale: v.scale, cursor: widget.cursor),
                         ),
-                        if ((_customScale != null || widget.zoom != 0) &&
+                        if (widget.navigator &&
+                            (_customScale != null || widget.zoom != 0) &&
                             box.maxWidth > 360 &&
                             box.maxHeight > 220)
                           Positioned(

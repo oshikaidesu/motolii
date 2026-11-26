@@ -226,8 +226,10 @@ class OptionsStrip extends StatelessWidget {
     return -1;
   }
 
+  int get _tool => tool.clamp(0, stageTools.length - 1);
+
   bool get _cameraActive =>
-      tool == 7 || (tool == 0 && layer?.kind == LayerKind.camera);
+      _tool == 6 || (_tool == 0 && layer?.kind == LayerKind.camera);
 
   List<Widget> _items(BuildContext c) =>
       _cameraActive ? _cameraStrip(c, ws) : _joined(c, ws, paintOf(ws));
@@ -246,35 +248,31 @@ class OptionsStrip extends StatelessWidget {
       int align,
     })
     p,
-  ) => switch (tool) {
+  ) => switch (_tool) {
     0 => [
       _seg(c, 'sel.level', const ['Layer', 'Group']),
       _flag('sel.snap', 'Snap (⌘)', initial: false),
       _flag('sel.pivot', 'Pivots'),
     ],
     1 => [
-      _seg(c, 'move.axis', const ['Free', 'X', 'Y']),
-      _flag('move.snap', 'Snap (⌘)', initial: false),
-    ],
-    2 => [
       _Field('Fill', swatch: p.fill ?? WindowTokens.body),
       _Field('Stroke', value: p.width),
       _Field('Radius', value: p.round),
       _seg(c, 'rect.mode', const ['Shape', 'Mask']),
     ],
-    3 => [
+    2 => [
       _Field('Fill', swatch: p.fill ?? WindowTokens.body),
       _Field('Stroke', value: p.width),
       _seg(c, 'ell.from', const ['Corner', 'Centre']),
     ],
-    4 => [
+    3 => [
       _seg(c, 'pen.mode', const ['Path', 'Mask']),
       const _Field('Smooth', value: ''),
       _seg(c, 'draw.smooth', strokeSmoothLabels, initial: 2),
     ],
     // Camera mode strip: direct controls only (view, orbit/pan, match view, flat reset, target).
-    7 => _cameraStrip(c, ws),
-    6 => [
+    6 => _cameraStrip(c, ws),
+    5 => [
       _Field('Fill', swatch: p.fill ?? WindowTokens.body),
       _seg(c, 'brush.kind', const ['Brush', 'Pen', 'Fill', 'Eraser']),
       _seg(c, 'brush.size', const ['Thin', 'Medium', 'Thick'], initial: 1),
@@ -320,7 +318,7 @@ class OptionsStrip extends StatelessWidget {
           SizedBox(
             width: Shape.z(62),
             child: Text(
-              _cameraActive ? 'CAMERA' : stageTools[tool].$2.toUpperCase(),
+              _cameraActive ? 'CAMERA' : stageTools[_tool].$2.toUpperCase(),
               style: TextStyles.micro(Grey.g56).bold.copyWith(letterSpacing: 1),
             ),
           ),

@@ -1,16 +1,19 @@
 // The Stage panel: header with view controls, the tool column, the viewport (stage_view.dart) and the tool options strip.
 // The image is the work (state/art_scene.dart). The chrome around it stays grey, with the accent only on what is switched on.
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart'
+    show OverlayAlignment, OverlayPositionConfig, OverlaySide;
 
 import 'package:motolii/workspace/commands/command_keys.dart' show keysOf;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/context_menu.dart'
+    show ContextMenuItem, MenuHost;
 import 'package:motolii/widgets/controls.dart' show Pressable, IconPress;
-import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/glyphs.dart';
 import 'package:motolii/widgets/panel_header.dart';
 import 'package:motolii/workspace/stage/camera_gestures.dart'
-    show cameraAlignToView, ensureCameraLayer;
+    show ensureCameraLayer;
 import 'package:motolii/workspace/stage/selection_handles.dart';
 import 'package:motolii/workspace/stage/stage_options.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';
@@ -38,7 +41,7 @@ class StagePane extends StatelessWidget {
 Map<String, VoidCallback> stageToolCommands(WorkspaceController ws) => {
   for (final (i, t) in stageTools.indexed)
     'tool.${t.$2.toLowerCase()}': () {
-      if (i == 7) ensureCameraLayer(ws);
+      if (t.$2 == 'Camera') ensureCameraLayer(ws);
       ws.setView('stage.tool', i);
     },
 };
@@ -52,9 +55,9 @@ class _Stage extends StatefulWidget {
 class _StageState extends State<_Stage> {
   // The stage's look is kept in the app's view state, so any panel can read it and a reopened app shows the same.
   WorkspaceController get _ws => WorkspaceScope.read(context);
-  int get _zoom => _ws.viewOf('stage.zoom', 0);
+  int get _zoom => _ws.viewOf('stage.zoom', 0).clamp(0, stageZooms.length - 1);
   set _zoom(int v) => _ws.setView('stage.zoom', v);
-  int get _tool => _ws.viewOf('stage.tool', 0);
+  int get _tool => _ws.viewOf('stage.tool', 0).clamp(0, stageTools.length - 1);
   set _tool(int v) => _ws.setView('stage.tool', v);
   bool get _safe => _ws.viewOf('stage.safe', true);
   set _safe(bool v) => _ws.setView('stage.safe', v);
@@ -62,6 +65,10 @@ class _StageState extends State<_Stage> {
   set _grid(bool v) => _ws.setView('stage.grid', v);
   bool get _alpha => _ws.viewOf('stage.alpha', false);
   set _alpha(bool v) => _ws.setView('stage.alpha', v);
+  bool get _rulers => _ws.viewOf('stage.rulers', false);
+  set _rulers(bool v) => _ws.setView('stage.rulers', v);
+  bool get _navigator => _ws.viewOf('stage.navigator', false);
+  set _navigator(bool v) => _ws.setView('stage.navigator', v);
   final _eyeTold = ViewCameraLink();
   final _alphaTold = StageAlphaLink();
 
@@ -155,81 +162,75 @@ class _StageState extends State<_Stage> {
                     ),
                     SizedBox(width: Shape.s(6)),
                   ],
-                  Forms.worn.segment(
-                    context,
-                    ChoiceSpec(
-                      labels: const ['Select', 'Camera'],
-                      selected: _tool == 7 ? 1 : 0,
-                      onSelect: (i) {
-                        if (i == 1) ensureCameraLayer(ws);
-                        setState(() => _tool = i == 1 ? 7 : 0);
-                      },
-                    ),
-                  ),
-                  SizedBox(width: Shape.s(6)),
-                  Forms.worn.segment(
-                    context,
-                    ChoiceSpec(
-                      labels: stageZooms,
-                      selected: _zoom,
-                      onSelect: (i) => setState(() {
-                        _zoom = i;
-                        _zoomReset++;
-                      }),
-                    ),
-                  ),
-                  SizedBox(width: Shape.s(6)),
-                  Toggle(
-                    label: 'Safe',
-                    icon: StageIcon.safe,
-                    on: _safe,
-                    onTap: () => setState(() => _safe = !_safe),
-                  ),
-                  SizedBox(width: WindowTokens.gap),
-                  Toggle(
-                    label: 'Grid',
-                    icon: StageIcon.grid,
-                    on: _grid,
-                    onTap: () => setState(() => _grid = !_grid),
-                  ),
-                  SizedBox(width: WindowTokens.gap),
-                  Toggle(
-                    key: const ValueKey('ws-stage-alpha'),
-                    label: 'Alpha',
-                    icon: StageIcon.alpha,
-                    on: _alpha,
-                    onTap: () => setState(() => _alpha = !_alpha),
-                  ),
-                  if (ws.hasCamera) ...[
-                    SizedBox(width: WindowTokens.gap),
-                    Toggle(
-                      key: const ValueKey('ws-stage-overview'),
-                      label: 'Edit View',
-                      icon: StageIcon.overview,
-                      on: ws.freeEye,
-                      onTap: () => ws.setOverview(!ws.freeEye),
-                    ),
-                    if (ws.freeEye) ...[
-                      SizedBox(width: WindowTokens.gap),
-                      Toggle(
-                        key: const ValueKey('ws-stage-align-camera'),
-                        label: 'Match View',
-                        icon: StageIcon.align,
-                        on: false,
-                        onTap: () {
-                          final cam = stageCameraLayer(ws, ws.selected);
-                          if (cam != null) cameraAlignToView(ws, cam);
-                        },
-                      ),
+                  _HeaderMenu(
+                    buttonKey: const ValueKey('ws-stage-zoom'),
+                    label: stageZooms[_zoom],
+                    width: Shape.z(112),
+                    items: [
+                      for (final (i, label) in stageZooms.indexed)
+                        ContextMenuItem(
+                          label,
+                          () => setState(() {
+                            _zoom = i;
+                            _zoomReset++;
+                          }),
+                          id: 'ws-stage-zoom-$i',
+                          keys: _zoom == i ? '✓' : '',
+                        ),
                     ],
-                  ],
-                  SizedBox(width: Shape.s(6)),
-                  Toggle(
-                    key: const ValueKey('ws-snapshot-take'),
-                    label: 'Snapshot',
-                    icon: StageIcon.snap,
-                    on: false,
-                    onTap: _take,
+                  ),
+                  SizedBox(width: WindowTokens.gap),
+                  _HeaderMenu(
+                    buttonKey: const ValueKey('ws-stage-view'),
+                    label: 'View',
+                    active: _grid || _alpha || _rulers || _navigator,
+                    width: Shape.z(164),
+                    items: [
+                      ContextMenuItem(
+                        'Safe Area',
+                        () => setState(() => _safe = !_safe),
+                        id: 'ws-stage-safe',
+                        keys: _safe ? '✓' : '',
+                      ),
+                      ContextMenuItem(
+                        'Grid',
+                        () => setState(() => _grid = !_grid),
+                        id: 'ws-stage-grid',
+                        keys: _grid ? '✓' : '',
+                      ),
+                      ContextMenuItem(
+                        'Alpha',
+                        () => setState(() => _alpha = !_alpha),
+                        id: 'ws-stage-alpha',
+                        keys: _alpha ? '✓' : '',
+                      ),
+                      ContextMenuItem(
+                        'Rulers',
+                        () => setState(() => _rulers = !_rulers),
+                        id: 'ws-stage-rulers',
+                        keys: _rulers ? '✓' : '',
+                      ),
+                      ContextMenuItem(
+                        'Navigator',
+                        () => setState(() => _navigator = !_navigator),
+                        id: 'ws-stage-navigator',
+                        keys: _navigator ? '✓' : '',
+                      ),
+                      const ContextMenuItem.rule(),
+                      ContextMenuItem(
+                        'Take Snapshot',
+                        _take,
+                        id: 'ws-snapshot-take',
+                      ),
+                      if (_shot != null)
+                        ContextMenuItem('Clear Snapshot', () {
+                          _forget();
+                          setState(() {
+                            _shot = null;
+                            _showing = false;
+                          });
+                        }, id: 'ws-snapshot-clear'),
+                    ],
                   ),
                   if (_shot != null) ...[
                     SizedBox(width: WindowTokens.gap),
@@ -257,7 +258,7 @@ class _StageState extends State<_Stage> {
                       active: _tool,
                       onChanged: (i) {
                         setState(() => _tool = i);
-                        if (i == 7) ensureCameraLayer(ws);
+                        if (stageTools[i].$2 == 'Camera') ensureCameraLayer(ws);
                       },
                       onTwice: (kind) => _whole(ws, kind),
                     ),
@@ -278,13 +279,14 @@ class _StageState extends State<_Stage> {
                                 grid: _grid,
                                 safe: _safe,
                                 alpha: _alpha,
+                                rulers: _rulers,
+                                navigator: _navigator,
                                 cursor: _cursor,
                                 onPoke: _focus.requestFocus,
                                 texture: ws.stageTexture,
                                 snapshot: _showing ? _shot : null,
                                 tool: StageTool(
                                   make: const [
-                                    null,
                                     null,
                                     'rect',
                                     'circle',
@@ -306,28 +308,21 @@ class _StageState extends State<_Stage> {
                                   ][_opts['brush.kind'] ?? 0],
                                   smooth: _opts['draw.smooth'] ?? 2,
                                   cameraDrag: _opts['cam.drag'] ?? 0,
-                                  axis: _tool == 1
-                                      ? _opts['move.axis'] ?? 0
-                                      : 0,
                                   fromCentre: (_opts['ell.from'] ?? 0) == 1,
                                   snap:
-                                      _tool < 2 &&
-                                      (_opts[_tool == 0
-                                                  ? 'sel.snap'
-                                                  : 'move.snap'] ??
-                                              0) ==
-                                          1,
+                                      _tool == 0 &&
+                                      (_opts['sel.snap'] ?? 0) == 1,
                                   pivots: (_opts['sel.pivot'] ?? 0) == 1,
                                   group:
                                       _tool == 0 &&
                                       (_opts['sel.level'] ?? 0) == 1,
                                   mask:
-                                      (_opts[_tool == 2
+                                      (_opts[_tool == 1
                                                   ? 'rect.mode'
                                                   : 'pen.mode'] ??
                                               0) ==
                                           1 &&
-                                      (_tool == 2 || _tool == 4),
+                                      (_tool == 1 || _tool == 3),
                                 ),
                               );
                             },
@@ -383,9 +378,82 @@ void _whole(WorkspaceController ws, String kind) {
   ws.setView('stage.tool', 0);
 }
 
+// ---- header menu -------------------------------------------------------------------------------------------------------
+
+/// Compact dropdown chip in the Stage header, opening a [MenuHost] anchored below its right edge.
+class _HeaderMenu extends StatefulWidget {
+  const _HeaderMenu({
+    required this.buttonKey,
+    required this.label,
+    required this.items,
+    required this.width,
+    this.active = false,
+  });
+  final Key buttonKey;
+  final String label;
+  final List<ContextMenuItem> items;
+  final double width;
+  final bool active;
+  @override
+  State<_HeaderMenu> createState() => _HeaderMenuState();
+}
+
+class _HeaderMenuState extends State<_HeaderMenu> {
+  final _menu = MenuController();
+
+  @override
+  Widget build(BuildContext context) => MenuHost(
+    controller: _menu,
+    useRootOverlay: true,
+    items: widget.items,
+    width: widget.width,
+    positioning: const OverlayPositionConfig(
+      side: OverlaySide.bottom,
+      alignment: OverlayAlignment.end,
+    ),
+    child: Pressable(
+      key: widget.buttonKey,
+      cursor: SystemMouseCursors.click,
+      onTap: () => _menu.isOpen ? _menu.close() : _menu.open(),
+      builder: (_, hover) => Container(
+        height: Shape.z(22),
+        padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
+        decoration: BoxDecoration(
+          color: hover ? Grey.g20 : WindowTokens.well,
+          borderRadius: Shape.round(WindowTokens.radius),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.active) ...[
+              Container(
+                width: Shape.z(5),
+                height: Shape.z(5),
+                decoration: BoxDecoration(
+                  color: WindowTokens.accent,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              SizedBox(width: Shape.s(5)),
+            ],
+            Text(
+              widget.label,
+              style: TextStyles.label(
+                hover || widget.active ? Grey.g95 : Grey.g76,
+              ),
+            ),
+            SizedBox(width: Shape.s(4)),
+            Text('▾', style: TextStyles.micro(Grey.g56)),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 // ---- tool column -------------------------------------------------------------------------------------------------------
 
-/// The column of tool buttons, with the fill and stroke swatches at its foot.
+/// The column of tool buttons on the left edge of the stage.
 class _ToolColumn extends StatelessWidget {
   const _ToolColumn({
     required this.active,
@@ -402,7 +470,7 @@ class _ToolColumn extends StatelessWidget {
     final now = DateTime.now().millisecondsSinceEpoch,
         twice = _last.$1 == i && now - _last.$2 < 500;
     _last = (i, now);
-    if (twice && (i == 2 || i == 3)) return onTwice(i == 2 ? 'rect' : 'circle');
+    if (twice && (i == 1 || i == 2)) return onTwice(i == 1 ? 'rect' : 'circle');
     onChanged(i);
   }
 
@@ -423,14 +491,14 @@ class _ToolColumn extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               for (var i = 0; i < stageTools.length; i++) ...[
-                if (i == 2 || i == 4 || i == 7)
+                if (i == 1 || i == 3 || i == 6)
                   Container(
                     width: Shape.z(20),
                     height: 1,
                     margin: EdgeInsets.symmetric(vertical: Shape.s(5)),
                     color: WindowTokens.line,
                   ),
-                if (i != 0 && i != 2 && i != 4 && i != 7)
+                if (i != 0 && i != 1 && i != 3 && i != 6)
                   SizedBox(height: Shape.s(3)),
                 IconPress(
                   (ink) =>
@@ -448,88 +516,10 @@ class _ToolColumn extends StatelessWidget {
                   onTap: () => _press(i),
                 ),
               ],
-              Container(
-                width: Shape.z(20),
-                height: 1,
-                margin: EdgeInsets.symmetric(vertical: Shape.s(8)),
-                color: WindowTokens.line,
-              ),
-              const _Swatches(),
             ],
           ),
         ),
       ),
     ),
   );
-}
-
-/// Fill and stroke swatches of the drawing tools, fill above and stroke below.
-///
-/// Clicking one makes it the target of the Colors shelf: it is brought to the front, ringed, and the shelf opens.
-/// This follows the main and sub colour icons of CLIP STUDIO PAINT and the Fill and Stroke boxes of Illustrator.
-/// With no layer selected, the swatches show the fill and stroke the next drawn layer will get.
-class _Swatches extends StatelessWidget {
-  const _Swatches();
-  @override
-  Widget build(BuildContext context) {
-    final ws = WorkspaceScope.of(context, {
-          WorkspaceAspect.document,
-          WorkspaceAspect.picked,
-        }),
-        p = paintOf(ws);
-    final fill = p.fill ?? WindowTokens.body,
-        stroke = p.stroke ?? WindowTokens.line,
-        edgeOn = ws.aim == 'stroke';
-    Widget box(String aim, BoxDecoration look) => Pressable(
-      key: ValueKey('ws-ink-$aim'),
-      cursor: MouseCursor.defer,
-      onTap: () {
-        ws.aim = aim;
-        ws.route('Browser › Colors');
-      },
-      builder: (_, _) => Container(
-        width: Shape.z(16),
-        height: Shape.z(16),
-        foregroundDecoration: ws.aim == aim
-            ? BoxDecoration(
-                borderRadius: Shape.round(WindowTokens.chipRadius),
-                border: WindowTokens.chosen,
-              )
-            : null,
-        decoration: look,
-      ),
-    );
-    final edge = Positioned(
-      right: 0,
-      bottom: 0,
-      child: box(
-        'stroke',
-        BoxDecoration(
-          color: WindowTokens.body,
-          borderRadius: Shape.round(WindowTokens.chipRadius),
-          border: Border.all(color: stroke, width: 3),
-        ),
-      ),
-    );
-    final ink = Positioned(
-      left: 0,
-      top: 0,
-      child: box(
-        'fill',
-        BoxDecoration(
-          color: fill,
-          borderRadius: Shape.round(WindowTokens.chipRadius),
-          border: Border.all(color: WindowTokens.body),
-        ),
-      ),
-    );
-    return SizedBox(
-      width: Shape.z(26),
-      height: Shape.z(26),
-      child: Stack(
-        // The targeted swatch goes in front.
-        children: edgeOn ? [ink, edge] : [edge, ink],
-      ),
-    );
-  }
 }

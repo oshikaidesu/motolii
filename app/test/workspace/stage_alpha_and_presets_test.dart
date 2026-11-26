@@ -27,10 +27,10 @@ struct Params {
 ''';
 
 void main() {
-  testWidgets('Stage header Alpha toggle switches stage.alpha view flag', (
+  testWidgets('Stage View menu toggles alpha, rulers, navigator, and zoom', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.physicalSize = const Size(520, 480);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
@@ -49,16 +49,35 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(ws.viewOf('stage.alpha', false), isFalse);
-    final alphaToggle = find.byKey(const ValueKey('ws-stage-alpha'));
-    expect(alphaToggle, findsOneWidget);
+    expect(ws.viewOf('stage.rulers', false), isFalse);
+    expect(ws.viewOf('stage.navigator', false), isFalse);
 
-    await tester.tap(alphaToggle);
+    final viewMenu = find.byKey(const ValueKey('ws-stage-view'));
+    expect(viewMenu, findsOneWidget);
+
+    await tester.tap(viewMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ws-stage-alpha')));
     await tester.pumpAndSettle();
     expect(ws.viewOf('stage.alpha', false), isTrue);
 
-    await tester.tap(alphaToggle);
+    await tester.tap(viewMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ws-stage-alpha')));
     await tester.pumpAndSettle();
     expect(ws.viewOf('stage.alpha', false), isFalse);
+
+    await tester.tap(viewMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ws-stage-rulers')));
+    await tester.pumpAndSettle();
+    expect(ws.viewOf('stage.rulers', false), isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('ws-stage-zoom')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ws-stage-zoom-2')));
+    await tester.pumpAndSettle();
+    expect(ws.viewOf('stage.zoom', 0), 2);
   });
 
   testWidgets('Vism card saves, applies, and deletes user presets live', (

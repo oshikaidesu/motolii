@@ -9,7 +9,6 @@ import 'package:motolii/widgets/gestures.dart';
 import 'package:motolii/workspace/stage/draw_tools.dart' show snapAngle45;
 import 'package:motolii/workspace/stage/selection_handles.dart';
 import 'package:motolii/workspace/stage/stage_context.dart';
-import 'package:motolii/workspace/stage/stage_tokens.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/art_scene.dart';
 import 'package:motolii/workspace/state/stage/stage_service.dart';
@@ -114,7 +113,7 @@ class StageDrag extends ChangeNotifier {
 
   /// Snaps [by] to edges/centres and equal-spacing gaps when magnet is active
   /// (⌘+drag by default; ⌘ temporarily inverts when Snap option is toggled on).
-  Offset _snapped(Offset by, double s) {
+  Offset _snapped(Offset by, double s, {int axis = 0}) {
     final to = _snapTo;
     final keys = HardwareKeyboard.instance;
     final cmd = keys.isMetaPressed || keys.isControlPressed;
@@ -277,11 +276,11 @@ class StageDrag extends ChangeNotifier {
     }
 
     final moved = to.box.shift(by);
-    final (x, mx, gx) = _stage.tool.axis == 2
+    final (x, mx, gx) = axis == 2
         ? (by.dx, null, const <SnapGap>[])
         : snapAxis(horizontal: true, d: by.dx, moved: moved, lines: to.xs);
     final movedX = to.box.shift(Offset(x, by.dy));
-    final (y, my, gy) = _stage.tool.axis == 1
+    final (y, my, gy) = axis == 1
         ? (by.dy, null, const <SnapGap>[])
         : snapAxis(horizontal: false, d: by.dy, moved: movedX, lines: to.ys);
     _met = (mx, my);
@@ -294,8 +293,8 @@ class StageDrag extends ChangeNotifier {
     final ws = _stage.workspace;
     if (!stageConnected(ws)) return false;
     final at = v.toComposition(local), tol = 4 / v.scale;
-    if (local.dy < StageTokens.ruler || local.dx < StageTokens.ruler) {
-      _pulling = (axis: local.dy < StageTokens.ruler ? 'y' : 'x', was: null);
+    if (local.dy < v.area.top || local.dx < v.area.left) {
+      _pulling = (axis: local.dy < v.area.top ? 'y' : 'x', was: null);
       return true;
     }
     for (final (axis, g) in stageGuides(ws)) {
@@ -311,9 +310,7 @@ class StageDrag extends ChangeNotifier {
     final p = _pulling, ws = _stage.workspace;
     _pulling = null;
     if (p == null || !stageConnected(ws)) return;
-    final over = p.axis == 'y'
-            ? local.dy < StageTokens.ruler
-            : local.dx < StageTokens.ruler,
+    final over = p.axis == 'y' ? local.dy < v.area.top : local.dx < v.area.left,
         at = v.toComposition(local);
     // Group the guide changes into one undo step.
     stageBeginUndoStep(ws);
@@ -540,15 +537,18 @@ class StageDrag extends ChangeNotifier {
       return;
     }
     // Shift locks to the axis the pointer has gone further along.
-    final axis =
-        _stage.tool.axis == 0 && HardwareKeyboard.instance.isShiftPressed
+    final axis = HardwareKeyboard.instance.isShiftPressed
         ? (all.dx.abs() >= all.dy.abs() ? 1 : 2)
-        : _stage.tool.axis;
-    final by = _snapped(switch (axis) {
-      1 => Offset(all.dx, 0),
-      2 => Offset(0, all.dy),
-      _ => all,
-    }, v.scale);
+        : 0;
+    final by = _snapped(
+      switch (axis) {
+        1 => Offset(all.dx, 0),
+        2 => Offset(0, all.dy),
+        _ => all,
+      },
+      v.scale,
+      axis: axis,
+    );
     stageUpdateDrag(ws, 'place', by.dx, by.dy);
     held = (from: h.from, moved: true, by: null);
     notifyListeners();
