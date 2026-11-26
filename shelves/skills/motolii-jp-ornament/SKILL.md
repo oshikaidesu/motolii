@@ -54,7 +54,18 @@ Always separate into **2–3 clean named `group`s** (`space: "2d"`):
 - **Literary / Paper Citation:** Real public-domain quote + author & year (e.g., Charles Darwin *The Voyage of the Beagle* 1839: `"In diving, its little wings are used as fins"`), never fabricated quotes.
 - **Micro-codes:** Real Unicode code points (`U+1F427`), UTF-8 hex (`F0 9F 90 A7`), geographic coordinates (`38°30′S 145°09′E`), or taxonomy (`FORSTER, 1781 · SPHENISCIDAE`).
 
-## 5. Motion Cadence & Quantitative Self-Check
+## 5. Lightweight RALF Skeleton Retrieval (`layouts/catalog.json` + `scripts/match_layout.py`)
 
-- **Entrance:** Use **Calm + Sharp** (`Bezier 0.22 1 0.36 1`) for Swiss-Ma / Monumental Type, or **Kinetic + Sharp** (`Bezier 0.16 1 0.3 1`) for Diagonal Sash. Draw hairlines with `trim: 1.0 → 0.0`, slide backdrop slash & monumental type cleanly into place, then keep subtle living ambient drift so nothing freezes dead.
+Before hand-guessing ornament coordinates, match the current stage hero against the bundled anonymous skeleton catalog (plus any user-saved personal skeletons in `~/Library/Application Support/Motolii/layouts/`):
+
+```bash
+python3 scripts/match_layout.py /path/to/stage.png --top 3 --json
+```
+*(Or pass `--hero-rect "left,bottom,right,top"` directly from `get_scene`.)*
+
+It measures the hero's silhouette centroid, facing direction, polarity, and checks **0% slot-to-hero collision** in ~30 ms, returning exact ready-to-fill Motolii slot coordinates (`specimen_tag`, `literary_quote`, `vertical_cjk`, `unicode_spec`, `backdrop_ghost`). Fill those slots with hero-derived citations, apply in ONE `apply_ops`, and verify!
+
+## 6. Motion Cadence & Quantitative Self-Check
+
+- **Entrance:** Use **Calm + Sharp** (`Bezier 0.22 1 0.36 1`) for Swiss-Ma / Monumental Type, or **Kinetic + Sharp** (`Bezier 0.16 1 0.3 1`) for dynamic counterweights. Draw hairlines with `trim: 1.0 → 0.0`, slide backdrop ghost type cleanly into place, then keep subtle living ambient drift so nothing freezes dead.
 - **Verify visually + quantitatively:** Inspect `previewTimes: [0.25, 0.75, 2.0]` PNGs and run `motolii-design-science/scripts/analyze.py <png> --target jp-ornament` when tuning!
