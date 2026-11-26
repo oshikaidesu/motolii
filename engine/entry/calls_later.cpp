@@ -109,6 +109,7 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
                          : doc_carry(doc(m), n.c_str(), number, 0.0));
           if (ok && isWord && doc(m).held.layer >= 0) {
             doc(m).changes.changed.insert({doc(m).held.layer, ""});
+            doc(m).changes.reshaped.insert(doc(m).held.layer);
             snapshot_update(m);
           }
         }

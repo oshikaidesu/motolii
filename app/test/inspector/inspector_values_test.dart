@@ -88,7 +88,7 @@ struct Media {
     },
   );
 
-  test('set and delta each notify once, leave the defaults and the field counters alone', () {
+  test('set and delta each notify once, leave the defaults alone, and bump changed field counters', () {
     final doc = _doc(), amount = doc.watch('v_amount');
     var told = 0;
     doc.addListener(() => told++);
@@ -97,12 +97,15 @@ struct Media {
       (doc.get('v_amount'), doc.numberDefaults['v_amount'], told),
       (2, 4, 1),
     );
-    doc.set('v_amount', 2); // The same value still notifies.
-    expect(told, 2);
+    expect(amount.value, 1);
+    doc.set(
+      'v_amount',
+      2,
+    ); // The same value still notifies, without bumping the counter.
+    expect((told, amount.value), (2, 1));
     doc.delta('v_x', -1.5); // Default 0 − 1.5 = −1.5.
     doc.delta('v_new', 2); // A value that is not there yet counts from 0.
     expect((doc.numbers['v_x'], doc.numbers['v_new'], told), (-1.5, 2, 4));
-    expect(amount.value, 0);
   });
 
   test(
@@ -129,18 +132,19 @@ struct Media {
     expect((doc.strings['v_mode'], doc.flags['lit'], told), ('High', true, 3));
   });
 
-  test('a drag notifies once when it ends, with ending set, and only then bumps the counters of the values it changed', () {
+  test('a drag bumps counters as values move, and notifies once when it ends with ending set', () {
     final doc = _doc(), amount = doc.watch('v_amount'), x = doc.watch('v_x');
     final heard = <(bool, bool, int)>[];
     doc.beginGesture();
     expect(doc.inGesture, isTrue);
     doc.delta('v_amount', 1);
+    expect(amount.value, 1);
     doc.addListener(() => heard.add((doc.ending, doc.inGesture, amount.value)));
     doc.endGesture();
-    expect(heard, [(true, false, 0)]);
+    expect(heard, [(true, false, 1)]);
     expect(
       (doc.ending, doc.inGesture, amount.value, x.value),
-      (false, false, 1, 0),
+      (false, false, 2, 0),
     );
   });
 
@@ -154,10 +158,7 @@ struct Media {
     doc.beginGesture();
     doc.delta('v_amount', -1);
     doc.endGesture();
-    expect(
-      (told, amount.value),
-      (3, 0),
-    ); // Back where the drag began: no value changed.
+    expect((told, amount.value), (3, 2)); // Two live delta bumps; endGesture adds no extra bump when back at start.
   });
 
   test('watch gives one counter per id, starting at 0', () {

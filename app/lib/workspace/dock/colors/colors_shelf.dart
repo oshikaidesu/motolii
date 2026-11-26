@@ -70,7 +70,6 @@ class _ColorsShelfState extends State<ColorsShelf> {
       WorkspaceAspect.structure,
     });
     colors.saved.read();
-    _commands.sync(c, colors);
     final commands = _commands;
     final usedCount = <Color, int>{};
     for (final col in usedColors(c.ws).values) {
@@ -87,18 +86,16 @@ class _ColorsShelfState extends State<ColorsShelf> {
         allowsGradient = name == 'fill' || isStroke,
         none = isStroke ? word.isEmpty : word == 'none';
     if (colors.stop >= stops.length) colors.stop = 0;
-    // The picker shows the color of the target, or of the selected gradient stop, as CLIP STUDIO PAINT's wheel shows the main or sub color.
-    if (word != colors.wheelFrom) {
+    // The picker follows the target (or selected stop) when it changes externally, not mid-drag.
+    if (!colors.wheelHeld && word != colors.wheelFrom) {
       colors.wheelFrom = word;
-      if (colors.wheelHeld) {
-        // While the user drags the wheel it keeps the dragged hue, which a gray written as hex would lose.
-      } else if (gradient) {
-        colors.wheelColor = HSVColor.fromColor(
+      if (gradient) {
+        colors.wheelColor.value = HSVColor.fromColor(
           stops[colors.stop].$1.withValues(alpha: 1),
         );
       } else if (colorOfHex(word.split(' ').first.split('@').first)
           case final col?) {
-        colors.wheelColor = HSVColor.fromColor(col);
+        colors.wheelColor.value = HSVColor.fromColor(col);
       }
     }
     String hexOf(Color col) => hexOfColor(col).substring(1).toLowerCase();
@@ -119,7 +116,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
     final photo = _pickedPhoto(c);
     void to(HSVColor v) {
       // The square or the hue moved: update the color, or the selected stop's color.
-      colors.wheelColor = v;
+      colors.wheelColor.value = v;
       if (!gradient) return commands.fill(hexOf(v.toColor()));
       final next = [...stops];
       next[colors.stop] = (
@@ -200,7 +197,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
                   hexOf(
                     gradient
                         ? stops[colors.stop].$1
-                        : colors.wheelColor.toColor(),
+                        : colors.wheelColor.value.toColor(),
                   ),
                 ),
               ),
@@ -211,8 +208,11 @@ class _ColorsShelfState extends State<ColorsShelf> {
                   gradient,
                   () => commands.fill(
                     wordOfStops([
-                      (colors.wheelColor.toColor(), 0),
-                      (colors.wheelColor.toColor().withValues(alpha: 0), 1),
+                      (colors.wheelColor.value.toColor(), 0),
+                      (
+                        colors.wheelColor.value.toColor().withValues(alpha: 0),
+                        1,
+                      ),
                     ]),
                   ),
                 ),
@@ -231,76 +231,99 @@ class _ColorsShelfState extends State<ColorsShelf> {
             ],
           ),
           SizedBox(height: Shape.s(8)),
-          if (gradient) ...[
-            GradientStops(
-              colors,
-              stops,
-              (next) => commands.fill(wordOfStops(next)),
-              (i) => c.set(() {
-                colors.stop = i;
-                colors.wheelFrom = ''; // (the picker shows the stop picked)
-              }),
-              onDrag: (down) =>
-                  down ? commands.beginUndoStep() : commands.endUndoStep(),
-            ),
-            SizedBox(height: Shape.s(6)),
-            Wrap(
-              // How colors blend between stops, as in CSS Color 4's color-interpolation-method and Blender's Constant interpolation. Saved with the gradient.
-              spacing: Shape.s(4),
-              children: [
-                for (final MapEntry(key: b, value: label) in _blends.entries)
-                  Chip(
-                    key: ValueKey('colour-blend-$b'),
-                    label: label,
-                    on: commands.blendNow == b,
-                    onTap: () => commands.setBlend(name, b),
+          ValueListenableBuilder<HSVColor>(
+            valueListenable: colors.wheelColor,
+            builder: (context, wheel, _) {
+              final wheelRgb = wheel.toColor();
+              final liveStops = gradient && colors.wheelHeld
+                  ? [
+                      for (var i = 0; i < stops.length; i++)
+                        i == colors.stop
+                            ? (
+                                wheelRgb.withValues(alpha: stops[i].$1.a),
+                                stops[i].$2,
+                              )
+                            : stops[i],
+                    ]
+                  : stops;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (gradient) ...[
+                    GradientStops(
+                      colors,
+                      liveStops,
+                      (next) => commands.fill(wordOfStops(next)),
+                      (i) => c.set(() {
+                        colors.stop = i;
+                        colors.wheelFrom = '';
+                      }),
+                      onDrag: (down) => down
+                          ? commands.beginUndoStep()
+                          : commands.endUndoStep(),
+                    ),
+                    SizedBox(height: Shape.s(6)),
+                    Wrap(
+                      spacing: Shape.s(4),
+                      children: [
+                        for (final MapEntry(key: b, value: label)
+                            in _blends.entries)
+                          Chip(
+                            key: ValueKey('colour-blend-$b'),
+                            label: label,
+                            on: commands.blendNow == b,
+                            onTap: () => commands.setBlend(name, b),
+                          ),
+                      ],
+                    ),
+                    SizedBox(height: Shape.s(8)),
+                  ],
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: Shape.z(170)),
+                      child: AspectRatio(
+                        aspectRatio: 1,
+                        child: ColorWheel(
+                          key: const ValueKey('colour-square'),
+                          color: wheel,
+                          onChanged: to,
+                          onStart: () {
+                            colors.wheelHeld = true;
+                            commands.beginUndoStep();
+                          },
+                          onEnd: () {
+                            colors.wheelHeld = false;
+                            commands.endUndoStep();
+                          },
+                        ),
+                      ),
+                    ),
                   ),
-              ],
-            ),
-            SizedBox(height: Shape.s(8)),
-          ],
-          Center(
-            // As in CLIP STUDIO PAINT's color wheel, everything done between pressing and releasing is one undo step.
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: Shape.z(170)),
-              child: AspectRatio(
-                aspectRatio: 1,
-                child: ColorWheel(
-                  key: const ValueKey('colour-square'),
-                  color: colors.wheelColor,
-                  onChanged: to,
-                  onStart: () {
-                    colors.wheelHeld = true;
-                    commands.beginUndoStep();
-                  },
-                  onEnd: () {
-                    colors.wheelHeld = false;
-                    commands.endUndoStep();
-                  },
-                ),
-              ),
-            ),
-          ),
-          SizedBox(height: Shape.s(6)),
-          Row(
-            children: [
-              Container(
-                width: Shape.z(22),
-                height: Shape.z(22),
-                decoration: BoxDecoration(
-                  color: colors.wheelColor.toColor(),
-                  borderRadius: Shape.round(4),
-                  border: Border.all(color: Grey.g26),
-                ),
-              ),
-              SizedBox(width: Shape.s(8)),
-              Expanded(
-                child: HexField(
-                  hexOfColor(colors.wheelColor.toColor()),
-                  (col) => to(HSVColor.fromColor(col)),
-                ),
-              ),
-            ],
+                  SizedBox(height: Shape.s(6)),
+                  Row(
+                    children: [
+                      Container(
+                        width: Shape.z(22),
+                        height: Shape.z(22),
+                        decoration: BoxDecoration(
+                          color: wheelRgb,
+                          borderRadius: Shape.round(4),
+                          border: Border.all(color: Grey.g26),
+                        ),
+                      ),
+                      SizedBox(width: Shape.s(8)),
+                      Expanded(
+                        child: HexField(
+                          hexOfColor(wheelRgb),
+                          (col) => to(HSVColor.fromColor(col)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
           ),
           SizedBox(height: Shape.s(6)),
           ColorSamples(commands),

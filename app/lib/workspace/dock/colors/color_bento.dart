@@ -182,10 +182,10 @@ class _ColorBox extends StatelessWidget {
           if (hasExtra) const ContextMenuItem.rule(),
           if (own) ...[
             ContextMenuItem(
-              'Replace with ${hexOfColor(colors.wheelColor.toColor())}',
+              'Replace with ${hexOfColor(colors.wheelColor.value.toColor())}',
               () => c.set(() {
                 if (b.i >= 0 && b.i < colors.saved.colors.length) {
-                  colors.saved.colors[b.i] = colors.wheelColor.toColor();
+                  colors.saved.colors[b.i] = colors.wheelColor.value.toColor();
                   colors.saved.keep();
                 }
               }),

@@ -405,9 +405,8 @@ class Motolii {
     final clock = Stopwatch()..start();
     if (which & 1 != 0) {
       final all = _read(1, _documentAt);
-      if (all == null) return;
-      if (_version.value == _documentAt) {
-        // Same version: what is held is still it, and what was parsed from it is kept.
+      if (all == null || _version.value == _documentAt) {
+        // Missing or same version: keep current document snapshot, still process moment/cache/answers.
         which &= ~1;
       } else {
         _documentAt = _version.value;

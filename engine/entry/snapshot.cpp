@@ -307,7 +307,12 @@ void snapshot_update(Motolii* m) {
     if (name == "name") all = true;
     again.insert(layer);
   }
+  const std::string shaping = motolii_shaping(m);
+  std::set<int> whole = d.changes.reshaped;
+  for (const auto& [layer, name] : d.changes.changed)
+    if (doc_among(shaping, name)) whole.insert(layer);
   d.changes.changed.clear(), d.changes.layers_changed = false;
+  d.changes.reshaped.clear();
   // No row written since the snapshot was last made (a value only held by a
   // drag): what is read from rows alone is as it was, and is not read again.
   const bool rows_written = sqlite3_total_changes(d.file) != m->snapshots.rows;
@@ -315,15 +320,6 @@ void snapshot_update(Motolii* m) {
   const std::vector<int> all_layers = doc_layers(d);
   const int* layers = all_layers.data();
   const int n = (int)all_layers.size();
-  // What was done to a layer says how much of its snapshot is made again
-  // (DocChanges::reshaped): its numbers alone, unless a row was put or taken, a
-  // word written, or a value changed that decides its cards. A layer not held
-  // yet is made whole.
-  const std::string shaping = motolii_shaping(m);
-  std::set<int> whole = d.changes.reshaped;
-  for (const auto& [layer, name] : d.changes.changed)
-    if (doc_among(shaping, name)) whole.insert(layer);
-  d.changes.reshaped.clear();
   // Each layer made again, and whether whole.
   std::map<int, std::pair<std::string, bool>> parts;
   const auto build = [&](int layer) {

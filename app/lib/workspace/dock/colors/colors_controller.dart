@@ -10,7 +10,9 @@ import 'package:motolii/workspace/dock/colors/saved_colors.dart';
 /// palette whose details show, the throw of the dice, and the user's saved colors.
 class ColorsController {
   /// The color shown on the picker.
-  HSVColor wheelColor = const HSVColor.fromAHSV(1, 0, .8, .9);
+  final wheelColor = ValueNotifier<HSVColor>(
+    const HSVColor.fromAHSV(1, 0, .8, .9),
+  );
 
   /// The property value the picker last followed. The picker takes the target's color again when this differs from it.
   String wheelFrom = '';
@@ -48,6 +50,7 @@ class ColorsController {
   void dispose() {
     tileKept?.cancel();
     tileKept = null;
+    wheelColor.dispose();
     paletteShown.dispose();
     hovered.dispose();
   }

@@ -73,14 +73,19 @@ class InspectorValues extends ChangeNotifier {
 
   double? get(String id) => numbers[id];
 
-  /// A typed or reset value is absolute. Unlike [setMany] it does not bump the field's watcher.
+  /// A typed, dragged or reset value: notifies both the field's watcher (when changed) and listeners.
   void set(String id, double x) {
+    final changed = numbers[id] != x;
     numbers[id] = x;
+    if (changed) _watched[id]?.value++;
     notifyListeners();
   }
 
   void delta(String id, double dx) {
-    numbers[id] = (numbers[id] ?? 0) + dx;
+    final next = (numbers[id] ?? 0) + dx;
+    final changed = numbers[id] != next;
+    numbers[id] = next;
+    if (changed) _watched[id]?.value++;
     notifyListeners();
   }
 

@@ -111,7 +111,10 @@ class ParameterTile extends StatelessWidget {
     final x = InspectorScope.of(context), doc = x.doc, v = doc.get(id);
     final gauge = SizedBox.square(
       dimension: InspectorSkin.glyph,
-      child: FittedBox(child: Gauge(v, p)),
+      child: ValueListenableBuilder<int>(
+        valueListenable: doc.watch(id),
+        builder: (_, _, _) => FittedBox(child: Gauge(doc.get(id), p)),
+      ),
     );
     // Same layout as a number block: name at the top left, the control along the bottom, the picture at the top right.
     Widget shell(
@@ -350,8 +353,11 @@ class _PadGlyphState extends State<_PadGlyph> {
             color: _drag || _hot ? Grey.g20 : InspectorSkin.well,
             borderRadius: Shape.round(6),
           ),
-          child: FittedBox(
-            child: Gauge(null, p, x: doc.get(ix), y: doc.get(iy)),
+          child: ListenableBuilder(
+            listenable: Listenable.merge([doc.watch(ix), doc.watch(iy)]),
+            builder: (_, _) => FittedBox(
+              child: Gauge(null, p, x: doc.get(ix), y: doc.get(iy)),
+            ),
           ),
         ),
       ),

@@ -82,7 +82,7 @@ mixin TimelineTracksView<T extends StatefulWidget>
                     onPanDown: (d) => ruler.down(d.localPosition),
                     onPanUpdate: (d) => ruler.move(d.localPosition),
                     onPanEnd: (_) => ruler.end(),
-                    onPanCancel: ruler.end,
+                    onPanCancel: ruler.cancel,
                     child: ClipRect(
                       child: SizedBox(
                         height: TimelineMetrics.ruler,

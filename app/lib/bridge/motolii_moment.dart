@@ -54,12 +54,9 @@ extension MotoliiMoment on Motolii {
   /// A property's own value at [at], not what a relation makes of it (see [shows]).
   /// A property without keyframes comes from the project snapshot. An animated one comes from the time snapshot.
   double? value(int layer, String name, double at) {
-    if (!isMoving(layer, name) || at == 0) {
+    if (!isMoving(layer, name)) {
       return (partOf(layer, 'value', name) as num?)?.toDouble() ??
-          usual(
-            layer,
-            name,
-          ); // The project snapshot holds each property's value at time 0.
+          usual(layer, name);
     }
     if (_isNow(at)) {
       // The time snapshot holds the selected layer and the layers being watched (see [subscribe]).
@@ -73,6 +70,10 @@ extension MotoliiMoment on Motolii {
     if (i >= 0) {
       return ((partOf(layer, 'keyValues', name) as List<dynamic>?)?[i] as num?)
           ?.toDouble(); // [at] is on a keyframe, so use that keyframe's value.
+    }
+    if (at == 0) {
+      return (partOf(layer, 'value', name) as num?)?.toDouble() ??
+          usual(layer, name);
     }
     return _unasked('value', layer, name, at);
   }

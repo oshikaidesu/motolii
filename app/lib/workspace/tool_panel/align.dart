@@ -115,6 +115,8 @@ class AlignTool extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    WorkspaceScope.frameOf(context);
+    WorkspaceScope.pictureOf(context);
     final ws = WorkspaceScope.of(context, {
           WorkspaceAspect.document,
           WorkspaceAspect.picked,

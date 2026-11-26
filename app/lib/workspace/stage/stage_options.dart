@@ -33,23 +33,6 @@ import 'package:motolii/workspace/state/workspace_scope.dart';
 Color? _colorOf(String word) =>
     colorOfHex(word.split(' ').first.split('@').first)?.withAlpha(255);
 
-// The paint values last read, with the key they were read for.
-// The strip is rebuilt on every image during playback. These values do not change with time, so they are read
-// once per document revision and selection instead of waiting for the engine to report the current time.
-(
-  Object,
-  ({
-    Color? fill,
-    Color? stroke,
-    String width,
-    String round,
-    String font,
-    String size,
-    int align,
-  }),
-)?
-_paintRead;
-
 /// What the selected layer is painted with and how it is set.
 /// With nothing selected, it is the fill and stroke the next drawn layer gets.
 ({
@@ -62,23 +45,6 @@ _paintRead;
   int align,
 })
 paintOf(WorkspaceController ws) {
-  final key = (ws.rev, ws.frame, ws.selected, ws.ink, ws.edge);
-  if (_paintRead case (final k, final p) when k == key) return p;
-  final p = _paintNow(ws);
-  _paintRead = (key, p);
-  return p;
-}
-
-({
-  Color? fill,
-  Color? stroke,
-  String width,
-  String round,
-  String font,
-  String size,
-  int align,
-})
-_paintNow(WorkspaceController ws) {
   final t = ws.selected;
   if (t == null) {
     return (

@@ -42,19 +42,24 @@ class _DiagramState extends State<DepthDiagram> {
   _DragKind _hot = _DragKind.none;
   double? _focusBefore, _focalBefore;
 
+  void _cancelDrag() {
+    HardwareKeyboard.instance.removeHandler(_escapeKey);
+    if (_drag == _DragKind.none) return;
+    if (_focusBefore != null) widget.lens.focus = _focusBefore!;
+    if (_focalBefore != null) widget.lens.focal = _focalBefore!;
+    setState(() => _drag = _DragKind.none);
+    widget.onCancel?.call();
+    _focusBefore = null;
+    _focalBefore = null;
+  }
+
   bool _escapeKey(KeyEvent e) {
     if (e is! KeyDownEvent ||
         e.logicalKey != LogicalKeyboardKey.escape ||
         _drag == _DragKind.none) {
       return false;
     }
-    if (_focusBefore != null) widget.lens.focus = _focusBefore!;
-    if (_focalBefore != null) widget.lens.focal = _focalBefore!;
-    setState(() => _drag = _DragKind.none);
-    widget.onCancel?.call();
-    HardwareKeyboard.instance.removeHandler(_escapeKey);
-    _focusBefore = null;
-    _focalBefore = null;
+    _cancelDrag();
     return true;
   }
 
@@ -75,6 +80,7 @@ class _DiagramState extends State<DepthDiagram> {
   @override
   Widget build(BuildContext context) {
     WorkspaceScope.frameOf(context);
+    WorkspaceScope.pictureOf(context);
     final ws = WorkspaceScope.of(context, {WorkspaceAspect.document});
     final lens = widget.lens;
     final slabs = depthSlabsOf(ws, lens);
@@ -150,7 +156,7 @@ class _DiagramState extends State<DepthDiagram> {
               }
             },
             onPanEnd: (_) => _endDrag(),
-            onPanCancel: _endDrag,
+            onPanCancel: _cancelDrag,
             child: CustomPaint(
               size: box.biggest,
               painter: _RadarPainter(
