@@ -13,6 +13,8 @@ import 'package:motolii/widgets/timeline_painters.dart'
 import 'package:motolii/workspace/state/beats.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/timeline_hit.dart'
+    show stretchHandleRowSpan;
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';
 import 'package:motolii/workspace/timeline/timeline_rows.dart';
@@ -230,22 +232,18 @@ class TimelineTracksPainter extends CustomPainter {
     }
     if (drag.stretchHandles case (final lo, final hi)?) {
       // Bound stretch handle lines vertically to the rows carrying selected keyframes (including their property lanes).
-      double topY = double.infinity, botY = -double.infinity;
       final pickedLayers = {
         for (final r in rows)
           if (r.picked.isNotEmpty) r.id,
       };
-      for (var i = 0; i < rows.length; i++) {
-        if (pickedLayers.contains(rows[i].id)) {
-          final y0 = i * TimelineMetrics.row - vscroll;
-          final y1 = y0 + TimelineMetrics.row;
-          if (y0 < topY) topY = y0;
-          if (y1 > botY) botY = y1;
-        }
-      }
-      if (topY < botY) {
-        final y0 = topY.clamp(0.0, s.height);
-        final y1 = botY.clamp(0.0, s.height);
+      if (stretchHandleRowSpan(
+            rowLayerIds: [for (final r in rows) r.id],
+            pickedLayers: pickedLayers,
+            verticalScroll: vscroll,
+          )
+          case final span?) {
+        final y0 = span.top.clamp(0.0, s.height);
+        final y1 = span.bottom.clamp(0.0, s.height);
         final h = y1 - y0;
         if (h > 0) {
           for (final f in [lo, hi]) {

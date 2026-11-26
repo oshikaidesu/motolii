@@ -1,0 +1,161 @@
+// Contract tests for unified timeline track hit-testing and cursor mapping.
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/slip_edit.dart';
+import 'package:motolii/workspace/timeline/timeline_hit.dart';
+import 'package:motolii/workspace/timeline/timeline_media_cache.dart';
+import 'package:motolii/workspace/timeline/timeline_metrics.dart';
+import 'package:motolii/workspace/timeline/timeline_rows.dart';
+import 'package:motolii/workspace/timeline/timeline_viewport.dart';
+
+void main() {
+  test('hitTestTrack resolves bar, trim, key, lane key, lane stretch, stretch handle, and empty consistently', () {
+    final ws = WorkspaceController();
+    addTearDown(ws.dispose);
+    ws.layers.add(
+      Layer(
+        1,
+        'Shape',
+        LayerKind.shape,
+        20,
+        120,
+        const [30, 60, 90],
+        lanes: const [
+          Lane(
+            name: 'x',
+            label: 'X',
+            card: null,
+            at: [30 / 30, 60 / 30, 90 / 30],
+            values: [0, 50, 100],
+            curves: [],
+          ),
+        ],
+      ),
+    );
+    ws.twirl(const [1]);
+
+    final viewport = TimelineViewport(() => WorkspaceController.duration)
+      ..layout(trackWidth: 600, rowsHeight: 200, rows: 2);
+    addTearDown(viewport.dispose);
+    final media = TimelineMediaCache();
+    addTearDown(media.dispose);
+    final slip = SlipEdit(media: media);
+    addTearDown(slip.dispose);
+    final rows = TimelineRows(
+      workspaceOf: () => ws,
+      viewport: viewport,
+      media: media,
+      slip: slip,
+    );
+    addTearDown(rows.dispose);
+    rows.layOut();
+
+    final v = viewport.view;
+    final barY = TimelineMetrics.row * 0.5;
+    final laneY = TimelineMetrics.row * 1.5;
+
+    // Bar trim head/tail, keyframe, body, and outside-bar empty.
+    expect(
+      hitTestTrack(
+        ws: ws,
+        viewport: viewport,
+        rows: rows,
+        p: Offset(v.x(20), barY),
+      ),
+      isA<BarTrimHit>().having((h) => h.isHead, 'isHead', isTrue),
+    );
+    expect(
+      hitTestTrack(
+        ws: ws,
+        viewport: viewport,
+        rows: rows,
+        p: Offset(v.x(120), barY),
+      ),
+      isA<BarTrimHit>().having((h) => h.isHead, 'isHead', isFalse),
+    );
+    final barKeyHit = hitTestTrack(
+      ws: ws,
+      viewport: viewport,
+      rows: rows,
+      p: Offset(v.x(60), barY),
+    );
+    expect(barKeyHit, isA<BarKeyHit>().having((h) => h.frame, 'frame', 60));
+    expect(cursorForTrackHit(barKeyHit), SystemMouseCursors.click);
+
+    final barBodyHit = hitTestTrack(
+      ws: ws,
+      viewport: viewport,
+      rows: rows,
+      p: Offset(v.x(45), barY),
+    );
+    expect(barBodyHit, isA<BarBodyHit>());
+    expect(cursorForTrackHit(barBodyHit), SystemMouseCursors.grab);
+
+    expect(
+      hitTestTrack(
+        ws: ws,
+        viewport: viewport,
+        rows: rows,
+        p: Offset(v.x(5), barY),
+      ),
+      isA<EmptyTrackHit>(),
+    );
+
+    // Property lane keyframe, stretch, and blank.
+    final laneKeyHit = hitTestTrack(
+      ws: ws,
+      viewport: viewport,
+      rows: rows,
+      p: Offset(v.x(30), laneY),
+    );
+    expect(
+      laneKeyHit,
+      isA<LaneKeyHit>()
+          .having((h) => h.property, 'property', 'x')
+          .having((h) => h.frame, 'frame', 30),
+    );
+    expect(cursorForTrackHit(laneKeyHit), SystemMouseCursors.click);
+
+    final laneStretchHit = hitTestTrack(
+      ws: ws,
+      viewport: viewport,
+      rows: rows,
+      p: Offset(v.x(45), laneY),
+    );
+    expect(
+      laneStretchHit,
+      isA<LaneStretchHit>()
+          .having((h) => h.property, 'property', 'x')
+          .having((h) => h.fromFrame, 'fromFrame', 30)
+          .having((h) => h.laneFrames, 'laneFrames', [30, 60, 90]),
+    );
+    expect(cursorForTrackHit(laneStretchHit), SystemMouseCursors.click);
+
+    final laneBlankHit = hitTestTrack(
+      ws: ws,
+      viewport: viewport,
+      rows: rows,
+      p: Offset(v.x(110), laneY),
+    );
+    expect(laneBlankHit, isA<LaneBlankHit>());
+    expect(cursorForTrackHit(laneBlankHit), SystemMouseCursors.precise);
+
+    // Multi-keyframe stretch handles take priority within selected rows.
+    ws.pickKeys(const [(layer: 1, frame: 30), (layer: 1, frame: 90)]);
+    final stretchHit = hitTestTrack(
+      ws: ws,
+      viewport: viewport,
+      rows: rows,
+      p: Offset(v.x(30), laneY),
+      stretchHandles: (30, 90),
+    );
+    expect(
+      stretchHit,
+      isA<StretchHandleHit>().having((h) => h.isLeft, 'isLeft', isTrue),
+    );
+    expect(cursorForTrackHit(stretchHit), SystemMouseCursors.resizeLeftRight);
+  });
+}

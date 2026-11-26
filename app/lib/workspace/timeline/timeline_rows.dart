@@ -388,9 +388,13 @@ class TimelineRows extends ChangeNotifier {
   /// The row at vertical position [y]: its index, its layer, and the property it shows.
   /// The property is null for the layer's own row.
   ({int i, Layer l, String? value})? rowAt(double y) {
+    final ws = workspace;
+    if (ws == null) return null;
     final i = ((y + _viewport.verticalScroll) / TimelineMetrics.row).floor();
     if (i < 0 || i >= order.length) return null;
-    return (i: i, l: workspace!.layers[order[i].layer], value: order[i].value);
+    final li = order[i].layer;
+    if (li < 0 || li >= ws.layers.length) return null;
+    return (i: i, l: ws.layers[li], value: order[i].value);
   }
 
   /// How many layers a row dragged by [by] rows moves past. A collapsed group counts as itself plus all its members.

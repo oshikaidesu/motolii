@@ -14,11 +14,11 @@ import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/workspace_controller.dart';
-import 'package:motolii/workspace/timeline/audio_fade.dart'
-    show layerHasAudio, readAudioFade;
+import 'package:motolii/workspace/timeline/audio_fade.dart' show readAudioFade;
 import 'package:motolii/workspace/timeline/frame_snap.dart';
 import 'package:motolii/workspace/timeline/row_flags.dart';
 import 'package:motolii/workspace/timeline/slip_edit.dart';
+import 'package:motolii/workspace/timeline/timeline_hit.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_rows.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart';
@@ -522,23 +522,15 @@ class TrackDrag extends ChangeNotifier {
     }
   }
 
-  /// The frame of the keyframe on [l]'s lane [name] closest to [x], within the hit radius; null when none is.
-  int? _keyNear(Layer l, String name, double x) {
-    final lane = l.lanes.where((a) => a.name == name).firstOrNull;
-    if (lane == null) return null;
-    final v = _viewport.view;
-    int? pickFrame;
-    double pickDx = TimelineMetrics.keyPicked + 2;
-    for (final k in lane.at) {
-      final frame = (k * WorkspaceController.fps).round();
-      final dx = (v.x(frame) - x).abs();
-      if (dx <= pickDx) {
-        pickDx = dx;
-        pickFrame = frame;
-      }
-    }
-    return pickFrame;
-  }
+  /// Unified hit-test at [p] shared by hover cursor, click, and drag pickup.
+  TrackHit hitAt(Offset p) => hitTestTrack(
+    ws: workspace!,
+    viewport: _viewport,
+    rows: _rows,
+    p: p,
+    stretchHandles: stretchHandles,
+    slipRangeOf: (l) => _slip.wholeOf(workspace!, l),
+  );
 
   /// Click release (only fires when the gesture did not become a drag):
   /// finishes deferred plain-click narrowing/clearing, or handles property-lane clicks.
@@ -567,231 +559,139 @@ class TrackDrag extends ChangeNotifier {
       return;
     }
 
-    final r = _rows.rowAt(p.dy), v = _viewport.view;
-    if (!timeline_service.isConnected(ws) ||
-        r == null ||
-        r.value == null ||
-        r.value!.isEmpty ||
-        RowFlags(ws).isEffectivelyLocked(r.l.id)) {
-      return;
+    if (!timeline_service.isConnected(ws)) return;
+    switch (hitAt(p)) {
+      case LaneKeyHit(:final layer, :final property, :final frame):
+        selectTimelineKeyframe(
+          ws,
+          (layer: layer.id, frame: frame),
+          order: orderedKeyframesFor(
+            ws,
+            laneLayer: layer.id,
+            laneProperty: property,
+          ),
+          add: isAdd,
+          span: isSpan,
+        );
+      case LaneStretchHit(
+        :final layer,
+        :final property,
+        :final fromFrame,
+        :final laneFrames,
+      ):
+        if (_checkLaneDoubleClick(ws, layer.id, property, p)) return;
+        selectTimelineStretch(
+          ws,
+          layer.id,
+          property,
+          fromFrame,
+          laneFrames: laneFrames,
+          add: isAdd,
+          span: isSpan,
+        );
+      case LaneBlankHit(:final layer, :final property):
+        if (_checkLaneDoubleClick(ws, layer.id, property, p)) return;
+        if (!isAdd && !isSpan) ws.clearKeys();
+      default:
+        break;
     }
-    final name = r.value!,
-        row = _rows.laneRow(r.l, name),
-        pts = row.lane ?? const [];
-    if (pts.isEmpty) return;
-    if (_keyNear(r.l, name, p.dx) case final frame?) {
-      final key = (layer: r.l.id, frame: frame);
-      selectTimelineKeyframe(
-        ws,
-        key,
-        order: orderedKeyframesFor(ws, laneLayer: r.l.id, laneProperty: name),
-        add: isAdd,
-        span: isSpan,
-      );
-      return;
-    }
-    final now = DateTime.now(),
-        twice =
-            _lanePressed != null &&
-            now.difference(_lanePressed!) < kDoubleTapTimeout &&
-            (p - _laneAt).distance < kDoubleTapSlop;
+  }
+
+  bool _checkLaneDoubleClick(
+    WorkspaceController ws,
+    int layerId,
+    String property,
+    Offset p,
+  ) {
+    final now = DateTime.now();
+    final twice =
+        _lanePressed != null &&
+        now.difference(_lanePressed!) < kDoubleTapTimeout &&
+        (p - _laneAt).distance < kDoubleTapSlop;
     _lanePressed = twice ? null : now;
     _laneAt = p;
-    final f = v.frameAt(p.dx);
-    if (twice) {
-      return ws.after(
-        timeline_service.addKeyframe(
-          ws,
-          r.l.id,
-          name,
-          math.max(0, f.round()) / WorkspaceController.fps,
-        ),
-      );
-    }
-    final from = pts.where((q) => q.$1 <= f).lastOrNull?.$1,
-        between = from != null && pts.any((q) => q.$1 > f);
-    if (between) {
-      selectTimelineStretch(
+    if (!twice) return false;
+    final f = _viewport.view.frameAt(p.dx);
+    ws.after(
+      timeline_service.addKeyframe(
         ws,
-        r.l.id,
-        name,
-        from,
-        laneFrames: [for (final q in pts) q.$1],
-        add: isAdd,
-        span: isSpan,
-      );
-    } else if (!isAdd && !isSpan) {
-      ws.clearKeys();
-    }
+        layerId,
+        property,
+        math.max(0, f.round()) / WorkspaceController.fps,
+      ),
+    );
+    return true;
   }
 
   /// Press: select keyframe or layer, or arm deferred narrowing/blank clear for tapUp.
   void tapDown(Offset p) {
     _clearPendingTaps();
-    final ws = workspace!, v = _viewport.view;
+    final ws = workspace!;
     final k = clickKeys();
     _downMods = k;
-    final r = _rows.rowAt(p.dy);
-    if (r == null) {
-      // Defer blank clear to tapUp so Shift/Cmd marquee drags started below the rows keep existing selection.
-      if (!k.add && !k.span) _pendingBlankClear = true;
-      return;
-    }
-    // A lane handles its own click on pointer up (supports double-click, Cmd/Shift keys & stretches, and lane marquee).
-    if (r.value != null) return;
-    final i = r.i, l = r.l;
-    final cy =
-        i * TimelineMetrics.row -
-        _viewport.verticalScroll +
-        TimelineMetrics.row / 2;
-    if (!RowFlags(ws).isEffectivelyLocked(l.id) &&
-        (p.dy - cy).abs() <= TimelineMetrics.bar / 2 + 2) {
-      int? best;
-      var bd = TimelineMetrics.keyPicked + 2;
-      for (final kf in l.keys) {
-        final d = (v.x(kf) - p.dx).abs();
-        if (d <= bd) {
-          bd = d;
-          best = kf;
-        }
-      }
-      if (best != null) {
-        final SelectedKeyframe key = (layer: l.id, frame: best);
+
+    switch (hitAt(p)) {
+      case StretchHandleHit() ||
+          LaneKeyHit() ||
+          LaneStretchHit() ||
+          LaneBlankHit():
+        // Property lanes handle click on release (supports double-click, Cmd/Shift keys & stretches, and lane marquee).
+        return;
+      case BarKeyHit(:final layer, :final frame):
+        final SelectedKeyframe key = (layer: layer.id, frame: frame);
         // Keep multi-key selection intact on pointer down so dragging moves all selected keys; narrow on plain tapUp.
         if (!k.add && !k.span && ws.keys.length > 1 && ws.keys.contains(key)) {
           _pendingPlainKeyTap = key;
           return;
         }
         selectTimelineKeyframe(ws, key);
+      case BarFadeHit(:final layer) ||
+          BarTrimHit(:final layer) ||
+          BarBodyHit(:final layer):
+        _selectBarOnDown(ws, layer.id, k);
+      case EmptyTrackHit(:final layer, :final locked):
+        if (layer != null && locked) {
+          final f = _viewport.view.frameAt(p.dx);
+          if (f >= layer.inF && f <= layer.outF) {
+            _selectBarOnDown(ws, layer.id, k);
+            return;
+          }
+        }
+        if (!k.add && !k.span) _pendingBlankClear = true;
+      case BarSlipHit():
+        if (!k.add && !k.span) _pendingBlankClear = true;
+    }
+  }
+
+  void _selectBarOnDown(
+    WorkspaceController ws,
+    int layerId,
+    ({bool add, bool span}) k,
+  ) {
+    if (!k.add && !k.span) {
+      if (ws.many.length > 1 && ws.many.contains(layerId)) {
+        _pendingPlainLayerTap = layerId;
+        return;
+      }
+      if (ws.selected == layerId &&
+          ws.many.isEmpty &&
+          ws.keys.isEmpty &&
+          ws.stretches.isEmpty) {
         return;
       }
     }
-    final f = v.frameAt(p.dx);
-    if (f >= l.inF && f <= l.outF) {
-      // Keep multi-layer selection intact on pointer down so dragging moves all selected bars; narrow on plain tapUp.
-      if (!k.add && !k.span) {
-        if (ws.many.length > 1 && ws.many.contains(l.id)) {
-          _pendingPlainLayerTap = l.id;
-          return;
-        }
-        if (ws.selected == l.id &&
-            ws.many.isEmpty &&
-            ws.keys.isEmpty &&
-            ws.stretches.isEmpty) {
-          return;
-        }
-      }
-      selectTimelineLayer(ws, l.id);
-    } else if (!k.add && !k.span) {
-      // Plain click on empty time outside the bar clears selection on release (unless it becomes a marquee drag).
-      _pendingBlankClear = true;
-    }
-  }
-
-  bool _onPale(WorkspaceController ws, Layer l, Offset p) {
-    final w = _slip.wholeOf(ws, l);
-    final v = _viewport.view;
-    return w != null && p.dx >= v.x(w.$1) && p.dx <= v.x(w.$2);
-  }
-
-  /// Returns `true` for fade-in corner, `false` for fade-out corner, or `null` if [p]
-  /// is not on an audio fade handle of row [i] / layer [l].
-  bool? _fadeHandleAt(WorkspaceController ws, int i, Layer l, Offset p) {
-    if (!layerHasAudio(l) || RowFlags(ws).isEffectivelyLocked(l.id)) {
-      return null;
-    }
-    final v = _viewport.view;
-    final a = v.x(l.inF), b = v.x(l.outF);
-    if (b - a < 22) return null;
-    final cy =
-        i * TimelineMetrics.row -
-        _viewport.verticalScroll +
-        TimelineMetrics.row / 2;
-    final barTop = cy - TimelineMetrics.bar / 2;
-    if (p.dy < barTop - 2 || p.dy > barTop + 10) return null;
-    final fade = readAudioFade(l, fps: WorkspaceController.fps);
-    final inX = fade.fadeInF > 0 ? v.x(l.inF + fade.fadeInF) : a + 6;
-    final outX = fade.fadeOutF > 0 ? v.x(l.outF - fade.fadeOutF) : b - 6;
-    if ((p.dx - inX).abs() <= 6) return true;
-    if ((p.dx - outX).abs() <= 6) return false;
-    return null;
-  }
-
-  /// Whether [y] falls inside the vertical span of rows whose layer has selected keyframes.
-  bool _inStretchHandleSpan(WorkspaceController ws, double y) {
-    final pickedLayers = {for (final k in ws.keys) k.layer};
-    if (pickedLayers.isEmpty) return false;
-    double topY = double.infinity, botY = -double.infinity;
-    final order = _rows.order;
-    for (var i = 0; i < order.length; i++) {
-      final li = order[i].layer;
-      if (li >= 0 &&
-          li < ws.layers.length &&
-          pickedLayers.contains(ws.layers[li].id)) {
-        final y0 = i * TimelineMetrics.row - _viewport.verticalScroll;
-        final y1 = y0 + TimelineMetrics.row;
-        if (y0 < topY) topY = y0;
-        if (y1 > botY) botY = y1;
-      }
-    }
-    return y >= topY && y <= botY;
+    selectTimelineLayer(ws, layerId);
   }
 
   /// Cursor for the pointer at [p].
-  MouseCursor cursorAt(Offset p) {
-    final ws = workspace!, v = _viewport.view;
-    if (stretchHandles case (final lo, final hi)?
-        when _inStretchHandleSpan(ws, p.dy)) {
-      final lx = v.x(lo), hx = v.x(hi);
-      if ((p.dx - lx).abs() <= 6 || (p.dx - hx).abs() <= 6) {
-        return SystemMouseCursors.resizeLeftRight;
-      }
-    }
-    final r = _rows.rowAt(p.dy);
-    if (r == null) return MouseCursor.defer;
-    final l = r.l, a = v.x(l.inF), b = v.x(l.outF);
-    if (r.value case final n?) {
-      final at = timeline_service.keyframeTimes(ws, l.id, n),
-          f = v.frameAt(p.dx) / WorkspaceController.fps;
-      return at.any(
-                (k) =>
-                    (v.x((k * WorkspaceController.fps).round()) - p.dx).abs() <=
-                    TimelineMetrics.keyPicked + 2,
-              ) ||
-              (at.isNotEmpty && f > at.first && f < at.last)
-          ? SystemMouseCursors.click
-          : SystemMouseCursors.precise;
-    }
-    if (RowFlags(ws).isEffectivelyLocked(l.id) ||
-        p.dx < a - 6 ||
-        p.dx > b + 6) {
-      return _onPale(ws, l, p)
-          ? SystemMouseCursors.grab
-          : SystemMouseCursors.precise;
-    }
-    if (_fadeHandleAt(ws, r.i, l, p) != null) {
-      return SystemMouseCursors.resizeLeftRight;
-    }
-    if (l.keys.any(
-      (k) => (v.x(k) - p.dx).abs() <= TimelineMetrics.keyPicked + 2,
-    )) {
-      return SystemMouseCursors.click;
-    }
-    return (p.dx - a).abs() <= 6 || (p.dx - b).abs() <= 6
-        ? SystemMouseCursors.resizeLeftRight
-        : SystemMouseCursors.grab;
-  }
+  MouseCursor cursorAt(Offset p) => cursorForTrackHit(hitAt(p));
 
   bool _grab(Offset p) {
     final ws = workspace!, v = _viewport.view;
-    final r = _rows.rowAt(p.dy);
-    if (!timeline_service.isConnected(ws) || r == null) return false;
-    // Stretch handles: near the left/right ends of a multi-key selection within its row span.
-    if (stretchHandles case (final lo, final hi)?
-        when _inStretchHandleSpan(ws, p.dy)) {
-      final lx = v.x(lo), hx = v.x(hi);
-      final left = (p.dx - lx).abs() <= 6;
-      if (left || (p.dx - hx).abs() <= 6) {
+    if (!timeline_service.isConnected(ws)) return false;
+
+    switch (hitAt(p)) {
+      case StretchHandleHit(:final isLeft, :final lo, :final hi):
         final keys = ws.keys.toList();
         _slideProperty = null;
         _slideKeys = keys;
@@ -799,128 +699,129 @@ class TrackDrag extends ChangeNotifier {
         _slideCache = timeline_service.cacheSelectedSlide(ws, keys);
         _span.beginKeyStretch(
           keys: keys,
-          anchorFrame: left ? hi : lo,
+          anchorFrame: isLeft ? hi : lo,
           fromFrame: lo,
           toFrame: hi,
         );
         _targets = ws.snapTargets(skip: {for (final k in keys) k.layer});
         if (ws.playing) ws.playing = false;
         return true;
-      }
-    }
-    // Lane keyframes can be dragged in time.
-    if (r.value != null) {
-      final name = r.value!;
-      if (RowFlags(ws).isEffectivelyLocked(r.l.id)) return true;
-      if (_keyNear(r.l, name, p.dx) case final frame?) {
-        final held = (layer: r.l.id, frame: frame),
-            all = ws.keys.contains(held) ? ws.keys.toList() : [held];
-        if (!ws.keys.contains(held)) ws.pickKey(held);
-        if (ws.playing) ws.playing = false;
-        _slideProperty = name;
-        _slideKeys = all;
-        _slideStretches = const [];
-        _slideCache = timeline_service.cacheSelectedSlide(
+
+      case LaneKeyHit(:final layer, :final property, :final frame):
+        return _beginKeySlide(
           ws,
-          all,
-          property: name,
+          layerId: layer.id,
+          frame: frame,
+          property: property,
         );
-        _span.beginKeySlide(keys: all, grabFrame: frame);
-        _targets = ws.snapTargets(skip: {r.l.id});
-        return true;
-      }
-      // Inside any selected stretch on this lane: slide all selected stretches' boundary keyframes together.
-      final laneStretches = [
-        for (final s in ws.stretches)
-          if (s.layer == r.l.id && s.name == name) s,
-      ];
-      final f = v.frameAt(p.dx);
-      if (laneStretches.any((s) => f >= s.from && f <= s.to)) {
+
+      case LaneStretchHit(:final layer, :final property):
+        // Inside any selected stretch on this lane: slide all selected stretches' boundary keyframes together.
+        final laneStretches = [
+          for (final s in ws.stretches)
+            if (s.layer == layer.id && s.name == property) s,
+        ];
+        final f = v.frameAt(p.dx);
+        if (!laneStretches.any((s) => f >= s.from && f <= s.to)) return false;
         final boundary = <SelectedKeyframe>{
           for (final s in laneStretches) ...[
-            (layer: r.l.id, frame: s.from),
-            (layer: r.l.id, frame: s.to),
+            (layer: layer.id, frame: s.from),
+            (layer: layer.id, frame: s.to),
           ],
         }.toList();
         if (ws.playing) ws.playing = false;
-        _slideProperty = name;
+        _slideProperty = property;
         _slideKeys = boundary;
         _slideStretches = laneStretches;
         _slideCache = timeline_service.cacheSelectedSlide(
           ws,
           boundary,
-          property: name,
+          property: property,
         );
         _span.beginKeySlide(keys: boundary, grabFrame: f.round());
-        _targets = ws.snapTargets(skip: {r.l.id, ...ws.many});
+        _targets = ws.snapTargets(skip: {layer.id, ...ws.many});
         return true;
-      }
-      // Empty space on a property lane starts a marquee box selection rather than swallowing the drag.
-      return false;
-    }
-    final l = r.l, a = v.x(l.inF), b = v.x(l.outF);
-    final off = p.dx < a - 6 || p.dx > b + 6;
-    if (RowFlags(workspace!).isEffectivelyLocked(l.id) ||
-        (off && !_onPale(ws, l, p))) {
-      return false;
-    }
-    if (_fadeHandleAt(ws, r.i, l, p) case final isIn?) {
-      final vol =
-          timeline_service.layerValue(
-            ws,
-            l.id,
-            'volume',
-            l.inF / WorkspaceController.fps,
-          ) ??
-          1.0;
-      final fade = readAudioFade(
-        l,
-        fps: WorkspaceController.fps,
-        fallbackPeak: vol,
-      );
-      ws.select(l.id);
-      if (ws.playing) ws.playing = false;
-      _fade = (
-        id: l.id,
-        isIn: isIn,
-        inF: l.inF,
-        outF: l.outF,
-        fadeInF: fade.fadeInF,
-        fadeOutF: fade.fadeOutF,
-        peak: fade.peak,
-      );
-      notifyListeners();
-      return true;
-    }
-    // Closest key within hit radius (not first-wins, which grabs wrong at dense zoom).
-    int? pickK;
-    double pickDx = TimelineMetrics.keyPicked + 2;
-    for (final k in l.keys) {
-      final dx = (v.x(k) - p.dx).abs();
-      if (dx <= pickDx) {
-        pickDx = dx;
-        pickK = k;
-      }
-    }
-    if (pickK case final k?) {
-      final held = (layer: l.id, frame: k),
-          all = ws.keys.contains(held) ? ws.keys.toList() : [held];
-      if (!ws.keys.contains(held)) ws.pickKey(held);
-      if (ws.playing) ws.playing = false;
-      _slideProperty = null;
-      _slideKeys = all;
-      _slideStretches = const [];
-      _slideCache = timeline_service.cacheSelectedSlide(ws, all);
-      _span.beginKeySlide(keys: all, grabFrame: k);
-      _targets = ws.snapTargets(skip: {l.id});
-      return true;
-    }
 
-    final kind = off
-        ? SpanDragKind.slip
-        : (p.dx - b).abs() <= 6
-        ? SpanDragKind.tail
-        : ((p.dx - a).abs() <= 6 ? SpanDragKind.head : SpanDragKind.bar);
+      case LaneBlankHit():
+        return false;
+
+      case BarFadeHit(:final layer, :final isIn):
+        final vol =
+            timeline_service.layerValue(
+              ws,
+              layer.id,
+              'volume',
+              layer.inF / WorkspaceController.fps,
+            ) ??
+            1.0;
+        final fade = readAudioFade(
+          layer,
+          fps: WorkspaceController.fps,
+          fallbackPeak: vol,
+        );
+        ws.select(layer.id);
+        if (ws.playing) ws.playing = false;
+        _fade = (
+          id: layer.id,
+          isIn: isIn,
+          inF: layer.inF,
+          outF: layer.outF,
+          fadeInF: fade.fadeInF,
+          fadeOutF: fade.fadeOutF,
+          peak: fade.peak,
+        );
+        notifyListeners();
+        return true;
+
+      case BarKeyHit(:final layer, :final frame):
+        return _beginKeySlide(ws, layerId: layer.id, frame: frame);
+
+      case BarSlipHit(:final layer):
+        return _beginBarDrag(ws, layer, SpanDragKind.slip, p);
+      case BarTrimHit(:final layer, :final isHead):
+        return _beginBarDrag(
+          ws,
+          layer,
+          isHead ? SpanDragKind.head : SpanDragKind.tail,
+          p,
+        );
+      case BarBodyHit(:final layer):
+        return _beginBarDrag(ws, layer, SpanDragKind.bar, p);
+
+      case EmptyTrackHit():
+        return false;
+    }
+  }
+
+  bool _beginKeySlide(
+    WorkspaceController ws, {
+    required int layerId,
+    required int frame,
+    String? property,
+  }) {
+    final held = (layer: layerId, frame: frame);
+    final all = ws.keys.contains(held) ? ws.keys.toList() : [held];
+    if (!ws.keys.contains(held)) ws.pickKey(held);
+    if (ws.playing) ws.playing = false;
+    _slideProperty = property;
+    _slideKeys = all;
+    _slideStretches = const [];
+    _slideCache = timeline_service.cacheSelectedSlide(
+      ws,
+      all,
+      property: property,
+    );
+    _span.beginKeySlide(keys: all, grabFrame: frame);
+    _targets = ws.snapTargets(skip: {layerId});
+    return true;
+  }
+
+  bool _beginBarDrag(
+    WorkspaceController ws,
+    Layer l,
+    SpanDragKind kind,
+    Offset p,
+  ) {
     // Keep multi-selection when grabbing one of the selected bars; avoid redundant select rebuilds.
     if (ws.selected != l.id &&
         !(kind == SpanDragKind.bar &&
@@ -961,7 +862,9 @@ class TrackDrag extends ChangeNotifier {
     }
 
     _slip.start(ws, l);
-    if (off && (ws.frame < l.inF || ws.frame >= l.outF)) ws.frame = l.inF;
+    if (kind == SpanDragKind.slip && (ws.frame < l.inF || ws.frame >= l.outF)) {
+      ws.frame = l.inF;
+    }
     _targets = ws.snapTargets(skip: {...members, ...ws.many});
     _span.beginBar(
       kind: kind,
@@ -974,7 +877,7 @@ class TrackDrag extends ChangeNotifier {
         maxOut: maxOut,
         sourceBounds: _slip.whole,
       ),
-      grabFrame: v.frameAt(p.dx),
+      grabFrame: _viewport.view.frameAt(p.dx),
     );
     return true;
   }

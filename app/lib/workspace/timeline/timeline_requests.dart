@@ -15,6 +15,7 @@ import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/ruler_marks.dart';
+import 'package:motolii/workspace/timeline/timeline_hit.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_rows.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
@@ -202,66 +203,56 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
   }
 
   void trackRight(Offset p) {
-    final ws = workspace, r = rows.rowAt(p.dy);
+    final ws = workspace;
     if (ws == null) return;
-    if (r == null) {
-      trackMenu.currentState?.show(p, emptyContextMenu(context, ws));
-      return;
-    }
-    if (r.value case final prop?) {
-      if (prop.isEmpty) {
-        trackMenu.currentState?.show(p, emptyContextMenu(context, ws));
-        return;
-      }
-      final lane = r.l.lanes.where((a) => a.name == prop).firstOrNull;
-      if (lane != null) {
-        final v = viewport.view;
-        final laneFrames = [
-          for (final s in lane.at) (s * WorkspaceController.fps).round(),
-        ]..sort();
-        int? hitFrame;
-        double bestDx = TimelineMetrics.keyPicked + 2;
-        for (final kf in laneFrames) {
-          final dx = (v.x(kf) - p.dx).abs();
-          if (dx <= bestDx) {
-            bestDx = dx;
-            hitFrame = kf;
-          }
+    switch (hitTestTrack(ws: ws, viewport: viewport, rows: rows, p: p)) {
+      case LaneKeyHit(:final layer, :final frame) ||
+          BarKeyHit(:final layer, :final frame):
+        final key = (layer: layer.id, frame: frame);
+        if (!ws.keys.contains(key)) ws.pickKey(key);
+        trackMenu.currentState?.show(p, keyframeContextMenu(context, ws));
+      case LaneStretchHit(
+        :final layer,
+        :final property,
+        :final fromFrame,
+        :final laneFrames,
+      ):
+        if (!ws.stretches.any(
+          (s) =>
+              s.layer == layer.id && s.name == property && s.from == fromFrame,
+        )) {
+          selectTimelineStretch(
+            ws,
+            layer.id,
+            property,
+            fromFrame,
+            laneFrames: laneFrames,
+            add: false,
+            span: false,
+          );
         }
-        if (hitFrame != null) {
-          final key = (layer: r.l.id, frame: hitFrame);
-          if (!ws.keys.contains(key)) {
-            ws.pickKey(key);
-          }
-        } else {
-          final f = v.frameAt(p.dx);
-          final from = laneFrames.where((kf) => kf <= f).lastOrNull;
-          final between = from != null && laneFrames.any((kf) => kf > f);
-          if (between &&
-              !ws.stretches.any(
-                (s) => s.layer == r.l.id && s.name == prop && s.from == from,
-              )) {
-            selectTimelineStretch(
-              ws,
-              r.l.id,
-              prop,
-              from,
-              laneFrames: laneFrames,
-              add: false,
-              span: false,
+        trackMenu.currentState?.show(p, keyframeContextMenu(context, ws));
+      case LaneBlankHit():
+        trackMenu.currentState?.show(p, keyframeContextMenu(context, ws));
+      case BarFadeHit(:final layer) ||
+          BarTrimHit(:final layer) ||
+          BarBodyHit(:final layer):
+        trackMenu.currentState?.show(p, layerContextMenu(context, ws, layer));
+      case EmptyTrackHit(:final layer, :final locked):
+        if (layer != null && locked) {
+          final f = viewport.view.frameAt(p.dx);
+          if (f >= layer.inF && f <= layer.outF) {
+            trackMenu.currentState?.show(
+              p,
+              layerContextMenu(context, ws, layer),
             );
+            return;
           }
         }
-      }
-      trackMenu.currentState?.show(p, keyframeContextMenu(context, ws));
-      return;
+        trackMenu.currentState?.show(p, emptyContextMenu(context, ws));
+      case StretchHandleHit() || BarSlipHit():
+        trackMenu.currentState?.show(p, emptyContextMenu(context, ws));
     }
-    final l = r.l, f = viewport.view.frameAt(p.dx);
-    if (f < l.inF || f > l.outF) {
-      trackMenu.currentState?.show(p, emptyContextMenu(context, ws));
-      return;
-    }
-    trackMenu.currentState?.show(p, layerContextMenu(context, ws, l));
   }
 
   void labelRight(Layer l, Offset global) {

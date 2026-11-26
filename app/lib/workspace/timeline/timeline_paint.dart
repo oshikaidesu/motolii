@@ -115,12 +115,15 @@ class TimelineRow {
       ].every((same) => same);
   @override
   int get hashCode => Object.hash(
+    id,
     name,
     kind,
     inF,
     outF,
     Object.hashAll(keys),
     Object.hashAllUnordered(picked),
+    Object.hashAllUnordered(laneOn),
+    stretches.length,
     selected,
     dim,
     locked,

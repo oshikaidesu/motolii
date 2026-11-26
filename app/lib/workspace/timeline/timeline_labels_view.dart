@@ -2,10 +2,10 @@
 // lanes of properties under a layer, the targets of a relation, and the rename field. Dragging a row reorders the layer.
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/widgets.dart';
-import 'package:naked_ui/naked_ui.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/context_menu.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/picks.dart' show clickKeys;
 import 'package:motolii/widgets/two_finger_gestures.dart';
 import 'package:motolii/workspace/state/layer.dart';
@@ -78,17 +78,18 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                         right: Shape.s(8),
                         top: rowTop,
                         height: TimelineMetrics.row,
-                        child: NakedButton(
-                          enableFeedback: false,
-                          mouseCursor: SystemMouseCursors.basic,
+                        child: Pressable(
+                          cursor: SystemMouseCursors.click,
                           // Pressing selects the target layer
-                          onPressed: () => ws.select(other),
-                          child: Row(
+                          onTap: () => ws.select(other),
+                          builder: (_, hot) => Row(
                             children: [
                               Text(
                                 said,
                                 maxLines: 1,
-                                style: TextStyles.label(Grey.g56),
+                                style: TextStyles.label(
+                                  hot ? Grey.g76 : Grey.g56,
+                                ),
                               ),
                               SizedBox(width: Shape.s(5)),
                               Flexible(
@@ -96,7 +97,9 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                                   numbered(ws, other),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyles.label(Grey.g91),
+                                  style: TextStyles.label(
+                                    hot ? Grey.g100 : Grey.g91,
+                                  ),
                                 ),
                               ),
                             ],
@@ -117,12 +120,10 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                         height: TimelineMetrics.row,
                         // The lane shows the effect card's name, then the property's own label (for example Threshold, not js_am_rays_threshold).
                         // This follows Ableton's Device and Control choosers and Logic's plug-in and parameter names.
-                        child: NakedButton(
-                          enableFeedback: false,
-                          mouseCursor: SystemMouseCursors.click,
-                          onPressed: () =>
-                              selectTimelineLaneKeys(ws, layerId, n),
-                          child: Row(
+                        child: Pressable(
+                          cursor: SystemMouseCursors.click,
+                          onTap: () => selectTimelineLaneKeys(ws, layerId, n),
+                          builder: (_, hot) => Row(
                             children: [
                               if (_lane(ws, i, n)?.card case final card?) ...[
                                 Flexible(
@@ -130,7 +131,9 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                                     card,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyles.label(Grey.g56),
+                                    style: TextStyles.label(
+                                      hot ? Grey.g76 : Grey.g56,
+                                    ),
                                   ),
                                 ),
                                 SizedBox(width: Shape.s(5)),
@@ -138,7 +141,9 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                               Text(
                                 _lane(ws, i, n)?.label ?? n,
                                 maxLines: 1,
-                                style: TextStyles.label(Grey.g76),
+                                style: TextStyles.label(
+                                  hot ? Grey.g95 : Grey.g76,
+                                ),
                               ),
                             ],
                           ),
