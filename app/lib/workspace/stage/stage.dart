@@ -279,96 +279,98 @@ class _StageState extends State<_Stage> {
                 ],
               ),
               Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _ToolColumn(
-                      active: _tool,
-                      onChanged: (i) {
-                        setState(() => _tool = i);
-                        if (stageTools[i].$2 == 'Camera') ensureCameraLayer(ws);
-                      },
-                      onTwice: (kind) => _whole(ws, kind),
-                    ),
-                    Expanded(
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          _AtFrame(
-                            builder: (context, scene) {
-                              _tellEye(ws);
-                              _alphaTold.tell(ws, _alpha);
-                              return StageView(
-                                key: _view,
-                                scene: scene,
-                                selected: ws.selected,
-                                zoom: _zoom,
-                                zoomReset: _zoomReset,
-                                grid: _grid,
-                                safe: _safe,
-                                alpha: _alpha,
-                                rulers: _rulers,
-                                navigator: _navigator,
-                                cursor: _cursor,
-                                onPoke: _focus.requestFocus,
-                                texture: ws.stageTexture,
-                                snapshot: _showing ? _shot : null,
-                                tool: StageTool(
-                                  make: const [
-                                    null,
-                                    'rect',
-                                    'circle',
-                                    'pen',
-                                    'text',
-                                    'brush',
-                                    'camera',
-                                  ][_tool],
-                                  brushSize: const [
-                                    8.0,
-                                    16.0,
-                                    32.0,
-                                  ][_opts['brush.size'] ?? 1],
-                                  brushTool: const [
-                                    1,
-                                    0,
-                                    2,
-                                    3,
-                                  ][_opts['brush.kind'] ?? 0],
-                                  smooth: _opts['draw.smooth'] ?? 2,
-                                  cameraDrag: _opts['cam.drag'] ?? 0,
-                                  fromCentre: (_opts['ell.from'] ?? 0) == 1,
-                                  snap:
-                                      _tool == 0 &&
-                                      (_opts['sel.snap'] ?? 0) == 1,
-                                  pivots: (_opts['sel.pivot'] ?? 0) == 1,
-                                  group:
-                                      _tool == 0 &&
-                                      (_opts['sel.level'] ?? 0) == 1,
-                                  mask:
-                                      (_opts[_tool == 1
-                                                  ? 'rect.mode'
-                                                  : 'pen.mode'] ??
-                                              0) ==
-                                          1 &&
-                                      (_tool == 1 || _tool == 3),
+                child: _AtFrame(
+                  builder: (context, scene) {
+                    _tellEye(ws);
+                    _alphaTold.tell(ws, _alpha);
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _ToolColumn(
+                                active: _tool,
+                                onChanged: (i) {
+                                  setState(() => _tool = i);
+                                  if (stageTools[i].$2 == 'Camera') {
+                                    ensureCameraLayer(ws);
+                                  }
+                                },
+                                onTwice: (kind) => _whole(ws, kind),
+                              ),
+                              Expanded(
+                                child: StageView(
+                                  key: _view,
+                                  scene: scene,
+                                  selected: ws.selected,
+                                  zoom: _zoom,
+                                  zoomReset: _zoomReset,
+                                  grid: _grid,
+                                  safe: _safe,
+                                  alpha: _alpha,
+                                  rulers: _rulers,
+                                  navigator: _navigator,
+                                  cursor: _cursor,
+                                  onPoke: _focus.requestFocus,
+                                  texture: ws.stageTexture,
+                                  snapshot: _showing ? _shot : null,
+                                  tool: StageTool(
+                                    make: const [
+                                      null,
+                                      'rect',
+                                      'circle',
+                                      'pen',
+                                      'text',
+                                      'brush',
+                                      'camera',
+                                    ][_tool],
+                                    brushSize: const [
+                                      8.0,
+                                      16.0,
+                                      32.0,
+                                    ][_opts['brush.size'] ?? 1],
+                                    brushTool: const [
+                                      1,
+                                      0,
+                                      2,
+                                      3,
+                                    ][_opts['brush.kind'] ?? 0],
+                                    smooth: _opts['draw.smooth'] ?? 2,
+                                    cameraDrag: _opts['cam.drag'] ?? 0,
+                                    fromCentre: (_opts['ell.from'] ?? 0) == 1,
+                                    snap:
+                                        _tool == 0 &&
+                                        (_opts['sel.snap'] ?? 0) == 1,
+                                    pivots: (_opts['sel.pivot'] ?? 0) == 1,
+                                    group:
+                                        _tool == 0 &&
+                                        (_opts['sel.level'] ?? 0) == 1,
+                                    mask:
+                                        (_opts[_tool == 1
+                                                    ? 'rect.mode'
+                                                    : 'pen.mode'] ??
+                                                0) ==
+                                            1 &&
+                                        (_tool == 1 || _tool == 3),
+                                  ),
                                 ),
-                              );
-                            },
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              _AtFrame(
-                builder: (context, scene) => OptionsStrip(
-                  tool: _tool,
-                  opts: _opts,
-                  onOpt: (k, v) => setState(() => _opts[k] = v),
-                  scene: scene,
-                  layer: ws.layer,
-                  ws: ws,
+                        ),
+                        OptionsStrip(
+                          tool: _tool,
+                          opts: _opts,
+                          onOpt: (k, v) => setState(() => _opts[k] = v),
+                          scene: scene,
+                          layer: ws.layer,
+                          ws: ws,
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ],
