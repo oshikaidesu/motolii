@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
+import 'package:motolii/inspector/controls/well_pill.dart' show drawThinCross;
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
@@ -193,7 +194,7 @@ class PathsStackItem extends StatelessWidget {
                   child: CustomPaint(
                     size: const Size(8, 8),
                     painter: Draw(
-                      (c, s) => _drawThinCross(c, s, hot ? Grey.g91 : Grey.g44),
+                      (c, s) => drawThinCross(c, s, hot ? Grey.g91 : Grey.g44),
                       hot,
                     ),
                   ),
@@ -214,14 +215,4 @@ void _drawGripDots(Canvas c, Size s, Color color) {
       ..drawCircle(Offset(1.4, y), r, p)
       ..drawCircle(Offset(s.width - 1.4, y), r, p);
   }
-}
-
-void _drawThinCross(Canvas c, Size s, Color color) {
-  final p = Paint()
-    ..color = color
-    ..strokeWidth = 1.2
-    ..strokeCap = StrokeCap.round;
-  c
-    ..drawLine(Offset(1, 1), Offset(s.width - 1, s.height - 1), p)
-    ..drawLine(Offset(s.width - 1, 1), Offset(1, s.height - 1), p);
 }

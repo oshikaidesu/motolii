@@ -8,9 +8,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/inspector/controls/link_line.dart' show LinkTo;
-import 'package:motolii/inspector/controls/parameter_grid.dart'
-    show hexControls;
+import 'package:motolii/inspector/controls/link_line.dart'
+    show LinkTo, openPanelLink;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/well_pill.dart'
     show WellPill, maybeTip;
@@ -19,22 +18,12 @@ import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/paint_helpers.dart' show drawWell;
 
+export 'package:motolii/inspector/controls/parameter_grid.dart'
+    show parseFillColors;
+
 /// One rendered stroke layer in the preview.
 /// `align`: -1 inside, 0 center (both), 1 outside.
 typedef FillPreviewStroke = ({List<Color> colors, double width, int align});
-
-/// Parses space-separated hex colors (e.g. `#59C3E8 #D64B7A` or `59C3E8 D64B7A`)
-/// from a layer's `v_fill` string.
-List<Color> parseFillColors(String? raw) {
-  if (raw == null || raw.trim().isEmpty) return const [];
-  final out = <Color>[];
-  for (final tok in raw.trim().split(RegExp(r'\s+'))) {
-    final base = tok.split('@').first;
-    final norm = base.startsWith('#') ? base : '#$base';
-    if (hexControls(norm) case final c?) out.add(c);
-  }
-  return out;
-}
 
 class FillPreview extends StatefulWidget {
   const FillPreview({
@@ -128,26 +117,18 @@ class _FillPreviewState extends State<FillPreview> {
         : [for (var i = 0; i < opts.length; i++) i];
     final pos = pool.indexOf(widget.gradIndex);
     final next = pool[(pos + 1) % pool.length];
-    doc
-      ..beginGesture()
-      ..set('v_gradient', next.toDouble())
-      ..endGesture();
+    doc.set('v_gradient', next.toDouble());
   }
 
   void _cycleSpread(InspectorValues doc) {
     final opts = widget.spreadOptions;
     if (opts.length < 2) return;
     final next = (widget.spreadIndex + 1) % opts.length;
-    doc
-      ..beginGesture()
-      ..set('v_gradient_spread', next.toDouble())
-      ..endGesture();
+    doc.set('v_gradient_spread', next.toDouble());
   }
 
-  void _openColors(InspectorValues doc) {
-    doc.strings['route.at'] = 'v_fill';
-    doc.str('route', LinkTo.colors.route);
-  }
+  void _openColors(InspectorValues doc) =>
+      openPanelLink(doc, 'v_fill', LinkTo.colors);
 
   static String _cap(String s) =>
       s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';

@@ -101,11 +101,10 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     if (mounted) setState(() {});
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
+  void _syncWatches() {
+    final doc = _x.doc;
     // The key watcher makes the keyframe mark follow the document immediately instead of one step behind.
-    final w = _x.doc.watch(widget.id), k = _x.doc.watch('key:${widget.id}');
+    final w = doc.watch(widget.id), k = doc.watch('key:${widget.id}');
     if (w != _watch) {
       _watch?.removeListener(_retold);
       _watch = w..addListener(_retold);
@@ -114,10 +113,25 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
       _keyWatch?.removeListener(_retold);
       _keyWatch = k..addListener(_retold);
     }
-    final drag = _x.doc.macroDrag;
+    final drag = doc.macroDrag;
     if (drag != _dragWatch) {
       _dragWatch?.removeListener(_retold);
       _dragWatch = drag..addListener(_retold);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncWatches();
+  }
+
+  @override
+  void didUpdateWidget(InspectorNumberField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.id != widget.id) {
+      _syncWatches();
+      _syncMacroWatch(_x.doc);
     }
   }
 
@@ -179,6 +193,21 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
 
   bool get _going => goingPast(context, _x.doc);
 
+  Parameter? _paramFor(InspectorValues doc, String fieldId) {
+    if (fieldId == widget.id) return _p;
+    if (!fieldId.startsWith('v_')) return null;
+    var name = fieldId.substring(2);
+    if (name.endsWith('.x') || name.endsWith('.y')) {
+      name = name.substring(0, name.length - 2);
+    }
+    for (final card in doc.cards) {
+      for (final p in card.params) {
+        if (p.id == name) return p;
+      }
+    }
+    return null;
+  }
+
   // With several fields selected, typing sets them all to the value, while a drag or nudge moves them all by the same amount.
   void _apply(double v, {bool same = false}) {
     final c = _p.typed(v);
@@ -187,7 +216,11 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
       final d = c - (doc.get(widget.id) ?? c);
       doc.setMany({
         for (final id in doc.fields.picked)
-          id: id == widget.id || same ? c : (doc.get(id) ?? 0) + d,
+          id: () {
+            final raw = id == widget.id || same ? c : (doc.get(id) ?? 0) + d;
+            final p = _paramFor(doc, id);
+            return p == null ? raw : p.typed(raw);
+          }(),
       });
       return;
     }

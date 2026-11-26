@@ -62,11 +62,26 @@ class TextBody extends StatefulWidget {
 typedef _Letters = ({int start, int count});
 
 class _TextBodyState extends State<TextBody> {
-  InspectorValues? _range;
+  _RangeValues? _range;
+  final _staleRanges = <_RangeValues>[];
   String? _made;
   String? _activeClass;
   final _axesBy = <String, List<FontAxis>>{};
   final _metaBy = <String, FontMeta>{};
+
+  void _retireRange(_RangeValues old) {
+    _staleRanges.add(old);
+    // Defer disposal until after child widgets detach from the old range's watchers this frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _flushStaleRanges());
+  }
+
+  void _flushStaleRanges() {
+    if (_staleRanges.isEmpty) return;
+    for (final r in _staleRanges) {
+      r.dispose();
+    }
+    _staleRanges.clear();
+  }
 
   FontMeta _metaOf(InspectorValues doc, String file) {
     if (file.isEmpty) return emptyFontMeta;
@@ -98,7 +113,9 @@ class _TextBodyState extends State<TextBody> {
   @override
   void dispose() {
     fontFilesReady.removeListener(_onFontReady);
+    _flushStaleRanges();
     _range?.dispose();
+    _range = null;
     super.dispose();
   }
 
@@ -325,8 +342,10 @@ class _TextBodyState extends State<TextBody> {
   ) {
     final made =
         '$styles|${letters.start}|${letters.count}|$activeClass|$scoped|$font|${axes.length}';
-    if (_range != null && made == _made) return _range!;
-    _range?.dispose();
+    if (_range != null && made == _made && identical(_range!.whole, doc)) {
+      return _range!;
+    }
+    if (_range case final old?) _retireRange(old);
     _made = made;
     String? at(String property, String? otherwise) => activeClass != null
         ? classValue(styles, activeClass, property, otherwise: otherwise)
@@ -397,6 +416,7 @@ class _TextBodyState extends State<TextBody> {
         : styleRange(current, letters.start, letters.count, property, value);
 
     range.addListener(() {
+      if (!identical(_range, range)) return;
       var next = styles;
       if (range.strings['v_file'] != shownFont &&
           range.strings['v_file'] != null) {
@@ -686,6 +706,22 @@ class _FontRow extends StatelessWidget {
 class _RangeValues extends InspectorValues {
   _RangeValues(this.whole) : super(whole.kind);
   final InspectorValues whole;
+
+  @override
+  void str(String id, String x) {
+    // Panel links (Font/Color) write route.at + route on the scoped InspectorScope; forward to the host doc.
+    if (id == 'route') {
+      final at = strings.remove('route.at');
+      if (at != null) {
+        whole.strings['route.at'] = at;
+      } else {
+        whole.strings.remove('route.at');
+      }
+      whole.str('route', x);
+      return;
+    }
+    super.str(id, x);
+  }
 
   @override
   void beginGesture() {

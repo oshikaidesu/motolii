@@ -130,6 +130,7 @@ class _InspectorPanelState extends State<InspectorPane> {
     if (now != _seen) {
       _seen = now;
       _frame = ws.frame;
+      if (was is (int, int?, bool) && was.$2 != _id(ws)) _cards = null;
       if (was is (int, int?, bool) &&
           was.$2 == _id(ws) &&
           was.$3 == ws.animating &&
@@ -234,8 +235,9 @@ class _InspectorPanelState extends State<InspectorPane> {
     if (!own && l == null) {
       return const SizedBox.shrink(); // (never the stage's cards)
     }
+    // Key by (kind, layer id) so switching layers of the same kind resets InspectorHost and its subtree state.
     Widget host(Widget child) => InspectorHost(
-      key: ValueKey(k),
+      key: ValueKey((k, l?.id)),
       layer: InspectedLayer(
         kind: k,
         kindWord: _kindWord(ws, l?.id),

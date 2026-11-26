@@ -12,6 +12,17 @@ import 'package:motolii/widgets/tip.dart' show Tip;
 Widget maybeTip(BuildContext context, String text, Widget child) =>
     Overlay.maybeOf(context) != null ? Tip(text, child: child) : child;
 
+/// Paints a thin 1.2px diagonal cross (remove icon) inside [s].
+void drawThinCross(Canvas c, Size s, Color color) {
+  final p = Paint()
+    ..color = color
+    ..strokeWidth = 1.2
+    ..strokeCap = StrokeCap.round;
+  c
+    ..drawLine(const Offset(1, 1), Offset(s.width - 1, s.height - 1), p)
+    ..drawLine(Offset(s.width - 1, 1), Offset(1, s.height - 1), p);
+}
+
 /// Frosted dark pill seated inside a preview well. Set [active] for binary
 /// toggles (e.g. Invert) so the enabled state reads at a glance.
 class WellPill extends StatelessWidget {

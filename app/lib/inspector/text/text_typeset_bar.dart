@@ -4,13 +4,13 @@
 // glyph comparisons using the layer's actual font + Flutter FontFeature.
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/inspector/controls/inspector_disclosure.dart';
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/text/text_meta.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/disclosure_triangle.dart';
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 
 /// Collapsible `OpenType` section showing live before/after glyph comparisons
@@ -52,127 +52,96 @@ class _TextFeaturesFoldState extends State<TextFeaturesFold> {
     }
     final open = doc.flags['text.ot'] ?? false;
 
-    return Padding(
-      padding: EdgeInsets.only(top: Shape.s(4)),
-      child: Column(
+    return InspectorFold(
+      triggerKey: const ValueKey('text:ot:toggle'),
+      label: 'OpenType',
+      summary: activeTokens.isNotEmpty ? activeTokens.join('  ') : null,
+      open: open,
+      onChanged: (v) => doc.flag('text.ot', v),
+      panel: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          // Standard fold header matching ValuesCard._FoldRow.
-          Pressable(
-            key: const ValueKey('text:ot:toggle'),
-            onTap: () => doc.flag('text.ot', !open),
-            builder: (_, h) => Container(
-              height: Shape.z(24),
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: const InspectorHairline().rule),
-                ),
-              ),
-              child: Row(
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: Shape.z(240)),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'OpenType',
-                    style: TextStyles.label(h || open ? Grey.g95 : Grey.g63),
-                  ),
-                  if (!open && activeTokens.isNotEmpty) ...[
-                    SizedBox(width: Shape.s(8)),
-                    Expanded(
-                      child: Text(
-                        activeTokens.join('  '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyles.micro(Accent.fill),
+                  for (final tag in exposed)
+                    _FeatureCompareRow(
+                      key: ValueKey('text:ot:$tag'),
+                      tag: tag,
+                      token: activeByTag[tag],
+                      spec: resolveOtFeatureSpec(tag, widget.featureNames),
+                      fontFamily: widget.fontFamily,
+                      onTap: () => doc.str(
+                        'v_font_features',
+                        toggleFeatureToken(raw, tag),
                       ),
                     ),
-                  ] else
-                    const Spacer(),
-                  DisclosureTriangle(open: open, hot: h || open),
+                  for (final tok in custom)
+                    _FeatureCompareRow(
+                      key: ValueKey('text:ot:${featureTagOf(tok)}'),
+                      tag: featureTagOf(tok),
+                      token: tok,
+                      spec: resolveOtFeatureSpec(
+                        featureTagOf(tok),
+                        widget.featureNames,
+                      ),
+                      fontFamily: widget.fontFamily,
+                      onTap: () => doc.str(
+                        'v_font_features',
+                        toggleFeatureToken(raw, featureTagOf(tok)),
+                      ),
+                    ),
                 ],
               ),
             ),
           ),
-          if (open) ...[
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: Shape.z(240)),
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final tag in exposed)
-                      _FeatureCompareRow(
-                        key: ValueKey('text:ot:$tag'),
-                        tag: tag,
-                        token: activeByTag[tag],
-                        spec: resolveOtFeatureSpec(tag, widget.featureNames),
-                        fontFamily: widget.fontFamily,
-                        onTap: () => doc.str(
-                          'v_font_features',
-                          toggleFeatureToken(raw, tag),
-                        ),
-                      ),
-                    for (final tok in custom)
-                      _FeatureCompareRow(
-                        key: ValueKey('text:ot:${featureTagOf(tok)}'),
-                        tag: featureTagOf(tok),
-                        token: tok,
-                        spec: resolveOtFeatureSpec(
-                          featureTagOf(tok),
-                          widget.featureNames,
-                        ),
-                        fontFamily: widget.fontFamily,
-                        onTap: () => doc.str(
-                          'v_font_features',
-                          toggleFeatureToken(raw, featureTagOf(tok)),
-                        ),
-                      ),
-                  ],
-                ),
+          SizedBox(height: Shape.s(3)),
+          if (_adding)
+            Container(
+              height: Shape.z(22),
+              padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+              decoration: BoxDecoration(
+                color: InspectorSkin.well,
+                borderRadius: Shape.round(4),
+                border: Border.all(color: Accent.fill.withValues(alpha: 0.6)),
               ),
-            ),
-            SizedBox(height: Shape.s(3)),
-            if (_adding)
-              Container(
-                height: Shape.z(22),
-                padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                decoration: BoxDecoration(
-                  color: InspectorSkin.well,
-                  borderRadius: Shape.round(4),
-                  border: Border.all(color: Accent.fill.withValues(alpha: 0.6)),
-                ),
-                alignment: Alignment.centerLeft,
-                child: TypedField(
-                  key: const ValueKey('text:ot:input'),
-                  text: '',
-                  standing: true,
-                  style: TextStyles.micro(Grey.g95),
-                  cursor: Grey.g95,
-                  backgroundCursor: Grey.g20,
-                  selection: Role.selected.withValues(alpha: 0.4),
-                  onDone: (said) {
-                    if (said != null && said.trim().isNotEmpty) {
-                      doc.str('v_font_features', addFeatureToken(raw, said));
-                    }
-                    if (mounted) setState(() => _adding = false);
-                  },
-                ),
-              )
-            else
-              maybeTip(
-                context,
-                'Add any OpenType tag (e.g. ss05, -kern, cv01=2)',
-                Pressable(
-                  key: const ValueKey('text:ot:add'),
-                  onTap: () => setState(() => _adding = true),
-                  builder: (_, h) => Padding(
-                    padding: EdgeInsets.symmetric(vertical: Shape.s(2)),
-                    child: Text(
-                      '+ Add tag',
-                      style: TextStyles.micro(h ? Grey.g95 : Grey.g56),
-                    ),
+              alignment: Alignment.centerLeft,
+              child: TypedField(
+                key: const ValueKey('text:ot:input'),
+                text: '',
+                standing: true,
+                style: TextStyles.micro(Grey.g95),
+                cursor: Grey.g95,
+                backgroundCursor: Grey.g20,
+                selection: Role.selected.withValues(alpha: 0.4),
+                onDone: (said) {
+                  if (said != null && said.trim().isNotEmpty) {
+                    doc.str('v_font_features', addFeatureToken(raw, said));
+                  }
+                  if (mounted) setState(() => _adding = false);
+                },
+              ),
+            )
+          else
+            maybeTip(
+              context,
+              'Add any OpenType tag (e.g. ss05, -kern, cv01=2)',
+              Pressable(
+                key: const ValueKey('text:ot:add'),
+                onTap: () => setState(() => _adding = true),
+                builder: (_, h) => Padding(
+                  padding: EdgeInsets.symmetric(vertical: Shape.s(2)),
+                  child: Text(
+                    '+ Add tag',
+                    style: TextStyles.micro(h ? Grey.g95 : Grey.g56),
                   ),
                 ),
               ),
-          ],
+            ),
         ],
       ),
     );

@@ -1,10 +1,15 @@
-// The "+ Operator" button and grouped picker on the Paths card.
+// The "+ Operator" button and grouped popover picker on the Paths card.
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart'
+    show NakedPopover, OverlayAlignment, OverlayPositionConfig, OverlaySide;
 
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart' show WindowTokens;
 import 'package:motolii/widgets/controls.dart' show Pressable;
 
-/// The "+ Operator" button and the grouped picker that appears below it.
+/// The "+ Operator" button and the grouped popover picker anchored to it.
 class PathsPicker extends StatefulWidget {
   const PathsPicker({required this.isSub, required this.onAdd, super.key});
 
@@ -36,61 +41,64 @@ class PathsPicker extends StatefulWidget {
 }
 
 class _PathsPickerState extends State<PathsPicker> {
-  bool _picking = false;
+  final _menu = MenuController();
 
   void _add(String id) {
+    _menu.close();
     widget.onAdd(id);
-    setState(() => _picking = false);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Pressable(
-          key: const ValueKey('paths-add-operator'),
-          onTap: () => setState(() => _picking = !_picking),
-          builder: (_, hot) => Container(
-            height: Shape.z(28),
-            decoration: BoxDecoration(
-              color: hot ? Grey.g15 : Grey.g13,
-              borderRadius: Shape.round(6),
-              border: Border.all(
-                color: _picking ? Grey.g38 : Grey.g20,
-                strokeAlign: BorderSide.strokeAlignInside,
-              ),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              '+ Operator',
-              style: TextStyles.label(_picking || hot ? Grey.g76 : Grey.g44),
-            ),
+    return NakedPopover(
+      controller: _menu,
+      useRootOverlay: true,
+      positioning: OverlayPositionConfig(
+        side: OverlaySide.bottom,
+        alignment: OverlayAlignment.start,
+        sideOffset: Shape.s(4),
+      ),
+      popoverBuilder: (context, info) => Container(
+        width: math.max(info.anchorRect.width, Shape.z(160)),
+        constraints: BoxConstraints(maxHeight: info.overlaySize.height * 0.5),
+        padding: EdgeInsets.all(Shape.s(4)),
+        decoration: BoxDecoration(
+          color: Grey.g10,
+          borderRadius: Shape.round(8),
+          border: Border.all(color: Grey.g20),
+          boxShadow: WindowTokens.lift,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (group, ids) in PathsPicker._groups)
+                ..._buildGroup(group, ids),
+            ],
           ),
         ),
-        if (_picking) _buildPicker(),
-      ],
-    );
-  }
-
-  Widget _buildPicker() {
-    return Container(
-      margin: EdgeInsets.only(top: Shape.s(2)),
-      padding: EdgeInsets.all(Shape.s(4)),
-      decoration: BoxDecoration(
-        color: Grey.g10,
-        borderRadius: Shape.round(8),
-        border: Border.all(color: Grey.g20),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (group, ids) in PathsPicker._groups)
-            ..._buildGroup(group, ids),
-        ],
-      ),
+      builder: (_, st, _) {
+        final hot = st.isHovered || st.isPressed;
+        return Container(
+          key: const ValueKey('paths-add-operator'),
+          height: Shape.z(28),
+          decoration: BoxDecoration(
+            color: hot ? Grey.g15 : Grey.g13,
+            borderRadius: Shape.round(6),
+            border: Border.all(
+              color: st.isOpen ? Grey.g38 : Grey.g20,
+              strokeAlign: BorderSide.strokeAlignInside,
+            ),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            '+ Operator',
+            style: TextStyles.label(st.isOpen || hot ? Grey.g76 : Grey.g44),
+          ),
+        );
+      },
     );
   }
 

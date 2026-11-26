@@ -147,11 +147,7 @@ class _BlendPreviewState extends State<BlendPreview> {
                             minWidth: 160,
                             wider: textLeft,
                             hover: _pending,
-                            onChanged: (i) {
-                              doc.beginGesture();
-                              doc.set('v_blend', i.toDouble());
-                              doc.endGesture();
-                            },
+                            onChanged: (i) => doc.set('v_blend', i.toDouble()),
                             builder: (_, st, _) => ValueListenableBuilder<int?>(
                               valueListenable: _pending,
                               builder: (_, pending, _) => Container(
@@ -287,18 +283,11 @@ class _MatteWellState extends State<_MatteWell> {
   void _cycleMatte() {
     if (widget.matteOpts.length < 2) return;
     final next = (widget.matteIndex + 1) % widget.matteOpts.length;
-    widget.doc
-      ..beginGesture()
-      ..set('v_clip_matte', next.toDouble())
-      ..endGesture();
+    widget.doc.set('v_clip_matte', next.toDouble());
   }
 
-  void _toggleInvert() {
-    widget.doc
-      ..beginGesture()
-      ..set('v_clip_invert', widget.inverted ? 0 : 1)
-      ..endGesture();
-  }
+  void _toggleInvert() =>
+      widget.doc.set('v_clip_invert', widget.inverted ? 0 : 1);
 
   void _endDrag() {
     if (!_dragging) return;
