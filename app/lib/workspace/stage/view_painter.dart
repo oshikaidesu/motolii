@@ -50,6 +50,7 @@ class ViewPainter extends CustomPainter {
     this.met = (null, null),
     this.gaps = const [],
     this.hideGizmos = false,
+    this.keepCameraGizmos = false,
     this.marked = false,
     this.trail,
     this.parent,
@@ -102,8 +103,11 @@ class ViewPainter extends CustomPainter {
   /// Equal-spacing smart guides active during a magnetic drag.
   final List<SnapGap> gaps;
 
-  /// True while scrubbing an inspector parameter so overlays/gizmos stay out of the way.
+  /// True while scrubbing an inspector parameter or playing so overlays/gizmos stay out of the way.
   final bool hideGizmos;
+
+  /// Keeps camera gizmos visible during playback so camera motion stays readable in Edit View.
+  final bool keepCameraGizmos;
 
   /// The selected layer's path over time in canvas coordinates, or null if it does not move or is not read yet.
   final List<Offset>? trail;
@@ -178,7 +182,14 @@ class ViewPainter extends CustomPainter {
       );
     }
     if (gaps.isNotEmpty) _drawGaps(c);
-    if (hideGizmos) return c.restore();
+    if (hideGizmos) {
+      if (keepCameraGizmos) {
+        for (final id in scene.gizmos.keys) {
+          if (scene.layer(id)?.kind == LayerKind.camera) _gizmo(c, id);
+        }
+      }
+      return c.restore();
+    }
     if (pivots) {
       for (final MapEntry(:key, :value) in scene.boxes.entries) {
         if (key == sel) continue;
@@ -690,6 +701,7 @@ class ViewPainter extends CustomPainter {
       o.met != met ||
       !listEquals(o.gaps, gaps) ||
       o.hideGizmos != hideGizmos ||
+      o.keepCameraGizmos != keepCameraGizmos ||
       o.marked != marked ||
       !identical(o.trail, trail) ||
       o.parent != parent ||

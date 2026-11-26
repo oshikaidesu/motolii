@@ -425,6 +425,7 @@ class _StageViewState extends State<StageView>
                   met: _drag.met,
                   gaps: _drag.gaps,
                   hideGizmos: quiet,
+                  keepCameraGizmos: playing && !scrubbing,
                   marked: marked,
                   trail: trail,
                   parent: _parentOf(),
