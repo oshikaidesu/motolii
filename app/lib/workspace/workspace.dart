@@ -342,12 +342,8 @@ class WorkspaceState extends State<Workspace> {
           (now is FocusScopeNode && _windowFocus.ancestors.contains(now));
     }
 
-    // If a text field has focus, leave it alone.
-    final pf = FocusManager.instance.primaryFocus;
-    if (pf != null &&
-        pf.context?.findAncestorStateOfType<EditableTextState>() != null) {
-      return;
-    }
+    // If a text field or code editor has focus, leave it alone.
+    if (isTextInputFocused()) return;
     if (!mounted || !fallen() || _windowFocus.context == null) return;
     // Wait until the frame's own focus requests are done. A field built in this frame requests focus after it, and would lose it to us.
     WidgetsBinding.instance.addPostFrameCallback(
@@ -381,11 +377,11 @@ class WorkspaceState extends State<Workspace> {
         // Not awaited: the project's image then reports that it does not fit, and the project is reopened.
         ws.after(resizeProject(ws, wide, high));
       }
-      ..refit = () {
+      ..refit = () async {
         // The stage was opened at a new size: close the project and reopen it at the current time.
         final at = _session.now;
-        open(doc);
-        _session.seek(at);
+        await open(doc);
+        if (mounted) _session.seek(at);
       };
     _session.joinInto(ws);
     // Live-reload when the user's effects folder or an element file changes.

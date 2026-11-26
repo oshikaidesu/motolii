@@ -12,6 +12,8 @@ import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraAlignToView;
 import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
+import 'package:motolii/workspace/state/layers/layer_edits.dart'
+    show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     show expandWithDescendants, setLayerSwitch, shiftLayersBy;
 import 'package:motolii/workspace/state/stage/stage_service.dart'
@@ -101,13 +103,15 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
         ? null
         : renameRequested.value++,
     'thing.solo': () {
-      // Live 42.15 and 42.19 S: solo the selected tracks.
+      // Live 42.15 and 42.19 S: solo the selected tracks as one undo step.
       final ids = <int>{...ws.many, ?ws.selected};
       if (ids.isEmpty || !projectOpen(ws)) return;
       final next = ws.layer?.solo != true;
+      groupBegin(ws);
       for (final t in ids) {
-        ws.after(setLayerSwitch(ws, t, 'solo', next));
+        setLayerSwitch(ws, t, 'solo', next);
       }
+      ws.after(groupEnd(ws));
     },
     'thing.isolate': () {
       if (!projectOpen(ws)) return;

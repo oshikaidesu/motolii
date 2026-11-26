@@ -68,6 +68,7 @@ class ProjectReader {
   void detach() {
     _inside?.listener = null;
     _inside = null;
+    _afters = 0;
     stageTexture = null;
   }
 
@@ -534,10 +535,14 @@ class ProjectReader {
     if (m == null) return;
     _afters++;
     m.answered(ticket).then((r) {
+      if (_gone || !identical(_inside, m)) {
+        _afters = math.max(0, _afters - 1);
+        return;
+      }
       final (a, why) = r;
       then?.call(a >= 1, why);
       if (a >= 1) got?.call(a);
-      _afters--; // What it changed arrives with the engine's next snapshot.
+      _afters = math.max(0, _afters - 1);
     });
   }
 }

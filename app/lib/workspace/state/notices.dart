@@ -41,6 +41,17 @@ class Notices {
     _onChanged();
   }
 
+  /// Clears any active notice, progress bar, and pending auto-clear timer.
+  void reset() {
+    _noticeEnds?.cancel();
+    _noticeEnds = null;
+    final had = _notice != null || _progress != null || noticeGo != null;
+    _notice = null;
+    _progress = null;
+    noticeGo = null;
+    if (had) _onChanged();
+  }
+
   /// Stops the timer that would clear the notice.
   void dispose() => _noticeEnds?.cancel();
 }

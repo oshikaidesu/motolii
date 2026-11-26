@@ -399,114 +399,158 @@ void applyCustomPanelOps(
     'preset_delete',
   };
   final docOps = ops.where((o) => !nonDocOps.contains(o.op)).toList();
-  if (docOps.isNotEmpty) {
-    groupBegin(ws);
-    for (final o in docOps) {
-      switch (o.op) {
-        case 'set':
-          if (o.name.isNotEmpty && (o.value != null || o.word.isNotEmpty)) {
-            m.later(
-              'set',
-              layer: o.layer,
-              name: o.name,
-              number: o.value ?? 0,
-              word: normalizePanelColorWord(o.name, o.word),
-            );
-          }
-        case 'say':
-          if (o.name.isNotEmpty) {
-            m.later(
-              'say',
-              layer: o.layer,
-              name: o.name,
-              word: normalizePanelColorWord(o.name, o.word),
-            );
-          }
-        case 'key':
-          if (o.name.isNotEmpty && o.at != null && o.value != null) {
-            m.later(
-              'key',
-              layer: o.layer,
-              name: o.name,
-              word: '${o.at!}',
-              number: o.value!,
-            );
-            if (o.ease.isNotEmpty) {
-              m.later(
-                'easing',
-                layer: o.layer,
-                name: o.name,
-                number: o.at!,
-                word: o.ease,
-              );
-            }
-          }
-        case 'add':
-          if (o.kind.isNotEmpty || o.file.isNotEmpty) {
-            m.later('add', name: o.kind, word: o.file);
-          }
-        case 'create':
-          final recipe = o.word.isNotEmpty ? o.word : o.name;
-          if (recipe.isNotEmpty) m.later('create', word: recipe);
-        case 'psd':
-          if (o.file.isNotEmpty) m.later('psd', word: o.file);
-        case 'pivot':
-          if (o.layer != 0) {
-            m.later(
-              'pivot',
-              layer: o.layer,
-              word: '${o.x ?? 0.0} ${o.y ?? 0.0}',
-            );
-          }
-        case 'explode':
-          if (o.layer > 0) {
-            m.later(
-              'text_explode',
-              layer: o.layer,
-              word: o.mode.isEmpty ? 'letters' : o.mode,
-            );
-          }
-        case 'outline':
-          if (o.layer > 0) m.later('outline', layer: o.layer);
-        case 'remove':
-          if (o.layer > 0) m.later('remove', layer: o.layer);
-        case 'fx':
-          if (o.file.isNotEmpty) {
-            final cur = o.layer >= 0 ? m.word(o.layer, 'fx') : '';
-            final next = cur.isEmpty ? o.file : '$cur ${o.file}';
-            m.later('say', layer: o.layer, name: 'fx', word: next);
-          }
-        case 'undo':
-          m.later('undo');
-        case 'redo':
-          m.later('redo');
-        case 'later':
-          // Escape hatch for any engine motolii_later verb (mark, guide, split,
-          // brush, fx_move, isolate, ...), keeping the core unconstrained.
-          if (o.name.isNotEmpty) {
-            m.later(
-              o.name,
-              layer: o.layer,
-              name: o.mode,
-              word: o.word.isNotEmpty ? o.word : o.file,
-              number: o.value ?? o.at ?? 0,
-            );
-          }
-      }
+  var grouped = false;
+  int? lastTicket;
+  void ensureGroup() {
+    if (!grouped) {
+      groupBegin(ws);
+      grouped = true;
     }
-    ws.after(groupEnd(ws), onDone);
+  }
+
+  void closeGroup() {
+    if (grouped) {
+      lastTicket = groupEnd(ws);
+      grouped = false;
+    }
+  }
+
+  for (final o in docOps) {
+    final isStandaloneUndo =
+        o.op == 'undo' ||
+        o.op == 'redo' ||
+        (o.op == 'later' && (o.name == 'undo' || o.name == 'redo'));
+    if (isStandaloneUndo) {
+      // Engine undo/redo cannot execute inside an open `together` transaction.
+      closeGroup();
+      lastTicket = m.later(o.op == 'later' ? o.name : o.op);
+      continue;
+    }
+    switch (o.op) {
+      case 'set':
+        if (o.name.isNotEmpty && (o.value != null || o.word.isNotEmpty)) {
+          ensureGroup();
+          lastTicket = m.later(
+            'set',
+            layer: o.layer,
+            name: o.name,
+            number: o.value ?? 0,
+            word: normalizePanelColorWord(o.name, o.word),
+          );
+        }
+      case 'say':
+        if (o.name.isNotEmpty) {
+          ensureGroup();
+          lastTicket = m.later(
+            'say',
+            layer: o.layer,
+            name: o.name,
+            word: normalizePanelColorWord(o.name, o.word),
+          );
+        }
+      case 'key':
+        if (o.name.isNotEmpty && o.at != null && o.value != null) {
+          ensureGroup();
+          lastTicket = m.later(
+            'key',
+            layer: o.layer,
+            name: o.name,
+            word: '${o.at!}',
+            number: o.value!,
+          );
+          if (o.ease.isNotEmpty) {
+            lastTicket = m.later(
+              'easing',
+              layer: o.layer,
+              name: o.name,
+              number: o.at!,
+              word: o.ease,
+            );
+          }
+        }
+      case 'add':
+        if (o.kind.isNotEmpty || o.file.isNotEmpty) {
+          ensureGroup();
+          lastTicket = m.later('add', name: o.kind, word: o.file);
+        }
+      case 'create':
+        final recipe = o.word.isNotEmpty ? o.word : o.name;
+        if (recipe.isNotEmpty) {
+          ensureGroup();
+          lastTicket = m.later('create', word: recipe);
+        }
+      case 'psd':
+        if (o.file.isNotEmpty) {
+          ensureGroup();
+          lastTicket = m.later('psd', word: o.file);
+        }
+      case 'pivot':
+        if (o.layer != 0) {
+          ensureGroup();
+          lastTicket = m.later(
+            'pivot',
+            layer: o.layer,
+            word: '${o.x ?? 0.0} ${o.y ?? 0.0}',
+          );
+        }
+      case 'explode':
+        if (o.layer > 0) {
+          ensureGroup();
+          lastTicket = m.later(
+            'text_explode',
+            layer: o.layer,
+            word: o.mode.isEmpty ? 'letters' : o.mode,
+          );
+        }
+      case 'outline':
+        if (o.layer > 0) {
+          ensureGroup();
+          lastTicket = m.later('outline', layer: o.layer);
+        }
+      case 'remove':
+        if (o.layer > 0) {
+          ensureGroup();
+          lastTicket = m.later('remove', layer: o.layer);
+        }
+      case 'fx':
+        if (o.file.isNotEmpty) {
+          ensureGroup();
+          final cur = o.layer >= 0 ? m.word(o.layer, 'fx') : '';
+          final next = cur.isEmpty ? o.file : '$cur ${o.file}';
+          lastTicket = m.later('say', layer: o.layer, name: 'fx', word: next);
+        }
+      case 'later':
+        // Escape hatch for any engine motolii_later verb (mark, guide, split,
+        // brush, fx_move, isolate, ...), keeping the core unconstrained.
+        if (o.name.isNotEmpty) {
+          ensureGroup();
+          lastTicket = m.later(
+            o.name,
+            layer: o.layer,
+            name: o.mode,
+            word: o.word.isNotEmpty ? o.word : o.file,
+            number: o.value ?? o.at ?? 0,
+          );
+        }
+    }
+  }
+  closeGroup();
+  if (lastTicket case final ticket?) {
+    ws.after(ticket, onDone);
   } else {
     onDone?.call(true, '');
   }
   for (final o in ops) {
     switch (o.op) {
       case 'select':
-        if (o.layers.isEmpty) {
+        final ids = o.layers.toSet();
+        if (ids.isEmpty) {
           ws.select(null);
-        } else if (o.layers.length == 1) {
-          ws.select(o.layers.first);
+        } else if (ids.length == 1) {
+          ws.select(ids.first);
         } else {
-          ws.pickMany(o.layers);
+          ws.select(ids.last);
+          ws.pickMany(ids, lead: ids.last);
         }
       case 'time' when o.at != null:
         ws.frame = (o.at! * WorkspaceController.fps).round();

@@ -254,16 +254,23 @@ extension LayerCommands on WorkspaceState {
       'sound.duck': () async {
         // Audacity's Auto Duck: lowers each selected video under the sound of all the other layers, whose loudness is read first.
         final all = pickedLayers();
+        final doc = ws.document;
         if (!projectOpen(ws) || all.isEmpty) return;
         for (final t in stageLayers(ws)) {
-          if (!all.contains(t)) await loudnessOf(ws, t);
+          if (!all.contains(t)) {
+            if (!projectOpen(ws) || ws.document != doc) return;
+            await loudnessOf(ws, t);
+          }
         }
+        if (!projectOpen(ws) || ws.document != doc) return;
+        groupBegin(ws);
         for (final t in all) {
           ws.after(
             duckLayer(ws, t),
             (done, why) => done ? null : ws.notice = 'Not ducked: $why',
           );
         }
+        ws.after(groupEnd(ws));
       },
     };
   }

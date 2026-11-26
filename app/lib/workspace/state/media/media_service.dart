@@ -147,32 +147,46 @@ void placeFileLayer(
   required (double, double)? cut,
   required void Function(bool done, String why) settled,
 }) {
-  final m = ws.inside!, still = stillSeconds != null;
-  if (still || cut != null || fit) {
-    m.later(
-      'together',
-      number: 1,
-    ); // Adding, fitting and setting the length are one undo step.
-  }
-  ws.after(m.later(verb, word: file), settled, (made) => ws.select(made));
-  if (fit) m.later('fit', layer: -1, word: 'fit');
-  if (stillSeconds case final seconds?) {
-    m.later(
-      'set',
-      layer: -1,
-      name: 'duration',
-      number: seconds,
-    ); // Applies to the layer just added.
-  }
-  if (cut case (final a, final b)) {
-    mediaSecondsOf(m.libPath, file).then((len) {
-      // The length is already known because the range band drew it. The begin time is where the band's left end is in the video.
+  final m = ws.inside;
+  if (m == null) return;
+  void place({double? cutLen}) {
+    // Re-check that the same engine is still attached after awaiting mediaSecondsOf.
+    if (!identical(ws.inside, m)) return;
+    final grouped = stillSeconds != null || cut != null || fit;
+    if (grouped) {
+      m.later(
+        'together',
+        number: 1,
+      ); // Adding, fitting and setting the length are one undo step.
+    }
+    ws.after(m.later(verb, word: file), settled, (made) => ws.select(made));
+    if (fit) m.later('fit', layer: -1, word: 'fit');
+    if (stillSeconds case final seconds?) {
+      m.later(
+        'set',
+        layer: -1,
+        name: 'duration',
+        number: seconds,
+      ); // Applies to the layer just added.
+    }
+    if (cut case (final a, final b)) {
+      final len = cutLen ?? 0.0;
       m.later('set', layer: -1, name: 'begin', number: a * len);
       m.later('set', layer: -1, name: 'duration', number: (b - a) * len);
+    }
+    if (grouped) {
       ws.after(m.later('together'), (_, _) => ws.reread());
-    });
-  } else if (still || fit) {
-    ws.after(m.later('together'), (_, _) => ws.reread());
+    }
+  }
+
+  if (cut != null) {
+    // Await GStreamer duration before opening a `together` transaction so no undo group spans an async gap.
+    mediaSecondsOf(
+      m.libPath,
+      file,
+    ).then((len) => place(cutLen: len), onError: (_, _) => place(cutLen: 0.0));
+  } else {
+    place();
   }
 }
 

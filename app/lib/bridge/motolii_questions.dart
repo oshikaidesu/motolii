@@ -91,10 +91,13 @@ extension MotoliiQuestions on Motolii {
   });
 
   /// Export progress 0→1. Safe to call on UI thread (atomically updated per frame).
-  double exportFraction() => bindings.motolii_export_fraction(handle);
+  double exportFraction() =>
+      isClosed ? 0.0 : bindings.motolii_export_fraction(handle);
 
   /// Cancel the running export at the next frame boundary.
-  void cancelExport() => bindings.motolii_export_cancel(handle);
+  void cancelExport() {
+    if (!isClosed) bindings.motolii_export_cancel(handle);
+  }
 
   /// Each property as the stage shows it at the given time (after relations). Null if none. Isolate.
   Future<List<double?>> shownAt(List<(int, String, double)> asks) => _ask((
@@ -232,11 +235,13 @@ extension MotoliiQuestions on Motolii {
     return got > 0 ? p : null;
   });
 
-  /// Run a query on another isolate.
+  /// Run a query on another isolate, tracked so [close] waits before freeing [handle].
   Future<T> _ask<T>(T Function(DynamicLibrary lib, EngineHandle m) ask) {
     final lib = libPath, at = handle.address;
-    return Isolate.run(
-      () => ask(DynamicLibrary.open(lib), EngineHandle.fromAddress(at)),
+    return trackAsk(
+      () => Isolate.run(
+        () => ask(DynamicLibrary.open(lib), EngineHandle.fromAddress(at)),
+      ),
     );
   }
 
@@ -247,6 +252,7 @@ extension MotoliiQuestions on Motolii {
     required double to,
     int n = 24,
   }) {
+    if (isClosed) return null;
     final out = malloc<Double>(4 * n);
     final got = bindings.motolii_path3(handle, layer, copy, 0, to, n, out),
         p = [for (var i = 0; i < 4 * got; i++) out[i]];
@@ -314,6 +320,7 @@ extension MotoliiQuestions on Motolii {
 
   /// Waits for a ticket's answer: (status, reason or script reply). One Completer per ticket, no polling.
   Future<(int, String)> answered(int ticket) {
+    if (isClosed) return Future.value((0, 'closed'));
     final a = answer(ticket);
     if (a >= 0) return Future.value((a, answerWhy));
     return (waiting[ticket] ??= Completer<(int, String)>()).future;
@@ -325,6 +332,7 @@ extension MotoliiQuestions on Motolii {
 
   /// -1 pending, 0 refused, 1 done. Each answer reported once.
   int answer(int ticket) {
+    if (isClosed) return 0;
     final a = bindings.motolii_answer(handle, ticket);
     // Read snapshots made before the answer.
     if (a >= 0) takeSnapshots(3);

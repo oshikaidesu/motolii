@@ -260,16 +260,17 @@ class KeymapShortcuts extends StatelessWidget {
   );
 }
 
+/// True while keyboard focus is inside a text field or code editor.
+/// flutter_code_editor uses a standard TextField, so EditableTextState covers it too.
+bool isTextInputFocused() {
+  final at = FocusManager.instance.primaryFocus?.context;
+  return at?.findAncestorStateOfType<EditableTextState>() != null ||
+      at?.findAncestorWidgetOfExactType<CodeField>() != null;
+}
+
 class _Command extends Action<CommandIntent> {
   _Command(this.commands);
   final Map<String, VoidCallback> commands;
-  // True while focus is in a text field or a code editor.
-  // flutter_code_editor uses a standard TextField, so EditableTextState covers it.
-  static bool get _typing {
-    final at = FocusManager.instance.primaryFocus?.context;
-    return at?.findAncestorStateOfType<EditableTextState>() != null ||
-        at?.findAncestorWidgetOfExactType<CodeField>() != null;
-  }
 
   static const _textEditingCommands = {
     'edit.selectAll',
@@ -281,7 +282,7 @@ class _Command extends Action<CommandIntent> {
   @override
   bool isEnabled(CommandIntent intent) =>
       commands.containsKey(intent.name) &&
-      !(_typing &&
+      !(isTextInputFocused() &&
           (intent.plain || _textEditingCommands.contains(intent.name)));
   @override
   Object? invoke(CommandIntent intent) {

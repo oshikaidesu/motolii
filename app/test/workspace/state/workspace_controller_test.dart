@@ -88,16 +88,91 @@ void main() {
       expect((ws.aim, ws.toolPanelManual, ws.toolPanel), (null, null, 'Tools'));
     });
 
-    test('pickMany replaces the layers picked together, tells picked every time, and leaves the selected layer alone', () {
-      final ws = _ws()..select(9);
-      expect(_told(ws, () => ws.pickMany([3, 4])), {WorkspaceAspect.picked: 1});
-      expect(ws.many, {3, 4});
-      expect((ws.manyInOrder, ws.selected), (false, 9));
-      expect(_told(ws, () => ws.pickMany([4], inOrder: true)), {
+    test('pickMany keeps selected consistent, clears keyframes, and resets cleanly when empty', () {
+      final ws = _ws()
+        ..select(9)
+        ..pickKey(_a); // _a is on layer 3, so selected is 3
+      expect(_told(ws, () => ws.pickMany([4, 5])), {WorkspaceAspect.picked: 1});
+      expect(ws.many, {4, 5});
+      expect((ws.manyInOrder, ws.selected), (false, 5));
+      expect(ws.keys, isEmpty);
+      // When selected is already in many, pickMany preserves it.
+      ws.select(3);
+      expect(_told(ws, () => ws.pickMany([3, 4], inOrder: true, lead: 3)), {
         WorkspaceAspect.picked: 1,
       });
-      expect(ws.many, {4});
-      expect(ws.manyInOrder, isTrue);
+      expect(ws.many, {3, 4});
+      expect((ws.manyInOrder, ws.selected, ws.lead), (true, 3, 3));
+      // Empty pickMany clears stale selected/lead/manyInOrder state.
+      expect(_told(ws, () => ws.pickMany(const [])), {
+        WorkspaceAspect.picked: 1,
+      });
+      expect(ws.many, isEmpty);
+      expect((ws.manyInOrder, ws.selected, ws.lead), (false, null, null));
+    });
+
+    test(
+      'syncWithLayers prunes deleted layer ids from many, lead, and selected',
+      () {
+        final ws = _ws()
+          ..layers.addAll([
+            _layer(1, LayerKind.shape),
+            _layer(2, LayerKind.shape),
+            _layer(3, LayerKind.shape),
+          ])
+          ..select(2)
+          ..pickMany([1, 2, 3], inOrder: true, lead: 2);
+        // Remove layer 2 (both selected and lead).
+        ws.layers.removeWhere((l) => l.id == 2);
+        ws.selection.syncWithLayers();
+        expect(ws.many, {1, 3});
+        expect(ws.selected, 3);
+        expect(ws.lead, 3);
+        expect(ws.manyInOrder, isTrue);
+
+        // Remove remaining selected layers 1 and 3.
+        ws.layers.clear();
+        ws.selection.syncWithLayers();
+        expect(ws.many, isEmpty);
+        expect(ws.selected, isNull);
+        expect(ws.lead, isNull);
+        expect(ws.manyInOrder, isFalse);
+      },
+    );
+
+    test('session reset helpers clear selection, folds, notices, and live state cleanly', () {
+      final ws = _ws()
+        ..layers.addAll([
+          _layer(1, LayerKind.group),
+          _layer(2, LayerKind.shape),
+        ])
+        ..select(2)
+        ..pickMany([1, 2], inOrder: true, lead: 1)
+        ..aim = 'stroke'
+        ..turnGroup(1)
+        ..notice = 'Saved…';
+      ws.live.scrubbing.value = true;
+
+      expect(_told(ws, ws.selection.reset), {WorkspaceAspect.picked: 1});
+      expect(ws.selected, isNull);
+      expect(ws.many, isEmpty);
+      expect(ws.lead, isNull);
+      expect(ws.aim, isNull);
+      // Second reset is a no-op with no extra notification.
+      expect(_told(ws, ws.selection.reset), isEmpty);
+
+      expect(_told(ws, ws.folds.reset), {WorkspaceAspect.animating: 1});
+      expect(ws.groupOpen(1), isFalse);
+      expect(ws.lanesOpen(1), isFalse);
+      expect(_told(ws, ws.folds.reset), isEmpty);
+
+      expect(_told(ws, ws.notices.reset), {WorkspaceAspect.notice: 1});
+      expect(ws.notice, isNull);
+      expect(_told(ws, ws.notices.reset), isEmpty);
+
+      ws.live.reset();
+      expect(ws.live.isOpen, isFalse);
+      expect(ws.live.scrubbing.value, isFalse);
     });
 
     test('pickKey selects the keyframe and its layer, and with add keeps the keyframes already selected', () {

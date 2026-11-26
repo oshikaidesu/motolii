@@ -133,6 +133,16 @@ class LiveEdit {
 
   // ---- common -----------------------------------------------
 
+  /// Resets local gesture state without sending commands to the engine (used on project switch).
+  void reset() {
+    _open = false;
+    _going = false;
+    _carry = false;
+    _keysOnly = false;
+    _waiting = null;
+    scrubbing.value = false;
+  }
+
   /// Takes the whole gesture back — carry or live writes — and returns whether there was one.
   bool cancel() {
     final m = ws.inside;

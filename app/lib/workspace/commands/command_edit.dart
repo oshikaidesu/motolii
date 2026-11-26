@@ -8,6 +8,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/storage/pasteboard_files.dart' show clipboardFilePaths;
 import 'package:motolii/storage/window_paths.dart' show clipboardFileThere;
+import 'package:motolii/workspace/commands/undo_step_name.dart'
+    show undoStepName;
 import 'package:motolii/workspace/edits/keyframe_edits.dart';
 import 'package:motolii/workspace/state/document/command_writes.dart';
 import 'package:motolii/workspace/state/media/create_service.dart'
@@ -16,6 +18,7 @@ import 'package:motolii/workspace/state/media/media_service.dart'
     show placeFileLayer;
 import 'package:motolii/workspace/state/document/document_writes.dart'
     show requestUndo;
+import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/stage/stage_service.dart'
@@ -44,11 +47,23 @@ extension EditCommands on WorkspaceState {
       'edit.undo': () =>
           typed(const UndoTextIntent(SelectionChangedCause.keyboard))
           ? null
-          : requestUndo(ws, redo: false),
+          : requestUndo(
+              ws,
+              redo: false,
+              then: (done, why) => ws.notice = done
+                  ? undoStepName(ws, 'Undone')
+                  : (why.isNotEmpty ? why : null),
+            ),
       'edit.redo': () =>
           typed(const RedoTextIntent(SelectionChangedCause.keyboard))
           ? null
-          : requestUndo(ws, redo: true),
+          : requestUndo(
+              ws,
+              redo: true,
+              then: (done, why) => ws.notice = done
+                  ? undoStepName(ws, 'Redone')
+                  : (why.isNotEmpty ? why : null),
+            ),
       'edit.cut': () {
         // Unless the user is typing text, copy the selected layer and then remove it, as one undo step each
         if (typed(
@@ -125,7 +140,8 @@ extension EditCommands on WorkspaceState {
         // 1 ファイル 1 レイヤーとして置く. 以降のコード/キーフレームペーストは走らない。
         Future<bool> pasteFiles() async {
           final paths = await clipboardFilePaths();
-          if (paths.isEmpty) return false;
+          if (paths.isEmpty || !projectOpen(ws)) return false;
+          groupBegin(ws);
           for (final p in paths) {
             placeFileLayer(
               ws,
@@ -141,6 +157,7 @@ extension EditCommands on WorkspaceState {
               },
             );
           }
+          ws.after(groupEnd(ws));
           return true;
         }
 
@@ -165,14 +182,16 @@ extension EditCommands on WorkspaceState {
       },
       'edit.copyStyle': () => copy(style: true),
       'edit.pasteStyle': () {
-        // Applies to every selected layer.
+        // Applies to every selected layer as one undo step.
         final all = {...ws.many, ?ws.selected};
-        if (!clipboardFileThere('style') || all.isEmpty) {
+        if (!projectOpen(ws) || !clipboardFileThere('style') || all.isEmpty) {
           return;
         }
+        groupBegin(ws);
         for (final t in all) {
-          ws.after(pasteStyleTo(ws, t));
+          pasteStyleTo(ws, t);
         }
+        ws.after(groupEnd(ws));
       },
       'edit.selectAll': () =>
           typed(const SelectAllTextIntent(SelectionChangedCause.keyboard))

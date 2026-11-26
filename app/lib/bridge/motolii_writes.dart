@@ -25,68 +25,89 @@ extension MotoliiWrites on Motolii {
 
   /// Writes the current preview as a PNG.
   bool still(String png) =>
+      !isClosed &&
       withStrings([png], (s) => bindings.motolii_still(handle, s[0])) != 0;
 
   /// Stores a poster frame in the project and writes it to [png].
   bool poster(String png) =>
+      !isClosed &&
       withStrings([png], (s) => bindings.motolii_poster(handle, s[0])) != 0;
 
   /// Copies the project and its media into [folder]. Returns file count, or -1 on failure.
-  int pack(String folder, String name) => withStrings([
-    folder,
-    name,
-  ], (s) => bindings.motolii_pack(handle, s[0], s[1]));
+  int pack(String folder, String name) => isClosed
+      ? -1
+      : withStrings([
+          folder,
+          name,
+        ], (s) => bindings.motolii_pack(handle, s[0], s[1]));
 
-  bool play(bool on) => bindings.motolii_play(handle, on ? 1 : 0) != 0;
+  bool play(bool on) =>
+      !isClosed && bindings.motolii_play(handle, on ? 1 : 0) != 0;
 
-  bool at(double seconds) => bindings.motolii_at(handle, seconds) != 0;
+  bool at(double seconds) =>
+      !isClosed && bindings.motolii_at(handle, seconds) != 0;
 
   /// Evaluates an arithmetic expression. Returns null if invalid.
-  double? workOut(String sum) => withStrings([sum], (s) {
-    final out = malloc<Double>();
-    try {
-      return bindings.motolii_work_out(handle, s[0], out) != 0
-          ? out.value
-          : null;
-    } finally {
-      malloc.free(out);
-    }
-  });
+  double? workOut(String sum) => isClosed
+      ? null
+      : withStrings([sum], (s) {
+          final out = malloc<Double>();
+          try {
+            return bindings.motolii_work_out(handle, s[0], out) != 0
+                ? out.value
+                : null;
+          } finally {
+            malloc.free(out);
+          }
+        });
 
   /// Adds a layer. Returns its number, or 0 on failure.
-  int add(String kind, String file) => tookSnapshots(
-    withStrings([kind, file], (s) => bindings.motolii_add(handle, s[0], s[1])),
-  );
+  int add(String kind, String file) => isClosed
+      ? 0
+      : tookSnapshots(
+          withStrings([
+            kind,
+            file,
+          ], (s) => bindings.motolii_add(handle, s[0], s[1])),
+        );
 
   bool remove(int layer) =>
-      tookSnapshots(bindings.motolii_remove(handle, layer) != 0);
+      !isClosed && tookSnapshots(bindings.motolii_remove(handle, layer) != 0);
 
-  bool set(int layer, String name, double number) => tookSnapshots(
-    withStrings([
-          name,
-        ], (s) => bindings.motolii_set(handle, layer, s[0], number)) !=
-        0,
-  );
+  bool set(int layer, String name, double number) =>
+      !isClosed &&
+      tookSnapshots(
+        withStrings([
+              name,
+            ], (s) => bindings.motolii_set(handle, layer, s[0], number)) !=
+            0,
+      );
 
-  bool say(int layer, String name, String word) => tookSnapshots(
-    withStrings([
-          name,
-          word,
-        ], (s) => bindings.motolii_say(handle, layer, s[0], s[1])) !=
-        0,
-  );
+  bool say(int layer, String name, String word) =>
+      !isClosed &&
+      tookSnapshots(
+        withStrings([
+              name,
+              word,
+            ], (s) => bindings.motolii_say(handle, layer, s[0], s[1])) !=
+            0,
+      );
 
-  bool key(int layer, String name, double at, double number) => tookSnapshots(
-    withStrings([
-          name,
-        ], (s) => bindings.motolii_key(handle, layer, s[0], at, number)) !=
-        0,
-  );
+  bool key(int layer, String name, double at, double number) =>
+      !isClosed &&
+      tookSnapshots(
+        withStrings([
+              name,
+            ], (s) => bindings.motolii_key(handle, layer, s[0], at, number)) !=
+            0,
+      );
 
   /// While on, every changed value gets a keyframe at the current time.
-  void keying(bool on) => bindings.motolii_keying(handle, on ? 1 : 0);
+  void keying(bool on) {
+    if (!isClosed) bindings.motolii_keying(handle, on ? 1 : 0);
+  }
 
-  bool get keyingNow => bindings.motolii_keying(handle, -1) != 0;
+  bool get keyingNow => !isClosed && bindings.motolii_keying(handle, -1) != 0;
 
   /// Starts a drag. The change becomes part of the project only on drag end (one undo step).
   void take(int layer) => later('drag_start', layer: layer);
@@ -95,36 +116,47 @@ extension MotoliiWrites on Motolii {
   void takeBars(Iterable<int> layers) =>
       later('drag_start', word: layers.join(' '));
 
-  /// Updates the drag. [by]: 'place' (canvas delta), 'bar'/'head'/'tail' (time delta), or a property name (new value).
+  /// Updates the drag asynchronously on the render thread via `posted()` (coalesced on the same FIFO queue as `later`).
+  /// Supports 2D `(a, b)` coordinates and live snapshot updates; use [dragUpdateLater] when a ticketed batch step is needed.
   bool dragUpdate(String by, double a, [double b = 0]) =>
+      !isClosed &&
       withStrings([
-        by,
-      ], (s) => bindings.motolii_drag_update(handle, s[0], a, b)) !=
-      0;
+            by,
+          ], (s) => bindings.motolii_drag_update(handle, s[0], a, b)) !=
+          0;
+
+  /// Queues a non-coalesced ticketed `drag_update` step (e.g. `effect`, `keys`, `say:<prop>`, or batched `bar`).
+  int dragUpdateLater(String name, {String word = '', double number = 0}) =>
+      later('drag_update', name: name, word: word, number: number);
 
   /// Updates the coalesced in-memory keyframe time remap overlay (empty clears it).
   bool dragKeys(String spec) => dragUpdate('keys:$spec', 0);
 
   /// Updates a word/color property in memory on the held layer (no SQLite write until drag_end).
   int dragUpdateWord(String prop, String word) =>
-      later('drag_update', name: 'say:$prop', word: word);
+      dragUpdateLater('say:$prop', word: word);
 
-  bool get looping => bindings.motolii_loop(handle, -1) != 0;
+  bool get looping => !isClosed && bindings.motolii_loop(handle, -1) != 0;
 
-  set looping(bool on) => bindings.motolii_loop(handle, on ? 1 : 0);
+  set looping(bool on) {
+    if (!isClosed) bindings.motolii_loop(handle, on ? 1 : 0);
+  }
 
   /// Runs a recipe script as one undo step. Returns the new layer, or 0.
-  int create(String script) => tookSnapshots(
-    withStrings([script], (s) => bindings.motolii_create(handle, s[0])),
-  );
+  int create(String script) => isClosed
+      ? 0
+      : tookSnapshots(
+          withStrings([script], (s) => bindings.motolii_create(handle, s[0])),
+        );
 
   /// Groups [changes] into one undo step.
   T together<T>(T Function() changes) {
+    if (isClosed) return changes();
     bindings.motolii_together(handle, 1);
     try {
       return changes();
     } finally {
-      bindings.motolii_together(handle, 0);
+      if (!isClosed) bindings.motolii_together(handle, 0);
     }
   }
 
@@ -135,9 +167,11 @@ extension MotoliiWrites on Motolii {
     String name = '',
     String word = '',
     double number = 0,
-  }) => withStrings([
-    call,
-    name,
-    word,
-  ], (s) => bindings.motolii_later(handle, s[0], layer, s[1], s[2], number));
+  }) => isClosed
+      ? 0
+      : withStrings(
+          [call, name, word],
+          (s) =>
+              bindings.motolii_later(handle, s[0], layer, s[1], s[2], number),
+        );
 }

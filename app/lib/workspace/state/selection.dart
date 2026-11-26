@@ -87,8 +87,18 @@ class Selection {
     many
       ..clear()
       ..addAll(ids);
-    manyInOrder = inOrder;
-    this.lead = lead;
+    manyInOrder = many.isNotEmpty && inOrder;
+    this.lead = many.isEmpty ? null : lead;
+    _keys.clear();
+    keyLead = null;
+    _stretches.clear();
+    stretchLead = null;
+    if (many.isEmpty) {
+      _selected = null;
+      _aim = null;
+    } else if (_selected == null || !many.contains(_selected)) {
+      _selected = many.last;
+    }
     _onChanged();
   }
 
@@ -199,12 +209,43 @@ class Selection {
     _onChanged();
   }
 
+  /// Clears all selection state when switching projects.
+  void reset() {
+    final had =
+        _selected != null ||
+        many.isNotEmpty ||
+        lead != null ||
+        manyInOrder ||
+        _keys.isNotEmpty ||
+        keyLead != null ||
+        _stretches.isNotEmpty ||
+        stretchLead != null ||
+        _aim != null;
+    _selected = null;
+    many.clear();
+    manyInOrder = false;
+    lead = null;
+    _keys.clear();
+    keyLead = null;
+    _stretches.clear();
+    stretchLead = null;
+    _aim = null;
+    if (had) _onChanged();
+  }
+
   /// Brings the selection in line with the layers after they were read again. It tells no one: the reader does.
   void syncWithLayers() {
     final layers = _layers();
-    if (_selected != null && layers.every((l) => l.id != _selected)) {
-      // The selected layer is gone: select the first. With nothing selected, the selection stays empty.
-      _selected = layers.firstOrNull?.id;
+    final alive = {for (final l in layers) l.id};
+    many.removeWhere((id) => !alive.contains(id));
+    if (many.isEmpty) manyInOrder = false;
+    if (lead != null && !alive.contains(lead)) {
+      lead = many.isNotEmpty ? many.last : null;
+    }
+    if (_selected != null && !alive.contains(_selected)) {
+      // The selected layer is gone: prefer a surviving multi-selected layer, else the first.
+      // With nothing selected, the selection stays empty.
+      _selected = many.isNotEmpty ? many.last : layers.firstOrNull?.id;
     }
     // A selected keyframe stays selected while it exists; a selected stretch moves to that property's next keyframe.
     _keys.removeWhere(

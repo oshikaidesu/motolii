@@ -40,8 +40,7 @@ extension WorkspaceMenus on WorkspaceState {
       }),
       'file.poster': () {
         // The frame the project picture is drawn at from now on.
-        // The playhead frame is divided by 60 because the preview runs at sixty frames a second.
-        if (setProjectPoster(ws, ws.frame / 60)) {
+        if (setProjectPoster(ws, ws.frame / WorkspaceController.fps)) {
           ws.notice = 'Project picture: ${ws.frame}';
         }
       },

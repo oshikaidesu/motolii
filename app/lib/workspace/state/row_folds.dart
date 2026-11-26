@@ -39,6 +39,18 @@ class RowFolds {
   /// Forgets which lanes the user shut while Animate held every layer open. It tells no one: the caller does.
   void forgetShut() => _lanesShut.clear();
 
+  /// Closes all unfolded lanes and groups when switching projects.
+  void reset() {
+    final had =
+        _lanesOpen.isNotEmpty ||
+        _lanesShut.isNotEmpty ||
+        _groupsOpen.isNotEmpty;
+    _lanesOpen.clear();
+    _lanesShut.clear();
+    _groupsOpen.clear();
+    if (had) _onChanged();
+  }
+
   // The open groups. A closed group is one row, like a precomposed layer or Alight Motion's group (the triangle is
   // Apple Motion's and Cavalry's). Only the rows fold; the document does not know and the file does not save it.
   final _groupsOpen = <int>{};

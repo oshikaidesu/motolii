@@ -1,26 +1,66 @@
 // Window settings that persist between runs (the zoom and the skin), stored in ~/.motolii/window.xml like this:
 //   <Motolii><Window><Zoom Value="1.17"/><Skin Value="labs"/></Window></Motolii>
 
-import 'package:motolii/storage/host_platform.dart' show homeFolder;
-
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
+import 'package:motolii/storage/host_platform.dart' show homeFolder;
 import 'package:motolii/storage/json_file.dart' show fileKeep;
 
-/// Reads and writes the window settings file.
+/// Reads and writes the window settings file, backed by an in-memory cache to avoid per-frame disk I/O.
 abstract final class WindowFile {
-  static File get _file => File('$homeFolder/.motolii/window.xml');
+  /// Increments on every [set], allowing listeners to react without polling disk.
+  static final revision = ValueNotifier<int>(0);
+
+  @visibleForTesting
+  static File? fileForTest;
+
+  static Map<String, String>? _cache;
+  static String? _cachedPath;
+
+  static File get _file =>
+      fileForTest ?? File('$homeFolder/.motolii/window.xml');
+
+  @visibleForTesting
+  static void resetCacheForTest() {
+    _cache = null;
+    _cachedPath = null;
+  }
+
+  static String _escapeXml(String s) => s
+      .replaceAll('&', '&amp;')
+      .replaceAll('"', '&quot;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;');
+
+  static final _xmlEntity = RegExp(r'&(amp|quot|lt|gt|apos);');
+
+  static String _unescapeXml(String s) => s.replaceAllMapped(
+    _xmlEntity,
+    (m) => switch (m.group(1)) {
+      'amp' => '&',
+      'quot' => '"',
+      'lt' => '<',
+      'gt' => '>',
+      'apos' => "'",
+      _ => m.group(0)!,
+    },
+  );
 
   static Map<String, String> _all() {
+    final file = _file;
+    final path = file.path;
+    if (_cache != null && _cachedPath == path) return _cache!;
+    _cachedPath = path;
     try {
-      return {
+      return _cache = {
         for (final m in RegExp(
           r'<(\w+)\s+Value="([^"]*)"\s*/>',
-        ).allMatches(_file.readAsStringSync()))
-          m.group(1)!: m.group(2)!,
+        ).allMatches(file.readAsStringSync()))
+          m.group(1)!: _unescapeXml(m.group(2)!),
       };
     } catch (_) {
-      return {};
+      return _cache = {};
     }
   }
 
@@ -41,7 +81,8 @@ abstract final class WindowFile {
     value == null ? all.remove(name) : all[name] = value;
     fileKeep(
       _file,
-      '<?xml version="1.0" encoding="UTF-8"?>\n<Motolii>\n\t<Window>\n${[for (final e in all.entries) '\t\t<${e.key} Value="${e.value}"/>'].join('\n')}\n\t</Window>\n</Motolii>\n',
+      '<?xml version="1.0" encoding="UTF-8"?>\n<Motolii>\n\t<Window>\n${[for (final e in all.entries) '\t\t<${e.key} Value="${_escapeXml(e.value)}"/>'].join('\n')}\n\t</Window>\n</Motolii>\n',
     );
+    revision.value++;
   }
 }

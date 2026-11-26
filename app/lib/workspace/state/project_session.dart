@@ -39,7 +39,7 @@ class ProjectSession {
     _engine = null;
     if (e == null) return;
     await stopStageTextures(e.handle.address);
-    e.close();
+    await e.closeAsync();
   }
 
   /// Asks the engine to follow the elements as a project opens. It is sent before the controller is joined, so the
