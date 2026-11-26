@@ -338,3 +338,8 @@ int motolii_play(Motolii* m, int playing) {
 }
 // Returns the current time in seconds.
 double motolii_now(Motolii* m) { return m->playback.now; }
+extern "C" void motolii_sys_load_raw(double* cpu_pct, double* peak_core_pct,
+                                     double* ram_pct);
+void motolii_sys_load(double* cpu_pct, double* peak_core_pct, double* ram_pct) {
+  motolii_sys_load_raw(cpu_pct, peak_core_pct, ram_pct);
+}

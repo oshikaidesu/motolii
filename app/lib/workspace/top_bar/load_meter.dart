@@ -1,5 +1,4 @@
-// The engine's load in the top bar, as a mixer shows its CPU: how much of a frame's time the render thread and the
-// GPU each take.
+// Process CPU (with busiest-core peak) and system RAM in the top bar, backed by Rust `sysinfo`.
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -9,7 +8,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
-/// Two bars, CPU and GPU, each the part of one frame's time the engine took, read twice a second.
+/// Two bars, CPU (process usage with busiest-core peak tick) and RAM, sampled via `sysinfo`.
 class LoadMeter extends StatefulWidget {
   const LoadMeter({super.key});
   @override
@@ -18,24 +17,22 @@ class LoadMeter extends StatefulWidget {
 
 class _LoadMeterState extends State<LoadMeter> {
   late final Timer _look;
-  // Whole per cents as shown (the render thread's mean and most, the GPU's): built again only when one differs.
+  // Whole per cents as shown (process CPU, busiest core, RAM): rebuilt only when one differs.
   (int, int, int) _shown = (0, 0, 0);
 
   @override
   void initState() {
     super.initState();
-    _look = Timer.periodic(const Duration(milliseconds: 500), (_) {
-      final load = engineLoadTaken(WorkspaceScope.read(context));
-      // No frame drawn since the last look: the engine is at rest.
-      final next = load == null
-          ? (0, 0, 0)
-          : (
-              (load.cpu * 100).round(),
-              (load.cpuMost * 100).round(),
-              (load.gpu * 100).round(),
-            );
-      if (next != _shown && mounted) setState(() => _shown = next);
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _sample());
+    _look = Timer.periodic(const Duration(seconds: 1), (_) => _sample());
+  }
+
+  void _sample() {
+    if (!mounted) return;
+    final s = systemLoadNow(WorkspaceScope.read(context));
+    if (s == null) return;
+    final next = (s.cpu, s.peak, s.ram);
+    if (next != _shown) setState(() => _shown = next);
   }
 
   @override
@@ -52,14 +49,14 @@ class _LoadMeterState extends State<LoadMeter> {
       children: [
         LoadBar(label: 'CPU', percent: _shown.$1, most: _shown.$2),
         SizedBox(width: Shape.s(8)),
-        LoadBar(label: 'GPU', percent: _shown.$3),
+        LoadBar(label: 'RAM', percent: _shown.$3),
       ],
     ),
   );
 }
 
-/// One load: its name, a bar filled to [percent] of a frame's time with a tick at [most], and the number.
-/// At 100 the frame's time is used up, and the bar and number turn to the alert colour.
+/// One load: its name, a bar filled to [percent] with an optional peak tick at [most], and the number.
+/// At 100 or above, the bar and number turn to the alert colour.
 class LoadBar extends StatelessWidget {
   const LoadBar({
     super.key,

@@ -530,6 +530,8 @@ const char* motolii_fx_titles(Motolii* m, int layer);
 int motolii_play(Motolii* m, int playing);
 /* Returns the preview's current time. */
 double motolii_now(Motolii* m);
+/* Samples process CPU %, busiest-core CPU %, and system RAM % (0..100) via sysinfo. */
+void motolii_sys_load(double* cpu_pct, double* peak_core_pct, double* ram_pct);
 #if defined(_WIN32) && defined(MOTOLII_EXPORTS)
 #pragma clang attribute pop
 #endif

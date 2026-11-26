@@ -24,6 +24,8 @@ icu_segmenter = { version = "=2.4.0", default-features = false, features = ["com
 # The SVG's own text and its transform attribute, read as resvg reads them (svg.rs).
 roxmltree = "0.20"
 svgtypes = "0.16"
+# Cross-platform OS CPU & memory counters for the top bar load meter (macOS / Windows / Linux).
+sysinfo = { version = "0.35", default-features = false, features = ["system"] }
 
 # Stylo with one patch (deps/stylo.sh, deps/patches/stylo/).
 [patch.crates-io]
