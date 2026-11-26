@@ -15,6 +15,7 @@ import 'package:acpd/acpd.dart'
 import 'package:acpd_io/acpd_io.dart' show AcpAgentConfig;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
@@ -23,6 +24,7 @@ import 'package:motolii/storage/folder_files.dart';
 import 'package:motolii/storage/open_in_host.dart' show pickFile;
 import 'package:motolii/storage/script_files.dart' show textOf;
 import 'package:motolii/storage/shelf_disk.dart' show writeText;
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show parsePanelOpsJson;
 import 'package:motolii/widgets/forms/forms.dart';
@@ -35,7 +37,6 @@ import 'package:motolii/workspace/agent/layer_code.dart';
 import 'package:motolii/workspace/agent/magpie.dart';
 import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
 import 'package:motolii/workspace/shelf/empty_effect.dart' show putEffectFile;
-import 'package:motolii/workspace/shelf/tile_hover.dart';
 import 'package:motolii/workspace/state/custom_panel_service.dart'
     show
         applyCustomPanelOps,
@@ -71,6 +72,7 @@ class AgentPane extends StatefulWidget {
 class _AgentPaneState extends State<AgentPane> {
   late final _agents = agentRegistry(ownFolder());
   final _find = TextEditingController(), _say = TextEditingController();
+  final _selectionFocus = FocusNode(debugLabel: 'agent-selection');
   final _attachments = <String>[];
   final _expandedThoughts = <int>{};
   var _choosing = false;
@@ -80,6 +82,7 @@ class _AgentPaneState extends State<AgentPane> {
   void dispose() {
     _find.dispose();
     _say.dispose();
+    _selectionFocus.dispose();
     super.dispose();
   }
 
@@ -412,9 +415,9 @@ class _AgentPaneState extends State<AgentPane> {
         children: [
           for (final (i, s) in sessions.indexed) ...[
             if (i > 0) SizedBox(width: Shape.s(4)),
-            GestureDetector(
+            Pressable(
               onTap: () => _activeIndex.value = i,
-              child: Container(
+              builder: (_, hot) => Container(
                 padding: EdgeInsets.symmetric(
                   horizontal: Shape.s(6),
                   vertical: Shape.s(2),
@@ -422,7 +425,7 @@ class _AgentPaneState extends State<AgentPane> {
                 decoration: BoxDecoration(
                   color: i == _activeIndex.value
                       ? WindowTokens.card
-                      : WindowTokens.well,
+                      : (hot ? WindowTokens.raised : WindowTokens.well),
                   borderRadius: Shape.round(WindowTokens.chipRadius),
                   border: Border.all(
                     color: i == _activeIndex.value
@@ -436,13 +439,16 @@ class _AgentPaneState extends State<AgentPane> {
                     Text(
                       '${s.agentName} #${i + 1}',
                       style: TextStyles.micro(
-                        i == _activeIndex.value ? Grey.g95 : Grey.g63,
+                        i == _activeIndex.value || hot ? Grey.g95 : Grey.g63,
                       ),
                     ),
                     SizedBox(width: Shape.s(4)),
-                    GestureDetector(
+                    Pressable(
                       onTap: () => _closeSession(i),
-                      child: Text('×', style: TextStyles.micro(Grey.g56)),
+                      builder: (_, closeHot) => Text(
+                        '×',
+                        style: TextStyles.micro(closeHot ? Grey.g95 : Grey.g56),
+                      ),
                     ),
                   ],
                 ),
@@ -585,7 +591,7 @@ class _AgentPaneState extends State<AgentPane> {
         runSpacing: Shape.s(4),
         children: [
           for (final c in chips)
-            DockHover(
+            Pressable(
               key: ValueKey('agent-chip-${c.id}'),
               onTap: () {
                 if (talk.ready && !talk.sending) {
@@ -620,7 +626,7 @@ class _AgentPaneState extends State<AgentPane> {
     );
   }
 
-  Widget _link(String label, VoidCallback onTap) => DockHover(
+  Widget _link(String label, VoidCallback onTap) => Pressable(
     onTap: onTap,
     builder: (context, h) => Padding(
       padding: EdgeInsets.only(left: Shape.s(10)),
@@ -688,7 +694,7 @@ class _AgentPaneState extends State<AgentPane> {
     ),
   );
 
-  Widget _agentRow(AgentEntry a) => DockHover(
+  Widget _agentRow(AgentEntry a) => Pressable(
     onTap: () => _choose(a),
     builder: (context, h) => Container(
       color: h ? WindowTokens.card : null,
@@ -794,16 +800,20 @@ class _AgentPaneState extends State<AgentPane> {
 
   Widget _conversation(AcpChatSession talk) => talk.entries.isEmpty
       ? Align(alignment: Alignment.topLeft, child: _intro())
-      : ListView(
-          reverse: true,
-          padding: EdgeInsets.all(WindowTokens.inset),
-          children: [
-            for (final (i, e) in talk.entries.indexed.toList().reversed)
-              Padding(
-                padding: EdgeInsets.only(top: Shape.s(8)),
-                child: _line(talk, i, e),
-              ),
-          ],
+      : SelectableRegion(
+          focusNode: _selectionFocus,
+          selectionControls: emptyTextSelectionControls,
+          child: ListView(
+            reverse: true,
+            padding: EdgeInsets.all(WindowTokens.inset),
+            children: [
+              for (final (i, e) in talk.entries.indexed.toList().reversed)
+                Padding(
+                  padding: EdgeInsets.only(top: Shape.s(8)),
+                  child: _line(talk, i, e),
+                ),
+            ],
+          ),
         );
 
   Widget _line(AcpChatSession talk, int index, Entry e) => switch (e.who) {
@@ -839,28 +849,29 @@ class _AgentPaneState extends State<AgentPane> {
           ),
       ],
     ),
-    Said.thought => GestureDetector(
-      onTap: () => setState(() {
-        if (!_expandedThoughts.remove(index)) _expandedThoughts.add(index);
-      }),
-      child: Container(
-        padding: EdgeInsets.all(Shape.s(5)),
-        decoration: BoxDecoration(
-          color: WindowTokens.well,
-          borderRadius: Shape.round(WindowTokens.radius),
+    Said.thought => Container(
+      padding: EdgeInsets.all(Shape.s(5)),
+      decoration: BoxDecoration(
+        color: WindowTokens.well,
+        borderRadius: Shape.round(WindowTokens.radius),
+      ),
+      child: NakedDisclosure(
+        expanded: _expandedThoughts.contains(index),
+        onExpandedChanged: (open) => setState(() {
+          if (open) {
+            _expandedThoughts.add(index);
+          } else {
+            _expandedThoughts.remove(index);
+          }
+        }),
+        enableFeedback: false,
+        builder: (_, state, _) => Text(
+          state.isExpanded ? '▾ Thinking' : '▸ Thinking',
+          style: TextStyles.micro(state.isHovered ? Grey.g91 : Grey.g56),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _expandedThoughts.contains(index) ? '▾ Thinking' : '▸ Thinking',
-              style: TextStyles.micro(Grey.g56),
-            ),
-            if (_expandedThoughts.contains(index)) ...[
-              SizedBox(height: Shape.s(3)),
-              Text(e.text, style: TextStyles.micro(Grey.g63)),
-            ],
-          ],
+        panel: Padding(
+          padding: EdgeInsets.only(top: Shape.s(3)),
+          child: Text(e.text, style: TextStyles.micro(Grey.g63)),
         ),
       ),
     ),
@@ -1232,7 +1243,7 @@ class AgentStarterPrompts extends StatelessWidget {
           for (final s in items)
             Padding(
               padding: EdgeInsets.only(bottom: Shape.s(6)),
-              child: DockHover(
+              child: Pressable(
                 key: ValueKey('agent-starter-${s.id}'),
                 onTap: () => onPick(s.prompt),
                 builder: (context, h) => Container(

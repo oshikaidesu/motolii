@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -160,8 +160,11 @@ class ShelfFooter extends StatelessWidget {
               ),
               SizedBox(width: Shape.s(6)),
               ?more,
-              DockHover(
+              Pressable(
                 onTap: done ? null : onAction,
+                cursor: done || onAction == null
+                    ? MouseCursor.defer
+                    : SystemMouseCursors.click,
                 builder: (context, h) => AnimatedContainer(
                   duration: Motion.dur,
                   curve: Motion.ease,

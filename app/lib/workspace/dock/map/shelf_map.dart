@@ -27,7 +27,9 @@ typedef MapLayout = Future<List<(double, double)>?> Function(
 class ShelfMap {
   /// The map of the shelf called [name]; its positions are cached under that name.
   ShelfMap(this.name) {
-    squeeze.addListener(() => _laid.isNotEmpty ? _spread() : null);
+    squeeze.addListener(
+      () => !_disposed && _laid.isNotEmpty ? _spread() : null,
+    );
   }
   final String name;
   final places = ValueNotifier<Map<String, Offset>>(const {});
@@ -36,7 +38,16 @@ class ShelfMap {
   /// How tightly the islands are drawn together, from 0 to 1 (the `squeeze` of [spreadApart], Obsidian's graph "Center
   /// force"). It starts at 0, which gives the map as FontMap lays it out.
   final squeeze = ValueNotifier<double>(0);
+  bool _disposed = false;
   String? _for;
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    squeeze.dispose();
+    places.dispose();
+    laying.dispose();
+  }
 
   /// Positions from t-SNE, before overlap removal. Similarity is judged from these.
   Map<String, Offset> _laid = const {};
@@ -61,7 +72,10 @@ class ShelfMap {
           try {
             for (
               var laid = const <String, Offset>{}, a = 0.0, q = -1.0;
-              !identical(laid, _laid) || a != _aspect || q != squeeze.value;
+              !_disposed &&
+                  (!identical(laid, _laid) ||
+                      a != _aspect ||
+                      q != squeeze.value);
             ) {
               laid = _laid;
               a = _aspect;
@@ -69,7 +83,7 @@ class ShelfMap {
               final s = laid.isEmpty
                   ? const <Offset>[]
                   : await _spreadAway(laid.values.toList(), a, q);
-              if (identical(laid, _laid)) {
+              if (!_disposed && identical(laid, _laid)) {
                 places.value = {
                   for (final (i, id) in laid.keys.indexed) id: s[i],
                 };
@@ -101,7 +115,7 @@ class ShelfMap {
     _for = key;
     Zone.root.run(() async {
       Future<void> show(Map<String, Offset> laid) async {
-        if (key != _for) return;
+        if (_disposed || key != _for) return;
         _laid = laid;
         await _spread();
       }
@@ -127,11 +141,13 @@ class ShelfMap {
       } catch (
         _
       ) {} // Nothing cached, or the cache is for other items: lay out now.
+      if (_disposed) return;
       if (known.length == items.length) return show(known);
       if (known.isNotEmpty) await show(known);
+      if (_disposed) return;
       laying.value = known.isEmpty;
       final numbers = await read([for (final (_, from) in items) from]);
-      if (key != _for) return;
+      if (_disposed || key != _for) return;
       var at = <String, Offset>{};
       if (known.isEmpty) {
         final ids = [
@@ -154,8 +170,9 @@ class ShelfMap {
           ...await _joinedAway(known, seen),
         };
       }
-      if (key != _for) return;
+      if (_disposed || key != _for) return;
       await show(at);
+      if (_disposed) return;
       laying.value = false;
       try {
         await writeMapCache(

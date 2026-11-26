@@ -3,14 +3,13 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Chip;
+import 'package:motolii/widgets/controls.dart' show Chip, Pressable;
 import 'package:motolii/workspace/dock/fonts/font_commands.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
 import 'package:motolii/workspace/dock/fonts/font_tile.dart';
 import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
 import 'package:motolii/workspace/state/media/fonts_service.dart';
 
 /// The title and body fonts, shown first on the shelf Headings and Body theme fonts
@@ -42,7 +41,7 @@ class FontRoles extends StatelessWidget {
           );
       final on = !onText && c.ws.fontRole == r;
       return Expanded(
-        child: DockHover(
+        child: Pressable(
           key: ValueKey('font-role-$r'),
           onTap: () => onText
               ? commands.setFace(t, face)

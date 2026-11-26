@@ -7,7 +7,6 @@ environment:
   sdk: ^3.13.2
 
 dependencies:
-  auto_size_text: ^3.0.0
   docking: ^1.16.2
   crypto: ^3.0.0
   ffi: ^2.1.0
@@ -25,15 +24,11 @@ dependencies:
   perfect_freehand: ^2.5.2+1
   vector_math: ^2.4.3
   yaml: ^3.1.0   # (meta.yaml in shelves: author, licence and source of each effect, read by shelf_meta.dart)
-  widgetbook: ^3.25.0
   acpd: ^1.0.0
   acpd_io: ^1.0.0
   flutter_markdown_plus: ^1.0.12
   code_forge: ^11.8.0
   re_highlight: ^0.0.3
-  settings_ui: ^4.0.2
-  material_ui: ^1.11.1
-  cupertino_ui: ^1.1.7
   marionette_flutter: ^0.7.0
 dev_dependencies:
   flutter_test:
@@ -47,6 +42,7 @@ dev_dependencies:
   very_good_analysis: ^11.0.0
   convenient_test: ^1.6.2
   convenient_test_common: ^1.6.2
+  widgetbook: ^3.25.0
 
 flutter:
   uses-material-design: true

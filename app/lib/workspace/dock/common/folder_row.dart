@@ -6,7 +6,6 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/workspace/shelf/tile_colors.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
 
 /// A list row for the shelves, such as a folder in Media or a place in Effects.
 /// [depth] indents the row. [open] shows a chevron (null shows none) and [onToggle] is called when the chevron is clicked.
@@ -29,82 +28,87 @@ Widget folderRow({
   Widget? cover,
   String? sub,
   Widget? field,
-}) => DockHover(
+}) => GestureDetector(
   key: key,
-  onMenu: onMenu,
-  onTap: onTap,
-  builder: (context, h) {
-    final style = TextStyles.name(dockInk(here, rest))
-        .copyWith(fontWeight: bold || here ? FontWeight.w600 : FontWeight.w400);
-    final slot = SizedBox(
-      width: Shape.z(14),
-      height: Shape.z(22),
-      child: open == null
-          ? null
-          : AnimatedRotation(
-              turns: open ? .25 : 0,
-              duration: Motion.dur,
-              curve: Motion.ease,
-              child: Glyph(
-                AppGlyphs.chevron,
-                size: Shape.z(7),
-                color: dockInk(here, Grey.g63),
-              ),
-            ),
-    );
-    return AnimatedContainer(
-      duration: Motion.dur,
-      curve: Motion.ease,
-      height: Shape.z(cover == null ? 22 : 34),
-      padding: EdgeInsets.only(
-        left: Shape.s(4) + depth * Shape.s(12.0),
-        right: WindowTokens.inset,
-      ),
-      color: dockFill(here, h),
-      child: Row(
-        children: [
-          onToggle == null
-              ? slot
-              : Pressable(
-                  cursor: MouseCursor.defer,
-                  onTap: onToggle,
-                  builder: (_, _) => slot,
+  behavior: HitTestBehavior.opaque,
+  onSecondaryTapDown: onMenu == null ? null : (d) => onMenu(d.globalPosition),
+  child: Pressable(
+    onTap: onTap,
+    cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
+    builder: (context, h) {
+      final style = TextStyles.name(
+        dockInk(here, rest),
+      ).copyWith(fontWeight: bold || here ? FontWeight.w600 : FontWeight.w400);
+      final slot = SizedBox(
+        width: Shape.z(14),
+        height: Shape.z(22),
+        child: open == null
+            ? null
+            : AnimatedRotation(
+                turns: open ? .25 : 0,
+                duration: Motion.dur,
+                curve: Motion.ease,
+                child: Glyph(
+                  AppGlyphs.chevron,
+                  size: Shape.z(7),
+                  color: dockInk(here, Grey.g63),
                 ),
-          if (cover != null)
-            SizedBox.square(dimension: Shape.z(28), child: cover)
-          else
-            Glyph(
-              glyph,
-              size: Shape.z(12),
-              color: here ? WindowTokens.onAccent : glyphInk ?? Grey.g63,
+              ),
+      );
+      return AnimatedContainer(
+        duration: Motion.dur,
+        curve: Motion.ease,
+        height: Shape.z(cover == null ? 22 : 34),
+        padding: EdgeInsets.only(
+          left: Shape.s(4) + depth * Shape.s(12.0),
+          right: WindowTokens.inset,
+        ),
+        color: dockFill(here, h),
+        child: Row(
+          children: [
+            onToggle == null
+                ? slot
+                : Pressable(
+                    cursor: MouseCursor.defer,
+                    onTap: onToggle,
+                    builder: (_, _) => slot,
+                  ),
+            if (cover != null)
+              SizedBox.square(dimension: Shape.z(28), child: cover)
+            else
+              Glyph(
+                glyph,
+                size: Shape.z(12),
+                color: here ? WindowTokens.onAccent : glyphInk ?? Grey.g63,
+              ),
+            SizedBox(width: Shape.s(6)),
+            Expanded(
+              child:
+                  field ??
+                  (cover == null
+                      ? name(style)
+                      : Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            name(style),
+                            Text(
+                              sub ?? '',
+                              maxLines: 1,
+                              style: TextStyles.micro(dockInk(here, Grey.g56)),
+                            ),
+                          ],
+                        )),
             ),
-          SizedBox(width: Shape.s(6)),
-          Expanded(
-            child:
-                field ??
-                (cover == null
-                    ? name(style)
-                    : Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          name(style),
-                          Text(
-                            sub ?? '',
-                            maxLines: 1,
-                            style: TextStyles.micro(dockInk(here, Grey.g56)),
-                          ),
-                        ],
-                      )),
-          ),
-          if (count != null && cover == null)
-            Text(
-              '$count',
-              style: TextStyles.value(dockInk(here, Grey.g56))
-                  .copyWith(fontSize: TextStyles.px(10)),
-            ),
-        ],
-      ),
-    );
-  },
+            if (count != null && cover == null)
+              Text(
+                '$count',
+                style: TextStyles.value(dockInk(here, Grey.g56))
+                    .copyWith(fontSize: TextStyles.px(10)),
+              ),
+          ],
+        ),
+      );
+    },
+  ),
 );

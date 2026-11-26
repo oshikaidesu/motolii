@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/disk.dart' show existsFile, imageFile;
-import 'package:motolii/widgets/controls.dart' show Chip, IconPress;
+import 'package:motolii/widgets/controls.dart' show Chip, IconPress, Pressable;
 import 'package:motolii/widgets/dice_painter.dart';
 import 'package:motolii/widgets/media.dart' show MiniSlider, glyph;
 import 'package:motolii/workspace/dock/colors/color_commands.dart';
@@ -17,7 +17,6 @@ import 'package:motolii/workspace/dock/colors/photo_palette.dart';
 import 'package:motolii/workspace/dock/colors/saved_colors.dart';
 import 'package:motolii/workspace/dock/common/shelf_footer.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
 
 /// Fourteen sample colors, white and black included, one press each.
 class ColorSamples extends StatelessWidget {
@@ -42,7 +41,7 @@ class ColorSamples extends StatelessWidget {
               for (final (i, rgb) in row.indexed) ...[
                 if (i > 0) SizedBox(width: Shape.s(3)),
                 Expanded(
-                  child: DockHover(
+                  child: Pressable(
                     key: ValueKey(
                       'colour-sample-${rgb.toRadixString(16).padLeft(6, '0')}',
                     ),

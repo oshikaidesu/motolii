@@ -19,6 +19,8 @@ class EffectsController {
   /// The shelf's map: where each effect lies when the shelf is shown as a map.
   final map = ShelfMap('Effects');
 
+  void dispose() => map.dispose();
+
   /// What the tiles' pictures look like, as the numbers the map compares.
   final features = ImageFeatures();
 

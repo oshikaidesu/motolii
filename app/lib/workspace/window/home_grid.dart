@@ -2,6 +2,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart'
+    show NakedToggleGroup, NakedToggleOption;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
@@ -144,52 +146,53 @@ class HomeGridHeader extends StatelessWidget {
             padding: EdgeInsets.only(right: Shape.s(10), bottom: Shape.s(10)),
             child: Text('SORT', style: homeCaps(Grey.g56)),
           ),
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: Grey.g07,
-              borderRadius: Shape.round(100),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                HomeToggle(
-                  key: const ValueKey('home-by-date'),
-                  text: 'DATE',
-                  on: !byName,
-                  onTap: onByDate,
-                ),
-                HomeToggle(
-                  key: const ValueKey('home-by-name'),
-                  text: 'NAME',
-                  on: byName,
-                  onTap: onByName,
-                ),
-              ],
+          NakedToggleGroup<bool>(
+            selectedValue: byName,
+            onChanged: (v) {
+              if (v == null) return;
+              v ? onByName() : onByDate();
+            },
+            child: Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: Grey.g07,
+                borderRadius: Shape.round(100),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _homeSortOption(
+                    key: const ValueKey('home-by-date'),
+                    text: 'DATE',
+                    value: false,
+                    on: !byName,
+                  ),
+                  _homeSortOption(
+                    key: const ValueKey('home-by-name'),
+                    text: 'NAME',
+                    value: true,
+                    on: byName,
+                  ),
+                ],
+              ),
             ),
           ),
         ],
       ),
     ],
   );
-}
 
-/// One of a row of choices: a pill, inverted when it is the chosen one.
-class HomeToggle extends StatelessWidget {
-  const HomeToggle({
-    super.key,
-    required this.text,
-    required this.on,
-    required this.onTap,
-  });
-  final String text;
-  final bool on;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Pressable(
-    onTap: onTap,
-    builder: (context, hot) => Container(
+  Widget _homeSortOption({
+    required Key key,
+    required String text,
+    required bool value,
+    required bool on,
+  }) => NakedToggleOption<bool>(
+    key: key,
+    value: value,
+    enableFeedback: false,
+    semanticLabel: text,
+    builder: (_, st, _) => Container(
       padding: EdgeInsets.symmetric(
         horizontal: Shape.s(10),
         vertical: Shape.s(6),
@@ -197,7 +200,7 @@ class HomeToggle extends StatelessWidget {
       decoration: BoxDecoration(
         color: on
             ? Grey.g95
-            : hot
+            : (st.isHovered || st.isFocused)
             ? Grey.g20
             : Grey.g07,
         borderRadius: Shape.round(100),

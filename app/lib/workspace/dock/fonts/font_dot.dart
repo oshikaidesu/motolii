@@ -6,13 +6,13 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/workspace/dock/fonts/font_commands.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
 import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
 import 'package:motolii/workspace/dock/map/shelf_map.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
 
 /// A font's dot on the map, inked by where it lies on the [map] (see [ShelfMap.paletteOf]).
 /// Unlike the effect thumbnails, a word is a single ink, so colour can tell which island of fonts it belongs to.
@@ -48,6 +48,10 @@ class _FontDotState extends State<FontDot> {
       fontDotSize.$2,
       ui.PixelFormat.rgba8888,
       (image) {
+        if (widget.controller.isDisposed) {
+          image.dispose();
+          return;
+        }
         // Flutter's own decoder turns the pixels into an image.
         widget.controller.dotImages[p] = image;
         if (mounted) setState(() {});
@@ -64,40 +68,43 @@ class _FontDotState extends State<FontDot> {
         when controller.dotsMaking.add(p)) {
       _make(p, g);
     }
-    return DockHover(
-      onTap: () {
-        c.pick(f.family);
-        commands.toRole(f);
-      },
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onDoubleTap: () => commands.setFont(f),
-      builder: (context, h) => Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: Shape.s(2),
-          vertical: Shape.s(1),
-        ),
-        color: dockFill(sel, h, WindowTokens.raised),
-        child: switch (widget.map) {
-          final map? => ValueListenableBuilder(
-            valueListenable: map.places,
-            builder: (context, at, _) {
-              final raw = map.paletteOf(at)[f.path] ?? Grey.g95;
-              // Lift contrast so tiny font dots stay crisp and legible on dark surfaces.
-              final bright = Color.lerp(raw, Grey.g95, 0.48)!;
-              return RawImage(
-                image: controller.dotImages[f.path],
-                color: TextStyles.ink(dockInk(sel, bright)),
-                colorBlendMode: BlendMode.modulate,
-                fit: BoxFit.contain,
-              );
-            },
-          ),
-          null => RawImage(
-            image: controller.dotImages[f.path],
-            color: TextStyles.ink(dockInk(sel, Grey.g95)),
-            colorBlendMode: BlendMode.modulate,
-            fit: BoxFit.contain,
-          ),
+      child: Pressable(
+        onTap: () {
+          c.pick(f.family);
+          commands.toRole(f);
         },
+        builder: (context, h) => Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: Shape.s(2),
+            vertical: Shape.s(1),
+          ),
+          color: dockFill(sel, h, WindowTokens.raised),
+          child: switch (widget.map) {
+            final map? => ValueListenableBuilder(
+              valueListenable: map.places,
+              builder: (context, at, _) {
+                final raw = map.paletteOf(at)[f.path] ?? Grey.g95;
+                // Lift contrast so tiny font dots stay crisp and legible on dark surfaces.
+                final bright = Color.lerp(raw, Grey.g95, 0.48)!;
+                return RawImage(
+                  image: controller.dotImages[f.path],
+                  color: TextStyles.ink(dockInk(sel, bright)),
+                  colorBlendMode: BlendMode.modulate,
+                  fit: BoxFit.contain,
+                );
+              },
+            ),
+            null => RawImage(
+              image: controller.dotImages[f.path],
+              color: TextStyles.ink(dockInk(sel, Grey.g95)),
+              colorBlendMode: BlendMode.modulate,
+              fit: BoxFit.contain,
+            ),
+          },
+        ),
       ),
     );
   }

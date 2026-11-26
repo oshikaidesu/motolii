@@ -13,8 +13,19 @@ import 'package:motolii/workspace/state/layers/layer_edits.dart';
 class ColorCommands {
   ColorCommands(this.c, this.colors);
 
-  final ShelfContext c;
-  final ColorsController colors;
+  ShelfContext c;
+  ColorsController colors;
+
+  /// Updates the current build context without resetting an in-progress drag.
+  void sync(ShelfContext nextC, ColorsController nextColors) {
+    c = nextC;
+    colors = nextColors;
+  }
+
+  /// Finishes any open live drag when the shelf unmounts.
+  void dispose() {
+    if (_dragged) endUndoStep();
+  }
 
   /// The selected letters in the text layer, or null.
   ({int start, int count})? lettersPicked(int? t) {

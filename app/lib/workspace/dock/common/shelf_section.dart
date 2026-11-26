@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
 
 /// A section header inside a shelf body: a hue swatch, the title in capitals, an optional count, and an optional fold chevron.
 class ShelfSection extends StatelessWidget {
@@ -24,8 +24,9 @@ class ShelfSection extends StatelessWidget {
   final VoidCallback? onTap;
   final Widget? trailing;
   @override
-  Widget build(BuildContext context) => DockHover(
+  Widget build(BuildContext context) => Pressable(
     onTap: onTap,
+    cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
     builder: (context, h) => Container(
       height: Shape.z(22),
       color: h && onTap != null ? WindowTokens.card : null,

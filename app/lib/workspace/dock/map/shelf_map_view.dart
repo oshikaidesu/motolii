@@ -3,12 +3,15 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart'
+    show NakedPopover, OverlayAlignment, OverlayPositionConfig, OverlaySide;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
 import 'package:motolii/widgets/media.dart' show MiniSlider;
+import 'package:motolii/widgets/tip.dart' show Tip;
 import 'package:motolii/workspace/dock/map/shelf_map.dart';
 import 'package:motolii/workspace/dock/map/spread.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
@@ -72,7 +75,7 @@ class _ShelfMapViewState extends State<ShelfMapView> {
   Map<String, Offset>? _atWas;
   Size _roomWas = Size.zero;
 
-  bool _forces = false;
+  final _forcesMenu = MenuController();
   bool _showLabels = true;
   double _tileBoost = 1.18;
 
@@ -543,52 +546,79 @@ class _ShelfMapViewState extends State<ShelfMapView> {
               margin: EdgeInsets.symmetric(horizontal: Shape.s(3)),
               color: WindowTokens.line,
             ),
-            IconPress(
-              dockMark(AppGlyphs.more),
-              key: ValueKey('ws-map-$_name-forces'),
-              tip: 'Map layout options',
-              on: _forces,
-              onTap: () => setState(() => _forces = !_forces),
+            NakedPopover(
+              controller: _forcesMenu,
+              consumeOutsideTaps: false,
+              positioning: OverlayPositionConfig(
+                side: OverlaySide.bottom,
+                alignment: OverlayAlignment.end,
+                sideOffset: Shape.s(4),
+              ),
+              popoverBuilder: (context, _) => StatefulBuilder(
+                builder: (context, again) => Container(
+                  key: ValueKey('ws-map-$_name-forces-open'),
+                  padding: EdgeInsets.all(Shape.s(8)),
+                  decoration: BoxDecoration(
+                    color: WindowTokens.card,
+                    borderRadius: Shape.round(6),
+                    border: Border.all(color: WindowTokens.line),
+                    boxShadow: WindowTokens.lift,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Tile size', style: TextStyles.label(Grey.g76)),
+                      MiniSlider(
+                        key: ValueKey('ws-map-$_name-size'),
+                        values: [((_tileBoost - 0.8) / 1.0).clamp(0.0, 1.0)],
+                        width: Shape.z(104),
+                        onChanged: (v) {
+                          setState(() => _tileBoost = 0.8 + v.first * 1.0);
+                          again(() {});
+                        },
+                      ),
+                      SizedBox(height: Shape.s(6)),
+                      Text('Center force', style: TextStyles.label(Grey.g76)),
+                      ValueListenableBuilder(
+                        valueListenable: widget.places.squeeze,
+                        builder: (context, s, _) => MiniSlider(
+                          key: ValueKey('ws-map-$_name-center'),
+                          values: [s],
+                          width: Shape.z(104),
+                          onChanged: (v) =>
+                              widget.places.squeeze.value = v.first,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              builder: (_, st, _) => Tip(
+                'Map layout options',
+                child: AnimatedContainer(
+                  key: ValueKey('ws-map-$_name-forces'),
+                  duration: Motion.dur,
+                  curve: Motion.ease,
+                  width: Shape.z(20),
+                  height: Shape.z(20),
+                  margin: EdgeInsets.only(left: Shape.s(2)),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: st.isOpen
+                        ? WindowTokens.raised
+                        : (st.isHovered ? WindowTokens.card : null),
+                    borderRadius: Shape.round(WindowTokens.chipRadius),
+                  ),
+                  child: dockMark(AppGlyphs.more)(
+                    st.isOpen || st.isHovered ? Grey.g95 : Grey.g63,
+                  ),
+                ),
+              ),
             ),
           ],
         ),
       ),
-      if (_forces)
-        Container(
-          key: ValueKey('ws-map-$_name-forces-open'),
-          margin: EdgeInsets.only(top: Shape.s(4)),
-          padding: EdgeInsets.all(Shape.s(8)),
-          decoration: BoxDecoration(
-            color: WindowTokens.card,
-            borderRadius: Shape.round(6),
-            border: Border.all(color: WindowTokens.line),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Tile size', style: TextStyles.label(Grey.g76)),
-              MiniSlider(
-                key: ValueKey('ws-map-$_name-size'),
-                values: [((_tileBoost - 0.8) / 1.0).clamp(0.0, 1.0)],
-                width: Shape.z(104),
-                onChanged: (v) =>
-                    setState(() => _tileBoost = 0.8 + v.first * 1.0),
-              ),
-              SizedBox(height: Shape.s(6)),
-              Text('Center force', style: TextStyles.label(Grey.g76)),
-              ValueListenableBuilder(
-                valueListenable: widget.places.squeeze,
-                builder: (context, s, _) => MiniSlider(
-                  key: ValueKey('ws-map-$_name-center'),
-                  values: [s],
-                  width: Shape.z(104),
-                  onChanged: (v) => widget.places.squeeze.value = v.first,
-                ),
-              ),
-            ],
-          ),
-        ),
     ],
   );
 

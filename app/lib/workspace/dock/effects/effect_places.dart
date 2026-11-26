@@ -7,14 +7,13 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/context_menu.dart';
-import 'package:motolii/widgets/controls.dart' show IconPress;
+import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 import 'package:motolii/workspace/dock/common/folder_row.dart';
 import 'package:motolii/workspace/dock/common/shelf_section.dart';
 import 'package:motolii/workspace/shelf/effect_decks.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
 
 /// Default height when over the tiles. Double-click the grip to reset.
 const defaultEffectListHeight = 176.0;
@@ -343,50 +342,53 @@ class EffectPlacesState extends State<EffectPlaces> {
         WindowTokens.inset,
         Shape.s(2),
       ),
-      child: DockHover(
+      child: GestureDetector(
         key: ValueKey('ws-fx-place-$place'),
-        onTap: onTap,
-        onMenu: menu,
-        builder: (context, h) => AnimatedContainer(
-          duration: Motion.dur,
-          curve: Motion.ease,
-          height: Shape.z(22),
-          padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
-          decoration: BoxDecoration(
-            color: h ? WindowTokens.raised : WindowTokens.card,
-            borderRadius: Shape.round(WindowTokens.radius),
-            border: Border.all(
-              color: narrowed
-                  ? WindowTokens.accentInk.withValues(alpha: .5)
-                  : WindowTokens.line,
+        behavior: HitTestBehavior.opaque,
+        onSecondaryTapDown: menu == null ? null : (d) => menu(d.globalPosition),
+        child: Pressable(
+          onTap: onTap,
+          builder: (context, h) => AnimatedContainer(
+            duration: Motion.dur,
+            curve: Motion.ease,
+            height: Shape.z(22),
+            padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
+            decoration: BoxDecoration(
+              color: h ? WindowTokens.raised : WindowTokens.card,
+              borderRadius: Shape.round(WindowTokens.radius),
+              border: Border.all(
+                color: narrowed
+                    ? WindowTokens.accentInk.withValues(alpha: .5)
+                    : WindowTokens.line,
+              ),
             ),
-          ),
-          child: Row(
-            children: [
-              Glyph(AppGlyphs.chevron, size: Shape.z(7), color: Grey.g56),
-              SizedBox(width: Shape.s(6)),
-              Glyph(
-                g,
-                size: Shape.z(11),
-                color: narrowed ? WindowTokens.accentInk : Grey.g63,
-              ),
-              SizedBox(width: Shape.s(6)),
-              Expanded(
-                child: Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyles.name(Grey.g91)
-                      .copyWith(fontWeight: FontWeight.w500),
+            child: Row(
+              children: [
+                Glyph(AppGlyphs.chevron, size: Shape.z(7), color: Grey.g56),
+                SizedBox(width: Shape.s(6)),
+                Glyph(
+                  g,
+                  size: Shape.z(11),
+                  color: narrowed ? WindowTokens.accentInk : Grey.g63,
                 ),
-              ),
-              if (n != null)
-                Text(
-                  '$n',
-                  style: TextStyles.value(Grey.g56)
-                      .copyWith(fontSize: TextStyles.px(10)),
+                SizedBox(width: Shape.s(6)),
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyles.name(Grey.g91)
+                        .copyWith(fontWeight: FontWeight.w500),
+                  ),
                 ),
-            ],
+                if (n != null)
+                  Text(
+                    '$n',
+                    style: TextStyles.value(Grey.g56)
+                        .copyWith(fontSize: TextStyles.px(10)),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

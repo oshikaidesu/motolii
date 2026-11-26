@@ -8,7 +8,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/media.dart' show MiniSlider;
-import 'package:motolii/widgets/controls.dart' show IconPress;
+import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
 import 'package:motolii/widgets/panel_header.dart';
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
@@ -52,13 +52,53 @@ class _ShelfPaneState extends State<ShelfPane> {
               .putIfAbsent('dock.${widget.name}', ShelfMemory.new)
           as ShelfMemory;
 
+  // Reference-counted disposable controllers kept in ws.view while any ShelfPane uses them.
+  static final _refs = Expando<Map<String, _KeptRef>>('dock.refs');
+  final _held = <String>{};
+
   /// What a shelf keeps between builds besides its memory: made by [make] the first time it is asked for, then kept
-  /// in the window's view under [name], so it is still there when the pane is opened again.
-  T _kept<T extends Object>(String name, T Function() make) =>
-      WorkspaceScope.read(context).view.putIfAbsent('dock.$name', make) as T;
+  /// in the window's view under [name] until the last pane using it disposes.
+  T _kept<T extends Object>(
+    String name,
+    T Function() make, {
+    void Function(T)? onDispose,
+  }) {
+    final ws = WorkspaceScope.read(context);
+    final key = 'dock.$name';
+    final value = ws.view.putIfAbsent(key, make) as T;
+    if (onDispose != null && _held.add(key)) {
+      final map = _refs[ws] ??= <String, _KeptRef>{};
+      final ref = map.putIfAbsent(key, () => _KeptRef(() => onDispose(value)));
+      ref.count++;
+    }
+    return value;
+  }
+
+  void _releaseKept(WorkspaceController? ws) {
+    if (ws == null || _held.isEmpty) {
+      _held.clear();
+      return;
+    }
+    final map = _refs[ws];
+    for (final key in _held) {
+      final ref = map?[key];
+      if (ref == null) continue;
+      ref.count--;
+      if (ref.count <= 0) {
+        map!.remove(key);
+        ws.view.remove(key);
+        ref.dispose();
+      }
+    }
+    _held.clear();
+  }
 
   /// Goes up each time a shelf has read something from the disk off the UI thread, so the shelves look again.
-  ValueNotifier<int> get _reads => _kept('reads', () => ValueNotifier<int>(0));
+  ValueNotifier<int> get _reads => _kept(
+    'reads',
+    () => ValueNotifier<int>(0),
+    onDispose: (n) => n.dispose(),
+  );
 
   /// The tags of the shelves' items and the words searches are completed from, shared by the window's shelves.
   ShelfTags get _tags => _kept('tags', () => ShelfTags.shared);
@@ -67,19 +107,34 @@ class _ShelfPaneState extends State<ShelfPane> {
   // one must not add to the view while the view is looking its key up.
   MediaController get _media {
     final ws = WorkspaceScope.read(context), reads = _reads, tags = _tags;
-    return _kept('Media.controller', () => MediaController(ws, reads, tags));
+    return _kept(
+      'Media.controller',
+      () => MediaController(ws, reads, tags),
+      onDispose: (c) => c.dispose(),
+    );
   }
 
-  ColorsController get _colors =>
-      _kept('Colors.controller', ColorsController.new);
+  ColorsController get _colors => _kept(
+    'Colors.controller',
+    ColorsController.new,
+    onDispose: (c) => c.dispose(),
+  );
   EffectsController get _effects {
     final tags = _tags;
-    return _kept('Effects.controller', () => EffectsController(tags));
+    return _kept(
+      'Effects.controller',
+      () => EffectsController(tags),
+      onDispose: (c) => c.dispose(),
+    );
   }
 
   FontsController get _fonts {
     final reads = _reads, tags = _tags;
-    return _kept('Fonts.controller', () => FontsController(reads, tags));
+    return _kept(
+      'Fonts.controller',
+      () => FontsController(reads, tags),
+      onDispose: (c) => c.dispose(),
+    );
   }
 
   late final TextEditingController _search =
@@ -142,6 +197,7 @@ class _ShelfPaneState extends State<ShelfPane> {
     super.didChangeDependencies();
     final ws = WorkspaceScope.read(context);
     if (ws != _ws) {
+      _releaseKept(_ws);
       for (final a in const [WorkspaceAspect.layers, WorkspaceAspect.picked]) {
         _ws?.on[a]!.removeListener(_later);
         ws.on[a]!.addListener(_later);
@@ -155,6 +211,7 @@ class _ShelfPaneState extends State<ShelfPane> {
     for (final a in const [WorkspaceAspect.layers, WorkspaceAspect.picked]) {
       _ws?.on[a]!.removeListener(_later);
     }
+    _releaseKept(_ws);
     _search.dispose();
     super.dispose();
   }
@@ -296,7 +353,11 @@ class _ShelfPaneState extends State<ShelfPane> {
             ],
           ],
         ),
-        ShelfSearchField(controller: _search, hint: widget.hint),
+        ShelfSearchField(
+          controller: _search,
+          hint: widget.hint,
+          listenGlobalSearch: true,
+        ),
         Builder(
           builder: (context) {
             // Completions of the word being typed, from the tags the shelf has. A click takes one.
@@ -314,7 +375,7 @@ class _ShelfPaneState extends State<ShelfPane> {
                   children: [
                     for (final t in done) ...[
                       if (t != done.first) SizedBox(width: Shape.s(4)),
-                      DockHover(
+                      Pressable(
                         onTap: () {
                           final text = ShelfTags.complete(_search.text, t);
                           _search.value = TextEditingValue(
@@ -366,4 +427,10 @@ class _ShelfPaneState extends State<ShelfPane> {
       ],
     );
   }
+}
+
+class _KeptRef {
+  _KeptRef(this.dispose);
+  int count = 0;
+  final VoidCallback dispose;
 }

@@ -54,6 +54,9 @@ class MediaController {
   final _lists = <String, List<FileNode>>{};
 
   final _reading = <String>{};
+  bool _disposed = false;
+
+  void dispose() => _disposed = true;
 
   /// Whether the entries of [n] are known. A folder on disk is listed once it has been read (see [kidsOf]).
   bool listed(FileNode n) => !n.disk || _lists.containsKey(n.id);
@@ -92,7 +95,7 @@ class MediaController {
       _lists[path] = out
         ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       _reading.remove(path);
-      reads.value++;
+      if (!_disposed) reads.value++;
     }();
   }
 

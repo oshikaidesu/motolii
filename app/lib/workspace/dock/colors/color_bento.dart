@@ -6,15 +6,17 @@ import 'package:flutter/widgets.dart';
 
 import 'package:material_color_utilities/material_color_utilities.dart'
     show Cam16, ViewingConditions;
+import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:naked_ui/naked_ui.dart' show NakedFocusableDetector;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/context_menu.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/grid_columns.dart' show BentoItem, bentoPack;
 import 'package:motolii/workspace/dock/colors/color_commands.dart';
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
 
 /// One box of the color bento: a color or a gradient.
 /// It belongs to a group: the project's colors, the user's own, a palette or the gradients.
@@ -51,7 +53,14 @@ List<(int, int, int, int)> _packed(List<BentoBox> boxes, int cols, int seed) =>
 /// The dice throws the shapes again. Boxes move to their new place quickly and without overshooting
 /// (AnimatedPositioned with easeOutCubic).
 class Bento extends StatelessWidget {
-  const Bento(this.boxes, this.c, this.colors, {super.key, this.grid = false});
+  const Bento(
+    this.boxes,
+    this.c,
+    this.colors, {
+    super.key,
+    this.grid = false,
+    this.commands,
+  });
 
   /// Whether to show a uniform grid instead of mixed-size bento.
   final bool grid;
@@ -62,6 +71,9 @@ class Bento extends StatelessWidget {
 
   /// What the shelf keeps between builds: the box size, the dice, the last layout and the boxes' menu.
   final ColorsController colors;
+
+  /// Shared command instance held by [ColorsShelf] state.
+  final ColorCommands? commands;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
@@ -69,10 +81,11 @@ class Bento extends StatelessWidget {
           unit = box.maxWidth / cols,
           all = boxes;
       final gap = Shape.s(3);
+      final cmds = commands ?? ColorCommands(c, colors);
 
       Widget tile(BentoBox b) => b.grad != null
-          ? _GradientTile('grad-${b.i}', b.grad!, c, colors)
-          : _ColorBox(b, c, colors);
+          ? _GradientTile('grad-${b.i}', b.grad!, c, colors, cmds)
+          : _ColorBox(b, c, colors, cmds);
 
       if (grid) {
         return ContextMenu(
@@ -127,10 +140,11 @@ class Bento extends StatelessWidget {
 /// Hovering it draws a rim around its group and shows the group in the shelf footer.
 /// For the user's own colors, the right-click menu replaces or deletes it.
 class _ColorBox extends StatelessWidget {
-  const _ColorBox(this.b, this.c, this.colors);
+  const _ColorBox(this.b, this.c, this.colors, this.commands);
   final BentoBox b;
   final ShelfContext c;
   final ColorsController colors;
+  final ColorCommands commands;
   @override
   Widget build(BuildContext context) {
     final col = b.colour!,
@@ -138,45 +152,52 @@ class _ColorBox extends StatelessWidget {
         pal = colors.saved.allPalettes
             .where((p) => p.id == b.group)
             .firstOrNull;
-    return DockHover(
+    final hasExtra = own || (pal != null && pal.saved);
+    return GestureDetector(
       key: ValueKey('colour-box-${b.group}-${b.i}'),
-      onMenu: (at) {
-        final col = colors.saved.colors[b.i];
+      behavior: HitTestBehavior.opaque,
+      onSecondaryTapDown: (d) {
         final items = [
           ContextMenuItem(
             'Copy ${hexOfColor(col)}',
             () => Clipboard.setData(ClipboardData(text: hexOfColor(col))),
           ),
-          ContextMenuItem('Paste', () async {
-            final data = await Clipboard.getData(Clipboard.kTextPlain);
-            final hex = (data?.text ?? '').trim().replaceFirst('#', '');
-            final whole = hex.length == 3
-                ? [for (final k in hex.split('')) '$k$k'].join()
-                : hex;
-            if (whole.length != 6 || int.tryParse(whole, radix: 16) == null) {
-              return;
-            }
-            c.set(() {
-              colors.saved.colors[b.i] = Color(
-                0xFF000000 | int.parse(whole, radix: 16),
-              );
-              colors.saved.keep();
-            });
-          }),
-          const ContextMenuItem.rule(),
+          if (own)
+            ContextMenuItem('Paste', () async {
+              final data = await Clipboard.getData(Clipboard.kTextPlain);
+              final hex = (data?.text ?? '').trim().replaceFirst('#', '');
+              final whole = hex.length == 3
+                  ? [for (final k in hex.split('')) '$k$k'].join()
+                  : hex;
+              if (whole.length != 6 || int.tryParse(whole, radix: 16) == null) {
+                return;
+              }
+              if (b.i < 0 || b.i >= colors.saved.colors.length) return;
+              c.set(() {
+                colors.saved.colors[b.i] = Color(
+                  0xFF000000 | int.parse(whole, radix: 16),
+                );
+                colors.saved.keep();
+              });
+            }),
+          if (hasExtra) const ContextMenuItem.rule(),
           if (own) ...[
             ContextMenuItem(
               'Replace with ${hexOfColor(colors.wheelColor.toColor())}',
               () => c.set(() {
-                colors.saved.colors[b.i] = colors.wheelColor.toColor();
-                colors.saved.keep();
+                if (b.i >= 0 && b.i < colors.saved.colors.length) {
+                  colors.saved.colors[b.i] = colors.wheelColor.toColor();
+                  colors.saved.keep();
+                }
               }),
             ),
             ContextMenuItem(
               'Delete',
               () => c.set(() {
-                colors.saved.colors.removeAt(b.i);
-                colors.saved.keep();
+                if (b.i >= 0 && b.i < colors.saved.colors.length) {
+                  colors.saved.colors.removeAt(b.i);
+                  colors.saved.keep();
+                }
               }),
             ),
           ],
@@ -186,6 +207,7 @@ class _ColorBox extends StatelessWidget {
               () => c.set(() {
                 colors.saved.palettes.remove(pal);
                 colors.paletteShown.value = colors.palettePressed = null;
+                colors.hovered.value = null;
                 colors.saved.keep();
               }),
             ),
@@ -194,44 +216,50 @@ class _ColorBox extends StatelessWidget {
         final box =
             colors.boxMenu.currentContext?.findRenderObject() as RenderBox?;
         colors.boxMenu.currentState?.show(
-          box?.globalToLocal(at) ?? Offset.zero,
+          box?.globalToLocal(d.globalPosition) ?? Offset.zero,
           items,
         );
       },
-      onHover: (on) {
-        colors.paletteShown.value = on ? b.group : colors.palettePressed;
-        colors.hovered.value = on ? b.group : null;
-      },
-      onTap: () {
-        colors.paletteShown.value = colors.palettePressed = b.group;
-        ColorCommands(c, colors).takeColor(col);
-      },
-      builder: (context, h) => ValueListenableBuilder<String?>(
-        valueListenable: colors.hovered,
-        builder: (context, over, _) {
-          // Hovering a box puts a rainbow rim around each box of its palette, so the palette is seen whole. The other boxes are not darkened.
-          final box = Container(
-            decoration: BoxDecoration(
-              color: col,
-              borderRadius: Shape.round(over == b.group ? 3 : 5),
-              border:
-                  colors.wheelFrom == hexOfColor(col).substring(1).toLowerCase()
-                  ? Border.all(color: Grey.g95, width: 2)
-                  : null,
-            ),
-          );
-          return over != b.group
-              ? box
-              : Container(
-                  key: const ValueKey('colour-rim'),
-                  padding: const EdgeInsets.all(2),
-                  decoration: BoxDecoration(
-                    borderRadius: Shape.round(5),
-                    gradient: const SweepGradient(colors: _rainbow),
-                  ),
-                  child: box,
-                );
+      child: NakedFocusableDetector(
+        canRequestFocus: false,
+        onHoverChange: (on) {
+          colors.paletteShown.value = on ? b.group : colors.palettePressed;
+          colors.hovered.value = on ? b.group : null;
         },
+        child: Pressable(
+          onTap: () {
+            colors.paletteShown.value = colors.palettePressed = b.group;
+            commands.takeColor(col);
+          },
+          builder: (context, _) => ValueListenableBuilder<String?>(
+            valueListenable: colors.hovered,
+            builder: (context, over, _) {
+              // Hovering a box puts a rainbow rim around each box of its palette, so the palette is seen whole. The other boxes are not darkened.
+              final box = Container(
+                decoration: BoxDecoration(
+                  color: col,
+                  borderRadius: Shape.round(over == b.group ? 3 : 5),
+                  border:
+                      colors.wheelFrom ==
+                          hexOfColor(col).substring(1).toLowerCase()
+                      ? Border.all(color: Grey.g95, width: 2)
+                      : null,
+                ),
+              );
+              return over != b.group
+                  ? box
+                  : Container(
+                      key: const ValueKey('colour-rim'),
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        borderRadius: Shape.round(5),
+                        gradient: const SweepGradient(colors: _rainbow),
+                      ),
+                      child: box,
+                    );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -240,11 +268,12 @@ class _ColorBox extends StatelessWidget {
 /// A gradient as a small tile. Its name shows only on hover, like a swatch's,
 /// because the user looks for the colors and the tiles stay a compact block however many are saved.
 class _GradientTile extends StatelessWidget {
-  const _GradientTile(this.id, this.g, this.c, this.colors);
+  const _GradientTile(this.id, this.g, this.c, this.colors, this.commands);
   final String id;
   final ShelfGradient g;
   final ShelfContext c;
   final ColorsController colors;
+  final ColorCommands commands;
   @override
   Widget build(BuildContext context) {
     final word = [
@@ -253,17 +282,18 @@ class _GradientTile extends StatelessWidget {
     final (look, at) = _previewOf(g.colors, g.blend, g.at);
     return Semantics(
       label: g.name,
-      child: DockHover(
+      child: GestureDetector(
         key: ValueKey('colour-$id'),
-        onMenu: !g.saved
+        behavior: HitTestBehavior.opaque,
+        onSecondaryTapDown: !g.saved
             ? null
-            : (at) {
+            : (d) {
                 // The menu of the user's own gradient, which can be deleted like the user's own colors.
                 final box =
                     colors.boxMenu.currentContext?.findRenderObject()
                         as RenderBox?;
                 colors.boxMenu.currentState?.show(
-                  box?.globalToLocal(at) ?? Offset.zero,
+                  box?.globalToLocal(d.globalPosition) ?? Offset.zero,
                   [
                     ContextMenuItem(
                       'Delete this gradient',
@@ -275,18 +305,20 @@ class _GradientTile extends StatelessWidget {
                   ],
                 );
               },
-        onTap: () => ColorCommands(c, colors).putGradient(
-          g.colors,
-          g.blend,
-          g.at,
-        ), // Applies it with the stop positions and blend it was saved with.
-        builder: (context, h) => Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(colors: look, stops: at),
-            borderRadius: Shape.round(5),
-            border: colors.wheelFrom == word
-                ? Border.all(color: Grey.g95, width: 2)
-                : (h ? Border.all(color: Grey.g76) : null),
+        child: Pressable(
+          onTap: () => commands.putGradient(
+            g.colors,
+            g.blend,
+            g.at,
+          ), // Applies it with the stop positions and blend it was saved with.
+          builder: (context, h) => Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(colors: look, stops: at),
+              borderRadius: Shape.round(5),
+              border: colors.wheelFrom == word
+                  ? Border.all(color: Grey.g95, width: 2)
+                  : (h ? Border.all(color: Grey.g76) : null),
+            ),
           ),
         ),
       ),
