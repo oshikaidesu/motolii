@@ -229,19 +229,40 @@ class TimelineTracksPainter extends CustomPainter {
       c.drawRect(Rect.fromLTWH(sx, 0, 1, s.height), p..color = ink);
     }
     if (drag.stretchHandles case (final lo, final hi)?) {
-      for (final f in [lo, hi]) {
-        final hx = view.x(f).roundToDouble();
-        c.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(hx - 2.5, 0, 5, s.height),
-            const Radius.circular(2),
-          ),
-          p..color = WindowTokens.accent.withValues(alpha: .5),
-        );
-        c.drawRect(
-          Rect.fromLTWH(hx - .5, 0, 1, s.height),
-          p..color = WindowTokens.accent,
-        );
+      // Bound stretch handle lines vertically to the rows carrying selected keyframes (including their property lanes).
+      double topY = double.infinity, botY = -double.infinity;
+      final pickedLayers = {
+        for (final r in rows)
+          if (r.picked.isNotEmpty) r.id,
+      };
+      for (var i = 0; i < rows.length; i++) {
+        if (pickedLayers.contains(rows[i].id)) {
+          final y0 = i * TimelineMetrics.row - vscroll;
+          final y1 = y0 + TimelineMetrics.row;
+          if (y0 < topY) topY = y0;
+          if (y1 > botY) botY = y1;
+        }
+      }
+      if (topY < botY) {
+        final y0 = topY.clamp(0.0, s.height);
+        final y1 = botY.clamp(0.0, s.height);
+        final h = y1 - y0;
+        if (h > 0) {
+          for (final f in [lo, hi]) {
+            final hx = view.x(f).roundToDouble();
+            c.drawRRect(
+              RRect.fromRectAndRadius(
+                Rect.fromLTWH(hx - 2.5, y0, 5, h),
+                const Radius.circular(2),
+              ),
+              p..color = WindowTokens.accent.withValues(alpha: .5),
+            );
+            c.drawRect(
+              Rect.fromLTWH(hx - .5, y0, 1, h),
+              p..color = WindowTokens.accent,
+            );
+          }
+        }
       }
     }
   }
@@ -502,8 +523,10 @@ class TimelineTracksPainter extends CustomPainter {
     final top = cy - TimelineMetrics.row / 2 + 4,
         h = TimelineMetrics.row - 9,
         col = Color.lerp(trackBarFill(r), Grey.g100, r.dim ? .25 : .6)!;
-    Offset at((int, double) q) =>
-        Offset(view.x(drag.previewKeyFrame(r.id, q.$1)), top + (1 - q.$2) * h);
+    Offset at((int, double) q) => Offset(
+      view.x(drag.previewKeyFrame(r.id, q.$1, property: r.name)),
+      top + (1 - q.$2) * h,
+    );
     final line = Path()..moveTo(at(pts.first).dx, at(pts.first).dy);
     for (var i = 0; i < pts.length; i++) {
       final a = at(pts[i]),

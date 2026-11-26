@@ -154,12 +154,14 @@ class TimelineRows extends ChangeNotifier {
   bool isDraggingRow(int rowIndex) => _isDraggingMemberRow(rowIndex);
 
   bool _isDraggingMemberRow(int rowIndex) {
-    if (rowIndex == _draggingRowIndex) return true;
-    if (_draggingDescendants.isEmpty ||
-        rowIndex < 0 ||
-        rowIndex >= _order.length) {
+    final dragRow = _draggingRowIndex;
+    if (dragRow == null || rowIndex < 0 || rowIndex >= _order.length) {
       return false;
     }
+    if (rowIndex == dragRow) return true;
+    // Property lanes and link rows belonging to the dragged layer move with their parent row.
+    if (_order[rowIndex].layer == _order[dragRow].layer) return true;
+    if (_draggingDescendants.isEmpty) return false;
     final ws = workspace;
     if (ws == null) return false;
     final li = _order[rowIndex].layer;
@@ -266,6 +268,7 @@ class TimelineRows extends ChangeNotifier {
     final lane = l.lanes.where((a) => a.name == name).firstOrNull;
     if (lane == null) {
       return TimelineRow(
+        id: l.id,
         name: name,
         kind: l.kind,
         inF: l.inF,
@@ -281,12 +284,16 @@ class TimelineRows extends ChangeNotifier {
     final lo = lane.values.fold(double.infinity, math.min),
         hi = lane.values.fold(-double.infinity, math.max);
     return TimelineRow(
+      id: l.id,
       name: name,
       kind: l.kind,
       inF: l.inF,
       outF: l.outF,
       keys: keys,
-      picked: const {},
+      picked: {
+        for (final k in ws.keys)
+          if (k.layer == l.id) k.frame,
+      },
       tone: l.tone,
       dim: flags.isHidden(l.id) || (flags.anySolo && !flags.isSolo(l.id)),
       locked: flags.isLocked(l.id),
