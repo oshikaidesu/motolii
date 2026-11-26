@@ -88,22 +88,49 @@ launch_window() {
     until [ -f "$pid" ] || ! kill -0 $run 2>/dev/null; do sleep 0.1; done
 }
 
+# Wait until mtime/size of a file stops changing so we never reload mid-write or mid-link.
+wait_stable() {
+    local target="$1" prev="" cur=""
+    while true; do
+        cur=$(stat -f '%m %z' "$target" 2>/dev/null || echo "")
+        [ -n "$cur" ] && [ "$cur" = "$prev" ] && return 0
+        prev="$cur"
+        sleep 0.3
+    done
+}
+
+dart_file_list() { find lib -name '*.dart' | sort; }
+
 window="" run=""
 trap 'kill $window $run 2>/dev/null' EXIT INT TERM
 launch_window || exit 1
 build_unlock   # (the window is open: what it builds from here is its own)
+prev_dart_files=$(dart_file_list)
 echo "live.sh: open (pid $window): a saved .dart reloads in it, engine/build.sh lib relaunches it; close the window to end"
-while kill -0 $window 2>/dev/null; do   # (poll frequently: a .dart newer than the last reload, then reload)
-    sleep 0.25
+while kill -0 $window 2>/dev/null; do
+    sleep 0.35
     if [ ../engine/out/libmotolii.dylib -nt "$engine" ]; then
-        # Clean process relaunch avoids stale dylib/Filament state on engine rebuilds.
+        # Wait for link completion, then cleanly relaunch to avoid stale dylib/Filament state.
+        wait_stable ../engine/out/libmotolii.dylib
         touch "$seen" "$engine"
         kill $run $window 2>/dev/null
-        wait $window 2>/dev/null
+        wait $run $window 2>/dev/null
         dart_only > /dev/null 2>&1 || true
+        prev_dart_files=$(dart_file_list)
         launch_window && echo "live.sh: engine rebuilt, relaunched (pid $window)" || break
     elif [ -f "$pid" ] && [ -n "$(find lib -name '*.dart' -newer "$seen" -print -quit)" ]; then
-        touch "$seen"
-        kill -USR1 "$(cat "$pid")" 2>/dev/null && echo "live.sh: reloaded"
+        # Debounce multi-file edits / dart format into one reload.
+        while true; do
+            touch "$seen"
+            sleep 0.4
+            [ -z "$(find lib -name '*.dart' -newer "$seen" -print -quit)" ] && break
+        done
+        cur_dart_files=$(dart_file_list)
+        if [ "$cur_dart_files" != "$prev_dart_files" ]; then
+            prev_dart_files="$cur_dart_files"
+            kill -USR2 "$(cat "$pid")" 2>/dev/null && echo "live.sh: files changed, hot restarted"
+        else
+            kill -USR1 "$(cat "$pid")" 2>/dev/null && echo "live.sh: reloaded"
+        fi
     fi
 done
