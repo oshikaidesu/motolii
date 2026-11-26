@@ -17,7 +17,9 @@ description: >
 - **Itten Color Dominance (`70 : 15 : 15`):** ~70% neutral light ground + monochrome/calm ink (`14161a`), ~15% hero/midtones, **≤15% ONE electric signature accent** derived from or contrasting cleanly with the hero:
   - Proven signature hues: **Cobalt Blue (`1d4ed8`)**, **Cyan/Aqua (`16a8d4`)**, **Crimson Red (`d91e2a`)**, **Amber/Vermilion (`e85d1a`)**, **Signal Yellow (`e8c818`)**, **Acid Lime (`82c414`)**, or pure **Achromatic Ink** (avoid default AI purple/magenta!).
 - **Dialectical Tension (`47% Ortho : 42% Diag`):** Pair bold diagonal geometric movement (`rotate: -22..-35` or `+20..+32`) with crisp horizontal/vertical structural hairlines (`file: "path"`, `stroke_width: 1–1.5`) and edge-pinned micro-typography.
-- **疎密の対比 (`P90/P50 ≥ 2.3×`):** Leave generous quiet paper breathing space (`Ma ≥ 25%`) so tight clusters of micro-details feel razor-sharp and editorial.
+- **疎密の対比 & 極小装飾スケール (`Type as Texture — NOT HTML!`):**
+  - **Ornamental text does NOT need to be read!** Shrink archival citations, literary excerpts, Unicode/UTF-8 bytes, and taxonomy columns down to **`size: 0.032–0.052`** (razor-sharp micro-engraving, **20×–40× smaller** than monumental backdrop type `1.3–1.8`), with ultra-fine hairlines (`stroke_width: 0.8–1.1`), tiny pips (`wide/tall: 0.028–0.038`), and slim tag bars (`tall: 0.085–0.11`).
+  - Keeping micro-ornaments genuinely tiny opens vast calm paper `Ma` (`≥ 25–45%`) while making tight micro-clusters look crisp, dense, and unmistakably graphic (never slide-deck / HTML text!).
 
 ## 2. Five Proven Archetypes (Pick 1, or Combine 1 Primary + 1 Secondary)
 

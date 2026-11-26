@@ -21,9 +21,10 @@ Every visual choice in Motolii should stand on **verifiable perception science**
 3. **Josef Albers & Johannes Itten — Value Skeleton & Contrast of Extension (`明度骨格と面積対比`)**
    - **Value-First Skeleton:** Hierarchy must survive in pure grayscale (`P95 - P05 ≥ 55/100`). Hue is flavor; lightness (`L`) is architecture.
    - **Contrast of Extension (面積対比):** Target **~70% neutral ground : ~15% muted/hero mass : ≤15% vivid accent**, with **0–1 vivid hue** per frame. A tiny 5–12% saturated stamp/slash outweighs half the screen in visual gravity.
-4. **Swiss Grid (Müller-Brockmann) × Japanese Ma (`間` & `疎密の対比`)**
-   - Pair extreme typographic scale jumps (`6×–10×` between monumental backdrop type and micro-annotations) with **疎密の対比** (`P90 / P50 ≥ 2.3×`): place tight micro-ornament clusters right beside vast calm breathing space (`Ma`).
-   - **Orthogonal Axis Tension (直交軸):** Combine horizontal monumental Latin display type with vertical CJK typography (`writing: "vertical"`) pinned along an outer edge so eye flow locks cleanly in 16:9.
+4. **Swiss Grid (Müller-Brockmann) × Japanese Ma (`間` & `疎密の対比` & `Type as Texture`)**
+   - **Motion graphics ≠ HTML / WCAG web pages!** Ornamental citations, footnotes, coordinates, and Unicode specs do **NOT** need to be comfortably readable body copy — shrink ornamental micro-type drastically (`size: 0.032–0.055`, a **20×–40× scale jump** against monumental backdrop type `1.3–1.9`!).
+   - Below reading-copy size, dense micro-text stops competing with the hero and transforms into **razor-sharp architectural texture (テクスチャとしての文字)** — unlocking crisp jewelry-like density (`密`) beside vast calm paper breathing space (`疎` / `Ma`).
+   - **Orthogonal Axis Tension (直交軸):** Combine horizontal monumental Latin display type with crisp vertical CJK typography (`writing: "vertical"`) pinned along an outer edge so eye flow locks cleanly in 16:9.
 5. **Hero-Derived Diegetic Citations — ZERO Meaningless Filler! (`意味のある引用の原則`)**
    - **NEVER** pad a scene with empty AI filler (`COOL`, `01/04`, `03`, `LIVE FEED`, `SIGNAL`, `SYSTEM`, `V2.0`, `BEYOND`)!
    - **ALWAYS** reverse-engineer every word and micro-code directly from the **actual hero** using real primary sources:

@@ -26,7 +26,11 @@ Motolii resolves font family names directly to installed font files via `props.f
 
 ## 2. Scale, Tracking, Leading & Alignment (Exact Motolii Units)
 
-- **Extreme scale hierarchy:** Monumental display (`size: 0.75–1.35`) vs supporting statement (`size: 0.20–0.32`) vs subtle metadata (`size: 0.08–0.11`). Avoid timid medium-everything sizing!
+- **Extreme scale hierarchy (NOT HTML body sizes!):**
+  - Monumental backdrop display: `size: 1.10–1.80`
+  - Hero foreground title / vertical title: `size: 0.18–0.36`
+  - Readable subtitle (only when viewer must read it): `size: 0.09–0.13`
+  - **Graphic micro-ornament texture** (literary quotes, paper citations, Unicode/coordinates, margin index): **`size: 0.032–0.055`** — intentionally tiny so it reads as crisp architectural texture and maximizes 疎密 contrast rather than competing like an HTML paragraph!
 - **`letter_spacing` is thousandths of an em:**
   - Tight monumental display: `-35` to `-15`
   - Normal body/caption: `0` to `20`
