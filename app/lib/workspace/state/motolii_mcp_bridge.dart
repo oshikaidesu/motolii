@@ -575,16 +575,21 @@ class MotoliiMcpBridge {
   _captureFrames(
     WorkspaceController ws,
     List<double?> timestamps,
-    String prefix,
-  ) async {
+    String prefix, {
+    bool restorePlayhead = false,
+  }) async {
     final m = ws.inside!;
     final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
+    final origFrame = ws.frame;
+    final origSec = origFrame / fps;
     final dir = '${ownFolder()}/programs/fx/_mcp';
     makeFolder(dir);
     final out = <({double at, String path, String data, String mimeType})>[];
+    var moved = false;
     for (var i = 0; i < timestamps.length; i++) {
       final sec = timestamps[i];
       if (sec != null) {
+        moved = true;
         ws.frame = (sec * fps).round();
         m.at(sec);
         await Future<void>.delayed(const Duration(milliseconds: 90));
@@ -605,6 +610,11 @@ class MotoliiMcpBridge {
           mimeType: img.mimeType,
         ));
       }
+    }
+    if (restorePlayhead && moved) {
+      ws.frame = origFrame;
+      m.at(origSec);
+      ws.reread();
     }
     return out;
   }
@@ -628,7 +638,7 @@ class MotoliiMcpBridge {
               ? (args['at'] as num).toDouble()
               : null;
           frames = await _serialized(
-            () => _captureFrames(ws, [atArg], 'scene'),
+            () => _captureFrames(ws, [atArg], 'scene', restorePlayhead: true),
           );
         }
         final scene = jsonDecode(customPanelCtxJson(ws, const {})) as Map;
@@ -691,7 +701,12 @@ class MotoliiMcpBridge {
               args['at'] is num ? (args['at'] as num).toDouble() : null,
             );
           }
-          final frames = await _captureFrames(ws, times, 'frame');
+          final frames = await _captureFrames(
+            ws,
+            times,
+            'frame',
+            restorePlayhead: true,
+          );
           if (frames.isEmpty) {
             return _text('Failed to render stage frame.', isError: true);
           }

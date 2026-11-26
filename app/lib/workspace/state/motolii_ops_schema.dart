@@ -1958,6 +1958,12 @@ OpsValidationResult validateAndNormalizeOps(
       } else {
         nextSay['name'] = nextName;
       }
+      // Guardrail: C++ doc_add defaults `start` to the current playhead, which
+      // hides newly created layers at t=0 if the playhead was parked later.
+      // Default omitted `start` to 0.0 unless the agent explicitly chose one.
+      if (!nextSet.containsKey('start')) {
+        nextSet['start'] = 0.0;
+      }
     }
 
     // Normalize inline `keys`.

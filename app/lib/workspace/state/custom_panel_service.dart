@@ -620,6 +620,23 @@ void applyCustomPanelOps(
   }
 }
 
+/// Returns the ID of the bottom-most layer if it is a full-frame opaque
+/// background shape/image covering >=90% of the stage, or null otherwise.
+int? _bottomFullFrameBackground(WorkspaceController ws) {
+  final m = ws.inside;
+  if (m == null || ws.layers.isEmpty) return null;
+  final bottom = ws.layers.last;
+  final kind = m.word(bottom.id, 'kind');
+  if (kind != 'shape' && kind != 'image') return null;
+  if (m.word(bottom.id, 'fill') == 'none') return null;
+  final pt = m.point;
+  final b = m.bounds(bottom.id);
+  if (b == null || b.length < 4 || pt <= 0) return null;
+  final compW = ArtGeometry.comp.width;
+  final compH = ArtGeometry.comp.height;
+  return b[2] >= compW * 0.9 && b[3] >= compH * 0.9 ? bottom.id : null;
+}
+
 /// Returns the live stage-unit bounding box `{left, right, bottom, top}` for [layerId],
 /// or null if the layer has no measurable bounds yet.
 Map<String, double>? layerStageRect(WorkspaceController ws, int layerId) {
@@ -782,6 +799,18 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
   void applyStacking(int layer, PanelOp o, {required bool newlyCreated}) {
     final total = existingLayerCount + created.length;
     if (o.place == 'back' || o.place == 'bottom' || o.place == 'behind') {
+      // If the bottom-most existing layer is a full-frame opaque background
+      // shape/image (e.g. a wallpaper gradient rect), place right ABOVE it so
+      // backdrop typography sits behind the hero without being hidden behind
+      // the wallpaper!
+      final bgLayer = _bottomFullFrameBackground(ws);
+      if (bgLayer != null && bgLayer != layer) {
+        final idx = ws.layers.indexWhere((l) => l.id == bgLayer);
+        if (idx > 0 && newlyCreated) {
+          maybeRaise(layer, -idx.toDouble(), newlyCreated: true);
+          return;
+        }
+      }
       maybeRaise(layer, -(total + 16).toDouble(), newlyCreated: newlyCreated);
       return;
     }

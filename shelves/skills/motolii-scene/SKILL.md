@@ -41,7 +41,7 @@ Prefer **animated native Motolii `shape` + `text` layers inside a `group`** over
 
 | Element | Best Motolii native build (animated + editable!) |
 |---|---|
-| Frames, hairlines, dividers | `shape` (`rect` / `line`) with `fill: "none"`, `stroke`, `stroke_width` + **`trim` (`1 → 0`, where `1` = hidden, `0` = 100% drawn!)** keyframe animation (`Bezier 0.16 1 0.3 1`) so borders draw themselves cleanly! |
+| Frames, hairlines, dividers | Closed frames: `shape` (`rect`) with `fill: "none"`, `stroke`, `stroke_width` + **`trim` (`1 → 0`, where `1` = hidden, `0` = 100% drawn!)** (`Bezier 0.16 1 0.3 1`). **Crisp 1–2px straight hairlines/arrows**: use `shape` (`path`, e.g. `path: "M -2.2 0 L 2.2 0"`) with `fill: "none"`, `stroke`, `stroke_width` (avoid hollow stroked `file: "line"`, which draws a thin capsule outline!). |
 | Corner brackets, arrows (`↗`, `↙`), crosshairs (`+`) | `shape` (`path` with SVG path `d` in `say.path`, or `arrow`/`line`) with `fill: "none"`, `stroke`, `stroke_width` + `trim` draw-on or `scale_x`/`scale_y` pop. |
 | Titles, inverted black-bar tags, perimeter micro-labels | Native `text` (use a font path from `Project fonts:` if listed, otherwise omit `file` — NEVER search disk with Find/Glob!) + optional `shape` (`rect`) backing bar; animate with staggered `opacity` / `y` / `x` keyframes, `.css` text animation, or `split: "letters"`. |
 | Repeating decorative rows / ticks / staggered clusters | Put children inside one `group` (`null`) and stagger their `keys` by `0.04–0.08s` (or attach a group `each(i, n, t, k, at)` expression). |
