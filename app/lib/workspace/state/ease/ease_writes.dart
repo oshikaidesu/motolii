@@ -5,6 +5,7 @@ import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/easing/ease_curve.dart';
 import 'package:motolii/workspace/easing/ease_text.dart';
+import 'package:motolii/workspace/state/live_edit.dart' show LiveWrites;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 // Defines the easing in the document, so that the stretches can name it.
@@ -69,6 +70,28 @@ void everyKeyEase(
     _sendBatch(m, said(e), stretches);
     return const [];
   }, then);
+}
+
+/// Writes an end-bar drag update through [WorkspaceController.live] so Escape cancels it cleanly.
+void liveEaseEnd(WorkspaceController ws, LiveWrites writes) =>
+    ws.live.move(writes);
+
+/// Commits an end-bar drag through [WorkspaceController.live] as one undo step.
+void settleEaseEnd(
+  WorkspaceController ws,
+  LiveWrites writes,
+  void Function(String? why) then,
+) => ws.live.done(writes, then);
+
+/// Keys [name] of [layer] on [m] with [number] at [word] (seconds).
+void keyEasePropertyOn(
+  Motolii m,
+  int layer,
+  String name,
+  String word,
+  double number,
+) {
+  m.later('key', layer: layer, name: name, word: word, number: number);
 }
 
 /// Opens the undo step that an end drag writes its keys into.

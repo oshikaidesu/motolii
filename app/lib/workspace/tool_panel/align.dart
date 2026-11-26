@@ -12,51 +12,105 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/tool_strip.dart';
 import 'package:motolii/widgets/paint_helpers.dart';
 import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
+import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/layer_edits.dart'
+    show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/layers/layer_writes.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
-/// The Align tool: six buttons that align the selected layer to the canvas edges or center.
+/// The Align tool: six buttons that align selected layers to the canvas (single) or selection bounds (multi).
 class AlignTool extends StatelessWidget {
   const AlignTool({super.key});
 
-  /// The visible bounds of the selected layer: the upright box around its outline as the engine reports it.
-  /// Null when no layer is selected or nothing is visible.
-  static Rect? _seen(WorkspaceController ws) {
-    final t = ws.selected;
-    return t == null ? null : layerSeen(ws, t);
+  static List<(int, Rect)> _seenTargets(WorkspaceController ws) {
+    final ids = ws.many.length > 1
+        ? ws.many
+        : (ws.selected == null ? const <int>[] : [ws.selected!]);
+    return [
+      for (final id in ids)
+        if (layerSeen(ws, id) case final r?) (id, r),
+    ];
   }
 
-  /// Aligns the selected layer to [side]: 0 left, 1 horizontal center, 2 right, 3 top, 4 vertical center, 5 bottom.
-  /// It runs at most twice. A layer in depth or tilted towards the camera has different bounds after it moves,
-  /// so the second pass corrects the remaining offset.
-  static void align(WorkspaceController ws, int side, [int pass = 0]) {
-    final t = ws.selected, r = t == null ? null : layerSeen(ws, t);
-    if (t == null || r == null) return;
-    final pic = ArtGeometry.comp;
-    final dx = switch (side) {
-      0 => -r.left,
-      1 => pic.width / 2 - r.center.dx,
-      2 => pic.width - r.right,
+  static (double, double) _offsetFor(Rect r, Rect ref, int side) => (
+    switch (side) {
+      0 => ref.left - r.left,
+      1 => ref.center.dx - r.center.dx,
+      2 => ref.right - r.right,
       _ => 0.0,
-    };
-    final dy = switch (side) {
-      3 => -r.top,
-      4 => pic.height / 2 - r.center.dy,
-      5 => pic.height - r.bottom,
+    },
+    switch (side) {
+      3 => ref.top - r.top,
+      4 => ref.center.dy - r.center.dy,
+      5 => ref.bottom - r.bottom,
       _ => 0.0,
-    };
-    if (dx.abs() < .25 && dy.abs() < .25) return;
-    moveLayerBy(
-      ws,
-      t,
-      dx,
-      dy,
-      (done, _) => done && pass == 0 ? align(ws, side, 1) : null,
-    );
+    },
+  );
+
+  static List<(int, double, double)> _movesFor(
+    List<(int, Rect)> items,
+    Rect ref,
+    int side,
+  ) => [
+    for (final (id, r) in items)
+      if (_offsetFor(r, ref, side) case (final dx, final dy))
+        if (dx.abs() >= .25 || dy.abs() >= .25) (id, dx, dy),
+  ];
+
+  /// Aligns the selected layer(s) to [side]: 0 left, 1 horizontal center, 2 right, 3 top, 4 vertical center, 5 bottom.
+  /// Runs at most two passes in one undo step so perspective-tilted layers settle cleanly.
+  static void align(WorkspaceController ws, int side) {
+    if (!projectOpen(ws)) return;
+    final items = _seenTargets(ws);
+    if (items.isEmpty) return;
+    final ref = items.length > 1
+        ? items.map((e) => e.$2).reduce((a, b) => a.expandToInclude(b))
+        : Offset.zero & ArtGeometry.comp;
+    final initial = _movesFor(items, ref, side);
+    if (initial.isEmpty) return;
+
+    groupBegin(ws);
+    void finish() {
+      if (projectOpen(ws)) ws.after(groupEnd(ws));
+    }
+
+    void runQueue(
+      List<(int, double, double)> queue,
+      int index,
+      VoidCallback onAllDone,
+    ) {
+      if (index >= queue.length) {
+        onAllDone();
+        return;
+      }
+      if (!projectOpen(ws)) return;
+      final (id, dx, dy) = queue[index];
+      moveLayerBy(ws, id, dx, dy, (done, _) {
+        if (!done) {
+          finish();
+          return;
+        }
+        runQueue(queue, index + 1, onAllDone);
+      });
+    }
+
+    final ids = [for (final (id, _) in items) id];
+    runQueue(initial, 0, () {
+      final after = [
+        for (final id in ids)
+          if (layerSeen(ws, id) case final r?) (id, r),
+      ];
+      final second = _movesFor(after, ref, side);
+      if (second.isEmpty) {
+        finish();
+      } else {
+        runQueue(second, 0, finish);
+      }
+    });
   }
 
   @override
@@ -65,22 +119,29 @@ class AlignTool extends StatelessWidget {
           WorkspaceAspect.document,
           WorkspaceAspect.picked,
         }),
-        r = _seen(ws),
-        pic = ArtGeometry.comp;
+        items = _seenTargets(ws),
+        ref = items.length > 1
+            ? items.map((e) => e.$2).reduce((a, b) => a.expandToInclude(b))
+            : Offset.zero & ArtGeometry.comp;
     bool at(int side) =>
-        r != null &&
-        switch (side) {
-          0 => r.left.abs() < .5,
-          1 => (r.center.dx - pic.width / 2).abs() < .5,
-          2 => (r.right - pic.width).abs() < .5,
-          3 => r.top.abs() < .5,
-          4 => (r.center.dy - pic.height / 2).abs() < .5,
-          _ => (r.bottom - pic.height).abs() < .5,
-        };
+        items.isNotEmpty &&
+        items.every((e) {
+          final (dx, dy) = _offsetFor(e.$2, ref, side);
+          return dx.abs() < .5 && dy.abs() < .5;
+        });
     return ListView(
       padding: EdgeInsets.all(WindowTokens.gap),
       children: [
-        if (ws.layer case final l?)
+        if (ws.many.length > 1)
+          ToolStrip(
+            left: [
+              Chip(
+                label: '${ws.many.length} layers',
+                look: ChipLook.flat(WindowTokens.accent),
+              ),
+            ],
+          )
+        else if (ws.layer case final l?)
           ToolStrip(
             left: [
               Chip(label: l.name, look: ChipLook.flat(layerKindColor(l.kind))),
@@ -95,7 +156,7 @@ class AlignTool extends StatelessWidget {
             padding: EdgeInsets.only(bottom: Shape.s(4)),
             child: Opacity(
               // Dimmed when there is no visible selected layer to align.
-              opacity: r == null ? .35 : 1,
+              opacity: items.isEmpty ? .35 : 1,
               child: Row(
                 children: [
                   for (final side in row) ...[
@@ -114,7 +175,7 @@ class AlignTool extends StatelessWidget {
                       ][side],
                       size: Shape.z(36),
                       on: at(side),
-                      onTap: () => r == null ? null : align(ws, side),
+                      onTap: () => items.isEmpty ? null : align(ws, side),
                     ),
                     SizedBox(width: Shape.s(4)),
                   ],

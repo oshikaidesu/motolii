@@ -40,6 +40,7 @@ class EaseGraph extends StatefulWidget {
     this.trial,
     this.onion,
     this.ends = (0, 1),
+    this.cancelSeq = 0,
   });
 
   final Ease ease;
@@ -72,6 +73,9 @@ class EaseGraph extends StatefulWidget {
   /// Where the document's beats fall in the span, 0 to 1. Each gets a line, and a handle snaps to one it comes near,
   /// as on the timeline's grid.
   final List<double> beats;
+
+  /// Incremented by the host when Escape cancels an active drag so the graph clears its drag state immediately.
+  final int cancelSeq;
   @override
   State<EaseGraph> createState() => _EaseGraphState();
 }
@@ -84,6 +88,14 @@ class _EaseGraphState extends State<EaseGraph> {
   (double, double)? _reachHeld;
   // Where the drag began, and where the handle was then. The handle moves by the pointer's movement
   Offset _from = Offset.zero, _handle = Offset.zero;
+
+  @override
+  void didUpdateWidget(EaseGraph oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.cancelSeq != widget.cancelSeq && _drag != null) {
+      _drag = _endAt = _reachHeld = null;
+    }
+  }
 
   (double, double) get _reach =>
       _reachHeld ??

@@ -6,16 +6,19 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable, IconPress;
 
 import 'package:flutter/widgets.dart';
-import 'package:naked_ui/naked_ui.dart' show NakedFocusableDetector;
+import 'package:naked_ui/naked_ui.dart'
+    show NakedDisclosure, NakedFocusableDetector;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/paint_helpers.dart';
-import 'package:motolii/widgets/picks.dart' show clickKeys, pickOnClick;
+import 'package:motolii/widgets/tip.dart' show Tip;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/layers/layer_writes.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/timeline/timeline_selection.dart'
+    show selectTimelineLayer;
 import 'package:motolii/workspace/inspector_feed/panel.dart' show LayerCards;
 
 /// The Blend tool: one row per layer, front layer first.
@@ -33,13 +36,14 @@ class BlendTool extends StatelessWidget {
         vertical: Shape.s(6),
       ),
       children: [
-        for (final l in ws.layers) _Row(l, picked: l.id == ws.selected),
+        for (final l in ws.layers)
+          _Row(l, picked: l.id == ws.selected || ws.many.contains(l.id)),
       ],
     );
   }
 }
 
-/// One layer's row: name, current blend mode, and a button that expands the list of all modes.
+/// One layer's row: name, current blend mode, and a disclosure that expands the list of all modes.
 class _Row extends StatefulWidget {
   const _Row(this.l, {required this.picked});
   final Layer l;
@@ -49,7 +53,6 @@ class _Row extends StatefulWidget {
 }
 
 class _RowState extends State<_Row> {
-  bool _open = false;
   String? _hover;
   @override
   Widget build(BuildContext context) {
@@ -66,7 +69,7 @@ class _RowState extends State<_Row> {
       sayLayer(ws, t, name, word);
     }
 
-    final row = Container(
+    Widget buildRow({required bool open, required bool hot}) => Container(
       height: Shape.z(34),
       padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
       decoration: BoxDecoration(
@@ -87,22 +90,7 @@ class _RowState extends State<_Row> {
           Expanded(
             child: Pressable(
               cursor: SystemMouseCursors.basic,
-              // Cmd/Ctrl-click adds, Shift-click takes a range from the lead
-              // down the layer list (same rule as picks.dart everywhere: Finder,
-              // Figma, After Effects). Plain click selects alone. (B03)
-              onTap: () {
-                final k = clickKeys();
-                if (!k.add && !k.span) return ws.select(l.id);
-                final r = pickOnClick(
-                  now: {...ws.many, if (ws.selected != null) ws.selected!},
-                  lead: ws.lead ?? ws.selected,
-                  id: l.id,
-                  order: [for (final e in ws.layers) e.id],
-                  add: k.add,
-                  span: k.span,
-                );
-                ws.pickMany(r.picked, inOrder: true, lead: r.lead);
-              },
+              onTap: () => selectTimelineLayer(ws, l.id),
               builder: (_, _) => Text(
                 l.name,
                 maxLines: 1,
@@ -124,27 +112,35 @@ class _RowState extends State<_Row> {
               ),
             ),
             SizedBox(width: Shape.s(4)),
-            IconPress(
-              paintInk((ink) => _Way(now, ink)),
-              rest: WindowTokens.well,
-              ink: Grey.g76,
-              key: ValueKey('blend.${l.id}'),
-              tip: 'Blending Mode',
-              size: Shape.z(24),
-              on: _open,
-              onTap: () => setState(() => _open = !_open),
+            Tip(
+              'Blending Mode',
+              child: Container(
+                key: ValueKey('blend.${l.id}'),
+                width: Shape.z(24),
+                height: Shape.z(24),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: open
+                      ? WindowTokens.accent
+                      : (hot ? WindowTokens.raised : WindowTokens.well),
+                  borderRadius: Shape.round(WindowTokens.radius),
+                ),
+                child: paintInk((ink) => _Way(now, ink))(
+                  open ? WindowTokens.onAccent : (hot ? Grey.g95 : Grey.g76),
+                ),
+              ),
             ),
           ],
         ],
       ),
     );
-    if (!_open || ways.isEmpty) {
+    if (ways.isEmpty) {
       return Padding(
         padding: EdgeInsets.only(bottom: Shape.s(3)),
-        child: row,
+        child: buildRow(open: false, hot: false),
       );
     }
-    // Group the modes does: normal, darker, lighter, contrast, difference, color.
+    // Group the modes: normal, darker, lighter, contrast, difference, color.
     // A mode that is in none of the groups goes with normal.
     final groups = <List<String>>[[], [], [], [], [], []];
     for (final w in ways) {
@@ -155,67 +151,72 @@ class _RowState extends State<_Row> {
     }
     return Padding(
       padding: EdgeInsets.only(bottom: Shape.s(3)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          row,
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              Shape.s(18),
-              Shape.s(4),
-              Shape.s(6),
-              Shape.s(2),
-            ),
-            child: Wrap(
-              spacing: 2,
-              runSpacing: 2,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                for (final (k, g) in groups.indexed)
-                  if (g.isNotEmpty) ...[
-                    if (k > 0) SizedBox(width: Shape.s(8)),
-                    for (final w in g)
-                      NakedFocusableDetector(
-                        canRequestFocus: false,
-                        onHoverChange: (over) =>
-                            setState(() => _hover = over ? w : null),
-                        child: IconPress(
-                          paintInk((ink) => _Way(w, ink)),
-                          rest: WindowTokens.well,
-                          ink: Grey.g76,
-                          key: ValueKey('blend.${l.id}.$w'),
-                          tip: w,
-                          size: Shape.z(26),
-                          on: w == now,
-                          onTap: () => say('blend', w),
+      child: NakedDisclosure(
+        defaultExpanded: false,
+        enableFeedback: false,
+        builder: (_, st, _) =>
+            buildRow(open: st.isExpanded, hot: st.isHovered || st.isFocused),
+        panel: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                Shape.s(18),
+                Shape.s(4),
+                Shape.s(6),
+                Shape.s(2),
+              ),
+              child: Wrap(
+                spacing: 2,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final (k, g) in groups.indexed)
+                    if (g.isNotEmpty) ...[
+                      if (k > 0) SizedBox(width: Shape.s(8)),
+                      for (final w in g)
+                        NakedFocusableDetector(
+                          canRequestFocus: false,
+                          onHoverChange: (over) =>
+                              setState(() => _hover = over ? w : null),
+                          child: IconPress(
+                            paintInk((ink) => _Way(w, ink)),
+                            rest: WindowTokens.well,
+                            ink: Grey.g76,
+                            key: ValueKey('blend.${l.id}.$w'),
+                            tip: w,
+                            size: Shape.z(26),
+                            on: w == now,
+                            onTap: () => say('blend', w),
+                          ),
                         ),
-                      ),
-                  ],
-              ],
+                    ],
+                ],
+              ),
             ),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              Shape.s(20),
-              Shape.s(2),
-              Shape.s(6),
-              Shape.s(4),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                Shape.s(20),
+                Shape.s(2),
+                Shape.s(6),
+                Shape.s(4),
+              ),
+              child: Text(
+                (_hover ?? now).replaceAll('_', ' '),
+                style: TextStyles.micro(Grey.g76),
+              ),
             ),
-            child: Text(
-              (_hover ?? now).replaceAll('_', ' '),
-              style: TextStyles.micro(Grey.g76),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                Shape.s(18),
+                0,
+                Shape.s(6),
+                Shape.s(2),
+              ),
+              child: LayerCards(layer: l.id, only: const ['Blending']),
             ),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              Shape.s(18),
-              0,
-              Shape.s(6),
-              Shape.s(2),
-            ),
-            child: LayerCards(layer: l.id, only: const ['Blending']),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

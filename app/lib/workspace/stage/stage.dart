@@ -234,18 +234,46 @@ class _StageState extends State<_Stage> {
                   ),
                   if (_shot != null) ...[
                     SizedBox(width: WindowTokens.gap),
-                    Listener(
-                      // After Effects' Show Snapshot: the still is shown only while the button is held.
-                      onPointerDown: (_) => setState(() => _showing = true),
-                      onPointerUp: (_) => setState(() => _showing = false),
-                      onPointerCancel: (_) => setState(() => _showing = false),
-                      child: Toggle(
-                        key: const ValueKey('ws-snapshot-show'),
-                        label: 'Show',
-                        icon: StageIcon.show,
-                        on: _showing,
-                        onTap: () {},
-                      ),
+                    // After Effects' Show Snapshot: the still is shown only while the button is held.
+                    Pressable(
+                      key: const ValueKey('ws-snapshot-show'),
+                      onPressChange: (down) {
+                        if (down != _showing) setState(() => _showing = down);
+                      },
+                      builder: (_, h) {
+                        final on = _showing;
+                        final ink = on
+                            ? WindowTokens.accent
+                            : (h ? Grey.g91 : Grey.g56);
+                        return AnimatedContainer(
+                          duration: Motion.dur,
+                          curve: Motion.ease,
+                          height: Shape.z(20),
+                          padding: EdgeInsets.only(
+                            left: Shape.s(6),
+                            right: Shape.s(8),
+                          ),
+                          decoration: BoxDecoration(
+                            color: on
+                                ? Grey.g26
+                                : (h ? WindowTokens.raised : WindowTokens.well),
+                            borderRadius: Shape.round(WindowTokens.radius),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              StageIconMark(StageIcon.show, ink),
+                              SizedBox(width: Shape.s(5)),
+                              Text(
+                                'Show',
+                                style: TextStyles.label(
+                                  on || h ? Grey.g95 : Grey.g63,
+                                ).copyWith(fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ],
@@ -454,7 +482,7 @@ class _HeaderMenuState extends State<_HeaderMenu> {
 // ---- tool column -------------------------------------------------------------------------------------------------------
 
 /// The column of tool buttons on the left edge of the stage.
-class _ToolColumn extends StatelessWidget {
+class _ToolColumn extends StatefulWidget {
   const _ToolColumn({
     required this.active,
     required this.onChanged,
@@ -463,15 +491,22 @@ class _ToolColumn extends StatelessWidget {
   final int active;
   final ValueChanged<int> onChanged;
   final ValueChanged<String> onTwice;
+  @override
+  State<_ToolColumn> createState() => _ToolColumnState();
+}
+
+class _ToolColumnState extends State<_ToolColumn> {
   // The tool last pressed, and when.
-  static var _last = (-1, 0);
+  var _last = (-1, 0);
 
   void _press(int i) {
     final now = DateTime.now().millisecondsSinceEpoch,
         twice = _last.$1 == i && now - _last.$2 < 500;
     _last = (i, now);
-    if (twice && (i == 1 || i == 2)) return onTwice(i == 1 ? 'rect' : 'circle');
-    onChanged(i);
+    if (twice && (i == 1 || i == 2)) {
+      return widget.onTwice(i == 1 ? 'rect' : 'circle');
+    }
+    widget.onChanged(i);
   }
 
   @override
@@ -512,7 +547,7 @@ class _ToolColumn extends StatelessWidget {
                   size: Shape.z(28),
                   rest: WindowTokens.body,
                   ink: Grey.g63,
-                  on: i == active,
+                  on: i == widget.active,
                   onTap: () => _press(i),
                 ),
               ],

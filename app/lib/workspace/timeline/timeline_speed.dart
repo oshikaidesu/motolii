@@ -2,11 +2,20 @@
 // timeline header opening a popover with speed presets, reverse toggle, slider,
 // and Start / Now / End hold-point anchor for `doc_time_stretch`.
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart'
+    show
+        NakedPopover,
+        NakedSlider,
+        NakedToggle,
+        NakedToggleGroup,
+        NakedToggleOption,
+        OverlayAlignment,
+        OverlayPositionConfig,
+        OverlaySide;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
-import 'package:motolii/widgets/media.dart' show MiniSlider;
+import 'package:motolii/widgets/controls.dart' show Chip, ChipLook;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
@@ -47,8 +56,7 @@ class TimelineSpeedControl extends StatefulWidget {
 }
 
 class _TimelineSpeedControlState extends State<TimelineSpeedControl> {
-  final _portal = OverlayPortalController();
-  final _link = LayerLink();
+  final _popover = MenuController();
   double? _draft;
 
   bool get _canStretch =>
@@ -102,10 +110,19 @@ class _TimelineSpeedControlState extends State<TimelineSpeedControl> {
       radius: WindowTokens.radius,
     );
 
-    return OverlayPortal(
-      controller: _portal,
-      overlayChildBuilder: (context) => _SpeedPopover(
-        link: _link,
+    return NakedPopover(
+      controller: _popover,
+      useRootOverlay: true,
+      positioning: OverlayPositionConfig(
+        side: OverlaySide.bottom,
+        alignment: OverlayAlignment.start,
+        sideOffset: Shape.s(4),
+      ),
+      onOpen: () => setState(() => _draft = null),
+      onClose: () {
+        if (_draft != null) setState(() => _draft = null);
+      },
+      popoverBuilder: (context, info) => _SpeedPopover(
         speed: _draft ?? _currentSpeed(),
         hold: _currentHold(),
         onPreview: (v) => setState(() => _draft = v),
@@ -114,24 +131,13 @@ class _TimelineSpeedControlState extends State<TimelineSpeedControl> {
           _applySpeed(v);
         },
         onHold: _setHold,
-        onClose: () {
-          setState(() => _draft = null);
-          _portal.hide();
-        },
       ),
-      child: CompositedTransformTarget(
-        link: _link,
-        child: Pressable(
+      builder: (_, _, _) => MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Chip(
           key: const ValueKey('ws-tl-speed'),
-          onTap: () {
-            if (_portal.isShowing) {
-              _portal.hide();
-            } else {
-              setState(() => _draft = null);
-              _portal.show();
-            }
-          },
-          builder: (_, _) => Chip(label: formatSpeed(speed), look: look),
+          label: formatSpeed(speed),
+          look: look,
         ),
       ),
     );
@@ -140,196 +146,238 @@ class _TimelineSpeedControlState extends State<TimelineSpeedControl> {
 
 class _SpeedPopover extends StatelessWidget {
   const _SpeedPopover({
-    required this.link,
     required this.speed,
     required this.hold,
     required this.onPreview,
     required this.onCommit,
     required this.onHold,
-    required this.onClose,
   });
 
-  final LayerLink link;
   final double speed;
   final String hold;
   final ValueChanged<double> onPreview;
   final ValueChanged<double> onCommit;
   final ValueChanged<String> onHold;
-  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
     final reversed = speed < 0;
     final mag = speed.abs().clamp(0.1, 4.0);
     final sign = reversed ? -1.0 : 1.0;
+    final activePreset = timelineSpeedPresets
+        .where((p) => (mag - p).abs() < 0.02)
+        .firstOrNull;
 
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTap: onClose,
+    return Container(
+      key: const ValueKey('ws-tl-speed-popover'),
+      width: Shape.z(236),
+      padding: EdgeInsets.all(Shape.s(10)),
+      decoration: BoxDecoration(
+        color: Grey.g15,
+        borderRadius: Shape.round(6),
+        border: Border.all(color: Grey.g26),
+        boxShadow: [
+          BoxShadow(
+            color: Grey.g00.withValues(alpha: 0.45),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
           ),
-        ),
-        CompositedTransformFollower(
-          link: link,
-          showWhenUnlinked: false,
-          targetAnchor: Alignment.bottomLeft,
-          followerAnchor: Alignment.topLeft,
-          offset: Offset(0, Shape.s(4)),
-          child: Container(
-            key: const ValueKey('ws-tl-speed-popover'),
-            width: Shape.z(236),
-            padding: EdgeInsets.all(Shape.s(10)),
-            decoration: BoxDecoration(
-              color: Grey.g15,
-              borderRadius: Shape.round(6),
-              border: Border.all(color: Grey.g26),
-              boxShadow: [
-                BoxShadow(
-                  color: Grey.g00.withValues(alpha: 0.45),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Text('Speed', style: TextStyles.micro(Grey.g63)),
-                    const Spacer(),
-                    Text(
-                      formatSpeed(speed),
-                      style: TextStyles.value(Grey.g95).bold,
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text('Speed', style: TextStyles.micro(Grey.g63)),
+              const Spacer(),
+              Text(formatSpeed(speed), style: TextStyles.value(Grey.g95).bold),
+              SizedBox(width: Shape.s(6)),
+              NakedToggle(
+                key: const ValueKey('ws-tl-speed-rev'),
+                value: reversed,
+                enableFeedback: false,
+                mouseCursor: SystemMouseCursors.click,
+                semanticLabel: 'Reverse',
+                onChanged: (_) => onCommit(-speed),
+                builder: (_, st, _) => Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: Shape.s(5),
+                    vertical: Shape.s(2),
+                  ),
+                  decoration: BoxDecoration(
+                    color: reversed
+                        ? WindowTokens.accent.withValues(alpha: 0.22)
+                        : (st.isHovered ? Grey.g26 : Grey.g20),
+                    borderRadius: Shape.round(3),
+                  ),
+                  child: Text(
+                    'Rev',
+                    style: TextStyles.micro(
+                      reversed ? WindowTokens.accent : Grey.g76,
                     ),
-                    SizedBox(width: Shape.s(6)),
-                    Pressable(
-                      key: const ValueKey('ws-tl-speed-rev'),
-                      onTap: () => onCommit(-speed),
-                      builder: (_, hot) => Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: Shape.s(5),
-                          vertical: Shape.s(2),
-                        ),
-                        decoration: BoxDecoration(
-                          color: reversed
-                              ? WindowTokens.accent.withValues(alpha: 0.22)
-                              : (hot ? Grey.g26 : Grey.g20),
-                          borderRadius: Shape.round(3),
-                        ),
-                        child: Text(
-                          'Rev',
-                          style: TextStyles.micro(
-                            reversed ? WindowTokens.accent : Grey.g76,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: Shape.s(6)),
-                // Magnitude slider (0.1× .. 4.0×), preserving sign; commits on release.
-                Listener(
-                  onPointerUp: (_) => onCommit(sign * (mag * 20).round() / 20),
-                  child: MiniSlider(
-                    key: const ValueKey('ws-tl-speed-slider'),
-                    values: [(mag - 0.1) / 3.9],
-                    width: Shape.z(214),
-                    step: 0.005,
-                    height: 20,
-                    groove: 4,
-                    well: WindowTokens.well,
-                    fill: WindowTokens.accent,
-                    thumb: const Size.square(12),
-                    thumbColor: Grey.g95,
-                    onChanged: (v) {
-                      final next = 0.1 + v.first * 3.9;
-                      onPreview(sign * (next * 20).round() / 20);
-                    },
                   ),
                 ),
-                SizedBox(height: Shape.s(6)),
-                Row(
+              ),
+            ],
+          ),
+          SizedBox(height: Shape.s(6)),
+          // Magnitude slider (0.1× .. 4.0×), preserving sign; commits on release.
+          NakedSlider(
+            key: const ValueKey('ws-tl-speed-slider'),
+            values: [(mag - 0.1) / 3.9],
+            min: 0,
+            max: 1,
+            step: 0.005,
+            mouseCursor: SystemMouseCursors.resizeLeftRight,
+            enableFeedback: false,
+            onChanged: (v) {
+              final next = 0.1 + v.first * 3.9;
+              onPreview(sign * (next * 20).round() / 20);
+            },
+            onChangeEnd: (v) {
+              final next = 0.1 + v.first * 3.9;
+              onCommit(sign * (next * 20).round() / 20);
+            },
+            builder: (_, st, _) {
+              final width = Shape.z(214);
+              final tw = Shape.z(12), pad = tw / 2;
+              final x = pad + (width - 2 * pad) * st.visualPercentageAt(0);
+              Widget bar(double w, Color c) => Container(
+                width: w,
+                height: Shape.z(4),
+                decoration: BoxDecoration(
+                  color: c,
+                  borderRadius: Shape.round(2),
+                ),
+              );
+              return SizedBox(
+                width: width,
+                height: Shape.z(20),
+                child: Stack(
+                  alignment: Alignment.centerLeft,
                   children: [
-                    for (final p in timelineSpeedPresets)
-                      Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: Shape.s(1)),
-                          child: Pressable(
-                            key: ValueKey('ws-tl-speed-preset-$p'),
-                            onTap: () => onCommit(sign * p),
-                            builder: (_, hot) {
-                              final on = (mag - p).abs() < 0.02;
-                              return Container(
-                                height: Shape.z(20),
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: on
-                                      ? WindowTokens.accent.withValues(
-                                          alpha: 0.2,
-                                        )
-                                      : (hot ? Grey.g26 : Grey.g20),
-                                  borderRadius: Shape.round(3),
-                                ),
-                                child: Text(
-                                  formatSpeed(p),
-                                  style: TextStyles.micro(
-                                    on ? WindowTokens.accent : Grey.g76,
-                                  ),
-                                ),
-                              );
-                            },
+                    bar(width, WindowTokens.well),
+                    Positioned(left: 0, child: bar(x, WindowTokens.accent)),
+                    Positioned(
+                      left: x - tw / 2,
+                      child: Container(
+                        width: tw,
+                        height: tw,
+                        decoration: BoxDecoration(
+                          color: Grey.g95,
+                          borderRadius: const BorderRadius.all(
+                            Radius.circular(99),
                           ),
                         ),
                       ),
+                    ),
                   ],
                 ),
-                SizedBox(height: Shape.s(8)),
-                Row(
-                  children: [
-                    Text('Hold at', style: TextStyles.micro(Grey.g63)),
-                    SizedBox(width: Shape.s(8)),
-                    for (final h in timelineSpeedHolds)
-                      Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: Shape.s(1)),
-                          child: Pressable(
-                            key: ValueKey('ws-tl-speed-hold-${h.id}'),
-                            onTap: () => onHold(h.id),
-                            builder: (_, hot) {
-                              final on = hold == h.id;
-                              return Container(
-                                height: Shape.z(20),
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: on
-                                      ? WindowTokens.accent.withValues(
-                                          alpha: 0.2,
-                                        )
-                                      : (hot ? Grey.g26 : Grey.g20),
-                                  borderRadius: Shape.round(3),
-                                ),
-                                child: Text(
-                                  h.label,
-                                  style: TextStyles.micro(
-                                    on ? WindowTokens.accent : Grey.g76,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
+              );
+            },
+          ),
+          SizedBox(height: Shape.s(6)),
+          NakedToggleGroup<double>(
+            selectedValue: activePreset,
+            onChanged: (p) {
+              if (p != null) onCommit(sign * p);
+            },
+            child: Row(
+              children: [
+                for (final p in timelineSpeedPresets)
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: Shape.s(1)),
+                      child: NakedToggleOption<double>(
+                        key: ValueKey('ws-tl-speed-preset-$p'),
+                        value: p,
+                        enableFeedback: false,
+                        mouseCursor: SystemMouseCursors.click,
+                        semanticLabel: formatSpeed(p),
+                        builder: (_, st, _) {
+                          final on = activePreset == p;
+                          return Container(
+                            height: Shape.z(20),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: on
+                                  ? WindowTokens.accent.withValues(alpha: 0.2)
+                                  : (st.isHovered ? Grey.g26 : Grey.g20),
+                              borderRadius: Shape.round(3),
+                            ),
+                            child: Text(
+                              formatSpeed(p),
+                              style: TextStyles.micro(
+                                on ? WindowTokens.accent : Grey.g76,
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                  ],
-                ),
+                    ),
+                  ),
               ],
             ),
           ),
-        ),
-      ],
+          SizedBox(height: Shape.s(8)),
+          Row(
+            children: [
+              Text('Hold at', style: TextStyles.micro(Grey.g63)),
+              SizedBox(width: Shape.s(8)),
+              Expanded(
+                child: NakedToggleGroup<String>(
+                  selectedValue: hold,
+                  onChanged: (id) {
+                    if (id != null) onHold(id);
+                  },
+                  child: Row(
+                    children: [
+                      for (final h in timelineSpeedHolds)
+                        Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: Shape.s(1),
+                            ),
+                            child: NakedToggleOption<String>(
+                              key: ValueKey('ws-tl-speed-hold-${h.id}'),
+                              value: h.id,
+                              enableFeedback: false,
+                              mouseCursor: SystemMouseCursors.click,
+                              semanticLabel: h.label,
+                              builder: (_, st, _) {
+                                final on = hold == h.id;
+                                return Container(
+                                  height: Shape.z(20),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: on
+                                        ? WindowTokens.accent.withValues(
+                                            alpha: 0.2,
+                                          )
+                                        : (st.isHovered ? Grey.g26 : Grey.g20),
+                                    borderRadius: Shape.round(3),
+                                  ),
+                                  child: Text(
+                                    h.label,
+                                    style: TextStyles.micro(
+                                      on ? WindowTokens.accent : Grey.g76,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

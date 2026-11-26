@@ -33,6 +33,7 @@ class TimelineOverview extends StatefulWidget {
 class _OverviewState extends State<TimelineOverview> {
   bool _h = false;
   _Grab? _grab;
+  _Grab? _hoverGrab;
 
   double _x(double f, double w) =>
       4 + f / math.max(1.0, widget.total) * (w - 8);
@@ -44,10 +45,32 @@ class _OverviewState extends State<TimelineOverview> {
     return _Grab.body;
   }
 
+  MouseCursor get _cursor {
+    final active = _grab ?? _hoverGrab;
+    if (active == _Grab.start || active == _Grab.end) {
+      return SystemMouseCursors.resizeLeftRight;
+    }
+    if (_grab == _Grab.body) return SystemMouseCursors.grabbing;
+    return _h ? SystemMouseCursors.grab : MouseCursor.defer;
+  }
+
+  void _updateHover(Offset localPosition) {
+    final box = context.findRenderObject() as RenderBox?;
+    final w = box?.size.width ?? 0;
+    final next = w > 0 ? _hitTest(localPosition, w) : _Grab.body;
+    if (!_h || next != _hoverGrab) {
+      setState(() {
+        _h = true;
+        _hoverGrab = next;
+      });
+    }
+  }
+
   void _down(DragDownDetails d) {
     final w = (context.findRenderObject() as RenderBox).size.width;
-    _grab = _hitTest(d.localPosition, w);
-    if (_grab == _Grab.body) widget.onPan(d.localPosition);
+    final grab = _hitTest(d.localPosition, w);
+    setState(() => _grab = grab);
+    if (grab == _Grab.body) widget.onPan(d.localPosition);
   }
 
   void _update(DragUpdateDetails d) {
@@ -72,16 +95,20 @@ class _OverviewState extends State<TimelineOverview> {
 
   @override
   Widget build(BuildContext context) => MouseRegion(
-    cursor: _h ? SystemMouseCursors.grab : MouseCursor.defer,
-    onEnter: (_) => setState(() => _h = true),
-    onExit: (_) => setState(() => _h = false),
+    cursor: _cursor,
+    onEnter: (e) => _updateHover(e.localPosition),
+    onHover: (e) => _updateHover(e.localPosition),
+    onExit: (_) => setState(() {
+      _h = false;
+      _hoverGrab = null;
+    }),
     child: GestureDetector(
       supportedDevices: pressingDevices,
       behavior: HitTestBehavior.opaque,
       onPanDown: _down,
       onPanUpdate: _update,
-      onPanEnd: (_) => _grab = null,
-      onPanCancel: () => _grab = null,
+      onPanEnd: (_) => setState(() => _grab = null),
+      onPanCancel: () => setState(() => _grab = null),
       child: SizedBox(
         height: TimelineMetrics.overview,
         child: CustomPaint(

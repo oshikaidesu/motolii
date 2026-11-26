@@ -20,6 +20,8 @@ import 'package:motolii/workspace/stage/stroke_smooth.dart';
 import 'package:motolii/workspace/state/art_scene.dart';
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/timeline_selection.dart'
+    show applyLayerSelection, applyMarqueeSelection, currentLayerSelection;
 
 /// Snaps [point] relative to [origin] to the nearest 45° angle while preserving distance.
 Offset snapAngle45(Offset origin, Offset point) {
@@ -169,7 +171,8 @@ class DrawTools extends ChangeNotifier {
       drawDragEnd(v, _drawFrom = local);
 
   /// Selects the layers whose centre lies inside the lasso.
-  void lassoDragEnd(StageViewport v) {
+  /// Supports plain replace, Shift union, and Cmd toggle via [applyMarqueeSelection].
+  void lassoDragEnd(StageViewport v, {bool? add, bool? span}) {
     final round = _lasso, ws = _stage.workspace;
     _lasso = null;
     notifyListeners();
@@ -187,12 +190,19 @@ class DrawTools extends ChangeNotifier {
     final path = straight
         ? (Path()..addRect(Rect.fromPoints(a, z)))
         : (Path()..addPolygon(round, true));
-    ws.pickMany([
+    final hits = [
       for (final l in _stage.scene.layers)
         if (_stage.scene.box(l.id) case final b?
             when path.contains(v.toScreen(b.c)))
           l.id,
-    ]);
+    ];
+    final result = applyMarqueeSelection<int>(
+      now: currentLayerSelection(ws),
+      hits: hits,
+      add: add,
+      span: span,
+    );
+    applyLayerSelection(ws, result.picked, lead: result.lead, inOrder: false);
   }
 
   /// Creates a layer of the active tool's kind from a drag that started at [drawFrom] and ended at [to].

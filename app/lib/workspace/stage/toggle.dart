@@ -33,12 +33,21 @@ class Toggle extends StatelessWidget {
       onTap: onTap,
       mark: (ink) {
         if (glyph case final g?) return Glyph(g, size: Shape.z(14), color: ink);
-        return CustomPaint(
-          size: const Size.square(12),
-          painter: _IconPainter(icon!, ink),
-        );
+        return StageIconMark(icon!, ink);
       },
     ),
+  );
+}
+
+/// Renders a [StageIcon] mark in [color].
+class StageIconMark extends StatelessWidget {
+  const StageIconMark(this.icon, this.color, {super.key});
+  final StageIcon icon;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size.square(12),
+    painter: _IconPainter(icon, color),
   );
 }
 

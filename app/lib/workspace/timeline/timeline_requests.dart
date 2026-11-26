@@ -17,6 +17,8 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/ruler_marks.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_rows.dart';
+import 'package:motolii/workspace/timeline/timeline_selection.dart'
+    show selectTimelineStretch;
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 
 mixin TimelineRequests<T extends StatefulWidget> on State<T> {
@@ -206,12 +208,59 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
       trackMenu.currentState?.show(p, emptyContextMenu(context, ws));
       return;
     }
-    if (r.value != null) {
+    if (r.value case final prop?) {
+      if (prop.isEmpty) {
+        trackMenu.currentState?.show(p, emptyContextMenu(context, ws));
+        return;
+      }
+      final lane = r.l.lanes.where((a) => a.name == prop).firstOrNull;
+      if (lane != null) {
+        final v = viewport.view;
+        final laneFrames = [
+          for (final s in lane.at) (s * WorkspaceController.fps).round(),
+        ]..sort();
+        int? hitFrame;
+        double bestDx = TimelineMetrics.keyPicked + 2;
+        for (final kf in laneFrames) {
+          final dx = (v.x(kf) - p.dx).abs();
+          if (dx <= bestDx) {
+            bestDx = dx;
+            hitFrame = kf;
+          }
+        }
+        if (hitFrame != null) {
+          final key = (layer: r.l.id, frame: hitFrame);
+          if (!ws.keys.contains(key)) {
+            ws.pickKey(key);
+          }
+        } else {
+          final f = v.frameAt(p.dx);
+          final from = laneFrames.where((kf) => kf <= f).lastOrNull;
+          final between = from != null && laneFrames.any((kf) => kf > f);
+          if (between &&
+              !ws.stretches.any(
+                (s) => s.layer == r.l.id && s.name == prop && s.from == from,
+              )) {
+            selectTimelineStretch(
+              ws,
+              r.l.id,
+              prop,
+              from,
+              laneFrames: laneFrames,
+              add: false,
+              span: false,
+            );
+          }
+        }
+      }
       trackMenu.currentState?.show(p, keyframeContextMenu(context, ws));
       return;
     }
     final l = r.l, f = viewport.view.frameAt(p.dx);
-    if (f < l.inF || f > l.outF) return;
+    if (f < l.inF || f > l.outF) {
+      trackMenu.currentState?.show(p, emptyContextMenu(context, ws));
+      return;
+    }
     trackMenu.currentState?.show(p, layerContextMenu(context, ws, l));
   }
 
