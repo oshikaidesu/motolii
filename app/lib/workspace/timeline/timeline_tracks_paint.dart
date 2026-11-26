@@ -319,13 +319,8 @@ class TimelineTracksPainter extends CustomPainter {
       );
     }
     final fill = trackBarFill(r),
-        ink = r.dim ? Grey.g56 : Grey.g91,
-        surface = Color.lerp(
-          WindowTokens.body,
-          fill,
-          r.dim ? .08 : (r.selected ? .24 : .15),
-        )!,
-        grip = fill.withValues(alpha: r.dim ? .35 : .88);
+        ink = r.dim ? Grey.g56 : WindowTokens.onAccent,
+        grip = Color.lerp(fill, Grey.g00, .28)!;
     final mix = r.mix;
     if (mix != null && mix.length > 1 && !r.dim) {
       // A behaviour bar blends the colours of the layers it affects.
@@ -335,34 +330,36 @@ class TimelineTracksPainter extends CustomPainter {
           ..shader = LinearGradient(
             colors: [
               for (final m in mix)
-                Color.lerp(WindowTokens.body, m, r.selected ? .32 : .20)!,
+                r.selected ? Color.lerp(m, const Color(0xFFFFFFFF), .18)! : m,
             ],
           ).createShader(bar),
       );
     } else {
-      c.drawRRect(rr, p..color = surface);
+      c.drawRRect(rr, p..color = fill);
     }
     c.save();
     c.clipRRect(rr);
-    // Clean left layer-colour tab + subtle right trim edge; turn alert when hitting media bounds.
+    // The trim handles at both ends are wide and have a light notch; turn alert when hitting media bounds.
     final limit = drag.limitEdge;
     final headLimit = limit != null && limit.id == r.id && limit.isHead;
     final tailLimit = limit != null && limit.id == r.id && !limit.isHead;
     c.drawRect(
-      Rect.fromLTWH(x0, bar.top, 4, bar.height),
+      Rect.fromLTWH(x0, bar.top, 5, bar.height),
       p..color = headLimit ? WindowTokens.alert : grip,
     );
-    if (tailLimit) {
-      c.drawRect(
-        Rect.fromLTWH(x1 - 3, bar.top, 3, bar.height),
-        p..color = WindowTokens.alert,
-      );
-    } else {
-      c.drawRect(
-        Rect.fromLTWH(x1 - 2, bar.top + 3, 1.5, bar.height - 6),
-        p..color = fill.withValues(alpha: r.selected ? .45 : .24),
-      );
-    }
+    c.drawRect(
+      Rect.fromLTWH(x1 - 5, bar.top, 5, bar.height),
+      p..color = tailLimit ? WindowTokens.alert : grip,
+    );
+    final notch = ink.withAlpha(r.selected ? 200 : 120);
+    c.drawRect(
+      Rect.fromLTWH(x0 + 2, bar.top + 4, 1.5, bar.height - 8),
+      p..color = notch,
+    );
+    c.drawRect(
+      Rect.fromLTWH(x1 - 3.5, bar.top + 4, 1.5, bar.height - 8),
+      p..color = notch,
+    );
     if (r.frames case final f? when f.length == 1) {
       // A single image is repeated along the bar at its own aspect ratio
       final im = f.single,
@@ -439,17 +436,17 @@ class TimelineTracksPainter extends CustomPainter {
       }
     }
     c.restore();
-    c.drawRRect(
-      rr.deflate(.5),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = r.selected && !r.dim ? 1.25 : 1.0
-        ..color = r.selected && !r.dim
-            ? WindowTokens.accentHot.withValues(alpha: .78)
-            : fill.withValues(alpha: r.dim ? .12 : .24),
-    );
+    if (r.selected && !r.dim) {
+      c.drawRRect(
+        rr.deflate(.75),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..color = WindowTokens.accentHot,
+      );
+    }
     for (final st in r.stretches) {
-      // Luminous motion-velocity bar between keyframes: quiet at rest, glowing cleanly at peak motion.
+      // Same-hue velocity heat strip between keyframes: calm at rest, crisp highlight at peak motion speed.
       final xa = view.x(drag.previewKeyFrame(r.id, st.from)),
           xb = view.x(drag.previewKeyFrame(r.id, st.to));
       if (xb - xa < 6 || xb < 0 || xa > s.width) continue;
@@ -467,31 +464,31 @@ class TimelineTracksPainter extends CustomPainter {
         ..lineTo(x - rad, cy)
         ..close();
       if (on) {
-        c.drawPath(d, p..color = WindowTokens.accent);
+        c.drawPath(d, p..color = WindowTokens.keyDot);
         c.drawPath(
           d,
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.5
             ..strokeJoin = StrokeJoin.miter
-            ..color = WindowTokens.body,
+            ..color = WindowTokens.onAccent,
         );
       } else {
-        c.drawPath(d, p..color = r.dim ? Grey.g44 : Grey.g95);
+        c.drawPath(d, p..color = r.dim ? Grey.g44 : WindowTokens.onAccent);
         c.drawPath(
           d,
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.1
-            ..color = WindowTokens.body.withValues(alpha: .85),
+            ..strokeWidth = 1
+            ..color = r.dim ? Grey.g26 : Color.lerp(fill, Grey.g100, .55)!,
         );
       }
     }
     if (lift > 0) c.restore();
   }
 
-  /// Draws a clean luminous motion-velocity bar between two keyframes on a dark-surface layer bar.
-  /// Pure luminance ramp with zero black mixing so peaks of visual motion glow cleanly without muddying the bar.
+  /// Draws a clean motion-velocity strip between two keyframes on a solid-colour layer bar.
+  /// Uses a saturated same-hue deep rail plus pure white luminance for peak motion so bright warm bars never muddy.
   void _drawMotionHeatLine(
     Canvas c,
     double xa,
@@ -503,14 +500,31 @@ class TimelineTracksPainter extends CustomPainter {
   }) {
     final n = shape.length - 1;
     if (n <= 0) return;
-    final startX = xa + 5.0;
-    final endX = xb - 5.0;
+    final startX = xa + 4.5;
+    final endX = xb - 4.5;
     if (endX - startX < 4) return;
 
     const samples = 16;
-    final colors = <Color>[];
     final stops = <double>[];
-    final glowTone = Grey.light ? barFill : WindowTokens.accent;
+    final colors = <Color>[];
+    final hsl = HSLColor.fromColor(barFill);
+    // Deep saturated same-hue tone keeps warm bars vivid instead of muddying with grey/black.
+    final deepTone = hsl
+        .withLightness((hsl.lightness - 0.24).clamp(0.16, 0.55))
+        .withSaturation((hsl.saturation + 0.12).clamp(0.0, 1.0))
+        .toColor();
+    final quiet = deepTone.withValues(alpha: dim ? .16 : .28);
+    final mid = deepTone.withValues(alpha: dim ? .26 : .52);
+    final hot = Grey.g100.withValues(alpha: dim ? .45 : .95);
+
+    // Subtle same-hue groove behind the highlight so pure white peaks stay readable even on pale bars.
+    c.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTRB(startX, cy - 2.0, endX, cy + 2.0),
+        const Radius.circular(2.0),
+      ),
+      Paint()..color = deepTone.withValues(alpha: dim ? .14 : .28),
+    );
 
     for (var i = 0; i <= samples; i++) {
       final t = i / samples;
@@ -518,20 +532,21 @@ class TimelineTracksPainter extends CustomPainter {
       final lo = math.max(0, idx - 1);
       final hi = math.min(n, idx + 1);
       final d = hi - lo;
-      // Normalised velocity: 0 = rest, 1 = linear, >=2.2 = crisp ease peak.
+      // Normalised velocity: 0 = rest, 1 = linear, >=2.0 = crisp ease peak.
       final raw = d > 0 ? ((shape[hi] - shape[lo]).abs() * n / d) : 0.0;
-      final speed = (raw / 2.2).clamp(0.0, 1.0);
-      final alpha = dim ? (0.08 + speed * 0.22) : (0.14 + speed * 0.80);
-      colors.add(glowTone.withValues(alpha: alpha));
+      final speed = (raw / 2.0).clamp(0.0, 1.0);
+      final col = speed < 0.35
+          ? Color.lerp(quiet, mid, speed / 0.35)!
+          : Color.lerp(mid, hot, (speed - 0.35) / 0.65)!;
+      colors.add(col);
       stops.add(t);
     }
 
-    final barRect = RRect.fromRectAndRadius(
-      Rect.fromLTRB(startX, cy - 1.75, endX, cy + 1.75),
-      const Radius.circular(1.75),
-    );
     c.drawRRect(
-      barRect,
+      RRect.fromRectAndRadius(
+        Rect.fromLTRB(startX, cy - 1.5, endX, cy + 1.5),
+        const Radius.circular(1.5),
+      ),
       Paint()
         ..shader = ui.Gradient.linear(
           Offset(startX, cy),
@@ -543,8 +558,8 @@ class TimelineTracksPainter extends CustomPainter {
   }
 
   /// Draws a property lane, like an envelope in an Ableton Live lane.
-  /// Selected stretches get a soft vertical area fill beneath their curve and a crisp accent stroke with hollow
-  /// endpoint rings, while unselected segments stay clearly legible in the layer's own colour for cross-lane comparison.
+  /// Contiguous selected stretches merge into clean rounded pills with an accented curve while unselected segments
+  /// remain clearly readable in the layer's own colour for cross-lane comparison.
   void _lane(
     Canvas c,
     Size s,
@@ -555,8 +570,7 @@ class TimelineTracksPainter extends CustomPainter {
     final view = viewport.view;
     final top = cy - TimelineMetrics.row / 2 + 4,
         h = TimelineMetrics.row - 9,
-        bandBot = cy + TimelineMetrics.row / 2 - 1,
-        col = Color.lerp(trackBarFill(r), Grey.g95, r.dim ? .20 : .42)!;
+        col = Color.lerp(trackBarFill(r), Grey.g100, r.dim ? .25 : .55)!;
     Offset at((int, double) q) => Offset(
       view.x(drag.previewKeyFrame(r.id, q.$1, property: r.name)),
       top + (1 - q.$2) * h,
@@ -567,11 +581,17 @@ class TimelineTracksPainter extends CustomPainter {
         if (idx >= 0 && idx + 1 < pts.length) idx,
     };
 
-    // Identify outer endpoints of each contiguous selected stretch run for clean hollow rings.
-    final outerEndpoints = <int>{};
-    final innerEndpoints = <int>{};
+    // Merge contiguous selected stretch indices into clean rounded pills without noisy interior divider bars.
     if (selectedIndices.isNotEmpty) {
       final sorted = selectedIndices.toList()..sort();
+      final bandTop = cy - TimelineMetrics.row / 2 + 2;
+      final bandBot = cy + TimelineMetrics.row / 2 - 2;
+      final fillPaint = Paint()
+        ..color = WindowTokens.accent.withValues(alpha: .14);
+      final strokePaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
+        ..color = WindowTokens.accent.withValues(alpha: .50);
       var k = 0;
       while (k < sorted.length) {
         final start = sorted[k];
@@ -580,59 +600,28 @@ class TimelineTracksPainter extends CustomPainter {
           k++;
           end = sorted[k];
         }
-        outerEndpoints
-          ..add(pts[start].$1)
-          ..add(pts[end + 1].$1);
-        for (var m = start + 1; m <= end; m++) {
-          innerEndpoints.add(pts[m].$1);
-        }
+        final la = at(pts[start]).dx;
+        final lb = at(pts[end + 1]).dx;
+        final pill = RRect.fromRectAndRadius(
+          Rect.fromLTRB(la, bandTop, lb, bandBot),
+          const Radius.circular(4),
+        );
+        c.drawRRect(pill, fillPaint);
+        c.drawRRect(pill.deflate(0.5), strokePaint);
         k++;
       }
     }
 
-    // 1. Soft vertical gradient under selected curve segments only (no boxes or conflicting top rails).
-    if (selectedIndices.isNotEmpty) {
-      final areaPaint = Paint()
-        ..shader = ui.Gradient.linear(Offset(0, top), Offset(0, bandBot), [
-          WindowTokens.accent.withValues(alpha: .28),
-          WindowTokens.accent.withValues(alpha: .02),
-        ]);
-      for (var i = 0; i + 1 < pts.length; i++) {
-        if (!selectedIndices.contains(i)) continue;
-        final a = at(pts[i]), b = at(pts[i + 1]);
-        final way = r.laneWays?.elementAtOrNull(i);
-        final area = Path()
-          ..moveTo(a.dx, bandBot)
-          ..lineTo(a.dx, a.dy);
-        if (way != null) {
-          _wayLine(
-            area,
-            way,
-            a.dx,
-            b.dx,
-            s.width,
-            (v) => (a.dy + (b.dy - a.dy) * v).clamp(top - 2, top + h + 2),
-          );
-        } else {
-          area.lineTo(b.dx, b.dy);
-        }
-        area
-          ..lineTo(b.dx, bandBot)
-          ..close();
-        c.drawPath(area, areaPaint);
-      }
-    }
-
-    // 2. Curves: keep unselected segments clearly legible in layer colour; lift selected segments in crisp accent.
+    // Keep unselected segments clearly readable in the layer's own colour; lift selected segments in crisp accent.
     final basePaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.4
       ..strokeJoin = StrokeJoin.round
       ..isAntiAlias = true
-      ..color = col.withValues(alpha: r.dim ? .38 : .76);
+      ..color = col.withValues(alpha: r.dim ? .40 : .82);
     final hotPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.1
+      ..strokeWidth = 2.2
       ..strokeJoin = StrokeJoin.round
       ..strokeCap = StrokeCap.round
       ..isAntiAlias = true
@@ -649,7 +638,7 @@ class TimelineTracksPainter extends CustomPainter {
           a.dx,
           b.dx,
           s.width,
-          (v) => (a.dy + (b.dy - a.dy) * v).clamp(top - 2, top + h + 2),
+          (v) => (a.dy + (b.dy - a.dy) * v).clamp(top - 3, top + h + 3),
         );
       } else {
         seg.lineTo(b.dx, b.dy);
@@ -657,38 +646,16 @@ class TimelineTracksPainter extends CustomPainter {
       c.drawPath(seg, selectedIndices.contains(i) ? hotPaint : basePaint);
     }
 
-    // 3. Keyframe dots: hollow accent rings at selected stretch outer boundaries, filled accent on interior/selected keys,
-    // and clearly readable layer-tinted dots elsewhere.
     for (final q in pts) {
       final center = at(q);
       final on = r.picked.contains(q.$1);
+      final radius =
+          (on ? TimelineMetrics.keyPicked : TimelineMetrics.key) * .85;
       if (on) {
-        final radius = TimelineMetrics.keyPicked * .85;
-        c.drawCircle(center, radius + 1.5, Paint()..color = WindowTokens.body);
+        c.drawCircle(center, radius + 1.5, Paint()..color = Grey.g00);
         c.drawCircle(center, radius, Paint()..color = WindowTokens.accent);
-      } else if (outerEndpoints.contains(q.$1)) {
-        final radius = TimelineMetrics.key * .95;
-        c.drawCircle(center, radius, Paint()..color = WindowTokens.body);
-        c.drawCircle(
-          center,
-          radius,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6
-            ..color = WindowTokens.accent,
-        );
-      } else if (innerEndpoints.contains(q.$1)) {
-        c.drawCircle(
-          center,
-          TimelineMetrics.key * .72,
-          Paint()..color = WindowTokens.accent,
-        );
       } else {
-        c.drawCircle(
-          center,
-          TimelineMetrics.key * .78,
-          Paint()..color = col.withValues(alpha: r.dim ? .42 : .90),
-        );
+        c.drawCircle(center, radius, Paint()..color = col);
       }
     }
   }
