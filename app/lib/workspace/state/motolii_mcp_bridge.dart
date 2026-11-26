@@ -1,5 +1,5 @@
 // Built-in local MCP server for ACP agents: exposes live Motolii scene state,
-// arbitrary-timestamp frame rendering (image), unrestricted single-undo ops,
+// arbitrary-timestamp frame rendering (image), pre-flight validated single-undo ops,
 // shelf search, code hot-reload with compiler feedback, Vism panel docking,
 // export/pack, and host TypeScript API references.
 import 'dart:async';
@@ -25,11 +25,17 @@ import 'package:motolii/workspace/state/custom_panel_service.dart'
         clearCustomCardUiCache,
         customPanelCtxJson,
         customPanelListRaw,
+        layerStageRect,
         openVismPanelInDock;
 import 'package:motolii/workspace/state/document/expression_engine.dart'
     show readCodeFile;
 import 'package:motolii/workspace/state/engine_access.dart'
     show engineFolder, ownFolder, shelvesFolder;
+import 'package:motolii/workspace/state/motolii_ops_schema.dart'
+    show
+        motoliiMcpInstructions,
+        motoliiOpsReference,
+        motoliiPropsReferenceByKind;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// Singleton loopback MCP server attached to the active [WorkspaceController].
@@ -40,6 +46,7 @@ class MotoliiMcpBridge {
   AgentMcpTransport? _transport;
   Future<AgentMcpTransport?>? _starting;
   WorkspaceController? _ws;
+  Future<void> _mutationChain = Future<void>.value();
 
   /// Binds the active workspace so tool calls operate on the currently open project.
   void attach(WorkspaceController ws) => _ws = ws;
@@ -62,11 +69,20 @@ class MotoliiMcpBridge {
       return _transport = await AgentMcpTransport.start(
         listTools: _toolSchemas,
         callTool: _callTool,
+        instructions: motoliiMcpInstructions,
       );
     } catch (_) {
       _starting = null;
       return null;
     }
+  }
+
+  /// Serializes mutating engine calls so concurrent HTTP requests never
+  /// interleave `together(1)...together(0)` transactions or playhead seeks.
+  Future<T> _serialized<T>(Future<T> Function() fn) {
+    final next = _mutationChain.then((_) => fn());
+    _mutationChain = next.then((_) {}, onError: (_) {});
+    return next;
   }
 
   /// Directly invokes a tool (also used by unit tests without needing HTTP).
@@ -75,9 +91,159 @@ class MotoliiMcpBridge {
     Map<String, Object?> args,
   ) => _callTool(name, args);
 
+  static const _readOnlyAnnotations = <String, Object?>{
+    'readOnlyHint': true,
+    'destructiveHint': false,
+    'idempotentHint': true,
+    'openWorldHint': false,
+  };
+
+  static const _writeAnnotations = <String, Object?>{
+    'readOnlyHint': false,
+    'destructiveHint': false,
+    'idempotentHint': false,
+    'openWorldHint': false,
+  };
+
+  static const _keySchema = <String, Object?>{
+    'type': 'object',
+    'required': ['name', 'at', 'value'],
+    'properties': {
+      'name': {
+        'type': 'string',
+        'description': 'Keyframeable property name (e.g. trim, trim_begin, x, y, scale_x, scale_y, rotate, opacity, size, stroke_width).',
+      },
+      'at': {'type': 'number', 'description': 'Timestamp in seconds.'},
+      'value': {'type': 'number', 'description': 'Numeric value at `at`.'},
+      'ease': {
+        'type': 'string',
+        'description': 'Optional easing (e.g. "Bezier 0.16 1 0.3 1").',
+      },
+    },
+  };
+
+  static const _propsSchema = <String, Object?>{
+    'type': 'object',
+    'description': 'Unified property map (numeric & string mixed — auto-routed to engine types, strips `#` on colors, accepts align "left"|"center"|"right" or 0|0.5|1, and normalizes common CSS/AE aliases).',
+    'properties': {
+      'name': {'type': 'string'},
+      'space': {
+        'type': 'string',
+        'enum': ['2d', '2.5d', '3d'],
+      },
+      'x': {'type': 'number'},
+      'y': {'type': 'number'},
+      'z': {'type': 'number'},
+      'scale_x': {'type': 'number'},
+      'scale_y': {'type': 'number'},
+      'scale_z': {'type': 'number'},
+      'rotate': {'type': 'number'},
+      'opacity': {'type': 'number', 'minimum': 0, 'maximum': 1},
+      'fill': {
+        'type': 'string',
+        'description': '6-hex color (no #) or "none" for hollow shapes.',
+      },
+      'stroke': {'type': 'string', 'description': '6-hex color (no #).'},
+      'stroke_width': {'type': 'number'},
+      'wide': {'type': 'number'},
+      'tall': {'type': 'number'},
+      'round': {'type': 'number', 'minimum': 0, 'maximum': 0.5},
+      'trim': {'type': 'number', 'minimum': 0, 'maximum': 1},
+      'trim_begin': {'type': 'number', 'minimum': 0, 'maximum': 1},
+      'trim_offset': {'type': 'number'},
+      'heads': {
+        'type': 'string',
+        'enum': ['none', 'end', 'start', 'both'],
+      },
+      'head_size': {'type': 'number'},
+      'head_shape': {'type': 'string'},
+      'path': {
+        'type': 'string',
+        'description': 'SVG path d string for file:"path".',
+      },
+      'text': {'type': 'string'},
+      'file': {
+        'type': 'string',
+        'description': 'Font path on text layers (omit for default font).',
+      },
+      'size': {
+        'type': 'number',
+        'description': 'Stage-unit text scale (~0.10 micro, ~0.50 giant).',
+      },
+      'align': {
+        'description':
+            '0=left, 0.5=center, 1=right (or "left"|"center"|"right").',
+      },
+      'letter_spacing': {
+        'type': 'number',
+        'description': 'Thousandths of an em (-20 tight, 80 wide).',
+      },
+      'line_spacing': {
+        'type': 'number',
+        'description': 'Line-height multiplier (default 1.2).',
+      },
+      'wrap': {
+        'type': 'string',
+        'enum': ['none', 'character', 'word', 'smart', 'ellipsis', 'vertical'],
+      },
+      'wrap_at': {'type': 'number'},
+      'writing': {
+        'type': 'string',
+        'enum': ['horizontal', 'vertical'],
+      },
+      'split': {
+        'type': 'string',
+        'enum': ['none', 'letters', 'words', 'lines'],
+      },
+      'start': {'type': 'number'},
+      'duration': {'type': 'number'},
+    },
+    'additionalProperties': true,
+  };
+
+  static const _childSchema = <String, Object?>{
+    'type': 'object',
+    'properties': {
+      'op': {
+        'type': 'string',
+        'enum': ['add', 'group'],
+      },
+      'name': {'type': 'string'},
+      'kind': {
+        'type': 'string',
+        'enum': [
+          'shape',
+          'text',
+          'image',
+          'solid',
+          'video',
+          'sound',
+          'camera',
+          'light',
+          'environment',
+        ],
+      },
+      'file': {
+        'type': 'string',
+        'description': 'Shape subtype (rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer), solid subtype (cube|ball|ring|gem|sketch), light subtype (sun|point|spot), or absolute file path. Omit for default font on text.',
+      },
+      'props': _propsSchema,
+      'set': {'type': 'object'},
+      'say': {'type': 'object'},
+      'keys': {'type': 'array', 'items': _keySchema},
+      'fx': {'description': 'Shader/expression file path or array of paths.'},
+      'raise': {'type': 'number'},
+    },
+  };
+
+  /// Exposed for unit tests.
+  static List<Map<String, Object?>> toolSchemas() => _toolSchemas();
+
   static List<Map<String, Object?>> _toolSchemas() => const [
     {
       'name': 'get_scene',
+      'title': 'Read Live Scene',
+      'annotations': _readOnlyAnnotations,
       'description':
           'Read the complete live Motolii scene: comp pixel size AND exact stage-unit frame bounds '
           '(comp.left..right, comp.bottom..top, comp.stageWidth, comp.stageHeight, comp.safeLeft..safeTop, comp.fullFrameImageScale), '
@@ -87,7 +253,9 @@ class MotoliiMcpBridge {
     },
     {
       'name': 'render_frame',
-      'description': 'Render the Motolii stage at an optional timestamp (in seconds) and return the PNG image directly so you can visually inspect your edits across multiple frames.',
+      'title': 'Render Stage Frame(s)',
+      'annotations': _readOnlyAnnotations,
+      'description': 'Render the Motolii stage at one timestamp (`at`) or up to 4 timestamps (`times`, e.g. [0.1, 0.35, 0.6]) and return PNG image(s) directly so you can inspect both layout and motion.',
       'inputSchema': {
         'type': 'object',
         'properties': {
@@ -96,19 +264,23 @@ class MotoliiMcpBridge {
             'description':
                 'Timestamp in seconds (defaults to current playhead).',
           },
+          'times': {
+            'type': 'array',
+            'items': {'type': 'number'},
+            'description': 'Optional list of up to 4 timestamps in seconds to capture a motion strip in one call.',
+          },
         },
       },
     },
     {
       'name': 'apply_ops',
+      'title': 'Apply Atomic Scene Ops',
+      'annotations': _writeAnnotations,
       'description':
-          'Apply one or more Motolii operations atomically in a single undo step AND return the updated preview PNG immediately (no separate render_frame call needed unless preview=false). '
-          'Prefer compact one-object `group` (with nested `children`) and compact `add` (with inline `say`, `set`, `keys`, `fx`, `raise`) to build entire animated graphic groups in a single fast call and keep the timeline clean!\n'
-          'Compact examples:\n'
-          '- group: {"op":"group","name":"Frame HUD","say":{"space":"2d"},"raise":-10,"children":[{"kind":"shape","file":"rect","say":{"name":"Border","fill":"none","stroke":"111111","space":"2d"},"set":{"scale_x":5.2,"scale_y":2.9,"stroke_width":2},"keys":[{"name":"trim","at":0,"value":0,"ease":"Bezier 0.16 1 0.3 1"},{"name":"trim","at":0.45,"value":1}]},{"kind":"text","say":{"name":"Label","text":"01/04","fill":"111111","space":"2d"},"set":{"x":-2.4,"y":1.38,"size":0.12}}]}\n'
-          '- group existing layers: {"op":"group","name":"My Group","layers":[3,4,5]}\n'
-          '- flat ops also work: add, set, say, raise (+N forward / -N behind hero), key, fx, pivot, explode, outline, remove, select, time, play, undo, redo, create, psd, later. '
-          'Layer 0 = stage, layer -1 = last added. Hex colors have NO `#`; hollow shape uses fill:"none" + stroke + stroke_width.',
+          'Pre-flight validate (0ms) and apply one or more Motolii operations atomically in a single undo step, returning `created` layer IDs + live `rect`s AND rendered preview PNG(s) immediately. '
+          'Prefer compact `op:"group"` (with nested `children`) and a single unified `props: {...}` map (numeric & string mixed — auto-routed, `#` stripped on colors, `align:"center"` -> `0.5`, CSS/AE aliases normalized). Use `op:"update"` with `layer` + `props`/`keys` to modify existing layers.\n'
+          '1-shot example:\n'
+          '{"ops":[{"op":"group","name":"Frame HUD","props":{"space":"2d"},"raise":0,"children":[{"kind":"shape","file":"rect","props":{"name":"Border","fill":"none","stroke":"111111","space":"2d","scale_x":5.14,"scale_y":2.89,"stroke_width":2},"keys":[{"name":"trim","at":0,"value":0,"ease":"Bezier 0.16 1 0.3 1"},{"name":"trim","at":0.45,"value":1}]},{"kind":"text","props":{"name":"Label","text":"01/04","fill":"111111","space":"2d","x":-2.42,"y":1.38,"size":0.11,"align":"left","letter_spacing":80}}]}],"previewAt":0.6,"notice":"Added HUD"}',
       'inputSchema': {
         'type': 'object',
         'required': ['ops'],
@@ -124,6 +296,7 @@ class MotoliiMcpBridge {
                   'enum': [
                     'group',
                     'add',
+                    'update',
                     'set',
                     'say',
                     'raise',
@@ -147,60 +320,71 @@ class MotoliiMcpBridge {
                 },
                 'layer': {
                   'type': 'integer',
-                  'description': 'Target layer ID (0 = stage, -1 = most recently added layer).',
+                  'description': 'Target layer ID (0 = stage, -1 = most recently added layer). Required for update/set/say/raise/key/remove.',
                 },
                 'name': {
                   'type': 'string',
-                  'description': 'Group/layer name (for group/add), property name (for set/say/key), recipe name (create), or engine verb (later).',
+                  'description': 'Group/layer name (group/add), property name (flat set/say/key), recipe name (create), or engine verb (later).',
                 },
                 'value': {
-                  'description': 'Numeric value (for set/key/raise/play). String values are also accepted for say/set.',
+                  'description': 'Numeric value for flat set/key/raise/play (strings also accepted).',
                 },
                 'word': {
                   'type': 'string',
-                  'description': 'String value for say (text, fill hex without #, fill="none", stroke, space="2d"|"2.5d", file/font path, name). Text align is numeric in set (0=left, 0.5=center, 1=right).',
+                  'description': 'String value for flat say.',
                 },
                 'kind': {
                   'type': 'string',
-                  'description': 'Layer kind for add: text, shape, image, solid, video, sound, camera, light, environment.',
+                  'enum': [
+                    'shape',
+                    'text',
+                    'image',
+                    'solid',
+                    'video',
+                    'sound',
+                    'camera',
+                    'light',
+                    'environment',
+                  ],
                 },
                 'file': {
                   'type': 'string',
-                  'description': 'Shape subtype (rect, circle, star, line, null, ring, arc, arrow, squircle, cog, path, spiral, chamfer), solid subtype (cube, ball, ring, gem, sketch), light subtype (sun, point, spot), or absolute file path.',
+                  'description': 'Shape subtype (rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer), solid subtype (cube|ball|ring|gem|sketch), light subtype (sun|point|spot), or absolute file path.',
                 },
+                'props': _propsSchema,
                 'set': {
                   'type': 'object',
-                  'description': 'Inline numeric properties map for compact add/group (e.g. {"x":0,"y":-1.2,"scale_x":5.2,"stroke_width":2,"size":0.3}).',
+                  'description': 'Legacy alias for numeric properties (prefer unified `props`).',
                 },
                 'say': {
                   'type': 'object',
-                  'description': 'Inline string properties map for compact add/group (e.g. {"name":"Border","fill":"none","stroke":"111111","space":"2d","text":"HELLO","file":"/path/Font.otf"}).',
+                  'description': 'Legacy alias for string properties (prefer unified `props`).',
                 },
                 'keys': {
                   'type': 'array',
-                  'description': 'Inline keyframes for compact add/group: [{"name":"trim","at":0,"value":0,"ease":"Bezier 0.16 1 0.3 1"},{"name":"trim","at":0.45,"value":1}].',
-                  'items': {'type': 'object'},
+                  'description': 'Inline keyframes for group/add/update.',
+                  'items': _keySchema,
                 },
                 'fx': {
-                  'description': 'Shader/expression file path (string or array of strings) attached to this layer.',
+                  'description': 'Shader/expression file path (string or array of strings).',
                 },
                 'raise': {
                   'type': 'number',
-                  'description': 'Stacking offset for compact add/group (+N forward, -N behind hero).',
+                  'description': 'Stacking offset for group/add/update (+N forward, -N behind hero).',
                 },
                 'children': {
                   'type': 'array',
-                  'description': 'Child layer specs nested inside a `group` (each defaults to op:"add", automatically parented to the group).',
-                  'items': {'type': 'object'},
+                  'description': 'Child layer specs nested inside `group` (each defaults to op:"add", auto-parented).',
+                  'items': _childSchema,
                 },
                 'at': {
                   'type': 'number',
-                  'description': 'Timestamp in seconds (for key / time).',
+                  'description': 'Timestamp in seconds (for flat key / time).',
                 },
                 'ease': {
                   'type': 'string',
                   'description':
-                      'Optional easing for key (e.g. "Bezier 0.16 1 0.3 1").',
+                      'Optional easing (e.g. "Bezier 0.16 1 0.3 1").',
                 },
                 'x': {'type': 'number'},
                 'y': {'type': 'number'},
@@ -215,17 +399,24 @@ class MotoliiMcpBridge {
           'notice': {'type': 'string'},
           'preview': {
             'type': 'boolean',
-            'description': 'Defaults to true: automatically renders and returns the updated stage PNG so you skip an extra render_frame round-trip.',
+            'description': 'Defaults to true: automatically renders and returns updated stage PNG(s).',
           },
           'previewAt': {
             'type': 'number',
-            'description': 'Optional timestamp in seconds for the returned preview PNG (e.g. 0.6 to inspect after entrance keyframes settle).',
+            'description': 'Optional timestamp in seconds for the returned preview PNG (e.g. 0.6 to inspect landed keyframes).',
+          },
+          'previewTimes': {
+            'type': 'array',
+            'items': {'type': 'number'},
+            'description': 'Optional list of up to 3 timestamps in seconds (e.g. [0.2, 0.6]) to inspect motion progression in one call.',
           },
         },
       },
     },
     {
       'name': 'read_layer_cards',
+      'title': 'Read Layer Inspector Cards',
+      'annotations': _readOnlyAnnotations,
       'description': 'Read every Inspector card, current parameter values, and attached code files for a layer (defaults to selected layer).',
       'inputSchema': {
         'type': 'object',
@@ -240,6 +431,8 @@ class MotoliiMcpBridge {
     },
     {
       'name': 'list_shelves',
+      'title': 'Search Built-in Shelves',
+      'annotations': _readOnlyAnnotations,
       'description': 'Search or list Motolii shelves: effects (.fs/.wgsl/AviUtl/AE), animators (expressions), relations, recipes (create scripts), presets, panels (Vism tools), or layer_effects.',
       'inputSchema': {
         'type': 'object',
@@ -263,6 +456,8 @@ class MotoliiMcpBridge {
     },
     {
       'name': 'reload_file',
+      'title': 'Hot-Reload Code File',
+      'annotations': _writeAnnotations,
       'description': 'Hot-reload a code file you created or edited (.js, .fs, .wgsl, .ui.js, panels/*.js, .css, .way, .am, .mjs) in the live engine and return any compile/runtime error immediately.',
       'inputSchema': {
         'type': 'object',
@@ -279,6 +474,8 @@ class MotoliiMcpBridge {
     },
     {
       'name': 'open_panel',
+      'title': 'Open Vism Panel',
+      'annotations': _writeAnnotations,
       'description': 'Reload discovered Vism panels (shelves/panels/*.js or user panels/*.js) and open one immediately as a live docking tab.',
       'inputSchema': {
         'type': 'object',
@@ -290,6 +487,8 @@ class MotoliiMcpBridge {
     },
     {
       'name': 'export_media',
+      'title': 'Export Still or Project Pack',
+      'annotations': _writeAnnotations,
       'description': 'Export a still PNG frame or package the project and its media into a portable folder (mode: "still" or "pack").',
       'inputSchema': {
         'type': 'object',
@@ -318,15 +517,15 @@ class MotoliiMcpBridge {
     },
     {
       'name': 'get_host_reference',
-      'description':
-          'Get Motolii MCP/ops command cheatsheet (topic:"ops") or TypeScript API definitions: '
-          'motolii-host.d.ts ("host"), motolii-ui.d.ts ("ui"), AE expression globals ("ae"), or file paths ("paths").',
+      'title': 'Read Motolii API & Property Reference',
+      'annotations': _readOnlyAnnotations,
+      'description': 'Get exact Motolii documentation: `ops` (apply_ops cookbook), `props` (complete property table by layer kind), `host` (motolii-host.d.ts), `ui` (motolii-ui.d.ts), `ae` (AE expression globals), or `paths`.',
       'inputSchema': {
         'type': 'object',
         'properties': {
           'topic': {
             'type': 'string',
-            'enum': ['ops', 'host', 'ui', 'ae', 'paths'],
+            'enum': ['ops', 'props', 'host', 'ui', 'ae', 'paths'],
           },
         },
       },
@@ -339,6 +538,42 @@ class MotoliiMcpBridge {
       {'type': 'text', 'text': s},
     ],
   };
+
+  Future<List<({double at, String path, String data, String mimeType})>>
+  _captureFrames(
+    WorkspaceController ws,
+    List<double?> timestamps,
+    String prefix,
+  ) async {
+    final m = ws.inside!;
+    final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
+    final dir = '${ownFolder()}/programs/fx/_mcp';
+    makeFolder(dir);
+    final out = <({double at, String path, String data, String mimeType})>[];
+    for (var i = 0; i < timestamps.length; i++) {
+      final sec = timestamps[i];
+      if (sec != null) {
+        ws.frame = (sec * fps).round();
+        m.at(sec);
+        await Future<void>.delayed(const Duration(milliseconds: 90));
+      } else if (i == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 90));
+      }
+      final file =
+          '$dir/${prefix}_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_$i.png';
+      if (!m.still(file)) continue;
+      final img = readBase64Image(file);
+      if (img != null) {
+        out.add((
+          at: sec ?? (ws.frame / fps),
+          path: file,
+          data: img.data,
+          mimeType: img.mimeType,
+        ));
+      }
+    }
+    return out;
+  }
 
   Future<Map<String, Object?>> _callTool(
     String name,
@@ -388,104 +623,121 @@ class MotoliiMcpBridge {
         return _text(const JsonEncoder.withIndent('  ').convert(scene));
 
       case 'render_frame':
-        if (args['at'] case final num sec) {
-          final fps = WorkspaceController.fps > 0
-              ? WorkspaceController.fps
-              : 60;
-          ws.frame = (sec.toDouble() * fps).round();
-          m.at(sec.toDouble());
-          await Future<void>.delayed(const Duration(milliseconds: 90));
-        }
-        final dir = '${ownFolder()}/programs/fx/_mcp';
-        makeFolder(dir);
-        final out =
-            '$dir/frame_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.png';
-        if (!m.still(out)) {
-          return _text('Failed to render stage frame.', isError: true);
-        }
-        final img = readBase64Image(out);
-        final atSec =
-            ws.frame /
-            (WorkspaceController.fps > 0 ? WorkspaceController.fps : 60);
-        return {
-          'content': [
-            {
-              'type': 'text',
-              'text': jsonEncode({
-                'ok': true,
-                'path': out,
-                'frame': ws.frame,
-                'time': atSec,
-              }),
-            },
-            if (img != null)
-              {'type': 'image', 'data': img.data, 'mimeType': img.mimeType},
-          ],
-        };
+        return _serialized(() async {
+          final times = <double?>[];
+          if (args['times'] is List) {
+            for (final t in (args['times'] as List).take(4)) {
+              if (t is num) times.add(t.toDouble());
+            }
+          }
+          if (times.isEmpty) {
+            times.add(
+              args['at'] is num ? (args['at'] as num).toDouble() : null,
+            );
+          }
+          final frames = await _captureFrames(ws, times, 'frame');
+          if (frames.isEmpty) {
+            return _text('Failed to render stage frame.', isError: true);
+          }
+          return {
+            'content': [
+              {
+                'type': 'text',
+                'text': jsonEncode({
+                  'ok': true,
+                  'frames': [
+                    for (final f in frames)
+                      {
+                        'time': double.parse(f.at.toStringAsFixed(3)),
+                        'path': f.path,
+                      },
+                  ],
+                  'frame': ws.frame,
+                }),
+              },
+              for (final f in frames)
+                {'type': 'image', 'data': f.data, 'mimeType': f.mimeType},
+            ],
+          };
+        });
 
       case 'apply_ops':
-        final rawOps = args['ops'];
-        if (rawOps is! List) {
-          return _text('"ops" must be a JSON array.', isError: true);
-        }
-        final parsed = <PanelOp>[];
-        for (final item in rawOps) {
-          final op = PanelOp.fromJson(item);
-          if (op != null) parsed.add(op);
-        }
-        if (parsed.isEmpty) {
-          return _text('No valid ops found in array.', isError: true);
-        }
-        final res = await applyPanelOpsAsync(ws, parsed);
-        final ok = res.ok;
-        final why = res.error;
-        final notice = args['notice']?.toString() ?? '';
-        if (ok && notice.isNotEmpty) ws.notice = notice;
-        final wantPreview = ok && args['preview'] != false;
-        ({String data, String mimeType})? previewImg;
-        if (wantPreview) {
-          if (args['previewAt'] case final num sec) {
-            final fps = WorkspaceController.fps > 0
-                ? WorkspaceController.fps
-                : 60;
-            ws.frame = (sec.toDouble() * fps).round();
-            m.at(sec.toDouble());
+        return _serialized(() async {
+          final rawOps = args['ops'];
+          if (rawOps is! List) {
+            return _text('"ops" must be a JSON array.', isError: true);
           }
-          await Future<void>.delayed(const Duration(milliseconds: 90));
-          final dir = '${ownFolder()}/programs/fx/_mcp';
-          makeFolder(dir);
-          final out =
-              '$dir/apply_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.png';
-          if (m.still(out)) {
-            previewImg = readBase64Image(out);
+          final parsed = <PanelOp>[];
+          for (final item in rawOps) {
+            final op = PanelOp.fromJson(item);
+            if (op != null) parsed.add(op);
           }
-        } else if (ok) {
-          await Future<void>.delayed(const Duration(milliseconds: 40));
-        }
-        final payload = jsonEncode({
-          'ok': ok,
-          if (!ok)
-            'error': why.trim().isEmpty
-                ? 'Operation refused by engine (undo group rolled back).'
-                : why.trim(),
-          'applied': ok ? parsed.length : 0,
-          if (res.created.isNotEmpty) 'created': res.created,
-          'layerCount': ws.layers.length,
-          'selected': ws.many.isNotEmpty ? ws.many.toList() : [?ws.selected],
-          'frame': ws.frame,
-        });
-        return {
-          if (!ok) 'isError': true,
-          'content': [
-            {'type': 'text', 'text': payload},
-            if (previewImg != null)
+          if (parsed.isEmpty) {
+            return _text('No valid ops found in array.', isError: true);
+          }
+          final res = await applyPanelOpsAsync(ws, parsed);
+          final ok = res.ok;
+          final why = res.error;
+          final notice = args['notice']?.toString() ?? '';
+          if (ok && notice.isNotEmpty) ws.notice = notice;
+          final wantPreview = ok && args['preview'] != false;
+          var frames =
+              <({double at, String path, String data, String mimeType})>[];
+          if (wantPreview) {
+            final times = <double?>[];
+            if (args['previewTimes'] is List) {
+              for (final t in (args['previewTimes'] as List).take(3)) {
+                if (t is num) times.add(t.toDouble());
+              }
+            }
+            if (times.isEmpty) {
+              times.add(
+                args['previewAt'] is num
+                    ? (args['previewAt'] as num).toDouble()
+                    : null,
+              );
+            }
+            frames = await _captureFrames(ws, times, 'apply');
+          } else if (ok) {
+            await Future<void>.delayed(const Duration(milliseconds: 40));
+          }
+          // Enrich newly created layers with their live rendered stage-unit `rect`s
+          // so the agent can verify overlap/alignment without an extra `get_scene`.
+          final createdWithRects = [
+            for (final c in res.created)
               {
-                'type': 'image',
-                'data': previewImg.data,
-                'mimeType': previewImg.mimeType,
+                ...c,
+                if (c['id'] case final int id) 'rect': ?layerStageRect(ws, id),
               },
-          ],
-        };
+          ];
+          final payload = jsonEncode({
+            'ok': ok,
+            if (!ok)
+              'error': why.trim().isEmpty
+                  ? 'Operation refused by engine (undo group rolled back).'
+                  : why.trim(),
+            if (!ok) 'hint': 'Call get_host_reference(topic:"props") for the exact property catalog by layer kind, or put mixed numeric/string fields in `props: {...}`.',
+            'applied': ok ? parsed.length : 0,
+            if (createdWithRects.isNotEmpty) 'created': createdWithRects,
+            if (res.normalized.isNotEmpty) 'normalized': res.normalized,
+            if (res.warnings.isNotEmpty) 'warnings': res.warnings,
+            if (frames.isNotEmpty)
+              'previewTimes': [
+                for (final f in frames) double.parse(f.at.toStringAsFixed(3)),
+              ],
+            'layerCount': ws.layers.length,
+            'selected': ws.many.isNotEmpty ? ws.many.toList() : [?ws.selected],
+            'frame': ws.frame,
+          });
+          return {
+            if (!ok) 'isError': true,
+            'content': [
+              {'type': 'text', 'text': payload},
+              for (final f in frames)
+                {'type': 'image', 'data': f.data, 'mimeType': f.mimeType},
+            ],
+          };
+        });
 
       case 'read_layer_cards':
         final id = (args['layer'] is num)
@@ -619,26 +871,28 @@ class MotoliiMcpBridge {
         return _text(jsonEncode({'ok': true, 'openedPanel': opened}));
 
       case 'export_media':
-        final mode = '${args['mode'] ?? ''}';
-        final path = '${args['path'] ?? ''}'.trim();
-        if (path.isEmpty) return _text('Missing "path".', isError: true);
-        if (mode == 'still') {
-          if (args['at'] case final num sec) {
-            m.at(sec.toDouble());
-            await Future<void>.delayed(const Duration(milliseconds: 80));
+        return _serialized(() async {
+          final mode = '${args['mode'] ?? ''}';
+          final path = '${args['path'] ?? ''}'.trim();
+          if (path.isEmpty) return _text('Missing "path".', isError: true);
+          if (mode == 'still') {
+            if (args['at'] case final num sec) {
+              m.at(sec.toDouble());
+              await Future<void>.delayed(const Duration(milliseconds: 80));
+            }
+            final ok = m.still(path);
+            return _text(jsonEncode({'ok': ok, 'path': path}), isError: !ok);
           }
-          final ok = m.still(path);
-          return _text(jsonEncode({'ok': ok, 'path': path}), isError: !ok);
-        }
-        if (mode == 'pack') {
-          final packName = '${args['name'] ?? 'project'}'.trim();
-          final count = m.pack(path, packName.isEmpty ? 'project' : packName);
-          return _text(
-            jsonEncode({'ok': count >= 0, 'folder': path, 'files': count}),
-            isError: count < 0,
-          );
-        }
-        return _text('Unsupported export mode: $mode', isError: true);
+          if (mode == 'pack') {
+            final packName = '${args['name'] ?? 'project'}'.trim();
+            final count = m.pack(path, packName.isEmpty ? 'project' : packName);
+            return _text(
+              jsonEncode({'ok': count >= 0, 'folder': path, 'files': count}),
+              isError: count < 0,
+            );
+          }
+          return _text('Unsupported export mode: $mode', isError: true);
+        });
 
       case 'get_host_reference':
         final hostPath = '${shelvesFolder()}/motolii-host.d.ts';
@@ -647,7 +901,10 @@ class MotoliiMcpBridge {
             '${engineFolder()}/third_party/js/expression-globals-typescript/index.d.ts';
         final topic = '${args['topic'] ?? 'paths'}';
         if (topic == 'ops') {
-          return _text(_opsReference);
+          return _text(motoliiOpsReference);
+        }
+        if (topic == 'props') {
+          return _text(motoliiPropsReferenceByKind());
         }
         if (topic == 'host') {
           return _text(
@@ -674,46 +931,4 @@ class MotoliiMcpBridge {
         return _text('Unknown tool: $name', isError: true);
     }
   }
-
-  static const _opsReference = '''
-# Motolii MCP `apply_ops` Reference
-
-All ops inside one `apply_ops` call execute atomically as a single undo step.
-Use `layer: 0` for Stage settings, `layer: -1` for the most recently added layer in the batch, or a numeric layer ID from `get_scene`.
-
-## Stage Frame & Coordinate System
-- Origin `(0, 0)` is the exact center of the frame; `+x` is RIGHT, `+y` is UP.
-- Always read `comp` from `get_scene`:
-  - Full frame edges: `x = comp.left .. comp.right`, `y = comp.bottom .. comp.top`
-  - 5% safe margin inset: `comp.safeLeft .. comp.safeRight`, `comp.safeBottom .. comp.safeTop`
-  - Every layer has `rect: {left, right, bottom, top}` in stage units so you know exactly where the hero sits inside the frame.
-- Unit sizes at `scale_x = 1, scale_y = 1`:
-  - `shape` (`rect`, `circle`, `star`, ...): height = `1.0`, width = `wide` (default `1.0`; `line` has height `0.04`, `wide = 25`).
-  - `image` (`.svg`, `.png`, ...): height = `1.0`, width = `aspect` (e.g. `16/9 = 1.778`).
-  - Full-frame `1920x1080` SVG/image overlay: `x: 0, y: 0, scale_x: comp.fullFrameImageScale, scale_y: comp.fullFrameImageScale`.
-  - Full-frame `rect` (`wide: 1`): `x: 0, y: 0, scale_x: comp.stageWidth, scale_y: comp.stageHeight`.
-
-## Core Operations
-1. **Add layer**
-   - Text:  `{"op":"add","kind":"text","file":""}` (or `file: "/abs/path/Font.otf"`)
-   - Shape: `{"op":"add","kind":"shape","file":"rect"}` (`rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer`)
-   - SVG/Image: `{"op":"add","kind":"image","file":"/abs/path/ornament.svg"}`
-   - 3D Solid: `{"op":"add","kind":"solid","file":"cube"}` (`cube|ball|ring|gem|sketch` or `.glb`)
-   - Camera / Light / Env: `kind: "camera" | "light" (sun|point|spot) | "environment"`
-2. **Numeric properties (`set`)**: `{"op":"set","layer":-1,"name":"x","value":-2.2}`
-   - Transform: `x`, `y`, `z`, `scale_x`, `scale_y`, `scale_z`, `rotate`, `rotate_x`, `rotate_y`, `anchor_x`, `anchor_y`, `opacity` (0..1)
-   - Text: `size` (stage-relative font scale), `align` (`0` = left, `0.5` = center, `1` = right), `letter_spacing`, `line_spacing`, `wrap_at`
-   - Shape: `wide` (width/height ratio; NO `tall`), `stroke_width`, `round`, `points`, `inner`, `bloat`, `trim`, `trim_begin`, `trim_offset`
-   - Timing: `start`, `duration`
-3. **String/word properties (`say`)**: `{"op":"say","layer":-1,"name":"text","word":"HELLO"}`
-   - Common: `name` (layer label), `space` (`"2d"` for strict overlay / `"2.5d"` default), `blend`, `parent`
-   - Colors (6-hex WITHOUT `#`): `fill` (`"111111"`, or `"none"` for hollow outline-only frame!), `stroke` (`"111111"`)
-   - Text: `text`, `file` (font file path or family), `writing` (`"horizontal"|"vertical"`), `split` (`"letters"|"words"`)
-   - Stage (`layer: 0`): `behind` (`"colour"|"image"|"hdr"`), `background` (`"f4f4f0"` or multi-hex gradient), `background_gradient` (`"linear"|"radial"`), `background_angle`
-4. **Stack order (`raise`)**: `{"op":"raise","layer":-1,"value":-10}`
-   - Positive `value` brings the layer forward (higher in timeline); negative `value` sends it backward (behind the hero!).
-5. **Keyframes (`key`)**: `{"op":"key","layer":-1,"name":"y","at":0.0,"value":-1.8,"ease":"Bezier 0.2 0 0.2 1"}`
-6. **Attach shader/expression (`fx`)**: `{"op":"fx","layer":-1,"file":"/abs/path/effect.fs"}`
-7. **Other**: `pivot` (`x`,`y` in -1..1), `explode` (`mode:"letters"|"strokes"`), `outline`, `remove`, `select` (`layers:[...]`), `time` (`at`), `play` (`value:1|0`), `undo`, `redo`.
-''';
 }

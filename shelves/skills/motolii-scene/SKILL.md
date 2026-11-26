@@ -40,7 +40,9 @@ Prefer **animated native Motolii `shape` + `text` layers inside a `group`** over
 | Live generative HUD (ticking numbers, reactive wave) | One `.js` p5.js sketch via `add(kind:"image", file:"...js")` — moves every frame! |
 | Static `.svg` (`add(kind:"image")`) | Use only for intricate non-animated vector illustrations/barcodes; remember 16:9 full-frame SVG needs `scale_x = comp.fullFrameImageScale`, `scale_y = comp.fullFrameImageScale` (`≈ 3.215`). |
 
-## 5. Exact Compact `apply_ops` Cookbook (Single Atomic Undo Step)
+## 5. Exact Compact `apply_ops` Cookbook (Unified `props` + Single Atomic Undo Step)
+
+Put ALL numeric & string properties into one flat `props` object (no need to split `set` vs `say` — Motolii pre-flight validates in 0ms, auto-routes types, strips `#` on hex colors, maps `align: "left"|"center"|"right"` to `0|0.5|1`, and normalizes aliases like `tracking` → `letter_spacing`). Use `op: "update"` with `layer` + `props`/`keys` to tweak existing layers, and `previewTimes` (up to 3 timestamps) to verify motion in one shot.
 
 ```json
 {
@@ -48,13 +50,12 @@ Prefer **animated native Motolii `shape` + `text` layers inside a `group`** over
     {
       "op": "group",
       "name": "Frame & HUD",
-      "say": {"space": "2d"},
+      "props": {"space": "2d"},
       "children": [
         {
           "kind": "shape",
           "file": "rect",
-          "say": {"name": "Outer Frame", "fill": "none", "stroke": "111111", "space": "2d"},
-          "set": {"x": 0, "y": 0, "scale_x": 5.14, "scale_y": 2.89, "stroke_width": 2},
+          "props": {"name": "Outer Frame", "fill": "none", "stroke": "111111", "space": "2d", "x": 0, "y": 0, "scale_x": 5.14, "scale_y": 2.89, "stroke_width": 2},
           "keys": [
             {"name": "trim", "at": 0.0, "value": 0.0, "ease": "Bezier 0.16 1 0.3 1"},
             {"name": "trim", "at": 0.5, "value": 1.0}
@@ -62,8 +63,7 @@ Prefer **animated native Motolii `shape` + `text` layers inside a `group`** over
         },
         {
           "kind": "text",
-          "say": {"name": "Index 01", "text": "01/04 · INDEX", "fill": "111111", "space": "2d"},
-          "set": {"x": -2.42, "y": 1.38, "size": 0.11, "align": 0},
+          "props": {"name": "Index 01", "text": "01/04 · INDEX", "fill": "111111", "space": "2d", "x": -2.42, "y": 1.38, "size": 0.11, "align": "left", "letter_spacing": 80},
           "keys": [
             {"name": "opacity", "at": 0.12, "value": 0.0, "ease": "Bezier 0.16 1 0.3 1"},
             {"name": "opacity", "at": 0.32, "value": 1.0}
@@ -74,13 +74,12 @@ Prefer **animated native Motolii `shape` + `text` layers inside a `group`** over
     {
       "op": "group",
       "name": "Backdrop Type",
-      "say": {"space": "2d"},
+      "props": {"space": "2d"},
       "raise": -10,
       "children": [
         {
           "kind": "text",
-          "say": {"name": "Monumental Title", "text": "THE SURFACE", "fill": "111111", "space": "2d"},
-          "set": {"x": 0, "y": -1.18, "size": 0.55, "align": 0.5},
+          "props": {"name": "Monumental Title", "text": "THE SURFACE", "fill": "111111", "space": "2d", "x": 0, "y": -1.18, "size": 0.55, "align": "center", "letter_spacing": -20},
           "keys": [
             {"name": "y", "at": 0.0, "value": -1.65, "ease": "Bezier 0.16 1 0.3 1"},
             {"name": "y", "at": 0.55, "value": -1.18}
@@ -89,14 +88,15 @@ Prefer **animated native Motolii `shape` + `text` layers inside a `group`** over
       ]
     }
   ],
+  "previewTimes": [0.25, 0.6],
   "notice": "Added animated frame HUD and backdrop type groups"
 }
 ```
 
-## 6. Traps to Avoid (Never grep engine C++ source)
+## 6. Key Units & Built-in Features
 
 1. **`fill: "none"` for hollow shapes** — empty string `""` draws default beige (`#d9d2c3`).
-2. **Colors have NO `#`** — 6-digit hex only (`111111`, `f4f4f0`, `ff2a2a`).
-3. **No `tall` property** — use `wide` (width/height ratio) and `scale_x` / `scale_y`.
-4. **Stacking behind the hero** — pass `"raise": -10` on the backdrop `group` (propagates cleanly to its children so the whole group sits behind the hero!).
-5. **Keyframes at `at: 0`** — if you animate `trim` or `opacity` from `0` at `t=0`, also check `previewAt` (e.g. `previewAt: 0.6`) on `apply_ops` so the returned PNG shows the settled hero frame instead of the blank `t=0` start!
+2. **`letter_spacing` is thousandths of an em** — use `-20` for tight monumental display type and `60–120` for wide-tracked uppercase metadata. `round` is `0..0.5` (fraction of shorter side).
+3. **Built-in arrow heads on `line`/`path`** — set `"heads": "end"` (or `"both"`), `"head_shape": "arrow"`, `"head_size": 3` right in `props`!
+4. **Stacking behind the hero** — pass `"raise": -10` on the backdrop `group` (moves the whole group + children behind the hero).
+5. **Inspect motion in 1 call** — pass `previewAt: 0.6` or `previewTimes: [0.25, 0.6]` on `apply_ops` so the returned PNGs show both mid-animation and settled frames (plus live `rect`s in `created`).

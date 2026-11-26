@@ -126,18 +126,31 @@ String buildMotoliiGuide({
   return [
     'Motolii folders: user own folder = $ownPath, built-in shelves = $shelvesPath '
         '(custom Vism panels: $ownPath/panels/<Name>.js; sidecar custom Inspector cards: <effect>.ui.js beside the effect).',
-    if (hasMcp) 'Live Motolii MCP server "motolii" is connected: act FAST — full frame bounds, layer boxes, project fonts, and stage.png are ALREADY provided above, so skip redundant get_scene/ls calls and execute ONE compact `apply_ops` batch (using `op:"group"` with nested `children` + inline `say`/`set`/`keys`/`raise`). `apply_ops` returns the updated preview PNG directly!',
+    if (hasMcp)
+      'Live Motolii MCP server "motolii" is connected. ACT FAST (1–2 calls total): '
+          'full frame bounds, layer boxes, fonts, and stage.png are ALREADY above — skip get_scene/get_host_reference/ls and send ONE `apply_ops` call using compact `op:"group"` (`apply_ops` returns the updated preview PNG + created IDs automatically!).',
+    '=== Motolii `apply_ops` Quick Reference (unified `props` + 0ms pre-flight validation) ===',
+    'Compact 1-shot template (wrap ornaments in 1–2 named groups; put ALL numeric & string fields in one flat `props` map — Motolii auto-routes set/say, strips `#` on hex colors, and maps align "left"|"center"|"right" -> 0|0.5|1):',
+    '  {"ops":[{"op":"group","name":"Frame HUD","props":{"space":"2d"},"raise":0,"children":['
+        '{"kind":"shape","file":"rect","props":{"name":"Border","fill":"none","stroke":"111111","space":"2d","x":0,"y":0,"scale_x":5.14,"scale_y":2.89,"stroke_width":2},'
+        '"keys":[{"name":"trim","at":0,"value":0,"ease":"Bezier 0.16 1 0.3 1"},{"name":"trim","at":0.45,"value":1}]},'
+        '{"kind":"text","props":{"name":"Title","text":"HELLO","fill":"111111","space":"2d","x":0,"y":-1.2,"size":0.5,"align":"center","letter_spacing":-20}}'
+        ']}],"previewAt":0.6,"notice":"Done"}',
+    'Modify existing layer: {"op":"update","layer":2,"props":{"opacity":0.9,"y":0.1},"keys":[...]}.',
+    'Key props: '
+        'Transform: x, y, z, scale_x, scale_y, scale_z, rotate, rotate_x, rotate_y, anchor_x, anchor_y, opacity (0..1), space ("2d"|"2.5d"|"3d"), blend | '
+        'Text: text, file (omit for default font), size (~0.10 micro / ~0.50 giant), align (0|0.5|1 or "left"|"center"|"right"), letter_spacing (thousandths of em: -20 tight, 80 wide), line_spacing (default 1.2), wrap, wrap_at, writing, split | '
+        'Shape: fill (6-hex or "none" for hollow — NEVER ""), stroke, stroke_width, wide, tall, round (0..0.5), points, inner, bloat, trim (0..1), trim_begin, trim_offset, dash, dash_gap, heads ("none"|"end"|"start"|"both"), head_shape, path (SVG d) | '
+        'Timing: start, duration. Stacking: `raise: -10` on `group` moves the whole group behind hero.',
     'Motolii exact engine rules (follow strictly — any refused op rolls back the whole undo group):',
     '- Coordinates: stage origin (0,0) is center, +y is UP, +x is RIGHT. `anchor_x`/`anchor_y` are -1..1 (+y UP). Use `pivot` to move a joint without shifting visible position.',
     '- `add` kinds & files: shape = rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer (NO "ellipse" — use circle + scale_x/scale_y); solid = ring|gem|cube|ball|sketch or .glb/.gltf; image = .png/.jpg/.webp/.svg; text = "" or .ttf/.otf; video/sound = media path; camera; light = sun|point|spot; environment.',
     '- Stage (`layer: 0`) & `environment` layers: `bpm`, `bpm_from`, `frame_rate`, `layer_length`, `behind` (`colour|image|hdr`), `background` (1 or more hex colors for solid/gradient, e.g. `0b1018 1e3a5f`), `background_gradient` (`linear|radial`), `background_angle`, `background_media` (image path), `room` (built-in studio) or `hdr_file` (any `.hdr` equirectangular HDRI), `script`. Prefer Stage/environment background over placing a huge background shape at negative Z. Adding a `.hdr` file creates a timeline `environment` layer automatically.',
     '- Spaces & stacking: `2d` layers ignore Z and 3D X/Y tilt and strictly follow timeline order (never clip/penetrate 3D). Default new layers are `2.5d` (camera-facing in world space); use `2d` for strict overlay layers.',
-    '- Colors & hollow frames: 6-digit hex without `#` (e.g. `111111`, `ff3366`). For a hollow outline-only frame, set `say` `fill: "none"` + `stroke` + `stroke_width` (never empty string `""`, which draws default beige fill). Shape aspect uses `wide` (width/height) and `scale_x`/`scale_y` (no `tall` property).',
-    '- Graphic & typographic ornaments: prefer native `text` (using project `Fonts/` when available) and `shape` layers, plus crisp vector `.svg` overlays written to `$ownPath/programs/fx/...` and added via `add(kind: "image", file: "<path>.svg", space: "2d")` for fine grids, hairlines, corner marks, crosshairs, barcodes, or technical accents. Do NOT grep engine C++ source or search `list_shelves` unless you specifically need a shader/post-effect.',
     '- Expressions vs shaders: attach `.js` expressions via `say` `name: "script"` (or as an `fx` step; up to 8 `--track@` params, exposed as `js_<param>` after commit); attach `.fs`/`.wgsl` shaders via `fx`. Never `set` newly created `js_*` params in the same undo group as attaching the script/fx — put initial values in the script/shader defaults and let subsequent edits or Inspector Vism cards tweak them.',
     '- Vism on demand only: do NOT create Vism files (`.ui.js`, `vism.json` packs, or `panels/*.js`) unless the user explicitly asks to bundle or package repeated work into a reusable Vism tool/card. For everyday motion and look building, use native layers, keyframes, SVG graphics, built-in `shelves/` effects, or plain `.js`/`.fs`/`.wgsl` code directly.',
     '- Group array motion: attaching an expression to a group layer runs `each(i, n, t, k, at)` across its child layers `[0..n-1]`, enabling repeater/stagger/falloff choreography across mixed children.',
-    '- Visual craft: follow the bundled `motolii-scene` and `motolii-design` skills (never write standalone HTML/CSS/PDF pages). Use the full frame, check `render_frame`, and keep typography/contrast crisp.',
+    '- Visual craft: follow the bundled `motolii-scene` and `motolii-design` skills (never write standalone HTML/CSS/PDF pages). Use the full frame, inspect the preview PNG returned by `apply_ops`, and keep typography/contrast crisp.',
     '- Implicit & creative partner mode: users often speak tersely ("ここ寂しい", "ちょっと強い", "1枚にまとめて") relying on your awareness of `Recent user activity`, selection, playhead, keyframes, and `stage.png`. Infer intent directly. When the user asks for critique/brainstorming, do NOT mutate the scene yet — inspect `stage.png`, timing, and layers, give concrete critique, and offer 2-3 options you can apply in 1 undo once they pick one.',
     'Fallback ops file (when MCP is unavailable): write a JSON array or {"ops":[...],"notice":"..."} to $opsPath. '
         'Motolii applies $opsPath ONCE when your turn ends (never mid-turn) and writes commit status/errors to $opsResultPath plus refreshed scene.json & stage.png. '
@@ -160,6 +173,7 @@ Future<List<ContentBlock>> ownedFor(
   String fresh, {
   bool supportsImage = false,
   bool hasMcp = false,
+  bool includeGuide = true,
   List<String> attachments = const [],
 }) async {
   final snap = writeAgentSceneSnapshot(ws, fresh);
@@ -231,17 +245,20 @@ Future<List<ContentBlock>> ownedFor(
           'Project fonts: none (omit `file` on text layers to use default font; do NOT search disk with Find/Glob).',
         if (snap.sceneJson != null) 'Full scene JSON: ${snap.sceneJson}.',
         if (snap.stagePng != null) 'Current stage preview: ${snap.stagePng}.',
-        buildMotoliiGuide(
-          hasMcp: hasMcp,
-          fresh: fresh,
-          opsPath: opsPath,
-          opsResultPath: opsResultPath,
-          hostTypes: hostTypes,
-          uiTypes: uiTypes,
-          aeReference: reference,
-          ownPath: ownFolder(),
-          shelvesPath: shelves,
-        ),
+        if (includeGuide)
+          buildMotoliiGuide(
+            hasMcp: hasMcp,
+            fresh: fresh,
+            opsPath: opsPath,
+            opsResultPath: opsResultPath,
+            hostTypes: hostTypes,
+            uiTypes: uiTypes,
+            aeReference: reference,
+            ownPath: ownFolder(),
+            shelvesPath: shelves,
+          )
+        else
+          'MCP "motolii" active (call get_host_reference(topic:"props"|"ops") if needed; fallback ops file: $opsPath).',
         if (runs.isNotEmpty)
           'Running host calls on selected layer: ${(runs.toList()..sort()).join(', ')}.',
       ].join('\n'),

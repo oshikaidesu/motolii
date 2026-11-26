@@ -1,5 +1,6 @@
 // Tests for Motolii's built-in loopback MCP transport, custom ACP agent
 // discovery, ACP text/image file helpers, and unrestricted PanelOp parsing.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -18,6 +19,13 @@ import 'package:motolii/workspace/agent/layer_code.dart'
     show buildMotoliiGuide, composerHintFor, isCodeWorkspace;
 import 'package:motolii/workspace/state/custom_panel_service.dart'
     show normalizePanelColorWord;
+import 'package:motolii/workspace/state/motolii_mcp_bridge.dart'
+    show MotoliiMcpBridge;
+import 'package:motolii/workspace/state/motolii_ops_schema.dart'
+    show
+        motoliiMcpInstructions,
+        motoliiPropsReferenceByKind,
+        validateAndNormalizeOps;
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
     show isVismPackPath, readVismPack, vismPackCells;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -338,4 +346,178 @@ struct Params {
       expect(composerHintFor(ws, 'Cursor'), contains('p5.js'));
     },
   );
+
+  test('AgentMcpTransport returns initialize.instructions and handles concurrent requests without head-of-line blocking', () async {
+    await HttpOverrides.runWithHttpOverrides(() async {
+      final gate = Completer<void>();
+      final transport = await AgentMcpTransport.start(
+        instructions: motoliiMcpInstructions,
+        listTools: MotoliiMcpBridge.toolSchemas,
+        callTool: (name, args) async {
+          if (name == 'slow') {
+            await gate.future;
+          }
+          return {
+            'content': [
+              {'type': 'text', 'text': 'ok:$name'},
+            ],
+          };
+        },
+      );
+      addTearDown(transport.close);
+
+      final (initCode, initBody) = await _postJson(transport.url, {
+        'jsonrpc': '2.0',
+        'id': 1,
+        'method': 'initialize',
+        'params': {},
+      }, bearer: transport.token);
+      expect(initCode, HttpStatus.ok);
+      final initResult = initBody?['result'] as Map;
+      expect(initResult['instructions'], contains('UNIFIED `props`'));
+
+      final (_, listBody) = await _postJson(transport.url, {
+        'jsonrpc': '2.0',
+        'id': 2,
+        'method': 'tools/list',
+      }, bearer: transport.token);
+      final tools = (listBody?['result'] as Map)['tools'] as List;
+      final getScene = tools.cast<Map>().firstWhere(
+        (t) => t['name'] == 'get_scene',
+      );
+      expect((getScene['annotations'] as Map)['readOnlyHint'], isTrue);
+      final applyOps = tools.cast<Map>().firstWhere(
+        (t) => t['name'] == 'apply_ops',
+      );
+      expect((applyOps['annotations'] as Map)['readOnlyHint'], isFalse);
+      expect(
+        ((applyOps['inputSchema'] as Map)['properties'] as Map).containsKey(
+          'previewTimes',
+        ),
+        isTrue,
+      );
+
+      // Fire a blocked slow call, then ensure a concurrent `ping` finishes first.
+      final slowFut = _postJson(transport.url, {
+        'jsonrpc': '2.0',
+        'id': 3,
+        'method': 'tools/call',
+        'params': {'name': 'slow', 'arguments': {}},
+      }, bearer: transport.token);
+      final (pingCode, _) = await _postJson(transport.url, {
+        'jsonrpc': '2.0',
+        'id': 4,
+        'method': 'ping',
+      }, bearer: transport.token);
+      expect(pingCode, HttpStatus.ok);
+      gate.complete();
+      final (slowCode, _) = await slowFut;
+      expect(slowCode, HttpStatus.ok);
+    }, _PassthroughHttpOverrides());
+  });
+
+  test('validateAndNormalizeOps routes unified props, normalizes CSS/AE aliases, and catches invalid ops pre-flight', () {
+    // Valid unified `props` with CSS/AE/Figma aliases + hex colors + string align.
+    final okParsed = parsePanelOpsJson(
+      jsonEncode({
+        'ops': [
+          {
+            'op': 'group',
+            'name': 'HUD',
+            'props': {'space': '2d'},
+            'children': [
+              {
+                'kind': 'shape',
+                'file': 'rect',
+                'props': {
+                  'fill': 'transparent',
+                  'stroke': '#111111',
+                  'strokeWidth': 2,
+                  'scaleX': 5.1,
+                  'scaleY': 2.8,
+                },
+                'keys': [
+                  {'prop': 'trimEnd', 't': 0, 'val': 0},
+                  {'prop': 'trim', 't': 0.5, 'val': 1},
+                ],
+              },
+              {
+                'kind': 'text',
+                'props': {
+                  'text': 'HELLO',
+                  'color': '#111111',
+                  'fontSize': 0.4,
+                  'align': 'center',
+                  'tracking': 80,
+                  'leading': 1.1,
+                },
+              },
+            ],
+          },
+          {
+            'op': 'update',
+            'layer': 2,
+            'props': {'opacity': 0.85, 'rotation': 15},
+          },
+        ],
+      }),
+    );
+    expect(okParsed.error, isNull);
+    final okRes = validateAndNormalizeOps(
+      okParsed.ops,
+      existingLayerKinds: {2: 'shape'},
+    );
+    expect(okRes.errors, isEmpty);
+    expect(okRes.normalized, contains('tracking->letter_spacing'));
+    expect(okRes.normalized, contains('leading->line_spacing'));
+    expect(okRes.normalized, contains('align:"center"->0.5'));
+    final rect = okRes.ops[0].children[0];
+    expect(rect.sayMap['fill'], 'none');
+    expect(rect.sayMap['stroke'], '111111');
+    expect(rect.setMap['stroke_width'], 2.0);
+    expect(rect.keys.first.name, 'trim');
+    final txt = okRes.ops[0].children[1];
+    expect(txt.sayMap['fill'], '111111');
+    expect(txt.setMap['size'], 0.4);
+    expect(txt.setMap['align'], 0.5);
+    expect(txt.setMap['letter_spacing'], 80.0);
+    expect(txt.setMap['line_spacing'], 1.1);
+    expect(okRes.ops[1].setMap['rotate'], 15.0);
+
+    // Invalid batch: collects ALL actionable errors with suggestions in 0ms.
+    final badParsed = parsePanelOpsJson(
+      jsonEncode({
+        'ops': [
+          {'op': 'add', 'kind': 'shape', 'file': 'ellipse'},
+          {
+            'op': 'add',
+            'kind': 'shape',
+            'file': 'rect',
+            'props': {
+              'storke_width': 2,
+              'round': 12,
+              'space': 'screen',
+              'fill': '',
+              'stroke': '111111',
+            },
+          },
+          {
+            'op': 'add',
+            'kind': 'text',
+            'keys': [
+              {'name': 'align', 'at': 0, 'value': 0.5},
+            ],
+          },
+        ],
+      }),
+    );
+    final badRes = validateAndNormalizeOps(badParsed.ops);
+    expect(badRes.errors.any((e) => e.contains('circle')), isTrue);
+    expect(badRes.errors.any((e) => e.contains('stroke_width')), isTrue);
+    expect(badRes.errors.any((e) => e.contains('[0.0..0.5]')), isTrue);
+    expect(badRes.errors.any((e) => e.contains('2.5d, 2d, 3d')), isTrue);
+    expect(badRes.errors.any((e) => e.contains('not keyframeable')), isTrue);
+    expect(badRes.warnings.any((w) => w.contains('fill:"none"')), isTrue);
+    expect(motoliiPropsReferenceByKind(), contains('letter_spacing'));
+  });
 }

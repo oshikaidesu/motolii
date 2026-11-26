@@ -24,6 +24,7 @@ class AgentMcpTransport {
     required McpToolHandler callTool,
     String serverName = 'motolii',
     String serverVersion = '1.0.0',
+    String? instructions,
   }) async {
     final rng = Random.secure();
     final token = List.generate(
@@ -39,6 +40,7 @@ class AgentMcpTransport {
         callTool: callTool,
         serverName: serverName,
         serverVersion: serverVersion,
+        instructions: instructions,
       ),
     );
     return transport;
@@ -49,70 +51,94 @@ class AgentMcpTransport {
     required McpToolHandler callTool,
     required String serverName,
     required String serverVersion,
+    String? instructions,
   }) async {
     await for (final req in _server) {
-      try {
-        final auth = req.headers.value(HttpHeaders.authorizationHeader) ?? '';
-        if (auth != 'Bearer $token') {
-          req.response
-            ..statusCode = HttpStatus.unauthorized
-            ..headers.contentType = ContentType.json
-            ..write(jsonEncode({'error': 'unauthorized'}));
-          await req.response.close();
-          continue;
-        }
-        if (req.method == 'DELETE') {
-          req.response.statusCode = HttpStatus.noContent;
-          await req.response.close();
-          continue;
-        }
-        if (req.method != 'POST') {
-          req.response.statusCode = HttpStatus.methodNotAllowed;
-          await req.response.close();
-          continue;
-        }
-        final body = await utf8.decoder.bind(req).join();
-        final decoded = jsonDecode(body);
-        if (decoded is! Map) {
-          await _writeJson(req.response, {
-            'jsonrpc': '2.0',
-            'id': null,
-            'error': {'code': -32600, 'message': 'Invalid request'},
-          });
-          continue;
-        }
-        final id = decoded['id'];
-        final method = '${decoded['method'] ?? ''}';
-        final params = decoded['params'] is Map
-            ? {
-                for (final e in (decoded['params'] as Map).entries)
-                  '${e.key}': e.value,
-              }
-            : const <String, Object?>{};
-        // Notifications have no id and expect HTTP 202 Accepted with empty body.
-        if (id == null) {
-          req.response.statusCode = HttpStatus.accepted;
-          await req.response.close();
-          continue;
-        }
-        final result = await _dispatch(
-          method: method,
-          params: params,
+      // Handle incoming HTTP requests concurrently so parallel tool calls and
+      // health pings never stall behind a long-running render or batch op.
+      unawaited(
+        _handleRequest(
+          req,
           listTools: listTools,
           callTool: callTool,
           serverName: serverName,
           serverVersion: serverVersion,
-        );
-        await _writeJson(req.response, {'jsonrpc': '2.0', 'id': id, ...result});
-      } catch (e) {
-        try {
-          await _writeJson(req.response, {
-            'jsonrpc': '2.0',
-            'id': null,
-            'error': {'code': -32603, 'message': '$e'},
-          });
-        } catch (_) {}
+          instructions: instructions,
+        ),
+      );
+    }
+  }
+
+  Future<void> _handleRequest(
+    HttpRequest req, {
+    required List<Map<String, Object?>> Function() listTools,
+    required McpToolHandler callTool,
+    required String serverName,
+    required String serverVersion,
+    String? instructions,
+  }) async {
+    try {
+      final auth = req.headers.value(HttpHeaders.authorizationHeader) ?? '';
+      if (auth != 'Bearer $token') {
+        req.response
+          ..statusCode = HttpStatus.unauthorized
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({'error': 'unauthorized'}));
+        await req.response.close();
+        return;
       }
+      if (req.method == 'DELETE') {
+        req.response.statusCode = HttpStatus.noContent;
+        await req.response.close();
+        return;
+      }
+      if (req.method != 'POST') {
+        req.response.statusCode = HttpStatus.methodNotAllowed;
+        await req.response.close();
+        return;
+      }
+      final body = await utf8.decoder.bind(req).join();
+      final decoded = jsonDecode(body);
+      if (decoded is! Map) {
+        await _writeJson(req.response, {
+          'jsonrpc': '2.0',
+          'id': null,
+          'error': {'code': -32600, 'message': 'Invalid request'},
+        });
+        return;
+      }
+      final id = decoded['id'];
+      final method = '${decoded['method'] ?? ''}';
+      final params = decoded['params'] is Map
+          ? {
+              for (final e in (decoded['params'] as Map).entries)
+                '${e.key}': e.value,
+            }
+          : const <String, Object?>{};
+      // Notifications have no id and expect HTTP 202 Accepted with empty body.
+      if (id == null) {
+        req.response.statusCode = HttpStatus.accepted;
+        await req.response.close();
+        return;
+      }
+      final result = await _dispatch(
+        method: method,
+        params: params,
+        listTools: listTools,
+        callTool: callTool,
+        serverName: serverName,
+        serverVersion: serverVersion,
+        instructions: instructions,
+      );
+      await _writeJson(req.response, {'jsonrpc': '2.0', 'id': id, ...result});
+    } catch (e) {
+      try {
+        await _writeJson(req.response, {
+          'jsonrpc': '2.0',
+          'id': null,
+          'error': {'code': -32603, 'message': '$e'},
+        });
+      } catch (_) {}
     }
   }
 
@@ -123,6 +149,7 @@ class AgentMcpTransport {
     required McpToolHandler callTool,
     required String serverName,
     required String serverVersion,
+    String? instructions,
   }) async {
     switch (method) {
       case 'initialize':
@@ -136,6 +163,8 @@ class AgentMcpTransport {
               'tools': {'listChanged': false},
             },
             'serverInfo': {'name': serverName, 'version': serverVersion},
+            if (instructions != null && instructions.isNotEmpty)
+              'instructions': instructions,
           },
         };
       case 'ping':

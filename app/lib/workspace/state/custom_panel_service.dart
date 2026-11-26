@@ -17,6 +17,8 @@ import 'package:motolii/widgets/custom_ui/panel_node.dart'
 import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
+import 'package:motolii/workspace/state/motolii_ops_schema.dart'
+    show validateAndNormalizeOps;
 import 'package:motolii/workspace/state/pane.dart';
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
     show codeOfCard, codeSource;
@@ -616,56 +618,96 @@ void applyCustomPanelOps(
   }
 }
 
-/// Result of [applyPanelOpsAsync]: atomic undo outcome plus newly created layer IDs.
+/// Returns the live stage-unit bounding box `{left, right, bottom, top}` for [layerId],
+/// or null if the layer has no measurable bounds yet.
+Map<String, double>? layerStageRect(WorkspaceController ws, int layerId) {
+  final m = ws.inside;
+  if (m == null) return null;
+  final pt = m.point;
+  final b = m.bounds(layerId);
+  if (b == null || b.length < 4 || pt <= 0) return null;
+  final compW = ArtGeometry.comp.width;
+  final compH = ArtGeometry.comp.height;
+  final wStage = b[2] / pt;
+  final hStage = b[3] / pt;
+  final cxStage = (b[0] - compW / 2) / pt;
+  final cyStage = (compH / 2 - b[1]) / pt;
+  double round3(double v) => double.parse(v.toStringAsFixed(3));
+  return {
+    'left': round3(cxStage - wStage / 2),
+    'right': round3(cxStage + wStage / 2),
+    'bottom': round3(cyStage - hStage / 2),
+    'top': round3(cyStage + hStage / 2),
+  };
+}
+
+/// Result of [applyPanelOpsAsync]: atomic undo outcome, newly created layer IDs,
+/// and any auto-normalizations or non-fatal warnings.
 typedef PanelOpsBatchResult = ({
   bool ok,
   String error,
   List<Map<String, Object?>> created,
+  List<String> normalized,
+  List<String> warnings,
 });
 
-/// Applies rich [PanelOp] batches (including compact `add` with inline
-/// `say`/`set`/`keys`/`fx`/`raise` and nested `group` with `children`)
-/// atomically inside a single engine undo step.
+/// Applies rich [PanelOp] batches (including compact `add`/`update` with unified
+/// `props`/`say`/`set`/`keys`/`fx`/`raise` and nested `group` with `children`)
+/// atomically inside a single engine undo step after 0ms pre-flight validation.
 Future<PanelOpsBatchResult> applyPanelOpsAsync(
   WorkspaceController ws,
-  List<PanelOp> ops,
+  List<PanelOp> rawOps,
 ) async {
   final m = ws.inside;
-  if (m == null || ops.isEmpty) {
-    return (ok: true, error: '', created: const <Map<String, Object?>>[]);
+  if (m == null || rawOps.isEmpty) {
+    return (
+      ok: true,
+      error: '',
+      created: const <Map<String, Object?>>[],
+      normalized: const <String>[],
+      warnings: const <String>[],
+    );
   }
+  final existingKinds = <int, String>{
+    for (final l in ws.layers)
+      l.id: () {
+        final k = m.word(l.id, 'kind');
+        return k.isNotEmpty ? k : l.kind.name;
+      }(),
+  };
+  final checked = validateAndNormalizeOps(
+    rawOps,
+    existingLayerKinds: existingKinds,
+  );
+  if (checked.errors.isNotEmpty) {
+    return (
+      ok: false,
+      error:
+          'Pre-flight validation failed (no changes applied):\n- ${checked.errors.join('\n- ')}',
+      created: const <Map<String, Object?>>[],
+      normalized: checked.normalized,
+      warnings: checked.warnings,
+    );
+  }
+  final ops = checked.ops;
   var grouped = false;
-  int? lastTicket;
-  final tracked = <(int, String)>[];
+  Future<(int, String)>? lastAnswer;
+  final tracked = <(Future<(int, String)>, String)>[];
   final created = <Map<String, Object?>>[];
   final existingLayerCount = ws.layers.length;
 
-  int track(int ticket, String label) {
-    lastTicket = ticket;
-    tracked.add((ticket, label));
-    return ticket;
+  // Register `m.answered(ticket)` immediately on issue: each engine ticket reports
+  // its answer once, so calling `answered` later on an already-consumed ticket hangs.
+  Future<(int, String)> track(int ticket, String label) {
+    final fut = m
+        .answered(ticket)
+        .timeout(const Duration(seconds: 5), onTimeout: () => (1, ''));
+    lastAnswer = fut;
+    tracked.add((fut, label));
+    return fut;
   }
 
-  Future<(int, String)> awaitTicket(int ticket) => m
-      .answered(ticket)
-      .timeout(const Duration(seconds: 5), onTimeout: () => (1, ''));
-
   void sendSay(int layer, String name, String rawWord) {
-    if (name == 'align') {
-      final numAlign = switch (rawWord.trim().toLowerCase()) {
-        'left' || 'start' => 0.0,
-        'center' || 'middle' => 0.5,
-        'right' || 'end' => 1.0,
-        final s => double.tryParse(s),
-      };
-      if (numAlign != null) {
-        track(
-          m.later('set', layer: layer, name: 'align', number: numAlign),
-          'set(layer:$layer, align=$numAlign)',
-        );
-        return;
-      }
-    }
     final word = normalizePanelColorWord(name, rawWord);
     track(
       m.later('say', layer: layer, name: name, word: word),
@@ -684,11 +726,14 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     if (!grouped) return (true, '');
     grouped = false;
     final t = m.later('together', number: 0);
-    lastTicket = t;
-    final (code, why) = await awaitTicket(t);
+    final closeFut = m
+        .answered(t)
+        .timeout(const Duration(seconds: 5), onTimeout: () => (1, ''));
+    lastAnswer = closeFut;
+    final (code, why) = await closeFut;
     if (code != 0) return (true, why);
-    for (final (tk, label) in tracked) {
-      final (c, err) = await awaitTicket(tk);
+    for (final (fut, label) in tracked) {
+      final (c, err) = await fut;
       if (c == 0) {
         final detail = err.trim().isNotEmpty ? err.trim() : why.trim();
         return (
@@ -759,11 +804,10 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
   Future<int?> createLayerOrGroup(PanelOp o, {int? parentId}) async {
     ensureGroup();
     if (o.op == 'group') {
-      final gt = track(
+      final (groupId, _) = await track(
         m.later('add', name: 'shape', word: 'null'),
         'add(group "${o.name}")',
       );
-      final (groupId, _) = await awaitTicket(gt);
       if (groupId <= 0) return null;
       final label = o.sayMap['name'] ?? (o.name.isNotEmpty ? o.name : 'Group');
       created.add({'id': groupId, 'name': label, 'kind': 'group'});
@@ -809,7 +853,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     }
 
     if (o.kind.isEmpty && o.file.isEmpty) return null;
-    final t = track(
+    final addFut = track(
       m.later('add', name: o.kind, word: o.file),
       'add(${o.kind}:${o.file})',
     );
@@ -822,7 +866,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         o.fxFiles.isNotEmpty ||
         o.raiseBy != null ||
         o.children.isNotEmpty;
-    final (newId, _) = await awaitTicket(t);
+    final (newId, _) = await addFut;
     if (newId <= 0) return null;
     final label = o.sayMap['name'] ?? (o.name.isNotEmpty ? o.name : o.kind);
     created.add({'id': newId, 'name': label, 'kind': o.kind});
@@ -870,9 +914,10 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
           why = closedWhy;
           break;
         }
-        final t = m.later(o.op == 'later' ? o.name : o.op);
-        lastTicket = t;
-        final (code, err) = await awaitTicket(t);
+        final (code, err) = await track(
+          m.later(o.op == 'later' ? o.name : o.op),
+          o.op,
+        );
         if (code == 0) {
           ok = false;
           why = err;
@@ -884,6 +929,9 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         case 'group':
         case 'add':
           await createLayerOrGroup(o);
+        case 'update':
+          ensureGroup();
+          applyInlineProps(o.layer, o);
         case 'set':
           if (o.name.isNotEmpty && (o.value != null || o.word.isNotEmpty)) {
             ensureGroup();
@@ -924,20 +972,26 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         case 'key':
           if (o.name.isNotEmpty && o.at != null && o.value != null) {
             ensureGroup();
-            lastTicket = m.later(
-              'key',
-              layer: o.layer,
-              name: o.name,
-              word: '${o.at!}',
-              number: o.value!,
-            );
-            if (o.ease.isNotEmpty) {
-              lastTicket = m.later(
-                'easing',
+            track(
+              m.later(
+                'key',
                 layer: o.layer,
                 name: o.name,
-                number: o.at!,
-                word: o.ease,
+                word: '${o.at!}',
+                number: o.value!,
+              ),
+              'key(layer:${o.layer}, ${o.name}@${o.at}=${o.value})',
+            );
+            if (o.ease.isNotEmpty) {
+              track(
+                m.later(
+                  'easing',
+                  layer: o.layer,
+                  name: o.name,
+                  number: o.at!,
+                  word: o.ease,
+                ),
+                'easing(layer:${o.layer}, ${o.name}@${o.at}="${o.ease}")',
               );
             }
           }
@@ -945,40 +999,52 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
           final recipe = o.word.isNotEmpty ? o.word : o.name;
           if (recipe.isNotEmpty) {
             ensureGroup();
-            lastTicket = m.later('create', word: recipe);
+            track(m.later('create', word: recipe), 'create("$recipe")');
           }
         case 'psd':
           if (o.file.isNotEmpty) {
             ensureGroup();
-            lastTicket = m.later('psd', word: o.file);
+            track(m.later('psd', word: o.file), 'psd("${o.file}")');
           }
         case 'pivot':
           if (o.layer != 0) {
             ensureGroup();
-            lastTicket = m.later(
-              'pivot',
-              layer: o.layer,
-              word: '${o.x ?? 0.0} ${o.y ?? 0.0}',
+            track(
+              m.later(
+                'pivot',
+                layer: o.layer,
+                word: '${o.x ?? 0.0} ${o.y ?? 0.0}',
+              ),
+              'pivot(layer:${o.layer})',
             );
           }
         case 'explode':
           if (o.layer > 0) {
             ensureGroup();
-            lastTicket = m.later(
-              'text_explode',
-              layer: o.layer,
-              word: o.mode.isEmpty ? 'letters' : o.mode,
+            track(
+              m.later(
+                'text_explode',
+                layer: o.layer,
+                word: o.mode.isEmpty ? 'letters' : o.mode,
+              ),
+              'explode(layer:${o.layer})',
             );
           }
         case 'outline':
           if (o.layer > 0) {
             ensureGroup();
-            lastTicket = m.later('outline', layer: o.layer);
+            track(
+              m.later('outline', layer: o.layer),
+              'outline(layer:${o.layer})',
+            );
           }
         case 'remove':
           if (o.layer > 0) {
             ensureGroup();
-            lastTicket = m.later('remove', layer: o.layer);
+            track(
+              m.later('remove', layer: o.layer),
+              'remove(layer:${o.layer})',
+            );
           }
         case 'fx':
           final files = o.fxFiles.isNotEmpty
@@ -989,17 +1055,20 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
             final cur = o.layer >= 0 ? m.word(o.layer, 'fx') : '';
             final joined = files.join(' ');
             final next = cur.isEmpty ? joined : '$cur $joined';
-            lastTicket = m.later('say', layer: o.layer, name: 'fx', word: next);
+            sendSay(o.layer, 'fx', next);
           }
         case 'later':
           if (o.name.isNotEmpty) {
             ensureGroup();
-            lastTicket = m.later(
-              o.name,
-              layer: o.layer,
-              name: o.mode,
-              word: o.word.isNotEmpty ? o.word : o.file,
-              number: o.value ?? o.at ?? 0,
+            track(
+              m.later(
+                o.name,
+                layer: o.layer,
+                name: o.mode,
+                word: o.word.isNotEmpty ? o.word : o.file,
+                number: o.value ?? o.at ?? 0,
+              ),
+              'later(${o.name})',
             );
           }
       }
@@ -1008,8 +1077,8 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       final (closedOk, closedWhy) = await closeGroup();
       ok = closedOk;
       why = closedWhy;
-    } else if (ok && lastTicket != null) {
-      final (code, err) = await awaitTicket(lastTicket!);
+    } else if (ok && lastAnswer != null) {
+      final (code, err) = await lastAnswer!;
       ok = code != 0;
       why = err;
     }
@@ -1018,7 +1087,13 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       grouped = false;
       m.later('together', number: -1);
     }
-    return (ok: false, error: '$e', created: const <Map<String, Object?>>[]);
+    return (
+      ok: false,
+      error: '$e',
+      created: const <Map<String, Object?>>[],
+      normalized: checked.normalized,
+      warnings: checked.warnings,
+    );
   }
   for (final o in ops) {
     switch (o.op) {
@@ -1056,5 +1131,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     ok: ok,
     error: why,
     created: ok ? created : const <Map<String, Object?>>[],
+    normalized: checked.normalized,
+    warnings: checked.warnings,
   );
 }

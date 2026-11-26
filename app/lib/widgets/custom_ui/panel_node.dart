@@ -480,9 +480,9 @@ class PanelKeySpec {
 
   static PanelKeySpec? fromJson(Object? raw) {
     if (raw is! Map) return null;
-    final name = raw['name']?.toString() ?? '';
-    final at = raw['at'];
-    final value = raw['value'];
+    final name = (raw['name'] ?? raw['prop'])?.toString() ?? '';
+    final at = raw['at'] ?? raw['t'] ?? raw['time'];
+    final value = raw['value'] ?? raw['val'];
     if (name.isEmpty || at is! num || value is! num) return null;
     return PanelKeySpec(
       name: name,
@@ -546,16 +546,23 @@ class PanelOp {
     final rawVal = raw['value'];
     final setMap = <String, double>{};
     final sayMap = <String, String>{};
-    if (raw['set'] is Map) {
-      for (final e in (raw['set'] as Map).entries) {
+    void ingestPropMap(Object? rawMap) {
+      if (rawMap is! Map) return;
+      for (final e in rawMap.entries) {
         final k = e.key.toString();
-        if (e.value is num) {
-          setMap[k] = (e.value as num).toDouble();
-        } else if (e.value is String) {
-          sayMap[k] = e.value as String;
+        final v = e.value;
+        if (v is num) {
+          setMap[k] = v.toDouble();
+        } else if (v is bool) {
+          setMap[k] = v ? 1.0 : 0.0;
+        } else if (v != null) {
+          sayMap[k] = v.toString();
         }
       }
     }
+
+    ingestPropMap(raw['props']);
+    ingestPropMap(raw['set']);
     if (raw['say'] is Map) {
       for (final e in (raw['say'] as Map).entries) {
         if (e.value != null) sayMap[e.key.toString()] = e.value.toString();

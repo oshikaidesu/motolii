@@ -40,9 +40,8 @@ import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
 import 'package:motolii/workspace/shelf/empty_effect.dart' show putEffectFile;
 import 'package:motolii/workspace/state/custom_panel_service.dart'
     show
-        applyCustomPanelOps,
+        applyPanelOpsAsync,
         openVismPanelInDock,
-        panelDocOpOf,
         reloadAgentShelves,
         writeAgentSceneSnapshot;
 import 'package:motolii/workspace/state/motolii_mcp_bridge.dart';
@@ -158,6 +157,7 @@ class _AgentPaneState extends State<AgentPane> {
     final ws = WorkspaceScope.read(context), code = layerCode(ws);
     MotoliiMcpBridge.instance.attach(ws);
     final fresh = newFolder();
+    final isFirstTurn = !talk.entries.any((e) => e.who == Said.you);
     final more = projectOpen(ws)
         ? await ownedFor(
             ws,
@@ -165,6 +165,7 @@ class _AgentPaneState extends State<AgentPane> {
             fresh,
             supportsImage: talk.supportsImage,
             hasMcp: talk.mcpServers.isNotEmpty,
+            includeGuide: isFirstTurn || talk.mcpServers.isEmpty,
             attachments: attachments,
           )
         : const <ContentBlock>[];
@@ -204,46 +205,44 @@ class _AgentPaneState extends State<AgentPane> {
                   seen[o.file] = time(o.file);
                 }
               }
-              applyCustomPanelOps(
-                ws,
-                [for (final o in parsed.ops) panelDocOpOf(o)],
-                onDone: (done, why) {
-                  final fps = WorkspaceController.fps > 0
-                      ? WorkspaceController.fps
-                      : 60;
-                  writeText(
-                    opsResultFile,
-                    jsonEncode({
-                      'ok': done,
-                      'applied': done ? parsed.ops.length : 0,
-                      if (!done)
-                        'error': why.trim().isEmpty
-                            ? 'Operation refused by engine (undo group rolled back).'
-                            : why.trim(),
-                      'layerCount': ws.layers.length,
-                      'frame': ws.frame,
-                      'time': ws.frame / fps,
-                    }),
+              applyPanelOpsAsync(ws, parsed.ops).then((res) {
+                final done = res.ok, why = res.error;
+                final fps = WorkspaceController.fps > 0
+                    ? WorkspaceController.fps
+                    : 60;
+                writeText(
+                  opsResultFile,
+                  jsonEncode({
+                    'ok': done,
+                    'applied': done ? parsed.ops.length : 0,
+                    if (res.created.isNotEmpty) 'created': res.created,
+                    if (!done)
+                      'error': why.trim().isEmpty
+                          ? 'Operation refused by engine (undo group rolled back).'
+                          : why.trim(),
+                    'layerCount': ws.layers.length,
+                    'frame': ws.frame,
+                    'time': ws.frame / fps,
+                  }),
+                );
+                if (!done) {
+                  talk.tell(
+                    'ops.json refused (all ops rolled back): '
+                    '${why.trim().isEmpty ? 'invalid property or value' : why.trim()}',
                   );
-                  if (!done) {
-                    talk.tell(
-                      'ops.json refused (all ops rolled back): '
-                      '${why.trim().isEmpty ? 'invalid property or value' : why.trim()}',
-                    );
-                    return;
-                  }
-                  if (parsed.notice != null && parsed.notice!.isNotEmpty) {
-                    ws.notice = parsed.notice;
-                  }
+                  return;
+                }
+                if (parsed.notice != null && parsed.notice!.isNotEmpty) {
+                  ws.notice = parsed.notice;
+                }
+                if (!mounted) return;
+                Future<void>.delayed(const Duration(milliseconds: 120), () {
                   if (!mounted) return;
-                  Future<void>.delayed(const Duration(milliseconds: 120), () {
-                    if (!mounted) return;
-                    writeAgentSceneSnapshot(ws, fresh);
-                    seen[sceneFile] = time(sceneFile);
-                    seen[stageFile] = time(stageFile);
-                  });
-                },
-              );
+                  writeAgentSceneSnapshot(ws, fresh);
+                  seen[sceneFile] = time(sceneFile);
+                  seen[stageFile] = time(stageFile);
+                });
+              });
             }
           }
         } catch (e) {
