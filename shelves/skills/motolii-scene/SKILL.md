@@ -41,7 +41,7 @@ Prefer **animated native Motolii `shape` + `text` layers inside a `group`** over
 
 | Element | Best Motolii native build (animated + editable!) |
 |---|---|
-| Frames, hairlines, dividers | `shape` (`rect` / `line`) with `fill: "none"`, `stroke`, `stroke_width` + **`trim` (`0 → 1`)** keyframe animation (`Bezier 0.16 1 0.3 1`) so borders draw themselves cleanly! |
+| Frames, hairlines, dividers | `shape` (`rect` / `line`) with `fill: "none"`, `stroke`, `stroke_width` + **`trim` (`1 → 0`, where `1` = hidden, `0` = 100% drawn!)** keyframe animation (`Bezier 0.16 1 0.3 1`) so borders draw themselves cleanly! |
 | Corner brackets, arrows (`↗`, `↙`), crosshairs (`+`) | `shape` (`path` with SVG path `d` in `say.path`, or `arrow`/`line`) with `fill: "none"`, `stroke`, `stroke_width` + `trim` draw-on or `scale_x`/`scale_y` pop. |
 | Titles, inverted black-bar tags, perimeter micro-labels | Native `text` (use a font path from `Project fonts:` if listed, otherwise omit `file` — NEVER search disk with Find/Glob!) + optional `shape` (`rect`) backing bar; animate with staggered `opacity` / `y` / `x` keyframes, `.css` text animation, or `split: "letters"`. |
 | Repeating decorative rows / ticks / staggered clusters | Put children inside one `group` (`null`) and stagger their `keys` by `0.04–0.08s` (or attach a group `each(i, n, t, k, at)` expression). |
@@ -65,8 +65,8 @@ Put ALL numeric & string properties into one flat `props` object (no need to spl
           "file": "rect",
           "props": {"name": "Outer Frame", "fill": "none", "stroke": "111111", "space": "2d", "x": 0, "y": 0, "scale_x": 5.14, "scale_y": 2.89, "stroke_width": 2},
           "keys": [
-            {"name": "trim", "at": 0.0, "value": 0.0, "ease": "Bezier 0.16 1 0.3 1"},
-            {"name": "trim", "at": 0.5, "value": 1.0}
+            {"name": "trim", "at": 0.0, "value": 1.0, "ease": "Bezier 0.16 1 0.3 1"},
+            {"name": "trim", "at": 0.5, "value": 0.0}
           ]
         },
         {

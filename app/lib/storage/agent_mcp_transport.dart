@@ -25,6 +25,7 @@ class AgentMcpTransport {
     String serverName = 'motolii',
     String serverVersion = '1.0.0',
     String? instructions,
+    String? discoveryPath,
   }) async {
     final rng = Random.secure();
     final token = List.generate(
@@ -34,6 +35,18 @@ class AgentMcpTransport {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final url = 'http://127.0.0.1:${server.port}/mcp';
     final transport = AgentMcpTransport._(server, url, token);
+    if (discoveryPath != null && discoveryPath.isNotEmpty) {
+      try {
+        final file = File(discoveryPath);
+        file.parent.createSync(recursive: true);
+        file.writeAsStringSync(
+          jsonEncode({'url': url, 'token': token, 'pid': pid}),
+        );
+        if (!Platform.isWindows) {
+          Process.runSync('chmod', ['600', discoveryPath]);
+        }
+      } catch (_) {}
+    }
     unawaited(
       transport._serve(
         listTools: listTools,

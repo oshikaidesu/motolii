@@ -135,13 +135,13 @@ String buildMotoliiGuide({
         '{"kind":"text","props":{"name":"Monumental Title","text":"THE SURFACE","fill":"111111","space":"2d","x":0,"y":-1.15,"size":0.55,"align":"center","letter_spacing":-20}}'
         ']},{"op":"group","name":"Frame HUD","props":{"space":"2d"},"place":"front","children":['
         '{"kind":"shape","file":"rect","props":{"name":"Border","fill":"none","stroke":"111111","space":"2d","x":0,"y":0,"scale_x":5.14,"scale_y":2.89,"stroke_width":2},'
-        '"keys":[{"name":"trim","at":0,"value":0,"ease":"Bezier 0.16 1 0.3 1"},{"name":"trim","at":0.45,"value":1}]}'
+        '"keys":[{"name":"trim","at":0,"value":1,"ease":"Bezier 0.16 1 0.3 1"},{"name":"trim","at":0.45,"value":0}]}'
         ']}],"previewTimes":[0.25,0.6],"notice":"Done"}',
     'Modify existing layer: {"op":"update","layer":2,"props":{"opacity":0.9,"y":0.1},"place":"back","keys":[...]}.',
     'Key props: '
         'Transform: x, y, z, scale_x, scale_y, scale_z, rotate, rotate_x, rotate_y, anchor_x, anchor_y, opacity (0..1), space ("2d"|"2.5d"|"3d"), blend | '
         'Text: text, file (omit for auto default font), size (~0.10 micro / ~0.50 giant), align (0|0.5|1 or "left"|"center"|"right"), letter_spacing (thousandths of em: -20 tight, 80 wide), line_spacing (default 1.2), wrap, wrap_at, writing, split | '
-        'Shape: fill (6-hex or "none" for hollow), stroke, stroke_width, wide, tall, round (0..0.5), points, inner, bloat, trim (0..1), trim_begin, trim_offset, dash, dash_gap, heads ("none"|"end"|"start"|"both"), head_shape, path (SVG d) | '
+        'Shape: fill (6-hex or "none" for hollow), stroke, stroke_width, wide, tall, round (0..0.5), points, inner, bloat, trim (0=full, 1=hidden — draw-on is 1->0!), trim_begin, trim_offset, dash, dash_gap, heads ("none"|"end"|"start"|"both"), head_shape, path (SVG d) | '
         'Timing: start, duration. Stacking: `place: "back"|"front"`, `behind: <id>`, `above: <id>`, or `raise: -10`.',
     'Motolii exact engine rules (follow strictly — any refused op rolls back the whole undo group):',
     '- Coordinates: stage origin (0,0) is center, +y is UP, +x is RIGHT. `anchor_x`/`anchor_y` are -1..1 (+y UP). Use `pivot` to move a joint without shifting visible position.',

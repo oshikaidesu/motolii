@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:acpd/acpd.dart' show HttpHeader, McpServer, McpServerHttp;
 
+import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/agent_files.dart'
@@ -48,8 +49,14 @@ class MotoliiMcpBridge {
   WorkspaceController? _ws;
   Future<void> _mutationChain = Future<void>.value();
 
-  /// Binds the active workspace so tool calls operate on the currently open project.
-  void attach(WorkspaceController ws) => _ws = ws;
+  /// Binds the active workspace so tool calls operate on the currently open project
+  /// and eagerly starts the local MCP server once a project is open.
+  void attach(WorkspaceController ws) {
+    _ws = ws;
+    if (ws.inside != null && _transport == null && _starting == null) {
+      unawaited(ensureServer(ws));
+    }
+  }
 
   /// Ensures the local HTTP MCP server is running and returns the ACP
   /// [McpServerHttp] descriptor to inject into `session/new`.
@@ -70,6 +77,7 @@ class MotoliiMcpBridge {
         listTools: _toolSchemas,
         callTool: _callTool,
         instructions: motoliiMcpInstructions,
+        discoveryPath: '${ownFolder()}/mcp_live.json',
       );
     } catch (_) {
       _starting = null;
@@ -291,7 +299,7 @@ class MotoliiMcpBridge {
           'Pre-flight validate (0ms) and apply one or more Motolii operations atomically in a single undo step, returning `created` layer IDs + live `rect`s AND rendered preview PNG(s) immediately. '
           'Prefer compact `op:"group"` (with nested `children`) and a single unified `props: {...}` map (numeric & string mixed — auto-routed, `#` stripped on colors, `align:"center"` -> `0.5`, CSS/AE aliases normalized). Use `op:"update"` with `layer` + `props`/`keys` to modify existing layers.\n'
           '1-shot example:\n'
-          '{"ops":[{"op":"group","name":"Frame HUD","props":{"space":"2d"},"raise":0,"children":[{"kind":"shape","file":"rect","props":{"name":"Border","fill":"none","stroke":"111111","space":"2d","scale_x":5.14,"scale_y":2.89,"stroke_width":2},"keys":[{"name":"trim","at":0,"value":0,"ease":"Bezier 0.16 1 0.3 1"},{"name":"trim","at":0.45,"value":1}]},{"kind":"text","props":{"name":"Label","text":"01/04","fill":"111111","space":"2d","x":-2.42,"y":1.38,"size":0.11,"align":"left","letter_spacing":80}}]}],"previewAt":0.6,"notice":"Added HUD"}',
+          '{"ops":[{"op":"group","name":"Frame HUD","props":{"space":"2d"},"place":"front","children":[{"kind":"shape","file":"rect","props":{"name":"Border","fill":"none","stroke":"111111","space":"2d","scale_x":5.14,"scale_y":2.89,"stroke_width":2},"keys":[{"name":"trim","at":0,"value":1,"ease":"Bezier 0.16 1 0.3 1"},{"name":"trim","at":0.45,"value":0}]},{"kind":"text","props":{"name":"Label","text":"01/04","fill":"111111","space":"2d","x":-2.42,"y":1.38,"size":0.11,"align":"left","letter_spacing":80}}]}],"previewAt":0.6,"notice":"Added HUD"}',
       'inputSchema': {
         'type': 'object',
         'required': ['ops'],
@@ -580,8 +588,10 @@ class MotoliiMcpBridge {
         ws.frame = (sec * fps).round();
         m.at(sec);
         await Future<void>.delayed(const Duration(milliseconds: 90));
+        ws.reread();
       } else if (i == 0) {
         await Future<void>.delayed(const Duration(milliseconds: 90));
+        ws.reread();
       }
       final file =
           '$dir/${prefix}_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_$i.png';
@@ -748,14 +758,43 @@ class MotoliiMcpBridge {
             await Future<void>.delayed(const Duration(milliseconds: 40));
           }
           // Enrich newly created layers with their live rendered stage-unit `rect`s
-          // so the agent can verify overlap/alignment without an extra `get_scene`.
-          final createdWithRects = [
-            for (final c in res.created)
-              {
-                ...c,
-                if (c['id'] case final int id) 'rect': ?layerStageRect(ws, id),
-              },
-          ];
+          // and auto-warn if any created layer clips outside the stage frame.
+          final pt = m.point;
+          final halfW = pt > 0
+              ? WorkspaceController.comp.width / (2 * pt)
+              : 0.0;
+          final halfH = pt > 0
+              ? WorkspaceController.comp.height / (2 * pt)
+              : 0.0;
+          final allWarnings = [...res.warnings];
+          final createdWithRects = <Map<String, Object?>>[];
+          for (final c in res.created) {
+            Map<String, double>? rect;
+            if (c['id'] case final int id) {
+              rect = layerStageRect(ws, id);
+              if (rect != null &&
+                  halfW > 0 &&
+                  halfH > 0 &&
+                  c['kind'] != 'group') {
+                final l = rect['left']!;
+                final r = rect['right']!;
+                final b = rect['bottom']!;
+                final t = rect['top']!;
+                if (l < -halfW - 0.02 ||
+                    r > halfW + 0.02 ||
+                    b < -halfH - 0.02 ||
+                    t > halfH + 0.02) {
+                  allWarnings.add(
+                    'Layer $id ("${c['name']}") extends outside frame '
+                    '([$l..$r, $b..$t] vs frame [${(-halfW).toStringAsFixed(2)}..${halfW.toStringAsFixed(2)}, '
+                    '${(-halfH).toStringAsFixed(2)}..${halfH.toStringAsFixed(2)}]) — '
+                    'use anchor_x:-1 (left-pin) / anchor_x:1 (right-pin) or adjust x/y/scale.',
+                  );
+                }
+              }
+            }
+            createdWithRects.add({...c, 'rect': ?rect});
+          }
           final payload = jsonEncode({
             'ok': ok,
             if (!ok)
@@ -766,7 +805,7 @@ class MotoliiMcpBridge {
             'applied': ok ? parsed.length : 0,
             if (createdWithRects.isNotEmpty) 'created': createdWithRects,
             if (res.normalized.isNotEmpty) 'normalized': res.normalized,
-            if (res.warnings.isNotEmpty) 'warnings': res.warnings,
+            if (allWarnings.isNotEmpty) 'warnings': allWarnings,
             if (frames.isNotEmpty)
               'previewTimes': [
                 for (final f in frames) double.parse(f.at.toStringAsFixed(3)),

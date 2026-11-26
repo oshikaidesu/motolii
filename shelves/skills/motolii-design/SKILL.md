@@ -17,7 +17,7 @@ When the user has placed a central hero (3D solid, glass object, shape, photo), 
    - Oversized, tight-leading uppercase display typography spanning the bottom edge or full width *behind* the hero (`SEE / BEYOND / THE SURFACE`) so the hero overlaps — or refracts through 3D glass — the massive letters.
    - Animate its arrival with a decisive rise or clip (`0.40–0.60s`, `Bezier 0.16 1 0.3 1`).
 2. **Animated Native Frame & Perimeter Metadata (`op: "group"`, `space: "2d"`):**
-   - Draw crisp outer/inner structural frames, hairline dividers, corner brackets, and geometric arrows (`↗`, `↙`) using **native `shape` layers (`rect` / `line` / `path`) with `fill: "none"` + `stroke` + `trim` (`0 → 1`)** so lines draw in smoothly and remain editable in the user's timeline.
+   - Draw crisp outer/inner structural frames, hairline dividers, corner brackets, and geometric arrows (`↗`, `↙`) using **native `shape` layers (`rect` / `line` / `path`) with `fill: "none"` + `stroke` + `trim` (`1 → 0`, where `1` = hidden and `0` = full)** so lines draw in smoothly and remain editable in the user's timeline.
    - Anchor sparse uppercase index markers (`01/04`, `2026`, `REV 2.6`, `&!`, short keywords) near `safeTop`, `safeBottom`, `safeLeft`, `safeRight` along aligned grid tracks — never bunched near `(0, 0)`.
 3. **Mid-Field Callouts (in open pockets outside the hero's `rect`):**
    - Add 1–2 inverted high-contrast black-bar labels (sharp black `rect` + white uppercase `text`), hollow 1–2px boxed tags, or staggered short phrases with subtle entrance keyframes (`0.04–0.08s` stagger).
@@ -32,7 +32,7 @@ When the user has placed a central hero (3D solid, glass object, shape, photo), 
 ## 3. Motion & Timing Discipline
 
 - **Always animate structural ornaments cleanly** (at current playhead or starting at `0.0s`) unless the user explicitly asks for a static frame:
-  - Hairlines / frames (`trim: 0 → 1`): `0.35–0.55s`, `Bezier 0.16 1 0.3 1`
+  - Hairlines / frames (`trim: 1 → 0`, where `1` = hidden, `0` = full): `0.35–0.55s`, `Bezier 0.16 1 0.3 1`
   - Micro-labels / inverted badges (`opacity` / slight `y` slide): `0.18–0.30s`, staggered `0.04–0.08s` apart
   - Hero / monumental backdrop type: `0.40–0.65s`, `Bezier 0.16 1 0.3 1`
 - Pass `previewAt` on `apply_ops` (after the entrance settles, e.g. `0.6s`) so you immediately see the finished, landed composition in the returned PNG!

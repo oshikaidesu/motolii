@@ -2164,8 +2164,8 @@ Motolii live motion-graphics MCP server.
   - Put monumental backdrop typography / background graphics in a `2d` group with `"place": "back"` (or `"behind": <heroLayerId>`) so it sits STRICTLY BEHIND the hero!
   - Put foreground HUD frames, corner ticks, and micro-labels in a `2d` group with `"place": "front"` (or default top) so it sits cleanly IN FRONT of the hero!
 - GROUPING, UNIFIED `props`, & GUARDRAILS: Wrap multi-element graphics in 1–2 named `op:"group"` layers with nested `children`. Put ALL numeric & string fields in one flat `props` map (or top-level on the item). Built-in guardrails auto-fill default layer names, default fonts (never fails when font is omitted or family-named), default shape/solid/light subtypes, CSS hex/named colors, `align:"center"`->`0.5`, percentage opacity, and aliases (`tracking`->`letter_spacing`, `leading`->`line_spacing`, `fontSize`->`size`). Use `op:"update"` with `layer: <id>` to refine existing layers.
-- ANIMATE NATIVELY: Prefer native `shape` (`rect|circle|line|path|arrow|polygon|star|ring|arc|squircle|cog|spiral|chamfer`) with `fill:"none"`, `stroke`, `stroke_width`, and `trim` (`0->1`) keyframes (`Bezier 0.16 1 0.3 1`), plus `heads:"end"` for built-in arrows. Pass `previewAt: 0.6` or `previewTimes: [0.2, 0.6]` on `apply_ops` to verify motion in 1 call.
-- UNITS: Origin `(0,0)` center, `+x` right, `+y` up. `fill:"none"` = hollow. `letter_spacing` is thousandths of an em (`-20` tight display, `80` wide metadata); `round` is `0..0.5`.
+- ANIMATE NATIVELY: Prefer native `shape` (`rect|circle|line|path|arrow|polygon|star|ring|arc|squircle|cog|spiral|chamfer`) with `fill:"none"`, `stroke`, `stroke_width`, and **`trim` (`1.0` = hidden -> `0.0` = 100% drawn!)** keyframes (`Bezier 0.16 1 0.3 1`), plus `heads:"end"` for built-in arrows. Pass `previewAt: 0.6` or `previewTimes: [0.2, 0.6]` on `apply_ops` to verify motion in 1 call.
+- UNITS: Origin `(0,0)` center, `+x` right, `+y` up. `fill:"none"` = hollow. **`trim` = amount trimmed away (`0` = full, `1` = hidden, so draw-on is `1 -> 0`!).** For corner/edge-aligned text, set `anchor_x: -1` (left-pin) or `anchor_x: 1` (right-pin) so `x` aligns the text's edge rather than its center. `letter_spacing` is thousandths of an em (`-20` tight display, `80` wide metadata); `round` is `0..0.5`.
 ''';
 
 /// Generates a compact property catalog grouped by layer kind for `get_host_reference(topic:"props")`.
@@ -2227,8 +2227,8 @@ Put ALL numeric & string properties in ONE flat `props` object (no need to split
           "file": "rect",
           "props": {"name": "Border", "fill": "none", "stroke": "111111", "space": "2d", "scale_x": 5.14, "scale_y": 2.89, "stroke_width": 2},
           "keys": [
-            {"name": "trim", "at": 0.0, "value": 0.0, "ease": "Bezier 0.16 1 0.3 1"},
-            {"name": "trim", "at": 0.45, "value": 1.0}
+            {"name": "trim", "at": 0.0, "value": 1.0, "ease": "Bezier 0.16 1 0.3 1"},
+            {"name": "trim", "at": 0.45, "value": 0.0}
           ]
         },
         {

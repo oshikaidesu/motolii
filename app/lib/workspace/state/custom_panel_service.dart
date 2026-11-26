@@ -96,7 +96,7 @@ String customPanelCtxJson(
 }) {
   final m = ws.inside;
   final fps = WorkspaceController.fps;
-  final at = ws.frame / (fps > 0 ? fps : 60.0);
+  final at = m?.now ?? (ws.frame / (fps > 0 ? fps : 60.0));
   final selected = ws.many.isNotEmpty ? ws.many.toList() : [?ws.selected];
   final selSet = selected.toSet();
   final pt = m?.point ?? 1.0;
@@ -899,7 +899,9 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       if (groupId <= 0) return null;
       final label = o.sayMap['name'] ?? (o.name.isNotEmpty ? o.name : 'Group');
       created.add({'id': groupId, 'name': label, 'kind': 'group'});
-      applyInlineProps(groupId, o, includeRaise: false, newlyCreated: true);
+      // Attach parent BEFORE applying inline props: C++ doc_parent rewrites
+      // x/y/z/size relative to the new parent using cached values, which would
+      // wipe coordinates set before parenting inside the same transaction.
       if (parentId != null && parentId > 0) {
         track(
           m.later(
@@ -911,6 +913,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
           'set(layer:$groupId, parent=$parentId)',
         );
       }
+      applyInlineProps(groupId, o, includeRaise: false, newlyCreated: true);
       for (final existingId in o.layers) {
         if (existingId <= 0) continue;
         track(
@@ -954,12 +957,8 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     final label = o.sayMap['name'] ?? (o.name.isNotEmpty ? o.name : o.kind);
     created.add({'id': newId, 'name': label, 'kind': o.kind});
     if (hasExtra) {
-      applyInlineProps(
-        newId,
-        o,
-        includeRaise: o.children.isEmpty,
-        newlyCreated: true,
-      );
+      // Attach parent BEFORE applying inline props so doc_parent does not
+      // overwrite the child's x/y/z/size/keys inside the same undo group.
       if (parentId != null && parentId > 0) {
         track(
           m.later(
@@ -971,6 +970,12 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
           'set(layer:$newId, parent=$parentId)',
         );
       }
+      applyInlineProps(
+        newId,
+        o,
+        includeRaise: o.children.isEmpty,
+        newlyCreated: true,
+      );
       for (final child in o.children) {
         await createLayerOrGroup(child, parentId: newId);
       }
