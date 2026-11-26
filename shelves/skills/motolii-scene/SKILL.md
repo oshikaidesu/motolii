@@ -50,7 +50,7 @@ Prefer **animated native Motolii `shape` + `text` layers inside a `group`** over
 
 ## 5. Exact Compact `apply_ops` Pattern (Unified `props` + Single Atomic Undo Step)
 
-Put ALL numeric & string properties into one flat `props` object (no need to split `set` vs `say` — Motolii pre-flight validates in 0ms, auto-routes types, strips `#` on hex colors, maps `align: "left"|"center"|"right"` to `0|0.5|1`, defaults omitted `start` to `0.0`, resolves font names like `"DIN Condensed Bold"` or `"Bodoni 72"`, and assigns clean default names). Use `op: "update"` with `layer` + `props`/`keys` to tweak existing layers, and `previewTimes` (up to 3 timestamps) to verify motion in one shot.
+Put ALL numeric & string properties into one flat `props` object (no need to split `set` vs `say` — Motolii pre-flight validates in 0ms, auto-routes types, strips `#` on hex colors, maps `align: "left"|"center"|"right"` to `0|0.5|1`, defaults omitted `start` to `0.0`, resolves verified `.ttf`/`.otf` font names like `"DIN Condensed Bold"` or `"Bodoni 72 Smallcaps Book"`, and assigns clean default names). Use `op: "update"` with `layer` + `props`/`keys` to tweak existing layers, and `previewTimes` (up to 3 timestamps) to verify motion in one shot.
 
 ```json
 {
@@ -100,5 +100,5 @@ Put ALL numeric & string properties into one flat `props` object (no need to spl
 1. **`fill: "none"` for hollow shapes** — empty string `""` draws default beige (`#d9d2c3`).
 2. **`letter_spacing` is thousandths of an em** — use `-20` for tight monumental display type and `60–120` for wide-tracked uppercase metadata. `round` is `0..0.5` (fraction of shorter side).
 3. **Built-in arrow heads on `line`/`path`** — set `"heads": "end"` (or `"both"`), `"head_shape": "arrow"`, `"head_size": 3` right in `props`!
-4. **Stacking behind the hero** — pass `"raise": -10` on the backdrop `group` (moves the whole group + children behind the hero).
+4. **Stacking behind the hero** — pass `"place": "back"` on the backdrop `group` (automatically moves the whole group + children behind the hero while staying above any full-frame background wallpaper).
 5. **Inspect motion in 1 call** — pass `previewAt: 0.6` or `previewTimes: [0.25, 0.6]` on `apply_ops` so the returned PNGs show both mid-animation and settled frames (plus live `rect`s in `created`).
