@@ -23,16 +23,16 @@ description: >
 Pick ONE clear direction instead of mashing tropes together:
 
 1. **Editorial Cutout / Kinetic Poster** *(bold, high-energy, magazine / Vox / title card)*
-   - Oversized heavy condensed display type (`DIN Condensed Bold`, `Impact`, `Arial Black`) or dramatic high-contrast serif (`Bodoni 72`, `Didot` + `italic: 12`) cropped tightly or spanning behind the hero (`place: "back"`).
+   - Oversized heavy condensed display type (`DIN Condensed Bold`, `Impact`, `Arial Black`) or dramatic high-contrast serif (`NewYorkItalic`, `Bodoni 72 Smallcaps Book`, `Georgia Bold Italic`) cropped tightly or spanning behind the hero (`place: "back"`).
    - High-contrast full-bleed color bands, crisp pill/tag blocks, asymmetric negative space, single electric accent color (`ff3b1f`, `e8ff2a`, `1e3aff`, etc.) — **no enclosing black frame boxes**.
 2. **Minimal Cinema / Keynote** *(Apple launch film, luxury product, clean 3D showcase)*
-   - Extreme restraint: 1–2 short, surgical lines of crisp geometric type (`SFNS`, `Avenir Next`, `HelveticaNeue`), generous negative space, **one accent word** carrying the point, subtle `2.5d`/`3d` depth parallax.
+   - Extreme restraint: 1–2 short, surgical lines of crisp geometric type (`SFNS`, `SFCompact`, `NewYork`), generous negative space, **one accent word** carrying the point, subtle `2.5d`/`3d` depth parallax.
    - Zero borders, zero corner ticks, zero clutter — let the hero and light breathe.
 3. **Acid / Chromatic / Experimental Title** *(music visual, club, kinetic reel, Y2K/glitch)*
    - Use **blend modes** (`blend: "difference"`, `"screen"`, `"multiply"`, `"overlay"`) so oversized type and bold vector forms (`star`, `cog`, `ring`, `spiral`, `chamfer`) interact optically with the hero!
    - Layer built-in Motolii shaders (`list_shelves(kind: "effects")` — grain, chromatic aberration, halftone, glitch, bloom) so the image feels like analog print or film, not flat vector shapes.
 4. **Japanese Graphic / Vertical Editorial** *(東京グラフィック・ポスター・MV)*
-   - Pair vertical typography (`writing: "vertical"`, `Hiragino Sans`) along one edge with bold horizontal Latin display type or oversized numerals (`DIN Condensed Bold` / `Futura`) along the opposite axis.
+   - Pair vertical typography (`writing: "vertical"`, `Arial Unicode` or project CJK `.ttf`/`.otf`) along one edge with bold horizontal Latin display type or oversized numerals (`DIN Condensed Bold` / `Arial Black`) along the opposite axis.
    - Intentional asymmetry, crisp ink-on-paper or deep indigo/vermilion contrast, delicate `path` dividers (never heavy boxes).
 5. **Restrained Telemetry / Viewfinder** *(ONLY when user explicitly asks for HUD / UI / tech frame)*
    - Single crisp outer margin OR minimal L-corner brackets (`file: "path"`, `stroke_width: 1.5`), never double-nested rectangles.

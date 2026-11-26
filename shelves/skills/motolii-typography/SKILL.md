@@ -13,16 +13,16 @@ description: >
 
 Motolii resolves font family names directly to installed font files via `props.file` (e.g. `"file": "DIN Condensed Bold"`). Always use project `Fonts/` first if listed, otherwise pick a **deliberate contrasting pair** (max 2 families per scene):
 
-| Role | Verified expressive macOS font names (`props.file`) | Best for |
+| Role | Verified `.ttf`/`.otf` macOS font names (`props.file` — NEVER `.ttc`!) | Best for |
 |---|---|---|
-| Heavy Condensed Display | `"DIN Condensed Bold"`, `"Impact"`, `"Avenir Next Condensed"` | Monumental behind-hero titles, editorial posters, bold kinetic words |
-| Ultra-Bold Geometric | `"Arial Black"`, `"Futura"`, `"Phosphate"` | Graphic impact, acid/pop titles, color-block callouts |
-| High-Contrast Editorial Serif | `"Bodoni 72"`, `"Didot"`, `"BigCaslon"`, `"Georgia Bold Italic"` | Luxury, fashion, cinema titles, italic single-word accents |
-| Clean Neo-Grotesk / UI | `"HelveticaNeue"`, `"Avenir Next"`, `"SFNS"` | Apple/minimal cinema captions, clean subtitles |
-| Technical / Tabular Mono | `"SFNSMono"`, `"Andale Mono"` | Restraint metadata, timecodes, coordinates (only when justified) |
-| Japanese / CJK | `"Hiragino Sans"` | Crisp Japanese headlines & vertical `writing: "vertical"` layouts |
+| Heavy Condensed Display | `"DIN Condensed Bold"`, `"DIN Alternate Bold"`, `"Impact"`, `"Arial Narrow Bold"` | Monumental behind-hero titles, editorial posters, bold kinetic words |
+| Ultra-Bold Geometric | `"Arial Black"`, `"Arial Bold"`, `"Arial Rounded Bold"` | Graphic impact, acid/pop titles, color-block callouts |
+| High-Contrast Editorial Serif | `"NewYork"`, `"NewYorkItalic"`, `"Bodoni 72 Smallcaps Book"`, `"BigCaslon"`, `"Georgia Bold Italic"` | Luxury, fashion, cinema titles, italic single-word accents |
+| Clean Neo-Grotesk / UI | `"SFNS"`, `"SFNSItalic"`, `"SFCompact"` | Apple/minimal cinema captions, clean subtitles |
+| Technical / Tabular Mono | `"SFNSMono"`, `"Andale Mono"`, `"Monaco"` | Restraint metadata, timecodes, coordinates (only when justified) |
+| Japanese / CJK | `"Arial Unicode"` (or a project `.ttf`/`.otf` CJK font if listed) | Crisp Japanese headlines & vertical `writing: "vertical"` layouts |
 
-**Pairing rule:** Contrast two distinct voices (e.g., `DIN Condensed Bold` + `Bodoni 72` italic, or `Arial Black` + `SFNSMono`, or `Hiragino Sans` vertical + `Futura` horizontal). Two near-identical sans-serifs read as a mistake.
+**Pairing rule:** Contrast two distinct voices (e.g., `DIN Condensed Bold` + `NewYorkItalic`, or `Arial Black` + `SFNSMono`, or `Impact` + `Bodoni 72 Smallcaps Book`). Two near-identical sans-serifs read as a mistake. Never use `.ttc` files (Motolii loads `.ttf`/`.otf` only).
 
 ## 2. Scale, Tracking, Leading & Alignment (Exact Motolii Units)
 

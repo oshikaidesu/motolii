@@ -1241,7 +1241,8 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         );
     }
   }
-  if (ok) ws.reread();
+  // Always reread even on rollback so stale pre-rollback layer IDs never linger.
+  ws.reread();
   return (
     ok: ok,
     error: why,

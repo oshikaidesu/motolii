@@ -30,7 +30,8 @@ List<String> _listSystemFonts() {
               when home.isNotEmpty)
             '$home/Library/Fonts',
         ];
-  const exts = ['.ttf', '.otf', '.ttc'];
+  // Only single-face .ttf/.otf files: Motolii's text renderer rejects .ttc collections.
+  const exts = ['.ttf', '.otf'];
   final out = <String>[];
   for (final d in dirs) {
     final dir = Directory(d);
@@ -56,7 +57,11 @@ String resolveAgentFontFile(
   String? preferredFont,
 }) {
   final raw = (requested ?? '').trim();
-  if (raw.isNotEmpty && fileExistsOnDisk(raw)) return raw;
+  if (raw.isNotEmpty &&
+      !raw.toLowerCase().endsWith('.ttc') &&
+      fileExistsOnDisk(raw)) {
+    return raw;
+  }
 
   final projectFonts = listProjectFonts(documentFolder);
   if (raw.isNotEmpty) {
@@ -94,8 +99,8 @@ String resolveAgentFontFile(
       ? const ['C:/Windows/Fonts/arial.ttf', 'C:/Windows/Fonts/segoeui.ttf']
       : const [
           '/System/Library/Fonts/Supplemental/Arial Unicode.ttf',
-          '/System/Library/Fonts/Helvetica.ttc',
           '/System/Library/Fonts/SFNS.ttf',
+          '/System/Library/Fonts/Supplemental/Arial Bold.ttf',
         ];
   for (final d in defaults) {
     if (fileExistsOnDisk(d)) return d;
