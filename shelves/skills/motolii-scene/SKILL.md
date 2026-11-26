@@ -1,80 +1,102 @@
 ---
 name: motolii-scene
 description: >
-  Exact Motolii MCP command language (`apply_ops`, `get_scene`, `render_frame`), full-frame stage
-  coordinate system, and how to translate SVG, CSS, JS, and shader knowledge directly into live
-  Motolii layers. Read before editing any Motolii scene.
+  Fast, single-shot Motolii MCP command language (`apply_ops` with compact `group`/`add`),
+  animated native shapes (`trim`, `keys`, `each`), full-frame coordinates, and timeline grouping.
+  Read before editing any Motolii scene.
 ---
 
-# Motolii Scene & MCP Command Language
+# Motolii Scene & Fast MCP Workflow
 
-You are editing a **live Motolii motion-graphics stage** via MCP tools (`get_scene`, `apply_ops`, `render_frame`, `read_layer_cards`, `reload_file`). Never write standalone HTML pages, Tailwind, React, or PDFs — translate your visual and coding skills directly into Motolii primitives below.
+You are co-creating live motion graphics in **Motolii** via MCP (`apply_ops`, `get_scene`, `render_frame`, `read_layer_cards`, `reload_file`). Never output standalone HTML/CSS/PDF pages.
 
-## 1. Full Stage Frame & Coordinates (Read `comp` from `get_scene` first)
+## 1. Speed Rule: 1–2 Round-Trips Total
 
-- Origin `(0, 0)` is the **center** of the frame; `+x` is **RIGHT**, `+y` is **UP**.
-- Full visible frame bounds in stage units (on 16:9 1920×1080):
-  - `x`: `comp.left .. comp.right` (`≈ -2.858 .. +2.858`, `comp.stageWidth ≈ 5.716`)
-  - `y`: `comp.bottom .. comp.top` (`≈ -1.608 .. +1.608`, `comp.stageHeight ≈ 3.215`)
-  - 5% safe margin: `comp.safeLeft .. comp.safeRight`, `comp.safeBottom .. comp.safeTop`
-- Every existing layer in `get_scene` reports `rect: {left, right, bottom, top}` in stage units so you can measure open space around the hero precisely.
+- The user's message ALREADY contains **`stage.png`**, **full stage frame bounds**, **every layer's position & bounding box**, and **project `Fonts/` paths**.
+- **Do NOT waste turns** calling `get_scene`, `read_layer_cards`, `list_shelves`, or shell `ls` before your first edit unless you are genuinely missing information.
+- Build the entire graphic/motion addition in **ONE compact `apply_ops` call** using `op: "group"` with nested `children` and inline `say`/`set`/`keys`/`raise`.
+- **`apply_ops` automatically returns the rendered preview PNG** (`preview: true` by default) and `created` layer IDs — inspect that returned PNG directly instead of calling `render_frame` separately! Only do a 2nd polish pass if the preview shows an actual overlap or framing issue.
 
-## 2. Translating Web / Code Skills into Motolii Primitives
+## 2. Full Stage Frame & Coordinates
 
-| What you want to make | How to build it in Motolii |
+- Origin `(0, 0)` is the exact center; `+x` is RIGHT, `+y` is UP.
+- On 16:9 (1920×1080): full frame `x = -2.858 .. +2.858` (width `5.716`), `y = -1.608 .. +1.608` (height `3.215`); 5% safe margin `x = -2.572 .. +2.572`, `y = -1.447 .. +1.447`. Always check the exact numbers given in the prompt or `comp` from `get_scene`.
+
+## 3. Keep the Timeline Clean: Always Wrap Ornaments in Group Layers!
+
+Adding 5–15 frame lines, corner ticks, arrows, and micro-labels as top-level layers clogs the user's timeline.
+**Always organize related additions into 1–2 named groups** (e.g., `"Frame & HUD"`, `"Backdrop Type"`) using `op: "group"` with nested `children` (or `layers: [id1, id2]` to group existing layers). That way the timeline stays collapsible, tidy, and easy for the human to tweak together.
+
+## 4. Animated Native Primitives First (Better than Static SVG!)
+
+Prefer **animated native Motolii `shape` + `text` layers inside a `group`** over static SVG overlays so everything moves cleanly AND stays editable by the user in the timeline & Inspector:
+
+| Element | Best Motolii native build (animated + editable!) |
 |---|---|
-| Titles, micro-labels, captions, vertical/horizontal type | Native `text` layer (`add` `kind:"text"`). Prefer fonts from the project's `Fonts/` folder. |
-| Solid plates, inverted black bars, hollow frames, simple shapes | Native `shape` layer (`add` `kind:"shape"`, `file:"rect"` / `line` / `circle` / `star` / `polygon` / `ring` / `arc` / `arrow` / `path`). |
-| Dense vector ornaments (hairline grids, crosshairs `+`, corner brackets, barcodes, checker patterns, dotted matrices, arrows `↗ ↙`, concentric rings) | Write one crisp **`.svg`** with `viewBox="0 0 1920 1080"` into `$ownFolder/programs/fx/<id>/deco.svg`, then `add(kind:"image", file:"<path>.svg")` with `space:"2d"`, `x:0`, `y:0`, **`scale_x: comp.fullFrameImageScale`, `scale_y: comp.fullFrameImageScale`**. |
-| Per-letter / per-word kinetic text animation | Native `key` keyframes, a `.css` animation file (`fx`), or a `.js` expression (`say` `name:"script"`). |
-| Post-effects (halftone, CRT, glitch, bloom, blur, distortion) | Attach a `.fs` / `.wgsl` shader via `fx` (use `list_shelves` only when you actually want a shelf shader/preset). |
+| Frames, hairlines, dividers | `shape` (`rect` / `line`) with `fill: "none"`, `stroke`, `stroke_width` + **`trim` (`0 → 1`)** keyframe animation (`Bezier 0.16 1 0.3 1`) so borders draw themselves cleanly! |
+| Corner brackets, arrows (`↗`, `↙`), crosshairs (`+`) | `shape` (`path` with SVG path `d` in `say.path`, or `arrow`/`line`) with `fill: "none"`, `stroke`, `stroke_width` + `trim` draw-on or `scale_x`/`scale_y` pop. |
+| Titles, inverted black-bar tags, perimeter micro-labels | Native `text` (using project `Fonts/` first) + optional `shape` (`rect`) backing bar; animate with staggered `opacity` / `y` / `x` keyframes, `.css` text animation, or `split: "letters"`. |
+| Repeating decorative rows / ticks / staggered clusters | Put children inside one `group` (`null`) and stagger their `keys` by `0.04–0.08s` (or attach a group `each(i, n, t, k, at)` expression). |
+| Live generative HUD (ticking numbers, reactive wave) | One `.js` p5.js sketch via `add(kind:"image", file:"...js")` — moves every frame! |
+| Static `.svg` (`add(kind:"image")`) | Use only for intricate non-animated vector illustrations/barcodes; remember 16:9 full-frame SVG needs `scale_x = comp.fullFrameImageScale`, `scale_y = comp.fullFrameImageScale` (`≈ 3.215`). |
 
-## 3. Exact `apply_ops` Cookbook (Single Atomic Undo Step)
-
-Layer IDs: `0` = Stage, `-1` = most recently added layer in this `apply_ops` call, `>0` = existing layer ID from `get_scene`.
+## 5. Exact Compact `apply_ops` Cookbook (Single Atomic Undo Step)
 
 ```json
 {
   "ops": [
-    {"op": "add", "kind": "text", "file": ""},
-    {"op": "say", "layer": -1, "name": "name", "word": "Hero Title"},
-    {"op": "say", "layer": -1, "name": "text", "word": "THE SURFACE"},
-    {"op": "say", "layer": -1, "name": "file", "word": "/abs/path/to/Font.otf"},
-    {"op": "say", "layer": -1, "name": "fill", "word": "111111"},
-    {"op": "say", "layer": -1, "name": "space", "word": "2d"},
-    {"op": "say", "layer": -1, "name": "align", "word": "center"},
-    {"op": "set", "layer": -1, "name": "size", "value": 0.42},
-    {"op": "set", "layer": -1, "name": "x", "value": 0.0},
-    {"op": "set", "layer": -1, "name": "y", "value": -1.25},
-    {"op": "raise", "layer": -1, "value": -10}
+    {
+      "op": "group",
+      "name": "Frame & HUD",
+      "say": {"space": "2d"},
+      "children": [
+        {
+          "kind": "shape",
+          "file": "rect",
+          "say": {"name": "Outer Frame", "fill": "none", "stroke": "111111", "space": "2d"},
+          "set": {"x": 0, "y": 0, "scale_x": 5.14, "scale_y": 2.89, "stroke_width": 2},
+          "keys": [
+            {"name": "trim", "at": 0.0, "value": 0.0, "ease": "Bezier 0.16 1 0.3 1"},
+            {"name": "trim", "at": 0.5, "value": 1.0}
+          ]
+        },
+        {
+          "kind": "text",
+          "say": {"name": "Index 01", "text": "01/04 · INDEX", "fill": "111111", "space": "2d", "align": "left"},
+          "set": {"x": -2.42, "y": 1.38, "size": 0.11},
+          "keys": [
+            {"name": "opacity", "at": 0.12, "value": 0.0, "ease": "Bezier 0.16 1 0.3 1"},
+            {"name": "opacity", "at": 0.32, "value": 1.0}
+          ]
+        }
+      ]
+    },
+    {
+      "op": "group",
+      "name": "Backdrop Type",
+      "say": {"space": "2d"},
+      "raise": -10,
+      "children": [
+        {
+          "kind": "text",
+          "say": {"name": "Monumental Title", "text": "THE SURFACE", "fill": "111111", "space": "2d", "align": "center"},
+          "set": {"x": 0, "y": -1.18, "size": 0.55},
+          "keys": [
+            {"name": "y", "at": 0.0, "value": -1.65, "ease": "Bezier 0.16 1 0.3 1"},
+            {"name": "y", "at": 0.55, "value": -1.18}
+          ]
+        }
+      ]
+    }
   ],
-  "notice": "Added backdrop title"
+  "notice": "Added animated frame HUD and backdrop type groups"
 }
 ```
 
-### Hollow outline-only frame (critical)
-```json
-[
-  {"op": "add", "kind": "shape", "file": "rect"},
-  {"op": "say", "layer": -1, "name": "space", "word": "2d"},
-  {"op": "say", "layer": -1, "name": "fill", "word": "none"},
-  {"op": "say", "layer": -1, "name": "stroke", "word": "111111"},
-  {"op": "set", "layer": -1, "name": "stroke_width", "value": 2},
-  {"op": "set", "layer": -1, "name": "scale_x", "value": 5.14},
-  {"op": "set", "layer": -1, "name": "scale_y", "value": 2.89}
-]
-```
+## 6. Traps to Avoid (Never grep engine C++ source)
 
-### Keyframes, stacking, and cleanup
-- **Stack order:** `{"op":"raise","layer":id,"value":-10}` sends a layer behind the hero; positive brings it forward.
-- **Keyframes:** `{"op":"key","layer":id,"name":"y","at":0.0,"value":-1.8,"ease":"Bezier 0.2 0 0.2 1"}`
-- **Stage backdrop (`layer: 0`):** `say` `behind:"colour"`, `background:"f4f4f0"` (or `"0b1018 1e3a5f"` + `background_gradient:"linear"` + `set` `background_angle`).
-- **All verbs:** `add`, `set`, `say`, `raise`, `key`, `fx`, `pivot`, `explode` (`letters|strokes`), `outline`, `remove`, `select`, `time`, `play`, `undo`, `redo`, `create`, `psd`, `later`. Call `get_host_reference(topic:"ops")` if you need the full property list.
-
-## 4. Traps to Avoid (Never grep engine C++ source)
-
-1. **`fill: ""` is NOT transparent** — empty fill draws default beige (`#d9d2c3`). Always use `fill: "none"` for hollow shapes.
+1. **`fill: "none"` for hollow shapes** — empty string `""` draws default beige (`#d9d2c3`).
 2. **Colors have NO `#`** — 6-digit hex only (`111111`, `f4f4f0`, `ff2a2a`).
-3. **No `tall` property** — shape aspect uses `wide` (width/height) and overall size uses `scale_x` / `scale_y`.
-4. **Full-frame `.svg` / `image` scale** — an image defaults to height `1.0` stage unit (only ~31% of a 16:9 frame). Multiply by `comp.fullFrameImageScale` (`comp.stageHeight`, `≈ 3.215`) on both `scale_x` and `scale_y` so a `1920x1080` SVG aligns 1:1 with the full frame.
-5. **Do not `set` new `js_*` params in the same `apply_ops` batch as attaching the script/shader** — put initial values in the code defaults.
+3. **No `tall` property** — use `wide` (width/height ratio) and `scale_x` / `scale_y`.
+4. **Stacking behind the hero** — pass `"raise": -10` on the backdrop `group` (propagates cleanly to its children so the whole group sits behind the hero!).
+5. **Keyframes at `at: 0`** — if you animate `trim` or `opacity` from `0` at `t=0`, also check `previewAt` (e.g. `previewAt: 0.6`) on `apply_ops` so the returned PNG shows the settled hero frame instead of the blank `t=0` start!

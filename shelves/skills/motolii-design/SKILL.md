@@ -1,47 +1,38 @@
 ---
 name: motolii-design
 description: >
-  Graphic design, editorial/brutalist typography, hero-surrounding poster composition, color
-  discipline, and motion timing for 1920x1080 Motolii scenes. Pure visual craft with zero web/PDF
-  boilerplate.
+  Graphic design, editorial/brutalist typography, animated native shape framing, hero-surrounding
+  poster composition, color discipline, and motion timing for 1920x1080 Motolii scenes.
 ---
 
 # Motolii Graphic & Motion Design Craft
 
-*(Distilled from open graphic/motion craft principles: Anthropic `canvas-design` [Apache-2.0], Swiss/Industrial Brutalism [Apache-2.0 / MIT], and LottieFiles `motion-design` [MIT], adapted purely for Motolii's 1920×1080 stage.)*
+*(Distilled from open graphic/motion craft principles: Anthropic `canvas-design` [Apache-2.0], Swiss/Industrial Brutalism [Apache-2.0 / MIT], and LottieFiles `motion-design` [MIT], tailored purely for live, animated Motolii timelines.)*
 
-## 1. Co-Creation Composition: Human Places the Hero, Agent Dresses the Frame
+## 1. Co-Creation Composition: Human Places the Hero, Agent Brings the Frame to Life
 
-When the user has already placed a central hero (3D solid, glass object, shape, photo), treat it as sacred and design a **full-frame, 3-tier editorial architecture** across `comp.left..comp.right` and `comp.bottom..comp.top`:
+When the user has placed a central hero (3D solid, glass object, shape, photo), treat it as sacred and build a **full-frame, animated 3-tier editorial layout** organized cleanly into **1–2 group layers** across `comp.left..comp.right` and `comp.bottom..comp.top`:
 
-1. **Behind-Hero Monumental Type (`raise` negative so it sits behind the hero):**
-   - Oversized, ultra-tight uppercase display typography spanning the bottom edge or full width (`SEE / BEYOND / THE SURFACE`).
-   - Letting the hero overlap — or refract through 3D glass — the massive letters creates instant depth and editorial authority.
-2. **Perimeter Micro-Metadata (anchored near `safeTop`, `safeBottom`, `safeLeft`, `safeRight`):**
-   - Sparse uppercase index markers (`01/04`, `2026`, `REV 2.6`, `&!`, short keywords) aligned along strict horizontal/vertical grid tracks, never bunched around `(0,0)`.
-   - Punctuate corners or grid intersections with bold geometric directional arrows (`↗`, `↙`, `«`) or registration marks (`+`).
-3. **Mid-Field Callouts & Vector Density (in open pockets outside the hero's `rect`):**
-   - Combine 1–2 inverted high-contrast black-bar labels (black `rect` + white uppercase text), sharp 90° hollow boxed tags (`fill:"none"` + 1–2px `stroke`), staggered short phrases, or a single crisp full-frame `.svg` overlay carrying hairline grids, corner ticks, dotted matrices, checker accents, or barcodes.
+1. **Behind-Hero Monumental Type (`op: "group"`, `raise: -10`):**
+   - Oversized, tight-leading uppercase display typography spanning the bottom edge or full width *behind* the hero (`SEE / BEYOND / THE SURFACE`) so the hero overlaps — or refracts through 3D glass — the massive letters.
+   - Animate its arrival with a decisive rise or clip (`0.40–0.60s`, `Bezier 0.16 1 0.3 1`).
+2. **Animated Native Frame & Perimeter Metadata (`op: "group"`, `space: "2d"`):**
+   - Draw crisp outer/inner structural frames, hairline dividers, corner brackets, and geometric arrows (`↗`, `↙`) using **native `shape` layers (`rect` / `line` / `path`) with `fill: "none"` + `stroke` + `trim` (`0 → 1`)** so lines draw in smoothly and remain editable in the user's timeline.
+   - Anchor sparse uppercase index markers (`01/04`, `2026`, `REV 2.6`, `&!`, short keywords) near `safeTop`, `safeBottom`, `safeLeft`, `safeRight` along aligned grid tracks — never bunched near `(0, 0)`.
+3. **Mid-Field Callouts (in open pockets outside the hero's `rect`):**
+   - Add 1–2 inverted high-contrast black-bar labels (sharp black `rect` + white uppercase `text`), hollow 1–2px boxed tags, or staggered short phrases with subtle entrance keyframes (`0.04–0.08s` stagger).
 
 ## 2. Visual Craft Floor (No AI Slop)
 
-- **Commit to a tight palette (2–3 colors max):** Match the existing backdrop and hero. Example Light Swiss Print: off-white paper `#f4f4f0` + carbon ink `#111111` + one sharp accent (`#ff2a2a`, `#1b2fd8`, or `#b8ff00`). Example Dark Telemetry: matte charcoal `#0e0f12` + crisp off-white `#eaeaea` + one accent.
-- **Ban default AI clichés:** Never add unrequested pink/cyan blurry neon glow onto white text, never stack random soft gradients, and never leave unaligned floating text colliding with the hero's mid-tones.
-- **Extreme typographic scale contrast:** Giant monumental display text (tight tracking, compressed line-height) paired with tiny clinical uppercase metadata (wide tracking). Rarely use more than 2 font families; **always check and prefer the project's `Fonts/` folder first**.
-- **Sharp geometry & intentional negative space:** Favor crisp 90° corners and clean whitespace pockets; high density in micro-label clusters works *because* it contrasts with generous open breathing room elsewhere.
+- **Commit to a tight 2–3 color palette:** Match the existing backdrop and hero (e.g., Light Swiss Print: off-white `#f4f4f0` + carbon ink `#111111` + one sharp accent; Dark Telemetry: charcoal `#0e0f12` + off-white `#eaeaea` + one accent).
+- **Ban default AI clichés:** No unrequested blurry pink/cyan neon glow on white text, no random soft gradients, no tiny low-contrast text colliding with the hero's busy mid-tones.
+- **Extreme typographic scale contrast:** Monumental tight-tracked display type paired with tiny wide-tracked uppercase metadata. Use at most 2 font families and **prefer fonts already in the project's `Fonts/` folder**.
+- **Sharp geometry & breathing room:** Prefer crisp 90° corners, clean negative space, and deliberate alignment across the entire frame.
 
-## 3. Motion & Timing Discipline (When Animating)
+## 3. Motion & Timing Discipline
 
-- **Fast, decisive beats:** Micro-elements & labels `0.18–0.30s`; hero entrances & typography reveals `0.35–0.60s`; camera/mood transitions `0.70–1.10s`.
-- **Easing curves (`key` `ease`):**
-  - Snappy editorial entrance (decelerate): `Bezier 0.16 1 0.3 1` or `Bezier 0.22 1 0.36 1`
-  - Crisp exit (accelerate): `Bezier 0.4 0 1 1`
-  - Smooth symmetric shift: `Bezier 0.4 0 0.2 1`
-- **Choreography:** Lead with the hero or backdrop title, then stagger perimeter metadata and graphic ticks by `0.04–0.08s` (`2–5` frames at 60fps) so the frame locks together like a precision instrument. Never animate every element linearly at the same timestamp.
-
-## 4. Visual Verification Loop
-
-After applying ops, call **`render_frame`** and inspect the actual PNG like an art director:
-- Does the composition use the **entire frame** (`left..right`, `top..bottom`) cleanly without dead clipping or cramped centering?
-- Is every small label legible with strong contrast and clear separation from the hero silhouette?
-- If anything looks off, refine in one focused `apply_ops` pass and verify once more.
+- **Always animate structural ornaments cleanly** (at current playhead or starting at `0.0s`) unless the user explicitly asks for a static frame:
+  - Hairlines / frames (`trim: 0 → 1`): `0.35–0.55s`, `Bezier 0.16 1 0.3 1`
+  - Micro-labels / inverted badges (`opacity` / slight `y` slide): `0.18–0.30s`, staggered `0.04–0.08s` apart
+  - Hero / monumental backdrop type: `0.40–0.65s`, `Bezier 0.16 1 0.3 1`
+- Pass `previewAt` on `apply_ops` (after the entrance settles, e.g. `0.6s`) so you immediately see the finished, landed composition in the returned PNG!

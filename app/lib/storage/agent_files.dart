@@ -84,6 +84,22 @@ List<Map<String, Object?>> readCustomAgentsFile(String ownFolder) {
   }
 }
 
+/// Lists font files (`.ttf`, `.otf`, `.ttc`, `.woff2`) in `<documentFolder>/Fonts/`.
+List<String> listProjectFonts(String? documentFolder) {
+  if (documentFolder == null || documentFolder.isEmpty) return const [];
+  final dir = Directory('$documentFolder/Fonts');
+  if (!dir.existsSync()) return const [];
+  const exts = ['.ttf', '.otf', '.ttc', '.woff2'];
+  final found = <String>[];
+  for (final e in dir.listSync(recursive: true)) {
+    if (e is! File) continue;
+    final lower = e.path.toLowerCase();
+    if (exts.any(lower.endsWith)) found.add(e.path);
+  }
+  found.sort();
+  return found;
+}
+
 /// Copies bundled skills from `<shelvesDir>/skills/` into the standard
 /// discovery directories inside [ownDir] (`.agents/skills`, `.claude/skills`,
 /// `.cursor/skills`) so any ACP agent sees them automatically. Previously

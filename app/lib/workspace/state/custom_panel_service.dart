@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
+import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/card_actions.dart' show CardCustomUi;
 import 'package:motolii/storage/panel_presets_file.dart';
@@ -613,4 +614,380 @@ void applyCustomPanelOps(
         );
     }
   }
+}
+
+/// Result of [applyPanelOpsAsync]: atomic undo outcome plus newly created layer IDs.
+typedef PanelOpsBatchResult = ({
+  bool ok,
+  String error,
+  List<Map<String, Object?>> created,
+});
+
+/// Applies rich [PanelOp] batches (including compact `add` with inline
+/// `say`/`set`/`keys`/`fx`/`raise` and nested `group` with `children`)
+/// atomically inside a single engine undo step.
+Future<PanelOpsBatchResult> applyPanelOpsAsync(
+  WorkspaceController ws,
+  List<PanelOp> ops,
+) async {
+  final m = ws.inside;
+  if (m == null || ops.isEmpty) {
+    return (ok: true, error: '', created: const <Map<String, Object?>>[]);
+  }
+  var grouped = false;
+  int? lastTicket;
+  final created = <Map<String, Object?>>[];
+
+  Future<(int, String)> awaitTicket(int ticket) => m
+      .answered(ticket)
+      .timeout(const Duration(seconds: 5), onTimeout: () => (1, ''));
+
+  void ensureGroup() {
+    if (!grouped) {
+      m.later('together', number: 1);
+      grouped = true;
+    }
+  }
+
+  Future<(bool, String)> closeGroup() async {
+    if (!grouped) return (true, '');
+    grouped = false;
+    final t = m.later('together', number: 0);
+    lastTicket = t;
+    final (code, why) = await awaitTicket(t);
+    return (code != 0, why);
+  }
+
+  void applyInlineProps(int layer, PanelOp o, {double? inheritedRaise}) {
+    if (o.name.isNotEmpty && !o.sayMap.containsKey('name')) {
+      lastTicket = m.later('say', layer: layer, name: 'name', word: o.name);
+    }
+    for (final e in o.sayMap.entries) {
+      lastTicket = m.later(
+        'say',
+        layer: layer,
+        name: e.key,
+        word: normalizePanelColorWord(e.key, e.value),
+      );
+    }
+    for (final e in o.setMap.entries) {
+      lastTicket = m.later('set', layer: layer, name: e.key, number: e.value);
+    }
+    for (final k in o.keys) {
+      lastTicket = m.later(
+        'key',
+        layer: layer,
+        name: k.name,
+        word: '${k.at}',
+        number: k.value,
+      );
+      if (k.ease.isNotEmpty) {
+        lastTicket = m.later(
+          'easing',
+          layer: layer,
+          name: k.name,
+          number: k.at,
+          word: k.ease,
+        );
+      }
+    }
+    if (o.fxFiles.isNotEmpty) {
+      final cur = layer > 0 ? m.word(layer, 'fx') : '';
+      final joined = o.fxFiles.join(' ');
+      final next = cur.isEmpty ? joined : '$cur $joined';
+      lastTicket = m.later('say', layer: layer, name: 'fx', word: next);
+    }
+    final raise = o.raiseBy ?? inheritedRaise;
+    if (raise != null && raise != 0) {
+      lastTicket = m.later('raise', layer: layer, number: raise);
+    }
+  }
+
+  Future<int?> createLayerOrGroup(
+    PanelOp o, {
+    int? parentId,
+    double? inheritedRaise,
+  }) async {
+    ensureGroup();
+    if (o.op == 'group') {
+      final gt = m.later('add', name: 'shape', word: 'null');
+      lastTicket = gt;
+      final (groupId, _) = await awaitTicket(gt);
+      if (groupId <= 0) return null;
+      final label = o.sayMap['name'] ?? (o.name.isNotEmpty ? o.name : 'Group');
+      created.add({'id': groupId, 'name': label, 'kind': 'group'});
+      applyInlineProps(groupId, o, inheritedRaise: inheritedRaise);
+      if (parentId != null && parentId > 0) {
+        lastTicket = m.later(
+          'set',
+          layer: groupId,
+          name: 'parent',
+          number: parentId.toDouble(),
+        );
+      }
+      final childRaise = o.raiseBy ?? inheritedRaise;
+      for (final existingId in o.layers) {
+        if (existingId <= 0) continue;
+        lastTicket = m.later(
+          'set',
+          layer: existingId,
+          name: 'parent',
+          number: groupId.toDouble(),
+        );
+      }
+      for (final child in o.children) {
+        await createLayerOrGroup(
+          child,
+          parentId: groupId,
+          inheritedRaise: childRaise,
+        );
+      }
+      return groupId;
+    }
+
+    if (o.kind.isEmpty && o.file.isEmpty) return null;
+    final t = m.later('add', name: o.kind, word: o.file);
+    lastTicket = t;
+    final hasExtra =
+        parentId != null ||
+        o.name.isNotEmpty ||
+        o.sayMap.isNotEmpty ||
+        o.setMap.isNotEmpty ||
+        o.keys.isNotEmpty ||
+        o.fxFiles.isNotEmpty ||
+        o.raiseBy != null ||
+        inheritedRaise != null ||
+        o.children.isNotEmpty;
+    final (newId, _) = await awaitTicket(t);
+    if (newId <= 0) return null;
+    final label = o.sayMap['name'] ?? (o.name.isNotEmpty ? o.name : o.kind);
+    created.add({'id': newId, 'name': label, 'kind': o.kind});
+    if (hasExtra) {
+      applyInlineProps(newId, o, inheritedRaise: inheritedRaise);
+      if (parentId != null && parentId > 0) {
+        lastTicket = m.later(
+          'set',
+          layer: newId,
+          name: 'parent',
+          number: parentId.toDouble(),
+        );
+      }
+      final childRaise = o.raiseBy ?? inheritedRaise;
+      for (final child in o.children) {
+        await createLayerOrGroup(
+          child,
+          parentId: newId,
+          inheritedRaise: childRaise,
+        );
+      }
+    }
+    return newId;
+  }
+
+  var ok = true;
+  var why = '';
+  try {
+    for (final o in ops) {
+      final isStandaloneUndo =
+          o.op == 'undo' ||
+          o.op == 'redo' ||
+          (o.op == 'later' && (o.name == 'undo' || o.name == 'redo'));
+      if (isStandaloneUndo) {
+        final (closedOk, closedWhy) = await closeGroup();
+        if (!closedOk) {
+          ok = false;
+          why = closedWhy;
+          break;
+        }
+        final t = m.later(o.op == 'later' ? o.name : o.op);
+        lastTicket = t;
+        final (code, err) = await awaitTicket(t);
+        if (code == 0) {
+          ok = false;
+          why = err;
+          break;
+        }
+        continue;
+      }
+      switch (o.op) {
+        case 'group':
+        case 'add':
+          await createLayerOrGroup(o);
+        case 'set':
+          if (o.name.isNotEmpty && (o.value != null || o.word.isNotEmpty)) {
+            ensureGroup();
+            if (o.value == null && o.word.isNotEmpty) {
+              lastTicket = m.later(
+                'say',
+                layer: o.layer,
+                name: o.name,
+                word: normalizePanelColorWord(o.name, o.word),
+              );
+            } else {
+              lastTicket = m.later(
+                'set',
+                layer: o.layer,
+                name: o.name,
+                number: o.value ?? 0,
+                word: normalizePanelColorWord(o.name, o.word),
+              );
+            }
+          } else if (o.setMap.isNotEmpty || o.sayMap.isNotEmpty) {
+            ensureGroup();
+            applyInlineProps(o.layer, o);
+          }
+        case 'say':
+          if (o.name.isNotEmpty) {
+            ensureGroup();
+            lastTicket = m.later(
+              'say',
+              layer: o.layer,
+              name: o.name,
+              word: normalizePanelColorWord(o.name, o.word),
+            );
+          } else if (o.sayMap.isNotEmpty) {
+            ensureGroup();
+            applyInlineProps(o.layer, o);
+          }
+        case 'raise':
+          if (o.layer != 0) {
+            ensureGroup();
+            lastTicket = m.later('raise', layer: o.layer, number: o.value ?? 0);
+          }
+        case 'key':
+          if (o.name.isNotEmpty && o.at != null && o.value != null) {
+            ensureGroup();
+            lastTicket = m.later(
+              'key',
+              layer: o.layer,
+              name: o.name,
+              word: '${o.at!}',
+              number: o.value!,
+            );
+            if (o.ease.isNotEmpty) {
+              lastTicket = m.later(
+                'easing',
+                layer: o.layer,
+                name: o.name,
+                number: o.at!,
+                word: o.ease,
+              );
+            }
+          }
+        case 'create':
+          final recipe = o.word.isNotEmpty ? o.word : o.name;
+          if (recipe.isNotEmpty) {
+            ensureGroup();
+            lastTicket = m.later('create', word: recipe);
+          }
+        case 'psd':
+          if (o.file.isNotEmpty) {
+            ensureGroup();
+            lastTicket = m.later('psd', word: o.file);
+          }
+        case 'pivot':
+          if (o.layer != 0) {
+            ensureGroup();
+            lastTicket = m.later(
+              'pivot',
+              layer: o.layer,
+              word: '${o.x ?? 0.0} ${o.y ?? 0.0}',
+            );
+          }
+        case 'explode':
+          if (o.layer > 0) {
+            ensureGroup();
+            lastTicket = m.later(
+              'text_explode',
+              layer: o.layer,
+              word: o.mode.isEmpty ? 'letters' : o.mode,
+            );
+          }
+        case 'outline':
+          if (o.layer > 0) {
+            ensureGroup();
+            lastTicket = m.later('outline', layer: o.layer);
+          }
+        case 'remove':
+          if (o.layer > 0) {
+            ensureGroup();
+            lastTicket = m.later('remove', layer: o.layer);
+          }
+        case 'fx':
+          final files = o.fxFiles.isNotEmpty
+              ? o.fxFiles
+              : [if (o.file.isNotEmpty) o.file];
+          if (files.isNotEmpty) {
+            ensureGroup();
+            final cur = o.layer >= 0 ? m.word(o.layer, 'fx') : '';
+            final joined = files.join(' ');
+            final next = cur.isEmpty ? joined : '$cur $joined';
+            lastTicket = m.later('say', layer: o.layer, name: 'fx', word: next);
+          }
+        case 'later':
+          if (o.name.isNotEmpty) {
+            ensureGroup();
+            lastTicket = m.later(
+              o.name,
+              layer: o.layer,
+              name: o.mode,
+              word: o.word.isNotEmpty ? o.word : o.file,
+              number: o.value ?? o.at ?? 0,
+            );
+          }
+      }
+    }
+    if (ok && grouped) {
+      final (closedOk, closedWhy) = await closeGroup();
+      ok = closedOk;
+      why = closedWhy;
+    } else if (ok && lastTicket != null) {
+      final (code, err) = await awaitTicket(lastTicket!);
+      ok = code != 0;
+      why = err;
+    }
+  } catch (e) {
+    if (grouped) {
+      grouped = false;
+      m.later('together', number: -1);
+    }
+    return (ok: false, error: '$e', created: const <Map<String, Object?>>[]);
+  }
+  for (final o in ops) {
+    switch (o.op) {
+      case 'select':
+        final ids = o.layers.toSet();
+        if (ids.isEmpty) {
+          ws.select(null);
+        } else if (ids.length == 1) {
+          ws.select(ids.first);
+        } else {
+          ws.select(ids.last);
+          ws.pickMany(ids, lead: ids.last);
+        }
+      case 'time' when o.at != null:
+        ws.frame = (o.at! * WorkspaceController.fps).round();
+      case 'play':
+        ws.playing = (o.value ?? 1) > 0.5;
+      case 'reload_shelves':
+        clearShelfMetaCache();
+        clearCustomCardUiCache();
+        m.forgetFolders();
+        ws.reread();
+      case 'open_panel':
+        openVismPanelInDock(
+          ws,
+          path: o.file.isNotEmpty ? o.file : null,
+          name: o.name.isNotEmpty
+              ? o.name
+              : (o.word.isNotEmpty ? o.word : null),
+        );
+    }
+  }
+  if (ok) ws.reread();
+  return (
+    ok: ok,
+    error: why,
+    created: ok ? created : const <Map<String, Object?>>[],
+  );
 }

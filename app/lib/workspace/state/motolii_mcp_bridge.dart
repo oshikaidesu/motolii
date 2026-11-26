@@ -21,12 +21,11 @@ import 'package:motolii/workspace/shelf/effect_code.dart' show EffectCode;
 import 'package:motolii/workspace/state/agent_context.dart' show cardValueLines;
 import 'package:motolii/workspace/state/custom_panel_service.dart'
     show
-        applyCustomPanelOps,
+        applyPanelOpsAsync,
         clearCustomCardUiCache,
         customPanelCtxJson,
         customPanelListRaw,
-        openVismPanelInDock,
-        panelDocOpOf;
+        openVismPanelInDock;
 import 'package:motolii/workspace/state/document/expression_engine.dart'
     show readCodeFile;
 import 'package:motolii/workspace/state/engine_access.dart'
@@ -103,22 +102,13 @@ class MotoliiMcpBridge {
     {
       'name': 'apply_ops',
       'description':
-          'Apply one or more Motolii document/workspace operations atomically in a single undo step (if any op fails, the whole group rolls back). '
-          'Layer 0 = stage settings (bpm, frame_rate, layer_length, behind, background, background_gradient, background_angle, script); layer -1 = most recently added layer in this batch.\n'
-          'Op syntax:\n'
-          '- add:   {"op":"add","kind":"text"|"shape"|"image"|"solid"|"camera"|"light"|"environment","file":"rect|circle|star|line|null|...|/abs/path.svg|.ttf|.png"}\n'
-          '- set:   {"op":"set","layer":id,"name":"x|y|z|scale_x|scale_y|rotate|opacity|size|wide|stroke_width|letter_spacing|line_spacing|start|duration|...","value":1.5}\n'
-          '- say:   {"op":"say","layer":id,"name":"name|text|fill|stroke|space|align|file|script|blend|...","word":"..."}\n'
-          '  (string `value` is also accepted on say/set; hex colors have NO `#`, e.g. "111111"; hollow outline-only shape uses fill:"none" + stroke + stroke_width)\n'
-          '- raise: {"op":"raise","layer":id,"value":-10}  (+N brings forward/higher in timeline, -N sends backward/behind hero)\n'
-          '- key:   {"op":"key","layer":id,"name":"x","at":0.5,"value":1.2,"ease":"Bezier 0.2 0 0.2 1"}\n'
-          '- fx:    {"op":"fx","layer":id,"file":"/abs/path/to/effect.fs|.wgsl|.js"}\n'
-          '- pivot: {"op":"pivot","layer":id,"x":0,"y":0}  (-1..1, +y up)\n'
-          '- explode: {"op":"explode","layer":id,"mode":"letters"|"strokes"}\n'
-          '- outline / remove: {"op":"remove","layer":id}\n'
-          '- select: {"op":"select","layers":[1,2]} | time: {"op":"time","at":1.0} | play: {"op":"play","value":1}\n'
-          '- undo / redo / reload_shelves / open_panel / create / psd / later.\n'
-          'Call get_host_reference(topic:"ops") for the full command & property reference.',
+          'Apply one or more Motolii operations atomically in a single undo step AND return the updated preview PNG immediately (no separate render_frame call needed unless preview=false). '
+          'Prefer compact one-object `group` (with nested `children`) and compact `add` (with inline `say`, `set`, `keys`, `fx`, `raise`) to build entire animated graphic groups in a single fast call and keep the timeline clean!\n'
+          'Compact examples:\n'
+          '- group: {"op":"group","name":"Frame HUD","say":{"space":"2d"},"raise":-10,"children":[{"kind":"shape","file":"rect","say":{"name":"Border","fill":"none","stroke":"111111","space":"2d"},"set":{"scale_x":5.2,"scale_y":2.9,"stroke_width":2},"keys":[{"name":"trim","at":0,"value":0,"ease":"Bezier 0.16 1 0.3 1"},{"name":"trim","at":0.45,"value":1}]},{"kind":"text","say":{"name":"Label","text":"01/04","fill":"111111","space":"2d"},"set":{"x":-2.4,"y":1.38,"size":0.12}}]}\n'
+          '- group existing layers: {"op":"group","name":"My Group","layers":[3,4,5]}\n'
+          '- flat ops also work: add, set, say, raise (+N forward / -N behind hero), key, fx, pivot, explode, outline, remove, select, time, play, undo, redo, create, psd, later. '
+          'Layer 0 = stage, layer -1 = last added. Hex colors have NO `#`; hollow shape uses fill:"none" + stroke + stroke_width.',
       'inputSchema': {
         'type': 'object',
         'required': ['ops'],
@@ -132,6 +122,7 @@ class MotoliiMcpBridge {
                 'op': {
                   'type': 'string',
                   'enum': [
+                    'group',
                     'add',
                     'set',
                     'say',
@@ -160,14 +151,14 @@ class MotoliiMcpBridge {
                 },
                 'name': {
                   'type': 'string',
-                  'description': 'Property name (for set/say/key), recipe name (create), panel name (open_panel), or engine verb (later).',
+                  'description': 'Group/layer name (for group/add), property name (for set/say/key), recipe name (create), or engine verb (later).',
                 },
                 'value': {
                   'description': 'Numeric value (for set/key/raise/play). String values are also accepted for say/set.',
                 },
                 'word': {
                   'type': 'string',
-                  'description': 'String value for say (text, fill hex without #, fill="none", stroke, space="2d"|"2.5d", align="left"|"center"|"right", file/font path, name, etc.).',
+                  'description': 'String value for say (text, fill hex without #, fill="none", stroke, space="2d"|"2.5d", align, file/font path, name).',
                 },
                 'kind': {
                   'type': 'string',
@@ -175,7 +166,32 @@ class MotoliiMcpBridge {
                 },
                 'file': {
                   'type': 'string',
-                  'description': 'Shape subtype (rect, circle, star, line, null, ring, arc, arrow, squircle, cog, path, spiral, chamfer), solid subtype (cube, ball, ring, gem, sketch), light subtype (sun, point, spot), or absolute file path (.svg, .png, .ttf, .fs, .wgsl, .js).',
+                  'description': 'Shape subtype (rect, circle, star, line, null, ring, arc, arrow, squircle, cog, path, spiral, chamfer), solid subtype (cube, ball, ring, gem, sketch), light subtype (sun, point, spot), or absolute file path.',
+                },
+                'set': {
+                  'type': 'object',
+                  'description': 'Inline numeric properties map for compact add/group (e.g. {"x":0,"y":-1.2,"scale_x":5.2,"stroke_width":2,"size":0.3}).',
+                },
+                'say': {
+                  'type': 'object',
+                  'description': 'Inline string properties map for compact add/group (e.g. {"name":"Border","fill":"none","stroke":"111111","space":"2d","text":"HELLO","file":"/path/Font.otf"}).',
+                },
+                'keys': {
+                  'type': 'array',
+                  'description': 'Inline keyframes for compact add/group: [{"name":"trim","at":0,"value":0,"ease":"Bezier 0.16 1 0.3 1"},{"name":"trim","at":0.45,"value":1}].',
+                  'items': {'type': 'object'},
+                },
+                'fx': {
+                  'description': 'Shader/expression file path (string or array of strings) attached to this layer.',
+                },
+                'raise': {
+                  'type': 'number',
+                  'description': 'Stacking offset for compact add/group (+N forward, -N behind hero).',
+                },
+                'children': {
+                  'type': 'array',
+                  'description': 'Child layer specs nested inside a `group` (each defaults to op:"add", automatically parented to the group).',
+                  'items': {'type': 'object'},
                 },
                 'at': {
                   'type': 'number',
@@ -184,7 +200,7 @@ class MotoliiMcpBridge {
                 'ease': {
                   'type': 'string',
                   'description':
-                      'Optional easing for key (e.g. "Bezier 0.2 0 0.2 1").',
+                      'Optional easing for key (e.g. "Bezier 0.16 1 0.3 1").',
                 },
                 'x': {'type': 'number'},
                 'y': {'type': 'number'},
@@ -197,6 +213,14 @@ class MotoliiMcpBridge {
             },
           },
           'notice': {'type': 'string'},
+          'preview': {
+            'type': 'boolean',
+            'description': 'Defaults to true: automatically renders and returns the updated stage PNG so you skip an extra render_frame round-trip.',
+          },
+          'previewAt': {
+            'type': 'number',
+            'description': 'Optional timestamp in seconds for the returned preview PNG (e.g. 0.6 to inspect after entrance keyframes settle).',
+          },
         },
       },
     },
@@ -412,35 +436,56 @@ class MotoliiMcpBridge {
         if (parsed.isEmpty) {
           return _text('No valid ops found in array.', isError: true);
         }
-        final completer = Completer<(bool, String)>();
-        applyCustomPanelOps(
-          ws,
-          [for (final o in parsed) panelDocOpOf(o)],
-          onDone: (done, why) {
-            if (!completer.isCompleted) completer.complete((done, why));
-          },
-        );
-        final (ok, why) = await completer.future.timeout(
-          const Duration(seconds: 5),
-          onTimeout: () => (true, ''),
-        );
+        final res = await applyPanelOpsAsync(ws, parsed);
+        final ok = res.ok;
+        final why = res.error;
         final notice = args['notice']?.toString() ?? '';
         if (ok && notice.isNotEmpty) ws.notice = notice;
-        if (ok) await Future<void>.delayed(const Duration(milliseconds: 60));
-        return _text(
-          jsonEncode({
-            'ok': ok,
-            if (!ok)
-              'error': why.trim().isEmpty
-                  ? 'Operation refused by engine (undo group rolled back).'
-                  : why.trim(),
-            'applied': ok ? parsed.length : 0,
-            'layerCount': ws.layers.length,
-            'selected': ws.many.isNotEmpty ? ws.many.toList() : [?ws.selected],
-            'frame': ws.frame,
-          }),
-          isError: !ok,
-        );
+        final wantPreview = ok && args['preview'] != false;
+        ({String data, String mimeType})? previewImg;
+        if (wantPreview) {
+          if (args['previewAt'] case final num sec) {
+            final fps = WorkspaceController.fps > 0
+                ? WorkspaceController.fps
+                : 60;
+            ws.frame = (sec.toDouble() * fps).round();
+            m.at(sec.toDouble());
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 90));
+          final dir = '${ownFolder()}/programs/fx/_mcp';
+          makeFolder(dir);
+          final out =
+              '$dir/apply_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.png';
+          if (m.still(out)) {
+            previewImg = readBase64Image(out);
+          }
+        } else if (ok) {
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+        }
+        final payload = jsonEncode({
+          'ok': ok,
+          if (!ok)
+            'error': why.trim().isEmpty
+                ? 'Operation refused by engine (undo group rolled back).'
+                : why.trim(),
+          'applied': ok ? parsed.length : 0,
+          if (res.created.isNotEmpty) 'created': res.created,
+          'layerCount': ws.layers.length,
+          'selected': ws.many.isNotEmpty ? ws.many.toList() : [?ws.selected],
+          'frame': ws.frame,
+        });
+        return {
+          if (!ok) 'isError': true,
+          'content': [
+            {'type': 'text', 'text': payload},
+            if (previewImg != null)
+              {
+                'type': 'image',
+                'data': previewImg.data,
+                'mimeType': previewImg.mimeType,
+              },
+          ],
+        };
 
       case 'read_layer_cards':
         final id = (args['layer'] is num)

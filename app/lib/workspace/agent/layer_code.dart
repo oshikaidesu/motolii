@@ -5,7 +5,8 @@ import 'package:acpd/acpd.dart'
     show ContentBlock, ImageContent, ResourceLink, TextContentBlock;
 
 import 'package:motolii/inspector/card_declaration.dart';
-import 'package:motolii/storage/agent_files.dart' show readBase64Image;
+import 'package:motolii/storage/agent_files.dart'
+    show listProjectFonts, readBase64Image;
 import 'package:motolii/workspace/inspector_feed/cards.dart';
 import 'package:motolii/workspace/shelf/effect_code.dart';
 import 'package:motolii/workspace/state/agent_context.dart';
@@ -125,7 +126,7 @@ String buildMotoliiGuide({
   return [
     'Motolii folders: user own folder = $ownPath, built-in shelves = $shelvesPath '
         '(custom Vism panels: $ownPath/panels/<Name>.js; sidecar custom Inspector cards: <effect>.ui.js beside the effect).',
-    if (hasMcp) 'Live Motolii MCP server "motolii" is connected: prefer get_scene, render_frame(at), apply_ops, read_layer_cards, list_shelves, reload_file, open_panel, export_media, get_host_reference for iterative inspect-edit-verify workflows.',
+    if (hasMcp) 'Live Motolii MCP server "motolii" is connected: act FAST — full frame bounds, layer boxes, project fonts, and stage.png are ALREADY provided above, so skip redundant get_scene/ls calls and execute ONE compact `apply_ops` batch (using `op:"group"` with nested `children` + inline `say`/`set`/`keys`/`raise`). `apply_ops` returns the updated preview PNG directly!',
     'Motolii exact engine rules (follow strictly — any refused op rolls back the whole undo group):',
     '- Coordinates: stage origin (0,0) is center, +y is UP, +x is RIGHT. `anchor_x`/`anchor_y` are -1..1 (+y UP). Use `pivot` to move a joint without shifting visible position.',
     '- `add` kinds & files: shape = rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer (NO "ellipse" — use circle + scale_x/scale_y); solid = ring|gem|cube|ball|sketch or .glb/.gltf; image = .png/.jpg/.webp/.svg; text = "" or .ttf/.otf; video/sound = media path; camera; light = sun|point|spot; environment.',
@@ -223,6 +224,9 @@ Future<List<ContentBlock>> ownedFor(
           'Scene is currently empty (0 layers).',
         if (ws.document != null)
           'Open project: ${ws.document} (folder: ${ws.documentFolder ?? ''}).',
+        if (listProjectFonts(ws.documentFolder) case final fonts
+            when fonts.isNotEmpty)
+          'Project fonts (use directly via say file): ${fonts.join(', ')}.',
         if (snap.sceneJson != null) 'Full scene JSON: ${snap.sceneJson}.',
         if (snap.stagePng != null) 'Current stage preview: ${snap.stagePng}.',
         buildMotoliiGuide(

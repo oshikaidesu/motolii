@@ -464,7 +464,36 @@ class PanelNode {
   }
 }
 
-/// One document mutation returned by a custom tab's `onAction(action, ctx)`.
+/// One keyframe entry inside a compact `add` / `group` [PanelOp].
+class PanelKeySpec {
+  const PanelKeySpec({
+    required this.name,
+    required this.at,
+    required this.value,
+    this.ease = '',
+  });
+
+  final String name;
+  final double at;
+  final double value;
+  final String ease;
+
+  static PanelKeySpec? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final name = raw['name']?.toString() ?? '';
+    final at = raw['at'];
+    final value = raw['value'];
+    if (name.isEmpty || at is! num || value is! num) return null;
+    return PanelKeySpec(
+      name: name,
+      at: at.toDouble(),
+      value: value.toDouble(),
+      ease: raw['ease']?.toString() ?? '',
+    );
+  }
+}
+
+/// One document mutation returned by a custom tab's `onAction(action, ctx)` or MCP `apply_ops`.
 class PanelOp {
   const PanelOp({
     required this.op,
@@ -480,6 +509,12 @@ class PanelOp {
     this.x,
     this.y,
     this.layers = const [],
+    this.setMap = const {},
+    this.sayMap = const {},
+    this.fxFiles = const [],
+    this.keys = const [],
+    this.raiseBy,
+    this.children = const [],
   });
 
   final String op;
@@ -495,13 +530,56 @@ class PanelOp {
   final double? x;
   final double? y;
   final List<int> layers;
+  final Map<String, double> setMap;
+  final Map<String, String> sayMap;
+  final List<String> fxFiles;
+  final List<PanelKeySpec> keys;
+  final double? raiseBy;
+  final List<PanelOp> children;
 
-  static PanelOp? fromJson(Object? raw) {
+  static PanelOp? fromJson(Object? raw, {String defaultOp = ''}) {
     if (raw is! Map) return null;
-    final op = raw['op']?.toString() ?? '';
+    final rawOp = raw['op']?.toString() ?? '';
+    final op = rawOp.isNotEmpty ? rawOp : defaultOp;
     if (op.isEmpty) return null;
     final rawWord = raw['word'];
     final rawVal = raw['value'];
+    final setMap = <String, double>{};
+    final sayMap = <String, String>{};
+    if (raw['set'] is Map) {
+      for (final e in (raw['set'] as Map).entries) {
+        final k = e.key.toString();
+        if (e.value is num) {
+          setMap[k] = (e.value as num).toDouble();
+        } else if (e.value is String) {
+          sayMap[k] = e.value as String;
+        }
+      }
+    }
+    if (raw['say'] is Map) {
+      for (final e in (raw['say'] as Map).entries) {
+        if (e.value != null) sayMap[e.key.toString()] = e.value.toString();
+      }
+    }
+    final fxFiles = <String>[];
+    final rawFx = raw['fx'];
+    if (rawFx is String && rawFx.trim().isNotEmpty) {
+      fxFiles.add(rawFx.trim());
+    } else if (rawFx is List) {
+      for (final f in rawFx) {
+        final s = f?.toString().trim() ?? '';
+        if (s.isNotEmpty) fxFiles.add(s);
+      }
+    }
+    final keys = <PanelKeySpec>[
+      if (raw['keys'] is List)
+        for (final k in raw['keys'] as List) ?PanelKeySpec.fromJson(k),
+    ];
+    final children = <PanelOp>[
+      if (raw['children'] is List)
+        for (final c in raw['children'] as List)
+          ?PanelOp.fromJson(c, defaultOp: 'add'),
+    ];
     return PanelOp(
       op: op,
       layer: raw['layer'] is num ? (raw['layer'] as num).toInt() : 0,
@@ -522,6 +600,12 @@ class PanelOp {
           for (final l in raw['layers'] as List)
             if (l is num) l.toInt(),
       ],
+      setMap: setMap,
+      sayMap: sayMap,
+      fxFiles: fxFiles,
+      keys: keys,
+      raiseBy: raw['raise'] is num ? (raw['raise'] as num).toDouble() : null,
+      children: children,
     );
   }
 }

@@ -182,6 +182,57 @@ void main() {
     expect(res.notice, 'Stage updated');
   });
 
+  test('parsePanelOpsJson supports compact group with nested children, inline props, keys, and raise', () {
+    final res = parsePanelOpsJson(
+      jsonEncode({
+        'ops': [
+          {
+            'op': 'group',
+            'name': 'Frame HUD',
+            'say': {'space': '2d'},
+            'raise': -10,
+            'children': [
+              {
+                'kind': 'shape',
+                'file': 'rect',
+                'say': {'name': 'Border', 'fill': 'none', 'stroke': '111111'},
+                'set': {'scale_x': 5.2, 'scale_y': 2.9, 'stroke_width': 2},
+                'keys': [
+                  {
+                    'name': 'trim',
+                    'at': 0,
+                    'value': 0,
+                    'ease': 'Bezier 0.16 1 0.3 1',
+                  },
+                  {'name': 'trim', 'at': 0.45, 'value': 1},
+                ],
+              },
+              {
+                'kind': 'text',
+                'say': {'text': '01/04', 'fill': '111111'},
+                'set': {'x': -2.4, 'y': 1.38},
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(res.error, isNull);
+    expect(res.ops.length, 1);
+    final g = res.ops.single;
+    expect(g.op, 'group');
+    expect(g.name, 'Frame HUD');
+    expect(g.raiseBy, -10);
+    expect(g.children.length, 2);
+    expect(g.children[0].op, 'add');
+    expect(g.children[0].sayMap['fill'], 'none');
+    expect(g.children[0].setMap['stroke_width'], 2);
+    expect(g.children[0].keys.length, 2);
+    expect(g.children[0].keys[0].ease, 'Bezier 0.16 1 0.3 1');
+    expect(g.children[1].kind, 'text');
+    expect(g.children[1].sayMap['text'], '01/04');
+  });
+
   test('normalizePanelColorWord strips leading # on color properties only', () {
     expect(normalizePanelColorWord('fill', '#ff3366'), 'ff3366');
     expect(normalizePanelColorWord('background', '#1A2B3C'), '1A2B3C');
