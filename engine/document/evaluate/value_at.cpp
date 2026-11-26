@@ -52,6 +52,8 @@ void doc_forget_keys(Doc& d, int layer) {
   d.value_cache.moving.erase(layer);
   d.value_cache.macro_maps.erase(layer);
   d.value_cache.macro_sources.erase(layer);
+  d.place_cache.scripted.erase(layer);
+  if (!d.place_cache.tracks.empty()) d.place_cache.tracks.clear();
   // literals stores pointers into moving; erase them too or they dangle.
   for (auto it = d.value_cache.literals.begin();
        it != d.value_cache.literals.end();) {
@@ -171,7 +173,7 @@ int doc_element_above(Doc& d, int layer) {
 // middle() does, rather than the time just after the scene end. Returns -1e9
 // when the element is not visible at `at` (the Blank method).
 double doc_element_clock(Doc& d, int el, double at) {
-  const double origin = doc_keys_at(d, doc_keys_of(d, el, "start"), 0, 0),
+  const double origin = doc_number(d, el, "start", 0, 0),
                scene_end =
                    doc_keys_at(d, doc_keys_of(d, el, "element_length"), 0, 0);
   const double lasts = doc_keys_at(d, doc_keys_of(d, el, "duration"), 0, -1),
@@ -448,10 +450,87 @@ double doc_macro_signal(Doc& d, int layer, int slot, double at) {
     }
   }
 }
+// Evaluates a cached DocKeys curve with any active in-memory DocHeld time
+// overlay (bar shift or live keyframe slide/stretch). Zero-overhead fast path
+// when no time overlay is active.
+double doc_eval_held_keys(Doc& d, int layer, const char* name, const DocKeys& k,
+                          double at, double otherwise) {
+  if (d.held.bar_from_start.empty() && d.held.key_moves.empty())
+    return doc_keys_at(d, k, doc_stepped(d, layer, k, at), otherwise);
+  // Bar time-shift: shift evaluation time for animated properties in O(1).
+  if (d.held.bar_shift != 0.0 && d.held.bar_from_start.count(layer) != 0 &&
+      strcmp(name, "start") && strcmp(name, "duration") &&
+      strcmp(name, "order") && strcmp(name, "parent")) {
+    const bool animated =
+        k.at.size() > 1 || (k.at.size() == 1 && k.at[0] != 0.0);
+    if (animated)
+      return doc_keys_at(d, k, doc_stepped(d, layer, k, at) - d.held.bar_shift,
+                         otherwise);
+  }
+  // Keyframe slide/stretch: remap matched keyframe times on a tiny local copy.
+  if (!d.held.key_moves.empty() && !k.at.empty()) {
+    if (const auto it = d.held.key_moves.find(layer);
+        it != d.held.key_moves.end()) {
+      bool any = false;
+      for (const auto& mv : it->second) {
+        if (!mv.property.empty() && mv.property != name) continue;
+        for (const double t : k.at) {
+          if (std::fabs(t - mv.from) <= 2e-3) {
+            any = true;
+            break;
+          }
+        }
+        if (any) break;
+      }
+      if (any) {
+        const size_t n = k.at.size();
+        std::vector<double> next_at = k.at;
+        for (size_t i = 0; i < n; ++i) {
+          double best_d = 2e-3;
+          const DocHeld::KeyMove* best = nullptr;
+          for (const auto& mv : it->second) {
+            if (!mv.property.empty() && mv.property != name) continue;
+            const double dist = std::fabs(k.at[i] - mv.from);
+            if (dist <= best_d) {
+              best_d = dist;
+              best = &mv;
+            }
+          }
+          if (best) next_at[i] = best->to;
+        }
+        std::vector<size_t> idx(n);
+        for (size_t i = 0; i < n; ++i) idx[i] = i;
+        std::stable_sort(idx.begin(), idx.end(),
+                         [&](size_t a, size_t b) { return next_at[a] < next_at[b]; });
+        DocKeys shifted;
+        shifted.at.reserve(n);
+        shifted.value.reserve(n);
+        shifted.interp.reserve(n);
+        shifted.own.reserve(n);
+        shifted.loop = k.loop;
+        for (const size_t j : idx) {
+          shifted.at.push_back(next_at[j]);
+          shifted.value.push_back(k.value[j]);
+          shifted.interp.push_back(k.interp[j]);
+          shifted.own.push_back(k.own[j]);
+        }
+        return doc_keys_at(d, shifted, doc_stepped(d, layer, shifted, at),
+                           otherwise);
+      }
+    }
+  }
+  return doc_keys_at(d, k, doc_stepped(d, layer, k, at), otherwise);
+}
+
 }  // namespace
 
 double doc_number(Doc& d, int layer, const char* name, double at,
                   double otherwise) {
+  if (!d.held.bar_from_start.empty() && !strcmp(name, "start")) {
+    if (const auto it = d.held.bar_from_start.find(layer);
+        it != d.held.bar_from_start.end())
+      return std::max(0.0, it->second + d.held.bar_shift);
+  }
   if (d.held.layer == layer)
     if (const auto tried = d.held.tried.find(name); tried != d.held.tried.end())
       return tried->second;
@@ -473,7 +552,7 @@ double doc_number(Doc& d, int layer, const char* name, double at,
       held = k.value[i];
     return (double)std::llround(held);
   }
-  return doc_keys_at(d, k, doc_stepped(d, layer, k, at), otherwise);
+  return doc_eval_held_keys(d, layer, name, k, at, otherwise);
 }
 
 double doc_cel(Doc& d, int layer, double at) {

@@ -376,7 +376,7 @@ void doc_layers_fx(Doc& d) {
           if (cut.from == layer) isMatteSource = true;
         bool cull = false;
         if (!isMatteSource && !e.shell && e.solidFile.empty() &&
-            d.held.layer != layer) {
+            !d.held.touches(layer)) {
           const double op = doc_number(d, layer, "opacity", now, 1.0);
           if (op <= 0.0) {
             cull = true;
@@ -516,7 +516,7 @@ void doc_layers_fx(Doc& d) {
             });
         bool layerCacheable =
             fxCacheable && e.solidFile.empty() && !e.shell &&
-            d.held.layer != layer && found != d.on_stage.shown.end() &&
+            !d.held.touches(layer) && found != d.on_stage.shown.end() &&
             doc_members(d, layer) == 1 && doc_sheet_material(d, layer).empty();
         if (layerCacheable) {
           const DocShownLayer& sh = found->second;

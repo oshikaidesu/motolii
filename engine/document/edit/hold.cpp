@@ -9,12 +9,14 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <sstream>
 #include <string>
 #include <vector>
 
 #include "document/document.h"
 #include "document/edit/arrange.h"
 #include "document/edit/layer_edit.h"
+#include "document/edit/parent.h"
 #include "document/edit/paths.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/relations.h"
@@ -39,7 +41,64 @@ bool doc_hold(Doc& d, int layer) {
                "the document is being written as a film: nothing is held until "
                "that is done",
            false;
-  if (d.held.layer != layer) d.held = DocHeld{}, d.held.layer = layer;
+  if (d.held.layer != layer || !d.held.bar_from_start.empty() ||
+      !d.held.key_moves.empty()) {
+    d.held = DocHeld{};
+    d.held.layer = layer;
+  }
+  return true;
+}
+
+bool doc_hold_bars(Doc& d, const std::vector<int>& layers) {
+  if (d.video_export.writing)
+    return d.error =
+               "the document is being written as a film: nothing is held until "
+               "that is done",
+           false;
+  DocHeld next;
+  next.from[" bar"] = 1.0;
+  for (const int id : layers) {
+    if (!doc_knows(d, id)) continue;
+    if (next.layer < 0) next.layer = id;
+    if (!next.bar_from_start.count(id))
+      next.bar_from_start[id] = doc_number(d, id, "start", 0, 0);
+    for (const int child : doc_under(d, id)) {
+      if (!next.bar_from_start.count(child))
+        next.bar_from_start[child] = doc_number(d, child, "start", 0, 0);
+    }
+  }
+  if (next.bar_from_start.empty())
+    return d.error = "no valid layers to hold", false;
+  d.held = std::move(next);
+  return true;
+}
+
+bool doc_carry_keys(Doc& d, const std::string& spec) {
+  if (d.video_export.writing) return false;
+  d.held.key_moves.clear();
+  if (!spec.empty()) {
+    std::istringstream in(spec);
+    std::string tok;
+    while (in >> tok) {
+      // Token format: "<layer>|<prop>|<from>:<to>"
+      const size_t p1 = tok.find('|');
+      if (p1 == std::string::npos) continue;
+      const size_t p2 = tok.find('|', p1 + 1);
+      if (p2 == std::string::npos) continue;
+      const size_t colon = tok.find(':', p2 + 1);
+      if (colon == std::string::npos) continue;
+      try {
+        const int layer = std::stoi(tok.substr(0, p1));
+        std::string prop = tok.substr(p1 + 1, p2 - p1 - 1);
+        const double from = std::stod(tok.substr(p2 + 1, colon - p2 - 1));
+        const double to = std::stod(tok.substr(colon + 1));
+        if (layer > 0 && std::isfinite(from) && std::isfinite(to) && to >= 0.0)
+          d.held.key_moves[layer].push_back({std::move(prop), from, to});
+      } catch (...) {
+      }
+    }
+  }
+  if (d.stage) doc_evaluate(d, d.stage->now);
   return true;
 }
 
@@ -64,16 +123,28 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
   // factor.
   const auto alike = [](double& k0, double& k1, bool& on0, bool& on1, double g0,
                         double g1, double n0, double n1) {
-    if (on0 && on1)
-      k0 = k1 = (n0 * g0 + n1 * g1) / (g0 * g0 + g1 * g1);
-    else if (on0)
+    if (on0 && on1) {
+      const double denom = g0 * g0 + g1 * g1;
+      k0 = k1 = denom >= 4.0 ? (n0 * g0 + n1 * g1) / denom : 1.0;
+    } else if (on0)
       k1 = k0;
     else if (on1)
       k0 = k1;
     on0 = on1 = on0 || on1;
   };
   if (h.layer < 0) return d.error = "nothing is held", false;
-  const double now = d.stage->now;
+  const double now = d.stage ? d.stage->now : 0.0;
+  const auto shown = d.on_stage.shown.find(h.layer);
+  const bool is2d = shown != d.on_stage.shown.end()
+                        ? shown->second.space == 2
+                        : doc_literal_word(d, h.layer, "space") == "2d";
+  const math::mat3 cameraWays =
+      (is2d || !d.stage || !d.stage->camera)
+          ? math::mat3{}
+          : d.stage->camera->getModelMatrix().upperLeft();
+  const bool moveZ =
+      !is2d && (d.working_camera.on || std::fabs(cameraWays[0].z) > 1e-6 ||
+                std::fabs(cameraWays[1].z) > 1e-6);
   // Returns the value a property had when the drag first read it. The first
   // read is saved in h.from.
   const auto was = [&](const char* name) {
@@ -92,34 +163,19 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
   };
   bool ok = true;
   if (!strcmp(by, "place")) {
-    // When the user works through a view camera, the pointer's travel is along
-    // that camera's axes, as the working views of After Effects move a 3D
-    // layer.
-    const math::mat3 ways = d.working_camera.on
-                                ? d.stage->camera->getModelMatrix().upperLeft()
-                                : math::mat3{};
     // Saved with the drag: how many canvas points one stage unit is where the
-    // layer stood.
-    if (!h.from.count(" point")) {
-      const math::double3 at =
-          (doc_above(d, h.layer, now) *
-           math::double4{doc_number(d, h.layer, "x", now, 0),
-                         doc_number(d, h.layer, "y", now, 0),
-                         doc_number(d, h.layer, "z", now, 0), 1.0})
-              .xyz;
-      h.from[" point"] = d.working_camera.on
-                             ? doc_seen(d, at + ways[0]).x - doc_seen(d, at).x
-                             : doc_point(d, h.layer, now);
-    }
-    const double x = was("x"), y = was("y"),
-                 z = d.working_camera.on ? was("z") : 0.0,
-                 point = h.from[" point"];
+    // layer stood, measured along the active camera's right vector.
+    if (!h.from.count(" point"))
+      h.from[" point"] = doc_point(d, h.layer, now);
+    const double x = was("x"), y = was("y"), z = moveZ ? was("z") : 0.0,
+                 point = std::max(1e-3, h.from[" point"]);
     // The pointer's travel is in stage space. A layer that moves with another
     // layer, its parent, is moved in the parent's rotated and scaled space.
-    const math::double3 by = inverse(doc_above(d, h.layer, now).upperLeft()) *
-                             (ways * math::double3{a / point, -b / point, 0.0});
+    const math::double3 by =
+        inverse(doc_above(d, h.layer, now).upperLeft()) *
+        (cameraWays * math::double3{a / point, -b / point, 0.0});
     ok = tries("x", x + by.x) && tries("y", y + by.y) &&
-         (!d.working_camera.on || tries("z", z + by.z));
+         (!moveZ || tries("z", z + by.z));
   } else if (!strcmp(by, "grip")) {
     // Records where on the canvas the pointer took hold, in points from the top
     // left. Scale, turn and pivot measure from it. frame[] is the layer's box
@@ -133,8 +189,20 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     h.from[" middle x"] = frame[0], h.from[" middle y"] = frame[1],
     h.from[" wide"] = frame[2], h.from[" high"] = frame[3];
     h.from[" point"] = doc_point(d, h.layer, now);
-    was("scale_x"), was("scale_y"), was("rotate"), was("anchor_x"),
-        was("anchor_y"), was("x"), was("y");
+    // 3D solids and 3D-tilted layers show an upright screen bounding box whose
+    // axes do not match local X/Y, so handle drags scale uniformly across X/Y/Z.
+    const bool uniform3d =
+        (shown != d.on_stage.shown.end() &&
+         (shown->second.solid != nullptr || shown->second.shape != nullptr)) ||
+        doc_word(d, h.layer, "kind") == "solid" ||
+        doc_number(d, h.layer, "rotate_x", now, 0) != 0.0 ||
+        doc_number(d, h.layer, "rotate_y", now, 0) != 0.0;
+    h.from[" uniform3d"] = uniform3d ? 1.0 : 0.0;
+    was("scale_x"), was("scale_y"), was("rotate"), was("rotate_x"),
+        was("rotate_y"), was("anchor_x"), was("anchor_y"), was("x"), was("y");
+    if (doc_knows(d, h.layer, "scale_z")) was("scale_z");
+    if (doc_knows(d, h.layer, "anchor_z")) was("anchor_z");
+    if (moveZ) was("z");
   } else if (!strcmp(by, "scale") || !strcmp(by, "turn") ||
              !strcmp(by, "pivot")) {
     // Here a, b are how far the pointer has moved since it took hold.
@@ -155,9 +223,13 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
                    n0 = c * hx - s * hy, n1 = s * hx + c * hy;
       bool on0 = std::fabs(g0) >= 2.0, on1 = std::fabs(g1) >= 2.0;
       double k0 = on0 ? n0 / g0 : 1.0, k1 = on1 ? n1 / g1 : 1.0;
-      if (even) alike(k0, k1, on0, on1, g0, g1, n0, n1);
+      const bool uniform3d = h.from.count(" uniform3d") &&
+                             h.from[" uniform3d"] > 0.5;
+      if (even || uniform3d) alike(k0, k1, on0, on1, g0, g1, n0, n1);
       ok = (!on0 || tries("scale_x", was("scale_x") * k0)) &&
            (!on1 || tries("scale_y", was("scale_y") * k1));
+      if (ok && uniform3d && (on0 || on1) && doc_knows(d, h.layer, "scale_z"))
+        ok = tries("scale_z", was("scale_z") * k0);
     } else if (!strcmp(by, "turn")) {
       // Rotates by the angle the pointer has swept round the pivot. The canvas
       // counts angles clockwise and the stage counts them the other way, hence
@@ -167,26 +239,48 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
       ok = tries("rotate", even ? std::round(to / 15.0) * 15.0 : to);
     } else {
       // Moves the pivot under the pointer while the layer stays where it
-      // appears, like the Pan Behind tool of After Effects. l0 and l1 are the
-      // pointer's travel in the layer's own units, with y up.
+      // appears, like the Pan Behind tool of After Effects. Uses the full 3D
+      // rotation matrix so 3D-tilted layers stay pinned in place.
       float2 half{0.5f};
-      doc_half(d, h.layer, &half);
-      const double point = h.from[" point"],
+      float deep = 0.f;
+      doc_half(d, h.layer, &half, &deep);
+      const double point = std::max(1e-3, h.from[" point"]),
                    size = was("size") == 0.0
                               ? 1.0
                               : doc_number(d, h.layer, "size", now, 1);
-      const double l0 = (c * a - s * b) / point, l1 = -(s * a + c * b) / point;
-      const double sx = was("scale_x"), sy = was("scale_y");
-      ok = tries("anchor_x",
-                 was("anchor_x") + l0 / (size * (sx == 0.0 ? 1.0 : sx) *
-                                         std::max(half.x, 1e-6f))) &&
-           tries("anchor_y",
-                 was("anchor_y") + l1 / (size * (sy == 0.0 ? 1.0 : sy) *
-                                         std::max(half.y, 1e-6f)));
       const math::double3 move =
           inverse(doc_above(d, h.layer, now).upperLeft()) *
-          math::double3{a / point, -b / point, 0.0};
-      ok = ok && tries("x", was("x") + move.x) && tries("y", was("y") + move.y);
+          (cameraWays * math::double3{a / point, -b / point, 0.0});
+      const auto rad = [](double deg) { return deg * (double)TAU / 360.0; };
+      const math::mat3 rot =
+          (math::mat4::rotation(rad(was("rotate")), math::double3{0, 0, 1}) *
+           math::mat4::rotation(rad(was("rotate_y")), math::double3{0, 1, 0}) *
+           math::mat4::rotation(rad(was("rotate_x")), math::double3{1, 0, 0}))
+              .upperLeft();
+      const math::double3 local = transpose(rot) * move;
+      const double sx = was("scale_x"), sy = was("scale_y"),
+                   sz = doc_knows(d, h.layer, "scale_z") ? was("scale_z") : 1.0;
+      const double dax =
+          local.x / (size * (sx == 0.0 ? 1.0 : sx) * std::max(half.x, 1e-6f));
+      const double day =
+          local.y / (size * (sy == 0.0 ? 1.0 : sy) * std::max(half.y, 1e-6f));
+      const bool useZ = deep > 1e-6f && doc_knows(d, h.layer, "anchor_z");
+      const double daz =
+          useZ ? local.z / (size * (sz == 0.0 ? 1.0 : sz) * deep) : 0.0;
+      ok = tries("anchor_x", was("anchor_x") + dax) &&
+           tries("anchor_y", was("anchor_y") + day) &&
+           (!useZ || tries("anchor_z", was("anchor_z") + daz));
+      // Shift position by the exact world offset introduced by anchor change so
+      // the layer itself stays visually pinned.
+      const math::double3 applied{
+          dax * std::max(half.x, 1e-6f) * size * (sx == 0.0 ? 1.0 : sx),
+          day * std::max(half.y, 1e-6f) * size * (sy == 0.0 ? 1.0 : sy),
+          useZ ? daz * deep * size * (sz == 0.0 ? 1.0 : sz) : 0.0};
+      const math::double3 shift = rot * applied;
+      ok = ok && tries("x", was("x") + shift.x) &&
+           tries("y", was("y") + shift.y) &&
+           (!(!is2d && (moveZ || std::fabs(shift.z) > 1e-9)) ||
+            tries("z", was("z") + shift.z));
     }
   } else if (!strcmp(by, "side")) {
     // Resizes the layer while the side or corner opposite the grip stays where
@@ -220,20 +314,27 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     bool on0 = o.x != 0.0 && std::fabs(g.x) >= 2.0,
          on1 = o.y != 0.0 && std::fabs(g.y) >= 2.0;
     double k0 = on0 ? n.x / g.x : 1.0, k1 = on1 ? n.y / g.y : 1.0;
+    const bool uniform3d = h.from.count(" uniform3d") &&
+                           h.from[" uniform3d"] > 0.5;
     // Held by the middle of a side, the other axis is scaled as much, about the
-    // middle.
-    if (even) alike(k0, k1, on0, on1, g.x, g.y, n.x, n.y);
+    // middle. 3D solids and tilted layers always scale uniformly across X/Y/Z
+    // so the upright bounding box matches the rendered mesh.
+    if (even || uniform3d) alike(k0, k1, on0, on1, g.x, g.y, n.x, n.y);
     ok = (!on0 || tries("scale_x", was("scale_x") * k0)) &&
          (!on1 || tries("scale_y", was("scale_y") * k1));
+    if (ok && uniform3d && (on0 || on1) && doc_knows(d, h.layer, "scale_z"))
+      ok = tries("scale_z", was("scale_z") * k0);
     // Scaling about the pivot moves the opposite side. `back` is how far to
     // move the layer to put that side back, in the layer's upright axes.
     const math::double2 back{(1.0 - k0) * (o.x - pivot.x),
                              (1.0 - k1) * (o.y - pivot.y)};
     const double dx = c * back.x + s * back.y, dy = -s * back.x + c * back.y,
-                 point = h.from[" point"];
-    const math::double3 move = inverse(doc_above(d, h.layer, now).upperLeft()) *
-                               math::double3{dx / point, -dy / point, 0.0};
-    ok = ok && tries("x", was("x") + move.x) && tries("y", was("y") + move.y);
+                 point = std::max(1e-3, h.from[" point"]);
+    const math::double3 move =
+        inverse(doc_above(d, h.layer, now).upperLeft()) *
+        (cameraWays * math::double3{dx / point, -dy / point, 0.0});
+    ok = ok && tries("x", was("x") + move.x) && tries("y", was("y") + move.y) &&
+         (!moveZ || tries("z", was("z") + move.z));
   } else if (!strcmp(by, "point")) {
     // Moves the point of a path shape that is nearest the grip, as far as the
     // pointer has moved. a, b are the pointer's travel.
@@ -282,10 +383,24 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     // Rebuild the canvas with the new path.
     ok = doc_match(d);
   } else if (!strcmp(by, "bar")) {
-    // The whole layer moves in time. Its keyframes go with it when the drag
-    // ends.
+    // Move the layer (plus any descendants or multi-selected bar members) and
+    // all their animated keyframes in memory; one undo step commits on release.
     h.from[" bar"] = 1.0;
-    ok = tries("start", std::max(0.0, was("start") + a));
+    if (h.bar_from_start.empty()) {
+      h.bar_from_start[h.layer] = was("start");
+      for (const int child : doc_under(d, h.layer)) {
+        if (!h.bar_from_start.count(child))
+          h.bar_from_start[child] = doc_number(d, child, "start", 0, 0);
+      }
+    }
+    double min_start = 1e18;
+    for (const auto& [id, s0] : h.bar_from_start)
+      min_start = std::min(min_start, s0);
+    h.bar_shift = min_start < 1e17 ? std::max(-min_start, a) : a;
+    if (const auto lead = h.bar_from_start.find(h.layer);
+        lead != h.bar_from_start.end()) {
+      ok = tries("start", std::max(0.0, lead->second + h.bar_shift));
+    }
   } else if (!strcmp(by, "head")) {
     const double start = was("start"), lasts = was("duration"),
                  to = std::clamp(start + a, 0.0,
@@ -312,7 +427,7 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     if (ok && strstr(doc_making, ("'" + std::string(by) + "'").c_str()))
       ok = doc_match(d);
   }
-  doc_evaluate(d, now);
+  if (d.stage) doc_evaluate(d, now);
   return ok;
 }
 

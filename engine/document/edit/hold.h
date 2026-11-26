@@ -46,25 +46,56 @@
 
 #include <map>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace motolii {
 
 struct Doc;
 
-// A layer being dragged (see doc_hold). What is carried shows at once but is
-// not yet in the project. layer is -1 when nothing is held; 0 is the stage,
-// which a caller can hold through a value of its own. said holds a carried
-// word or the moved points of a path.
+// A layer (or set of layers / keyframes) being dragged (see doc_hold,
+// doc_hold_bars, doc_carry_keys). What is carried shows at once in memory
+// without writing to SQLite until drag_end commits everything in one undo step.
+// layer is -1 when nothing is held; 0 is the stage.
 struct DocHeld {
+  struct KeyMove {
+    std::string property;  // empty = every animated property on the layer
+    double from = 0.0;
+    double to = 0.0;
+  };
+
   int layer = -1;
   std::map<std::string, double> from, tried;
   std::map<std::string, std::string> said;
+
+  // In-memory time shift (seconds) applied to a set of layers during a bar drag
+  // (single bar with keyframes, group + descendants, or multi-selected bars).
+  std::unordered_map<int, double> bar_from_start;
+  double bar_shift = 0.0;
+
+  // In-memory keyframe time remap for live keyframe slide/stretch drags.
+  std::unordered_map<int, std::vector<KeyMove>> key_moves;
+
+  bool active() const {
+    return layer >= 0 || !bar_from_start.empty() || !key_moves.empty();
+  }
+  bool touches(int id) const {
+    return layer == id || bar_from_start.count(id) != 0 ||
+           key_moves.count(id) != 0;
+  }
 };
 
 // Starts a drag on `layer`. Returns false if the layer does not exist, or if
 // the project is being exported, because nothing can be dragged until the
 // export is done. If a drag is already on this layer it simply continues.
 bool doc_hold(Doc& d, int layer);
+// Starts a multi-layer bar time-shift drag on `layers` (automatically expanding
+// group descendants) purely in memory until doc_let_go commits one undo step.
+bool doc_hold_bars(Doc& d, const std::vector<int>& layers);
+// Updates the in-memory keyframe time remap from space-separated tokens
+// "<layer>|<prop>|<from>:<to>" (empty spec clears the overlay) and evaluates
+// the stage immediately without touching SQLite.
+bool doc_carry_keys(Doc& d, const std::string& spec);
 // Returns how far the layer's own clock advances when `by` seconds of its
 // beginning are cut away. A video's clock runs at its speed. A layer with a
 // script runs at the stage's rate. Returns 0 for a layer without a clock of its

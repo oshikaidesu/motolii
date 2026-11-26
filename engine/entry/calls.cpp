@@ -199,9 +199,15 @@ int motolii_drag_start(Motolii* m, int layer) {
 }
 // Queued; see doc_carry for `by` semantics.
 int motolii_drag_update(Motolii* m, const char* by, double a, double b) {
+  if (by && !strncmp(by, "keys:", 5)) {
+    return posted(m, "carry keys", [m, spec = std::string(by + 5)] {
+      doc_carry_keys(doc(m), spec);
+    });
+  }
   return posted(m, std::string("carry ") + by, [m, by = std::string(by), a, b] {
     Doc& d = doc(m);
-    if (doc_carry(d, by.c_str(), a, b))
+    if (doc_carry(d, by.c_str(), a, b) && by != "bar" && by != "head" &&
+        by != "tail")
       d.changes.changed.insert({d.held.layer, ""}), snapshot_update(m);
   });
 }

@@ -54,7 +54,7 @@ inline bool doc_kept_stands(Doc& d, DocSolver::RelatedKept& k, double t) {
   const long changes = d.file ? (long)sqlite3_total_changes(d.file) : 0;
   const bool same = k.changes == changes && k.made == doc_scripts_made(d) &&
                     k.seen == d.changes.touched.size();
-  if (k.at == t && same && d.held.layer < 0 && (!k.behind || doc_spent(d))) {
+  if (k.at == t && same && !d.held.active() && (!k.behind || doc_spent(d))) {
     d.solver.behind = d.solver.behind || k.behind;
     return true;
   }

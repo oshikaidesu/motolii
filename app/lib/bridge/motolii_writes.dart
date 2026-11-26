@@ -91,12 +91,19 @@ extension MotoliiWrites on Motolii {
   /// Starts a drag. The change becomes part of the project only on drag end (one undo step).
   void take(int layer) => later('drag_start', layer: layer);
 
+  /// Starts a multi-layer bar time-shift drag in memory (single undo step on drag end).
+  void takeBars(Iterable<int> layers) =>
+      later('drag_start', word: layers.join(' '));
+
   /// Updates the drag. [by]: 'place' (canvas delta), 'bar'/'head'/'tail' (time delta), or a property name (new value).
   bool dragUpdate(String by, double a, [double b = 0]) =>
       withStrings([
         by,
       ], (s) => bindings.motolii_drag_update(handle, s[0], a, b)) !=
       0;
+
+  /// Updates the coalesced in-memory keyframe time remap overlay (empty clears it).
+  bool dragKeys(String spec) => dragUpdate('keys:$spec', 0);
 
   bool get looping => bindings.motolii_loop(handle, -1) != 0;
 

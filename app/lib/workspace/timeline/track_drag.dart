@@ -247,9 +247,13 @@ class TrackDrag extends ChangeNotifier {
       return;
     }
     if (!_span.active) return;
+    final ws = workspace!;
     final frameAt = _viewport.view.frameAt(p.dx);
     if (_span.kind == SpanDragKind.keyStretch) {
-      if (_span.updateKeyStretch(frameAt)) notifyListeners();
+      if (_span.updateKeyStretch(frameAt)) {
+        _pushKeyOverlay(ws);
+        notifyListeners();
+      }
       return;
     }
     if (_span.kind == SpanDragKind.keySlide) {
@@ -262,11 +266,11 @@ class TrackDrag extends ChangeNotifier {
         stagger: stagger,
         snap: snapper?.snap,
       )) {
+        _pushKeyOverlay(ws);
         notifyListeners();
       }
       return;
     }
-    final ws = workspace!;
     if (!timeline_service.isConnected(ws)) return;
     final snapper = _snapTo(_targets);
     if (!_span.updateBar(frameAt, snap: snapper?.snap)) {
@@ -283,21 +287,39 @@ class TrackDrag extends ChangeNotifier {
       );
       return;
     }
-    // Single-bar drags update the engine's held preview on quantized frame steps;
-    // group/multi-bar moves commit all members together as one undo step on release.
-    if (!b.isMulti) {
-      final part = switch (_span.kind) {
-        SpanDragKind.head => 'head',
-        SpanDragKind.tail => 'tail',
-        _ => 'bar',
-      };
-      timeline_service.dragBarPart(
-        ws,
-        part,
-        _span.delta / WorkspaceController.fps,
-      );
-    }
+    // Both single-bar and multi-bar/group drags update the engine's in-memory
+    // held overlay on quantized frame steps (0 SQLite writes until release).
+    final part = switch (_span.kind) {
+      SpanDragKind.head => 'head',
+      SpanDragKind.tail => 'tail',
+      _ => 'bar',
+    };
+    timeline_service.dragBarPart(
+      ws,
+      part,
+      _span.delta / WorkspaceController.fps,
+    );
     notifyListeners();
+  }
+
+  void _pushKeyOverlay(WorkspaceController ws) {
+    if (!timeline_service.isConnected(ws) || _slideKeys.isEmpty) return;
+    final fps = WorkspaceController.fps;
+    final prop = _slideProperty ?? '';
+    final buf = StringBuffer();
+    for (final k in _slideKeys) {
+      final to = _span.targetFrameFor(k.layer, k.frame);
+      if (buf.isNotEmpty) buf.write(' ');
+      buf
+        ..write(k.layer)
+        ..write('|')
+        ..write(prop)
+        ..write('|')
+        ..write((k.frame / fps).toStringAsFixed(6))
+        ..write(':')
+        ..write((to / fps).toStringAsFixed(6));
+    }
+    timeline_service.dragKeyOverlay(ws, buf.toString());
   }
 
   /// Drag end. [keep] false = cancelled; commits range or keyframe batch in one undo step.
@@ -365,11 +387,17 @@ class TrackDrag extends ChangeNotifier {
         _committing = true;
         onDragStateChanged?.call();
         ws.live.done(
-          (m) => commitCachedKeyMoves(
-            m,
-            cache,
-            (layer, frame) => targetMap[(layer: layer, frame: frame)] ?? frame,
-          ),
+          (m) {
+            final touched = commitCachedKeyMoves(
+              m,
+              cache,
+              (layer, frame) =>
+                  targetMap[(layer: layer, frame: frame)] ?? frame,
+            );
+            // Clear the in-memory keyframe overlay atomically in the same render-thread batch.
+            timeline_service.clearKeyOverlayInBatch(m);
+            return touched;
+          },
           (_) {
             _committing = false;
             _slideProperty = null;
@@ -381,6 +409,7 @@ class TrackDrag extends ChangeNotifier {
         );
         return;
       }
+      timeline_service.dragKeyOverlay(ws, '');
       _slideProperty = null;
       _span.clear();
       onDragStateChanged?.call();
@@ -409,26 +438,7 @@ class TrackDrag extends ChangeNotifier {
       notifyListeners();
     }
 
-    if (kind == SpanDragKind.bar && block.isMulti) {
-      ws.live.letGo(keep: false);
-      if (commit) {
-        // Hold settled range preview until shiftLayersBy's snapshot arrives.
-        _committing = true;
-        onDragStateChanged?.call();
-        ws.after(
-          timeline_service.shiftLayersBy(ws, [
-            block.leadId,
-            for (final id in block.memberIds)
-              if (id != block.leadId) id,
-          ], delta / WorkspaceController.fps),
-          (_, _) => finishClear(),
-        );
-      } else {
-        _span.clear();
-        onDragStateChanged?.call();
-        notifyListeners();
-      }
-    } else if (keep && moved && ws.live.isOpen) {
+    if (keep && moved && ws.live.isOpen) {
       _committing = true;
       onDragStateChanged?.call();
       ws.live.letGo(keep: true, then: (_, _) => finishClear());
@@ -801,7 +811,6 @@ class TrackDrag extends ChangeNotifier {
         : (p.dx - b).abs() <= 6
         ? SpanDragKind.tail
         : ((p.dx - a).abs() <= 6 ? SpanDragKind.head : SpanDragKind.bar);
-    ws.live.hold(l.id);
     // Keep multi-selection when grabbing one of the selected bars; avoid redundant select rebuilds.
     if (ws.selected != l.id &&
         !(kind == SpanDragKind.bar &&
@@ -831,8 +840,18 @@ class TrackDrag extends ChangeNotifier {
           if (layer.outF > maxOut) maxOut = layer.outF;
         }
       }
+      if (members.length > 1) {
+        ws.live.holdBars([
+          l.id,
+          for (final id in members)
+            if (id != l.id) id,
+        ]);
+      } else {
+        ws.live.hold(l.id);
+      }
     } else {
       members = {l.id};
+      ws.live.hold(l.id);
     }
 
     _slip.start(ws, l);

@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
+#include <unordered_set>
 #include <vector>
 
 #include "community/quickjs/script.h"
@@ -15,6 +17,7 @@
 #include "document/scripts/recipes.h"
 #include "motion/easing_curves.h"
 #include "shelf/shelf_folders.h"
+#include "stage/render/render_stage.h"
 
 namespace motolii {
 
@@ -63,6 +66,68 @@ void doc_note(Doc& d, int size, void* changeset) {
     if (n == "kind" && op != SQLITE_UPDATE) d.changes.layers_changed = true;
   }
   sqlite3changeset_finalize(it);
+}
+
+// Conservative allowlist of pure-evaluation numeric properties that never
+// require rebuilding layer meshes/textures/relations via doc_match.
+bool is_pure_eval_property(std::string_view name) {
+  static const std::unordered_set<std::string_view> kPure = {
+      "x",       "y",         "z",        "rotate",   "rotate_x", "rotate_y",
+      "scale_x", "scale_y",   "size",     "anchor_x", "anchor_y", "anchor_z",
+      "start",   "opacity",   "visible",  "solo",     "lock",     "volume",
+      "fov",     "target",    "focus",    "aperture", "exposure", "intensity",
+      "color_r", "color_g",   "color_b",  "macro_1",  "macro_2",  "macro_3",
+      "macro_4", "macro_5",   "macro_6",  "macro_7",  "macro_8",
+  };
+  return kPure.count(name) != 0;
+}
+
+// Returns true when every row in `changeset` is a numeric keyframe edit on
+// already-built layers whose properties never affect doc_match, collecting the
+// touched layer IDs for targeted doc_forget_keys + doc_evaluate.
+bool changeset_is_eval_only(Doc& d, int size, void* changeset,
+                            std::vector<int>& touched_layers) {
+  if (size <= 0 || !changeset || !d.stage) return false;
+  sqlite3_changeset_iter* it = nullptr;
+  if (sqlite3changeset_start(&it, size, changeset) != SQLITE_OK) return false;
+  bool pure = true;
+  std::unordered_set<int> seen;
+  while (pure && sqlite3changeset_next(it) == SQLITE_ROW) {
+    const char* table = nullptr;
+    int columns = 0, op = 0, indirect = 0;
+    sqlite3changeset_op(it, &table, &columns, &op, &indirect);
+    if (!table || strcmp(table, "keyframe") != 0) {
+      pure = false;
+      break;
+    }
+    sqlite3_value *layer_v = nullptr, *name_v = nullptr;
+    (op == SQLITE_INSERT ? sqlite3changeset_new : sqlite3changeset_old)(
+        it, 0, &layer_v);
+    (op == SQLITE_INSERT ? sqlite3changeset_new : sqlite3changeset_old)(
+        it, 1, &name_v);
+    if (!layer_v || !name_v) {
+      pure = false;
+      break;
+    }
+    const int layer = sqlite3_value_int(layer_v);
+    const char* name_c = (const char*)sqlite3_value_text(name_v);
+    if (layer <= 0 || !name_c || !is_pure_eval_property(name_c) ||
+        d.on_stage.shown.find(layer) == d.on_stage.shown.end()) {
+      pure = false;
+      break;
+    }
+    sqlite3_value *old_val = nullptr, *new_val = nullptr;
+    if (op != SQLITE_INSERT) sqlite3changeset_old(it, 3, &old_val);
+    if (op != SQLITE_DELETE) sqlite3changeset_new(it, 3, &new_val);
+    if ((old_val && sqlite3_value_type(old_val) == SQLITE_TEXT) ||
+        (new_val && sqlite3_value_type(new_val) == SQLITE_TEXT)) {
+      pure = false;
+      break;
+    }
+    if (seen.insert(layer).second) touched_layers.push_back(layer);
+  }
+  sqlite3changeset_finalize(it);
+  return pure && !touched_layers.empty();
 }
 
 }  // namespace
@@ -166,9 +231,13 @@ void doc_close_file(Doc& d) {
 Doc* doc_open(Stage& s, const char* path) {
   Doc* d = new Doc;
   if (sqlite3_open(path, &d->file) != SQLITE_OK) return nullptr;
-  // No temporary files beside the project: what SQLite sorts stays in memory.
-  sqlite3_exec(d->file, "pragma temp_store = memory", nullptr, nullptr,
-               nullptr);
+  // Keep temporary sorts, a 16 MiB page cache, and 64 MiB mmap in RAM so
+  // project reads avoid disk syscalls.
+  sqlite3_exec(d->file,
+               "pragma temp_store = memory;"
+               "pragma cache_size = -16000;"
+               "pragma mmap_size = 67108864;",
+               nullptr, nullptr, nullptr);
   // SQL function bezier(u, x1, y1, x2, y2): how far a cubic Bezier easing with
   // handles (x1, y1) and (x2, y2) has gone at u. It is the same function the
   // built-in Bezier easing uses, and an easing defined in the project can call
@@ -402,22 +471,35 @@ void doc_act(Doc& d) {
   d.act.ok = true;
 }
 bool doc_acted(Doc& d) {
-  // Show the changes that were put off on the stage once, all together. If the
-  // stage cannot show them, none of them is made.
-  if (d.act.depth == 1 && d.act.unmatched) {
-    d.act.unmatched = false;
-    doc_forget(d);
-    if (d.act.ok && !doc_match(d)) d.act.ok = false;
+  if (d.act.depth > 1) {
+    --d.act.depth;
+    return d.act.ok;
   }
-  if (--d.act.depth) return d.act.ok;
   int size = 0;
   void* changed = nullptr;
   sqlite3session_changeset(d.act.session, &size, &changed);
   sqlite3session_delete(d.act.session);
   d.act.session = nullptr;
-  // Record the touched properties even for a step that is given up, because the
-  // stage showed them changed and must now show them as they were.
+  // Record the touched properties before evaluation so solver caches see them
+  // immediately, and even on rollback so the app refreshes restored state.
   if (size) doc_note(d, size, changed);
+  // Show the changes that were put off on the stage once, all together. Pure
+  // numeric value/keyframe edits invalidate only the touched layers and skip
+  // doc_match; structural edits fall back to full doc_forget + doc_match.
+  if (d.act.unmatched) {
+    d.act.unmatched = false;
+    if (d.act.ok && size > 0) {
+      std::vector<int> fast_layers;
+      if (changeset_is_eval_only(d, size, changed, fast_layers)) {
+        for (const int t : fast_layers) doc_forget_keys(d, t);
+        doc_evaluate(d, d.stage->now);
+      } else {
+        doc_forget(d);
+        if (!doc_match(d)) d.act.ok = false;
+      }
+    }
+  }
+  --d.act.depth;
   // A new step discards the steps that were undone and not redone, so history
   // stays a single line.
   if (d.act.ok && size) {
@@ -460,10 +542,10 @@ bool doc_change(Doc& d, char* change, bool later) {
                    SQLITE_OK))
     d.error = sqlite3_errmsg(d.file);
   sqlite3_free(change);
-  // Within a larger step, rebuild the stage once when the step ends instead of
-  // after each change if `later` is set, as for one key of a thousand, or if
-  // the step was started by motolii_together.
-  if (ok && (later || d.act.together) && d.act.depth > 1)
+  // Defer stage update to doc_acted when standalone (depth == 1) or batched
+  // (later / together) so doc_acted can inspect the session changeset and take
+  // the scoped invalidation fast path.
+  if (ok && (later || d.act.together || d.act.depth == 1))
     d.act.unmatched = true;
   else if (ok) {
     doc_forget(d);
@@ -516,12 +598,20 @@ bool doc_undo_step(Doc& d, bool back) {
                         return (int)SQLITE_CHANGESET_ABORT;
                       },
                       nullptr) == SQLITE_OK;
+  std::vector<int> fast_layers;
+  const bool fast =
+      ok && changeset_is_eval_only(d, size, apply, fast_layers);
   if (ok) doc_note(d, size, apply);
   if (back) sqlite3_free(apply);
   if (!ok)
     return d.error = "the step does not fit the document as it is", false;
   doc_rows(d, sqlite3_mprintf("update undo_step set undone = %d where n = %d",
                               back ? 1 : 0, n));
+  if (fast) {
+    for (const int t : fast_layers) doc_forget_keys(d, t);
+    doc_evaluate(d, d.stage->now);
+    return true;
+  }
   doc_forget(d);
   return doc_match(d);
 }

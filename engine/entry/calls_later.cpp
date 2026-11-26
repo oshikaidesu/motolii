@@ -84,16 +84,24 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
         else if (c == "drag_end") {
           // A reverted drag changes no row; rebuild previews from current state.
           const int held = doc(m).held.layer;
+          std::vector<int> bar_ids;
+          for (const auto& [id, _] : doc(m).held.bar_from_start)
+            bar_ids.push_back(id);
           ok = changes(m, (int)doc_let_go(doc(m), number != 0.0));
-          if (number == 0.0 && held >= 0)
-            m->d->changes.changed.insert({held, ""}), snapshot_update(m);
+          if (number == 0.0 && (held >= 0 || !bar_ids.empty())) {
+            if (held >= 0) m->d->changes.changed.insert({held, ""});
+            for (const int id : bar_ids) m->d->changes.changed.insert({id, ""});
+            snapshot_update(m);
+          }
         }
         // Keys the layer's volume down under other sounds.
         else if (c == "duck")
           ok = changes(m, (int)duck(m, layer));
         // name "effect": preview the effect in word without keeping it.
+        // name "keys": live in-memory keyframe remap preview.
         else if (c == "drag_update")
           ok = (int)(n == "effect" ? doc_carry_effect(doc(m), w.c_str())
+                     : n == "keys" ? doc_carry_keys(doc(m), w)
                                    : doc_carry(doc(m), n.c_str(), number, 0.0));
         else if (c == "undo")
           ok = (int)doc_undo(doc(m));
@@ -525,9 +533,17 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
           }
           ok = 1, m->render_thread.changed = true;
         }
-        // Begins a drag on this layer.
-        else if (c == "drag_start")
-          ok = (int)doc_hold(doc(m), layer);
+        // Begins a drag on this layer (or on all space-separated layer ids in word for multi-bar drags).
+        else if (c == "drag_start") {
+          if (!w.empty()) {
+            std::vector<int> ids;
+            std::istringstream in(w);
+            for (int id; in >> id;) ids.push_back(id);
+            ok = (int)doc_hold_bars(doc(m), ids);
+          } else {
+            ok = (int)doc_hold(doc(m), layer);
+          }
+        }
         else
           m->error =
               "a change asked later is one of: code, adapter, view_camera, "

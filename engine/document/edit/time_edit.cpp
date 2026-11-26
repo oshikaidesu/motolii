@@ -35,12 +35,14 @@ bool doc_keys_by(Doc& d, int layer, double by) {
   // from landing on one that has not been moved yet, which would collide on the
   // key (layer, name, at).
   return doc_change(
-      d, sqlite3_mprintf(
-             "update keyframe set at = at + %!.17g where layer = %d and name "
-             "in (select name from keyframe where layer = %d group by name "
-             "having count(*) > 1 or max(at) <> 0 or max(easing) is not null);"
-             "update keyframe set at = at - 1e7 where layer = %d and at >= 5e6",
-             1e7 + by, layer, layer, layer));
+      d,
+      sqlite3_mprintf(
+          "update keyframe set at = at + %!.17g where layer = %d and name "
+          "in (select name from keyframe where layer = %d group by name "
+          "having count(*) > 1 or max(at) <> 0 or max(easing) is not null);"
+          "update keyframe set at = at - 1e7 where layer = %d and at >= 5e6",
+          1e7 + by, layer, layer, layer),
+      true);
 }
 
 // Moves layer `made`, a new copy of `layer`, to sit directly above `layer`, as
@@ -156,15 +158,39 @@ bool doc_extract(Doc& d) {
 bool doc_let_go(Doc& d, bool keep) {
   const DocHeld h = d.held;
   d.held = DocHeld{};
-  if (h.layer < 0) return d.error = "nothing is held", false;
-  // Rebuild the stage from the project so that it shows the unchanged values.
-  if (!keep || (h.tried.empty() && h.said.empty()))
-    return doc_match(d), doc_evaluate(d, d.stage->now), true;
-  // Everything the drag changed becomes one undo step. An animated property
-  // gets a keyframe at the current time by the usual rule for a value changed
-  // at a time. Any other value is set as it is.
+  if (!h.active()) return d.error = "nothing is held", false;
+  const bool has_bar_move =
+      !h.bar_from_start.empty() && std::fabs(h.bar_shift) > 1e-9;
+  // Revert or no-op: only rebuild stage meshes if a making/word property was previewed.
+  if (!keep || (h.tried.empty() && h.said.empty() && !has_bar_move)) {
+    bool needs_match = !h.said.empty();
+    for (const auto& [name, _] : h.tried) {
+      if (strstr(doc_making, ("'" + name + "'").c_str())) {
+        needs_match = true;
+        break;
+      }
+    }
+    if (needs_match)
+      doc_match(d);
+    else if (d.stage)
+      doc_evaluate(d, d.stage->now);
+    return true;
+  }
+  // Everything the drag changed becomes one undo step. Batch inside together
+  // so doc_acted inspects the full changeset once and takes the fast eval path.
   doc_act(d);
+  const bool prev_together = d.act.together;
+  d.act.together = true;
+  if (has_bar_move) {
+    for (const auto& [t, s0] : h.bar_from_start) {
+      const double s1 = std::max(0.0, s0 + h.bar_shift);
+      const double actual_by = s1 - s0;
+      if (!doc_set(d, t, "start", s1)) break;
+      if (std::fabs(actual_by) > 1e-9 && !doc_keys_by(d, t, actual_by)) break;
+    }
+  }
   for (const auto& [name, is] : h.tried) {
+    if (has_bar_move && name == "start") continue;
     bool moves = false;
     for (const DocValue& one : doc_values)
       moves = moves || (one.moves && name == one.name);
@@ -184,21 +210,7 @@ bool doc_let_go(Doc& d, bool keep) {
   // drag, such as ' path', which holds the earlier value. They are not written.
   for (const auto& [name, is] : h.said)
     if (name[0] != ' ' && !doc_say(d, h.layer, name.c_str(), is.c_str())) break;
-  // If a group's bar was dragged and its start changed, move its keyframes by
-  // the same amount.
-  const auto bar = h.from.find(" bar"), start = h.tried.find("start");
-  if (bar != h.from.end() && start != h.tried.end() &&
-      start->second != h.from.at("start")) {
-    const double by = start->second - h.from.at("start");
-    doc_keys_by(d, h.layer, by);
-    // What the group holds moves with it, as the contents of a precomposed
-    // layer move with its bar.
-    for (const int t : doc_under(d, h.layer)) {
-      doc_set(d, t, "start",
-              std::max(0.0, doc_number(d, t, "start", 0, 0) + by));
-      doc_keys_by(d, t, by);
-    }
-  }
+  d.act.together = prev_together;
   return doc_acted(d);
 }
 

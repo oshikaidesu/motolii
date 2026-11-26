@@ -41,6 +41,16 @@ class LiveEdit {
     _carry = true;
   }
 
+  /// Begins a multi-layer carry bar drag in memory; updates go through [Motolii.dragUpdate]('bar', deltaSeconds)
+  /// and [letGo] commits every member's start and keyframes in one undo step.
+  void holdBars(Iterable<int> layers) {
+    if (_carry) return;
+    assert(!_open, 'A live-writes gesture is already open');
+    ws.inside!.takeBars(layers);
+    _open = true;
+    _carry = true;
+  }
+
   /// Sends a value into the carry drag. [name] is the property name and [a] is its new value.
   void update(String name, double a, [double b = 0]) {
     assert(_carry, 'update is for carry gestures');

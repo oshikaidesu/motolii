@@ -1,7 +1,7 @@
 // Engine calls the timeline makes: switches, keys, markers, work area, tempo, drags and media reads.
 import 'dart:math' as math;
 
-import 'package:motolii/bridge/motolii.dart' show mediaSecondsOf;
+import 'package:motolii/bridge/motolii.dart' show Motolii, mediaSecondsOf;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
@@ -116,6 +116,16 @@ int setWorkArea(WorkspaceController ws, double from, double to) =>
 /// Drags part [part] of a bar (`head`, `tail`, `bar`, `begin`) by [seconds].
 void dragBarPart(WorkspaceController ws, String part, double seconds) {
   ws.inside!.dragUpdate(part, seconds);
+}
+
+/// Updates the coalesced in-memory keyframe remap overlay (empty clears it).
+void dragKeyOverlay(WorkspaceController ws, String spec) {
+  ws.inside?.dragKeys(spec);
+}
+
+/// Clears the in-memory keyframe remap overlay inside an open render-thread batch.
+void clearKeyOverlayInBatch(Motolii m) {
+  m.later('drag_update', name: 'keys', word: '');
 }
 
 /// Ends a bar drag. [kept] = false reverts.
