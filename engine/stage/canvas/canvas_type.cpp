@@ -266,25 +266,31 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
         }
         shape->fill(byte_of(colour.x), byte_of(colour.y), byte_of(colour.z),
                     fx.hollow ? 0 : 255);
-        const float stroke = edge.w * tall;
+        const float stroke = std::max(0.f, edge.w * tall);
+        d->strokeScale = tall;
+        d->livePrimaryStroke = edge.w;
+        d->liveRimStrokes.clear();
+        for (const Canvas2DFx::Rim& r : fx.rims)
+          d->liveRimStrokes.push_back(r.color.w);
         // Outside alignment extends the full stroke width beyond the glyphs,
         // center half, inside none.
         float outline = fx.edgeAlign > 0   ? 2.f * stroke
                         : fx.edgeAlign < 0 ? 0.f
                                            : stroke;
         for (const Canvas2DFx::Rim& rim : fx.rims)
-          if (rim.align >= 0) outline += 2.f * rim.color.w * tall;
+          if (rim.align >= 0) outline += 2.f * std::max(0.f, rim.color.w) * tall;
         const float dx = -x + 0.5f * outline, dy = -y + 0.5f * outline;
         shape->translate(dx, dy);
         *w = 2 * (int)std::ceil(0.5f * (wide + outline));
         *h = 2 * (int)std::ceil(0.5f * (tall + outline));
-        const bool separateEdge = stroke > 0.f && fx.edgeAlign != 0;
-        if (stroke > 0.f && !separateEdge) {
+        const bool separateEdge = fx.edgeAlign != 0;
+        if (!separateEdge) {
           shape->strokeWidth(stroke);
           stroke_paint(shape, edge.xyz, fx.edgeRamp, fx.edgeRampAt, (float)*w,
                        (float)*h, fx);
           if (fx.cap >= 0) shape->strokeCap((tvg::StrokeCap)fx.cap);
-          if (fx.join >= 0) shape->strokeJoin((tvg::StrokeJoin)fx.join);
+          shape->strokeJoin(fx.join >= 0 ? (tvg::StrokeJoin)fx.join
+                                         : tvg::StrokeJoin::Round);
           if (fx.dash > 0.f) {
             const float dashGap[2] = {fx.dash * tall,
                                       (fx.gap > 0.f ? fx.gap : fx.dash) * tall};
@@ -423,14 +429,18 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
         };
         const auto make_primary_edge = [&]() -> tvg::Shape* {
           return stroke_layer(shape, stroke, fx.edgeAlign, edge.xyz,
-                              fx.edgeRamp, fx.edgeRampAt, fx.cap, fx.join,
+                              fx.edgeRamp, fx.edgeRampAt, fx.cap,
+                              fx.join >= 0 ? fx.join : (int)tvg::StrokeJoin::Round,
                               fx.dash * tall, fx.gap * tall, fx.dashFrom * tall,
                               (float)*w, (float)*h, fx, d);
         };
         if (fx.ramp.size() < 2 && colored.empty()) {
-          if (!separateEdge) return over_rims(shape);
+          if (!separateEdge) {
+            d->primaryOnShape = true;
+            return over_rims(shape);
+          }
           tvg::Shape* edged = make_primary_edge();
-          d->letterEdge = edged;
+          d->letterEdge = d->primaryEdge = edged;
           tvg::Scene* top = tvg::Scene::gen();
           top->add(shape), top->add(edged);
           return over_rims(top);
@@ -457,8 +467,8 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
         }
         // Build primary edge and extra rims before transferring `shape` to
         // `sheet->mask` so `shape` stays intact as the glyph outline source.
-        tvg::Shape* edged = stroke > 0.f ? make_primary_edge() : nullptr;
-        if (edged) d->letterEdge = edged;
+        tvg::Shape* edged = make_primary_edge();
+        if (edged) d->letterEdge = d->primaryEdge = edged;
         tvg::Shape* baseCopy =
             fx.rims.empty() ? nullptr
                             : static_cast<tvg::Shape*>(shape->duplicate());

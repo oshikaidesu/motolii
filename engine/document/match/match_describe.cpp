@@ -49,11 +49,12 @@ void told_properties(Rebuild& rebuild) {
       sqlite3_mprintf(
           "select layer, group_concat(name || '=' || value, ' ') from (select "
           "* from keyframe where layer > 0 and (name in (%s) or name glob "
-          "'*_by' or name glob '*:stroke*' or name glob '*:cap' or name glob "
-          "'*:join' or name glob '*:dash*') and not (name in ('metallic', "
-          "'roughness', 'reflectance') "
-          "and layer in (select layer from keyframe where name = 'kind' and "
-          "value != 'solid')) order by layer, name) group by layer",
+          "'*_by' or (name glob '*:stroke*' and name not glob "
+          "'*:stroke_width') or name glob '*:cap' or name glob '*:join' or "
+          "name glob '*:dash*') and not (name in ('metallic', 'roughness', "
+          "'reflectance') and layer in (select layer from keyframe where name "
+          "= 'kind' and value != 'solid')) order by layer, name) group by "
+          "layer",
           doc_making),
       [&](sqlite3_stmt* row) {
         told[sqlite3_column_int(row, 0)] =
@@ -130,6 +131,10 @@ void told_effects(Rebuild& rebuild) {
     if (of.find("kind=image") != std::string::npos &&
         !doc_keys_of(d, layer, "cel").at.empty())
       of += " cel=" + std::to_string(std::llround(doc_cel(d, layer, s.now)));
+    // A plain mesh shape allocates its edge material only when stroke_width > 0.
+    if (of.find("kind=shape") != std::string::npos &&
+        doc_number(d, layer, "stroke_width", s.now, 0) > 0.0)
+      of += " edged";
     of += " order=" + doc_fx_join(doc_fx_list(d, layer));
   }
 }
@@ -145,13 +150,10 @@ void told_held_values(Rebuild& rebuild) {
       if (name[0] != ' ') held->second += " " + name + "~" + is;
   if (const auto held = told.find(d.held.layer); held != told.end())
     for (const auto& [name, is] : d.held.tried) {
-      const size_t colon = name.rfind(':');
-      const std::string base =
-          colon == std::string::npos ? name : name.substr(colon + 1);
+      const std::string base = doc_prop_base(name);
       // A property that moves is redrawn at every time by doc_evaluate anyway.
       // It triggers a rebuild only when it switches on or off.
-      if (strstr(doc_making, ("'" + base + "'").c_str()) &&
-          !doc_sheet_told(d, d.held.layer, base)) {
+      if (doc_is_making(name) && !doc_sheet_told(d, d.held.layer, base)) {
         bool moves = false;
         for (const DocValue& one : doc_values)
           moves = moves || (one.moves && base == one.name);

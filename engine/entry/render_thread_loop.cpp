@@ -343,6 +343,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
               m->window.hover > 0 && m->window.hover != m->window.pick &&
               doc_frame(*m->d, m->window.hover, m->playback.now, k.hover);
           k.rotateHandle = doc_word(*m->d, m->window.pick, "kind") != "camera";
+          doc_desk_cameras(*m->d, m->playback.now, m->window.pick, *m->s);
         }
         snapshot_time(m);
         bent_seen = m->s->bentChanges;

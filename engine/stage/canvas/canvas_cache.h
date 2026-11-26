@@ -118,6 +118,8 @@ struct Canvas2DFx {
   // the bent outline so it is never cut by the box. 0 = plain size.
   float round = 0.f, bloat = 0.f, zigzag = 0.f;
   float ridges = 5.f, smooth = 0.f, offset = 0.f;
+  // Ordered path-operator steps at their extreme values for sizing the canvas.
+  std::vector<PathOpStep> pathSteps;
   // radial selects ThorVG's radial gradient, from the middle outward, instead
   // of a linear one. rampAngle is the rotation, clockwise. rampScale is the
   // length as a fraction of reach. spread is how the gradient continues past
@@ -224,6 +226,31 @@ struct Canvas2D {
   // Derived clip-mask shapes (inside/outside stroke masks, image-fill mask)
   // that mirror `shape`'s path on bend_at without being trimmed. Driver thread.
   std::vector<tvg::Shape*> maskFollowers;
+  // Live-updatable rim stroke handles in fx.rims order (driver thread only).
+  struct RimSlot {
+    tvg::Shape* shape = nullptr;
+    int align = 0;  // -1 inside, 0 center, 1 outside
+  };
+  std::vector<RimSlot> rimSlots;
+  // Separate primary stroke shape (inside/outside aligned); null when stroked
+  // directly on `shape`. Driver thread only.
+  tvg::Shape* primaryEdge = nullptr;
+  bool primaryOnShape = false;
+  bool openLine = false;
+  float openDefaultThick = 0.f;
+  // Pixel scale for stroke widths (canvas height for shapes, tall for text).
+  float strokeScale = 0.f;
+  // Maximum outward stroke reach in pre-scale canvas pixels, and whether any
+  // active stroke uses miter join (whose spike can reach up to 4x stroke width).
+  float maxStrokeOut = 0.f;
+  bool hasMiterStroke = false;
+  // Margin added by place_canvas via p->translate(room, room), and downscale
+  // factor when the padded texture exceeded 4096px.
+  float room = 0.f;
+  float canvasScale = 1.f;
+  // Last stroke widths applied by stroke_at (in layer-height fractions).
+  float livePrimaryStroke = -1.f;
+  std::vector<float> liveRimStrokes;
   // As last trimmed: how much was cut off the end, off the beginning, and the
   // offset along the path.
   filament::math::float3 trimmed{0.f};
@@ -355,6 +382,12 @@ void trim_at(Stage& s, Canvas2D* d, float cut, float begin = 0.f,
 void bend_at(Stage& s, Canvas2D* d, float round, float bloat, float zigzag,
              float ridges, float smooth, float offset,
              const std::vector<PathOpStep>& steps = {});
+
+// Updates primary and extra rim stroke widths in place on the driver thread
+// (fractions of layer height) without rebuilding the texture unless the strokes
+// overflow the padded sheet. No-op if unchanged.
+void stroke_at(Stage& s, Canvas2D* d, float primaryW,
+               const std::vector<float>& rimW);
 
 // Applies Lottie slot overrides (lottie_slots_json) via ThorVG's slot API.
 // No-op if unchanged.

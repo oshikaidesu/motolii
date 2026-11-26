@@ -155,7 +155,7 @@ inline const char* const doc_making =
     ",'duration','speed','text','text_styles','fill','fill_media','fill_rule'"
     ",'wide','points'"
     ",'inner','round','crop_left','crop_top','crop_right','crop_bottom','bloat'"
-    ",'zigzag','offset','warp','clip','stroke','stroke_width','stroke_align'"
+    ",'zigzag','offset','warp','clip','stroke','stroke_align'"
     ",'strokes','align','copies','letter_"
     "spacing','line_spacing','italic','cap','join','heads','head_size','head_"
     "shape','head_start','dash','dash_gap','dash_offset','metallic','roughness'"
@@ -166,6 +166,19 @@ inline const char* const doc_making =
     "'gradient_scale','gradient_spread','wrap','wrap_at','writing','metrics',"
     "'kinsoku','hanging','font_features','split','ior','"
     "dispersion','swim','dark','vivid','marker','mosh','mosh_with','mosh_at'";
+
+// Returns the unprefixed property name ("a1b2c3:stroke_width" -> "stroke_width").
+inline std::string doc_prop_base(const std::string& name) {
+  const size_t colon = name.rfind(':');
+  return colon == std::string::npos ? name : name.substr(colon + 1);
+}
+
+// True when `name` (or its unprefixed base for per-instance props like
+// "<id>:dash") triggers a layer rebuild on change.
+inline bool doc_is_making(const std::string& name) {
+  const std::string base = doc_prop_base(name);
+  return strstr(doc_making, ("'" + base + "'").c_str()) != nullptr;
+}
 
 // -- evaluation: what one call of doc_evaluate works out early and its later
 // phases read. It lives for that call only. --

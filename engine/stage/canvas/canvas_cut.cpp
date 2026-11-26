@@ -131,11 +131,10 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
   if (d->edgeWide <= 0.f) return {d->fillEnd};
   std::vector<float> xy;
   std::vector<uint32_t> idx;
-  // A negative cap or join selects ThorVG's defaults: a square cap and a bevel
-  // join.
+  // Default join is Miter to match UI enum order ("miter round bevel").
   tvg_edge(cmds, cmdsCnt, pts, ptsCnt, d->edgeWide,
            d->fx.cap < 0 ? (int)tvg::StrokeCap::Square : d->fx.cap,
-           d->fx.join < 0 ? (int)tvg::StrokeJoin::Bevel : d->fx.join,
+           d->fx.join < 0 ? (int)tvg::StrokeJoin::Miter : d->fx.join,
            d->fx.dash * h, d->fx.dashFrom * h, trimFrom, trimTo, xy, idx);
   const uint32_t base = (uint32_t)m.pos.size();
   for (size_t i = 0; i < xy.size(); i += 2) point(xy[i], xy[i + 1]);

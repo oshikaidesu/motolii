@@ -222,12 +222,20 @@ struct Stage {
   std::vector<Scissor> scissors;
   // Preview panel state: viewport (w/h/x/y/scale) and selection/hover marks.
   // point: panel pixels per screen point. 0×0 = no panel.
+  struct CameraGizmo {
+    double corners[4][2] = {};
+    double look[2] = {};
+    bool hasFrame = false;
+    bool hasLook = false;
+    bool picked = false;
+  };
   struct {
     uint32_t w = 0, h = 0;
     double x = 0, y = 0, scale = 1, point = 2;
     filament::math::mat4 was, wasCulled;
     bool picked = false, hovered = false, rotateHandle = true;
     double pick[8] = {}, hover[8] = {};
+    std::vector<CameraGizmo> cameras;
   } desk;
   // Post-process pass (screen_fx.h).
   std::function<void()> over;

@@ -37,10 +37,17 @@ void canvas_measure_bent(Stage& s, Canvas2D* d) {
                 std::fabs(box.z - was.z), std::fabs(box.w - was.w)});
   // Tell the render loop to snapshot the box again once it has actually moved.
   if (first || moved > 1e-4f) ++s.bentChanges;
-  // The outline reaches past the texture, so the image clips it: ask for one
-  // rebuild that grows the sheet. A small margin keeps a steady drag from
-  // rebuilding every frame.
-  if (box.x < -0.01f || box.y < -0.01f || box.z > 1.01f || box.w > 1.01f)
+  // Include outward stroke & miter reach when checking for texture-edge clip.
+  const float strokePad =
+      d->maxStrokeOut > 0.f
+          ? d->maxStrokeOut * (d->hasMiterStroke ? 4.f : 1.f) * d->canvasScale
+          : 0.f;
+  const float padX = strokePad / d->canvasWide;
+  const float padY = strokePad / d->canvasHigh;
+  // The outline or its strokes reach past the texture, so the image clips it:
+  // ask for one rebuild that grows the sheet.
+  if (box.x - padX < -0.01f || box.y - padY < -0.01f ||
+      box.z + padX > 1.01f || box.w + padY > 1.01f)
     s.bentOverflow = true;
 }
 
@@ -87,16 +94,17 @@ void bend_at(Stage& s, Canvas2D* d, float round, float bloat, float zigzag,
                (int)std::clamp(is[3], 0.f, 100.f), is[4] > 0.5f,
                std::clamp(is[5], -4.f, 4.f) * high, d->fine);
     }
-    // Measure the bent outline for the grabbed box before any guard resets it,
-    // so the box follows the bend even past the texture's edge.
-    canvas_measure_bent(s, d);
     // A shape bent to more than 64 times the size of its image is not drawn.
     // None of it would be visible, and ThorVG can crash while measuring,
     // dashing and staging a path that large.
-    float x = 0.f, y = 0.f, w = 0.f, h = 0.f;
-    if (d->shape->bounds(&x, &y, &w, &h) == tvg::Result::Success &&
-        !(std::max(w, h) < 64.f * std::max(1.f, d->canvasHigh)))
+    float gx = 0.f, gy = 0.f, gw = 0.f, gh = 0.f;
+    bool clipped64x = false;
+    if (d->shape->bounds(&gx, &gy, &gw, &gh) == tvg::Result::Success &&
+        !(std::max(gw, gh) < 64.f * std::max(1.f, d->canvasHigh))) {
+      canvas_measure_bent(s, d);
       d->shape->reset();
+      clipped64x = true;
+    }
     // Mirror the final bent path onto all derived strokes and clip masks so
     // inside/outside strokes, extra rims, and image-fill masks follow path ops.
     if (!d->strokeFollowers.empty() || !d->maskFollowers.empty() ||
@@ -119,6 +127,78 @@ void bend_at(Stage& s, Canvas2D* d, float round, float bloat, float zigzag,
         sync_path(d->letterEdge);
     }
     canvas_redraw_now(d);
+    // Measure after canvas->update() so parent transforms (room translate /
+    // 4096 downscale) are applied consistently with place_canvas.
+    if (!clipped64x) canvas_measure_bent(s, d);
+  });
+}
+
+void stroke_at(Stage& s, Canvas2D* d, float primaryW,
+               const std::vector<float>& rimW) {
+  if (!d || !d->shape || d->strokeScale <= 0.f) return;
+  if (d->livePrimaryStroke == primaryW && d->liveRimStrokes == rimW) return;
+  d->livePrimaryStroke = primaryW;
+  d->liveRimStrokes = rimW;
+  cache_drop(s, d);
+  interop::on_driver(s.engine, [&s, d, primaryW, rimW] {
+    const float scale = d->strokeScale;
+    const float drawW = std::max(0.f, primaryW * scale);
+    if (d->primaryOnShape) {
+      d->shape->strokeWidth(
+          d->openLine ? (drawW > 0.f ? drawW : d->openDefaultThick) : drawW);
+    } else if (d->primaryEdge) {
+      d->primaryEdge->strokeWidth(
+          drawW <= 0.f ? 0.f : (d->fx.edgeAlign == 0 ? drawW : 2.f * drawW));
+    }
+    const float baseOut = drawW <= 0.f          ? 0.f
+                          : d->fx.edgeAlign > 0  ? drawW
+                          : d->fx.edgeAlign == 0 ? 0.5f * drawW
+                                                 : 0.f;
+    const float baseIn = drawW <= 0.f          ? 0.f
+                         : d->fx.edgeAlign < 0  ? drawW
+                         : d->fx.edgeAlign == 0 ? 0.5f * drawW
+                                                : 0.f;
+    float widerOut = baseOut, widerIn = baseIn;
+    float maxOut = baseOut;
+    bool hasMiter =
+        (baseOut > 0.f &&
+         (d->fx.join < 0 || d->fx.join == (int)tvg::StrokeJoin::Miter));
+    const size_t n = std::min(d->rimSlots.size(), rimW.size());
+    for (size_t i = 0; i < n; ++i) {
+      const Canvas2D::RimSlot& slot = d->rimSlots[i];
+      if (!slot.shape) continue;
+      const float rw = std::max(0.f, rimW[i] * scale);
+      const int rJoin = i < d->fx.rims.size() ? d->fx.rims[i].join : -1;
+      const bool rimMiter =
+          rJoin < 0 || rJoin == (int)tvg::StrokeJoin::Miter;
+      if (slot.align > 0) {
+        if (rw > 0.f) {
+          widerOut += rw;
+          slot.shape->strokeWidth(2.f * widerOut);
+          maxOut = std::max(maxOut, widerOut);
+          if (rimMiter) hasMiter = true;
+        } else {
+          slot.shape->strokeWidth(0.f);
+        }
+      } else if (slot.align < 0) {
+        if (rw > 0.f) {
+          widerIn += rw;
+          slot.shape->strokeWidth(2.f * widerIn);
+        } else {
+          slot.shape->strokeWidth(0.f);
+        }
+      } else {
+        slot.shape->strokeWidth(rw);
+        if (rw > 0.f) {
+          maxOut = std::max(maxOut, 0.5f * rw);
+          if (rimMiter) hasMiter = true;
+        }
+      }
+    }
+    d->maxStrokeOut = maxOut;
+    d->hasMiterStroke = hasMiter;
+    canvas_redraw_now(d);
+    canvas_measure_bent(s, d);
   });
 }
 

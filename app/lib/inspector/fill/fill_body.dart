@@ -37,6 +37,11 @@ class FillBody extends StatelessWidget {
     'stroke',
     'stroke_width',
     'stroke_align',
+    'cap',
+    'join',
+    'dash',
+    'dash_gap',
+    'dash_offset',
   };
 
   @override
@@ -49,6 +54,10 @@ class FillBody extends StatelessWidget {
     final strokeP = byId['stroke'];
     final strokeWidthP = byId['stroke_width'];
     final strokeAlignP = byId['stroke_align'];
+    final primaryDetails = <Parameter>[
+      for (final id in const ['cap', 'join', 'dash', 'dash_gap', 'dash_offset'])
+        ?byId[id],
+    ];
 
     // Engine's fold is the source of truth for gradient sub-parameters.
     // Discrete choices (gradient type / spread) live inside FillPreview's
@@ -119,14 +128,16 @@ class FillBody extends StatelessWidget {
             extraStrokes.any(
               (sc) => sc.params.any((p) => p.id.endsWith(':stroke_align')),
             );
-        final hasExtraDetails = extraStrokes.any(
-          (sc) => sc.params.any(
-            (p) =>
-                !p.id.endsWith(':stroke') &&
-                !p.id.endsWith(':stroke_width') &&
-                !p.id.endsWith(':stroke_align'),
-          ),
-        );
+        final hasExtraDetails =
+            primaryDetails.isNotEmpty ||
+            extraStrokes.any(
+              (sc) => sc.params.any(
+                (p) =>
+                    !p.id.endsWith(':stroke') &&
+                    !p.id.endsWith(':stroke_width') &&
+                    !p.id.endsWith(':stroke_align'),
+              ),
+            );
         final hasRemovable =
             extraStrokes.isNotEmpty && doc.actions.onCardRemove != null;
 
@@ -186,7 +197,7 @@ class FillBody extends StatelessWidget {
                     alignId: strokeAlignP == null ? null : 'v_stroke_align',
                     alignParam: strokeAlignP,
                     label: 'Stroke',
-                    details: const [],
+                    details: primaryDetails,
                     reserveAlignSlot: hasAlignControl,
                     reserveDetailsSlot: hasExtraDetails,
                     reserveRemoveSlot: hasRemovable,

@@ -261,6 +261,12 @@ void evaluate_cut_shape(Doc& d, int layer, DocShownLayer& t, double now) {
   float3 trim{};
   const std::vector<PathOpStep> opSteps =
       doc_path_op_steps(d, layer, now, trim);
+  float edgeWide = -1.f;
+  if (t.drawn->edgeLook && t.units > 0.0 && t.drawn->fx.overHigh > 0.f) {
+    const float wFrac = (float)(std::max(0.0, (double)num("stroke_width", 0)) /
+                                (t.units * t.drawn->fx.overHigh));
+    edgeWide = wFrac * t.drawn->plainHigh;
+  }
   // Cut the path again if anything about it changed.
   cut_at(s, t.drawn, trim,
          {num("round", 0), num("bloat", 0), num("zigzag", 0),
@@ -268,7 +274,7 @@ void evaluate_cut_shape(Doc& d, int layer, DocShownLayer& t, double now) {
           num("rough", 0), num("rough_detail", 0.03),
           std::round(num("resample", 0)), num("voxel", 0),
           num("path_smooth", 0)},
-         join, morph, trace, opSteps);
+         join, morph, trace, opSteps, edgeWide);
 }
 
 }  // namespace motolii

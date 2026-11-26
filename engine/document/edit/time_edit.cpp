@@ -165,7 +165,7 @@ bool doc_let_go(Doc& d, bool keep) {
   if (!keep || (h.tried.empty() && h.said.empty() && !has_bar_move)) {
     bool needs_match = !h.said.empty();
     for (const auto& [name, _] : h.tried) {
-      if (strstr(doc_making, ("'" + name + "'").c_str())) {
+      if (doc_is_making(name)) {
         needs_match = true;
         break;
       }
@@ -191,17 +191,16 @@ bool doc_let_go(Doc& d, bool keep) {
   }
   for (const auto& [name, is] : h.tried) {
     if (has_bar_move && name == "start") continue;
+    const std::string base = doc_prop_base(name);
     bool moves = false;
     for (const DocValue& one : doc_values)
-      moves = moves || (one.moves && name == one.name);
-    // Names starting with js_ are parameters of the layer's scripts, which are
-    // effects, found as doc_knows finds them. One that the script file declares
-    // animatable, a track, takes a keyframe. Any other value is set and loses
-    // all its keyframes.
-    if (!moves && name.rfind("js_", 0) == 0)
+      moves = moves || (one.moves && base == one.name);
+    // Names starting with js_ (including "<id>:js_...") are script/effect
+    // parameters; animatable ones take keyframes via doc_put.
+    if (!moves && base.rfind("js_", 0) == 0)
       for (const DocScript* sc : doc_scripts_on(d, h.layer))
         for (const DocValue& one : sc->values)
-          moves = moves || (one.moves && name == one.name);
+          moves = moves || (one.moves && base == one.name);
     if (!(moves ? doc_put(d, h.layer, name.c_str(), d.stage->now, is)
                 : doc_set(d, h.layer, name.c_str(), is)))
       break;

@@ -50,9 +50,10 @@ constexpr size_t cuts_most = 256ull << 20;
 uint64_t cut_key(float3 trim, const std::array<float, 11>& bend,
                  const std::vector<PathOpStep>& steps,
                  const Canvas2D::Other& join, const Canvas2D::Other& morph,
-                 const Canvas2D::Other& trace) {
+                 const Canvas2D::Other& trace, float edgeWide) {
   // FNV-1a over everything the cut depends on.
   uint64_t h = fnv1a64(&trim, sizeof trim);
+  h = fnv1a64(&edgeWide, sizeof edgeWide, h);
   h = fnv1a64(bend.data(), sizeof bend, h);
   if (!steps.empty())
     h = fnv1a64(steps.data(), steps.size() * sizeof(PathOpStep), h);
@@ -189,21 +190,25 @@ Canvas2D* flat_mesh(Stage& s, const char* form, float wide, const mat4f& place,
 void cut_at(Stage& s, Canvas2D* d, float3 trim,
             const std::array<float, 11>& bend, Canvas2D::Other join,
             Canvas2D::Other morph, Canvas2D::Other trace,
-            const std::vector<PathOpStep>& steps) {
+            const std::vector<PathOpStep>& steps, float edgeWide) {
   if (join.how < 0 || join.by.empty()) join = {};
   if (morph.much <= 0.f || morph.by.empty()) morph = {};
   if (trace.by.empty()) trace = {};
+  const float wantEdge = edgeWide >= 0.f ? edgeWide : d->edgeWide;
+  const bool edgeChanged = std::fabs(wantEdge - d->edgeWide) > 1e-4f;
   const bool joins =
       !(join == d->joined) || !(morph == d->morphed) || !(trace == d->traced);
   if (!d->cut || !d->outline ||
       (trim == d->trimmed && bend == d->bent && steps == d->bentSteps &&
-       !joins))
+       !joins && !edgeChanged))
     return;
-  const uint64_t key = cut_key(trim, bend, steps, join, morph, trace);
+  const uint64_t key =
+      cut_key(trim, bend, steps, join, morph, trace, wantEdge);
   if (const auto cached = d->cuts.all.find(key); cached != d->cuts.all.end()) {
     // This exact cut was made before; reuse it.
     const Canvas2D::Cut& c = cached->second;
     d->trimmed = trim, d->bent = bend, d->bentSteps = steps,
+    d->edgeWide = wantEdge,
     d->bentVoxel = steps.empty() ? bend[9] > 0.f
                                  : (!steps.empty() && steps.back().kind == 6 &&
                                     steps.back().a > 0.f),
@@ -221,6 +226,7 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
   }
   const bool refillTrim = !d->hollow && !(trim == d->trimmed);
   d->trimmed = trim;
+  d->edgeWide = wantEdge;
   const bool rebend = bend != d->bent || steps != d->bentSteps || joins,
              refill = rebend || refillTrim;
   if (rebend) {

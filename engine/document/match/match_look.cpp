@@ -116,8 +116,11 @@ void look_material(LayerBuild& build) {
     fill_colours(word, rimRamp, rimRampAt, hex);
     if (hex < 0) continue;
     const double wide =
-        doc_number(d, layer, (id + ":stroke_width").c_str(), 0, 0) / units;
-    if (wide > 0.0) {
+        std::max(0.0,
+                 doc_number(d, layer, (id + ":stroke_width").c_str(),
+                            build.s.now, 0)) /
+        units;
+    {
       Canvas2DFx::Rim rim;
       rim.color = float4{(float)((hex >> 16) & 255) / 255.f,
                          (float)((hex >> 8) & 255) / 255.f,
@@ -366,13 +369,17 @@ void match_stroke(LayerBuild& build) {
   build.up = s.camera->getProjectionMatrix() * s.camera->getViewMatrix() *
              math::double4{0, 1, 0, 1};
   const math::double4& up = build.up;
-  build.edge = edgeRgb < 0 ? float4{0.f}
-                           : float4{float3{(float)((edgeRgb >> 16) & 255),
-                                           (float)((edgeRgb >> 8) & 255),
-                                           (float)(edgeRgb & 255)} /
-                                        255.f,
-                                    (float)(build.number("stroke_width", 0) /
-                                            (0.5 * s.h * up.y / up.w))};
+  build.edge = edgeRgb < 0
+                   ? float4{0.f}
+                   : float4{float3{(float)((edgeRgb >> 16) & 255),
+                                   (float)((edgeRgb >> 8) & 255),
+                                   (float)(edgeRgb & 255)} /
+                                255.f,
+                            (float)(std::max(0.0,
+                                             doc_number(build.d, layer,
+                                                        "stroke_width", s.now,
+                                                        0)) /
+                                    (0.5 * s.h * up.y / up.w))};
   if (!stroke.empty() && edgeRgb < 0)
     build.why = "a stroke is six digits, as ff3366, or colours for a gradient";
   // Image points per stage unit, where layers start.
@@ -387,7 +394,8 @@ void match_flat_look(LayerBuild& build) {
   look_edge_ends(build);
   // Build at the largest size the effects reach. Each time then evaluates
   // them as they are at that time.
-  build.fxOk = doc_fx(build.d, build.layer, 0.0, true, build.fx, build.why);
+  build.fxOk =
+      doc_fx(build.d, build.layer, build.s.now, true, build.fx, build.why);
 }
 
 }  // namespace motolii

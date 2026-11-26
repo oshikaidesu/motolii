@@ -418,14 +418,21 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
   } else {
     // `by` is the name of a property. Save its original value first, so that it
     // can be restored when the drag is discarded.
-    was(by);
+    const double before = was(by);
     // `a` is the value the user sees. A value turned by a macro includes the
     // macro's contribution, so subtract it; see expressions.h.
-    ok = tries(by, doc_macro_own(d, h.layer, by, now, a));
-    // A property that the layer is built from is rebuilt at once, not when the
-    // drag ends.
-    if (ok && strstr(doc_making, ("'" + std::string(by) + "'").c_str()))
-      ok = doc_match(d);
+    const double nextVal = doc_macro_own(d, h.layer, by, now, a);
+    ok = tries(by, nextVal);
+    // A property that the layer is built from (including prefixed instance
+    // properties like "<id>:dash") is rebuilt at once, not when the drag ends.
+    // For live-evaluated stroke_width, only rebuild when crossing 0 <-> >0 on
+    // a mesh shape that needs its edge material created/removed.
+    const bool strokeToggle =
+        doc_prop_base(by) == "stroke_width" &&
+        ((before > 0.0) != (nextVal > 0.0)) &&
+        shown != d.on_stage.shown.end() && shown->second.drawn &&
+        shown->second.drawn->cut;
+    if (ok && (doc_is_making(by) || strokeToggle)) ok = doc_match(d);
   }
   if (d.stage) doc_evaluate(d, now);
   return ok;

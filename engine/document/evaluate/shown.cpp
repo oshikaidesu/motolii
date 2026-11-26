@@ -133,14 +133,66 @@ std::string doc_gizmo(Doc& d, int layer, double now) {
   return said;
 }
 
+void doc_desk_cameras(Doc& d, double now, int pickedLayer, Stage& s) {
+  s.desk.cameras.clear();
+  if (!d.working_camera.on) return;
+  for (const int layer : doc_layers(d)) {
+    if (doc_word(d, layer, "kind") != "camera") continue;
+    const DocViewCamera e = doc_view_camera_of(d, layer, now);
+    const double high = 6.0 * e.far * std::tan(0.5 * e.fov),
+                 wide = high * double(s.w) / double(s.h);
+    const math::double3 x = (e.round * math::double4{wide, 0, 0, 0}).xyz,
+                        y = (e.round * math::double4{0, high, 0, 0}).xyz;
+    const math::double3 pts[5] = {e.look - x + y, e.look + x + y,
+                                  e.look + x - y, e.look - x - y, e.look};
+    Stage::CameraGizmo g;
+    g.picked = (layer == pickedLayer);
+    g.hasFrame = true;
+    for (int i = 0; i < 4; ++i) {
+      const math::double4 c = s.camera->getProjectionMatrix() *
+                              s.camera->getViewMatrix() *
+                              math::double4{pts[i], 1.0};
+      if (c.w <= 0.0) {
+        g.hasFrame = false;
+        break;
+      }
+      const math::double2 at = doc_seen(d, pts[i]);
+      g.corners[i][0] = at.x;
+      g.corners[i][1] = at.y;
+    }
+    const math::double4 cl = s.camera->getProjectionMatrix() *
+                             s.camera->getViewMatrix() *
+                             math::double4{pts[4], 1.0};
+    if (cl.w > 0.0) {
+      const math::double2 at = doc_seen(d, pts[4]);
+      g.look[0] = at.x;
+      g.look[1] = at.y;
+      g.hasLook = true;
+    }
+    if (g.hasFrame || g.hasLook) s.desk.cameras.push_back(g);
+  }
+}
+
 double doc_point(Doc& d, int layer, double now) {
-  const math::double3 at =
+  const auto shown = d.on_stage.shown.find(layer);
+  const bool is2d = shown != d.on_stage.shown.end()
+                        ? shown->second.space == 2
+                        : doc_literal_word(d, layer, "space") == "2d";
+  math::double3 at =
       (doc_above(d, layer, now) *
        math::double4{doc_number(d, layer, "x", now, 0),
                      doc_number(d, layer, "y", now, 0),
                      doc_number(d, layer, "z", now, 0), 1.0})
           .xyz;
-  return doc_seen(d, at + math::double3{1, 0, 0}).x - doc_seen(d, at).x;
+  if (is2d) {
+    // Matches doc_place: 2D layers live on the camera's z=0 plane regardless of
+    // any stored z offset.
+    at.z = 0.0;
+    at = (d.camera.rig * math::double4{at, 1.0}).xyz;
+  }
+  const math::double3 right = d.stage->camera->getModelMatrix().upperLeft()[0];
+  const math::double2 p0 = doc_seen(d, at), p1 = doc_seen(d, at + right);
+  return std::max(1e-3, std::hypot(p1.x - p0.x, p1.y - p0.y));
 }
 
 math::mat4 doc_shown_at(Doc& d, int layer, double now) {
@@ -169,7 +221,7 @@ bool doc_frame(Doc& d, int layer, double now, double* frame) {
   frame[4] = -doc_number(d, layer, "rotate", now, 0);
   const math::double3 anchor{doc_number(d, layer, "anchor_x", now, 0) * half.x,
                              doc_number(d, layer, "anchor_y", now, 0) * half.y,
-                             0.0};
+                             doc_number(d, layer, "anchor_z", now, 0) * deep};
   // The point it rotates about.
   const math::double2 pivot = doc_seen(
       d, (doc_shown_at(d, layer, now) * math::double4{anchor, 1.0}).xyz);

@@ -200,20 +200,28 @@ Canvas2D* flat(Stage& s, const char* form, float wide, const mat4f& place,
                                     4096.f / std::max(wide, 1e-3f));
         *h = std::max(2, 2 * (int)std::ceil(0.5f * tall));
         *w = std::max(2, 2 * (int)std::ceil(0.5f * tall * wide));
-        // Stroke width capped to half the shorter side; inset keeps the outside
-        // portion inside the canvas. Whole points keep ThorVG's corner rounding
-        // colinear (_colinear in tvgLottieModifier.cpp).
-        const float strokeW =
-            std::min(edge.w * (float)*h, 0.5f * (float)std::min(*w, *h));
+        // Stroke width capped only for the initial inset; live stroke_at can
+        // grow freely and place_canvas / bentOverflow expand the sheet.
+        const float strokeW = std::max(0.f, edge.w * (float)*h);
+        const float insetCap = 0.5f * (float)std::min(*w, *h);
         const float in =
             fx.edgeAlign < 0 ? 0.f
             : fx.edgeAlign > 0
                 ? std::round(std::min(strokeW, 0.25f * (float)std::min(*w, *h)))
-                : std::round(0.5f * strokeW);
-        const float drawW = fx.edgeAlign == 0 ? 2.f * in : std::round(strokeW);
+                : std::round(0.5f * std::min(strokeW, insetCap));
+        const float drawW =
+            fx.edgeAlign == 0 && strokeW <= insetCap ? 2.f * in : strokeW;
         // Line width of a wave or spiral: the stroke width, or a fraction of
         // the height.
         const float thick = drawW > 0.f ? drawW : 0.08f * (float)*h;
+        const bool openLine = !strcmp(form, "wave") || !strcmp(form, "spiral");
+        d->strokeScale = (float)*h;
+        d->openLine = openLine;
+        d->openDefaultThick = 0.08f * (float)*h;
+        d->livePrimaryStroke = edge.w;
+        d->liveRimStrokes.clear();
+        for (const Canvas2DFx::Rim& r : fx.rims)
+          d->liveRimStrokes.push_back(r.color.w);
         tvg::Shape* shape = d->shape = tvg::Shape::gen();
         flat_path(d, shape, form, *w, *h, in, points, inner, round, 0.f);
         shape->fill(byte_of(colour.x), byte_of(colour.y), byte_of(colour.z),
@@ -222,9 +230,9 @@ Canvas2D* flat(Stage& s, const char* form, float wide, const mat4f& place,
           shape->fill(ramp_of(fx.ramp, (float)*w, (float)*h, fx.radial,
                               fx.rampAngle, fx.rampScale, fx.spread, fx.rampAt,
                               fx.rampBlend));
-        const bool openLine = !strcmp(form, "wave") || !strcmp(form, "spiral");
-        const bool separateEdge = !openLine && drawW > 0.f && fx.edgeAlign != 0;
-        if (drawW > 0.f && !separateEdge) {
+        const bool separateEdge = !openLine && fx.edgeAlign != 0;
+        d->primaryOnShape = !separateEdge;
+        if (!separateEdge && !openLine) {
           shape->strokeWidth(drawW);
           stroke_paint(shape, edge.xyz, fx.edgeRamp, fx.edgeRampAt, (float)*w,
                        (float)*h, fx);
@@ -244,7 +252,9 @@ Canvas2D* flat(Stage& s, const char* form, float wide, const mat4f& place,
         }
         if (!separateEdge) {
           if (fx.cap >= 0) shape->strokeCap((tvg::StrokeCap)fx.cap);
-          if (fx.join >= 0) shape->strokeJoin((tvg::StrokeJoin)fx.join);
+          // Match UI enum order ("miter round bevel") instead of ThorVG's Bevel.
+          shape->strokeJoin(fx.join >= 0 ? (tvg::StrokeJoin)fx.join
+                                         : tvg::StrokeJoin::Miter);
           // Dashes and gaps, as fractions of the height. gap at 0 equals dash,
           // so a dash set alone draws evenly spaced dashes.
           if (fx.dash > 0.f) {
@@ -268,6 +278,7 @@ Canvas2D* flat(Stage& s, const char* form, float wide, const mat4f& place,
               shape, drawW, fx.edgeAlign, edge.xyz, fx.edgeRamp, fx.edgeRampAt,
               fx.cap, fx.join, fx.dash * (float)*h, fx.gap * (float)*h,
               fx.dashFrom * (float)*h, (float)*w, (float)*h, fx, d);
+          d->primaryEdge = edgeShape;
           tvg::Scene* pair = tvg::Scene::gen();
           pair->add(body);
           pair->add(edgeShape);

@@ -191,10 +191,12 @@ tvg::Shape* stroke_layer(tvg::Shape* base, float strokeW, int align, float3 rgb,
   tvg::Shape* s = static_cast<tvg::Shape*>(base->duplicate());
   s->fill(0, 0, 0, 0);
   // Double width for inside/outside because the fill mask keeps one half.
-  s->strokeWidth(align == 0 ? strokeW : 2.f * strokeW);
+  s->strokeWidth(strokeW <= 0.f ? 0.f : (align == 0 ? strokeW : 2.f * strokeW));
   stroke_paint(s, rgb, ramp, rampAt, w, h, fx);
   if (cap >= 0) s->strokeCap((tvg::StrokeCap)cap);
-  if (join >= 0) s->strokeJoin((tvg::StrokeJoin)join);
+  // Unset join (-1) defaults to Miter to match the UI enum order ("miter round
+  // bevel") and SVG/AE defaults rather than ThorVG's Bevel default.
+  s->strokeJoin(join >= 0 ? (tvg::StrokeJoin)join : tvg::StrokeJoin::Miter);
   if (dash > 0.f) {
     const float dashGap[2] = {dash, gap > 0.f ? gap : dash};
     s->strokeDash(dashGap, 2, dashFrom);
@@ -217,30 +219,51 @@ tvg::Shape* stroke_layer(tvg::Shape* base, float strokeW, int align, float3 rgb,
 tvg::Paint* stroke_with_rims(tvg::Paint* top, tvg::Shape* base, float baseOut,
                              float baseIn, float rimScale, float w, float h,
                              const Canvas2DFx& fx, Canvas2D* owner) {
-  if (fx.rims.empty()) return top;
+  float maxOut = baseOut;
+  bool hasMiter =
+      (baseOut > 0.f && (fx.join < 0 || fx.join == (int)tvg::StrokeJoin::Miter));
+  if (fx.rims.empty()) {
+    if (owner) owner->maxStrokeOut = maxOut, owner->hasMiterStroke = hasMiter;
+    return top;
+  }
   std::vector<tvg::Paint*> behind, ahead;
   float widerOut = baseOut, widerIn = baseIn;
   for (const Canvas2DFx::Rim& rim : fx.rims) {
-    const float rw = rim.color.w * rimScale;
-    if (rw <= 0.f) continue;
+    const float rw = std::max(0.f, rim.color.w * rimScale);
     const float dash = rim.dash * rimScale, gap = rim.gap * rimScale,
                 dashFrom = rim.dashFrom * rimScale;
+    const bool rimMiter =
+        rim.join < 0 || rim.join == (int)tvg::StrokeJoin::Miter;
+    tvg::Shape* layer = nullptr;
     if (rim.align > 0) {
-      widerOut += rw;
-      behind.push_back(stroke_layer(base, widerOut, 1, rim.color.xyz, rim.ramp,
-                                    rim.rampAt, rim.cap, rim.join, dash, gap,
-                                    dashFrom, w, h, fx, owner));
+      if (rw > 0.f) widerOut += rw;
+      layer = stroke_layer(base, rw > 0.f ? widerOut : 0.f, 1, rim.color.xyz,
+                           rim.ramp, rim.rampAt, rim.cap, rim.join, dash, gap,
+                           dashFrom, w, h, fx, owner);
+      behind.push_back(layer);
+      if (rw > 0.f) {
+        maxOut = std::max(maxOut, widerOut);
+        if (rimMiter) hasMiter = true;
+      }
     } else if (rim.align < 0) {
-      widerIn += rw;
-      ahead.push_back(stroke_layer(base, widerIn, -1, rim.color.xyz, rim.ramp,
-                                   rim.rampAt, rim.cap, rim.join, dash, gap,
-                                   dashFrom, w, h, fx, owner));
+      if (rw > 0.f) widerIn += rw;
+      layer = stroke_layer(base, rw > 0.f ? widerIn : 0.f, -1, rim.color.xyz,
+                           rim.ramp, rim.rampAt, rim.cap, rim.join, dash, gap,
+                           dashFrom, w, h, fx, owner);
+      ahead.push_back(layer);
     } else {
-      ahead.push_back(stroke_layer(base, rw, 0, rim.color.xyz, rim.ramp,
-                                   rim.rampAt, rim.cap, rim.join, dash, gap,
-                                   dashFrom, w, h, fx, owner));
+      layer = stroke_layer(base, rw, 0, rim.color.xyz, rim.ramp, rim.rampAt,
+                           rim.cap, rim.join, dash, gap, dashFrom, w, h, fx,
+                           owner);
+      ahead.push_back(layer);
+      if (rw > 0.f) {
+        maxOut = std::max(maxOut, 0.5f * rw);
+        if (rimMiter) hasMiter = true;
+      }
     }
+    if (owner) owner->rimSlots.push_back({layer, rim.align});
   }
+  if (owner) owner->maxStrokeOut = maxOut, owner->hasMiterStroke = hasMiter;
   if (behind.empty() && ahead.empty()) return top;
   tvg::Scene* all = tvg::Scene::gen();
   // Widest outside rim first so narrower rims stack cleanly on top.

@@ -19,6 +19,7 @@
 
 #include "community/after_effects/lottie_slots.h"
 #include "document/document.h"
+#include "document/edit/stroke_put.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/evaluate_copies.h"
 #include "document/evaluate/evaluate_materials.h"
@@ -233,6 +234,40 @@ void layer_evaluated(const Evaluation& evaluation, size_t i) {
     }
     trim_at(s, t.drawn, trim.x, trim.y, trim.z);
     bend_at(s, t.drawn, rnd, blt, zig, rdg, smz, off, opSteps);
+    // Live-update primary & extra stroke widths without rebuilding the canvas.
+    if (t.drawn->strokeScale > 0.f && t.units > 0.0 &&
+        t.drawn->fx.overHigh > 0.f) {
+      const double denom = t.units * t.drawn->fx.overHigh;
+      const float primaryW =
+          (float)(std::max(0.0, doc_number(d, layer, "stroke_width", now, 0)) /
+                  denom);
+      std::vector<float> rimW;
+      if (!t.drawn->rimSlots.empty()) {
+        for (const std::string& entry : doc_stroke_list(d, layer)) {
+          const std::string id = fx_entry_id(entry);
+          if (id.empty()) continue;
+          const std::string word =
+              doc_word(d, layer, (id + ":stroke").c_str());
+          // Match look_material's valid-color filter so rim indices align 1:1.
+          const size_t sp = word.find_first_of(" \t\r\n");
+          std::string first =
+              sp == std::string::npos ? word : word.substr(0, sp);
+          const size_t at = first.find('@');
+          if (at != std::string::npos) first.resize(at);
+          if ((first.size() != 6 && first.size() != 8) ||
+              first.find_first_not_of("0123456789abcdefABCDEF") !=
+                  std::string::npos)
+            continue;
+          rimW.push_back(
+              (float)(std::max(0.0,
+                               doc_number(d, layer,
+                                          (id + ":stroke_width").c_str(), now,
+                                          0)) /
+                      t.units));
+        }
+      }
+      stroke_at(s, t.drawn, primaryW, rimW);
+    }
   }
   const CopyPlaces places = evaluate_copy_places(d, layer, now);
   evaluate_splat(d, layer, t, now);

@@ -79,7 +79,7 @@ inline const DocCard doc_cards[] = {
     // which sit on its image.
     {"Fill",
      "fill fill_media gradient gradient_angle gradient_scale gradient_spread "
-     "stroke stroke_width stroke_align"},
+     "stroke stroke_width stroke_align cap join dash dash_gap dash_offset"},
     // There is no Copies card. The number of copies and the copies' own values
     // are on the card of
     // the first expression, see doc_cards_of
@@ -127,10 +127,7 @@ inline const DocCard doc_cards[] = {
     // The shapes of the open ends of a line
     // Motion's line start and
     // end.
-    {"Line",
-     "cap join dash dash_gap dash_offset heads head_shape head_start "
-     "head_size",
-     nullptr, nullptr, true},
+    {"Line", "heads head_shape head_start head_size", nullptr, nullptr, true},
     {"Bevel", "bevel bevel_depth bevel_color bevel_metallic bevel_roughness",
      nullptr, nullptr, true},
     // After Effects' Side and Back Color: the other faces of a thick layer.

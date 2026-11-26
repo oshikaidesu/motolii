@@ -183,7 +183,7 @@ class ViewPainter extends CustomPainter {
     }
     if (gaps.isNotEmpty) _drawGaps(c);
     if (hideGizmos) {
-      if (keepCameraGizmos) {
+      if (keepCameraGizmos && !marked) {
         for (final id in scene.gizmos.keys) {
           if (scene.layer(id)?.kind == LayerKind.camera) _gizmo(c, id);
         }
@@ -202,8 +202,10 @@ class ViewPainter extends CustomPainter {
     if (ArtGeometry.boxOf(scene, parent) case final b?) {
       c.drawPath(_boxPath(b), linePaint(Grey.g63, 1));
     }
-    for (final id in scene.gizmos.keys) {
-      _gizmo(c, id);
+    if (!marked) {
+      for (final id in scene.gizmos.keys) {
+        _gizmo(c, id);
+      }
     }
     if (cameraMode && scene.gizmos.isEmpty) {
       final frame = [

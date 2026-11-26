@@ -286,7 +286,7 @@ inline const DocValue doc_values[] = {
     // keyed as "<id>:stroke" and "<id>:stroke_width" (stroke_put.h).
     {"strokes", doc_sheet_kinds, 0, 0, false, ""},
     {"stroke", doc_sheet_kinds, 0, 0, false, ""},
-    {"stroke_width", doc_sheet_kinds, 0, 1000, false, nullptr},
+    {"stroke_width", doc_sheet_kinds, 0, 1000, true, nullptr},
     // Box width in multiples of line height (community/css/text.h).
     {"wrap", "text", 0, 0, false,
      "none character word smart ellipsis vertical"},

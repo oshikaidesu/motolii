@@ -12,6 +12,7 @@
 #include "document/edit/hold.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/time_edit.h"
+#include "document/evaluate/evaluate.h"
 #include "document/evaluate/value_at.h"
 
 namespace motolii {
@@ -180,6 +181,42 @@ TEST(HoldOverlay, UnkeyResolvesOffGridAndFloatDriftedTimestampsWithoutDuplicatin
   ASSERT_TRUE(doc_key(*h.d, 1, "x", 80.0 / 60.0, 5.0));
   EXPECT_EQ(doc_keys(*h.d, 1, "x"), 2);
   EXPECT_EQ(doc_keys(*h.d, 1, "x", 80.0 / 60.0), 1);
+}
+
+TEST(HoldOverlay, PrefixedStrokeWidthCarriesInMemoryAndRecognizesMakingProps) {
+  EXPECT_EQ(doc_prop_base("a1b2c3:stroke_width"), "stroke_width");
+  EXPECT_FALSE(doc_is_making("stroke_width"));
+  EXPECT_FALSE(doc_is_making("a1b2c3:stroke_width"));
+  EXPECT_TRUE(doc_is_making("dash"));
+  EXPECT_TRUE(doc_is_making("a1b2c3:dash"));
+
+  HeldDoc h;
+  h.AddLayer(1, "shape", 0.0);
+  h.Put(1, "stroke_width", 0.0, 4.0);
+  sqlite3_exec(h.d->file,
+               "insert into keyframe(layer, name, at, value) values "
+               "(1, 'strokes', 0.0, 'a1b2c3:');"
+               "insert into keyframe(layer, name, at, value) values "
+               "(1, 'a1b2c3:stroke', 0.0, 'ffffff');"
+               "insert into keyframe(layer, name, at, value) values "
+               "(1, 'a1b2c3:stroke_width', 0.0, 8.0);",
+               nullptr, nullptr, nullptr);
+  doc_forget(*h.d);
+
+  const long changes_before = sqlite3_total_changes(h.d->file);
+  ASSERT_TRUE(doc_hold(*h.d, 1));
+  ASSERT_TRUE(doc_carry(*h.d, "stroke_width", 12.0, 0.0));
+  ASSERT_TRUE(doc_carry(*h.d, "a1b2c3:stroke_width", 18.0, 0.0));
+  // Live drag updates in-memory evaluation without touching SQLite.
+  EXPECT_EQ(sqlite3_total_changes(h.d->file), changes_before);
+  EXPECT_NEAR(doc_number(*h.d, 1, "stroke_width", 0.0, 0.0), 12.0, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 1, "a1b2c3:stroke_width", 0.0, 0.0), 18.0, 1e-6);
+
+  // Cancel restores both original values cleanly.
+  ASSERT_TRUE(doc_let_go(*h.d, false));
+  EXPECT_EQ(sqlite3_total_changes(h.d->file), changes_before);
+  EXPECT_NEAR(doc_number(*h.d, 1, "stroke_width", 0.0, 0.0), 4.0, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 1, "a1b2c3:stroke_width", 0.0, 0.0), 8.0, 1e-6);
 }
 
 }  // namespace
