@@ -140,9 +140,10 @@ class WorkspaceController extends ChangeNotifier {
   /// The folder holding the document's file.
   String? documentFolder;
 
-  /// Host callbacks: resize and export.
+  /// Host callbacks: resize, export, and debug Flutter hot reload / restart.
   void Function(int wide, int high)? onSize;
   VoidCallback? onRender;
+  Future<void> Function({bool restart})? onReload;
 
   /// Where the next export is written. Null = default beside the project.
   String? renderTo;

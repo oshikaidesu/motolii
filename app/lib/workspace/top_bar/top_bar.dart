@@ -4,12 +4,15 @@ import 'package:motolii/workspace/commands/keymap.dart' show CommandIntent;
 import 'package:motolii/workspace/top_bar/load_meter.dart';
 import 'package:motolii/workspace/top_bar/render_button.dart';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/skin_parts.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/disk.dart' show modifiedOf;
+import 'package:motolii/storage/flutter_reload.dart' show triggerFlutterReload;
 import 'package:motolii/storage/window_shade.dart' show syncWindowShade;
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/controls.dart'
@@ -86,6 +89,7 @@ class TopBar extends StatelessWidget {
           SizedBox(width: Shape.s(10)),
           const ZoomReadout(),
           const _ShadeSwitch(),
+          if (kDebugMode) const _ReloadButton(),
           SizedBox(width: Shape.s(10)),
           const LoadMeter(),
           const Waited(),
@@ -197,6 +201,54 @@ void _drawUndo(Canvas canvas, Size s, Color c) {
         ..moveTo(4, 1)
         ..lineTo(1, 4)
         ..lineTo(4, 7),
+      p,
+    );
+}
+
+/// Triggers Flutter Hot Reload (click) or Hot Restart (Shift+click) over the cross-platform VM Service.
+class _ReloadButton extends StatelessWidget {
+  const _ReloadButton();
+
+  static Future<void> _reload(BuildContext context) async {
+    final ws = WorkspaceScope.read(context);
+    final restart = HardwareKeyboard.instance.isShiftPressed;
+    if (ws.onReload case final run?) {
+      await run(restart: restart);
+      return;
+    }
+    final ok = await triggerFlutterReload(restart: restart);
+    if (!ok) {
+      ws.notice = 'flutter run not attached';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => IconPress(
+    (c) => glyph(12, (cv, s) => _drawReload(cv, s, c), c),
+    key: const ValueKey('ws-hot-reload'),
+    tip: 'Hot Reload (Shift: Hot Restart)',
+    onTap: () => _reload(context),
+    size: Shape.z(24),
+    rest: Grey.g00.withValues(alpha: 0),
+    ink: Grey.g63,
+  );
+}
+
+void _drawReload(Canvas canvas, Size s, Color c) {
+  final p = Paint()
+    ..color = c
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.4
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  final r = Rect.fromLTWH(1.2, 1.2, s.width - 2.4, s.height - 2.4);
+  canvas
+    ..drawArc(r, -0.4, 5.1, false, p)
+    ..drawPath(
+      Path()
+        ..moveTo(s.width - 3.6, 1.2)
+        ..lineTo(s.width - 1.2, 1.2)
+        ..lineTo(s.width - 1.2, 3.8),
       p,
     );
 }

@@ -10,6 +10,8 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/skin_parts.dart';
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/flutter_reload.dart'
+    show consumeRestartResume, saveRestartResume, triggerFlutterReload;
 import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
 import 'package:motolii/storage/motolii_pack.dart' show isMotoliiPackPath;
 import 'package:motolii/storage/pasteboard_files.dart'
@@ -76,9 +78,11 @@ class WorkspaceState extends State<Workspace> {
     SkinParts.follow();
     // The Edit menu's undo label and the window's title follow the document.
     ws.on[WorkspaceAspect.document]!.addListener(_rebuildMenus);
+    ws.onReload = reloadApp;
     onDroppedFiles(_addDroppedPaths);
-    final doc = widget.document ?? untitledProjectPath();
-    home = true;
+    final resumed = consumeRestartResume();
+    final doc = resumed?.doc ?? widget.document ?? untitledProjectPath();
+    home = resumed?.home ?? true;
     _join(doc);
     drainOpenedFiles().then((paths) {
       if (mounted && paths.isNotEmpty) _addDroppedPaths(paths);
@@ -154,6 +158,21 @@ class WorkspaceState extends State<Workspace> {
     _overlayGen++;
     _entry = _newEntry();
     return _join(doc);
+  }
+
+  /// Triggers Flutter's cross-platform Hot Reload (default) or Hot Restart (`restart: true`) via VM Service.
+  Future<void> reloadApp({bool restart = false}) async {
+    if (restart) {
+      saveRestartResume(doc: documentPath, home: home);
+      _own?.cancel();
+      _own = null;
+      ws.detach();
+      await _session.closeAsync();
+    }
+    final ok = await triggerFlutterReload(restart: restart);
+    if (!ok && mounted) {
+      ws.notice = 'flutter run not attached';
+    }
   }
 
   /// Saves the project's thumbnail. Not called when switching projects (the old session's requests would go unanswered).
