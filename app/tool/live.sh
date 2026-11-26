@@ -13,7 +13,7 @@
 # put into the app the way Flutter's xcode_backend.dart embeds it (rsync App.framework, then codesign). The app is
 # started directly and flutter attach joins it for the reloads.
 cd "$(dirname "$0")/.."   # (app/: lib/, build/ and ../engine are read from there)
-pid="build/live.pid" seen="build/live.seen" engine="build/live.engine" said="build/live.app.log"
+pid="build/live.pid" seen="build/live.seen" engine="build/live.engine" said="build/live.app.log" attach_log="build/live.attach.log"
 if [ -f "$pid" ] && kill -0 "$(cat "$pid")" 2>/dev/null; then   # (one window: a second run opens nothing)
     echo "live.sh: open already: what is saved shows in it (a .dart reloads, engine/build.sh lib restarts it); close it to open again"
     exit 0
@@ -75,6 +75,15 @@ elif ! dart_only; then
     codesign --force --sign - --timestamp=none "$app/Contents/Frameworks/App.framework/App" 2> /dev/null
 fi
 
+attach_window() {
+    rm -f "$pid"
+    : > "$attach_log"
+    "$FLUTTER" attach -d macos --debug-url "$url" --pid-file "$pid" $defines < /dev/null > >(tee -a "$attach_log") 2>&1 &
+    run=$!
+    until [ -f "$pid" ] || ! kill -0 $run 2>/dev/null; do sleep 0.1; done
+    [ -f "$pid" ]
+}
+
 launch_window() {
     rm -f "$pid"
     "$app/Contents/MacOS/Motolii" > "$said" 2>&1 &
@@ -83,9 +92,44 @@ launch_window() {
         kill -0 $window 2>/dev/null || { cat "$said"; return 1; }
         sleep 0.1
     done
-    "$FLUTTER" attach -d macos --debug-url "$url" --pid-file "$pid" $defines < /dev/null &
-    run=$!
-    until [ -f "$pid" ] || ! kill -0 $run 2>/dev/null; do sleep 0.1; done
+    attach_window
+}
+
+# Send SIGUSR1/SIGUSR2 to flutter attach and verify it actually completes.
+# If flutter attach gets stuck mid-reload (_processingUserRequest=true), returns 1 so the caller can reattach.
+trigger_reload() {
+    local sig="$1" label="$2"
+    [ -f "$pid" ] || return 1
+    local attach_pid=$(cat "$pid" 2>/dev/null)
+    [ -n "$attach_pid" ] && kill -0 "$attach_pid" 2>/dev/null || return 1
+    local before=$(stat -f '%z' "$attach_log" 2>/dev/null || echo 0)
+    kill "-$sig" "$attach_pid" 2>/dev/null || return 1
+    local tries=0 delta=""
+    while (( tries < 60 )); do
+        sleep 0.2
+        (( tries++ ))
+        kill -0 $window 2>/dev/null || return 0
+        kill -0 "$attach_pid" 2>/dev/null || return 1
+        delta=$(tail -c "+$((before + 1))" "$attach_log" 2>/dev/null || true)
+        if print -r -- "$delta" | grep -qE 'Reloaded [0-9]+ of [0-9]+|Restarted application'; then
+            echo "live.sh: $label"
+            return 0
+        fi
+        if print -r -- "$delta" | grep -qE 'Hot (reload|restart) (was )?rejected|failed to complete|Unable to hot|Try again after fixing|No active'; then
+            echo "live.sh: $label failed (fix error and save)"
+            return 0
+        fi
+    done
+    return 1
+}
+
+reattach_and_reload() {
+    local sig="$1" label="$2"
+    echo "live.sh: attach unresponsive — reattaching without closing window"
+    kill $run 2>/dev/null
+    wait $run 2>/dev/null
+    attach_window || return 1
+    trigger_reload "$sig" "$label (reattached)" || trigger_reload USR2 "hot restarted (reattached)"
 }
 
 # Wait until mtime/size of a file stops changing so we never reload mid-write or mid-link.
@@ -101,7 +145,7 @@ wait_stable() {
 
 dart_file_list() { find lib -name '*.dart' | sort; }
 
-window="" run=""
+window="" run="" url=""
 trap 'kill $window $run 2>/dev/null' EXIT INT TERM
 launch_window || exit 1
 build_unlock   # (the window is open: what it builds from here is its own)
@@ -118,7 +162,7 @@ while kill -0 $window 2>/dev/null; do
         dart_only > /dev/null 2>&1 || true
         prev_dart_files=$(dart_file_list)
         launch_window && echo "live.sh: engine rebuilt, relaunched (pid $window)" || break
-    elif [ -f "$pid" ] && [ -n "$(find lib -name '*.dart' -newer "$seen" -print -quit)" ]; then
+    elif [ -n "$(find lib -name '*.dart' -newer "$seen" -print -quit)" ]; then
         # Debounce multi-file edits / dart format into one reload.
         while true; do
             touch "$seen"
@@ -128,9 +172,9 @@ while kill -0 $window 2>/dev/null; do
         cur_dart_files=$(dart_file_list)
         if [ "$cur_dart_files" != "$prev_dart_files" ]; then
             prev_dart_files="$cur_dart_files"
-            kill -USR2 "$(cat "$pid")" 2>/dev/null && echo "live.sh: files changed, hot restarted"
+            trigger_reload USR2 "files changed, hot restarted" || reattach_and_reload USR2 "files changed, hot restarted"
         else
-            kill -USR1 "$(cat "$pid")" 2>/dev/null && echo "live.sh: reloaded"
+            trigger_reload USR1 "reloaded" || reattach_and_reload USR1 "reloaded"
         fi
     fi
 done
