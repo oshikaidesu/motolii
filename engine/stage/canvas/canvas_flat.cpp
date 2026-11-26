@@ -187,6 +187,20 @@ Canvas2D* flat_mesh(Stage& s, const char* form, float wide, const mat4f& place,
   return d;
 }
 
+bool flat_recolor(Canvas2D* d, bool edge, float3 colour) {
+  if (!d || !d->cut) return false;
+  const float4 wash{Color::toLinear<ACCURATE>(sRGBColor{colour}), 1.f};
+  if (edge) {
+    if (!d->edgeLook) return false;
+    d->edgeLook->setParameter("wash", wash);
+    return true;
+  }
+  if (d->hollow || !d->look) return false;
+  d->wash = wash;
+  d->look->setParameter("wash", d->wash);
+  return true;
+}
+
 void cut_at(Stage& s, Canvas2D* d, float3 trim,
             const std::array<float, 11>& bend, Canvas2D::Other join,
             Canvas2D::Other morph, Canvas2D::Other trace,

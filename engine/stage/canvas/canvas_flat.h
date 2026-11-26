@@ -49,6 +49,9 @@ Canvas2D* flat_mesh(Stage& s, const char* form, float wide,
                     const Canvas2DFx& fx = {}, int points = 6,
                     float inner = 0.5f, float round = 0.f);
 
+// Updates a cut flat_mesh's solid fill or stroke tint in place without rebuilding the mesh.
+bool flat_recolor(Canvas2D* d, bool edge, filament::math::float3 colour);
+
 // Rebuilds the triangles of a flat shape for the next frame when its path
 // inputs changed. `trim` is After Effects' trim paths on the edge: x is the
 // amount cut off the end, y the amount cut off the start and z the offset slid

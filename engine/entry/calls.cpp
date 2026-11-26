@@ -204,6 +204,16 @@ int motolii_drag_update(Motolii* m, const char* by, double a, double b) {
       doc_carry_keys(doc(m), spec);
     });
   }
+  if (by && !strncmp(by, "say:", 4)) {
+    const char* eq = strchr(by + 4, '=');
+    if (eq && eq > by + 4) {
+      std::string prop(by + 4, (size_t)(eq - (by + 4)));
+      std::string word(eq + 1);
+      return posted(m, "carry say:" + prop, [m, prop, word] {
+        doc_carry_word(doc(m), prop.c_str(), word.c_str());
+      });
+    }
+  }
   return posted(m, std::string("carry ") + by, [m, by = std::string(by), a, b] {
     Doc& d = doc(m);
     if (doc_carry(d, by.c_str(), a, b) && by != "bar" && by != "head" &&

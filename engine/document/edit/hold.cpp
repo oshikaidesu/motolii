@@ -25,6 +25,7 @@
 #include "document/marks.h"
 #include "document/match.h"
 #include "document/scripts/expressions.h"
+#include "stage/canvas/canvas_flat.h"
 #include "stage/canvas/path_operations.h"
 #include "stage/render/render_stage.h"
 
@@ -448,7 +449,23 @@ bool doc_carry_word(Doc& d, const char* name, const char* word) {
   if (!strcmp(name, "fill") && !doc_word(d, h.layer, "fill_media").empty())
     h.said["fill_media"] = "";
   if (d.stage) {
-    if (doc_needs_match_for(d, h.layer, name)) doc_match(d);
+    // Fast path: solid 6-hex fill/stroke on a cut flat_mesh only updates the GPU wash uniform.
+    bool recolored = false;
+    const bool isFill = !strcmp(name, "fill"), isStroke = !strcmp(name, "stroke");
+    if ((isFill || isStroke) && std::strlen(safe) == 6 &&
+        std::strspn(safe, "0123456789abcdefABCDEF") == 6) {
+      if (const auto it = d.on_stage.shown.find(h.layer);
+          it != d.on_stage.shown.end() && it->second.drawn) {
+        const long rgb = std::strtol(safe, nullptr, 16);
+        const filament::math::float3 colour{
+            (float)((rgb >> 16) & 255) / 255.f,
+            (float)((rgb >> 8) & 255) / 255.f,
+            (float)(rgb & 255) / 255.f,
+        };
+        recolored = flat_recolor(it->second.drawn, isStroke, colour);
+      }
+    }
+    if (!recolored && doc_needs_match_for(d, h.layer, name)) doc_match(d);
     doc_evaluate(d, d.stage->now);
   }
   return true;

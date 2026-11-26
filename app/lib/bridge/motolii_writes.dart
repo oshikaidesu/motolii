@@ -132,9 +132,9 @@ extension MotoliiWrites on Motolii {
   /// Updates the coalesced in-memory keyframe time remap overlay (empty clears it).
   bool dragKeys(String spec) => dragUpdate('keys:$spec', 0);
 
-  /// Updates a word/color property in memory on the held layer (no SQLite write until drag_end).
-  int dragUpdateWord(String prop, String word) =>
-      dragUpdateLater('say:$prop', word: word);
+  /// Updates a word/color property in memory on the held layer (coalesced via `posted`, zero SQLite writes until drag_end).
+  bool dragUpdateWord(String prop, String word) =>
+      dragUpdate('say:$prop=$word', 0);
 
   bool get looping => !isClosed && bindings.motolii_loop(handle, -1) != 0;
 
