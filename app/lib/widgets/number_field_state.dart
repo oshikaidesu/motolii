@@ -256,18 +256,26 @@ class NumberFieldState extends State<NumberField> {
     });
   }
 
+  bool get _composing =>
+      _ctl.value.composing.isValid && !_ctl.value.composing.isCollapsed;
+
   KeyEventResult _editKey(FocusNode n, KeyEvent e) {
     if (e is! KeyDownEvent) return KeyEventResult.ignored;
     if (e.logicalKey == LogicalKeyboardKey.escape) {
+      // Let IME cancel composition instead of aborting the edit.
+      if (_composing) return KeyEventResult.ignored;
       _close();
       return KeyEventResult.handled;
     }
     if (e.logicalKey == LogicalKeyboardKey.enter ||
         e.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      // Let IME confirm composition before committing the number.
+      if (_composing) return KeyEventResult.ignored;
       _commit();
       return KeyEventResult.handled;
     }
     if (e.logicalKey == LogicalKeyboardKey.tab && widget.keys) {
+      if (_composing) return KeyEventResult.ignored;
       // Tab commits this number and opens the next field for typing.
       if (_commit()) {
         final back = HardwareKeyboard.instance.isShiftPressed;

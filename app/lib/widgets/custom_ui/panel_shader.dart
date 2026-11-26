@@ -104,6 +104,15 @@ class _PanelShaderViewState extends State<PanelShaderView> {
   ui.FragmentProgram? _program = _panelShaderCached;
   double? _mx;
   double? _my;
+  bool _panning = false;
+
+  void _finishPan() {
+    if (!_panning) return;
+    _panning = false;
+    final x = _mx ?? widget.spec.mouseX;
+    final y = _my ?? widget.spec.mouseY;
+    widget.onPointer?.call(x, y, 'up');
+  }
 
   @override
   void initState() {
@@ -231,6 +240,7 @@ class _PanelShaderViewState extends State<PanelShaderView> {
                 widget.onPointer!(x, y, 'down');
               },
               onPanStart: (d) {
+                _panning = true;
                 final (x, y) = _norm(d.localPosition, size);
                 setState(() {});
                 widget.onPointer!(x, y, 'down', live: true);
@@ -240,11 +250,8 @@ class _PanelShaderViewState extends State<PanelShaderView> {
                 setState(() {});
                 widget.onPointer!(x, y, 'drag', live: true);
               },
-              onPanEnd: (_) {
-                final x = _mx ?? widget.spec.mouseX;
-                final y = _my ?? widget.spec.mouseY;
-                widget.onPointer!(x, y, 'up');
-              },
+              onPanEnd: (_) => _finishPan(),
+              onPanCancel: _finishPan,
               child: surface,
             );
           },

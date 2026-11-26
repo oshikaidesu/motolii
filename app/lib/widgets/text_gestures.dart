@@ -5,6 +5,7 @@
 // rendererIgnoresPointer). A bare EditableText only places the caret and cannot select a word by double-click.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart' show NakedTextField;
 
 import 'package:motolii/skin/tokens.dart';
 
@@ -60,6 +61,8 @@ class TypedField extends StatefulWidget {
     this.onPick,
     this.styled,
     this.focusNode,
+    this.placeholder = '',
+    this.placeholderStyle,
   });
   final String text;
   final TextStyle style;
@@ -89,6 +92,12 @@ class TypedField extends StatefulWidget {
 
   /// Optional external focus node so enclosing paper/container regions can focus the field.
   final FocusNode? focusNode;
+
+  /// Hint text shown when the field is empty.
+  final String placeholder;
+
+  /// Optional style for [placeholder]. Defaults to [style] with muted ink.
+  final TextStyle? placeholderStyle;
   @override
   State<TypedField> createState() => TypedFieldState();
 }
@@ -163,26 +172,47 @@ class TypedFieldState extends State<TypedField> {
     if (w.take != _took && (_took = w.take)) _take();
     // Without focus the field shows the caller's current text.
     if (w.standing && !_f.hasFocus && _c.text != w.text) _c.text = w.text;
-    final field = TextGestures(
-      field: (k) => EditableText(
-        key: k,
-        rendererIgnoresPointer: true,
-        controller: _c,
-        focusNode: _f,
-        style: w.style,
-        cursorColor: w.cursor,
-        backgroundCursorColor: w.backgroundCursor ?? Grey.g38,
-        selectionColor: w.selection,
-        cursorWidth: w.cursorWidth,
-        textAlign: w.align,
-        minLines: w.lines,
-        maxLines: w.styled == null ? w.lines : null,
-        keyboardType: w.styled == null ? null : TextInputType.multiline,
-        onSubmitted: w.styled == null
-            ? (_) => _composing ? null : _leave(true)
-            : null,
-      ),
+    Widget field = NakedTextField(
+      controller: _c,
+      focusNode: _f,
+      style: w.style,
+      cursorColor: w.cursor,
+      cursorWidth: w.cursorWidth,
+      textAlign: w.align,
+      minLines: w.lines,
+      maxLines: w.styled == null ? w.lines : null,
+      keyboardType: w.styled == null ? null : TextInputType.multiline,
+      onSubmitted: w.styled == null
+          ? (_) => _composing ? null : _leave(true)
+          : null,
+      builder: (context, state, editable) {
+        if (w.placeholder.isEmpty) return editable;
+        return Stack(
+          alignment: AlignmentDirectional.centerStart,
+          children: [
+            if (!state.hasText)
+              IgnorePointer(
+                child: Text(
+                  w.placeholder,
+                  maxLines: w.lines,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: w.align,
+                  style:
+                      w.placeholderStyle ?? w.style.copyWith(color: Grey.g56),
+                ),
+              ),
+            editable,
+          ],
+        );
+      },
     );
+    if (w.selection != null) {
+      field = DefaultSelectionStyle(
+        selectionColor: w.selection,
+        cursorColor: w.cursor,
+        child: field,
+      );
+    }
     // Let IME handle Escape while composing instead of aborting the whole edit.
     return w.escapes
         ? Focus(

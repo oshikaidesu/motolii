@@ -55,6 +55,7 @@ class MiniSlider extends StatelessWidget {
     super.key,
     required this.values,
     required this.onChanged,
+    this.onChangeEnd,
     this.min = 0,
     this.max = 1,
     required this.width,
@@ -77,27 +78,37 @@ class MiniSlider extends StatelessWidget {
   final Size thumb;
   final MouseCursor cursor;
   final ValueChanged<List<double>> onChanged;
+  final ValueChanged<double>? onChangeEnd;
   @override
   Widget build(BuildContext context) {
     final span = max - min;
+    final safeWidth = math.max(0.0, width);
+    final resolvedStep =
+        step ?? (safeWidth > 0 && span > 0 ? span / safeWidth : 1.0);
     return NakedSlider(
       values: [for (final v in values) v.clamp(min, max).toDouble()],
       min: min,
       max: max,
-      step: step ?? span / width,
+      step: resolvedStep,
       minSpacing: gap,
       mouseCursor: cursor,
       enableFeedback: false,
       onChanged: onChanged,
+      onChangeEnd: onChangeEnd == null
+          ? null
+          : (vs) {
+              if (vs.isNotEmpty) onChangeEnd!(vs.first);
+            },
       builder: (context, st, _) {
         final tw = Shape.z(thumb.width), pad = inset ?? tw / 2;
+        final travel = math.max(0.0, safeWidth - 2 * pad);
         final xs = [
           for (var i = 0; i < values.length; i++)
-            pad + (width - 2 * pad) * st.visualPercentageAt(i),
+            pad + travel * st.visualPercentageAt(i),
         ];
         final from = xs.length > 1 ? xs.first : 0.0;
         Widget bar(double w, Color c) => Container(
-          width: w,
+          width: math.max(0.0, w),
           height: Shape.z(groove),
           decoration: BoxDecoration(
             color: c,
@@ -105,12 +116,12 @@ class MiniSlider extends StatelessWidget {
           ),
         );
         return SizedBox(
-          width: width,
+          width: safeWidth,
           height: Shape.z(height),
           child: Stack(
             alignment: Alignment.centerLeft,
             children: [
-              bar(width, well ?? Grey.g26),
+              bar(safeWidth, well ?? Grey.g26),
               Positioned(
                 left: from,
                 child: bar(xs.last - from, fill ?? Grey.g56),

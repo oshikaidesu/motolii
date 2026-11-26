@@ -2,8 +2,8 @@
 // `ui.waveform`, `ui.sequencer`, `ui.fader`, and `ui.vu`.
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart' show NakedSlider;
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
@@ -60,6 +60,15 @@ class _PanelWaveformState extends State<PanelWaveform> {
   double? _dragThresh;
   double _lastX = 0.5;
   double _lastY = 0.5;
+  bool _panning = false;
+
+  void _finishPan() {
+    if (!_panning) return;
+    _panning = false;
+    final t = _dragThresh ?? widget.threshold ?? 0.5;
+    setState(() => _dragThresh = null);
+    widget.onInteract?.call(_lastX, _lastY, t, 'up');
+  }
 
   (double, double, double) _resolve(Offset local, Size s) {
     final nx = (local.dx / math.max(1.0, s.width)).clamp(0.0, 1.0);
@@ -158,6 +167,7 @@ class _PanelWaveformState extends State<PanelWaveform> {
                 widget.onInteract!(x, y, t, 'down');
               },
               onPanStart: (d) {
+                _panning = true;
                 final (x, y, t) = _resolve(d.localPosition, size);
                 if (widget.threshold != null) setState(() => _dragThresh = t);
                 widget.onInteract!(x, y, t, 'down', live: true);
@@ -167,11 +177,8 @@ class _PanelWaveformState extends State<PanelWaveform> {
                 if (widget.threshold != null) setState(() => _dragThresh = t);
                 widget.onInteract!(x, y, t, 'drag', live: true);
               },
-              onPanEnd: (_) {
-                final t = _dragThresh ?? widget.threshold ?? 0.5;
-                setState(() => _dragThresh = null);
-                widget.onInteract!(_lastX, _lastY, t, 'up');
-              },
+              onPanEnd: (_) => _finishPan(),
+              onPanCancel: _finishPan,
               child: surface,
             );
           },
@@ -337,6 +344,13 @@ class _PanelSequencerState extends State<PanelSequencer> {
     }
   }
 
+  void _finishPan(int n) {
+    if (_lastHit >= 0 && _lastHit < n) {
+      _emit(_lastHit, _paintValue);
+    }
+    _lastHit = -1;
+  }
+
   int _hitIndex(Offset local, Size s, int cols, int rows) {
     final c = (local.dx / math.max(1.0, s.width) * cols).floor().clamp(
       0,
@@ -406,12 +420,8 @@ class _PanelSequencerState extends State<PanelSequencer> {
                 _lastHit = idx;
                 _emit(idx, _paintValue, live: true);
               },
-              onPanEnd: (_) {
-                if (_lastHit >= 0 && _lastHit < n) {
-                  _emit(_lastHit, _paintValue);
-                }
-                _lastHit = -1;
-              },
+              onPanEnd: (_) => _finishPan(n),
+              onPanCancel: () => _finishPan(n),
               child: SizedBox(
                 height: totalH,
                 child: Column(
@@ -566,49 +576,63 @@ class _PanelFaderState extends State<PanelFader> {
         resolvePanelColor(st?.border ?? '') ?? theme.border ?? Grey.g38;
     final useMono = (st?.mono ?? false) || theme.mono;
 
+    final resolvedStep = widget.step != null && widget.step! > 0
+        ? widget.step!
+        : span / h;
+
+    void commitFader(double v) {
+      setState(() => _dragVal = null);
+      widget.onChanged(v);
+    }
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         GestureDetector(
-          key: widget.faderKey,
-          behavior: HitTestBehavior.opaque,
-          onVerticalDragStart: (d) {
-            final next = _quantize(
-              widget.min +
-                  (1.0 - (d.localPosition.dy / h).clamp(0.0, 1.0)) * span,
-            );
-            setState(() => _dragVal = next);
-            widget.onChanged(next, live: true);
-          },
-          onVerticalDragUpdate: (d) {
-            final fine = HardwareKeyboard.instance.isShiftPressed ? 0.25 : 1.0;
-            final cur = _dragVal ?? widget.value;
-            final next = _quantize(cur - (d.delta.dy / h) * span * fine);
-            setState(() => _dragVal = next);
-            widget.onChanged(next, live: true);
-          },
-          onVerticalDragEnd: (_) {
-            final v = _dragVal ?? widget.value;
-            setState(() => _dragVal = null);
-            widget.onChanged(v);
-          },
+          behavior: HitTestBehavior.translucent,
           onDoubleTap: widget.def == null
               ? null
-              : () => widget.onChanged(_quantize(widget.def!)),
-          child: SizedBox(
-            width: 34,
-            height: h,
-            child: CustomPaint(
-              painter: Draw(
-                (c, s) => _paintFader(
-                  c,
-                  s,
-                  t: t,
-                  accent: accentCol,
-                  border: borderCol,
-                  pop: widget.look == 'pop',
+              : () => commitFader(_quantize(widget.def!)),
+          child: NakedSlider(
+            key: widget.faderKey,
+            values: [shown.clamp(widget.min, widget.max).toDouble()],
+            min: widget.min,
+            max: widget.max,
+            step: resolvedStep,
+            orientation: Axis.vertical,
+            mouseCursor: SystemMouseCursors.resizeUpDown,
+            enableFeedback: false,
+            onChanged: (vs) {
+              if (vs.isEmpty) return;
+              final next = _quantize(vs.first);
+              setState(() => _dragVal = next);
+              widget.onChanged(next, live: true);
+            },
+            onChangeEnd: (vs) {
+              if (_dragVal == null) return;
+              final v = vs.isNotEmpty ? _quantize(vs.first) : _dragVal!;
+              commitFader(v);
+            },
+            onDragChange: (dragging) {
+              if (!dragging && _dragVal != null) {
+                commitFader(_dragVal!);
+              }
+            },
+            builder: (context, _, _) => SizedBox(
+              width: 34,
+              height: h,
+              child: CustomPaint(
+                painter: Draw(
+                  (c, s) => _paintFader(
+                    c,
+                    s,
+                    t: t,
+                    accent: accentCol,
+                    border: borderCol,
+                    pop: widget.look == 'pop',
+                  ),
+                  (t, accentCol, borderCol, widget.look),
                 ),
-                (t, accentCol, borderCol, widget.look),
               ),
             ),
           ),
@@ -628,7 +652,7 @@ class _PanelFaderState extends State<PanelFader> {
           maxLines: 1,
           style: TextStyles.micro(theme.fg ?? Grey.g95).copyWith(
             fontSize: TextStyles.px(9),
-            fontFamily: useMono ? 'Menlo' : null,
+            fontFamily: useMono ? TextStyles.mono : null,
           ),
         ),
       ],

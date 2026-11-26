@@ -1,18 +1,18 @@
 // Shared native Flutter renderer for declarative QuickJS UI trees
 // (used by both Custom Docking Tabs and Effect Custom Inspector Cards).
 // 詳細: docs/design/custom_panels.md
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:naked_ui/naked_ui.dart'
+    show NakedCheckbox, NakedDisclosure, NakedToggleGroup, NakedToggleOption;
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/theme.dart' show ColorTheme;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/script_files.dart' show readRelativeBytes;
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/custom_ui/panel_audio_widgets.dart';
 import 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart';
@@ -20,6 +20,8 @@ import 'package:motolii/widgets/custom_ui/panel_knob.dart';
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_shader.dart';
 import 'package:motolii/widgets/custom_ui/scene3d_view.dart';
+import 'package:motolii/widgets/disclosure_triangle.dart';
+import 'package:motolii/widgets/list_select.dart';
 import 'package:motolii/widgets/media.dart' show Draw;
 import 'package:motolii/widgets/number_field.dart';
 import 'package:motolii/widgets/number_format.dart';
@@ -238,7 +240,7 @@ class PanelTreeView extends StatelessWidget {
                 ? TextStyles.px(st!.fontSize!)
                 : null,
             letterSpacing: st?.letterSpacing,
-            fontFamily: useMono ? 'Menlo' : null,
+            fontFamily: useMono ? TextStyles.mono : null,
           );
         }
         return Text(
@@ -290,7 +292,7 @@ class PanelTreeView extends StatelessWidget {
                       : null,
                   letterSpacing: st?.letterSpacing,
                   fontWeight: customBg != null ? FontWeight.w800 : null,
-                  fontFamily: useMono ? 'Menlo' : null,
+                  fontFamily: useMono ? TextStyles.mono : null,
                 ),
           ),
         );
@@ -447,7 +449,7 @@ class PanelTreeView extends StatelessWidget {
                     fontWeight: (isSolidStyled || bw >= 1.8)
                         ? FontWeight.w800
                         : null,
-                    fontFamily: useMono ? 'Menlo' : null,
+                    fontFamily: useMono ? TextStyles.mono : null,
                   ),
                 ),
               );
@@ -464,54 +466,64 @@ class PanelTreeView extends StatelessWidget {
             theme.controlBorder ??
             theme.border;
         final bw = st?.borderWidth ?? theme.borderWidth ?? 1.0;
-        return Pressable(
+        return NakedCheckbox(
           key: n.id.isEmpty ? null : ValueKey('panel:toggle:${n.id}'),
-          onTap: n.disabled ? null : () => onAction(n.id, !on),
-          builder: (_, hot) => Row(
-            children: [
-              Container(
-                width: Shape.z(14),
-                height: Shape.z(14),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: on
-                      ? accentCol.withValues(alpha: 0.22)
-                      : (theme.controlBg ??
-                            (hot ? Grey.g26 : InspectorSkin.well)),
-                  borderRadius: Shape.round(3),
-                  border: Border.all(
-                    color: on
-                        ? accentCol
-                        : (borderCol ?? (hot ? Grey.g56 : Grey.g38)),
-                    width: bw,
+          value: on,
+          enabled: !n.disabled,
+          enableFeedback: false,
+          semanticLabel: n.label,
+          onChanged: n.disabled ? null : (next) => onAction(n.id, next ?? !on),
+          builder: (_, cb, _) {
+            final hot = !n.disabled && (cb.isHovered || cb.isFocused);
+            return Opacity(
+              opacity: n.disabled ? 0.4 : 1.0,
+              child: Row(
+                children: [
+                  Container(
+                    width: Shape.z(14),
+                    height: Shape.z(14),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: on
+                          ? accentCol.withValues(alpha: 0.22)
+                          : (theme.controlBg ??
+                                (hot ? Grey.g26 : InspectorSkin.well)),
+                      borderRadius: Shape.round(3),
+                      border: Border.all(
+                        color: on
+                            ? accentCol
+                            : (borderCol ?? (hot ? Grey.g56 : Grey.g38)),
+                        width: bw,
+                      ),
+                    ),
+                    child: on
+                        ? Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: accentCol,
+                              borderRadius: Shape.round(1.5),
+                            ),
+                          )
+                        : null,
                   ),
-                ),
-                child: on
-                    ? Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: accentCol,
-                          borderRadius: Shape.round(1.5),
-                        ),
-                      )
-                    : null,
-              ),
-              SizedBox(width: Shape.s(6)),
-              Expanded(
-                child: Text(
-                  n.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyles.micro(
-                    resolvePanelColor(st?.fg ?? '') ??
-                        theme.fg ??
-                        (hot ? Grey.g95 : Grey.g91),
+                  SizedBox(width: Shape.s(6)),
+                  Expanded(
+                    child: Text(
+                      n.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyles.micro(
+                        resolvePanelColor(st?.fg ?? '') ??
+                            theme.fg ??
+                            (hot ? Grey.g95 : Grey.g91),
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         );
 
       case 'knob':
@@ -545,23 +557,18 @@ class PanelTreeView extends StatelessWidget {
         final span = (min != null && max != null && max > min)
             ? (max - min)
             : 100.0;
-        return NumberField(
-          key: n.id.isEmpty ? null : ValueKey('panel:num:${n.id}'),
-          value: () => cur,
-          text: (v, _) => formatNumber(v, dec),
-          unit: (_, _) => n.unit,
+        return _PanelNumberField(
+          fieldKey: n.id.isEmpty ? null : ValueKey('panel:num:${n.id}'),
+          value: cur,
+          dec: dec,
+          unit: n.unit,
           caption: n.label.isEmpty ? null : n.label,
           min: min,
           max: max,
           perPx: span / 140.0,
           step: step,
-          reach: (to, _) =>
-              (min != null && max != null) ? to.clamp(min, max).toDouble() : to,
-          onChange: (v) => onAction(n.id, v, live: true),
-          onType: (v) => onAction(n.id, v),
-          onDrop: () => onAction(n.id, cur),
           height: st?.height ?? InspectorSkin.tile,
-          pad: InspectorSkin.tilePad,
+          onAction: (v, {bool live = false}) => onAction(n.id, v, live: live),
         );
 
       case 'select':
@@ -590,71 +597,143 @@ class PanelTreeView extends StatelessWidget {
               ),
               SizedBox(height: Shape.s(3)),
             ],
-            Row(
-              children: [
-                for (final (i, opt) in n.options.indexed) ...[
-                  if (i > 0) SizedBox(width: st?.gap ?? Shape.s(3)),
-                  Expanded(
-                    child: Pressable(
-                      key: n.id.isEmpty
-                          ? null
-                          : ValueKey('panel:opt:${n.id}:$opt'),
-                      onTap: () => onAction(n.id, opt),
-                      builder: (_, hot) {
-                        final selected = n.stringValue == opt;
-                        final bgCol = selected
-                            ? (solidSelected
+            if (n.options.length > 4)
+              ListSelect<String>(
+                value: n.options.contains(n.stringValue)
+                    ? n.stringValue
+                    : n.options.first,
+                options: [for (final opt in n.options) (opt, opt)],
+                onChanged: (opt) => onAction(n.id, opt),
+                itemHeight: Shape.z(22),
+                minWidth: Shape.z(100),
+                builder: (_, selState, _) {
+                  final hot = selState.isHovered || selState.isOpen;
+                  final bgCol =
+                      customBg ?? (hot ? Grey.g26 : InspectorSkin.well);
+                  final fgCol =
+                      resolvePanelColor(st?.fg ?? '') ??
+                      theme.controlFg ??
+                      (hot ? Grey.g95 : Grey.g91);
+                  return Container(
+                    key: n.id.isEmpty ? null : ValueKey('panel:select:${n.id}'),
+                    height: st?.height ?? Shape.z(22),
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                    decoration: BoxDecoration(
+                      color: bgCol,
+                      borderRadius: BorderRadius.circular(rad),
+                      border: bw > 0
+                          ? Border.all(
+                              color: selState.isOpen
                                   ? accentCol
-                                  : accentCol.withValues(alpha: 0.20))
-                            : (customBg ??
-                                  (hot ? Grey.g26 : InspectorSkin.well));
-                        final fgCol = selected
-                            ? (solidSelected
-                                  ? readableInkOn(accentCol)
-                                  : accentCol)
-                            : (resolvePanelColor(st?.fg ?? '') ??
-                                  theme.controlFg ??
-                                  (hot ? Grey.g95 : Grey.g76));
-                        return Container(
-                          height: st?.height ?? Shape.z(22),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: bgCol,
-                            borderRadius: BorderRadius.circular(rad),
-                            border: bw > 0
-                                ? Border.all(
-                                    color: selected
-                                        ? (borderCol ??
-                                              accentCol.withValues(alpha: 0.65))
-                                        : (borderCol ?? Grey.g26),
-                                    width: bw,
-                                  )
-                                : null,
-                            boxShadow: st?.shadow == null
-                                ? null
-                                : [st!.shadow!.toBoxShadow()],
-                          ),
+                                  : (borderCol ?? Grey.g26),
+                              width: bw,
+                            )
+                          : null,
+                      boxShadow: st?.shadow == null
+                          ? null
+                          : [st!.shadow!.toBoxShadow()],
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
                           child: Text(
-                            opt,
+                            n.stringValue.isNotEmpty
+                                ? n.stringValue
+                                : n.options.first,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyles.micro(fgCol).copyWith(
                               fontSize: st?.fontSize != null
                                   ? TextStyles.px(st!.fontSize!)
                                   : null,
-                              fontWeight: selected && solidSelected
-                                  ? FontWeight.w800
-                                  : null,
-                              fontFamily: useMono ? 'Menlo' : null,
+                              fontFamily: useMono ? TextStyles.mono : null,
                             ),
                           ),
-                        );
-                      },
+                        ),
+                        DisclosureTriangle(open: true, hot: hot),
+                      ],
                     ),
-                  ),
-                ],
-              ],
-            ),
+                  );
+                },
+              )
+            else
+              NakedToggleGroup<String>(
+                selectedValue: n.stringValue,
+                onChanged: (opt) {
+                  if (opt != null) onAction(n.id, opt);
+                },
+                child: Row(
+                  children: [
+                    for (final (i, opt) in n.options.indexed) ...[
+                      if (i > 0) SizedBox(width: st?.gap ?? Shape.s(3)),
+                      Expanded(
+                        child: NakedToggleOption<String>(
+                          key: n.id.isEmpty
+                              ? null
+                              : ValueKey('panel:opt:${n.id}:$opt'),
+                          value: opt,
+                          enableFeedback: false,
+                          semanticLabel: opt,
+                          builder: (_, optState, _) {
+                            final selected = optState.isSelected;
+                            final hot =
+                                optState.isHovered || optState.isFocused;
+                            final bgCol = selected
+                                ? (solidSelected
+                                      ? accentCol
+                                      : accentCol.withValues(alpha: 0.20))
+                                : (customBg ??
+                                      (hot ? Grey.g26 : InspectorSkin.well));
+                            final fgCol = selected
+                                ? (solidSelected
+                                      ? readableInkOn(accentCol)
+                                      : accentCol)
+                                : (resolvePanelColor(st?.fg ?? '') ??
+                                      theme.controlFg ??
+                                      (hot ? Grey.g95 : Grey.g76));
+                            return Container(
+                              height: st?.height ?? Shape.z(22),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: bgCol,
+                                borderRadius: BorderRadius.circular(rad),
+                                border: bw > 0
+                                    ? Border.all(
+                                        color: selected
+                                            ? (borderCol ??
+                                                  accentCol.withValues(
+                                                    alpha: 0.65,
+                                                  ))
+                                            : (borderCol ?? Grey.g26),
+                                        width: bw,
+                                      )
+                                    : null,
+                                boxShadow: st?.shadow == null
+                                    ? null
+                                    : [st!.shadow!.toBoxShadow()],
+                              ),
+                              child: Text(
+                                opt,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyles.micro(fgCol).copyWith(
+                                  fontSize: st?.fontSize != null
+                                      ? TextStyles.px(st!.fontSize!)
+                                      : null,
+                                  fontWeight: selected && solidSelected
+                                      ? FontWeight.w800
+                                      : null,
+                                  fontFamily: useMono ? TextStyles.mono : null,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
           ],
         );
 
@@ -708,6 +787,10 @@ class PanelTreeView extends StatelessWidget {
                     child: TypedField(
                       key: n.id.isEmpty ? null : ValueKey('panel:in:${n.id}'),
                       text: n.stringValue,
+                      placeholder: n.placeholder,
+                      placeholderStyle: TextStyles.micro(
+                        theme.muted ?? Grey.g56,
+                      ),
                       standing: true,
                       escapes: true,
                       style: TextStyles.micro(fgCol),
@@ -790,7 +873,7 @@ class PanelTreeView extends StatelessWidget {
         );
 
       case 'image':
-        final bytes = _decodeImageBytes(n.src, baseFile);
+        final bytes = decodePanelImageBytes(n.src, baseFile);
         final fit = switch (n.fit) {
           'fill' => BoxFit.fill,
           'cover' => BoxFit.cover,
@@ -1000,22 +1083,79 @@ class PanelTreeView extends StatelessWidget {
   }
 }
 
-Uint8List? _decodeImageBytes(String src, String baseFile) {
-  final trimmed = src.trim();
-  if (trimmed.isEmpty) return null;
-  if (trimmed.startsWith('data:image/')) {
-    final comma = trimmed.indexOf(',');
-    if (comma < 0) return null;
-    try {
-      return base64Decode(trimmed.substring(comma + 1));
-    } catch (_) {
-      return null;
-    }
-  }
-  return readRelativeBytes(baseFile, trimmed);
+/// Tracks live drag values for panel number/slider fields so `onDrop` commits
+/// the dragged value even when the parent does not rebuild mid-drag.
+class _PanelNumberField extends StatefulWidget {
+  const _PanelNumberField({
+    required this.fieldKey,
+    required this.value,
+    required this.dec,
+    required this.unit,
+    required this.caption,
+    required this.min,
+    required this.max,
+    required this.perPx,
+    required this.step,
+    required this.height,
+    required this.onAction,
+  });
+
+  final Key? fieldKey;
+  final double value;
+  final int dec;
+  final String unit;
+  final String? caption;
+  final double? min;
+  final double? max;
+  final double perPx;
+  final double step;
+  final double height;
+  final void Function(double value, {bool live}) onAction;
+
+  @override
+  State<_PanelNumberField> createState() => _PanelNumberFieldState();
 }
 
-class _PanelSection extends StatefulWidget {
+class _PanelNumberFieldState extends State<_PanelNumberField> {
+  double? _live;
+
+  @override
+  Widget build(BuildContext context) {
+    final min = widget.min;
+    final max = widget.max;
+    return NumberField(
+      key: widget.fieldKey,
+      value: () => _live ?? widget.value,
+      text: (v, _) => formatNumber(v, widget.dec),
+      unit: (_, _) => widget.unit,
+      caption: widget.caption,
+      min: min,
+      max: max,
+      perPx: widget.perPx,
+      step: widget.step,
+      reach: (to, _) =>
+          (min != null && max != null) ? to.clamp(min, max).toDouble() : to,
+      onGrab: () => _live = widget.value,
+      onChange: (v) {
+        _live = v;
+        widget.onAction(v, live: true);
+      },
+      onType: (v) {
+        _live = null;
+        widget.onAction(v);
+      },
+      onDrop: () {
+        final finalVal = _live ?? widget.value;
+        _live = null;
+        widget.onAction(finalVal);
+      },
+      height: widget.height,
+      pad: InspectorSkin.tilePad,
+    );
+  }
+}
+
+class _PanelSection extends StatelessWidget {
   const _PanelSection({
     required this.title,
     required this.initialOpen,
@@ -1029,16 +1169,9 @@ class _PanelSection extends StatefulWidget {
   final PanelStyle? style;
 
   @override
-  State<_PanelSection> createState() => _PanelSectionState();
-}
-
-class _PanelSectionState extends State<_PanelSection> {
-  late bool _open = widget.initialOpen;
-
-  @override
   Widget build(BuildContext context) {
     final theme = PanelThemeScope.of(context);
-    final st = widget.style;
+    final st = style;
     final dec =
         st?.toDecoration(
           fallbackBg: theme.controlBg ?? WindowTokens.card,
@@ -1057,44 +1190,35 @@ class _PanelSectionState extends State<_PanelSection> {
     return Container(
       padding: st?.resolvePadding() ?? EdgeInsets.all(Shape.s(6)),
       decoration: dec,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Pressable(
-            onTap: () => setState(() => _open = !_open),
-            builder: (_, hot) => Row(
-              children: [
-                CustomPaint(
-                  size: const Size(8, 8),
-                  painter: Draw(
-                    (c, s) => _drawChevron(
-                      c,
-                      s,
-                      _open,
-                      hot ? (theme.fg ?? Grey.g95) : (theme.muted ?? Grey.g56),
-                    ),
-                    (_open, hot, theme.fg, theme.muted),
-                  ),
+      child: NakedDisclosure(
+        defaultExpanded: initialOpen,
+        enableFeedback: false,
+        semanticLabel: title,
+        builder: (_, d, _) {
+          final hot = d.isHovered || d.isFocused;
+          return Row(
+            children: [
+              DisclosureTriangle(open: d.isExpanded, hot: hot),
+              SizedBox(width: Shape.s(4)),
+              Text(
+                title,
+                style: TextStyles.micro(
+                  hot ? (theme.fg ?? Grey.g95) : (theme.fg ?? Grey.g76),
                 ),
-                SizedBox(width: Shape.s(4)),
-                Text(
-                  widget.title,
-                  style: TextStyles.micro(
-                    hot ? (theme.fg ?? Grey.g95) : (theme.fg ?? Grey.g76),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (_open) ...[SizedBox(height: Shape.s(5)), widget.child],
-        ],
+              ),
+            ],
+          );
+        },
+        panel: Padding(
+          padding: EdgeInsets.only(top: Shape.s(5)),
+          child: child,
+        ),
       ),
     );
   }
 }
 
-class _XyPad extends StatelessWidget {
+class _XyPad extends StatefulWidget {
   const _XyPad({
     this.padKey,
     required this.label,
@@ -1117,14 +1241,22 @@ class _XyPad extends StatelessWidget {
   final PanelStyle? style;
   final void Function(double x, double y, {bool live}) onPick;
 
+  @override
+  State<_XyPad> createState() => _XyPadState();
+}
+
+class _XyPadState extends State<_XyPad> {
+  double? _dragX;
+  double? _dragY;
+
   (double, double) _toValue(Offset local, Size size) {
     final u = (local.dx / math.max(1.0, size.width)).clamp(0.0, 1.0);
     final v = (local.dy / math.max(1.0, size.height)).clamp(0.0, 1.0);
-    var nx = min + (max - min) * u;
-    var ny = min + (max - min) * v;
-    if (snap9) {
-      final mid = (min + max) * 0.5;
-      final stops = [min, mid, max];
+    var nx = widget.min + (widget.max - widget.min) * u;
+    var ny = widget.min + (widget.max - widget.min) * v;
+    if (widget.snap9) {
+      final mid = (widget.min + widget.max) * 0.5;
+      final stops = [widget.min, mid, widget.max];
       double nearest(double val) {
         var best = stops.first;
         for (final s in stops) {
@@ -1139,13 +1271,26 @@ class _XyPad extends StatelessWidget {
     return (nx, ny);
   }
 
+  void _finishPan() {
+    if (_dragX == null || _dragY == null) return;
+    final fx = _dragX!;
+    final fy = _dragY!;
+    setState(() {
+      _dragX = null;
+      _dragY = null;
+    });
+    widget.onPick(fx, fy);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = PanelThemeScope.of(context);
-    final st = style;
-    final span = math.max(1e-6, max - min);
-    final u = ((x - min) / span).clamp(0.0, 1.0);
-    final v = ((y - min) / span).clamp(0.0, 1.0);
+    final st = widget.style;
+    final curX = _dragX ?? widget.x;
+    final curY = _dragY ?? widget.y;
+    final span = math.max(1e-6, widget.max - widget.min);
+    final u = ((curX - widget.min) / span).clamp(0.0, 1.0);
+    final v = ((curY - widget.min) / span).clamp(0.0, 1.0);
     final accentCol =
         resolvePanelColor(st?.accent ?? '') ?? theme.accent ?? Accent.fill;
     final bgCol =
@@ -1159,13 +1304,16 @@ class _XyPad extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (label.isNotEmpty) ...[
+        if (widget.label.isNotEmpty) ...[
           Row(
             children: [
-              Text(label, style: TextStyles.micro(theme.muted ?? Grey.g56)),
+              Text(
+                widget.label,
+                style: TextStyles.micro(theme.muted ?? Grey.g56),
+              ),
               const Spacer(),
               Text(
-                '${formatNumber(x, 2)}, ${formatNumber(y, 2)}',
+                '${formatNumber(curX, 2)}, ${formatNumber(curY, 2)}',
                 style: TextStyles.micro(theme.fg ?? Grey.g76),
               ),
             ],
@@ -1176,17 +1324,30 @@ class _XyPad extends StatelessWidget {
           builder: (context, box) {
             final size = Size(box.maxWidth, st?.height ?? Shape.z(64));
             return GestureDetector(
-              key: padKey,
+              key: widget.padKey,
               behavior: HitTestBehavior.opaque,
               onTapDown: (d) {
                 final (nx, ny) = _toValue(d.localPosition, size);
-                onPick(nx, ny);
+                widget.onPick(nx, ny);
+              },
+              onPanStart: (d) {
+                final (nx, ny) = _toValue(d.localPosition, size);
+                setState(() {
+                  _dragX = nx;
+                  _dragY = ny;
+                });
+                widget.onPick(nx, ny, live: true);
               },
               onPanUpdate: (d) {
                 final (nx, ny) = _toValue(d.localPosition, size);
-                onPick(nx, ny, live: true);
+                setState(() {
+                  _dragX = nx;
+                  _dragY = ny;
+                });
+                widget.onPick(nx, ny, live: true);
               },
-              onPanEnd: (_) => onPick(x, y),
+              onPanEnd: (_) => _finishPan(),
+              onPanCancel: _finishPan,
               child: Container(
                 height: size.height,
                 decoration: BoxDecoration(
@@ -1205,11 +1366,11 @@ class _XyPad extends StatelessWidget {
                       s,
                       u,
                       v,
-                      snap9: snap9,
+                      snap9: widget.snap9,
                       accent: accentCol,
                       gridLine: borderCol,
                     ),
-                    (u, v, snap9, accentCol, borderCol),
+                    (u, v, widget.snap9, accentCol, borderCol),
                   ),
                 ),
               ),
@@ -1270,28 +1431,6 @@ void _drawXyPad(
   c.drawCircle(Offset(px, py), 3.5, Paint()..color = accent);
 }
 
-void _drawChevron(Canvas c, Size s, bool open, Color col) {
-  final p = Paint()
-    ..color = col
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 1.2
-    ..strokeCap = StrokeCap.round
-    ..strokeJoin = StrokeJoin.round;
-  final path = Path();
-  if (open) {
-    path
-      ..moveTo(1.5, 2.5)
-      ..lineTo(s.width * 0.5, s.height - 2.2)
-      ..lineTo(s.width - 1.5, 2.5);
-  } else {
-    path
-      ..moveTo(2.5, 1.5)
-      ..lineTo(s.width - 2.2, s.height * 0.5)
-      ..lineTo(2.5, s.height - 1.5);
-  }
-  c.drawPath(path, p);
-}
-
 /// Shared interactive vector/image surface for `ui.canvas`, `ui.svg`, and `ui.image`.
 class _InteractiveSurface extends StatefulWidget {
   const _InteractiveSurface({
@@ -1321,6 +1460,13 @@ class _InteractiveSurface extends StatefulWidget {
 class _InteractiveSurfaceState extends State<_InteractiveSurface> {
   double _lastX = 0.5;
   double _lastY = 0.5;
+  bool _panning = false;
+
+  void _finishPan() {
+    if (!_panning) return;
+    _panning = false;
+    widget.onPointer(_lastX, _lastY, 'up');
+  }
 
   (double, double) _norm(Offset local, Size size) {
     final nx = (local.dx / math.max(1.0, size.width)).clamp(0.0, 1.0);
@@ -1385,6 +1531,7 @@ class _InteractiveSurfaceState extends State<_InteractiveSurface> {
                 widget.onPointer(x, y, 'down');
               },
               onPanStart: (d) {
+                _panning = true;
                 final (x, y) = _norm(d.localPosition, size);
                 widget.onPointer(x, y, 'down', live: true);
               },
@@ -1392,7 +1539,8 @@ class _InteractiveSurfaceState extends State<_InteractiveSurface> {
                 final (x, y) = _norm(d.localPosition, size);
                 widget.onPointer(x, y, 'drag', live: true);
               },
-              onPanEnd: (_) => widget.onPointer(_lastX, _lastY, 'up'),
+              onPanEnd: (_) => _finishPan(),
+              onPanCancel: _finishPan,
               child: surface,
             );
           },

@@ -57,8 +57,10 @@ class InspectorSkin {
       ColorTheme.of('ToneLayout', const Color(0xFF7C9CBF));
 }
 
-/// The inspector's hairline: 12% white.
+/// The inspector's hairline: adapts to dark and light shades.
 class InspectorHairline {
   const InspectorHairline();
-  Color get rule => const Color.fromRGBO(255, 255, 255, .12);
+  Color get rule => Grey.light
+      ? const Color.fromRGBO(0, 0, 0, .10)
+      : const Color.fromRGBO(255, 255, 255, .12);
 }

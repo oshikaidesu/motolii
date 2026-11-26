@@ -10,7 +10,8 @@ import 'package:flutter/gestures.dart'
         kPrimaryButton;
 import 'package:flutter/rendering.dart' show RenderMetaData;
 import 'package:flutter/widgets.dart';
-import 'package:naked_ui/naked_ui.dart' show NakedMenu, OverlayPositionConfig;
+import 'package:naked_ui/naked_ui.dart'
+    show NakedMenu, NakedMenuItem, OverlayPositionConfig;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/gestures.dart';
@@ -124,47 +125,48 @@ class ContextMenuList extends StatelessWidget {
           // A right press held down and let go here runs the row (ContextMenuState._let).
           metaData: it,
           behavior: HitTestBehavior.translucent,
-          child: Pressable(
+          child: NakedMenuItem<ContextMenuItem>(
             key: ValueKey(it.id ?? 'ws-menu-${it.label}'),
-            cursor: it.go != null
-                ? SystemMouseCursors.click
-                : SystemMouseCursors.basic,
-            onTap: it.go == null
-                ? null
-                : () {
-                    close();
-                    it.go!();
-                  },
-            builder: (_, h) => Container(
-              height: _row,
-              padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
-              decoration: BoxDecoration(
-                color: h && it.go != null ? Grey.g20 : null,
-                borderRadius: Shape.round(4),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      it.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyles.name(
-                        it.go != null ? Grey.g91 : Grey.g56,
+            value: it,
+            enabled: it.go != null,
+            semanticLabel: it.label,
+            builder: (_, st, _) {
+              final h = (st.isHovered || st.isFocused) && it.go != null;
+              return Container(
+                height: _row,
+                padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
+                decoration: BoxDecoration(
+                  color: h ? Grey.g20 : null,
+                  borderRadius: Shape.round(4),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        it.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyles.name(
+                          it.go != null ? Grey.g91 : Grey.g56,
+                        ),
                       ),
                     ),
-                  ),
-                  if (it.go == null && it.why.isNotEmpty)
-                    Text(it.why, maxLines: 1, style: TextStyles.label(Grey.g56))
-                  else if (it.keys.isNotEmpty)
-                    Text(
-                      it.keys,
-                      maxLines: 1,
-                      style: TextStyles.label(Grey.g56),
-                    ),
-                ],
-              ),
-            ),
+                    if (it.go == null && it.why.isNotEmpty)
+                      Text(
+                        it.why,
+                        maxLines: 1,
+                        style: TextStyles.label(Grey.g56),
+                      )
+                    else if (it.keys.isNotEmpty)
+                      Text(
+                        it.keys,
+                        maxLines: 1,
+                        style: TextStyles.label(Grey.g56),
+                      ),
+                  ],
+                ),
+              );
+            },
           ),
         );
 
@@ -211,6 +213,7 @@ class MenuHost extends StatelessWidget {
     required this.child,
     this.positioning = const OverlayPositionConfig(),
     this.useRootOverlay = false,
+    this.onClose,
   });
   final MenuController controller;
   final List<ContextMenuItem> items;
@@ -218,15 +221,18 @@ class MenuHost extends StatelessWidget {
   final Widget child;
   final OverlayPositionConfig positioning;
   final bool useRootOverlay;
+  final VoidCallback? onClose;
 
   @override
-  Widget build(BuildContext context) => NakedMenu<void>(
+  Widget build(BuildContext context) => NakedMenu<ContextMenuItem>(
     controller: controller,
     positioning: positioning,
     useRootOverlay: useRootOverlay,
     // Closing is done by [PressOutside], which also keeps the closing press from reaching what is under it.
     closeOnClickOutside: false,
     consumeOutsideTaps: false,
+    onSelected: (it) => it.go?.call(),
+    onClose: onClose,
     overlayBuilder: (context, info) => PressOutside(
       group: info.tapRegionGroupId,
       shut: controller.close,
@@ -339,7 +345,10 @@ class ContextMenuState extends State<ContextMenu> with WidgetsBindingObserver {
   // Window went to background.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed && _m.isOpen) _m.close();
+    if (state != AppLifecycleState.resumed) {
+      _stopListening();
+      if (_m.isOpen) _m.close();
+    }
   }
 
   // The menu is anchored at this point inside the child.
@@ -350,7 +359,10 @@ class ContextMenuState extends State<ContextMenu> with WidgetsBindingObserver {
       NotificationListener<ScrollNotification>(
         // Close if the content under the menu scrolls (RawMenuAnchor does not detect this).
         onNotification: (_) {
-          if (_m.isOpen) _m.close();
+          if (_m.isOpen) {
+            _stopListening();
+            _m.close();
+          }
           return false;
         },
         child: Stack(
@@ -364,6 +376,7 @@ class ContextMenuState extends State<ContextMenu> with WidgetsBindingObserver {
                 controller: _m,
                 items: _items,
                 width: Shape.z(Gestures.menuWidth),
+                onClose: _stopListening,
                 child: const SizedBox.shrink(),
               ),
             ),

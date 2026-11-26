@@ -5,51 +5,63 @@ import 'package:naked_ui/naked_ui.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 
 abstract final class BaseControls {
   /// A row of round options in a well, with the selected one filled.
-  static Widget segment(BuildContext context, ChoiceSpec c) => Container(
-    height: Shape.z(20),
-    padding: EdgeInsets.all(Shape.s(2)),
-    decoration: BoxDecoration(
-      color: WindowTokens.well,
-      borderRadius: Shape.round(WindowTokens.radius),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < c.labels.length; i++)
-          Pressable(
-            onTap: () => c.onSelect(i),
-            builder: (_, h) => AnimatedContainer(
-              duration: Motion.dur,
-              curve: Motion.ease,
-              height: Shape.z(16),
-              padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: i == c.selected
-                    ? WindowTokens.accent
-                    : (h ? WindowTokens.raised : WindowTokens.well),
-                borderRadius: Shape.round(WindowTokens.chipRadius),
-              ),
-              child: Text(
-                c.labels[i],
-                style: TextStyles.label(
-                  i == c.selected
-                      ? WindowTokens.onAccent
-                      : (h ? Grey.g95 : Grey.g76),
-                ).copyWith(fontWeight: FontWeight.w600),
-              ),
-            ),
+  static Widget segment(BuildContext context, ChoiceSpec c) =>
+      NakedToggleGroup<int>(
+        selectedValue: c.selected,
+        onChanged: (v) {
+          if (v != null) c.onSelect(v);
+        },
+        child: Container(
+          height: Shape.z(20),
+          padding: EdgeInsets.all(Shape.s(2)),
+          decoration: BoxDecoration(
+            color: WindowTokens.well,
+            borderRadius: Shape.round(WindowTokens.radius),
           ),
-      ],
-    ),
-  );
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < c.labels.length; i++)
+                NakedToggleOption<int>(
+                  value: i,
+                  enableFeedback: false,
+                  semanticLabel: c.labels[i],
+                  builder: (_, st, _) {
+                    final on = st.isSelected;
+                    final h = st.isHovered || st.isFocused;
+                    return AnimatedContainer(
+                      duration: Motion.dur,
+                      curve: Motion.ease,
+                      height: Shape.z(16),
+                      padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: on
+                            ? WindowTokens.accent
+                            : (h ? WindowTokens.raised : WindowTokens.well),
+                        borderRadius: Shape.round(WindowTokens.chipRadius),
+                      ),
+                      child: Text(
+                        c.labels[i],
+                        style: TextStyles.label(
+                          on
+                              ? WindowTokens.onAccent
+                              : (h ? Grey.g95 : Grey.g76),
+                        ).copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
+        ),
+      );
 
   /// The press, the hover and the dimming of a switch that is off limits, shared by the skins that draw their own look.
   /// [look] draws the switch; it is told whether the pointer is over it.
@@ -58,15 +70,20 @@ abstract final class BaseControls {
         value: s.on,
         asSwitch: true,
         enabled: s.enabled,
+        enableFeedback: false,
         onChanged: s.onChanged,
         builder: (context, st, _) =>
             Opacity(opacity: s.enabled ? 1 : .4, child: look(st.isHovered)),
       );
 
   /// An on/off chip. When on, it is raised and the mark is drawn in the accent colour.
-  static Widget flag(BuildContext context, FlagSpec f) => Pressable(
-    onTap: f.onTap,
-    builder: (_, h) {
+  static Widget flag(BuildContext context, FlagSpec f) => NakedToggle(
+    value: f.on,
+    enableFeedback: false,
+    semanticLabel: f.label,
+    onChanged: (_) => f.onTap(),
+    builder: (_, st, _) {
+      final h = st.isHovered || st.isFocused;
       final ink = f.on ? WindowTokens.accent : (h ? Grey.g91 : Grey.g56);
       return AnimatedContainer(
         duration: Motion.dur,
@@ -98,67 +115,75 @@ abstract final class BaseControls {
   /// Round filter chips in a horizontal scroll view, with the active chip in the accent colour.
   /// It scrolls like any horizontal list on a Mac: a trackpad's sideways swipe, or the mouse wheel with Shift held
   /// (Flutter's ScrollBehavior.pointerAxisModifiers). The wheel alone scrolls the vertical list around it, not this one.
-  static Widget chips(BuildContext context, ChipsSpec c) => SizedBox(
-    height: Shape.z(28),
-    child: FadedHorizontalScroll(
-      padding: EdgeInsets.fromLTRB(
-        WindowTokens.inset,
-        Shape.s(2),
-        WindowTokens.inset,
-        Shape.s(6),
-      ),
-      child: Row(
-        children: [
-          for (final (name, n) in c.chips) ...[
-            Pressable(
-              onTap: () => c.onPick(name),
-              builder: (_, h) {
-                final on = name == c.active;
-                return AnimatedContainer(
-                  duration: Motion.dur,
-                  curve: Motion.ease,
-                  height: Shape.z(20),
-                  padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
-                  decoration: BoxDecoration(
-                    color: on
-                        ? WindowTokens.accent
-                        : (h ? WindowTokens.raised : WindowTokens.well),
-                    borderRadius: Shape.round(WindowTokens.radius),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        name,
-                        style:
-                            TextStyles.micro(
-                              on ? WindowTokens.onAccent : Grey.g91,
-                            ).copyWith(
-                              fontWeight: on
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                            ),
-                      ),
-                      if (n != null) ...[
-                        SizedBox(width: Shape.s(4)),
-                        Text(
-                          '$n',
-                          style: TextStyles.value(
-                            on ? WindowTokens.onAccent : Grey.g56,
-                          ).copyWith(fontSize: TextStyles.px(10)),
-                        ),
-                      ],
-                    ],
-                  ),
-                );
-              },
+  static Widget chips(BuildContext context, ChipsSpec c) =>
+      NakedToggleGroup<String>(
+        selectedValue: c.active,
+        onChanged: (v) => c.onPick(v ?? c.active),
+        child: SizedBox(
+          height: Shape.z(28),
+          child: FadedHorizontalScroll(
+            padding: EdgeInsets.fromLTRB(
+              WindowTokens.inset,
+              Shape.s(2),
+              WindowTokens.inset,
+              Shape.s(6),
             ),
-            SizedBox(width: WindowTokens.gap),
-          ],
-        ],
-      ),
-    ),
-  );
+            child: Row(
+              children: [
+                for (final (name, n) in c.chips) ...[
+                  NakedToggleOption<String>(
+                    value: name,
+                    enableFeedback: false,
+                    semanticLabel: name,
+                    builder: (_, st, _) {
+                      final on = st.isSelected;
+                      final h = st.isHovered || st.isFocused;
+                      return AnimatedContainer(
+                        duration: Motion.dur,
+                        curve: Motion.ease,
+                        height: Shape.z(20),
+                        padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
+                        decoration: BoxDecoration(
+                          color: on
+                              ? WindowTokens.accent
+                              : (h ? WindowTokens.raised : WindowTokens.well),
+                          borderRadius: Shape.round(WindowTokens.radius),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              name,
+                              style:
+                                  TextStyles.micro(
+                                    on ? WindowTokens.onAccent : Grey.g91,
+                                  ).copyWith(
+                                    fontWeight: on
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                            ),
+                            if (n != null) ...[
+                              SizedBox(width: Shape.s(4)),
+                              Text(
+                                '$n',
+                                style: TextStyles.value(
+                                  on ? WindowTokens.onAccent : Grey.g56,
+                                ).copyWith(fontSize: TextStyles.px(10)),
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  SizedBox(width: WindowTokens.gap),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
 
   /// One layer name in the timeline: a band, an accent edge when selected, the kind icon and the three toggles.
   /// If [banded] is false the row has no band or edge. A [mark] is drawn at the left.

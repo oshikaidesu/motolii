@@ -216,10 +216,13 @@ class SheetForms extends Forms {
 
   /// A toggle drawn as an 18px circle, filled when on. The caller's optional icon sits beside the label.
   @override
-  Widget flag(BuildContext context, FlagSpec f) => NakedButton(
-    onPressed: f.onTap,
+  Widget flag(BuildContext context, FlagSpec f) => NakedToggle(
+    value: f.on,
+    enableFeedback: false,
+    semanticLabel: f.label,
+    onChanged: (_) => f.onTap(),
     builder: (context, st, _) {
-      final ink = st.isHovered || f.on ? Accent.key : Grey.g38;
+      final ink = st.isHovered || st.isFocused || f.on ? Accent.key : Grey.g38;
       return SizedBox(
         height: Shape.z(22),
         child: Row(
@@ -249,52 +252,58 @@ class SheetForms extends Forms {
 
   /// Filter chips in one row. The active chip gets a dot, and each chip shows its count when it has one.
   @override
-  Widget chips(BuildContext context, ChipsSpec c) => SizedBox(
-    height: Shape.z(28),
-    child: FadedHorizontalScroll(
-      padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
-      child: Row(
-        children: [
-          for (final (name, n) in c.chips)
-            NakedButton(
-              onPressed: () => c.onPick(name),
-              builder: (context, st, _) {
-                final on = name == c.active;
-                return Padding(
-                  padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (on) ...[
-                        SizedBox.square(
-                          dimension: Shape.z(5),
-                          child: _mark(_Mark.dot, Accent.key),
-                        ),
-                        SizedBox(width: Shape.s(4)),
-                      ],
-                      Text(
-                        name,
-                        style: TextStyles.label(on ? Grey.g100 : Grey.g56)
-                            .copyWith(
-                              fontWeight: on
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                            ),
-                      ),
-                      if (n != null) ...[
-                        SizedBox(width: Shape.s(4)),
+  Widget chips(BuildContext context, ChipsSpec c) => NakedToggleGroup<String>(
+    selectedValue: c.active,
+    onChanged: (v) => c.onPick(v ?? c.active),
+    child: SizedBox(
+      height: Shape.z(28),
+      child: FadedHorizontalScroll(
+        padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
+        child: Row(
+          children: [
+            for (final (name, n) in c.chips)
+              NakedToggleOption<String>(
+                value: name,
+                enableFeedback: false,
+                semanticLabel: name,
+                builder: (context, st, _) {
+                  final on = st.isSelected;
+                  return Padding(
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (on) ...[
+                          SizedBox.square(
+                            dimension: Shape.z(5),
+                            child: _mark(_Mark.dot, Accent.key),
+                          ),
+                          SizedBox(width: Shape.s(4)),
+                        ],
                         Text(
-                          '$n',
-                          style: TextStyles.value(Grey.g56)
-                              .copyWith(fontSize: TextStyles.px(10)),
+                          name,
+                          style: TextStyles.label(on ? Grey.g100 : Grey.g56)
+                              .copyWith(
+                                fontWeight: on
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
                         ),
+                        if (n != null) ...[
+                          SizedBox(width: Shape.s(4)),
+                          Text(
+                            '$n',
+                            style: TextStyles.value(Grey.g56)
+                                .copyWith(fontSize: TextStyles.px(10)),
+                          ),
+                        ],
                       ],
-                    ],
-                  ),
-                );
-              },
-            ),
-        ],
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
       ),
     ),
   );

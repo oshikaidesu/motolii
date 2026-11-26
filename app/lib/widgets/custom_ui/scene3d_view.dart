@@ -267,6 +267,17 @@ class _PanelScene3dState extends State<PanelScene3d> {
               : null);
   }
 
+  void _finishOrbit() {
+    if (_dragYaw == null && _dragPitch == null) return;
+    final fy = _dragYaw ?? widget.spec.yaw;
+    final fp = _dragPitch ?? widget.spec.pitch;
+    setState(() {
+      _dragYaw = null;
+      _dragPitch = null;
+    });
+    widget.onOrbit?.call(fy, fp, _lastX, _lastY, 'up');
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = PanelThemeScope.of(context);
@@ -407,15 +418,8 @@ class _PanelScene3dState extends State<PanelScene3d> {
                   live: true,
                 );
               },
-              onPanEnd: (_) {
-                final fy = _dragYaw ?? widget.spec.yaw;
-                final fp = _dragPitch ?? widget.spec.pitch;
-                setState(() {
-                  _dragYaw = null;
-                  _dragPitch = null;
-                });
-                widget.onOrbit!(fy, fp, _lastX, _lastY, 'up');
-              },
+              onPanEnd: (_) => _finishOrbit(),
+              onPanCancel: _finishOrbit,
               child: surface,
             );
           },

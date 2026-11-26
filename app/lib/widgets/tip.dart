@@ -19,7 +19,7 @@ class Tip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (name.isEmpty) return child;
+    if (name.isEmpty || Overlay.maybeOf(context) == null) return child;
     return NakedTooltip(
       // A little wait, so it does not flash up while the pointer crosses a row of buttons.
       hoverDelay: const Duration(milliseconds: 500),
