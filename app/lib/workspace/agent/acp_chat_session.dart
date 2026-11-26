@@ -40,7 +40,43 @@ class AcpChatSession extends ChangeNotifier {
     this.env = const {},
     this.mcpServers = const [],
     this.additionalDirectories = const [],
-  });
+    bool autoApprove = true,
+  }) {
+    _autoApprove = autoApprove;
+  }
+
+  late bool _autoApprove;
+
+  /// When true, tool permission prompts are approved automatically (interactive
+  /// user questions such as AskQuestion still pause for the user).
+  bool get autoApprove => _autoApprove;
+  set autoApprove(bool value) {
+    if (_autoApprove == value) return;
+    _autoApprove = value;
+    if (value) {
+      // Drain any already-queued tool permissions that are now auto-approvable.
+      final kept =
+          <
+            ({
+              RequestPermissionRequest req,
+              Completer<RequestPermissionOutcome> done,
+            })
+          >[];
+      for (final item in _pending) {
+        if (_autoApproveOption(item.req) case final optionId?) {
+          if (!item.done.isCompleted) {
+            item.done.complete(PermissionSelected(optionId: optionId));
+          }
+        } else {
+          kept.add(item);
+        }
+      }
+      _pending
+        ..clear()
+        ..addAll(kept);
+    }
+    notifyListeners();
+  }
 
   final String agentName;
   final AcpAgentConfig _config;
@@ -553,7 +589,7 @@ class AcpChatSession extends ChangeNotifier {
   ) => _ask(r);
 
   Future<RequestPermissionOutcome> _ask(RequestPermissionRequest r) {
-    if (_autoApproveBuiltInMcp(r) case final optionId?) {
+    if (_autoApproveOption(r) case final optionId?) {
       return Future.value(PermissionSelected(optionId: optionId));
     }
     final done = Completer<RequestPermissionOutcome>();
@@ -562,14 +598,12 @@ class AcpChatSession extends ChangeNotifier {
     return done.future;
   }
 
-  String? _autoApproveBuiltInMcp(RequestPermissionRequest r) {
-    if (!mcpServers.any((s) => s.name == 'motolii')) return null;
-    final title = (r.toolCall.title ?? '').trim().toLowerCase();
-    final isBuiltIn =
-        title.startsWith('motolii-') ||
-        title.startsWith('motolii:') ||
-        title.startsWith('mcp__motolii__');
-    if (!isBuiltIn) return null;
+  String? _autoApproveOption(RequestPermissionRequest r) {
+    // Never auto-answer interactive multiple-choice user questions (e.g. Cursor AskQuestion).
+    if (r.options.any((o) => o.optionId == '__ask_question_skip__')) {
+      return null;
+    }
+    if (!_autoApprove && !_isBuiltInMotoliiMcp(r)) return null;
     for (final kind in const [
       PermissionOptionKind.allowAlways,
       PermissionOptionKind.allowOnce,
@@ -579,6 +613,14 @@ class AcpChatSession extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  bool _isBuiltInMotoliiMcp(RequestPermissionRequest r) {
+    if (!mcpServers.any((s) => s.name == 'motolii')) return false;
+    final title = (r.toolCall.title ?? '').trim().toLowerCase();
+    return title.startsWith('motolii-') ||
+        title.startsWith('motolii:') ||
+        title.startsWith('mcp__motolii__');
   }
 }
 

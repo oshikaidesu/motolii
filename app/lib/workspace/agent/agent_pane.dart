@@ -19,6 +19,7 @@ import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/agent_files.dart' show syncAgentSkills;
 import 'package:motolii/storage/disk.dart' show modifiedOf;
 import 'package:motolii/storage/folder_files.dart';
 import 'package:motolii/storage/open_in_host.dart' show pickFile;
@@ -88,6 +89,7 @@ class _AgentPaneState extends State<AgentPane> {
 
   Future<void> _choose(AgentEntry a) async {
     final ws = WorkspaceScope.read(context);
+    syncAgentSkills(shelvesFolder(), ownFolder());
     final mcp = await MotoliiMcpBridge.instance.ensureServer(ws);
     if (!mounted) return;
     final c = a.config;

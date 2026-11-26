@@ -83,3 +83,34 @@ List<Map<String, Object?>> readCustomAgentsFile(String ownFolder) {
     return const [];
   }
 }
+
+/// Copies bundled design/motion skills from `<shelvesDir>/skills/` into the
+/// standard discovery directories inside [ownDir] (`.agents/skills`,
+/// `.claude/skills`, `.cursor/skills`) so any ACP agent sees them automatically.
+/// Existing user-authored skills are preserved untouched.
+void syncAgentSkills(String shelvesDir, String ownDir) {
+  final source = Directory('$shelvesDir/skills');
+  if (!source.existsSync()) return;
+  final targets = [
+    '$ownDir/.agents/skills',
+    '$ownDir/.claude/skills',
+    '$ownDir/.cursor/skills',
+  ];
+  for (final entity in source.listSync(recursive: true)) {
+    if (entity is! File) continue;
+    final rel = entity.path.substring(source.path.length);
+    final srcStat = entity.statSync();
+    for (final root in targets) {
+      final dst = File('$root$rel');
+      if (dst.existsSync()) {
+        final dstStat = dst.statSync();
+        if (dstStat.size == srcStat.size &&
+            !dstStat.modified.isBefore(srcStat.modified)) {
+          continue;
+        }
+      }
+      dst.parent.createSync(recursive: true);
+      entity.copySync(dst.path);
+    }
+  }
+}

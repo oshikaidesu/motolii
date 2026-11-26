@@ -201,6 +201,21 @@ class _AgentComposerState extends State<AgentComposer> {
                         ),
                       ),
                     ),
+                  Pressable(
+                    key: const ValueKey('agent-auto-approve'),
+                    onTap: () => talk.autoApprove = !talk.autoApprove,
+                    builder: (context, h) => Padding(
+                      padding: EdgeInsets.only(right: Shape.s(8)),
+                      child: Text(
+                        talk.autoApprove ? 'Auto-approve' : 'Ask',
+                        style: TextStyles.label(
+                          talk.autoApprove
+                              ? (h ? Grey.g95 : Accent.ink)
+                              : (h ? Grey.g95 : Grey.g63),
+                        ),
+                      ),
+                    ),
+                  ),
                   const Spacer(),
                   AgentSettings(talk),
                   SizedBox(width: Shape.s(8)),
