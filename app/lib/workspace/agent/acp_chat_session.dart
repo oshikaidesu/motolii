@@ -93,13 +93,20 @@ class AcpChatSession extends ChangeNotifier {
   Map<String, Object?> limit = const {};
 
   /// What the agent asks leave for, and the answers it offers; null when it asks nothing.
-  RequestPermissionRequest? asked;
+  RequestPermissionRequest? get asked =>
+      _pending.isEmpty ? null : _pending.first.req;
 
   AcpAgent? _agent;
   ClientConnection? _client;
   String? _session;
   final _toolAt = <String, Entry>{};
-  Completer<RequestPermissionOutcome>? _answer;
+  final _pending =
+      <
+        ({
+          RequestPermissionRequest req,
+          Completer<RequestPermissionOutcome> done,
+        })
+      >[];
 
   /// Starts the agent and opens a session in [folder]. Auth failures open the
   /// guided sign-in card instead of dumping raw errors.
@@ -125,7 +132,12 @@ class AcpChatSession extends ChangeNotifier {
                     _take(n.update);
                   }
                 })
-                ..onRequestPermission((_, r, _) => _ask(r))
+                ..handleRequest(
+                  RequestPermissionRequest.methodName,
+                  (p, _) async => encodePermissionResponse(
+                    await _ask(RequestPermissionRequest.fromJson(p)),
+                  ),
+                )
                 ..onReadTextFile((_, r, _) async {
                   return ReadTextFileResponse(
                     content: readAgentTextFile(
@@ -434,16 +446,15 @@ class AcpChatSession extends ChangeNotifier {
 
   void stop() {
     if (_session case final s?) _client?.client.cancel(s);
-    answer(null);
+    _cancelAllPermissions();
   }
 
   /// Answers what the agent asked with one of its options, or cancels it with null.
   void answer(String? optionId) {
-    final a = _answer;
-    _answer = null;
-    asked = null;
-    if (a != null && !a.isCompleted) {
-      a.complete(
+    if (_pending.isEmpty) return;
+    final current = _pending.removeAt(0);
+    if (!current.done.isCompleted) {
+      current.done.complete(
         optionId == null
             ? const PermissionCancelled()
             : PermissionSelected(optionId: optionId),
@@ -452,9 +463,19 @@ class AcpChatSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _cancelAllPermissions() {
+    if (_pending.isEmpty) return;
+    final all = _pending.toList();
+    _pending.clear();
+    for (final p in all) {
+      if (!p.done.isCompleted) p.done.complete(const PermissionCancelled());
+    }
+    notifyListeners();
+  }
+
   @override
   void dispose() {
-    answer(null);
+    _cancelAllPermissions();
     unawaited(_client?.close());
     unawaited(_agent?.close());
     super.dispose();
@@ -525,11 +546,44 @@ class AcpChatSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<RequestPermissionResponse> _ask(RequestPermissionRequest r) async {
-    answer(null);
-    final a = _answer = Completer();
-    asked = r;
-    notifyListeners();
-    return RequestPermissionResponse(outcome: await a.future);
+  /// Queues a permission request so parallel tool calls never cancel each other,
+  /// auto-approving Motolii's own injected loopback MCP tools.
+  Future<RequestPermissionOutcome> handlePermissionRequest(
+    RequestPermissionRequest r,
+  ) => _ask(r);
+
+  Future<RequestPermissionOutcome> _ask(RequestPermissionRequest r) {
+    if (_autoApproveBuiltInMcp(r) case final optionId?) {
+      return Future.value(PermissionSelected(optionId: optionId));
+    }
+    final done = Completer<RequestPermissionOutcome>();
+    _pending.add((req: r, done: done));
+    if (_pending.length == 1) notifyListeners();
+    return done.future;
+  }
+
+  String? _autoApproveBuiltInMcp(RequestPermissionRequest r) {
+    if (!mcpServers.any((s) => s.name == 'motolii')) return null;
+    final title = (r.toolCall.title ?? '').trim().toLowerCase();
+    final isBuiltIn =
+        title.startsWith('motolii-') ||
+        title.startsWith('motolii:') ||
+        title.startsWith('mcp__motolii__');
+    if (!isBuiltIn) return null;
+    for (final kind in const [
+      PermissionOptionKind.allowAlways,
+      PermissionOptionKind.allowOnce,
+    ]) {
+      for (final o in r.options) {
+        if (o.kind == kind) return o.optionId;
+      }
+    }
+    return null;
   }
 }
+
+/// Encodes `session/request_permission` results per the ACP spec (nested `outcome`).
+/// acpd 1.0.0's `RequestPermissionResponse.toJson()` flattens `outcome`, which agents reject as "Unknown response".
+Map<String, Object?> encodePermissionResponse(
+  RequestPermissionOutcome outcome,
+) => {'outcome': outcome.toJson()};
