@@ -187,7 +187,7 @@ tvg::Shape* stroke_layer(tvg::Shape* base, float strokeW, int align, float3 rgb,
                          const std::vector<float4>& ramp,
                          const std::vector<float>& rampAt, int cap, int join,
                          float dash, float gap, float dashFrom, float w,
-                         float h, const Canvas2DFx& fx) {
+                         float h, const Canvas2DFx& fx, Canvas2D* owner) {
   tvg::Shape* s = static_cast<tvg::Shape*>(base->duplicate());
   s->fill(0, 0, 0, 0);
   // Double width for inside/outside because the fill mask keeps one half.
@@ -201,6 +201,7 @@ tvg::Shape* stroke_layer(tvg::Shape* base, float strokeW, int align, float3 rgb,
   } else {
     s->strokeDash(nullptr, 0);
   }
+  if (owner) owner->strokeFollowers.push_back(s);
   if (align != 0) {
     tvg::Shape* mask = static_cast<tvg::Shape*>(base->duplicate());
     mask->fill(255, 255, 255, 255);
@@ -208,13 +209,14 @@ tvg::Shape* stroke_layer(tvg::Shape* base, float strokeW, int align, float3 rgb,
     mask->strokeDash(nullptr, 0);
     s->mask(mask,
             align < 0 ? tvg::MaskMethod::Alpha : tvg::MaskMethod::InvAlpha);
+    if (owner) owner->maskFollowers.push_back(mask);
   }
   return s;
 }
 
 tvg::Paint* stroke_with_rims(tvg::Paint* top, tvg::Shape* base, float baseOut,
                              float baseIn, float rimScale, float w, float h,
-                             const Canvas2DFx& fx) {
+                             const Canvas2DFx& fx, Canvas2D* owner) {
   if (fx.rims.empty()) return top;
   std::vector<tvg::Paint*> behind, ahead;
   float widerOut = baseOut, widerIn = baseIn;
@@ -227,16 +229,16 @@ tvg::Paint* stroke_with_rims(tvg::Paint* top, tvg::Shape* base, float baseOut,
       widerOut += rw;
       behind.push_back(stroke_layer(base, widerOut, 1, rim.color.xyz, rim.ramp,
                                     rim.rampAt, rim.cap, rim.join, dash, gap,
-                                    dashFrom, w, h, fx));
+                                    dashFrom, w, h, fx, owner));
     } else if (rim.align < 0) {
       widerIn += rw;
       ahead.push_back(stroke_layer(base, widerIn, -1, rim.color.xyz, rim.ramp,
                                    rim.rampAt, rim.cap, rim.join, dash, gap,
-                                   dashFrom, w, h, fx));
+                                   dashFrom, w, h, fx, owner));
     } else {
       ahead.push_back(stroke_layer(base, rw, 0, rim.color.xyz, rim.ramp,
                                    rim.rampAt, rim.cap, rim.join, dash, gap,
-                                   dashFrom, w, h, fx));
+                                   dashFrom, w, h, fx, owner));
     }
   }
   if (behind.empty() && ahead.empty()) return top;

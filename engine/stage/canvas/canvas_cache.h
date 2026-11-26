@@ -218,6 +218,12 @@ struct Canvas2D {
   tvg::Shape* shape = nullptr;
   // Text outline over colour sheet, trimmed with `shape`. Driver thread.
   tvg::Shape* letterEdge = nullptr;
+  // Derived stroke shapes (inside/outside primary edge, extra rims) that mirror
+  // `shape`'s path on bend_at and trim on trim_at. Driver thread only.
+  std::vector<tvg::Shape*> strokeFollowers;
+  // Derived clip-mask shapes (inside/outside stroke masks, image-fill mask)
+  // that mirror `shape`'s path on bend_at without being trimmed. Driver thread.
+  std::vector<tvg::Shape*> maskFollowers;
   // As last trimmed: how much was cut off the end, off the beginning, and the
   // offset along the path.
   filament::math::float3 trimmed{0.f};

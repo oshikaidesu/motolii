@@ -50,10 +50,15 @@ void trim_at(Stage& s, Canvas2D* d, float cut, float begin, float offset) {
   d->trimmed = is;
   cache_drop(s, d);
   interop::on_driver(s.engine, [d, cut, begin, offset] {
-    for (tvg::Shape* shape : {d->shape, d->letterEdge})
-      if (shape)
-        shape->trimpath(std::clamp(begin, 0.f, 1.f) + offset,
-                        1.f - std::clamp(cut, 0.f, 1.f) + offset);
+    const float from = std::clamp(begin, 0.f, 1.f) + offset;
+    const float to = 1.f - std::clamp(cut, 0.f, 1.f) + offset;
+    d->shape->trimpath(from, to);
+    for (tvg::Shape* stroke : d->strokeFollowers)
+      if (stroke) stroke->trimpath(from, to);
+    if (d->letterEdge &&
+        std::find(d->strokeFollowers.begin(), d->strokeFollowers.end(),
+                  d->letterEdge) == d->strokeFollowers.end())
+      d->letterEdge->trimpath(from, to);
     canvas_redraw_now(d);
   });
 }
@@ -92,6 +97,27 @@ void bend_at(Stage& s, Canvas2D* d, float round, float bloat, float zigzag,
     if (d->shape->bounds(&x, &y, &w, &h) == tvg::Result::Success &&
         !(std::max(w, h) < 64.f * std::max(1.f, d->canvasHigh)))
       d->shape->reset();
+    // Mirror the final bent path onto all derived strokes and clip masks so
+    // inside/outside strokes, extra rims, and image-fill masks follow path ops.
+    if (!d->strokeFollowers.empty() || !d->maskFollowers.empty() ||
+        d->letterEdge) {
+      const tvg::PathCommand* cmds = nullptr;
+      const tvg::Point* pts = nullptr;
+      uint32_t cmdsCnt = 0, ptsCnt = 0;
+      d->shape->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
+      const auto sync_path = [&](tvg::Shape* target) {
+        if (!target) return;
+        target->reset();
+        if (cmdsCnt > 0 && ptsCnt > 0)
+          target->appendPath(cmds, cmdsCnt, pts, ptsCnt);
+      };
+      for (tvg::Shape* stroke : d->strokeFollowers) sync_path(stroke);
+      for (tvg::Shape* mask : d->maskFollowers) sync_path(mask);
+      if (d->letterEdge &&
+          std::find(d->strokeFollowers.begin(), d->strokeFollowers.end(),
+                    d->letterEdge) == d->strokeFollowers.end())
+        sync_path(d->letterEdge);
+    }
     canvas_redraw_now(d);
   });
 }

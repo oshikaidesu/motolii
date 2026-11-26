@@ -419,13 +419,13 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
                                                  : 0.f;
         const auto over_rims = [&](tvg::Paint* top) -> tvg::Paint* {
           return stroke_with_rims(top, shape, baseOut, baseIn, tall, (float)*w,
-                                  (float)*h, fx);
+                                  (float)*h, fx, d);
         };
         const auto make_primary_edge = [&]() -> tvg::Shape* {
           return stroke_layer(shape, stroke, fx.edgeAlign, edge.xyz,
                               fx.edgeRamp, fx.edgeRampAt, fx.cap, fx.join,
                               fx.dash * tall, fx.gap * tall, fx.dashFrom * tall,
-                              (float)*w, (float)*h, fx);
+                              (float)*w, (float)*h, fx, d);
         };
         if (fx.ramp.size() < 2 && colored.empty()) {
           if (!separateEdge) return over_rims(shape);
@@ -474,7 +474,7 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
         }
         if (baseCopy) {
           result = stroke_with_rims(result, baseCopy, baseOut, baseIn, tall,
-                                    (float)*w, (float)*h, fx);
+                                    (float)*w, (float)*h, fx, d);
           tvg::Paint::rel(baseCopy);
         }
         return result;

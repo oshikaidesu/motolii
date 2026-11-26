@@ -16,18 +16,48 @@
 
 namespace motolii {
 
+namespace {
+
+// Resolves `at` to the exact stored keyframe timestamp in SQLite, tolerating
+// sub-half-frame float drift (e.g. JSON round-trip, doc_keys_by ±1e7 shift, or
+// off-grid timestamps) so unkey/easing never miss and duplicate keyframes.
+bool doc_resolve_key_at(Doc& d, int layer, const char* name, double at,
+                        double* exact) {
+  if (doc_keys(d, layer, name, at) > 0) {
+    *exact = at;
+    return true;
+  }
+  const double fps = std::max(1.0, doc_number(d, 0, "frame_rate", 0, 60.0));
+  const double tol = 0.49 / fps;
+  bool found = false;
+  doc_rows(
+      d,
+      sqlite3_mprintf(
+          "select at from keyframe where layer = %d and name = %Q and "
+          "abs(at - %!.17g) <= %!.17g order by abs(at - %!.17g) limit 1",
+          layer, name, at, tol, at),
+      [&](sqlite3_stmt* row) {
+        *exact = sqlite3_column_double(row, 0);
+        found = true;
+      });
+  return found;
+}
+
+}  // namespace
+
 bool doc_unkey(Doc& d, int layer, const char* name, double at) {
   if (!doc_knows(d, layer, name)) return false;
-  if (!doc_keys(d, layer, name) || !doc_keys(d, layer, name, at))
+  double exact = at;
+  if (!doc_keys(d, layer, name) || !doc_resolve_key_at(d, layer, name, at, &exact))
     return d.error = std::string(name) + " has no key at that moment", false;
   // Last keyframe: the property stays at the value the keyframe held.
   if (doc_keys(d, layer, name) == 1)
-    return doc_set(d, layer, name, doc_number(d, layer, name, at, 0));
+    return doc_set(d, layer, name, doc_number(d, layer, name, exact, 0));
   return doc_change(
       d,
       sqlite3_mprintf(
           "delete from keyframe where layer = %d and name = %Q and at = %!.17g",
-          layer, name, at));
+          layer, name, exact));
 }
 
 std::string doc_easings(Doc& d) {
@@ -48,7 +78,8 @@ std::string doc_easings(Doc& d) {
 bool doc_easing(Doc& d, int layer, const char* name, double at,
                 const char* easing) {
   if (!doc_knows(d, layer, name, nullptr, nullptr, true)) return false;
-  if (!doc_keys(d, layer, name, at))
+  double exact = at;
+  if (!doc_resolve_key_at(d, layer, name, at, &exact))
     return d.error = std::string(name) +
                      " has no key at that moment: a stretch begins at a key",
            false;
@@ -71,7 +102,7 @@ bool doc_easing(Doc& d, int layer, const char* name, double at,
   return doc_change(d,
                     sqlite3_mprintf("update keyframe set easing = %Q where "
                                     "layer = %d and name = %Q and at = %!.17g",
-                                    easing, layer, name, at));
+                                    easing, layer, name, exact));
 }
 
 bool doc_define(Doc& d, const char* name, const char* expression) {

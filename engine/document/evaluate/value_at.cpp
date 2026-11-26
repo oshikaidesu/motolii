@@ -471,11 +471,13 @@ double doc_eval_held_keys(Doc& d, int layer, const char* name, const DocKeys& k,
   if (!d.held.key_moves.empty() && !k.at.empty()) {
     if (const auto it = d.held.key_moves.find(layer);
         it != d.held.key_moves.end()) {
+      const double fps = std::max(1.0, doc_number(d, 0, "frame_rate", 0, 60.0));
+      const double tol = 0.49 / fps;
       bool any = false;
       for (const auto& mv : it->second) {
         if (!mv.property.empty() && mv.property != name) continue;
         for (const double t : k.at) {
-          if (std::fabs(t - mv.from) <= 2e-3) {
+          if (std::fabs(t - mv.from) <= tol) {
             any = true;
             break;
           }
@@ -486,7 +488,7 @@ double doc_eval_held_keys(Doc& d, int layer, const char* name, const DocKeys& k,
         const size_t n = k.at.size();
         std::vector<double> next_at = k.at;
         for (size_t i = 0; i < n; ++i) {
-          double best_d = 2e-3;
+          double best_d = tol;
           const DocHeld::KeyMove* best = nullptr;
           for (const auto& mv : it->second) {
             if (!mv.property.empty() && mv.property != name) continue;

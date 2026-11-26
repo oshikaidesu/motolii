@@ -267,7 +267,7 @@ Canvas2D* flat(Stage& s, const char* form, float wide, const mat4f& place,
           tvg::Shape* edgeShape = stroke_layer(
               shape, drawW, fx.edgeAlign, edge.xyz, fx.edgeRamp, fx.edgeRampAt,
               fx.cap, fx.join, fx.dash * (float)*h, fx.gap * (float)*h,
-              fx.dashFrom * (float)*h, (float)*w, (float)*h, fx);
+              fx.dashFrom * (float)*h, (float)*w, (float)*h, fx, d);
           tvg::Scene* pair = tvg::Scene::gen();
           pair->add(body);
           pair->add(edgeShape);
@@ -275,7 +275,7 @@ Canvas2D* flat(Stage& s, const char* form, float wide, const mat4f& place,
         };
         const auto over_rims = [&](tvg::Paint* top) -> tvg::Paint* {
           return stroke_with_rims(add_primary_edge(top), shape, baseOut, baseIn,
-                                  (float)*h, (float)*w, (float)*h, fx);
+                                  (float)*h, (float)*w, (float)*h, fx, d);
         };
         // Fill with an image. It covers the shape and is visible only where the
         // shape is filled, using ThorVG's alpha mask, as a ramp does on letters
@@ -294,6 +294,7 @@ Canvas2D* flat(Stage& s, const char* form, float wide, const mat4f& place,
             tvg::Shape* cut = static_cast<tvg::Shape*>(shape->duplicate());
             cut->strokeWidth(0.f), cut->fill(255, 255, 255, 255);
             pic->mask(cut, tvg::MaskMethod::Alpha);
+            d->maskFollowers.push_back(cut);
             // The shape's own fill is cleared because the image is its fill.
             // The edge stays over it.
             shape->fill(0, 0, 0, 0);

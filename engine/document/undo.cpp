@@ -495,7 +495,7 @@ bool doc_acted(Doc& d) {
         doc_evaluate(d, d.stage->now);
       } else {
         doc_forget(d);
-        if (!doc_match(d)) d.act.ok = false;
+        if (d.stage && !doc_match(d)) d.act.ok = false;
       }
     }
   }
@@ -524,7 +524,7 @@ bool doc_acted(Doc& d) {
   if (!d.act.ok) {
     doc_forget(d);
     const std::string why = d.error;
-    doc_match(d);
+    if (d.stage) doc_match(d);
     d.error = why;
   }
   return d.act.ok;
@@ -549,7 +549,7 @@ bool doc_change(Doc& d, char* change, bool later) {
     d.act.unmatched = true;
   else if (ok) {
     doc_forget(d);
-    ok = doc_match(d);
+    if (d.stage) ok = doc_match(d);
   }
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;

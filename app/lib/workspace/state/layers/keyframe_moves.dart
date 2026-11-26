@@ -12,14 +12,15 @@ import 'package:motolii/workspace/state/live_edit.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// Keyframe data cached at drag start so each step only issues writes.
+/// Each prop keeps its exact stored timestamp [at] so unkey never misses due to frame rounding.
 typedef SlideEntry = ({
   int layer,
   int frame,
-  List<({String name, double value, String easing})> props,
+  List<({String name, double at, double value, String easing})> props,
 });
 
-/// Snapshots which properties each selected keyframe carries, their values and
-/// easings. Called once at drag start; the returned list drives every step.
+/// Snapshots which properties each selected keyframe carries, their exact stored
+/// timestamps, values and easings. Called once at drag start.
 /// With [property], only that property is cached (lane stretch drag).
 List<SlideEntry> cacheSlide(
   Motolii m,
@@ -27,21 +28,28 @@ List<SlideEntry> cacheSlide(
   String? property,
 }) {
   final out = <SlideEntry>[];
+  final halfFrame = 0.5 / WorkspaceController.fps;
   for (final k in keys) {
     final t = k.layer;
     final at = k.frame / WorkspaceController.fps;
-    final props = <({String name, double value, String easing})>[];
+    final props = <({String name, double at, double value, String easing})>[];
     final names = property != null ? [property] : m.moving(t);
     for (final n in names) {
-      if (!m
-          .keyTimes(t, n)
-          .any((s) => (s - at).abs() < .5 / WorkspaceController.fps)) {
-        continue;
+      double? exactAt;
+      var bestDist = halfFrame;
+      for (final s in m.keyTimes(t, n)) {
+        final d = (s - at).abs();
+        if (d < bestDist) {
+          bestDist = d;
+          exactAt = s;
+        }
       }
+      if (exactAt == null) continue;
       props.add((
         name: n,
-        value: m.value(t, n, at) ?? 0,
-        easing: m.easingOf(t, n, at),
+        at: exactAt,
+        value: m.value(t, n, exactAt) ?? 0,
+        easing: m.easingOf(t, n, exactAt),
       ));
     }
     if (props.isNotEmpty) out.add((layer: t, frame: k.frame, props: props));
@@ -51,19 +59,20 @@ List<SlideEntry> cacheSlide(
 
 /// Packs a list of (from, to) moves into the tab-delimited format that the
 /// engine's "slide_keys" call reads, and sends it in one FFI call.
+/// When [useExactFrom] is true, each prop sends its exact stored timestamp [p.at].
 Iterable<int> _slideKeysPacked(
   Motolii m,
   List<SlideEntry> cache,
   List<double> fromTimes,
-  List<double> toTimes,
-) {
+  List<double> toTimes, {
+  bool useExactFrom = false,
+}) {
   final buf = StringBuffer();
   var i = 0;
   for (final e in cache) {
     for (final p in e.props) {
-      buf.write(
-        '${e.layer}\t${p.name}\t${fromTimes[i]}\t${toTimes[i]}\t${p.value}',
-      );
+      final from = useExactFrom ? p.at : fromTimes[i];
+      buf.write('${e.layer}\t${p.name}\t$from\t${toTimes[i]}\t${p.value}');
       if (p.easing.isNotEmpty) buf.write('\t${p.easing}');
       buf.writeln();
     }
@@ -162,7 +171,7 @@ Iterable<int> commitCachedKeyMoves(
     toTimes.add(math.max(0, target) / fps);
   }
   if (moved.isEmpty) return const [];
-  return _slideKeysPacked(m, moved, fromTimes, toTimes);
+  return _slideKeysPacked(m, moved, fromTimes, toTimes, useExactFrom: true);
 }
 
 /// The writes that slide [keys] by [by] frames, for [WorkspaceController.live] to apply at each step of a drag.
@@ -176,14 +185,24 @@ Iterable<int> slideWrites(Motolii m, Iterable<SelectedKeyframe> keys, int by) {
   final buf = StringBuffer();
   final layers = <int>{};
   final fps = WorkspaceController.fps;
+  final halfFrame = 0.5 / fps;
   for (final k in keys) {
     final t = k.layer;
     final at = k.frame / fps;
     final to = math.max(0, k.frame + by) / fps;
     for (final n in m.moving(t)) {
-      if (!m.keyTimes(t, n).any((s) => (s - at).abs() < .5 / fps)) continue;
-      buf.write('$t\t$n\t$at\t$to\t${m.value(t, n, at) ?? 0}');
-      final way = m.easingOf(t, n, at);
+      double? exactAt;
+      var bestDist = halfFrame;
+      for (final s in m.keyTimes(t, n)) {
+        final d = (s - at).abs();
+        if (d < bestDist) {
+          bestDist = d;
+          exactAt = s;
+        }
+      }
+      if (exactAt == null) continue;
+      buf.write('$t\t$n\t$exactAt\t$to\t${m.value(t, n, exactAt) ?? 0}');
+      final way = m.easingOf(t, n, exactAt);
       if (way.isNotEmpty) buf.write('\t$way');
       buf.writeln();
       layers.add(t);

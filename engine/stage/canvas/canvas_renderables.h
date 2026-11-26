@@ -76,19 +76,22 @@ void stroke_paint(tvg::Shape* shape, filament::math::float3 rgb,
                   const Canvas2DFx& fx);
 
 // Duplicates `base` as a stroke-only shape aligned inside (-1), center (0) or
-// outside (1) using ThorVG alpha / inverse-alpha masking.
+// outside (1) using ThorVG alpha / inverse-alpha masking. When `owner` is
+// given, registers the stroke (and its clip mask, if any) so bend_at / trim_at
+// keep them synced to `owner->shape`.
 tvg::Shape* stroke_layer(tvg::Shape* base, float strokeW, int align,
                          filament::math::float3 rgb,
                          const std::vector<filament::math::float4>& ramp,
                          const std::vector<float>& rampAt, int cap, int join,
                          float dash, float gap, float dashFrom, float w,
-                         float h, const Canvas2DFx& fx);
+                         float h, const Canvas2DFx& fx,
+                         Canvas2D* owner = nullptr);
 
 // Wraps `top` with `fx.rims` (outside rims behind, center/inside rims in
 // front).
 tvg::Paint* stroke_with_rims(tvg::Paint* top, tvg::Shape* base, float baseOut,
                              float baseIn, float rimScale, float w, float h,
-                             const Canvas2DFx& fx);
+                             const Canvas2DFx& fx, Canvas2D* owner = nullptr);
 
 // Characters of `words` missing from the font (cmap via stb_truetype). Cached.
 // .ttc: only first face (thorvg_ttc.patch).

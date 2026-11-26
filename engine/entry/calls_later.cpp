@@ -370,9 +370,14 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
                                    easing[0] ? easing : "");
             }
           }
-          for (const auto& [t, prop, from, to, val, easing] : entries)
-            doc_unkey(d, t, prop.c_str(), from);
-          for (const auto& [t, prop, from, to, val, easing] : entries) {
+          std::vector<bool> removed(entries.size(), false);
+          for (size_t i = 0; i < entries.size(); ++i) {
+            const auto& [t, prop, from, to, val, easing] = entries[i];
+            removed[i] = doc_unkey(d, t, prop.c_str(), from);
+          }
+          for (size_t i = 0; i < entries.size(); ++i) {
+            if (!removed[i]) continue;
+            const auto& [t, prop, from, to, val, easing] = entries[i];
             doc_key(d, t, prop.c_str(), to, val);
             if (!easing.empty())
               doc_easing(d, t, prop.c_str(), to, easing.c_str());

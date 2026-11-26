@@ -8,7 +8,9 @@
 #include <vector>
 
 #include "document/document.h"
+#include "document/edit/easings_put.h"
 #include "document/edit/hold.h"
+#include "document/edit/keys_put.h"
 #include "document/edit/time_edit.h"
 #include "document/evaluate/value_at.h"
 
@@ -162,6 +164,22 @@ TEST(HoldOverlay, TargetedCachePreservesUntouchedLayers) {
   doc_forget_keys(*h.d, 1);
   EXPECT_EQ(h.d->value_cache.moving.count(1), 0u);
   EXPECT_EQ(h.d->value_cache.moving.count(2), 1u);
+}
+
+TEST(HoldOverlay, UnkeyResolvesOffGridAndFloatDriftedTimestampsWithoutDuplicating) {
+  HeldDoc h;
+  h.AddLayer(1, "camera", 0.0);
+  // Real t=0 keyframe has easing='Linear' (via doc_key); second key simulates
+  // ±1e7 float drift or off-grid timestamp (e.g. 50/60 + 0.001s).
+  ASSERT_TRUE(doc_key(*h.d, 1, "x", 0.0, 0.0));
+  h.Put(1, "x", 50.0 / 60.0 + 0.001, 5.0);
+  ASSERT_EQ(doc_keys(*h.d, 1, "x"), 2);
+
+  // Moving from frame-rounded 50/60 to 80/60 must remove the drifted key and not duplicate.
+  ASSERT_TRUE(doc_unkey(*h.d, 1, "x", 50.0 / 60.0));
+  ASSERT_TRUE(doc_key(*h.d, 1, "x", 80.0 / 60.0, 5.0));
+  EXPECT_EQ(doc_keys(*h.d, 1, "x"), 2);
+  EXPECT_EQ(doc_keys(*h.d, 1, "x", 80.0 / 60.0), 1);
 }
 
 }  // namespace

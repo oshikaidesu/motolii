@@ -204,15 +204,35 @@ void layer_evaluated(const Evaluation& evaluation, size_t i) {
   evaluate_cut_shape(d, layer, t, now);
   if (t.drawn && t.drawn->shape) {
     filament::math::float3 trim{};
-    const std::vector<PathOpStep> opSteps =
-        doc_path_op_steps(d, layer, now, trim);
+    std::vector<PathOpStep> opSteps = doc_path_op_steps(d, layer, now, trim);
+    const float rnd = (float)doc_number(d, layer, "round", now, 0);
+    const float blt = (float)doc_number(d, layer, "bloat", now, 0);
+    const float zig = (float)doc_number(d, layer, "zigzag", now, 0);
+    const float rdg = (float)doc_number(d, layer, "zigzag_ridges", now, 5);
+    const float smz = (float)doc_number(d, layer, "zigzag_smooth", now, 0);
+    const float off = (float)doc_number(d, layer, "offset", now, 0);
+    // When `path_ops` is unset, synthesize steps for Skia path operators too
+    // so canvas-rendered shapes (inside/outside strokes, rims, gradients) match
+    // flat_mesh's full operator set.
+    if (opSteps.empty()) {
+      const float rgh = (float)doc_number(d, layer, "rough", now, 0);
+      const float rgd = (float)doc_number(d, layer, "rough_detail", now, 0.03);
+      const float rsp = std::round((float)doc_number(d, layer, "resample", now, 0));
+      const float vox = (float)doc_number(d, layer, "voxel", now, 0);
+      const float psm = (float)doc_number(d, layer, "path_smooth", now, 0);
+      if (rgh > 0.f || rsp >= 2.f || vox > 0.f || psm > 0.f) {
+        if (psm > 0.f) opSteps.push_back({7, psm, 0.f, 0.f});
+        if (rsp >= 2.f) opSteps.push_back({5, rsp, 0.f, 0.f});
+        if (rnd > 0.f) opSteps.push_back({0, rnd, 0.f, 0.f});
+        if (blt != 0.f) opSteps.push_back({1, blt, 0.f, 0.f});
+        if (zig != 0.f) opSteps.push_back({2, zig, rdg, smz});
+        if (off != 0.f) opSteps.push_back({3, off, 0.f, 0.f});
+        if (rgh > 0.f) opSteps.push_back({4, rgh, rgd, 0.f});
+        if (vox > 0.f) opSteps.push_back({6, vox, 0.f, 0.f});
+      }
+    }
     trim_at(s, t.drawn, trim.x, trim.y, trim.z);
-    bend_at(s, t.drawn, (float)doc_number(d, layer, "round", now, 0),
-            (float)doc_number(d, layer, "bloat", now, 0),
-            (float)doc_number(d, layer, "zigzag", now, 0),
-            (float)doc_number(d, layer, "zigzag_ridges", now, 5),
-            (float)doc_number(d, layer, "zigzag_smooth", now, 0),
-            (float)doc_number(d, layer, "offset", now, 0), opSteps);
+    bend_at(s, t.drawn, rnd, blt, zig, rdg, smz, off, opSteps);
   }
   const CopyPlaces places = evaluate_copy_places(d, layer, now);
   evaluate_splat(d, layer, t, now);
