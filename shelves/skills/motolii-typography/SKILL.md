@@ -1,0 +1,40 @@
+---
+name: motolii-typography
+description: >
+  Expressive font pairing, real macOS/project display fonts, optical scale contrast,
+  tracking/leading units, edge-pinning (`anchor_x`), blend modes, and vertical CJK typography in Motolii.
+---
+
+# Motolii Typography Craft
+
+*(Distilled from `jakubkrehel/skills` `better-typography` [MIT] and `whaleyxbt/claude-motion` [MIT] for Motolii.)*
+
+## 1. Never Use Plain Default Arial for Headlines!
+
+Motolii resolves font family names directly to installed font files via `props.file` (e.g. `"file": "DIN Condensed Bold"`). Always use project `Fonts/` first if listed, otherwise pick a **deliberate contrasting pair** (max 2 families per scene):
+
+| Role | Verified expressive macOS font names (`props.file`) | Best for |
+|---|---|---|
+| Heavy Condensed Display | `"DIN Condensed Bold"`, `"Impact"`, `"Avenir Next Condensed"` | Monumental behind-hero titles, editorial posters, bold kinetic words |
+| Ultra-Bold Geometric | `"Arial Black"`, `"Futura"`, `"Phosphate"` | Graphic impact, acid/pop titles, color-block callouts |
+| High-Contrast Editorial Serif | `"Bodoni 72"`, `"Didot"`, `"BigCaslon"`, `"Georgia Bold Italic"` | Luxury, fashion, cinema titles, italic single-word accents |
+| Clean Neo-Grotesk / UI | `"HelveticaNeue"`, `"Avenir Next"`, `"SFNS"` | Apple/minimal cinema captions, clean subtitles |
+| Technical / Tabular Mono | `"SFNSMono"`, `"Andale Mono"` | Restraint metadata, timecodes, coordinates (only when justified) |
+| Japanese / CJK | `"Hiragino Sans"` | Crisp Japanese headlines & vertical `writing: "vertical"` layouts |
+
+**Pairing rule:** Contrast two distinct voices (e.g., `DIN Condensed Bold` + `Bodoni 72` italic, or `Arial Black` + `SFNSMono`, or `Hiragino Sans` vertical + `Futura` horizontal). Two near-identical sans-serifs read as a mistake.
+
+## 2. Scale, Tracking, Leading & Alignment (Exact Motolii Units)
+
+- **Extreme scale hierarchy:** Monumental display (`size: 0.75–1.35`) vs supporting statement (`size: 0.20–0.32`) vs subtle metadata (`size: 0.08–0.11`). Avoid timid medium-everything sizing!
+- **`letter_spacing` is thousandths of an em:**
+  - Tight monumental display: `-35` to `-15`
+  - Normal body/caption: `0` to `20`
+  - Wide micro uppercase: `100` to `200`
+- **`line_spacing`:** `0.88–1.0` for stacked display posters; `1.15–1.3` for readable captions.
+- **Edge pinning (`anchor_x`):** Text `x` is the box center by default! For flush-left or flush-right composition, ALWAYS set:
+  - Left-aligned edge: `"anchor_x": -1, "align": "left"`
+  - Right-aligned edge: `"anchor_x": 1, "align": "right"`
+  - Centered: `"anchor_x": 0, "align": "center"`
+- **Optical integration with hero:** Try `blend: "difference"`, `"multiply"`, `"screen"`, or `"overlay"` on bold display type overlapping a rich gradient or 3D hero!
+- **Kinetic letter motion:** Set `split: "letters"` or `"words"` when you want per-character choreography, or attach a `.css` text animation / group `each(i, n, t, k, at)` expression.

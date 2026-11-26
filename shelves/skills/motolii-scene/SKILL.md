@@ -48,56 +48,50 @@ Prefer **animated native Motolii `shape` + `text` layers inside a `group`** over
 | Live generative HUD (ticking numbers, reactive wave) | One `.js` p5.js sketch via `add(kind:"image", file:"...js")` — moves every frame! |
 | Static `.svg` (`add(kind:"image")`) | Use only for intricate non-animated vector illustrations/barcodes; remember 16:9 full-frame SVG needs `scale_x = comp.fullFrameImageScale`, `scale_y = comp.fullFrameImageScale` (`≈ 3.215`). |
 
-## 5. Exact Compact `apply_ops` Cookbook (Unified `props` + Single Atomic Undo Step)
+## 5. Exact Compact `apply_ops` Pattern (Unified `props` + Single Atomic Undo Step)
 
-Put ALL numeric & string properties into one flat `props` object (no need to split `set` vs `say` — Motolii pre-flight validates in 0ms, auto-routes types, strips `#` on hex colors, maps `align: "left"|"center"|"right"` to `0|0.5|1`, and normalizes aliases like `tracking` → `letter_spacing`). Use `op: "update"` with `layer` + `props`/`keys` to tweak existing layers, and `previewTimes` (up to 3 timestamps) to verify motion in one shot.
+Put ALL numeric & string properties into one flat `props` object (no need to split `set` vs `say` — Motolii pre-flight validates in 0ms, auto-routes types, strips `#` on hex colors, maps `align: "left"|"center"|"right"` to `0|0.5|1`, defaults omitted `start` to `0.0`, resolves font names like `"DIN Condensed Bold"` or `"Bodoni 72"`, and assigns clean default names). Use `op: "update"` with `layer` + `props`/`keys` to tweak existing layers, and `previewTimes` (up to 3 timestamps) to verify motion in one shot.
 
 ```json
 {
   "ops": [
     {
       "op": "group",
-      "name": "Frame & HUD",
+      "name": "Backdrop Type",
       "props": {"space": "2d"},
+      "place": "back",
       "children": [
         {
-          "kind": "shape",
-          "file": "rect",
-          "props": {"name": "Outer Frame", "fill": "none", "stroke": "111111", "space": "2d", "x": 0, "y": 0, "scale_x": 5.14, "scale_y": 2.89, "stroke_width": 2},
-          "keys": [
-            {"name": "trim", "at": 0.0, "value": 1.0, "ease": "Bezier 0.16 1 0.3 1"},
-            {"name": "trim", "at": 0.5, "value": 0.0}
-          ]
-        },
-        {
           "kind": "text",
-          "props": {"name": "Index 01", "text": "01/04 · INDEX", "fill": "111111", "space": "2d", "x": -2.42, "y": 1.38, "size": 0.11, "align": "left", "letter_spacing": 80},
+          "file": "DIN Condensed Bold",
+          "props": {"name": "Headline", "text": "YOUR TITLE", "fill": "111111", "space": "2d", "x": 0, "y": -0.85, "size": 0.95, "align": "center", "letter_spacing": -25},
           "keys": [
-            {"name": "opacity", "at": 0.12, "value": 0.0, "ease": "Bezier 0.16 1 0.3 1"},
-            {"name": "opacity", "at": 0.32, "value": 1.0}
+            {"name": "y", "at": 0.0, "value": -1.45, "ease": "Bezier 0.16 1 0.3 1"},
+            {"name": "y", "at": 0.55, "value": -0.85}
           ]
         }
       ]
     },
     {
       "op": "group",
-      "name": "Backdrop Type",
+      "name": "Accent Motion",
       "props": {"space": "2d"},
-      "raise": -10,
+      "place": "front",
       "children": [
         {
-          "kind": "text",
-          "props": {"name": "Monumental Title", "text": "THE SURFACE", "fill": "111111", "space": "2d", "x": 0, "y": -1.18, "size": 0.55, "align": "center", "letter_spacing": -20},
+          "kind": "shape",
+          "file": "path",
+          "props": {"name": "Rule", "path": "M -2.2 0 L 2.2 0", "fill": "none", "stroke": "111111", "stroke_width": 2, "space": "2d", "y": 1.25},
           "keys": [
-            {"name": "y", "at": 0.0, "value": -1.65, "ease": "Bezier 0.16 1 0.3 1"},
-            {"name": "y", "at": 0.55, "value": -1.18}
+            {"name": "trim", "at": 0.0, "value": 1.0, "ease": "Bezier 0.16 1 0.3 1"},
+            {"name": "trim", "at": 0.45, "value": 0.0}
           ]
         }
       ]
     }
   ],
-  "previewTimes": [0.25, 0.6],
-  "notice": "Added animated frame HUD and backdrop type groups"
+  "previewTimes": [0.25, 0.7],
+  "notice": "Added animated backdrop type and accent group"
 }
 ```
 
