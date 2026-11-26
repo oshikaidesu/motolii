@@ -127,6 +127,19 @@ void main() {
             (from: 85, to: 145, way: 'linear', shape: linear),
           ],
         ),
+        // Row 4: Low-saturation Text property lane with 1 stretch selected (crisp luminance separation).
+        TimelineRow(
+          id: 2,
+          name: 'y',
+          kind: LayerKind.text,
+          inF: 25,
+          outF: 155,
+          keys: const [30, 85, 145],
+          picked: const {},
+          lane: const [(30, 0.2), (85, 0.85), (145, 0.3)],
+          laneWays: [easeOutExpo, linear],
+          laneOn: const {0},
+        ),
       ];
 
       await tester.pumpWidget(
@@ -135,7 +148,7 @@ void main() {
           child: RepaintBoundary(
             child: SizedBox(
               width: 720,
-              height: TimelineMetrics.row * 4.5,
+              height: TimelineMetrics.row * 5.2,
               child: CustomPaint(
                 painter: TimelineTracksPainter(
                   rows: rows,
