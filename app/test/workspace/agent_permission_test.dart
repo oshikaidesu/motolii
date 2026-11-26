@@ -199,6 +199,28 @@ void main() {
             .readAsStringSync(),
         '# Keep Me',
       );
+
+      // Removing a bundled skill cleans it up while keeping user-authored skills.
+      Directory('${shelves.path}/skills/demo-design')
+          .deleteSync(recursive: true);
+      File('${shelves.path}/skills/fresh-skill/SKILL.md')
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('# Fresh');
+      syncAgentSkills(shelves.path, own.path);
+      expect(
+        Directory('${own.path}/.agents/skills/demo-design').existsSync(),
+        isFalse,
+      );
+      expect(
+        File('${own.path}/.agents/skills/fresh-skill/SKILL.md')
+            .readAsStringSync(),
+        '# Fresh',
+      );
+      expect(
+        File('${own.path}/.agents/skills/user-custom/SKILL.md')
+            .readAsStringSync(),
+        '# Keep Me',
+      );
     } finally {
       root.deleteSync(recursive: true);
     }

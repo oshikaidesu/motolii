@@ -84,18 +84,36 @@ List<Map<String, Object?>> readCustomAgentsFile(String ownFolder) {
   }
 }
 
-/// Copies bundled design/motion skills from `<shelvesDir>/skills/` into the
-/// standard discovery directories inside [ownDir] (`.agents/skills`,
-/// `.claude/skills`, `.cursor/skills`) so any ACP agent sees them automatically.
-/// Existing user-authored skills are preserved untouched.
+/// Copies bundled skills from `<shelvesDir>/skills/` into the standard
+/// discovery directories inside [ownDir] (`.agents/skills`, `.claude/skills`,
+/// `.cursor/skills`) so any ACP agent sees them automatically. Previously
+/// bundled skills removed from `<shelvesDir>/skills/` are cleaned up via a
+/// manifest, while user-authored skills are never touched.
 void syncAgentSkills(String shelvesDir, String ownDir) {
   final source = Directory('$shelvesDir/skills');
   if (!source.existsSync()) return;
+  final current = <String>{
+    for (final e in source.listSync())
+      if (e is Directory) e.uri.pathSegments.where((s) => s.isNotEmpty).last,
+  };
   final targets = [
     '$ownDir/.agents/skills',
     '$ownDir/.claude/skills',
     '$ownDir/.cursor/skills',
   ];
+  for (final root in targets) {
+    final manifest = File('$root/.motolii-bundled');
+    if (manifest.existsSync()) {
+      for (final old in manifest.readAsLinesSync()) {
+        final name = old.trim();
+        if (name.isEmpty || current.contains(name)) continue;
+        final stale = Directory('$root/$name');
+        if (stale.existsSync()) stale.deleteSync(recursive: true);
+      }
+    }
+    Directory(root).createSync(recursive: true);
+    manifest.writeAsStringSync('${(current.toList()..sort()).join('\n')}\n');
+  }
   for (final entity in source.listSync(recursive: true)) {
     if (entity is! File) continue;
     final rel = entity.path.substring(source.path.length);
