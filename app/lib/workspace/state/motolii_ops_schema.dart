@@ -1521,6 +1521,10 @@ String normalizePropWord(String canonicalName, String rawWord) {
   if (canonicalName == 'fill' && lower == 'transparent') {
     return 'none';
   }
+  if ((canonicalName == 'stroke' || canonicalName.endsWith(':stroke')) &&
+      (lower == 'none' || lower == 'transparent')) {
+    return '';
+  }
   final isColor =
       _colorWordProps.contains(canonicalName) ||
       canonicalName.endsWith(':stroke');
