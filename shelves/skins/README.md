@@ -134,4 +134,4 @@ To share a skin, zip its folder; recipients extract it into their `skins/` folde
 
 Example prompt for generating a skin with an AI coding agent:
 
-> Read `shelves/skins/README.md` and `shelves/skins/ROLES.md`, then create a skin matching "<desired look>" at `~/Library/Application Support/Motolii/skins/<name>/theme.xml`. Launch the app with `app/tool/live.sh`, inspect the UI, and iterate until all text is legible and accent colors have clear contrast.
+> Read `shelves/skins/README.md` and `shelves/skins/ROLES.md`, then create a skin matching "<desired look>" at `~/Library/Application Support/Motolii/skins/<name>/theme.xml`. Launch the app with `cd app && flutter run -d macos`, inspect the UI, and iterate until all text is legible and accent colors have clear contrast.

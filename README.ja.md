@@ -115,7 +115,7 @@ git clone https://github.com/oshikaidesu/motolii.git
 cd motolii
 brew bundle
 engine/build.sh
-app/tool/live.sh
+cd app && flutter run -d macos
 ```
 
 テストの実行：C++ は `engine/build.sh test`、Flutter は `cd app && flutter test`（詳細は [Testing](docs/TESTING.md)）。

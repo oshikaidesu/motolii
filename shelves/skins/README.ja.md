@@ -134,4 +134,4 @@ XML・SVG だけでは変えられないコントロール構造（ボタン形�
 
 AI コーディングエージェントにスキン作成を依頼する際のプロンプト例：
 
-> `shelves/skins/README.md` と `shelves/skins/ROLES.md` を読んで、`~/Library/Application Support/Motolii/skins/<名前>/theme.xml` に「（希望する雰囲気）」のスキンを作成してください。`app/tool/live.sh` で画面を確認しながら、視認性やアクセントのコントラストに問題がなくなるまで調整してください。
+> `shelves/skins/README.md` と `shelves/skins/ROLES.md` を読んで、`~/Library/Application Support/Motolii/skins/<名前>/theme.xml` に「（希望する雰囲気）」のスキンを作成してください。`cd app && flutter run -d macos` で画面を確認しながら、視認性やアクセントのコントラストに問題がなくなるまで調整してください。

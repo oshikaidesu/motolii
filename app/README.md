@@ -12,10 +12,10 @@ The Flutter (macOS) user interface of Motolii. It draws nothing itself and holds
 
 ```
 cd app
-tool/live.sh
+flutter run -d macos
 ```
 
-`tool/live.sh` opens the app (about 3 s from closed after a change to Dart or to the Swift of `macos/Runner/`; Xcode builds it only when something else under `macos/`, `pubspec.yaml` or `pubspec.lock` changed), joins it with `flutter attach` and sends a hot reload each time a `.dart` file under `lib/` is saved, so the open window updates with its state kept. The engine's own files (effect `.wgsl`, script `.js`) reload by themselves. When `../engine/build.sh lib` rebuilds the engine, it sends a hot restart: the window stays open and the project is opened again in the new engine (the app opens a copy of the library named after its build time, so the new one is loaded). `MOTOLII_DOC=/path/to.motolii` picks the project, read when the app starts. The script ends when the window is closed. It takes the machine's build lock (`../engine/tools/build_lock.sh`) until the window is open.
+Run with Flutter's standard runner (`r` for hot reload, `R` for hot restart). The engine's own files (effect `.wgsl`, script `.js`) reload by themselves; after rebuilding the C++ library with `../engine/build.sh lib`, restart the app.
 
 It opens `~/Movies/Motolii/Untitled.motolii`. Set `MOTOLII_DOC=/path/to.motolii` to open another project, and `MOTOLII_DIR` to point at another engine folder.
 
@@ -86,7 +86,7 @@ CI runs the first three commands on every push (`../.github/workflows/checks.yml
 | `test/` | Unit and widget tests, laid out like `lib/` (`inspector/`, `skin/`, `widgets/`, `workspace/`), plus `skin_folders_test.dart` and `accessibility_guidelines_test.dart`. They pin what the code returns now, so a change of value fails them. |
 | `integration_test/` | `frame_timing_test.dart`: scrolls the timeline on a real Mac and checks each frame fits about 16 ms. |
 | `test_driver/` | The driver that runs `integration_test/` with `flutter drive`. Test output goes to `build/test_output/`. |
-| `tool/` | `live.sh` (run with hot reload), `flicker.py` (finds one-frame flicker in a screen recording; needs ffmpeg) and `rules/` (the `ast-grep` rules above, read through `sgconfig.yml`). |
+| `tool/` | `test.sh` (targeted test runner), `flicker.py` (finds one-frame flicker in a screen recording; needs ffmpeg) and `rules/` (the `ast-grep` rules above, read through `sgconfig.yml`). |
 | `example/` | `my_panel.dart`: a panel built from the standard alone. The analyzer compiles it, so it breaks when the standard changes. |
 | `assets/` | `effect_parameter_weights.json`: how strongly each effect parameter acts. It is read from the repository with `File`, and is not listed in `pubspec.yaml`. |
 | `macos/` | The Flutter macOS runner project. |

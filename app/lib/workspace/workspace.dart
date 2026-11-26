@@ -10,8 +10,6 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/skin_parts.dart';
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/disk.dart'
-    show consumeLiveResume, saveLiveResume, triggerLiveHotRestart;
 import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
 import 'package:motolii/storage/motolii_pack.dart' show isMotoliiPackPath;
 import 'package:motolii/storage/pasteboard_files.dart'
@@ -78,11 +76,9 @@ class WorkspaceState extends State<Workspace> {
     SkinParts.follow();
     // The Edit menu's undo label and the window's title follow the document.
     ws.on[WorkspaceAspect.document]!.addListener(_rebuildMenus);
-    ws.onHotRestart = hotRestart;
     onDroppedFiles(_addDroppedPaths);
-    final resumed = consumeLiveResume();
-    final doc = resumed?.doc ?? widget.document ?? untitledProjectPath();
-    home = resumed?.home ?? true;
+    final doc = widget.document ?? untitledProjectPath();
+    home = true;
     _join(doc);
     drainOpenedFiles().then((paths) {
       if (mounted && paths.isNotEmpty) _addDroppedPaths(paths);
@@ -158,18 +154,6 @@ class WorkspaceState extends State<Workspace> {
     _overlayGen++;
     _entry = _newEntry();
     return _join(doc);
-  }
-
-  /// Closes the native engine cleanly and triggers a `live.sh` hot restart, resuming the current project.
-  Future<void> hotRestart() async {
-    saveLiveResume(doc: documentPath, home: home);
-    _own?.cancel();
-    _own = null;
-    ws.detach();
-    await _session.closeAsync();
-    if (!triggerLiveHotRestart() && mounted) {
-      ws.notice = 'live.sh not attached';
-    }
   }
 
   /// Saves the project's thumbnail. Not called when switching projects (the old session's requests would go unanswered).
