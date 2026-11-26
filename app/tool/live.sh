@@ -96,7 +96,8 @@ launch_window() {
 }
 
 # Send SIGUSR1/SIGUSR2 to flutter attach and verify it actually completes.
-# If flutter attach gets stuck mid-reload (_processingUserRequest=true), returns 1 so the caller can reattach.
+# Returns 0 on clean completion, 2 when a USR1 hot reload hit a stale-class/VM error and needs USR2 hot restart,
+# or 1 if flutter attach got stuck mid-reload (_processingUserRequest=true) so the caller can reattach.
 trigger_reload() {
     local sig="$1" label="$2"
     [ -f "$pid" ] || return 1
@@ -112,6 +113,10 @@ trigger_reload() {
         kill -0 "$attach_pid" 2>/dev/null || return 1
         delta=$(tail -c "+$((before + 1))" "$attach_log" 2>/dev/null || true)
         if print -r -- "$delta" | grep -qE 'Reloaded [0-9]+ (of [0-9]+|librar)|Restarted application'; then
+            if [ "$sig" = "USR1" ] && print -r -- "$delta" | grep -qE 'Lookup failed:|NoSuchMethodError|is not a subtype of type'; then
+                echo "live.sh: hot reload hit stale class layout — escalating to hot restart"
+                return 2
+            fi
             echo "live.sh: $label"
             return 0
         fi
@@ -123,13 +128,25 @@ trigger_reload() {
     return 1
 }
 
+relaunch_window() {
+    echo "live.sh: hot restart stuck — relaunching cleanly"
+    kill $run $window 2>/dev/null
+    wait $run $window 2>/dev/null
+    dart_only > /dev/null 2>&1 || true
+    prev_dart_files=$(dart_file_list)
+    launch_window && echo "live.sh: relaunched (pid $window)"
+}
+
 reattach_and_reload() {
     local sig="$1" label="$2"
     echo "live.sh: attach unresponsive — reattaching without closing window"
     kill $run 2>/dev/null
     wait $run 2>/dev/null
-    attach_window || return 1
-    trigger_reload "$sig" "$label (reattached)" || trigger_reload USR2 "hot restarted (reattached)"
+    if attach_window; then
+        trigger_reload "$sig" "$label (reattached)" && return 0
+        trigger_reload USR2 "hot restarted (reattached)" && return 0
+    fi
+    relaunch_window
 }
 
 # Wait until mtime/size of a file stops changing so we never reload mid-write or mid-link.
@@ -172,9 +189,15 @@ while kill -0 $window 2>/dev/null; do
         cur_dart_files=$(dart_file_list)
         if [ "$cur_dart_files" != "$prev_dart_files" ]; then
             prev_dart_files="$cur_dart_files"
-            trigger_reload USR2 "files changed, hot restarted" || reattach_and_reload USR2 "files changed, hot restarted"
+            trigger_reload USR2 "files changed, hot restarted" || reattach_and_reload USR2 "files changed, hot restarted" || break
         else
-            trigger_reload USR1 "reloaded" || reattach_and_reload USR1 "reloaded"
+            trigger_reload USR1 "reloaded"
+            rc=$?
+            if (( rc == 2 )); then
+                trigger_reload USR2 "hot restarted" || reattach_and_reload USR2 "hot restarted" || break
+            elif (( rc != 0 )); then
+                reattach_and_reload USR1 "reloaded" || break
+            fi
         fi
     fi
 done

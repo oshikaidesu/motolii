@@ -48,9 +48,16 @@ class RowFolds {
 
   /// Opens the group [id], or closes it when it is open.
   void turnGroup(int id) {
-    if (!_groupsOpen.remove(id)) _groupsOpen.add(id);
+    final open = !_groupsOpen.remove(id);
+    if (open) _groupsOpen.add(id);
     // The group's own keyframe lanes follow it: one triangle per row
-    _groupsOpen.contains(id) ? _lanesOpen.add(id) : _lanesOpen.remove(id);
+    if (open) {
+      _lanesOpen.add(id);
+      _lanesShut.remove(id);
+    } else {
+      _lanesOpen.remove(id);
+      if (_animating()) _lanesShut.add(id);
+    }
     _onChanged();
   }
 

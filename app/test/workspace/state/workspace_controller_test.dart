@@ -3,6 +3,7 @@
 // split that changes one fails here. What only the engine answers (stops, marks, guides, the layers read) is not here.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/row_folds.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -283,6 +284,27 @@ void main() {
       expect((ws.groupOpen(1), ws.lanesOpen(1)), (true, true));
       expect(_told(ws, () => ws.turnGroup(1)), {WorkspaceAspect.animating: 1});
       expect((ws.groupOpen(1), ws.lanesOpen(1)), (false, false));
+    });
+
+    test('RowFolds turnGroup also closes and reopens a group\'s lanes while Animate all is on', () {
+      var animating = true;
+      var changes = 0;
+      final folds = RowFolds(
+        animating: () => animating,
+        layers: () => const [],
+        onChanged: () => changes++,
+      );
+      expect(folds.lanesOpen(1), isTrue);
+      folds.turnGroup(1);
+      expect((folds.groupOpen(1), folds.lanesOpen(1)), (true, true));
+      folds.turnGroup(1);
+      expect((folds.groupOpen(1), folds.lanesOpen(1)), (false, false));
+      folds.turnGroup(1);
+      expect((folds.groupOpen(1), folds.lanesOpen(1)), (true, true));
+      animating = false;
+      folds.forgetShut();
+      expect(folds.lanesOpen(1), isTrue);
+      expect(changes, 3);
     });
 
     test('under lists everything a group holds, however deep, and nothing for another kind of layer', () {
