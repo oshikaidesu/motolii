@@ -297,9 +297,8 @@ class MotoliiMcpBridge {
       'annotations': _writeAnnotations,
       'description':
           'Pre-flight validate (0ms) and apply one or more Motolii operations atomically in a single undo step, returning `created` layer IDs + live `rect`s AND rendered preview PNG(s) immediately. '
-          'Prefer compact `op:"group"` (with nested `children`) and a single unified `props: {...}` map (numeric & string mixed — auto-routed, `#` stripped on colors, `align:"center"` -> `0.5`, CSS/AE aliases normalized). Use `op:"update"` with `layer` + `props`/`keys` to modify existing layers.\n'
-          '1-shot example:\n'
-          '{"ops":[{"op":"group","name":"Frame HUD","props":{"space":"2d"},"place":"front","children":[{"kind":"shape","file":"rect","props":{"name":"Border","fill":"none","stroke":"111111","space":"2d","scale_x":5.14,"scale_y":2.89,"stroke_width":2},"keys":[{"name":"trim","at":0,"value":1,"ease":"Bezier 0.16 1 0.3 1"},{"name":"trim","at":0.45,"value":0}]},{"kind":"text","props":{"name":"Label","text":"01/04","fill":"111111","space":"2d","x":-2.42,"y":1.38,"size":0.11,"align":"left","letter_spacing":80}}]}],"previewAt":0.6,"notice":"Added HUD"}',
+          'For multi-element graphics, marks, or editorial layouts, you can pass ONE clean `1920x1080` `<svg>` directly via `{"op":"import_svg","svg":"<svg viewBox=\\"0 0 1920 1080\\">...</svg>"}` (or `"file":"/abs/path.svg"`) and Motolii compiles `<g>` -> `group`, shapes -> editable `shape` (`path`), and `<text>` -> editable `text` layers automatically! '
+          'Or use compact `op:"group"` (with nested `children`) and a single unified `props: {...}` map, and `op:"update"` with `layer` + `props`/`keys` to tweak existing layers.',
       'inputSchema': {
         'type': 'object',
         'required': ['ops'],
@@ -314,6 +313,7 @@ class MotoliiMcpBridge {
                   'type': 'string',
                   'enum': [
                     'group',
+                    'import_svg',
                     'add',
                     'update',
                     'set',
@@ -351,6 +351,10 @@ class MotoliiMcpBridge {
                 'word': {
                   'type': 'string',
                   'description': 'String value for flat say.',
+                },
+                'svg': {
+                  'type': 'string',
+                  'description': 'Inline `<svg viewBox="0 0 1920 1080">...</svg>` markup for `op:"import_svg"` (compiled into editable native Motolii groups, path shapes, and text layers).',
                 },
                 'kind': {
                   'type': 'string',

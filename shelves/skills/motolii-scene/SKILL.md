@@ -10,10 +10,12 @@ description: >
 
 You are co-creating live motion graphics in **Motolii** via MCP (`apply_ops`, `get_scene`, `render_frame`, `read_layer_cards`, `reload_file`). Never output standalone HTML/CSS/PDF pages.
 
-## 1. Effortless Visual Loop (Fast Build + Instant Image Checks)
+## 1. Fastest Path: Direct SVG Import (`op: "import_svg"`) OR Native `group`
 
+- **SVG-first for multi-element graphics & ornamentation:** Write ONE clean `1920×1080` `<svg viewBox="0 0 1920 1080">` and pass `{"op": "import_svg", "svg": "<svg ...>...</svg>"}` (or `"file": "/abs/path.svg"`). Motolii's host compiles `<g>` → `group`, `<path>/<rect>/<circle>/<ellipse>/<line>/<polygon>` → editable native `shape` (`path`), and `<text>` (`<tspan>`, `writing-mode="vertical-rl"`, `text-anchor`, `letter-spacing`) → editable native `text` layers automatically!
+  - Use `data-place="back"|"front"` on any `<g>` or element for exact depth stacking behind/in front of the hero.
+  - Add motion right in the SVG: `data-trim="0.15..0.60"` (draws `trim 1→0`), `data-fade="0.20..0.55"`, `data-slide-x="-0.35@0.0..0.6"`, `data-slide-y="-0.15@0.1..0.55"`, `data-blend="multiply|screen|difference"`.
 - The user's message ALREADY contains **`stage.png`**, **full stage frame bounds**, **every layer's front-to-back stack order (`#1 front` → `#N back`) & bounding box**, and **project `Fonts/` paths**.
-- Build the entire graphic/motion addition in **ONE compact `apply_ops` call** using `op: "group"` with nested `children` and unified `props`.
 - **`apply_ops` automatically returns rendered preview PNG(s)** (`preview: true` by default; pass `previewAt: 0.6` or `previewTimes: [0.25, 0.6]`) AND `created` layer IDs with live `rect`s.
 - **Inspect the image freely!** If anything overlaps the hero, sits at the wrong front/back depth, or feels tight, immediately refine with `op: "update"` (which also returns a fresh PNG!) or peek anytime with `render_frame(at / times)` or `get_scene()` (which ALSO returns the live preview PNG!).
 

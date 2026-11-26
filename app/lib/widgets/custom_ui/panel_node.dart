@@ -500,6 +500,7 @@ class PanelOp {
     this.layer = 0,
     this.name = '',
     this.word = '',
+    this.svg = '',
     this.kind = '',
     this.file = '',
     this.ease = '',
@@ -524,6 +525,7 @@ class PanelOp {
   final int layer;
   final String name;
   final String word;
+  final String svg;
   final String kind;
   final String file;
   final String ease;
@@ -548,6 +550,7 @@ class PanelOp {
     'layer',
     'name',
     'word',
+    'svg',
     'value',
     'kind',
     'file',
@@ -586,6 +589,8 @@ class PanelOp {
     if (op.isEmpty) {
       if (defaultOp.isNotEmpty) {
         op = defaultOp;
+      } else if (raw['svg'] is String) {
+        op = 'import_svg';
       } else if (kind == 'group' || raw['children'] is List) {
         op = 'group';
         if (kind == 'group') kind = '';
@@ -688,6 +693,7 @@ class PanelOp {
       word: rawWord != null
           ? rawWord.toString()
           : (rawVal is String ? rawVal : ''),
+      svg: raw['svg']?.toString() ?? '',
       kind: kind,
       file: file,
       ease: raw['ease']?.toString() ?? '',

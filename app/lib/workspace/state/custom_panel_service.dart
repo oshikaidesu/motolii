@@ -12,7 +12,8 @@ import 'package:motolii/inspector/card_actions.dart' show CardCustomUi;
 import 'package:motolii/storage/agent_files.dart'
     show fileExistsOnDisk, resolveAgentFontFile;
 import 'package:motolii/storage/panel_presets_file.dart';
-import 'package:motolii/storage/shelf_disk.dart' show makeFolder, writeText;
+import 'package:motolii/storage/shelf_disk.dart'
+    show makeFolder, readTextIfThere, writeText;
 import 'package:motolii/storage/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show PanelOp, panelThemeHexMap, panelToneColor, parsePanelList;
@@ -21,6 +22,8 @@ import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/motolii_ops_schema.dart'
     show validateAndNormalizeOps;
+import 'package:motolii/workspace/state/svg_to_motolii_ops.dart'
+    show compileSvgToPanelOps;
 import 'package:motolii/workspace/state/pane.dart';
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
     show codeOfCard, codeSource;
@@ -687,6 +690,57 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       warnings: const <String>[],
     );
   }
+  final pt = m.point;
+  final stageW = WorkspaceController.comp.width / pt;
+  final stageH = WorkspaceController.comp.height / pt;
+  final expandedOps = <PanelOp>[];
+  final svgErrors = <String>[];
+  final svgWarnings = <String>[];
+  for (var i = 0; i < rawOps.length; i++) {
+    final o = rawOps[i];
+    if (o.op == 'import_svg' || o.op == 'svg') {
+      var source = o.svg.trim().isNotEmpty ? o.svg : o.word;
+      if (source.trim().isEmpty && o.file.trim().isNotEmpty) {
+        final diskText = readTextIfThere(o.file.trim());
+        if (diskText == null) {
+          svgErrors.add('ops[$i] import_svg: file not found "${o.file}"');
+          continue;
+        }
+        source = diskText;
+      }
+      if (source.trim().isEmpty) {
+        svgErrors.add(
+          'ops[$i] import_svg: provide inline `svg` markup or `file` path',
+        );
+        continue;
+      }
+      final compiled = compileSvgToPanelOps(
+        source,
+        stageWidth: stageW,
+        stageHeight: stageH,
+        defaultName: o.name.isNotEmpty ? o.name : 'SVG Graphic',
+        defaultPlace: o.place,
+        behindLayer: o.behindLayer,
+        aboveLayer: o.aboveLayer,
+        raiseBy: o.raiseBy,
+      );
+      svgErrors.addAll(compiled.errors.map((e) => 'ops[$i] $e'));
+      svgWarnings.addAll(compiled.warnings);
+      expandedOps.addAll(compiled.ops);
+    } else {
+      expandedOps.add(o);
+    }
+  }
+  if (svgErrors.isNotEmpty) {
+    return (
+      ok: false,
+      error:
+          'SVG import failed (no changes applied):\n- ${svgErrors.join('\n- ')}',
+      created: const <Map<String, Object?>>[],
+      normalized: const <String>[],
+      warnings: svgWarnings,
+    );
+  }
   final existingKinds = <int, String>{
     for (final l in ws.layers)
       l.id: () {
@@ -695,7 +749,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       }(),
   };
   final checked = validateAndNormalizeOps(
-    rawOps,
+    expandedOps,
     existingLayerKinds: existingKinds,
     resolveFont: (req) => resolveAgentFontFile(
       req,
@@ -711,7 +765,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
           'Pre-flight validation failed (no changes applied):\n- ${checked.errors.join('\n- ')}',
       created: const <Map<String, Object?>>[],
       normalized: checked.normalized,
-      warnings: checked.warnings,
+      warnings: [...svgWarnings, ...checked.warnings],
     );
   }
   final ops = checked.ops;
