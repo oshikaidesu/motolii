@@ -21,6 +21,7 @@ import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/widgets/two_finger_gestures.dart';
 import 'package:motolii/workspace/commands/layer_menu.dart';
 import 'package:motolii/workspace/edits/make_relation.dart';
+import 'package:motolii/workspace/shelf/code_field.dart' show CodeField;
 import 'package:motolii/workspace/stage/camera_gestures.dart';
 import 'package:motolii/workspace/stage/draw_tools.dart';
 import 'package:motolii/workspace/stage/hud.dart';
@@ -40,6 +41,8 @@ import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/timeline/timeline_selection.dart'
+    show applyLayerSelection;
 
 /// The stage viewport.
 /// It draws the scene, handles pointer input for selecting, moving and drawing layers, and reports the pointer position.
@@ -153,7 +156,8 @@ class _StageViewState extends State<StageView>
         !_croppable(widget.selected)) {
       return const [];
     }
-    return [for (final n in cropSides) stageValue(ws, t, n, 0) ?? 0];
+    final at = stageNow(ws);
+    return [for (final n in cropSides) stageValue(ws, t, n, at) ?? 0];
   }
 
   /// Any placed, visible layer can be cropped — a photo, a video, text, a solid or a shape — as in Google Slides.
@@ -182,9 +186,11 @@ class _StageViewState extends State<StageView>
       setState(() {});
     }
     if (e is! KeyDownEvent) return false;
-    // Ignored while the user is typing text.
-    if (primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>() !=
-        null) {
+    // Ignored while the user is typing text or editing code.
+    final focusContext = primaryFocus?.context;
+    if (focusContext?.findAncestorWidgetOfExactType<EditableText>() != null ||
+        focusContext?.findAncestorStateOfType<EditableTextState>() != null ||
+        focusContext?.findAncestorWidgetOfExactType<CodeField>() != null) {
       return false;
     }
     // Escape cancels a drag or a drawing in progress (GESTURES key.4).
@@ -207,6 +213,10 @@ class _StageViewState extends State<StageView>
         return true;
       }
       if (widget.tool.make == 'camera' && _camera.releaseIfLocked()) {
+        return true;
+      }
+      if (_cropping != null) {
+        setState(() => _cropping = null);
         return true;
       }
       return false;
@@ -249,7 +259,10 @@ class _StageViewState extends State<StageView>
   (String, double) _formOf() {
     final ws = WorkspaceScope.read(context), t = widget.selected;
     if (t == null || stageWord(ws, t, 'kind') != 'shape') return ('', 0);
-    return (stageWord(ws, t, 'shape'), stageValue(ws, t, 'round', 0) ?? 0);
+    return (
+      stageWord(ws, t, 'shape'),
+      stageValue(ws, t, 'round', stageNow(ws)) ?? 0,
+    );
   }
 
   @override
@@ -599,7 +612,7 @@ class _StageViewState extends State<StageView>
                           () => _tapped = null,
                         );
                       }
-                      ws.select(hit);
+                      applyLayerSelection(ws, [?hit], lead: hit);
                       final crop = twice && _croppable(hit) ? hit : null;
                       if (crop != _cropping) setState(() => _cropping = crop);
                     },

@@ -73,11 +73,25 @@ mixin EaseEnds on State<EaseTool> {
     return (0, 1);
   }
 
-  // State of an end drag. Every update is sent to the document as part of one undo step, newest value first, one at a time.
+  // State of an end drag. Routed through WorkspaceController.live so Escape cancels it atomically.
   // The key values from when the drag began are kept, because the document's own values change underneath the drag.
   List<(String, List<int>, List<double>, int)>? _pull;
-  double? _pullNext;
-  bool _pullGoing = false, _pullDone = false;
+  bool _pullCancelled = false;
+
+  bool get isPullingEnd => _pull != null;
+
+  void resetEndCancel() => _pullCancelled = false;
+
+  /// Cancels an active end-bar drag, rolling back its open undo step via [WorkspaceController.live].
+  void cancelEnd(WorkspaceController ws) {
+    final was = _pull != null;
+    _pull = null;
+    if (was) {
+      _pullCancelled = true;
+      ws.live.cancel();
+    }
+  }
+
   double _toward(
     EaseSpan span,
     WorkspaceController ws,
@@ -102,9 +116,8 @@ mixin EaseEnds on State<EaseTool> {
     bool done = false,
   }) {
     if (!isConnected(ws) || span == null) return;
-    if (_pullGoing) {
-      _pullNext = by;
-      _pullDone = _pullDone || done;
+    if (_pullCancelled) {
+      if (done) _pullCancelled = false;
       return;
     }
     if (_pull == null && done && by.abs() < 1e-4) return;
@@ -129,51 +142,72 @@ mixin EaseEnds on State<EaseTool> {
         );
       }
       _pull = [..._ends(ws, span, start)];
-      openEaseStep(ws);
-      for (final (name, at, vs, k) in _pull!) {
+    }
+    final pull = _pull!;
+    if (done) {
+      final told = pull.length;
+      _pull = null;
+      if (told == 0 && !ws.live.isOpen) {
+        if (mounted) {
+          setState(() => trouble = 'No value keyed at both ends');
+        }
+        return;
+      }
+      settleEaseEnd(
+        ws,
+        (m) {
+          for (final (name, at, vs, k) in pull) {
+            if (easeJump && outside >= 0 && !at.contains(outside)) {
+              keyEasePropertyOn(
+                m,
+                t,
+                name,
+                '${outside / WorkspaceController.fps}',
+                vs[k],
+              );
+            }
+            keyEasePropertyOn(
+              m,
+              t,
+              name,
+              '${key / WorkspaceController.fps}',
+              _toward(span, ws, name, vs[k], by),
+            );
+          }
+          return [t];
+        },
+        (why) {
+          if (!mounted) return;
+          setState(
+            () => trouble =
+                why ?? (told == 0 ? 'No value keyed at both ends' : null),
+          );
+        },
+      );
+      return;
+    }
+    if (pull.isEmpty) return;
+    liveEaseEnd(ws, (m) {
+      for (final (name, at, vs, k) in pull) {
         if (easeJump && outside >= 0 && !at.contains(outside)) {
           // With Jump on, add a key one frame outside the end that keeps the value from before the move.
-          keyEaseProperty(
-            ws,
+          keyEasePropertyOn(
+            m,
             t,
             name,
             '${outside / WorkspaceController.fps}',
             vs[k],
           );
         }
+        keyEasePropertyOn(
+          m,
+          t,
+          name,
+          '${key / WorkspaceController.fps}',
+          _toward(span, ws, name, vs[k], by),
+        );
       }
-    }
-    for (final (name, _, vs, k) in _pull!) {
-      keyEaseProperty(
-        ws,
-        t,
-        name,
-        '${key / WorkspaceController.fps}',
-        _toward(span, ws, name, vs[k], by),
-      );
-    }
-    if (done) {
-      final told = _pull!.length;
-      _pull = null;
-      closeEaseStep(
-        ws,
-        (ok, why) => mounted
-            ? setState(
-                () => trouble = ok
-                    ? (told == 0 ? 'No value keyed at both ends' : null)
-                    : why,
-              )
-            : null,
-      );
-      return;
-    }
-    _pullGoing = true;
-    showEaseLayer(ws, t, (_, _) {
-      _pullGoing = false;
-      final next = _pullNext, last = _pullDone;
-      _pullNext = null;
-      _pullDone = false;
-      if (next != null) toEnd(ws, span, start, next, done: last);
+      return [t];
     });
   }
 

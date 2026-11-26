@@ -63,16 +63,21 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
   bool _shelf = false, _shelfShown = false;
   // lockOvershoot: once the graph shows past 0 and 1 it stays so, until the menu or another card or segment resets it.
   bool _overLocked = false;
+  int _cancelSeq = 0;
 
   bool _escapeKey(KeyEvent e) {
     if (e is! KeyDownEvent ||
         e.logicalKey != LogicalKeyboardKey.escape ||
-        !writer.down) {
+        (!writer.down && !isPullingEnd)) {
       return false;
     }
     writer.down = false;
+    cancelEnd(_ws!);
     writer.giveUp(_ws!);
-    setState(() => writer.pending = null);
+    setState(() {
+      writer.pending = null;
+      _cancelSeq++;
+    });
     return true;
   }
 
@@ -99,6 +104,11 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_escapeKey);
+    if (_ws case final ws? when writer.down || isPullingEnd) {
+      writer.down = false;
+      cancelEnd(ws);
+      ws.live.cancel();
+    }
     _ws?.moment.removeListener(_moved);
     super.dispose();
   }
@@ -134,15 +144,22 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
       }
 
       return Listener(
-        onPointerDown: (_) => writer.down = true,
+        onPointerDown: (_) {
+          resetEndCancel();
+          writer.down = true;
+        },
         onPointerUp: (_) {
           writer.down = false;
           writer.settle(ws, span);
         },
         onPointerCancel: (_) {
           writer.down = false;
+          cancelEnd(ws);
           writer.giveUp(ws);
-          setState(() => writer.pending = null);
+          setState(() {
+            writer.pending = null;
+            _cancelSeq++;
+          });
         },
         child: _body(ws, span, ease, set),
       );
@@ -262,6 +279,7 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
           : (start, by) => toEnd(ws, span, start, by),
       endSays: (start, by) => endSays(ws, span, start, by),
       trial: trial,
+      cancelSeq: _cancelSeq,
     );
     return LayoutBuilder(
       builder: (_, box) {

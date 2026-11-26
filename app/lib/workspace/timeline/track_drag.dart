@@ -72,6 +72,7 @@ class TrackDrag extends ChangeNotifier {
   // Cached keyframe entries for 1-shot batch commit on release.
   List<SlideEntry> _slideCache = const [];
   List<SelectedKeyframe> _slideKeys = const [];
+  List<StretchPicked> _slideStretches = const [];
   // Non-null when dragging a keyframe on a single property lane so sibling lanes stay still.
   String? _slideProperty;
 
@@ -146,8 +147,9 @@ class TrackDrag extends ChangeNotifier {
   /// Callback invoked when a track drag starts/ends so the pane can drive continuous horizontal edge auto-scroll.
   VoidCallback? onDragStateChanged;
 
-  /// Whether any horizontal drag (bar, keyframe slide/stretch, or selection box) is active.
-  bool get isDragging => (!_committing && _span.active) || selectionBox != null;
+  /// Whether any track drag (bar, keyframe slide/stretch, fade, or selection box) is active.
+  bool get isDragging =>
+      (!_committing && _span.active) || selectionBox != null || _fade != null;
 
   /// Furthest right frame of the active drag (used so edge auto-scroll never hits a wall while extending right).
   int? get liveMaxFrame => _span.liveMaxFrame;
@@ -179,6 +181,7 @@ class TrackDrag extends ChangeNotifier {
     if (_committing) {
       _committing = false;
       _slideProperty = null;
+      _slideStretches = const [];
       _span.clear();
     }
     _dragPointer = p;
@@ -387,6 +390,7 @@ class TrackDrag extends ChangeNotifier {
     if (kind == SpanDragKind.keySlide || kind == SpanDragKind.keyStretch) {
       final cache = _slideCache;
       final oldKeys = _slideKeys;
+      final oldStretches = _slideStretches;
       final commit = keep && _span.moved && timeline_service.isConnected(ws);
       final targetMap = commit
           ? {
@@ -403,8 +407,19 @@ class TrackDrag extends ChangeNotifier {
                 (layer: k.layer, frame: _span.targetFrameFor(k.layer, k.frame)),
             ]
           : const <SelectedKeyframe>[];
+      final nextStretchStarts = commit
+          ? [
+              for (final s in oldStretches)
+                (
+                  layer: s.layer,
+                  name: s.name,
+                  from: _span.targetFrameFor(s.layer, s.from),
+                ),
+            ]
+          : const <({int layer, String name, int from})>[];
       _slideCache = const [];
       _slideKeys = const [];
+      _slideStretches = const [];
       if (commit && targetMap.isNotEmpty) {
         // Hold preview until the committed snapshot arrives so keyframes never flicker back.
         _committing = true;
@@ -425,8 +440,18 @@ class TrackDrag extends ChangeNotifier {
             _committing = false;
             _slideProperty = null;
             _span.clear();
-            if (nextKeys.isNotEmpty) ws.pickKeys(nextKeys);
             ws.reread();
+            if (nextStretchStarts.isNotEmpty) {
+              final restored = [
+                for (final s in nextStretchStarts)
+                  ?ws.stretchAt(s.layer, s.name, s.from),
+              ];
+              if (restored.isNotEmpty) {
+                ws.pickStretches(restored, lead: restored.last);
+              }
+            } else if (nextKeys.isNotEmpty) {
+              ws.pickKeys(nextKeys);
+            }
             notifyListeners();
           },
         );
@@ -731,6 +756,7 @@ class TrackDrag extends ChangeNotifier {
         final keys = ws.keys.toList();
         _slideProperty = null;
         _slideKeys = keys;
+        _slideStretches = const [];
         _slideCache = timeline_service.cacheSelectedSlide(ws, keys);
         _span.beginKeyStretch(
           keys: keys,
@@ -754,6 +780,7 @@ class TrackDrag extends ChangeNotifier {
         if (ws.playing) ws.playing = false;
         _slideProperty = name;
         _slideKeys = all;
+        _slideStretches = const [];
         _slideCache = timeline_service.cacheSelectedSlide(
           ws,
           all,
@@ -779,6 +806,7 @@ class TrackDrag extends ChangeNotifier {
         if (ws.playing) ws.playing = false;
         _slideProperty = name;
         _slideKeys = boundary;
+        _slideStretches = laneStretches;
         _slideCache = timeline_service.cacheSelectedSlide(
           ws,
           boundary,
@@ -842,6 +870,7 @@ class TrackDrag extends ChangeNotifier {
       if (ws.playing) ws.playing = false;
       _slideProperty = null;
       _slideKeys = all;
+      _slideStretches = const [];
       _slideCache = timeline_service.cacheSelectedSlide(ws, all);
       _span.beginKeySlide(keys: all, grabFrame: k);
       _targets = ws.snapTargets(skip: {l.id});

@@ -57,6 +57,12 @@ class _DiagramState extends State<DepthDiagram> {
     return true;
   }
 
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_escapeKey);
+    super.dispose();
+  }
+
   void _endDrag() {
     HardwareKeyboard.instance.removeHandler(_escapeKey);
     if (_drag != _DragKind.none) widget.onDone();

@@ -8,9 +8,10 @@ import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/easing/ease_text.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 import 'package:motolii/widgets/disclosure_triangle.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Chip, Pressable;
+import 'package:motolii/widgets/controls.dart' show Chip;
 import 'package:motolii/widgets/number_field.dart';
 
 typedef _Number = ({String name, int at, double lo, double hi, bool many});
@@ -116,7 +117,7 @@ class _EaseNumbersState extends State<EaseNumbers> {
     final w = plain.split(' '),
         bezier = w.first == 'Linear' || w.first == 'Bezier',
         kind = laid ? null : _kinds[bezier ? 'Bezier' : w.first];
-    Widget name(bool hot) => SizedBox(
+    Widget name(bool hot, bool open) => SizedBox(
       height: Shape.z(16),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -129,13 +130,16 @@ class _EaseNumbersState extends State<EaseNumbers> {
           ),
           if (kind != null) ...[
             SizedBox(width: Shape.s(3)),
-            DisclosureTriangle(open: easeNumbersOpen, hot: hot),
+            DisclosureTriangle(open: open, hot: hot),
           ],
         ],
       ),
     );
     if (kind == null) {
-      return Align(alignment: Alignment.bottomCenter, child: name(false));
+      return Align(
+        alignment: Alignment.bottomCenter,
+        child: name(false, false),
+      );
     }
     final said_ = [for (final x in w.skip(1)) double.tryParse(x) ?? 0];
     final now = w.first == 'Linear'
@@ -154,89 +158,87 @@ class _EaseNumbersState extends State<EaseNumbers> {
 
     return Align(
       alignment: Alignment.bottomCenter,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (easeNumbersOpen)
-            Container(
-              color: WindowTokens.card,
-              padding: EdgeInsets.all(Shape.s(3)),
-              child: LayoutBuilder(
-                builder: (_, box) {
-                  final each =
-                      (box.maxWidth - Shape.s(3)) /
-                          (box.maxWidth / Shape.z(82)).floor().clamp(
-                            1,
-                            kind.$2.length,
-                          ) -
-                      Shape.s(3);
-                  return Wrap(
-                    spacing: Shape.s(3),
-                    runSpacing: Shape.s(3),
-                    children: [
-                      for (final n in kind.$2)
-                        if ((
-                              n.name.startsWith('Y') && !widget.overshoot
-                                  ? 0.0
-                                  : n.lo,
-                              n.name.startsWith('Y') && !widget.overshoot
-                                  ? 1.0
-                                  : n.hi,
-                            )
-                            case (final lo, final hi))
-                          SizedBox(
-                            width: each,
-                            child: NumberField(
-                              key: ValueKey('ease-number-${n.name}'),
-                              inline: true,
-                              caption: n.name,
-                              accent: WindowTokens.accent,
-                              value: () => n.many ? 1 / now[n.at] : now[n.at],
-                              text: (v, _) => n.many
-                                  ? v.toStringAsFixed(
-                                      v == v.roundToDouble() ? 0 : 2,
-                                    )
-                                  : v.toStringAsFixed(2),
-                              min: lo,
-                              max: hi,
-                              perPx: n.many ? .05 : (hi - lo) / 200,
-                              // Dragging stops at the range given in _kinds.
-                              reach: (to, _) => to.clamp(lo, hi),
-                              // A typed number is limited only where the engine limits it: Bezier X to 0..1
-                              // (interp_ease in engine/motion/easing_curves.h clamps x1 and x2), and Y too while Overshoot is off.
-                              onChange: (v) => change(
-                                n.at,
-                                n.many
-                                    ? 1 / v
-                                    : (n.name.startsWith('X') ||
-                                              n.name.startsWith('Y') &&
-                                                  !widget.overshoot
-                                          ? v.clamp(lo, hi)
-                                          : v),
-                              ),
-                            ),
-                          ),
-                      if (bezier)
-                        SizedBox(
-                          width: each,
-                          child: Chip(
-                            key: const ValueKey('ease-overshoot'),
-                            label: 'Overshoot',
-                            on: widget.overshoot,
-                            onTap: widget.onOvershoot,
+      child: NakedDisclosure(
+        expanded: easeNumbersOpen,
+        onExpandedChanged: (open) => setState(() => easeNumbersOpen = open),
+        enableFeedback: false,
+        builder: (_, st, _) => KeyedSubtree(
+          key: const ValueKey('ease-numbers'),
+          child: name(st.isHovered || st.isFocused, st.isExpanded),
+        ),
+        panel: Container(
+          color: WindowTokens.card,
+          padding: EdgeInsets.all(Shape.s(3)),
+          child: LayoutBuilder(
+            builder: (_, box) {
+              final each =
+                  (box.maxWidth - Shape.s(3)) /
+                      (box.maxWidth / Shape.z(82)).floor().clamp(
+                        1,
+                        kind.$2.length,
+                      ) -
+                  Shape.s(3);
+              return Wrap(
+                spacing: Shape.s(3),
+                runSpacing: Shape.s(3),
+                children: [
+                  for (final n in kind.$2)
+                    if ((
+                          n.name.startsWith('Y') && !widget.overshoot
+                              ? 0.0
+                              : n.lo,
+                          n.name.startsWith('Y') && !widget.overshoot
+                              ? 1.0
+                              : n.hi,
+                        )
+                        case (final lo, final hi))
+                      SizedBox(
+                        width: each,
+                        child: NumberField(
+                          key: ValueKey('ease-number-${n.name}'),
+                          inline: true,
+                          caption: n.name,
+                          accent: WindowTokens.accent,
+                          value: () => n.many ? 1 / now[n.at] : now[n.at],
+                          text: (v, _) => n.many
+                              ? v.toStringAsFixed(
+                                  v == v.roundToDouble() ? 0 : 2,
+                                )
+                              : v.toStringAsFixed(2),
+                          min: lo,
+                          max: hi,
+                          perPx: n.many ? .05 : (hi - lo) / 200,
+                          // Dragging stops at the range given in _kinds.
+                          reach: (to, _) => to.clamp(lo, hi),
+                          // A typed number is limited only where the engine limits it: Bezier X to 0..1
+                          // (interp_ease in engine/motion/easing_curves.h clamps x1 and x2), and Y too while Overshoot is off.
+                          onChange: (v) => change(
+                            n.at,
+                            n.many
+                                ? 1 / v
+                                : (n.name.startsWith('X') ||
+                                          n.name.startsWith('Y') &&
+                                              !widget.overshoot
+                                      ? v.clamp(lo, hi)
+                                      : v),
                           ),
                         ),
-                    ],
-                  );
-                },
-              ),
-            ),
-          Pressable(
-            key: const ValueKey('ease-numbers'),
-            onTap: () => setState(() => easeNumbersOpen = !easeNumbersOpen),
-            builder: (_, h) => name(h),
+                      ),
+                  if (bezier)
+                    SizedBox(
+                      width: each,
+                      child: Chip(
+                        key: const ValueKey('ease-overshoot'),
+                        label: 'Overshoot',
+                        on: widget.overshoot,
+                        onTap: widget.onOvershoot,
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
-        ],
+        ),
       ),
     );
   }

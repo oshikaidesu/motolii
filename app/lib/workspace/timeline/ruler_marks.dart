@@ -52,6 +52,9 @@ class RulerMarks extends ChangeNotifier {
   double _markGrab = 0;
   bool _markOff = false;
 
+  /// Whether a marker or work-area drag is currently in progress on the ruler.
+  bool get isDragging => _markHeld != null || _workDrag != null;
+
   /// Takes the project's work area, unless it is being dragged. Called while the timeline is built, so it does not
   /// notify.
   void takeWorkArea() {

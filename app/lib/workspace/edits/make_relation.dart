@@ -10,6 +10,8 @@ import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/layers/relation_reads.dart';
 import 'package:motolii/workspace/state/layers/relation_writes.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/timeline_selection.dart'
+    show applyLayerSelection;
 
 /// The label of a relation file, as its row and card are named.
 String relationLabel(String kind) {
@@ -61,8 +63,7 @@ void makeRelation(WorkspaceController ws, String kind, {List<int>? of}) {
 void clickLayer(WorkspaceController ws, int id, {List<int> order = const []}) {
   final (:add, :span) = clickKeys();
   if (!add && !span) {
-    ws.select(id);
-    ws.selection.lead = id;
+    applyLayerSelection(ws, [id], lead: id);
     return;
   }
   final alone = ws.selected;
@@ -77,17 +78,5 @@ void clickLayer(WorkspaceController ws, int id, {List<int> order = const []}) {
     add: add,
     span: span,
   );
-  if (r.picked.isEmpty) {
-    ws.select(null);
-  } else if (r.picked.length == 1) {
-    final only = r.picked.first;
-    ws.select(only);
-    ws.selection.lead = r.lead ?? only;
-  } else {
-    final primary = (r.lead != null && r.picked.contains(r.lead))
-        ? r.lead!
-        : r.picked.last;
-    ws.select(primary);
-    ws.pickMany(r.picked, inOrder: true, lead: r.lead ?? primary);
-  }
+  applyLayerSelection(ws, r.picked, lead: r.lead, inOrder: true);
 }

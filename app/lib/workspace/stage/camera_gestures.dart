@@ -50,42 +50,32 @@ int? cameraTargetOf(WorkspaceController ws, int cam) {
   return id > 0 ? id : null;
 }
 
-/// Writes [value] to [prop] on [cam], keying at [now] when Animate All is on or [prop] is already keyed.
-void _writeCameraValue(
+/// Writes [values] to [cam] in one undo step through [WorkspaceController.live],
+/// so the engine's `doc_put` handles Animate All and existing keyframes consistently.
+void _putCameraValues(
   WorkspaceController ws,
   int cam,
-  String prop,
-  double value,
-  double now,
+  Map<String, double> values,
 ) {
-  final keyed = stageKeyTimes(ws, cam, prop).isNotEmpty;
-  if (ws.animating || keyed) {
-    if (!keyed && now > 0) {
-      stageKeyValue(
-        ws,
-        layer: cam,
-        name: prop,
-        seconds: 0,
-        number: stageValue(ws, cam, prop, 0) ?? 0,
-      );
-    }
-    stageKeyValue(ws, layer: cam, name: prop, seconds: now, number: value);
-  } else {
-    stageSetValue(ws, layer: cam, name: prop, number: value);
+  if (ws.live.isCarry) ws.live.letGo(keep: true);
+  if (ws.live.isOpen) ws.live.done();
+  ws.live.hold(cam);
+  for (final MapEntry(:key, :value) in values.entries) {
+    ws.live.update(key, value);
   }
+  ws.live.letGo(keep: true);
 }
 
 /// Locks camera [cam] onto [targetId] (Z-target), resetting frame offset so the subject sits centered.
 /// Keys `target` and offsets at the playhead when animating or already keyed, enabling smooth A->B transitions.
 void cameraLockTarget(WorkspaceController ws, int cam, int targetId) {
   if (!stageConnected(ws) || cam == targetId) return;
-  final at = ws.frame / WorkspaceController.fps;
-  stageBeginUndoStep(ws);
-  _writeCameraValue(ws, cam, 'target', targetId.toDouble(), at);
-  _writeCameraValue(ws, cam, 'x', 0, at);
-  _writeCameraValue(ws, cam, 'y', 0, at);
-  _writeCameraValue(ws, cam, 'z', 0, at);
-  ws.after(stageEndUndoStep(ws));
+  _putCameraValues(ws, cam, {
+    'target': targetId.toDouble(),
+    'x': 0,
+    'y': 0,
+    'z': 0,
+  });
 }
 
 /// Releases Z-target on [cam] without jumping by baking the target's current position into the camera frame.
@@ -100,47 +90,27 @@ void cameraReleaseTarget(WorkspaceController ws, int cam) {
   final cx = stageValue(ws, cam, 'x', at) ?? 0;
   final cy = stageValue(ws, cam, 'y', at) ?? 0;
   final cz = stageValue(ws, cam, 'z', at) ?? 0;
-  stageBeginUndoStep(ws);
-  _writeCameraValue(ws, cam, 'x', tx + cx, at);
-  _writeCameraValue(ws, cam, 'y', ty + cy, at);
-  _writeCameraValue(ws, cam, 'z', tz + cz, at);
-  _writeCameraValue(ws, cam, 'target', 0, at);
-  ws.after(stageEndUndoStep(ws));
+  _putCameraValues(ws, cam, {
+    'x': tx + cx,
+    'y': ty + cy,
+    'z': tz + cz,
+    'target': 0,
+  });
 }
 
 /// Resets 3D look-in tilt/pan back to flat 0°/0° (pure Boxcam view).
 void cameraResetTilt(WorkspaceController ws, int cam) {
   if (!stageConnected(ws)) return;
-  final at = ws.frame / WorkspaceController.fps;
-  stageBeginUndoStep(ws);
-  _writeCameraValue(ws, cam, 'rotate_x', 0, at);
-  _writeCameraValue(ws, cam, 'rotate_y', 0, at);
-  ws.after(stageEndUndoStep(ws));
+  _putCameraValues(ws, cam, {'rotate_x': 0, 'rotate_y': 0});
 }
 
 /// Aligns camera [cam]'s look-in angle (`rotate_y`, `rotate_x`) to face the current
-/// 3D View angle squarely, keeping frame size and position/Z-target intact, and
-/// records keyframes at the playhead (preserving the initial value at t=0 if unkeyed).
+/// 3D View angle squarely, keeping frame size and position/Z-target intact.
 void cameraAlignToView(WorkspaceController ws, int cam) {
   if (!stageConnected(ws) || !ws.freeEye) return;
   final yaw = ws.eye[0];
   final pitch = ws.eye[1].clamp(-89.0, 89.0);
-  final now = ws.frame / WorkspaceController.fps;
-  stageBeginUndoStep(ws);
-  for (final (prop, target) in [('rotate_y', yaw), ('rotate_x', pitch)]) {
-    // `doc_key` drops a static t=0 value on first keyframe at t>0, so anchor t=0 first.
-    if (now > 0 && stageKeyTimes(ws, cam, prop).isEmpty) {
-      stageKeyValue(
-        ws,
-        layer: cam,
-        name: prop,
-        seconds: 0,
-        number: stageValue(ws, cam, prop, 0) ?? 0,
-      );
-    }
-    stageKeyValue(ws, layer: cam, name: prop, seconds: now, number: target);
-  }
-  ws.after(stageEndUndoStep(ws));
+  _putCameraValues(ws, cam, {'rotate_y': yaw, 'rotate_x': pitch});
   ws.notice = 'Aligned frame to view (${yaw.round()}°, ${pitch.round()}°)';
 }
 
@@ -157,6 +127,7 @@ class CameraGestures extends ChangeNotifier {
   ({double x, double y})?
   _orbitFrom; // The camera's rotation when the drag started.
   double? _dollyAt; // Its distance while the wheel turns.
+  WorkspaceController? _dollyWs;
   Timer? _dollyRest;
 
   ({double distance, double reach, Offset middle})? _frameFrom; // Boxcam frame distance, reach and centre when corner resize started.
@@ -216,6 +187,7 @@ class CameraGestures extends ChangeNotifier {
     }
     if (_dollyAt == null) {
       ws.live.hold(cam);
+      _dollyWs = ws;
       _dollyAt =
           stageValue(ws, cam, 'distance', ws.frame / WorkspaceController.fps) ??
           1;
@@ -225,6 +197,7 @@ class CameraGestures extends ChangeNotifier {
     _dollyRest?.cancel();
     _dollyRest = Timer(Gestures.burstRest, () {
       _dollyAt = null;
+      _dollyWs = null;
       ws.live.letGo(keep: true);
     });
   }
@@ -393,6 +366,13 @@ class CameraGestures extends ChangeNotifier {
   @override
   void dispose() {
     _dollyRest?.cancel();
+    _dollyRest = null;
+    if (_dollyAt != null) {
+      _dollyAt = null;
+      final ws = _dollyWs;
+      _dollyWs = null;
+      ws?.live.letGo(keep: true);
+    }
     super.dispose();
   }
 }

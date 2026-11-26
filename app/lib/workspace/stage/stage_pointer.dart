@@ -3,6 +3,7 @@
 // update, end and cancel each go to it; StageView only hands the pointer events over.
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/widgets/picks.dart' show clickKeys;
 import 'package:motolii/workspace/stage/camera_gestures.dart';
 import 'package:motolii/workspace/stage/draw_tools.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
@@ -79,8 +80,9 @@ class StagePointer {
       if (selectedIsCamera && !w.freeEye) {
         return camera.orbitDragStart(local);
       }
-      // Nothing under the pointer: draw a lasso.
-      w.select(null);
+      // Nothing under the pointer: draw a lasso (preserve existing selection on Shift/Cmd).
+      final mods = clickKeys();
+      if (!mods.add && !mods.span) w.select(null);
       draw.lassoDragStart(local);
       return;
     }

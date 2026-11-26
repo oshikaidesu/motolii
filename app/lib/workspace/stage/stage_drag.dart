@@ -12,6 +12,8 @@ import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/art_scene.dart';
 import 'package:motolii/workspace/state/stage/stage_service.dart';
+import 'package:motolii/workspace/timeline/timeline_selection.dart'
+    show applyLayerSelection;
 
 /// `by`: the handle name, or null for a whole-layer move.
 typedef StageHold = ({Offset from, bool moved, String? by});
@@ -397,8 +399,9 @@ class StageDrag extends ChangeNotifier {
         if (ws.playing) ws.playing = false;
         held = (from: local, moved: false, by: by);
         if (by == 'point') {
-          _pointFalloff = (stageValue(ws, picked, 'path_falloff', 0) ?? 0.35)
-              .clamp(0.0, 1.0);
+          _pointFalloff =
+              (stageValue(ws, picked, 'path_falloff', stageNow(ws)) ?? 0.35)
+                  .clamp(0.0, 1.0);
           final pts = [
             for (final p in stagePathPoints(ws, picked)) v.toScreen(p),
           ];
@@ -421,12 +424,24 @@ class StageDrag extends ChangeNotifier {
     return false;
   }
 
-  /// Grabs the whole layer and selects it.
+  /// Grabs the whole layer and selects it, preserving multi-selection when grabbing an already picked layer.
   void layerDragStart(int id, Offset local) {
     final ws = _stage.workspace;
     if (!stageConnected(ws)) return;
     ws.live.hold(id);
-    ws.select(id);
+    if (ws.many.length > 1 && ws.many.contains(id)) {
+      if (ws.selected != id) {
+        applyLayerSelection(
+          ws,
+          ws.many,
+          primary: id,
+          lead: ws.selection.lead ?? id,
+          inOrder: ws.manyInOrder,
+        );
+      }
+    } else {
+      applyLayerSelection(ws, [id], lead: id);
+    }
     if (ws.playing) ws.playing = false;
     held = (from: local, moved: false, by: null);
     _snapFrom(id);

@@ -62,7 +62,7 @@ _paintRead;
   int align,
 })
 paintOf(WorkspaceController ws) {
-  final key = (ws.rev, ws.selected, ws.ink, ws.edge);
+  final key = (ws.rev, ws.frame, ws.selected, ws.ink, ws.edge);
   if (_paintRead case (final k, final p) when k == key) return p;
   final p = _paintNow(ws);
   _paintRead = (key, p);
@@ -91,8 +91,9 @@ _paintNow(WorkspaceController ws) {
       align: 0,
     );
   }
-  final w = stageValue(ws, t, 'stroke_width', 0),
-      r = stageValue(ws, t, 'round', 0),
+  final at = stageNow(ws),
+      w = stageValue(ws, t, 'stroke_width', at),
+      r = stageValue(ws, t, 'round', at),
       text = stageWord(ws, t, 'kind') == 'text';
   return (
     fill: _colorOf(stageWord(ws, t, 'fill')),
@@ -110,9 +111,9 @@ _paintNow(WorkspaceController ws) {
           ).split('/').last.replaceFirst(RegExp(r'\.ttf$'), '')
         : '—',
     size: text
-        ? '${((stageValue(ws, t, 'size', stageNow(ws)) ?? 1) * stagePointsPerUnit(ws)).round()} px'
+        ? '${((stageValue(ws, t, 'size', at) ?? 1) * stagePointsPerUnit(ws)).round()} px'
         : '—',
-    align: ((stageValue(ws, t, 'align', 0) ?? 0) * 2).round().clamp(0, 2),
+    align: ((stageValue(ws, t, 'align', at) ?? 0) * 2).round().clamp(0, 2),
   );
 }
 
@@ -288,15 +289,15 @@ class OptionsStrip extends StatelessWidget {
           labels: const ['L', 'C', 'R'],
           selected: p.align,
           onSelect: (i) {
-            // Aligns the selected text's lines this way, using the document's align property.
+            // Aligns the selected text's lines and anchor in one undo step, respecting Animate all via doc_put.
             final t = ws.selected;
             if (t == null || !stageConnected(ws)) return;
-            stageBeginUndoStep(ws);
-            stageSetValue(ws, layer: t, name: 'align', number: i / 2);
-            // Anchors the text where it stands
-            stageSetValue(ws, layer: t, name: 'anchor_x', number: i - 1.0);
-            // Does not wait for the result.
-            ws.after(stageEndUndoStep(ws));
+            if (ws.live.isCarry) ws.live.letGo(keep: true);
+            if (ws.live.isOpen) ws.live.done();
+            ws.live.hold(t);
+            ws.live.update('align', i / 2);
+            ws.live.update('anchor_x', i - 1.0);
+            ws.live.letGo(keep: true);
           },
         ),
       ),

@@ -2,6 +2,7 @@
 // It runs once when the easing changes, and repeatedly while the pointer is over the graph, as the curves on easings.net do.
 // It stops by itself, so a panel left alone with nothing picked uses no frames.
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart' show NakedFocusableDetector;
 
 /// Calls [builder] with the progress of a looping preview of [way].
 class EaseTrial extends StatefulWidget {
@@ -43,12 +44,12 @@ class _EaseTrialState extends State<EaseTrial>
   }
 
   @override
-  Widget build(BuildContext context) => MouseRegion(
-    onEnter: (_) {
-      _over = true;
-      if (!_run.isAnimating) _start();
+  Widget build(BuildContext context) => NakedFocusableDetector(
+    canRequestFocus: false,
+    onHoverChange: (over) {
+      _over = over;
+      if (over && !_run.isAnimating) _start();
     },
-    onExit: (_) => _over = false,
     // The progress is scaled by 1.2 and clamped, so the end value is held briefly before the run stops.
     child: AnimatedBuilder(
       animation: _run,

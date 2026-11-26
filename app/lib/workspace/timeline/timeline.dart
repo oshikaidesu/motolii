@@ -13,6 +13,7 @@ import 'dart:math' as math;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart' show NakedFocusableDetector;
 
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/window_settings.dart';
@@ -269,14 +270,14 @@ class _TimelinePaneState extends State<TimelinePane>
 
   bool _escapeKey(KeyEvent e) {
     if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.escape) {
-      final had =
-          (workspace?.live.isOpen ?? false) ||
-          drag.selectionBox != null ||
-          rows.isReordering;
-      ruler.cancel();
-      rows.reorderCancel();
-      drag.up(keep: false);
-      return had;
+      // Only consume Escape when the timeline itself owns an active drag;
+      // other panels (e.g. EaseTool) may hold workspace.live open.
+      final had = drag.isDragging || ruler.isDragging || rows.isReordering;
+      if (!had) return false;
+      if (ruler.isDragging) ruler.cancel();
+      if (rows.isReordering) rows.reorderCancel();
+      if (drag.isDragging) drag.up(keep: false);
+      return true;
     }
     return false;
   }
@@ -585,10 +586,10 @@ class _ResizeHandle extends StatefulWidget {
 class _ResizeHandleState extends State<_ResizeHandle> {
   bool _hot = false;
   @override
-  Widget build(BuildContext context) => MouseRegion(
-    cursor: SystemMouseCursors.resizeColumn,
-    onEnter: (_) => setState(() => _hot = true),
-    onExit: (_) => setState(() => _hot = false),
+  Widget build(BuildContext context) => NakedFocusableDetector(
+    canRequestFocus: false,
+    mouseCursor: SystemMouseCursors.resizeColumn,
+    onHoverChange: (over) => setState(() => _hot = over),
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onHorizontalDragUpdate: (d) => widget.onDrag(d.delta.dx),
