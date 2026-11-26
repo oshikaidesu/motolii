@@ -369,9 +369,11 @@ class _FillPreviewPainter extends CustomPainter {
 
   Shader _buildShader(Rect bounds, List<Color> cols) {
     final stretch = scale.clamp(0.15, 4.0);
+    // ui.Gradient requires explicit stops whenever there are more than 2 colors.
+    final stops = [for (var i = 0; i < cols.length; i++) i / (cols.length - 1)];
     if (radial) {
       final radius = math.max(bounds.width, bounds.height) * 0.45 * stretch;
-      return ui.Gradient.radial(bounds.center, radius, cols, null, _tileMode);
+      return ui.Gradient.radial(bounds.center, radius, cols, stops, _tileMode);
     }
     // True pixel-space direction matching the angle handle.
     final rad = angle * math.pi / 180;
@@ -384,7 +386,7 @@ class _FillPreviewPainter extends CustomPainter {
       bounds.center - dir * halfSpan,
       bounds.center + dir * halfSpan,
       cols,
-      null,
+      stops,
       _tileMode,
     );
   }

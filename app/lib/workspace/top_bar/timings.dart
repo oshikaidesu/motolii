@@ -76,6 +76,7 @@ class _WaitedState extends State<Waited> {
     SchedulerBinding.instance.addTimingsCallback(_timings);
     GestureBinding.instance.pointerRouter.addGlobalRoute(_pointer);
     _look = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (!mounted) return;
       // Read the engine's error count without waiting for it.
       final ws = WorkspaceScope.read(context);
       _moved |= ws.playing;
@@ -98,13 +99,15 @@ class _WaitedState extends State<Waited> {
       };
       // Count engine errors only while the window is shown.
       final newBroken = math.max(0, n - _inside);
-      if (shown && newBroken > 0) {
+      if (shown && (newBroken > 0 || (n > 0 && _loggedEngine.isEmpty))) {
         final raw = engineBroken(ws) ?? '';
         final ctx = _actionContext(ws);
-        log(raw, name: 'engine.waited');
+        if (newBroken > 0) log(raw, name: 'engine.waited');
         for (final line in raw.split('\n')) {
-          if (line.isNotEmpty && _loggedEngine.add(line)) {
-            appendPerfLog('[engine] [$ctx] $line');
+          if (line.isNotEmpty &&
+              !_loggedEngine.contains(line) &&
+              appendPerfLog('[engine] [$ctx] $line')) {
+            _loggedEngine.add(line);
           }
         }
       }
