@@ -9,6 +9,8 @@ import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/card_actions.dart' show CardCustomUi;
+import 'package:motolii/storage/agent_files.dart'
+    show fileExistsOnDisk, resolveAgentFontFile;
 import 'package:motolii/storage/panel_presets_file.dart';
 import 'package:motolii/storage/shelf_disk.dart' show makeFolder, writeText;
 import 'package:motolii/storage/shelf_meta.dart' show clearShelfMetaCache;
@@ -678,6 +680,12 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
   final checked = validateAndNormalizeOps(
     rawOps,
     existingLayerKinds: existingKinds,
+    resolveFont: (req) => resolveAgentFontFile(
+      req,
+      documentFolder: ws.documentFolder,
+      preferredFont: ws.inks.titleFace,
+    ),
+    fileExists: fileExistsOnDisk,
   );
   if (checked.errors.isNotEmpty) {
     return (
@@ -745,7 +753,93 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     return (false, why);
   }
 
-  void applyInlineProps(int layer, PanelOp o, {bool includeRaise = true}) {
+  // Guardrail against C++ doc_raise rolling back on no-op moves
+  // ("it is the nearest already" / "it is the furthest back already").
+  void maybeRaise(int layer, double delta, {bool newlyCreated = false}) {
+    if (delta == 0) return;
+    if (newlyCreated && delta > 0) return;
+    if (newlyCreated &&
+        delta < 0 &&
+        existingLayerCount == 0 &&
+        created.length <= 1) {
+      return;
+    }
+    if (!newlyCreated && ws.layers.length <= 1) return;
+    if (!newlyCreated && ws.layers.isNotEmpty) {
+      final topId = ws.layers.first.id;
+      final bottomId = ws.layers.last.id;
+      if (delta > 0 && layer == topId) return;
+      if (delta < 0 && layer == bottomId) return;
+    }
+    track(
+      m.later('raise', layer: layer, number: delta),
+      'raise(layer:$layer, $delta)',
+    );
+  }
+
+  /// Resolves semantic stacking (`place: "back"|"front"`, `behind: <id>`,
+  /// `above: <id>`, or numeric `raise`) without ever triggering C++ no-op rollbacks.
+  void applyStacking(int layer, PanelOp o, {required bool newlyCreated}) {
+    final total = existingLayerCount + created.length;
+    if (o.place == 'back' || o.place == 'bottom' || o.place == 'behind') {
+      maybeRaise(layer, -(total + 16).toDouble(), newlyCreated: newlyCreated);
+      return;
+    }
+    if (o.place == 'front' || o.place == 'top') {
+      maybeRaise(layer, (total + 16).toDouble(), newlyCreated: newlyCreated);
+      return;
+    }
+    if (o.behindLayer case final target? when target > 0) {
+      final idx = ws.layers.indexWhere((l) => l.id == target);
+      if (idx >= 0) {
+        if (newlyCreated) {
+          maybeRaise(layer, -(idx + 1).toDouble(), newlyCreated: true);
+        } else {
+          final cur = ws.layers.indexWhere((l) => l.id == layer);
+          if (cur >= 0 && cur < idx) {
+            maybeRaise(layer, -(idx - cur).toDouble());
+          } else if (cur > idx + 1) {
+            maybeRaise(layer, (cur - idx - 1).toDouble());
+          }
+        }
+        return;
+      }
+      maybeRaise(layer, -(total + 16).toDouble(), newlyCreated: newlyCreated);
+      return;
+    }
+    if (o.aboveLayer case final target? when target > 0) {
+      final idx = ws.layers.indexWhere((l) => l.id == target);
+      if (idx >= 0) {
+        if (newlyCreated) {
+          if (idx > 0) maybeRaise(layer, -idx.toDouble(), newlyCreated: true);
+        } else {
+          final cur = ws.layers.indexWhere((l) => l.id == layer);
+          if (cur > idx) {
+            maybeRaise(layer, (cur - idx).toDouble());
+          } else if (cur >= 0 && cur < idx - 1) {
+            maybeRaise(layer, -(idx - 1 - cur).toDouble());
+          }
+        }
+        return;
+      }
+    }
+    if (o.raiseBy != null && o.raiseBy != 0) {
+      maybeRaise(layer, o.raiseBy!, newlyCreated: newlyCreated);
+    }
+  }
+
+  bool hasStacking(PanelOp o) =>
+      o.place.isNotEmpty ||
+      o.behindLayer != null ||
+      o.aboveLayer != null ||
+      (o.raiseBy != null && o.raiseBy != 0);
+
+  void applyInlineProps(
+    int layer,
+    PanelOp o, {
+    bool includeRaise = true,
+    bool newlyCreated = false,
+  }) {
     if (o.name.isNotEmpty && !o.sayMap.containsKey('name')) {
       sendSay(layer, 'name', o.name);
     }
@@ -790,14 +884,8 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       final next = cur.isEmpty ? joined : '$cur $joined';
       sendSay(layer, 'fx', next);
     }
-    if (includeRaise &&
-        o.raiseBy != null &&
-        o.raiseBy != 0 &&
-        (existingLayerCount > 0 || created.length > 1)) {
-      track(
-        m.later('raise', layer: layer, number: o.raiseBy!),
-        'raise(layer:$layer, ${o.raiseBy})',
-      );
+    if (includeRaise && hasStacking(o)) {
+      applyStacking(layer, o, newlyCreated: newlyCreated);
     }
   }
 
@@ -811,7 +899,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       if (groupId <= 0) return null;
       final label = o.sayMap['name'] ?? (o.name.isNotEmpty ? o.name : 'Group');
       created.add({'id': groupId, 'name': label, 'kind': 'group'});
-      applyInlineProps(groupId, o, includeRaise: false);
+      applyInlineProps(groupId, o, includeRaise: false, newlyCreated: true);
       if (parentId != null && parentId > 0) {
         track(
           m.later(
@@ -839,15 +927,10 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         await createLayerOrGroup(child, parentId: groupId);
       }
       // doc_raise moves the whole group + descendants together, so call it once
-      // after children are attached (calling on both parent and child fails with
-      // "it is the furthest back already").
-      if (o.raiseBy != null &&
-          o.raiseBy != 0 &&
+      // after children are attached.
+      if (hasStacking(o) &&
           (existingLayerCount > 0 || created.length > o.children.length + 1)) {
-        track(
-          m.later('raise', layer: groupId, number: o.raiseBy!),
-          'raise(group:$groupId, ${o.raiseBy})',
-        );
+        applyStacking(groupId, o, newlyCreated: true);
       }
       return groupId;
     }
@@ -864,14 +947,19 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         o.setMap.isNotEmpty ||
         o.keys.isNotEmpty ||
         o.fxFiles.isNotEmpty ||
-        o.raiseBy != null ||
+        hasStacking(o) ||
         o.children.isNotEmpty;
     final (newId, _) = await addFut;
     if (newId <= 0) return null;
     final label = o.sayMap['name'] ?? (o.name.isNotEmpty ? o.name : o.kind);
     created.add({'id': newId, 'name': label, 'kind': o.kind});
     if (hasExtra) {
-      applyInlineProps(newId, o, includeRaise: o.children.isEmpty);
+      applyInlineProps(
+        newId,
+        o,
+        includeRaise: o.children.isEmpty,
+        newlyCreated: true,
+      );
       if (parentId != null && parentId > 0) {
         track(
           m.later(
@@ -887,13 +975,9 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         await createLayerOrGroup(child, parentId: newId);
       }
       if (o.children.isNotEmpty &&
-          o.raiseBy != null &&
-          o.raiseBy != 0 &&
+          hasStacking(o) &&
           (existingLayerCount > 0 || created.length > o.children.length + 1)) {
-        track(
-          m.later('raise', layer: newId, number: o.raiseBy!),
-          'raise(layer:$newId, ${o.raiseBy})',
-        );
+        applyStacking(newId, o, newlyCreated: true);
       }
     }
     return newId;
@@ -962,12 +1046,9 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
             applyInlineProps(o.layer, o);
           }
         case 'raise':
-          if (o.layer != 0) {
+          if (o.layer != 0 && o.value != null && o.value != 0) {
             ensureGroup();
-            track(
-              m.later('raise', layer: o.layer, number: o.value ?? 0),
-              'raise(layer:${o.layer}, ${o.value})',
-            );
+            maybeRaise(o.layer, o.value!, newlyCreated: o.layer < 0);
           }
         case 'key':
           if (o.name.isNotEmpty && o.at != null && o.value != null) {

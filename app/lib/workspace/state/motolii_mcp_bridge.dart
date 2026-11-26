@@ -242,14 +242,25 @@ class MotoliiMcpBridge {
   static List<Map<String, Object?>> _toolSchemas() => const [
     {
       'name': 'get_scene',
-      'title': 'Read Live Scene',
+      'title': 'Read Live Scene + Preview PNG',
       'annotations': _readOnlyAnnotations,
       'description':
-          'Read the complete live Motolii scene: comp pixel size AND exact stage-unit frame bounds '
-          '(comp.left..right, comp.bottom..top, comp.stageWidth, comp.stageHeight, comp.safeLeft..safeTop, comp.fullFrameImageScale), '
-          'every layer (id, name, kind, shape, parent, order, transform, rect {left,right,bottom,top} in stage units, fill, text, font, fx), '
-          'bpm, marks, audio, selection, and project/shelf folder paths.',
-      'inputSchema': {'type': 'object', 'properties': {}},
+          'Read the complete live Motolii scene AND current stage preview PNG in one call (set preview=false for JSON only). '
+          'Layers are listed FRONT-TO-BACK (index 0 = top/foreground, last = bottom/background) with exact stage-unit bounds '
+          '(comp.left..right, comp.bottom..top, comp.safe*, comp.fullFrameImageScale) and per-layer rect, space, parent, order, fill, text, font, fx.',
+      'inputSchema': {
+        'type': 'object',
+        'properties': {
+          'preview': {
+            'type': 'boolean',
+            'description': 'Defaults to true: includes the live stage PNG right in the response so you can see the stage anytime in 1 call.',
+          },
+          'at': {
+            'type': 'number',
+            'description': 'Optional timestamp in seconds to seek before capturing the preview PNG.',
+          },
+        },
+      },
     },
     {
       'name': 'render_frame',
@@ -370,7 +381,20 @@ class MotoliiMcpBridge {
                 },
                 'raise': {
                   'type': 'number',
-                  'description': 'Stacking offset for group/add/update (+N forward, -N behind hero).',
+                  'description': 'Relative stacking offset (+N forward, -N behind). Prefer semantic `place`, `behind`, or `above`.',
+                },
+                'place': {
+                  'type': 'string',
+                  'enum': ['back', 'front'],
+                  'description': 'Semantic layer stacking: "back" puts the whole group/layer behind ALL existing layers (for backdrop typography behind hero); "front" brings it to the front (for foreground HUD).',
+                },
+                'behind': {
+                  'type': 'integer',
+                  'description': 'Place this group/layer immediately behind the given layer ID.',
+                },
+                'above': {
+                  'type': 'integer',
+                  'description': 'Place this group/layer immediately in front of the given layer ID.',
                 },
                 'children': {
                   'type': 'array',
@@ -586,9 +610,21 @@ class MotoliiMcpBridge {
     final m = ws.inside!;
     switch (name) {
       case 'get_scene':
+        final wantPreview = args['preview'] != false;
+        var frames =
+            <({double at, String path, String data, String mimeType})>[];
+        if (wantPreview) {
+          final atArg = args['at'] is num
+              ? (args['at'] as num).toDouble()
+              : null;
+          frames = await _serialized(
+            () => _captureFrames(ws, [atArg], 'scene'),
+          );
+        }
         final scene = jsonDecode(customPanelCtxJson(ws, const {})) as Map;
         final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
         final (workFrom, workTo) = ws.work;
+        scene['stackOrder'] = 'layers[0] is FRONT-MOST (top of timeline / foreground); last layer is BACK-MOST (bottom of timeline / behind hero).';
         scene['situation'] = {
           'playing': ws.playing,
           'workArea': workTo > workFrom ? [workFrom, workTo] : null,
@@ -619,8 +655,18 @@ class MotoliiMcpBridge {
           'shelvesFolder': shelvesFolder(),
           'hostTypes': '${shelvesFolder()}/motolii-host.d.ts',
           'uiTypes': '${shelvesFolder()}/motolii-ui.d.ts',
+          if (frames.isNotEmpty) 'previewPng': frames.first.path,
         };
-        return _text(const JsonEncoder.withIndent('  ').convert(scene));
+        return {
+          'content': [
+            {
+              'type': 'text',
+              'text': const JsonEncoder.withIndent('  ').convert(scene),
+            },
+            for (final f in frames)
+              {'type': 'image', 'data': f.data, 'mimeType': f.mimeType},
+          ],
+        };
 
       case 'render_frame':
         return _serialized(() async {
@@ -725,6 +771,8 @@ class MotoliiMcpBridge {
               'previewTimes': [
                 for (final f in frames) double.parse(f.at.toStringAsFixed(3)),
               ],
+            if (frames.isNotEmpty)
+              'previewPaths': [for (final f in frames) f.path],
             'layerCount': ws.layers.length,
             'selected': ws.many.isNotEmpty ? ws.many.toList() : [?ws.selected],
             'frame': ws.frame,

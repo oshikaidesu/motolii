@@ -10,15 +10,23 @@ description: >
 
 You are co-creating live motion graphics in **Motolii** via MCP (`apply_ops`, `get_scene`, `render_frame`, `read_layer_cards`, `reload_file`). Never output standalone HTML/CSS/PDF pages.
 
-## 1. Speed Rule: 1–2 Round-Trips Total
+## 1. Effortless Visual Loop (Fast Build + Instant Image Checks)
 
-- The user's message ALREADY contains **`stage.png`**, **full stage frame bounds**, **every layer's position & bounding box**, and **project `Fonts/` paths**.
-- **Do NOT waste turns** calling `get_scene`, `read_layer_cards`, `list_shelves`, or shell `ls` before your first edit unless you are genuinely missing information.
-- Build the entire graphic/motion addition in **ONE compact `apply_ops` call** using `op: "group"` with nested `children` and inline `say`/`set`/`keys`/`raise`.
-- **`apply_ops` automatically returns the rendered preview PNG** (`preview: true` by default) and `created` layer IDs — inspect that returned PNG directly instead of calling `render_frame` separately! Only do a 2nd polish pass if the preview shows an actual overlap or framing issue.
+- The user's message ALREADY contains **`stage.png`**, **full stage frame bounds**, **every layer's front-to-back stack order (`#1 front` → `#N back`) & bounding box**, and **project `Fonts/` paths**.
+- Build the entire graphic/motion addition in **ONE compact `apply_ops` call** using `op: "group"` with nested `children` and unified `props`.
+- **`apply_ops` automatically returns rendered preview PNG(s)** (`preview: true` by default; pass `previewAt: 0.6` or `previewTimes: [0.25, 0.6]`) AND `created` layer IDs with live `rect`s.
+- **Inspect the image freely!** If anything overlaps the hero, sits at the wrong front/back depth, or feels tight, immediately refine with `op: "update"` (which also returns a fresh PNG!) or peek anytime with `render_frame(at / times)` or `get_scene()` (which ALSO returns the live preview PNG!).
 
-## 2. Full Stage Frame & Coordinates
+## 2. Layer Stacking Order (Front vs. Back — Crucial for Depth!)
 
+- Timeline order is **TOP (`#1 front`) = foreground (in front of hero)**, **BOTTOM (`#N back`) = background (behind hero)**.
+- A `2d` group placed **behind** a `2.5d`/`3d` hero renders strictly **behind** the hero (so the hero overlaps or refracts through 3D glass over massive backdrop typography!).
+- Use semantic stacking directly on any `group`, `add`, or `update`:
+  - `"place": "back"` — moves the whole group + children behind ALL existing layers (ideal for `"Backdrop Type"`!).
+  - `"place": "front"` — places the whole group + children in front of ALL existing layers (ideal for `"Frame & HUD"`!).
+  - `"behind": <layerId>` / `"above": <layerId>` — places immediately behind or in front of a specific layer!
+
+### Full Stage Frame & Coordinates
 - Origin `(0, 0)` is the exact center; `+x` is RIGHT, `+y` is UP.
 - On 16:9 (1920×1080): full frame `x = -2.858 .. +2.858` (width `5.716`), `y = -1.608 .. +1.608` (height `3.215`); 5% safe margin `x = -2.572 .. +2.572`, `y = -1.447 .. +1.447`. Always check the exact numbers given in the prompt or `comp` from `get_scene`.
 

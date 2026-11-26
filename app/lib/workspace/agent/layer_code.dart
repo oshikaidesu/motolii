@@ -127,21 +127,22 @@ String buildMotoliiGuide({
     'Motolii folders: user own folder = $ownPath, built-in shelves = $shelvesPath '
         '(custom Vism panels: $ownPath/panels/<Name>.js; sidecar custom Inspector cards: <effect>.ui.js beside the effect).',
     if (hasMcp)
-      'Live Motolii MCP server "motolii" is connected. ACT FAST (1–2 calls total): '
-          'full frame bounds, layer boxes, fonts, and stage.png are ALREADY above — skip get_scene/get_host_reference/ls and send ONE `apply_ops` call using compact `op:"group"` (`apply_ops` returns the updated preview PNG + created IDs automatically!).',
-    '=== Motolii `apply_ops` Quick Reference (unified `props` + 0ms pre-flight validation) ===',
-    'Compact 1-shot template (wrap ornaments in 1–2 named groups; put ALL numeric & string fields in one flat `props` map — Motolii auto-routes set/say, strips `#` on hex colors, and maps align "left"|"center"|"right" -> 0|0.5|1):',
-    '  {"ops":[{"op":"group","name":"Frame HUD","props":{"space":"2d"},"raise":0,"children":['
+      'Live Motolii MCP server "motolii" is connected. EFFORTLESS VISUAL LOOP: '
+          'full frame bounds, front-to-back layer stack, fonts, and stage.png are ALREADY above — send ONE compact `apply_ops` call first (`apply_ops` returns live PNG(s) + `created` rects automatically!), visually inspect the returned PNG, and iterate with fast `op:"update"` or `render_frame`/`get_scene` (both return PNGs) whenever you want to verify or refine.',
+    '=== Motolii `apply_ops` Quick Reference (unified `props` + guardrails + front/back stacking) ===',
+    '1-shot template (ALWAYS use front/back depth hierarchy: `"place":"back"` or `"behind":<heroId>` for backdrop typography behind hero; `"place":"front"` for foreground HUD. Missing names/fonts/subtypes get safe defaults automatically):',
+    '  {"ops":[{"op":"group","name":"Backdrop Type","props":{"space":"2d"},"place":"back","children":['
+        '{"kind":"text","props":{"name":"Monumental Title","text":"THE SURFACE","fill":"111111","space":"2d","x":0,"y":-1.15,"size":0.55,"align":"center","letter_spacing":-20}}'
+        ']},{"op":"group","name":"Frame HUD","props":{"space":"2d"},"place":"front","children":['
         '{"kind":"shape","file":"rect","props":{"name":"Border","fill":"none","stroke":"111111","space":"2d","x":0,"y":0,"scale_x":5.14,"scale_y":2.89,"stroke_width":2},'
-        '"keys":[{"name":"trim","at":0,"value":0,"ease":"Bezier 0.16 1 0.3 1"},{"name":"trim","at":0.45,"value":1}]},'
-        '{"kind":"text","props":{"name":"Title","text":"HELLO","fill":"111111","space":"2d","x":0,"y":-1.2,"size":0.5,"align":"center","letter_spacing":-20}}'
-        ']}],"previewAt":0.6,"notice":"Done"}',
-    'Modify existing layer: {"op":"update","layer":2,"props":{"opacity":0.9,"y":0.1},"keys":[...]}.',
+        '"keys":[{"name":"trim","at":0,"value":0,"ease":"Bezier 0.16 1 0.3 1"},{"name":"trim","at":0.45,"value":1}]}'
+        ']}],"previewTimes":[0.25,0.6],"notice":"Done"}',
+    'Modify existing layer: {"op":"update","layer":2,"props":{"opacity":0.9,"y":0.1},"place":"back","keys":[...]}.',
     'Key props: '
         'Transform: x, y, z, scale_x, scale_y, scale_z, rotate, rotate_x, rotate_y, anchor_x, anchor_y, opacity (0..1), space ("2d"|"2.5d"|"3d"), blend | '
-        'Text: text, file (omit for default font), size (~0.10 micro / ~0.50 giant), align (0|0.5|1 or "left"|"center"|"right"), letter_spacing (thousandths of em: -20 tight, 80 wide), line_spacing (default 1.2), wrap, wrap_at, writing, split | '
-        'Shape: fill (6-hex or "none" for hollow — NEVER ""), stroke, stroke_width, wide, tall, round (0..0.5), points, inner, bloat, trim (0..1), trim_begin, trim_offset, dash, dash_gap, heads ("none"|"end"|"start"|"both"), head_shape, path (SVG d) | '
-        'Timing: start, duration. Stacking: `raise: -10` on `group` moves the whole group behind hero.',
+        'Text: text, file (omit for auto default font), size (~0.10 micro / ~0.50 giant), align (0|0.5|1 or "left"|"center"|"right"), letter_spacing (thousandths of em: -20 tight, 80 wide), line_spacing (default 1.2), wrap, wrap_at, writing, split | '
+        'Shape: fill (6-hex or "none" for hollow), stroke, stroke_width, wide, tall, round (0..0.5), points, inner, bloat, trim (0..1), trim_begin, trim_offset, dash, dash_gap, heads ("none"|"end"|"start"|"both"), head_shape, path (SVG d) | '
+        'Timing: start, duration. Stacking: `place: "back"|"front"`, `behind: <id>`, `above: <id>`, or `raise: -10`.',
     'Motolii exact engine rules (follow strictly — any refused op rolls back the whole undo group):',
     '- Coordinates: stage origin (0,0) is center, +y is UP, +x is RIGHT. `anchor_x`/`anchor_y` are -1..1 (+y UP). Use `pivot` to move a joint without shifting visible position.',
     '- `add` kinds & files: shape = rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer (NO "ellipse" — use circle + scale_x/scale_y); solid = ring|gem|cube|ball|sketch or .glb/.gltf; image = .png/.jpg/.webp/.svg; text = "" or .ttf/.otf; video/sound = media path; camera; light = sun|point|spot; environment.',
@@ -232,7 +233,7 @@ Future<List<ContentBlock>> ownedFor(
       text: [
         ...situationLines,
         if (outline.isNotEmpty) ...[
-          'Current scene layers (* = selected):',
+          'Current scene layers (TOP #1 = front-most / foreground, BOTTOM = back-most / background; * = selected):',
           ...outline,
         ] else
           'Scene is currently empty (0 layers).',

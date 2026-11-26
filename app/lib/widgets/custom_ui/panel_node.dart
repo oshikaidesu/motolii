@@ -514,6 +514,9 @@ class PanelOp {
     this.fxFiles = const [],
     this.keys = const [],
     this.raiseBy,
+    this.place = '',
+    this.behindLayer,
+    this.aboveLayer,
     this.children = const [],
   });
 
@@ -535,28 +538,104 @@ class PanelOp {
   final List<String> fxFiles;
   final List<PanelKeySpec> keys;
   final double? raiseBy;
+  final String place;
+  final int? behindLayer;
+  final int? aboveLayer;
   final List<PanelOp> children;
+
+  static const _reservedOpKeys = {
+    'op',
+    'layer',
+    'name',
+    'word',
+    'value',
+    'kind',
+    'file',
+    'shape',
+    'subtype',
+    'type',
+    'src',
+    'ease',
+    'mode',
+    'at',
+    'x',
+    'y',
+    'layers',
+    'props',
+    'set',
+    'say',
+    'fx',
+    'keys',
+    'raise',
+    'place',
+    'stack',
+    'behind',
+    'above',
+    'inFrontOf',
+    'children',
+  };
 
   static PanelOp? fromJson(Object? raw, {String defaultOp = ''}) {
     if (raw is! Map) return null;
-    final rawOp = raw['op']?.toString() ?? '';
-    final op = rawOp.isNotEmpty ? rawOp : defaultOp;
+    var op = raw['op']?.toString().trim() ?? '';
+    var kind = raw['kind']?.toString().trim() ?? '';
+    if (op == 'add' && kind == 'group') {
+      op = 'group';
+      kind = '';
+    }
+    if (op.isEmpty) {
+      if (defaultOp.isNotEmpty) {
+        op = defaultOp;
+      } else if (kind == 'group' || raw['children'] is List) {
+        op = 'group';
+        if (kind == 'group') kind = '';
+      } else if (kind.isNotEmpty ||
+          raw['file'] != null ||
+          raw['shape'] != null ||
+          raw['text'] != null) {
+        op = 'add';
+      } else if (raw['layer'] is num &&
+          (raw['props'] is Map ||
+              raw['set'] is Map ||
+              raw['say'] is Map ||
+              raw['keys'] is List ||
+              raw['raise'] is num)) {
+        op = 'update';
+      }
+    }
     if (op.isEmpty) return null;
     final rawWord = raw['word'];
     final rawVal = raw['value'];
     final setMap = <String, double>{};
     final sayMap = <String, String>{};
+    void ingestEntry(String k, Object? v) {
+      if (v is num) {
+        setMap[k] = v.toDouble();
+      } else if (v is bool) {
+        setMap[k] = v ? 1.0 : 0.0;
+      } else if (v != null) {
+        sayMap[k] = v.toString();
+      }
+    }
+
     void ingestPropMap(Object? rawMap) {
       if (rawMap is! Map) return;
       for (final e in rawMap.entries) {
+        ingestEntry(e.key.toString(), e.value);
+      }
+    }
+
+    // For compact ops (add/group/update), also absorb top-level layer properties
+    // (e.g. `{"kind":"text","text":"HI","x":0,"y":1,"fill":"#111"}`) so agents
+    // never fail just because they forgot to nest properties inside `props`.
+    final isCompact = op == 'add' || op == 'group' || op == 'update';
+    if (isCompact) {
+      for (final e in raw.entries) {
         final k = e.key.toString();
-        final v = e.value;
-        if (v is num) {
-          setMap[k] = v.toDouble();
-        } else if (v is bool) {
-          setMap[k] = v ? 1.0 : 0.0;
-        } else if (v != null) {
-          sayMap[k] = v.toString();
+        if (k == 'x' || k == 'y') {
+          ingestEntry(k, e.value);
+        } else if (!_reservedOpKeys.contains(k)) {
+          ingestEntry(k, e.value);
         }
       }
     }
@@ -567,6 +646,21 @@ class PanelOp {
       for (final e in (raw['say'] as Map).entries) {
         if (e.value != null) sayMap[e.key.toString()] = e.value.toString();
       }
+    }
+    var file =
+        (raw['file'] ??
+                raw['subtype'] ??
+                raw['src'] ??
+                (op == 'add' ? raw['shape'] ?? raw['type'] : null))
+            ?.toString() ??
+        '';
+    if (file.isEmpty && kind == 'text' && raw['font'] is String) {
+      file = raw['font'] as String;
+      sayMap.remove('font');
+    }
+    // If `props.file` / `say.file` was set on `add`, mirror it to `file` when `file` is empty.
+    if (op == 'add' && file.isEmpty && (sayMap['file']?.isNotEmpty ?? false)) {
+      file = sayMap['file']!;
     }
     final fxFiles = <String>[];
     final rawFx = raw['fx'];
@@ -594,8 +688,8 @@ class PanelOp {
       word: rawWord != null
           ? rawWord.toString()
           : (rawVal is String ? rawVal : ''),
-      kind: raw['kind']?.toString() ?? '',
-      file: raw['file']?.toString() ?? '',
+      kind: kind,
+      file: file,
       ease: raw['ease']?.toString() ?? '',
       mode: raw['mode']?.toString() ?? '',
       value: rawVal is num ? rawVal.toDouble() : null,
@@ -612,6 +706,12 @@ class PanelOp {
       fxFiles: fxFiles,
       keys: keys,
       raiseBy: raw['raise'] is num ? (raw['raise'] as num).toDouble() : null,
+      place:
+          (raw['place'] ?? raw['stack'])?.toString().trim().toLowerCase() ?? '',
+      behindLayer: raw['behind'] is num ? (raw['behind'] as num).toInt() : null,
+      aboveLayer: (raw['above'] ?? raw['inFrontOf']) is num
+          ? ((raw['above'] ?? raw['inFrontOf']) as num).toInt()
+          : null,
       children: children,
     );
   }

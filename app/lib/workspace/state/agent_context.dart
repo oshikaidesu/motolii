@@ -39,14 +39,20 @@ List<String> sceneOutlineLines(WorkspaceController ws, {int maxLayers = 40}) {
   final pt = m.point;
   final comp = WorkspaceController.comp;
   final lines = <String>[];
-  for (final l in ws.layers.take(maxLayers)) {
+  final shown = ws.layers.take(maxLayers).toList();
+  for (var idx = 0; idx < shown.length; idx++) {
+    final l = shown[idx];
     final parent = m.parentOf(l.id);
     final rawKind = m.word(l.id, 'kind');
     final kind = rawKind.isNotEmpty ? rawKind : l.kind.name;
     final shape = (kind == 'shape' || kind == 'solid')
         ? m.word(l.id, 'shape')
         : '';
+    final space = m.word(l.id, 'space');
     final kindTag = shape.isNotEmpty ? '$kind:$shape' : kind;
+    final stackTag = idx == 0
+        ? '#1 front'
+        : (idx == shown.length - 1 ? '#${idx + 1} back' : '#${idx + 1}');
     final x = _shortNum(m.value(l.id, 'x', at) ?? 0);
     final y = _shortNum(m.value(l.id, 'y', at) ?? 0);
     final z = m.value(l.id, 'z', at) ?? 0;
@@ -79,9 +85,10 @@ List<String> sceneOutlineLines(WorkspaceController ws, {int maxLayers = 40}) {
     }
     final bits = <String>[
       if (sel.contains(l.id)) '*',
+      stackTag,
       '[${l.id}]',
       '"${l.name}"',
-      '($kindTag)',
+      space.isNotEmpty ? '($kindTag, $space)' : '($kindTag)',
       if (parent > 0) 'parent=$parent',
       z == 0 ? 'pos=($x,$y)' : 'pos=($x,$y,${_shortNum(z)})',
       if (boxInfo.isNotEmpty) boxInfo,

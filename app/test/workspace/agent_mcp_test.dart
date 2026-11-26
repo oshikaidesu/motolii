@@ -488,7 +488,7 @@ struct Params {
     final badParsed = parsePanelOpsJson(
       jsonEncode({
         'ops': [
-          {'op': 'add', 'kind': 'shape', 'file': 'ellipse'},
+          {'op': 'add', 'kind': 'shape', 'file': 'banana'},
           {
             'op': 'add',
             'kind': 'shape',
@@ -508,16 +508,104 @@ struct Params {
               {'name': 'align', 'at': 0, 'value': 0.5},
             ],
           },
+          {'op': 'add', 'kind': 'image', 'file': '/does/not/exist.svg'},
         ],
       }),
     );
-    final badRes = validateAndNormalizeOps(badParsed.ops);
-    expect(badRes.errors.any((e) => e.contains('circle')), isTrue);
+    final badRes = validateAndNormalizeOps(
+      badParsed.ops,
+      fileExists: (_) => false,
+    );
+    expect(badRes.errors.any((e) => e.contains('unknown shape')), isTrue);
     expect(badRes.errors.any((e) => e.contains('stroke_width')), isTrue);
     expect(badRes.errors.any((e) => e.contains('[0.0..0.5]')), isTrue);
     expect(badRes.errors.any((e) => e.contains('2.5d, 2d, 3d')), isTrue);
     expect(badRes.errors.any((e) => e.contains('not keyframeable')), isTrue);
+    expect(badRes.errors.any((e) => e.contains('file not found')), isTrue);
     expect(badRes.warnings.any((w) => w.contains('fill:"none"')), isTrue);
     expect(motoliiPropsReferenceByKind(), contains('letter_spacing'));
+  });
+
+  test('guardrails auto-fill default names, default fonts, missing subtypes, top-level props, colors, opacity, and semantic stacking', () {
+    final parsed = parsePanelOpsJson(
+      jsonEncode({
+        'ops': [
+          {
+            // Missing op and name -> inferred group + "Group 1"
+            'place': 'back',
+            'children': [
+              {
+                // Missing file (font) & name, top-level props, 3-digit hex, % opacity
+                'kind': 'text',
+                'text': 'THE SURFACE',
+                'x': 0,
+                'y': -1.1,
+                'fill': '#111',
+                'opacity': 85,
+              },
+              {
+                // Missing file on shape -> defaults to "rect" + name "Rect"; fill:"" + stroke -> fill:"none"
+                'kind': 'shape',
+                'fill': '',
+                'stroke': 'white',
+                'stroke_width': 2,
+              },
+              {
+                // ellipse -> auto-normalized to circle
+                'kind': 'shape',
+                'shape': 'ellipse',
+                'scale_x': 2.0,
+                'scale_y': 1.0,
+              },
+              {
+                // shape with path but no file -> auto-set file:"path"
+                'kind': 'shape',
+                'props': {'path': 'M 0 0 L 1 1'},
+              },
+              {'kind': 'solid'},
+              {'kind': 'light'},
+            ],
+          },
+        ],
+      }),
+    );
+    expect(parsed.error, isNull);
+    final res = validateAndNormalizeOps(
+      parsed.ops,
+      resolveFont: (req) =>
+          '/System/Library/Fonts/Supplemental/Arial Unicode.ttf',
+    );
+    expect(res.errors, isEmpty);
+    final grp = res.ops.single;
+    expect(grp.op, 'group');
+    expect(grp.name, 'Group 1');
+    expect(grp.sayMap['name'], 'Group 1');
+    expect(grp.place, 'back');
+
+    final txt = grp.children[0];
+    expect(txt.file, '/System/Library/Fonts/Supplemental/Arial Unicode.ttf');
+    expect(txt.name, 'THE SURFACE');
+    expect(txt.sayMap['fill'], '111111');
+    expect(txt.setMap['opacity'], 0.85);
+    expect(txt.setMap['y'], -1.1);
+
+    final rect = grp.children[1];
+    expect(rect.file, 'rect');
+    expect(rect.name, 'Rect');
+    expect(rect.sayMap['fill'], 'none');
+    expect(rect.sayMap['stroke'], 'ffffff');
+
+    final ell = grp.children[2];
+    expect(ell.file, 'circle');
+    expect(ell.name, 'Circle');
+
+    final pth = grp.children[3];
+    expect(pth.file, 'path');
+    expect(pth.name, 'Path');
+
+    expect(grp.children[4].file, 'cube');
+    expect(grp.children[4].name, 'Cube');
+    expect(grp.children[5].file, 'sun');
+    expect(grp.children[5].name, 'Sun Light');
   });
 }

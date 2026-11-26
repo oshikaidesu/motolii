@@ -1489,23 +1489,130 @@ String canonicalPropName(String raw, {String? layerKind}) {
   return _propAliases[snake] ?? raw;
 }
 
-/// Normalizes a color property word: strips leading `#`, maps `transparent` on
-/// `fill` to `"none"`.
+const _namedCssColors = <String, String>{
+  'white': 'ffffff',
+  'black': '000000',
+  'red': 'ff0000',
+  'green': '00ff00',
+  'blue': '0000ff',
+  'yellow': 'ffff00',
+  'cyan': '00ffff',
+  'magenta': 'ff00ff',
+  'gray': '808080',
+  'grey': '808080',
+  'orange': 'ff8800',
+};
+
+const _flagNumericProps = {
+  'keyed',
+  'clip',
+  'visible',
+  'solo',
+  'lock',
+  'shadows',
+  'clip_invert',
+};
+
+/// Normalizes a color property word: strips `#`, expands 3-digit CSS hex (`#fff` -> `ffffff`),
+/// resolves common CSS color names (`white`, `black`, ...), and maps `transparent` on `fill` to `"none"`.
 String normalizePropWord(String canonicalName, String rawWord) {
-  var word = rawWord;
-  if (canonicalName == 'fill' && word.trim().toLowerCase() == 'transparent') {
+  final trimmed = rawWord.trim();
+  final lower = trimmed.toLowerCase();
+  if (canonicalName == 'fill' && lower == 'transparent') {
     return 'none';
   }
   final isColor =
       _colorWordProps.contains(canonicalName) ||
       canonicalName.endsWith(':stroke');
-  if (isColor && word.contains('#')) {
-    word = word.replaceAllMapped(
-      RegExp(r'#([0-9a-fA-F]{6})\b'),
-      (m) => m.group(1)!,
-    );
+  if (!isColor) return rawWord;
+  if (_namedCssColors[lower] case final named?) return named;
+  final tokens = trimmed.split(RegExp(r'\s+'));
+  final out = <String>[];
+  for (final tok in tokens) {
+    if (tok.isEmpty) continue;
+    final tLower = tok.toLowerCase();
+    if (_namedCssColors[tLower] case final n?) {
+      out.add(n);
+      continue;
+    }
+    final hex3 = RegExp(r'^#?([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$')
+        .firstMatch(tok);
+    if (hex3 != null) {
+      out.add('${hex3[1]}${hex3[1]}${hex3[2]}${hex3[2]}${hex3[3]}${hex3[3]}');
+      continue;
+    }
+    final hex6 = RegExp(r'^#([0-9a-fA-F]{6})(@.*)?$').firstMatch(tok);
+    if (hex6 != null) {
+      out.add('${hex6[1]}${hex6[2] ?? ''}');
+      continue;
+    }
+    out.add(tok);
   }
-  return word;
+  return out.isEmpty ? rawWord : out.join(' ');
+}
+
+String _inferKindFromFile(String file) {
+  final f = file.trim();
+  if (f.isEmpty) return '';
+  if (motoliiValidShapes.contains(f) || f == 'ellipse' || f == 'oval') {
+    return 'shape';
+  }
+  if (motoliiValidSolids.contains(f)) return 'solid';
+  if (motoliiValidLights.contains(f)) return 'light';
+  final lower = f.toLowerCase();
+  if (RegExp(r'\.(ttf|otf|ttc|woff2)$').hasMatch(lower)) return 'text';
+  if (RegExp(r'\.(svg|png|jpg|jpeg|webp|gif|json|lot|mid|js)$')
+      .hasMatch(lower)) {
+    return 'image';
+  }
+  if (RegExp(r'\.(glb|gltf|ply)$').hasMatch(lower)) return 'solid';
+  if (RegExp(r'\.(mp4|mov|m4v|webm|mkv)$').hasMatch(lower)) return 'video';
+  if (RegExp(r'\.(mp3|wav|m4a|aac|flac|ogg|opus)$').hasMatch(lower)) {
+    return 'sound';
+  }
+  if (RegExp(r'\.hdr$').hasMatch(lower)) return 'environment';
+  return '';
+}
+
+String _capitalize(String s) =>
+    s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
+String _defaultLayerName(
+  String op,
+  String kind,
+  String file,
+  Map<String, String> sayMap,
+  int Function() nextGroupNum,
+) {
+  if (op == 'group') return 'Group ${nextGroupNum()}';
+  if (kind == 'text') {
+    final body = (sayMap['text'] ?? '').trim().split('\n').first.trim();
+    if (body.isNotEmpty) {
+      return body.length <= 24 ? body : '${body.substring(0, 24)}…';
+    }
+    return 'Text';
+  }
+  if (kind == 'shape') {
+    return file.isNotEmpty ? _capitalize(file) : 'Rect';
+  }
+  if (kind == 'solid') {
+    if (file.contains('/') || file.contains('.')) {
+      final base = file.split(RegExp(r'[/\\]')).last;
+      return base.replaceAll(RegExp(r'\.[^.]+$'), '');
+    }
+    return file.isNotEmpty ? _capitalize(file) : 'Cube';
+  }
+  if (kind == 'light') {
+    return file.isNotEmpty ? '${_capitalize(file)} Light' : 'Sun Light';
+  }
+  if (kind == 'camera') return 'Camera';
+  if (kind == 'environment') return 'Environment';
+  if (file.isNotEmpty) {
+    final base = file.split(RegExp(r'[/\\]')).last;
+    final stem = base.replaceAll(RegExp(r'\.[^.]+$'), '');
+    if (stem.isNotEmpty) return stem;
+  }
+  return kind.isNotEmpty ? _capitalize(kind) : 'Layer';
 }
 
 double? parseAlignWord(String raw) => switch (raw.trim().toLowerCase()) {
@@ -1524,14 +1631,18 @@ typedef OpsValidationResult = ({
 });
 
 /// Validates and normalizes an entire `apply_ops` batch in <1ms before touching
-/// the C++ engine, returning all actionable errors with closest-match hints.
+/// the C++ engine, auto-filling safe defaults (default font, default shape/solid/light
+/// subtype, default layer name, CSS colors/aliases) and returning actionable errors.
 OpsValidationResult validateAndNormalizeOps(
   List<PanelOp> ops, {
   Map<int, String> existingLayerKinds = const {},
+  String Function(String? requested)? resolveFont,
+  bool Function(String path)? fileExists,
 }) {
   final errors = <String>[];
   final normalized = <String>{};
   final warnings = <String>{};
+  var unnamedGroups = 0;
 
   String? kindForLayer(int layer, String? fallback) {
     if (layer == 0) return 'stage';
@@ -1586,7 +1697,16 @@ OpsValidationResult validateAndNormalizeOps(
 
     if (spec.isWord) {
       final rawStr = rawValue?.toString() ?? '';
-      final word = normalizePropWord(prop, rawStr);
+      var word = normalizePropWord(prop, rawStr);
+      // Guardrail: setting `file` on a text layer to empty/family/missing path
+      // would roll back in C++ (`there is no such file`). Resolve it to a real font!
+      if (prop == 'file' && layerKind == 'text' && resolveFont != null) {
+        final resolved = resolveFont(word);
+        if (resolved != word) {
+          normalized.add('text.file:"$word"->"${resolved.split('/').last}"');
+          word = resolved;
+        }
+      }
       if (word != rawStr) normalized.add('$prop:"$rawStr"->"$word"');
       if (spec.enumWords != null &&
           word.isNotEmpty &&
@@ -1620,6 +1740,24 @@ OpsValidationResult validateAndNormalizeOps(
         );
         return;
       }
+      if (_flagNumericProps.contains(prop)) {
+        final coerced = numVal > 0.5 ? 1.0 : 0.0;
+        if (coerced != numVal) {
+          normalized.add('$prop:$numVal->$coerced');
+          numVal = coerced;
+        }
+      }
+      if (prop == 'opacity' || prop == 'copy_opacity_end') {
+        if (numVal > 1.0 && numVal <= 100.0) {
+          final frac = double.parse((numVal / 100.0).toStringAsFixed(4));
+          normalized.add('$prop:$numVal->$frac');
+          numVal = frac;
+        } else if (numVal < 0 && numVal > -1e-3) {
+          numVal = 0.0;
+        } else if (numVal > 1 && numVal < 1 + 1e-3) {
+          numVal = 1.0;
+        }
+      }
       if ((spec.low != null && numVal < spec.low!) ||
           (spec.high != null && numVal > spec.high!)) {
         errors.add(
@@ -1633,10 +1771,14 @@ OpsValidationResult validateAndNormalizeOps(
   }
 
   PanelOp normalizeOp(PanelOp o, String path, {String? lastAddedKind}) {
-    if (!motoliiValidOps.contains(o.op)) {
-      final hint = _closestMatch(o.op, motoliiValidOps);
+    var nextOp = o.op;
+    var nextKind = o.kind.trim();
+    var nextFile = o.file.trim();
+
+    if (!motoliiValidOps.contains(nextOp)) {
+      final hint = _closestMatch(nextOp, motoliiValidOps);
       errors.add(
-        '$path: unknown op "${o.op}".'
+        '$path: unknown op "$nextOp".'
         '${hint != null ? ' Did you mean "$hint"?' : ''} '
         'Valid ops: group, add, update, set, say, raise, key, fx, remove, ...',
       );
@@ -1644,59 +1786,116 @@ OpsValidationResult validateAndNormalizeOps(
     }
 
     String? opLayerKind;
-    if (o.op == 'group') {
+    if (nextOp == 'group') {
       opLayerKind = 'shape';
-    } else if (o.op == 'add') {
-      final kind = o.kind.trim();
-      if (kind.isEmpty && o.file.isEmpty) {
+    } else if (nextOp == 'add') {
+      if (nextKind.isEmpty && nextFile.isNotEmpty) {
+        nextKind = _inferKindFromFile(nextFile);
+        if (nextKind.isNotEmpty) normalized.add('inferred kind "$nextKind"');
+      }
+      if (nextKind.isEmpty && o.sayMap.containsKey('text')) {
+        nextKind = 'text';
+        normalized.add('inferred kind "text"');
+      }
+      if (nextKind.isEmpty && o.sayMap.containsKey('path')) {
+        nextKind = 'shape';
+        nextFile = 'path';
+        normalized.add('inferred kind "shape" file "path"');
+      }
+      if (nextKind.isEmpty) {
         errors.add(
           '$path: `add` requires "kind" (e.g. shape, text, image, solid).',
         );
         return o;
       }
-      if (kind.isNotEmpty && !motoliiValidKinds.contains(kind)) {
-        final hint = _closestMatch(kind, motoliiValidKinds);
+      if (!motoliiValidKinds.contains(nextKind)) {
+        final hint = _closestMatch(nextKind, motoliiValidKinds);
         errors.add(
-          '$path: unknown layer kind "$kind".'
+          '$path: unknown layer kind "$nextKind".'
           '${hint != null ? ' Did you mean "$hint"?' : ''} '
           'Valid kinds: ${(motoliiValidKinds.toList()..sort()).join(", ")}.',
         );
         return o;
       }
-      opLayerKind = kind == 'sound' ? 'video' : (kind.isEmpty ? null : kind);
-      if (kind == 'shape') {
-        final file = o.file.trim();
-        if (file == 'ellipse' || file == 'oval') {
-          errors.add(
-            '$path: shape "$file" does not exist — use file:"circle" with scale_x and scale_y instead.',
-          );
-          return o;
+      opLayerKind = nextKind == 'sound' ? 'video' : nextKind;
+
+      // Guardrails: auto-fill safe defaults whenever subtype/font `file` is omitted!
+      if (nextKind == 'text') {
+        if (resolveFont != null) {
+          final resolved = resolveFont(nextFile);
+          if (resolved != nextFile) {
+            normalized.add(
+              nextFile.isEmpty
+                  ? 'text default font -> ${resolved.split('/').last}'
+                  : 'text font "$nextFile" -> ${resolved.split('/').last}',
+            );
+            nextFile = resolved;
+          }
         }
-        if (file.isNotEmpty && !motoliiValidShapes.contains(file)) {
-          final hint = _closestMatch(file, motoliiValidShapes);
+      } else if (nextKind == 'shape') {
+        if (nextFile.isEmpty) {
+          nextFile = o.sayMap.containsKey('path') ? 'path' : 'rect';
+          normalized.add('shape default file -> "$nextFile"');
+        } else if (nextFile == 'ellipse' || nextFile == 'oval') {
+          normalized.add('shape "$nextFile" -> "circle"');
+          nextFile = 'circle';
+        } else if (!motoliiValidShapes.contains(nextFile)) {
+          final hint = _closestMatch(nextFile, motoliiValidShapes);
           errors.add(
-            '$path: unknown shape "$file".'
+            '$path: unknown shape "$nextFile".'
             '${hint != null ? ' Did you mean "$hint"?' : ''} '
             'Valid shapes: ${(motoliiValidShapes.toList()..sort()).join(", ")}.',
           );
           return o;
         }
-      } else if (kind == 'light' &&
-          o.file.trim().isNotEmpty &&
-          !motoliiValidLights.contains(o.file.trim())) {
-        errors.add(
-          '$path: unknown light "${o.file}". Valid lights: sun, point, spot.',
-        );
-        return o;
-      } else if (kind == 'solid' &&
-          o.file.trim().isNotEmpty &&
-          !o.file.contains('/') &&
-          !o.file.contains('.') &&
-          !motoliiValidSolids.contains(o.file.trim())) {
-        errors.add(
-          '$path: unknown solid "${o.file}". Valid built-ins: cube, ball, ring, gem, sketch (or a .glb/.gltf path).',
-        );
-        return o;
+      } else if (nextKind == 'solid') {
+        if (nextFile.isEmpty) {
+          nextFile = 'cube';
+          normalized.add('solid default file -> "cube"');
+        } else if (!nextFile.contains('/') &&
+            !nextFile.contains('.') &&
+            !motoliiValidSolids.contains(nextFile)) {
+          final hint = _closestMatch(nextFile, motoliiValidSolids);
+          errors.add(
+            '$path: unknown solid "$nextFile".'
+            '${hint != null ? ' Did you mean "$hint"?' : ''} '
+            'Valid built-ins: cube, ball, ring, gem, sketch (or a .glb/.gltf path).',
+          );
+          return o;
+        } else if ((nextFile.contains('/') || nextFile.contains('.')) &&
+            fileExists != null &&
+            !fileExists(nextFile)) {
+          errors.add('$path: 3D file not found on disk: "$nextFile".');
+          return o;
+        }
+      } else if (nextKind == 'light') {
+        if (nextFile.isEmpty) {
+          nextFile = 'sun';
+          normalized.add('light default file -> "sun"');
+        } else if (!motoliiValidLights.contains(nextFile)) {
+          errors.add(
+            '$path: unknown light "$nextFile". Valid lights: sun, point, spot.',
+          );
+          return o;
+        }
+      } else if (nextKind == 'environment') {
+        if (nextFile.isEmpty) nextFile = 'small_studio';
+      } else if ((nextKind == 'image' ||
+              nextKind == 'video' ||
+              nextKind == 'sound') &&
+          fileExists != null) {
+        if (nextFile.isEmpty) {
+          errors.add(
+            '$path: kind "$nextKind" requires an existing "file" path on disk.',
+          );
+          return o;
+        }
+        if (!fileExists(nextFile)) {
+          errors.add(
+            '$path: file not found on disk: "$nextFile" (write the file first or use native shape/text layers).',
+          );
+          return o;
+        }
       }
     } else {
       opLayerKind = kindForLayer(o.layer, lastAddedKind);
@@ -1726,13 +1925,39 @@ OpsValidationResult validateAndNormalizeOps(
       );
     }
 
-    // Helpful non-fatal warning when someone creates a stroked shape with `fill: ""`.
+    // Guardrail: `fill: ""` on a stroked shape draws default beige; auto-switch to `"none"`.
     if (opLayerKind == 'shape' &&
         nextSay['fill'] == '' &&
         nextSay.containsKey('stroke')) {
+      nextSay['fill'] = 'none';
+      normalized.add('fill:""->"none"');
       warnings.add(
-        '$path: fill:"" renders default beige — use fill:"none" for hollow outline-only shapes.',
+        '$path: auto-converted fill:"" to fill:"none" for hollow stroked shape.',
       );
+    }
+
+    if (nextOp == 'add' && nextKind == 'text' && nextSay['file'] == nextFile) {
+      nextSay.remove('file');
+    }
+
+    // Guardrail: ALWAYS assign a clean default layer/object name when omitted!
+    var nextName = o.name.trim();
+    if (nextOp == 'group' || nextOp == 'add') {
+      final explicitName = (nextSay['name'] ?? '').trim();
+      if (explicitName.isNotEmpty) {
+        nextName = explicitName;
+      } else if (nextName.isEmpty) {
+        nextName = _defaultLayerName(
+          nextOp,
+          nextKind,
+          nextFile,
+          nextSay,
+          () => ++unnamedGroups,
+        );
+        nextSay['name'] = nextName;
+      } else {
+        nextSay['name'] = nextName;
+      }
     }
 
     // Normalize inline `keys`.
@@ -1741,6 +1966,7 @@ OpsValidationResult validateAndNormalizeOps(
       final k = o.keys[i];
       final prop = canonicalPropName(k.name, layerKind: opLayerKind);
       if (prop != k.name) normalized.add('${k.name}->$prop');
+      var keyVal = k.value;
       if (!isDynamicEngineProp(prop)) {
         final spec = motoliiPropSpecs[prop];
         if (spec == null) {
@@ -1769,25 +1995,29 @@ OpsValidationResult validateAndNormalizeOps(
           );
           continue;
         }
-        if ((spec.low != null && k.value < spec.low!) ||
-            (spec.high != null && k.value > spec.high!)) {
+        if ((prop == 'opacity' || prop == 'copy_opacity_end') &&
+            keyVal > 1.0 &&
+            keyVal <= 100.0) {
+          keyVal = double.parse((keyVal / 100.0).toStringAsFixed(4));
+          normalized.add('$prop:${k.value}->$keyVal');
+        }
+        if ((spec.low != null && keyVal < spec.low!) ||
+            (spec.high != null && keyVal > spec.high!)) {
           errors.add(
-            '$path.keys[$i]: value ${k.value} for "$prop" is out of range [${spec.low}..${spec.high}].',
+            '$path.keys[$i]: value $keyVal for "$prop" is out of range [${spec.low}..${spec.high}].',
           );
           continue;
         }
       }
       nextKeys.add(
-        PanelKeySpec(name: prop, at: k.at, value: k.value, ease: k.ease),
+        PanelKeySpec(name: prop, at: k.at, value: keyVal, ease: k.ease),
       );
     }
 
     // Normalize flat `set` / `say` / `key` ops.
-    var nextOp = o.op;
-    var nextName = o.name;
     var nextWord = o.word;
     var nextValue = o.value;
-    if ((o.op == 'set' || o.op == 'say') && o.name.isNotEmpty) {
+    if ((nextOp == 'set' || nextOp == 'say') && o.name.isNotEmpty) {
       final flatSet = <String, double>{};
       final flatSay = <String, String>{};
       final rawVal = o.value ?? o.word;
@@ -1810,7 +2040,7 @@ OpsValidationResult validateAndNormalizeOps(
         nextWord = flatSay.values.first;
         nextValue = null;
       }
-    } else if (o.op == 'key' && o.name.isNotEmpty) {
+    } else if (nextOp == 'key' && o.name.isNotEmpty) {
       final prop = canonicalPropName(o.name, layerKind: opLayerKind);
       if (prop != o.name) normalized.add('${o.name}->$prop');
       nextName = prop;
@@ -1846,8 +2076,8 @@ OpsValidationResult validateAndNormalizeOps(
       layer: o.layer,
       name: nextName,
       word: nextWord,
-      kind: o.kind,
-      file: o.file,
+      kind: nextKind,
+      file: nextFile,
       ease: o.ease,
       mode: o.mode,
       value: nextValue,
@@ -1860,6 +2090,9 @@ OpsValidationResult validateAndNormalizeOps(
       fxFiles: o.fxFiles,
       keys: nextKeys,
       raiseBy: o.raiseBy,
+      place: o.place,
+      behindLayer: o.behindLayer,
+      aboveLayer: o.aboveLayer,
       children: nextChildren,
     );
   }
@@ -1926,10 +2159,13 @@ int _levenshtein(String a, String b) {
 /// Session-level MCP `initialize.instructions` (loaded once by compliant MCP clients).
 const motoliiMcpInstructions = '''
 Motolii live motion-graphics MCP server.
-- FAST WORKFLOW (1–2 calls): The user prompt already includes stage.png, exact stage-unit bounds (comp.left..right, comp.bottom..top, safe*), every layer's rect, and project Fonts/. Skip redundant get_scene/ls calls and send ONE `apply_ops` call! `apply_ops` validates pre-flight in 0ms, executes atomically in 1 undo step, and returns `created` (with live `rect`s) + rendered preview PNG(s).
-- GROUPING & UNIFIED `props`: Wrap multi-element graphics in 1–2 named `op:"group"` layers with nested `children`. Put ALL numeric & string properties in ONE flat `props: {...}` map (no need to split `set` vs `say` — Motolii auto-routes types, strips `#` on hex colors, maps `align: "left"|"center"|"right"` to `0|0.5|1`, and normalizes aliases like `tracking`->`letter_spacing`, `leading`->`line_spacing`, `fontSize`->`size`). Use `op:"update"` with `layer: <id>` and `props`/`keys` to modify existing layers.
-- ANIMATE NATIVELY: Prefer native `shape` (`rect|circle|line|path|arrow|polygon|star|ring|arc|squircle|cog|spiral|chamfer` — NO `ellipse`, use `circle` + `scale_x`/`scale_y`) with `fill:"none"`, `stroke`, `stroke_width`, and `trim` (`0->1`) keyframes (`Bezier 0.16 1 0.3 1`), plus `heads:"end"` for built-in arrows. Pass `previewAt: 0.6` or `previewTimes: [0.2, 0.6]` on `apply_ops` to inspect animations after entrance settles.
-- UNITS & TRAPS: Origin `(0,0)` center, `+x` right, `+y` up. `fill:"none"` = hollow (`""` draws default beige!). `letter_spacing` is thousandths of an em (`-20` tight, `80` wide); `round` is `0..0.5` (fraction of shorter side); `raise: -10` on a `group` puts the whole group behind the hero.
+- EFFORTLESS VISUAL LOOP: Every `apply_ops` returns rendered preview PNG(s) + `created` layer IDs with live `rect`s automatically! `get_scene()` ALSO returns the live preview PNG alongside scene JSON, and `render_frame(at / times)` lets you peek at any timestamp anytime. Build fast in 1 compact `apply_ops`, inspect the returned PNG, and fire a quick `op:"update"` whenever you spot overlap, depth order, or framing to polish.
+- LAYER STACKING (FRONT vs BACK — CRITICAL!): Layers are listed TOP (#1 front-most / foreground) to BOTTOM (back-most / behind hero). Always design with depth hierarchy:
+  - Put monumental backdrop typography / background graphics in a `2d` group with `"place": "back"` (or `"behind": <heroLayerId>`) so it sits STRICTLY BEHIND the hero!
+  - Put foreground HUD frames, corner ticks, and micro-labels in a `2d` group with `"place": "front"` (or default top) so it sits cleanly IN FRONT of the hero!
+- GROUPING, UNIFIED `props`, & GUARDRAILS: Wrap multi-element graphics in 1–2 named `op:"group"` layers with nested `children`. Put ALL numeric & string fields in one flat `props` map (or top-level on the item). Built-in guardrails auto-fill default layer names, default fonts (never fails when font is omitted or family-named), default shape/solid/light subtypes, CSS hex/named colors, `align:"center"`->`0.5`, percentage opacity, and aliases (`tracking`->`letter_spacing`, `leading`->`line_spacing`, `fontSize`->`size`). Use `op:"update"` with `layer: <id>` to refine existing layers.
+- ANIMATE NATIVELY: Prefer native `shape` (`rect|circle|line|path|arrow|polygon|star|ring|arc|squircle|cog|spiral|chamfer`) with `fill:"none"`, `stroke`, `stroke_width`, and `trim` (`0->1`) keyframes (`Bezier 0.16 1 0.3 1`), plus `heads:"end"` for built-in arrows. Pass `previewAt: 0.6` or `previewTimes: [0.2, 0.6]` on `apply_ops` to verify motion in 1 call.
+- UNITS: Origin `(0,0)` center, `+x` right, `+y` up. `fill:"none"` = hollow. `letter_spacing` is thousandths of an em (`-20` tight display, `80` wide metadata); `round` is `0..0.5`.
 ''';
 
 /// Generates a compact property catalog grouped by layer kind for `get_host_reference(topic:"props")`.

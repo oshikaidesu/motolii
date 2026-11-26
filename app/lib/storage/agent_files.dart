@@ -4,6 +4,106 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:motolii/storage/host_platform.dart' show hostIsWindows;
+
+/// True when [path] points to an existing regular file on disk.
+bool fileExistsOnDisk(String path) {
+  if (path.isEmpty) return false;
+  try {
+    return File(path).existsSync();
+  } catch (_) {
+    return false;
+  }
+}
+
+List<String>? _cachedSystemFonts;
+
+List<String> _listSystemFonts() {
+  if (_cachedSystemFonts case final cached?) return cached;
+  final dirs = hostIsWindows
+      ? ['C:/Windows/Fonts']
+      : [
+          '/System/Library/Fonts',
+          '/System/Library/Fonts/Supplemental',
+          '/Library/Fonts',
+          if (Platform.environment['HOME'] case final home?
+              when home.isNotEmpty)
+            '$home/Library/Fonts',
+        ];
+  const exts = ['.ttf', '.otf', '.ttc'];
+  final out = <String>[];
+  for (final d in dirs) {
+    final dir = Directory(d);
+    if (!dir.existsSync()) continue;
+    try {
+      for (final e in dir.listSync()) {
+        if (e is! File) continue;
+        final lower = e.path.toLowerCase();
+        if (exts.any(lower.endsWith)) out.add(e.path);
+      }
+    } catch (_) {}
+  }
+  out.sort();
+  return _cachedSystemFonts = out;
+}
+
+/// Resolves a font request (empty, family name like "Helvetica", or path) to a
+/// guaranteed-existing font file on disk so text layers never fail with
+/// `"there is no such file"`.
+String resolveAgentFontFile(
+  String? requested, {
+  String? documentFolder,
+  String? preferredFont,
+}) {
+  final raw = (requested ?? '').trim();
+  if (raw.isNotEmpty && fileExistsOnDisk(raw)) return raw;
+
+  final projectFonts = listProjectFonts(documentFolder);
+  if (raw.isNotEmpty) {
+    final needle = raw
+        .toLowerCase()
+        .replaceAll(RegExp(r'\.(ttf|otf|ttc|woff2)$'), '')
+        .replaceAll(RegExp(r'[\s_-]+'), '');
+    if (needle.isNotEmpty) {
+      String? matchIn(List<String> pool) {
+        for (final f in pool) {
+          final base = f
+              .split(RegExp(r'[/\\]'))
+              .last
+              .toLowerCase()
+              .replaceAll(RegExp(r'\.(ttf|otf|ttc|woff2)$'), '')
+              .replaceAll(RegExp(r'[\s_-]+'), '');
+          if (base == needle || base.contains(needle)) return f;
+        }
+        return null;
+      }
+
+      if (matchIn(projectFonts) case final hit?) return hit;
+      if (matchIn(_listSystemFonts()) case final hit?) return hit;
+    }
+  }
+
+  if (preferredFont != null &&
+      preferredFont.isNotEmpty &&
+      fileExistsOnDisk(preferredFont)) {
+    return preferredFont;
+  }
+  if (projectFonts.isNotEmpty) return projectFonts.first;
+
+  final defaults = hostIsWindows
+      ? const ['C:/Windows/Fonts/arial.ttf', 'C:/Windows/Fonts/segoeui.ttf']
+      : const [
+          '/System/Library/Fonts/Supplemental/Arial Unicode.ttf',
+          '/System/Library/Fonts/Helvetica.ttc',
+          '/System/Library/Fonts/SFNS.ttf',
+        ];
+  for (final d in defaults) {
+    if (fileExistsOnDisk(d)) return d;
+  }
+  final sys = _listSystemFonts();
+  return sys.isNotEmpty ? sys.first : defaults.first;
+}
+
 /// Reads [path] as UTF-8 text, optionally sliced to 1-based [line] and [limit] lines
 /// as required by ACP `fs/read_text_file`.
 String readAgentTextFile(String path, {int? line, int? limit}) {
