@@ -35,7 +35,7 @@ Prefer **animated native Motolii `shape` + `text` layers inside a `group`** over
 |---|---|
 | Frames, hairlines, dividers | `shape` (`rect` / `line`) with `fill: "none"`, `stroke`, `stroke_width` + **`trim` (`0 → 1`)** keyframe animation (`Bezier 0.16 1 0.3 1`) so borders draw themselves cleanly! |
 | Corner brackets, arrows (`↗`, `↙`), crosshairs (`+`) | `shape` (`path` with SVG path `d` in `say.path`, or `arrow`/`line`) with `fill: "none"`, `stroke`, `stroke_width` + `trim` draw-on or `scale_x`/`scale_y` pop. |
-| Titles, inverted black-bar tags, perimeter micro-labels | Native `text` (using project `Fonts/` first) + optional `shape` (`rect`) backing bar; animate with staggered `opacity` / `y` / `x` keyframes, `.css` text animation, or `split: "letters"`. |
+| Titles, inverted black-bar tags, perimeter micro-labels | Native `text` (use a font path from `Project fonts:` if listed, otherwise omit `file` — NEVER search disk with Find/Glob!) + optional `shape` (`rect`) backing bar; animate with staggered `opacity` / `y` / `x` keyframes, `.css` text animation, or `split: "letters"`. |
 | Repeating decorative rows / ticks / staggered clusters | Put children inside one `group` (`null`) and stagger their `keys` by `0.04–0.08s` (or attach a group `each(i, n, t, k, at)` expression). |
 | Live generative HUD (ticking numbers, reactive wave) | One `.js` p5.js sketch via `add(kind:"image", file:"...js")` — moves every frame! |
 | Static `.svg` (`add(kind:"image")`) | Use only for intricate non-animated vector illustrations/barcodes; remember 16:9 full-frame SVG needs `scale_x = comp.fullFrameImageScale`, `scale_y = comp.fullFrameImageScale` (`≈ 3.215`). |
@@ -62,8 +62,8 @@ Prefer **animated native Motolii `shape` + `text` layers inside a `group`** over
         },
         {
           "kind": "text",
-          "say": {"name": "Index 01", "text": "01/04 · INDEX", "fill": "111111", "space": "2d", "align": "left"},
-          "set": {"x": -2.42, "y": 1.38, "size": 0.11},
+          "say": {"name": "Index 01", "text": "01/04 · INDEX", "fill": "111111", "space": "2d"},
+          "set": {"x": -2.42, "y": 1.38, "size": 0.11, "align": 0},
           "keys": [
             {"name": "opacity", "at": 0.12, "value": 0.0, "ease": "Bezier 0.16 1 0.3 1"},
             {"name": "opacity", "at": 0.32, "value": 1.0}
@@ -79,8 +79,8 @@ Prefer **animated native Motolii `shape` + `text` layers inside a `group`** over
       "children": [
         {
           "kind": "text",
-          "say": {"name": "Monumental Title", "text": "THE SURFACE", "fill": "111111", "space": "2d", "align": "center"},
-          "set": {"x": 0, "y": -1.18, "size": 0.55},
+          "say": {"name": "Monumental Title", "text": "THE SURFACE", "fill": "111111", "space": "2d"},
+          "set": {"x": 0, "y": -1.18, "size": 0.55, "align": 0.5},
           "keys": [
             {"name": "y", "at": 0.0, "value": -1.65, "ease": "Bezier 0.16 1 0.3 1"},
             {"name": "y", "at": 0.55, "value": -1.18}

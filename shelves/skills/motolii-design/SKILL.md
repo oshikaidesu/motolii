@@ -26,7 +26,7 @@ When the user has placed a central hero (3D solid, glass object, shape, photo), 
 
 - **Commit to a tight 2–3 color palette:** Match the existing backdrop and hero (e.g., Light Swiss Print: off-white `#f4f4f0` + carbon ink `#111111` + one sharp accent; Dark Telemetry: charcoal `#0e0f12` + off-white `#eaeaea` + one accent).
 - **Ban default AI clichés:** No unrequested blurry pink/cyan neon glow on white text, no random soft gradients, no tiny low-contrast text colliding with the hero's busy mid-tones.
-- **Extreme typographic scale contrast:** Monumental tight-tracked display type paired with tiny wide-tracked uppercase metadata. Use at most 2 font families and **prefer fonts already in the project's `Fonts/` folder**.
+- **Extreme typographic scale contrast:** Monumental tight-tracked display type paired with tiny wide-tracked uppercase metadata. Use at most 2 font families; if `Project fonts:` are listed in the prompt use those directly, otherwise omit `file` (never search disk with Find/Glob).
 - **Sharp geometry & breathing room:** Prefer crisp 90° corners, clean negative space, and deliberate alignment across the entire frame.
 
 ## 3. Motion & Timing Discipline

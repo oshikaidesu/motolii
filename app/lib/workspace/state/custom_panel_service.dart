@@ -636,11 +636,42 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
   }
   var grouped = false;
   int? lastTicket;
+  final tracked = <(int, String)>[];
   final created = <Map<String, Object?>>[];
+  final existingLayerCount = ws.layers.length;
+
+  int track(int ticket, String label) {
+    lastTicket = ticket;
+    tracked.add((ticket, label));
+    return ticket;
+  }
 
   Future<(int, String)> awaitTicket(int ticket) => m
       .answered(ticket)
       .timeout(const Duration(seconds: 5), onTimeout: () => (1, ''));
+
+  void sendSay(int layer, String name, String rawWord) {
+    if (name == 'align') {
+      final numAlign = switch (rawWord.trim().toLowerCase()) {
+        'left' || 'start' => 0.0,
+        'center' || 'middle' => 0.5,
+        'right' || 'end' => 1.0,
+        final s => double.tryParse(s),
+      };
+      if (numAlign != null) {
+        track(
+          m.later('set', layer: layer, name: 'align', number: numAlign),
+          'set(layer:$layer, align=$numAlign)',
+        );
+        return;
+      }
+    }
+    final word = normalizePanelColorWord(name, rawWord);
+    track(
+      m.later('say', layer: layer, name: name, word: word),
+      'say(layer:$layer, $name="$word")',
+    );
+  }
 
   void ensureGroup() {
     if (!grouped) {
@@ -655,39 +686,56 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     final t = m.later('together', number: 0);
     lastTicket = t;
     final (code, why) = await awaitTicket(t);
-    return (code != 0, why);
+    if (code != 0) return (true, why);
+    for (final (tk, label) in tracked) {
+      final (c, err) = await awaitTicket(tk);
+      if (c == 0) {
+        final detail = err.trim().isNotEmpty ? err.trim() : why.trim();
+        return (
+          false,
+          detail.isNotEmpty ? '$label: $detail' : '$label refused by engine',
+        );
+      }
+    }
+    return (false, why);
   }
 
-  void applyInlineProps(int layer, PanelOp o, {double? inheritedRaise}) {
+  void applyInlineProps(int layer, PanelOp o, {bool includeRaise = true}) {
     if (o.name.isNotEmpty && !o.sayMap.containsKey('name')) {
-      lastTicket = m.later('say', layer: layer, name: 'name', word: o.name);
+      sendSay(layer, 'name', o.name);
     }
     for (final e in o.sayMap.entries) {
-      lastTicket = m.later(
-        'say',
-        layer: layer,
-        name: e.key,
-        word: normalizePanelColorWord(e.key, e.value),
-      );
+      sendSay(layer, e.key, e.value);
     }
     for (final e in o.setMap.entries) {
-      lastTicket = m.later('set', layer: layer, name: e.key, number: e.value);
+      track(
+        m.later('set', layer: layer, name: e.key, number: e.value),
+        'set(layer:$layer, ${e.key}=${e.value})',
+      );
     }
     for (final k in o.keys) {
-      lastTicket = m.later(
-        'key',
-        layer: layer,
-        name: k.name,
-        word: '${k.at}',
-        number: k.value,
-      );
-      if (k.ease.isNotEmpty) {
-        lastTicket = m.later(
-          'easing',
+      track(
+        m.later(
+          'key',
           layer: layer,
           name: k.name,
-          number: k.at,
-          word: k.ease,
+          word: '${k.at}',
+          number: k.value,
+        ),
+        'key(layer:$layer, ${k.name}@${k.at}=${k.value})',
+      );
+    }
+    for (final k in o.keys) {
+      if (k.ease.isNotEmpty) {
+        track(
+          m.later(
+            'easing',
+            layer: layer,
+            name: k.name,
+            number: k.at,
+            word: k.ease,
+          ),
+          'easing(layer:$layer, ${k.name}@${k.at}="${k.ease}")',
         );
       }
     }
@@ -695,59 +743,76 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       final cur = layer > 0 ? m.word(layer, 'fx') : '';
       final joined = o.fxFiles.join(' ');
       final next = cur.isEmpty ? joined : '$cur $joined';
-      lastTicket = m.later('say', layer: layer, name: 'fx', word: next);
+      sendSay(layer, 'fx', next);
     }
-    final raise = o.raiseBy ?? inheritedRaise;
-    if (raise != null && raise != 0) {
-      lastTicket = m.later('raise', layer: layer, number: raise);
+    if (includeRaise &&
+        o.raiseBy != null &&
+        o.raiseBy != 0 &&
+        (existingLayerCount > 0 || created.length > 1)) {
+      track(
+        m.later('raise', layer: layer, number: o.raiseBy!),
+        'raise(layer:$layer, ${o.raiseBy})',
+      );
     }
   }
 
-  Future<int?> createLayerOrGroup(
-    PanelOp o, {
-    int? parentId,
-    double? inheritedRaise,
-  }) async {
+  Future<int?> createLayerOrGroup(PanelOp o, {int? parentId}) async {
     ensureGroup();
     if (o.op == 'group') {
-      final gt = m.later('add', name: 'shape', word: 'null');
-      lastTicket = gt;
+      final gt = track(
+        m.later('add', name: 'shape', word: 'null'),
+        'add(group "${o.name}")',
+      );
       final (groupId, _) = await awaitTicket(gt);
       if (groupId <= 0) return null;
       final label = o.sayMap['name'] ?? (o.name.isNotEmpty ? o.name : 'Group');
       created.add({'id': groupId, 'name': label, 'kind': 'group'});
-      applyInlineProps(groupId, o, inheritedRaise: inheritedRaise);
+      applyInlineProps(groupId, o, includeRaise: false);
       if (parentId != null && parentId > 0) {
-        lastTicket = m.later(
-          'set',
-          layer: groupId,
-          name: 'parent',
-          number: parentId.toDouble(),
+        track(
+          m.later(
+            'set',
+            layer: groupId,
+            name: 'parent',
+            number: parentId.toDouble(),
+          ),
+          'set(layer:$groupId, parent=$parentId)',
         );
       }
-      final childRaise = o.raiseBy ?? inheritedRaise;
       for (final existingId in o.layers) {
         if (existingId <= 0) continue;
-        lastTicket = m.later(
-          'set',
-          layer: existingId,
-          name: 'parent',
-          number: groupId.toDouble(),
+        track(
+          m.later(
+            'set',
+            layer: existingId,
+            name: 'parent',
+            number: groupId.toDouble(),
+          ),
+          'set(layer:$existingId, parent=$groupId)',
         );
       }
       for (final child in o.children) {
-        await createLayerOrGroup(
-          child,
-          parentId: groupId,
-          inheritedRaise: childRaise,
+        await createLayerOrGroup(child, parentId: groupId);
+      }
+      // doc_raise moves the whole group + descendants together, so call it once
+      // after children are attached (calling on both parent and child fails with
+      // "it is the furthest back already").
+      if (o.raiseBy != null &&
+          o.raiseBy != 0 &&
+          (existingLayerCount > 0 || created.length > o.children.length + 1)) {
+        track(
+          m.later('raise', layer: groupId, number: o.raiseBy!),
+          'raise(group:$groupId, ${o.raiseBy})',
         );
       }
       return groupId;
     }
 
     if (o.kind.isEmpty && o.file.isEmpty) return null;
-    final t = m.later('add', name: o.kind, word: o.file);
-    lastTicket = t;
+    final t = track(
+      m.later('add', name: o.kind, word: o.file),
+      'add(${o.kind}:${o.file})',
+    );
     final hasExtra =
         parentId != null ||
         o.name.isNotEmpty ||
@@ -756,28 +821,34 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         o.keys.isNotEmpty ||
         o.fxFiles.isNotEmpty ||
         o.raiseBy != null ||
-        inheritedRaise != null ||
         o.children.isNotEmpty;
     final (newId, _) = await awaitTicket(t);
     if (newId <= 0) return null;
     final label = o.sayMap['name'] ?? (o.name.isNotEmpty ? o.name : o.kind);
     created.add({'id': newId, 'name': label, 'kind': o.kind});
     if (hasExtra) {
-      applyInlineProps(newId, o, inheritedRaise: inheritedRaise);
+      applyInlineProps(newId, o, includeRaise: o.children.isEmpty);
       if (parentId != null && parentId > 0) {
-        lastTicket = m.later(
-          'set',
-          layer: newId,
-          name: 'parent',
-          number: parentId.toDouble(),
+        track(
+          m.later(
+            'set',
+            layer: newId,
+            name: 'parent',
+            number: parentId.toDouble(),
+          ),
+          'set(layer:$newId, parent=$parentId)',
         );
       }
-      final childRaise = o.raiseBy ?? inheritedRaise;
       for (final child in o.children) {
-        await createLayerOrGroup(
-          child,
-          parentId: newId,
-          inheritedRaise: childRaise,
+        await createLayerOrGroup(child, parentId: newId);
+      }
+      if (o.children.isNotEmpty &&
+          o.raiseBy != null &&
+          o.raiseBy != 0 &&
+          (existingLayerCount > 0 || created.length > o.children.length + 1)) {
+        track(
+          m.later('raise', layer: newId, number: o.raiseBy!),
+          'raise(layer:$newId, ${o.raiseBy})',
         );
       }
     }
@@ -817,19 +888,17 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
           if (o.name.isNotEmpty && (o.value != null || o.word.isNotEmpty)) {
             ensureGroup();
             if (o.value == null && o.word.isNotEmpty) {
-              lastTicket = m.later(
-                'say',
-                layer: o.layer,
-                name: o.name,
-                word: normalizePanelColorWord(o.name, o.word),
-              );
+              sendSay(o.layer, o.name, o.word);
             } else {
-              lastTicket = m.later(
-                'set',
-                layer: o.layer,
-                name: o.name,
-                number: o.value ?? 0,
-                word: normalizePanelColorWord(o.name, o.word),
+              track(
+                m.later(
+                  'set',
+                  layer: o.layer,
+                  name: o.name,
+                  number: o.value ?? 0,
+                  word: normalizePanelColorWord(o.name, o.word),
+                ),
+                'set(layer:${o.layer}, ${o.name}=${o.value})',
               );
             }
           } else if (o.setMap.isNotEmpty || o.sayMap.isNotEmpty) {
@@ -839,12 +908,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         case 'say':
           if (o.name.isNotEmpty) {
             ensureGroup();
-            lastTicket = m.later(
-              'say',
-              layer: o.layer,
-              name: o.name,
-              word: normalizePanelColorWord(o.name, o.word),
-            );
+            sendSay(o.layer, o.name, o.word);
           } else if (o.sayMap.isNotEmpty) {
             ensureGroup();
             applyInlineProps(o.layer, o);
@@ -852,7 +916,10 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         case 'raise':
           if (o.layer != 0) {
             ensureGroup();
-            lastTicket = m.later('raise', layer: o.layer, number: o.value ?? 0);
+            track(
+              m.later('raise', layer: o.layer, number: o.value ?? 0),
+              'raise(layer:${o.layer}, ${o.value})',
+            );
           }
         case 'key':
           if (o.name.isNotEmpty && o.at != null && o.value != null) {

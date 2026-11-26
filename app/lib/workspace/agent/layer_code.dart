@@ -226,7 +226,9 @@ Future<List<ContentBlock>> ownedFor(
           'Open project: ${ws.document} (folder: ${ws.documentFolder ?? ''}).',
         if (listProjectFonts(ws.documentFolder) case final fonts
             when fonts.isNotEmpty)
-          'Project fonts (use directly via say file): ${fonts.join(', ')}.',
+          'Project fonts (use directly via say file): ${fonts.join(', ')}.'
+        else
+          'Project fonts: none (omit `file` on text layers to use default font; do NOT search disk with Find/Glob).',
         if (snap.sceneJson != null) 'Full scene JSON: ${snap.sceneJson}.',
         if (snap.stagePng != null) 'Current stage preview: ${snap.stagePng}.',
         buildMotoliiGuide(

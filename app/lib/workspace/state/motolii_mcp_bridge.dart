@@ -158,7 +158,7 @@ class MotoliiMcpBridge {
                 },
                 'word': {
                   'type': 'string',
-                  'description': 'String value for say (text, fill hex without #, fill="none", stroke, space="2d"|"2.5d", align, file/font path, name).',
+                  'description': 'String value for say (text, fill hex without #, fill="none", stroke, space="2d"|"2.5d", file/font path, name). Text align is numeric in set (0=left, 0.5=center, 1=right).',
                 },
                 'kind': {
                   'type': 'string',
@@ -702,13 +702,13 @@ Use `layer: 0` for Stage settings, `layer: -1` for the most recently added layer
    - Camera / Light / Env: `kind: "camera" | "light" (sun|point|spot) | "environment"`
 2. **Numeric properties (`set`)**: `{"op":"set","layer":-1,"name":"x","value":-2.2}`
    - Transform: `x`, `y`, `z`, `scale_x`, `scale_y`, `scale_z`, `rotate`, `rotate_x`, `rotate_y`, `anchor_x`, `anchor_y`, `opacity` (0..1)
-   - Text: `size` (stage-relative font scale), `letter_spacing`, `line_spacing`, `wrap_at`
+   - Text: `size` (stage-relative font scale), `align` (`0` = left, `0.5` = center, `1` = right), `letter_spacing`, `line_spacing`, `wrap_at`
    - Shape: `wide` (width/height ratio; NO `tall`), `stroke_width`, `round`, `points`, `inner`, `bloat`, `trim`, `trim_begin`, `trim_offset`
    - Timing: `start`, `duration`
 3. **String/word properties (`say`)**: `{"op":"say","layer":-1,"name":"text","word":"HELLO"}`
    - Common: `name` (layer label), `space` (`"2d"` for strict overlay / `"2.5d"` default), `blend`, `parent`
    - Colors (6-hex WITHOUT `#`): `fill` (`"111111"`, or `"none"` for hollow outline-only frame!), `stroke` (`"111111"`)
-   - Text: `text`, `file` (font file path or family), `align` (`"left"|"center"|"right"`), `writing` (`"horizontal"|"vertical"`), `split` (`"letters"|"words"`)
+   - Text: `text`, `file` (font file path or family), `writing` (`"horizontal"|"vertical"`), `split` (`"letters"|"words"`)
    - Stage (`layer: 0`): `behind` (`"colour"|"image"|"hdr"`), `background` (`"f4f4f0"` or multi-hex gradient), `background_gradient` (`"linear"|"radial"`), `background_angle`
 4. **Stack order (`raise`)**: `{"op":"raise","layer":-1,"value":-10}`
    - Positive `value` brings the layer forward (higher in timeline); negative `value` sends it backward (behind the hero!).
