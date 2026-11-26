@@ -1,0 +1,400 @@
+// Regression tests for Inspector lifecycle, routing, multi-field clamping,
+// and naked_ui / canonical primitive delegations.
+import 'dart:convert';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:motolii/inspector/card_actions.dart';
+import 'package:motolii/inspector/card_declaration.dart';
+import 'package:motolii/inspector/controls/inspector_number_field.dart';
+import 'package:motolii/inspector/controls/link_line.dart' show LinkTo;
+import 'package:motolii/inspector/controls/parameter_grid.dart'
+    show parseColorTokens, parseFillColors;
+import 'package:motolii/inspector/controls/parameter_tile.dart';
+import 'package:motolii/inspector/custom_card_body.dart';
+import 'package:motolii/inspector/empty_state.dart';
+import 'package:motolii/inspector/inspector_scope.dart';
+import 'package:motolii/inspector/inspector_state.dart';
+import 'package:motolii/inspector/inspector_values.dart';
+import 'package:motolii/inspector/paths/paths_picker.dart';
+import 'package:motolii/inspector/rows/row_info.dart';
+import 'package:motolii/inspector/text/text_body.dart';
+import 'package:motolii/widgets/custom_ui/panel_renderer.dart'
+    show PanelTreeView;
+import 'package:motolii/widgets/number_field.dart' show NumberField;
+import 'package:motolii/widgets/text_gestures.dart'
+    show textToType, wordsPicked;
+
+Color _tone() => const Color(0xFF000000);
+
+Widget _surface(Widget child) => MediaQuery(
+  data: const MediaQueryData(size: Size(400, 800)),
+  child: Directionality(
+    textDirection: TextDirection.ltr,
+    child: DefaultTextStyle(
+      style: const TextStyle(),
+      child: Overlay(
+        initialEntries: [
+          OverlayEntry(
+            builder: (_) => Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(width: 320, child: child),
+            ),
+          ),
+        ],
+      ),
+    ),
+  ),
+);
+
+void main() {
+  group('CustomCardBody gesture closing', () {
+    testWidgets(
+      'live: false ends active gesture even when numWrites is empty or action errors',
+      (tester) async {
+        const wgsl = '''
+struct Fx {
+  amount: f32, // @range(0, 10) @default(4)
+}
+''';
+        final card = CardDeclaration('Fx', wgsl, toneOf: _tone);
+        final doc = InspectorValues(Kind.shape, cards: [card]);
+        addTearDown(doc.dispose);
+        var returnError = false;
+        final CardCustomUi ui = (
+          uiFile: '',
+          render: (_) => jsonEncode({
+            'root': {
+              'type': 'slider',
+              'id': 'amount',
+              'label': 'Amount',
+              'value': 4,
+              'min': 0,
+              'max': 10,
+            },
+          }),
+          action: (actionJson, _) {
+            final req = jsonDecode(actionJson) as Map<String, Object?>;
+            if (req['live'] == true) {
+              return jsonEncode({
+                'set': {'amount': 7.0},
+              });
+            }
+            if (returnError) return jsonEncode({'error': 'release error'});
+            return jsonEncode({
+              'state': {'drag': null},
+            });
+          },
+          liveSignal: null,
+          contextExtra: null,
+          applyOps: null,
+        );
+        final eval = evaluateCardCustomUi(doc, card, ui);
+        await tester.pumpWidget(
+          _surface(
+            InspectorScope(
+              doc: doc,
+              tick: 0,
+              child: CustomCardBody(
+                doc: doc,
+                card: card,
+                ui: ui,
+                result: eval.result,
+                ctxJson: eval.ctxJson,
+                names: eval.names,
+              ),
+            ),
+          ),
+        );
+
+        final view = tester.widget<PanelTreeView>(find.byType(PanelTreeView));
+        view.onAction('amount', 7.0, live: true);
+        expect(doc.inGesture, isTrue);
+        expect(doc.get('v_amount'), 7.0);
+
+        view.onAction('amount', 7.0, live: false);
+        expect(doc.inGesture, isFalse);
+
+        // Error on release also closes an active gesture.
+        returnError = true;
+        view.onAction('amount', 8.0, live: true);
+        expect(doc.inGesture, isTrue);
+        view.onAction('amount', 8.0, live: false);
+        await tester.pump();
+        expect(doc.inGesture, isFalse);
+      },
+    );
+  });
+
+  group('TextBody scoped routing, lifecycle and textToType', () {
+    const textWgsl = '''
+struct Text {
+  text: vec3<f32>, // @unit(words)
+  text_styles: vec3<f32>, // @unit(words)
+  file: vec3<f32>, // @unit(file)
+  fill: vec3<f32>, // @unit(colours)
+  size: f32, // @range(1, 200) @default(32)
+  letter_spacing: f32, // @range(-100, 100) @default(0)
+  line_spacing: f32, // @range(0.5, 3) @default(1.2)
+  italic: f32, // @range(-30, 30) @default(0)
+  align: u32, // @enum(Left, Center, Right) @default(1)
+  writing: u32, // @enum(Horizontal, Vertical) @default(0)
+  wrap: u32, // @enum(None, Char, Word, Smart, Clip, Col) @default(0)
+  wrap_at: f32, // @range(1, 40) @default(12)
+}
+''';
+
+    testWidgets(
+      'forwards route and route.at from _RangeValues to parent doc and safely retires ranges',
+      (tester) async {
+        final card = CardDeclaration('Text', textWgsl, toneOf: _tone);
+        final doc = InspectorValues(Kind.text, cards: [card]);
+        doc.strings['v_text'] = 'Hello World';
+        doc.strings['v_fill'] = '#FFFFFF';
+        addTearDown(() {
+          wordsPicked.value = null;
+          doc.dispose();
+        });
+
+        wordsPicked.value = (text: 'Hello World', start: 0, end: 5);
+        await tester.pumpWidget(
+          _surface(
+            InspectorScope(
+              doc: doc,
+              tick: 0,
+              child: SingleChildScrollView(child: TextBody(card)),
+            ),
+          ),
+        );
+
+        await tester.tap(find.byKey(const ValueKey('link:fonts:v_file')));
+        await tester.pump();
+        expect(doc.strings['route'], LinkTo.fonts.route);
+        expect(doc.strings['route.at'], 'v_file');
+
+        doc.strings.remove('route');
+        doc.strings.remove('route.at');
+        await tester.tap(find.byKey(const ValueKey('link:colors:v_fill')));
+        await tester.pump();
+        expect(doc.strings['route'], LinkTo.colors.route);
+        expect(doc.strings['route.at'], 'v_fill');
+
+        // Switching ranges retires the old _RangeValues post-frame without use-after-dispose.
+        wordsPicked.value = (text: 'Hello World', start: 6, end: 11);
+        await tester.pump();
+        await tester.pump();
+        wordsPicked.value = null;
+        await tester.pump();
+        await tester.pump();
+      },
+    );
+
+    testWidgets('TextNotebook consumes textToType on build', (tester) async {
+      final card = CardDeclaration('Text', textWgsl, toneOf: _tone);
+      final doc = InspectorValues(Kind.text, cards: [card]);
+      doc.strings['v_text'] = 'Title';
+      textToType = true;
+      addTearDown(() {
+        textToType = false;
+        wordsPicked.value = null;
+        doc.dispose();
+      });
+
+      await tester.pumpWidget(
+        _surface(
+          InspectorScope(
+            doc: doc,
+            tick: 0,
+            child: SingleChildScrollView(child: TextBody(card)),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(textToType, isFalse);
+    });
+  });
+
+  group('InspectorNumberField didUpdateWidget & multi-field clamping', () {
+    const wgsl = '''
+struct Params {
+  a: f32, // @default(10)
+  b: f32, // @default(20)
+  opacity: f32, // @range(0, 100) @default(50)
+}
+''';
+
+    testWidgets(
+      're-subscribes watchers when widget.id changes without remounting',
+      (tester) async {
+        final card = CardDeclaration('Params', wgsl, toneOf: _tone);
+        final doc = InspectorValues(Kind.shape, cards: [card]);
+        addTearDown(doc.dispose);
+        final paramA = card.params[0];
+        final paramB = card.params[1];
+
+        Widget buildField(String id, int index) => _surface(
+          InspectorScope(
+            doc: doc,
+            tick: 0,
+            child: RowInfo(
+              keys: KeyframeState.off,
+              child: InspectorNumberField(
+                index == 0 ? paramA : paramB,
+                id: id,
+                caption: index == 0 ? 'A' : 'B',
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(buildField('v_a', 0));
+        expect(find.textContaining('10'), findsOneWidget);
+
+        await tester.pumpWidget(buildField('v_b', 1));
+        expect(find.textContaining('20'), findsOneWidget);
+
+        // showAt only notifies the watcher for v_b, not the whole InspectorValues.
+        doc.showAt({'v_b': 77}, {'v_b': KeyframeState.at});
+        await tester.pump();
+        expect(find.textContaining('77'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'clamps multi-field FieldSelection edits through each parameter typed() bounds',
+      (tester) async {
+        final card = CardDeclaration('Params', wgsl, toneOf: _tone);
+        final doc = InspectorValues(Kind.shape, cards: [card]);
+        addTearDown(doc.dispose);
+        doc.fields.pick('v_a');
+        doc.fields.pick('v_opacity', add: true);
+
+        await tester.pumpWidget(
+          _surface(
+            InspectorScope(
+              doc: doc,
+              tick: 0,
+              child: RowInfo(
+                keys: KeyframeState.off,
+                child: InspectorNumberField(
+                  card.params[0],
+                  id: 'v_a',
+                  caption: 'A',
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final nf = tester.widget<NumberField>(find.byType(NumberField));
+        nf.onType!(250);
+        expect(doc.get('v_a'), 250);
+        expect(doc.get('v_opacity'), 100);
+
+        // Delta drag down by -500 clamps v_opacity at 0.
+        nf.onChange!(-250);
+        expect(doc.get('v_a'), -250);
+        expect(doc.get('v_opacity'), 0);
+      },
+    );
+  });
+
+  group('Inspector naked_ui & helper delegations', () {
+    testWidgets('ParameterLook.toggle delegates to Forms.worn.onOff', (
+      tester,
+    ) async {
+      const wgsl = '''
+struct Flags {
+  invert: u32, // @toggle @default(0)
+}
+''';
+      final card = CardDeclaration('Flags', wgsl, toneOf: _tone);
+      final doc = InspectorValues(Kind.shape, cards: [card]);
+      addTearDown(doc.dispose);
+
+      await tester.pumpWidget(
+        _surface(
+          InspectorScope(
+            doc: doc,
+            tick: 0,
+            child: ParameterTile(card.params.single),
+          ),
+        ),
+      );
+      expect(doc.get('v_invert'), 0);
+      await tester.tap(find.byKey(const ValueKey('toggle:v_invert')));
+      await tester.pump();
+      expect(doc.get('v_invert'), 1);
+    });
+
+    testWidgets('EmptyState Stage settings uses NakedDisclosure', (
+      tester,
+    ) async {
+      const wgsl = '''
+struct Stage {
+  rate: f32, // @default(60)
+}
+''';
+      final card = CardDeclaration('Stage', wgsl, toneOf: _tone);
+      final doc = InspectorValues(Kind.none, cards: [card]);
+      addTearDown(doc.dispose);
+
+      await tester.pumpWidget(
+        _surface(
+          ListenableBuilder(
+            listenable: doc,
+            builder: (_, _) => InspectorScope(
+              doc: doc,
+              tick: doc.flags['stage.open'] == true ? 1 : 0,
+              child: const SingleChildScrollView(child: EmptyState()),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Stage'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('stage-settings')));
+      await tester.pump();
+      expect(doc.flags['stage.open'], isTrue);
+      expect(find.text('Stage'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('stage-settings')));
+      await tester.pump();
+      expect(doc.flags['stage.open'], isFalse);
+      expect(find.text('Stage'), findsNothing);
+    });
+
+    testWidgets('PathsPicker opens NakedPopover and picks an operator', (
+      tester,
+    ) async {
+      String? picked;
+      await tester.pumpWidget(
+        _surface(PathsPicker(isSub: (_) => false, onAdd: (id) => picked = id)),
+      );
+      expect(find.byKey(const ValueKey('paths-pick:round')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('paths-add-operator')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('paths-pick:round')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('paths-pick:round')));
+      await tester.pump();
+      expect(picked, 'round');
+      expect(find.byKey(const ValueKey('paths-pick:round')), findsNothing);
+    });
+
+    test('parseColorTokens and parseFillColors normalize tokens cleanly', () {
+      expect(parseColorTokens('#59C3E8@0.0 d64b7a@1.0 invalid'), [
+        '#59C3E8',
+        '#d64b7a',
+      ]);
+      expect(parseFillColors('59C3E8 #D64B7A'), const [
+        Color(0xFF59C3E8),
+        Color(0xFFD64B7A),
+      ]);
+      expect(parseColorTokens(null), isEmpty);
+      expect(parseFillColors('   '), isEmpty);
+    });
+  });
+}

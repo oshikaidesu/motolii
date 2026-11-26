@@ -1,6 +1,7 @@
 // A card of the inspector: a heading and its rows.
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 
 import 'package:motolii/inspector/inspector_badges.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
@@ -59,36 +60,34 @@ class Section extends StatelessWidget {
     final badgeTone = customAccent ?? tone;
     final useMono = surf?.mono ?? false;
 
-    final head = Pressable(
-      onTap: toggle,
-      builder: (_, h) => SizedBox(
-        height: InspectorSkin.titleH,
-        child: Row(
-          children: [
-            // The mark is centred in its box and the gap after it equals the card's inset, so it has equal space on both sides.
-            DisclosureTriangle(open: open, hot: h),
-            SizedBox(width: InspectorSkin.inset),
-            layerBadge(badgeTone),
-            SizedBox(width: Shape.s(6)),
-            Expanded(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyles.title(customFg ?? (h ? Grey.g100 : Grey.g95))
-                    .copyWith(
-                      fontSize: TextStyles.px(surf?.fontSize ?? 12),
-                      letterSpacing: surf?.letterSpacing ?? 0,
-                      fontWeight: FontWeight.w700,
-                      fontFamily: useMono ? 'Menlo' : null,
-                    ),
-              ),
+    Widget headRow(bool h) => SizedBox(
+      height: InspectorSkin.titleH,
+      child: Row(
+        children: [
+          // The mark is centred in its box and the gap after it equals the card's inset, so it has equal space on both sides.
+          DisclosureTriangle(open: open, hot: h),
+          SizedBox(width: InspectorSkin.inset),
+          layerBadge(badgeTone),
+          SizedBox(width: Shape.s(6)),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyles.title(customFg ?? (h ? Grey.g100 : Grey.g95))
+                  .copyWith(
+                    fontSize: TextStyles.px(surf?.fontSize ?? 12),
+                    letterSpacing: surf?.letterSpacing ?? 0,
+                    fontWeight: FontWeight.w700,
+                    fontFamily: useMono ? TextStyles.mono : null,
+                  ),
             ),
-            ?trailing,
-          ],
-        ),
+          ),
+          ?trailing,
+        ],
       ),
     );
+    final head = Pressable(onTap: toggle, builder: (_, h) => headRow(h));
     final body = open ? children : const <Widget>[];
     final pad =
         surf?.resolvePadding() ??
@@ -98,30 +97,28 @@ class Section extends StatelessWidget {
         );
     final content = Padding(
       padding: pad,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          head,
-          AnimatedCrossFade(
-            firstChild: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(height: InspectorSkin.titleGap),
-                ...children,
-              ],
-            ),
-            secondChild: const SizedBox.shrink(),
-            crossFadeState: open
-                ? CrossFadeState.showFirst
-                : CrossFadeState.showSecond,
-            duration: Motion.dur,
-            firstCurve: Motion.ease,
-            secondCurve: Motion.ease,
-            sizeCurve: Motion.ease,
+      child: NakedDisclosure(
+        expanded: open,
+        onExpandedChanged: (_) => toggle(),
+        enableFeedback: false,
+        semanticLabel: title,
+        animationStyle: AnimationStyle(
+          curve: Motion.ease,
+          duration: Motion.dur,
+          reverseDuration: Motion.dur,
+        ),
+        builder: (_, st, _) => headRow(st.isHovered || st.isFocused),
+        panel: SizedBox(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(height: InspectorSkin.titleGap),
+              ...children,
+            ],
           ),
-        ],
+        ),
       ),
     );
     if (surf != null) {

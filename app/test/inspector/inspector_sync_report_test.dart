@@ -298,6 +298,21 @@ void main() {
       expect(doc.flags['ghost'], isFalse);
     });
 
+    test('a rejected .open switch rolls back to true when the owner never gave a value for it', () {
+      final (doc, _, owner) = syncStarted();
+      owner.takesFlags = false;
+      doc.flag('v.First.open', false);
+      expect(owner.take(), [
+        '{',
+        [
+          'flags',
+          {'v.First.open': false},
+        ],
+        '}',
+      ]);
+      expect(doc.flags['v.First.open'], isTrue);
+    });
+
     test(
       'an owner that hears of no switches is told none, and they stay as set',
       () {

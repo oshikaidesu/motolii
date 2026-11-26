@@ -242,10 +242,7 @@ class _AnchorBoxState extends State<AnchorBox> {
                   if (_turning) return setState(() => _turning = false);
                   final q = d == null ? null : g.pick(e.localPosition);
                   if (q == null) return;
-                  doc
-                    ..beginGesture()
-                    ..setMany({_ids[0]: q.$1, _ids[1]: q.$2, _ids[2]: q.$3})
-                    ..endGesture();
+                  doc.setMany({_ids[0]: q.$1, _ids[1]: q.$2, _ids[2]: q.$3});
                 },
                 onPointerCancel: (_) {
                   _down = null;

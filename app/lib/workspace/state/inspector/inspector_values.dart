@@ -179,11 +179,19 @@ void writeNumbers(
   final carried = <String, double>{};
   for (final e in changed.entries) {
     final to = _asDocument(ws, t, e.key, e.value);
-    if (to != null) _found[to.$1] ??= m.value(t, to.$1, now) ?? to.$2;
-    if (to != null && !m.dragUpdate(to.$1, to.$2)) why ??= m.error;
-    if (to != null) carried[to.$1] = to.$2;
-    // A property the document has no value for reports that, instead of silently keeping the number.
-    if (to == null) why ??= 'the document has no ${e.key}: ';
+    if (to != null) {
+      _found[to.$1] ??= m.value(t, to.$1, now) ?? to.$2;
+      carried[to.$1] = to.$2;
+      if (live) {
+        if (!m.dragUpdate(to.$1, to.$2)) why ??= m.error;
+      } else {
+        // Keep settled commits on the FIFO later queue so drag_start / drag_update / drag_end stay ordered.
+        m.later('drag_update', name: to.$1, number: to.$2);
+      }
+    } else {
+      // A property the document has no value for reports that, instead of silently keeping the number.
+      why ??= 'the document has no ${e.key}: ';
+    }
   }
   if (live) {
     // Changing a value stops playback, so the change applies at one time.
@@ -197,9 +205,10 @@ void writeNumbers(
       // Multi-select: a dragged number moves by the same delta, a typed number sets the absolute value.
       m.take(o);
       for (final e in carried.entries) {
-        m.dragUpdate(
-          e.key,
-          dragged
+        m.later(
+          'drag_update',
+          name: e.key,
+          number: dragged
               ? (m.value(o, e.key, now) ?? e.value) + e.value - _found[e.key]!
               : e.value,
         );
@@ -207,9 +216,17 @@ void writeNumbers(
       m.later('drag_end', number: 1);
     }
     if (also.isNotEmpty) kept = m.later('together');
+    _found.clear();
     // Released: fire-and-forget.
     ws.after(kept, (done, no) => tellRefusal(ws, why ?? (done ? null : no)));
   }
+}
+
+/// Clears local drag-tracking state after a cancelled drag (Esc) so the next edit always calls `m.take`.
+void resetInspectorDrag() {
+  _dragged = null;
+  _draggedWordLayer = null;
+  _found.clear();
 }
 
 /// Values at drag start, for computing deltas.

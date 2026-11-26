@@ -150,7 +150,7 @@ class InspectorSync {
           _seenFlags.addAll(flags);
         } else {
           for (final id in flags.keys) {
-            doc.flags[id] = _seenFlags[id] ?? false;
+            doc.flags[id] = _seenFlags[id] ?? id.endsWith('.open');
           }
         }
       }

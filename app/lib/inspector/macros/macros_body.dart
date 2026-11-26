@@ -6,11 +6,15 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart';
+import 'package:motolii/inspector/controls/inspector_number_field.dart';
+import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
 import 'package:motolii/inspector/inspector_scope.dart';
+import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/macros/macro_knob.dart';
 import 'package:motolii/inspector/macros/macro_model.dart';
+import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
@@ -492,6 +496,9 @@ class _SourceConfigTray extends StatelessWidget {
                     _RangeBox(
                       key: const ValueKey('macros:wave:hz'),
                       value: source.a,
+                      min: 0.01,
+                      max: 60.0,
+                      def: 1.0,
                       onDone: (v) =>
                           onChange(source.copyWith(a: v.clamp(0.01, 60.0))),
                     ),
@@ -542,6 +549,9 @@ class _SourceConfigTray extends StatelessWidget {
                     _RangeBox(
                       key: const ValueKey('macros:audio:gain'),
                       value: source.a,
+                      min: 0.0,
+                      max: 20.0,
+                      def: 1.5,
                       onDone: (v) =>
                           onChange(source.copyWith(a: v.clamp(0.0, 20.0))),
                     ),
@@ -551,6 +561,9 @@ class _SourceConfigTray extends StatelessWidget {
                     _RangeBox(
                       key: const ValueKey('macros:audio:smooth'),
                       value: source.b,
+                      min: 0.01,
+                      max: 0.5,
+                      def: 0.05,
                       onDone: (v) =>
                           onChange(source.copyWith(b: v.clamp(0.01, 0.5))),
                     ),
@@ -883,7 +896,7 @@ class _MappingsTable extends StatelessWidget {
               child: Text('Mappings', style: TextStyles.micro(Grey.g56)),
             ),
             SizedBox(
-              width: Shape.z(48),
+              width: Shape.z(52),
               child: Text(
                 'Min',
                 textAlign: TextAlign.right,
@@ -892,7 +905,7 @@ class _MappingsTable extends StatelessWidget {
             ),
             SizedBox(width: Shape.z(18)),
             SizedBox(
-              width: Shape.z(48),
+              width: Shape.z(52),
               child: Text(
                 'Max',
                 textAlign: TextAlign.right,
@@ -944,6 +957,7 @@ class _MappingRow extends StatelessWidget {
     final tone = macroSlotColor(binding.slot);
     final shownMin = macroToShown(doc, binding.prop, binding.min);
     final shownMax = macroToShown(doc, binding.prop, binding.max);
+    final dec = findCardParam(doc, binding.prop)?.param.dec ?? 2;
 
     return Padding(
       padding: EdgeInsets.only(top: Shape.s(3)),
@@ -972,6 +986,7 @@ class _MappingRow extends StatelessWidget {
           _RangeBox(
             key: ValueKey('macros:min:${binding.prop}'),
             value: shownMin,
+            dec: dec,
             onDone: (v) =>
                 onRange(macroToDoc(doc, binding.prop, v), binding.max),
           ),
@@ -995,6 +1010,7 @@ class _MappingRow extends StatelessWidget {
           _RangeBox(
             key: ValueKey('macros:max:${binding.prop}'),
             value: shownMax,
+            dec: dec,
             onDone: (v) =>
                 onRange(binding.min, macroToDoc(doc, binding.prop, v)),
           ),
@@ -1017,41 +1033,121 @@ class _MappingRow extends StatelessWidget {
   }
 }
 
-class _RangeBox extends StatelessWidget {
-  const _RangeBox({required this.value, required this.onDone, super.key});
+/// Single-value [InspectorValues] backing a compact [InspectorNumberField]
+/// whose value is persisted inside `v_macro_map` / `v_macro_sources`.
+class _MacroNumberDoc extends InspectorValues {
+  _MacroNumberDoc(this.parent) : super(parent.kind) {
+    actions = parent.actions;
+  }
+
+  InspectorValues parent;
+  ValueChanged<double>? onResetValue;
+
+  @override
+  void beginGesture() {
+    parent.beginGesture();
+    super.beginGesture();
+  }
+
+  @override
+  void endGesture() {
+    super.endGesture();
+    parent.endGesture();
+  }
+
+  @override
+  void resetIds(Iterable<String> ids) {
+    super.resetIds(ids);
+    for (final id in ids) {
+      if (numbers[id] case final v?) onResetValue?.call(v);
+    }
+  }
+}
+
+class _RangeBox extends StatefulWidget {
+  const _RangeBox({
+    required this.value,
+    required this.onDone,
+    this.min,
+    this.max,
+    this.dec = 2,
+    this.def = 0,
+    super.key,
+  });
 
   final double value;
   final ValueChanged<double> onDone;
+  final double? min;
+  final double? max;
+  final int dec;
+  final double def;
+
+  @override
+  State<_RangeBox> createState() => _RangeBoxState();
+}
+
+class _RangeBoxState extends State<_RangeBox> {
+  static const _fieldId = 'range';
+  _MacroNumberDoc? _local;
+
+  _MacroNumberDoc _docOf(InspectorValues parent) {
+    final local = _local;
+    if (local == null) {
+      return _local = _MacroNumberDoc(parent)
+        ..numbers[_fieldId] = widget.value
+        ..numberDefaults[_fieldId] = widget.def
+        ..onResetValue = widget.onDone;
+    }
+    local
+      ..parent = parent
+      ..actions = parent.actions
+      ..numberDefaults[_fieldId] = widget.def
+      ..onResetValue = widget.onDone;
+    if (!local.inGesture && local.numbers[_fieldId] != widget.value) {
+      local.showAt({_fieldId: widget.value}, const {});
+    }
+    return local;
+  }
+
+  @override
+  void dispose() {
+    _local?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final text = value == value.roundToDouble()
-        ? '${value.round()}'
-        : value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
-    return Container(
-      width: Shape.z(48),
-      height: Shape.z(18),
-      padding: EdgeInsets.symmetric(horizontal: Shape.s(4)),
-      alignment: Alignment.centerRight,
-      decoration: BoxDecoration(
-        color: Grey.g15,
-        borderRadius: Shape.round(3),
-        border: Border.all(color: Grey.g26),
-      ),
-      child: TypedField(
-        text: text,
-        standing: true,
-        escapes: true,
-        align: TextAlign.right,
-        style: TextStyles.micro(Grey.g91),
-        cursor: Grey.g95,
-        backgroundCursor: Grey.g20,
-        selection: Role.selected.withValues(alpha: 0.4),
-        onDone: (said) {
-          if (said == null) return;
-          final parsed = double.tryParse(said.trim());
-          if (parsed != null) onDone(parsed);
-        },
+    final scope = InspectorScope.of(context);
+    final local = _docOf(scope.doc);
+    final param = Parameter(
+      id: _fieldId,
+      label: '',
+      look: widget.min != null && widget.max != null
+          ? ParameterLook.bar
+          : ParameterLook.scrub,
+      min: widget.min,
+      max: widget.max,
+      def: widget.def,
+      dec: widget.dec,
+    );
+    return SizedBox(
+      width: Shape.z(52),
+      child: InspectorScope(
+        doc: local,
+        tick: scope.tick,
+        child: RowInfo(
+          keys: KeyframeState.off,
+          child: InspectorNumberField(
+            param,
+            id: _fieldId,
+            caption: '',
+            compact: true,
+            onSet: (v) {
+              local.setMany({_fieldId: v});
+              widget.onDone(v);
+            },
+          ),
+        ),
       ),
     );
   }

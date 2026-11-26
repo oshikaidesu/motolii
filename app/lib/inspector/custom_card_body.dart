@@ -305,6 +305,7 @@ class _CustomCardBodyState extends State<CustomCardBody> {
       widget.ui.action(actionJson, ctxJson),
     );
     if (act.error != null) {
+      if (!live && doc.inGesture) doc.endGesture();
       setState(() => _actionError = act.error);
       return;
     }
@@ -363,18 +364,15 @@ class _CustomCardBodyState extends State<CustomCardBody> {
       }
     }
 
-    if (numWrites.isNotEmpty) {
-      if (live) {
+    if (live) {
+      if (numWrites.isNotEmpty) {
         doc.beginGesture();
         doc.setMany(numWrites);
-      } else {
-        if (doc.inGesture) {
-          doc.setMany(numWrites);
-          doc.endGesture();
-        } else {
-          doc.setMany(numWrites);
-        }
       }
+    } else {
+      if (numWrites.isNotEmpty) doc.setMany(numWrites);
+      // Always close an active gesture on release even when the final callback carries no numeric writes.
+      if (doc.inGesture) doc.endGesture();
     }
     for (final e in strWrites.entries) {
       doc.str(e.key, e.value);

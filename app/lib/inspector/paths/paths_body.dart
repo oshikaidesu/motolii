@@ -163,7 +163,7 @@ class _PathsBodyState extends State<PathsBody> {
     final current = _orderOf(doc);
     final entry = _freshEntry(kind, current);
     final next = [...current, entry];
-    doc.beginGesture();
+    final writes = <String, double>{};
     for (final x in [entry, ..._subsOf(entry)]) {
       final (_, base) = splitPathOpId(x);
       final raw = PathsBody._defaults[base] ?? 1.0;
@@ -171,22 +171,21 @@ class _PathsBodyState extends State<PathsBody> {
       final val = (p != null && p.min != null && p.max != null)
           ? raw.clamp(p.min!, p.max!).toDouble()
           : raw;
-      doc.set('v_$x', val);
+      writes['v_$x'] = val;
     }
-    doc.str('v_path_ops', next.join(' '));
-    doc.endGesture();
+    doc.strings['v_path_ops'] = next.join(' ');
+    doc.setMany(writes);
   }
 
   void _removeAt(InspectorValues doc, int index, String entry) {
     final current = _orderOf(doc);
     if (index < 0 || index >= current.length) return;
     final next = [...current]..removeAt(index);
-    doc.beginGesture();
-    for (final x in [entry, ..._subsOf(entry)]) {
-      doc.set('v_$x', 0.0);
-    }
-    doc.str('v_path_ops', next.join(' '));
-    doc.endGesture();
+    final writes = <String, double>{
+      for (final x in [entry, ..._subsOf(entry)]) 'v_$x': 0.0,
+    };
+    doc.strings['v_path_ops'] = next.join(' ');
+    doc.setMany(writes);
   }
 
   void _reorder(InspectorValues doc, int from, int to) {
@@ -197,10 +196,7 @@ class _PathsBodyState extends State<PathsBody> {
     final next = [...current];
     final item = next.removeAt(from);
     next.insert(to, item);
-    doc
-      ..beginGesture()
-      ..str('v_path_ops', next.join(' '))
-      ..endGesture();
+    doc.str('v_path_ops', next.join(' '));
   }
 
   @override
@@ -240,10 +236,7 @@ class _PathsBodyState extends State<PathsBody> {
         void toggleFillRule() {
           if (fillRuleP == null || fillRuleOpts.length < 2) return;
           final next = (fillRuleIdx + 1) % fillRuleOpts.length;
-          doc
-            ..beginGesture()
-            ..set('v_fill_rule', next.toDouble())
-            ..endGesture();
+          doc.set('v_fill_rule', next.toDouble());
         }
 
         final hasGeom =

@@ -83,6 +83,25 @@ Color? hexControls(String? s) =>
     ? Color(int.parse(s.substring(1), radix: 16) | 0xFF000000)
     : null;
 
+/// Parses space-separated hex color tokens (stripping optional `@stop` suffixes
+/// and normalizing a leading `#`), dropping invalid tokens.
+List<String> parseColorTokens(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return const [];
+  final out = <String>[];
+  for (final tok in raw.trim().split(RegExp(r'\s+'))) {
+    final base = tok.split('@').first;
+    final norm = base.startsWith('#') ? base : '#$base';
+    if (hexControls(norm) != null) out.add(norm);
+  }
+  return out;
+}
+
+/// Parses space-separated hex colors (e.g. `#59C3E8 #D64B7A` or `59C3E8 D64B7A`)
+/// from a layer's color/gradient string.
+List<Color> parseFillColors(String? raw) => [
+  for (final tok in parseColorTokens(raw)) hexControls(tok)!,
+];
+
 /// The default value of every id a parameter owns, for a fresh layer and for Reset.
 Map<String, double> paramDefaults(Parameter p) => switch (p.look) {
   ParameterLook.point ||

@@ -1,11 +1,11 @@
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
 
 /// What the Inspector shows when nothing is selected.
 /// A centered hint tells the user why the inspector is empty (After Effects' Effect Controls belongs to a layer, and
@@ -50,40 +50,56 @@ class EmptyState extends StatelessWidget {
             ],
           ),
         ),
-        Pressable(
-          key: const ValueKey('stage-settings'),
-          onTap: () => x.doc.flag('stage.open', !open),
-          builder: (_, h) => Container(
-            height: InspectorSkin.cell,
-            margin: EdgeInsets.only(bottom: InspectorSkin.gap),
-            padding: EdgeInsets.symmetric(horizontal: Shape.s(10)),
-            decoration: BoxDecoration(
-              color: h ? Grey.g20 : InspectorSkin.well,
-              borderRadius: Shape.round(6),
-            ),
-            child: Row(
-              children: [
-                Text(
-                  'Stage settings',
-                  style: TextStyles.label(h ? Grey.g95 : Grey.g76),
-                ),
-                const Spacer(),
-                // The chevron rotates a quarter turn down when the panel is open, so the control reads as "expandable" at a glance.
-                RotatedBox(
-                  quarterTurns: open ? 1 : 0,
-                  child: Glyph(
-                    AppGlyphs.chevron,
-                    size: Shape.z(10),
-                    color: h ? Grey.g91 : Grey.g56,
+        NakedDisclosure(
+          expanded: open,
+          onExpandedChanged: (v) => x.doc.flag('stage.open', v),
+          enableFeedback: false,
+          semanticLabel: 'Stage settings',
+          animationStyle: const AnimationStyle(
+            duration: Duration.zero,
+            reverseDuration: Duration.zero,
+          ),
+          builder: (_, st, _) {
+            final h = st.isHovered || st.isFocused;
+            return Container(
+              key: const ValueKey('stage-settings'),
+              height: InspectorSkin.cell,
+              margin: EdgeInsets.only(bottom: InspectorSkin.gap),
+              padding: EdgeInsets.symmetric(horizontal: Shape.s(10)),
+              decoration: BoxDecoration(
+                color: h ? Grey.g20 : InspectorSkin.well,
+                borderRadius: Shape.round(6),
+              ),
+              child: Row(
+                children: [
+                  Text(
+                    'Stage settings',
+                    style: TextStyles.label(h ? Grey.g95 : Grey.g76),
                   ),
-                ),
-              ],
+                  const Spacer(),
+                  // The chevron rotates a quarter turn down when the panel is open, so the control reads as "expandable" at a glance.
+                  RotatedBox(
+                    quarterTurns: open ? 1 : 0,
+                    child: Glyph(
+                      AppGlyphs.chevron,
+                      size: Shape.z(10),
+                      color: h ? Grey.g91 : Grey.g56,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+          // The stage's own cards, holding the values for the whole image.
+          panel: SizedBox(
+            width: double.infinity,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [for (final c in x.doc.cards) ValuesCard(c)],
             ),
           ),
         ),
-        if (open)
-          // The stage's own cards, holding the values for the whole image.
-          for (final c in x.doc.cards) ValuesCard(c),
         SizedBox(height: Shape.s(1)),
         Container(height: 1, color: ed.rule),
       ],

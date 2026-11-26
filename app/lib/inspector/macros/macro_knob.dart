@@ -15,6 +15,7 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/media.dart' show Draw;
+import 'package:motolii/widgets/number_field_look.dart' show keyDiamond;
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 
 /// One signal channel tile in the Macros card (`macro_1` .. `macro_8`).
@@ -221,12 +222,13 @@ class _MacroKnobState extends State<MacroKnob> {
                             width: 11,
                             height: 11,
                             child: Center(
-                              child: CustomPaint(
-                                size: const Size(7, 7),
-                                painter: Draw(
-                                  (c, s) => _drawKeyDiamond(c, s, ks, hot),
-                                  (ks, hot),
-                                ),
+                              child: keyDiamond(
+                                ks == KeyframeState.at
+                                    ? Accent.fill
+                                    : (ks == KeyframeState.anim
+                                          ? Accent.fill.withValues(alpha: 0.6)
+                                          : (hot ? Grey.g91 : Grey.g44)),
+                                empty: ks == KeyframeState.off,
                               ),
                             ),
                           ),
@@ -615,28 +617,4 @@ void _drawDial(
       ..strokeWidth = 1.6
       ..strokeCap = StrokeCap.round,
   );
-}
-
-void _drawKeyDiamond(Canvas c, Size s, KeyframeState ks, bool hot) {
-  final cx = s.width * 0.5, cy = s.height * 0.5;
-  final r = s.width * 0.42;
-  final path = Path()
-    ..moveTo(cx, cy - r)
-    ..lineTo(cx + r, cy)
-    ..lineTo(cx, cy + r)
-    ..lineTo(cx - r, cy)
-    ..close();
-  if (ks == KeyframeState.at) {
-    c.drawPath(path, Paint()..color = Accent.fill);
-  } else {
-    c.drawPath(
-      path,
-      Paint()
-        ..color = ks == KeyframeState.anim
-            ? Accent.fill
-            : (hot ? Grey.g91 : Grey.g44)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1,
-    );
-  }
 }

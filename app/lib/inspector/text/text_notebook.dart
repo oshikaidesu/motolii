@@ -17,7 +17,7 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/media.dart' show Draw;
-import 'package:motolii/widgets/text_gestures.dart' show TypedField;
+import 'package:motolii/widgets/text_gestures.dart' show TypedField, textToType;
 
 /// Line height in CSS pixels used for both the real preview text and the ruled
 /// notebook lines underneath so each line sits squarely on its rule.
@@ -129,6 +129,8 @@ class _TextNotebookState extends State<TextNotebook> {
 
   @override
   Widget build(BuildContext context) {
+    final take = textToType;
+    if (take) textToType = false;
     final doc = widget.doc;
     final layer = widget.layer;
     final scoped = widget.pickedCount != null || widget.activeClass != null;
@@ -234,6 +236,7 @@ class _TextNotebookState extends State<TextNotebook> {
                               focusNode: _fieldFocus,
                               text: widget.text,
                               standing: true,
+                              take: take,
                               escapes: true,
                               align: layer.containsKey('align')
                                   ? textAlign

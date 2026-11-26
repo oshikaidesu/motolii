@@ -4,6 +4,7 @@ import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/card_meta_row.dart';
 import 'package:motolii/inspector/card_words.dart';
+import 'package:motolii/inspector/controls/inspector_disclosure.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_grid.dart';
 import 'package:motolii/inspector/custom_card_body.dart';
@@ -221,36 +222,39 @@ class ValuesCard extends StatelessWidget {
             names: customEval.names,
           ),
         if (heroes.isNotEmpty) ParameterGrid(heroes),
-        if (hiddenParams.isNotEmpty) ...[
-          _FoldRow(
-            'Parameters',
-            paramsOpen,
-            () => doc.flag('$k.params', !paramsOpen),
-            key: ValueKey('card-params:${card.name}'),
+        if (hiddenParams.isNotEmpty)
+          InspectorFold(
+            triggerKey: ValueKey('card-params:${card.name}'),
+            label: 'Parameters',
+            open: paramsOpen,
+            onChanged: (v) => doc.flag('$k.params', v),
+            panel: ParameterGrid(hiddenParams),
           ),
-          if (paramsOpen) ParameterGrid(hiddenParams),
-        ],
         // The fold row shows only when something sits under it: the card's own
         // fold widget, or folded values the body does not draw itself. A card
         // whose advanced values are all drawn by its body (the gradient's
         // settings in Fill, Zig zag's in Paths) shows them there, not an empty row.
-        if (rest.isNotEmpty && (folded.isNotEmpty || host?.fold != null)) ...[
-          _FoldRow(
-            rest.first.fold ?? 'Advanced',
-            adv,
-            () => doc.flag('$k.adv', !adv),
+        if (rest.isNotEmpty && (folded.isNotEmpty || host?.fold != null))
+          InspectorFold(
+            label: rest.first.fold ?? 'Advanced',
+            open: adv,
+            onChanged: (v) => doc.flag('$k.adv', v),
+            panel: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ?host?.fold?.call(card),
+                if (folded.isNotEmpty) ParameterGrid(folded),
+              ],
+            ),
           ),
-          if (adv) ?host?.fold?.call(card),
-          if (adv && folded.isNotEmpty) ParameterGrid(folded),
-        ],
         if (doc.actions.cardEdit?.call(card.name, [
               for (final p in card.params) p.id,
             ])
             case final edit?)
           // The card's code is in the Code tab, one text for both. The sliders are what is edited here and the code is what they drive.
-          _FoldRow(
+          _ActionFoldRow(
             'Edit code',
-            false,
             edit,
             key: ValueKey('card-code:${card.name}'),
           ),
@@ -289,11 +293,10 @@ class ValuesCard extends StatelessWidget {
   }
 }
 
-/// A card's fold row: 24px high with a rule above. The label is lit while hovered or open, with a [DisclosureTriangle] at the right.
-class _FoldRow extends StatelessWidget {
-  const _FoldRow(this.label, this.open, this.onTap, {super.key});
+/// Action row styled like [InspectorFold] for jumping to another tab (e.g. Edit code).
+class _ActionFoldRow extends StatelessWidget {
+  const _ActionFoldRow(this.label, this.onTap, {super.key});
   final String label;
-  final bool open;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
@@ -314,13 +317,11 @@ class _FoldRow extends StatelessWidget {
               Text(
                 label,
                 style: TextStyles.label(
-                  h || open
-                      ? (theme.fg ?? Grey.g95)
-                      : (theme.muted ?? Grey.g63),
+                  h ? (theme.fg ?? Grey.g95) : (theme.muted ?? Grey.g63),
                 ),
               ),
               const Spacer(),
-              DisclosureTriangle(open: open, hot: h || open),
+              DisclosureTriangle(open: false, hot: h),
             ],
           ),
         ),

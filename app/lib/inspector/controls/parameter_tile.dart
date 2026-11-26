@@ -18,7 +18,7 @@ import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/controls.dart';
-import 'package:motolii/widgets/switch_track.dart';
+import 'package:motolii/widgets/forms/forms.dart' show Forms, SwitchSpec;
 import 'package:motolii/widgets/two_finger_gestures.dart';
 
 /// One parameter as a block: the name on top, the number large under it, a picture of the value in the top-right corner.
@@ -174,17 +174,18 @@ class ParameterTile extends StatelessWidget {
       case ParameterLook.toggle:
         final b = (v ?? 0) > 0;
         return shell(
-          onTap: () => doc.set(id, b ? 0 : 1),
           Padding(
             padding: EdgeInsets.only(bottom: Shape.s(3)),
-            child: Row(
+            child: KeyedSubtree(
               // Tests find it by the parameter id.
               key: ValueKey('toggle:$id'),
-              children: [
-                PopSwitch(on: b),
-                SizedBox(width: Shape.s(6)),
-                Text(b ? 'On' : 'Off', style: TextStyles.label(Grey.g76)),
-              ],
+              child: Forms.worn.onOff(
+                context,
+                SwitchSpec(
+                  on: b,
+                  onChanged: (next) => doc.set(id, next ? 1 : 0),
+                ),
+              ),
             ),
           ),
         );
@@ -228,10 +229,7 @@ class ParameterTile extends StatelessWidget {
         // A list of numbers, such as a bar chart's heights, edited as bars the user drags up and down. Committed on release.
         return shell(_Heights(id: id));
       case ParameterLook.color:
-        final all = (doc.strings[id] ?? '—')
-            .split(' ')
-            .where((c) => hexControls(c) != null)
-            .toList();
+        final all = parseColorTokens(doc.strings[id]);
         return shell(
           glyph: Swatch(doc.strings[id], ramp: all.length > 1 ? all : null),
           Padding(

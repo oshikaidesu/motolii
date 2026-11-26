@@ -1,14 +1,17 @@
 // The Fill card's inside: live fill & stacked-stroke preview instrument,
 // compact fill/gradient controls, and a slim unified stroke stack.
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
-import 'package:motolii/inspector/controls/link_line.dart' show LinkTo;
+import 'package:motolii/inspector/controls/link_line.dart'
+    show ColorLink, LinkTo, openPanelLink;
 import 'package:motolii/inspector/controls/parameter_grid.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/parameter_tile.dart';
-import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
+import 'package:motolii/inspector/controls/well_pill.dart'
+    show drawThinCross, maybeTip;
 import 'package:motolii/inspector/fill/fill_preview.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
@@ -166,7 +169,6 @@ class FillBody extends StatelessWidget {
                 SizedBox(height: Shape.s(6)),
                 _FillRow(
                   doc: doc,
-                  colors: colors,
                   fillRaw: fillWord,
                   hasMediaParam: mediaP != null,
                   mediaRaw: mediaWord,
@@ -254,89 +256,38 @@ class FillBody extends StatelessWidget {
   }
 }
 
-List<String> _rampHexOf(String raw) => [
-  for (final tok in raw.trim().split(RegExp(r'\s+')))
-    if (tok.isNotEmpty)
-      if (hexControls(
-            tok.startsWith('#')
-                ? tok.split('@').first
-                : '#${tok.split('@').first}',
-          ) !=
-          null)
-        tok.startsWith('#') ? tok.split('@').first : '#${tok.split('@').first}',
-];
-
 /// Compact 32px row for the Fill color/ramp and optional Media link.
 class _FillRow extends StatelessWidget {
   const _FillRow({
     required this.doc,
-    required this.colors,
     required this.fillRaw,
     required this.hasMediaParam,
     required this.mediaRaw,
   });
 
   final InspectorValues doc;
-  final List<Color> colors;
   final String fillRaw;
   final bool hasMediaParam;
   final String mediaRaw;
 
-  void _route(String id, LinkTo to) {
-    doc.strings['route.at'] = id;
-    doc.str('route', to.route);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final rampHex = _rampHexOf(fillRaw);
-    final summary = colors.length > 1
-        ? '${colors.length} colors'
-        : (rampHex.isNotEmpty ? rampHex.first.toUpperCase() : '—');
     return Row(
       children: [
         Expanded(
-          child: Pressable(
-            key: const ValueKey('link:colors:v_fill'),
-            onTap: () => _route('v_fill', LinkTo.colors),
-            builder: (_, hot) => Container(
-              height: Shape.z(32),
-              padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
-              decoration: BoxDecoration(
-                color: hot ? Grey.g15 : Grey.g10,
-                borderRadius: Shape.round(6),
-              ),
-              child: Row(
-                children: [
-                  Swatch(
-                    rampHex.isNotEmpty ? rampHex.first : null,
-                    ramp: rampHex.length > 1 ? rampHex : null,
-                  ),
-                  SizedBox(width: Shape.s(8)),
-                  Text('Fill', style: TextStyles.label(Grey.g56)),
-                  SizedBox(width: Shape.s(8)),
-                  Expanded(
-                    child: Text(
-                      summary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyles.value(hot ? Grey.g95 : Grey.g91),
-                    ),
-                  ),
-                  Text(
-                    'Colors ↗',
-                    style: TextStyles.micro(hot ? Grey.g91 : Grey.g44),
-                  ),
-                ],
-              ),
-            ),
+          child: ColorLink(
+            doc: doc,
+            id: 'v_fill',
+            raw: fillRaw,
+            label: 'Fill',
+            trailingHint: true,
           ),
         ),
         if (hasMediaParam) ...[
           SizedBox(width: InspectorSkin.tileGap),
           Pressable(
             key: const ValueKey('link:media:v_fill_media'),
-            onTap: () => _route('v_fill_media', LinkTo.media),
+            onTap: () => openPanelLink(doc, 'v_fill_media', LinkTo.media),
             builder: (_, hot) => Container(
               height: Shape.z(32),
               padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
@@ -453,28 +404,16 @@ class _StrokeLine extends StatefulWidget {
 class _StrokeLineState extends State<_StrokeLine> {
   bool _open = false;
 
-  void _openColor() {
-    widget.doc.strings['route.at'] = widget.colorId;
-    widget.doc.str('route', LinkTo.colors.route);
-  }
-
   void _cycleAlign(int currentIdx, int count) {
     final id = widget.alignId;
     if (id == null || count < 2) return;
     final next = (currentIdx + 1) % count;
-    widget.doc
-      ..beginGesture()
-      ..set(id, next.toDouble())
-      ..endGesture();
+    widget.doc.set(id, next.toDouble());
   }
 
   @override
   Widget build(BuildContext context) {
     final raw = widget.doc.strings[widget.colorId] ?? '';
-    final rampHex = _rampHexOf(raw);
-    final summary = rampHex.length > 1
-        ? '${rampHex.length} colors'
-        : (rampHex.isNotEmpty ? rampHex.first.toUpperCase() : '—');
 
     final alignP = widget.alignParam;
     final alignOpts = alignP?.options ?? const <String>[];
@@ -510,29 +449,7 @@ class _StrokeLineState extends State<_StrokeLine> {
           ),
           child: Row(
             children: [
-              Pressable(
-                key: ValueKey('link:colors:${widget.colorId}'),
-                onTap: _openColor,
-                builder: (_, hot) => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Swatch(
-                      rampHex.isNotEmpty ? rampHex.first : null,
-                      ramp: rampHex.length > 1 ? rampHex : null,
-                    ),
-                    SizedBox(width: Shape.s(6)),
-                    SizedBox(
-                      width: Shape.z(60),
-                      child: Text(
-                        summary,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyles.value(hot ? Grey.g95 : Grey.g76),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              ColorLink(doc: widget.doc, id: widget.colorId, raw: raw),
               SizedBox(width: Shape.s(4)),
               Expanded(
                 child: RowInfo(
@@ -578,21 +495,32 @@ class _StrokeLineState extends State<_StrokeLine> {
               else if (widget.reserveAlignSlot)
                 SizedBox(width: Shape.z(24)),
               if (widget.details.isNotEmpty)
-                Pressable(
-                  key: ValueKey('stroke-more:${widget.widthId}'),
-                  onTap: () => setState(() => _open = !_open),
-                  builder: (_, hot) => SizedBox(
-                    width: Shape.z(22),
-                    height: Shape.z(24),
-                    child: Center(
-                      child: Text(
-                        '⋯',
-                        style: TextStyles.label(
-                          _open || hot ? Grey.g91 : Grey.g44,
+                NakedDisclosure(
+                  expanded: _open,
+                  onExpandedChanged: (v) => setState(() => _open = v),
+                  enableFeedback: false,
+                  semanticLabel: 'Stroke details',
+                  animationStyle: const AnimationStyle(
+                    duration: Duration.zero,
+                    reverseDuration: Duration.zero,
+                  ),
+                  builder: (_, st, _) {
+                    final hot = st.isHovered || st.isFocused;
+                    return SizedBox(
+                      key: ValueKey('stroke-more:${widget.widthId}'),
+                      width: Shape.z(22),
+                      height: Shape.z(24),
+                      child: Center(
+                        child: Text(
+                          '⋯',
+                          style: TextStyles.label(
+                            _open || hot ? Grey.g91 : Grey.g44,
+                          ),
                         ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
+                  panel: const SizedBox.shrink(),
                 )
               else if (widget.reserveDetailsSlot)
                 SizedBox(width: Shape.z(22)),
@@ -608,7 +536,7 @@ class _StrokeLineState extends State<_StrokeLine> {
                         size: const Size(8, 8),
                         painter: Draw(
                           (c, s) =>
-                              _drawThinCross(c, s, hot ? Grey.g91 : Grey.g44),
+                              drawThinCross(c, s, hot ? Grey.g91 : Grey.g44),
                           hot,
                         ),
                       ),
@@ -674,16 +602,6 @@ void _drawStrokeAlignGlyph(Canvas c, Size s, Color color, int align) {
           ..strokeWidth = 0.8,
       );
   }
-}
-
-void _drawThinCross(Canvas c, Size s, Color color) {
-  final p = Paint()
-    ..color = color
-    ..strokeWidth = 1.2
-    ..strokeCap = StrokeCap.round;
-  c
-    ..drawLine(Offset(1, 1), Offset(s.width - 1, s.height - 1), p)
-    ..drawLine(Offset(s.width - 1, 1), Offset(1, s.height - 1), p);
 }
 
 class _AddStrokeButton extends StatelessWidget {
