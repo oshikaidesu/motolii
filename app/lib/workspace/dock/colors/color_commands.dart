@@ -96,7 +96,10 @@ class ColorCommands {
     if (_dragged) {
       if (!c.ws.live.isOpen) c.ws.live.hold(t ?? 0, scrub: true);
       if (addWidth) c.ws.live.update(widthProp, 6);
-      if (t != null) keepInk();
+      // Defer persisting ink/edge to endUndoStep so drag frames do zero SQLite writes.
+      if (t != null && (prop == 'fill' || prop == 'stroke')) {
+        _pendingInk = (prop, word);
+      }
       c.ws.live.updateWord(prop, word);
       return;
     }
@@ -206,6 +209,7 @@ class ColorCommands {
 
   // Whether a drag on the wheel or a gradient stop is in progress.
   bool _dragged = false;
+  (String, String)? _pendingInk;
 
   /// Starts a live-drag. Colours until [endUndoStep] are one undo step.
   void beginUndoStep() => _dragged = true;
@@ -213,18 +217,24 @@ class ColorCommands {
   /// Cancels an active live-drag, reverting to pre-drag state.
   void cancelUndoStep() {
     _dragged = false;
+    _pendingInk = null;
     c.ws.live.cancel();
   }
 
   /// Ends the live-drag (commits carry or live-writes as one undo step).
   void endUndoStep() {
     _dragged = false;
+    final ink = _pendingInk;
+    _pendingInk = null;
     if (c.ws.live.isCarry) {
       c.ws.live.letGo(
-        then: (done, why) => c.set(
-          () =>
-              done ? c.mem.trouble.remove('fill') : c.mem.trouble['fill'] = why,
-        ),
+        then: (done, why) => c.set(() {
+          if (done && ink != null) {
+            if (ink.$1 == 'fill') c.ws.ink = ink.$2;
+            if (ink.$1 == 'stroke') c.ws.edge = ink.$2;
+          }
+          done ? c.mem.trouble.remove('fill') : c.mem.trouble['fill'] = why;
+        }),
       );
     } else {
       c.ws.live.done();
