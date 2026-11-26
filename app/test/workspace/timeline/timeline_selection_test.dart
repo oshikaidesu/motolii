@@ -252,6 +252,70 @@ void main() {
       expect(ws.keys, isEmpty);
     });
 
+    test('selectTimelineStretch supports Shift-range within a lane and across open lanes/layers', () {
+      final ws = _makeWs();
+      ws.layers[3] = _layer(
+        4,
+        keys: const [15, 45, 75],
+        lanes: const [
+          Lane(
+            name: 'y',
+            label: 'Y',
+            card: null,
+            at: [15 / 30, 45 / 30, 75 / 30],
+            values: [0, 10, 20],
+            curves: [],
+          ),
+        ],
+      );
+      ws.twirl(const [1, 4]);
+
+      final s1x0 = resolveTimelineStretch(ws, 1, 'x', 10)!;
+      final s1x1 = resolveTimelineStretch(ws, 1, 'x', 30)!;
+      final s1op = resolveTimelineStretch(ws, 1, 'opacity', 10)!;
+      final s4y0 = resolveTimelineStretch(ws, 4, 'y', 15)!;
+      final s4y1 = resolveTimelineStretch(ws, 4, 'y', 45)!;
+
+      // Plain click selects one stretch and sets stretchLead.
+      selectTimelineStretch(ws, 1, 'x', 10, add: false, span: false);
+      expect(ws.stretches, {s1x0});
+      expect(ws.selection.stretchLead, s1x0);
+
+      // Shift-click across open lanes and layers spans every intermediate stretch.
+      selectTimelineStretch(ws, 4, 'y', 15, add: false, span: true);
+      expect(ws.stretches, {s1x0, s1x1, s1op, s4y0});
+      expect(ws.selection.stretchLead, s1x0);
+
+      // Cmd-click toggles an individual stretch.
+      selectTimelineStretch(ws, 1, 'opacity', 10, add: true, span: false);
+      expect(ws.stretches, {s1x0, s1x1, s4y0});
+
+      // Cmd+Shift adds another stretch range without clearing existing picks.
+      selectTimelineStretch(ws, 4, 'y', 45, add: true, span: true);
+      expect(ws.stretches, {s1x0, s1x1, s1op, s4y0, s4y1});
+
+      // Marquee box over stretches (without hitting keys) selects/adds/toggles stretches.
+      applyTimelineBoxSelection(
+        ws,
+        hitKeys: const [],
+        hitStretches: [s1x0, s1x1],
+        hitLayers: const [],
+        add: false,
+        span: false,
+      );
+      expect(ws.stretches, {s1x0, s1x1});
+
+      applyTimelineBoxSelection(
+        ws,
+        hitKeys: const [],
+        hitStretches: [s4y0],
+        hitLayers: const [],
+        add: false,
+        span: true,
+      );
+      expect(ws.stretches, {s1x0, s1x1, s4y0});
+    });
+
     test(
       'pickStretches supports multi-stretch selection and lead tracking',
       () {

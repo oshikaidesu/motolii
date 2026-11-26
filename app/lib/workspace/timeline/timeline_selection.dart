@@ -234,41 +234,115 @@ void selectTimelineLaneKeys(
   }
 }
 
+/// Resolves the stretch on [layerId].[propName] starting at [fromFrame], falling back to the layer's cached lane times.
+StretchPicked? resolveTimelineStretch(
+  WorkspaceController ws,
+  int layerId,
+  String propName,
+  int fromFrame,
+) {
+  if (ws.stretchAt(layerId, propName, fromFrame) case final found?) {
+    return found;
+  }
+  final l = ws.layers.where((x) => x.id == layerId).firstOrNull;
+  final lane = l?.lanes.where((a) => a.name == propName).firstOrNull;
+  if (lane == null || lane.at.length < 2) return null;
+  final fps = WorkspaceController.fps;
+  for (var i = 0; i + 1 < lane.at.length; i++) {
+    final f = (lane.at[i] * fps).round();
+    if (f == fromFrame) {
+      return (
+        layer: layerId,
+        name: propName,
+        at: lane.at[i],
+        from: f,
+        to: (lane.at[i + 1] * fps).round(),
+      );
+    }
+  }
+  return null;
+}
+
+/// Reading-order list of all visible stretches across open property lanes (visible row order × lane order × frame order),
+/// so Shift-click range selection works both within one lane and across multiple lanes or layers.
+List<StretchPicked> orderedStretchesFor(
+  WorkspaceController ws, {
+  int? includeLayer,
+  String? includeProperty,
+}) {
+  final visible = visibleLayerOrder(ws);
+  final byId = {for (final l in ws.layers) l.id: l};
+  final fps = WorkspaceController.fps;
+  final out = <StretchPicked>[];
+  for (final id in visible) {
+    final l = byId[id];
+    if (l == null) continue;
+    final open = ws.lanesOpen(id);
+    if (!open && id != includeLayer) continue;
+    for (final lane in l.lanes) {
+      if (!open && lane.name != includeProperty) continue;
+      for (var i = 0; i + 1 < lane.at.length; i++) {
+        final fromF = (lane.at[i] * fps).round();
+        final s =
+            ws.stretchAt(id, lane.name, fromF) ??
+            (
+              layer: id,
+              name: lane.name,
+              at: lane.at[i],
+              from: fromF,
+              to: (lane.at[i + 1] * fps).round(),
+            );
+        out.add(s);
+      }
+    }
+  }
+  return out;
+}
+
 /// Unified ease-stretch click on a property lane (plain / Cmd toggle / Shift range / Cmd+Shift add-range).
 void selectTimelineStretch(
   WorkspaceController ws,
   int layerId,
   String propName,
   int fromFrame, {
-  required List<int> laneFrames,
+  List<int>? laneFrames,
+  List<StretchPicked>? order,
   bool? add,
   bool? span,
 }) {
-  final target = ws.stretchAt(layerId, propName, fromFrame);
+  final target = resolveTimelineStretch(ws, layerId, propName, fromFrame);
   if (target == null) {
     ws.clearStretch();
     return;
   }
-  final order = <StretchPicked>[
-    for (var i = 0; i + 1 < laneFrames.length; i++)
-      ?ws.stretchAt(layerId, propName, laneFrames[i]),
-  ];
+  final stretchOrder =
+      order ??
+      orderedStretchesFor(ws, includeLayer: layerId, includeProperty: propName);
+  final fallbackOrder = stretchOrder.isNotEmpty
+      ? stretchOrder
+      : <StretchPicked>[
+          if (laneFrames != null)
+            for (var i = 0; i + 1 < laneFrames.length; i++)
+              ?resolveTimelineStretch(ws, layerId, propName, laneFrames[i]),
+        ];
   final r = applyClickSelection<StretchPicked>(
     now: ws.stretches,
     lead: ws.selection.stretchLead ?? ws.stretches.lastOrNull,
     id: target,
-    order: order,
+    order: fallbackOrder,
     add: add,
     span: span,
   );
   ws.pickStretches(r.picked, lead: r.lead);
 }
 
-/// Unified marquee (box) selection result: keyframes take precedence over layers when both are hit;
+/// Unified marquee (box) selection result: keyframes take precedence over stretches and layers;
+/// stretches take precedence over layers when dragging across property-lane intervals;
 /// an empty plain box clears selection.
 void applyTimelineBoxSelection(
   WorkspaceController ws, {
   required List<SelectedKeyframe> hitKeys,
+  List<StretchPicked> hitStretches = const [],
   required List<int> hitLayers,
   bool? add,
   bool? span,
@@ -285,6 +359,17 @@ void applyTimelineBoxSelection(
       span: isSpan,
     );
     ws.pickKeys(r.picked, lead: r.lead);
+    return;
+  }
+
+  if (hitStretches.isNotEmpty) {
+    final r = applyMarqueeSelection<StretchPicked>(
+      now: ws.stretches,
+      hits: hitStretches,
+      add: isAdd,
+      span: isSpan,
+    );
+    ws.pickStretches(r.picked, lead: r.lead);
     return;
   }
 

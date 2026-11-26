@@ -127,6 +127,8 @@ class TrackDrag extends ChangeNotifier {
   int? _pendingPlainLayerTap;
   SelectedKeyframe? _pendingPlainKeyTap;
   bool _pendingBlankClear = false;
+  // Modifier snapshot at pointer down so lane clicks (handled on release) keep Shift/Cmd even if released slightly early.
+  ({bool add, bool span}) _downMods = (add: false, span: false);
 
   void _clearPendingTaps() {
     _pendingPlainLayerTap = null;
@@ -201,10 +203,18 @@ class TrackDrag extends ChangeNotifier {
     selectionBoxNotifier.value = null;
     if (b == null) return;
     final ws = workspace!, v = _viewport.view, r = Rect.fromPoints(b.$1, b.$2);
-    // A click, not a box: the tap handler has already dealt with it.
-    if (r.width < 4 && r.height < 4) return;
-    final keys = <SelectedKeyframe>[], things = <int>[];
-    final seenKeys = <SelectedKeyframe>{}, seenLayers = <int>{};
+    // Mouse pan slop is 1 px, so a 1–3 px jittered click cancels onTapUp and lands here:
+    // forward to tapUp so lane stretch/key clicks are never dropped.
+    if (r.width < 4 && r.height < 4) {
+      tapUp(b.$1);
+      return;
+    }
+    final keys = <SelectedKeyframe>[],
+        stretches = <StretchPicked>[],
+        things = <int>[];
+    final seenKeys = <SelectedKeyframe>{},
+        seenStretches = <StretchPicked>{},
+        seenLayers = <int>{};
     for (var i = 0; i < _rows.order.length; i++) {
       final entry = _rows.order[i];
       final l = ws.layers[entry.layer],
@@ -218,11 +228,20 @@ class TrackDrag extends ChangeNotifier {
         if (prop.isEmpty) continue;
         final lane = l.lanes.where((a) => a.name == prop).firstOrNull;
         if (lane == null) continue;
-        for (final sec in lane.at) {
-          final k = (sec * WorkspaceController.fps).round();
+        final frames = [
+          for (final sec in lane.at) (sec * WorkspaceController.fps).round(),
+        ];
+        for (final k in frames) {
           if (v.x(k) >= r.left && v.x(k) <= r.right) {
             final sk = (layer: l.id, frame: k);
             if (seenKeys.add(sk)) keys.add(sk);
+          }
+        }
+        for (var j = 0; j + 1 < frames.length; j++) {
+          final xa = v.x(frames[j]), xb = v.x(frames[j + 1]);
+          if (xb >= r.left && xa <= r.right) {
+            final st = resolveTimelineStretch(ws, l.id, prop, frames[j]);
+            if (st != null && seenStretches.add(st)) stretches.add(st);
           }
         }
         continue;
@@ -239,7 +258,18 @@ class TrackDrag extends ChangeNotifier {
         things.add(l.id);
       }
     }
-    applyTimelineBoxSelection(ws, hitKeys: keys, hitLayers: things);
+    final mods = clickKeys();
+    final isAdd = mods.add || _downMods.add;
+    final isSpan = mods.span || _downMods.span;
+    _downMods = (add: false, span: false);
+    applyTimelineBoxSelection(
+      ws,
+      hitKeys: keys,
+      hitStretches: stretches,
+      hitLayers: things,
+      add: isAdd,
+      span: isSpan,
+    );
   }
 
   /// Drag update: pure local math + CustomPainter repaint only (no widget rebuilds or SQLite writes).
@@ -517,6 +547,10 @@ class TrackDrag extends ChangeNotifier {
     final pendingLayer = _pendingPlainLayerTap;
     final pendingKey = _pendingPlainKeyTap;
     final pendingBlank = _pendingBlankClear;
+    final modsNow = clickKeys();
+    final isAdd = modsNow.add || _downMods.add;
+    final isSpan = modsNow.span || _downMods.span;
+    _downMods = (add: false, span: false);
     _clearPendingTaps();
 
     if (pendingKey != null) {
@@ -551,6 +585,8 @@ class TrackDrag extends ChangeNotifier {
         ws,
         key,
         order: orderedKeyframesFor(ws, laneLayer: r.l.id, laneProperty: name),
+        add: isAdd,
+        span: isSpan,
       );
       return;
     }
@@ -581,8 +617,10 @@ class TrackDrag extends ChangeNotifier {
         name,
         from,
         laneFrames: [for (final q in pts) q.$1],
+        add: isAdd,
+        span: isSpan,
       );
-    } else if (!clickKeys().add && !clickKeys().span) {
+    } else if (!isAdd && !isSpan) {
       ws.clearKeys();
     }
   }
@@ -592,6 +630,7 @@ class TrackDrag extends ChangeNotifier {
     _clearPendingTaps();
     final ws = workspace!, v = _viewport.view;
     final k = clickKeys();
+    _downMods = k;
     final r = _rows.rowAt(p.dy);
     if (r == null) {
       // Defer blank clear to tapUp so Shift/Cmd marquee drags started below the rows keep existing selection.
