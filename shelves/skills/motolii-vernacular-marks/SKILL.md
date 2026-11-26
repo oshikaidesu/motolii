@@ -24,12 +24,17 @@ Everyday Japanese packaging-back and physical media marks (CD backs, recycling/h
   - **Deterministic Barcode (`barcode`):** Variable-width crisp bars derived from the hero's Unicode/title string!
   - **Horizontal Micro-Info Strip:** Chain 5–7 of these micro-modules along a single horizontal baseline near the bottom or top margin (`y ≈ -1.26` or `+1.30`), separated by hairline connectors (`—`), chevrons (`>>>`), and 2px colon pips (`- :`).
 
-## 2. Procedural Generator (`scripts/make_marks.py`)
+## 2. Procedural Generator & Bundled MIT Symbols (`scripts/make_marks.py` + `symbols/`)
 
-Generate exact, ready-to-apply Motolii `apply_ops` children (native `shape` `path`/`rect` + `text`, animatable with `trim: 1→0` and `opacity` — zero external PNGs!):
+16 real **MIT-licensed ISO 3758 & Tabler industrial SVGs** are bundled in `symbols/` (8 KB total — zero stick-figure approximations!):
+- **ISO 3758 Care Labels (`care-label-symbols` [MIT]):** `iso-wash-hand`, `iso-wash-do-not`, `iso-bleach-do-not`, `iso-dry-tumble-do-not`, `iso-iron-do-not`, `iso-dry-drip`
+- **Industrial / Media Pictograms (`tabler-icons` [MIT]):** `picto-disc`, `picto-run`, `picto-wifi`, `picto-recycle`, `picto-snowflake`, `picto-umbrella`, `picto-alert-triangle`, `picto-glass`, `picto-arrows-exchange`, `picto-world`
+
+`scripts/make_marks.py` pairs these real SVGs (`svg_symbol(...)`, auto-tinted to the strip's print-gray ink) with **thick filled ribbon Bézier geometry** (`pla_mark`, `recycle_tri_mark`), `kanji_box`, `chamfer_pill`, `oval_badge`, `boxed_stamp`, `spec_block`, and `barcode_bars`:
 
 ```bash
+python3 scripts/make_marks.py --list-symbols
 python3 scripts/make_marks.py --demo-json
 ```
 
-Or import its helpers (`pla_mark`, `recycle_tri_mark`, `kanji_box`, `chamfer_pill`, `oval_badge`, `spec_block`, `barcode_bars`, `info_strip_demo`) directly when assembling an `apply_ops` payload. Always verify the rendered PNG so no mark collides with the hero or clips the safe margin.
+Always inspect the rendered PNG so every mark aligns cleanly on one optical baseline and never collides with the hero.
