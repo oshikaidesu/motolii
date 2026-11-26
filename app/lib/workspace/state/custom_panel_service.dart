@@ -13,7 +13,7 @@ import 'package:motolii/storage/agent_files.dart'
     show fileExistsOnDisk, resolveAgentFontFile;
 import 'package:motolii/storage/panel_presets_file.dart';
 import 'package:motolii/storage/shelf_disk.dart'
-    show makeFolder, readTextIfThere, writeText;
+    show makeFolder, readBytesAt, readTextIfThere, writeText;
 import 'package:motolii/storage/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show PanelOp, panelThemeHexMap, panelToneColor, parsePanelList;
@@ -23,7 +23,7 @@ import 'package:motolii/workspace/state/layers/layer_edits.dart'
 import 'package:motolii/workspace/state/motolii_ops_schema.dart'
     show validateAndNormalizeOps;
 import 'package:motolii/workspace/state/svg_to_motolii_ops.dart'
-    show compileSvgToPanelOps;
+    show compileSvgToPanelOps, probeImageSizeFromBytes;
 import 'package:motolii/workspace/state/pane.dart';
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
     show codeOfCard, codeSource;
@@ -714,6 +714,9 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         );
         continue;
       }
+      final baseDir = o.file.trim().contains('/')
+          ? o.file.trim().substring(0, o.file.trim().lastIndexOf('/'))
+          : null;
       final compiled = compileSvgToPanelOps(
         source,
         stageWidth: stageW,
@@ -723,6 +726,11 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         behindLayer: o.behindLayer,
         aboveLayer: o.aboveLayer,
         raiseBy: o.raiseBy,
+        baseDir: baseDir,
+        probeImageSize: (path) {
+          final head = readBytesAt(path, 0, 65536);
+          return head == null ? null : probeImageSizeFromBytes(head);
+        },
       );
       svgErrors.addAll(compiled.errors.map((e) => 'ops[$i] $e'));
       svgWarnings.addAll(compiled.warnings);

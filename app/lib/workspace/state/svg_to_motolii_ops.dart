@@ -14,9 +14,12 @@ typedef SvgImportResult = ({
   List<String> warnings,
 });
 
+/// Natural pixel dimensions of an image referenced by an SVG `<image>` element.
+typedef SvgImageSize = ({double width, double height});
+
 /// Compiles [svgSource] into editable native Motolii `group`, `shape` (`path`),
-/// and `text` [PanelOp]s mapped accurately from the SVG `viewBox` to the
-/// Motolii stage (`stageWidth × stageHeight`, origin at center).
+/// `text`, and `image` [PanelOp]s mapped accurately from the SVG `viewBox` to
+/// the Motolii stage (`stageWidth × stageHeight`, origin at center).
 SvgImportResult compileSvgToPanelOps(
   String svgSource, {
   required double stageWidth,
@@ -26,6 +29,8 @@ SvgImportResult compileSvgToPanelOps(
   int? behindLayer,
   int? aboveLayer,
   double? raiseBy,
+  String? baseDir,
+  SvgImageSize? Function(String path)? probeImageSize,
 }) {
   final warnings = <String>[];
   final root = _parseXmlRoot(svgSource);
@@ -67,6 +72,8 @@ SvgImportResult compileSvgToPanelOps(
         behindLayer: behindLayer,
         aboveLayer: aboveLayer,
         raiseBy: raiseBy,
+        baseDir: baseDir,
+        probeImageSize: probeImageSize,
       );
       if (grp != null) topGroups.add(grp);
     } else {
@@ -80,6 +87,8 @@ SvgImportResult compileSvgToPanelOps(
         fitScale: fitScale,
         strokeScale: strokeScale,
         warnings: warnings,
+        baseDir: baseDir,
+        probeImageSize: probeImageSize,
       );
       if (built != null) looseChildren.add(built);
     }
@@ -107,7 +116,7 @@ SvgImportResult compileSvgToPanelOps(
     return (
       ops: const [],
       errors: const [
-        'import_svg: no supported SVG shapes (<path>, <rect>, <circle>, <ellipse>, <line>, <polyline>, <polygon>) or <text> elements found',
+        'import_svg: no supported SVG shapes (<path>, <rect>, <circle>, <ellipse>, <line>, <polyline>, <polygon>), <text>, or <image> elements found',
       ],
       warnings: warnings,
     );
@@ -143,6 +152,8 @@ PanelOp? _compileGroup(
   int? behindLayer,
   int? aboveLayer,
   double? raiseBy,
+  String? baseDir,
+  SvgImageSize? Function(String path)? probeImageSize,
 }) {
   if (_isHidden(node, parentStyle, cssRules)) return null;
   final style = parentStyle.mergeNode(node, cssRules);
@@ -163,6 +174,8 @@ PanelOp? _compileGroup(
         strokeScale: strokeScale,
         warnings: warnings,
         isTopLevel: false,
+        baseDir: baseDir,
+        probeImageSize: probeImageSize,
       );
       if (sub != null) {
         // Flatten nested transform-only <g> without explicit id into parent group
@@ -185,6 +198,8 @@ PanelOp? _compileGroup(
         fitScale: fitScale,
         strokeScale: strokeScale,
         warnings: warnings,
+        baseDir: baseDir,
+        probeImageSize: probeImageSize,
       );
       if (leaf != null) children.add(leaf);
     }
@@ -200,7 +215,7 @@ PanelOp? _compileGroup(
   final place = explicitPlace.isNotEmpty
       ? explicitPlace
       : (isTopLevel ? fallbackPlace : '');
-  final keys = _parseDataKeys(node, baseOpacity: 1.0);
+  final keys = _parseDataKeys(node, baseOpacity: 1.0, fitScale: fitScale);
 
   return PanelOp(
     op: 'group',
@@ -226,6 +241,8 @@ PanelOp? _compileLeaf(
   required double fitScale,
   required double strokeScale,
   required List<String> warnings,
+  String? baseDir,
+  SvgImageSize? Function(String path)? probeImageSize,
 }) {
   if (_isHidden(node, parentStyle, cssRules)) return null;
   final style = parentStyle.mergeNode(node, cssRules);
@@ -240,6 +257,19 @@ PanelOp? _compileLeaf(
       cx: cx,
       cy: cy,
       fitScale: fitScale,
+    );
+  }
+  if (node.tag == 'image') {
+    return _compileImage(
+      node,
+      style: style,
+      mat: mat,
+      cx: cx,
+      cy: cy,
+      fitScale: fitScale,
+      warnings: warnings,
+      baseDir: baseDir,
+      probeImageSize: probeImageSize,
     );
   }
 
@@ -314,7 +344,11 @@ PanelOp? _compileLeaf(
     sayMap['blend'] = blend;
   }
 
-  final keys = _parseDataKeys(node, baseOpacity: effectiveOpacity);
+  final keys = _parseDataKeys(
+    node,
+    baseOpacity: effectiveOpacity,
+    fitScale: fitScale,
+  );
   final place = (node.attrs['data-place'] ?? node.attrs['data-stack'] ?? '')
       .trim()
       .toLowerCase();
@@ -330,6 +364,291 @@ PanelOp? _compileLeaf(
     place: place,
   );
 }
+
+PanelOp? _compileImage(
+  _XmlNode node, {
+  required _SvgStyle style,
+  required _Mat2D mat,
+  required double cx,
+  required double cy,
+  required double fitScale,
+  required List<String> warnings,
+  String? baseDir,
+  SvgImageSize? Function(String path)? probeImageSize,
+}) {
+  final rawHref = (node.attrs['href'] ?? node.attrs['xlink:href'] ?? '').trim();
+  if (rawHref.isEmpty) {
+    warnings.add('import_svg: skipped <image> without href');
+    return null;
+  }
+  if (rawHref.startsWith('data:') ||
+      rawHref.startsWith('http://') ||
+      rawHref.startsWith('https://')) {
+    warnings.add('import_svg: skipped remote/data-URI <image> "$rawHref"');
+    return null;
+  }
+
+  var filePath = rawHref;
+  if (filePath.startsWith('file://')) {
+    final uri = Uri.tryParse(filePath);
+    if (uri != null && uri.scheme == 'file') {
+      filePath = uri.toFilePath();
+    }
+  } else if (!filePath.startsWith('/') &&
+      baseDir != null &&
+      baseDir.isNotEmpty) {
+    final cleanBase = baseDir.endsWith('/')
+        ? baseDir.substring(0, baseDir.length - 1)
+        : baseDir;
+    filePath = '$cleanBase/$filePath';
+  }
+
+  final x = _numAttr(node, 'x') ?? 0.0;
+  final y = _numAttr(node, 'y') ?? 0.0;
+  final attrW = _numAttr(node, 'width');
+  final attrH = _numAttr(node, 'height');
+  final natural = probeImageSize?.call(filePath);
+  final naturalAspect =
+      (natural != null && natural.width > 0 && natural.height > 0)
+      ? natural.width / natural.height
+      : null;
+
+  double boxW;
+  double boxH;
+  if (attrW != null && attrW > 0 && attrH != null && attrH > 0) {
+    boxW = attrW;
+    boxH = attrH;
+  } else if (attrH != null && attrH > 0) {
+    boxH = attrH;
+    boxW = naturalAspect != null ? attrH * naturalAspect : attrH;
+  } else if (attrW != null && attrW > 0) {
+    boxW = attrW;
+    boxH = naturalAspect != null ? attrW / naturalAspect : attrW;
+  } else if (natural != null && natural.width > 0 && natural.height > 0) {
+    boxW = natural.width;
+    boxH = natural.height;
+  } else {
+    warnings.add(
+      'import_svg: skipped <image> without width/height "$filePath"',
+    );
+    return null;
+  }
+
+  final par = _parsePreserveAspectRatio(
+    node.attrs['preserveaspectratio'] ?? node.attrs['preserveAspectRatio'],
+  );
+
+  // Motolii's image quad at scale=(1,1) has height=1.0 and width=naturalAspect.
+  double localCx;
+  double localCy;
+  double scaleX;
+  double scaleY;
+  final sxMag = mat.scaleXMag;
+  final syMag = mat.scaleYMag;
+
+  if (par.none && naturalAspect != null) {
+    localCx = x + boxW * 0.5;
+    localCy = y + boxH * 0.5;
+    scaleY = boxH * syMag * fitScale;
+    scaleX = (boxW * sxMag * fitScale) / naturalAspect;
+  } else if (naturalAspect != null) {
+    final boxAspect = boxW / boxH;
+    final fitByHeight = par.slice
+        ? boxAspect < naturalAspect
+        : boxAspect > naturalAspect;
+    final drawH = fitByHeight ? boxH : boxW / naturalAspect;
+    final drawW = fitByHeight ? boxH * naturalAspect : boxW;
+    localCx = x + (boxW - drawW) * par.alignX + drawW * 0.5;
+    localCy = y + (boxH - drawH) * par.alignY + drawH * 0.5;
+    scaleY = drawH * syMag * fitScale;
+    scaleX = drawH * sxMag * fitScale;
+  } else {
+    localCx = x + boxW * 0.5;
+    localCy = y + boxH * 0.5;
+    scaleY = boxH * syMag * fitScale;
+    scaleX = boxH * sxMag * fitScale;
+  }
+
+  if (mat.determinant < 0) {
+    scaleX = -scaleX;
+  }
+
+  final (tx, ty) = mat.apply(localCx, localCy);
+  final mx = (tx - cx) * fitScale;
+  final my = (cy - ty) * fitScale;
+  final name = _layerName(node, 'Image');
+  final sayMap = <String, String>{'name': name, 'space': '2d'};
+  final setMap = <String, double>{
+    'x': _r3(mx),
+    'y': _r3(my),
+    'scale_x': _r3(scaleX),
+    'scale_y': _r3(scaleY),
+  };
+
+  final rot = mat.rotationDeg;
+  if (rot.abs() > 0.05) {
+    setMap['rotate'] = _r3(-rot);
+  }
+  final effectiveOpacity = style.opacity.clamp(0.0, 1.0);
+  if (effectiveOpacity < 0.999) {
+    setMap['opacity'] = _r3(effectiveOpacity);
+  }
+  final blend = (node.attrs['data-blend'] ?? style.blend).trim().toLowerCase();
+  if (blend.isNotEmpty && blend != 'normal') {
+    sayMap['blend'] = blend;
+  }
+
+  final keys = _parseDataKeys(
+    node,
+    baseOpacity: effectiveOpacity,
+    baseX: mx,
+    baseY: my,
+    fitScale: fitScale,
+  );
+  final place = (node.attrs['data-place'] ?? node.attrs['data-stack'] ?? '')
+      .trim()
+      .toLowerCase();
+
+  return PanelOp(
+    op: 'add',
+    kind: 'image',
+    file: filePath,
+    name: name,
+    setMap: setMap,
+    sayMap: sayMap,
+    keys: keys,
+    place: place,
+  );
+}
+
+({bool none, bool slice, double alignX, double alignY})
+_parsePreserveAspectRatio(String? raw) {
+  if (raw == null || raw.trim().isEmpty) {
+    return (none: false, slice: false, alignX: 0.5, alignY: 0.5);
+  }
+  final tokens = raw.trim().split(RegExp(r'\s+'));
+  var idx = 0;
+  if (tokens.isNotEmpty && tokens[0].toLowerCase() == 'defer') idx++;
+  if (idx >= tokens.length) {
+    return (none: false, slice: false, alignX: 0.5, alignY: 0.5);
+  }
+  final align = tokens[idx];
+  if (align.toLowerCase() == 'none') {
+    return (none: true, slice: false, alignX: 0.5, alignY: 0.5);
+  }
+  final lower = align.toLowerCase();
+  final ax = lower.startsWith('xmin')
+      ? 0.0
+      : (lower.startsWith('xmax') ? 1.0 : 0.5);
+  final ay = lower.endsWith('ymin')
+      ? 0.0
+      : (lower.endsWith('ymax') ? 1.0 : 0.5);
+  final slice =
+      idx + 1 < tokens.length && tokens[idx + 1].toLowerCase() == 'slice';
+  return (none: false, slice: slice, alignX: ax, alignY: ay);
+}
+
+/// Reads natural pixel dimensions from PNG, GIF, WebP, JPEG, or SVG header bytes.
+SvgImageSize? probeImageSizeFromBytes(List<int> bytes) {
+  final n = bytes.length;
+  if (n < 10) return null;
+
+  // PNG: 8-byte signature + IHDR width/height at offsets 16..23 (big-endian)
+  if (n >= 24 &&
+      bytes[0] == 0x89 &&
+      bytes[1] == 0x50 &&
+      bytes[2] == 0x4E &&
+      bytes[3] == 0x47) {
+    final w = _be32(bytes, 16);
+    final h = _be32(bytes, 20);
+    if (w > 0 && h > 0) return (width: w.toDouble(), height: h.toDouble());
+  }
+
+  // GIF87a / GIF89a: little-endian 16-bit width/height at offsets 6..9
+  if (bytes[0] == 0x47 &&
+      bytes[1] == 0x49 &&
+      bytes[2] == 0x46 &&
+      bytes[3] == 0x38) {
+    final w = bytes[6] | (bytes[7] << 8);
+    final h = bytes[8] | (bytes[9] << 8);
+    if (w > 0 && h > 0) return (width: w.toDouble(), height: h.toDouble());
+  }
+
+  // WebP: RIFF....WEBP followed by VP8X, VP8 , or VP8L chunk
+  if (n >= 30 &&
+      bytes[0] == 0x52 &&
+      bytes[1] == 0x49 &&
+      bytes[2] == 0x46 &&
+      bytes[3] == 0x46 &&
+      bytes[8] == 0x57 &&
+      bytes[9] == 0x45 &&
+      bytes[10] == 0x42 &&
+      bytes[11] == 0x50) {
+    final tag = String.fromCharCodes(bytes.sublist(12, 16));
+    if (tag == 'VP8X') {
+      final w = 1 + (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16));
+      final h = 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16));
+      if (w > 0 && h > 0) return (width: w.toDouble(), height: h.toDouble());
+    } else if (tag == 'VP8 ') {
+      final w = (bytes[26] | (bytes[27] << 8)) & 0x3FFF;
+      final h = (bytes[28] | (bytes[29] << 8)) & 0x3FFF;
+      if (w > 0 && h > 0) return (width: w.toDouble(), height: h.toDouble());
+    } else if (tag == 'VP8L' && bytes[20] == 0x2F) {
+      final bits =
+          bytes[21] | (bytes[22] << 8) | (bytes[23] << 16) | (bytes[24] << 24);
+      final w = 1 + (bits & 0x3FFF);
+      final h = 1 + ((bits >> 14) & 0x3FFF);
+      if (w > 0 && h > 0) return (width: w.toDouble(), height: h.toDouble());
+    }
+  }
+
+  // JPEG: SOI (FF D8) -> walk segments until SOF0..SOF15 (excluding DHT/JPG/DAC)
+  if (bytes[0] == 0xFF && bytes[1] == 0xD8) {
+    var i = 2;
+    while (i + 9 < n) {
+      if (bytes[i] != 0xFF) {
+        i++;
+        continue;
+      }
+      while (i < n && bytes[i] == 0xFF) {
+        i++;
+      }
+      if (i >= n) break;
+      final marker = bytes[i++];
+      if (marker == 0xD9 || marker == 0xDA) break;
+      if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) continue;
+      if (i + 2 > n) break;
+      final segLen = (bytes[i] << 8) | bytes[i + 1];
+      if (segLen < 2 || i + segLen > n) break;
+      final isSof =
+          marker >= 0xC0 &&
+          marker <= 0xCF &&
+          marker != 0xC4 &&
+          marker != 0xC8 &&
+          marker != 0xCC;
+      if (isSof && i + 7 < n) {
+        final h = (bytes[i + 3] << 8) | bytes[i + 4];
+        final w = (bytes[i + 5] << 8) | bytes[i + 6];
+        if (w > 0 && h > 0) return (width: w.toDouble(), height: h.toDouble());
+      }
+      i += segLen;
+    }
+  }
+
+  // SVG file referenced by <image href="...svg"/>
+  final headText = String.fromCharCodes(bytes.take(math.min(n, 1024)));
+  if (headText.contains('<svg')) {
+    final parsed = _parseXmlRoot(headText);
+    if (parsed != null && parsed.tag == 'svg') {
+      final vb = _parseViewBox(parsed);
+      if (vb.w > 0 && vb.h > 0) return (width: vb.w, height: vb.h);
+    }
+  }
+  return null;
+}
+
+int _be32(List<int> b, int o) =>
+    (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
 
 PanelOp? _compileText(
   _XmlNode node, {
@@ -515,6 +834,7 @@ PanelOp _buildTextOp(
     baseOpacity: effectiveOpacity,
     baseX: mx,
     baseY: my,
+    fitScale: fitScale,
   );
   final place = (node.attrs['data-place'] ?? node.attrs['data-stack'] ?? '')
       .trim()
@@ -537,6 +857,7 @@ List<PanelKeySpec> _parseDataKeys(
   required double baseOpacity,
   double baseX = 0.0,
   double baseY = 0.0,
+  double fitScale = 1.0,
 }) {
   final keys = <PanelKeySpec>[];
   const defaultEase = 'Bezier 0.22 1 0.36 1';
@@ -571,15 +892,22 @@ List<PanelKeySpec> _parseDataKeys(
     );
   }
 
-  // data-slide-x="-0.35@0.0..0.6" or data-slide-y="-0.15@0.1..0.55"
-  for (final (attr, prop, base) in [
-    ('data-slide-x', 'x', baseX),
-    ('data-slide-y', 'y', baseY),
+  // data-slide-x="-0.35@0.0..0.6" (stage units) or "-40px@0.0..0.6" (SVG px)
+  for (final (attr, prop, base, invertPx) in [
+    ('data-slide-x', 'x', baseX, false),
+    ('data-slide-y', 'y', baseY, true),
   ]) {
     final raw = node.attrs[attr]?.trim();
     if (raw == null || raw.isEmpty) continue;
     final parts = raw.split('@');
-    final delta = double.tryParse(parts[0].trim());
+    final deltaRaw = parts[0].trim().toLowerCase();
+    double? delta;
+    if (deltaRaw.endsWith('px')) {
+      final px = double.tryParse(deltaRaw.substring(0, deltaRaw.length - 2));
+      if (px != null) delta = (invertPx ? -px : px) * fitScale;
+    } else {
+      delta = double.tryParse(deltaRaw);
+    }
     final range = parts.length > 1 ? _parseTimeRange(parts[1]) : (0.0, 0.55);
     if (delta != null && range != null) {
       keys.add(
@@ -864,8 +1192,13 @@ class _Mat2D {
   (double, double) apply(double x, double y) =>
       (a * x + c * y + e, b * x + d * y + f);
 
-  double get scaleAvg =>
-      0.5 * (math.sqrt(a * a + b * b) + math.sqrt(c * c + d * d));
+  double get scaleXMag => math.sqrt(a * a + b * b);
+
+  double get scaleYMag => math.sqrt(c * c + d * d);
+
+  double get determinant => a * d - b * c;
+
+  double get scaleAvg => 0.5 * (scaleXMag + scaleYMag);
 
   double get rotationDeg => math.atan2(b, a) * 180.0 / math.pi;
 }

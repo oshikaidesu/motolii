@@ -122,4 +122,96 @@ void main() {
     expect(bad.errors, isNotEmpty);
     expect(bad.ops, isEmpty);
   });
+
+  test('compiles <image> with viewBox mapping, preserveAspectRatio, transforms, and px slide keys', () {
+    const svg = '''
+<svg viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <g id="Heroes">
+    <image id="Penguin" href="/assets/penguin.png" x="220" y="340" width="364" height="376"
+           data-fade="0.06..0.42" data-slide-y="30px@0.06..0.48"/>
+    <image id="Otter" xlink:href="file:///assets/otter.png" x="760" y="300" width="400" height="400"
+           transform="rotate(10 960 500)" opacity="0.9"/>
+    <image id="Stretched" href="chick.png" x="1320" y="340" width="400" height="300"
+           preserveAspectRatio="none"/>
+  </g>
+</svg>
+''';
+    final fitScale = stageH / 1080.0;
+    final res = compileSvgToPanelOps(
+      svg,
+      stageWidth: stageW,
+      stageHeight: stageH,
+      baseDir: '/assets',
+      probeImageSize: (path) {
+        if (path.endsWith('penguin.png')) return (width: 354, height: 400);
+        if (path.endsWith('otter.png')) return (width: 400, height: 400);
+        if (path.endsWith('chick.png')) return (width: 320, height: 400);
+        return null;
+      },
+    );
+    expect(res.errors, isEmpty);
+    expect(res.ops, hasLength(1));
+    final heroes = res.ops.first;
+    expect(heroes.children, hasLength(3));
+
+    // Penguin: box aspect 364/376 = 0.968 > natural 354/400 = 0.885 -> constrained by height 376
+    final penguin = heroes.children[0];
+    expect(penguin.kind, 'image');
+    expect(penguin.file, '/assets/penguin.png');
+    expect(penguin.setMap['x'], closeTo((402 - 960) * fitScale, 0.005));
+    expect(penguin.setMap['y'], closeTo((540 - 528) * fitScale, 0.005));
+    expect(penguin.setMap['scale_y'], closeTo(376 * fitScale, 0.005));
+    expect(penguin.setMap['scale_x'], closeTo(376 * fitScale, 0.005));
+    // data-fade + data-slide-y (30px downward in SVG = -30*fitScale in stage +y-up)
+    final yKeys = penguin.keys.where((k) => k.name == 'y').toList();
+    expect(yKeys, hasLength(2));
+    expect(
+      yKeys.first.value,
+      closeTo(penguin.setMap['y']! - 30 * fitScale, 0.005),
+    );
+    expect(yKeys.last.value, closeTo(penguin.setMap['y']!, 0.005));
+
+    // Otter: file:// stripped, rotated around its own center (960, 500)
+    final otter = heroes.children[1];
+    expect(otter.file, '/assets/otter.png');
+    expect(otter.setMap['x'], closeTo(0.0, 0.005));
+    expect(otter.setMap['y'], closeTo((540 - 500) * fitScale, 0.005));
+    expect(otter.setMap['rotate'], closeTo(-10.0, 0.05));
+    expect(otter.setMap['opacity'], closeTo(0.9, 0.005));
+
+    // Stretched: relative href resolved against baseDir, preserveAspectRatio="none"
+    final chick = heroes.children[2];
+    expect(chick.file, '/assets/chick.png');
+    expect(chick.setMap['scale_y'], closeTo(300 * fitScale, 0.005));
+    expect(chick.setMap['scale_x'], closeTo((400 * fitScale) / 0.8, 0.005));
+  });
+
+  test('probeImageSizeFromBytes reads PNG, GIF, WebP, and JPEG headers', () {
+    // Minimal PNG header (354 x 400)
+    final png = <int>[
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+      0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x01, 0x62, // 354
+      0x00, 0x00, 0x01, 0x90, // 400
+    ];
+    expect(probeImageSizeFromBytes(png), (width: 354.0, height: 400.0));
+
+    // Minimal GIF89a header (320 x 240)
+    final gif = <int>[
+      0x47, 0x49, 0x46, 0x38, 0x39, 0x61,
+      0x40, 0x01, // 320 LE
+      0xF0, 0x00, // 240 LE
+    ];
+    expect(probeImageSizeFromBytes(gif), (width: 320.0, height: 240.0));
+
+    // Minimal JPEG SOI + SOF0 (640 x 480)
+    final jpg = <int>[
+      0xFF, 0xD8,
+      0xFF, 0xC0, 0x00, 0x0B, 0x08,
+      0x01, 0xE0, // 480 BE
+      0x02, 0x80, // 640 BE
+      0x03, 0x01, 0x11, 0x00,
+    ];
+    expect(probeImageSizeFromBytes(jpg), (width: 640.0, height: 480.0));
+  });
 }

@@ -297,7 +297,7 @@ class MotoliiMcpBridge {
       'annotations': _writeAnnotations,
       'description':
           'Pre-flight validate (0ms) and apply one or more Motolii operations atomically in a single undo step, returning `created` layer IDs + live `rect`s AND rendered preview PNG(s) immediately. '
-          'For multi-element graphics, marks, or editorial layouts, you can pass ONE clean `1920x1080` `<svg>` directly via `{"op":"import_svg","svg":"<svg viewBox=\\"0 0 1920 1080\\">...</svg>"}` (or `"file":"/abs/path.svg"`) and Motolii compiles `<g>` -> `group`, shapes -> editable `shape` (`path`), and `<text>` -> editable `text` layers automatically! '
+          'For multi-element graphics, marks, or full compositions (including `<image href="/abs/path.png" x="..." y="..." width="..." height="..."/>`), you can pass ONE clean `1920x1080` `<svg>` directly via `{"op":"import_svg","svg":"<svg viewBox=\\"0 0 1920 1080\\">...</svg>"}` (or `"file":"/abs/path.svg"`) and Motolii compiles `<g>` -> `group`, shapes -> editable `shape` (`path`), `<text>` -> editable `text`, and `<image>` -> native `image` layers automatically! '
           'Or use compact `op:"group"` (with nested `children`) and a single unified `props: {...}` map, and `op:"update"` with `layer` + `props`/`keys` to tweak existing layers.',
       'inputSchema': {
         'type': 'object',
@@ -354,7 +354,7 @@ class MotoliiMcpBridge {
                 },
                 'svg': {
                   'type': 'string',
-                  'description': 'Inline `<svg viewBox="0 0 1920 1080">...</svg>` markup for `op:"import_svg"` (compiled into editable native Motolii groups, path shapes, and text layers).',
+                  'description': 'Inline `<svg viewBox="0 0 1920 1080">...</svg>` markup for `op:"import_svg"` (compiled into editable native Motolii groups, path shapes, text, and image layers).',
                 },
                 'kind': {
                   'type': 'string',
