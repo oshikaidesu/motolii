@@ -62,6 +62,31 @@ class Selection {
   /// The first selected stretch, for single-stretch consumers.
   StretchPicked? get stretch => _stretches.firstOrNull;
 
+  void _clearTimeItems() {
+    _keys.clear();
+    keyLead = null;
+    _stretches.clear();
+    stretchLead = null;
+  }
+
+  /// Replaces the exclusive time-item selection (either keyframes or stretches, never both at once).
+  void _setTimeItems({
+    Iterable<SelectedKeyframe>? keys,
+    SelectedKeyframe? keyLead,
+    Iterable<StretchPicked>? stretches,
+    StretchPicked? stretchLead,
+  }) {
+    _clearTimeItems();
+    if (keys != null) {
+      _keys.addAll(keys);
+      this.keyLead = keyLead ?? (_keys.isEmpty ? null : _keys.last);
+    } else if (stretches != null) {
+      _stretches.addAll(stretches);
+      this.stretchLead =
+          stretchLead ?? (_stretches.isEmpty ? null : _stretches.last);
+    }
+  }
+
   /// Selects the layer [id], or clears the selection when null.
   void select(int? id) {
     if (id == _selected &&
@@ -74,10 +99,7 @@ class Selection {
     many.clear();
     lead = null;
     _aim = null;
-    _keys.clear();
-    keyLead = null;
-    _stretches.clear();
-    stretchLead = null;
+    _clearTimeItems();
     _onLayerSelected();
     _onChanged();
   }
@@ -89,10 +111,7 @@ class Selection {
       ..addAll(ids);
     manyInOrder = many.isNotEmpty && inOrder;
     this.lead = many.isEmpty ? null : lead;
-    _keys.clear();
-    keyLead = null;
-    _stretches.clear();
-    stretchLead = null;
+    _clearTimeItems();
     if (many.isEmpty) {
       _selected = null;
       _aim = null;
@@ -104,11 +123,8 @@ class Selection {
 
   /// Selects one keyframe, or adds it to the selection when [add] is true.
   void pickKey(SelectedKeyframe k, {bool add = false}) {
-    if (!add) _keys.clear();
-    _keys.add(k);
-    keyLead = k;
-    _stretches.clear();
-    stretchLead = null;
+    final next = add ? {..._keys, k} : {k};
+    _setTimeItems(keys: next, keyLead: k);
     _selected = k.layer;
     _onLayerSelected();
     _onChanged();
@@ -116,12 +132,7 @@ class Selection {
 
   /// Selects exactly these keyframes, for example after a box selection.
   void pickKeys(Iterable<SelectedKeyframe> ks, {SelectedKeyframe? lead}) {
-    _keys
-      ..clear()
-      ..addAll(ks);
-    keyLead = lead ?? (_keys.isEmpty ? null : _keys.last);
-    _stretches.clear();
-    stretchLead = null;
+    _setTimeItems(keys: ks, keyLead: lead);
     if (_keys.isNotEmpty) _selected = _keys.first.layer;
     _onLayerSelected();
     _onChanged();
@@ -130,10 +141,7 @@ class Selection {
   /// Deselects all keyframes and stretches.
   void clearKeys() {
     if (_keys.isEmpty && _stretches.isEmpty) return;
-    _keys.clear();
-    keyLead = null;
-    _stretches.clear();
-    stretchLead = null;
+    _clearTimeItems();
     _onChanged();
   }
 
@@ -164,18 +172,12 @@ class Selection {
 
   /// Selects a stretch, or adds it to the selection when [add] is true. Shows the Ease panel.
   void pickStretch(int layer, String name, int from, {bool add = false}) {
-    if (!add) {
-      _keys.clear();
-      keyLead = null;
-      _stretches.clear();
-    }
     final s = stretchAt(layer, name, from);
-    if (s != null) {
-      _stretches.add(s);
-      stretchLead = s;
-    } else if (!add) {
-      stretchLead = null;
-    }
+    final next = <StretchPicked>[if (add) ..._stretches, ?s];
+    _setTimeItems(
+      stretches: next,
+      stretchLead: s ?? (add ? stretchLead : null),
+    );
     _selected = layer;
     _onLayerSelected();
     _onChanged();
@@ -184,12 +186,7 @@ class Selection {
 
   /// Replaces the selected stretches with [items] (used by unified Cmd/Shift range selection).
   void pickStretches(Iterable<StretchPicked> items, {StretchPicked? lead}) {
-    _keys.clear();
-    keyLead = null;
-    _stretches
-      ..clear()
-      ..addAll(items);
-    stretchLead = lead ?? (_stretches.isEmpty ? null : _stretches.last);
+    _setTimeItems(stretches: items, stretchLead: lead);
     if (_stretches.isNotEmpty) {
       _selected = (lead ?? _stretches.last).layer;
       _onLayerSelected();

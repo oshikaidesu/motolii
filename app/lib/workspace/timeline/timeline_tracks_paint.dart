@@ -1,6 +1,7 @@
 // Painting for the timeline's tracks: each row's bar (fill, keyframes, easing curves, video frames, sound wave)
 // and the value line of an open property lane.
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
@@ -446,30 +447,11 @@ class TimelineTracksPainter extends CustomPainter {
       );
     }
     for (final st in r.stretches) {
-      // The easing between each keyframe and the next, drawn as a thin line inside the bar
+      // Coloured motion-velocity heat bar between keyframes: quiet at rest, bright at peak motion speed.
       final xa = view.x(drag.previewKeyFrame(r.id, st.from)),
           xb = view.x(drag.previewKeyFrame(r.id, st.to));
       if (xb - xa < 6 || xb < 0 || xa > s.width) continue;
-      final h = bar.height * .72, base = cy + h / 2;
-      final line = Path()
-        ..moveTo(xa, base - st.shape.first.clamp(-.5, 1.5) * h);
-      _wayLine(
-        line,
-        st.shape,
-        xa,
-        xb,
-        s.width,
-        (v) => base - v.clamp(-.5, 1.5) * h,
-      );
-      c.drawPath(
-        line,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..strokeJoin = StrokeJoin.round
-          ..isAntiAlias = true
-          ..color = Color.lerp(fill, Grey.g100, r.dim ? .25 : .6)!,
-      );
+      _drawMotionHeatLine(c, xa, xb, cy, fill, st.shape, dim: r.dim);
     }
     for (final k in r.keys) {
       final x = view.x(drag.previewKeyFrame(r.id, k));
@@ -506,10 +488,72 @@ class TimelineTracksPainter extends CustomPainter {
     if (lift > 0) c.restore();
   }
 
+  /// Draws a motion-velocity heat strip between two keyframes on a layer bar.
+  /// Samples the derivative |dv/dt| of [shape] into a smooth horizontal gradient so peaks of visual motion stand out.
+  void _drawMotionHeatLine(
+    Canvas c,
+    double xa,
+    double xb,
+    double cy,
+    Color barFill,
+    List<double> shape, {
+    required bool dim,
+  }) {
+    final n = shape.length - 1;
+    if (n <= 0) return;
+    const stopsCount = 12;
+    final colors = <Color>[];
+    final stops = <double>[];
+    final quiet = Color.lerp(
+      barFill,
+      Grey.g100,
+      dim ? .18 : .32,
+    )!.withValues(alpha: dim ? .30 : .42);
+    final mid = Color.lerp(
+      barFill,
+      WindowTokens.accent,
+      .55,
+    )!.withValues(alpha: dim ? .45 : .82);
+    final hot = Color.lerp(
+      WindowTokens.accent,
+      Grey.g100,
+      .28,
+    )!.withValues(alpha: dim ? .55 : .98);
+
+    for (var sIdx = 0; sIdx <= stopsCount; sIdx++) {
+      final t = sIdx / stopsCount;
+      final idx = (t * n).round().clamp(0, n);
+      final lo = math.max(0, idx - 1);
+      final hi = math.min(n, idx + 1);
+      final span = hi - lo;
+      // Normalised velocity: 1.0 = linear, >2.0 = brisk ease peak, ~0 = hold/rest.
+      final speed = span > 0 ? ((shape[hi] - shape[lo]).abs() * n / span) : 0.0;
+      final heat = (speed / 2.4).clamp(0.0, 1.0);
+      final col = heat < 0.5
+          ? Color.lerp(quiet, mid, heat * 2)!
+          : Color.lerp(mid, hot, (heat - 0.5) * 2)!;
+      colors.add(col);
+      stops.add(t);
+    }
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromLTRB(xa, cy - 1.75, xb, cy + 1.75),
+      const Radius.circular(1.75),
+    );
+    c.drawRRect(
+      rect,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          Offset(xa, cy),
+          Offset(xb, cy),
+          colors,
+          stops,
+        ),
+    );
+  }
+
   /// Draws a property lane, like an envelope in an Ableton Live lane.
   /// Keyframes are breakpoints at their values, lowest at the bottom, joined by each keyframe's easing curve.
   /// Nothing is drawn before the first or after the last keyframe, because with many lanes a full-width line says nothing.
-  /// The line is a lighter shade of the bar's colour, like the bar's own easing lines.
   void _lane(
     Canvas c,
     Size s,
@@ -525,52 +569,75 @@ class TimelineTracksPainter extends CustomPainter {
       view.x(drag.previewKeyFrame(r.id, q.$1, property: r.name)),
       top + (1 - q.$2) * h,
     );
-    final line = Path()..moveTo(at(pts.first).dx, at(pts.first).dy);
-    for (var i = 0; i < pts.length; i++) {
-      final a = at(pts[i]),
-          way = i + 1 < pts.length ? r.laneWays?.elementAtOrNull(i) : null;
-      line.lineTo(a.dx, a.dy);
-      if (way == null) continue;
-      final b = at(pts[i + 1]);
-      // Overshoot is clamped to stay within the lane.
-      _wayLine(
-        line,
-        way,
-        a.dx,
-        b.dx,
-        s.width,
-        (v) => (a.dy + (b.dy - a.dy) * v).clamp(top - 3, top + h + 3),
-      );
-    }
-    for (final i in r.laneOn) {
-      if (i < 0 || i + 1 >= pts.length) continue;
-      final la = at(pts[i]).dx, lb = at(pts[i + 1]).dx;
-      final band = Rect.fromLTRB(
-        la,
-        cy - TimelineMetrics.row / 2,
-        lb,
-        cy + TimelineMetrics.row / 2,
-      );
-      c.drawRect(
-        band,
-        Paint()..color = WindowTokens.accent.withValues(alpha: .10),
-      );
-      for (final ex in [la, lb]) {
-        c.drawRect(
-          Rect.fromLTWH(ex, band.top, 1.5, band.height),
-          Paint()..color = WindowTokens.accent,
+
+    // Merge contiguous selected stretch indices into clean rounded pills without noisy interior divider bars.
+    if (r.laneOn.isNotEmpty) {
+      final sorted = [
+        for (final idx in r.laneOn)
+          if (idx >= 0 && idx + 1 < pts.length) idx,
+      ]..sort();
+      final bandTop = cy - TimelineMetrics.row / 2 + 2;
+      final bandBot = cy + TimelineMetrics.row / 2 - 2;
+      final fillPaint = Paint()
+        ..color = WindowTokens.accent.withValues(alpha: .14);
+      final strokePaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
+        ..color = WindowTokens.accent.withValues(alpha: .48);
+      var k = 0;
+      while (k < sorted.length) {
+        final start = sorted[k];
+        var end = start;
+        while (k + 1 < sorted.length && sorted[k + 1] == end + 1) {
+          k++;
+          end = sorted[k];
+        }
+        final la = at(pts[start]).dx;
+        final lb = at(pts[end + 1]).dx;
+        final pill = RRect.fromRectAndRadius(
+          Rect.fromLTRB(la, bandTop, lb, bandBot),
+          const Radius.circular(4),
         );
+        c.drawRRect(pill, fillPaint);
+        c.drawRRect(pill.deflate(0.5), strokePaint);
+        k++;
       }
     }
-    c.drawPath(
-      line,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
-        ..strokeJoin = StrokeJoin.round
-        ..isAntiAlias = true
-        ..color = col,
-    );
+
+    // Draw unselected segments quietly and selected segments with a crisp accent stroke.
+    final basePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..strokeJoin = StrokeJoin.round
+      ..isAntiAlias = true
+      ..color = col.withValues(alpha: r.laneOn.isEmpty ? 1.0 : .65);
+    final hotPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round
+      ..isAntiAlias = true
+      ..color = WindowTokens.accent;
+
+    for (var i = 0; i + 1 < pts.length; i++) {
+      final a = at(pts[i]), b = at(pts[i + 1]);
+      final way = r.laneWays?.elementAtOrNull(i);
+      final seg = Path()..moveTo(a.dx, a.dy);
+      if (way != null) {
+        _wayLine(
+          seg,
+          way,
+          a.dx,
+          b.dx,
+          s.width,
+          (v) => (a.dy + (b.dy - a.dy) * v).clamp(top - 3, top + h + 3),
+        );
+      } else {
+        seg.lineTo(b.dx, b.dy);
+      }
+      c.drawPath(seg, r.laneOn.contains(i) ? hotPaint : basePaint);
+    }
+
     for (final q in pts) {
       final center = at(q);
       final on = r.picked.contains(q.$1);

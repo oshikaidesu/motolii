@@ -123,18 +123,13 @@ class TrackDrag extends ChangeNotifier {
   // Double-click detection on property lanes.
   DateTime? _lanePressed;
   Offset _laneAt = Offset.zero;
-  // Deferred plain-click actions so grabbing an already-selected item or starting a Shift/Cmd marquee never loses selection on pointer down.
-  int? _pendingPlainLayerTap;
-  SelectedKeyframe? _pendingPlainKeyTap;
-  bool _pendingBlankClear = false;
-  // Modifier snapshot at pointer down so lane clicks (handled on release) keep Shift/Cmd even if released slightly early.
+  // Single deferred release action when pointer down landed on an already multi-selected item or blank space,
+  // so drags preserve the multi-selection while plain clicks narrow or clear on release.
+  ({int? layer, SelectedKeyframe? key, StretchPicked? stretch, bool clear})?
+  _pendingTap;
   ({bool add, bool span}) _downMods = (add: false, span: false);
 
-  void _clearPendingTaps() {
-    _pendingPlainLayerTap = null;
-    _pendingPlainKeyTap = null;
-    _pendingBlankClear = false;
-  }
+  void _clearPendingTaps() => _pendingTap = null;
 
   /// Hover: update cursor only (no tracks repaint).
   void hover(Offset p) {
@@ -533,65 +528,43 @@ class TrackDrag extends ChangeNotifier {
   );
 
   /// Click release (only fires when the gesture did not become a drag):
-  /// finishes deferred plain-click narrowing/clearing, or handles property-lane clicks.
+  /// finishes deferred plain-click narrowing/clearing and handles property-lane double-click keyframe creation.
   void tapUp(Offset p) {
     final ws = workspace!;
-    final pendingLayer = _pendingPlainLayerTap;
-    final pendingKey = _pendingPlainKeyTap;
-    final pendingBlank = _pendingBlankClear;
-    final modsNow = clickKeys();
-    final isAdd = modsNow.add || _downMods.add;
-    final isSpan = modsNow.span || _downMods.span;
+    final pending = _pendingTap;
     _downMods = (add: false, span: false);
     _clearPendingTaps();
 
-    if (pendingKey != null) {
-      ws.pickKey(pendingKey);
+    if (pending?.key case final key?) {
+      ws.pickKey(key);
       return;
     }
-    if (pendingLayer != null) {
-      ws.select(pendingLayer);
-      ws.selection.lead = pendingLayer;
+    if (pending?.stretch case final st?) {
+      ws.pickStretches([st], lead: st);
       return;
     }
-    if (pendingBlank) {
+    if (pending?.layer case final id?) {
+      ws.select(id);
+      ws.selection.lead = id;
+      return;
+    }
+    if (pending?.clear == true) {
+      if (timeline_service.isConnected(ws)) {
+        final hit = hitAt(p);
+        if (hit is LaneBlankHit &&
+            _checkLaneDoubleClick(ws, hit.layer.id, hit.property, p)) {
+          return;
+        }
+      }
       ws.select(null);
       return;
     }
 
     if (!timeline_service.isConnected(ws)) return;
     switch (hitAt(p)) {
-      case LaneKeyHit(:final layer, :final property, :final frame):
-        selectTimelineKeyframe(
-          ws,
-          (layer: layer.id, frame: frame),
-          order: orderedKeyframesFor(
-            ws,
-            laneLayer: layer.id,
-            laneProperty: property,
-          ),
-          add: isAdd,
-          span: isSpan,
-        );
-      case LaneStretchHit(
-        :final layer,
-        :final property,
-        :final fromFrame,
-        :final laneFrames,
-      ):
-        if (_checkLaneDoubleClick(ws, layer.id, property, p)) return;
-        selectTimelineStretch(
-          ws,
-          layer.id,
-          property,
-          fromFrame,
-          laneFrames: laneFrames,
-          add: isAdd,
-          span: isSpan,
-        );
-      case LaneBlankHit(:final layer, :final property):
-        if (_checkLaneDoubleClick(ws, layer.id, property, p)) return;
-        if (!isAdd && !isSpan) ws.clearKeys();
+      case LaneStretchHit(:final layer, :final property) ||
+          LaneBlankHit(:final layer, :final property):
+        _checkLaneDoubleClick(ws, layer.id, property, p);
       default:
         break;
     }
@@ -623,7 +596,8 @@ class TrackDrag extends ChangeNotifier {
     return true;
   }
 
-  /// Press: select keyframe or layer, or arm deferred narrowing/blank clear for tapUp.
+  /// Press: unified immediate selection for bars, keys, and stretches (both bar rows and property lanes).
+  /// When clicking an already multi-selected item without modifiers, defers narrowing to [tapUp] so dragging moves all.
   void tapDown(Offset p) {
     _clearPendingTaps();
     final ws = workspace!;
@@ -631,20 +605,65 @@ class TrackDrag extends ChangeNotifier {
     _downMods = k;
 
     switch (hitAt(p)) {
-      case StretchHandleHit() ||
-          LaneKeyHit() ||
-          LaneStretchHit() ||
-          LaneBlankHit():
-        // Property lanes handle click on release (supports double-click, Cmd/Shift keys & stretches, and lane marquee).
+      case StretchHandleHit():
         return;
-      case BarKeyHit(:final layer, :final frame):
+      case LaneKeyHit(:final layer, :final property, :final frame):
         final SelectedKeyframe key = (layer: layer.id, frame: frame);
-        // Keep multi-key selection intact on pointer down so dragging moves all selected keys; narrow on plain tapUp.
         if (!k.add && !k.span && ws.keys.length > 1 && ws.keys.contains(key)) {
-          _pendingPlainKeyTap = key;
+          _pendingTap = (layer: null, key: key, stretch: null, clear: false);
           return;
         }
-        selectTimelineKeyframe(ws, key);
+        selectTimelineKeyframe(
+          ws,
+          key,
+          order: orderedKeyframesFor(
+            ws,
+            laneLayer: layer.id,
+            laneProperty: property,
+          ),
+          add: k.add,
+          span: k.span,
+        );
+      case LaneStretchHit(
+        :final layer,
+        :final property,
+        :final fromFrame,
+        :final laneFrames,
+      ):
+        final target = resolveTimelineStretch(
+          ws,
+          layer.id,
+          property,
+          fromFrame,
+        );
+        if (!k.add &&
+            !k.span &&
+            target != null &&
+            ws.stretches.length > 1 &&
+            ws.stretches.contains(target)) {
+          _pendingTap = (layer: null, key: null, stretch: target, clear: false);
+          return;
+        }
+        selectTimelineStretch(
+          ws,
+          layer.id,
+          property,
+          fromFrame,
+          laneFrames: laneFrames,
+          add: k.add,
+          span: k.span,
+        );
+      case LaneBlankHit():
+        if (!k.add && !k.span) {
+          _pendingTap = (layer: null, key: null, stretch: null, clear: true);
+        }
+      case BarKeyHit(:final layer, :final frame):
+        final SelectedKeyframe key = (layer: layer.id, frame: frame);
+        if (!k.add && !k.span && ws.keys.length > 1 && ws.keys.contains(key)) {
+          _pendingTap = (layer: null, key: key, stretch: null, clear: false);
+          return;
+        }
+        selectTimelineKeyframe(ws, key, add: k.add, span: k.span);
       case BarFadeHit(:final layer) ||
           BarTrimHit(:final layer) ||
           BarBodyHit(:final layer):
@@ -657,9 +676,13 @@ class TrackDrag extends ChangeNotifier {
             return;
           }
         }
-        if (!k.add && !k.span) _pendingBlankClear = true;
+        if (!k.add && !k.span) {
+          _pendingTap = (layer: null, key: null, stretch: null, clear: true);
+        }
       case BarSlipHit():
-        if (!k.add && !k.span) _pendingBlankClear = true;
+        if (!k.add && !k.span) {
+          _pendingTap = (layer: null, key: null, stretch: null, clear: true);
+        }
     }
   }
 
@@ -670,7 +693,7 @@ class TrackDrag extends ChangeNotifier {
   ) {
     if (!k.add && !k.span) {
       if (ws.many.length > 1 && ws.many.contains(layerId)) {
-        _pendingPlainLayerTap = layerId;
+        _pendingTap = (layer: layerId, key: null, stretch: null, clear: false);
         return;
       }
       if (ws.selected == layerId &&
@@ -680,7 +703,7 @@ class TrackDrag extends ChangeNotifier {
         return;
       }
     }
-    selectTimelineLayer(ws, layerId);
+    selectTimelineLayer(ws, layerId, add: k.add, span: k.span);
   }
 
   /// Cursor for the pointer at [p].

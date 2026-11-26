@@ -46,10 +46,8 @@ class _TimelinePaneState extends State<TimelinePane>
         TimelineLabelsView<TimelinePane>,
         TimelineTracksView<TimelinePane> {
   late final Ticker _ticker = createTicker(_tick);
-  late final Ticker _reorderTicker = createTicker(_reorderTick);
-  Duration _reorderLast = Duration.zero;
-  late final Ticker _dragScrollTicker = createTicker(_dragScrollTick);
-  Duration _dragScrollLast = Duration.zero;
+  late final Ticker _autoScrollTicker = createTicker(_autoScrollTick);
+  Duration _autoScrollLast = Duration.zero;
   late final Ticker _flingTicker = createTicker(_flingTick);
   Simulation? _flingSim;
   bool _flingHorizontal = true;
@@ -138,13 +136,12 @@ class _TimelinePaneState extends State<TimelinePane>
     media.addListener(_rebuild);
     rows.onLiftStart = () {
       _liftAnim.forward(from: 0);
-      _reorderLast = Duration.zero;
-      if (!_reorderTicker.isActive) _reorderTicker.start();
+      _syncAutoScroll();
     };
     rows.onShiftChanged = () => _shiftAnim.forward(from: 0);
     rows.onDropSettle = (done) {
       _liftAnim.stop();
-      _reorderTicker.stop();
+      _syncAutoScroll(forceStopReorder: true);
       _onDropDone = done;
       _dropAnim.forward(from: 0).whenCompleteOrCancel(() {
         final cb = _onDropDone;
@@ -152,14 +149,7 @@ class _TimelinePaneState extends State<TimelinePane>
         cb?.call();
       });
     };
-    drag.onDragStateChanged = () {
-      if (drag.isDragging) {
-        _dragScrollLast = Duration.zero;
-        if (!_dragScrollTicker.isActive) _dragScrollTicker.start();
-      } else {
-        _dragScrollTicker.stop();
-      }
-    };
+    drag.onDragStateChanged = _syncAutoScroll;
     HardwareKeyboard.instance.addHandler(_escapeKey);
     // Starts listening for requests from the app's commands (timeline_requests.dart).
     listenForRequests();
@@ -190,8 +180,7 @@ class _TimelinePaneState extends State<TimelinePane>
     workspace?.on[WorkspaceAspect.playing]!.removeListener(_listener);
     workspace?.on[WorkspaceAspect.picked]!.removeListener(_pickedListener);
     _ticker.dispose();
-    _reorderTicker.dispose();
-    _dragScrollTicker.dispose();
+    _autoScrollTicker.dispose();
     _flingTicker.dispose();
     _zoomAnim.dispose();
     _liftAnim.dispose();
@@ -310,20 +299,25 @@ class _TimelinePaneState extends State<TimelinePane>
   void _dropStep() =>
       rows.setDropProgress(Curves.easeOutCubic.transform(_dropAnim.value));
 
-  void _reorderTick(Duration elapsed) {
-    if (_reorderLast != Duration.zero) {
-      final dt = (elapsed - _reorderLast).inMicroseconds / 1e6;
-      rows.autoScrollStep(dt);
+  void _syncAutoScroll({bool forceStopReorder = false}) {
+    final need = (!forceStopReorder && rows.isReordering) || drag.isDragging;
+    if (need) {
+      if (!_autoScrollTicker.isActive) {
+        _autoScrollLast = Duration.zero;
+        _autoScrollTicker.start();
+      }
+    } else if (_autoScrollTicker.isActive) {
+      _autoScrollTicker.stop();
     }
-    _reorderLast = elapsed;
   }
 
-  void _dragScrollTick(Duration elapsed) {
-    if (_dragScrollLast != Duration.zero) {
-      final dt = (elapsed - _dragScrollLast).inMicroseconds / 1e6;
-      drag.autoScrollStep(dt);
+  void _autoScrollTick(Duration elapsed) {
+    if (_autoScrollLast != Duration.zero) {
+      final dt = (elapsed - _autoScrollLast).inMicroseconds / 1e6;
+      if (rows.isReordering) rows.autoScrollStep(dt);
+      if (drag.isDragging) drag.autoScrollStep(dt);
     }
-    _dragScrollLast = elapsed;
+    _autoScrollLast = elapsed;
   }
 
   void _stopFling() {
