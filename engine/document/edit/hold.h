@@ -2,6 +2,7 @@
 #define MOTOLII_DOCUMENT_EDIT_HOLD_H_
 
 // Dragging a layer, or a value of a layer.
+// 詳細: docs/design/live_updates.md
 // A drag has three steps: doc_hold starts it, doc_carry updates it, and the end
 // of the drag either keeps or discards it. This is the one form of every
 // pointer drag: a layer on the stage, its bar on the timeline, a number. While

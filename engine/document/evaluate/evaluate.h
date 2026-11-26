@@ -36,8 +36,7 @@ class SplatEffect;
 struct Video;
 
 // Properties actually read while building a layer (auto-recorded by
-// doc_number / doc_word). Lets drag previews, rebuild detection, and undo
-// fast-paths react automatically to any property without manual allowlists.
+// doc_number / doc_word). 詳細: docs/design/live_updates.md
 struct DocBuildDeps {
   std::unordered_map<std::string, double> nums;
   std::unordered_map<std::string, std::string> words;
