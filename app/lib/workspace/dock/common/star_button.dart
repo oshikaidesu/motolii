@@ -3,8 +3,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/media.dart' show drawStar, glyph;
-import 'package:motolii/workspace/shelf/tile_hover.dart';
 
 /// The star button that adds an item to Starred. It is shown on hover, on the selected row, or when set.
 class StarButton extends StatelessWidget {
@@ -18,7 +18,7 @@ class StarButton extends StatelessWidget {
   final VoidCallback onTap;
   final Color? ink;
   @override
-  Widget build(BuildContext context) => DockHover(
+  Widget build(BuildContext context) => Pressable(
     onTap: onTap,
     builder: (context, h) {
       final col =

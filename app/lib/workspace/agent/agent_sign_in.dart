@@ -4,12 +4,12 @@
 // terminal, where the person signs in; exit status 0 is success. An `env_var` way collects session-only variables
 // (kept in memory, never written to disk) and restarts the agent with them. Any other way runs `authenticate`.
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart' show NakedTextField;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/sign_in_script.dart';
 import 'package:motolii/widgets/forms/forms.dart';
-import 'package:motolii/widgets/text_gestures.dart';
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
 
 /// One way to sign in, as the agent sent it in authMethods.
@@ -89,6 +89,25 @@ class _SignInCard extends StatefulWidget {
 
 class _SignInCardState extends State<_SignInCard> {
   final _values = <String, String>{};
+  final _controllers = <String, TextEditingController>{};
+
+  static bool _isSecretEnv(String name) => !RegExp(
+    r'(url|host|endpoint|region|org|project|account|email|user)$',
+    caseSensitive: false,
+  ).hasMatch(name.trim());
+
+  TextEditingController _controllerFor(String name) => _controllers.putIfAbsent(
+    name,
+    () => TextEditingController(text: _values[name] ?? ''),
+  );
+
+  @override
+  void dispose() {
+    for (final c in _controllers.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -218,16 +237,16 @@ class _SignInCardState extends State<_SignInCard> {
                         borderRadius: Shape.round(WindowTokens.chipRadius),
                         border: Border.all(color: WindowTokens.line),
                       ),
-                      child: TypedField(
-                        text: _values[v.name] ?? '',
-                        standing: true,
+                      child: NakedTextField(
+                        controller: _controllerFor(v.name),
+                        obscureText: _isSecretEnv(v.name),
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        maxLines: 1,
                         style: TextStyles.value(Grey.g95),
-                        cursor: WindowTokens.accent,
-                        selection: WindowTokens.accent.withValues(alpha: .3),
-                        onPick: (val) => _values[v.name] = val.text,
-                        onDone: (val) {
-                          if (val != null) _values[v.name] = val;
-                        },
+                        cursorColor: WindowTokens.accent,
+                        cursorWidth: 1.5,
+                        onChanged: (val) => _values[v.name] = val,
                       ),
                     ),
                   ],

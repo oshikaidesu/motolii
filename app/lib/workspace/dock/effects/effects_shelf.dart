@@ -7,7 +7,6 @@ import 'package:motolii/workspace/dock/effects/effect_commands.dart';
 import 'package:motolii/workspace/dock/effects/effect_catalog.dart';
 import 'package:motolii/workspace/dock/effects/effect_map_pane.dart';
 import 'package:motolii/workspace/shelf/shelf_looks.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart' show DockHover;
 import 'package:motolii/workspace/shelf/tile_moving.dart';
 import 'package:motolii/workspace/state/custom_panel_service.dart'
     show hasCustomCardUi;
@@ -19,7 +18,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/context_menu.dart';
-import 'package:motolii/widgets/controls.dart' show IconPress;
+import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/resizable_band.dart';
@@ -98,7 +97,7 @@ class _EffectsShelfState extends State<EffectsShelf> {
     );
   }
 
-  Widget _tagChip(String label, bool on, ShelfContext c) => DockHover(
+  Widget _tagChip(String label, bool on, ShelfContext c) => Pressable(
     onTap: () => c.pickChip(on ? 'All' : label),
     builder: (context, h) => AnimatedContainer(
       duration: Motion.dur,

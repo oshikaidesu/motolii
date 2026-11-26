@@ -43,6 +43,18 @@ class FontsController {
 
   /// The shelf's map: where each font lies when the shelf is shown as a map.
   final map = ShelfMap('Fonts');
+  bool _disposed = false;
+  bool get isDisposed => _disposed;
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    map.dispose();
+    for (final img in dotImages.values) {
+      img.dispose();
+    }
+    dotImages.clear();
+  }
 
   /// The font files of this machine and of the project folder that the engine can set text in.
   /// They are read once, in the background. A font is named after its file; a collection (.ttc) is one row
@@ -81,7 +93,7 @@ class FontsController {
         ];
         unoffered = r.unoffered;
         samples = r.samples;
-        reads.value++;
+        if (!_disposed) reads.value++;
       });
 
   List<String>? _recent;
@@ -122,7 +134,7 @@ class FontsController {
             dotsDrawn[f] = drawn[i];
           }
         }
-        reads.value++;
+        if (!_disposed) reads.value++;
       });
 
   /// The sample text for a font: line 0 is for its dot on the map, and lines 1 and 2 are the two lines FontMap uses for FontCLIP.

@@ -2,15 +2,14 @@
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
-import 'package:naked_ui/naked_ui.dart';
+import 'package:naked_ui/naked_ui.dart' show NakedTextField;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/text_gestures.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show dockSearchAsked, dockSearchAwaited;
-import 'package:motolii/workspace/shelf/tile_hover.dart';
 
 /// The search field at the top of a shelf, with a hint while empty and a clear button once it has text.
 class ShelfSearchField extends StatefulWidget {
@@ -18,18 +17,28 @@ class ShelfSearchField extends StatefulWidget {
     super.key,
     required this.controller,
     required this.hint,
+    this.listenGlobalSearch = false,
   });
   final TextEditingController controller;
   final String hint;
+
+  /// When true, responds to global [dockSearchAsked] requests while visible.
+  final bool listenGlobalSearch;
   @override
   State<ShelfSearchField> createState() => _ShelfSearchFieldState();
 }
 
 class _ShelfSearchFieldState extends State<ShelfSearchField> {
+  bool get _composing {
+    final c = widget.controller.value.composing;
+    return c.isValid && !c.isCollapsed;
+  }
+
   late final _focus = FocusNode(
     onKeyEvent: (_, event) {
       if (event is KeyDownEvent &&
           event.logicalKey == LogicalKeyboardKey.escape &&
+          !_composing &&
           widget.controller.text.isNotEmpty) {
         widget.controller.clear();
         return KeyEventResult.handled;
@@ -41,22 +50,48 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
   void initState() {
     super.initState();
     _focus.addListener(_r);
-    dockSearchAsked.addListener(_asked);
-    if (dockSearchAwaited) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _asked());
+    widget.controller.addListener(_r);
+    if (widget.listenGlobalSearch) {
+      dockSearchAsked.addListener(_asked);
+      if (dockSearchAwaited) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _asked());
+      }
     }
   }
 
-  void _r() => setState(() {});
+  @override
+  void didUpdateWidget(ShelfSearchField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_r);
+      widget.controller.addListener(_r);
+    }
+    if (oldWidget.listenGlobalSearch != widget.listenGlobalSearch) {
+      if (widget.listenGlobalSearch) {
+        dockSearchAsked.addListener(_asked);
+        if (dockSearchAwaited) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => _asked());
+        }
+      } else {
+        dockSearchAsked.removeListener(_asked);
+      }
+    }
+  }
+
+  void _r() {
+    if (mounted) setState(() {});
+  }
 
   void _asked() {
-    if (!mounted) return;
+    if (!mounted || !widget.listenGlobalSearch || !TickerMode.of(context)) {
+      return;
+    }
     dockSearchAwaited = false;
     _focus.requestFocus();
     // The press that asked gives the keys back to the panel it came from one frame later (see inspector_panel.dart),
     // so ask again after that frame.
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => mounted ? _focus.requestFocus() : null,
+      (_) => mounted && TickerMode.of(context) ? _focus.requestFocus() : null,
     );
     WidgetsBinding.instance.scheduleFrame();
     widget.controller.selection = TextSelection(
@@ -67,7 +102,11 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
 
   @override
   void dispose() {
-    dockSearchAsked.removeListener(_asked);
+    widget.controller.removeListener(_r);
+    if (widget.listenGlobalSearch) {
+      dockSearchAsked.removeListener(_asked);
+    }
+    _focus.removeListener(_r);
     _focus.dispose();
     super.dispose();
   }
@@ -75,10 +114,9 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-    final well = NakedButton(
-      enableFeedback: false,
-      onPressed: _focus.requestFocus,
-      mouseCursor: MouseCursor.defer,
+    final well = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _focus.requestFocus,
       child: AnimatedContainer(
         duration: Motion.dur,
         curve: Motion.ease,
@@ -100,37 +138,32 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
             ),
             SizedBox(width: Shape.s(6)),
             Expanded(
-              child: Stack(
-                alignment: Alignment.centerLeft,
-                children: [
-                  if (c.text.isEmpty)
-                    IgnorePointer(
-                      child: Text(
-                        widget.hint,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyles.name(Grey.g56),
+              child: NakedTextField(
+                controller: c,
+                focusNode: _focus,
+                style: TextStyles.name(Grey.g95),
+                cursorColor: WindowTokens.accent,
+                cursorWidth: 1.5,
+                maxLines: 1,
+                builder: (context, field, editable) => Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    if (!field.hasText)
+                      IgnorePointer(
+                        child: Text(
+                          widget.hint,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyles.name(Grey.g56),
+                        ),
                       ),
-                    ),
-                  TextGestures(
-                    field: (k) => EditableText(
-                      key: k,
-                      rendererIgnoresPointer: true,
-                      controller: c,
-                      focusNode: _focus,
-                      style: TextStyles.name(Grey.g95),
-                      cursorColor: WindowTokens.accent,
-                      backgroundCursorColor: Grey.g44,
-                      selectionColor: Grey.g38,
-                      cursorWidth: 1.5,
-                      maxLines: 1,
-                    ),
-                  ),
-                ],
+                    editable,
+                  ],
+                ),
               ),
             ),
             if (c.text.isNotEmpty)
-              DockHover(
+              Pressable(
                 onTap: c.clear,
                 builder: (context, h) => Glyph(
                   AppGlyphs.close,

@@ -1,6 +1,7 @@
 // A band of a shelf whose height the user sets by dragging its grip.
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart' show NakedFocusableDetector;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
@@ -45,10 +46,10 @@ class _ResizableBandState extends State<ResizableBand> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(key: _box, height: _clamp(widget.height), child: widget.child),
-        MouseRegion(
-          cursor: SystemMouseCursors.resizeRow,
-          onEnter: (_) => setState(() => _hover = true),
-          onExit: (_) => setState(() => _hover = false),
+        NakedFocusableDetector(
+          mouseCursor: SystemMouseCursors.resizeRow,
+          canRequestFocus: false,
+          onHoverChange: (h) => setState(() => _hover = h),
           child: GestureDetector(
             supportedDevices: pressingDevices,
             key: widget.gripKey,
@@ -62,6 +63,7 @@ class _ResizableBandState extends State<ResizableBand> {
             onVerticalDragUpdate: (d) =>
                 widget.onHeight(_clamp(_h + d.globalPosition.dy - _from)),
             onVerticalDragEnd: (_) => setState(() => _drag = false),
+            onVerticalDragCancel: () => setState(() => _drag = false),
             onDoubleTap: () => widget.onHeight(widget.reset),
             child: Container(
               height: Shape.z(7),

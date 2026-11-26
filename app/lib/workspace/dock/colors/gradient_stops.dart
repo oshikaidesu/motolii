@@ -79,6 +79,37 @@ class _GradientStopsState extends State<GradientStops> {
   _held; // The stops as they are while one is being dragged.
   List<(Color, double)>?
   _before; // The stops before the drag started, for Escape cancel.
+  bool _listening = false;
+
+  void _addEscapeHandler() {
+    if (_listening) return;
+    _listening = true;
+    HardwareKeyboard.instance.addHandler(_escapeKey);
+  }
+
+  void _removeEscapeHandler() {
+    if (!_listening) return;
+    _listening = false;
+    HardwareKeyboard.instance.removeHandler(_escapeKey);
+  }
+
+  void _cancelDrag() {
+    _removeEscapeHandler();
+    final before = _before;
+    if (_held == null) return;
+    setState(() {
+      _held = null;
+      _before = null;
+    });
+    if (before != null) widget.onChanged(before);
+    widget.onDrag?.call(false);
+  }
+
+  @override
+  void dispose() {
+    _removeEscapeHandler();
+    super.dispose();
+  }
 
   bool _escapeKey(KeyEvent e) {
     if (e is! KeyDownEvent ||
@@ -86,14 +117,7 @@ class _GradientStopsState extends State<GradientStops> {
         _held == null) {
       return false;
     }
-    // Restore the stops from before the drag and tell the caller to discard the undo step.
-    final before = _before!;
-    setState(() {
-      _held = null;
-      _before = null;
-    });
-    widget.onChanged(before);
-    widget.onDrag?.call(false);
+    _cancelDrag();
     return true;
   }
 
@@ -161,14 +185,15 @@ class _GradientStopsState extends State<GradientStops> {
                     onHorizontalDragStart: (_) {
                       widget.onPick(i);
                       widget.onDrag?.call(true);
-                      HardwareKeyboard.instance.addHandler(_escapeKey);
+                      _addEscapeHandler();
                       setState(() {
                         _before = [...s];
                         _held = [...s];
                       });
                     },
                     onHorizontalDragUpdate: (d) {
-                      final held = _held!;
+                      final held = _held;
+                      if (held == null) return;
                       held[i] = (
                         held[i].$1,
                         (held[i].$2 + d.delta.dx / w).clamp(0.0, 1.0),
@@ -177,7 +202,7 @@ class _GradientStopsState extends State<GradientStops> {
                       widget.onChanged([...held]);
                     },
                     onHorizontalDragEnd: (_) {
-                      HardwareKeyboard.instance.removeHandler(_escapeKey);
+                      _removeEscapeHandler();
                       final held = _held;
                       if (held == null) return; // Already cancelled by Escape.
                       final at = held[i].$2;
@@ -188,6 +213,7 @@ class _GradientStopsState extends State<GradientStops> {
                       });
                       widget.onDrag?.call(false);
                     },
+                    onHorizontalDragCancel: _cancelDrag,
                     child: Container(
                       decoration: BoxDecoration(
                         color: col,

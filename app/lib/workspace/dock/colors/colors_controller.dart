@@ -44,4 +44,11 @@ class ColorsController {
 
   /// The colors, palettes and gradients the user has saved.
   final saved = SavedColors();
+
+  void dispose() {
+    tileKept?.cancel();
+    tileKept = null;
+    paletteShown.dispose();
+    hovered.dispose();
+  }
 }

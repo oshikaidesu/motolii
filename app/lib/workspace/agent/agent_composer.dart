@@ -8,9 +8,9 @@ import 'package:naked_ui/naked_ui.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/context_menu.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
 import 'package:motolii/workspace/agent/agent_settings.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
 
 class AgentComposer extends StatefulWidget {
   const AgentComposer({
@@ -112,11 +112,13 @@ class _AgentComposerState extends State<AgentComposer> {
                           ),
                           if (widget.onRemoveAttachment != null) ...[
                             SizedBox(width: Shape.s(4)),
-                            GestureDetector(
+                            Pressable(
                               onTap: () => widget.onRemoveAttachment!(path),
-                              child: Text(
+                              builder: (_, h) => Text(
                                 '×',
-                                style: TextStyles.micro(Grey.g56),
+                                style: TextStyles.micro(
+                                  h ? Grey.g95 : Grey.g56,
+                                ),
                               ),
                             ),
                           ],
@@ -171,7 +173,7 @@ class _AgentComposerState extends State<AgentComposer> {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   if (widget.onAttach != null)
-                    DockHover(
+                    Pressable(
                       onTap: widget.onAttach,
                       builder: (context, h) => Padding(
                         padding: EdgeInsets.only(right: Shape.s(8)),
@@ -182,9 +184,14 @@ class _AgentComposerState extends State<AgentComposer> {
                       ),
                     ),
                   if (talk.commands.isNotEmpty)
-                    GestureDetector(
-                      onTapUp: (d) => _showCommands(d.globalPosition),
-                      child: DockHover(
+                    Builder(
+                      builder: (b) => Pressable(
+                        onTap: () {
+                          final box = b.findRenderObject() as RenderBox?;
+                          if (box != null) {
+                            _showCommands(box.localToGlobal(Offset.zero));
+                          }
+                        },
                         builder: (context, h) => Padding(
                           padding: EdgeInsets.only(right: Shape.s(8)),
                           child: Text(
@@ -239,8 +246,9 @@ class _AgentComposerState extends State<AgentComposer> {
     final working = talk.sending,
         can =
             working || (talk.ready && widget.controller.text.trim().isNotEmpty);
-    return DockHover(
+    return Pressable(
       onTap: !can ? null : (working ? talk.stop : _send),
+      cursor: can ? SystemMouseCursors.click : MouseCursor.defer,
       builder: (context, h) => Container(
         width: Shape.z(22),
         height: Shape.z(22),

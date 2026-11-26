@@ -3,10 +3,13 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/open_in_host.dart' show openInHost;
 import 'package:motolii/storage/shelf_disk.dart' show deleteFile;
 import 'package:motolii/storage/text_file.dart' show readTextNow;
+import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/modal_card.dart' show ModalCard;
 import 'package:motolii/workspace/state/help_readme.dart'
     show crashLogsFolder, issueReportUrl;
 
@@ -24,96 +27,89 @@ Future<void> showCrashDialogIfNeeded(BuildContext context) async {
   if (!context.mounted) return;
   await showGeneralDialog<void>(
     context: context,
-    barrierDismissible: true,
+    barrierDismissible: false,
     barrierLabel: 'crash report',
-    barrierColor: Grey.g00.withValues(alpha: 0.65),
-    pageBuilder: (context, a1, a2) => Center(
-      child: _CrashDialog(report: report, path: path),
+    barrierColor: Grey.g00.withValues(alpha: 0),
+    pageBuilder: (dialogContext, a1, a2) => _CrashDialog(
+      report: report,
+      path: path,
+      onClose: () => Navigator.of(dialogContext).pop(),
     ),
   );
 }
 
 class _CrashDialog extends StatelessWidget {
-  const _CrashDialog({required this.report, required this.path});
+  const _CrashDialog({
+    required this.report,
+    required this.path,
+    required this.onClose,
+  });
   final String report;
   final String path;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 560,
-      constraints: const BoxConstraints(maxHeight: 420),
-      decoration: BoxDecoration(
-        color: Grey.g10,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Grey.g20, width: 0.5),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-            child: Text(
-              '前回クラッシュしました',
-              style: TextStyle(
-                color: Grey.g95,
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
+    return ModalCard(
+      title: '前回クラッシュしました',
+      onClose: onClose,
+      across: CrossAxisAlignment.stretch,
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: Shape.z(280)),
+          child: Container(
+            padding: EdgeInsets.all(Shape.s(10)),
+            decoration: BoxDecoration(
+              color: WindowTokens.well,
+              borderRadius: Shape.round(6),
+              border: Border.all(color: WindowTokens.line),
+            ),
+            child: SingleChildScrollView(
+              child: Text(
+                report,
+                style: TextStyles.value(Grey.g63).copyWith(height: 1.5),
               ),
             ),
           ),
-          Flexible(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: SingleChildScrollView(
-                child: Text(
-                  report,
-                  style: TextStyle(
-                    color: Grey.g56,
-                    fontSize: 11,
-                    fontFamily: 'monospace',
-                    height: 1.5,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                _button('コピー', () {
-                  Clipboard.setData(ClipboardData(text: report));
-                }),
-                const SizedBox(width: 8),
-                _button('問題を報告', () {
-                  Clipboard.setData(ClipboardData(text: report));
-                  openInHost(issueReportUrl);
-                }),
-                const SizedBox(width: 8),
-                _button('閉じる', () {
-                  deleteFile(path);
-                  Navigator.of(context).pop();
-                }),
-              ],
-            ),
-          ),
-        ],
-      ),
+        ),
+        SizedBox(height: Shape.s(12)),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            _button('コピー', () {
+              Clipboard.setData(ClipboardData(text: report));
+            }),
+            SizedBox(width: Shape.s(8)),
+            _button('問題を報告', () {
+              Clipboard.setData(ClipboardData(text: report));
+              openInHost(issueReportUrl);
+            }),
+            SizedBox(width: Shape.s(8)),
+            _button('閉じる', () {
+              deleteFile(path);
+              onClose();
+            }),
+          ],
+        ),
+      ],
     );
   }
 
-  Widget _button(String label, VoidCallback onPressed) => GestureDetector(
+  Widget _button(String label, VoidCallback onPressed) => Pressable(
     onTap: onPressed,
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-      decoration: BoxDecoration(
-        color: Grey.g13,
-        borderRadius: BorderRadius.circular(6),
+    builder: (_, hot) => AnimatedContainer(
+      duration: Motion.dur,
+      curve: Motion.ease,
+      padding: EdgeInsets.symmetric(
+        horizontal: Shape.s(12),
+        vertical: Shape.s(6),
       ),
-      child: Text(label, style: TextStyle(color: Grey.g95, fontSize: 12)),
+      decoration: BoxDecoration(
+        color: hot ? WindowTokens.raised : WindowTokens.well,
+        borderRadius: Shape.round(WindowTokens.radius),
+        border: Border.all(color: WindowTokens.line),
+      ),
+      child: Text(label, style: TextStyles.name(hot ? Grey.g100 : Grey.g91)),
     ),
   );
 }

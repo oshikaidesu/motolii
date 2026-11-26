@@ -17,8 +17,8 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/context_menu.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
 
 class AgentSettings extends StatefulWidget {
   const AgentSettings(this.talk, {super.key});
@@ -139,9 +139,12 @@ class _AgentSettingsState extends State<AgentSettings> {
             SizedBox(width: Shape.s(8)),
           ],
           if (_selects.isNotEmpty)
-            GestureDetector(
-              onTapUp: (d) => _open(d.globalPosition),
-              child: DockHover(
+            Builder(
+              builder: (b) => Pressable(
+                onTap: () {
+                  final box = b.findRenderObject() as RenderBox?;
+                  if (box != null) _open(box.localToGlobal(Offset.zero));
+                },
                 builder: (context, h) => Text(
                   '${label.isEmpty ? 'Settings' : label} ▾',
                   maxLines: 1,

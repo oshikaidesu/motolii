@@ -2,6 +2,7 @@
 // It is drawn flat, in the manner of a design tool's concept art: solid blocks, one outline width, very large type, and
 // the tool's own marks (a bounding box with handles, a tag beside a cursor, a pen path) used as the decoration.
 // A collage of those marks covers the whole window; the parts above it are opaque, so it shows wherever they leave room.
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
@@ -56,8 +57,6 @@ class _HomeWindowState extends State<HomeWindow> {
   static var byName = false;
   List<HomeProject> _docs = const [];
   List<HomeProject> _samples = const [];
-  String? _menu;
-  String? _asking;
   String _find = '';
   final _picked = <String>{};
   String? _lead;
@@ -137,13 +136,11 @@ class _HomeWindowState extends State<HomeWindow> {
 
   void _duplicate(HomeProject d) {
     duplicateProject(widget.folder, d);
-    _menu = null;
     _read();
   }
 
   void _trash(HomeProject d) {
     if (!trashProject(d)) return;
-    _menu = _asking = null;
     _read();
   }
 
@@ -188,8 +185,6 @@ class _HomeWindowState extends State<HomeWindow> {
       open: d.path == widget.open,
       picked: _picked.contains(d.path),
       selected: d.path == hero?.path,
-      menu: _menu == d.path,
-      asking: _asking == d.path,
       onTap: () {
         final k = clickKeys();
         if (_picked.isEmpty && !k.add && !k.span) return _choose(d.path);
@@ -208,17 +203,11 @@ class _HomeWindowState extends State<HomeWindow> {
           _lead = r.lead;
         });
       },
-      onMore: () => setState(() => _menu = _menu == d.path ? null : d.path),
       onOpen: () => widget.onOpen(d.path),
-      onSelect: () => setState(() {
-        _picked.add(d.path);
-        _menu = null;
-      }),
+      onSelect: () => setState(() => _picked.add(d.path)),
       onExport: () => widget.onExport([d.path]),
       onDuplicate: () => _duplicate(d),
-      onAskTrash: () => setState(() => _asking = d.path),
       onTrash: () => _trash(d),
-      onKeep: () => setState(() => _asking = null),
     );
 
     final side = Shape.z(232), ground = Grey.g00;
@@ -381,22 +370,55 @@ class _HomeWindowState extends State<HomeWindow> {
               ),
             ],
           ),
-          if (_settings) ...[
+          if (_settings)
             Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => _settings = false),
-                child: ColoredBox(color: Grey.g00.withValues(alpha: .3)),
+              child: Shortcuts(
+                shortcuts: const {
+                  SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+                  SingleActivator(LogicalKeyboardKey.period, meta: true):
+                      DismissIntent(),
+                },
+                child: Actions(
+                  actions: {
+                    DismissIntent: CallbackAction<DismissIntent>(
+                      onInvoke: (_) {
+                        setState(() => _settings = false);
+                        return null;
+                      },
+                    ),
+                  },
+                  child: FocusScope(
+                    autofocus: true,
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: ExcludeFocus(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => setState(() => _settings = false),
+                              child: ColoredBox(
+                                color: Grey.g00.withValues(alpha: .45),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Center(
+                          child: HomeSettingsPopover(
+                            folder: widget.folder,
+                            onFolder: widget.onFolder != null
+                                ? _pickFolder
+                                : null,
+                            onSkin: (name) =>
+                                setState(() => ColorTheme.wear(name)),
+                            onClose: () => setState(() => _settings = false),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
-            Center(
-              child: HomeSettingsPopover(
-                folder: widget.folder,
-                onFolder: widget.onFolder != null ? _pickFolder : null,
-                onSkin: (name) => setState(() => ColorTheme.wear(name)),
-              ),
-            ),
-          ],
         ],
       ),
     );

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/media.dart' show MiniSlider;
 import 'package:motolii/workspace/dock/common/shelf_footer.dart';
 import 'package:motolii/workspace/dock/media/file_node.dart';
@@ -11,7 +12,6 @@ import 'package:motolii/workspace/dock/media/file_tile.dart';
 import 'package:motolii/workspace/dock/media/media_commands.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
 import 'package:motolii/storage/sound_play.dart';
 import 'package:motolii/workspace/state/document/document_service.dart';
 import 'package:motolii/workspace/state/media/media_service.dart';
@@ -114,7 +114,7 @@ class FileFooter extends StatelessWidget {
         doneLabel: 'Folder', // Only folders and placeable files are listed, so what cannot be placed is a folder.
         fresh: can && !aimsMedia && !fills && !swaps, // Placing creates a new layer, filling or replacing acts on the selected one.
         more: all.length > 1
-            ? DockHover(
+            ? Pressable(
                 key: const ValueKey('files-replace-all'),
                 onTap: () => commands.replaceAll(all, n.id),
                 builder: (context, h) => Container(
@@ -171,19 +171,24 @@ class _StillSeconds extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final at = _stillSteps.indexOf(media.stillSeconds), s = media.stillSeconds;
-    Widget step(String word, int by) => DockHover(
-      key: ValueKey('media-still-$word'),
-      onTap: at + by < 0 || at + by >= _stillSteps.length
-          ? null
-          : () => c.set(() => media.stillSeconds = _stillSteps[at + by]),
-      builder: (_, h) => Padding(
-        padding: EdgeInsets.symmetric(horizontal: Shape.s(3)),
-        child: Text(
-          word == 'less' ? '−' : '+',
-          style: TextStyles.label(h ? Grey.g95 : Grey.g63),
+    Widget step(String word, int by) {
+      final enabled = at + by >= 0 && at + by < _stillSteps.length;
+      return Pressable(
+        key: ValueKey('media-still-$word'),
+        cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+        onTap: enabled
+            ? () => c.set(() => media.stillSeconds = _stillSteps[at + by])
+            : null,
+        builder: (_, h) => Padding(
+          padding: EdgeInsets.symmetric(horizontal: Shape.s(3)),
+          child: Text(
+            word == 'less' ? '−' : '+',
+            style: TextStyles.label(h && enabled ? Grey.g95 : Grey.g63),
+          ),
         ),
-      ),
-    );
+      );
+    }
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -306,10 +311,10 @@ class _ListenState extends State<_Listen> {
   }
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => Pressable(
     key: const ValueKey('media-listen'),
     onTap: _toggle,
-    child: Stack(
+    builder: (_, _) => Stack(
       fit: StackFit.expand,
       children: [
         FileArt(widget.n, widget.media),

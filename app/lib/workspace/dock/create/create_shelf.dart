@@ -36,11 +36,25 @@ import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/media/shelf_reads.dart';
 
 /// The Create shelf: filter chips above grouped tiles, and a footer for the selected tile.
-class CreateShelf extends StatelessWidget {
+class CreateShelf extends StatefulWidget {
   const CreateShelf(this.c, {super.key});
   final ShelfContext c;
+
+  @override
+  State<CreateShelf> createState() => _CreateShelfState();
+}
+
+class _CreateShelfState extends State<CreateShelf> {
+  final _menu = GlobalKey<ContextMenuState>();
+
+  void _showMenu(Offset at, List<ContextMenuItem> items) {
+    final box = _menu.currentContext?.findRenderObject() as RenderBox?;
+    _menu.currentState?.show(box?.globalToLocal(at) ?? Offset.zero, items);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final c = widget.c;
     final makes = [
       recipeGroup(c.ws),
       builtInGroups.first,
@@ -103,92 +117,97 @@ class CreateShelf extends StatelessWidget {
     final sel = c.foot(
       makes.expand((e) => e.$2).where((m) => m.id == c.sel).firstOrNull,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        FilterChips(
-          [
-            ('All', makes.fold<int>(0, (s, e) => s + e.$2.length)),
-            if (vismCount > 0) ('#vism', vismCount),
-            for (final (g, items) in makes) (g, items.length),
-          ],
-          active: c.chip,
-          onPick: c.pickChip,
-        ),
-        Expanded(
-          child: groups.isEmpty
-              ? EmptyShelf(c.query)
-              : ShelfMasonry(
-                  weights: [
-                    for (final (_, items) in groups) 1 + items.length / 3,
-                  ],
-                  children: [
-                    for (final (g, items) in groups)
-                      Padding(
-                        padding: EdgeInsets.only(bottom: WindowTokens.gutter),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            ShelfSection(
-                              g,
-                              count: items.length,
-                              hue: items.first.hue,
-                              folded:
-                                  c.query.isEmpty &&
-                                  c.mem.createFolded.contains(g),
-                              onTap: () => c.set(
-                                () => c.mem.createFolded.contains(g)
-                                    ? c.mem.createFolded.remove(g)
-                                    : c.mem.createFolded.add(g),
-                              ),
-                            ),
-                            if (!(c.query.isEmpty &&
-                                c.mem.createFolded.contains(g))) ...[
-                              const SizedBox(height: WindowTokens.gutter),
-                              ShelfGrid(
-                                shelfLooks['Create']!,
-                                shrinkWrap: true,
-                                count: items.length,
-                                tile: (i) {
-                                  final m = items[i];
-                                  return m.file != null &&
-                                          (m.pasted || shelfAdded(m.file!))
-                                      ? _OwnTile(
-                                          m,
-                                          c,
-                                          key: ValueKey('ws-own-${m.file}'),
-                                        )
-                                      : _makeTile(m, c);
-                                },
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-        ),
-        if (sel != null)
-          ShelfFooter(
-            preview: dockBadge(sel.g, sel.hue, size: Shape.z(34)),
-            title: '${sel.name} layer',
-            meta:
-                c.mem.trouble[sel.name] ??
-                'At ${c.ws.timecode()} · ${sel.what}',
-            action:
-                sel.onPicked ||
-                    (shadingOfTile.containsKey(sel.name) &&
-                        c.ws.selected != null)
-                ? 'Put on'
-                : 'Create',
-            // A tile creates a new layer. Copies are laid out on the picked layer, a material is put on it, and so is an empty
-            // expression (or a new layer when none is picked).
-            fresh:
-                !sel.onPicked &&
-                !(shadingOfTile.containsKey(sel.name) && c.ws.selected != null),
-            onAction: () => CreateCommands(c).make(sel),
+    return ContextMenu(
+      key: _menu,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FilterChips(
+            [
+              ('All', makes.fold<int>(0, (s, e) => s + e.$2.length)),
+              if (vismCount > 0) ('#vism', vismCount),
+              for (final (g, items) in makes) (g, items.length),
+            ],
+            active: c.chip,
+            onPick: c.pickChip,
           ),
-      ],
+          Expanded(
+            child: groups.isEmpty
+                ? EmptyShelf(c.query)
+                : ShelfMasonry(
+                    weights: [
+                      for (final (_, items) in groups) 1 + items.length / 3,
+                    ],
+                    children: [
+                      for (final (g, items) in groups)
+                        Padding(
+                          padding: EdgeInsets.only(bottom: WindowTokens.gutter),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              ShelfSection(
+                                g,
+                                count: items.length,
+                                hue: items.first.hue,
+                                folded:
+                                    c.query.isEmpty &&
+                                    c.mem.createFolded.contains(g),
+                                onTap: () => c.set(
+                                  () => c.mem.createFolded.contains(g)
+                                      ? c.mem.createFolded.remove(g)
+                                      : c.mem.createFolded.add(g),
+                                ),
+                              ),
+                              if (!(c.query.isEmpty &&
+                                  c.mem.createFolded.contains(g))) ...[
+                                const SizedBox(height: WindowTokens.gutter),
+                                ShelfGrid(
+                                  shelfLooks['Create']!,
+                                  shrinkWrap: true,
+                                  count: items.length,
+                                  tile: (i) {
+                                    final m = items[i];
+                                    return m.file != null &&
+                                            (m.pasted || shelfAdded(m.file!))
+                                        ? _OwnTile(
+                                            m,
+                                            c,
+                                            onShowMenu: _showMenu,
+                                            key: ValueKey('ws-own-${m.file}'),
+                                          )
+                                        : _makeTile(m, c);
+                                  },
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+          if (sel != null)
+            ShelfFooter(
+              preview: dockBadge(sel.g, sel.hue, size: Shape.z(34)),
+              title: '${sel.name} layer',
+              meta:
+                  c.mem.trouble[sel.name] ??
+                  'At ${c.ws.timecode()} · ${sel.what}',
+              action:
+                  sel.onPicked ||
+                      (shadingOfTile.containsKey(sel.name) &&
+                          c.ws.selected != null)
+                  ? 'Put on'
+                  : 'Create',
+              // A tile creates a new layer. Copies are laid out on the picked layer, a material is put on it, and so is an empty
+              // expression (or a new layer when none is picked).
+              fresh:
+                  !sel.onPicked &&
+                  !(shadingOfTile.containsKey(sel.name) &&
+                      c.ws.selected != null),
+              onAction: () => CreateCommands(c).make(sel),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -328,15 +347,15 @@ bool _isRecipe(ShelfContext c, String name) {
 /// code a way to its file
 /// The new name is stored beside the file and never changes the file (shelf_add.dart shelfRename).
 class _OwnTile extends StatefulWidget {
-  const _OwnTile(this.m, this.c, {super.key});
+  const _OwnTile(this.m, this.c, {required this.onShowMenu, super.key});
   final CreateTile m;
   final ShelfContext c;
+  final void Function(Offset at, List<ContextMenuItem> items) onShowMenu;
   @override
   State<_OwnTile> createState() => _OwnTileState();
 }
 
 class _OwnTileState extends State<_OwnTile> {
-  final _menu = GlobalKey<ContextMenuState>();
   bool _naming = false;
 
   void _renamed(String? to) {
@@ -365,20 +384,14 @@ class _OwnTileState extends State<_OwnTile> {
   }
 
   @override
-  Widget build(BuildContext context) => ContextMenu(
-    key: _menu,
-    child: _makeTile(
-      widget.m,
-      widget.c,
-      naming: _naming ? ShelfNameField(widget.m.name, _renamed) : null,
-      onMenu: (at) {
-        final box = _menu.currentContext?.findRenderObject() as RenderBox?;
-        _menu.currentState?.show(box?.globalToLocal(at) ?? Offset.zero, [
-          ContextMenuItem('Rename…', () => setState(() => _naming = true)),
-          if (widget.m.pasted)
-            ContextMenuItem(revealLabel, () => revealFile(widget.m.file!)),
-        ]);
-      },
-    ),
+  Widget build(BuildContext context) => _makeTile(
+    widget.m,
+    widget.c,
+    naming: _naming ? ShelfNameField(widget.m.name, _renamed) : null,
+    onMenu: (at) => widget.onShowMenu(at, [
+      ContextMenuItem('Rename…', () => setState(() => _naming = true)),
+      if (widget.m.pasted)
+        ContextMenuItem(revealLabel, () => revealFile(widget.m.file!)),
+    ]),
   );
 }

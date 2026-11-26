@@ -3,19 +3,18 @@
 // so a glance says what is being rendered); under it the file name, chosen format tabs and the destination folder;
 // then two ChipGroups for the picture (resolution, rate, quality) and options (motion blur, background); a summary
 // line (work area, frame count, rough size) and the Cancel / Render buttons. See [RenderButton] class comment.
-import 'package:motolii/storage/host_platform.dart'
-    show isRooted, hostIsWindows;
+import 'package:motolii/storage/host_platform.dart' show isRooted;
 import 'package:motolii/widgets/modal_card.dart';
 
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart' show NakedTextField;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/free_space.dart';
-import 'package:motolii/widgets/controls.dart' show Chip, Pressable;
+import 'package:motolii/widgets/controls.dart' show Chip, Pressable, Segmented;
 import 'package:motolii/widgets/forms/forms.dart';
-import 'package:motolii/widgets/text_gestures.dart';
 import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/document/document_reads.dart';
@@ -81,15 +80,9 @@ class _RenderState extends State<RenderButton> {
   }
 
   // The export formats the engine writes, chosen by file extension (see render_draw.h).
-  static final _formats = [
+  static const _formats = [
     ('MP4', '.mp4', "H.264, with the films' sound"),
-    (
-      'MOV',
-      '.mov',
-      hostIsWindows
-          ? 'HEVC (Solid) or ProRes 4444 alpha (Clear), with sound'
-          : 'HEVC (Solid) or ProRes 4444 alpha (Clear), with sound',
-    ),
+    ('MOV', '.mov', 'HEVC (Solid) or ProRes 4444 alpha (Clear), with sound'),
     ('GIF', '.gif', '15 frames a second, no sound'),
     ('PNG', '.png', 'a picture each, name_0001.png on'),
     ('JPEG', '.jpg', 'a JPEG each, name_0001.jpg on'),
@@ -158,26 +151,22 @@ class _RenderState extends State<RenderButton> {
       RenderHeader(w: w, h: h, from: from, to: to, frames: frames);
 
   /// Format tabs: the chosen format (which is what the file name ends with) is highlighted. Clicking a tab rewrites the
-  /// extension of the file name, and the description line under the tabs updates. Tabs rather than chips because a
-  /// format is a bigger choice than a resolution or a quality setting.
+  /// extension of the file name, and the description line under the tabs updates.
   Widget _formatTabs() {
-    return StatefulBuilder(
-      builder: (context, again) {
-        final chosen = _formats.firstWhere((f) => f.$2 == _ending);
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _name,
+      builder: (context, _, _) {
+        final idx = _formats
+            .indexWhere((f) => f.$2 == _ending)
+            .clamp(0, _formats.length - 1);
+        final chosen = _formats[idx];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                for (final (i, (label, ending, _)) in _formats.indexed) ...[
-                  if (i > 0) SizedBox(width: Shape.s(4)),
-                  _FormatTab(
-                    label: label,
-                    on: _ending == ending,
-                    onTap: () => again(() => _as(ending)),
-                  ),
-                ],
-              ],
+            Segmented(
+              items: [for (final f in _formats) f.$1],
+              index: idx,
+              onChanged: (i) => _as(_formats[i].$2),
             ),
             SizedBox(height: Shape.s(6)),
             Text(
@@ -199,28 +188,29 @@ class _RenderState extends State<RenderButton> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: Shape.s(10),
-            vertical: Shape.s(8),
-          ),
-          decoration: BoxDecoration(
-            color: WindowTokens.well,
-            borderRadius: Shape.round(5),
-            border: Border.all(color: WindowTokens.line),
-          ),
-          child: TextGestures(
-            field: (k) => EditableText(
-              key: k,
-              rendererIgnoresPointer: true,
-              controller: _name,
-              focusNode: _focus,
-              style: TextStyles.value(Grey.g95),
-              cursorColor: WindowTokens.accent,
-              backgroundCursorColor: Grey.g38,
-              maxLines: 1,
-              onSubmitted: (_) => _go(ws),
+        NakedTextField(
+          controller: _name,
+          focusNode: _focus,
+          style: TextStyles.value(Grey.g95),
+          cursorColor: WindowTokens.accent,
+          cursorWidth: 1.5,
+          maxLines: 1,
+          onSubmitted: (_) => _go(ws),
+          builder: (context, field, editable) => Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: Shape.s(10),
+              vertical: Shape.s(8),
             ),
+            decoration: BoxDecoration(
+              color: WindowTokens.well,
+              borderRadius: Shape.round(5),
+              border: Border.all(
+                color: field.isFocused
+                    ? WindowTokens.accentInk
+                    : WindowTokens.line,
+              ),
+            ),
+            child: editable,
           ),
         ),
         SizedBox(height: Shape.s(4)),
@@ -433,43 +423,6 @@ class RenderHeader extends StatelessWidget {
       ],
     );
   }
-}
-
-/// A format tab. On / Off are drawn flat; the on tab fills with the window's selected tint, the off tab is a plain
-/// row. Tabs are wider than chips so the format reads as a top-level choice.
-class _FormatTab extends StatelessWidget {
-  const _FormatTab({
-    required this.label,
-    required this.on,
-    required this.onTap,
-  });
-  final String label;
-  final bool on;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Pressable(
-    cursor: MouseCursor.defer,
-    onTap: onTap,
-    builder: (_, hover) => Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: Shape.s(14),
-        vertical: Shape.s(7),
-      ),
-      decoration: BoxDecoration(
-        color: on
-            ? WindowTokens.accent
-            : (hover ? WindowTokens.raised : WindowTokens.well),
-        borderRadius: Shape.round(5),
-        border: Border.all(color: on ? WindowTokens.accent : WindowTokens.line),
-      ),
-      child: Text(
-        label,
-        style: (on ? TextStyles.value(Accent.on) : TextStyles.value(Grey.g91))
-            .bold,
-      ),
-    ),
-  );
 }
 
 /// Formats [s] seconds as a short "0.00 s" label for the header.

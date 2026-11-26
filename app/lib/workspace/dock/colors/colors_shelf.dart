@@ -27,12 +27,34 @@ import 'package:motolii/workspace/state/workspace_scope.dart';
 /// - every palette as a small card of stripes, side by side in rows, where a press on a stripe takes that color
 ///   (as the palette cards of Coolors, Adobe Color and Canva);
 /// - the gradients as small tiles.
-class ColorsShelf extends StatelessWidget {
+class ColorsShelf extends StatefulWidget {
   const ColorsShelf(this.c, this.colors, {super.key});
   final ShelfContext c;
 
   /// What the shelf keeps between builds: the color on the picker, the stop it edits, the user's saved colors.
   final ColorsController colors;
+
+  @override
+  State<ColorsShelf> createState() => _ColorsShelfState();
+}
+
+class _ColorsShelfState extends State<ColorsShelf> {
+  late final ColorCommands _commands = ColorCommands(widget.c, widget.colors);
+
+  ShelfContext get c => widget.c;
+  ColorsController get colors => widget.colors;
+
+  @override
+  void didUpdateWidget(ColorsShelf oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _commands.sync(widget.c, widget.colors);
+  }
+
+  @override
+  void dispose() {
+    _commands.dispose();
+    super.dispose();
+  }
 
   /// The layer a color goes to and the name of the property. The layer is null for the next layer drawn.
   (int?, String) _target(ColorCommands commands) {
@@ -48,7 +70,8 @@ class ColorsShelf extends StatelessWidget {
       WorkspaceAspect.structure,
     });
     colors.saved.read();
-    final commands = ColorCommands(c, colors);
+    _commands.sync(c, colors);
+    final commands = _commands;
     final usedCount = <Color, int>{};
     for (final col in usedColors(c.ws).values) {
       usedCount[col] = (usedCount[col] ?? 0) + 1; // Layers using this color: roughly how much of the picture it covers.
@@ -332,6 +355,7 @@ class ColorsShelf extends StatelessWidget {
         ],
         c,
         colors,
+        commands: commands,
       ),
     );
     return Column(
