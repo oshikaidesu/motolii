@@ -188,14 +188,24 @@ Canvas2D* flat_mesh(Stage& s, const char* form, float wide, const mat4f& place,
 }
 
 bool flat_recolor(Canvas2D* d, bool edge, float3 colour) {
-  if (!d || !d->cut) return false;
+  if (!d) return false;
   const float4 wash{Color::toLinear<ACCURATE>(sRGBColor{colour}), 1.f};
-  if (edge) {
-    if (!d->edgeLook) return false;
-    d->edgeLook->setParameter("wash", wash);
+  if (d->cut) {
+    if (edge) {
+      if (!d->edgeLook) return false;
+      d->edgeLook->setParameter("wash", wash);
+      return true;
+    }
+    if (d->hollow || !d->look) return false;
+    d->wash = wash;
+    d->look->setParameter("wash", d->wash);
     return true;
   }
-  if (d->hollow || !d->look) return false;
+  // Solid-filled ThorVG / 3D-extruded shape (no stroke, media, or ramp): flat.mat replaces baseColor via wash.
+  if (edge || d->hollow || !d->look || !d->shape || !d->fx.media.empty() ||
+      d->fx.ramp.size() > 1 || !d->fx.rims.empty() ||
+      d->livePrimaryStroke > 0.f)
+    return false;
   d->wash = wash;
   d->look->setParameter("wash", d->wash);
   return true;

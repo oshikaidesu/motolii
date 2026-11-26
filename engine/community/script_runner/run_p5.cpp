@@ -3,6 +3,7 @@
 #include "community/script_runner/run_p5.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -101,10 +102,27 @@ void setup_p5_sketch(JSContext* cx, const std::string& src,
 // Script methods that ask the running sketch.
 // ---------------------------------------------------------------------------
 
+// Guards a single QuickJS evaluation against infinite loops in user/shelf sketches.
+struct SketchTimeout {
+  JSRuntime* rt;
+  std::chrono::steady_clock::time_point deadline;
+  static int check(JSRuntime*, void* opaque) {
+    auto* self = static_cast<SketchTimeout*>(opaque);
+    return std::chrono::steady_clock::now() >= self->deadline ? 1 : 0;
+  }
+  SketchTimeout(JSRuntime* r, std::chrono::milliseconds limit)
+      : rt(r), deadline(std::chrono::steady_clock::now() + limit) {
+    JS_SetInterruptHandler(rt, &SketchTimeout::check, this);
+  }
+  ~SketchTimeout() { JS_SetInterruptHandler(rt, nullptr, nullptr); }
+};
+
 static std::string script_said(JSContext* cx, const char* js) {
-  JS_UpdateStackTop(JS_GetRuntime(
-      cx));  // (asked on whichever thread asks, as numbers() below: quickjs.h,
-             // "should be called when changing thread")
+  JSRuntime* rt = JS_GetRuntime(cx);
+  JS_UpdateStackTop(
+      rt);  // (asked on whichever thread asks, as numbers() below: quickjs.h,
+            // "should be called when changing thread")
+  SketchTimeout guard(rt, std::chrono::milliseconds(2000));
   JSValue out = JS_Eval(cx, js, strlen(js), "sketch", JS_EVAL_TYPE_GLOBAL);
   if (JS_IsException(out)) {  // (its draw() has failed where it is asked: said
                               // here, and it goes on as far as it got)
@@ -183,6 +201,7 @@ std::vector<double> Script::numbers(const std::string& js) {
   JS_UpdateStackTop(
       own->rt);  // (asked on whichever thread asks: a question's isolate may
                  // work out a relation the hand's has not, as anime_ease below)
+  SketchTimeout guard(own->rt, std::chrono::milliseconds(2000));
   JSValue out =
       JS_Eval(own->cx, js.c_str(), js.size(), "sketch", JS_EVAL_TYPE_GLOBAL);
   if (JS_IsException(out) &&

@@ -394,21 +394,25 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       }
       const auto rendered = std::chrono::steady_clock::now();
       lap(5);
-      // Every 30 frames, measure GPU time and adjust resolution if needed.
-      if (++m->resolution.judged % 30 == 0) {
+      // Measure GPU time every frame (median of recent frames) so the meter tracks reality instead of holding stale spikes.
+      {
         std::vector<int64_t> took;
-        for (const auto& f : m->s->renderer->getFrameInfoHistory(30))
-          if (f.gpuFrameComplete > 0 && f.backendBeginFrame > 0)
+        for (const auto& f : m->s->renderer->getFrameInfoHistory(8)) {
+          if (f.gpuFrameDuration > 0)
+            took.push_back(f.gpuFrameDuration);
+          else if (f.gpuFrameComplete > 0 && f.backendBeginFrame > 0)
             took.push_back(f.gpuFrameComplete - f.backendBeginFrame);
-        if (took.size() > 10) {
+        }
+        if (!took.empty()) {
           std::nth_element(took.begin(), took.begin() + took.size() / 2,
                            took.end());
           const double ms = (double)took[took.size() / 2] / 1e6;
-          m->resolution.gpu_ms = ms,
+          m->resolution.gpu_ms = ms;
           m->resolution.gpu_most = std::max(m->resolution.gpu_most, ms);
         }
-        stage_scale(m);
       }
+      // Adjust dynamic resolution every 30 frames to avoid thrashing.
+      if (++m->resolution.judged % 30 == 0) stage_scale(m);
       m->timing.spent[2] +=
           std::chrono::duration<double>(evaluated - t).count(),
           m->timing.many[2]++;
