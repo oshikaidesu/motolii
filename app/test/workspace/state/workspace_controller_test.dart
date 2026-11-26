@@ -278,16 +278,20 @@ void main() {
       },
     );
 
-    test('overview (freeEye) requires a camera and toggles on demand', () {
+    test('overview (freeEye) requires a camera, defaults off, and toggles on demand', () {
       final ws = _ws();
       expect(ws.hasCamera, isFalse);
       expect(ws.freeEye, isFalse);
-      ws.setOverview(true);
-      expect(ws.freeEye, isFalse);
       ws.layers.add(_layer(1, LayerKind.camera));
       expect(ws.hasCamera, isTrue);
+      // Adding a camera must stay in 1:1 Camera View rather than jumping to the pulled-back overview.
+      expect(ws.freeEye, isFalse);
+      ws.setOverview(true);
       expect(ws.freeEye, isTrue);
       ws.setOverview(false);
+      expect(ws.freeEye, isFalse);
+      ws.layers.clear();
+      ws.setOverview(true);
       expect(ws.freeEye, isFalse);
     });
 

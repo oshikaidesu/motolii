@@ -36,8 +36,8 @@ class PanelLayout {
   bool get hasCamera => _layers().any((l) => l.kind == LayerKind.camera);
 
   /// Whether the stage shows the editing overview (god-view Boxcam frame) instead of camera-through output.
-  /// Defaults to true when a camera exists so Stage stays the editing view while Camera View shows final output.
-  bool get freeEye => hasCamera && viewOf('stage.overview', true);
+  /// Defaults to false so adding a camera keeps the stage at 1:1 framing instead of jumping to a pulled-back overview.
+  bool get freeEye => hasCamera && viewOf('stage.overview', false);
 
   /// Switches the stage between the active camera and the 3D overview.
   void setOverview(bool on) => setView('stage.overview', on);
