@@ -181,9 +181,6 @@ def score_jp_ornament(m: dict) -> dict:
     if vivid > 30:
         score -= 18
         notes.append(f"Vivid accent bloat ({vivid}% > 30%): restore ~70:15:15 Itten restraint.")
-    elif vivid < 2.0 and m["top_accent_hue"] != "Achromatic":
-        score -= 5
-        notes.append(f"Very timid accent ({vivid}%): give the single accent clearer presence.")
 
     if len(m["vivid_hues"]) > 2:
         score -= 15

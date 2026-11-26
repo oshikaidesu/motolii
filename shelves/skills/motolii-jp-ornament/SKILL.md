@@ -11,15 +11,20 @@ description: >
 
 *(Empirical grammar distilled from 74 curated JP MV/PV & graphic-design references, grounded in `motolii-design-science`.)*
 
-## 1. Hard Quantitative Signature (The Empirical DNA)
+## 1. Role Boundary First: You Are Supporting Ornament (`補助の原則`)
 
-- **Canvas:** **Light matte paper / studio off-white** (`f4f5f7`, `f5f4ef`, `eceef2`, luminance `L ≈ 85–95`) in most pieces; occasional deep ink (`111216`) only for stark crimson/cobalt dramatic beats.
-- **Itten Color Dominance (`70 : 15 : 15`):** ~70% neutral light ground + monochrome/calm ink (`14161a`), ~15% hero/midtones, **≤15% ONE electric signature accent** derived from or contrasting cleanly with the hero:
-  - Proven signature hues: **Cobalt Blue (`1d4ed8`)**, **Cyan/Aqua (`16a8d4`)**, **Crimson Red (`d91e2a`)**, **Amber/Vermilion (`e85d1a`)**, **Signal Yellow (`e8c818`)**, **Acid Lime (`82c414`)**, or pure **Achromatic Ink** (avoid default AI purple/magenta!).
-- **Dialectical Tension (`47% Ortho : 42% Diag`):** Pair bold diagonal geometric movement (`rotate: -22..-35` or `+20..+32`) with crisp horizontal/vertical structural hairlines (`file: "path"`, `stroke_width: 1–1.5`) and edge-pinned micro-typography.
+When the user already placed a **hero** (illustration, character, 3D model, footage) and asks for decoration/ornamentation (`装飾` / タイポ / 仕上げ):
+- **DO NOT add giant hero-scale masses** (screen-spanning diagonal sashes, thick slice bars, huge opaque color blocks, or competing shapes) — those carry the same visual weight as the hero and belong to the **user** to design.
+- **Stay strictly supportive:** frame and elevate the user's hero using whisper-quiet behind-hero ghost typography (`place: "back"`), razor-thin hairlines & open corner L-brackets (`0.75–1.1px`), orthogonal vertical CJK, tiny registration marks (`+`, `//////`, `0.03` pips), and micro-engraved literary/scholarly/Unicode citations (`size: 0.032–0.055`).
+- Only build full-bleed diagonal sashes, arch slabs, or bold background blocks when the user **explicitly asks** for a full background/poster/slash design from scratch.
+
+## 2. Hard Quantitative Signature (The Empirical DNA)
+
+- **Canvas:** **Light matte paper / studio off-white** (`f4f5f7`, `f5f4ef`, `eceef2`, luminance `L ≈ 85–95`) in most pieces; occasional deep ink (`111216`) only when matching a dark hero/stage.
+- **Color Restraint:** Neutral ground & calm sumi ink (`161922`) carry the structure; use **at most 1 restrained accent hue** derived from the hero ONLY in tiny micro-details (`1px` rule, `0.03` pips, micro-etymology, or small title — **≤ 3–5% area** in supporting mode, ≤ 15% when explicitly building a full graphic background). Avoid default AI purple/magenta.
 - **疎密の対比 & 極小装飾スケール (`Type as Texture — NOT HTML!`):**
   - **Ornamental text does NOT need to be read!** Shrink archival citations, literary excerpts, Unicode/UTF-8 bytes, and taxonomy columns down to **`size: 0.032–0.052`** (razor-sharp micro-engraving, **20×–40× smaller** than monumental backdrop type `1.3–1.8`), with ultra-fine hairlines (`stroke_width: 0.8–1.1`), tiny pips (`wide/tall: 0.028–0.038`), and slim tag bars (`tall: 0.085–0.11`).
-  - Keeping micro-ornaments genuinely tiny opens vast calm paper `Ma` (`≥ 25–45%`) while making tight micro-clusters look crisp, dense, and unmistakably graphic (never slide-deck / HTML text!).
+  - Keeping micro-ornaments genuinely tiny opens vast calm paper `Ma` (`≥ 30–55%`) while making tight micro-clusters look crisp, dense, and unmistakably graphic (never slide-deck / HTML text!).
 
 ## 2. Five Proven Archetypes (Pick 1, or Combine 1 Primary + 1 Secondary)
 

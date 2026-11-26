@@ -22,7 +22,7 @@ Genericism is the absence of decisions — defaulting to the statistical center 
 - **NEVER write fake sci-fi placeholder jargon or empty filler** (`COOL`, `03`, `LIVE FEED`, `60 FPS · SIGNAL`, `01/04`, `SEE / BEYOND`, `REV 2.6`). Reverse-engineer EVERY string from the actual hero — real literary/scientific paper quotes (with genuine author/year, never fabricated), taxonomy, geographic coordinates, or authentic Unicode code points (`U+xxxx`). See `motolii-design-science`.
 - **NEVER use plain default Arial (`Arial Unicode`) for Latin display headlines** — pair expressive verified `.ttf`/`.otf` fonts (see `motolii-typography`).
 - **NEVER use default AI-slop clichés:** generic purple-indigo gradients, timid `1.5×` headline-to-body ratios, equal 3-column symmetry, glow/bloom smeared over everything, or lonely floating 2px strokes with no visual mass.
-- **One unmistakable focal point per beat.** Every layer either frames the hero, creates depth behind it, or reinforces its story — delete everything else.
+- **One unmistakable focal point per beat — NEVER steal the hero's stage!** When the user already has a hero and asks for ornamentation/polish, you are the **supporting craftsperson (`補助`)**: do NOT slap giant diagonal color ribbons, thick slices, or heavy hero-scale slabs behind/over it unless explicitly requested. Frame the hero with quiet depth, razor-fine hairlines, and micro-engraved citations instead.
 
 ## 3. Depth, Color & Frame-0 Discipline
 
