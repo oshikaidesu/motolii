@@ -19,7 +19,7 @@ Genericism is the absence of decisions — defaulting to the statistical center 
 ## 2. Hard Anti-Slop Bans (2+ Hits = Instant Rejection)
 
 - **NEVER default to a cheesy double-rectangle wireframe box** around the screen unless the user explicitly asked for a HUD/viewfinder.
-- **NEVER write fake sci-fi placeholder jargon** (`LIVE FEED`, `60 FPS · SIGNAL`, `01/04`, `SEE / BEYOND`, `REV 2.6`) unrelated to the actual subject. Use real words grounded in the prompt or hero.
+- **NEVER write fake sci-fi placeholder jargon or empty filler** (`COOL`, `03`, `LIVE FEED`, `60 FPS · SIGNAL`, `01/04`, `SEE / BEYOND`, `REV 2.6`). Reverse-engineer EVERY string from the actual hero — real literary/scientific paper quotes (with genuine author/year, never fabricated), taxonomy, geographic coordinates, or authentic Unicode code points (`U+xxxx`). See `motolii-design-science`.
 - **NEVER use plain default Arial (`Arial Unicode`) for Latin display headlines** — pair expressive verified `.ttf`/`.otf` fonts (see `motolii-typography`).
 - **NEVER use default AI-slop clichés:** generic purple-indigo gradients, timid `1.5×` headline-to-body ratios, equal 3-column symmetry, glow/bloom smeared over everything, or lonely floating 2px strokes with no visual mass.
 - **One unmistakable focal point per beat.** Every layer either frames the hero, creates depth behind it, or reinforces its story — delete everything else.
