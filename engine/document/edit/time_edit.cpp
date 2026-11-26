@@ -161,19 +161,27 @@ bool doc_let_go(Doc& d, bool keep) {
   if (!h.active()) return d.error = "nothing is held", false;
   const bool has_bar_move =
       !h.bar_from_start.empty() && std::fabs(h.bar_shift) > 1e-9;
-  // Revert or no-op: only rebuild stage meshes if a making/word property was previewed.
+  // Revert or no-op: only rebuild stage meshes if a build-dep property was previewed.
   if (!keep || (h.tried.empty() && h.said.empty() && !has_bar_move)) {
-    bool needs_match = !h.said.empty();
-    for (const auto& [name, _] : h.tried) {
-      if (doc_is_making(name)) {
+    bool needs_match = false;
+    for (const auto& [name, _] : h.said) {
+      if (name[0] == ' ' || doc_needs_match_for(d, h.layer, name)) {
         needs_match = true;
         break;
       }
     }
-    if (needs_match)
-      doc_match(d);
-    else if (d.stage)
-      doc_evaluate(d, d.stage->now);
+    for (const auto& [name, _] : h.tried) {
+      if (needs_match || doc_needs_match_for(d, h.layer, name)) {
+        needs_match = true;
+        break;
+      }
+    }
+    if (d.stage) {
+      if (needs_match)
+        doc_match(d);
+      else
+        doc_evaluate(d, d.stage->now);
+    }
     return true;
   }
   // Everything the drag changed becomes one undo step. Batch inside together

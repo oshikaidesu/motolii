@@ -94,6 +94,8 @@ struct Doc {
   DocCamera camera;
   // The layer being dragged (edit/hold.h).
   DocHeld held;
+  // Auto-tracks properties read during build_layer (evaluate/evaluate.h).
+  DocBuildTrack build_track;
   // The layers as they are on the stage (evaluate/evaluate.h).
   DocOnStage on_stage;
 };

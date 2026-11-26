@@ -110,6 +110,9 @@ void layer_words(LayerBuild& build) {
       effected || laid.empty() || laid == "normal" || doc_blend_way(laid)
           ? nullptr
           : laid.c_str();
+  // Switching between blend modes that flat.mat mixes live needs no rebuild.
+  if (doc_blend_way(laid) && build.d.build_track.deps)
+    build.d.build_track.deps->words.erase("blend");
 }
 
 // Returns true when the layer has an effect file that cannot be built. Such a
@@ -237,16 +240,33 @@ void layer_shadows(LayerBuild& build) {
 // Builds one layer and puts it on the stage.
 void build_layer(Rebuild& rebuild, int layer, const std::string& of) {
   LayerBuild build{rebuild.d, rebuild.s, layer, DocShownLayer{of}};
-  layer_words(build);
-  match_fill(build);
-  match_stroke(build);
-  match_flat_look(build);
-  if (effect_file_refuses(rebuild, build)) return;
-  layer_units_and_space(build);
-  build_by_kind(build);
+  {
+    DocBuildTrackScope track(rebuild.d.build_track, layer, &build.made.deps);
+    layer_words(build);
+    match_fill(build);
+    match_stroke(build);
+    match_flat_look(build);
+    if (effect_file_refuses(rebuild, build)) return;
+    layer_units_and_space(build);
+    build_by_kind(build);
+  }
   if (!layer_made(rebuild, build)) return;
   rebuild.d.on_stage.shown[layer] = build.made;
   layer_shadows(build);
+}
+
+// True when any property recorded during build_layer has changed from the
+// value it had when the layer was built (including in-memory drag overrides).
+bool deps_stale(Doc& d, int layer, const DocShownLayer& shown) {
+  const double now = d.stage ? d.stage->now : 0.0;
+  for (const auto& [name, was] : shown.deps.nums) {
+    const double cur = doc_number(d, layer, name.c_str(), now, was);
+    if (std::fabs(cur - was) > 1e-9) return true;
+  }
+  for (const auto& [name, was] : shown.deps.words) {
+    if (doc_word(d, layer, name.c_str()) != was) return true;
+  }
+  return false;
 }
 
 }  // namespace
@@ -259,6 +279,7 @@ void match_tear_down_changed(Rebuild& rebuild) {
     const auto still = told.find(it->first);
     // A text whose words came out wider than its image is always rebuilt.
     if (still != told.end() && still->second == it->second.of &&
+        !deps_stale(d, it->first, it->second) &&
         !(it->second.drawn && it->second.drawn->outgrown)) {
       ++it;
       continue;

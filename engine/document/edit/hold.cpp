@@ -423,19 +423,35 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     // macro's contribution, so subtract it; see expressions.h.
     const double nextVal = doc_macro_own(d, h.layer, by, now, a);
     ok = tries(by, nextVal);
-    // A property that the layer is built from (including prefixed instance
-    // properties like "<id>:dash") is rebuilt at once, not when the drag ends.
-    // For live-evaluated stroke_width, only rebuild when crossing 0 <-> >0 on
-    // a mesh shape that needs its edge material created/removed.
+    // Rebuild automatically whenever the layer's recorded build dependencies
+    // read this property (or when a mesh shape toggles stroke_width 0 <-> >0).
     const bool strokeToggle =
         doc_prop_base(by) == "stroke_width" &&
         ((before > 0.0) != (nextVal > 0.0)) &&
         shown != d.on_stage.shown.end() && shown->second.drawn &&
         shown->second.drawn->cut;
-    if (ok && (doc_is_making(by) || strokeToggle)) ok = doc_match(d);
+    if (ok && d.stage && (doc_needs_match_for(d, h.layer, by) || strokeToggle))
+      ok = doc_match(d);
   }
   if (d.stage) doc_evaluate(d, now);
   return ok;
+}
+
+bool doc_carry_word(Doc& d, const char* name, const char* word) {
+  DocHeld& h = d.held;
+  if (h.layer < 0) return d.error = "nothing is held", false;
+  if (!name || !*name) return d.error = "missing property name", false;
+  const char* safe = word ? word : "";
+  if (!doc_knows(d, h.layer, name, nullptr, safe)) return false;
+  h.said[name] = safe;
+  // Match doc_say: setting a solid/gradient fill clears fill_media in preview.
+  if (!strcmp(name, "fill") && !doc_word(d, h.layer, "fill_media").empty())
+    h.said["fill_media"] = "";
+  if (d.stage) {
+    if (doc_needs_match_for(d, h.layer, name)) doc_match(d);
+    doc_evaluate(d, d.stage->now);
+  }
+  return true;
 }
 
 bool doc_carry_effect(Doc& d, const char* file) {

@@ -28,17 +28,21 @@ class LiveEdit {
   /// Whether a gesture's undo step is open.
   bool get isOpen => _open;
 
+  /// Whether the open gesture is an in-memory carry drag.
+  bool get isCarry => _carry;
+
   // ---- carry ------------------------------------------------
 
   /// Begins a carry-style drag on [layer]. The engine holds values in memory; updates go through
-  /// [Motolii.dragUpdate] as before. Calling again while already carrying the same layer is a no-op
-  /// (the engine's doc_hold is idempotent for the same layer).
-  void hold(int layer) {
+  /// [Motolii.dragUpdate] / [Motolii.dragUpdateWord] without writing to SQLite until [letGo].
+  /// Pass [scrub] true for inspector/color scrubs so stage overlays stay quiet.
+  void hold(int layer, {bool scrub = false}) {
     if (_carry) return;
     assert(!_open, 'A live-writes gesture is already open');
     ws.inside!.take(layer);
     _open = true;
     _carry = true;
+    if (scrub) scrubbing.value = true;
   }
 
   /// Begins a multi-layer carry bar drag in memory; updates go through [Motolii.dragUpdate]('bar', deltaSeconds)
@@ -51,10 +55,16 @@ class LiveEdit {
     _carry = true;
   }
 
-  /// Sends a value into the carry drag. [name] is the property name and [a] is its new value.
+  /// Sends a numeric value into the carry drag. [name] is the property name and [a] is its new value.
   void update(String name, double a, [double b = 0]) {
     assert(_carry, 'update is for carry gestures');
     ws.inside?.dragUpdate(name, a, b);
+  }
+
+  /// Sends a word/color value into the carry drag (held in memory; zero SQLite writes until [letGo]).
+  void updateWord(String name, String word) {
+    assert(_carry, 'updateWord is for carry gestures');
+    ws.inside?.dragUpdateWord(name, word);
   }
 
   /// Ends the carry, keeping or discarding it. [then] hears the engine's answer.
@@ -62,6 +72,7 @@ class LiveEdit {
     if (!_carry) return;
     _open = false;
     _carry = false;
+    scrubbing.value = false;
     final m = ws.inside;
     if (m != null) ws.after(m.later('drag_end', number: keep ? 1 : 0), then);
   }
@@ -130,6 +141,7 @@ class LiveEdit {
       _open = false;
       _carry = false;
       _going = false;
+      scrubbing.value = false;
       ws.after(m.later('drag_end', number: 0));
       return true;
     }

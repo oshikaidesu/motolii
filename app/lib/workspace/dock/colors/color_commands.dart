@@ -39,13 +39,46 @@ class ColorCommands {
     );
   }
 
-  /// Sets the fill to [word]. During a wheel drag, each colour is a live step.
-  void fill(String word) => _dragged
-      ? c.ws.live.move((_) {
-          _fillNow(word);
-          return [colored ?? 0];
-        })
-      : _fillNow(word);
+  /// Sets the fill to [word]. During a wheel drag, held in engine memory
+  /// (zero SQLite writes) and committed as one undo step on [endUndoStep].
+  void fill(String word) {
+    if (_dragged) {
+      final t = colored;
+      final aim = c.ws.aim;
+      final isLetterPick =
+          (aim == null || aim == 'fill') &&
+          RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(word) &&
+          lettersPicked(t) != null;
+      final isDrawInk =
+          t == null && (aim == null || aim == 'fill' || aim == 'stroke');
+      if (!isLetterPick && !isDrawInk) {
+        final targetLayer = t ?? 0;
+        final prop = aim ?? 'fill';
+        if (!c.ws.live.isOpen) c.ws.live.hold(targetLayer, scrub: true);
+        if (t != null) {
+          final isStroke = prop == 'stroke' || prop.endsWith(':stroke');
+          if (isStroke && word.isNotEmpty && word != 'none') {
+            final widthProp = prop == 'stroke'
+                ? 'stroke_width'
+                : '${prop.substring(0, prop.length - 6)}stroke_width';
+            if ((valueOf(c.ws, t, widthProp, 0) ?? 0) <= 0) {
+              c.ws.live.update(widthProp, 6);
+            }
+          }
+          if (prop == 'fill') c.ws.ink = word;
+          if (prop == 'stroke') c.ws.edge = word;
+        }
+        c.ws.live.updateWord(prop, word);
+        return;
+      }
+      c.ws.live.move((_) {
+        _fillNow(word);
+        return [colored ?? 0];
+      });
+      return;
+    }
+    _fillNow(word);
+  }
 
   void _fillNow(String word) {
     final t = colored;
@@ -210,10 +243,19 @@ class ColorCommands {
   /// Starts a live-drag. Colours until [endUndoStep] are one undo step.
   void beginUndoStep() => _dragged = true;
 
-  /// Ends the live-drag.
+  /// Ends the live-drag (commits carry or live-writes as one undo step).
   void endUndoStep() {
     _dragged = false;
-    c.ws.live.done();
+    if (c.ws.live.isCarry) {
+      c.ws.live.letGo(
+        then: (done, why) => c.set(
+          () =>
+              done ? c.mem.trouble.remove('fill') : c.mem.trouble['fill'] = why,
+        ),
+      );
+    } else {
+      c.ws.live.done();
+    }
   }
 
   /// Sets the gradient blend mode.

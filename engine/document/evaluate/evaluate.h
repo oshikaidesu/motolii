@@ -14,6 +14,8 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -33,9 +35,57 @@ struct Solid;
 class SplatEffect;
 struct Video;
 
+// Properties actually read while building a layer (auto-recorded by
+// doc_number / doc_word). Lets drag previews, rebuild detection, and undo
+// fast-paths react automatically to any property without manual allowlists.
+struct DocBuildDeps {
+  std::unordered_map<std::string, double> nums;
+  std::unordered_map<std::string, std::string> words;
+  std::unordered_map<int, std::unordered_set<std::string>> cross;
+
+  bool touches(int selfLayer, int layer, const std::string& name) const {
+    if (layer == selfLayer)
+      return nums.count(name) != 0 || words.count(name) != 0;
+    const auto it = cross.find(layer);
+    return it != cross.end() && it->second.count(name) != 0;
+  }
+};
+
+// Active dependency recorder while build_layer is executing.
+struct DocBuildTrack {
+  DocBuildDeps* deps = nullptr;
+  int layer = -1;
+  int pause = 0;
+};
+
+struct DocBuildTrackScope {
+  DocBuildTrack& t;
+  DocBuildDeps* prevDeps;
+  int prevLayer;
+  int prevPause;
+  DocBuildTrackScope(DocBuildTrack& track, int layer, DocBuildDeps* deps)
+      : t(track), prevDeps(track.deps), prevLayer(track.layer), prevPause(track.pause) {
+    t.deps = deps;
+    t.layer = layer;
+    t.pause = 0;
+  }
+  ~DocBuildTrackScope() {
+    t.deps = prevDeps;
+    t.layer = prevLayer;
+    t.pause = prevPause;
+  }
+};
+
+struct DocBuildTrackPause {
+  DocBuildTrack& t;
+  explicit DocBuildTrackPause(DocBuildTrack& track) : t(track) { ++t.pause; }
+  ~DocBuildTrackPause() { --t.pause; }
+};
+
 // One layer as it is on the stage, and what it was made of.
 struct DocShownLayer {
   std::string of;
+  DocBuildDeps deps;
   Video* video = nullptr;
   Canvas2D* drawn = nullptr;
   Solid* solid = nullptr;
@@ -179,6 +229,11 @@ inline bool doc_is_making(const std::string& name) {
   const std::string base = doc_prop_base(name);
   return strstr(doc_making, ("'" + base + "'").c_str()) != nullptr;
 }
+
+// Auto-derived check: true when changing `(layer, name)` affects any built
+// layer's recorded build dependencies (DocShownLayer::deps) or layer 0/unbuilt
+// stage state, meaning doc_match is needed instead of doc_evaluate alone.
+bool doc_needs_match_for(Doc& d, int layer, const std::string& name);
 
 // -- evaluation: what one call of doc_evaluate works out early and its later
 // phases read. It lives for that call only. --

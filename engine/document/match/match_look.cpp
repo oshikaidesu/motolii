@@ -115,11 +115,15 @@ void look_material(LayerBuild& build) {
     long hex = -1;
     fill_colours(word, rimRamp, rimRampAt, hex);
     if (hex < 0) continue;
-    const double wide =
-        std::max(0.0,
-                 doc_number(d, layer, (id + ":stroke_width").c_str(),
-                            build.s.now, 0)) /
-        units;
+    double wide = 0.0;
+    {
+      // Extra stroke widths update live via stroke_at (overflow triggers rebuild).
+      DocBuildTrackPause pause(d.build_track);
+      wide = std::max(0.0,
+                      doc_number(d, layer, (id + ":stroke_width").c_str(),
+                                 build.s.now, 0)) /
+             units;
+    }
     {
       Canvas2DFx::Rim rim;
       rim.color = float4{(float)((hex >> 16) & 255) / 255.f,
@@ -369,17 +373,20 @@ void match_stroke(LayerBuild& build) {
   build.up = s.camera->getProjectionMatrix() * s.camera->getViewMatrix() *
              math::double4{0, 1, 0, 1};
   const math::double4& up = build.up;
+  double primaryStrokeW = 0.0;
+  {
+    // Primary stroke width updates live via stroke_at / cut_at.
+    DocBuildTrackPause pause(build.d.build_track);
+    primaryStrokeW =
+        std::max(0.0, doc_number(build.d, layer, "stroke_width", s.now, 0));
+  }
   build.edge = edgeRgb < 0
                    ? float4{0.f}
                    : float4{float3{(float)((edgeRgb >> 16) & 255),
                                    (float)((edgeRgb >> 8) & 255),
                                    (float)(edgeRgb & 255)} /
                                 255.f,
-                            (float)(std::max(0.0,
-                                             doc_number(build.d, layer,
-                                                        "stroke_width", s.now,
-                                                        0)) /
-                                    (0.5 * s.h * up.y / up.w))};
+                            (float)(primaryStrokeW / (0.5 * s.h * up.y / up.w))};
   if (!stroke.empty() && edgeRgb < 0)
     build.why = "a stroke is six digits, as ff3366, or colours for a gradient";
   // Image points per stage unit, where layers start.

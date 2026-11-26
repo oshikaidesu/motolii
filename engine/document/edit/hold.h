@@ -107,6 +107,10 @@ double doc_own_clock(Doc& d, int t, double by);
 // nothing is being dragged, when a mode that needs "grip" did not get one, or
 // when a property rejects the new value. Evaluates the stage at the end.
 bool doc_carry(Doc& d, const char* by, double a, double b);
+// Updates a word property (colour, gradient, enum, text...) purely in memory
+// on the held layer (DocHeld::said) without writing to SQLite until doc_let_go.
+// Automatically rebuilds via doc_match only when recorded build deps touch it.
+bool doc_carry_word(Doc& d, const char* name, const char* word);
 // Shows an effect file on the dragged layer as a preview. The effect is drawn
 // last of the layer's effects, as doc_fx_file would put it at the end. It is
 // not part of the document and does not appear on the layer's cards, and it

@@ -223,15 +223,43 @@ List<int> _withIt(WorkspaceController ws, int t) => ws.many.contains(t)
       ]
     : const [];
 
-/// Writes words to the document. While [live], shown immediately; on release, committed as one undo step.
+int? _draggedWordLayer;
+
+/// Writes words to the document. While [live], held in engine memory (zero SQLite writes);
+/// on release, committed as one undo step via drag_end.
 bool writeWords(
   WorkspaceController ws,
   int? id,
   Map<String, String> changed, {
   bool live = false,
 }) {
-  final t = id;
-  if (t == null) return false;
+  final m = ws.inside, t = id;
+  if (m == null || t == null) return false;
+  ws.live.scrubbing.value = live;
+  final wasDragging = _draggedWordLayer == t;
+  if (live) {
+    if (!wasDragging) m.take(t);
+    _draggedWordLayer = t;
+    for (final e in changed.entries) {
+      if (e.key.startsWith('v_')) {
+        m.dragUpdateWord(e.key.substring(2), e.value);
+      }
+    }
+    return true;
+  }
+  if (wasDragging) {
+    _draggedWordLayer = null;
+    for (final e in changed.entries) {
+      if (e.key.startsWith('v_')) {
+        m.dragUpdateWord(e.key.substring(2), e.value);
+      }
+    }
+    ws.after(
+      m.later('drag_end', number: 1),
+      (done, why) => tellRefusal(ws, done ? null : why),
+    );
+    return true;
+  }
   Iterable<int> say(Motolii m) {
     for (final e in changed.entries) {
       if (e.key.startsWith('v_')) {
@@ -241,7 +269,7 @@ bool writeWords(
     return [t];
   }
 
-  live ? ws.live.move(say) : ws.live.done(say, (why) => tellRefusal(ws, why));
+  ws.live.done(say, (why) => tellRefusal(ws, why));
   return true;
 }
 

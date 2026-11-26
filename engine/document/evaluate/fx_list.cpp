@@ -252,49 +252,54 @@ bool doc_fx(Doc& d, int layer, double at, bool most, Canvas2DFx& fx,
   }
   // Carry the path operators at their extreme magnitudes. place_canvas bends
   // the real path by these and fits the image to where the bent outline
-  // reaches, so the box follows the geometry itself.
-  fx.round = (float)num("round", 0);
-  fx.bloat = (float)num("bloat", 0);
-  fx.zigzag = (float)num("zigzag", 0);
-  fx.ridges = (float)num("zigzag_ridges", 5);
-  fx.smooth = (float)num("zigzag_smooth", 0);
-  fx.offset = (float)num("offset", 0);
-  fx.pathSteps.clear();
-  if (const std::string ops = doc_word(d, layer, "path_ops"); !ops.empty()) {
-    std::istringstream in(ops);
-    for (std::string entry; in >> entry;) {
-      const std::string id = fx_entry_id(entry);
-      const std::string op = fx_entry_path(entry);
-      const std::string pfx = id.empty() ? std::string() : id + ":";
-      if (op == "round") {
-        const float v = (float)num((pfx + "round").c_str(), 0);
-        if (v > 0.f) fx.pathSteps.push_back({0, v, 0.f, 0.f});
-      } else if (op == "bloat") {
-        const float v = (float)num((pfx + "bloat").c_str(), 0);
-        if (v != 0.f) fx.pathSteps.push_back({1, v, 0.f, 0.f});
-      } else if (op == "zigzag") {
-        const float v = (float)num((pfx + "zigzag").c_str(), 0);
-        if (v != 0.f)
-          fx.pathSteps.push_back(
-              {2, v, (float)num((pfx + "zigzag_ridges").c_str(), 5),
-               (float)num((pfx + "zigzag_smooth").c_str(), 0)});
-      } else if (op == "offset") {
-        const float v = (float)num((pfx + "offset").c_str(), 0);
-        if (v != 0.f) fx.pathSteps.push_back({3, v, 0.f, 0.f});
-      } else if (op == "rough") {
-        const float v = (float)num((pfx + "rough").c_str(), 0);
-        if (v > 0.f)
-          fx.pathSteps.push_back(
-              {4, v, (float)num((pfx + "rough_detail").c_str(), 0.03), 0.f});
-      } else if (op == "resample") {
-        const float v = std::round((float)num((pfx + "resample").c_str(), 0));
-        if (v >= 2.f) fx.pathSteps.push_back({5, v, 0.f, 0.f});
-      } else if (op == "voxel") {
-        const float v = (float)num((pfx + "voxel").c_str(), 0);
-        if (v > 0.f) fx.pathSteps.push_back({6, v, 0.f, 0.f});
-      } else if (op == "path_smooth") {
-        const float v = (float)num((pfx + "path_smooth").c_str(), 0);
-        if (v > 0.f) fx.pathSteps.push_back({7, v, 0.f, 0.f});
+  // reaches, so the box follows the geometry itself. Path operator values
+  // update live via bend_at / cut_at (overflow triggers one rebuild).
+  {
+    DocBuildTrackPause pause(d.build_track);
+    fx.round = (float)num("round", 0);
+    fx.bloat = (float)num("bloat", 0);
+    fx.zigzag = (float)num("zigzag", 0);
+    fx.ridges = (float)num("zigzag_ridges", 5);
+    fx.smooth = (float)num("zigzag_smooth", 0);
+    fx.offset = (float)num("offset", 0);
+    fx.pathSteps.clear();
+    if (const std::string ops = doc_word(d, layer, "path_ops"); !ops.empty()) {
+      std::istringstream in(ops);
+      for (std::string entry; in >> entry;) {
+        const std::string id = fx_entry_id(entry);
+        const std::string op = fx_entry_path(entry);
+        const std::string pfx = id.empty() ? std::string() : id + ":";
+        if (op == "round") {
+          const float v = (float)num((pfx + "round").c_str(), 0);
+          if (v > 0.f) fx.pathSteps.push_back({0, v, 0.f, 0.f});
+        } else if (op == "bloat") {
+          const float v = (float)num((pfx + "bloat").c_str(), 0);
+          if (v != 0.f) fx.pathSteps.push_back({1, v, 0.f, 0.f});
+        } else if (op == "zigzag") {
+          const float v = (float)num((pfx + "zigzag").c_str(), 0);
+          if (v != 0.f)
+            fx.pathSteps.push_back(
+                {2, v, (float)num((pfx + "zigzag_ridges").c_str(), 5),
+                 (float)num((pfx + "zigzag_smooth").c_str(), 0)});
+        } else if (op == "offset") {
+          const float v = (float)num((pfx + "offset").c_str(), 0);
+          if (v != 0.f) fx.pathSteps.push_back({3, v, 0.f, 0.f});
+        } else if (op == "rough") {
+          const float v = (float)num((pfx + "rough").c_str(), 0);
+          if (v > 0.f)
+            fx.pathSteps.push_back(
+                {4, v, (float)num((pfx + "rough_detail").c_str(), 0.03), 0.f});
+        } else if (op == "resample") {
+          const float v =
+              std::round((float)num((pfx + "resample").c_str(), 0));
+          if (v >= 2.f) fx.pathSteps.push_back({5, v, 0.f, 0.f});
+        } else if (op == "voxel") {
+          const float v = (float)num((pfx + "voxel").c_str(), 0);
+          if (v > 0.f) fx.pathSteps.push_back({6, v, 0.f, 0.f});
+        } else if (op == "path_smooth") {
+          const float v = (float)num((pfx + "path_smooth").c_str(), 0);
+          if (v > 0.f) fx.pathSteps.push_back({7, v, 0.f, 0.f});
+        }
       }
     }
   }

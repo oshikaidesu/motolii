@@ -99,10 +99,19 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
           ok = changes(m, (int)duck(m, layer));
         // name "effect": preview the effect in word without keeping it.
         // name "keys": live in-memory keyframe remap preview.
-        else if (c == "drag_update")
+        // name "say:<prop>": live in-memory word/color preview (no SQLite write).
+        else if (c == "drag_update") {
+          const bool isWord = n.rfind("say:", 0) == 0;
           ok = (int)(n == "effect" ? doc_carry_effect(doc(m), w.c_str())
                      : n == "keys" ? doc_carry_keys(doc(m), w)
-                                   : doc_carry(doc(m), n.c_str(), number, 0.0));
+                     : isWord
+                         ? doc_carry_word(doc(m), n.c_str() + 4, w.c_str())
+                         : doc_carry(doc(m), n.c_str(), number, 0.0));
+          if (ok && isWord && doc(m).held.layer >= 0) {
+            doc(m).changes.changed.insert({doc(m).held.layer, ""});
+            snapshot_update(m);
+          }
+        }
         else if (c == "undo")
           ok = (int)doc_undo(doc(m));
         else if (c == "redo")

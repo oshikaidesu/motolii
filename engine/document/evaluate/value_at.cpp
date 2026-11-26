@@ -528,33 +528,42 @@ double doc_eval_held_keys(Doc& d, int layer, const char* name, const DocKeys& k,
 
 double doc_number(Doc& d, int layer, const char* name, double at,
                   double otherwise) {
+  const auto record = [&](double v) {
+    if (d.build_track.deps && d.build_track.pause == 0 && name && *name) {
+      if (layer == d.build_track.layer)
+        d.build_track.deps->nums.try_emplace(name, v);
+      else
+        d.build_track.deps->cross[layer].insert(name);
+    }
+    return v;
+  };
   if (!d.held.bar_from_start.empty() && !strcmp(name, "start")) {
     if (const auto it = d.held.bar_from_start.find(layer);
         it != d.held.bar_from_start.end())
-      return std::max(0.0, it->second + d.held.bar_shift);
+      return record(std::max(0.0, it->second + d.held.bar_shift));
   }
   if (d.held.layer == layer)
     if (const auto tried = d.held.tried.find(name); tried != d.held.tried.end())
-      return tried->second;
+      return record(tried->second);
   if (const int slot = macro_slot_of(name); slot > 0) {
     if (doc_macro_source(d, layer, slot).kind !=
         DocValueCache::MacroSource::kKnob)
-      return doc_macro_signal(d, layer, slot, at);
+      return record(doc_macro_signal(d, layer, slot, at));
   }
   if (const auto* target = doc_macro_target(d, layer, name)) {
     const double m = doc_macro_signal(d, layer, target->slot, at);
-    return target->lo + (target->hi - target->lo) * m;
+    return record(target->lo + (target->hi - target->lo) * m);
   }
   const DocKeys& k = doc_keys_of(d, layer, name);
   if (!strcmp(name, "target")) {
     const double stepped = doc_stepped(d, layer, k, at);
-    if (k.at.empty()) return otherwise;
+    if (k.at.empty()) return record(otherwise);
     double held = k.value.front();
     for (size_t i = 0; i < k.at.size() && k.at[i] <= stepped + 1e-9; ++i)
       held = k.value[i];
-    return (double)std::llround(held);
+    return record((double)std::llround(held));
   }
-  return doc_eval_held_keys(d, layer, name, k, at, otherwise);
+  return record(doc_eval_held_keys(d, layer, name, k, at, otherwise));
 }
 
 double doc_cel(Doc& d, int layer, double at) {
@@ -632,15 +641,24 @@ double doc_keys_at(Doc& d, const DocKeys& k, double at, double otherwise) {
 }
 
 std::string doc_word(Doc& d, int layer, const char* name) {
+  const auto record = [&](const std::string& w) -> std::string {
+    if (d.build_track.deps && d.build_track.pause == 0 && name && *name) {
+      if (layer == d.build_track.layer)
+        d.build_track.deps->words.try_emplace(name, w);
+      else
+        d.build_track.deps->cross[layer].insert(name);
+    }
+    return w;
+  };
   // Layer 0 is the stage; its properties apply to the whole image.
   if (layer == 0 && !strcmp(name, "kind")) return "stage";
   if (d.held.layer == layer)
     if (const auto said = d.held.said.find(name); said != d.held.said.end())
-      return said->second;
+      return record(said->second);
   // The same property is read many times between changes, so the database is
   // queried once.
   const auto known = d.value_cache.words.find({layer, name});
-  if (known != d.value_cache.words.end()) return known->second;
+  if (known != d.value_cache.words.end()) return record(known->second);
   std::string is;
   doc_rows(d,
            sqlite3_mprintf(
@@ -650,7 +668,16 @@ std::string doc_word(Doc& d, int layer, const char* name) {
              is = (const char*)sqlite3_column_text(row, 0);
            });
   d.value_cache.words.emplace(std::make_pair(layer, std::string(name)), is);
-  return is;
+  return record(is);
+}
+
+bool doc_needs_match_for(Doc& d, int layer, const std::string& name) {
+  if (layer <= 0) return true;
+  if (d.on_stage.shown.find(layer) == d.on_stage.shown.end()) return true;
+  for (const auto& [id, shown] : d.on_stage.shown) {
+    if (shown.deps.touches(id, layer, name)) return true;
+  }
+  return false;
 }
 
 }  // namespace motolii

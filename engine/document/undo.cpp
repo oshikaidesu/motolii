@@ -17,6 +17,7 @@
 #include "document/scripts/recipes.h"
 #include "motion/easing_curves.h"
 #include "shelf/shelf_folders.h"
+#include "stage/canvas/canvas_cache.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -68,23 +69,16 @@ void doc_note(Doc& d, int size, void* changeset) {
   sqlite3changeset_finalize(it);
 }
 
-// Conservative allowlist of pure-evaluation numeric properties that never
-// require rebuilding layer meshes/textures/relations via doc_match.
-bool is_pure_eval_property(std::string_view name) {
-  static const std::unordered_set<std::string_view> kPure = {
-      "x",       "y",         "z",        "rotate",   "rotate_x", "rotate_y",
-      "scale_x", "scale_y",   "size",     "anchor_x", "anchor_y", "anchor_z",
-      "start",   "opacity",   "visible",  "solo",     "lock",     "volume",
-      "fov",     "target",    "focus",    "aperture", "exposure", "intensity",
-      "color_r", "color_g",   "color_b",  "macro_1",  "macro_2",  "macro_3",
-      "macro_4", "macro_5",   "macro_6",  "macro_7",  "macro_8",
-  };
-  return kPure.count(name) != 0;
+// Structural properties that alter scene hierarchy, depth/bevel mode, or
+// mattes even if not read as a simple scalar in build_layer.
+bool is_structural_property(std::string_view name) {
+  return name == "kind" || name == "scale_z" || name == "clip" ||
+         name == "parent" || name == "cel" || name == "order";
 }
 
 // Returns true when every row in `changeset` is a numeric keyframe edit on
-// already-built layers whose properties never affect doc_match, collecting the
-// touched layer IDs for targeted doc_forget_keys + doc_evaluate.
+// already-built layers whose properties are not recorded in any layer's
+// DocBuildDeps, collecting touched layers for doc_forget_keys + doc_evaluate.
 bool changeset_is_eval_only(Doc& d, int size, void* changeset,
                             std::vector<int>& touched_layers) {
   if (size <= 0 || !changeset || !d.stage) return false;
@@ -111,8 +105,10 @@ bool changeset_is_eval_only(Doc& d, int size, void* changeset,
     }
     const int layer = sqlite3_value_int(layer_v);
     const char* name_c = (const char*)sqlite3_value_text(name_v);
-    if (layer <= 0 || !name_c || !is_pure_eval_property(name_c) ||
-        d.on_stage.shown.find(layer) == d.on_stage.shown.end()) {
+    const auto shown = d.on_stage.shown.find(layer);
+    if (layer <= 0 || !name_c || shown == d.on_stage.shown.end() ||
+        is_structural_property(name_c) ||
+        doc_needs_match_for(d, layer, name_c)) {
       pure = false;
       break;
     }
@@ -123,6 +119,16 @@ bool changeset_is_eval_only(Doc& d, int size, void* changeset,
         (new_val && sqlite3_value_type(new_val) == SQLITE_TEXT)) {
       pure = false;
       break;
+    }
+    // Mesh shapes allocate their edge material only when stroke_width > 0.
+    if (shown->second.drawn && shown->second.drawn->cut &&
+        doc_prop_base(name_c) == "stroke_width") {
+      const double ov = old_val ? sqlite3_value_double(old_val) : 0.0;
+      const double nv = new_val ? sqlite3_value_double(new_val) : 0.0;
+      if ((ov > 0.0) != (nv > 0.0)) {
+        pure = false;
+        break;
+      }
     }
     if (seen.insert(layer).second) touched_layers.push_back(layer);
   }

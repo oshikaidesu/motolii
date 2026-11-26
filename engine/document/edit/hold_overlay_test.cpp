@@ -219,5 +219,48 @@ TEST(HoldOverlay, PrefixedStrokeWidthCarriesInMemoryAndRecognizesMakingProps) {
   EXPECT_NEAR(doc_number(*h.d, 1, "a1b2c3:stroke_width", 0.0, 0.0), 8.0, 1e-6);
 }
 
+TEST(HoldOverlay, AutoBuildDepsTracksReadsAndCarryWordWritesZeroSqlite) {
+  HeldDoc h;
+  h.AddLayer(1, "shape", 0.0);
+  sqlite3_exec(h.d->file,
+               "insert into keyframe(layer, name, at, value) values "
+               "(1, 'fill', 0.0, 'ff0000');"
+               "insert into keyframe(layer, name, at, value) values "
+               "(1, 'custom_build_prop', 0.0, 7.0);",
+               nullptr, nullptr, nullptr);
+  doc_forget(*h.d);
+
+  // Simulate build_layer reading arbitrary properties (including an unlisted one).
+  DocShownLayer built;
+  {
+    DocBuildTrackScope scope(h.d->build_track, 1, &built.deps);
+    EXPECT_EQ(doc_word(*h.d, 1, "fill"), "ff0000");
+    EXPECT_NEAR(doc_number(*h.d, 1, "custom_build_prop", 0.0, 0.0), 7.0, 1e-6);
+    {
+      DocBuildTrackPause pause(h.d->build_track);
+      (void)doc_number(*h.d, 1, "stroke_width", 0.0, 0.0);
+    }
+  }
+  h.d->on_stage.shown[1] = built;
+
+  // Recorded properties automatically require rebuild; unrecorded/paused ones do not.
+  EXPECT_TRUE(doc_needs_match_for(*h.d, 1, "fill"));
+  EXPECT_TRUE(doc_needs_match_for(*h.d, 1, "custom_build_prop"));
+  EXPECT_FALSE(doc_needs_match_for(*h.d, 1, "stroke_width"));
+  EXPECT_FALSE(doc_needs_match_for(*h.d, 1, "x"));
+
+  // Word/color drag via doc_carry_word performs zero SQLite writes until let_go.
+  const long changes_before = sqlite3_total_changes(h.d->file);
+  ASSERT_TRUE(doc_hold(*h.d, 1));
+  ASSERT_TRUE(doc_carry_word(*h.d, "fill", "00ff00"));
+  EXPECT_EQ(sqlite3_total_changes(h.d->file), changes_before);
+  EXPECT_EQ(doc_word(*h.d, 1, "fill"), "00ff00");
+
+  // Cancel reverts cleanly without touching SQLite.
+  ASSERT_TRUE(doc_let_go(*h.d, false));
+  EXPECT_EQ(sqlite3_total_changes(h.d->file), changes_before);
+  EXPECT_EQ(doc_word(*h.d, 1, "fill"), "ff0000");
+}
+
 }  // namespace
 }  // namespace motolii
