@@ -500,16 +500,20 @@ class PanelOp {
     if (raw is! Map) return null;
     final op = raw['op']?.toString() ?? '';
     if (op.isEmpty) return null;
+    final rawWord = raw['word'];
+    final rawVal = raw['value'];
     return PanelOp(
       op: op,
       layer: raw['layer'] is num ? (raw['layer'] as num).toInt() : 0,
       name: raw['name']?.toString() ?? '',
-      word: raw['word']?.toString() ?? '',
+      word: rawWord != null
+          ? rawWord.toString()
+          : (rawVal is String ? rawVal : ''),
       kind: raw['kind']?.toString() ?? '',
       file: raw['file']?.toString() ?? '',
       ease: raw['ease']?.toString() ?? '',
       mode: raw['mode']?.toString() ?? '',
-      value: raw['value'] is num ? (raw['value'] as num).toDouble() : null,
+      value: rawVal is num ? rawVal.toDouble() : null,
       at: raw['at'] is num ? (raw['at'] as num).toDouble() : null,
       x: raw['x'] is num ? (raw['x'] as num).toDouble() : null,
       y: raw['y'] is num ? (raw['y'] as num).toDouble() : null,

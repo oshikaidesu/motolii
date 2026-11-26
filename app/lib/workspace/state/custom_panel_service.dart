@@ -95,10 +95,20 @@ String customPanelCtxJson(
   final selected = ws.many.isNotEmpty ? ws.many.toList() : [?ws.selected];
   final selSet = selected.toSet();
   final pt = m?.point ?? 1.0;
+  final compW = ArtGeometry.comp.width;
+  final compH = ArtGeometry.comp.height;
+  final stageW = pt > 0 ? compW / pt : compW;
+  final stageH = pt > 0 ? compH / pt : compH;
+  double round3(double v) => double.parse(v.toStringAsFixed(3));
   final layers = [
     for (final l in ws.layers)
       () {
         final b = m?.bounds(l.id);
+        final hasBox = b != null && b.length >= 4 && pt > 0;
+        final wStage = hasBox ? b[2] / pt : 0.0;
+        final hStage = hasBox ? b[3] / pt : 0.0;
+        final cxStage = hasBox ? (b[0] - compW / 2) / pt : 0.0;
+        final cyStage = hasBox ? (compH / 2 - b[1]) / pt : 0.0;
         final engineKind = m?.word(l.id, 'kind') ?? '';
         return {
           'id': l.id,
@@ -134,8 +144,15 @@ String customPanelCtxJson(
           'space': m?.word(l.id, 'space') ?? '',
           'font': m?.word(l.id, 'file') ?? '',
           'size': m?.value(l.id, 'size', at) ?? 1.0,
-          'width': b != null && b.length >= 4 && pt > 0 ? b[2] / pt : 0.0,
-          'height': b != null && b.length >= 4 && pt > 0 ? b[3] / pt : 0.0,
+          'width': round3(wStage),
+          'height': round3(hStage),
+          if (hasBox)
+            'rect': {
+              'left': round3(cxStage - wStage / 2),
+              'right': round3(cxStage + wStage / 2),
+              'bottom': round3(cyStage - hStage / 2),
+              'top': round3(cyStage + hStage / 2),
+            },
         };
       }(),
   ];
@@ -150,9 +167,20 @@ String customPanelCtxJson(
         {'time': markAt, 'name': name},
     ],
     'comp': {
-      'width': ArtGeometry.comp.width,
-      'height': ArtGeometry.comp.height,
-      'point': pt,
+      'width': compW,
+      'height': compH,
+      'point': round3(pt),
+      'stageWidth': round3(stageW),
+      'stageHeight': round3(stageH),
+      'left': round3(-stageW / 2),
+      'right': round3(stageW / 2),
+      'bottom': round3(-stageH / 2),
+      'top': round3(stageH / 2),
+      'safeLeft': round3(-stageW * 0.45),
+      'safeRight': round3(stageW * 0.45),
+      'safeBottom': round3(-stageH * 0.45),
+      'safeTop': round3(stageH * 0.45),
+      'fullFrameImageScale': round3(stageH),
     },
     'selected': selected,
     'isolated_group': ws.isolatedGroup ?? 0,
@@ -430,13 +458,22 @@ void applyCustomPanelOps(
       case 'set':
         if (o.name.isNotEmpty && (o.value != null || o.word.isNotEmpty)) {
           ensureGroup();
-          lastTicket = m.later(
-            'set',
-            layer: o.layer,
-            name: o.name,
-            number: o.value ?? 0,
-            word: normalizePanelColorWord(o.name, o.word),
-          );
+          if (o.value == null && o.word.isNotEmpty) {
+            lastTicket = m.later(
+              'say',
+              layer: o.layer,
+              name: o.name,
+              word: normalizePanelColorWord(o.name, o.word),
+            );
+          } else {
+            lastTicket = m.later(
+              'set',
+              layer: o.layer,
+              name: o.name,
+              number: o.value ?? 0,
+              word: normalizePanelColorWord(o.name, o.word),
+            );
+          }
         }
       case 'say':
         if (o.name.isNotEmpty) {
@@ -447,6 +484,11 @@ void applyCustomPanelOps(
             name: o.name,
             word: normalizePanelColorWord(o.name, o.word),
           );
+        }
+      case 'raise':
+        if (o.layer != 0) {
+          ensureGroup();
+          lastTicket = m.later('raise', layer: o.layer, number: o.value ?? 0);
         }
       case 'key':
         if (o.name.isNotEmpty && o.at != null && o.value != null) {

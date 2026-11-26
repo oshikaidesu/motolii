@@ -79,7 +79,11 @@ class MotoliiMcpBridge {
   static List<Map<String, Object?>> _toolSchemas() => const [
     {
       'name': 'get_scene',
-      'description': 'Read the complete live Motolii scene: layers (id, name, kind, parent, transform, anchor, fx, text, bounds), comp size/fps/duration, bpm, marks, audio spectrum/waveform, selection, and project/shelf folder paths.',
+      'description':
+          'Read the complete live Motolii scene: comp pixel size AND exact stage-unit frame bounds '
+          '(comp.left..right, comp.bottom..top, comp.stageWidth, comp.stageHeight, comp.safeLeft..safeTop, comp.fullFrameImageScale), '
+          'every layer (id, name, kind, shape, parent, order, transform, rect {left,right,bottom,top} in stage units, fill, text, font, fx), '
+          'bpm, marks, audio, selection, and project/shelf folder paths.',
       'inputSchema': {'type': 'object', 'properties': {}},
     },
     {
@@ -99,17 +103,98 @@ class MotoliiMcpBridge {
     {
       'name': 'apply_ops',
       'description':
-          'Apply one or more Motolii document/workspace operations atomically in a single undo step (if any op is refused, the whole undo step rolls back and ok=false with the engine error is returned). '
-          'Layer 0 targets stage settings (bpm, bpm_from, frame_rate, layer_length, background [6-hex e.g. 1a1d26], script); layer -1 targets the most recently added layer. '
-          'Supported ops: set, say, key (ease e.g. "Bezier 0.2 0 0.2 1"), add (kind="shape" file=rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer; kind="solid" file=ring|gem|cube|ball|sketch or .glb; kind="image" file=/path.png|.svg; kind="text"; kind="camera"; kind="light" file=sun|point|spot; kind="environment"), '
-          'create (recipe), psd, pivot (x/y in -1..1, +y up), explode, outline, remove, fx, undo, redo, select, time, play, reload_shelves, open_panel, and later.',
+          'Apply one or more Motolii document/workspace operations atomically in a single undo step (if any op fails, the whole group rolls back). '
+          'Layer 0 = stage settings (bpm, frame_rate, layer_length, behind, background, background_gradient, background_angle, script); layer -1 = most recently added layer in this batch.\n'
+          'Op syntax:\n'
+          '- add:   {"op":"add","kind":"text"|"shape"|"image"|"solid"|"camera"|"light"|"environment","file":"rect|circle|star|line|null|...|/abs/path.svg|.ttf|.png"}\n'
+          '- set:   {"op":"set","layer":id,"name":"x|y|z|scale_x|scale_y|rotate|opacity|size|wide|stroke_width|letter_spacing|line_spacing|start|duration|...","value":1.5}\n'
+          '- say:   {"op":"say","layer":id,"name":"name|text|fill|stroke|space|align|file|script|blend|...","word":"..."}\n'
+          '  (string `value` is also accepted on say/set; hex colors have NO `#`, e.g. "111111"; hollow outline-only shape uses fill:"none" + stroke + stroke_width)\n'
+          '- raise: {"op":"raise","layer":id,"value":-10}  (+N brings forward/higher in timeline, -N sends backward/behind hero)\n'
+          '- key:   {"op":"key","layer":id,"name":"x","at":0.5,"value":1.2,"ease":"Bezier 0.2 0 0.2 1"}\n'
+          '- fx:    {"op":"fx","layer":id,"file":"/abs/path/to/effect.fs|.wgsl|.js"}\n'
+          '- pivot: {"op":"pivot","layer":id,"x":0,"y":0}  (-1..1, +y up)\n'
+          '- explode: {"op":"explode","layer":id,"mode":"letters"|"strokes"}\n'
+          '- outline / remove: {"op":"remove","layer":id}\n'
+          '- select: {"op":"select","layers":[1,2]} | time: {"op":"time","at":1.0} | play: {"op":"play","value":1}\n'
+          '- undo / redo / reload_shelves / open_panel / create / psd / later.\n'
+          'Call get_host_reference(topic:"ops") for the full command & property reference.',
       'inputSchema': {
         'type': 'object',
         'required': ['ops'],
         'properties': {
           'ops': {
             'type': 'array',
-            'items': {'type': 'object'},
+            'items': {
+              'type': 'object',
+              'required': ['op'],
+              'properties': {
+                'op': {
+                  'type': 'string',
+                  'enum': [
+                    'add',
+                    'set',
+                    'say',
+                    'raise',
+                    'key',
+                    'fx',
+                    'pivot',
+                    'explode',
+                    'outline',
+                    'remove',
+                    'create',
+                    'psd',
+                    'select',
+                    'time',
+                    'play',
+                    'undo',
+                    'redo',
+                    'reload_shelves',
+                    'open_panel',
+                    'later',
+                  ],
+                },
+                'layer': {
+                  'type': 'integer',
+                  'description': 'Target layer ID (0 = stage, -1 = most recently added layer).',
+                },
+                'name': {
+                  'type': 'string',
+                  'description': 'Property name (for set/say/key), recipe name (create), panel name (open_panel), or engine verb (later).',
+                },
+                'value': {
+                  'description': 'Numeric value (for set/key/raise/play). String values are also accepted for say/set.',
+                },
+                'word': {
+                  'type': 'string',
+                  'description': 'String value for say (text, fill hex without #, fill="none", stroke, space="2d"|"2.5d", align="left"|"center"|"right", file/font path, name, etc.).',
+                },
+                'kind': {
+                  'type': 'string',
+                  'description': 'Layer kind for add: text, shape, image, solid, video, sound, camera, light, environment.',
+                },
+                'file': {
+                  'type': 'string',
+                  'description': 'Shape subtype (rect, circle, star, line, null, ring, arc, arrow, squircle, cog, path, spiral, chamfer), solid subtype (cube, ball, ring, gem, sketch), light subtype (sun, point, spot), or absolute file path (.svg, .png, .ttf, .fs, .wgsl, .js).',
+                },
+                'at': {
+                  'type': 'number',
+                  'description': 'Timestamp in seconds (for key / time).',
+                },
+                'ease': {
+                  'type': 'string',
+                  'description':
+                      'Optional easing for key (e.g. "Bezier 0.2 0 0.2 1").',
+                },
+                'x': {'type': 'number'},
+                'y': {'type': 'number'},
+                'mode': {'type': 'string'},
+                'layers': {
+                  'type': 'array',
+                  'items': {'type': 'integer'},
+                },
+              },
+            },
           },
           'notice': {'type': 'string'},
         },
@@ -209,13 +294,15 @@ class MotoliiMcpBridge {
     },
     {
       'name': 'get_host_reference',
-      'description': 'Get paths (and optionally full contents) of Motolii TypeScript API definitions: motolii-host.d.ts (expressions & Vism host API), motolii-ui.d.ts (Vism UI / custom cards), and AE expression globals.',
+      'description':
+          'Get Motolii MCP/ops command cheatsheet (topic:"ops") or TypeScript API definitions: '
+          'motolii-host.d.ts ("host"), motolii-ui.d.ts ("ui"), AE expression globals ("ae"), or file paths ("paths").',
       'inputSchema': {
         'type': 'object',
         'properties': {
           'topic': {
             'type': 'string',
-            'enum': ['host', 'ui', 'ae', 'paths'],
+            'enum': ['ops', 'host', 'ui', 'ae', 'paths'],
           },
         },
       },
@@ -514,6 +601,9 @@ class MotoliiMcpBridge {
         final aePath =
             '${engineFolder()}/third_party/js/expression-globals-typescript/index.d.ts';
         final topic = '${args['topic'] ?? 'paths'}';
+        if (topic == 'ops') {
+          return _text(_opsReference);
+        }
         if (topic == 'host') {
           return _text(
             readOptionalTextFile(hostPath) ?? 'Not found: $hostPath',
@@ -539,4 +629,46 @@ class MotoliiMcpBridge {
         return _text('Unknown tool: $name', isError: true);
     }
   }
+
+  static const _opsReference = '''
+# Motolii MCP `apply_ops` Reference
+
+All ops inside one `apply_ops` call execute atomically as a single undo step.
+Use `layer: 0` for Stage settings, `layer: -1` for the most recently added layer in the batch, or a numeric layer ID from `get_scene`.
+
+## Stage Frame & Coordinate System
+- Origin `(0, 0)` is the exact center of the frame; `+x` is RIGHT, `+y` is UP.
+- Always read `comp` from `get_scene`:
+  - Full frame edges: `x = comp.left .. comp.right`, `y = comp.bottom .. comp.top`
+  - 5% safe margin inset: `comp.safeLeft .. comp.safeRight`, `comp.safeBottom .. comp.safeTop`
+  - Every layer has `rect: {left, right, bottom, top}` in stage units so you know exactly where the hero sits inside the frame.
+- Unit sizes at `scale_x = 1, scale_y = 1`:
+  - `shape` (`rect`, `circle`, `star`, ...): height = `1.0`, width = `wide` (default `1.0`; `line` has height `0.04`, `wide = 25`).
+  - `image` (`.svg`, `.png`, ...): height = `1.0`, width = `aspect` (e.g. `16/9 = 1.778`).
+  - Full-frame `1920x1080` SVG/image overlay: `x: 0, y: 0, scale_x: comp.fullFrameImageScale, scale_y: comp.fullFrameImageScale`.
+  - Full-frame `rect` (`wide: 1`): `x: 0, y: 0, scale_x: comp.stageWidth, scale_y: comp.stageHeight`.
+
+## Core Operations
+1. **Add layer**
+   - Text:  `{"op":"add","kind":"text","file":""}` (or `file: "/abs/path/Font.otf"`)
+   - Shape: `{"op":"add","kind":"shape","file":"rect"}` (`rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer`)
+   - SVG/Image: `{"op":"add","kind":"image","file":"/abs/path/ornament.svg"}`
+   - 3D Solid: `{"op":"add","kind":"solid","file":"cube"}` (`cube|ball|ring|gem|sketch` or `.glb`)
+   - Camera / Light / Env: `kind: "camera" | "light" (sun|point|spot) | "environment"`
+2. **Numeric properties (`set`)**: `{"op":"set","layer":-1,"name":"x","value":-2.2}`
+   - Transform: `x`, `y`, `z`, `scale_x`, `scale_y`, `scale_z`, `rotate`, `rotate_x`, `rotate_y`, `anchor_x`, `anchor_y`, `opacity` (0..1)
+   - Text: `size` (stage-relative font scale), `letter_spacing`, `line_spacing`, `wrap_at`
+   - Shape: `wide` (width/height ratio; NO `tall`), `stroke_width`, `round`, `points`, `inner`, `bloat`, `trim`, `trim_begin`, `trim_offset`
+   - Timing: `start`, `duration`
+3. **String/word properties (`say`)**: `{"op":"say","layer":-1,"name":"text","word":"HELLO"}`
+   - Common: `name` (layer label), `space` (`"2d"` for strict overlay / `"2.5d"` default), `blend`, `parent`
+   - Colors (6-hex WITHOUT `#`): `fill` (`"111111"`, or `"none"` for hollow outline-only frame!), `stroke` (`"111111"`)
+   - Text: `text`, `file` (font file path or family), `align` (`"left"|"center"|"right"`), `writing` (`"horizontal"|"vertical"`), `split` (`"letters"|"words"`)
+   - Stage (`layer: 0`): `behind` (`"colour"|"image"|"hdr"`), `background` (`"f4f4f0"` or multi-hex gradient), `background_gradient` (`"linear"|"radial"`), `background_angle`
+4. **Stack order (`raise`)**: `{"op":"raise","layer":-1,"value":-10}`
+   - Positive `value` brings the layer forward (higher in timeline); negative `value` sends it backward (behind the hero!).
+5. **Keyframes (`key`)**: `{"op":"key","layer":-1,"name":"y","at":0.0,"value":-1.8,"ease":"Bezier 0.2 0 0.2 1"}`
+6. **Attach shader/expression (`fx`)**: `{"op":"fx","layer":-1,"file":"/abs/path/effect.fs"}`
+7. **Other**: `pivot` (`x`,`y` in -1..1), `explode` (`mode:"letters"|"strokes"`), `outline`, `remove`, `select` (`layers:[...]`), `time` (`at`), `play` (`value:1|0`), `undo`, `redo`.
+''';
 }

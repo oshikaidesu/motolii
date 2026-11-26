@@ -11,6 +11,8 @@ import 'package:motolii/workspace/shelf/effect_code.dart';
 import 'package:motolii/workspace/state/agent_context.dart';
 import 'package:motolii/workspace/state/custom_panel_service.dart'
     show writeAgentSceneSnapshot;
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show documentPoint;
 import 'package:motolii/workspace/state/document/expression_engine.dart';
 import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
@@ -279,6 +281,9 @@ List<String> _describeSituation(
   final sec = ws.frame / fps;
   final totalSec = WorkspaceController.duration / fps;
   final comp = WorkspaceController.comp;
+  final pt = documentPoint(ws) ?? 1.0;
+  final stageW = pt > 0 ? comp.width / pt : comp.width;
+  final stageH = pt > 0 ? comp.height / pt : comp.height;
   final (workFrom, workTo) = ws.work;
   final hasAudio = sceneHasAudio(ws);
   final hasCamera = ws.layers.any((l) => l.kind == LayerKind.camera);
@@ -291,6 +296,13 @@ List<String> _describeSituation(
         '${ws.bpm > 0 ? ', BPM ${_fmtNum(ws.bpm)} (beat ${_fmtNum(sec * ws.bpm / 60)})' : ''}'
         '${hasAudio ? ', audio present (${ws.strikes.length} beat strikes)' : ''}'
         '${hasCamera ? ', 3D camera present' : ''}.',
+    '- Full Stage Frame (stage units, origin (0,0) center, +x right, +y up): '
+        'x=${(-stageW / 2).toStringAsFixed(3)}..+${(stageW / 2).toStringAsFixed(3)} (width ${stageW.toStringAsFixed(3)}), '
+        'y=${(-stageH / 2).toStringAsFixed(3)}..+${(stageH / 2).toStringAsFixed(3)} (height ${stageH.toStringAsFixed(3)}); '
+        '5% safe margin: x=${(-stageW * 0.45).toStringAsFixed(3)}..+${(stageW * 0.45).toStringAsFixed(3)}, '
+        'y=${(-stageH * 0.45).toStringAsFixed(3)}..+${(stageH * 0.45).toStringAsFixed(3)}. '
+        'A full-frame ${comp.width.round()}x${comp.height.round()} SVG/image overlay uses x=0, y=0, scale_x=${stageH.toStringAsFixed(3)}, scale_y=${stageH.toStringAsFixed(3)}; '
+        'a full-frame rect (wide=1) uses scale_x=${stageW.toStringAsFixed(3)}, scale_y=${stageH.toStringAsFixed(3)}.',
   ];
   if (ws.marks.isNotEmpty) {
     final markList = [

@@ -22,13 +22,18 @@ When designing typography, framing, HUD/editorial accents, or poster-grade motio
   3. **Mid-field callouts:** Combine 1–2 sharp inverted black-bar labels (black `rect` + white text), hollow 1–2px boxed tags (`fill: "none"` + `stroke`), staggered short phrases, or hairline vector ornaments (`.svg` grids, crosshairs, barcodes, corner ticks) placed in open pockets around the hero's silhouette.
 - **Inspect with `render_frame`:** After applying ops, call `render_frame` and actually critique spacing, overlap, contrast, and alignment — refine in one clean pass if anything collides or looks generic.
 
-## 2. Motolii Exact Building Primitives (Never grep engine C++ source)
+## 2. Motolii Exact Frame Geometry & Building Primitives (Never grep engine C++ source)
 
-- **Hollow frame / outline-only shape:** Set `say` `name: "fill"`, `value: "none"` + `say` `name: "stroke"`, `value: "111111"` + `set` `name: "stroke_width"`, `value: 2`.
-  - **Trap:** Leaving `fill` empty (`""`) draws the engine's default beige fill (`#d9d2c3`), NOT transparent! Always use `"none"` for hollow frames.
-- **Shape sizing:** Shapes have unit height (`1.0`; `line` has `0.04`). Control aspect ratio with `wide` (width-to-height ratio) and overall size with `scale_x` / `scale_y`. There is NO `tall` property.
-- **Strict 2D graphic overlays:** Put framing, HUD lines, micro-captions, and editorial graphics on `space: "2d"` so they never clip or intersect 3D/2.5D hero objects.
+- **Understand the entire frame before placing anything:** Read `comp` from `get_scene` (or the prompt header). The full visible canvas spans `x = comp.left .. comp.right` (width `comp.stageWidth`, e.g. `-2.858 .. +2.858` on 16:9) and `y = comp.bottom .. comp.top` (height `comp.stageHeight`, e.g. `-1.608 .. +1.608`), with 5% safe edges at `comp.safeLeft..comp.safeRight` and `comp.safeBottom..comp.safeTop`. Use the **whole frame** deliberately — anchor edge metadata near `safeTop`/`safeBottom`/`safeLeft`/`safeRight` instead of bunching elements around `(0,0)`.
+- **Respect hero bounds:** Every layer in `get_scene` includes `rect: {left, right, bottom, top}` in stage units. Place perimeter labels in genuine open pockets outside the hero's `rect`, and send monumental backdrop titles **behind** the hero using `{"op":"raise","layer":-1,"value":-10}`.
+- **Full-frame scaling math (critical!):**
+  - Every `image`/`.svg` defaults to height `1.0` stage unit (NOT full frame!). To span the entire 1920×1080 canvas cleanly, write an SVG with `viewBox="0 0 1920 1080"` and set `x: 0, y: 0, scale_x: comp.fullFrameImageScale, scale_y: comp.fullFrameImageScale` (`≈ 3.215` on 16:9).
+  - A `rect` (`wide: 1`) spanning the full frame uses `scale_x: comp.stageWidth, scale_y: comp.stageHeight`.
+- **Hollow frame / outline-only shape:** `{"op":"say","layer":-1,"name":"fill","word":"none"}` + `stroke` + `stroke_width`. Leaving `fill` empty (`""`) draws the engine's default beige fill (`#d9d2c3`), NOT transparent!
+- **Shape sizing:** `wide` controls width/height ratio; `scale_x` / `scale_y` control overall size. There is NO `tall` property.
+- **Strict 2D graphic overlays:** Put framing, HUD lines, micro-captions, and editorial graphics on `space: "2d"` so they never clip 3D/2.5D objects.
 - **Colors:** 6-digit hex without `#` (e.g., `111111`, `f4f4f0`, `ff2a2a`).
+- **Need exact command syntax?** Call `get_host_reference(topic: "ops")` for the full `apply_ops` command & property cheatsheet.
 
 ## 3. Crisp Vector Ornaments via SVG (Best for High-Density Graphic Design)
 

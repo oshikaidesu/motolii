@@ -36,6 +36,8 @@ List<String> sceneOutlineLines(WorkspaceController ws, {int maxLayers = 40}) {
   final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
   final at = ws.frame / fps;
   final sel = ws.many.isNotEmpty ? ws.many : {?ws.selected};
+  final pt = m.point;
+  final comp = WorkspaceController.comp;
   final lines = <String>[];
   for (final l in ws.layers.take(maxLayers)) {
     final parent = m.parentOf(l.id);
@@ -48,6 +50,16 @@ List<String> sceneOutlineLines(WorkspaceController ws, {int maxLayers = 40}) {
     final x = _shortNum(m.value(l.id, 'x', at) ?? 0);
     final y = _shortNum(m.value(l.id, 'y', at) ?? 0);
     final z = m.value(l.id, 'z', at) ?? 0;
+    final b = m.bounds(l.id);
+    String boxInfo = '';
+    if (b != null && b.length >= 4 && pt > 0) {
+      final cx = (b[0] - comp.width / 2) / pt;
+      final cy = (comp.height / 2 - b[1]) / pt;
+      final hw = b[2] / (2 * pt);
+      final hh = b[3] / (2 * pt);
+      boxInfo =
+          'box=[${_shortNum(cx - hw)}..${_shortNum(cx + hw)}, ${_shortNum(cy - hh)}..${_shortNum(cy + hh)}]';
+    }
     final fx = m.word(l.id, 'fx').trim();
     final script = m.word(l.id, 'script').trim();
     final txt = kind == 'text'
@@ -72,6 +84,7 @@ List<String> sceneOutlineLines(WorkspaceController ws, {int maxLayers = 40}) {
       '($kindTag)',
       if (parent > 0) 'parent=$parent',
       z == 0 ? 'pos=($x,$y)' : 'pos=($x,$y,${_shortNum(z)})',
+      if (boxInfo.isNotEmpty) boxInfo,
       if (txt.isNotEmpty)
         'text="${txt.length > 24 ? '${txt.substring(0, 24)}…' : txt}"',
       if (keyInfo.isNotEmpty) keyInfo,
