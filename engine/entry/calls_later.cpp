@@ -89,7 +89,10 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
             bar_ids.push_back(id);
           ok = changes(m, (int)doc_let_go(doc(m), number != 0.0));
           if (number == 0.0 && (held >= 0 || !bar_ids.empty())) {
-            if (held >= 0) m->d->changes.changed.insert({held, ""});
+            if (held >= 0) {
+              m->d->changes.changed.insert({held, ""});
+              m->d->changes.reshaped.insert(held);
+            }
             for (const int id : bar_ids) m->d->changes.changed.insert({id, ""});
             snapshot_update(m);
           }
@@ -107,11 +110,6 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
                      : isWord
                          ? doc_carry_word(doc(m), n.c_str() + 4, w.c_str())
                          : doc_carry(doc(m), n.c_str(), number, 0.0));
-          if (ok && isWord && doc(m).held.layer >= 0) {
-            doc(m).changes.changed.insert({doc(m).held.layer, ""});
-            doc(m).changes.reshaped.insert(doc(m).held.layer);
-            snapshot_update(m);
-          }
         }
         else if (c == "undo")
           ok = (int)doc_undo(doc(m));
