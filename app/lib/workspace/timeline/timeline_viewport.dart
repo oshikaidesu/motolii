@@ -29,16 +29,20 @@ class TimelineView {
 
 /// The timeline's zoom and scroll. [layout] does not notify (called while building).
 class TimelineViewport extends ChangeNotifier {
-  TimelineViewport(this._duration, {this.minSpan});
+  TimelineViewport(this._duration, {this.minSpan, this.dragExtent});
 
   final int Function() _duration;
   final int Function()? minSpan;
+  final int Function()? dragExtent;
   double? _pixelsPerFrame;
 
   int get duration => _duration();
 
-  /// Minimum timeline span in frames (e.g. 10 s), so short projects always show enough room to extend bars.
-  int get span => math.max(duration, minSpan?.call() ?? 0);
+  /// Minimum timeline span in frames (e.g. 10 s), grown dynamically while dragging past the right edge.
+  int get span => math.max(
+    math.max(duration, minSpan?.call() ?? 0),
+    dragExtent?.call() ?? 0,
+  );
 
   /// Locks the current pixels-per-frame scale so extending or shortening layers never shrinks or jumps the ruler.
   void freezeScale() {

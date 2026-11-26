@@ -186,6 +186,17 @@ bool doc_let_go(Doc& d, bool keep) {
   }
   // Everything the drag changed becomes one undo step. Batch inside together
   // so doc_acted inspects the full changeset once and takes the fast eval path.
+  const double old_seconds = doc_seconds(d);
+  bool had_work_out = false;
+  doc_rows(d,
+           sqlite3_mprintf("select 1 from keyframe where layer = 0 and "
+                           "name = 'work_out' limit 1"),
+           [&](sqlite3_stmt*) { had_work_out = true; });
+  double old_work_in = 0.0, old_work_out = old_seconds;
+  if (had_work_out) doc_work(d, &old_work_in, &old_work_out);
+  const bool work_was_full =
+      had_work_out && old_work_out >= old_seconds - 1e-3;
+
   doc_act(d);
   const bool prev_together = d.act.together;
   d.act.together = true;
@@ -193,7 +204,12 @@ bool doc_let_go(Doc& d, bool keep) {
     for (const auto& [t, s0] : h.bar_from_start) {
       const double s1 = std::max(0.0, s0 + h.bar_shift);
       const double actual_by = s1 - s0;
+      const double lasts = doc_lasts(d, t);
       if (!doc_set(d, t, "start", s1)) break;
+      // Moving an open-ended layer right preserves its visible span instead of clipping it at old_seconds.
+      if (lasts < 0.0 && actual_by > 1e-9 &&
+          !doc_set(d, t, "duration", std::max(1e-3, old_seconds - s0)))
+        break;
       if (std::fabs(actual_by) > 1e-9 && !doc_keys_by(d, t, actual_by)) break;
     }
   }
@@ -217,6 +233,13 @@ bool doc_let_go(Doc& d, bool keep) {
   // drag, such as ' path', which holds the earlier value. They are not written.
   for (const auto& [name, is] : h.said)
     if (name[0] != ' ' && !doc_say(d, h.layer, name.c_str(), is.c_str())) break;
+  // Carry a full-length stored work area along when a drag extends the project end.
+  if (work_was_full) {
+    doc_forget(d);
+    const double new_seconds = doc_seconds(d);
+    if (new_seconds > old_seconds + 1e-3)
+      doc_work_is(d, old_work_in, new_seconds);
+  }
   d.act.together = prev_together;
   return doc_acted(d);
 }

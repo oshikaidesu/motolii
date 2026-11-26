@@ -99,7 +99,7 @@ class ProjectReader {
 
   // Negative lasts = runs to the document's end. Positive lasts is never capped to the current composition duration so live bar drags visibly extend past the end.
   int _outF(int from, double lasts) => lasts < 0
-      ? _composition.duration
+      ? math.max(from + 1, _composition.duration)
       : math.max(from + 1, from + (lasts * _frameRate).round());
 
   /// Re-reads layer [id]'s span from the engine (e.g. during a drag).

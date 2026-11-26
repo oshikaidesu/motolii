@@ -284,6 +284,29 @@ class TimelineSpanDrag {
     return origFrame;
   }
 
+  /// Furthest right frame reached by the active drag, or null when idle.
+  int? get liveMaxFrame {
+    if (!active) return null;
+    if (_kind == SpanDragKind.bar && _block != null) {
+      return _block!.maxOut + _delta;
+    }
+    if (_kind == SpanDragKind.tail && _block != null) {
+      return _block!.leadOut + _delta;
+    }
+    if ((_kind == SpanDragKind.head || _kind == SpanDragKind.slip) &&
+        _block != null) {
+      return _block!.maxOut;
+    }
+    if (_kind == SpanDragKind.keySlide || _kind == SpanDragKind.keyStretch) {
+      var hi = 0;
+      for (final f in _keyTargets.values) {
+        if (f > hi) hi = f;
+      }
+      return hi;
+    }
+    return null;
+  }
+
   /// Target frame for a dragged keyframe when committing to the engine on release.
   int targetFrameFor(int layer, int origFrame) =>
       _keyTargets[(layer: layer, frame: origFrame)] ?? origFrame;

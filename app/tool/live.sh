@@ -111,7 +111,7 @@ trigger_reload() {
         kill -0 $window 2>/dev/null || return 0
         kill -0 "$attach_pid" 2>/dev/null || return 1
         delta=$(tail -c "+$((before + 1))" "$attach_log" 2>/dev/null || true)
-        if print -r -- "$delta" | grep -qE 'Reloaded [0-9]+ of [0-9]+|Restarted application'; then
+        if print -r -- "$delta" | grep -qE 'Reloaded [0-9]+ (of [0-9]+|librar)|Restarted application'; then
             echo "live.sh: $label"
             return 0
         fi

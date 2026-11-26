@@ -14,6 +14,7 @@
 #include "document/edit/time_edit.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/value_at.h"
+#include "document/marks.h"
 
 namespace motolii {
 namespace {
@@ -260,6 +261,45 @@ TEST(HoldOverlay, AutoBuildDepsTracksReadsAndCarryWordWritesZeroSqlite) {
   ASSERT_TRUE(doc_let_go(*h.d, false));
   EXPECT_EQ(sqlite3_total_changes(h.d->file), changes_before);
   EXPECT_EQ(doc_word(*h.d, 1, "fill"), "ff0000");
+}
+
+TEST(HoldOverlay, BarRightShiftPreservesOpenEndedSpanAndExtendsFullWorkArea) {
+  HeldDoc h;
+  h.AddLayer(1, "shape", 0.0);
+  h.d->on_stage.shown[1] = DocShownLayer{};
+  ASSERT_TRUE(doc_work_is(*h.d, 0.0, 8.0));
+
+  // Shift an open-ended layer (no explicit duration, default comp = 8s) right by 5s.
+  ASSERT_TRUE(doc_hold(*h.d, 1));
+  ASSERT_TRUE(doc_carry(*h.d, "bar", 5.0, 0.0));
+  ASSERT_TRUE(doc_let_go(*h.d, true));
+
+  EXPECT_NEAR(doc_number(*h.d, 1, "start", 0.0, 0.0), 5.0, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 1, "duration", 0.0, -1.0), 8.0, 1e-6);
+  EXPECT_NEAR(doc_seconds(*h.d), 13.0, 1e-6);
+
+  double w_in = 0.0, w_out = 0.0;
+  doc_work(*h.d, &w_in, &w_out);
+  EXPECT_NEAR(w_in, 0.0, 1e-6);
+  EXPECT_NEAR(w_out, 13.0, 1e-6);
+
+  // Tail-extending past the current end also carries a full work area along.
+  ASSERT_TRUE(doc_hold(*h.d, 1));
+  ASSERT_TRUE(doc_carry(*h.d, "tail", 7.0, 0.0));
+  ASSERT_TRUE(doc_let_go(*h.d, true));
+  EXPECT_NEAR(doc_seconds(*h.d), 20.0, 1e-6);
+  doc_work(*h.d, &w_in, &w_out);
+  EXPECT_NEAR(w_out, 20.0, 1e-6);
+
+  // A custom sub-range work area stays untouched when a bar extends past the end.
+  ASSERT_TRUE(doc_work_is(*h.d, 2.0, 6.0));
+  ASSERT_TRUE(doc_hold(*h.d, 1));
+  ASSERT_TRUE(doc_carry(*h.d, "tail", 5.0, 0.0));
+  ASSERT_TRUE(doc_let_go(*h.d, true));
+  EXPECT_NEAR(doc_seconds(*h.d), 25.0, 1e-6);
+  doc_work(*h.d, &w_in, &w_out);
+  EXPECT_NEAR(w_in, 2.0, 1e-6);
+  EXPECT_NEAR(w_out, 6.0, 1e-6);
 }
 
 }  // namespace

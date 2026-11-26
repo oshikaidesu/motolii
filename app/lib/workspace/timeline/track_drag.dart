@@ -49,10 +49,6 @@ class TrackDrag extends ChangeNotifier {
   // holding the final preview in place so the tracks never flash back to the pre-drag position.
   bool _committing = false;
 
-  // Project length and work-out at drag start so extending the project carries a full-length work area along.
-  int _dragStartDuration = 0;
-  bool _workWasFull = false;
-
   // Audio fade-in / fade-out corner drag on a video/sound bar.
   ({
     int id,
@@ -142,6 +138,9 @@ class TrackDrag extends ChangeNotifier {
 
   /// Whether any horizontal drag (bar, keyframe slide/stretch, or selection box) is active.
   bool get isDragging => (!_committing && _span.active) || selectionBox != null;
+
+  /// Furthest right frame of the active drag (used so edge auto-scroll never hits a wall while extending right).
+  int? get liveMaxFrame => _span.liveMaxFrame;
 
   /// Advances horizontal edge auto-scroll while the pointer is held near the left or right track edge.
   void autoScrollStep(double dtSeconds) {
@@ -418,12 +417,7 @@ class TrackDrag extends ChangeNotifier {
     }
 
     final block = _span.block;
-    final delta = _span.delta;
     final moved = _span.moved;
-    final wasFullWork = _workWasFull;
-    final oldDuration = _dragStartDuration;
-    _workWasFull = false;
-    _dragStartDuration = 0;
 
     if (block == null || !timeline_service.isConnected(ws)) {
       _span.clear();
@@ -431,7 +425,6 @@ class TrackDrag extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    final commit = keep && moved && delta != 0;
     void finishClear() {
       _committing = false;
       _span.clear();
@@ -447,16 +440,6 @@ class TrackDrag extends ChangeNotifier {
       _span.clear();
       onDragStateChanged?.call();
       notifyListeners();
-    }
-    if (commit && wasFullWork && WorkspaceController.duration > oldDuration) {
-      final (wFrom, _) = ws.work;
-      ws.after(
-        timeline_service.setWorkArea(
-          ws,
-          wFrom,
-          WorkspaceController.duration / WorkspaceController.fps,
-        ),
-      );
     }
   }
 
@@ -819,10 +802,6 @@ class TrackDrag extends ChangeNotifier {
       ws.select(l.id);
     }
     if (ws.playing) ws.playing = false;
-    _dragStartDuration = WorkspaceController.duration;
-    final (_, workTo) = ws.work;
-    _workWasFull =
-        (workTo * WorkspaceController.fps).round() >= _dragStartDuration - 1;
 
     final Set<int> members;
     var minIn = l.inF;
