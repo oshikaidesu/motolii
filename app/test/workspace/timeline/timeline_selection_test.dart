@@ -1,0 +1,347 @@
+// Contract test matrix for unified timeline selection: ensures every selectable entity type
+// (generic protocol, layers, bar/lane keyframes, lane labels, stretches, Shift+Arrow, and marquee)
+// obeys plain / Cmd / Shift / Cmd+Shift / empty-clear rules without gaps.
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/timeline_selection.dart';
+
+Layer _layer(
+  int id, {
+  LayerKind kind = LayerKind.shape,
+  int? parent,
+  List<int> keys = const [],
+  List<Lane> lanes = const [],
+}) => Layer(id, 'Layer $id', kind, 0, 240, keys, parent: parent, lanes: lanes);
+
+WorkspaceController _makeWs() {
+  final ws = WorkspaceController();
+  addTearDown(ws.dispose);
+  ws.layers.addAll([
+    _layer(
+      1,
+      keys: const [10, 30, 60],
+      lanes: const [
+        Lane(
+          name: 'x',
+          label: 'X',
+          card: null,
+          at: [10 / 30, 30 / 30, 60 / 30],
+          values: [0, 50, 100],
+          curves: [],
+        ),
+        Lane(
+          name: 'opacity',
+          label: 'Opacity',
+          card: null,
+          at: [10 / 30, 60 / 30],
+          values: [0, 1],
+          curves: [],
+        ),
+      ],
+    ),
+    _layer(2, kind: LayerKind.group),
+    _layer(3, parent: 2, keys: const [20]),
+    _layer(4, keys: const [15, 45]),
+    _layer(5, keys: const [5]),
+  ]);
+  return ws;
+}
+
+void main() {
+  group('generic selection protocol contract', () {
+    const order = ['a', 'b', 'c', 'd', 'e'];
+
+    test('click protocol covers plain, Cmd toggle, Shift forward/backward, and Cmd+Shift add', () {
+      var s = applyClickSelection<String>(
+        now: const <String>{},
+        lead: null,
+        id: 'b',
+        order: order,
+        add: false,
+        span: false,
+      );
+      expect(s.picked, {'b'});
+      expect(s.lead, 'b');
+
+      // Shift forward b..d
+      s = applyClickSelection(
+        now: s.picked,
+        lead: s.lead,
+        id: 'd',
+        order: order,
+        add: false,
+        span: true,
+      );
+      expect(s.picked, {'b', 'c', 'd'});
+      expect(s.lead, 'b');
+
+      // Second Shift backward from same anchor b -> a..b
+      s = applyClickSelection(
+        now: s.picked,
+        lead: s.lead,
+        id: 'a',
+        order: order,
+        add: false,
+        span: true,
+      );
+      expect(s.picked, {'a', 'b'});
+      expect(s.lead, 'b');
+
+      // Cmd add e -> updates anchor to e
+      s = applyClickSelection(
+        now: s.picked,
+        lead: s.lead,
+        id: 'e',
+        order: order,
+        add: true,
+        span: false,
+      );
+      expect(s.picked, {'a', 'b', 'e'});
+      expect(s.lead, 'e');
+
+      // Cmd+Shift from anchor e to c adds c..e while keeping a..b
+      s = applyClickSelection(
+        now: s.picked,
+        lead: s.lead,
+        id: 'c',
+        order: order,
+        add: true,
+        span: true,
+      );
+      expect(s.picked, {'a', 'b', 'c', 'd', 'e'});
+      expect(s.lead, 'e');
+
+      // Cmd toggle off b
+      s = applyClickSelection(
+        now: s.picked,
+        lead: s.lead,
+        id: 'b',
+        order: order,
+        add: true,
+        span: false,
+      );
+      expect(s.picked, {'a', 'c', 'd', 'e'});
+    });
+
+    test(
+      'marquee protocol covers plain replace, Shift union, and Cmd toggle',
+      () {
+        var s = applyMarqueeSelection(
+          now: const {'a'},
+          hits: const ['b', 'c'],
+          add: false,
+          span: false,
+        );
+        expect(s.picked, {'b', 'c'});
+
+        s = applyMarqueeSelection(
+          now: s.picked,
+          hits: const ['c', 'd'],
+          add: false,
+          span: true,
+        );
+        expect(s.picked, {'b', 'c', 'd'});
+
+        s = applyMarqueeSelection(
+          now: s.picked,
+          hits: const ['b', 'e'],
+          add: true,
+          span: false,
+        );
+        expect(s.picked, {'c', 'd', 'e'});
+      },
+    );
+  });
+
+  group('layer selection', () {
+    test(
+      'Shift-click spans only visible rows and excludes folded group children',
+      () {
+        final ws = _makeWs();
+        expect(visibleLayerOrder(ws), [1, 2, 4, 5]);
+
+        selectTimelineLayer(ws, 1, add: false, span: false);
+        selectTimelineLayer(ws, 4, add: false, span: true);
+        expect(ws.many, {1, 2, 4});
+        expect(ws.many.contains(3), isFalse);
+
+        ws.turnGroup(2);
+        expect(visibleLayerOrder(ws), [1, 2, 3, 4, 5]);
+        selectTimelineLayer(ws, 4, add: false, span: true);
+        expect(ws.many, {1, 2, 3, 4});
+      },
+    );
+
+    test('Cmd-click toggles layers and normalizes 1-item and 0-item selections cleanly', () {
+      final ws = _makeWs();
+      selectTimelineLayer(ws, 1, add: false, span: false);
+      selectTimelineLayer(ws, 4, add: true, span: false);
+      expect(ws.many, {1, 4});
+
+      selectTimelineLayer(ws, 1, add: true, span: false);
+      expect(ws.selected, 4);
+      expect(ws.many, isEmpty);
+
+      selectTimelineLayer(ws, 4, add: true, span: false);
+      expect(ws.selected, isNull);
+      expect(ws.many, isEmpty);
+    });
+
+    test('Arrow and Shift+Arrow navigate and extend along visible rows', () {
+      final ws = _makeWs();
+      selectTimelineLayer(ws, 2, add: false, span: false);
+
+      stepTimelineLayer(ws, 1, extend: true);
+      expect(ws.many, {2, 4});
+      expect(ws.selected, 4);
+
+      stepTimelineLayer(ws, 1, extend: true);
+      expect(ws.many, {2, 4, 5});
+      expect(ws.selected, 5);
+
+      stepTimelineLayer(ws, -1, extend: true);
+      expect(ws.many, {2, 4});
+      expect(ws.selected, 4);
+
+      stepTimelineLayer(ws, -1, extend: false);
+      expect(ws.selected, 2);
+      expect(ws.many, isEmpty);
+    });
+  });
+
+  group('keyframe & lane selection', () {
+    test(
+      'Shift-click spans keyframes across bar order and Cmd+Shift adds ranges',
+      () {
+        final ws = _makeWs();
+        const k1 = (layer: 1, frame: 10);
+        const k2 = (layer: 1, frame: 30);
+        const k3 = (layer: 1, frame: 60);
+        const k4 = (layer: 4, frame: 15);
+        const k5 = (layer: 4, frame: 45);
+
+        selectTimelineKeyframe(ws, k1, add: false, span: false);
+        expect(ws.keys, {k1});
+
+        selectTimelineKeyframe(ws, k3, add: false, span: true);
+        expect(ws.keys, {k1, k2, k3});
+
+        selectTimelineKeyframe(ws, k5, add: true, span: false);
+        expect(ws.keys, {k1, k2, k3, k5});
+
+        selectTimelineKeyframe(ws, k4, add: true, span: true);
+        expect(ws.keys, {k1, k2, k3, k4, k5});
+
+        selectTimelineKeyframe(ws, k2, add: true, span: false);
+        expect(ws.keys, {k1, k3, k4, k5});
+      },
+    );
+
+    test('Clicking a property lane label selects, adds, or toggles all keys on that lane', () {
+      final ws = _makeWs();
+      selectTimelineLaneKeys(ws, 1, 'x', add: false, span: false);
+      expect(ws.keys, {
+        (layer: 1, frame: 10),
+        (layer: 1, frame: 30),
+        (layer: 1, frame: 60),
+      });
+
+      selectTimelineLaneKeys(ws, 1, 'x', add: true, span: false);
+      expect(ws.keys, isEmpty);
+    });
+
+    test(
+      'pickStretches supports multi-stretch selection and lead tracking',
+      () {
+        final ws = _makeWs();
+        const s1 = (layer: 1, name: 'x', at: 10 / 30, from: 10, to: 30);
+        const s2 = (layer: 1, name: 'x', at: 30 / 30, from: 30, to: 60);
+        ws.pickStretches([s1, s2], lead: s1);
+        expect(ws.stretches, {s1, s2});
+        expect(ws.selection.stretchLead, s1);
+        expect(ws.selected, 1);
+
+        ws.clearStretch();
+        expect(ws.stretches, isEmpty);
+        expect(ws.selection.stretchLead, isNull);
+      },
+    );
+  });
+
+  group('marquee box selection', () {
+    test('supports plain replace, Shift add, Cmd toggle, and empty clear for keys and layers', () {
+      final ws = _makeWs();
+      const k1 = (layer: 1, frame: 10);
+      const k2 = (layer: 1, frame: 30);
+      const k3 = (layer: 1, frame: 60);
+
+      applyTimelineBoxSelection(
+        ws,
+        hitKeys: [k1, k2],
+        hitLayers: [1],
+        add: false,
+        span: false,
+      );
+      expect(ws.keys, {k1, k2});
+
+      applyTimelineBoxSelection(
+        ws,
+        hitKeys: [k2, k3],
+        hitLayers: [1],
+        add: false,
+        span: true,
+      );
+      expect(ws.keys, {k1, k2, k3});
+
+      applyTimelineBoxSelection(
+        ws,
+        hitKeys: [k2],
+        hitLayers: [1],
+        add: true,
+        span: false,
+      );
+      expect(ws.keys, {k1, k3});
+
+      applyTimelineBoxSelection(
+        ws,
+        hitKeys: const [],
+        hitLayers: const [],
+        add: false,
+        span: false,
+      );
+      expect(ws.keys, isEmpty);
+      expect(ws.selected, isNull);
+
+      // Layer marquee with Shift add and Cmd toggle.
+      applyTimelineBoxSelection(
+        ws,
+        hitKeys: const [],
+        hitLayers: [1, 2],
+        add: false,
+        span: false,
+      );
+      expect(ws.many, {1, 2});
+
+      applyTimelineBoxSelection(
+        ws,
+        hitKeys: const [],
+        hitLayers: [4],
+        add: false,
+        span: true,
+      );
+      expect(ws.many, {1, 2, 4});
+
+      applyTimelineBoxSelection(
+        ws,
+        hitKeys: const [],
+        hitLayers: [1, 2],
+        add: true,
+        span: false,
+      );
+      expect(ws.selected, 4);
+      expect(ws.many, isEmpty);
+    });
+  });
+}

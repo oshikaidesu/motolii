@@ -68,6 +68,8 @@ const defaultKeys = <(String, String)>[
   ('shift+right', 'nudge.right10'),
   ('up', 'layer.previous'), // Live: the arrow keys move between tracks.
   ('down', 'layer.next'),
+  ('shift+up', 'layer.extendPrevious'),
+  ('shift+down', 'layer.extendNext'),
   ('cmd+l', 'loop.toggle'), // Live 42.16.
   ('=', 'zoom.in'), // Live 42.9: + and -, with + working without shift.
   ('shift+=', 'zoom.in'),

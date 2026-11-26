@@ -238,12 +238,22 @@ class WorkspaceController extends ChangeNotifier {
 
   void pickKey(SelectedKeyframe k, {bool add = false}) =>
       selection.pickKey(k, add: add);
-  void pickKeys(Iterable<SelectedKeyframe> ks) => selection.pickKeys(ks);
+  void pickKeys(Iterable<SelectedKeyframe> ks, {SelectedKeyframe? lead}) =>
+      selection.pickKeys(ks, lead: lead);
   void clearKeys() => selection.clearKeys();
   void clearStretch() => selection.clearStretch();
+  StretchPicked? stretchAt(int layer, String name, int from) =>
+      selection.stretchAt(layer, name, from);
   void pickStretch(int layer, String name, int from, {bool add = false}) {
     selection.pickStretch(layer, name, from, add: add);
     recordActivity('picked ease stretch "$name" on layer $layer');
+  }
+
+  void pickStretches(Iterable<StretchPicked> items, {StretchPicked? lead}) {
+    selection.pickStretches(items, lead: lead);
+    if (selection.stretches.isNotEmpty) {
+      recordActivity('picked ${selection.stretches.length} ease stretch(es)');
+    }
   }
 
   String? get aim => selection.aim;

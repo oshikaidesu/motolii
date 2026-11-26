@@ -17,6 +17,8 @@ import 'package:motolii/workspace/state/media/timeline_service.dart'
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageCameraLayer;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/timeline_selection.dart'
+    show stepTimelineLayer;
 
 /// The frame where playback started.
 /// Live 42.20: Space plays from the start marker and stops back there. Shift+Space continues from where playback stopped.
@@ -66,14 +68,9 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
     ws.after(shiftLayersBy(ws, ids, actual / WorkspaceController.fps));
   }
 
-  /// Selects the layer [by] rows from the selected one.
-  void row(int by) {
-    if (ws.layers.isEmpty) return;
-    final i = ws.layers.indexWhere((l) => l.id == ws.selected);
-    ws.select(
-      ws.layers[(i < 0 ? 0 : i + by).clamp(0, ws.layers.length - 1)].id,
-    );
-  }
+  /// Selects (or Shift-extends) the layer [by] visible rows from the active one.
+  void row(int by, {bool extend = false}) =>
+      stepTimelineLayer(ws, by, extend: extend);
 
   return {
     'play.fromStart': () {
@@ -97,6 +94,8 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
     'nudge.right10': () => nudge(Gestures.nudgeShift),
     'layer.previous': () => row(-1),
     'layer.next': () => row(1),
+    'layer.extendPrevious': () => row(-1, extend: true),
+    'layer.extendNext': () => row(1, extend: true),
     // Live 42.5 and 42.19 Cmd+R: renames the selected track, or the selected locator.
     'thing.rename': () => ws.selected == null && selectedMarker.value == null
         ? null

@@ -544,7 +544,8 @@ class TimelineTracksPainter extends CustomPainter {
         (v) => (a.dy + (b.dy - a.dy) * v).clamp(top - 3, top + h + 3),
       );
     }
-    if (r.laneOn case final i? when i + 1 < pts.length) {
+    for (final i in r.laneOn) {
+      if (i < 0 || i + 1 >= pts.length) continue;
       final la = at(pts[i]).dx, lb = at(pts[i + 1]).dx;
       final band = Rect.fromLTRB(
         la,
@@ -554,7 +555,7 @@ class TimelineTracksPainter extends CustomPainter {
       );
       c.drawRect(
         band,
-        Paint()..color = WindowTokens.accent.withValues(alpha: .06),
+        Paint()..color = WindowTokens.accent.withValues(alpha: .10),
       );
       for (final ex in [la, lb]) {
         c.drawRect(
@@ -573,7 +574,16 @@ class TimelineTracksPainter extends CustomPainter {
         ..color = col,
     );
     for (final q in pts) {
-      c.drawCircle(at(q), TimelineMetrics.key * .85, Paint()..color = col);
+      final center = at(q);
+      final on = r.picked.contains(q.$1);
+      final radius =
+          (on ? TimelineMetrics.keyPicked : TimelineMetrics.key) * .85;
+      if (on) {
+        c.drawCircle(center, radius + 1.5, Paint()..color = Grey.g00);
+        c.drawCircle(center, radius, Paint()..color = WindowTokens.accent);
+      } else {
+        c.drawCircle(center, radius, Paint()..color = col);
+      }
     }
   }
 

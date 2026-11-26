@@ -48,23 +48,36 @@ class Selection {
   /// The selected keyframes.
   Set<SelectedKeyframe> get keys => _keys;
 
+  /// The keyframe a Shift-click range starts from (see pickOnClick).
+  SelectedKeyframe? keyLead;
+
   final _stretches = <StretchPicked>{};
 
   /// The selected stretches between keyframes.
   Set<StretchPicked> get stretches => _stretches;
+
+  /// The stretch a Shift-click range starts from (see pickOnClick).
+  StretchPicked? stretchLead;
 
   /// The first selected stretch, for single-stretch consumers.
   StretchPicked? get stretch => _stretches.firstOrNull;
 
   /// Selects the layer [id], or clears the selection when null.
   void select(int? id) {
-    if (id == _selected && many.isEmpty) return;
+    if (id == _selected &&
+        many.isEmpty &&
+        _keys.isEmpty &&
+        _stretches.isEmpty) {
+      return;
+    }
     _selected = id;
     many.clear();
     lead = null;
     _aim = null;
     _keys.clear();
+    keyLead = null;
     _stretches.clear();
+    stretchLead = null;
     _onLayerSelected();
     _onChanged();
   }
@@ -83,18 +96,22 @@ class Selection {
   void pickKey(SelectedKeyframe k, {bool add = false}) {
     if (!add) _keys.clear();
     _keys.add(k);
+    keyLead = k;
     _stretches.clear();
+    stretchLead = null;
     _selected = k.layer;
     _onLayerSelected();
     _onChanged();
   }
 
   /// Selects exactly these keyframes, for example after a box selection.
-  void pickKeys(Iterable<SelectedKeyframe> ks) {
+  void pickKeys(Iterable<SelectedKeyframe> ks, {SelectedKeyframe? lead}) {
     _keys
       ..clear()
       ..addAll(ks);
+    keyLead = lead ?? (_keys.isEmpty ? null : _keys.last);
     _stretches.clear();
+    stretchLead = null;
     if (_keys.isNotEmpty) _selected = _keys.first.layer;
     _onLayerSelected();
     _onChanged();
@@ -104,7 +121,9 @@ class Selection {
   void clearKeys() {
     if (_keys.isEmpty && _stretches.isEmpty) return;
     _keys.clear();
+    keyLead = null;
     _stretches.clear();
+    stretchLead = null;
     _onChanged();
   }
 
@@ -112,10 +131,12 @@ class Selection {
   void clearStretch() {
     if (_stretches.isEmpty) return;
     _stretches.clear();
+    stretchLead = null;
     _onChanged();
   }
 
-  StretchPicked? _stretchOf(int layer, String name, int from) {
+  /// Resolves the stretch on [layer].[name] starting at frame [from], or null.
+  StretchPicked? stretchAt(int layer, String name, int from) {
     final at = _engine()?.keyTimes(layer, name) ?? const <double>[];
     final i = at.indexWhere(
       (s) => (s * _composition.frameRate).round() == from,
@@ -135,16 +156,36 @@ class Selection {
   void pickStretch(int layer, String name, int from, {bool add = false}) {
     if (!add) {
       _keys.clear();
+      keyLead = null;
       _stretches.clear();
     }
-    final s = _stretchOf(layer, name, from);
+    final s = stretchAt(layer, name, from);
     if (s != null) {
       _stretches.add(s);
-      _selected = layer;
+      stretchLead = s;
+    } else if (!add) {
+      stretchLead = null;
+    }
+    _selected = layer;
+    _onLayerSelected();
+    _onChanged();
+    if (s != null) _onStretchSelected();
+  }
+
+  /// Replaces the selected stretches with [items] (used by unified Cmd/Shift range selection).
+  void pickStretches(Iterable<StretchPicked> items, {StretchPicked? lead}) {
+    _keys.clear();
+    keyLead = null;
+    _stretches
+      ..clear()
+      ..addAll(items);
+    stretchLead = lead ?? (_stretches.isEmpty ? null : _stretches.last);
+    if (_stretches.isNotEmpty) {
+      _selected = (lead ?? _stretches.last).layer;
       _onLayerSelected();
     }
     _onChanged();
-    if (s != null) _onStretchSelected();
+    if (_stretches.isNotEmpty) _onStretchSelected();
   }
 
   String? _aim;
@@ -169,13 +210,19 @@ class Selection {
     _keys.removeWhere(
       (k) => !layers.any((l) => l.id == k.layer && l.keys.contains(k.frame)),
     );
+    if (keyLead != null && !_keys.contains(keyLead)) {
+      keyLead = _keys.lastOrNull;
+    }
     final updated = <StretchPicked>{};
     for (final s in _stretches) {
-      final rebuilt = _stretchOf(s.layer, s.name, s.from);
+      final rebuilt = stretchAt(s.layer, s.name, s.from);
       if (rebuilt != null) updated.add(rebuilt);
     }
     _stretches
       ..clear()
       ..addAll(updated);
+    if (stretchLead != null && !_stretches.contains(stretchLead)) {
+      stretchLead = _stretches.lastOrNull;
+    }
   }
 }

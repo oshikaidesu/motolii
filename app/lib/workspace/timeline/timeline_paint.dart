@@ -42,7 +42,7 @@ class TimelineRow {
     this.stretches = const [],
     this.lane,
     this.laneWays,
-    this.laneOn,
+    this.laneOn = const {},
     this.whole,
   });
 
@@ -58,7 +58,7 @@ class TimelineRow {
   /// keyframes (0 to 1). Null for a layer's row.
   final List<(int, double)>? lane;
   final List<List<double>>? laneWays; // The easing curve from each keyframe to the next: 0 at the keyframe, 1 at the next.
-  final int? laneOn; // The index of the stretch selected by clicking its line.
+  final Set<int> laneOn; // Indices of the stretches selected on this lane.
   final Color?
   tone; // The label colour. Null uses the colour of the layer's kind.
   final List<Color>? mix; // For a relation, the label colours of its layers; the bar is a gradient of them.
@@ -105,7 +105,7 @@ class TimelineRow {
       other.fill == fill &&
       other.outline == outline &&
       listEquals(other.lane, lane) &&
-      other.laneOn == laneOn &&
+      setEquals(other.laneOn, laneOn) &&
       other.stretches.length == stretches.length &&
       [
         for (var i = 0; i < stretches.length; i++)

@@ -60,7 +60,11 @@ void makeRelation(WorkspaceController ws, String kind, {List<int>? of}) {
 /// A layer that was selected alone joins what is picked.
 void clickLayer(WorkspaceController ws, int id, {List<int> order = const []}) {
   final (:add, :span) = clickKeys();
-  if (!add && !span) return ws.select(id);
+  if (!add && !span) {
+    ws.select(id);
+    ws.selection.lead = id;
+    return;
+  }
   final alone = ws.selected;
   final now = ws.many.isNotEmpty
       ? {...ws.many}
@@ -73,5 +77,17 @@ void clickLayer(WorkspaceController ws, int id, {List<int> order = const []}) {
     add: add,
     span: span,
   );
-  ws.pickMany(r.picked, inOrder: true, lead: r.lead);
+  if (r.picked.isEmpty) {
+    ws.select(null);
+  } else if (r.picked.length == 1) {
+    final only = r.picked.first;
+    ws.select(only);
+    ws.selection.lead = r.lead ?? only;
+  } else {
+    final primary = (r.lead != null && r.picked.contains(r.lead))
+        ? r.lead!
+        : r.picked.last;
+    ws.select(primary);
+    ws.pickMany(r.picked, inOrder: true, lead: r.lead ?? primary);
+  }
 }

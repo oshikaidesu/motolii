@@ -29,6 +29,8 @@ import 'package:motolii/workspace/state/ease/ease_writes.dart' show settleEase;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerEasingAt;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/timeline_selection.dart'
+    show applyLayerSelection, visibleLayerOrder;
 import 'package:motolii/workspace/tool_panel/ease/ease_tool_state.dart'
     show easeCopied;
 import 'package:motolii/workspace/tool_panel/ease/ease_writer.dart'
@@ -175,7 +177,7 @@ extension EditCommands on WorkspaceState {
       'edit.selectAll': () =>
           typed(const SelectAllTextIntent(SelectionChangedCause.keyboard))
           ? null
-          : ws.pickMany([for (final l in ws.layers) l.id]), // Unless the user is typing: all layers, as Ableton's Cmd+A in the arrangement.
+          : applyLayerSelection(ws, visibleLayerOrder(ws)), // Unless typing: all visible layers, keeping selected/many/lead in sync.
       // Selects nothing, as a click below the rows does.
       // This is the only way to deselect when one layer covers the whole canvas.
       'edit.deselectAll': () => ws

@@ -7,8 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show kDoubleTapSlop, kDoubleTapTimeout;
 import 'package:flutter/services.dart';
 
-import 'package:motolii/widgets/picks.dart' show clickKeys, pickOnClick;
-import 'package:motolii/workspace/edits/make_relation.dart' show clickLayer;
+import 'package:motolii/widgets/picks.dart' show clickKeys;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
     show SlideEntry, commitCachedKeyMoves;
@@ -22,6 +21,7 @@ import 'package:motolii/workspace/timeline/row_flags.dart';
 import 'package:motolii/workspace/timeline/slip_edit.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_rows.dart';
+import 'package:motolii/workspace/timeline/timeline_selection.dart';
 import 'package:motolii/workspace/timeline/timeline_span_drag.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 
@@ -122,6 +122,16 @@ class TrackDrag extends ChangeNotifier {
   // Double-click detection on property lanes.
   DateTime? _lanePressed;
   Offset _laneAt = Offset.zero;
+  // Deferred plain-click actions so grabbing an already-selected item or starting a Shift/Cmd marquee never loses selection on pointer down.
+  int? _pendingPlainLayerTap;
+  SelectedKeyframe? _pendingPlainKeyTap;
+  bool _pendingBlankClear = false;
+
+  void _clearPendingTaps() {
+    _pendingPlainLayerTap = null;
+    _pendingPlainKeyTap = null;
+    _pendingBlankClear = false;
+  }
 
   /// Hover: update cursor only (no tracks repaint).
   void hover(Offset p) {
@@ -165,6 +175,7 @@ class TrackDrag extends ChangeNotifier {
 
   /// Drag start: bar, keyframe, fade, or selection box.
   void down(Offset p) {
+    _clearPendingTaps();
     if (_committing) {
       _committing = false;
       _slideProperty = null;
@@ -190,29 +201,42 @@ class TrackDrag extends ChangeNotifier {
     // A click, not a box: the tap handler has already dealt with it.
     if (r.width < 4 && r.height < 4) return;
     final keys = <SelectedKeyframe>[], things = <int>[];
+    final seenKeys = <SelectedKeyframe>{}, seenLayers = <int>{};
     for (var i = 0; i < _rows.order.length; i++) {
-      // A box does not select points on a lane.
-      if (_rows.order[i].value != null) continue;
-      final l = ws.layers[_rows.order[i].layer],
+      final entry = _rows.order[i];
+      final l = ws.layers[entry.layer],
           top = i * TimelineMetrics.row - _viewport.verticalScroll;
       if (top + TimelineMetrics.row < r.top ||
           top > r.bottom ||
           RowFlags(ws).isEffectivelyLocked(l.id)) {
         continue;
       }
+      if (entry.value case final prop?) {
+        if (prop.isEmpty) continue;
+        final lane = l.lanes.where((a) => a.name == prop).firstOrNull;
+        if (lane == null) continue;
+        for (final sec in lane.at) {
+          final k = (sec * WorkspaceController.fps).round();
+          if (v.x(k) >= r.left && v.x(k) <= r.right) {
+            final sk = (layer: l.id, frame: k);
+            if (seenKeys.add(sk)) keys.add(sk);
+          }
+        }
+        continue;
+      }
       for (final k in l.keys) {
         if (v.x(k) >= r.left && v.x(k) <= r.right) {
-          keys.add((layer: l.id, frame: k));
+          final sk = (layer: l.id, frame: k);
+          if (seenKeys.add(sk)) keys.add(sk);
         }
       }
-      if (v.x(l.outF) >= r.left && v.x(l.inF) <= r.right) things.add(l.id);
+      if (v.x(l.outF) >= r.left &&
+          v.x(l.inF) <= r.right &&
+          seenLayers.add(l.id)) {
+        things.add(l.id);
+      }
     }
-    if (keys.isNotEmpty) {
-      ws.pickKeys(keys);
-    } else if (things.isNotEmpty) {
-      ws.clearKeys();
-      ws.pickMany(things, inOrder: false);
-    }
+    applyTimelineBoxSelection(ws, hitKeys: keys, hitLayers: things);
   }
 
   /// Drag update: pure local math + CustomPainter repaint only (no widget rebuilds or SQLite writes).
@@ -461,12 +485,34 @@ class TrackDrag extends ChangeNotifier {
     return pickFrame;
   }
 
-  /// Click on a property lane: select keyframe, select span between two, or double-click to add.
+  /// Click release (only fires when the gesture did not become a drag):
+  /// finishes deferred plain-click narrowing/clearing, or handles property-lane clicks.
   void tapUp(Offset p) {
-    final ws = workspace!, r = _rows.rowAt(p.dy), v = _viewport.view;
+    final ws = workspace!;
+    final pendingLayer = _pendingPlainLayerTap;
+    final pendingKey = _pendingPlainKeyTap;
+    final pendingBlank = _pendingBlankClear;
+    _clearPendingTaps();
+
+    if (pendingKey != null) {
+      ws.pickKey(pendingKey);
+      return;
+    }
+    if (pendingLayer != null) {
+      ws.select(pendingLayer);
+      ws.selection.lead = pendingLayer;
+      return;
+    }
+    if (pendingBlank) {
+      ws.select(null);
+      return;
+    }
+
+    final r = _rows.rowAt(p.dy), v = _viewport.view;
     if (!timeline_service.isConnected(ws) ||
         r == null ||
         r.value == null ||
+        r.value!.isEmpty ||
         RowFlags(ws).isEffectivelyLocked(r.l.id)) {
       return;
     }
@@ -475,7 +521,12 @@ class TrackDrag extends ChangeNotifier {
         pts = row.lane ?? const [];
     if (pts.isEmpty) return;
     if (_keyNear(r.l, name, p.dx) case final frame?) {
-      ws.pickKeys([(layer: r.l.id, frame: frame)]);
+      final key = (layer: r.l.id, frame: frame);
+      selectTimelineKeyframe(
+        ws,
+        key,
+        order: orderedKeyframesFor(ws, laneLayer: r.l.id, laneProperty: name),
+      );
       return;
     }
     final now = DateTime.now(),
@@ -499,26 +550,30 @@ class TrackDrag extends ChangeNotifier {
     final from = pts.where((q) => q.$1 <= f).lastOrNull?.$1,
         between = from != null && pts.any((q) => q.$1 > f);
     if (between) {
-      final add =
-          HardwareKeyboard.instance.isShiftPressed ||
-          HardwareKeyboard.instance.isMetaPressed;
-      ws.pickStretch(r.l.id, name, from, add: add);
-    } else {
-      ws.clearStretch();
+      selectTimelineStretch(
+        ws,
+        r.l.id,
+        name,
+        from,
+        laneFrames: [for (final q in pts) q.$1],
+      );
+    } else if (!clickKeys().add && !clickKeys().span) {
+      ws.clearKeys();
     }
   }
 
-  /// Press: select keyframe or layer, or clear.
+  /// Press: select keyframe or layer, or arm deferred narrowing/blank clear for tapUp.
   void tapDown(Offset p) {
+    _clearPendingTaps();
     final ws = workspace!, v = _viewport.view;
+    final k = clickKeys();
     final r = _rows.rowAt(p.dy);
     if (r == null) {
-      // Below the rows: clear selection (inspector shows the project).
-      ws.clearKeys();
-      ws.select(null);
+      // Defer blank clear to tapUp so Shift/Cmd marquee drags started below the rows keep existing selection.
+      if (!k.add && !k.span) _pendingBlankClear = true;
       return;
     }
-    // A lane handles its own click, on pointer up.
+    // A lane handles its own click on pointer up (supports double-click, Cmd/Shift keys & stretches, and lane marquee).
     if (r.value != null) return;
     final i = r.i, l = r.l;
     final cy =
@@ -529,41 +584,43 @@ class TrackDrag extends ChangeNotifier {
         (p.dy - cy).abs() <= TimelineMetrics.bar / 2 + 2) {
       int? best;
       var bd = TimelineMetrics.keyPicked + 2;
-      for (final k in l.keys) {
-        final d = (v.x(k) - p.dx).abs();
+      for (final kf in l.keys) {
+        final d = (v.x(kf) - p.dx).abs();
         if (d <= bd) {
           bd = d;
-          best = k;
+          best = kf;
         }
       }
       if (best != null) {
-        // Cmd/Shift toggles (picks.dart).
         final SelectedKeyframe key = (layer: l.id, frame: best);
-        final k = clickKeys();
-        return k.add || k.span
-            ? ws.pickKeys(
-                pickOnClick<SelectedKeyframe>(
-                  now: ws.keys,
-                  lead: null,
-                  id: key,
-                  add: true,
-                ).picked,
-              )
-            : ws.pickKey(key);
+        // Keep multi-key selection intact on pointer down so dragging moves all selected keys; narrow on plain tapUp.
+        if (!k.add && !k.span && ws.keys.length > 1 && ws.keys.contains(key)) {
+          _pendingPlainKeyTap = key;
+          return;
+        }
+        selectTimelineKeyframe(ws, key);
+        return;
       }
     }
     final f = v.frameAt(p.dx);
     if (f >= l.inF && f <= l.outF) {
-      final k = clickKeys();
-      // Skip redundant selection churn when grabbing an already-selected bar (keeps drag start jank-free).
-      if (!k.add &&
-          !k.span &&
-          (ws.selected == l.id || ws.many.contains(l.id))) {
-        return;
+      // Keep multi-layer selection intact on pointer down so dragging moves all selected bars; narrow on plain tapUp.
+      if (!k.add && !k.span) {
+        if (ws.many.length > 1 && ws.many.contains(l.id)) {
+          _pendingPlainLayerTap = l.id;
+          return;
+        }
+        if (ws.selected == l.id &&
+            ws.many.isEmpty &&
+            ws.keys.isEmpty &&
+            ws.stretches.isEmpty) {
+          return;
+        }
       }
-      clickLayer(ws, l.id, order: [for (final k in ws.layers) k.id]);
-    } else {
-      ws.clearStretch();
+      selectTimelineLayer(ws, l.id);
+    } else if (!k.add && !k.span) {
+      // Plain click on empty time outside the bar clears selection on release (unless it becomes a marquee drag).
+      _pendingBlankClear = true;
     }
   }
 
@@ -706,31 +763,33 @@ class TrackDrag extends ChangeNotifier {
         _targets = ws.snapTargets(skip: {r.l.id});
         return true;
       }
-      // Inside a selected stretch: slide both boundary keyframes together.
-      if (ws.stretches
-              .where((s) => s.layer == r.l.id && s.name == name)
-              .firstOrNull
-          case final s?) {
-        final f = v.frameAt(p.dx);
-        if (f >= s.from && f <= s.to) {
-          final both = [
+      // Inside any selected stretch on this lane: slide all selected stretches' boundary keyframes together.
+      final laneStretches = [
+        for (final s in ws.stretches)
+          if (s.layer == r.l.id && s.name == name) s,
+      ];
+      final f = v.frameAt(p.dx);
+      if (laneStretches.any((s) => f >= s.from && f <= s.to)) {
+        final boundary = <SelectedKeyframe>{
+          for (final s in laneStretches) ...[
             (layer: r.l.id, frame: s.from),
             (layer: r.l.id, frame: s.to),
-          ];
-          if (ws.playing) ws.playing = false;
-          _slideProperty = name;
-          _slideKeys = both;
-          _slideCache = timeline_service.cacheSelectedSlide(
-            ws,
-            both,
-            property: name,
-          );
-          _span.beginKeySlide(keys: both, grabFrame: f.round());
-          _targets = ws.snapTargets(skip: {r.l.id, ...ws.many});
-          return true;
-        }
+          ],
+        }.toList();
+        if (ws.playing) ws.playing = false;
+        _slideProperty = name;
+        _slideKeys = boundary;
+        _slideCache = timeline_service.cacheSelectedSlide(
+          ws,
+          boundary,
+          property: name,
+        );
+        _span.beginKeySlide(keys: boundary, grabFrame: f.round());
+        _targets = ws.snapTargets(skip: {r.l.id, ...ws.many});
+        return true;
       }
-      return true;
+      // Empty space on a property lane starts a marquee box selection rather than swallowing the drag.
+      return false;
     }
     final l = r.l, a = v.x(l.inF), b = v.x(l.outF);
     final off = p.dx < a - 6 || p.dx > b + 6;

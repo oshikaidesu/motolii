@@ -302,11 +302,10 @@ class TimelineRows extends ChangeNotifier {
           (keys[i], hi > lo ? (v - lo) / (hi - lo) : .5),
       ],
       laneWays: lane.curves,
-      laneOn: switch (ws.stretches
-          .where((s) => s.layer == l.id && s.name == name)
-          .firstOrNull) {
-        final s? => keys.indexOf(s.from),
-        _ => null,
+      laneOn: {
+        for (final s in ws.stretches)
+          if (s.layer == l.id && s.name == name)
+            if (keys.indexOf(s.from) case final idx when idx >= 0) idx,
       },
     );
   }

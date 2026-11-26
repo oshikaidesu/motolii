@@ -6,8 +6,8 @@ import 'package:naked_ui/naked_ui.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/context_menu.dart';
+import 'package:motolii/widgets/picks.dart' show clickKeys;
 import 'package:motolii/widgets/two_finger_gestures.dart';
-import 'package:motolii/workspace/edits/make_relation.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/row_flags.dart';
@@ -15,6 +15,7 @@ import 'package:motolii/workspace/timeline/timeline_labels.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';
 import 'package:motolii/workspace/timeline/timeline_requests.dart';
+import 'package:motolii/workspace/timeline/timeline_selection.dart';
 
 /// Mixed into the timeline's State, which provides the scrolling (the labels scroll with the rows).
 mixin TimelineLabelsView<T extends StatefulWidget>
@@ -103,12 +104,11 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                         ),
                       );
                     }
-                    // A property lane shows the property name under its layer's name
+                    // A property lane shows the property name under its layer's name; clicking selects all keys on that lane.
                     if (rows.order[i].value case final n?) {
+                      final layerId = ws.layers[rows.order[i].layer].id;
                       return AnimatedPositioned(
-                        key: ValueKey(
-                          'ws-tl-lane-${ws.layers[rows.order[i].layer].id}-$n',
-                        ),
+                        key: ValueKey('ws-tl-lane-$layerId-$n'),
                         duration: dur,
                         curve: Curves.easeOutCubic,
                         left: Shape.s(34),
@@ -117,25 +117,31 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                         height: TimelineMetrics.row,
                         // The lane shows the effect card's name, then the property's own label (for example Threshold, not js_am_rays_threshold).
                         // This follows Ableton's Device and Control choosers and Logic's plug-in and parameter names.
-                        child: Row(
-                          children: [
-                            if (_lane(ws, i, n)?.card case final card?) ...[
-                              Flexible(
-                                child: Text(
-                                  card,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyles.label(Grey.g56),
+                        child: NakedButton(
+                          enableFeedback: false,
+                          mouseCursor: SystemMouseCursors.click,
+                          onPressed: () =>
+                              selectTimelineLaneKeys(ws, layerId, n),
+                          child: Row(
+                            children: [
+                              if (_lane(ws, i, n)?.card case final card?) ...[
+                                Flexible(
+                                  child: Text(
+                                    card,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyles.label(Grey.g56),
+                                  ),
                                 ),
+                                SizedBox(width: Shape.s(5)),
+                              ],
+                              Text(
+                                _lane(ws, i, n)?.label ?? n,
+                                maxLines: 1,
+                                style: TextStyles.label(Grey.g76),
                               ),
-                              SizedBox(width: Shape.s(5)),
                             ],
-                            Text(
-                              _lane(ws, i, n)?.label ?? n,
-                              maxLines: 1,
-                              style: TextStyles.label(Grey.g76),
-                            ),
-                          ],
+                          ),
                         ),
                       );
                     }
@@ -155,12 +161,8 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                       onLanes: () => l.kind == LayerKind.group
                           ? ws.turnGroup(l.id)
                           : ws.twirl([l.id]),
-                      // Shift takes the rows from the last one picked; Cmd adds or removes this layer.
-                      onSelect: () => clickLayer(
-                        ws,
-                        l.id,
-                        order: [for (final k in ws.layers) k.id],
-                      ),
+                      // Shift takes visible rows from the last one picked; Cmd adds or removes this layer.
+                      onSelect: () => selectTimelineLayer(ws, l.id),
                       onEye: () => RowFlags(ws).toggleHidden(l.id),
                       onSolo: () => RowFlags(ws).toggle('solo', l.id),
                       onLock: () => RowFlags(ws).toggle('lock', l.id),
@@ -234,6 +236,15 @@ mixin TimelineLabelsView<T extends StatefulWidget>
 
                   return Stack(
                     children: [
+                      Positioned.fill(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: () {
+                            final mods = clickKeys();
+                            if (!mods.add && !mods.span) ws.select(null);
+                          },
+                        ),
+                      ),
                       for (var i = 0; i < drawn.length; i++)
                         if (!rows.isDraggingRow(i)) buildRow(i),
                       if (reordering && lift > 0)
