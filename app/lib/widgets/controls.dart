@@ -13,6 +13,7 @@ class Pressable extends StatelessWidget {
     required this.builder,
     this.cursor = SystemMouseCursors.click,
     this.onTap,
+    this.onPressChange,
     this.tip = '',
     this.keys = '',
   });
@@ -25,21 +26,26 @@ class Pressable extends StatelessWidget {
   final MouseCursor cursor;
 
   final VoidCallback? onTap;
+  final ValueChanged<bool>? onPressChange;
   @override
-  Widget build(BuildContext context) => Tip(
-    tip,
-    keys: keys,
-    child: NakedButton(
-      enabled: onTap != null,
-      onPressed: onTap,
-      mouseCursor: onTap == null ? MouseCursor.defer : cursor,
-      enableFeedback: false,
-      builder: (context, st, _) => builder(
-        context,
-        onTap != null && (st.isHovered || st.isFocused || st.isPressed),
+  Widget build(BuildContext context) {
+    final active = onTap != null || onPressChange != null;
+    return Tip(
+      tip,
+      keys: keys,
+      child: NakedButton(
+        enabled: active,
+        onPressed: onTap ?? (onPressChange != null ? () {} : null),
+        onPressChange: onPressChange,
+        mouseCursor: active ? cursor : MouseCursor.defer,
+        enableFeedback: false,
+        builder: (context, st, _) => builder(
+          context,
+          active && (st.isHovered || st.isFocused || st.isPressed),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// A small square button holding one glyph.
