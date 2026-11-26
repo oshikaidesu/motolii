@@ -1,11 +1,14 @@
 // Optional VST-style visual styling and inherited theme tokens for declarative custom UI trees.
+import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/hex_color.dart' show colorOfHex;
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/storage/script_files.dart' show readRelativeBytes;
 
 /// Maps a semantic tone keyword (`accent`, `layout`, `blend`, `place`, `time`, `layer`,
 /// `muted`, `border`, `text`, `surface`, `well`, `black`, `white`) or `#RRGGBB[AA]` hex to [Color].
@@ -290,3 +293,19 @@ class PanelThemeScope extends InheritedWidget {
 /// Returns high-contrast foreground ink (`black` or `white`) for any background color.
 Color readableInkOn(Color bg) =>
     bg.computeLuminance() > 0.45 ? DarkGrey.g00 : DarkGrey.g100;
+
+/// Decodes a `data:image/...` URI or reads an image relative to [baseFile].
+Uint8List? decodePanelImageBytes(String src, String baseFile) {
+  final trimmed = src.trim();
+  if (trimmed.isEmpty) return null;
+  if (trimmed.startsWith('data:image/')) {
+    final comma = trimmed.indexOf(',');
+    if (comma < 0) return null;
+    try {
+      return base64Decode(trimmed.substring(comma + 1));
+    } catch (_) {
+      return null;
+    }
+  }
+  return readRelativeBytes(baseFile, trimmed);
+}

@@ -30,11 +30,14 @@ class Pressable extends StatelessWidget {
     tip,
     keys: keys,
     child: NakedButton(
+      enabled: onTap != null,
       onPressed: onTap,
-      mouseCursor: cursor,
+      mouseCursor: onTap == null ? MouseCursor.defer : cursor,
       enableFeedback: false,
-      builder: (context, st, _) =>
-          builder(context, st.isHovered || st.isFocused),
+      builder: (context, st, _) => builder(
+        context,
+        onTap != null && (st.isHovered || st.isFocused || st.isPressed),
+      ),
     ),
   );
 }
@@ -72,9 +75,9 @@ class IconPress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tile = rest != null;
+    final restInk = ink ?? Grey.g63;
     return Pressable(
-      // An empty callback keeps the hover state working.
-      onTap: onTap ?? () {},
+      onTap: onTap,
       tip: tip,
       keys: keys,
       cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
@@ -97,7 +100,7 @@ class IconPress extends StatelessWidget {
         ),
         child: glyph(
           tile
-              ? (on ? WindowTokens.onAccent : (h || lit ? Grey.g95 : ink!))
+              ? (on ? WindowTokens.onAccent : (h || lit ? Grey.g95 : restInk))
               : (on || h ? Grey.g95 : Grey.g63),
         ),
       ),
@@ -399,38 +402,42 @@ class Segmented extends StatelessWidget {
       value: i,
       enableFeedback: false,
       semanticLabel: items[i],
-      child: AnimatedContainer(
-        duration: Motion.dur,
-        curve: Motion.ease,
-        padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: i == index ? Accent.fill : null,
-          borderRadius: Shape.round(5),
-        ),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (glyphs?.elementAtOrNull(i) case final g?) ...[
-                CustomPaint(
-                  size: const Size(16, 14),
-                  painter: _StrokeGlyph(g, i == index ? Accent.on : Grey.g63),
-                ),
-                SizedBox(width: Shape.s(6)),
-              ],
-              Text(
-                items[i].toUpperCase(),
-                maxLines: 1,
-                softWrap: false,
-                style: TextStyles.micro(i == index ? Accent.on : Grey.g63)
-                    .copyWith(letterSpacing: .4),
-              ),
-            ],
+      builder: (context, st, _) {
+        final selected = i == index;
+        final hot = !selected && (st.isHovered || st.isFocused);
+        final fg = selected ? Accent.on : (hot ? Grey.g95 : Grey.g63);
+        return AnimatedContainer(
+          duration: Motion.dur,
+          curve: Motion.ease,
+          padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? Accent.fill : (hot ? Grey.g15 : null),
+            borderRadius: Shape.round(5),
           ),
-        ),
-      ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (glyphs?.elementAtOrNull(i) case final g?) ...[
+                  CustomPaint(
+                    size: const Size(16, 14),
+                    painter: _StrokeGlyph(g, fg),
+                  ),
+                  SizedBox(width: Shape.s(6)),
+                ],
+                Text(
+                  items[i].toUpperCase(),
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyles.micro(fg).copyWith(letterSpacing: .4),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
     return NakedToggleGroup<int>(
       selectedValue: index,

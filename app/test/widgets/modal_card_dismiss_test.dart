@@ -70,4 +70,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('inside'), findsNothing);
   });
+
+  testWidgets('Tab stays inside the dialog FocusScope', (tester) async {
+    final host = await _opened(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(host.before.hasPrimaryFocus, isFalse);
+  });
+
+  testWidgets('closing after previous FocusNode disposal does not crash', (
+    tester,
+  ) async {
+    final temp = FocusNode();
+    var showTemp = true;
+    var open = false;
+    late StateSetter set;
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xFF000000),
+        builder: (_, _) => StatefulBuilder(
+          builder: (_, s) {
+            set = s;
+            return Stack(
+              children: [
+                if (showTemp)
+                  Focus(focusNode: temp, child: const SizedBox.expand()),
+                if (open)
+                  ModalCard(
+                    title: 'Dialog',
+                    onClose: () => set(() => open = false),
+                    children: const [Text('inside')],
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    temp.requestFocus();
+    await tester.pump();
+    set(() => open = true);
+    await tester.pumpAndSettle();
+    set(() => showTemp = false);
+    await tester.pump();
+    temp.dispose();
+    set(() => open = false);
+    await tester.pumpAndSettle();
+    expect(find.text('inside'), findsNothing);
+  });
 }

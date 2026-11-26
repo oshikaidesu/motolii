@@ -155,4 +155,15 @@ void main() {
     expect(_row('One'), findsNothing);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   });
+
+  testWidgets('Escape closes the menu cleanly', (tester) async {
+    await tester.pumpWidget(_window());
+    _open(const Offset(100, 100));
+    await tester.pumpAndSettle();
+    expect(_row('One'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(_row('One'), findsNothing);
+    expect(_ran, isEmpty);
+  });
 }

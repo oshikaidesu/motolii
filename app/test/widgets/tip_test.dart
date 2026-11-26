@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/widgets/controls.dart';
+import 'package:motolii/widgets/tip.dart';
 
 Widget _window(Widget child) => WidgetsApp(
   color: const Color(0xFF000000),
@@ -50,5 +51,32 @@ void main() {
     await mouse.moveTo(tester.getCenter(find.byType(IconPress)));
     await tester.pump(const Duration(seconds: 2));
     expect(find.byKey(const ValueKey('tip')), findsNothing);
+  });
+
+  testWidgets('Tip renders its child safely without an Overlay ancestor', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Tip('Play', child: Text('ok')),
+      ),
+    );
+    expect(find.text('ok'), findsOneWidget);
+  });
+
+  testWidgets('IconPress handles rest without ink and null onTap', (
+    tester,
+  ) async {
+    Color? seenInk;
+    await tester.pumpWidget(
+      _window(
+        IconPress((c) {
+          seenInk = c;
+          return const SizedBox(width: 10, height: 10);
+        }, rest: const Color(0xFF202020)),
+      ),
+    );
+    expect(seenInk, isNotNull);
   });
 }

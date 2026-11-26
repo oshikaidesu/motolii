@@ -52,6 +52,7 @@ abstract final class Grey {
     final bg = ColorTheme.roles.value['Background'],
         fg = ColorTheme.roles.value['Foreground'];
     if (bg == null && fg == null) return own;
+    _bindCacheInvalidation();
     return _madeOnce.putIfAbsent((own, bg, fg, light), () {
       final body = light ? const Color(0xFFF2F2F4) : DarkGrey.g07,
           text = light ? const Color(0xFF121318) : DarkGrey.g95;
@@ -82,6 +83,18 @@ abstract final class Grey {
   }
 
   static final _madeOnce = <(Color, Color?, Color?, bool), Color>{};
+  static bool _cacheBound = false;
+
+  static void _bindCacheInvalidation() {
+    if (_cacheBound) return;
+    _cacheBound = true;
+    ColorTheme.roles.addListener(clearCache);
+    ColorTheme.shadeSaid.addListener(clearCache);
+    shade.addListener(clearCache);
+  }
+
+  /// Clears the derived grey cache when the skin or shade changes.
+  static void clearCache() => _madeOnce.clear();
 
   static Color get g00 => _p('Grey00', DarkGrey.g00, const Color(0xFFCFD0D4));
   static Color get g07 => _p('Grey07', DarkGrey.g07, const Color(0xFFF2F2F4));

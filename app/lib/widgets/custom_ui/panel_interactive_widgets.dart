@@ -1,16 +1,13 @@
 // Interactive visual editors for VST custom panels:
 // `ui.curve` (multi-point FabFilter/EQ curve), `ui.gradient` (multi-stop color bar),
 // and `ui.picker` (Live2D / Rigify character body picker with draggable control pins).
-import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/storage/script_files.dart' show readRelativeBytes;
 import 'package:motolii/widgets/custom_ui/panel_style.dart';
 import 'package:motolii/widgets/media.dart' show Draw;
 
@@ -91,6 +88,19 @@ class _PanelCurveEditorState extends State<PanelCurveEditor> {
   List<Map<String, Object>> _asMaps(List<CurvePoint> pts) => [
     for (final p in pts) {'x': p.x, 'y': p.y, 'label': p.label},
   ];
+
+  void _finishPan() {
+    if (_dragIndex >= 0 && _livePoints != null) {
+      final p = _livePoints![_dragIndex];
+      final idx = _dragIndex;
+      final out = _asMaps(_livePoints!);
+      setState(() {
+        _dragIndex = -1;
+        _livePoints = null;
+      });
+      widget.onChanged(idx, p.x, p.y, out, 'up');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -194,18 +204,8 @@ class _PanelCurveEditorState extends State<PanelCurveEditor> {
                   live: true,
                 );
               },
-              onPanEnd: (_) {
-                if (_dragIndex >= 0 && _livePoints != null) {
-                  final p = _livePoints![_dragIndex];
-                  final idx = _dragIndex;
-                  final out = _asMaps(_livePoints!);
-                  setState(() {
-                    _dragIndex = -1;
-                    _livePoints = null;
-                  });
-                  widget.onChanged(idx, p.x, p.y, out, 'up');
-                }
-              },
+              onPanEnd: (_) => _finishPan(),
+              onPanCancel: _finishPan,
               child: surface,
             );
           },
@@ -363,6 +363,19 @@ class _PanelGradientBarState extends State<PanelGradientBar> {
     for (final e in s) {'pos': e.pos, 'color': e.color},
   ];
 
+  void _finishPan() {
+    if (_dragIndex >= 0 && _liveStops != null) {
+      final idx = _dragIndex;
+      final cur = _liveStops![idx];
+      final out = _asMaps(_liveStops!);
+      setState(() {
+        _dragIndex = -1;
+        _liveStops = null;
+      });
+      widget.onChanged(idx, cur.pos, cur.color, out, 'up');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = PanelThemeScope.of(context);
@@ -421,18 +434,8 @@ class _PanelGradientBarState extends State<PanelGradientBar> {
                   live: true,
                 );
               },
-              onPanEnd: (_) {
-                if (_dragIndex >= 0 && _liveStops != null) {
-                  final idx = _dragIndex;
-                  final cur = _liveStops![idx];
-                  final out = _asMaps(_liveStops!);
-                  setState(() {
-                    _dragIndex = -1;
-                    _liveStops = null;
-                  });
-                  widget.onChanged(idx, cur.pos, cur.color, out, 'up');
-                }
-              },
+              onPanEnd: (_) => _finishPan(),
+              onPanCancel: _finishPan,
               child: SizedBox(
                 height: totalH,
                 child: CustomPaint(
@@ -573,19 +576,18 @@ class _PanelRigPickerState extends State<PanelRigPicker> {
     return best;
   }
 
-  Uint8List? _decodeBg() {
-    final trimmed = widget.src.trim();
-    if (trimmed.isEmpty) return null;
-    if (trimmed.startsWith('data:image/')) {
-      final comma = trimmed.indexOf(',');
-      if (comma < 0) return null;
-      try {
-        return base64Decode(trimmed.substring(comma + 1));
-      } catch (_) {
-        return null;
-      }
+  void _finishPan() {
+    if (_dragIndex >= 0) {
+      final id = widget.pins[_dragIndex].id;
+      final fx = _dx ?? widget.pins[_dragIndex].x;
+      final fy = _dy ?? widget.pins[_dragIndex].y;
+      setState(() {
+        _dragIndex = -1;
+        _dx = null;
+        _dy = null;
+      });
+      widget.onPin(id, fx, fy, 'up');
     }
-    return readRelativeBytes(widget.baseFile, trimmed);
   }
 
   @override
@@ -601,7 +603,7 @@ class _PanelRigPickerState extends State<PanelRigPicker> {
         resolvePanelColor(st?.border ?? '') ?? theme.border ?? Grey.g26;
     final rad = st?.radius ?? theme.radius ?? 8.0;
     final bw = st?.borderWidth ?? theme.borderWidth ?? 1.0;
-    final imgBytes = _decodeBg();
+    final imgBytes = decodePanelImageBytes(widget.src, widget.baseFile);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -700,19 +702,8 @@ class _PanelRigPickerState extends State<PanelRigPicker> {
                   live: true,
                 );
               },
-              onPanEnd: (_) {
-                if (_dragIndex >= 0) {
-                  final id = widget.pins[_dragIndex].id;
-                  final fx = _dx ?? widget.pins[_dragIndex].x;
-                  final fy = _dy ?? widget.pins[_dragIndex].y;
-                  setState(() {
-                    _dragIndex = -1;
-                    _dx = null;
-                    _dy = null;
-                  });
-                  widget.onPin(id, fx, fy, 'up');
-                }
-              },
+              onPanEnd: (_) => _finishPan(),
+              onPanCancel: _finishPan,
               child: surface,
             );
           },

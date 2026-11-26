@@ -42,7 +42,7 @@ class ModalCard extends StatefulWidget {
 }
 
 class _ModalCardState extends State<ModalCard> {
-  final _keys = FocusNode(debugLabel: 'dialog');
+  final _scope = FocusScopeNode(debugLabel: 'dialog');
   // The widget that had the keyboard focus before the dialog opened, given it back on close.
   final _was = FocusManager.instance.primaryFocus;
 
@@ -51,22 +51,25 @@ class _ModalCardState extends State<ModalCard> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_inside(FocusManager.instance.primaryFocus)) {
-        _keys.requestFocus();
+        _scope.requestFocus();
       }
     });
   }
 
   bool _inside(FocusNode? n) {
     for (var p = n; p != null; p = p.parent) {
-      if (p == _keys) return true;
+      if (p == _scope) return true;
     }
     return false;
   }
 
   @override
   void dispose() {
-    _keys.dispose();
-    _was?.requestFocus();
+    _scope.dispose();
+    final was = _was;
+    if (was != null && was.context != null && was.canRequestFocus) {
+      was.requestFocus();
+    }
     super.dispose();
   }
 
@@ -85,15 +88,15 @@ class _ModalCardState extends State<ModalCard> {
           },
         ),
       },
-      child: Focus(
-        focusNode: _keys,
+      child: FocusScope(
+        node: _scope,
+        autofocus: true,
         child: Stack(
           children: [
             Positioned.fill(
-              child: NakedButton(
-                onPressed: widget.onClose,
-                mouseCursor: SystemMouseCursors.basic,
-                enableFeedback: false,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onClose,
                 child: const ColoredBox(color: Color(0x88000000)),
               ),
             ),

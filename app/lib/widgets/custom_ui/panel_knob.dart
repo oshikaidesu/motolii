@@ -117,8 +117,15 @@ class _PanelKnobState extends State<PanelKnob> {
     final valueStyle = TextStyles.micro(valueCol).copyWith(
       fontSize: TextStyles.px(9.5),
       fontWeight: FontWeight.w700,
-      fontFamily: useMono ? 'Menlo' : null,
+      fontFamily: useMono ? TextStyles.mono : null,
     );
+
+    void finishDrag() {
+      if (!_dragging) return;
+      final finalVal = _liveValue;
+      setState(() => _dragging = false);
+      widget.onChanged(finalVal);
+    }
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -139,11 +146,8 @@ class _PanelKnobState extends State<PanelKnob> {
             setState(() => _liveValue = next);
             widget.onChanged(next, live: true);
           },
-          onVerticalDragEnd: (_) {
-            final finalVal = _liveValue;
-            setState(() => _dragging = false);
-            widget.onChanged(finalVal);
-          },
+          onVerticalDragEnd: (_) => finishDrag(),
+          onVerticalDragCancel: finishDrag,
           onDoubleTap: widget.def == null
               ? null
               : () => widget.onChanged(_quantize(widget.def!)),

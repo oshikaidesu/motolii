@@ -11,7 +11,7 @@ const _fn = Color(0xFFFFC66D);
 const _attr = Color(0xFFBBB529);
 const _var = Color(0xFF9876AA);
 
-final darkCodeStyles = <String, TextStyle>{
+Map<String, TextStyle> get darkCodeStyles => <String, TextStyle>{
   'root': TextStyle(color: Grey.g91, backgroundColor: WindowTokens.well),
   'keyword': const TextStyle(color: _kw),
   'built_in': const TextStyle(color: _builtIn),
@@ -42,8 +42,8 @@ const _lClass = Color(0xFFC18401);
 const _lFn = Color(0xFF4078F2);
 const _lTag = Color(0xFFE45649);
 
-final lightCodeStyles = <String, TextStyle>{
-  'root': TextStyle(color: Grey.g13, backgroundColor: WindowTokens.well),
+Map<String, TextStyle> get lightCodeStyles => <String, TextStyle>{
+  'root': TextStyle(color: Grey.g91, backgroundColor: WindowTokens.well),
   'keyword': const TextStyle(color: _lKw),
   'built_in': const TextStyle(color: _lBuiltIn),
   'string': const TextStyle(color: _lStr),
@@ -51,7 +51,7 @@ final lightCodeStyles = <String, TextStyle>{
   'comment': const TextStyle(color: _lCmt),
   'class': const TextStyle(color: _lClass),
   'function': const TextStyle(color: _lFn),
-  'params': TextStyle(color: Grey.g13),
+  'params': TextStyle(color: Grey.g91),
   'attr': const TextStyle(color: _lNum),
   'selector-tag': const TextStyle(color: _lTag),
   'selector-class': const TextStyle(color: _lClass),
