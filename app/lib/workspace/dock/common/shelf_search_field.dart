@@ -83,7 +83,9 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
   }
 
   void _asked() {
-    if (!mounted || !widget.listenGlobalSearch || !TickerMode.of(context)) {
+    if (!mounted ||
+        !widget.listenGlobalSearch ||
+        !TickerMode.valuesOf(context).enabled) {
       return;
     }
     dockSearchAwaited = false;
@@ -91,7 +93,9 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
     // The press that asked gives the keys back to the panel it came from one frame later (see inspector_panel.dart),
     // so ask again after that frame.
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => mounted && TickerMode.of(context) ? _focus.requestFocus() : null,
+      (_) => mounted && TickerMode.valuesOf(context).enabled
+          ? _focus.requestFocus()
+          : null,
     );
     WidgetsBinding.instance.scheduleFrame();
     widget.controller.selection = TextSelection(

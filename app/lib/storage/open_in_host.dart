@@ -1,7 +1,7 @@
-// Opens a file or a folder as the system's file manager does: the Mac's `open` command, Windows' Explorer. Panels
-// import this instead of dart:io.
-import 'dart:convert';
+// Opens a file or a folder as the system's file manager does, and delegates OS file/folder pickers to `file_selector`.
 import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 
 import 'package:motolii/storage/host_platform.dart'
     show homeFolder, hostHasProgram, hostIsMacOS, hostIsWindows, slashed;
@@ -84,22 +84,9 @@ Future<ProcessResult> openFolderInHost(String path) {
 
 /// Asks the user to pick a folder with the system dialog. Returns the path, or null if cancelled.
 Future<String?> pickFolder({String prompt = 'Choose a folder'}) async {
-  final r = hostIsWindows
-      // Windows' own folder dialog, through PowerShell (which every Windows has), its answer in UTF-8.
-      ? await Process.run('powershell', [
-          '-NoProfile',
-          '-STA',
-          '-Command',
-          '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; '
-              r'$d=New-Object System.Windows.Forms.FolderBrowserDialog; '
-              "\$d.Description='${prompt.replaceAll("'", "''")}'; "
-              r"if($d.ShowDialog() -eq 'OK'){$d.SelectedPath}",
-        ], stdoutEncoding: utf8)
-      : await Process.run('osascript', [
-          '-e',
-          'set f to choose folder with prompt "$prompt"\nreturn POSIX path of f',
-        ]);
-  final path = slashed((r.stdout as String).trim());
+  final raw = await getDirectoryPath(confirmButtonText: prompt);
+  if (raw == null) return null;
+  final path = slashed(raw.trim());
   return path.isEmpty ? null : path.replaceFirst(RegExp(r'/$'), '');
 }
 
@@ -108,25 +95,14 @@ Future<String?> pickFile({
   String prompt = 'Choose a file',
   List<String> extensions = const [],
 }) async {
-  final cleanPrompt = prompt.replaceAll('"', r'\"');
-  final r = hostIsWindows
-      ? await Process.run('powershell', [
-          '-NoProfile',
-          '-STA',
-          '-Command',
-          '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; '
-              r'$d=New-Object System.Windows.Forms.OpenFileDialog; '
-              "\$d.Title='${prompt.replaceAll("'", "''")}'; "
-              '${extensions.isEmpty ? '' : "\$d.Filter='Files (${extensions.map((e) => '*.$e').join(';')})|${extensions.map((e) => '*.$e').join(';')}'; "}'
-              r"if($d.ShowDialog() -eq 'OK'){$d.FileName}",
-        ], stdoutEncoding: utf8)
-      : await Process.run('osascript', [
-          '-e',
-          extensions.isEmpty
-              ? 'set f to choose file with prompt "$cleanPrompt"\nreturn POSIX path of f'
-              : 'set f to choose file with prompt "$cleanPrompt" of type {${extensions.map((e) => '"$e"').join(', ')}}\nreturn POSIX path of f',
-        ]);
-  final path = slashed((r.stdout as String).trim());
+  final file = await openFile(
+    confirmButtonText: prompt,
+    acceptedTypeGroups: [
+      if (extensions.isNotEmpty) XTypeGroup(extensions: extensions),
+    ],
+  );
+  if (file == null) return null;
+  final path = slashed(file.path.trim());
   return path.isEmpty ? null : path;
 }
 
@@ -135,23 +111,11 @@ Future<String?> saveFile({
   String prompt = 'Save file',
   String defaultName = 'export',
 }) async {
-  final cleanPrompt = prompt.replaceAll('"', r'\"');
-  final cleanName = defaultName.replaceAll('"', r'\"');
-  final r = hostIsWindows
-      ? await Process.run('powershell', [
-          '-NoProfile',
-          '-STA',
-          '-Command',
-          '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; '
-              r'$d=New-Object System.Windows.Forms.SaveFileDialog; '
-              "\$d.Title='${prompt.replaceAll("'", "''")}'; "
-              "\$d.FileName='${defaultName.replaceAll("'", "''")}'; "
-              r"if($d.ShowDialog() -eq 'OK'){$d.FileName}",
-        ], stdoutEncoding: utf8)
-      : await Process.run('osascript', [
-          '-e',
-          'set f to choose file name with prompt "$cleanPrompt" default name "$cleanName"\nreturn POSIX path of f',
-        ]);
-  final path = slashed((r.stdout as String).trim());
+  final loc = await getSaveLocation(
+    confirmButtonText: prompt,
+    suggestedName: defaultName,
+  );
+  if (loc == null) return null;
+  final path = slashed(loc.path.trim());
   return path.isEmpty ? null : path;
 }

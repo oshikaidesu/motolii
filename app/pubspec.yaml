@@ -30,6 +30,7 @@ dependencies:
   code_forge: ^11.8.0
   re_highlight: ^0.0.3
   marionette_flutter: ^0.7.0
+  file_selector: ^1.1.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

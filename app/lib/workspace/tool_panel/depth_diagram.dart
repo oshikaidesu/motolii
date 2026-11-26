@@ -2,6 +2,7 @@
 // Boxcam frame plane, DOF band, Z-target lock highlight, and spatial layer slabs.
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
@@ -113,6 +114,7 @@ class _DiagramState extends State<DepthDiagram> {
           child: GestureDetector(
             supportedDevices: pressingDevices,
             behavior: HitTestBehavior.opaque,
+            dragStartBehavior: DragStartBehavior.down,
             onTapUp: (e) {
               final id = hitSlab(e.localPosition);
               if (id == null) return;

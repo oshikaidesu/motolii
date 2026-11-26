@@ -46,10 +46,10 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
   } else {
     next.addAll(hits);
   }
-  return (
-    picked: next,
-    lead: next.isEmpty ? null : (hits.isEmpty ? next.last : hits.last),
-  );
+  final lastHit = hits.isNotEmpty && next.contains(hits.last)
+      ? hits.last
+      : null;
+  return (picked: next, lead: next.isEmpty ? null : (lastHit ?? next.last));
 }
 
 /// Visible layer ids in timeline reading order (excluding children inside collapsed groups).
@@ -77,7 +77,7 @@ void applyLayerSelection(
   if (ids.length == 1) {
     final only = ids.first;
     ws.select(only);
-    ws.selection.lead = lead ?? only;
+    ws.selection.lead = only;
     return;
   }
   final active = (primary != null && ids.contains(primary))

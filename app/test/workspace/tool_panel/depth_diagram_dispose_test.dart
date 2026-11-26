@@ -74,7 +74,8 @@ void main() {
       origin + focusBarCentre,
       kind: PointerDeviceKind.mouse,
     );
-    await gesture.moveBy(const Offset(0, -14));
+    await gesture.moveBy(const Offset(0, -4));
+    await gesture.moveBy(const Offset(0, -20));
     await tester.pump();
     expect(focusCalls, greaterThan(0));
     expect(lens.focus, isNot(600));
@@ -120,7 +121,8 @@ void main() {
         origin + focusBarCentre,
         kind: PointerDeviceKind.mouse,
       );
-      await gesture.moveBy(const Offset(0, -14));
+      await gesture.moveBy(const Offset(0, -4));
+      await gesture.moveBy(const Offset(0, -20));
       await tester.pump();
       expect(focusCalls, greaterThan(0));
 

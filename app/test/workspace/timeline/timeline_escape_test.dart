@@ -1,7 +1,6 @@
 import 'dart:ui' show PointerDeviceKind;
 
-import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -49,23 +48,12 @@ void main() {
       await tester.pumpWidget(wrap(ws));
       await tester.pump();
 
-      var downstreamSawEscape = false;
-      bool downstream(KeyEvent e) {
-        if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.escape) {
-          downstreamSawEscape = true;
-        }
-        return false;
-      }
-
-      HardwareKeyboard.instance.addHandler(downstream);
-      addTearDown(() => HardwareKeyboard.instance.removeHandler(downstream));
-
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      final handled = await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
       await tester.pump();
 
       expect(ws.live.cancelCalls, 0);
-      expect(downstreamSawEscape, isTrue);
+      expect(handled, isFalse);
 
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -80,17 +68,6 @@ void main() {
       await tester.pumpWidget(wrap(ws));
       await tester.pump();
 
-      var downstreamEscapeCount = 0;
-      bool downstream(KeyEvent e) {
-        if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.escape) {
-          downstreamEscapeCount++;
-        }
-        return false;
-      }
-
-      HardwareKeyboard.instance.addHandler(downstream);
-      addTearDown(() => HardwareKeyboard.instance.removeHandler(downstream));
-
       final tracks = find.byKey(const ValueKey('ws-tl-tracks'));
       expect(tracks, findsOneWidget);
       final start = tester.getTopLeft(tracks) + const Offset(40, 24);
@@ -98,20 +75,25 @@ void main() {
         start,
         kind: PointerDeviceKind.mouse,
       );
+      await gesture.moveBy(const Offset(4, 4));
       await gesture.moveBy(const Offset(80, 40));
       await tester.pump();
 
       // First Escape cancels TimelinePane's own active selection-box drag.
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      final handledDuringDrag = await tester.sendKeyDownEvent(
+        LogicalKeyboardKey.escape,
+      );
       await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
       await tester.pump();
-      expect(downstreamEscapeCount, 0);
+      expect(handledDuringDrag, isTrue);
 
-      // Once cancelled, a subsequent Escape passes through to downstream handlers.
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      // Once cancelled, a subsequent Escape is not consumed by TimelinePane.
+      final handledAfterCancel = await tester.sendKeyDownEvent(
+        LogicalKeyboardKey.escape,
+      );
       await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
       await tester.pump();
-      expect(downstreamEscapeCount, 1);
+      expect(handledAfterCancel, isFalse);
 
       await gesture.up();
       await tester.pumpWidget(const SizedBox.shrink());
