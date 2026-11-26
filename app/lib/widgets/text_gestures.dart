@@ -182,6 +182,7 @@ class TypedFieldState extends State<TypedField> {
       minLines: w.lines,
       maxLines: w.styled == null ? w.lines : null,
       keyboardType: w.styled == null ? null : TextInputType.multiline,
+      enableInteractiveSelection: Overlay.maybeOf(context) != null,
       onSubmitted: w.styled == null
           ? (_) => _composing ? null : _leave(true)
           : null,

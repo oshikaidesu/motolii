@@ -34,19 +34,37 @@ Widget _surface(Widget child) => MediaQuery(
     textDirection: TextDirection.ltr,
     child: DefaultTextStyle(
       style: const TextStyle(),
-      child: Overlay(
-        initialEntries: [
-          OverlayEntry(
-            builder: (_) => Align(
-              alignment: Alignment.topLeft,
-              child: SizedBox(width: 320, child: child),
-            ),
-          ),
-        ],
-      ),
+      child: _UpdatingOverlay(child: child),
     ),
   ),
 );
+
+class _UpdatingOverlay extends StatefulWidget {
+  const _UpdatingOverlay({required this.child});
+  final Widget child;
+  @override
+  State<_UpdatingOverlay> createState() => _UpdatingOverlayState();
+}
+
+class _UpdatingOverlayState extends State<_UpdatingOverlay> {
+  late final OverlayEntry _entry = OverlayEntry(
+    builder: (_) => Align(
+      alignment: Alignment.topLeft,
+      child: SizedBox(width: 320, child: widget.child),
+    ),
+  );
+
+  @override
+  void didUpdateWidget(_UpdatingOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _entry.markNeedsBuild();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Overlay(initialEntries: [_entry]);
+}
 
 void main() {
   group('CustomCardBody gesture closing', () {
@@ -65,7 +83,8 @@ struct Fx {
         final CardCustomUi ui = (
           uiFile: '',
           render: (_) => jsonEncode({
-            'root': {
+            'ok': true,
+            'ui': {
               'type': 'slider',
               'id': 'amount',
               'label': 'Amount',
@@ -78,11 +97,15 @@ struct Fx {
             final req = jsonDecode(actionJson) as Map<String, Object?>;
             if (req['live'] == true) {
               return jsonEncode({
+                'ok': true,
                 'set': {'amount': 7.0},
               });
             }
-            if (returnError) return jsonEncode({'error': 'release error'});
+            if (returnError) {
+              return jsonEncode({'ok': false, 'error': 'release error'});
+            }
             return jsonEncode({
+              'ok': true,
               'state': {'drag': null},
             });
           },
@@ -252,6 +275,7 @@ struct Params {
         expect(find.textContaining('10'), findsOneWidget);
 
         await tester.pumpWidget(buildField('v_b', 1));
+        await tester.pump();
         expect(find.textContaining('20'), findsOneWidget);
 
         // showAt only notifies the watcher for v_b, not the whole InspectorValues.

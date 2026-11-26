@@ -15,12 +15,15 @@ import 'package:motolii/widgets/text_gestures.dart';
 
 Widget _app(Widget child) => WidgetsApp(
   color: const Color(0xFF000000),
-  builder: (_, _) => Overlay(
-    initialEntries: [
-      OverlayEntry(
-        builder: (_) => Center(child: SizedBox(width: 300, child: child)),
-      ),
-    ],
+  builder: (_, _) => Actions(
+    actions: {DismissIntent: DoNothingAction()},
+    child: Overlay(
+      initialEntries: [
+        OverlayEntry(
+          builder: (_) => Center(child: SizedBox(width: 300, child: child)),
+        ),
+      ],
+    ),
   ),
 );
 
