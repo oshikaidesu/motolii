@@ -118,7 +118,8 @@ fragment {
         prepareMaterial(material);
         if (materialParams.window.z > 0.5) { float along = materialParams.window.z > 1.5 ? uv.y : uv.x; if (along < materialParams.window.x || along >= materialParams.window.y) discard; }   // (a letter or a line: its own part of the words only)
         vec4 drawn = textureLod(materialParams_picture, uv, 0.0);   // (a drawn picture says itself how clear each point is; a film's is all there)
-        vec3 c = deepEdge >= 0.0 ? drawn.rgb / max(drawn.a, 1e-4) : drawn.rgb;   // (a ray takes its colour whole, as AbsentMotion's: its edge is told by `edge`)
+        // ThorVG's WgCanvas outputs premultiplied sRGB (and bilinear filtering against transparent black premultiplies edges); unpremultiply before sRGB-to-linear so bright edges never get a dark halo.
+        vec3 c = drawn.a > 1e-4 ? min(drawn.rgb / drawn.a, vec3(1.0)) : vec3(0.0);
         if (materialParams.filmed > 0.5) {
             // video keeps light and colour apart, in its own range: to red, green, blue by the film's own rule
             c = filmAt(uv);
