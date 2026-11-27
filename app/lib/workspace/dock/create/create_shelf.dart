@@ -187,7 +187,20 @@ class _CreateShelfState extends State<CreateShelf> {
           ),
           if (sel != null)
             ShelfFooter(
-              preview: dockBadge(sel.g, sel.hue, size: Shape.z(34)),
+              preview: SizedBox(
+                width: Shape.z(34),
+                height: Shape.z(34),
+                child: ClipRRect(
+                  borderRadius: Shape.round(4),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(color: Grey.g13),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [_makeArt(sel, c, true)],
+                    ),
+                  ),
+                ),
+              ),
               title: '${sel.name} layer',
               meta:
                   c.mem.trouble[sel.name] ??
@@ -347,7 +360,7 @@ Widget _makeArt(CreateTile m, ShelfContext c, bool sel) {
         valueListenable: CreateTiles.drawn,
         builder: (_, _, _) => switch (CreateTiles.ofBuiltIn(m.name)) {
           '' => mark(),
-          final p => TileMoving(p, playing: false),
+          final p => TileMoving(p, playing: true),
         },
       ),
     );

@@ -21,7 +21,7 @@ typedef _CreateJob = ({String kind, String name, String file, String home});
 /// Disk-cached engine thumbnails for Create shelf tiles (3D, Light, Shapes,
 /// Text, Recipes, and Elements).
 abstract final class CreateTiles {
-  static const _version = 'create_v1';
+  static const _version = 'create_v2';
   static final _tiles = TileQueue<_CreateJob>(
     _drawBatch,
     moving: true,
@@ -194,6 +194,7 @@ abstract final class CreateTiles {
   }
 
   static bool _drawBuiltIn(Motolii m, String name, String home) {
+    final t0 = tileMoments.first, t1 = tileMoments.last;
     switch (name) {
       case 'Ring':
       case 'Gem':
@@ -216,13 +217,15 @@ abstract final class CreateTiles {
           ..set(s, 'scale_y', 1.35)
           ..set(s, 'scale_z', 1.35)
           ..set(s, 'rotate_x', name == 'Ring' ? 28 : -22)
-          ..set(s, 'rotate_y', 32);
+          ..key(s, 'rotate_y', t0, -18)
+          ..key(s, 'rotate_y', t1, 58);
         final key = m.add('light', 'sun');
         m
           ..set(key, 'rotate_x', -35)
-          ..set(key, 'rotate_y', 35)
+          ..key(key, 'rotate_y', t0, 20)
+          ..key(key, 'rotate_y', t1, 65)
           ..set(key, 'intensity', 2.2);
-        return _captureStill(m, 0, home);
+        return _captureAnimated(m, home);
 
       case 'Floor':
         _addStudioBackdrop(m, '1f2532 10131a');
@@ -245,13 +248,14 @@ abstract final class CreateTiles {
           ..set(orb, 'scale_x', 0.78)
           ..set(orb, 'scale_y', 0.78)
           ..set(orb, 'scale_z', 0.78)
-          ..set(orb, 'y', 0.12);
+          ..key(orb, 'y', t0, 0.04)
+          ..key(orb, 'y', t1, 0.44);
         final sun = m.add('light', 'sun');
         m
           ..set(sun, 'rotate_x', -48)
           ..set(sun, 'rotate_y', 35)
           ..set(sun, 'intensity', 2.6);
-        return _captureStill(m, 0, home);
+        return _captureAnimated(m, home);
 
       case 'Sun':
       case 'Point':
@@ -272,31 +276,37 @@ abstract final class CreateTiles {
           m
             ..say(light, 'fill', 'fff0d4')
             ..set(light, 'rotate_x', -28)
-            ..set(light, 'rotate_y', 48)
-            ..set(light, 'intensity', 3.4);
+            ..key(light, 'rotate_y', t0, -35)
+            ..key(light, 'rotate_y', t1, 65)
+            ..set(light, 'intensity', 3.2);
         } else if (name == 'Point') {
           m
             ..say(light, 'fill', 'ffae42')
-            ..set(light, 'x', 0.95)
+            ..key(light, 'x', t0, -1.1)
+            ..key(light, 'x', t1, 1.1)
             ..set(light, 'y', 0.75)
             ..set(light, 'z', 1.2)
             ..set(light, 'intensity', 5.5);
         } else {
           m
             ..say(light, 'fill', '72c8ff')
-            ..set(light, 'x', -0.7)
+            ..key(light, 'x', t0, -1.0)
+            ..key(light, 'x', t1, 0.7)
             ..set(light, 'y', 1.1)
             ..set(light, 'z', 1.5)
             ..set(light, 'rotate_x', -36)
-            ..set(light, 'rotate_y', -24)
+            ..key(light, 'rotate_y', t0, -35)
+            ..key(light, 'rotate_y', t1, 25)
             ..set(light, 'intensity', 7.0);
         }
-        return _captureStill(m, 0, home);
+        return _captureAnimated(m, home);
 
       case 'Environment':
         m
           ..say(0, 'behind', 'hdr')
-          ..set(0, 'environment', 1.35);
+          ..set(0, 'environment', 1.35)
+          ..key(0, 'environment_rotate', t0, 0)
+          ..key(0, 'environment_rotate', t1, 90);
         final chrome = m.add('solid', 'ball');
         m
           ..say(chrome, 'shading', 'lit')
@@ -306,7 +316,7 @@ abstract final class CreateTiles {
           ..set(chrome, 'scale_x', 1.4)
           ..set(chrome, 'scale_y', 1.4)
           ..set(chrome, 'scale_z', 1.4);
-        return _captureStill(m, 0, home);
+        return _captureAnimated(m, home);
 
       case 'Rectangle':
         _addStudioBackdrop(m, '1d212b 12151c');
