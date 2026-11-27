@@ -43,3 +43,10 @@ If the animation feels cheap, floaty, or AI-generated, check these 5 killers in 
 4. **Overshoot absent (dead) or everywhere (toy ad)?** Reserve overshoot (`Bezier 0.55 0 0.2 1.12`) for **at most 1–2 hero moments**.
 5. **Opacity-only floatiness?** Pair `opacity` with motivated spatial origin (short directional slide, subtle scale `0.95→1.0`, `crop_bottom` mask rise, or `trim` `1.0 → 0.0`).
 - **Group array choreography:** for 4+ repeated elements, attach a `.js` expression with `each(i, n, t, k, at)` on the parent `group` instead of hand-writing dozens of identical keys.
+
+## 4. Ambient & Continuous Loops (Zero Cheesy Wobble!)
+
+When asked to keep ornaments gently moving continuously:
+- **Keep printed structure rock-solid:** NEVER make corner L-brackets, paper frames, barcodes, ISO care icons, or small caption text scale-breathe or pulse opacity — that reads as cheap PowerPoint/AI-slop animation.
+- **Animate only 1–2 mechanical/orbital motifs:** slow `Linear` continuous rotation (`0 → ±360°` over `18–36s`, opposite directions on concentric rings or disc emblems), subtle `dash_offset` / `trim_offset` drift along dashed rings, or a single restrained ambient drift (`±0.02–0.05` stage units over `4–6s`).
+- **Verify in-place pivots:** check that a layer's `(x, y)` is at its visual center before applying `rotate` or `scale` (every `import_svg` shape and `<use>` group is automatically pivot-centered).

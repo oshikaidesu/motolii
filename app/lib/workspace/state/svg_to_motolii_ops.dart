@@ -388,8 +388,9 @@ PanelOp? _compileUse(
   var useCy = cy;
   var groupOffsetX = 0.0;
   var groupOffsetY = 0.0;
+  // Always pivot-center <use> groups on their own center so later rotations or
+  // scales (by the user in UI or a follow-up op:"update") transform in-place.
   if ((target.tag == 'g' || target.tag == 'symbol') &&
-      _nodeHasTransformAnimation(useNode, defs) &&
       symCenterX != null &&
       symCenterY != null) {
     useCx = symCenterX;
@@ -545,20 +546,19 @@ PanelOp? _compileLeaf(
   }
   if (rawPath == null || rawPath.isEmpty) return null;
 
-  // When a shape animates transform (rotate/scale/translate), center its path
-  // around its own pivot so rotations & scales happen in-place, not around (0,0).
+  // Always center every imported shape's path around its own pivot (respecting
+  // transform-origin or bbox center) so rotations/scales always happen in-place
+  // both at import time and when edited later in UI or follow-up ops.
   var pathCx = cx;
   var pathCy = cy;
   var baseX = 0.0;
   var baseY = 0.0;
-  if (_nodeHasTransformAnimation(node, defs)) {
-    final piv = _shapePivotSvg(rawPath, node, mat, defs.cssRules);
-    if (piv != null) {
-      pathCx = piv.$1;
-      pathCy = piv.$2;
-      baseX = (pathCx - cx) * fitScale;
-      baseY = (cy - pathCy) * fitScale;
-    }
+  final piv = _shapePivotSvg(rawPath, node, mat, defs.cssRules);
+  if (piv != null) {
+    pathCx = piv.$1;
+    pathCy = piv.$2;
+    baseX = (pathCx - cx) * fitScale;
+    baseY = (cy - pathCy) * fitScale;
   }
 
   final transformed = _transformSvgPath(

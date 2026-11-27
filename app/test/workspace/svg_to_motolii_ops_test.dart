@@ -68,6 +68,10 @@ void main() {
     expect(tagBar.file, 'path');
     expect(tagBar.sayMap['fill'], '#161922');
     expect(tagBar.sayMap['path'], startsWith('M '));
+    // Even static shapes are pivot-centered at their own visual center so
+    // later rotate/scale edits transform in-place rather than orbiting (0,0).
+    expect(tagBar.setMap['x'], closeTo((200 - 960) * (stageH / 1080.0), 0.01));
+    expect(tagBar.setMap['y'], closeTo((540 - 70) * (stageH / 1080.0), 0.01));
 
     final rule = front.children[1];
     expect(rule.kind, 'shape');
