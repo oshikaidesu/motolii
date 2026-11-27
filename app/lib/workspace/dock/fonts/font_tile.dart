@@ -36,6 +36,7 @@ Widget fontTile(
   FontsController controller, {
   required bool list,
   String? usedBy,
+  ValueChanged<Offset>? onMenu,
 }) {
   final commands = FontCommands(c, controller);
   final sel = c.sel == f.family, star = c.starred(f.family);
@@ -59,6 +60,7 @@ Widget fontTile(
     list: list,
     picked: sel,
     picks: false,
+    onMenu: onMenu,
     // Single-click applies immediately on a text layer (no 300ms double-tap delay).
     onTap: () {
       c.pick(f.family);

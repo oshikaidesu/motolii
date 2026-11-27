@@ -11,6 +11,8 @@ import 'package:motolii/inspector/inspector_state.dart' show Kind;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
+import 'package:motolii/storage/reveal_in_finder.dart'
+    show revealCommandFor, revealLabelForOs;
 import 'package:motolii/storage/shelf_disk.dart' show pruneTileCache;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfBucketForCode, shelfLabelForBucket;
@@ -86,6 +88,66 @@ void main() {
       expect(File('${tmp.path}/program24_xyz.png').existsSync(), isFalse);
       expect(File('${tmp.path}/copies4_keep.png').existsSync(), isTrue);
       expect(File('${tmp.path}/program16_keep.png').existsSync(), isTrue);
+    },
+  );
+
+  test(
+    'revealCommandFor and revealLabelForOs handle macOS, Windows, and Linux',
+    () {
+      expect(revealLabelForOs('macos'), 'Show in Finder');
+      expect(revealLabelForOs('windows'), 'Show in Explorer');
+      expect(revealLabelForOs('linux'), 'Show in Files');
+
+      void check(
+        String path, {
+        required String os,
+        bool isDirectory = false,
+        required String exe,
+        required List<String> args,
+      }) {
+        final (gotExe, gotArgs) = revealCommandFor(
+          path,
+          os: os,
+          isDirectory: isDirectory,
+        );
+        expect(gotExe, exe);
+        expect(gotArgs, args);
+      }
+
+      check(
+        '/tmp/a/b.mat',
+        os: 'macos',
+        exe: 'open',
+        args: ['-R', '/tmp/a/b.mat'],
+      );
+      check(
+        '/tmp/a',
+        os: 'macos',
+        isDirectory: true,
+        exe: 'open',
+        args: ['/tmp/a'],
+      );
+      check(
+        'C:/art/a.mat',
+        os: 'windows',
+        exe: 'explorer',
+        args: [r'/select,C:\art\a.mat'],
+      );
+      check(
+        'C:/art',
+        os: 'windows',
+        isDirectory: true,
+        exe: 'explorer',
+        args: [r'C:\art'],
+      );
+      check('/home/u/a.mat', os: 'linux', exe: 'xdg-open', args: ['/home/u']);
+      check(
+        '/home/u/dir',
+        os: 'linux',
+        isDirectory: true,
+        exe: 'xdg-open',
+        args: ['/home/u/dir'],
+      );
     },
   );
 

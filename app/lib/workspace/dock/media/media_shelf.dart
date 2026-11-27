@@ -2,11 +2,13 @@
 // A folder tree (locations, then folders only) sits beside or above the open folder's contents, shown as thumbnails or a list.
 // Wide: tree | contents. Narrow: the tree band (its height set by dragging) over the contents.
 import 'package:motolii/storage/host_platform.dart' show isRooted;
+import 'package:motolii/storage/reveal_in_finder.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/workspace/dock/common/folder_row.dart';
 import 'package:motolii/workspace/dock/common/resizable_band.dart';
 import 'package:motolii/workspace/dock/media/file_node.dart';
@@ -79,12 +81,25 @@ class MediaShelf extends StatelessWidget {
   }
 }
 
-class _Tree extends StatelessWidget {
+class _Tree extends StatefulWidget {
   const _Tree(this.c, this.media);
   final ShelfContext c;
   final MediaController media;
   @override
+  State<_Tree> createState() => _TreeState();
+}
+
+class _TreeState extends State<_Tree> {
+  final _menu = GlobalKey<ContextMenuState>();
+
+  void _showMenu(Offset at, List<ContextMenuItem> items) {
+    final box = _menu.currentContext?.findRenderObject() as RenderBox?;
+    _menu.currentState?.show(box?.globalToLocal(at) ?? Offset.zero, items);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final c = widget.c, media = widget.media;
     final rows = <Widget>[];
     void walk(FileNode n, int depth) {
       final open = c.mem.open.contains(n.id),
@@ -108,6 +123,13 @@ class _Tree extends StatelessWidget {
           onToggle: hasSubs ? () => c.toggle(c.mem.open, n.id) : null,
           count: files > 0 ? files : null,
           onTap: () => openFolder(c, media, n.id),
+          onMenu: n.disk
+              ? (at) => _showMenu(at, [
+                  ContextMenuItem('Open', () => openFolder(c, media, n.id)),
+                  const ContextMenuItem.rule(),
+                  ContextMenuItem(revealLabel, () => revealFile(n.id)),
+                ])
+              : null,
           name: (s) => Text(
             n.name,
             maxLines: 1,
@@ -126,11 +148,14 @@ class _Tree extends StatelessWidget {
     for (final r in mediaRoots(c, media)) {
       walk(r, 0);
     }
-    return ColoredBox(
-      color: WindowTokens.body,
-      child: ListView(
-        padding: EdgeInsets.symmetric(vertical: Shape.s(2)),
-        children: rows,
+    return ContextMenu(
+      key: _menu,
+      child: ColoredBox(
+        color: WindowTokens.body,
+        child: ListView(
+          padding: EdgeInsets.symmetric(vertical: Shape.s(2)),
+          children: rows,
+        ),
       ),
     );
   }

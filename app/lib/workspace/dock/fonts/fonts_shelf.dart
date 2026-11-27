@@ -7,6 +7,9 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/disk.dart' show existsFile;
+import 'package:motolii/storage/reveal_in_finder.dart';
+import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/shelf_footer.dart';
@@ -28,19 +31,32 @@ import 'package:motolii/workspace/state/media/fonts_service.dart';
 import 'package:motolii/workspace/state/media/pictures_service.dart';
 
 /// The Fonts shelf: a grid, list or map of the available fonts, with the title and body roles above.
-class FontsShelf extends StatelessWidget {
+class FontsShelf extends StatefulWidget {
   const FontsShelf(this.c, this.controller, {super.key});
   final ShelfContext c;
 
   /// What the shelf keeps between builds: the font files read, the fonts used lately, the dots of the map.
   final FontsController controller;
   @override
+  State<FontsShelf> createState() => _FontsShelfState();
+}
+
+class _FontsShelfState extends State<FontsShelf> {
+  final _menu = GlobalKey<ContextMenuState>();
+
+  void _showMenu(Offset at, List<ContextMenuItem> items) {
+    final box = _menu.currentContext?.findRenderObject() as RenderBox?;
+    _menu.currentState?.show(box?.globalToLocal(at) ?? Offset.zero, items);
+  }
+
+  @override
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
-    valueListenable: controller.reads,
+    valueListenable: widget.controller.reads,
     builder: (context, _, _) => _shelf(context),
   );
 
   Widget _shelf(BuildContext context) {
+    final c = widget.c, controller = widget.controller;
     if (!documentOpen(c.ws)) return const SizedBox.shrink();
     final fonts = controller.fontsOf(c.ws);
     final commands = FontCommands(c, controller);
@@ -89,218 +105,242 @@ class FontsShelf extends StatelessWidget {
     final sel = fonts.where((f) => f.family == c.sel).firstOrNull;
     final picked = sel == null ? null : setIn[sel.path],
         onText = picked != null && picked.id == c.ws.selected;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        FontRoles(c, controller, fonts),
-        FilterChips(
-          [
-            ('All', hits.length),
-            ('Used', hits.where(used).length),
-            (
-              'Recent',
-              hits.where((f) => controller.recent.contains(f.family)).length,
-            ),
-            ('Starred', hits.where((f) => c.starred(f.family)).length),
-            // All tags, most common first. The chip row scrolls.
-            for (final t in top) (t.key, t.value),
-          ],
-          active: c.chip,
-          onPick: c.pickChip,
-        ),
-        Expanded(
-          child: list.isEmpty
-              ? EmptyShelf(c.query)
-              : LayoutBuilder(
-                  builder: (context, box) {
-                    String? usedBy(FontFile f) => setIn[f.path]?.name;
-                    if (c.mem.mapped.contains('Fonts')) {
-                      // Map view: each font is placed by how its letters look when drawn by ThorVG.
-                      final map = controller.map,
-                          files = [for (final f in fonts) ?f.path];
-                      controller.drawDots(c.ws, files);
-                      // Place fonts by how FontCLIP sees them once the model is available, otherwise by a small drawing of the sample.
-                      final clip = likenessModel('fontclip_b32');
-                      map.need(
-                        (points) => layOutMap(c.ws, points),
-                        [for (final f in files) (f, f)],
-                        (from) async {
-                          // Keyed by file, because two files can share one family name.
-                          final List<Float32List?> look;
-                          if (clip != null) {
-                            look = await fontClipLooks(
-                              c.ws,
-                              clip,
-                              from,
-                              controller.wordOf,
-                            );
-                          } else {
-                            await controller.drawDots(c.ws, files);
-                            look = [
-                              for (final f in from)
-                                if (controller.dotsDrawn[f] case final g?)
-                                  halvedDot(g)
-                                else
-                                  null,
-                            ];
-                          }
-                          final kinds = [
-                                for (final f in from) fontKindOf(c.ws, f),
-                              ],
-                              all = kinds.toSet().toList();
-                          return joinFeatures(
-                            [
-                              look,
+    return ContextMenu(
+      key: _menu,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FontRoles(c, controller, fonts),
+          FilterChips(
+            [
+              ('All', hits.length),
+              ('Used', hits.where(used).length),
+              (
+                'Recent',
+                hits.where((f) => controller.recent.contains(f.family)).length,
+              ),
+              ('Starred', hits.where((f) => c.starred(f.family)).length),
+              // All tags, most common first. The chip row scrolls.
+              for (final t in top) (t.key, t.value),
+            ],
+            active: c.chip,
+            onPick: c.pickChip,
+          ),
+          Expanded(
+            child: list.isEmpty
+                ? EmptyShelf(c.query)
+                : LayoutBuilder(
+                    builder: (context, box) {
+                      String? usedBy(FontFile f) => setIn[f.path]?.name;
+                      if (c.mem.mapped.contains('Fonts')) {
+                        // Map view: each font is placed by how its letters look when drawn by ThorVG.
+                        final map = controller.map,
+                            files = [for (final f in fonts) ?f.path];
+                        controller.drawDots(c.ws, files);
+                        // Place fonts by how FontCLIP sees them once the model is available, otherwise by a small drawing of the sample.
+                        final clip = likenessModel('fontclip_b32');
+                        map.need(
+                          (points) => layOutMap(c.ws, points),
+                          [for (final f in files) (f, f)],
+                          (from) async {
+                            // Keyed by file, because two files can share one family name.
+                            final List<Float32List?> look;
+                            if (clip != null) {
+                              look = await fontClipLooks(
+                                c.ws,
+                                clip,
+                                from,
+                                controller.wordOf,
+                              );
+                            } else {
+                              await controller.drawDots(c.ws, files);
+                              look = [
+                                for (final f in from)
+                                  if (controller.dotsDrawn[f] case final g?)
+                                    halvedDot(g)
+                                  else
+                                    null,
+                              ];
+                            }
+                            final kinds = [
+                                  for (final f in from) fontKindOf(c.ws, f),
+                                ],
+                                all = kinds.toSet().toList();
+                            return joinFeatures(
                               [
-                                for (final k in kinds)
-                                  Float32List(all.length)..[all.indexOf(k)] = 1,
+                                look,
+                                [
+                                  for (final k in kinds)
+                                    Float32List(all.length)
+                                      ..[all.indexOf(k)] = 1,
+                                ],
                               ],
-                            ],
-                            const [1, 0.5],
-                          ); // The font style is blended in at half weight so fonts of the same style group together.
-                        },
-                        also: '${clip ?? ''} kinds',
-                      );
-                      final byPath = {for (final f in list) ?f.path: f};
-                      String fontGroupOf(FontFile f) {
-                        final tags = tagsOf(f);
-                        for (final g in const [
-                          'japanese',
-                          'korean',
-                          'chinese',
-                          'serif',
-                          'sans',
-                          'mono',
-                          'script',
-                          'italic',
-                          'bold',
-                          'light',
-                          'arabic',
-                          'hebrew',
-                          'greek',
-                          'russian',
-                        ]) {
-                          if (tags.contains(g)) {
-                            return g[0].toUpperCase() + g.substring(1);
+                              const [1, 0.5],
+                            ); // The font style is blended in at half weight so fonts of the same style group together.
+                          },
+                          also: '${clip ?? ''} kinds',
+                        );
+                        final byPath = {for (final f in list) ?f.path: f};
+                        String fontGroupOf(FontFile f) {
+                          final tags = tagsOf(f);
+                          for (final g in const [
+                            'japanese',
+                            'korean',
+                            'chinese',
+                            'serif',
+                            'sans',
+                            'mono',
+                            'script',
+                            'italic',
+                            'bold',
+                            'light',
+                            'arabic',
+                            'hebrew',
+                            'greek',
+                            'russian',
+                          ]) {
+                            if (tags.contains(g)) {
+                              return g[0].toUpperCase() + g.substring(1);
+                            }
                           }
+                          return tags.isNotEmpty
+                              ? tags.first[0].toUpperCase() +
+                                    tags.first.substring(1)
+                              : 'Other';
                         }
-                        return tags.isNotEmpty
-                            ? tags.first[0].toUpperCase() +
-                                  tags.first.substring(1)
-                            : 'Other';
-                      }
 
-                      return ShelfMapView(
-                        map,
-                        [
-                          for (final MapEntry(key: p, value: f)
-                              in byPath.entries)
-                            (p, FontDot(f, c, controller, map: map)),
-                        ],
-                        aspect: fontDotSize.$1 / fontDotSize.$2,
-                        picked: list
-                            .where((f) => f.family == c.sel)
-                            .firstOrNull
-                            ?.path,
-                        names: {
-                          for (final MapEntry(key: p, value: f)
-                              in byPath.entries)
-                            p: f.family,
-                        },
-                        groups: {
-                          for (final MapEntry(key: p, value: f)
-                              in byPath.entries)
-                            p: fontGroupOf(f),
-                        },
-                        peek: (p) {
-                          final f = byPath[p];
-                          if (f == null) return const SizedBox.shrink();
-                          final jp = tagsOf(f).contains('japanese');
-                          return Container(
-                            color: WindowTokens.body,
-                            alignment: Alignment.center,
-                            padding: EdgeInsets.symmetric(
-                              horizontal: Shape.s(8),
-                              vertical: Shape.s(6),
-                            ),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                jp ? 'あア 永 Aa' : 'Aa Bb Motion',
-                                style: fontFaceStyle(f, 24, Grey.g95),
+                        return ShelfMapView(
+                          map,
+                          [
+                            for (final MapEntry(key: p, value: f)
+                                in byPath.entries)
+                              (p, FontDot(f, c, controller, map: map)),
+                          ],
+                          aspect: fontDotSize.$1 / fontDotSize.$2,
+                          picked: list
+                              .where((f) => f.family == c.sel)
+                              .firstOrNull
+                              ?.path,
+                          names: {
+                            for (final MapEntry(key: p, value: f)
+                                in byPath.entries)
+                              p: f.family,
+                          },
+                          groups: {
+                            for (final MapEntry(key: p, value: f)
+                                in byPath.entries)
+                              p: fontGroupOf(f),
+                          },
+                          peek: (p) {
+                            final f = byPath[p];
+                            if (f == null) return const SizedBox.shrink();
+                            final jp = tagsOf(f).contains('japanese');
+                            return Container(
+                              color: WindowTokens.body,
+                              alignment: Alignment.center,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: Shape.s(8),
+                                vertical: Shape.s(6),
                               ),
-                            ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  jp ? 'あア 永 Aa' : 'Aa Bb Motion',
+                                  style: fontFaceStyle(f, 24, Grey.g95),
+                                ),
+                              ),
+                            );
+                          },
+                          press: (p) {
+                            if (byPath[p] case final f?) {
+                              // One click, as elsewhere on the map: it sets the role's font when no text layer is selected.
+                              c.pick(f.family);
+                              commands.toRole(f);
+                            }
+                          },
+                        );
+                      }
+                      final notHere =
+                          c.chip == 'All' &&
+                              c.query.trim().isEmpty &&
+                              controller.unoffered > 0
+                          ? Padding(
+                              // Explains why some fonts are missing instead of hiding them silently.
+                              key: const ValueKey('ws-fonts-unoffered'),
+                              padding: EdgeInsets.fromLTRB(
+                                WindowTokens.inset,
+                                Shape.s(8),
+                                WindowTokens.inset,
+                                Shape.s(8),
+                              ),
+                              child: Text(
+                                '${controller.unoffered} fonts here are not offered: they have no letters of any language (symbols, maths, emoji), or ThorVG cannot read them',
+                                style: TextStyles.label(Grey.g56),
+                              ),
+                            )
+                          : null;
+                      return ShelfGrid(
+                        // Only visible tiles are built, so only their font files are read (see _own).
+                        shelfLooks['Fonts']!,
+                        list: box.maxWidth < 440,
+                        count: list.length,
+                        footer: notHere,
+                        tile: (i) {
+                          final font = list[i];
+                          return fontTile(
+                            font,
+                            c,
+                            controller,
+                            list: box.maxWidth < 440,
+                            usedBy: usedBy(font),
+                            onMenu: (at) => _showMenu(at, [
+                              ContextMenuItem(
+                                layerWord(c.ws, c.ws.selected ?? 0, 'kind') ==
+                                        'text'
+                                    ? 'Apply'
+                                    : 'Place',
+                                () => commands.setFont(font),
+                              ),
+                              if (font.path case final p?
+                                  when existsFile(p)) ...[
+                                const ContextMenuItem.rule(),
+                                ContextMenuItem(
+                                  revealLabel,
+                                  () => revealFile(p),
+                                ),
+                              ],
+                            ]),
                           );
                         },
-                        press: (p) {
-                          if (byPath[p] case final f?) {
-                            // One click, as elsewhere on the map: it sets the role's font when no text layer is selected.
-                            c.pick(f.family);
-                            commands.toRole(f);
-                          }
-                        },
                       );
-                    }
-                    final notHere =
-                        c.chip == 'All' &&
-                            c.query.trim().isEmpty &&
-                            controller.unoffered > 0
-                        ? Padding(
-                            // Explains why some fonts are missing instead of hiding them silently.
-                            key: const ValueKey('ws-fonts-unoffered'),
-                            padding: EdgeInsets.fromLTRB(
-                              WindowTokens.inset,
-                              Shape.s(8),
-                              WindowTokens.inset,
-                              Shape.s(8),
-                            ),
-                            child: Text(
-                              '${controller.unoffered} fonts here are not offered: they have no letters of any language (symbols, maths, emoji), or ThorVG cannot read them',
-                              style: TextStyles.label(Grey.g56),
-                            ),
-                          )
-                        : null;
-                    return ShelfGrid(
-                      // Only visible tiles are built, so only their font files are read (see _own).
-                      shelfLooks['Fonts']!,
-                      list: box.maxWidth < 440,
-                      count: list.length,
-                      footer: notHere,
-                      tile: (i) => fontTile(
-                        list[i],
-                        c,
-                        controller,
-                        list: box.maxWidth < 440,
-                        usedBy: usedBy(list[i]),
-                      ),
-                    );
-                  },
-                ),
-        ),
-        if (sel != null)
-          ShelfFooter(
-            preview: Container(
-              color: WindowTokens.toneText,
-              alignment: Alignment.center,
-              child: Text(
-                'Aa',
-                style: fontFaceStyle(sel, 15, WindowTokens.onAccent),
-              ),
-            ),
-            title: sel.family,
-            meta:
-                c.mem.trouble[sel.family] ??
-                '${sel.path!.split('.').last.toUpperCase()} · ${parentFolderOf(sel.path!).split('/').last}',
-            // Applies to the selected text layer, or places a new text layer when none is selected.
-            action: layerWord(c.ws, c.ws.selected ?? 0, 'kind') != 'text'
-                ? 'Place'
-                : 'Apply',
-            done: onText,
-            doneLabel: 'In use',
-            fresh: layerWord(c.ws, c.ws.selected ?? 0, 'kind') != 'text',
-            onAction: () => commands.setFont(sel),
+                    },
+                  ),
           ),
-      ],
+          if (sel != null)
+            ShelfFooter(
+              preview: Container(
+                color: WindowTokens.toneText,
+                alignment: Alignment.center,
+                child: Text(
+                  'Aa',
+                  style: fontFaceStyle(sel, 15, WindowTokens.onAccent),
+                ),
+              ),
+              title: sel.family,
+              meta:
+                  c.mem.trouble[sel.family] ??
+                  '${sel.path!.split('.').last.toUpperCase()} · ${parentFolderOf(sel.path!).split('/').last}',
+              // Applies to the selected text layer, or places a new text layer when none is selected.
+              action: layerWord(c.ws, c.ws.selected ?? 0, 'kind') != 'text'
+                  ? 'Place'
+                  : 'Apply',
+              done: onText,
+              doneLabel: 'In use',
+              fresh: layerWord(c.ws, c.ws.selected ?? 0, 'kind') != 'text',
+              onAction: () => commands.setFont(sel),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/disk.dart' show existsFile;
+import 'package:motolii/storage/reveal_in_finder.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
@@ -150,6 +152,13 @@ class _LooksShelfState extends State<LooksShelf> {
                                       ws.lookPut(file);
                                       if (was != null) ws.select(was);
                                     }),
+                                    if (existsFile(file)) ...[
+                                      const ContextMenuItem.rule(),
+                                      ContextMenuItem(
+                                        revealLabel,
+                                        () => revealFile(file),
+                                      ),
+                                    ],
                                   ],
                                 );
                               },

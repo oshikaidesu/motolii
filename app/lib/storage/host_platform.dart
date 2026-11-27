@@ -7,6 +7,8 @@ bool get hostIsWindows => Platform.isWindows;
 
 bool get hostIsMacOS => Platform.isMacOS;
 
+bool get hostIsLinux => Platform.isLinux;
+
 /// The system's name, as a registry spells it: `darwin` on macOS, else Dart's own name.
 String get hostOperatingSystem =>
     Platform.isMacOS ? 'darwin' : Platform.operatingSystem;

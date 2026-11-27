@@ -177,7 +177,25 @@ class _CreateShelfState extends State<CreateShelf> {
                                             onShowMenu: _showMenu,
                                             key: ValueKey('ws-own-${m.file}'),
                                           )
-                                        : _makeTile(m, c, rFiles);
+                                        : _makeTile(
+                                            m,
+                                            c,
+                                            rFiles,
+                                            onMenu: (at) {
+                                              final src = createTileFile(
+                                                m,
+                                                c.ws,
+                                                rFiles,
+                                              );
+                                              if (src == null) return;
+                                              _showMenu(at, [
+                                                ContextMenuItem(
+                                                  revealLabel,
+                                                  () => revealFile(src),
+                                                ),
+                                              ]);
+                                            },
+                                          );
                                   },
                                 ),
                               ],
@@ -445,8 +463,8 @@ class _OwnTileState extends State<_OwnTile> {
     naming: _naming ? ShelfNameField(widget.m.name, _renamed) : null,
     onMenu: (at) => widget.onShowMenu(at, [
       ContextMenuItem('Rename…', () => setState(() => _naming = true)),
-      if (widget.m.pasted)
-        ContextMenuItem(revealLabel, () => revealFile(widget.m.file!)),
+      if (widget.m.file case final f? when existsFile(f))
+        ContextMenuItem(revealLabel, () => revealFile(f)),
     ]),
   );
 }

@@ -2,6 +2,8 @@
 import 'package:motolii/workspace/shelf/shelf_looks.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/storage/reveal_in_finder.dart';
+import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/shelf_tags.dart';
@@ -10,20 +12,34 @@ import 'package:motolii/workspace/dock/media/file_node.dart';
 import 'package:motolii/workspace/dock/media/file_tile.dart';
 import 'package:motolii/workspace/dock/media/folder_crumbs.dart';
 import 'package:motolii/workspace/dock/media/folder_navigation.dart';
+import 'package:motolii/workspace/dock/media/media_commands.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
 
 /// The contents of the open folder: breadcrumbs, the chips of the kinds found, the tiles or rows, and the footer for
 /// the picked file. While searching, it shows what the search finds under the open location.
-class FolderContents extends StatelessWidget {
+class FolderContents extends StatefulWidget {
   const FolderContents(this.c, this.media, {super.key});
   final ShelfContext c;
 
   /// What the shelf keeps between builds: the folders read, the files picked.
   final MediaController media;
   @override
+  State<FolderContents> createState() => _FolderContentsState();
+}
+
+class _FolderContentsState extends State<FolderContents> {
+  final _menu = GlobalKey<ContextMenuState>();
+
+  void _showMenu(Offset at, List<ContextMenuItem> items) {
+    final box = _menu.currentContext?.findRenderObject() as RenderBox?;
+    _menu.currentState?.show(box?.globalToLocal(at) ?? Offset.zero, items);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final c = widget.c, media = widget.media;
     final path = folderPathOf(c, media, c.mem.folder), here = path.last;
     final root = here.disk
         ? here
@@ -87,39 +103,65 @@ class FolderContents extends StatelessWidget {
     final sel = c.foot(
       shown.where((n) => n.id == c.sel && !n.folder).firstOrNull,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        FolderCrumbs(path, c, media, searching: searching),
-        FilterChips(
-          [
-            ('All', items.length),
-            for (final e in kinds.entries) (e.key, e.value),
-          ],
-          active: chip,
-          onPick: c.pickChip,
-        ),
-        Expanded(
-          child: shown.isEmpty
-              ? EmptyShelf(c.query)
-              : ShelfGrid(
-                  shelfLooks['Media']!,
-                  list: c.mem.mediaList,
-                  count: shown.length,
-                  tile: (i) => FileTile(
-                    shown[i],
-                    c,
-                    media,
-                    shown: shown,
+    return ContextMenu(
+      key: _menu,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FolderCrumbs(path, c, media, searching: searching),
+          FilterChips(
+            [
+              ('All', items.length),
+              for (final e in kinds.entries) (e.key, e.value),
+            ],
+            active: chip,
+            onPick: c.pickChip,
+          ),
+          Expanded(
+            child: shown.isEmpty
+                ? EmptyShelf(c.query)
+                : ShelfGrid(
+                    shelfLooks['Media']!,
                     list: c.mem.mediaList,
-                    where: searching
-                        ? (shown[i].disk ? basename(dirname(shown[i].id)) : '')
-                        : null,
+                    count: shown.length,
+                    tile: (i) {
+                      final node = shown[i];
+                      return FileTile(
+                        node,
+                        c,
+                        media,
+                        shown: shown,
+                        list: c.mem.mediaList,
+                        where: searching
+                            ? (node.disk ? basename(dirname(node.id)) : '')
+                            : null,
+                        onMenu: node.disk
+                            ? (at) => _showMenu(at, [
+                                if (node.folder)
+                                  ContextMenuItem(
+                                    'Open',
+                                    () => openFolder(c, media, node.id),
+                                  )
+                                else if (media.kindOf(node.id).isNotEmpty)
+                                  ContextMenuItem(
+                                    'Place',
+                                    () =>
+                                        MediaCommands(c, media).placeFile(node),
+                                  ),
+                                const ContextMenuItem.rule(),
+                                ContextMenuItem(
+                                  revealLabel,
+                                  () => revealFile(node.id),
+                                ),
+                              ])
+                            : null,
+                      );
+                    },
                   ),
-                ),
-        ),
-        if (sel != null) FileFooter(sel, c, media),
-      ],
+          ),
+          if (sel != null) FileFooter(sel, c, media),
+        ],
+      ),
     );
   }
 }

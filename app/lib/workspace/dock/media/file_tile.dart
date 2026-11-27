@@ -130,6 +130,7 @@ class FileTile extends StatefulWidget {
     required this.shown,
     this.list = false,
     this.where,
+    this.onMenu,
   });
 
   /// The file or folder shown.
@@ -149,6 +150,9 @@ class FileTile extends StatefulWidget {
 
   /// The folder a search result sits in.
   final String? where;
+
+  /// Called on right-click with the global pointer position.
+  final ValueChanged<Offset>? onMenu;
   @override
   State<FileTile> createState() => _FileTileState();
 }
@@ -216,6 +220,7 @@ class _FileTileState extends State<FileTile> {
       ink: list ? null : (n.folder ? Grey.g91 : Grey.g76),
       says: meta,
       onTap: () => openNode(n, c, media, widget.shown),
+      onMenu: widget.onMenu,
       onApply: !list && can && !n.folder
           ? () => MediaCommands(c, media).placeFile(n)
           : null, // Double-click or drag to the canvas places the file.

@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/script_files.dart' show filesUnder, linesOf;
+import 'package:motolii/storage/shelf_disk.dart' show folderAbove;
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/workspace/dock/create/built_in_tiles.dart';
 import 'package:motolii/workspace/dock/create/code_file.dart';
@@ -13,6 +15,8 @@ import 'package:motolii/workspace/dock/create/create_tile.dart';
 import 'package:motolii/workspace/dock/create/expressions.dart';
 import 'package:motolii/workspace/shelf/effect_tiles.dart' show EffectTiles;
 import 'package:motolii/workspace/state/engine_access.dart';
+import 'package:motolii/workspace/state/media/create_service.dart'
+    show elementFile;
 import 'package:motolii/workspace/state/media/shelf_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -115,6 +119,52 @@ final codeTilesDrawn = ValueNotifier<int>(0);
       ),
   ],
 );
+
+const _materialShaderSource = {
+  'lit': 'floor_lit.mat',
+  'cloth': 'solid_cloth.mat',
+  'subsurface': 'solid_subsurface.mat',
+  'glass': 'thick_glass.mat',
+  'filament_glass': 'own_glass.mat',
+  'lacquer': 'blade.mat',
+  'bubble': 'bubble.mat',
+};
+
+const _solidScriptSource = {
+  'Ring': 'Ring.js',
+  'Gem': 'Icosahedron.js',
+  'Cube': 'Cube.js',
+  'Ball': 'Ellipsoid.js',
+};
+
+/// Resolves the backing source file on disk for any Create tile (recipe, expression,
+/// relation, pasted code, saved element, material `.mat` shader, or 3D solid `.js`),
+/// or null if the tile has no file on disk (e.g. Camera, Null).
+String? createTileFile(
+  CreateTile m,
+  WorkspaceController ws,
+  Map<String, String> rFiles,
+) {
+  if (m.file case final f? when existsFile(f)) return f;
+  if (m.recipe) {
+    if (rFiles[m.name] case final f? when existsFile(f)) return f;
+  }
+  if (shadingOfTile[m.name] case final wears?) {
+    final mat = _materialShaderSource[wears];
+    if (mat != null) {
+      final path = '${folderAbove(shelvesFolder())}/engine/materials/$mat';
+      if (existsFile(path)) return path;
+    }
+  }
+  if (_solidScriptSource[m.name] case final solidJs?) {
+    final path = '${shelvesFolder()}/solids/$solidJs';
+    if (existsFile(path)) return path;
+  }
+  if (!layerOfTile.containsKey(m.name)) {
+    if (elementFile(ws, m.name) case final el? when existsFile(el)) return el;
+  }
+  return null;
+}
 
 /// All names on Create, the library's and the user's. An expression cannot be added under one of them (shelf_add.dart).
 Set<String> createNames(WorkspaceController ws) => {

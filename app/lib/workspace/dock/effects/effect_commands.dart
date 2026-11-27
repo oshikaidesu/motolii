@@ -4,6 +4,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/storage/disk.dart' show existsFile;
+import 'package:motolii/storage/reveal_in_finder.dart';
 import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/workspace/dock/effects/effect_catalog.dart';
 import 'package:motolii/workspace/dock/effects/effects_controller.dart';
@@ -100,17 +101,19 @@ class EffectCommands {
       const ContextMenuItem.rule(),
       ContextMenuItem('Rename…', rename),
     ],
-    if (existsFile(e.id)) ...[
+    if (_effectSourcePath(e.id) case final src?) ...[
       const ContextMenuItem.rule(),
-      ContextMenuItem(
-        'Export Pack (.motoliipack)…',
-        () => exportPackFromWorkspace(
-          ws,
-          sourceFile: e.id,
-          kind: e.id.endsWith('.js') ? 'expression' : 'effect',
-          name: e.name,
+      ContextMenuItem(revealLabel, () => revealFile(src)),
+      if (existsFile(e.id))
+        ContextMenuItem(
+          'Export Pack (.motoliipack)…',
+          () => exportPackFromWorkspace(
+            ws,
+            sourceFile: e.id,
+            kind: e.id.endsWith('.js') ? 'expression' : 'effect',
+            name: e.name,
+          ),
         ),
-      ),
     ],
     if (effectPack(e.id) case final p? when l.packs.containsKey(p)) ...[
       const ContextMenuItem.rule(),
@@ -120,4 +123,15 @@ class EffectCommands {
       ),
     ],
   ];
+
+  /// Strips an AviUtl2 `#SubEffect` suffix when resolving the underlying file on disk.
+  static String? _effectSourcePath(String id) {
+    if (existsFile(id)) return id;
+    final hash = id.indexOf('#');
+    if (hash > 0) {
+      final path = id.substring(0, hash);
+      if (existsFile(path)) return path;
+    }
+    return null;
+  }
 }
