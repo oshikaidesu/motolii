@@ -92,13 +92,14 @@ Canvas2D* image_canvas(
 tvg::Fill* ramp_of(const std::vector<filament::math::float4>& given, float w,
                    float h, bool radial = false, float angle = 0.f,
                    float scale = 1.f, int spread = 0,
-                   const std::vector<float>& givenAt = {}, int blend = 0);
+                   const std::vector<float>& givenAt = {}, int blend = 0,
+                   float ox = 0.f, float oy = 0.f);
 
 // Applies a solid or gradient stroke paint onto `shape`.
 void stroke_paint(tvg::Shape* shape, filament::math::float3 rgb,
                   const std::vector<filament::math::float4>& ramp,
                   const std::vector<float>& rampAt, float w, float h,
-                  const Canvas2DFx& fx);
+                  const Canvas2DFx& fx, float ox = 0.f, float oy = 0.f);
 
 // Duplicates `base` as a stroke-only shape aligned inside (-1), center (0) or
 // outside (1) using ThorVG alpha / inverse-alpha masking. When `owner` is

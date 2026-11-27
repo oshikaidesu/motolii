@@ -224,18 +224,32 @@ Canvas2D* flat(Stage& s, const char* form, float wide, const mat4f& place,
           d->liveRimStrokes.push_back(r.color.w);
         tvg::Shape* shape = d->shape = tvg::Shape::gen();
         flat_path(d, shape, form, *w, *h, in, points, inner, round, 0.f);
+        // Custom SVG paths map gradients to their own bounding box (matching
+        // SVG objectBoundingBox) rather than the default 1x1 canvas square.
+        float gx = 0.f, gy = 0.f, gw = (float)*w, gh = (float)*h;
+        if ((form[0] == 'M' || form[0] == 'm') &&
+            (fx.ramp.size() > 1 || fx.edgeRamp.size() > 1)) {
+          float bx = 0.f, by = 0.f, bw = 0.f, bh = 0.f;
+          if (shape->bounds(&bx, &by, &bw, &bh) == tvg::Result::Success &&
+              (bw > 1e-3f || bh > 1e-3f)) {
+            gx = bx;
+            gy = by;
+            gw = std::max(bw, 1.f);
+            gh = std::max(bh, 1.f);
+          }
+        }
         shape->fill(byte_of(colour.x), byte_of(colour.y), byte_of(colour.z),
                     strcmp(form, "null") && !fx.hollow ? 255 : 0);
         if (fx.ramp.size() > 1 && strcmp(form, "null"))
-          shape->fill(ramp_of(fx.ramp, (float)*w, (float)*h, fx.radial,
-                              fx.rampAngle, fx.rampScale, fx.spread, fx.rampAt,
-                              fx.rampBlend));
+          shape->fill(ramp_of(fx.ramp, gw, gh, fx.radial, fx.rampAngle,
+                              fx.rampScale, fx.spread, fx.rampAt, fx.rampBlend,
+                              gx, gy));
         const bool separateEdge = !openLine && fx.edgeAlign != 0;
         d->primaryOnShape = !separateEdge;
         if (!separateEdge && !openLine) {
           shape->strokeWidth(drawW);
-          stroke_paint(shape, edge.xyz, fx.edgeRamp, fx.edgeRampAt, (float)*w,
-                       (float)*h, fx);
+          stroke_paint(shape, edge.xyz, fx.edgeRamp, fx.edgeRampAt, gw, gh, fx,
+                       gx, gy);
         }
         // Wave and spiral show only their line, in the edge color or else the
         // fill color, with round ends.

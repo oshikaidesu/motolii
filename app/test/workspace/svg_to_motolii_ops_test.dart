@@ -214,4 +214,117 @@ void main() {
     ];
     expect(probeImageSizeFromBytes(jpg), (width: 640.0, height: 480.0));
   });
+
+  test('expands <defs> <use>/<symbol> patterns and <linearGradient>/<radialGradient>', () {
+    const svg = '''
+<svg viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="sunset" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff3366"/>
+      <stop offset="100%" stop-color="#3366ff" stop-opacity="0.5"/>
+    </linearGradient>
+    <radialGradient id="glow" href="#sunset"/>
+    <symbol id="diamond" viewBox="0 0 20 20">
+      <polygon points="10,0 20,10 10,20 0,10"/>
+    </symbol>
+    <circle id="dot" cx="0" cy="0" r="12" fill="coral"/>
+  </defs>
+  <g id="Pattern">
+    <rect id="Banner" x="100" y="100" width="400" height="80" fill="url(#sunset)"/>
+    <circle id="Orb" cx="960" cy="540" r="80" fill="url(#glow)"/>
+    <use id="TileA" href="#diamond" x="200" y="300" width="40" height="40" fill="url(#sunset)"/>
+    <use id="DotB" href="#dot" x="500" y="300"/>
+  </g>
+</svg>
+''';
+    final res = compileSvgToPanelOps(
+      svg,
+      stageWidth: stageW,
+      stageHeight: stageH,
+    );
+    expect(res.errors, isEmpty);
+    expect(res.ops, hasLength(1));
+    final grp = res.ops.first;
+    expect(grp.children, hasLength(4));
+
+    final banner = grp.children[0];
+    expect(banner.sayMap['fill'], 'ff3366@0.0 3366ff80@1.0');
+    expect(banner.sayMap['gradient'], 'linear');
+    expect(banner.setMap['gradient_angle'], closeTo(90.0, 0.1));
+
+    final orb = grp.children[1];
+    expect(orb.sayMap['gradient'], 'radial');
+    expect(orb.sayMap['fill'], 'ff3366@0.0 3366ff80@1.0');
+
+    final tileA = grp.children[2];
+    expect(tileA.op, 'group');
+    expect(tileA.name, 'TileA');
+    expect(tileA.children, hasLength(1));
+    expect(tileA.children.first.sayMap['gradient'], 'linear');
+
+    final dotB = grp.children[3];
+    expect(dotB.kind, 'shape');
+    expect(dotB.name, 'DotB');
+    expect(dotB.sayMap['fill'], '#ff7f50');
+  });
+
+  test('compiles CSS @keyframes and SMIL <animate>/<animateTransform> with pivot centering', () {
+    const svg = '''
+<svg viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    @keyframes spinIn {
+      0% { opacity: 0; transform: rotate(-90deg) scale(0.5); }
+      100% { opacity: 1; transform: rotate(0deg) scale(1); }
+    }
+    #Badge { animation: spinIn 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards; }
+  </style>
+  <g id="Motion">
+    <rect id="Badge" x="300" y="200" width="120" height="120" fill="#111111"/>
+    <path id="StrokeDraw" d="M 100 500 L 500 500" fill="none" stroke="#d64234"
+          stroke-width="3" stroke-dasharray="400">
+      <animate attributeName="stroke-dashoffset" from="400" to="0" begin="0.2s" dur="0.5s"/>
+    </path>
+    <circle id="Pulse" cx="1500" cy="540" r="40" fill="#2255aa">
+      <animate attributeName="opacity" values="0.2;1;0.2" dur="1.0s"/>
+      <animateTransform attributeName="transform" type="scale" from="0.8" to="1.2" dur="0.6s"/>
+    </circle>
+  </g>
+</svg>
+''';
+    final fitScale = stageH / 1080.0;
+    final res = compileSvgToPanelOps(
+      svg,
+      stageWidth: stageW,
+      stageHeight: stageH,
+    );
+    expect(res.errors, isEmpty);
+    final children = res.ops.first.children;
+    expect(children, hasLength(3));
+
+    // Badge should be pivot-centered at (360, 260) and carry CSS @keyframes keys
+    final badge = children[0];
+    expect(badge.setMap['x'], closeTo((360 - 960) * fitScale, 0.005));
+    expect(badge.setMap['y'], closeTo((540 - 260) * fitScale, 0.005));
+    final rotKeys = badge.keys.where((k) => k.name == 'rotate').toList();
+    expect(rotKeys, hasLength(2));
+    expect(rotKeys[0].at, closeTo(0.1, 0.001));
+    expect(rotKeys[0].value, closeTo(90.0, 0.1));
+    expect(rotKeys[0].ease, 'Bezier 0.22 1.0 0.36 1.0');
+    expect(rotKeys[1].at, closeTo(0.9, 0.001));
+    expect(rotKeys[1].value, closeTo(0.0, 0.1));
+
+    // StrokeDraw SMIL stroke-dashoffset -> trim 1.0 -> 0.0 (and omits dash/dash_gap)
+    final draw = children[1];
+    final trimKeys = draw.keys.where((k) => k.name == 'trim').toList();
+    expect(trimKeys.map((k) => (k.at, k.value)), [(0.2, 1.0), (0.7, 0.0)]);
+    expect(draw.setMap.containsKey('dash'), isFalse);
+    expect(draw.setMap.containsKey('dash_gap'), isFalse);
+
+    // Pulse SMIL opacity (3 stops) + scale (2 stops) centered at (1500, 540)
+    final pulse = children[2];
+    expect(pulse.setMap['x'], closeTo((1500 - 960) * fitScale, 0.005));
+    expect(pulse.setMap['y'] ?? 0.0, closeTo(0.0, 0.005));
+    expect(pulse.keys.where((k) => k.name == 'opacity'), hasLength(3));
+    expect(pulse.keys.where((k) => k.name == 'scale_x'), hasLength(2));
+  });
 }

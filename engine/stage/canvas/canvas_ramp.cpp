@@ -136,12 +136,14 @@ void ramp_blend(std::vector<float4>& ramp, std::vector<float>& at, int blend) {
 
 tvg::Fill* ramp_of(const std::vector<float4>& given, float w, float h,
                    bool radial, float angle, float scale, int spread,
-                   const std::vector<float>& givenAt, int blend) {
+                   const std::vector<float>& givenAt, int blend, float ox,
+                   float oy) {
   std::vector<float4> ramp = given;
   std::vector<float> at = givenAt;
   ramp_blend(ramp, at, blend);
   tvg::Fill* g = nullptr;
-  const float cx = 0.5f * w, cy = 0.5f * h, k = std::max(scale, 0.01f);
+  const float cx = ox + 0.5f * w, cy = oy + 0.5f * h,
+              k = std::max(scale, 0.01f);
   // From the center out to the corners.
   if (radial) {
     tvg::RadialGradient* r = tvg::RadialGradient::gen();
@@ -175,10 +177,10 @@ tvg::Fill* ramp_of(const std::vector<float4>& given, float w, float h,
 void stroke_paint(tvg::Shape* shape, float3 rgb,
                   const std::vector<float4>& ramp,
                   const std::vector<float>& rampAt, float w, float h,
-                  const Canvas2DFx& fx) {
+                  const Canvas2DFx& fx, float ox, float oy) {
   if (ramp.size() > 1)
     shape->strokeFill(ramp_of(ramp, w, h, fx.radial, fx.rampAngle, fx.rampScale,
-                              fx.spread, rampAt, fx.rampBlend));
+                              fx.spread, rampAt, fx.rampBlend, ox, oy));
   else
     shape->strokeFill(byte_of(rgb.x), byte_of(rgb.y), byte_of(rgb.z), 255);
 }

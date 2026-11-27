@@ -111,7 +111,9 @@ Canvas2D* place_canvas(
         d->maxStrokeOut > 0.f
             ? d->maxStrokeOut * (d->hasMiterStroke ? 4.f : 1.f) + 2.f
             : 0.f;
-    if (!d->plain.empty() && (hasPathOps || strokeReach > 0.f)) {
+    // Always measure custom paths too (not just pathOps/strokes) so shapes
+    // extending outside the default 1x1 box expand their sheet instead of clipping.
+    if (!d->plain.empty()) {
       const float plainHigh = d->plainHigh, side = d->plainSide;
       tvg::Shape* probe = tvg::Shape::gen();
       float px = 0.f, py = 0.f, pw = 0.f, ph = 0.f;

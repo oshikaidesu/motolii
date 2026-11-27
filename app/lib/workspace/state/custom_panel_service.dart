@@ -1004,6 +1004,12 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
           'set(layer:$groupId, parent=$parentId)',
         );
       }
+      // Create and parent inline children while the new group is still at
+      // identity (0, 0, scale 1) so C++ doc_parent does not inverse-transform
+      // child local coordinates against the group's offset/animated transform.
+      for (final child in o.children) {
+        await createLayerOrGroup(child, parentId: groupId);
+      }
       applyInlineProps(groupId, o, includeRaise: false, newlyCreated: true);
       for (final existingId in o.layers) {
         if (existingId <= 0) continue;
@@ -1016,9 +1022,6 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
           ),
           'set(layer:$existingId, parent=$groupId)',
         );
-      }
-      for (final child in o.children) {
-        await createLayerOrGroup(child, parentId: groupId);
       }
       // doc_raise moves the whole group + descendants together, so call it once
       // after children are attached.

@@ -7,6 +7,8 @@ import 'package:motolii/widgets/custom_ui/panel_node.dart'
 import 'package:path_parsing/path_parsing.dart'
     show PathProxy, writeSvgPathDataToPath;
 
+part 'svg_to_motolii_defs.dart';
+
 /// Result of compiling one SVG document into native Motolii ops.
 typedef SvgImportResult = ({
   List<PanelOp> ops,
@@ -48,8 +50,8 @@ SvgImportResult compileSvgToPanelOps(
   final cx = vb.x + vb.w * 0.5;
   final cy = vb.y + vb.h * 0.5;
 
-  final cssRules = _parseCssStyleBlocks(root);
-  final baseStyle = _SvgStyle.initial().mergeNode(root, cssRules);
+  final defs = _buildSvgDefs(root);
+  final baseStyle = _SvgStyle.initial().mergeNode(root, defs.cssRules);
 
   final topGroups = <PanelOp>[];
   final looseChildren = <PanelOp>[];
@@ -59,9 +61,9 @@ SvgImportResult compileSvgToPanelOps(
     if (child.tag == 'g') {
       final grp = _compileGroup(
         child,
+        defs: defs,
         parentStyle: baseStyle,
         parentMat: _Mat2D.identity,
-        cssRules: cssRules,
         cx: cx,
         cy: cy,
         fitScale: fitScale,
@@ -77,11 +79,11 @@ SvgImportResult compileSvgToPanelOps(
       );
       if (grp != null) topGroups.add(grp);
     } else {
-      final built = _compileLeaf(
+      final built = _compileNode(
         child,
+        defs: defs,
         parentStyle: baseStyle,
         parentMat: _Mat2D.identity,
-        cssRules: cssRules,
         cx: cx,
         cy: cy,
         fitScale: fitScale,
@@ -116,7 +118,7 @@ SvgImportResult compileSvgToPanelOps(
     return (
       ops: const [],
       errors: const [
-        'import_svg: no supported SVG shapes (<path>, <rect>, <circle>, <ellipse>, <line>, <polyline>, <polygon>), <text>, or <image> elements found',
+        'import_svg: no supported SVG shapes (<path>, <rect>, <circle>, <ellipse>, <line>, <polyline>, <polygon>), <use>, <text>, or <image> elements found',
       ],
       warnings: warnings,
     );
@@ -135,13 +137,18 @@ const _skipTags = {
   'lineargradient',
   'radialgradient',
   'filter',
+  'symbol',
+  'animate',
+  'animatetransform',
+  'animatemotion',
+  'set',
 };
 
 PanelOp? _compileGroup(
   _XmlNode node, {
+  required _SvgDefs defs,
   required _SvgStyle parentStyle,
   required _Mat2D parentMat,
-  required Map<String, Map<String, String>> cssRules,
   required double cx,
   required double cy,
   required double fitScale,
@@ -154,9 +161,10 @@ PanelOp? _compileGroup(
   double? raiseBy,
   String? baseDir,
   SvgImageSize? Function(String path)? probeImageSize,
+  int useDepth = 0,
 }) {
-  if (_isHidden(node, parentStyle, cssRules)) return null;
-  final style = parentStyle.mergeNode(node, cssRules);
+  if (_isHidden(node, parentStyle, defs.cssRules)) return null;
+  final style = parentStyle.mergeNode(node, defs.cssRules);
   final mat = parentMat.multiply(_parseTransform(node.attrs['transform']));
   final children = <PanelOp>[];
 
@@ -165,9 +173,9 @@ PanelOp? _compileGroup(
     if (c.tag == 'g') {
       final sub = _compileGroup(
         c,
+        defs: defs,
         parentStyle: style,
         parentMat: mat,
-        cssRules: cssRules,
         cx: cx,
         cy: cy,
         fitScale: fitScale,
@@ -176,23 +184,24 @@ PanelOp? _compileGroup(
         isTopLevel: false,
         baseDir: baseDir,
         probeImageSize: probeImageSize,
+        useDepth: useDepth,
       );
       if (sub != null) {
-        // Flatten nested transform-only <g> without explicit id into parent group
-        // to keep Motolii's timeline clean and readable.
+        // Flatten nested transform-only <g> without explicit id, stacking, or animation.
         if ((c.attrs['id']?.trim().isEmpty ?? true) &&
-            (c.attrs['data-place']?.trim().isEmpty ?? true)) {
+            (c.attrs['data-place']?.trim().isEmpty ?? true) &&
+            sub.keys.isEmpty) {
           children.addAll(sub.children);
         } else {
           children.add(sub);
         }
       }
     } else {
-      final leaf = _compileLeaf(
+      final leaf = _compileNode(
         c,
+        defs: defs,
         parentStyle: style,
         parentMat: mat,
-        cssRules: cssRules,
         cx: cx,
         cy: cy,
         fitScale: fitScale,
@@ -200,6 +209,7 @@ PanelOp? _compileGroup(
         warnings: warnings,
         baseDir: baseDir,
         probeImageSize: probeImageSize,
+        useDepth: useDepth,
       );
       if (leaf != null) children.add(leaf);
     }
@@ -215,7 +225,19 @@ PanelOp? _compileGroup(
   final place = explicitPlace.isNotEmpty
       ? explicitPlace
       : (isTopLevel ? fallbackPlace : '');
-  final keys = _parseDataKeys(node, baseOpacity: 1.0, fitScale: fitScale);
+  final keys = _compileNodeAnimations(
+    node,
+    defs: defs,
+    style: style,
+    baseOpacity: style.opacity.clamp(0.0, 1.0),
+    baseX: 0.0,
+    baseY: 0.0,
+    baseRotDeg: 0.0,
+    baseScaleX: 1.0,
+    baseScaleY: 1.0,
+    fitScale: fitScale,
+    matScale: mat.scaleAvg,
+  );
 
   return PanelOp(
     op: 'group',
@@ -231,11 +253,215 @@ PanelOp? _compileGroup(
   );
 }
 
-PanelOp? _compileLeaf(
+PanelOp? _compileNode(
   _XmlNode node, {
+  required _SvgDefs defs,
   required _SvgStyle parentStyle,
   required _Mat2D parentMat,
-  required Map<String, Map<String, String>> cssRules,
+  required double cx,
+  required double cy,
+  required double fitScale,
+  required double strokeScale,
+  required List<String> warnings,
+  String? baseDir,
+  SvgImageSize? Function(String path)? probeImageSize,
+  int useDepth = 0,
+}) {
+  if (node.tag == 'use') {
+    return _compileUse(
+      node,
+      defs: defs,
+      parentStyle: parentStyle,
+      parentMat: parentMat,
+      cx: cx,
+      cy: cy,
+      fitScale: fitScale,
+      strokeScale: strokeScale,
+      warnings: warnings,
+      baseDir: baseDir,
+      probeImageSize: probeImageSize,
+      useDepth: useDepth,
+    );
+  }
+  return _compileLeaf(
+    node,
+    defs: defs,
+    parentStyle: parentStyle,
+    parentMat: parentMat,
+    cx: cx,
+    cy: cy,
+    fitScale: fitScale,
+    strokeScale: strokeScale,
+    warnings: warnings,
+    baseDir: baseDir,
+    probeImageSize: probeImageSize,
+  );
+}
+
+PanelOp? _compileUse(
+  _XmlNode useNode, {
+  required _SvgDefs defs,
+  required _SvgStyle parentStyle,
+  required _Mat2D parentMat,
+  required double cx,
+  required double cy,
+  required double fitScale,
+  required double strokeScale,
+  required List<String> warnings,
+  String? baseDir,
+  SvgImageSize? Function(String path)? probeImageSize,
+  required int useDepth,
+}) {
+  if (useDepth >= 8 || _isHidden(useNode, parentStyle, defs.cssRules)) {
+    return null;
+  }
+  final refId = _refIdOf(useNode);
+  final target = defs.nodesById[refId];
+  if (target == null) {
+    if (refId.isNotEmpty) {
+      warnings.add('import_svg: unresolved <use href="#$refId">');
+    }
+    return null;
+  }
+
+  final style = parentStyle.mergeNode(useNode, defs.cssRules);
+  final ux = _numAttr(useNode, 'x') ?? 0.0;
+  final uy = _numAttr(useNode, 'y') ?? 0.0;
+  var mat = parentMat.multiply(_parseTransform(useNode.attrs['transform']));
+  if (ux != 0.0 || uy != 0.0) {
+    mat = mat.multiply(_Mat2D(1, 0, 0, 1, ux, uy));
+  }
+
+  // Fit <symbol viewBox> into <use width height> when specified.
+  double? symCenterX;
+  double? symCenterY;
+  final uw = _numAttr(useNode, 'width');
+  final uh = _numAttr(useNode, 'height');
+  if (target.tag == 'symbol') {
+    final vbAttr = target.attrs['viewbox'] ?? target.attrs['viewBox'];
+    if (vbAttr != null && vbAttr.trim().isNotEmpty) {
+      final nums = _parseNumList(vbAttr);
+      if (nums.length >= 4 && nums[2] > 0 && nums[3] > 0) {
+        final sx = uw != null && uw > 0 ? uw / nums[2] : 1.0;
+        final sy = uh != null && uh > 0 ? uh / nums[3] : sx;
+        final s = math.min(sx, sy);
+        mat = mat
+            .multiply(_Mat2D(s, 0, 0, s, 0, 0))
+            .multiply(_Mat2D(1, 0, 0, 1, -nums[0], -nums[1]));
+        final c = mat.apply(nums[0] + nums[2] * 0.5, nums[1] + nums[3] * 0.5);
+        symCenterX = c.$1;
+        symCenterY = c.$2;
+      }
+    }
+  }
+  if (symCenterX == null && uw != null && uh != null && uw > 0 && uh > 0) {
+    final c = mat.apply(uw * 0.5, uh * 0.5);
+    symCenterX = c.$1;
+    symCenterY = c.$2;
+  }
+
+  var useCx = cx;
+  var useCy = cy;
+  var groupOffsetX = 0.0;
+  var groupOffsetY = 0.0;
+  if ((target.tag == 'g' || target.tag == 'symbol') &&
+      _nodeHasTransformAnimation(useNode, defs) &&
+      symCenterX != null &&
+      symCenterY != null) {
+    useCx = symCenterX;
+    useCy = symCenterY;
+    groupOffsetX = (useCx - cx) * fitScale;
+    groupOffsetY = (cy - useCy) * fitScale;
+  }
+
+  PanelOp? built;
+  if (target.tag == 'g' || target.tag == 'symbol') {
+    built = _compileGroup(
+      target,
+      defs: defs,
+      parentStyle: style,
+      parentMat: mat,
+      cx: useCx,
+      cy: useCy,
+      fitScale: fitScale,
+      strokeScale: strokeScale,
+      warnings: warnings,
+      isTopLevel: false,
+      baseDir: baseDir,
+      probeImageSize: probeImageSize,
+      useDepth: useDepth + 1,
+    );
+  } else {
+    built = _compileNode(
+      target,
+      defs: defs,
+      parentStyle: style,
+      parentMat: mat,
+      cx: cx,
+      cy: cy,
+      fitScale: fitScale,
+      strokeScale: strokeScale,
+      warnings: warnings,
+      baseDir: baseDir,
+      probeImageSize: probeImageSize,
+      useDepth: useDepth + 1,
+    );
+  }
+  if (built == null) return null;
+
+  final nextSetMap = <String, double>{...built.setMap};
+  if (groupOffsetX.abs() > 1e-4) {
+    nextSetMap['x'] = _r3((nextSetMap['x'] ?? 0.0) + groupOffsetX);
+  }
+  if (groupOffsetY.abs() > 1e-4) {
+    nextSetMap['y'] = _r3((nextSetMap['y'] ?? 0.0) + groupOffsetY);
+  }
+
+  final useKeys = _compileNodeAnimations(
+    useNode,
+    defs: defs,
+    style: style,
+    baseOpacity: style.opacity.clamp(0.0, 1.0),
+    baseX: nextSetMap['x'] ?? 0.0,
+    baseY: nextSetMap['y'] ?? 0.0,
+    baseRotDeg: nextSetMap['rotate'] ?? 0.0,
+    baseScaleX: nextSetMap['scale_x'] ?? 1.0,
+    baseScaleY: nextSetMap['scale_y'] ?? 1.0,
+    fitScale: fitScale,
+    matScale: mat.scaleAvg,
+  );
+  final useId = useNode.attrs['id']?.trim() ?? '';
+  final usePlace =
+      (useNode.attrs['data-place'] ?? useNode.attrs['data-stack'] ?? '')
+          .trim()
+          .toLowerCase();
+  if (useKeys.isEmpty &&
+      useId.isEmpty &&
+      usePlace.isEmpty &&
+      groupOffsetX.abs() <= 1e-4 &&
+      groupOffsetY.abs() <= 1e-4) {
+    return built;
+  }
+
+  final nextName = useId.isNotEmpty ? useId : built.name;
+  return PanelOp(
+    op: built.op,
+    kind: built.kind,
+    file: built.file,
+    name: nextName,
+    setMap: nextSetMap,
+    sayMap: {...built.sayMap, 'name': nextName},
+    keys: [...built.keys, ...useKeys],
+    place: usePlace.isNotEmpty ? usePlace : built.place,
+    children: built.children,
+  );
+}
+
+PanelOp? _compileLeaf(
+  _XmlNode node, {
+  required _SvgDefs defs,
+  required _SvgStyle parentStyle,
+  required _Mat2D parentMat,
   required double cx,
   required double cy,
   required double fitScale,
@@ -244,16 +470,16 @@ PanelOp? _compileLeaf(
   String? baseDir,
   SvgImageSize? Function(String path)? probeImageSize,
 }) {
-  if (_isHidden(node, parentStyle, cssRules)) return null;
-  final style = parentStyle.mergeNode(node, cssRules);
+  if (_isHidden(node, parentStyle, defs.cssRules)) return null;
+  final style = parentStyle.mergeNode(node, defs.cssRules);
   final mat = parentMat.multiply(_parseTransform(node.attrs['transform']));
 
   if (node.tag == 'text') {
     return _compileText(
       node,
+      defs: defs,
       style: style,
       mat: mat,
-      cssRules: cssRules,
       cx: cx,
       cy: cy,
       fitScale: fitScale,
@@ -262,6 +488,7 @@ PanelOp? _compileLeaf(
   if (node.tag == 'image') {
     return _compileImage(
       node,
+      defs: defs,
       style: style,
       mat: mat,
       cx: cx,
@@ -294,21 +521,54 @@ PanelOp? _compileLeaf(
   }
   if (rawPath == null || rawPath.isEmpty) return null;
 
+  // When a shape animates transform (rotate/scale/translate), center its path
+  // around its own pivot so rotations & scales happen in-place, not around (0,0).
+  var pathCx = cx;
+  var pathCy = cy;
+  var baseX = 0.0;
+  var baseY = 0.0;
+  if (_nodeHasTransformAnimation(node, defs)) {
+    final piv = _shapePivotSvg(rawPath, node, mat, defs.cssRules);
+    if (piv != null) {
+      pathCx = piv.$1;
+      pathCy = piv.$2;
+      baseX = (pathCx - cx) * fitScale;
+      baseY = (cy - pathCy) * fitScale;
+    }
+  }
+
   final transformed = _transformSvgPath(
     rawPath,
     mat: mat,
-    cx: cx,
-    cy: cy,
+    cx: pathCx,
+    cy: pathCy,
     fitScale: fitScale,
   );
   if (transformed.isEmpty) return null;
 
   final fillRaw = node.tag == 'line' ? 'none' : style.fill;
   final strokeRaw = style.stroke;
+
+  final fillGradId = _extractUrlRefId(fillRaw);
+  final fillGrad = fillGradId != null ? defs.gradients[fillGradId] : null;
+  final strokeGradId = _extractUrlRefId(strokeRaw);
+  final strokeGrad = strokeGradId != null ? defs.gradients[strokeGradId] : null;
+
+  final resolvedFill = fillGrad != null
+      ? fillGrad.rampString
+      : (fillGradId != null ? 'none' : fillRaw);
+  final resolvedStroke = strokeGrad != null
+      ? strokeGrad.rampString
+      : (strokeGradId != null ? '' : strokeRaw);
+
   final hasStroke =
-      strokeRaw.isNotEmpty && strokeRaw != 'none' && strokeRaw != 'transparent';
+      resolvedStroke.isNotEmpty &&
+      resolvedStroke != 'none' &&
+      resolvedStroke != 'transparent';
   final hasFill =
-      fillRaw.isNotEmpty && fillRaw != 'none' && fillRaw != 'transparent';
+      resolvedFill.isNotEmpty &&
+      resolvedFill != 'none' &&
+      resolvedFill != 'transparent';
   if (!hasFill && !hasStroke) return null;
 
   final name = _layerName(node, node.tag);
@@ -316,22 +576,33 @@ PanelOp? _compileLeaf(
     'name': name,
     'space': '2d',
     'path': transformed,
-    'fill': hasFill ? fillRaw : 'none',
-    if (hasStroke) 'stroke': strokeRaw,
+    'fill': hasFill ? resolvedFill : 'none',
+    if (hasStroke) 'stroke': resolvedStroke,
   };
-  final setMap = <String, double>{};
-  if (hasStroke) {
-    final sw = (style.strokeWidth * mat.scaleAvg * strokeScale).clamp(
-      0.25,
-      120.0,
-    );
-    setMap['stroke_width'] = _r3(sw);
-    if (style.strokeDash > 0) {
-      setMap['dash'] = _r3(style.strokeDash * mat.scaleAvg * strokeScale);
-      if (style.strokeGap > 0) {
-        setMap['dash_gap'] = _r3(style.strokeGap * mat.scaleAvg * strokeScale);
-      }
+  final setMap = <String, double>{
+    if (baseX.abs() > 1e-4) 'x': _r3(baseX),
+    if (baseY.abs() > 1e-4) 'y': _r3(baseY),
+  };
+  final activeGrad = fillGrad ?? strokeGrad;
+  if (activeGrad != null) {
+    sayMap['gradient'] = activeGrad.isRadial ? 'radial' : 'linear';
+    if (!activeGrad.isRadial) {
+      setMap['gradient_angle'] = _r3(activeGrad.angleDeg + mat.rotationDeg);
     }
+    if (activeGrad.spread != 'pad') {
+      sayMap['gradient_spread'] = activeGrad.spread;
+    }
+  }
+  final mergedAttrs = _mergedCssDecls(node, defs.cssRules);
+  final rawCap = (mergedAttrs['stroke-linecap'] ?? '').trim().toLowerCase();
+  if (hasStroke &&
+      (rawCap == 'butt' || rawCap == 'round' || rawCap == 'square')) {
+    sayMap['cap'] = rawCap;
+  }
+  final rawJoin = (mergedAttrs['stroke-linejoin'] ?? '').trim().toLowerCase();
+  if (hasStroke &&
+      (rawJoin == 'miter' || rawJoin == 'round' || rawJoin == 'bevel')) {
+    sayMap['join'] = rawJoin;
   }
   final effectiveOpacity =
       (style.opacity * (hasFill ? style.fillOpacity : style.strokeOpacity))
@@ -344,11 +615,39 @@ PanelOp? _compileLeaf(
     sayMap['blend'] = blend;
   }
 
-  final keys = _parseDataKeys(
+  final keys = _compileNodeAnimations(
     node,
+    defs: defs,
+    style: style,
     baseOpacity: effectiveOpacity,
+    baseX: baseX,
+    baseY: baseY,
+    baseRotDeg: 0.0,
+    baseScaleX: 1.0,
+    baseScaleY: 1.0,
     fitScale: fitScale,
+    matScale: mat.scaleAvg,
   );
+  // Skip static dash when stroke-dashoffset was compiled into native `trim`
+  // draw-on animation; otherwise clamp to Motolii's valid [0..1000] range.
+  final hasTrimAnim = keys.any((k) => k.name == 'trim');
+  if (hasStroke) {
+    final sw = (style.strokeWidth * mat.scaleAvg * strokeScale).clamp(
+      0.25,
+      120.0,
+    );
+    setMap['stroke_width'] = _r3(sw);
+    if (!hasTrimAnim && style.strokeDash > 0) {
+      setMap['dash'] = _r3(
+        (style.strokeDash * mat.scaleAvg * strokeScale).clamp(0.0, 1000.0),
+      );
+      if (style.strokeGap > 0) {
+        setMap['dash_gap'] = _r3(
+          (style.strokeGap * mat.scaleAvg * strokeScale).clamp(0.0, 1000.0),
+        );
+      }
+    }
+  }
   final place = (node.attrs['data-place'] ?? node.attrs['data-stack'] ?? '')
       .trim()
       .toLowerCase();
@@ -367,6 +666,7 @@ PanelOp? _compileLeaf(
 
 PanelOp? _compileImage(
   _XmlNode node, {
+  required _SvgDefs defs,
   required _SvgStyle style,
   required _Mat2D mat,
   required double cx,
@@ -498,12 +798,18 @@ PanelOp? _compileImage(
     sayMap['blend'] = blend;
   }
 
-  final keys = _parseDataKeys(
+  final keys = _compileNodeAnimations(
     node,
+    defs: defs,
+    style: style,
     baseOpacity: effectiveOpacity,
     baseX: mx,
     baseY: my,
+    baseRotDeg: rot.abs() > 0.05 ? -rot : 0.0,
+    baseScaleX: scaleX,
+    baseScaleY: scaleY,
     fitScale: fitScale,
+    matScale: mat.scaleAvg,
   );
   final place = (node.attrs['data-place'] ?? node.attrs['data-stack'] ?? '')
       .trim()
@@ -652,9 +958,9 @@ int _be32(List<int> b, int o) =>
 
 PanelOp? _compileText(
   _XmlNode node, {
+  required _SvgDefs defs,
   required _SvgStyle style,
   required _Mat2D mat,
-  required Map<String, Map<String, String>> cssRules,
   required double cx,
   required double cy,
   required double fitScale,
@@ -699,6 +1005,7 @@ PanelOp? _compileText(
         : style.lineHeight;
     return _buildTextOp(
       node,
+      defs: defs,
       text: lines.join('\n'),
       svgX: firstX,
       svgY: avgY,
@@ -716,6 +1023,7 @@ PanelOp? _compileText(
   if (rawText.isEmpty) return null;
   return _buildTextOp(
     node,
+    defs: defs,
     text: rawText,
     svgX: baseX,
     svgY: baseY,
@@ -731,6 +1039,7 @@ PanelOp? _compileText(
 
 PanelOp _buildTextOp(
   _XmlNode node, {
+  required _SvgDefs defs,
   required String text,
   required double svgX,
   required double svgY,
@@ -794,7 +1103,11 @@ PanelOp _buildTextOp(
   );
 
   final name = _layerName(node, 'Text');
-  final fill = (style.fill.isEmpty || style.fill == 'none')
+  final fillGradId = _extractUrlRefId(style.fill);
+  final fillGrad = fillGradId != null ? defs.gradients[fillGradId] : null;
+  final fill = fillGrad != null
+      ? fillGrad.rampString
+      : (style.fill.isEmpty || style.fill == 'none' || fillGradId != null)
       ? '111111'
       : style.fill;
   final sayMap = <String, String>{
@@ -811,6 +1124,15 @@ PanelOp _buildTextOp(
     'size': _r3(fontSizeStage),
     'anchor_x': isVertical ? 0.0 : anchorX,
   };
+  if (fillGrad != null) {
+    sayMap['gradient'] = fillGrad.isRadial ? 'radial' : 'linear';
+    if (!fillGrad.isRadial) {
+      setMap['gradient_angle'] = _r3(fillGrad.angleDeg + mat.rotationDeg);
+    }
+    if (fillGrad.spread != 'pad') {
+      sayMap['gradient_spread'] = fillGrad.spread;
+    }
+  }
   if (style.letterSpacingEm != 0.0) {
     setMap['letter_spacing'] = _r3(style.letterSpacingEm * 1000.0);
   }
@@ -830,12 +1152,18 @@ PanelOp _buildTextOp(
     sayMap['blend'] = blend;
   }
 
-  final keys = _parseDataKeys(
+  final keys = _compileNodeAnimations(
     node,
+    defs: defs,
+    style: style,
     baseOpacity: effectiveOpacity,
     baseX: mx,
     baseY: my,
+    baseRotDeg: rot.abs() > 0.05 ? -rot : 0.0,
+    baseScaleX: 1.0,
+    baseScaleY: 1.0,
     fitScale: fitScale,
+    matScale: mat.scaleAvg,
   );
   final place = (node.attrs['data-place'] ?? node.attrs['data-stack'] ?? '')
       .trim()
@@ -1344,20 +1672,7 @@ class _SvgStyle {
     _XmlNode node,
     Map<String, Map<String, String>> cssRules,
   ) {
-    final merged = <String, String>{};
-    // 1. Tag CSS rule, 2. .class CSS rules, 3. Presentation attrs, 4. Inline style=""
-    if (cssRules.containsKey(node.tag)) merged.addAll(cssRules[node.tag]!);
-    final clsAttr = node.attrs['class']?.trim() ?? '';
-    if (clsAttr.isNotEmpty) {
-      for (final c in clsAttr.split(RegExp(r'\s+'))) {
-        final hit = cssRules['.$c'];
-        if (hit != null) merged.addAll(hit);
-      }
-    }
-    for (final e in node.attrs.entries) {
-      if (e.key != 'style' && e.key != 'class') merged[e.key] = e.value;
-    }
-    merged.addAll(_parseInlineStyle(node.attrs['style']));
+    final merged = _mergedCssDecls(node, cssRules);
 
     final nextFontSize =
         _parseSvgLength(merged['font-size'], fontSize) ?? fontSize;
@@ -1436,7 +1751,10 @@ class _SvgStyle {
 String _cleanColor(String raw) {
   final t = raw.trim().toLowerCase();
   if (t.isEmpty || t == 'none' || t == 'transparent') return 'none';
-  if (t.startsWith('url(')) return 'none';
+  if (t.startsWith('url(')) return raw.trim();
+  if (t == 'currentcolor') return '#111111';
+  final hex = _toSixHex(raw);
+  if (hex != null) return '#$hex';
   return raw.trim();
 }
 
@@ -1451,28 +1769,6 @@ Map<String, String> _parseInlineStyle(String? style) {
     if (k.isNotEmpty && v.isNotEmpty) out[k] = v;
   }
   return out;
-}
-
-Map<String, Map<String, String>> _parseCssStyleBlocks(_XmlNode root) {
-  final rules = <String, Map<String, String>>{};
-  void walk(_XmlNode n) {
-    if (n.tag == 'style') {
-      final css = n.allText().replaceAll(RegExp(r'/\*[\s\S]*?\*/'), '');
-      for (final m in RegExp(r'([^{}]+)\{([^{}]+)\}').allMatches(css)) {
-        final decls = _parseInlineStyle(m.group(2));
-        for (final sel in m.group(1)!.split(',')) {
-          final key = sel.trim();
-          if (key.isNotEmpty) rules[key] = {...?rules[key], ...decls};
-        }
-      }
-    }
-    for (final c in n.children) {
-      walk(c);
-    }
-  }
-
-  walk(root);
-  return rules;
 }
 
 ({double x, double y, double w, double h}) _parseViewBox(_XmlNode svg) {
