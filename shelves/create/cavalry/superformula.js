@@ -7,12 +7,14 @@
 // say copy_fill 6437ff ff24e0 ffffff
 // --track@n0:Scale,0,600,200,1.2
 // --track@n1:m,0,18,6,0.036
+// --track@n4:n1,0,3,1,0.006
+// --group:Advanced
 // --track@n2:a,0,3,1,0.006
 // --track@n3:b,0,3,1,0.006
-// --track@n4:n1,0,3,1,0.006
 // --track@n5:n2,0,3,1,0.006
 // --track@n6:n3,0,3,1,0.006
 // --track@n7:Point Count,1,1000,500,1
+// --group
 
 /*
   Superformula Distribution (Gielis)

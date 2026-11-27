@@ -1,6 +1,6 @@
 // Rings: rings within rings breathing one after another
 // make shape circle
-// say fill 000000
+// say fill none
 // say stroke ffd166
 // set stroke_width 5
 // set size 2.2

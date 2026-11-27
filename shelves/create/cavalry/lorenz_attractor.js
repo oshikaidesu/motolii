@@ -8,15 +8,17 @@
 // key js_n7 0 0
 // key js_n7 8 360
 // --track@n0:Scale,0,30,10,0.06
+// --track@n4:Rho,0,84,28,0.168
+// --track@n3:Sigma,0,30,10,0.06
+// --group:Advanced
 // --track@n1:Iterations,0,6000,2000,12.0
 // --track@n2:Step Size dt,0,1,0.005,0.002
-// --track@n3:Sigma,0,30,10,0.06
-// --track@n4:Rho,0,84,28,0.168
 // --track@n5:Beta,0,8.001,2.667,0.016
 // --track@n6:Rotation X,-360,360,0,1
 // --track@n7:Rotation Y,-360,360,0,1
 // --track@n8:Rotation Z,-360,360,0,1
 // --track@n9:Perspective,0,3000,800,6.0
+// --group
 
 /*
   Lorenz Attractor Distribution

@@ -349,7 +349,7 @@ Widget _makeArt(CreateTile m, ShelfContext c, bool sel) {
         valueListenable: MaterialTiles.drawn,
         builder: (_, _, _) => switch (MaterialTiles.of(w)) {
           '' => mark(),
-          final p => TileMoving(p, playing: false),
+          final p => TileMoving(p, playing: true),
         },
       ),
     );

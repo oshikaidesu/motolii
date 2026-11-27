@@ -9,10 +9,12 @@
 // key js_n3 8 360
 // --track@n0:Scale,0,300,100,0.6
 // --track@n1:Point Count,1,1000,500,1
+// --group:Advanced
 // --track@n2:Rotation X,-360,360,0,1
 // --track@n3:Rotation Y,-360,360,0,1
 // --track@n4:Rotation Z,-360,360,0,1
 // --track@n5:Perspective,0,3000,800,6.0
+// --group
 
 /*
   Trefoil Knot Distribution

@@ -10,11 +10,13 @@
 // --track@n0:Scale / Radius,0,900,300,1.8
 // --track@n1:Solid Type,0,12,4,0.024
 // --track@n2:Subdivisions,0,1,0,0.002
+// --group:Advanced
 // --track@n3:Rotation X,-360,360,0,1
 // --track@n4:Rotation Y,-360,360,0,1
 // --track@n5:Rotation Z,-360,360,0,1
 // --track@n6:Perspective,0,3000,800,6.0
 // --check@n7:Cull Backfaces,0
+// --group
 
 /*
   Platonic Solids Distribution

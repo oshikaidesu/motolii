@@ -11,15 +11,17 @@
 // key js_n8 8 360
 // --track@n0:Grid Width,0,1800,600,3.6
 // --track@n1:Grid Height,0,1800,600,3.6
+// --track@n4:Wave Amplitude,0,300,100,0.6
+// --track@n6:Phase,0,360,0,1
+// --group:Advanced
 // --track@n2:Columns,0,60,20,1
 // --track@n3:Rows,0,60,20,1
-// --track@n4:Wave Amplitude,0,300,100,0.6
 // --track@n5:Wave Frequency,0,1,0.02,0.002
-// --track@n6:Phase,0,360,0,1
 // --track@n7:Rotation X,-360,360,0,1
 // --track@n8:Rotation Y,-360,360,0,1
 // --track@n9:Rotation Z,-360,360,0,1
 // --track@n10:Perspective,0,3000,800,6.0
+// --group
 
 /*
   Wave Grid Distribution

@@ -10,11 +10,13 @@
 // --track@n0:Radius,0,450,150,0.9
 // --track@n1:Height,0,1500,500,3.0
 // --track@n2:Turns,0,15,5,1
+// --group:Advanced
 // --track@n3:Point Count,1,1000,200,1
 // --track@n4:Rotation X,-360,360,0,1
 // --track@n5:Rotation Y,-360,360,0,1
 // --track@n6:Rotation Z,-360,360,0,1
 // --track@n7:Perspective,0,3000,800,6.0
+// --group
 
 /*
   Helix Distribution

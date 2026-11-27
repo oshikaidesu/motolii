@@ -10,11 +10,13 @@
 // --track@n0:Major Radius R,0,750,250,1.5
 // --track@n1:Minor Radius r,0,240,80,0.48
 // --track@n2:Point Count,1,1000,200,1
+// --group:Advanced
 // --track@n3:Rotation X,-360,360,0,1
 // --track@n4:Rotation Y,-360,360,0,1
 // --track@n5:Rotation Z,-360,360,0,1
 // --track@n6:Perspective,0,3000,800,6.0
 // --check@n7:Cull Backfaces,0
+// --group
 
 /*
   Torus Distribution

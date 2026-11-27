@@ -8,8 +8,10 @@
 // --track@n0:Fixed Radius R,0,600,200,1.2
 // --track@n1:Rolling Radius r,0,240,80,0.48
 // --track@n2:Pen Distance d,0,240,80,0.48
+// --group:Advanced
 // --track@n3:Revolutions,0,30,10,1
 // --track@n4:Point Count,1,1000,1000,1
+// --group
 
 /*
   Epitrochoid Distribution

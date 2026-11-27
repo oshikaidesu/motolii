@@ -20,11 +20,13 @@
 // say copy_fill_way cycle
 // set js_which 2
 // --track@cells:Cells,1,64,22,1
-// --track@wide:Width,0.5,12,5.4,0.01
 // --track@fill:Fill,0.1,1.2,0.86,0.01
-// --track@seed:Seed,0,999,3,1
 // --track@every:Afresh,0,8,1,0.01
+// --group:Advanced
+// --track@wide:Width,0.5,12,5.4,0.01
+// --track@seed:Seed,0,999,3,1
 // --track@which:Which,0,2,0,1
+// --group
 
 // The cutting (the same for all three of its things, from the seed): the picture a rectangle; again and again the
 // largest cell cut across its longer side somewhere between a third and two thirds; then each cell a shape by a coin

@@ -6,11 +6,13 @@
 // say copy_fill ffd166 ff3366 3a86ff
 // --track@rows:Rows,1,40,10,1
 // --track@waves:Waves,0,20,1,0.5
-// --track@more:More a row,0,10,1,0.5
 // --track@high:Height,0,2,0.1,0.01
+// --track@speed:Speed,-4,4,0.5,0.01
+// --group:Advanced
+// --track@more:More a row,0,10,1,0.5
 // --track@wide:Width,0.5,12,5.4,0.01
 // --track@gap:Gap,0,2,0.26,0.01
-// --track@speed:Speed,-4,4,0.5,0.01
+// --group
 
 // Each row the same length (Width) made of short pieces of line, each piece where the row's wave is at it and turned
 // along it, so the pieces join into one curve; the first row waves Waves times across, each one after More times more.

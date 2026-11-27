@@ -5,12 +5,14 @@
 // the distance is from where each copy lies so far, in the layer's own units.
 // --track@field_x:At X,-3,3,0,0.01
 // --track@field_y:At Y,-2,2,0,0.01
-// --track@field_z:At Z,-2,2,0,0.01
 // --track@field_radius:Size,0,4,0,0.01
 // --track@field_band:Ring,0,2,0,0.01
 // --track@field_size:Grow,-1,5,0,0.01
-// --track@field_rotate:Turn,-180,180,0,1
 // --track@field_push:Push,-2,2,0,0.01
+// --group:Advanced
+// --track@field_z:At Z,-2,2,0,0.01
+// --track@field_rotate:Turn,-180,180,0,1
+// --group
 function each(i, n, t, k, at) {
   if (k.field_radius <= 0) return {};
   const dx = at.x - k.field_x, dy = at.y - k.field_y, dz = at.z - k.field_z, r = Math.hypot(dx, dy, dz);

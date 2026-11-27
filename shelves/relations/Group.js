@@ -5,12 +5,14 @@
 // --track@x:X,-2,2,0,0.01
 // --track@y:Y,-2,2,0,0.01
 // --track@spread:Spread,0,3,1,0.01
+// --track@lag:Lag,0,1,0,0.01
+// --group:Advanced
 // --track@scatter:Scatter,0,2,0,0.01
 // --track@rotate:Rotate,-360,360,0,1
 // --track@rotate_y:Y Rotation,-360,360,0,1
 // --track@size:Size,0,3,1,0.01
 // --track@opacity:Opacity,0,1,1,0.01
-// --track@lag:Lag,0,1,0,0.01
+// --group
 function relate(things, t, k) {
   // The middle of where they joined, or of where they are if that is not known.
   const middle = axis => {

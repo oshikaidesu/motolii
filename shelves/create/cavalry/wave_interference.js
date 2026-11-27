@@ -6,12 +6,14 @@
 // set copies 1000
 // say copy_fill ff3366 ffd166 3a86ff
 // --track@n0:Grid Size,0,1800,600,3.6
+// --track@n6:Wavelength,0,180,60,0.36
 // --track@n1:Resolution,0,90,30,0.18
+// --group:Advanced
 // --track@n2:Source 1 X,-300,300,-100,0.6
 // --track@n3:Source 1 Y,0,1,0,0.002
 // --track@n4:Source 2 X,0,300,100,0.6
 // --track@n5:Source 2 Y,0,1,0,0.002
-// --track@n6:Wavelength,0,180,60,0.36
+// --group
 
 /*
   Wave Interference Distribution

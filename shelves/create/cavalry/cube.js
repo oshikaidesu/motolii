@@ -9,11 +9,13 @@
 // key js_n3 8 360
 // --track@n0:Half-size,0,600,200,1.2
 // --track@n1:Point Count,1,1000,150,1
+// --group:Advanced
 // --track@n2:Rotation X,-360,360,0,1
 // --track@n3:Rotation Y,-360,360,0,1
 // --track@n4:Rotation Z,-360,360,0,1
 // --track@n5:Perspective,0,3000,800,6.0
 // --check@n6:Cull Backfaces,0
+// --group
 
 /*
   Cube Distribution

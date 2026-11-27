@@ -6,11 +6,13 @@
 // set copies 1000
 // say copy_fill 00f5d4 9b5de5 f15bb5
 // --track@n0:Scale,0,900,300,1.8
-// --track@n1:Point Count,1,1000,500,1
 // --track@n2:Arm Count,1,1000,3,1
 // --track@n3:Tightness,0,1,0.3,0.002
+// --group:Advanced
+// --track@n1:Point Count,1,1000,500,1
 // --track@n4:Scatter,0,90,30,0.18
 // --track@n5:Seed,0,126,42,1
+// --group
 
 /*
   Galaxy Spiral Distribution

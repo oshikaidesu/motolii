@@ -2,12 +2,14 @@
 // Cavalry's Duplicator in its Linear distribution, Cinema 4D's Linear Cloner. Where a layer showed when it joined is
 // subtracted, so one the user moved by hand stays moved by as much. Lag: each is that many seconds later in Strength.
 // --track@gap:Gap,-1,1,0.2,0.01
+// --picture@leader:Leader
+// --track@lag:Lag,0,1,0,0.01
+// --group:Advanced
 // --track@centre_x:Centre X,-2,2,0,0.01
 // --track@centre_y:Centre Y,-2,2,0,0.01
-// --picture@leader:Leader
 // --track@rotate:Rotate,-360,360,0,1
 // --track@rotate_y:Y Rotation,-360,360,0,1
-// --track@lag:Lag,0,1,0,0.01
+// --group
 function relate(things, t, k) {
   const at = name => k.leader ? layerValue(k.leader, name, t, 0) : 0;
   const cx = k.centre_x + at('x'), cy = k.centre_y + at('y');

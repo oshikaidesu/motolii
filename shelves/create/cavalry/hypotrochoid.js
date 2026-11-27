@@ -8,8 +8,10 @@
 // --track@n0:Outer Radius R,0,900,300,1.8
 // --track@n1:Inner Radius r,0,300,100,0.6
 // --track@n2:Pen Distance d,0,240,80,0.48
+// --group:Advanced
 // --track@n3:Revolutions,0,30,10,1
 // --track@n4:Point Count,1,1000,1000,1
+// --group
 
 /*
   Hypotrochoid Distribution (Generalized Spirograph)

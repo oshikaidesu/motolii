@@ -7,12 +7,14 @@
 // say copy_fill 00f5d4 9b5de5 f15bb5
 // key js_n4 0 0
 // key js_n4 8 360
-// --track@n0:Width A,0,900,300,1.8
-// --track@n1:Height B,0,900,300,1.8
 // --track@n2:Frequency A,0,9,3,1
 // --track@n3:Frequency B,0,6,2,1
 // --track@n4:Phase delta,0,360,90,1
+// --group:Advanced
+// --track@n0:Width A,0,900,300,1.8
+// --track@n1:Height B,0,900,300,1.8
 // --track@n5:Point Count,1,1000,500,1
+// --group
 
 /*
   Lissajous Distribution

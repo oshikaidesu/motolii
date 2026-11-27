@@ -42,6 +42,11 @@ for k, f in enumerate(sorted(os.listdir(src))):
         knobs.append(f"// --track@{n}:{label},{low:g},{high:g},{v:g},{1 if whole else round(high / 500, 4) or 0.001}")
     name = title.lower().replace(" ", "_")
     if os.path.exists(os.path.join(out, name + ".js")) and not open(os.path.join(out, name + ".js")).read().startswith(f"// {title}: Canvalry's"): name += "_points"
+    if len(knobs) > 4:
+        hero = [k for k in knobs if not re.search(r"Rotation [XYZ]|Perspective|Cull|Include|Iterations|Step Size|Seed|Scatter", k)][:4]
+        adv = [k for k in knobs if k not in hero]
+        if hero and adv:
+            knobs = hero + ["// --group:Advanced"] + adv + ["// --group"]
     head = [f"// {title}: Canvalry's {title} Distribution as it is (MIT, Phill T, github.com/phillip-motion/Canvalry-scripts), only these head lines added (shelves/create/cavalry/from_canvalry.py)",
             "// --label:Cavalry", "// make shape circle", f"// say fill {palettes[k % len(palettes)].split()[0]}", "// set size 0.03", "// set copies 1000",
             f"// say copy_fill {palettes[k % len(palettes)]}"] + keys + knobs

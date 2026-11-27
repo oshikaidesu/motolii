@@ -2,13 +2,15 @@
 // closest, along their heading, toward their middle. Steering is what it wants less what it does, as his 1999 paper
 // says. Home pulls each back to where it would be left alone, so they stay on the stage.
 // --track@speed:Speed,0,6,1.6,0.01
+// --track@apart:Apart,0,4,1.6,0.01
+// --track@together:Together,0,4,1,0.01
+// --group:Advanced
 // --track@force:Force,0,20,5,0.01
 // --track@sight:Sight,0,4,1.2,0.01
-// --track@apart:Apart,0,4,1.6,0.01
 // --track@along:Along,0,4,1,0.01
-// --track@together:Together,0,4,1,0.01
 // --track@home:Home,0,4,.6,0.01
 // --track@face:Face,0,1,0,0.01
+// --group
 function setup() { noiseSeed(7); }
 function force(things, t, k) {   // (plain numbers, not p5's vectors: those took 17 ms a frame for 30 of them)
   things.forEach(a => {

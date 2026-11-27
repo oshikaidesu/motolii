@@ -1,19 +1,19 @@
 // Tiles for the materials in the Create tab, drawn like the Effects shelf's tiles (tile_queue.dart) and the
 // expression tiles (copies_tiles.dart).
-// Each tile is drawn in another isolate, by the engine, on a separate document: a ball with the material in front of a
-// two-colour ramp (glass is recognised by what it bends). The still is shrunk with sips and stored with the effect tiles
-// (~/Library/Caches/Motolii/tiles), named by the material and by when its compiled material was written, so a tile is
-// drawn again once the material is rebuilt.
+// Each tile renders a 16-frame looping sweep of light across a ball wearing the material in front of a
+// two-colour ramp so highlights, sheen, subsurface glow, and glass refraction read immediately.
 import 'package:motolii/bridge/engine_paths.dart' show motoliiDir;
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
+import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/storage/script_files.dart' show writtenAt;
 import 'package:motolii/storage/shelf_disk.dart';
+import 'package:motolii/workspace/state/tiles/tile_frames.dart';
+import 'package:motolii/workspace/state/tiles/tile_media.dart';
 import 'package:motolii/workspace/state/tiles/tile_queue.dart';
-import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
 
 abstract final class MaterialTiles {
-  static final _tiles = TileQueue<(String, String)>(draw);
+  static final _tiles = TileQueue<(String, String)>(draw, moving: true);
 
   /// Notifies listeners once some tiles are drawn, so the tiles reload.
   static final drawn = _tiles.drawn;
@@ -30,15 +30,9 @@ abstract final class MaterialTiles {
   };
 
   /// Extra settings that make a ball show what its material looks like.
-  /// Each entry is the fill colour, extra parameter values, and an optional sun placed behind the ball as
-  /// (Y rotation in degrees, intensity). The sun is for materials where light through the ball or a rim is the point.
-  /// Without these, Lit, Cloth and Subsurface all look like the same pale ball (default colour d9d2c3).
-  /// - Lit: red and glossy, to show sharp highlights.
-  /// - Cloth: blue and rough with sheen. Filament's cloth has no highlight and a soft rim.
-  /// - Subsurface: orange and thin, lit from behind. Filament's subsurface glows at the edge and fills the shadow warm.
   static const _shows =
       <String, (String, Map<String, double>, (double, double)?)>{
-        'lit': ('e8452c', {'roughness': .25}, null),
+        'lit': ('e8452c', {'roughness': .22}, null),
         'cloth': ('2a3fa8', {'roughness': 1, 'sheen': 1}, (150, 1.5)),
         'subsurface': (
           'ff5a2a',
@@ -47,13 +41,13 @@ abstract final class MaterialTiles {
         ),
       };
 
-  /// The cache path of the tile for [wears]. It depends on the material, how it is shown, and when its compiled material was written.
+  /// The cache path of the tile for [wears].
   static String home(String wears) {
     final f =
         '$motoliiDir/out/filament_webgpu/${_filamat[wears] ?? wears}.filamat';
     return tileHome(
       'material',
-      'material3|$wears|${_shows[wears]}|${existsFile(f) ? writtenAt(f).microsecondsSinceEpoch : 0}',
+      'material4|$wears|${_shows[wears]}|${existsFile(f) ? writtenAt(f).microsecondsSinceEpoch : 0}',
     );
   }
 
@@ -63,21 +57,20 @@ abstract final class MaterialTiles {
     return _tiles.of(h, (wears, h));
   }
 
-  /// Draws each material's tile at its home path and returns the paths drawn.
+  /// Draws each material's animated tile at its home path and returns the paths drawn.
   static List<String> draw(String dir, List<(String, String)> materials) =>
       drawTiles(dir, 'motolii_materials', materials, (j) => j.$2, (
         m,
         job,
         home,
       ) {
-        final wears = job.$1,
-            back = m.add(
-              'shape',
-              'rect',
-            ); // The backdrop glass bends and tints: a colour ramp.
+        final t0 = tileMoments.first, t1 = tileMoments.last;
+        final wears = job.$1;
+        final back = m.add('shape', 'rect');
         m
           ..say(back, 'fill', 'ff3366 3366ff')
-          ..set(back, 'gradient_angle', 90)
+          ..key(back, 'gradient_angle', t0, 45)
+          ..key(back, 'gradient_angle', t1, 165)
           ..set(back, 'scale_x', 4)
           ..set(back, 'scale_y', 4)
           ..set(back, 'z', -1);
@@ -86,25 +79,53 @@ abstract final class MaterialTiles {
           ..say(ball, 'shading', wears)
           ..set(ball, 'scale_x', 1.4)
           ..set(ball, 'scale_y', 1.4)
-          ..set(ball, 'scale_z', 1.4);
+          ..set(ball, 'scale_z', 1.4)
+          ..key(ball, 'rotate_y', t0, -35)
+          ..key(ball, 'rotate_y', t1, 55);
+        final key = m.add('light', 'sun');
+        m
+          ..set(key, 'rotate_x', -28)
+          ..key(key, 'rotate_y', t0, -50)
+          ..key(key, 'rotate_y', t1, 70)
+          ..set(key, 'intensity', 2.0);
         if (_shows[wears] case (final fill, final numbers, final sun)) {
           m.say(ball, 'fill', fill);
           for (final e in numbers.entries) {
             m.set(ball, e.key, e.value);
           }
           if (sun != null) {
-            final light = m.add('light', 'sun');
+            final rim = m.add('light', 'sun');
             m
-              ..set(light, 'rotate_y', sun.$1)
-              ..set(light, 'intensity', sun.$2);
+              ..key(rim, 'rotate_y', t0, sun.$1 - 35)
+              ..key(rim, 'rotate_y', t1, sun.$1 + 35)
+              ..set(rim, 'intensity', sun.$2);
           }
         }
-        final still = '${home.substring(0, home.length - 4)}_still.png';
-        if (!m.at(0) || !m.still(still)) return false;
-        if (hostIsMacOS) {
-          runTool('sips', ['-Z', '192', still]); // (see copies_tiles.dart)
+        final base = home.substring(0, home.length - 4);
+        final pics = [
+          for (final (k, at) in tileMoments.indexed)
+            if (m.at(at) && m.still('${base}_$k.png')) '${base}_$k.png',
+        ];
+        if (pics.length < tileMoments.length) {
+          for (final p in pics) {
+            deleteFile(p);
+          }
+          return false;
         }
-        moveFile(still, home);
+        if (hostIsMacOS) runTool('sips', ['-Z', '192', ...pics]);
+        copyFile(pics[tileStill], home);
+        ffmpeg([
+          '-i',
+          '${base}_%d.png',
+          '-q:v',
+          '6',
+          '-start_number',
+          '0',
+          '${base}_%d.jpg',
+        ]);
+        for (final p in pics) {
+          deleteFile(p);
+        }
         return true;
       });
 }

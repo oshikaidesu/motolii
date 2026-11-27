@@ -10,12 +10,14 @@
 // --track@n0:Radius,0,450,150,0.9
 // --track@n1:Height,0,1200,400,2.4
 // --track@n2:Point Count,1,1000,150,1
+// --group:Advanced
 // --track@n3:Rotation X,-360,360,0,1
 // --track@n4:Rotation Y,-360,360,0,1
 // --track@n5:Rotation Z,-360,360,0,1
 // --track@n6:Perspective,0,3000,800,6.0
 // --check@n7:Cull Backfaces,0
 // --check@n8:Include Caps,0
+// --group
 
 /*
   Cylinder Distribution

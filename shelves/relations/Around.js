@@ -6,12 +6,14 @@
 // --track@radius:Radius,0,2,0.5,0.01
 // --track@offset:Offset,-1,1,0,0.01
 // --track@tilt:Tilt,-90,90,0,1
+// --group:Advanced
 // --track@centre_x:Centre X,-2,2,0,0.01
 // --track@centre_y:Centre Y,-2,2,0,0.01
 // --picture@leader:Leader
 // --track@rotate:Rotate,-360,360,0,1
 // --track@rotate_y:Y Rotation,-360,360,0,1
 // --track@lag:Lag,0,1,0,0.01
+// --group
 function relate(things, t, k) {
   const at = (name, otherwise) => k.leader ? layerValue(k.leader, name, t, otherwise) : 0;
   const cx = k.centre_x + at('x'), cy = k.centre_y + at('y'), cz = at('z'), tilt = radians(k.tilt);

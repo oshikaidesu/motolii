@@ -5,10 +5,12 @@
 // set copies 800
 // say copy_fill ffd166 ff3366 1b2fd8
 // --track@spread:Spread,0,5,1.3,0.01
-// --track@grow:Grow,0,3,1,0.01
 // --track@turn:Turn,-2,2,0.3,0.01
 // --check@pulse:Pulse,1
+// --group:Advanced
+// --track@grow:Grow,0,3,1,0.01
 // --select@order:Order,in,out
+// --group
 
 // A sunflower: each copy a golden angle round from the one before, further out as the square root of its number
 // (Vogel's model, as Canvalry's Sunflower lays a Duplicator's points), slowly turning, a pulse running outwards.

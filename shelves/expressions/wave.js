@@ -7,16 +7,16 @@
 // Another Seed, another noise.)
 // --track@wave_x:Sideways,-1,1,0,0.01
 // --track@wave_y:Up/down,-1,1,0,0.01
-// --track@wave_z:In/out,-1,1,0,0.01
 // --track@wave_rotate:Swing,-90,90,0,1
-// --track@wave_size:Pulse,-1,2,0,0.01
 // --track@wave_speed:Speed,0,4,1,0.01
 // --track@wave_phase:Ripple,-4,4,0,0.01
-// --group:Noise
+// --group:Advanced
+// --track@wave_z:In/out,-1,1,0,0.01
+// --track@wave_size:Pulse,-1,2,0,0.01
 // --track@wave_noise:Random,0,1,0,0.01
 // --track@wave_noise_scale:Blob,0,3,0,0.01
-// --group
 // --track@wave_seed:Seed,0,9999,0,1
+// --group
 
 // Where a copy lies for Blob is each()'s fifth, `at`: where the layer's script and the expressions before this one lay it
 // (so this goes after what lays the copies out, the Repeater). t is the layer's own clock: a layer that begins later is as
