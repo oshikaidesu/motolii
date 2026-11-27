@@ -38,13 +38,17 @@ std::string solid_text(const std::string& file) { return read_text(file); }
 
 }  // namespace
 
+struct SolidFlags {
+  bool is = false;
+  bool reads = false;
+  bool moves = false;
+};
 // Cached by (file, mtime) since doc_fx_list / doc_layers_fx query every frame.
-static std::pair<bool, bool> solid_flags(const std::string& file) {
-  if (std::filesystem::path(file).extension() != ".js") return {false, false};
+static SolidFlags solid_flags(const std::string& file) {
+  if (std::filesystem::path(file).extension() != ".js") return {};
   static std::mutex lock;
   static std::map<std::string,
-                  std::pair<std::filesystem::file_time_type,
-                            std::pair<bool, bool>>>
+                  std::pair<std::filesystem::file_time_type, SolidFlags>>
       known;
   std::error_code wrong;
   const auto stamp = std::filesystem::last_write_time(file, wrong);
@@ -54,15 +58,19 @@ static std::pair<bool, bool> solid_flags(const std::string& file) {
     const std::string text = solid_text(file);
     const bool is = text.find("export function solid") != std::string::npos;
     const bool reads = is && text.find("k.alpha") != std::string::npos;
-    at = known.insert_or_assign(file, std::make_pair(stamp, std::make_pair(is, reads)))
+    const bool moves = is && text.find("k.time") != std::string::npos;
+    at = known.insert_or_assign(file,
+                                std::make_pair(stamp, SolidFlags{is, reads, moves}))
              .first;
   }
   return at->second.second;
 }
 // See solid_three.h.
-bool solid_is(const std::string& file) { return solid_flags(file).first; }
+bool solid_is(const std::string& file) { return solid_flags(file).is; }
 // See solid_three.h.
-bool solid_reads(const std::string& file) { return solid_flags(file).second; }
+bool solid_reads(const std::string& file) { return solid_flags(file).reads; }
+// See solid_three.h.
+bool solid_moves(const std::string& file) { return solid_flags(file).moves; }
 
 namespace {
 
@@ -72,17 +80,28 @@ namespace {
 // examples/*.html. Relative names are resolved against the importing file's
 // directory.
 char* solid_name(JSContext* cx, const char* base, const char* name, void*) {
-  const std::filesystem::path dir = std::filesystem::path(base).parent_path();
+  std::string b = base ? base : "";
+  if (const size_t q = b.find('?'); q != std::string::npos) b.resize(q);
+  std::string n = name ? name : "";
+  std::string tail;
+  if (const size_t q = n.find('?'); q != std::string::npos) {
+    tail = n.substr(q);
+    n.resize(q);
+  }
+  const std::filesystem::path dir = std::filesystem::path(b).parent_path();
   const std::filesystem::path to =
-      std::string(name) == "three" ? dir / "three.core.js"
-      : name[0] == '.'             ? dir / name
-                                   : std::filesystem::path(name);
-  return js_strdup(cx, to.lexically_normal().generic_string().c_str());
+      n == "three"             ? dir / "three.core.js"
+      : (!n.empty() && n[0] == '.') ? dir / n
+                                    : std::filesystem::path(n);
+  const std::string out = to.lexically_normal().generic_string() + tail;
+  return js_strdup(cx, out.c_str());
 }
 // QuickJS module loader. Compiles the module at the path `name` without running
-// it. Returns null if the file does not compile.
+// it. Strips any `?v=...` hot-reload cache buster before reading disk.
 JSModuleDef* solid_load(JSContext* cx, const char* name, void*) {
-  const std::string src = solid_text(name);
+  std::string path = name ? name : "";
+  if (const size_t q = path.find('?'); q != std::string::npos) path.resize(q);
+  const std::string src = solid_text(path);
   JSValue built = JS_Eval(cx, src.c_str(), src.size(), name,
                           JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
   if (JS_IsException(built)) return nullptr;
@@ -161,10 +180,21 @@ bool solid_three(const std::string& file,
     JS_SetPropertyStr(cx, g, "__contours", JS_UNDEFINED);
   }
   JS_SetPropertyStr(cx, g, "__why", JS_NewString(cx, ""));
-  const std::string code =
-      "import { solid } from '" +
-      std::filesystem::absolute(file).lexically_normal().generic_string() +
-      "';\n" + solid_wrap();
+  // Cache-bust QuickJS's module table whenever the solid script changes on disk.
+  static std::map<std::string, std::pair<std::filesystem::file_time_type, int>>
+      versions;
+  const std::string abs =
+      std::filesystem::absolute(file).lexically_normal().generic_string();
+  std::error_code ec;
+  const auto stamp = std::filesystem::last_write_time(abs, ec);
+  auto& verEntry = versions[abs];
+  if (verEntry.second == 0 || (!ec && verEntry.first != stamp)) {
+    verEntry.first = stamp;
+    ++verEntry.second;
+  }
+  const std::string code = "import { solid } from '" + abs +
+                           "?v=" + std::to_string(verEntry.second) + "';\n" +
+                           solid_wrap();
   // Each call evaluates the wrapper as a module with a fresh name. The shape
   // script itself is imported by path, so it is loaded only once.
   const std::string name = "<solid " + std::to_string(++built) + ">";

@@ -37,10 +37,12 @@ inline const DocValue doc_values[] = {
     // scale_z is thickness; 0 closes it to a sheet (see deep.glsl).
     {"scale_x", doc_visible_kinds, -1e4, 1e4, true, nullptr},
     {"scale_y", doc_visible_kinds, -1e4, 1e4, true, nullptr},
-    {"scale_z", doc_sheet_solid_kinds, -1e4, 1e4, true, nullptr},
+    {"scale_z", doc_visible_kinds, -1e4, 1e4, true, nullptr},
     // A JS file giving each copy's position (script_runner.h). Header params
     // become layer values named js_<param>. For stage: a .wgsl screen effect.
-    {"script", "image text shape solid stage behaviour", 0, 0, false, ""},
+    {"script",
+     "video image text shape solid stage camera light behaviour", 0, 0, false,
+     ""},
     // .wgsl effects stacked on the layer. Camera fx are motions only.
     {"fx", "video image text shape solid camera", 0, 0, false, ""},
     // Titles of turned-off effects, separated by ";". Values are kept.
@@ -69,28 +71,28 @@ inline const DocValue doc_values[] = {
     {"group_mask", "shape", 0, 0, false, "none mask exclude"},
     {"clip_matte", doc_visible_kinds, 0, 0, false, "alpha luma"},
     {"clip_invert", doc_visible_kinds, 0, 1, false, nullptr},
-    {"clip_feather", doc_visible_kinds, 0, 500, false, nullptr},
+    {"clip_feather", doc_visible_kinds, 0, 500, true, nullptr},
     {"solo", doc_kinds, 0, 1, false, nullptr},
     {"lock", doc_kinds, 0, 1, false, nullptr},
     {"visible", doc_placed_kinds, 0, 1, false, nullptr},
     {"order", doc_kinds, -1e9, 1e9, false, nullptr},
-    {"wide", "shape", 1e-3, 1e3, false, nullptr},
+    {"wide", "shape", 1e-3, 1e3, true, nullptr},
     // points sets corner count (3 = triangle, 4 = quad, inner > 0 = star; squircle p = 0.1..40).
     {"shape", "shape", 0, 0, false,
      "rect circle polygon star line null ring arc arrow squircle cog path "
      "spiral chamfer wave"},
     // Crop as a share of width/height. Implemented via Filament's scissor.
-    {"points", "shape", 0.1, 360, false, nullptr},
-    {"inner", "shape", 0, 1, false, nullptr},
+    {"points", "shape", 0.1, 360, true, nullptr},
+    {"inner", "shape", 0, 1, true, nullptr},
     {"round", "shape text image", 0, 0.5, true, nullptr},
-    {"crop_left", doc_visible_kinds, 0, 0.95, false, nullptr},
-    {"crop_top", doc_visible_kinds, 0, 0.95, false, nullptr},
-    {"crop_right", doc_visible_kinds, 0, 0.95, false, nullptr},
-    {"crop_bottom", doc_visible_kinds, 0, 0.95, false, nullptr},
+    {"crop_left", doc_visible_kinds, 0, 0.95, true, nullptr},
+    {"crop_top", doc_visible_kinds, 0, 0.95, true, nullptr},
+    {"crop_right", doc_visible_kinds, 0, 0.95, true, nullptr},
+    {"crop_bottom", doc_visible_kinds, 0, 0.95, true, nullptr},
     {"start", doc_kinds, 0, 1e6, false, nullptr},
     {"duration", doc_kinds, 1e-3, 1e6, false, nullptr},
     {"begin", doc_video_sheet_kinds, 0, 1e6, false, nullptr},
-    {"speed", doc_visible_kinds, -100, 100, false, nullptr},
+    {"speed", doc_visible_kinds, -100, 100, true, nullptr},
     {"keyed", "video", 0, 1, false, nullptr},
     // Keyed own-time (doc_own_time). loop: what happens past the last keyframe.
     {"time_remap", doc_sheet_solid_kinds, 0, 1e6, true, nullptr},
@@ -161,11 +163,11 @@ inline const DocValue doc_values[] = {
     {"animation", "solid", 0, 0, false, ""},
     // Color is its fill. It shines straight ahead of the way it is turned.
     {"intensity", "light", 0, 100, true, nullptr},
-    {"falloff", "light", 0.01, 1000, false, nullptr},
+    {"falloff", "light", 0.01, 1000, true, nullptr},
     {"cone", "light", 1, 89, true, nullptr},
     {"shadows", "light", 0, 1, false, nullptr},
     // Filament's PCSS. 0 = crisp.
-    {"shadow_softness", "light", 0, 1, false, nullptr},
+    {"shadow_softness", "light", 0, 1, true, nullptr},
     // Contact shadows: found on the image where the shadow map misses.
     {"contact_shadows", "light", 0, 1, false, nullptr},
     {"sun_size", "light", 0, 10, true, nullptr},
@@ -205,9 +207,9 @@ inline const DocValue doc_values[] = {
     {"offset", "shape text", -10, 10, true, nullptr},
     // Each copy is the previous one moved, rotated, and scaled by the same
     // amount. Layout is up to its script (e.g. shelves/create/repeats/).
-    {"copies", doc_sheet_solid_kinds, 1, 1000, false, nullptr},
-    {"stagger", doc_sheet_solid_kinds, 0, 1e3, false, nullptr},
-    {"stagger_from", doc_sheet_solid_kinds, 0, 0, false,
+    {"copies", doc_visible_kinds, 1, 1000, true, nullptr},
+    {"stagger", doc_visible_kinds, 0, 1e3, true, nullptr},
+    {"stagger_from", doc_visible_kinds, 0, 0, false,
      "start centre end edges"},
     // Colors as six hex digits each. One color colors all copies.
     {"copy_fill", doc_sheet_kinds, 0, 0, false, ""},
@@ -215,13 +217,13 @@ inline const DocValue doc_values[] = {
     // Height multiplier; anchor stays in place.
     {"tall", doc_sheet_kinds, 0, 1e3, true, nullptr},
     // Per-copy height multipliers, round-robin. "none" = all equal.
-    {"copy_tall", doc_sheet_solid_kinds, 0, 0, false, ""},
+    {"copy_tall", doc_visible_kinds, 0, 0, false, ""},
     // 0 = first color, 1 = last. Set by a behavior (copy_fill_at_by).
     {"copy_fill_at", doc_sheet_kinds, 0, 1, true, nullptr},
     {"copy_opacity_end", doc_sheet_kinds, 0, 1, true, nullptr},
     // Copies laid on another shape's outline, turned to follow it.
-    {"copy_on", doc_sheet_solid_kinds, 0, 1e9, false, nullptr},
-    {"copy_on_offset", doc_sheet_solid_kinds, -1e4, 1e4, true, nullptr},
+    {"copy_on", doc_visible_kinds, 0, 1e9, false, nullptr},
+    {"copy_on_offset", doc_visible_kinds, -1e4, 1e4, true, nullptr},
     // Copies join one-to-one with the other layer's copies. 0 = none.
     {"connect", "shape", 0, 1e9, false, nullptr},
     {"connect_to", "shape", 0, 1e9, false, nullptr},
@@ -277,7 +279,7 @@ inline const DocValue doc_values[] = {
     {"trail_length", "shape", 0.001, 60, true, nullptr},
     {"morph_to", "shape", 0, 1e9, false, nullptr},
     // Blend steps between source and target. 0 or 1 = none.
-    {"morph_steps", "shape", 0, 64, false, nullptr},
+    {"morph_steps", "shape", 0, 64, true, nullptr},
     // Freehand strokes: "tool,width,x,y,pressure,..." separated by ";".
     // Tools: 0 pen, 1 brush, 2 fill, 3 eraser.
     {"drawing", "shape", 0, 0, false, ""},
@@ -309,8 +311,8 @@ inline const DocValue doc_values[] = {
     // gradient_angle: degrees clockwise, 0 = top to bottom.
     // gradient_scale: length as share of reach.
     {"gradient", "text shape", 0, 0, false, "linear radial"},
-    {"gradient_angle", "text shape", -1e6, 1e6, false, nullptr},
-    {"gradient_scale", "text shape", 0.01, 100, false, nullptr},
+    {"gradient_angle", "text shape", -1e6, 1e6, true, nullptr},
+    {"gradient_scale", "text shape", 0.01, 100, true, nullptr},
     {"gradient_spread", "text shape", 0, 0, false, "pad reflect repeat"},
     // CSS Color 4 color-interpolation-method (canvas_renderables.h, ramp_of).
     {"gradient_blend", "text shape stage environment", 0, 0, false,
@@ -324,17 +326,17 @@ inline const DocValue doc_values[] = {
     // Separate materials for a thick layer's other faces. Unset = same as
     // front.
     {"bevel_color", doc_sheet_kinds, 0, 0, false, ""},
-    {"bevel_metallic", doc_sheet_kinds, 0, 1, false, nullptr},
-    {"bevel_roughness", doc_sheet_kinds, 0, 1, false, nullptr},
+    {"bevel_metallic", doc_sheet_kinds, 0, 1, true, nullptr},
+    {"bevel_roughness", doc_sheet_kinds, 0, 1, true, nullptr},
     {"side_color", doc_sheet_kinds, 0, 0, false, ""},
-    {"side_metallic", doc_sheet_kinds, 0, 1, false, nullptr},
-    {"side_roughness", doc_sheet_kinds, 0, 1, false, nullptr},
+    {"side_metallic", doc_sheet_kinds, 0, 1, true, nullptr},
+    {"side_roughness", doc_sheet_kinds, 0, 1, true, nullptr},
     {"back_color", doc_sheet_kinds, 0, 0, false, ""},
-    {"back_metallic", doc_sheet_kinds, 0, 1, false, nullptr},
-    {"back_roughness", doc_sheet_kinds, 0, 1, false, nullptr},
+    {"back_metallic", doc_sheet_kinds, 0, 1, true, nullptr},
+    {"back_roughness", doc_sheet_kinds, 0, 1, true, nullptr},
     {"heads", "shape", 0, 0, false, "none end start both"},
     // Head size as a multiple of edge length.
-    {"head_size", "shape", 0.5, 40, false, nullptr},
+    {"head_size", "shape", 0.5, 40, true, nullptr},
     {"head_shape", "shape", 0, 0, false,
      "arrow circle box chevron bar t_line square square_filled diamond "
      "diamond_filled arrow_hollow arrow_filled circle_hollow circle_filled "
@@ -343,32 +345,32 @@ inline const DocValue doc_values[] = {
      "arrow circle box chevron bar t_line square square_filled diamond "
      "diamond_filled arrow_hollow arrow_filled circle_hollow circle_filled "
      "teardrop_hollow teardrop_filled"},
-    {"dash", doc_sheet_kinds, 0, 1000, false, nullptr},
-    {"dash_gap", doc_sheet_kinds, 0, 1000, false, nullptr},
-    {"dash_offset", doc_sheet_kinds, -1e4, 1e4, false, nullptr},
+    {"dash", doc_sheet_kinds, 0, 1000, true, nullptr},
+    {"dash_gap", doc_sheet_kinds, 0, 1000, true, nullptr},
+    {"dash_offset", doc_sheet_kinds, -1e4, 1e4, true, nullptr},
     // Filament PBR surface.
-    {"metallic", doc_visible_kinds, 0, 1, false, nullptr},
-    {"roughness", doc_visible_kinds, 0, 1, false, nullptr},
-    {"reflectance", doc_visible_kinds, 0, 1, false, nullptr},
+    {"metallic", doc_visible_kinds, 0, 1, true, nullptr},
+    {"roughness", doc_visible_kinds, 0, 1, true, nullptr},
+    {"reflectance", doc_visible_kinds, 0, 1, true, nullptr},
     // Glass (render code's own): ior bends light, dispersion parts colors,
     // swim distorts what is behind, dark absorbs over distance, vivid
     // saturates.
-    {"ior", doc_visible_kinds, 1, 3, false, nullptr},
-    {"dispersion", doc_visible_kinds, 0, 0.5, false, nullptr},
-    {"swim", doc_visible_kinds, 0, 1, false, nullptr},
-    {"dark", doc_visible_kinds, 0, 20, false, nullptr},
-    {"vivid", doc_visible_kinds, 0, 3, false, nullptr},
-    {"clear_coat", doc_visible_kinds, 0, 1, false, nullptr},
-    {"clear_coat_roughness", doc_visible_kinds, 0, 1, false, nullptr},
+    {"ior", doc_visible_kinds, 1, 3, true, nullptr},
+    {"dispersion", doc_visible_kinds, 0, 0.5, true, nullptr},
+    {"swim", doc_visible_kinds, 0, 1, true, nullptr},
+    {"dark", doc_visible_kinds, 0, 20, true, nullptr},
+    {"vivid", doc_visible_kinds, 0, 3, true, nullptr},
+    {"clear_coat", doc_visible_kinds, 0, 1, true, nullptr},
+    {"clear_coat_roughness", doc_visible_kinds, 0, 1, true, nullptr},
     {"emissive", doc_visible_kinds, 0, 20, true, nullptr},
-    {"sheen", doc_visible_kinds, 0, 1, false, nullptr},
+    {"sheen", doc_visible_kinds, 0, 1, true, nullptr},
     // Filament shading models. thick_glass/lacquer/bubble are custom .mat
     // files.
     {"shading", doc_visible_kinds, 0, 0, false,
      "lit cloth subsurface glass filament_glass lacquer bubble"},
-    {"thickness", doc_visible_kinds, 0, 1, false, nullptr},
+    {"thickness", doc_visible_kinds, 0, 1, true, nullptr},
     // Negative = opposite direction.
-    {"anisotropy", doc_visible_kinds, -1, 1, false, nullptr},
+    {"anisotropy", doc_visible_kinds, -1, 1, true, nullptr},
     // orthographic: no depth perspective. shift_x/y: lens shift (share of
     // image)
     // keeps uprights upright.

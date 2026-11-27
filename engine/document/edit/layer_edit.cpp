@@ -36,6 +36,7 @@
 #include "document/scripts/recipes.h"
 #include "document/scripts/scripts.h"
 #include "document/undo.h"
+#include "shelf/shelf_folders.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -286,12 +287,20 @@ int doc_add(Doc& d, const char* kind, const char* file) {
     return d.error =
                std::string("a layer is one of: ") + doc_kinds + " behaviour",
            0;
-  if (!strcmp(kind, "behaviour") &&
-      !doc_among("stagger oscillator noise random relate", file))
-    return d.error =
-               "a behaviour is a stagger, an oscillator, a noise, a random, or "
-               "a relation written as a script file (relate)",
-           0;
+  if (!strcmp(kind, "behaviour")) {
+    const std::string name = file ? file : "";
+    std::error_code ec;
+    const bool has_file =
+        !name.empty() && name.find('/') == std::string::npos &&
+        name.find("..") == std::string::npos &&
+        std::filesystem::is_regular_file(
+            doc_engine("..") / "shelves" / "behaviours" / (name + ".js"), ec);
+    if (!doc_among("stagger oscillator noise random relate", name.c_str()) &&
+        !has_file)
+      return d.error =
+                 "a behaviour is relate or a script in shelves/behaviours/",
+             0;
+  }
   if (!strcmp(kind, "light") && !doc_among("sun point spot", file))
     return d.error = "a light is a sun, a point or a spot", 0;
   if (!strcmp(kind, "environment") && (!file || !*file)) file = "lightroom";

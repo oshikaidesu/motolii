@@ -24,13 +24,16 @@ std::vector<float> sound_loudness(const char* file, double rate);
 // loudness grows by at least `rise` dB within 30 ms and is above -40 dB, so
 // that it can be heard. After a strike, no other strike is reported for 120 ms.
 std::vector<double> sound_strikes(const std::vector<float>& db, double rate,
-                                  double rise);
+                                  double rise, double minInterval = 0.12,
+                                  double windowSec = 0.03,
+                                  float minDb = -40.f);
 
-// The sound of a file, one channel for the whole length of the file, read at
-// sound_rate, the rate a Web page's AudioContext runs at on most machines.
+// The sound of a file, mono mix plus stereo L/R channels, read at sound_rate.
 struct SoundRead {
-  // Samples of the wave, sound_rate per second, from -1 to 1.
+  // Samples of the mono mix (L+R)/2, sound_rate per second, from -1 to 1.
   std::vector<float> wave;
+  // Separate Left / Right channels at sound_rate (empty if source was mono).
+  std::vector<float> left, right;
 };
 // sound_size is the fftSize an AnalyserNode starts with, sound_rows how often
 // a page that draws every frame asks one, and sound_history how many askings
@@ -65,6 +68,9 @@ void analyser_asked(const float* latest, int size, double tau, double* smooth);
 // page that has run for that long has been given them. Zeros where the file
 // has none, and for a null `r`.
 void sound_wave(const SoundRead* r, double at, float* to, int n);
+// Same as sound_wave for a specific channel: 0 = mono mix, 1 = left, 2 = right.
+void sound_wave_channel(const SoundRead* r, int channel, double at, float* to,
+                        int n);
 
 // Returns the sound at time `at`, in seconds of the file, as an AnalyserNode
 // that is as it comes (an fftSize of sound_size, a smoothingTimeConstant of

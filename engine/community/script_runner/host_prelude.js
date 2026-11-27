@@ -134,6 +134,16 @@
         if (g.getFloatTimeDomainData) g.getFloatTimeDomainData(id, buf, tOf(t));
         return buf;
       },
+      waveLeft(out, t) {
+        const buf = out || new Float32Array(1024);
+        if (g.audioChannel) g.audioChannel(id, 1, buf, tOf(t));
+        return buf;
+      },
+      waveRight(out, t) {
+        const buf = out || new Float32Array(1024);
+        if (g.audioChannel) g.audioChannel(id, 2, buf, tOf(t));
+        return buf;
+      },
     };
   }
 
@@ -151,6 +161,8 @@
   audio.bands = (t) => masterAudio.bands(t);
   audio.spectrum = (out, t) => masterAudio.spectrum(out, t);
   audio.wave = (out, t) => masterAudio.wave(out, t);
+  audio.waveLeft = (out, t) => masterAudio.waveLeft(out, t);
+  audio.waveRight = (out, t) => masterAudio.waveRight(out, t);
   audio.at = (t) => makeAudio(0, t);
 
   function readMidi(source, channel, t) {
@@ -163,19 +175,22 @@
         ? String(source | 0)
         : String(source);
     const ch = channel === undefined || channel === null ? -1 : channel | 0;
-    return g.midiInfo
+    const raw = g.midiInfo
       ? g.midiInfo(cur, src, ch, now(t))
-      : { vel: 0, pitch: 0, gate: 0, bpm: 120 };
+      : { vel: 0, pitch: 0, gate: 0, bpm: 120, bend: 0, notes: [], ccMap: {} };
+    raw.cc = (num) => (raw.ccMap && raw.ccMap[num | 0] !== undefined ? raw.ccMap[num | 0] : 0);
+    return raw;
   }
   function midi(source, channel, t) {
     return readMidi(source, channel, t);
   }
-  for (const prop of ['vel', 'pitch', 'gate', 'bpm']) {
+  for (const prop of ['vel', 'pitch', 'gate', 'bpm', 'bend', 'notes']) {
     Object.defineProperty(midi, prop, {
       get() { return readMidi('', -1)[prop]; },
       enumerable: true,
     });
   }
+  midi.cc = (num, t) => readMidi('', -1, t).cc(num);
 
   const stage = {
     get time() { return now(); },

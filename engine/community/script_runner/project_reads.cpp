@@ -289,6 +289,34 @@ JSValue audio_bands(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
                              : std::array<double, 5>{0, 0, 0, 0, 0});
 }
 
+JSValue audio_channel(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
+                      int, JSValueConst* data) {
+  int64_t at = 0;
+  JS_ToInt64(cx, &at, data[0]);
+  const auto* host = (const Script::HostReads*)at;
+  double layer = 0, ch = 0, t = 0;
+  if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
+  if (argc >= 2) JS_ToFloat64(cx, &ch, a[1]);
+  if (argc >= 4) JS_ToFloat64(cx, &t, a[3]);
+  size_t from = 0, bytes = 0, each = 0, size = 0;
+  JSValue buf = argc >= 3 ? JS_GetTypedArrayBuffer(cx, a[2], &from, &bytes, &each)
+                          : JS_EXCEPTION;
+  uint8_t* to = JS_IsException(buf) ? nullptr : JS_GetArrayBuffer(cx, &size, buf);
+  if (!to || each != sizeof(float)) {
+    JS_FreeValue(cx, buf);
+    return JS_UNDEFINED;
+  }
+  const std::vector<float> v =
+      host->audio_channel ? host->audio_channel((int)layer, (int)ch, t)
+                          : std::vector<float>{};
+  const size_t n = std::min(bytes / sizeof(float), v.size());
+  if (n > 0) std::memcpy(to + from, v.data(), n * sizeof(float));
+  if (n * sizeof(float) < bytes)
+    std::memset(to + from + n * sizeof(float), 0, bytes - n * sizeof(float));
+  JS_FreeValue(cx, buf);
+  return JS_UNDEFINED;
+}
+
 JSValue midi_info(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
                   JSValueConst* data) {
   int64_t at = 0;
@@ -301,16 +329,33 @@ JSValue midi_info(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
     src = JS_ToCString(cx, a[1]);
   if (argc >= 3 && !JS_IsUndefined(a[2])) JS_ToFloat64(cx, &channel, a[2]);
   if (argc >= 4) JS_ToFloat64(cx, &t, a[3]);
-  const std::array<double, 4> m =
-      host->midi
-          ? host->midi((int)current_layer, src ? src : "", (int)channel, t)
-          : std::array<double, 4>{0, 0, 0, 120};
+  const std::string srcStr = src ? src : "";
   if (src) JS_FreeCString(cx, src);
+  const std::array<double, 4> m =
+      host->midi ? host->midi((int)current_layer, srcStr, (int)channel, t)
+                 : std::array<double, 4>{0, 0, 0, 120};
+  const Script::HostReads::MidiState st =
+      host->midi_state
+          ? host->midi_state((int)current_layer, srcStr, (int)channel, t)
+          : Script::HostReads::MidiState{};
   JSValue out = JS_NewObject(cx);
   JS_SetPropertyStr(cx, out, "vel", JS_NewFloat64(cx, m[0]));
   JS_SetPropertyStr(cx, out, "pitch", JS_NewFloat64(cx, m[1]));
   JS_SetPropertyStr(cx, out, "gate", JS_NewFloat64(cx, m[2]));
   JS_SetPropertyStr(cx, out, "bpm", JS_NewFloat64(cx, m[3]));
+  JS_SetPropertyStr(cx, out, "bend", JS_NewFloat64(cx, st.bend));
+  JSValue notes = JS_NewArray(cx);
+  for (size_t i = 0; i < st.notes.size(); ++i) {
+    JSValue one = JS_NewObject(cx);
+    JS_SetPropertyStr(cx, one, "pitch", JS_NewInt32(cx, st.notes[i].first));
+    JS_SetPropertyStr(cx, one, "vel", JS_NewFloat64(cx, st.notes[i].second));
+    JS_SetPropertyUint32(cx, notes, (uint32_t)i, one);
+  }
+  JS_SetPropertyStr(cx, out, "notes", notes);
+  JSValue ccObj = JS_NewObject(cx);
+  for (const auto& [num, val] : st.cc)
+    JS_SetPropertyUint32(cx, ccObj, (uint32_t)num, JS_NewFloat64(cx, val));
+  JS_SetPropertyStr(cx, out, "ccMap", ccObj);
   return out;
 }
 
@@ -362,6 +407,7 @@ bool project_reads_give(JSContext* cx, const std::string& src,
   give("layerChildren", layer_children, 1, &answers->host);
   give("cameraInfo", camera_info, 1, &answers->host);
   give("audioBands", audio_bands, 2, &answers->host);
+  give("audioChannel", audio_channel, 4, &answers->host);
   give("midiInfo", midi_info, 4, &answers->host);
   give("layerEffect", layer_effect, 4, &answers->host);
   // High-level JS host helpers and AE expressions also call the project reads

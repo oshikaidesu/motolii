@@ -55,6 +55,36 @@ JSValue film_next(JSContext* cx, JSValueConst, int,
                     JS_NewArrayBufferCopy(cx, f->last.data(), f->last.size()));
   return o;
 }
+JSValue film_at(JSContext* cx, JSValueConst, int argc, JSValueConst* argv) {
+  FilmRead* f = (FilmRead*)JS_GetContextOpaque(cx);
+  double sec = 0.0;
+  if (argc >= 1) JS_ToFloat64(cx, &sec, argv[0]);
+  if (!f->reader || !f->at(sec)) return JS_NULL;
+  JSValue o = JS_NewObject(cx);
+  JS_SetPropertyStr(cx, o, "w", JS_NewInt32(cx, f->w)),
+      JS_SetPropertyStr(cx, o, "h", JS_NewInt32(cx, f->h));
+  JS_SetPropertyStr(cx, o, "data",
+                    JS_NewArrayBufferCopy(cx, f->last.data(), f->last.size()));
+  return o;
+}
+namespace {
+// Resolves a relative asset path inside `root` (supports subdirs, blocks `..` escape).
+std::filesystem::path resolve_beside(const std::string& root,
+                                     const char* name) {
+  if (!name || !*name) return {};
+  const std::filesystem::path base =
+      std::filesystem::path(root).lexically_normal();
+  const std::filesystem::path rel =
+      std::filesystem::path(name).relative_path().lexically_normal();
+  for (const auto& part : rel)
+    if (part == "..") return {};
+  const std::filesystem::path candidate = (base / rel).lexically_normal();
+  std::error_code ec;
+  if (std::filesystem::is_regular_file(candidate, ec)) return candidate;
+  // Fallback to flat basename for existing sketches that pass absolute/URL paths.
+  return base / std::filesystem::path(name).filename();
+}
+}  // namespace
 JSValue jobs_run(
     JSContext* cx, JSValueConst, int,
     JSValueConst*) {  // (what a promise was waiting on came: it goes on)
@@ -63,19 +93,14 @@ JSValue jobs_run(
   }
   return JS_UNDEFINED;
 }
-JSValue image_read(
-    JSContext* cx, JSValueConst, int,
-    JSValueConst*
-        a) {  // (a picture its sketch came with, by the name it gives it: only
-              // the last part of that name, only from that folder)
+JSValue image_read(JSContext* cx, JSValueConst, int, JSValueConst* a) {
   const char* name = JS_ToCString(cx, a[0]);
   const std::filesystem::path file =
-      std::filesystem::path(((FilmRead*)JS_GetContextOpaque(cx))->beside) /
-      std::filesystem::path(name ? name : "").filename();
+      resolve_beside(((FilmRead*)JS_GetContextOpaque(cx))->beside, name);
   JS_FreeCString(cx, name);
   std::error_code wrong;
   FilmRead f;
-  if (!std::filesystem::is_regular_file(file, wrong) ||
+  if (file.empty() || !std::filesystem::is_regular_file(file, wrong) ||
       !f.open(file.generic_string(), 0))
     return JS_NULL;
   JSValue o = JS_NewObject(cx);
@@ -88,11 +113,11 @@ JSValue image_read(
 JSValue text_read(JSContext* cx, JSValueConst, int, JSValueConst* a) {
   const char* name = JS_ToCString(cx, a[0]);
   const std::filesystem::path file =
-      std::filesystem::path(((FilmRead*)JS_GetContextOpaque(cx))->beside) /
-      std::filesystem::path(name ? name : "").filename();
+      resolve_beside(((FilmRead*)JS_GetContextOpaque(cx))->beside, name);
   JS_FreeCString(cx, name);
   std::error_code wrong;
-  if (!std::filesystem::is_regular_file(file, wrong)) return JS_NULL;
+  if (file.empty() || !std::filesystem::is_regular_file(file, wrong))
+    return JS_NULL;
   const std::string text = read_text(file);
   return JS_NewStringLen(cx, text.data(), text.size());
 }

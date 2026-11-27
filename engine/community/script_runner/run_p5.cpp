@@ -75,12 +75,19 @@ void setup_p5_sketch(JSContext* cx, const std::string& src,
   }
   if (!film_path.empty() && (src.find("createCapture") != std::string::npos ||
                              src.find("createVideo") != std::string::npos ||
-                             src.find("loadImage") != std::string::npos))
-    film.open(film_path,
-              320);  // (as much of it as a webcam sketch reads, and light)
+                             src.find("loadImage") != std::string::npos ||
+                             src.find("__film_at") != std::string::npos)) {
+    // Allow full native resolution or explicit `// --video_width:N` directive.
+    int videoWidth = 0;
+    if (const size_t pos = code.find("--video_width:"); pos != std::string::npos)
+      videoWidth = std::max(0, std::atoi(code.c_str() + pos + 14));
+    film.open(film_path, videoWidth);
+  }
   JSValue g = JS_GetGlobalObject(cx);
   JS_SetPropertyStr(cx, g, "__film_next",
                     JS_NewCFunction(cx, film_next, "__film_next", 0));
+  JS_SetPropertyStr(cx, g, "__film_at",
+                    JS_NewCFunction(cx, film_at, "__film_at", 1));
   JS_SetPropertyStr(cx, g, "__image_read",
                     JS_NewCFunction(cx, image_read, "__image_read", 1));
   JS_SetPropertyStr(cx, g, "__jobs",
@@ -295,11 +302,13 @@ ScriptCopy Script::ask(
   if (!JS_IsFunction(cx, own->each)) return c;
   JS_UpdateStackTop(own->rt);
   if (own->said[0] == JS_ATOM_NULL)
-    for (int k = 0; k < 17; ++k)
+    for (int k = 0; k < 20; ++k)
       own->said[k] = JS_NewAtom(cx, script_copy_names[k]);
-  JS_SetProperty(cx, own->at, own->said[0], JS_NewFloat64(cx, at.x)),
-      JS_SetProperty(cx, own->at, own->said[1], JS_NewFloat64(cx, at.y)),
-      JS_SetProperty(cx, own->at, own->said[2], JS_NewFloat64(cx, at.z));
+  const double atVals[12] = {at.x,        at.y,       at.z,       at.size,
+                             at.rotate,   at.rotate_x, at.rotate_y, at.colour,
+                             at.opacity,  at.scale_x, at.scale_y, at.scale_z};
+  for (int k = 0; k < 12; ++k)
+    JS_SetProperty(cx, own->at, own->said[k], JS_NewFloat64(cx, atVals[k]));
   JSValue args[5] = {JS_NewInt32(cx, i), JS_NewInt32(cx, n),
                      JS_NewFloat64(cx, t), JS_DupValue(cx, own->parameters),
                      JS_DupValue(cx, own->at)};
@@ -332,6 +341,34 @@ ScriptCopy Script::ask(
     }
   }
   JS_FreeValue(cx, force);
+  JSValue mat = JS_GetProperty(cx, out, own->said[17]);
+  if (JS_IsObject(mat)) {
+    for (uint32_t k = 0; k < 16; ++k) {
+      JSValue v = JS_GetPropertyUint32(cx, mat, k);
+      if (JS_IsNumber(v)) JS_ToFloat64(cx, &c.matrix[k], v);
+      JS_FreeValue(cx, v);
+    }
+  }
+  JS_FreeValue(cx, mat);
+  double skewX = 0.0, skewY = 0.0;
+  JSValue sx = JS_GetProperty(cx, out, own->said[18]);
+  if (JS_IsNumber(sx)) JS_ToFloat64(cx, &skewX, sx);
+  JS_FreeValue(cx, sx);
+  JSValue sy = JS_GetProperty(cx, out, own->said[19]);
+  if (JS_IsNumber(sy)) JS_ToFloat64(cx, &skewY, sy);
+  JS_FreeValue(cx, sy);
+  if (skewX != 0.0 || skewY != 0.0) {
+    constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
+    const double tx = std::tan(skewX * kDegToRad),
+                 ty = std::tan(skewY * kDegToRad);
+    // Multiply c.matrix by 2D shear S(tx, ty) in column-major order.
+    double m[16];
+    std::copy(c.matrix, c.matrix + 16, m);
+    for (int row = 0; row < 4; ++row) {
+      c.matrix[0 * 4 + row] = m[0 * 4 + row] + m[1 * 4 + row] * ty;
+      c.matrix[1 * 4 + row] = m[0 * 4 + row] * tx + m[1 * 4 + row];
+    }
+  }
   JS_FreeValue(cx, out);
   return c;
 }

@@ -190,10 +190,22 @@ class Script {
     std::function<std::array<double, 12>(double t)> camera;
     // [bass, lowMid, highMid, treble, rms] in 0..1; layer <= 0 mixes all audio.
     std::function<std::array<double, 5>(int layer, double t)> audio_bands;
+    // Stereo channel waveform: channel 0=mix, 1=left, 2=right (sound_size samples).
+    std::function<std::vector<float>(int layer, int channel, double t)>
+        audio_channel;
     // [velocity(0..1), pitch(0..127), gate(0|1), bpm].
     std::function<std::array<double, 4>(
         int current_layer, const std::string& source, int channel, double t)>
         midi;
+    // Polyphonic notes, CC map (0..1), and pitch bend (-1..1).
+    struct MidiState {
+      std::vector<std::pair<int, double>> notes;
+      std::map<int, double> cc;
+      double bend = 0.0;
+    };
+    std::function<MidiState(int current_layer, const std::string& source,
+                            int channel, double t)>
+        midi_state;
     // Reads a layer's effect parameter by effect name & parameter name; NaN if
     // not found.
     std::function<double(int layer, const std::string& effect,

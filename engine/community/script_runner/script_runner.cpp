@@ -26,13 +26,13 @@
 
 namespace motolii {
 
-// The last five are a rigid body's, by Jolt Physics' names (script.h); force
-// is a pair.
-const char* const script_copy_names[17] = {
+// The last five before matrix/skew are a rigid body's, by Jolt Physics' names
+// (script.h); force is a pair. matrix is a 16-number column-major mat4.
+const char* const script_copy_names[20] = {
     "x",        "y",        "z",      "size",          "rotate",
     "rotate_x", "rotate_y", "colour", "opacity",       "scale_x",
     "scale_y",  "scale_z",  "mass",   "gravityFactor", "restitution",
-    "friction", "force"};
+    "friction", "force",    "matrix", "skew_x",        "skew_y"};
 
 Script::Script(const std::string& file, const std::string& p5,
                const std::string& film)
@@ -133,16 +133,36 @@ Script::Script(const std::string& file, const std::string& p5,
     // Cavalry object-literal wrapping (run_cavalry.cpp).
     body = wrap_cavalry_expression(own->cx, src, file);
   }
+  // Detect top-level ES module `import ...` in non-sketch scripts so shelf
+  // scripts can import sibling helper modules cleanly.
+  bool isModule = false;
+  if (!sketch) {
+    std::istringstream lines(body);
+    for (std::string ln; std::getline(lines, ln);) {
+      const size_t first = ln.find_first_not_of(" \t\r");
+      if (first == std::string::npos) continue;
+      if (ln.compare(first, 7, "import ") == 0 ||
+          ln.compare(first, 7, "import{") == 0) {
+        isModule = true;
+        break;
+      }
+    }
+  }
   const std::string run =
       sketch ? body + "\n;\n" +
                    read_text(std::filesystem::path(p5).parent_path() / "stand" /
                              "p5_start.js")
-             : body;
+      : isModule
+          ? body +
+                "\nif (typeof each !== 'undefined') globalThis.each = each;\n"
+                "if (typeof sourceText !== 'undefined') globalThis.sourceText = sourceText;\n"
+                "if (typeof relate !== 'undefined') globalThis.relate = relate;\n"
+          : body;
   JSValue ran = JS_Eval(own->cx, run.c_str(), run.size(), file.c_str(),
-                        JS_EVAL_TYPE_GLOBAL);
-  if (sketch)
+                        isModule ? JS_EVAL_TYPE_MODULE : JS_EVAL_TYPE_GLOBAL);
+  if (sketch || isModule)
     for (JSContext* job = nullptr; JS_ExecutePendingJob(own->rt, &job) > 0;) {
-    }  // (an async setup(), as p5 2 sketches are, goes on to its end)
+    }  // (an async setup() or ES module finishes pending jobs)
   if (JS_IsException(ran)) {
     JSValue e = JS_GetException(own->cx);
     JSValue stack = JS_GetPropertyStr(own->cx, e, "stack");

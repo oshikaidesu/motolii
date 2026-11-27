@@ -103,7 +103,7 @@ void evaluate_bevel(Doc& d, int layer, DocShownLayer& t, double now) {
   }
 }
 
-// Surface values of a lit solid, with the same defaults as other solids.
+// Surface values of a lit solid or sheet, evaluated per-frame so PBR keys live-update.
 void evaluate_lit_surface(Doc& d, int layer, DocShownLayer& t, double now) {
   Stage& s = *d.stage;
   if (t.drawn && t.drawn->inLight) {
@@ -116,6 +116,36 @@ void evaluate_lit_surface(Doc& d, int layer, DocShownLayer& t, double now) {
       if (const auto own = d.copy_materials.looks.find(made.thing.getId());
           made.of == t.drawn->sheet && own != d.copy_materials.looks.end())
         own->second->setParameter("surface", surface);
+  }
+  if (!t.drawn && !t.video && (t.look || t.solid)) {
+    const auto at = [&](const char* name, double usual) {
+      return (float)doc_number(d, layer, name, now, usual);
+    };
+    const auto apply = [&](MaterialInstance* look) {
+      const auto* mat = look->getMaterial();
+      const auto set_if = [&](const char* param, const char* prop, double def) {
+        if (mat->hasParameter(param)) look->setParameter(param, at(prop, def));
+      };
+      set_if("metallic", "metallic", 0.0);
+      set_if("metal", "metallic", 0.0);
+      if (mat->hasParameter("metalOff"))
+        look->setParameter("metalOff", at("metallic", 0.0) - 0.08f);
+      set_if("roughness", "roughness", 0.35);
+      set_if("reflectance", "reflectance", 0.5);
+      if (mat->hasParameter("reflectanceOff"))
+        look->setParameter("reflectanceOff", at("reflectance", 0.5) - 0.5f);
+      set_if("clearCoat", "clear_coat", 0.0);
+      set_if("clearCoatRoughness", "clear_coat_roughness", 0.0);
+      set_if("sheen", "sheen", 0.0);
+      set_if("anisotropy", "anisotropy", 0.0);
+      set_if("thickness", "thickness", 0.5);
+      set_if("ior", "ior", 1.5);
+      set_if("split", "dispersion", 0.1);
+      set_if("swim", "swim", 0.5);
+      set_if("dark", "dark", 4.0);
+      set_if("vivid", "vivid", 1.3);
+    };
+    doc_material_instances(s, t, apply);
   }
 }
 

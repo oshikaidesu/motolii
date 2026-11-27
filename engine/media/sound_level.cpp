@@ -29,7 +29,7 @@ SoundRead sound_read(const std::string& file) {
   const std::string from =
       std::string(
           "filesrc name=in ! decodebin ! audioconvert ! audioresample ! "
-          "audio/x-raw,format=F32LE,channels=1,rate=") +
+          "audio/x-raw,format=F32LE,channels=2,rate=") +
       std::to_string(sound_rate);
   GstElement* reads = gst_parse_launch(
       (from + " ! appsink name=out sync=false").c_str(), nullptr);
@@ -46,7 +46,16 @@ SoundRead sound_read(const std::string& file) {
     if (GstBuffer* b = gst_sample_get_buffer(got);
         b && gst_buffer_map(b, &map, GST_MAP_READ)) {
       const float* f = (const float*)map.data;
-      r.wave.insert(r.wave.end(), f, f + map.size / sizeof(float));
+      const size_t frames = map.size / (2 * sizeof(float));
+      r.wave.reserve(r.wave.size() + frames);
+      r.left.reserve(r.left.size() + frames);
+      r.right.reserve(r.right.size() + frames);
+      for (size_t i = 0; i < frames; ++i) {
+        const float l = f[2 * i], rt = f[2 * i + 1];
+        r.left.push_back(l);
+        r.right.push_back(rt);
+        r.wave.push_back(0.5f * (l + rt));
+      }
       gst_buffer_unmap(b, &map);
     }
     gst_sample_unref(got);
@@ -106,13 +115,14 @@ std::vector<float> sound_loudness(const char* file, double rate) {
 }
 
 std::vector<double> sound_strikes(const std::vector<float>& db, double rate,
-                                  double rise) {
+                                  double rise, double minInterval,
+                                  double windowSec, float minDb) {
   std::vector<double> at;
-  const int near = std::max(1, (int)std::lround(0.03 * rate)),
-            apart = std::max(1, (int)std::lround(0.12 * rate));
+  const int near = std::max(1, (int)std::lround(windowSec * rate)),
+            apart = std::max(1, (int)std::lround(minInterval * rate));
   int last = -apart;
   for (int i = 0; i < (int)db.size(); ++i) {
-    if (i - last < apart || db[(size_t)i] < -40.f) continue;
+    if (i - last < apart || db[(size_t)i] < minDb) continue;
     // Before the file begins there is silence.
     float low = i < near ? -100.f : db[(size_t)i];
     for (int j = std::max(0, i - near); j < i; ++j)
@@ -177,14 +187,22 @@ void analyser_asked(const float* latest, int size, double tau, double* smooth) {
   }
 }
 
-void sound_wave(const SoundRead* r, double at, float* to, int n) {
-  // At second `at` a page has been given the samples before it, not the one
-  // that begins there.
-  const long end = r ? std::lround(at * sound_rate) : 0;
+void sound_wave_channel(const SoundRead* r, int channel, double at, float* to,
+                        int n) {
+  const std::vector<float>* src =
+      !r ? nullptr
+      : (channel == 1 && !r->left.empty())  ? &r->left
+      : (channel == 2 && !r->right.empty()) ? &r->right
+                                            : &r->wave;
+  const long end = src ? std::lround(at * sound_rate) : 0;
   for (int i = 0; i < n; ++i) {
     const long k = end - n + i;
-    to[i] = r && k >= 0 && k < (long)r->wave.size() ? r->wave[(size_t)k] : 0.f;
+    to[i] = src && k >= 0 && k < (long)src->size() ? (*src)[(size_t)k] : 0.f;
   }
+}
+
+void sound_wave(const SoundRead* r, double at, float* to, int n) {
+  sound_wave_channel(r, 0, at, to, n);
 }
 
 std::vector<float> sound_raw(const SoundRead* r, bool fft, double at) {

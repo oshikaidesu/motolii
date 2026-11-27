@@ -41,13 +41,13 @@ struct Script::Own {
   std::vector<SketchLine> lines;         // its lines that draw
   // Parameter names bound directly on globalThis for 2D p5.js sketches.
   std::set<std::string> hostParamKeys;
-  JSAtom said[17] = {};  // the names each() says a copy by, made atoms once
+  JSAtom said[20] = {};  // the names each() says a copy by, made atoms once
                          // (JS_GetPropertyStr makes and frees one at every
                          // read: quickjs-ng quickjs.c)
 };
 
 // The names each() says a copy by, in order.
-extern const char* const script_copy_names[17];
+extern const char* const script_copy_names[20];
 
 }  // namespace motolii
 

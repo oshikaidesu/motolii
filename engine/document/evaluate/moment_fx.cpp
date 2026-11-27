@@ -1115,12 +1115,16 @@ void doc_layer_solid(Doc& d, int layer, ThingFx& e,
                      const ScreenTextures& textures) {
   Stage& s = *d.stage;
   thing_effects_draw(s, e.st, e.view, numbers, textures);
+  const bool moves = solid_moves(e.solidFile);
+  if (moves) e.parameters["time"] = e.cachedClipTime;
   if (solid_reads(e.solidFile))
     thing_fx_cover(
         s, e,
         (int)(e.parameters.count("precision") ? e.parameters["precision"]
                                               : 160)),
         thing_fx_solid(s, e, true);
+  else if (moves)
+    thing_fx_solid(s, e, true);
 }
 // AviUtl2 script queries about other layers (see aviutl_fx.h). Layers are in
 // stacking order, 1 = furthest back (doc_laid). Returns NaN for missing layers.

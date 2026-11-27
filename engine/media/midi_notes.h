@@ -17,13 +17,14 @@
 
 namespace motolii {
 
-// A note-on or note-off event, in the order of the file. The MIDI status byte
-// is 0x90 for on and 0x80 for off. A note-on with velocity 0 counts as an off.
-// `at` is in seconds.
+// A MIDI channel event in file order.
+// type: 0 = note on/off, 1 = CC (0xB0: pitch=cc#, velocity=val),
+// 2 = pitch bend (0xE0: velocity=0..16383), 3 = pressure (0xD0), 4 = program (0xC0).
 struct MidiEvent {
   double at = 0;
   bool on = false;
   int channel = 0, pitch = 0, velocity = 0;
+  int type = 0;
 };
 
 // Reads all note events of `file` with GStreamer. Returns an empty list if the

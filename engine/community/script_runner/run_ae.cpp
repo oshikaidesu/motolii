@@ -5,9 +5,11 @@
 
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <string>
 
+#include "base/file_read.h"
 #include "community/after_effects/lottie_bytecode.h"
 #include "community/after_effects/lottie_canonical.h"
 #include "community/script_runner/script_runner.h"
@@ -20,6 +22,25 @@ void setup_ae_expressions(JSRuntime* rt, JSContext* cx, std::string& trouble) {
   // bytecode table and returns its JSModuleDef. Every lottie module the shim
   // reaches was built into the table by lottie_precompile; a miss means the
   // graph changed since the build.
+  auto normalizer = +[](JSContext* cx, const char* base, const char* name,
+                        void* opaque) -> char* {
+    // Try disk-relative ES module resolution first for user/shelf scripts.
+    if (name && (name[0] == '.' || name[0] == '/')) {
+      const std::filesystem::path cand =
+          name[0] == '/'
+              ? std::filesystem::path(name)
+              : (std::filesystem::path(base ? base : "").parent_path() / name)
+                    .lexically_normal();
+      std::error_code ec;
+      if (std::filesystem::is_regular_file(cand, ec))
+        return js_strdup(cx, cand.generic_string().c_str());
+      const std::filesystem::path withJs =
+          std::filesystem::path(cand.generic_string() + ".js");
+      if (std::filesystem::is_regular_file(withJs, ec))
+        return js_strdup(cx, withJs.generic_string().c_str());
+    }
+    return lottie_canonical(cx, base, name, opaque);
+  };
   auto loader = +[](JSContext* cx, const char* name, void*) -> JSModuleDef* {
     const std::string n = name;
     for (std::size_t i = 0; i < kLottieBytecodeCount; ++i) {
@@ -36,11 +57,22 @@ void setup_ae_expressions(JSRuntime* rt, JSContext* cx, std::string& trouble) {
         return def;
       }
     }
-    std::fprintf(stderr, "lottie: %s is not in the bytecode table\n", name);
-    JS_ThrowReferenceError(cx, "lottie module not pre-compiled: %s", name);
+    // Fall back to loading ES modules directly from disk (shelves/ and user scripts).
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(n, ec)) {
+      const std::string src = read_text(n);
+      JSValue m = JS_Eval(cx, src.c_str(), src.size(), name,
+                          JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+      if (JS_IsException(m)) return nullptr;
+      auto* def = (JSModuleDef*)JS_VALUE_GET_PTR(m);
+      JS_FreeValue(cx, m);
+      return def;
+    }
+    std::fprintf(stderr, "module not found: %s\n", name);
+    JS_ThrowReferenceError(cx, "module not found: %s", name);
     return nullptr;
   };
-  JS_SetModuleLoaderFunc(rt, lottie_canonical, loader, nullptr);
+  JS_SetModuleLoaderFunc(rt, normalizer, loader, nullptr);
   // DOM globals must be set BEFORE the shim's imports evaluate, since
   // lottie-web's utils/common.js reads navigator.userAgent at top-level
   // and throws under QuickJS otherwise — which silently kills the

@@ -19,12 +19,20 @@ namespace {
 bool heard_where(const Stage::Sound& a, double now, double* at) {
   const double t = now - a.on;
   if (t < 0.0 || (a.lasts >= 0.0 && t > a.lasts)) return false;
-  // `into` is the seconds of the file that have gone by since the start of the
-  // cut.
+  // Support reverse playback (negative speed) cleanly within the clip range.
   const double fast = std::max(1e-3, std::fabs(a.speed)),
                into = (a.into + t) * fast;
   const double cut = a.to - a.from;
-  *at = a.from + (cut > 0.0 ? std::fmod(into, cut) : into);
+  if (a.speed < 0.0) {
+    if (cut > 0.0) {
+      const double rem = std::fmod(into, cut);
+      *at = std::max(a.from, a.to - rem);
+    } else {
+      *at = std::max(0.0, a.from + a.into - t * fast);
+    }
+  } else {
+    *at = a.from + (cut > 0.0 ? std::fmod(into, cut) : into);
+  }
   return true;
 }
 
@@ -109,10 +117,22 @@ void heard(const std::map<const void*, Stage::Sound>& told,
       // sought.
       if (!h.on)
         gst_element_get_state(h.bin, nullptr, nullptr, 200 * GST_MSECOND);
-      gst_element_seek(
-          h.bin, std::max(1e-3, std::fabs(a.speed)), GST_FORMAT_TIME,
-          (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE),
-          GST_SEEK_TYPE_SET, (gint64)(at * GST_SECOND), GST_SEEK_TYPE_NONE, -1);
+      const double rate =
+          a.speed < 0.0 ? -std::max(1e-3, std::fabs(a.speed))
+                        : std::max(1e-3, std::fabs(a.speed));
+      if (rate < 0.0) {
+        gst_element_seek(
+            h.bin, rate, GST_FORMAT_TIME,
+            (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE),
+            GST_SEEK_TYPE_SET, (gint64)(std::max(0.0, a.from) * GST_SECOND),
+            GST_SEEK_TYPE_SET, (gint64)(at * GST_SECOND));
+      } else {
+        gst_element_seek(
+            h.bin, rate, GST_FORMAT_TIME,
+            (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE),
+            GST_SEEK_TYPE_SET, (gint64)(at * GST_SECOND), GST_SEEK_TYPE_NONE,
+            -1);
+      }
     }
     // playbin's own volume, where 1 is unchanged. It follows the layer's
     // volume.

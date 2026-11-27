@@ -16,6 +16,7 @@
 #include "document/evaluate/shown.h"
 #include "document/marks.h"
 #include "document/scripts/expressions.h"
+#include "document/scripts/script_reads.h"
 #include "document/scripts/scripts.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/path_operations.h"
@@ -43,7 +44,12 @@ namespace {
 struct BehaviourRun {
   JSRuntime* rt = nullptr;
   JSContext* cx = nullptr;
-  std::map<std::string, JSValue> fns;  // type name -> `all` function
+  struct Entry {
+    JSValue fn = JS_UNDEFINED;
+    std::filesystem::file_time_type stamp{};
+    int ver = 0;
+  };
+  std::map<std::string, Entry> fns;  // type name -> `all` function + mtime
   // Cached array per (behaviour layer, t, n, offset, frequency, apart, seed).
   // The tuple catches every parameter the JS sees, so a changed parameter
   // (e.g. the user dragged the frequency slider) misses and recomputes.
@@ -51,19 +57,63 @@ struct BehaviourRun {
   std::map<Key, std::vector<double>> cache;
   std::mutex lock;
 
-  // Returns the `all` function for `type`, loading its JS file on first use.
-  // JS_UNDEFINED when the file is not there or does not compile.
+  static char* norm_mod(JSContext* cx, const char* base, const char* name,
+                        void*) {
+    std::string s = name ? name : "";
+    if (!s.empty() && s[0] == '.') {
+      std::string b = base ? base : "";
+      if (const size_t q = b.find('?'); q != std::string::npos) b.resize(q);
+      const size_t qn = s.find('?');
+      const std::string tail = qn == std::string::npos ? "" : s.substr(qn);
+      const std::string pathPart = qn == std::string::npos ? s : s.substr(0, qn);
+      const auto resolved =
+          (std::filesystem::path(b).parent_path() / pathPart).lexically_normal();
+      s = resolved.generic_string() + tail;
+    }
+    return js_strdup(cx, s.c_str());
+  }
+
+  static JSModuleDef* load_mod(JSContext* cx, const char* name, void*) {
+    std::string file = name ? name : "";
+    if (const size_t q = file.find('?'); q != std::string::npos) file.resize(q);
+    const std::string src = read_text(file);
+    if (src.empty()) return nullptr;
+    JSValue built = JS_Eval(cx, src.c_str(), src.size(), name,
+                            JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    if (JS_IsException(built)) return nullptr;
+    auto* m = (JSModuleDef*)JS_VALUE_GET_PTR(built);
+    JS_FreeValue(cx, built);
+    return m;
+  }
+
+  // Returns the `all` function for `type`, hot-reloading whenever its file changes.
   JSValue fn_of(const std::string& type) {
-    if (!rt) rt = JS_NewRuntime(), cx = JS_NewContext(rt);
-    auto it = fns.find(type);
-    if (it != fns.end()) return it->second;
+    if (!rt) {
+      rt = JS_NewRuntime();
+      cx = JS_NewContext(rt);
+      JS_SetModuleLoaderFunc(rt, norm_mod, load_mod, nullptr);
+    }
     const std::filesystem::path p = std::filesystem::absolute(
         doc_engine("..") / "shelves" / "behaviours" / (type + ".js"));
-    const std::string key = "__all_" + type;
+    std::error_code ec;
+    const auto stamp = std::filesystem::last_write_time(p, ec);
+    auto& entry = fns[type];
+    if (entry.ver > 0 && !ec && entry.stamp == stamp) return entry.fn;
+    if (entry.ver > 0) {
+      JS_FreeValue(cx, entry.fn);
+      entry.fn = JS_UNDEFINED;
+      cache.clear();
+    }
+    entry.stamp = stamp;
+    const int ver = ++entry.ver;
+    const std::string key = "__all_" + type + "_" + std::to_string(ver);
     const std::string wrap = "import { all } from '" + p.generic_string() +
-                             "';\nglobalThis['" + key + "'] = all;\n";
-    JSValue ran = JS_Eval(cx, wrap.c_str(), wrap.size(),
-                          (type + ".behaviour").c_str(), JS_EVAL_TYPE_MODULE);
+                             "?v=" + std::to_string(ver) + "';\nglobalThis['" +
+                             key + "'] = all;\n";
+    JSValue ran = JS_Eval(
+        cx, wrap.c_str(), wrap.size(),
+        (type + ".behaviour." + std::to_string(ver)).c_str(),
+        JS_EVAL_TYPE_MODULE);
     JSValue fn = JS_UNDEFINED;
     if (!JS_IsException(ran)) {
       for (JSContext* job; JS_ExecutePendingJob(rt, &job) > 0;) {
@@ -77,7 +127,7 @@ struct BehaviourRun {
       JS_FreeValue(cx, e);
     }
     JS_FreeValue(cx, ran);
-    return fns[type] = fn;
+    return entry.fn = fn;
   }
 
   // Returns the Float64Array for `type` at these parameters: the cached entry,
@@ -460,16 +510,59 @@ const std::vector<AbsentCopy>& doc_absent_copies(Doc& d, int layer,
 }
 
 std::string doc_text_shown(Doc& d, int layer, double now, bool* moves) {
-  const std::string typed = doc_word(d, layer, "text");
+  std::string result = doc_word(d, layer, "text");
   if (moves) *moves = false;
-  if (doc_word(d, layer, "fx").find(".am") == std::string::npos) return typed;
+  // JS scripts/expressions defining `sourceText(t, k, value)` drive dynamic text.
+  for (DocScript* sc : doc_expressions_on(d, layer)) {
+    if (!sc || !sc->run || !sc->run->ok() || !sc->run->says_text()) continue;
+    if (moves) *moves = true;
+    std::map<std::string, double> numbers;
+    std::map<std::string, std::string> words;
+    for (size_t i = 0; i < sc->parameters.size(); ++i) {
+      if (sc->parameters[i].kind == "select") {
+        const std::string w = doc_word(d, layer, sc->names[i].c_str());
+        words[sc->parameters[i].name] =
+            w.empty() ? sc->parameters[i].words.substr(
+                            0, sc->parameters[i].words.find(' '))
+                      : w;
+      } else {
+        numbers[sc->parameters[i].name] = doc_number(
+            d, layer, sc->names[i].c_str(), now, sc->parameters[i].usual);
+      }
+    }
+    const double raw_fps = doc_number(d, 0, "frame_rate", 0, 60.0);
+    const double fps = raw_fps > 0.0 ? raw_fps : 60.0;
+    const double bpm = doc_number(d, 0, "bpm", now, 0.0);
+    const double bpm_from = doc_number(d, 0, "bpm_from", 0, 0.0);
+    const double gone = doc_literal(d, layer, "begin", 0, 0);
+    const double begins = doc_literal(d, layer, "start", 0, 0) - gone;
+    const double own_t = doc_own_time(d, layer, now, now - begins);
+    words["kind"] = "text";
+    words["name"] = doc_word(d, layer, "name");
+    words["text"] = result;
+    numbers["time"] = now;
+    numbers["fps"] = fps;
+    numbers["frame"] = now * fps;
+    numbers["bpm"] = bpm;
+    numbers["bpm_from"] = bpm_from;
+    numbers["beat"] = bpm > 0.0 ? (now - bpm_from) * bpm / 60.0 : 0.0;
+    numbers["start"] = doc_literal(d, layer, "start", 0, 0);
+    numbers["duration"] = doc_literal(d, layer, "duration", 0, -1);
+    numbers["round"] = d.on_stage.round;
+    numbers["id"] = layer;
+    numbers["wide"] = doc_comp_wide(d);
+    numbers["high"] = doc_comp_high(d);
+    doc_script_reads(d, *sc->run);
+    result = sc->run->text(own_t, numbers, words, result);
+  }
+  if (doc_word(d, layer, "fx").find(".am") == std::string::npos) return result;
   const std::vector<AbsentEffect> on = doc_absent_on(d, layer, now);
-  if (!absent_text_on(on)) return typed;
+  if (!absent_text_on(on)) return result;
   if (moves) *moves = true;
   const double begins = doc_literal(d, layer, "start", 0, 0);
   return absent_text(on, layer, 1000.0 * begins,
                      1000.0 * doc_layer_ends(d, layer), 1000.0 * now, 60,
-                     typed);
+                     result);
 }
 
 bool doc_text_metrics_moves(Doc& d, int layer) {

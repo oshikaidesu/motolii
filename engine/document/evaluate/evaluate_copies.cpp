@@ -333,6 +333,11 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
     // AbsentMotion's repeat gives each copy its own opacity, for example the
     // far copies of a scatter field.
     const std::vector<AbsentCopy>& absent = doc_absent_copies(d, layer, now);
+    const bool scriptedColour =
+        scripted != d.place_cache.scripted.end() &&
+        std::any_of(scripted->second.copies.begin(),
+                    scripted->second.copies.end(),
+                    [](const ScriptCopy& c) { return c.colour >= 0.0; });
     const bool clears =
         (scripted != d.place_cache.scripted.end() &&
          std::any_of(scripted->second.copies.begin(),
@@ -354,8 +359,8 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
     const bool clearLate = !sheetClear &&
                            doc_number(d, layer, "stagger", 0, 0) > 0.0 &&
                            doc_key_times(d, layer, "opacity").size() > 1;
-    if (ramp.size() < 2 && letters.empty() && !clears && !clearEach &&
-        !pickEach && fadeTo == 1 && !clearLate)
+    if (ramp.size() < 2 && letters.empty() && !clears && !scriptedColour &&
+        !clearEach && !pickEach && fadeTo == 1 && !clearLate)
       doc_copy_looks_off(d, m, main);
     else {
       auto& faces = s.engine->getRenderableManager();
@@ -369,6 +374,19 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
           own = MaterialInstance::duplicate(main),
           faces.setMaterialInstanceAt(faces.getInstance(made.thing), 0, own);
         copy_filled(looks, made, own);
+        if (scripted != d.place_cache.scripted.end() && made.nth >= 0 &&
+            (size_t)made.nth < scripted->second.copies.size() &&
+            scripted->second.copies[(size_t)made.nth].colour >= 0.0) {
+          const long hex =
+              (long)scripted->second.copies[(size_t)made.nth].colour;
+          own->setParameter(
+              "wash",
+              float4{Color::toLinear<ACCURATE>(sRGBColor{
+                         float3{(float)((hex >> 16) & 255),
+                                (float)((hex >> 8) & 255), (float)(hex & 255)} /
+                         255.f}),
+                     1.f});
+        }
         // The copy's own letter, or its own line.
         if ((size_t)made.nth < letters.size())
           own->setParameter(

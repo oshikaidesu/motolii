@@ -38,11 +38,21 @@ std::vector<MidiEvent> midi_events(const char* file) {
     GstMapInfo map;
     if (b && GST_BUFFER_PTS_IS_VALID(b) &&
         gst_buffer_map(b, &map, GST_MAP_READ)) {
-      const int status = map.size >= 3 ? map.data[0] & 0xf0 : 0;
-      if (status == 0x80 || status == 0x90)
-        events.push_back({(double)GST_BUFFER_PTS(b) / (double)GST_SECOND,
-                          status == 0x90 && map.data[2] > 0, map.data[0] & 0x0f,
-                          map.data[1], map.data[2]});
+      const int status = map.size >= 2 ? map.data[0] & 0xf0 : 0;
+      const double at = (double)GST_BUFFER_PTS(b) / (double)GST_SECOND;
+      const int ch = map.data[0] & 0x0f;
+      if ((status == 0x80 || status == 0x90) && map.size >= 3)
+        events.push_back({at, status == 0x90 && map.data[2] > 0, ch,
+                          map.data[1], map.data[2], 0});
+      else if (status == 0xB0 && map.size >= 3)
+        events.push_back({at, false, ch, map.data[1], map.data[2], 1});
+      else if (status == 0xE0 && map.size >= 3)
+        events.push_back({at, false, ch, 0,
+                          (int)map.data[1] | ((int)map.data[2] << 7), 2});
+      else if (status == 0xD0 && map.size >= 2)
+        events.push_back({at, false, ch, 0, map.data[1], 3});
+      else if (status == 0xC0 && map.size >= 2)
+        events.push_back({at, false, ch, map.data[1], 0, 4});
       gst_buffer_unmap(b, &map);
     }
     gst_sample_unref(got);
@@ -64,6 +74,7 @@ std::map<double, double> midi_keys(const std::vector<MidiEvent>& events,
   double last = -1;
   bool last_off = true;
   for (const MidiEvent& e : events) {
+    if (e.type != 0) continue;
     if (channel >= 0 && e.channel != channel) continue;
     if (e.at <= last && !(last_off && e.on)) continue;
     if (e.on) {
@@ -102,7 +113,8 @@ double midi_bpm(const char* file) {
 double midi_spacing(const std::vector<MidiEvent>& events) {
   int low = 127, high = 0;
   for (const MidiEvent& e : events)
-    if (e.on) low = std::min(low, e.pitch), high = std::max(high, e.pitch);
+    if (e.type == 0 && e.on)
+      low = std::min(low, e.pitch), high = std::max(high, e.pitch);
   return 688.0 / std::max(1, high - low);
 }
 
@@ -116,6 +128,7 @@ const std::vector<MidiNote>& midi_of(const std::string& file) {
   // Index into `notes` of the note that is currently on, by channel and pitch.
   std::map<std::pair<int, int>, size_t> sounding;
   for (const MidiEvent& e : midi_events(file.c_str())) {
+    if (e.type != 0) continue;
     const auto key = std::make_pair(e.channel, e.pitch);
     if (auto was = sounding.find(key); was != sounding.end())
       notes[was->second].off = e.at, sounding.erase(was);

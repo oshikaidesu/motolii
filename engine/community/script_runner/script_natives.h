@@ -24,6 +24,8 @@ std::string ways_prelude();
 
 // The film's next picture, 1/60 s on: its size and its bytes.
 JSValue film_next(JSContext* cx, JSValueConst, int, JSValueConst*);
+// The film's picture at a given second: {w, h, data: RGBA} or null.
+JSValue film_at(JSContext* cx, JSValueConst, int, JSValueConst*);
 // What a promise was waiting on came: it goes on.
 JSValue jobs_run(JSContext* cx, JSValueConst, int, JSValueConst*);
 // A picture its sketch came with, by the name it gives it: only the last part

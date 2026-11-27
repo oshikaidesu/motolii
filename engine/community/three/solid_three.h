@@ -19,6 +19,8 @@ bool solid_is(const std::string& file);
 // `k.alpha`, as Raster Extrude does). The caller must then read the layer's
 // image back and pass its coverage to solid_three().
 bool solid_reads(const std::string& file);
+// Returns true if the shape animates over time (it reads `k.time`).
+bool solid_moves(const std::string& file);
 // A triangle mesh produced by a shape script.
 //   pos, nrm: vertex positions and normals, three floats per vertex.
 //   uv: texture coordinates, two floats per vertex, with three.js's v pointing

@@ -36,7 +36,8 @@ void evaluate_shadow_type(const Evaluation& evaluation) {
   bool soft = false;
   for (const EvaluatedLayer& one : lies)
     soft = soft || (one.on && !one.shown->light.isNull() &&
-                    doc_number(d, one.layer, "shadow_softness", 0, 0) > 0.0);
+                    doc_number(d, one.layer, "shadow_softness", evaluation.now,
+                               0) > 0.0);
   s.view->setShadowType(soft ? View::ShadowType::PCSS : View::ShadowType::PCF);
 }
 
@@ -81,8 +82,10 @@ void evaluate_lights(const Evaluation& evaluation) {
     // stands, they are as bright as that light.
     if (lights.getType(it) == LightManager::Type::SUN)
       lights.setIntensity(it, 42000.f * strong);
-    else
+    else {
       lights.setIntensityCandela(it, 42000.f * 36.f * strong);
+      lights.setFalloff(it, (float)doc_number(d, one.layer, "falloff", now, 10));
+    }
     if (lights.getType(it) == LightManager::Type::SUN)
       lights.setSunAngularRadius(
           it, (float)doc_number(d, one.layer, "sun_size", now, 1.09) / 2.f),

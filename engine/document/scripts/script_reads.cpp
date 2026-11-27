@@ -383,6 +383,81 @@ void doc_script_reads(Doc& d, Script& run) {
         std::clamp(0.4 * b0 + 0.2 * b1 + 0.2 * b2 + 0.2 * b3, 0.0, 1.0);
     return {b0, b1, b2, b3, rms};
   };
+  host.audio_channel = [&d](int layer, int channel,
+                            double t) -> std::vector<float> {
+    std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+    std::vector<int> targets;
+    if (layer > 0)
+      targets.push_back(layer);
+    else
+      for (int id : doc_layers(d)) {
+        const std::string k = doc_word(d, id, "kind");
+        if (k == "video" || k == "sound") targets.push_back(id);
+      }
+    std::vector<float> mix((size_t)sound_size, 0.f);
+    bool any = false;
+    for (int id : targets) {
+      double sec = 0;
+      if (!audio_second(d, id, t, &sec)) continue;
+      const std::string file = doc_word(d, id, "file");
+      if (file.empty()) continue;
+      if (const SoundRead* r = sound_of(file, true)) {
+        std::vector<float> one((size_t)sound_size);
+        sound_wave_channel(r, channel, sec, one.data(), sound_size);
+        for (size_t i = 0; i < mix.size(); ++i) mix[i] += one[i];
+        any = true;
+      }
+    }
+    return any ? mix : std::vector<float>{};
+  };
+  const auto resolve_midi_file = [&d](int current_layer,
+                                      const std::string& source) {
+    std::string file;
+    if (source.empty()) {
+      if (current_layer > 0) file = doc_word(d, current_layer, "script");
+    } else if (is_digits(source)) {
+      const int id = std::atoi(source.c_str());
+      if (id > 0) file = doc_word(d, id, "script");
+    } else {
+      for (const int id : doc_layers(d)) {
+        if (doc_word(d, id, "name") == source) {
+          file = doc_word(d, id, "script");
+          break;
+        }
+      }
+      if (file.empty()) file = source;
+    }
+    if (std::filesystem::path(file).extension() != ".mid") return std::string{};
+    return file;
+  };
+  host.midi_state = [&d, resolve_midi_file](int current_layer,
+                                            const std::string& source,
+                                            int channel,
+                                            double t) -> Script::HostReads::MidiState {
+    std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+    Script::HostReads::MidiState st;
+    const std::string file = resolve_midi_file(current_layer, source);
+    if (file.empty()) return st;
+    const auto& evs = cached_midi_events(file);
+    std::map<std::pair<int, int>, double> active;
+    for (const auto& ev : evs) {
+      if (ev.at > t) break;
+      if (channel >= 0 && ev.channel != channel) continue;
+      if (ev.type == 0) {
+        const auto key = std::make_pair(ev.channel, ev.pitch);
+        if (ev.on)
+          active[key] = std::clamp((double)ev.velocity / 127.0, 0.0, 1.0);
+        else
+          active.erase(key);
+      } else if (ev.type == 1) {
+        st.cc[ev.pitch] = std::clamp((double)ev.velocity / 127.0, 0.0, 1.0);
+      } else if (ev.type == 2) {
+        st.bend = std::clamp(((double)ev.velocity - 8192.0) / 8192.0, -1.0, 1.0);
+      }
+    }
+    for (const auto& [kp, vel] : active) st.notes.push_back({kp.second, vel});
+    return st;
+  };
   host.midi = [&d](int current_layer, const std::string& source, int channel,
                    double t) -> std::array<double, 4> {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);

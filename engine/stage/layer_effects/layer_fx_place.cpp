@@ -4,6 +4,8 @@
 #include <filament/TextureSampler.h>
 #include <filament/Viewport.h>
 
+#include <filesystem>
+
 #include "community/three/solid_three.h"
 #include "stage/layer_effects/layer_fx.h"
 #include "stage/render/render_draw.h"
@@ -151,7 +153,11 @@ void thing_fx_stand(Stage& s, ThingFx& e, const math::mat4& place, float2 half,
 }
 
 void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
-  std::string said = e.solidFile + " " + std::to_string(e.size.x) + " " +
+  std::error_code ec;
+  const auto st = std::filesystem::last_write_time(e.solidFile, ec);
+  const long long mtime = ec ? 0ll : (long long)st.time_since_epoch().count();
+  std::string said = e.solidFile + "@" + std::to_string(mtime) + " " +
+                     std::to_string(e.size.x) + " " +
                      std::to_string(e.size.y) + " " +
                      std::to_string(e.cover->times) + " " +
                      std::to_string(e.contoursKey);
