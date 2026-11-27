@@ -41,6 +41,7 @@
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/evaluate_camera.h"
 #include "document/evaluate/fx_list.h"
+#include "document/evaluate/moment_fx.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
@@ -290,30 +291,58 @@ void doc_look(Doc& d) {
   defaultAo.power = 1.1f;
   s.view->setBloomOptions({}), s.view->setVignetteOptions({}),
       s.view->setFogOptions({}), s.view->setAmbientOcclusionOptions(defaultAo),
-      s.view->setScreenSpaceReflectionsOptions({});
+      s.view->setScreenSpaceReflectionsOptions({}),
+      s.view->setTemporalAntiAliasingOptions({}),
+      s.view->setGuardBandOptions({});
   s.view->setAntiAliasing(View::AntiAliasing::NONE);
+  s.view->setDithering(View::Dithering::TEMPORAL);
   View::MultiSampleAntiAliasingOptions many =
       s.view->getMultiSampleAntiAliasingOptions();
   many.enabled = true;
   many.sampleCount = 4;
   s.view->setMultiSampleAntiAliasingOptions(many);
-  // Filament settings files are applied over the options above. A section that
-  // a file does not name stays as it is.
+  s.viewerShadowOverride = false;
+  s.viewerDofOverride = false;
+  // Filament settings files are applied over the options above. Every View
+  // field in viewer::Settings (TAA, SSR, DOF, VSM, MSAA, GuardBand, etc.) is
+  // forwarded instead of filtering to a hardcoded subset.
   if (!told.empty()) {
     filament::viewer::Settings in;
-    in.view.bloom = s.view->getBloomOptions(),
-    in.view.vignette = s.view->getVignetteOptions(),
+    in.view.antiAliasing = s.view->getAntiAliasing();
+    in.view.dithering = s.view->getDithering();
+    in.view.shadowType = s.view->getShadowType();
+    in.view.bloom = s.view->getBloomOptions();
+    in.view.vignette = s.view->getVignetteOptions();
     in.view.fog = s.view->getFogOptions();
-    in.view.ssao = s.view->getAmbientOcclusionOptions(),
+    in.view.ssao = s.view->getAmbientOcclusionOptions();
     in.view.screenSpaceReflections = s.view->getScreenSpaceReflectionsOptions();
+    in.view.dof = s.view->getDepthOfFieldOptions();
+    in.view.taa = s.view->getTemporalAntiAliasingOptions();
+    in.view.msaa = s.view->getMultiSampleAntiAliasingOptions();
+    in.view.vsmShadowOptions = s.view->getVsmShadowOptions();
+    in.view.guardBand = s.view->getGuardBandOptions();
+    in.view.renderQuality = s.view->getRenderQuality();
     filament::viewer::JsonSerializer read;
-    for (const std::string& t : told) read.readJson(t.c_str(), t.size(), &in);
-    s.view->setBloomOptions(in.view.bloom),
-        s.view->setVignetteOptions(in.view.vignette),
-        s.view->setFogOptions(in.view.fog);
-    s.view->setAmbientOcclusionOptions(in.view.ssao),
-        s.view->setScreenSpaceReflectionsOptions(
-            in.view.screenSpaceReflections);
+    for (const std::string& t : told) {
+      read.readJson(t.c_str(), t.size(), &in);
+      if (t.find("\"shadowType\"") != std::string::npos)
+        s.viewerShadowOverride = true;
+      if (t.find("\"dof\"") != std::string::npos) s.viewerDofOverride = true;
+    }
+    s.view->setAntiAliasing(in.view.antiAliasing);
+    s.view->setDithering(in.view.dithering);
+    s.view->setShadowType(in.view.shadowType);
+    s.view->setBloomOptions(in.view.bloom);
+    s.view->setVignetteOptions(in.view.vignette);
+    s.view->setFogOptions(in.view.fog);
+    s.view->setAmbientOcclusionOptions(in.view.ssao);
+    s.view->setScreenSpaceReflectionsOptions(in.view.screenSpaceReflections);
+    s.view->setDepthOfFieldOptions(in.view.dof);
+    s.view->setTemporalAntiAliasingOptions(in.view.taa);
+    s.view->setMultiSampleAntiAliasingOptions(in.view.msaa);
+    s.view->setVsmShadowOptions(in.view.vsmShadowOptions);
+    s.view->setGuardBandOptions(in.view.guardBand);
+    s.view->setRenderQuality(in.view.renderQuality);
   }
   // Remember the intensity of the light that the canvas was opened with.
   if (d.look.roomLight <= 0.f && s.scene->getIndirectLight())
@@ -420,6 +449,15 @@ void doc_look(Doc& d) {
         if (name == "clip_length") return doc_seconds(d);
         return doc_number(d, 0, doc_screen_parameter(file, name).c_str(),
                           d.stage->now, usual);
+      },
+      [&d](const std::string& file, const std::string& name) -> Texture* {
+        std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+        const int ref = (int)std::lround(doc_number(
+            d, 0,
+            doc_screen_parameter(fx_entry_path(file), name, fx_entry_id(file))
+                .c_str(),
+            d.stage->now, 0));
+        return doc_layer_picture_texture(d, ref);
       });
   // The background mode, colors/gradient, image, or HDR skybox come from the
   // active environment layer (or layer 0 when none is active).
@@ -799,6 +837,7 @@ void evaluate_camera(Evaluation& evaluation) {
 void evaluate_depth_of_field(const Evaluation& evaluation) {
   Doc& d = evaluation.d;
   Stage& s = evaluation.s;
+  if (s.viewerDofOverride) return;
   const std::vector<int>& sorts = evaluation.sorts;
   const int base = evaluation.base;
   View::DepthOfFieldOptions lens = s.view->getDepthOfFieldOptions();

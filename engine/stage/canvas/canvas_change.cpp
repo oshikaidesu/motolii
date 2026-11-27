@@ -75,8 +75,8 @@ void trim_at(Stage& s, Canvas2D* d, float cut, float begin, float offset) {
 void bend_at(Stage& s, Canvas2D* d, float round, float bloat, float zigzag,
              float ridges, float smooth, float offset,
              const std::vector<PathOpStep>& steps) {
-  const std::array<float, 11> is{round,  bloat, zigzag, ridges, smooth, offset,
-                                 0.f,    0.f,   0.f,    0.f,    0.f};
+  const std::array<float, 12> is{round,  bloat, zigzag, ridges, smooth, offset,
+                                 0.f,    0.f,   0.f,    0.f,    0.f,    0.f};
   if (!d->shape || d->plain.empty() || (is == d->bent && steps == d->bentSteps))
     return;
   d->bent = is;
@@ -91,7 +91,7 @@ void bend_at(Stage& s, Canvas2D* d, float round, float bloat, float zigzag,
       tvg_bend(d->shape, d->plain.data(), (uint32_t)d->plain.size(),
                d->plainAt.data(), (uint32_t)d->plainAt.size(),
                std::clamp(is[0], 0.f, 0.5f) * side,
-               100.f * std::clamp(is[1], -1.f, 1.f),
+               100.f * std::clamp(is[1], -4.f, 4.f),
                std::clamp(is[2], -4.f, 4.f) * high,
                (int)std::clamp(is[3], 0.f, 100.f), is[4] > 0.5f,
                std::clamp(is[5], -4.f, 4.f) * high, d->fine);

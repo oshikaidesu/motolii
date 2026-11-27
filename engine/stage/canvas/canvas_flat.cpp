@@ -47,7 +47,7 @@ void outline_put(tvg::Shape* o, const std::vector<tvg::PathCommand>& c,
 std::atomic<size_t> cuts_held{0};
 constexpr size_t cuts_most = 256ull << 20;
 // Returns a hash of every input a cut depends on.
-uint64_t cut_key(float3 trim, const std::array<float, 11>& bend,
+uint64_t cut_key(float3 trim, const std::array<float, 12>& bend,
                  const std::vector<PathOpStep>& steps,
                  const Canvas2D::Other& join, const Canvas2D::Other& morph,
                  const Canvas2D::Other& trace, float edgeWide, int zSlices) {
@@ -92,7 +92,7 @@ bool apply_path_steps(tvg::Shape* outShape,
         if (st.a != 0.f)
           ok = tvg_bend_one(pathBy.data(), (uint32_t)pathBy.size(),
                             pathAt.data(), (uint32_t)pathAt.size(), 1,
-                            100.f * std::clamp(st.a, -1.f, 1.f), 0.f, 0.f,
+                            100.f * std::clamp(st.a, -4.f, 4.f), 0.f, 0.f,
                             nextBy, nextAt);
         break;
       case 2:  // zigzag
@@ -113,7 +113,9 @@ bool apply_path_steps(tvg::Shape* outShape,
         if (st.a > 0.f)
           ok = sk_rough(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
                         std::max(st.b, 0.005f) * high,
-                        std::min(st.a, 0.5f) * high, 0, nextBy, nextAt);
+                        std::min(st.a, 0.5f) * high,
+                        (uint32_t)std::max(0, (int)std::floor(st.c)), nextBy,
+                        nextAt);
         break;
       case 5:  // resample
         if (st.a >= 2.f)
@@ -151,7 +153,7 @@ Canvas2D::Cuts::~Cuts() { cuts_held -= bytes; }
 
 Canvas2D* flat_mesh(Stage& s, const char* form, float wide, const mat4f& place,
                     float high, float3 colour, const char* lay, float4 edge,
-                    const Canvas2DFx& fx, int points, float inner,
+                    const Canvas2DFx& fx, float points, float inner,
                     float round) {
   // The path is built in a space 1024 points high; the width follows from
   // `wide`.
@@ -219,7 +221,7 @@ bool flat_recolor(Canvas2D* d, bool edge, float3 colour) {
 }
 
 void cut_at(Stage& s, Canvas2D* d, float3 trim,
-            const std::array<float, 11>& bend, Canvas2D::Other join,
+            const std::array<float, 12>& bend, Canvas2D::Other join,
             Canvas2D::Other morph, Canvas2D::Other trace,
             const std::vector<PathOpStep>& steps, float edgeWide,
             int wantZSlices) {
@@ -294,7 +296,7 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
       tvg_bend(d->outline, pathBy.data(), (uint32_t)pathBy.size(),
                pathAt.data(), (uint32_t)pathAt.size(),
                std::clamp(bend[0], 0.f, 0.5f) * d->plainSide,
-               100.f * std::clamp(bend[1], -1.f, 1.f), bend[2] * high,
+               100.f * std::clamp(bend[1], -4.f, 4.f), bend[2] * high,
                (int)std::clamp(bend[3], 0.f, 100.f), bend[4] > 0.5f,
                bend[5] * high, d->fine);
       if (bend[6] > 0.f) {
@@ -302,7 +304,8 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
         std::vector<tvg::PathCommand> c;
         std::vector<tvg::Point> p;
         if (sk_rough(cmds, cmdsCnt, pts, std::max(bend[7], 0.005f) * high,
-                     std::min(bend[6], 0.5f) * high, 0, c, p))
+                     std::min(bend[6], 0.5f) * high,
+                     (uint32_t)std::max(0, (int)std::floor(bend[11])), c, p))
           outline_put(d->outline, c, p);
       }
     }

@@ -193,6 +193,16 @@ bool screen_read(ScreenFx& fx, std::string& code) {
       fx.alpha = true;
       continue;
     }
+    if (const size_t sp = line.find("--sampler:"); sp != std::string::npos) {
+      std::string mode = line.substr(sp + 10);
+      while (!mode.empty() && std::isspace((unsigned char)mode.back()))
+        mode.pop_back();
+      fx.sampler = mode == "nearest"  ? 1
+                   : mode == "repeat" ? 2
+                   : mode == "mirror" ? 3
+                                      : 0;
+      continue;
+    }
     if (const size_t pad = line.find("--pad:"); pad != std::string::npos) {
       fx.padSpec = line.substr(pad + 6);
       while (!fx.padSpec.empty() &&

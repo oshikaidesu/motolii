@@ -75,10 +75,12 @@ inline const DocValue doc_values[] = {
     {"visible", doc_placed_kinds, 0, 1, false, nullptr},
     {"order", doc_kinds, -1e9, 1e9, false, nullptr},
     {"wide", "shape", 1e-3, 1e3, false, nullptr},
-    // points sets corner count (3 = triangle, 4 = quad, inner > 0 = star).
-    {"shape", "shape", 0, 0, false, "rect circle"},
+    // points sets corner count (3 = triangle, 4 = quad, inner > 0 = star; squircle p = 0.1..40).
+    {"shape", "shape", 0, 0, false,
+     "rect circle polygon star line null ring arc arrow squircle cog path "
+     "spiral chamfer wave"},
     // Crop as a share of width/height. Implemented via Filament's scissor.
-    {"points", "shape", 3, 360, false, nullptr},
+    {"points", "shape", 0.1, 360, false, nullptr},
     {"inner", "shape", 0, 1, false, nullptr},
     {"round", "shape text image", 0, 0.5, true, nullptr},
     {"crop_left", doc_visible_kinds, 0, 0.95, false, nullptr},
@@ -194,8 +196,8 @@ inline const DocValue doc_values[] = {
     // trim_offset slides the visible part along the path, in turns.
     {"trim_begin", "shape text", 0, 1, true, nullptr},
     {"trim_offset", "shape text", -1e3, 1e3, true, nullptr},
-    // bloat: -1 puckers in, 1 bloats out.
-    {"bloat", "shape text", -1, 1, true, nullptr},
+    // bloat: negative puckers in, positive bloats out (beyond ±1 flips petals).
+    {"bloat", "shape text", -4, 4, true, nullptr},
     {"zigzag", "shape text", -10, 10, true, nullptr},
     {"zigzag_ridges", "shape text", 0, 100, true, nullptr},
     {"zigzag_smooth", "shape text", 0, 1, true, nullptr},
@@ -239,6 +241,7 @@ inline const DocValue doc_values[] = {
     // rough: displacement as share of height. rough_detail: point spacing.
     {"rough", "shape", 0, 0.5, true, nullptr},
     {"rough_detail", "shape", 0.005, 1, true, nullptr},
+    {"rough_seed", "shape", 0, 1e6, true, nullptr},
     {"fill_rule", "shape", 0, 0, false, "nonzero evenodd"},
     // A behavior gives each copy of its connected layer a value, by copy number
     // and time. stagger: linear ramp min→max. oscillator: wave with frequency

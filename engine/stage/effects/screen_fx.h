@@ -120,6 +120,8 @@ struct ScreenFx {
   bool spill = false;
   // `// --alpha`: the effect's own alpha replaces the layer's shape.
   bool alpha = false;
+  // `// --sampler:nearest|repeat|mirror`: sampler mode passed to interop::draw.
+  int sampler = 0;
   // ISF pass targets. Double-buffered; persistent ones keep their image across
   // frames. `fine` = 16-bit float. Size is either a share of stage or fixed
   // points.
@@ -263,7 +265,7 @@ bool screen_moved(const ScreenStack& st);
 ScreenFx* screen_built(Stage& s, ScreenStack& st, const std::string& file);
 // Sets the stack to `files` (space-separated). No-op if unchanged.
 void screen_effects(Stage& s, ScreenStack& st, const std::string& files,
-                    ScreenNumbers numbers);
+                    ScreenNumbers numbers, ScreenTextures textures = nullptr);
 
 // Builds input textures for the current frame (images once, audio each frame).
 void screen_sounds(Stage& s, ScreenStack& st, ScreenFx& fx);

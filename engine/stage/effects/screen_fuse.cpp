@@ -298,8 +298,8 @@ FusedScreen* get_or_build_fused(Stage& s, ScreenFx* const* nodes, size_t count,
     if (foldToSrgb) wgsl += "  _c = _m_to_srgb(_c);\n";
   }
   for (size_t k = 0; k < count; ++k) {
-    wgsl += "  _m_in = _c; _c = clamp(_n" + std::to_string(k) +
-            "_run(_frag, _uv), vec4<f32>(0.0), vec4<f32>(1.0));\n";
+    wgsl += "  _m_in = _c; _c = _n" + std::to_string(k) +
+            "_run(_frag, _uv);\n";
   }
   if (foldToLinear) wgsl += "  _c = _m_to_linear(_c);\n";
   wgsl += "  return _c;\n}\n";
@@ -319,6 +319,7 @@ FusedScreen* get_or_build_fused(Stage& s, ScreenFx* const* nodes, size_t count,
 }  // namespace
 
 void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl) {
+  if (fx.sampler != 0) return;
   fx.pointwise = false;
   fx.pointwiseSksl = false;
   fx.preservesZeroAlpha = false;

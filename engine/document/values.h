@@ -167,6 +167,7 @@ inline const DocShown doc_shown[] = {
     {"voxel", "share", "%", "Squares", 0, 0.2, nullptr},
     {"rough", "share", "%", "Rough", 0, 0.2, nullptr},
     {"rough_detail", "share", "%", "Detail", 0.005, 0.2, nullptr},
+    {"rough_seed", "", "", "Seed", 0, 100, nullptr},
     {"trail", "thing", "", "Trail", 0, 0, nullptr},
     {"trail_length", "", "s", "Trail length", 0.05, 4, nullptr},
     {"fill_rule", "", "", "Fill rule", 0, 0, nullptr},

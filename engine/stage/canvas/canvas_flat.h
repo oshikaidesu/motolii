@@ -46,7 +46,7 @@ Canvas2D* flat_mesh(Stage& s, const char* form, float wide,
                     const filament::math::mat4f& place, float high,
                     filament::math::float3 colour, const char* lay = nullptr,
                     filament::math::float4 edge = filament::math::float4{0.f},
-                    const Canvas2DFx& fx = {}, int points = 6,
+                    const Canvas2DFx& fx = {}, float points = 6.f,
                     float inner = 0.5f, float round = 0.f);
 
 // Updates a cut flat_mesh's solid fill or stroke tint in place without rebuilding the mesh.
@@ -64,7 +64,7 @@ bool flat_recolor(Canvas2D* d, bool edge, filament::math::float3 colour);
 // the same struct. Finished cuts are cached by their inputs, within a limit
 // shared by all shapes.
 void cut_at(Stage& s, Canvas2D* d, filament::math::float3 trim,
-            const std::array<float, 11>& bend, Canvas2D::Other join = {},
+            const std::array<float, 12>& bend, Canvas2D::Other join = {},
             Canvas2D::Other morph = {}, Canvas2D::Other trace = {},
             const std::vector<PathOpStep>& steps = {},
             float edgeWide = -1.f, int wantZSlices = 1);

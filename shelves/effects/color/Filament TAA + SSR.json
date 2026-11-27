@@ -1,0 +1,26 @@
+{
+    "view": {
+        "taa": {
+            "enabled": true,
+            "feedback": 0.12,
+            "filterWidth": 1.0
+        },
+        "screenSpaceReflections": {
+            "enabled": true,
+            "thickness": 0.15,
+            "bias": 0.04,
+            "maxDistance": 4.0,
+            "stride": 2.0
+        },
+        "ssao": {
+            "enabled": true,
+            "aoType": "GTAO",
+            "quality": "MEDIUM",
+            "lowPassFilter": "HIGH",
+            "bentNormals": true,
+            "radius": 0.35,
+            "intensity": 0.85,
+            "power": 1.1
+        }
+    }
+}

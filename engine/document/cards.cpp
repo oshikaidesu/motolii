@@ -363,7 +363,7 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
         if (op == "zigzag")
           add_prop("zigzag_ridges"), add_prop("zigzag_smooth");
         else if (op == "rough")
-          add_prop("rough_detail");
+          add_prop("rough_detail"), add_prop("rough_seed");
         else if (op == "trim")
           add_prop("trim_begin"), add_prop("trim_offset");
         else if (op == "morph")

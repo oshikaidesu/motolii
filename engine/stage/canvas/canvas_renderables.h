@@ -146,7 +146,7 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
 // spiral, ring, arc, arrow, chamfer, squircle, cog, or SVG 'M...' data.
 // fine > 0: subdivide curves for deformation; unbent path kept in `d`.
 void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, int w, int h,
-               float in, int points, float inner, float round, float fine);
+               float in, float points, float inner, float round, float fine);
 
 // Aspect ratio of the image, or 0 on failure. Driver thread.
 float canvas_aspect(Stage& s, const char* file);
@@ -154,7 +154,7 @@ Canvas2D* flat(Stage& s, const char* form, float wide,
                const filament::math::mat4f& place, float high,
                filament::math::float3 colour, const char* lay = nullptr,
                filament::math::float4 edge = filament::math::float4{0.f},
-               const Canvas2DFx& fx = {}, int points = 4, float inner = 0.f,
+               const Canvas2DFx& fx = {}, float points = 4.f, float inner = 0.f,
                float round = 0.f);
 
 }  // namespace motolii

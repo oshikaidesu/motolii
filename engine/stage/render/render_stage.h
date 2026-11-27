@@ -211,6 +211,7 @@ struct Stage {
   // glTF asset/texture loaders (gltf_model.h).
   void* solids = nullptr;
   void* solidTextures = nullptr;
+  void* solidKtx2 = nullptr;
   // All entities on stage. `move` repositions them.
   std::vector<Renderable> renderables;
   // Active scissor rects (in composition pixels from top-left) per material so
@@ -272,6 +273,10 @@ struct Stage {
   // 1.f when the stage runs PBR Neutral tone mapping, so unlit display-referred
   // materials apply tone_keep.glsl and preserve exact sRGB colors.
   float toneKeep = 0.f;
+  // Set by doc_look when a Filament viewer .json explicitly sets shadowType or
+  // depthOfField so per-frame helpers do not overwrite the .json choice.
+  bool viewerShadowOverride = false;
+  bool viewerDofOverride = false;
 };
 
 // Updates `toneKeep` across all stage-scene unlit materials when the stage

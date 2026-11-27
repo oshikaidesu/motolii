@@ -313,8 +313,9 @@ struct Canvas2D {
   // 3D layer ids from a Lottie file; each gets its own sheet (canvas_deep).
   std::vector<uint32_t> deep;
   // Parameters as last applied by bend_at: round, bloat, zigzag, ridges,
-  // smooth, offset, rough, rough_detail, resample, voxel, path_smooth.
-  std::array<float, 11> bent{};
+  // smooth, offset, rough, rough_detail, resample, voxel, path_smooth,
+  // rough_seed.
+  std::array<float, 12> bent{};
   // Ordered path-operator stack as last applied (supports reorder & repeats).
   std::vector<PathOpStep> bentSteps;
   // True when the last applied operator produced pure voxel squares.

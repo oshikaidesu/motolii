@@ -197,7 +197,8 @@ std::vector<PathOpStep> doc_path_op_steps(Doc& d, int layer, double now,
     } else if (op == "rough") {
       const float v = num(pfx + "rough", 0);
       if (v > 0.f)
-        steps.push_back({4, v, num(pfx + "rough_detail", 0.03), 0.f});
+        steps.push_back({4, v, num(pfx + "rough_detail", 0.03),
+                         num(pfx + "rough_seed", 0)});
     } else if (op == "resample") {
       const float v = std::round(num(pfx + "resample", 0));
       if (v >= 2.f) steps.push_back({5, v, 0.f, 0.f});
@@ -282,7 +283,7 @@ void evaluate_cut_shape(Doc& d, int layer, DocShownLayer& t, double now) {
           num("zigzag_ridges", 5), num("zigzag_smooth", 0), num("offset", 0),
           num("rough", 0), num("rough_detail", 0.03),
           std::round(num("resample", 0)), num("voxel", 0),
-          num("path_smooth", 0)},
+          num("path_smooth", 0), num("rough_seed", 0)},
          join, morph, trace, opSteps, edgeWide, zSlices);
 }
 

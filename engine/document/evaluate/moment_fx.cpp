@@ -18,6 +18,7 @@
 #include "document/evaluate/shown.h"
 #include "document/marks.h"
 #include "document/scripts/scripts.h"
+#include "media/video_layer.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_extrude.h"
 #include "stage/effects/viewer_settings.h"
@@ -51,8 +52,9 @@ void refresh_matte_picture(Doc& d, int layer, Texture* pic) {
   }
 }
 // Returns true when a non-environment object layer defines its own tone mapping
-// (`tone_mapping` property) or carries a Filament viewer `.json` colorGrading
-// effect, so it renders through its own ThingFx::view with post-processing on.
+// (`tone_mapping` property) or carries a Filament viewer `.json` effect
+// (colorGrading, bloom, fog, vignette, ssao, ssr, taa, dof), so it renders
+// through its own ThingFx::view with post-processing on.
 bool doc_layer_grade_spec(Doc& d, int layer, std::string& tmWord,
                           std::vector<std::string>& told) {
   tmWord.clear();
@@ -68,13 +70,35 @@ bool doc_layer_grade_spec(Doc& d, int layer, std::string& tmWord,
       }));
     }
   }
-  const bool hasJsonGrade =
-      std::any_of(told.begin(), told.end(), [](const std::string& t) {
-        return t.find("\"colorGrading\"") != std::string::npos;
-      });
-  return !tmWord.empty() || hasJsonGrade;
+  return !tmWord.empty() || !told.empty();
 }
 }  // namespace
+
+Texture* doc_layer_picture_texture(Doc& d, int refLayer) {
+  if (refLayer <= 0) return nullptr;
+  if (const auto fxIt = d.effects.layerFx.find(refLayer);
+      fxIt != d.effects.layerFx.end()) {
+    if (Texture* pic = thing_fx_seen(fxIt->second.st)) return pic;
+  }
+  const auto shIt = d.on_stage.shown.find(refLayer);
+  if (shIt == d.on_stage.shown.end()) return nullptr;
+  const DocShownLayer& sh = shIt->second;
+  if (sh.drawn) {
+    if (sh.drawn->shownAt >= 0) {
+      if (const auto c = sh.drawn->cached.find(sh.drawn->shownAt);
+          c != sh.drawn->cached.end() && c->second)
+        return c->second;
+    }
+    if (sh.drawn->texture) return sh.drawn->texture;
+  }
+  if (sh.video) {
+    if (const auto p = sh.video->seen.find(sh.video->shown);
+        p != sh.video->seen.end() && p->second.light)
+      return p->second.light;
+    if (sh.video->cpuLight) return sh.video->cpuLight;
+  }
+  return nullptr;
+}
 
 bool doc_holds_fx(Doc& d, int layer) {
   if (doc_word(d, layer, "shape") != "null") return false;
@@ -204,7 +228,12 @@ void doc_layers_fx(Doc& d) {
             std::any_of(told.begin(), told.end(), [](const std::string& t) {
               return t.find("\"colorGrading\"") != std::string::npos;
             });
-        std::string key = hasJsonGrade ? "json:" : "tm:" + tmWord;
+        const std::string effTm =
+            tmWord.empty() ? (doc_word(d, 0, "tone_mapping").empty()
+                                  ? std::string("pbr_neutral")
+                                  : doc_word(d, 0, "tone_mapping"))
+                           : tmWord;
+        std::string key = hasJsonGrade ? "json:" : "tm:" + effTm;
         if (hasJsonGrade)
           for (const std::string& t : told) key += t;
         if (e.gradedKey != key || !e.grading) {
@@ -227,11 +256,11 @@ void doc_layers_fx(Doc& d) {
             static filament::ACESToneMapper aces;
             static filament::LinearToneMapper linear;
             const filament::ToneMapper* mapper =
-                tmWord == "linear"       ? (const filament::ToneMapper*)&linear
-                : tmWord == "agx"        ? (const filament::ToneMapper*)&agxNone
-                : tmWord == "agx_punchy" ? (const filament::ToneMapper*)&agxPunchy
-                : tmWord == "aces"       ? (const filament::ToneMapper*)&aces
-                                         : (const filament::ToneMapper*)&pbrNeutral;
+                effTm == "linear"       ? (const filament::ToneMapper*)&linear
+                : effTm == "agx"        ? (const filament::ToneMapper*)&agxNone
+                : effTm == "agx_punchy" ? (const filament::ToneMapper*)&agxPunchy
+                : effTm == "aces"       ? (const filament::ToneMapper*)&aces
+                                        : (const filament::ToneMapper*)&pbrNeutral;
             next = filament::ColorGrading::Builder()
                        .quality(filament::ColorGrading::QualityLevel::HIGH)
                        .toneMapper(mapper)
@@ -256,23 +285,43 @@ void doc_layers_fx(Doc& d) {
         e.view->setBloomOptions({});
         e.view->setFogOptions({});
         e.view->setVignetteOptions({});
+        e.view->setTemporalAntiAliasingOptions({});
+        e.view->setDepthOfFieldOptions({});
         if (!told.empty()) {
           filament::viewer::Settings in;
+          in.view.antiAliasing = e.view->getAntiAliasing();
+          in.view.dithering = e.view->getDithering();
+          in.view.shadowType = e.view->getShadowType();
           in.view.bloom = e.view->getBloomOptions();
           in.view.vignette = e.view->getVignetteOptions();
           in.view.fog = e.view->getFogOptions();
           in.view.ssao = e.view->getAmbientOcclusionOptions();
           in.view.screenSpaceReflections =
               e.view->getScreenSpaceReflectionsOptions();
+          in.view.dof = e.view->getDepthOfFieldOptions();
+          in.view.taa = e.view->getTemporalAntiAliasingOptions();
+          in.view.msaa = e.view->getMultiSampleAntiAliasingOptions();
+          in.view.vsmShadowOptions = e.view->getVsmShadowOptions();
+          in.view.guardBand = e.view->getGuardBandOptions();
+          in.view.renderQuality = e.view->getRenderQuality();
           filament::viewer::JsonSerializer read;
           for (const std::string& t : told)
             read.readJson(t.c_str(), t.size(), &in);
+          e.view->setAntiAliasing(in.view.antiAliasing);
+          e.view->setDithering(in.view.dithering);
+          e.view->setShadowType(in.view.shadowType);
           e.view->setBloomOptions(in.view.bloom);
           e.view->setVignetteOptions(in.view.vignette);
           e.view->setFogOptions(in.view.fog);
           e.view->setAmbientOcclusionOptions(in.view.ssao);
           e.view->setScreenSpaceReflectionsOptions(
               in.view.screenSpaceReflections);
+          e.view->setDepthOfFieldOptions(in.view.dof);
+          e.view->setTemporalAntiAliasingOptions(in.view.taa);
+          e.view->setMultiSampleAntiAliasingOptions(in.view.msaa);
+          e.view->setVsmShadowOptions(in.view.vsmShadowOptions);
+          e.view->setGuardBandOptions(in.view.guardBand);
+          e.view->setRenderQuality(in.view.renderQuality);
         }
       } else {
         e.view->setPostProcessingEnabled(false);
@@ -817,10 +866,23 @@ void doc_layers_fx(Doc& d) {
       }
     });
     d.effects.beforeOf.push_back(layer);
+    // Resolves `// --picture@<name>` inputs to another layer's rendered texture.
+    const ScreenTextures textures = [&d, layer = layer](
+                                        const std::string& file,
+                                        const std::string& name) -> Texture* {
+      std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+      const int ref = (int)std::lround(doc_number(
+          d, layer,
+          doc_screen_parameter(fx_entry_path(file), name, fx_entry_id(file))
+              .c_str(),
+          d.stage->now, 0));
+      return doc_layer_picture_texture(d, ref);
+    };
     // In the frame: draw the layer alone, run its effects.
-    s.before.push_back([&d, layer = layer, &e = e, numbers] {
-      if (!e.solidFile.empty()) return doc_layer_solid(d, layer, e, numbers);
-      thing_effects_draw(*d.stage, e.st, e.view, numbers, nullptr, &e);
+    s.before.push_back([&d, layer = layer, &e = e, numbers, textures] {
+      if (!e.solidFile.empty())
+        return doc_layer_solid(d, layer, e, numbers, textures);
+      thing_effects_draw(*d.stage, e.st, e.view, numbers, textures, &e);
       if (e.shell) doc_layer_shell(d, layer, e, true);
     });
     if (e.shell)
@@ -1049,9 +1111,10 @@ bool doc_fx_frame(Doc& d, int layer, const ThingFx& e, double* frame) {
 }
 // Draws a solid layer's effects; updates the solid from the image if needed.
 void doc_layer_solid(Doc& d, int layer, ThingFx& e,
-                     const ScreenNumbers& numbers) {
+                     const ScreenNumbers& numbers,
+                     const ScreenTextures& textures) {
   Stage& s = *d.stage;
-  thing_effects_draw(s, e.st, e.view, numbers);
+  thing_effects_draw(s, e.st, e.view, numbers, textures);
   if (solid_reads(e.solidFile))
     thing_fx_cover(
         s, e,

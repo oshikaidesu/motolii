@@ -281,8 +281,11 @@ std::string adapter_tabs_isf(std::string common, std::vector<AdapterTab> tabs,
          "texture(i, c) textureLod(i, isf_up(c) * frameRect.zw + frameRect.xy, "
          "0.0)\n"
          "void main(){adapter_given();vec4 adapter_out=vec4(0.,0.,0.,1.);" +
-         run + "gl_FragColor=PASSINDEX==" + std::to_string(tabs.size() - 1) +
-         "?vec4(adapter_out.rgb,1.):adapter_out;}\n";
+         run +
+         (body.find("--alpha") != std::string::npos
+              ? "gl_FragColor=adapter_out;}\n"
+              : "gl_FragColor=PASSINDEX==" + std::to_string(tabs.size() - 1) +
+                    "?vec4(adapter_out.rgb,1.):adapter_out;}\n");
 }
 
 }  // namespace motolii

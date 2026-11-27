@@ -290,7 +290,8 @@ bool doc_fx(Doc& d, int layer, double at, bool most, Canvas2DFx& fx,
           const float v = (float)num((pfx + "rough").c_str(), 0);
           if (v > 0.f)
             fx.pathSteps.push_back(
-                {4, v, (float)num((pfx + "rough_detail").c_str(), 0.03), 0.f});
+                {4, v, (float)num((pfx + "rough_detail").c_str(), 0.03),
+                 (float)num((pfx + "rough_seed").c_str(), 0)});
         } else if (op == "resample") {
           const float v =
               std::round((float)num((pfx + "resample").c_str(), 0));

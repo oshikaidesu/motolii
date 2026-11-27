@@ -287,6 +287,7 @@ void layer_evaluated(const Evaluation& evaluation, size_t i) {
     const float off = (float)doc_number(d, layer, "offset", now, 0);
     const float rgh = (float)doc_number(d, layer, "rough", now, 0);
     const float rgd = (float)doc_number(d, layer, "rough_detail", now, 0.03);
+    const float rgs = (float)doc_number(d, layer, "rough_seed", now, 0);
     const float rsp =
         std::round((float)doc_number(d, layer, "resample", now, 0));
     const float vox = (float)doc_number(d, layer, "voxel", now, 0);
@@ -302,7 +303,7 @@ void layer_evaluated(const Evaluation& evaluation, size_t i) {
         if (blt != 0.f) opSteps.push_back({1, blt, 0.f, 0.f});
         if (zig != 0.f) opSteps.push_back({2, zig, rdg, smz});
         if (off != 0.f) opSteps.push_back({3, off, 0.f, 0.f});
-        if (rgh > 0.f) opSteps.push_back({4, rgh, rgd, 0.f});
+        if (rgh > 0.f) opSteps.push_back({4, rgh, rgd, rgs});
         if (vox > 0.f) opSteps.push_back({6, vox, 0.f, 0.f});
       }
     }

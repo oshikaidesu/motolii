@@ -111,7 +111,7 @@ inline const DocCard doc_cards[] = {
     {"Paths",
      "points inner path_ops path_smooth path_falloff round bloat offset zigzag "
      "zigzag_ridges zigzag_smooth trim trim_begin trim_offset morph morph_to "
-     "morph_steps resample rough rough_detail voxel fill_rule trail "
+     "morph_steps resample rough rough_detail rough_seed voxel fill_rule trail "
      "trail_length",
      "kind", "text shape image"},
     // Alight Motion's Parenting Helper: how much of its parent's rotation and

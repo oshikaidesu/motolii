@@ -59,9 +59,13 @@ void doc_layer_stand(Doc& d, int layer, ThingFx& e);
 // Writes the layer's position on its effect image to frame. Returns false if
 // the layer has no frame.
 bool doc_fx_frame(Doc& d, int layer, const ThingFx& e, double* frame);
+// Returns the best available rendered/source Texture for `refLayer` (post-FX
+// output when present, otherwise Canvas2D or Video texture), or nullptr.
+filament::Texture* doc_layer_picture_texture(Doc& d, int refLayer);
 // Draws the effects of a solid layer during the frame render.
 void doc_layer_solid(Doc& d, int layer, ThingFx& e,
-                     const ScreenNumbers& numbers);
+                     const ScreenNumbers& numbers,
+                     const ScreenTextures& textures = nullptr);
 // Answers an AviUtl2 script's queries about other layers (aviutl_fx.h).
 // Supported: aviutl.layer, aviutl.layer_max, aviutl.layerN[.name][@seconds],
 // aviutl.groupN. Returns NaN if the layer does not exist.

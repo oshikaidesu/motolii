@@ -207,7 +207,7 @@ void screen_draw(Stage& s, ScreenStack& st, ScreenFx& fx, Texture* from,
     passing(-1);
     const int slot = screen_parameters(s, fx, numbers, 0, w, h);
     interop::draw(s.engine, fx.interop, read.data(), to, w, h, slot, nullptr,
-                  over);
+                  over, 0, fx.sampler);
     return;
   }
   // If the final pass targets a non-persistent full-size buffer, render that
@@ -227,21 +227,21 @@ void screen_draw(Stage& s, ScreenStack& st, ScreenFx& fx, Texture* from,
                                        t < 0 ? h : fx.targets[(size_t)t].h);
     if (t < 0 || isDirectLast) {
       interop::draw(s.engine, fx.interop, read.data(), to, w, h, slot, nullptr,
-                    over);
+                    over, 0, fx.sampler);
       continue;
     }
     ScreenFx::Target& into = fx.targets[(size_t)t];
     if (into.persistent) {
       const int back = 1 - into.front;
       interop::draw(s.engine, fx.interop, read.data(), into.into[back], into.w,
-                    into.h, slot);
+                    into.h, slot, nullptr, false, 0, fx.sampler);
       into.front = back;
     } else {
       PooledTarget* prev = pooled[(size_t)t];
       PooledTarget* next =
           screen_pool_acquire_target(s, into.w, into.h, into.fine);
       interop::draw(s.engine, fx.interop, read.data(), next->rt, into.w, into.h,
-                    slot);
+                    slot, nullptr, false, 0, fx.sampler);
       if (prev) screen_pool_release_target(s, prev);
       pooled[(size_t)t] = next;
     }
@@ -318,6 +318,7 @@ void sync_from_shared(Stage& s, ScreenFx& fx, SharedScreen& sh) {
   fx.source = sh.proto.source;
   fx.spill = sh.proto.spill;
   fx.alpha = sh.proto.alpha;
+  fx.sampler = sh.proto.sampler;
   fx.stamp = sh.stamp;
   fx.seen = sh.seen;
 }
@@ -355,7 +356,7 @@ ScreenFx* screen_built(Stage& s, ScreenStack& st, const std::string& entry) {
 }
 
 void screen_effects(Stage& s, ScreenStack& st, const std::string& files,
-                    ScreenNumbers numbers) {
+                    ScreenNumbers numbers, ScreenTextures textures) {
   if (st.files == files) return;
   st.files = files;
   // Release what was there: the stage draws to the screen again.
@@ -397,16 +398,18 @@ void screen_effects(Stage& s, ScreenStack& st, const std::string& files,
   s.view->setRenderTarget(st.target);
   // What lies under an image that reads it is copied from here.
   s.drawTarget = st.shot;
-  s.over = [&s, &st, numbers] {
+  s.over = [&s, &st, numbers, textures] {
     screen_frame_begin(s);
     for (ScreenFx* fx : st.fx) screen_fresh(s, *fx);
     // Fuse contiguous pointwise effects in the stage post-FX chain into single
     // GPU passes when >= 2 pointwise nodes sit adjacent.
     std::vector<std::pair<size_t, size_t>> runs;
     for (size_t i = 0; i < st.fx.size();) {
-      if (st.fx[i]->pointwise) {
+      if (st.fx[i]->pointwise && st.fx[i]->sampler == 0) {
         size_t j = i + 1;
-        while (j < st.fx.size() && st.fx[j]->pointwise) ++j;
+        while (j < st.fx.size() && st.fx[j]->pointwise &&
+               st.fx[j]->sampler == 0)
+          ++j;
         if (j - i >= 2) {
           runs.emplace_back(i, j);
           i = j;
@@ -436,7 +439,12 @@ void screen_effects(Stage& s, ScreenStack& st, const std::string& files,
             lastOfAll ? s.out : st.betweenTarget[(r + (k - fromIdx)) % 2];
         Texture* stepTex =
             lastOfAll ? nullptr : st.between[(r + (k - fromIdx)) % 2];
-        screen_draw(s, st, *st.fx[k], cur, stepTo, numbers);
+        ScreenFx& one = *st.fx[k];
+        one.othersNow.clear();
+        for (const std::string& nm : one.others)
+          one.othersNow.push_back(textures ? textures(one.numbers_key(), nm)
+                                           : nullptr);
+        screen_draw(s, st, one, cur, stepTo, numbers);
         cur = stepTex;
       }
     }

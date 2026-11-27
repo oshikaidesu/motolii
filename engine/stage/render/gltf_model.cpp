@@ -104,9 +104,13 @@ Solid* solid(Stage& s, const char* file, const mat4f& place, float high,
                                         beside[i].data(), beside[i].size()));
   }
   if (!s.solidTextures) s.solidTextures = gltfio::createStbProvider(s.engine);
+  if (!s.solidKtx2) s.solidKtx2 = gltfio::createKtx2Provider(s.engine);
   gltfio::TextureProvider* reader = (gltfio::TextureProvider*)s.solidTextures;
   resources.addTextureProvider("image/png", reader);
   resources.addTextureProvider("image/jpeg", reader);
+  if (s.solidKtx2)
+    resources.addTextureProvider("image/ktx2",
+                                 (gltfio::TextureProvider*)s.solidKtx2);
   if (!resources.loadResources(d->asset)) return nullptr;
   d->asset->releaseSourceData();
   const Aabb box = d->asset->getBoundingBox();
@@ -159,22 +163,27 @@ Mesh* solid_mesh(const char* file) {
       const cgltf_primitive& part = node.mesh->primitives[p];
       const cgltf_accessor* places = nullptr;
       const cgltf_accessor* ways = nullptr;
+      const cgltf_accessor* uvs = nullptr;
       for (cgltf_size a = 0; a < part.attributes_count; ++a) {
         if (part.attributes[a].type == cgltf_attribute_type_position)
           places = part.attributes[a].data;
         if (part.attributes[a].type == cgltf_attribute_type_normal)
           ways = part.attributes[a].data;
+        if (part.attributes[a].type == cgltf_attribute_type_texcoord &&
+            part.attributes[a].index == 0)
+          uvs = part.attributes[a].data;
       }
       if (part.type != cgltf_primitive_type_triangles || !places) continue;
       const uint32_t first = (uint32_t)m->pos.size();
       for (cgltf_size v = 0; v < places->count; ++v) {
-        float at[3] = {0, 0, 0}, faces[3] = {0, 0, 1};
+        float at[3] = {0, 0, 0}, faces[3] = {0, 0, 1}, tc[2] = {0, 0};
         cgltf_accessor_read_float(places, v, at, 3);
         if (ways) cgltf_accessor_read_float(ways, v, faces, 3);
+        if (uvs) cgltf_accessor_read_float(uvs, v, tc, 2);
         m->pos.push_back((world * float4{at[0], at[1], at[2], 1.f}).xyz);
         m->nrm.push_back(
             normalize((world * float4{faces[0], faces[1], faces[2], 0.f}).xyz));
-        m->uv.push_back(float2{0.f});
+        m->uv.push_back(float2{tc[0], tc[1]});
       }
       const cgltf_size corners =
           part.indices ? part.indices->count : places->count;

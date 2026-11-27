@@ -19,7 +19,7 @@ using filament::math::float4;
 using filament::math::mat4f;
 
 void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, int w, int h,
-               float in, int points, float inner, float round, float fine) {
+               float in, float points, float inner, float round, float fine) {
   const float cx = 0.5f * (float)w, cy = 0.5f * (float)h, rx = cx - in,
               ry = cy - in;
   // Line width of a wave or spiral: the stroke width, or a fraction of the
@@ -41,7 +41,8 @@ void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, int w, int h,
   // A line waving across the shape: `points` cycles along its width, with an
   // amplitude of `inner` as a fraction of the half height.
   else if (!strcmp(form, "wave")) {
-    const int cycles = std::clamp(points, 1, 100), n = 48 * cycles;
+    const int cycles = std::clamp((int)std::lround(points), 1, 100),
+              n = 48 * cycles;
     const float amp = (cy - thick) * std::clamp(inner, 0.f, 1.f);
     for (int k = 0; k <= n; ++k) {
       const float x = thick + ((float)w - 2.f * thick) * (float)k / (float)n,
@@ -53,7 +54,7 @@ void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, int w, int h,
   // A line winding out from the center spiral: `points` turns,
   // starting at `inner` of the way out.
   else if (!strcmp(form, "spiral")) {
-    const float turns = (float)std::clamp(points, 1, 50),
+    const float turns = (float)std::clamp((int)std::lround(points), 1, 50),
                 from = std::clamp(inner, 0.f, 0.95f);
     const int n = (int)(96.f * turns);
     for (int k = 0; k <= n; ++k) {
@@ -120,10 +121,10 @@ void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, int w, int h,
         : shape->moveTo(pts[k][0], pts[k][1]);
     shape->close();
   }
-  // A superellipse |x|^p + |y|^p = 1, where p is `points`. 2 is an ellipse and
-  // a higher p is squarer.
+  // A superellipse |x|^p + |y|^p = 1, where p is `points`. <2 gives astroid/star
+  // curves, 2 is an ellipse, and higher p is squarer.
   else if (!strcmp(form, "squircle")) {
-    const float p = std::clamp((float)points, 2.f, 40.f);
+    const float p = std::clamp(points, 0.1f, 40.f);
     for (int k = 0; k < 128; ++k) {
       const float a = TAU * (float)k / 128.f, c = std::cos(a), sn = std::sin(a);
       const float x = cx +
@@ -137,7 +138,8 @@ void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, int w, int h,
   // A cogwheel with `points` teeth, each `inner` of the radius deep and flat on
   // top.
   else if (!strcmp(form, "cog")) {
-    const int teeth = std::clamp(points, 3, 100), n = 4 * teeth;
+    const int teeth = std::clamp((int)std::lround(points), 3, 100),
+              n = 4 * teeth;
     const float deep = 1.f - std::clamp(inner, 0.02f, 0.9f);
     // Each tooth has four corners: rising, top, falling, bottom.
     for (int k = 0; k < n; ++k) {
@@ -148,13 +150,14 @@ void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, int w, int h,
     }
     shape->close();
   } else if (!strcmp(form, "polygon") || !strcmp(form, "star") ||
-             (!strcmp(form, "rect") && (points != 4 || inner > 0.f))) {
+             (!strcmp(form, "rect") &&
+              ((int)std::lround(points) != 4 || inner > 0.f))) {
     // rect with points != 4 is a polygon; with inner > 0 it is a star.
     // Plain rect (points == 4, inner == 0) falls through to appendRect so it
     // fills the full bounding box instead of the inscribed 1/sqrt(2) square.
     const bool star =
         !strcmp(form, "star") || (!strcmp(form, "rect") && inner > 0.f);
-    const int n = std::clamp(points, 3, 100) * (star ? 2 : 1);
+    const int n = std::clamp((int)std::lround(points), 3, 100) * (star ? 2 : 1);
     for (int k = 0; k < n; ++k) {
       // The first point is straight up.
       const float a = -0.5f * TAU / 2.f + TAU * (float)k / (float)n,
@@ -190,7 +193,7 @@ void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, int w, int h,
 
 Canvas2D* flat(Stage& s, const char* form, float wide, const mat4f& place,
                float high, float3 colour, const char* lay, float4 edge,
-               const Canvas2DFx& fx, int points, float inner, float round) {
+               const Canvas2DFx& fx, float points, float inner, float round) {
   return place_canvas(
       s,
       [&](Canvas2D* d, int* w, int* h) -> tvg::Paint* {

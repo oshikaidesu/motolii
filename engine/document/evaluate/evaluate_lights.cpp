@@ -31,6 +31,7 @@ using filament::View;
 void evaluate_shadow_type(const Evaluation& evaluation) {
   Doc& d = evaluation.d;
   Stage& s = evaluation.s;
+  if (s.viewerShadowOverride) return;
   const std::vector<EvaluatedLayer>& lies = evaluation.lies;
   bool soft = false;
   for (const EvaluatedLayer& one : lies)

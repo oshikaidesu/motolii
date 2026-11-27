@@ -49,7 +49,7 @@ void stage_sized_colour(LayerBuild& build) {
 // or turns it has, how deep its inner part is, and how round its corners are.
 struct ShapeNumbers {
   float wide;
-  int points;
+  float points;
   float inner, round;
 };
 ShapeNumbers shape_numbers(Doc& d, int layer, const std::string& shape,
@@ -69,17 +69,17 @@ ShapeNumbers shape_numbers(Doc& d, int layer, const std::string& shape,
       doc_among("wave spiral arc squircle cog polygon star rect", shape);
   const bool uses_inner =
       doc_among("wave spiral ring arc arrow chamfer cog star rect", shape);
-  const int points =
-      uses_points ? (int)doc_number(d, layer, "points", 0,
-                                    shape == "star"       ? 5
-                                    : shape == "rect"     ? 4
-                                    : shape == "arc"      ? 270
-                                    : shape == "squircle" ? 4
-                                    : shape == "cog"      ? 12
-                                    : shape == "spiral"   ? 3
-                                    : wave                ? 4
-                                                          : 6)
-                  : 6;
+  const float points =
+      uses_points ? (float)doc_number(d, layer, "points", 0,
+                                      shape == "star"       ? 5
+                                      : shape == "rect"     ? 4
+                                      : shape == "arc"      ? 270
+                                      : shape == "squircle" ? 4
+                                      : shape == "cog"      ? 12
+                                      : shape == "spiral"   ? 3
+                                      : wave                ? 4
+                                                            : 6)
+                  : 6.f;
   const float inner =
       uses_inner ? (float)doc_number(d, layer, "inner", 0,
                                      shape == "cog"       ? 0.2

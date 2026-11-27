@@ -588,15 +588,15 @@ bool doc_to_path(Doc& d, int layer) {
   Canvas2D made;
   tvg::Shape* shape = tvg::Shape::gen();
   flat_path(&made, shape, form.c_str(), w, h, 0.f,
-            (int)doc_number(d, layer, "points", 0,
-                            form == "star"       ? 5
-                            : form == "rect"     ? 4
-                            : form == "arc"      ? 270
-                            : form == "squircle" ? 4
-                            : form == "cog"      ? 12
-                            : form == "spiral"   ? 3
-                            : wave               ? 4
-                                                 : 6),
+            (float)doc_number(d, layer, "points", 0,
+                              form == "star"       ? 5
+                              : form == "rect"     ? 4
+                              : form == "arc"      ? 270
+                              : form == "squircle" ? 4
+                              : form == "cog"      ? 12
+                              : form == "spiral"   ? 3
+                              : wave               ? 4
+                                                   : 6),
             (float)doc_number(d, layer, "inner", 0,
                               form == "cog"       ? 0.2
                               : form == "arc"     ? 0.3
