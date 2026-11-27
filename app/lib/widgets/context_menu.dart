@@ -188,14 +188,19 @@ class ContextMenuList extends StatelessWidget {
       ],
     ),
     child: ConstrainedBox(
-      // A long list scrolls within [max].
+      // A long list scrolls within [max]. Consume scroll notifications so the
+      // owning ContextMenu's outer listener only closes on background scroll.
       constraints: BoxConstraints(maxHeight: max),
-      child: SingleChildScrollView(
-        child: FocusTraversalGroup(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [for (final it in items) _one(it)],
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (_) => true,
+        child: SingleChildScrollView(
+          primary: false,
+          child: FocusTraversalGroup(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [for (final it in items) _one(it)],
+            ),
           ),
         ),
       ),

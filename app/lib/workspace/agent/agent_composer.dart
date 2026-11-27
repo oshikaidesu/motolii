@@ -167,6 +167,10 @@ class _AgentComposerState extends State<AgentComposer> {
               ),
             ),
             SizedBox(height: Shape.s(6)),
+            if (talk.hasSettings) ...[
+              AgentSettings(talk),
+              SizedBox(height: Shape.s(6)),
+            ],
             ContextMenu(
               key: _cmdMenu,
               child: Row(
@@ -217,8 +221,6 @@ class _AgentComposerState extends State<AgentComposer> {
                     ),
                   ),
                   const Spacer(),
-                  AgentSettings(talk),
-                  SizedBox(width: Shape.s(8)),
                   _button(talk),
                 ],
               ),

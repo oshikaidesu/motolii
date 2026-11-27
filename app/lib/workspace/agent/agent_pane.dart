@@ -72,6 +72,7 @@ class AgentPane extends StatefulWidget {
 class _AgentPaneState extends State<AgentPane> {
   late final _agents = agentRegistry(ownFolder());
   final _find = TextEditingController(), _say = TextEditingController();
+  final _listScroll = ScrollController(), _chatScroll = ScrollController();
   final _selectionFocus = FocusNode(debugLabel: 'agent-selection');
   final _attachments = <String>[];
   final _expandedThoughts = <int>{};
@@ -82,6 +83,8 @@ class _AgentPaneState extends State<AgentPane> {
   void dispose() {
     _find.dispose();
     _say.dispose();
+    _listScroll.dispose();
+    _chatScroll.dispose();
     _selectionFocus.dispose();
     super.dispose();
   }
@@ -659,6 +662,8 @@ class _AgentPaneState extends State<AgentPane> {
           if (!a.installed) a,
       ];
       return ListView(
+        controller: _listScroll,
+        primary: false,
         padding: EdgeInsets.symmetric(vertical: Shape.s(2)),
         children: [
           if (ready.isNotEmpty) ...[
@@ -800,11 +805,17 @@ class _AgentPaneState extends State<AgentPane> {
   );
 
   Widget _conversation(AcpChatSession talk) => talk.entries.isEmpty
-      ? Align(alignment: Alignment.topLeft, child: _intro())
+      ? SingleChildScrollView(
+          controller: _chatScroll,
+          primary: false,
+          child: Align(alignment: Alignment.topLeft, child: _intro()),
+        )
       : SelectableRegion(
           focusNode: _selectionFocus,
           selectionControls: emptyTextSelectionControls,
           child: ListView(
+            controller: _chatScroll,
+            primary: false,
             reverse: true,
             padding: EdgeInsets.all(WindowTokens.inset),
             children: [

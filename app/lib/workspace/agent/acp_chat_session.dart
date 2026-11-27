@@ -118,8 +118,17 @@ class AcpChatSession extends ChangeNotifier {
   void Function({required bool turnEnded})? settled;
 
   /// The settings the agent offers for this session (ACP session config options: model, effort, mode…), as it
-  /// declared them; each [choose] sends one back. Motolii keeps no list of its own.
+  /// declared them; each [choose] / [chooseBool] sends one back. Motolii keeps no list of its own.
   var options = <SessionConfigOption>[];
+
+  /// Legacy session mode state when an agent declares `modes` outside `configOptions`.
+  SessionModeState? modes;
+
+  /// True when the agent exposed at least one session parameter or usage metric.
+  bool get hasSettings =>
+      options.isNotEmpty ||
+      (modes != null && modes!.availableModes.isNotEmpty) ||
+      (used != null && (size ?? 0) > 0);
 
   /// The session's context as the agent last told it (ACP usage_update): tokens in use and the window's size.
   int? used, size;
@@ -311,6 +320,7 @@ class AcpChatSession extends ChangeNotifier {
       );
       _session = session.sessionId;
       options = session.configOptions;
+      modes = session.modes;
       needsSignIn = false;
     } on RpcError catch (e) {
       if (e.code != ErrorCode.authRequired.code &&
@@ -466,7 +476,7 @@ class AcpChatSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Sets the agent's setting [id] to [value]; the agent answers with all its settings as they now are.
+  /// Sets the agent's select setting [id] to [value]; the agent answers with all its settings as they now are.
   Future<void> choose(String id, String value) async {
     final client = _client, session = _session;
     if (client == null || session == null) return;
@@ -474,6 +484,41 @@ class AcpChatSession extends ChangeNotifier {
       options = (await client.client.setSessionConfigOption(
         SetValueIdConfigOption(sessionId: session, configId: id, value: value),
       )).configOptions;
+    } catch (e) {
+      entries.add(Entry(Said.error, '$e'));
+    }
+    notifyListeners();
+  }
+
+  /// Sets the agent's boolean setting [id] to [value]; the agent answers with all its settings as they now are.
+  Future<void> chooseBool(String id, bool value) async {
+    final client = _client, session = _session;
+    if (client == null || session == null) return;
+    try {
+      options = (await client.client.setSessionConfigOption(
+        SetBooleanConfigOption(sessionId: session, configId: id, value: value),
+      )).configOptions;
+    } catch (e) {
+      entries.add(Entry(Said.error, '$e'));
+    }
+    notifyListeners();
+  }
+
+  /// Sets the legacy ACP session mode when declared outside `configOptions`.
+  Future<void> chooseMode(String modeId) async {
+    final client = _client, session = _session;
+    if (client == null || session == null) return;
+    try {
+      await client.client.setSessionMode(
+        SetSessionModeRequest(sessionId: session, modeId: modeId),
+      );
+      if (modes case final cur?) {
+        modes = SessionModeState(
+          currentModeId: modeId,
+          availableModes: cur.availableModes,
+          meta: cur.meta,
+        );
+      }
     } catch (e) {
       entries.add(Entry(Said.error, '$e'));
     }
@@ -547,6 +592,14 @@ class AcpChatSession extends ChangeNotifier {
         commands = up.availableCommands;
       case ConfigOptionSessionUpdate(:final configOptions):
         options = configOptions;
+      case CurrentModeSessionUpdate(:final currentModeId):
+        if (modes case final cur?) {
+          modes = SessionModeState(
+            currentModeId: currentModeId,
+            availableModes: cur.availableModes,
+            meta: cur.meta,
+          );
+        }
       case UsageSessionUpdate(used: final u, size: final z, :final meta):
         used = u ?? used;
         size = z ?? size;

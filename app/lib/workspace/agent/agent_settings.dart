@@ -1,17 +1,18 @@
-// The settings an agent offers for its session (ACP session config options: model, effort, mode…) and what it
-// reported of its usage, laid out as the Claude app lays out its message box: one button with the model and effort,
-// beside a small ring for the context in use. The button opens one menu (the app's ContextMenu) with every setting
-// under its name, the current choice ticked, and the usage in numbers at the end. The agent answers a choice with
-// all its settings as they now are, so one it adds (Opus's Fast mode) shows at once. Motolii keeps no list of models
-// or levels: what shows is what the agent declared, as in Zed's agent panel.
+// Exposes every session parameter an ACP agent declares (model, effort/thought_level,
+// mode, custom select/boolean options, legacy session modes, and context usage) as
+// individual 1-click chips with dedicated scrollable menus. Motolii keeps no hardcoded
+// model or effort list: everything shown comes directly from the ACP session.
 import 'dart:math' as math;
 
 import 'package:acpd/acpd.dart'
     show
+        SessionConfigBooleanOption,
         SessionConfigGroupedOptions,
+        SessionConfigOption,
         SessionConfigOptionCategory,
         SessionConfigSelectOptionValue,
-        SessionConfigUngroupedOptions;
+        SessionConfigUngroupedOptions,
+        SessionModeState;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
@@ -31,10 +32,31 @@ class AgentSettings extends StatefulWidget {
 class _AgentSettingsState extends State<AgentSettings> {
   final _menu = GlobalKey<ContextMenuState>();
 
-  List<SessionConfigSelectOptionValue> get _selects => [
-    for (final o in widget.talk.options)
-      if (o is SessionConfigSelectOptionValue) o,
-  ];
+  static int _rank(SessionConfigOption o) {
+    final cat = o.category;
+    final lowId = o.id.toLowerCase();
+    if (cat == SessionConfigOptionCategory.model || lowId == 'model') return 0;
+    if (cat == SessionConfigOptionCategory.thoughtLevel ||
+        lowId.contains('effort') ||
+        lowId.contains('thought') ||
+        lowId.contains('reason')) {
+      return 1;
+    }
+    if (cat == SessionConfigOptionCategory.mode || lowId == 'mode') return 2;
+    return 3;
+  }
+
+  List<SessionConfigOption> get _ordered {
+    final list = [...widget.talk.options];
+    list.sort((a, b) => _rank(a).compareTo(_rank(b)));
+    return list;
+  }
+
+  bool get _hasModeOption => widget.talk.options.any(
+    (o) =>
+        o.category == SessionConfigOptionCategory.mode ||
+        o.id.toLowerCase() == 'mode',
+  );
 
   static List<({String value, String name, String? about})> _choices(
     SessionConfigSelectOptionValue o,
@@ -48,108 +70,193 @@ class _AgentSettingsState extends State<AgentSettings> {
       (value: c.value, name: c.name, about: c.description),
   ];
 
-  /// Whether choice [i] shows before "more": not when it says the same as a choice above, as an older one of it does
-  /// (Claude Agent lists Opus 4.8 after Opus 5.5 in the same words, and its /model shows only the first). The current
-  /// choice always shows.
-  static bool _first(
-    List<({String value, String name, String? about})> all,
-    int i,
-    String now,
-  ) =>
-      all[i].value == now ||
-      all[i].about == null ||
-      !all.take(i).any((c) => c.about == all[i].about);
-
-  static String _now(SessionConfigSelectOptionValue o) =>
+  static String _currentLabel(SessionConfigSelectOptionValue o) =>
       _choices(o).where((c) => c.value == o.currentValue).firstOrNull?.name ??
       o.currentValue;
 
-  /// The button's words: the model and the effort, as the Claude app shows "Opus 5.5" with its effort.
-  String get _label => [
-    for (final kind in [
-      SessionConfigOptionCategory.model,
-      SessionConfigOptionCategory.thoughtLevel,
-    ])
-      if (_selects.where((o) => o.category == kind).firstOrNull case final o?)
-        _now(o),
-  ].join(' · ');
+  static String _chipLabel(SessionConfigSelectOptionValue o) {
+    final val = _currentLabel(o);
+    if (o.category == SessionConfigOptionCategory.model ||
+        o.id.toLowerCase() == 'model') {
+      return val;
+    }
+    return '${o.name}: $val';
+  }
 
-  void _open(Offset global, {Set<String> more = const {}}) {
+  void _openSelect(Offset global, SessionConfigSelectOptionValue o) {
     final box = _menu.currentContext?.findRenderObject() as RenderBox?;
     if (box == null) return;
-    final talk = widget.talk;
+    final items = <ContextMenuItem>[
+      ContextMenuItem(o.name, null, id: 'agent-${o.id}'),
+      const ContextMenuItem.rule(),
+    ];
+    switch (o.options) {
+      case SessionConfigUngroupedOptions(:final options):
+        for (final c in options) {
+          items.add(
+            ContextMenuItem(
+              c.name,
+              () => widget.talk.choose(o.id, c.value),
+              keys: c.value == o.currentValue ? '✓' : '',
+              why: c.description ?? '',
+              id: 'agent-${o.id}-${c.value}',
+            ),
+          );
+        }
+      case SessionConfigGroupedOptions(:final groups):
+        for (final (gi, g) in groups.indexed) {
+          if (gi > 0) items.add(const ContextMenuItem.rule());
+          items.add(ContextMenuItem(g.name, null, id: 'agent-${o.id}-g-$gi'));
+          for (final c in g.options) {
+            items.add(
+              ContextMenuItem(
+                '  ${c.name}',
+                () => widget.talk.choose(o.id, c.value),
+                keys: c.value == o.currentValue ? '✓' : '',
+                why: c.description ?? '',
+                id: 'agent-${o.id}-${c.value}',
+              ),
+            );
+          }
+        }
+    }
+    _menu.currentState?.show(box.globalToLocal(global), items);
+  }
+
+  void _openLegacyModes(Offset global, SessionModeState modes) {
+    final box = _menu.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) return;
     _menu.currentState?.show(box.globalToLocal(global), [
-      for (final (i, o) in _selects.indexed) ...[
-        if (i > 0) const ContextMenuItem.rule(),
-        ContextMenuItem(o.name, null, id: 'agent-${o.id}'),
-        ..._rows(o, more, (more) => _open(global, more: more)),
-      ],
-      if (_usage(talk) case final rows when rows.isNotEmpty) ...[
-        const ContextMenuItem.rule(),
-        for (final (name, said) in rows)
-          ContextMenuItem(name, null, why: said, id: 'agent-usage-$name'),
-      ],
+      const ContextMenuItem('Mode', null, id: 'agent-legacy-mode'),
+      const ContextMenuItem.rule(),
+      for (final m in modes.availableModes)
+        ContextMenuItem(
+          m.name,
+          () => widget.talk.chooseMode(m.id),
+          keys: m.id == modes.currentModeId ? '✓' : '',
+          why: m.description ?? '',
+          id: 'agent-mode-${m.id}',
+        ),
     ]);
   }
 
-  /// One setting's choices, the current one ticked; older ones fold into a last "N more" row that opens the menu again
-  /// with them shown.
-  List<ContextMenuItem> _rows(
-    SessionConfigSelectOptionValue o,
-    Set<String> more,
-    void Function(Set<String>) reopen,
-  ) {
-    final all = _choices(o);
-    final shown = [
-      for (var k = 0; k < all.length; k++)
-        if (more.contains(o.id) || _first(all, k, o.currentValue)) all[k],
-    ];
-    return [
-      for (final c in shown)
-        ContextMenuItem(
-          '  ${c.name}',
-          () => widget.talk.choose(o.id, c.value),
-          keys: c.value == o.currentValue ? '✓' : '',
-          // Two settings may offer the same name (Default), so a row is named by its setting and value.
-          id: 'agent-${o.id}-${c.value}',
-        ),
-      if (shown.length < all.length)
-        ContextMenuItem(
-          '  ${all.length - shown.length} more',
-          () => reopen({...more, o.id}),
-          keys: '▸',
-          id: 'agent-${o.id}-more',
-        ),
-    ];
+  void _openUsage(Offset global, List<(String, String)> rows) {
+    final box = _menu.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    _menu.currentState?.show(box.globalToLocal(global), [
+      for (final (name, said) in rows)
+        ContextMenuItem(name, null, why: said, id: 'agent-usage-$name'),
+    ]);
   }
+
+  Widget _pill({
+    required Key key,
+    required String label,
+    required VoidCallback onTap,
+    bool active = false,
+  }) => Pressable(
+    key: key,
+    onTap: onTap,
+    builder: (context, h) => Container(
+      constraints: const BoxConstraints(maxWidth: 200),
+      padding: EdgeInsets.symmetric(
+        horizontal: Shape.s(6),
+        vertical: Shape.s(2),
+      ),
+      decoration: BoxDecoration(
+        color: active ? WindowTokens.raised : WindowTokens.card,
+        borderRadius: Shape.round(WindowTokens.chipRadius),
+        border: Border.all(
+          color: active ? Accent.fill : (h ? Grey.g44 : WindowTokens.line),
+        ),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyles.micro(
+          active ? Accent.ink : (h ? Grey.g95 : Grey.g76),
+        ),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final talk = widget.talk, label = _label;
+    final talk = widget.talk;
+    final ordered = _ordered;
+    final legacyModes = !_hasModeOption ? talk.modes : null;
+    final usageRows = _usage(talk);
     final share = (talk.used != null && (talk.size ?? 0) > 0)
         ? talk.used! / talk.size!
         : null;
     return ContextMenu(
       key: _menu,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Wrap(
+        spacing: Shape.s(4),
+        runSpacing: Shape.s(4),
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          if (share != null) ...[
-            CustomPaint(size: Size.square(Shape.z(12)), painter: _Ring(share)),
-            SizedBox(width: Shape.s(8)),
-          ],
-          if (_selects.isNotEmpty)
+          for (final o in ordered)
+            switch (o) {
+              SessionConfigSelectOptionValue() => Builder(
+                builder: (b) => _pill(
+                  key: ValueKey('agent-opt-${o.id}'),
+                  label: '${_chipLabel(o)} ▾',
+                  onTap: () {
+                    final box = b.findRenderObject() as RenderBox?;
+                    if (box != null) {
+                      _openSelect(box.localToGlobal(Offset.zero), o);
+                    }
+                  },
+                ),
+              ),
+              SessionConfigBooleanOption() => _pill(
+                key: ValueKey('agent-bool-${o.id}'),
+                label: '${o.name}: ${o.currentValue ? 'On' : 'Off'}',
+                active: o.currentValue,
+                onTap: () => talk.chooseBool(o.id, !o.currentValue),
+              ),
+            },
+          if (legacyModes != null && legacyModes.availableModes.isNotEmpty)
+            Builder(
+              builder: (b) {
+                final cur = legacyModes.availableModes
+                    .where((m) => m.id == legacyModes.currentModeId)
+                    .firstOrNull;
+                return _pill(
+                  key: const ValueKey('agent-opt-mode'),
+                  label: 'Mode: ${cur?.name ?? legacyModes.currentModeId} ▾',
+                  onTap: () {
+                    final box = b.findRenderObject() as RenderBox?;
+                    if (box != null) {
+                      _openLegacyModes(
+                        box.localToGlobal(Offset.zero),
+                        legacyModes,
+                      );
+                    }
+                  },
+                );
+              },
+            ),
+          if (share != null)
             Builder(
               builder: (b) => Pressable(
-                onTap: () {
-                  final box = b.findRenderObject() as RenderBox?;
-                  if (box != null) _open(box.localToGlobal(Offset.zero));
-                },
-                builder: (context, h) => Text(
-                  '${label.isEmpty ? 'Settings' : label} ▾',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyles.label(h ? Grey.g95 : Grey.g76),
+                key: const ValueKey('agent-usage-ring'),
+                onTap: usageRows.isEmpty
+                    ? null
+                    : () {
+                        final box = b.findRenderObject() as RenderBox?;
+                        if (box != null) {
+                          _openUsage(box.localToGlobal(Offset.zero), usageRows);
+                        }
+                      },
+                builder: (_, _) => Padding(
+                  padding: EdgeInsets.symmetric(horizontal: Shape.s(2)),
+                  child: CustomPaint(
+                    size: Size.square(Shape.z(12)),
+                    painter: _Ring(share),
+                  ),
                 ),
               ),
             ),
