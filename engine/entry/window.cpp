@@ -333,8 +333,10 @@ const char* motolii_spent(Motolii* m) {
 }
 // Starts or stops playback. The call is queued and does not wait.
 int motolii_play(Motolii* m, int playing) {
-  return posted(m, "play",
-                [m, playing] { m->playback.playing = playing != 0; });
+  return posted(m, "play", [m, playing] {
+    if (playing != 0 && !m->playback.playing) m->playback.fresh = true;
+    m->playback.playing = playing != 0;
+  });
 }
 // Returns the current time in seconds.
 double motolii_now(Motolii* m) { return m->playback.now; }

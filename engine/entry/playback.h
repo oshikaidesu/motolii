@@ -13,6 +13,9 @@ namespace motolii {
 struct Playback {
   // True while the project plays (motolii_play).
   std::atomic<bool> playing{false};
+  // True on the first render-thread frame after playback starts so stale idle
+  // time is never added to playback.now.
+  bool fresh{false};
   // True if playback goes round the work area. False if it stops at the end.
   // Atomic so it can be read without the document lock.
   std::atomic<bool> loop{true};

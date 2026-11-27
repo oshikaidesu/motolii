@@ -302,15 +302,28 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       // Advance by wall clock; loop at the end of the work area.
       if (m->playback.playing) {
         std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
-        const double runs = doc_seconds(*m->d),
-                     on = m->playback.now +
-                          std::chrono::duration<double>(t - last).count();
+        const double runs = doc_seconds(*m->d);
         double from = 0.0, to = runs;
         doc_work(*m->d, &from, &to);
-        if (on >= to && !m->playback.loop)
-          m->playback.now = to, m->playback.playing = false;
-        else
-          m->playback.now = on >= to || on < from ? from : on;
+        if (m->playback.fresh) {
+          // Never add stale idle wall time on the first frame after play starts;
+          // only rewind when parked at/past the end (or before work-in while looping).
+          m->playback.fresh = false;
+          if (m->playback.now >= to - 1e-4)
+            m->playback.now = from;
+          else if (m->playback.loop && m->playback.now < from)
+            m->playback.now = from;
+        } else {
+          const double dt = std::clamp(
+              std::chrono::duration<double>(t - last).count(), 0.0, 0.25);
+          const double on = m->playback.now + dt;
+          if (on >= to && !m->playback.loop)
+            m->playback.now = to, m->playback.playing = false;
+          else if (m->playback.loop && (on >= to || on < from))
+            m->playback.now = from;
+          else
+            m->playback.now = std::min(on, to);
+        }
       }
       last = t;
       const uint64_t drew_before = m->display.drew_at;

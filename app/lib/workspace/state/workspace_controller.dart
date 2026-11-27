@@ -284,7 +284,23 @@ class WorkspaceController extends ChangeNotifier {
   int get frame => playhead.frame;
   set frame(int f) => playhead.frame = f;
   bool get playing => playhead.playing;
-  set playing(bool p) => playhead.playing = p;
+  set playing(bool p) {
+    if (p && !playhead.playing) {
+      final (wFrom, wTo) = work;
+      final wIn = (wFrom * fps).round().clamp(0, duration);
+      final wOut = (wTo * fps).round().clamp(0, duration);
+      final hasWork = wOut > wIn;
+      final endFrame = hasWork ? wOut : duration;
+      final startFrame = hasWork ? wIn : 0;
+      if (frame >= endFrame) {
+        playhead.frame = startFrame;
+      } else if ((inside?.looping ?? true) && hasWork && frame < wIn) {
+        playhead.frame = wIn;
+      }
+    }
+    playhead.playing = p;
+  }
+
   List<int> get strikes => playhead.strikes;
   set strikes(List<int> frames) => playhead.strikes = frames;
   String timecode([int? f]) => playhead.timecode(f);

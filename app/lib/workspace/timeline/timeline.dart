@@ -199,22 +199,16 @@ class _TimelinePaneState extends State<TimelinePane>
 
   // ---------------------------------------------------------------- play
 
+  int _startFrame = -1;
+  bool _clockCaughtUp = false;
+
   void _changed() {
     final ws = workspace!;
     if (ws.playing && !_ticker.isActive) {
       _ticker.start();
       _lastFrame = -1;
-      if (ws.frame >= WorkspaceController.duration) {
-        ws.frame = 0;
-      } else if (timeline_service.isLooping(ws)) {
-        // When loop is on and the playhead is outside the work area, jump to its start so playback is not silent.
-        final (wFrom, wTo) = ws.work;
-        final wIn = (wFrom * WorkspaceController.fps).round();
-        final wOut = (wTo * WorkspaceController.fps).round();
-        if (wIn < wOut && (ws.frame < wIn || ws.frame >= wOut)) {
-          ws.frame = wIn;
-        }
-      }
+      _startFrame = ws.frame;
+      _clockCaughtUp = false;
     } else if (!ws.playing && _ticker.isActive) {
       _ticker.stop();
     }
@@ -228,10 +222,20 @@ class _TimelinePaneState extends State<TimelinePane>
     final ws = workspace!;
     // The engine keeps the clock. The playhead shows the time of the last frame it drew.
     final nowSec = timeline_service.clockSeconds(ws);
-    _lastFrame = (nowSec * WorkspaceController.fps).round().clamp(
+    final candidate = (nowSec * WorkspaceController.fps).round().clamp(
       0,
       WorkspaceController.duration,
     );
+    // Ignore stale pre-rewind snapshot frames right after play starts so a
+    // rewind from the end never gets immediately stopped on tick 1.
+    if (!_clockCaughtUp) {
+      if ((candidate - _startFrame).abs() <= 4 || e.inMilliseconds > 150) {
+        _clockCaughtUp = true;
+      } else {
+        return;
+      }
+    }
+    _lastFrame = candidate;
     ws.frame = _lastFrame;
     _follow(_lastFrame);
     if (!timeline_service.isLooping(ws)) {
