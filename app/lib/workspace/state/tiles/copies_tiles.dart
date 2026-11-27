@@ -1,6 +1,7 @@
 // Tiles for the Expression / Relation / CSS entries on the Create shelf.
 // Drawn in another isolate via TileQueue, cached in ~/Library/Caches/Motolii/tiles/,
-// and played on loop by TileMoving.
+// and played on loop by TileMoving. Static expressions/relations automatically sweep
+// their most representative parameter via tellingKnob (same mechanism as Effects shelf).
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
@@ -8,7 +9,9 @@ import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/storage/script_files.dart' show linesOf, writtenAt;
 import 'package:motolii/storage/shelf_disk.dart';
+import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
+import 'package:motolii/workspace/state/tiles/tile_knob.dart';
 import 'package:motolii/workspace/state/tiles/tile_media.dart';
 import 'package:motolii/workspace/state/tiles/tile_queue.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart'
@@ -24,7 +27,7 @@ abstract final class CopiesTiles {
   /// The cache path of [file]'s tile, named by its path and modification time.
   static String home(String file) {
     final at = existsFile(file) ? writtenAt(file).microsecondsSinceEpoch : 0;
-    return tileHome('copies3', '$file|$at|v3');
+    return tileHome('copies4', '$file|$at|v4');
   }
 
   /// Returns [file]'s tile, or '' when it is not drawn yet or the engine rejects the file. It is requested once.
@@ -36,6 +39,8 @@ abstract final class CopiesTiles {
   /// Draws each file's tile at its cache path and returns the paths drawn.
   static List<String> draw(String dir, List<(String, String)> files) {
     final extras = <String>[];
+    final probe = makeTempFolder('motolii_copies_probe');
+    extras.add(probe);
     try {
       return drawTiles(dir, 'motolii_copies', files, (j) => j.$2, (
         m,
@@ -43,13 +48,22 @@ abstract final class CopiesTiles {
         home,
       ) {
         final (f, _) = job;
-        final on = _put(m, f, extras);
+        final target = _put(m, f, extras);
+        if (target <= 0) return false;
+        // If the expression/relation stands still over tileMoments, automatically
+        // discover and sweep its most telling parameter via tellingKnob.
+        final sweep = autoSweepKnob(m, target, probe, file: f, dir: dir);
         final base = home.substring(0, home.length - 4);
-        final pictures = [
-          if (on)
-            for (final (k, at) in tileMoments.indexed)
-              if (m.at(at) && m.still('${base}_$k.png')) '${base}_$k.png',
-        ];
+        final pictures = <String>[];
+        for (final (k, at) in tileMoments.indexed) {
+          if (sweep case (final knob, final from, final to)) {
+            final u = k / (tileMoments.length - 1);
+            m.set(target, knob, easeAlong([from, to], u * u * (3 - 2 * u)));
+          }
+          if (m.at(at) && m.still('${base}_$k.png')) {
+            pictures.add('${base}_$k.png');
+          }
+        }
         if (pictures.length >= tileMoments.length) {
           if (hostIsMacOS) runTool('sips', ['-Z', '192', ...pictures]);
           copyFile(pictures[tileStill], home);
@@ -80,16 +94,15 @@ abstract final class CopiesTiles {
   static const _palette = ['ff5a5f', 'ffd166', '4ecdc4', '5b8cff', 'c084fc'];
 
   /// Builds the tile's scene for expression/relation/CSS file [f].
-  /// Returns whether the engine accepted the file cleanly.
-  static bool _put(Motolii m, String f, List<String> extras) {
+  /// Returns the target layer ID (> 0) on success, or 0 if the engine rejected [f].
+  static int _put(Motolii m, String f, List<String> extras) {
     m
       ..say(0, 'behind', 'colour')
       ..say(0, 'background', '181c24');
 
     final stem = f.split('/').last.toLowerCase();
 
-    // 1. Relations (shelves/relations/*.js): tailored stage per relation so each
-    // motion (orbit, row, follow, push, gravity, flock, swell, look, etc.) is unmistakable.
+    // 1. Relations (shelves/relations/*.js).
     if (f.contains('/relations/')) {
       return _putRelation(m, f, stem);
     }
@@ -99,10 +112,9 @@ abstract final class CopiesTiles {
       return _putCss(m, f, stem);
     }
 
-    // 3. Special expressions whose defaults are 0 or need companion layers to move.
+    // 3. Special expressions whose defaults are all 0 or require companion layers (floor/audio/backdrop).
     if (stem == 'wave.js') return _putWave(m, f);
     if (stem == 'field.js') return _putField(m, f);
-    if (stem == 'scale_assist.js') return _putScaleAssist(m, f);
     if (stem == 'rigid_body.js') return _putRigidBody(m, f);
     if (stem == 'wind.js') return _putWind(m, f);
     if (stem == 'away_from_dark.js') return _putAwayFromDark(m, f);
@@ -113,15 +125,23 @@ abstract final class CopiesTiles {
       return _putLetterAnimator(m, f, stem);
     }
 
-    // 5. Multi-copy distribution expressions (Repeater, AE Grid/Ring/Stagger, Maze, Sunflower, Wave rows, Poster).
+    // 5. Generic expression / distribution (Repeater, AE Grid/Ring/Stagger, Scale Assist,
+    //    Maze, Sunflower, Wave rows, Poster, and any user-added expression).
+    //    If static over time, autoSweepKnob picks and sweeps its telling parameter automatically.
     final explicitCopies = _head(f, 'copies');
-    final shape = _said(f, 'make shape') ?? 'circle';
+    final single =
+        explicitCopies == null &&
+        f.contains('/expressions/') &&
+        stem != 'repeater.js';
+    final shape = _said(f, 'make shape') ?? (single ? 'rect' : 'circle');
     final t = m.add('shape', shape);
     final rawSize = _head(f, 'size') ?? 0.1;
     m
-      ..say(t, 'fill', 'ff3366')
-      ..set(t, 'size', (rawSize * 2.5).clamp(0.08, 0.6))
-      ..set(t, 'copies', explicitCopies ?? 6);
+      ..say(t, 'fill', single ? 'ff6b8b ffd166' : 'ff5a5f')
+      ..say(t, 'copy_fill', 'ff5a5f ffd166 4ecdc4 5b8cff c084fc')
+      ..set(t, 'size', single ? 0.85 : (rawSize * 2.5).clamp(0.14, 0.6))
+      ..set(t, 'copies', single ? 1 : (explicitCopies ?? 7));
+    if (single) m.set(t, 'round', 0.18);
     for (final l in linesOf(
       f,
     ).takeWhile((l) => l.startsWith('//') && !l.startsWith('// then '))) {
@@ -136,38 +156,7 @@ abstract final class CopiesTiles {
     final ok =
         _answered(m, m.later('fx_file', layer: t, word: f)) &&
         _answered(m, m.later('code', word: f));
-    if (!ok) return false;
-
-    final t0 = tileMoments.first, t1 = tileMoments.last;
-    if (stem == 'repeater.js') {
-      m
-        ..say(t, 'copy_fill', 'ff5a5f ffd166 4ecdc4 5b8cff c084fc')
-        ..set(t, 'copies', 7)
-        ..set(t, 'size', 0.28)
-        ..key(t, 'js_StepX', t0, 0.08)
-        ..key(t, 'js_StepX', t1, 0.36)
-        ..key(t, 'js_Turn', t0, 0)
-        ..key(t, 'js_Turn', t1, 180);
-    } else if (stem == 'ae_grid.js') {
-      m
-        ..say(t, 'copy_fill', 'ffd166 ff5a5f 5b8cff')
-        ..set(t, 'size', 0.16)
-        ..key(t, 'js_Spacing', t0, 75)
-        ..key(t, 'js_Spacing', t1, 175);
-    } else if (stem == 'ae_ring.js') {
-      m
-        ..say(t, 'copy_fill', 'ff5a5f ffd166 4ecdc4')
-        ..set(t, 'size', 0.16)
-        ..key(t, 'js_Turn', t0, 0)
-        ..key(t, 'js_Turn', t1, 150)
-        ..key(t, 'js_Radius', t0, 180)
-        ..key(t, 'js_Radius', t1, 310);
-    } else if (stem == 'ae_stagger.js') {
-      m
-        ..say(t, 'copy_fill', '4ecdc4 5b8cff c084fc')
-        ..set(t, 'size', 0.2);
-    }
-    return true;
+    return ok ? t : 0;
   }
 
   static bool _isLetterAnimator(String stem) => const {
@@ -188,7 +177,7 @@ abstract final class CopiesTiles {
     'texflow.js',
   }.contains(stem);
 
-  static bool _putLetterAnimator(Motolii m, String f, String stem) {
+  static int _putLetterAnimator(Motolii m, String f, String stem) {
     final t = m.add('text', defaultTextFont);
     final isOut = stem.endsWith('_out.js') || stem == 'print_off.js';
     m
@@ -199,7 +188,7 @@ abstract final class CopiesTiles {
       ..set(t, 'size', 0.62)
       ..set(t, 'align', 0.5)
       ..set(t, 'duration', isOut ? 1.45 : 2.2);
-    if (!_answered(m, m.later('fx_file', layer: t, word: f))) return false;
+    if (!_answered(m, m.later('fx_file', layer: t, word: f))) return 0;
     if (stem.startsWith('slide_') ||
         stem == 'bounce_in.js' ||
         stem == 'spring_in.js' ||
@@ -212,10 +201,10 @@ abstract final class CopiesTiles {
         ..set(t, 'js_length', 0.5)
         ..set(t, 'js_delay', 0.08);
     }
-    return true;
+    return t;
   }
 
-  static bool _putWave(Motolii m, String f) {
+  static int _putWave(Motolii m, String f) {
     final t = m.add('shape', 'circle');
     m
       ..say(t, 'fill', '4ecdc4')
@@ -227,19 +216,19 @@ abstract final class CopiesTiles {
       m,
       m.later('fx_file', layer: t, word: '$dir/create/repeats/repeater.js'),
     )) {
-      return false;
+      return 0;
     }
     m.set(t, 'js_StepX', 0.36);
-    if (!_answered(m, m.later('fx_file', layer: t, word: f))) return false;
+    if (!_answered(m, m.later('fx_file', layer: t, word: f))) return 0;
     m
       ..set(t, 'js_wave_y', 0.45)
       ..set(t, 'js_wave_phase', 1.2)
       ..set(t, 'js_wave_speed', 1.4)
       ..set(t, 'js_wave_size', 0.3);
-    return true;
+    return t;
   }
 
-  static bool _putField(Motolii m, String f) {
+  static int _putField(Motolii m, String f) {
     final t0 = tileMoments.first, t1 = tileMoments.last;
     final t = m.add('shape', 'circle');
     m
@@ -252,44 +241,30 @@ abstract final class CopiesTiles {
       m,
       m.later('fx_file', layer: t, word: '$dir/create/repeats/repeater.js'),
     )) {
-      return false;
+      return 0;
     }
     m
       ..set(t, 'js_Columns', 5)
       ..set(t, 'js_StepX', 0.44)
       ..set(t, 'js_StepY', -0.44);
-    if (!_answered(m, m.later('fx_file', layer: t, word: f))) return false;
+    if (!_answered(m, m.later('fx_file', layer: t, word: f))) return 0;
     m
       ..set(t, 'js_field_radius', 0.85)
       ..set(t, 'js_field_size', 1.6)
       ..set(t, 'js_field_push', 0.32)
       ..key(t, 'js_field_x', t0, -1.25)
       ..key(t, 'js_field_x', t1, 1.25);
-    return true;
+    return t;
   }
 
-  static bool _putScaleAssist(Motolii m, String f) {
-    final t0 = tileMoments.first, t1 = tileMoments.last;
-    final t = m.add('shape', 'rect');
-    m
-      ..say(t, 'fill', 'ff6b8b ffd166')
-      ..set(t, 'size', 0.85)
-      ..set(t, 'round', 0.2);
-    if (!_answered(m, m.later('fx_file', layer: t, word: f))) return false;
-    m
-      ..key(t, 'js_assist_amount', t0, 0.58)
-      ..key(t, 'js_assist_amount', t1, 1.72);
-    return true;
-  }
-
-  static bool _putRigidBody(Motolii m, String f) {
+  static int _putRigidBody(Motolii m, String f) {
     final floor = m.add('shape', 'rect');
     m
       ..say(floor, 'fill', '475569')
       ..set(floor, 'size', 0.16)
       ..set(floor, 'wide', 16)
       ..set(floor, 'y', -0.82);
-    if (!_answered(m, m.later('fx_file', layer: floor, word: f))) return false;
+    if (!_answered(m, m.later('fx_file', layer: floor, word: f))) return 0;
     m.set(floor, 'js_mass', 0);
 
     final boxes = m.add('shape', 'rect');
@@ -305,20 +280,20 @@ abstract final class CopiesTiles {
       m,
       m.later('fx_file', layer: boxes, word: '$dir/create/repeats/repeater.js'),
     )) {
-      return false;
+      return 0;
     }
     m
       ..set(boxes, 'js_StepX', 0.48)
       ..set(boxes, 'js_StepY', 0.14)
       ..set(boxes, 'js_Rotate', 14);
-    if (!_answered(m, m.later('fx_file', layer: boxes, word: f))) return false;
+    if (!_answered(m, m.later('fx_file', layer: boxes, word: f))) return 0;
     m
       ..set(boxes, 'js_bounce', 0.65)
       ..set(boxes, 'js_gravity', 1.6);
-    return true;
+    return boxes;
   }
 
-  static bool _putWind(Motolii m, String f) {
+  static int _putWind(Motolii m, String f) {
     final dir = f.substring(0, f.lastIndexOf('/expressions/'));
     final rigid = '$dir/expressions/rigid_body.js';
     final floor = m.add('shape', 'rect');
@@ -328,7 +303,7 @@ abstract final class CopiesTiles {
       ..set(floor, 'wide', 16)
       ..set(floor, 'y', -0.85);
     if (!_answered(m, m.later('fx_file', layer: floor, word: rigid))) {
-      return false;
+      return 0;
     }
     m.set(floor, 'js_mass', 0);
 
@@ -345,25 +320,25 @@ abstract final class CopiesTiles {
       m,
       m.later('fx_file', layer: boxes, word: '$dir/create/repeats/repeater.js'),
     )) {
-      return false;
+      return 0;
     }
     m
       ..set(boxes, 'js_StepX', 0.34)
       ..set(boxes, 'js_StepY', 0.32);
     if (!_answered(m, m.later('fx_file', layer: boxes, word: rigid))) {
-      return false;
+      return 0;
     }
     m
       ..set(boxes, 'js_gravity', 0.35)
       ..set(boxes, 'js_bounce', 0.4);
-    if (!_answered(m, m.later('fx_file', layer: boxes, word: f))) return false;
+    if (!_answered(m, m.later('fx_file', layer: boxes, word: f))) return 0;
     m
       ..set(boxes, 'js_wind', 24)
       ..set(boxes, 'js_lift', 7);
-    return true;
+    return boxes;
   }
 
-  static bool _putAwayFromDark(Motolii m, String f) {
+  static int _putAwayFromDark(Motolii m, String f) {
     final t0 = tileMoments.first, t1 = tileMoments.last;
     m.say(0, 'background', 'e2e8f0');
     final dark = m.add('shape', 'circle');
@@ -384,21 +359,21 @@ abstract final class CopiesTiles {
       m,
       m.later('fx_file', layer: dots, word: '$dir/create/repeats/repeater.js'),
     )) {
-      return false;
+      return 0;
     }
     m
       ..set(dots, 'js_Columns', 5)
       ..set(dots, 'js_StepX', 0.45)
       ..set(dots, 'js_StepY', -0.45);
-    if (!_answered(m, m.later('fx_file', layer: dots, word: f))) return false;
+    if (!_answered(m, m.later('fx_file', layer: dots, word: f))) return 0;
     m
       ..set(dots, 'js_video', dark.toDouble())
       ..set(dots, 'js_reach', 0.35)
       ..set(dots, 'js_push', 0.85);
-    return true;
+    return dots;
   }
 
-  static bool _putRiseToSound(Motolii m, String f, List<String> extras) {
+  static int _putRiseToSound(Motolii m, String f, List<String> extras) {
     final tmp = makeTempFolder('motolii_sound_tile');
     extras.add(tmp);
     final wav = '$tmp/pulse.wav';
@@ -423,10 +398,10 @@ abstract final class CopiesTiles {
       m,
       m.later('fx_file', layer: bars, word: '$dir/create/repeats/repeater.js'),
     )) {
-      return false;
+      return 0;
     }
     m.set(bars, 'js_StepX', 0.32);
-    if (!_answered(m, m.later('fx_file', layer: bars, word: f))) return false;
+    if (!_answered(m, m.later('fx_file', layer: bars, word: f))) return 0;
     if (made != null && made.exitCode == 0 && existsFile(wav)) {
       final audio = m.add('video', wav);
       m
@@ -435,10 +410,10 @@ abstract final class CopiesTiles {
         ..set(bars, 'js_end', 1800)
         ..set(bars, 'js_height', 520);
     }
-    return true;
+    return bars;
   }
 
-  static bool _putCss(Motolii m, String f, String stem) {
+  static int _putCss(Motolii m, String f, String stem) {
     final t0 = tileMoments.first, t1 = tileMoments.last;
     final isGroupCss =
         stem.contains('flex') ||
@@ -460,7 +435,7 @@ abstract final class CopiesTiles {
       m
         ..key(cards.first, 'scale_x', t0, 0.7)
         ..key(cards.first, 'scale_x', t1, 1.85);
-      return _answered(m, m.later('fx_file', layer: grp, word: f));
+      return _answered(m, m.later('fx_file', layer: grp, word: f)) ? grp : 0;
     }
     final t = m.add('text', defaultTextFont);
     m
@@ -470,10 +445,10 @@ abstract final class CopiesTiles {
       ..say(t, 'split', 'letters')
       ..set(t, 'size', 0.72)
       ..set(t, 'align', 0.5);
-    return _answered(m, m.later('fx_file', layer: t, word: f));
+    return _answered(m, m.later('fx_file', layer: t, word: f)) ? t : 0;
   }
 
-  static bool _putRelation(Motolii m, String f, String stem) {
+  static int _putRelation(Motolii m, String f, String stem) {
     final t0 = tileMoments.first, t1 = tileMoments.last;
     final members = <int>[];
     int? leader;
@@ -501,12 +476,6 @@ abstract final class CopiesTiles {
     }
 
     switch (stem) {
-      case 'around.js':
-        members.addAll(addRow(6, size: 0.24, gap: 0.34));
-      case 'row.js':
-        members.addAll(addRow(5, shape: 'rect', size: 0.26, gap: 0.34));
-      case 'group.js':
-        members.addAll(addRow(5, shape: 'rect', size: 0.28, gap: 0.38));
       case 'follow.js':
         leader = m.add('shape', 'circle');
         m
@@ -620,8 +589,6 @@ abstract final class CopiesTiles {
             ..set(id, 'y', (i < 4 ? 0.35 : -0.35));
           members.add(id);
         }
-      case 'shove.js':
-        members.addAll(addRow(6, shape: 'rect', size: 0.34, gap: 0.32));
       case 'spring.js':
         for (var i = 0; i < 3; i++) {
           final id = m.add('shape', 'circle');
@@ -634,12 +601,6 @@ abstract final class CopiesTiles {
             ..key(id, 'x', 0.25 + i * 0.08, 0.65);
           members.add(id);
         }
-      case 'swell.js':
-        members.addAll(addRow(5, size: 0.28, gap: 0.38));
-      case 'turns.js':
-        members.addAll(addRow(5, shape: 'rect', size: 0.28, gap: 0.4));
-      case 'wave.js':
-        members.addAll(addRow(6, size: 0.26, gap: 0.34));
       case 'letter.js':
         final txt = m.add('text', defaultTextFont);
         final dir = f.substring(0, f.lastIndexOf('/relations/'));
@@ -659,10 +620,15 @@ abstract final class CopiesTiles {
         );
         leader = txt;
         members.addAll(addRow(4, size: 0.24, gap: 0.3));
-      case 'stay.js':
-        members.addAll(addRow(5, size: 0.26, gap: 0.38));
+      case 'group.js':
+      case 'row.js':
+      case 'shove.js':
+      case 'turns.js':
+        members.addAll(addRow(5, shape: 'rect', size: 0.28, gap: 0.36));
       default:
-        members.addAll(addRow(5, size: 0.26, gap: 0.38));
+        // Covers Around, Swell, Wave, Stay, and any newly added user relation;
+        // if static, autoSweepKnob finds and sweeps the most telling parameter.
+        members.addAll(addRow(6, size: 0.26, gap: 0.34));
     }
 
     final rel = m.add('behaviour', 'relate');
@@ -673,26 +639,14 @@ abstract final class CopiesTiles {
       m,
       m.later('relate', layer: rel, word: members.join(' ')),
     );
-    if (!okRel) return false;
+    if (!okRel) return 0;
     if (leader != null) {
       _answered(m, m.later('lead', layer: rel, number: leader.toDouble()));
       m.set(rel, 'js_leader', leader.toDouble());
     }
 
+    // Minimal stage setup only where default 0 / companion falloff is required.
     switch (stem) {
-      case 'around.js':
-        m
-          ..set(rel, 'js_radius', 0.72)
-          ..key(rel, 'js_offset', t0, 0.0)
-          ..key(rel, 'js_offset', t1, 0.5)
-          ..key(rel, 'js_tilt', t0, 0)
-          ..key(rel, 'js_tilt', t1, 50);
-      case 'row.js':
-        m
-          ..key(rel, 'js_gap', t0, 0.16)
-          ..key(rel, 'js_gap', t1, 0.48)
-          ..key(rel, 'js_rotate', t0, -25)
-          ..key(rel, 'js_rotate', t1, 25);
       case 'group.js':
         m
           ..set(rel, 'js_y', 0.75)
@@ -716,28 +670,10 @@ abstract final class CopiesTiles {
         m
           ..set(rel, 'js_face', 1)
           ..set(rel, 'js_speed', 2.4);
-      case 'shove.js':
-        m
-          ..set(rel, 'js_amount', 1.8)
-          ..set(rel, 'js_speed', 0.9);
       case 'spring.js':
         m
           ..set(rel, 'js_mass', 0.45)
           ..set(rel, 'js_damping', 2.2);
-      case 'swell.js':
-        m
-          ..set(rel, 'js_reach', 0.75)
-          ..set(rel, 'js_grow', 2.2)
-          ..key(rel, 'js_focus', t0, -1.15)
-          ..key(rel, 'js_focus', t1, 1.15);
-      case 'turns.js':
-        m
-          ..set(rel, 'js_lag', 0.16)
-          ..set(rel, 'js_rise', 0.65);
-      case 'wave.js':
-        m
-          ..set(rel, 'js_height', 0.48)
-          ..set(rel, 'js_speed', 1.2);
       case 'stay.js':
         final falloff = m.add('shape', 'circle');
         m
@@ -752,7 +688,7 @@ abstract final class CopiesTiles {
           ..set(rel, 'js_grow', 1.9)
           ..set(rel, 'js_lift', 0.35);
     }
-    return true;
+    return rel;
   }
 
   /// The number a header line sets, such as "// set size 0.03", or null when the header has none.

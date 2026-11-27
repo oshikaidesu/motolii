@@ -1,6 +1,7 @@
 // Disk-cached engine-rendered thumbnails for the Create shelf (3D solids,
 // lights, built-in shapes/text, Create recipes, and My Elements).
-// Reuses TileQueue + ~/Library/Caches/Motolii/tiles/ so 2nd launch is instant.
+// Reuses TileQueue + tellingKnob so any newly added static recipe automatically
+// animates its most representative parameter without per-file hardcoding.
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
@@ -10,7 +11,9 @@ import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/storage/script_files.dart' show writtenAt;
 import 'package:motolii/storage/shelf_disk.dart';
+import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
+import 'package:motolii/workspace/state/tiles/tile_knob.dart';
 import 'package:motolii/workspace/state/tiles/tile_media.dart';
 import 'package:motolii/workspace/state/tiles/tile_queue.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart'
@@ -21,7 +24,7 @@ typedef _CreateJob = ({String kind, String name, String file, String home});
 /// Disk-cached engine thumbnails for Create shelf tiles (3D, Light, Shapes,
 /// Text, Recipes, and Elements).
 abstract final class CreateTiles {
-  static const _version = 'create_v3';
+  static const _version = 'create_v4';
   static final _tiles = TileQueue<_CreateJob>(
     _drawBatch,
     moving: true,
@@ -109,7 +112,14 @@ abstract final class CreateTiles {
           _resetStage(m);
           final ok = switch (job.kind) {
             'builtin' => _drawBuiltIn(m, job.name, job.home),
-            'recipe' => _drawRecipe(m, job.name, job.home),
+            'recipe' => _drawRecipe(
+              m,
+              job.name,
+              job.file,
+              job.home,
+              folder,
+              dir,
+            ),
             'element' => _drawElement(m, job.file, job.home),
             _ => false,
           };
@@ -171,13 +181,20 @@ abstract final class CreateTiles {
     String home, {
     List<double>? moments,
     int stillIndex = tileStill,
+    void Function(double u)? onFrame,
   }) {
     final times = moments ?? tileMoments;
     final base = home.substring(0, home.length - 4);
-    final pics = <String>[
-      for (final (k, at) in times.indexed)
-        if (m.at(at) && m.still('${base}_$k.png')) '${base}_$k.png',
-    ];
+    final pics = <String>[];
+    for (final (k, at) in times.indexed) {
+      if (onFrame != null) {
+        final u = times.length > 1 ? k / (times.length - 1) : 0.0;
+        onFrame(u * u * (3 - 2 * u));
+      }
+      if (m.at(at) && m.still('${base}_$k.png')) {
+        pics.add('${base}_$k.png');
+      }
+    }
     if (pics.length < times.length) {
       for (final p in pics) {
         deleteFile(p);
@@ -379,8 +396,14 @@ abstract final class CreateTiles {
     }
   }
 
-  static bool _drawRecipe(Motolii m, String name, String home) {
-    final t0 = tileMoments.first, t1 = tileMoments.last;
+  static bool _drawRecipe(
+    Motolii m,
+    String name,
+    String file,
+    String home,
+    String folder,
+    String dir,
+  ) {
     // Over-footage recipes need a vivid moving subject behind them so the effect reads clearly.
     if (name == 'White Flash') {
       _addStudioBackdrop(m, '2b3a67 ff5a7e');
@@ -415,8 +438,10 @@ abstract final class CreateTiles {
     if (layers.isEmpty) return false;
 
     var isCavalry3d = false;
+    int? scriptLayer;
     for (final id in layers) {
       final script = m.word(id, 'script');
+      if (script.isNotEmpty) scriptLayer ??= id;
       if (script.contains('/cavalry/')) {
         // Thicken tiny 0.012-0.03 point-cloud dots so they survive 192px downscaling cleanly.
         final sz = m.value(id, 'size', 0) ?? 0.03;
@@ -426,18 +451,13 @@ abstract final class CreateTiles {
             ..set(id, 'js_n2', 2)
             ..set(id, 'size', 0.075);
         }
-        final hasKeys = m.layerKeyTimes(id).length > 1;
-        if (hasKeys) {
-          isCavalry3d = true;
-        } else {
-          _animateStaticCavalry(m, id, name, t0, t1);
-        }
+        if (m.layerKeyTimes(id).length > 1) isCavalry3d = true;
       }
     }
 
     // Fast path: static single-shape recipes (e.g. am_* icons) need 1 still frame
     // instead of 16, keeping first-launch baking under ~1s.
-    final animated = layers.any((id) {
+    final hasMotionOrScript = layers.any((id) {
       if (m.word(id, 'script').isNotEmpty) return true;
       if (m.word(id, 'fx').isNotEmpty) return true;
       if (m.word(id, 'kind') == 'behaviour') return true;
@@ -445,89 +465,32 @@ abstract final class CreateTiles {
       if (m.layerKeyTimes(id).length > 1) return true;
       return false;
     });
-    if (!animated) return _captureStill(m, 0.5, home);
+    if (!hasMotionOrScript) return _captureStill(m, 0.5, home);
+
     // 3D Cavalry distributions spin 360° over 8s; sample 0..2.6s so a ~120° turn reads clearly.
     if (isCavalry3d) {
       final times = [for (var k = 0; k < 16; k++) 0.1 + k * (2.5 / 15)];
       return _captureAnimated(m, home, moments: times, stillIndex: 6);
     }
-    return _captureAnimated(m, home);
-  }
 
-  /// Adds subtle thumbnail-only parameter motion to 2D Cavalry distributions that
-  /// have no default keyframes so each tile visibly demonstrates what it shapes.
-  static void _animateStaticCavalry(
-    Motolii m,
-    int id,
-    String name,
-    double t0,
-    double t1,
-  ) {
-    switch (name) {
-      case 'Superellipse':
-        m
-          ..key(id, 'js_n2', t0, 0.7)
-          ..key(id, 'js_n2', t1, 5.5);
-      case 'Superformula':
-        m
-          ..key(id, 'js_n1', t0, 3)
-          ..key(id, 'js_n1', t1, 8);
-      case 'Rose curve':
-        m
-          ..key(id, 'js_n1', t0, 3)
-          ..key(id, 'js_n1', t1, 7);
-      case 'Wave Interference':
-        m
-          ..key(id, 'js_n2', t0, -170)
-          ..key(id, 'js_n2', t1, -40)
-          ..key(id, 'js_n4', t0, 170)
-          ..key(id, 'js_n4', t1, 40);
-      case 'Epitrochoid':
-      case 'Hypotrochoid':
-        m
-          ..key(id, 'js_n2', t0, 45)
-          ..key(id, 'js_n2', t1, 135)
-          ..key(id, 'rotate', t0, 0)
-          ..key(id, 'rotate', t1, 40);
-      case 'Archimedean Spiral':
-        m
-          ..key(id, 'js_n2', t0, 4)
-          ..key(id, 'js_n2', t1, 9)
-          ..key(id, 'rotate', t0, 0)
-          ..key(id, 'rotate', t1, 90);
-      case 'Concentric Rings':
-        m
-          ..key(id, 'js_n3', t0, 0.0)
-          ..key(id, 'js_n3', t1, 0.85)
-          ..key(id, 'rotate', t0, 0)
-          ..key(id, 'rotate', t1, 35);
-      case 'Galaxy Spiral':
-        m
-          ..key(id, 'rotate', t0, 0)
-          ..key(id, 'rotate', t1, 90);
-      case 'Honeycomb':
-        m
-          ..key(id, 'js_n0', t0, 36)
-          ..key(id, 'js_n0', t1, 64)
-          ..key(id, 'rotate', t0, -12)
-          ..key(id, 'rotate', t1, 12);
-      case 'Heart Curve':
-        m
-          ..key(id, 'scale_x', t0, 0.82)
-          ..key(id, 'scale_x', (t0 + t1) * 0.5, 1.12)
-          ..key(id, 'scale_x', t1, 0.86)
-          ..key(id, 'scale_y', t0, 0.82)
-          ..key(id, 'scale_y', (t0 + t1) * 0.5, 1.12)
-          ..key(id, 'scale_y', t1, 0.86);
-      default:
-        m
-          ..key(id, 'rotate', t0, -18)
-          ..key(id, 'rotate', t1, 22)
-          ..key(id, 'scale_x', t0, 0.88)
-          ..key(id, 'scale_x', t1, 1.08)
-          ..key(id, 'scale_y', t0, 0.88)
-          ..key(id, 'scale_y', t1, 1.08);
+    // Any recipe whose frames don't move on their own automatically sweeps its most
+    // representative parameter via tellingKnob (same mechanism as Effects shelf).
+    final target = scriptLayer ?? layers.last;
+    final sweep = autoSweepKnob(
+      m,
+      target,
+      folder,
+      file: file.isEmpty ? null : file,
+      dir: dir,
+    );
+    if (sweep case (final knob, final from, final to)) {
+      return _captureAnimated(
+        m,
+        home,
+        onFrame: (u) => m.set(target, knob, easeAlong([from, to], u)),
+      );
     }
+    return _captureAnimated(m, home);
   }
 
   static bool _drawElement(Motolii m, String file, String home) {

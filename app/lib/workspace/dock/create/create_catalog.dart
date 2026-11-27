@@ -5,11 +5,13 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/script_files.dart' show filesUnder, linesOf;
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/workspace/dock/create/built_in_tiles.dart';
 import 'package:motolii/workspace/dock/create/code_file.dart';
 import 'package:motolii/workspace/dock/create/create_tile.dart';
 import 'package:motolii/workspace/dock/create/expressions.dart';
+import 'package:motolii/workspace/shelf/effect_tiles.dart' show EffectTiles;
 import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/media/shelf_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -21,6 +23,29 @@ String createFact(WorkspaceController ws) {
       expressions = expressionsOf(ws).length;
   // The shelf shows only these tiles.
   return '${layerOfTile.length + shadingOfTile.length + recipes + expressions + codeGroup().$2.length} ready';
+}
+
+/// Maps Create recipe names to their backing `.js` files so [CreateTiles] can
+/// key caches by modification time and re-render automatically when edited.
+Map<String, String> recipeFiles() {
+  final by = <String, String>{};
+  for (final dir in [
+    '${shelvesFolder()}/create',
+    '${EffectTiles.own}/recipes',
+    '${EffectTiles.own}/create',
+  ]) {
+    for (final f in filesUnder(dir, recursive: true)) {
+      if (!f.endsWith('.js')) continue;
+      final base = f.split('/').last;
+      final stem = base.substring(0, base.length - 3);
+      by[stem] = f;
+      final first = linesOf(f).firstOrNull;
+      if (first != null && first.startsWith('// ') && first.contains(':')) {
+        by[first.substring(3, first.indexOf(':'))] = f;
+      }
+    }
+  }
+  return by;
 }
 
 /// The engine's create scripts, each shown as a tile, as the group Recipes. A script builds a whole image in one call,

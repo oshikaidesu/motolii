@@ -5,6 +5,7 @@ import 'package:motolii/workspace/shelf/effect_tiles_review.dart';
 
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
+import 'package:motolii/inspector/host_cards.dart' show hostCards;
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
@@ -44,6 +45,61 @@ double? weightOf(Map<String, double> weights, String n) =>
     weights[n.replaceFirst(_useId, '')];
 
 final _useId = RegExp(r'^[0-9a-f]{6}:');
+
+/// Primary parameter names preferred as heroes when a newly added script/effect
+/// declares > [autoHeroLimit] parameters without any explicit `--group:` fold.
+final _representativeParam = RegExp(
+  r'(progress|phase|amount|strength|intensity|size|radius|scale|speed|count|spread|distance|angle|offset|height|width|gap|lag|delay|length)',
+  caseSensitive: false,
+);
+
+/// Maximum ungrouped script parameters kept visible before folding the rest into Advanced.
+const autoHeroLimit = 4;
+
+/// Splits a card's visible [plain] parameter names into `(heroes, autoAdvanced)`.
+/// Built-in host cards, cards that already declare explicit folds, non-script cards,
+/// and cards with <= [autoHeroLimit] parameters are left untouched.
+(List<String>, List<String>) splitCardParams({
+  required String title,
+  required List<String> plain,
+  required bool hasExplicitFolds,
+  required Map<String, double> weights,
+  String Function(String)? labelOf,
+}) {
+  if (hostCards.containsKey(title) ||
+      hasExplicitFolds ||
+      plain.length <= autoHeroLimit ||
+      !plain.any((n) => n.startsWith('js_') || _useId.hasMatch(n))) {
+    return (plain, const []);
+  }
+  final indexed = [
+    for (final (i, n) in plain.indexed)
+      (
+        name: n,
+        index: i,
+        weight: weightOf(weights, n) ?? -1.0,
+        rep: _representativeParam.hasMatch(labelOf?.call(n) ?? n) ? 1 : 0,
+      ),
+  ];
+  indexed.sort((a, b) {
+    final w = b.weight.compareTo(a.weight);
+    if (w != 0) return w;
+    final r = b.rep.compareTo(a.rep);
+    if (r != 0) return r;
+    return a.index.compareTo(b.index);
+  });
+  final heroSet = {for (final item in indexed.take(autoHeroLimit)) item.name};
+  return (
+    [
+      for (final n in plain)
+        if (heroSet.contains(n)) n,
+    ],
+    [
+      for (final n in plain)
+        if (!heroSet.contains(n)) n,
+    ],
+  );
+}
 
 final _cardsMade = <int, (String, List<CardDeclaration>, Object?)>{};
 
@@ -143,19 +199,43 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
       // The Matte card is shown only when the layer is clipped (clip=1): the clip toggle is in the timeline.
       if ((title == 'Sound' || !soundLayer(ws, t)) &&
           (title != 'Matte' || (layerValue(ws, t, 'clip', 0) ?? 0) > .5))
-        CardDeclaration(
-          title,
-          'struct Params {\n${[
+        () {
+          final colourParts = {
+            for (final x in names)
+              if (colourBaseOf(ws, x, names) case final b?) ...[
+                '${b}_y',
+                '${b}_z',
+              ],
+          };
+          final plain = [
             for (final n in names)
-              if (shownFactOf(ws, n)?.fold == null)
-                if (colourBaseOf(ws, n, names) case final base?) colour(base) else if (!{
-                  for (final x in names)
-                    if (colourBaseOf(ws, x, names) case final b?) ...['${b}_y', '${b}_z'],
-                }.contains(n)) field(n),
-            for (final fold in {for (final n in names) ?shownFactOf(ws, n)?.fold}) ...['  // @advanced($fold)', for (final n in names)
-              if (shownFactOf(ws, n)?.fold == fold) field(n)],
-          ].join('\n')}\n}',
-          toneOf: () => InspectorSkin.toneLayer,
-        ),
+              if (shownFactOf(ws, n)?.fold == null && !colourParts.contains(n))
+                n,
+          ];
+          final explicitFolds = {
+            for (final n in names) ?shownFactOf(ws, n)?.fold,
+          };
+          final (heroes, autoAdv) = splitCardParams(
+            title: title,
+            plain: plain,
+            hasExplicitFolds: explicitFolds.isNotEmpty,
+            weights: weights,
+            labelOf: (n) => shownFactOf(ws, n)?.label ?? n,
+          );
+          String renderEntry(String n) => switch (colourBaseOf(ws, n, names)) {
+            final base? => colour(base),
+            null => field(n),
+          };
+          return CardDeclaration(
+            title,
+            'struct Params {\n${[
+              for (final n in heroes) renderEntry(n),
+              if (autoAdv.isNotEmpty) ...['  // @advanced(Advanced)', for (final n in autoAdv) renderEntry(n)],
+              for (final fold in explicitFolds) ...['  // @advanced($fold)', for (final n in names)
+                if (shownFactOf(ws, n)?.fold == fold && !colourParts.contains(n)) renderEntry(n)],
+            ].join('\n')}\n}',
+            toneOf: () => InspectorSkin.toneLayer,
+          );
+        }(),
   ];
 }

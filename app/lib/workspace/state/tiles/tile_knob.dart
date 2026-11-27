@@ -8,6 +8,54 @@ import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/shelf_disk.dart' show deleteFile;
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/tiles/tile_media.dart';
+import 'package:motolii/workspace/state/tiles/tile_review.dart';
+
+/// For a layer [on] whose script does not move on its own across [tileMoments],
+/// probes its `js_*` parameters with [tellingKnob] and returns the most visibly
+/// representative `(knob, from, to)` sweep — or null if the layer already animates
+/// over time or has no parameter that visibly changes the image.
+(String, double, double)? autoSweepKnob(
+  Motolii m,
+  int on,
+  String folder, {
+  String? file,
+  String? dir,
+}) {
+  final a = '$folder/still_a.png', b = '$folder/still_b.png';
+  final hasBoth =
+      m.at(tileMoments.first) &&
+      m.still(a) &&
+      m.at(tileMoments.last) &&
+      m.still(b);
+  final staticScene = hasBoth && looksSame(a, b);
+  if (existsFile(a)) deleteFile(a);
+  if (existsFile(b)) deleteFile(b);
+  if (!staticScene) return null;
+
+  final knobs = [
+    for (final v in m.values(on))
+      if (v.startsWith('js_')) v,
+  ];
+  if (knobs.isEmpty) return null;
+  final weights = (file != null && file.isNotEmpty && dir != null)
+      ? TileReview.weighed(dir, file)
+      : const <String, double>{};
+  final heaviest = ([
+    for (final k in knobs)
+      if (weights[k] case final w? when w > 0) (k, w),
+  ]..sort((x, y) => y.$2.compareTo(x.$2))).firstOrNull?.$1;
+  final picked = tellingKnob(
+    m,
+    on,
+    knobs,
+    const {},
+    const [],
+    folder,
+    first: heaviest,
+  );
+  if (existsFile('$folder/usual.png')) deleteFile('$folder/usual.png');
+  return picked;
+}
 
 /// Picks the parameter that stands for an effect on its tile, and the two values it moves between.
 /// Candidates are tried in this order, and the first one that visibly changes the picture wins:

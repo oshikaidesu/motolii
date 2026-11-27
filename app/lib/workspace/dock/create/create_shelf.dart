@@ -68,6 +68,7 @@ class _CreateShelfState extends State<CreateShelf> {
       lightGroup,
       codeGroup(),
     ].where((e) => e.$2.isNotEmpty).toList();
+    final rFiles = recipeFiles();
     // A pasted code file's tile is drawn again when the file has changed since (code_tiles.dart).
     CodeTiles.ask([
       for (final (_, items) in makes)
@@ -172,10 +173,11 @@ class _CreateShelfState extends State<CreateShelf> {
                                         ? _OwnTile(
                                             m,
                                             c,
+                                            rFiles,
                                             onShowMenu: _showMenu,
                                             key: ValueKey('ws-own-${m.file}'),
                                           )
-                                        : _makeTile(m, c);
+                                        : _makeTile(m, c, rFiles);
                                   },
                                 ),
                               ],
@@ -196,7 +198,7 @@ class _CreateShelfState extends State<CreateShelf> {
                     decoration: BoxDecoration(color: Grey.g13),
                     child: Stack(
                       fit: StackFit.expand,
-                      children: [_makeArt(sel, c, true)],
+                      children: [_makeArt(sel, c, true, rFiles)],
                     ),
                   ),
                 ),
@@ -228,7 +230,8 @@ class _CreateShelfState extends State<CreateShelf> {
 /// One Create tile in the shelf's look. [naming] replaces the name while it is being renamed; [onMenu] is called with the position of a right click.
 Widget _makeTile(
   CreateTile m,
-  ShelfContext c, {
+  ShelfContext c,
+  Map<String, String> rFiles, {
   Key? key,
   Widget? naming,
   ValueChanged<Offset>? onMenu,
@@ -253,7 +256,7 @@ Widget _makeTile(
     onTap: () => c.pick(m.id),
     // A double-click creates it, in one undo step.
     onApply: makes ? () => CreateCommands(c).make(m) : null,
-    art: (_) => _makeArt(m, c, sel),
+    art: (_) => _makeArt(m, c, sel, rFiles),
     over: (_) => [
       if (m.customUi)
         Align(
@@ -288,7 +291,12 @@ Widget _makeTile(
 /// A tile's art: real disk-cached engine renders for recipes, 3D solids, lights,
 /// shapes/text, elements, expressions, materials, and pasted code; crisp glyph
 /// fallback only for abstract utilities (Camera, Null, Adjustment, Empty).
-Widget _makeArt(CreateTile m, ShelfContext c, bool sel) {
+Widget _makeArt(
+  CreateTile m,
+  ShelfContext c,
+  bool sel,
+  Map<String, String> rFiles,
+) {
   Widget mark() => Center(
     child: Glyph(m.g, size: Shape.z(26), color: m.hue),
   );
@@ -296,16 +304,17 @@ Widget _makeArt(CreateTile m, ShelfContext c, bool sel) {
     return Positioned.fill(
       child: ValueListenableBuilder(
         valueListenable: CreateTiles.drawn,
-        builder: (_, _, _) => switch (CreateTiles.ofRecipe(m.name)) {
-          '' => RecipeMotionView(
-            m.name,
-            fallback: Padding(
-              padding: EdgeInsets.all(Shape.s(6)),
-              child: mark(),
-            ),
-          ),
-          final p => TileMoving(p, playing: true),
-        },
+        builder: (_, _, _) =>
+            switch (CreateTiles.ofRecipe(m.name, file: rFiles[m.name])) {
+              '' => RecipeMotionView(
+                m.name,
+                fallback: Padding(
+                  padding: EdgeInsets.all(Shape.s(6)),
+                  child: mark(),
+                ),
+              ),
+              final p => TileMoving(p, playing: true),
+            },
       ),
     );
   }
@@ -385,9 +394,16 @@ Widget _makeArt(CreateTile m, ShelfContext c, bool sel) {
 /// code a way to its file
 /// The new name is stored beside the file and never changes the file (shelf_add.dart shelfRename).
 class _OwnTile extends StatefulWidget {
-  const _OwnTile(this.m, this.c, {required this.onShowMenu, super.key});
+  const _OwnTile(
+    this.m,
+    this.c,
+    this.rFiles, {
+    required this.onShowMenu,
+    super.key,
+  });
   final CreateTile m;
   final ShelfContext c;
+  final Map<String, String> rFiles;
   final void Function(Offset at, List<ContextMenuItem> items) onShowMenu;
   @override
   State<_OwnTile> createState() => _OwnTileState();
@@ -425,6 +441,7 @@ class _OwnTileState extends State<_OwnTile> {
   Widget build(BuildContext context) => _makeTile(
     widget.m,
     widget.c,
+    widget.rFiles,
     naming: _naming ? ShelfNameField(widget.m.name, _renamed) : null,
     onMenu: (at) => widget.onShowMenu(at, [
       ContextMenuItem('Rename…', () => setState(() => _naming = true)),
