@@ -238,9 +238,10 @@ extension ReferenceModeX on ReferenceMode {
   };
 }
 
-/// Builds ACP context blocks for the full scene (current editing situation,
-/// single/multi selection, playhead/marks/audio, inline layer outline,
-/// `scene.json` + `stage.png`, selected layer's cards/code, and attachments).
+/// Builds ACP context blocks for the current scene.
+/// In [talkMode] (fast chatbot mode), skips disk snapshots and heavy guides,
+/// sending only a lean spatial ASCII grid + layer outline + measured reference
+/// tokens so responses start in 1–2s without base64 bloat.
 Future<List<ContentBlock>> ownedFor(
   WorkspaceController ws,
   LayerCode? code,
@@ -248,9 +249,80 @@ Future<List<ContentBlock>> ownedFor(
   bool supportsImage = false,
   bool hasMcp = false,
   bool includeGuide = true,
+  bool talkMode = false,
   List<String> attachments = const [],
   Map<String, ReferenceMode> referenceModes = const {},
 }) async {
+  final hasExistingLayers = ws.layers.isNotEmpty;
+  final extraBlocks = <ContentBlock>[];
+  final refSummaries = <String>[];
+  for (final path in attachments) {
+    final mode = referenceModes[path] ?? ReferenceMode.style;
+    final analysis = await analyzeReferenceImage(path);
+    if (analysis != null) {
+      refSummaries.add(
+        '${analysis.toPromptSummary()}\n'
+        '  ${mode.promptDirective(hasExistingLayers: hasExistingLayers)}',
+      );
+    } else if (hasExistingLayers) {
+      refSummaries.add(
+        '- ${path.split('/').last}: ${mode.promptDirective(hasExistingLayers: hasExistingLayers)}',
+      );
+    }
+    final img = supportsImage
+        ? (await downscalePngForVision(path, maxWidth: 640) ??
+              readBase64Image(path))
+        : null;
+    if (img != null) {
+      extraBlocks.add(
+        ImageContent(
+          data: img.data,
+          mimeType: img.mimeType,
+          uri: Uri.file(path).toString(),
+        ),
+      );
+    }
+    extraBlocks.add(
+      ResourceLink(
+        name: path.split('/').last,
+        title: path.split('/').last,
+        uri: Uri.file(path).toString(),
+      ),
+    );
+  }
+  if (refSummaries.isNotEmpty) {
+    extraBlocks.insert(
+      0,
+      TextContentBlock(
+        text: [
+          'Attached reference design tokens (measured directly from pixels):',
+          ...refSummaries,
+        ].join('\n'),
+      ),
+    );
+  }
+
+  final spatialGrid = sceneSpatialGrid(ws);
+  if (talkMode) {
+    final outline = sceneOutlineLines(ws, maxLayers: 20);
+    final sit = _describeSituation(ws, code, const [], compact: true);
+    return [
+      TextContentBlock(
+        text: [
+          'MODE: TALK (fast conversational mode, read-only). Reply concisely in 1–4 sentences like a creative partner. Do NOT call scene-editing tools (apply_ops is disabled in Talk mode); propose ideas or a clear 1-step edit plan so the user can switch to Edit when ready.',
+          ...sit,
+          if (outline.isNotEmpty) ...[
+            'Scene layers (#1 front -> back):',
+            ...outline,
+          ] else
+            'Scene is currently empty (0 layers).',
+          if (spatialGrid.isNotEmpty) spatialGrid,
+        ].join('\n'),
+      ),
+      ...extraBlocks,
+    ];
+  }
+
   final needSceneJson = !hasMcp || isCodeWorkspace(ws) || ws.layers.length > 40;
   final needStagePng = ws.layers.isNotEmpty;
   final snap = writeAgentSceneSnapshot(
@@ -285,56 +357,8 @@ Future<List<ContentBlock>> ownedFor(
   final opsPath = '$fresh/ops.json';
   final opsResultPath = '$fresh/ops_result.json';
   final stageImage = supportsImage && snap.stagePng != null
-      ? await downscalePngForVision(snap.stagePng!, maxWidth: 800)
+      ? await downscalePngForVision(snap.stagePng!, maxWidth: 640)
       : null;
-  final hasExistingLayers = ws.layers.isNotEmpty;
-  final extraBlocks = <ContentBlock>[];
-  final refSummaries = <String>[];
-  for (final path in attachments) {
-    final mode = referenceModes[path] ?? ReferenceMode.style;
-    final analysis = await analyzeReferenceImage(path);
-    if (analysis != null) {
-      refSummaries.add(
-        '${analysis.toPromptSummary()}\n'
-        '  ${mode.promptDirective(hasExistingLayers: hasExistingLayers)}',
-      );
-    } else if (hasExistingLayers) {
-      refSummaries.add(
-        '- ${path.split('/').last}: ${mode.promptDirective(hasExistingLayers: hasExistingLayers)}',
-      );
-    }
-    final img = supportsImage
-        ? (await downscalePngForVision(path, maxWidth: 960) ??
-              readBase64Image(path))
-        : null;
-    if (img != null) {
-      extraBlocks.add(
-        ImageContent(
-          data: img.data,
-          mimeType: img.mimeType,
-          uri: Uri.file(path).toString(),
-        ),
-      );
-    }
-    extraBlocks.add(
-      ResourceLink(
-        name: path.split('/').last,
-        title: path.split('/').last,
-        uri: Uri.file(path).toString(),
-      ),
-    );
-  }
-  if (refSummaries.isNotEmpty) {
-    extraBlocks.insert(
-      0,
-      TextContentBlock(
-        text: [
-          'Attached reference design tokens (measured directly from pixels):',
-          ...refSummaries,
-        ].join('\n'),
-      ),
-    );
-  }
   final situationLines = _describeSituation(
     ws,
     code,
@@ -371,6 +395,7 @@ Future<List<ContentBlock>> ownedFor(
           ...outline,
         ] else
           'Scene is currently empty (0 layers).',
+        if (spatialGrid.isNotEmpty) spatialGrid,
         if (includeGuide && ws.document != null)
           'Open project: ${ws.document} (folder: ${ws.documentFolder ?? ''}).',
         if (fonts.isNotEmpty)
@@ -379,7 +404,7 @@ Future<List<ContentBlock>> ownedFor(
           'Project fonts: none (omit `file` on text layers to use default font).',
         if (snap.sceneJson != null) 'Full scene JSON: ${snap.sceneJson}.',
         if (snap.stagePng != null && stageImage == null)
-          'Current stage preview: ${snap.stagePng}.',
+          'Current stage preview file: ${snap.stagePng}.',
         if (!includeGuide && !hasMcp) 'Fallback ops file: $opsPath.',
         if (runs.isNotEmpty)
           'Running host calls on selected layer: ${(runs.toList()..sort()).join(', ')}.',
@@ -672,7 +697,14 @@ List<ContextChip> contextChipsFor(WorkspaceController ws) {
 }
 
 /// Quiet, context-sensitive single-line placeholder for the composer.
-String composerHintFor(WorkspaceController ws, String agentName) {
+String composerHintFor(
+  WorkspaceController ws,
+  String agentName, {
+  bool talkMode = false,
+}) {
+  if (talkMode) {
+    return 'まずはチャットで相談（例:「この色どう？」「どう動かそう？」）';
+  }
   final sel = ws.layer;
   final selCode = sel != null ? layerCode(ws) : null;
   if (isCodeWorkspace(ws)) {

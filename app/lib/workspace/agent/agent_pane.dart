@@ -273,7 +273,13 @@ class _AgentPaneState extends State<AgentPane> {
           ..onSendImagesChanged = (on) {
             MotoliiMcpBridge.instance.includeImages = on;
           }
+          ..onTurnModeChanged = (mode) {
+            MotoliiMcpBridge.instance.readOnlyMode = mode == AgentTurnMode.talk;
+          }
           ..start();
+    MotoliiMcpBridge.instance
+      ..includeImages = session.sendImages
+      ..readOnlyMode = session.turnMode == AgentTurnMode.talk;
     final list = [..._sessions.value];
     if (_addingThread || list.isEmpty) {
       list.add(session);
@@ -341,11 +347,13 @@ class _AgentPaneState extends State<AgentPane> {
       });
     }
     final ws = WorkspaceScope.read(context), code = layerCode(ws);
+    final isTalk = talk.turnMode == AgentTurnMode.talk;
     MotoliiMcpBridge.instance
       ..attach(ws)
-      ..includeImages = talk.sendImages;
+      ..includeImages = talk.sendImages
+      ..readOnlyMode = isTalk;
     final fresh = newFolder();
-    final isFirstTurn = !talk.entries.any((e) => e.who == Said.you);
+    final isFirstEdit = !isTalk && !talk.entries.any((e) => e.who == Said.tool);
     final more = projectOpen(ws)
         ? await ownedFor(
             ws,
@@ -353,7 +361,8 @@ class _AgentPaneState extends State<AgentPane> {
             fresh,
             supportsImage: talk.supportsImage && talk.sendImages,
             hasMcp: talk.mcpServers.isNotEmpty,
-            includeGuide: isFirstTurn || talk.mcpServers.isEmpty,
+            includeGuide: !isTalk && (isFirstEdit || talk.mcpServers.isEmpty),
+            talkMode: isTalk,
             attachments: attachments,
             referenceModes: modesSnap,
           )
@@ -598,7 +607,9 @@ class _AgentPaneState extends State<AgentPane> {
                     Builder(
                       builder: (context) {
                         final hint = preview != null
-                            ? '例:「ここ物足りない」「この色で仕上げて」…'
+                            ? (talk.turnMode == AgentTurnMode.talk
+                                  ? 'まずはチャットで相談（例:「この色どう？」「どう動かそう？」）'
+                                  : '例:「ここ物足りない」「この色で仕上げて」…')
                             : composerHintFor(
                                 WorkspaceScope.of(context, {
                                   WorkspaceAspect.picked,
@@ -606,6 +617,7 @@ class _AgentPaneState extends State<AgentPane> {
                                   WorkspaceAspect.view,
                                 }),
                                 talk.agentName,
+                                talkMode: talk.turnMode == AgentTurnMode.talk,
                               );
                         return AgentComposer(
                           talk: talk,
@@ -1187,9 +1199,9 @@ class _AgentPaneState extends State<AgentPane> {
                 ),
                 SizedBox(height: Shape.s(5)),
                 Text(
-                  '• Cmd+V / D&D / Pinterest URL でリファレンス画像を直接添付\n'
-                  '• サムネ左上の STYLE バッジで STYLE / DETAIL / LAYOUT を切替（既定は元構図を維持）\n'
-                  '• エージェントが見ている 2×2 プレビューや軌跡もリアルタイム表示',
+                  '• Talk（既定）: まずチャットボットのように 1–2 秒で相談（シーンは変更せず安全）\n'
+                  '• Edit: 合意した案を 1 ステップで反映（base64 なしの軽量空間マップで高速動作）\n'
+                  '• Cmd+V / D&D / Pinterest URL で参考画像添付、STYLE バッジで元構図を維持',
                   style: TextStyles.micro(Grey.g76).copyWith(height: 1.55),
                 ),
               ],

@@ -14,6 +14,10 @@ import 'package:motolii/workspace/agent/agent_sign_in.dart';
 /// Who said a line of the conversation.
 enum Said { you, agent, thought, tool, error }
 
+/// Conversation mode: `talk` keeps responses fast like a chatbot (read-only),
+/// while `edit` enables direct scene mutations via MCP `apply_ops`.
+enum AgentTurnMode { talk, edit }
+
 /// Visual frame or reference image attached to a message or tool observation.
 typedef EntryVisual = ({
   String? path,
@@ -108,10 +112,10 @@ class AcpChatSession extends ChangeNotifier {
   var supportsImage = false;
   var supportsAudio = false;
 
-  /// Whether stage/preview images are attached to prompts and MCP tool results.
-  /// Automatically falls back to false if the active model rejects image input,
-  /// and resets to true when switching models.
-  bool _sendImages = true;
+  /// Whether stage/preview images are sent as base64 image blocks to the LLM.
+  /// Defaults to false so turns stay fast using deterministic spatial grids +
+  /// HEX tokens; local PNG previews still render in the ACP panel.
+  bool _sendImages = false;
   bool get sendImages => _sendImages;
   set sendImages(bool value) {
     if (_sendImages == value) return;
@@ -121,6 +125,18 @@ class AcpChatSession extends ChangeNotifier {
   }
 
   void Function(bool sendImages)? onSendImagesChanged;
+
+  /// Fast conversational `talk` mode (read-only) vs direct `edit` mode.
+  AgentTurnMode _turnMode = AgentTurnMode.talk;
+  AgentTurnMode get turnMode => _turnMode;
+  set turnMode(AgentTurnMode value) {
+    if (_turnMode == value) return;
+    _turnMode = value;
+    onTurnModeChanged?.call(value);
+    notifyListeners();
+  }
+
+  void Function(AgentTurnMode mode)? onTurnModeChanged;
 
   /// Active execution plan streamed via ACP `plan` updates.
   var plan = <PlanEntry>[];
@@ -594,10 +610,6 @@ class AcpChatSession extends ChangeNotifier {
       options = (await client.client.setSessionConfigOption(
         SetValueIdConfigOption(sessionId: session, configId: id, value: value),
       )).configOptions;
-      if (id.toLowerCase() == 'model' && !_sendImages) {
-        _sendImages = true;
-        onSendImagesChanged?.call(true);
-      }
     } catch (e) {
       entries.add(Entry(Said.error, '$e'));
     }

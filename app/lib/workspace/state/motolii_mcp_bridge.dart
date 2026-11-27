@@ -40,7 +40,8 @@ import 'package:motolii/workspace/agent/reference_analysis.dart'
     show analyzeReferenceImage;
 import 'package:motolii/workspace/inspector_feed/cards.dart' show valueCards;
 import 'package:motolii/workspace/shelf/effect_code.dart' show EffectCode;
-import 'package:motolii/workspace/state/agent_context.dart' show cardValueLines;
+import 'package:motolii/workspace/state/agent_context.dart'
+    show cardValueLines, sceneSpatialGrid;
 import 'package:motolii/workspace/state/custom_panel_service.dart'
     show
         applyPanelOpsAsync,
@@ -102,10 +103,14 @@ class MotoliiMcpBridge {
     ));
   }
 
-  /// When false (text-only models or user toggled Text-only), `get_scene` and
-  /// `apply_ops` still compute deterministic motion metrics/warnings while
-  /// omitting base64 image blocks that text-only models reject.
-  bool includeImages = true;
+  /// When false (default fast mode), tools return compact spatial grids,
+  /// exact pixel rects, and local PNG file paths (shown in the ACP panel)
+  /// without heavy base64 image payloads over MCP.
+  bool includeImages = false;
+
+  /// When true (Talk mode), scene-mutating tools (`apply_ops`) are blocked so
+  /// the agent responds quickly like a chatbot without altering layers.
+  bool readOnlyMode = true;
 
   /// Binds the active workspace so tool calls operate on the currently open project
   /// and eagerly starts the local MCP server once a project is open.
@@ -596,7 +601,9 @@ class MotoliiMcpBridge {
     final m = ws.inside!;
     switch (name) {
       case 'get_scene':
-        final wantPreview = includeImages && args['preview'] != false;
+        // Fast by default: return live JSON + spatial ASCII grid in 0ms; capture
+        // a stage PNG only when `preview: true` is explicitly requested.
+        final wantPreview = args['preview'] == true;
         var frames =
             <({double at, String path, String data, String mimeType})>[];
         if (wantPreview) {
@@ -604,10 +611,18 @@ class MotoliiMcpBridge {
               ? (args['at'] as num).toDouble()
               : null;
           frames = await _serialized(
-            () => _captureFrames(ws, [atArg], 'scene', restorePlayhead: true),
+            () => _captureFrames(
+              ws,
+              [atArg],
+              'scene',
+              restorePlayhead: true,
+              encodeBase64: includeImages,
+            ),
           );
         }
         final scene = jsonDecode(customPanelCtxJson(ws, const {})) as Map;
+        final spatial = sceneSpatialGrid(ws);
+        if (spatial.isNotEmpty) scene['spatialGrid'] = spatial;
         final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
         final (workFrom, workTo) = ws.work;
         scene['stackOrder'] = 'layers[0] is FRONT-MOST (top of timeline / foreground); last layer is BACK-MOST (bottom of timeline / behind hero).';
@@ -802,6 +817,12 @@ class MotoliiMcpBridge {
         });
 
       case 'apply_ops':
+        if (readOnlyMode) {
+          return _text(
+            'Talk mode is active (read-only). Reply concisely with your suggestion first; the user can switch to Edit mode when ready to apply changes.',
+            isError: true,
+          );
+        }
         return _serialized(() async {
           final rawOps = args['ops'];
           if (rawOps is! List) {
@@ -896,7 +917,13 @@ class MotoliiMcpBridge {
               times.add((args['previewAt'] as num).toDouble());
             }
             if (times.isEmpty) {
-              final autoTimes = inferAutoFilmstripTimes(parsed);
+              // Fast default: capture only the current frame as a local PNG for
+              // the ACP panel; build multi-frame 2x2 + onion-skin sheets only
+              // when `filmstrip: true` is explicitly requested.
+              final wantStrip = args['filmstrip'] == true;
+              final autoTimes = wantStrip
+                  ? inferAutoFilmstripTimes(parsed)
+                  : null;
               if (autoTimes != null && autoTimes.length >= 2) {
                 final t0 = autoTimes.first;
                 final tEnd = autoTimes.last;
@@ -904,14 +931,10 @@ class MotoliiMcpBridge {
                     (autoTimes.length >= 4 && autoTimes[2] > t0 + 0.05)
                     ? (autoTimes[2] - t0) / 0.52
                     : math.max(0.2, tEnd - t0);
-                // Sample 5 equally-spaced moments across one cycle (odd count
-                // yields exact per-pixel median background + fewer GPU renders).
                 autoOnionTimes = [
                   for (var i = 0; i < 5; i++)
                     ((t0 + onionSpan * (i / 4.0)) * 1000).round() / 1000.0,
                 ];
-                // Always include the user's current playhead when keyframes start later,
-                // so delayed opacity:0 fade-ins cannot hide what the user actually sees.
                 final firstPreview = playheadSec < t0 - 0.05
                     ? playheadSec
                     : autoTimes[0];
@@ -943,7 +966,7 @@ class MotoliiMcpBridge {
               uniqueTimes,
               'apply',
               restorePlayhead: autoStrip,
-              encodeBase64: !willStitch,
+              encodeBase64: includeImages && !willStitch,
               trackCenters: orbitTargets,
               outCenters: sampledCenters,
             );
@@ -1157,6 +1180,8 @@ class MotoliiMcpBridge {
               ],
             if (frames.isNotEmpty)
               'previewPaths': [for (final f in frames) f.path],
+            if (ok && sceneSpatialGrid(ws).isNotEmpty)
+              'spatialGrid': sceneSpatialGrid(ws),
             'layerCount': ws.layers.length,
             'selected': ws.many.isNotEmpty ? ws.many.toList() : [?ws.selected],
             'frame': ws.frame,
@@ -1676,7 +1701,7 @@ Future<String?> composeFilmstripPng(
 /// LLM Vision turns stay fast and token-lean while keeping details crisp.
 Future<({String data, String mimeType})?> downscalePngForVision(
   String path, {
-  int maxWidth = 800,
+  int maxWidth = 640,
 }) async {
   final raw = await readAgentBytes(path);
   if (raw == null) return null;

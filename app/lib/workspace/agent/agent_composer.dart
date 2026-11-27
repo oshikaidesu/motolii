@@ -177,9 +177,11 @@ class _AgentComposerState extends State<AgentComposer> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
+                  _modeSwitch(talk),
+                  SizedBox(width: Shape.s(5)),
                   if (widget.onAttach != null)
                     _pillAction(
-                      label: '+ Image',
+                      label: '+ Img',
                       onTap: widget.onAttach,
                       marginRight: Shape.s(5),
                     ),
@@ -196,17 +198,18 @@ class _AgentComposerState extends State<AgentComposer> {
                         },
                       ),
                     ),
-                  _pillToggle(
-                    key: const ValueKey('agent-auto-approve'),
-                    label: talk.autoApprove ? 'Auto' : 'Ask',
-                    active: talk.autoApprove,
-                    onTap: () => talk.autoApprove = !talk.autoApprove,
-                    marginRight: Shape.s(5),
-                  ),
+                  if (talk.turnMode == AgentTurnMode.edit)
+                    _pillToggle(
+                      key: const ValueKey('agent-auto-approve'),
+                      label: talk.autoApprove ? 'Auto' : 'Ask',
+                      active: talk.autoApprove,
+                      onTap: () => talk.autoApprove = !talk.autoApprove,
+                      marginRight: Shape.s(5),
+                    ),
                   if (talk.supportsImage)
                     _pillToggle(
                       key: const ValueKey('agent-vision-toggle'),
-                      label: talk.sendImages ? 'Vision' : 'Text',
+                      label: talk.sendImages ? 'Vision' : 'Fast',
                       active: talk.sendImages,
                       onTap: () => talk.sendImages = !talk.sendImages,
                       marginRight: Shape.s(5),
@@ -272,6 +275,59 @@ class _AgentComposerState extends State<AgentComposer> {
       ],
     ),
   );
+
+  Widget _modeSwitch(AcpChatSession talk) {
+    final isTalk = talk.turnMode == AgentTurnMode.talk;
+    Widget item(String label, bool active, VoidCallback onTap, Key key) =>
+        Pressable(
+          key: key,
+          onTap: onTap,
+          cursor: SystemMouseCursors.click,
+          builder: (_, h) => Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: Shape.s(7),
+              vertical: Shape.s(2.5),
+            ),
+            decoration: BoxDecoration(
+              color: active
+                  ? (isTalk ? WindowTokens.seiji : WindowTokens.accent)
+                  : (h ? WindowTokens.raised : null),
+              borderRadius: Shape.round(WindowTokens.chipRadius),
+            ),
+            child: Text(
+              label,
+              style: TextStyles.micro(
+                active ? WindowTokens.onAccent : (h ? Grey.g95 : Grey.g63),
+              ).copyWith(fontWeight: active ? FontWeight.w700 : null),
+            ),
+          ),
+        );
+    return Container(
+      padding: EdgeInsets.all(Shape.s(1.5)),
+      decoration: BoxDecoration(
+        color: WindowTokens.well,
+        borderRadius: Shape.round(WindowTokens.chipRadius + 2),
+        border: Border.all(color: WindowTokens.line),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          item(
+            'Talk',
+            isTalk,
+            () => talk.turnMode = AgentTurnMode.talk,
+            const ValueKey('agent-mode-talk'),
+          ),
+          item(
+            'Edit',
+            !isTalk,
+            () => talk.turnMode = AgentTurnMode.edit,
+            const ValueKey('agent-mode-edit'),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _pillAction({
     required String label,

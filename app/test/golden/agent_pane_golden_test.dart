@@ -156,7 +156,8 @@ void main() {
             )
             ..starting = false
             ..supportsImage = true
-            ..sendImages = true;
+            ..sendImages = false
+            ..turnMode = AgentTurnMode.edit;
       addTearDown(session.dispose);
 
       session.entries.addAll([

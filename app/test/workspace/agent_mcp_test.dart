@@ -971,10 +971,13 @@ struct Params {
       expect(find.byKey(const ValueKey('agent-effort-high')), findsOneWidget);
       expect(find.byKey(const ValueKey('agent-model-m0')), findsNothing);
 
-      // sendImages toggle propagates cleanly to MCP bridge callback.
+      // sendImages defaults to false (fast text/grid mode) and toggles cleanly to MCP bridge callback.
       bool? synced;
       session.onSendImagesChanged = (on) => synced = on;
+      expect(session.sendImages, isFalse);
+      session.sendImages = true;
       expect(session.sendImages, isTrue);
+      expect(synced, isTrue);
       session.sendImages = false;
       expect(session.sendImages, isFalse);
       expect(synced, isFalse);
@@ -1252,5 +1255,13 @@ struct Params {
     );
     final applyProps = (applySchema['inputSchema'] as Map)['properties'] as Map;
     expect(applyProps.containsKey('allowReplaceScene'), isTrue);
+
+    // 7. Fast chatbot-first defaults: Talk mode (read-only) + no base64 bloat by default
+    expect(visSession.turnMode, AgentTurnMode.talk);
+    expect(visSession.sendImages, isFalse);
+    var notifiedMode = AgentTurnMode.talk;
+    visSession.onTurnModeChanged = (m) => notifiedMode = m;
+    visSession.turnMode = AgentTurnMode.edit;
+    expect(notifiedMode, AgentTurnMode.edit);
   });
 }
