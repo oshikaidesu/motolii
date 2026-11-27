@@ -524,7 +524,7 @@ class MotoliiMcpBridge {
     final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
     final origFrame = ws.frame;
     final origSec = origFrame / fps;
-    final dir = '${ownFolder()}/programs/fx/_mcp';
+    final dir = '${ownFolder()}/programs/agent/_mcp';
     makeFolder(dir);
     final out = <({double at, String path, String data, String mimeType})>[];
     var moved = false;
@@ -735,7 +735,7 @@ class MotoliiMcpBridge {
           ({String path, String data, String mimeType})? composedImg;
           String? composedKey;
           if (wantOnion && frames.length >= 2) {
-            final dir = '${ownFolder()}/programs/fx/_mcp';
+            final dir = '${ownFolder()}/programs/agent/_mcp';
             final onionPath =
                 '$dir/onion_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.png';
             final made = await composeOnionSkinPng(
@@ -754,7 +754,7 @@ class MotoliiMcpBridge {
               composedKey = 'onionSkinPath';
             }
           } else if (wantStripResolved) {
-            final dir = '${ownFolder()}/programs/fx/_mcp';
+            final dir = '${ownFolder()}/programs/agent/_mcp';
             final stripPath =
                 '$dir/strip_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.png';
             final made = await composeFilmstripPng([
@@ -985,7 +985,7 @@ class MotoliiMcpBridge {
             final stitch =
                 (autoStrip || args['filmstrip'] == true) && frames.length >= 2;
             if (stitch) {
-              final dir = '${ownFolder()}/programs/fx/_mcp';
+              final dir = '${ownFolder()}/programs/agent/_mcp';
               final stamp = DateTime.now().microsecondsSinceEpoch.toRadixString(
                 36,
               );

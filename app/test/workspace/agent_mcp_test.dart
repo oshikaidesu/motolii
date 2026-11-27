@@ -932,6 +932,8 @@ struct Params {
     expect(relRes.ops[0].file, 'Around.js');
     expect(relRes.ops[1].kind, 'behaviour');
     expect(relRes.ops[1].file, 'oscillator');
+    // Behaviours have no `start` property in C++ doc_kinds; guardrail must NOT inject start:0.0!
+    expect(relRes.ops[1].setMap.containsKey('start'), isFalse);
   });
 
   test('ownedFor talkMode carries Motolii Weapon Map and rejects lazy static-SVG renaming', () async {

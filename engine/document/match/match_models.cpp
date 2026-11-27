@@ -48,15 +48,16 @@ Mesh* built_in_mesh(const std::string& shape) {
   std::map<std::string, double> numbers;
   if (shape == "gem")
     // gem(0.5f): radius 0.5, as Icosahedron.js gives at size=1 and h=1.
-    file = "Icosahedron.js";
+    file = "Icosahedron.js", numbers["size"] = 1.0;
   else if (shape == "cube")
     // cube(0.1f): a unit cube rounded by 0.1, as Cube.js gives at size=1,
     // smoothing=0.1.
-    file = "Cube.js", numbers["smoothing"] = 0.1;
+    file = "Cube.js", numbers["size"] = 1.0, numbers["smoothing"] = 0.1;
   else if (shape == "ball")
     // sphere(0.5f): a ball of radius 0.5, as Ellipsoid.js gives with its
     // defaults (width=height=depth=1, h=1).
-    file = "Ellipsoid.js";
+    file = "Ellipsoid.js", numbers["width"] = 1.0, numbers["height"] = 1.0,
+    numbers["depth"] = 1.0;
   else
     // torus(0.37f, 0.13f): a ring of major radius 0.37 and minor 0.13. Torus.js
     // computes r = radius * h / 2 and tube_radius = tube * r.

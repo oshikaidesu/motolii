@@ -38,6 +38,16 @@ const _allKinds = {
   'environment',
   'behaviour',
 };
+const _docKinds = {
+  'video',
+  'image',
+  'text',
+  'solid',
+  'shape',
+  'camera',
+  'light',
+  'environment',
+};
 const _visibleKinds = {'video', 'image', 'text', 'solid', 'shape'};
 const _placedKinds = {
   'video',
@@ -436,11 +446,11 @@ final _propSpecList = <MotoliiPropSpec>[
   ),
 
   // Timing
-  MotoliiPropSpec('start', isWord: false, kinds: _allKinds, low: 0, high: 1e6),
+  MotoliiPropSpec('start', isWord: false, kinds: _docKinds, low: 0, high: 1e6),
   MotoliiPropSpec(
     'duration',
     isWord: false,
-    kinds: _allKinds,
+    kinds: _docKinds,
     low: 1e-3,
     high: 1e6,
   ),
@@ -2200,8 +2210,8 @@ OpsValidationResult validateAndNormalizeOps(
       }
       // Guardrail: C++ doc_add defaults `start` to the current playhead, which
       // hides newly created layers at t=0 if the playhead was parked later.
-      // Default omitted `start` to 0.0 unless the agent explicitly chose one.
-      if (!nextSet.containsKey('start')) {
+      // Default omitted `start` to 0.0 for timeline layers (behaviours have no `start`).
+      if (nextKind != 'behaviour' && !nextSet.containsKey('start')) {
         nextSet['start'] = 0.0;
       }
     }

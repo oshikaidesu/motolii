@@ -209,9 +209,11 @@ String buildMotoliiGuide({
   ].join('\n');
 }
 
-/// The folder a request's new files go in: a fresh one under the own programs, as an empty expression's (empty_effect.dart).
+/// The folder a request's new files go in: kept under `programs/agent/` so
+/// agent-generated sketches stay isolated from the user's `programs/fx/` code
+/// while still inheriting `programs/` live hot-reload watching.
 String newFolder() =>
-    '${ownFolder()}/programs/fx/${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+    '${ownFolder()}/programs/agent/${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
 
 /// How an attached reference image should influence the current scene.
 enum ReferenceMode {

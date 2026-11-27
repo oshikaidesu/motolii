@@ -26,6 +26,7 @@ import 'package:motolii/workspace/dock/create/expressions.dart';
 import 'package:motolii/workspace/shelf/code_tiles.dart';
 import 'package:motolii/workspace/shelf/copies_tiles.dart';
 import 'package:motolii/workspace/shelf/create_preview.dart';
+import 'package:motolii/workspace/shelf/create_tiles.dart';
 import 'package:motolii/workspace/shelf/material_tiles.dart';
 import 'package:motolii/workspace/shelf/shelf_add.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
@@ -33,7 +34,6 @@ import 'package:motolii/workspace/shelf/shelf_tile.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
 import 'package:motolii/workspace/state/media/create_service.dart';
 import 'package:motolii/workspace/state/engine_access.dart';
-import 'package:motolii/workspace/state/media/shelf_reads.dart';
 
 /// The Create shelf: filter chips above grouped tiles, and a footer for the selected tile.
 class CreateShelf extends StatefulWidget {
@@ -272,17 +272,27 @@ Widget _makeTile(
   );
 }
 
-/// A tile's art: a script's motion, an expression's copies, a material's ball, or otherwise its mark.
+/// A tile's art: real disk-cached engine renders for recipes, 3D solids, lights,
+/// shapes/text, elements, expressions, materials, and pasted code; crisp glyph
+/// fallback only for abstract utilities (Camera, Null, Adjustment, Empty).
 Widget _makeArt(CreateTile m, ShelfContext c, bool sel) {
   Widget mark() => Center(
     child: Glyph(m.g, size: Shape.z(26), color: m.hue),
   );
-  if (m.recipe && _isRecipe(c, m.name)) {
-    // A script: its motion as the engine computes it, drawn by the app, with the whole list moving at once.
+  if (m.recipe && hasScript(c.ws, m.name)) {
     return Positioned.fill(
-      child: RecipeMotionView(
-        m.name,
-        fallback: Padding(padding: EdgeInsets.all(Shape.s(6)), child: mark()),
+      child: ValueListenableBuilder(
+        valueListenable: CreateTiles.drawn,
+        builder: (_, _, _) => switch (CreateTiles.ofRecipe(m.name)) {
+          '' => RecipeMotionView(
+            m.name,
+            fallback: Padding(
+              padding: EdgeInsets.all(Shape.s(6)),
+              child: mark(),
+            ),
+          ),
+          final p => TileMoving(p, playing: true),
+        },
       ),
     );
   }
@@ -308,7 +318,7 @@ Widget _makeArt(CreateTile m, ShelfContext c, bool sel) {
     );
   }
   if (m.file case final f?) {
-    // An expression: the copies it lays out, drawn by the engine like an effect's tile and played while visible (copies_tiles.dart).
+    // An expression/relation/CSS: drawn by the engine like an effect's tile and played while visible (copies_tiles.dart).
     return Positioned.fill(
       child: ValueListenableBuilder(
         valueListenable: CopiesTiles.drawn,
@@ -331,16 +341,31 @@ Widget _makeArt(CreateTile m, ShelfContext c, bool sel) {
       ),
     );
   }
+  if (CreateTiles.hasBuiltIn(m.name)) {
+    return Positioned.fill(
+      child: ValueListenableBuilder(
+        valueListenable: CreateTiles.drawn,
+        builder: (_, _, _) => switch (CreateTiles.ofBuiltIn(m.name)) {
+          '' => mark(),
+          final p => TileMoving(p, playing: false),
+        },
+      ),
+    );
+  }
+  if (!layerOfTile.containsKey(m.name)) {
+    if (elementFile(c.ws, m.name) case final elFile?) {
+      return Positioned.fill(
+        child: ValueListenableBuilder(
+          valueListenable: CreateTiles.drawn,
+          builder: (_, _, _) => switch (CreateTiles.ofElement(m.name, elFile)) {
+            '' => mark(),
+            final p => TileMoving(p, playing: false),
+          },
+        ),
+      );
+    }
+  }
   return mark();
-}
-
-// ---- A script's motion preview: the engine is asked for it once (create_preview.dart), on a project of its own.
-
-/// True if [name] is one of the engine's create scripts. It also starts asking for the motions of all the scripts.
-bool _isRecipe(ShelfContext c, String name) {
-  if (!hasScript(c.ws, name)) return false;
-  RecipeMotions.ask(c.ws, [for (final r in createScriptsOf(c.ws)) r.$1]);
-  return true;
 }
 
 /// A tile for an item the user added or pasted, with Rename… on its menu (library tiles have none), and for pasted

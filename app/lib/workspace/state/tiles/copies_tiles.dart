@@ -19,8 +19,10 @@ import 'package:motolii/workspace/state/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/tiles/tile_media.dart';
 import 'package:motolii/workspace/state/tiles/tile_queue.dart';
 import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
+import 'package:motolii/workspace/state/workspace_controller.dart'
+    show defaultTextFont;
 
-/// Tiles for the Copies entries on the Create shelf.
+/// Tiles for the Expression / Relation entries on the Create shelf.
 abstract final class CopiesTiles {
   static final _tiles = TileQueue<(String, String)>(draw, moving: true);
 
@@ -30,7 +32,7 @@ abstract final class CopiesTiles {
   /// The cache path of [file]'s tile, named by its path and modification time, as the engine's doc_tile names an effect's.
   static String home(String file) {
     final at = existsFile(file) ? writtenAt(file).microsecondsSinceEpoch : 0;
-    return tileHome('copies', '$file|$at|copies 5');
+    return tileHome('copies2', '$file|$at|v2');
   }
 
   /// Returns [file]'s tile, or '' when it is not drawn yet or the engine rejects the file. It is requested once.
@@ -72,17 +74,103 @@ abstract final class CopiesTiles {
         return pictures.length >= tileMoments.length;
       });
 
-  /// Builds the tile's layer for expression file [f]: the shape its header names, with the expression applied.
-  /// Returns whether the engine accepted the expression as code.
+  /// Builds the tile's scene for expression/relation/CSS file [f].
+  /// Returns whether the engine accepted the file cleanly.
   static bool _put(Motolii m, String f) {
-    // The header's shape, for example the lines of a maze.
-    final shape = _said(f, 'make shape') ?? 'circle', t = m.add('shape', shape);
     m
-      ..say(t, 'fill', 'ff3366')
-      // Enlarged so it stays visible at 192 px.
-      ..set(t, 'size', (_head(f, 'size') ?? 0.1) * 2.5)
-      ..set(t, 'copies', _head(f, 'copies') ?? 5);
-    // The other header lines set the layer's remaining values, as the recipe does, such as a maze's white or a row's height.
+      ..say(0, 'behind', 'colour')
+      ..say(0, 'background', '181c24');
+
+    // 1. Relations (shelves/relations/*.js): leader + 4 followers connected by
+    // a real `behaviour:relate` so orbit/follow/spring/wave/push animate live.
+    if (f.contains('/relations/')) {
+      final leader = m.add('shape', 'circle');
+      m
+        ..say(leader, 'fill', 'ff5a36')
+        ..set(leader, 'size', 0.34)
+        ..key(leader, 'x', 0.0, -0.55)
+        ..key(leader, 'x', 1.4, 0.55)
+        ..key(leader, 'y', 0.0, 0.32)
+        ..key(leader, 'y', 0.7, -0.32)
+        ..key(leader, 'y', 1.4, 0.32);
+      final members = <int>[leader];
+      const offsets = [
+        (-0.65, -0.45),
+        (-0.22, -0.55),
+        (0.25, -0.5),
+        (0.65, -0.35),
+      ];
+      for (final (ox, oy) in offsets) {
+        final dot = m.add('shape', 'circle');
+        m
+          ..say(dot, 'fill', 'd9e2f2')
+          ..set(dot, 'size', 0.22)
+          ..set(dot, 'x', ox)
+          ..set(dot, 'y', oy);
+        members.add(dot);
+      }
+      final rel = m.add('behaviour', 'relate');
+      m
+        ..say(rel, 'script', f)
+        ..set(rel, 'strength', 1.0);
+      final okRel = _answered(
+        m,
+        m.later('relate', layer: rel, word: members.join(' ')),
+      );
+      _answered(m, m.later('lead', layer: rel, number: leader.toDouble()));
+      return okRel;
+    }
+
+    // 2. CSS layout / text animations (.css).
+    if (f.endsWith('.css')) {
+      final lower = f.toLowerCase();
+      final isGroupCss =
+          lower.contains('flex') ||
+          lower.contains('grid') ||
+          lower.contains('bento');
+      if (isGroupCss) {
+        final grp = m.add('shape', 'null');
+        const colors = ['ff6b6b', '4ecdc4', 'ffe66d', '7c83fd'];
+        for (final hex in colors) {
+          final card = m.add('shape', 'rect');
+          m
+            ..set(card, 'parent', grp.toDouble())
+            ..say(card, 'fill', hex)
+            ..set(card, 'size', 0.45)
+            ..set(card, 'round', 0.14);
+        }
+        return _answered(m, m.later('fx_file', layer: grp, word: f));
+      }
+      final t = m.add('text', defaultTextFont);
+      m
+        ..say(t, 'text', 'Aa Bb')
+        ..say(t, 'fill', 'f3f5f8')
+        ..say(t, 'split', 'letters')
+        ..set(t, 'size', 0.72)
+        ..set(t, 'align', 0.5);
+      return _answered(m, m.later('fx_file', layer: t, word: f));
+    }
+
+    // 3. Expressions & Animators (.js): single-layer animators (fade/slide/bounce)
+    // preview on one crisp card; multi-copy distributions use their copy count.
+    final explicitCopies = _head(f, 'copies');
+    final isSingleAnimator =
+        explicitCopies == null &&
+        f.contains('/expressions/') &&
+        !f.contains('Field') &&
+        !f.contains('repeater');
+    final shape =
+        _said(f, 'make shape') ?? (isSingleAnimator ? 'rect' : 'circle');
+    final t = m.add('shape', shape);
+    m
+      ..say(t, 'fill', isSingleAnimator ? '5b8cff' : 'ff3366')
+      ..set(
+        t,
+        'size',
+        isSingleAnimator ? 0.85 : (_head(f, 'size') ?? 0.1) * 2.5,
+      )
+      ..set(t, 'copies', isSingleAnimator ? 1 : (explicitCopies ?? 5));
+    if (isSingleAnimator) m.set(t, 'round', 0.14);
     for (final l in linesOf(
       f,
     ).takeWhile((l) => l.startsWith('//') && !l.startsWith('// then '))) {
@@ -93,9 +181,7 @@ abstract final class CopiesTiles {
             : m.set(t, w[2]!, double.tryParse(w[3]!) ?? 0);
       }
     }
-    // A line is thickened so it reads at 192 px.
     if (shape == 'line') m.set(t, 'tall', (_head(f, 'tall') ?? 1) * 4);
-    // Apply the file, then check that the engine accepts it as code. A SyntaxError fails (EffectCode: "does not compile").
     return _answered(m, m.later('fx_file', layer: t, word: f)) &&
         _answered(m, m.later('code', word: f));
   }
