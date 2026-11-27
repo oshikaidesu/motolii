@@ -209,7 +209,7 @@ class _AgentComposerState extends State<AgentComposer> {
                   if (talk.supportsImage)
                     _pillToggle(
                       key: const ValueKey('agent-vision-toggle'),
-                      label: talk.sendImages ? 'Vision' : 'Fast',
+                      label: 'Vision',
                       active: talk.sendImages,
                       onTap: () => talk.sendImages = !talk.sendImages,
                       marginRight: Shape.s(5),
