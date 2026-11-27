@@ -192,8 +192,11 @@ struct Canvas2D {
   int sketchAt = -1;
   // The ThorVG scene the sketch's paints are added to. Driver thread only.
   tvg::Scene* sketchScene = nullptr;
-  // ThorVG's name of the font the sketch's text is set in.
+  // ThorVG's name and path of the font the sketch's text is set in, plus a
+  // lazily resolved fallback font for CJK / non-ASCII glyphs.
   std::string sketchFont;
+  std::string sketchFontFile;
+  std::string sketchFallbackFont;
   // Sketch images by id (__bitmaps in p5_stand.h). Requested on main, read on
   // driver.
   std::map<int, std::shared_ptr<std::vector<uint8_t>>> sketchPics;

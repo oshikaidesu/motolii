@@ -104,6 +104,11 @@ class Script {
   void set_host_context(int layerId, double timeSec, double startSec,
                         double fps, double wide, double high, double duration,
                         double px);
+  // Exposes --track@ / --check@ / --select@ parameters to 2D p5.js sketches as
+  // globalThis.params.<name>, stage.params.<name>, and globalThis.<name> (when
+  // it does not shadow an existing global).
+  void set_host_params(const std::map<std::string, double>& numbers,
+                       const std::map<std::string, std::string>& words);
   // Evaluates one live frame of a host-reactive 2D p5.js sketch at `timeSec`
   // without __frames memoization so scene edits appear immediately.
   std::vector<double> paints_live(int frame, double timeSec);

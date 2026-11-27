@@ -4,6 +4,7 @@
 // The private state of Script, shared among the .cpp files that define its
 // methods (script_runner.cpp, run_p5.cpp).  Not part of the public interface.
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,8 @@ struct Script::Own {
   FilmRead film;  // what its createCapture and createVideo see
   std::unique_ptr<Subtitles> subtitles;  // an .ass file's, drawn by libass
   std::vector<SketchLine> lines;         // its lines that draw
+  // Parameter names bound directly on globalThis for 2D p5.js sketches.
+  std::set<std::string> hostParamKeys;
   JSAtom said[17] = {};  // the names each() says a copy by, made atoms once
                          // (JS_GetPropertyStr makes and frees one at every
                          // read: quickjs-ng quickjs.c)

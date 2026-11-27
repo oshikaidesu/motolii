@@ -89,6 +89,17 @@ void keepText(String path, String text) {
 Stream<String> watchFolder(String folder) =>
     Directory(folder).watch(recursive: true).map((e) => e.path);
 
+/// Sorted direct file paths inside [folder], or empty when missing.
+List<String> listFilesIn(String folder) {
+  final dir = Directory(folder);
+  if (!dir.existsSync()) return const [];
+  final out = <String>[
+    for (final e in dir.listSync())
+      if (e is File) e.path,
+  ]..sort();
+  return out;
+}
+
 /// What a tool printed, and how it ended. [text] is its stdout as text, and [bytes] the raw stdout when it was asked for
 /// raw. The other one is empty.
 class ToolRun {

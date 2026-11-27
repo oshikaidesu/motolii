@@ -437,6 +437,34 @@ String normalizePanelColorWord(String name, String word) {
   );
 }
 
+String _resolveRelationScript(List<(String, String)> relations, String raw) {
+  final wanted = raw.trim();
+  if (wanted.isEmpty) return wanted;
+  final lower = wanted.toLowerCase();
+  final stem = lower.endsWith('.js')
+      ? lower.substring(0, lower.length - 3)
+      : lower;
+  for (final (name, path) in relations) {
+    final fileName = path.split('/').last.toLowerCase();
+    final fileStem = fileName.endsWith('.js')
+        ? fileName.substring(0, fileName.length - 3)
+        : fileName;
+    if (path == wanted ||
+        name.toLowerCase() == lower ||
+        fileName == lower ||
+        fileStem == stem) {
+      return path;
+    }
+  }
+  return wanted;
+}
+
+String _relationLabel(String name, String scriptPath) {
+  if (name.trim().isNotEmpty) return name.trim();
+  final base = scriptPath.split('/').last;
+  return base.endsWith('.js') ? base.substring(0, base.length - 3) : base;
+}
+
 /// Executes [ops] returned by `onAction` or an ACP agent in a single undo step.
 /// Layer 0 (stage/composition properties) and raw engine `later` calls are permitted.
 /// When [onDone] is given, reports the engine's actual commit result `(done, why)`.
@@ -553,6 +581,21 @@ void applyCustomPanelOps(
         if (recipe.isNotEmpty) {
           ensureGroup();
           lastTicket = m.later('create', word: recipe);
+        }
+      case 'relate':
+        final rawScript = o.file.isNotEmpty ? o.file : o.word;
+        if (rawScript.isNotEmpty && o.layers.isNotEmpty) {
+          ensureGroup();
+          final scriptPath = _resolveRelationScript(m.relations, rawScript);
+          final label = _relationLabel(o.name, scriptPath);
+          m.later('add', name: 'behaviour', word: 'relate');
+          m.later('say', layer: -1, name: 'script', word: scriptPath);
+          m.later('say', layer: -1, name: 'name', word: label);
+          m.later('set', layer: -1, name: 'strength', number: o.value ?? 1.0);
+          lastTicket = m.later('relate', layer: -1, word: o.layers.join(' '));
+          if (o.layer > 0) {
+            lastTicket = m.later('lead', layer: -1, number: o.layer.toDouble());
+          }
         }
       case 'psd':
         if (o.file.isNotEmpty) {
@@ -1219,6 +1262,70 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
           if (recipe.isNotEmpty) {
             ensureGroup();
             track(m.later('create', word: recipe), 'create("$recipe")');
+          }
+        case 'relate':
+          final rawScript = o.file.isNotEmpty
+              ? o.file
+              : (o.word.isNotEmpty ? o.word : (o.sayMap['script'] ?? ''));
+          if (rawScript.isNotEmpty && o.layers.isNotEmpty) {
+            ensureGroup();
+            final scriptPath = _resolveRelationScript(m.relations, rawScript);
+            final label = _relationLabel(
+              o.sayMap['name'] ?? o.name,
+              scriptPath,
+            );
+            final (relId, _) = await track(
+              m.later('add', name: 'behaviour', word: 'relate'),
+              'relate(add "$label")',
+            );
+            if (relId > 0) {
+              created.add({'id': relId, 'name': label, 'kind': 'behaviour'});
+              sendSay(relId, 'script', scriptPath);
+              sendSay(relId, 'name', label);
+              final strength = o.value ?? o.setMap['strength'] ?? 1.0;
+              track(
+                m.later(
+                  'set',
+                  layer: relId,
+                  name: 'strength',
+                  number: strength,
+                ),
+                'set(layer:$relId, strength=$strength)',
+              );
+              track(
+                m.later('relate', layer: relId, word: o.layers.join(' ')),
+                'relate(layer:$relId, members="${o.layers.join(' ')}")',
+              );
+              for (final e in o.sayMap.entries) {
+                if (e.key == 'script' || e.key == 'name') continue;
+                sendSay(relId, e.key, e.value);
+              }
+              for (final e in o.setMap.entries) {
+                if (e.key == 'strength') continue;
+                track(
+                  m.later('set', layer: relId, name: e.key, number: e.value),
+                  'set(layer:$relId, ${e.key}=${e.value})',
+                );
+              }
+              for (final k in o.keys) {
+                track(
+                  m.later(
+                    'key',
+                    layer: relId,
+                    name: k.name,
+                    word: '${k.at}',
+                    number: k.value,
+                  ),
+                  'key(layer:$relId, ${k.name}@${k.at}=${k.value})',
+                );
+              }
+              if (o.layer > 0) {
+                track(
+                  m.later('lead', layer: relId, number: o.layer.toDouble()),
+                  'lead(layer:$relId, leader=${o.layer})',
+                );
+              }
+            }
           }
         case 'psd':
           if (o.file.isNotEmpty) {

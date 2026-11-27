@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "community/script_runner/script_runner.h"
+#include "document/cards.h"
 #include "document/document.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/value_at.h"
@@ -268,6 +269,58 @@ TEST(ScriptReadsDoc, Sketch2DReadsLiveLayersAndEncodesLineDash) {
   const auto p2 = run.paints_live(60, 1.0);
   ASSERT_TRUE(find_stroke(p2, &x0, &more));
   EXPECT_NEAR(x0, 350.0, 1e-4);
+}
+
+TEST(ScriptReadsDoc, Sketch2DExposesTrackParamsToCardsAndDraw) {
+  MiniDoc doc;
+  TempJs sketch(
+      "track_params_2d",
+      "// --track@ringRadius:Ring Radius,20,400,120\n"
+      "// --select@mode:Mode,solid dashed\n"
+      "function setup() {\n"
+      "  createCanvas(1920, 1080);\n"
+      "}\n"
+      "function draw() {\n"
+      "  clear();\n"
+      "  noFill();\n"
+      "  stroke(255, 0, 0);\n"
+      "  strokeWeight(2);\n"
+      "  if (params.mode === \"dashed\") drawingContext.setLineDash([6, 4]);\n"
+      "  else drawingContext.setLineDash([]);\n"
+      "  line(ringRadius, 100, ringRadius + 40, 100);\n"
+      "}\n");
+
+  doc.Say(1, "kind", "image");
+  doc.Say(1, "file", sketch.path.generic_string().c_str());
+
+  // Header --track@ and --select@ must appear on the layer's Script card.
+  const std::string cards = doc_cards_of(*doc.d, 1);
+  EXPECT_NE(cards.find("js_ringRadius"), std::string::npos) << cards;
+  EXPECT_NE(cards.find("js_mode"), std::string::npos) << cards;
+
+  const std::string p5 =
+      (RepoRoot() / "engine" / "third_party" / "js" / "p5" / "p5.min.js")
+          .generic_string();
+  Script run(sketch.path.generic_string(), p5);
+  ASSERT_TRUE(run.ok()) << run.trouble();
+  run.set_host_context(1, 0.0, 0.0, 60.0, 1920.0, 1080.0, 8.0, 2.0 / 1080.0);
+  run.set_host_params({{"ringRadius", 260.0}}, {{"mode", "dashed"}});
+
+  const auto o = run.paints_live(0, 0.0);
+  bool found = false;
+  for (size_t i = 1; i + 12 <= o.size();) {
+    const double* p = &o[i];
+    const size_t n = (size_t)p[9], more = (size_t)p[10];
+    if (p[0] == 2.0 && n >= 3 && p[12] == 0.0) {
+      EXPECT_NEAR(p[13], 260.0, 1e-4);
+      ASSERT_GE(more, 5u);
+      EXPECT_DOUBLE_EQ(p[12 + n], 4.0);
+      found = true;
+      break;
+    }
+    i += 12 + n + more;
+  }
+  EXPECT_TRUE(found);
 }
 
 }  // namespace

@@ -96,6 +96,27 @@ Script::Script(const std::string& file, const std::string& p5,
                     own->subtitles, own->trouble);
   // What any script may read of the project (project_reads.h).
   own->asks = project_reads_give(own->cx, src, &own->project);
+  // Seed default values of --track@ / --check@ / --select@ headers for p5.js
+  // sketches before setup()/first draw() runs so bare parameter names never
+  // throw ReferenceError on construction.
+  if (sketch) {
+    std::istringstream head_in(code);
+    const auto header_params = script_header_parameters(head_in);
+    if (!header_params.empty()) {
+      std::map<std::string, double> defs_num;
+      std::map<std::string, std::string> defs_str;
+      for (const ScriptParameter& k : header_params) {
+        if (k.kind == "select") {
+          const size_t sp = k.words.find(' ');
+          defs_str[k.name] =
+              sp == std::string::npos ? k.words : k.words.substr(0, sp);
+        } else {
+          defs_num[k.name] = k.usual;
+        }
+      }
+      set_host_params(defs_num, defs_str);
+    }
+  }
   std::string body = src;
   if (sketch) {
     std::string marked = sketch_marked(src, &own->lines);

@@ -154,6 +154,10 @@ std::vector<ScriptParameter> script_parameters(const std::string& file) {
         part.high = 9999, part.step = 1;
         return {part};
       }
+      // Explicit --track@ / --check@ / --select@ parameters declared in the
+      // sketch header appear first on the Inspector Script card.
+      std::istringstream sketch_head(all.str());
+      parameters = script_header_parameters(sketch_head);
       std::vector<SketchLine> lines;
       sketch_marked(told, &lines);
       for (const SketchLine& l : lines) {

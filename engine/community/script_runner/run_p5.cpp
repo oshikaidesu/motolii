@@ -217,6 +217,31 @@ void Script::set_host_context(int layerId, double timeSec, double startSec,
   JS_SetPropertyStr(own->cx, g, "__hostT", JS_NewFloat64(own->cx, timeSec));
   JS_FreeValue(own->cx, g);
 }
+void Script::set_host_params(
+    const std::map<std::string, double>& numbers,
+    const std::map<std::string, std::string>& words) {
+  if (!own->cx) return;
+  JS_UpdateStackTop(own->rt);
+  JSValue g = JS_GetGlobalObject(own->cx);
+  JSValue p = JS_NewObject(own->cx);
+  const auto bind = [&](const std::string& name, JSValue val) {
+    JS_SetPropertyStr(own->cx, p, name.c_str(), JS_DupValue(own->cx, val));
+    JSAtom atom = JS_NewAtom(own->cx, name.c_str());
+    if (own->hostParamKeys.count(name) || JS_HasProperty(own->cx, g, atom) == 0) {
+      own->hostParamKeys.insert(name);
+      JS_SetProperty(own->cx, g, atom, val);
+    } else {
+      JS_FreeValue(own->cx, val);
+    }
+    JS_FreeAtom(own->cx, atom);
+  };
+  for (const auto& [name, v] : numbers)
+    bind(name, JS_NewFloat64(own->cx, v));
+  for (const auto& [name, s] : words)
+    bind(name, JS_NewStringLen(own->cx, s.data(), s.size()));
+  JS_SetPropertyStr(own->cx, g, "params", p);
+  JS_FreeValue(own->cx, g);
+}
 std::vector<double> Script::paints_live(int frame, double timeSec) {
   std::ostringstream js;
   js.precision(17);

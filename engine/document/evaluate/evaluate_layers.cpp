@@ -165,9 +165,10 @@ void sketch_lines_set(Doc& d, int layer, DocShownLayer& t, double now) {
   }
 }
 
-// Feeds live document context (stage.time, stage.width/height, layer id) to a
-// 2D p5.js sketch and invalidates its displayed frame whenever a tracked layer
-// or live drag moves so procedural HUDs/overlays stay locked at 60fps.
+// Feeds live document context (stage.time, stage.width/height, layer id) and
+// --track@ parameters to a 2D p5.js sketch and invalidates its displayed frame
+// whenever a tracked layer, slider, or live drag moves so procedural HUDs stay
+// locked at 60fps.
 void sketch_host_sync(Doc& d, int layer, DocShownLayer& t, double now) {
   if (!t.drawn || !t.drawn->sketchRun) return;
   const double fps = std::max(1.0, doc_number(d, 0, "frame_rate", 0, 60));
@@ -176,6 +177,30 @@ void sketch_host_sync(Doc& d, int layer, DocShownLayer& t, double now) {
   t.drawn->sketchRun->set_host_context(
       layer, now, start, fps, doc_comp_wide(d), doc_comp_high(d),
       doc_seconds(d), doc_stage_pixel(d, layer, now));
+  std::map<std::string, double> numbers;
+  std::map<std::string, std::string> words;
+  if (DocScript* sc = doc_script_of(d, doc_word(d, layer, "file"), false);
+      sc && !sc->parameters.empty()) {
+    for (size_t i = 0; i < sc->parameters.size() && i < sc->names.size(); ++i) {
+      const ScriptParameter& k = sc->parameters[i];
+      if (k.name.rfind("line_", 0) == 0) continue;
+      if (k.kind == "select") {
+        std::string w = doc_word(d, layer, sc->names[i].c_str());
+        if (w.empty() && !k.words.empty()) {
+          const size_t sp = k.words.find(' ');
+          w = sp == std::string::npos ? k.words : k.words.substr(0, sp);
+        }
+        words[k.name] = std::move(w);
+      } else {
+        numbers[k.name] =
+            doc_number(d, layer, sc->names[i].c_str(), now, k.usual);
+      }
+    }
+    if (!numbers.empty() || !words.empty()) {
+      t.drawn->sketchRun->set_host_params(numbers, words);
+      t.drawn->sketchLive = true;
+    }
+  }
   if (!t.drawn->sketchLive) return;
   uint64_t h = 14695981039346656037ull;
   const auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
@@ -184,6 +209,9 @@ void sketch_host_sync(Doc& d, int layer, DocShownLayer& t, double now) {
     std::memcpy(&bits, &v, sizeof(bits));
     mix(bits);
   };
+  for (const auto& [_, v] : numbers) mix_d(v);
+  for (const auto& [_, s] : words)
+    for (unsigned char c : s) mix(c);
   mix(d.file ? (uint64_t)sqlite3_total_changes(d.file) : 0ull);
   mix((uint64_t)(int64_t)d.held.layer);
   mix((uint64_t)std::llround(now * 1000.0));

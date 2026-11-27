@@ -32,7 +32,7 @@ import 'package:motolii/storage/agent_files.dart'
 import 'package:motolii/storage/agent_mcp_transport.dart';
 import 'package:motolii/storage/reference_intake.dart'
     show fetchReferenceImageFromUrl;
-import 'package:motolii/storage/shelf_disk.dart' show makeFolder;
+import 'package:motolii/storage/shelf_disk.dart' show listFilesIn, makeFolder;
 import 'package:motolii/storage/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show PanelOp, parsePanelList;
@@ -306,6 +306,7 @@ class MotoliiMcpBridge {
                     'outline',
                     'remove',
                     'create',
+                    'relate',
                     'psd',
                     'select',
                     'time',
@@ -349,6 +350,7 @@ class MotoliiMcpBridge {
                     'camera',
                     'light',
                     'environment',
+                    'behaviour',
                   ],
                 },
                 'file': {
@@ -402,7 +404,7 @@ class MotoliiMcpBridge {
       'name': 'list_shelves',
       'title': 'Search Built-in Shelves',
       'annotations': _readOnlyAnnotations,
-      'description': 'Search Motolii shelves (effects, animators, relations, recipes, presets, panels, layer_effects).',
+      'description': 'Search Motolii shelves by kind.',
       'inputSchema': {
         'type': 'object',
         'properties': {
@@ -412,6 +414,8 @@ class MotoliiMcpBridge {
               'effects',
               'animators',
               'relations',
+              'behaviours',
+              'expressions',
               'recipes',
               'presets',
               'panels',
@@ -1267,6 +1271,38 @@ class MotoliiMcpBridge {
         } else if (kind == 'recipes') {
           for (final (n, what) in m.createScripts) {
             rows.add({'name': n, 'about': what});
+          }
+        } else if (kind == 'behaviours') {
+          const aboutByName = {
+            'oscillator': 'Sine/wave modulator. Add via {"op":"add","kind":"behaviour","file":"oscillator"} then wire `<prop>_by:<id>` on target layer.',
+            'noise': 'Smooth Perlin/simplex noise modulator. Wire via `<prop>_by:<id>`.',
+            'random': 'Per-copy / per-step random modulator. Wire via `<prop>_by:<id>`.',
+            'stagger':
+                'Ordered copy/layer stagger offset. Wire via `<prop>_by:<id>`.',
+          };
+          for (final path in listFilesIn('${shelvesFolder()}/behaviours')) {
+            final base = path.split('/').last;
+            if (!base.endsWith('.js') || base.endsWith('.ui.js')) continue;
+            final name = base.substring(0, base.length - 3);
+            rows.add({
+              'name': name,
+              'path': path,
+              'about': aboutByName[name] ?? m.about(path),
+            });
+          }
+        } else if (kind == 'expressions') {
+          for (final path in listFilesIn('${shelvesFolder()}/expressions')) {
+            final base = path.split('/').last;
+            if ((!base.endsWith('.js') && !base.endsWith('.css')) ||
+                base.endsWith('.ui.js')) {
+              continue;
+            }
+            rows.add({
+              'name': base,
+              'path': path,
+              'about': m.about(path),
+              'tags': m.tags(path).toList(),
+            });
           }
         } else {
           final pairs = switch (kind) {

@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "community/script_runner/script_runner.h"
+#include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/render/render_stage.h"
@@ -78,7 +79,53 @@ tvg::Paint* sketch_words(Canvas2D* d, const double* p, const double* q,
           words += (char)(0x80 | (u & 63));
   }
   tvg::Text* t = tvg::Text::gen();
-  t->font(d->sketchFont.c_str());
+  const char* fontName = d->sketchFont.c_str();
+  bool nonAscii = false;
+  for (unsigned char ch : words)
+    if (ch >= 0x80) {
+      nonAscii = true;
+      break;
+    }
+  if (nonAscii && !d->sketchFontFile.empty()) {
+    if (d->sketchFallbackFont.empty()) {
+      auto try_load = [&](const std::string& path) -> bool {
+        if (path.empty() || !std::filesystem::is_regular_file(path))
+          return false;
+        if (tvg::Text::load(path.c_str()) != tvg::Result::Success) return false;
+        d->sketchFallbackFont =
+            std::filesystem::path(path).stem().generic_string();
+        return true;
+      };
+      bool loaded = try_load(type_fallback(d->sketchFontFile, words));
+      // ThorVG loads standalone TTF/OTF files; if system fallback returned a
+      // .ttc collection, scan font folders for a .ttf/.otf with these glyphs.
+      if (!loaded) {
+        for (const std::filesystem::path& dir : doc_folders("fonts")) {
+          std::error_code ec;
+          for (const auto& entry :
+               std::filesystem::directory_iterator(dir, ec)) {
+            const std::string ext =
+                entry.path().extension().generic_string();
+            if ((ext == ".ttf" || ext == ".otf" || ext == ".TTF" ||
+                 ext == ".OTF") &&
+                entry.path() != std::filesystem::path(d->sketchFontFile) &&
+                type_lacks(entry.path().generic_string(), words).empty() &&
+                try_load(entry.path().generic_string())) {
+              loaded = true;
+              break;
+            }
+          }
+          if (loaded) break;
+        }
+      }
+      if (!loaded)
+        loaded = try_load("/System/Library/Fonts/Supplemental/Arial Unicode.ttf");
+      if (!loaded) d->sketchFallbackFont = "-";
+    }
+    if (d->sketchFallbackFont != "-")
+      fontName = d->sketchFallbackFont.c_str();
+  }
+  t->font(fontName);
   t->size((float)p[6]);
   t->text(words.c_str());
   t->fill((uint8_t)std::lround(p[1]), (uint8_t)std::lround(p[2]),
@@ -312,6 +359,7 @@ Canvas2D* sketch_canvas(Stage& s, std::shared_ptr<Script> run,
         *h = 2 * (int)std::lround(0.5f * (float)fh * fit);
         // Any font will do for a sketch, so use the one that Filament also
         // loads.
+        d->sketchFontFile = fontFile;
         if (tvg::Text::load(fontFile.c_str()) == tvg::Result::Success)
           d->sketchFont =
               std::filesystem::path(fontFile).stem().generic_string();
@@ -358,6 +406,7 @@ Canvas2D* sketch_texture(Stage& s, Script* run, const std::string& fontFile,
         *w = wide, *h = high;
         // Any font will do for a sketch, so use the one that Filament also
         // loads.
+        d->sketchFontFile = fontFile;
         if (tvg::Text::load(fontFile.c_str()) == tvg::Result::Success)
           d->sketchFont =
               std::filesystem::path(fontFile).stem().generic_string();

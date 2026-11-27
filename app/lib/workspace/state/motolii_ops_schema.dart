@@ -36,6 +36,7 @@ const _allKinds = {
   'camera',
   'light',
   'environment',
+  'behaviour',
 };
 const _visibleKinds = {'video', 'image', 'text', 'solid', 'shape'};
 const _placedKinds = {
@@ -68,6 +69,7 @@ const motoliiValidOps = {
   'outline',
   'remove',
   'create',
+  'relate',
   'psd',
   'select',
   'time',
@@ -92,6 +94,15 @@ const motoliiValidKinds = {
   'camera',
   'light',
   'environment',
+  'behaviour',
+};
+
+const motoliiValidBehaviours = {
+  'oscillator',
+  'noise',
+  'random',
+  'stagger',
+  'relate',
 };
 
 /// Valid built-in shape subtypes for `add(kind: "shape", file: ...)`.
@@ -958,6 +969,80 @@ final _propSpecList = <MotoliiPropSpec>[
     high: 1e4,
     keyframeable: true,
   ),
+
+  // Behaviour & Relation modulators (engine/document/kinds.h)
+  MotoliiPropSpec(
+    'minimum',
+    isWord: false,
+    kinds: {'behaviour'},
+    low: -1e6,
+    high: 1e6,
+    keyframeable: true,
+  ),
+  MotoliiPropSpec(
+    'maximum',
+    isWord: false,
+    kinds: {'behaviour'},
+    low: -1e6,
+    high: 1e6,
+    keyframeable: true,
+  ),
+  MotoliiPropSpec(
+    'frequency',
+    isWord: false,
+    kinds: {'behaviour'},
+    low: 0,
+    high: 1000,
+    keyframeable: true,
+  ),
+  MotoliiPropSpec(
+    'seed',
+    isWord: false,
+    kinds: {'behaviour'},
+    low: 0,
+    high: 1e9,
+  ),
+  MotoliiPropSpec(
+    'step',
+    isWord: false,
+    kinds: {'behaviour'},
+    low: 0,
+    high: 1e6,
+    keyframeable: true,
+  ),
+  MotoliiPropSpec(
+    'region',
+    isWord: false,
+    kinds: {'behaviour'},
+    low: 0,
+    high: 1e9,
+  ),
+  MotoliiPropSpec(
+    'falloff_soft',
+    isWord: false,
+    kinds: {'behaviour'},
+    low: 0,
+    high: 1e4,
+    keyframeable: true,
+  ),
+  MotoliiPropSpec(
+    'falloff_invert',
+    isWord: false,
+    kinds: {'behaviour'},
+    low: 0,
+    high: 1,
+  ),
+  MotoliiPropSpec(
+    'strength',
+    isWord: false,
+    kinds: {'behaviour'},
+    low: 0,
+    high: 1,
+    keyframeable: true,
+  ),
+  MotoliiPropSpec('members', isWord: true, kinds: {'behaviour'}),
+  MotoliiPropSpec('under', isWord: true, kinds: {'behaviour'}),
+  MotoliiPropSpec('from', isWord: true, kinds: {'behaviour'}),
 
   // 3D Materials / Extrusion / Bevel
   MotoliiPropSpec(
@@ -1848,6 +1933,26 @@ OpsValidationResult validateAndNormalizeOps(
     String? opLayerKind;
     if (nextOp == 'group') {
       opLayerKind = 'shape';
+    } else if (nextOp == 'relate') {
+      opLayerKind = 'behaviour';
+      final script = nextFile.isNotEmpty
+          ? nextFile
+          : (o.word.trim().isNotEmpty
+                ? o.word.trim()
+                : (o.sayMap['script'] ?? '').trim());
+      if (script.isEmpty) {
+        errors.add(
+          '$path: `relate` requires "file" or "word" (e.g. "Around.js", "Follow.js", "spring.js").',
+        );
+        return o;
+      }
+      if (o.layers.isEmpty) {
+        errors.add(
+          '$path: `relate` requires non-empty "layers": [id1, id2, ...].',
+        );
+        return o;
+      }
+      nextFile = script;
     } else if (nextOp == 'add') {
       if (nextKind.isEmpty && nextFile.isNotEmpty) {
         nextKind = _inferKindFromFile(nextFile);
@@ -1940,6 +2045,21 @@ OpsValidationResult validateAndNormalizeOps(
         }
       } else if (nextKind == 'environment') {
         if (nextFile.isEmpty) nextFile = 'small_studio';
+      } else if (nextKind == 'behaviour') {
+        if (nextFile.isEmpty) {
+          nextFile = 'oscillator';
+          normalized.add('behaviour default file -> "oscillator"');
+        } else if (!nextFile.contains('/') &&
+            !nextFile.contains('.') &&
+            !motoliiValidBehaviours.contains(nextFile)) {
+          final hint = _closestMatch(nextFile, motoliiValidBehaviours);
+          errors.add(
+            '$path: unknown behaviour "$nextFile".'
+            '${hint != null ? ' Did you mean "$hint"?' : ''} '
+            'Valid behaviours: ${(motoliiValidBehaviours.toList()..sort()).join(", ")}.',
+          );
+          return o;
+        }
       } else if ((nextKind == 'image' ||
               nextKind == 'video' ||
               nextKind == 'sound') &&
@@ -2350,13 +2470,16 @@ String motoliiPropsReferenceByKind() {
     ],
     'Shape (rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer)':
         [
-          'fill (6-hex or "none"), stroke (6-hex), stroke_width (**PIXELS** e.g. 1..4 — NOT stage units!), stroke_align ("center"|"inside"|"outside"), cap ("butt"|"round"|"square"), join ("miter"|"round"|"bevel"), wide (width/height aspect ratio; uniform-stroke W×H rect = size:H + wide:W/H), tall (Y multiplier, default 1 — stretches stroke vertically), round (0..0.5), points (3..360), inner (0..1), path (SVG d in stage units, **+y DOWN**), trim (0..1, keyframeable), trim_begin (0..1), trim_offset, dash (**PIXELS** e.g. 8), dash_gap (**PIXELS** e.g. 6), dash_offset (px), heads ("none"|"end"|"start"|"both"), head_size, head_shape, head_start, bloat (-1..1), zigzag, offset, boolean, morph, trail',
+          'fill (6-hex or "none"), stroke (6-hex), stroke_width (**PIXELS** e.g. 1..4 — NOT stage units!), stroke_align ("center"|"inside"|"outside"), cap ("butt"|"round"|"square"), join ("miter"|"round"|"bevel"), strokes (extra multi-outlines e.g. `"r1 r2"`, configured via `r1:stroke`, `r1:stroke_width`, `r1:dash`, `r1:dash_offset`, `r1:stroke_align`), wide (width/height aspect ratio; uniform-stroke W×H rect = size:H + wide:W/H), tall (Y multiplier, default 1 — stretches stroke vertically), round (0..0.5), points (3..360), inner (0..1), path (SVG d in stage units, **+y DOWN**), trim (0..1, keyframeable), trim_begin (0..1), trim_offset, dash (**PIXELS** e.g. 8), dash_gap (**PIXELS** e.g. 6), dash_offset (px), heads ("none"|"end"|"start"|"both"), head_size, head_shape, head_start, bloat (-1..1), zigzag, offset, boolean, morph, trail, copies (1..1000 — pair with `script` `each()` / Cavalry), connect / connect_reach (native plexus lines)',
         ],
     'Text (kind:"text", omit file for default font — real vector paths!)': [
       'text, file (font path), text_styles (CSS range/@hiragana/@katakana/@kanji), fill (6-hex or "none"), stroke (6-hex), stroke_width (**PIXELS**), size (stage units: ~0.04..0.06 micro-info, ~0.10 caption, ~0.50 display), align (0=left, 0.5=center, 1=right — or "left"|"center"|"right"), letter_spacing (**thousandths of em**: -20 tight, 80..120 wide — NOT 0.08!), line_spacing (multiplier, default 1.2), italic (-90..90), wrap ("none"|"word"|"smart"|"character"|"ellipsis"|"vertical"), wrap_at, writing ("horizontal"|"vertical"), split ("none"|"letters"|"words"|"lines"), stagger (seconds per split glyph/word/line), trim (0..1 — path trim draw-on works directly on text!), trim_begin (0..1), trim_offset, dash (**PIXELS**), dash_gap (**PIXELS**), path_ops (round/bloat/zigzag/offset/rough)',
     ],
     'Image & 2D p5.js Sketch (kind:"image", file:.png/.jpg/.webp/.svg/.js)': [
-      'file (path to image, SVG, Lottie, or 2D p5.js `.js` sketch), space ("2d"), size (use `3.2154` for a 1:1 1920x1080 p5.js canvas aligned with `layer("Name").bounds`), opacity, blend, crop_left/crop_top/crop_right/crop_bottom, round',
+      'file (path to image, SVG, Lottie, or 2D p5.js `.js` sketch), space ("2d"), size (use `3.2154` for a 1:1 1920x1080 p5.js canvas aligned with `layer("Name").bounds`), opacity, blend, crop_left/crop_top/crop_right/crop_bottom, round. Header `// --track@name:Label,min,max,default` in `.js` exposes live Inspector sliders (`js_<name>`) readable in `draw()` via `<name>` or `params.<name>`.',
+    ],
+    'Behaviour & Relation (kind:"behaviour" or op:"relate")': [
+      'Modulators: `{"op":"add","kind":"behaviour","file":"oscillator|noise|random|stagger","props":{"minimum":-0.2,"maximum":0.2,"frequency":1.2}}` then wire `<prop>_by: <id>` on any target layer. Relations: `{"op":"relate","file":"Around.js|Follow.js|spring.js|wave.js","layers":[1,2],"layer":1,"value":1.0}` (search via `list_shelves(kind:"relations")`).',
     ],
     'Stage (layer: 0) & Environment': [
       'behind ("colour"|"image"|"hdr"), background (6-hex or space-separated gradient hexes), background_gradient ("linear"|"radial"), background_angle, background_media, room, hdr_file, environment, environment_rotate, bpm, bpm_from, frame_rate, layer_length',
@@ -2437,6 +2560,6 @@ For native layers, put ALL numeric & string properties in ONE flat `props` objec
 - `raise: -10` on a `group` moves the whole group + children behind the hero; `+10` brings forward.
 
 ## Supported Ops
-`group`, `import_svg`, `add`, `update`, `set`, `say`, `raise`, `key`, `fx`, `pivot`, `explode`, `outline`, `remove`, `create`, `psd`, `select`, `time`, `play`, `undo`, `redo`, `reload_shelves`, `open_panel`, `later`.
+`group`, `import_svg`, `add`, `update`, `set`, `say`, `raise`, `key`, `fx`, `relate`, `create`, `pivot`, `explode`, `outline`, `remove`, `psd`, `select`, `time`, `play`, `undo`, `redo`, `reload_shelves`, `open_panel`, `later`.
 Call `get_host_reference(topic:"props")` for the full property table by layer kind.
 ''';

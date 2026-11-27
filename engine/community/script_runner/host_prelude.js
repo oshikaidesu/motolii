@@ -210,6 +210,7 @@
       return g.layers ? g.layers().map((id) => makeLayer(id, undefined, -1, false)) : [];
     },
     get self() { return layer(); },
+    get params() { return g.params || {}; },
     camera(t) {
       return g.cameraInfo
         ? g.cameraInfo(now(t))
