@@ -91,6 +91,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
   if (ok) {
     std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
     snapshot_update(m), snapshot_time(m);
+    m->snapshots.easings = doc_own_easings_made();
   }
   opened->set_value(ok);
   if (!ok) return;
