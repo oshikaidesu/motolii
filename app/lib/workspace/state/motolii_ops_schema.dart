@@ -1477,6 +1477,13 @@ bool isDynamicEngineProp(String name) {
 /// Maps CSS/AE/Figma/camelCase aliases to canonical Motolii engine property names.
 String canonicalPropName(String raw, {String? layerKind}) {
   if (motoliiPropSpecs.containsKey(raw) || isDynamicEngineProp(raw)) return raw;
+  if (raw.endsWith('_loop') && raw.length > 5 && raw != 'time_remap_loop') {
+    final base = canonicalPropName(
+      raw.substring(0, raw.length - 5),
+      layerKind: layerKind,
+    );
+    return '${base}_loop';
+  }
   if (layerKind == 'text' &&
       (raw == 'font' || raw == 'fontFile' || raw == 'font_file')) {
     return 'file';
@@ -1675,6 +1682,29 @@ OpsValidationResult validateAndNormalizeOps(
         outSay[prop] = normalizePropWord(prop, rawValue.toString());
       }
       return;
+    }
+
+    // Native engine per-property keyframe loop mode (`<prop>_loop`: none|cycle|pingpong|offset).
+    if (prop.endsWith('_loop') &&
+        prop.length > 5 &&
+        prop != 'time_remap_loop') {
+      final base = prop.substring(0, prop.length - 5);
+      final baseSpec = motoliiPropSpecs[base];
+      if (baseSpec != null &&
+          !baseSpec.isWord &&
+          baseSpec.keyframeable &&
+          (layerKind == null || baseSpec.kinds.contains(layerKind))) {
+        final word = (rawValue?.toString() ?? '').trim().toLowerCase();
+        const validLoops = {'none', 'cycle', 'pingpong', 'offset'};
+        if (word.isNotEmpty && !validLoops.contains(word)) {
+          errors.add(
+            '$path.$prop: invalid loop mode "$word". Valid values: cycle, none, offset, pingpong.',
+          );
+          return;
+        }
+        outSay[prop] = word;
+        return;
+      }
     }
 
     final spec = motoliiPropSpecs[prop];

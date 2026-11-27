@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show parsePanelOpsJson;
+import 'package:motolii/workspace/state/motolii_ops_schema.dart'
+    show validateAndNormalizeOps;
 import 'package:motolii/workspace/state/svg_to_motolii_ops.dart';
 
 void main() {
@@ -385,5 +387,205 @@ void main() {
     expect(masked.children[1].sayMap['gradient'], 'linear');
     expect(masked.children[1].sayMap['fill'], contains('ffffff@0.0'));
     expect(masked.children[1].sayMap['fill'], contains('000000@1.0'));
+  });
+
+  test('compiles pro CSS infinite/pingpong loops, negative-delay phase shifts, omitted 0%/100%, var/calc, and nth-child selectors', () {
+    const svg = '''
+<svg viewBox="0 0 800 400" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --dur: 2s; --accent: #ff4757; }
+    @keyframes spin {
+      to { transform: rotate(1turn); }
+    }
+    @keyframes breathe {
+      50% { transform: scale(1.4); opacity: 0.4; }
+    }
+    #Wheel {
+      fill: var(--accent);
+      animation: spin var(--dur) linear infinite;
+    }
+    .bars > rect {
+      fill: #1e293b;
+      animation: breathe 1s ease-in-out alternate infinite;
+    }
+    .bars > rect:nth-child(2) {
+      animation-delay: -0.5s;
+    }
+  </style>
+  <rect id="Wheel" x="80" y="160" width="80" height="80"/>
+  <g id="Bars" class="bars">
+    <rect id="Bar1" x="300" y="150" width="20" height="100"/>
+    <rect id="Bar2" x="340" y="150" width="20" height="100"/>
+  </g>
+</svg>
+''';
+    final res = compileSvgToPanelOps(
+      svg,
+      stageWidth: stageW,
+      stageHeight: stageH,
+    );
+    expect(res.errors, isEmpty);
+    // Validate the entire compiled batch passes Motolii pre-flight schema (including *_loop props).
+    final checked = validateAndNormalizeOps(res.ops);
+    expect(checked.errors, isEmpty);
+
+    final wheel = res.ops[0].children.first;
+    expect(wheel.sayMap['fill'], '#ff4757');
+    expect(wheel.sayMap['rotate_loop'], 'cycle');
+    final wheelRot = wheel.keys.where((k) => k.name == 'rotate').toList();
+    // Synthesized 0% baseline (0deg) + explicit `to` (1turn -> -360deg)
+    expect(wheelRot.map((k) => (k.at, k.value)), [(0.0, 0.0), (2.0, -360.0)]);
+
+    final bars = res.ops[1];
+    final bar1 = bars.children[0];
+    expect(bar1.sayMap['scale_x_loop'], 'pingpong');
+    expect(bar1.sayMap['opacity_loop'], 'pingpong');
+    final bar1Scale = bar1.keys.where((k) => k.name == 'scale_x').toList();
+    // Omitted 0% and 100% synthesized around 50% peak
+    expect(bar1Scale.map((k) => (k.at, k.value)), [
+      (0.0, 1.0),
+      (0.5, 1.4),
+      (1.0, 1.0),
+    ]);
+
+    // Bar2 matched `.bars > rect:nth-child(2)` with negative delay -0.5s:
+    // phase-shifted so t=0 starts right at peak scale 1.4 and loops seamlessly.
+    final bar2 = bars.children[1];
+    expect(bar2.sayMap['scale_x_loop'], 'cycle');
+    final bar2Scale = bar2.keys.where((k) => k.name == 'scale_x').toList();
+    expect(bar2Scale.first.at, closeTo(0.0, 0.001));
+    expect(bar2Scale.first.value, closeTo(1.4, 0.01));
+    expect(bar2Scale.last.value, closeTo(1.4, 0.01));
+  });
+
+  test('compiles <g> anatomical pivots, SMIL keySplines/indefinite/offset, and <animateMotion> with <mpath> rotate=auto', () {
+    const svg = '''
+<svg viewBox="0 0 500 300" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <path id="OrbitCurve" d="M 50 150 C 150 50 350 250 450 150"/>
+  </defs>
+  <g id="ClockArm">
+    <rect id="ArmBar" x="245" y="60" width="10" height="90" fill="#111111"/>
+    <circle id="ArmTip" cx="250" cy="60" r="8" fill="#e11d48"/>
+    <animateTransform attributeName="transform" type="rotate"
+      values="0 250 150; 30 250 150; 0 250 150"
+      keyTimes="0; 0.5; 1"
+      calcMode="spline"
+      keySplines="0.42 0 0.58 1; 0.42 0 0.58 1"
+      dur="2s" repeatCount="indefinite"/>
+  </g>
+  <circle id="RadarPulse" cx="100" cy="150" r="20" fill="none" stroke="#0ea5e9" stroke-width="2">
+    <animate attributeName="r" from="20" to="60" dur="1.5s" repeatCount="indefinite"/>
+  </circle>
+  <polygon id="Plane" points="0,0 -15,-6 -10,0 -15,6" fill="#f43f5e">
+    <animateMotion dur="4s" repeatCount="indefinite" rotate="auto">
+      <mpath href="#OrbitCurve"/>
+    </animateMotion>
+  </polygon>
+</svg>
+''';
+    final fitScale = stageH / 300.0;
+    final res = compileSvgToPanelOps(
+      svg,
+      stageWidth: stageW,
+      stageHeight: stageH,
+    );
+    expect(res.errors, isEmpty);
+    final checked = validateAndNormalizeOps(res.ops);
+    expect(checked.errors, isEmpty);
+
+    // ClockArm <g> rotates around explicit SMIL pivot (250, 150) == stage (0, 0)
+    // with exact spline bezier easing and native infinite cycle loop.
+    final clockArm = res.ops.firstWhere((o) => o.name == 'ClockArm');
+    expect(clockArm.sayMap['rotate_loop'], 'cycle');
+    final armRot = clockArm.keys.where((k) => k.name == 'rotate').toList();
+    expect(armRot, hasLength(3));
+    expect(armRot[0].ease, 'Bezier 0.42 0.0 0.58 1.0');
+    expect(armRot[1].value, closeTo(-30.0, 0.1));
+
+    // Loose shapes group holds RadarPulse + Plane
+    final loose = res.ops.firstWhere((o) => o.name == 'SVG Graphic');
+    final radar = loose.children.firstWhere((c) => c.name == 'RadarPulse');
+    expect(radar.sayMap['scale_x_loop'], 'cycle');
+    expect(radar.sayMap['scale_y_loop'], 'cycle');
+    final radarSx = radar.keys.where((k) => k.name == 'scale_x').toList();
+    expect(radarSx.first.value, closeTo(1.0, 0.01));
+    expect(radarSx.last.value, closeTo(3.0, 0.01));
+
+    // Plane follows OrbitCurve from (50, 150) to (450, 150) with auto tangent rotation & infinite loop
+    final plane = loose.children.firstWhere((c) => c.name == 'Plane');
+    expect(plane.sayMap['x_loop'], 'cycle');
+    expect(plane.sayMap['y_loop'], 'cycle');
+    expect(plane.sayMap['rotate_loop'], 'cycle');
+    final pxKeys = plane.keys.where((k) => k.name == 'x').toList();
+    final pyKeys = plane.keys.where((k) => k.name == 'y').toList();
+    final prKeys = plane.keys.where((k) => k.name == 'rotate').toList();
+    expect(pxKeys.length, greaterThan(16));
+    expect(pxKeys.first.value, closeTo((50 - 250) * fitScale, 0.02));
+    expect(pxKeys.last.value, closeTo((450 - 250) * fitScale, 0.02));
+    expect(pyKeys.first.value, closeTo(0.0, 0.02));
+    expect(pyKeys.last.value, closeTo(0.0, 0.02));
+    // Initial tangent points up-right (+dx, -dy in SVG y-down -> positive CCW angle ~+45deg)
+    expect(prKeys.first.value, greaterThan(20.0));
+  });
+
+  test('compiles real-world kinetic clock SVG (transform-origin: bottom center + steps(6, end) + @media skip)', () {
+    const svg = '''
+<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .outer-ring {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: spinClockwise 8s infinite cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .clock-hand-long {
+      transform-box: fill-box;
+      transform-origin: bottom center;
+      animation: tickHand 2s infinite steps(6, end);
+    }
+    @keyframes spinClockwise {
+      0% { transform: rotate(0deg) scale(1); }
+      50% { transform: rotate(180deg) scale(1.05); }
+      100% { transform: rotate(360deg) scale(1); }
+    }
+    @keyframes tickHand {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .outer-ring, .clock-hand-long { animation: none; }
+    }
+  </style>
+  <g id="OuterRing" class="outer-ring">
+    <circle cx="100" cy="100" r="70" fill="none" stroke="#0ea5e9" stroke-width="2" stroke-dasharray="10 15"/>
+    <rect x="94" y="24" width="12" height="12" fill="#0ea5e9"/>
+  </g>
+  <line id="LongHand" class="clock-hand-long" x1="100" y1="100" x2="100" y2="50" stroke="#38bdf8" stroke-width="2.5"/>
+</svg>
+''';
+    final res = compileSvgToPanelOps(
+      svg,
+      stageWidth: stageW,
+      stageHeight: stageH,
+    );
+    expect(res.errors, isEmpty);
+    expect(validateAndNormalizeOps(res.ops).errors, isEmpty);
+
+    final outer = res.ops.firstWhere((o) => o.name == 'OuterRing');
+    expect(outer.sayMap['rotate_loop'], 'cycle');
+    expect(outer.sayMap['scale_x_loop'], 'cycle');
+
+    final loose = res.ops.firstWhere((o) => o.name == 'SVG Graphic');
+    final hand = loose.children.firstWhere((c) => c.name == 'LongHand');
+    // `bottom center` pivots at (100, 100) == stage (0, 0), NOT (100, 75)!
+    expect(hand.setMap['x'] ?? 0.0, closeTo(0.0, 0.005));
+    expect(hand.setMap['y'] ?? 0.0, closeTo(0.0, 0.005));
+    expect(hand.sayMap['rotate_loop'], 'cycle');
+    final ticks = hand.keys.where((k) => k.name == 'rotate').toList();
+    // 6 discrete Hold steps + end keyframe = 7 keys
+    expect(ticks, hasLength(7));
+    expect(ticks[0].ease, 'Hold');
+    expect(ticks[1].value, closeTo(-60.0, 0.1));
+    expect(ticks[3].value, closeTo(-180.0, 0.1));
   });
 }
