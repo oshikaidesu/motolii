@@ -443,9 +443,9 @@ const char* motolii_shape_svg(Motolii* m, int layer) {
         shape, made.plain.data(), (uint32_t)made.plain.size(),
         made.plainAt.data(), (uint32_t)made.plainAt.size(),
         line ? 0.f : std::clamp(num("round", 0), 0.f, 0.5f) * made.plainSide,
-        100.f * std::clamp(num("bloat", 0), -1.f, 1.f),
+        100.f * std::clamp(num("bloat", 0), -4.f, 4.f),
         num("zigzag", 0) * (float)h,
-        (int)std::clamp(num("zigzag_ridges", 5), 0.f, 100.f),
+        (int)std::clamp(num("zigzag_ridges", 5), 0.f, 1000.f),
         num("zigzag_smooth", 0) > 0.5f, num("offset", 0) * (float)h, 0.f);
     const tvg::PathCommand* cmds;
     const tvg::Point* pts;

@@ -548,14 +548,15 @@ bool doc_change(Doc& d, char* change, bool later) {
                    SQLITE_OK))
     d.error = sqlite3_errmsg(d.file);
   sqlite3_free(change);
-  // Defer stage update to doc_acted when standalone (depth == 1) or batched
-  // (later / together) so doc_acted can inspect the session changeset and take
-  // the scoped invalidation fast path.
+  // Defer stage rebuild (doc_match) to outermost doc_acted so nested compound
+  // edits (explode, SVG/PSD import, relate) rebuild the stage once instead of
+  // once per property write. Flush cheap in-memory value caches on nested writes
+  // so subsequent reads within the same transaction see the new SQLite rows.
   if (ok && (later || d.act.together || d.act.depth == 1))
     d.act.unmatched = true;
   else if (ok) {
     doc_forget(d);
-    if (d.stage) ok = doc_match(d);
+    d.act.unmatched = true;
   }
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;

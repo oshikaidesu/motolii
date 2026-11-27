@@ -38,9 +38,10 @@ struct AePluginRun {
   // Last parameter signature that timed out or crashed; skipped until changed.
   std::optional<std::string> stuck;
   bool reported = false;
-  // Adaptive Half-resolution preview: promoted once a full-res preview frame
-  // exceeds 16 ms; export (s.desk.w == 0) always renders at full resolution.
+  // Adaptive Half-resolution preview: promoted after 3 consecutive slow
+  // full-res preview frames (>16 ms); export (s.desk.w == 0) always renders full.
   bool use_half_preview = false;
+  int slow_preview_frames = 0;
   // Binary hot-reload tracking against files_changed() and ae_plugin_stamp().
   long long stamp = -1;
   int seen = -1;

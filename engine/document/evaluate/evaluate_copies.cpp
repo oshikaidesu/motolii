@@ -57,18 +57,21 @@ void copies_ordered_by_distance(Stage& s, const DocShownLayer& t, const Mesh* m,
   for (size_t k = 0; k < order.size(); ++k) order[k] = k;
   std::stable_sort(order.begin(), order.end(),
                    [&](size_t a, size_t b) { return far[a] > far[b]; });
+  const uint16_t stride = std::max<uint16_t>(1, t.blendStride);
+  const uint16_t subMax = (uint16_t)(stride - 1);
   std::vector<uint16_t> place_of(far.size());
   for (size_t k = 0; k < order.size(); ++k)
     place_of[order[k]] =
-        (uint16_t)(k * 127 / std::max<size_t>(1, order.size() - 1));
+        (uint16_t)(k * subMax / std::max<size_t>(1, order.size() - 1));
   auto& faces = s.engine->getRenderableManager();
   for (const Stage::Renderable& made : s.renderables) {
     if (made.of != m || made.nth < 0 || (size_t)made.nth >= place_of.size())
       continue;
     const auto one = faces.getInstance(made.thing);
+    const uint16_t ord = (uint16_t)std::min<size_t>(
+        32767, (size_t)t.lies * stride + place_of[(size_t)made.nth]);
     for (size_t part = 0; part < faces.getPrimitiveCount(one); ++part)
-      faces.setBlendOrderAt(
-          one, part, (uint16_t)(t.lies * 128 + place_of[(size_t)made.nth]));
+      faces.setBlendOrderAt(one, part, ord);
   }
 }
 

@@ -256,7 +256,7 @@ void evaluate_cut_shape(Doc& d, int layer, DocShownLayer& t, double now) {
       steps > 1)
     morph = other_path(d, layer, t, now,
                        (int)doc_number(d, layer, "morph_to", 0, 0), false),
-    morph.much = 1.f, morph.how = std::min(steps, 64);
+    morph.much = 1.f, morph.how = std::min(steps, 512);
   Canvas2D::Other trace = trail_of(d, layer, t, now);
   drawing_traced(d, layer, t, now, trace);
   float3 trim{};

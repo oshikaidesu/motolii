@@ -6,8 +6,11 @@
 #include "community/script_runner/script_runner.h"
 
 #include <algorithm>
+#include <condition_variable>
 #include <fstream>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <thread>
 
@@ -60,9 +63,9 @@ Script::Script(const std::string& file, const std::string& p5,
                                   JS_EVAL_TYPE_GLOBAL));
   }
   own->file = file, own->src = src, own->made_p5 = p5, own->made_film = film;
-  const std::string ways = ways_prelude();
-  JS_FreeValue(own->cx, JS_Eval(own->cx, ways.c_str(), ways.size(), "ways",
-                                JS_EVAL_TYPE_GLOBAL));
+  own->ways = ways_prelude();
+  JS_FreeValue(own->cx, JS_Eval(own->cx, own->ways.c_str(), own->ways.size(),
+                                "ways", JS_EVAL_TYPE_GLOBAL));
   // Motolii's own stand-ins for Cavalry and for a script written as a row of
   // numbers, loaded from the .js beside their call sites so engine does not
   // ship JavaScript as C++ string literals.
@@ -182,19 +185,8 @@ Script::Script(const std::string& file, const std::string& p5,
   own->each = JS_GetPropertyStr(own->cx, g, "each");
   own->text = JS_GetPropertyStr(own->cx, g, "sourceText");
   JS_FreeValue(own->cx, g);
-  // Try building a WGSL vertex shader for the GPU path; fall back to CPU when
-  // the graph cannot be built (tsl_each.h, from_each.js).
-  if (JS_IsFunction(own->cx, own->each)) {
-    const std::string cavalry =
-        read_text(doc_engine("community/script_runner/cavalry_prelude.js"));
-    std::string wgsl_why;
-    tsl_each(doc_engine("third_party/js/three").generic_string(),
-             doc_engine("community/three_shading_language_to_shelf")
-                 .generic_string(),
-             cavalry, ways, src, own->wgsl, wgsl_why);
-    if (std::getenv("MOTOLII_TSL_WHY") && !wgsl_why.empty())
-      std::fprintf(stderr, "tsl_each: %s\n", wgsl_why.c_str());
-  }
+  // TSL WGSL compilation is deferred to Script::wgsl() on demand so Script
+  // construction and parallel copy helpers pay zero unused compiler cost.
   // A file that only says a layer's text places no copy: each stays where it
   // is.
   own->whole = !JS_IsFunction(own->cx, own->each) && !says_text();
@@ -212,7 +204,23 @@ Script::~Script() {
   JS_FreeContext(own->cx), JS_FreeRuntime(own->rt);
 }
 bool Script::ok() const { return own->trouble.empty(); }
-const std::string& Script::wgsl() const { return own->wgsl; }
+const std::string& Script::wgsl() const {
+  if (!own->wgslBuilt) {
+    own->wgslBuilt = true;
+    if (own->cx && JS_IsFunction(own->cx, own->each)) {
+      const std::string cavalry =
+          read_text(doc_engine("community/script_runner/cavalry_prelude.js"));
+      std::string wgsl_why;
+      tsl_each(doc_engine("third_party/js/three").generic_string(),
+               doc_engine("community/three_shading_language_to_shelf")
+                   .generic_string(),
+               cavalry, own->ways, own->src, own->wgsl, wgsl_why);
+      if (std::getenv("MOTOLII_TSL_WHY") && !wgsl_why.empty())
+        std::fprintf(stderr, "tsl_each: %s\n", wgsl_why.c_str());
+    }
+  }
+  return own->wgsl;
+}
 void Script::reads(LayerReader read) { own->project.value = std::move(read); }
 void Script::reads_pictures(ImageSampler sample, PointMapper point) {
   own->project.sample = std::move(sample),
@@ -312,15 +320,76 @@ std::vector<ScriptCopy> Script::copies(
           std::make_unique<Script>(own->file, own->made_p5, own->made_film));
     for (int p = 1; p < parts; ++p)
       if (!own->helpers[(size_t)p - 1]->ok()) parts = 1;
-    std::vector<std::thread> threads;
-    for (int p = 1; p < parts; ++p)
-      threads.emplace_back([&, p] {
-        Script& h = *own->helpers[(size_t)p - 1];
-        tell(h);
-        lay(h, n * p / parts, n * (p + 1) / parts);
-      });
-    lay(*this, 0, parts > 1 ? n / parts : n);
-    for (std::thread& one : threads) one.join();
+    if (parts > 1) {
+      // Reuse a persistent worker pool across frames instead of spawning and
+      // joining OS threads on every frame.
+      struct CopyPool {
+        std::mutex mu;
+        std::condition_variable cv, done_cv;
+        std::vector<std::thread> workers;
+        std::vector<std::function<void()>> jobs;
+        size_t next = 0, pending = 0;
+        bool stop = false;
+        CopyPool() {
+          const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
+          const unsigned n = hw > 1 ? hw - 1 : 1;
+          workers.reserve(n);
+          for (unsigned i = 0; i < n; ++i)
+            workers.emplace_back([this] {
+              for (;;) {
+                std::function<void()> fn;
+                {
+                  std::unique_lock<std::mutex> lk(mu);
+                  cv.wait(lk, [this] { return stop || next < jobs.size(); });
+                  if (stop && next >= jobs.size()) return;
+                  fn = std::move(jobs[next++]);
+                }
+                fn();
+                {
+                  std::lock_guard<std::mutex> lk(mu);
+                  if (--pending == 0) done_cv.notify_one();
+                }
+              }
+            });
+        }
+        ~CopyPool() {
+          {
+            std::lock_guard<std::mutex> lk(mu);
+            stop = true;
+          }
+          cv.notify_all();
+          for (std::thread& w : workers) w.join();
+        }
+        void run(std::vector<std::function<void()>>&& batch,
+                 const std::function<void()>& mainJob) {
+          static std::mutex call_mu;
+          std::lock_guard<std::mutex> serial(call_mu);
+          {
+            std::lock_guard<std::mutex> lk(mu);
+            jobs = std::move(batch);
+            next = 0;
+            pending = jobs.size();
+          }
+          cv.notify_all();
+          mainJob();
+          std::unique_lock<std::mutex> lk(mu);
+          done_cv.wait(lk, [this] { return pending == 0; });
+          jobs.clear();
+        }
+      };
+      static CopyPool pool;
+      std::vector<std::function<void()>> batch;
+      batch.reserve((size_t)(parts - 1));
+      for (int p = 1; p < parts; ++p)
+        batch.emplace_back([&, p] {
+          Script& h = *own->helpers[(size_t)p - 1];
+          tell(h);
+          lay(h, n * p / parts, n * (p + 1) / parts);
+        });
+      pool.run(std::move(batch), [&] { lay(*this, 0, n / parts); });
+    } else {
+      lay(*this, 0, n);
+    }
     for (int p = 1; p < parts; ++p)
       if (const std::string& why = own->helpers[(size_t)p - 1]->trouble();
           !why.empty())

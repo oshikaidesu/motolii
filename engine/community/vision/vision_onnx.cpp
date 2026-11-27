@@ -12,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "base/file_read.h"
@@ -88,7 +89,8 @@ bool vision_mask_onnx(const VisionSpec& spec, const uint8_t* rgba, int w, int h,
       auto& entry = sessions[spec.model];
       if (!entry) {
         Ort::SessionOptions opts;
-        opts.SetIntraOpNumThreads(4);
+        opts.SetIntraOpNumThreads(
+            std::max(1, (int)std::thread::hardware_concurrency() / 2));
         opts.SetGraphOptimizationLevel(
             GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
         entry = std::make_unique<Ort::Session>(
@@ -255,7 +257,7 @@ void vision_mask_compose(const uint8_t* srcRgba, int w, int h,
     if (invert) v = 1.f - v;
     mask[i] = v;
   }
-  const int r = std::clamp((int)std::lround(feather), 0, 32);
+  const int r = std::clamp((int)std::lround(feather), 0, 256);
   if (r > 0) {
     // Fast separable box blur on the 1-channel mask.
     std::vector<float> tmp((size_t)w * h);

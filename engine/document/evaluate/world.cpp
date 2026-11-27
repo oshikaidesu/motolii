@@ -298,8 +298,9 @@ const std::vector<double>* doc_world(Doc& d, double t) {
       // The weight is 0 at the first frame, where every layer starts at its
       // home position.
       const double strength = doc_number(d, by, "strength", at, 1),
-                   weight = f && doc_number(d, by, "visible", 0, 1) > 0.5
-                                ? std::clamp(strength, 0.0, 2.0)
+                   weight = f && doc_number(d, by, "visible", 0, 1) > 0.5 &&
+                                    std::isfinite(strength)
+                                ? std::max(0.0, strength)
                                 : 0.0;
       std::ostringstream js;
       js.precision(12);

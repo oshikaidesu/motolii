@@ -139,9 +139,9 @@ struct BehaviourRun {
                                     double apart, uint32_t seed) {
     const Key k{by, t, n, offset, frequency, apart, seed};
     if (const auto it = cache.find(k); it != cache.end()) return it->second;
-    // Drop older entries for this layer so the map does not grow across frames.
-    std::erase_if(cache,
-                  [by](const auto& kv) { return std::get<0>(kv.first) == by; });
+    // Keep multiple staggered timestamps cached within a frame; only prune when
+    // the cache grows large across frames.
+    if (cache.size() >= 4096) cache.clear();
     std::vector<double>& out = cache[k];
     const JSValue fn = fn_of(type);
     if (!JS_IsFunction(cx, fn) || n <= 0) return out;
@@ -401,11 +401,8 @@ double doc_related(Doc& d, int by, int layer, const char* name, double t,
       if (sc->parameters[j].kind == "track" && sc->parameters[j].name == "lag")
         lag =
             doc_number(d, by, sc->names[j].c_str(), t, sc->parameters[j].usual);
-  // The strength may go below 0 and above 1 so that an easing that overshoots,
-  // such as Back or Elastic, shows between two keyframes. It is held within -1
-  // and 2.
-  const double strength = std::clamp(
-      doc_number(d, by, "strength", t - lag * (double)i, 1), -1.0, 2.0);
+  const double rawStrength = doc_number(d, by, "strength", t - lag * (double)i, 1);
+  const double strength = std::isfinite(rawStrength) ? rawStrength : 1.0;
   // A relation that is switched off leaves the value as it was. Its strength is
   // kept.
   if (doc_number(d, by, "visible", 0, 1) <= 0.5) return base;

@@ -50,7 +50,7 @@ const AviutlBuf* aviutl_canvas(
     const std::function<bool(tvg::SwCanvas*)>& paint) {
   if (const auto cached = r.loaded.find(key); cached != r.loaded.end())
     return &cached->second;
-  if (!w || !h || w > 4096 || h > 4096) return nullptr;
+  if (!w || !h || w > 8192 || h > 8192) return nullptr;
   auto* pixels = new std::vector<uint32_t>((size_t)w * h, 0);
   // ThorVG creates no canvas and reads no file until it has been initialized.
   tvg::Initializer::init(0);
@@ -187,7 +187,7 @@ std::string aviutl_font_file(const std::string& name, bool bold, bool italic,
 const AviutlBuf* aviutl_text(AviutlRun& r, const std::string& words,
                              uint32_t* measured = nullptr) {
   const auto& f = r.font;
-  const double size = std::clamp(f.size, 1.0, 4096.0);
+  const double size = std::clamp(f.size, 1.0, 8192.0);
   const int deco = (int)f.deco, colour = (int)f.colour, edge = (int)f.edge;
   static const double edges[] = {0, 0, 0, 0.08, 0.04, 0.12, 0.04};
   const float out = (float)(size * (deco >= 0 && deco <= 6 ? edges[deco] : 0)),
@@ -295,7 +295,7 @@ int aviutl_load(lua_State* L) {
     if (f == aviutl_figures.end())
       return aviutl_no(L, "obj.load figure " + name);
     const int colour = (int)aviutl_num(L, 3, 0xffffff),
-              size = (int)std::clamp(aviutl_num(L, 4, 100), 1.0, 4096.0);
+              size = (int)std::clamp(aviutl_num(L, 4, 100), 1.0, 8192.0);
     const uint32_t w = f->second == 1 ? (uint32_t)r.s->w : (uint32_t)size,
                    h = f->second == 1 ? (uint32_t)r.s->h : (uint32_t)size;
     double line = aviutl_num(L, 5, 0);

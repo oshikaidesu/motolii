@@ -123,7 +123,7 @@ bool speech_transcribe_file(const std::string& file, const std::string& locale,
                            }
                          }];
         const long timedOut = dispatch_semaphore_wait(
-            done, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC));
+            done, dispatch_time(DISPATCH_TIME_NOW, 180LL * NSEC_PER_SEC));
         if (timedOut != 0) {
           [task cancel];
           if (collected.empty()) errStr = "speech recognition timed out";

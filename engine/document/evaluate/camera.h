@@ -56,6 +56,10 @@ struct DocLook {
   // The signature and reference height the backdrop was made with.
   std::string backdropIs;
   float backdropHigh = 1.f;
+  // Cached layer IDs that have `.json` viewer-settings effects (invalidated in
+  // doc_forget) so doc_look avoids a per-frame SQLite LIKE full scan.
+  std::vector<int> jsonHolders;
+  bool jsonHoldersValid = false;
 };
 
 // The camera the stage is seen through at the current time, as doc_evaluate

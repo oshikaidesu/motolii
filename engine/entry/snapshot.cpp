@@ -103,10 +103,14 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
   }
   w.Key("stretches"), w.String(motolii_layer_stretches(m, layer));
   {
-    double at[512];
-    const int n = std::min(motolii_layer_key_times(m, layer, at, 512), 512);
+    std::vector<double> at(512);
+    int n = motolii_layer_key_times(m, layer, at.data(), (int)at.size());
+    if (n > (int)at.size()) {
+      at.resize((size_t)n);
+      n = motolii_layer_key_times(m, layer, at.data(), (int)at.size());
+    }
     w.Key("keys"), w.StartArray();
-    for (int i = 0; i < n; ++i) w.Double(at[i]);
+    for (int i = 0; i < n; ++i) w.Double(at[(size_t)i]);
     w.EndArray();
   }
   if (!numbers_only) {
@@ -168,7 +172,6 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
   for (const std::string& n : names)
     if (std::vector<double> at = doc_key_times(*m->d, layer, n.c_str());
         !at.empty()) {
-      if (at.size() > 512) at.resize(512);
       keyed.emplace_back(&n, std::move(at));
     }
   const auto per_key = [&](const char* key, const auto& one) {
@@ -488,17 +491,27 @@ void snapshot_time(Motolii* m) {
             w.Double(v);
     w.EndObject();
     if (picked) {
-      double xy[512], of[512];
-      const int p = std::min(doc_points(d, t, at, xy, 256), 256);
+      std::vector<double> xy(512), of(512);
+      int p = doc_points(d, t, at, xy.data(), (int)(xy.size() / 2));
+      if (p > (int)(xy.size() / 2)) {
+        xy.resize((size_t)p * 2);
+        p = doc_points(d, t, at, xy.data(), p);
+      }
       w.Key("points"), w.StartArray();
-      for (int k = 0; k < 2 * p; ++k) w.Double(xy[k]);
+      for (int k = 0; k < 2 * p; ++k) w.Double(xy[(size_t)k]);
       w.EndArray();
-      const int h = std::min(doc_points(d, t, at, xy, 256, true, of), 256);
+      int h = doc_points(d, t, at, xy.data(), (int)(xy.size() / 2), true,
+                         of.data());
+      if (h > (int)(xy.size() / 2) || h > (int)(of.size() / 2)) {
+        xy.resize((size_t)h * 2);
+        of.resize((size_t)h * 2);
+        h = doc_points(d, t, at, xy.data(), h, true, of.data());
+      }
       w.Key("handles"), w.StartArray();
-      for (int k = 0; k < 2 * h; ++k) w.Double(xy[k]);
+      for (int k = 0; k < 2 * h; ++k) w.Double(xy[(size_t)k]);
       w.EndArray();
       w.Key("of"), w.StartArray();
-      for (int k = 0; k < 2 * h; ++k) w.Double(of[k]);
+      for (int k = 0; k < 2 * h; ++k) w.Double(of[(size_t)k]);
       w.EndArray();
     }
     w.EndObject();

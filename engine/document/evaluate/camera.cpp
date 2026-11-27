@@ -193,14 +193,18 @@ void doc_look(Doc& d) {
   // settings live on the canvas (layer 0) and active `environment` layers;
   // color grading placed on regular object layers runs per-object in moment_fx.
   std::vector<std::string> told;
-  std::vector<int> holders{0};
-  doc_rows(d,
-           sqlite3_mprintf("select distinct layer from keyframe where name = "
-                           "'fx' and value like '%%.json%%'"),
-           [&](sqlite3_stmt* row) {
-             holders.push_back(sqlite3_column_int(row, 0));
-           });
-  for (const int h : holders) {
+  if (!d.look.jsonHoldersValid) {
+    d.look.jsonHolders.clear();
+    d.look.jsonHolders.push_back(0);
+    doc_rows(d,
+             sqlite3_mprintf("select distinct layer from keyframe where name = "
+                             "'fx' and value like '%%.json%%'"),
+             [&](sqlite3_stmt* row) {
+               d.look.jsonHolders.push_back(sqlite3_column_int(row, 0));
+             });
+    d.look.jsonHoldersValid = true;
+  }
+  for (const int h : d.look.jsonHolders) {
     if (h > 0) {
       if (doc_word(d, h, "kind") != "environment") continue;
       const double since = s.now - doc_number(d, h, "start", 0, 0),

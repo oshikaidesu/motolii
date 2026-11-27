@@ -1159,7 +1159,8 @@ double doc_aviutl_asked(Doc& d, int layer, const double* box,
   if (name == "aviutl.layer_max")
     return (double)std::max<size_t>(1, laid.size());
   std::smatch m;
-  if (std::regex_match(name, m, std::regex(R"(aviutl\.group(\d+))"))) {
+  static const std::regex kGroupRe(R"(aviutl\.group(\d+))");
+  if (std::regex_match(name, m, kGroupRe)) {
     int in = layer;
     for (int n = std::stoi(m[1]); in && n >= 0; --n)
       in = (int)doc_number(d, in, "parent", d.stage->now, 0);

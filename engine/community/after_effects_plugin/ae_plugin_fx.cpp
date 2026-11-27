@@ -427,8 +427,9 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, Texture* from,
     return fail(msg);
   }
 
+  const int timeoutMs = s.desk.w == 0 ? 60000 : kRenderTimeoutMs;
   uint8_t dim_b[8] = {};
-  if (!r.proc.read_all(dim_b, 8, kRenderTimeoutMs))
+  if (!r.proc.read_all(dim_b, 8, timeoutMs))
     return fail("reading output dimensions failed");
   uint32_t ow = 0, oh = 0;
   std::memcpy(&ow, dim_b, 4);
@@ -437,8 +438,7 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, Texture* from,
     return fail("invalid output dimensions");
 
   auto* out_pixels = new std::vector<uint8_t>((size_t)ow * oh * 4, 0);
-  if (!r.proc.read_all(out_pixels->data(), out_pixels->size(),
-                       kRenderTimeoutMs)) {
+  if (!r.proc.read_all(out_pixels->data(), out_pixels->size(), timeoutMs)) {
     delete out_pixels;
     return fail("reading output pixels failed");
   }
@@ -449,7 +449,11 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, Texture* from,
         std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - t_start)
             .count();
-    if (elapsed_ms > 16.0) r.use_half_preview = true;
+    if (elapsed_ms > 16.0) {
+      if (++r.slow_preview_frames >= 3) r.use_half_preview = true;
+    } else {
+      r.slow_preview_frames = 0;
+    }
   }
   r.stuck.reset();
 }

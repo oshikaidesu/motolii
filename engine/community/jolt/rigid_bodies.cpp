@@ -4,7 +4,7 @@
 #include <Jolt/Jolt.h>
 // clang-format on
 #include <Jolt/Core/Factory.h>
-#include <Jolt/Core/JobSystemSingleThreaded.h>
+#include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <mutex>
+#include <thread>
 
 namespace motolii {
 
@@ -67,9 +68,8 @@ JPH::ShapeRefC make_shape(const RigidBodyTold& t) {
 }  // namespace
 
 struct RigidBodies::Own {
-  // What Jolt's HelloWorld sets up before a PhysicsSystem, in its order.
-  std::unique_ptr<JPH::TempAllocatorImpl> temp;
-  std::unique_ptr<JPH::JobSystemSingleThreaded> jobs;
+  std::unique_ptr<JPH::TempAllocatorImplWithMallocFallback> temp;
+  std::unique_ptr<JPH::JobSystemThreadPool> jobs;
   std::unique_ptr<JPH::BroadPhaseLayerInterfaceTable> broad;
   std::unique_ptr<JPH::ObjectLayerPairFilterTable> pairs;
   std::unique_ptr<JPH::ObjectVsBroadPhaseLayerFilterTable> object_broad;
@@ -90,10 +90,13 @@ RigidBodies::RigidBodies() : own(new Own) {
     JPH::Factory::sInstance = new JPH::Factory();
     JPH::RegisterTypes();
   });
-  // 10 MB for a step's temporary memory, as HelloWorld.cpp.
-  own->temp = std::make_unique<JPH::TempAllocatorImpl>(10 * 1024 * 1024);
-  own->jobs =
-      std::make_unique<JPH::JobSystemSingleThreaded>(JPH::cMaxPhysicsJobs);
+  // 16 MB fast arena with automatic malloc fallback for large body counts.
+  own->temp = std::make_unique<JPH::TempAllocatorImplWithMallocFallback>(
+      16 * 1024 * 1024);
+  const int workers =
+      std::max(1, (int)std::thread::hardware_concurrency() - 1);
+  own->jobs = std::make_unique<JPH::JobSystemThreadPool>(
+      JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, workers);
   own->broad = std::make_unique<JPH::BroadPhaseLayerInterfaceTable>(2, 2);
   own->broad->MapObjectToBroadPhaseLayer(kOn, JPH::BroadPhaseLayer(0));
   own->broad->MapObjectToBroadPhaseLayer(kOff, JPH::BroadPhaseLayer(1));
@@ -107,9 +110,8 @@ RigidBodies::~RigidBodies() = default;
 
 void RigidBodies::begin(const std::vector<RigidBodyTold>& told) {
   own->system = std::make_unique<JPH::PhysicsSystem>();
-  // The counts HelloWorld.cpp names for a real project: 65536 bodies, 65536
-  // body pairs, 10240 contact constraints; 0 mutexes is Jolt's default count.
-  own->system->Init(65536, 0, 65536, 10240, *own->broad, *own->object_broad,
+  // 65536 bodies, 65536 body pairs, 65536 contact constraints.
+  own->system->Init(65536, 0, 65536, 65536, *own->broad, *own->object_broad,
                     *own->pairs);
   JPH::BodyInterface& bodies = own->system->GetBodyInterface();
   own->ids.clear(), own->is3d.clear(), own->present.clear();

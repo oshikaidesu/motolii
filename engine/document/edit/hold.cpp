@@ -350,8 +350,12 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
       // point counts as the point.
       for (const bool handles : {false, true}) {
         std::vector<double> xy(2048);
-        const int n = std::min(
-            1024, doc_points(d, h.layer, now, xy.data(), 1024, handles));
+        int n = doc_points(d, h.layer, now, xy.data(), (int)(xy.size() / 2),
+                           handles);
+        if (n > (int)(xy.size() / 2)) {
+          xy.resize((size_t)n * 2);
+          n = doc_points(d, h.layer, now, xy.data(), n, handles);
+        }
         for (int i = 0; i < n; ++i)
           if (const double far = std::hypot(xy[2 * i] - h.from[" grip x"],
                                             xy[2 * i + 1] - h.from[" grip y"]);

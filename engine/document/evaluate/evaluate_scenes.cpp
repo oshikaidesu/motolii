@@ -70,7 +70,8 @@ Scene* scene_holding(const Evaluation& evaluation, int layer) {
 // Gives a layer the channel of its run and its blend order in it. `i` is the
 // layer's index in the evaluation's `lies`, and `solid` whether it takes part
 // in depth sorting.
-void layer_ordered(Stage& s, DocShownLayer& t, int run, size_t i, bool solid) {
+void layer_ordered(Stage& s, DocShownLayer& t, int run, size_t i, bool solid,
+                   uint16_t stride) {
   // Channel 0 is reserved exclusively for the stage backdrop (`d.look.backdrop`),
   // so every scene layer starts at channel 1 and can never be overwritten by it.
   if (const int channel = std::min(run + 1, 7); channel != t.channel) {
@@ -94,22 +95,22 @@ void layer_ordered(Stage& s, DocShownLayer& t, int run, size_t i, bool solid) {
           });
     t.wasSolid = solid;
   }
-  if ((t.lies != (int)i || t.run < 0) && !solid)
+  if ((t.lies != (int)i || t.run < 0 || t.blendStride != stride) && !solid)
     doc_parts(
         s, t, [&](RenderableManager& faces, RenderableManager::Instance one) {
-          // Each flat layer gets 128 blend-order slots. Its copies are
-          // ordered among themselves inside those slots by distance.
+          const uint16_t order =
+              (uint16_t)std::min<size_t>(32767, i * (size_t)stride);
           for (size_t part = 0; part < faces.getPrimitiveCount(one); ++part)
-            faces.setBlendOrderAt(one, part, (uint16_t)(i * 128)),
+            faces.setBlendOrderAt(one, part, order),
                 faces.setGlobalBlendOrderEnabledAt(one, part, true);
         });
-  t.run = run, t.lies = (int)i;
+  t.run = run, t.lies = (int)i, t.blendStride = stride;
 }
 
 // Lays the effects sheet where the layer lies, with the same channel and
 // blend order, in the scene of the group the layer is in.
 void fx_sheet_laid(Doc& d, int layer, Scene* above, int run, size_t i,
-                   bool solid) {
+                   bool solid, uint16_t stride) {
   Stage& s = *d.stage;
   auto& faces = s.engine->getRenderableManager();
   thing_fx_into(s, d.effects.layerFx[layer], above);
@@ -120,6 +121,7 @@ void fx_sheet_laid(Doc& d, int layer, Scene* above, int run, size_t i,
   if (stood)
     d.effects.layerFx[layer].look->setDepthCulling(deep),
         d.effects.layerFx[layer].look->setDepthWrite(deep);
+  const uint16_t order = (uint16_t)std::min<size_t>(32767, i * (size_t)stride);
   for (const Stage::Renderable& made : s.renderables)
     if (made.of == d.effects.layerFx[layer].sheet ||
         (d.effects.layerFx[layer].solid &&
@@ -128,7 +130,7 @@ void fx_sheet_laid(Doc& d, int layer, Scene* above, int run, size_t i,
       // The sheet's vertices are the screen corners, so it is never culled.
       faces.setCulling(one, false),
           faces.setChannel(one, (uint8_t)std::min(run + 1, 7)),
-          faces.setBlendOrderAt(one, 0, (uint16_t)(i * 128)),
+          faces.setBlendOrderAt(one, 0, order),
           faces.setGlobalBlendOrderEnabledAt(one, 0, !deep);
     }
 }
@@ -177,8 +179,9 @@ void layer_into_scene(const Evaluation& evaluation, size_t i) {
   // still uses strict timeline blend order with depth testing off.
   const bool selfSolid = lies[i].solid ||
                          (own && !shows && (t.solid || t.shape || lies[i].open));
-  layer_ordered(s, t, run, i, selfSolid);
-  if (own) fx_sheet_laid(d, lies[i].layer, above, run, i, lies[i].solid);
+  const uint16_t stride = d.on_stage.blendStride;
+  layer_ordered(s, t, run, i, selfSolid, stride);
+  if (own) fx_sheet_laid(d, lies[i].layer, above, run, i, lies[i].solid, stride);
 }
 
 }  // namespace
@@ -210,6 +213,8 @@ void evaluate_runs(Evaluation& evaluation) {
 void evaluate_scenes(const Evaluation& evaluation) {
   const std::vector<EvaluatedLayer>& lies = evaluation.lies;
   const std::vector<int>& runOf = evaluation.runOf;
+  evaluation.d.on_stage.blendStride = (uint16_t)std::max<size_t>(
+      1, std::min<size_t>(128, 32767 / std::max<size_t>(1, lies.size())));
   for (size_t i = 0; i < lies.size(); ++i) {
     if (runOf[i] < 0) continue;
     layer_into_scene(evaluation, i);

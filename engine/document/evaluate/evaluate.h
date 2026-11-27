@@ -130,6 +130,7 @@ struct DocShownLayer {
   filament::MaterialInstance* splatPlain = nullptr;
   bool splatDone = false;
   int run = -1, lies = -1;
+  uint16_t blendStride = 128;
   bool wasSolid = false;
   // sketch: a p5.js sketch's mesh and what it was last made from (see
   // sketch.h).
@@ -213,6 +214,9 @@ struct DocOnStage {
   // The length of the project as last shown. Waves, noise and drifts go round
   // in it a whole number of times, so that an exported video loops.
   double round = 8.0;
+  // Blend-order slots reserved per flat layer (1..128) so >255 layers fit
+  // within Filament's 15-bit blend order without overflow.
+  uint16_t blendStride = 128;
 };
 
 // Per-copy materials, keyed by the copy's entity: the layer's material

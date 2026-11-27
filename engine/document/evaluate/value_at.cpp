@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include "document/document.h"
+#include "document/scripts/scripts.h"
 #include "media/live_input.h"
 #include "media/midi_notes.h"
 #include "media/sound_level.h"
@@ -48,16 +50,37 @@ void doc_forget(Doc& d) {
   d.value_cache.laid.clear();
   d.value_cache.macro_maps.clear();
   d.value_cache.macro_sources.clear();
+  d.look.jsonHoldersValid = false;
 }
 
 void doc_forget_keys(Doc& d, int layer) {
   d.value_cache.moving.erase(layer);
   d.value_cache.macro_maps.erase(layer);
   d.value_cache.macro_sources.erase(layer);
-  // Clear all scripted caches so parent CSS/group layouts reflow live when any
-  // child's size, scale, or text changes at the current playhead time.
-  d.place_cache.scripted.clear();
-  if (!d.place_cache.tracks.empty()) d.place_cache.tracks.clear();
+  // Invalidate scripted caches only for `layer`, its ancestor chain (so parent
+  // CSS/flex layouts reflow live), and layers whose scripts read other layers.
+  if (!d.place_cache.scripted.empty()) {
+    std::set<int> drop{layer};
+    int up = (int)doc_number(d, layer, "parent", 0, 0);
+    for (int hop = 0; up > 0 && hop < 64 && drop.insert(up).second; ++hop)
+      up = (int)doc_number(d, up, "parent", 0, 0);
+    for (auto it = d.place_cache.scripted.begin();
+         it != d.place_cache.scripted.end();) {
+      const bool cross = [&] {
+        if (drop.count(it->first)) return true;
+        for (const std::string& f : script_files(it->second.from))
+          if (DocScript* sc = doc_script_of(d, f); sc && sc->run && sc->run->asks())
+            return true;
+        return false;
+      }();
+      it = cross ? d.place_cache.scripted.erase(it) : std::next(it);
+    }
+  }
+  if (!d.place_cache.tracks.empty()) {
+    std::erase_if(d.place_cache.tracks, [layer](const auto& kv) {
+      return std::get<0>(kv.first) == layer;
+    });
+  }
   // literals stores pointers into moving; erase them too or they dangle.
   for (auto it = d.value_cache.literals.begin();
        it != d.value_cache.literals.end();) {
