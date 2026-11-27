@@ -219,6 +219,7 @@ void release_matte(Stage& s, int slot) {
     s.engine->destroyCameraComponent(m.eyeOwned);
     utils::EntityManager::get().destroy(m.eyeOwned);
   }
+  std::erase_if(s.cuts, [slot](const Stage::Cut& c) { return c.matte == slot; });
   m = Stage::Matte{};  // scene = nullptr marks the slot free for reuse.
 }
 
@@ -401,7 +402,9 @@ bool begins(Stage& s) {
   // sample rendertarget.cpp, which aims its offscreen camera before the frame.
   for (const auto& one : s.aim) one();
   for (const Stage::Cut& c : s.cuts) {
+    if (c.matte < 0 || c.matte >= (int)s.mattes.size()) continue;
     const Camera* eye = s.mattes[(size_t)c.matte].eye;
+    if (!eye || !c.look) continue;
     c.look->setParameter(
         eyes[c.slot], mat4f(eye->getProjectionMatrix() * eye->getViewMatrix()));
   }
