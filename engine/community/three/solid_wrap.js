@@ -6,6 +6,7 @@
 globalThis.console ??= { log() {}, info() {}, warn() {}, error() {}, debug() {} };
 const k = globalThis.__k;
 if (globalThis.__cover) k.alpha = { width: k.coverW, height: k.coverH, values: new Uint8Array(globalThis.__cover) };
+if (globalThis.__contours) k.contours = globalThis.__contours.map(b => new Float32Array(b));
 try {
     const g = solid(k), n = g.attributes.position ? g.attributes.position.count : 0;
     if (n && !g.attributes.normal) g.computeVertexNormals();

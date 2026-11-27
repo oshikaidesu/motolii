@@ -33,13 +33,15 @@ struct SolidMesh {
 // `numbers` and `words` are the script's current parameter values. `wide` and
 // `high` are the layer's width and height in layer units. `cover` is the
 // layer's image coverage (0-255 per pixel, coverW by coverH, rows from the
-// top); it is only used by scripts for which solid_reads() is true. Returns
-// true on success. On failure returns false and sets `why` to the error.
+// top); `contours` holds optional continuous closed vector rings (`[x0,y0,...]`
+// in centered layer coordinates, Y up) so vector shapes never fall back to a
+// coarse raster grid. Returns true on success.
 bool solid_three(const std::string& file,
                  const std::map<std::string, double>& numbers,
                  const std::map<std::string, std::string>& words, double wide,
                  double high, const std::vector<uint8_t>& cover, int coverW,
-                 int coverH, SolidMesh& out, std::string& why);
+                 int coverH, SolidMesh& out, std::string& why,
+                 const std::vector<std::vector<float>>* contours = nullptr);
 
 }  // namespace motolii
 

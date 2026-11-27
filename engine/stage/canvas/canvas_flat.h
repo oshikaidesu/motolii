@@ -67,7 +67,7 @@ void cut_at(Stage& s, Canvas2D* d, filament::math::float3 trim,
             const std::array<float, 11>& bend, Canvas2D::Other join = {},
             Canvas2D::Other morph = {}, Canvas2D::Other trace = {},
             const std::vector<PathOpStep>& steps = {},
-            float edgeWide = -1.f);
+            float edgeWide = -1.f, int wantZSlices = 1);
 
 // Draws one layer of an After Effects file on its own sheet, in the layer's own
 // space. Its position and rotation are left out, because they belong to the

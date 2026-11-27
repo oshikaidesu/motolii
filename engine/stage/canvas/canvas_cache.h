@@ -294,6 +294,9 @@ struct Canvas2D {
   // Width of the path in points, height of the sheet on the stage, and width of
   // the edge in points.
   float cutW = 0.f, sheetHigh = 1.f, edgeWide = 0.f;
+  // Number of side subdivisions along Z for extruded cut meshes (1 when static,
+  // higher when deformed by 3D GPU points modifiers).
+  int zSlices = 1;
   bool hollow = false;
   // Where the fill's points and triangles end in the sheet. The edge comes
   // after them.

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <regex>
 
+#include "base/hash.h"
 #include "community/three/solid_three.h"
 #include "document/edit/arrange.h"
 #include "document/evaluate/fx_list.h"
@@ -14,6 +15,7 @@
 #include "document/marks.h"
 #include "document/scripts/scripts.h"
 #include "shelf/shelf_folders.h"
+#include "stage/canvas/canvas_extrude.h"
 #include "stage/render/render_draw.h"
 #include "stage/render/render_layers.h"
 
@@ -152,11 +154,16 @@ void doc_layers_fx(Doc& d) {
       if (solid_is(w)) e.solidFile = w;
     const auto shownIt = d.on_stage.shown.find(layer);
     const bool has_direct_mesh =
-        shownIt != d.on_stage.shown.end() && shownIt->second.shape &&
-        shownIt->second.shape->objects;
+        shownIt != d.on_stage.shown.end() &&
+        ((shownIt->second.shape && shownIt->second.shape->objects) ||
+         (shownIt->second.drawn && shownIt->second.drawn->cut &&
+          shownIt->second.drawn->boxed.z > 0.f && shownIt->second.drawn->open &&
+          shownIt->second.drawn->sheet &&
+          shownIt->second.drawn->sheet->objects));
     e.pointsSteps = doc_points_steps(d, layer);
     // A flat layer with points deformers and no solid uses the shelf's Plane.
-    // A 3D solid layer deforms its own mesh directly in evaluate_layers.
+    // A 3D solid layer (or extruded 3D vector shape) deforms its own mesh
+    // directly in evaluate_layers.
     if (e.solidFile.empty() && !e.pointsSteps.empty() && !has_direct_mesh) {
       std::string plane;
       for (const std::filesystem::path& folder : doc_folders("solids"))
@@ -182,6 +189,18 @@ void doc_layers_fx(Doc& d) {
       float2 half{0.5f};
       doc_half(d, layer, &half);
       e.size = 2.f * half;
+      e.contours.clear(), e.contoursKey = 0;
+      if (solid_reads(e.solidFile) && shownIt != d.on_stage.shown.end() &&
+          shownIt->second.drawn &&
+          canvas_vector_contours(shownIt->second.drawn, e.contours)) {
+        uint64_t h = 14695981039346656037ull;
+        for (const auto& ring : e.contours) {
+          const size_t n = ring.size();
+          h = fnv1a64(&n, sizeof n, h);
+          if (n) h = fnv1a64(ring.data(), n * sizeof(float), h);
+        }
+        e.contoursKey = h;
+      }
       thing_fx_solid(s, e, false);
     } else if (e.solid)
       take_off(s, e.solid), delete e.solid, e.solid = nullptr,

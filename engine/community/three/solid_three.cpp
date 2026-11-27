@@ -123,7 +123,8 @@ bool solid_three(const std::string& file,
                  const std::map<std::string, double>& numbers,
                  const std::map<std::string, std::string>& words, double wide,
                  double high, const std::vector<uint8_t>& cover, int coverW,
-                 int coverH, SolidMesh& out, std::string& why) {
+                 int coverH, SolidMesh& out, std::string& why,
+                 const std::vector<std::vector<float>>* contours) {
   static std::mutex lock;
   static JSRuntime* rt = nullptr;
   static JSContext* cx = nullptr;
@@ -146,6 +147,19 @@ bool solid_three(const std::string& file,
       cx, g, "__cover",
       cover.empty() ? JS_UNDEFINED
                     : JS_NewArrayBufferCopy(cx, cover.data(), cover.size()));
+  if (contours && !contours->empty()) {
+    JSValue arr = JS_NewArray(cx);
+    for (size_t i = 0; i < contours->size(); ++i) {
+      const auto& ring = (*contours)[i];
+      JSValue buf = JS_NewArrayBufferCopy(
+          cx, reinterpret_cast<const uint8_t*>(ring.data()),
+          ring.size() * sizeof(float));
+      JS_SetPropertyUint32(cx, arr, (uint32_t)i, buf);
+    }
+    JS_SetPropertyStr(cx, g, "__contours", arr);
+  } else {
+    JS_SetPropertyStr(cx, g, "__contours", JS_UNDEFINED);
+  }
   JS_SetPropertyStr(cx, g, "__why", JS_NewString(cx, ""));
   const std::string code =
       "import { solid } from '" +

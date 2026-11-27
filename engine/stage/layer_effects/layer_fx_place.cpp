@@ -153,7 +153,8 @@ void thing_fx_stand(Stage& s, ThingFx& e, const math::mat4& place, float2 half,
 void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
   std::string said = e.solidFile + " " + std::to_string(e.size.x) + " " +
                      std::to_string(e.size.y) + " " +
-                     std::to_string(e.cover->times);
+                     std::to_string(e.cover->times) + " " +
+                     std::to_string(e.contoursKey);
   for (const auto& [n, v] : e.parameters)
     if (n != "roughness" && n != "metallic")
       said += " " + n + "=" + std::to_string(v);
@@ -180,7 +181,8 @@ void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
   SolidMesh built;
   std::string why;
   if (!solid_three(e.solidFile, e.parameters, e.words, e.size.x, e.size.y,
-                   e.cover->a, e.cover->w, e.cover->h, built, why))
+                   e.cover->a, e.cover->w, e.cover->h, built, why,
+                   e.contours.empty() ? nullptr : &e.contours))
     std::fprintf(stderr, "the solid %s is not built: %s\n", e.solidFile.c_str(),
                  why.substr(0, 600).c_str());
   // Nothing is built yet, for example Raster Extrude before its image is read.

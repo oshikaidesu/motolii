@@ -1,0 +1,58 @@
+#ifndef MOTOLII_STAGE_CANVAS_CANVAS_EXTRUDE_H_
+#define MOTOLII_STAGE_CANVAS_CANVAS_EXTRUDE_H_
+
+// Continuous 2D vector path flattening, libtess2 triangulation, watertight 3D
+// extrusion along Z, and local-space contour extraction for 3D shelf effects.
+
+#include <math/vec2.h>
+#include <thorvg.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <vector>
+
+#include "stage/render/render_stage.h"
+
+namespace motolii {
+
+struct Canvas2D;
+
+// Flattens ThorVG path commands into polyline rings for libtess2. Straight
+// segments stay exact; curved segments are subdivided adaptively.
+void path_to_rings(const tvg::PathCommand* by, uint32_t cnt,
+                   const tvg::Point* at,
+                   std::vector<std::vector<filament::math::float2>>& rings);
+
+// Tessellates closed 2D rings with libtess2 (`winding` is TESS_WINDING_ODD or
+// TESS_WINDING_NONZERO), calling `point(x, y)` for each vertex and appending
+// triangle indices offset by `base` to `idx`.
+void tess_fill_rings(
+    const std::vector<std::vector<filament::math::float2>>& rings, int winding,
+    uint32_t base, const std::function<void(float, float)>& point,
+    std::vector<uint32_t>& idx);
+
+// Batch filter called once with all candidate boundary edge midpoints and
+// outward unit normals in stage XY. Entries marked non-zero in `skip` omit
+// their side wall (e.g. an interior seam shared flush between fill and stroke).
+using SideSkipBatch = std::function<void(
+    const std::vector<filament::math::float2>& mids,
+    const std::vector<filament::math::float2>& nrms,
+    std::vector<uint8_t>& skip)>;
+
+// Extrudes a 2D triangulated part `[vStart..end), [iStart..end)` in `m` along Z
+// into a continuous watertight 3D solid spanning `[-halfZ, +halfZ]` with
+// `zSlices >= 1` side subdivisions and exact analytical outward normals.
+void extrude_2d_part(Mesh& m, size_t vStart, size_t iStart, float halfZ,
+                     int zSlices = 1, const SideSkipBatch& skipSides = {});
+
+// Extracts continuous closed 2D contour rings from a vector Canvas2D in local
+// stage coordinates centered at (0, 0) (each ring is packed `[x0, y0, ...]`,
+// Y pointing up, matching three.js solid scripts). Returns false if `d` has no
+// vector path.
+bool canvas_vector_contours(const Canvas2D* d,
+                            std::vector<std::vector<float>>& out);
+
+}  // namespace motolii
+
+#endif  // MOTOLII_STAGE_CANVAS_CANVAS_EXTRUDE_H_

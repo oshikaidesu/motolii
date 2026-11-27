@@ -50,10 +50,11 @@ constexpr size_t cuts_most = 256ull << 20;
 uint64_t cut_key(float3 trim, const std::array<float, 11>& bend,
                  const std::vector<PathOpStep>& steps,
                  const Canvas2D::Other& join, const Canvas2D::Other& morph,
-                 const Canvas2D::Other& trace, float edgeWide) {
+                 const Canvas2D::Other& trace, float edgeWide, int zSlices) {
   // FNV-1a over everything the cut depends on.
   uint64_t h = fnv1a64(&trim, sizeof trim);
   h = fnv1a64(&edgeWide, sizeof edgeWide, h);
+  h = fnv1a64(&zSlices, sizeof zSlices, h);
   h = fnv1a64(bend.data(), sizeof bend, h);
   if (!steps.empty())
     h = fnv1a64(steps.data(), steps.size() * sizeof(PathOpStep), h);
@@ -167,6 +168,10 @@ Canvas2D* flat_mesh(Stage& s, const char* form, float wide, const mat4f& place,
   flat_path(d, d->outline, form, w, h, in, points, inner, round,
             -(float)h / 64.f);
   d->sheet = new Mesh;
+  // Give extruded 3D vector meshes per-attribute GPU buffer objects so 3D
+  // points modifiers (Simple Deform, Inflate, Jelly, Ripple...) deform them
+  // directly on the GPU.
+  if (fx.thick) d->sheet->objects = true;
   const std::vector<uint32_t> ends = shape_cut(d, 0.f, 1.f, true);
   d->cut = true, d->wideBy = wide;
   d->ownHalf = {0.5f * high * wide, 0.5f * high};
@@ -216,25 +221,28 @@ bool flat_recolor(Canvas2D* d, bool edge, float3 colour) {
 void cut_at(Stage& s, Canvas2D* d, float3 trim,
             const std::array<float, 11>& bend, Canvas2D::Other join,
             Canvas2D::Other morph, Canvas2D::Other trace,
-            const std::vector<PathOpStep>& steps, float edgeWide) {
+            const std::vector<PathOpStep>& steps, float edgeWide,
+            int wantZSlices) {
   if (join.how < 0 || join.by.empty()) join = {};
   if (morph.much <= 0.f || morph.by.empty()) morph = {};
   if (trace.by.empty()) trace = {};
   const float wantEdge = edgeWide >= 0.f ? edgeWide : d->edgeWide;
+  const int nextSlices = d->fx.thick ? std::clamp(wantZSlices, 1, 32) : 1;
   const bool edgeChanged = std::fabs(wantEdge - d->edgeWide) > 1e-4f;
+  const bool slicesChanged = nextSlices != d->zSlices;
   const bool joins =
       !(join == d->joined) || !(morph == d->morphed) || !(trace == d->traced);
   if (!d->cut || !d->outline ||
       (trim == d->trimmed && bend == d->bent && steps == d->bentSteps &&
-       !joins && !edgeChanged))
+       !joins && !edgeChanged && !slicesChanged))
     return;
   const uint64_t key =
-      cut_key(trim, bend, steps, join, morph, trace, wantEdge);
+      cut_key(trim, bend, steps, join, morph, trace, wantEdge, nextSlices);
   if (const auto cached = d->cuts.all.find(key); cached != d->cuts.all.end()) {
     // This exact cut was made before; reuse it.
     const Canvas2D::Cut& c = cached->second;
     d->trimmed = trim, d->bent = bend, d->bentSteps = steps,
-    d->edgeWide = wantEdge,
+    d->edgeWide = wantEdge, d->zSlices = nextSlices,
     d->bentVoxel = steps.empty() ? bend[9] > 0.f
                                  : (!steps.empty() && steps.back().kind == 6 &&
                                     steps.back().a > 0.f),
@@ -252,8 +260,9 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
   const bool refillTrim = !d->hollow && !(trim == d->trimmed);
   d->trimmed = trim;
   d->edgeWide = wantEdge;
+  d->zSlices = nextSlices;
   const bool rebend = bend != d->bent || steps != d->bentSteps || joins,
-             refill = rebend || refillTrim;
+             refill = rebend || refillTrim || slicesChanged;
   if (rebend) {
     d->bent = bend, d->bentSteps = steps, d->joined = join, d->morphed = morph,
     d->traced = trace;

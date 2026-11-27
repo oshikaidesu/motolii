@@ -440,6 +440,7 @@ add_library(motolii_stage_canvas STATIC
   stage/canvas/canvas_change.cpp
   stage/canvas/canvas_cut.cpp
   stage/canvas/canvas_edge.cpp
+  stage/canvas/canvas_extrude.cpp
   stage/canvas/canvas_flat.cpp
   stage/canvas/canvas_ramp.cpp
   stage/canvas/canvas_renderables.cpp

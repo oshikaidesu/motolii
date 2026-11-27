@@ -498,6 +498,17 @@ bool sk_inside(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   return path.contains(x, y);
 }
 
+void sk_inside_batch(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
+                     const tvg::Point* pts, const std::vector<float>& xy,
+                     std::vector<uint8_t>& out) {
+  const size_t n = xy.size() / 2;
+  out.assign(n, 0);
+  if (!n || !cmds || !cmdsCnt) return;
+  const SkPath path = sk_of(cmds, cmdsCnt, pts);
+  for (size_t i = 0; i < n; ++i)
+    out[i] = path.contains(xy[2 * i], xy[2 * i + 1]) ? 1 : 0;
+}
+
 // Converts a filled path to its stroke outline at center alignment (align 0),
 // clips it to the fill interior (align -1, inside) or the fill exterior
 // (align 1, outside). `cap` and `join` are ThorVG's StrokeCap/StrokeJoin

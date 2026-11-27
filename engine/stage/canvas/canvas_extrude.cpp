@@ -1,0 +1,283 @@
+// Continuous 2D vector path flattening, libtess2 triangulation, watertight 3D
+// extrusion along Z, and local-space contour extraction.
+#include "stage/canvas/canvas_extrude.h"
+
+#include <tesselator.h>
+
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+#include <utility>
+
+#include "stage/canvas/canvas_cache.h"
+
+namespace motolii {
+
+using filament::math::float2;
+using filament::math::float3;
+
+namespace {
+
+struct EdgeKey {
+  uint64_t a, b;
+  bool operator==(const EdgeKey& o) const { return a == o.a && b == o.b; }
+};
+
+struct EdgeHash {
+  size_t operator()(const EdgeKey& k) const noexcept {
+    const uint64_t h =
+        k.a * 11400714819323198485ull ^ (k.b * 14029467366897019727ull);
+    return (size_t)(h ^ (h >> 33));
+  }
+};
+
+uint64_t point_key(float3 p) {
+  const auto ix = (uint32_t)(int32_t)std::llround((double)p.x * 1e4);
+  const auto iy = (uint32_t)(int32_t)std::llround((double)p.y * 1e4);
+  return (uint64_t(ix) << 32) | uint64_t(iy);
+}
+
+}  // namespace
+
+void path_to_rings(const tvg::PathCommand* by, uint32_t cnt,
+                   const tvg::Point* at, std::vector<std::vector<float2>>& rings) {
+  rings.clear();
+  rings.emplace_back();
+  for (uint32_t c = 0, p = 0; c < cnt; ++c) switch (by[c]) {
+      case tvg::PathCommand::MoveTo:
+        rings.emplace_back();
+        rings.back().push_back({at[p].x, at[p].y});
+        ++p;
+        break;
+      case tvg::PathCommand::LineTo:
+        rings.back().push_back({at[p].x, at[p].y});
+        ++p;
+        break;
+      case tvg::PathCommand::CubicTo: {
+        const float2 a = rings.back().empty() ? float2{at[p].x, at[p].y}
+                                              : rings.back().back(),
+                     b{at[p].x, at[p].y}, e{at[p + 1].x, at[p + 1].y},
+                     f{at[p + 2].x, at[p + 2].y};
+        const float chord = std::hypot(f.x - a.x, f.y - a.y);
+        const float ctrl = std::hypot(b.x - a.x, b.y - a.y) +
+                           std::hypot(e.x - b.x, e.y - b.y) +
+                           std::hypot(f.x - e.x, f.y - e.y);
+        const int segs = (ctrl - chord) > 0.25f
+                             ? std::clamp((int)std::ceil(ctrl / 8.f), 2, 16)
+                             : 1;
+        for (int k = 1; k <= segs; ++k) {
+          const float u = (float)k / (float)segs, v = 1.f - u;
+          rings.back().push_back(v * v * v * a + 3.f * v * v * u * b +
+                                 3.f * v * u * u * e + u * u * u * f);
+        }
+        p += 3;
+        break;
+      }
+      case tvg::PathCommand::Close:
+        rings.emplace_back();
+        break;
+    }
+}
+
+void tess_fill_rings(const std::vector<std::vector<float2>>& rings, int winding,
+                     uint32_t base,
+                     const std::function<void(float, float)>& point,
+                     std::vector<uint32_t>& idx) {
+  TESStesselator* t = tessNewTess(nullptr);
+  for (const auto& ring : rings)
+    if (ring.size() > 2)
+      tessAddContour(t, 2, ring.data(), sizeof(float2), (int)ring.size());
+  if (tessTesselate(t, winding, TESS_POLYGONS, 3, 2, nullptr)) {
+    const TESSreal* v = tessGetVertices(t);
+    for (int i = 0; i < tessGetVertexCount(t); ++i)
+      point(v[2 * i], v[2 * i + 1]);
+    const TESSindex* e = tessGetElements(t);
+    for (int i = 0; i < 3 * tessGetElementCount(t); ++i)
+      idx.push_back(base + (uint32_t)e[i]);
+  }
+  tessDeleteTess(t);
+}
+
+void extrude_2d_part(Mesh& m, size_t vStart, size_t iStart, float halfZ,
+                     int zSlices, const SideSkipBatch& skipSides) {
+  const size_t vEnd = m.pos.size(), iEnd = m.idx.size();
+  if (vEnd <= vStart || iEnd < iStart + 3 || halfZ <= 0.f) return;
+  const int slices = std::clamp(zSlices, 1, 32);
+
+  std::vector<uint64_t> vKey(vEnd - vStart);
+  for (size_t v = vStart; v < vEnd; ++v) vKey[v - vStart] = point_key(m.pos[v]);
+
+  std::unordered_map<EdgeKey, int, EdgeHash> counts;
+  counts.reserve((iEnd - iStart) * 2);
+  std::vector<std::pair<uint32_t, uint32_t>> triEdges;
+  triEdges.reserve(iEnd - iStart);
+  std::vector<uint32_t> frontIdx;
+  frontIdx.reserve(iEnd - iStart);
+
+  for (size_t i = iStart; i + 2 < iEnd; i += 3) {
+    uint32_t a = m.idx[i], b = m.idx[i + 1], c = m.idx[i + 2];
+    const float3 &pa = m.pos[a], &pb = m.pos[b], &pc = m.pos[c];
+    const float area =
+        (pb.x - pa.x) * (pc.y - pa.y) - (pb.y - pa.y) * (pc.x - pa.x);
+    if (std::fabs(area) < 1e-12f) continue;
+    if (area < 0.f) std::swap(b, c);
+    frontIdx.push_back(a), frontIdx.push_back(b), frontIdx.push_back(c);
+    const uint32_t tri[3] = {a, b, c};
+    for (int k = 0; k < 3; ++k) {
+      const uint32_t u = tri[k], v = tri[(k + 1) % 3];
+      const uint64_t ku = vKey[u - vStart], kv = vKey[v - vStart];
+      if (ku == kv) continue;
+      ++counts[{ku, kv}];
+      triEdges.push_back({u, v});
+    }
+  }
+  if (frontIdx.empty()) return;
+
+  // Front cap at +halfZ, back cap at -halfZ with reversed winding.
+  m.idx.resize(iStart);
+  m.idx.insert(m.idx.end(), frontIdx.begin(), frontIdx.end());
+  for (size_t v = vStart; v < vEnd; ++v) {
+    m.pos[v].z = halfZ;
+    m.nrm[v] = {0.f, 0.f, 1.f};
+  }
+  const uint32_t backBase = (uint32_t)m.pos.size();
+  m.pos.reserve(m.pos.size() + (vEnd - vStart));
+  m.nrm.reserve(m.nrm.size() + (vEnd - vStart));
+  m.uv.reserve(m.uv.size() + (vEnd - vStart));
+  for (size_t v = vStart; v < vEnd; ++v) {
+    m.pos.push_back({m.pos[v].x, m.pos[v].y, -halfZ});
+    m.nrm.push_back({0.f, 0.f, -1.f});
+    m.uv.push_back(m.uv[v]);
+  }
+  for (size_t i = 0; i < frontIdx.size(); i += 3) {
+    m.idx.push_back(backBase + (frontIdx[i] - (uint32_t)vStart));
+    m.idx.push_back(backBase + (frontIdx[i + 2] - (uint32_t)vStart));
+    m.idx.push_back(backBase + (frontIdx[i + 1] - (uint32_t)vStart));
+  }
+
+  // Collect unmatched boundary edges and their exact outward normals.
+  struct BoundEdge {
+    uint32_t a, b;
+    uint64_t ka, kb;
+    float3 n;
+  };
+  std::vector<BoundEdge> edges;
+  edges.reserve(triEdges.size() / 3 + 8);
+  std::unordered_map<uint64_t, float3> inNrm, outNrm;
+  std::unordered_map<uint64_t, int> inCnt, outCnt;
+  for (const auto& [a, b] : triEdges) {
+    const uint64_t ka = vKey[a - vStart], kb = vKey[b - vStart];
+    int& fwd = counts[{ka, kb}];
+    const auto revIt = counts.find({kb, ka});
+    const int rev = revIt != counts.end() ? revIt->second : 0;
+    if (fwd <= rev) continue;
+    fwd = rev;
+    const float dx = m.pos[b].x - m.pos[a].x, dy = m.pos[b].y - m.pos[a].y;
+    const float len = std::hypot(dx, dy);
+    if (len < 1e-7f) continue;
+    const float3 n{dy / len, -dx / len, 0.f};
+    edges.push_back({a, b, ka, kb, n});
+  }
+  if (skipSides && !edges.empty()) {
+    std::vector<float2> mids(edges.size()), nrms(edges.size());
+    for (size_t i = 0; i < edges.size(); ++i) {
+      const BoundEdge& e = edges[i];
+      mids[i] = {0.5f * (m.pos[e.a].x + m.pos[e.b].x),
+                 0.5f * (m.pos[e.a].y + m.pos[e.b].y)};
+      nrms[i] = {e.n.x, e.n.y};
+    }
+    std::vector<uint8_t> skip;
+    skipSides(mids, nrms, skip);
+    size_t keep = 0;
+    for (size_t i = 0; i < edges.size(); ++i) {
+      if (i < skip.size() && skip[i]) continue;
+      if (keep != i) edges[keep] = edges[i];
+      ++keep;
+    }
+    edges.resize(keep);
+  }
+  for (const BoundEdge& e : edges) {
+    outNrm[e.ka] = e.n, ++outCnt[e.ka];
+    inNrm[e.kb] = e.n, ++inCnt[e.kb];
+  }
+
+  // Emit side strips (`slices` rows from +halfZ to -halfZ): smooth vertex
+  // normals across gentle curves (< ~35 deg), crisp flat normals at sharp tips.
+  const size_t vertsPerEdge = (size_t)(slices + 1) * 2;
+  m.pos.reserve(m.pos.size() + edges.size() * vertsPerEdge);
+  m.nrm.reserve(m.nrm.size() + edges.size() * vertsPerEdge);
+  m.uv.reserve(m.uv.size() + edges.size() * vertsPerEdge);
+  m.idx.reserve(m.idx.size() + edges.size() * (size_t)slices * 6);
+  for (const BoundEdge& e : edges) {
+    float3 nA = e.n, nB = e.n;
+    if (inCnt[e.ka] == 1 && outCnt[e.ka] == 1) {
+      const float3 prev = inNrm[e.ka];
+      if (dot(prev, e.n) > 0.82f) nA = normalize(prev + e.n);
+    }
+    if (inCnt[e.kb] == 1 && outCnt[e.kb] == 1) {
+      const float3 next = outNrm[e.kb];
+      if (dot(e.n, next) > 0.82f) nB = normalize(e.n + next);
+    }
+    const uint32_t base = (uint32_t)m.pos.size();
+    const float3 &pa = m.pos[e.a], &pb = m.pos[e.b];
+    const float2 &uva = m.uv[e.a], &uvb = m.uv[e.b];
+    for (int s = 0; s <= slices; ++s) {
+      const float z = halfZ * (1.f - 2.f * (float)s / (float)slices);
+      m.pos.push_back({pa.x, pa.y, z}), m.nrm.push_back(nA),
+          m.uv.push_back(uva);
+      m.pos.push_back({pb.x, pb.y, z}), m.nrm.push_back(nB),
+          m.uv.push_back(uvb);
+    }
+    for (int s = 0; s < slices; ++s) {
+      const uint32_t r0 = base + (uint32_t)(2 * s);
+      const uint32_t r1 = r0 + 2;
+      m.idx.insert(m.idx.end(), {r0, r1, r1 + 1, r0, r1 + 1, r0 + 1});
+    }
+  }
+}
+
+bool canvas_vector_contours(const Canvas2D* d,
+                            std::vector<std::vector<float>>& out) {
+  out.clear();
+  if (!d) return false;
+  tvg::Shape* src = d->outline ? d->outline : d->shape;
+  if (!src) return false;
+  const tvg::PathCommand* cmds = nullptr;
+  const tvg::Point* pts = nullptr;
+  uint32_t cmdsCnt = 0, ptsCnt = 0;
+  src->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
+  if (!cmds || !pts || cmdsCnt == 0) return false;
+  std::vector<std::vector<float2>> rings;
+  path_to_rings(cmds, cmdsCnt, pts, rings);
+
+  // Convert path-space coordinates (y down) to centered stage-space (y up).
+  const float ph = d->plainHigh > 0.f ? d->plainHigh : d->canvasHigh;
+  if (ph <= 0.f) return false;
+  const float pw = d->cut ? d->cutW : (d->plainHigh > 0.f ? d->ownHalf.x / std::max(d->ownHalf.y, 1e-6f) * ph : d->canvasWide);
+  const float scale = d->cut ? d->sheetHigh : (2.f * d->ownHalf.y);
+  if (scale <= 0.f) return false;
+
+  for (const auto& ring : rings) {
+    if (ring.size() < 3) continue;
+    std::vector<float> flat;
+    flat.reserve(ring.size() * 2);
+    for (const float2& p : ring) {
+      const float sx = (p.x - 0.5f * pw) / ph * scale;
+      const float sy = (0.5f * ph - p.y) / ph * scale;
+      if (!flat.empty() &&
+          std::hypot(sx - flat[flat.size() - 2], sy - flat.back()) < 1e-5f)
+        continue;
+      flat.push_back(sx);
+      flat.push_back(sy);
+    }
+    if (flat.size() >= 6 &&
+        std::hypot(flat[0] - flat[flat.size() - 2],
+                   flat[1] - flat.back()) < 1e-5f) {
+      flat.resize(flat.size() - 2);
+    }
+    if (flat.size() >= 6) out.push_back(std::move(flat));
+  }
+  return !out.empty();
+}
+
+}  // namespace motolii

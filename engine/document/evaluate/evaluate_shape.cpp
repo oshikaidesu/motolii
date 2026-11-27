@@ -267,6 +267,15 @@ void evaluate_cut_shape(Doc& d, int layer, DocShownLayer& t, double now) {
                                 (t.units * t.drawn->fx.overHigh));
     edgeWide = wFrac * t.drawn->plainHigh;
   }
+  // Subdivide extruded sides along Z when 3D GPU deformers are stacked on this
+  // layer so Twist / Bend / Inflate / Jelly bend cleanly without faceting.
+  int zSlices = 1;
+  if (t.drawn->fx.thick) {
+    const auto fxIt = d.effects.layerFx.find(layer);
+    const bool hasSolid =
+        fxIt != d.effects.layerFx.end() && !fxIt->second.solidFile.empty();
+    if (!hasSolid && !doc_points_steps(d, layer).empty()) zSlices = 12;
+  }
   // Cut the path again if anything about it changed.
   cut_at(s, t.drawn, trim,
          {num("round", 0), num("bloat", 0), num("zigzag", 0),
@@ -274,7 +283,7 @@ void evaluate_cut_shape(Doc& d, int layer, DocShownLayer& t, double now) {
           num("rough", 0), num("rough_detail", 0.03),
           std::round(num("resample", 0)), num("voxel", 0),
           num("path_smooth", 0)},
-         join, morph, trace, opSteps, edgeWide);
+         join, morph, trace, opSteps, edgeWide, zSlices);
 }
 
 }  // namespace motolii
