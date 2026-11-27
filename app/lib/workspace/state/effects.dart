@@ -96,16 +96,13 @@ extension WorkspaceEffects on WorkspaceController {
     if (!done && why.isNotEmpty) notice = 'Not taken: ${why.split(':').first}';
   }
 
-  /// Adds effect [file] after the others on the selected layer. If it is already there, adds another copy, as After
-  /// Effects' Effects & Presets panel does (Glow 2). The copy is named as the engine's Duplicate names it
-  /// ("Glow~2.fs", see doc_fx_duplicate), which works for ISF and .wgsl files only.
+  /// Adds effect [file] after the others on the selected layer. If it is already there, adds another copy
+  /// ("Glow~2.fs", see doc_fx_duplicate).
   bool screenPut(String file) {
     final had = screenFx, dot = file.lastIndexOf('.');
     if (!had.contains(file)) return _screenAdd(file);
-    if (!file.endsWith('.fs') && !file.endsWith('.wgsl')) {
-      // The wording comes from the engine, see doc_fx_duplicate.
-      notice =
-          'Not taken: only an ISF or a .wgsl effect is put on again so far';
+    if (dot <= 0) {
+      notice = 'Not taken: this effect cannot be duplicated';
       return false;
     }
     return _screenAdd(

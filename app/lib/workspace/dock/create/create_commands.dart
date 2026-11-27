@@ -130,7 +130,7 @@ class CreateCommands {
     );
   }
 
-  /// Puts an expression on the picked layer, or on a new layer when none is picked.
+  /// Puts an expression, custom `.mat` material, or procedural `solids/*.js` on the picked layer (or creates one).
   void _putExpression(CreateTile tile) {
     final name = tile.name, file = tile.file!, t = c.ws.selected;
     void told(String why) => c.set(
@@ -138,6 +138,44 @@ class CreateCommands {
           why.isEmpty ? c.mem.trouble.remove(name) : c.mem.trouble[name] = why,
     );
     c.set(() => c.mem.trouble.remove(name));
+    if (file.endsWith('.mat')) {
+      if (t != null) {
+        if (!kindsThatWear.contains(wordOf(c.ws, t, 'kind'))) {
+          return told(
+            'A camera, a light or a null wears nothing: pick a thing that is seen',
+          );
+        }
+        putEffectFile(c.ws, file, expression: false, told: told);
+        return;
+      }
+      groupBegin(c.ws);
+      c.ws.after(
+        addLayer(c.ws, 'solid', 'ball'),
+        null,
+        (made) => c.ws.select(made),
+      );
+      applyChosenInks(c.ws, 'solid', 'ball');
+      sayWord(c.ws, -1, 'fx', file);
+      c.ws.after(groupEnd(c.ws), _troubled(name));
+      return;
+    }
+    if (file.contains('/solids/')) {
+      if (t != null && wordOf(c.ws, t, 'kind') == 'solid') {
+        putEffectFile(c.ws, file, expression: false, told: told);
+        return;
+      }
+      groupBegin(c.ws);
+      c.ws.after(
+        addLayer(c.ws, 'solid', 'cube'),
+        null,
+        (made) => c.ws.select(made),
+      );
+      applyChosenInks(c.ws, 'solid', 'cube');
+      sayWord(c.ws, -1, 'name', name);
+      sayWord(c.ws, -1, 'fx', file);
+      c.ws.after(groupEnd(c.ws), _troubled(name));
+      return;
+    }
     // Several layers, or the layers of a group, are a row as copies are: the expression moves layer i of n.
     if (expressionRow(c.ws) case final row when row.isNotEmpty) {
       return makeRelation(c.ws, file, of: row);

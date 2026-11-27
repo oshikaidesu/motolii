@@ -102,7 +102,7 @@ inline const DocShown doc_shown[] = {
     // Retiming of a nested element
     {"retime_out", "", "s", "Start of outro", 0, 10, nullptr},
     // 0 means the layer is sampled as smoothly as the stage.
-    {"frame_rate", "", "fps", "Frame rate", 0, 60, nullptr},
+    {"frame_rate", "", "fps", "Frame rate", 0, 240, nullptr, true},
     // A value of 1 is shown as 100%
     {"volume", "share", "%", "Volume", 0, 2, nullptr},
     {"beats", "", "dB", "Beats", 0, 30, nullptr},

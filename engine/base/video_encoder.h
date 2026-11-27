@@ -81,9 +81,22 @@ inline const std::string& encoders_here() {
   return listing;
 }
 
-// The H.264 and HEVC encoders of that ffmpeg ("" if it has none).
+// The H.264, HEVC, WebM (VP9/VP8), WebP, and Opus encoders of that ffmpeg.
 inline std::string h264_encoder_here() { return h264_encoder(encoders_here()); }
 inline std::string hevc_encoder_here() { return hevc_encoder(encoders_here()); }
+inline std::string webm_encoder_here() {
+  return encoder_among(encoders_here(), {"libvpx-vp9", "libvpx"});
+}
+inline std::string webp_encoder_here() {
+  return encoder_among(encoders_here(), {"libwebp_anim", "libwebp"});
+}
+inline std::string opus_encoder_here() {
+  // Audio encoders start with 'A'; search the listing directly.
+  const std::string& listing = encoders_here();
+  if (listing.find(" libopus ") != std::string::npos) return "libopus";
+  if (listing.find(" opus ") != std::string::npos) return "opus -strict -2";
+  return "";
+}
 
 }  // namespace motolii
 

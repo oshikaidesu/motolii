@@ -90,6 +90,8 @@ bool film(Stage& s, const char* path, int frameCount,
   const std::string ending =
       std::filesystem::path(path).extension().generic_string();
   const std::string h264 = ending == ".mp4" ? h264_encoder_here() : "",
+                    webm = ending == ".webm" ? webm_encoder_here() : "",
+                    webp = ending == ".webp" ? webp_encoder_here() : "",
 #ifdef _WIN32  // (the system's own HEVC encoder, as for H.264:
                // MediaFoundation's here)
                     hevc = ending == ".mov" && !said.alpha ? hevc_encoder_here()
@@ -105,16 +107,31 @@ bool film(Stage& s, const char* path, int frameCount,
     std::fprintf(stderr, "film: this ffmpeg lists no HEVC encoder\n");
     return false;
   }
-  const bool silent = ending == ".gif" || ending == ".png" || ending == ".jpg";
+  if (ending == ".webm" && webm.empty()) {
+    std::fprintf(stderr, "film: this ffmpeg lists no VP9/VP8 encoder\n");
+    return false;
+  }
+  if (ending == ".webp" && webp.empty()) {
+    std::fprintf(stderr, "film: this ffmpeg lists no WebP encoder\n");
+    return false;
+  }
+  const int inputRate = said.rate > 0 ? said.rate : 60;
+  const bool silent = ending == ".gif" || ending == ".webp" ||
+                      ending == ".apng" || ending == ".png" ||
+                      ending == ".jpg";
+  const std::string opus = ending == ".webm" ? opus_encoder_here() : "";
+  const std::string audioCodec =
+      ending == ".webm"
+          ? (" -c:a " + (opus.empty() ? std::string("vorbis -strict -2") : opus) +
+             " -b:a 160k -t ")
+          : " -c:a aac -b:a 160k -t ";
   const std::string sound =
       n && !silent
           ? files + " -filter_complex \"" + each + all +
                 "amix=inputs=" + std::to_string(n) +
                 ":normalize=0:duration=longest,alimiter[a]\" -map 0:v "
-                "-map \"[a]\" -c:a aac -b:a 160k -t " +  // (in double quotes,
-                                                         // which cmd reads as
-                                                         // sh does)
-                std::to_string(frameCount / 60.0)
+                "-map \"[a]\"" + audioCodec +
+                std::to_string(frameCount / (double)inputRate)
           : "";
   const std::string scale = said.high > 0
                                 ? "scale=-2:" + std::to_string(said.high) +
@@ -132,6 +149,19 @@ bool film(Stage& s, const char* path, int frameCount,
       ending == ".gif"
           ? " -an -vf \"fps=15," + (scale.empty() ? "" : scale + ",") +
                 "split[a][b];[a]palettegen[p];[b][p]paletteuse\" " +
+                quoted(path)
+      : ending == ".apng"
+          ? " -an" + sized + rate + " -f apng -plays 0 -c:v apng " +
+                quoted(path)
+      : ending == ".webp"
+          ? " -an" + sized + rate + " -c:v " + webp +
+                " -lossless 0 -q:v 85 -loop 0 " + quoted(path)
+      : ending == ".webm"
+          ? sized + rate + " -c:v " + webm + " " +
+                (said.mbps > 0.0 ? "-b:v " + mbps
+                                 : std::string("-crf 24 -b:v 0")) +
+                (said.alpha ? " -pix_fmt yuva420p -auto-alt-ref 0 "
+                            : " -pix_fmt yuv420p ") +
                 quoted(path)
       : ending == ".png" ? " -an" + sized + rate + " -c:v png " +
                                quoted(std::filesystem::path(path)
@@ -187,14 +217,15 @@ bool film(Stage& s, const char* path, int frameCount,
                 // times as large.
                 : sized + rate + " -c:v " + h264 +
                       h264_quality(h264, said.mbps) +
-                      "-g 60 -pix_fmt yuv420p -colorspace bt709 "
+                      "-g " + std::to_string(inputRate) +
+                      " -pix_fmt yuv420p -colorspace bt709 "
                       "-color_primaries bt709 -color_trc bt709 -movflags "
                       "+faststart " +
                       quoted(path);
   const std::string cmd =
       "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s " +
-      std::to_string(s.w) + "x" + std::to_string(s.h) + " -r 60 -i -" + sound +
-      way;
+      std::to_string(s.w) + "x" + std::to_string(s.h) + " -r " +
+      std::to_string(inputRate) + " -i -" + sound + way;
   // If ffmpeg gives up, writing to it fails and is reported by the return value
   // instead of SIGPIPE ending this program.
 #ifdef SIGPIPE
@@ -218,7 +249,7 @@ bool film(Stage& s, const char* path, int frameCount,
       const double at =
           samples > 1 ? std::max(0.0, i + 0.5 * ((k + 0.5) / samples - 0.5))
                       : (double)i;
-      time_is(s, at / 60.0);
+      time_is(s, at / (double)inputRate);
       if (pose(at / frameCount)) {
         cancelled = true;
         break;

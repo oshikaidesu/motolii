@@ -195,11 +195,13 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   Stage& s = *d.stage;
   DocScript* sc = doc_script_of(d, doc_literal_word(d, layer, "script"));
   if (!sc || !sc->run || !sc->run->ok()) return;
-  // The sketch's own frame number, counted at 60 frames per second.
+  // The sketch's own frame number, counted at the project's frame rate.
+  const double raw_fps = doc_number(d, 0, "frame_rate", 0, 60.0),
+               fps = raw_fps > 0.0 ? raw_fps : 60.0;
   const double gone = doc_literal(d, layer, "begin", 0, 0),
                begins = doc_literal(d, layer, "start", 0, 0) - gone;
   const int frame =
-      (int)std::lround(doc_own_time(d, layer, now, now - begins) * 60.0);
+      (int)std::lround(doc_own_time(d, layer, now, now - begins) * fps);
   const auto shown = doc_shown_at(d, layer, now);
   // Lighting is computed where the layer stands now, so give the material the
   // camera position in the layer's space and the layer's rotation.

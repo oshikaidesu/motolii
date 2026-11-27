@@ -83,6 +83,9 @@ class _RenderState extends State<RenderButton> {
   static const _formats = [
     ('MP4', '.mp4', "H.264, with the films' sound"),
     ('MOV', '.mov', 'HEVC (Solid) or ProRes 4444 alpha (Clear), with sound'),
+    ('APNG', '.apng', 'Animated PNG (lossless alpha), no sound'),
+    ('WebM', '.webm', 'VP9 (supports alpha with Clear), Opus sound'),
+    ('WebP', '.webp', 'Animated WebP (supports alpha), no sound'),
     ('GIF', '.gif', '15 frames a second, no sound'),
     ('PNG', '.png', 'a picture each, name_0001.png on'),
     ('JPEG', '.jpg', 'a JPEG each, name_0001.jpg on'),
@@ -95,7 +98,7 @@ class _RenderState extends State<RenderButton> {
       );
   void _as(String ending) => setState(
     () => _name.text =
-        '${_name.text.trim().replaceFirst(RegExp(r'\.(mp4|mov|gif|png|jpg)$', caseSensitive: false), '')}$ending',
+        '${_name.text.trim().replaceFirst(RegExp(r'\.(mp4|mov|apng|webm|webp|gif|png|jpg)$', caseSensitive: false), '')}$ending',
   );
 
   void _go(WorkspaceController ws) {
@@ -243,8 +246,8 @@ class _RenderState extends State<RenderButton> {
     ];
     final rates = [
       (0, '${WorkspaceController.fps}'),
-      for (final r in const [30, 24, 15])
-        if (r < WorkspaceController.fps) (r, '$r'),
+      for (final r in const [120, 60, 30, 24, 15])
+        if (r != WorkspaceController.fps) (r, '$r'),
     ];
     final qualities = [
       (0, 'Auto'),

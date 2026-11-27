@@ -63,8 +63,8 @@ class _CreateShelfState extends State<CreateShelf> {
         g == 'Expression'
             ? (g, [...items, ...expressionsOf(c.ws)])
             : (g, items),
-      solidGroup,
-      materialGroup,
+      solidGroupOf(),
+      materialGroupOf(),
       lightGroup,
       codeGroup(),
     ].where((e) => e.$2.isNotEmpty).toList();
@@ -357,7 +357,8 @@ Widget _makeArt(
       ),
     );
   }
-  if (m.file case final f?) {
+  if (m.file case final f?
+      when !f.endsWith('.mat') && !f.contains('/solids/')) {
     // An expression/relation/CSS: drawn by the engine like an effect's tile and played while visible (copies_tiles.dart).
     return Positioned.fill(
       child: ValueListenableBuilder(

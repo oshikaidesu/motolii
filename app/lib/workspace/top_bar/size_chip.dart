@@ -172,7 +172,21 @@ class _SizeChipState extends State<SizeChip> {
             label: 'Frame rate',
             value: WorkspaceController.fps,
             options: [
-              for (final r in const [12, 15, 18, 20, 24, 25, 30, 48, 50, 60])
+              for (final r in const [
+                12,
+                15,
+                18,
+                20,
+                24,
+                25,
+                30,
+                48,
+                50,
+                60,
+                90,
+                120,
+                240,
+              ])
                 (r, '$r fps'),
             ],
             onChanged: !isConnected(ws)

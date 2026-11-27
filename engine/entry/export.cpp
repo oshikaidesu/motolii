@@ -24,25 +24,33 @@
 
 using namespace motolii;
 
-// Writes the work area of the project to a video file: .mp4, .mov (HEVC), .gif,
-// or .png / .jpg with one image per frame. Calls from other threads are
-// answered while it runs, but they only read the project. Returns 1 on success,
-// or 0 on failure with the reason set as the error.
+// Writes the work area of the project to a video file: .mp4, .mov (HEVC /
+// ProRes 4444 alpha), .webm (VP9 / alpha), .webp, .gif, or .png / .jpg with one
+// image per frame. Calls from other threads are answered while it runs, but
+// they only read the project. Returns 1 on success, or 0 on failure with the
+// reason set as the error.
 int motolii_export(Motolii* m, const char* mp4) {
   return on_render_thread(m, [m, mp4] {
     doc(m);
     if (!checked(m,
-                 ends(mp4, ".mp4") || ends(mp4, ".mov") || ends(mp4, ".gif") ||
-                     ends(mp4, ".png") || ends(mp4, ".jpg"),
-                 "a film is written as an .mp4, .mov (HEVC), .gif, .png or "
-                 ".jpg (a picture each)") ||
+                 ends(mp4, ".mp4") || ends(mp4, ".mov") || ends(mp4, ".webm") ||
+                     ends(mp4, ".webp") || ends(mp4, ".apng") ||
+                     ends(mp4, ".gif") || ends(mp4, ".png") ||
+                     ends(mp4, ".jpg"),
+                 "a film is written as an .mp4, .mov, .webm, .webp, .apng, "
+                 ".gif, .png or .jpg (a picture each)") ||
         !checked(m, placed(mp4), "there is no such folder") ||
         !checked(m, !m->d->video_export.writing, "it is being written already"))
       return 0;
     double from = 0.0, to = 0.0;
     // Only the work area is written.
     doc_work(*m->d, &from, &to);
-    const int frames = (int)std::lround((to - from) * RATE);
+    const int wantedRate =
+        (int)(doc_number(*m->d, 0, "render_rate", 0, 0) > 0
+                  ? doc_number(*m->d, 0, "render_rate", 0, 0)
+                  : doc_number(*m->d, 0, "frame_rate", 0, 0));
+    const double exportRate = wantedRate > 0 ? (double)wantedRate : (double)RATE;
+    const int frames = std::max(1, (int)std::lround((to - from) * exportRate));
     m->d->video_export.writing = true;
     m->d->video_export.written_from = from;
     m->d->video_export.written_fraction = 0.0;
@@ -58,7 +66,7 @@ int motolii_export(Motolii* m, const char* mp4) {
         m,
         film(
             *m->s, mp4, frames,
-            [m, frames, from](double done) {
+            [m, frames, from, exportRate](double done) {
               std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
               std::deque<std::function<void()>> todo;
               {
@@ -73,14 +81,12 @@ int motolii_export(Motolii* m, const char* mp4) {
               time_is(*m->s, from + (std::fabs(at - std::round(at)) < 1e-6
                                          ? std::round(at)
                                          : at) /
-                                        RATE);
+                                        exportRate);
               m->d->video_export.written_fraction = done;
               return m->d->video_export.cancelled;
             },
             FilmWay{(int)doc_number(*m->d, 0, "render_height", 0, 0),
-                    (int)(doc_number(*m->d, 0, "render_rate", 0, 0) > 0
-                              ? doc_number(*m->d, 0, "render_rate", 0, 0)
-                              : doc_number(*m->d, 0, "frame_rate", 0, 0)),
+                    wantedRate,
                     doc_number(*m->d, 0, "render_mbps", 0, 0),
                     (int)doc_number(*m->d, 0, "render_blur", 0, 0),
                     doc_number(*m->d, 0, "render_alpha", 0, 0) > 0.5}),

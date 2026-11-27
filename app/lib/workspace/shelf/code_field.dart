@@ -84,7 +84,11 @@ class _CodeFieldState extends State<CodeField> {
 
   static Mode _languageFor(String file) {
     if (file.endsWith('.wgsl')) return langWgsl;
-    if (file.endsWith('.fs') || file.endsWith('.glsl')) return langGlsl;
+    if (file.endsWith('.fs') ||
+        file.endsWith('.glsl') ||
+        file.endsWith('.mat')) {
+      return langGlsl;
+    }
     if (file.endsWith('.css')) return langCss;
     if (file.endsWith('.lua') ||
         file.endsWith('.anm2') ||

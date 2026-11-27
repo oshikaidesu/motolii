@@ -95,8 +95,8 @@ inline const DocValue doc_values[] = {
     {"speed", doc_visible_kinds, -100, 100, true, nullptr},
     {"keyed", "video", 0, 1, false, nullptr},
     // Keyed own-time (doc_own_time). loop: what happens past the last keyframe.
-    {"time_remap", doc_sheet_solid_kinds, 0, 1e6, true, nullptr},
-    {"time_remap_loop", doc_sheet_solid_kinds, 0, 0, false,
+    {"time_remap", doc_visible_kinds, 0, 1e6, true, nullptr},
+    {"time_remap_loop", doc_visible_kinds, 0, 0, false,
      "none cycle pingpong offset"},
     // Below 0 means where the playhead was left.
     {"poster_at", "stage", -1, 1e6, false, nullptr},
@@ -108,7 +108,8 @@ inline const DocValue doc_values[] = {
     {"bpm", "stage", 0, 999, false, nullptr},
     {"bpm_from", "stage", 0, 1e6, false, nullptr},
     // For stage: project frame rate. For a layer: its own fps (0 = stage's).
-    {"frame_rate", "video image text solid shape stage", 0, 60, false, nullptr},
+    {"frame_rate", "video image text solid shape stage", 0, 240, false, nullptr,
+     true},
     {"speed_hold", doc_visible_kinds, 0, 0, false, "start now end"},
     {"volume", "video", 0, 2, true, nullptr},
     // Beat detection threshold in dB. 0 shows none.
@@ -207,7 +208,7 @@ inline const DocValue doc_values[] = {
     {"offset", "shape text", -10, 10, true, nullptr},
     // Each copy is the previous one moved, rotated, and scaled by the same
     // amount. Layout is up to its script (e.g. shelves/create/repeats/).
-    {"copies", doc_visible_kinds, 1, 1000, true, nullptr},
+    {"copies", doc_visible_kinds, 1, 1000, true, nullptr, true},
     {"stagger", doc_visible_kinds, 0, 1e3, true, nullptr},
     {"stagger_from", doc_visible_kinds, 0, 0, false,
      "start centre end edges"},
@@ -381,7 +382,7 @@ inline const DocValue doc_values[] = {
     // Color grading, bloom, vignette etc. are Filament viewer settings on the
     // shelf (stage/effects/viewer_settings.h).
     {"render_height", "stage", 0, 8640, false, nullptr},
-    {"render_rate", "stage", 0, 60, false, nullptr},
+    {"render_rate", "stage", 0, 240, false, nullptr, true},
     {"render_mbps", "stage", 0, 500, false, nullptr},
     {"render_blur", "stage", 0, 64, false, nullptr},
     {"render_alpha", "stage", 0, 1, false, nullptr},

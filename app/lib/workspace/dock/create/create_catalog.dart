@@ -24,9 +24,92 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 String createFact(WorkspaceController ws) {
   // Scripts that are expressions have tiles in the Expression group, so they are counted with the expressions.
   final recipes = recipeGroup(ws).$2.length,
-      expressions = expressionsOf(ws).length;
+      expressions = expressionsOf(ws).length,
+      extraSolids = solidGroupOf().$2.length - solidGroup.$2.length,
+      extraMaterials = materialGroupOf().$2.length - materialGroup.$2.length;
   // The shelf shows only these tiles.
-  return '${layerOfTile.length + shadingOfTile.length + recipes + expressions + codeGroup().$2.length} ready';
+  return '${layerOfTile.length + shadingOfTile.length + extraSolids + extraMaterials + recipes + expressions + codeGroup().$2.length} ready';
+}
+
+String _shelfTitle(String file, String ext) {
+  final first = linesOf(file).firstOrNull;
+  if (first != null && first.startsWith('// ') && first.contains(':')) {
+    return first.substring(3, first.indexOf(':')).trim();
+  }
+  final base = file.split('/').last;
+  final stem = base.substring(0, base.length - ext.length);
+  return stem.replaceAll('_', ' ');
+}
+
+String _shelfAbout(String file, String fallback) {
+  for (final line in linesOf(file).take(12)) {
+    if (!line.startsWith('//')) break;
+    final i = line.indexOf('--about:');
+    if (i >= 0) return line.substring(i + 8).trim();
+  }
+  final first = linesOf(file).firstOrNull;
+  if (first != null && first.startsWith('// ') && first.contains(':')) {
+    final rest = first.substring(first.indexOf(':') + 1).trim();
+    if (rest.isNotEmpty) return rest;
+  }
+  return fallback;
+}
+
+/// Built-in 3D solids plus every `.js` solid dynamically discovered in `shelves/solids/` and user `solids/`.
+(String, List<CreateTile>) solidGroupOf() {
+  final builtInFiles = _solidScriptSource.values.toSet();
+  final extra = <CreateTile>[];
+  final seen = <String>{};
+  for (final dir in [
+    '${shelvesFolder()}/solids',
+    '${EffectTiles.own}/solids',
+  ]) {
+    for (final f in filesUnder(dir, recursive: false)) {
+      if (!f.endsWith('.js')) continue;
+      final base = f.split('/').last;
+      if (builtInFiles.contains(base) || !seen.add(base)) continue;
+      extra.add(
+        CreateTile(
+          _shelfTitle(f, '.js'),
+          AppGlyphs.polygon,
+          WindowTokens.toneShape,
+          '',
+          _shelfAbout(f, 'Procedural 3D solid from shelves/solids/'),
+          file: f,
+        ),
+      );
+    }
+  }
+  extra.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  return (solidGroup.$1, [...solidGroup.$2, ...extra]);
+}
+
+/// Built-in materials plus every custom `.mat` shader dynamically discovered in `shelves/materials/` and user `materials/`.
+(String, List<CreateTile>) materialGroupOf() {
+  final extra = <CreateTile>[];
+  final seen = <String>{};
+  for (final dir in [
+    '${shelvesFolder()}/materials',
+    '${EffectTiles.own}/materials',
+  ]) {
+    for (final f in filesUnder(dir, recursive: false)) {
+      if (!f.endsWith('.mat')) continue;
+      final base = f.split('/').last;
+      if (!seen.add(base)) continue;
+      extra.add(
+        CreateTile(
+          _shelfTitle(f, '.mat'),
+          AppGlyphs.radial,
+          WindowTokens.toneShape,
+          '',
+          _shelfAbout(f, 'Custom Filament .mat shader (hot-reload)'),
+          file: f,
+        ),
+      );
+    }
+  }
+  extra.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  return (materialGroup.$1, [...materialGroup.$2, ...extra]);
 }
 
 Map<String, String>? _recipeFilesCache;
@@ -171,8 +254,8 @@ Set<String> createNames(WorkspaceController ws) => {
   for (final (_, items) in [
     if (projectOpen(ws)) ...[recipeGroup(ws), elementGroup(ws)],
     ...builtInGroups,
-    solidGroup,
-    materialGroup,
+    solidGroupOf(),
+    materialGroupOf(),
     lightGroup,
   ])
     ...items.map((m) => m.name),

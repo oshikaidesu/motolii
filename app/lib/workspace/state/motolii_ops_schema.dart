@@ -131,6 +131,7 @@ const motoliiValidShapes = {
   'path',
   'spiral',
   'chamfer',
+  'wave',
 };
 
 /// Valid built-in solid subtypes for `add(kind: "solid", file: ...)`.
@@ -477,7 +478,7 @@ final _propSpecList = <MotoliiPropSpec>[
   MotoliiPropSpec(
     'time_remap',
     isWord: false,
-    kinds: _sheetSolidKinds,
+    kinds: _visibleKinds,
     low: 0,
     high: 1e6,
     keyframeable: true,
@@ -485,7 +486,7 @@ final _propSpecList = <MotoliiPropSpec>[
   MotoliiPropSpec(
     'time_remap_loop',
     isWord: true,
-    kinds: _sheetSolidKinds,
+    kinds: _visibleKinds,
     enumWords: {'none', 'cycle', 'pingpong', 'offset'},
   ),
   MotoliiPropSpec(
@@ -493,14 +494,24 @@ final _propSpecList = <MotoliiPropSpec>[
     isWord: false,
     kinds: {..._visibleKinds, 'stage'},
     low: 0,
-    high: 60,
+    high: 240,
   ),
 
   // Scripts & FX
   MotoliiPropSpec(
     'script',
     isWord: true,
-    kinds: {'image', 'text', 'shape', 'solid', 'stage', 'behaviour'},
+    kinds: {
+      'video',
+      'image',
+      'text',
+      'shape',
+      'solid',
+      'stage',
+      'camera',
+      'light',
+      'behaviour',
+    },
   ),
   MotoliiPropSpec(
     'fx',
@@ -922,14 +933,15 @@ final _propSpecList = <MotoliiPropSpec>[
   MotoliiPropSpec(
     'copies',
     isWord: false,
-    kinds: _sheetSolidKinds,
+    kinds: _visibleKinds,
     low: 1,
-    high: 1000,
+    high: 100000,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'stagger',
     isWord: false,
-    kinds: {..._sheetSolidKinds, 'behaviour'},
+    kinds: {..._visibleKinds, 'behaviour'},
     low: -1e6,
     high: 1e6,
     keyframeable: true,
@@ -937,7 +949,7 @@ final _propSpecList = <MotoliiPropSpec>[
   MotoliiPropSpec(
     'stagger_from',
     isWord: true,
-    kinds: _sheetSolidKinds,
+    kinds: _visibleKinds,
     enumWords: {'start', 'centre', 'end', 'edges'},
   ),
   MotoliiPropSpec('copy_fill', isWord: true, kinds: _sheetKinds),
@@ -2061,12 +2073,10 @@ OpsValidationResult validateAndNormalizeOps(
           normalized.add('behaviour default file -> "oscillator"');
         } else if (!nextFile.contains('/') &&
             !nextFile.contains('.') &&
-            !motoliiValidBehaviours.contains(nextFile)) {
-          final hint = _closestMatch(nextFile, motoliiValidBehaviours);
+            !motoliiValidBehaviours.contains(nextFile) &&
+            !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(nextFile)) {
           errors.add(
-            '$path: unknown behaviour "$nextFile".'
-            '${hint != null ? ' Did you mean "$hint"?' : ''} '
-            'Valid behaviours: ${(motoliiValidBehaviours.toList()..sort()).join(", ")}.',
+            '$path: invalid behaviour "$nextFile" (use a shelves/behaviours/<name>.js stem or "relate").',
           );
           return o;
         }

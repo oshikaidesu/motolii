@@ -66,12 +66,13 @@ void video_shown(Doc& d, int layer, DocShownLayer& t, double now,
   // deferred-work queue, the call is queued to run later instead of running
   // now.
   if (t.video) {
+    const double own = doc_own_time(d, layer, now, since);
     if (s.later)
-      s.later->push_back([&s, video = t.video, since = (float)since] {
-        video_at(s, video, since);
+      s.later->push_back([&s, video = t.video, own = (float)own] {
+        video_at(s, video, own);
       });
     else
-      video_at(s, t.video, (float)since);
+      video_at(s, t.video, (float)own);
   }
 }
 

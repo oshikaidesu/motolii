@@ -18,6 +18,7 @@
 #include "community/after_effects_plugin/ae_plugin.h"
 #include "community/aviutl/aviutl.h"
 #include "community/isf/isf.h"
+#include "community/vision/vision_fx.h"
 #include "community/quickjs/script.h"
 #include "community/sites/site_adapter.h"
 #include "document/document.h"
@@ -284,6 +285,25 @@ std::string doc_folder_names(const char* folder, const char* extension) {
           fresh.label = meta.label;
           fresh.about = meta.about;
           fresh.tags = meta.tags;
+        }
+      } else if (vision_fx_is(path)) {
+        fresh.ok = true;
+        fresh.name = vision_fx_title(path);
+        const bool isOnnx = f.extension() == ".onnx";
+        fresh.label = isOnnx ? "AI" : "Mask";
+        if (isOnnx) {
+          fresh.about = "ONNX neural network effect";
+        } else {
+          std::ifstream in(path);
+          for (std::string line; std::getline(in, line);) {
+            if (const size_t at = line.find("--label:");
+                at != std::string::npos)
+              fresh.label = line.substr(at + 8);
+            if (const size_t at = line.find("--about:");
+                at != std::string::npos && fresh.about.empty())
+              fresh.about = line.substr(at + 8);
+          }
+          if (fresh.about.empty()) fresh.about = "Apple Vision recognition mask";
         }
       } else {
         const std::string read = isf_file(path);

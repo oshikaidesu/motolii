@@ -197,12 +197,8 @@ std::string doc_fx_duplicate(Doc& d, int layer, const std::string& title) {
   // The file, and the ID its values are kept under (doc_fx_values_id).
   const std::string word = fx_entry_path(*at), own = doc_fx_values_id(d, *at);
   const std::filesystem::path source(fx_source(word));
-  if (source.extension() != ".fs" && source.extension() != ".wgsl" &&
-      !doc_expression(d, word))
-    return d.error =
-               "only an ISF or a .wgsl effect or an expression is put on again "
-               "so far",
-           "";
+  if (source.extension().empty() && !doc_expression(d, word))
+    return d.error = "this effect cannot be duplicated", "";
   std::string made;
   const auto there = [&] {
     return std::any_of(list.begin(), list.end(), [&](const std::string& w) {

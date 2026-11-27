@@ -27,9 +27,10 @@ const char* motolii_create_scripts(Motolii* m) {
 // After Effects plugins, one per line.
 const char* motolii_effects(Motolii* m) {
   return by_look(m, [=] {
-    // The file types are .wgsl, .fs, .mjs, .js, .json and .am. A .json file
-    // holds Filament's own settings, see viewer_settings.h.
-    std::string out = doc_folder_names("effects", ".wgsl .fs .mjs .js .json .am");
+    // Dynamic effect discovery: shaders, Filament viewer JSON, AI/Vision
+    // models (.vision/.onnx), splat scripts, and AbsentMotion presets.
+    std::string out = doc_folder_names(
+        "effects", ".wgsl .fs .mjs .js .json .am .vision .onnx");
     for (const std::string& more : {doc_aviutl_names(), doc_ae_plugin_names()})
       if (!more.empty()) out += (out.empty() ? "" : "\n") + more;
     return (said_word() = out).c_str();
