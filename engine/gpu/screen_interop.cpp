@@ -139,6 +139,7 @@ struct Screen {
   ProgramHandle program;
   DescriptorSetLayoutHandle layout;
   int textureCount = 1;
+  unsigned depthMask = 0;
   // Parameters of all passes in one buffer, each pass at its own offset. A pass
   // may be written several times in one frame, and a single shared slot would
   // show only the last write. This follows Filament's per-renderable uniforms,
@@ -240,12 +241,13 @@ static bool takes(Engine* engine, const char* fragment, std::string* why) {
 // Dawn rejects it. Parameter size is rounded up to a multiple of 16 bytes.
 Screen* screen(Engine* engine, const char* name, const char* fragment,
                uint32_t parameterBytes, std::string* why, int textureCount,
-               unsigned layered, bool mesh) {
+               unsigned layered, bool mesh, unsigned depthMask) {
   if (!takes(engine, fragment, why)) return nullptr;
   DriverApi& d = driver(engine);
   auto* s = new Screen;
   s->parameterBytes = (parameterBytes + 15u) & ~15u;
   s->textureCount = textureCount < 1 ? 1 : textureCount;
+  s->depthMask = depthMask;
   s->mesh = mesh;
   backend::Program p;
   p.shaderLanguage(ShaderLanguage::WGSL);
@@ -265,9 +267,12 @@ Screen* screen(Engine* engine, const char* name, const char* fragment,
       utils::FixedCapacityVector<DescriptorSetLayoutDescriptor>::with_capacity(
           n);
   for (int i = 0; i < s->textureCount; ++i) {
-    const DescriptorType kind = (layered >> i) & 1u
-                                    ? DescriptorType::SAMPLER_2D_ARRAY_FLOAT
-                                    : DescriptorType::SAMPLER_2D_FLOAT;
+    const DescriptorType kind =
+        (depthMask >> i) & 1u
+            ? DescriptorType::SAMPLER_2D_DEPTH
+        : (layered >> i) & 1u
+            ? DescriptorType::SAMPLER_2D_ARRAY_FLOAT
+            : DescriptorType::SAMPLER_2D_FLOAT;
     bindings.push_back(
         {utils::CString("picture"), kind, descriptor_binding_t(i)});
     layout.descriptors.push_back(
@@ -415,6 +420,12 @@ void draw(Engine* engine, Screen* s, Texture* const* from, RenderTarget* to,
                                 : sampler == 3
                                     ? SamplerWrapMode::MIRRORED_REPEAT
                                     : SamplerWrapMode::CLAMP_TO_EDGE;
+  SamplerParams depthSampler{};
+  depthSampler.filterMag = SamplerMagFilter::NEAREST;
+  depthSampler.filterMin = SamplerMinFilter::NEAREST;
+  depthSampler.wrapS = depthSampler.wrapT = SamplerWrapMode::CLAMP_TO_EDGE;
+  depthSampler.compareMode = SamplerCompareMode::COMPARE_TO_TEXTURE;
+  depthSampler.compareFunc = SamplerCompareFunc::LE;
   const BufferObjectHandle paramBuf =
       s->parameterBytes ? parametersOf(engine, s, pass) : BufferObjectHandle{};
   const uint64_t gen = gTextureGen.load(std::memory_order_relaxed);
@@ -443,8 +454,9 @@ void draw(Engine* engine, Screen* s, Texture* const* from, RenderTarget* to,
       if (s->setCache.size() >= 512) clearSetCache(engine, s);
       set = d.createDescriptorSet(s->layout, utils::ImmutableCString{"screen"});
       for (int i = 0; i < s->textureCount; ++i)
-        d.updateDescriptorSetTexture(set, descriptor_binding_t(i),
-                                     downcast(from[i])->getHwHandle(), linear);
+        d.updateDescriptorSetTexture(
+            set, descriptor_binding_t(i), downcast(from[i])->getHwHandle(),
+            ((s->depthMask >> i) & 1u) ? depthSampler : linear);
       if (s->parameterBytes)
         d.updateDescriptorSetBuffer(set, descriptor_binding_t(s->textureCount),
                                     paramBuf, 0u, s->parameterBytes);
@@ -454,8 +466,9 @@ void draw(Engine* engine, Screen* s, Texture* const* from, RenderTarget* to,
   } else {
     set = d.createDescriptorSet(s->layout, utils::ImmutableCString{"screen"});
     for (int i = 0; i < s->textureCount; ++i)
-      d.updateDescriptorSetTexture(set, descriptor_binding_t(i),
-                                   downcast(from[i])->getHwHandle(), linear);
+      d.updateDescriptorSetTexture(
+          set, descriptor_binding_t(i), downcast(from[i])->getHwHandle(),
+          ((s->depthMask >> i) & 1u) ? depthSampler : linear);
     if (s->parameterBytes)
       d.updateDescriptorSetBuffer(set, descriptor_binding_t(s->textureCount),
                                   paramBuf, 0u, s->parameterBytes);

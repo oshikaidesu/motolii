@@ -85,8 +85,9 @@ DocScript* doc_script_of(Doc& d, const std::string& file, bool runs) {
   // PlayCanvas splat effect whose parameters are its attributes, see
   // engine/community/playcanvas/splatfx.h.
   const bool screen = ext == ".wgsl" || ext == ".fs" || ext == ".mjs" ||
-                      three_is(file) || solid_is(file) || aviutl_is(file) ||
-                      ae_plugin_is(file) || vision_fx_is(file);
+                      ext == ".mat" || three_is(file) || solid_is(file) ||
+                      aviutl_is(file) || ae_plugin_is(file) ||
+                      vision_fx_is(file);
   // AbsentMotion's own motion. Its parameters are in the head of the file, and
   // AbsentMotion's C++ code moves the layer, see
   // engine/community/absent_motion/absent_motion.h.
@@ -116,6 +117,7 @@ DocScript* doc_script_of(Doc& d, const std::string& file, bool runs) {
         : lottie            ? lottie_parameters(file)
         : ae_plugin_is(file) ? ae_plugin_parameters(file)
         : vision_fx_is(file) ? vision_fx_parameters(file)
+        : ext == ".mat"      ? script_parameters(fx_source(file))
                              : script_parameters(screen ? isf_file(file)
                                                         : fx_source(file));
     // Apply the values the effect comes with, where its own declarations show

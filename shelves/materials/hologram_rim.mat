@@ -1,0 +1,34 @@
+// Hologram Rim: custom hot-reloaded 3D Filament material with Fresnel rim & scanlines
+// --track@rim:Rim Power,0.5,8,2.2,0.05
+// --track@speed:Scan Speed,0,12,4.0,0.1
+// --track@scanFreq:Scan Density,4,80,28.0,1
+// --track@glow:Glow,0,6,2.2,0.05
+material {
+    name : hologram_rim,
+    shadingModel : unlit,
+    blending : transparent,
+    doubleSided : true,
+    requires : [ tangents ],
+    parameters : [
+        { type : float4, name : color },
+        { type : float, name : time },
+        { type : float, name : rim },
+        { type : float, name : speed },
+        { type : float, name : scanFreq },
+        { type : float, name : glow }
+    ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        float3 n = normalize(getWorldGeometricNormalVector());
+        float3 v = normalize(getWorldViewVector());
+        float fresnel = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), max(0.2, materialParams.rim));
+        float y = getWorldPosition().y;
+        float scan = 0.65 + 0.35 * sin(y * materialParams.scanFreq - materialParams.time * materialParams.speed);
+        float alpha = clamp(0.18 + fresnel * 0.85 * scan, 0.0, 1.0);
+        float3 rgb = materialParams.color.rgb * (0.45 + fresnel * max(0.5, materialParams.glow)) * scan;
+        material.baseColor = float4(rgb * alpha, alpha);
+    }
+}

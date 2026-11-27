@@ -56,7 +56,8 @@ struct Screen;
 // a render primitive; see details/Engine.cpp.
 Screen* screen(filament::Engine*, const char* name, const char* fragment,
                uint32_t parameterBytes, std::string* why = nullptr,
-               int textureCount = 1, unsigned layered = 0, bool mesh = false);
+               int textureCount = 1, unsigned layered = 0, bool mesh = false,
+               unsigned depthMask = 0);
 // Stores the parameters used by `pass` of the next draws. At most
 // `parameterBytes` are used.
 void parameters(filament::Engine*, Screen*, const void* data, uint32_t bytes,

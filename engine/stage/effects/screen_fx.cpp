@@ -310,6 +310,7 @@ void sync_from_shared(Stage& s, ScreenFx& fx, SharedScreen& sh) {
   fx.targets = sh.proto.targets;
   fx.passes = sh.proto.passes;
   fx.layered = sh.proto.layered;
+  fx.depthMask = sh.proto.depthMask;
   fx.historyFrames = sh.proto.historyFrames;
   fx.historyShare = sh.proto.historyShare;
   fx.others = sh.proto.others;
@@ -380,8 +381,9 @@ void screen_effects(Stage& s, ScreenStack& st, const std::string& files,
                    .width((uint32_t)s.w)
                    .height((uint32_t)s.h)
                    .levels(1)
-                   .usage(Texture::Usage::DEPTH_ATTACHMENT)
-                   .format(Texture::InternalFormat::DEPTH24)
+                   .usage(Texture::Usage::DEPTH_ATTACHMENT |
+                          Texture::Usage::SAMPLEABLE)
+                   .format(Texture::InternalFormat::DEPTH32F)
                    .build(*s.engine);
     st.target = RenderTarget::Builder()
                     .texture(RenderTarget::AttachmentPoint::COLOR, st.shot)
@@ -401,6 +403,37 @@ void screen_effects(Stage& s, ScreenStack& st, const std::string& files,
   s.over = [&s, &st, numbers, textures] {
     screen_frame_begin(s);
     for (ScreenFx* fx : st.fx) screen_fresh(s, *fx);
+    // Populate st.depth via a lightweight non-post-processed pass whenever any
+    // stage effect declares `// --depth` (post-processed s.view uses an
+    // internal depth buffer that is not copied to st.target).
+    const bool needsDepth =
+        std::any_of(st.fx.begin(), st.fx.end(),
+                    [](const ScreenFx* fx) { return fx && fx->depthMask != 0; });
+    if (needsDepth && st.depth) {
+      if (!st.depthView) {
+        st.depthColor = Texture::Builder()
+                            .width((uint32_t)s.w)
+                            .height((uint32_t)s.h)
+                            .levels(1)
+                            .usage(Texture::Usage::COLOR_ATTACHMENT)
+                            .format(Texture::InternalFormat::RGBA8)
+                            .build(*s.engine);
+        st.depthTarget =
+            RenderTarget::Builder()
+                .texture(RenderTarget::AttachmentPoint::COLOR, st.depthColor)
+                .texture(RenderTarget::AttachmentPoint::DEPTH, st.depth)
+                .build(*s.engine);
+        st.depthView = s.engine->createView();
+        st.depthView->setScene(s.scene);
+        st.depthView->setPostProcessingEnabled(false);
+        st.depthView->setShadowingEnabled(false);
+        st.depthView->setVisibleLayers(0xFF, 0xFF);
+        st.depthView->setRenderTarget(st.depthTarget);
+      }
+      st.depthView->setCamera(&s.view->getCamera());
+      st.depthView->setViewport(s.view->getViewport());
+      s.renderer->render(st.depthView);
+    }
     // Fuse contiguous pointwise effects in the stage post-FX chain into single
     // GPU passes when >= 2 pointwise nodes sit adjacent.
     std::vector<std::pair<size_t, size_t>> runs;
@@ -441,9 +474,13 @@ void screen_effects(Stage& s, ScreenStack& st, const std::string& files,
             lastOfAll ? nullptr : st.between[(r + (k - fromIdx)) % 2];
         ScreenFx& one = *st.fx[k];
         one.othersNow.clear();
-        for (const std::string& nm : one.others)
-          one.othersNow.push_back(textures ? textures(one.numbers_key(), nm)
-                                           : nullptr);
+        for (const std::string& nm : one.others) {
+          if (nm == "depth")
+            one.othersNow.push_back(st.depth);
+          else
+            one.othersNow.push_back(textures ? textures(one.numbers_key(), nm)
+                                             : nullptr);
+        }
         screen_draw(s, st, one, cur, stepTo, numbers);
         cur = stepTex;
       }
@@ -492,6 +529,10 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
     if (st.shot)
       s.engine->destroy(st.shot), st.shot = nullptr, destroyedTex = true;
   }
+  if (st.depthView) s.engine->destroy(st.depthView), st.depthView = nullptr;
+  if (st.depthTarget)
+    s.engine->destroy(st.depthTarget), st.depthTarget = nullptr;
+  if (st.depthColor) s.engine->destroy(st.depthColor), st.depthColor = nullptr;
   if (st.depth) s.engine->destroy(st.depth), st.depth = nullptr;
   if (st.clear)
     s.engine->destroy(st.clear), st.clear = nullptr, destroyedTex = true;

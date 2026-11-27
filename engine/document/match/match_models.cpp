@@ -1,5 +1,6 @@
 #include "document/match/match_models.h"
 
+#include <filament/Engine.h>
 #include <filament/Material.h>
 #include <filament/MaterialInstance.h>
 #include <filament/TextureSampler.h>
@@ -16,6 +17,8 @@
 #include <system_error>
 #include <vector>
 
+#include "community/isf/isf.h"
+#include "community/playcanvas/splatfx.h"
 #include "community/three/solid_three.h"
 #include "document/card_table.h"
 #include "document/document.h"
@@ -288,7 +291,40 @@ void match_model(LayerBuild& build) {
   const bool glass = wear.glass, coloured = wear.coloured, own = wear.own;
   const Surface& surface = wear.surface;
   const std::string& shading = wear.shading;
-  const char* model = wear.model;
+  std::string customMatKey;
+  for (const std::string& w : doc_fx_list(build.d, build.layer)) {
+    const std::string src = fx_source(w);
+    if (std::filesystem::path(src).extension() == ".mat") {
+      std::error_code ec;
+      const auto st = std::filesystem::last_write_time(src, ec);
+      const long long stamp = ec ? 0ll : (long long)st.time_since_epoch().count();
+      const std::string key = "mat:" + src + "@" + std::to_string(stamp);
+      if (!s.materials.count(key)) {
+        std::string matWhy;
+        const std::vector<uint8_t> pkg =
+            custom_material_compile(src, s.engine->getJobSystem(), matWhy);
+        if (!pkg.empty()) {
+          if (Material* mat = Material::Builder()
+                                  .package(pkg.data(), pkg.size())
+                                  .build(*s.engine)) {
+            mat->compile(Material::CompilerPriorityQueue::HIGH);
+            s.materials[key] = mat;
+          }
+        } else if (!matWhy.empty()) {
+          std::fprintf(stderr, "custom .mat %s: %s\n", src.c_str(),
+                       matWhy.c_str());
+        }
+      }
+      if (s.materials.count(key) && s.materials[key]) {
+        customMatKey = key;
+        made.customMatFile = w;
+        made.customMatStamp = stamp;
+      }
+    }
+  }
+  ModelSurface effectiveWear = wear;
+  if (!customMatKey.empty()) effectiveWear.model = customMatKey.c_str();
+  const char* model = effectiveWear.model;
   const bool has_points_fx = [&] {
     for (const std::string& w : doc_fx_list(build.d, build.layer))
       if (points_is(w)) return true;
@@ -297,16 +333,16 @@ void match_model(LayerBuild& build) {
   if (coloured && rgb < 0 && ramp.empty())
     why = "a solid's fill is six digits, as ff3366, or glass";
   else if (!shape.empty())
-    built_in_model(build, wear);
+    built_in_model(build, effectiveWear);
   else if (std::filesystem::path(file).extension() == ".ply")
     point_cloud(build);
   else if (glass || own || has_points_fx)
-    file_model_with_material(build, wear);
-  // Keep the file's own look unless a fill colour, a shading or a material
+    file_model_with_material(build, effectiveWear);
+  // Keep the file's own look unless a fill colour, a shading or a custom .mat
   // is given.
   else if ((made.solid = solid(s, file.c_str(), mat4f{}, 1.f,
                                (int)build.number("copies", 1))) &&
-           (rgb >= 0 || !shading.empty()))
+           (rgb >= 0 || !shading.empty() || !customMatKey.empty()))
     solid_fill(s, made.solid,
                coloured ? colour : float3{0xd9, 0xd2, 0xc3} / 255.f, surface,
                model);

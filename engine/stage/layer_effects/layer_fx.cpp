@@ -10,6 +10,7 @@
 #include "community/three/solid_three.h"
 #include "community/vision/vision_fx.h"
 #include "gpu/gpu_interop.h"
+#include "stage/canvas/canvas_edge.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/render/render_draw.h"
 #include "stage/render/render_layers.h"
@@ -95,10 +96,10 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
     if (std::filesystem::path(path).extension() == ".mjs") continue;
     // .am is AbsentMotion's own motion that moves the layer; see
     // absent_motion.h. .json is Filament's settings for the stage; see
-    // viewer_settings.h. Neither is an effect here.
+    // viewer_settings.h. .mat is a custom 3D Filament material on solids.
     if (const std::string ext =
             std::filesystem::path(path).extension().generic_string();
-        ext == ".am" || ext == ".json")
+        ext == ".am" || ext == ".json" || ext == ".mat")
       continue;
     // A solid's shape. The layer's image is laid on the solid, not run through
     // an effect; see thing_fx_solid.
@@ -485,8 +486,13 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       case PlanStep::Gpu: {
         ScreenFx& one = *st.fx[step.fxIdx];
         one.othersNow.clear();
-        for (const std::string& nm : one.others)
-          one.othersNow.push_back(textures ? textures(one.file, nm) : nullptr);
+        for (const std::string& nm : one.others) {
+          if (nm == "sdf")
+            one.othersNow.push_back(edge_compute(s, cur, w, h, 64));
+          else
+            one.othersNow.push_back(textures ? textures(one.file, nm)
+                                             : nullptr);
+        }
         screen_draw(s, st, one, cur, destRt, numbers, w, h);
         break;
       }

@@ -73,7 +73,8 @@ void compile_shared(Stage& s, SharedScreen& sh) {
   }
   interop::Screen* built =
       interop::screen(s.engine, sh.file.c_str(), code.c_str(), next.bytes,
-                      &next.trouble, next.textureCount, next.layered);
+                      &next.trouble, next.textureCount, next.layered, false,
+                      next.depthMask);
   if (!built) {
     std::fprintf(stderr, "the effect %s is not taken: %s\n", sh.file.c_str(),
                  next.trouble.c_str());

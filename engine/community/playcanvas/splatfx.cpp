@@ -349,4 +349,49 @@ std::vector<uint8_t> splat_effect_look(const std::string& mat,
   return bytes;
 }
 
+std::vector<uint8_t> custom_material_compile(const std::string& matFile,
+                                             utils::JobSystem& jobs,
+                                             std::string& why) {
+  const std::string text = read_text(matFile);
+  if (text.empty()) {
+    why = "custom material not found or empty: " + matFile;
+    return {};
+  }
+  const uint64_t hash = fnv1a64(text);
+  const std::filesystem::path dir = cache_folder("materials");
+  char name[40];
+  std::snprintf(name, sizeof name, "%016llx.filamat", (unsigned long long)hash);
+  const std::filesystem::path cached = dir / name;
+  if (std::error_code wrong; std::filesystem::exists(cached, wrong))
+    return read_bytes(cached);
+  static std::mutex one;
+  std::lock_guard<std::mutex> hold(one);
+  static bool ready = (filamat::MaterialBuilder::init(), true);
+  (void)ready;
+  SplatConfig config;
+  matp::MaterialParser parser;
+  filamat::MaterialBuilder builder;
+  ssize_t size = (ssize_t)text.size();
+  std::unique_ptr<const char[]> buffer(new char[text.size()]);
+  std::memcpy(const_cast<char*>(buffer.get()), text.data(), text.size());
+  if (const utils::Status s = parser.parse(builder, config, size, buffer);
+      !s.isOk()) {
+    why = "custom .mat parse error: " + std::string(s.getMessage());
+    return {};
+  }
+  const filamat::Package package = builder.build(jobs);
+  if (!package.isValid()) {
+    why = "custom .mat build failed: " + matFile;
+    return {};
+  }
+  std::vector<uint8_t> bytes(
+      (const uint8_t*)package.getData(),
+      (const uint8_t*)package.getData() + package.getSize());
+  std::error_code e;
+  std::filesystem::create_directories(dir, e);
+  std::ofstream(cached, std::ios::binary)
+      .write((const char*)bytes.data(), (std::streamsize)bytes.size());
+  return bytes;
+}
+
 }  // namespace motolii

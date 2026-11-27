@@ -20,6 +20,7 @@
 #include "document/scripts/scripts.h"
 #include "media/video_layer.h"
 #include "shelf/shelf_folders.h"
+#include "stage/canvas/canvas_edge.h"
 #include "stage/canvas/canvas_extrude.h"
 #include "stage/effects/viewer_settings.h"
 #include "stage/render/render_draw.h"
@@ -634,6 +635,14 @@ void doc_layers_fx(Doc& d) {
           }
         }
         e.culled = cull;
+        // Compile the 3 Jump-Flood SDF shaders ahead of beginFrame whenever an
+        // effect in the stack declares `// --sdf`.
+        const bool needsSdf = std::any_of(
+            e.st.fx.begin(), e.st.fx.end(), [](const ScreenFx* fx) {
+              return fx && std::find(fx->others.begin(), fx->others.end(),
+                                     "sdf") != fx->others.end();
+            });
+        if (needsSdf && !cull) edge_prepare(s);
       }
       if (e.culled) {
         // Hide the layer's result sheet so culled layers draw nothing even
@@ -867,11 +876,18 @@ void doc_layers_fx(Doc& d) {
       }
     });
     d.effects.beforeOf.push_back(layer);
-    // Resolves `// --picture@<name>` inputs to another layer's rendered texture.
+    // Resolves `// --picture@<name>` inputs (and `// --sdf` layer SDF) to GPU
+    // textures.
     const ScreenTextures textures = [&d, layer = layer](
                                         const std::string& file,
                                         const std::string& name) -> Texture* {
       std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+      if (name == "sdf") {
+        const auto shIt = d.on_stage.shown.find(layer);
+        if (shIt != d.on_stage.shown.end() && shIt->second.drawn)
+          return shIt->second.drawn->edge[2];
+        return nullptr;
+      }
       const int ref = (int)std::lround(doc_number(
           d, layer,
           doc_screen_parameter(fx_entry_path(file), name, fx_entry_id(file))

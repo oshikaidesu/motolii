@@ -35,6 +35,7 @@ struct CompiledPoints {
   std::filesystem::file_time_type stamp;
   interop::Program* program = nullptr;
   bool writesNormals = false;
+  bool stateful = false;
 };
 
 // Compiles and caches each points compute shader per (engine, file, mtime).
@@ -47,12 +48,14 @@ const CompiledPoints& points_program(Stage& s, const std::string& file) {
   if (!entry.program || entry.stamp != stamp) {
     entry.stamp = stamp;
     const std::string text = points_text(file);
+    entry.stateful = text.find("--stateful") != std::string::npos ||
+                     text.find("@binding(14)") != std::string::npos;
     using interop::Kind;
-    const Kind slots[7] = {Kind::UNIFORM, Kind::STORAGE, Kind::STORAGE,
+    const Kind slots[8] = {Kind::UNIFORM, Kind::STORAGE, Kind::STORAGE,
                            Kind::STORAGE, Kind::STORAGE, Kind::STORAGE,
-                           Kind::STORAGE};
-    entry.program =
-        interop::program(s.engine, "points", text.c_str(), slots, 7);
+                           Kind::STORAGE, Kind::STORAGE};
+    entry.program = interop::program(s.engine, "points", text.c_str(), slots,
+                                     entry.stateful ? 8 : 7);
     entry.writesNormals = text.find("@binding(10)") != std::string::npos;
   }
   return entry;
@@ -87,11 +90,14 @@ struct PointsFx {
   interop::Buffer *posA = nullptr, *posB = nullptr;
   interop::Buffer *nrmA = nullptr, *nrmB = nullptr;
   interop::Buffer* tangents = nullptr;
+  interop::Buffer* stateBuf = nullptr;
   interop::Set *framesA = nullptr, *framesB = nullptr;
   filament::VertexBuffer* vb = nullptr;
   filament::VertexBuffer* seen = nullptr;
   std::vector<PointsSlot> slots;
   bool deformed = false;
+  bool stateInit = false;
+  double lastTime = -1.0;
 };
 
 bool points_is(const std::string& file) {
@@ -186,6 +192,8 @@ void mesh_points_deform(Stage& s, Mesh* m,
     p.nrmA = interop::buffer(s.engine, Kind::STORAGE, three);
     p.nrmB = interop::buffer(s.engine, Kind::STORAGE, three);
     p.tangents = interop::buffer(s.engine, Kind::STORAGE, three / 3 * 4);
+    p.stateBuf = interop::buffer(s.engine, Kind::STORAGE,
+                                 m->vbRoom * 4 * (uint32_t)sizeof(float));
     if (interop::Program* fp = frames_program(s)) {
       interop::Buffer* const twoA[2] = {p.nrmA, meshFrames};
       interop::Buffer* const twoB[2] = {p.nrmB, meshFrames};
@@ -194,8 +202,27 @@ void mesh_points_deform(Stage& s, Mesh* m,
     }
     p.slots.clear();
     p.vb = m->vb;
+    p.stateInit = false;
+    p.lastTime = -1.0;
   }
   if (p.slots.size() < active.size()) p.slots.resize(active.size());
+
+  const bool anyStateful = std::any_of(
+      active.begin(), active.end(),
+      [](const ActiveStep& a) { return a.compiled->stateful; });
+  const bool resetState =
+      !p.stateInit || p.lastTime < 0.0 || s.now <= 0.001 || s.now < p.lastTime - 0.001;
+  const float dt =
+      (p.lastTime >= 0.0 && s.now > p.lastTime)
+          ? (float)std::clamp(s.now - p.lastTime, 1.0 / 240.0, 0.1)
+          : (float)(1.0 / std::max(1.0, s.frames > 0.0 ? s.frames : 60.0));
+  p.lastTime = s.now;
+  if (anyStateful && resetState) {
+    std::vector<float> zeros((size_t)n * 4, 0.f);
+    interop::write(s.engine, p.stateBuf, zeros.data(),
+                   n * 4 * (uint32_t)sizeof(float));
+    p.stateInit = true;
+  }
 
   // Upload undeformed source positions, normals, and tangent frames once.
   std::vector<float> tangents(n * 4);
@@ -220,7 +247,12 @@ void mesh_points_deform(Stage& s, Mesh* m,
     const PointsStep& st = *active[k].step;
     PointsSlot& slot = p.slots[k];
 
-    std::vector<float> knobs{(float)s.now};
+    std::vector<float> knobs;
+    if (cp.stateful) {
+      knobs = {(float)s.now, dt, (float)n, resetState ? 1.f : 0.f};
+    } else {
+      knobs = {(float)s.now};
+    }
     knobs.insert(knobs.end(), st.knobs.begin(), st.knobs.end());
     knobs.resize((knobs.size() + 3) / 4 * 4);
     const uint32_t knobBytes = (uint32_t)(knobs.size() * sizeof(float));
@@ -237,8 +269,9 @@ void mesh_points_deform(Stage& s, Mesh* m,
     if (!slot.set || slot.program != cp.program || slot.inPos != curPos ||
         slot.outPos != outPos || slot.inNrm != curNrm ||
         slot.outNrm != outNrm) {
-      interop::Buffer* const all[7] = {slot.knobs, curPos, meshUvs,   outPos,
-                                       curNrm,     outNrm, p.tangents};
+      interop::Buffer* const all[8] = {slot.knobs, curPos,   meshUvs,
+                                       outPos,     curNrm,   outNrm,
+                                       p.tangents, p.stateBuf};
       slot.set = interop::set(s.engine, cp.program, all);
       slot.program = cp.program;
       slot.inPos = curPos;

@@ -144,6 +144,19 @@ void evaluate_lit_surface(Doc& d, int layer, DocShownLayer& t, double now) {
       set_if("swim", "swim", 0.5);
       set_if("dark", "dark", 4.0);
       set_if("vivid", "vivid", 1.3);
+      if (!t.customMatFile.empty()) {
+        if (mat->hasParameter("time")) look->setParameter("time", (float)now);
+        if (DocScript* sc = doc_script_of(d, t.customMatFile, false)) {
+          for (size_t i = 0; i < sc->parameters.size() && i < sc->names.size();
+               ++i) {
+            const ScriptParameter& p = sc->parameters[i];
+            if (!mat->hasParameter(p.name.c_str())) continue;
+            const float val = (float)doc_number(d, layer, sc->names[i].c_str(),
+                                                now, p.usual);
+            look->setParameter(p.name.c_str(), val);
+          }
+        }
+      }
     };
     doc_material_instances(s, t, apply);
   }

@@ -59,6 +59,11 @@ struct ScreenFx {
     PassIndex,
     HistoryHead,
     HistoryCount,
+    CameraNear,
+    CameraFar,
+    CameraFov,
+    CameraPos,
+    CameraForward,
   };
   // A uniform struct member. whole = i32 or u32, stored as integer.
   struct Field {
@@ -139,8 +144,9 @@ struct ScreenFx {
   // -1 = output.
   std::vector<int> passes;
   // `// --history@frames:share`. texture_2d_array; newest at `head`.
-  // Bitmask of textures that are the history array.
+  // Bitmask of textures that are the history array or depth textures.
   unsigned layered = 0;
+  unsigned depthMask = 0;
   int historyFrames = 0, head = -1;
   // Share of stage size for kept frames.
   double historyShare = 1;
@@ -208,6 +214,9 @@ struct ScreenStack {
   std::map<std::string, ScreenFx*> built;
   filament::Texture* shot = nullptr;
   filament::Texture* depth = nullptr;
+  filament::Texture* depthColor = nullptr;
+  filament::RenderTarget* depthTarget = nullptr;
+  filament::View* depthView = nullptr;
   // A transition's end image when none is chosen: transparent.
   filament::Texture* clear = nullptr;
   filament::RenderTarget* target = nullptr;

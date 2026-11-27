@@ -122,10 +122,12 @@ bool screen_read(ScreenFx& fx, std::string& code) {
   // The declarations sorted below by the binding number written in the source,
   // since Tint may emit them in any order.
   std::vector<std::smatch> said;
-  // Counts texture_2d and texture_2d_array alike.
+  // Counts texture_2d, texture_depth_2d, and texture_2d_array alike.
   for (std::sregex_iterator m(code.begin(), code.end(), bound), end; m != end;
        ++m)
-    said.push_back(*m), reads += (*m)[3].str().rfind("texture_2d", 0) == 0;
+    said.push_back(*m),
+        reads += ((*m)[3].str().rfind("texture_2d", 0) == 0 ||
+                  (*m)[3].str() == "texture_depth_2d");
   const auto number = [](const std::smatch& m) {
     const std::string all = m[0];
     return std::atoi(all.c_str() + all.find("@binding(") + 9);
@@ -143,9 +145,11 @@ bool screen_read(ScreenFx& fx, std::string& code) {
     int& binding = given[i];
     if (type.rfind("texture_2d_array", 0) == 0)
       fx.layered |= 1u << textureCount, binding = 2 * textureCount++;
+    else if (type == "texture_depth_2d")
+      fx.depthMask |= 1u << textureCount, binding = 2 * textureCount++;
     else if (type.rfind("texture_2d", 0) == 0)
       binding = 2 * textureCount++;
-    else if (type == "sampler")
+    else if (type == "sampler" || type == "sampler_comparison")
       binding = 2 * samplers++ + 1;
     else if (said[i][1].matched)
       binding = 2 * reads, ++uniforms, parametersType = type;
@@ -274,12 +278,23 @@ bool screen_read(ScreenFx& fx, std::string& code) {
   for (std::string line;
        std::getline(head, line) && line.rfind("//", 0) == 0;) {
     const size_t h = line.find("--image@"), colon = line.find(':', h);
-    if (h == std::string::npos || colon == std::string::npos) continue;
-    fx.others.push_back(line.substr(h + 8, colon - h - 8)),
-        fx.sounds.push_back({});
-    fx.images.push_back(
-        (std::filesystem::path(file).parent_path() / line.substr(colon + 1))
-            .generic_string());
+    if (h != std::string::npos && colon != std::string::npos) {
+      fx.others.push_back(line.substr(h + 8, colon - h - 8)),
+          fx.sounds.push_back({});
+      fx.images.push_back(
+          (std::filesystem::path(file).parent_path() / line.substr(colon + 1))
+              .generic_string());
+      continue;
+    }
+    if (line.find("--depth") != std::string::npos) {
+      fx.others.push_back("depth");
+      fx.sounds.push_back({});
+      fx.images.push_back("");
+    } else if (line.find("--sdf") != std::string::npos) {
+      fx.others.push_back("sdf");
+      fx.sounds.push_back({});
+      fx.images.push_back("");
+    }
   }
   if ((!fx.targets.empty() || !fx.others.empty()) &&
       (int)fx.targets.size() + 1 + (int)__builtin_popcount(fx.layered) +
@@ -383,6 +398,16 @@ bool screen_read(ScreenFx& fx, std::string& code) {
       f.kind = K::HistoryHead;
     else if (f.name == "history_count")
       f.kind = K::HistoryCount;
+    else if (f.name == "cameraNear")
+      f.kind = K::CameraNear;
+    else if (f.name == "cameraFar")
+      f.kind = K::CameraFar;
+    else if (f.name == "cameraFov")
+      f.kind = K::CameraFov;
+    else if (f.name == "cameraPos")
+      f.kind = K::CameraPos;
+    else if (f.name == "cameraForward")
+      f.kind = K::CameraForward;
     else {
       f.kind = K::Param;
       f.hasDynamicKey = false;

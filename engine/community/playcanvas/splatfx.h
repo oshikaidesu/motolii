@@ -75,6 +75,12 @@ std::vector<uint8_t> splat_effect_look(const std::string& mat,
                                        utils::JobSystem& jobs,
                                        std::string& why);
 
+// Compiles a user-authored Filament .mat file at runtime via matp + filamat
+// and caches the resulting .filamat package by content hash.
+std::vector<uint8_t> custom_material_compile(const std::string& matFile,
+                                             utils::JobSystem& jobs,
+                                             std::string& why);
+
 }  // namespace motolii
 
 #endif  // MOTOLII_COMMUNITY_PLAYCANVAS_SPLATFX_H_

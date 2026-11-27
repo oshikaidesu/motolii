@@ -26,6 +26,12 @@ void edge_off(Stage& s, Canvas2D* d);
 // Flooded as far as `reach` points, the steps halving from the power of two at
 // or past it, once in the next frame.
 void edge_ask(Stage& s, Canvas2D* d, int reach);
+// Compiles the 3 Jump-Flood SDF shaders on `s` ahead of beginFrame.
+void edge_prepare(Stage& s);
+// Computes a live GPU Jump-Flood SDF from any RGBA texture `src` (w x h) and
+// returns the RGBA16F distance texture (r = signed distance in pixels).
+filament::Texture* edge_compute(Stage& s, filament::Texture* src, uint32_t w,
+                                uint32_t h, int reach = 64);
 
 }  // namespace motolii
 
