@@ -47,10 +47,10 @@ void pasteKeyframes(WorkspaceController ws) {
   final t = ws.selected;
   if (!projectOpen(ws) || t == null || copiedKeyframes.isEmpty) return;
   final closed = pasteKeyframeCopies(ws, t, copiedKeyframes);
-  final pasted = [
-    for (final f in {for (final k in copiedKeyframes) ws.frame + k.$2})
-      (layer: t, frame: f),
-  ];
+  final pasted = {
+    for (final k in copiedKeyframes)
+      (layer: t, frame: ws.frame + k.$2, property: k.$1),
+  }.toList();
   ws.after(closed, (_, _) {
     ws
       ..reread()

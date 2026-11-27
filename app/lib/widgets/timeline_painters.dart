@@ -60,6 +60,7 @@ enum TimelineGlyphs implements GlyphKind {
   play,
   pause,
   toStart,
+  toEnd,
   stepBack,
   stepFwd,
   loop,
@@ -149,6 +150,9 @@ enum TimelineGlyphs implements GlyphKind {
       case TimelineGlyphs.toStart:
         c.drawRect(const Rect.fromLTRB(-5, -4.6, -3.8, 4.6), fill);
         c.drawPath(tri(5, -4.6, -2.2, 0, 5, 4.6), fill);
+      case TimelineGlyphs.toEnd:
+        c.drawRect(const Rect.fromLTRB(3.8, -4.6, 5, 4.6), fill);
+        c.drawPath(tri(-5, -4.6, 2.2, 0, -5, 4.6), fill);
       case TimelineGlyphs.stepBack:
         c.drawPath(tri(3, -4.2, -3, 0, 3, 4.2), fill);
       case TimelineGlyphs.stepFwd:

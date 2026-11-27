@@ -81,6 +81,25 @@ void main() {
     },
   );
 
+  test('video-editor defaults: Space pauses in place, arrows step frames, Alt+arrows nudge, I/O/Alt+X set work area', () {
+    String? cmdFor(String key) =>
+        defaultKeys.where((p) => p.$1 == key).map((p) => p.$2).firstOrNull;
+    expect(cmdFor('space'), 'play.continue');
+    expect(cmdFor('shift+space'), 'play.fromStart');
+    expect(cmdFor('left'), 'frame.previous');
+    expect(cmdFor('right'), 'frame.next');
+    expect(cmdFor('shift+left'), 'frame.back10');
+    expect(cmdFor('shift+right'), 'frame.forward10');
+    expect(cmdFor('alt+left'), 'nudge.left');
+    expect(cmdFor('alt+right'), 'nudge.right');
+    expect(cmdFor('i'), 'edit.workStart');
+    expect(cmdFor('o'), 'edit.workEnd');
+    expect(cmdFor('alt+x'), 'edit.workReset');
+    // Every default keybinding string is unique (no accidental collisions).
+    final keys = [for (final (k, _) in defaultKeys) k];
+    expect(keys.toSet().length, keys.length);
+  });
+
   test('keyOf gives the first key bound to a command, or null', () {
     final back = activatorOf('backspace')!;
     final keys = Keymap([

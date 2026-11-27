@@ -438,7 +438,7 @@ List<String> _describeSituation(
   } else if (ws.keys.isNotEmpty) {
     final ks = [
       for (final k in ws.keys.take(8))
-        'layer ${k.layer} @ ${(k.frame / fps).toStringAsFixed(2)}s (frame ${k.frame})',
+        'layer ${k.layer}${k.property != null ? '.${k.property}' : ''} @ ${(k.frame / fps).toStringAsFixed(2)}s (frame ${k.frame})',
     ].join(', ');
     lines.add('- Selected keyframe(s): $ks.');
   }

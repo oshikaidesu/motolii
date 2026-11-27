@@ -102,9 +102,9 @@ void main() {
         final drag = TimelineSpanDrag();
         drag.beginKeySlide(
           keys: const [
-            (layer: 1, frame: 10),
-            (layer: 1, frame: 30),
-            (layer: 2, frame: 50),
+            (layer: 1, frame: 10, property: null),
+            (layer: 1, frame: 30, property: null),
+            (layer: 2, frame: 50, property: null),
           ],
           grabFrame: 10,
         );
@@ -113,6 +113,17 @@ void main() {
         expect(drag.previewKeyFrame(1, 10), 20);
         expect(drag.previewKeyFrame(1, 30), 40);
         expect(drag.previewKeyFrame(2, 50), 60);
+        expect(drag.moved, isTrue);
+
+        // Dragging back to the starting frame yields moved == false (no empty undo step).
+        expect(drag.updateKeySlide(10, stagger: false), isTrue);
+        expect(drag.moved, isFalse);
+
+        // Dragging left past 0 clamps as a group (-10), preserving relative spacing (0, 20, 40).
+        expect(drag.updateKeySlide(-20, stagger: false), isTrue);
+        expect(drag.previewKeyFrame(1, 10), 0);
+        expect(drag.previewKeyFrame(1, 30), 20);
+        expect(drag.previewKeyFrame(2, 50), 40);
 
         // Toggle stagger on: 0%, 50%, 100% of delta (+10).
         expect(drag.updateKeySlide(20, stagger: true), isTrue);
@@ -122,31 +133,72 @@ void main() {
       },
     );
 
-    test('stretches proportionally across repeated updates with zero cumulative drift', () {
-      final drag = TimelineSpanDrag();
-      drag.beginKeyStretch(
-        keys: const [
-          (layer: 1, frame: 10),
-          (layer: 1, frame: 20),
-          (layer: 1, frame: 30),
-        ],
-        anchorFrame: 10,
-        fromFrame: 10,
-        toFrame: 30,
-      );
+    test(
+      'scopes property-lane keyframe previews so sibling lanes stay fixed',
+      () {
+        final drag = TimelineSpanDrag();
+        drag.beginKeySlide(
+          keys: const [
+            (layer: 1, frame: 30, property: 'opacity'),
+            (layer: 1, frame: 60, property: 'x'),
+          ],
+          grabFrame: 30,
+        );
 
-      // Stretch span 20 -> 40 (2x): 10, 20, 30 -> 10, 30, 50.
-      expect(drag.updateKeyStretch(50), isTrue);
-      expect(drag.previewKeyFrame(1, 10), 10);
-      expect(drag.previewKeyFrame(1, 20), 30);
-      expect(drag.previewKeyFrame(1, 30), 50);
-      expect(drag.liveStretchHandles, (10, 50));
+        expect(drag.updateKeySlide(45, stagger: false), isTrue);
+        expect(drag.previewKeyFrame(1, 30, property: 'opacity'), 45);
+        expect(drag.previewKeyFrame(1, 30, property: 'x'), 30);
+        expect(drag.previewKeyFrame(1, 60, property: 'x'), 75);
+        expect(drag.previewKeyFrame(1, 60, property: 'opacity'), 60);
+      },
+    );
 
-      // Stretch back to 30 (1x): returns to exact original frames.
-      expect(drag.updateKeyStretch(30), isTrue);
-      expect(drag.previewKeyFrame(1, 10), 10);
-      expect(drag.previewKeyFrame(1, 20), 20);
-      expect(drag.previewKeyFrame(1, 30), 30);
-    });
+    test(
+      'stretches proportionally, reverses past anchor, and snaps to targets',
+      () {
+        final drag = TimelineSpanDrag();
+        drag.beginKeyStretch(
+          keys: const [
+            (layer: 1, frame: 10, property: null),
+            (layer: 1, frame: 20, property: null),
+            (layer: 1, frame: 30, property: null),
+          ],
+          anchorFrame: 10,
+          fromFrame: 10,
+          toFrame: 30,
+        );
+
+        // Stretch span 20 -> 40 (2x): 10, 20, 30 -> 10, 30, 50.
+        expect(drag.updateKeyStretch(50), isTrue);
+        expect(drag.previewKeyFrame(1, 10), 10);
+        expect(drag.previewKeyFrame(1, 20), 30);
+        expect(drag.previewKeyFrame(1, 30), 50);
+        expect(drag.liveStretchHandles, (10, 50));
+
+        // Stretch back to 30 (1x): returns to exact original frames and moved becomes false.
+        expect(drag.updateKeyStretch(30), isTrue);
+        expect(drag.previewKeyFrame(1, 10), 10);
+        expect(drag.previewKeyFrame(1, 20), 20);
+        expect(drag.previewKeyFrame(1, 30), 30);
+        expect(drag.moved, isFalse);
+
+        // Dragging past anchor (10) to frame 0 reverses keyframes smoothly (30 -> 0, 20 -> 5, 10 -> 10).
+        expect(drag.updateKeyStretch(0), isTrue);
+        expect(drag.previewKeyFrame(1, 10), 10);
+        expect(drag.previewKeyFrame(1, 20), 5);
+        expect(drag.previewKeyFrame(1, 30), 0);
+        expect(drag.liveStretchHandles, (0, 10));
+
+        // Stretch handle snaps to nearby target (e.g. playhead at 50 when dragging to 49).
+        const snap = FrameSnap(
+          targets: [SnapTarget(50, SnapKind.playhead)],
+          beats: null,
+          pixelsPerFrame: 2.0,
+        );
+        expect(drag.updateKeyStretch(49, snap: snap.snap), isTrue);
+        expect(drag.previewKeyFrame(1, 30), 50);
+        expect(drag.snappedAt, const SnapTarget(50, SnapKind.playhead));
+      },
+    );
   });
 }

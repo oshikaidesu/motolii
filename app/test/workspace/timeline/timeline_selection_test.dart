@@ -216,11 +216,11 @@ void main() {
       'Shift-click spans keyframes across bar order and Cmd+Shift adds ranges',
       () {
         final ws = _makeWs();
-        const k1 = (layer: 1, frame: 10);
-        const k2 = (layer: 1, frame: 30);
-        const k3 = (layer: 1, frame: 60);
-        const k4 = (layer: 4, frame: 15);
-        const k5 = (layer: 4, frame: 45);
+        const k1 = (layer: 1, frame: 10, property: null);
+        const k2 = (layer: 1, frame: 30, property: null);
+        const k3 = (layer: 1, frame: 60, property: null);
+        const k4 = (layer: 4, frame: 15, property: null);
+        const k5 = (layer: 4, frame: 45, property: null);
 
         selectTimelineKeyframe(ws, k1, add: false, span: false);
         expect(ws.keys, {k1});
@@ -243,13 +243,46 @@ void main() {
       final ws = _makeWs();
       selectTimelineLaneKeys(ws, 1, 'x', add: false, span: false);
       expect(ws.keys, {
-        (layer: 1, frame: 10),
-        (layer: 1, frame: 30),
-        (layer: 1, frame: 60),
+        (layer: 1, frame: 10, property: 'x'),
+        (layer: 1, frame: 30, property: 'x'),
+        (layer: 1, frame: 60, property: 'x'),
       });
 
       selectTimelineLaneKeys(ws, 1, 'x', add: true, span: false);
       expect(ws.keys, isEmpty);
+    });
+
+    test('syncWithLayers keeps property-scoped keys only while that property still has a key at that frame', () {
+      final ws = _makeWs();
+      const opKey = (layer: 1, frame: 10, property: 'opacity');
+      const xKey = (layer: 1, frame: 30, property: 'x');
+      ws.pickKeys(const [opKey, xKey]);
+
+      // Remove opacity's key at 10 while keeping x's key at 10 and 30.
+      ws.layers[0] = _layer(
+        1,
+        keys: const [10, 30, 60],
+        lanes: const [
+          Lane(
+            name: 'x',
+            label: 'X',
+            card: null,
+            at: [10 / 30, 30 / 30, 60 / 30],
+            values: [0, 50, 100],
+            curves: [],
+          ),
+          Lane(
+            name: 'opacity',
+            label: 'Opacity',
+            card: null,
+            at: [60 / 30],
+            values: [1],
+            curves: [],
+          ),
+        ],
+      );
+      ws.selection.syncWithLayers();
+      expect(ws.keys, {xKey});
     });
 
     test('selectTimelineStretch supports Shift-range within a lane and across open lanes/layers', () {
@@ -337,9 +370,9 @@ void main() {
   group('marquee box selection', () {
     test('supports plain replace, Shift add, Cmd toggle, and empty clear for keys and layers', () {
       final ws = _makeWs();
-      const k1 = (layer: 1, frame: 10);
-      const k2 = (layer: 1, frame: 30);
-      const k3 = (layer: 1, frame: 60);
+      const k1 = (layer: 1, frame: 10, property: null);
+      const k2 = (layer: 1, frame: 30, property: null);
+      const k3 = (layer: 1, frame: 60, property: null);
 
       applyTimelineBoxSelection(
         ws,

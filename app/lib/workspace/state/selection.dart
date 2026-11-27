@@ -245,9 +245,18 @@ class Selection {
       _selected = many.isNotEmpty ? many.last : layers.firstOrNull?.id;
     }
     // A selected keyframe stays selected while it exists; a selected stretch moves to that property's next keyframe.
-    _keys.removeWhere(
-      (k) => !layers.any((l) => l.id == k.layer && l.keys.contains(k.frame)),
-    );
+    _keys.removeWhere((k) {
+      final l = layers.where((x) => x.id == k.layer).firstOrNull;
+      if (l == null) return true;
+      if (k.property case final prop?) {
+        final lane = l.lanes.where((a) => a.name == prop).firstOrNull;
+        if (lane == null) return true;
+        return !lane.at.any(
+          (s) => (s * _composition.frameRate).round() == k.frame,
+        );
+      }
+      return !l.keys.contains(k.frame);
+    });
     if (keyLead != null && !_keys.contains(keyLead)) {
       keyLead = _keys.lastOrNull;
     }

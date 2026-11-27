@@ -39,13 +39,13 @@ WorkspaceController _nested() => _ws()
     _layer(5, LayerKind.text, parent: 4),
   ]);
 
-const SelectedKeyframe _a = (layer: 3, frame: 10),
-    _b = (layer: 4, frame: 20),
-    _c = (layer: 3, frame: 30);
+const SelectedKeyframe _a = (layer: 3, frame: 10, property: null),
+    _b = (layer: 4, frame: 20, property: null),
+    _c = (layer: 3, frame: 30, property: null);
 
 void main() {
   if (skipUnlessEveryTest()) return;
-  test('a new state has nothing selected, the playhead at frame 112 and a document of 240 frames at 30 a second', () {
+  test('a new state has nothing selected, the playhead at frame 0 and a document of 240 frames at 30 a second', () {
     final ws = _ws();
     expect((WorkspaceController.fps, WorkspaceController.duration), (30, 240));
     expect(
@@ -54,7 +54,7 @@ void main() {
     );
     expect(
       (ws.frame, ws.playing, ws.animating, ws.rev, ws.reads),
-      (112, false, false, 0, 0),
+      (0, false, false, 0, 0),
     );
     expect(ws.many, isEmpty);
     expect(ws.keys, isEmpty);
@@ -255,7 +255,9 @@ void main() {
 
     test('timecode writes a frame as minutes, seconds and frames', () {
       final ws = _ws();
-      expect(ws.timecode(), '00:03:22'); // The playhead: frame 112.
+      expect(ws.timecode(), '00:00:00');
+      ws.frame = 112;
+      expect(ws.timecode(), '00:03:22');
       expect(ws.timecode(0), '00:00:00');
       expect(ws.timecode(1830), '01:01:00');
       expect(ws.timecode(109829), '61:00:29');

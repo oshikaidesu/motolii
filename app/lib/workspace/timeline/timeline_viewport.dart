@@ -131,6 +131,14 @@ class TimelineViewport extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Sets both relative zoom [z] and scroll position [scroll] in one step (for animated zoom-to-selection / zoom-back).
+  void setZoomAndScroll(double z, double scroll) {
+    final nz = z.clamp(TimelineMetrics.minZoom, TimelineMetrics.maxZoom);
+    _pixelsPerFrame = fit * nz;
+    _scroll = clampScroll(scroll);
+    notifyListeners();
+  }
+
   /// Explicitly fits the whole [span] into the track width and returns scroll to frame 0.
   void fitToSpan() {
     _pixelsPerFrame = null;

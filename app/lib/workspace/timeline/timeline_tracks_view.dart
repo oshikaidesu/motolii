@@ -34,14 +34,14 @@ mixin TimelineTracksView<T extends StatefulWidget>
   TimelineMediaCache get media;
 
   /// The wheel, a two-finger slide and a pinch on the tracks.
-  void scrollBy(Offset d);
+  void scrollBy(Offset d, {Offset? at});
   void fingersStart();
-  void fingers(Offset by, Offset _);
+  void fingers(Offset by, Offset at);
   void fingersEnd(Offset velocity);
   void pinch(double by, Offset at);
 
-  /// Scrolls the tracks to where the overview strip was pressed at [p], when the strip is [w] wide.
-  void overviewTo(Offset p, double w);
+  /// Scrolls the tracks to frame [scroll] from the overview strip.
+  void overviewScrollTo(double scroll);
 
   /// Zooms the lanes from the overview strip's edge-drag, anchored at [anchor].
   void overviewZoom(double zoom, int anchor);
@@ -113,7 +113,7 @@ mixin TimelineTracksView<T extends StatefulWidget>
                       child: child,
                     ),
                     child: TwoFingerGestures(
-                      onWheel: scrollBy,
+                      onWheelAt: (d, at) => scrollBy(d, at: at),
                       onPanStart: fingersStart,
                       onPan: fingers,
                       onPanEnd: fingersEnd,
@@ -161,8 +161,9 @@ mixin TimelineTracksView<T extends StatefulWidget>
                     from: viewport.scroll,
                     to: viewport.scroll + viewport.visible,
                     total: viewport.overviewSpan,
+                    span: viewport.span.toDouble(),
                     frame: ws.moment.value,
-                    onPan: (p) => overviewTo(p, box.maxWidth),
+                    onScrollTo: overviewScrollTo,
                     onZoom: overviewZoom,
                   ),
                 ),

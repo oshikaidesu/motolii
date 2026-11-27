@@ -176,8 +176,9 @@ class Lane {
 /// The stretch between two keyframes: its frames, its easing, and the easing curve (0 to 1) sampled at 17 points.
 typedef Stretch = ({int from, int to, String way, List<double> shape});
 
-/// A keyframe the user selected: its layer and frame.
-typedef SelectedKeyframe = ({int layer, int frame});
+/// A keyframe the user selected: its layer, frame, and optional property name
+/// (null when selected from a collapsed layer bar, meaning all keyed properties at that frame).
+typedef SelectedKeyframe = ({int layer, int frame, String? property});
 
 /// A stretch of one property selected by its line in the timeline, from the keyframe at [at] seconds to the next keyframe of that property.
 typedef StretchPicked = ({int layer, String name, double at, int from, int to});

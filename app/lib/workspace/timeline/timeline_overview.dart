@@ -18,13 +18,14 @@ class TimelineOverview extends StatefulWidget {
     required this.from,
     required this.to,
     required this.total,
+    required this.span,
     required this.frame,
-    required this.onPan,
+    required this.onScrollTo,
     required this.onZoom,
   });
-  final double from, to, total;
+  final double from, to, total, span;
   final int frame;
-  final ValueChanged<Offset> onPan;
+  final ValueChanged<double> onScrollTo;
   final void Function(double zoom, int anchor) onZoom;
   @override
   State<TimelineOverview> createState() => _OverviewState();
@@ -34,9 +35,14 @@ class _OverviewState extends State<TimelineOverview> {
   bool _h = false;
   _Grab? _grab;
   _Grab? _hoverGrab;
+  // Offset in frames from the thumb's left edge where the user grabbed it.
+  double _grabOffsetFrames = 0;
 
   double _x(double f, double w) =>
       4 + f / math.max(1.0, widget.total) * (w - 8);
+
+  double _frameAt(double dx, double w) =>
+      (dx - 4) / math.max(1.0, w - 8) * math.max(1.0, widget.total);
 
   _Grab _hitTest(Offset p, double w) {
     final a = _x(widget.from, w), b = _x(widget.to, w);
@@ -70,26 +76,42 @@ class _OverviewState extends State<TimelineOverview> {
     final w = (context.findRenderObject() as RenderBox).size.width;
     final grab = _hitTest(d.localPosition, w);
     setState(() => _grab = grab);
-    if (grab == _Grab.body) widget.onPan(d.localPosition);
+    if (grab == _Grab.body) {
+      final f = _frameAt(d.localPosition.dx, w);
+      final a = _x(widget.from, w), b = _x(widget.to, w);
+      if (d.localPosition.dx >= a && d.localPosition.dx <= b) {
+        // Grab inside the thumb: drag smoothly without jumping.
+        _grabOffsetFrames = f - widget.from;
+      } else {
+        // Click outside the thumb: center the viewport on the clicked frame.
+        _grabOffsetFrames = (widget.to - widget.from) / 2;
+        widget.onScrollTo(f - _grabOffsetFrames);
+      }
+    }
   }
 
   void _update(DragUpdateDetails d) {
     if (_grab == null) return;
     final w = (context.findRenderObject() as RenderBox).size.width;
     final dur = math.max(1.0, widget.total);
-    final strip = w - 8;
-    if (_grab == _Grab.body) return widget.onPan(d.localPosition);
+    final baseSpan = math.max(1.0, widget.span);
+    final strip = math.max(1.0, w - 8);
+    if (_grab == _Grab.body) {
+      final f = _frameAt(d.localPosition.dx, w);
+      widget.onScrollTo(f - _grabOffsetFrames);
+      return;
+    }
 
     final df = d.delta.dx / strip * dur;
-    final span = widget.to - widget.from;
+    final visibleSpan = widget.to - widget.from;
     if (_grab == _Grab.start) {
-      final newSpan = math.max(6, span - df);
+      final newSpan = math.max(6.0, visibleSpan - df);
       final anchor = widget.to.round().clamp(0, dur.round());
-      widget.onZoom(dur / newSpan, anchor);
+      widget.onZoom(baseSpan / newSpan, anchor);
     } else {
-      final newSpan = math.max(6, span + df);
+      final newSpan = math.max(6.0, visibleSpan + df);
       final anchor = widget.from.round().clamp(0, dur.round());
-      widget.onZoom(dur / newSpan, anchor);
+      widget.onZoom(baseSpan / newSpan, anchor);
     }
   }
 

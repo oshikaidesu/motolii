@@ -292,11 +292,14 @@ class TimelineRows extends ChangeNotifier {
       keys: keys,
       picked: {
         for (final k in ws.keys)
-          if (k.layer == l.id) k.frame,
+          if (k.layer == l.id && (k.property == null || k.property == name))
+            k.frame,
       },
       tone: l.tone,
-      dim: flags.isHidden(l.id) || (flags.anySolo && !flags.isSolo(l.id)),
-      locked: flags.isLocked(l.id),
+      dim:
+          flags.isEffectivelyHidden(l.id) ||
+          (flags.anySolo && !flags.isSolo(l.id)),
+      locked: flags.isEffectivelyLocked(l.id),
       lane: [
         for (final (i, v) in lane.values.indexed)
           (keys[i], hi > lo ? (v - lo) / (hi - lo) : .5),

@@ -73,8 +73,6 @@ class TrackDrag extends ChangeNotifier {
   List<SlideEntry> _slideCache = const [];
   List<SelectedKeyframe> _slideKeys = const [];
   List<StretchPicked> _slideStretches = const [];
-  // Non-null when dragging a keyframe on a single property lane so sibling lanes stay still.
-  String? _slideProperty;
 
   /// Separate notifier for hover cursor changes (never repaints the tracks canvas).
   final cursorNotifier = ValueNotifier<MouseCursor>(MouseCursor.defer);
@@ -95,25 +93,24 @@ class TrackDrag extends ChangeNotifier {
       _span.previewBar(id, inF, outF);
 
   /// Live preview frame for a keyframe at `(layerId, origFrame)` during bar/keyframe drags.
-  /// When [property] is given (a single property lane) and the active slide targets another lane,
-  /// returns [origFrame] so sibling lanes do not falsely preview a move they will not commit.
-  int previewKeyFrame(int? layerId, int origFrame, {String? property}) {
-    if (_slideProperty != null &&
-        property != null &&
-        property != _slideProperty) {
-      return origFrame;
-    }
-    return _span.previewKeyFrame(layerId, origFrame);
-  }
+  /// When [property] is given (a single property lane), only moves if that lane's key (or a bar summary key) is sliding.
+  int previewKeyFrame(int? layerId, int origFrame, {String? property}) =>
+      _span.previewKeyFrame(layerId, origFrame, property: property);
 
   /// Stretch handles when ≥2 keyframes are selected, tracking live stretch endpoints.
   (int, int)? get stretchHandles {
     if (_span.liveStretchHandles case final live?) return live;
     final ws = workspace;
     if (ws == null || ws.keys.length < 2) return null;
-    int lo = WorkspaceController.duration, hi = 0;
+    final first = ws.keys.first;
+    var lo = _span.previewKeyFrame(
+      first.layer,
+      first.frame,
+      property: first.property,
+    );
+    var hi = lo;
     for (final k in ws.keys) {
-      final f = _span.previewKeyFrame(k.layer, k.frame);
+      final f = _span.previewKeyFrame(k.layer, k.frame, property: k.property);
       if (f < lo) lo = f;
       if (f > hi) hi = f;
     }
@@ -146,7 +143,7 @@ class TrackDrag extends ChangeNotifier {
 
   /// Whether any track drag (bar, keyframe slide/stretch, fade, or selection box) is active.
   bool get isDragging =>
-      (!_committing && _span.active) || selectionBox != null || _fade != null;
+      (!_committing && (_span.active || _fade != null)) || selectionBox != null;
 
   /// Furthest right frame of the active drag (used so edge auto-scroll never hits a wall while extending right).
   int? get liveMaxFrame => _span.liveMaxFrame;
@@ -177,7 +174,6 @@ class TrackDrag extends ChangeNotifier {
     _clearPendingTaps();
     if (_committing) {
       _committing = false;
-      _slideProperty = null;
       _slideStretches = const [];
       _span.clear();
     }
@@ -228,7 +224,7 @@ class TrackDrag extends ChangeNotifier {
         ];
         for (final k in frames) {
           if (v.x(k) >= r.left && v.x(k) <= r.right) {
-            final sk = (layer: l.id, frame: k);
+            final sk = (layer: l.id, frame: k, property: prop);
             if (seenKeys.add(sk)) keys.add(sk);
           }
         }
@@ -243,7 +239,7 @@ class TrackDrag extends ChangeNotifier {
       }
       for (final k in l.keys) {
         if (v.x(k) >= r.left && v.x(k) <= r.right) {
-          final sk = (layer: l.id, frame: k);
+          final sk = (layer: l.id, frame: k, property: null);
           if (seenKeys.add(sk)) keys.add(sk);
         }
       }
@@ -301,7 +297,8 @@ class TrackDrag extends ChangeNotifier {
     final ws = workspace!;
     final frameAt = _viewport.view.frameAt(p.dx);
     if (_span.kind == SpanDragKind.keyStretch) {
-      if (_span.updateKeyStretch(frameAt)) {
+      final snapper = _snapTo(_targets);
+      if (_span.updateKeyStretch(frameAt, snap: snapper?.snap)) {
         _pushKeyOverlay(ws);
         notifyListeners();
       }
@@ -356,15 +353,14 @@ class TrackDrag extends ChangeNotifier {
   void _pushKeyOverlay(WorkspaceController ws) {
     if (!timeline_service.isConnected(ws) || _slideKeys.isEmpty) return;
     final fps = WorkspaceController.fps;
-    final prop = _slideProperty ?? '';
     final buf = StringBuffer();
     for (final k in _slideKeys) {
-      final to = _span.targetFrameFor(k.layer, k.frame);
+      final to = _span.targetFrameFor(k.layer, k.frame, k.property);
       if (buf.isNotEmpty) buf.write(' ');
       buf
         ..write(k.layer)
         ..write('|')
-        ..write(prop)
+        ..write(k.property ?? '')
         ..write('|')
         ..write((k.frame / fps).toStringAsFixed(6))
         ..write(':')
@@ -388,6 +384,8 @@ class TrackDrag extends ChangeNotifier {
     if (_fade case final fd?) {
       final ws = workspace!;
       if (keep && timeline_service.isConnected(ws)) {
+        _committing = true;
+        onDragStateChanged?.call();
         ws.after(
           timeline_service.applyAudioFade(
             ws,
@@ -399,6 +397,7 @@ class TrackDrag extends ChangeNotifier {
             peak: fd.peak,
           ),
           (_, _) {
+            _committing = false;
             _fade = null;
             ws.reread();
             notifyListeners();
@@ -406,6 +405,7 @@ class TrackDrag extends ChangeNotifier {
         );
       } else {
         _fade = null;
+        onDragStateChanged?.call();
         notifyListeners();
       }
       return;
@@ -420,16 +420,18 @@ class TrackDrag extends ChangeNotifier {
       final targetMap = commit
           ? {
               for (final e in cache)
-                (layer: e.layer, frame: e.frame): _span.targetFrameFor(
-                  e.layer,
-                  e.frame,
-                ),
+                (layer: e.layer, frame: e.frame, property: e.property): _span
+                    .targetFrameFor(e.layer, e.frame, e.property),
             }
           : const <SelectedKeyframe, int>{};
       final nextKeys = commit
           ? [
               for (final k in oldKeys)
-                (layer: k.layer, frame: _span.targetFrameFor(k.layer, k.frame)),
+                (
+                  layer: k.layer,
+                  frame: _span.targetFrameFor(k.layer, k.frame, k.property),
+                  property: k.property,
+                ),
             ]
           : const <SelectedKeyframe>[];
       final nextStretchStarts = commit
@@ -438,7 +440,7 @@ class TrackDrag extends ChangeNotifier {
                 (
                   layer: s.layer,
                   name: s.name,
-                  from: _span.targetFrameFor(s.layer, s.from),
+                  from: _span.targetFrameFor(s.layer, s.from, s.name),
                 ),
             ]
           : const <({int layer, String name, int from})>[];
@@ -454,8 +456,9 @@ class TrackDrag extends ChangeNotifier {
             final touched = commitCachedKeyMoves(
               m,
               cache,
-              (layer, frame) =>
-                  targetMap[(layer: layer, frame: frame)] ?? frame,
+              (layer, frame, property) =>
+                  targetMap[(layer: layer, frame: frame, property: property)] ??
+                  frame,
             );
             // Clear the in-memory keyframe overlay atomically in the same render-thread batch.
             timeline_service.clearKeyOverlayInBatch(m);
@@ -463,7 +466,6 @@ class TrackDrag extends ChangeNotifier {
           },
           (_) {
             _committing = false;
-            _slideProperty = null;
             _span.clear();
             ws.reread();
             if (nextStretchStarts.isNotEmpty) {
@@ -483,7 +485,6 @@ class TrackDrag extends ChangeNotifier {
         return;
       }
       timeline_service.dragKeyOverlay(ws, '');
-      _slideProperty = null;
       _span.clear();
       onDragStateChanged?.call();
       notifyListeners();
@@ -608,7 +609,11 @@ class TrackDrag extends ChangeNotifier {
       case StretchHandleHit():
         return;
       case LaneKeyHit(:final layer, :final property, :final frame):
-        final SelectedKeyframe key = (layer: layer.id, frame: frame);
+        final SelectedKeyframe key = (
+          layer: layer.id,
+          frame: frame,
+          property: property,
+        );
         if (!k.add && !k.span && ws.keys.length > 1 && ws.keys.contains(key)) {
           _pendingTap = (layer: null, key: key, stretch: null, clear: false);
           return;
@@ -658,7 +663,11 @@ class TrackDrag extends ChangeNotifier {
           _pendingTap = (layer: null, key: null, stretch: null, clear: true);
         }
       case BarKeyHit(:final layer, :final frame):
-        final SelectedKeyframe key = (layer: layer.id, frame: frame);
+        final SelectedKeyframe key = (
+          layer: layer.id,
+          frame: frame,
+          property: null,
+        );
         if (!k.add && !k.span && ws.keys.length > 1 && ws.keys.contains(key)) {
           _pendingTap = (layer: null, key: key, stretch: null, clear: false);
           return;
@@ -716,7 +725,6 @@ class TrackDrag extends ChangeNotifier {
     switch (hitAt(p)) {
       case StretchHandleHit(:final isLeft, :final lo, :final hi):
         final keys = ws.keys.toList();
-        _slideProperty = null;
         _slideKeys = keys;
         _slideStretches = const [];
         _slideCache = timeline_service.cacheSelectedSlide(ws, keys);
@@ -748,12 +756,11 @@ class TrackDrag extends ChangeNotifier {
         if (!laneStretches.any((s) => f >= s.from && f <= s.to)) return false;
         final boundary = <SelectedKeyframe>{
           for (final s in laneStretches) ...[
-            (layer: layer.id, frame: s.from),
-            (layer: layer.id, frame: s.to),
+            (layer: layer.id, frame: s.from, property: property),
+            (layer: layer.id, frame: s.to, property: property),
           ],
         }.toList();
         if (ws.playing) ws.playing = false;
-        _slideProperty = property;
         _slideKeys = boundary;
         _slideStretches = laneStretches;
         _slideCache = timeline_service.cacheSelectedSlide(
@@ -822,20 +829,15 @@ class TrackDrag extends ChangeNotifier {
     required int frame,
     String? property,
   }) {
-    final held = (layer: layerId, frame: frame);
+    final held = (layer: layerId, frame: frame, property: property);
     final all = ws.keys.contains(held) ? ws.keys.toList() : [held];
     if (!ws.keys.contains(held)) ws.pickKey(held);
     if (ws.playing) ws.playing = false;
-    _slideProperty = property;
     _slideKeys = all;
     _slideStretches = const [];
-    _slideCache = timeline_service.cacheSelectedSlide(
-      ws,
-      all,
-      property: property,
-    );
+    _slideCache = timeline_service.cacheSelectedSlide(ws, all);
     _span.beginKeySlide(keys: all, grabFrame: frame);
-    _targets = ws.snapTargets(skip: {layerId});
+    _targets = ws.snapTargets(skip: {for (final k in all) k.layer});
     return true;
   }
 

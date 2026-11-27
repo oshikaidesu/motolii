@@ -14,6 +14,8 @@ import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/list_select.dart';
 import 'package:motolii/widgets/number_field.dart';
 import 'package:motolii/workspace/commands/keymap.dart' show Keymap, keyLabel;
+import 'package:motolii/workspace/commands/panel_requests.dart'
+    show requestTimeline;
 import 'package:motolii/workspace/state/window_zoom.dart';
 import 'package:motolii/workspace/window/home_card.dart' show homeCaps;
 import 'package:motolii/workspace/window/home_sidebar.dart' show folderName;
@@ -220,6 +222,7 @@ List<Widget> settingsPageSections({
             value: (WindowFile.get('PlaybackLoop') ?? 'true') == 'true',
             onToggle: (v) {
               WindowFile.set('PlaybackLoop', '$v');
+              requestTimeline('loopSync');
               onChanged();
             },
           ),

@@ -227,6 +227,34 @@ extension EditCommands on WorkspaceState {
               );
         ws.after(setWorkArea(ws, from, to));
       },
+      'edit.workStart': () {
+        if (!projectOpen(ws)) return;
+        final total = stageSeconds(ws);
+        final minSpan = math.max(1 / WorkspaceController.fps, 0.1);
+        final at = ws.frame / WorkspaceController.fps;
+        final (_, wTo) = ws.work;
+        final start = at.clamp(0.0, math.max(0.0, total - minSpan)).toDouble();
+        final end = wTo > start + minSpan
+            ? wTo
+            : math.min(total, start + minSpan);
+        ws.after(setWorkArea(ws, start, end));
+      },
+      'edit.workEnd': () {
+        if (!projectOpen(ws)) return;
+        final total = stageSeconds(ws);
+        final minSpan = math.max(1 / WorkspaceController.fps, 0.1);
+        final at = ws.frame / WorkspaceController.fps;
+        final (wFrom, _) = ws.work;
+        final end = at.clamp(math.min(total, minSpan), total).toDouble();
+        final start = wFrom < end - minSpan
+            ? wFrom
+            : math.max(0.0, end - minSpan);
+        ws.after(setWorkArea(ws, start, end));
+      },
+      'edit.workReset': () {
+        if (!projectOpen(ws)) return;
+        ws.after(setWorkArea(ws, 0.0, stageSeconds(ws)));
+      },
     };
   }
 }

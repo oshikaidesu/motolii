@@ -40,7 +40,13 @@ EaseSpan? easeSpan(WorkspaceController ws) {
   final k = picked.first,
       layer = ws.layers.where((l) => l.id == k.layer).firstOrNull;
   if (layer == null) return null;
-  final keys = [...layer.keys]..sort();
+  final lane = k.property == null
+      ? null
+      : layer.lanes.where((a) => a.name == k.property).firstOrNull;
+  final keys = lane != null
+      ? ([for (final s in lane.at) (s * WorkspaceController.fps).round()]
+          ..sort())
+      : ([...layer.keys]..sort());
   final next = keys.where((f) => f > k.frame).firstOrNull,
       prev = keys.where((f) => f < k.frame).lastOrNull;
   return next != null

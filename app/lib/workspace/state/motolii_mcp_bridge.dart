@@ -567,7 +567,12 @@ class MotoliiMcpBridge {
           'selectedInOrder': ws.manyInOrder,
           'selectedKeys': [
             for (final k in ws.keys)
-              {'layer': k.layer, 'frame': k.frame, 'at': k.frame / fps},
+              {
+                'layer': k.layer,
+                'frame': k.frame,
+                'at': k.frame / fps,
+                if (k.property != null) 'property': k.property,
+              },
           ],
           'selectedStretches': [
             for (final s in ws.stretches)

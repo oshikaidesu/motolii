@@ -19,7 +19,7 @@ class Playhead {
 
   /// The playhead frame. It is a separate notifier, so only widgets that show the current time listen to it
   /// (`WorkspaceScope.frameOf`) and the rest of the window is not rebuilt as it moves.
-  final moment = ValueNotifier<int>(112);
+  final moment = ValueNotifier<int>(0);
 
   /// The playhead frame. Setting it keeps it inside the composition and, while stopped, moves the preview there.
   int get frame => moment.value;

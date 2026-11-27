@@ -144,7 +144,10 @@ void main() {
     expect(cursorForTrackHit(laneBlankHit), SystemMouseCursors.precise);
 
     // Multi-keyframe stretch handles take priority within selected rows.
-    ws.pickKeys(const [(layer: 1, frame: 30), (layer: 1, frame: 90)]);
+    ws.pickKeys(const [
+      (layer: 1, frame: 30, property: null),
+      (layer: 1, frame: 90, property: null),
+    ]);
     final stretchHit = hitTestTrack(
       ws: ws,
       viewport: viewport,

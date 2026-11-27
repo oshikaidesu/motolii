@@ -124,6 +124,9 @@ extension WorkspaceMenuItems on WorkspaceState {
           item('Unlink from Element', 'thing.unlinkElement'),
           item('Split', 'thing.split'),
           item('Extract Work Area', 'edit.extractWork'),
+          item('Set Work Area Start', 'edit.workStart'),
+          item('Set Work Area End', 'edit.workEnd'),
+          item('Reset Work Area', 'edit.workReset'),
           item('Set Work Area to Selected', 'edit.workToPicked'),
           item('Extract Sound', 'thing.extractSound'),
           item('Rename', 'thing.rename'),
@@ -189,8 +192,8 @@ extension WorkspaceMenuItems on WorkspaceState {
           ),
           PlatformMenuItemGroup(
             members: [
-              item('Play / Stop', 'play.fromStart'),
-              item('Continue Play', 'play.continue'),
+              item('Play / Pause', 'play.continue'),
+              item('Play / Return to Start', 'play.fromStart'),
               item('Loop', 'loop.toggle'),
             ],
           ),

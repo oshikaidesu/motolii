@@ -1,4 +1,6 @@
 // Timeline commands, ruler clicks/context menus, and renaming in place.
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/layer_colors.dart';
@@ -28,7 +30,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
   RulerMarks get ruler;
   TimelineRows get rows;
 
-  void setZoom(double z, {int? anchor});
+  void setZoom(double z, {int? anchor, double? scroll});
   void fitView();
 
   final rulerMenu = GlobalKey<ContextMenuState>();
@@ -68,6 +70,8 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     switch (timelineRequest.value.$1) {
       case 'loop':
         setState(() => timeline_service.toggleLooping(ws));
+      case 'loopSync':
+        setState(() => timeline_service.syncLoopPreference(ws));
       case 'in':
         setZoom(viewport.zoom * 1.5);
       case 'out':
@@ -85,13 +89,11 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
             b = frames.reduce((p, q) => p > q ? p : q),
             span = (b - a).clamp(6, viewport.span);
         _before ??= (viewport.zoom, viewport.scroll);
-        setZoom(viewport.span / (span * 1.2), anchor: a);
-        viewport.scrollTo(a - span * .1);
+        setZoom(viewport.span / (span * 1.2), scroll: a - span * .1);
       case 'back':
         if (_before case (final z, final s)?) {
           _before = null;
-          setZoom(z);
-          viewport.scrollTo(s);
+          setZoom(z, scroll: s);
         }
     }
   }
@@ -104,7 +106,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     ws.playing = true;
   }
 
-  /// On a marker: selects it. Elsewhere: moves the playhead and stops playback.
+  /// On a marker: selects it. On the work-area bar: no-op. Elsewhere: moves the playhead and stops playback.
   void rulerTap(Offset p) {
     final ws = workspace;
     if (ws == null) return;
@@ -114,7 +116,11 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
       f = (flag.$1 * WorkspaceController.fps).round();
     } else {
       selectedMarker.value = null;
-      if (p.dy <= TimelineMetrics.band + 2) return;
+      if (p.dy <= TimelineMetrics.band + 2) {
+        final v = viewport.view;
+        final a = v.x(ruler.workIn), b = v.x(ruler.workOut);
+        if (p.dx >= a - 6 && p.dx <= b + 6) return;
+      }
       f = viewport.view
           .frameAt(p.dx)
           .round()
@@ -125,13 +131,20 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
       ..frame = f;
   }
 
-  /// Double-click: on a marker renames it, elsewhere zooms to selection.
+  /// Double-click: on a marker renames it, on the work-area band resets the work area, elsewhere zooms to selection.
   void rulerDouble(Offset p) {
     if (ruler.flagAt(p) case final flag?) {
       selectedMarker.value = flag;
       return _rename();
     }
     final ws = workspace;
+    if (p.dy <= TimelineMetrics.band + 2) {
+      if (ws != null && timeline_service.isConnected(ws)) {
+        final total = WorkspaceController.duration / WorkspaceController.fps;
+        ws.after(timeline_service.setWorkArea(ws, 0.0, total));
+      }
+      return;
+    }
     if (ws != null && (ws.keys.isNotEmpty || ws.layer != null)) {
       return requestTimeline('selection');
     }
@@ -180,7 +193,31 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
         taken = ws.marks.any(
           (k) => (k.$1 - at).abs() < 0.5 / WorkspaceController.fps,
         );
+    final total = WorkspaceController.duration / WorkspaceController.fps;
+    final minSpan = math.max(1 / WorkspaceController.fps, 0.1);
+    final (wFrom, wTo) = ws.work;
+    final keys = context.findAncestorStateOfType<WorkspaceState>()?.keymap;
     rulerMenu.currentState?.show(p, [
+      ContextMenuItem('Set Work Area Start Here', () {
+        final start = at.clamp(0.0, math.max(0.0, total - minSpan)).toDouble();
+        final end = wTo > start + minSpan
+            ? wTo
+            : math.min(total, start + minSpan);
+        ws.after(timeline_service.setWorkArea(ws, start, end));
+      }, keys: keyLabel(keys?.keyOf('edit.workStart'))),
+      ContextMenuItem('Set Work Area End Here', () {
+        final end = at.clamp(math.min(total, minSpan), total).toDouble();
+        final start = wFrom < end - minSpan
+            ? wFrom
+            : math.max(0.0, end - minSpan);
+        ws.after(timeline_service.setWorkArea(ws, start, end));
+      }, keys: keyLabel(keys?.keyOf('edit.workEnd'))),
+      ContextMenuItem(
+        'Reset Work Area',
+        () => ws.after(timeline_service.setWorkArea(ws, 0.0, total)),
+        keys: keyLabel(keys?.keyOf('edit.workReset')),
+      ),
+      const ContextMenuItem.rule(),
       ContextMenuItem(
         'Add Marker',
         taken ? null : () => _addMark(at, named: false),
@@ -206,9 +243,12 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     final ws = workspace;
     if (ws == null) return;
     switch (hitTestTrack(ws: ws, viewport: viewport, rows: rows, p: p)) {
-      case LaneKeyHit(:final layer, :final frame) ||
-          BarKeyHit(:final layer, :final frame):
-        final key = (layer: layer.id, frame: frame);
+      case LaneKeyHit(:final layer, :final property, :final frame):
+        final key = (layer: layer.id, frame: frame, property: property);
+        if (!ws.keys.contains(key)) ws.pickKey(key);
+        trackMenu.currentState?.show(p, keyframeContextMenu(context, ws));
+      case BarKeyHit(:final layer, :final frame):
+        final key = (layer: layer.id, frame: frame, property: null);
         if (!ws.keys.contains(key)) ws.pickKey(key);
         trackMenu.currentState?.show(p, keyframeContextMenu(context, ws));
       case LaneStretchHit(
@@ -289,6 +329,12 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
       selectedMarker.value = (at, 'M$n');
       if (named) _rename();
     });
+  }
+
+  void startRenameLayer(int id) {
+    if (!mounted) return;
+    selectedMarker.value = null;
+    setState(() => _renaming = id);
   }
 
   void _rename() {

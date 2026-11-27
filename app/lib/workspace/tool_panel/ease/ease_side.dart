@@ -215,7 +215,11 @@ class EaseStep extends StatelessWidget {
             key: ValueKey(back ? 'ease-previous' : 'ease-next'),
             tip: back ? 'Previous Easing' : 'Next Easing',
             size: Shape.z(18),
-            onTap: () => ws.pickKey((layer: s!.layer.id, frame: to)),
+            onTap: () => ws.pickKey((
+              layer: s!.layer.id,
+              frame: to,
+              property: ws.keys.firstOrNull?.property,
+            )),
           );
   }
 }

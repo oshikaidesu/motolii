@@ -34,7 +34,10 @@ const defaultKeys = <(String, String)>[
     'cmd+shift+a',
     'edit.deselectAll',
   ), // Deselect All, as in After Effects and Premiere Pro.
-  ('cmd+alt+b', 'edit.workToPicked'), // After Effects: set the work area to the selected layers, else to the whole project.
+  ('cmd+alt+b', 'edit.workToPicked'),
+  ('i', 'edit.workStart'),
+  ('o', 'edit.workEnd'),
+  ('alt+x', 'edit.workReset'),
   ('cmd+d', 'thing.duplicate'), // Live 42.5.
   ('cmd+g', 'thing.group'), // Group, as in Figma and Keynote.
   ('cmd+shift+g', 'thing.ungroup'),
@@ -60,29 +63,30 @@ const defaultKeys = <(String, String)>[
   ('shift+a', 'mark.animate'),
   ('backspace', 'thing.remove'),
   ('delete', 'thing.remove'),
-  ('space', 'play.fromStart'), // Live 42.20.
-  ('shift+space', 'play.continue'), // Live 42.20.
-  ('left', 'nudge.left'), // Live 42.16: nudge selection.
-  ('right', 'nudge.right'),
-  ('shift+left', 'nudge.left10'),
-  ('shift+right', 'nudge.right10'),
-  ('up', 'layer.previous'), // Live: the arrow keys move between tracks.
+  ('space', 'play.continue'),
+  ('shift+space', 'play.fromStart'),
+  ('left', 'frame.previous'),
+  ('right', 'frame.next'),
+  ('shift+left', 'frame.back10'),
+  ('shift+right', 'frame.forward10'),
+  ('alt+left', 'nudge.left'),
+  ('alt+right', 'nudge.right'),
+  ('alt+shift+left', 'nudge.left10'),
+  ('alt+shift+right', 'nudge.right10'),
+  ('up', 'layer.previous'),
   ('down', 'layer.next'),
   ('shift+up', 'layer.extendPrevious'),
   ('shift+down', 'layer.extendNext'),
-  ('cmd+l', 'loop.toggle'), // Live 42.16.
-  ('=', 'zoom.in'), // Live 42.9: + and -, with + working without shift.
+  ('cmd+l', 'loop.toggle'),
+  ('=', 'zoom.in'),
   ('shift+=', 'zoom.in'),
   ('-', 'zoom.out'),
-  ('z', 'zoom.selection'), // Live 42.16.
+  ('z', 'zoom.selection'),
   ('x', 'zoom.back'),
   ('w', 'zoom.width'),
-  (
-    ',',
-    'frame.previous',
-  ), // Live has no frame step. These are the Rive and Jitter keys.
+  (',', 'frame.previous'),
   ('.', 'frame.next'),
-  ('j', 'frame.previousStop'), // After Effects' J and K: the previous and next visible item in the time ruler.
+  ('j', 'frame.previousStop'),
   ('k', 'frame.nextStop'),
   ('shift+,', 'frame.back10'),
   ('shift+.', 'frame.forward10'),

@@ -78,6 +78,8 @@ class _TimelinePaneState extends State<TimelinePane>
   VoidCallback? _onDropDone;
   double _zoomFrom = 1, _zoomTo = 1;
   int _zoomAnchor = 0;
+  double _scrollFrom = 0;
+  double? _scrollTo;
   @override
   WorkspaceController? workspace;
 
@@ -281,10 +283,12 @@ class _TimelinePaneState extends State<TimelinePane>
   void _rebuild() => setState(() {});
 
   @override
-  void setZoom(double z, {int? anchor}) {
+  void setZoom(double z, {int? anchor, double? scroll}) {
     _zoomFrom = viewport.zoom;
     _zoomTo = z.clamp(TimelineMetrics.minZoom, TimelineMetrics.maxZoom);
     _zoomAnchor = anchor ?? workspace!.frame;
+    _scrollFrom = viewport.scroll;
+    _scrollTo = scroll;
     _zoomAnim.forward(from: 0);
   }
 
@@ -353,10 +357,15 @@ class _TimelinePaneState extends State<TimelinePane>
   void _zoomStep() {
     final t = Curves.easeOut.transform(_zoomAnim.value);
     final logFrom = math.log(_zoomFrom), logTo = math.log(_zoomTo);
-    viewport.setZoom(
-      math.exp(logFrom + (logTo - logFrom) * t),
-      anchor: _zoomAnchor,
-    );
+    final nextZoom = math.exp(logFrom + (logTo - logFrom) * t);
+    if (_scrollTo case final targetScroll?) {
+      viewport.setZoomAndScroll(
+        nextZoom,
+        _scrollFrom + (targetScroll - _scrollFrom) * t,
+      );
+    } else {
+      viewport.setZoom(nextZoom, anchor: _zoomAnchor);
+    }
   }
 
   void _revealSelected() {
@@ -387,11 +396,12 @@ class _TimelinePaneState extends State<TimelinePane>
   @override
   void fingersStart() => _stopFling();
   @override
-  void fingers(Offset by, Offset _) => scrollBy(-by);
+  void fingers(Offset by, Offset at) => scrollBy(-by, at: at);
   @override
   void fingersEnd(Offset velocity) {
     if (HardwareKeyboard.instance.isMetaPressed ||
-        HardwareKeyboard.instance.isControlPressed) {
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isAltPressed) {
       return;
     }
     final horiz =
@@ -449,16 +459,20 @@ class _TimelinePaneState extends State<TimelinePane>
   }
 
   @override
-  void scrollBy(Offset d) {
+  void scrollBy(Offset d, {Offset? at}) {
     _stopFling();
     final sideways =
         HardwareKeyboard.instance.isShiftPressed || d.dx.abs() > d.dy.abs();
     if (HardwareKeyboard.instance.isMetaPressed ||
-        HardwareKeyboard.instance.isControlPressed) {
-      viewport.setZoom(
-        viewport.zoom * math.pow(1.0015, -d.dy),
-        anchor: workspace!.frame,
-      );
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isAltPressed) {
+      final anchor = at != null
+          ? viewport.view
+                .frameAt(at.dx)
+                .round()
+                .clamp(0, viewport.overviewSpan.round())
+          : workspace!.frame;
+      viewport.setZoom(viewport.zoom * math.pow(1.0015, -d.dy), anchor: anchor);
     } else if (sideways) {
       viewport.scrollBy(d.dx.abs() > d.dy.abs() ? d.dx : d.dy);
     } else {
@@ -477,10 +491,7 @@ class _TimelinePaneState extends State<TimelinePane>
         );
 
   @override
-  void overviewTo(Offset p, double w) {
-    final f = (p.dx - 4) / (w - 8) * viewport.overviewSpan;
-    viewport.scrollTo(f - viewport.visible / 2);
-  }
+  void overviewScrollTo(double scroll) => viewport.scrollTo(scroll);
 
   @override
   void overviewZoom(double zoom, int anchor) =>

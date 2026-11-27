@@ -16,12 +16,13 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 typedef SlideEntry = ({
   int layer,
   int frame,
+  String? property,
   List<({String name, double at, double value, String easing})> props,
 });
 
 /// Snapshots which properties each selected keyframe carries, their exact stored
 /// timestamps, values and easings. Called once at drag start.
-/// With [property], only that property is cached (lane stretch drag).
+/// Each key's own `property` scopes it to that lane; [property] acts as a fallback override.
 List<SlideEntry> cacheSlide(
   Motolii m,
   Iterable<SelectedKeyframe> keys, {
@@ -32,8 +33,9 @@ List<SlideEntry> cacheSlide(
   for (final k in keys) {
     final t = k.layer;
     final at = k.frame / WorkspaceController.fps;
+    final scoped = k.property ?? property;
     final props = <({String name, double at, double value, String easing})>[];
-    final names = property != null ? [property] : m.moving(t);
+    final names = scoped != null ? [scoped] : m.moving(t);
     for (final n in names) {
       double? exactAt;
       var bestDist = halfFrame;
@@ -52,7 +54,9 @@ List<SlideEntry> cacheSlide(
         easing: m.easingOf(t, n, exactAt),
       ));
     }
-    if (props.isNotEmpty) out.add((layer: t, frame: k.frame, props: props));
+    if (props.isNotEmpty) {
+      out.add((layer: t, frame: k.frame, property: scoped, props: props));
+    }
   }
   return out;
 }
@@ -157,14 +161,14 @@ Iterable<int> stretchSlideWrites(
 Iterable<int> commitCachedKeyMoves(
   Motolii m,
   List<SlideEntry> cache,
-  int Function(int layer, int origFrame) targetFrameOf,
+  int Function(int layer, int origFrame, String? property) targetFrameOf,
 ) {
   final fps = WorkspaceController.fps;
   final fromTimes = <double>[];
   final toTimes = <double>[];
   final moved = <SlideEntry>[];
   for (final e in cache) {
-    final target = targetFrameOf(e.layer, e.frame);
+    final target = targetFrameOf(e.layer, e.frame, e.property);
     if (target == e.frame) continue;
     moved.add(e);
     fromTimes.add(math.max(0, e.frame) / fps);
@@ -181,16 +185,21 @@ LiveWrites slideWritesOf(Iterable<SelectedKeyframe> keys, int by) =>
 /// Writes the move of [slideWritesOf] and returns the layers it changed.
 /// Uses the engine's slide_keys batch call: one FFI crossing for all entries.
 Iterable<int> slideWrites(Motolii m, Iterable<SelectedKeyframe> keys, int by) {
-  if (by == 0) return const [];
+  if (by == 0 || keys.isEmpty) return const [];
+  final list = keys.toList();
+  final minFrame = list.map((k) => k.frame).reduce(math.min);
+  final clampedBy = math.max(by, -minFrame);
+  if (clampedBy == 0) return const [];
   final buf = StringBuffer();
   final layers = <int>{};
   final fps = WorkspaceController.fps;
   final halfFrame = 0.5 / fps;
-  for (final k in keys) {
+  for (final k in list) {
     final t = k.layer;
     final at = k.frame / fps;
-    final to = math.max(0, k.frame + by) / fps;
-    for (final n in m.moving(t)) {
+    final to = math.max(0, k.frame + clampedBy) / fps;
+    final names = k.property != null ? [k.property!] : m.moving(t);
+    for (final n in names) {
       double? exactAt;
       var bestDist = halfFrame;
       for (final s in m.keyTimes(t, n)) {
@@ -232,12 +241,23 @@ void unkeyAtKeyframes(WorkspaceController ws, Iterable<SelectedKeyframe> keys) {
   final m = ws.inside!;
   final buf = StringBuffer();
   final fps = WorkspaceController.fps;
+  final halfFrame = 0.5 / fps;
   for (final k in keys) {
     final t = k.layer;
     final at = k.frame / fps;
-    for (final n in m.moving(t)) {
-      if (m.keyTimes(t, n).any((s) => (s - at).abs() < .5 / fps)) {
-        buf.writeln('$t\t$n\t$at');
+    final names = k.property != null ? [k.property!] : m.moving(t);
+    for (final n in names) {
+      double? exactAt;
+      var bestDist = halfFrame;
+      for (final s in m.keyTimes(t, n)) {
+        final d = (s - at).abs();
+        if (d < bestDist) {
+          bestDist = d;
+          exactAt = s;
+        }
+      }
+      if (exactAt != null) {
+        buf.writeln('$t\t$n\t$exactAt');
       }
     }
   }
@@ -250,24 +270,33 @@ List<(String, int, double, String)> keyframeCopies(
   Iterable<SelectedKeyframe> keys,
 ) {
   final m = ws.inside!;
+  final fps = WorkspaceController.fps;
+  final halfFrame = 0.5 / fps;
   final first = keys.map((k) => k.frame).reduce((a, b) => a < b ? a : b);
-  return [
-    for (final k in keys)
-      for (final n in m.moving(k.layer))
-        if (m
-            .keyTimes(k.layer, n)
-            .any(
-              (s) =>
-                  (s - k.frame / WorkspaceController.fps).abs() <
-                  .5 / WorkspaceController.fps,
-            ))
-          (
-            n,
-            k.frame - first,
-            m.value(k.layer, n, k.frame / WorkspaceController.fps) ?? 0,
-            m.easingOf(k.layer, n, k.frame / WorkspaceController.fps),
-          ),
-  ];
+  final out = <(String, int, double, String)>[];
+  for (final k in keys) {
+    final at = k.frame / fps;
+    final names = k.property != null ? [k.property!] : m.moving(k.layer);
+    for (final n in names) {
+      double? exactAt;
+      var bestDist = halfFrame;
+      for (final s in m.keyTimes(k.layer, n)) {
+        final d = (s - at).abs();
+        if (d < bestDist) {
+          bestDist = d;
+          exactAt = s;
+        }
+      }
+      if (exactAt == null) continue;
+      out.add((
+        n,
+        k.frame - first,
+        m.value(k.layer, n, exactAt) ?? 0,
+        m.easingOf(k.layer, n, exactAt),
+      ));
+    }
+  }
+  return out;
 }
 
 /// Queues [copies] on layer [t], the first at the playhead, in one FFI call.

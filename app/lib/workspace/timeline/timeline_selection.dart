@@ -164,7 +164,10 @@ List<SelectedKeyframe> orderedKeyframesFor(
       final frames = [
         for (final s in lane.at) (s * WorkspaceController.fps).round(),
       ]..sort();
-      return [for (final f in frames) (layer: laneLayer, frame: f)];
+      return [
+        for (final f in frames)
+          (layer: laneLayer, frame: f, property: laneProperty),
+      ];
     }
   }
   final visible = visibleLayerOrder(ws);
@@ -175,7 +178,7 @@ List<SelectedKeyframe> orderedKeyframesFor(
     if (l == null) continue;
     final frames = [...l.keys]..sort();
     for (final f in frames) {
-      out.add((layer: id, frame: f));
+      out.add((layer: id, frame: f, property: null));
     }
   }
   return out;

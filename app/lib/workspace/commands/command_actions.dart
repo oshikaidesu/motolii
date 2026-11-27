@@ -44,13 +44,14 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
   void nudge(int by) {
     if (!projectOpen(ws)) return;
     if (ws.keys.isNotEmpty) {
-      slideKeyframes(ws, ws.keys.toList(), by);
+      final list = ws.keys.toList();
+      final minFrame = list.map((k) => k.frame).reduce(math.min);
+      final actual = math.max(by, -minFrame);
+      if (actual == 0) return;
+      slideKeyframes(ws, list, actual);
       ws.pickKeys([
-        for (final k in ws.keys)
-          (
-            layer: k.layer,
-            frame: (k.frame + by).clamp(0, WorkspaceController.duration),
-          ),
+        for (final k in list)
+          (layer: k.layer, frame: k.frame + actual, property: k.property),
       ]); // The keyframes stay selected at their new frames.
       return;
     }
@@ -76,17 +77,18 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
 
   return {
     'play.fromStart': () {
-      // Live 42.20 Space: play from the start marker, or stop and return to it.
       if (ws.playing) {
         ws.playing = false;
-        if (_playFrom case final f?) ws.frame = f;
+        if (_playFrom case final f?) {
+          ws.frame = f;
+          _playFrom = null;
+        }
       } else {
         ws.playing = true;
         _playFrom = ws.frame;
       }
     },
     'play.continue': () {
-      // Live 42.20 Shift+Space: continue playing from where it stopped.
       _playFrom = null;
       ws.playing = !ws.playing;
     },

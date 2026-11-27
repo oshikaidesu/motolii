@@ -8,8 +8,8 @@ import 'package:motolii/workspace/timeline/frame_snap.dart';
 /// Which horizontal drag operation is active on the timeline.
 enum SpanDragKind { none, bar, head, tail, slip, keySlide, keyStretch }
 
-/// A keyframe coordinate `(layer, frame)` targeted by a keyframe drag.
-typedef SpanKey = ({int layer, int frame});
+/// A keyframe coordinate `(layer, frame, property)` targeted by a keyframe drag.
+typedef SpanKey = ({int layer, int frame, String? property});
 
 /// Immutable snapshot of a contiguous time-range block (lead layer + multi-selected peers + descendants).
 class SpanBlock {
@@ -65,7 +65,19 @@ class TimelineSpanDrag {
 
   SpanDragKind get kind => _kind;
   bool get active => _kind != SpanDragKind.none;
-  bool get moved => _moved;
+  bool get moved {
+    if (!_moved) return false;
+    return switch (_kind) {
+      SpanDragKind.bar ||
+      SpanDragKind.head ||
+      SpanDragKind.tail ||
+      SpanDragKind.slip => _delta != 0,
+      SpanDragKind.keySlide || SpanDragKind.keyStretch =>
+        _keyTargets.entries.any((e) => e.value != e.key.frame),
+      SpanDragKind.none => false,
+    };
+  }
+
   SpanBlock? get block => _block;
   int get delta => _delta;
   ({int id, bool isHead})? get limitEdge => _limitEdge;
@@ -189,8 +201,29 @@ class TimelineSpanDrag {
     if (by == _lastDelta && stagger == _stagger && nextSnap == _snappedAt) {
       return false;
     }
-    _lastDelta = by;
-    _delta = by;
+
+    // Clamp as a group so multi-selected keyframes preserve their relative spacing at frame 0.
+    var clampedBy = by;
+    if (_keys.isNotEmpty) {
+      if (!stagger || _keys.length < 2) {
+        clampedBy = math.max(by, -_keys.first.frame);
+      } else if (by < 0) {
+        final n = _keys.length - 1;
+        var minBy = by;
+        for (var i = 1; i < _keys.length; i++) {
+          final floorBy = -((_keys[i].frame * n) / i).floor();
+          if (floorBy > minBy) minBy = floorBy;
+        }
+        clampedBy = math.max(by, minBy);
+      }
+    }
+    if (clampedBy == _lastDelta &&
+        stagger == _stagger &&
+        nextSnap == _snappedAt) {
+      return false;
+    }
+    _lastDelta = clampedBy;
+    _delta = clampedBy;
     _stagger = stagger;
     _snappedAt = nextSnap;
     _moved = true;
@@ -200,11 +233,11 @@ class TimelineSpanDrag {
       final n = _keys.length - 1;
       for (var i = 0; i < _keys.length; i++) {
         final k = _keys[i];
-        next[k] = math.max(0, k.frame + (by * i / n).round());
+        next[k] = math.max(0, k.frame + (clampedBy * i / n).round());
       }
     } else {
       for (final k in _keys) {
-        next[k] = math.max(0, k.frame + by);
+        next[k] = math.max(0, k.frame + clampedBy);
       }
     }
     _keyTargets = next;
@@ -230,18 +263,30 @@ class TimelineSpanDrag {
 
   /// Updates an active keyframe stretch to [frameAtPointer].
   /// Always computes directly from original keyframe positions (no cumulative drift).
-  bool updateKeyStretch(double frameAtPointer) {
+  /// Dragging past the anchor cleanly reverses keyframe order instead of bouncing back.
+  bool updateKeyStretch(
+    double frameAtPointer, {
+    ({int by, SnapTarget? caught})? Function(int by, List<int> ends)? snap,
+  }) {
     if (_kind != SpanDragKind.keyStretch) return false;
-    final span = _stretchTo - _stretchFrom;
-    if (span <= 0) return false;
-    final newEdge = math.max(0, frameAtPointer.round());
-    if (newEdge == _lastDelta) return false;
+    final origEdge = _stretchAnchor == _stretchFrom ? _stretchTo : _stretchFrom;
+    final origSignedSpan = origEdge - _stretchAnchor;
+    if (origSignedSpan == 0) return false;
+    var rawEdge = frameAtPointer.round();
+    final snapped = snap?.call(rawEdge - origEdge, [origEdge]);
+    final nextSnap = snapped?.caught;
+    if (snapped != null) rawEdge = origEdge + snapped.by;
+    var newEdge = math.max(0, rawEdge);
+    if (newEdge == _stretchAnchor) {
+      newEdge = math.max(0, _stretchAnchor + (origSignedSpan > 0 ? 1 : -1));
+    }
+    if (newEdge == _lastDelta && nextSnap == _snappedAt) return false;
     _lastDelta = newEdge;
     _stretchEdge = newEdge;
+    _snappedAt = nextSnap;
     _moved = true;
 
-    final newSpan = math.max(1, (newEdge - _stretchAnchor).abs());
-    final scale = newSpan / span;
+    final scale = (newEdge - _stretchAnchor) / origSignedSpan;
     final next = <SpanKey, int>{};
     for (final k in _keys) {
       next[k] = math.max(
@@ -267,9 +312,9 @@ class TimelineSpanDrag {
     return null;
   }
 
-  /// Live preview frame for a keyframe at `(layerId, origFrame)`.
+  /// Live preview frame for a keyframe at `(layerId, origFrame)` (optionally scoped to [property]).
   /// Works identically for bar-block shifts, keyframe slides, stagger, and stretches.
-  int previewKeyFrame(int? layerId, int origFrame) {
+  int previewKeyFrame(int? layerId, int origFrame, {String? property}) {
     if (layerId == null) return origFrame;
     if (_kind == SpanDragKind.bar) {
       final b = _block;
@@ -279,7 +324,24 @@ class TimelineSpanDrag {
       return origFrame;
     }
     if (_kind == SpanDragKind.keySlide || _kind == SpanDragKind.keyStretch) {
-      return _keyTargets[(layer: layerId, frame: origFrame)] ?? origFrame;
+      if (property != null) {
+        return _keyTargets[(
+              layer: layerId,
+              frame: origFrame,
+              property: property,
+            )] ??
+            _keyTargets[(layer: layerId, frame: origFrame, property: null)] ??
+            origFrame;
+      }
+      if (_keyTargets[(layer: layerId, frame: origFrame, property: null)]
+          case final f?) {
+        return f;
+      }
+      for (final e in _keyTargets.entries) {
+        if (e.key.layer == layerId && e.key.frame == origFrame) {
+          return e.value;
+        }
+      }
     }
     return origFrame;
   }
@@ -308,8 +370,10 @@ class TimelineSpanDrag {
   }
 
   /// Target frame for a dragged keyframe when committing to the engine on release.
-  int targetFrameFor(int layer, int origFrame) =>
-      _keyTargets[(layer: layer, frame: origFrame)] ?? origFrame;
+  int targetFrameFor(int layer, int origFrame, [String? property]) =>
+      _keyTargets[(layer: layer, frame: origFrame, property: property)] ??
+      _keyTargets[(layer: layer, frame: origFrame, property: null)] ??
+      origFrame;
 
   /// Clears all drag state back to idle.
   void clear() {

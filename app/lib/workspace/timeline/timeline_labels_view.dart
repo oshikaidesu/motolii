@@ -21,7 +21,7 @@ import 'package:motolii/workspace/timeline/timeline_selection.dart';
 mixin TimelineLabelsView<T extends StatefulWidget>
     on State<T>, TimelineRequests<T> {
   /// Scrolls the rows (and the tracks beside them) by the wheel or two-finger movement [d].
-  void scrollBy(Offset d);
+  void scrollBy(Offset d, {Offset? at});
   void fingersStart();
   void fingersEnd(Offset velocity);
 
@@ -203,7 +203,10 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                             ? () => ws.isolateGroup(
                                 ws.isolatedGroup == l.id ? null : l.id,
                               )
-                            : null,
+                            : () {
+                                ws.select(l.id);
+                                startRenameLayer(l.id);
+                              },
                         onSecondaryTapDown: (d) =>
                             labelRight(l, d.globalPosition),
                         // Count the whole drag from the pointer-down position.

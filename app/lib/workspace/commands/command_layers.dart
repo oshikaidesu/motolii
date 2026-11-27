@@ -244,9 +244,15 @@ extension LayerCommands on WorkspaceState {
           );
           return;
         }
+        final made = <int>[];
         groupBegin(ws);
         for (final id in targets) {
-          splitLayerAt(ws, id, at);
+          ws.after(splitLayerAt(ws, id, at), null, (one) {
+            made.add(one);
+            if (made.length < targets.length) return;
+            ws.select(made.last);
+            ws.pickMany(made);
+          });
         }
         ws.after(groupEnd(ws));
       },
