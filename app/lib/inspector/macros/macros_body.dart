@@ -349,9 +349,20 @@ class _SourceConfigTray extends StatelessWidget {
   static const _kinds = [
     (MacroSourceKind.knob, 'Knob'),
     (MacroSourceKind.audio, 'Audio'),
+    (MacroSourceKind.lipsync, 'Lip'),
     (MacroSourceKind.midi, 'MIDI'),
+    (MacroSourceKind.osc, 'OSC'),
     (MacroSourceKind.layer, 'Layer'),
     (MacroSourceKind.wave, 'Wave'),
+  ];
+
+  static const _vowels = [
+    ('open', 'Open'),
+    ('a', 'A'),
+    ('i', 'I'),
+    ('u', 'U'),
+    ('e', 'E'),
+    ('o', 'O'),
   ];
 
   static const _waves = [
@@ -384,7 +395,9 @@ class _SourceConfigTray extends StatelessWidget {
       MacroSourceKind.knob => const MacroSource.knob(),
       MacroSourceKind.wave => const MacroSource.wave(),
       MacroSourceKind.audio => MacroSource.audio(layerId: firstAudio),
+      MacroSourceKind.lipsync => MacroSource.lipsync(layerId: firstAudio),
       MacroSourceKind.midi => const MacroSource.midi(),
+      MacroSourceKind.osc => const MacroSource.osc(),
       MacroSourceKind.layer => MacroSource.layer(layerId: firstLayer),
     });
   }
@@ -426,39 +439,38 @@ class _SourceConfigTray extends StatelessWidget {
             ],
           ),
           SizedBox(height: Shape.s(5)),
-          // Source kind segmented chips.
-          Row(
+          // Source kind segmented chips (wraps cleanly on narrow panels).
+          Wrap(
+            spacing: Shape.s(3),
+            runSpacing: Shape.s(3),
             children: [
-              for (final (i, (k, name)) in _kinds.indexed) ...[
-                if (i > 0) SizedBox(width: Shape.s(3)),
-                Expanded(
-                  child: Pressable(
-                    key: ValueKey('macros:kind:${k.name}'),
-                    onTap: () => _selectKind(k),
-                    builder: (_, hot) => Container(
-                      height: Shape.z(19),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
+              for (final (k, name) in _kinds)
+                Pressable(
+                  key: ValueKey('macros:kind:${k.name}'),
+                  onTap: () => _selectKind(k),
+                  builder: (_, hot) => Container(
+                    height: Shape.z(19),
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: source.kind == k
+                          ? tone.withValues(alpha: 0.22)
+                          : (hot ? Grey.g26 : Grey.g15),
+                      borderRadius: Shape.round(4),
+                      border: Border.all(
                         color: source.kind == k
-                            ? tone.withValues(alpha: 0.22)
-                            : (hot ? Grey.g26 : Grey.g15),
-                        borderRadius: Shape.round(4),
-                        border: Border.all(
-                          color: source.kind == k
-                              ? tone.withValues(alpha: 0.70)
-                              : Grey.g26,
-                        ),
+                            ? tone.withValues(alpha: 0.70)
+                            : Grey.g26,
                       ),
-                      child: Text(
-                        name,
-                        style: TextStyles.micro(
-                          source.kind == k ? tone : (hot ? Grey.g95 : Grey.g76),
-                        ),
+                    ),
+                    child: Text(
+                      name,
+                      style: TextStyles.micro(
+                        source.kind == k ? tone : (hot ? Grey.g95 : Grey.g76),
                       ),
                     ),
                   ),
                 ),
-              ],
             ],
           ),
           SizedBox(height: Shape.s(5)),
@@ -571,6 +583,69 @@ class _SourceConfigTray extends StatelessWidget {
                 ),
               ],
             ),
+            MacroSourceKind.lipsync => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _TinyToggle(
+                        key: const ValueKey('macros:lipsync:layer:0'),
+                        label: 'Mix (All)',
+                        active: source.ref <= 0,
+                        tone: tone,
+                        onTap: () => onChange(source.copyWith(ref: 0)),
+                      ),
+                      for (final l in audioLayers) ...[
+                        SizedBox(width: Shape.s(3)),
+                        _TinyToggle(
+                          key: ValueKey('macros:lipsync:layer:${l.id}'),
+                          label: l.name,
+                          active: source.ref == l.id,
+                          tone: tone,
+                          onTap: () => onChange(source.copyWith(ref: l.id)),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                SizedBox(height: Shape.s(4)),
+                Row(
+                  children: [
+                    for (final (i, (id, name)) in _vowels.indexed) ...[
+                      if (i > 0) SizedBox(width: Shape.s(3)),
+                      Expanded(
+                        child: _TinyToggle(
+                          key: ValueKey('macros:lipsync:vowel:$id'),
+                          label: name,
+                          active:
+                              (source.sub.isEmpty ? 'open' : source.sub) == id,
+                          tone: tone,
+                          onTap: () => onChange(source.copyWith(sub: id)),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                SizedBox(height: Shape.s(4)),
+                Row(
+                  children: [
+                    Text('Gain', style: TextStyles.micro(Grey.g56)),
+                    SizedBox(width: Shape.s(5)),
+                    _RangeBox(
+                      key: const ValueKey('macros:lipsync:gain'),
+                      value: source.a,
+                      min: 0.0,
+                      max: 20.0,
+                      def: 1.5,
+                      onDone: (v) =>
+                          onChange(source.copyWith(a: v.clamp(0.0, 20.0))),
+                    ),
+                  ],
+                ),
+              ],
+            ),
             MacroSourceKind.midi => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -589,12 +664,74 @@ class _SourceConfigTray extends StatelessWidget {
                         ),
                       ),
                     ],
+                    SizedBox(width: Shape.s(3)),
+                    _TinyToggle(
+                      key: const ValueKey('macros:midi:live'),
+                      label: 'Live',
+                      active: source.path == 'live',
+                      tone: tone,
+                      onTap: () => onChange(
+                        source.copyWith(
+                          path: source.path == 'live' ? '' : 'live',
+                        ),
+                      ),
+                    ),
                   ],
                 ),
                 SizedBox(height: Shape.s(4)),
                 Row(
                   children: [
-                    Text('File', style: TextStyles.micro(Grey.g56)),
+                    Text(
+                      source.path == 'live' ? 'Live' : 'File',
+                      style: TextStyles.micro(Grey.g56),
+                    ),
+                    SizedBox(width: Shape.s(5)),
+                    Expanded(
+                      child: source.path == 'live'
+                          ? Text(
+                              'Listening to CoreMIDI live input (all devices)',
+                              style: TextStyles.micro(Grey.g76),
+                            )
+                          : Container(
+                              height: Shape.z(18),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: Shape.s(4),
+                              ),
+                              alignment: Alignment.centerLeft,
+                              decoration: BoxDecoration(
+                                color: Grey.g15,
+                                borderRadius: Shape.round(3),
+                                border: Border.all(color: Grey.g26),
+                              ),
+                              child: TypedField(
+                                key: const ValueKey('macros:midi:path'),
+                                text: source.path,
+                                standing: true,
+                                escapes: true,
+                                style: TextStyles.micro(Grey.g91),
+                                cursor: Grey.g95,
+                                backgroundCursor: Grey.g20,
+                                selection: Role.selected.withValues(alpha: 0.4),
+                                onDone: (said) {
+                                  if (said != null) {
+                                    onChange(
+                                      source.copyWith(path: said.trim()),
+                                    );
+                                  }
+                                },
+                              ),
+                            ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            MacroSourceKind.osc => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Text('Addr', style: TextStyles.micro(Grey.g56)),
                     SizedBox(width: Shape.s(5)),
                     Expanded(
                       child: Container(
@@ -607,8 +744,8 @@ class _SourceConfigTray extends StatelessWidget {
                           border: Border.all(color: Grey.g26),
                         ),
                         child: TypedField(
-                          key: const ValueKey('macros:midi:path'),
-                          text: source.path,
+                          key: const ValueKey('macros:osc:addr'),
+                          text: source.path.isEmpty ? '/slider/1' : source.path,
                           standing: true,
                           escapes: true,
                           style: TextStyles.micro(Grey.g91),
@@ -617,11 +754,38 @@ class _SourceConfigTray extends StatelessWidget {
                           selection: Role.selected.withValues(alpha: 0.4),
                           onDone: (said) {
                             if (said != null) {
-                              onChange(source.copyWith(path: said.trim()));
+                              final clean = said.trim();
+                              onChange(
+                                source.copyWith(
+                                  path: clean.isEmpty ? '/slider/1' : clean,
+                                ),
+                              );
                             }
                           },
                         ),
                       ),
+                    ),
+                    SizedBox(width: Shape.s(5)),
+                    Text('UDP :9000', style: TextStyles.micro(Grey.g44)),
+                  ],
+                ),
+                SizedBox(height: Shape.s(4)),
+                Row(
+                  children: [
+                    Text('In Min', style: TextStyles.micro(Grey.g56)),
+                    SizedBox(width: Shape.s(4)),
+                    _RangeBox(
+                      key: const ValueKey('macros:osc:min'),
+                      value: source.a,
+                      onDone: (v) => onChange(source.copyWith(a: v)),
+                    ),
+                    const Spacer(),
+                    Text('In Max', style: TextStyles.micro(Grey.g56)),
+                    SizedBox(width: Shape.s(4)),
+                    _RangeBox(
+                      key: const ValueKey('macros:osc:max'),
+                      value: source.b,
+                      onDone: (v) => onChange(source.copyWith(b: v)),
                     ),
                   ],
                 ),

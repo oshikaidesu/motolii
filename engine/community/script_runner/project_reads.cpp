@@ -1,5 +1,6 @@
 // project_reads.h: the native functions a script reads the project with.
 #include "community/script_runner/project_reads.h"
+#include "media/live_input.h"
 
 #include <algorithm>
 #include <array>
@@ -563,6 +564,136 @@ JSValue layer_cv_flow(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   return out;
 }
 
+JSValue layer_transcribe(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
+                         int, JSValueConst* data) {
+  int64_t at = 0;
+  JS_ToInt64(cx, &at, data[0]);
+  const auto* host = (const Script::HostReads*)at;
+  double layer = 0;
+  if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
+  const char* loc = (argc >= 2 && !JS_IsUndefined(a[1]) && !JS_IsNull(a[1]))
+                        ? JS_ToCString(cx, a[1])
+                        : nullptr;
+  const std::string locale = loc ? loc : "";
+  if (loc) JS_FreeCString(cx, loc);
+  const auto words =
+      host->speech_transcribe ? host->speech_transcribe((int)layer, locale)
+                              : std::vector<Script::HostReads::SpeechWord>{};
+  JSValue out = JS_NewArray(cx);
+  for (size_t i = 0; i < words.size(); ++i) {
+    JSValue o = JS_NewObject(cx);
+    JS_SetPropertyStr(
+        cx, o, "text",
+        JS_NewStringLen(cx, words[i].text.data(), words[i].text.size()));
+    JS_SetPropertyStr(cx, o, "start", JS_NewFloat64(cx, words[i].start));
+    JS_SetPropertyStr(cx, o, "end", JS_NewFloat64(cx, words[i].end));
+    JS_SetPropertyStr(cx, o, "confidence",
+                      JS_NewFloat64(cx, words[i].confidence));
+    JS_SetPropertyUint32(cx, out, (uint32_t)i, o);
+  }
+  return out;
+}
+
+JSValue layer_lipsync(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
+                      int, JSValueConst* data) {
+  int64_t at = 0;
+  JS_ToInt64(cx, &at, data[0]);
+  const auto* host = (const Script::HostReads*)at;
+  double layer = 0, t = 0;
+  if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
+  if (argc >= 2) JS_ToFloat64(cx, &t, a[1]);
+  const auto v = host->lip_sync
+                     ? host->lip_sync((int)layer, t)
+                     : std::array<double, 7>{0, 0, 0, 0, 0, 0, 0};
+  JSValue out = JS_NewObject(cx);
+  JS_SetPropertyStr(cx, out, "open", JS_NewFloat64(cx, v[0]));
+  JS_SetPropertyStr(cx, out, "a", JS_NewFloat64(cx, v[1]));
+  JS_SetPropertyStr(cx, out, "i", JS_NewFloat64(cx, v[2]));
+  JS_SetPropertyStr(cx, out, "u", JS_NewFloat64(cx, v[3]));
+  JS_SetPropertyStr(cx, out, "e", JS_NewFloat64(cx, v[4]));
+  JS_SetPropertyStr(cx, out, "o", JS_NewFloat64(cx, v[5]));
+  JS_SetPropertyStr(cx, out, "energy", JS_NewFloat64(cx, v[6]));
+  return out;
+}
+
+JSValue osc_get_js(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
+                   JSValueConst*) {
+  osc_ensure_started();
+  const char* addr = argc >= 1 ? JS_ToCString(cx, a[0]) : nullptr;
+  double def = 0.0;
+  if (argc >= 2 && !JS_IsUndefined(a[1])) JS_ToFloat64(cx, &def, a[1]);
+  const double v = addr ? osc_get(addr, def) : def;
+  if (addr) JS_FreeCString(cx, addr);
+  return JS_NewFloat64(cx, v);
+}
+
+JSValue osc_vec_js(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
+                   JSValueConst*) {
+  osc_ensure_started();
+  const char* addr = argc >= 1 ? JS_ToCString(cx, a[0]) : nullptr;
+  const std::vector<double> vals = addr ? osc_vec(addr) : std::vector<double>{};
+  if (addr) JS_FreeCString(cx, addr);
+  JSValue out = JS_NewArray(cx);
+  for (size_t i = 0; i < vals.size(); ++i)
+    JS_SetPropertyUint32(cx, out, (uint32_t)i, JS_NewFloat64(cx, vals[i]));
+  return out;
+}
+
+JSValue osc_text_js(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
+                    JSValueConst*) {
+  osc_ensure_started();
+  const char* addr = argc >= 1 ? JS_ToCString(cx, a[0]) : nullptr;
+  const std::string s = addr ? osc_text(addr) : std::string{};
+  if (addr) JS_FreeCString(cx, addr);
+  return JS_NewStringLen(cx, s.data(), s.size());
+}
+
+JSValue osc_keys_js(JSContext* cx, JSValueConst, int, JSValueConst*, int,
+                    JSValueConst*) {
+  osc_ensure_started();
+  const auto keys = osc_keys();
+  JSValue out = JS_NewArray(cx);
+  for (size_t i = 0; i < keys.size(); ++i)
+    JS_SetPropertyUint32(
+        cx, out, (uint32_t)i,
+        JS_NewStringLen(cx, keys[i].data(), keys[i].size()));
+  return out;
+}
+
+JSValue osc_port_js(JSContext* cx, JSValueConst, int, JSValueConst*, int,
+                    JSValueConst*) {
+  osc_ensure_started();
+  return JS_NewInt32(cx, osc_port());
+}
+
+JSValue midi_live_js(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
+                     int, JSValueConst*) {
+  live_midi_ensure_started();
+  double ch = -1;
+  if (argc >= 1 && !JS_IsUndefined(a[0]) && !JS_IsNull(a[0]))
+    JS_ToFloat64(cx, &ch, a[0]);
+  const LiveMidiSnapshot st = live_midi_read((int)ch);
+  JSValue out = JS_NewObject(cx);
+  JS_SetPropertyStr(cx, out, "vel", JS_NewFloat64(cx, st.velocity));
+  JS_SetPropertyStr(cx, out, "velocity", JS_NewFloat64(cx, st.velocity));
+  JS_SetPropertyStr(cx, out, "pitch", JS_NewInt32(cx, st.pitch));
+  JS_SetPropertyStr(cx, out, "gate", JS_NewFloat64(cx, st.gate));
+  JS_SetPropertyStr(cx, out, "bend", JS_NewFloat64(cx, st.bend));
+  JSValue notes = JS_NewArray(cx);
+  for (size_t i = 0; i < st.notes.size(); ++i) {
+    JSValue one = JS_NewObject(cx);
+    JS_SetPropertyStr(cx, one, "pitch", JS_NewInt32(cx, st.notes[i].first));
+    JS_SetPropertyStr(cx, one, "vel", JS_NewFloat64(cx, st.notes[i].second));
+    JS_SetPropertyUint32(cx, notes, (uint32_t)i, one);
+  }
+  JS_SetPropertyStr(cx, out, "notes", notes);
+  JSValue ccObj = JS_NewObject(cx);
+  for (const auto& [num, val] : st.cc)
+    JS_SetPropertyUint32(cx, ccObj, (uint32_t)num, JS_NewFloat64(cx, val));
+  JS_SetPropertyStr(cx, out, "ccMap", ccObj);
+  return out;
+}
+
 }  // namespace
 
 bool project_reads_give(JSContext* cx, const std::string& src,
@@ -603,10 +734,19 @@ bool project_reads_give(JSContext* cx, const std::string& src,
   give("layerTrack", layer_cv_track, 3, &answers->host);
   give("layerTraceContours", layer_cv_trace, 4, &answers->host);
   give("layerMotionFlow", layer_cv_flow, 4, &answers->host);
+  give("layerTranscribe", layer_transcribe, 2, &answers->host);
+  give("layerLipSync", layer_lipsync, 2, &answers->host);
+  give("oscGet", osc_get_js, 2, &answers->host);
+  give("oscVec", osc_vec_js, 1, &answers->host);
+  give("oscText", osc_text_js, 1, &answers->host);
+  give("oscKeys", osc_keys_js, 0, &answers->host);
+  give("oscPort", osc_port_js, 0, &answers->host);
+  give("midiLive", midi_live_js, 1, &answers->host);
   // High-level JS host helpers and AE expressions also call the project reads
   // above indirectly; keep them on the document-owning thread.
-  for (const char* wrapper : {"layer(", "stage.", "audio", "midi", "AE.",
-                              "thisComp", "thisLayer", "sourceRectAtTime"})
+  for (const char* wrapper :
+       {"layer(", "stage.", "audio", "midi", "osc.", "lipSync", "transcribe",
+        "AE.", "thisComp", "thisLayer", "sourceRectAtTime"})
     named = named || src.find(wrapper) != std::string::npos;
   JS_FreeValue(cx, g);
   return named;

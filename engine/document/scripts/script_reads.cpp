@@ -19,6 +19,7 @@
 
 #include "community/quickjs/script.h"
 #include "community/script_runner/script_runner.h"
+#include "community/vision/speech_run.h"
 #include "community/vision/vision_run.h"
 #include "document/document.h"
 #include "document/evaluate/camera.h"
@@ -32,6 +33,7 @@
 #include "document/scripts/scripts.h"
 #include "media/midi_notes.h"
 #include "media/sound_level.h"
+#include "media/sound_lipsync.h"
 #include "media/video_cv.h"
 #include "media/video_frames_for_scripts.h"
 #include "media/video_layer.h"
@@ -806,6 +808,54 @@ void doc_script_reads(Doc& d, Script& run) {
     if (pw != cw || ph != ch) return {};
     return cv_motion_flow(prevCopy.data(), cur->rgba.data(), cw, ch, cols, rows)
         .vectors;
+  };
+  host.speech_transcribe =
+      [&d](int layer, const std::string& locale)
+      -> std::vector<Script::HostReads::SpeechWord> {
+    std::string file;
+    double start = 0.0, begin = 0.0, speed = 1.0;
+    {
+      std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+      if (layer > 0) {
+        file = doc_word(d, layer, "file");
+        start = doc_number(d, layer, "start", 0, 0);
+        begin = doc_number(d, layer, "begin", 0, 0);
+        speed = doc_number(d, layer, "speed", 0, 1);
+      }
+    }
+    if (file.empty()) return {};
+    std::vector<SpeechWord> raw;
+    std::string why;
+    if (!speech_transcribe_file(file, locale, raw, why)) return {};
+    const double invSpeed = std::fabs(speed) > 1e-6 ? 1.0 / speed : 1.0;
+    std::vector<Script::HostReads::SpeechWord> out;
+    out.reserve(raw.size());
+    for (const auto& w : raw) {
+      out.push_back({w.text, start + (w.start - begin) * invSpeed,
+                     start + (w.end - begin) * invSpeed, w.confidence});
+    }
+    return out;
+  };
+  host.lip_sync = [&d](int layer, double t) -> std::array<double, 7> {
+    std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+    const auto eval_one = [&](int id) -> LipSyncState {
+      double sec = 0.0;
+      if (!audio_second(d, id, t, &sec)) return {};
+      const std::string file = doc_word(d, id, "file");
+      if (file.empty()) return {};
+      return sound_lipsync(sound_of(file, true), sec);
+    };
+    LipSyncState best;
+    if (layer > 0) {
+      best = eval_one(layer);
+    } else {
+      for (const int id : ordered_layers(d)) {
+        if (doc_number(d, id, "volume", t, 1) <= 0.0) continue;
+        const LipSyncState cur = eval_one(id);
+        if (cur.energy > best.energy) best = cur;
+      }
+    }
+    return {best.open, best.a, best.i, best.u, best.e, best.o, best.energy};
   };
   run.reads_host(std::move(host));
 }

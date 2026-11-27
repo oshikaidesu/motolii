@@ -15,8 +15,10 @@
 #include <vector>
 
 #include "document/document.h"
+#include "media/live_input.h"
 #include "media/midi_notes.h"
 #include "media/sound_level.h"
+#include "media/sound_lipsync.h"
 #include "motion/easing_curves.h"
 #include "motion/easing_names.h"
 #include "stage/effects/screen_fx.h"
@@ -307,6 +309,18 @@ const DocValueCache::MacroSource& doc_macro_source(Doc& d, int layer,
           src.a = 0.0;
           src.b = 1.0;
           in >> src.ref >> src.sub >> src.a >> src.b;
+        } else if (kind == "osc") {
+          src.kind = DocValueCache::MacroSource::kOsc;
+          src.path = "/slider/1";
+          src.a = 0.0;
+          src.b = 1.0;
+          in >> src.path >> src.a >> src.b;
+        } else if (kind == "lipsync") {
+          src.kind = DocValueCache::MacroSource::kLipsync;
+          src.ref = 0;
+          src.sub = "open";
+          src.a = 1.5;
+          in >> src.ref >> src.sub >> src.a;
         } else {
           src.kind = DocValueCache::MacroSource::kKnob;
         }
@@ -371,15 +385,64 @@ double eval_audio_signal(Doc& d, int ref_layer, double gain, double smooth,
     level = eval_audio_layer_rms(d, ref_layer, at, smooth);
   } else {
     for (const int t : doc_laid(d)) {
-      if (doc_word(d, t, "kind") != "video") continue;
+      const std::string k = doc_word(d, t, "kind");
+      if (k != "video" && k != "sound") continue;
       level = std::max(level, eval_audio_layer_rms(d, t, at, smooth));
     }
   }
   return std::clamp(level * std::max(0.0, gain), 0.0, 1.0);
 }
 
-double eval_midi_signal(Doc& d, int layer, const std::string& mode,
+double eval_lipsync_layer(Doc& d, int src_layer, const std::string& vowel,
+                          double at) {
+  const std::string file = doc_word(d, src_layer, "file");
+  if (file.empty()) return 0.0;
+  const SoundRead* read = sound_of(file);
+  if (!read) return 0.0;
+  const double start = doc_number(d, src_layer, "start", 0, 0),
+               lasts = doc_number(d, src_layer, "duration", 0, -1);
+  if (at < start || (lasts >= 0 && at >= start + lasts)) return 0.0;
+  const double begin = doc_number(d, src_layer, "begin", 0, 0),
+               speed = doc_number(d, src_layer, "speed", 0, 1),
+               vol = std::max(0.0, doc_number(d, src_layer, "volume", at, 1));
+  if (vol <= 0.0) return 0.0;
+  const LipSyncState st = sound_lipsync(read, begin + (at - start) * speed);
+  double v = st.open;
+  if (vowel == "a") v = st.a;
+  else if (vowel == "i") v = st.i;
+  else if (vowel == "u") v = st.u;
+  else if (vowel == "e") v = st.e;
+  else if (vowel == "o") v = st.o;
+  else if (vowel == "energy") v = st.energy;
+  return v * vol;
+}
+
+double eval_lipsync_signal(Doc& d, int ref_layer, const std::string& vowel,
+                           double gain, double at) {
+  double val = 0.0;
+  if (ref_layer > 0) {
+    val = eval_lipsync_layer(d, ref_layer, vowel, at);
+  } else {
+    for (const int t : doc_laid(d)) {
+      const std::string k = doc_word(d, t, "kind");
+      if (k != "video" && k != "sound") continue;
+      val = std::max(val, eval_lipsync_layer(d, t, vowel, at));
+    }
+  }
+  return std::clamp(val * std::max(0.0, gain), 0.0, 1.0);
+}
+
+double eval_midi_signal(Doc& d, int layer, const std::string& mode, int channel,
                         const std::string& path, double at) {
+  if (path == "live") {
+    live_midi_ensure_started();
+    const LiveMidiSnapshot st = live_midi_read(channel);
+    if (mode == "gate") return st.gate;
+    if (mode == "pitch")
+      return st.gate > 0.0 ? std::clamp(((double)st.pitch - 24.0) / 84.0, 0.0, 1.0)
+                           : 0.0;
+    return std::clamp(st.velocity, 0.0, 1.0);
+  }
   std::string file = path;
   if (file.empty()) {
     file = doc_word(d, layer, "script");
@@ -427,7 +490,16 @@ double doc_macro_signal(Doc& d, int layer, int slot, double at) {
     case DocValueCache::MacroSource::kAudio:
       return eval_audio_signal(d, src.ref, src.a, src.b, at);
     case DocValueCache::MacroSource::kMidi:
-      return eval_midi_signal(d, layer, src.sub, src.path, at);
+      return eval_midi_signal(d, layer, src.sub, src.ref, src.path, at);
+    case DocValueCache::MacroSource::kOsc: {
+      osc_ensure_started();
+      const double span = src.b - src.a;
+      if (std::fabs(span) < 1e-12) return 0.0;
+      const double v = osc_get(src.path, src.a);
+      return std::clamp((v - src.a) / span, 0.0, 1.0);
+    }
+    case DocValueCache::MacroSource::kLipsync:
+      return eval_lipsync_signal(d, src.ref, src.sub, src.a, at);
     case DocValueCache::MacroSource::kLayer: {
       if (src.ref <= 0 || src.sub.empty()) return 0.0;
       const double span = src.b - src.a;

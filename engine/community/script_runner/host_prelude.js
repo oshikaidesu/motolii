@@ -115,6 +115,15 @@
           tOf(t)
         );
       },
+      transcribe(locale) {
+        if (!exists || !g.layerTranscribe) return [];
+        return g.layerTranscribe(id, locale === undefined ? '' : String(locale));
+      },
+      lipSync(t) {
+        if (!exists || !g.layerLipSync)
+          return { open: 0, a: 0, i: 0, u: 0, e: 0, o: 0, energy: 0 };
+        return g.layerLipSync(id, tOf(t));
+      },
       get name() { return word('name'); },
       get kind() { return word('kind'); },
       get text() { return word('text'); },
@@ -199,6 +208,11 @@
         if (g.audioChannel) g.audioChannel(id, 2, buf, tOf(t));
         return buf;
       },
+      lipSync(t) {
+        if (!g.layerLipSync)
+          return { open: 0, a: 0, i: 0, u: 0, e: 0, o: 0, energy: 0 };
+        return g.layerLipSync(id, tOf(t));
+      },
     };
   }
 
@@ -218,6 +232,7 @@
   audio.wave = (out, t) => masterAudio.wave(out, t);
   audio.waveLeft = (out, t) => masterAudio.waveLeft(out, t);
   audio.waveRight = (out, t) => masterAudio.waveRight(out, t);
+  audio.lipSync = (t) => masterAudio.lipSync(t);
   audio.at = (t) => makeAudio(0, t);
 
   function readMidi(source, channel, t) {
@@ -246,6 +261,33 @@
     });
   }
   midi.cc = (num, t) => readMidi('', -1, t).cc(num);
+  midi.live = (channel) => {
+    const ch = channel === undefined || channel === null ? -1 : channel | 0;
+    const raw = g.midiLive
+      ? g.midiLive(ch)
+      : { vel: 0, velocity: 0, pitch: 0, gate: 0, bend: 0, notes: [], ccMap: {} };
+    raw.cc = (num) => (raw.ccMap && raw.ccMap[num | 0] !== undefined ? raw.ccMap[num | 0] : 0);
+    return raw;
+  };
+
+  const osc = {
+    get(address, fallback) {
+      const fb = fallback === undefined ? 0 : Number(fallback);
+      return g.oscGet ? g.oscGet(String(address || ''), fb) : fb;
+    },
+    vec(address) {
+      return g.oscVec ? g.oscVec(String(address || '')) : [];
+    },
+    text(address) {
+      return g.oscText ? g.oscText(String(address || '')) : '';
+    },
+    keys() {
+      return g.oscKeys ? g.oscKeys() : [];
+    },
+    get port() {
+      return g.oscPort ? g.oscPort() : 9000;
+    },
+  };
 
   const stage = {
     get time() { return now(); },
@@ -302,4 +344,5 @@
   g.stage = stage;
   g.audio = audio;
   g.midi = midi;
+  g.osc = osc;
 })(globalThis);

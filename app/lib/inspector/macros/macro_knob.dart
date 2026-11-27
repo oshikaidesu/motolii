@@ -522,6 +522,20 @@ void _drawSignalVisual(
             ..strokeWidth = 1,
         );
       }
+    case MacroSourceKind.lipsync:
+      // Mouth-opening oval meter reacting to vowel/openness level.
+      final cx = padX + w * 0.5;
+      final cy = innerTop + innerH * 0.5;
+      final rx = (w - 12) * 0.42;
+      final ry = math.max(1.5, innerH * (0.12 + 0.36 * t));
+      c.drawOval(
+        Rect.fromCenter(center: Offset(cx, cy), width: rx * 2, height: ry * 2),
+        Paint()
+          ..color = col.withValues(alpha: 0.78)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
+    case MacroSourceKind.osc:
     case MacroSourceKind.layer:
     case MacroSourceKind.knob:
       // Horizontal normalized gauge bar.

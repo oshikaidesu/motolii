@@ -254,6 +254,15 @@ class Script {
     std::function<std::vector<std::pair<double, double>>(int layer, int cols,
                                                          int rows, double t)>
         cv_flow;
+    // Speech recognition words with timestamps (Apple Speech.framework).
+    struct SpeechWord {
+      std::string text;
+      double start = 0.0, end = 0.0, confidence = 0.0;
+    };
+    std::function<std::vector<SpeechWord>(int layer, const std::string& locale)>
+        speech_transcribe;
+    // Lip-sync vowel weights [open, a, i, u, e, o, energy] in 0..1; layer<=0 mixes all.
+    std::function<std::array<double, 7>(int layer, double t)> lip_sync;
   };
   void reads_host(HostReads host);
   // Returns true if the script says the text of a text layer: it defines

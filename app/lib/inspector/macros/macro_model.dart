@@ -13,7 +13,7 @@ import 'package:motolii/skin/tokens.dart';
 const int macroSlotCount = 8;
 
 /// Input source driving a macro channel's normalized `0..1` signal.
-enum MacroSourceKind { knob, audio, midi, layer, wave }
+enum MacroSourceKind { knob, audio, lipsync, midi, osc, layer, wave }
 
 /// Parsed descriptor for one channel in `macro_sources`.
 class MacroSource {
@@ -40,11 +40,23 @@ class MacroSource {
     double smooth = 0.05,
   }) : this(kind: MacroSourceKind.audio, ref: layerId, a: gain, b: smooth);
 
+  const MacroSource.lipsync({
+    int layerId = 0,
+    String vowel = 'open',
+    double gain = 1.5,
+  }) : this(kind: MacroSourceKind.lipsync, ref: layerId, sub: vowel, a: gain);
+
   const MacroSource.midi({
     String mode = 'vel',
     int channel = -1,
     String file = '',
   }) : this(kind: MacroSourceKind.midi, sub: mode, ref: channel, path: file);
+
+  const MacroSource.osc({
+    String address = '/slider/1',
+    double inMin = 0.0,
+    double inMax = 1.0,
+  }) : this(kind: MacroSourceKind.osc, path: address, a: inMin, b: inMax);
 
   const MacroSource.layer({
     int layerId = 0,
@@ -85,7 +97,9 @@ class MacroSource {
   String get badgeLabel => switch (kind) {
     MacroSourceKind.knob => 'Knob',
     MacroSourceKind.audio => 'Audio',
-    MacroSourceKind.midi => 'MIDI',
+    MacroSourceKind.lipsync => 'Lip',
+    MacroSourceKind.midi => path == 'live' ? 'LiveMIDI' : 'MIDI',
+    MacroSourceKind.osc => 'OSC',
     MacroSourceKind.layer => 'Layer',
     MacroSourceKind.wave => 'Wave',
   };
@@ -96,11 +110,15 @@ class MacroSource {
     MacroSourceKind.wave => '${_waveName(sub)} ${_fmt(a)}Hz',
     MacroSourceKind.audio =>
       ref <= 0 ? 'Mix ×${_fmt(a)}' : '${_layerLabel(layers, ref)} ×${_fmt(a)}',
-    MacroSourceKind.midi => switch (sub) {
-      'pitch' => 'Pitch',
-      'gate' => 'Gate',
-      _ => 'Vel',
-    },
+    MacroSourceKind.lipsync =>
+      '${sub.isEmpty ? 'open' : sub.toUpperCase()} ×${_fmt(a)}',
+    MacroSourceKind.midi =>
+      '${path == 'live' ? 'Live ' : ''}${switch (sub) {
+        'pitch' => 'Pitch',
+        'gate' => 'Gate',
+        _ => 'Vel',
+      }}',
+    MacroSourceKind.osc => path.isEmpty ? '/slider/1' : path,
     MacroSourceKind.layer =>
       ref <= 0 ? sub : '${_layerLabel(layers, ref)} · $sub',
   };
@@ -171,6 +189,18 @@ Map<int, MacroSource> parseMacroSources(String raw) {
           inMin: lo,
           inMax: hi,
         );
+      case 'osc':
+        final addr = parts.length > 2 ? parts[2] : '/slider/1';
+        final lo = parts.length > 3 ? (double.tryParse(parts[3]) ?? 0.0) : 0.0;
+        final hi = parts.length > 4 ? (double.tryParse(parts[4]) ?? 1.0) : 1.0;
+        out[slot] = MacroSource.osc(address: addr, inMin: lo, inMax: hi);
+      case 'lipsync':
+        final ref = parts.length > 2 ? (int.tryParse(parts[2]) ?? 0) : 0;
+        final vowel = parts.length > 3 ? parts[3] : 'open';
+        final gain = parts.length > 4
+            ? (double.tryParse(parts[4]) ?? 1.5)
+            : 1.5;
+        out[slot] = MacroSource.lipsync(layerId: ref, vowel: vowel, gain: gain);
       default:
         out.remove(slot);
     }
@@ -187,9 +217,13 @@ String writeMacroSources(Map<int, MacroSource> sources) => [
           '$s wave ${src.sub.isEmpty ? 'sine' : src.sub} ${_fmt(src.a)} ${_fmt(src.b)}',
         MacroSourceKind.audio =>
           '$s audio ${src.ref} ${_fmt(src.a)} ${_fmt(src.b)}',
+        MacroSourceKind.lipsync =>
+          '$s lipsync ${src.ref} ${src.sub.isEmpty ? 'open' : src.sub} ${_fmt(src.a)}',
         MacroSourceKind.midi =>
           '$s midi ${src.sub.isEmpty ? 'vel' : src.sub} ${src.ref}'
               '${src.path.trim().isEmpty ? '' : ' ${src.path.trim()}'}',
+        MacroSourceKind.osc =>
+          '$s osc ${src.path.trim().isEmpty ? '/slider/1' : src.path.trim()} ${_fmt(src.a)} ${_fmt(src.b)}',
         MacroSourceKind.layer =>
           '$s layer ${src.ref} ${src.sub.isEmpty ? 'rotate' : src.sub} ${_fmt(src.a)} ${_fmt(src.b)}',
         MacroSourceKind.knob => '',

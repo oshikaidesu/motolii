@@ -380,9 +380,12 @@ target_link_libraries(motolii_community_p5js PUBLIC motolii_flags motolii_base m
 
 # Video, sound and MIDI, on GStreamer.
 add_library(motolii_media STATIC
+  media/live_input.cpp
+  $<IF:$<BOOL:${APPLE}>,media/live_midi_mac.mm,media/live_midi_stub.cpp>
   media/midi_notes.cpp
   media/midi_roll.cpp
   media/sound_level.cpp
+  media/sound_lipsync.cpp
   media/sound_playback.cpp
   media/video_datamosh.cpp
   media/video_frame.cpp
@@ -393,7 +396,8 @@ target_sources(motolii_media PRIVATE $<TARGET_OBJECTS:video_flash_check> $<TARGE
 target_link_directories(motolii_media PUBLIC ${IRIS}/opencv_out/lib ${IRIS}/opencv_out/lib/opencv4/3rdparty)
 if(APPLE)
   target_link_libraries(motolii_media PUBLIC PkgConfig::GSTREAMER PkgConfig::FFMPEG ${IRIS}/lib/libiris.a
-    opencv_features2d opencv_videoio opencv_imgcodecs opencv_imgproc opencv_core tegra_hal)
+    opencv_features2d opencv_videoio opencv_imgcodecs opencv_imgproc opencv_core tegra_hal
+    "-framework CoreMIDI" "-framework Foundation")
 else()
   # OpenCV names its Windows libraries with its version (opencv_core4130.lib): found by their names' start.
   file(GLOB OPENCV_LIBRARIES ${IRIS}/opencv_out/lib/opencv_features2d*.lib ${IRIS}/opencv_out/lib/opencv_videoio*.lib
@@ -457,12 +461,16 @@ target_sources(motolii_stage_canvas PRIVATE $<TARGET_OBJECTS:thorvg_path_operato
 target_link_libraries(motolii_stage_canvas PUBLIC ${THORVG}/build_dawn/src/libthorvg-1.a skia_libraries
   ${THIRD_PARTY}/libtess2/build/libtess2.a)
 
-# Adapter: generic recognition ports (macOS Vision.framework + ONNX Runtime).
+# Adapter: generic recognition ports (macOS Vision.framework + Speech.framework + ONNX Runtime).
 add_library(motolii_community_vision STATIC
   $<IF:$<BOOL:${APPLE}>,community/vision/vision_mac.mm,community/vision/vision_stub.cpp>
+  $<IF:$<BOOL:${APPLE}>,community/vision/speech_mac.mm,community/vision/speech_stub.cpp>
   community/vision/vision_onnx.cpp
   community/vision/vision_fx.cpp)
 target_link_libraries(motolii_community_vision PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs motolii_stage_effects)
+if(APPLE)
+  target_link_libraries(motolii_community_vision PUBLIC "-framework Speech")
+endif()
 if(EXISTS ${THIRD_PARTY}/onnxruntime/lib)
   target_link_directories(motolii_community_vision PUBLIC ${THIRD_PARTY}/onnxruntime/lib)
   target_link_libraries(motolii_community_vision PUBLIC onnxruntime)

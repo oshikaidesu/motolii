@@ -85,12 +85,13 @@ struct DocValueCache {
       macro_maps;
   // Parsed signal input sources (`macro_sources` word property) per layer.
   struct MacroSource {
-    enum Kind { kKnob, kWave, kAudio, kMidi, kLayer } kind = kKnob;
-    std::string sub;   // wave shape, midi mode, or source layer prop
-    std::string path;  // midi file path (optional)
-    int ref = 0;       // source layer id (audio/layer) or midi channel
-    double a = 1.0;    // wave hz, audio gain, or layer input min
-    double b = 0.0;    // wave phase, audio smooth (s), or layer input max
+    enum Kind { kKnob, kWave, kAudio, kMidi, kLayer, kOsc, kLipsync } kind =
+        kKnob;
+    std::string sub;   // wave shape, midi mode, vowel, or source layer prop
+    std::string path;  // midi file path ("live" for live CoreMIDI) or OSC addr
+    int ref = 0;       // source layer id (audio/lipsync/layer) or midi channel
+    double a = 1.0;    // wave hz, audio/lipsync gain, or layer/osc input min
+    double b = 0.0;    // wave phase, audio smooth (s), or layer/osc input max
   };
   std::unordered_map<int, std::array<MacroSource, 8>> macro_sources;
 };

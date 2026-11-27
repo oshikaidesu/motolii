@@ -173,6 +173,16 @@ void main() {
       4,
       const MacroSource.layer(layerId: 2, prop: 'rotate', inMin: 0, inMax: 180),
     );
+    srcRaw = setMacroSource(
+      srcRaw,
+      5,
+      const MacroSource.osc(address: '/vj/zoom', inMin: 0, inMax: 10),
+    );
+    srcRaw = setMacroSource(
+      srcRaw,
+      6,
+      const MacroSource.lipsync(layerId: 10, vowel: 'a', gain: 2),
+    );
     final parsed = parseMacroSources(srcRaw);
     expect(parsed[1]!.kind, MacroSourceKind.wave);
     expect(parsed[1]!.sub, 'saw');
@@ -184,6 +194,13 @@ void main() {
     expect(parsed[4]!.kind, MacroSourceKind.layer);
     expect(parsed[4]!.sub, 'rotate');
     expect(parsed[4]!.b, 180);
+    expect(parsed[5]!.kind, MacroSourceKind.osc);
+    expect(parsed[5]!.path, '/vj/zoom');
+    expect(parsed[5]!.b, 10);
+    expect(parsed[6]!.kind, MacroSourceKind.lipsync);
+    expect(parsed[6]!.ref, 10);
+    expect(parsed[6]!.sub, 'a');
+    expect(parsed[6]!.a, 2);
 
     // Resetting back to knob removes the entry.
     srcRaw = setMacroSource(srcRaw, 1, const MacroSource.knob());
@@ -341,6 +358,40 @@ void main() {
           (w) => w.containsKey('v_macro_sources'),
         )['v_macro_sources'],
         '2 layer 10 scale_x -180 180',
+      );
+
+      // Switch to LipSync -> vowel A.
+      await tester.tap(find.byKey(const ValueKey('macros:kind:lipsync')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('macros:lipsync:vowel:a')));
+      await tester.pumpAndSettle();
+      expect(
+        words.lastWhere(
+          (w) => w.containsKey('v_macro_sources'),
+        )['v_macro_sources'],
+        '2 lipsync 10 a 1.5',
+      );
+
+      // Switch to OSC.
+      await tester.tap(find.byKey(const ValueKey('macros:kind:osc')));
+      await tester.pumpAndSettle();
+      expect(
+        words.lastWhere(
+          (w) => w.containsKey('v_macro_sources'),
+        )['v_macro_sources'],
+        '2 osc /slider/1 0 1',
+      );
+
+      // Switch to MIDI and toggle Live CoreMIDI mode.
+      await tester.tap(find.byKey(const ValueKey('macros:kind:midi')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('macros:midi:live')));
+      await tester.pumpAndSettle();
+      expect(
+        words.lastWhere(
+          (w) => w.containsKey('v_macro_sources'),
+        )['v_macro_sources'],
+        '2 midi vel -1 live',
       );
     },
   );
