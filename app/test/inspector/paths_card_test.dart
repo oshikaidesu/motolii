@@ -162,4 +162,72 @@ void main() {
       expect(zigzagVal, lessThanOrEqualTo(0.3));
     },
   );
+
+  testWidgets('PathsPicker only offers operators declared on the layer card', (
+    tester,
+  ) async {
+    const imagePaths = '''
+struct Params {
+  /// @label(Round) @ui(bar) @range(0, 0.5) @unit() @default(0)
+  round: f32,
+  /// @label(Smooth) @ui(bar) @range(0, 1) @unit() @default(0)
+  path_smooth: f32,
+}
+''';
+    tester.view.physicalSize = const Size(372, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final live =
+        ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>((
+          const {},
+          const {},
+        ));
+    addTearDown(live.dispose);
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xFF111111),
+        debugShowCheckedModeBanner: false,
+        pageRouteBuilder: <T>(settings, builder) =>
+            PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
+        home: InspectorHost(
+          layer: InspectedLayer(
+            kind: Kind.shape,
+            title: 'Photo',
+            cards: [
+              CardDeclaration(
+                'Paths',
+                imagePaths,
+                toneOf: () => const Color(0xFF9AA4B2),
+              ),
+            ],
+          ),
+          snapshot: const InspectorSnapshot(),
+          actions: const CardActions(),
+          edits: InspectorEdits(
+            onValues: (_, {required live}) {},
+            onDrop: () {},
+            onKey: (_, _) {},
+            onWords: (_, {required live}) => true,
+            onAnimateAll: (_) {},
+            together: (tells) => tells(),
+            onRoute: (_) {},
+            onAim: (_) {},
+          ),
+          live: live,
+          child: const InspectorPanel(width: 372, height: 900),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('paths-add-operator')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('paths-pick:round')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('paths-pick:path_smooth')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('paths-pick:bloat')), findsNothing);
+    expect(find.byKey(const ValueKey('paths-pick:trim')), findsNothing);
+    expect(find.byKey(const ValueKey('paths-pick:zigzag')), findsNothing);
+  });
 }

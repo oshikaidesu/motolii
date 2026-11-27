@@ -129,12 +129,14 @@ class _PathsBodyState extends State<PathsBody> {
   /// Reads the active operator order from `v_path_ops`, falling back to active
   /// non-zero legacy single properties when `v_path_ops` has no valid entries.
   List<String> _orderOf(InspectorValues doc) {
+    final params = _params;
     final raw = (doc.strings['v_path_ops'] ?? '').trim();
     if (raw.isNotEmpty) {
       final parsed = [
         for (final tok in raw.split(RegExp(r'\s+')))
           if (tok.isNotEmpty &&
               !_isSub(tok) &&
+              params.containsKey(splitPathOpId(tok).$2) &&
               PathsBody._stackable.contains(splitPathOpId(tok).$2))
             tok,
       ];
@@ -142,7 +144,10 @@ class _PathsBodyState extends State<PathsBody> {
     }
     return [
       for (final id in PathsBody._stackable)
-        if (!_isSub(id) && (doc.get('v_$id') ?? 0) != 0.0) id,
+        if (params.containsKey(id) &&
+            !_isSub(id) &&
+            (doc.get('v_$id') ?? 0) != 0.0)
+          id,
     ];
   }
 
@@ -305,7 +310,11 @@ class _PathsBodyState extends State<PathsBody> {
                   onRemoveAt: (i, entry) => _removeAt(doc, i, entry),
                   onReorder: (from, to) => _reorder(doc, from, to),
                 ),
-              PathsPicker(isSub: _isSub, onAdd: (kind) => _add(doc, kind)),
+              PathsPicker(
+                available: params.keys.toSet(),
+                isSub: _isSub,
+                onAdd: (kind) => _add(doc, kind),
+              ),
             ],
           ),
         );

@@ -11,8 +11,15 @@ import 'package:motolii/widgets/controls.dart' show Pressable;
 
 /// The "+ Operator" button and the grouped popover picker anchored to it.
 class PathsPicker extends StatefulWidget {
-  const PathsPicker({required this.isSub, required this.onAdd, super.key});
+  const PathsPicker({
+    required this.available,
+    required this.isSub,
+    required this.onAdd,
+    super.key,
+  });
 
+  /// Operator property IDs supported by the current layer's card.
+  final Set<String> available;
   final bool Function(String id) isSub;
   final void Function(String id) onAdd;
 
@@ -50,6 +57,11 @@ class _PathsPickerState extends State<PathsPicker> {
 
   @override
   Widget build(BuildContext context) {
+    final hasAny = PathsPicker._groups.any(
+      (g) =>
+          g.$2.any((id) => widget.available.contains(id) && !widget.isSub(id)),
+    );
+    if (!hasAny) return const SizedBox.shrink();
     return NakedPopover(
       controller: _menu,
       useRootOverlay: true,
@@ -105,7 +117,7 @@ class _PathsPickerState extends State<PathsPicker> {
   List<Widget> _buildGroup(String group, List<String> ids) {
     final available = [
       for (final id in ids)
-        if (!widget.isSub(id)) id,
+        if (widget.available.contains(id) && !widget.isSub(id)) id,
     ];
     if (available.isEmpty) return [];
     return [

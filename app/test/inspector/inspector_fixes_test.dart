@@ -394,7 +394,13 @@ struct Stage {
     ) async {
       String? picked;
       await tester.pumpWidget(
-        _surface(PathsPicker(isSub: (_) => false, onAdd: (id) => picked = id)),
+        _surface(
+          PathsPicker(
+            available: const {'round', 'trim'},
+            isSub: (_) => false,
+            onAdd: (id) => picked = id,
+          ),
+        ),
       );
       expect(find.byKey(const ValueKey('paths-pick:round')), findsNothing);
 

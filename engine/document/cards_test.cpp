@@ -504,5 +504,67 @@ TEST(Cards, CameraRigScaleKeeps2DScreenLockedAcrossFovAndOrtho) {
   EXPECT_NEAR(doc_camera_rig_scale(*doc.d, 1, orthoCam, false), 2.0, 1e-6);
 }
 
+TEST(Cards, HidesInapplicableCardsAndSubtypeProperties) {
+  // Null / group layers must not show Fill or Paths (neither active nor under More).
+  Layer grp("shape");
+  grp.Say("shape", "null");
+  const std::string grpCards = grp.Cards();
+  EXPECT_FALSE(Has(grpCards, "Fill")) << grpCards;
+  EXPECT_FALSE(Has(grpCards, "Paths")) << grpCards;
+  EXPECT_FALSE(Has(grp.more, "Fill")) << grp.more;
+  EXPECT_FALSE(Has(grp.more, "Paths")) << grp.more;
+
+  // 2D JS sketch layers (p5.js) have no vector paths at all.
+  Layer sketch("image");
+  sketch.Say("file", "/tmp/hud.js");
+  const std::string skCards = sketch.Cards();
+  EXPECT_FALSE(Has(skCards, "Paths")) << skCards;
+  EXPECT_FALSE(Has(sketch.more, "Paths")) << sketch.more;
+  EXPECT_FALSE(Has(skCards, "Fill")) << skCards;
+
+  // Raster image and text layers tuck Paths under More until used.
+  Layer pic("image");
+  pic.Say("file", "/tmp/photo.png");
+  EXPECT_FALSE(Has(pic.Cards(), "Paths"));
+  EXPECT_TRUE(Has(pic.more, "Paths")) << pic.more;
+
+  Layer txt("text");
+  EXPECT_FALSE(Has(txt.Cards(), "Paths"));
+  EXPECT_TRUE(Has(txt.more, "Paths")) << txt.more;
+  txt.Put("trim", 0.4);
+  EXPECT_TRUE(Has(txt.Cards(), "Paths"));
+
+  // Circle shapes do not expose polygon/star points/inner or path_falloff.
+  Layer circle("shape");
+  circle.Say("shape", "circle");
+  const std::string cCards = circle.Cards();
+  EXPECT_TRUE(Has(cCards, "Paths")) << cCards;
+  EXPECT_EQ(cCards.find(" points"), std::string::npos) << cCards;
+  EXPECT_EQ(cCards.find(" inner"), std::string::npos) << cCards;
+  EXPECT_EQ(cCards.find(" path_falloff"), std::string::npos) << cCards;
+
+  // Light cards expose only subtype-appropriate properties.
+  Layer sun("light");
+  sun.Say("file", "sun");
+  const std::string sunCards = sun.Cards();
+  EXPECT_NE(sunCards.find("sun_size"), std::string::npos) << sunCards;
+  EXPECT_EQ(sunCards.find("falloff"), std::string::npos) << sunCards;
+  EXPECT_EQ(sunCards.find("cone"), std::string::npos) << sunCards;
+
+  Layer point("light");
+  point.Say("file", "point");
+  const std::string ptCards = point.Cards();
+  EXPECT_NE(ptCards.find("falloff"), std::string::npos) << ptCards;
+  EXPECT_EQ(ptCards.find("cone"), std::string::npos) << ptCards;
+  EXPECT_EQ(ptCards.find("sun_size"), std::string::npos) << ptCards;
+
+  Layer spot("light");
+  spot.Say("file", "spot");
+  const std::string spCards = spot.Cards();
+  EXPECT_NE(spCards.find("falloff"), std::string::npos) << spCards;
+  EXPECT_NE(spCards.find("cone"), std::string::npos) << spCards;
+  EXPECT_EQ(spCards.find("sun_size"), std::string::npos) << spCards;
+}
+
 }  // namespace
 }  // namespace motolii

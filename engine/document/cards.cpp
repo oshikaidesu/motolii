@@ -292,13 +292,39 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
   // lists applied effects under Motion and Opacity. Otherwise the effect cards
   // sit below ten mostly unused cards.
   std::string all, besides;
-  const bool behaviour = doc_word(d, layer, "kind") == "behaviour";
+  const std::string kind = doc_word(d, layer, "kind");
+  const std::string shape = doc_word(d, layer, "shape");
+  const std::string file = doc_word(d, layer, "file");
+  const bool behaviour = kind == "behaviour";
+  const bool is_null = kind == "shape" && shape == "null";
+  const bool is_js_image =
+      kind == "image" && file.size() >= 3 &&
+      file.compare(file.size() - 3, 3, ".js") == 0;
+  const bool shape_has_points =
+      kind != "shape" ||
+      doc_among("rect polygon star arc squircle cog spiral wave", shape);
+  const bool shape_has_inner =
+      kind != "shape" ||
+      doc_among("rect polygon star arc cog spiral chamfer wave", shape);
+  const bool open_line_shape =
+      kind == "shape" &&
+      (shape.empty() || doc_among("line path arc arrow spiral wave", shape));
   bool past = false;
   for (const DocCard& card : doc_cards) {
     past = past || card.later;
     // A behavior shows only its own card, not the cards of other layer kinds
     // whose properties happen to share a name with its parameters.
     if (behaviour && !(card.when && !strcmp(card.when, "file"))) continue;
+    // Null / group layers have no geometry, fill, paths, or surface shading.
+    if (is_null &&
+        doc_among("Fill Paths Connect Line Bevel Side Shine Surface Glass "
+                  "Lacquer Bubble",
+                  card.title))
+      continue;
+    // 2D JS sketches (p5.js) paint pixels directly and have no vector paths.
+    if (is_js_image && !strcmp(card.title, "Paths")) continue;
+    // Line end-caps/arrowheads only apply to open line/path shapes.
+    if (!strcmp(card.title, "Line") && layer != 0 && !open_line_shape) continue;
     if (card.when && card_reads(d, layer, card) == (card.is[0] == '!'))
       continue;
     std::string names;
@@ -307,18 +333,35 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
     // AbsentMotion: Color & Fill, Blending, Transform, Edit, Effects, and Speed
     // for a video). The rest are shown by More. The canvas's own cards are
     // shown together by Stage settings.
-    bool said = !card.added || layer == 0;
+    // Paths on text/image and Fill (stroke-only) on image stay tucked under More
+    // until a value is set so non-shape layers stay clean.
+    const bool optional_for_kind =
+        (!strcmp(card.title, "Paths") && (kind == "image" || kind == "text")) ||
+        (!strcmp(card.title, "Fill") && kind == "image");
+    bool said = (!card.added && !optional_for_kind) || layer == 0;
     for (const char* at = card.names; *at;) {
       const size_t len = strcspn(at, " ");
       const std::string n(at, len);
-      said = said || !doc_word(d, layer, n.c_str()).empty() ||
-             doc_keys(d, layer, n.c_str());
-      // A solid with no animation of its own has nothing to play.
-      const bool still = (n == "animation" || n == "speed") &&
-                         doc_word(d, layer, "kind") == "solid" &&
-                         doc_words(d, layer, "animation").empty();
-      if (has.find(" " + n + " ") != std::string::npos && !still)
-        names += (names.empty() ? "" : " ") + n;
+      // Skip shape/light properties that have no effect on this subtype.
+      const bool inapplicable =
+          (n == "points" && !shape_has_points) ||
+          (n == "inner" && !shape_has_inner) ||
+          (n == "path_falloff" && shape != "path") ||
+          (kind == "light" &&
+           ((file == "sun" && (n == "falloff" || n == "cone")) ||
+            (file == "point" &&
+             (n == "cone" || n == "sun_size" || n == "sun_halo")) ||
+            (file == "spot" && (n == "sun_size" || n == "sun_halo"))));
+      if (!inapplicable) {
+        said = said || !doc_word(d, layer, n.c_str()).empty() ||
+               doc_keys(d, layer, n.c_str());
+        // A solid with no animation of its own has nothing to play.
+        const bool still = (n == "animation" || n == "speed") &&
+                           kind == "solid" &&
+                           doc_words(d, layer, "animation").empty();
+        if (has.find(" " + n + " ") != std::string::npos && !still)
+          names += (names.empty() ? "" : " ") + n;
+      }
       at += len + (at[len] ? 1 : 0);
     }
     // Expand per-instance path operators listed in `path_ops` ("id:kind") so
