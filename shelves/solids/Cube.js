@@ -7,5 +7,5 @@ import * as THREE from '../../engine/third_party/js/three/three.core.js';
 import { RoundedBoxGeometry } from '../../engine/third_party/js/three/RoundedBoxGeometry.js';
 export function solid(k) {
     const a = k.size * k.h;
-    return k.smoothing > 0 ? new RoundedBoxGeometry(a, a, a, 4, k.smoothing * a) : new THREE.BoxGeometry(a, a, a);
+    return k.smoothing > 0 ? new RoundedBoxGeometry(a, a, a, 12, k.smoothing * a) : new THREE.BoxGeometry(a, a, a, 24, 24, 24);
 }

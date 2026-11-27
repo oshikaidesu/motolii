@@ -38,15 +38,31 @@ std::string solid_text(const std::string& file) { return read_text(file); }
 
 }  // namespace
 
-// See solid_three.h.
-bool solid_is(const std::string& file) {
-  return std::filesystem::path(file).extension() == ".js" &&
-         solid_text(file).find("export function solid") != std::string::npos;
+// Cached by (file, mtime) since doc_fx_list / doc_layers_fx query every frame.
+static std::pair<bool, bool> solid_flags(const std::string& file) {
+  if (std::filesystem::path(file).extension() != ".js") return {false, false};
+  static std::mutex lock;
+  static std::map<std::string,
+                  std::pair<std::filesystem::file_time_type,
+                            std::pair<bool, bool>>>
+      known;
+  std::error_code wrong;
+  const auto stamp = std::filesystem::last_write_time(file, wrong);
+  std::lock_guard<std::mutex> guard(lock);
+  auto at = known.find(file);
+  if (at == known.end() || at->second.first != stamp) {
+    const std::string text = solid_text(file);
+    const bool is = text.find("export function solid") != std::string::npos;
+    const bool reads = is && text.find("k.alpha") != std::string::npos;
+    at = known.insert_or_assign(file, std::make_pair(stamp, std::make_pair(is, reads)))
+             .first;
+  }
+  return at->second.second;
 }
 // See solid_three.h.
-bool solid_reads(const std::string& file) {
-  return solid_text(file).find("k.alpha") != std::string::npos;
-}
+bool solid_is(const std::string& file) { return solid_flags(file).first; }
+// See solid_three.h.
+bool solid_reads(const std::string& file) { return solid_flags(file).second; }
 
 namespace {
 

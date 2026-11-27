@@ -46,6 +46,13 @@ void thing_effects_draw(Stage& s, ScreenStack& st, filament::View* v,
                         const ScreenTextures& textures = nullptr,
                         ThingFx* owner = nullptr);
 
+// One GPU vertex-deformer step (.wgsl compute shader + its current slider
+// values). Multiple steps stack in order via ping-pong GPU storage buffers.
+struct PointsStep {
+  std::string file;
+  std::vector<float> knobs;
+};
+
 // A layer's effect state: its own view, effect chain, and result sheet.
 struct ThingFx {
   ScreenStack st;
@@ -102,9 +109,8 @@ struct ThingFx {
   Mesh* solid = nullptr;
   filament::MaterialInstance* solidLook = nullptr;
   bool solidRepeat = false;
-  // Points file (.wgsl compute shader), its current parameters.
-  std::string pointsFile;
-  std::vector<float> pointsKnobs;
+  // Stacked points files (.wgsl compute shaders) and their current parameters.
+  std::vector<PointsStep> pointsSteps;
   struct PointsFx* points = nullptr;
   // Alpha sampled from the layer's image: w×h grid, times = readback count.
   struct Cover {
@@ -184,6 +190,16 @@ bool points_is(const std::string& file);
 // It is run with 64 points to a workgroup, so its entry is
 // `@compute @workgroup_size(64)` and point i is global_invocation_id.x. The
 // buffers may be longer than the solid has points.
+// Runs a stack of points compute shaders directly on any Mesh with
+// `m->objects == true`, ping-ponging GPU position/normal buffers in order.
+void mesh_points_deform(Stage& s, Mesh* m,
+                        const std::vector<PointsStep>& steps,
+                        struct PointsFx*& state);
+// Restores a mesh's original undeformed vertex/tangent buffers after all
+// points modifiers are removed or turned off.
+void mesh_points_restore(Stage& s, Mesh* m, struct PointsFx*& state);
+// Releases host-side PointsFx tracking state.
+void points_fx_free(struct PointsFx*& state);
 void thing_fx_points(Stage& s, ThingFx& e);
 
 // Reads back the coverage (alpha) of the layer's image, for a shape built from

@@ -25,6 +25,7 @@
 #include "document/evaluate/value_at.h"
 #include "document/match/rebuild.h"
 #include "shelf/shelf_folders.h"
+#include "stage/layer_effects/layer_fx.h"
 #include "stage/render/gltf_model.h"
 #include "stage/render/point_cloud.h"
 #include "stage/render/render_layers.h"
@@ -77,6 +78,9 @@ Mesh* built_in_mesh(const std::string& shape) {
     return nullptr;
   }
   Mesh* m = new Mesh;
+  // Separate buffer objects let GPU points modifiers deform built-in 3D solids
+  // directly in-place without an offscreen Plane.js detour.
+  m->objects = true;
   m->pos.resize(built.pos.size() / 3), m->nrm.resize(built.pos.size() / 3),
       m->uv.resize(built.uv.size() / 2);
   std::memcpy(m->pos.data(), built.pos.data(),
@@ -248,18 +252,23 @@ void file_model_with_material(LayerBuild& build, const ModelSurface& wear) {
   const int layer = build.layer;
   DocShownLayer& made = build.made;
   const std::string& file = build.file;
-  const bool glass = wear.glass;
+  const bool glass = wear.glass, own = wear.own;
+  made.shape = solid_mesh(file.c_str());
+  if (made.shape) made.shape->objects = true;
+  const int copies = std::max(1, (int)build.number("copies", 1));
   MaterialInstance* look =
-      (made.shape = solid_mesh(file.c_str()))
-          ? glass ? thick_glass(s, made.shape, {mat4f{}})
-                  : with_material(build, wear, made.shape,
-                                  (int)build.number("copies", 1))
-          : nullptr;
+      !made.shape ? nullptr
+      : glass     ? thick_glass(s, made.shape, {mat4f{}})
+      : own       ? with_material(build, wear, made.shape, copies)
+                  : add(s, made.shape, wear.model,
+                        std::vector<mat4f>((size_t)copies, mat4f{}));
   made.look = look;
   if (!look)
     made.shape = nullptr;
   else if (glass)
     glassy(d, layer, look);
+  else if (!own)
+    plain(look, wear.tone, wear.surface);
 }
 
 }  // namespace
@@ -280,13 +289,18 @@ void match_model(LayerBuild& build) {
   const Surface& surface = wear.surface;
   const std::string& shading = wear.shading;
   const char* model = wear.model;
+  const bool has_points_fx = [&] {
+    for (const std::string& w : doc_fx_list(build.d, build.layer))
+      if (points_is(w)) return true;
+    return false;
+  }();
   if (coloured && rgb < 0 && ramp.empty())
     why = "a solid's fill is six digits, as ff3366, or glass";
   else if (!shape.empty())
     built_in_model(build, wear);
   else if (std::filesystem::path(file).extension() == ".ply")
     point_cloud(build);
-  else if (glass || own)
+  else if (glass || own || has_points_fx)
     file_model_with_material(build, wear);
   // Keep the file's own look unless a fill colour, a shading or a material
   // is given.

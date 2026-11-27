@@ -155,14 +155,28 @@ void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
                      std::to_string(e.size.y) + " " +
                      std::to_string(e.cover->times);
   for (const auto& [n, v] : e.parameters)
-    said += " " + n + "=" + std::to_string(v);
+    if (n != "roughness" && n != "metallic")
+      said += " " + n + "=" + std::to_string(v);
   for (const auto& [n, w] : e.words) said += " " + n + ":" + w;
   const auto lit = e.parameters.find("lit");
   const bool flat = lit != e.parameters.end() && lit->second == 0;
   const char* const look =
       flat ? "solid_image_flat.filamat" : "solid_image.filamat";
   const bool anew = !e.solid || e.solidAs != look;
-  if (said == e.solidSaid || (anew && inFrame)) return;
+  const auto sync_surface = [&] {
+    if (!flat && e.solidLook) {
+      const auto r = e.parameters.find("roughness");
+      const auto m = e.parameters.find("metallic");
+      e.solidLook->setParameter("roughness",
+                                r != e.parameters.end() ? (float)r->second : 0.5f);
+      e.solidLook->setParameter("metallic",
+                                m != e.parameters.end() ? (float)m->second : 0.f);
+    }
+  };
+  if (said == e.solidSaid || (anew && inFrame)) {
+    sync_surface();
+    return;
+  }
   SolidMesh built;
   std::string why;
   if (!solid_three(e.solidFile, e.parameters, e.words, e.size.x, e.size.y,
@@ -191,15 +205,17 @@ void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
   std::memcpy(m->uv.data(), built.uv.data(), built.uv.size() * sizeof(float));
   m->idx = std::move(built.idx);
   e.solidRepeat = built.repeat;
-  if (!anew) return reshape(s, m, {(uint32_t)m->idx.size()});
+  if (!anew) {
+    reshape(s, m, {(uint32_t)m->idx.size()});
+    sync_surface();
+    return;
+  }
   e.solid = m, e.solidAs = look;
   e.solidLook = add(s, m, look, {mat4f{}}, 1, true);
   if (!e.solidLook) return;
   // Give it an image from the start, as the sheet does.
   e.solidLook->setParameter("image", white_point(s), TextureSampler());
-  if (!flat)
-    e.solidLook->setParameter("roughness", 0.5f),
-        e.solidLook->setParameter("metallic", 0.f);
+  sync_surface();
 }
 
 void thing_fx_cover(Stage& s, ThingFx& e, int cells) {

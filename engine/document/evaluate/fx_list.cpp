@@ -143,7 +143,7 @@ std::string doc_fx_values_id(Doc& d, const std::string& entry) {
   const std::string ext =
       std::filesystem::path(file).extension().generic_string();
   return aviutl_is(file) || ext == ".mjs" || ext == ".am" || ext == ".json" ||
-                 solid_is(file) || points_is(file)
+                 solid_is(file)
              ? ""
              : id;
 }

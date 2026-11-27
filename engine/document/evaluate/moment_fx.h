@@ -84,6 +84,9 @@ bool doc_layer_stands(Doc& d, int layer, ThingFx& e);
 // Whether a solid shows its own effect image (effected_solid.mat).
 bool doc_layer_shows(Doc& d, int layer, ThingFx& e);
 
+// Collects all active points_is (.wgsl compute) deformers on `layer` in stack
+// order with their per-instance evaluated slider values.
+std::vector<PointsStep> doc_points_steps(Doc& d, int layer);
 // Rebuilds effect passes for all layers with own effects (layer_fx.h).
 void doc_layers_fx(Doc& d);
 // Gives each backdrop-reading layer its own image of what lies under it.

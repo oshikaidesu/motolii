@@ -30,6 +30,7 @@
 #include "document/evaluate/evaluate_shape.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/material.h"
+#include "document/evaluate/moment_fx.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"
 #include "document/evaluate/sketch.h"
@@ -344,6 +345,19 @@ void layer_evaluated(const Evaluation& evaluation, size_t i) {
   }
   const CopyPlaces places = evaluate_copy_places(d, layer, now);
   evaluate_splat(d, layer, t, now);
+  // Direct GPU vertex-deformer stack on built-in / file 3D meshes.
+  if (t.shape && t.shape->objects) {
+    const auto fxIt = d.effects.layerFx.find(layer);
+    const bool solidOverride =
+        fxIt != d.effects.layerFx.end() && !fxIt->second.solidFile.empty();
+    if (!solidOverride) {
+      const std::vector<PointsStep> psteps = doc_points_steps(d, layer);
+      if (!psteps.empty())
+        mesh_points_deform(s, t.shape, psteps, t.pointsFx);
+      else if (t.pointsFx)
+        mesh_points_restore(s, t.shape, t.pointsFx);
+    }
+  }
   evaluate_copies_placed(d, layer, t, m, now, lies[i].solid, places);
   evaluate_scripted_copy_colours(d, layer, t, m);
   const LayerOpacity layer_opacity = evaluate_opacity(d, layer, t, now);

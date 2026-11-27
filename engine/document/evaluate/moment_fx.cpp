@@ -50,11 +50,22 @@ bool doc_holds_fx(Doc& d, int layer) {
   return doc_fx_files(doc_fx_steps(d, layer));
 }
 bool doc_own_fx(Doc& d, int layer) {
-  if (doc_fx_files(doc_fx_steps(d, layer))) return true;
+  const auto shown = d.on_stage.shown.find(layer);
+  const bool has_direct_mesh =
+      shown != d.on_stage.shown.end() && shown->second.shape &&
+      shown->second.shape->objects;
+  const std::vector<std::string> steps = doc_fx_steps(d, layer);
+  if (has_direct_mesh) {
+    // Direct 3D meshes deform in-place via mesh_points_deform; only non-points
+    // effects (pixel shaders or solid_is overrides) need an offscreen pass.
+    for (const std::string& w : steps)
+      if (!points_is(w) && doc_fx_files({w})) return true;
+  } else if (doc_fx_files(steps)) {
+    return true;
+  }
   // A 3D solid or extruded layer placed in `2d` space renders in its own
   // depth-tested offscreen pass and composites in strict timeline order so
   // spinning 3D overlays never penetrate the 3D scene behind.
-  const auto shown = d.on_stage.shown.find(layer);
   if (shown != d.on_stage.shown.end() && shown->second.space == 2) {
     if (shown->second.solid || shown->second.shape) return true;
     if (shown->second.drawn && shown->second.drawn->boxed.z > 0.f &&
@@ -63,6 +74,30 @@ bool doc_own_fx(Doc& d, int layer) {
       return true;
   }
   return false;
+}
+
+std::vector<PointsStep> doc_points_steps(Doc& d, int layer) {
+  std::vector<PointsStep> out;
+  const double now = d.stage ? d.stage->now : 0.0;
+  for (const std::string& entry : doc_fx_entries(d, layer)) {
+    const std::string path = fx_entry_path(entry);
+    if (!points_is(path)) continue;
+    const DocScript* sc = doc_script_of(d, path);
+    if (!sc) continue;
+    const std::string id = doc_fx_values_id(d, entry);
+    PointsStep st;
+    st.file = path;
+    st.knobs.reserve(sc->parameters.size());
+    for (size_t i = 0; i < sc->parameters.size(); ++i) {
+      if (sc->parameters[i].kind == "select") continue;
+      const std::string key =
+          id.empty() ? sc->names[i] : id + ":" + sc->names[i];
+      st.knobs.push_back(
+          (float)doc_number(d, layer, key.c_str(), now, sc->parameters[i].usual));
+    }
+    out.push_back(std::move(st));
+  }
+  return out;
 }
 bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
   thing_effects(*d.stage, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
@@ -115,11 +150,14 @@ void doc_layers_fx(Doc& d) {
     // Last solid shape in the fx list wins.
     for (const std::string& w : doc_fx_list(d, layer))
       if (solid_is(w)) e.solidFile = w;
-    e.pointsFile.clear();
-    for (const std::string& w : doc_fx_list(d, layer))
-      if (points_is(w)) e.pointsFile = w;
-    // A flat layer with a points file but no solid uses the shelf's Plane.
-    if (e.solidFile.empty() && !e.pointsFile.empty()) {
+    const auto shownIt = d.on_stage.shown.find(layer);
+    const bool has_direct_mesh =
+        shownIt != d.on_stage.shown.end() && shownIt->second.shape &&
+        shownIt->second.shape->objects;
+    e.pointsSteps = doc_points_steps(d, layer);
+    // A flat layer with points deformers and no solid uses the shelf's Plane.
+    // A 3D solid layer deforms its own mesh directly in evaluate_layers.
+    if (e.solidFile.empty() && !e.pointsSteps.empty() && !has_direct_mesh) {
       std::string plane;
       for (const std::filesystem::path& folder : doc_folders("solids"))
         if (std::error_code wrong;
@@ -148,16 +186,11 @@ void doc_layers_fx(Doc& d) {
     } else if (e.solid)
       take_off(s, e.solid), delete e.solid, e.solid = nullptr,
                                             e.solidSaid.clear();
-    // Run the points file on the solid with current parameters.
-    if (const DocScript* sc =
-            e.pointsFile.empty() ? nullptr : doc_script_of(d, e.pointsFile)) {
-      e.pointsKnobs.clear();
-      for (size_t i = 0; i < sc->parameters.size(); ++i)
-        if (sc->parameters[i].kind != "select")
-          e.pointsKnobs.push_back(
-              (float)doc_number(d, layer, sc->names[i].c_str(), d.stage->now,
-                                sc->parameters[i].usual));
+    // Run stacked points deformers on e.solid (flat layers / solid_is).
+    if (e.solid && !e.pointsSteps.empty()) {
       thing_fx_points(s, e);
+    } else if (e.solid && e.points) {
+      mesh_points_restore(s, e.solid, e.points);
     }
     e.st.sounds = [&d, layer = layer](const std::string& file,
                                       const std::string& name, bool fft,

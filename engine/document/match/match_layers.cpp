@@ -35,6 +35,7 @@
 #include "media/video_layer.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_flat.h"
+#include "stage/layer_effects/layer_fx.h"
 #include "stage/render/gltf_model.h"
 #include "stage/render/render_layers.h"
 #include "stage/render/render_stage.h"
@@ -87,6 +88,7 @@ void take_layer_off(Doc& d, Stage& s,
         utils::EntityManager::get().destroy(it->second.light);
   }
   // The sorting of a point cloud is dropped with it.
+  points_fx_free(it->second.pointsFx);
   if (it->second.shape)
     s.playing.erase(it->second.shape), take_off(s, it->second.shape);
 }

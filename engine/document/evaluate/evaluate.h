@@ -167,8 +167,10 @@ struct DocShownLayer {
   // stage's own scene, where the layer was made.
   filament::Scene* scene = nullptr;
   int channel = -1;
-  // A solid's own material, made by the render code. A matte cuts it.
+  // The layer's solid's material, made by the render code. A matte cuts it.
   filament::MaterialInstance* look = nullptr;
+  // Direct GPU vertex-deformer state when `points_is` shaders deform `shape`.
+  struct PointsFx* pointsFx = nullptr;
   // A 3D layer of an After Effects image: a sheet of its own, placed where
   // the layer is.
   struct Deep {
