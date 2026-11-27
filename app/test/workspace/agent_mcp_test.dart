@@ -20,7 +20,11 @@ import 'package:motolii/workspace/agent/layer_code.dart'
 import 'package:motolii/workspace/state/custom_panel_service.dart'
     show normalizePanelColorWord;
 import 'package:motolii/workspace/state/motolii_mcp_bridge.dart'
-    show MotoliiMcpBridge, composeFilmstripPng, inferAutoFilmstripTimes;
+    show
+        MotoliiMcpBridge,
+        composeFilmstripPng,
+        composeOnionSkinPng,
+        inferAutoFilmstripTimes;
 import 'package:motolii/workspace/state/motolii_ops_schema.dart'
     show
         motoliiMcpInstructions,
@@ -728,6 +732,18 @@ struct Params {
         // PNG signature + non-empty composed output
         expect(bytes.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
         expect(bytes.length, greaterThan(200));
+
+        final onionPath = '${tmp.path}/onion.png';
+        final onionRes = await composeOnionSkinPng(
+          inputs,
+          onionPath,
+          width: 160,
+          height: 90,
+        );
+        expect(onionRes, onionPath);
+        final onionBytes = File(onionPath).readAsBytesSync();
+        expect(onionBytes.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
+        expect(onionBytes.length, greaterThan(200));
       });
     },
   );

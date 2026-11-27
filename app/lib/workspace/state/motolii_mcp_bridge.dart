@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:acpd/acpd.dart' show HttpHeader, McpServer, McpServerHttp;
@@ -306,6 +307,24 @@ class MotoliiMcpBridge {
           'filmstrip': {
             'type': 'boolean',
             'description': 'When true with 2–4 `times`, stitches frames into ONE labeled 2x2 contact-sheet PNG (saves tokens while showing motion progression clearly).',
+          },
+          'onion': {
+            'type': 'boolean',
+            'description': 'When true, composites equally spaced frames (`from`..`to`, `steps` 3..8, or explicit `times`) into ONE onion-skin trajectory PNG to inspect easing spacing, pivot stability, and path arcs.',
+          },
+          'from': {
+            'type': 'number',
+            'description':
+                'Start time in seconds when `onion: true` (default 0.0).',
+          },
+          'to': {
+            'type': 'number',
+            'description':
+                'End time in seconds when `onion: true` (default 1.0).',
+          },
+          'steps': {
+            'type': 'integer',
+            'description': 'Number of equally spaced onion-skin samples (3..8, default 6).',
           },
         },
       },
@@ -717,10 +736,27 @@ class MotoliiMcpBridge {
 
       case 'render_frame':
         return _serialized(() async {
+          final wantOnion = args['onion'] == true;
           final times = <double?>[];
           if (args['times'] is List) {
-            for (final t in (args['times'] as List).take(4)) {
+            final maxN = wantOnion ? 8 : 4;
+            for (final t in (args['times'] as List).take(maxN)) {
               if (t is num) times.add(t.toDouble());
+            }
+          }
+          if (times.isEmpty && wantOnion) {
+            final tFrom = args['from'] is num
+                ? (args['from'] as num).toDouble()
+                : 0.0;
+            final tTo = args['to'] is num
+                ? (args['to'] as num).toDouble()
+                : tFrom + 1.0;
+            final steps =
+                (args['steps'] is num ? (args['steps'] as num).toInt() : 6)
+                    .clamp(3, 8);
+            final span = math.max(0.05, tTo - tFrom);
+            for (var i = 0; i < steps; i++) {
+              times.add(tFrom + span * (i / (steps - 1)));
             }
           }
           if (times.isEmpty) {
@@ -737,23 +773,44 @@ class MotoliiMcpBridge {
           if (frames.isEmpty) {
             return _text('Failed to render stage frame.', isError: true);
           }
-          final wantStrip = args['filmstrip'] == true && frames.length >= 2;
-          ({String path, String data, String mimeType})? strip;
-          if (wantStrip) {
+          final wantStrip =
+              !wantOnion && args['filmstrip'] == true && frames.length >= 2;
+          ({String path, String data, String mimeType})? composedImg;
+          String? composedKey;
+          if (wantOnion && frames.length >= 2) {
             final dir = '${ownFolder()}/programs/fx/_mcp';
-            final stripPath =
-                '$dir/strip_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.png';
-            final composed = await composeFilmstripPng([
+            final onionPath =
+                '$dir/onion_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.png';
+            final made = await composeOnionSkinPng([
               for (final f in frames) (at: f.at, path: f.path),
-            ], stripPath);
-            if (composed != null) {
-              final img = readBase64Image(composed);
+            ], onionPath);
+            if (made != null) {
+              final img = readBase64Image(made);
               if (img != null) {
-                strip = (
-                  path: composed,
+                composedImg = (
+                  path: made,
                   data: img.data,
                   mimeType: img.mimeType,
                 );
+                composedKey = 'onionSkinPath';
+              }
+            }
+          } else if (wantStrip) {
+            final dir = '${ownFolder()}/programs/fx/_mcp';
+            final stripPath =
+                '$dir/strip_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.png';
+            final made = await composeFilmstripPng([
+              for (final f in frames) (at: f.at, path: f.path),
+            ], stripPath);
+            if (made != null) {
+              final img = readBase64Image(made);
+              if (img != null) {
+                composedImg = (
+                  path: made,
+                  data: img.data,
+                  mimeType: img.mimeType,
+                );
+                composedKey = 'filmstripPath';
               }
             }
           }
@@ -763,7 +820,8 @@ class MotoliiMcpBridge {
                 'type': 'text',
                 'text': jsonEncode({
                   'ok': true,
-                  if (strip != null) 'filmstripPath': strip.path,
+                  if (composedImg != null && composedKey != null)
+                    composedKey: composedImg.path,
                   'frames': [
                     for (final f in frames)
                       {
@@ -774,11 +832,11 @@ class MotoliiMcpBridge {
                   'frame': ws.frame,
                 }),
               },
-              if (strip != null)
+              if (composedImg != null)
                 {
                   'type': 'image',
-                  'data': strip.data,
-                  'mimeType': strip.mimeType,
+                  'data': composedImg.data,
+                  'mimeType': composedImg.mimeType,
                 }
               else
                 for (final f in frames)
@@ -810,9 +868,11 @@ class MotoliiMcpBridge {
           var frames =
               <({double at, String path, String data, String mimeType})>[];
           ({String path, String data, String mimeType})? filmstrip;
+          String? onionPathOut;
           if (wantPreview) {
             final times = <double?>[];
             var autoStrip = false;
+            List<double>? autoOnionTimes;
             if (args['previewTimes'] is List) {
               for (final t in (args['previewTimes'] as List).take(4)) {
                 if (t is num) times.add(t.toDouble());
@@ -824,27 +884,68 @@ class MotoliiMcpBridge {
             if (times.isEmpty) {
               final autoTimes = inferAutoFilmstripTimes(parsed);
               if (autoTimes != null && autoTimes.length >= 2) {
-                times.addAll(autoTimes);
+                final t0 = autoTimes.first;
+                final tEnd = autoTimes.last;
+                final onionSpan =
+                    (autoTimes.length >= 4 && autoTimes[2] > t0 + 0.05)
+                    ? (autoTimes[2] - t0) / 0.52
+                    : math.max(0.2, tEnd - t0);
+                // Sample 6 equally-spaced moments across one cycle so easing
+                // spacing, pivot lock, and static-element stability show clearly.
+                autoOnionTimes = [
+                  for (var i = 0; i < 6; i++)
+                    ((t0 + onionSpan * (i / 5.0)) * 1000).round() / 1000.0,
+                ];
+                times.addAll([autoTimes[0], autoTimes[1], autoTimes.last]);
                 autoStrip = true;
               } else {
                 times.add(null);
               }
             }
-            frames = await _captureFrames(
+            final allCaptureTimes = autoOnionTimes != null
+                ? <double?>[...times, ...autoOnionTimes]
+                : times;
+            final captured = await _captureFrames(
               ws,
-              times,
+              allCaptureTimes,
               'apply',
               restorePlayhead: autoStrip,
             );
+            frames = captured.take(times.length).toList();
+            final onionFrames =
+                autoOnionTimes != null && captured.length > times.length
+                ? captured.skip(times.length).toList()
+                : const <
+                    ({double at, String path, String data, String mimeType})
+                  >[];
+
             final stitch =
                 (autoStrip || args['filmstrip'] == true) && frames.length >= 2;
             if (stitch) {
               final dir = '${ownFolder()}/programs/fx/_mcp';
-              final stripPath =
-                  '$dir/apply_strip_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.png';
-              final composed = await composeFilmstripPng([
-                for (final f in frames) (at: f.at, path: f.path),
-              ], stripPath);
+              final stamp = DateTime.now().microsecondsSinceEpoch.toRadixString(
+                36,
+              );
+              ({String path, String label})? extraTile;
+              if (onionFrames.length >= 3) {
+                final madeOnion = await composeOnionSkinPng([
+                  for (final f in onionFrames) (at: f.at, path: f.path),
+                ], '$dir/apply_onion_$stamp.png');
+                if (madeOnion != null) {
+                  onionPathOut = madeOnion;
+                  extraTile = (
+                    path: madeOnion,
+                    label:
+                        'ONION ${onionFrames.first.at.toStringAsFixed(2)}–${onionFrames.last.at.toStringAsFixed(2)}s (${onionFrames.length}f)',
+                  );
+                }
+              }
+              final stripPath = '$dir/apply_strip_$stamp.png';
+              final composed = await composeFilmstripPng(
+                [for (final f in frames) (at: f.at, path: f.path)],
+                stripPath,
+                extraTile: extraTile,
+              );
               if (composed != null) {
                 final img = readBase64Image(composed);
                 if (img != null) {
@@ -909,6 +1010,7 @@ class MotoliiMcpBridge {
             if (res.normalized.isNotEmpty) 'normalized': res.normalized,
             if (allWarnings.isNotEmpty) 'warnings': allWarnings,
             if (filmstrip != null) 'filmstripPath': filmstrip.path,
+            'onionSkinPath': ?onionPathOut,
             if (frames.isNotEmpty)
               'previewTimes': [
                 for (final f in frames) double.parse(f.at.toStringAsFixed(3)),
@@ -1214,18 +1316,20 @@ List<double>? inferAutoFilmstripTimes(
   return unique.length >= 2 ? unique : null;
 }
 
-/// Stitches 2–4 captured stage PNGs into ONE labeled 1x2 or 2x2 contact-sheet
-/// PNG (with crisp timestamp badges) so agents can inspect motion progression
-/// in a single image token.
+/// Stitches 2–4 captured stage PNGs (plus an optional pre-labeled [extraTile],
+/// such as an onion-skin trajectory overlay) into ONE labeled 1x2 or 2x2
+/// contact-sheet PNG so agents inspect motion in a single image token.
 Future<String?> composeFilmstripPng(
   List<({double at, String path})> frames,
   String outputPath, {
+  ({String path, String label})? extraTile,
   int tileWidth = 640,
   int tileHeight = 360,
 }) async {
-  if (frames.length < 2) return null;
-  final count = math.min(frames.length, 4);
-  final decoded = <({double at, ui.Image image})>[];
+  final maxBase = extraTile != null ? 3 : 4;
+  if (frames.length + (extraTile != null ? 1 : 0) < 2) return null;
+  final count = math.min(frames.length, maxBase);
+  final decoded = <({String label, ui.Image image, bool alreadyBadged})>[];
   try {
     for (var i = 0; i < count; i++) {
       final bytes = await readAgentBytes(frames[i].path);
@@ -1236,7 +1340,27 @@ Future<String?> composeFilmstripPng(
       );
       final frame = await codec.getNextFrame();
       codec.dispose();
-      decoded.add((at: frames[i].at, image: frame.image));
+      decoded.add((
+        label: 't=${frames[i].at.toStringAsFixed(2)}s',
+        image: frame.image,
+        alreadyBadged: false,
+      ));
+    }
+    if (extraTile != null) {
+      final bytes = await readAgentBytes(extraTile.path);
+      if (bytes != null) {
+        final codec = await ui.instantiateImageCodec(
+          bytes,
+          targetWidth: tileWidth,
+        );
+        final frame = await codec.getNextFrame();
+        codec.dispose();
+        decoded.add((
+          label: extraTile.label,
+          image: frame.image,
+          alreadyBadged: true,
+        ));
+      }
     }
     if (decoded.length < 2) return null;
 
@@ -1283,25 +1407,26 @@ Future<String?> composeFilmstripPng(
       );
       canvas.drawImageRect(img, src, dst, imgPaint);
 
-      final label = 't=${decoded[i].at.toStringAsFixed(2)}s';
-      final tp = TextPainter(
-        text: TextSpan(
-          text: label,
-          style: const TextStyle(
-            color: DarkGrey.g95,
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
+      if (!decoded[i].alreadyBadged) {
+        final tp = TextPainter(
+          text: TextSpan(
+            text: decoded[i].label,
+            style: const TextStyle(
+              color: DarkGrey.g95,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      final pill = RRect.fromRectAndRadius(
-        Rect.fromLTWH(ox + 10, oy + 10, tp.width + 16, tp.height + 8),
-        const Radius.circular(6),
-      );
-      canvas.drawRRect(pill, badgeBg);
-      canvas.drawRRect(pill, badgeBorder);
-      tp.paint(canvas, Offset(ox + 18, oy + 14));
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final pill = RRect.fromRectAndRadius(
+          Rect.fromLTWH(ox + 10, oy + 10, tp.width + 16, tp.height + 8),
+          const Radius.circular(6),
+        );
+        canvas.drawRRect(pill, badgeBg);
+        canvas.drawRRect(pill, badgeBorder);
+        tp.paint(canvas, Offset(ox + 18, oy + 14));
+      }
     }
 
     final picture = recorder.endRecording();
@@ -1319,5 +1444,176 @@ Future<String?> composeFilmstripPng(
     for (final d in decoded) {
       d.image.dispose();
     }
+  }
+}
+
+/// Composites 2–8 equally-spaced frames into ONE background-clean onion-skin
+/// trajectory PNG: estimates static background via per-pixel median so static
+/// art stays 100% crisp, renders past moving pixels as time-graded semi-opaque
+/// cyan-tinted ghosts, and draws the latest frame at full opacity on top.
+Future<String?> composeOnionSkinPng(
+  List<({double at, String path})> frames,
+  String outputPath, {
+  int width = 640,
+  int height = 360,
+}) async {
+  if (frames.length < 2) return null;
+  final count = math.min(frames.length, 8);
+  final rawList = <Uint8List>[];
+  var imgW = 0;
+  var imgH = 0;
+  try {
+    for (var i = 0; i < count; i++) {
+      final bytes = await readAgentBytes(frames[i].path);
+      if (bytes == null) continue;
+      final codec = await ui.instantiateImageCodec(
+        bytes,
+        targetWidth: width,
+        targetHeight: height,
+      );
+      final frame = await codec.getNextFrame();
+      codec.dispose();
+      final img = frame.image;
+      final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (imgW == 0) {
+        imgW = img.width;
+        imgH = img.height;
+      }
+      final sameSize = img.width == imgW && img.height == imgH;
+      img.dispose();
+      if (bd != null && sameSize) {
+        rawList.add(bd.buffer.asUint8List());
+      }
+    }
+    final n = rawList.length;
+    if (n < 2 || imgW <= 0 || imgH <= 0) return null;
+
+    final pxCount = imgW * imgH;
+    final out = Uint8List(pxCount * 4);
+    final bg = Uint8List(pxCount * 4);
+    final chR = List<int>.filled(n, 0);
+    final chG = List<int>.filled(n, 0);
+    final chB = List<int>.filled(n, 0);
+    final mid = n >> 1;
+
+    // 1. Estimate clean static background per pixel via channel median.
+    for (var p = 0; p < pxCount; p++) {
+      final o = p * 4;
+      for (var k = 0; k < n; k++) {
+        final buf = rawList[k];
+        chR[k] = buf[o];
+        chG[k] = buf[o + 1];
+        chB[k] = buf[o + 2];
+      }
+      chR.sort();
+      chG.sort();
+      chB.sort();
+      final br = chR[mid];
+      final bgc = chG[mid];
+      final bb = chB[mid];
+      bg[o] = out[o] = br;
+      bg[o + 1] = out[o + 1] = bgc;
+      bg[o + 2] = out[o + 2] = bb;
+      bg[o + 3] = out[o + 3] = 255;
+    }
+
+    // 2. Layer past moving pixels (oldest -> newest) with rising opacity & cool
+    //    past-tint so trajectory direction & easing spacing read at a glance.
+    const diffThreshold = 26;
+    for (var k = 0; k < n - 1; k++) {
+      final buf = rawList[k];
+      final progress = (k + 1) / n;
+      final alpha = 0.22 + 0.42 * progress;
+      final invA = 1.0 - alpha;
+      final coolTint = (1.0 - progress) * 0.28;
+      for (var p = 0; p < pxCount; p++) {
+        final o = p * 4;
+        final r = buf[o];
+        final g = buf[o + 1];
+        final b = buf[o + 2];
+        final diff =
+            (r - bg[o]).abs() + (g - bg[o + 1]).abs() + (b - bg[o + 2]).abs();
+        if (diff < diffThreshold) continue;
+        // Shift oldest ghosts gently toward cool slate/cyan so time order reads clearly.
+        final tr = (r * (1.0 - coolTint) + 40.0 * coolTint);
+        final tg = (g * (1.0 - coolTint) + 170.0 * coolTint);
+        final tb = (b * (1.0 - coolTint) + 235.0 * coolTint);
+        out[o] = (out[o] * invA + tr * alpha).round().clamp(0, 255);
+        out[o + 1] = (out[o + 1] * invA + tg * alpha).round().clamp(0, 255);
+        out[o + 2] = (out[o + 2] * invA + tb * alpha).round().clamp(0, 255);
+      }
+    }
+
+    // 3. Stamp the final frame's moving pixels at full opacity on top.
+    final last = rawList[n - 1];
+    for (var p = 0; p < pxCount; p++) {
+      final o = p * 4;
+      final r = last[o];
+      final g = last[o + 1];
+      final b = last[o + 2];
+      final diff =
+          (r - bg[o]).abs() + (g - bg[o + 1]).abs() + (b - bg[o + 2]).abs();
+      if (diff < diffThreshold) continue;
+      out[o] = r;
+      out[o + 1] = g;
+      out[o + 2] = b;
+      out[o + 3] = 255;
+    }
+
+    // Encode RGBA buffer + crisp top-left ONION badge into PNG.
+    final completer = Completer<ui.Image>();
+    ui.decodeImageFromPixels(
+      out,
+      imgW,
+      imgH,
+      ui.PixelFormat.rgba8888,
+      completer.complete,
+    );
+    final rawImg = await completer.future;
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(
+      recorder,
+      Rect.fromLTWH(0, 0, imgW.toDouble(), imgH.toDouble()),
+    );
+    canvas.drawImage(rawImg, Offset.zero, Paint());
+    rawImg.dispose();
+
+    final badgeBg = Paint()..color = DarkGrey.g07.withValues(alpha: 0.82);
+    final badgeBorder = Paint()
+      ..color = DarkGrey.g100.withValues(alpha: 0.40)
+      ..style = ui.PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+    final label =
+        'ONION ${frames.first.at.toStringAsFixed(2)}–${frames[count - 1].at.toStringAsFixed(2)}s (${n}f)';
+    final tp = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: const TextStyle(
+          color: DarkGrey.g95,
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final pill = RRect.fromRectAndRadius(
+      Rect.fromLTWH(10, 10, tp.width + 16, tp.height + 8),
+      const Radius.circular(6),
+    );
+    canvas.drawRRect(pill, badgeBg);
+    canvas.drawRRect(pill, badgeBorder);
+    tp.paint(canvas, const Offset(18, 14));
+
+    final picture = recorder.endRecording();
+    final finalImg = await picture.toImage(imgW, imgH);
+    picture.dispose();
+    final pngData = await finalImg.toByteData(format: ui.ImageByteFormat.png);
+    finalImg.dispose();
+    if (pngData == null) return null;
+
+    await writeAgentBytes(outputPath, pngData.buffer.asUint8List());
+    return outputPath;
+  } catch (_) {
+    return null;
   }
 }
