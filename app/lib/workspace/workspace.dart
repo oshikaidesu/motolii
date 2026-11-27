@@ -25,6 +25,8 @@ import 'package:motolii/workspace/commands/menu_bar.dart';
 import 'package:motolii/workspace/commands/menu_items.dart';
 import 'package:motolii/workspace/commands/menu_shown.dart';
 import 'package:motolii/workspace/commands/panel_requests.dart';
+import 'package:motolii/workspace/dock/create/create_catalog.dart'
+    show forgetRecipeFiles;
 import 'package:motolii/workspace/shelf/effect_tiles.dart';
 import 'package:motolii/workspace/state/document/command_writes.dart'
     show copyLayerStyle, copyLayerThing;
@@ -393,11 +395,13 @@ class WorkspaceState extends State<Workspace> {
     _own = EffectTiles.watch(
       ws,
       () {
+        forgetRecipeFiles();
         if (mounted) {
           ws.after(followElements(ws), (_, _) => ws.reread());
         }
       },
       codeFile: (file) {
+        forgetRecipeFiles();
         if (mounted) {
           ws.after(codeChanged(ws, file), (_, _) => ws.reread());
         }

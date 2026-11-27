@@ -24,6 +24,14 @@ typedef CardCustomUi = ({
   void Function(List<PanelOp> ops, String? notice)? applyOps,
 });
 
+/// Temporary (agent/session) code backing a card that can be promoted to a shelf.
+typedef CardTemporary = ({
+  bool isAgent,
+  String suggestedName,
+  String shelfLabel,
+  String Function(String name) saveToShelf,
+});
+
 /// What the buttons and menus on the Inspector's cards do. An action that is null is not offered.
 class CardActions {
   /// Creates the actions offered on an Inspector's cards.
@@ -36,6 +44,7 @@ class CardActions {
     this.onCardRemove,
     this.onAddStroke,
     this.cardEdit,
+    this.cardTemporary,
     this.onCardEye,
     this.onCardSave,
     this.onCardInfo,
@@ -80,6 +89,11 @@ class CardActions {
   /// What opens a card's code in the Code tab. The card is found by its title and its value names, because two cards
   /// can share a title. Null from the builder means the card has no code, and the row is not shown.
   final VoidCallback? Function(String title, List<String> names)? cardEdit;
+
+  /// Non-null when this card is backed by a temporary (ACP/session) code file not yet
+  /// saved to a shelf; exposes badge info and one-click shelf promotion.
+  final CardTemporary? Function(String title, List<String> names)?
+  cardTemporary;
 
   /// Turns an effect off or on again, keeping its values (the eye on the card head).
   final void Function(String title)? onCardEye;

@@ -72,8 +72,31 @@ class TileQueue<T> {
   // Serialize tile isolates across all TileQueue instances (Effects, Materials,
   // Copies, Code) so Dawn WebGPU never spins up overlapping background engines.
   static Future<void> _serial = Future<void>.value();
+  static var _pruned = false;
+
+  static const _legacyPrefixes = [
+    'copies_',
+    'copies2_',
+    'copies3_',
+    'program_',
+    'program24_',
+  ];
+
+  static void _pruneLegacyOnce() {
+    if (_pruned || envVar('FLUTTER_TEST') == 'true') return;
+    _pruned = true;
+    final home = envVar('HOME');
+    if (home == null || home.isEmpty) return;
+    final cacheDir = '$home/Library/Caches/Motolii/tiles';
+    unawaited(
+      Isolate.run(
+        () => pruneTileCache(cacheDir, legacyPrefixes: _legacyPrefixes),
+      ).catchError((_) => 0),
+    );
+  }
 
   Future<void> _work() async {
+    _pruneLegacyOnce();
     _drawing = true;
     final dir = motoliiDir, draw = this.draw;
     var done = 0;

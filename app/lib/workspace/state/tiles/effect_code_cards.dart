@@ -85,6 +85,19 @@ List<({String role, String path})> vismPackCells(String manifestPath) {
   return out;
 }
 
+/// True when [file] lives in the ACP agent's scratch directory (`programs/agent/`).
+bool isAgentCodeFile(String file) =>
+    codeSource(file).startsWith('$motoliiOwn/programs/agent/');
+
+/// True when [file] is a temporary session/agent code file not yet saved to a shelf
+/// (`programs/agent/`, `programs/fx/`, or `programs/script/`).
+bool isTemporaryCodeFile(String file) {
+  final src = codeSource(file);
+  return src.startsWith('$motoliiOwn/programs/agent/') ||
+      src.startsWith('$motoliiOwn/programs/fx/') ||
+      src.startsWith('$motoliiOwn/programs/script/');
+}
+
 /// The code file and slot for the card [title] on layer [thing]. Null when the card has no code.
 /// Matched by parameter names (`js_<stem>_<param>`), not by title alone (two cards can share a title).
 ({String word, String slot})? codeOfCard(
@@ -96,10 +109,21 @@ List<({String role, String path})> vismPackCells(String manifestPath) {
   final m = ws.inside!;
   if (title == 'Script') {
     final script = m.word(thing, 'script');
-    return script.endsWith('.js') ? (word: script, slot: 'script') : null;
+    if (script.endsWith('.js')) return (word: script, slot: 'script');
+    final file = m.word(thing, 'file');
+    return file.endsWith('.js') ? (word: file, slot: 'file') : null;
   }
   final word = codeFileOf(m.word(thing, 'fx'), title, names);
-  return word == null ? null : (word: word, slot: 'fx');
+  if (word != null) return (word: word, slot: 'fx');
+  // 2D p5.js sketch layers (`kind: image`, `file: .../hud.js`) expose their own
+  // header sliders on a card named after the sketch.
+  final file = m.word(thing, 'file');
+  if (file.endsWith('.js') &&
+      (codeTitleOf(file) == title ||
+          names.any((n) => n.replaceFirst(_useId, '').startsWith('js_')))) {
+    return (word: file, slot: 'file');
+  }
+  return null;
 }
 
 final _useId = RegExp(r'^[0-9a-f]{6}:');

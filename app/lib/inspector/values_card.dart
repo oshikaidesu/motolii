@@ -14,6 +14,7 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/rows/section.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/shelf_meta.dart' show shelfMetaByName;
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/custom_ui/panel_style.dart'
@@ -22,19 +23,32 @@ import 'package:motolii/widgets/disclosure_triangle.dart';
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/media.dart' show Draw, glyph;
 import 'package:motolii/widgets/more_menu.dart';
+import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 
 /// Draws every card of the panel the same way: one field per Parameter of its declaration, keyed `v_` plus the param name.
-class ValuesCard extends StatelessWidget {
+class ValuesCard extends StatefulWidget {
   const ValuesCard(this.card, {super.key});
   final CardDeclaration card;
   @override
+  State<ValuesCard> createState() => _ValuesCardState();
+}
+
+class _ValuesCardState extends State<ValuesCard> {
+  bool _savingTemp = false;
+  String _saveError = '';
+
+  @override
   Widget build(BuildContext context) {
+    final card = widget.card;
     final x = InspectorScope.of(context),
         doc = x.doc,
         k = 'v.${card.name}',
         adv = doc.flags['$k.adv'] ?? false,
         past = doc.flags['$k.past'] ?? false;
+    final paramIds = [for (final p in card.params) p.id];
+    final temp = doc.actions.cardTemporary?.call(card.name, paramIds);
+    if (temp == null && _savingTemp) _savingTemp = false;
     // A card the window draws itself shows its picture first; its values the picture does not hold stay blocks.
     final host = hostCards[card.name];
     final customUi = host != null
@@ -77,13 +91,63 @@ class ValuesCard extends StatelessWidget {
       tone: card.tone,
       surface: customEval?.result.surface,
       trailing:
-          (at < 0 || doc.actions.onCardMove == null) &&
+          temp == null &&
+              (at < 0 || doc.actions.onCardMove == null) &&
               doc.actions.onCardReset == null &&
               doc.actions.onCardCopy == null
           ? null
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (temp != null) ...[
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: Shape.s(4),
+                      vertical: Shape.s(1),
+                    ),
+                    margin: EdgeInsets.only(right: Shape.s(4)),
+                    decoration: BoxDecoration(
+                      color: temp.isAgent
+                          ? WindowTokens.accent.withValues(alpha: 0.18)
+                          : Grey.g20,
+                      borderRadius: Shape.round(3),
+                      border: Border.all(
+                        color: temp.isAgent
+                            ? WindowTokens.accent.withValues(alpha: 0.55)
+                            : Grey.g38,
+                      ),
+                    ),
+                    child: Text(
+                      temp.isAgent ? 'ACP' : 'TEMP',
+                      style:
+                          TextStyles.micro(
+                            temp.isAgent ? WindowTokens.accent : Grey.g76,
+                          ).copyWith(
+                            fontSize: TextStyles.px(8),
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                  ),
+                  Pressable(
+                    key: ValueKey('card-save-shelf:${card.name}'),
+                    onTap: () => setState(() {
+                      _savingTemp = !_savingTemp;
+                      _saveError = '';
+                    }),
+                    builder: (_, h) => Padding(
+                      padding: EdgeInsets.only(right: Shape.s(6)),
+                      child: glyph(
+                        Shape.z(12),
+                        (c, s) => _drawSaveDisk(
+                          c,
+                          s,
+                          _savingTemp || h ? WindowTokens.accent : Grey.g76,
+                        ),
+                        h,
+                      ),
+                    ),
+                  ),
+                ],
                 // The range lock is open, so values may go past the range ends, as with Houdini's range lock. A press closes it.
                 if (past)
                   Pressable(
@@ -200,6 +264,76 @@ class ValuesCard extends StatelessWidget {
               ],
             ),
       children: [
+        if (temp != null && _savingTemp)
+          Padding(
+            padding: EdgeInsets.only(bottom: Shape.s(6)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'Save to ${temp.shelfLabel}',
+                      style: TextStyles.micro(Grey.g63),
+                    ),
+                    const Spacer(),
+                    Pressable(
+                      onTap: () => setState(() {
+                        _savingTemp = false;
+                        _saveError = '';
+                      }),
+                      builder: (_, h) => Text(
+                        'Cancel',
+                        style: TextStyles.micro(h ? Grey.g95 : Grey.g56),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: Shape.s(3)),
+                Container(
+                  height: Shape.z(22),
+                  padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                  alignment: Alignment.centerLeft,
+                  decoration: BoxDecoration(
+                    color: Grey.g13,
+                    borderRadius: Shape.round(4),
+                    border: Border.all(color: WindowTokens.accent),
+                  ),
+                  child: TypedField(
+                    text: temp.suggestedName,
+                    take: true,
+                    escapes: true,
+                    style: TextStyles.label(Grey.g95),
+                    cursor: WindowTokens.accent,
+                    selection: WindowTokens.accent.withValues(alpha: 0.3),
+                    onDone: (entered) {
+                      if (entered == null) {
+                        setState(() {
+                          _savingTemp = false;
+                          _saveError = '';
+                        });
+                        return;
+                      }
+                      final why = temp.saveToShelf(entered);
+                      if (!mounted) return;
+                      setState(() {
+                        _saveError = why;
+                        if (why.isEmpty) _savingTemp = false;
+                      });
+                    },
+                  ),
+                ),
+                if (_saveError.isNotEmpty)
+                  Padding(
+                    padding: EdgeInsets.only(top: Shape.s(2)),
+                    child: Text(
+                      _saveError,
+                      style: TextStyles.micro(Role.error),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         CardMetaRow(
           card.name,
           meta: shelfMetaByName(card.name),
@@ -343,6 +477,26 @@ void _drawGrip(Canvas c, Size s, Color ink) {
       paint,
     );
   }
+}
+
+/// Draws a compact 12x12 save-disk icon for promoting a temporary card to the shelf.
+void _drawSaveDisk(Canvas c, Size s, Color color) {
+  final p = Paint()
+    ..color = color
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.2
+    ..strokeJoin = StrokeJoin.round;
+  final w = s.width, h = s.height;
+  final body = Path()
+    ..moveTo(w * .14, h * .14)
+    ..lineTo(w * .72, h * .14)
+    ..lineTo(w * .86, h * .28)
+    ..lineTo(w * .86, h * .86)
+    ..lineTo(w * .14, h * .86)
+    ..close();
+  c.drawPath(body, p);
+  c.drawRect(Rect.fromLTWH(w * .3, h * .14, w * .34, h * .26), p);
+  c.drawRect(Rect.fromLTWH(w * .26, h * .56, w * .48, h * .3), p);
 }
 
 /// Draws the bin that removes an effect

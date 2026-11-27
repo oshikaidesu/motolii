@@ -16,15 +16,39 @@ import 'package:motolii/storage/folder_files.dart' show filesIn;
 import 'package:motolii/storage/script_files.dart' show linesOf, filesUnder;
 import 'package:motolii/storage/shelf_disk.dart';
 import 'package:motolii/storage/text_file.dart' show readTextNow;
-import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
+import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
 
 String get _ownEffects => '$motoliiOwn/effects';
 String get _ownExpressions => '$motoliiOwn/expressions';
+String get _ownPrograms => '$motoliiOwn/programs';
 
 /// A .js with each(), or a pen's CSS.
 bool shelfIsExpression(String file) =>
     file.endsWith('.js') || file.endsWith('.css');
+
+/// Destination shelf bucket for a temporary code file:
+/// - `'effects'` for shaders (`.fs`, `.wgsl`)
+/// - `'expressions'` for `.css` or `.js` with `function each(...)`
+/// - `'code'` for standalone `.js` sketches (e.g. 2D p5.js HUDs)
+String shelfBucketForCode(String file, String code) {
+  if (file.endsWith('.css')) return 'expressions';
+  if (file.endsWith('.js')) {
+    return RegExp(r'\bfunction\s+each\b').hasMatch(code)
+        ? 'expressions'
+        : 'code';
+  }
+  return 'effects';
+}
+
+/// Human-readable destination shelf label for [shelfBucketForCode].
+String shelfLabelForBucket(String bucket) => switch (bucket) {
+  'expressions' => 'Create · Expression',
+  'code' => 'Create · Code',
+  _ => 'Effects',
+};
 
 /// The display name the user gave this file, or null.
 String? shelfNamed(String file) {
@@ -156,6 +180,59 @@ String shelfAdd(
   writeText(file, code);
   _beside(from, name + ext, dir);
   ws.inside?.forgetFolders();
+  ws.reread();
+  return '';
+}
+
+/// Promotes a temporary (agent/session) code file on [layer] (in [slot]:
+/// `'fx'`, `'script'`, or `'file'`) to the user's permanent shelf under [name]
+/// and rebinds the layer to the saved shelf file so the card is no longer temporary.
+/// Returns `''` on success or an error message if refused.
+String shelfPromoteTemporary(
+  WorkspaceController ws,
+  int layer,
+  String word,
+  String slot,
+  String sourceFile,
+  String name,
+  Iterable<String> taken,
+) {
+  name = name.trim();
+  final code = existsFile(sourceFile) ? readTextNow(sourceFile) : '';
+  if (code.isEmpty) return 'File could not be read';
+  final bucket = shelfBucketForCode(sourceFile, code);
+  final ext = sourceFile.substring(sourceFile.lastIndexOf('.'));
+  String destFile;
+  if (bucket == 'code') {
+    if (_whyNot(name, taken) case final why when why.isNotEmpty) return why;
+    destFile = '$_ownPrograms/$name$ext';
+    if (existsFile(destFile)) return '"$name$ext" is already there';
+    makeFolder(_ownPrograms);
+    writeText(destFile, code);
+    shelfSidecarWrite(destFile, name);
+    shelfCopyImages(sourceFile, _ownPrograms, overwrite: false);
+  } else {
+    final why = shelfAdd(ws, sourceFile, code, name, taken);
+    if (why.isNotEmpty) return why;
+    destFile =
+        '${bucket == 'expressions' ? _ownExpressions : _ownEffects}/$name$ext';
+  }
+  final m = ws.inside;
+  if (m != null) {
+    if (slot == 'fx') {
+      final updated = [
+        for (final e in WorkspaceController.fxEntries(m.word(layer, 'fx')))
+          WorkspaceController.fxFile(e) == word
+              ? '${e.substring(0, e.length - word.length)}$destFile'
+              : e,
+      ].join(' ');
+      m.later('say', layer: layer, name: 'fx', word: updated);
+    } else {
+      m.later('say', layer: layer, name: slot, word: destFile);
+    }
+    m.forgetFolders();
+  }
+  ws.notice = 'Saved "$name" to ${shelfLabelForBucket(bucket)}';
   ws.reread();
   return '';
 }

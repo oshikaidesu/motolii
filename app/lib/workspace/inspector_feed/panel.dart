@@ -20,6 +20,12 @@ import 'package:motolii/workspace/inspector_feed/keyframe_marks.dart';
 import 'package:motolii/workspace/inspector_feed/relation_stack.dart';
 import 'package:motolii/workspace/inspector_feed/values.dart';
 import 'package:motolii/workspace/shelf/effect_code.dart';
+import 'package:motolii/workspace/shelf/shelf_add.dart'
+    show
+        shelfBucketForCode,
+        shelfLabelForBucket,
+        shelfPromoteTemporary,
+        shelfTaken;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraReleaseTarget;
 import 'package:motolii/workspace/state/custom_panel_service.dart'
@@ -32,6 +38,14 @@ import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd, soundLayer;
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
+import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+    show
+        codeOfCard,
+        codeSource,
+        codeTitleOf,
+        isAgentCodeFile,
+        isTemporaryCodeFile;
+import 'package:motolii/storage/shelf_disk.dart' show readTextIfThere;
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -301,6 +315,34 @@ class _InspectorPanelState extends State<InspectorPane> {
                   EffectCode.ofCard(ws, l.id, title, names) == null
                   ? null
                   : () => EffectCode.show(ws, title), // (a card's code is a cell of the Code tab: workspace/code/code_pane.dart)
+        cardTemporary: l == null
+            ? null
+            : (title, names) {
+                final info = codeOfCard(ws, l.id, title, names);
+                if (info == null || !isTemporaryCodeFile(info.word)) {
+                  return null;
+                }
+                final src = codeSource(info.word);
+                final code = readTextIfThere(src) ?? '';
+                final bucket = shelfBucketForCode(src, code);
+                final suggested = title == 'Script'
+                    ? codeTitleOf(info.word)
+                    : title;
+                return (
+                  isAgent: isAgentCodeFile(info.word),
+                  suggestedName: suggested,
+                  shelfLabel: shelfLabelForBucket(bucket),
+                  saveToShelf: (name) => shelfPromoteTemporary(
+                    ws,
+                    l.id,
+                    info.word,
+                    info.slot,
+                    src,
+                    name,
+                    shelfTaken(ws, expression: bucket != 'effects'),
+                  ),
+                );
+              },
         onCardEye: l == null ? null : (title) => toggleEffect(ws, l.id, title),
         onCardDuplicate: l == null
             ? null

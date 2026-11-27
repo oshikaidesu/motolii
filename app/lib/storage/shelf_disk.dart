@@ -100,6 +100,37 @@ List<String> listFilesIn(String folder) {
   return out;
 }
 
+/// Removes obsolete tile cache files under [cacheDir] matching [legacyPrefixes]
+/// or older than [maxAge]. Safe to run in a background isolate; ignores races.
+int pruneTileCache(
+  String cacheDir, {
+  required List<String> legacyPrefixes,
+  Duration maxAge = const Duration(days: 30),
+}) {
+  final dir = Directory(cacheDir);
+  if (!dir.existsSync()) return 0;
+  final cutoff = DateTime.now().subtract(maxAge);
+  var removed = 0;
+  for (final e in dir.listSync()) {
+    if (e is! File) continue;
+    final name = e.uri.pathSegments.last;
+    final legacy = legacyPrefixes.any(name.startsWith);
+    var stale = false;
+    if (!legacy) {
+      try {
+        stale = e.statSync().modified.isBefore(cutoff);
+      } catch (_) {}
+    }
+    if (legacy || stale) {
+      try {
+        e.deleteSync();
+        removed++;
+      } catch (_) {}
+    }
+  }
+  return removed;
+}
+
 /// What a tool printed, and how it ended. [text] is its stdout as text, and [bytes] the raw stdout when it was asked for
 /// raw. The other one is empty.
 class ToolRun {

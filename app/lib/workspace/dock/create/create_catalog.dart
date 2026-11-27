@@ -25,9 +25,16 @@ String createFact(WorkspaceController ws) {
   return '${layerOfTile.length + shadingOfTile.length + recipes + expressions + codeGroup().$2.length} ready';
 }
 
+Map<String, String>? _recipeFilesCache;
+
+/// Clears the cached [recipeFiles] map when shelf folders change on disk.
+void forgetRecipeFiles() => _recipeFilesCache = null;
+
 /// Maps Create recipe names to their backing `.js` files so [CreateTiles] can
 /// key caches by modification time and re-render automatically when edited.
+/// Cached in memory until [forgetRecipeFiles] is called on folder watch events.
 Map<String, String> recipeFiles() {
+  if (_recipeFilesCache case final cached?) return cached;
   final by = <String, String>{};
   for (final dir in [
     '${shelvesFolder()}/create',
@@ -45,7 +52,7 @@ Map<String, String> recipeFiles() {
       }
     }
   }
-  return by;
+  return _recipeFilesCache = by;
 }
 
 /// The engine's create scripts, each shown as a tile, as the group Recipes. A script builds a whole image in one call,
