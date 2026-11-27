@@ -143,22 +143,21 @@ TEST(Cards, ATextLayerGetsAStrokeCardPerInstanceInItsStrokesList) {
   EXPECT_NE(cards.find("d4e5f6:stroke", second), std::string::npos) << cards;
 }
 
-TEST(Cards, TrimPathsShowsOnceTheShapeTrims) {
+TEST(Cards, TrimPathsShowsOnPathsCard) {
   Layer shape("shape");
-  EXPECT_FALSE(Has(shape.Cards(), "Trim Paths"));
   shape.Put("trim", 0.5);
   const std::string cards = shape.Cards();
-  EXPECT_TRUE(Has(cards, "Trim Paths")) << cards;
+  EXPECT_TRUE(Has(cards, "Paths")) << cards;
   EXPECT_NE(cards.find("trim trim_begin trim_offset"), std::string::npos)
       << cards;
 }
 
 // These cards are chosen by what the layer has set, not by a condition of their
 // own: until then they are on offer.
-TEST(Cards, TrimPathsAndTheOtherAddedCardsAreOnOfferBeforeTheyAreSet) {
+TEST(Cards, AddedCardsAreOnOfferBeforeTheyAreSet) {
   Layer shape("shape");
   shape.Cards();
-  EXPECT_TRUE(Has(shape.more, "Trim Paths")) << shape.more;
+  EXPECT_TRUE(Has(shape.more, "Time Remap")) << shape.more;
   Layer video("video");
   video.Cards();
   EXPECT_TRUE(Has(video.more, "Datamosh")) << video.more;
@@ -174,11 +173,13 @@ TEST(Cards, ATimeRemapIsShownOnceSet) {
   EXPECT_TRUE(Has(image.Cards(), "Time Remap"));
 }
 
-TEST(Cards, AGradientShowsWhenItsValuesAreSet) {
+TEST(Cards, AGradientShowsOnFillCardWhenSet) {
   Layer shape("shape");
   shape.Say("fill", "ff0000 0000ff");
   shape.Put("gradient_angle", 45.0);
-  EXPECT_TRUE(Has(shape.Cards(), "Gradient"));
+  const std::string cards = shape.Cards();
+  EXPECT_TRUE(Has(cards, "Fill")) << cards;
+  EXPECT_NE(cards.find("gradient_angle"), std::string::npos) << cards;
 }
 
 TEST(Cards, VideoShowsAudioCardWithoutTimelineControls) {

@@ -49,13 +49,9 @@ namespace math = filament::math;
 constexpr double kNear = 1e-3;
 
 // Returns a file on the shelf: `folder` is relations or expressions. This file
-// is engine/document/evaluate/<name>.
+// is engine/document/<name>.
 std::string Shelf(const char* folder, const char* name) {
-  return (fs::path(__FILE__)
-              .parent_path()
-              .parent_path()
-              .parent_path()
-              .parent_path() /
+  return (fs::path(__FILE__).parent_path().parent_path().parent_path() /
           "shelves" / folder / name)
       .generic_string();
 }
@@ -422,8 +418,8 @@ TEST(RelateFiles, FieldChangesCopiesInsideItsRadiusAndNotOutside) {
 // RowLaysThreeLayersGapApartAboutTheCentre.
 TEST(RelateFiles, ARelationWrittenForLayersLaysCopiesInARowToo) {
   Script row(Shelf("relations", "Row.js"),
-             (fs::path(__FILE__).parent_path().parent_path().parent_path() /
-              "third_party" / "js" / "p5" / "p5.min.js")
+             (fs::path(__FILE__).parent_path().parent_path() / "third_party" /
+              "js" / "p5" / "p5.min.js")
                  .generic_string());
   ASSERT_TRUE(row.ok()) << row.trouble();
   EXPECT_TRUE(row.lays());
