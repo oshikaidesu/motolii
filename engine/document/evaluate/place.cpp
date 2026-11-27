@@ -262,7 +262,7 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
   };
   float2 half{0.5f};
   float deep = 0.f;
-  doc_half(d, layer, &half, &deep);
+  doc_anchor_half(d, layer, &half, &deep);
   const math::double3 anchor = doc_anchor(d, layer, now, half, deep);
   // A copy is offset in stage units, so that a larger layer does not get larger
   // gaps. The script or the MIDI file places it (doc_laid) relative to the

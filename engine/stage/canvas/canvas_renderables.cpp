@@ -100,6 +100,7 @@ Canvas2D* place_canvas(
     // Scale the sheet for multi-line text, so that `high` stays the height of
     // one line.
     high *= d->tallBy, own = high;
+    d->ownHalf = {0.5f * own * (float)w / (float)h, 0.5f * own};
     // Fit the image around the bent outline AND outward strokes (including
     // extra rims and miter spikes) so neither path operators nor stacked
     // strokes clip at the texture edge.

@@ -11,12 +11,14 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 List<String> cardValueLines(WorkspaceController ws, int t) {
   final m = ws.inside;
   if (m == null) return const [];
-  String value(String n) =>
-      (motoliiPropSpecs[n]?.isWord ?? false) ||
-          m.words(t, n).isNotEmpty ||
-          m.value(t, n, m.now) == null
-      ? m.word(t, n)
-      : _number(m.value(t, n, m.now)!);
+  String value(String n) {
+    if ((motoliiPropSpecs[n]?.isWord ?? false) || m.words(t, n).isNotEmpty) {
+      return m.word(t, n);
+    }
+    final numVal = m.valueOrShown(t, n, m.now);
+    return numVal == null ? m.word(t, n) : _number(numVal);
+  }
+
   return [
     for (final (title, names) in m.cards(t))
       '$title: ${[for (final n in names) '${m.shown(n)?.label ?? n} ($n)=${value(n)}'].join(', ')}',

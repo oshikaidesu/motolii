@@ -78,6 +78,33 @@ extension MotoliiMoment on Motolii {
     return _unasked('value', layer, name, at);
   }
 
+  /// Like [value], but never returns null for an animated, unselected layer:
+  /// falls back to the binary time snapshot ([shows]) and keyframe interpolation
+  /// so MCP `get_scene` / `read_layer_cards` always report real live transforms.
+  double? valueOrShown(int layer, String name, double at) {
+    if (value(layer, name, at) case final v?) return v;
+    if (_isNow(at)) {
+      if (shows(layer, name, at) case (final v, _)) return v;
+    }
+    final times = keyTimes(layer, name);
+    final vals = keyValues(layer, name);
+    if (times.isNotEmpty && vals.length == times.length) {
+      if (at <= times.first) return vals.first;
+      if (at >= times.last) return vals.last;
+      for (var i = 0; i + 1 < times.length; i++) {
+        final t0 = times[i], t1 = times[i + 1];
+        if (at >= t0 && at <= t1) {
+          final span = t1 - t0;
+          if (span <= 1e-9) return vals[i];
+          final u = (at - t0) / span;
+          return vals[i] + (vals[i + 1] - vals[i]) * u;
+        }
+      }
+    }
+    return (partOf(layer, 'value', name) as num?)?.toDouble() ??
+        usual(layer, name);
+  }
+
   /// Handles a read that neither snapshot holds, such as another time of a layer that is not watched.
   /// It does not ask the engine, because the app would block (docs/app/BRIDGE.md rule 1). Ask with [shownAt] or watch
   /// the layer with [subscribe]. A message is printed once per property.

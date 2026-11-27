@@ -101,6 +101,19 @@ bool doc_half(Doc& d, int layer, float2* half, float* deep) {
   return true;
 }
 
+bool doc_anchor_half(Doc& d, int layer, float2* half, float* deep) {
+  const auto shown = d.on_stage.shown.find(layer);
+  if (shown != d.on_stage.shown.end()) {
+    const DocShownLayer& t = shown->second;
+    if (t.drawn && t.drawn->ownHalf.x > 0.f && t.drawn->ownHalf.y > 0.f) {
+      *half = t.drawn->ownHalf;
+      if (deep) *deep = t.drawn->boxed.z;
+      return true;
+    }
+  }
+  return doc_half(d, layer, half, deep);
+}
+
 math::double2 doc_seen(Doc& d, math::double3 p) {
   Stage& s = *d.stage;
   const math::double4 c = s.camera->getProjectionMatrix() *
@@ -219,9 +232,13 @@ bool doc_frame(Doc& d, int layer, double now, double* frame) {
   frame[2] = 2.0 * half.x * size * std::fabs(sx) * point,
   frame[3] = 2.0 * half.y * size * std::fabs(sy) * point;
   frame[4] = -doc_number(d, layer, "rotate", now, 0);
-  const math::double3 anchor{doc_number(d, layer, "anchor_x", now, 0) * half.x,
-                             doc_number(d, layer, "anchor_y", now, 0) * half.y,
-                             doc_number(d, layer, "anchor_z", now, 0) * deep};
+  float2 anchorHalf = half;
+  float anchorDeep = deep;
+  doc_anchor_half(d, layer, &anchorHalf, &anchorDeep);
+  const math::double3 anchor{
+      doc_number(d, layer, "anchor_x", now, 0) * anchorHalf.x,
+      doc_number(d, layer, "anchor_y", now, 0) * anchorHalf.y,
+      doc_number(d, layer, "anchor_z", now, 0) * anchorDeep};
   // The point it rotates about.
   const math::double2 pivot = doc_seen(
       d, (doc_shown_at(d, layer, now) * math::double4{anchor, 1.0}).xyz);

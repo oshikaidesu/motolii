@@ -50,7 +50,7 @@ struct BodyPlane {
 BodyPlane doc_body_plane(Doc& d, int layer, double at) {
   math::float2 half{0.5f};
   float deep = 0.f;
-  doc_half(d, layer, &half, &deep);
+  doc_anchor_half(d, layer, &half, &deep);
   const math::double3 anchor = doc_anchor(d, layer, at, half, deep);
   const auto never_zero = [](double v) {
     return std::fabs(v) < 1e-9 ? 1e-9 : v;

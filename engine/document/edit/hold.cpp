@@ -491,7 +491,7 @@ bool doc_pivot(Doc& d, int layer, double ax, double ay) {
   doc_act(d);
   const double now = d.stage ? d.stage->now : 0.0;
   float2 half{0.5f};
-  doc_half(d, layer, &half);
+  doc_anchor_half(d, layer, &half);
   const double ax0 = doc_literal(d, layer, "anchor_x", now, 0.0),
                ay0 = doc_literal(d, layer, "anchor_y", now, 0.0),
                sx = doc_literal(d, layer, "scale_x", now, 1.0),

@@ -279,6 +279,7 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
           const std::vector<uint32_t> ends = shape_cut(d, 0.f, 1.f, true);
           d->cut = true;
           d->wideBy = w / h;
+          d->ownHalf = {0.5f * d->sheetHigh * d->wideBy, 0.5f * d->sheetHigh};
           d->wash = float4{
               filament::Color::toLinear<filament::ACCURATE>(
                   filament::sRGBColor{colour}),
@@ -358,19 +359,6 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
         // The shape the letters are drawn from: trim_at trims it as it trims
         // a shape's, and with no fill only the letters' edge shows.
         d->shape = shape, d->letterEdge = nullptr;
-        // Save the letter outlines so bend_at can apply path operators
-        // (round, bloat, zigzag, offset) to text, the same way shapes use
-        // d->plain.
-        {
-          const tvg::PathCommand* cmds = nullptr;
-          const tvg::Point* pts = nullptr;
-          uint32_t nc = 0, np = 0;
-          shape->path(&cmds, &nc, &pts, &np);
-          d->plain.assign(cmds, cmds + nc);
-          d->plainAt.assign(pts, pts + np);
-        }
-        shape->fill(byte_of(colour.x), byte_of(colour.y), byte_of(colour.z),
-                    fx.hollow ? 0 : 255);
         const float stroke = std::max(0.f, edge.w * tall);
         d->strokeScale = tall;
         d->livePrimaryStroke = edge.w;
@@ -385,7 +373,25 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
         for (const Canvas2DFx::Rim& rim : fx.rims)
           if (rim.align >= 0) outline += 2.f * std::max(0.f, rim.color.w) * tall;
         const float dx = -x + 0.5f * outline, dy = -y + 0.5f * outline;
-        shape->translate(dx, dy);
+        // Bake (dx, dy) into both d->plainAt and `shape` so place_canvas probe,
+        // room padding, bend_at, and stroke followers share the exact [0..w, 0..h]
+        // coordinate frame without asymmetric translation drift.
+        {
+          const tvg::PathCommand* cmds = nullptr;
+          const tvg::Point* pts = nullptr;
+          uint32_t nc = 0, np = 0;
+          shape->path(&cmds, &nc, &pts, &np);
+          d->plain.assign(cmds, cmds + nc);
+          d->plainAt.resize(np);
+          for (uint32_t i = 0; i < np; ++i)
+            d->plainAt[i] = {pts[i].x + dx, pts[i].y + dy};
+          shape->reset();
+          if (!d->plain.empty() && !d->plainAt.empty())
+            shape->appendPath(d->plain.data(), (uint32_t)d->plain.size(),
+                              d->plainAt.data(), (uint32_t)d->plainAt.size());
+        }
+        shape->fill(byte_of(colour.x), byte_of(colour.y), byte_of(colour.z),
+                    fx.hollow ? 0 : 255);
         *w = 2 * (int)std::ceil(0.5f * (wide + outline));
         *h = 2 * (int)std::ceil(0.5f * (tall + outline));
         const bool separateEdge = fx.edgeAlign != 0;

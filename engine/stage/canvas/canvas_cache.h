@@ -266,6 +266,9 @@ struct Canvas2D {
   // the padded quad. May exceed 0..1 on overflow (canvas_measure_bent).
   filament::math::float4 bentBox{0.f, 0.f, 1.f, 1.f};
   bool bentSeen = false;
+  // Unbent logical half-size (excluding overflow room / trim / bend) so
+  // non-center anchors stay fixed while path operators deform or trim glyphs.
+  filament::math::float2 ownHalf{0.f};
   // Lines are cut into pieces no longer than this many points.
   float fine = 0.f;
   // Flat shape drawn as triangles (flat_mesh), no canvas. Bending in material.

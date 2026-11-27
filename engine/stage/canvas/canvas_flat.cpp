@@ -169,6 +169,7 @@ Canvas2D* flat_mesh(Stage& s, const char* form, float wide, const mat4f& place,
   d->sheet = new Mesh;
   const std::vector<uint32_t> ends = shape_cut(d, 0.f, 1.f, true);
   d->cut = true, d->wideBy = wide;
+  d->ownHalf = {0.5f * high * wide, 0.5f * high};
   d->wash = float4{Color::toLinear<ACCURATE>(sRGBColor{colour}), 1.f};
   d->inLight = fx.lit;
   const std::vector<MaterialInstance*> looks =

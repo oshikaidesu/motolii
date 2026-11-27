@@ -34,6 +34,10 @@ std::vector<double> doc_key_times(Doc& d, int layer, const char* name);
 // not shown. The result is cached.
 bool doc_half(Doc& d, int layer, filament::math::float2* half,
               float* deep = nullptr);
+// Unbent/untrimmed logical half-size for anchor/pivot placement so path
+// operators (bloat, trim, zigzag, offset) never shift a non-center anchor.
+bool doc_anchor_half(Doc& d, int layer, filament::math::float2* half,
+                     float* deep = nullptr);
 // Returns where point `p` of the stage appears in the preview, as the stage's
 // camera sees it. The result is in points from the top left.
 filament::math::double2 doc_seen(Doc& d, filament::math::double3 p);
