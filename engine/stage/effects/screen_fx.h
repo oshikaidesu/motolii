@@ -221,10 +221,11 @@ struct ScreenStack {
   // Passthrough copy for effects whose last pass draws into their own target.
   interop::Screen* copy = nullptr;
   // Steps in order: 0 = next GPU effect, 'a' = AviUtl2 script,
-  // 'p' = After Effects plugin.
+  // 'p' = After Effects plugin, 'v' = Vision/ONNX recognition effect.
   std::vector<char> steps;
   std::vector<std::shared_ptr<struct AviutlRun>> aviutl;
   std::vector<std::shared_ptr<struct AePluginRun>> aePlugins;
+  std::vector<std::shared_ptr<struct VisionFxRun>> visionFx;
   void* device[3] = {nullptr, nullptr, nullptr};
   filament::Texture* seen = nullptr;
   // Audio input values at the current time. Empty/null = silent.

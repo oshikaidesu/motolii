@@ -1,0 +1,6 @@
+{
+  "name": "Saliency Mask",
+  "engine": "vision",
+  "task": "saliency",
+  "output": "mask"
+}

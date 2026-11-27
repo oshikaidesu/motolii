@@ -135,7 +135,7 @@ if(APPLE)
     matdbg filamat civetweb viewer z
     "-framework Cocoa" "-framework SceneKit" "-framework ModelIO" "-framework Metal" "-framework CoreVideo"
     "-framework QuartzCore" "-framework IOSurface" "-framework IOKit" "-framework AVFoundation" "-framework CoreMedia"
-    "-framework CoreGraphics" "-framework Accelerate")
+    "-framework CoreGraphics" "-framework Accelerate" "-framework Vision")
 else()
   # Filament builds no Vulkan loader (bluevk) on Windows; Dawn's D3D12 backend and Filament's Windows platform call
   # the system's libraries after it.
@@ -453,12 +453,23 @@ target_sources(motolii_stage_canvas PRIVATE $<TARGET_OBJECTS:thorvg_path_operato
 target_link_libraries(motolii_stage_canvas PUBLIC ${THORVG}/build_dawn/src/libthorvg-1.a skia_libraries
   ${THIRD_PARTY}/libtess2/build/libtess2.a)
 
+# Adapter: generic recognition ports (macOS Vision.framework + ONNX Runtime).
+add_library(motolii_community_vision STATIC
+  $<IF:$<BOOL:${APPLE}>,community/vision/vision_mac.mm,community/vision/vision_stub.cpp>
+  community/vision/vision_onnx.cpp
+  community/vision/vision_fx.cpp)
+target_link_libraries(motolii_community_vision PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs motolii_stage_effects)
+if(EXISTS ${THIRD_PARTY}/onnxruntime/lib)
+  target_link_directories(motolii_community_vision PUBLIC ${THIRD_PARTY}/onnxruntime/lib)
+  target_link_libraries(motolii_community_vision PUBLIC onnxruntime)
+endif()
+
 # A layer's own effect stack.
 add_library(motolii_stage_layer_effects STATIC
   stage/layer_effects/layer_fx.cpp
   stage/layer_effects/layer_fx_place.cpp
   stage/layer_effects/layer_points.cpp)
-target_link_libraries(motolii_stage_layer_effects PUBLIC motolii_flags motolii_community_quickjs motolii_gpu motolii_community_three motolii_stage_render motolii_stage_effects motolii_community_aviutl motolii_community_after_effects_plugin motolii_stage_canvas)
+target_link_libraries(motolii_stage_layer_effects PUBLIC motolii_flags motolii_community_quickjs motolii_gpu motolii_community_three motolii_stage_render motolii_stage_effects motolii_community_aviutl motolii_community_after_effects_plugin motolii_community_vision motolii_stage_canvas)
 
 # The project (SQLite): its values, edits, evaluation at a time.
 add_library(motolii_document STATIC

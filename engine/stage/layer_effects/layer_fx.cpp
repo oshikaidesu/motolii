@@ -8,6 +8,7 @@
 #include "community/after_effects_plugin/ae_plugin_fx.h"
 #include "community/aviutl/aviutl_run.h"
 #include "community/three/solid_three.h"
+#include "community/vision/vision_fx.h"
 #include "gpu/gpu_interop.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/render/render_draw.h"
@@ -38,12 +39,23 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
   st.readsBehind = false, st.wide = false;
   std::vector<std::shared_ptr<AviutlRun>> scripts;
   std::vector<std::shared_ptr<AePluginRun>> plugins;
+  std::vector<std::shared_ptr<VisionFxRun>> visions;
   for (const std::string& entry : script_files(files)) {
     if (entry == "none") continue;
     // Each entry may carry a per-instance ID prefix ("a1b2c3:blur.wgsl"); the
     // bare path is what the file-type gates and filesystem look-ups need, while
     // screen_built keyes its cache on the whole entry to keep instances apart.
     const std::string path = fx_entry_path(entry);
+    // Vision / ONNX recognition mask or image-to-texture step (.vision / .onnx).
+    if (vision_fx_is(path)) {
+      const auto found = std::find_if(
+          st.visionFx.begin(), st.visionFx.end(),
+          [&](const auto& r) { return r->numbers_key() == entry; });
+      visions.push_back(found != st.visionFx.end() ? *found
+                                                   : vision_fx_open(s, entry));
+      st.steps.push_back('v');
+      continue;
+    }
     // A native After Effects plugin (.plugin / .aex), run in an isolated
     // worker.
     if (ae_plugin_is(path)) {
@@ -121,9 +133,10 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
                   names.begin());
   st.aviutl = scripts;
   st.aePlugins = plugins;
+  st.visionFx = visions;
   st.allPointwiseTight =
       !st.steps.empty() && st.aviutl.empty() && st.aePlugins.empty() &&
-      !st.readsBehind && !st.wide &&
+      st.visionFx.empty() && !st.readsBehind && !st.wide &&
       std::all_of(st.fx.begin(), st.fx.end(), [](const ScreenFx* f) {
         return f && f->pointwise &&
                (f->preservesZeroAlpha || f->preservesAlpha);
@@ -300,7 +313,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   std::vector<ActiveStep> active;
   active.reserve(st.steps.size());
   {
-    size_t fi = 0, ai = 0, pi = 0;
+    size_t fi = 0, ai = 0, pi = 0, vi = 0;
     for (char stepKind : st.steps) {
       if (stepKind == 0) {
         if (fi < st.fx.size() && !is_bypassed(*st.fx[fi]))
@@ -310,6 +323,8 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
         active.push_back({'a', ai++});
       } else if (stepKind == 'p') {
         active.push_back({'p', pi++});
+      } else if (stepKind == 'v') {
+        active.push_back({'v', vi++});
       }
     }
   }
@@ -332,7 +347,16 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   }
 
   struct PlanStep {
-    enum Kind { ToSrgb, FlatBlit, Fused, Gpu, Aviutl, AePlugin, ToLinear } kind;
+    enum Kind {
+      ToSrgb,
+      FlatBlit,
+      Fused,
+      Gpu,
+      Aviutl,
+      AePlugin,
+      Vision,
+      ToLinear
+    } kind;
     std::vector<ScreenFx*> fusedNodes;
     size_t fxIdx = 0;
     bool foldSrgb = false, foldLinear = false, foldFlat = false;
@@ -374,6 +398,9 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     else if (active[i].kind == 'p')
       plan.push_back(
           {PlanStep::AePlugin, {}, 0, false, false, false, active[i].idx});
+    else if (active[i].kind == 'v')
+      plan.push_back(
+          {PlanStep::Vision, {}, 0, false, false, false, active[i].idx});
     ++i;
   }
   if (!srgbFolded)
@@ -475,6 +502,10 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       case PlanStep::AePlugin:
         ae_plugin_draw_step(s, *st.aePlugins[step.subIdx], cur, destRt, numbers,
                             textures, w, h);
+        break;
+      case PlanStep::Vision:
+        vision_fx_draw_step(s, *st.visionFx[step.subIdx], cur, destRt, numbers,
+                            w, h);
         break;
     }
     cur = destTex;

@@ -1,0 +1,6 @@
+{
+  "name": "Subject Cutout",
+  "engine": "vision",
+  "task": "foreground",
+  "output": "mask"
+}

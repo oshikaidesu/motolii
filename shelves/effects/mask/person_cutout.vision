@@ -1,0 +1,6 @@
+{
+  "name": "Person Cutout",
+  "engine": "vision",
+  "task": "person",
+  "output": "mask"
+}

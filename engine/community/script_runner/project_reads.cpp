@@ -377,6 +377,56 @@ JSValue layer_effect(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   return JS_NewFloat64(cx, v);
 }
 
+JSValue layer_detect(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
+                     int, JSValueConst* data) {
+  int64_t at = 0;
+  JS_ToInt64(cx, &at, data[0]);
+  const auto* host = (const Script::HostReads*)at;
+  double layer = 0, t = 0;
+  if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
+  const char* task = argc >= 2 ? JS_ToCString(cx, a[1]) : nullptr;
+  if (argc >= 3) JS_ToFloat64(cx, &t, a[2]);
+  const Script::HostReads::DetectResult res =
+      host->vision_detect
+          ? host->vision_detect((int)layer, task ? task : "face", t)
+          : Script::HostReads::DetectResult{};
+  if (task) JS_FreeCString(cx, task);
+  JSValue out = JS_NewObject(cx);
+  JS_SetPropertyStr(cx, out, "width", JS_NewInt32(cx, res.width));
+  JS_SetPropertyStr(cx, out, "height", JS_NewInt32(cx, res.height));
+  JSValue pts = JS_NewArray(cx);
+  for (size_t i = 0; i < res.points.size(); ++i) {
+    const auto& p = res.points[i];
+    JSValue one = JS_NewObject(cx);
+    JS_SetPropertyStr(cx, one, "x", JS_NewFloat64(cx, p.x));
+    JS_SetPropertyStr(cx, one, "y", JS_NewFloat64(cx, p.y));
+    JS_SetPropertyStr(cx, one, "px", JS_NewFloat64(cx, p.x * res.width));
+    JS_SetPropertyStr(cx, one, "py", JS_NewFloat64(cx, p.y * res.height));
+    JS_SetPropertyStr(cx, one, "confidence", JS_NewFloat64(cx, p.confidence));
+    JS_SetPropertyStr(cx, one, "name",
+                      JS_NewStringLen(cx, p.name.data(), p.name.size()));
+    JS_SetPropertyUint32(cx, pts, (uint32_t)i, one);
+  }
+  JS_SetPropertyStr(cx, out, "points", pts);
+  JSValue boxes = JS_NewArray(cx);
+  for (size_t i = 0; i < res.boxes.size(); ++i) {
+    const auto& b = res.boxes[i];
+    JSValue one = JS_NewObject(cx);
+    JS_SetPropertyStr(cx, one, "x", JS_NewFloat64(cx, b.x));
+    JS_SetPropertyStr(cx, one, "y", JS_NewFloat64(cx, b.y));
+    JS_SetPropertyStr(cx, one, "w", JS_NewFloat64(cx, b.w));
+    JS_SetPropertyStr(cx, one, "h", JS_NewFloat64(cx, b.h));
+    JS_SetPropertyStr(cx, one, "cx", JS_NewFloat64(cx, b.x + 0.5 * b.w));
+    JS_SetPropertyStr(cx, one, "cy", JS_NewFloat64(cx, b.y + 0.5 * b.h));
+    JS_SetPropertyStr(cx, one, "confidence", JS_NewFloat64(cx, b.confidence));
+    JS_SetPropertyStr(cx, one, "text",
+                      JS_NewStringLen(cx, b.text.data(), b.text.size()));
+    JS_SetPropertyUint32(cx, boxes, (uint32_t)i, one);
+  }
+  JS_SetPropertyStr(cx, out, "boxes", boxes);
+  return out;
+}
+
 }  // namespace
 
 bool project_reads_give(JSContext* cx, const std::string& src,
@@ -410,6 +460,7 @@ bool project_reads_give(JSContext* cx, const std::string& src,
   give("audioChannel", audio_channel, 4, &answers->host);
   give("midiInfo", midi_info, 4, &answers->host);
   give("layerEffect", layer_effect, 4, &answers->host);
+  give("layerDetect", layer_detect, 3, &answers->host);
   // High-level JS host helpers and AE expressions also call the project reads
   // above indirectly; keep them on the document-owning thread.
   for (const char* wrapper : {"layer(", "stage.", "audio", "midi", "AE.",

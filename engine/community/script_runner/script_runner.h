@@ -211,6 +211,22 @@ class Script {
     std::function<double(int layer, const std::string& effect,
                          const std::string& param, double t)>
         effect_param;
+    // Generic recognition port (Image -> keypoints/boxes: face, hand, body, saliency, text).
+    struct DetectPoint {
+      double x = 0, y = 0, confidence = 0;
+      std::string name;
+    };
+    struct DetectBox {
+      double x = 0, y = 0, w = 0, h = 0, confidence = 0;
+      std::string text;
+    };
+    struct DetectResult {
+      std::vector<DetectPoint> points;
+      std::vector<DetectBox> boxes;
+      int width = 0, height = 0;
+    };
+    std::function<DetectResult(int layer, const std::string& task, double t)>
+        vision_detect;
   };
   void reads_host(HostReads host);
   // Returns true if the script says the text of a text layer: it defines

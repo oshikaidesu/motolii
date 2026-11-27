@@ -19,6 +19,7 @@
 
 #include "community/quickjs/script.h"
 #include "community/script_runner/script_runner.h"
+#include "community/vision/vision_run.h"
 #include "document/document.h"
 #include "document/evaluate/camera.h"
 #include "document/evaluate/evaluate.h"
@@ -550,6 +551,37 @@ void doc_script_reads(Doc& d, Script& run) {
         return doc_number(d, layer, candidate.c_str(), t, std::nan(""));
     }
     return std::nan("");
+  };
+  host.vision_detect = [&d](int layer, const std::string& task,
+                            double t) -> Script::HostReads::DetectResult {
+    Script::HostReads::DetectResult out;
+    std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+    std::shared_ptr<const ImagePixels> keeps;
+    const ImagePixels* pic = layer_pixels(d, layer, t, keeps);
+    if (!pic || pic->w <= 0 || pic->h <= 0 || pic->rgba.empty()) return out;
+    out.width = pic->w, out.height = pic->h;
+    using CacheKey = std::tuple<int, long long, std::string, int, int>;
+    static std::mutex cacheLock;
+    static std::map<CacheKey, Script::HostReads::DetectResult> cache;
+    const CacheKey key{layer, std::llround(t * 60.0), task, pic->w, pic->h};
+    {
+      std::lock_guard<std::mutex> guard(cacheLock);
+      if (const auto it = cache.find(key); it != cache.end()) return it->second;
+    }
+    VisionDetections raw;
+    std::string why;
+    if (vision_detect(task, pic->rgba.data(), pic->w, pic->h, raw, why)) {
+      for (const VisionPoint& p : raw.points)
+        out.points.push_back({p.x, p.y, p.confidence, p.name});
+      for (const VisionBox& b : raw.boxes)
+        out.boxes.push_back({b.x, b.y, b.w, b.h, b.confidence, b.text});
+    }
+    {
+      std::lock_guard<std::mutex> guard(cacheLock);
+      if (cache.size() > 128) cache.clear();
+      cache[key] = out;
+    }
+    return out;
   };
   run.reads_host(std::move(host));
 }

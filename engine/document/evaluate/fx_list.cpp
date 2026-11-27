@@ -15,6 +15,7 @@
 #include "community/isf/isf.h"
 #include "community/quickjs/script.h"
 #include "community/three/solid_three.h"
+#include "community/vision/vision_fx.h"
 #include "document/cards.h"
 #include "document/document.h"
 #include "document/edit/keys_put.h"
@@ -247,7 +248,7 @@ bool doc_fx(Doc& d, int layer, double at, bool most, Canvas2DFx& fx,
                               aviutl_is(w) ? aviutl_path(w) : fx_source(w)))
       ok = false, why = "there is no such file: " + w;
     // The ISF effect is converted to WGSL once and cached; see isf.cpp.
-    else if (!ae_plugin_is(w) && isf_file(w).empty())
+    else if (!ae_plugin_is(w) && !vision_fx_is(w) && isf_file(w).empty())
       ok = false, why = "the ISF effect could not be made WGSL: " + w;
   }
   // Carry the path operators at their extreme magnitudes. place_canvas bends

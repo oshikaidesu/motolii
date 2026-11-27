@@ -547,7 +547,8 @@ void doc_layers_fx(Doc& d) {
         const std::string fxWord = doc_word(d, layer, "fx");
         const double now = d.stage->now;
         const bool baseBounded = !e.st.steps.empty() && e.st.aviutl.empty() &&
-                                 e.st.aePlugins.empty() && !e.st.readsBehind &&
+                                 e.st.aePlugins.empty() &&
+                                 e.st.visionFx.empty() && !e.st.readsBehind &&
                                  !e.st.wide;
         bool bounded = baseBounded;
         bool anyFrame = false;

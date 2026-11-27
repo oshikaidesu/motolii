@@ -60,6 +60,11 @@
           tOf(t)
         );
       },
+      detect(task, t) {
+        if (!exists || !g.layerDetect)
+          return { width: 0, height: 0, points: [], boxes: [] };
+        return g.layerDetect(id, task === undefined ? 'face' : String(task), tOf(t));
+      },
       get name() { return word('name'); },
       get kind() { return word('kind'); },
       get text() { return word('text'); },
