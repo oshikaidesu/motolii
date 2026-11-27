@@ -1,7 +1,11 @@
 #include "document/evaluate/moment_fx.h"
 
+#include <filament/ColorGrading.h>
+#include <filament/ColorSpace.h>
 #include <filament/TextureSampler.h>
+#include <filament/ToneMapper.h>
 #include <filament/Viewport.h>
+#include <viewer/Settings.h>
 
 #include <filesystem>
 #include <regex>
@@ -16,6 +20,7 @@
 #include "document/scripts/scripts.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_extrude.h"
+#include "stage/effects/viewer_settings.h"
 #include "stage/render/render_draw.h"
 #include "stage/render/render_layers.h"
 
@@ -45,6 +50,30 @@ void refresh_matte_picture(Doc& d, int layer, Texture* pic) {
     }
   }
 }
+// Returns true when a non-environment object layer defines its own tone mapping
+// (`tone_mapping` property) or carries a Filament viewer `.json` colorGrading
+// effect, so it renders through its own ThingFx::view with post-processing on.
+bool doc_layer_grade_spec(Doc& d, int layer, std::string& tmWord,
+                          std::vector<std::string>& told) {
+  tmWord.clear();
+  told.clear();
+  if (doc_word(d, layer, "kind") == "environment") return false;
+  tmWord = doc_word(d, layer, "tone_mapping");
+  const double now = d.stage ? d.stage->now : 0.0;
+  for (const std::string& file : doc_fx_list(d, layer)) {
+    if (DocScript* sc = doc_script_of(d, file); sc && sc->viewer) {
+      told.push_back(viewer_said(file, sc->parameters, [&](size_t k) {
+        return doc_number(d, layer, sc->names[k].c_str(), now,
+                          sc->parameters[k].usual);
+      }));
+    }
+  }
+  const bool hasJsonGrade =
+      std::any_of(told.begin(), told.end(), [](const std::string& t) {
+        return t.find("\"colorGrading\"") != std::string::npos;
+      });
+  return !tmWord.empty() || hasJsonGrade;
+}
 }  // namespace
 
 bool doc_holds_fx(Doc& d, int layer) {
@@ -52,6 +81,11 @@ bool doc_holds_fx(Doc& d, int layer) {
   return doc_fx_files(doc_fx_steps(d, layer));
 }
 bool doc_own_fx(Doc& d, int layer) {
+  {
+    std::string tmWord;
+    std::vector<std::string> told;
+    if (doc_layer_grade_spec(d, layer, tmWord, told)) return true;
+  }
   const auto shown = d.on_stage.shown.find(layer);
   const bool has_direct_mesh =
       shown != d.on_stage.shown.end() && shown->second.shape &&
@@ -102,6 +136,11 @@ std::vector<PointsStep> doc_points_steps(Doc& d, int layer) {
   return out;
 }
 bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
+  {
+    std::string tmWord;
+    std::vector<std::string> told;
+    if (doc_layer_grade_spec(d, layer, tmWord, told)) return false;
+  }
   thing_effects(*d.stage, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
   if (e.st.readsBehind || e.st.wide || !e.st.aviutl.empty() ||
       !e.st.aePlugins.empty() || doc_holds_fx(d, layer))
@@ -116,6 +155,11 @@ bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
          doc_half(d, layer, &half, &deep) && deep == 0.f;
 }
 bool doc_layer_shows(Doc& d, int layer, ThingFx& e) {
+  {
+    std::string tmWord;
+    std::vector<std::string> told;
+    if (doc_layer_grade_spec(d, layer, tmWord, told)) return false;
+  }
   thing_effects(*d.stage, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
   for (const std::string& w : doc_fx_list(d, layer))
     if (solid_is(w) || points_is(w)) return false;
@@ -148,6 +192,100 @@ void doc_layers_fx(Doc& d) {
   for (const auto& [deep, layer] : order) {
     ThingFx& e = d.effects.layerFx.at(layer);
     thing_effects(s, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
+    // Per-object ColorGrading / tone_mapping on e.view. Outputs linear Rec.709
+    // into st.shot so downstream WGSL effects and effected.mat (with toneKeep)
+    // composite onto the stage without double tone mapping.
+    {
+      std::string tmWord;
+      std::vector<std::string> told;
+      e.ownGrading = doc_layer_grade_spec(d, layer, tmWord, told);
+      if (e.ownGrading) {
+        const bool hasJsonGrade =
+            std::any_of(told.begin(), told.end(), [](const std::string& t) {
+              return t.find("\"colorGrading\"") != std::string::npos;
+            });
+        std::string key = hasJsonGrade ? "json:" : "tm:" + tmWord;
+        if (hasJsonGrade)
+          for (const std::string& t : told) key += t;
+        if (e.gradedKey != key || !e.grading) {
+          using namespace filament::color;
+          filament::ColorGrading* next = nullptr;
+          if (hasJsonGrade) {
+            filament::viewer::Settings in;
+            filament::viewer::JsonSerializer read;
+            for (const std::string& t : told)
+              read.readJson(t.c_str(), t.size(), &in);
+            in.view.colorGrading.colorspace = Rec709 - Linear - D65;
+            next = filament::viewer::createColorGrading(in.view.colorGrading,
+                                                        s.engine);
+          } else {
+            static filament::PBRNeutralToneMapper pbrNeutral;
+            static filament::AgxToneMapper agxNone(
+                filament::AgxToneMapper::AgxLook::NONE);
+            static filament::AgxToneMapper agxPunchy(
+                filament::AgxToneMapper::AgxLook::PUNCHY);
+            static filament::ACESToneMapper aces;
+            static filament::LinearToneMapper linear;
+            const filament::ToneMapper* mapper =
+                tmWord == "linear"       ? (const filament::ToneMapper*)&linear
+                : tmWord == "agx"        ? (const filament::ToneMapper*)&agxNone
+                : tmWord == "agx_punchy" ? (const filament::ToneMapper*)&agxPunchy
+                : tmWord == "aces"       ? (const filament::ToneMapper*)&aces
+                                         : (const filament::ToneMapper*)&pbrNeutral;
+            next = filament::ColorGrading::Builder()
+                       .quality(filament::ColorGrading::QualityLevel::HIGH)
+                       .toneMapper(mapper)
+                       .outputColorSpace(Rec709 - Linear - D65)
+                       .build(*s.engine);
+          }
+          e.view->setColorGrading(next);
+          if (e.grading) s.engine->destroy(e.grading);
+          e.grading = next;
+          e.gradedKey = key;
+        }
+        e.view->setPostProcessingEnabled(true);
+        e.view->setAntiAliasing(filament::View::AntiAliasing::NONE);
+        filament::View::MultiSampleAntiAliasingOptions msaa{};
+        msaa.enabled = true;
+        msaa.sampleCount = 4;
+        e.view->setMultiSampleAntiAliasingOptions(msaa);
+        e.view->setAmbientOcclusionOptions(
+            s.view->getAmbientOcclusionOptions());
+        e.view->setScreenSpaceReflectionsOptions(
+            s.view->getScreenSpaceReflectionsOptions());
+        e.view->setBloomOptions({});
+        e.view->setFogOptions({});
+        e.view->setVignetteOptions({});
+        if (!told.empty()) {
+          filament::viewer::Settings in;
+          in.view.bloom = e.view->getBloomOptions();
+          in.view.vignette = e.view->getVignetteOptions();
+          in.view.fog = e.view->getFogOptions();
+          in.view.ssao = e.view->getAmbientOcclusionOptions();
+          in.view.screenSpaceReflections =
+              e.view->getScreenSpaceReflectionsOptions();
+          filament::viewer::JsonSerializer read;
+          for (const std::string& t : told)
+            read.readJson(t.c_str(), t.size(), &in);
+          e.view->setBloomOptions(in.view.bloom);
+          e.view->setVignetteOptions(in.view.vignette);
+          e.view->setFogOptions(in.view.fog);
+          e.view->setAmbientOcclusionOptions(in.view.ssao);
+          e.view->setScreenSpaceReflectionsOptions(
+              in.view.screenSpaceReflections);
+        }
+      } else {
+        e.view->setPostProcessingEnabled(false);
+        e.view->setAmbientOcclusionOptions({});
+        e.view->setScreenSpaceReflectionsOptions({});
+        if (e.grading) {
+          e.view->setColorGrading(nullptr);
+          s.engine->destroy(e.grading);
+          e.grading = nullptr;
+          e.gradedKey.clear();
+        }
+      }
+    }
     e.solidFile.clear();
     // Last solid shape in the fx list wins.
     for (const std::string& w : doc_fx_list(d, layer))
@@ -496,8 +634,9 @@ void doc_layers_fx(Doc& d) {
                             : std::string();
         const bool isGroupMask =
             parentMask == "mask" || parentMask == "exclude";
-        if (e.world && !e.shell && e.solidFile.empty() && !e.st.steps.empty() &&
-            !isGroupMask && shownIt != d.on_stage.shown.end() &&
+        if (!e.ownGrading && e.world && !e.shell && e.solidFile.empty() &&
+            !e.st.steps.empty() && !isGroupMask &&
+            shownIt != d.on_stage.shown.end() &&
             doc_members(d, layer) == 1 &&
             doc_sheet_material(d, layer).empty() &&
             doc_word(d, layer, "fill") != "behind" &&
@@ -653,11 +792,28 @@ void doc_layers_fx(Doc& d) {
                                      TextureSampler::MagFilter::NEAREST)
                     : TextureSampler(TextureSampler::MinFilter::LINEAR,
                                      TextureSampler::MagFilter::LINEAR));
-      // Feed emissive to bloom (see evaluate_glow).
+      // Feed emissive to bloom (see evaluate_glow), keep offscreen unlit
+      // renderables linear (toneKeep = 0) so RGBA8 st.shot never clips, and
+      // apply stage toneKeep once on the composited sheet when appropriate.
       if (e.look) {
         std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
         e.look->setParameter("glowing", (float)doc_number(d, layer, "emissive",
                                                           d.stage->now, 0));
+        const auto shIt = d.on_stage.shown.find(layer);
+        if (shIt != d.on_stage.shown.end()) {
+          doc_material_instances(s, shIt->second, [](MaterialInstance* mi) {
+            if (mi && mi->getMaterial()->hasParameter("toneKeep"))
+              mi->setParameter("toneKeep", 0.f);
+          });
+        }
+        if (e.look->getMaterial()->hasParameter("toneKeep")) {
+          const bool lit3d =
+              shIt != d.on_stage.shown.end() &&
+              (shIt->second.solid || shIt->second.shape ||
+               (shIt->second.drawn && shIt->second.drawn->inLight));
+          e.look->setParameter("toneKeep",
+                               (e.ownGrading || !lit3d) ? s.toneKeep : 0.f);
+        }
       }
     });
     d.effects.beforeOf.push_back(layer);

@@ -107,10 +107,11 @@ void evaluate_bevel(Doc& d, int layer, DocShownLayer& t, double now) {
 void evaluate_lit_surface(Doc& d, int layer, DocShownLayer& t, double now) {
   Stage& s = *d.stage;
   if (t.drawn && t.drawn->inLight) {
-    const float3 surface{(float)doc_number(d, layer, "metallic", now, 0.08),
-                         (float)doc_number(d, layer, "roughness", now, 0.6),
+    const float3 surface{(float)doc_number(d, layer, "metallic", now, 0.0),
+                         (float)doc_number(d, layer, "roughness", now, 0.35),
                          (float)doc_number(d, layer, "reflectance", now, 0.5)};
     t.drawn->look->setParameter("surface", surface);
+    if (t.drawn->edgeLook) t.drawn->edgeLook->setParameter("surface", surface);
     for (const Stage::Renderable& made : s.renderables)
       if (const auto own = d.copy_materials.looks.find(made.thing.getId());
           made.of == t.drawn->sheet && own != d.copy_materials.looks.end())
@@ -135,7 +136,7 @@ void evaluate_sheet_material(Doc& d, int layer, DocShownLayer& t, double now) {
     const float4 glass{at("ior", 1.5), at("thickness", 0.5),
                        at("dispersion", 0.1), at("swim", 0.5)};
     const float dark = material == "bubble" ? vivid : at("dark", 4);
-    const float3 surface{at("metallic", 0.08), at("roughness", 0.6),
+    const float3 surface{at("metallic", 0.0), at("roughness", 0.35),
                          at("reflectance", 0.5)};
     doc_parts(
         s, t, [&](RenderableManager& faces, RenderableManager::Instance one) {
@@ -159,8 +160,8 @@ void evaluate_part_colours(Doc& d, int layer, DocShownLayer& t, double now) {
   Stage& s = *d.stage;
   if (t.drawn && t.drawn->boxed.z > 0.f) {
     float4 colour[3], surface[3];
-    const float3 front{(float)doc_number(d, layer, "metallic", now, 0.08),
-                       (float)doc_number(d, layer, "roughness", now, 0.6),
+    const float3 front{(float)doc_number(d, layer, "metallic", now, 0.0),
+                       (float)doc_number(d, layer, "roughness", now, 0.35),
                        (float)doc_number(d, layer, "reflectance", now, 0.5)};
     for (int p = 0; p < 3; ++p) {
       const std::string part = p == 0   ? "bevel_"

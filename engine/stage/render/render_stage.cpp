@@ -505,6 +505,10 @@ std::vector<MaterialInstance*> add_parts(Stage& s, Mesh* m, const char* filamat,
     MaterialInstance* mi = mat->createInstance();
     // Fully opaque until told otherwise.
     if (mat->hasParameter("opacity")) mi->setParameter("opacity", 1.f);
+    if (mat->hasParameter("toneKeep")) {
+      const bool isEffected = strncmp(filamat, "effected", 8) == 0;
+      mi->setParameter("toneKeep", isEffected ? 0.f : s.toneKeep);
+    }
     // A material that can be cut is cut by nothing until `matted` says so.
     if (mat->hasParameter("matteUse")) {
       for (const char* name : {"matte0", "matte1", "matte2", "matte3"})
@@ -582,6 +586,26 @@ MaterialInstance* add(Stage& s, Mesh* m, const char* filamat,
   const std::vector<MaterialInstance*> looks = add_parts(
       s, m, filamat, places, {}, layer, shadows, copies, order, together);
   return looks.empty() ? nullptr : looks[0];
+}
+
+void stage_set_tone_keep(Stage& s, float on, bool force) {
+  if (!force && s.toneKeep == on) return;
+  s.toneKeep = on;
+  auto& faces = s.engine->getRenderableManager();
+  for (const Stage::Renderable& built : s.renderables) {
+    if (built.matte || !s.scene->hasEntity(built.thing)) continue;
+    const auto at = faces.getInstance(built.thing);
+    if (!at) continue;
+    for (size_t k = 0; k < faces.getPrimitiveCount(at); ++k) {
+      MaterialInstance* mi = faces.getMaterialInstanceAt(at, k);
+      if (!mi) continue;
+      const Material* mat = mi->getMaterial();
+      if (!mat->hasParameter("toneKeep")) continue;
+      const char* nm = mat->getName();
+      if (nm && strncmp(nm, "Effected", 8) == 0) continue;
+      mi->setParameter("toneKeep", on);
+    }
+  }
 }
 
 void more_parts(Stage& s, Mesh* m, size_t parts, MaterialInstance* look) {

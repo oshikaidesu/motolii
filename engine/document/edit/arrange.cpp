@@ -301,11 +301,11 @@ double doc_usual(Doc& d, const char* name) {
          // Defaults of a solid's material and of the sun.
          : !strcmp(name, "metallic") ||
                  doc_among("bevel_metallic side_metallic back_metallic", name)
-             ? 0.08
+             ? 0.0
          : !strcmp(name, "roughness") ||
                  doc_among("bevel_roughness side_roughness back_roughness",
                            name)
-             ? 0.6
+             ? 0.35
          : !strcmp(name, "reflectance") ? 0.5
          : !strcmp(name, "thickness")   ? 0.5
          : !strcmp(name, "sun_size")    ? 1.09

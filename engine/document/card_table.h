@@ -139,8 +139,8 @@ inline const DocCard doc_cards[] = {
     // group. There is a card
     // for each material, shown for that material, see doc_material.
     {"Surface",
-     "shading metallic roughness reflectance clear_coat clear_coat_roughness "
-     "sheen anisotropy thickness emissive",
+     "shading tone_mapping metallic roughness reflectance clear_coat "
+     "clear_coat_roughness sheen anisotropy thickness emissive",
      "shading", "lit cloth subsurface", true},
     {"Glass", "shading ior dispersion swim dark vivid", "shading",
      "glass filament_glass"},
@@ -153,8 +153,8 @@ inline const DocCard doc_cards[] = {
      "light_group sun_size sun_halo",
      "kind", "light"},
     {"Room",
-     "room hdr_file environment environment_rotate behind background "
-     "background_gradient background_angle background_media"},
+     "room hdr_file environment environment_rotate tone_mapping behind "
+     "background background_gradient background_angle background_media"},
     // A behaviour written as a file: its own parameters come under it, as a
     // script's do.
     {"Relation", "strength", "file", "relate"},

@@ -10,7 +10,8 @@ material {
         { type : sampler2d, name : matte0 }, { type : sampler2d, name : matte1 }, { type : sampler2d, name : matte2 }, { type : sampler2d, name : matte3 },
         { type : mat4, name : matteEye0 }, { type : mat4, name : matteEye1 }, { type : mat4, name : matteEye2 }, { type : mat4, name : matteEye3 },
         { type : float4, name : matteUse }, { type : float4, name : matteSoft },   // (matte.glsl, as flat.mat's: the thing cut after its effects)
-        { type : sampler2d, name : backdrop }, { type : float, name : blendWay }   // (what lies under it, as flat.mat's, when its way of lying reads it)
+        { type : sampler2d, name : backdrop }, { type : float, name : blendWay },   // (what lies under it, as flat.mat's, when its way of lying reads it)
+        { type : float, name : toneKeep }
     ],
     requires : [ uv0 ],
     depthWrite : true,   // (as flat.mat: a 2D thing's sheet is told otherwise, document/evaluate/evaluate.h)
@@ -24,6 +25,7 @@ material {
 fragment {
 #include "matte.glsl"
 #include "blend_way.glsl"
+#include "tone_keep.glsl"
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         material.baseColor = max(texture(materialParams_image, saturate(getUV0())), 0.0);   // (getUV0 is already flipped as a texture reads: flipUV, Filament's own default)
@@ -34,6 +36,8 @@ fragment {
         if (materialParams.blendWay > 0.5 && material.baseColor.a > 1e-4) material.baseColor.rgb = wayLaid(material.baseColor);   // (after its effects, as After Effects lays a layer)
 #if defined(LAY_multiply)
         material.baseColor.rgb += 1.0 - material.baseColor.a;   // (where it is clear, what is behind is left as it is: times one, as flat.mat)
+#else
+        material.baseColor = toneKeepPremul(material.baseColor, materialParams.toneKeep);
 #endif
     }
 }

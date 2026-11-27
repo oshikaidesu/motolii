@@ -269,7 +269,14 @@ struct Stage {
   void (*fxCacheDrop)(Stage&) = nullptr;
   // True when the Stage viewport shows transparency (checkerboard underneath).
   bool transparentStage = false;
+  // 1.f when the stage runs PBR Neutral tone mapping, so unlit display-referred
+  // materials apply tone_keep.glsl and preserve exact sRGB colors.
+  float toneKeep = 0.f;
 };
+
+// Updates `toneKeep` across all stage-scene unlit materials when the stage
+// tone mapper switches between PBR Neutral and other modes.
+void stage_set_tone_keep(Stage& s, float on, bool force = false);
 
 // Creates the engine, scene, views and camera of a stage w by h pixels.
 Stage open_stage(int w, int h);

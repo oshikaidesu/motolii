@@ -117,8 +117,8 @@ ModelSurface model_surface(LayerBuild& build) {
   const std::string material = doc_material(d, layer);
   const bool glass = material == "glass",
              coloured = !fill.empty() && fill != "glass";
-  const Surface surface{(float)build.number("metallic", 0.08),
-                        (float)build.number("roughness", 0.6),
+  const Surface surface{(float)build.number("metallic", 0.0),
+                        (float)build.number("roughness", 0.35),
                         (float)build.number("reflectance", 0.5),
                         (float)build.number("clear_coat", 0),
                         (float)build.number("clear_coat_roughness", 0),
@@ -169,7 +169,7 @@ MaterialInstance* with_material(LayerBuild& build, const ModelSurface& wear,
       (float)doc_number(d, layer, "swim", 0, 0.5),
       (float)doc_number(d, layer, "dark", 0, 4),
       (float)doc_number(d, layer, "vivid", 0, 1.3),
-      (float)doc_number(d, layer, "metallic", 0, 0.08));
+      (float)doc_number(d, layer, "metallic", 0, 0.0));
 }
 
 // One of the built-in shapes: a gem, a cube, a ball, a ring, or the mesh a

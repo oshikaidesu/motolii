@@ -9,6 +9,8 @@ material {
         uv0
     ],
     shadingModel : ${SHADE},
+    specularAntiAliasing : true,
+    reflections : ${REFL},
     blending : masked,
     doubleSided : true,
     parameters : [

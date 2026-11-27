@@ -5,6 +5,8 @@
 material {
     name : flat,
     shadingModel : ${SHADE},
+    specularAntiAliasing : true,
+    reflections : ${REFL},
     requires : [ uv0, tangents ],
     instanced : true,   // (its copies drawn in one go tell which they are: render.h add_parts, the copies' own colours below)
     variables : [ copyOf, deepAt, deepEye, deepUp ],
@@ -53,7 +55,8 @@ material {
         // is seen through glass, or how strong a bubble's rim is
         { type : float4, name : wear },
         { type : float4, name : wearGlass },
-        { type : float, name : wearDark }
+        { type : float, name : wearDark },
+        { type : float, name : toneKeep }
     ]
 }
 
@@ -77,6 +80,7 @@ vertex {
 fragment {
 #include "matte.glsl"
 #include "blend_way.glsl"
+#include "tone_keep.glsl"
     // A green screen: how much of this point stays, by how far its colour is from the key's with brightness left
     // out (the two colour numbers of video, Cb and Cr). On the edge a point is part film, part screen: the screen's
     // part is taken out of its colour (its strongest of red, green, blue brought down to the next: the usual way), and
@@ -244,6 +248,9 @@ fragment {
         if (materialParams.blendWay > 0.5 && material.baseColor.a > 1e-4) material.baseColor.rgb = wayLaid(material.baseColor);
 #if defined(LAY_multiply)
         material.baseColor.rgb += 1.0 - material.baseColor.a;   // (where it is clear, what is behind is left as it is: times one)
+#endif
+#if !defined(LIT)
+        material.baseColor = toneKeepPremul(material.baseColor, materialParams.toneKeep);
 #endif
     }
 }

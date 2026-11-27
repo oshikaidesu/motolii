@@ -4,6 +4,7 @@
 // (post-processing off), effects chain on it, and the result is mapped onto a
 // sheet at the layer's position (effected.mat).
 #include <filament/Camera.h>
+#include <filament/ColorGrading.h>
 #include <filament/MaterialInstance.h>
 #include <filament/Scene.h>
 #include <filament/Texture.h>
@@ -116,6 +117,10 @@ struct ThingFx {
   // layer is a vector shape, avoiding coarse alpha-grid staircases.
   std::vector<std::vector<float>> contours;
   uint64_t contoursKey = 0;
+  // Per-object tone mapping / color grading applied on `view` before compositing.
+  std::string gradedKey;
+  filament::ColorGrading* grading = nullptr;
+  bool ownGrading = false;
   // Alpha sampled from the layer's image: w×h grid, times = readback count.
   struct Cover {
     std::vector<uint8_t> a;

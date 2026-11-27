@@ -171,12 +171,27 @@ void doc_look(Doc& d) {
                      255.f
                : otherwise;
   };
+  // Resolve the active timeline `environment` object (last visible in-range
+  // environment layer in stacking order), falling back to stage layer 0.
+  int envLayer = 0;
+  for (int layer : doc_layers(d)) {
+    if (doc_word(d, layer, "kind") != "environment") continue;
+    const double since = s.now - doc_number(d, layer, "start", 0, 0),
+                 lasts = doc_number(d, layer, "duration", 0, -1);
+    if (since >= 0.0 && (lasts < 0.0 || since < lasts) &&
+        doc_visible(d, layer)) {
+      envLayer = layer;
+    }
+  }
+  const auto envWord = [&](const char* name) {
+    const std::string w = doc_word(d, envLayer, name);
+    return (w.empty() && envLayer > 0) ? doc_word(d, 0, name) : w;
+  };
   // Filament viewer settings files (JSON) with the parameter values of their
-  // effects filled in, see stage/effects/viewer_settings.h. They can be on the
-  // canvas or on the effects of any layer, as the shelf puts them.
+  // effects filled in, see stage/effects/viewer_settings.h. Stage-wide viewer
+  // settings live on the canvas (layer 0) and active `environment` layers;
+  // color grading placed on regular object layers runs per-object in moment_fx.
   std::vector<std::string> told;
-  // The layers that may carry settings files: the canvas, and every layer whose
-  // fx names a .json file.
   std::vector<int> holders{0};
   doc_rows(d,
            sqlite3_mprintf("select distinct layer from keyframe where name = "
@@ -185,9 +200,8 @@ void doc_look(Doc& d) {
              holders.push_back(sqlite3_column_int(row, 0));
            });
   for (const int h : holders) {
-    // Non-stage layers (such as timeline environment objects) only apply their
-    // viewer settings (fog, bloom, grading, etc.) while visible and in range.
     if (h > 0) {
+      if (doc_word(d, h, "kind") != "environment") continue;
       const double since = s.now - doc_number(d, h, "start", 0, 0),
                    lasts = doc_number(d, h, "duration", 0, -1);
       if (since < 0.0 || (lasts >= 0.0 && since >= lasts) || !doc_visible(d, h))
@@ -207,20 +221,28 @@ void doc_look(Doc& d) {
       std::any_of(told.begin(), told.end(), [](const std::string& t) {
         return t.find("\"colorGrading\"") != std::string::npos;
       });
+  std::string tmWord = envWord("tone_mapping");
+  if (tmWord.empty()) tmWord = "pbr_neutral";
   // The key that detects a change, so the color grading is rebuilt only when
-  // this differs from the last one. A settings file's grading is the whole
-  // grading, so its text is the key; without one the grading never changes.
-  std::string key = "plain";
+  // this differs from the last one.
+  std::string key = "tm:" + tmWord;
   if (theirs) {
-    key.clear();
+    key = "json:";
     for (const std::string& t : told) key += t;
+  }
+  bool stageIsPbrNeutral = !theirs && tmWord == "pbr_neutral";
+  if (theirs) {
+    filament::viewer::Settings check;
+    filament::viewer::JsonSerializer read;
+    for (const std::string& t : told) read.readJson(t.c_str(), t.size(), &check);
+    stageIsPbrNeutral =
+        check.view.colorGrading.toneMapping ==
+        filament::viewer::ToneMapping::PBR_NEUTRAL;
   }
   if (d.look.graded != key) {
     // The previous grading, destroyed once the new one is set.
     ColorGrading* was = const_cast<ColorGrading*>(s.view->getColorGrading());
     ColorGrading* now = nullptr;
-    // A settings file's grading is the whole grading, built as Filament's
-    // viewer builds it.
     if (theirs) {
       filament::viewer::Settings in;
       filament::viewer::JsonSerializer read;
@@ -228,32 +250,46 @@ void doc_look(Doc& d) {
       now =
           filament::viewer::createColorGrading(in.view.colorGrading, s.engine);
     } else {
-      // Without a file the grade is Filament's own defaults on the linear tone
-      // mapper.
+      static filament::PBRNeutralToneMapper pbrNeutral;
+      static filament::AgxToneMapper agxNone(
+          filament::AgxToneMapper::AgxLook::NONE);
+      static filament::AgxToneMapper agxPunchy(
+          filament::AgxToneMapper::AgxLook::PUNCHY);
+      static filament::ACESToneMapper aces;
       static LinearToneMapper linear;
+      const filament::ToneMapper* mapper =
+          tmWord == "linear"       ? (const filament::ToneMapper*)&linear
+          : tmWord == "agx"        ? (const filament::ToneMapper*)&agxNone
+          : tmWord == "agx_punchy" ? (const filament::ToneMapper*)&agxPunchy
+          : tmWord == "aces"       ? (const filament::ToneMapper*)&aces
+                                   : (const filament::ToneMapper*)&pbrNeutral;
+      // Avoid calling adjustment setters (exposure/contrast/etc.) when using a
+      // plain tone mapper so LinearToneMapper keeps Filament's exact 1D LUT.
       now = ColorGrading::Builder()
-                .toneMapper(&linear)
-                .exposure(0.f)
-                .contrast(1.f)
-                .saturation(1.f)
-                .vibrance(1.f)
-                .whiteBalance(0.f, 0.f)
-                .slopeOffsetPower(float3{1.f}, float3{0.f}, float3{1.f})
-                .shadowsMidtonesHighlights(
-                    float4{1.f, 1.f, 1.f, 0.f}, float4{1.f, 1.f, 1.f, 0.f},
-                    float4{1.f, 1.f, 1.f, 0.f}, float4{0.f, 0.333f, 0.55f, 1.f})
+                .quality(ColorGrading::QualityLevel::ULTRA)
+                .toneMapper(mapper)
                 .build(*s.engine);
     }
     s.view->setColorGrading(now);
     if (was) s.engine->destroy(was);
     d.look.graded = key;
   }
-  // Bloom, lens flare, vignette, fog, ambient occlusion and screen space
-  // reflections are Filament's own defaults, which are all off, until a
-  // settings file says otherwise. Edges are anti-aliased by 4x MSAA without
-  // FXAA so vector shapes and small text stay sharp.
+  stage_set_tone_keep(s, stageIsPbrNeutral ? 1.f : 0.f);
+  // Default view options: GTAO with bent normals and high low-pass smoothing
+  // for crisp 3D contact shading and specular occlusion. SSR stays off by
+  // default (single-frame SSR without TAA introduces grazing-plane stipple) and
+  // can be enabled via a Filament viewer .json file.
+  View::AmbientOcclusionOptions defaultAo{};
+  defaultAo.enabled = true;
+  defaultAo.aoType = View::AmbientOcclusionOptions::AmbientOcclusionType::GTAO;
+  defaultAo.quality = View::QualityLevel::MEDIUM;
+  defaultAo.lowPassFilter = View::QualityLevel::HIGH;
+  defaultAo.bentNormals = true;
+  defaultAo.radius = 0.35f;
+  defaultAo.intensity = 0.85f;
+  defaultAo.power = 1.1f;
   s.view->setBloomOptions({}), s.view->setVignetteOptions({}),
-      s.view->setFogOptions({}), s.view->setAmbientOcclusionOptions({}),
+      s.view->setFogOptions({}), s.view->setAmbientOcclusionOptions(defaultAo),
       s.view->setScreenSpaceReflectionsOptions({});
   s.view->setAntiAliasing(View::AntiAliasing::NONE);
   View::MultiSampleAntiAliasingOptions many =
@@ -279,25 +315,9 @@ void doc_look(Doc& d) {
         s.view->setScreenSpaceReflectionsOptions(
             in.view.screenSpaceReflections);
   }
-  // Resolve the active timeline `environment` object (last visible in-range
-  // environment layer in stacking order), falling back to stage layer 0.
-  int envLayer = 0;
-  for (int layer : doc_layers(d)) {
-    if (doc_word(d, layer, "kind") != "environment") continue;
-    const double since = s.now - doc_number(d, layer, "start", 0, 0),
-                 lasts = doc_number(d, layer, "duration", 0, -1);
-    if (since >= 0.0 && (lasts < 0.0 || since < lasts) &&
-        doc_visible(d, layer)) {
-      envLayer = layer;
-    }
-  }
   // Remember the intensity of the light that the canvas was opened with.
   if (d.look.roomLight <= 0.f && s.scene->getIndirectLight())
     d.look.roomLight = s.scene->getIndirectLight()->getIntensity();
-  const auto envWord = [&](const char* name) {
-    const std::string w = doc_word(d, envLayer, name);
-    return (w.empty() && envLayer > 0) ? doc_word(d, 0, name) : w;
-  };
   const auto resolveFile = [&](const std::string& raw) -> std::string {
     if (raw.empty()) return "";
     std::filesystem::path p(raw);
@@ -316,7 +336,7 @@ void doc_look(Doc& d) {
   std::string hdrFile = resolveFile(envWord("hdr_file"));
   std::string which = envWord("room");
   if (hdrFile.empty() && isHdrExt(which)) hdrFile = resolveFile(which);
-  if (which.empty()) which = "small_studio";
+  if (which.empty()) which = "lightroom";
 
   std::string roomKey = which;
   if (!hdrFile.empty()) {
@@ -330,7 +350,7 @@ void doc_look(Doc& d) {
   if (roomKey != d.look.roomIs) {
     auto& made = d.look.rooms;
     if (!d.look.roomIs.empty() || made.empty())
-      made.emplace(d.look.roomIs.empty() ? "small_studio" : d.look.roomIs,
+      made.emplace(d.look.roomIs.empty() ? "lightroom" : d.look.roomIs,
                    s.scene->getIndirectLight());
     if (!hdrFile.empty()) {
       auto it = d.look.hdrRooms.find(roomKey);
@@ -355,7 +375,7 @@ void doc_look(Doc& d) {
     d.look.roomIs = roomKey;
   }
   if (IndirectLight* room = s.scene->getIndirectLight()) {
-    room->setIntensity(d.look.roomLight *
+    room->setIntensity(d.look.roomLight * 0.48f *
                        (float)doc_number(d, envLayer, "environment", s.now, 1));
     room->setRotation(math::mat3f::rotation(
         (float)(doc_number(d, envLayer, "environment_rotate", s.now, 0) *

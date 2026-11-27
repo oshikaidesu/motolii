@@ -16,7 +16,8 @@ material {
         { type : sampler2d, name : order, precision : high },
         { type : mat4, name : fit },
         { type : float, name : dissolve },
-        { type : float, name : grain }
+        { type : float, name : grain },
+        { type : float, name : toneKeep }
     ]
 }
 
@@ -84,11 +85,13 @@ vertex {
 }
 
 fragment {
+#include "tone_keep.glsl"
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         float r = dot(variable_corner.xy, variable_corner.xy);
         if (r > 4.0) discard;
         float a = exp(-r) * variable_corner.z;
-        material.baseColor = vec4(pow(variable_tint.rgb, vec3(2.2)) * a, a);   // (premultiplied; the capture's colours are the screen's numbers: back to light)
+        vec4 col = vec4(pow(variable_tint.rgb, vec3(2.2)) * a, a);   // (premultiplied; the capture's colours are the screen's numbers: back to light)
+        material.baseColor = toneKeepPremul(col, materialParams.toneKeep);
     }
 }

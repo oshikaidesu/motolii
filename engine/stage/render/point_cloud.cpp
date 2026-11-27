@@ -311,6 +311,7 @@ Mesh* points(Stage& s, const char* file, std::string& why,
   look->setParameter("splats", splats, exact);
   look->setParameter("order", order, exact);
   look->setParameter("fit", fit);
+  if (mat->hasParameter("toneKeep")) look->setParameter("toneKeep", s.toneKeep);
   Mesh* name = new Mesh;
   name->vb = vb, name->ib = ib;
   utils::Entity e = utils::EntityManager::get().create();
@@ -429,6 +430,8 @@ Mesh* points(Stage& s, const char* file, std::string& why,
       p->setParameter("splats", splats, exact),
           p->setParameter("order", order, exact), p->setParameter("fit", fit);
       p->setParameter("dissolve", 0.f), p->setParameter("grain", 1.f);
+      if (plain->hasParameter("toneKeep"))
+        p->setParameter("toneKeep", s.toneKeep);
       *plainLook = p;
     }
   return name;

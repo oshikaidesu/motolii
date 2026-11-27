@@ -568,11 +568,17 @@ void thing_fx_off(Stage& s, ThingFx& e) {
   if (e.sheet) take_off(s, e.sheet), delete e.sheet;
   if (e.solid) take_off(s, e.solid), delete e.solid;
   points_fx_free(e.points);
+  if (e.grading) {
+    if (e.view) e.view->setColorGrading(nullptr);
+    s.engine->destroy(e.grading);
+    e.grading = nullptr;
+  }
   if (e.view) s.engine->destroy(e.view->getScene()), s.engine->destroy(e.view);
   if (e.camera)
     s.engine->destroyCameraComponent(e.eye),
         utils::EntityManager::get().destroy(e.eye);
   e = ThingFx{};
+  stage_set_tone_keep(s, s.toneKeep, /*force=*/true);
 }
 
 }  // namespace motolii

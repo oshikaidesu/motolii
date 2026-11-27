@@ -418,7 +418,7 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
   v->look =
       add(s, v->sheet, flat_laid(lay, lit, wear).c_str(), {place}, 1, lit);
   // A solid's default surface color.
-  if (lit) v->look->setParameter("surface", float3{0.08f, 0.6f, 0.5f});
+  if (lit) v->look->setParameter("surface", float3{0.f, 0.35f, 0.5f});
   if (!v->look) return video_trouble = "flat.filamat", nullptr;
   v->look->setParameter("filmed", 1.f);
   v->look->setParameter("filmRule", rule);

@@ -294,7 +294,7 @@ int doc_add(Doc& d, const char* kind, const char* file) {
            0;
   if (!strcmp(kind, "light") && !doc_among("sun point spot", file))
     return d.error = "a light is a sun, a point or a spot", 0;
-  if (!strcmp(kind, "environment") && (!file || !*file)) file = "small_studio";
+  if (!strcmp(kind, "environment") && (!file || !*file)) file = "lightroom";
   // The layer comes on at the stage's present time, the playhead, as in
   // AbsentMotion's addAudio and addText: startTime is frameStart(frame).
   if (!doc_change(

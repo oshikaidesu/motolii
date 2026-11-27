@@ -84,7 +84,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       ColorGrading::Builder().toneMapper(&as_it_is).build(*m->s->engine));
   // Load IBL, then open the document.
   const bool ok =
-      room(*m->s, "out/small_studio/small_studio_ibl.ktx", 60000.f) &&
+      room(*m->s, "out/lightroom/lightroom_ibl.ktx", 60000.f) &&
       (m->d = doc_open(*m->s, document.c_str()));
   // A new document takes the size it was first opened at.
   if (ok && !says) doc_size_is(m->d->file, wide, high), doc_forget(*m->d);

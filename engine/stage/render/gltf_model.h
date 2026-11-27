@@ -67,7 +67,7 @@ Mesh* solid_mesh(const char* file);
 // model: "cloth", "subsurface", or the default lit model (floor_lit.filamat,
 // lit by the stage's lighting).
 struct Surface {
-  float metallic = 0.08f, roughness = 0.6f, reflectance = 0.5f, coat = 0.f,
+  float metallic = 0.f, roughness = 0.35f, reflectance = 0.5f, coat = 0.f,
         coatRoughness = 0.f, glow = 0.f, sheen = 0.f, anisotropy = 0.f,
         thickness = 0.5f;
 };

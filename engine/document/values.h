@@ -230,6 +230,7 @@ inline const DocShown doc_shown[] = {
     // The crop sliders stop at 0.95, almost the whole image, which is as far as
     {"crop_bottom", "share", "%", "Bottom", 0, 0.95, nullptr},
     {"room", "", "", "Room", 0, 0, nullptr},
+    {"tone_mapping", "", "", "Tone Mapping", 0, 0, nullptr},
     {"hdr_file", "file", "", "HDR File", 0, 0, nullptr},
     {"environment", "", "×", "Bright", 0, 10, nullptr},
     {"environment_rotate", "angle", "°", "Turn", -180, 180, nullptr},

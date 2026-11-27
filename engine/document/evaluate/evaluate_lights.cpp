@@ -79,9 +79,9 @@ void evaluate_lights(const Evaluation& evaluation) {
     // candela, chosen so that at six units, where the stage's own camera
     // stands, they are as bright as that light.
     if (lights.getType(it) == LightManager::Type::SUN)
-      lights.setIntensity(it, 60000.f * strong);
+      lights.setIntensity(it, 42000.f * strong);
     else
-      lights.setIntensityCandela(it, 60000.f * 36.f * strong);
+      lights.setIntensityCandela(it, 42000.f * 36.f * strong);
     if (lights.getType(it) == LightManager::Type::SUN)
       lights.setSunAngularRadius(
           it, (float)doc_number(d, one.layer, "sun_size", now, 1.09) / 2.f),
