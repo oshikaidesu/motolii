@@ -40,11 +40,12 @@ namespace backend = filament::backend;
 namespace math = filament::math;
 
 Texture* screen_texture(Stage& s) {
+  // 16-bit float avoids 8-bit banding before contrast/color stage effects.
   return Texture::Builder()
       .width((uint32_t)s.w)
       .height((uint32_t)s.h)
       .levels(1)
-      .format(Texture::InternalFormat::RGBA8)
+      .format(Texture::InternalFormat::RGBA16F)
       .usage(Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE)
       .build(*s.engine);
 }

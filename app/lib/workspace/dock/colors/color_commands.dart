@@ -158,16 +158,25 @@ class ColorCommands {
   }
 
   static bool _usesGradientBlend(String name) =>
-      name == 'fill' || name == 'stroke' || name.endsWith(':stroke');
+      name == 'fill' ||
+      name == 'stroke' ||
+      name == 'background' ||
+      name.endsWith(':stroke');
+
+  int? _blendLayer(String name) => !_usesGradientBlend(name)
+      ? null
+      : name == 'background'
+      ? colored ?? 0
+      : colored;
 
   /// Puts a gradient on the target. One undo step.
   void putGradient(List<Color> cs, String blend, [List<double>? at]) {
-    final t = colored;
+    final t = _blendLayer(c.ws.aim ?? 'fill');
     final word = at != null && at.length == cs.length
         ? wordOfStops([for (var i = 0; i < cs.length; i++) (cs[i], at[i])])
         : [for (final k in cs) hexOfColor(k).substring(1).toLowerCase()]
               .join(' ');
-    if (t == null || !_usesGradientBlend(c.ws.aim ?? 'fill')) {
+    if (t == null) {
       c.ws.inkBlend = blend;
       return fill(word);
     }
@@ -179,10 +188,8 @@ class ColorCommands {
 
   /// Current gradient_blend. Unset = 'rgb'.
   String get blendNow {
-    final t = colored,
-        w = t != null && _usesGradientBlend(c.ws.aim ?? 'fill')
-            ? wordOf(c.ws, t, 'gradient_blend')
-            : c.ws.inkBlend;
+    final t = _blendLayer(c.ws.aim ?? 'fill'),
+        w = t != null ? wordOf(c.ws, t, 'gradient_blend') : c.ws.inkBlend;
     return w.isEmpty ? 'rgb' : w;
   }
 
@@ -243,8 +250,8 @@ class ColorCommands {
 
   /// Sets the gradient blend mode.
   void setBlend(String name, String blend) {
-    final t = colored;
-    t != null && _usesGradientBlend(name)
+    final t = _blendLayer(name);
+    t != null
         ? c.ws.after(sayWord(c.ws, t, 'gradient_blend', blend))
         : c.set(() => c.ws.inkBlend = blend);
   }

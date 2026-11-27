@@ -64,6 +64,7 @@ using filament::LinearToneMapper;
 using filament::Skybox;
 using filament::Texture;
 using filament::View;
+using filament::math::float2;
 using filament::math::float3;
 using filament::math::float4;
 using filament::math::mat4f;
@@ -407,6 +408,7 @@ void doc_look(Doc& d) {
   const bool behindImage = behindMode == "image";
   const std::string behind = envWord("background");
   const std::string bgGrad = envWord("background_gradient");
+  const std::string bgBlend = envWord("gradient_blend");
   const double bgAngle = doc_number(d, envLayer, "background_angle", s.now,
                                     envLayer > 0
                                         ? doc_number(d, 0, "background_angle",
@@ -445,6 +447,7 @@ void doc_look(Doc& d) {
   const bool wantBackdrop =
       !s.transparentStage && !behindHdr &&
       (behindImage ? !bgMedia.empty() : !behind.empty());
+  const float stageAspect = (float)s.w / (float)std::max(1, s.h);
   std::string backdropKey;
   if (wantBackdrop) {
     if (behindImage) {
@@ -453,8 +456,9 @@ void doc_look(Doc& d) {
       backdropKey = "img:" + bgMedia + "@" +
                     std::to_string(ec ? 0LL : (long long)stamp.time_since_epoch().count());
     } else {
-      backdropKey = "col:" + behind + "|" + bgGrad + "|" +
-                    std::to_string(std::llround(bgAngle * 10.0));
+      backdropKey = "col:" + behind + "|" + bgGrad + "|" + bgBlend + "|" +
+                    std::to_string(std::llround(bgAngle * 10.0)) + "|" +
+                    std::to_string(std::llround(stageAspect * 1000.0));
     }
   }
   // `d.camera.rig` already places the 2D screen plane at -kStageBack and scales
@@ -462,59 +466,29 @@ void doc_look(Doc& d) {
   // height in rig-local units is always constant regardless of camera motion.
   constexpr float kRigBackdropHigh =
       (float)(2.0 * kStageBack * (12.0 / 45.0) * 1.002);
+  auto dropShaderBackdrop = [&]() {
+    if (d.look.backdropMesh) {
+      take_off(s, d.look.backdropMesh);
+      delete d.look.backdropMesh;
+      d.look.backdropMesh = nullptr;
+      d.look.backdropLook = nullptr;
+      d.look.backdropAspect = 0.f;
+    }
+  };
   if (backdropKey != d.look.backdropIs) {
-    if (d.look.backdrop)
-      canvas_off(s, d.look.backdrop), d.look.backdrop = nullptr;
-    if (wantBackdrop) {
+    if (!wantBackdrop) {
+      if (d.look.backdrop)
+        canvas_off(s, d.look.backdrop), d.look.backdrop = nullptr;
+      dropShaderBackdrop();
+    } else if (behindImage) {
+      dropShaderBackdrop();
+      if (d.look.backdrop)
+        canvas_off(s, d.look.backdrop), d.look.backdrop = nullptr;
       Canvas2DFx fx{};
-      float3 baseColor{0.f};
-      if (behindImage) {
-        fx.media = bgMedia;
-      } else {
-        std::istringstream tokens(behind);
-        std::vector<float4> ramp;
-        std::vector<float> rampAt;
-        for (std::string tok; tokens >> tok;) {
-          const size_t mark = tok.find('@');
-          const std::string hex = tok.substr(0, mark);
-          if ((hex.size() != 6 && hex.size() != 8) ||
-              hex.find_first_not_of("0123456789abcdefABCDEF") !=
-                  std::string::npos)
-            continue;
-          const long rgb = std::strtol(hex.substr(0, 6).c_str(), nullptr, 16);
-          const float a = hex.size() == 8
-                              ? (float)std::strtol(hex.substr(6).c_str(),
-                                                   nullptr, 16) /
-                                    255.f
-                              : 1.f;
-          ramp.push_back(float4{(float)((rgb >> 16) & 255) / 255.f,
-                                (float)((rgb >> 8) & 255) / 255.f,
-                                (float)(rgb & 255) / 255.f, a});
-          rampAt.push_back(
-              mark == std::string::npos
-                  ? -1.f
-                  : std::clamp(std::strtof(tok.c_str() + mark + 1, nullptr),
-                               0.f, 1.f));
-        }
-        if (!ramp.empty()) baseColor = ramp[0].xyz;
-        if (ramp.size() >= 2) {
-          fx.ramp = std::move(ramp);
-          if (std::any_of(rampAt.begin(), rampAt.end(),
-                          [](float v) { return v >= 0.f; })) {
-            for (size_t i = 0; i < rampAt.size(); ++i) {
-              if (rampAt[i] < 0.f)
-                rampAt[i] = (float)i / (float)(rampAt.size() - 1);
-              if (i > 0) rampAt[i] = std::max(rampAt[i], rampAt[i - 1]);
-            }
-            fx.rampAt = std::move(rampAt);
-          }
-          fx.radial = bgGrad == "radial";
-          fx.rampAngle = (float)bgAngle;
-        }
-      }
+      fx.media = bgMedia;
       if ((d.look.backdrop =
-               flat(s, "rect", (float)s.w / (float)s.h, mat4f{},
-                    kRigBackdropHigh, baseColor, "opaque", float4{0.f}, fx))) {
+               flat(s, "rect", stageAspect, mat4f{}, kRigBackdropHigh,
+                    float3{0.f}, "opaque", float4{0.f}, fx))) {
         auto& faces = s.engine->getRenderableManager();
         for (const Stage::Renderable& made : s.renderables)
           if (made.of == d.look.backdrop->sheet)
@@ -524,13 +498,135 @@ void doc_look(Doc& d) {
             d.look.backdrop->look->setDepthCulling(false);
         d.look.backdropHigh = kRigBackdropHigh;
       }
+    } else {
+      std::istringstream tokens(behind);
+      std::vector<float4> ramp;
+      std::vector<float> rampAt;
+      for (std::string tok; tokens >> tok;) {
+        const size_t mark = tok.find('@');
+        const std::string hex = tok.substr(0, mark);
+        if ((hex.size() != 6 && hex.size() != 8) ||
+            hex.find_first_not_of("0123456789abcdefABCDEF") !=
+                std::string::npos)
+          continue;
+        const long rgb = std::strtol(hex.substr(0, 6).c_str(), nullptr, 16);
+        const float a = hex.size() == 8
+                            ? (float)std::strtol(hex.substr(6).c_str(), nullptr,
+                                                 16) /
+                                  255.f
+                            : 1.f;
+        ramp.push_back(float4{(float)((rgb >> 16) & 255) / 255.f,
+                              (float)((rgb >> 8) & 255) / 255.f,
+                              (float)(rgb & 255) / 255.f, a});
+        rampAt.push_back(
+            mark == std::string::npos
+                ? -1.f
+                : std::clamp(std::strtof(tok.c_str() + mark + 1, nullptr), 0.f,
+                             1.f));
+      }
+      if (ramp.size() >= 1 && ramp.size() <= 8) {
+        if (d.look.backdrop)
+          canvas_off(s, d.look.backdrop), d.look.backdrop = nullptr;
+        if (!d.look.backdropMesh ||
+            std::fabs(d.look.backdropAspect - stageAspect) > 1e-4f) {
+          dropShaderBackdrop();
+          Mesh* m = new Mesh;
+          for (float2 c :
+               {float2{-1, -1}, float2{1, -1}, float2{1, 1}, float2{-1, 1}}) {
+            m->pos.push_back({0.5f * kRigBackdropHigh * stageAspect * c.x,
+                              0.5f * kRigBackdropHigh * c.y, 0.f});
+            m->nrm.push_back({0, 0, 1});
+            m->uv.push_back(c * 0.5f + 0.5f);
+          }
+          m->idx = {0, 1, 2, 0, 2, 3};
+          if (auto* look = add(s, m, "backdrop.filamat", {mat4f{}}, 1, false, 1,
+                               4, false)) {
+            auto& faces = s.engine->getRenderableManager();
+            for (const Stage::Renderable& made : s.renderables)
+              if (made.of == m)
+                faces.setPriority(faces.getInstance(made.thing), 0),
+                    faces.setChannel(faces.getInstance(made.thing), 0);
+            look->setDepthWrite(false);
+            look->setDepthCulling(false);
+            d.look.backdropMesh = m;
+            d.look.backdropLook = look;
+            d.look.backdropAspect = stageAspect;
+            d.look.backdropHigh = kRigBackdropHigh;
+          } else {
+            delete m;
+          }
+        }
+        if (d.look.backdropLook) {
+          float4 stops[8]{};
+          const bool hasExplicit = std::any_of(
+              rampAt.begin(), rampAt.end(), [](float v) { return v >= 0.f; });
+          for (size_t i = 0; i < ramp.size(); ++i) {
+            float pos =
+                ramp.size() == 1
+                    ? 0.f
+                    : (hasExplicit && rampAt[i] >= 0.f
+                           ? rampAt[i]
+                           : (float)i / (float)(ramp.size() - 1));
+            if (i > 0) pos = std::max(pos, stops[i - 1].w);
+            stops[i] = float4{ramp[i].x, ramp[i].y, ramp[i].z, pos};
+          }
+          const float blendMode = bgBlend == "oklab"   ? 1.f
+                                  : bgBlend == "hue"   ? 2.f
+                                  : bgBlend == "steps" ? 3.f
+                                                       : 0.f;
+          const float angleRad = (float)(bgAngle * (TAU / 360.0));
+          d.look.backdropLook->setParameter("stops", stops, 8);
+          d.look.backdropLook->setParameter(
+              "info", float4{(float)ramp.size(), bgGrad == "radial" ? 1.f : 0.f,
+                             angleRad, stageAspect});
+          d.look.backdropLook->setParameter("blend", blendMode);
+        }
+      } else if (ramp.size() > 8) {
+        dropShaderBackdrop();
+        if (d.look.backdrop)
+          canvas_off(s, d.look.backdrop), d.look.backdrop = nullptr;
+        Canvas2DFx fx{};
+        float3 baseColor = ramp[0].xyz;
+        fx.ramp = std::move(ramp);
+        if (std::any_of(rampAt.begin(), rampAt.end(),
+                        [](float v) { return v >= 0.f; })) {
+          for (size_t i = 0; i < rampAt.size(); ++i) {
+            if (rampAt[i] < 0.f)
+              rampAt[i] = (float)i / (float)(rampAt.size() - 1);
+            if (i > 0) rampAt[i] = std::max(rampAt[i], rampAt[i - 1]);
+          }
+          fx.rampAt = std::move(rampAt);
+        }
+        fx.radial = bgGrad == "radial";
+        fx.rampAngle = (float)bgAngle;
+        fx.rampBlend = bgBlend == "oklab"   ? 1
+                       : bgBlend == "hue"   ? 2
+                       : bgBlend == "steps" ? 3
+                                            : 0;
+        if ((d.look.backdrop =
+                 flat(s, "rect", stageAspect, mat4f{}, kRigBackdropHigh,
+                      baseColor, "opaque", float4{0.f}, fx))) {
+          auto& faces = s.engine->getRenderableManager();
+          for (const Stage::Renderable& made : s.renderables)
+            if (made.of == d.look.backdrop->sheet)
+              faces.setPriority(faces.getInstance(made.thing), 0),
+                  faces.setChannel(faces.getInstance(made.thing), 0);
+          d.look.backdrop->look->setDepthWrite(false),
+              d.look.backdrop->look->setDepthCulling(false);
+          d.look.backdropHigh = kRigBackdropHigh;
+        }
+      } else {
+        if (d.look.backdrop)
+          canvas_off(s, d.look.backdrop), d.look.backdrop = nullptr;
+        dropShaderBackdrop();
+      }
     }
     d.look.backdropIs = backdropKey;
   }
-  if (d.look.backdrop) {
-    move(s, d.look.backdrop->sheet, [&](int, const mat4f&) {
-      return mat4f(d.camera.rig);
-    });
+  if (Mesh* bm = d.look.backdropMesh ? d.look.backdropMesh
+                                     : (d.look.backdrop ? d.look.backdrop->sheet
+                                                        : nullptr)) {
+    move(s, bm, [&](int, const mat4f&) { return mat4f(d.camera.rig); });
   }
 }
 

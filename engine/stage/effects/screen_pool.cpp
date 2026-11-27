@@ -175,12 +175,33 @@ SharedScreen& screen_shared(Stage& s, const std::string& file) {
 
 interop::Screen* screen_shared_copy(Stage& s) {
   if (!s.place_copy) {
-    static const char* const same =
-        "@group(0) @binding(0) var source: texture_2d<f32>;\n@group(0) "
-        "@binding(1) var near: sampler;\n"
-        "@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: "
-        "vec2f) -> @location(0) vec4f { return textureSampleLevel(source, "
-        "near, uv, 0.0); }\n";
+    // Adaptive box-filter downsample when minifying (e.g. 2560x1440 -> 39% desk)
+    // so mipmap-less stage targets never alias or produce moire; 1:1 stays 1 tap.
+    static const char* const same = R"(
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var near: sampler;
+@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  let dx = dpdx(uv);
+  let dy = dpdy(uv);
+  let texSize = vec2f(textureDimensions(source, 0));
+  let foot = max(abs(dx) + abs(dy), vec2f(0.0)) * texSize;
+  let scale = max(foot.x, foot.y);
+  if (scale <= 1.25) {
+    return textureSampleLevel(source, near, uv, 0.0);
+  }
+  let taps = clamp(i32(ceil(scale * 0.5)), 2, 4);
+  let inv = 1.0 / f32(taps);
+  var sum = vec4f(0.0);
+  for (var j = 0; j < taps; j = j + 1) {
+    let oy = (f32(j) + 0.5) * inv - 0.5;
+    for (var i = 0; i < taps; i = i + 1) {
+      let ox = (f32(i) + 0.5) * inv - 0.5;
+      sum += textureSampleLevel(source, near, uv + dx * ox + dy * oy, 0.0);
+    }
+  }
+  return sum * (inv * inv);
+}
+)";
     s.place_copy = interop::screen(s.engine, "place", same, 0);
   }
   return s.place_copy;

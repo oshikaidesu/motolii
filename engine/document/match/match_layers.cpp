@@ -354,6 +354,13 @@ void doc_teardown(Doc& d) {
     canvas_off(s, d.look.backdrop);
     d.look.backdrop = nullptr;
   }
+  if (d.look.backdropMesh) {
+    take_off(s, d.look.backdropMesh);
+    delete d.look.backdropMesh;
+    d.look.backdropMesh = nullptr;
+    d.look.backdropLook = nullptr;
+    d.look.backdropAspect = 0.f;
+  }
   s.scene->setSkybox(nullptr);
   for (auto& [k, hr] : d.look.hdrRooms) {
     if (s.scene->getIndirectLight() == hr.light)

@@ -310,7 +310,8 @@ inline const DocValue doc_values[] = {
     {"gradient_scale", "text shape", 0.01, 100, false, nullptr},
     {"gradient_spread", "text shape", 0, 0, false, "pad reflect repeat"},
     // CSS Color 4 color-interpolation-method (canvas_renderables.h, ramp_of).
-    {"gradient_blend", "text shape", 0, 0, false, "rgb oklab hue steps"},
+    {"gradient_blend", "text shape stage environment", 0, 0, false,
+     "rgb oklab hue steps"},
     {"cap", doc_sheet_kinds, 0, 0, false, "butt round square"},
     {"join", doc_sheet_kinds, 0, 0, false, "miter round bevel"},
     {"stroke_align", doc_sheet_kinds, 0, 0, false, "center inside outside"},

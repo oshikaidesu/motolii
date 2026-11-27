@@ -47,8 +47,12 @@ struct DocLook {
   std::map<std::string, HdrRoom> hdrRooms;
   // The room behind everything, once one is set.
   filament::Skybox* sky = nullptr;
-  // The color/gradient/image behind everything: drawn first without depth.
+  // Image (or >8-stop fallback) behind everything: drawn first without depth.
   Canvas2D* backdrop = nullptr;
+  // Direct GPU-shaded solid/gradient backdrop (zero bitmap allocation, float32 precision).
+  Mesh* backdropMesh = nullptr;
+  filament::MaterialInstance* backdropLook = nullptr;
+  float backdropAspect = 0.f;
   // The signature and reference height the backdrop was made with.
   std::string backdropIs;
   float backdropHigh = 1.f;

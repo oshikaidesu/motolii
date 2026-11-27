@@ -12,12 +12,13 @@ mkdir -p out/filament_webgpu/out
 [ -f out/small_studio/small_studio_ibl.ktx ] || $SRC/out/wgpu/tools/cmgen/cmgen -q -x out/small_studio --format=ktx --size=512 $SRC/third_party/environments/studio_small_02_2k.hdr
 [ -f out/lightroom/lightroom_ibl.ktx ] || $SRC/out/wgpu/tools/cmgen/cmgen -q -x out/lightroom --format=ktx --size=512 $SRC/third_party/environments/lightroom_14b.hdr
 for d in lightroom small_studio graffiti_shelter_2k studio_small_02_2k venetian_crossroads_2k parking_garage_2k pillars_2k; do [ -d out/$d ] && ln -sfn ../../$d out/filament_webgpu/out/$d 2> /dev/null; done; true
-for f in effected effected_world effected_solid thick_glass far_side far_look bubble own_glass flat blade matte floor_lit solid_cloth solid_subsurface shape points solid_image sketch; do
+for f in effected effected_world effected_solid thick_glass far_side far_look bubble own_glass flat backdrop blade matte floor_lit solid_cloth solid_subsurface shape points solid_image sketch; do
     [ -f materials/$f.mat ] || continue
     [ out/filament_webgpu/$f.filamat -nt materials/$f.mat ] && [ out/filament_webgpu/$f.filamat -nt materials/studio.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/spectrum.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/matte.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/blend_way.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/deep.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/deep_vertex.glsl ] && continue
-    shade=lit; [ $f = flat ] && shade=unlit
-    $MATC -a webgpu -a metal -p desktop -TBLENDING=transparent -TCUT=opaque -TSHADE=$shade -o out/filament_webgpu/$f.filamat materials/$f.mat > out/filament_webgpu/$f.log 2>&1 ||
-        $MATC -g -a webgpu -a metal -p desktop -TBLENDING=transparent -TCUT=opaque -o out/filament_webgpu/$f.filamat materials/$f.mat > out/filament_webgpu/$f.log 2>&1 ||
+    shade=lit; { [ $f = flat ] || [ $f = backdrop ]; } && shade=unlit
+    blend=transparent; [ $f = backdrop ] && blend=opaque
+    $MATC -a webgpu -a metal -p desktop -TBLENDING=$blend -TCUT=opaque -TSHADE=$shade -o out/filament_webgpu/$f.filamat materials/$f.mat > out/filament_webgpu/$f.log 2>&1 ||
+        $MATC -g -a webgpu -a metal -p desktop -TBLENDING=$blend -TCUT=opaque -TSHADE=$shade -o out/filament_webgpu/$f.filamat materials/$f.mat > out/filament_webgpu/$f.log 2>&1 ||
         echo "no WebGPU material: $f (out/filament_webgpu/$f.log)"
     [ $f = floor_lit ] && { $MATC -a webgpu -a metal -p desktop -TBLENDING=transparent -TCUT=masked -o out/filament_webgpu/floor_lit_matte.filamat materials/floor_lit.mat > out/filament_webgpu/floor_lit_matte.log 2>&1 ||
         echo "no WebGPU material: floor_lit_matte"; }   # (the same, cut by a matte: what the matte leaves out is not rendered, materials/matte.glsl)
