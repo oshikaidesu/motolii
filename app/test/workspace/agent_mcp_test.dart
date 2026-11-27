@@ -799,4 +799,52 @@ struct Params {
     expect(create, contains('import_svg'));
     expect(create.length, lessThan(full.length * 0.6));
   });
+
+  test('update batch layers + stagger expands cleanly and tool schema stays compact', () {
+    final parsed = parsePanelOpsJson(
+      jsonEncode({
+        'ops': [
+          {
+            'op': 'update',
+            'layers': [2, 3, 4],
+            'stagger': 0.12,
+            'props': {'trim_loop': 'cycle'},
+            'keys': [
+              {
+                'name': 'trim',
+                'at': 0.0,
+                'value': 0.1,
+                'ease': 'Bezier 0.65 0 0.35 1',
+              },
+              {'name': 'trim', 'at': 0.8, 'value': 0.0},
+            ],
+          },
+        ],
+      }),
+    );
+    expect(parsed.error, isNull);
+    final auto = inferAutoFilmstripTimes(parsed.ops);
+    expect(auto, isNotNull);
+    expect(
+      auto!.last,
+      greaterThan(1.0),
+    ); // includes 2 * 0.12 stagger + loop extension
+
+    final res = validateAndNormalizeOps(
+      parsed.ops,
+      existingLayerKinds: {2: 'shape', 3: 'shape', 4: 'shape'},
+    );
+    expect(res.errors, isEmpty);
+    expect(res.ops.length, 3);
+    expect([for (final o in res.ops) o.layer], [2, 3, 4]);
+    expect(res.ops[0].keys.first.at, closeTo(0.0, 0.001));
+    expect(res.ops[1].keys.first.at, closeTo(0.12, 0.001));
+    expect(res.ops[2].keys.first.at, closeTo(0.24, 0.001));
+    expect(res.ops[2].keys.last.at, closeTo(1.04, 0.001));
+
+    // Verify MCP tool schema stays lean (no duplicated _propsSchema in _childSchema).
+    final schemaJson = jsonEncode(MotoliiMcpBridge.toolSchemas());
+    expect(schemaJson.length, lessThan(7200));
+    expect(schemaJson, contains('"stagger"'));
+  });
 }

@@ -20,10 +20,14 @@ Future<Uint8List?> readAgentBytes(String path) async {
 }
 
 /// Writes [bytes] to [path], creating parent directories when needed.
-Future<void> writeAgentBytes(String path, Uint8List bytes) async {
+Future<void> writeAgentBytes(
+  String path,
+  Uint8List bytes, {
+  bool flush = false,
+}) async {
   final f = File(path);
   f.parent.createSync(recursive: true);
-  await f.writeAsBytes(bytes, flush: true);
+  await f.writeAsBytes(bytes, flush: flush);
 }
 
 /// True when [path] points to an existing regular file on disk.

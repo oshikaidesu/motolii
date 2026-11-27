@@ -2142,6 +2142,57 @@ OpsValidationResult validateAndNormalizeOps(
   String? lastAddedKind;
   for (var i = 0; i < ops.length; i++) {
     final o = ops[i];
+    if (o.op == 'update' && o.layers.isNotEmpty) {
+      for (var j = 0; j < o.layers.length; j++) {
+        final targetId = o.layers[j];
+        final dt = o.stagger * j;
+        final shiftedKeys = dt == 0
+            ? o.keys
+            : [
+                for (final k in o.keys)
+                  PanelKeySpec(
+                    name: k.name,
+                    at:
+                        ((k.at + dt) < 0 ? 0.0 : (k.at + dt) * 1000).round() /
+                        1000.0,
+                    value: k.value,
+                    ease: k.ease,
+                  ),
+              ];
+        final single = PanelOp(
+          op: 'update',
+          layer: targetId,
+          name: o.name,
+          word: o.word,
+          svg: o.svg,
+          kind: o.kind,
+          file: o.file,
+          ease: o.ease,
+          mode: o.mode,
+          value: o.value,
+          at: o.at,
+          x: o.x,
+          y: o.y,
+          setMap: o.setMap,
+          sayMap: o.sayMap,
+          fxFiles: o.fxFiles,
+          keys: shiftedKeys,
+          raiseBy: o.raiseBy,
+          place: o.place,
+          behindLayer: o.behindLayer,
+          aboveLayer: o.aboveLayer,
+          children: o.children,
+        );
+        out.add(
+          normalizeOp(
+            single,
+            'ops[$i].layers[$j]',
+            lastAddedKind: lastAddedKind,
+          ),
+        );
+      }
+      continue;
+    }
     final norm = normalizeOp(o, 'ops[$i]', lastAddedKind: lastAddedKind);
     if (norm.op == 'group') {
       lastAddedKind = 'shape';
@@ -2200,12 +2251,10 @@ int _levenshtein(String a, String b) {
 /// Session-level MCP `initialize.instructions` (loaded once by compliant MCP clients).
 const motoliiMcpInstructions = '''
 Motolii live motion-graphics MCP server.
-- QUIET CRAFTSMAN / SURGICAL RESTRAINT: Respect the user's existing layout and intent. When asked to polish or animate existing layers/marks, do NOT add unrequested backgrounds, frames, or filler cards; animate only the minimal semantically meaningful parts (e.g. arrows chasing/cycling along a recycle triangle, hands ticking on pivots, subtle waves inside icons) with clean, human-editable native keyframes and `<prop>_loop` (`cycle` | `pingpong` | `offset`).
-- AUTOMATIC FILMSTRIP + ONION-SKIN VISUAL LOOP: When `apply_ops` adds or updates animations without explicit `previewTimes`, Motolii automatically returns ONE labeled 2x2 contact-sheet PNG (3 key moments including past cycle 1 when looped + a 6-frame background-clean ONION-SKIN trajectory overlay in the bottom-right tile)! Use the onion-skin tile to verify easing spacing, pivot stability, path arcs, and that static elements have zero ghosting. Call `render_frame(onion:true, from:0, to:1, steps:6)` for a full-size onion-skin diagnostic anytime.
-- DIRECT SVG IMPORT (`op: "import_svg"`): Compiles standard SVGs (`<g>` with anatomical `transform-origin`/SMIL pivots, `<use>`, gradients, `<clipPath>`/`<mask>`, CSS `@keyframes`/`infinite`/`alternate`/`steps()`/negative delay/`:nth-child`, SMIL `keySplines`/`<animateMotion>` with `<mpath>` + `rotate="auto"`) directly into editable native layers and looping keyframes.
-- CSS FLEXBOX / GRID ON GROUPS: Attach `.css` (`flex_row.css`, `bento_grid.css`, or custom `.css`) to `op:"group"` for live Blitz/Taffy Flexbox/Grid reflow.
-- GROUPING, UNIFIED `props`, & STACKING: Layers are listed TOP (#1 front) to BOTTOM (back). Use `place: "back"|"front"`, `behind: <id>`, or `above: <id>`. Put all numeric/string fields in one flat `props` map.
-- UNITS: Origin `(0,0)` center, `+x` right, `+y` up, `rotate` CCW degrees. `fill:"none"` = hollow. `trim` = amount trimmed away (`0` = full, `1` = hidden, draw-on is `1 -> 0`). `<prop>_loop` (`none|cycle|pingpong|offset`) loops any keyframed numeric property seamlessly.
+- QUIET CRAFTSMAN: Preserve user layout, colors, and structure. Never add unrequested backgrounds/frames/cards. Animate only minimal semantically meaningful parts with human-editable native keyframes and `<prop>_loop` (`cycle`|`pingpong`|`offset`).
+- FAST 1-SHOT LOOP: Send ONE compact `apply_ops` batch (use `layers:[id1,id2,...]` + `stagger:<sec>` on `op:"update"` to animate multiple layers in 1 op without repeating JSON). Animated edits auto-return ONE 2x2 sheet (3 key moments + 5f ONION-SKIN trajectory) + `motionMetrics` (`movingAreaPct`, `orbitDrift`, `warnings`). If warnings are empty and the sheet looks clean, finish immediately; fix at most once if defective.
+- CREATION: Prefer `op:"import_svg"` (`<svg viewBox="0 0 1920 1080">...`) for graphics/CSS `@keyframes`/SMIL `<animateMotion>`/`<g>` pivots, or `op:"group"` with UNIFIED `props` and `place:"back"|"front"`.
+- UNITS: Origin `(0,0)` center, `+x` right, `+y` up, `rotate` CCW deg, `fill:"none"` = hollow, `trim` 0=full / 1=hidden (draw-on 1->0).
 ''';
 
 /// Generates a compact property catalog grouped by layer kind for `get_host_reference(topic:"props")`.

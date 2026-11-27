@@ -17,6 +17,8 @@ import 'package:motolii/workspace/state/document/document_reads.dart'
 import 'package:motolii/workspace/state/document/expression_engine.dart';
 import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
+import 'package:motolii/workspace/state/motolii_mcp_bridge.dart'
+    show downscalePngForVision;
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
     show isVismPackPath, vismPackCells;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -137,11 +139,11 @@ String buildMotoliiGuide({
 }) {
   if (mode == MotoliiGuideMode.editExisting) {
     return [
-      if (hasMcp) 'Live MCP "motolii" connected. FAST 1-SHOT LOOP: the scene tree, selected subtree, and stage.png are ALREADY above — do NOT run python/grep or read SKILL files. Send ONE compact `apply_ops` immediately. Motolii returns a 2x2 contact sheet (bottom-right = 6f ONION-SKIN trajectory) + `motionMetrics` (`movingAreaPct`, `orbitDrift`, `warnings`). If warnings are empty and the onion-skin looks clean, FINISH immediately; only do 1 quick fix `op:"update"` if a warning or visual flaw appears.',
+      if (hasMcp) 'Live MCP "motolii" connected. FAST 1-SHOT LOOP: the scene tree, selected subtree, and stage preview are ALREADY below — do NOT run python/grep or read SKILL/scene.json files. Send ONE compact `apply_ops` immediately. Motolii returns a 2x2 contact sheet (bottom-right = 5f ONION-SKIN trajectory) + `motionMetrics` (`movingAreaPct`, `orbitDrift`, `warnings`). If warnings are empty and the onion-skin looks clean, FINISH immediately; only do 1 quick fix `op:"update"` if a warning or visual flaw appears.',
       '=== Quiet Craftsman / Surgical Restraint ===',
       '- Preserve the user\'s existing layout, colors, and structure. Never add unrequested backgrounds, cards, frames, or filler.',
       '- Touch ONLY minimal semantically meaningful parts — keep printed structure (frames, corners, barcodes, body text) rock-solid. Excel at what is tedious by hand: semantic micro-motion (e.g. recycle arrows cycling smoothly along their triangle, dial hand ticking on pivot, wave gliding inside icon), staggered phase offsets, chasing `trim`/`trim_begin`/`trim_offset`, crisp Bezier easing, and native `<prop>_loop` (`cycle` | `pingpong` | `offset`). Leave clean human-editable native keyframes.',
-      '- Edit pattern: {"ops":[{"op":"update","layer":2,"props":{"rotate_loop":"cycle"},"keys":[{"name":"rotate","at":0,"value":0,"ease":"Bezier 0.65 0 0.35 1"},{"name":"rotate","at":2.4,"value":-360}]}],"notice":"Done"}',
+      '- Edit pattern (single or batch-staggered): {"ops":[{"op":"update","layer":2,"props":{"rotate_loop":"cycle"},"keys":[{"name":"rotate","at":0,"value":0,"ease":"Bezier 0.65 0 0.35 1"},{"name":"rotate","at":2.4,"value":-360}]},{"op":"update","layers":[3,4,5],"stagger":0.12,"props":{"trim_loop":"cycle"},"keys":[{"name":"trim","at":0,"value":0.06,"ease":"Bezier 0.65 0 0.35 1"},{"name":"trim","at":0.4,"value":0},{"name":"trim","at":0.8,"value":0.06}]}],"notice":"Done"}',
       '- Units: origin (0,0) center, +x RIGHT, +y UP, `rotate` CCW deg (negative = CW), `trim` 0=full / 1=hidden (draw-on 1->0). Use `pivot` if a joint is off-center. Call `get_host_reference(topic:"props")` only if unsure.',
       if (!hasMcp)
         'Fallback ops file: write JSON to $opsPath (applied ONCE when turn ends; status in $opsResultPath).',
@@ -206,7 +208,14 @@ Future<List<ContentBlock>> ownedFor(
   bool includeGuide = true,
   List<String> attachments = const [],
 }) async {
-  final snap = writeAgentSceneSnapshot(ws, fresh);
+  final needSceneJson = !hasMcp || isCodeWorkspace(ws) || ws.layers.length > 40;
+  final needStagePng = ws.layers.isNotEmpty;
+  final snap = writeAgentSceneSnapshot(
+    ws,
+    fresh,
+    writeJson: needSceneJson,
+    writePng: needStagePng,
+  );
   final files = code == null
       ? const <(String, String)>[]
       : [
@@ -233,7 +242,7 @@ Future<List<ContentBlock>> ownedFor(
   final opsPath = '$fresh/ops.json';
   final opsResultPath = '$fresh/ops_result.json';
   final stageImage = supportsImage && snap.stagePng != null
-      ? readBase64Image(snap.stagePng!)
+      ? await downscalePngForVision(snap.stagePng!, maxWidth: 800)
       : null;
   final extraBlocks = <ContentBlock>[];
   for (final path in attachments) {
@@ -255,9 +264,34 @@ Future<List<ContentBlock>> ownedFor(
       ),
     );
   }
-  final situationLines = _describeSituation(ws, code, files);
+  final situationLines = _describeSituation(
+    ws,
+    code,
+    files,
+    compact: !includeGuide,
+  );
   final outline = sceneOutlineLines(ws);
+  final guideBlock = includeGuide
+      ? buildMotoliiGuide(
+          hasMcp: hasMcp,
+          fresh: fresh,
+          opsPath: opsPath,
+          opsResultPath: opsResultPath,
+          hostTypes: hostTypes,
+          uiTypes: uiTypes,
+          aeReference: reference,
+          ownPath: ownFolder(),
+          shelvesPath: shelves,
+          mode: guideModeFor(ws),
+        )
+      : null;
+  final fonts = includeGuide
+      ? listProjectFonts(ws.documentFolder)
+      : const <String>[];
   return [
+    // Place static guide before dynamic scene state to maximize prompt-prefix
+    // KV caching across multi-turn conversations.
+    if (guideBlock != null) TextContentBlock(text: guideBlock),
     TextContentBlock(
       text: [
         ...situationLines,
@@ -266,30 +300,16 @@ Future<List<ContentBlock>> ownedFor(
           ...outline,
         ] else
           'Scene is currently empty (0 layers).',
-        if (ws.document != null)
+        if (includeGuide && ws.document != null)
           'Open project: ${ws.document} (folder: ${ws.documentFolder ?? ''}).',
-        if (listProjectFonts(ws.documentFolder) case final fonts
-            when fonts.isNotEmpty)
+        if (fonts.isNotEmpty)
           'Project fonts (use directly via say file): ${fonts.join(', ')}.'
-        else
-          'Project fonts: none (omit `file` on text layers to use default font; do NOT search disk with Find/Glob).',
+        else if (includeGuide)
+          'Project fonts: none (omit `file` on text layers to use default font).',
         if (snap.sceneJson != null) 'Full scene JSON: ${snap.sceneJson}.',
-        if (snap.stagePng != null) 'Current stage preview: ${snap.stagePng}.',
-        if (includeGuide)
-          buildMotoliiGuide(
-            hasMcp: hasMcp,
-            fresh: fresh,
-            opsPath: opsPath,
-            opsResultPath: opsResultPath,
-            hostTypes: hostTypes,
-            uiTypes: uiTypes,
-            aeReference: reference,
-            ownPath: ownFolder(),
-            shelvesPath: shelves,
-            mode: guideModeFor(ws),
-          )
-        else
-          'MCP "motolii" active (call get_host_reference(topic:"props"|"ops") if needed; fallback ops file: $opsPath).',
+        if (snap.stagePng != null && stageImage == null)
+          'Current stage preview: ${snap.stagePng}.',
+        if (!includeGuide && !hasMcp) 'Fallback ops file: $opsPath.',
         if (runs.isNotEmpty)
           'Running host calls on selected layer: ${(runs.toList()..sort()).join(', ')}.',
       ].join('\n'),
@@ -306,7 +326,7 @@ Future<List<ContentBlock>> ownedFor(
         title: 'Scene JSON',
         uri: Uri.file(s).toString(),
       ),
-    if (snap.stagePng case final p?)
+    if (snap.stagePng case final p? when stageImage == null)
       ResourceLink(
         name: 'stage.png',
         title: 'Stage Preview',
@@ -329,8 +349,9 @@ Future<List<ContentBlock>> ownedFor(
 List<String> _describeSituation(
   WorkspaceController ws,
   LayerCode? code,
-  List<(String, String)> files,
-) {
+  List<(String, String)> files, {
+  bool compact = false,
+}) {
   final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
   final sec = ws.frame / fps;
   final totalSec = WorkspaceController.duration / fps;
@@ -342,21 +363,20 @@ List<String> _describeSituation(
   final hasAudio = sceneHasAudio(ws);
   final hasCamera = ws.layers.any((l) => l.kind == LayerKind.camera);
   final lines = <String>[
-    'Current Motolii editing situation (use this to infer the user\'s intent without asking them to repeat context):',
-    if (isCodeWorkspace(ws)) '- Active workspace mode: CODE (the user opened the Code workspace — Inspector + Code Notebook + Stage side-by-side — so they are inspecting, writing, debugging, or extending expressions/shaders rather than just nudging timeline transforms).',
-    '- Composition: ${comp.width.round()}x${comp.height.round()} @ ${fps}fps, '
-        'duration ${totalSec.toStringAsFixed(2)}s, playhead at ${sec.toStringAsFixed(2)}s (frame ${ws.frame})'
-        '${workTo > workFrom ? ', work area ${workFrom.toStringAsFixed(2)}s..${workTo.toStringAsFixed(2)}s' : ''}'
+    if (!compact) 'Current Motolii editing situation:',
+    if (isCodeWorkspace(ws)) '- Active workspace mode: CODE (Inspector + Code Notebook + Stage side-by-side).',
+    '- Comp: ${comp.width.round()}x${comp.height.round()} @ ${fps}fps, '
+        'dur ${totalSec.toStringAsFixed(2)}s, playhead ${sec.toStringAsFixed(2)}s (f${ws.frame})'
+        '${workTo > workFrom ? ', work ${workFrom.toStringAsFixed(2)}..${workTo.toStringAsFixed(2)}s' : ''}'
         '${ws.bpm > 0 ? ', BPM ${_fmtNum(ws.bpm)} (beat ${_fmtNum(sec * ws.bpm / 60)})' : ''}'
-        '${hasAudio ? ', audio present (${ws.strikes.length} beat strikes)' : ''}'
-        '${hasCamera ? ', 3D camera present' : ''}.',
-    '- Full Stage Frame (stage units, origin (0,0) center, +x right, +y up): '
-        'x=${(-stageW / 2).toStringAsFixed(3)}..+${(stageW / 2).toStringAsFixed(3)} (width ${stageW.toStringAsFixed(3)}), '
-        'y=${(-stageH / 2).toStringAsFixed(3)}..+${(stageH / 2).toStringAsFixed(3)} (height ${stageH.toStringAsFixed(3)}); '
-        '5% safe margin: x=${(-stageW * 0.45).toStringAsFixed(3)}..+${(stageW * 0.45).toStringAsFixed(3)}, '
-        'y=${(-stageH * 0.45).toStringAsFixed(3)}..+${(stageH * 0.45).toStringAsFixed(3)}. '
-        'A full-frame ${comp.width.round()}x${comp.height.round()} SVG/image overlay uses x=0, y=0, scale_x=${stageH.toStringAsFixed(3)}, scale_y=${stageH.toStringAsFixed(3)}; '
-        'a full-frame rect (wide=1) uses scale_x=${stageW.toStringAsFixed(3)}, scale_y=${stageH.toStringAsFixed(3)}.',
+        '${hasAudio ? ', audio (${ws.strikes.length} strikes)' : ''}'
+        '${hasCamera ? ', 3D camera' : ''}.',
+    if (!compact)
+      '- Stage Frame (center (0,0), +x right, +y up): '
+          'x=${(-stageW / 2).toStringAsFixed(2)}..+${(stageW / 2).toStringAsFixed(2)}, '
+          'y=${(-stageH / 2).toStringAsFixed(2)}..+${(stageH / 2).toStringAsFixed(2)} '
+          '(safe 5%: x=${(-stageW * 0.45).toStringAsFixed(2)}..+${(stageW * 0.45).toStringAsFixed(2)}, '
+          'y=${(-stageH * 0.45).toStringAsFixed(2)}..+${(stageH * 0.45).toStringAsFixed(2)}).',
   ];
   if (ws.marks.isNotEmpty) {
     final markList = [

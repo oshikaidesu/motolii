@@ -67,21 +67,31 @@ PanelDocOp panelDocOpOf(PanelOp o) => (
 /// True when the engine handle is open and can evaluate QuickJS panels.
 bool customPanelsReady(WorkspaceController ws) => ws.inside != null;
 
-/// Writes the full scene JSON (`scene.json`) and current stage still (`stage.png`)
+/// Writes the full scene JSON (`scene.json`) and/or current stage still (`stage.png`)
 /// into [folder] for ACP agents.
 ({String? sceneJson, String? stagePng}) writeAgentSceneSnapshot(
   WorkspaceController ws,
-  String folder,
-) {
+  String folder, {
+  bool writeJson = true,
+  bool writePng = true,
+}) {
   final m = ws.inside;
-  if (m == null) return (sceneJson: null, stagePng: null);
+  if (m == null || (!writeJson && !writePng)) {
+    return (sceneJson: null, stagePng: null);
+  }
   try {
     makeFolder(folder);
-    final scenePath = '$folder/scene.json';
-    writeText(scenePath, customPanelCtxJson(ws, const {}));
-    final stagePath = '$folder/stage.png';
-    final ok = m.still(stagePath);
-    return (sceneJson: scenePath, stagePng: ok ? stagePath : null);
+    String? scenePath;
+    if (writeJson) {
+      scenePath = '$folder/scene.json';
+      writeText(scenePath, customPanelCtxJson(ws, const {}));
+    }
+    String? stagePath;
+    if (writePng) {
+      final path = '$folder/stage.png';
+      if (m.still(path)) stagePath = path;
+    }
+    return (sceneJson: scenePath, stagePng: stagePath);
   } catch (_) {
     return (sceneJson: null, stagePng: null);
   }

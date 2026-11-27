@@ -23,6 +23,7 @@ import 'package:flutter/painting.dart'
         TextStyle;
 
 import 'package:motolii/bridge/motolii_document.dart';
+import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/skin/tokens.dart' show DarkGrey;
@@ -148,80 +149,7 @@ class MotoliiMcpBridge {
 
   static const _propsSchema = <String, Object?>{
     'type': 'object',
-    'description': 'Unified property map (numeric & string mixed — auto-routed to engine types, strips `#` on colors, accepts align "left"|"center"|"right" or 0|0.5|1, and normalizes common CSS/AE aliases).',
-    'properties': {
-      'name': {'type': 'string'},
-      'space': {
-        'type': 'string',
-        'enum': ['2d', '2.5d', '3d'],
-      },
-      'x': {'type': 'number'},
-      'y': {'type': 'number'},
-      'z': {'type': 'number'},
-      'scale_x': {'type': 'number'},
-      'scale_y': {'type': 'number'},
-      'scale_z': {'type': 'number'},
-      'rotate': {'type': 'number'},
-      'opacity': {'type': 'number', 'minimum': 0, 'maximum': 1},
-      'fill': {
-        'type': 'string',
-        'description': '6-hex color (no #) or "none" for hollow shapes.',
-      },
-      'stroke': {'type': 'string', 'description': '6-hex color (no #).'},
-      'stroke_width': {'type': 'number'},
-      'wide': {'type': 'number'},
-      'tall': {'type': 'number'},
-      'round': {'type': 'number', 'minimum': 0, 'maximum': 0.5},
-      'trim': {'type': 'number', 'minimum': 0, 'maximum': 1},
-      'trim_begin': {'type': 'number', 'minimum': 0, 'maximum': 1},
-      'trim_offset': {'type': 'number'},
-      'heads': {
-        'type': 'string',
-        'enum': ['none', 'end', 'start', 'both'],
-      },
-      'head_size': {'type': 'number'},
-      'head_shape': {'type': 'string'},
-      'path': {
-        'type': 'string',
-        'description': 'SVG path d string for file:"path".',
-      },
-      'text': {'type': 'string'},
-      'file': {
-        'type': 'string',
-        'description': 'Font path on text layers (omit for default font).',
-      },
-      'size': {
-        'type': 'number',
-        'description': 'Stage-unit text scale (~0.10 micro, ~0.50 giant).',
-      },
-      'align': {
-        'description':
-            '0=left, 0.5=center, 1=right (or "left"|"center"|"right").',
-      },
-      'letter_spacing': {
-        'type': 'number',
-        'description': 'Thousandths of an em (-20 tight, 80 wide).',
-      },
-      'line_spacing': {
-        'type': 'number',
-        'description': 'Line-height multiplier (default 1.2).',
-      },
-      'wrap': {
-        'type': 'string',
-        'enum': ['none', 'character', 'word', 'smart', 'ellipsis', 'vertical'],
-      },
-      'wrap_at': {'type': 'number'},
-      'writing': {
-        'type': 'string',
-        'enum': ['horizontal', 'vertical'],
-      },
-      'split': {
-        'type': 'string',
-        'enum': ['none', 'letters', 'words', 'lines'],
-      },
-      'start': {'type': 'number'},
-      'duration': {'type': 'number'},
-    },
+    'description': 'Flat property map (auto-routed & normalized): name, x, y, z, rotate, scale_x, scale_y, opacity (0..1), space ("2d"|"2.5d"|"3d"), fill (6-hex|"none"), stroke, stroke_width, wide, tall, round (0..0.5), path, trim (0..1), trim_begin, trim_offset, dash, heads, head_shape, head_size, text, file, size, align, letter_spacing, line_spacing, wrap, split, start, duration, <prop>_loop ("cycle"|"pingpong"|"offset").',
     'additionalProperties': true,
   };
 
@@ -247,15 +175,17 @@ class MotoliiMcpBridge {
           'environment',
         ],
       },
-      'file': {
-        'type': 'string',
-        'description': 'Shape subtype (rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer), solid subtype (cube|ball|ring|gem|sketch), light subtype (sun|point|spot), or absolute file path. Omit for default font on text.',
+      'file': {'type': 'string'},
+      'props': {
+        'type': 'object',
+        'description': 'Same flat props map as top-level op.',
       },
-      'props': _propsSchema,
-      'set': {'type': 'object'},
-      'say': {'type': 'object'},
-      'keys': {'type': 'array', 'items': _keySchema},
-      'fx': {'description': 'Shader/expression file path or array of paths.'},
+      'keys': {
+        'type': 'array',
+        'items': {'type': 'object'},
+        'description': 'Same keyframe specs as top-level op.',
+      },
+      'fx': {'description': 'Shader/expression file path(s).'},
       'raise': {'type': 'number'},
     },
   };
@@ -268,21 +198,12 @@ class MotoliiMcpBridge {
       'name': 'get_scene',
       'title': 'Read Live Scene + Preview PNG',
       'annotations': _readOnlyAnnotations,
-      'description':
-          'Read the complete live Motolii scene AND current stage preview PNG in one call (set preview=false for JSON only). '
-          'Layers are listed FRONT-TO-BACK (index 0 = top/foreground, last = bottom/background) with exact stage-unit bounds '
-          '(comp.left..right, comp.bottom..top, comp.safe*, comp.fullFrameImageScale) and per-layer rect, space, parent, order, fill, text, font, fx.',
+      'description': 'Read live scene JSON (layers front-to-back with stage-unit rects) and optional stage PNG.',
       'inputSchema': {
         'type': 'object',
         'properties': {
-          'preview': {
-            'type': 'boolean',
-            'description': 'Defaults to true: includes the live stage PNG right in the response so you can see the stage anytime in 1 call.',
-          },
-          'at': {
-            'type': 'number',
-            'description': 'Optional timestamp in seconds to seek before capturing the preview PNG.',
-          },
+          'preview': {'type': 'boolean'},
+          'at': {'type': 'number'},
         },
       },
     },
@@ -290,42 +211,20 @@ class MotoliiMcpBridge {
       'name': 'render_frame',
       'title': 'Render Stage Frame(s)',
       'annotations': _readOnlyAnnotations,
-      'description': 'Render the Motolii stage at one timestamp (`at`) or up to 4 timestamps (`times`, e.g. [0.1, 0.35, 0.6]) and return PNG image(s) directly so you can inspect both layout and motion.',
+      'description': 'Render stage at `at`, `times` (up to 4, optional `filmstrip:true`), or `onion:true` (`from`..`to`, `steps` 3..8).',
       'inputSchema': {
         'type': 'object',
         'properties': {
-          'at': {
-            'type': 'number',
-            'description':
-                'Timestamp in seconds (defaults to current playhead).',
-          },
+          'at': {'type': 'number'},
           'times': {
             'type': 'array',
             'items': {'type': 'number'},
-            'description': 'Optional list of up to 4 timestamps in seconds to capture a motion strip in one call.',
           },
-          'filmstrip': {
-            'type': 'boolean',
-            'description': 'When true with 2–4 `times`, stitches frames into ONE labeled 2x2 contact-sheet PNG (saves tokens while showing motion progression clearly).',
-          },
-          'onion': {
-            'type': 'boolean',
-            'description': 'When true, composites equally spaced frames (`from`..`to`, `steps` 3..8, or explicit `times`) into ONE onion-skin trajectory PNG to inspect easing spacing, pivot stability, and path arcs.',
-          },
-          'from': {
-            'type': 'number',
-            'description':
-                'Start time in seconds when `onion: true` (default 0.0).',
-          },
-          'to': {
-            'type': 'number',
-            'description':
-                'End time in seconds when `onion: true` (default 1.0).',
-          },
-          'steps': {
-            'type': 'integer',
-            'description': 'Number of equally spaced onion-skin samples (3..8, default 6).',
-          },
+          'filmstrip': {'type': 'boolean'},
+          'onion': {'type': 'boolean'},
+          'from': {'type': 'number'},
+          'to': {'type': 'number'},
+          'steps': {'type': 'integer'},
         },
       },
     },
@@ -333,10 +232,7 @@ class MotoliiMcpBridge {
       'name': 'apply_ops',
       'title': 'Apply Atomic Scene Ops',
       'annotations': _writeAnnotations,
-      'description':
-          'Pre-flight validate (0ms) and apply one or more Motolii operations atomically in a single undo step, returning `created` layer IDs + live `rect`s AND rendered preview PNG(s) immediately. '
-          'For multi-element graphics, marks, or full compositions (including `<defs>` `<use>`/`<symbol>` patterns, `<linearGradient>`/`<radialGradient>`, `<clipPath>`/`<mask>` -> native `group_mask`, CSS `@keyframes` & SMIL `<animate>`/`<animateTransform>` animations, and `<image href="/abs/path.png" .../>`), pass ONE `1920x1080` `<svg>` directly via `{"op":"import_svg","svg":"<svg viewBox=\\"0 0 1920 1080\\">...</svg>"}` (or `"file":"/abs/path.svg"`). You can also attach CSS Flexbox/Grid expressions (`fx:"flex_row.css"` / `"bento_grid.css"`) to any `op:"group"` for live Taffy auto-layout! '
-          'Or use compact `op:"group"` (with nested `children`) and a single unified `props: {...}` map, and `op:"update"` with `layer` + `props`/`keys` to tweak existing layers.',
+      'description': 'Validate (0ms) and apply Motolii ops atomically in one undo step; returns `created` rects, `motionMetrics`, `warnings`, and auto 2x2+onion-skin PNG on animated edits. Use `op:"update"` with `layer` or `layers:[...]` + `stagger:<sec>` to edit existing layers, or `op:"import_svg"` / `op:"group"` to create.',
       'inputSchema': {
         'type': 'object',
         'required': ['ops'],
@@ -377,22 +273,23 @@ class MotoliiMcpBridge {
                 },
                 'layer': {
                   'type': 'integer',
-                  'description': 'Target layer ID (0 = stage, -1 = most recently added layer). Required for update/set/say/raise/key/remove.',
+                  'description': 'Target layer ID (0=stage, -1=last added).',
                 },
-                'name': {
-                  'type': 'string',
-                  'description': 'Group/layer name (group/add), property name (flat set/say/key), recipe name (create), or engine verb (later).',
+                'layers': {
+                  'type': 'array',
+                  'items': {'type': 'integer'},
+                  'description': 'Batch target layer IDs (for `update`, `group`, `select`).',
                 },
-                'value': {
-                  'description': 'Numeric value for flat set/key/raise/play (strings also accepted).',
+                'stagger': {
+                  'type': 'number',
+                  'description': 'Seconds offset per layer index when `update` targets `layers:[...]`.',
                 },
-                'word': {
-                  'type': 'string',
-                  'description': 'String value for flat say.',
-                },
+                'name': {'type': 'string'},
+                'value': {},
+                'word': {'type': 'string'},
                 'svg': {
                   'type': 'string',
-                  'description': 'Inline `<svg viewBox="0 0 1920 1080">...</svg>` markup for `op:"import_svg"` (compiled into editable native Motolii groups, path shapes, text, and image layers).',
+                  'description': 'Inline `<svg viewBox="0 0 1920 1080">...</svg>` for `import_svg`.',
                 },
                 'kind': {
                   'type': 'string',
@@ -410,84 +307,35 @@ class MotoliiMcpBridge {
                 },
                 'file': {
                   'type': 'string',
-                  'description': 'Shape subtype (rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer), solid subtype (cube|ball|ring|gem|sketch), light subtype (sun|point|spot), or absolute file path.',
+                  'description': 'Shape/solid/light subtype or file path (omit for default text font).',
                 },
                 'props': _propsSchema,
-                'set': {
-                  'type': 'object',
-                  'description': 'Legacy alias for numeric properties (prefer unified `props`).',
-                },
-                'say': {
-                  'type': 'object',
-                  'description': 'Legacy alias for string properties (prefer unified `props`).',
-                },
-                'keys': {
-                  'type': 'array',
-                  'description': 'Inline keyframes for group/add/update.',
-                  'items': _keySchema,
-                },
-                'fx': {
-                  'description': 'Shader/expression file path (string or array of strings).',
-                },
-                'raise': {
-                  'type': 'number',
-                  'description': 'Relative stacking offset (+N forward, -N behind). Prefer semantic `place`, `behind`, or `above`.',
-                },
+                'keys': {'type': 'array', 'items': _keySchema},
+                'fx': {'description': 'Shader/expression/CSS file path(s).'},
+                'raise': {'type': 'number'},
                 'place': {
                   'type': 'string',
                   'enum': ['back', 'front'],
-                  'description': 'Semantic layer stacking: "back" puts the whole group/layer behind ALL existing layers (for backdrop typography behind hero); "front" brings it to the front (for foreground HUD).',
                 },
-                'behind': {
-                  'type': 'integer',
-                  'description': 'Place this group/layer immediately behind the given layer ID.',
-                },
-                'above': {
-                  'type': 'integer',
-                  'description': 'Place this group/layer immediately in front of the given layer ID.',
-                },
-                'children': {
-                  'type': 'array',
-                  'description': 'Child layer specs nested inside `group` (each defaults to op:"add", auto-parented).',
-                  'items': _childSchema,
-                },
-                'at': {
-                  'type': 'number',
-                  'description': 'Timestamp in seconds (for flat key / time).',
-                },
-                'ease': {
-                  'type': 'string',
-                  'description':
-                      'Optional easing (e.g. "Bezier 0.16 1 0.3 1").',
-                },
+                'behind': {'type': 'integer'},
+                'above': {'type': 'integer'},
+                'children': {'type': 'array', 'items': _childSchema},
+                'at': {'type': 'number'},
+                'ease': {'type': 'string'},
                 'x': {'type': 'number'},
                 'y': {'type': 'number'},
                 'mode': {'type': 'string'},
-                'layers': {
-                  'type': 'array',
-                  'items': {'type': 'integer'},
-                },
               },
             },
           },
           'notice': {'type': 'string'},
-          'preview': {
-            'type': 'boolean',
-            'description': 'Defaults to true: automatically renders and returns updated stage PNG(s).',
-          },
-          'previewAt': {
-            'type': 'number',
-            'description': 'Optional timestamp in seconds for the returned preview PNG (e.g. 0.6 to inspect landed keyframes).',
-          },
+          'preview': {'type': 'boolean'},
+          'previewAt': {'type': 'number'},
           'previewTimes': {
             'type': 'array',
             'items': {'type': 'number'},
-            'description': 'Optional list of up to 4 timestamps in seconds (e.g. [0.0, 0.5, 1.2, 2.5]). When omitted on animated ops, Motolii automatically captures a labeled 4-frame 2x2 filmstrip PNG.',
           },
-          'filmstrip': {
-            'type': 'boolean',
-            'description': 'When true with multiple `previewTimes`, stitches them into ONE labeled contact-sheet PNG.',
-          },
+          'filmstrip': {'type': 'boolean'},
         },
       },
     },
@@ -495,15 +343,11 @@ class MotoliiMcpBridge {
       'name': 'read_layer_cards',
       'title': 'Read Layer Inspector Cards',
       'annotations': _readOnlyAnnotations,
-      'description': 'Read every Inspector card, current parameter values, and attached code files for a layer (defaults to selected layer).',
+      'description': 'Read Inspector cards, values, and code paths for a layer (omit `layer` for selected).',
       'inputSchema': {
         'type': 'object',
         'properties': {
-          'layer': {
-            'type': 'integer',
-            'description':
-                'Layer ID (0 for stage, omit for currently selected layer).',
-          },
+          'layer': {'type': 'integer'},
         },
       },
     },
@@ -511,7 +355,7 @@ class MotoliiMcpBridge {
       'name': 'list_shelves',
       'title': 'Search Built-in Shelves',
       'annotations': _readOnlyAnnotations,
-      'description': 'Search or list Motolii shelves: effects (.fs/.wgsl/AviUtl/AE), animators (expressions), relations, recipes (create scripts), presets, panels (Vism tools), or layer_effects.',
+      'description': 'Search Motolii shelves (effects, animators, relations, recipes, presets, panels, layer_effects).',
       'inputSchema': {
         'type': 'object',
         'properties': {
@@ -536,17 +380,13 @@ class MotoliiMcpBridge {
       'name': 'reload_file',
       'title': 'Hot-Reload Code File',
       'annotations': _writeAnnotations,
-      'description': 'Hot-reload a code file you created or edited (.js, .fs, .wgsl, .ui.js, panels/*.js, .css, .way, .am, .mjs) in the live engine and return any compile/runtime error immediately.',
+      'description': 'Hot-reload a code file (.js/.fs/.wgsl/.css/.ui.js) and return compile/runtime errors.',
       'inputSchema': {
         'type': 'object',
         'required': ['path'],
         'properties': {
           'path': {'type': 'string'},
-          'openPanel': {
-            'type': 'boolean',
-            'description':
-                'If true and the file is a Vism panel, dock and open it.',
-          },
+          'openPanel': {'type': 'boolean'},
         },
       },
     },
@@ -554,7 +394,7 @@ class MotoliiMcpBridge {
       'name': 'open_panel',
       'title': 'Open Vism Panel',
       'annotations': _writeAnnotations,
-      'description': 'Reload discovered Vism panels (shelves/panels/*.js or user panels/*.js) and open one immediately as a live docking tab.',
+      'description': 'Reload and dock a Vism panel by `path` or `name`.',
       'inputSchema': {
         'type': 'object',
         'properties': {
@@ -567,7 +407,7 @@ class MotoliiMcpBridge {
       'name': 'export_media',
       'title': 'Export Still or Project Pack',
       'annotations': _writeAnnotations,
-      'description': 'Export a still PNG frame or package the project and its media into a portable folder (mode: "still" or "pack").',
+      'description': 'Export a still PNG (`mode:"still"`) or portable project pack (`mode:"pack"`).',
       'inputSchema': {
         'type': 'object',
         'required': ['mode', 'path'],
@@ -576,20 +416,9 @@ class MotoliiMcpBridge {
             'type': 'string',
             'enum': ['still', 'pack'],
           },
-          'path': {
-            'type': 'string',
-            'description':
-                'Output PNG file path (for still) or target folder (for pack).',
-          },
-          'name': {
-            'type': 'string',
-            'description': 'Package name when mode is "pack".',
-          },
-          'at': {
-            'type': 'number',
-            'description':
-                'Optional timestamp in seconds before taking a still.',
-          },
+          'path': {'type': 'string'},
+          'name': {'type': 'string'},
+          'at': {'type': 'number'},
         },
       },
     },
@@ -597,7 +426,7 @@ class MotoliiMcpBridge {
       'name': 'get_host_reference',
       'title': 'Read Motolii API & Property Reference',
       'annotations': _readOnlyAnnotations,
-      'description': 'Get exact Motolii documentation: `ops` (apply_ops cookbook), `props` (complete property table by layer kind), `host` (motolii-host.d.ts), `ui` (motolii-ui.d.ts), `ae` (AE expression globals), or `paths`.',
+      'description': 'Read exact Motolii docs: `ops`, `props`, `host`, `ui`, `ae`, or `paths`.',
       'inputSchema': {
         'type': 'object',
         'properties': {
@@ -623,6 +452,7 @@ class MotoliiMcpBridge {
     List<double?> timestamps,
     String prefix, {
     bool restorePlayhead = false,
+    bool encodeBase64 = true,
     Set<int> trackCenters = const {},
     Map<int, List<(double, double)>>? outCenters,
   }) async {
@@ -638,15 +468,32 @@ class MotoliiMcpBridge {
       final sec = timestamps[i];
       if (sec != null) {
         moved = true;
-        ws.frame = (sec * fps).round();
+        if (!restorePlayhead) ws.frame = (sec * fps).round();
         m.at(sec);
-        await Future<void>.delayed(const Duration(milliseconds: 90));
-        ws.reread();
-      } else if (i == 0) {
-        await Future<void>.delayed(const Duration(milliseconds: 90));
-        ws.reread();
       }
-      if (outCenters != null && trackCenters.isNotEmpty) {
+      final file =
+          '$dir/${prefix}_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_$i.png';
+      // motolii_still executes synchronously on the render thread after
+      // motolii_at, so no blind sleep is needed before capturing.
+      if (!m.still(file)) continue;
+      // Sample visual centers on start + midpoint + end (at most 3 frames) via
+      // lightweight m.changes() to catch orbit drift without full UI rebuilds.
+      final checkCenter =
+          outCenters != null &&
+          trackCenters.isNotEmpty &&
+          (i == 0 || i == timestamps.length ~/ 2 || i == timestamps.length - 1);
+      if (checkCenter) {
+        m.changes();
+        if (sec != null) {
+          for (
+            var retry = 0;
+            retry < 3 && (m.now - sec).abs() > 0.5 / fps;
+            retry++
+          ) {
+            await Future<void>.delayed(const Duration(milliseconds: 16));
+            m.changes();
+          }
+        }
         for (final id in trackCenters) {
           final r = layerStageRect(ws, id);
           if (r != null) {
@@ -656,16 +503,22 @@ class MotoliiMcpBridge {
           }
         }
       }
-      final file =
-          '$dir/${prefix}_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_$i.png';
-      if (!m.still(file)) continue;
-      final img = readBase64Image(file);
-      if (img != null) {
+      if (encodeBase64) {
+        final img = await downscalePngForVision(file);
+        if (img != null) {
+          out.add((
+            at: sec ?? (ws.frame / fps),
+            path: file,
+            data: img.data,
+            mimeType: img.mimeType,
+          ));
+        }
+      } else {
         out.add((
           at: sec ?? (ws.frame / fps),
           path: file,
-          data: img.data,
-          mimeType: img.mimeType,
+          data: '',
+          mimeType: 'image/png',
         ));
       }
     }
@@ -776,16 +629,21 @@ class MotoliiMcpBridge {
               args['at'] is num ? (args['at'] as num).toDouble() : null,
             );
           }
-          final frames = await _captureFrames(
+          final willCompose =
+              (wantOnion && times.length >= 2) ||
+              (!wantOnion && args['filmstrip'] == true && times.length >= 2);
+          final captured = await _captureFrames(
             ws,
             times,
             'frame',
             restorePlayhead: true,
+            encodeBase64: !willCompose,
           );
-          if (frames.isEmpty) {
+          if (captured.isEmpty) {
             return _text('Failed to render stage frame.', isError: true);
           }
-          final wantStrip =
+          final frames = captured;
+          final wantStripResolved =
               !wantOnion && args['filmstrip'] == true && frames.length >= 2;
           ({String path, String data, String mimeType})? composedImg;
           String? composedKey;
@@ -793,9 +651,12 @@ class MotoliiMcpBridge {
             final dir = '${ownFolder()}/programs/fx/_mcp';
             final onionPath =
                 '$dir/onion_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.png';
-            final made = await composeOnionSkinPng([
-              for (final f in frames) (at: f.at, path: f.path),
-            ], onionPath);
+            final made = await composeOnionSkinPng(
+              [for (final f in frames) (at: f.at, path: f.path)],
+              onionPath,
+              width: 640,
+              height: 360,
+            );
             if (made != null) {
               final img = readBase64Image(made);
               if (img != null) {
@@ -807,7 +668,7 @@ class MotoliiMcpBridge {
                 composedKey = 'onionSkinPath';
               }
             }
-          } else if (wantStrip) {
+          } else if (wantStripResolved) {
             final dir = '${ownFolder()}/programs/fx/_mcp';
             final stripPath =
                 '$dir/strip_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.png';
@@ -905,11 +766,11 @@ class MotoliiMcpBridge {
                     (autoTimes.length >= 4 && autoTimes[2] > t0 + 0.05)
                     ? (autoTimes[2] - t0) / 0.52
                     : math.max(0.2, tEnd - t0);
-                // Sample 6 equally-spaced moments across one cycle so easing
-                // spacing, pivot lock, and static-element stability show clearly.
+                // Sample 5 equally-spaced moments across one cycle (odd count
+                // yields exact per-pixel median background + fewer GPU renders).
                 autoOnionTimes = [
-                  for (var i = 0; i < 6; i++)
-                    ((t0 + onionSpan * (i / 5.0)) * 1000).round() / 1000.0,
+                  for (var i = 0; i < 5; i++)
+                    ((t0 + onionSpan * (i / 4.0)) * 1000).round() / 1000.0,
                 ];
                 times.addAll([autoTimes[0], autoTimes[1], autoTimes.last]);
                 autoStrip = true;
@@ -932,11 +793,14 @@ class MotoliiMcpBridge {
             final onionIdx = autoOnionTimes != null
                 ? [for (final t in autoOnionTimes) indexFor(t)]
                 : const <int>[];
+            final willStitch =
+                (autoStrip || args['filmstrip'] == true) && times.length >= 2;
             final captured = await _captureFrames(
               ws,
               uniqueTimes,
               'apply',
               restorePlayhead: autoStrip,
+              encodeBase64: !willStitch,
               trackCenters: orbitTargets,
               outCenters: sampledCenters,
             );
@@ -1336,10 +1200,14 @@ List<double>? inferAutoFilmstripTimes(
       if (t < minAt) minAt = t;
       if (t > maxAt) maxAt = t;
     }
+    final maxStagger =
+        (o.op == 'update' && o.layers.length > 1 && o.stagger > 0)
+        ? o.stagger * (o.layers.length - 1)
+        : 0.0;
     for (final k in o.keys) {
       hasMotion = true;
       if (k.at < minAt) minAt = k.at;
-      if (k.at > maxAt) maxAt = k.at;
+      if (k.at + maxStagger > maxAt) maxAt = k.at + maxStagger;
     }
     for (final e in o.sayMap.entries) {
       if (e.key.endsWith('_loop') &&
@@ -1408,8 +1276,8 @@ Future<String?> composeFilmstripPng(
   List<({double at, String path})> frames,
   String outputPath, {
   ({String path, String label})? extraTile,
-  int tileWidth = 640,
-  int tileHeight = 360,
+  int tileWidth = 480,
+  int tileHeight = 270,
 }) async {
   final maxBase = extraTile != null ? 3 : 4;
   if (frames.length + (extraTile != null ? 1 : 0) < 2) return null;
@@ -1532,18 +1400,48 @@ Future<String?> composeFilmstripPng(
   }
 }
 
+/// Downscales a full-res stage PNG to [maxWidth] before base64 encoding so
+/// LLM Vision turns stay fast and token-lean while keeping details crisp.
+Future<({String data, String mimeType})?> downscalePngForVision(
+  String path, {
+  int maxWidth = 800,
+}) async {
+  final raw = await readAgentBytes(path);
+  if (raw == null) return null;
+  try {
+    final codec = await ui.instantiateImageCodec(raw, targetWidth: maxWidth);
+    final frame = await codec.getNextFrame();
+    codec.dispose();
+    final img = frame.image;
+    final pngData = await img.toByteData(format: ui.ImageByteFormat.png);
+    img.dispose();
+    if (pngData == null) return readBase64Image(path);
+    return (
+      data: base64Encode(pngData.buffer.asUint8List()),
+      mimeType: 'image/png',
+    );
+  } catch (_) {
+    return readBase64Image(path);
+  }
+}
+
 /// Returns IDs of existing layers that receive `rotate`/`scale_x`/`scale_y`
 /// animation WITHOUT `x`/`y` translation keys, so we can detect off-center
 /// pivot orbit drift automatically.
 Set<int> _inPlaceTransformLayers(List<PanelOp> ops) {
   final out = <int>{};
   for (final o in ops) {
-    if (o.op == 'update' && o.layer > 0 && o.keys.isNotEmpty) {
+    if (o.op == 'update' && o.keys.isNotEmpty) {
       final hasRotScale = o.keys.any(
         (k) => k.name == 'rotate' || k.name == 'scale_x' || k.name == 'scale_y',
       );
       final hasXY = o.keys.any((k) => k.name == 'x' || k.name == 'y');
-      if (hasRotScale && !hasXY) out.add(o.layer);
+      if (hasRotScale && !hasXY) {
+        if (o.layer > 0) out.add(o.layer);
+        for (final id in o.layers) {
+          if (id > 0) out.add(id);
+        }
+      }
     }
   }
   return out;
@@ -1554,8 +1452,8 @@ Set<int> _inPlaceTransformLayers(List<PanelOp> ops) {
 Future<String?> composeOnionSkinPng(
   List<({double at, String path})> frames,
   String outputPath, {
-  int width = 640,
-  int height = 360,
+  int width = 480,
+  int height = 270,
 }) async {
   final res = await composeOnionSkinWithMetrics(
     frames,
@@ -1574,8 +1472,8 @@ Future<String?> composeOnionSkinPng(
 Future<({String path, double movingAreaPct})?> composeOnionSkinWithMetrics(
   List<({double at, String path})> frames,
   String outputPath, {
-  int width = 640,
-  int height = 360,
+  int width = 480,
+  int height = 270,
 }) async {
   if (frames.length < 2) return null;
   final count = math.min(frames.length, 8);

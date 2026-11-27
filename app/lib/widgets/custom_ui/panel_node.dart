@@ -518,6 +518,7 @@ class PanelOp {
     this.place = '',
     this.behindLayer,
     this.aboveLayer,
+    this.stagger = 0,
     this.children = const [],
   });
 
@@ -543,6 +544,7 @@ class PanelOp {
   final String place;
   final int? behindLayer;
   final int? aboveLayer;
+  final double stagger;
   final List<PanelOp> children;
 
   static const _reservedOpKeys = {
@@ -564,6 +566,7 @@ class PanelOp {
     'x',
     'y',
     'layers',
+    'stagger',
     'props',
     'set',
     'say',
@@ -599,7 +602,7 @@ class PanelOp {
           raw['shape'] != null ||
           raw['text'] != null) {
         op = 'add';
-      } else if (raw['layer'] is num &&
+      } else if ((raw['layer'] is num || raw['layers'] is List) &&
           (raw['props'] is Map ||
               raw['set'] is Map ||
               raw['say'] is Map ||
@@ -718,6 +721,7 @@ class PanelOp {
       aboveLayer: (raw['above'] ?? raw['inFrontOf']) is num
           ? ((raw['above'] ?? raw['inFrontOf']) as num).toInt()
           : null,
+      stagger: raw['stagger'] is num ? (raw['stagger'] as num).toDouble() : 0.0,
       children: children,
     );
   }

@@ -155,30 +155,29 @@ def baseline_ops(name, by_name):
     if name == "baseline_recycle":
         mark = by_name["RecycleMark"]
         arrows = [by_name["Arrow1"], by_name["Arrow2"], by_name["Arrow3"]]
-        ops = [{
-            "op": "update", "layer": mark, "props": {"rotate_loop": "cycle"},
-            "keys": [
-                {"name": "rotate", "at": 0.0, "value": 0.0, "ease": "Bezier 0.65 0 0.35 1"},
-                {"name": "rotate", "at": 0.8, "value": -120.0, "ease": "Bezier 0.65 0 0.35 1"},
-                {"name": "rotate", "at": 1.6, "value": -240.0, "ease": "Bezier 0.65 0 0.35 1"},
-                {"name": "rotate", "at": 2.4, "value": -360.0},
-            ],
-        }]
-        for i, aid in enumerate(arrows):
-            t0 = i * 0.12
-            ops.append({
-                "op": "update", "layer": aid,
+        return [
+            {
+                "op": "update", "layer": mark, "props": {"rotate_loop": "cycle"},
+                "keys": [
+                    {"name": "rotate", "at": 0.0, "value": 0.0, "ease": "Bezier 0.65 0 0.35 1"},
+                    {"name": "rotate", "at": 0.8, "value": -120.0, "ease": "Bezier 0.65 0 0.35 1"},
+                    {"name": "rotate", "at": 1.6, "value": -240.0, "ease": "Bezier 0.65 0 0.35 1"},
+                    {"name": "rotate", "at": 2.4, "value": -360.0},
+                ],
+            },
+            {
+                "op": "update", "layers": arrows, "stagger": 0.12,
                 "props": {"heads": "end", "head_shape": "arrow", "head_size": 3.2, "trim_begin_loop": "cycle", "trim_loop": "cycle"},
                 "keys": [
-                    {"name": "trim_begin", "at": t0, "value": 0.0, "ease": "Bezier 0.65 0 0.35 1"},
-                    {"name": "trim_begin", "at": t0 + 0.4, "value": 0.14, "ease": "Bezier 0.65 0 0.35 1"},
-                    {"name": "trim_begin", "at": t0 + 0.8, "value": 0.0},
-                    {"name": "trim", "at": t0, "value": 0.06, "ease": "Bezier 0.65 0 0.35 1"},
-                    {"name": "trim", "at": t0 + 0.4, "value": 0.0, "ease": "Bezier 0.65 0 0.35 1"},
-                    {"name": "trim", "at": t0 + 0.8, "value": 0.06},
+                    {"name": "trim_begin", "at": 0.0, "value": 0.0, "ease": "Bezier 0.65 0 0.35 1"},
+                    {"name": "trim_begin", "at": 0.4, "value": 0.14, "ease": "Bezier 0.65 0 0.35 1"},
+                    {"name": "trim_begin", "at": 0.8, "value": 0.0},
+                    {"name": "trim", "at": 0.0, "value": 0.06, "ease": "Bezier 0.65 0 0.35 1"},
+                    {"name": "trim", "at": 0.4, "value": 0.0, "ease": "Bezier 0.65 0 0.35 1"},
+                    {"name": "trim", "at": 0.8, "value": 0.06},
                 ],
-            })
-        return ops
+            },
+        ]
     if name == "baseline_poster":
         return [
             {
