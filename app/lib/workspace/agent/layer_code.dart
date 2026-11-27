@@ -126,6 +126,19 @@ MotoliiGuideMode guideModeFor(WorkspaceController ws) {
   return MotoliiGuideMode.editExisting;
 }
 
+/// Compact Motolii weapon routing table shared by Talk and Edit modes so the
+/// agent always picks the cleanest native/procedural tool instead of lazy SVG
+/// spam or superficial renaming.
+String _weaponMapLines(String fresh) => [
+  '=== Motolii Weapon Map (`list_shelves` to search live files) ===',
+  '- Extra outlines/dashed rings on a shape: native `strokes` (`strokes:"r1"`, `r1:stroke`/`r1:stroke_width`/`r1:dash`/`r1:stroke_align`) or `path_ops` — 0 extra layers.',
+  '- Repeated ticks/rings/grids/plexus: `copies`+`each()` or `op:"create"` (`recipes`: Cavalry `concentric_rings`/`wave_grid`, `plexus`, `ae_ring`).',
+  '- Orbit/follow/spring/modulators: `op:"relate"` (`{"op":"relate","file":"Around.js","layers":[1,2],"layer":1}`, `relations`) or `kind:"behaviour"` (`oscillator`/`noise`/`stagger` + `<prop>_by:<id>`).',
+  '- Auto layout: `.css` (`flex_row.css`, `bento_grid.css`, `expressions`) via `fx`.',
+  '- Cross-layer dynamic HUD/leaders/telemetry/waveforms: ONE 2D p5.js (`$fresh/hud.js`, `{"op":"add","kind":"image","file":"<abs>.js","props":{"name":"HUD","space":"2d","size":3.2154}}`; `clear()`, `layer("Name").bounds`, `stage.time`, `audio.bass`, `setLineDash([6,4])`, and `// --track@name:Label,min,max,def` Inspector sliders; `reload_file` to iterate; never spam static SVGs).',
+  '- Texture/optical FX: `fx` (`effects`, incl. AviUtl2 `Halftone`/`Dither`/`Canny`). Bespoke static mark: ONE `op:"import_svg"` (`viewBox="0 0 1920 1080"`).',
+].join('\n');
+
 /// Concise, restraint-first Motolii harness guide injected into ACP context.
 String buildMotoliiGuide({
   required bool hasMcp,
@@ -145,13 +158,7 @@ String buildMotoliiGuide({
       '=== Tools & Craft ===',
       '- Preserve layout, colors, and structure unless asked. Never add unrequested backgrounds/cards or generic HUD filler (`VOL.04`/`FIG.01`).',
       '- Avoid lazy `opacity: 0->1` fades: `text` layers are real vector paths (`trim` `1->0`, `trim_begin`/`trim_offset`, `split: "letters"|"words"|"lines"` + `stagger`, `writing: "vertical"`, `group_mask: "mask"` track mattes — note `clip: 1` keeps the base shape visible — `path_ops`, Bezier easing, `<prop>_loop` `cycle`|`pingpong`|`offset`).',
-      '=== Weapon Map (`list_shelves` to search) ===',
-      '- Multi-outlines/dashed rings: native `strokes` (`strokes:"r1"`, `r1:stroke`/`r1:stroke_width`/`r1:dash`/`r1:stroke_align`) or `path_ops` — 0 extra layers.',
-      '- Repeated ticks/rings/grids/plexus: `copies`+`each()` or `op:"create"` (`recipes`: Cavalry `concentric_rings`/`wave_grid`, `plexus`, `ae_ring`).',
-      '- Orbit/follow/spring/modulators: `op:"relate"` (`{"op":"relate","file":"Around.js","layers":[1,2],"layer":1}`, `relations`) or `kind:"behaviour"` (`oscillator`/`noise`/`stagger` + `<prop>_by:<id>`).',
-      '- Auto layout: `.css` (`flex_row.css`, `bento_grid.css`, `expressions`) via `fx`.',
-      '- Cross-layer dynamic HUD/leaders/telemetry/waveforms: ONE 2D p5.js (`$fresh/hud.js`, `{"op":"add","kind":"image","file":"<abs>.js","props":{"name":"HUD","space":"2d","size":3.2154}}`; use `clear()`, `layer("Name").bounds`, `stage.time`, `audio.bass`, `setLineDash([6,4])`, and `// --track@name:Label,min,max,def` for Inspector sliders; `reload_file` to iterate; never spam static SVGs).',
-      '- Texture/optical FX: `fx` (`effects`, incl. AviUtl2 `Halftone`/`Dither`/`Canny`). Bespoke static mark: ONE `op:"import_svg"` (`viewBox="0 0 1920 1080"`).',
+      _weaponMapLines(fresh),
       '- Batch pattern: {"ops":[{"op":"update","layers":[3,4,5],"stagger":0.12,"props":{"trim_loop":"cycle"},"keys":[{"name":"trim","at":0,"value":0.06,"ease":"Bezier 0.65 0 0.35 1"},{"name":"trim","at":0.4,"value":0},{"name":"trim","at":0.8,"value":0.06}]}],"notice":"Done"}',
       '- Units (enforced): `x`/`y`/`size`/`width`/`height` = stage units (center `(0,0)`, `+x` right, `+y` up); `stroke_width`/`dash`/`dash_gap` = **PIXELS** (`1..3`; `<0.25` is rejected); `letter_spacing` = **1/1000 em** (`-20` tight, `80..120` wide); `path` uses `+y` DOWN; `width`/`height` on shapes auto-map to uniform-stroke `size:H, wide:W/H`. `rotate` CCW deg, `fill:"none"` = hollow, `trim` 0=full/1=hidden (shape & text).',
       if (!hasMcp)
@@ -316,7 +323,9 @@ Future<List<ContentBlock>> ownedFor(
     return [
       TextContentBlock(
         text: [
-          'MODE: TALK (fast conversational mode, read-only). Reply concisely in 1–4 sentences like a creative partner. Do NOT call scene-editing tools (apply_ops is disabled in Talk mode); propose ideas or a clear 1-step edit plan so the user can switch to Edit when ready.',
+          'MODE: TALK (fast read-only creative & technical director mode). Reply concisely in 2–5 sentences. Do NOT call scene-editing tools (apply_ops is disabled in Talk mode; read-only `list_shelves`/`get_scene` are fine if needed).',
+          'Think boldly with Motolii\'s REAL procedural & dynamic engines below — NEVER settle for lazy busywork like merely renaming/regrouping 50 static SVG layers when they can be collapsed into live native weapons (e.g. ONE 2D p5.js HUD reading `layer().bounds` with `--track@` Inspector sliders, `copies`+`each()` / Cavalry recipes, `strokes`, `op:"relate"`, `behaviour`, `.css`, or AviUtl2/ISF `fx`). Name the exact Motolii weapons and layer reduction you recommend so the user can switch to Edit to build it cleanly.',
+          _weaponMapLines(fresh),
           ...sit,
           if (outline.isNotEmpty) ...[
             'Scene layers (#1 front -> back):',

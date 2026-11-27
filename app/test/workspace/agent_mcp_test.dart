@@ -11,7 +11,8 @@ import 'package:acpd/acpd.dart'
         SessionConfigOptionCategory,
         SessionConfigSelectOption,
         SessionConfigSelectOptionValue,
-        SessionConfigUngroupedOptions;
+        SessionConfigUngroupedOptions,
+        TextContentBlock;
 import 'package:acpd_io/acpd_io.dart' show AcpAgentConfig;
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/widgets.dart';
@@ -33,6 +34,7 @@ import 'package:motolii/workspace/agent/layer_code.dart'
     show
         MotoliiGuideMode,
         ReferenceMode,
+        ownedFor,
         ReferenceModeX,
         buildMotoliiGuide,
         composerHintFor,
@@ -930,6 +932,26 @@ struct Params {
     expect(relRes.ops[0].file, 'Around.js');
     expect(relRes.ops[1].kind, 'behaviour');
     expect(relRes.ops[1].file, 'oscillator');
+  });
+
+  test('ownedFor talkMode carries Motolii Weapon Map and rejects lazy static-SVG renaming', () async {
+    final talkWs = WorkspaceController();
+    final talkBlocks = await ownedFor(
+      talkWs,
+      null,
+      '/tmp/fx',
+      talkMode: true,
+      hasMcp: true,
+    );
+    final talkText = talkBlocks
+        .whereType<TextContentBlock>()
+        .map((b) => b.text)
+        .join('\n');
+    expect(talkText, contains('Motolii Weapon Map'));
+    expect(talkText, contains('layer("Name").bounds'));
+    expect(talkText, contains('op:"relate"'));
+    expect(talkText, contains('--track@'));
+    expect(talkText, contains('NEVER settle for lazy busywork'));
   });
 
   testWidgets(
