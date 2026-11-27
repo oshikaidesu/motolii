@@ -307,6 +307,10 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
     // A behavior shows only its own card, not the cards of other layer kinds
     // whose properties happen to share a name with its parameters.
     if (behaviour && !(card.when && !strcmp(card.when, "file"))) continue;
+    if (!behaviour && !strcmp(card.title, "Behaviour")) continue;
+    if (!strcmp(card.title, "Paths") && kind == "shape" &&
+        doc_word(d, layer, "shape") == "null")
+      continue;
     if (card.when && card_reads(d, layer, card) == (card.is[0] == '!'))
       continue;
     std::string names;
@@ -324,7 +328,7 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
     const bool stage_driven =
         shown != nullptr &&
         !doc_among("Macros Audio Connect Element Datamosh Parent Drawing Room "
-                   "Relation Falloff",
+                   "Relation Behaviour Falloff",
                    card.title);
     bool said = (!card.added && !optional_for_kind) || layer == 0;
     for (const char* at = card.names; *at;) {
@@ -438,7 +442,7 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
              id + ":dash " + id + ":dash_offset " + id + ":stroke_align";
     }
   if (!besides.empty()) all += (all.empty() ? "" : "; ") + besides;
-  if (doc_among("image text shape solid stage behaviour",
+  if (doc_among("video image text shape solid stage camera light behaviour",
                 doc_word(d, layer, "kind")))
     // The script's own card, holding the parameters its header declares.
     if (const std::vector<DocScript*> scs = doc_scripts_on(d, layer);

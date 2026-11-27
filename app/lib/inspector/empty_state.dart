@@ -6,6 +6,7 @@ import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
 
 /// What the Inspector shows when nothing is selected.
 /// A centered hint tells the user why the inspector is empty (After Effects' Effect Controls belongs to a layer, and
@@ -96,7 +97,29 @@ class EmptyState extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
-              children: [for (final c in x.doc.cards) ValuesCard(c)],
+              children: [
+                for (final c in x.doc.cards) ValuesCard(c),
+                if (x.doc.actions.onAddEffect case final addStageFx?)
+                  Padding(
+                    padding: EdgeInsets.only(bottom: InspectorSkin.gap),
+                    child: Pressable(
+                      key: const ValueKey('add-stage-effect'),
+                      onTap: addStageFx,
+                      builder: (_, h) => Container(
+                        height: InspectorSkin.cell,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: h ? Grey.g20 : InspectorSkin.well,
+                          borderRadius: Shape.round(6),
+                        ),
+                        child: Text(
+                          '+ Add Stage Effect',
+                          style: TextStyles.label(h ? Grey.g95 : Grey.g76),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),

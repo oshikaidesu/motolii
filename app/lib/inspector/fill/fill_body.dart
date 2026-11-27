@@ -37,6 +37,7 @@ class FillBody extends StatelessWidget {
     'gradient_angle',
     'gradient_scale',
     'gradient_spread',
+    'gradient_blend',
     'stroke',
     'stroke_width',
     'stroke_align',
@@ -74,6 +75,7 @@ class FillBody extends StatelessWidget {
           p,
     ];
     final spreadP = byId['gradient_spread'];
+    final blendP = byId['gradient_blend'];
 
     final extraStrokes = [
       for (final c in doc.cards)
@@ -174,13 +176,19 @@ class FillBody extends StatelessWidget {
                   mediaRaw: mediaWord,
                 ),
               ],
-              if (hasGradient && gradContinuous.isNotEmpty) ...[
+              if (hasGradient &&
+                  (gradContinuous.isNotEmpty || blendP != null)) ...[
                 SizedBox(height: Shape.s(4)),
                 Row(
                   children: [
                     for (var i = 0; i < gradContinuous.length; i++) ...[
                       if (i > 0) SizedBox(width: InspectorSkin.tileGap),
                       Expanded(child: ParameterTile(gradContinuous[i])),
+                    ],
+                    if (blendP != null) ...[
+                      if (gradContinuous.isNotEmpty)
+                        SizedBox(width: InspectorSkin.tileGap),
+                      Expanded(child: ParameterTile(blendP)),
                     ],
                   ],
                 ),

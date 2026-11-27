@@ -1,7 +1,8 @@
 // A card's code file: which file it is, its title, own-copy status, and the copy-on-first-edit mechanism.
 import 'dart:convert' show jsonDecode;
 
-import 'package:motolii/bridge/engine_paths.dart' show motoliiOwn;
+import 'package:motolii/bridge/engine_paths.dart'
+    show motoliiOwn, motoliiShelves;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
@@ -15,8 +16,10 @@ import 'package:motolii/workspace/state/media/shelf_items.dart'
 import 'package:motolii/workspace/state/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-// Drawn code, an expression (.js with each()), or a multi-code Vism pack manifest (`vism.json`).
-final _code = RegExp(r'(\.(wgsl|fs|js)|/vism\.json|^vism\.json)$');
+// Any text-editable code/config backing an effect, material, expression, Vision preset, or Vism pack.
+final _code = RegExp(
+  r'(\.(wgsl|fs|js|mjs|mat|vision|json|css|lua|anm2|obj2|scn2|tra2)|/vism\.json|^vism\.json)$',
+);
 
 /// Parsed multi-code Vism pack manifest (`vism.json`).
 typedef VismPackInfo = ({String name, String? uiFile, List<String> steps});
@@ -109,9 +112,24 @@ bool isTemporaryCodeFile(String file) {
   final m = ws.inside!;
   if (title == 'Script') {
     final script = m.word(thing, 'script');
-    if (script.endsWith('.js')) return (word: script, slot: 'script');
+    if (_code.hasMatch(script)) return (word: script, slot: 'script');
+    // Stage script can list several space-separated shader/JSON files.
+    for (final w in WorkspaceController.fxFiles(script)) {
+      if (_code.hasMatch(w)) return (word: w, slot: 'script');
+    }
     final file = m.word(thing, 'file');
-    return file.endsWith('.js') ? (word: file, slot: 'file') : null;
+    return _code.hasMatch(file) ? (word: file, slot: 'file') : null;
+  }
+  if (title == 'Behaviour' && m.word(thing, 'kind') == 'behaviour') {
+    final b = m.word(thing, 'file');
+    if (b.isNotEmpty && b != 'relate') {
+      for (final p in [
+        '$motoliiOwn/behaviours/$b.js',
+        '$motoliiShelves/behaviours/$b.js',
+      ]) {
+        if (existsFile(p)) return (word: p, slot: 'file');
+      }
+    }
   }
   final word = codeFileOf(m.word(thing, 'fx'), title, names);
   if (word != null) return (word: word, slot: 'fx');

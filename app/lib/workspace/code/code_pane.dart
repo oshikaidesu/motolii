@@ -127,8 +127,8 @@ class _CodePaneState extends State<CodePane> {
       WorkspaceAspect.picked,
       WorkspaceAspect.view,
     });
-    final t = ws.selected;
-    if (!projectOpen(ws) || t == null) {
+    final t = ws.selected ?? 0;
+    if (!projectOpen(ws)) {
       return const _Said(
         'Pick a layer. Its code opens here, one cell for each effect and expression.',
       );
@@ -156,6 +156,11 @@ class _CodePaneState extends State<CodePane> {
             case final code?)
           (c.name, code, [for (final p in c.params) p.id]),
     ];
+    if (ws.selected == null && cells.isEmpty) {
+      return const _Said(
+        'Pick a layer. Its code opens here, one cell for each effect and expression.',
+      );
+    }
     // The layer's effects in the order they act. A cell of one of them can be moved, switched off and taken away,
     // as its card can in the Inspector; the Script card's cell is not among them.
     final stack = effectTitles(ws, t), off = effectsOff(ws, t);

@@ -288,12 +288,12 @@ class _InspectorPanelState extends State<InspectorPane> {
             : (title) => askMoreCard(ws, l.id, title),
         onAddEffect:
             !own ||
-                l == null ||
-                l.kind == LayerKind.audio ||
-                layerWord(ws, l.id, 'kind') == 'light'
+                (l != null &&
+                    (l.kind == LayerKind.audio ||
+                        layerWord(ws, l.id, 'kind') == 'light'))
             ? null
             : () {
-                // (a light takes none: the engine's fx is a film's, a picture's, a text's, a shape's, a solid's, a camera's)
+                // Opens Effects shelf for both layers and Stage (layer 0).
                 ws.front('Effects');
                 askDockSearch();
               },
@@ -309,12 +309,12 @@ class _InspectorPanelState extends State<InspectorPane> {
                 }.contains(l.kind)
             ? null
             : () => addStroke(ws, l.id),
-        cardEdit: l == null
-            ? null
-            : (title, names) =>
-                  EffectCode.ofCard(ws, l.id, title, names) == null
-                  ? null
-                  : () => EffectCode.show(ws, title), // (a card's code is a cell of the Code tab: workspace/code/code_pane.dart)
+        cardEdit: (title, names) {
+          final targetId = l?.id ?? 0;
+          return EffectCode.ofCard(ws, targetId, title, names) == null
+              ? null
+              : () => EffectCode.show(ws, title);
+        },
         cardTemporary: l == null
             ? null
             : (title, names) {
@@ -398,6 +398,16 @@ class _InspectorPanelState extends State<InspectorPane> {
         onReleaseTarget: l?.kind != LayerKind.camera
             ? null
             : () => cameraReleaseTarget(ws, l!.id),
+        behaviourChoices: behaviourChoicesOf,
+        drivenBy: l == null ? null : (prop) => drivenByOf(ws, l.id, prop),
+        onDriveBy: l == null
+            ? null
+            : (prop, behaviour) =>
+                  drivePropByBehaviour(ws, l.id, prop, behaviour),
+        onUndriveBy: l == null
+            ? null
+            : (prop) => undrivePropByBehaviour(ws, l.id, prop),
+        onSelectLayer: (id) => ws.select(id),
       ),
       snapshot: InspectorSnapshot(
         numbers: WorkspaceController.timed(

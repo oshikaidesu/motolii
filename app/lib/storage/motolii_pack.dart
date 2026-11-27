@@ -379,7 +379,13 @@ PackImportResult _importFolderBundle(
       throw const FormatException('Invalid bundle folder: empty');
     }
     final hasShader = entries.any(
-      (f) => f.path.endsWith('.fs') || f.path.endsWith('.wgsl'),
+      (f) =>
+          f.path.endsWith('.fs') ||
+          f.path.endsWith('.wgsl') ||
+          f.path.endsWith('.mat') ||
+          f.path.endsWith('.vision') ||
+          f.path.endsWith('.onnx') ||
+          f.path.endsWith('.mjs'),
     );
     final hasUiCard = entries.any((f) => f.path.endsWith('.ui.js'));
     final kind = hasShader ? 'effect' : (hasUiCard ? 'expression' : 'panel');

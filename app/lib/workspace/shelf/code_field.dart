@@ -92,7 +92,9 @@ class _CodeFieldState extends State<CodeField> {
     if (file.endsWith('.css')) return langCss;
     if (file.endsWith('.lua') ||
         file.endsWith('.anm2') ||
-        file.endsWith('.obj2')) {
+        file.endsWith('.obj2') ||
+        file.endsWith('.scn2') ||
+        file.endsWith('.tra2')) {
       return langLua;
     }
     return langJavascript;

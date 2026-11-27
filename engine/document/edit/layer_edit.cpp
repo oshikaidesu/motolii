@@ -249,12 +249,13 @@ const char* doc_kind_of(const char* file) {
   static const struct {
     const char* kind;
     const char* ends;
-  } made[] = {{"video", "mp4 mov m4v webm mkv"},
-              {"sound", "mp3 wav m4a aac flac ogg opus"},
-              {"image", "png jpg jpeg webp svg json lot mid js"},
-              {"solid", "glb gltf ply"},
-              {"text", "ttf otf ttc"},
-              {"environment", "hdr"}};
+  } made[] = {
+      {"video", "mp4 mov m4v webm mkv avi gif apng"},
+      {"sound", "mp3 wav m4a aac flac ogg opus"},
+      {"image", "png jpg jpeg webp avif bmp tga tif tiff psd svg json lot mid js srt ass lrc"},
+      {"solid", "glb gltf ply splat sog"},
+      {"text", "ttf otf ttc"},
+      {"environment", "hdr exr"}};
   std::string end = std::filesystem::path(file).extension().generic_string();
   for (char& c : end) c = (char)std::tolower((unsigned char)c);
   if (doc_among(doc_shapes, file)) return "solid";

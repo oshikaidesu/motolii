@@ -79,7 +79,8 @@ inline const DocCard doc_cards[] = {
     // which sit on its image.
     {"Fill",
      "fill fill_media gradient gradient_angle gradient_scale gradient_spread "
-     "stroke stroke_width stroke_align cap join dash dash_gap dash_offset"},
+     "gradient_blend stroke stroke_width stroke_align cap join dash dash_gap "
+     "dash_offset"},
     // There is no Copies card. The number of copies and the copies' own values
     // are on the card of
     // the first expression, see doc_cards_of
@@ -109,10 +110,10 @@ inline const DocCard doc_cards[] = {
     // own points: the number of corners and how far in the star goes. Trim is
     // here too, for drawing a line along the path.
     {"Paths",
-     "points inner path_ops path_smooth path_falloff round bloat offset zigzag "
-     "zigzag_ridges zigzag_smooth trim trim_begin trim_offset morph morph_to "
-     "morph_steps resample rough rough_detail rough_seed voxel fill_rule trail "
-     "trail_length",
+     "shape points inner path_ops path_smooth path_falloff round bloat offset "
+     "zigzag zigzag_ridges zigzag_smooth trim trim_begin trim_offset morph "
+     "morph_to morph_steps resample rough rough_detail rough_seed voxel "
+     "fill_rule trail trail_length",
      "kind", "text shape image"},
     // Alight Motion's Parenting Helper: how much of its parent's rotation and
     // size the layer takes,
@@ -154,10 +155,15 @@ inline const DocCard doc_cards[] = {
      "kind", "light"},
     {"Room",
      "room hdr_file environment environment_rotate tone_mapping behind "
-     "background background_gradient background_angle background_media"},
+     "background background_gradient background_angle gradient_blend "
+     "background_media"},
     // A behaviour written as a file: its own parameters come under it, as a
     // script's do.
     {"Relation", "strength", "file", "relate"},
+    // Modulator behaviour (oscillator, noise, random, stagger, or any custom
+    // shelves/behaviours/*.js).
+    {"Behaviour", "minimum maximum frequency offset stagger seed step", "file",
+     "!relate"},
     // Any behaviour with a file. A behaviour shows only such cards, see
     // doc_cards_of.
     {"Falloff", "region falloff_soft falloff_invert", "file", "!"},

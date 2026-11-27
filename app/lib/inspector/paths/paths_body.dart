@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_declaration.dart';
+import 'package:motolii/inspector/chooser.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/parameter_tile.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
@@ -23,6 +24,7 @@ class PathsBody extends StatefulWidget {
   final CardDeclaration card;
 
   static const Set<String> drawn = {
+    'shape',
     'points',
     'inner',
     'path_ops',
@@ -36,6 +38,7 @@ class PathsBody extends StatefulWidget {
     'zigzag_smooth',
     'rough',
     'rough_detail',
+    'rough_seed',
     'resample',
     'voxel',
     'fill_rule',
@@ -62,6 +65,7 @@ class PathsBody extends StatefulWidget {
     'zigzag_smooth': 0.0,
     'rough': 5.0,
     'rough_detail': 5.0,
+    'rough_seed': 0.0,
     'resample': 24.0,
     'voxel': 5.0,
     'morph': 50.0,
@@ -75,7 +79,7 @@ class PathsBody extends StatefulWidget {
   };
 
   static const _funcDeps = <String, List<String>>{
-    'rough': ['rough_detail'],
+    'rough': ['rough_detail', 'rough_seed'],
     'trim': ['trim_begin', 'trim_offset'],
     'morph': ['morph_to', 'morph_steps'],
     'trail': ['trail_length'],
@@ -249,12 +253,20 @@ class _PathsBodyState extends State<PathsBody> {
             innerP != null ||
             (shape == 'path' && falloffP != null);
 
+        final shapeP = params['shape'];
         return Padding(
           padding: EdgeInsets.only(bottom: Shape.s(6)),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (shapeP != null && shapeP.options.isNotEmpty) ...[
+                SizedBox(
+                  height: InspectorSkin.cell,
+                  child: Chooser(id: 'v_shape', options: shapeP.options),
+                ),
+                SizedBox(height: Shape.s(6)),
+              ],
               if (hasGeom)
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
