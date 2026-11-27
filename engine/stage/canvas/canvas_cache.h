@@ -339,7 +339,7 @@ struct Canvas2D {
   struct Cut {
     std::vector<tvg::PathCommand> by;
     std::vector<tvg::Point> at;
-    std::vector<filament::math::float3> pos;
+    std::vector<filament::math::float3> pos, nrm;
     std::vector<filament::math::float2> uv;
     std::vector<uint32_t> idx, ends;
     uint32_t fillPoints = 0, fillEnd = 0;

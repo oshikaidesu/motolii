@@ -95,6 +95,13 @@ bool sk_stroke_align(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
                      int align, std::vector<tvg::PathCommand>& outCmds,
                      std::vector<tvg::Point>& outPts);
 
+// Builds a simplified, winding-normalized filled outline of the stroked path
+// (center-aligned) for watertight non-overlapping 3D extrusion with fill.
+bool sk_stroke_outline(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
+                       const tvg::Point* pts, float width, int cap, int join,
+                       std::vector<tvg::PathCommand>& outCmds,
+                       std::vector<tvg::Point>& outPts);
+
 // Smooths a path's outline by sampling and iteratively relaxing vertices
 // (Chaikin/Laplacian blend controlled by `amount` in 0..1). Returns false if
 // the result is empty.

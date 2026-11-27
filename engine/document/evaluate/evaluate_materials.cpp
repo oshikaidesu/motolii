@@ -42,10 +42,18 @@ void evaluate_box(Doc& d, DocShownLayer& t, bool open, bool solid) {
   Stage& s = *d.stage;
   if (t.drawn && t.drawn->boxed.z > 0.f && open != t.drawn->open) {
     t.drawn->open = open;
-    const float4 box{t.drawn->boxed, open ? 1.f : 0.f};
+    // Cut vector meshes extrude in geometry (deep.z == 0, deep.w == 2); raster
+    // sheets raymarch deep.glsl (deep.z == boxed.z, deep.w == 1).
+    const float4 box = t.drawn->cut
+                           ? float4{0.f, 0.f, 0.f, open ? 2.f : 0.f}
+                           : float4{t.drawn->boxed, open ? 1.f : 0.f};
     t.drawn->look->setParameter("deep", box),
         t.drawn->look->setDepthCulling(solid),
         t.drawn->look->setDepthWrite(solid);
+    if (t.drawn->edgeLook)
+      t.drawn->edgeLook->setParameter("deep", box),
+          t.drawn->edgeLook->setDepthCulling(solid),
+          t.drawn->edgeLook->setDepthWrite(solid);
     for (const Stage::Renderable& made : s.renderables)
       if (const auto own = d.copy_materials.looks.find(made.thing.getId());
           made.of == t.drawn->sheet && own != d.copy_materials.looks.end())
@@ -173,6 +181,9 @@ void evaluate_part_colours(Doc& d, int layer, DocShownLayer& t, double now) {
     }
     t.drawn->look->setParameter("partColour", colour, 3),
         t.drawn->look->setParameter("partSurface", surface, 3);
+    if (t.drawn->edgeLook)
+      t.drawn->edgeLook->setParameter("partColour", colour, 3),
+          t.drawn->edgeLook->setParameter("partSurface", surface, 3);
     for (const Stage::Renderable& made : s.renderables)
       if (const auto own = d.copy_materials.looks.find(made.thing.getId());
           made.of == t.drawn->sheet && own != d.copy_materials.looks.end())

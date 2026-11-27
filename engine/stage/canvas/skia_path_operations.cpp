@@ -527,4 +527,28 @@ bool sk_stroke_align(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   return result && !result->isEmpty() && tvg_of(*result, outCmds, outPts);
 }
 
+bool sk_stroke_outline(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
+                       const tvg::Point* pts, float width, int cap, int join,
+                       std::vector<tvg::PathCommand>& outCmds,
+                       std::vector<tvg::Point>& outPts) {
+  outCmds.clear(), outPts.clear();
+  if (width <= 0.f) return false;
+  const SkPath fill = sk_of(cmds, cmdsCnt, pts);
+  SkPaint paint;
+  paint.setStyle(SkPaint::kStroke_Style);
+  paint.setStrokeWidth(width);
+  if (cap >= 0) paint.setStrokeCap((SkPaint::Cap)cap);
+  if (join >= 0) paint.setStrokeJoin((SkPaint::Join)join);
+  SkStrokeRec rec(paint);
+  SkPathBuilder strokedBuilder;
+  if (!rec.applyToPath(&strokedBuilder, fill)) return false;
+  const SkPath stroked = strokedBuilder.detach();
+  if (stroked.isEmpty()) return false;
+  std::optional<SkPath> result = Simplify(stroked);
+  if (!result || result->isEmpty()) result = stroked;
+  if (result->getFillType() != SkPathFillType::kWinding)
+    result = AsWinding(*result);
+  return result && !result->isEmpty() && tvg_of(*result, outCmds, outPts);
+}
+
 }  // namespace motolii

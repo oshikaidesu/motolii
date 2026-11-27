@@ -30,9 +30,22 @@ float deepProfile(float t) {   // (how high it stands, 0 to 1, t of the way in)
     return (min(floor(rise), 2.0) + clamp((fract(rise) - 0.75) * 4.0, 0.0, 1.0) * step(rise, 2.999) + step(2.999, rise)) / 3.0;
 }
 float deepAway(highp vec2 q) { return deepAwayAt(deepUV(q)) * 2.0 * materialParams.deep.x / deepCells().x; }
-highp vec2 deepSlope(highp vec2 q) {   // (which way is in: three points each side; nearer, a slanted edge's steps show as stripes)
-    highp float by = 6.0 * materialParams.deep.x / deepCells().x;
+highp vec2 deepSlope(highp vec2 q) {   // (which way is in: tight near thin spikes, wider inside a bevel to avoid slanted-edge stripes)
+    highp float px = 2.0 * materialParams.deep.x / deepCells().x;
+    highp float by = clamp(deepAway(q) * 0.75, px, 3.0 * px);
     return vec2(deepAway(q + vec2(by, 0.0)) - deepAway(q - vec2(by, 0.0)), deepAway(q + vec2(0.0, by)) - deepAway(q - vec2(0.0, by))) / (2.0 * by);
+}
+// Step slightly inward for solid unpremultiplied side colour, without ever stepping across a thin spike into alpha 0.
+highp vec2 deepColorUV(highp vec2 q, vec2 inward, highp vec2 px) {
+    highp vec2 best = q;
+    float bestA = deepCovered(q);
+    highp vec2 q1 = q + inward * (px * 1.5);
+    float a1 = deepCovered(q1);
+    if (a1 >= 0.9) return deepUV(q1);
+    if (a1 > bestA) best = q1, bestA = a1;
+    highp vec2 q2 = q + inward * (px * 0.75);
+    if (deepCovered(q2) > bestA) best = q2;
+    return deepUV(best);
 }
 float deepIn(highp vec3 q) {   // (how much of it is at a point of its box)
     float a = deepCovered(q.xy);
@@ -57,10 +70,15 @@ void deepMeet(inout highp vec2 uv, inout float k, inout float shine, inout float
     highp vec3 inv = sign(rd + 1e-7) / max(abs(rd), vec3(1e-6)), t1 = (-h - ro) * inv, t2 = (h - ro) * inv, lo = min(t1, t2), hi = max(t1, t2);
     highp float t0 = max(max(lo.x, lo.y), max(lo.z, 0.0)), tEnd = min(hi.x, min(hi.y, hi.z));
     if (t0 >= tEnd || abs(tEnd - 1.0) > abs(t0 - 1.0)) discard;   // (a ray meets the box twice: where it goes out is seen, an eye within it sees out too)
-    highp float dt = (tEnd - t0) / 64.0, t = t0, tp = t0;
+    highp vec2 uv0 = deepUV((ro + rd * t0).xy), uv1 = deepUV((ro + rd * tEnd).xy);
+    highp float spanTex = length((uv1 - uv0) * deepCells());
+    // Step <= ~0.75 texel in xy so rays never skip over razor-thin spikes at tilted angles.
+    int steps = clamp(int(ceil(spanTex * 1.35)), 64, 768);
+    highp float dt = (tEnd - t0) / float(steps), t = t0, tp = t0;
     float peak = 0.0;
     bool hit = false;
-    for (int i = 0; i <= 64; i++) {
+    for (int i = 0; i <= 768; i++) {
+        if (i > steps) break;
         t = t0 + dt * float(i);
         float a = deepIn(ro + rd * t);
         if (a > peak) peak = a, tp = t;
@@ -69,17 +87,18 @@ void deepMeet(inout highp vec2 uv, inout float k, inout float shine, inout float
     if (!hit && peak < 0.02) discard;
     if (hit) {
         highp float low = max(t - dt, t0), high = t;
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 7; i++) {
             highp float mid = 0.5 * (low + high);
             if (deepIn(ro + rd * mid) > 0.5) high = mid; else low = mid;
         }
         t = high;
-    } else {   // (only brushed: its nearest, closed in on, or the 64 steps' luck shows as a torn edge)
+    } else {   // (only brushed: refine peak within [t0, tEnd] so grazing rays never step outside the box)
         highp float by = dt;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
             by *= 0.5;
-            float a = deepIn(ro + rd * (tp - by)), b = deepIn(ro + rd * (tp + by));
-            if (a > peak && a >= b) peak = a, tp -= by; else if (b > peak) peak = b, tp += by;
+            highp float tPrev = max(tp - by, t0), tNext = min(tp + by, tEnd);
+            float a = deepIn(ro + rd * tPrev), b = deepIn(ro + rd * tNext);
+            if (a > peak && a >= b) peak = a, tp = tPrev; else if (b > peak) peak = b, tp = tNext;
         }
         t = tp;
     }
@@ -95,7 +114,7 @@ void deepMeet(inout highp vec2 uv, inout float k, inout float shine, inout float
     highp vec4 clip = getClipFromWorldMatrix() * vec4(shading_position, 1.0);
     gl_FragDepth = clip.z / clip.w;
     highp vec3 cut = materialParams.deepBevel.xyz;
-    highp float near = max(dt * abs(rd.z) * 1.5, 0.0005), along = cut.z > 0.5 ? clamp(deepAway(p.xy) / cut.x, 0.0, 1.0) : 1.0;
+    highp float near = max(dt * abs(rd.z) * 0.25, 0.0005), along = cut.z > 0.5 ? clamp(deepAway(p.xy) / cut.x, 0.0, 1.0) : 1.0;
     bool bevelled = cut.z > 0.5 && along < 1.0 && h.z - abs(p.z) < cut.y + near;
     part = bevelled ? 1 : 2;
     if (abs(p.z) > h.z - near && !bevelled) {   // (its front and back: the picture as it is, as at Z 0)
@@ -105,25 +124,39 @@ void deepMeet(inout highp vec2 uv, inout float k, inout float shine, inout float
 #endif
         return;
     }
-    highp vec2 e = 8.0 * h.xy / deepCells();   // (four points of its picture, read round a ring: a slanted edge is in steps, and nearer or fewer they show as stripes down a side)
+    highp vec2 px = 2.0 * h.xy / deepCells();
     vec3 n3;
     if (bevelled) {   // (a bevel faces out by how steep its section is here: its slope across, the way away from the edge)
         highp vec2 g = deepSlope(p.xy);
         float slope = (deepProfile(min(along + 0.02, 1.0)) - deepProfile(max(along - 0.02, 0.0))) / 0.04 * cut.y / cut.x * materialParams.deepBevel.w;   // (w: the box's lengths to the world's: it is the world's slope a lamp sees)
         n3 = normalize(vec3(-g * slope, sign(p.z)));
-        if (dot(g, g) > 1e-4 && materialParams.deepSteps.w < 0.5) uv = deepUV(p.xy + normalize(g) * e);   // (its colour from within its edge; a stroke's stair is its own colour, as drawn)
+        if (dot(g, g) > 1e-4 && materialParams.deepSteps.w < 0.5) uv = deepColorUV(p.xy, normalize(g), px);   // (its colour from within its edge; a stroke's stair is its own colour, as drawn)
     } else {
-        vec2 g = vec2(0.0);
+        // Local 1.25-texel gradient stays crisp on sharp spikes; 4-texel ring smooths slanted sides where wide and straight.
+        highp vec2 e1 = 1.25 * px, e2 = 4.0 * px;
+        vec2 g1 = vec2(0.0);
+        for (int i = 0; i < 8; i++) {
+            vec2 round = vec2(cos(0.7853982 * float(i)), sin(0.7853982 * float(i)));
+            g1 += round * deepCovered(p.xy + round * e1);
+        }
+        vec2 g2 = vec2(0.0);
         for (int i = 0; i < 12; i++) {
             vec2 round = vec2(cos(0.5235988 * float(i)), sin(0.5235988 * float(i)));
-            g += round * deepCovered(p.xy + round * e);
+            g2 += round * deepCovered(p.xy + round * e2);
         }
-        vec2 n = length(g) > 1e-3 ? -normalize(g) : abs(p.x / h.x) > abs(p.y / h.y) ? vec2(sign(p.x), 0.0) : vec2(0.0, sign(p.y));   // (filled to its edge: the box's own side)
-        if (cut.z > 0.5 && length(g) > 1e-3) {   // (its distance is smooth where the ring reads a slanted edge's steps)
+        vec2 fallback = abs(p.x / h.x) > abs(p.y / h.y) ? vec2(sign(p.x), 0.0) : vec2(0.0, sign(p.y));
+        vec2 n1 = length(g1) > 1e-4 ? -normalize(g1) : fallback;
+        vec2 n2 = length(g2) > 1e-3 ? -normalize(g2) : n1;
+        float wideSmooth = smoothstep(2.0, 3.3, length(g2)) * smoothstep(0.85, 0.97, dot(n1, n2));
+        vec2 n = normalize(mix(n1, n2, wideSmooth));
+        if (cut.z > 0.5 && length(g1) > 1e-4) {
             highp vec2 way = deepSlope(p.xy);
-            if (dot(way, way) > 1e-4) n = -normalize(way);
+            if (dot(way, way) > 1e-4) {
+                vec2 ns = -normalize(way);
+                n = normalize(mix(n, ns, smoothstep(0.75, 0.95, dot(n, ns))));
+            }
         }
-        uv = deepUV(p.xy - n * e);   // (its colour from within its edge)
+        uv = deepColorUV(p.xy, -n, px);
         n3 = vec3(n, 0.0);
     }
 #if defined(LIT)

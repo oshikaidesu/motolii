@@ -170,6 +170,7 @@ Canvas2D* flat_mesh(Stage& s, const char* form, float wide, const mat4f& place,
   const std::vector<uint32_t> ends = shape_cut(d, 0.f, 1.f, true);
   d->cut = true, d->wideBy = wide;
   d->ownHalf = {0.5f * high * wide, 0.5f * high};
+  if (fx.thick) d->boxed = float3{0.5f * high * wide, 0.5f * high, 0.1f * high};
   d->wash = float4{Color::toLinear<ACCURATE>(sRGBColor{colour}), 1.f};
   d->inLight = fx.lit;
   const std::vector<MaterialInstance*> looks =
@@ -243,8 +244,7 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
         d->outline->appendPath(c.by.data(), (uint32_t)c.by.size(), c.at.data(),
                                (uint32_t)c.at.size());
     Mesh& m = *d->sheet;
-    m.pos = c.pos, m.uv = c.uv, m.idx = c.idx,
-    m.nrm.assign(m.pos.size(), float3{0, 0, 1});
+    m.pos = c.pos, m.nrm = c.nrm, m.uv = c.uv, m.idx = c.idx;
     d->fillPoints = c.fillPoints, d->fillEnd = c.fillEnd;
     reshape(s, d->sheet, c.ends);
     return;
@@ -355,7 +355,7 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
   const auto [cmds, pts, cmdsCnt, ptsCnt] = outline_path(d->outline);
   const Mesh& m = *d->sheet;
   c.bytes = cmdsCnt * sizeof *cmds + ptsCnt * sizeof *pts +
-            m.pos.size() * (sizeof(float3) + sizeof(float2)) +
+            m.pos.size() * (2 * sizeof(float3) + sizeof(float2)) +
             m.idx.size() * sizeof(uint32_t) + 128;
   while (cuts_held + c.bytes > cuts_most && !d->cuts.order.empty()) {
     const auto old = d->cuts.all.find(d->cuts.order.front());
@@ -366,7 +366,7 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
   }
   if (cuts_held + c.bytes > cuts_most) return;
   c.by.assign(cmds, cmds + cmdsCnt), c.at.assign(pts, pts + ptsCnt),
-      c.pos = m.pos, c.uv = m.uv, c.idx = m.idx, c.ends = ends,
+      c.pos = m.pos, c.nrm = m.nrm, c.uv = m.uv, c.idx = m.idx, c.ends = ends,
       c.fillPoints = d->fillPoints, c.fillEnd = d->fillEnd;
   d->cuts.bytes += c.bytes, cuts_held += c.bytes;
   d->cuts.order.push_back(key);

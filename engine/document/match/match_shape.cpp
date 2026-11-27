@@ -158,7 +158,9 @@ void drawn_shape(LayerBuild& build) {
     form = drawn.empty() ? "M0 0" : drawn;
     doc_note_used(build.d.build_track, build.layer, "path_falloff");
   }
-  const bool plain = !fx.thick && !wave && shape != "spiral" &&
+  // Plain shapes (including Scale Z without bevel) extrude directly as true 3D
+  // vector meshes via flat_mesh so sharp spikes and slanted sides stay smooth.
+  const bool plain = (!fx.thick || !fx.bevel) && !wave && shape != "spiral" &&
                      shape != "null" && fx.media.empty() &&
                      fx.ramp.size() < 2 && fx.edgeRamp.size() < 2 &&
                      fx.rims.empty() && fx.edgeAlign == 0;
