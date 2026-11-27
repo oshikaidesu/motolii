@@ -964,4 +964,91 @@ struct Params {
       expect(synced, isFalse);
     },
   );
+
+  test('validateAndNormalizeOps catches unit-confusion traps and guides document text trim & px strokes', () {
+    final parsed = parsePanelOpsJson(
+      jsonEncode({
+        'ops': [
+          {
+            'op': 'add',
+            'kind': 'shape',
+            'file': 'rect',
+            'props': {
+              'name': 'SubpixelFrame',
+              'fill': 'none',
+              'stroke': '1b1f3b',
+              'stroke_width': 0.006,
+              'dash': 0.02,
+              'dash_gap': 0.015,
+            },
+          },
+          {
+            'op': 'add',
+            'kind': 'shape',
+            'file': 'rect',
+            'props': {
+              'name': 'StretchedBorder',
+              'fill': 'none',
+              'stroke': '1b1f3b',
+              'stroke_width': 2.0,
+              'scale_x': 5.1,
+              'scale_y': 2.86,
+            },
+          },
+          {
+            'op': 'add',
+            'kind': 'shape',
+            'file': 'rect',
+            'props': {'name': 'EmptyHollow', 'fill': 'none'},
+          },
+          {
+            'op': 'add',
+            'kind': 'text',
+            'props': {
+              'name': 'MicroMeta',
+              'text': 'POLYMER',
+              'letter_spacing': 0.08,
+              'trim': 0.0,
+            },
+          },
+        ],
+      }),
+    );
+    expect(parsed.error, isNull);
+    final checked = validateAndNormalizeOps(parsed.ops);
+    expect(checked.errors, isEmpty);
+    final joined = checked.warnings.join('\n');
+    expect(joined, contains('stroke_width is in PIXELS'));
+    expect(joined, contains('dash is in PIXELS'));
+    expect(joined, contains('dash_gap is in PIXELS'));
+    expect(joined, contains('stretches stroke_width unevenly'));
+    expect(joined, contains('hollow shape (fill:"none") needs both stroke'));
+    expect(joined, contains('letter_spacing is in thousandths of an em'));
+
+    // Verify editExisting guide and props reference explicitly cover px strokes,
+    // text path trim, split+stagger, import_svg, and anti-slop motion guidance.
+    final editGuide = buildMotoliiGuide(
+      hasMcp: true,
+      fresh: '/tmp/fx',
+      opsPath: '/tmp/fx/ops.json',
+      opsResultPath: '/tmp/fx/ops_result.json',
+      hostTypes: '/shelves/motolii-host.d.ts',
+      uiTypes: '/shelves/motolii-ui.d.ts',
+      aeReference: '/ae/index.d.ts',
+      ownPath: '/own',
+      shelvesPath: '/shelves',
+      mode: MotoliiGuideMode.editExisting,
+    );
+    expect(editGuide, contains('stroke_width'));
+    expect(editGuide, contains('PIXELS'));
+    expect(editGuide, contains('letter_spacing'));
+    expect(editGuide, contains('import_svg'));
+    expect(editGuide, contains('text` layers are real vector paths'));
+    expect(editGuide, contains('NO AI-SLOP FADES'));
+
+    final propsDoc = motoliiPropsReferenceByKind();
+    expect(propsDoc, contains('stroke_width (**PIXELS**'));
+    expect(propsDoc, contains('works directly on text'));
+    expect(propsDoc, contains('stagger'));
+  });
 }

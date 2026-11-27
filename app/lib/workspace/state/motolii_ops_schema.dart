@@ -1801,6 +1801,30 @@ OpsValidationResult validateAndNormalizeOps(
         );
         return;
       }
+      // Unit-confusion guardrails: stroke_width/dash/dash_gap are in PIXELS,
+      // and letter_spacing is in thousandths of an em (not stage units / em).
+      if ((prop == 'stroke_width' || prop.endsWith(':stroke_width')) &&
+          numVal > 0 &&
+          numVal < 0.25) {
+        warnings.add(
+          '$path.$prop: stroke_width is in PIXELS (e.g. 1..4), not stage units — '
+          '${numVal}px is sub-pixel and effectively invisible.',
+        );
+      } else if ((prop == 'dash' || prop == 'dash_gap') &&
+          numVal > 0 &&
+          numVal < 0.5) {
+        warnings.add(
+          '$path.$prop: $prop is in PIXELS (e.g. 6..16), not stage units — '
+          '${numVal}px will not render visible dashes.',
+        );
+      } else if (prop == 'letter_spacing' &&
+          numVal != 0 &&
+          numVal.abs() < 1.0) {
+        warnings.add(
+          '$path.$prop: letter_spacing is in thousandths of an em (e.g. 80 = +0.08em, -20 tight), '
+          'not em — $numVal has virtually no visible effect.',
+        );
+      }
       outSet[prop] = numVal;
     }
   }
@@ -1969,6 +1993,30 @@ OpsValidationResult validateAndNormalizeOps(
       warnings.add(
         '$path: auto-converted fill:"" to fill:"none" for hollow stroked shape.',
       );
+    }
+    // Guardrail: hollow shape without a visible pixel stroke renders nothing.
+    if (nextOp == 'add' &&
+        opLayerKind == 'shape' &&
+        nextSay['fill'] == 'none') {
+      final hasStrokeColor = (nextSay['stroke'] ?? '').trim().isNotEmpty;
+      final sw = nextSet['stroke_width'] ?? 0.0;
+      if (!hasStrokeColor || sw <= 0.0) {
+        warnings.add(
+          '$path: hollow shape (fill:"none") needs both stroke (6-hex) and '
+          'stroke_width in PIXELS (e.g. 1.5) to be visible.',
+        );
+      }
+    }
+    // Guardrail: non-uniform scale_x/scale_y or tall stretches stroke_width unevenly.
+    if (opLayerKind == 'shape' && (nextSet['stroke_width'] ?? 0.0) >= 0.25) {
+      final sx = (nextSet['scale_x'] ?? 1.0).abs();
+      final sy = ((nextSet['scale_y'] ?? 1.0) * (nextSet['tall'] ?? 1.0)).abs();
+      if (sx > 0 && sy > 0 && (sx / sy > 1.35 || sy / sx > 1.35)) {
+        warnings.add(
+          '$path: non-uniform scale_x/scale_y/tall (${sx.toStringAsFixed(2)} vs ${sy.toStringAsFixed(2)}) '
+          'stretches stroke_width unevenly; use size:H + wide:W/H (or op:"import_svg") for uniform borders.',
+        );
+      }
     }
 
     if (nextOp == 'add' && nextKind == 'text' && nextSay['file'] == nextFile) {
@@ -2251,10 +2299,10 @@ int _levenshtein(String a, String b) {
 /// Session-level MCP `initialize.instructions` (loaded once by compliant MCP clients).
 const motoliiMcpInstructions = '''
 Motolii live motion-graphics MCP server.
-- QUIET CRAFTSMAN: Preserve user layout, colors, and structure. Never add unrequested backgrounds/frames/cards. Animate only minimal semantically meaningful parts with human-editable native keyframes and `<prop>_loop` (`cycle`|`pingpong`|`offset`).
+- QUIET CRAFTSMAN & ANTI-SLOP: Preserve user layout, colors, and structure. Never add unrequested backgrounds/frames/cards or generic HUD filler. Avoid lazy `opacity: 0 -> 1` float-up fades — use real vector/kinetic craft (`text` layers support path `trim`/`trim_begin`/`trim_offset` `1->0`, `split: "letters"|"words"|"lines"` + `stagger`, `writing: "vertical"`, `clip: 1` mask-wipes, `path_ops`, and `<prop>_loop` `cycle`|`pingpong`|`offset`). When adding static graphic detail/frames, keep elements visible at the current playhead (`0.00s`) and remove any dead retry layers.
 - FAST 1-SHOT LOOP: Send ONE compact `apply_ops` batch (use `layers:[id1,id2,...]` + `stagger:<sec>` on `op:"update"` to animate multiple layers in 1 op without repeating JSON). Animated edits auto-return ONE 2x2 sheet (3 key moments + 5f ONION-SKIN trajectory) + `motionMetrics` (`movingAreaPct`, `orbitDrift`, `warnings`). If warnings are empty and the sheet looks clean, finish immediately; fix at most once if defective.
-- CREATION: Prefer `op:"import_svg"` (`<svg viewBox="0 0 1920 1080">...`) for graphics/CSS `@keyframes`/SMIL `<animateMotion>`/`<g>` pivots, or `op:"group"` with UNIFIED `props` and `place:"back"|"front"`.
-- UNITS: Origin `(0,0)` center, `+x` right, `+y` up, `rotate` CCW deg, `fill:"none"` = hollow, `trim` 0=full / 1=hidden (draw-on 1->0).
+- CREATION: Prefer `op:"import_svg"` (`<svg viewBox="0 0 1920 1080">...`) for frames, corner marks, hairlines, graphics, CSS `@keyframes`, SMIL `<animateMotion>`, and `<g>` pivots — or `op:"group"` with UNIFIED `props` and `place:"back"|"front"`.
+- UNITS (CRITICAL): `x`/`y`/`size` = stage units (origin `(0,0)` center, `+x` right, `+y` up); `stroke_width`/`dash`/`dash_gap` = **PIXELS** (`1..4`, NEVER `0.006`!); `letter_spacing` = **1/1000 em** (`-20` tight, `80..120` wide, NEVER `0.08`!); `path` SVG `d` uses **`+y` DOWN**; uniform-stroke `rect` of `W×H` uses `size: H, wide: W/H` (NOT non-uniform `scale_x`/`scale_y` or `tall`). `rotate` CCW deg, `fill:"none"` = hollow, `trim` 0=full / 1=hidden (draw-on 1->0 on BOTH `shape` and `text`).
 ''';
 
 /// Generates a compact property catalog grouped by layer kind for `get_host_reference(topic:"props")`.
@@ -2265,10 +2313,10 @@ String motoliiPropsReferenceByKind() {
     ],
     'Shape (rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer)':
         [
-          'fill (6-hex or "none"), stroke (6-hex), stroke_width, stroke_align ("center"|"inside"|"outside"), cap ("butt"|"round"|"square"), join ("miter"|"round"|"bevel"), wide, tall, round (0..0.5), points (3..360), inner (0..1), path (SVG d), trim (0..1, keyframeable), trim_begin (0..1), trim_offset, dash, dash_gap, dash_offset, heads ("none"|"end"|"start"|"both"), head_size, head_shape, head_start, bloat (-1..1), zigzag, offset, boolean, morph, trail',
+          'fill (6-hex or "none"), stroke (6-hex), stroke_width (**PIXELS** e.g. 1..4 — NOT stage units!), stroke_align ("center"|"inside"|"outside"), cap ("butt"|"round"|"square"), join ("miter"|"round"|"bevel"), wide (width/height aspect ratio; uniform-stroke W×H rect = size:H + wide:W/H), tall (Y multiplier, default 1 — stretches stroke vertically), round (0..0.5), points (3..360), inner (0..1), path (SVG d in stage units, **+y DOWN**), trim (0..1, keyframeable), trim_begin (0..1), trim_offset, dash (**PIXELS** e.g. 8), dash_gap (**PIXELS** e.g. 6), dash_offset (px), heads ("none"|"end"|"start"|"both"), head_size, head_shape, head_start, bloat (-1..1), zigzag, offset, boolean, morph, trail',
         ],
-    'Text (kind:"text", omit file for default font)': [
-      'text, file (font path), fill (6-hex), stroke, stroke_width, size (stage units: ~0.10 micro, ~0.50 giant), align (0=left, 0.5=center, 1=right — or "left"|"center"|"right"), letter_spacing (thousandths of em: -20 tight, 80 wide), line_spacing (multiplier, default 1.2), italic (-90..90), wrap ("none"|"word"|"smart"|"character"|"ellipsis"|"vertical"), wrap_at, writing ("horizontal"|"vertical"), split ("none"|"letters"|"words"|"lines"), trim (0..1)',
+    'Text (kind:"text", omit file for default font — real vector paths!)': [
+      'text, file (font path), text_styles (CSS range/@hiragana/@katakana/@kanji), fill (6-hex or "none"), stroke (6-hex), stroke_width (**PIXELS**), size (stage units: ~0.04..0.06 micro-info, ~0.10 caption, ~0.50 display), align (0=left, 0.5=center, 1=right — or "left"|"center"|"right"), letter_spacing (**thousandths of em**: -20 tight, 80..120 wide — NOT 0.08!), line_spacing (multiplier, default 1.2), italic (-90..90), wrap ("none"|"word"|"smart"|"character"|"ellipsis"|"vertical"), wrap_at, writing ("horizontal"|"vertical"), split ("none"|"letters"|"words"|"lines"), stagger (seconds per split glyph/word/line), trim (0..1 — path trim draw-on works directly on text!), trim_begin (0..1), trim_offset, dash (**PIXELS**), dash_gap (**PIXELS**), path_ops (round/bloat/zigzag/offset/rough)',
     ],
     'Stage (layer: 0) & Environment': [
       'behind ("colour"|"image"|"hdr"), background (6-hex or space-separated gradient hexes), background_gradient ("linear"|"radial"), background_angle, background_media, room, hdr_file, environment, environment_rotate, bpm, bpm_from, frame_rate, layer_length',
@@ -2300,8 +2348,9 @@ const motoliiOpsReference = '''
 All ops inside one `apply_ops` call are pre-flight validated in 0ms and executed atomically as a single undo step.
 Use `layer: 0` for Stage settings, `layer: -1` for the most recently added layer, or a numeric layer ID from `get_scene` / `created`.
 
-## Recommended 1-Shot Pattern: `group` + Unified `props`
-Put ALL numeric & string properties in ONE flat `props` object (no need to split `set` vs `say` — legacy `set`/`say` also still work):
+## Recommended 1-Shot Pattern: `import_svg` OR `group` + Unified `props`
+For crisp frames, corner crop marks, hairlines, grids, and vector ornament, prefer `op:"import_svg"` (`<svg viewBox="0 0 1920 1080">...</svg>`) with exact pixel strokes (`stroke-width="1.2"`).
+For native layers, put ALL numeric & string properties in ONE flat `props` object (note `stroke_width` is in **PIXELS**, and uniform-stroke rectangles use `size: H, wide: W/H` instead of non-uniform `scale_x`/`scale_y`):
 ```json
 {
   "ops": [
@@ -2314,7 +2363,7 @@ Put ALL numeric & string properties in ONE flat `props` object (no need to split
         {
           "kind": "shape",
           "file": "rect",
-          "props": {"name": "Border", "fill": "none", "stroke": "111111", "space": "2d", "scale_x": 5.14, "scale_y": 2.89, "stroke_width": 2},
+          "props": {"name": "Border", "fill": "none", "stroke": "111111", "space": "2d", "size": 2.89, "wide": 1.778, "stroke_width": 1.5},
           "keys": [
             {"name": "trim", "at": 0.0, "value": 1.0, "ease": "Bezier 0.16 1 0.3 1"},
             {"name": "trim", "at": 0.45, "value": 0.0}
@@ -2322,7 +2371,7 @@ Put ALL numeric & string properties in ONE flat `props` object (no need to split
         },
         {
           "kind": "text",
-          "props": {"name": "Label", "text": "01/04 · INDEX", "fill": "111111", "space": "2d", "x": -2.42, "y": 1.38, "size": 0.11, "align": "left", "letter_spacing": 80}
+          "props": {"name": "Label", "text": "01/04 · INDEX", "fill": "111111", "space": "2d", "x": -2.42, "y": 1.38, "size": 0.06, "align": "left", "letter_spacing": 80}
         }
       ]
     },
@@ -2340,12 +2389,14 @@ Put ALL numeric & string properties in ONE flat `props` object (no need to split
 ## Stage Frame & Units
 - Origin `(0, 0)` is center; `+x` RIGHT, `+y` UP.
 - Always use exact `comp.left..right`, `comp.bottom..top`, `comp.safeLeft..safeTop`, and each layer's `rect` from the prompt or `get_scene`.
-- Unit sizes at `scale_x = 1, scale_y = 1`: `shape` height = `1.0`, width = `wide` (`line` has height `0.04`, `wide = 25`); `image`/SVG height = `1.0`, width = `aspect` (full-frame 16:9 SVG uses `scale_x = scale_y = comp.fullFrameImageScale`).
-- `letter_spacing` is in thousandths of an em (`-20` tight display, `80` wide uppercase tracking). `round` is `0..0.5`.
-- Hollow shapes MUST use `fill: "none"` (`""` renders default beige).
+- Unit sizes at `scale_x = 1, scale_y = 1`: `shape` height = `size` (default `1.0`), width = `size * wide` (so a `W×H` rect with uniform stroke is `size: H, wide: W / H`; `scale_x`/`scale_y` or `tall` stretches stroke thickness unevenly); `image`/SVG height = `1.0`, width = `aspect`.
+- `stroke_width`, `dash`, `dash_gap` are in **PIXELS** (e.g. `0.8..2` for crisp hairlines/frames, `6..12` for dashes — NEVER stage units like `0.006`).
+- `path` (SVG `d` on `shape`) is in stage units around `(0,0)` with **`+y` DOWN** (opposite of layer `y`).
+- `letter_spacing` is in **thousandths of an em** (`-20` tight display, `80..120` wide uppercase tracking — NEVER `0.08`). `round` is `0..0.5`.
+- Hollow shapes MUST use `fill: "none"` (`""` renders default beige) + `stroke` + `stroke_width` (in px).
 - `raise: -10` on a `group` moves the whole group + children behind the hero; `+10` brings forward.
 
 ## Supported Ops
-`group`, `add`, `update`, `set`, `say`, `raise`, `key`, `fx`, `pivot`, `explode`, `outline`, `remove`, `create`, `psd`, `select`, `time`, `play`, `undo`, `redo`, `reload_shelves`, `open_panel`, `later`.
+`group`, `import_svg`, `add`, `update`, `set`, `say`, `raise`, `key`, `fx`, `pivot`, `explode`, `outline`, `remove`, `create`, `psd`, `select`, `time`, `play`, `undo`, `redo`, `reload_shelves`, `open_panel`, `later`.
 Call `get_host_reference(topic:"props")` for the full property table by layer kind.
 ''';

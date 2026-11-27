@@ -154,7 +154,7 @@ class MotoliiMcpBridge {
 
   static const _propsSchema = <String, Object?>{
     'type': 'object',
-    'description': 'Flat property map (auto-routed & normalized): name, x, y, z, rotate, scale_x, scale_y, opacity (0..1), space ("2d"|"2.5d"|"3d"), fill (6-hex|"none"), stroke, stroke_width, wide, tall, round (0..0.5), path, trim (0..1), trim_begin, trim_offset, dash, heads, head_shape, head_size, text, file, size, align, letter_spacing, line_spacing, wrap, split, start, duration, <prop>_loop ("cycle"|"pingpong"|"offset").',
+    'description': 'Flat property map (auto-routed & normalized): name, x, y, z, rotate, scale_x, scale_y, size (stage units), opacity (0..1), space ("2d"|"2.5d"|"3d"), fill (6-hex|"none"), stroke (6-hex), stroke_width (**PIXELS** e.g. 1..4, NOT stage units!), wide (W/H ratio; uniform-stroke rect = size:H + wide:W/H), tall (Y multiplier, stretches stroke), round (0..0.5), path (SVG d, +y DOWN), trim (0..1), trim_begin, trim_offset, dash (px), dash_gap (px), heads, head_shape, head_size, text, file, align, letter_spacing (**1/1000 em** e.g. -20 or 80, NOT 0.08!), line_spacing, wrap, split, start, duration, <prop>_loop ("cycle"|"pingpong"|"offset").',
     'additionalProperties': true,
   };
 
@@ -755,6 +755,33 @@ class MotoliiMcpBridge {
           double? movingAreaPct;
           final orbitTargets = _inPlaceTransformLayers(parsed);
           final sampledCenters = <int, List<(double, double)>>{};
+          final fpsNow = WorkspaceController.fps > 0
+              ? WorkspaceController.fps
+              : 60;
+          final playheadSec = ws.frame / fpsNow;
+          final delayedHiddenNames = <String>[];
+          void scanHiddenAtPlayhead(PanelOp o) {
+            if (o.op == 'add') {
+              final opKeys = [
+                for (final k in o.keys)
+                  if (k.name == 'opacity') k,
+              ]..sort((a, b) => a.at.compareTo(b.at));
+              if (opKeys.isNotEmpty &&
+                  opKeys.first.value <= 0.001 &&
+                  opKeys.first.at > playheadSec + 0.05) {
+                delayedHiddenNames.add(
+                  o.name.isNotEmpty ? o.name : (o.sayMap['name'] ?? o.kind),
+                );
+              }
+            }
+            for (final c in o.children) {
+              scanHiddenAtPlayhead(c);
+            }
+          }
+
+          for (final o in parsed) {
+            scanHiddenAtPlayhead(o);
+          }
           if (wantPreview) {
             final times = <double?>[];
             var autoStrip = false;
@@ -782,7 +809,12 @@ class MotoliiMcpBridge {
                   for (var i = 0; i < 5; i++)
                     ((t0 + onionSpan * (i / 4.0)) * 1000).round() / 1000.0,
                 ];
-                times.addAll([autoTimes[0], autoTimes[1], autoTimes.last]);
+                // Always include the user's current playhead when keyframes start later,
+                // so delayed opacity:0 fade-ins cannot hide what the user actually sees.
+                final firstPreview = playheadSec < t0 - 0.05
+                    ? playheadSec
+                    : autoTimes[0];
+                times.addAll([firstPreview, autoTimes[1], autoTimes.last]);
                 autoStrip = true;
               } else {
                 times.add(null);
@@ -874,7 +906,13 @@ class MotoliiMcpBridge {
           final halfH = pt > 0
               ? WorkspaceController.comp.height / (2 * pt)
               : 0.0;
-          final allWarnings = [...res.warnings];
+          final allWarnings = [
+            ...res.warnings,
+            if (delayedHiddenNames.isNotEmpty)
+              'Playhead is at ${playheadSec.toStringAsFixed(2)}s where newly added layer(s) '
+                  '(${delayedHiddenNames.take(4).join(", ")}) are invisible (opacity=0 fade-in starts later) — '
+                  'avoid lazy delayed opacity fade-ins on static frames; keep them visible at ${playheadSec.toStringAsFixed(2)}s or use native text/shape path `trim` (1->0) / `split` + `stagger`.',
+          ];
           final isEditOnly = parsed.every(
             (o) =>
                 o.op != 'add' &&
