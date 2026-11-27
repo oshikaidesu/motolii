@@ -162,7 +162,7 @@ String buildMotoliiGuide({
 
   if (mode == MotoliiGuideMode.emptyCreate) {
     return [
-      if (hasMcp) 'Live MCP "motolii" connected. FAST 1-SHOT LOOP: do NOT shell out to python/grep first. Build in ONE compact `apply_ops` call (`op:"import_svg"` or native `group`); animated edits automatically return a labeled 2x2 contact sheet + 6f ONION-SKIN + `motionMetrics`. If warnings are empty and the sheet looks clean, finish in 1 turn; fix once only if a warning or visual defect appears.',
+      if (hasMcp) 'Live MCP "motolii" connected. FAST 1-SHOT LOOP: do NOT shell out to python/grep or read SKILL files / `get_host_reference` first. Build in ONE compact `apply_ops` call (`op:"import_svg"` or native `group`); match contrast against the stage `bg` color above. Animated edits automatically return a labeled 2x2 contact sheet + 5f ONION-SKIN + `motionMetrics`. If warnings are empty and the sheet looks clean, finish in 1 turn; fix once only if a warning or visual defect appears.',
       '- Preferred creation: `{"op":"import_svg","svg":"<svg viewBox=\\"0 0 1920 1080\\">...</svg>"}` natively compiles `<g>` pivots, `<use>`, gradients, `<clipPath>`/`<mask>`, CSS `@keyframes` (`infinite`/`alternate`/`steps()`/negative delay/selectors), and SMIL (`keySplines`, `<animateMotion>` with `<mpath>` + `rotate="auto"`). Or use native `op:"group"` (with `place:"back"|"front"`, optional `fx:"flex_row.css"` / `"bento_grid.css"`) and flat `props`.',
       '- Units: origin (0,0) center, +x RIGHT, +y UP, `rotate` CCW deg, `fill:"none"` = hollow, `trim` 0=full / 1=hidden, `<prop>_loop` (`cycle`|`pingpong`|`offset`). Omit `file` on text for default font. Keep motion restrained, intentional, and editable.',
       if (!hasMcp)
@@ -362,11 +362,13 @@ List<String> _describeSituation(
   final (workFrom, workTo) = ws.work;
   final hasAudio = sceneHasAudio(ws);
   final hasCamera = ws.layers.any((l) => l.kind == LayerKind.camera);
+  final stageBg = stageBackground(ws);
   final lines = <String>[
     if (!compact) 'Current Motolii editing situation:',
     if (isCodeWorkspace(ws)) '- Active workspace mode: CODE (Inspector + Code Notebook + Stage side-by-side).',
     '- Comp: ${comp.width.round()}x${comp.height.round()} @ ${fps}fps, '
         'dur ${totalSec.toStringAsFixed(2)}s, playhead ${sec.toStringAsFixed(2)}s (f${ws.frame})'
+        '${stageBg.isNotEmpty ? ', bg=$stageBg' : ''}'
         '${workTo > workFrom ? ', work ${workFrom.toStringAsFixed(2)}..${workTo.toStringAsFixed(2)}s' : ''}'
         '${ws.bpm > 0 ? ', BPM ${_fmtNum(ws.bpm)} (beat ${_fmtNum(sec * ws.bpm / 60)})' : ''}'
         '${hasAudio ? ', audio (${ws.strikes.length} strikes)' : ''}'

@@ -127,11 +127,17 @@ def mcp_tool(info, name, args):
 
 
 def clear_scene(info):
-    sc = mcp_tool(info, "get_scene", {"preview": False})
-    data = json.loads("".join(c.get("text", "") for c in sc["content"] if c.get("type") == "text"))
-    top_ids = [l["id"] for l in data.get("layers", []) if l.get("id", 0) > 0 and l.get("parent", 0) == 0]
-    if top_ids:
-        mcp_tool(info, "apply_ops", {"ops": [{"op": "remove", "layer": i} for i in top_ids], "preview": False})
+    # Removing a group may unparent children; loop until 0 layers remain.
+    for _ in range(4):
+        sc = mcp_tool(info, "get_scene", {"preview": False})
+        data = json.loads("".join(c.get("text", "") for c in sc["content"] if c.get("type") == "text"))
+        ids = [l["id"] for l in data.get("layers", []) if l.get("id", 0) > 0]
+        if not ids:
+            break
+        # Remove leaves first so parent-child ordering never leaves orphans.
+        parents = {l.get("parent", 0) for l in data.get("layers", [])}
+        leaves = [i for i in ids if i not in parents] or ids
+        mcp_tool(info, "apply_ops", {"ops": [{"op": "remove", "layer": i} for i in leaves], "preview": False})
 
 
 def setup_scenario(info, sc):
@@ -230,7 +236,63 @@ def baseline_ops(name, by_name):
     }]
 
 
-def run_acp_agent(agent_cmd, info, prompt_text, cwd):
+def build_harness_prompt_blocks(info, sc, supports_image=False):
+    """Mirrors Motolii's real ownedFor() lean routed context (static guide first,
+    then compact scene outline + downscaled stage image when non-empty)."""
+    scene_res = mcp_tool(info, "get_scene", {"preview": bool(supports_image and sc["setup_svg"])})
+    txt = "".join(c.get("text", "") for c in scene_res["content"] if c.get("type") == "text")
+    scene = json.loads(txt)
+    layers = scene.get("layers", [])
+    sel = set(scene.get("selected", []))
+    comp = scene.get("comp", {})
+
+    if not layers:
+        guide = "\n".join([
+            'Live MCP "motolii" connected. FAST 1-SHOT LOOP: do NOT shell out to python/grep or read SKILL files / `get_host_reference` first. Build in ONE compact `apply_ops` call (`op:"import_svg"` or native `group`); ensure high contrast against the stage background (or include a `<rect>` background inside `<svg>`). Animated edits automatically return a labeled 2x2 contact sheet + 5f ONION-SKIN + `motionMetrics`. If warnings are empty and the sheet looks clean, finish in 1 turn; fix once only if a warning or visual defect appears.',
+            '- Preferred creation: `{"op":"import_svg","svg":"<svg viewBox=\\"0 0 1920 1080\\">...</svg>"}` natively compiles `<g>` pivots, `<use>`, gradients, `<clipPath>`/`<mask>`, CSS `@keyframes` (`infinite`/`alternate`/`steps()`/negative delay/selectors), and SMIL (`keySplines`, `<animateMotion>` with `<mpath>` + `rotate="auto"`). Or use native `op:"group"` and flat `props`.',
+            '- Units: origin (0,0) center, +x RIGHT, +y UP, `rotate` CCW deg, `fill:"none"` = hollow, `trim` 0=full / 1=hidden, `<prop>_loop` (`cycle`|`pingpong`|`offset`). Keep motion restrained, intentional, and editable.',
+        ])
+    else:
+        guide = "\n".join([
+            'Live MCP "motolii" connected. FAST 1-SHOT LOOP: the scene tree, selected subtree, and stage preview are ALREADY below — do NOT run python/grep or read SKILL/scene.json files. Send ONE compact `apply_ops` immediately. Motolii returns a 2x2 contact sheet (bottom-right = 5f ONION-SKIN trajectory) + `motionMetrics` (`movingAreaPct`, `orbitDrift`, `warnings`). If warnings are empty and the onion-skin looks clean, FINISH immediately; only do 1 quick fix `op:"update"` if a warning or visual flaw appears.',
+            '=== Quiet Craftsman / Surgical Restraint ===',
+            "- Preserve the user's existing layout, colors, and structure. Never add unrequested backgrounds, cards, frames, or filler.",
+            '- Touch ONLY minimal semantically meaningful parts — keep printed structure (frames, corners, barcodes, body text) rock-solid. Excel at what is tedious by hand: semantic micro-motion, staggered phase offsets, chasing `trim`/`trim_begin`/`trim_offset`, crisp Bezier easing, and native `<prop>_loop` (`cycle` | `pingpong` | `offset`). Leave clean human-editable native keyframes.',
+            '- Edit pattern (single or batch-staggered): {"ops":[{"op":"update","layer":2,"props":{"rotate_loop":"cycle"},"keys":[{"name":"rotate","at":0,"value":0,"ease":"Bezier 0.65 0 0.35 1"},{"name":"rotate","at":2.4,"value":-360}]},{"op":"update","layers":[3,4,5],"stagger":0.12,"props":{"trim_loop":"cycle"},"keys":[{"name":"trim","at":0,"value":0.06,"ease":"Bezier 0.65 0 0.35 1"},{"name":"trim","at":0.4,"value":0},{"name":"trim","at":0.8,"value":0.06}]}],"notice":"Done"}',
+            '- Units: origin (0,0) center, +x RIGHT, +y UP, `rotate` CCW deg (negative = CW), `trim` 0=full / 1=hidden (draw-on 1->0). Use `pivot` if a joint is off-center.',
+        ])
+
+    outline = []
+    for idx, l in enumerate(layers):
+        mark = "* " if l["id"] in sel else ""
+        kind = f'{l.get("kind","")}:{l.get("shape","")}' if l.get("shape") else l.get("kind", "")
+        parent = f' parent={l["parent"]}' if l.get("parent", 0) > 0 else ""
+        r = l.get("rect")
+        box = f' box=[{r["left"]}..{r["right"]}, {r["bottom"]}..{r["top"]}]' if r else ""
+        fill = f' fill={l["fill"]}' if l.get("fill") else ""
+        txt_val = f' text="{l["text"][:24]}"' if l.get("text") else ""
+        anim = f' animated={",".join(l["animated"])}' if l.get("animated") else ""
+        outline.append(f'- {mark}#{idx+1} [{l["id"]}] "{l["name"]}" ({kind}){parent} pos=({l.get("x",0):.2f},{l.get("y",0):.2f}){box}{fill}{txt_val}{anim}')
+
+    sit = [
+        f'- Comp: {int(comp.get("width",1920))}x{int(comp.get("height",1080))} @ {scene.get("fps",60)}fps, playhead {scene.get("time",0):.2f}s.',
+        f'- Stage Frame: x={comp.get("left",-2.57)}..+{comp.get("right",2.57)}, y={comp.get("bottom",-1.44)}..+{comp.get("top",1.44)}.',
+        'Current scene layers (TOP #1 = front-most, * = selected):' if outline else 'Scene is currently empty (0 layers).',
+        *outline,
+    ]
+    blocks = [
+        {"type": "text", "text": guide},
+        {"type": "text", "text": "\n".join(sit)},
+    ]
+    if supports_image and layers:
+        imgs = [c for c in scene_res["content"] if c.get("type") == "image"]
+        if imgs:
+            blocks.append({"type": "image", "data": imgs[0]["data"], "mimeType": imgs[0].get("mimeType", "image/png")})
+    blocks.append({"type": "text", "text": sc["prompt"]})
+    return blocks
+
+
+def run_acp_agent(agent_cmd, info, sc, cwd, model_id=""):
     """Drives any ACP-compliant CLI agent over stdio JSON-RPC against live Motolii MCP."""
     proc = subprocess.Popen(
         shlex.split(agent_cmd),
@@ -242,11 +304,14 @@ def run_acp_agent(agent_cmd, info, prompt_text, cwd):
         bufsize=1,
     )
     next_id = 1
-    tool_calls = 0
+    tool_trace = []
     errors = 0
+    ttft = None
+    prompt_t0 = None
+    reply_chunks = []
 
-    def send_req(method, params):
-        nonlocal next_id
+    def send_req(method, params, track_turn=False):
+        nonlocal next_id, ttft, errors
         rid = next_id
         next_id += 1
         msg = {"jsonrpc": "2.0", "id": rid, "method": method, "params": params}
@@ -255,13 +320,24 @@ def run_acp_agent(agent_cmd, info, prompt_text, cwd):
         while True:
             line = proc.stdout.readline()
             if not line:
-                raise RuntimeError("ACP agent closed stdout unexpectedly")
+                err_tail = proc.stderr.read() if proc.stderr else ""
+                raise RuntimeError(f"ACP agent closed stdout unexpectedly: {err_tail[-400:]}")
+            line = line.strip()
+            if not line or not line.startswith("{"):
+                continue
             data = json.loads(line)
             if data.get("method") == "session/update":
                 upd = data.get("params", {}).get("update", {})
-                if upd.get("sessionUpdate") == "tool_call":
-                    nonlocal tool_calls
-                    tool_calls += 1
+                su = upd.get("sessionUpdate", "")
+                if track_turn and ttft is None and prompt_t0 is not None and su in ("agent_message_chunk", "agent_thought_chunk", "tool_call"):
+                    ttft = time.time() - prompt_t0
+                if su == "tool_call":
+                    title = upd.get("title") or upd.get("kind") or "tool"
+                    tool_trace.append(title)
+                elif su == "agent_message_chunk":
+                    content = upd.get("content") or {}
+                    if isinstance(content, dict) and content.get("type") == "text":
+                        reply_chunks.append(content.get("text", ""))
             elif data.get("method") == "session/request_permission":
                 opts = data.get("params", {}).get("options", [])
                 opt_id = opts[0]["optionId"] if opts else ""
@@ -274,16 +350,17 @@ def run_acp_agent(agent_cmd, info, prompt_text, cwd):
                 proc.stdin.flush()
             elif data.get("id") == rid:
                 if "error" in data:
-                    nonlocal errors
                     errors += 1
                 return data
 
     try:
-        send_req("initialize", {
+        init_res = send_req("initialize", {
             "protocolVersion": 1,
             "clientInfo": {"name": "MotoliiEval", "version": "0"},
             "clientCapabilities": {},
         })
+        pc = (init_res.get("result") or {}).get("agentCapabilities", {}).get("promptCapabilities", {})
+        supports_image = bool(pc.get("image"))
         mcp_entry = {
             "type": "http",
             "name": "motolii",
@@ -292,17 +369,30 @@ def run_acp_agent(agent_cmd, info, prompt_text, cwd):
         }
         sess = send_req("session/new", {"cwd": cwd, "mcpServers": [mcp_entry]})
         sid = sess["result"]["sessionId"]
-        send_req("session/prompt", {
-            "sessionId": sid,
-            "prompt": [{"type": "text", "text": prompt_text}],
-        })
+        if model_id:
+            # Try ACP config option or session/set_model if supported
+            for opt in sess.get("result", {}).get("configOptions", []):
+                if opt.get("category") == "model" or opt.get("id") == "model":
+                    send_req("session/set_config_option", {"sessionId": sid, "configId": opt["id"], "value": model_id})
+                    break
+        blocks = build_harness_prompt_blocks(info, sc, supports_image=supports_image)
+        prompt_t0 = time.time()
+        send_req("session/prompt", {"sessionId": sid, "prompt": blocks}, track_turn=True)
+        turn_elapsed = time.time() - prompt_t0
     finally:
         proc.terminate()
         try:
             proc.wait(timeout=3)
         except Exception:
             proc.kill()
-    return tool_calls, errors
+    return {
+        "tools": len(tool_trace),
+        "tool_trace": tool_trace,
+        "errors": errors,
+        "ttft": ttft,
+        "turn_elapsed": turn_elapsed,
+        "reply": "".join(reply_chunks).strip(),
+    }
 
 
 def build_report(results, mode_label):
@@ -325,10 +415,12 @@ def build_report(results, mode_label):
           </div>
           <div class="meta">
             <span>Latency: <b>{r['elapsed']:.2f}s</b></span>
+            {f"<span>TTFT: <b>{r['ttft']:.2f}s</b></span>" if r.get('ttft') is not None else ""}
             <span>Tools: <b>{r['tools']}</b></span>
             <span>Moving area: <b>{metrics.get('movingAreaPct', '—')}%</b></span>
             <span>Orbit drift: <b>{len(metrics.get('orbitDrift', []))}</b></span>
           </div>
+          {f'<div class="trace">Tools: {html.escape(" → ".join(r["tool_trace"]))}</div>' if r.get("tool_trace") else ""}
           {img_tag}
           {f'<ul class="warns">{warn_html}</ul>' if warn_html else ''}
         </section>""")
@@ -343,8 +435,9 @@ def build_report(results, mode_label):
   .head {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }}
   h2 {{ font-size: 15px; margin: 0; }}
   .prompt {{ color: #93c5fd; font-size: 13px; margin-top: 4px; }}
-  .meta {{ display: flex; gap: 16px; font-size: 12px; color: #9ca3af; margin: 10px 0; }}
+  .meta {{ display: flex; gap: 16px; font-size: 12px; color: #9ca3af; margin: 10px 0 6px; flex-wrap: wrap; }}
   .meta b {{ color: #f3f4f6; }}
+  .trace {{ font-size: 11px; color: #a5b4fc; margin-bottom: 8px; font-family: ui-monospace, monospace; }}
   img {{ width: 100%; border-radius: 6px; display: block; background: #0b0d10; }}
   .badge {{ font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 99px; }}
   .pass {{ background: #14532d; color: #86efac; }}
@@ -366,7 +459,9 @@ def build_report(results, mode_label):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--baseline", action="store_true", help="Run fast deterministic baseline ops (0 LLM cost)")
-    ap.add_argument("--agent-cmd", default="", help="ACP agent CLI command (e.g. 'claude-agent-acp')")
+    ap.add_argument("--agent-cmd", default="", help="ACP agent CLI command (e.g. 'opencode acp')")
+    ap.add_argument("--model", default="", help="Optional ACP model config value")
+    ap.add_argument("--only", default="", help="Comma-separated scenario IDs to run")
     args = ap.parse_args()
     if not args.baseline and not args.agent_cmd:
         args.baseline = True
@@ -374,20 +469,26 @@ def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     info = load_mcp()
     results = []
+    want = {s.strip() for s in args.only.split(",") if s.strip()} if args.only else None
 
     for sc in SCENARIOS:
+        if want and sc["id"] not in want:
+            continue
         by_name = setup_scenario(info, sc)
         t0 = time.time()
         ok = True
         warnings = []
         metrics = {}
         tools = 0
+        tool_trace = []
+        ttft = None
         img_path = None
 
         if args.baseline:
             ops = baseline_ops(sc["baseline_fn"], by_name)
             res = mcp_tool(info, "apply_ops", {"ops": ops, "notice": sc["id"]})
             tools = 1
+            tool_trace = ["apply_ops"]
             txt = "".join(c.get("text", "") for c in res["content"] if c.get("type") == "text")
             data = json.loads(txt)
             ok = bool(data.get("ok"))
@@ -398,30 +499,39 @@ def main():
                 img_path = os.path.join(OUT_DIR, f"{sc['id']}_strip.png")
                 with open(img_path, "wb") as f:
                     f.write(base64.b64decode(imgs[0]["data"]))
+            elapsed = time.time() - t0
         else:
-            tools, errs = run_acp_agent(args.agent_cmd, info, sc["prompt"], os.getcwd())
-            ok = errs == 0
-            # Capture deterministic 6f onion-skin after agent finishes
-            r_on = mcp_tool(info, "render_frame", {"onion": True, "from": 0.0, "to": 2.0, "steps": 6})
+            own_dir = os.path.expanduser("~/Library/Application Support/Motolii")
+            run = run_acp_agent(args.agent_cmd, info, sc, own_dir, model_id=args.model)
+            tools = run["tools"]
+            tool_trace = run["tool_trace"]
+            ttft = run["ttft"]
+            elapsed = run["turn_elapsed"]
+            ok = run["errors"] == 0
+            # Capture deterministic 5f onion-skin after agent finishes
+            r_on = mcp_tool(info, "render_frame", {"onion": True, "from": 0.0, "to": 2.0, "steps": 5})
             imgs = [c for c in r_on["content"] if c.get("type") == "image"]
             if imgs:
-                img_path = os.path.join(OUT_DIR, f"{sc['id']}_onion.png")
+                img_path = os.path.join(OUT_DIR, f"{sc['id']}_agent_onion.png")
                 with open(img_path, "wb") as f:
                     f.write(base64.b64decode(imgs[0]["data"]))
 
-        elapsed = time.time() - t0
         results.append({
             "id": sc["id"],
             "title": sc["title"],
             "prompt": sc["prompt"],
             "ok": ok,
             "elapsed": elapsed,
+            "ttft": ttft,
             "tools": tools,
+            "tool_trace": tool_trace,
             "warnings": warnings,
             "motionMetrics": metrics,
             "img": img_path,
         })
-        print(f"[{sc['id']}] ok={ok} tools={tools} elapsed={elapsed:.2f}s metrics={metrics} warnings={warnings}")
+        ttft_s = f" ttft={ttft:.2f}s" if ttft is not None else ""
+        reply_s = "" if args.baseline else f" reply={run['reply'][:120]!r}"
+        print(f"[{sc['id']}] ok={ok} tools={tools}{ttft_s} elapsed={elapsed:.2f}s trace={tool_trace} metrics={metrics} warnings={warnings}{reply_s}", flush=True)
 
     report = build_report(results, "baseline" if args.baseline else args.agent_cmd)
     print("Report written:", report)

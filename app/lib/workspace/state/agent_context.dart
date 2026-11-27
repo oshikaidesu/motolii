@@ -32,6 +32,10 @@ bool sceneHasAudio(WorkspaceController ws) {
   );
 }
 
+/// Current stage background color word (e.g. `ffffff` or `0f172a`), or empty.
+String stageBackground(WorkspaceController ws) =>
+    ws.inside?.word(0, 'background').trim() ?? '';
+
 /// Compact inline scene outline so agents understand the layer tree immediately
 /// without shelling out to python/jq on scene.json.
 /// Prioritizes selected layer(s), their ancestors, and ALL of their descendants
