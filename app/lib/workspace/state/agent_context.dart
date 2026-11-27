@@ -34,6 +34,9 @@ bool sceneHasAudio(WorkspaceController ws) {
 
 /// Compact inline scene outline so agents understand the layer tree immediately
 /// without shelling out to python/jq on scene.json.
+/// Prioritizes selected layer(s), their ancestors, and ALL of their descendants
+/// so even inside 100+ layer scenes the active target's full subtree is visible
+/// on Turn 0 with fill/stroke/dash/trim/loop/keyframe metadata.
 List<String> sceneOutlineLines(WorkspaceController ws, {int maxLayers = 40}) {
   final m = ws.inside;
   if (m == null || ws.layers.isEmpty) return const [];
@@ -42,11 +45,65 @@ List<String> sceneOutlineLines(WorkspaceController ws, {int maxLayers = 40}) {
   final sel = ws.many.isNotEmpty ? ws.many : {?ws.selected};
   final pt = m.point;
   final comp = WorkspaceController.comp;
+
+  // Build parent lookup and prioritize selected subtrees + ancestors first.
+  final parentOf = <int, int>{
+    for (final l in ws.layers) l.id: m.parentOf(l.id),
+  };
+  final priorityIds = <int>{};
+  if (sel.isNotEmpty) {
+    // Include selected layers and all their ancestors.
+    for (final id in sel) {
+      var cur = id;
+      var guard = 0;
+      while (cur > 0 && guard++ < 16) {
+        priorityIds.add(cur);
+        cur = parentOf[cur] ?? 0;
+      }
+    }
+    // Include every descendant of any selected layer/group.
+    var added = true;
+    while (added) {
+      added = false;
+      for (final l in ws.layers) {
+        final p = parentOf[l.id] ?? 0;
+        if (p > 0 && priorityIds.contains(p) && priorityIds.add(l.id)) {
+          added = true;
+        }
+      }
+    }
+  }
+
+  final indexed = [
+    for (var i = 0; i < ws.layers.length; i++) (i, ws.layers[i]),
+  ];
+  final selectedSlice = [
+    for (final item in indexed)
+      if (priorityIds.contains(item.$2.id)) item,
+  ];
+  final restBudget = (maxLayers - selectedSlice.length).clamp(0, maxLayers);
+  final restSlice = [
+    for (final item in indexed)
+      if (!priorityIds.contains(item.$2.id)) item,
+  ].take(restBudget).toList();
+  final shown = [...selectedSlice, ...restSlice]
+    ..sort((a, b) => a.$1.compareTo(b.$1));
+
+  const loopTracked = [
+    'x',
+    'y',
+    'rotate',
+    'scale_x',
+    'scale_y',
+    'opacity',
+    'trim',
+    'trim_begin',
+    'trim_offset',
+  ];
+
   final lines = <String>[];
-  final shown = ws.layers.take(maxLayers).toList();
-  for (var idx = 0; idx < shown.length; idx++) {
-    final l = shown[idx];
-    final parent = m.parentOf(l.id);
+  for (final (idx, l) in shown) {
+    final parent = parentOf[l.id] ?? 0;
     final rawKind = m.word(l.id, 'kind');
     final kind = rawKind.isNotEmpty ? rawKind : l.kind.name;
     final shape = (kind == 'shape' || kind == 'solid')
@@ -56,7 +113,7 @@ List<String> sceneOutlineLines(WorkspaceController ws, {int maxLayers = 40}) {
     final kindTag = shape.isNotEmpty ? '$kind:$shape' : kind;
     final stackTag = idx == 0
         ? '#1 front'
-        : (idx == shown.length - 1 ? '#${idx + 1} back' : '#${idx + 1}');
+        : (idx == ws.layers.length - 1 ? '#${idx + 1} back' : '#${idx + 1}');
     final x = _shortNum(m.value(l.id, 'x', at) ?? 0);
     final y = _shortNum(m.value(l.id, 'y', at) ?? 0);
     final z = m.value(l.id, 'z', at) ?? 0;
@@ -75,11 +132,34 @@ List<String> sceneOutlineLines(WorkspaceController ws, {int maxLayers = 40}) {
     final txt = kind == 'text'
         ? m.word(l.id, 'text').replaceAll('\n', ' ').trim()
         : '';
+
+    // Compact visual/geometry summary for shapes so agents don't dig in scene.json.
+    String styleInfo = '';
+    if (kind == 'shape' && shape != 'null') {
+      final fill = m.word(l.id, 'fill').trim();
+      final stroke = m.word(l.id, 'stroke').trim();
+      final sw = m.value(l.id, 'stroke_width', at) ?? 0;
+      final dash = m.value(l.id, 'dash', at) ?? 0;
+      final pathStr = shape == 'path' ? m.word(l.id, 'path').trim() : '';
+      final closedTag = pathStr.isNotEmpty
+          ? (pathStr.toUpperCase().contains('Z') ? 'closed' : 'open')
+          : '';
+      final sParts = <String>[
+        if (fill.isNotEmpty && fill != 'none')
+          'fill=${fill.length > 14 ? '${fill.substring(0, 14)}…' : fill}',
+        if (stroke.isNotEmpty && stroke != 'none')
+          'stroke=${stroke.length > 10 ? '${stroke.substring(0, 10)}…' : stroke}${sw > 0 ? '@${_shortNum(sw)}' : ''}',
+        if (dash > 0) 'dash=${_shortNum(dash)}',
+        if (closedTag.isNotEmpty) closedTag,
+      ];
+      if (sParts.isNotEmpty) styleInfo = sParts.join(' ');
+    }
+
     String keyInfo = '';
     if (l.keys.isNotEmpty) {
       final lo = l.keys.reduce((a, b) => a < b ? a : b) / fps;
       final hi = l.keys.reduce((a, b) => a > b ? a : b) / fps;
-      final props = [for (final lane in l.lanes) lane.name].take(4).join(',');
+      final props = [for (final lane in l.lanes) lane.name].take(5).join(',');
       final span = lo == hi
           ? '${lo.toStringAsFixed(2)}s'
           : '${lo.toStringAsFixed(2)}–${hi.toStringAsFixed(2)}s';
@@ -87,6 +167,12 @@ List<String> sceneOutlineLines(WorkspaceController ws, {int maxLayers = 40}) {
           ? 'keys=${l.keys.length}@$span($props)'
           : 'keys=${l.keys.length}@$span';
     }
+    final activeLoops = <String>[
+      for (final p in loopTracked)
+        if (m.word(l.id, '${p}_loop').trim() case final lp
+            when lp.isNotEmpty && lp != 'none')
+          '$p:$lp',
+    ];
     final bits = <String>[
       if (sel.contains(l.id)) '*',
       stackTag,
@@ -96,19 +182,20 @@ List<String> sceneOutlineLines(WorkspaceController ws, {int maxLayers = 40}) {
       if (parent > 0) 'parent=$parent',
       z == 0 ? 'pos=($x,$y)' : 'pos=($x,$y,${_shortNum(z)})',
       if (boxInfo.isNotEmpty) boxInfo,
+      if (styleInfo.isNotEmpty) styleInfo,
       if (txt.isNotEmpty)
         'text="${txt.length > 24 ? '${txt.substring(0, 24)}…' : txt}"',
       if (keyInfo.isNotEmpty) keyInfo,
+      if (activeLoops.isNotEmpty) 'loop=${activeLoops.join(',')}',
       if (script.isNotEmpty) 'script=${script.split('/').last}',
       if (fx.isNotEmpty)
         'fx=${fx.split(' ').map((p) => p.split('/').last).join(',')}',
     ];
     lines.add('- ${bits.join(' ')}');
   }
-  if (ws.layers.length > maxLayers) {
-    lines.add(
-      '- …and ${ws.layers.length - maxLayers} more layers in scene.json',
-    );
+  final hidden = ws.layers.length - shown.length;
+  if (hidden > 0) {
+    lines.add('- …and $hidden more layers in scene.json');
   }
   return lines;
 }

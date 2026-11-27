@@ -4,14 +4,29 @@
 // export/pack, and host TypeScript API references.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:acpd/acpd.dart' show HttpHeader, McpServer, McpServerHttp;
+import 'package:flutter/painting.dart'
+    show
+        FontWeight,
+        Offset,
+        Paint,
+        RRect,
+        Radius,
+        Rect,
+        TextDirection,
+        TextPainter,
+        TextSpan,
+        TextStyle;
 
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/skin/tokens.dart' show DarkGrey;
 import 'package:motolii/storage/agent_files.dart'
-    show readBase64Image, readOptionalTextFile;
+    show readAgentBytes, readBase64Image, readOptionalTextFile, writeAgentBytes;
 import 'package:motolii/storage/agent_mcp_transport.dart';
 import 'package:motolii/storage/shelf_disk.dart' show makeFolder;
 import 'package:motolii/storage/shelf_meta.dart' show clearShelfMetaCache;
@@ -288,6 +303,10 @@ class MotoliiMcpBridge {
             'items': {'type': 'number'},
             'description': 'Optional list of up to 4 timestamps in seconds to capture a motion strip in one call.',
           },
+          'filmstrip': {
+            'type': 'boolean',
+            'description': 'When true with 2–4 `times`, stitches frames into ONE labeled 2x2 contact-sheet PNG (saves tokens while showing motion progression clearly).',
+          },
         },
       },
     },
@@ -444,7 +463,11 @@ class MotoliiMcpBridge {
           'previewTimes': {
             'type': 'array',
             'items': {'type': 'number'},
-            'description': 'Optional list of up to 3 timestamps in seconds (e.g. [0.2, 0.6]) to inspect motion progression in one call.',
+            'description': 'Optional list of up to 4 timestamps in seconds (e.g. [0.0, 0.5, 1.2, 2.5]). When omitted on animated ops, Motolii automatically captures a labeled 4-frame 2x2 filmstrip PNG.',
+          },
+          'filmstrip': {
+            'type': 'boolean',
+            'description': 'When true with multiple `previewTimes`, stitches them into ONE labeled contact-sheet PNG.',
           },
         },
       },
@@ -714,12 +737,33 @@ class MotoliiMcpBridge {
           if (frames.isEmpty) {
             return _text('Failed to render stage frame.', isError: true);
           }
+          final wantStrip = args['filmstrip'] == true && frames.length >= 2;
+          ({String path, String data, String mimeType})? strip;
+          if (wantStrip) {
+            final dir = '${ownFolder()}/programs/fx/_mcp';
+            final stripPath =
+                '$dir/strip_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.png';
+            final composed = await composeFilmstripPng([
+              for (final f in frames) (at: f.at, path: f.path),
+            ], stripPath);
+            if (composed != null) {
+              final img = readBase64Image(composed);
+              if (img != null) {
+                strip = (
+                  path: composed,
+                  data: img.data,
+                  mimeType: img.mimeType,
+                );
+              }
+            }
+          }
           return {
             'content': [
               {
                 'type': 'text',
                 'text': jsonEncode({
                   'ok': true,
+                  if (strip != null) 'filmstripPath': strip.path,
                   'frames': [
                     for (final f in frames)
                       {
@@ -730,8 +774,15 @@ class MotoliiMcpBridge {
                   'frame': ws.frame,
                 }),
               },
-              for (final f in frames)
-                {'type': 'image', 'data': f.data, 'mimeType': f.mimeType},
+              if (strip != null)
+                {
+                  'type': 'image',
+                  'data': strip.data,
+                  'mimeType': strip.mimeType,
+                }
+              else
+                for (final f in frames)
+                  {'type': 'image', 'data': f.data, 'mimeType': f.mimeType},
             ],
           };
         });
@@ -758,21 +809,53 @@ class MotoliiMcpBridge {
           final wantPreview = ok && args['preview'] != false;
           var frames =
               <({double at, String path, String data, String mimeType})>[];
+          ({String path, String data, String mimeType})? filmstrip;
           if (wantPreview) {
             final times = <double?>[];
+            var autoStrip = false;
             if (args['previewTimes'] is List) {
-              for (final t in (args['previewTimes'] as List).take(3)) {
+              for (final t in (args['previewTimes'] as List).take(4)) {
                 if (t is num) times.add(t.toDouble());
               }
             }
-            if (times.isEmpty) {
-              times.add(
-                args['previewAt'] is num
-                    ? (args['previewAt'] as num).toDouble()
-                    : null,
-              );
+            if (times.isEmpty && args['previewAt'] is num) {
+              times.add((args['previewAt'] as num).toDouble());
             }
-            frames = await _captureFrames(ws, times, 'apply');
+            if (times.isEmpty) {
+              final autoTimes = inferAutoFilmstripTimes(parsed);
+              if (autoTimes != null && autoTimes.length >= 2) {
+                times.addAll(autoTimes);
+                autoStrip = true;
+              } else {
+                times.add(null);
+              }
+            }
+            frames = await _captureFrames(
+              ws,
+              times,
+              'apply',
+              restorePlayhead: autoStrip,
+            );
+            final stitch =
+                (autoStrip || args['filmstrip'] == true) && frames.length >= 2;
+            if (stitch) {
+              final dir = '${ownFolder()}/programs/fx/_mcp';
+              final stripPath =
+                  '$dir/apply_strip_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.png';
+              final composed = await composeFilmstripPng([
+                for (final f in frames) (at: f.at, path: f.path),
+              ], stripPath);
+              if (composed != null) {
+                final img = readBase64Image(composed);
+                if (img != null) {
+                  filmstrip = (
+                    path: composed,
+                    data: img.data,
+                    mimeType: img.mimeType,
+                  );
+                }
+              }
+            }
           } else if (ok) {
             await Future<void>.delayed(const Duration(milliseconds: 40));
           }
@@ -825,6 +908,7 @@ class MotoliiMcpBridge {
             if (createdWithRects.isNotEmpty) 'created': createdWithRects,
             if (res.normalized.isNotEmpty) 'normalized': res.normalized,
             if (allWarnings.isNotEmpty) 'warnings': allWarnings,
+            if (filmstrip != null) 'filmstripPath': filmstrip.path,
             if (frames.isNotEmpty)
               'previewTimes': [
                 for (final f in frames) double.parse(f.at.toStringAsFixed(3)),
@@ -839,8 +923,15 @@ class MotoliiMcpBridge {
             if (!ok) 'isError': true,
             'content': [
               {'type': 'text', 'text': payload},
-              for (final f in frames)
-                {'type': 'image', 'data': f.data, 'mimeType': f.mimeType},
+              if (filmstrip != null)
+                {
+                  'type': 'image',
+                  'data': filmstrip.data,
+                  'mimeType': filmstrip.mimeType,
+                }
+              else
+                for (final f in frames)
+                  {'type': 'image', 'data': f.data, 'mimeType': f.mimeType},
             ],
           };
         });
@@ -1035,6 +1126,198 @@ class MotoliiMcpBridge {
 
       default:
         return _text('Unknown tool: $name', isError: true);
+    }
+  }
+}
+
+/// Inspects an `apply_ops` batch and returns 4 diagnostic timestamps whenever
+/// the batch creates or modifies animation (keys, `*_loop`, or animated SVG),
+/// or `null` for purely static edits.
+List<double>? inferAutoFilmstripTimes(
+  List<PanelOp> ops, {
+  double fallbackSpan = 2.0,
+}) {
+  var hasMotion = false;
+  var hasLoop = false;
+  var minAt = double.infinity;
+  var maxAt = double.negativeInfinity;
+
+  void scan(PanelOp o) {
+    if (o.op == 'key') {
+      hasMotion = true;
+      final t = o.at ?? 0.0;
+      if (t < minAt) minAt = t;
+      if (t > maxAt) maxAt = t;
+    }
+    for (final k in o.keys) {
+      hasMotion = true;
+      if (k.at < minAt) minAt = k.at;
+      if (k.at > maxAt) maxAt = k.at;
+    }
+    for (final e in o.sayMap.entries) {
+      if (e.key.endsWith('_loop') &&
+          e.value.trim().isNotEmpty &&
+          e.value.trim().toLowerCase() != 'none') {
+        hasMotion = true;
+        hasLoop = true;
+      }
+    }
+    if (o.op == 'say' &&
+        o.name.endsWith('_loop') &&
+        o.word.trim().isNotEmpty &&
+        o.word.trim().toLowerCase() != 'none') {
+      hasMotion = true;
+      hasLoop = true;
+    }
+    if (o.op == 'import_svg' && o.svg.isNotEmpty) {
+      final low = o.svg.toLowerCase();
+      if (low.contains('@keyframes') ||
+          low.contains('<animate') ||
+          low.contains('data-trim') ||
+          low.contains('data-fade') ||
+          low.contains('data-slide-')) {
+        hasMotion = true;
+        if (low.contains('infinite') || low.contains('indefinite')) {
+          hasLoop = true;
+        }
+      }
+    }
+    for (final c in o.children) {
+      scan(c);
+    }
+  }
+
+  for (final o in ops) {
+    scan(o);
+  }
+  if (!hasMotion) return null;
+
+  final t0 = minAt.isFinite ? math.max(0.0, minAt) : 0.0;
+  final rawSpan = (minAt.isFinite && maxAt.isFinite && maxAt > minAt + 0.05)
+      ? (maxAt - minAt)
+      : fallbackSpan;
+  final span = rawSpan.clamp(0.2, 12.0);
+  double r3(double v) => (v * 1000).round() / 1000.0;
+
+  // Use non-aliasing sample fractions so 2-, 3-, and 4-fold symmetric loops
+  // (e.g. 120deg/180deg icons) never land on identical visual phases.
+  final raw = <double>[
+    r3(t0),
+    r3(t0 + span * 0.18),
+    r3(t0 + span * 0.52),
+    r3(hasLoop ? t0 + span * 1.27 : t0 + span),
+  ];
+  final unique = <double>[];
+  for (final t in raw) {
+    if (unique.isEmpty || (t - unique.last).abs() > 0.01) unique.add(t);
+  }
+  return unique.length >= 2 ? unique : null;
+}
+
+/// Stitches 2–4 captured stage PNGs into ONE labeled 1x2 or 2x2 contact-sheet
+/// PNG (with crisp timestamp badges) so agents can inspect motion progression
+/// in a single image token.
+Future<String?> composeFilmstripPng(
+  List<({double at, String path})> frames,
+  String outputPath, {
+  int tileWidth = 640,
+  int tileHeight = 360,
+}) async {
+  if (frames.length < 2) return null;
+  final count = math.min(frames.length, 4);
+  final decoded = <({double at, ui.Image image})>[];
+  try {
+    for (var i = 0; i < count; i++) {
+      final bytes = await readAgentBytes(frames[i].path);
+      if (bytes == null) continue;
+      final codec = await ui.instantiateImageCodec(
+        bytes,
+        targetWidth: tileWidth,
+      );
+      final frame = await codec.getNextFrame();
+      codec.dispose();
+      decoded.add((at: frames[i].at, image: frame.image));
+    }
+    if (decoded.length < 2) return null;
+
+    final cols = 2;
+    final rows = decoded.length <= 2 ? 1 : 2;
+    const gutter = 4;
+    final totalW = cols * tileWidth + (cols - 1) * gutter;
+    final totalH = rows * tileHeight + (rows - 1) * gutter;
+
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(
+      recorder,
+      Rect.fromLTWH(0, 0, totalW.toDouble(), totalH.toDouble()),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, totalW.toDouble(), totalH.toDouble()),
+      Paint()..color = DarkGrey.g10,
+    );
+
+    final imgPaint = Paint()..filterQuality = ui.FilterQuality.medium;
+    final badgeBg = Paint()..color = DarkGrey.g07.withValues(alpha: 0.82);
+    final badgeBorder = Paint()
+      ..color = DarkGrey.g100.withValues(alpha: 0.40)
+      ..style = ui.PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+
+    for (var i = 0; i < decoded.length; i++) {
+      final col = i % cols;
+      final row = i ~/ cols;
+      final ox = col * (tileWidth + gutter).toDouble();
+      final oy = row * (tileHeight + gutter).toDouble();
+      final dst = Rect.fromLTWH(
+        ox,
+        oy,
+        tileWidth.toDouble(),
+        tileHeight.toDouble(),
+      );
+      final img = decoded[i].image;
+      final src = Rect.fromLTWH(
+        0,
+        0,
+        img.width.toDouble(),
+        img.height.toDouble(),
+      );
+      canvas.drawImageRect(img, src, dst, imgPaint);
+
+      final label = 't=${decoded[i].at.toStringAsFixed(2)}s';
+      final tp = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: const TextStyle(
+            color: DarkGrey.g95,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final pill = RRect.fromRectAndRadius(
+        Rect.fromLTWH(ox + 10, oy + 10, tp.width + 16, tp.height + 8),
+        const Radius.circular(6),
+      );
+      canvas.drawRRect(pill, badgeBg);
+      canvas.drawRRect(pill, badgeBorder);
+      tp.paint(canvas, Offset(ox + 18, oy + 14));
+    }
+
+    final picture = recorder.endRecording();
+    final outImg = await picture.toImage(totalW, totalH);
+    picture.dispose();
+    final byteData = await outImg.toByteData(format: ui.ImageByteFormat.png);
+    outImg.dispose();
+    if (byteData == null) return null;
+
+    await writeAgentBytes(outputPath, byteData.buffer.asUint8List());
+    return outputPath;
+  } catch (_) {
+    return null;
+  } finally {
+    for (final d in decoded) {
+      d.image.dispose();
     }
   }
 }

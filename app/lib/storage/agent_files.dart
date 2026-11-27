@@ -3,8 +3,28 @@
 // this instead of dart:io.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:motolii/storage/host_platform.dart' show hostIsWindows;
+
+/// Reads raw bytes from [path] if it exists on disk, or null otherwise.
+Future<Uint8List?> readAgentBytes(String path) async {
+  if (path.isEmpty) return null;
+  final f = File(path);
+  if (!f.existsSync()) return null;
+  try {
+    return await f.readAsBytes();
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Writes [bytes] to [path], creating parent directories when needed.
+Future<void> writeAgentBytes(String path, Uint8List bytes) async {
+  final f = File(path);
+  f.parent.createSync(recursive: true);
+  await f.writeAsBytes(bytes, flush: true);
+}
 
 /// True when [path] points to an existing regular file on disk.
 bool fileExistsOnDisk(String path) {
