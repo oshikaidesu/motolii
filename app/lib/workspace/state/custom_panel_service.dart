@@ -122,17 +122,23 @@ String customPanelCtxJson(
     for (final l in ws.layers)
       () {
         final b = m?.bounds(l.id);
-        final hasBox = b != null && b.length >= 4 && pt > 0;
+        final shapeWord = m?.word(l.id, 'shape') ?? '';
+        final hasBox =
+            b != null && b.length >= 4 && pt > 0 && shapeWord != 'null';
         final wStage = hasBox ? b[2] / pt : 0.0;
         final hStage = hasBox ? b[3] / pt : 0.0;
         final cxStage = hasBox ? (b[0] - compW / 2) / pt : 0.0;
         final cyStage = hasBox ? (compH / 2 - b[1]) / pt : 0.0;
+        final pxX = hasBox ? (b[0] - b[2] / 2).round() : 0;
+        final pxY = hasBox ? (b[1] - b[3] / 2).round() : 0;
+        final pxW = hasBox ? b[2].round() : 0;
+        final pxH = hasBox ? b[3].round() : 0;
         final engineKind = m?.word(l.id, 'kind') ?? '';
         return {
           'id': l.id,
           'name': l.name,
           'kind': engineKind.isNotEmpty ? engineKind : l.kind.name,
-          'shape': m?.word(l.id, 'shape') ?? '',
+          'shape': shapeWord,
           'selected': selSet.contains(l.id),
           'parent': m?.parentOf(l.id) ?? 0,
           'order': m?.value(l.id, 'order', 0) ?? 0.0,
@@ -170,6 +176,15 @@ String customPanelCtxJson(
               'right': round3(cxStage + wStage / 2),
               'bottom': round3(cyStage - hStage / 2),
               'top': round3(cyStage + hStage / 2),
+            },
+          if (hasBox)
+            'pxRect': {
+              'x': pxX,
+              'y': pxY,
+              'w': pxW,
+              'h': pxH,
+              'right': pxX + pxW,
+              'bottom': pxY + pxH,
             },
         };
       }(),
@@ -651,10 +666,10 @@ int? _bottomFullFrameBackground(WorkspaceController ws) {
 }
 
 /// Returns the live stage-unit bounding box `{left, right, bottom, top}` for [layerId],
-/// or null if the layer has no measurable bounds yet.
+/// or null if the layer has no measurable bounds yet (or is a null group).
 Map<String, double>? layerStageRect(WorkspaceController ws, int layerId) {
   final m = ws.inside;
-  if (m == null) return null;
+  if (m == null || m.word(layerId, 'shape') == 'null') return null;
   final pt = m.point;
   final b = m.bounds(layerId);
   if (b == null || b.length < 4 || pt <= 0) return null;
@@ -671,6 +686,20 @@ Map<String, double>? layerStageRect(WorkspaceController ws, int layerId) {
     'bottom': round3(cyStage - hStage / 2),
     'top': round3(cyStage + hStage / 2),
   };
+}
+
+/// Returns the live composition-pixel bounding box `{x, y, w, h, right, bottom}`
+/// matching SVG `viewBox="0 0 compW compH"` (+y down), or null for groups/unmeasured layers.
+Map<String, int>? layerPxRect(WorkspaceController ws, int layerId) {
+  final m = ws.inside;
+  if (m == null || m.word(layerId, 'shape') == 'null') return null;
+  final b = m.bounds(layerId);
+  if (b == null || b.length < 4 || b[2] <= 0 || b[3] <= 0) return null;
+  final x = (b[0] - b[2] / 2).round();
+  final y = (b[1] - b[3] / 2).round();
+  final w = b[2].round();
+  final h = b[3].round();
+  return {'x': x, 'y': y, 'w': w, 'h': h, 'right': x + w, 'bottom': y + h};
 }
 
 /// Result of [applyPanelOpsAsync]: atomic undo outcome, newly created layer IDs,

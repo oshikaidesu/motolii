@@ -30,10 +30,14 @@ import 'package:motolii/skin/tokens.dart' show DarkGrey;
 import 'package:motolii/storage/agent_files.dart'
     show readAgentBytes, readBase64Image, readOptionalTextFile, writeAgentBytes;
 import 'package:motolii/storage/agent_mcp_transport.dart';
+import 'package:motolii/storage/reference_intake.dart'
+    show fetchReferenceImageFromUrl;
 import 'package:motolii/storage/shelf_disk.dart' show makeFolder;
 import 'package:motolii/storage/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show PanelOp, parsePanelList;
+import 'package:motolii/workspace/agent/reference_analysis.dart'
+    show analyzeReferenceImage;
 import 'package:motolii/workspace/inspector_feed/cards.dart' show valueCards;
 import 'package:motolii/workspace/shelf/effect_code.dart' show EffectCode;
 import 'package:motolii/workspace/state/agent_context.dart' show cardValueLines;
@@ -43,6 +47,7 @@ import 'package:motolii/workspace/state/custom_panel_service.dart'
         clearCustomCardUiCache,
         customPanelCtxJson,
         customPanelListRaw,
+        layerPxRect,
         layerStageRect,
         openVismPanelInDock;
 import 'package:motolii/workspace/state/document/expression_engine.dart'
@@ -439,6 +444,19 @@ class MotoliiMcpBridge {
             'type': 'string',
             'enum': ['ops', 'props', 'host', 'ui', 'ae', 'paths'],
           },
+        },
+      },
+    },
+    {
+      'name': 'analyze_reference',
+      'title': 'Analyze Reference Image or Pinterest URL',
+      'annotations': _readOnlyAnnotations,
+      'description': 'Extract exact HEX palette shares, ground/ink contrast, margins, and focal zone from a local image `path` or image/Pinterest `url`.',
+      'inputSchema': {
+        'type': 'object',
+        'properties': {
+          'path': {'type': 'string'},
+          'url': {'type': 'string'},
         },
       },
     },
@@ -966,15 +984,30 @@ class MotoliiMcpBridge {
                   if (orbitDrifts.isNotEmpty) 'orbitDrift': orbitDrifts,
                 }
               : null;
+          final createdIds = <int>{
+            for (final c in res.created)
+              if (c['id'] case final int id) id,
+          };
+          final existingHeroBoxes =
+              <({int id, String name, Map<String, int> px})>[
+                for (final l in ws.layers)
+                  if (!createdIds.contains(l.id) &&
+                      (m.word(l.id, 'kind') == 'text' ||
+                          (m.word(l.id, 'kind') == 'shape' &&
+                              m.word(l.id, 'shape') != 'null')))
+                    if (layerPxRect(ws, l.id) case final px?)
+                      if (px['w']! < WorkspaceController.comp.width * 0.85 ||
+                          px['h']! < WorkspaceController.comp.height * 0.85)
+                        (id: l.id, name: l.name, px: px),
+              ];
           final createdWithRects = <Map<String, Object?>>[];
           for (final c in res.created) {
             Map<String, double>? rect;
-            if (c['id'] case final int id) {
+            Map<String, int>? pxRect;
+            if (c['id'] case final int id when c['kind'] != 'group') {
               rect = layerStageRect(ws, id);
-              if (rect != null &&
-                  halfW > 0 &&
-                  halfH > 0 &&
-                  c['kind'] != 'group') {
+              pxRect = layerPxRect(ws, id);
+              if (rect != null && halfW > 0 && halfH > 0) {
                 final l = rect['left']!;
                 final r = rect['right']!;
                 final b = rect['bottom']!;
@@ -991,8 +1024,35 @@ class MotoliiMcpBridge {
                   );
                 }
               }
+              // Flag opaque newly added layers that cover >=35% of an existing text/hero layer.
+              if (pxRect != null &&
+                  m.word(id, 'fill').trim() != 'none' &&
+                  (pxRect['w']! < WorkspaceController.comp.width * 0.85 ||
+                      pxRect['h']! < WorkspaceController.comp.height * 0.85)) {
+                final newIdx = ws.layers.indexWhere((l) => l.id == id);
+                for (final hero in existingHeroBoxes) {
+                  final heroIdx = ws.layers.indexWhere((l) => l.id == hero.id);
+                  if (newIdx < 0 || heroIdx < 0 || newIdx > heroIdx) continue;
+                  final ix0 = math.max(pxRect['x']!, hero.px['x']!);
+                  final iy0 = math.max(pxRect['y']!, hero.px['y']!);
+                  final ix1 = math.min(pxRect['right']!, hero.px['right']!);
+                  final iy1 = math.min(pxRect['bottom']!, hero.px['bottom']!);
+                  if (ix1 > ix0 && iy1 > iy0) {
+                    final inter = (ix1 - ix0) * (iy1 - iy0);
+                    final heroArea = math.max(1, hero.px['w']! * hero.px['h']!);
+                    final pct = (inter / heroArea * 100).round();
+                    if (pct >= 35) {
+                      allWarnings.add(
+                        'Overlap: new layer $id ("${c['name']}") covers $pct% of existing layer ${hero.id} ("${hero.name}") in px '
+                        '([${pxRect['x']},${pxRect['y']} ${pxRect['w']}x${pxRect['h']}] vs [${hero.px['x']},${hero.px['y']} ${hero.px['w']}x${hero.px['h']}]) — '
+                        'move it into clear margin or place it behind layer ${hero.id}.',
+                      );
+                    }
+                  }
+                }
+              }
             }
-            createdWithRects.add({...c, 'rect': ?rect});
+            createdWithRects.add({...c, 'rect': ?rect, 'pxRect': ?pxRect});
           }
           final payload = jsonEncode({
             'ok': ok,
@@ -1222,6 +1282,60 @@ class MotoliiMcpBridge {
             'userOwnFolder': ownFolder(),
           }),
         );
+
+      case 'analyze_reference':
+        var refPath = '${args['path'] ?? ''}'.trim();
+        final refUrl = '${args['url'] ?? ''}'.trim();
+        String? resolvedUrl;
+        if (refPath.isEmpty && refUrl.isNotEmpty) {
+          final fetched = await fetchReferenceImageFromUrl(
+            refUrl,
+            '${ownFolder()}/references',
+          );
+          if (fetched.path == null) {
+            return _text(
+              fetched.error ?? 'Failed to fetch reference image from $refUrl.',
+              isError: true,
+            );
+          }
+          refPath = fetched.path!;
+          resolvedUrl = fetched.resolvedUrl ?? refUrl;
+        }
+        if (refPath.isEmpty) {
+          return _text('Provide either "path" or "url".', isError: true);
+        }
+        final analysis = await analyzeReferenceImage(
+          refPath,
+          sourceUrl: resolvedUrl ?? (refUrl.isNotEmpty ? refUrl : null),
+        );
+        if (analysis == null) {
+          return _text(
+            'Could not decode reference image at "$refPath".',
+            isError: true,
+          );
+        }
+        final preview = includeImages
+            ? (await downscalePngForVision(refPath, maxWidth: 800) ??
+                  readBase64Image(refPath))
+            : null;
+        return {
+          'content': [
+            {
+              'type': 'text',
+              'text': const JsonEncoder.withIndent('  ').convert({
+                'ok': true,
+                ...analysis.toJson(),
+                'summary': analysis.toPromptSummary(),
+              }),
+            },
+            if (preview != null)
+              {
+                'type': 'image',
+                'data': preview.data,
+                'mimeType': preview.mimeType,
+              },
+          ],
+        };
 
       default:
         return _text('Unknown tool: $name', isError: true);

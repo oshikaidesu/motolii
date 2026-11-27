@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:acpd/acpd.dart'
     show
@@ -19,6 +20,8 @@ import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/custom_card_body.dart' show CardParamNames;
 import 'package:motolii/storage/agent_files.dart';
 import 'package:motolii/storage/agent_mcp_transport.dart';
+import 'package:motolii/storage/reference_intake.dart'
+    show extractImageUrlFromHtml, extractReferenceUrls, isReferenceImageUrl;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show parsePanelOpsJson;
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
@@ -28,8 +31,12 @@ import 'package:motolii/workspace/agent/agent_registry.dart' show agentRegistry;
 import 'package:motolii/workspace/agent/agent_settings.dart';
 import 'package:motolii/workspace/agent/layer_code.dart'
     show MotoliiGuideMode, buildMotoliiGuide, composerHintFor, isCodeWorkspace;
+import 'package:motolii/workspace/agent/reference_analysis.dart'
+    show analyzeReferenceRgba;
 import 'package:motolii/workspace/state/custom_panel_service.dart'
     show normalizePanelColorWord;
+import 'package:motolii/workspace/state/svg_to_motolii_ops.dart'
+    show compileSvgToPanelOps;
 import 'package:motolii/workspace/state/motolii_mcp_bridge.dart'
     show
         MotoliiMcpBridge,
@@ -804,8 +811,10 @@ struct Params {
       mode: MotoliiGuideMode.emptyCreate,
     );
     expect(edit.length, lessThan(full.length * 0.6));
-    expect(edit, contains('FAST 1-SHOT LOOP'));
+    expect(edit, contains('px=[x,y WxH]'));
     expect(edit, contains('orbitDrift'));
+    expect(edit, contains('group_mask: "mask"'));
+    expect(edit, contains('analyze_reference'));
     expect(edit, isNot(contains('Vism on demand')));
     expect(create, contains('import_svg'));
     expect(create.length, lessThan(full.length * 0.6));
@@ -853,10 +862,11 @@ struct Params {
     expect(res.ops[2].keys.first.at, closeTo(0.24, 0.001));
     expect(res.ops[2].keys.last.at, closeTo(1.04, 0.001));
 
-    // Verify MCP tool schema stays lean (no duplicated _propsSchema in _childSchema).
+    // Verify MCP tool schema stays lean and exposes analyze_reference.
     final schemaJson = jsonEncode(MotoliiMcpBridge.toolSchemas());
-    expect(schemaJson.length, lessThan(7200));
+    expect(schemaJson.length, lessThan(7600));
     expect(schemaJson, contains('"stagger"'));
+    expect(schemaJson, contains('"analyze_reference"'));
   });
 
   testWidgets(
@@ -965,7 +975,7 @@ struct Params {
     },
   );
 
-  test('validateAndNormalizeOps catches unit-confusion traps and guides document text trim & px strokes', () {
+  test('validateAndNormalizeOps enforces hard errors for invisible strokes/hollow shapes and maps width/height', () {
     final parsed = parsePanelOpsJson(
       jsonEncode({
         'ops': [
@@ -1011,22 +1021,41 @@ struct Params {
               'trim': 0.0,
             },
           },
+          {
+            'op': 'add',
+            'kind': 'shape',
+            'file': 'rect',
+            'props': {
+              'name': 'CleanFrame',
+              'fill': 'none',
+              'stroke': '1b1f3b',
+              'stroke_width': 1.5,
+              'width': 5.0,
+              'height': 2.5,
+            },
+          },
         ],
       }),
     );
     expect(parsed.error, isNull);
     final checked = validateAndNormalizeOps(parsed.ops);
-    expect(checked.errors, isEmpty);
-    final joined = checked.warnings.join('\n');
-    expect(joined, contains('stroke_width is in PIXELS'));
-    expect(joined, contains('dash is in PIXELS'));
-    expect(joined, contains('dash_gap is in PIXELS'));
-    expect(joined, contains('stretches stroke_width unevenly'));
-    expect(joined, contains('hollow shape (fill:"none") needs both stroke'));
-    expect(joined, contains('letter_spacing is in thousandths of an em'));
+    final errText = checked.errors.join('\n');
+    expect(errText, contains('stroke_width is in PIXELS'));
+    expect(errText, contains('hollow shape (fill:"none") needs both stroke'));
+
+    final warnText = checked.warnings.join('\n');
+    expect(warnText, contains('dash is in PIXELS'));
+    expect(warnText, contains('dash_gap is in PIXELS'));
+    expect(warnText, contains('stretches stroke_width unevenly'));
+    expect(warnText, contains('letter_spacing is in thousandths of an em'));
+
+    // width=5.0, height=2.5 auto-compiles to size=2.5, wide=2.0 with zero errors.
+    final cleanOp = checked.ops.last;
+    expect(cleanOp.setMap['size'], closeTo(2.5, 0.001));
+    expect(cleanOp.setMap['wide'], closeTo(2.0, 0.001));
 
     // Verify editExisting guide and props reference explicitly cover px strokes,
-    // text path trim, split+stagger, import_svg, and anti-slop motion guidance.
+    // text path trim, split+stagger, import_svg, group_mask, and analyze_reference.
     final editGuide = buildMotoliiGuide(
       hasMcp: true,
       fresh: '/tmp/fx',
@@ -1044,11 +1073,131 @@ struct Params {
     expect(editGuide, contains('letter_spacing'));
     expect(editGuide, contains('import_svg'));
     expect(editGuide, contains('text` layers are real vector paths'));
-    expect(editGuide, contains('NO AI-SLOP FADES'));
+    expect(editGuide, contains('group_mask: "mask"'));
 
     final propsDoc = motoliiPropsReferenceByKind();
     expect(propsDoc, contains('stroke_width (**PIXELS**'));
     expect(propsDoc, contains('works directly on text'));
     expect(propsDoc, contains('stagger'));
+  });
+
+  test('reference image analyzer and Pinterest URL intake work deterministically', () async {
+    // 1. URL detection & HTML og:image / i.pinimg.com extraction
+    expect(
+      isReferenceImageUrl('https://www.pinterest.com/pin/123456789/'),
+      isTrue,
+    );
+    expect(isReferenceImageUrl('https://pin.it/abc123'), isTrue);
+    expect(
+      isReferenceImageUrl('https://i.pinimg.com/736x/aa/bb/cc.jpg'),
+      isTrue,
+    );
+    expect(isReferenceImageUrl('https://example.com/poster.png?v=1'), isTrue);
+    expect(isReferenceImageUrl('https://example.com/article'), isFalse);
+
+    final urls = extractReferenceUrls(
+      'Make it like https://www.pinterest.com/pin/987654321/ and https://example.com/a.webp.',
+    );
+    expect(urls, [
+      'https://www.pinterest.com/pin/987654321/',
+      'https://example.com/a.webp',
+    ]);
+
+    const pinHtml = '''
+      <html><head>
+        <meta property="og:image" content="https://i.pinimg.com/736x/11/22/33.jpg"/>
+      </head><body>
+        <img src="https://i.pinimg.com/originals/11/22/33.png"/>
+      </body></html>
+    ''';
+    expect(
+      extractImageUrlFromHtml(pinHtml),
+      'https://i.pinimg.com/originals/11/22/33.png',
+    );
+    const ogOnlyHtml =
+        '<meta content="https://cdn.example.com/hero.jpg" property="og:image">';
+    expect(
+      extractImageUrlFromHtml(ogOnlyHtml),
+      'https://cdn.example.com/hero.jpg',
+    );
+
+    // 2. Deterministic RGBA palette, ground/ink contrast, margin & focal zone extraction
+    const w = 64, h = 64;
+    final rgba = Uint8List(w * h * 4);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final o = (y * w + x) * 4;
+        // Warm paper ground #f2ede4 across the whole canvas
+        var r = 0xF2, g = 0xED, b = 0xE4;
+        // Deep navy block in top-left quadrant (10..30, 10..26) -> ~10% margin + top-left focus
+        if (x >= 10 && x < 30 && y >= 10 && y < 26) {
+          r = 0x1B;
+          g = 0x1F;
+          b = 0x3B;
+        } else if (x >= 10 && x < 24 && y >= 30 && y < 40) {
+          // Mustard accent #efcb4e
+          r = 0xEF;
+          g = 0xCB;
+          b = 0x4E;
+        }
+        rgba[o] = r;
+        rgba[o + 1] = g;
+        rgba[o + 2] = b;
+        rgba[o + 3] = 255;
+      }
+    }
+    final res = await analyzeReferenceRgba(
+      rgba,
+      sampleWidth: w,
+      sampleHeight: h,
+      naturalWidth: 1920,
+      naturalHeight: 1080,
+      path: '/tmp/poster.png',
+    );
+    expect(res, isNotNull);
+    expect(res!.theme, 'light');
+    expect(res.contrastRatio, greaterThan(8.0));
+    expect(res.focusZone, 'top-left');
+    expect(res.marginsPct.top, greaterThan(10.0));
+    expect(res.marginsPct.left, greaterThan(10.0));
+    expect(res.toPromptSummary(), contains('Exact palette'));
+
+    // 3. pruneBundledAgentSkills cleans bundled prose skills without touching user skills
+    final tmp = Directory.systemTemp.createTempSync('motolii_prune_skills_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final shelves = Directory('${tmp.path}/shelves');
+    final own = Directory('${tmp.path}/own');
+    File('${shelves.path}/skills/motolii-demo/SKILL.md')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('# Demo');
+    syncAgentSkills(shelves.path, own.path);
+    File('${own.path}/.agents/skills/my-custom/SKILL.md')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('# Custom');
+    expect(
+      File('${own.path}/.agents/skills/motolii-demo/SKILL.md').existsSync(),
+      isTrue,
+    );
+    pruneBundledAgentSkills(own.path);
+    expect(
+      Directory('${own.path}/.agents/skills/motolii-demo').existsSync(),
+      isFalse,
+    );
+    expect(
+      File('${own.path}/.agents/skills/my-custom/SKILL.md').existsSync(),
+      isTrue,
+    );
+
+    // 4. Malformed data-trim produces a clear warning instead of silent 0% motion
+    final svgRes = compileSvgToPanelOps(
+      '<svg viewBox="0 0 1920 1080"><rect x="40" y="40" width="200" height="100" fill="none" stroke="#111111" stroke-width="2" data-trim="0.0:1->0.9:0"/></svg>',
+      stageWidth: 5.716,
+      stageHeight: 3.215,
+    );
+    expect(svgRes.errors, isEmpty);
+    expect(
+      svgRes.warnings.join('\n'),
+      contains('data-trim="0.0:1->0.9:0" ignored'),
+    );
   });
 }

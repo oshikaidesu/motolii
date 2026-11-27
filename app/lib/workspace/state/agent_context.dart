@@ -123,13 +123,17 @@ List<String> sceneOutlineLines(WorkspaceController ws, {int maxLayers = 40}) {
     final z = m.value(l.id, 'z', at) ?? 0;
     final b = m.bounds(l.id);
     String boxInfo = '';
-    if (b != null && b.length >= 4 && pt > 0) {
+    if (b != null && b.length >= 4 && pt > 0 && shape != 'null') {
       final cx = (b[0] - comp.width / 2) / pt;
       final cy = (comp.height / 2 - b[1]) / pt;
       final hw = b[2] / (2 * pt);
       final hh = b[3] / (2 * pt);
+      final px = (b[0] - b[2] / 2).round();
+      final py = (b[1] - b[3] / 2).round();
+      final pw = b[2].round();
+      final ph = b[3].round();
       boxInfo =
-          'box=[${_shortNum(cx - hw)}..${_shortNum(cx + hw)}, ${_shortNum(cy - hh)}..${_shortNum(cy + hh)}]';
+          'px=[$px,$py ${pw}x$ph] box=[${_shortNum(cx - hw)}..${_shortNum(cx + hw)}, ${_shortNum(cy - hh)}..${_shortNum(cy + hh)}]';
     }
     final fx = m.word(l.id, 'fx').trim();
     final script = m.word(l.id, 'script').trim();

@@ -21,8 +21,9 @@ void canvas_measure_bent(Stage& s, Canvas2D* d) {
   if (!d->shape || d->canvasWide <= 0.f || d->canvasHigh <= 0.f) return;
   float x = 0.f, y = 0.f, w = 0.f, h = 0.f;
   // An empty or reset shape (the 64x guard below) has no bounds to measure.
-  if (d->shape->bounds(&x, &y, &w, &h) != tvg::Result::Success || w <= 0.f ||
-      h <= 0.f)
+  if (d->shape->bounds(&x, &y, &w, &h) != tvg::Result::Success ||
+      !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(w) ||
+      !std::isfinite(h) || w <= 0.f || h <= 0.f)
     return;
   // The bend's bounds, 0..1 over the texture's width and height. The box
   // reaches past 0..1 when the bend overflows the texture, which is how a clip
@@ -101,6 +102,7 @@ void bend_at(Stage& s, Canvas2D* d, float round, float bloat, float zigzag,
     float gx = 0.f, gy = 0.f, gw = 0.f, gh = 0.f;
     bool clipped64x = false;
     if (d->shape->bounds(&gx, &gy, &gw, &gh) == tvg::Result::Success &&
+        std::isfinite(gw) && std::isfinite(gh) &&
         !(std::max(gw, gh) < 64.f * std::max(1.f, d->canvasHigh))) {
       canvas_measure_bent(s, d);
       d->shape->reset();

@@ -160,7 +160,11 @@ Canvas2D* place_canvas(
                   ? std::ceil(1.25f * need + 0.03f * std::max((float)w, (float)h))
                   : 0.f;
           room > 0.f) {
-        p->translate(room, room);
+        // Wrap in a scene so any existing transform on `p` (e.g. text dx/dy) is preserved.
+        tvg::Scene* shifted = tvg::Scene::gen();
+        shifted->add(p);
+        shifted->translate(room, room);
+        p = shifted;
         d->room = room;
         // Enlarge the sheet by the same ratio as the texture, so the content
         // keeps its size.

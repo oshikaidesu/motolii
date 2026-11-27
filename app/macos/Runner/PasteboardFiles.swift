@@ -50,8 +50,14 @@ enum PasteboardFiles {
     // (install the dragging destination next tick, when the window is up)
     DispatchQueue.main.async {
       if let v = controller.view as? NSView {
-        let t = DropTarget(view: v) { paths in
-          dropChannel?.invokeMethod("paths", arguments: ["paths": paths])
+        let t = DropTarget(view: v) { paths, urls, loc in
+          var args: [String: Any] = ["paths": paths]
+          if !urls.isEmpty { args["urls"] = urls }
+          if let loc = loc {
+            args["x"] = Double(loc.x)
+            args["y"] = Double(loc.y)
+          }
+          dropChannel?.invokeMethod("paths", arguments: args)
         }
         dropTarget = t
       }
@@ -59,7 +65,8 @@ enum PasteboardFiles {
   }
 
   // Returns file paths on the pasteboard, writing any image/pdf bytes to a
-  // temp file first. Empty if the clipboard holds neither.
+  // temp file first (converting TIFF to PNG so Vision & standard image decoders
+  // read it cleanly). Empty if the clipboard holds neither.
   private static func readClipboardPaths() -> [String] {
     let pb = NSPasteboard.general
     var paths: [String] = []
@@ -67,11 +74,15 @@ enum PasteboardFiles {
       for u in urls where u.isFileURL { paths.append(u.path) }
     }
     if paths.isEmpty {
-      // (image: TIFF/PNG; pdf as its own type)
       if let png = pb.data(forType: .png) {
         if let p = writeTemp(png, ext: "png") { paths.append(p) }
       } else if let tiff = pb.data(forType: .tiff) {
-        if let p = writeTemp(tiff, ext: "tiff") { paths.append(p) }
+        if let rep = NSBitmapImageRep(data: tiff),
+           let png = rep.representation(using: .png, properties: [:]) {
+          if let p = writeTemp(png, ext: "png") { paths.append(p) }
+        } else if let p = writeTemp(tiff, ext: "tiff") {
+          paths.append(p)
+        }
       } else if let pdf = pb.data(forType: .pdf) {
         if let p = writeTemp(pdf, ext: "pdf") { paths.append(p) }
       }
@@ -79,7 +90,7 @@ enum PasteboardFiles {
     return paths
   }
 
-  private static func writeTemp(_ data: Data, ext: String) -> String? {
+  fileprivate static func writeTemp(_ data: Data, ext: String) -> String? {
     let stamp = Int(Date().timeIntervalSince1970 * 1000)
     let dir = (NSTemporaryDirectory() as NSString).appendingPathComponent("motolii_pasted_\(stamp)")
     do {
@@ -93,18 +104,19 @@ enum PasteboardFiles {
   }
 }
 
-/// A dragging destination registered on the Flutter view: when the user drops
-/// files or folders from Finder (or any app that puts file URLs on the drag
-/// pasteboard), the paths are handed to Dart.
+/// A dragging destination registered on the Flutter view: handles Finder files,
+/// dragged browser images (PNG/TIFF), and dragged web URLs (e.g. Pinterest pins),
+/// forwarding both paths/URLs and the top-left window drop coordinate to Dart.
 final class DropTarget: NSObject {
-  private let onDrop: ([String]) -> Void
+  private let onDrop: ([String], [String], CGPoint?) -> Void
   private weak var view: NSView?
 
-  init(view: NSView, onDrop: @escaping ([String]) -> Void) {
+  init(view: NSView, onDrop: @escaping ([String], [String], CGPoint?) -> Void) {
     self.onDrop = onDrop
     self.view = view
     super.init()
-    view.registerForDraggedTypes([.fileURL])
+    let types: [NSPasteboard.PasteboardType] = [.fileURL, .URL, .png, .tiff]
+    view.registerForDraggedTypes(types)
     // (Swizzle-free: wrap the view's drop by subclassing it would mean
     // replacing FlutterView, which we don't own. Instead, install a child
     // NSView over the content that forwards the drop. This is the standard
@@ -113,16 +125,16 @@ final class DropTarget: NSObject {
     overlay.frame = view.bounds
     overlay.autoresizingMask = [.width, .height]
     view.addSubview(overlay)
-    overlay.registerForDraggedTypes([.fileURL])
+    overlay.registerForDraggedTypes(types)
   }
 }
 
-/// Transparent NSView on top of the Flutter view that handles file drops and
-/// otherwise lets every mouse / scroll event through to the view below.
+/// Transparent NSView on top of the Flutter view that handles file/image/URL drops
+/// and otherwise lets every mouse / scroll event through to the view below.
 final class DropOverlay: NSView {
-  private let onDrop: ([String]) -> Void
+  private let onDrop: ([String], [String], CGPoint?) -> Void
 
-  init(onDrop: @escaping ([String]) -> Void) {
+  init(onDrop: @escaping ([String], [String], CGPoint?) -> Void) {
     self.onDrop = onDrop
     super.init(frame: .zero)
   }
@@ -133,28 +145,60 @@ final class DropOverlay: NSView {
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-    hasFileURLs(sender) ? .copy : []
+    canAccept(sender) ? .copy : []
   }
 
   override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-    hasFileURLs(sender) ? .copy : []
+    canAccept(sender) ? .copy : []
   }
 
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-    let paths = filePaths(sender)
-    if paths.isEmpty { return false }
-    onDrop(paths)
+    let (paths, urls) = extractPayload(sender)
+    if paths.isEmpty && urls.isEmpty { return false }
+    let local = convert(sender.draggingLocation, from: nil)
+    // Convert AppKit bottom-left origin to Flutter top-left logical coordinates.
+    let flutterPoint = CGPoint(x: local.x, y: max(0, bounds.height - local.y))
+    onDrop(paths, urls, flutterPoint)
     return true
   }
 
-  private func hasFileURLs(_ sender: NSDraggingInfo) -> Bool {
-    sender.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+  private func canAccept(_ sender: NSDraggingInfo) -> Bool {
+    let pb = sender.draggingPasteboard
+    if pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) {
+      return true
+    }
+    if pb.data(forType: .png) != nil || pb.data(forType: .tiff) != nil {
+      return true
+    }
+    if let url = pb.string(forType: .URL), url.hasPrefix("http") {
+      return true
+    }
+    return false
   }
 
-  private func filePaths(_ sender: NSDraggingInfo) -> [String] {
-    guard let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] else {
-      return []
+  private func extractPayload(_ sender: NSDraggingInfo) -> ([String], [String]) {
+    let pb = sender.draggingPasteboard
+    var paths: [String] = []
+    var webUrls: [String] = []
+    if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] {
+      for u in urls where u.isFileURL { paths.append(u.path) }
     }
-    return urls.filter { $0.isFileURL }.map { $0.path }
+    if paths.isEmpty {
+      if let png = pb.data(forType: .png), let p = PasteboardFiles.writeTemp(png, ext: "png") {
+        paths.append(p)
+      } else if let tiff = pb.data(forType: .tiff) {
+        if let rep = NSBitmapImageRep(data: tiff),
+           let png = rep.representation(using: .png, properties: [:]),
+           let p = PasteboardFiles.writeTemp(png, ext: "png") {
+          paths.append(p)
+        } else if let p = PasteboardFiles.writeTemp(tiff, ext: "tiff") {
+          paths.append(p)
+        }
+      }
+    }
+    if let raw = pb.string(forType: .URL), raw.hasPrefix("http") {
+      webUrls.append(raw)
+    }
+    return (paths, webUrls)
   }
 }

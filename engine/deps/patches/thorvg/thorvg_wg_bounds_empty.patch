@@ -1,0 +1,12 @@
+diff --git a/src/renderer/gpu_engine/wg/tvgWgRenderer.cpp b/src/renderer/gpu_engine/wg/tvgWgRenderer.cpp
+--- a/src/renderer/gpu_engine/wg/tvgWgRenderer.cpp
++++ b/src/renderer/gpu_engine/wg/tvgWgRenderer.cpp
+@@ -414,7 +414,7 @@ bool WgRenderer::bounds(RenderData data, Point* pt4, const Matrix& m)
+ {
+     if (data) {
+         auto shape = static_cast<WgShape*>(data);
+-        if (shape->stroke.setting.valid) {
++        if (shape->stroke.setting.valid && !shape->stroke.mesh.vbuffer.empty()) {
+             tvg::BBox bbox;
+             bbox.init();
+             auto& vertexes = shape->stroke.mesh.vbuffer;

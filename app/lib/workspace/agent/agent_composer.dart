@@ -1,7 +1,8 @@
 // Where a request is written, laid out as the Claude app's message box: one well with the text on top and, under it
 // at the right, the agent's settings and usage (agent_settings.dart) and Send (Stop while the agent works). The text is naked_ui's NakedTextField (EditableText with
 // Flutter TextField's gestures, IME and keys), so Motolii draws only its looks. Enter sends; Shift-Enter starts a line.
-import 'package:flutter/services.dart' show LogicalKeyboardKey, TextInputAction;
+import 'package:flutter/services.dart'
+    show Clipboard, LogicalKeyboardKey, TextInputAction;
 import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart';
 
@@ -20,16 +21,22 @@ class AgentComposer extends StatefulWidget {
     required this.onSend,
     this.hint,
     this.attachments = const [],
+    this.attachmentSwatches = const {},
+    this.importingReference = false,
     this.onAttach,
     this.onRemoveAttachment,
+    this.onPasteImageOrUrl,
   });
   final AcpChatSession talk;
   final TextEditingController controller;
   final ValueChanged<String> onSend;
   final String? hint;
   final List<String> attachments;
+  final Map<String, List<int>> attachmentSwatches;
+  final bool importingReference;
   final VoidCallback? onAttach;
   final ValueChanged<String>? onRemoveAttachment;
+  final Future<bool> Function()? onPasteImageOrUrl;
 
   @override
   State<AgentComposer> createState() => _AgentComposerState();
@@ -87,7 +94,7 @@ class _AgentComposerState extends State<AgentComposer> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (widget.attachments.isNotEmpty) ...[
+            if (widget.attachments.isNotEmpty || widget.importingReference) ...[
               Wrap(
                 spacing: Shape.s(4),
                 runSpacing: Shape.s(4),
@@ -106,6 +113,24 @@ class _AgentComposerState extends State<AgentComposer> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          if (widget.attachmentSwatches[path] case final sw?
+                              when sw.isNotEmpty) ...[
+                            for (final argb in sw.take(4))
+                              Container(
+                                width: Shape.z(6),
+                                height: Shape.z(6),
+                                margin: EdgeInsets.only(right: Shape.s(2)),
+                                decoration: BoxDecoration(
+                                  color: Color(argb),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Grey.g95.withValues(alpha: 0.25),
+                                    width: 0.5,
+                                  ),
+                                ),
+                              ),
+                            SizedBox(width: Shape.s(2)),
+                          ],
                           Text(
                             path.split('/').last,
                             style: TextStyles.micro(Grey.g91),
@@ -125,20 +150,44 @@ class _AgentComposerState extends State<AgentComposer> {
                         ],
                       ),
                     ),
+                  if (widget.importingReference)
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: Shape.s(6),
+                        vertical: Shape.s(2),
+                      ),
+                      decoration: BoxDecoration(
+                        color: WindowTokens.card,
+                        borderRadius: Shape.round(WindowTokens.chipRadius),
+                        border: Border.all(color: WindowTokens.accentInk),
+                      ),
+                      child: Text(
+                        'Fetching reference…',
+                        style: TextStyles.micro(Accent.ink),
+                      ),
+                    ),
                 ],
               ),
               SizedBox(height: Shape.s(6)),
             ],
-            // Shift-Enter is a new line; Enter alone goes to the text input as its send action.
+            // Shift-Enter is a new line; Cmd+V pastes clipboard images/Pinterest URLs as references.
             Shortcuts(
               shortcuts: const {
                 SingleActivator(LogicalKeyboardKey.enter, shift: true):
                     _NewLine(),
+                SingleActivator(LogicalKeyboardKey.keyV, meta: true):
+                    _SmartPaste(),
               },
               child: Actions(
                 actions: {
                   _NewLine: CallbackAction<_NewLine>(
                     onInvoke: (_) => _newLine(),
+                  ),
+                  _SmartPaste: CallbackAction<_SmartPaste>(
+                    onInvoke: (_) {
+                      _smartPaste();
+                      return null;
+                    },
                   ),
                 },
                 child: NakedTextField(
@@ -274,6 +323,21 @@ class _AgentComposerState extends State<AgentComposer> {
     c.value = c.value.replaced(at, '\n');
   }
 
+  Future<void> _smartPaste() async {
+    if (widget.onPasteImageOrUrl != null) {
+      final consumed = await widget.onPasteImageOrUrl!();
+      if (consumed) return;
+    }
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text;
+    if (text == null || text.isEmpty || !mounted) return;
+    final c = widget.controller;
+    final sel = c.selection.isValid
+        ? c.selection
+        : TextSelection.collapsed(offset: c.text.length);
+    c.value = c.value.replaced(sel, text);
+  }
+
   /// Send, or Stop while the agent works: a round button at the end of the row.
   Widget _button(AcpChatSession talk) {
     final working = talk.sending,
@@ -303,4 +367,8 @@ class _AgentComposerState extends State<AgentComposer> {
 
 class _NewLine extends Intent {
   const _NewLine();
+}
+
+class _SmartPaste extends Intent {
+  const _SmartPaste();
 }

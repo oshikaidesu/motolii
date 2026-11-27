@@ -53,6 +53,23 @@ SvgImportResult compileSvgToPanelOps(
   final defs = _buildSvgDefs(root);
   final baseStyle = _SvgStyle.initial().mergeNode(root, defs);
 
+  // Warn on malformed `data-trim` / `data-fade` ranges instead of silently dropping animation.
+  void checkDataRanges(_XmlNode n) {
+    for (final attr in const ['data-trim', 'data-fade']) {
+      final raw = n.attrs[attr]?.trim();
+      if (raw != null && raw.isNotEmpty && _parseTimeRange(raw) == null) {
+        warnings.add(
+          '<${n.tag}> $attr="$raw" ignored: expected "start..end" seconds (e.g. "0.15..0.60").',
+        );
+      }
+    }
+    for (final c in n.children) {
+      checkDataRanges(c);
+    }
+  }
+
+  checkDataRanges(root);
+
   final topGroups = <PanelOp>[];
   final looseChildren = <PanelOp>[];
 

@@ -6,6 +6,25 @@ import 'package:flutter/services.dart' show MethodChannel;
 const _read = MethodChannel('motolii/pasteboard');
 const _drops = MethodChannel('motolii/drops');
 
+/// Payload delivered by a native macOS drop onto the window.
+typedef DroppedPayload = ({
+  List<String> paths,
+  List<String> urls,
+  double? x,
+  double? y,
+});
+
+/// Optional consumer (e.g. the Agent pane) that intercepts drops landing inside
+/// its bounds before the workspace places them as stage layers.
+typedef DropInterceptor = bool Function(DroppedPayload payload);
+
+DropInterceptor? _dropInterceptor;
+
+/// Registers (or clears) a focused drop interceptor such as the Agent pane.
+void setDropInterceptor(DropInterceptor? handler) {
+  _dropInterceptor = handler;
+}
+
 /// File paths currently on the clipboard. An image on the clipboard is
 /// written to a temp file first and that path is returned. Empty if the
 /// clipboard holds neither files nor an image.
@@ -31,19 +50,37 @@ Future<List<String>> drainOpenedFiles() async {
   }
 }
 
-/// Calls [onPaths] with each drop's file paths (one call per drop event).
-/// The handler is set once at app startup; the native side keeps pushing
-/// drops until the app exits.
-void onDroppedFiles(void Function(List<String> paths) onPaths) {
+/// Calls [onPayload] with each drop's files, web URLs, and window coordinates.
+/// If a registered [DropInterceptor] claims the drop, [onPayload] is skipped.
+void onDroppedPayload(void Function(DroppedPayload payload) onPayload) {
   _drops.setMethodCallHandler((call) async {
     if (call.method != 'paths') return;
     final args = call.arguments;
     if (args is! Map) return;
-    final list = args['paths'];
-    if (list is! List) return;
-    onPaths([
-      for (final e in list)
-        if (e is String) e,
-    ]);
+    final rawPaths = args['paths'];
+    final rawUrls = args['urls'];
+    final payload = (
+      paths: [
+        if (rawPaths is List)
+          for (final e in rawPaths)
+            if (e is String) e,
+      ],
+      urls: [
+        if (rawUrls is List)
+          for (final e in rawUrls)
+            if (e is String) e,
+      ],
+      x: args['x'] is num ? (args['x'] as num).toDouble() : null,
+      y: args['y'] is num ? (args['y'] as num).toDouble() : null,
+    );
+    if (_dropInterceptor?.call(payload) ?? false) return;
+    onPayload(payload);
+  });
+}
+
+/// Legacy wrapper for callers that only need dropped file paths.
+void onDroppedFiles(void Function(List<String> paths) onPaths) {
+  onDroppedPayload((p) {
+    if (p.paths.isNotEmpty) onPaths(p.paths);
   });
 }

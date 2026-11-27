@@ -279,3 +279,26 @@ void syncAgentSkills(String shelvesDir, String ownDir) {
     }
   }
 }
+
+/// Removes previously bundled prose skills tracked in `.motolii-bundled` across
+/// agent discovery roots while preserving any user-authored skills intact.
+void pruneBundledAgentSkills(String ownDir) {
+  final targets = [
+    '$ownDir/.agents/skills',
+    '$ownDir/.claude/skills',
+    '$ownDir/.cursor/skills',
+  ];
+  for (final root in targets) {
+    final manifest = File('$root/.motolii-bundled');
+    if (!manifest.existsSync()) continue;
+    try {
+      for (final old in manifest.readAsLinesSync()) {
+        final name = old.trim();
+        if (name.isEmpty) continue;
+        final stale = Directory('$root/$name');
+        if (stale.existsSync()) stale.deleteSync(recursive: true);
+      }
+      manifest.deleteSync();
+    } catch (_) {}
+  }
+}

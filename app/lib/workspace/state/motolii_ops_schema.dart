@@ -1806,10 +1806,11 @@ OpsValidationResult validateAndNormalizeOps(
       if ((prop == 'stroke_width' || prop.endsWith(':stroke_width')) &&
           numVal > 0 &&
           numVal < 0.25) {
-        warnings.add(
+        errors.add(
           '$path.$prop: stroke_width is in PIXELS (e.g. 1..4), not stage units — '
-          '${numVal}px is sub-pixel and effectively invisible.',
+          '${numVal}px is sub-pixel and invisible. Use >= 0.5px (e.g. 1.5).',
         );
+        return;
       } else if ((prop == 'dash' || prop == 'dash_gap') &&
           numVal > 0 &&
           numVal < 0.5) {
@@ -1963,7 +1964,20 @@ OpsValidationResult validateAndNormalizeOps(
     // Normalize inline maps (`props` + `set` + `say`).
     final nextSet = <String, double>{};
     final nextSay = <String, String>{};
+    double? shapeWidthArg;
+    double? shapeHeightArg;
+    double? toDim(Object? v) => v is num
+        ? v.toDouble()
+        : (v is String ? double.tryParse(v.trim()) : null);
     for (final e in o.sayMap.entries) {
+      if (opLayerKind == 'shape' && (e.key == 'width' || e.key == 'height')) {
+        final d = toDim(e.value);
+        if (d != null && d > 0) {
+          if (e.key == 'width') shapeWidthArg = d;
+          if (e.key == 'height') shapeHeightArg = d;
+          continue;
+        }
+      }
       routeEntry(
         path: '$path.props',
         rawKey: e.key,
@@ -1974,6 +1988,13 @@ OpsValidationResult validateAndNormalizeOps(
       );
     }
     for (final e in o.setMap.entries) {
+      if (opLayerKind == 'shape' && (e.key == 'width' || e.key == 'height')) {
+        if (e.value > 0) {
+          if (e.key == 'width') shapeWidthArg = e.value;
+          if (e.key == 'height') shapeHeightArg = e.value;
+          continue;
+        }
+      }
       routeEntry(
         path: '$path.props',
         rawKey: e.key,
@@ -1982,6 +2003,21 @@ OpsValidationResult validateAndNormalizeOps(
         outSet: nextSet,
         outSay: nextSay,
       );
+    }
+    if (opLayerKind == 'shape' &&
+        (shapeWidthArg != null || shapeHeightArg != null)) {
+      final h = shapeHeightArg ?? nextSet['size'] ?? 1.0;
+      if (h > 0) {
+        if (shapeHeightArg != null) {
+          nextSet['size'] = h;
+          normalized.add('height->$h (size)');
+        }
+        if (shapeWidthArg != null) {
+          final ratio = double.parse((shapeWidthArg / h).toStringAsFixed(4));
+          nextSet['wide'] = ratio;
+          normalized.add('width->$shapeWidthArg (wide=$ratio)');
+        }
+      }
     }
 
     // Guardrail: `fill: ""` on a stroked shape draws default beige; auto-switch to `"none"`.
@@ -1997,13 +2033,14 @@ OpsValidationResult validateAndNormalizeOps(
     // Guardrail: hollow shape without a visible pixel stroke renders nothing.
     if (nextOp == 'add' &&
         opLayerKind == 'shape' &&
+        nextFile != 'null' &&
         nextSay['fill'] == 'none') {
       final hasStrokeColor = (nextSay['stroke'] ?? '').trim().isNotEmpty;
       final sw = nextSet['stroke_width'] ?? 0.0;
-      if (!hasStrokeColor || sw <= 0.0) {
-        warnings.add(
+      if (!hasStrokeColor || sw < 0.25) {
+        errors.add(
           '$path: hollow shape (fill:"none") needs both stroke (6-hex) and '
-          'stroke_width in PIXELS (e.g. 1.5) to be visible.',
+          'stroke_width in PIXELS (>= 0.5, e.g. 1.5) to be visible.',
         );
       }
     }
@@ -2299,10 +2336,10 @@ int _levenshtein(String a, String b) {
 /// Session-level MCP `initialize.instructions` (loaded once by compliant MCP clients).
 const motoliiMcpInstructions = '''
 Motolii live motion-graphics MCP server.
-- QUIET CRAFTSMAN & ANTI-SLOP: Preserve user layout, colors, and structure. Never add unrequested backgrounds/frames/cards or generic HUD filler. Avoid lazy `opacity: 0 -> 1` float-up fades — use real vector/kinetic craft (`text` layers support path `trim`/`trim_begin`/`trim_offset` `1->0`, `split: "letters"|"words"|"lines"` + `stagger`, `writing: "vertical"`, `clip: 1` mask-wipes, `path_ops`, and `<prop>_loop` `cycle`|`pingpong`|`offset`). When adding static graphic detail/frames, keep elements visible at the current playhead (`0.00s`) and remove any dead retry layers.
-- FAST 1-SHOT LOOP: Send ONE compact `apply_ops` batch (use `layers:[id1,id2,...]` + `stagger:<sec>` on `op:"update"` to animate multiple layers in 1 op without repeating JSON). Animated edits auto-return ONE 2x2 sheet (3 key moments + 5f ONION-SKIN trajectory) + `motionMetrics` (`movingAreaPct`, `orbitDrift`, `warnings`). If warnings are empty and the sheet looks clean, finish immediately; fix at most once if defective.
-- CREATION: Prefer `op:"import_svg"` (`<svg viewBox="0 0 1920 1080">...`) for frames, corner marks, hairlines, graphics, CSS `@keyframes`, SMIL `<animateMotion>`, and `<g>` pivots — or `op:"group"` with UNIFIED `props` and `place:"back"|"front"`.
-- UNITS (CRITICAL): `x`/`y`/`size` = stage units (origin `(0,0)` center, `+x` right, `+y` up); `stroke_width`/`dash`/`dash_gap` = **PIXELS** (`1..4`, NEVER `0.006`!); `letter_spacing` = **1/1000 em** (`-20` tight, `80..120` wide, NEVER `0.08`!); `path` SVG `d` uses **`+y` DOWN**; uniform-stroke `rect` of `W×H` uses `size: H, wide: W/H` (NOT non-uniform `scale_x`/`scale_y` or `tall`). `rotate` CCW deg, `fill:"none"` = hollow, `trim` 0=full / 1=hidden (draw-on 1->0 on BOTH `shape` and `text`).
+- PRESERVE & VERIFY: Keep existing layout, colors, and structure unless asked to change them. Prefer real vector/kinetic craft over lazy `opacity: 0->1` fades: `text` layers are vector paths (`trim`/`trim_begin`/`trim_offset` `1->0`, `split: "letters"|"words"|"lines"` + `stagger`, `writing: "vertical"`, `group_mask: "mask"` track mattes, `path_ops`, `<prop>_loop` `cycle`|`pingpong`|`offset`). Keep static additions visible at the current playhead (`0.00s`) and delete any failed retry layers.
+- TOOLS FIRST: `get_scene` and the scene outline provide BOTH stage units (`rect`) and exact comp pixels (`pxRect`, matching `<svg viewBox="0 0 compW compH">`). Use `analyze_reference(path|url)` when given a reference image or Pinterest URL to extract exact HEX palette, contrast, margins, and focal zone deterministically.
+- CREATION & BATCHING: Prefer `op:"import_svg"` (`<svg viewBox="0 0 1920 1080">...`) for frames, hairlines, corner marks, graphics, CSS `@keyframes`, and SMIL — or native `op:"group"` with UNIFIED `props` (`width`/`height` auto-compile to uniform-stroke `size` + `wide`). Use `op:"update"` with `layers:[...]` + `stagger:<sec>` for multi-layer edits. Animated edits auto-return a 2x2 sheet + 5f ONION-SKIN + `motionMetrics` (`movingAreaPct`, `orbitDrift`, `warnings`).
+- UNITS (ENFORCED): `x`/`y`/`size`/`width`/`height` = stage units (origin `(0,0)` center, `+x` right, `+y` up); `stroke_width`/`dash`/`dash_gap` = **PIXELS** (`1..4`; `< 0.25` is rejected!); `letter_spacing` = **1/1000 em** (`-20` tight, `80..120` wide); `path` SVG `d` uses **`+y` DOWN**. `rotate` CCW deg, `fill:"none"` = hollow (requires `stroke` + `stroke_width >= 0.5`), `trim` 0=full / 1=hidden (shape & text).
 ''';
 
 /// Generates a compact property catalog grouped by layer kind for `get_host_reference(topic:"props")`.

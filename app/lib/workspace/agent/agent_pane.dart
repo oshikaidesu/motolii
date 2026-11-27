@@ -3,6 +3,7 @@
 // It is drawn with the app's own parts: PanelHeader, the shelf's search field (also the message field), DockHover
 // rows, the skin's Forms for the agent's questions. A reply is Markdown, laid out by flutter_markdown_plus (BSD-3,
 // the Flutter authors' flutter_markdown carried on) in the app's text styles.
+import 'dart:async' show unawaited;
 import 'dart:convert' show base64Decode, jsonEncode;
 
 import 'package:acpd/acpd.dart'
@@ -13,16 +14,26 @@ import 'package:acpd/acpd.dart'
         RequestPermissionRequest,
         ResourceLink;
 import 'package:acpd_io/acpd_io.dart' show AcpAgentConfig;
+import 'package:flutter/services.dart' show Clipboard;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/agent_files.dart' show syncAgentSkills;
+import 'package:motolii/storage/agent_files.dart'
+    show imageMimeForPath, pruneBundledAgentSkills;
 import 'package:motolii/storage/disk.dart' show modifiedOf;
 import 'package:motolii/storage/folder_files.dart';
 import 'package:motolii/storage/open_in_host.dart' show pickFile;
+import 'package:motolii/storage/pasteboard_files.dart'
+    show DroppedPayload, clipboardFilePaths, setDropInterceptor;
+import 'package:motolii/storage/reference_intake.dart'
+    show
+        extractReferenceUrls,
+        fetchReferenceImageFromUrl,
+        isReferenceImageUrl,
+        keepReferenceImageCopy;
 import 'package:motolii/storage/script_files.dart' show textOf;
 import 'package:motolii/storage/shelf_disk.dart' show writeText;
 import 'package:motolii/widgets/controls.dart' show Pressable;
@@ -36,6 +47,8 @@ import 'package:motolii/workspace/agent/agent_composer.dart';
 import 'package:motolii/workspace/agent/agent_sign_in.dart' show signInCard;
 import 'package:motolii/workspace/agent/layer_code.dart';
 import 'package:motolii/workspace/agent/magpie.dart';
+import 'package:motolii/workspace/agent/reference_analysis.dart'
+    show analyzeReferenceImage;
 import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
 import 'package:motolii/workspace/shelf/empty_effect.dart' show putEffectFile;
 import 'package:motolii/workspace/state/custom_panel_service.dart'
@@ -71,16 +84,26 @@ class AgentPane extends StatefulWidget {
 
 class _AgentPaneState extends State<AgentPane> {
   late final _agents = agentRegistry(ownFolder());
+  final _paneKey = GlobalKey();
   final _find = TextEditingController(), _say = TextEditingController();
   final _listScroll = ScrollController(), _chatScroll = ScrollController();
   final _selectionFocus = FocusNode(debugLabel: 'agent-selection');
   final _attachments = <String>[];
+  final _attachmentSwatches = <String, List<int>>{};
   final _expandedThoughts = <int>{};
   var _choosing = false;
   var _addingThread = false;
+  var _importingReference = false;
+
+  @override
+  void initState() {
+    super.initState();
+    setDropInterceptor(_handleDroppedPayload);
+  }
 
   @override
   void dispose() {
+    setDropInterceptor(null);
     _find.dispose();
     _say.dispose();
     _listScroll.dispose();
@@ -89,9 +112,97 @@ class _AgentPaneState extends State<AgentPane> {
     super.dispose();
   }
 
+  bool _handleDroppedPayload(DroppedPayload payload) {
+    if (!mounted) return false;
+    final box = _paneKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || payload.x == null || payload.y == null) {
+      return false;
+    }
+    final topLeft = box.localToGlobal(Offset.zero);
+    final rect = topLeft & box.size;
+    if (!rect.contains(Offset(payload.x!, payload.y!))) return false;
+    if (payload.paths.isNotEmpty) {
+      _attachLocalPaths(payload.paths);
+      return true;
+    }
+    if (payload.urls.isNotEmpty) {
+      unawaited(_attachReferenceUrls(payload.urls));
+      return true;
+    }
+    return false;
+  }
+
+  void _attachLocalPaths(List<String> paths) {
+    final refDir = '${ownFolder()}/references';
+    var added = false;
+    for (final raw in paths) {
+      final path =
+          imageMimeForPath(raw) != null && raw.contains('motolii_pasted_')
+          ? keepReferenceImageCopy(raw, refDir)
+          : raw;
+      if (!_attachments.contains(path)) {
+        _attachments.add(path);
+        added = true;
+        unawaited(_warmReferenceAnalysis(path));
+      }
+    }
+    if (added && mounted) setState(() {});
+  }
+
+  Future<void> _warmReferenceAnalysis(String path, {String? sourceUrl}) async {
+    final analysis = await analyzeReferenceImage(path, sourceUrl: sourceUrl);
+    if (analysis == null || !mounted) return;
+    setState(() {
+      _attachmentSwatches[path] = [
+        for (final s in analysis.palette.take(4)) s.argb,
+      ];
+    });
+  }
+
+  Future<void> _attachReferenceUrls(List<String> urls) async {
+    if (urls.isEmpty) return;
+    if (mounted) setState(() => _importingReference = true);
+    final refDir = '${ownFolder()}/references';
+    try {
+      for (final u in urls) {
+        final fetched = await fetchReferenceImageFromUrl(u, refDir);
+        if (!mounted) return;
+        if (fetched.path case final p?) {
+          if (!_attachments.contains(p)) {
+            setState(() => _attachments.add(p));
+            unawaited(
+              _warmReferenceAnalysis(p, sourceUrl: fetched.resolvedUrl ?? u),
+            );
+          }
+        } else if (fetched.error case final err?) {
+          WorkspaceScope.read(context).notice = 'Reference URL: $err';
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _importingReference = false);
+    }
+  }
+
+  Future<bool> _pasteImageOrUrl() async {
+    final clipPaths = await clipboardFilePaths();
+    if (clipPaths.isNotEmpty) {
+      _attachLocalPaths(clipPaths);
+      return true;
+    }
+    final clipText = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    final trimmed = clipText?.trim() ?? '';
+    if (trimmed.isNotEmpty &&
+        !trimmed.contains(RegExp(r'\s')) &&
+        isReferenceImageUrl(trimmed)) {
+      unawaited(_attachReferenceUrls([trimmed]));
+      return true;
+    }
+    return false;
+  }
+
   Future<void> _choose(AgentEntry a) async {
     final ws = WorkspaceScope.read(context);
-    syncAgentSkills(shelvesFolder(), ownFolder());
+    pruneBundledAgentSkills(ownFolder());
     final mcp = await MotoliiMcpBridge.instance.ensureServer(ws);
     if (!mounted) return;
     final c = a.config;
@@ -150,18 +261,29 @@ class _AgentPaneState extends State<AgentPane> {
 
   Future<void> _pickAttachment() async {
     final path = await pickFile(prompt: 'Attach file or reference image');
-    if (path != null && mounted && !_attachments.contains(path)) {
-      setState(() => _attachments.add(path));
+    if (path != null && mounted) {
+      _attachLocalPaths([path]);
     }
   }
 
   /// Sends [text] with the full scene snapshot (`scene.json` + `stage.png`),
-  /// user-attached images/files, and the selected layer's cards/code.
+  /// user-attached images/files (plus deterministic palette/layout tokens),
+  /// and any Pinterest/image URLs pasted directly in the prompt.
   Future<void> _send(AcpChatSession talk, String text) async {
     if (!talk.ready || talk.sending || text.trim().isEmpty) return;
     _say.clear();
+    final inlineUrls = extractReferenceUrls(text);
+    if (inlineUrls.isNotEmpty) {
+      await _attachReferenceUrls(inlineUrls);
+      if (!mounted) return;
+    }
     final attachments = [..._attachments];
-    if (_attachments.isNotEmpty) setState(() => _attachments.clear());
+    if (_attachments.isNotEmpty) {
+      setState(() {
+        _attachments.clear();
+        _attachmentSwatches.clear();
+      });
+    }
     final ws = WorkspaceScope.read(context), code = layerCode(ws);
     MotoliiMcpBridge.instance
       ..attach(ws)
@@ -345,6 +467,7 @@ class _AgentPaneState extends State<AgentPane> {
           builder: (context, _) {
             final listing = talk == null || _choosing;
             return Column(
+              key: _paneKey,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 PanelHeader(
@@ -396,9 +519,14 @@ class _AgentPaneState extends State<AgentPane> {
                         controller: _say,
                         hint: composerHintFor(ws, talk.agentName),
                         attachments: _attachments,
+                        attachmentSwatches: _attachmentSwatches,
+                        importingReference: _importingReference,
                         onAttach: _pickAttachment,
-                        onRemoveAttachment: (p) =>
-                            setState(() => _attachments.remove(p)),
+                        onRemoveAttachment: (p) => setState(() {
+                          _attachments.remove(p);
+                          _attachmentSwatches.remove(p);
+                        }),
+                        onPasteImageOrUrl: _pasteImageOrUrl,
                         onSend: (t) => _send(talk, t),
                       );
                     },

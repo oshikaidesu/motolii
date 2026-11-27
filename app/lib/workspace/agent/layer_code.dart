@@ -7,6 +7,8 @@ import 'package:acpd/acpd.dart'
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/storage/agent_files.dart'
     show listProjectFonts, readBase64Image;
+import 'package:motolii/workspace/agent/reference_analysis.dart'
+    show analyzeReferenceImage;
 import 'package:motolii/workspace/inspector_feed/cards.dart';
 import 'package:motolii/workspace/shelf/effect_code.dart';
 import 'package:motolii/workspace/state/agent_context.dart';
@@ -139,13 +141,13 @@ String buildMotoliiGuide({
 }) {
   if (mode == MotoliiGuideMode.editExisting) {
     return [
-      if (hasMcp) 'Live MCP "motolii" connected. FAST 1-SHOT LOOP: scene tree & stage preview are ALREADY below — skip python/grep/SKILL reads and send ONE compact `apply_ops`. Returns 2x2 sheet + 5f ONION-SKIN + `motionMetrics` (`movingAreaPct`, `orbitDrift`, `warnings`). Finish in 1 short sentence when clean; fix at most once (`op:"update"`/`"remove"`, never leave dead invisible layers).',
-      '=== Quiet Craftsman / Anti-Slop ===',
-      '- Preserve layout, colors, and structure. Never add unrequested backgrounds/frames/cards or generic HUD filler (`VOL.04`/`FIG.01`).',
-      '- NO AI-SLOP FADES: Avoid lazy `opacity: 0->1` float-ups! `text` layers are real vector paths: use `trim` (`1->0`), `trim_begin`/`trim_offset` (stroke outline draw-on), `split: "letters"|"words"|"lines"` + `stagger`, `writing: "vertical"`, `clip: 1` mask-wipes, `path_ops`, Bezier easing, and `<prop>_loop` (`cycle`|`pingpong`|`offset`).',
-      '- Graphic additions (only when asked for frames/ornament/density): prefer ONE `op:"import_svg"` (`viewBox="0 0 1920 1080"`, crisp `stroke-width="1"` hairlines/L-brackets/ticks — NEVER fake frames from overlapping filled bars). Micro-type: `size: 0.04..0.07`, `letter_spacing: 80..120`, clean margins, and **visible at the current playhead** (no `opacity:0` at `t=0` on static scenes).',
+      if (hasMcp) 'Live MCP "motolii" connected. Scene tree (with both `px=[x,y WxH]` and stage `box`) + stage preview are below; call `apply_ops` directly (returns 2x2 sheet + 5f ONION-SKIN + `motionMetrics`: `movingAreaPct`, `orbitDrift`, `warnings`). Inspect the returned sheet and fix any visual or metric defect (`op:"update"`/`"remove"`, never leave dead invisible layers). Use `analyze_reference(path|url)` for any external reference/Pinterest URL.',
+      '=== Tools & Craft ===',
+      '- Preserve layout, colors, and structure unless asked. Never add unrequested backgrounds/cards or generic HUD filler (`VOL.04`/`FIG.01`).',
+      '- Avoid lazy `opacity: 0->1` fades: `text` layers are real vector paths (`trim` `1->0`, `trim_begin`/`trim_offset`, `split: "letters"|"words"|"lines"` + `stagger`, `writing: "vertical"`, `group_mask: "mask"` track mattes — note `clip: 1` keeps the base shape visible — `path_ops`, Bezier easing, `<prop>_loop` `cycle`|`pingpong`|`offset`).',
+      '- Graphic additions (frames/ornament/density): prefer ONE `op:"import_svg"` (`viewBox="0 0 1920 1080"`, align directly to layer `px=[x,y WxH]`, crisp `stroke-width="1..2"` — never fake frames from overlapping filled bars). Keep static elements visible at the current playhead.',
       '- Batch pattern: {"ops":[{"op":"update","layers":[3,4,5],"stagger":0.12,"props":{"trim_loop":"cycle"},"keys":[{"name":"trim","at":0,"value":0.06,"ease":"Bezier 0.65 0 0.35 1"},{"name":"trim","at":0.4,"value":0},{"name":"trim","at":0.8,"value":0.06}]}],"notice":"Done"}',
-      '- Units: `x`/`y`/`size` = stage units (center `(0,0)`, `+x` right, `+y` up); `stroke_width`/`dash`/`dash_gap` = **PIXELS** (`1..3`, NEVER `0.006`!); `letter_spacing` = **1/1000 em** (`-20` tight, `80..120` wide, NEVER `0.08`!); `path` uses `+y` DOWN; uniform-stroke `rect` of `W×H` = `size:H, wide:W/H` (NOT non-uniform `scale_x`/`scale_y`/`tall`). `rotate` CCW deg, `fill:"none"` = hollow, `trim` 0=full/1=hidden (shape & text).',
+      '- Units (enforced): `x`/`y`/`size`/`width`/`height` = stage units (center `(0,0)`, `+x` right, `+y` up); `stroke_width`/`dash`/`dash_gap` = **PIXELS** (`1..3`; `<0.25` is rejected); `letter_spacing` = **1/1000 em** (`-20` tight, `80..120` wide); `path` uses `+y` DOWN; `width`/`height` on shapes auto-map to uniform-stroke `size:H, wide:W/H`. `rotate` CCW deg, `fill:"none"` = hollow, `trim` 0=full/1=hidden (shape & text).',
       if (!hasMcp)
         'Fallback ops file: write JSON to $opsPath (applied ONCE when turn ends; status in $opsResultPath).',
     ].join('\n');
@@ -163,9 +165,9 @@ String buildMotoliiGuide({
 
   if (mode == MotoliiGuideMode.emptyCreate) {
     return [
-      if (hasMcp) 'Live MCP "motolii" connected. FAST 1-SHOT LOOP: do NOT shell out to python/grep or read SKILL files / `get_host_reference` first. Build in ONE compact `apply_ops` call (`op:"import_svg"` or native `group`); match contrast against the stage `bg` color above. Animated edits automatically return a labeled 2x2 contact sheet + 5f ONION-SKIN + `motionMetrics`. If warnings are empty and the sheet looks clean, finish in 1 turn (reply in 1 short sentence); fix once only if a warning or visual defect appears.',
-      '- Preferred creation: `{"op":"import_svg","svg":"<svg viewBox=\\"0 0 1920 1080\\">...</svg>"}` natively compiles `<g>` pivots, `<use>`, gradients, `<clipPath>`/`<mask>`, CSS `@keyframes` (`infinite`/`alternate`/`steps()`/negative delay/selectors), and SMIL (`keySplines`, `<animateMotion>` with `<mpath>` + `rotate="auto"`). Or use native `op:"group"` (with `place:"back"|"front"`, optional `fx:"flex_row.css"` / `"bento_grid.css"`) and flat `props`.',
-      '- Craft & Units: avoid lazy `opacity: 0 -> 1` float-up fades — `text` layers are real vector paths (`trim` `1->0` outline draw-on, `trim_begin`/`trim_offset`, `split: "letters"|"words"|"lines"` + `stagger`, `writing: "vertical"`, `clip: 1` mask-wipes, `path_ops`). `x`/`y`/`size` = stage units (origin `(0,0)` center, `+x` RIGHT, `+y` UP), **`stroke_width`/`dash`/`dash_gap` = PIXELS** (`1..4`), **`letter_spacing` = 1/1000 em** (`-20` tight, `80` wide), `path` uses **`+y` DOWN**, uniform-stroke `rect` uses `size: H, wide: W/H`. `rotate` CCW deg, `fill:"none"` = hollow, `<prop>_loop` (`cycle`|`pingpong`|`offset`). Omit `file` on text for default font.',
+      if (hasMcp) 'Live MCP "motolii" connected. Build directly with `apply_ops` (`op:"import_svg"` or native `group`); match contrast against stage `bg` or any attached reference palette. Animated edits auto-return a 2x2 sheet + 5f ONION-SKIN + `motionMetrics`. Use `analyze_reference(path|url)` for external reference/Pinterest URLs.',
+      '- Preferred creation: `{"op":"import_svg","svg":"<svg viewBox=\\"0 0 1920 1080\\">...</svg>"}` natively compiles `<g>` pivots, `<use>`, gradients, `<clipPath>`/`<mask>`, CSS `@keyframes`, and SMIL (`keySplines`, `<animateMotion>`). Or use native `op:"group"` (with `place:"back"|"front"`, optional `fx:"flex_row.css"` / `"bento_grid.css"`) and flat `props` (`width`/`height` auto-map to `size` + `wide`).',
+      '- Craft & Units (enforced): avoid lazy `opacity: 0->1` fades — `text` layers are real vector paths (`trim` `1->0`, `trim_begin`/`trim_offset`, `split: "letters"|"words"|"lines"` + `stagger`, `writing: "vertical"`, `group_mask: "mask"` track mattes, `path_ops`). `x`/`y`/`size`/`width`/`height` = stage units (center `(0,0)`, `+x` RIGHT, `+y` UP), **`stroke_width`/`dash`/`dash_gap` = PIXELS** (`1..4`; `<0.25` rejected), **`letter_spacing` = 1/1000 em** (`-20` tight, `80` wide), `path` uses **`+y` DOWN**. `rotate` CCW deg, `fill:"none"` = hollow, `<prop>_loop` (`cycle`|`pingpong`|`offset`). Omit `file` on text for default font.',
       if (!hasMcp)
         'Fallback ops file: write JSON to $opsPath (applied ONCE when turn ends; status in $opsResultPath).',
     ].join('\n');
@@ -246,8 +248,16 @@ Future<List<ContentBlock>> ownedFor(
       ? await downscalePngForVision(snap.stagePng!, maxWidth: 800)
       : null;
   final extraBlocks = <ContentBlock>[];
+  final refSummaries = <String>[];
   for (final path in attachments) {
-    final img = supportsImage ? readBase64Image(path) : null;
+    final analysis = await analyzeReferenceImage(path);
+    if (analysis != null) {
+      refSummaries.add(analysis.toPromptSummary());
+    }
+    final img = supportsImage
+        ? (await downscalePngForVision(path, maxWidth: 960) ??
+              readBase64Image(path))
+        : null;
     if (img != null) {
       extraBlocks.add(
         ImageContent(
@@ -262,6 +272,17 @@ Future<List<ContentBlock>> ownedFor(
         name: path.split('/').last,
         title: path.split('/').last,
         uri: Uri.file(path).toString(),
+      ),
+    );
+  }
+  if (refSummaries.isNotEmpty) {
+    extraBlocks.insert(
+      0,
+      TextContentBlock(
+        text: [
+          'Attached reference design tokens (measured directly from pixels):',
+          ...refSummaries,
+        ].join('\n'),
       ),
     );
   }
