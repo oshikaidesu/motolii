@@ -623,6 +623,8 @@ class MotoliiMcpBridge {
     List<double?> timestamps,
     String prefix, {
     bool restorePlayhead = false,
+    Set<int> trackCenters = const {},
+    Map<int, List<(double, double)>>? outCenters,
   }) async {
     final m = ws.inside!;
     final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
@@ -643,6 +645,16 @@ class MotoliiMcpBridge {
       } else if (i == 0) {
         await Future<void>.delayed(const Duration(milliseconds: 90));
         ws.reread();
+      }
+      if (outCenters != null && trackCenters.isNotEmpty) {
+        for (final id in trackCenters) {
+          final r = layerStageRect(ws, id);
+          if (r != null) {
+            final cx = (r['left']! + r['right']!) * 0.5;
+            final cy = (r['bottom']! + r['top']!) * 0.5;
+            (outCenters[id] ??= []).add((cx, cy));
+          }
+        }
       }
       final file =
           '$dir/${prefix}_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_$i.png';
@@ -869,6 +881,9 @@ class MotoliiMcpBridge {
               <({double at, String path, String data, String mimeType})>[];
           ({String path, String data, String mimeType})? filmstrip;
           String? onionPathOut;
+          double? movingAreaPct;
+          final orbitTargets = _inPlaceTransformLayers(parsed);
+          final sampledCenters = <int, List<(double, double)>>{};
           if (wantPreview) {
             final times = <double?>[];
             var autoStrip = false;
@@ -902,22 +917,37 @@ class MotoliiMcpBridge {
                 times.add(null);
               }
             }
-            final allCaptureTimes = autoOnionTimes != null
-                ? <double?>[...times, ...autoOnionTimes]
-                : times;
+            final uniqueTimes = <double?>[];
+            int indexFor(double? t) {
+              for (var i = 0; i < uniqueTimes.length; i++) {
+                final u = uniqueTimes[i];
+                if (u == null && t == null) return i;
+                if (u != null && t != null && (u - t).abs() < 0.002) return i;
+              }
+              uniqueTimes.add(t);
+              return uniqueTimes.length - 1;
+            }
+
+            final mainIdx = [for (final t in times) indexFor(t)];
+            final onionIdx = autoOnionTimes != null
+                ? [for (final t in autoOnionTimes) indexFor(t)]
+                : const <int>[];
             final captured = await _captureFrames(
               ws,
-              allCaptureTimes,
+              uniqueTimes,
               'apply',
               restorePlayhead: autoStrip,
+              trackCenters: orbitTargets,
+              outCenters: sampledCenters,
             );
-            frames = captured.take(times.length).toList();
-            final onionFrames =
-                autoOnionTimes != null && captured.length > times.length
-                ? captured.skip(times.length).toList()
-                : const <
-                    ({double at, String path, String data, String mimeType})
-                  >[];
+            frames = [
+              for (final idx in mainIdx)
+                if (idx < captured.length) captured[idx],
+            ];
+            final onionFrames = [
+              for (final idx in onionIdx)
+                if (idx < captured.length) captured[idx],
+            ];
 
             final stitch =
                 (autoStrip || args['filmstrip'] == true) && frames.length >= 2;
@@ -928,13 +958,14 @@ class MotoliiMcpBridge {
               );
               ({String path, String label})? extraTile;
               if (onionFrames.length >= 3) {
-                final madeOnion = await composeOnionSkinPng([
+                final madeOnion = await composeOnionSkinWithMetrics([
                   for (final f in onionFrames) (at: f.at, path: f.path),
                 ], '$dir/apply_onion_$stamp.png');
                 if (madeOnion != null) {
-                  onionPathOut = madeOnion;
+                  onionPathOut = madeOnion.path;
+                  movingAreaPct = madeOnion.movingAreaPct;
                   extraTile = (
-                    path: madeOnion,
+                    path: madeOnion.path,
                     label:
                         'ONION ${onionFrames.first.at.toStringAsFixed(2)}–${onionFrames.last.at.toStringAsFixed(2)}s (${onionFrames.length}f)',
                   );
@@ -961,7 +992,7 @@ class MotoliiMcpBridge {
             await Future<void>.delayed(const Duration(milliseconds: 40));
           }
           // Enrich newly created layers with their live rendered stage-unit `rect`s
-          // and auto-warn if any created layer clips outside the stage frame.
+          // and run deterministic motion/bounds verification warnings.
           final pt = m.point;
           final halfW = pt > 0
               ? WorkspaceController.comp.width / (2 * pt)
@@ -970,6 +1001,59 @@ class MotoliiMcpBridge {
               ? WorkspaceController.comp.height / (2 * pt)
               : 0.0;
           final allWarnings = [...res.warnings];
+          final isEditOnly = parsed.every(
+            (o) =>
+                o.op != 'add' &&
+                o.op != 'group' &&
+                o.op != 'import_svg' &&
+                o.op != 'create',
+          );
+          final orbitDrifts = <Map<String, Object?>>[];
+          for (final entry in sampledCenters.entries) {
+            final pts = entry.value;
+            if (pts.length < 2) continue;
+            final base = pts.first;
+            var maxDist = 0.0;
+            for (var i = 1; i < pts.length; i++) {
+              final dx = pts[i].$1 - base.$1;
+              final dy = pts[i].$2 - base.$2;
+              final d = math.sqrt(dx * dx + dy * dy);
+              if (d > maxDist) maxDist = d;
+            }
+            if (maxDist > 0.08) {
+              final layerName =
+                  ws.layers.where((l) => l.id == entry.key).firstOrNull?.name ??
+                  'Layer ${entry.key}';
+              final rounded = (maxDist * 1000).round() / 1000.0;
+              orbitDrifts.add({
+                'layer': entry.key,
+                'name': layerName,
+                'drift': rounded,
+              });
+              allWarnings.add(
+                'Orbit drift detected on layer ${entry.key} ("$layerName"): visual center drifted by $rounded stage units during rotate/scale without x/y keys — pivot is off-center; fix pivot/anchor before rotating.',
+              );
+            }
+          }
+          if (movingAreaPct != null) {
+            if (movingAreaPct < 0.05) {
+              allWarnings.add(
+                'Motion check: 0% of stage pixels moved across the sampled span — check keyframe timestamps, opacity, or layer visibility.',
+              );
+            } else if (isEditOnly && movingAreaPct > 55.0) {
+              allWarnings.add(
+                'Motion check: ${movingAreaPct.toStringAsFixed(1)}% of stage pixels moved during an edit-only pass — verify static backgrounds/frames were not accidentally animated.',
+              );
+            }
+          }
+          final motionMetrics =
+              (movingAreaPct != null || orbitDrifts.isNotEmpty)
+              ? <String, Object?>{
+                  if (movingAreaPct != null)
+                    'movingAreaPct': (movingAreaPct * 100).round() / 100.0,
+                  if (orbitDrifts.isNotEmpty) 'orbitDrift': orbitDrifts,
+                }
+              : null;
           final createdWithRects = <Map<String, Object?>>[];
           for (final c in res.created) {
             Map<String, double>? rect;
@@ -1011,6 +1095,7 @@ class MotoliiMcpBridge {
             if (allWarnings.isNotEmpty) 'warnings': allWarnings,
             if (filmstrip != null) 'filmstripPath': filmstrip.path,
             'onionSkinPath': ?onionPathOut,
+            'motionMetrics': ?motionMetrics,
             if (frames.isNotEmpty)
               'previewTimes': [
                 for (final f in frames) double.parse(f.at.toStringAsFixed(3)),
@@ -1447,11 +1532,46 @@ Future<String?> composeFilmstripPng(
   }
 }
 
+/// Returns IDs of existing layers that receive `rotate`/`scale_x`/`scale_y`
+/// animation WITHOUT `x`/`y` translation keys, so we can detect off-center
+/// pivot orbit drift automatically.
+Set<int> _inPlaceTransformLayers(List<PanelOp> ops) {
+  final out = <int>{};
+  for (final o in ops) {
+    if (o.op == 'update' && o.layer > 0 && o.keys.isNotEmpty) {
+      final hasRotScale = o.keys.any(
+        (k) => k.name == 'rotate' || k.name == 'scale_x' || k.name == 'scale_y',
+      );
+      final hasXY = o.keys.any((k) => k.name == 'x' || k.name == 'y');
+      if (hasRotScale && !hasXY) out.add(o.layer);
+    }
+  }
+  return out;
+}
+
 /// Composites 2–8 equally-spaced frames into ONE background-clean onion-skin
-/// trajectory PNG: estimates static background via per-pixel median so static
-/// art stays 100% crisp, renders past moving pixels as time-graded semi-opaque
-/// cyan-tinted ghosts, and draws the latest frame at full opacity on top.
+/// trajectory PNG and returns its path.
 Future<String?> composeOnionSkinPng(
+  List<({double at, String path})> frames,
+  String outputPath, {
+  int width = 640,
+  int height = 360,
+}) async {
+  final res = await composeOnionSkinWithMetrics(
+    frames,
+    outputPath,
+    width: width,
+    height: height,
+  );
+  return res?.path;
+}
+
+/// Composites 2–8 equally-spaced frames into ONE background-clean onion-skin
+/// trajectory PNG AND returns deterministic motion metrics (`movingAreaPct`):
+/// estimates static background via per-pixel median so static art stays 100%
+/// crisp, renders past moving pixels as time-graded semi-opaque cyan-tinted
+/// ghosts, and draws the latest frame at full opacity on top.
+Future<({String path, double movingAreaPct})?> composeOnionSkinWithMetrics(
   List<({double at, String path})> frames,
   String outputPath, {
   int width = 640,
@@ -1520,6 +1640,7 @@ Future<String?> composeOnionSkinPng(
     // 2. Layer past moving pixels (oldest -> newest) with rising opacity & cool
     //    past-tint so trajectory direction & easing spacing read at a glance.
     const diffThreshold = 26;
+    final movedMask = Uint8List(pxCount);
     for (var k = 0; k < n - 1; k++) {
       final buf = rawList[k];
       final progress = (k + 1) / n;
@@ -1534,6 +1655,7 @@ Future<String?> composeOnionSkinPng(
         final diff =
             (r - bg[o]).abs() + (g - bg[o + 1]).abs() + (b - bg[o + 2]).abs();
         if (diff < diffThreshold) continue;
+        movedMask[p] = 1;
         // Shift oldest ghosts gently toward cool slate/cyan so time order reads clearly.
         final tr = (r * (1.0 - coolTint) + 40.0 * coolTint);
         final tg = (g * (1.0 - coolTint) + 170.0 * coolTint);
@@ -1554,11 +1676,17 @@ Future<String?> composeOnionSkinPng(
       final diff =
           (r - bg[o]).abs() + (g - bg[o + 1]).abs() + (b - bg[o + 2]).abs();
       if (diff < diffThreshold) continue;
+      movedMask[p] = 1;
       out[o] = r;
       out[o + 1] = g;
       out[o + 2] = b;
       out[o + 3] = 255;
     }
+    var movedPixels = 0;
+    for (var p = 0; p < pxCount; p++) {
+      movedPixels += movedMask[p];
+    }
+    final movingAreaPct = pxCount > 0 ? (movedPixels * 100.0) / pxCount : 0.0;
 
     // Encode RGBA buffer + crisp top-left ONION badge into PNG.
     final completer = Completer<ui.Image>();
@@ -1612,7 +1740,7 @@ Future<String?> composeOnionSkinPng(
     if (pngData == null) return null;
 
     await writeAgentBytes(outputPath, pngData.buffer.asUint8List());
-    return outputPath;
+    return (path: outputPath, movingAreaPct: movingAreaPct);
   } catch (_) {
     return null;
   }

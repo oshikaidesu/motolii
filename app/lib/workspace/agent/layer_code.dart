@@ -111,6 +111,17 @@ String situationSummary(WorkspaceController ws) {
   return parts.join(' · ');
 }
 
+/// Context-routed guide mode so agents receive only the rules needed right now
+/// (cutting prompt clutter and preventing exploration bloat).
+enum MotoliiGuideMode { full, editExisting, emptyCreate, codeWorkspace }
+
+/// Infers the optimal guide mode from live workspace state.
+MotoliiGuideMode guideModeFor(WorkspaceController ws) {
+  if (isCodeWorkspace(ws)) return MotoliiGuideMode.codeWorkspace;
+  if (ws.layers.isEmpty) return MotoliiGuideMode.emptyCreate;
+  return MotoliiGuideMode.editExisting;
+}
+
 /// Concise, restraint-first Motolii harness guide injected into ACP context.
 String buildMotoliiGuide({
   required bool hasMcp,
@@ -122,10 +133,44 @@ String buildMotoliiGuide({
   required String aeReference,
   required String ownPath,
   required String shelvesPath,
+  MotoliiGuideMode mode = MotoliiGuideMode.full,
 }) {
+  if (mode == MotoliiGuideMode.editExisting) {
+    return [
+      if (hasMcp) 'Live MCP "motolii" connected. FAST 1-SHOT LOOP: the scene tree, selected subtree, and stage.png are ALREADY above — do NOT run python/grep or read SKILL files. Send ONE compact `apply_ops` immediately. Motolii returns a 2x2 contact sheet (bottom-right = 6f ONION-SKIN trajectory) + `motionMetrics` (`movingAreaPct`, `orbitDrift`, `warnings`). If warnings are empty and the onion-skin looks clean, FINISH immediately; only do 1 quick fix `op:"update"` if a warning or visual flaw appears.',
+      '=== Quiet Craftsman / Surgical Restraint ===',
+      '- Preserve the user\'s existing layout, colors, and structure. Never add unrequested backgrounds, cards, frames, or filler.',
+      '- Touch ONLY minimal semantically meaningful parts — keep printed structure (frames, corners, barcodes, body text) rock-solid. Excel at what is tedious by hand: semantic micro-motion (e.g. recycle arrows cycling smoothly along their triangle, dial hand ticking on pivot, wave gliding inside icon), staggered phase offsets, chasing `trim`/`trim_begin`/`trim_offset`, crisp Bezier easing, and native `<prop>_loop` (`cycle` | `pingpong` | `offset`). Leave clean human-editable native keyframes.',
+      '- Edit pattern: {"ops":[{"op":"update","layer":2,"props":{"rotate_loop":"cycle"},"keys":[{"name":"rotate","at":0,"value":0,"ease":"Bezier 0.65 0 0.35 1"},{"name":"rotate","at":2.4,"value":-360}]}],"notice":"Done"}',
+      '- Units: origin (0,0) center, +x RIGHT, +y UP, `rotate` CCW deg (negative = CW), `trim` 0=full / 1=hidden (draw-on 1->0). Use `pivot` if a joint is off-center. Call `get_host_reference(topic:"props")` only if unsure.',
+      if (!hasMcp)
+        'Fallback ops file: write JSON to $opsPath (applied ONCE when turn ends; status in $opsResultPath).',
+    ].join('\n');
+  }
+
+  if (mode == MotoliiGuideMode.codeWorkspace) {
+    return [
+      'Motolii CODE workspace: own=$ownPath, shelves=$shelvesPath.',
+      if (hasMcp)
+        'Live MCP "motolii" connected. Edit the selected layer\'s code copy directly (hot-reloads live) or write new `.js`/`.fs`/`.wgsl`/`.css` into $fresh, then verify with `render_frame(onion:true)` or `apply_ops`. Do NOT create Vism `.ui.js`/`vism.json` unless explicitly asked.',
+      '- Expressions: `.js` `each(i, n, t, k, at)` on groups animates children `[0..n-1]`; attach via `say` `name: "script"` (up to 8 `--track@` params -> `js_<param>` after commit). Shaders: `.fs`/`.wgsl` via `fx`. CSS Flexbox/Grid on groups: `.css` via `fx`.',
+      'Types: Host=$hostTypes | UI=$uiTypes | AE=$aeReference.',
+    ].join('\n');
+  }
+
+  if (mode == MotoliiGuideMode.emptyCreate) {
+    return [
+      if (hasMcp) 'Live MCP "motolii" connected. FAST 1-SHOT LOOP: do NOT shell out to python/grep first. Build in ONE compact `apply_ops` call (`op:"import_svg"` or native `group`); animated edits automatically return a labeled 2x2 contact sheet + 6f ONION-SKIN + `motionMetrics`. If warnings are empty and the sheet looks clean, finish in 1 turn; fix once only if a warning or visual defect appears.',
+      '- Preferred creation: `{"op":"import_svg","svg":"<svg viewBox=\\"0 0 1920 1080\\">...</svg>"}` natively compiles `<g>` pivots, `<use>`, gradients, `<clipPath>`/`<mask>`, CSS `@keyframes` (`infinite`/`alternate`/`steps()`/negative delay/selectors), and SMIL (`keySplines`, `<animateMotion>` with `<mpath>` + `rotate="auto"`). Or use native `op:"group"` (with `place:"back"|"front"`, optional `fx:"flex_row.css"` / `"bento_grid.css"`) and flat `props`.',
+      '- Units: origin (0,0) center, +x RIGHT, +y UP, `rotate` CCW deg, `fill:"none"` = hollow, `trim` 0=full / 1=hidden, `<prop>_loop` (`cycle`|`pingpong`|`offset`). Omit `file` on text for default font. Keep motion restrained, intentional, and editable.',
+      if (!hasMcp)
+        'Fallback ops file: write JSON to $opsPath (applied ONCE when turn ends; status in $opsResultPath).',
+    ].join('\n');
+  }
+
   return [
     'Motolii folders: own=$ownPath, shelves=$shelvesPath (panels: $ownPath/panels/<Name>.js).',
-    if (hasMcp) 'Live MCP "motolii" connected. ZERO-WASTE VISUAL LOOP: the scene tree, selected subtree, fonts, and stage.png are ALREADY above — do NOT shell out to python/grep or read multiple SKILL files first. Send ONE compact `apply_ops` call; animated edits automatically return a labeled 2x2 contact sheet (3 key moments + 6-frame ONION-SKIN trajectory in the bottom-right tile) so you can judge easing spacing, pivot stability, and static-part restraint at a glance (or call `render_frame(onion:true, from:0, to:1, steps:6)` anytime).',
+    if (hasMcp) 'Live MCP "motolii" connected. ZERO-WASTE VISUAL LOOP: the scene tree, selected subtree, fonts, and stage.png are ALREADY above — do NOT shell out to python/grep or read multiple SKILL files first. Send ONE compact `apply_ops` call; animated edits automatically return a labeled 2x2 contact sheet (3 key moments + 6-frame ONION-SKIN trajectory in the bottom-right tile) + `motionMetrics` (`movingAreaPct`, `orbitDrift`). Finish in 1 turn when clean; fix once only if warnings or defects appear.',
     '=== Role & Surgical Restraint (CRITICAL) ===',
     '- Be a quiet craftsman, NOT an ego-driven generator: preserve the user\'s existing layout, colors, and structure. When editing an existing scene or selected mark ("適当に良くして", "自然に動かして"), do NOT add unrequested backgrounds, cards, frames, or extra decorations.',
     '- Touch ONLY the minimal semantically meaningful parts — keep printed structure (frames, corners, barcodes, body text) rock-solid, and excel at what is tedious to keyframe by hand: semantic micro-motion (e.g. recycle arrows cycling smoothly along their triangle path, a dial hand ticking on its pivot, wave lines gliding inside an icon), staggered phase offsets, chasing `trim`/`trim_begin`/`trim_offset`, crisp Bezier easing, and seamless native `<prop>_loop` (`cycle` | `pingpong` | `offset`). Leave clean, human-editable native keyframes.',
@@ -241,6 +286,7 @@ Future<List<ContentBlock>> ownedFor(
             aeReference: reference,
             ownPath: ownFolder(),
             shelvesPath: shelves,
+            mode: guideModeFor(ws),
           )
         else
           'MCP "motolii" active (call get_host_reference(topic:"props"|"ops") if needed; fallback ops file: $opsPath).',

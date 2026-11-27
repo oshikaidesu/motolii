@@ -16,7 +16,7 @@ import 'package:motolii/workspace/agent/agent_pane.dart'
     show AgentStarterPrompts;
 import 'package:motolii/workspace/agent/agent_registry.dart' show agentRegistry;
 import 'package:motolii/workspace/agent/layer_code.dart'
-    show buildMotoliiGuide, composerHintFor, isCodeWorkspace;
+    show MotoliiGuideMode, buildMotoliiGuide, composerHintFor, isCodeWorkspace;
 import 'package:motolii/workspace/state/custom_panel_service.dart'
     show normalizePanelColorWord;
 import 'package:motolii/workspace/state/motolii_mcp_bridge.dart'
@@ -24,6 +24,7 @@ import 'package:motolii/workspace/state/motolii_mcp_bridge.dart'
         MotoliiMcpBridge,
         composeFilmstripPng,
         composeOnionSkinPng,
+        composeOnionSkinWithMetrics,
         inferAutoFilmstripTimes;
 import 'package:motolii/workspace/state/motolii_ops_schema.dart'
     show
@@ -734,17 +735,68 @@ struct Params {
         expect(bytes.length, greaterThan(200));
 
         final onionPath = '${tmp.path}/onion.png';
-        final onionRes = await composeOnionSkinPng(
+        final onionRes = await composeOnionSkinWithMetrics(
           inputs,
           onionPath,
           width: 160,
           height: 90,
         );
-        expect(onionRes, onionPath);
+        expect(onionRes, isNotNull);
+        expect(onionRes!.path, onionPath);
+        // Identical 1x1 input frames -> 0% moving area.
+        expect(onionRes.movingAreaPct, closeTo(0.0, 0.001));
+        expect(
+          await composeOnionSkinPng(inputs, onionPath, width: 160, height: 90),
+          onionPath,
+        );
         final onionBytes = File(onionPath).readAsBytesSync();
         expect(onionBytes.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
         expect(onionBytes.length, greaterThan(200));
       });
     },
   );
+
+  test('buildMotoliiGuide routes lean editExisting / emptyCreate / codeWorkspace guides', () {
+    final full = buildMotoliiGuide(
+      hasMcp: true,
+      fresh: '/tmp/fx',
+      opsPath: '/tmp/fx/ops.json',
+      opsResultPath: '/tmp/fx/ops_result.json',
+      hostTypes: '/shelves/motolii-host.d.ts',
+      uiTypes: '/shelves/motolii-ui.d.ts',
+      aeReference: '/ae/index.d.ts',
+      ownPath: '/own',
+      shelvesPath: '/shelves',
+    );
+    final edit = buildMotoliiGuide(
+      hasMcp: true,
+      fresh: '/tmp/fx',
+      opsPath: '/tmp/fx/ops.json',
+      opsResultPath: '/tmp/fx/ops_result.json',
+      hostTypes: '/shelves/motolii-host.d.ts',
+      uiTypes: '/shelves/motolii-ui.d.ts',
+      aeReference: '/ae/index.d.ts',
+      ownPath: '/own',
+      shelvesPath: '/shelves',
+      mode: MotoliiGuideMode.editExisting,
+    );
+    final create = buildMotoliiGuide(
+      hasMcp: true,
+      fresh: '/tmp/fx',
+      opsPath: '/tmp/fx/ops.json',
+      opsResultPath: '/tmp/fx/ops_result.json',
+      hostTypes: '/shelves/motolii-host.d.ts',
+      uiTypes: '/shelves/motolii-ui.d.ts',
+      aeReference: '/ae/index.d.ts',
+      ownPath: '/own',
+      shelvesPath: '/shelves',
+      mode: MotoliiGuideMode.emptyCreate,
+    );
+    expect(edit.length, lessThan(full.length * 0.6));
+    expect(edit, contains('FAST 1-SHOT LOOP'));
+    expect(edit, contains('orbitDrift'));
+    expect(edit, isNot(contains('Vism on demand')));
+    expect(create, contains('import_svg'));
+    expect(create.length, lessThan(full.length * 0.6));
+  });
 }
