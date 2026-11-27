@@ -6,18 +6,22 @@
 #include <math/mat4.h>
 #include <math/vec3.h>
 #include <math/vec4.h>
+#include <sqlite3.h>
 #include <thorvg.h>
 #include <utils/Entity.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <map>
 #include <string>
 #include <vector>
 
 #include "community/after_effects/lottie_slots.h"
+#include "community/script_runner/script_runner.h"
 #include "document/document.h"
 #include "document/edit/stroke_put.h"
 #include "document/evaluate/evaluate.h"
@@ -26,9 +30,11 @@
 #include "document/evaluate/evaluate_shape.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/material.h"
+#include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"
 #include "document/evaluate/sketch.h"
 #include "document/evaluate/value_at.h"
+#include "document/marks.h"
 #include "document/scripts/scripts.h"
 #include "media/midi_notes.h"
 #include "media/midi_roll.h"
@@ -159,11 +165,47 @@ void sketch_lines_set(Doc& d, int layer, DocShownLayer& t, double now) {
   }
 }
 
+// Feeds live document context (stage.time, stage.width/height, layer id) to a
+// 2D p5.js sketch and invalidates its displayed frame whenever a tracked layer
+// or live drag moves so procedural HUDs/overlays stay locked at 60fps.
+void sketch_host_sync(Doc& d, int layer, DocShownLayer& t, double now) {
+  if (!t.drawn || !t.drawn->sketchRun) return;
+  const double fps = std::max(1.0, doc_number(d, 0, "frame_rate", 0, 60));
+  const double start = doc_number(d, layer, "start", 0, 0);
+  t.drawn->sketchNow = now;
+  t.drawn->sketchRun->set_host_context(
+      layer, now, start, fps, doc_comp_wide(d), doc_comp_high(d),
+      doc_seconds(d), doc_stage_pixel(d, layer, now));
+  if (!t.drawn->sketchLive) return;
+  uint64_t h = 14695981039346656037ull;
+  const auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+  const auto mix_d = [&](double v) {
+    uint64_t bits = 0;
+    std::memcpy(&bits, &v, sizeof(bits));
+    mix(bits);
+  };
+  mix(d.file ? (uint64_t)sqlite3_total_changes(d.file) : 0ull);
+  mix((uint64_t)(int64_t)d.held.layer);
+  mix((uint64_t)std::llround(now * 1000.0));
+  for (const auto& [other, _] : d.on_stage.shown) {
+    if (other == layer) continue;
+    mix((uint64_t)other);
+    for (const char* prop : {"x", "y", "z", "size", "scale_x", "scale_y",
+                             "rotate", "opacity", "trim", "trim_begin"})
+      mix_d(doc_number(d, other, prop, now, 0));
+  }
+  if (h != t.drawn->sketchLiveStamp) {
+    t.drawn->sketchLiveStamp = h;
+    t.drawn->shownAt = t.drawn->sketchAt = -1;
+  }
+}
+
 // Brings a drawn layer's image to the layer's own time: its animation, its
 // effects and its trim. `since` is the time in seconds since the layer started.
 void drawing_shown(Doc& d, int layer, DocShownLayer& t, double now,
                    double since) {
   Stage& s = *d.stage;
+  sketch_host_sync(d, layer, t, now);
   if (t.drawn && t.drawn->seconds > 0.f)
     canvas_at(
         s, t.drawn,

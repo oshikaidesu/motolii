@@ -31,8 +31,8 @@ function __bitmap_new(bytes, stays) {
 }
 function __bitmap(i) { globalThis.__bytes = __bitmaps[i] || new Uint8Array(0); }
 function __flat(e) {
-  const keep = ['fillStyle', 'strokeStyle', 'lineWidth', 'lineCap', 'lineJoin', 'miterLimit', 'globalAlpha', 'globalCompositeOperation', 'font', 'textAlign', 'textBaseline', 'shadowBlur', 'shadowColor', 'shadowOffsetX', 'shadowOffsetY', 'filter', 'imageSmoothingEnabled'], saved = [];
-  let m = [1, 0, 0, 1, 0, 0], path = [], ux = 0, uy = 0, sx = 0, sy = 0, ops = [], clear = false, seen = 0;
+  const keep = ['fillStyle', 'strokeStyle', 'lineWidth', 'lineCap', 'lineJoin', 'miterLimit', 'globalAlpha', 'globalCompositeOperation', 'font', 'textAlign', 'textBaseline', 'shadowBlur', 'shadowColor', 'shadowOffsetX', 'shadowOffsetY', 'filter', 'imageSmoothingEnabled', 'lineDashOffset'], saved = [];
+  let m = [1, 0, 0, 1, 0, 0], path = [], ux = 0, uy = 0, sx = 0, sy = 0, ops = [], clear = false, seen = 0, dash = [];
   const X = (x, y) => m[0] * x + m[2] * y + m[4], Y = (x, y) => m[1] * x + m[3] * y + m[5];
   const M = (x, y) => { path.push(0, X(x, y), Y(x, y)), ux = sx = x, uy = sy = y; };
   const L = (x, y) => { if (!path.length) return M(x, y); path.push(1, X(x, y), Y(x, y)), ux = x, uy = y; };
@@ -46,7 +46,9 @@ function __flat(e) {
     return out;
   };
   const paint = (kind, style) => {
-    const g = typeof style === 'string' ? null : style, k = g ? [255, 255, 255, 255] : __rgba(style), a = k[3] * c.globalAlpha, more = g && g.kind ? ramp(g) : [];
+    const g = typeof style === 'string' ? null : style, k = g ? [255, 255, 255, 255] : __rgba(style), a = k[3] * c.globalAlpha;
+    let more = g && g.kind ? ramp(g) : [];
+    if (kind === 2 && dash.length && !more.length) { const sc = large(); more = [4, c.lineDashOffset * sc, dash.length, ...dash.map(v => v * sc)]; }
     if (!path.length || a <= 0) return;
     ops.push(kind, k[0], k[1], k[2], a, __blends[c.globalCompositeOperation] || 0, kind === 2 ? c.lineWidth * large() : 0, { round: 1, square: 2 }[c.lineCap] || 0, { round: 1, bevel: 2 }[c.lineJoin] || 0, path.length, more.length, __L);
     for (let i = 0; i < path.length; ++i) ops.push(path[i]);
@@ -63,15 +65,15 @@ function __flat(e) {
   const whole = (x, y, w, h) => X(x, y) <= 0 && Y(x, y) <= 0 && X(x + w, y + h) >= e.width && Y(x + w, y + h) >= e.height && !m[1] && !m[2];   // (a background(): what was painted before is gone)
   const box = (x, y, w, h) => { M(x, y), L(x + w, y), L(x + w, y + h), L(x, y + h), path.push(3), ux = sx, uy = sy; };
   const wipe = () => {   // (the spec's: a canvas told its size again is new; a page's own colour behind it, __adapter_canvas's sheet, is what it then shows)
-    ops = [], clear = true, path = [], m = [1, 0, 0, 1, 0, 0];
-    if (c) Object.assign(c, { fillStyle: '#000000', strokeStyle: '#000000', lineWidth: 1, globalAlpha: 1, globalCompositeOperation: 'source-over' });
+    ops = [], clear = true, path = [], m = [1, 0, 0, 1, 0, 0], dash = [];
+    if (c) Object.assign(c, { fillStyle: '#000000', strokeStyle: '#000000', lineWidth: 1, globalAlpha: 1, globalCompositeOperation: 'source-over', lineDashOffset: 0 });
     if (c && e.sheet) c.fillStyle = e.sheet, c.fillRect(0, 0, e.width, e.height), c.fillStyle = '#000000';
   };
   for (const side of ['width', 'height']) { let size = e[side]; Object.defineProperty(e, side, { get: () => size, set: v => { size = v, wipe(); }, configurable: true, enumerable: true }); }
   const alone = (f) => { const was = path; path = [], f(), path = was; };   // (fillRect and its like leave the path as it was)
   const c = { canvas: e, fillStyle: '#000000', strokeStyle: '#000000', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', miterLimit: 10, globalAlpha: 1, globalCompositeOperation: 'source-over', font: '10px sans-serif', textAlign: 'start', textBaseline: 'alphabetic', shadowBlur: 0, shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0, filter: 'none', imageSmoothingEnabled: true, lineDashOffset: 0,
-    save() { saved.push([m.slice(), keep.map(k => c[k])]); },
-    restore() { const s = saved.pop(); if (s) m = s[0], keep.forEach((k, i) => c[k] = s[1][i]); },
+    save() { saved.push([m.slice(), keep.map(k => c[k]), dash.slice()]); },
+    restore() { const s = saved.pop(); if (s) m = s[0], keep.forEach((k, i) => c[k] = s[1][i]), dash = s[2]; },
     setTransform(a, b, cc, d, x, y) { m = typeof a === 'object' ? [a.a, a.b, a.c, a.d, a.e, a.f] : [a, b, cc, d, x, y]; }, resetTransform() { m = [1, 0, 0, 1, 0, 0]; }, getTransform() { return { a: m[0], b: m[1], c: m[2], d: m[3], e: m[4], f: m[5] }; },
     transform(a, b, cc, d, x, y) { const [A, B, C2, D, E, F] = m; m = [A * a + C2 * b, B * a + D * b, A * cc + C2 * d, B * cc + D * d, A * x + C2 * y + E, B * x + D * y + F]; },
     translate(x, y) { c.transform(1, 0, 0, 1, x, y); }, scale(x, y) { c.transform(x, 0, 0, y, 0, 0); }, rotate(a) { const q = Math.cos(a), s = Math.sin(a); c.transform(q, s, -s, q, 0, 0); },
@@ -134,11 +136,12 @@ function __flat(e) {
           while (q < end) ops.push(o[q++]);
         } else while (q < end) { const t = o[q++]; ops.push(t); for (let p = t === 2 ? 3 : t === 3 ? 0 : 1; p > 0; --p, q += 2) P(o[q], o[q + 1]); }
         if (more && o[q] === 3) { const L = [m[0] * sx, m[1] * sx, m[2] * sy, m[3] * sy]; ops.push(3, L[0] * o[q + 1] + L[2] * o[q + 2], L[1] * o[q + 1] + L[3] * o[q + 2], L[0] * o[q + 3] + L[2] * o[q + 4], L[1] * o[q + 3] + L[3] * o[q + 4]), P(o[q + 5], o[q + 6]); for (let j = q + 7; j < q + more; ++j) ops.push(o[j]); }
+        else if (more && o[q] === 4) { ops.push(4, o[q + 1] * grow, o[q + 2]); for (let j = q + 3; j < q + more; ++j) ops.push(o[j] * grow); }
         else if (more) { ops.push(o[q]), P(o[q + 1], o[q + 2]), ops.push(o[q + 3] * grow), P(o[q + 4], o[q + 5]), ops.push(o[q + 6] * grow); for (let j = q + 7; j < q + more; ++j) ops.push(o[j]); }
         i = end + more;
       }
     },
-    clip() {}, setLineDash() {}, getLineDash() { return []; }, isPointInPath() { return false; }, isPointInStroke() { return false; }, getContextAttributes() { return {}; },
+    clip() {}, setLineDash(a) { dash = Array.isArray(a) ? a.map(Number).filter(v => isFinite(v) && v >= 0) : []; }, getLineDash() { return dash.slice(); }, isPointInPath() { return false; }, isPointInStroke() { return false; }, getContextAttributes() { return {}; },
     held() { return ops; }, take() { const o = Float64Array.from(ops), was = clear; ops = [], clear = false; return [was, o]; },
     fresh() { const o = Float64Array.from(ops.slice(clear ? 0 : seen)), was = clear; clear = false, seen = ops.length; return [was, o]; } };   // (what came since it was last asked, what it holds staying: another canvas's own picture)
   return c;

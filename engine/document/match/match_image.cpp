@@ -24,6 +24,7 @@
 #include "document/evaluate/value_at.h"
 #include "document/match.h"
 #include "document/match/rebuild.h"
+#include "document/scripts/script_reads.h"
 #include "document/scripts/scripts.h"
 #include "media/midi_notes.h"
 #include "media/midi_roll.h"
@@ -136,13 +137,17 @@ void sketch_picture(LayerBuild& build) {
                        under);
   if (!run->flat())
     why = run->ok() ? "not a 2D sketch: " + file : run->trouble();
-  else if (fxOk && (made.drawn = sketch_canvas(
-                        s, run,
-                        (doc_engine("third_party/filament_src/assets/fonts") /
-                         "Roboto-Medium.ttf")
-                            .generic_string(),
-                        1.f, lay, fx)))
-    s.playing.erase(made.drawn);
+  else {
+    // Wire live project queries (layer(), stage, audio, midi) into 2D sketches.
+    doc_script_reads(d, *run);
+    if (fxOk && (made.drawn = sketch_canvas(
+                     s, run,
+                     (doc_engine("third_party/filament_src/assets/fonts") /
+                      "Roboto-Medium.ttf")
+                         .generic_string(),
+                     1.f, lay, fx)))
+      s.playing.erase(made.drawn);
+  }
 }
 
 // A photo `aspect` times as wide as it is high, with an edge, rounded corners

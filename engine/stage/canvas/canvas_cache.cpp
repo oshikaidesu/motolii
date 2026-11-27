@@ -382,15 +382,19 @@ void canvas_at(Stage& s, Canvas2D* d, float seconds) {
     return;
   }
   if (d->look) d->look->setParameter("picture", d->texture, smooth);
-  const bool keep = d->look && d->cached.find(at) == d->cached.end() &&
+  // Host-reactive 2D sketches skip GPU/disk frame caching so edits to tracked
+  // layers never replay stale frames.
+  const bool keep = !d->sketchLive && d->look &&
+                    d->cached.find(at) == d->cached.end() &&
                     cache_bytes < cache_most;
   // Reserves the entry so the frame is cached only once. It is filled when the
   // driver thread is done.
   if (keep) d->cached[at] = nullptr, cache_bytes += cache_one(d);
-  const std::filesystem::path file = cache_file(d, at);
+  const std::filesystem::path file =
+      d->sketchLive ? std::filesystem::path{} : cache_file(d, at);
   auto pixels = std::make_shared<std::vector<uint8_t>>();
   // Cached on disk: upload it as it is instead of drawing it.
-  if (d->look && cache_read(file, *pixels, cache_one(d))) {
+  if (!d->sketchLive && d->look && cache_read(file, *pixels, cache_one(d))) {
     ++films_disk, interop::on_driver(s.engine, [&s, d, at, pixels, keep,
                                                 age = d->keepAge.load()] {
       cache_put(s, d, at, *pixels, true, keep, age);

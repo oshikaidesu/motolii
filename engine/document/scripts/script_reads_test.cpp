@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "community/script_runner/script_runner.h"
 #include "document/document.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/value_at.h"
@@ -192,6 +193,81 @@ TEST(ScriptReadsDoc, PastedRawAeExpressionReadsOtherLayerAndLoopOut) {
   const auto loop_copies = doc_copies_laid(*doc.d, 3, 1, 1.25);
   ASSERT_EQ(loop_copies.size(), 1u);
   EXPECT_NEAR(loop_copies[0].rotate, 25.0, 1e-3);
+}
+
+TEST(ScriptReadsDoc, Sketch2DReadsLiveLayersAndEncodesLineDash) {
+  MiniDoc doc;
+  doc.Say(1, "kind", "shape");
+  doc.Say(1, "name", "Target");
+  doc.Put(1, "x", 0.0, 0.0);
+
+  TempJs sketch("live_hud_2d", R"js(
+    function setup() {
+      createCanvas(1920, 1080);
+    }
+    function draw() {
+      clear();
+      const target = layer("Target");
+      const x = 100 + target.x * 100 + stage.time * 50;
+      const y = 200;
+      noFill();
+      stroke(255, 0, 0);
+      strokeWeight(2);
+      drawingContext.setLineDash([8, 4]);
+      line(x, y, x + 50, y);
+    }
+  )js");
+
+  const std::string p5 =
+      (RepoRoot() / "engine" / "third_party" / "js" / "p5" / "p5.min.js")
+          .generic_string();
+  Script run(sketch.path.generic_string(), p5);
+  ASSERT_TRUE(run.ok()) << run.trouble();
+  ASSERT_TRUE(run.flat());
+  ASSERT_TRUE(run.asks());
+
+  doc_script_reads(*doc.d, run);
+  run.set_host_context(2, 0.0, 0.0, 60.0, 1920.0, 1080.0, 8.0, 2.0 / 1080.0);
+
+  auto find_stroke = [](const std::vector<double>& o, double* x0,
+                        std::vector<double>* more_out) -> bool {
+    for (size_t i = 1; i + 12 <= o.size();) {
+      const double* p = &o[i];
+      const size_t n = (size_t)p[9], more = (size_t)p[10];
+      if (p[0] == 2.0 && n >= 3 && p[12] == 0.0) {
+        *x0 = p[13];
+        more_out->assign(p + 12 + n, p + 12 + n + more);
+        return true;
+      }
+      i += 12 + n + more;
+    }
+    return false;
+  };
+
+  double x0 = 0.0;
+  std::vector<double> more;
+  const auto p0 = run.paints_live(0, 0.0);
+  ASSERT_TRUE(find_stroke(p0, &x0, &more));
+  EXPECT_NEAR(x0, 100.0, 1e-4);
+  // Dash payload: [4, offset, count, seg0, seg1].
+  ASSERT_GE(more.size(), 5u);
+  EXPECT_DOUBLE_EQ(more[0], 4.0);
+  EXPECT_DOUBLE_EQ(more[2], 2.0);
+  EXPECT_NEAR(more[3], 8.0, 1e-4);
+  EXPECT_NEAR(more[4], 4.0, 1e-4);
+
+  // Move Target at the same frame 0 (like dragging on stage): must update
+  // immediately without stale frame memoization.
+  doc.Put(1, "x", 2.0, 0.0);
+  const auto p1 = run.paints_live(0, 0.0);
+  ASSERT_TRUE(find_stroke(p1, &x0, &more));
+  EXPECT_NEAR(x0, 300.0, 1e-4);
+
+  // Advance to t = 1.0s: stage.time contributes +50 px.
+  run.set_host_context(2, 1.0, 0.0, 60.0, 1920.0, 1080.0, 8.0, 2.0 / 1080.0);
+  const auto p2 = run.paints_live(60, 1.0);
+  ASSERT_TRUE(find_stroke(p2, &x0, &more));
+  EXPECT_NEAR(x0, 350.0, 1e-4);
 }
 
 }  // namespace

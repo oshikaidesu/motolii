@@ -183,6 +183,7 @@ void Script::reads_sound(SoundReader sound) {
 }
 void Script::reads_host(HostReads host) { own->project.host = std::move(host); }
 bool Script::sketch() const { return own->sketch; }
+bool Script::asks() const { return own->asks; }
 bool Script::says_text() const {
   return own->cx && JS_IsFunction(own->cx, own->text);
 }

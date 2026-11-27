@@ -873,6 +873,31 @@ struct Params {
     expect(schemaJson.length, lessThan(7600));
     expect(schemaJson, contains('"stagger"'));
     expect(schemaJson, contains('"analyze_reference"'));
+
+    // Verify all scene-editing guide modes recommend 1-layer reactive 2D p5.js
+    // sketches (layer(...).bounds + setLineDash) instead of spamming static SVGs.
+    for (final mode in const [
+      MotoliiGuideMode.editExisting,
+      MotoliiGuideMode.emptyCreate,
+      MotoliiGuideMode.full,
+    ]) {
+      final guide = buildMotoliiGuide(
+        hasMcp: true,
+        fresh: '/tmp/fx',
+        opsPath: '/tmp/ops.json',
+        opsResultPath: '/tmp/ops.result.json',
+        hostTypes: '/tmp/host.d.ts',
+        uiTypes: '/tmp/ui.d.ts',
+        aeReference: '/tmp/ae.d.ts',
+        ownPath: '/tmp/own',
+        shelvesPath: '/tmp/shelves',
+        mode: mode,
+      );
+      expect(guide, contains('layer("Name").bounds'), reason: 'mode=$mode');
+      expect(guide, contains('"kind":"image"'), reason: 'mode=$mode');
+      expect(guide, contains('3.2154'), reason: 'mode=$mode');
+      expect(guide, contains('setLineDash'), reason: 'mode=$mode');
+    }
   });
 
   testWidgets(

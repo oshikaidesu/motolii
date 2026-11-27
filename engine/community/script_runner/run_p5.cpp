@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <sstream>
 #include <string>
 
 #include "base/file_read.h"
@@ -196,6 +197,31 @@ std::vector<int> Script::lines() const {
 std::vector<double> Script::paints(int frame, int had, int pic) {
   return numbers("__paints(" + std::to_string(frame) + "," +
                  std::to_string(had) + "," + std::to_string(pic) + ")");
+}
+void Script::set_host_context(int layerId, double timeSec, double startSec,
+                              double fps, double wide, double high,
+                              double duration, double px) {
+  if (!own->cx) return;
+  JS_UpdateStackTop(own->rt);
+  JSValue g = JS_GetGlobalObject(own->cx);
+  JSValue k = JS_NewObject(own->cx);
+  JS_SetPropertyStr(own->cx, k, "id", JS_NewInt32(own->cx, layerId));
+  JS_SetPropertyStr(own->cx, k, "time", JS_NewFloat64(own->cx, timeSec));
+  JS_SetPropertyStr(own->cx, k, "start", JS_NewFloat64(own->cx, startSec));
+  JS_SetPropertyStr(own->cx, k, "fps", JS_NewFloat64(own->cx, fps));
+  JS_SetPropertyStr(own->cx, k, "wide", JS_NewFloat64(own->cx, wide));
+  JS_SetPropertyStr(own->cx, k, "high", JS_NewFloat64(own->cx, high));
+  JS_SetPropertyStr(own->cx, k, "round", JS_NewFloat64(own->cx, duration));
+  JS_SetPropertyStr(own->cx, k, "px", JS_NewFloat64(own->cx, px));
+  JS_SetPropertyStr(own->cx, g, "__hostK", k);
+  JS_SetPropertyStr(own->cx, g, "__hostT", JS_NewFloat64(own->cx, timeSec));
+  JS_FreeValue(own->cx, g);
+}
+std::vector<double> Script::paints_live(int frame, double timeSec) {
+  std::ostringstream js;
+  js.precision(17);
+  js << "__live_paints(" << frame << ',' << timeSec << ')';
+  return numbers(js.str());
 }
 std::vector<double> Script::numbers(const std::string& js) {
   JS_UpdateStackTop(

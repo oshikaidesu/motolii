@@ -35,6 +35,8 @@
 
 namespace motolii {
 
+class Script;
+
 // Drawing options of a flat layer drawn by ThorVG. Lengths are fractions of the
 // layer height unless noted; see over().
 struct Canvas2DFx {
@@ -176,6 +178,13 @@ struct Canvas2D {
   std::function<void(int)> redraw;
   // 2D sketch frame producer (see canvas_sketch.h). Main thread.
   std::function<std::vector<double>(int, int)> sketch;
+  // The Script behind a 2D p5.js sketch (main thread).
+  std::shared_ptr<Script> sketchRun;
+  // True when the 2D sketch reads live scene state (layer()/stage/audio/midi).
+  bool sketchLive = false;
+  // Last live scene hash & document time evaluated for a host-reactive sketch.
+  uint64_t sketchLiveStamp = 0;
+  double sketchNow = 0.0;
   // Sketch line activation (see sketch_marked in script.h). Main thread.
   std::shared_ptr<std::map<int, double>> sketchLines;
   // The frame last requested from `sketch`, which the canvas will hold. Main

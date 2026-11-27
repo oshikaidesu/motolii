@@ -96,6 +96,17 @@ class Script {
   // the result of
   // __paints in p5_stand.h.
   std::vector<double> paints(int frame, int had, int pic = -1);
+  // Returns true if the script references live project reads (layer(), stage.,
+  // audio, midi, layerValue, etc.).
+  bool asks() const;
+  // Sets globalThis.__hostT and globalThis.__hostK for host_prelude.js so 2D
+  // p5.js sketches can query live layer()/stage/audio/midi at any frame.
+  void set_host_context(int layerId, double timeSec, double startSec,
+                        double fps, double wide, double high, double duration,
+                        double px);
+  // Evaluates one live frame of a host-reactive 2D p5.js sketch at `timeSec`
+  // without __frames memoization so scene edits appear immediately.
+  std::vector<double> paints_live(int frame, double timeSec);
   // Lets the sketch read the value of another layer: layerValue(id, name, t,
   // otherwise, copy) in its code gives what `read` answers, or NaN while none
   // is set. `copy` is which copy (a split text's letter) is read, -1 (left

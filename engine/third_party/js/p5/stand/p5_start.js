@@ -8,6 +8,7 @@ function __to(f) {
   if (!__frames.length) __U = 3.2154 / (globalThis.height || 400), p5.instance._lastTargetFrameTime = -Infinity;   // (here, not after new p5(): an async setup() has its size only by now. p5's _draw waits a frame's time after setup, and at frameRate(30) that is a first frame with nothing on it)
   while (__frames.length <= f) {
     const was = globalThis.frameCount, q = __Q, last = __frames[__frames.length - 1];
+    if (globalThis.__hostK) globalThis.__hostT = (__hostK.start || 0) + __frames.length / 60;
     if (q.length) __placed = [];
     if (__film) __film_step();
     __T += 1000 / 60, __Q = [];
@@ -46,6 +47,30 @@ function __paints(f, had, pic) {   // (what makes frame f on a canvas holding fr
   const all = new Float64Array(n);
   all[0] = go ? 0 : 1;
   for (let i = first, at = 1; i <= f; at += frames[i++].length) all.set(frames[i], at);
+  return all;
+}
+function __live_paints(f, tSec) {   // (a single live frame for a host-reactive 2D sketch: reads current layer()/stage/audio/midi at tSec without memoizing stale frames)
+  if (!__2d) return __paints(f, -1, -1);
+  globalThis.__hostT = tSec;
+  if (!__frames.length) __U = 3.2154 / (globalThis.height || 400);
+  p5.instance._lastTargetFrameTime = -Infinity;
+  __T = (f + 1) * (1000 / 60);
+  if (p5.instance && p5.instance._setProperty) p5.instance._setProperty('frameCount', f);
+  const q = __Q;
+  if (q.length) {
+    __Q = [];
+    if (globalThis.__audio_step) __audio_step();
+    __timers_due();
+    q.forEach(g => g(__T));
+    __jobs();
+  } else if (p5.instance && typeof p5.instance.redraw === 'function') {
+    p5.instance.redraw();
+    __jobs();
+  }
+  const [, o] = __canvas.take();
+  const all = new Float64Array(1 + o.length);
+  all[0] = 1;
+  all.set(o, 1);
   return all;
 }
 function __most() {   // (as many copies as its first seconds draw at once, a second of waiting at most)

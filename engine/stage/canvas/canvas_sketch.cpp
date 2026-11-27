@@ -256,8 +256,9 @@ void sketch_draw(Canvas2D* d, const std::vector<double>& o) {
                     b = (uint8_t)std::lround(p[3]),
                     a = (uint8_t)std::lround(p[4]);
       const bool conic = more && end[0] == 3.0;
+      const bool dashed = more >= 3 && end[0] == 4.0;
       if (p[0] == 1.0) {
-        if (more && !conic)
+        if (more && !conic && !dashed)
           one->fill(sketch_ramp(end, more));
         else
           one->fill(r, g, b, a);
@@ -265,7 +266,14 @@ void sketch_draw(Canvas2D* d, const std::vector<double>& o) {
         one->strokeWidth((float)p[6]),
             one->strokeCap((tvg::StrokeCap)(int)p[7]),
             one->strokeJoin((tvg::StrokeJoin)(int)p[8]);
-        if (more && !conic)
+        if (dashed) {
+          const size_t cnt = std::min((size_t)end[2], more - 3);
+          std::vector<float> segs(cnt);
+          for (size_t k = 0; k < cnt; ++k) segs[k] = (float)end[3 + k];
+          if (!segs.empty())
+            one->strokeDash(segs.data(), (uint32_t)segs.size(), (float)end[1]);
+          one->strokeFill(r, g, b, a);
+        } else if (more && !conic)
           one->strokeFill(sketch_ramp(end, more));
         else
           one->strokeFill(r, g, b, a);
@@ -313,11 +321,15 @@ Canvas2D* sketch_canvas(Stage& s, std::shared_ptr<Script> run,
         d->sketchScene->scale(fit / run->density());
         d->sketchLines = std::make_shared<std::map<int, double>>();
         for (const int line : run->lines()) (*d->sketchLines)[line] = 1.0;
+        d->sketchRun = run;
+        d->sketchLive = run->asks();
         // Fetches the paint commands for a frame and scales the alpha of each
         // by the current value of the parameter attached to its source line, as
         // evaluated by doc_evaluate.
         d->sketch = [run, d, lines = d->sketchLines](int at, int had) {
-          std::vector<double> o = run->paints(at, had);
+          std::vector<double> o = d->sketchLive
+                                      ? run->paints_live(at, d->sketchNow)
+                                      : run->paints(at, had);
           for (size_t i = 1; i + 12 <= o.size();) {
             double* p = &o[i];
             const size_t n = (size_t)p[9], more = (size_t)p[10];
