@@ -248,13 +248,13 @@ def build_harness_prompt_blocks(info, sc, supports_image=False):
 
     if not layers:
         guide = "\n".join([
-            'Live MCP "motolii" connected. FAST 1-SHOT LOOP: do NOT shell out to python/grep or read SKILL files / `get_host_reference` first. Build in ONE compact `apply_ops` call (`op:"import_svg"` or native `group`); ensure high contrast against the stage background (or include a `<rect>` background inside `<svg>`). Animated edits automatically return a labeled 2x2 contact sheet + 5f ONION-SKIN + `motionMetrics`. If warnings are empty and the sheet looks clean, finish in 1 turn; fix once only if a warning or visual defect appears.',
+            'Live MCP "motolii" connected. FAST 1-SHOT LOOP: do NOT shell out to python/grep or read SKILL files / `get_host_reference` first. Build in ONE compact `apply_ops` call (`op:"import_svg"` or native `group`); ensure high contrast against the stage background (or include a `<rect>` background inside `<svg>`). Animated edits automatically return a labeled 2x2 contact sheet + 5f ONION-SKIN + `motionMetrics`. If warnings are empty and the sheet looks clean, finish in 1 turn (reply in 1 short sentence); fix once only if a warning or visual defect appears.',
             '- Preferred creation: `{"op":"import_svg","svg":"<svg viewBox=\\"0 0 1920 1080\\">...</svg>"}` natively compiles `<g>` pivots, `<use>`, gradients, `<clipPath>`/`<mask>`, CSS `@keyframes` (`infinite`/`alternate`/`steps()`/negative delay/selectors), and SMIL (`keySplines`, `<animateMotion>` with `<mpath>` + `rotate="auto"`). Or use native `op:"group"` and flat `props`.',
             '- Units: origin (0,0) center, +x RIGHT, +y UP, `rotate` CCW deg, `fill:"none"` = hollow, `trim` 0=full / 1=hidden, `<prop>_loop` (`cycle`|`pingpong`|`offset`). Keep motion restrained, intentional, and editable.',
         ])
     else:
         guide = "\n".join([
-            'Live MCP "motolii" connected. FAST 1-SHOT LOOP: the scene tree, selected subtree, and stage preview are ALREADY below — do NOT run python/grep or read SKILL/scene.json files. Send ONE compact `apply_ops` immediately. Motolii returns a 2x2 contact sheet (bottom-right = 5f ONION-SKIN trajectory) + `motionMetrics` (`movingAreaPct`, `orbitDrift`, `warnings`). If warnings are empty and the onion-skin looks clean, FINISH immediately; only do 1 quick fix `op:"update"` if a warning or visual flaw appears.',
+            'Live MCP "motolii" connected. FAST 1-SHOT LOOP: the scene tree, selected subtree, and stage preview are ALREADY below — do NOT run python/grep or read SKILL/scene.json files. Send ONE compact `apply_ops` immediately. Motolii returns a 2x2 contact sheet (bottom-right = 5f ONION-SKIN trajectory) + `motionMetrics` (`movingAreaPct`, `orbitDrift`, `warnings`). If warnings are empty and the onion-skin looks clean, FINISH immediately (reply in 1 short sentence); only do 1 quick fix `op:"update"` if a warning or visual flaw appears.',
             '=== Quiet Craftsman / Surgical Restraint ===',
             "- Preserve the user's existing layout, colors, and structure. Never add unrequested backgrounds, cards, frames, or filler.",
             '- Touch ONLY minimal semantically meaningful parts — keep printed structure (frames, corners, barcodes, body text) rock-solid. Excel at what is tedious by hand: semantic micro-motion, staggered phase offsets, chasing `trim`/`trim_begin`/`trim_offset`, crisp Bezier easing, and native `<prop>_loop` (`cycle` | `pingpong` | `offset`). Leave clean human-editable native keyframes.',
@@ -292,7 +292,7 @@ def build_harness_prompt_blocks(info, sc, supports_image=False):
     return blocks
 
 
-def run_acp_agent(agent_cmd, info, sc, cwd, model_id=""):
+def run_acp_agent(agent_cmd, info, sc, cwd, model_id="", effort_id=""):
     """Drives any ACP-compliant CLI agent over stdio JSON-RPC against live Motolii MCP."""
     proc = subprocess.Popen(
         shlex.split(agent_cmd),
@@ -369,11 +369,17 @@ def run_acp_agent(agent_cmd, info, sc, cwd, model_id=""):
         }
         sess = send_req("session/new", {"cwd": cwd, "mcpServers": [mcp_entry]})
         sid = sess["result"]["sessionId"]
+        opts = sess.get("result", {}).get("configOptions", [])
         if model_id:
-            # Try ACP config option or session/set_model if supported
-            for opt in sess.get("result", {}).get("configOptions", []):
+            for opt in opts:
                 if opt.get("category") == "model" or opt.get("id") == "model":
-                    send_req("session/set_config_option", {"sessionId": sid, "configId": opt["id"], "value": model_id})
+                    r = send_req("session/set_config_option", {"sessionId": sid, "configId": opt["id"], "value": model_id})
+                    opts = (r.get("result") or {}).get("configOptions", opts)
+                    break
+        if effort_id:
+            for opt in opts:
+                if opt.get("category") == "thought_level" or "effort" in str(opt.get("id", "")).lower():
+                    send_req("session/set_config_option", {"sessionId": sid, "configId": opt["id"], "value": effort_id})
                     break
         blocks = build_harness_prompt_blocks(info, sc, supports_image=supports_image)
         prompt_t0 = time.time()
@@ -461,6 +467,7 @@ def main():
     ap.add_argument("--baseline", action="store_true", help="Run fast deterministic baseline ops (0 LLM cost)")
     ap.add_argument("--agent-cmd", default="", help="ACP agent CLI command (e.g. 'opencode acp')")
     ap.add_argument("--model", default="", help="Optional ACP model config value")
+    ap.add_argument("--effort", default="", help="Optional ACP thought_level/effort value (e.g. low)")
     ap.add_argument("--only", default="", help="Comma-separated scenario IDs to run")
     args = ap.parse_args()
     if not args.baseline and not args.agent_cmd:
@@ -502,7 +509,7 @@ def main():
             elapsed = time.time() - t0
         else:
             own_dir = os.path.expanduser("~/Library/Application Support/Motolii")
-            run = run_acp_agent(args.agent_cmd, info, sc, own_dir, model_id=args.model)
+            run = run_acp_agent(args.agent_cmd, info, sc, own_dir, model_id=args.model, effort_id=args.effort)
             tools = run["tools"]
             tool_trace = run["tool_trace"]
             ttft = run["ttft"]
