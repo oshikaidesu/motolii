@@ -95,6 +95,20 @@ class AcpChatSession extends ChangeNotifier {
   var supportsImage = false;
   var supportsAudio = false;
 
+  /// Whether stage/preview images are attached to prompts and MCP tool results.
+  /// Automatically falls back to false if the active model rejects image input,
+  /// and resets to true when switching models.
+  bool _sendImages = true;
+  bool get sendImages => _sendImages;
+  set sendImages(bool value) {
+    if (_sendImages == value) return;
+    _sendImages = value;
+    onSendImagesChanged?.call(value);
+    notifyListeners();
+  }
+
+  void Function(bool sendImages)? onSendImagesChanged;
+
   /// Active execution plan streamed via ACP `plan` updates.
   var plan = <PlanEntry>[];
 
@@ -442,14 +456,17 @@ class AcpChatSession extends ChangeNotifier {
     if (client == null || session == null) return;
     sending = true;
     notifyListeners();
+    List<ContentBlock> buildBlocks({required bool allowImages}) => [
+      TextContentBlock(text: text),
+      for (final b in more)
+        if (allowImages || b is! ImageContent) b,
+    ];
+    final hadImages = _sendImages && more.any((b) => b is ImageContent);
     try {
       await client.client.prompt(
         PromptRequest(
           sessionId: session,
-          prompt: [
-            TextContentBlock(text: text),
-            ...more,
-          ],
+          prompt: buildBlocks(allowImages: _sendImages),
         ),
       );
     } on RpcError catch (e) {
@@ -459,6 +476,29 @@ class AcpChatSession extends ChangeNotifier {
         needsSignIn = true;
         signInWhy = _cleanAuthReason(e.message);
         _again = () => _prompt(text, more);
+      } else if (hadImages) {
+        // Text-only models behind an image-capable ACP proxy reject image blocks
+        // (often with a generic -32603); auto-fallback to text-only and retry once.
+        sendImages = false;
+        try {
+          await client.client.prompt(
+            PromptRequest(
+              sessionId: session,
+              prompt: buildBlocks(allowImages: false),
+            ),
+          );
+        } on RpcError catch (e2) {
+          if (e2.code == ErrorCode.authRequired.code ||
+              _looksLikeAuthFailure(e2.message)) {
+            needsSignIn = true;
+            signInWhy = _cleanAuthReason(e2.message);
+            _again = () => _prompt(text, more);
+          } else {
+            entries.add(Entry(Said.error, e2.message));
+          }
+        } catch (e2) {
+          entries.add(Entry(Said.error, '$e2'));
+        }
       } else {
         entries.add(Entry(Said.error, e.message));
       }
@@ -484,6 +524,10 @@ class AcpChatSession extends ChangeNotifier {
       options = (await client.client.setSessionConfigOption(
         SetValueIdConfigOption(sessionId: session, configId: id, value: value),
       )).configOptions;
+      if (id.toLowerCase() == 'model' && !_sendImages) {
+        _sendImages = true;
+        onSendImagesChanged?.call(true);
+      }
     } catch (e) {
       entries.add(Entry(Said.error, '$e'));
     }

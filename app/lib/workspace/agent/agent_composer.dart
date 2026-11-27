@@ -220,6 +220,22 @@ class _AgentComposerState extends State<AgentComposer> {
                       ),
                     ),
                   ),
+                  if (talk.supportsImage)
+                    Pressable(
+                      key: const ValueKey('agent-vision-toggle'),
+                      onTap: () => talk.sendImages = !talk.sendImages,
+                      builder: (context, h) => Padding(
+                        padding: EdgeInsets.only(right: Shape.s(8)),
+                        child: Text(
+                          talk.sendImages ? 'Vision' : 'Text-only',
+                          style: TextStyles.label(
+                            talk.sendImages
+                                ? (h ? Grey.g95 : Accent.ink)
+                                : (h ? Grey.g95 : Grey.g63),
+                          ),
+                        ),
+                      ),
+                    ),
                   const Spacer(),
                   _button(talk),
                 ],

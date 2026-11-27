@@ -99,20 +99,25 @@ class _AgentPaneState extends State<AgentPane> {
       if (ws.documentFolder case final df? when df.isNotEmpty) df,
       shelvesFolder(),
     ];
-    final session = AcpChatSession(
-      a.name,
-      AcpAgentConfig(
-        command: c.command,
-        args: c.args,
-        env: c.env,
-        workingDirectory: ownFolder(),
-      ),
-      ownFolder(),
-      line: a.line,
-      env: a.env,
-      mcpServers: [?mcp],
-      additionalDirectories: extraDirs,
-    )..start();
+    final session =
+        AcpChatSession(
+            a.name,
+            AcpAgentConfig(
+              command: c.command,
+              args: c.args,
+              env: c.env,
+              workingDirectory: ownFolder(),
+            ),
+            ownFolder(),
+            line: a.line,
+            env: a.env,
+            mcpServers: [?mcp],
+            additionalDirectories: extraDirs,
+          )
+          ..onSendImagesChanged = (on) {
+            MotoliiMcpBridge.instance.includeImages = on;
+          }
+          ..start();
     final list = [..._sessions.value];
     if (_addingThread || list.isEmpty) {
       list.add(session);
@@ -158,7 +163,9 @@ class _AgentPaneState extends State<AgentPane> {
     final attachments = [..._attachments];
     if (_attachments.isNotEmpty) setState(() => _attachments.clear());
     final ws = WorkspaceScope.read(context), code = layerCode(ws);
-    MotoliiMcpBridge.instance.attach(ws);
+    MotoliiMcpBridge.instance
+      ..attach(ws)
+      ..includeImages = talk.sendImages;
     final fresh = newFolder();
     final isFirstTurn = !talk.entries.any((e) => e.who == Said.you);
     final more = projectOpen(ws)
@@ -166,7 +173,7 @@ class _AgentPaneState extends State<AgentPane> {
             ws,
             code,
             fresh,
-            supportsImage: talk.supportsImage,
+            supportsImage: talk.supportsImage && talk.sendImages,
             hasMcp: talk.mcpServers.isNotEmpty,
             includeGuide: isFirstTurn || talk.mcpServers.isEmpty,
             attachments: attachments,

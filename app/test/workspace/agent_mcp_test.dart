@@ -954,6 +954,14 @@ struct Params {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('agent-effort-high')), findsOneWidget);
       expect(find.byKey(const ValueKey('agent-model-m0')), findsNothing);
+
+      // sendImages toggle propagates cleanly to MCP bridge callback.
+      bool? synced;
+      session.onSendImagesChanged = (on) => synced = on;
+      expect(session.sendImages, isTrue);
+      session.sendImages = false;
+      expect(session.sendImages, isFalse);
+      expect(synced, isFalse);
     },
   );
 }

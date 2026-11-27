@@ -66,6 +66,11 @@ class MotoliiMcpBridge {
   WorkspaceController? _ws;
   Future<void> _mutationChain = Future<void>.value();
 
+  /// When false (text-only models or user toggled Text-only), `get_scene` and
+  /// `apply_ops` still compute deterministic motion metrics/warnings while
+  /// omitting base64 image blocks that text-only models reject.
+  bool includeImages = true;
+
   /// Binds the active workspace so tool calls operate on the currently open project
   /// and eagerly starts the local MCP server once a project is open.
   void attach(WorkspaceController ws) {
@@ -541,7 +546,7 @@ class MotoliiMcpBridge {
     final m = ws.inside!;
     switch (name) {
       case 'get_scene':
-        final wantPreview = args['preview'] != false;
+        final wantPreview = includeImages && args['preview'] != false;
         var frames =
             <({double at, String path, String data, String mimeType})>[];
         if (wantPreview) {
@@ -974,13 +979,13 @@ class MotoliiMcpBridge {
             if (!ok) 'isError': true,
             'content': [
               {'type': 'text', 'text': payload},
-              if (filmstrip != null)
+              if (includeImages && filmstrip != null)
                 {
                   'type': 'image',
                   'data': filmstrip.data,
                   'mimeType': filmstrip.mimeType,
                 }
-              else
+              else if (includeImages)
                 for (final f in frames)
                   {'type': 'image', 'data': f.data, 'mimeType': f.mimeType},
             ],
