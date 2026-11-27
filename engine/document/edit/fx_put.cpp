@@ -131,6 +131,9 @@ std::string make_instance_id(const std::vector<std::string>& list) {
 }  // namespace
 
 bool doc_fx_file(Doc& d, int layer, const char* file, double now) {
+  if (file && std::filesystem::path(file).extension() == ".af") {
+    return doc_say(d, layer, "audio_fx", file);
+  }
   std::vector<std::string> list = doc_fx_entries(d, layer, true);
   // Always add a new instance with a unique ID; never toggle. The same effect
   // may appear on a layer more than once with independent parameters, as in

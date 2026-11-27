@@ -25,6 +25,7 @@ namespace motolii {
 struct Heard {
   GstElement* bin = nullptr;
   std::string file;
+  std::string audio_fx;
   // True while the player is playing.
   bool on = false;
   // The position in the file, in seconds, that the current time gives. It is -1

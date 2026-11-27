@@ -146,6 +146,9 @@ String customPanelCtxJson(
           'clip': (m?.valueOrShown(l.id, 'clip', at) ?? 0.0) > 0.5,
           'script': m?.word(l.id, 'script') ?? '',
           'fx': m?.word(l.id, 'fx') ?? '',
+          'audio_fx': m?.word(l.id, 'audio_fx') ?? '',
+          'data_file': m?.word(l.id, 'data_file') ?? '',
+          'data_row': m?.valueOrShown(l.id, 'data_row', at) ?? 0.0,
           'keys': [
             for (final f in l.keys)
               double.parse((f / (fps > 0 ? fps : 60.0)).toStringAsFixed(3)),

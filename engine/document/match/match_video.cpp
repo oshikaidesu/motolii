@@ -12,6 +12,7 @@
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/match/rebuild.h"
+#include "media/audio_fx.h"
 #include "media/video_datamosh.h"
 #include "media/video_layer.h"
 #include "stage/canvas/canvas_cache.h"
@@ -48,6 +49,8 @@ Stage::Sound video_sound(Doc& d, int layer, Video* v, const std::string& file) {
          t <= end + 1e-9 && a.loud.size() < 30 * 3600; t += 1.0 / 30.0)
       a.loud.push_back((float)doc_number(
           d, layer, "volume", d.video_export.written_from + a.on + t, 1));
+  a.audio_fx = doc_word(d, layer, "audio_fx");
+  a.audio_fx_ffmpeg = audio_fx_ffmpeg(a.audio_fx);
   return a;
 }
 

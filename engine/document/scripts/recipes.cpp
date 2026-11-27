@@ -305,6 +305,22 @@ std::string doc_folder_names(const char* folder, const char* extension) {
           }
           if (fresh.about.empty()) fresh.about = "Apple Vision recognition mask";
         }
+      } else if (f.extension() == ".af") {
+        fresh.ok = true;
+        fresh.name = f.stem().generic_string();
+        fresh.label = "Audio";
+        std::ifstream in(path);
+        std::string first;
+        if (std::getline(in, first) && first.rfind("// ", 0) == 0) {
+          const size_t colon = first.find(':');
+          if (colon != std::string::npos) {
+            fresh.name = first.substr(3, colon - 3);
+            const size_t s = first.find_first_not_of(' ', colon + 1);
+            if (s != std::string::npos) fresh.about = first.substr(s);
+          }
+        }
+        if (fresh.about.empty()) fresh.about = "Audio DSP filter chain";
+        fresh.tags = "sound audio";
       } else {
         const std::string read = isf_file(path);
         if (!read.empty()) {

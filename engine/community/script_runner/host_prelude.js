@@ -124,6 +124,16 @@
           return { open: 0, a: 0, i: 0, u: 0, e: 0, o: 0, energy: 0 };
         return g.layerLipSync(id, tOf(t));
       },
+      data(file, row, t) {
+        if (!exists || !g.layerData)
+          return { rows: [], headers: [], row: null, index: 0, count: 0, file: '' };
+        return g.layerData(
+          id,
+          file === undefined || file === null ? '' : String(file),
+          row === undefined || row === null ? -1 : row | 0,
+          tOf(t)
+        );
+      },
       get name() { return word('name'); },
       get kind() { return word('kind'); },
       get text() { return word('text'); },
@@ -338,6 +348,16 @@
       return Number.isNaN(v) ? fb : v;
     },
     word(prop) { return g.layerWord ? g.layerWord(0, prop) : ''; },
+    data(file, row, t) {
+      if (!g.layerData)
+        return { rows: [], headers: [], row: null, index: 0, count: 0, file: '' };
+      return g.layerData(
+        0,
+        file === undefined || file === null ? '' : String(file),
+        row === undefined || row === null ? -1 : row | 0,
+        now(t)
+      );
+    },
   };
 
   g.layer = layer;

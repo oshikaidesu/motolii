@@ -1388,6 +1388,20 @@ final _propSpecList = <MotoliiPropSpec>[
     keyframeable: true,
   ),
   MotoliiPropSpec('beats', isWord: false, kinds: {'video'}, low: 0, high: 60),
+  MotoliiPropSpec('audio_fx', isWord: true, kinds: {'video'}),
+  MotoliiPropSpec(
+    'data_file',
+    isWord: true,
+    kinds: {..._visibleKinds, 'stage'},
+  ),
+  MotoliiPropSpec(
+    'data_row',
+    isWord: false,
+    kinds: {..._visibleKinds, 'stage'},
+    low: 0,
+    high: 1e6,
+    keyframeable: true,
+  ),
   MotoliiPropSpec('keyed', isWord: false, kinds: {'video'}, low: 0, high: 1),
   MotoliiPropSpec('mosh', isWord: false, kinds: {'video'}, low: 0, high: 1),
   MotoliiPropSpec(

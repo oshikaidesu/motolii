@@ -28,10 +28,11 @@ const char* motolii_create_scripts(Motolii* m) {
 const char* motolii_effects(Motolii* m) {
   return by_look(m, [=] {
     // Dynamic effect discovery: shaders, Filament viewer JSON, AI/Vision
-    // models (.vision/.onnx), splat scripts, and AbsentMotion presets.
+    // models (.vision/.onnx), splat scripts, AbsentMotion presets, and audio DSP (.af).
     std::string out = doc_folder_names(
         "effects", ".wgsl .fs .mjs .js .json .am .vision .onnx");
-    for (const std::string& more : {doc_aviutl_names(), doc_ae_plugin_names()})
+    for (const std::string& more : {doc_folder_names("audio_fx", ".af"),
+                                    doc_aviutl_names(), doc_ae_plugin_names()})
       if (!more.empty()) out += (out.empty() ? "" : "\n") + more;
     return (said_word() = out).c_str();
   });

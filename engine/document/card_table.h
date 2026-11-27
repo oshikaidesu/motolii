@@ -92,11 +92,10 @@ inline const DocCard doc_cards[] = {
     // around it and keeps no
     // halo, because ThorVG's glow does that.
     {"Shine", "emissive", "kind", "!solid", true, true},
-    // Audio of a video/sound layer: volume (keyframeable; fade in/out also
-    // lives on the timeline bar) and beat-detection threshold. Clip in-point
-    // (slip) and speed live on the timeline; per-layer frame_rate is handled by
-    // effects.
-    {"Audio", "volume beats", "kind", "video"},
+    // Audio of a video/sound layer: volume, beat detection, and audio DSP FX.
+    {"Audio", "volume beats audio_fx", "kind", "video"},
+    // External CSV/JSON data binding (data_file + keyframeable data_row).
+    {"Data", "data_file data_row", nullptr, nullptr, true},
     // Embedded source playback segments (Lottie marker, glTF animation); kept
     // under More until needed.
     {"Playback", "marker animation", "kind", "image solid", true},

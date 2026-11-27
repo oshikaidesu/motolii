@@ -1,0 +1,4 @@
+// Bass Boost: Warm low-end punch with soft-knee compressor
+// --label:Audio
+eq=6:-1:1.5
+comp=0.45:3

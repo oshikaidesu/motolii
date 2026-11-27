@@ -30,6 +30,7 @@
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
+#include "document/scripts/data_bind.h"
 #include "document/scripts/scripts.h"
 #include "media/midi_notes.h"
 #include "media/sound_level.h"
@@ -856,6 +857,19 @@ void doc_script_reads(Doc& d, Script& run) {
       }
     }
     return {best.open, best.a, best.i, best.u, best.e, best.o, best.energy};
+  };
+  host.data_json = [&d](int layer, const std::string& file, int rowOverride,
+                        double t) -> std::string {
+    std::string target = file;
+    int row = rowOverride;
+    {
+      std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+      if (target.empty()) target = doc_word(d, layer, "data_file");
+      if (target.empty() && layer > 0) target = doc_word(d, 0, "data_file");
+      if (row < 0)
+        row = (int)std::lround(doc_number(d, layer, "data_row", t, 0.0));
+    }
+    return data_bind_json(target, row);
   };
   run.reads_host(std::move(host));
 }

@@ -1,0 +1,4 @@
+// Cathedral Reverb: Large hall ambient tail with soft high-frequency damping
+// --label:Audio
+reverb=0.82:0.35
+highpass=120

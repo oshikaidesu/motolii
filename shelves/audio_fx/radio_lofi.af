@@ -1,0 +1,5 @@
+// Radio Lo-Fi: Vintage telephone / AM radio bandpass with gentle compression
+// --label:Audio
+bandpass=380:2800
+comp=0.35:4
+eq=-4:3:-6

@@ -16,9 +16,9 @@ import 'package:motolii/workspace/state/media/shelf_items.dart'
 import 'package:motolii/workspace/state/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-// Any text-editable code/config backing an effect, material, expression, Vision preset, or Vism pack.
+// Any text-editable code/config backing an effect, material, expression, Vision preset, audio FX, or Vism pack.
 final _code = RegExp(
-  r'(\.(wgsl|fs|js|mjs|mat|vision|json|css|lua|anm2|obj2|scn2|tra2)|/vism\.json|^vism\.json)$',
+  r'(\.(wgsl|fs|js|mjs|mat|vision|json|css|lua|anm2|obj2|scn2|tra2|af)|/vism\.json|^vism\.json)$',
 );
 
 /// Parsed multi-code Vism pack manifest (`vism.json`).
@@ -129,6 +129,12 @@ bool isTemporaryCodeFile(String file) {
       ]) {
         if (existsFile(p)) return (word: p, slot: 'file');
       }
+    }
+  }
+  if (title == 'Audio') {
+    final af = m.word(thing, 'audio_fx');
+    if (af.endsWith('.af') && existsFile(codeSource(af))) {
+      return (word: af, slot: 'audio_fx');
     }
   }
   final word = codeFileOf(m.word(thing, 'fx'), title, names);

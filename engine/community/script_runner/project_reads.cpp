@@ -694,6 +694,34 @@ JSValue midi_live_js(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   return out;
 }
 
+JSValue layer_data_js(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
+                      int, JSValueConst* data) {
+  int64_t at = 0;
+  JS_ToInt64(cx, &at, data[0]);
+  const auto* host = (const Script::HostReads*)at;
+  double layer = 0, rowOverride = -1, t = 0;
+  if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
+  const char* file = (argc >= 2 && !JS_IsUndefined(a[1]) && !JS_IsNull(a[1]))
+                         ? JS_ToCString(cx, a[1])
+                         : nullptr;
+  const std::string fileStr = file ? file : "";
+  if (file) JS_FreeCString(cx, file);
+  if (argc >= 3 && !JS_IsUndefined(a[2]) && !JS_IsNull(a[2]))
+    JS_ToFloat64(cx, &rowOverride, a[2]);
+  if (argc >= 4 && !JS_IsUndefined(a[3])) JS_ToFloat64(cx, &t, a[3]);
+  const std::string json =
+      host->data_json
+          ? host->data_json((int)layer, fileStr, (int)rowOverride, t)
+          : std::string("{\"rows\":[],\"headers\":[],\"row\":null,"
+                        "\"index\":0,\"count\":0,\"file\":\"\"}");
+  JSValue parsed = JS_ParseJSON(cx, json.c_str(), json.size(), "data_bind");
+  if (JS_IsException(parsed)) {
+    JS_FreeValue(cx, JS_GetException(cx));
+    return JS_NULL;
+  }
+  return parsed;
+}
+
 }  // namespace
 
 bool project_reads_give(JSContext* cx, const std::string& src,
@@ -742,11 +770,12 @@ bool project_reads_give(JSContext* cx, const std::string& src,
   give("oscKeys", osc_keys_js, 0, &answers->host);
   give("oscPort", osc_port_js, 0, &answers->host);
   give("midiLive", midi_live_js, 1, &answers->host);
+  give("layerData", layer_data_js, 4, &answers->host);
   // High-level JS host helpers and AE expressions also call the project reads
   // above indirectly; keep them on the document-owning thread.
   for (const char* wrapper :
        {"layer(", "stage.", "audio", "midi", "osc.", "lipSync", "transcribe",
-        "AE.", "thisComp", "thisLayer", "sourceRectAtTime"})
+        ".data(", "AE.", "thisComp", "thisLayer", "sourceRectAtTime"})
     named = named || src.find(wrapper) != std::string::npos;
   JS_FreeValue(cx, g);
   return named;

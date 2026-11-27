@@ -8,6 +8,8 @@
 #include <map>
 #include <string>
 
+#include "media/audio_fx.h"
+
 namespace motolii {
 
 namespace {
@@ -74,7 +76,7 @@ void heard(const std::map<const void*, Stage::Sound>& told,
       ++it;
   for (const auto& [who, a] : told) {
     Heard& h = all[who];
-    if (h.bin && h.file != a.file) heard_off(h);
+    if (h.bin && (h.file != a.file || h.audio_fx != a.audio_fx)) heard_off(h);
     // Create the player once per layer. It starts paused and plays only the
     // sound.
     if (!h.bin) {
@@ -83,6 +85,15 @@ void heard(const std::map<const void*, Stage::Sound>& told,
       gchar* uri = gst_filename_to_uri(a.file.c_str(), nullptr);
       g_object_set(h.bin, "uri", uri, "flags",
                    0x2 /* GST_PLAY_FLAG_AUDIO: no picture */, nullptr);
+      if (const std::string desc = audio_fx_gst(a.audio_fx); !desc.empty()) {
+        GError* err = nullptr;
+        if (GstElement* filter =
+                gst_parse_bin_from_description(desc.c_str(), TRUE, &err)) {
+          g_object_set(h.bin, "audio-filter", filter, nullptr);
+        } else if (err) {
+          g_error_free(err);
+        }
+      }
       // When muted, send the sound to a fakesink that is synced to the clock.
       // It runs as fast as with the speakers but nobody hears it. The sink on
       // the Mac takes no volume from playbin, so the sink has to be replaced.
@@ -99,7 +110,7 @@ void heard(const std::map<const void*, Stage::Sound>& told,
       GstBus* bus = gst_element_get_bus(h.bin);
       gst_bus_set_flushing(bus, TRUE);
       gst_object_unref(bus);
-      h.file = a.file, h.on = false;
+      h.file = a.file, h.audio_fx = a.audio_fx, h.on = false;
     }
     double at = 0.0;
     const bool on = playing && heard_where(a, now, &at);

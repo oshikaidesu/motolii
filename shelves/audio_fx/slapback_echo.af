@@ -1,0 +1,4 @@
+// Slapback Echo: Crisp 160ms rhythmic delay for vocals and percussion
+// --label:Audio
+echo=160:0.42
+highpass=140

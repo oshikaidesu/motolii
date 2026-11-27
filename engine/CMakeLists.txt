@@ -380,6 +380,7 @@ target_link_libraries(motolii_community_p5js PUBLIC motolii_flags motolii_base m
 
 # Video, sound and MIDI, on GStreamer.
 add_library(motolii_media STATIC
+  media/audio_fx.cpp
   media/live_input.cpp
   $<IF:$<BOOL:${APPLE}>,media/live_midi_mac.mm,media/live_midi_stub.cpp>
   media/midi_notes.cpp
@@ -529,6 +530,7 @@ add_library(motolii_document STATIC
   document/match/match_shape.cpp
   document/match/match_text.cpp
   document/match/match_video.cpp
+  document/scripts/data_bind.cpp
   document/scripts/import_adapter.cpp
   document/scripts/expressions.cpp
   document/scripts/script_reads.cpp

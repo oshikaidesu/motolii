@@ -263,6 +263,11 @@ class Script {
         speech_transcribe;
     // Lip-sync vowel weights [open, a, i, u, e, o, energy] in 0..1; layer<=0 mixes all.
     std::function<std::array<double, 7>(int layer, double t)> lip_sync;
+    // External CSV/JSON data binding returned as serialized JSON.
+    // rowOverride >= 0 overrides the layer's data_row property.
+    std::function<std::string(int layer, const std::string& file,
+                              int rowOverride, double t)>
+        data_json;
   };
   void reads_host(HostReads host);
   // Returns true if the script says the text of a text layer: it defines

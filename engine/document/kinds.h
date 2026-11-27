@@ -114,6 +114,12 @@ inline const DocValue doc_values[] = {
     {"volume", "video", 0, 2, true, nullptr},
     // Beat detection threshold in dB. 0 shows none.
     {"beats", "video", 0, 60, false, nullptr},
+    // Portable audio DSP chain or .af preset (media/audio_fx.h).
+    {"audio_fx", "video", 0, 0, false, ""},
+    // External CSV/JSON data file and keyframeable row cursor (document/scripts/data_bind.h).
+    {"data_file", "video image text solid shape stage", 0, 0, false, ""},
+    {"data_row", "video image text solid shape stage", 0, 1e6, true, nullptr,
+     true},
     // Ableton-style layer macros: 8 keyframeable 0..1 knobs plus mapping table
     // ("slot prop lo hi" per line), custom knob names, and saved variations.
     {"macro_1", doc_visible_kinds, 0, 1, true, nullptr},

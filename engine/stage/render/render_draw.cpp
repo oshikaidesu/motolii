@@ -70,17 +70,19 @@ bool film(Stage& s, const char* path, int frameCount,
     std::string halved;
     double left = fast;
     for (; left < 0.5; left /= 0.5) halved += "atempo=0.5,";
-    // Room for the volume commands.
-    std::vector<char> how(700 + loud.size());
+    // Room for the volume commands and any audio DSP filter chain.
+    const std::string afChain =
+        a.audio_fx_ffmpeg.empty() ? "" : (a.audio_fx_ffmpeg + ",");
+    std::vector<char> how(700 + loud.size() + afChain.size());
     std::snprintf(
         how.data(), how.size(),
         "[%d:a]aresample=48000,atrim=start=%g:end=%g,asetpts=PTS-STARTPTS,%s%"
         "satempo=%g,aloop=loop=-1:size=%ld,atrim=start=%g%s%s,asetpts=PTS-"
-        "STARTPTS,%svolume@v%d=%g,adelay=delays=%ld:all=1[a%d];",
+        "STARTPTS,%s%svolume@v%d=%g,adelay=delays=%ld:all=1[a%d];",
         n + 1, a.from, a.to, a.speed < 0.0 ? "areverse," : "", halved.c_str(),
         left, std::lround((a.to - a.from) / fast * 48000.0), a.into,
         a.lasts < 0.0 ? "" : ":duration=",
-        a.lasts < 0.0 ? "" : std::to_string(a.lasts).c_str(),
+        a.lasts < 0.0 ? "" : std::to_string(a.lasts).c_str(), afChain.c_str(),
         loud.empty() ? "" : ("asendcmd=c='" + loud + "',").c_str(), n + 1,
         a.loud.empty() ? a.gain : a.loud[0], std::lround(a.on * 1000.0), n + 1);
     files += " -i " + quoted(a.file);

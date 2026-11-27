@@ -112,6 +112,9 @@ inline const DocShown doc_shown[] = {
     // A value of 1 is shown as 100%
     {"volume", "share", "%", "Volume", 0, 2, nullptr},
     {"beats", "", "dB", "Beats", 0, 30, nullptr},
+    {"audio_fx", "words", "", "Audio FX", 0, 0, nullptr},
+    {"data_file", "file", "", "Data File", 0, 0, nullptr},
+    {"data_row", "count", "", "Row", 0, 100, nullptr, true},
     {"macro_1", "share", "%", "Macro 1", 0, 1, nullptr},
     {"macro_2", "share", "%", "Macro 2", 0, 1, nullptr},
     {"macro_3", "share", "%", "Macro 3", 0, 1, nullptr},

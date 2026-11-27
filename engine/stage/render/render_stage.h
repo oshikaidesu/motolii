@@ -149,6 +149,8 @@ struct Stage {
     double from, to, speed, into, on, lasts;
     double gain = 1.0;
     std::vector<float> loud = {};
+    std::string audio_fx = "";
+    std::string audio_fx_ffmpeg = "";
   };
   // Active sounds by layer. Queried during export.
   std::map<const void*, std::function<Sound()>> sounding;

@@ -365,6 +365,7 @@ class _CellState extends State<_Cell> {
       'wgsl' => 'WGSL',
       'fs' || 'glsl' => 'GLSL',
       'css' => 'CSS',
+      'af' => 'Audio FX',
       'lua' || 'anm2' || 'obj2' => 'Lua',
       _ => 'JavaScript',
     };
