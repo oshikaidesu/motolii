@@ -743,7 +743,8 @@ PanelOp _buildTextOp(
   required double fitScale,
 }) {
   final (tx, ty) = mat.apply(svgX, svgY);
-  final fontSizeStage = (style.fontSize * mat.scaleAvg * fitScale).clamp(
+  // Motolii text `size` spans ascent + descent (~1.22em), while SVG font-size is 1em.
+  final fontSizeStage = (style.fontSize * 1.22 * mat.scaleAvg * fitScale).clamp(
     0.015,
     4.0,
   );
@@ -952,11 +953,14 @@ String _resolveSvgFontHint(
     // Only use an explicit CJK font file if named; otherwise verified Arial Unicode.
     return 'Arial Unicode';
   }
+  if (lower.contains('sfnsmono')) {
+    return 'SFNSMono';
+  }
   if (lower.contains('mono') ||
       lower.contains('courier') ||
       lower.contains('menlo') ||
       lower.contains('consolas')) {
-    return 'SFNSMono';
+    return weight >= 600 ? 'Courier New Bold' : 'Andale Mono';
   }
   if (lower.contains('condensed') ||
       lower.contains('impact') ||
@@ -977,6 +981,16 @@ String _resolveSvgFontHint(
   }
   if (lower.contains('arial black') || weight >= 800) {
     return 'Arial Black';
+  }
+  if (weight >= 700 &&
+      (lower.contains('helvetica') ||
+          lower.contains('arial') ||
+          lower.contains('inter') ||
+          lower.contains('sans'))) {
+    return italic ? 'Arial Bold Italic' : 'Arial Bold';
+  }
+  if (lower.contains('helvetica') || lower.contains('arial')) {
+    return italic ? 'Arial Italic' : 'Arial';
   }
   if (first.isNotEmpty &&
       first.first.toLowerCase() != 'sans-serif' &&

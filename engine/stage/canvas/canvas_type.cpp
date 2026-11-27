@@ -3,6 +3,8 @@
 // letters out, with CSS on ranges of them (community/css/text.h), and ThorVG
 // draws their outlines.
 
+#include <filament/Color.h>
+#include <filament/TextureSampler.h>
 #include <thorvg.h>
 
 #include <algorithm>
@@ -24,8 +26,10 @@
 #include <vector>
 
 #include "community/css/text.h"
+#include "stage/canvas/canvas_flat.h"
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/canvas/path_operations.h"
+#include "stage/render/render_layers.h"
 // stb_truetype reports a malformed font by throwing instead of aborting the
 // program. One example is an OpenType cmap (format 4) whose last segment is not
 // 0xFFFF.
@@ -205,6 +209,107 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
             vertical ? 1 : 0, kinsoku.empty() ? "normal" : kinsoku.c_str(),
             hanging ? 1 : 0, features.c_str());
       };
+  // Plain single-color/stroked text uses libtess2 triangle meshes (same path as
+  // flat_mesh shapes) so glyphs stay resolution-independent without bitmap blur.
+  const bool tryMesh = !fx.thick && !fx.bevel && !fx.split &&
+                       fx.media.empty() && fx.ramp.size() < 2 &&
+                       fx.edgeRamp.size() < 2 && fx.rims.empty() &&
+                       fx.edgeAlign == 0 && ranges.empty();
+  if (tryMesh) {
+    auto t = std::make_unique<Set>(set(words, fine));
+    if (!t->t) return nullptr;
+    if (t->get<8>(motolii_text_colors).empty()) {
+      const auto lined = t->get<5>(motolii_text_lines);
+      const uint8_t* verbs = nullptr;
+      const float* points = nullptr;
+      int32_t verbCount = 0, pointCount = 0;
+      motolii_text_path(t->t, &verbs, &verbCount, &points, &pointCount);
+      if (!lined.empty() && verbCount > 0 && pointCount > 0) {
+        float x0 = lined[0][3], x1 = x0;
+        float y0 = lined[0][0] - lined[0][1];
+        float y1 = lined.back()[0] + lined.back()[2];
+        for (const auto& l : lined)
+          x0 = std::min(x0, l[3]), x1 = std::max(x1, l[3] + l[4]);
+        for (int32_t i = 0; i < pointCount; ++i) {
+          const float px = points[2 * i], py = points[2 * i + 1];
+          x0 = std::min(x0, px), x1 = std::max(x1, px);
+          y0 = std::min(y0, py), y1 = std::max(y1, py);
+        }
+        const float wide = x1 - x0, tall = y1 - y0;
+        if (wide > 0.f && tall > 0.f) {
+          float ascent = 0.f, descent = 0.f;
+          motolii_text_font(t->t, &ascent, &descent);
+          const float tallBy =
+              ascent + descent > 0.f ? tall / (ascent + descent) : 1.f;
+          const float stroke = std::max(0.f, edge.w * tall);
+          const float dx = -x0 + 0.5f * stroke, dy = -y0 + 0.5f * stroke;
+          const float w = wide + stroke, h = tall + stroke;
+
+          Canvas2D* d = new Canvas2D;
+          d->fx = fx;
+          d->tallBy = tallBy;
+          d->sheetHigh = high * tallBy;
+          d->cutW = w;
+          d->plainHigh = h;
+          d->plainSide = std::min(w, h);
+          d->hollow = fx.hollow;
+          d->edgeWide = stroke;
+          d->strokeScale = tall;
+          d->livePrimaryStroke = edge.w;
+          d->em = fine * kPixelsPerPoint / h;
+          const float base = lined[0][0] + dy;
+          d->line = {(base - ascent) / h, (base + descent) / h};
+          d->fine = -std::max(fine * kPixelsPerPoint / 48.f, 0.5f);
+
+          static constexpr tvg::PathCommand kinds[] = {
+              tvg::PathCommand::MoveTo, tvg::PathCommand::LineTo,
+              tvg::PathCommand::CubicTo, tvg::PathCommand::Close};
+          d->plain.reserve((size_t)verbCount);
+          for (int32_t i = 0; i < verbCount; ++i)
+            d->plain.push_back(kinds[verbs[i] & 3]);
+          d->plainAt.reserve((size_t)pointCount);
+          for (int32_t i = 0; i < pointCount; ++i)
+            d->plainAt.push_back({points[2 * i] + dx, points[2 * i + 1] + dy});
+
+          d->outline = tvg::Shape::gen();
+          tvg_bend(d->outline, d->plain.data(), (uint32_t)d->plain.size(),
+                   d->plainAt.data(), (uint32_t)d->plainAt.size(), 0.f, 0.f,
+                   0.f, 0, false, 0.f, d->fine);
+          d->sheet = new Mesh;
+          const std::vector<uint32_t> ends = shape_cut(d, 0.f, 1.f, true);
+          d->cut = true;
+          d->wideBy = w / h;
+          d->wash = float4{
+              filament::Color::toLinear<filament::ACCURATE>(
+                  filament::sRGBColor{colour}),
+              1.f};
+          d->inLight = fx.lit;
+          const std::vector<filament::MaterialInstance*> looks = add_parts(
+              s, d->sheet, flat_laid(lay, fx.lit, fx.wear).c_str(),
+              std::vector<mat4f>((size_t)std::max(1, fx.copies), place), ends,
+              1, fx.lit, 1, 4, fx.together);
+          if (looks.empty()) {
+            delete d->sheet;
+            d->sheet = nullptr;
+            delete d;
+            return nullptr;
+          }
+          d->look = looks[0];
+          d->edgeLook = looks.size() > 1 ? looks[1] : nullptr;
+          for (filament::MaterialInstance* look : looks)
+            look->setParameter("picture", white_point(s),
+                               filament::TextureSampler());
+          d->look->setParameter("wash", d->wash);
+          if (d->edgeLook)
+            d->edgeLook->setParameter(
+                "wash", float4{filament::Color::toLinear<filament::ACCURATE>(
+                                   filament::sRGBColor{edge.xyz}),
+                               1.f});
+          return d;
+        }
+      }
+    }
+  }
   return place_canvas(
       s,
       [&](Canvas2D* d, int* w, int* h) -> tvg::Paint* {

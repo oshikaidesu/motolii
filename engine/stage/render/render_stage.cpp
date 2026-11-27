@@ -92,7 +92,8 @@ Stage open_stage(int w, int h) {
   s.view->setCamera(s.camera);
   s.view->setViewport({0, 0, (uint32_t)w, (uint32_t)h});
   s.view->setDithering(View::Dithering::NONE);
-  s.view->setAntiAliasing(View::AntiAliasing::FXAA);
+  // 4x MSAA already anti-aliases vector meshes; FXAA smears small 2D text and thin strokes.
+  s.view->setAntiAliasing(View::AntiAliasing::NONE);
   // Anti-aliases the edges of flat shapes drawn as triangles, see flat_mesh in
   // canvas.h, as Unity and three.js do.
   s.view->setMultiSampleAntiAliasingOptions(

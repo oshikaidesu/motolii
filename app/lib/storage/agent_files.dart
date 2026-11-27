@@ -71,6 +71,7 @@ String resolveAgentFontFile(
         .replaceAll(RegExp(r'[\s_-]+'), '');
     if (needle.isNotEmpty) {
       String? matchIn(List<String> pool) {
+        String? partial;
         for (final f in pool) {
           final base = f
               .split(RegExp(r'[/\\]'))
@@ -78,9 +79,10 @@ String resolveAgentFontFile(
               .toLowerCase()
               .replaceAll(RegExp(r'\.(ttf|otf|ttc|woff2)$'), '')
               .replaceAll(RegExp(r'[\s_-]+'), '');
-          if (base == needle || base.contains(needle)) return f;
+          if (base == needle) return f;
+          partial ??= base.contains(needle) ? f : null;
         }
-        return null;
+        return partial;
       }
 
       if (matchIn(projectFonts) case final hit?) return hit;
