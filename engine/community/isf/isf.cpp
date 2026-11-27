@@ -29,6 +29,7 @@
 #include "base/file_read.h"
 #include "base/hash.h"
 #include "community/isf/isf_translate.h"
+#include "community/quickjs/tgpu_compile.h"
 #include "community/sites/site_adapter.h"
 #include "community/three/three_isf.h"
 #include "sca/builtinResource.h"
@@ -148,8 +149,11 @@ std::string isf_file(const std::string& asked) {
   // A duplicated effect such as Glow~2.fs reads the content of Glow.fs
   // (engine/community/quickjs/ script.h).
   const std::string file = fx_source(asked);
-  // A three.js effect is converted to ISF first (three_isf.cpp).
-  if (std::filesystem::path(file).extension() != ".fs" && !three_is(file))
+  const bool isTgpu = tgpu_is(file);
+  // A three.js effect is converted to ISF first (three_isf.cpp); a TypeGPU
+  // `.tgpu.js` module compiles directly to WGSL via QuickJS (tgpu_compile.cpp).
+  if (std::filesystem::path(file).extension() != ".fs" && !three_is(file) &&
+      !isTgpu)
     return file;
 #ifdef _WIN32  // (no st_mtimespec: the file's time in 100 ns steps)
   std::error_code missing;
@@ -180,8 +184,20 @@ std::string isf_file(const std::string& asked) {
   const std::string out = (dir / name).generic_string();
   std::error_code e;
   if (std::filesystem::exists(out, e)) return built[key] = isf_built(file, out);
-  std::string text = read_text(file);
   std::string why;
+  if (isTgpu) {
+    const std::string wgsl = tgpu_compile_wgsl(file, why);
+    if (wgsl.empty()) {
+      std::fprintf(stderr, "the TypeGPU effect %s is not taken: %s\n",
+                   file.c_str(), why.substr(0, 600).c_str());
+      return built[key] = isf_fallback(file, why);
+    }
+    std::filesystem::create_directories(dir, e);
+    std::ofstream(out + ".part") << wgsl;
+    std::filesystem::rename(out + ".part", out, e);
+    return built[key] = isf_built(file, out);
+  }
+  std::string text = read_text(file);
   if (std::filesystem::path(file).extension() == ".js") {
     const std::string isf = three_isf(file, why);
     if (isf.empty()) {

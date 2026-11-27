@@ -17,6 +17,7 @@
 #include "gpu/gpu_interop.h"
 #include "gpu/screen_interop.h"
 #include "shelf/shelf_folders.h"
+#include "stage/effects/screen_compute.h"
 
 namespace motolii {
 
@@ -71,6 +72,20 @@ void compile_shared(Stage& s, SharedScreen& sh) {
     sh.proto = std::move(next);
     return;
   }
+  if (next.isCompute) {
+    auto prog = screen_compute_compile(s, next, code, next.trouble);
+    if (!prog) {
+      std::fprintf(stderr, "the compute effect %s is not taken: %s\n",
+                   sh.file.c_str(), next.trouble.c_str());
+      if (!sh.computeProg) sh.proto = std::move(next);
+      return;
+    }
+    if (sh.interop) interop::drop(s.engine, sh.interop), sh.interop = nullptr;
+    sh.computeProg = std::move(prog);
+    next.wgsl = std::move(code);
+    sh.proto = std::move(next);
+    return;
+  }
   interop::Screen* built =
       interop::screen(s.engine, sh.file.c_str(), code.c_str(), next.bytes,
                       &next.trouble, next.textureCount, next.layered, false,
@@ -82,6 +97,7 @@ void compile_shared(Stage& s, SharedScreen& sh) {
     return;
   }
   if (sh.interop) interop::drop(s.engine, sh.interop);
+  sh.computeProg.reset();
   sh.interop = built;
   next.wgsl = std::move(code);
   screen_analyze_pointwise(next, next.wgsl);
@@ -104,8 +120,10 @@ void screen_cache_off(Stage& s) {
   s.fxCache = nullptr;
   if (s.engine) {
     interop::invalidate_textures(s.engine);
-    for (auto& [k, sh] : cache->compiled)
+    for (auto& [k, sh] : cache->compiled) {
       if (sh.interop) interop::drop(s.engine, sh.interop), sh.interop = nullptr;
+      sh.computeProg.reset();
+    }
     for (auto& [k, f] : cache->fused)
       if (f.interop) interop::drop(s.engine, f.interop), f.interop = nullptr;
     for (int k = 0; k < 2; ++k)

@@ -28,6 +28,7 @@
 #include "community/quickjs/script.h"
 #include "gpu/screen_interop.h"
 #include "shelf/shelf_folders.h"
+#include "stage/effects/screen_compute.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/render/render_stage.h"
 
@@ -94,6 +95,10 @@ void screen_draw(Stage& s, ScreenStack& st, ScreenFx& fx, Texture* from,
                  uint32_t h, bool over) {
   screen_frame_begin(s);
   if (!w) w = (uint32_t)s.w, h = (uint32_t)s.h;
+  if (fx.isCompute) {
+    screen_compute_draw(s, st, fx, to, numbers, w, h, over);
+    return;
+  }
   std::copy(fx.source ? st.own : st.frame, (fx.source ? st.own : st.frame) + 4,
             fx.frame);
   const auto passing = [&](int t) {
@@ -305,6 +310,14 @@ void sync_from_shared(Stage& s, ScreenFx& fx, SharedScreen& sh) {
   fx.shared = &sh;
   fx.interop = sh.interop;
   fx.sharedInterop = true;
+  fx.isCompute = sh.proto.isCompute;
+  fx.hasStepEntry = sh.proto.hasStepEntry;
+  fx.computeStateCount = sh.proto.computeStateCount;
+  fx.computeWgX = sh.proto.computeWgX;
+  fx.computeWgY = sh.proto.computeWgY;
+  fx.stepWgX = sh.proto.stepWgX;
+  fx.computeProg = sh.computeProg;
+  screen_compute_drop_instance(s, fx.computeInst);
   fx.trouble = sh.proto.trouble;
   fx.textureCount = sh.proto.textureCount;
   fx.targets = sh.proto.targets;
@@ -329,7 +342,9 @@ void screen_fresh(Stage& s, ScreenFx& fx) {
   if (fx.seen == files_changed()) return;
   SharedScreen& sh = screen_shared(s, fx.file);
   fx.seen = sh.seen;
-  if (sh.stamp == fx.stamp && fx.interop == sh.interop) return;
+  if (sh.stamp == fx.stamp && fx.interop == sh.interop &&
+      fx.computeProg == sh.computeProg)
+    return;
   sync_from_shared(s, fx, sh);
 }
 
@@ -371,7 +386,8 @@ void screen_effects(Stage& s, ScreenStack& st, const std::string& files,
     if (file == "none" || std::filesystem::path(file).extension() == ".json")
       continue;
     ScreenFx* built = screen_built(s, st, file);
-    if (built->interop) st.fx.push_back(built);
+    if (built->interop || (built->isCompute && built->computeProg))
+      st.fx.push_back(built);
   }
   if (st.fx.empty()) return;
   // The intermediate images are made once and kept while the stage is.
@@ -495,6 +511,8 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
     if (!fx) continue;
     if (fx->interop && !fx->sharedInterop) interop::drop(s.engine, fx->interop);
     fx->interop = nullptr;
+    screen_compute_drop_instance(s, fx->computeInst);
+    fx->computeProg.reset();
     screen_targets(s, *fx, true);
     if (fx->history)
       s.engine->destroy(fx->history), fx->history = nullptr,

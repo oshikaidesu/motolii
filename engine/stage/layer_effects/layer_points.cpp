@@ -108,13 +108,18 @@ bool points_is(const std::string& file) {
   std::error_code wrong;
   const auto stamp = std::filesystem::last_write_time(file, wrong);
   auto at = known.find(file);
-  if (at == known.end() || at->second.first != stamp)
-    at = known
-             .insert_or_assign(
-                 file,
-                 std::make_pair(stamp, points_text(file).find("@compute") !=
-                                           std::string::npos))
+  if (at == known.end() || at->second.first != stamp) {
+    const std::string src = points_text(file);
+    // General-purpose 2D/storage-texture compute shaders belong to ScreenFx,
+    // not 3D mesh vertex deformers.
+    const bool isMeshCompute =
+        src.find("@compute") != std::string::npos &&
+        src.find("--compute") == std::string::npos &&
+        src.find("texture_storage_2d") == std::string::npos &&
+        src.find("@fragment") == std::string::npos;
+    at = known.insert_or_assign(file, std::make_pair(stamp, isMeshCompute))
              .first;
+  }
   return at->second.second;
 }
 

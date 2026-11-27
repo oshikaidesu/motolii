@@ -19,6 +19,7 @@
 #include "community/isf/isf.h"
 #include "community/playcanvas/splatfx.h"
 #include "community/quickjs/script.h"
+#include "community/quickjs/tgpu_compile.h"
 #include "community/script_runner/script_parameters.h"
 #include "community/script_runner/script_runner.h"
 #include "community/three/solid_three.h"
@@ -85,8 +86,8 @@ DocScript* doc_script_of(Doc& d, const std::string& file, bool runs) {
   // PlayCanvas splat effect whose parameters are its attributes, see
   // engine/community/playcanvas/splatfx.h.
   const bool screen = ext == ".wgsl" || ext == ".fs" || ext == ".mjs" ||
-                      ext == ".mat" || three_is(file) || solid_is(file) ||
-                      aviutl_is(file) || ae_plugin_is(file) ||
+                      ext == ".mat" || three_is(file) || tgpu_is(file) ||
+                      solid_is(file) || aviutl_is(file) || ae_plugin_is(file) ||
                       vision_fx_is(file);
   // AbsentMotion's own motion. Its parameters are in the head of the file, and
   // AbsentMotion's C++ code moves the layer, see

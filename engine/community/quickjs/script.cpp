@@ -66,7 +66,8 @@ std::string script_shelf_file(const std::string& file) {
     const std::string kind = p.filename().generic_string();
     if (kind != "effects" && kind != "create" && kind != "relations" &&
         kind != "expressions" && kind != "solids" && kind != "looks" &&
-        kind != "recipes" && kind != "animators")
+        kind != "audio_fx" && kind != "samples" && kind != "recipes" &&
+        kind != "animators")
       continue;
     // A project saved before the shelves were renamed names the old folders:
     // recipes is now create and animators is now expressions.

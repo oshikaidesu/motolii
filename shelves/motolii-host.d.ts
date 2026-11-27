@@ -35,6 +35,41 @@ export interface AudioBands {
   readonly rms: number;
 }
 
+export interface LipSyncState {
+  readonly open: number;
+  readonly a: number;
+  readonly i: number;
+  readonly u: number;
+  readonly e: number;
+  readonly o: number;
+  readonly energy: number;
+}
+
+export interface SpeechWord {
+  readonly text: string;
+  readonly start: number;
+  readonly end: number;
+  readonly confidence: number;
+}
+
+export interface DataTable<T = Record<string, string | number | boolean | null>> {
+  readonly file: string;
+  readonly index: number;
+  readonly count: number;
+  readonly headers: string[];
+  readonly rows: T[];
+  readonly row: T | null;
+  readonly raw?: unknown;
+}
+
+export interface OscHost {
+  readonly port: number;
+  get(address: string, fallback?: number): number;
+  vec(address: string): number[];
+  text(address: string): string;
+  keys(): string[];
+}
+
 export interface AudioHandle extends AudioBands {
   at(t: number): AudioHandle;
   bands(t?: number): AudioBands;
@@ -42,6 +77,7 @@ export interface AudioHandle extends AudioBands {
   wave(out?: Float32Array, t?: number): Float32Array;
   waveLeft(out?: Float32Array, t?: number): Float32Array;
   waveRight(out?: Float32Array, t?: number): Float32Array;
+  lipSync(t?: number): LipSyncState;
   /** Vism UI runtime extras (populated from ctx.waveform / ctx.strikes when present). */
   readonly waveform?: number[];
   readonly strikes?: number[];
@@ -49,9 +85,10 @@ export interface AudioHandle extends AudioBands {
 
 export interface MidiState {
   readonly vel: number;
+  readonly velocity?: number;
   readonly pitch: number;
   readonly gate: number;
-  readonly bpm: number;
+  readonly bpm?: number;
   readonly bend: number;
   readonly notes: Array<{ pitch: number; vel: number }>;
   cc(controller: number, t?: number): number;
@@ -127,6 +164,9 @@ export interface LayerHandle {
   track(t?: number, refTime?: number): TrackResult;
   traceContours(threshold?: number, epsilon?: number, t?: number): TraceContoursResult;
   motionFlow(cols?: number, rows?: number, t?: number): Array<Vec2>;
+  transcribe(locale?: string): SpeechWord[];
+  lipSync(t?: number): LipSyncState;
+  data<T = Record<string, string | number | boolean | null>>(file?: string, row?: number, t?: number): DataTable<T>;
 }
 
 export interface StageHost {
@@ -150,11 +190,16 @@ export interface StageHost {
   toScreen(point: Vec3, t?: number): Vec2;
   get(prop: string, fallback?: number, t?: number): number;
   word(prop: string): string;
+  data<T = Record<string, string | number | boolean | null>>(file?: string, row?: number, t?: number): DataTable<T>;
 }
 
 declare global {
   function layer(ref?: string | number | LayerHandle, t?: number): LayerHandle;
   const stage: StageHost;
   const audio: AudioHandle & ((ref?: string | number | LayerHandle, t?: number) => AudioHandle);
-  const midi: MidiState & ((source?: string | number, channel?: number, t?: number) => MidiState);
+  const midi: MidiState & {
+    (source?: string | number, channel?: number, t?: number): MidiState;
+    live(channel?: number): MidiState;
+  };
+  const osc: OscHost;
 }

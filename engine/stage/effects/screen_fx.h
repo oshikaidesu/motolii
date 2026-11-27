@@ -119,6 +119,13 @@ struct ScreenFx {
   int paramBufPass = -1;
   struct SharedScreen* shared = nullptr;
   interop::Screen* interop = nullptr;
+  // General-purpose WebGPU compute pass (`@compute` + `texture_storage_2d`).
+  bool isCompute = false;
+  bool hasStepEntry = false;
+  uint32_t computeStateCount = 0;
+  uint32_t computeWgX = 8, computeWgY = 8, stepWgX = 64;
+  std::shared_ptr<struct ComputeProgram> computeProg;
+  std::shared_ptr<struct ComputeInstance> computeInst;
   // Image count: stage image + one per ISF pass target.
   int textureCount = 1;
   // `// --spill`: effect adds light beyond the layer's shape (rays, trails).

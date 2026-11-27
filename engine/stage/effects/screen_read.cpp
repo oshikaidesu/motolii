@@ -19,6 +19,7 @@
 #include "community/quickjs/script.h"
 #include "community/quickjs/wgsl_attributes.h"
 #include "shelf/shelf_folders.h"
+#include "stage/effects/screen_compute.h"
 #include "stage/effects/screen_fx.h"
 
 namespace motolii {
@@ -111,6 +112,58 @@ bool screen_read(ScreenFx& fx, std::string& code) {
     return fx.trouble = "there is no such file: " + fx.file, false;
   const std::string raw_code = read_text(file);
   code = wgsl_strip_ui_attributes(raw_code);
+  std::string out, parametersType;
+  std::vector<ScriptParameter> declared;
+  if (screen_compute_is_code(code)) {
+    fx.isCompute = true;
+    fx.source = true;
+    fx.computeStateCount = 0;
+    fx.computeWgX = 8;
+    fx.computeWgY = 8;
+    fx.stepWgX = 64;
+    fx.hasStepEntry =
+        std::regex_search(code, std::regex(R"(\bfn\s+step\s*\()"));
+    std::istringstream lines(code);
+    for (std::string line;
+         std::getline(lines, line) && line.rfind("//", 0) == 0;) {
+      if (const size_t c = line.find("--compute"); c != std::string::npos) {
+        const size_t colon = line.find(':', c);
+        if (colon != std::string::npos) {
+          fx.computeStateCount = (uint32_t)std::clamp(
+              std::atoi(line.c_str() + colon + 1), 1, 4194304);
+        }
+      }
+      if (line.find("--alpha") != std::string::npos) fx.alpha = true;
+    }
+    if (fx.computeStateCount == 0 &&
+        code.find("var<storage") != std::string::npos) {
+      fx.computeStateCount = 65536u;
+    }
+    if (std::smatch m; std::regex_search(
+            code, m,
+            std::regex(R"(var<\s*uniform\s*>\s+\w+\s*:\s*([A-Za-z_]\w*))"))) {
+      parametersType = m[1];
+    }
+    if (std::smatch m; std::regex_search(
+            code, m,
+            std::regex(
+                R"(@workgroup_size\(\s*(\d+)(?:\s*,\s*(\d+))?[^)]*\)\s*fn\s+main\b)"))) {
+      fx.computeWgX = (uint32_t)std::max(1, std::atoi(m[1].str().c_str()));
+      if (m[2].matched)
+        fx.computeWgY = (uint32_t)std::max(1, std::atoi(m[2].str().c_str()));
+    }
+    if (std::smatch m; std::regex_search(
+            code, m,
+            std::regex(
+                R"(@workgroup_size\(\s*(\d+)[^)]*\)\s*fn\s+step\b)"))) {
+      fx.stepWgX = (uint32_t)std::max(1, std::atoi(m[1].str().c_str()));
+    }
+    std::istringstream header(raw_code);
+    declared = script_header_parameters(header);
+    auto attrParams = wgsl_attribute_parameters(raw_code);
+    declared.insert(declared.end(), attrParams.begin(), attrParams.end());
+    out = code;
+  } else {
   if (code.find("layerRect") == std::string::npos &&
       code.find("frameRect") == std::string::npos)
     screen_framed(code);
@@ -138,7 +191,6 @@ bool screen_read(ScreenFx& fx, std::string& code) {
     return number(said[a]) < number(said[b]);
   });
   std::vector<int> given(said.size(), -1);
-  std::string out, parametersType;
   int textureCount = 0, samplers = 0, uniforms = 0;
   for (size_t i : order) {
     const std::string type = said[i][3];
@@ -255,7 +307,7 @@ bool screen_read(ScreenFx& fx, std::string& code) {
   // `file` is WGSL here (isf_file gave it), so its parameters are its header
   // lines plus any WESL-style struct attributes.
   std::istringstream header(raw_code);
-  std::vector<ScriptParameter> declared = script_header_parameters(header);
+  declared = script_header_parameters(header);
   if (std::filesystem::path(file).extension() == ".wgsl") {
     auto attrParams = wgsl_attribute_parameters(raw_code);
     declared.insert(declared.end(), attrParams.begin(), attrParams.end());
@@ -309,8 +361,11 @@ bool screen_read(ScreenFx& fx, std::string& code) {
                "it reads an array of past frames and its head does not ask for "
                "them (--history@frames:share)",
            false;
-  code =
-      std::regex_replace(out, std::regex(R"(\bfn\s+fs_main\s*\()"), "fn main(");
+  }  // end non-compute fragment path
+  code = fx.isCompute
+             ? out
+             : std::regex_replace(out, std::regex(R"(\bfn\s+fs_main\s*\()"),
+                                  "fn main(");
   // Computes each member's offset by WGSL's rule for a uniform: aligned to its
   // size, with a vec3 aligned as a vec4.
   if (!parametersType.empty()) {

@@ -20,6 +20,7 @@
 #include "community/isf/isf.h"
 #include "community/vision/vision_fx.h"
 #include "community/quickjs/script.h"
+#include "community/quickjs/tgpu_compile.h"
 #include "community/sites/site_adapter.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
@@ -346,7 +347,8 @@ std::string doc_folder_names(const char* folder, const char* extension) {
           }
           // A PlayCanvas splat effect, for a point cloud.
           if (f.extension() == ".mjs") fresh.label = "Points";
-          if (f.extension() == ".wgsl") fresh.tags = doc_wgsl_tags(f);
+          if (f.extension() == ".wgsl" || tgpu_is(path))
+            fresh.tags = doc_wgsl_tags(read);
         }
       }
       std::replace(fresh.about.begin(), fresh.about.end(), '\t', ' ');

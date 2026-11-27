@@ -107,11 +107,12 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
     // A file that moves the solid's points; see thing_fx_points.
     if (points_is(path)) continue;
     ScreenFx* built = screen_built(s, st, entry);
-    if (built->interop) st.fx.push_back(built), st.steps.push_back(0);
+    const bool ok = built->interop || (built->isCompute && built->computeProg);
+    if (ok) st.fx.push_back(built), st.steps.push_back(0);
     // AbsentMotion's backdrop reads what is behind the layer, the stage drawn
     // without it; see screen_fx.h.
-    if (built->interop && std::find(built->others.begin(), built->others.end(),
-                                    "backdrop") != built->others.end())
+    if (ok && std::find(built->others.begin(), built->others.end(),
+                        "backdrop") != built->others.end())
       st.readsBehind = true;
   }
   // Returns the effect's name: for an @ file the part after '#', otherwise the

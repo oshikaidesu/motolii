@@ -217,6 +217,7 @@ add_library(motolii_community_quickjs STATIC
   community/quickjs/panel_script.cpp
   community/quickjs/script.cpp
   community/quickjs/script_leva.cpp
+  community/quickjs/tgpu_compile.cpp
   community/quickjs/wgsl_attributes.cpp)
 target_link_libraries(motolii_community_quickjs PUBLIC motolii_flags motolii_base motolii_shelf)
 if(APPLE)
@@ -312,7 +313,7 @@ target_link_libraries(motolii_community_three PUBLIC motolii_flags motolii_base 
 
 # Adapter: isf code run as it is.
 add_library(motolii_community_isf STATIC $<TARGET_OBJECTS:isf_translation>)
-target_link_libraries(motolii_community_isf PUBLIC filament_libraries motolii_base motolii_community_sites motolii_community_three ${SQLITE_LIBRARY})
+target_link_libraries(motolii_community_isf PUBLIC filament_libraries motolii_base motolii_community_quickjs motolii_community_sites motolii_community_three ${SQLITE_LIBRARY})
 
 # Adapter: playcanvas code run as it is.
 add_library(motolii_community_playcanvas STATIC
@@ -332,6 +333,7 @@ target_link_libraries(motolii_stage_render PUBLIC filament_libraries)
 
 # Screen effects.
 add_library(motolii_stage_effects STATIC
+  stage/effects/screen_compute.cpp
   stage/effects/screen_fuse.cpp
   stage/effects/screen_fx.cpp
   stage/effects/screen_pool.cpp

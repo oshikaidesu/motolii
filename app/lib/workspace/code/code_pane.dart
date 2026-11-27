@@ -361,6 +361,7 @@ class _CellState extends State<_Cell> {
     if (named != null && named.isNotEmpty) {
       return 'Expression: ${named[0].toUpperCase()}${named.substring(1)}';
     }
+    if (widget.code.word.endsWith('.tgpu.js')) return 'TypeGPU';
     return switch (widget.code.word.split('.').last) {
       'wgsl' => 'WGSL',
       'fs' || 'glsl' => 'GLSL',

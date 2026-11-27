@@ -28,6 +28,7 @@ struct SharedScreen {
   uint64_t slotFrame = 0;
   uint32_t nextSlot = 0;
   interop::Screen* interop = nullptr;
+  std::shared_ptr<struct ComputeProgram> computeProg;
   ScreenFx proto;
 };
 
