@@ -130,4 +130,16 @@ void read(Engine* engine, Buffer* b, uint32_t at, uint32_t bytes, void* into) {
                                    BufferDescriptor(into, bytes));
   engine->flushAndWait();
 }
+
+void free_buffer(Engine* engine, Buffer* b, bool owned) {
+  if (!b) return;
+  if (owned && engine) driver(engine).destroyBufferObject(b->handle);
+  delete b;
+}
+
+void free_set(Engine* engine, Set* s) {
+  if (!s) return;
+  if (engine) driver(engine).destroyDescriptorSet(std::move(s->handle));
+  delete s;
+}
 }  // namespace interop

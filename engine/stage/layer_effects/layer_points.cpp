@@ -87,17 +87,41 @@ struct PointsSlot {
 
 // GPU ping-pong buffers and bound descriptor sets for one deformed mesh.
 struct PointsFx {
+  filament::Engine* engine = nullptr;
   interop::Buffer *posA = nullptr, *posB = nullptr;
   interop::Buffer *nrmA = nullptr, *nrmB = nullptr;
   interop::Buffer* tangents = nullptr;
   interop::Buffer* stateBuf = nullptr;
+  interop::Buffer *meshPos = nullptr, *meshFrames = nullptr, *meshUvs = nullptr;
   interop::Set *framesA = nullptr, *framesB = nullptr;
   filament::VertexBuffer* vb = nullptr;
   filament::VertexBuffer* seen = nullptr;
+  uint64_t meshRev = UINT64_MAX;
   std::vector<PointsSlot> slots;
   bool deformed = false;
   bool stateInit = false;
   double lastTime = -1.0;
+
+  void releaseGpu() {
+    for (PointsSlot& slot : slots) {
+      interop::free_set(engine, slot.set);
+      interop::free_buffer(engine, slot.knobs, true);
+      slot.set = nullptr;
+      slot.knobs = nullptr;
+    }
+    slots.clear();
+    interop::free_set(engine, framesA), framesA = nullptr;
+    interop::free_set(engine, framesB), framesB = nullptr;
+    interop::free_buffer(engine, posA, true), posA = nullptr;
+    interop::free_buffer(engine, posB, true), posB = nullptr;
+    interop::free_buffer(engine, nrmA, true), nrmA = nullptr;
+    interop::free_buffer(engine, nrmB, true), nrmB = nullptr;
+    interop::free_buffer(engine, tangents, true), tangents = nullptr;
+    interop::free_buffer(engine, stateBuf, true), stateBuf = nullptr;
+    interop::free_buffer(engine, meshPos, false), meshPos = nullptr;
+    interop::free_buffer(engine, meshFrames, false), meshFrames = nullptr;
+    interop::free_buffer(engine, meshUvs, false), meshUvs = nullptr;
+  }
 };
 
 bool points_is(const std::string& file) {
@@ -124,6 +148,7 @@ bool points_is(const std::string& file) {
 }
 
 void points_fx_free(PointsFx*& state) {
+  if (state) state->releaseGpu();
   delete state;
   state = nullptr;
 }
@@ -187,10 +212,13 @@ void mesh_points_deform(Stage& s, Mesh* m,
   }
   using interop::Kind;
   const uint32_t n = (uint32_t)m->pos.size();
-  interop::Buffer* const meshPos = interop::buffer(s.engine, m->object[0]);
-  interop::Buffer* const meshFrames = interop::buffer(s.engine, m->object[1]);
-  interop::Buffer* const meshUvs = interop::buffer(s.engine, m->object[2]);
-  if (p.vb != m->vb) {
+  p.engine = s.engine;
+  const bool vbChanged = p.vb != m->vb;
+  if (vbChanged) {
+    p.releaseGpu();
+    p.meshPos = interop::buffer(s.engine, m->object[0]);
+    p.meshFrames = interop::buffer(s.engine, m->object[1]);
+    p.meshUvs = interop::buffer(s.engine, m->object[2]);
     const uint32_t three = m->vbRoom * 3 * (uint32_t)sizeof(float);
     p.posA = interop::buffer(s.engine, Kind::STORAGE, three);
     p.posB = interop::buffer(s.engine, Kind::STORAGE, three);
@@ -200,16 +228,18 @@ void mesh_points_deform(Stage& s, Mesh* m,
     p.stateBuf = interop::buffer(s.engine, Kind::STORAGE,
                                  m->vbRoom * 4 * (uint32_t)sizeof(float));
     if (interop::Program* fp = frames_program(s)) {
-      interop::Buffer* const twoA[2] = {p.nrmA, meshFrames};
-      interop::Buffer* const twoB[2] = {p.nrmB, meshFrames};
+      interop::Buffer* const twoA[2] = {p.nrmA, p.meshFrames};
+      interop::Buffer* const twoB[2] = {p.nrmB, p.meshFrames};
       p.framesA = interop::set(s.engine, fp, twoA);
       p.framesB = interop::set(s.engine, fp, twoB);
     }
-    p.slots.clear();
     p.vb = m->vb;
+    p.meshRev = UINT64_MAX;
     p.stateInit = false;
     p.lastTime = -1.0;
   }
+  interop::Buffer* const meshPos = p.meshPos;
+  interop::Buffer* const meshUvs = p.meshUvs;
   if (p.slots.size() < active.size()) p.slots.resize(active.size());
 
   const bool anyStateful = std::any_of(
@@ -229,18 +259,22 @@ void mesh_points_deform(Stage& s, Mesh* m,
     p.stateInit = true;
   }
 
-  // Upload undeformed source positions, normals, and tangent frames once.
-  std::vector<float> tangents(n * 4);
-  for (uint32_t i = 0; i < n; ++i) {
-    const filament::math::quatf& q = m->quat[i];
-    tangents[4 * i] = 1 - 2 * (q.y * q.y + q.z * q.z);
-    tangents[4 * i + 1] = 2 * (q.x * q.y + q.w * q.z);
-    tangents[4 * i + 2] = 2 * (q.x * q.z - q.w * q.y);
-    tangents[4 * i + 3] = q.w < 0 ? -1.f : 1.f;
+  // Upload undeformed source positions, normals, and tangent frames only when
+  // the base mesh buffers were created or reshaped.
+  if (vbChanged || p.meshRev != m->revision) {
+    std::vector<float> tangents(n * 4);
+    for (uint32_t i = 0; i < n; ++i) {
+      const filament::math::quatf& q = m->quat[i];
+      tangents[4 * i] = 1 - 2 * (q.y * q.y + q.z * q.z);
+      tangents[4 * i + 1] = 2 * (q.x * q.y + q.w * q.z);
+      tangents[4 * i + 2] = 2 * (q.x * q.z - q.w * q.y);
+      tangents[4 * i + 3] = q.w < 0 ? -1.f : 1.f;
+    }
+    interop::write(s.engine, p.posA, m->pos.data(), n * 3 * sizeof(float));
+    interop::write(s.engine, p.nrmA, m->nrm.data(), n * 3 * sizeof(float));
+    interop::write(s.engine, p.tangents, tangents.data(), n * 4 * sizeof(float));
+    p.meshRev = m->revision;
   }
-  interop::write(s.engine, p.posA, m->pos.data(), n * 3 * sizeof(float));
-  interop::write(s.engine, p.nrmA, m->nrm.data(), n * 3 * sizeof(float));
-  interop::write(s.engine, p.tangents, tangents.data(), n * 4 * sizeof(float));
 
   interop::Buffer* curPos = p.posA;
   interop::Buffer* curNrm = p.nrmA;
@@ -262,6 +296,8 @@ void mesh_points_deform(Stage& s, Mesh* m,
     knobs.resize((knobs.size() + 3) / 4 * 4);
     const uint32_t knobBytes = (uint32_t)(knobs.size() * sizeof(float));
     if (!slot.knobs || slot.knobBytes != knobBytes) {
+      interop::free_buffer(s.engine, slot.knobs, true);
+      interop::free_set(s.engine, slot.set);
       slot.knobs = interop::buffer(s.engine, Kind::UNIFORM, knobBytes);
       slot.knobBytes = knobBytes;
       slot.set = nullptr;
@@ -274,6 +310,7 @@ void mesh_points_deform(Stage& s, Mesh* m,
     if (!slot.set || slot.program != cp.program || slot.inPos != curPos ||
         slot.outPos != outPos || slot.inNrm != curNrm ||
         slot.outNrm != outNrm) {
+      interop::free_set(s.engine, slot.set);
       interop::Buffer* const all[8] = {slot.knobs, curPos,   meshUvs,
                                        outPos,     curNrm,   outNrm,
                                        p.tangents, p.stateBuf};

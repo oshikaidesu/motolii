@@ -108,7 +108,7 @@ std::string type_lacks(const std::string& fontFile, const std::string& words) {
       bytes = std::make_shared<const std::vector<unsigned char>>(
           std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
       cached.emplace_front(fontFile, bytes);
-      if (cached.size() > 6) cached.pop_back();
+      if (cached.size() > 64) cached.pop_back();
     }
   }
   stbtt_fontinfo info;

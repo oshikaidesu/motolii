@@ -99,4 +99,6 @@ void drop(filament::Engine*, Screen*);
 // Invalidates cached descriptor sets after textures are destroyed so reused
 // handle IDs never alias stale bindings.
 void invalidate_textures(filament::Engine*);
+// Resets per-frame descriptor-destruction burst counter at frame start.
+void begin_frame();
 }  // namespace interop

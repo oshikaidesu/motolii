@@ -1131,7 +1131,7 @@ void doc_layer_solid(Doc& d, int layer, ThingFx& e,
                      const ScreenNumbers& numbers,
                      const ScreenTextures& textures) {
   Stage& s = *d.stage;
-  thing_effects_draw(s, e.st, e.view, numbers, textures);
+  thing_effects_draw(s, e.st, e.view, numbers, textures, &e);
   const bool moves = solid_moves(e.solidFile);
   if (moves) e.parameters["time"] = e.cachedClipTime;
   if (solid_reads(e.solidFile))

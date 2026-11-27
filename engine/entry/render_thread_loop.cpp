@@ -130,31 +130,40 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         std::unique_lock<std::mutex> hold(m->render_thread.asked_lock);
         const bool running = m->live &&
                              (m->playback.playing || m->render_thread.changed),
-                   begun = m->live && m->live->pending;
-        // In-flight: 1 ms. Running: wait for call/beat. Idle: 500 ms (or 15 ms
-        // while caching ahead).
-        if (begun)
+                   pending = m->live && !live_idle(m->live),
+                   canDraw = !m->live || m->live->flightCount < Live::N - 1;
+        // Running with a free slot: wake directly on call/beat (or publish
+        // completed fences within 1 ms). Pipeline full or final idle frame:
+        // brief 500 us poll. Caching ahead: no artificial sleep. Idle: 500 ms.
+        if (running && canDraw) {
+          if (pending)
+            m->render_thread.asked_now.wait_for(
+                hold, std::chrono::milliseconds(1), [m] {
+                  return !m->render_thread.asked.empty() ||
+                         m->render_thread.closing ||
+                         m->display.beats != m->display.drew_at;
+                });
+          else
+            m->render_thread.asked_now.wait(hold, [m] {
+              return !m->render_thread.asked.empty() ||
+                     m->render_thread.closing ||
+                     m->display.beats != m->display.drew_at;
+            });
+        } else if (pending) {
           m->render_thread.asked_now.wait_for(
-              hold, std::chrono::milliseconds(1), [m] {
+              hold, std::chrono::microseconds(500), [m] {
                 return !m->render_thread.asked.empty() ||
                        m->render_thread.closing;
               });
-        else if (running)
-          m->render_thread.asked_now.wait(hold, [m] {
-            return !m->render_thread.asked.empty() ||
-                   m->render_thread.closing ||
-                   m->display.beats != m->display.drew_at;
-          });
-        else
+        } else if (!m->render_thread.ahead) {
           m->render_thread.asked_now.wait_for(
-              hold,
-              std::chrono::milliseconds(m->render_thread.ahead ? 15 : 500),
-              [m] {
+              hold, std::chrono::milliseconds(500), [m] {
                 return !m->render_thread.asked.empty() ||
                        m->render_thread.closing ||
                        (m->live &&
                         (m->playback.playing || m->render_thread.changed));
               });
+        }
         if (m->render_thread.closing) break;
         todo.swap(m->render_thread.asked);
         beat = m->display.beats;
@@ -243,8 +252,8 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       if (!todo.empty() || m->playback.playing || m->render_thread.changed)
         m->render_thread.stirred = t;
       m->render_thread.ahead = false;
-      // Cache a few frames of each video ahead while idle.
-      if (m->live && ready && todo.empty() && !m->playback.playing &&
+      // Cache a few frames of each video ahead while idle (no live GPU frame in flight).
+      if (m->live && live_idle(m->live) && todo.empty() && !m->playback.playing &&
           !m->render_thread.changed &&
           t - m->render_thread.stirred > std::chrono::milliseconds(300)) {
         std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);

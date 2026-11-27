@@ -36,17 +36,21 @@ void live_camera(Motolii* m) {
   Doc& d = *m->d;
   if (!m->window.second) return live_draw(s, m->live);
   const bool desk = m->live->desk && s.desk.w, camera = d.working_camera.on;
-  if (desk) {
-    live_draw(s, m->live);
-    s.engine->destroy(m->live->pending), m->live->pending = nullptr;
-  }
-  std::lock_guard<std::recursive_timed_mutex> holding(d.lock);
+  if (desk) live_draw(s, m->live);
   const uint32_t w = s.desk.w;
-  if (camera) d.working_camera.asked = false, time_is(s, m->playback.now);
+  if (camera) {
+    std::lock_guard<std::recursive_timed_mutex> holding(d.lock);
+    d.working_camera.asked = false;
+    time_is(s, m->playback.now);
+  }
   s.desk.w = 0;
   live_draw(s, m->live);
   s.desk.w = w;
-  if (camera) d.working_camera.asked = true, time_is(s, m->playback.now);
+  if (camera) {
+    std::lock_guard<std::recursive_timed_mutex> holding(d.lock);
+    d.working_camera.asked = true;
+    time_is(s, m->playback.now);
+  }
 }
 void stage_scale(Motolii* m) {
   static const double fixed = std::getenv("MOTOLII_SCALE")

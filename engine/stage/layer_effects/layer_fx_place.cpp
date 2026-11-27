@@ -227,29 +227,53 @@ void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
 }
 
 void thing_fx_cover(Stage& s, ThingFx& e, int cells) {
-  RenderTarget* const from =
-      e.st.steps.empty() ? e.st.target : e.st.betweenTarget[0];
+  Texture* const fromTex =
+      e.st.steps.empty() ? e.st.shot : e.st.between[0];
   const Viewport vp = e.view->getViewport();
-  if (!from || !vp.width || !vp.height) return;
-  auto* pixels = new std::vector<uint8_t>((size_t)vp.width * vp.height * 4);
+  if (!fromTex || !vp.width || !vp.height) return;
+  const double every =
+      (double)std::max(vp.width, vp.height) / std::max(2, cells);
+  const int cw = std::max(2, (int)(vp.width / every)),
+            ch = std::max(2, (int)(vp.height / every));
+  // Skip readback when the offscreen image did not change this frame.
+  if (e.coverReady && e.cacheValid && e.coverW == (uint32_t)cw &&
+      e.coverH == (uint32_t)ch && e.coverLastKey == e.cacheLastKey)
+    return;
+  // Downsample on the GPU to cw x ch (~100 KB) instead of reading back up to
+  // 16 MB of full-resolution pixels every frame.
+  if (!e.coverTarget || e.coverW != (uint32_t)cw || e.coverH != (uint32_t)ch) {
+    if (e.coverTarget) s.engine->destroy(e.coverTarget), e.coverTarget = nullptr;
+    if (e.coverTex) {
+      interop::invalidate_textures(s.engine);
+      s.engine->destroy(e.coverTex), e.coverTex = nullptr;
+    }
+    e.coverTex = Texture::Builder()
+                     .width((uint32_t)cw)
+                     .height((uint32_t)ch)
+                     .levels(1)
+                     .format(Texture::InternalFormat::RGBA8)
+                     .usage(Texture::Usage::COLOR_ATTACHMENT |
+                            Texture::Usage::SAMPLEABLE |
+                            Texture::Usage::BLIT_SRC)
+                     .build(*s.engine);
+    e.coverTarget =
+        RenderTarget::Builder()
+            .texture(RenderTarget::AttachmentPoint::COLOR, e.coverTex)
+            .build(*s.engine);
+    e.coverW = (uint32_t)cw, e.coverH = (uint32_t)ch;
+  }
+  screen_place(s, fromTex, e.coverTarget, (uint32_t)cw, (uint32_t)ch, nullptr);
+  e.coverReady = true;
+  e.coverLastKey = e.cacheLastKey;
+  auto* pixels = new std::vector<uint8_t>((size_t)cw * ch * 4);
   s.renderer->readPixels(
-      from, 0, 0, vp.width, vp.height,
+      e.coverTarget, 0, 0, (uint32_t)cw, (uint32_t)ch,
       backend::PixelBufferDescriptor::make(
           pixels->data(), pixels->size(), backend::PixelDataFormat::RGBA,
           backend::PixelDataType::UBYTE,
-          [pixels, cover = e.cover, w = (int)vp.width, h = (int)vp.height,
-           cells](void const*, size_t) {
-            const double every = (double)std::max(w, h) / std::max(2, cells);
-            const int cw = std::max(2, (int)(w / every)),
-                      ch = std::max(2, (int)(h / every));
+          [pixels, cover = e.cover, cw, ch](void const*, size_t) {
             std::vector<uint8_t> a((size_t)cw * ch);
-            for (int y = 0; y < ch; ++y)
-              for (int x = 0; x < cw; ++x)
-                a[(size_t)(y * cw + x)] =
-                    (*pixels)[4 * ((size_t)std::min(h - 1, (int)(y * every)) *
-                                       w +
-                                   std::min(w - 1, (int)(x * every))) +
-                              3];
+            for (int i = 0; i < cw * ch; ++i) a[(size_t)i] = (*pixels)[4 * i + 3];
             if (a != cover->a || cw != cover->w)
               cover->a = std::move(a), cover->w = cw, cover->h = ch,
               cover->times++;

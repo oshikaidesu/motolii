@@ -693,6 +693,7 @@ void reshape(Stage& s, Mesh* m, const std::vector<uint32_t>& ends) {
   for (filament::BufferObject* o : oldObject)
     if (o) s.engine->destroy(o);
   if (oldIb) s.engine->destroy(oldIb);
+  ++m->revision;
 }
 
 }  // namespace motolii

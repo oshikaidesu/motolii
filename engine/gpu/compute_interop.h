@@ -46,4 +46,8 @@ void run(filament::Engine*, Program*, Set*, uint32_t groupsX,
 // Reads `bytes` bytes at offset `at` into `into`. For tests only: it waits for
 // the GPU.
 void read(filament::Engine*, Buffer*, uint32_t at, uint32_t bytes, void* into);
+// Releases a Buffer wrapper; destroys its GPU BufferObject when `owned` is true.
+void free_buffer(filament::Engine*, Buffer*, bool owned = true);
+// Releases a descriptor set and its GPU DescriptorSetHandle.
+void free_set(filament::Engine*, Set*);
 }  // namespace interop

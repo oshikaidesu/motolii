@@ -329,11 +329,16 @@ void live_close(Stage& s, Live* l) {
   });
   s.engine->flushAndWait();
   live_unshare(l);
-  if (l->pending) s.engine->destroy(l->pending);
+  for (int i = 0; i < l->flightCount; ++i) {
+    auto& f = l->flight[(l->flightHead + i) % Live::MAX_FLIGHT];
+    if (f.fence) s.engine->destroy(f.fence), f.fence = nullptr;
+  }
+  l->flightCount = 0;
   delete l;
 }
 
 void live_draw(Stage& s, Live* l) {
+  interop::begin_frame();
   Live* desk = l->desk && s.desk.w ? l->desk : nullptr;
   // A full-screen effect reads the whole frame, so the stage is drawn the way
   // an exported video frame is drawn -- into an offscreen comp-sized target --
@@ -378,32 +383,30 @@ void live_draw(Stage& s, Live* l) {
   s.lastly = nullptr;
   s.drawTarget = wasInto;
   if (desk) desk_marks(s, desk, desk->next);
+  int deskSlot = -1;
   if (desk) {
     if (!placed) desk_lay(s, false);
-    desk->pendingIn = desk->next;
+    deskSlot = desk->next;
     desk->next = (desk->next + 1) % Live::N;
   }
-  // The fence is not waited on here so the render thread can return to its
-  // other work. live_ready publishes the frame once the GPU is done.
-  l->pending = s.engine->createFence();
+  const int mainSlot = (desk && !placed) ? -1 : l->next;
+  if (mainSlot >= 0) l->next = (l->next + 1) % Live::N;
+  // Queue a fence for this slot; live_ready drains completed entries in FIFO
+  // order while up to N - 1 frames overlap on CPU/GPU.
+  auto& slot = l->flight[(l->flightHead + l->flightCount) % Live::MAX_FLIGHT];
+  slot = {s.engine->createFence(), mainSlot, deskSlot};
+  ++l->flightCount;
   s.engine->flush();
-  l->pendingIn = l->next;
   if (!s.over) {
     s.view->setRenderTarget(nullptr);
   }
   s.out = nullptr;
-  // The stage's own buffer was not drawn, so its last frame stays the front
-  // one.
-  if (desk && !placed)
-    l->pendingIn = -1;
-  else
-    l->next = (l->next + 1) % Live::N;
 }
 
 void live_show(Stage& s, Live* l, Texture* frameTexture) {
+  interop::begin_frame();
   Live* desk = l->desk && s.desk.w ? l->desk : nullptr;
-  while (!begins(s)) {
-  }
+  begins(s);
   if (desk) {
     const int at[4] = {
         (int)std::lround(s.desk.x),
@@ -416,29 +419,37 @@ void live_show(Stage& s, Live* l, Texture* frameTexture) {
     screen_place(s, frameTexture, l->target[l->next], (uint32_t)s.w,
                  (uint32_t)s.h, nullptr);
   s.renderer->endFrame();
+  int deskSlot = -1;
   if (desk) {
     desk_marks(s, desk, desk->next);
-    desk->pendingIn = desk->next;
+    deskSlot = desk->next;
     desk->next = (desk->next + 1) % Live::N;
   }
-  l->pending = s.engine->createFence();
+  const int mainSlot = desk ? -1 : l->next;
+  if (mainSlot >= 0) l->next = (l->next + 1) % Live::N;
+  auto& slot = l->flight[(l->flightHead + l->flightCount) % Live::MAX_FLIGHT];
+  slot = {s.engine->createFence(), mainSlot, deskSlot};
+  ++l->flightCount;
   s.engine->flush();
-  l->pendingIn = desk ? -1 : l->next;
-  if (!desk) l->next = (l->next + 1) % Live::N;
 }
 
 bool live_ready(Stage& s, Live* l) {
-  if (!l->pending) return true;
-  if (l->pending->wait(Fence::Mode::DONT_FLUSH, 0) !=
-      Fence::FenceStatus::CONDITION_SATISFIED)
-    return false;
-  s.engine->destroy(l->pending);
-  l->pending = nullptr;
-  if (l->pendingIn >= 0) l->front = l->pendingIn;
-  ++l->frames;
-  if (Live* desk = l->desk; desk && desk->pendingIn >= 0)
-    desk->front = desk->pendingIn, desk->pendingIn = -1, ++desk->frames;
-  return true;
+  while (l->flightCount > 0) {
+    auto& f = l->flight[l->flightHead];
+    if (f.fence->wait(Fence::Mode::DONT_FLUSH, 0) !=
+        Fence::FenceStatus::CONDITION_SATISFIED)
+      break;
+    s.engine->destroy(f.fence);
+    f.fence = nullptr;
+    if (f.mainSlot >= 0) l->front = f.mainSlot, ++l->frames;
+    if (Live* desk = l->desk; desk && f.deskSlot >= 0)
+      desk->front = f.deskSlot, ++desk->frames;
+    l->flightHead = (l->flightHead + 1) % Live::MAX_FLIGHT;
+    --l->flightCount;
+  }
+  return l->flightCount < Live::N - 1;
 }
+
+bool live_idle(const Live* l) { return !l || l->flightCount == 0; }
 
 }  // namespace motolii

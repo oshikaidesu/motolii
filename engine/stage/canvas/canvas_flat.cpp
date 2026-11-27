@@ -389,23 +389,20 @@ Canvas2D* layer_canvas(Stage& s, const char* file, uint32_t id, float pixel,
                        float4* box) {
   if (!interop::device(s.engine)) return nullptr;
   float4 found{0.f};
-  interop::on_driver(s.engine, [&] {
-    // Measure the layer alone with ThorVG, at its first frame.
-    tvg::Initializer::init(0);
-    tvg::Animation* look = tvg::LottieAnimation::gen();
-    // ThorVG builds a frame only when asked for one other than the current
-    // frame, so ask for frame 1 and then frame 0.
-    if (look->picture()->load(file) == tvg::Result::Success &&
-        (look->frame(1.f), look->frame(0.f), true))
-      if (const tvg::Paint* one = look->picture()->paint(id)) {
-        tvg::Paint* copy = one->duplicate();
-        copy->transform(tvg::Matrix{1, 0, 0, 0, 1, 0, 0, 0, 1});
-        copy->bounds(&found.x, &found.y, &found.z, &found.w);
-        tvg::Paint::rel(copy);
-      }
-    delete look;
-  });
-  s.engine->flushAndWait();
+  // Measure the layer alone with ThorVG (CPU-only, no GPU driver stall).
+  tvg::Initializer::init(0);
+  tvg::Animation* look = tvg::LottieAnimation::gen();
+  // ThorVG builds a frame only when asked for one other than the current
+  // frame, so ask for frame 1 and then frame 0.
+  if (look->picture()->load(file) == tvg::Result::Success &&
+      (look->frame(1.f), look->frame(0.f), true))
+    if (const tvg::Paint* one = look->picture()->paint(id)) {
+      tvg::Paint* copy = one->duplicate();
+      copy->transform(tvg::Matrix{1, 0, 0, 0, 1, 0, 0, 0, 1});
+      copy->bounds(&found.x, &found.y, &found.z, &found.w);
+      tvg::Paint::rel(copy);
+    }
+  delete look;
   if (found.z <= 0.f || found.w <= 0.f) return nullptr;
   *box = found;
   // Draw at least 512 points high, however small the layer is in the

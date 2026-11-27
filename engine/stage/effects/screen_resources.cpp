@@ -42,9 +42,16 @@ Texture* screen_image(Stage& s, const std::string& file) {
   tvg::Initializer::init(0);
   tvg::Picture* p = tvg::Picture::gen();
   if (p->load(file.c_str()) != tvg::Result::Success ||
-      p->size(&w, &h) != tvg::Result::Success || w < 1 || h < 1 || w > 4096 ||
-      h > 4096)
+      p->size(&w, &h) != tvg::Result::Success || w < 1 || h < 1)
     return delete p, nullptr;
+  // Scale down oversized images to fit the GPU texture limit instead of failing.
+  constexpr float kMaxDim = 8192.f;
+  if (w > kMaxDim || h > kMaxDim) {
+    const float k = kMaxDim / std::max(w, h);
+    w = std::max(1.f, std::floor(w * k));
+    h = std::max(1.f, std::floor(h * k));
+    p->size(w, h);
+  }
   auto* pixels = new std::vector<uint32_t>((size_t)w * (size_t)h, 0);
   tvg::SwCanvas* canvas = tvg::SwCanvas::gen();
   const bool drew =

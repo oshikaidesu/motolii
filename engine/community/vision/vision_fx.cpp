@@ -184,7 +184,9 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
   hKey = fnv1a64(&outputMode, sizeof outputMode, hKey);
   hKey = fnv1a64(&r.stamp, sizeof r.stamp, hKey);
 
+  bool recomputed = false;
   if (hKey != r.lastHash || r.cachedOut.size() != inPixels.size()) {
+    recomputed = true;
     // Crop to non-transparent content bounds so ThingFx padding margins never
     // confuse foreground/subject segmentation models.
     int x0 = (int)w, y0 = (int)h, x1 = -1, y1 = -1;
@@ -240,8 +242,8 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
     }
   }
 
-  auto* upload = new std::vector<uint8_t>(r.cachedOut);
-  if (!r.out_tex || r.out_w != w || r.out_h != h) {
+  const bool needTex = !r.out_tex || r.out_w != w || r.out_h != h;
+  if (needTex) {
     if (r.out_tex) s.engine->destroy(r.out_tex), r.out_tex = nullptr;
     r.out_tex =
         Texture::Builder()
@@ -253,15 +255,18 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
             .build(*s.engine);
     r.out_w = w, r.out_h = h;
   }
-  r.out_tex->setImage(
-      *s.engine, 0,
-      backend::PixelBufferDescriptor(
-          upload->data(), upload->size(), backend::PixelDataFormat::RGBA,
-          backend::PixelDataType::UBYTE,
-          [](void*, size_t, void* user) {
-            delete static_cast<std::vector<uint8_t>*>(user);
-          },
-          upload));
+  if (recomputed || needTex) {
+    auto* upload = new std::vector<uint8_t>(r.cachedOut);
+    r.out_tex->setImage(
+        *s.engine, 0,
+        backend::PixelBufferDescriptor(
+            upload->data(), upload->size(), backend::PixelDataFormat::RGBA,
+            backend::PixelDataType::UBYTE,
+            [](void*, size_t, void* user) {
+              delete static_cast<std::vector<uint8_t>*>(user);
+            },
+            upload));
+  }
   screen_place(s, r.out_tex, to, w, h, nullptr);
 }
 

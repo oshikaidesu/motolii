@@ -614,6 +614,11 @@ void thing_fx_off(Stage& s, ThingFx& e) {
   screen_stack_off(s, e.st);
   if (e.sheet) take_off(s, e.sheet), delete e.sheet;
   if (e.solid) take_off(s, e.solid), delete e.solid;
+  if (e.coverTarget) s.engine->destroy(e.coverTarget), e.coverTarget = nullptr;
+  if (e.coverTex) {
+    interop::invalidate_textures(s.engine);
+    s.engine->destroy(e.coverTex), e.coverTex = nullptr;
+  }
   points_fx_free(e.points);
   if (e.grading) {
     if (e.view) e.view->setColorGrading(nullptr);

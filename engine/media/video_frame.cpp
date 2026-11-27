@@ -230,16 +230,17 @@ bool video_show(Stage& s, Video* v) {
   if (!surface) return video_show_copied(s, v);
   auto found = v->seen.find(IOSurfaceGetID(surface));
   if (found == v->seen.end()) {
-    // A decoder cycles through a few surfaces and takes new ones when the video
-    // loops. A surface that the decoder has not handed out for two seconds is
-    // given back, except the one that is on the quad.
-    for (auto it = v->seen.begin(); it != v->seen.end();)
-      if (it->second.shared && it->first != v->shown &&
-          g_get_monotonic_time() - it->second.used > 2 * G_USEC_PER_SEC) {
-        video_give_back(s, it->second);
-        it = v->seen.erase(it);
-      } else
-        ++it;
+    // Keep up to 16 recently seen surfaces for 30 s so scrubbing and looping
+    // do not re-import surfaces and trigger synchronous flushAndWait stalls.
+    if (v->seen.size() > 16) {
+      for (auto it = v->seen.begin(); it != v->seen.end();)
+        if (it->second.shared && it->first != v->shown &&
+            g_get_monotonic_time() - it->second.used > 30 * G_USEC_PER_SEC) {
+          video_give_back(s, it->second);
+          it = v->seen.erase(it);
+        } else
+          ++it;
+    }
     Video::Planes* planes = &v->seen[IOSurfaceGetID(surface)];
     planes->used = g_get_monotonic_time();
     ++video_shared;

@@ -127,6 +127,13 @@ struct ThingFx {
     int w = 0, h = 0, times = 0;
   };
   std::shared_ptr<Cover> cover = std::make_shared<Cover>();
+  // Small GPU downsample target for thing_fx_cover so readPixels transfers
+  // ~160x160 instead of the full offscreen frame.
+  filament::Texture* coverTex = nullptr;
+  filament::RenderTarget* coverTarget = nullptr;
+  uint32_t coverW = 0, coverH = 0;
+  uint64_t coverLastKey = 0;
+  bool coverReady = false;
 };
 
 // Moves sheet and solid into `into` (null = stage's scene).

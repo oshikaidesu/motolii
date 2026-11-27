@@ -181,7 +181,7 @@ static DriverApi& driver(Engine* engine) {
 static void destroySet(Engine* engine, DriverApi& d,
                        DescriptorSetHandle&& set) {
   d.destroyDescriptorSet(std::move(set));
-  if (++gDestroyedSince >= 1024) gDestroyedSince = 0, engine->flushAndWait();
+  if (++gDestroyedSince >= 4096) gDestroyedSince = 0, engine->flushAndWait();
 }
 
 static void clearSetCache(Engine* engine, Screen* s) {
@@ -549,6 +549,8 @@ void draw(Engine* engine, Screen* s, Texture* const* from, RenderTarget* to,
 void invalidate_textures(Engine*) {
   gTextureGen.fetch_add(1, std::memory_order_relaxed);
 }
+
+void begin_frame() { gDestroyedSince = 0; }
 
 // Destroys the GPU objects of `s` and deletes it.
 void drop(Engine* engine, Screen* s) {

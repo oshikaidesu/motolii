@@ -81,6 +81,9 @@ struct Mesh {
   // points on the GPU; see layer_points.cpp. Such a mesh has no colours.
   bool objects = false;
   filament::BufferObject* object[3] = {nullptr, nullptr, nullptr};
+  // Incremented on reshape() so GPU deformers re-upload source attributes only
+  // when the base mesh actually changes.
+  uint64_t revision = 0;
 };
 
 // Gives a sheet depth: its four corners are duplicated in front of it and

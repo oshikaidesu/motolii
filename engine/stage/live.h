@@ -45,12 +45,17 @@ struct Live {
   std::atomic<uint64_t> frames{0};
   // Seconds spent waiting for the GPU to finish frames. Used for measuring.
   double waited = 0;
-  // Fence of the frame that has been started but that the GPU has not finished,
-  // or null.
-  filament::Fence* pending = nullptr;
-  // Index of the buffer that the pending frame is drawn into, or -1 if it is
-  // not in this Live.
-  int pendingIn = -1;
+  // Ring of frames submitted to the GPU whose fences have not yet signalled.
+  // Up to N - 1 frames may run in flight so CPU and GPU overlap cleanly.
+  struct InFlight {
+    filament::Fence* fence = nullptr;
+    int mainSlot = -1;
+    int deskSlot = -1;
+  };
+  static constexpr int MAX_FLIGHT = N * 2;
+  InFlight flight[MAX_FLIGHT] = {};
+  int flightHead = 0;
+  int flightCount = 0;
   // One ThorVG canvas per buffer, used by desk_marks to draw the overlay. Only
   // used on the Live that belongs to the editing window.
   void* marks[N] = {};
@@ -77,11 +82,11 @@ void live_draw(Stage& s, Live* l);
 // lies, since the area outside the stage is not part of the frame, and the
 // overlay is drawn over it as live_draw does.
 void live_show(Stage& s, Live* l, filament::Texture* frameTexture);
-// Returns true if the most recently started frame has finished, or if none is
-// pending. A finished frame becomes the front buffer and is offered to the app.
-// The render thread polls this instead of blocking on the GPU, and starts no
-// new frame until it returns true. This follows Thermion's approach.
+// Publishes every finished in-flight frame and returns true when another frame
+// may be submitted (fewer than N - 1 frames still in flight).
 bool live_ready(Stage& s, Live* l);
+// Returns true when no GPU frames are currently in flight on `l`.
+bool live_idle(const Live* l);
 
 // Returns the last finished frame, or null if there is none yet: a retained
 // CVPixelBufferRef the caller must release on macOS; on Windows its DXGI shared

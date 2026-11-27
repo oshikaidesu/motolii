@@ -22,9 +22,11 @@
 #include <utils/EntityManager.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "stage/render/render_stage.h"
@@ -397,9 +399,8 @@ bool begins(Stage& s) {
   ++s.frameCount;
   static const char* const eyes[] = {"matteEye0", "matteEye1", "matteEye2",
                                      "matteEye3"};
-  // Aim the layers that have effects of their own and set the parameters of
-  // their material instances, see layer_fx.h. This is the same as Filament's
-  // sample rendertarget.cpp, which aims its offscreen camera before the frame.
+  // Aim offscreen views once per frame before beginFrame, then yield briefly
+  // if the backend is busy rather than re-running aim callbacks in a spin loop.
   for (const auto& one : s.aim) one();
   for (const Stage::Cut& c : s.cuts) {
     if (c.matte < 0 || c.matte >= (int)s.mattes.size()) continue;
@@ -408,7 +409,9 @@ bool begins(Stage& s) {
     c.look->setParameter(
         eyes[c.slot], mat4f(eye->getProjectionMatrix() * eye->getViewMatrix()));
   }
-  return s.renderer->beginFrame(s.swap);
+  while (!s.renderer->beginFrame(s.swap))
+    std::this_thread::sleep_for(std::chrono::microseconds(250));
+  return true;
 }
 
 void textures_of(Stage& s) {
@@ -438,8 +441,7 @@ void textures_of(Stage& s) {
 }
 
 void draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
-  while (!begins(s)) {
-  }
+  begins(s);
   textures_of(s);
   if (pic)
     s.renderer->readPixels(

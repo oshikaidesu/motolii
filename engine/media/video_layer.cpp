@@ -491,7 +491,8 @@ void video_off(Stage& s, Video* v) {
   gst_object_unref(v->reader);
   for (auto& [surface, planes] : v->seen)
     if (planes.shared) video_give_back(s, planes);
-  s.engine->flushAndWait();
+  // video_give_back captures handles by value, so an async flush suffices.
+  s.engine->flush();
   delete v;
 }
 

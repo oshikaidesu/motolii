@@ -134,7 +134,7 @@ Canvas2D* place_canvas(
           tvg_bend(probe, d->plain.data(), (uint32_t)d->plain.size(),
                    d->plainAt.data(), (uint32_t)d->plainAt.size(),
                    std::clamp(fx.round, 0.f, 0.5f) * side,
-                   100.f * std::clamp(fx.bloat, -1.f, 1.f),
+                   100.f * std::clamp(fx.bloat, -4.f, 4.f),
                    std::clamp(fx.zigzag, -4.f, 4.f) * plainHigh,
                    (int)std::clamp(fx.ridges, 0.f, 100.f), fx.smooth > 0.5f,
                    std::clamp(fx.offset, -4.f, 4.f) * plainHigh, d->fine);
@@ -413,15 +413,12 @@ Canvas2D* image_canvas(Stage& s, const char* file, const mat4f& place,
   return built;
 }
 
-float canvas_aspect(Stage& s, const char* file) {
+float canvas_aspect(Stage&, const char* file) {
   float pw = 0.f, ph = 0.f;
-  interop::on_driver(s.engine, [&] {
-    tvg::Initializer::init(0);
-    tvg::Picture* pic = tvg::Picture::gen();
-    if (pic->load(file) == tvg::Result::Success) pic->size(&pw, &ph);
-    tvg::Paint::rel(pic);
-  });
-  s.engine->flushAndWait();
+  tvg::Initializer::init(0);
+  tvg::Picture* pic = tvg::Picture::gen();
+  if (pic->load(file) == tvg::Result::Success) pic->size(&pw, &ph);
+  tvg::Paint::rel(pic);
   return ph > 0.f ? pw / ph : 0.f;
 }
 
