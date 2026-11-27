@@ -52,7 +52,9 @@ void doc_forget_keys(Doc& d, int layer) {
   d.value_cache.moving.erase(layer);
   d.value_cache.macro_maps.erase(layer);
   d.value_cache.macro_sources.erase(layer);
-  d.place_cache.scripted.erase(layer);
+  // Clear all scripted caches so parent CSS/group layouts reflow live when any
+  // child's size, scale, or text changes at the current playhead time.
+  d.place_cache.scripted.clear();
   if (!d.place_cache.tracks.empty()) d.place_cache.tracks.clear();
   // literals stores pointers into moving; erase them too or they dangle.
   for (auto it = d.value_cache.literals.begin();

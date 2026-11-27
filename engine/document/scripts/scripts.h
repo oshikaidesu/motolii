@@ -16,6 +16,7 @@
 #include "document/values.h"
 
 struct MotoliiCss;
+struct MotoliiCssGroup;
 
 namespace motolii {
 
@@ -65,6 +66,11 @@ struct DocScript {
     std::string made_for;
   };
   std::map<int, Page> pages;
+  struct GroupPage {
+    std::shared_ptr<MotoliiCssGroup> page;
+    std::string made_for;
+  };
+  std::map<int, GroupPage> groupPages;
   // Whether the script is a relation that defines force() and no relate(), see
   // engine/document/evaluate/world.h. -1 means not asked yet.
   int pushes = -1;

@@ -104,3 +104,5 @@ Put ALL numeric & string properties into one flat `props` object (no need to spl
 3. **Built-in arrow heads on `line`/`path`** — set `"heads": "end"` (or `"both"`), `"head_shape": "arrow"`, `"head_size": 3` right in `props`!
 4. **Stacking behind the hero** — pass `"place": "back"` on the backdrop `group` (automatically moves the whole group + children behind the hero while staying above any full-frame background wallpaper).
 5. **Inspect motion in 1 call** — pass `previewAt: 0.6` or `previewTimes: [0.25, 0.6]` on `apply_ops` so the returned PNGs show both mid-animation and settled frames (plus live `rect`s in `created`).
+6. **Live CSS Flexbox / Bento Grid on Groups** — attach `fx: "flex_row.css"`, `"bento_grid.css"`, or any custom `.css` expression (`.group { display: flex|grid; } .item { ... }`) to an `op:"group"` to auto-layout and live-reflow its direct children via Motolii's built-in Blitz/Taffy CSS engine.
+7. **Native `<clipPath>` & `<mask>` in `import_svg`** — `<clipPath>` compiles to native `group_mask: "mask"` (alpha matte) and `<mask>` compiles to `group_mask: "mask"` + `clip_matte: "luma"` (including gradient fades and animated masks).

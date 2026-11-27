@@ -521,7 +521,8 @@ void doc_unshape(Stage& s,
     const utils::Entity e = s.renderables[i].thing;
     MaterialInstance* look =
         faces.getMaterialInstanceAt(faces.getInstance(e), 0);
-    for (Stage::Matte& mt : s.mattes) mt.scene->remove(e);
+    for (Stage::Matte& mt : s.mattes)
+      if (mt.scene) mt.scene->remove(e);
     s.engine->destroy(e);
     s.engine->destroy(look);
     s.renderables.erase(s.renderables.begin() + (long)i);

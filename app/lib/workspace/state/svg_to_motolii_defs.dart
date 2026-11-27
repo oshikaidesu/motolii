@@ -28,12 +28,16 @@ class _SvgDefs {
   const _SvgDefs({
     required this.nodesById,
     required this.gradients,
+    required this.clipPaths,
+    required this.masks,
     required this.cssRules,
     required this.keyframes,
   });
 
   final Map<String, _XmlNode> nodesById;
   final Map<String, _SvgGradient> gradients;
+  final Map<String, _XmlNode> clipPaths;
+  final Map<String, _XmlNode> masks;
   final Map<String, Map<String, String>> cssRules;
   final Map<String, List<_CssKeyframeStop>> keyframes;
 }
@@ -41,6 +45,8 @@ class _SvgDefs {
 _SvgDefs _buildSvgDefs(_XmlNode root) {
   final nodesById = <String, _XmlNode>{};
   final rawGrads = <String, _XmlNode>{};
+  final clipPaths = <String, _XmlNode>{};
+  final masks = <String, _XmlNode>{};
   final cssRules = <String, Map<String, String>>{};
   final keyframes = <String, List<_CssKeyframeStop>>{};
 
@@ -50,6 +56,10 @@ _SvgDefs _buildSvgDefs(_XmlNode root) {
       nodesById[id] = n;
       if (n.tag == 'lineargradient' || n.tag == 'radialgradient') {
         rawGrads[id] = n;
+      } else if (n.tag == 'clippath') {
+        clipPaths[id] = n;
+      } else if (n.tag == 'mask') {
+        masks[id] = n;
       }
     }
     if (n.tag == 'style') {
@@ -71,6 +81,8 @@ _SvgDefs _buildSvgDefs(_XmlNode root) {
   return _SvgDefs(
     nodesById: nodesById,
     gradients: gradients,
+    clipPaths: clipPaths,
+    masks: masks,
     cssRules: cssRules,
     keyframes: keyframes,
   );
@@ -1043,4 +1055,304 @@ String? _toSixHex(String raw) {
   }
   if (t.length == 6 && RegExp(r'^[0-9a-f]{6}$').hasMatch(t)) return t;
   return null;
+}
+
+// ── <clipPath> & <mask> -> Motolii Native `group_mask` / `clip_matte` ────────
+
+/// Extracts raw SVG path `d` for any geometric shape tag (or null).
+String? _rawGeometryPath(_XmlNode node) {
+  switch (node.tag) {
+    case 'path':
+      return node.attrs['d']?.trim();
+    case 'rect':
+      return _rectToSvgPath(node);
+    case 'circle':
+      return _circleToSvgPath(node);
+    case 'ellipse':
+      return _ellipseToSvgPath(node);
+    case 'line':
+      return _lineToSvgPath(node);
+    case 'polyline':
+      return _polyToSvgPath(node, close: false);
+    case 'polygon':
+      return _polyToSvgPath(node, close: true);
+    default:
+      return null;
+  }
+}
+
+/// Compiles a `<clipPath>` (alpha matte) or `<mask>` (luma matte) definition
+/// into a single top mask layer suitable for a Motolii `group_mask: "mask"` group.
+PanelOp? _compileClipOrMaskLayer(
+  _XmlNode defNode, {
+  required bool isMask,
+  required _SvgDefs defs,
+  required _Mat2D ownerMat,
+  required double cx,
+  required double cy,
+  required double fitScale,
+  required double strokeScale,
+  required List<String> warnings,
+}) {
+  final defMat = ownerMat.multiply(_parseTransform(defNode.attrs['transform']));
+  final defId = defNode.attrs['id']?.trim() ?? (isMask ? 'Mask' : 'ClipPath');
+
+  if (isMask) {
+    // Preserve gradient/luma fills and animations on <mask> children.
+    final baseStyle = _SvgStyle.initial().mergeNode(defNode, defs.cssRules);
+    final maskChildren = <PanelOp>[];
+    for (final c in defNode.children) {
+      if (_skipTags.contains(c.tag)) continue;
+      final compiled = _compileNode(
+        c,
+        defs: defs,
+        parentStyle: baseStyle,
+        parentMat: defMat,
+        cx: cx,
+        cy: cy,
+        fitScale: fitScale,
+        strokeScale: strokeScale,
+        warnings: warnings,
+        useDepth: 1,
+      );
+      if (compiled != null) maskChildren.add(compiled);
+    }
+    if (maskChildren.isEmpty) return null;
+    // Prefer the first concrete shape layer (Motolii matte renders a single
+    // top shape's mesh or gradient texture directly).
+    PanelOp? pick;
+    for (final m in maskChildren) {
+      if (m.kind == 'shape') {
+        pick = m;
+        break;
+      }
+      if (m.op == 'group' && m.children.isNotEmpty) {
+        final inner = m.children.where((c) => c.kind == 'shape').firstOrNull;
+        if (inner != null) {
+          pick = inner;
+          break;
+        }
+      }
+    }
+    if (pick == null) return null;
+    final defKeys = _compileNodeAnimations(
+      defNode,
+      defs: defs,
+      style: baseStyle,
+      baseOpacity: 1.0,
+      baseX: pick.setMap['x'] ?? 0.0,
+      baseY: pick.setMap['y'] ?? 0.0,
+      baseRotDeg: pick.setMap['rotate'] ?? 0.0,
+      baseScaleX: pick.setMap['scale_x'] ?? 1.0,
+      baseScaleY: pick.setMap['scale_y'] ?? 1.0,
+      fitScale: fitScale,
+      matScale: defMat.scaleAvg,
+    );
+    return PanelOp(
+      op: pick.op,
+      kind: pick.kind,
+      file: pick.file,
+      name: '$defId Mask',
+      setMap: pick.setMap,
+      sayMap: {...pick.sayMap, 'name': '$defId Mask'},
+      keys: [...pick.keys, ...defKeys],
+    );
+  }
+
+  // <clipPath>: combine all child geometric shapes (including <use>) into one
+  // crisp solid-white compound path layer so multi-shape clips work seamlessly.
+  final combinedParts = <String>[];
+  _XmlNode? primaryChild;
+  _Mat2D primaryMat = defMat;
+
+  void collect(_XmlNode n, _Mat2D m, int depth) {
+    if (depth > 6) return;
+    final nm = m.multiply(_parseTransform(n.attrs['transform']));
+    if (n.tag == 'use') {
+      final ref = defs.nodesById[_refIdOf(n)];
+      if (ref != null) {
+        final ux = _numAttr(n, 'x') ?? 0.0;
+        final uy = _numAttr(n, 'y') ?? 0.0;
+        final um = (ux != 0.0 || uy != 0.0)
+            ? nm.multiply(_Mat2D(1, 0, 0, 1, ux, uy))
+            : nm;
+        collect(ref, um, depth + 1);
+      }
+      return;
+    }
+    if (n.tag == 'g') {
+      for (final c in n.children) {
+        if (!_skipTags.contains(c.tag)) collect(c, nm, depth + 1);
+      }
+      return;
+    }
+    final raw = _rawGeometryPath(n);
+    if (raw == null || raw.isEmpty) return;
+    primaryChild ??= n;
+    if (identical(primaryChild, n)) primaryMat = nm;
+    final dStr = _transformSvgPath(
+      raw,
+      mat: nm,
+      cx: cx,
+      cy: cy,
+      fitScale: fitScale,
+    );
+    if (dStr.isNotEmpty) combinedParts.add(dStr);
+  }
+
+  for (final c in defNode.children) {
+    if (!_skipTags.contains(c.tag)) collect(c, defMat, 0);
+  }
+  if (combinedParts.isEmpty) return null;
+
+  // If the <clipPath> (or its single child) animates transform, pivot-center it.
+  final animNode = _nodeHasTransformAnimation(defNode, defs)
+      ? defNode
+      : (combinedParts.length == 1 &&
+                primaryChild != null &&
+                _nodeHasTransformAnimation(primaryChild!, defs)
+            ? primaryChild!
+            : null);
+  var pathData = combinedParts.join(' ');
+  var baseX = 0.0;
+  var baseY = 0.0;
+  if (animNode != null && combinedParts.length == 1 && primaryChild != null) {
+    final raw = _rawGeometryPath(primaryChild!);
+    if (raw != null) {
+      final piv = _shapePivotSvg(raw, animNode, primaryMat, defs.cssRules);
+      if (piv != null) {
+        baseX = (piv.$1 - cx) * fitScale;
+        baseY = (cy - piv.$2) * fitScale;
+        final centered = _transformSvgPath(
+          raw,
+          mat: primaryMat,
+          cx: piv.$1,
+          cy: piv.$2,
+          fitScale: fitScale,
+        );
+        if (centered.isNotEmpty) pathData = centered;
+      }
+    }
+  }
+
+  final style = _SvgStyle.initial().mergeNode(defNode, defs.cssRules);
+  final keys = <PanelKeySpec>[
+    ..._compileNodeAnimations(
+      defNode,
+      defs: defs,
+      style: style,
+      baseOpacity: 1.0,
+      baseX: baseX,
+      baseY: baseY,
+      baseRotDeg: 0.0,
+      baseScaleX: 1.0,
+      baseScaleY: 1.0,
+      fitScale: fitScale,
+      matScale: defMat.scaleAvg,
+    ),
+    if (primaryChild != null && combinedParts.length == 1)
+      ..._compileNodeAnimations(
+        primaryChild!,
+        defs: defs,
+        style: style,
+        baseOpacity: 1.0,
+        baseX: baseX,
+        baseY: baseY,
+        baseRotDeg: 0.0,
+        baseScaleX: 1.0,
+        baseScaleY: 1.0,
+        fitScale: fitScale,
+        matScale: primaryMat.scaleAvg,
+      ),
+  ];
+
+  return PanelOp(
+    op: 'add',
+    kind: 'shape',
+    file: 'path',
+    name: '$defId Clip',
+    setMap: {
+      if (baseX.abs() > 1e-4) 'x': _r3(baseX),
+      if (baseY.abs() > 1e-4) 'y': _r3(baseY),
+    },
+    sayMap: {
+      'name': '$defId Clip',
+      'space': '2d',
+      'path': pathData,
+      'fill': 'ffffff',
+    },
+    keys: keys,
+  );
+}
+
+/// Applies `clip-path="url(#id)"` or `mask="url(#id)"` on [node] to [built]
+/// using Motolii's native `group_mask: "mask"` (and `clip_matte: "luma"` for
+/// `<mask>`).
+PanelOp _wrapWithClipOrMask(
+  _XmlNode node,
+  PanelOp built, {
+  required _SvgDefs defs,
+  required _Mat2D ownerMat,
+  required double cx,
+  required double cy,
+  required double fitScale,
+  required double strokeScale,
+  required List<String> warnings,
+}) {
+  final merged = _mergedCssDecls(node, defs.cssRules);
+  final maskId = _extractUrlRefId(merged['mask'] ?? '');
+  final clipId = _extractUrlRefId(merged['clip-path'] ?? '');
+  final isMask = maskId != null && defs.masks.containsKey(maskId);
+  final defNode = isMask
+      ? defs.masks[maskId]
+      : (clipId != null ? defs.clipPaths[clipId] : null);
+  if (defNode == null) return built;
+
+  final maskLayer = _compileClipOrMaskLayer(
+    defNode,
+    isMask: isMask,
+    defs: defs,
+    ownerMat: ownerMat,
+    cx: cx,
+    cy: cy,
+    fitScale: fitScale,
+    strokeScale: strokeScale,
+    warnings: warnings,
+  );
+  if (maskLayer == null) return built;
+
+  final extraSay = <String, String>{
+    'group_mask': 'mask',
+    if (isMask) 'clip_matte': 'luma',
+  };
+
+  // If `built` is already a group without its own mask, attach the mask layer
+  // at the top of that group so child animations slide cleanly through it.
+  if (built.op == 'group' && !built.sayMap.containsKey('group_mask')) {
+    return PanelOp(
+      op: 'group',
+      name: built.name,
+      setMap: built.setMap,
+      sayMap: {...built.sayMap, ...extraSay},
+      keys: built.keys,
+      place: built.place,
+      behindLayer: built.behindLayer,
+      aboveLayer: built.aboveLayer,
+      raiseBy: built.raiseBy,
+      children: [...built.children, maskLayer],
+    );
+  }
+
+  final wrapName = '${built.name} ${isMask ? 'Mask' : 'Clip'}';
+  return PanelOp(
+    op: 'group',
+    name: wrapName,
+    setMap: const {},
+    sayMap: {'name': wrapName, 'space': '2d', ...extraSay},
+    place: built.place,
+    behindLayer: built.behindLayer,
+    aboveLayer: built.aboveLayer,
+    raiseBy: built.raiseBy,
+    children: [built, maskLayer],
+  );
 }

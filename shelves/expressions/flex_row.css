@@ -1,0 +1,15 @@
+/* Flexbox Row: arranges a group's child layers in a responsive CSS Flexbox row
+   with live reflow whenever any child's size, scale, or text changes. */
+:root {
+  --gap: 32px;
+  --padding: 0px;
+}
+.group {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--gap);
+  padding: var(--padding);
+}

@@ -327,4 +327,59 @@ void main() {
     expect(pulse.keys.where((k) => k.name == 'opacity'), hasLength(3));
     expect(pulse.keys.where((k) => k.name == 'scale_x'), hasLength(2));
   });
+
+  test('compiles <clipPath> and <mask> into native Motolii group_mask / luma matte groups', () {
+    const svg = '''
+<svg viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="WindowClip">
+      <rect x="200" y="200" width="500" height="300" rx="24"/>
+      <circle cx="700" cy="350" r="80"/>
+    </clipPath>
+    <linearGradient id="FadeRamp" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#000000"/>
+    </linearGradient>
+    <mask id="SoftFade">
+      <rect x="1000" y="200" width="600" height="400" fill="url(#FadeRamp)"/>
+    </mask>
+  </defs>
+  <g id="RevealedHeadline" clip-path="url(#WindowClip)">
+    <text id="SlideTitle" x="240" y="380" font-size="64" fill="#111111">REVEAL</text>
+  </g>
+  <rect id="FadedPanel" x="1000" y="200" width="600" height="400" fill="#ff5f6d" mask="url(#SoftFade)"/>
+</svg>
+''';
+    final res = compileSvgToPanelOps(
+      svg,
+      stageWidth: stageW,
+      stageHeight: stageH,
+    );
+    expect(res.errors, isEmpty);
+    expect(res.ops, hasLength(2));
+
+    // RevealedHeadline (top-level <g>) gets native group_mask:"mask" with compound clip path as top child
+    final clipped = res.ops[1];
+    expect(clipped.op, 'group');
+    expect(clipped.name, 'RevealedHeadline');
+    expect(clipped.sayMap['group_mask'], 'mask');
+    expect(clipped.sayMap.containsKey('clip_matte'), isFalse);
+    expect(clipped.children, hasLength(2));
+    expect(clipped.children[0].kind, 'text');
+    expect(clipped.children[1].kind, 'shape');
+    expect(clipped.children[1].sayMap['fill'], 'ffffff');
+    // Compound path from rect + circle has two 'M ' subpaths
+    expect('M '.allMatches(clipped.children[1].sayMap['path']!).length, 2);
+
+    // FadedPanel (loose top-level <rect>) gets wrapped in a native luma mask group with gradient mask shape on top
+    final masked = res.ops[0].children.first;
+    expect(masked.op, 'group');
+    expect(masked.sayMap['group_mask'], 'mask');
+    expect(masked.sayMap['clip_matte'], 'luma');
+    expect(masked.children, hasLength(2));
+    expect(masked.children[0].name, 'FadedPanel');
+    expect(masked.children[1].sayMap['gradient'], 'linear');
+    expect(masked.children[1].sayMap['fill'], contains('ffffff@0.0'));
+    expect(masked.children[1].sayMap['fill'], contains('000000@1.0'));
+  });
 }

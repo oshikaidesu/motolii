@@ -1,0 +1,23 @@
+/* Bento Grid: arranges a group's child layers into a kinetic CSS Grid layout
+   where child layers automatically resize to fill each grid cell. */
+:root {
+  --width: 1520px;
+  --height: 760px;
+  --gap: 24px;
+  --hero-width: 680px;
+}
+.group {
+  display: grid;
+  width: var(--width);
+  height: var(--height);
+  grid-template-columns: var(--hero-width) 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: var(--gap);
+}
+.item {
+  width: auto;
+  height: auto;
+}
+.item:nth-child(1) {
+  grid-row: span 2;
+}

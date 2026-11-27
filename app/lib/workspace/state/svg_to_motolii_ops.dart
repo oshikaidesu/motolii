@@ -187,9 +187,10 @@ PanelOp? _compileGroup(
         useDepth: useDepth,
       );
       if (sub != null) {
-        // Flatten nested transform-only <g> without explicit id, stacking, or animation.
+        // Flatten nested transform-only <g> without explicit id, stacking, mask, or animation.
         if ((c.attrs['id']?.trim().isEmpty ?? true) &&
             (c.attrs['data-place']?.trim().isEmpty ?? true) &&
+            !sub.sayMap.containsKey('group_mask') &&
             sub.keys.isEmpty) {
           children.addAll(sub.children);
         } else {
@@ -239,7 +240,7 @@ PanelOp? _compileGroup(
     matScale: mat.scaleAvg,
   );
 
-  return PanelOp(
+  final groupOp = PanelOp(
     op: 'group',
     name: name,
     setMap: const {},
@@ -250,6 +251,17 @@ PanelOp? _compileGroup(
     aboveLayer: isTopLevel ? aboveLayer : null,
     raiseBy: isTopLevel ? raiseBy : null,
     children: children,
+  );
+  return _wrapWithClipOrMask(
+    node,
+    groupOp,
+    defs: defs,
+    ownerMat: mat,
+    cx: cx,
+    cy: cy,
+    fitScale: fitScale,
+    strokeScale: strokeScale,
+    warnings: warnings,
   );
 }
 
@@ -267,34 +279,46 @@ PanelOp? _compileNode(
   SvgImageSize? Function(String path)? probeImageSize,
   int useDepth = 0,
 }) {
-  if (node.tag == 'use') {
-    return _compileUse(
-      node,
-      defs: defs,
-      parentStyle: parentStyle,
-      parentMat: parentMat,
-      cx: cx,
-      cy: cy,
-      fitScale: fitScale,
-      strokeScale: strokeScale,
-      warnings: warnings,
-      baseDir: baseDir,
-      probeImageSize: probeImageSize,
-      useDepth: useDepth,
-    );
-  }
-  return _compileLeaf(
+  final built = node.tag == 'use'
+      ? _compileUse(
+          node,
+          defs: defs,
+          parentStyle: parentStyle,
+          parentMat: parentMat,
+          cx: cx,
+          cy: cy,
+          fitScale: fitScale,
+          strokeScale: strokeScale,
+          warnings: warnings,
+          baseDir: baseDir,
+          probeImageSize: probeImageSize,
+          useDepth: useDepth,
+        )
+      : _compileLeaf(
+          node,
+          defs: defs,
+          parentStyle: parentStyle,
+          parentMat: parentMat,
+          cx: cx,
+          cy: cy,
+          fitScale: fitScale,
+          strokeScale: strokeScale,
+          warnings: warnings,
+          baseDir: baseDir,
+          probeImageSize: probeImageSize,
+        );
+  if (built == null) return null;
+  final nodeMat = parentMat.multiply(_parseTransform(node.attrs['transform']));
+  return _wrapWithClipOrMask(
     node,
+    built,
     defs: defs,
-    parentStyle: parentStyle,
-    parentMat: parentMat,
+    ownerMat: nodeMat,
     cx: cx,
     cy: cy,
     fitScale: fitScale,
     strokeScale: strokeScale,
     warnings: warnings,
-    baseDir: baseDir,
-    probeImageSize: probeImageSize,
   );
 }
 

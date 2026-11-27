@@ -2,6 +2,7 @@
 
 #include <filament/MaterialInstance.h>
 #include <filament/Scene.h>
+#include <filament/TransformManager.h>
 #include <math/mat4.h>
 #include <math/vec4.h>
 
@@ -60,7 +61,9 @@ void unmatte(Stage& s, MaterialInstance* look, bool there) {
 // Clears the shapes doc_unshape made that live in the matte's own scene, so a
 // new matte can take its place. The matte index must be >= 0.
 void drop_matte_shapes(Stage& s, int matte) {
+  if (matte < 0 || matte >= (int)s.mattes.size()) return;
   Scene* sc = s.mattes[(size_t)matte].scene;
+  if (!sc) return;
   doc_unshape(s, [sc](const Stage::Renderable& made) {
     return sc->hasEntity(made.thing);
   });
@@ -83,7 +86,7 @@ void matte_released(Stage& s, DocOnStage::Cut& cut, MaterialInstance* own) {
 // flat layer, and stops cutting it that way when not. Returns true when the
 // layer is cut by that image, and false when a scissor rectangle is to clip it.
 bool layer_matted(Doc& d, int layer, DocShownLayer& t, int by, bool clipped,
-                  double invert, double now) {
+                  double invert, const std::string& matteMode, double now) {
   Stage& s = *d.stage;
   // When the clipping layer is a flat layer drawn by ThorVG, the layer is cut
   // by that layer's own image, like an After Effects alpha matte. Otherwise
@@ -106,8 +109,8 @@ bool layer_matted(Doc& d, int layer, DocShownLayer& t, int by, bool clipped,
   // cut.
   const std::string how =
       shaped
-          ? doc_word(d, layer, "clip_matte") + " " + std::to_string(invert) +
-                " " + std::to_string(doc_number(d, layer, "clip_feather", 0, 0))
+          ? matteMode + " " + std::to_string(invert) + " " +
+                std::to_string(doc_number(d, layer, "clip_feather", 0, 0))
           : std::string();
   // The matte cuts by the post-effect image of the source layer when it has
   // effects, so that blurs, glows and other effects on the matte shape are
@@ -138,11 +141,22 @@ bool layer_matted(Doc& d, int layer, DocShownLayer& t, int by, bool clipped,
     // Release what cut the material before.
     unmatte(s, cut.look, cut.look == base || cut.look == own);
     if (cut.matte >= 0) drop_matte_shapes(s, cut.matte);
-    cut.matte =
-        matte(s, a->drawn->sheet, {mat4f(doc_place(d, by, now))}, pic,
-              doc_word(d, layer, "clip_matte") == "luma", 1.f, cut.matte);
+    cut.matte = matte(s, a->drawn->sheet, {mat4f(doc_place(d, by, now))}, pic,
+                      matteMode == "luma", 1.f, cut.matte);
     cut.from = by, cut.by = a->drawn, cut.tex = pic, cut.look = nullptr,
     cut.how = how;
+  } else if (shaped && cut.matte >= 0 &&
+             cut.matte < (int)s.mattes.size() && s.mattes[(size_t)cut.matte].scene) {
+    // Keep animated mask/clipPath layers synchronized with the matte scene.
+    Scene* sc = s.mattes[(size_t)cut.matte].scene;
+    auto& tm = s.engine->getTransformManager();
+    const mat4f placeBy = mat4f(doc_place(d, by, now));
+    for (Stage::Renderable& r : s.renderables) {
+      if (r.matte && sc->hasEntity(r.thing)) {
+        r.place = placeBy;
+        tm.setTransform(tm.getInstance(r.thing), placeBy);
+      }
+    }
   }
   if (shaped && cut.look != own && own && cut.matte >= 0) {
     // The material was made again, or its effects came or went. Release what
@@ -231,12 +245,29 @@ void layer_scissored(Stage& s, DocShownLayer& t, bool shaped, bool clipped,
 void layer_clipped(Doc& d, int layer, DocShownLayer& t,
                    const std::map<int, int>& tops, int before, double now) {
   double box[4] = {0, 0, 0, 0};
-  const int group = (int)std::lround(doc_number(d, layer, "parent", 0, 0));
-  const auto top = tops.find(group);
-  // True for a layer in a mask group other than its top. The top cuts it.
-  const bool grouped = top != tops.end() && top->second != layer;
+  // Walk up the parent chain so nested groups inside a mask group are also
+  // clipped by the mask group's top layer (without clipping the mask itself).
+  int maskGroup = 0;
+  int maskTop = 0;
+  bool isMaskSelf = false;
+  for (int cur = layer, depth = 0; cur > 0 && depth < 16; ++depth) {
+    const int p = (int)std::lround(doc_number(d, cur, "parent", 0, 0));
+    if (p <= 0 || p == cur) break;
+    const auto it = tops.find(p);
+    if (it != tops.end()) {
+      if (it->second == cur) {
+        isMaskSelf = (cur == layer);
+        break;
+      }
+      maskGroup = p;
+      maskTop = it->second;
+      break;
+    }
+    cur = p;
+  }
+  const bool grouped = maskGroup > 0 && maskTop > 0 && !isMaskSelf;
   // The group's top is only a shape and is not seen
-  if (top != tops.end() && top->second == layer) {
+  if (isMaskSelf) {
     if (MaterialInstance* look = t.video   ? t.video->look
                                  : t.drawn ? t.drawn->look
                                            : nullptr)
@@ -244,14 +275,20 @@ void layer_clipped(Doc& d, int layer, DocShownLayer& t,
     if (t.drawn && t.drawn->edgeLook)
       t.drawn->edgeLook->setParameter("opacity", 0.f);
   }
-  const int by = grouped ? top->second : before;
+  const int by = grouped ? maskTop : before;
   const double invert =
-      grouped ? (doc_word(d, group, "group_mask") == "exclude" ? 1.0 : 0.0)
+      grouped ? (doc_word(d, maskGroup, "group_mask") == "exclude" ? 1.0 : 0.0)
               : doc_number(d, layer, "clip_invert", 0, 0);
+  const std::string ownMatte = doc_word(d, layer, "clip_matte");
+  const std::string matteMode =
+      !ownMatte.empty()
+          ? ownMatte
+          : (grouped ? doc_word(d, maskGroup, "clip_matte") : std::string());
   const bool clipped = t.in && by &&
                        (grouped || doc_number(d, layer, "clip", 0, 0) > 0.5) &&
                        doc_covers(d, by, now, box);
-  const bool shaped = layer_matted(d, layer, t, by, clipped, invert, now);
+  const bool shaped =
+      layer_matted(d, layer, t, by, clipped, invert, matteMode, now);
   // Crop: cut the layer in from each side, as a share of its own upright box.
   // A photo bakes its crop into the rectangle its file fills (t.cropPath), so
   // it is not cut again here. The crop rectangle is intersected with the clip

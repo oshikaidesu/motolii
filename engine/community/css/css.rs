@@ -403,6 +403,272 @@ pub unsafe extern "C" fn motolii_css_free(page: *mut Page) {
     if !page.is_null() { drop(unsafe { Box::from_raw(page) }); }
 }
 
+// ── Group Flexbox / Grid Layout (Blitz + Stylo + Taffy) ──────────────────────
+
+/// Computes an element's unrounded page-space bounding box [x0, y0, x1, y1] from Taffy.
+fn node_page_box(doc: &HtmlDocument, id: NodeId) -> Option<[f32; 4]> {
+    let n = doc.get_node(id)?;
+    let l = n.unrounded_layout();
+    let (mut x, mut y) = (l.location.x, l.location.y);
+    let mut up = n.containing_block();
+    while let Some(p) = up.and_then(|pid| doc.get_node(pid)) {
+        let (at, scroll) = (p.unrounded_layout().location, p.scroll_offset());
+        (x, y) = (x + at.x - scroll.x as f32, y + at.y - scroll.y as f32);
+        up = p.containing_block();
+    }
+    Some([x, y, x + l.size.width, y + l.size.height])
+}
+
+fn sanitize_css_id(raw: &str) -> String {
+    let mut out = String::new();
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            out.push(ch);
+        } else if ch.is_whitespace() && !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    if out.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') {
+        out
+    } else {
+        String::new()
+    }
+}
+
+/// One CSS Flexbox/Grid layout page driving the direct children of a Motolii group.
+pub struct GroupLayout {
+    css: String,
+    html: String,
+    size: (u32, u32),
+    played: Option<Played>,
+    group_node: Option<NodeId>,
+    items: Vec<Option<NodeId>>,
+    made_sizes: Vec<[f32; 2]>,
+    made_names: Vec<String>,
+}
+
+impl GroupLayout {
+    pub fn new(css: &str, html: &str, size: (u32, u32)) -> GroupLayout {
+        GroupLayout {
+            css: css.into(),
+            html: html.into(),
+            size,
+            played: None,
+            group_node: None,
+            items: Vec::new(),
+            made_sizes: Vec::new(),
+            made_names: Vec::new(),
+        }
+    }
+
+    fn rebuild(&mut self, sizes: &[[f32; 2]], names: &[String]) {
+        let n = sizes.len();
+        let whole = |v: f32| (v.max(0.0) * FINE).round() / FINE;
+        let mut base_css = String::from(
+            "html, body { margin: 0; padding: 0; width: 100%; height: 100%; }\n\
+             [data-motolii-group] { box-sizing: border-box; width: max-content; height: max-content; }\n\
+             [data-motolii-item] { box-sizing: border-box; }\n",
+        );
+        let mut items_html = String::new();
+        for (i, sz) in sizes.iter().enumerate() {
+            let w = whole(sz[0]);
+            let h = whole(sz[1]);
+            base_css.push_str(&format!(
+                "[data-motolii-item=\"{i}\"] {{ width: {w}px; height: {h}px; }}\n"
+            ));
+            let name = names.get(i).map(|s| s.as_str()).unwrap_or("");
+            let id = sanitize_css_id(name);
+            let id_attr = if id.is_empty() { String::new() } else { format!(" id=\"{id}\"") };
+            items_html.push_str(&format!(
+                "<div class=\"item\" data-motolii-item=\"{i}\" data-index=\"{i}\" data-name=\"{}\"{id_attr} style=\"--item-index: {i}; --item-total: {n};\"></div>",
+                escape(name)
+            ));
+        }
+
+        let body = if self.html.contains("data-motolii-group") {
+            let at = self.html.find("data-motolii-group").unwrap();
+            let open = at + self.html[at..].find('>').map_or(self.html.len() - at, |p| p + 1);
+            format!("{}{items_html}{}", &self.html[..open], &self.html[open..])
+        } else {
+            format!(
+                "{}<div class=\"group\" data-motolii-group style=\"--item-total: {n};\">{items_html}</div>",
+                self.html
+            )
+        };
+
+        let page = format!(
+            "<!doctype html><html><head><meta charset=\"utf-8\"><style>{base_css}</style><style>{}</style></head><body>{body}</body></html>",
+            self.css
+        );
+        let played = Played::new(page, self.size);
+        let doc = &played.doc;
+        let group_node = doc
+            .query_selector_all("[data-motolii-group]")
+            .ok()
+            .and_then(|v| v.first().copied());
+        let items = (0..n)
+            .map(|i| {
+                doc.query_selector_all(&format!("[data-motolii-item=\"{i}\"]"))
+                    .ok()
+                    .and_then(|v| v.first().copied())
+            })
+            .collect();
+        self.played = Some(played);
+        self.group_node = group_node;
+        self.items = items;
+        self.made_sizes = sizes.to_vec();
+        self.made_names = names.to_vec();
+    }
+
+    pub fn at(&mut self, t: f64, sizes: &[[f32; 2]], names: &[String]) -> Vec<[f64; 19]> {
+        let same_sizes = self.made_sizes.len() == sizes.len()
+            && self.made_sizes.iter().zip(sizes).all(|(a, b)| {
+                (a[0] - b[0]).abs() <= 1e-2 && (a[1] - b[1]).abs() <= 1e-2
+            });
+        let same_names = self.made_names == names;
+        if self.played.is_none() || !same_sizes || !same_names {
+            self.rebuild(sizes, names);
+        }
+        let Some(played) = self.played.as_mut() else {
+            return Vec::new();
+        };
+        played.to(t);
+        let doc = &played.doc;
+
+        // Gather each item's Taffy-computed box and the union bounds.
+        let mut item_boxes: Vec<Option<[f32; 4]>> = Vec::with_capacity(self.items.len());
+        let mut union = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for id in &self.items {
+            let b = id.and_then(|nid| node_page_box(doc, nid));
+            if let Some(r) = b {
+                union = [union[0].min(r[0]), union[1].min(r[1]), union[2].max(r[2]), union[3].max(r[3])];
+            }
+            item_boxes.push(b);
+        }
+
+        // Center the laid-out group on its container box (or children union if collapsed).
+        let gbox = self
+            .group_node
+            .and_then(|gid| node_page_box(doc, gid))
+            .filter(|r| (r[2] - r[0]) > 0.5 && (r[3] - r[1]) > 0.5)
+            .unwrap_or_else(|| if union[0] <= union[2] { union } else { [0.0, 0.0, 0.0, 0.0] });
+        let (gcx, gcy) = (0.5 * (gbox[0] + gbox[2]) as f64, 0.5 * (gbox[1] + gbox[3]) as f64);
+
+        self.items
+            .iter()
+            .enumerate()
+            .map(|(i, id)| {
+                let mut out = [0.0f64; 19];
+                out[0] = 1.0; // opacity
+                out[1] = 1.0; // scale_x
+                out[2] = 1.0; // scale_y
+                out[3..].copy_from_slice(&Transform3D::<f64>::identity().to_array());
+
+                let (Some(item_id), Some(r)) = (*id, item_boxes[i]) else {
+                    return out;
+                };
+                let lw = (r[2] - r[0]).max(0.0);
+                let lh = (r[3] - r[1]).max(0.0);
+                let nat_w = sizes[i][0];
+                let nat_h = sizes[i][1];
+                let sx = if nat_w > 1e-2 && (lw - nat_w).abs() > 0.25 {
+                    (lw / nat_w) as f64
+                } else {
+                    1.0
+                };
+                let sy = if nat_h > 1e-2 && (lh - nat_h).abs() > 0.25 {
+                    (lh / nat_h) as f64
+                } else {
+                    1.0
+                };
+
+                let (mut opacity, mut total) = (1.0, Transform3D::<f64>::identity());
+                let mut cur = Some(item_id);
+                while let Some(nid) = cur {
+                    let Some(n) = doc.get_node(nid) else { break };
+                    if let (Some(styles), Some(nb)) = (n.primary_styles(), node_page_box(doc, nid)) {
+                        opacity *= styles.get_effects().opacity as f64;
+                        if !styles.get_box().display.is_inline_flow() {
+                            total = total.then(&placed(&styles, &nb));
+                        }
+                    }
+                    if Some(nid) == self.group_node {
+                        break;
+                    }
+                    cur = n.parent;
+                }
+
+                let icx = 0.5 * (r[0] + r[2]) as f64;
+                let icy = 0.5 * (r[1] + r[3]) as f64;
+                let about = Transform3D::translation(icx, icy, 0.0)
+                    .then(&total)
+                    .then(&Transform3D::translation(-gcx, -gcy, 0.0));
+                out[0] = opacity;
+                out[1] = sx;
+                out[2] = sy;
+                out[3..].copy_from_slice(&about.to_array());
+                out
+            })
+            .collect()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn motolii_css_group_new(
+    css: *const c_char,
+    html: *const c_char,
+    width: u32,
+    height: u32,
+) -> *mut GroupLayout {
+    let (css, html) = unsafe { (text(css), text(html)) };
+    std::panic::catch_unwind(|| GroupLayout::new(css, html, (width, height)))
+        .map_or(std::ptr::null_mut(), |g| Box::into_raw(Box::new(g)))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn motolii_css_group_at(
+    group: *mut GroupLayout,
+    t: f64,
+    sizes: *const f32,
+    names: *const *const c_char,
+    n: i32,
+    out: *mut f64,
+) -> i32 {
+    let Some(g) = (unsafe { group.as_mut() }) else { return 0 };
+    let n = n.max(0) as usize;
+    if n == 0 || sizes.is_null() || out.is_null() {
+        return 0;
+    }
+    let sizes: Vec<[f32; 2]> = unsafe { std::slice::from_raw_parts(sizes, n * 2) }
+        .chunks(2)
+        .map(|c| [c[0], c[1]])
+        .collect();
+    let names: Vec<String> = if names.is_null() {
+        vec![String::new(); n]
+    } else {
+        unsafe { std::slice::from_raw_parts(names, n) }
+            .iter()
+            .map(|&p| unsafe { text(p) }.to_string())
+            .collect()
+    };
+    let Ok(all) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.at(t, &sizes, &names)))
+    else {
+        return 0;
+    };
+    let out = unsafe { std::slice::from_raw_parts_mut(out, n * 19) };
+    for (i, one) in all.iter().take(n).enumerate() {
+        out[i * 19..i * 19 + 19].copy_from_slice(one);
+    }
+    all.len().min(n) as i32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn motolii_css_group_free(group: *mut GroupLayout) {
+    if !group.is_null() {
+        drop(unsafe { Box::from_raw(group) });
+    }
+}
+
 // Where a pen's CSS lays the letters out, against Chrome 2026-11-11 (headless, a page 1280 x 633): the size Chrome gave
 // each letter of a 64 px Helvetica (a space 17.78 px), and each letter's middle as Chrome laid it out, from the middle
 // of all of them. The letters are given in one row, as Motolii lays a text. How to run them: docs/TESTING.md.
@@ -452,5 +718,49 @@ mod tests {
                (99.969, -84.0), (135.562, -84.0), (-182.656, 0.0), (-150.656, 0.0), (-118.656, 0.0), (-74.219, 0.0),
                (-29.781, 0.0), (80.422, 0.0), (110.625, 0.0), (147.969, 0.0), (-191.156, 84.0), (-162.719, 84.0),
                (-114.719, 84.0), (-66.719, 84.0), (-29.375, 84.0), (87.969, 84.0), (125.312, 84.0), (160.906, 84.0), (191.156, 84.0)]);
+    }
+
+    #[test]
+    fn group_flexbox_reflows_when_child_resizes_and_bento_grid_stretches_cells() {
+        use super::GroupLayout;
+
+        // 1. Flexbox row with 3 children: 100px, 100px, 100px + 20px gap -> total 340px centered at 0.
+        let mut flex = GroupLayout::new(
+            ".group { display: flex; flex-direction: row; align-items: center; gap: 20px; }",
+            "",
+            (1920, 1080),
+        );
+        let names: Vec<String> = vec!["A".into(), "B".into(), "C".into()];
+        let row1 = flex.at(0.0, &[[100.0, 80.0], [100.0, 80.0], [100.0, 80.0]], &names);
+        assert!((row1[0][15] - (-120.0)).abs() < 0.5, "A x={}", row1[0][15]);
+        assert!((row1[1][15] - 0.0).abs() < 0.5, "B x={}", row1[1][15]);
+        assert!((row1[2][15] - 120.0).abs() < 0.5, "C x={}", row1[2][15]);
+        assert!((row1[0][1] - 1.0).abs() < 1e-3);
+
+        // Live reflow: grow A to 300px -> total 540px, centers at -120, +100, +220.
+        let row2 = flex.at(0.0, &[[300.0, 80.0], [100.0, 80.0], [100.0, 80.0]], &names);
+        assert!((row2[0][15] - (-120.0)).abs() < 0.5, "A2 x={}", row2[0][15]);
+        assert!((row2[1][15] - 100.0).abs() < 0.5, "B2 x={}", row2[1][15]);
+        assert!((row2[2][15] - 220.0).abs() < 0.5, "C2 x={}", row2[2][15]);
+
+        // 2. CSS Bento Grid: 1000x500, 2 cols (600px + 1fr), 2 rows, gap 20px, item 1 spans 2 rows.
+        let mut grid = GroupLayout::new(
+            ".group { display: grid; width: 1000px; height: 500px; grid-template-columns: 600px 1fr; grid-template-rows: 1fr 1fr; gap: 20px; } \
+             .item { width: auto; height: auto; } \
+             .item:nth-child(1) { grid-row: span 2; }",
+            "",
+            (1920, 1080),
+        );
+        let g = grid.at(0.0, &[[100.0, 100.0], [100.0, 100.0], [100.0, 100.0]], &names);
+        // Hero cell: 600x500 -> scale_x = 6.0, scale_y = 5.0, center x = 300 - 500 = -200, y = 0.
+        assert!((g[0][1] - 6.0).abs() < 0.05, "hero sx={}", g[0][1]);
+        assert!((g[0][2] - 5.0).abs() < 0.05, "hero sy={}", g[0][2]);
+        assert!((g[0][15] - (-200.0)).abs() < 0.5, "hero x={}", g[0][15]);
+        assert!((g[0][16] - 0.0).abs() < 0.5, "hero y={}", g[0][16]);
+        // Top-right cell: 380x240 -> scale_x = 3.8, scale_y = 2.4, center x = 810 - 500 = +310, y = 120 - 250 = -130.
+        assert!((g[1][1] - 3.8).abs() < 0.05, "tr sx={}", g[1][1]);
+        assert!((g[1][2] - 2.4).abs() < 0.05, "tr sy={}", g[1][2]);
+        assert!((g[1][15] - 310.0).abs() < 0.5, "tr x={}", g[1][15]);
+        assert!((g[1][16] - (-130.0)).abs() < 0.5, "tr y={}", g[1][16]);
     }
 }

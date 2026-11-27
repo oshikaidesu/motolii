@@ -40,6 +40,20 @@ int32_t motolii_css_at(MotoliiCss* page, double t, const float* boxes,
                        int32_t n, double* out);
 void motolii_css_free(MotoliiCss* page);
 
+// CSS Flexbox / Grid layout and animations over a group's direct child layers.
+// Each child is given a `.item` box sized to its live Motolii width/height in
+// CSS pixels (overridable by user CSS such as `flex: 1` or `width: auto`).
+// `motolii_css_group_at` writes 19 doubles per child: opacity, scale_x,
+// scale_y, then a 4x4 column-major matrix (CSS pixels, y down) whose
+// translation column is the child's center relative to the group's center.
+struct MotoliiCssGroup;
+MotoliiCssGroup* motolii_css_group_new(const char* css, const char* html,
+                                       uint32_t width, uint32_t height);
+int32_t motolii_css_group_at(MotoliiCssGroup* group, double t,
+                             const float* sizes, const char* const* names,
+                             int32_t n, double* out);
+void motolii_css_group_free(MotoliiCssGroup* group);
+
 }  // extern "C"
 
 #endif  // MOTOLII_COMMUNITY_CSS_CSS_H_

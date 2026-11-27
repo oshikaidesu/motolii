@@ -7,6 +7,9 @@ Scale_Assist:
 away_from_dark:
   author: motolii
 
+bento_grid:
+  author: motolii
+
 bounce_in:
   author: motolii
 
@@ -17,6 +20,9 @@ fade_out:
   author: motolii
 
 fall_out:
+  author: motolii
+
+flex_row:
   author: motolii
 
 hop_valhead:

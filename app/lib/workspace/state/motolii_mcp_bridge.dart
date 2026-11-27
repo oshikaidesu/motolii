@@ -297,7 +297,7 @@ class MotoliiMcpBridge {
       'annotations': _writeAnnotations,
       'description':
           'Pre-flight validate (0ms) and apply one or more Motolii operations atomically in a single undo step, returning `created` layer IDs + live `rect`s AND rendered preview PNG(s) immediately. '
-          'For multi-element graphics, marks, or full compositions (including `<defs>` `<use>`/`<symbol>` patterns, `<linearGradient>`/`<radialGradient>`, CSS `@keyframes` & SMIL `<animate>`/`<animateTransform>` animations, and `<image href="/abs/path.png" .../>`), pass ONE `1920x1080` `<svg>` directly via `{"op":"import_svg","svg":"<svg viewBox=\\"0 0 1920 1080\\">...</svg>"}` (or `"file":"/abs/path.svg"`) and Motolii compiles `<g>` -> `group`, shapes -> editable `shape` (`path`), `<text>` -> editable `text`, `<image>` -> `image`, and animations -> native keyframes automatically! '
+          'For multi-element graphics, marks, or full compositions (including `<defs>` `<use>`/`<symbol>` patterns, `<linearGradient>`/`<radialGradient>`, `<clipPath>`/`<mask>` -> native `group_mask`, CSS `@keyframes` & SMIL `<animate>`/`<animateTransform>` animations, and `<image href="/abs/path.png" .../>`), pass ONE `1920x1080` `<svg>` directly via `{"op":"import_svg","svg":"<svg viewBox=\\"0 0 1920 1080\\">...</svg>"}` (or `"file":"/abs/path.svg"`). You can also attach CSS Flexbox/Grid expressions (`fx:"flex_row.css"` / `"bento_grid.css"`) to any `op:"group"` for live Taffy auto-layout! '
           'Or use compact `op:"group"` (with nested `children`) and a single unified `props: {...}` map, and `op:"update"` with `layer` + `props`/`keys` to tweak existing layers.',
       'inputSchema': {
         'type': 'object',

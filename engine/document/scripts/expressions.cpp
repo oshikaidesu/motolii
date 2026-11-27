@@ -118,6 +118,103 @@ void doc_expression_over(ScriptCopy& c, const ScriptCopy& o) {
   c.force_x += o.force_x, c.force_y += o.force_y;
 }
 
+// Builds `:root { --var: val; }` overrides from every CSS custom-property
+// parameter on `sc` at time `clock`.
+void doc_css_var_overrides(Doc& d, int layer, const DocScript& sc, double clock,
+                           std::string* outCss, std::string* outKey) {
+  std::string varOverrides, varKeyPart;
+  for (size_t i = 0; i < sc.parameters.size(); ++i) {
+    const ScriptParameter& p0 = sc.parameters[i];
+    if (p0.label.size() < 2 || p0.label[0] != '-' || p0.label[1] != '-')
+      continue;
+    const double v = doc_number(d, layer, sc.names[i].c_str(), clock, p0.usual);
+    const std::string numText = std::to_string(v);
+    varOverrides += p0.label + ": " + numText + p0.unit + "; ";
+    varKeyPart += p0.label + "=" + numText + ";";
+  }
+  *outCss =
+      varOverrides.empty() ? sc.css : ":root { " + varOverrides + "} " + sc.css;
+  *outKey = std::move(varKeyPart);
+}
+
+// The copies a .css expression lays on a group (`shape == "null"`): its direct
+// child layers arranged by Blitz + Stylo + Taffy (Flexbox, Grid, transforms,
+// opacity) in real time.
+std::vector<ScriptCopy> doc_css_group_lay(Doc& d, int group, DocScript& sc,
+                                          int n, double said, double clock,
+                                          double px) {
+  std::vector<ScriptCopy> made((size_t)std::max(0, n));
+  if (n <= 0 || px <= 0.0) return made;
+  std::vector<int> kids;
+  for (const int t : doc_laid(d))
+    if (t != group && (int)doc_literal(d, t, "parent", 0, 0) == group)
+      kids.push_back(t);
+  const size_t m = std::min(made.size(), kids.size());
+  if (m == 0) return made;
+
+  std::string penned, varKeyPart;
+  doc_css_var_overrides(d, group, sc, said, &penned, &varKeyPart);
+  const double high = doc_comp_high(d);
+  const uint32_t pageW =
+      (uint32_t)std::max(1.0, std::round(high * d.stage->w / d.stage->h));
+  const uint32_t pageH = (uint32_t)std::max(1.0, std::round(high));
+  const std::string key =
+      std::to_string(pageW) + "x" + std::to_string(pageH) + "\n" + varKeyPart;
+
+  DocScript::GroupPage& gp = sc.groupPages[group];
+  if (!gp.page || gp.made_for != key) {
+    gp.made_for = key;
+    gp.page = std::shared_ptr<MotoliiCssGroup>(
+        motolii_css_group_new(penned.c_str(), sc.html.c_str(), pageW, pageH),
+        motolii_css_group_free);
+  }
+  if (!gp.page) return made;
+
+  std::vector<float> sizes;
+  sizes.reserve(m * 2);
+  std::vector<std::string> nameStore;
+  nameStore.reserve(m);
+  std::vector<const char*> namePtrs;
+  namePtrs.reserve(m);
+  for (size_t i = 0; i < m; ++i) {
+    const int k = kids[i];
+    filament::math::float2 half{0.5f};
+    doc_half(d, k, &half);
+    const double sz = std::fabs(doc_literal(d, k, "size", said, 1));
+    const double sx = std::fabs(doc_literal(d, k, "scale_x", said, 1));
+    const double sy = std::fabs(doc_literal(d, k, "scale_y", said, 1));
+    sizes.push_back((float)(2.0 * half.x * sz * sx / px));
+    sizes.push_back((float)(2.0 * half.y * sz * sy / px));
+    nameStore.push_back(doc_word(d, k, "name"));
+  }
+  for (const std::string& nm : nameStore) namePtrs.push_back(nm.c_str());
+
+  std::vector<double> out(m * 19);
+  if (motolii_css_group_at(gp.page.get(), clock, sizes.data(), namePtrs.data(),
+                           (int32_t)m, out.data()) != (int32_t)m)
+    return made;
+
+  // Convert CSS pixels (y down) to stage units (y up). Translation goes into
+  // ScriptCopy x/y/z so it is not distorted by the child's own scale; the
+  // linear 3x3 goes into ScriptCopy.matrix with y-sign flip.
+  const double s[4] = {1.0, -1.0, 1.0, 1.0};
+  for (size_t i = 0; i < m; ++i) {
+    const double* row = &out[i * 19];
+    made[i].opacity = row[0];
+    made[i].scale_x = row[1];
+    made[i].scale_y = row[2];
+    const double* mat = row + 3;
+    made[i].x = mat[12] * px;
+    made[i].y = -mat[13] * px;
+    made[i].z = mat[14] * px;
+    for (int col = 0; col < 4; ++col)
+      for (int r = 0; r < 4; ++r)
+        made[i].matrix[col * 4 + r] =
+            col == 3 ? (r == 3 ? 1.0 : 0.0) : mat[col * 4 + r] * s[r] / s[col];
+  }
+  return made;
+}
+
 // The copies a .css expression lays: the letters (or words) of a split text,
 // moved as the pen's page moves them at `clock` seconds (community/css/css.h).
 // Its boxes are where the text lays its letters, in project pixels, one CSS
@@ -136,23 +233,8 @@ std::vector<ScriptCopy> doc_css_lay(Doc& d, int layer, DocScript& sc, int n,
   // The size the letters are drawn at, in project pixels: the page's em.
   const float font = (float)(sh->second.drawn->em * 2.0 * half.y / px);
   DocScript::Page& p = sc.pages[layer];
-  // Build the slider overrides from every parameter whose label is a CSS
-  // custom property (`--name`). The slider's current value is written into
-  // `:root { --name: value unit; }` and prepended to the pen's own CSS, so
-  // the author's declaration is overridden by what the user set on the card
-  // (script_parameters.cpp:append_css_variable_params).
-  std::string varOverrides, varKeyPart;
-  for (size_t i = 0; i < sc.parameters.size(); ++i) {
-    const ScriptParameter& p0 = sc.parameters[i];
-    if (p0.label.size() < 2 || p0.label[0] != '-' || p0.label[1] != '-')
-      continue;
-    const double v = doc_number(d, layer, sc.names[i].c_str(), clock, p0.usual);
-    const std::string numText = std::to_string(v);
-    varOverrides += p0.label + ": " + numText + p0.unit + "; ";
-    varKeyPart += p0.label + "=" + numText + ";";
-  }
-  const std::string penned =
-      varOverrides.empty() ? sc.css : ":root { " + varOverrides + "} " + sc.css;
+  std::string penned, varKeyPart;
+  doc_css_var_overrides(d, layer, sc, clock, &penned, &varKeyPart);
   const std::string key = words + (by_words ? "\n1\n" : "\n0\n") +
                           std::to_string(font) + "\n" + varKeyPart;
   if (!p.page || p.made_for != key) {
@@ -299,8 +381,9 @@ std::vector<ScriptCopy> doc_expressions_lay(Doc& d, int layer,
     // are laid at size 1 and the layer's size scales them afterwards, so
     // one such pixel is that many times smaller where they are laid.
     const std::vector<ScriptCopy> made =
-        sc->run
-            ? sc->run->copies(n, clock, numbers, words, px, all)
+        sc->run ? sc->run->copies(n, clock, numbers, words, px, all)
+        : doc_literal_word(d, layer, "shape") == "null"
+            ? doc_css_group_lay(d, layer, *sc, n, said, clock, px)
             : doc_css_lay(
                   d, layer, *sc, n, clock,
                   px / std::max(1e-6, doc_number(d, layer, "size", said, 1)));
