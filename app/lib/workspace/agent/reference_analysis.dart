@@ -102,6 +102,7 @@ class ReferenceAnalysis {
     ].join(' ');
     return [
       'Reference "$name" (${width}x$height, $theme, $visualDensity, focus=$focusZone):',
+      '- Local image file (read directly with your file tool if visual inspection is needed): $path',
       '- Exact palette (use directly in Motolii/SVG): $swatchList',
       '- Ground=#$groundHex, Ink=#$inkHex (contrast ${_r1(contrastRatio)}:1)',
       '- Margins (top/right/bottom/left): ${_r1(marginsPct.top)}% / ${_r1(marginsPct.right)}% / ${_r1(marginsPct.bottom)}% / ${_r1(marginsPct.left)}%',

@@ -720,7 +720,7 @@ class MotoliiMcpBridge {
             times,
             'frame',
             restorePlayhead: true,
-            encodeBase64: !willCompose,
+            encodeBase64: includeImages && !willCompose,
           );
           if (captured.isEmpty) {
             return _text('Failed to render stage frame.', isError: true);
@@ -741,15 +741,13 @@ class MotoliiMcpBridge {
               height: 360,
             );
             if (made != null) {
-              final img = readBase64Image(made);
-              if (img != null) {
-                composedImg = (
-                  path: made,
-                  data: img.data,
-                  mimeType: img.mimeType,
-                );
-                composedKey = 'onionSkinPath';
-              }
+              final img = includeImages ? readBase64Image(made) : null;
+              composedImg = (
+                path: made,
+                data: img?.data ?? '',
+                mimeType: img?.mimeType ?? 'image/png',
+              );
+              composedKey = 'onionSkinPath';
             }
           } else if (wantStripResolved) {
             final dir = '${ownFolder()}/programs/fx/_mcp';
@@ -759,15 +757,13 @@ class MotoliiMcpBridge {
               for (final f in frames) (at: f.at, path: f.path),
             ], stripPath);
             if (made != null) {
-              final img = readBase64Image(made);
-              if (img != null) {
-                composedImg = (
-                  path: made,
-                  data: img.data,
-                  mimeType: img.mimeType,
-                );
-                composedKey = 'filmstripPath';
-              }
+              final img = includeImages ? readBase64Image(made) : null;
+              composedImg = (
+                path: made,
+                data: img?.data ?? '',
+                mimeType: img?.mimeType ?? 'image/png',
+              );
+              composedKey = 'filmstripPath';
             }
           }
           if (composedImg != null) {
@@ -803,15 +799,18 @@ class MotoliiMcpBridge {
                   'frame': ws.frame,
                 }),
               },
-              if (composedImg != null)
+              if (includeImages &&
+                  composedImg != null &&
+                  composedImg.data.isNotEmpty)
                 {
                   'type': 'image',
                   'data': composedImg.data,
                   'mimeType': composedImg.mimeType,
                 }
-              else
+              else if (includeImages)
                 for (final f in frames)
-                  {'type': 'image', 'data': f.data, 'mimeType': f.mimeType},
+                  if (f.data.isNotEmpty)
+                    {'type': 'image', 'data': f.data, 'mimeType': f.mimeType},
             ],
           };
         });

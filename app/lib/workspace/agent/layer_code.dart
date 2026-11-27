@@ -404,7 +404,7 @@ Future<List<ContentBlock>> ownedFor(
           'Project fonts: none (omit `file` on text layers to use default font).',
         if (snap.sceneJson != null) 'Full scene JSON: ${snap.sceneJson}.',
         if (snap.stagePng != null && stageImage == null)
-          'Current stage preview file: ${snap.stagePng}.',
+          'Current stage preview file (open with file reader only if pixel inspection is needed): ${snap.stagePng}.',
         if (!includeGuide && !hasMcp) 'Fallback ops file: $opsPath.',
         if (runs.isNotEmpty)
           'Running host calls on selected layer: ${(runs.toList()..sort()).join(', ')}.',
