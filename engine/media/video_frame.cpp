@@ -138,29 +138,18 @@ namespace {
 bool video_show_copied(Stage& s, Video* v) {
   GstVideoInfo info;
   GstVideoFrame frame;
-  if (!gst_video_info_from_caps(&info, gst_sample_get_caps(v->held)) ||
-      GST_VIDEO_INFO_FORMAT(&info) != GST_VIDEO_FORMAT_NV12 ||
-      !gst_video_frame_map(&frame, &info, gst_sample_get_buffer(v->held),
+  if (!gst_video_info_from_caps(&info, gst_sample_get_caps(v->held)))
+    return false;
+  const GstVideoFormat fmt = GST_VIDEO_INFO_FORMAT(&info);
+  if (fmt != GST_VIDEO_FORMAT_NV12 && fmt != GST_VIDEO_FORMAT_RGBA)
+    return false;
+  if (!gst_video_frame_map(&frame, &info, gst_sample_get_buffer(v->held),
                            GST_MAP_READ))
     return false;
   const int w = v->w, h = v->h, cw = (w + 1) / 2, ch = (h + 1) / 2;
   const TextureSampler smooth(TextureSampler::MinFilter::LINEAR,
                               TextureSampler::MagFilter::LINEAR,
                               TextureSampler::WrapMode::CLAMP_TO_EDGE);
-  if (!v->cpuLight) {
-    v->cpuLight = Texture::Builder()
-                      .width((uint32_t)w)
-                      .height((uint32_t)h)
-                      .levels(1)
-                      .format(Texture::InternalFormat::R8)
-                      .build(*s.engine);
-    v->cpuColour = Texture::Builder()
-                       .width((uint32_t)cw)
-                       .height((uint32_t)ch)
-                       .levels(1)
-                       .format(Texture::InternalFormat::RG8)
-                       .build(*s.engine);
-  }
   // Uploads one plane, packed without the decoder's row padding.
   const auto up = [&](Texture* t, int plane, int pw, int ph, int bytes,
                       Texture::Format as) {
@@ -177,16 +166,49 @@ bool video_show_copied(Stage& s, Video* v) {
             copy, (size_t)pw * ph * bytes, as, Texture::Type::UBYTE, 1, 0, 0, 0,
             [](void* buffer, size_t, void*) { std::free(buffer); }));
   };
-  up(v->cpuLight, 0, w, h, 1, Texture::Format::R);
-  up(v->cpuColour, 1, cw, ch, 2, Texture::Format::RG);
-  gst_video_frame_unmap(&frame);
-  v->look->setParameter("picture", v->cpuLight, smooth);
-  v->look->setParameter("colours", v->cpuColour, smooth);
-  // First frame: set the chroma key from now on.
-  if (!v->on) {
-    video_own_key(v, v->held);
-    v->look->setParameter("key", v->key);
-    v->look->setParameter("keySoft", v->keySoft);
+  if (fmt == GST_VIDEO_FORMAT_RGBA) {
+    if (!v->cpuLight) {
+      v->cpuLight = Texture::Builder()
+                        .width((uint32_t)w)
+                        .height((uint32_t)h)
+                        .levels(1)
+                        .format(Texture::InternalFormat::RGBA8)
+                        .build(*s.engine);
+    }
+    up(v->cpuLight, 0, w, h, 4, Texture::Format::RGBA);
+    gst_video_frame_unmap(&frame);
+    v->look->setParameter("filmed", 0.f);
+    v->look->setParameter("picture", v->cpuLight, smooth);
+    if (!v->on) {
+      v->look->setParameter("key", v->key);
+      v->look->setParameter("keySoft", v->keySoft);
+    }
+  } else {
+    if (!v->cpuLight) {
+      v->cpuLight = Texture::Builder()
+                        .width((uint32_t)w)
+                        .height((uint32_t)h)
+                        .levels(1)
+                        .format(Texture::InternalFormat::R8)
+                        .build(*s.engine);
+      v->cpuColour = Texture::Builder()
+                         .width((uint32_t)cw)
+                         .height((uint32_t)ch)
+                         .levels(1)
+                         .format(Texture::InternalFormat::RG8)
+                         .build(*s.engine);
+    }
+    up(v->cpuLight, 0, w, h, 1, Texture::Format::R);
+    up(v->cpuColour, 1, cw, ch, 2, Texture::Format::RG);
+    gst_video_frame_unmap(&frame);
+    v->look->setParameter("picture", v->cpuLight, smooth);
+    v->look->setParameter("colours", v->cpuColour, smooth);
+    // First frame: set the chroma key from now on.
+    if (!v->on) {
+      video_own_key(v, v->held);
+      v->look->setParameter("key", v->key);
+      v->look->setParameter("keySoft", v->keySoft);
+    }
   }
   if (v->on && v->on != v->held) gst_sample_unref(v->on);
   v->on = v->held;

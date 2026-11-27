@@ -82,6 +82,9 @@ struct Video {
   // GStreamer, the way playbin draws a visualization when there is no video
   // (GST_PLAY_FLAG_VIS).
   bool heard = false;
+  // True when the video stream carries a native alpha channel (ProRes 4444,
+  // WebM VP8/VP9 alpha, PNG/QTRLE MOV, etc.), decoded as RGBA8 instead of NV12.
+  bool hasAlpha = false;
   // True once the reader has read to the end of the cut. The end-of-segment
   // event travels down the frame stream after the last frame.
   std::atomic<bool> ended{false};

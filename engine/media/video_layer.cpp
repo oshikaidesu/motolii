@@ -46,12 +46,13 @@ double video_due(GstSample* sample) {
 // stream. Played backwards, the segment runs from its end down to its start.
 // With `afresh` the pipeline is flushed and the seek is accurate.
 void video_from(Video* v, float seconds, bool afresh) {
-  // How far into the cut, in seconds of the file.
+  // How far into the cut, in seconds of the file. speed == 0 freezes at v->from.
+  const double rate = v->speed == 0.f ? 1.0 : (double)v->speed;
   const double at = (double)seconds * std::fabs((double)v->speed);
-  const double start = v->speed > 0.f ? (double)v->from + at : (double)v->from,
-               stop = v->speed > 0.f ? (double)v->to : (double)v->to - at;
+  const double start = rate > 0.0 ? (double)v->from + at : (double)v->from,
+               stop = rate > 0.0 ? (double)v->to : (double)v->to - at;
   gst_element_seek(
-      v->reader, (double)v->speed, GST_FORMAT_TIME,
+      v->reader, rate, GST_FORMAT_TIME,
       (GstSeekFlags)((afresh ? GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE
                              : 0) |
                      GST_SEEK_FLAG_SEGMENT),
@@ -98,6 +99,7 @@ void video_found(GstElement*, GstPad* stream, gpointer film) {
 
 struct VideoProbe {
   bool heard = false;
+  bool hasAlpha = false;
   gint64 duration = 0;
 };
 
@@ -156,10 +158,35 @@ VideoProbe video_probe(const char* file) {
     GList *videoStreams = gst_discoverer_info_get_video_streams(info),
           *sounds = gst_discoverer_info_get_audio_streams(info);
     bool moving = false;
-    for (GList* p = videoStreams; p; p = p->next)
-      moving = moving || !gst_discoverer_video_info_is_image(
-                             (GstDiscovererVideoInfo*)p->data);
+    bool hasAlpha = false;
+    for (GList* p = videoStreams; p; p = p->next) {
+      auto* vi = (GstDiscovererVideoInfo*)p->data;
+      moving = moving || !gst_discoverer_video_info_is_image(vi);
+      if (gst_discoverer_video_info_get_depth(vi) >= 32) hasAlpha = true;
+      if (GstCaps* caps =
+              gst_discoverer_stream_info_get_caps((GstDiscovererStreamInfo*)vi)) {
+        if (gchar* str = gst_caps_to_string(caps)) {
+          const std::string cs(str);
+          if (cs.find("4444") != std::string::npos ||
+              cs.find("depth=(int)32") != std::string::npos ||
+              cs.find("ap4h") != std::string::npos ||
+              cs.find("ap4x") != std::string::npos ||
+              cs.find("alpha") != std::string::npos ||
+              cs.find("RGBA") != std::string::npos ||
+              cs.find("BGRA") != std::string::npos ||
+              cs.find("ARGB") != std::string::npos ||
+              cs.find("AYUV") != std::string::npos ||
+              cs.find("YUVA") != std::string::npos ||
+              cs.find("image/png") != std::string::npos ||
+              cs.find("video/x-rle") != std::string::npos)
+            hasAlpha = true;
+          g_free(str);
+        }
+        gst_caps_unref(caps);
+      }
+    }
     result.heard = sounds && !moving;
+    result.hasAlpha = hasAlpha;
     result.duration = (gint64)gst_discoverer_info_get_duration(info);
     gst_discoverer_stream_info_list_free(videoStreams);
     gst_discoverer_stream_info_list_free(sounds);
@@ -221,13 +248,13 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
     return video_trouble = "not the WebGPU backend", nullptr;
   video_ensure_gst();
   Video* v = new Video;
-  // Detect an audio-only file via the cached discoverer probe.
-  v->heard = video_probe(file).heard;
-  // First try the hardware decoder. Where it has no capacity left, for example
-  // with 59 videos at once on an M4, retry with a CPU decoder and copy the
-  // frames up. The retry uses decodebin, told to skip the hardware decoders,
-  // and a converter to NV12.
-  for (int cpu = 0; cpu < 2; ++cpu) {
+  // Detect audio-only and alpha-channel video files via the cached probe.
+  const VideoProbe probed = video_probe(file);
+  v->heard = probed.heard;
+  v->hasAlpha = probed.hasAlpha;
+  // Try hardware NV12 first for opaque video; use CPU RGBA path for alpha
+  // video (ProRes 4444, WebM alpha, PNG/RLE MOV) or when hardware is full.
+  for (int cpu = v->hasAlpha ? 1 : 0; cpu < 2; ++cpu) {
     if (v->reader)
       gst_element_set_state(v->reader, GST_STATE_NULL),
           gst_object_unref(v->reader), v->reader = nullptr;
@@ -245,9 +272,10 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
                  "GStreamer lacks a part (filesrc, decodebin3, decodebin, "
                  "videoconvert or appsink)",
              nullptr;
-    // Luma and chroma in separate planes, eight bits. This is the format
-    // video_layer.h shares.
-    GstCaps* wanted = gst_caps_from_string("video/x-raw,format=NV12");
+    // Preserve native alpha as RGBA8 when the video stream has alpha; otherwise
+    // use biplanar NV12 for zero-copy GPU sharing.
+    GstCaps* wanted = gst_caps_from_string(
+        v->hasAlpha ? "video/x-raw,format=RGBA" : "video/x-raw,format=NV12");
     g_object_set(opens, "location", file, nullptr);
     g_object_set(v->out, "sync", FALSE, "max-buffers", 2, "caps", wanted,
                  nullptr);
@@ -318,13 +346,9 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
     v->to = to < 0.f
                 ? (float)((double)length / (double)GST_SECOND)
                 : std::min(to, (float)((double)length / (double)GST_SECOND));
-    if (speed == 0.f)
-      return video_trouble =
-                 "a speed of 0 shows nothing: a film goes forwards or "
-                 "backwards",
-             nullptr;
     v->speed = speed;
-    v->seconds = (v->to - v->from) / std::fabs(v->speed);
+    v->seconds = speed == 0.f ? std::max(0.001f, v->to - v->from)
+                              : (v->to - v->from) / std::fabs(v->speed);
     if (v->seconds <= 0.f) return video_trouble = "the cut is empty", nullptr;
     video_from(v, 0.f, true);
     gst_element_set_state(v->reader, GST_STATE_PLAYING);
@@ -420,7 +444,7 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
   // A solid's default surface color.
   if (lit) v->look->setParameter("surface", float3{0.f, 0.35f, 0.5f});
   if (!v->look) return video_trouble = "flat.filamat", nullptr;
-  v->look->setParameter("filmed", 1.f);
+  v->look->setParameter("filmed", v->hasAlpha ? 0.f : 1.f);
   v->look->setParameter("filmRule", rule);
   v->rule = rule;
   // Until the first frame is shared, show a white that is keyed out completely,
@@ -482,6 +506,12 @@ void key_own(Video* v, bool always) {
 }
 
 void video_at(Stage& s, Video* v, float seconds) {
+  // Freeze-frame when speed == 0: keep the decoded frame at v->from without
+  // advancing the GStreamer pipeline.
+  if (v->speed == 0.f) {
+    video_put(s, v);
+    return;
+  }
   // Restarts the reader at `to`. This must be called on this thread. When it
   // was tried from another thread, it dropped as many frames and the videos
   // took longer to settle.

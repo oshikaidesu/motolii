@@ -91,6 +91,30 @@
       gltfNodes() {
         return exists && g.layerGltfNodes ? g.layerGltfNodes(id) : [];
       },
+      track(t, refTime) {
+        if (!exists || !g.layerTrack)
+          return { dx: 0, dy: 0, scale: 1, rotation: 0, confidence: 0, matches: 0 };
+        return g.layerTrack(id, tOf(t), refTime === undefined ? 0 : Number(refTime));
+      },
+      traceContours(threshold, epsilon, t) {
+        if (!exists || !g.layerTraceContours)
+          return { contours: [], svgPath: '' };
+        return g.layerTraceContours(
+          id,
+          threshold === undefined ? 0.5 : Number(threshold),
+          epsilon === undefined ? 0.005 : Number(epsilon),
+          tOf(t)
+        );
+      },
+      motionFlow(cols, rows, t) {
+        if (!exists || !g.layerMotionFlow) return [];
+        return g.layerMotionFlow(
+          id,
+          cols === undefined ? 8 : cols | 0,
+          rows === undefined ? 6 : rows | 0,
+          tOf(t)
+        );
+      },
       get name() { return word('name'); },
       get kind() { return word('kind'); },
       get text() { return word('text'); },

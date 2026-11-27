@@ -238,6 +238,22 @@ class Script {
         path_distance;
     // Names of named nodes in a glTF solid layer (empty for non-glTF layers).
     std::function<std::vector<std::string>(int layer)> gltf_nodes;
+    // OpenCV 2D planar motion tracking from refTime to t: [dx, dy, scale,
+    // rotationDeg, confidence, matches].
+    std::function<std::array<double, 6>(int layer, double t, double refTime)>
+        cv_track;
+    // OpenCV contour tracing: returns normalized polygons + SVG path `d`.
+    struct TraceResult {
+      std::vector<std::vector<std::pair<double, double>>> contours;
+      std::string svgPath;
+    };
+    std::function<TraceResult(int layer, double threshold, double epsilon,
+                              double t)>
+        cv_trace;
+    // OpenCV tile optical flow grid (cols x rows of [vx, vy]).
+    std::function<std::vector<std::pair<double, double>>(int layer, int cols,
+                                                         int rows, double t)>
+        cv_flow;
   };
   void reads_host(HostReads host);
   // Returns true if the script says the text of a text layer: it defines

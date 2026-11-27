@@ -150,10 +150,16 @@ void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
                  h = (uint32_t)std::max(1, vp.bottom + (int)vp.height);
   const bool needOut = !st.steps.empty();
   const bool wantShot = needShot || !needOut;
-  const bool shotOk = !wantShot || (st.shot && st.shot->getWidth() == w &&
-                                    st.shot->getHeight() == h);
+  // Use 16-bit Float HDR textures for pure GPU effect stacks; keep BGRA8 for
+  // CPU plugin steps (AviUtl2, AE Plugins, Vision/ONNX) that read 4B/px back.
+  const bool wantHdr =
+      st.aviutl.empty() && st.aePlugins.empty() && st.visionFx.empty();
+  const bool shotOk =
+      !wantShot || (st.shot && st.shotSlot && st.shotSlot->hdr == wantHdr &&
+                    st.shot->getWidth() == w && st.shot->getHeight() == h);
   const bool outOk =
-      !needOut || (st.between[0] && st.between[0]->getWidth() == w &&
+      !needOut || (st.between[0] && st.outSlot && st.outSlot->hdr == wantHdr &&
+                   st.between[0]->getWidth() == w &&
                    st.between[0]->getHeight() == h);
   if (shotOk && outOk) return;
 
@@ -168,7 +174,7 @@ void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
       st.target = nullptr;
     }
     if (wantShot) {
-      st.shotSlot = screen_pool_acquire_layer(s, w, h, true);
+      st.shotSlot = screen_pool_acquire_layer(s, w, h, true, wantHdr);
       st.shot = st.shotSlot->tex;
       st.target = st.shotSlot->depthTarget;
     }
@@ -182,7 +188,7 @@ void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
       st.betweenTarget[0] = nullptr;
     }
     if (needOut) {
-      st.outSlot = screen_pool_acquire_layer(s, w, h, false);
+      st.outSlot = screen_pool_acquire_layer(s, w, h, false, wantHdr);
       st.between[0] = st.outSlot->tex;
       st.betweenTarget[0] = st.outSlot->colorTarget;
     }
@@ -410,8 +416,11 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   if (!linearFolded) plan.push_back({PlanStep::ToLinear});
 
   if (!useFlat) renderLayer(st.target);
+  const bool wantHdr =
+      st.aviutl.empty() && st.aePlugins.empty() && st.visionFx.empty();
   PooledLayerSlot* scratchSlot =
-      plan.size() > 1 ? screen_pool_acquire_layer(s, w, h, false) : nullptr;
+      plan.size() > 1 ? screen_pool_acquire_layer(s, w, h, false, wantHdr)
+                      : nullptr;
 
   Texture* cur = useFlat ? owner->flatTex : st.shot;
   // Choose the first output target by parity so the final pass always lands

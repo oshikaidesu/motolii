@@ -224,10 +224,10 @@ Texture* screen_pool_depth(Stage& s, uint32_t w, uint32_t h) {
 }
 
 PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
-                                           bool withDepth) {
+                                           bool withDepth, bool hdr) {
   StageFxCache& cache = screen_cache(s);
   for (PooledLayerSlot& slot : cache.layerSlots) {
-    if (!slot.inUse && slot.w == w && slot.h == h) {
+    if (!slot.inUse && slot.w == w && slot.h == h && slot.hdr == hdr) {
       if (withDepth && !slot.depthTarget) {
         slot.depthTarget =
             RenderTarget::Builder()
@@ -244,13 +244,14 @@ PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
   }
   WGPUTextureDescriptor like{};
   like.size = {w, h, 1};
-  like.format = WGPUTextureFormat_BGRA8Unorm;
+  like.format =
+      hdr ? WGPUTextureFormat_RGBA16Float : WGPUTextureFormat_BGRA8Unorm;
   like.usage = WGPUTextureUsage_RenderAttachment |
                WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc |
                WGPUTextureUsage_CopyDst;
   like.dimension = WGPUTextureDimension_2D;
   like.mipLevelCount = 1, like.sampleCount = 1;
-  like.label = {"fx pooled layer", WGPU_STRLEN};
+  like.label = {hdr ? "fx pooled layer 16f" : "fx pooled layer", WGPU_STRLEN};
   void* dev =
       wgpuDeviceCreateTexture((WGPUDevice)interop::device(s.engine), &like);
   Texture* tex =
@@ -258,13 +259,15 @@ PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
           .width(w)
           .height(h)
           .levels(1)
-          .format(Texture::InternalFormat::RGBA8)
+          .format(hdr ? Texture::InternalFormat::RGBA16F
+                      : Texture::InternalFormat::RGBA8)
           .usage(Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE |
                  Texture::Usage::BLIT_SRC)
           .import((intptr_t)dev)
           .build(*s.engine);
   PooledLayerSlot slot;
-  slot.w = w, slot.h = h, slot.withDepth = withDepth, slot.inUse = true;
+  slot.w = w, slot.h = h, slot.withDepth = withDepth, slot.hdr = hdr,
+  slot.inUse = true;
   slot.lastUsedFrame = s.frameCount;
   slot.device = dev;
   slot.tex = tex;

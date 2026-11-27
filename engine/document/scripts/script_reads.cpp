@@ -32,6 +32,7 @@
 #include "document/scripts/scripts.h"
 #include "media/midi_notes.h"
 #include "media/sound_level.h"
+#include "media/video_cv.h"
 #include "media/video_frames_for_scripts.h"
 #include "media/video_layer.h"
 #include <thorvg.h>
@@ -736,6 +737,75 @@ void doc_script_reads(Doc& d, Script& run) {
     const auto it = d.on_stage.shown.find(layer);
     if (it == d.on_stage.shown.end() || !it->second.solid) return {};
     return solid_nodes(it->second.solid);
+  };
+  host.cv_track = [&d](int layer, double t,
+                       double refTime) -> std::array<double, 6> {
+    std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+    std::shared_ptr<const ImagePixels> k1, k2;
+    const ImagePixels* ref = layer_pixels(d, layer, refTime, k1);
+    if (!ref || ref->rgba.empty()) return {0, 0, 1, 0, 0, 0};
+    std::vector<uint8_t> refCopy = ref->rgba;
+    const int rw = ref->bufW > 0 ? ref->bufW : ref->w;
+    const int rh = ref->bufH > 0 ? ref->bufH : ref->h;
+    const ImagePixels* cur = layer_pixels(d, layer, t, k2);
+    if (!cur || cur->rgba.empty()) return {0, 0, 1, 0, 0, 0};
+    const int cw = cur->bufW > 0 ? cur->bufW : cur->w;
+    const int ch = cur->bufH > 0 ? cur->bufH : cur->h;
+    if (rw != cw || rh != ch) return {0, 0, 1, 0, 0, 0};
+    const CvTrackResult r =
+        cv_track_frames(refCopy.data(), cur->rgba.data(), cw, ch);
+    return {r.dx, r.dy, r.scale, r.rotation, r.confidence, (double)r.matches};
+  };
+  host.cv_trace = [&d](int layer, double threshold, double epsilon,
+                       double t) -> Script::HostReads::TraceResult {
+    Script::HostReads::TraceResult out;
+    std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+    std::shared_ptr<const ImagePixels> keeps;
+    const ImagePixels* pic = layer_pixels(d, layer, t, keeps);
+    if (!pic || pic->rgba.empty()) return out;
+    const int pw = pic->bufW > 0 ? pic->bufW : pic->w;
+    const int ph = pic->bufH > 0 ? pic->bufH : pic->h;
+    using Key = std::tuple<int, long long, int, int, int, int>;
+    static std::mutex lock;
+    static std::map<Key, Script::HostReads::TraceResult> cache;
+    const Key key{layer,
+                  std::llround(t * 60.0),
+                  (int)std::lround(threshold * 1000.0),
+                  (int)std::lround(epsilon * 10000.0),
+                  pw,
+                  ph};
+    {
+      std::lock_guard<std::mutex> guard(lock);
+      if (const auto it = cache.find(key); it != cache.end()) return it->second;
+    }
+    const CvContoursResult r =
+        cv_trace_contours(pic->rgba.data(), pw, ph, threshold, epsilon);
+    out.contours = r.contours;
+    out.svgPath = r.svgPath;
+    {
+      std::lock_guard<std::mutex> guard(lock);
+      if (cache.size() > 64) cache.clear();
+      cache[key] = out;
+    }
+    return out;
+  };
+  host.cv_flow = [&d](int layer, int cols, int rows,
+                      double t) -> std::vector<std::pair<double, double>> {
+    std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+    const double dt = 1.0 / 30.0;
+    std::shared_ptr<const ImagePixels> k1, k2;
+    const ImagePixels* prev = layer_pixels(d, layer, std::max(0.0, t - dt), k1);
+    if (!prev || prev->rgba.empty()) return {};
+    std::vector<uint8_t> prevCopy = prev->rgba;
+    const int pw = prev->bufW > 0 ? prev->bufW : prev->w;
+    const int ph = prev->bufH > 0 ? prev->bufH : prev->h;
+    const ImagePixels* cur = layer_pixels(d, layer, t, k2);
+    if (!cur || cur->rgba.empty()) return {};
+    const int cw = cur->bufW > 0 ? cur->bufW : cur->w;
+    const int ch = cur->bufH > 0 ? cur->bufH : cur->h;
+    if (pw != cw || ph != ch) return {};
+    return cv_motion_flow(prevCopy.data(), cur->rgba.data(), cw, ch, cols, rows)
+        .vectors;
   };
   run.reads_host(std::move(host));
 }

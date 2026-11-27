@@ -110,6 +110,10 @@ set_target_properties(video_flash_check PROPERTIES CXX_STANDARD 17)
 target_include_directories(video_flash_check PRIVATE ${IRIS}/IRIS/include ${IRIS}/IRIS/utils/include
   ${IRIS}/spdlog/include ${IRIS}/json/single_include ${IRIS}/opencv_out/include/opencv4)
 
+# OpenCV 4.12 planar tracker, contour tracer, and motion flow bridge.
+add_library(video_cv OBJECT media/video_cv.cpp)
+target_include_directories(video_cv PRIVATE ${IRIS}/opencv_out/include/opencv4)
+
 # Shaders turned into WGSL by Filament's glslang and Dawn's Tint (ISF's GLSL, AviUtl2's HLSL).
 add_library(isf_translation OBJECT community/isf/isf.cpp community/isf/isf_compile.cpp community/isf/isf_head.cpp community/isf/isf_translate.cpp)
 add_library(aviutl_translation OBJECT community/aviutl/aviutl.cpp)
@@ -385,7 +389,7 @@ add_library(motolii_media STATIC
   media/video_frames_for_scripts.cpp
   media/video_layer.cpp)
 target_link_libraries(motolii_media PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_stage_render)
-target_sources(motolii_media PRIVATE $<TARGET_OBJECTS:video_flash_check>)
+target_sources(motolii_media PRIVATE $<TARGET_OBJECTS:video_flash_check> $<TARGET_OBJECTS:video_cv>)
 target_link_directories(motolii_media PUBLIC ${IRIS}/opencv_out/lib ${IRIS}/opencv_out/lib/opencv4/3rdparty)
 if(APPLE)
   target_link_libraries(motolii_media PUBLIC PkgConfig::GSTREAMER PkgConfig::FFMPEG ${IRIS}/lib/libiris.a
@@ -671,7 +675,7 @@ endforeach()
 
 # The sources that carry flags of their own are compiled for the module that links their objects.
 foreach(pair thorvg_path_operators:motolii_stage_canvas skia_path_operations:motolii_stage_canvas
-    absent_motion:motolii_community_absent_motion video_flash_check:motolii_media
+    absent_motion:motolii_community_absent_motion video_flash_check:motolii_media video_cv:motolii_media
     isf_translation:motolii_community_isf aviutl_translation:motolii_community_aviutl)
   string(REPLACE ":" ";" pair ${pair})
   list(GET pair 0 objects)

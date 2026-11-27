@@ -486,6 +486,83 @@ JSValue layer_gltf_nodes(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   return out;
 }
 
+JSValue layer_cv_track(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
+                       int, JSValueConst* data) {
+  int64_t at = 0;
+  JS_ToInt64(cx, &at, data[0]);
+  const auto* host = (const Script::HostReads*)at;
+  double layer = 0, t = 0, refT = 0;
+  if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
+  if (argc >= 2) JS_ToFloat64(cx, &t, a[1]);
+  if (argc >= 3) JS_ToFloat64(cx, &refT, a[2]);
+  const auto r = host->cv_track
+                     ? host->cv_track((int)layer, t, refT)
+                     : std::array<double, 6>{0, 0, 1, 0, 0, 0};
+  JSValue out = JS_NewObject(cx);
+  JS_SetPropertyStr(cx, out, "dx", JS_NewFloat64(cx, r[0]));
+  JS_SetPropertyStr(cx, out, "dy", JS_NewFloat64(cx, r[1]));
+  JS_SetPropertyStr(cx, out, "scale", JS_NewFloat64(cx, r[2]));
+  JS_SetPropertyStr(cx, out, "rotation", JS_NewFloat64(cx, r[3]));
+  JS_SetPropertyStr(cx, out, "confidence", JS_NewFloat64(cx, r[4]));
+  JS_SetPropertyStr(cx, out, "matches", JS_NewInt32(cx, (int)r[5]));
+  return out;
+}
+
+JSValue layer_cv_trace(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
+                       int, JSValueConst* data) {
+  int64_t at = 0;
+  JS_ToInt64(cx, &at, data[0]);
+  const auto* host = (const Script::HostReads*)at;
+  double layer = 0, thresh = 0.5, eps = 0.005, t = 0;
+  if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
+  if (argc >= 2) JS_ToFloat64(cx, &thresh, a[1]);
+  if (argc >= 3) JS_ToFloat64(cx, &eps, a[2]);
+  if (argc >= 4) JS_ToFloat64(cx, &t, a[3]);
+  const auto res = host->cv_trace
+                       ? host->cv_trace((int)layer, thresh, eps, t)
+                       : Script::HostReads::TraceResult{};
+  JSValue out = JS_NewObject(cx);
+  JSValue contours = JS_NewArray(cx);
+  for (size_t i = 0; i < res.contours.size(); ++i) {
+    JSValue poly = JS_NewArray(cx);
+    for (size_t j = 0; j < res.contours[i].size(); ++j) {
+      JSValue pt = JS_NewArray(cx);
+      JS_SetPropertyUint32(cx, pt, 0, JS_NewFloat64(cx, res.contours[i][j].first));
+      JS_SetPropertyUint32(cx, pt, 1, JS_NewFloat64(cx, res.contours[i][j].second));
+      JS_SetPropertyUint32(cx, poly, (uint32_t)j, pt);
+    }
+    JS_SetPropertyUint32(cx, contours, (uint32_t)i, poly);
+  }
+  JS_SetPropertyStr(cx, out, "contours", contours);
+  JS_SetPropertyStr(
+      cx, out, "svgPath",
+      JS_NewStringLen(cx, res.svgPath.data(), res.svgPath.size()));
+  return out;
+}
+
+JSValue layer_cv_flow(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
+                      int, JSValueConst* data) {
+  int64_t at = 0;
+  JS_ToInt64(cx, &at, data[0]);
+  const auto* host = (const Script::HostReads*)at;
+  double layer = 0, cols = 8, rows = 6, t = 0;
+  if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
+  if (argc >= 2) JS_ToFloat64(cx, &cols, a[1]);
+  if (argc >= 3) JS_ToFloat64(cx, &rows, a[2]);
+  if (argc >= 4) JS_ToFloat64(cx, &t, a[3]);
+  const auto vecs = host->cv_flow
+                        ? host->cv_flow((int)layer, (int)cols, (int)rows, t)
+                        : std::vector<std::pair<double, double>>{};
+  JSValue out = JS_NewArray(cx);
+  for (size_t i = 0; i < vecs.size(); ++i) {
+    JSValue v = JS_NewArray(cx);
+    JS_SetPropertyUint32(cx, v, 0, JS_NewFloat64(cx, vecs[i].first));
+    JS_SetPropertyUint32(cx, v, 1, JS_NewFloat64(cx, vecs[i].second));
+    JS_SetPropertyUint32(cx, out, (uint32_t)i, v);
+  }
+  return out;
+}
+
 }  // namespace
 
 bool project_reads_give(JSContext* cx, const std::string& src,
@@ -523,6 +600,9 @@ bool project_reads_give(JSContext* cx, const std::string& src,
   give("layerPathSample", layer_path_sample, 4, &answers->host);
   give("layerPathDistance", layer_path_distance, 3, &answers->host);
   give("layerGltfNodes", layer_gltf_nodes, 1, &answers->host);
+  give("layerTrack", layer_cv_track, 3, &answers->host);
+  give("layerTraceContours", layer_cv_trace, 4, &answers->host);
+  give("layerMotionFlow", layer_cv_flow, 4, &answers->host);
   // High-level JS host helpers and AE expressions also call the project reads
   // above indirectly; keep them on the document-owning thread.
   for (const char* wrapper : {"layer(", "stage.", "audio", "midi", "AE.",

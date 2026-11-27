@@ -40,6 +40,8 @@ export interface AudioHandle extends AudioBands {
   bands(t?: number): AudioBands;
   spectrum(out?: Uint8Array | Float32Array, t?: number): Uint8Array | Float32Array;
   wave(out?: Float32Array, t?: number): Float32Array;
+  waveLeft(out?: Float32Array, t?: number): Float32Array;
+  waveRight(out?: Float32Array, t?: number): Float32Array;
   /** Vism UI runtime extras (populated from ctx.waveform / ctx.strikes when present). */
   readonly waveform?: number[];
   readonly strikes?: number[];
@@ -50,6 +52,30 @@ export interface MidiState {
   readonly pitch: number;
   readonly gate: number;
   readonly bpm: number;
+  readonly bend: number;
+  readonly notes: Array<{ pitch: number; vel: number }>;
+  cc(controller: number, t?: number): number;
+}
+
+export interface DetectResult {
+  readonly width: number;
+  readonly height: number;
+  readonly points: Array<{ x: number; y: number; px: number; py: number; confidence: number; name: string }>;
+  readonly boxes: Array<{ x: number; y: number; w: number; h: number; cx: number; cy: number; confidence: number; text: string }>;
+}
+
+export interface TrackResult {
+  readonly dx: number;
+  readonly dy: number;
+  readonly scale: number;
+  readonly rotation: number;
+  readonly confidence: number;
+  readonly matches: number;
+}
+
+export interface TraceContoursResult {
+  readonly contours: Array<Array<Vec2>>;
+  readonly svgPath: string;
 }
 
 export interface LayerHandle {
@@ -92,6 +118,15 @@ export interface LayerHandle {
   toWorld(point: Vec2 | Vec3, t?: number): Vec3;
   fromWorld(point: Vec2 | Vec3, t?: number): Vec2;
   sample(point: Vec2, radius?: Vec2 | number, postEffect?: boolean, t?: number): Vec4;
+  detect(task?: 'face' | 'hand' | 'body' | 'saliency' | 'text' | string, t?: number): DetectResult;
+  pathPoints(count?: number, offset?: number, t?: number): Array<{ x: number; y: number; z: number; angle: number }>;
+  pointOnPath(u: number, t?: number): Vec3;
+  tangentOnPath(u: number, t?: number): Vec2;
+  distanceToPath(point: Vec2, t?: number): { distance: number; inside: boolean };
+  gltfNodes(): string[];
+  track(t?: number, refTime?: number): TrackResult;
+  traceContours(threshold?: number, epsilon?: number, t?: number): TraceContoursResult;
+  motionFlow(cols?: number, rows?: number, t?: number): Array<Vec2>;
 }
 
 export interface StageHost {
