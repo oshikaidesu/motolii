@@ -290,11 +290,16 @@ class WorkspaceController extends ChangeNotifier {
       final wIn = (wFrom * fps).round().clamp(0, duration);
       final wOut = (wTo * fps).round().clamp(0, duration);
       final hasWork = wOut > wIn;
-      final endFrame = hasWork ? wOut : duration;
-      final startFrame = hasWork ? wIn : 0;
-      if (frame >= endFrame) {
-        playhead.frame = startFrame;
-      } else if ((inside?.looping ?? true) && hasWork && frame < wIn) {
+      final looping = inside?.looping ?? true;
+      if (looping) {
+        if (hasWork && (frame >= wOut || frame < wIn)) {
+          playhead.frame = wIn;
+        } else if (!hasWork && frame >= duration) {
+          playhead.frame = 0;
+        }
+      } else if (frame >= duration) {
+        playhead.frame = hasWork && wOut >= duration ? wIn : 0;
+      } else if (hasWork && frame == wOut) {
         playhead.frame = wIn;
       }
     }

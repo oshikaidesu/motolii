@@ -241,11 +241,19 @@ class _TimelinePaneState extends State<TimelinePane>
     ws.frame = _lastFrame;
     _follow(_lastFrame);
     if (!timeline_service.isLooping(ws)) {
-      final (_, wTo) = ws.work;
-      final endFrame = (wTo * WorkspaceController.fps).round().clamp(
+      final (wFrom, wTo) = ws.work;
+      final wIn = (wFrom * WorkspaceController.fps).round().clamp(
         0,
         WorkspaceController.duration,
       );
+      final wOut = (wTo * WorkspaceController.fps).round().clamp(
+        0,
+        WorkspaceController.duration,
+      );
+      final hasWork = wOut > wIn;
+      final endFrame = hasWork && _startFrame <= wOut
+          ? wOut
+          : WorkspaceController.duration;
       if (_lastFrame >= endFrame) {
         ws.playing = false;
       }

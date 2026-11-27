@@ -16,6 +16,9 @@ struct Playback {
   // True on the first render-thread frame after playback starts so stale idle
   // time is never added to playback.now.
   bool fresh{false};
+  // True when non-looping playback started past work-out and should run to
+  // composition end rather than snapping back to work-in.
+  bool past_work{false};
   // True if playback goes round the work area. False if it stops at the end.
   // Atomic so it can be read without the document lock.
   std::atomic<bool> loop{true};

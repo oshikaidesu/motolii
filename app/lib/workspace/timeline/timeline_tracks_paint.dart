@@ -67,24 +67,8 @@ void _vLines(
   if (w <= 0) return;
   final mj = majorTickSpacing(v.pixelsPerFrame, fps),
       fn = fineTickSpacing(v.pixelsPerFrame, fps, mj),
-      p = Paint(),
-      zebra = (Grey.light ? Grey.g00 : Grey.g100).withValues(
-        alpha: Grey.light ? 0.04 : 0.036,
-      );
+      p = Paint();
   if (beats != null) {
-    final barLen = beats.every * 4;
-    if (barLen > 0) {
-      final firstBar = ((v.scroll - beats.first) / barLen).floor();
-      final lastBar = ((v.scroll + w / v.pixelsPerFrame - beats.first) / barLen)
-          .ceil();
-      p.color = zebra;
-      for (var k = firstBar; k <= lastBar; k++) {
-        if (k.isEven) continue;
-        final x0 = v.x(beats.first + k * barLen).clamp(0.0, w);
-        final x1 = v.x(beats.first + (k + 1) * barLen).clamp(0.0, w);
-        if (x1 > x0) c.drawRect(Rect.fromLTRB(x0, top, x1, bottom), p);
-      }
-    }
     // Draw the grid by beat rather than by second while the lines can be told apart.
     for (final (f, bar) in beats.between(
       v.scroll,
@@ -98,15 +82,6 @@ void _vLines(
       }
     }
     return;
-  }
-  final firstBlock = (v.scroll / mj).floor();
-  final lastBlock = ((v.scroll + w / v.pixelsPerFrame) / mj).ceil();
-  p.color = zebra;
-  for (var k = firstBlock; k <= lastBlock; k++) {
-    if (k.isEven) continue;
-    final x0 = v.x(k * mj).clamp(0.0, w);
-    final x1 = v.x((k + 1) * mj).clamp(0.0, w);
-    if (x1 > x0) c.drawRect(Rect.fromLTRB(x0, top, x1, bottom), p);
   }
   final f0 = (v.scroll / fn).floor() * fn;
   final fEnd = v.frameAt(w).ceil();
@@ -159,13 +134,15 @@ class TimelineTracksPainter extends CustomPainter {
     c.clipRect(Offset.zero & s);
     final p = Paint(), end = view.x(WorkspaceController.duration);
     c.drawRect(Offset.zero & s, p..color = WindowTokens.body);
-    // Extend the subtle horizontal row bands across the full canvas height so the vertical/horizontal zebra stays balanced.
     final firstRow = math.max(0, (vscroll / TimelineMetrics.row).floor());
-    final lastRow = ((vscroll + s.height) / TimelineMetrics.row).ceil();
+    final lastRow = math.min(
+      rows.length - 1,
+      ((vscroll + s.height) / TimelineMetrics.row).ceil(),
+    );
     for (var i = firstRow; i <= lastRow; i++) {
       final top = i * TimelineMetrics.row - vscroll;
       if (top > s.height || top + TimelineMetrics.row < 0) continue;
-      final selected = i < rows.length && rows[i].selected;
+      final selected = rows[i].selected;
       c.drawRect(
         Rect.fromLTWH(0, top, s.width, TimelineMetrics.row - 1),
         p..color = Forms.worn.trackBand(i, selected),
