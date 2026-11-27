@@ -5,7 +5,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/painting.dart' show FileImage, ImageProvider;
+
 import 'package:motolii/storage/host_platform.dart' show hostIsWindows;
+
+/// Returns a Flutter [ImageProvider] for a local image file if it exists, or
+/// null so UI panes never import `dart:io` directly.
+ImageProvider? fileImageProvider(String path) {
+  if (path.isEmpty || imageMimeForPath(path) == null) return null;
+  final f = File(path);
+  return f.existsSync() ? FileImage(f) : null;
+}
 
 /// Reads raw bytes from [path] if it exists on disk, or null otherwise.
 Future<Uint8List?> readAgentBytes(String path) async {

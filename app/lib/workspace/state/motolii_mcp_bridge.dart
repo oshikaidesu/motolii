@@ -61,6 +61,16 @@ import 'package:motolii/workspace/state/motolii_ops_schema.dart'
         motoliiPropsReferenceByKind;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
+/// Visual frame emitted by a Motolii MCP tool (`apply_ops`, `render_frame`,
+/// `get_scene`, `analyze_reference`) so the Agent pane shows what the agent sees.
+typedef McpVisualEvent = ({
+  String tool,
+  String title,
+  String badge,
+  String path,
+  List<int> swatches,
+});
+
 /// Singleton loopback MCP server attached to the active [WorkspaceController].
 class MotoliiMcpBridge {
   MotoliiMcpBridge._();
@@ -70,6 +80,27 @@ class MotoliiMcpBridge {
   Future<AgentMcpTransport?>? _starting;
   WorkspaceController? _ws;
   Future<void> _mutationChain = Future<void>.value();
+
+  /// Optional UI listener notified whenever an MCP tool captures or analyzes an
+  /// image so the Agent pane displays the exact same visuals live.
+  void Function(McpVisualEvent event)? onVisualEvent;
+
+  void _emitVisual({
+    required String tool,
+    required String title,
+    required String badge,
+    required String path,
+    List<int> swatches = const [],
+  }) {
+    if (path.isEmpty) return;
+    onVisualEvent?.call((
+      tool: tool,
+      title: title,
+      badge: badge,
+      path: path,
+      swatches: swatches,
+    ));
+  }
 
   /// When false (text-only models or user toggled Text-only), `get_scene` and
   /// `apply_ops` still compute deterministic motion metrics/warnings while
@@ -339,6 +370,7 @@ class MotoliiMcpBridge {
             },
           },
           'notice': {'type': 'string'},
+          'allowReplaceScene': {'type': 'boolean'},
           'preview': {'type': 'boolean'},
           'previewAt': {'type': 'number'},
           'previewTimes': {
@@ -616,6 +648,14 @@ class MotoliiMcpBridge {
           'uiTypes': '${shelvesFolder()}/motolii-ui.d.ts',
           if (frames.isNotEmpty) 'previewPng': frames.first.path,
         };
+        if (frames.isNotEmpty) {
+          _emitVisual(
+            tool: 'get_scene',
+            title: 'Stage @ ${frames.first.at.toStringAsFixed(2)}s',
+            badge: 'SCENE',
+            path: frames.first.path,
+          );
+        }
         return {
           'content': [
             {
@@ -715,6 +755,21 @@ class MotoliiMcpBridge {
               }
             }
           }
+          if (composedImg != null) {
+            _emitVisual(
+              tool: 'render_frame',
+              title: wantOnion ? 'Onion-skin trajectory' : 'Frame filmstrip',
+              badge: wantOnion ? 'ONION' : 'STRIP',
+              path: composedImg.path,
+            );
+          } else if (frames.isNotEmpty) {
+            _emitVisual(
+              tool: 'render_frame',
+              title: 'Stage @ ${frames.first.at.toStringAsFixed(2)}s',
+              badge: 'FRAME',
+              path: frames.first.path,
+            );
+          }
           return {
             'content': [
               {
@@ -759,6 +814,34 @@ class MotoliiMcpBridge {
           }
           if (parsed.isEmpty) {
             return _text('No valid ops found in array.', isError: true);
+          }
+          // Protect existing user composition from accidental full-scene wipes
+          // (e.g. when applying a reference image and over-eagerly deleting original layers).
+          final existingIds = {for (final l in ws.layers) l.id};
+          if (existingIds.length >= 2 && args['allowReplaceScene'] != true) {
+            final removedExisting = <int>{};
+            for (final o in parsed) {
+              if (o.op != 'remove') continue;
+              if (existingIds.contains(o.layer)) {
+                removedExisting.add(o.layer);
+              }
+              for (final id in o.layers) {
+                if (existingIds.contains(id)) removedExisting.add(id);
+              }
+            }
+            if (removedExisting.length >= 2 &&
+                removedExisting.length * 2 >= existingIds.length) {
+              return _text(
+                'Refused destructive scene wipe: ops attempt to remove '
+                '${removedExisting.length} of ${existingIds.length} existing layers '
+                '(ids: ${removedExisting.toList()..sort()}). Preserve the user\'s '
+                'existing composition/layers and restyle or enhance them in place '
+                'using `op:"update"` and additive accents. Only pass '
+                '`allowReplaceScene: true` if the user explicitly asked to erase '
+                'and rebuild the entire scene from scratch.',
+                isError: true,
+              );
+            }
           }
           final res = await applyPanelOpsAsync(ws, parsed);
           final ok = res.ok;
@@ -1078,6 +1161,25 @@ class MotoliiMcpBridge {
             'selected': ws.many.isNotEmpty ? ws.many.toList() : [?ws.selected],
             'frame': ws.frame,
           });
+          if (ok) {
+            if (filmstrip != null) {
+              _emitVisual(
+                tool: 'apply_ops',
+                title: notice.isNotEmpty ? notice : '2×2 motion sheet',
+                badge: onionPathOut != null ? '2×2 + ONION' : '2×2 SHEET',
+                path: filmstrip.path,
+              );
+            } else if (frames.isNotEmpty) {
+              _emitVisual(
+                tool: 'apply_ops',
+                title: notice.isNotEmpty
+                    ? notice
+                    : 'Stage @ ${frames.first.at.toStringAsFixed(2)}s',
+                badge: 'STAGE',
+                path: frames.first.path,
+              );
+            }
+          }
           return {
             if (!ok) 'isError': true,
             'content': [
@@ -1318,6 +1420,14 @@ class MotoliiMcpBridge {
             ? (await downscalePngForVision(refPath, maxWidth: 800) ??
                   readBase64Image(refPath))
             : null;
+        _emitVisual(
+          tool: 'analyze_reference',
+          title:
+              '${refPath.split('/').last} · ${analysis.theme} · ${analysis.focusZone}',
+          badge: 'REF',
+          path: refPath,
+          swatches: [for (final s in analysis.palette.take(6)) s.argb],
+        );
         return {
           'content': [
             {

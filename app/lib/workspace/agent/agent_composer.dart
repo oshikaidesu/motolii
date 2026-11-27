@@ -1,6 +1,6 @@
-// Where a request is written, laid out as the Claude app's message box: one well with the text on top and, under it
-// at the right, the agent's settings and usage (agent_settings.dart) and Send (Stop while the agent works). The text is naked_ui's NakedTextField (EditableText with
-// Flutter TextField's gestures, IME and keys), so Motolii draws only its looks. Enter sends; Shift-Enter starts a line.
+// Modern ACP composer: floating surface card with visual attachment thumbnail
+// tray (extracted color swatches + click-to-cycle STYLE/DETAIL/LAYOUT badge),
+// NakedTextField input with Cmd+V image/Pinterest paste, and compact pill controls.
 import 'package:flutter/services.dart'
     show Clipboard, LogicalKeyboardKey, TextInputAction;
 import 'package:flutter/widgets.dart';
@@ -8,10 +8,14 @@ import 'package:naked_ui/naked_ui.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/agent_files.dart' show imageMimeForPath;
 import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
+import 'package:motolii/workspace/agent/agent_media.dart';
 import 'package:motolii/workspace/agent/agent_settings.dart';
+import 'package:motolii/workspace/agent/layer_code.dart'
+    show ReferenceMode, ReferenceModeX;
 
 class AgentComposer extends StatefulWidget {
   const AgentComposer({
@@ -22,9 +26,11 @@ class AgentComposer extends StatefulWidget {
     this.hint,
     this.attachments = const [],
     this.attachmentSwatches = const {},
+    this.attachmentModes = const {},
     this.importingReference = false,
     this.onAttach,
     this.onRemoveAttachment,
+    this.onCycleAttachmentMode,
     this.onPasteImageOrUrl,
   });
   final AcpChatSession talk;
@@ -33,9 +39,11 @@ class AgentComposer extends StatefulWidget {
   final String? hint;
   final List<String> attachments;
   final Map<String, List<int>> attachmentSwatches;
+  final Map<String, ReferenceMode> attachmentModes;
   final bool importingReference;
   final VoidCallback? onAttach;
   final ValueChanged<String>? onRemoveAttachment;
+  final ValueChanged<String>? onCycleAttachmentMode;
   final Future<bool> Function()? onPasteImageOrUrl;
 
   @override
@@ -49,13 +57,30 @@ class _AgentComposerState extends State<AgentComposer> {
   @override
   void initState() {
     super.initState();
-    _focus.addListener(() => setState(() {}));
+    _focus.addListener(_refresh);
+    widget.controller.addListener(_refresh);
+  }
+
+  @override
+  void didUpdateWidget(covariant AgentComposer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_refresh);
+      widget.controller.addListener(_refresh);
+    }
   }
 
   @override
   void dispose() {
-    _focus.dispose();
+    widget.controller.removeListener(_refresh);
+    _focus
+      ..removeListener(_refresh)
+      ..dispose();
     super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
   }
 
   void _send() => widget.onSend(widget.controller.text);
@@ -70,107 +95,34 @@ class _AgentComposerState extends State<AgentComposer> {
         : talk.starting
         ? 'Starting ${talk.agentName}'
         : 'Not started';
+    final hasTray = widget.attachments.isNotEmpty || widget.importingReference;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         WindowTokens.inset,
-        Shape.s(4),
+        Shape.s(5),
         WindowTokens.inset,
         WindowTokens.inset,
       ),
       child: Container(
         padding: EdgeInsets.fromLTRB(
+          Shape.s(9),
           Shape.s(8),
-          Shape.s(6),
-          Shape.s(6),
-          Shape.s(6),
+          Shape.s(8),
+          Shape.s(7),
         ),
         decoration: BoxDecoration(
-          color: WindowTokens.well,
+          color: WindowTokens.card,
           borderRadius: Shape.round(WindowTokens.radius * 2),
           border: Border.all(
-            color: _focus.hasFocus ? WindowTokens.accentInk : WindowTokens.well,
+            color: _focus.hasFocus ? WindowTokens.accentInk : WindowTokens.line,
           ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            if (widget.attachments.isNotEmpty || widget.importingReference) ...[
-              Wrap(
-                spacing: Shape.s(4),
-                runSpacing: Shape.s(4),
-                children: [
-                  for (final path in widget.attachments)
-                    Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: Shape.s(6),
-                        vertical: Shape.s(2),
-                      ),
-                      decoration: BoxDecoration(
-                        color: WindowTokens.card,
-                        borderRadius: Shape.round(WindowTokens.chipRadius),
-                        border: Border.all(color: WindowTokens.line),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (widget.attachmentSwatches[path] case final sw?
-                              when sw.isNotEmpty) ...[
-                            for (final argb in sw.take(4))
-                              Container(
-                                width: Shape.z(6),
-                                height: Shape.z(6),
-                                margin: EdgeInsets.only(right: Shape.s(2)),
-                                decoration: BoxDecoration(
-                                  color: Color(argb),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Grey.g95.withValues(alpha: 0.25),
-                                    width: 0.5,
-                                  ),
-                                ),
-                              ),
-                            SizedBox(width: Shape.s(2)),
-                          ],
-                          Text(
-                            path.split('/').last,
-                            style: TextStyles.micro(Grey.g91),
-                          ),
-                          if (widget.onRemoveAttachment != null) ...[
-                            SizedBox(width: Shape.s(4)),
-                            Pressable(
-                              onTap: () => widget.onRemoveAttachment!(path),
-                              builder: (_, h) => Text(
-                                '×',
-                                style: TextStyles.micro(
-                                  h ? Grey.g95 : Grey.g56,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  if (widget.importingReference)
-                    Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: Shape.s(6),
-                        vertical: Shape.s(2),
-                      ),
-                      decoration: BoxDecoration(
-                        color: WindowTokens.card,
-                        borderRadius: Shape.round(WindowTokens.chipRadius),
-                        border: Border.all(color: WindowTokens.accentInk),
-                      ),
-                      child: Text(
-                        'Fetching reference…',
-                        style: TextStyles.micro(Accent.ink),
-                      ),
-                    ),
-                ],
-              ),
-              SizedBox(height: Shape.s(6)),
-            ],
-            // Shift-Enter is a new line; Cmd+V pastes clipboard images/Pinterest URLs as references.
+            if (hasTray) ...[_attachmentTray(), SizedBox(height: Shape.s(7))],
+            // Shift-Enter inserts a newline; Cmd+V pastes clipboard images/Pinterest URLs as references.
             Shortcuts(
               shortcuts: const {
                 SingleActivator(LogicalKeyboardKey.enter, shift: true):
@@ -194,10 +146,10 @@ class _AgentComposerState extends State<AgentComposer> {
                   controller: widget.controller,
                   focusNode: _focus,
                   minLines: 2,
-                  maxLines: 10,
+                  maxLines: 8,
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => _send(),
-                  style: TextStyles.name(Grey.g95, 11, null, 1.4),
+                  style: TextStyles.name(Grey.g95, 11.5, null, 1.45),
                   cursorColor: WindowTokens.accent,
                   cursorWidth: 1.5,
                   builder: (context, field, editable) => Stack(
@@ -206,7 +158,7 @@ class _AgentComposerState extends State<AgentComposer> {
                         IgnorePointer(
                           child: Text(
                             hint,
-                            style: TextStyles.name(Grey.g56, 11, null, 1.4),
+                            style: TextStyles.name(Grey.g56, 11.5, null, 1.45),
                           ),
                         ),
                       editable,
@@ -215,7 +167,7 @@ class _AgentComposerState extends State<AgentComposer> {
                 ),
               ),
             ),
-            SizedBox(height: Shape.s(6)),
+            SizedBox(height: Shape.s(7)),
             if (talk.hasSettings) ...[
               AgentSettings(talk),
               SizedBox(height: Shape.s(6)),
@@ -226,64 +178,38 @@ class _AgentComposerState extends State<AgentComposer> {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   if (widget.onAttach != null)
-                    Pressable(
+                    _pillAction(
+                      label: '+ Image',
                       onTap: widget.onAttach,
-                      builder: (context, h) => Padding(
-                        padding: EdgeInsets.only(right: Shape.s(8)),
-                        child: Text(
-                          '+ File',
-                          style: TextStyles.label(h ? Grey.g95 : Grey.g63),
-                        ),
-                      ),
+                      marginRight: Shape.s(5),
                     ),
                   if (talk.commands.isNotEmpty)
                     Builder(
-                      builder: (b) => Pressable(
+                      builder: (b) => _pillAction(
+                        label: '/',
+                        marginRight: Shape.s(5),
                         onTap: () {
                           final box = b.findRenderObject() as RenderBox?;
                           if (box != null) {
                             _showCommands(box.localToGlobal(Offset.zero));
                           }
                         },
-                        builder: (context, h) => Padding(
-                          padding: EdgeInsets.only(right: Shape.s(8)),
-                          child: Text(
-                            '/',
-                            style: TextStyles.label(h ? Grey.g95 : Grey.g63),
-                          ),
-                        ),
                       ),
                     ),
-                  Pressable(
+                  _pillToggle(
                     key: const ValueKey('agent-auto-approve'),
+                    label: talk.autoApprove ? 'Auto' : 'Ask',
+                    active: talk.autoApprove,
                     onTap: () => talk.autoApprove = !talk.autoApprove,
-                    builder: (context, h) => Padding(
-                      padding: EdgeInsets.only(right: Shape.s(8)),
-                      child: Text(
-                        talk.autoApprove ? 'Auto-approve' : 'Ask',
-                        style: TextStyles.label(
-                          talk.autoApprove
-                              ? (h ? Grey.g95 : Accent.ink)
-                              : (h ? Grey.g95 : Grey.g63),
-                        ),
-                      ),
-                    ),
+                    marginRight: Shape.s(5),
                   ),
                   if (talk.supportsImage)
-                    Pressable(
+                    _pillToggle(
                       key: const ValueKey('agent-vision-toggle'),
+                      label: talk.sendImages ? 'Vision' : 'Text',
+                      active: talk.sendImages,
                       onTap: () => talk.sendImages = !talk.sendImages,
-                      builder: (context, h) => Padding(
-                        padding: EdgeInsets.only(right: Shape.s(8)),
-                        child: Text(
-                          talk.sendImages ? 'Vision' : 'Text-only',
-                          style: TextStyles.label(
-                            talk.sendImages
-                                ? (h ? Grey.g95 : Accent.ink)
-                                : (h ? Grey.g95 : Grey.g63),
-                          ),
-                        ),
-                      ),
+                      marginRight: Shape.s(5),
                     ),
                   const Spacer(),
                   _button(talk),
@@ -295,6 +221,133 @@ class _AgentComposerState extends State<AgentComposer> {
       ),
     );
   }
+
+  Widget _attachmentTray() => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: Row(
+      children: [
+        for (final path in widget.attachments) ...[
+          Padding(
+            padding: EdgeInsets.only(right: Shape.s(6)),
+            child: AgentAttachmentCard(
+              item: AgentMediaItem(
+                path: path,
+                label: path.split('/').last,
+                badge: imageMimeForPath(path) != null
+                    ? (widget.attachmentModes[path] ?? ReferenceMode.style)
+                          .badge
+                    : 'FILE',
+                swatches: widget.attachmentSwatches[path] ?? const [],
+              ),
+              width: 92,
+              height: 68,
+              onBadgeTap:
+                  imageMimeForPath(path) != null &&
+                      widget.onCycleAttachmentMode != null
+                  ? () => widget.onCycleAttachmentMode!(path)
+                  : null,
+              onRemove: widget.onRemoveAttachment != null
+                  ? () => widget.onRemoveAttachment!(path)
+                  : null,
+            ),
+          ),
+        ],
+        if (widget.importingReference)
+          Container(
+            width: Shape.z(92),
+            height: Shape.z(68),
+            alignment: Alignment.center,
+            padding: EdgeInsets.all(Shape.s(6)),
+            decoration: BoxDecoration(
+              color: WindowTokens.well,
+              borderRadius: Shape.round(WindowTokens.radius + 2),
+              border: Border.all(color: WindowTokens.accentInk),
+            ),
+            child: Text(
+              'Fetching…',
+              textAlign: TextAlign.center,
+              style: TextStyles.micro(Accent.ink),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _pillAction({
+    required String label,
+    required VoidCallback? onTap,
+    double marginRight = 0,
+  }) => Padding(
+    padding: EdgeInsets.only(right: marginRight),
+    child: Pressable(
+      onTap: onTap,
+      cursor: SystemMouseCursors.click,
+      builder: (_, h) => Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: Shape.s(7),
+          vertical: Shape.s(3),
+        ),
+        decoration: BoxDecoration(
+          color: h ? WindowTokens.raised : WindowTokens.well,
+          borderRadius: Shape.round(WindowTokens.chipRadius + 2),
+          border: Border.all(color: h ? Grey.g44 : WindowTokens.line),
+        ),
+        child: Text(label, style: TextStyles.micro(h ? Grey.g100 : Grey.g76)),
+      ),
+    ),
+  );
+
+  Widget _pillToggle({
+    Key? key,
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+    double marginRight = 0,
+  }) => Padding(
+    padding: EdgeInsets.only(right: marginRight),
+    child: Pressable(
+      key: key,
+      onTap: onTap,
+      cursor: SystemMouseCursors.click,
+      builder: (_, h) => Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: Shape.s(7),
+          vertical: Shape.s(3),
+        ),
+        decoration: BoxDecoration(
+          color: h ? WindowTokens.raised : WindowTokens.well,
+          borderRadius: Shape.round(WindowTokens.chipRadius + 2),
+          border: Border.all(
+            color: active
+                ? WindowTokens.accentInk.withValues(alpha: h ? 0.9 : 0.45)
+                : WindowTokens.line,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: Shape.z(5),
+              height: Shape.z(5),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: active ? Accent.fill : Grey.g44,
+              ),
+            ),
+            SizedBox(width: Shape.s(4)),
+            Text(
+              label,
+              style: TextStyles.micro(
+                active
+                    ? (h ? Grey.g100 : Accent.ink)
+                    : (h ? Grey.g95 : Grey.g63),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   void _showCommands(Offset global) {
     final box = _cmdMenu.currentContext?.findRenderObject() as RenderBox?;
@@ -340,25 +393,38 @@ class _AgentComposerState extends State<AgentComposer> {
 
   /// Send, or Stop while the agent works: a round button at the end of the row.
   Widget _button(AcpChatSession talk) {
-    final working = talk.sending,
-        can =
-            working || (talk.ready && widget.controller.text.trim().isNotEmpty);
+    final working = talk.sending;
+    final hasInput =
+        widget.controller.text.trim().isNotEmpty ||
+        widget.attachments.isNotEmpty;
+    final can = working || (talk.ready && hasInput);
     return Pressable(
       onTap: !can ? null : (working ? talk.stop : _send),
       cursor: can ? SystemMouseCursors.click : MouseCursor.defer,
       builder: (context, h) => Container(
-        width: Shape.z(22),
-        height: Shape.z(22),
+        width: Shape.z(24),
+        height: Shape.z(24),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: !can
               ? Grey.g26
-              : (h ? WindowTokens.accentInk : WindowTokens.accent),
+              : working
+              ? (h ? Role.error : WindowTokens.raised)
+              : (h ? WindowTokens.accentHot : WindowTokens.accent),
+          border: working ? Border.all(color: Role.error) : null,
         ),
         child: Text(
           working ? '■' : '↑',
-          style: TextStyles.name(can ? Grey.g07 : Grey.g56, 11),
+          style: TextStyles.name(
+            !can
+                ? Grey.g56
+                : working
+                ? (h ? Grey.g100 : Role.error)
+                : WindowTokens.onAccent,
+            11.5,
+            FontWeight.w700,
+          ),
         ),
       ),
     );

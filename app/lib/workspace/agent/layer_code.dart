@@ -199,6 +199,45 @@ String buildMotoliiGuide({
 String newFolder() =>
     '${ownFolder()}/programs/fx/${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
 
+/// How an attached reference image should influence the current scene.
+enum ReferenceMode {
+  /// Keep existing layers & composition intact; transfer palette, typography,
+  /// texture, accents, and motion language only.
+  style,
+
+  /// Keep existing composition intact and borrow decorative/UI motifs from the reference.
+  detail,
+
+  /// Explicitly allow rebuilding/re-arranging the composition around the reference layout.
+  layout,
+}
+
+extension ReferenceModeX on ReferenceMode {
+  String get badge => switch (this) {
+    ReferenceMode.style => 'STYLE',
+    ReferenceMode.detail => 'DETAIL',
+    ReferenceMode.layout => 'LAYOUT',
+  };
+
+  ReferenceMode get next => switch (this) {
+    ReferenceMode.style => ReferenceMode.detail,
+    ReferenceMode.detail => ReferenceMode.layout,
+    ReferenceMode.layout => ReferenceMode.style,
+  };
+
+  String promptDirective({required bool hasExistingLayers}) => switch (this) {
+    ReferenceMode.style =>
+      hasExistingLayers
+          ? 'MODE=STYLE (PRESERVE EXISTING SCENE): Keep ALL existing user layers, their text/shapes, and their core composition. Do NOT delete or replace existing hero layers (`remove` is forbidden unless explicitly asked). Restyle colors, fills, strokes, typography, shaders, motion feel, and subtle accents using the reference tokens.'
+          : 'MODE=STYLE: Apply the reference color palette, contrast, typography feel, and visual mood.',
+    ReferenceMode.detail =>
+      hasExistingLayers
+          ? 'MODE=DETAIL (ENHANCE EXISTING SCENE): Keep ALL existing user layers and composition intact (do NOT delete them). Layer complementary UI/graphic accents, frames, or textures inspired by the reference around the existing focal elements.'
+          : 'MODE=DETAIL: Incorporate graphic motifs, framing details, and accents inspired by the reference.',
+    ReferenceMode.layout => 'MODE=LAYOUT: You may adapt the spatial layout and hierarchy to echo the reference while keeping the user\'s subject matter and text.',
+  };
+}
+
 /// Builds ACP context blocks for the full scene (current editing situation,
 /// single/multi selection, playhead/marks/audio, inline layer outline,
 /// `scene.json` + `stage.png`, selected layer's cards/code, and attachments).
@@ -210,6 +249,7 @@ Future<List<ContentBlock>> ownedFor(
   bool hasMcp = false,
   bool includeGuide = true,
   List<String> attachments = const [],
+  Map<String, ReferenceMode> referenceModes = const {},
 }) async {
   final needSceneJson = !hasMcp || isCodeWorkspace(ws) || ws.layers.length > 40;
   final needStagePng = ws.layers.isNotEmpty;
@@ -247,12 +287,21 @@ Future<List<ContentBlock>> ownedFor(
   final stageImage = supportsImage && snap.stagePng != null
       ? await downscalePngForVision(snap.stagePng!, maxWidth: 800)
       : null;
+  final hasExistingLayers = ws.layers.isNotEmpty;
   final extraBlocks = <ContentBlock>[];
   final refSummaries = <String>[];
   for (final path in attachments) {
+    final mode = referenceModes[path] ?? ReferenceMode.style;
     final analysis = await analyzeReferenceImage(path);
     if (analysis != null) {
-      refSummaries.add(analysis.toPromptSummary());
+      refSummaries.add(
+        '${analysis.toPromptSummary()}\n'
+        '  ${mode.promptDirective(hasExistingLayers: hasExistingLayers)}',
+      );
+    } else if (hasExistingLayers) {
+      refSummaries.add(
+        '- ${path.split('/').last}: ${mode.promptDirective(hasExistingLayers: hasExistingLayers)}',
+      );
     }
     final img = supportsImage
         ? (await downscalePngForVision(path, maxWidth: 960) ??

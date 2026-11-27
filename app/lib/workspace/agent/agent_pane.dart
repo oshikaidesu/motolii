@@ -4,11 +4,12 @@
 // rows, the skin's Forms for the agent's questions. A reply is Markdown, laid out by flutter_markdown_plus (BSD-3,
 // the Flutter authors' flutter_markdown carried on) in the app's text styles.
 import 'dart:async' show unawaited;
-import 'dart:convert' show base64Decode, jsonEncode;
+import 'dart:convert' show jsonEncode;
 
 import 'package:acpd/acpd.dart'
     show
         ContentBlock,
+        ImageContent,
         PlanEntry,
         PlanEntryStatus,
         RequestPermissionRequest,
@@ -22,7 +23,7 @@ import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/agent_files.dart'
-    show imageMimeForPath, pruneBundledAgentSkills;
+    show fileImageProvider, imageMimeForPath, pruneBundledAgentSkills;
 import 'package:motolii/storage/disk.dart' show modifiedOf;
 import 'package:motolii/storage/folder_files.dart';
 import 'package:motolii/storage/open_in_host.dart' show pickFile;
@@ -42,6 +43,7 @@ import 'package:motolii/widgets/custom_ui/panel_node.dart'
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/panel_header.dart';
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
+import 'package:motolii/workspace/agent/agent_media.dart';
 import 'package:motolii/workspace/agent/agent_registry.dart';
 import 'package:motolii/workspace/agent/agent_composer.dart';
 import 'package:motolii/workspace/agent/agent_sign_in.dart' show signInCard;
@@ -77,20 +79,39 @@ AcpChatSession? _currentTalk() {
 }
 
 class AgentPane extends StatefulWidget {
-  const AgentPane({super.key});
+  const AgentPane({
+    super.key,
+    this.previewSession,
+    this.previewAttachments = const [],
+    this.previewSwatches = const {},
+    this.previewModes = const {},
+    this.previewSituation,
+  });
+
+  /// Optional injected session for isolated widget/golden previews (null in production).
+  final AcpChatSession? previewSession;
+  final List<String> previewAttachments;
+  final Map<String, List<int>> previewSwatches;
+  final Map<String, ReferenceMode> previewModes;
+  final String? previewSituation;
+
   @override
   State<AgentPane> createState() => _AgentPaneState();
 }
 
 class _AgentPaneState extends State<AgentPane> {
-  late final _agents = agentRegistry(ownFolder());
+  late final _agents = widget.previewSession != null
+      ? Future<List<AgentEntry>>.value(const [])
+      : agentRegistry(ownFolder());
   final _paneKey = GlobalKey();
   final _find = TextEditingController(), _say = TextEditingController();
   final _listScroll = ScrollController(), _chatScroll = ScrollController();
   final _selectionFocus = FocusNode(debugLabel: 'agent-selection');
   final _attachments = <String>[];
   final _attachmentSwatches = <String, List<int>>{};
+  final _attachmentModes = <String, ReferenceMode>{};
   final _expandedThoughts = <int>{};
+  final _collapsedTools = <int>{};
   var _choosing = false;
   var _addingThread = false;
   var _importingReference = false;
@@ -98,18 +119,42 @@ class _AgentPaneState extends State<AgentPane> {
   @override
   void initState() {
     super.initState();
-    setDropInterceptor(_handleDroppedPayload);
+    if (widget.previewAttachments.isNotEmpty) {
+      _attachments.addAll(widget.previewAttachments);
+      _attachmentSwatches.addAll(widget.previewSwatches);
+      _attachmentModes.addAll(widget.previewModes);
+    }
+    if (widget.previewSession == null) {
+      setDropInterceptor(_handleDroppedPayload);
+      MotoliiMcpBridge.instance.onVisualEvent = _handleMcpVisualEvent;
+    }
   }
 
   @override
   void dispose() {
-    setDropInterceptor(null);
+    if (widget.previewSession == null) {
+      setDropInterceptor(null);
+      if (MotoliiMcpBridge.instance.onVisualEvent == _handleMcpVisualEvent) {
+        MotoliiMcpBridge.instance.onVisualEvent = null;
+      }
+    }
     _find.dispose();
     _say.dispose();
     _listScroll.dispose();
     _chatScroll.dispose();
     _selectionFocus.dispose();
     super.dispose();
+  }
+
+  void _handleMcpVisualEvent(McpVisualEvent ev) {
+    final talk = widget.previewSession ?? _currentTalk();
+    talk?.recordVisual((
+      path: ev.path,
+      base64: null,
+      label: ev.title,
+      badge: ev.badge,
+      swatches: ev.swatches,
+    ));
   }
 
   bool _handleDroppedPayload(DroppedPayload payload) {
@@ -266,11 +311,19 @@ class _AgentPaneState extends State<AgentPane> {
     }
   }
 
-  /// Sends [text] with the full scene snapshot (`scene.json` + `stage.png`),
-  /// user-attached images/files (plus deterministic palette/layout tokens),
-  /// and any Pinterest/image URLs pasted directly in the prompt.
-  Future<void> _send(AcpChatSession talk, String text) async {
-    if (!talk.ready || talk.sending || text.trim().isEmpty) return;
+  /// Sends [rawText] with the full scene snapshot (`scene.json` + `stage.png`),
+  /// user-attached images/files (plus deterministic palette/layout tokens and
+  /// per-reference STYLE/DETAIL/LAYOUT directives), and any Pinterest/image URLs.
+  Future<void> _send(AcpChatSession talk, String rawText) async {
+    final trimmed = rawText.trim();
+    if (!talk.ready ||
+        talk.sending ||
+        (trimmed.isEmpty && _attachments.isEmpty)) {
+      return;
+    }
+    final text = trimmed.isNotEmpty
+        ? rawText
+        : 'このリファレンス画像の雰囲気を今のシーンに活かして（元の構図・レイヤーは保って）';
     _say.clear();
     final inlineUrls = extractReferenceUrls(text);
     if (inlineUrls.isNotEmpty) {
@@ -278,10 +331,13 @@ class _AgentPaneState extends State<AgentPane> {
       if (!mounted) return;
     }
     final attachments = [..._attachments];
+    final swatchesSnap = Map<String, List<int>>.of(_attachmentSwatches);
+    final modesSnap = Map<String, ReferenceMode>.of(_attachmentModes);
     if (_attachments.isNotEmpty) {
       setState(() {
         _attachments.clear();
         _attachmentSwatches.clear();
+        _attachmentModes.clear();
       });
     }
     final ws = WorkspaceScope.read(context), code = layerCode(ws);
@@ -299,6 +355,7 @@ class _AgentPaneState extends State<AgentPane> {
             hasMcp: talk.mcpServers.isNotEmpty,
             includeGuide: isFirstTurn || talk.mcpServers.isEmpty,
             attachments: attachments,
+            referenceModes: modesSnap,
           )
         : const <ContentBlock>[];
     DateTime? time(String f) => modifiedOf(f);
@@ -407,12 +464,36 @@ class _AgentPaneState extends State<AgentPane> {
         }
       }
     };
-    final noteParts = [
-      situationSummary(ws),
-      if (attachments.isNotEmpty)
-        '+ ${attachments.map((p) => p.split('/').last).join(', ')}',
+    String? stagePreviewPath;
+    for (final b in more) {
+      if (b is ImageContent && b.uri != null && b.uri!.endsWith('/stage.png')) {
+        stagePreviewPath = Uri.tryParse(b.uri!)?.toFilePath();
+        break;
+      }
+      if (b is ResourceLink && b.name == 'stage.png') {
+        stagePreviewPath = Uri.tryParse(b.uri)?.toFilePath();
+        break;
+      }
+    }
+    final userVisuals = <EntryVisual>[
+      for (final p in attachments)
+        (
+          path: p,
+          base64: null,
+          label: p.split('/').last,
+          badge: imageMimeForPath(p) != null
+              ? (modesSnap[p] ?? ReferenceMode.style).badge
+              : 'FILE',
+          swatches: swatchesSnap[p] ?? const <int>[],
+        ),
     ];
-    talk.send(text, more: more, note: noteParts.join(' · '));
+    talk.send(
+      text,
+      more: more,
+      note: situationSummary(ws),
+      visuals: userVisuals,
+      stagePreviewPath: stagePreviewPath,
+    );
   }
 
   /// Handles a newly written file without mis-attaching `.ui.js` cards or Vism panels.
@@ -456,83 +537,105 @@ class _AgentPaneState extends State<AgentPane> {
 
   @override
   Widget build(BuildContext context) {
-    MotoliiMcpBridge.instance.attach(WorkspaceScope.read(context));
+    if (widget.previewSession == null) {
+      MotoliiMcpBridge.instance.attach(WorkspaceScope.read(context));
+    }
     return ListenableBuilder(
       listenable: Listenable.merge([_sessions, _activeIndex]),
       builder: (context, _) {
-        final sessions = _sessions.value;
-        final talk = _currentTalk();
+        final preview = widget.previewSession;
+        final sessions = preview != null ? [preview] : _sessions.value;
+        final talk = preview ?? _currentTalk();
         return ListenableBuilder(
           listenable: Listenable.merge([?talk, _find]),
           builder: (context, _) {
             final listing = talk == null || _choosing;
-            return Column(
-              key: _paneKey,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                PanelHeader(
-                  talk?.agentName ?? 'Agent',
-                  trailing: [
-                    if (talk != null && !_choosing)
-                      _link('+ New', () {
-                        setState(() {
-                          _addingThread = true;
-                          _choosing = true;
-                        });
-                      }),
-                    if (talk != null)
-                      _link(_choosing ? 'Back' : 'Agents', () {
-                        setState(() {
-                          _addingThread = false;
-                          _choosing = !_choosing;
-                        });
-                      }),
-                  ],
-                ),
-                if (sessions.length > 1 && !listing) _sessionBar(sessions),
-                if (listing) ...[
-                  if (talk == null) _intro(choose: true),
-                  ShelfSearchField(controller: _find, hint: 'Search agents'),
-                  Expanded(child: _list()),
-                ] else ...[
-                  if (talk.needsSignIn)
-                    signInCard(
-                      context,
-                      talk,
-                      onSwitchAgent: () => setState(() => _choosing = true),
-                    ),
-                  if (talk.plan.isNotEmpty) _planBar(talk.plan),
-                  Expanded(child: _conversation(talk)),
-                  if (talk.asked case final r?) _question(context, talk, r),
-                  _with(context, talk),
-                  if (talk.entries.isEmpty && !talk.sending)
-                    _contextChips(context, talk),
-                  Builder(
-                    builder: (context) {
-                      final ws = WorkspaceScope.of(context, {
-                        WorkspaceAspect.picked,
-                        WorkspaceAspect.structure,
-                        WorkspaceAspect.view,
-                      });
-                      return AgentComposer(
-                        talk: talk,
-                        controller: _say,
-                        hint: composerHintFor(ws, talk.agentName),
-                        attachments: _attachments,
-                        attachmentSwatches: _attachmentSwatches,
-                        importingReference: _importingReference,
-                        onAttach: _pickAttachment,
-                        onRemoveAttachment: (p) => setState(() {
-                          _attachments.remove(p);
-                          _attachmentSwatches.remove(p);
+            return ColoredBox(
+              color: WindowTokens.body,
+              child: Column(
+                key: _paneKey,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  PanelHeader(
+                    talk?.agentName ?? 'Agent',
+                    trailing: [
+                      if (talk != null && !_choosing && preview == null)
+                        _link('+ New', () {
+                          setState(() {
+                            _addingThread = true;
+                            _choosing = true;
+                          });
                         }),
-                        onPasteImageOrUrl: _pasteImageOrUrl,
-                        onSend: (t) => _send(talk, t),
-                      );
-                    },
+                      if (talk != null && preview == null)
+                        _link(_choosing ? 'Back' : 'Agents', () {
+                          setState(() {
+                            _addingThread = false;
+                            _choosing = !_choosing;
+                          });
+                        }),
+                    ],
                   ),
+                  if (sessions.length > 1 && !listing) _sessionBar(sessions),
+                  if (listing) ...[
+                    if (talk == null) _intro(choose: true),
+                    ShelfSearchField(controller: _find, hint: 'Search agents'),
+                    Expanded(child: _list()),
+                  ] else ...[
+                    if (talk.needsSignIn)
+                      signInCard(
+                        context,
+                        talk,
+                        onSwitchAgent: () => setState(() => _choosing = true),
+                      ),
+                    if (talk.plan.isNotEmpty) _planBar(talk.plan),
+                    Expanded(child: _conversation(talk)),
+                    if (talk.asked case final r?) _question(context, talk, r),
+                    _with(context, talk),
+                    if (talk.entries.isEmpty &&
+                        !talk.sending &&
+                        preview == null)
+                      _contextChips(context, talk),
+                    Builder(
+                      builder: (context) {
+                        final hint = preview != null
+                            ? '例:「ここ物足りない」「この色で仕上げて」…'
+                            : composerHintFor(
+                                WorkspaceScope.of(context, {
+                                  WorkspaceAspect.picked,
+                                  WorkspaceAspect.structure,
+                                  WorkspaceAspect.view,
+                                }),
+                                talk.agentName,
+                              );
+                        return AgentComposer(
+                          talk: talk,
+                          controller: _say,
+                          hint: hint,
+                          attachments: _attachments,
+                          attachmentSwatches: _attachmentSwatches,
+                          attachmentModes: _attachmentModes,
+                          importingReference: _importingReference,
+                          onAttach: preview == null ? _pickAttachment : () {},
+                          onRemoveAttachment: (p) => setState(() {
+                            _attachments.remove(p);
+                            _attachmentSwatches.remove(p);
+                            _attachmentModes.remove(p);
+                          }),
+                          onCycleAttachmentMode: (p) => setState(() {
+                            final cur =
+                                _attachmentModes[p] ?? ReferenceMode.style;
+                            _attachmentModes[p] = cur.next;
+                          }),
+                          onPasteImageOrUrl: preview == null
+                              ? _pasteImageOrUrl
+                              : null,
+                          onSend: (t) => _send(talk, t),
+                        );
+                      },
+                    ),
+                  ],
                 ],
-              ],
+              ),
             );
           },
         );
@@ -543,9 +646,10 @@ class _AgentPaneState extends State<AgentPane> {
   Widget _sessionBar(List<AcpChatSession> sessions) => Container(
     padding: EdgeInsets.symmetric(
       horizontal: WindowTokens.inset,
-      vertical: Shape.s(3),
+      vertical: Shape.s(4),
     ),
     decoration: BoxDecoration(
+      color: WindowTokens.body,
       border: Border(bottom: BorderSide(color: WindowTokens.line)),
     ),
     child: SingleChildScrollView(
@@ -556,42 +660,58 @@ class _AgentPaneState extends State<AgentPane> {
             if (i > 0) SizedBox(width: Shape.s(4)),
             Pressable(
               onTap: () => _activeIndex.value = i,
-              builder: (_, hot) => Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: Shape.s(6),
-                  vertical: Shape.s(2),
-                ),
-                decoration: BoxDecoration(
-                  color: i == _activeIndex.value
-                      ? WindowTokens.card
-                      : (hot ? WindowTokens.raised : WindowTokens.well),
-                  borderRadius: Shape.round(WindowTokens.chipRadius),
-                  border: Border.all(
-                    color: i == _activeIndex.value
-                        ? Accent.fill
-                        : WindowTokens.line,
+              builder: (_, hot) {
+                final active = i == _activeIndex.value;
+                return Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: Shape.s(8),
+                    vertical: Shape.s(3),
                   ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '${s.agentName} #${i + 1}',
-                      style: TextStyles.micro(
-                        i == _activeIndex.value || hot ? Grey.g95 : Grey.g63,
-                      ),
+                  decoration: BoxDecoration(
+                    color: active
+                        ? WindowTokens.card
+                        : (hot ? WindowTokens.raised : WindowTokens.well),
+                    borderRadius: Shape.round(WindowTokens.chipRadius + 2),
+                    border: Border.all(
+                      color: active
+                          ? WindowTokens.accentInk.withValues(alpha: 0.7)
+                          : WindowTokens.line,
                     ),
-                    SizedBox(width: Shape.s(4)),
-                    Pressable(
-                      onTap: () => _closeSession(i),
-                      builder: (_, closeHot) => Text(
-                        '×',
-                        style: TextStyles.micro(closeHot ? Grey.g95 : Grey.g56),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: Shape.z(5),
+                        height: Shape.z(5),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: s.sending
+                              ? Accent.fill
+                              : (active ? Grey.g76 : Grey.g44),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
+                      SizedBox(width: Shape.s(5)),
+                      Text(
+                        '${s.agentName} #${i + 1}',
+                        style: TextStyles.micro(
+                          active || hot ? Grey.g95 : Grey.g63,
+                        ),
+                      ),
+                      SizedBox(width: Shape.s(5)),
+                      Pressable(
+                        onTap: () => _closeSession(i),
+                        builder: (_, closeHot) => Text(
+                          '×',
+                          style: TextStyles.micro(
+                            closeHot ? Grey.g95 : Grey.g56,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
           ],
         ],
@@ -606,10 +726,10 @@ class _AgentPaneState extends State<AgentPane> {
       WindowTokens.inset,
       0,
     ),
-    padding: EdgeInsets.all(Shape.s(6)),
+    padding: EdgeInsets.symmetric(horizontal: Shape.s(8), vertical: Shape.s(6)),
     decoration: BoxDecoration(
-      color: WindowTokens.well,
-      borderRadius: Shape.round(WindowTokens.radius),
+      color: WindowTokens.card,
+      borderRadius: Shape.round(WindowTokens.radius + 2),
       border: Border.all(color: WindowTokens.line),
     ),
     child: Column(
@@ -670,8 +790,140 @@ class _AgentPaneState extends State<AgentPane> {
     });
   }
 
-  /// What a request will carry: current editing situation (selection, focus, playhead, BPM).
+  AgentMediaItem _toMedia(EntryVisual v) => AgentMediaItem(
+    path: v.path,
+    base64: v.base64,
+    label: v.label,
+    badge: v.badge,
+    swatches: v.swatches,
+  );
+
+  /// Live View & editing context strip above the composer: shows the exact stage /
+  /// 2x2 sheet / reference the agent is currently looking at, plus selection & playhead.
   Widget _with(BuildContext context, AcpChatSession talk) {
+    Widget strip(String summary) {
+      final latest = talk.latestVisual;
+      final latestItem = latest != null ? _toMedia(latest) : null;
+      final hasThumb =
+          latestItem != null && resolveAgentMediaProvider(latestItem) != null;
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          WindowTokens.inset,
+          Shape.s(6),
+          WindowTokens.inset,
+          0,
+        ),
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: Shape.s(8),
+            vertical: Shape.s(5),
+          ),
+          decoration: BoxDecoration(
+            color: WindowTokens.card,
+            borderRadius: Shape.round(WindowTokens.radius + 2),
+            border: Border.all(
+              color: talk.sending
+                  ? WindowTokens.accentInk.withValues(alpha: 0.45)
+                  : WindowTokens.line,
+            ),
+          ),
+          child: Row(
+            children: [
+              if (hasThumb) ...[
+                AgentLiveViewThumb(item: latestItem),
+                SizedBox(width: Shape.s(8)),
+              ] else ...[
+                Magpie(dot: Shape.s(2), hopping: talk.sending),
+                SizedBox(width: Shape.s(7)),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        if (hasThumb) ...[
+                          Magpie(dot: Shape.s(1.6), hopping: talk.sending),
+                          SizedBox(width: Shape.s(5)),
+                        ],
+                        Expanded(
+                          child: Text(
+                            summary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyles.micro(Grey.g91),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (hasThumb) ...[
+                      SizedBox(height: Shape.s(2)),
+                      Pressable(
+                        onTap: () =>
+                            showAgentImageLightbox(context, latestItem),
+                        cursor: SystemMouseCursors.click,
+                        builder: (_, h) => Row(
+                          children: [
+                            if (latestItem.badge.isNotEmpty) ...[
+                              Text(
+                                latestItem.badge,
+                                style: TextStyles.micro(Accent.ink).copyWith(
+                                  fontSize: TextStyles.px(8.5),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              SizedBox(width: Shape.s(4)),
+                            ],
+                            Expanded(
+                              child: Text(
+                                'Viewing: ${latestItem.displayName}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyles.micro(
+                                  h ? Grey.g95 : Grey.g56,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (talk.sending) ...[
+                SizedBox(width: Shape.s(6)),
+                Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: Shape.s(5),
+                    vertical: Shape.s(1.5),
+                  ),
+                  decoration: BoxDecoration(
+                    color: WindowTokens.well,
+                    borderRadius: Shape.round(WindowTokens.chipRadius),
+                    border: Border.all(
+                      color: WindowTokens.accentInk.withValues(alpha: 0.55),
+                    ),
+                  ),
+                  child: Text(
+                    'LIVE',
+                    style: TextStyles.micro(Accent.ink).copyWith(
+                      fontSize: TextStyles.px(8.5),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (widget.previewSituation case final preset?) {
+      return strip(preset);
+    }
     final ws = WorkspaceScope.of(context, {
       WorkspaceAspect.picked,
       WorkspaceAspect.document,
@@ -681,29 +933,7 @@ class _AgentPaneState extends State<AgentPane> {
     });
     return ListenableBuilder(
       listenable: ws.playhead.moment,
-      builder: (context, _) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          WindowTokens.inset,
-          Shape.s(6),
-          WindowTokens.inset,
-          0,
-        ),
-        // The magpie is the agent's face: it hops while the agent works, which Stop in the header also says.
-        child: Row(
-          children: [
-            Magpie(dot: Shape.s(2), hopping: talk.sending),
-            SizedBox(width: Shape.s(6)),
-            Expanded(
-              child: Text(
-                situationSummary(ws),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyles.label(),
-              ),
-            ),
-          ],
-        ),
-      ),
+      builder: (context, _) => strip(situationSummary(ws)),
     );
   }
 
@@ -916,25 +1146,56 @@ class _AgentPaneState extends State<AgentPane> {
     child: Text(s, style: TextStyles.label()),
   );
 
-  /// What was said, newest at the bottom, kept in view as it grows.
-  /// What the pane is for, under the magpie: shown before an agent is chosen and while nothing has been said.
+  /// Modern empty state explaining automatic stage sharing and visual reference intake.
   Widget _intro({bool choose = false}) => Padding(
-    padding: EdgeInsets.all(WindowTokens.inset),
+    padding: EdgeInsets.all(WindowTokens.inset + Shape.s(2)),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Magpie(),
-        SizedBox(height: Shape.s(8)),
-        for (final line in [
-          'Selection, playhead, recent edits, and stage preview are shared automatically — just say what you want.',
-          if (choose)
-            'Choose an agent below. Every agent of the ACP registry works the '
-                'same way.',
-        ])
-          Padding(
-            padding: EdgeInsets.only(bottom: Shape.s(4)),
-            child: Text(line, style: TextStyles.name(Grey.g63, 11, null, 1.4)),
+        SizedBox(height: Shape.s(10)),
+        Text(
+          choose ? 'Choose an ACP Agent' : 'Visual Motion Agent',
+          style: TextStyles.name(Grey.g95, 13, FontWeight.w600),
+        ),
+        SizedBox(height: Shape.s(4)),
+        Text(
+          choose
+              ? 'Every agent in the ACP registry connects directly to your live stage, layers, and preview frames.'
+              : 'Selection, playhead, layers, and live stage previews are shared automatically.',
+          style: TextStyles.name(Grey.g63, 11, null, 1.45),
+        ),
+        if (!choose) ...[
+          SizedBox(height: Shape.s(10)),
+          Container(
+            padding: EdgeInsets.all(Shape.s(9)),
+            decoration: BoxDecoration(
+              color: WindowTokens.card,
+              borderRadius: Shape.round(WindowTokens.radius + 2),
+              border: Border.all(color: WindowTokens.line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'VISUAL WORKFLOW',
+                  style: TextStyles.micro(Accent.ink).copyWith(
+                    fontSize: TextStyles.px(9),
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                SizedBox(height: Shape.s(5)),
+                Text(
+                  '• Cmd+V / D&D / Pinterest URL でリファレンス画像を直接添付\n'
+                  '• サムネ左上の STYLE バッジで STYLE / DETAIL / LAYOUT を切替（既定は元構図を維持）\n'
+                  '• エージェントが見ている 2×2 プレビューや軌跡もリアルタイム表示',
+                  style: TextStyles.micro(Grey.g76).copyWith(height: 1.55),
+                ),
+              ],
+            ),
           ),
+        ],
       ],
     ),
   );
@@ -952,7 +1213,12 @@ class _AgentPaneState extends State<AgentPane> {
             controller: _chatScroll,
             primary: false,
             reverse: true,
-            padding: EdgeInsets.all(WindowTokens.inset),
+            padding: EdgeInsets.fromLTRB(
+              WindowTokens.inset,
+              Shape.s(8),
+              WindowTokens.inset,
+              Shape.s(8),
+            ),
             children: [
               for (final (i, e) in talk.entries.indexed.toList().reversed)
                 Padding(
@@ -964,43 +1230,17 @@ class _AgentPaneState extends State<AgentPane> {
         );
 
   Widget _line(AcpChatSession talk, int index, Entry e) => switch (e.who) {
-    Said.you => Container(
-      padding: EdgeInsets.all(Shape.s(6)),
-      decoration: BoxDecoration(
-        color: WindowTokens.card,
-        borderRadius: Shape.round(WindowTokens.radius),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(e.text, style: TextStyles.name(Grey.g95, 11, null, 1.4)),
-          if (e.note.isNotEmpty) ...[
-            SizedBox(height: Shape.s(4)),
-            Text(e.note, style: TextStyles.label()),
-          ],
-        ],
-      ),
-    ),
-    Said.agent => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (e.text.isNotEmpty)
-          MarkdownBody(data: e.text, styleSheet: _markdown),
-        if (e.imageBase64 case final b64?)
-          Padding(
-            padding: EdgeInsets.only(top: Shape.s(4)),
-            child: ClipRRect(
-              borderRadius: Shape.round(WindowTokens.radius),
-              child: Image.memory(base64Decode(b64), fit: BoxFit.contain),
-            ),
-          ),
-      ],
-    ),
+    Said.you => _userBubble(e),
+    Said.agent => _agentReply(talk, index, e),
     Said.thought => Container(
-      padding: EdgeInsets.all(Shape.s(5)),
+      padding: EdgeInsets.symmetric(
+        horizontal: Shape.s(8),
+        vertical: Shape.s(5),
+      ),
       decoration: BoxDecoration(
         color: WindowTokens.well,
-        borderRadius: Shape.round(WindowTokens.radius),
+        borderRadius: Shape.round(WindowTokens.radius + 1),
+        border: Border.all(color: WindowTokens.line),
       ),
       child: NakedDisclosure(
         expanded: _expandedThoughts.contains(index),
@@ -1012,100 +1252,374 @@ class _AgentPaneState extends State<AgentPane> {
           }
         }),
         enableFeedback: false,
-        builder: (_, state, _) => Text(
-          state.isExpanded ? '▾ Thinking' : '▸ Thinking',
-          style: TextStyles.micro(state.isHovered ? Grey.g91 : Grey.g56),
+        builder: (_, state, _) => Row(
+          children: [
+            AgentChevron(
+              expanded: state.isExpanded,
+              color: state.isHovered ? Grey.g91 : Grey.g56,
+            ),
+            SizedBox(width: Shape.s(4)),
+            Text(
+              'Thinking',
+              style: TextStyles.micro(state.isHovered ? Grey.g91 : Grey.g56),
+            ),
+          ],
         ),
         panel: Padding(
-          padding: EdgeInsets.only(top: Shape.s(3)),
-          child: Text(e.text, style: TextStyles.micro(Grey.g63)),
+          padding: EdgeInsets.only(top: Shape.s(5)),
+          child: Text(
+            e.text,
+            style: TextStyles.micro(Grey.g63).copyWith(height: 1.45),
+          ),
         ),
       ),
     ),
-    Said.tool => _tool(e.call),
-    Said.error => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(e.text, style: TextStyles.name(Role.error, 11, null, 1.4)),
-        SizedBox(height: Shape.s(6)),
-        Wrap(
-          spacing: Shape.s(6),
-          runSpacing: Shape.s(6),
-          children: [
-            if (talk.ready && !talk.sending)
-              Forms.worn.action(
-                context,
-                ActionSpec(
-                  'Fix with agent',
-                  () => _send(
-                    talk,
-                    'Motolii reported an error — please inspect and fix it:\n${e.text}',
+    Said.tool => _toolCard(index, e),
+    Said.error => Container(
+      padding: EdgeInsets.all(Shape.s(9)),
+      decoration: BoxDecoration(
+        color: WindowTokens.card,
+        borderRadius: Shape.round(WindowTokens.radius + 2),
+        border: Border.all(color: Role.error.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(e.text, style: TextStyles.name(Role.error, 11, null, 1.45)),
+          SizedBox(height: Shape.s(6)),
+          Wrap(
+            spacing: Shape.s(6),
+            runSpacing: Shape.s(6),
+            children: [
+              if (talk.ready && !talk.sending)
+                Forms.worn.action(
+                  context,
+                  ActionSpec(
+                    'Fix with agent',
+                    () => _send(
+                      talk,
+                      'Motolii reported an error — please inspect and fix it:\n${e.text}',
+                    ),
                   ),
                 ),
-              ),
-            if (!talk.ready && !talk.starting) ...[
-              Forms.worn.action(
-                context,
-                ActionSpec('Retry', () => talk.retry()),
-              ),
-              Forms.worn.action(
-                context,
-                ActionSpec(
-                  'Switch Agent',
-                  () => setState(() => _choosing = true),
+              if (!talk.ready && !talk.starting) ...[
+                Forms.worn.action(
+                  context,
+                  ActionSpec('Retry', () => talk.retry()),
                 ),
-              ),
+                Forms.worn.action(
+                  context,
+                  ActionSpec(
+                    'Switch Agent',
+                    () => setState(() => _choosing = true),
+                  ),
+                ),
+              ],
             ],
-          ],
-        ),
-      ],
+          ),
+        ],
+      ),
     ),
   };
 
-  /// A tool call as one row: its state as a dot, its title and the files it touched; under it, a diff's lines.
-  Widget _tool(Map<String, Object?> call) {
+  Widget _userBubble(Entry e) {
+    final stagePath = e.stagePreviewPath;
+    final stageImg = (stagePath != null && stagePath.isNotEmpty)
+        ? fileImageProvider(stagePath)
+        : null;
+    return Container(
+      padding: EdgeInsets.all(Shape.s(9)),
+      decoration: BoxDecoration(
+        color: WindowTokens.raised,
+        borderRadius: Shape.round(WindowTokens.radius + 4),
+        border: Border.all(color: WindowTokens.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (e.visuals.isNotEmpty) ...[
+            Wrap(
+              spacing: Shape.s(6),
+              runSpacing: Shape.s(6),
+              children: [
+                for (final v in e.visuals)
+                  AgentAttachmentCard(item: _toMedia(v), width: 96, height: 70),
+              ],
+            ),
+            SizedBox(height: Shape.s(7)),
+          ],
+          Text(e.text, style: TextStyles.name(Grey.g95, 11.5, null, 1.45)),
+          if (e.note.isNotEmpty || stageImg != null) ...[
+            SizedBox(height: Shape.s(6)),
+            Row(
+              children: [
+                if (e.note.isNotEmpty)
+                  Expanded(
+                    child: Text(
+                      e.note,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyles.micro(Grey.g56),
+                    ),
+                  )
+                else
+                  const Spacer(),
+                if (stageImg != null && stagePath != null) ...[
+                  SizedBox(width: Shape.s(6)),
+                  Pressable(
+                    onTap: () => showAgentImageLightbox(
+                      context,
+                      AgentMediaItem(
+                        path: stagePath,
+                        label: e.note.isNotEmpty ? e.note : 'Stage snapshot',
+                        badge: 'STAGE',
+                      ),
+                    ),
+                    cursor: SystemMouseCursors.click,
+                    builder: (_, h) => Container(
+                      padding: EdgeInsets.fromLTRB(
+                        Shape.s(3),
+                        Shape.s(2),
+                        Shape.s(6),
+                        Shape.s(2),
+                      ),
+                      decoration: BoxDecoration(
+                        color: WindowTokens.card,
+                        borderRadius: Shape.round(WindowTokens.chipRadius),
+                        border: Border.all(
+                          color: h ? WindowTokens.accentInk : WindowTokens.line,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ClipRRect(
+                            borderRadius: Shape.round(2),
+                            child: Image(
+                              image: stageImg,
+                              width: Shape.z(22),
+                              height: Shape.z(13),
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                          SizedBox(width: Shape.s(4)),
+                          Text(
+                            'Stage',
+                            style: TextStyles.micro(h ? Grey.g100 : Grey.g63),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _agentReply(AcpChatSession talk, int index, Entry e) {
+    final prevWho = index > 0 ? talk.entries[index - 1].who : null;
+    final showSpeaker = prevWho != Said.agent;
+    final visuals = <AgentMediaItem>[
+      for (final v in e.visuals) _toMedia(v),
+      if (e.visuals.isEmpty &&
+          e.imageBase64 != null &&
+          e.imageBase64!.isNotEmpty)
+        AgentMediaItem(
+          base64: e.imageBase64,
+          label: 'Agent image',
+          badge: 'AGENT',
+        ),
+    ];
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: Shape.s(2)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (showSpeaker) ...[
+            Row(
+              children: [
+                Container(
+                  width: Shape.z(5),
+                  height: Shape.z(5),
+                  decoration: BoxDecoration(
+                    color: Accent.fill,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                SizedBox(width: Shape.s(5)),
+                Text(
+                  talk.agentName,
+                  style: TextStyles.micro(Grey.g63)
+                      .copyWith(fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            SizedBox(height: Shape.s(4)),
+          ],
+          if (e.text.isNotEmpty)
+            MarkdownBody(
+              data: e.text,
+              styleSheet: _markdown,
+              imageBuilder: (uri, title, alt) =>
+                  _markdownImage(uri, title, alt),
+            ),
+          for (final item in visuals)
+            Padding(
+              padding: EdgeInsets.only(top: Shape.s(6)),
+              child: AgentInlinePreview(item: item, maxHeight: 204),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _markdownImage(Uri uri, String? title, String? alt) {
+    final path = uri.scheme == 'file'
+        ? uri.toFilePath()
+        : (uri.scheme.isEmpty ? uri.path : null);
+    if (path != null && path.isNotEmpty) {
+      final item = AgentMediaItem(
+        path: path,
+        label: (alt != null && alt.isNotEmpty)
+            ? alt
+            : (title ?? path.split('/').last),
+        badge: 'IMAGE',
+      );
+      if (resolveAgentMediaProvider(item) != null) {
+        return Padding(
+          padding: EdgeInsets.symmetric(vertical: Shape.s(4)),
+          child: AgentInlinePreview(item: item, maxHeight: 204),
+        );
+      }
+    }
+    return Text(
+      alt?.isNotEmpty == true ? '[Image: $alt]' : '[Image: $uri]',
+      style: TextStyles.micro(Grey.g56),
+    );
+  }
+
+  /// Modern collapsible tool card showing status dot, title, touched files,
+  /// inline visual previews (2x2 contact sheet, onion-skin, Read PNG, reference),
+  /// and styled code diffs.
+  Widget _toolCard(int index, Entry e) {
+    final call = e.call;
     final status = '${call['status'] ?? ''}';
     final dot = switch (status) {
       'completed' => Accent.fill,
       'failed' => Role.error,
-      _ => Grey.g56,
+      _ => WindowTokens.usuki,
     };
-    final files = [
+    final files = {
       for (final l in (call['locations'] as List?) ?? const [])
         '${(l as Map)['path']}'.split('/').last,
-    ];
+    }.toList();
     final diffs = [
       for (final c in (call['content'] as List?) ?? const [])
         if ((c as Map)['type'] == 'diff') c,
     ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
-            ),
-            SizedBox(width: Shape.s(6)),
-            Flexible(
-              child: Text(
-                '${call['title'] ?? call['kind'] ?? 'Tool'}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyles.name(Grey.g91),
-              ),
-            ),
-            if (files.isNotEmpty) ...[
-              SizedBox(width: Shape.s(6)),
-              Text(files.toSet().join(', '), style: TextStyles.label()),
-            ],
-          ],
+    final visuals = [
+      for (final v in e.visuals)
+        if (resolveAgentMediaProvider(_toMedia(v)) != null) _toMedia(v),
+    ];
+    final hasBody = visuals.isNotEmpty || diffs.isNotEmpty;
+    final collapsed = _collapsedTools.contains(index);
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: Shape.s(8),
+        vertical: Shape.s(6),
+      ),
+      decoration: BoxDecoration(
+        color: WindowTokens.card,
+        borderRadius: Shape.round(WindowTokens.radius + 2),
+        border: Border.all(
+          color: status == 'failed'
+              ? Role.error.withValues(alpha: 0.45)
+              : WindowTokens.line,
         ),
-        for (final d in diffs)
-          _diff('${d['oldText'] ?? ''}', '${d['newText'] ?? ''}'),
-      ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Pressable(
+            onTap: hasBody
+                ? () => setState(() {
+                    if (collapsed) {
+                      _collapsedTools.remove(index);
+                    } else {
+                      _collapsedTools.add(index);
+                    }
+                  })
+                : null,
+            cursor: hasBody ? SystemMouseCursors.click : MouseCursor.defer,
+            builder: (_, h) => Row(
+              children: [
+                Container(
+                  width: Shape.z(6),
+                  height: Shape.z(6),
+                  decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+                ),
+                SizedBox(width: Shape.s(6)),
+                Expanded(
+                  child: Text(
+                    '${call['title'] ?? call['kind'] ?? 'Tool'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyles.name(
+                      h ? Grey.g100 : Grey.g91,
+                      11,
+                      FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (files.isNotEmpty) ...[
+                  SizedBox(width: Shape.s(6)),
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: Shape.s(5),
+                      vertical: Shape.s(1),
+                    ),
+                    decoration: BoxDecoration(
+                      color: WindowTokens.well,
+                      borderRadius: Shape.round(WindowTokens.chipRadius),
+                    ),
+                    child: Text(
+                      files.take(2).join(', '),
+                      style: TextStyles.micro(Grey.g63),
+                    ),
+                  ),
+                ],
+                if (hasBody) ...[
+                  SizedBox(width: Shape.s(5)),
+                  if (collapsed && visuals.isNotEmpty) ...[
+                    Text(
+                      '${visuals.length} img',
+                      style: TextStyles.micro(h ? Grey.g95 : Grey.g56),
+                    ),
+                    SizedBox(width: Shape.s(3)),
+                  ],
+                  AgentChevron(
+                    expanded: !collapsed,
+                    color: h ? Grey.g95 : Grey.g56,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (hasBody && !collapsed) ...[
+            for (final item in visuals)
+              Padding(
+                padding: EdgeInsets.only(top: Shape.s(6)),
+                child: AgentInlinePreview(item: item, maxHeight: 196),
+              ),
+            for (final d in diffs)
+              _diff('${d['oldText'] ?? ''}', '${d['newText'] ?? ''}'),
+          ],
+        ],
+      ),
     );
   }
 
@@ -1117,9 +1631,13 @@ class _AgentPaneState extends State<AgentPane> {
       for (final l in after.difference(before)) ('+ ', l, Accent.ink),
     ];
     return Container(
-      margin: EdgeInsets.only(top: Shape.s(4), left: Shape.s(12)),
-      padding: EdgeInsets.all(Shape.s(4)),
-      color: WindowTokens.well,
+      margin: EdgeInsets.only(top: Shape.s(6)),
+      padding: EdgeInsets.all(Shape.s(6)),
+      decoration: BoxDecoration(
+        color: WindowTokens.well,
+        borderRadius: Shape.round(WindowTokens.radius),
+        border: Border.all(color: WindowTokens.line),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1143,15 +1661,24 @@ class _AgentPaneState extends State<AgentPane> {
     AcpChatSession talk,
     RequestPermissionRequest r,
   ) => Container(
-    margin: EdgeInsets.symmetric(horizontal: WindowTokens.inset),
-    padding: EdgeInsets.all(Shape.s(6)),
-    color: WindowTokens.card,
+    margin: EdgeInsets.fromLTRB(
+      WindowTokens.inset,
+      Shape.s(6),
+      WindowTokens.inset,
+      0,
+    ),
+    padding: EdgeInsets.all(Shape.s(9)),
+    decoration: BoxDecoration(
+      color: WindowTokens.card,
+      borderRadius: Shape.round(WindowTokens.radius + 2),
+      border: Border.all(color: WindowTokens.accentInk.withValues(alpha: 0.6)),
+    ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           r.toolCall.title ?? 'The agent asks',
-          style: TextStyles.name(Grey.g95),
+          style: TextStyles.name(Grey.g95, 11, FontWeight.w600),
         ),
         SizedBox(height: Shape.s(6)),
         Wrap(
@@ -1170,10 +1697,11 @@ class _AgentPaneState extends State<AgentPane> {
   );
 
   MarkdownStyleSheet get _markdown {
-    final body = TextStyles.name(Grey.g91, 11, null, 1.45);
+    final body = TextStyles.name(Grey.g91, 11.5, null, 1.5);
     final block = BoxDecoration(
       color: WindowTokens.well,
       borderRadius: Shape.round(WindowTokens.radius),
+      border: Border.all(color: WindowTokens.line),
     );
     return MarkdownStyleSheet(
       p: body,
@@ -1182,16 +1710,16 @@ class _AgentPaneState extends State<AgentPane> {
       tableHead: body.bold,
       h1: TextStyles.title(),
       h2: TextStyles.title(),
-      h3: TextStyles.name(Grey.g95, 11, FontWeight.w700),
+      h3: TextStyles.name(Grey.g95, 11.5, FontWeight.w700),
       strong: const TextStyle(fontWeight: FontWeight.w700),
       em: const TextStyle(fontStyle: FontStyle.italic),
       a: TextStyle(color: Accent.ink),
       code: TextStyles.value(Grey.g95)
           .copyWith(backgroundColor: WindowTokens.well),
       codeblockDecoration: block,
-      codeblockPadding: EdgeInsets.all(Shape.s(6)),
+      codeblockPadding: EdgeInsets.all(Shape.s(7)),
       blockquoteDecoration: block,
-      blockquotePadding: EdgeInsets.all(Shape.s(6)),
+      blockquotePadding: EdgeInsets.all(Shape.s(7)),
       blockSpacing: Shape.s(6),
     );
   }

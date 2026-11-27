@@ -8,14 +8,23 @@ import 'package:acpd_io/acpd_io.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
 import 'package:motolii/storage/agent_files.dart'
-    show readAgentTextFile, writeAgentTextFile;
+    show imageMimeForPath, readAgentTextFile, writeAgentTextFile;
 import 'package:motolii/workspace/agent/agent_sign_in.dart';
 
 /// Who said a line of the conversation.
 enum Said { you, agent, thought, tool, error }
 
+/// Visual frame or reference image attached to a message or tool observation.
+typedef EntryVisual = ({
+  String? path,
+  String? base64,
+  String label,
+  String badge,
+  List<int> swatches,
+});
+
 /// One line of the conversation: [text], or for a tool call its ACP JSON in [call]. A request's [note] says what was
-/// sent with it.
+/// sent with it; [visuals] holds user-attached references, stage snapshots, or agent/tool output images.
 class Entry {
   Entry(
     this.who,
@@ -23,12 +32,16 @@ class Entry {
     this.call = const {},
     this.note = '',
     this.imageBase64,
-  ]);
+    List<EntryVisual>? visuals,
+    this.stagePreviewPath,
+  ]) : visuals = visuals ?? <EntryVisual>[];
   final Said who;
   String text;
   Map<String, Object?> call;
   final String note;
   final String? imageBase64;
+  final List<EntryVisual> visuals;
+  final String? stagePreviewPath;
 }
 
 class AcpChatSession extends ChangeNotifier {
@@ -126,6 +139,41 @@ class AcpChatSession extends ChangeNotifier {
 
   final entries = <Entry>[];
   var starting = true, sending = false;
+
+  /// Latest visual snapshot the agent actually observed (stage.png, 2x2 contact
+  /// sheet, onion-skin trajectory, or analyzed reference image).
+  EntryVisual? latestVisual;
+
+  /// Visuals emitted by Motolii's MCP bridge before the matching ACP tool-call
+  /// entry arrives; attached automatically as soon as the next tool entry opens.
+  final _pendingVisuals = <EntryVisual>[];
+
+  /// Records a visual observation emitted by Motolii's MCP bridge or prompt
+  /// snapshot so the user sees what the agent sees in real time.
+  void recordVisual(EntryVisual visual, {bool attachToRecentTool = true}) {
+    latestVisual = visual;
+    if (attachToRecentTool) {
+      for (var i = entries.length - 1; i >= 0; i--) {
+        final e = entries[i];
+        if (e.who == Said.you) break;
+        if (e.who == Said.tool) {
+          final dup = e.visuals.any(
+            (v) => v.path != null && v.path == visual.path,
+          );
+          if (!dup) e.visuals.add(visual);
+          notifyListeners();
+          return;
+        }
+      }
+      if (sending) {
+        final dup = _pendingVisuals.any(
+          (v) => v.path != null && v.path == visual.path,
+        );
+        if (!dup) _pendingVisuals.add(visual);
+      }
+    }
+    notifyListeners();
+  }
 
   /// Called when a tool call finishes (for live code hot-reload) and when the
   /// agent's turn ends (`turnEnded: true`, when `ops.json` is applied once).
@@ -437,14 +485,36 @@ class AcpChatSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Sends [text] with [more] (such as the selected layer's files), noted on the line as [note].
+  /// Sends [text] with [more] (such as the selected layer's files), noted on the
+  /// line as [note] and visually displaying any attached [visuals] + [stagePreviewPath].
   Future<void> send(
     String text, {
     List<ContentBlock> more = const [],
     String note = '',
+    List<EntryVisual> visuals = const [],
+    String? stagePreviewPath,
   }) async {
     if (_client == null || _session == null || text.trim().isEmpty) return;
-    entries.add(Entry(Said.you, text, const {}, note));
+    if (stagePreviewPath != null && stagePreviewPath.isNotEmpty) {
+      latestVisual = (
+        path: stagePreviewPath,
+        base64: null,
+        label: note.isNotEmpty ? note : 'Current stage',
+        badge: 'STAGE',
+        swatches: const [],
+      );
+    }
+    entries.add(
+      Entry(
+        Said.you,
+        text,
+        const {},
+        note,
+        null,
+        List<EntryVisual>.of(visuals),
+        stagePreviewPath,
+      ),
+    );
     await _prompt(text, more);
   }
 
@@ -618,9 +688,25 @@ class AcpChatSession extends ChangeNotifier {
           entries.add(Entry(Said.agent, text));
         }
       case AgentMessageChunk(
-        chunk: ContentChunk(content: ImageContent(:final data)),
+        chunk: ContentChunk(content: ImageContent(:final data, :final uri)),
       ):
-        entries.add(Entry(Said.agent, '', const {}, '', data));
+        final path = (uri != null && uri.startsWith('file://'))
+            ? Uri.tryParse(uri)?.toFilePath()
+            : null;
+        final vis = (
+          path: path,
+          base64: data,
+          label: path != null ? path.split('/').last : 'Agent image',
+          badge: 'AGENT',
+          swatches: const <int>[],
+        );
+        latestVisual = vis;
+        final last = entries.lastOrNull;
+        if (last != null && last.who == Said.agent) {
+          last.visuals.add(vis);
+        } else {
+          entries.add(Entry(Said.agent, '', const {}, '', data, [vis]));
+        }
       case AgentThoughtChunk(
         chunk: ContentChunk(content: TextContentBlock(:final text)),
       ):
@@ -664,9 +750,75 @@ class AcpChatSession extends ChangeNotifier {
   void _tool(String id, Map<String, Object?> json) {
     final e = _toolAt[id];
     if (e == null) {
-      entries.add(_toolAt[id] = Entry(Said.tool, '', json));
+      final created = Entry(Said.tool, '', json);
+      if (_pendingVisuals.isNotEmpty) {
+        created.visuals.addAll(_pendingVisuals);
+        _pendingVisuals.clear();
+      }
+      entries.add(_toolAt[id] = created);
     } else {
       e.call = {...e.call, ...json};
+      if (_pendingVisuals.isNotEmpty) {
+        for (final v in _pendingVisuals) {
+          final dup = e.visuals.any((x) => x.path != null && x.path == v.path);
+          if (!dup) e.visuals.add(v);
+        }
+        _pendingVisuals.clear();
+      }
+    }
+    // Also surface any image content blocks embedded directly in ACP tool output.
+    if (json['content'] case final List contentList) {
+      for (final item in contentList) {
+        if (item is! Map) continue;
+        final block = item['type'] == 'content' && item['content'] is Map
+            ? item['content'] as Map
+            : item;
+        if (block['type'] == 'image' && block['data'] is String) {
+          final data = block['data'] as String;
+          final uri = block['uri'] as String?;
+          final path = (uri != null && uri.startsWith('file://'))
+              ? Uri.tryParse(uri)?.toFilePath()
+              : null;
+          final vis = (
+            path: path,
+            base64: data,
+            label: path != null ? path.split('/').last : 'Tool image',
+            badge: 'TOOL',
+            swatches: const <int>[],
+          );
+          final target = _toolAt[id]!;
+          final dup = target.visuals.any(
+            (v) =>
+                (path != null && v.path == path) ||
+                (v.base64 != null && v.base64 == data),
+          );
+          if (!dup) {
+            target.visuals.add(vis);
+            latestVisual = vis;
+          }
+        }
+      }
+    }
+    if (json['locations'] case final List locs) {
+      for (final loc in locs) {
+        if (loc is! Map) continue;
+        final rawPath = '${loc['path'] ?? ''}'.trim();
+        if (rawPath.isEmpty || imageMimeForPath(rawPath) == null) continue;
+        final resolved = rawPath.startsWith('/') ? rawPath : '$folder/$rawPath';
+        final target = _toolAt[id]!;
+        final dup = target.visuals.any((v) => v.path == resolved);
+        if (!dup) {
+          final vis = (
+            path: resolved,
+            base64: null,
+            label: resolved.split('/').last,
+            badge: 'VIEW',
+            swatches: const <int>[],
+          );
+          target.visuals.add(vis);
+          latestVisual = vis;
+        }
+      }
     }
     if (json['status'] case 'completed' || 'failed') {
       settled?.call(turnEnded: false);

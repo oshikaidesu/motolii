@@ -30,7 +30,13 @@ import 'package:motolii/workspace/agent/agent_pane.dart'
 import 'package:motolii/workspace/agent/agent_registry.dart' show agentRegistry;
 import 'package:motolii/workspace/agent/agent_settings.dart';
 import 'package:motolii/workspace/agent/layer_code.dart'
-    show MotoliiGuideMode, buildMotoliiGuide, composerHintFor, isCodeWorkspace;
+    show
+        MotoliiGuideMode,
+        ReferenceMode,
+        ReferenceModeX,
+        buildMotoliiGuide,
+        composerHintFor,
+        isCodeWorkspace;
 import 'package:motolii/workspace/agent/reference_analysis.dart'
     show analyzeReferenceRgba;
 import 'package:motolii/workspace/state/custom_panel_service.dart'
@@ -1199,5 +1205,52 @@ struct Params {
       svgRes.warnings.join('\n'),
       contains('data-trim="0.0:1->0.9:0" ignored'),
     );
+
+    // 5. ACP visual tracking: recordVisual attaches to the latest tool card and updates latestVisual
+    final visSession = AcpChatSession(
+      'Cursor',
+      const AcpAgentConfig(command: 'echo'),
+      tmp.path,
+    );
+    addTearDown(visSession.dispose);
+    visSession.entries.add(Entry(Said.you, 'Check stage'));
+    visSession.entries.add(
+      Entry(Said.tool, '', const {
+        'title': 'motolii: apply_ops',
+        'status': 'completed',
+      }),
+    );
+    visSession.recordVisual((
+      path: '/tmp/strip_2x2.png',
+      base64: null,
+      label: '2x2 sheet',
+      badge: '2×2 SHEET',
+      swatches: const [0xFF111111, 0xFFF5E633],
+    ));
+    // Duplicate path is not added twice
+    visSession.recordVisual((
+      path: '/tmp/strip_2x2.png',
+      base64: null,
+      label: '2x2 sheet',
+      badge: '2×2 SHEET',
+      swatches: const [],
+    ));
+    expect(visSession.latestVisual?.path, '/tmp/strip_2x2.png');
+    expect(visSession.entries.last.visuals, hasLength(1));
+
+    // 6. ReferenceMode cycles STYLE -> DETAIL -> LAYOUT and protects existing scenes by default
+    expect(ReferenceMode.style.badge, 'STYLE');
+    expect(ReferenceMode.style.next, ReferenceMode.detail);
+    expect(ReferenceMode.detail.next, ReferenceMode.layout);
+    expect(ReferenceMode.layout.next, ReferenceMode.style);
+    expect(
+      ReferenceMode.style.promptDirective(hasExistingLayers: true),
+      contains('PRESERVE EXISTING SCENE'),
+    );
+    final applySchema = MotoliiMcpBridge.toolSchemas().firstWhere(
+      (s) => s['name'] == 'apply_ops',
+    );
+    final applyProps = (applySchema['inputSchema'] as Map)['properties'] as Map;
+    expect(applyProps.containsKey('allowReplaceScene'), isTrue);
   });
 }
