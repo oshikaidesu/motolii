@@ -249,15 +249,16 @@ void doc_look(Doc& d) {
   }
   // Bloom, lens flare, vignette, fog, ambient occlusion and screen space
   // reflections are Filament's own defaults, which are all off, until a
-  // settings file says otherwise. The edges are smoothed by FXAA, with
-  // multisampling off.
+  // settings file says otherwise. Edges are anti-aliased by 4x MSAA without
+  // FXAA so vector shapes and small text stay sharp.
   s.view->setBloomOptions({}), s.view->setVignetteOptions({}),
       s.view->setFogOptions({}), s.view->setAmbientOcclusionOptions({}),
       s.view->setScreenSpaceReflectionsOptions({});
-  s.view->setAntiAliasing(View::AntiAliasing::FXAA);
+  s.view->setAntiAliasing(View::AntiAliasing::NONE);
   View::MultiSampleAntiAliasingOptions many =
       s.view->getMultiSampleAntiAliasingOptions();
-  many.enabled = false;
+  many.enabled = true;
+  many.sampleCount = 4;
   s.view->setMultiSampleAntiAliasingOptions(many);
   // Filament settings files are applied over the options above. A section that
   // a file does not name stays as it is.
