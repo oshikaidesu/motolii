@@ -13,7 +13,9 @@
 #include <Jolt/Physics/Collision/BroadPhase/ObjectVsBroadPhaseLayerFilterTable.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterTable.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/StateRecorderImpl.h>
 #include <Jolt/RegisterTypes.h>
@@ -32,11 +34,35 @@ namespace {
 constexpr JPH::ObjectLayer kOn = 0, kOff = 1;
 constexpr float kStep = 1.f / 60.f;
 
-JPH::Quat turned(double turn) {
-  return JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), (float)turn);
+JPH::Quat turned(const RigidBodyTold& t) {
+  if (!t.allow_3d)
+    return JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), (float)t.turn);
+  return JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), (float)t.turn) *
+         JPH::Quat::sRotation(JPH::Vec3::sAxisY(), (float)t.rot_y) *
+         JPH::Quat::sRotation(JPH::Vec3::sAxisX(), (float)t.rot_x);
 }
 JPH::RVec3 at(const RigidBodyTold& t) {
-  return JPH::RVec3((float)t.x, (float)t.y, 0);
+  return JPH::RVec3((float)t.x, (float)t.y, t.allow_3d ? (float)t.z : 0.f);
+}
+JPH::ShapeRefC make_shape(const RigidBodyTold& t) {
+  const float hw = (float)std::max(t.half_wide, 1e-3);
+  const float hh = (float)std::max(t.half_high, 1e-3);
+  const float hd =
+      t.allow_3d ? (float)std::max(t.half_deep > 0 ? t.half_deep : std::min(hw, hh), 1e-3)
+                 : 1.f;
+  JPH::Shape* base = nullptr;
+  if (t.shape == 1) {
+    base = new JPH::SphereShape(std::max({hw, hh, 1e-3f}));
+  } else if (t.shape == 2) {
+    const float r = std::max(std::min(hw, hh), 1e-3f);
+    const float cyl = std::max(hh - r, 1e-3f);
+    base = new JPH::CapsuleShape(cyl, r);
+  } else {
+    base = new JPH::BoxShape(JPH::Vec3(hw, hh, hd));
+  }
+  return new JPH::RotatedTranslatedShape(
+      JPH::Vec3((float)t.middle_x, (float)t.middle_y, 0.f),
+      JPH::Quat::sIdentity(), base);
 }
 }  // namespace
 
@@ -49,6 +75,7 @@ struct RigidBodies::Own {
   std::unique_ptr<JPH::ObjectVsBroadPhaseLayerFilterTable> object_broad;
   std::unique_ptr<JPH::PhysicsSystem> system;
   std::vector<JPH::BodyID> ids;
+  std::vector<uint8_t> is3d;
   // Whether each body's layer was on at the last step. Kept with the state.
   std::string present;
 };
@@ -85,31 +112,33 @@ void RigidBodies::begin(const std::vector<RigidBodyTold>& told) {
   own->system->Init(65536, 0, 65536, 10240, *own->broad, *own->object_broad,
                     *own->pairs);
   JPH::BodyInterface& bodies = own->system->GetBodyInterface();
-  own->ids.clear(), own->present.clear();
+  own->ids.clear(), own->is3d.clear(), own->present.clear();
   for (const RigidBodyTold& t : told) {
-    // The box is as deep as TwoDFunnelTest's walls (1 m each way): depth does
-    // not show in a plane, and the mass is told, not worked out from it.
-    const JPH::Vec3 half((float)std::max(t.half_wide, 1e-3),
-                         (float)std::max(t.half_high, 1e-3), 1.f);
     JPH::BodyCreationSettings made(
-        new JPH::RotatedTranslatedShape(
-            JPH::Vec3((float)t.middle_x, (float)t.middle_y, 0),
-            JPH::Quat::sIdentity(), new JPH::BoxShape(half)),
-        at(t), turned(t.turn),
+        make_shape(t), at(t), turned(t),
         t.mass > 0 ? JPH::EMotionType::Dynamic : JPH::EMotionType::Kinematic,
         t.present ? kOn : kOff);
-    made.mAllowedDOFs = JPH::EAllowedDOFs::Plane2D;
+    made.mAllowedDOFs =
+        t.allow_3d ? JPH::EAllowedDOFs::All : JPH::EAllowedDOFs::Plane2D;
     made.mOverrideMassProperties =
         JPH::EOverrideMassProperties::CalculateInertia;
-    // A body that only follows its layer for now still needs a mass to be
-    // worked out with; it is scaled to the one told when it is let go.
     made.mMassPropertiesOverride.mMass = t.mass > 0 ? (float)t.mass : 1.f;
     if (!std::isnan(t.gravity_factor))
       made.mGravityFactor = (float)t.gravity_factor;
     if (!std::isnan(t.restitution)) made.mRestitution = (float)t.restitution;
     if (!std::isnan(t.friction)) made.mFriction = (float)t.friction;
+    if (!std::isnan(t.linear_damping))
+      made.mLinearDamping = (float)t.linear_damping;
+    if (!std::isnan(t.angular_damping))
+      made.mAngularDamping = (float)t.angular_damping;
+    if (!std::isnan(t.vel_x) || !std::isnan(t.vel_y) || !std::isnan(t.vel_z))
+      made.mLinearVelocity = JPH::Vec3(
+          std::isnan(t.vel_x) ? 0.f : (float)t.vel_x,
+          std::isnan(t.vel_y) ? 0.f : (float)t.vel_y,
+          t.allow_3d && !std::isnan(t.vel_z) ? (float)t.vel_z : 0.f);
     own->ids.push_back(
         bodies.CreateAndAddBody(made, JPH::EActivation::Activate));
+    own->is3d.push_back(t.allow_3d ? 1 : 0);
     own->present.push_back(t.present ? 1 : 0);
   }
 }
@@ -126,10 +155,19 @@ void RigidBodies::step(const std::vector<RigidBodyTold>& told) {
     if (bodies.GetObjectLayer(id) != (t.present ? kOn : kOff))
       bodies.SetObjectLayer(id, t.present ? kOn : kOff);
     // A body whose layer is not on, or has just come on, is put where it is
-    // told, at rest.
-    if (!t.present || !was)
-      bodies.SetPositionRotationAndVelocity(
-          id, at(t), turned(t.turn), JPH::Vec3::sZero(), JPH::Vec3::sZero());
+    // told, with its initial velocity if supplied.
+    if (!t.present || !was) {
+      const JPH::Vec3 v0 =
+          t.present && (!std::isnan(t.vel_x) || !std::isnan(t.vel_y) ||
+                        !std::isnan(t.vel_z))
+              ? JPH::Vec3(
+                    std::isnan(t.vel_x) ? 0.f : (float)t.vel_x,
+                    std::isnan(t.vel_y) ? 0.f : (float)t.vel_y,
+                    t.allow_3d && !std::isnan(t.vel_z) ? (float)t.vel_z : 0.f)
+              : JPH::Vec3::sZero();
+      bodies.SetPositionRotationAndVelocity(id, at(t), turned(t), v0,
+                                            JPH::Vec3::sZero());
+    }
     const JPH::EMotionType type = t.present && t.mass > 0
                                       ? JPH::EMotionType::Dynamic
                                       : JPH::EMotionType::Kinematic;
@@ -142,7 +180,7 @@ void RigidBodies::step(const std::vector<RigidBodyTold>& told) {
       bodies.SetRestitution(id, (float)t.restitution);
     if (!std::isnan(t.friction)) bodies.SetFriction(id, (float)t.friction);
     if (t.mass <= 0) {
-      bodies.MoveKinematic(id, at(t), turned(t.turn), kStep);
+      bodies.MoveKinematic(id, at(t), turned(t), kStep);
       continue;
     }
     {
@@ -153,10 +191,27 @@ void RigidBodies::step(const std::vector<RigidBodyTold>& told) {
         if (inverse <= 0 ||
             std::fabs(1.f / inverse - (float)t.mass) > 1e-6f * (float)t.mass)
           moves->ScaleToMass((float)t.mass);
+        if (!std::isnan(t.linear_damping))
+          moves->SetLinearDamping((float)t.linear_damping);
+        if (!std::isnan(t.angular_damping))
+          moves->SetAngularDamping((float)t.angular_damping);
       }
     }
-    if (t.force_x != 0 || t.force_y != 0)
-      bodies.AddForce(id, JPH::Vec3((float)t.force_x, (float)t.force_y, 0));
+    if (t.force_x != 0 || t.force_y != 0 || (t.allow_3d && t.force_z != 0))
+      bodies.AddForce(
+          id, JPH::Vec3((float)t.force_x, (float)t.force_y,
+                        t.allow_3d ? (float)t.force_z : 0.f));
+    if (t.impulse_x != 0 || t.impulse_y != 0 ||
+        (t.allow_3d && t.impulse_z != 0))
+      bodies.AddImpulse(
+          id, JPH::Vec3((float)t.impulse_x, (float)t.impulse_y,
+                        t.allow_3d ? (float)t.impulse_z : 0.f));
+    if (t.torque_z != 0 ||
+        (t.allow_3d && (t.torque_x != 0 || t.torque_y != 0)))
+      bodies.AddTorque(
+          id, JPH::Vec3(t.allow_3d ? (float)t.torque_x : 0.f,
+                        t.allow_3d ? (float)t.torque_y : 0.f,
+                        (float)t.torque_z));
   }
   // One collision step in a step of 1/60 s, as HelloWorld.cpp.
   own->system->Update(kStep, 1, own->temp.get(), own->jobs.get());
@@ -166,13 +221,19 @@ std::vector<RigidBodyPlace> RigidBodies::places() const {
   std::vector<RigidBodyPlace> all;
   if (!own->system) return all;
   const JPH::BodyInterface& bodies = own->system->GetBodyInterface();
-  for (const JPH::BodyID id : own->ids) {
+  for (size_t i = 0; i < own->ids.size(); ++i) {
     JPH::RVec3 p;
     JPH::Quat q;
-    bodies.GetPositionAndRotation(id, p, q);
-    // The bodies turn about z alone.
-    all.push_back({(double)p.GetX(), (double)p.GetY(),
-                   2.0 * std::atan2((double)q.GetZ(), (double)q.GetW())});
+    bodies.GetPositionAndRotation(own->ids[i], p, q);
+    if (i < own->is3d.size() && own->is3d[i]) {
+      const JPH::Vec3 e = q.GetEulerAngles();
+      all.push_back({(double)p.GetX(), (double)p.GetY(), (double)p.GetZ(),
+                     (double)e.GetZ(), (double)e.GetX(), (double)e.GetY()});
+    } else {
+      all.push_back({(double)p.GetX(), (double)p.GetY(), 0.0,
+                     2.0 * std::atan2((double)q.GetZ(), (double)q.GetW()), 0.0,
+                     0.0});
+    }
   }
   return all;
 }

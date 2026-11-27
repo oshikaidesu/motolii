@@ -157,10 +157,14 @@ String customPanelCtxJson(
           'y': m?.valueOrShown(l.id, 'y', at) ?? 0.0,
           'z': m?.valueOrShown(l.id, 'z', at) ?? 0.0,
           'rotate': m?.valueOrShown(l.id, 'rotate', at) ?? 0.0,
+          'rotate_x': m?.valueOrShown(l.id, 'rotate_x', at) ?? 0.0,
+          'rotate_y': m?.valueOrShown(l.id, 'rotate_y', at) ?? 0.0,
           'scale_x': m?.valueOrShown(l.id, 'scale_x', at) ?? 1.0,
           'scale_y': m?.valueOrShown(l.id, 'scale_y', at) ?? 1.0,
+          'scale_z': m?.valueOrShown(l.id, 'scale_z', at) ?? 1.0,
           'anchor_x': m?.valueOrShown(l.id, 'anchor_x', at) ?? 0.0,
           'anchor_y': m?.valueOrShown(l.id, 'anchor_y', at) ?? 0.0,
+          'anchor_z': m?.valueOrShown(l.id, 'anchor_z', at) ?? 0.0,
           'opacity': m?.valueOrShown(l.id, 'opacity', at) ?? 1.0,
           'fill': m?.word(l.id, 'fill') ?? '',
           'text': m?.word(l.id, 'text') ?? '',
@@ -624,6 +628,35 @@ void applyCustomPanelOps(
         if (o.layer > 0) {
           ensureGroup();
           lastTicket = m.later('outline', layer: o.layer);
+        }
+      case 'unkey':
+        if (o.name.isNotEmpty && o.at != null) {
+          ensureGroup();
+          lastTicket = m.later(
+            'unkey',
+            layer: o.layer,
+            name: o.name,
+            number: o.at!,
+          );
+        }
+      case 'duplicate':
+        if (o.layer > 0) {
+          ensureGroup();
+          lastTicket = m.later('duplicate', layer: o.layer);
+        }
+      case 'mark':
+        if (o.at != null) {
+          ensureGroup();
+          lastTicket = m.later(
+            'mark',
+            number: o.at!,
+            word: o.word.isNotEmpty ? o.word : o.name,
+          );
+        }
+      case 'unmark':
+        if (o.at != null) {
+          ensureGroup();
+          lastTicket = m.later('unmark', number: o.at!);
         }
       case 'remove':
         if (o.layer > 0) {
@@ -1363,6 +1396,39 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
               m.later('outline', layer: o.layer),
               'outline(layer:${o.layer})',
             );
+          }
+        case 'unkey':
+          if (o.name.isNotEmpty && o.at != null) {
+            ensureGroup();
+            track(
+              m.later('unkey', layer: o.layer, name: o.name, number: o.at!),
+              'unkey(layer:${o.layer}, ${o.name}@${o.at})',
+            );
+          }
+        case 'duplicate':
+          if (o.layer > 0) {
+            ensureGroup();
+            track(
+              m.later('duplicate', layer: o.layer),
+              'duplicate(layer:${o.layer})',
+            );
+          }
+        case 'mark':
+          if (o.at != null) {
+            ensureGroup();
+            track(
+              m.later(
+                'mark',
+                number: o.at!,
+                word: o.word.isNotEmpty ? o.word : o.name,
+              ),
+              'mark(${o.at})',
+            );
+          }
+        case 'unmark':
+          if (o.at != null) {
+            ensureGroup();
+            track(m.later('unmark', number: o.at!), 'unmark(${o.at})');
           }
         case 'remove':
           if (o.layer > 0) {

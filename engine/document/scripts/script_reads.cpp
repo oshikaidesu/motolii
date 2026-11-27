@@ -34,7 +34,11 @@
 #include "media/sound_level.h"
 #include "media/video_frames_for_scripts.h"
 #include "media/video_layer.h"
+#include <thorvg.h>
+
 #include "stage/canvas/image_pixels.h"
+#include "stage/canvas/path_operations.h"
+#include "stage/render/gltf_model.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -109,13 +113,106 @@ bool file_second(Doc& d, int layer, double t, double* second) {
   return true;
 }
 
+// Extracts a shape or text layer's path arrays and layout extents.
+bool layer_path_data(Doc& d, int layer, const tvg::PathCommand** cmds,
+                     uint32_t* cmdsCnt, const tvg::Point** pts,
+                     uint32_t* ptsCnt, double* pathW, double* pathH,
+                     double* sheetH) {
+  const auto found = d.on_stage.shown.find(layer);
+  if (found == d.on_stage.shown.end() || !found->second.drawn) return false;
+  const Canvas2D* b = found->second.drawn;
+  if (b->cut && b->outline && b->plainHigh > 0.f && b->sheetHigh > 0.f) {
+    b->outline->path(cmds, cmdsCnt, pts, ptsCnt);
+    *pathW = b->cutW;
+    *pathH = b->plainHigh;
+    *sheetH = b->sheetHigh;
+    return *cmdsCnt > 0 && *ptsCnt > 0;
+  }
+  if (!b->plain.empty() && !b->plainAt.empty() && b->plainHigh > 0.f) {
+    *cmds = b->plain.data(), *cmdsCnt = (uint32_t)b->plain.size();
+    *pts = b->plainAt.data(), *ptsCnt = (uint32_t)b->plainAt.size();
+    float2 half{0.5f};
+    doc_half(d, layer, &half);
+    *pathW = b->plainHigh * (b->wideBy > 0.f ? b->wideBy : 1.f);
+    *pathH = b->plainHigh;
+    *sheetH = std::max(1e-4, 2.0 * (double)half.y);
+    return true;
+  }
+  return false;
+}
+
+// Rasterizes a shape or text layer's vector path on CPU with ThorVG SwCanvas
+// so sampleImage() works on shapes and text in addition to images and videos.
+std::shared_ptr<const ImagePixels> vector_layer_pixels(Doc& d, int layer) {
+  const tvg::PathCommand* cmds = nullptr;
+  const tvg::Point* pts = nullptr;
+  uint32_t cmdsCnt = 0, ptsCnt = 0;
+  double pathW = 0, pathH = 0, sheetH = 0;
+  if (!layer_path_data(d, layer, &cmds, &cmdsCnt, &pts, &ptsCnt, &pathW, &pathH,
+                       &sheetH) ||
+      pathW <= 0.0 || pathH <= 0.0)
+    return nullptr;
+  const std::string fill = doc_word(d, layer, "fill");
+  const long hex = fill.size() == 6 ? std::strtol(fill.c_str(), nullptr, 16)
+                                    : 0xffffff;
+  const uint8_t r = (uint8_t)((hex >> 16) & 255);
+  const uint8_t g = (uint8_t)((hex >> 8) & 255);
+  const uint8_t b = (uint8_t)(hex & 255);
+  const uint64_t key =
+      ((uint64_t)layer << 32) ^ ((uint64_t)ptsCnt << 16) ^
+      ((uint64_t)cmdsCnt << 8) ^ (uint64_t)(hex & 0xffffff) ^
+      (uint64_t)(ptsCnt ? std::llround(pts[0].x * 100.0) : 0);
+  static std::mutex lock;
+  static std::map<int, std::pair<uint64_t, std::shared_ptr<const ImagePixels>>>
+      cache;
+  {
+    std::lock_guard<std::mutex> hold(lock);
+    if (const auto it = cache.find(layer);
+        it != cache.end() && it->second.first == key)
+      return it->second.second;
+  }
+  const int bw = std::clamp((int)std::round(pathW), 1, 512);
+  const int bh = std::clamp((int)std::round(pathH), 1, 512);
+  const float scale =
+      std::min((float)bw / (float)pathW, (float)bh / (float)pathH);
+  tvg::Initializer::init(0);
+  tvg::Shape* sh = tvg::Shape::gen();
+  sh->appendPath(cmds, cmdsCnt, pts, ptsCnt);
+  sh->fill(r, g, b, 255);
+  sh->scale(scale);
+  std::vector<uint32_t> pix((size_t)bw * (size_t)bh, 0);
+  tvg::SwCanvas* cv = tvg::SwCanvas::gen();
+  const bool ok =
+      cv->target(pix.data(), (uint32_t)bw, (uint32_t)bw, (uint32_t)bh,
+                 tvg::ColorSpace::ABGR8888S) == tvg::Result::Success &&
+      cv->add(sh) == tvg::Result::Success &&
+      cv->draw(true) == tvg::Result::Success &&
+      cv->sync() == tvg::Result::Success;
+  delete cv;
+  if (!ok) return nullptr;
+  auto img = std::make_shared<ImagePixels>();
+  img->w = (int)std::max(1.0, std::round(pathW));
+  img->h = (int)std::max(1.0, std::round(pathH));
+  img->bufW = bw;
+  img->bufH = bh;
+  img->rgba.resize(pix.size() * 4);
+  std::memcpy(img->rgba.data(), pix.data(), img->rgba.size());
+  {
+    std::lock_guard<std::mutex> hold(lock);
+    cache[layer] = {key, img};
+  }
+  return img;
+}
+
 // Returns the picture layer `layer` shows at second `t` as pixels, or null when
-// it has none to read (script_reads.h says which layers do).
+// it has none to read (images, videos, and vector shapes/text).
 const ImagePixels* layer_pixels(Doc& d, int layer, double t,
                                 std::shared_ptr<const ImagePixels>& keeps) {
+  const std::string kind = doc_word(d, layer, "kind");
   const std::string file = doc_word(d, layer, "file");
-  if (doc_word(d, layer, "kind") == "image")
-    return (keeps = image_pixels(file)).get();
+  if (kind == "image") return (keeps = image_pixels(file)).get();
+  if (kind == "shape" || kind == "text")
+    return (keeps = vector_layer_pixels(d, layer)).get();
   double second = 0;
   if (!file_second(d, layer, t, &second)) return nullptr;
   static auto& films = *new std::map<std::string, Film>;
@@ -582,6 +679,63 @@ void doc_script_reads(Doc& d, Script& run) {
       cache[key] = out;
     }
     return out;
+  };
+  host.path_sample = [&d](int layer, int count, double offset,
+                          double t) -> std::vector<std::array<double, 4>> {
+    std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+    const tvg::PathCommand* cmds = nullptr;
+    const tvg::Point* pts = nullptr;
+    uint32_t cmdsCnt = 0, ptsCnt = 0;
+    double pathW = 0, pathH = 0, sheetH = 0;
+    if (!layer_path_data(d, layer, &cmds, &cmdsCnt, &pts, &ptsCnt, &pathW,
+                         &pathH, &sheetH))
+      return {};
+    const int n = std::clamp(count, 1, 4096);
+    std::vector<float> raw;
+    sk_along(cmds, cmdsCnt, pts, n, (float)offset, raw);
+    const math::mat4 place = doc_place(d, layer, t, 1);
+    std::vector<std::array<double, 4>> out;
+    out.reserve(raw.size() / 3);
+    for (size_t i = 0; i + 2 < raw.size(); i += 3) {
+      const math::double4 w =
+          place * math::double4{(raw[i] - 0.5 * pathW) / pathH * sheetH,
+                                (0.5 * pathH - raw[i + 1]) / pathH * sheetH,
+                                0.0, 1.0};
+      const math::double3 dir =
+          place.upperLeft() *
+          math::double3{std::cos((double)raw[i + 2]),
+                        -std::sin((double)raw[i + 2]), 0.0};
+      out.push_back({w.x, w.y, w.z, std::atan2(dir.y, dir.x)});
+    }
+    return out;
+  };
+  host.path_distance = [&d](int layer, double x, double y,
+                            double t) -> std::array<double, 2> {
+    std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+    const tvg::PathCommand* cmds = nullptr;
+    const tvg::Point* pts = nullptr;
+    uint32_t cmdsCnt = 0, ptsCnt = 0;
+    double pathW = 0, pathH = 0, sheetH = 0;
+    if (!layer_path_data(d, layer, &cmds, &cmdsCnt, &pts, &ptsCnt, &pathW,
+                         &pathH, &sheetH))
+      return {std::nan(""), 0.0};
+    const math::mat4 place = doc_place(d, layer, t, 1);
+    const math::double4 on = inverse(place) * math::double4{x, y, 0.0, 1.0};
+    float far = 0.f;
+    const bool inside =
+        sk_inside(cmds, cmdsCnt, pts,
+                  (float)(on.x / sheetH * pathH + 0.5 * pathW),
+                  (float)(0.5 * pathH - on.y / sheetH * pathH), &far);
+    const double scale =
+        std::sqrt(length(place[0].xyz) * length(place[1].xyz));
+    const double dist = (double)far / pathH * sheetH * scale;
+    return {inside ? -dist : dist, inside ? 1.0 : 0.0};
+  };
+  host.gltf_nodes = [&d](int layer) -> std::vector<std::string> {
+    std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+    const auto it = d.on_stage.shown.find(layer);
+    if (it == d.on_stage.shown.end() || !it->second.solid) return {};
+    return solid_nodes(it->second.solid);
   };
   run.reads_host(std::move(host));
 }

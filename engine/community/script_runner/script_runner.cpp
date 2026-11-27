@@ -26,13 +26,15 @@
 
 namespace motolii {
 
-// The last five before matrix/skew are a rigid body's, by Jolt Physics' names
-// (script.h); force is a pair. matrix is a 16-number column-major mat4.
-const char* const script_copy_names[20] = {
-    "x",        "y",        "z",      "size",          "rotate",
-    "rotate_x", "rotate_y", "colour", "opacity",       "scale_x",
-    "scale_y",  "scale_z",  "mass",   "gravityFactor", "restitution",
-    "friction", "force",    "matrix", "skew_x",        "skew_y"};
+// Physics/transform property names returned by each().
+const char* const script_copy_names[27] = {
+    "x",             "y",              "z",             "size",
+    "rotate",        "rotate_x",       "rotate_y",      "colour",
+    "opacity",       "scale_x",        "scale_y",       "scale_z",
+    "mass",          "gravityFactor",  "restitution",   "friction",
+    "force",         "matrix",         "skew_x",        "skew_y",
+    "impulse",       "torque",         "velocity",      "linearDamping",
+    "angularDamping", "shape",         "physics3d"};
 
 Script::Script(const std::string& file, const std::string& p5,
                const std::string& film)

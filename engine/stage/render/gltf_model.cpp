@@ -260,4 +260,34 @@ void solid_off(Stage& s, Solid* d) {
   delete d;
 }
 
+void solid_morph(Stage& s, Solid* d, const std::vector<float>& weights,
+                 size_t nth) {
+  if (!d || !d->asset || weights.empty()) return;
+  auto* instances = d->asset->getAssetInstances();
+  if (!instances || nth >= d->asset->getAssetInstanceCount()) return;
+  gltfio::FilamentInstance* inst = instances[nth];
+  auto& faces = s.engine->getRenderableManager();
+  const utils::Entity* ents = inst->getEntities();
+  const size_t nEnts = inst->getEntityCount();
+  for (size_t i = 0; i < nEnts; ++i) {
+    const auto ri = faces.getInstance(ents[i]);
+    if (!ri) continue;
+    const size_t mc = faces.getMorphTargetCount(ri);
+    if (mc == 0) continue;
+    faces.setMorphWeights(ri, weights.data(), std::min(mc, weights.size()), 0);
+  }
+}
+
+std::vector<std::string> solid_nodes(const Solid* d) {
+  std::vector<std::string> out;
+  if (!d || !d->asset) return out;
+  const utils::Entity* ents = d->asset->getEntities();
+  const size_t n = d->asset->getEntityCount();
+  for (size_t i = 0; i < n; ++i) {
+    if (const char* name = d->asset->getName(ents[i]); name && *name)
+      out.emplace_back(name);
+  }
+  return out;
+}
+
 }  // namespace motolii

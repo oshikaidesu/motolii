@@ -302,7 +302,7 @@ ScriptCopy Script::ask(
   if (!JS_IsFunction(cx, own->each)) return c;
   JS_UpdateStackTop(own->rt);
   if (own->said[0] == JS_ATOM_NULL)
-    for (int k = 0; k < 20; ++k)
+    for (int k = 0; k < 27; ++k)
       own->said[k] = JS_NewAtom(cx, script_copy_names[k]);
   const double atVals[12] = {at.x,        at.y,       at.z,       at.size,
                              at.rotate,   at.rotate_x, at.rotate_y, at.colour,
@@ -331,16 +331,46 @@ ScriptCopy Script::ask(
     if (JS_IsNumber(v)) JS_ToFloat64(cx, to[k], v);
     JS_FreeValue(cx, v);
   }
-  JSValue force = JS_GetProperty(cx, out, own->said[16]);
-  if (JS_IsObject(force)) {
-    double* const pair[2] = {&c.force_x, &c.force_y};
-    for (uint32_t k = 0; k < 2; ++k) {
-      JSValue v = JS_GetPropertyUint32(cx, force, k);
-      if (JS_IsNumber(v)) JS_ToFloat64(cx, pair[k], v);
-      JS_FreeValue(cx, v);
+  const auto read_vec3 = [&](JSAtom prop, double& vx, double& vy, double& vz) {
+    JSValue arr = JS_GetProperty(cx, out, prop);
+    if (JS_IsNumber(arr)) {
+      JS_ToFloat64(cx, &vz, arr);
+    } else if (JS_IsObject(arr)) {
+      double* const ptrs[3] = {&vx, &vy, &vz};
+      for (uint32_t k = 0; k < 3; ++k) {
+        JSValue v = JS_GetPropertyUint32(cx, arr, k);
+        if (JS_IsNumber(v)) JS_ToFloat64(cx, ptrs[k], v);
+        JS_FreeValue(cx, v);
+      }
     }
+    JS_FreeValue(cx, arr);
+  };
+  read_vec3(own->said[16], c.force_x, c.force_y, c.force_z);
+  read_vec3(own->said[20], c.impulse_x, c.impulse_y, c.impulse_z);
+  read_vec3(own->said[21], c.torque_x, c.torque_y, c.torque_z);
+  read_vec3(own->said[22], c.vel_x, c.vel_y, c.vel_z);
+  {
+    JSValue ld = JS_GetProperty(cx, out, own->said[23]);
+    if (JS_IsNumber(ld)) JS_ToFloat64(cx, &c.linear_damping, ld);
+    JS_FreeValue(cx, ld);
+    JSValue ad = JS_GetProperty(cx, out, own->said[24]);
+    if (JS_IsNumber(ad)) JS_ToFloat64(cx, &c.angular_damping, ad);
+    JS_FreeValue(cx, ad);
+    JSValue sh = JS_GetProperty(cx, out, own->said[25]);
+    if (JS_IsString(sh)) {
+      if (const char* s = JS_ToCString(cx, sh)) {
+        if (std::strcmp(s, "sphere") == 0 || std::strcmp(s, "ball") == 0)
+          c.physics_shape = 1;
+        else if (std::strcmp(s, "capsule") == 0)
+          c.physics_shape = 2;
+        JS_FreeCString(cx, s);
+      }
+    }
+    JS_FreeValue(cx, sh);
+    JSValue p3 = JS_GetProperty(cx, out, own->said[26]);
+    if (!JS_IsUndefined(p3) && !JS_IsNull(p3)) c.physics_3d = JS_ToBool(cx, p3) > 0;
+    JS_FreeValue(cx, p3);
   }
-  JS_FreeValue(cx, force);
   JSValue mat = JS_GetProperty(cx, out, own->said[17]);
   if (JS_IsObject(mat)) {
     for (uint32_t k = 0; k < 16; ++k) {

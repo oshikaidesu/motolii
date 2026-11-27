@@ -13,6 +13,7 @@ import 'package:motolii/widgets/media.dart' show Draw;
 class PanelShaderSpec {
   const PanelShaderSpec({
     this.preset = 'holo',
+    this.asset = '',
     this.time = 0.0,
     this.paramA = 0.6,
     this.paramB = 0.45,
@@ -24,6 +25,7 @@ class PanelShaderSpec {
   });
 
   final String preset;
+  final String asset;
   final double time;
   final double paramA;
   final double paramB;
@@ -47,6 +49,7 @@ class PanelShaderSpec {
         raw[k] is num ? (raw[k] as num).toDouble() : d;
     return PanelShaderSpec(
       preset: raw['preset']?.toString() ?? raw['shader']?.toString() ?? 'holo',
+      asset: raw['asset']?.toString() ?? raw['file']?.toString() ?? '',
       time: n('time', 0.0),
       paramA: n('paramA', n('intensity', 0.6)).clamp(0.0, 1.0),
       paramB: n('paramB', n('warp', 0.45)).clamp(0.0, 1.0),
@@ -59,18 +62,21 @@ class PanelShaderSpec {
   }
 }
 
-Future<ui.FragmentProgram?>? _panelShaderFuture;
-ui.FragmentProgram? _panelShaderCached;
+final _panelShaderFutures = <String, Future<ui.FragmentProgram?>>{};
+final _panelShaderCache = <String, ui.FragmentProgram>{};
 
-Future<ui.FragmentProgram?> _loadPanelShader() {
-  if (_panelShaderCached != null) return Future.value(_panelShaderCached);
-  return _panelShaderFuture ??=
-      ui.FragmentProgram.fromAsset('shaders/panel_fx.frag')
-          .then<ui.FragmentProgram?>((p) {
-            _panelShaderCached = p;
-            return p;
-          })
-          .catchError((_) => null);
+Future<ui.FragmentProgram?> _loadPanelShader([String asset = '']) {
+  final key = asset.isEmpty ? 'shaders/panel_fx.frag' : asset;
+  if (_panelShaderCache[key] case final hit?) return Future.value(hit);
+  return _panelShaderFutures.putIfAbsent(
+    key,
+    () => ui.FragmentProgram.fromAsset(key)
+        .then<ui.FragmentProgram?>((p) {
+          _panelShaderCache[key] = p;
+          return p;
+        })
+        .catchError((_) => null),
+  );
 }
 
 /// Interactive Flutter `FragmentShader` surface (`ui.shader`) with graceful Canvas fallback.
@@ -101,7 +107,7 @@ class PanelShaderView extends StatefulWidget {
 }
 
 class _PanelShaderViewState extends State<PanelShaderView> {
-  ui.FragmentProgram? _program = _panelShaderCached;
+  ui.FragmentProgram? _program;
   double? _mx;
   double? _my;
   bool _panning = false;
@@ -114,14 +120,28 @@ class _PanelShaderViewState extends State<PanelShaderView> {
     widget.onPointer?.call(x, y, 'up');
   }
 
-  @override
-  void initState() {
-    super.initState();
+  void _syncProgram() {
+    final key = widget.spec.asset.isEmpty
+        ? 'shaders/panel_fx.frag'
+        : widget.spec.asset;
+    _program = _panelShaderCache[key];
     if (_program == null) {
-      _loadPanelShader().then((p) {
+      _loadPanelShader(widget.spec.asset).then((p) {
         if (mounted && p != null) setState(() => _program = p);
       });
     }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _syncProgram();
+  }
+
+  @override
+  void didUpdateWidget(covariant PanelShaderView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.spec.asset != widget.spec.asset) _syncProgram();
   }
 
   (double, double) _norm(Offset local, Size size) {

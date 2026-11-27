@@ -26,23 +26,30 @@ struct RigidBodyTold {
   // False while the body's layer is not on: it touches nothing, and when it
   // comes back it starts from where it is told, at rest.
   bool present = false;
-  // Half the size of its box, and where the box's middle lies from the body's
-  // own point before it is turned.
-  double half_wide = 0, half_high = 0, middle_x = 0, middle_y = 0;
-  // Where its layer puts it. A body with mass 0 is moved there
-  // (BodyInterface::MoveKinematic) and pushes what it meets; any other body
-  // starts there.
-  double x = 0, y = 0, turn = 0;
+  // Half extents (metres) and local center offset before rotation.
+  double half_wide = 0, half_high = 0, half_deep = 0, middle_x = 0,
+         middle_y = 0;
+  // World position (metres) and Euler XYZ angles (radians; `turn` is Z).
+  double x = 0, y = 0, z = 0, turn = 0, rot_x = 0, rot_y = 0;
   double mass = 0;
   double gravity_factor = std::numeric_limits<double>::quiet_NaN(),
          restitution = std::numeric_limits<double>::quiet_NaN(),
          friction = std::numeric_limits<double>::quiet_NaN();
-  double force_x = 0, force_y = 0;
+  double linear_damping = std::numeric_limits<double>::quiet_NaN(),
+         angular_damping = std::numeric_limits<double>::quiet_NaN();
+  double force_x = 0, force_y = 0, force_z = 0;
+  double impulse_x = 0, impulse_y = 0, impulse_z = 0;
+  double torque_x = 0, torque_y = 0, torque_z = 0;
+  double vel_x = std::numeric_limits<double>::quiet_NaN(),
+         vel_y = std::numeric_limits<double>::quiet_NaN(),
+         vel_z = std::numeric_limits<double>::quiet_NaN();
+  int shape = 0;  // 0=box, 1=sphere, 2=capsule
+  bool allow_3d = false;
 };
 
-// Where a body's own point is, and how far the body is turned.
+// Where a body's own point is, and its Euler XYZ rotation (radians; `turn`=Z).
 struct RigidBodyPlace {
-  double x = 0, y = 0, turn = 0;
+  double x = 0, y = 0, z = 0, turn = 0, rot_x = 0, rot_y = 0;
 };
 
 // One Jolt PhysicsSystem and the bodies in it.

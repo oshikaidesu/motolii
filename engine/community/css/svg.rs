@@ -14,8 +14,9 @@ use crate::{Played, placed};
 
 /// Properties every SVG element takes as a presentation attribute that Stylo computes and ThorVG reads (SVG2 §6.6,
 /// svgwg.org/svg2-draft/styling.html#PresentationAttributes; ThorVG's loaders/svg/tvgSvgLoader.cpp, attribute tags).
-const PAINT: [&str; 12] = ["opacity", "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity",
-    "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit"];
+const PAINT: [&str; 14] = ["opacity", "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity",
+    "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
+    "visibility", "clip-path"];
 /// Elements whose paint is drawn or passed down (SVG2 §3.6, graphics and container elements, as ThorVG has them).
 const DRAWN: [&str; 11] = ["svg", "g", "use", "circle", "ellipse", "rect", "line", "polyline", "polygon", "path", "text"];
 
@@ -27,6 +28,7 @@ fn presentation(attr: &str, tag: &str) -> bool {
         "r" => tag == "circle",
         "rx" | "ry" => matches!(tag, "ellipse" | "rect"),
         "x" | "y" | "width" | "height" => matches!(tag, "foreignObject" | "image" | "rect" | "svg" | "symbol" | "use"),
+        "d" => tag == "path",
         "transform" => !matches!(tag, "pattern" | "linearGradient" | "radialGradient"),
         a => PAINT.contains(&a),
     }
@@ -46,6 +48,7 @@ fn as_css(attr: &str, v: &str) -> String {
             T::SkewX { angle } => format!("skewX({angle}deg) "),
             T::SkewY { angle } => format!("skewY({angle}deg) "),
         }).collect(),
+        "d" if !v.trim_start().starts_with("path(") => format!("path(\"{}\")", v.replace('"', "\\\"")),
         "cx" | "cy" | "r" | "rx" | "ry" | "x" | "y" | "width" | "height" | "stroke-width" | "stroke-dashoffset"
             if v.trim().parse::<f64>().is_ok() => format!("{}px", v.trim()),
         _ => v.to_string(),
@@ -118,11 +121,18 @@ impl Svg {
             let Some(styles) = e.node.and_then(|n| doc.get_node(n)).and_then(|n| n.primary_styles()) else { continue };
             if !DRAWN.contains(&e.tag.as_str()) { continue; }
             let mut written = Vec::new();
-            for p in ["cx", "cy", "r", "rx", "ry", "x", "y", "width", "height"].into_iter().chain(PAINT) {
+            for p in ["cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "d"].into_iter().chain(PAINT) {
                 if !presentation(p, &e.tag) || (k == 0 && matches!(p, "x" | "y" | "width" | "height")) { continue; }
-                let v = value(&styles, p);
+                let mut v = value(&styles, p);
+                if p == "d" {
+                    if let Some(inner) = v.strip_prefix("path('").and_then(|s| s.strip_suffix("')")) {
+                        v = inner.to_string();
+                    } else {
+                        continue;
+                    }
+                }
                 // auto: not set, the element's own rule decides (rx, ry, a rect's size); a paint server stays as written.
-                if v == "auto" || v.contains("url(") { continue; }
+                if v == "auto" || v == "none" && p == "clip-path" || (v.contains("url(") && p != "clip-path") { continue; }
                 written.push((p, v));
             }
             if k > 0 {

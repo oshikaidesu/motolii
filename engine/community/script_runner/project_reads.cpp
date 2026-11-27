@@ -427,6 +427,65 @@ JSValue layer_detect(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   return out;
 }
 
+JSValue layer_path_sample(JSContext* cx, JSValueConst, int argc,
+                          JSValueConst* a, int, JSValueConst* data) {
+  int64_t at = 0;
+  JS_ToInt64(cx, &at, data[0]);
+  const auto* host = (const Script::HostReads*)at;
+  double layer = 0, count = 32, offset = 0, t = 0;
+  if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
+  if (argc >= 2) JS_ToFloat64(cx, &count, a[1]);
+  if (argc >= 3) JS_ToFloat64(cx, &offset, a[2]);
+  if (argc >= 4) JS_ToFloat64(cx, &t, a[3]);
+  const auto pts = host->path_sample
+                       ? host->path_sample((int)layer, (int)count, offset, t)
+                       : std::vector<std::array<double, 4>>{};
+  JSValue out = JS_NewArray(cx);
+  for (size_t i = 0; i < pts.size(); ++i) {
+    JSValue o = JS_NewObject(cx);
+    JS_SetPropertyStr(cx, o, "x", JS_NewFloat64(cx, pts[i][0]));
+    JS_SetPropertyStr(cx, o, "y", JS_NewFloat64(cx, pts[i][1]));
+    JS_SetPropertyStr(cx, o, "z", JS_NewFloat64(cx, pts[i][2]));
+    JS_SetPropertyStr(cx, o, "angle", JS_NewFloat64(cx, pts[i][3]));
+    JS_SetPropertyUint32(cx, out, (uint32_t)i, o);
+  }
+  return out;
+}
+
+JSValue layer_path_distance(JSContext* cx, JSValueConst, int argc,
+                            JSValueConst* a, int, JSValueConst* data) {
+  int64_t at = 0;
+  JS_ToInt64(cx, &at, data[0]);
+  const auto* host = (const Script::HostReads*)at;
+  double layer = 0, pt[2] = {0, 0}, t = 0;
+  if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
+  if (argc >= 2) numbers_of(cx, a[1], pt, 2);
+  if (argc >= 3) JS_ToFloat64(cx, &t, a[2]);
+  const auto res = host->path_distance
+                       ? host->path_distance((int)layer, pt[0], pt[1], t)
+                       : std::array<double, 2>{std::nan(""), 0.0};
+  JSValue out = JS_NewObject(cx);
+  JS_SetPropertyStr(cx, out, "distance", JS_NewFloat64(cx, res[0]));
+  JS_SetPropertyStr(cx, out, "inside", JS_NewBool(cx, res[1] > 0.5));
+  return out;
+}
+
+JSValue layer_gltf_nodes(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
+                         int, JSValueConst* data) {
+  int64_t at = 0;
+  JS_ToInt64(cx, &at, data[0]);
+  const auto* host = (const Script::HostReads*)at;
+  double layer = 0;
+  if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
+  const auto names = host->gltf_nodes ? host->gltf_nodes((int)layer)
+                                      : std::vector<std::string>{};
+  JSValue out = JS_NewArray(cx);
+  for (size_t i = 0; i < names.size(); ++i)
+    JS_SetPropertyUint32(cx, out, (uint32_t)i,
+                         JS_NewStringLen(cx, names[i].data(), names[i].size()));
+  return out;
+}
+
 }  // namespace
 
 bool project_reads_give(JSContext* cx, const std::string& src,
@@ -461,6 +520,9 @@ bool project_reads_give(JSContext* cx, const std::string& src,
   give("midiInfo", midi_info, 4, &answers->host);
   give("layerEffect", layer_effect, 4, &answers->host);
   give("layerDetect", layer_detect, 3, &answers->host);
+  give("layerPathSample", layer_path_sample, 4, &answers->host);
+  give("layerPathDistance", layer_path_distance, 3, &answers->host);
+  give("layerGltfNodes", layer_gltf_nodes, 1, &answers->host);
   // High-level JS host helpers and AE expressions also call the project reads
   // above indirectly; keep them on the document-owning thread.
   for (const char* wrapper : {"layer(", "stage.", "audio", "midi", "AE.",

@@ -65,6 +65,32 @@
           return { width: 0, height: 0, points: [], boxes: [] };
         return g.layerDetect(id, task === undefined ? 'face' : String(task), tOf(t));
       },
+      pathPoints(count, offset, t) {
+        if (!exists || !g.layerPathSample) return [];
+        return g.layerPathSample(
+          id,
+          count === undefined ? 32 : count | 0,
+          offset === undefined ? 0 : Number(offset),
+          tOf(t)
+        );
+      },
+      pointOnPath(u, t) {
+        if (!exists || !g.layerPathSample) return [0, 0, 0];
+        const pts = g.layerPathSample(id, 1, Number(u || 0), tOf(t));
+        return pts.length ? [pts[0].x, pts[0].y, pts[0].z] : [0, 0, 0];
+      },
+      tangentOnPath(u, t) {
+        if (!exists || !g.layerPathSample) return [1, 0];
+        const pts = g.layerPathSample(id, 1, Number(u || 0), tOf(t));
+        return pts.length ? [Math.cos(pts[0].angle), Math.sin(pts[0].angle)] : [1, 0];
+      },
+      distanceToPath(point, t) {
+        if (!exists || !g.layerPathDistance) return { distance: NaN, inside: false };
+        return g.layerPathDistance(id, point || [0, 0], tOf(t));
+      },
+      gltfNodes() {
+        return exists && g.layerGltfNodes ? g.layerGltfNodes(id) : [];
+      },
       get name() { return word('name'); },
       get kind() { return word('kind'); },
       get text() { return word('text'); },

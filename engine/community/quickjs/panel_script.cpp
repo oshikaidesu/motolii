@@ -146,7 +146,10 @@ const ui = {
       copy() { return this; },
       get(prop, fb) { return typeof raw[prop] === "number" ? raw[prop] : (fb === undefined ? 0 : fb); },
       word(prop) { return raw[prop] === undefined || raw[prop] === null ? "" : String(raw[prop]); },
-      keys() { return []; },
+      keys(prop) {
+        if (prop && raw.keyMap && Array.isArray(raw.keyMap[prop])) return raw.keyMap[prop];
+        return Array.isArray(raw.keys) ? raw.keys : [];
+      },
       fx(e, p, fb) {
         const params = C().params || {};
         if (typeof params[p] === "number") return params[p];
@@ -200,6 +203,15 @@ const ui = {
   };
   g.layer = function (ref) { return wrapLayer(findRaw(ref)); };
   g.audio = audioFn;
+  g.midi = Object.assign(function () { return C().midi || { vel: 0, pitch: 0, gate: 0, bpm: Number(C().bpm) || 120, bend: 0, notes: [], cc: () => 0 }; }, {
+    get vel() { return (C().midi && C().midi.vel) || 0; },
+    get pitch() { return (C().midi && C().midi.pitch) || 0; },
+    get gate() { return (C().midi && C().midi.gate) || 0; },
+    get bpm() { return (C().midi && C().midi.bpm) || Number(C().bpm) || 120; },
+    get bend() { return (C().midi && C().midi.bend) || 0; },
+    get notes() { return (C().midi && Array.isArray(C().midi.notes)) ? C().midi.notes : []; },
+    cc(n) { return (C().midi && C().midi.ccMap && C().midi.ccMap[n | 0]) || 0; },
+  });
   g.stage = {
     get time() { return Number(C().time) || 0; },
     get fps() { return Number(C().fps) > 0 ? Number(C().fps) : 60; },
@@ -218,7 +230,7 @@ const ui = {
       return allRaw().filter((l) => l && ids.has(l.id)).map(wrapLayer);
     },
     get marks() { return Array.isArray(C().marks) ? C().marks : []; },
-    camera() { return { eye: [0, 0, 6], look: [0, 0, 0], up: [0, 1, 0], fov: 30, distance: 1, id: 0 }; },
+    camera() { return C().camera || { eye: [0, 0, 6], look: [0, 0, 0], up: [0, 1, 0], fov: 30, distance: 1, id: 0 }; },
     toScreen() { return [NaN, NaN]; },
     get(p, fb) { return typeof C()[p] === "number" ? C()[p] : (fb === undefined ? 0 : fb); },
     word(p) { return C()[p] === undefined || C()[p] === null ? "" : String(C()[p]); },

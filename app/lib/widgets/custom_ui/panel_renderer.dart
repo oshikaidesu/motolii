@@ -110,7 +110,7 @@ class PanelTreeView extends StatelessWidget {
         );
 
       case 'grid':
-        final cols = n.cols.clamp(1, 12);
+        final cols = n.cols.clamp(1, 32);
         final rows = (n.children.length / cols).ceil();
         final gap = st?.gap ?? Shape.s(4);
         return Column(

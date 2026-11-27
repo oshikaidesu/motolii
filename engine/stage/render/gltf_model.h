@@ -93,6 +93,14 @@ void solid_fill(Stage& s, Solid* d, filament::math::float3 colour,
 // afterwards.
 void solid_off(Stage& s, Solid* d);
 
+// Applies morph target weights (BlendShapes) to all morph-capable renderables
+// in instance `nth` of `d`.
+void solid_morph(Stage& s, Solid* d, const std::vector<float>& weights,
+                 size_t nth = 0);
+
+// Returns the named node list of `d`.
+std::vector<std::string> solid_nodes(const Solid* d);
+
 }  // namespace motolii
 
 #endif  // MOTOLII_STAGE_RENDER_GLTF_MODEL_H_

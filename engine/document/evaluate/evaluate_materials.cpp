@@ -26,6 +26,7 @@
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/layer_effects/layer_fx.h"
+#include "stage/render/gltf_model.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -160,6 +161,24 @@ void evaluate_lit_surface(Doc& d, int layer, DocShownLayer& t, double now) {
     };
     doc_material_instances(s, t, apply);
   }
+  // Drive glTF morph target (BlendShape) weights directly from macro_1..macro_8
+  // whenever any macro is active or keyed on a glTF solid layer.
+  if (t.solid && t.solid->asset) {
+    std::vector<float> weights(8, 0.f);
+    bool anyMorph = false;
+    for (int i = 0; i < 8; ++i) {
+      const std::string key = "macro_" + std::to_string(i + 1);
+      const float v = (float)doc_number(d, layer, key.c_str(), now, 0.0);
+      weights[(size_t)i] = v;
+      if (v != 0.f || !doc_keys_of(d, layer, key.c_str()).at.empty())
+        anyMorph = true;
+    }
+    if (anyMorph) {
+      const size_t instCount = t.solid->asset->getAssetInstanceCount();
+      for (size_t nth = 0; nth < instCount; ++nth)
+        solid_morph(s, t.solid, weights, nth);
+    }
+  }
 }
 
 // The material the layer's sheet is given, with its parameters as they are
@@ -247,8 +266,9 @@ void evaluate_splat(Doc& d, int layer, DocShownLayer& t, double now) {
   // own time. The parameters come from the document, then the effect's own
   // updateEffect runs.
   if (t.grains && t.look && t.splatFx) {
+    const double dt = s.frames > 0.0 ? 1.0 / s.frames : 1.0 / 60.0;
     const auto said = t.splatFx->uniforms(
-        std::max(0.0, now - doc_number(d, layer, "start", 0, 0)), 1.0 / 60.0,
+        std::max(0.0, now - doc_number(d, layer, "start", 0, 0)), dt,
         [&](const std::string& parameter, double usual) {
           return doc_number(
               d, layer, doc_screen_parameter(t.splatFxFile, parameter).c_str(),

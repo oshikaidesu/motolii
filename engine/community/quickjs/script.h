@@ -83,10 +83,17 @@ struct ScriptCopy {
   double matrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
   // A copy whose each() says a mass is a rigid body, moved by Jolt Physics
   // (community/jolt/rigid_bodies.h); these are what it tells Jolt, under
-  // Jolt's own names: mass, gravityFactor, restitution, friction, and force,
-  // a pair. mass below 0: not a body. NaN: not said, left as Jolt has it.
+  // Jolt's own names: mass, gravityFactor, restitution, friction, force,
+  // impulse, torque, velocity, linearDamping, angularDamping, shape
+  // ("box"|"sphere"|"capsule"), and physics3d. mass < 0: not a body.
   double mass = -1, gravity_factor = kNotSaid, restitution = kNotSaid,
-         friction = kNotSaid, force_x = 0, force_y = 0;
+         friction = kNotSaid, force_x = 0, force_y = 0, force_z = 0;
+  double impulse_x = 0, impulse_y = 0, impulse_z = 0;
+  double torque_x = 0, torque_y = 0, torque_z = 0;
+  double vel_x = kNotSaid, vel_y = kNotSaid, vel_z = kNotSaid;
+  double linear_damping = kNotSaid, angular_damping = kNotSaid;
+  int physics_shape = 0;  // 0=box, 1=sphere, 2=capsule
+  bool physics_3d = false;
   static constexpr double kNotSaid = std::numeric_limits<double>::quiet_NaN();
 };
 

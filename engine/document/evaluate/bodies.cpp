@@ -34,9 +34,8 @@ namespace {
 constexpr double kTau = 6.283185307179586;
 // How many pixels of the project a metre is (bodies.h).
 constexpr double kPixelsAMetre = 100.0;
-// What a frame keeps of each body: where its own point is and how far it is
-// turned, in metres and radians.
-constexpr size_t kKept = 3;
+// What a frame keeps of each body: x, y, z, rz, rx, ry (metres & radians).
+constexpr size_t kKept = 6;
 
 // The plane a layer's copies are laid in: where a copy's offset (ScriptCopy's
 // x and y) counts from, before the layer's own size. doc_place puts a copy at
@@ -180,28 +179,58 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
         const math::double4 point =
             plane.to_world * math::double4{c.x + plane.size_x * box.about_x,
                                            c.y + plane.size_y * box.about_y,
-                                           0.0, 1.0};
+                                           c.z, 1.0};
+        const bool is3d = c.physics_3d || c.z != 0.0 || c.rotate_x != 0.0 ||
+                          c.rotate_y != 0.0 || c.force_z != 0.0 ||
+                          c.impulse_z != 0.0 || c.torque_x != 0.0 ||
+                          c.torque_y != 0.0 || !std::isnan(c.vel_z);
+        const double sx = std::max(std::fabs(c.size * c.scale_x), 1e-4);
+        const double sy = std::max(std::fabs(c.size * c.scale_y), 1e-4);
+        const double sz = std::max(std::fabs(c.size * c.scale_z), 1e-4);
         RigidBodyTold body;
         body.present =
             on && c.mass >= 0 && box.half_wide > 0 && box.half_high > 0;
         body.half_wide =
-            box.half_wide * std::fabs(plane.size_x) * plane.wide / b.metre;
-        body.half_high = box.half_high * std::fabs(plane.size_y * plane.tall) *
-                         plane.high / b.metre;
+            box.half_wide * sx * std::fabs(plane.size_x) * plane.wide / b.metre;
+        body.half_high = box.half_high * sy *
+                         std::fabs(plane.size_y * plane.tall) * plane.high /
+                         b.metre;
+        body.half_deep =
+            std::min(body.half_wide, body.half_high) * (sz / std::min(sx, sy));
         body.middle_y =
-            box.above * plane.size_y * plane.tall * plane.high / b.metre;
-        body.x = point.x / b.metre, body.y = point.y / b.metre;
+            box.above * sy * plane.size_y * plane.tall * plane.high / b.metre;
+        body.x = point.x / b.metre, body.y = point.y / b.metre,
+        body.z = point.z / b.metre;
         body.turn = plane.turn + c.rotate * kTau / 360.0;
+        body.rot_x = c.rotate_x * kTau / 360.0;
+        body.rot_y = c.rotate_y * kTau / 360.0;
         body.mass = std::max(0.0, c.mass);
         body.gravity_factor = c.gravity_factor;
         body.restitution = c.restitution, body.friction = c.friction;
-        body.force_x = c.force_x, body.force_y = c.force_y;
+        body.linear_damping = c.linear_damping;
+        body.angular_damping = c.angular_damping;
+        body.force_x = c.force_x, body.force_y = c.force_y,
+        body.force_z = c.force_z;
+        body.impulse_x = c.impulse_x, body.impulse_y = c.impulse_y,
+        body.impulse_z = c.impulse_z;
+        body.torque_x = c.torque_x, body.torque_y = c.torque_y,
+        body.torque_z = c.torque_z;
+        body.vel_x = c.vel_x, body.vel_y = c.vel_y, body.vel_z = c.vel_z;
+        body.shape = c.physics_shape;
+        body.allow_3d = is3d;
         told.push_back(body);
         all << body.present << ' ' << body.half_wide << ' ' << body.half_high
-            << ' ' << body.middle_y << ' ' << body.x << ' ' << body.y << ' '
-            << body.turn << ' ' << body.mass << ' ' << body.gravity_factor
-            << ' ' << body.restitution << ' ' << body.friction << ' '
-            << body.force_x << ' ' << body.force_y << '\n';
+            << ' ' << body.half_deep << ' ' << body.middle_y << ' ' << body.x
+            << ' ' << body.y << ' ' << body.z << ' ' << body.turn << ' '
+            << body.rot_x << ' ' << body.rot_y << ' ' << body.mass << ' '
+            << body.gravity_factor << ' ' << body.restitution << ' '
+            << body.friction << ' ' << body.linear_damping << ' '
+            << body.angular_damping << ' ' << body.force_x << ' '
+            << body.force_y << ' ' << body.force_z << ' ' << body.impulse_x
+            << ' ' << body.impulse_y << ' ' << body.impulse_z << ' '
+            << body.torque_x << ' ' << body.torque_y << ' ' << body.torque_z
+            << ' ' << body.vel_x << ' ' << body.vel_y << ' ' << body.vel_z
+            << ' ' << body.shape << ' ' << body.allow_3d << '\n';
       }
     }
     d.solver.reading = outer;
@@ -221,7 +250,7 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
     b.states[f] = b.jolt->state();
     std::vector<double> next;
     for (const RigidBodyPlace& p : b.jolt->places())
-      next.insert(next.end(), {p.x, p.y, p.turn});
+      next.insert(next.end(), {p.x, p.y, p.z, p.turn, p.rot_x, p.rot_y});
     return next;
   };
   doc_kept_walk(d, k, t, tell, make);
@@ -242,10 +271,13 @@ void doc_body_over(Doc& d, int layer, int copy, double said, ScriptCopy& c) {
   const BodyBox box = doc_body_box(d, layer, copy);
   const math::double4 point =
       plane.to_plane *
-      math::double4{is[0] * b.metre, is[1] * b.metre, 0.0, 1.0};
+      math::double4{is[0] * b.metre, is[1] * b.metre, is[2] * b.metre, 1.0};
   c.x = point.x - plane.size_x * box.about_x;
   c.y = point.y - plane.size_y * box.about_y;
-  c.rotate = (is[2] - plane.turn) * 360.0 / kTau;
+  c.z = point.z;
+  c.rotate = (is[3] - plane.turn) * 360.0 / kTau;
+  c.rotate_x = is[4] * 360.0 / kTau;
+  c.rotate_y = is[5] * 360.0 / kTau;
 }
 
 }  // namespace motolii

@@ -439,12 +439,10 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
         std::string line(words);
         while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
           line.pop_back();
-        // Split into lines: each line is cut halfway between where its letters
-        // reach down and where the next line's reach up.
-        if (fx.split && fx.splitLines && fx.wrapWidth <= 0.f) {
-          const size_t many = std::min(
-              lined.size(),
-              (size_t)(1 + std::count(line.begin(), line.end(), '\n')));
+        // Split into lines (including wrapped paragraphs): each line is cut
+        // halfway between where its letters reach down and the next reaches up.
+        if (fx.split && fx.splitLines && !lined.empty()) {
+          const size_t many = lined.size();
           float was = 0.f;
           for (size_t k = 0; k < many; ++k) {
             const float cut =
