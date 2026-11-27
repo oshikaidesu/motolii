@@ -504,66 +504,104 @@ TEST(Cards, CameraRigScaleKeeps2DScreenLockedAcrossFovAndOrtho) {
   EXPECT_NEAR(doc_camera_rig_scale(*doc.d, 1, orthoCam, false), 2.0, 1e-6);
 }
 
-TEST(Cards, HidesInapplicableCardsAndSubtypeProperties) {
-  // Null / group layers must not show Fill or Paths (neither active nor under More).
+TEST(Cards, FiltersCardsAndPropertiesFromEngineUsedReads) {
+  // When the engine has built & evaluated a layer, doc_cards_of derives card
+  // and property visibility directly from DocShownLayer::used — no manual
+  // subtype hide tables needed.
+
+  // 1. Null / group layer: engine reads only Transform & Blending; Fill, Paths,
+  //    Line, Bevel, Side all disappear from active cards AND More.
   Layer grp("shape");
   grp.Say("shape", "null");
+  {
+    auto& shown = grp.d->on_stage.shown[1];
+    shown.eval_used = true;
+    shown.used = {"space", "parent", "x", "y", "z", "rotate", "opacity",
+                  "blend", "clip"};
+  }
   const std::string grpCards = grp.Cards();
+  EXPECT_TRUE(Has(grpCards, "Transform")) << grpCards;
+  EXPECT_TRUE(Has(grpCards, "Element")) << grpCards;
   EXPECT_FALSE(Has(grpCards, "Fill")) << grpCards;
   EXPECT_FALSE(Has(grpCards, "Paths")) << grpCards;
   EXPECT_FALSE(Has(grp.more, "Fill")) << grp.more;
   EXPECT_FALSE(Has(grp.more, "Paths")) << grp.more;
+  EXPECT_FALSE(Has(grp.more, "Line")) << grp.more;
+  EXPECT_FALSE(Has(grp.more, "Bevel")) << grp.more;
 
-  // 2D JS sketch layers (p5.js) have no vector paths at all.
+  // 2. 2D JS sketch (image): engine never reads round / stroke / marker, so
+  //    Paths, Fill, and Playback disappear automatically.
   Layer sketch("image");
   sketch.Say("file", "/tmp/hud.js");
+  {
+    auto& shown = sketch.d->on_stage.shown[1];
+    shown.eval_used = true;
+    shown.used = {"space", "x", "y", "opacity", "blend"};
+  }
   const std::string skCards = sketch.Cards();
   EXPECT_FALSE(Has(skCards, "Paths")) << skCards;
   EXPECT_FALSE(Has(sketch.more, "Paths")) << sketch.more;
-  EXPECT_FALSE(Has(skCards, "Fill")) << skCards;
+  EXPECT_FALSE(Has(sketch.more, "Fill")) << sketch.more;
+  EXPECT_FALSE(Has(sketch.more, "Playback")) << sketch.more;
 
-  // Raster image and text layers tuck Paths under More until used.
+  // 3. Raster photo (image): engine reads only `round` on Paths and `stroke`
+  //    on Fill; both stay tucked under More until set, and Paths exposes only
+  //    `round` (not bloat/zigzag/trim).
   Layer pic("image");
   pic.Say("file", "/tmp/photo.png");
+  {
+    auto& shown = pic.d->on_stage.shown[1];
+    shown.eval_used = true;
+    shown.used = {"space", "x", "y", "opacity", "blend", "round", "stroke",
+                  "stroke_width"};
+  }
   EXPECT_FALSE(Has(pic.Cards(), "Paths"));
   EXPECT_TRUE(Has(pic.more, "Paths")) << pic.more;
+  EXPECT_NE(pic.more.find("Paths: round"), std::string::npos) << pic.more;
+  EXPECT_EQ(pic.more.find("zigzag"), std::string::npos) << pic.more;
 
-  Layer txt("text");
-  EXPECT_FALSE(Has(txt.Cards(), "Paths"));
-  EXPECT_TRUE(Has(txt.more, "Paths")) << txt.more;
-  txt.Put("trim", 0.4);
-  EXPECT_TRUE(Has(txt.Cards(), "Paths"));
-
-  // Circle shapes do not expose polygon/star points/inner or path_falloff.
+  // 4. Circle shape: engine reads round/trim/etc. but NOT points, inner,
+  //    path_falloff, or heads — those hide automatically, while an explicitly
+  //    saved value still surfaces.
   Layer circle("shape");
   circle.Say("shape", "circle");
+  {
+    auto& shown = circle.d->on_stage.shown[1];
+    shown.eval_used = true;
+    shown.used = {"space", "x", "y", "opacity", "fill", "round", "trim"};
+  }
   const std::string cCards = circle.Cards();
   EXPECT_TRUE(Has(cCards, "Paths")) << cCards;
   EXPECT_EQ(cCards.find(" points"), std::string::npos) << cCards;
   EXPECT_EQ(cCards.find(" inner"), std::string::npos) << cCards;
   EXPECT_EQ(cCards.find(" path_falloff"), std::string::npos) << cCards;
+  EXPECT_FALSE(Has(circle.more, "Line")) << circle.more;
 
-  // Light cards expose only subtype-appropriate properties.
+  // 5. Light subtype (sun): engine reads sun_size / sun_halo, not falloff/cone.
   Layer sun("light");
   sun.Say("file", "sun");
+  {
+    auto& shown = sun.d->on_stage.shown[1];
+    shown.eval_used = true;
+    shown.used = {"x",         "y",        "z",           "fill",
+                  "intensity", "shadows",  "sun_size",    "sun_halo",
+                  "light_group"};
+  }
   const std::string sunCards = sun.Cards();
   EXPECT_NE(sunCards.find("sun_size"), std::string::npos) << sunCards;
   EXPECT_EQ(sunCards.find("falloff"), std::string::npos) << sunCards;
   EXPECT_EQ(sunCards.find("cone"), std::string::npos) << sunCards;
 
-  Layer point("light");
-  point.Say("file", "point");
-  const std::string ptCards = point.Cards();
-  EXPECT_NE(ptCards.find("falloff"), std::string::npos) << ptCards;
-  EXPECT_EQ(ptCards.find("cone"), std::string::npos) << ptCards;
-  EXPECT_EQ(ptCards.find("sun_size"), std::string::npos) << ptCards;
-
-  Layer spot("light");
-  spot.Say("file", "spot");
-  const std::string spCards = spot.Cards();
-  EXPECT_NE(spCards.find("falloff"), std::string::npos) << spCards;
-  EXPECT_NE(spCards.find("cone"), std::string::npos) << spCards;
-  EXPECT_EQ(spCards.find("sun_size"), std::string::npos) << spCards;
+  // 6. doc_note_used records reads inside DocBuildTrackScope even while paused.
+  DocUsedSet recorded;
+  {
+    DocBuildTrackScope scope(circle.d->build_track, 1, nullptr, &recorded);
+    DocBuildTrackPause pause(circle.d->build_track);
+    (void)doc_number(*circle.d, 1, "round", 0.0, 0.0);
+    (void)doc_word(*circle.d, 1, "fill");
+  }
+  EXPECT_TRUE(recorded.count("round") == 1);
+  EXPECT_TRUE(recorded.count("fill") == 1);
 }
 
 }  // namespace

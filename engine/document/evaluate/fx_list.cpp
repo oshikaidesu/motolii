@@ -254,7 +254,9 @@ bool doc_fx(Doc& d, int layer, double at, bool most, Canvas2DFx& fx,
   // the real path by these and fits the image to where the bent outline
   // reaches, so the box follows the geometry itself. Path operator values
   // update live via bend_at / cut_at (overflow triggers one rebuild).
-  {
+  const std::string kind = doc_word(d, layer, "kind");
+  if (kind == "text" ||
+      (kind == "shape" && doc_word(d, layer, "shape") != "null")) {
     DocBuildTrackPause pause(d.build_track);
     fx.round = (float)num("round", 0);
     fx.bloat = (float)num("bloat", 0);

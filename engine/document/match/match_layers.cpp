@@ -1,5 +1,6 @@
 #include "document/match/match_layers.h"
 
+#include <filament/Camera.h>
 #include <filament/Engine.h>
 #include <filament/LightManager.h>
 #include <filament/Material.h>
@@ -97,8 +98,9 @@ void layer_words(LayerBuild& build) {
   const int layer = build.layer;
   build.kind = build.word("kind");
   build.file = build.word("file");
-  build.laid = build.word("blend");
   build.shape = build.word("shape");
+  if (!doc_among("video image text solid shape", build.kind)) return;
+  build.laid = build.word("blend");
   const std::string& laid = build.laid;
   // A layer with effect files of its own is drawn alone as normal. Its blend
   // mode is applied once the effects are on (screen_fx.h).
@@ -241,18 +243,45 @@ void layer_shadows(LayerBuild& build) {
 void build_layer(Rebuild& rebuild, int layer, const std::string& of) {
   LayerBuild build{rebuild.d, rebuild.s, layer, DocShownLayer{of}};
   {
-    DocBuildTrackScope track(rebuild.d.build_track, layer, &build.made.deps);
+    DocBuildTrackScope track(rebuild.d.build_track, layer, &build.made.deps,
+                             &build.made.used);
     layer_words(build);
-    match_fill(build);
-    match_stroke(build);
-    match_flat_look(build);
+    // Compute stage units once for every layer (previously done in match_stroke).
+    build.up = build.s.camera->getProjectionMatrix() *
+               build.s.camera->getViewMatrix() *
+               filament::math::double4{0, 1, 0, 1};
+    build.units = 0.5 * build.s.h * build.up.y / build.up.w;
+    const bool is_null = build.kind == "shape" && build.shape == "null";
+    const std::string ext =
+        std::filesystem::path(build.file).extension().generic_string();
+    const bool is_photo =
+        build.kind == "image" &&
+        doc_among(".jpg .jpeg .png .webp .bmp .JPG .JPEG .PNG", ext);
+    if (build.kind == "text" || (build.kind == "shape" && !is_null) ||
+        build.kind == "solid" || build.kind == "light")
+      match_fill(build);
+    if (build.kind == "text" || (build.kind == "shape" && !is_null) || is_photo)
+      match_stroke(build);
+    if (build.kind == "video" || build.kind == "image" ||
+        build.kind == "text" || (build.kind == "shape" && !is_null))
+      match_flat_look(build);
+    else if (build.kind == "solid")
+      build.fxOk =
+          doc_fx(build.d, build.layer, build.s.now, true, build.fx, build.why);
+    else
+      build.fxOk = true;
     if (effect_file_refuses(rebuild, build)) return;
     layer_units_and_space(build);
     build_by_kind(build);
   }
   if (!layer_made(rebuild, build)) return;
-  rebuild.d.on_stage.shown[layer] = build.made;
-  layer_shadows(build);
+  rebuild.d.on_stage.shown[layer] = std::move(build.made);
+  {
+    DocShownLayer& placed = rebuild.d.on_stage.shown[layer];
+    DocBuildTrackScope track(rebuild.d.build_track, layer, &placed.deps,
+                             &placed.used);
+    layer_shadows(build);
+  }
 }
 
 // True when any property recorded during build_layer has changed from the

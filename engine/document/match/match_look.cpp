@@ -306,18 +306,24 @@ void look_edge_ends(LayerBuild& build) {
   fx.edgeAlign = sa == "inside" ? -1 : sa == "outside" ? 1 : 0;
   fx.rampBlend =
       std::max(0, which(d, layer, "gradient_blend", "rgb oklab hue steps"));
-  fx.heads = std::max(0, which(d, layer, "heads", "none end start both")),
-  fx.headSize = (float)build.number("head_size", 4),
-  fx.headShape = std::max(
-      0, which(d, layer, "head_shape",
-               "arrow circle box chevron bar t_line square square_filled "
-               "diamond diamond_filled arrow_hollow arrow_filled circle_hollow "
-               "circle_filled teardrop_hollow teardrop_filled")),
-  fx.headStart =
-      which(d, layer, "head_start",
-            "arrow circle box chevron bar t_line square square_filled "
-            "diamond diamond_filled arrow_hollow arrow_filled circle_hollow "
-            "circle_filled teardrop_hollow teardrop_filled");
+  const bool open_shape =
+      build.kind == "shape" &&
+      (build.shape.empty() || doc_among("line path wave spiral", build.shape));
+  if (open_shape) {
+    fx.heads = std::max(0, which(d, layer, "heads", "none end start both"));
+    fx.headSize = (float)build.number("head_size", 4);
+    fx.headShape = std::max(
+        0, which(d, layer, "head_shape",
+                 "arrow circle box chevron bar t_line square square_filled "
+                 "diamond diamond_filled arrow_hollow arrow_filled "
+                 "circle_hollow circle_filled teardrop_hollow "
+                 "teardrop_filled"));
+    fx.headStart =
+        which(d, layer, "head_start",
+              "arrow circle box chevron bar t_line square square_filled "
+              "diamond diamond_filled arrow_hollow arrow_filled circle_hollow "
+              "circle_filled teardrop_hollow teardrop_filled");
+  }
   fx.dash = (float)(build.number("dash", 0) / units),
   fx.gap = (float)(build.number("dash_gap", 0) / units),
   fx.dashFrom = (float)(build.number("dash_offset", 0) / units);
@@ -338,10 +344,11 @@ bool doc_lit(Doc& d, int layer) {
 }
 
 int doc_bevel(Doc& d, int layer) {
+  if (!doc_on(d, layer, "scale_z")) return 0;
   const std::string way = doc_word(d, layer, "bevel");
   const char* const ways[] = {"angular", "convex", "concave", "ogee", "step"};
   for (int k = 0; k < 5; k++)
-    if (way == ways[k] && doc_on(d, layer, "scale_z")) return k + 1;
+    if (way == ways[k]) return k + 1;
   return 0;
 }
 
@@ -395,10 +402,12 @@ void match_stroke(LayerBuild& build) {
 
 void match_flat_look(LayerBuild& build) {
   look_material(build);
-  look_ramp(build);
+  if (build.kind == "text" || build.kind == "shape") look_ramp(build);
   look_copies(build);
-  look_text(build);
-  look_edge_ends(build);
+  if (build.kind == "text") look_text(build);
+  if (build.kind == "text" || build.kind == "shape" ||
+      (build.kind == "image" && build.edgeRgb >= 0))
+    look_edge_ends(build);
   // Build at the largest size the effects reach. Each time then evaluates
   // them as they are at that time.
   build.fxOk =

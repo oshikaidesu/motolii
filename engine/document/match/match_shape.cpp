@@ -8,6 +8,7 @@
 #include <cstring>
 #include <string>
 
+#include "document/card_table.h"
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/value_at.h"
@@ -59,27 +60,36 @@ ShapeNumbers shape_numbers(Doc& d, int layer, const std::string& shape,
     DocBuildTrackPause pause(d.build_track);
     round = (float)doc_number(d, layer, "round", 0, 0);
   }
-  return {(float)doc_number(d, layer, "wide", 0,
-                            line   ? 25
-                            : wave ? 10
-                                   : 1),
-          (int)doc_number(d, layer, "points", 0,
-                          shape == "star"       ? 5
-                          : shape == "rect"     ? 4
-                          : shape == "arc"      ? 270
-                          : shape == "squircle" ? 4
-                          : shape == "cog"      ? 12
-                          : shape == "spiral"   ? 3
-                          : wave                ? 4
-                                                : 6),
-          (float)doc_number(d, layer, "inner", 0,
-                            shape == "cog"       ? 0.2
-                            : shape == "arc"     ? 0.3
-                            : shape == "spiral"  ? 0.1
-                            : shape == "chamfer" ? 0.3
-                            : shape == "rect"    ? 0.0
-                                                 : 0.5),
-          round};
+  const double wide = doc_number(d, layer, "wide", 0,
+                                 line   ? 25
+                                 : wave ? 10
+                                        : 1);
+  // Read points / inner only for shapes whose flat_path() consumes them.
+  const bool uses_points =
+      doc_among("wave spiral arc squircle cog polygon star rect", shape);
+  const bool uses_inner =
+      doc_among("wave spiral ring arc arrow chamfer cog star rect", shape);
+  const int points =
+      uses_points ? (int)doc_number(d, layer, "points", 0,
+                                    shape == "star"       ? 5
+                                    : shape == "rect"     ? 4
+                                    : shape == "arc"      ? 270
+                                    : shape == "squircle" ? 4
+                                    : shape == "cog"      ? 12
+                                    : shape == "spiral"   ? 3
+                                    : wave                ? 4
+                                                          : 6)
+                  : 6;
+  const float inner =
+      uses_inner ? (float)doc_number(d, layer, "inner", 0,
+                                     shape == "cog"       ? 0.2
+                                     : shape == "arc"     ? 0.3
+                                     : shape == "spiral"  ? 0.1
+                                     : shape == "chamfer" ? 0.3
+                                     : shape == "rect"    ? 0.0
+                                                          : 0.5)
+                 : 0.5f;
+  return {(float)wide, points, inner, round};
 }
 
 // A plain shape, cut into triangles and drawn by Filament like the other
@@ -142,9 +152,12 @@ void drawn_shape(LayerBuild& build) {
   // (flat_mesh). A shape with an edge, a ramp, a dash, effects, a trim or
   // a bend is rendered on the CPU as a ThorVG image. A path shape uses
   // its own path as its form. With no path yet it is an empty path.
-  const std::string drawn = build.word("path"), form = shape != "path" ? shape
-                                                       : drawn.empty() ? "M0 0"
-                                                                       : drawn;
+  std::string form = shape;
+  if (shape == "path") {
+    const std::string drawn = build.word("path");
+    form = drawn.empty() ? "M0 0" : drawn;
+    doc_note_used(build.d.build_track, build.layer, "path_falloff");
+  }
   const bool plain = !fx.thick && !wave && shape != "spiral" &&
                      shape != "null" && fx.media.empty() &&
                      fx.ramp.size() < 2 && fx.edgeRamp.size() < 2 &&
@@ -163,6 +176,13 @@ void match_shape(LayerBuild& build) {
   const long rgb = build.rgb, edgeRgb = build.edgeRgb;
   const bool fxOk = build.fxOk;
   std::string& why = build.why;
+  // Null / group container: transparent placeholder with no fill, stroke, or
+  // path parameters.
+  if (shape == "null") {
+    build.made.drawn = flat(build.s, "null", 1.f, mat4f{}, 1.f, float3{0.f},
+                            build.lay, float4{0.f}, build.fx.over(1.f));
+    return;
+  }
   // A flat shape in one colour, drawn as a ThorVG rectangle or circle.
   if (!fill.empty() && fill != "none" && fill != "behind" && rgb < 0)
     why =

@@ -730,6 +730,15 @@ void evaluate_camera(Evaluation& evaluation) {
   // progress.
   d.working_camera.on =
       d.working_camera.asked && camera && !d.video_export.writing;
+  DocUsedSet* cam_used = nullptr;
+  if (camera > 0) {
+    if (const auto it = d.on_stage.shown.find(camera);
+        it != d.on_stage.shown.end()) {
+      cam_used = &it->second.used;
+      it->second.eval_used = true;
+    }
+  }
+  DocBuildTrackScope cam_track(d.build_track, camera, nullptr, cam_used);
   const DocViewCamera seen = doc_view_camera_of(d, camera, now);
   const math::double3 eye = seen.eye, look = seen.look, up = seen.up;
   const double far = seen.far, fov = seen.fov;

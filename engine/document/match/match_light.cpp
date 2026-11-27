@@ -44,13 +44,15 @@ void match_light(LayerBuild& build) {
     if (soft > 0.f)
       shade.shadowBulbRadius =
           type == LightManager::Type::SUN ? 0.05f * soft : 0.5f * soft;
-    LightManager::Builder(type)
-        .color(filament::Color::toLinear<filament::ACCURATE>(
-            filament::sRGBColor{fill.empty() ? float3{1.f} : colour}))
-        .falloff((float)build.number("falloff", 10))
-        .castShadows(build.number("shadows", 0) > 0.5)
-        .shadowOptions(shade)
-        .build(*s.engine, made.light);
+    auto builder =
+        LightManager::Builder(type)
+            .color(filament::Color::toLinear<filament::ACCURATE>(
+                filament::sRGBColor{fill.empty() ? float3{1.f} : colour}))
+            .castShadows(build.number("shadows", 0) > 0.5)
+            .shadowOptions(shade);
+    if (type != LightManager::Type::SUN)
+      builder.falloff((float)build.number("falloff", 10));
+    builder.build(*s.engine, made.light);
     if (const int group = (int)build.number("light_group", 0); group > 0) {
       auto& lights = s.engine->getLightManager();
       lights.setLightChannel(lights.getInstance(made.light), 0, false),

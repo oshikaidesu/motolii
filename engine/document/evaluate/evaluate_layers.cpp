@@ -261,6 +261,8 @@ void layer_evaluated(const Evaluation& evaluation, size_t i) {
     t.in = in;
   }
   if (!in) return;
+  DocBuildTrackScope used_track(d.build_track, layer, nullptr, &t.used);
+  t.eval_used = true;
   video_shown(d, layer, t, now, lies[i].since);
   solid_animated(d, layer, t, lies[i].since);
   lottie_slots_set(d, layer, t, now);
@@ -282,15 +284,16 @@ void layer_evaluated(const Evaluation& evaluation, size_t i) {
     const float rdg = (float)doc_number(d, layer, "zigzag_ridges", now, 5);
     const float smz = (float)doc_number(d, layer, "zigzag_smooth", now, 0);
     const float off = (float)doc_number(d, layer, "offset", now, 0);
+    const float rgh = (float)doc_number(d, layer, "rough", now, 0);
+    const float rgd = (float)doc_number(d, layer, "rough_detail", now, 0.03);
+    const float rsp =
+        std::round((float)doc_number(d, layer, "resample", now, 0));
+    const float vox = (float)doc_number(d, layer, "voxel", now, 0);
+    const float psm = (float)doc_number(d, layer, "path_smooth", now, 0);
     // When `path_ops` is unset, synthesize steps for Skia path operators too
     // so canvas-rendered shapes (inside/outside strokes, rims, gradients) match
     // flat_mesh's full operator set.
     if (opSteps.empty()) {
-      const float rgh = (float)doc_number(d, layer, "rough", now, 0);
-      const float rgd = (float)doc_number(d, layer, "rough_detail", now, 0.03);
-      const float rsp = std::round((float)doc_number(d, layer, "resample", now, 0));
-      const float vox = (float)doc_number(d, layer, "voxel", now, 0);
-      const float psm = (float)doc_number(d, layer, "path_smooth", now, 0);
       if (rgh > 0.f || rsp >= 2.f || vox > 0.f || psm > 0.f) {
         if (psm > 0.f) opSteps.push_back({7, psm, 0.f, 0.f});
         if (rsp >= 2.f) opSteps.push_back({5, rsp, 0.f, 0.f});

@@ -383,6 +383,7 @@ double doc_related(Doc& d, int by, int layer, const char* name, double t,
 
 double doc_literal(Doc& d, int layer, const char* literal, double at,
                    double otherwise) {
+  doc_note_used(d.build_track, layer, literal);
   // The layer is being dragged. Use its own value. If it is in a relation, the
   // relation still applies, because the drag moves the layer's own value.
   if (d.held.layer == layer) {
@@ -415,6 +416,7 @@ double doc_literal(Doc& d, int layer, const char* literal, double at,
 }
 
 const std::string& doc_literal_word(Doc& d, int layer, const char* literal) {
+  doc_note_used(d.build_track, layer, literal);
   const auto key = std::make_pair(layer, literal);
   if (const auto kept = d.value_cache.heardWords.find(key);
       kept != d.value_cache.heardWords.end())

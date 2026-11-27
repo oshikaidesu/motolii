@@ -287,6 +287,8 @@ void layer_clipped(Doc& d, int layer, DocShownLayer& t,
   const bool clipped = t.in && by &&
                        (grouped || doc_number(d, layer, "clip", 0, 0) > 0.5) &&
                        doc_covers(d, by, now, box);
+  // Keep clip_feather available on the Blending card alongside clip/matte.
+  if (t.in) doc_note_used(d.build_track, layer, "clip_feather");
   const bool shaped =
       layer_matted(d, layer, t, by, clipped, invert, matteMode, now);
   // Crop: cut the layer in from each side, as a share of its own upright box.
@@ -341,6 +343,8 @@ void evaluate_clipping(const Evaluation& evaluation) {
     const auto found = d.on_stage.shown.find(layer);
     if (found == d.on_stage.shown.end()) continue;
     DocShownLayer& t = found->second;
+    if (t.camera || t.behaviour || t.environment || !t.light.isNull()) continue;
+    DocBuildTrackScope used_track(d.build_track, layer, nullptr, &t.used);
     layer_clipped(d, layer, t, tops, before, now);
     if (t.in) before = layer;
   }

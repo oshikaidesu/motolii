@@ -241,9 +241,11 @@ void match_image(LayerBuild& build) {
                cr = build.number("crop_right", 0),
                cb = build.number("crop_bottom", 0);
   const bool cropped = cl + ct + cr + cb > 0.0;
+  const bool is_photo =
+      doc_among(".jpg .jpeg .png .webp .bmp .JPG .JPEG .PNG", ext);
+  const double photo_round = is_photo ? build.number("round", 0) : 0.0;
   const float aspect =
-      doc_among(".jpg .jpeg .png .webp .bmp .JPG .JPEG .PNG", ext) &&
-              (edge.w > 0.f || build.number("round", 0) > 0.0 || cropped)
+      is_photo && (edge.w > 0.f || photo_round > 0.0 || cropped)
           ? canvas_aspect(s, file.c_str())
           : 0.f;
   // A photo bakes its crop into the filled rectangle below; any other image

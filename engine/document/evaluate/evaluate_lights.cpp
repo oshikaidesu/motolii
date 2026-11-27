@@ -64,6 +64,9 @@ void evaluate_lights(const Evaluation& evaluation) {
     for (Scene* sc : all)
       one.on ? (sc->hasEntity(e) ? void() : sc->addEntity(e)) : sc->remove(e);
     if (!one.on) continue;
+    DocBuildTrackScope used_track(d.build_track, one.layer, nullptr,
+                                  &one.shown->used);
+    one.shown->eval_used = true;
     auto& lights = s.engine->getLightManager();
     const auto it = lights.getInstance(e);
     const math::mat4 place = doc_place(d, one.layer, now);

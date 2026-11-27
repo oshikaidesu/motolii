@@ -222,7 +222,8 @@ Canvas2D* flat(Stage& s, const char* form, float wide, const mat4f& place,
         d->liveRimStrokes.clear();
         for (const Canvas2DFx::Rim& r : fx.rims)
           d->liveRimStrokes.push_back(r.color.w);
-        tvg::Shape* shape = d->shape = tvg::Shape::gen();
+        tvg::Shape* shape = tvg::Shape::gen();
+        if (strcmp(form, "null")) d->shape = shape;
         flat_path(d, shape, form, *w, *h, in, points, inner, round, 0.f);
         // Custom SVG paths map gradients to their own bounding box (matching
         // SVG objectBoundingBox) rather than the default 1x1 canvas square.

@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -50,26 +51,52 @@ struct DocBuildDeps {
   }
 };
 
-// Active dependency recorder while build_layer is executing.
+// Transparent string_view hash for zero-allocation steady-state lookups.
+struct DocNameHash {
+  using is_transparent = void;
+  size_t operator()(std::string_view n) const {
+    return std::hash<std::string_view>{}(n);
+  }
+};
+using DocUsedSet =
+    std::unordered_set<std::string, DocNameHash, std::equal_to<>>;
+
+// Active dependency and usage recorder while build_layer / doc_evaluate run.
 struct DocBuildTrack {
   DocBuildDeps* deps = nullptr;
+  DocUsedSet* used = nullptr;
   int layer = -1;
   int pause = 0;
 };
 
+inline void doc_note_used(DocBuildTrack& track, int layer, const char* name) {
+  if (track.used && layer == track.layer && name && *name) {
+    if (track.used->find(std::string_view(name)) == track.used->end())
+      track.used->emplace(name);
+  }
+}
+
 struct DocBuildTrackScope {
   DocBuildTrack& t;
   DocBuildDeps* prevDeps;
+  DocUsedSet* prevUsed;
   int prevLayer;
   int prevPause;
-  DocBuildTrackScope(DocBuildTrack& track, int layer, DocBuildDeps* deps)
-      : t(track), prevDeps(track.deps), prevLayer(track.layer), prevPause(track.pause) {
+  DocBuildTrackScope(DocBuildTrack& track, int layer, DocBuildDeps* deps,
+                     DocUsedSet* used = nullptr)
+      : t(track),
+        prevDeps(track.deps),
+        prevUsed(track.used),
+        prevLayer(track.layer),
+        prevPause(track.pause) {
     t.deps = deps;
+    t.used = used;
     t.layer = layer;
     t.pause = 0;
   }
   ~DocBuildTrackScope() {
     t.deps = prevDeps;
+    t.used = prevUsed;
     t.layer = prevLayer;
     t.pause = prevPause;
   }
@@ -85,6 +112,10 @@ struct DocBuildTrackPause {
 struct DocShownLayer {
   std::string of;
   DocBuildDeps deps;
+  // Properties actually read by match_* / evaluate_* for this layer; drives
+  // Inspector card/property filtering without hand-maintained hide lists.
+  DocUsedSet used;
+  bool eval_used = false;
   Video* video = nullptr;
   Canvas2D* drawn = nullptr;
   Solid* solid = nullptr;

@@ -530,6 +530,7 @@ double doc_eval_held_keys(Doc& d, int layer, const char* name, const DocKeys& k,
 
 double doc_number(Doc& d, int layer, const char* name, double at,
                   double otherwise) {
+  doc_note_used(d.build_track, layer, name);
   const auto record = [&](double v) {
     if (d.build_track.deps && d.build_track.pause == 0 && name && *name) {
       if (layer == d.build_track.layer)
@@ -577,6 +578,7 @@ double doc_cel(Doc& d, int layer, double at) {
 }
 
 const DocKeys& doc_keys_of(Doc& d, int layer, const char* name) {
+  doc_note_used(d.build_track, layer, name);
   if (d.solver.reading) d.solver.reading->insert(layer);
   auto& of = d.value_cache.moving[layer];
   auto found = of.find(std::string_view(name));
@@ -645,6 +647,7 @@ double doc_keys_at(Doc& d, const DocKeys& k, double at, double otherwise) {
 }
 
 std::string doc_word(Doc& d, int layer, const char* name) {
+  doc_note_used(d.build_track, layer, name);
   const auto record = [&](const std::string& w) -> std::string {
     if (d.build_track.deps && d.build_track.pause == 0 && name && *name) {
       if (layer == d.build_track.layer)

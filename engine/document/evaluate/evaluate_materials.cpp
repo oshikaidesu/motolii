@@ -259,6 +259,11 @@ LayerOpacity evaluate_opacity(Doc& d, int layer, DocShownLayer& t, double now) {
 // solid's own faces.
 void evaluate_glow(Doc& d, int layer, DocShownLayer& t, double now) {
   Stage& s = *d.stage;
+  bool has_glow = false;
+  doc_material_instances(s, t, [&](MaterialInstance* look) {
+    if (look->getMaterial()->hasParameter("glowing")) has_glow = true;
+  });
+  if (!has_glow) return;
   const float shine = (float)doc_number(d, layer, "emissive", now, 0);
   doc_material_instances(s, t, [&](MaterialInstance* look) {
     if (look->getMaterial()->hasParameter("glowing"))

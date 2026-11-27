@@ -293,38 +293,22 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
   // sit below ten mostly unused cards.
   std::string all, besides;
   const std::string kind = doc_word(d, layer, "kind");
-  const std::string shape = doc_word(d, layer, "shape");
-  const std::string file = doc_word(d, layer, "file");
   const bool behaviour = kind == "behaviour";
-  const bool is_null = kind == "shape" && shape == "null";
-  const bool is_js_image =
-      kind == "image" && file.size() >= 3 &&
-      file.compare(file.size() - 3, 3, ".js") == 0;
-  const bool shape_has_points =
-      kind != "shape" ||
-      doc_among("rect polygon star arc squircle cog spiral wave", shape);
-  const bool shape_has_inner =
-      kind != "shape" ||
-      doc_among("rect polygon star arc cog spiral chamfer wave", shape);
-  const bool open_line_shape =
-      kind == "shape" &&
-      (shape.empty() || doc_among("line path arc arrow spiral wave", shape));
+  // Once the engine has built and evaluated this layer, only expose properties
+  // the renderer actually read (plus any already set/keyed on the layer), so
+  // inapplicable cards/properties hide automatically with no manual table.
+  const DocShownLayer* shown = nullptr;
+  if (layer != 0) {
+    if (const auto it = d.on_stage.shown.find(layer);
+        it != d.on_stage.shown.end() && it->second.eval_used)
+      shown = &it->second;
+  }
   bool past = false;
   for (const DocCard& card : doc_cards) {
     past = past || card.later;
     // A behavior shows only its own card, not the cards of other layer kinds
     // whose properties happen to share a name with its parameters.
     if (behaviour && !(card.when && !strcmp(card.when, "file"))) continue;
-    // Null / group layers have no geometry, fill, paths, or surface shading.
-    if (is_null &&
-        doc_among("Fill Paths Connect Line Bevel Side Shine Surface Glass "
-                  "Lacquer Bubble",
-                  card.title))
-      continue;
-    // 2D JS sketches (p5.js) paint pixels directly and have no vector paths.
-    if (is_js_image && !strcmp(card.title, "Paths")) continue;
-    // Line end-caps/arrowheads only apply to open line/path shapes.
-    if (!strcmp(card.title, "Line") && layer != 0 && !open_line_shape) continue;
     if (card.when && card_reads(d, layer, card) == (card.is[0] == '!'))
       continue;
     std::string names;
@@ -338,23 +322,22 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
     const bool optional_for_kind =
         (!strcmp(card.title, "Paths") && (kind == "image" || kind == "text")) ||
         (!strcmp(card.title, "Fill") && kind == "image");
+    // Document/UI-driven cards are not read inside single-frame stage render.
+    const bool stage_driven =
+        shown != nullptr &&
+        !doc_among("Macros Audio Connect Element Datamosh Parent Drawing Room "
+                   "Relation Falloff",
+                   card.title);
     bool said = (!card.added && !optional_for_kind) || layer == 0;
     for (const char* at = card.names; *at;) {
       const size_t len = strcspn(at, " ");
       const std::string n(at, len);
-      // Skip shape/light properties that have no effect on this subtype.
-      const bool inapplicable =
-          (n == "points" && !shape_has_points) ||
-          (n == "inner" && !shape_has_inner) ||
-          (n == "path_falloff" && shape != "path") ||
-          (kind == "light" &&
-           ((file == "sun" && (n == "falloff" || n == "cone")) ||
-            (file == "point" &&
-             (n == "cone" || n == "sun_size" || n == "sun_halo")) ||
-            (file == "spot" && (n == "sun_size" || n == "sun_halo"))));
-      if (!inapplicable) {
-        said = said || !doc_word(d, layer, n.c_str()).empty() ||
-               doc_keys(d, layer, n.c_str());
+      const bool has_value =
+          !doc_word(d, layer, n.c_str()).empty() || doc_keys(d, layer, n.c_str());
+      const bool used = !stage_driven || has_value ||
+                        shown->used.find(n) != shown->used.end();
+      if (used) {
+        said = said || has_value;
         // A solid with no animation of its own has nothing to play.
         const bool still = (n == "animation" || n == "speed") &&
                            kind == "solid" &&
