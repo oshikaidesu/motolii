@@ -35,11 +35,11 @@ class RulerMarks extends ChangeNotifier {
 
   /// The first frame of the work area as the ruler draws it. It follows the pointer while the work area is dragged.
   int get workIn => _workIn;
-  int _workIn = 12;
+  int _workIn = 0;
 
   /// The frame where the work area ends, as the ruler draws it.
   int get workOut => _workOut;
-  int _workOut = 228;
+  int _workOut = 0;
 
   int? _workDrag; // 0 in, 1 out, 2 both, null scrub
   double _workGrab = 0;
@@ -125,14 +125,21 @@ class RulerMarks extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final minSpan = (WorkspaceController.fps ~/ 10).clamp(
+      1,
+      WorkspaceController.duration,
+    );
     switch (_workDrag) {
       case 0:
-        // The work area is at least half a second long, so it cannot be dragged out of sight.
-        _workIn = f.clamp(0, _workOut - WorkspaceController.fps ~/ 2);
+        // Allow short ~0.1s work areas for looping tight micro-motions.
+        _workIn = f.clamp(
+          0,
+          (_workOut - minSpan).clamp(0, WorkspaceController.duration),
+        );
         notifyListeners();
       case 1:
         _workOut = f.clamp(
-          _workIn + WorkspaceController.fps ~/ 2,
+          (_workIn + minSpan).clamp(0, WorkspaceController.duration),
           WorkspaceController.duration,
         );
         notifyListeners();
@@ -146,7 +153,9 @@ class RulerMarks extends ChangeNotifier {
         _workOut = a + len;
         notifyListeners();
       default:
-        //, holding Shift while dragging the time indicator snaps it to what it passes.
+        // Stop active playback when scrubbing the ruler so the engine seeks instead of snapping back.
+        if (workspace!.playing) workspace!.playing = false;
+        // Holding Shift while dragging the time indicator snaps it to what it passes.
         final shift = HardwareKeyboard.instance.isShiftPressed;
         workspace!.frame = shift
             ? _snapTo(workspace!.snapTargets())?.nearest(f)?.frame ?? f

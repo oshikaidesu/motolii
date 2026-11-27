@@ -619,13 +619,15 @@ double doc_keys_at(Doc& d, const DocKeys& k, double at, double otherwise) {
   double on = 0.0;
   if (at > k.at.back() &&
       (k.loop == "cycle" || k.loop == "pingpong" || k.loop == "offset")) {
-    const double span = k.at.back() - k.at.front(),
-                 rounds = std::floor((at - k.at.front()) / span),
-                 left = at - k.at.front() - rounds * span;
-    at = k.loop == "pingpong" && std::fmod(rounds, 2.0) != 0.0
-             ? k.at.back() - left
-             : k.at.front() + left;
-    if (k.loop == "offset") on = rounds * (k.value.back() - k.value.front());
+    const double span = k.at.back() - k.at.front();
+    if (span > 1e-9) {
+      const double rounds = std::floor((at - k.at.front()) / span),
+                   left = at - k.at.front() - rounds * span;
+      at = k.loop == "pingpong" && std::fmod(rounds, 2.0) != 0.0
+               ? k.at.back() - left
+               : k.at.front() + left;
+      if (k.loop == "offset") on = rounds * (k.value.back() - k.value.front());
+    }
   }
   if (at <= k.at.front()) return k.value.front() + on;
   if (at >= k.at.back()) return k.value.back() + on;

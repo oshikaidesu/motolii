@@ -81,8 +81,8 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
         ws.playing = false;
         if (_playFrom case final f?) ws.frame = f;
       } else {
-        _playFrom = ws.frame;
         ws.playing = true;
+        _playFrom = ws.frame;
       }
     },
     'play.continue': () {

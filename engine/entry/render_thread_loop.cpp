@@ -319,9 +319,12 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
           const double on = m->playback.now + dt;
           if (on >= to && !m->playback.loop)
             m->playback.now = to, m->playback.playing = false;
-          else if (m->playback.loop && (on >= to || on < from))
-            m->playback.now = from;
-          else
+          else if (m->playback.loop && (on >= to || on < from)) {
+            const double span = to - from;
+            m->playback.now = span > 1e-6 && on >= to
+                                  ? from + std::fmod(on - from, span)
+                                  : from;
+          } else
             m->playback.now = std::min(on, to);
         }
       }

@@ -5,6 +5,7 @@ import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/storage/window_settings.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// The engine a window has open. It is opened for a document, joined to the window's controller, and closed when another
@@ -21,6 +22,10 @@ class ProjectSession {
   /// Opens [doc] in the engine, creating it if it does not exist. False when the engine cannot open it.
   bool open(String doc) {
     _engine = Motolii.open(doc);
+    if (_engine case final m?) {
+      final saved = WindowFile.get('PlaybackLoop');
+      if (saved != null) m.looping = saved == 'true';
+    }
     return _engine != null;
   }
 
