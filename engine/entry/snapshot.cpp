@@ -115,9 +115,12 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
   }
   if (!numbers_only) {
     w.Key("word"), w.StartObject();
-    for (const std::string& n : names)
+    for (const std::string& n : names) {
+      double lo = 0, hi = 0;
+      if (motolii_range(m, layer, n.c_str(), &lo, &hi)) continue;
       if (const std::string s = motolii_word(m, layer, n.c_str()); !s.empty())
         w.Key(n.c_str()), w.String(s.c_str());
+    }
     w.EndObject();
   }
   // Resting values: the value at time 0. A property missing here has its

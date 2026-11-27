@@ -73,7 +73,8 @@ void doc_note(Doc& d, int size, void* changeset) {
 // mattes even if not read as a simple scalar in build_layer.
 bool is_structural_property(std::string_view name) {
   return name == "kind" || name == "scale_z" || name == "clip" ||
-         name == "parent" || name == "cel" || name == "order";
+         name == "parent" || name == "cel" || name == "order" ||
+         name == "duration";
 }
 
 // Returns true when every row in `changeset` is a numeric keyframe edit on

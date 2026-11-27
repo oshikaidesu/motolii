@@ -89,6 +89,13 @@ void doc_forget_keys(Doc& d, int layer) {
     else
       ++it;
   }
+  for (auto it = d.value_cache.words.begin();
+       it != d.value_cache.words.end();) {
+    if (it->first.first == layer)
+      it = d.value_cache.words.erase(it);
+    else
+      ++it;
+  }
   for (auto it = d.value_cache.heardWords.begin();
        it != d.value_cache.heardWords.end();) {
     if (it->first.first == layer)
