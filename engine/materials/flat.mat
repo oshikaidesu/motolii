@@ -103,6 +103,7 @@ fragment {
 #endif
     void material(inout MaterialInputs material) {
         highp vec2 uv = getUV0();
+        highp vec2 uvDx = dFdx(uv), uvDy = dFdy(uv);
         float deepShade = 1.0, deepShine = 0.0, deepEdge = -1.0;
         int deepPart = 0;
         gl_FragDepth = gl_FragCoord.z;
@@ -117,7 +118,8 @@ fragment {
 #endif
         prepareMaterial(material);
         if (materialParams.window.z > 0.5) { float along = materialParams.window.z > 1.5 ? uv.y : uv.x; if (along < materialParams.window.x || along >= materialParams.window.y) discard; }   // (a letter or a line: its own part of the words only)
-        vec4 drawn = textureLod(materialParams_picture, uv, 0.0);   // (a drawn picture says itself how clear each point is; a film's is all there)
+        // Use explicit gradients so WebGPU allows mipmapped + anisotropic sampling even after non-uniform discard.
+        vec4 drawn = materialParams.deep.z > 0.0 ? textureLod(materialParams_picture, uv, 0.0) : textureGrad(materialParams_picture, uv, uvDx, uvDy);
         // ThorVG's WgCanvas outputs premultiplied sRGB (and bilinear filtering against transparent black premultiplies edges); unpremultiply before sRGB-to-linear so bright edges never get a dark halo.
         vec3 c = drawn.a > 1e-4 ? min(drawn.rgb / drawn.a, vec3(1.0)) : vec3(0.0);
         if (materialParams.filmed > 0.5) {

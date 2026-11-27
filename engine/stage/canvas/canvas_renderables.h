@@ -4,11 +4,14 @@
 // Draws ThorVG content (images, animations, text and flat shapes) into textures
 // and places each one in the stage as a flat sheet.
 
+#include <filament/Texture.h>
+#include <filament/TextureSampler.h>
 #include <math/mat4.h>
 #include <math/vec3.h>
 #include <math/vec4.h>
 #include <thorvg.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -22,6 +25,28 @@ namespace motolii {
 
 // A colour component in 0..1 as the byte ThorVG takes.
 inline uint8_t byte_of(float c) { return (uint8_t)std::lround(255.f * c); }
+
+// Full mip chain count so minified text/shapes/images filter cleanly without aliasing.
+inline uint8_t canvas_mip_levels(uint32_t w, uint32_t h) {
+  uint8_t levels = 1;
+  while ((std::max(w, h) >> levels) > 0) ++levels;
+  return levels;
+}
+
+// Trilinear + anisotropic sampler shared by all Canvas2D texture bindings.
+inline filament::TextureSampler canvas_sampler() {
+  filament::TextureSampler sampler(
+      filament::TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR,
+      filament::TextureSampler::MagFilter::LINEAR);
+  sampler.setAnisotropy(8.0f);
+  return sampler;
+}
+
+// Rebuilds GPU mipmaps after a Canvas2D texture is drawn or updated (main thread).
+inline void canvas_refresh_mips(Stage& s, Canvas2D* d) {
+  if (d && d->texture && d->texture->getLevels() > 1)
+    d->texture->generateMipmaps(*s.engine);
+}
 
 // Pushes the ThorVG canvas' change to its target texture right now (driver
 // thread). After this the next `s.renderer->render(s.view)` shows the result.

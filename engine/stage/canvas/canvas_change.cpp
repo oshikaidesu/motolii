@@ -68,6 +68,7 @@ void trim_at(Stage& s, Canvas2D* d, float cut, float begin, float offset) {
       d->letterEdge->trimpath(from, to);
     canvas_redraw_now(d);
   });
+  canvas_refresh_mips(s, d);
 }
 
 void bend_at(Stage& s, Canvas2D* d, float round, float bloat, float zigzag,
@@ -131,6 +132,7 @@ void bend_at(Stage& s, Canvas2D* d, float round, float bloat, float zigzag,
     // 4096 downscale) are applied consistently with place_canvas.
     if (!clipped64x) canvas_measure_bent(s, d);
   });
+  canvas_refresh_mips(s, d);
 }
 
 void stroke_at(Stage& s, Canvas2D* d, float primaryW,
@@ -200,6 +202,7 @@ void stroke_at(Stage& s, Canvas2D* d, float primaryW,
     canvas_redraw_now(d);
     canvas_measure_bent(s, d);
   });
+  canvas_refresh_mips(s, d);
 }
 
 void slots_at(Stage& s, Canvas2D* d, const std::string& slots) {
@@ -242,6 +245,7 @@ void lit_at(Stage& s, Canvas2D* d, const std::vector<float>& lit,
     // Draws now even if the picture does not move.
     canvas_redraw_now(d);
   });
+  canvas_refresh_mips(s, d);
 }
 
 bool words_at(Stage& s, Canvas2D* d, const std::string& words) {
@@ -255,6 +259,7 @@ bool words_at(Stage& s, Canvas2D* d, const std::string& words) {
     d->retype(words);
     canvas_redraw_now(d);
   });
+  canvas_refresh_mips(s, d);
   return true;
 }
 

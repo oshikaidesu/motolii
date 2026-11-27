@@ -9,6 +9,7 @@
 #include "base/hash.h"
 #include "gpu/gpu_interop.h"
 #include "gpu/screen_interop.h"
+#include "stage/canvas/canvas_renderables.h"
 #include "stage/canvas/canvas_sketch.h"
 
 namespace motolii {
@@ -127,15 +128,18 @@ size_t cache_one(const Canvas2D* d) {
 void cache_take(Stage& s, Canvas2D* d) {
   std::lock_guard<std::mutex> hold(d->keepingLock);
   for (auto& [frame, built] : d->keeping) {
+    const uint8_t levels = (uint8_t)wgpuTextureGetMipLevelCount(built);
     d->cached[frame] = Texture::Builder()
                            .width(wgpuTextureGetWidth(built))
                            .height(wgpuTextureGetHeight(built))
-                           .levels(1)
+                           .levels(levels)
                            .sampler(Texture::Sampler::SAMPLER_2D)
                            .format(Texture::InternalFormat::RGBA8)
-                           .usage(Texture::Usage::SAMPLEABLE)
+                           .usage(Texture::Usage::SAMPLEABLE |
+                                  Texture::Usage::GEN_MIPMAPPABLE)
                            .import((intptr_t)built)
                            .build(*s.engine);
+    if (levels > 1) d->cached[frame]->generateMipmaps(*s.engine);
     d->cachedTextures.push_back(built);
   }
   d->keeping.clear();
@@ -155,10 +159,11 @@ void cache_put(Stage& s, Canvas2D* d, int at,
   WGPUTextureDescriptor like{};
   like.size = {w, h, 1};
   like.format = wgpuTextureGetFormat(d->target);
-  like.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst |
+  like.usage = WGPUTextureUsage_RenderAttachment |
+               WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst |
                WGPUTextureUsage_CopySrc;
   like.dimension = WGPUTextureDimension_2D;
-  like.mipLevelCount = 1;
+  like.mipLevelCount = canvas_mip_levels(w, h);
   like.sampleCount = 1;
   const WGPUTexture copy =
       keep ? wgpuDeviceCreateTexture(device, &like) : nullptr;
@@ -212,14 +217,16 @@ void cache_draw(Stage& s, Canvas2D* d, int at, bool keep,
   WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device, nullptr);
   WGPUTexture copy = nullptr;
   if (keep) {
+    const uint32_t w = wgpuTextureGetWidth(d->target),
+                   h = wgpuTextureGetHeight(d->target);
     WGPUTextureDescriptor like{};
-    like.size = {wgpuTextureGetWidth(d->target),
-                 wgpuTextureGetHeight(d->target), 1};
+    like.size = {w, h, 1};
     like.format = wgpuTextureGetFormat(d->target);
-    like.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst |
+    like.usage = WGPUTextureUsage_RenderAttachment |
+                 WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst |
                  WGPUTextureUsage_CopySrc;
     like.dimension = WGPUTextureDimension_2D;
-    like.mipLevelCount = 1;
+    like.mipLevelCount = canvas_mip_levels(w, h);
     like.sampleCount = 1;
     copy = wgpuDeviceCreateTexture(device, &like);
     WGPUTexelCopyTextureInfo from{}, to{};
@@ -358,10 +365,7 @@ void cache_drop(Stage& s, Canvas2D* d) {
   d->cachedTextures.clear();
   d->shownAt = -1;
   ++d->keepAge;
-  if (d->look)
-    d->look->setParameter("picture", d->texture,
-                          TextureSampler(TextureSampler::MinFilter::LINEAR,
-                                         TextureSampler::MagFilter::LINEAR));
+  if (d->look) d->look->setParameter("picture", d->texture, canvas_sampler());
 }
 
 void canvas_at(Stage& s, Canvas2D* d, float seconds) {
@@ -369,8 +373,7 @@ void canvas_at(Stage& s, Canvas2D* d, float seconds) {
       std::min(seconds / d->seconds * d->frames, d->frames - 1.f) + 1e-3f);
   if (at == d->shownAt) return;
   d->shownAt = at;
-  const TextureSampler smooth(TextureSampler::MinFilter::LINEAR,
-                              TextureSampler::MagFilter::LINEAR);
+  const TextureSampler smooth = canvas_sampler();
   cache_take(s, d);
   // Cached on the GPU: show it.
   if (const auto k = d->cached.find(at); k != d->cached.end() && k->second) {
@@ -387,12 +390,13 @@ void canvas_at(Stage& s, Canvas2D* d, float seconds) {
   const std::filesystem::path file = cache_file(d, at);
   auto pixels = std::make_shared<std::vector<uint8_t>>();
   // Cached on disk: upload it as it is instead of drawing it.
-  if (d->look && cache_read(file, *pixels, cache_one(d)))
+  if (d->look && cache_read(file, *pixels, cache_one(d))) {
     ++films_disk, interop::on_driver(s.engine, [&s, d, at, pixels, keep,
                                                 age = d->keepAge.load()] {
       cache_put(s, d, at, *pixels, true, keep, age);
     });
-  else {
+    canvas_refresh_mips(s, d);
+  } else {
     std::shared_ptr<std::vector<double>> paints;
     if (d->sketch)
       paints =
@@ -403,6 +407,7 @@ void canvas_at(Stage& s, Canvas2D* d, float seconds) {
             s.engine, [&s, d, at, keep, file, paints, age = d->keepAge.load()] {
               cache_draw(s, d, at, keep, file, age, paints.get());
             });
+    canvas_refresh_mips(s, d);
   }
 }
 
@@ -414,9 +419,7 @@ int frames_ahead(Stage& s, Canvas2D* d, int many) {
   // The frame shown does not yet come from the cache, so the texture the canvas
   // draws into is in use.
   if (now == d->cached.end() || !now->second) return 0;
-  d->look->setParameter("picture", now->second,
-                        TextureSampler(TextureSampler::MinFilter::LINEAR,
-                                       TextureSampler::MagFilter::LINEAR));
+  d->look->setParameter("picture", now->second, canvas_sampler());
   const int frames = (int)d->frames;
   int begun = 0;
   std::error_code e;

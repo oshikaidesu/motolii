@@ -269,23 +269,30 @@ diff --git a/filament/backend/src/webgpu/WebGPUTexture.cpp b/filament/backend/sr
 index 1a230d5b0..24ade8bae 100644
 --- a/filament/backend/src/webgpu/WebGPUTexture.cpp
 +++ b/filament/backend/src/webgpu/WebGPUTexture.cpp
-@@ -282,6 +282,31 @@ WebGPUTexture::WebGPUTexture(const SamplerType samplerType, const uint8_t levels
+@@ -282,6 +282,39 @@ WebGPUTexture::WebGPUTexture(const SamplerType samplerType, const uint8_t levels
  #endif
  }
  
 +// motolii: see WebGPUTexture.h
 +WebGPUTexture::WebGPUTexture(wgpu::Texture const& made, const SamplerType samplerType,
 +        const TextureFormat format, const TextureUsage usage) noexcept
-+    : HwTexture{ samplerType, 1, 1, made.GetWidth(), made.GetHeight(), 1, format, usage, false },
++    : HwTexture{ samplerType, static_cast<uint8_t>(made.GetMipLevelCount()), 1,
++                 made.GetWidth(), made.GetHeight(), 1, format, usage, false },
 +      // (a film's picture is two planes in one texture: asked for as R8 it is seen as its light, else as its colour)
 +      mViewFormat{ made.GetFormat() != wgpu::TextureFormat::R8BG8Biplanar420Unorm ? made.GetFormat()
 +                   : format == TextureFormat::R8 ? wgpu::TextureFormat::R8Unorm : wgpu::TextureFormat::RG8Unorm },
-+      mMipmapGenerationStrategy{ MipmapGenerationStrategy::NONE },
++      mMipmapGenerationStrategy{
++          made.GetMipLevelCount() > 1 &&
++          (made.GetUsage() & wgpu::TextureUsage::RenderAttachment)
++              ? MipmapGenerationStrategy::RENDER_PASS
++              : MipmapGenerationStrategy::NONE },
 +      mWebGPUFormat{ made.GetFormat() },
 +      mAspect{ made.GetFormat() != wgpu::TextureFormat::R8BG8Biplanar420Unorm ? wgpu::TextureAspect::All
 +               : format == TextureFormat::R8 ? wgpu::TextureAspect::Plane0Only : wgpu::TextureAspect::Plane1Only },
 +      mWebGPUUsage{ made.GetUsage() },
-+      mViewUsage{ made.GetUsage() },
++      mViewUsage{ made.GetMipLevelCount() > 1
++                      ? (made.GetUsage() & ~wgpu::TextureUsage::RenderAttachment)
++                      : made.GetUsage() },
 +      mDimension{ wgpu::TextureViewDimension::e2D },
 +      mBlockWidth{ 1 },
 +      mBlockHeight{ 1 },
@@ -294,7 +301,8 @@ index 1a230d5b0..24ade8bae 100644
 +      mDefaultBaseArrayLayer{ 0 },
 +      mSwizzle{} {
 +    mArrayLayerCount = 1;
-+    mDefaultTextureView = makeTextureView(0, 1, 0, 1, wgpu::TextureViewDimension::e2D);
++    mDefaultTextureView = makeTextureView(
++            0, static_cast<uint8_t>(made.GetMipLevelCount()), 0, 1, wgpu::TextureViewDimension::e2D);
 +    FILAMENT_CHECK_POSTCONDITION(mDefaultTextureView) << "Failed to view an imported texture";
 +}
 +

@@ -183,6 +183,7 @@ Canvas2D* place_canvas(
     // If no animation owns the paint, release it here in case the canvas never
     // takes it.
     loose = d->film ? nullptr : p;
+    const uint8_t mipLevels = canvas_mip_levels((uint32_t)w, (uint32_t)h);
     WGPUTextureDescriptor like{};
     like.size = {(uint32_t)w, (uint32_t)h, 1};
     // ThorVG's last step writes BGRA.
@@ -192,7 +193,7 @@ Canvas2D* place_canvas(
                  WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc |
                  WGPUTextureUsage_CopyDst;
     like.dimension = WGPUTextureDimension_2D;
-    like.mipLevelCount = 1;
+    like.mipLevelCount = mipLevels;
     like.sampleCount = 1;
     built =
         wgpuDeviceCreateTexture((WGPUDevice)interop::device(s.engine), &like);
@@ -240,15 +241,18 @@ Canvas2D* place_canvas(
     delete d;
     return nullptr;
   }
+  const uint8_t mipLevels = canvas_mip_levels((uint32_t)w, (uint32_t)h);
   d->texture = Texture::Builder()
                    .width((uint32_t)w)
                    .height((uint32_t)h)
-                   .levels(1)
+                   .levels(mipLevels)
                    .sampler(Texture::Sampler::SAMPLER_2D)
                    .format(Texture::InternalFormat::RGBA8)
-                   .usage(Texture::Usage::SAMPLEABLE)
+                   .usage(Texture::Usage::SAMPLEABLE |
+                          Texture::Usage::GEN_MIPMAPPABLE)
                    .import((intptr_t)built)
                    .build(*s.engine);
+  canvas_refresh_mips(s, d);
   // The sheet is a quad centered on the origin whose width follows the
   // texture's aspect ratio.
   d->sheet = new Mesh;
@@ -281,9 +285,7 @@ Canvas2D* place_canvas(
               place),
           1, fx.lit, 1, 4, fx.together && d->letters.empty());
   if (!d->look) return nullptr;
-  d->look->setParameter("picture", d->texture,
-                        TextureSampler(TextureSampler::MinFilter::LINEAR,
-                                       TextureSampler::MagFilter::LINEAR));
+  d->look->setParameter("picture", d->texture, canvas_sampler());
   if (fx.thick)
     d->look->setParameter("deep", float4{d->boxed, 0.f}),
         d->look->setParameter("deepTurn", float4{1.f, 0.f, 0.f, 1.f});

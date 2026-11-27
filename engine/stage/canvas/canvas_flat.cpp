@@ -457,6 +457,7 @@ void layer_at(Stage& s, Canvas2D* d, float frame) {
     }
     canvas_redraw_now(d);
   });
+  canvas_refresh_mips(s, d);
 }
 
 void canvas_off(Stage& s, Canvas2D* d) {
