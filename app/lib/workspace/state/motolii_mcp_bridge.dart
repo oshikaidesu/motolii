@@ -300,6 +300,10 @@ class MotoliiMcpBridge {
                     'say',
                     'raise',
                     'key',
+                    'unkey',
+                    'duplicate',
+                    'mark',
+                    'unmark',
                     'fx',
                     'pivot',
                     'explode',
@@ -1022,7 +1026,7 @@ class MotoliiMcpBridge {
               }
             }
           } else if (ok) {
-            await Future<void>.delayed(const Duration(milliseconds: 40));
+            m.changes();
           }
           // Enrich newly created layers with their live rendered stage-unit `rect`s
           // and run deterministic motion/bounds verification warnings.
@@ -1366,8 +1370,8 @@ class MotoliiMcpBridge {
           if (!completer.isCompleted) completer.complete((done, why));
         });
         final (ok, why) = await completer.future.timeout(
-          const Duration(seconds: 5),
-          onTimeout: () => (true, ''),
+          const Duration(seconds: 30),
+          onTimeout: () => (false, 'Timed out reloading $path'),
         );
         return _text(
           jsonEncode({'ok': ok, 'path': path, if (!ok) 'error': why.trim()}),
@@ -1396,7 +1400,6 @@ class MotoliiMcpBridge {
           if (mode == 'still') {
             if (args['at'] case final num sec) {
               m.at(sec.toDouble());
-              await Future<void>.delayed(const Duration(milliseconds: 80));
             }
             final ok = m.still(path);
             return _text(jsonEncode({'ok': ok, 'path': path}), isError: !ok);

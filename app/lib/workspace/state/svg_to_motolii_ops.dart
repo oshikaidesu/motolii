@@ -723,7 +723,7 @@ PanelOp? _compileLeaf(
   if (hasStroke) {
     final sw = (style.strokeWidth * mat.scaleAvg * strokeScale).clamp(
       0.25,
-      120.0,
+      1000.0,
     );
     setMap['stroke_width'] = _r3(sw);
     if (!hasTrimAnim && style.strokeDash > 0) {
@@ -1147,7 +1147,7 @@ PanelOp _buildTextOp(
   // Motolii text `size` spans ascent + descent (~1.22em), while SVG font-size is 1em.
   final fontSizeStage = (style.fontSize * 1.22 * mat.scaleAvg * fitScale).clamp(
     0.015,
-    4.0,
+    100.0,
   );
   final isVertical =
       style.writingMode.contains('vertical') ||

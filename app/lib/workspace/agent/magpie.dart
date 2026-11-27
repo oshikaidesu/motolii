@@ -58,36 +58,55 @@ class Magpie extends StatefulWidget {
 
 class _MagpieState extends State<Magpie> {
   /// 0 stands, 1 sinks, 2 floats.
-  var _frame = 0, _shut = false;
+  var _frame = 0, _shut = false, _still = false;
   Timer? _breath, _blink;
   final _random = math.Random();
 
   @override
-  void initState() {
-    super.initState();
-    _step();
-    _wink();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (still == _still && (_still || (_breath != null && _blink != null))) {
+      return;
+    }
+    _still = still;
+    if (_still) {
+      _breath?.cancel();
+      _blink?.cancel();
+      _breath = _blink = null;
+    } else {
+      if (_breath == null) _step();
+      if (_blink == null) _wink();
+    }
   }
 
   /// The next frame: breathing goes stand, sink; hopping goes stand, sink, float.
-  void _step() => _breath = Timer(
-    Duration(
-      milliseconds: widget.hopping ? const [540, 135, 225][_frame] : 800,
-    ),
-    () {
-      setState(() => _frame = (_frame + 1) % (widget.hopping ? 3 : 2));
-      _step();
-    },
-  );
+  void _step() {
+    if (_still) return;
+    _breath = Timer(
+      Duration(
+        milliseconds: widget.hopping ? const [540, 135, 225][_frame] : 800,
+      ),
+      () {
+        if (!mounted || _still) return;
+        setState(() => _frame = (_frame + 1) % (widget.hopping ? 3 : 2));
+        _step();
+      },
+    );
+  }
 
-  void _wink() =>
-      _blink = Timer(Duration(milliseconds: 2900 + _random.nextInt(1000)), () {
-        setState(() => _shut = true);
-        _blink = Timer(const Duration(milliseconds: 170), () {
-          setState(() => _shut = false);
-          _wink();
-        });
+  void _wink() {
+    if (_still) return;
+    _blink = Timer(Duration(milliseconds: 2900 + _random.nextInt(1000)), () {
+      if (!mounted || _still) return;
+      setState(() => _shut = true);
+      _blink = Timer(const Duration(milliseconds: 170), () {
+        if (!mounted || _still) return;
+        setState(() => _shut = false);
+        _wink();
       });
+    });
+  }
 
   @override
   void dispose() {

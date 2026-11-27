@@ -53,6 +53,7 @@ class _WaitedState extends State<Waited> {
           0;
   // How many problems the list has already shown. The dot counts only newer ones, like an unread badge.
   int _seen = 0;
+  int _lastAll = 0;
   // The engine whose errors are counted. A different engine starts counting again from 0.
   int _of = 0;
   // The project whose problems are counted. A different project starts again from 0.
@@ -77,6 +78,11 @@ class _WaitedState extends State<Waited> {
     GestureBinding.instance.pointerRouter.addGlobalRoute(_pointer);
     _look = Timer.periodic(const Duration(milliseconds: 500), (_) {
       if (!mounted) return;
+      final shown = switch (WidgetsBinding.instance.lifecycleState) {
+        AppLifecycleState.hidden || AppLifecycleState.paused => false,
+        _ => true,
+      };
+      if (!shown) return;
       // Read the engine's error count without waiting for it.
       final ws = WorkspaceScope.read(context);
       _moved |= ws.playing;
@@ -93,13 +99,9 @@ class _WaitedState extends State<Waited> {
         _of = engineIdOf(ws);
         _inside = n;
       }
-      final shown = switch (WidgetsBinding.instance.lifecycleState) {
-        AppLifecycleState.hidden || AppLifecycleState.paused => false,
-        _ => true,
-      };
       // Count engine errors only while the window is shown.
       final newBroken = math.max(0, n - _inside);
-      if (shown && (newBroken > 0 || (n > 0 && _loggedEngine.isEmpty))) {
+      if (newBroken > 0 || (n > 0 && _loggedEngine.isEmpty)) {
         final raw = engineBroken(ws) ?? '';
         final ctx = _actionContext(ws);
         if (newBroken > 0) log(raw, name: 'engine.waited');
@@ -111,7 +113,7 @@ class _WaitedState extends State<Waited> {
           }
         }
       }
-      if (shown) _insideSeen += newBroken;
+      _insideSeen += newBroken;
       _inside = n;
       _recount();
     });
@@ -199,8 +201,12 @@ class _WaitedState extends State<Waited> {
     // While the list is open, every line in it counts as seen.
     if (_m.isOpen) _seen = all;
     final n = all - _seen;
-    // While the list is open, rebuild so new lines appear as they come.
-    if ((n != _count || _m.isOpen) && mounted) setState(() => _count = n);
+    final changed = all != _lastAll;
+    _lastAll = all;
+    // Rebuild only when badge count changes or new lines arrived while open.
+    if ((n != _count || (_m.isOpen && changed)) && mounted) {
+      setState(() => _count = n);
+    }
   }
 
   @override

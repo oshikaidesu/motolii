@@ -64,8 +64,8 @@ List<String> _listSystemFonts() {
               when home.isNotEmpty)
             '$home/Library/Fonts',
         ];
-  // Only single-face .ttf/.otf files: Motolii's text renderer rejects .ttc collections.
-  const exts = ['.ttf', '.otf'];
+  // Engine supports .ttf, .otf, and .ttc collections (thorvg_ttc.patch).
+  const exts = ['.ttf', '.otf', '.ttc'];
   final out = <String>[];
   for (final d in dirs) {
     final dir = Directory(d);
@@ -91,9 +91,7 @@ String resolveAgentFontFile(
   String? preferredFont,
 }) {
   final raw = (requested ?? '').trim();
-  if (raw.isNotEmpty &&
-      !raw.toLowerCase().endsWith('.ttc') &&
-      fileExistsOnDisk(raw)) {
+  if (raw.isNotEmpty && fileExistsOnDisk(raw)) {
     return raw;
   }
 

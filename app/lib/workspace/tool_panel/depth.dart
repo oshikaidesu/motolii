@@ -128,17 +128,17 @@ class _DepthToolState extends State<DepthTool> {
                     onFocus: (z, id) => edit(
                       () {
                         lens.autoFocus = false;
-                        lens.focus = z.clamp(50.0, depthZMax * 3);
+                        lens.focus = z.clamp(0.0, depthZMax * 3);
                         lens.target = id;
                       },
                       'focus',
-                      z.clamp(50.0, depthZMax * 3) / (joined?.point ?? 1),
+                      z.clamp(0.0, depthZMax * 3) / (joined?.point ?? 1),
                     ),
                     // A narrower view is a longer lens.
                     onFocal: (f) => edit(
-                      () => lens.focal = f.clamp(8.0, 400.0),
+                      () => lens.focal = f.clamp(1.0, 400.0),
                       'focal_length',
-                      f.clamp(8.0, 400.0),
+                      f.clamp(1.0, 400.0),
                     ),
                     onDone: () {
                       if (joined != null) ws.live.letGo();

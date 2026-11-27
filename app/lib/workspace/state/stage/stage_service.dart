@@ -222,6 +222,9 @@ class StageDeskLink {
   /// -1 not yet, 0 refused, 1 done.
   int answer(int ticket) => _engine!.answer(ticket);
 
+  /// Event-driven completion for [ticket], avoiding per-frame polling.
+  Future<(int, String)> answered(int ticket) => _engine!.answered(ticket);
+
   Future<int> texture() => _engine!.deskTexture();
 
   void pick(int layer, int hover) => _engine!.pick(layer, hover);

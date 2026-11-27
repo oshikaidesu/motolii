@@ -1,6 +1,7 @@
 // The engine drawing the whole pane. When it does, the stage sits inside the pane's texture where the view puts it; the engine is told
 // where, and which layer is selected and which hovered, after the frame (it cannot be asked during build). Nothing here draws.
-import 'package:flutter/scheduler.dart';
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/workspace/stage/stage_viewport.dart';
@@ -50,26 +51,18 @@ class StageDesk {
         v.scale * dpr,
         dpr,
       );
-      void look(Duration _) {
-        // Poll once per frame until the engine has drawn, so the window never blocks on it.
-        if (!alive()) return;
-        final a = _link.answer(ticket);
-        if (a < 0) {
-          SchedulerBinding.instance.scheduleFrameCallback(look);
-          return;
-        }
-        if (a == 0) return;
-        _toldPick = null;
-        if (id == null) {
-          _link.texture().then(
-            (got) => alive() && got >= 0 ? rebuild(() => id = got) : null,
-          );
-        }
-      }
-
-      SchedulerBinding.instance
-        ..scheduleFrameCallback(look)
-        ..ensureVisualUpdate();
+      // Event-driven ticket completion instead of per-frame scheduleFrameCallback polling.
+      unawaited(
+        _link.answered(ticket).then((ans) {
+          if (!alive() || ans.$1 == 0) return;
+          _toldPick = null;
+          if (id == null) {
+            _link.texture().then(
+              (got) => alive() && got >= 0 ? rebuild(() => id = got) : null,
+            );
+          }
+        }),
+      );
     });
   }
 

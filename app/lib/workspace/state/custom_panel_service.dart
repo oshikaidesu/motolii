@@ -906,7 +906,10 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
   Future<(int, String)> track(int ticket, String label) {
     final fut = m
         .answered(ticket)
-        .timeout(const Duration(seconds: 5), onTimeout: () => (1, ''));
+        .timeout(
+          const Duration(seconds: 30),
+          onTimeout: () => (0, 'Engine timed out waiting for $label'),
+        );
     lastAnswer = fut;
     tracked.add((fut, label));
     return fut;
@@ -933,7 +936,10 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     final t = m.later('together', number: 0);
     final closeFut = m
         .answered(t)
-        .timeout(const Duration(seconds: 5), onTimeout: () => (1, ''));
+        .timeout(
+          const Duration(seconds: 30),
+          onTimeout: () => (0, 'Engine timed out closing edit batch'),
+        );
     lastAnswer = closeFut;
     final (code, why) = await closeFut;
     if (code != 0) return (true, why);

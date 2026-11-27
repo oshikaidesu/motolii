@@ -60,7 +60,6 @@ const _placedKinds = {
   'behaviour',
 };
 const _sheetKinds = {'text', 'shape', 'image'};
-const _sheetSolidKinds = {'image', 'text', 'shape', 'solid'};
 const _videoSheetKinds = {'video', 'image', 'text', 'shape'};
 
 /// Valid `op` names accepted by `apply_ops`.
@@ -73,6 +72,10 @@ const motoliiValidOps = {
   'say',
   'raise',
   'key',
+  'unkey',
+  'duplicate',
+  'mark',
+  'unmark',
   'fx',
   'pivot',
   'explode',
@@ -271,7 +274,7 @@ final _propSpecList = <MotoliiPropSpec>[
   MotoliiPropSpec(
     'scale_z',
     isWord: false,
-    kinds: _sheetSolidKinds,
+    kinds: _visibleKinds,
     low: -1e4,
     high: 1e4,
     keyframeable: true,
@@ -416,6 +419,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _visibleKinds,
     low: 0,
     high: 500,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'crop_left',
@@ -423,6 +427,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _visibleKinds,
     low: 0,
     high: 0.95,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'crop_top',
@@ -430,6 +435,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _visibleKinds,
     low: 0,
     high: 0.95,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'crop_right',
@@ -437,6 +443,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _visibleKinds,
     low: 0,
     high: 0.95,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'crop_bottom',
@@ -444,6 +451,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _visibleKinds,
     low: 0,
     high: 0.95,
+    keyframeable: true,
   ),
 
   // Timing
@@ -468,6 +476,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _visibleKinds,
     low: -100,
     high: 100,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'speed_hold',
@@ -570,6 +579,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _sheetKinds,
     low: 0,
     high: 1000,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'dash_gap',
@@ -577,6 +587,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _sheetKinds,
     low: 0,
     high: 1000,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'dash_offset',
@@ -584,6 +595,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _sheetKinds,
     low: -1e4,
     high: 1e4,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'gradient',
@@ -597,6 +609,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: {'text', 'shape'},
     low: -1e6,
     high: 1e6,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'gradient_scale',
@@ -604,6 +617,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: {'text', 'shape'},
     low: 0.01,
     high: 100,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'gradient_spread',
@@ -614,7 +628,7 @@ final _propSpecList = <MotoliiPropSpec>[
   MotoliiPropSpec(
     'gradient_blend',
     isWord: true,
-    kinds: {'text', 'shape'},
+    kinds: {'text', 'shape', 'stage', 'environment'},
     enumWords: {'rgb', 'oklab', 'hue', 'steps'},
   ),
   MotoliiPropSpec(
@@ -629,6 +643,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: {'shape'},
     low: 0.5,
     high: 40,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'head_shape',
@@ -651,6 +666,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: {'shape'},
     low: 1e-3,
     high: 1e3,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'tall',
@@ -660,8 +676,22 @@ final _propSpecList = <MotoliiPropSpec>[
     high: 1e3,
     keyframeable: true,
   ),
-  MotoliiPropSpec('points', isWord: false, kinds: {'shape'}, low: 3, high: 360),
-  MotoliiPropSpec('inner', isWord: false, kinds: {'shape'}, low: 0, high: 1),
+  MotoliiPropSpec(
+    'points',
+    isWord: false,
+    kinds: {'shape'},
+    low: 0.1,
+    high: 360,
+    keyframeable: true,
+  ),
+  MotoliiPropSpec(
+    'inner',
+    isWord: false,
+    kinds: {'shape'},
+    low: 0,
+    high: 1,
+    keyframeable: true,
+  ),
   MotoliiPropSpec(
     'round',
     isWord: false,
@@ -699,8 +729,8 @@ final _propSpecList = <MotoliiPropSpec>[
     'bloat',
     isWord: false,
     kinds: {'shape', 'text'},
-    low: -1,
-    high: 1,
+    low: -4,
+    high: 4,
     keyframeable: true,
   ),
   MotoliiPropSpec(
@@ -816,7 +846,8 @@ final _propSpecList = <MotoliiPropSpec>[
     isWord: false,
     kinds: {'shape'},
     low: 0,
-    high: 64,
+    high: 512,
+    keyframeable: true,
   ),
   MotoliiPropSpec('trail', isWord: false, kinds: {'shape'}, low: 0, high: 1e9),
   MotoliiPropSpec(
@@ -959,7 +990,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _sheetKinds,
     enumWords: {'ramp', 'cycle'},
   ),
-  MotoliiPropSpec('copy_tall', isWord: true, kinds: _sheetSolidKinds),
+  MotoliiPropSpec('copy_tall', isWord: true, kinds: _visibleKinds),
   MotoliiPropSpec(
     'copy_fill_at',
     isWord: false,
@@ -979,14 +1010,14 @@ final _propSpecList = <MotoliiPropSpec>[
   MotoliiPropSpec(
     'copy_on',
     isWord: false,
-    kinds: _sheetSolidKinds,
+    kinds: _visibleKinds,
     low: 0,
     high: 1e9,
   ),
   MotoliiPropSpec(
     'copy_on_offset',
     isWord: false,
-    kinds: _sheetSolidKinds,
+    kinds: _visibleKinds,
     low: -1e4,
     high: 1e4,
     keyframeable: true,
@@ -1087,6 +1118,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _visibleKinds,
     low: 0,
     high: 1,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'roughness',
@@ -1094,6 +1126,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _visibleKinds,
     low: 0,
     high: 1,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'reflectance',
@@ -1101,22 +1134,39 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _visibleKinds,
     low: 0,
     high: 1,
+    keyframeable: true,
   ),
-  MotoliiPropSpec('ior', isWord: false, kinds: _visibleKinds, low: 1, high: 3),
+  MotoliiPropSpec(
+    'ior',
+    isWord: false,
+    kinds: _visibleKinds,
+    low: 1,
+    high: 3,
+    keyframeable: true,
+  ),
   MotoliiPropSpec(
     'dispersion',
     isWord: false,
     kinds: _visibleKinds,
     low: 0,
     high: 0.5,
+    keyframeable: true,
   ),
-  MotoliiPropSpec('swim', isWord: false, kinds: _visibleKinds, low: 0, high: 1),
+  MotoliiPropSpec(
+    'swim',
+    isWord: false,
+    kinds: _visibleKinds,
+    low: 0,
+    high: 1,
+    keyframeable: true,
+  ),
   MotoliiPropSpec(
     'dark',
     isWord: false,
     kinds: _visibleKinds,
     low: 0,
     high: 20,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'vivid',
@@ -1124,6 +1174,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _visibleKinds,
     low: 0,
     high: 3,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'clear_coat',
@@ -1131,6 +1182,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _visibleKinds,
     low: 0,
     high: 1,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'clear_coat_roughness',
@@ -1138,6 +1190,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _visibleKinds,
     low: 0,
     high: 1,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'emissive',
@@ -1153,6 +1206,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _visibleKinds,
     low: 0,
     high: 1,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'thickness',
@@ -1160,6 +1214,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _visibleKinds,
     low: 0,
     high: 1,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'anisotropy',
@@ -1167,6 +1222,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _visibleKinds,
     low: -1,
     high: 1,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'bevel',
@@ -1189,6 +1245,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _sheetKinds,
     low: 0,
     high: 1,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'bevel_roughness',
@@ -1196,6 +1253,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _sheetKinds,
     low: 0,
     high: 1,
+    keyframeable: true,
   ),
   MotoliiPropSpec('side_color', isWord: true, kinds: _sheetKinds),
   MotoliiPropSpec(
@@ -1204,6 +1262,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _sheetKinds,
     low: 0,
     high: 1,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'side_roughness',
@@ -1211,6 +1270,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _sheetKinds,
     low: 0,
     high: 1,
+    keyframeable: true,
   ),
   MotoliiPropSpec('back_color', isWord: true, kinds: _sheetKinds),
   MotoliiPropSpec(
@@ -1219,6 +1279,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _sheetKinds,
     low: 0,
     high: 1,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'back_roughness',
@@ -1226,6 +1287,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: _sheetKinds,
     low: 0,
     high: 1,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'dissolve',
@@ -1330,6 +1392,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: {'light'},
     low: 0.01,
     high: 1000,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'cone',
@@ -1346,6 +1409,7 @@ final _propSpecList = <MotoliiPropSpec>[
     kinds: {'light'},
     low: 0,
     high: 1,
+    keyframeable: true,
   ),
   MotoliiPropSpec(
     'contact_shadows',
@@ -1536,6 +1600,113 @@ final _propSpecList = <MotoliiPropSpec>[
     high: 1e6,
     keyframeable: true,
   ),
+  // Additional engine properties from engine/document/kinds.h
+  MotoliiPropSpec(
+    'render_height',
+    isWord: false,
+    kinds: {'stage'},
+    low: 0,
+    high: 8640,
+  ),
+  MotoliiPropSpec(
+    'render_rate',
+    isWord: false,
+    kinds: {'stage'},
+    low: 0,
+    high: 240,
+  ),
+  MotoliiPropSpec(
+    'render_mbps',
+    isWord: false,
+    kinds: {'stage'},
+    low: 0,
+    high: 500,
+  ),
+  MotoliiPropSpec(
+    'render_blur',
+    isWord: false,
+    kinds: {'stage'},
+    low: 0,
+    high: 64,
+  ),
+  MotoliiPropSpec(
+    'render_alpha',
+    isWord: false,
+    kinds: {'stage'},
+    low: 0,
+    high: 1,
+  ),
+  MotoliiPropSpec(
+    'ae_preview',
+    isWord: false,
+    kinds: {'stage'},
+    low: 0,
+    high: 2,
+  ),
+  MotoliiPropSpec(
+    'tone_mapping',
+    isWord: true,
+    kinds: {..._visibleKinds, 'stage', 'environment'},
+    enumWords: {'pbr_neutral', 'agx', 'agx_punchy', 'aces', 'linear'},
+  ),
+  MotoliiPropSpec(
+    'rough_seed',
+    isWord: false,
+    kinds: {'shape'},
+    low: 0,
+    high: 1e6,
+    keyframeable: true,
+  ),
+  MotoliiPropSpec(
+    'path_falloff',
+    isWord: false,
+    kinds: {'shape'},
+    low: 0,
+    high: 1,
+  ),
+  MotoliiPropSpec('element', isWord: true, kinds: _docKinds),
+  MotoliiPropSpec(
+    'retime',
+    isWord: true,
+    kinds: _docKinds,
+    enumWords: {'freeze', 'stretch', 'loop', 'loop_stretch', 'blank'},
+  ),
+  MotoliiPropSpec(
+    'retime_in',
+    isWord: false,
+    kinds: _docKinds,
+    low: 0,
+    high: 1e6,
+  ),
+  MotoliiPropSpec(
+    'retime_out',
+    isWord: false,
+    kinds: _docKinds,
+    low: 0,
+    high: 1e6,
+  ),
+  MotoliiPropSpec(
+    'element_length',
+    isWord: false,
+    kinds: _docKinds,
+    low: 0,
+    high: 1e6,
+  ),
+  MotoliiPropSpec(
+    'element_at',
+    isWord: false,
+    kinds: _docKinds,
+    low: -1,
+    high: 1e12,
+  ),
+  MotoliiPropSpec(
+    'element_part',
+    isWord: false,
+    kinds: _docKinds,
+    low: 0,
+    high: 1e9,
+  ),
+  MotoliiPropSpec('element_text', isWord: true, kinds: {'text'}),
 ];
 
 /// Common CSS / Figma / After Effects / camelCase aliases normalized cleanly.
@@ -1914,24 +2085,46 @@ OpsValidationResult validateAndNormalizeOps(
           numVal = 1.0;
         }
       }
-      if ((spec.low != null && numVal < spec.low!) ||
-          (spec.high != null && numVal > spec.high!)) {
-        errors.add(
-          '$path.$prop: value $numVal is out of range [${spec.low}..${spec.high}]'
-          '${spec.note.isNotEmpty ? " (${spec.note})" : ""}.',
-        );
+      // Match C++ doc_knows (engine/document/edit/layer_edit.cpp): only non-finite
+      // values, strict 0..1 opacity, and 0/1 boolean flags are hard errors.
+      // Other slider ranges emit a warning without blocking valid expressions.
+      const strictRangeProps = {
+        'opacity',
+        'copy_opacity_end',
+        'visible',
+        'clip_invert',
+        'zigzag_smooth',
+        'falloff_invert',
+        'hanging',
+        'shadows',
+        'contact_shadows',
+        'keyed',
+        'mosh',
+        'render_alpha',
+      };
+      if (!numVal.isFinite) {
+        errors.add('$path.$prop: value must be finite.');
         return;
       }
-      // Unit-confusion guardrails: stroke_width/dash/dash_gap are in PIXELS,
-      // and letter_spacing is in thousandths of an em (not stage units / em).
+      if ((spec.low != null && numVal < spec.low!) ||
+          (spec.high != null && numVal > spec.high!)) {
+        final msg =
+            '$path.$prop: value $numVal is outside usual range [${spec.low}..${spec.high}]'
+            '${spec.note.isNotEmpty ? " (${spec.note})" : ""}.';
+        if (strictRangeProps.contains(prop)) {
+          errors.add(msg);
+          return;
+        }
+        warnings.add(msg);
+      }
+      // Unit-confusion guidance (warnings only so valid engine values are never blocked).
       if ((prop == 'stroke_width' || prop.endsWith(':stroke_width')) &&
           numVal > 0 &&
           numVal < 0.25) {
-        errors.add(
+        warnings.add(
           '$path.$prop: stroke_width is in PIXELS (e.g. 1..4), not stage units — '
-          '${numVal}px is sub-pixel and invisible. Use >= 0.5px (e.g. 1.5).',
+          '${numVal}px is sub-pixel and nearly invisible.',
         );
-        return;
       } else if ((prop == 'dash' || prop == 'dash_gap') &&
           numVal > 0 &&
           numVal < 0.5) {
@@ -2184,7 +2377,7 @@ OpsValidationResult validateAndNormalizeOps(
         '$path: auto-converted fill:"" to fill:"none" for hollow stroked shape.',
       );
     }
-    // Guardrail: hollow shape without a visible pixel stroke renders nothing.
+    // Warn when a hollow shape starts with no visible stroke (allowed for later keys/fx).
     if (nextOp == 'add' &&
         opLayerKind == 'shape' &&
         nextFile != 'null' &&
@@ -2192,7 +2385,7 @@ OpsValidationResult validateAndNormalizeOps(
       final hasStrokeColor = (nextSay['stroke'] ?? '').trim().isNotEmpty;
       final sw = nextSet['stroke_width'] ?? 0.0;
       if (!hasStrokeColor || sw < 0.25) {
-        errors.add(
+        warnings.add(
           '$path: hollow shape (fill:"none") needs both stroke (6-hex) and '
           'stroke_width in PIXELS (>= 0.5, e.g. 1.5) to be visible.',
         );
@@ -2283,10 +2476,13 @@ OpsValidationResult validateAndNormalizeOps(
         }
         if ((spec.low != null && keyVal < spec.low!) ||
             (spec.high != null && keyVal > spec.high!)) {
-          errors.add(
-            '$path.keys[$i]: value $keyVal for "$prop" is out of range [${spec.low}..${spec.high}].',
-          );
-          continue;
+          final msg =
+              '$path.keys[$i]: value $keyVal for "$prop" is outside usual range [${spec.low}..${spec.high}].';
+          if (prop == 'opacity' || prop == 'copy_opacity_end') {
+            errors.add(msg);
+            continue;
+          }
+          warnings.add(msg);
         }
       }
       nextKeys.add(
@@ -2339,9 +2535,13 @@ OpsValidationResult validateAndNormalizeOps(
         } else if (o.value != null &&
             ((spec.low != null && o.value! < spec.low!) ||
                 (spec.high != null && o.value! > spec.high!))) {
-          errors.add(
-            '$path: value ${o.value} for "$prop" is out of range [${spec.low}..${spec.high}].',
-          );
+          final msg =
+              '$path: value ${o.value} for "$prop" is outside usual range [${spec.low}..${spec.high}].';
+          if (prop == 'opacity' || prop == 'copy_opacity_end') {
+            errors.add(msg);
+          } else {
+            warnings.add(msg);
+          }
         }
       }
     }
@@ -2504,7 +2704,7 @@ String motoliiPropsReferenceByKind() {
     ],
     'Shape (rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer)':
         [
-          'fill (6-hex or "none"), stroke (6-hex), stroke_width (**PIXELS** e.g. 1..4 — NOT stage units!), stroke_align ("center"|"inside"|"outside"), cap ("butt"|"round"|"square"), join ("miter"|"round"|"bevel"), strokes (extra multi-outlines e.g. `"r1 r2"`, configured via `r1:stroke`, `r1:stroke_width`, `r1:dash`, `r1:dash_offset`, `r1:stroke_align`), wide (width/height aspect ratio; uniform-stroke W×H rect = size:H + wide:W/H), tall (Y multiplier, default 1 — stretches stroke vertically), round (0..0.5), points (3..360), inner (0..1), path (SVG d in stage units, **+y DOWN**), trim (0..1, keyframeable), trim_begin (0..1), trim_offset, dash (**PIXELS** e.g. 8), dash_gap (**PIXELS** e.g. 6), dash_offset (px), heads ("none"|"end"|"start"|"both"), head_size, head_shape, head_start, bloat (-1..1), zigzag, offset, boolean, morph, trail, copies (1..1000 — pair with `script` `each()` / Cavalry), connect / connect_reach (native plexus lines)',
+          'fill (6-hex or "none"), stroke (6-hex), stroke_width (**PIXELS** e.g. 1..4 — NOT stage units!), stroke_align ("center"|"inside"|"outside"), cap ("butt"|"round"|"square"), join ("miter"|"round"|"bevel"), strokes (extra multi-outlines e.g. `"r1 r2"`, configured via `r1:stroke`, `r1:stroke_width`, `r1:dash`, `r1:dash_offset`, `r1:stroke_align`), wide (width/height aspect ratio; uniform-stroke W×H rect = size:H + wide:W/H), tall (Y multiplier, default 1 — stretches stroke vertically), round (0..0.5), points (0.1..360; squircle p = 0.1..40), inner (0..1), path (SVG d in stage units, **+y DOWN**), trim (0..1, keyframeable), trim_begin (0..1), trim_offset, dash (**PIXELS** e.g. 8), dash_gap (**PIXELS** e.g. 6), dash_offset (px), heads ("none"|"end"|"start"|"both"), head_size, head_shape, head_start, bloat (-4..4), zigzag, offset, boolean, morph, trail, copies (1..1000 — pair with `script` `each()` / Cavalry), connect / connect_reach (native plexus lines)',
         ],
     'Text (kind:"text", omit file for default font — real vector paths!)': [
       'text, file (font path), text_styles (CSS range/@hiragana/@katakana/@kanji), fill (6-hex or "none"), stroke (6-hex), stroke_width (**PIXELS**), size (stage units: ~0.04..0.06 micro-info, ~0.10 caption, ~0.50 display), align (0=left, 0.5=center, 1=right — or "left"|"center"|"right"), letter_spacing (**thousandths of em**: -20 tight, 80..120 wide — NOT 0.08!), line_spacing (multiplier, default 1.2), italic (-90..90), wrap ("none"|"word"|"smart"|"character"|"ellipsis"|"vertical"), wrap_at, writing ("horizontal"|"vertical"), split ("none"|"letters"|"words"|"lines"), stagger (seconds per split glyph/word/line), trim (0..1 — path trim draw-on works directly on text!), trim_begin (0..1), trim_offset, dash (**PIXELS**), dash_gap (**PIXELS**), path_ops (round/bloat/zigzag/offset/rough)',

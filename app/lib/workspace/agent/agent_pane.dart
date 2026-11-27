@@ -527,7 +527,9 @@ class _AgentPaneState extends State<AgentPane> {
   /// Puts a new file the agent wrote on the selected layer, as the Effects shelf puts an empty one (empty_effect.dart).
   void _put(WorkspaceController ws, AcpChatSession talk, String file) {
     final isPack = file.endsWith('/vism.json') || file == 'vism.json';
-    if (!isPack && !RegExp(r'\.(wgsl|fs|js|css|am|mjs)$').hasMatch(file)) {
+    if (!isPack &&
+        !RegExp(r'\.(wgsl|fs|glsl|js|mjs|css|am|lua|anm2|obj2|scn2|tra2|af)$')
+            .hasMatch(file)) {
       return;
     }
     putEffectFile(
@@ -793,7 +795,10 @@ class _AgentPaneState extends State<AgentPane> {
       reloadAgentShelves(ws);
       return;
     }
-    if (!RegExp(r'\.(wgsl|fs|js|css|am|mjs)$').hasMatch(file)) return;
+    if (!RegExp(r'\.(wgsl|fs|glsl|js|mjs|css|am|lua|anm2|obj2|scn2|tra2|af)$')
+        .hasMatch(file)) {
+      return;
+    }
     readCodeFile(ws, file, (done, why) {
       if (!done) {
         talk.tell('${file.split('/').last} does not run: ${why.trim()}');

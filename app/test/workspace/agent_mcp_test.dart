@@ -549,7 +549,7 @@ struct Params {
     );
     expect(badRes.errors.any((e) => e.contains('unknown shape')), isTrue);
     expect(badRes.errors.any((e) => e.contains('stroke_width')), isTrue);
-    expect(badRes.errors.any((e) => e.contains('[0.0..0.5]')), isTrue);
+    expect(badRes.warnings.any((w) => w.contains('[0.0..0.5]')), isTrue);
     expect(badRes.errors.any((e) => e.contains('2.5d, 2d, 3d')), isTrue);
     expect(badRes.errors.any((e) => e.contains('not keyframeable')), isTrue);
     expect(badRes.errors.any((e) => e.contains('file not found')), isTrue);
@@ -1065,7 +1065,7 @@ struct Params {
     },
   );
 
-  test('validateAndNormalizeOps enforces hard errors for invisible strokes/hollow shapes and maps width/height', () {
+  test('validateAndNormalizeOps warns on invisible strokes/hollow shapes without blocking engine values and maps width/height', () {
     final parsed = parsePanelOpsJson(
       jsonEncode({
         'ops': [
@@ -1129,11 +1129,11 @@ struct Params {
     );
     expect(parsed.error, isNull);
     final checked = validateAndNormalizeOps(parsed.ops);
-    final errText = checked.errors.join('\n');
-    expect(errText, contains('stroke_width is in PIXELS'));
-    expect(errText, contains('hollow shape (fill:"none") needs both stroke'));
+    expect(checked.errors, isEmpty);
 
     final warnText = checked.warnings.join('\n');
+    expect(warnText, contains('stroke_width is in PIXELS'));
+    expect(warnText, contains('hollow shape (fill:"none") needs both stroke'));
     expect(warnText, contains('dash is in PIXELS'));
     expect(warnText, contains('dash_gap is in PIXELS'));
     expect(warnText, contains('stretches stroke_width unevenly'));
