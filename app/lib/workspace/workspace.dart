@@ -187,6 +187,7 @@ class WorkspaceState extends State<Workspace> {
   void keepPoster() => _session.keepPoster(posterPath());
 
   bool home = false;
+  bool _openFailed = false;
 
   /// The other projects in the same folder.
   List<String> beside = const [];
@@ -386,10 +387,14 @@ class WorkspaceState extends State<Workspace> {
       // Never strand the user on a dead blank canvas if opening a project fails.
       if (mounted) {
         ws.notice = 'Could not open ${doc.split('/').last}';
-        setState(() => home = true);
+        setState(() {
+          _openFailed = true;
+          home = true;
+        });
       }
       return;
     }
+    _openFailed = false;
     _session.followOnOpen(ws);
     documentPath = doc;
     beside = _documents();
@@ -486,7 +491,8 @@ class WorkspaceState extends State<Workspace> {
           color: WindowTokens.ground,
           child: Stack(
             children: [
-              Overlay(key: ValueKey(_overlayGen), initialEntries: [_entry]),
+              if (projectOpen(ws))
+                Overlay(key: ValueKey(_overlayGen), initialEntries: [_entry]),
               if (home)
                 Positioned.fill(
                   child: Overlay(
@@ -527,10 +533,10 @@ class WorkspaceState extends State<Workspace> {
         ),
       ),
     );
-    // The project is still opening, so no panel is built yet (unless Home was forced on open failure).
+    // The project is still opening, so no panel is built yet (unless opening failed and Home took over).
     if (!projectOpen(ws)) {
       _framed = null;
-      return home
+      return home && _openFailed
           ? WindowZoomed(child: window)
           : ColoredBox(color: WindowTokens.ground);
     }
