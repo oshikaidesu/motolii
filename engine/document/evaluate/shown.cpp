@@ -281,15 +281,44 @@ bool doc_frame(Doc& d, int layer, double now, double* frame) {
           x0 = std::min(x0, around[2 * i]), x1 = std::max(x1, around[2 * i]),
           y0 = std::min(y0, around[2 * i + 1]),
           y1 = std::max(y1, around[2 * i + 1]);
-        // The middle stays the layer's own. The bounds reach as far each way as
-        // the outline goes on its farther side.
-        frame[2] = 2.0 * std::max(frame[0] - x0, x1 - frame[0]),
-        frame[3] = 2.0 * std::max(frame[1] - y0, y1 - frame[1]), frame[4] = 0.0;
+        // Tight outline bounds without symmetric overhang; pivot stays in [5..6].
+        frame[0] = 0.5 * (x0 + x1);
+        frame[1] = 0.5 * (y0 + y1);
+        frame[2] = x1 - x0;
+        frame[3] = y1 - y0;
+        frame[4] = 0.0;
       } else if (doc_covers(d, layer, now, box))
         frame[2] = box[2], frame[3] = box[3], frame[4] = 0.0;
     }
   }
   return true;
+}
+
+int doc_layer_at_entity(const Doc& d, const Stage& s, utils::Entity entity) {
+  if (entity.isNull()) return 0;
+  const Mesh* hitMesh = nullptr;
+  for (const Stage::Renderable& r : s.renderables) {
+    if (r.thing == entity) {
+      hitMesh = r.of;
+      break;
+    }
+  }
+  for (const auto& [layer, t] : d.on_stage.shown) {
+    if (!t.in) continue;
+    if (t.solid && t.solid->asset) {
+      const utils::Entity* ents = t.solid->asset->getEntities();
+      const size_t count = t.solid->asset->getEntityCount();
+      for (size_t i = 0; i < count; ++i)
+        if (ents[i] == entity) return layer;
+    }
+    if (!hitMesh) continue;
+    if ((t.video && t.video->sheet == hitMesh) ||
+        (t.drawn && t.drawn->sheet == hitMesh) || t.shape == hitMesh)
+      return layer;
+    for (const auto& dp : t.deep)
+      if (dp.sheet && dp.sheet->sheet == hitMesh) return layer;
+  }
+  return 0;
 }
 
 int doc_shows(Doc& d, int layer, const char* name, double at, double* is) {

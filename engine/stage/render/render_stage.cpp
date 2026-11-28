@@ -99,6 +99,7 @@ Stage open_stage(int w, int h) {
   s.view->setMultiSampleAntiAliasingOptions(
       {.enabled = true, .sampleCount = 4});
   s.view->setScreenSpaceRefractionEnabled(true);
+  s.view->setTransparentPickingEnabled(true);
   s.view->setVisibleLayers(0x03, 0x03);
   Renderer::ClearOptions clear{};
   // Clear to transparent, not black. The stage's own view covers all of it

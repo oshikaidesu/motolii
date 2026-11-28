@@ -478,6 +478,7 @@ void snapshot_time(Motolii* m) {
   rapidjson::StringBuffer out;
   SnapshotWriter w(out);
   w.StartObject();
+  if (m->window.pickHit > 0) w.Key("pickHit"), w.Int(m->window.pickHit);
   w.Key("layer"), w.StartObject();
   for (int i = 0; i < n; ++i) {
     const int t = layers[i];

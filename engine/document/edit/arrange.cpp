@@ -27,7 +27,9 @@
 namespace motolii {
 
 using filament::math::float2;
+using filament::math::float3;
 using filament::math::mat4;
+using filament::math::max;
 namespace math = filament::math;
 
 namespace {
@@ -231,14 +233,35 @@ int doc_outline(Doc& d, int layer, double now, double* xy) {
     return 0;
   const math::mat4 place = doc_shown_at(d, layer, now);
   std::vector<math::double2> p;
-  // Use the mesh vertices when they are available, taking about 600 of them at
-  // most.
-  if (const Mesh* shape = d.on_stage.shown[layer].shape;
-      shape && !shape->pos.empty()) {
-    const size_t step = std::max<size_t>(1, shape->pos.size() / 600);
-    for (size_t i = 0; i < shape->pos.size(); i += step)
+  const DocShownLayer& shown = d.on_stage.shown[layer];
+  // Use real mesh vertices when available (3D shapes and cut/extruded vector
+  // shapes), taking about 600 of them at most.
+  const Mesh* mesh = (shown.shape && !shown.shape->pos.empty())
+                         ? shown.shape
+                     : (shown.drawn && shown.drawn->cut && shown.drawn->sheet &&
+                        !shown.drawn->sheet->pos.empty())
+                         ? shown.drawn->sheet
+                         : nullptr;
+  if (mesh) {
+    const size_t step = std::max<size_t>(1, mesh->pos.size() / 600);
+    for (size_t i = 0; i < mesh->pos.size(); i += step)
       p.push_back(doc_seen(
-          d, (place * math::double4{math::double3(shape->pos[i]), 1.0}).xyz));
+          d, (place * math::double4{math::double3(mesh->pos[i]), 1.0}).xyz));
+  } else if (shown.drawn && shown.drawn->bentSeen && shown.drawn->sheet &&
+             !shown.drawn->sheet->pos.empty()) {
+    float3 quad{0.f};
+    for (const float3& v : shown.drawn->sheet->pos) quad = max(quad, abs(v));
+    const auto b = shown.drawn->bentBox;
+    const float x0 = quad.x * (2.f * b.x - 1.f),
+                x1 = quad.x * (2.f * b.z - 1.f),
+                y0 = quad.y * (1.f - 2.f * b.w),
+                y1 = quad.y * (1.f - 2.f * b.y);
+    for (int corner = 0; corner < (deep > 0.f ? 8 : 4); ++corner)
+      p.push_back(
+          doc_seen(d, (place * math::double4{corner & 1 ? x1 : x0,
+                                             corner & 2 ? y1 : y0,
+                                             corner & 4 ? deep : -deep, 1.0})
+                          .xyz));
   } else
     for (int corner = 0; corner < (deep > 0.f ? 8 : 4); ++corner)
       p.push_back(

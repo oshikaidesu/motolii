@@ -4,6 +4,8 @@
 // calls answer with, and the live side of the window, which is the stage's
 // frame, the preview, selection, playback and the timing report.
 #include <atomic>
+#include <cstdint>
+#include <memory>
 #include <set>
 #include <string>
 
@@ -13,11 +15,24 @@ namespace motolii {
 
 struct Doc;
 
+// Shared lock-free handoff for Filament's async View::pick() callback on the
+// driver thread; survives Motolii teardown without dangling pointers.
+struct PickResult {
+  std::atomic<uint32_t> entity{0};
+  std::atomic<uint64_t> seq{0};
+};
+
 // What the window has selected, opened and asked to be told.
 struct WindowState {
   // The layer selected in the window and the layer under the pointer. Both are
   // marked in the preview.
   int pick = 0, hover = 0;
+  // Async GPU picking state (Filament View::pick).
+  bool pickRequested = false;
+  double pickX = 0.0, pickY = 0.0;
+  int pickHit = 0;
+  uint64_t pickSeenSeq = 0;
+  std::shared_ptr<PickResult> pickResult = std::make_shared<PickResult>();
   // Layers whose changing values the window displays. Their values are included
   // in the snapshot of the current time.
   std::set<int> watched;

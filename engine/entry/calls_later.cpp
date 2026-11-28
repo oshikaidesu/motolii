@@ -511,6 +511,21 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
         // layer: picked, number: under pointer.
         else if (c == "pick")
           ok = pick_is(m, layer, (int)number);
+        // word: "x y" in composition px for Filament View::pick().
+        else if (c == "pick_at") {
+          double px = 0.0, py = 0.0;
+          if (std::sscanf(w.c_str(), "%lf %lf", &px, &py) == 2) {
+            m->window.pickX = px;
+            m->window.pickY = py;
+            m->window.pickRequested = true;
+            m->render_thread.changed = true;
+            ok = 1;
+          } else {
+            m->window.pickRequested = false;
+            m->window.pickHit = 0;
+            ok = 1;
+          }
+        }
         // word: space-separated layer ids to track in previews.
         else if (c == "watch") {
           m->window.watched.clear();

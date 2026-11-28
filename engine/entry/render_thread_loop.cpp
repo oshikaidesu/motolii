@@ -6,6 +6,8 @@
 #include <filament/Renderer.h>
 #include <filament/ToneMapper.h>
 #include <filament/View.h>
+#include <filament/Viewport.h>
+#include <utils/Entity.h>
 #include <gst/gst.h>
 #include <sqlite3.h>
 #ifdef __APPLE__
@@ -301,6 +303,26 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
           broke_one(m, why);
         }
       }
+      if (m->window.pickResult) {
+        const uint64_t seq =
+            m->window.pickResult->seq.load(std::memory_order_acquire);
+        if (seq != m->window.pickSeenSeq) {
+          m->window.pickSeenSeq = seq;
+          const uint32_t eid =
+              m->window.pickResult->entity.load(std::memory_order_relaxed);
+          int hit = 0;
+          {
+            std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
+            hit = doc_layer_at_entity(*m->d, *m->s, utils::Entity::import(eid));
+          }
+          if (hit != m->window.pickHit) {
+            m->window.pickHit = hit;
+            std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
+            snapshot_time(m);
+            snapshot_notify(m);
+          }
+        }
+      }
       if (m->live && beat != m->display.drew_at && !m->playback.playing &&
           !m->render_thread.changed && beat != m->display.still_at)
         m->display.still_at = beat, ++m->timing.beats_still;
@@ -423,12 +445,35 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       // During playback, use a cached frame if one exists.
       if (!m->playback.playing || m->d->working_camera.asked ||
           m->window.second || m->s->transparentStage ||
+          m->window.pickRequested ||
           !stage_cache_show(m->playback.cache, *m->s, m->live, m->playback.now,
                             RATE)) {
         if (m->playback.cache.dirty_scene) {
           std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
           time_is(*m->s, m->playback.now);
           m->playback.cache.dirty_scene = false;
+        }
+        if (m->window.pickRequested) {
+          m->window.pickRequested = false;
+          const auto vp = m->s->view->getViewport();
+          if (vp.width > 0 && vp.height > 0 && m->s->w > 0 && m->s->h > 0) {
+            const uint32_t px = (uint32_t)std::clamp(
+                std::lround(m->window.pickX * (double)vp.width / m->s->w), 0L,
+                (long)vp.width - 1);
+            const uint32_t py = (uint32_t)std::clamp(
+                std::lround((double)(m->s->h - m->window.pickY) *
+                            (double)vp.height / m->s->h),
+                0L, (long)vp.height - 1);
+            auto slot = m->window.pickResult;
+            m->s->view->pick(
+                px, py,
+                [slot = std::move(slot)](
+                    filament::View::PickingQueryResult const& res) {
+                  slot->entity.store(res.renderable.getId(),
+                                     std::memory_order_relaxed);
+                  slot->seq.fetch_add(1, std::memory_order_release);
+                });
+          }
         }
         live_camera(m);
       }
