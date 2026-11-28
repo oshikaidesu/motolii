@@ -6,7 +6,8 @@ import 'package:acpd/acpd.dart'
 
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/storage/agent_files.dart'
-    show listProjectFonts, readBase64Image;
+    show imageMimeForPath, listProjectFonts, readBase64Image;
+import 'package:motolii/storage/shelf_disk.dart' show readTextIfThere;
 import 'package:motolii/workspace/agent/reference_analysis.dart'
     show analyzeReferenceImage;
 import 'package:motolii/workspace/inspector_feed/cards.dart';
@@ -136,7 +137,7 @@ String _weaponMapLines(String fresh) => [
   '- Orbit/follow/spring/modulators: `op:"relate"` (`{"op":"relate","file":"Around.js","layers":[1,2],"layer":1}`, `relations`) or `kind:"behaviour"` (`oscillator`/`noise`/`stagger` + `<prop>_by:<id>`).',
   '- Auto layout: `.css` (`flex_row.css`, `bento_grid.css`, `expressions`) via `fx`.',
   '- Cross-layer dynamic HUD/leaders/telemetry/waveforms: ONE 2D p5.js (`$fresh/hud.js`, `{"op":"add","kind":"image","file":"<abs>.js","props":{"name":"HUD","space":"2d","size":3.2154}}`; `clear()`, `layer("Name").bounds`, `stage.time`, `audio.bass`, `setLineDash([6,4])`, and `// --track@name:Label,min,max,def` Inspector sliders; `reload_file` to iterate; never spam static SVGs).',
-  '- Texture/optical FX: `fx` (`effects`, incl. AviUtl2 `Halftone`/`Dither`/`Canny`). Bespoke static mark: ONE `op:"import_svg"` (`viewBox="0 0 1920 1080"`).',
+  '- Texture/optical/GPU FX: `fx` (`effects`, incl. TypeGPU `.tgpu.js` with pure-JS `\'use gpu\'` compute/fragment shaders, `.wgsl`, ISF/Shadertoy `.fs`, Three.js TSL `.js`, AviUtl2). Bespoke static mark: ONE `op:"import_svg"` (`viewBox="0 0 1920 1080"`).',
 ].join('\n');
 
 /// Concise, restraint-first Motolii harness guide injected into ACP context.
@@ -274,29 +275,42 @@ Future<List<ContentBlock>> ownedFor(
   final refSummaries = <String>[];
   for (final path in attachments) {
     final mode = referenceModes[path] ?? ReferenceMode.style;
-    final analysis = await analyzeReferenceImage(path);
-    if (analysis != null) {
-      refSummaries.add(
-        '${analysis.toPromptSummary()}\n'
-        '  ${mode.promptDirective(hasExistingLayers: hasExistingLayers)}',
-      );
-    } else if (hasExistingLayers) {
-      refSummaries.add(
-        '- ${path.split('/').last}: ${mode.promptDirective(hasExistingLayers: hasExistingLayers)}',
-      );
-    }
-    final img = supportsImage
-        ? (await downscalePngForVision(path, maxWidth: 640) ??
-              readBase64Image(path))
-        : null;
-    if (img != null) {
-      extraBlocks.add(
-        ImageContent(
-          data: img.data,
-          mimeType: img.mimeType,
-          uri: Uri.file(path).toString(),
-        ),
-      );
+    final isImg = imageMimeForPath(path) != null;
+    if (isImg) {
+      final analysis = await analyzeReferenceImage(path);
+      if (analysis != null) {
+        refSummaries.add(
+          '${analysis.toPromptSummary()}\n'
+          '  ${mode.promptDirective(hasExistingLayers: hasExistingLayers)}',
+        );
+      } else if (hasExistingLayers) {
+        refSummaries.add(
+          '- ${path.split('/').last}: ${mode.promptDirective(hasExistingLayers: hasExistingLayers)}',
+        );
+      }
+      final img = supportsImage
+          ? (await downscalePngForVision(path, maxWidth: 640) ??
+                readBase64Image(path))
+          : null;
+      if (img != null) {
+        extraBlocks.add(
+          ImageContent(
+            data: img.data,
+            mimeType: img.mimeType,
+            uri: Uri.file(path).toString(),
+          ),
+        );
+      }
+    } else {
+      // Inline attached text/Markdown/code reference notes (e.g. resolved X/Twitter
+      // posts, GitHub/Gist code, Shadertoy/CodePen metadata) directly on Turn 0.
+      final body = readTextIfThere(path);
+      if (body != null && body.trim().isNotEmpty) {
+        final clipped = body.length > 24000
+            ? '${body.substring(0, 24000)}\n...(truncated)'
+            : body;
+        extraBlocks.add(TextContentBlock(text: clipped));
+      }
     }
     extraBlocks.add(
       ResourceLink(

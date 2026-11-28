@@ -32,7 +32,7 @@ import 'package:motolii/storage/pasteboard_files.dart'
 import 'package:motolii/storage/reference_intake.dart'
     show
         extractReferenceUrls,
-        fetchReferenceImageFromUrl,
+        fetchReferenceFromUrl,
         isReferenceImageUrl,
         keepReferenceImageCopy;
 import 'package:motolii/storage/script_files.dart' show textOf;
@@ -210,17 +210,28 @@ class _AgentPaneState extends State<AgentPane> {
     final refDir = '${ownFolder()}/references';
     try {
       for (final u in urls) {
-        final fetched = await fetchReferenceImageFromUrl(u, refDir);
+        final fetched = await fetchReferenceFromUrl(u, refDir);
         if (!mounted) return;
-        if (fetched.path case final p?) {
+        var addedAny = false;
+        for (final p in fetched.imagePaths) {
           if (!_attachments.contains(p)) {
             setState(() => _attachments.add(p));
             unawaited(
               _warmReferenceAnalysis(p, sourceUrl: fetched.resolvedUrl ?? u),
             );
+            addedAny = true;
           }
-        } else if (fetched.error case final err?) {
-          WorkspaceScope.read(context).notice = 'Reference URL: $err';
+        }
+        if (fetched.notePath case final np? when !_attachments.contains(np)) {
+          setState(() => _attachments.add(np));
+          addedAny = true;
+        }
+        if (addedAny && fetched.detectedKind != null) {
+          WorkspaceScope.read(context).notice =
+              'Imported reference → ${fetched.detectedKind}';
+        } else if (!addedAny && fetched.error != null) {
+          WorkspaceScope.read(context).notice =
+              'Reference URL: ${fetched.error}';
         }
       }
     } finally {
@@ -327,9 +338,12 @@ class _AgentPaneState extends State<AgentPane> {
         (trimmed.isEmpty && _attachments.isEmpty)) {
       return;
     }
+    final hasUrlNote = _attachments.any((p) => p.endsWith('.md'));
     final text = trimmed.isNotEmpty
         ? rawText
-        : 'このリファレンス画像の雰囲気を今のシーンに活かして（元の構図・レイヤーは保って）';
+        : (hasUrlNote
+              ? 'このリンク先の表現を特定して、Motolii のネイティブ機能（TypeGPU `.tgpu.js` / WGSL / ISF / Three.js TSL / p5.js / レイヤー表現）でそのまま再現・持ち込んで'
+              : 'このリファレンス画像の雰囲気を今のシーンに活かして（元の構図・レイヤーは保って）');
     _say.clear();
     final inlineUrls = extractReferenceUrls(text);
     if (inlineUrls.isNotEmpty) {
@@ -1206,7 +1220,7 @@ class _AgentPaneState extends State<AgentPane> {
                 Text(
                   '• Talk（既定）: まずチャットボットのように 1–2 秒で相談（シーンは変更せず安全）\n'
                   '• Edit: 合意した案を 1 ステップで反映（base64 なしの軽量空間マップで高速動作）\n'
-                  '• Cmd+V / D&D / Pinterest URL で参考画像添付、STYLE バッジで元構図を維持',
+                  '• Cmd+V / D&D / X(Twitter)・GitHub・Pinterest URL で参考画像や表現を自動取得',
                   style: TextStyles.micro(Grey.g76).copyWith(height: 1.55),
                 ),
               ],

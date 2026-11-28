@@ -22,7 +22,14 @@ import 'package:motolii/inspector/custom_card_body.dart' show CardParamNames;
 import 'package:motolii/storage/agent_files.dart';
 import 'package:motolii/storage/agent_mcp_transport.dart';
 import 'package:motolii/storage/reference_intake.dart'
-    show extractImageUrlFromHtml, extractReferenceUrls, isReferenceImageUrl;
+    show
+        detectMotoliiTarget,
+        extractImageUrlFromHtml,
+        extractReferenceUrls,
+        githubBlobToRawUrl,
+        isReferenceImageUrl,
+        parseFxTwitterResponse,
+        parseTwitterStatusUrl;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show parsePanelOpsJson;
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
@@ -1184,6 +1191,107 @@ struct Params {
     );
     expect(isReferenceImageUrl('https://example.com/poster.png?v=1'), isTrue);
     expect(isReferenceImageUrl('https://example.com/article'), isFalse);
+
+    // X / Twitter, GitHub / Gist, and creative-coding URL recognition
+    expect(
+      isReferenceImageUrl('https://x.com/shaderdev/status/1234567890123456789'),
+      isTrue,
+    );
+    expect(
+      isReferenceImageUrl(
+        'https://twitter.com/user/status/999888777666555444?s=20',
+      ),
+      isTrue,
+    );
+    expect(
+      parseTwitterStatusUrl(
+        'https://x.com/TypeGPU/status/1899999999999999999?s=20',
+      ),
+      (user: 'TypeGPU', id: '1899999999999999999'),
+    );
+    expect(
+      githubBlobToRawUrl(
+        'https://github.com/org/repo/blob/main/shaders/wave.tgpu.js',
+      ),
+      'https://raw.githubusercontent.com/org/repo/main/shaders/wave.tgpu.js',
+    );
+    expect(
+      isReferenceImageUrl('https://github.com/software-mansion/TypeGPU'),
+      isTrue,
+    );
+    expect(
+      isReferenceImageUrl('https://www.shadertoy.com/view/XsXXDn'),
+      isTrue,
+    );
+
+    // FxTwitter JSON payload parsing (text, expanded facet links, photos, video thumb, quote)
+    final parsedPost = parseFxTwitterResponse({
+      'code': 200,
+      'tweet': {
+        'url': 'https://x.com/gpu_artist/status/42',
+        'text': 'Built a pure JS compute prism shader with TypeGPU!',
+        'raw_text': {
+          'facets': [
+            {
+              'original': 'https://t.co/abc',
+              'replacement':
+                  'https://github.com/gpu/prism/blob/main/prism.tgpu.js',
+            },
+          ],
+        },
+        'author': {'name': 'GPU Artist', 'screen_name': 'gpu_artist'},
+        'media': {
+          'photos': [
+            {'url': 'https://pbs.twimg.com/media/shot1.jpg'},
+          ],
+          'videos': [
+            {
+              'thumbnail_url':
+                  'https://pbs.twimg.com/ext_tw_video_thumb/v1.jpg',
+              'url': 'https://video.twimg.com/ext_tw_video/v1.mp4',
+            },
+          ],
+        },
+        'quote': {
+          'author': {'screen_name': 'typegpu'},
+          'text': 'Try "use gpu" in 0.12!',
+        },
+      },
+    });
+    expect(parsedPost, isNotNull);
+    expect(parsedPost!.authorHandle, 'gpu_artist');
+    expect(parsedPost.photoUrls, ['https://pbs.twimg.com/media/shot1.jpg']);
+    expect(parsedPost.videoThumbUrls, [
+      'https://pbs.twimg.com/ext_tw_video_thumb/v1.jpg',
+    ]);
+    expect(parsedPost.linkedUrls, [
+      'https://github.com/gpu/prism/blob/main/prism.tgpu.js',
+    ]);
+    expect(parsedPost.quoteSummary, '@typegpu: Try "use gpu" in 0.12!');
+
+    // Automatic Motolii expression target classification
+    expect(
+      detectMotoliiTarget("import tgpu from 'typegpu'; () => { 'use gpu'; }"),
+      'TypeGPU (.tgpu.js)',
+    );
+    expect(
+      detectMotoliiTarget('@compute @workgroup_size(8, 8) fn main() {}'),
+      'WGSL (.wgsl)',
+    );
+    expect(
+      detectMotoliiTarget(
+        'void mainImage(out vec4 fragColor, in vec2 fragCoord)',
+      ),
+      'ISF / Shadertoy (.fs)',
+    );
+    expect(
+      detectMotoliiTarget("import { uv } from 'three/tsl';"),
+      'Three.js TSL (.js)',
+    );
+    expect(
+      detectMotoliiTarget('function setup() { createCanvas(1920, 1080); }'),
+      'p5.js 2D Sketch (.js)',
+    );
 
     final urls = extractReferenceUrls(
       'Make it like https://www.pinterest.com/pin/987654321/ and https://example.com/a.webp.',

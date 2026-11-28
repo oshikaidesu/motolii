@@ -32,8 +32,9 @@ import 'package:motolii/storage/agent_files.dart'
     show readAgentBytes, readBase64Image, readOptionalTextFile, writeAgentBytes;
 import 'package:motolii/storage/agent_mcp_transport.dart';
 import 'package:motolii/storage/reference_intake.dart'
-    show fetchReferenceImageFromUrl;
-import 'package:motolii/storage/shelf_disk.dart' show listFilesIn, makeFolder;
+    show ReferenceIntakeResult, fetchReferenceFromUrl;
+import 'package:motolii/storage/shelf_disk.dart'
+    show listFilesIn, makeFolder, readTextIfThere;
 import 'package:motolii/storage/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show PanelOp, parsePanelList;
@@ -495,9 +496,9 @@ class MotoliiMcpBridge {
     },
     {
       'name': 'analyze_reference',
-      'title': 'Analyze Reference Image or Pinterest URL',
+      'title': 'Analyze Reference (Image / X / URL)',
       'annotations': _readOnlyAnnotations,
-      'description': 'Extract exact HEX palette shares, ground/ink contrast, margins, and focal zone from a local image `path` or image/Pinterest `url`.',
+      'description': 'Resolve X/Twitter, GitHub, Shadertoy, Pinterest URL or local path: palette, linked code, and Motolii target (.tgpu.js/.wgsl/.fs/TSL/p5).',
       'inputSchema': {
         'type': 'object',
         'properties': {
@@ -1453,53 +1454,70 @@ class MotoliiMcpBridge {
         var refPath = '${args['path'] ?? ''}'.trim();
         final refUrl = '${args['url'] ?? ''}'.trim();
         String? resolvedUrl;
+        ReferenceIntakeResult? intake;
         if (refPath.isEmpty && refUrl.isNotEmpty) {
-          final fetched = await fetchReferenceImageFromUrl(
+          intake = await fetchReferenceFromUrl(
             refUrl,
             '${ownFolder()}/references',
           );
-          if (fetched.path == null) {
+          if (intake.imagePaths.isEmpty && intake.notePath == null) {
             return _text(
-              fetched.error ?? 'Failed to fetch reference image from $refUrl.',
+              intake.error ?? 'Failed to fetch reference from $refUrl.',
               isError: true,
             );
           }
-          refPath = fetched.path!;
-          resolvedUrl = fetched.resolvedUrl ?? refUrl;
+          if (intake.imagePaths.isNotEmpty) refPath = intake.imagePaths.first;
+          resolvedUrl = intake.resolvedUrl ?? refUrl;
         }
-        if (refPath.isEmpty) {
+        if (refPath.isEmpty && intake?.notePath == null) {
           return _text('Provide either "path" or "url".', isError: true);
         }
-        final analysis = await analyzeReferenceImage(
-          refPath,
-          sourceUrl: resolvedUrl ?? (refUrl.isNotEmpty ? refUrl : null),
-        );
-        if (analysis == null) {
+        final analysis = refPath.isNotEmpty
+            ? await analyzeReferenceImage(
+                refPath,
+                sourceUrl: resolvedUrl ?? (refUrl.isNotEmpty ? refUrl : null),
+              )
+            : null;
+        final noteText = intake?.notePath != null
+            ? readTextIfThere(intake!.notePath!)
+            : null;
+        if (analysis == null && (noteText == null || noteText.isEmpty)) {
           return _text(
             'Could not decode reference image at "$refPath".',
             isError: true,
           );
         }
-        final preview = includeImages
+        final preview = (analysis != null && includeImages)
             ? (await downscalePngForVision(refPath, maxWidth: 800) ??
                   readBase64Image(refPath))
             : null;
-        _emitVisual(
-          tool: 'analyze_reference',
-          title:
-              '${refPath.split('/').last} · ${analysis.theme} · ${analysis.focusZone}',
-          badge: 'REF',
-          path: refPath,
-          swatches: [for (final s in analysis.palette.take(6)) s.argb],
-        );
+        if (analysis != null) {
+          _emitVisual(
+            tool: 'analyze_reference',
+            title:
+                '${refPath.split('/').last} · ${analysis.theme} · ${analysis.focusZone}',
+            badge: 'REF',
+            path: refPath,
+            swatches: [for (final s in analysis.palette.take(6)) s.argb],
+          );
+        }
         return {
           'content': [
             {
               'type': 'text',
               'text': const JsonEncoder.withIndent('  ').convert({
                 'ok': true,
-                ...analysis.toJson(),
-                'summary': analysis.toPromptSummary(),
+                if (analysis != null) ...analysis.toJson(),
+                if (analysis != null) 'summary': analysis.toPromptSummary(),
+                if (intake?.detectedKind != null)
+                  'detectedKind': intake!.detectedKind,
+                if (intake?.notePath != null) 'notePath': intake!.notePath,
+                if (intake != null && intake.imagePaths.length > 1)
+                  'allImagePaths': intake.imagePaths,
+                if (intake != null && intake.linkedUrls.isNotEmpty)
+                  'linkedUrls': intake.linkedUrls,
+                if (noteText != null && noteText.isNotEmpty)
+                  'referenceNote': noteText,
               }),
             },
             if (preview != null)
