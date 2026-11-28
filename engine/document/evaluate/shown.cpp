@@ -246,27 +246,48 @@ bool doc_frame(Doc& d, int layer, double now, double* frame) {
   frame[5] = pivot.x, frame[6] = pivot.y,
   frame[7] = 2.0 * deep * size * std::fabs(sz) * point;
   // A layer that is rotated about an axis other than the camera's, or that has
-  // a parent, gets the upright box of what it covers as its bounds.
+  // a parent, gets its exact projected oriented box when still flat and
+  // orthogonal on screen, otherwise the upright box of its outline.
   double box[4];
   if (doc_number(d, layer, "rotate_x", now, 0) != 0.0 ||
       doc_number(d, layer, "rotate_y", now, 0) != 0.0 ||
       doc_number(d, layer, "parent", 0, 0) != 0.0) {
-    // Pairs of x and y that outline what the layer covers, taken from its own
-    // points where they are at hand, see doc_outline.
-    double around[128];
-    const int n = doc_outline(d, layer, now, around);
-    if (n > 2) {
-      double x0 = around[0], x1 = x0, y0 = around[1], y1 = y0;
-      for (int i = 1; i < n; ++i)
-        x0 = std::min(x0, around[2 * i]), x1 = std::max(x1, around[2 * i]),
-        y0 = std::min(y0, around[2 * i + 1]),
-        y1 = std::max(y1, around[2 * i + 1]);
-      // The middle stays the layer's own. The bounds reach as far each way as
-      // the outline goes on its farther side.
-      frame[2] = 2.0 * std::max(frame[0] - x0, x1 - frame[0]),
-      frame[3] = 2.0 * std::max(frame[1] - y0, y1 - frame[1]), frame[4] = 0.0;
-    } else if (doc_covers(d, layer, now, box))
-      frame[2] = box[2], frame[3] = box[3], frame[4] = 0.0;
+    bool oriented = false;
+    if (deep <= 1e-6f) {
+      const math::mat4 place = doc_shown_at(d, layer, now);
+      math::double2 ex =
+          doc_seen(d, (place * math::double4{half.x, 0, 0, 1}).xyz) - middle;
+      const math::double2 ey =
+          doc_seen(d, (place * math::double4{0, -half.y, 0, 1}).xyz) - middle;
+      const double lx = std::hypot(ex.x, ex.y), ly = std::hypot(ey.x, ey.y);
+      if (lx > 1e-3 && ly > 1e-3 &&
+          std::fabs(ex.x * ey.x + ex.y * ey.y) <= 1e-3 * lx * ly) {
+        // Keep right-handed screen orientation when scale_x is negated.
+        if (ex.x * ey.y - ex.y * ey.x < 0.0) ex = -ex;
+        frame[2] = 2.0 * lx;
+        frame[3] = 2.0 * ly;
+        frame[4] = std::atan2(ex.y, ex.x) * (180.0 / M_PI);
+        oriented = true;
+      }
+    }
+    if (!oriented) {
+      // Pairs of x and y that outline what the layer covers, taken from its own
+      // points where they are at hand, see doc_outline.
+      double around[128];
+      const int n = doc_outline(d, layer, now, around);
+      if (n > 2) {
+        double x0 = around[0], x1 = x0, y0 = around[1], y1 = y0;
+        for (int i = 1; i < n; ++i)
+          x0 = std::min(x0, around[2 * i]), x1 = std::max(x1, around[2 * i]),
+          y0 = std::min(y0, around[2 * i + 1]),
+          y1 = std::max(y1, around[2 * i + 1]);
+        // The middle stays the layer's own. The bounds reach as far each way as
+        // the outline goes on its farther side.
+        frame[2] = 2.0 * std::max(frame[0] - x0, x1 - frame[0]),
+        frame[3] = 2.0 * std::max(frame[1] - y0, y1 - frame[1]), frame[4] = 0.0;
+      } else if (doc_covers(d, layer, now, box))
+        frame[2] = box[2], frame[3] = box[3], frame[4] = 0.0;
+    }
   }
   return true;
 }

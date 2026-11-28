@@ -1,6 +1,6 @@
 // The stage's drawing tools: lasso, shape/text tools, pen and freehand brush.
 import 'dart:math' as math;
-import 'dart:ui' show Offset, Path, Rect;
+import 'dart:ui' show Offset, Path, PathOperation, Rect;
 
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/services.dart' show HardwareKeyboard;
@@ -18,6 +18,7 @@ import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/stage/stroke_smooth.dart';
 import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
@@ -179,8 +180,8 @@ class DrawTools extends ChangeNotifier {
   void drawAt(StageViewport v, Offset local) =>
       drawDragEnd(v, _drawFrom = local);
 
-  /// Selects the layers whose centre lies inside the lasso.
-  /// Supports plain replace, Shift union, and Cmd toggle via [applyMarqueeSelection].
+  /// Selects the layers whose visible bounds intersect the lasso or marquee.
+  /// Skips locked and non-visual layers. Supports plain replace, Shift union, and Cmd toggle.
   void lassoDragEnd(StageViewport v, {bool? add, bool? span}) {
     final round = _lasso, ws = _stage.workspace;
     _lasso = null;
@@ -199,12 +200,37 @@ class DrawTools extends ChangeNotifier {
     final path = straight
         ? (Path()..addRect(Rect.fromPoints(a, z)))
         : (Path()..addPolygon(round, true));
-    final hits = [
-      for (final l in _stage.scene.layers)
-        if (_stage.scene.box(l.id) case final b?
-            when path.contains(v.toScreen(b.c)))
-          l.id,
-    ];
+    final pathBounds = path.getBounds();
+    final scene = _stage.scene;
+    final hits = <int>[];
+    for (final l in scene.layers) {
+      if (scene.isLocked(l.id)) continue;
+      if (l.kind == LayerKind.audio || l.kind == LayerKind.environment) {
+        continue;
+      }
+      final b = scene.box(l.id);
+      if (b == null) continue;
+      final screenCorners = [for (final c in b.corners) v.toScreen(c)];
+      final layerPath = Path()..addPolygon(screenCorners, true);
+      final layerBounds = layerPath.getBounds().inflate(1.0);
+      if (!layerBounds.overlaps(pathBounds)) continue;
+      if (scene.seen(l.id) case final seenRect?) {
+        final screenSeen = Rect.fromPoints(
+          v.toScreen(seenRect.topLeft),
+          v.toScreen(seenRect.bottomRight),
+        ).inflate(1.0);
+        if (!screenSeen.overlaps(pathBounds)) continue;
+      }
+      if (path.contains(v.toScreen(b.c)) ||
+          screenCorners.any(path.contains) ||
+          !Path.combine(
+            PathOperation.intersect,
+            layerPath,
+            path,
+          ).getBounds().isEmpty) {
+        hits.add(l.id);
+      }
+    }
     final result = applyMarqueeSelection<int>(
       now: currentLayerSelection(ws),
       hits: hits,

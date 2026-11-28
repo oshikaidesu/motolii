@@ -19,6 +19,9 @@ class ArtLayer {
       kind = l.kind,
       inF = l.inF,
       outF = l.outF,
+      parent = l.parent,
+      locked = l.locked,
+      shape = l.form?.shape,
       _keysOf = l.keys,
       keys = List.unmodifiable([...l.keys]..sort());
 
@@ -32,6 +35,9 @@ class ArtLayer {
         made.outF == l.outF &&
         made.name == l.name &&
         made.kind == l.kind &&
+        made.parent == l.parent &&
+        made.locked == l.locked &&
+        made.shape == l.form?.shape &&
         identical(made._keysOf, l.keys)) {
       return made;
     }
@@ -44,6 +50,9 @@ class ArtLayer {
   final String name;
   final LayerKind kind;
   final int inF, outF;
+  final int? parent;
+  final bool locked;
+  final String? shape;
   final List<int> keys;
   bool live(int f) => f >= inF && f <= outF;
   @override
@@ -54,9 +63,13 @@ class ArtLayer {
       other.kind == kind &&
       other.inF == inF &&
       other.outF == outF &&
+      other.parent == parent &&
+      other.locked == locked &&
+      other.shape == shape &&
       listEquals(other.keys, keys);
   @override
-  int get hashCode => Object.hash(id, inF, outF, Object.hashAll(keys));
+  int get hashCode =>
+      Object.hash(id, inF, outF, parent, locked, shape, Object.hashAll(keys));
 }
 
 /// What the stage draws: the frame, the layers, and whether the camera layer frames the view.
@@ -127,6 +140,8 @@ class ArtScene {
 
   final Motolii? _inside;
   final _asked = <int, ArtBox?>{};
+  final _seenAsked = <int, Rect?>{};
+  final _byId = <int, ArtLayer>{};
 
   /// Where the view camera stood, and each camera layer as it sees the stage.
   /// The engine's text (doc_gizmo), read with each image.
@@ -161,6 +176,26 @@ class ArtScene {
             Offset(f[5], f[6]),
           );
   });
+
+  /// Tight axis-aligned visible outline bounds from the engine, or null if unavailable.
+  Rect? seen(int id) => _seenAsked.putIfAbsent(id, () => _inside?.seen(id));
+
+  /// Whether [id] or any of its ancestor layers is locked.
+  bool isLocked(int id) {
+    if (_byId.isEmpty && layers.isNotEmpty) {
+      for (final l in layers) {
+        _byId[l.id] = l;
+      }
+    }
+    int? cur = id;
+    for (var depth = 0; cur != null && depth < 64; depth++) {
+      final l = _byId[cur];
+      if (l == null) return false;
+      if (l.locked) return true;
+      cur = l.parent;
+    }
+    return false;
+  }
 
   /// The box of every layer, asked for now.
   Map<int, ArtBox> get boxes => {for (final l in layers) l.id: ?box(l.id)};
@@ -223,11 +258,74 @@ abstract final class ArtGeometry {
   static ArtBox? boxOf(ArtScene s, int? id) =>
       s.layer(id) == null ? null : s.box(id!);
 
-  /// The topmost layer under [p] (document px), or null. The background is locked: a click on it means "nothing".
-  static int? hit(ArtScene s, Offset p) {
+  /// All pickable layers under [p] (document px), front-to-back.
+  /// Skips locked (or locked-ancestor) and non-visual layers. Exact hits always
+  /// precede [slop]-padded hits so thin lines stay grabbable without stealing
+  /// clicks from exact overlaps.
+  static List<int> hits(ArtScene s, Offset p, {double slop = 0}) {
+    final exact = <int>[];
+    final fuzzy = <int>[];
     for (final l in s.layers) {
-      if (s.box(l.id)?.contains(p) ?? false) return l.id;
+      if (s.isLocked(l.id)) continue;
+      if (l.kind == LayerKind.audio || l.kind == LayerKind.environment) {
+        continue;
+      }
+      final b = s.box(l.id);
+      if (b == null) continue;
+      final seen = s.seen(l.id);
+      if (_containsLayer(l, b, seen, p, 0)) {
+        exact.add(l.id);
+      } else if (slop > 0 && _containsLayer(l, b, seen, p, slop)) {
+        fuzzy.add(l.id);
+      }
     }
-    return null;
+    return fuzzy.isEmpty ? exact : [...exact, ...fuzzy];
   }
+
+  /// The topmost pickable layer under [p] (document px), or null.
+  static int? hit(ArtScene s, Offset p, {double slop = 0}) =>
+      hits(s, p, slop: slop).firstOrNull;
+}
+
+bool _containsLayer(ArtLayer l, ArtBox b, Rect? seen, Offset p, double pad) {
+  if (seen != null && !seen.inflate(pad).contains(p)) return false;
+  final q = _rot(p - b.c, -b.rot);
+  final hx = b.size.width / 2, hy = b.size.height / 2;
+  if (q.dx.abs() > hx + pad || q.dy.abs() > hy + pad) return false;
+  if (l.kind != LayerKind.shape) return true;
+  switch (l.shape) {
+    case 'circle' || 'ellipse':
+      final rx = math.max(hx, 0.5) + pad, ry = math.max(hy, 0.5) + pad;
+      final nx = q.dx / rx, ny = q.dy / ry;
+      return nx * nx + ny * ny <= 1.0;
+    case 'diamond':
+      final rx = math.max(hx, 0.5) + pad, ry = math.max(hy, 0.5) + pad;
+      return q.dx.abs() / rx + q.dy.abs() / ry <= 1.0;
+    case 'triangle':
+      final a = Offset(0, -hy), c = Offset(-hx, hy), d = Offset(hx, hy);
+      return _pointInTriangle(q, a, d, c) ||
+          (pad > 0 &&
+              (_distToSegment(q, a, d) <= pad ||
+                  _distToSegment(q, d, c) <= pad ||
+                  _distToSegment(q, c, a) <= pad));
+    default:
+      return true;
+  }
+}
+
+bool _pointInTriangle(Offset p, Offset a, Offset b, Offset c) {
+  double cross(Offset o, Offset u, Offset v) =>
+      (u.dx - o.dx) * (v.dy - o.dy) - (u.dy - o.dy) * (v.dx - o.dx);
+  final d1 = cross(p, a, b), d2 = cross(p, b, c), d3 = cross(p, c, a);
+  final neg = (d1 < 0) || (d2 < 0) || (d3 < 0);
+  final pos = (d1 > 0) || (d2 > 0) || (d3 > 0);
+  return !(neg && pos);
+}
+
+double _distToSegment(Offset p, Offset a, Offset b) {
+  final ab = b - a;
+  final len2 = ab.dx * ab.dx + ab.dy * ab.dy;
+  if (len2 <= 1e-9) return (p - a).distance;
+  final t = (((p - a).dx * ab.dx + (p - a).dy * ab.dy) / len2).clamp(0.0, 1.0);
+  return (p - (a + ab * t)).distance;
 }

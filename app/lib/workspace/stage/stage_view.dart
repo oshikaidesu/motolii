@@ -400,15 +400,22 @@ class _StageViewState extends State<StageView>
     margin: StageTokens.fitMargin,
   );
 
-  int? _hitLocal(StageViewport v, Offset local) {
+  List<int> _hitsLocal(StageViewport v, Offset local) {
     final d = v.toComposition(local),
-        id = ArtGeometry.hit(widget.scene, d),
+        slop = (5.0 / v.scale).clamp(0.0, 24.0),
+        raw = ArtGeometry.hits(widget.scene, d, slop: slop),
         ws = WorkspaceScope.read(context);
-    if (widget.tool.group && stageConnected(ws) && id != null) {
-      return stageOutermost(ws, id);
+    if (!widget.tool.group || !stageConnected(ws)) return raw;
+    final out = <int>[];
+    for (final id in raw) {
+      final top = stageOutermost(ws, id);
+      if (!out.contains(top)) out.add(top);
     }
-    return id;
+    return out;
   }
+
+  int? _hitLocal(StageViewport v, Offset local) =>
+      _hitsLocal(v, local).firstOrNull;
 
   int? _parentOf() {
     final ws = WorkspaceScope.read(context), t = widget.selected;
@@ -708,15 +715,34 @@ class _StageViewState extends State<StageView>
                       onSecondaryDown: (localPosition) {
                         // Context menu for the layer under the pointer, same as on its bar.
                         final ws = WorkspaceScope.read(context),
-                            id = _hitLocal(v, localPosition),
+                            hits = _hitsLocal(v, localPosition),
+                            id = hits.firstOrNull,
                             l = ws.layers.where((l) => l.id == id).firstOrNull;
                         final canEditPath = l != null && _hasEditablePath(l.id);
                         final isEditingThis = l != null && _editingPath == l.id;
+                        final overlapItems = <ContextMenuItem>[
+                          if (hits.length > 1) ...[
+                            for (final hid in hits)
+                              if (ws.layers
+                                      .where((x) => x.id == hid)
+                                      .firstOrNull
+                                  case final hl?)
+                                ContextMenuItem(
+                                  'Select: ${hl.name}',
+                                  () => applyLayerSelection(ws, [
+                                    hl.id,
+                                  ], lead: hl.id),
+                                  keys: ws.selected == hl.id ? '●' : '',
+                                ),
+                            const ContextMenuItem.rule(),
+                          ],
+                        ];
                         // On the empty stage, what can be done there.
                         _menu.currentState?.show(
                           localPosition,
                           l != null
                               ? [
+                                  ...overlapItems,
                                   if (canEditPath) ...[
                                     ContextMenuItem(
                                       isEditingThis
@@ -781,10 +807,22 @@ class _StageViewState extends State<StageView>
                               localPosition,
                             ); // A click creates one layer there.
                           }
-                          final hit = _hitLocal(v, localPosition),
+                          final hits = _hitsLocal(v, localPosition),
                               ws = WorkspaceScope.read(context);
+                          final alt = HardwareKeyboard.instance.isAltPressed;
+                          final hit = switch (hits) {
+                            _ when hits.isEmpty => null,
+                            // Alt+click cycles through overlapping layers under the pointer.
+                            _
+                                when alt &&
+                                    !selectedIsCamera &&
+                                    hits.length > 1 =>
+                              hits[(hits.indexOf(ws.selected ?? -1) + 1) %
+                                  hits.length],
+                            _ => hits.first,
+                          };
                           if (selectedIsCamera &&
-                              HardwareKeyboard.instance.isAltPressed &&
+                              alt &&
                               hit != null &&
                               hit != activeCam) {
                             _camera.tapLayer(hit);

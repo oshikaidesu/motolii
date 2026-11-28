@@ -11,14 +11,30 @@ import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 class _FakeArtScene implements ArtScene {
-  _FakeArtScene(this.layers, this._boxes);
+  _FakeArtScene(this.layers, this._boxes, [this._seen = const {}]);
 
   @override
   final List<ArtLayer> layers;
   final Map<int, ArtBox> _boxes;
+  final Map<int, Rect> _seen;
 
   @override
   ArtBox? box(int id) => _boxes[id];
+
+  @override
+  Rect? seen(int id) => _seen[id];
+
+  @override
+  bool isLocked(int id) {
+    int? cur = id;
+    for (var depth = 0; cur != null && depth < 64; depth++) {
+      final l = layer(cur);
+      if (l == null) return false;
+      if (l.locked) return true;
+      cur = l.parent;
+    }
+    return false;
+  }
 
   @override
   Map<int, ArtBox> get boxes => _boxes;
@@ -194,5 +210,103 @@ void main() {
     expect(ws.selected, 2);
     expect(ws.many, isEmpty);
     expect(ws.selection.lead, 2);
+  });
+
+  test('lasso intersects partial layer bounds and skips locked layers', () {
+    final ws = WorkspaceController();
+    addTearDown(ws.dispose);
+    final artLayers = [
+      ArtLayer(
+        Layer(1, 'Locked', LayerKind.shape, 0, 60, const [], locked: true),
+      ),
+      ArtLayer(
+        Layer(2, 'LockedGroup', LayerKind.group, 0, 60, const [], locked: true),
+      ),
+      ArtLayer(
+        Layer(3, 'ChildOfLocked', LayerKind.shape, 0, 60, const [], parent: 2),
+      ),
+      ArtLayer(Layer(4, 'WideBar', LayerKind.shape, 0, 60, const [])),
+    ];
+    final boxes = <int, ArtBox>{
+      1: const ArtBox(Offset(100, 100), Size(40, 40), 0, Offset.zero),
+      3: const ArtBox(Offset(100, 100), Size(40, 40), 0, Offset.zero),
+      // WideBar spans x=[200..400], center at 300.
+      4: const ArtBox(Offset(300, 100), Size(200, 40), 0, Offset.zero),
+    };
+    final draw = DrawTools(
+      _FakeStageContext(ws, _FakeArtScene(artLayers, boxes)),
+    );
+    addTearDown(draw.dispose);
+
+    // Drag across only the left edge of WideBar (x=[50..220]), overlapping locked 1 & 3 too.
+    runLasso(draw, box(50, 220));
+    expect(ws.selected, 4);
+    expect(ws.many, isEmpty);
+  });
+
+  test('ArtGeometry.hits skips locked/ancestor-locked, respects shapes, seen AABB, and exact-over-slop', () {
+    final artLayers = [
+      ArtLayer(
+        Layer(1, 'LockedBg', LayerKind.shape, 0, 60, const [], locked: true),
+      ),
+      ArtLayer(
+        Layer(2, 'LockedGroup', LayerKind.group, 0, 60, const [], locked: true),
+      ),
+      ArtLayer(
+        Layer(3, 'LockedChild', LayerKind.shape, 0, 60, const [], parent: 2),
+      ),
+      ArtLayer(
+        Layer(
+          4,
+          'Circle',
+          LayerKind.shape,
+          0,
+          60,
+          const [],
+          form: (shape: 'circle', colour: null, outline: false),
+        ),
+      ),
+      ArtLayer(
+        Layer(
+          5,
+          'ThinLine',
+          LayerKind.shape,
+          0,
+          60,
+          const [],
+          form: (shape: 'rect', colour: null, outline: false),
+        ),
+      ),
+      ArtLayer(Layer(6, 'UnderRect', LayerKind.shape, 0, 60, const [])),
+    ];
+    final boxes = <int, ArtBox>{
+      1: const ArtBox(Offset(100, 100), Size(200, 200), 0, Offset.zero),
+      3: const ArtBox(Offset(100, 100), Size(200, 200), 0, Offset.zero),
+      // Circle centered at (100, 100), radius 50 (box 100x100).
+      4: const ArtBox(Offset(100, 100), Size(100, 100), 0, Offset.zero),
+      // Thin horizontal line at y=220, height=2.
+      5: const ArtBox(Offset(100, 220), Size(100, 2), 0, Offset.zero),
+      // UnderRect overlaps Circle at (100, 100) and extends to (145, 145).
+      6: const ArtBox(Offset(100, 100), Size(100, 100), 0, Offset.zero),
+    };
+    final seen = <int, Rect>{
+      // Tight seen rect clips UnderRect to x<=120 so (145, 145) is outside seen!
+      6: const Rect.fromLTRB(50, 50, 120, 150),
+    };
+    final scene = _FakeArtScene(artLayers, boxes, seen);
+
+    // Inside circle center: hits Circle (4) then UnderRect (6), skipping locked 1 & 3.
+    expect(ArtGeometry.hits(scene, const Offset(100, 100)), [4, 6]);
+    expect(ArtGeometry.hit(scene, const Offset(100, 100)), 4);
+
+    // Corner of circle's bounding box (145, 145): outside circle AND outside UnderRect's tight seen rect.
+    expect(ArtGeometry.hits(scene, const Offset(145, 145)), isEmpty);
+
+    // Corner inside UnderRect's seen rect (55, 55): outside circle (dx=-45, dy=-45, r=63.6>50), hits UnderRect (6)!
+    expect(ArtGeometry.hits(scene, const Offset(55, 55)), [6]);
+
+    // 4px above ThinLine (y=216): misses with slop=0, hits with slop=5!
+    expect(ArtGeometry.hits(scene, const Offset(100, 216), slop: 0), isEmpty);
+    expect(ArtGeometry.hits(scene, const Offset(100, 216), slop: 5), [5]);
   });
 }
