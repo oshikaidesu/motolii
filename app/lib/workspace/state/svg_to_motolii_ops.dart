@@ -7,6 +7,7 @@ import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show PanelKeySpec, PanelOp;
 import 'package:path_parsing/path_parsing.dart'
     show PathProxy, writeSvgPathDataToPath;
+import 'package:xml/xml.dart' show XmlCDATA, XmlDocument, XmlElement, XmlText;
 
 part 'svg_to_motolii_defs.dart';
 
@@ -1036,11 +1037,19 @@ SvgImageSize? probeImageSizeFromBytes(List<int> bytes) {
 
   // SVG file referenced by <image href="...svg"/>
   final headText = String.fromCharCodes(bytes.take(math.min(n, 1024)));
-  if (headText.contains('<svg')) {
-    final parsed = _parseXmlRoot(headText);
-    if (parsed != null && parsed.tag == 'svg') {
-      final vb = _parseViewBox(parsed);
-      if (vb.w > 0 && vb.h > 0) return (width: vb.w, height: vb.h);
+  final svgStart = headText.indexOf('<svg');
+  if (svgStart >= 0) {
+    final tagEnd = headText.indexOf('>', svgStart);
+    if (tagEnd > svgStart) {
+      var openTag = headText.substring(svgStart, tagEnd + 1);
+      if (!openTag.endsWith('/>')) {
+        openTag = '${openTag.substring(0, openTag.length - 1)}/>';
+      }
+      final parsed = _parseXmlRoot(openTag);
+      if (parsed != null && parsed.tag == 'svg') {
+        final vb = _parseViewBox(parsed);
+        if (vb.w > 0 && vb.h > 0) return (width: vb.w, height: vb.h);
+      }
     }
   }
   return null;
@@ -1913,7 +1922,7 @@ String _cleanSvgText(String raw) => raw
 
 double _r3(double v) => (v * 1000).round() / 1000.0;
 
-// ── Minimal Pure-Dart XML/SVG DOM Parser (zero external dependencies) ────────
+// ── XML/SVG DOM Adapter backed by package:xml ────────────────────────────────
 
 class _XmlNode {
   _XmlNode(this.tag, this.attrs, {this.parent});
@@ -1936,146 +1945,32 @@ class _XmlNode {
   }
 }
 
-_XmlNode? _parseXmlRoot(String src) {
-  final stack = <_XmlNode>[];
-  _XmlNode? root;
-  var i = 0;
-  final len = src.length;
-
-  while (i < len) {
-    final lt = src.indexOf('<', i);
-    if (lt < 0) {
-      if (stack.isNotEmpty) {
-        stack.last.textParts.add(_decodeXmlEntities(src.substring(i)));
-      }
-      break;
-    }
-    if (lt > i && stack.isNotEmpty) {
-      stack.last.textParts.add(_decodeXmlEntities(src.substring(i, lt)));
-    }
-    if (src.startsWith('<!--', lt)) {
-      final end = src.indexOf('-->', lt + 4);
-      i = end < 0 ? len : end + 3;
-      continue;
-    }
-    if (src.startsWith('<![CDATA[', lt)) {
-      final end = src.indexOf(']]>', lt + 9);
-      if (stack.isNotEmpty && end > lt) {
-        stack.last.textParts.add(src.substring(lt + 9, end));
-      }
-      i = end < 0 ? len : end + 3;
-      continue;
-    }
-    if (src.startsWith('<?', lt) || src.startsWith('<!', lt)) {
-      final end = src.indexOf('>', lt + 2);
-      i = end < 0 ? len : end + 1;
-      continue;
-    }
-    if (src.startsWith('</', lt)) {
-      final end = src.indexOf('>', lt + 2);
-      if (stack.isNotEmpty) stack.removeLast();
-      i = end < 0 ? len : end + 1;
-      continue;
-    }
-
-    // Parse opening/self-closing tag respecting quoted attribute values.
-    var p = lt + 1;
-    while (p < len &&
-        !_isSpace(src.codeUnitAt(p)) &&
-        src[p] != '>' &&
-        src[p] != '/') {
-      p++;
-    }
-    final rawTag = src.substring(lt + 1, p);
-    final colon = rawTag.indexOf(':');
-    final tag = (colon >= 0 ? rawTag.substring(colon + 1) : rawTag)
-        .toLowerCase();
-    final attrs = <String, String>{};
-    var selfClosing = false;
-
-    while (p < len) {
-      while (p < len && _isSpace(src.codeUnitAt(p))) {
-        p++;
-      }
-      if (p >= len) break;
-      if (src[p] == '>') {
-        p++;
-        break;
-      }
-      if (src[p] == '/' && p + 1 < len && src[p + 1] == '>') {
-        selfClosing = true;
-        p += 2;
-        break;
-      }
-      final kStart = p;
-      while (p < len &&
-          !_isSpace(src.codeUnitAt(p)) &&
-          src[p] != '=' &&
-          src[p] != '>' &&
-          src[p] != '/') {
-        p++;
-      }
-      final key = src.substring(kStart, p).toLowerCase();
-      while (p < len && _isSpace(src.codeUnitAt(p))) {
-        p++;
-      }
-      var val = '';
-      if (p < len && src[p] == '=') {
-        p++;
-        while (p < len && _isSpace(src.codeUnitAt(p))) {
-          p++;
-        }
-        if (p < len && (src[p] == '"' || src[p] == "'")) {
-          final q = src[p++];
-          final vStart = p;
-          while (p < len && src[p] != q) {
-            p++;
-          }
-          val = _decodeXmlEntities(src.substring(vStart, p));
-          if (p < len) p++;
-        } else {
-          final vStart = p;
-          while (p < len && !_isSpace(src.codeUnitAt(p)) && src[p] != '>') {
-            p++;
-          }
-          val = _decodeXmlEntities(src.substring(vStart, p));
-        }
-      }
-      if (key.isNotEmpty) attrs[key] = val;
-    }
-
-    final node = _XmlNode(
-      tag,
-      attrs,
-      parent: stack.isNotEmpty ? stack.last : null,
-    );
-    if (stack.isNotEmpty) {
-      stack.last.children.add(node);
-    } else {
-      root ??= node;
-    }
-    if (!selfClosing) stack.add(node);
-    i = p;
+_XmlNode _convertXmlElement(XmlElement el, {_XmlNode? parent}) {
+  final attrs = <String, String>{};
+  for (final a in el.attributes) {
+    final full = a.name.qualified.toLowerCase();
+    attrs[full] = a.value;
   }
-  return root;
+  final node = _XmlNode(el.name.local.toLowerCase(), attrs, parent: parent);
+  for (final child in el.children) {
+    if (child is XmlElement) {
+      node.children.add(_convertXmlElement(child, parent: node));
+    } else if (child is XmlText) {
+      node.textParts.add(child.value);
+    } else if (child is XmlCDATA) {
+      node.textParts.add(child.value);
+    }
+  }
+  return node;
 }
 
 bool _isSpace(int cu) => cu == 0x20 || cu == 0x09 || cu == 0x0A || cu == 0x0D;
 
-String _decodeXmlEntities(String s) {
-  if (!s.contains('&')) return s;
-  return s
-      .replaceAll('&amp;', '&')
-      .replaceAll('&lt;', '<')
-      .replaceAll('&gt;', '>')
-      .replaceAll('&quot;', '"')
-      .replaceAll('&apos;', "'")
-      .replaceAllMapped(RegExp(r'&#x([0-9a-fA-F]+);'), (m) {
-        final cp = int.tryParse(m.group(1)!, radix: 16);
-        return cp != null ? String.fromCharCode(cp) : m.group(0)!;
-      })
-      .replaceAllMapped(RegExp(r'&#([0-9]+);'), (m) {
-        final cp = int.tryParse(m.group(1)!);
-        return cp != null ? String.fromCharCode(cp) : m.group(0)!;
-      });
+_XmlNode? _parseXmlRoot(String src) {
+  try {
+    final doc = XmlDocument.parse(src);
+    return _convertXmlElement(doc.rootElement);
+  } catch (_) {
+    return null;
+  }
 }

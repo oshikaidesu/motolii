@@ -3,6 +3,7 @@
 // 詳細: docs/design/custom_panels.md
 import 'dart:convert';
 
+import 'package:motolii/bridge/motolii.dart' show Motolii;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
@@ -472,6 +473,199 @@ String _relationLabel(String name, String scriptPath) {
   return base.endsWith('.js') ? base.substring(0, base.length - 3) : base;
 }
 
+/// Applies non-document UI ops (`select`, `time`, `play`, `reload_shelves`,
+/// `open_panel`) shared by sync and async panel op batches.
+void _applyUiOp(
+  WorkspaceController ws,
+  Motolii m, {
+  required String op,
+  required List<int> layers,
+  required double? at,
+  required double? value,
+  required String file,
+  required String name,
+  required String word,
+}) {
+  switch (op) {
+    case 'select':
+      final ids = layers.toSet();
+      if (ids.isEmpty) {
+        ws.select(null);
+      } else if (ids.length == 1) {
+        ws.select(ids.first);
+      } else {
+        ws.select(ids.last);
+        ws.pickMany(ids, lead: ids.last);
+      }
+    case 'time' when at != null:
+      ws.frame = (at * WorkspaceController.fps).round();
+    case 'play':
+      ws.playing = (value ?? 1) > 0.5;
+    case 'reload_shelves':
+      clearShelfMetaCache();
+      clearCustomCardUiCache();
+      m.forgetFolders();
+      ws.reread();
+    case 'open_panel':
+      openVismPanelInDock(
+        ws,
+        path: file.isNotEmpty ? file : null,
+        name: name.isNotEmpty ? name : (word.isNotEmpty ? word : null),
+      );
+  }
+}
+
+/// Dispatches single-call document ops shared between [applyCustomPanelOps] and
+/// [applyPanelOpsAsync]. Returns true when [op] was handled.
+bool _dispatchCommonDocOp(
+  Motolii m, {
+  required String op,
+  required int layer,
+  required String name,
+  required String word,
+  required String file,
+  required String ease,
+  required String mode,
+  required double? value,
+  required double? at,
+  required double? x,
+  required double? y,
+  required List<String> fxFiles,
+  required void Function() ensureGroup,
+  required void Function(int ticket, String label) onTicket,
+  required void Function(int layer, String name, String word) sendSay,
+}) {
+  switch (op) {
+    case 'raise':
+      if (layer != 0 && value != null && value != 0) {
+        ensureGroup();
+        onTicket(
+          m.later('raise', layer: layer, number: value),
+          'raise(layer:$layer, $value)',
+        );
+      }
+      return true;
+    case 'key':
+      if (name.isNotEmpty && at != null && value != null) {
+        ensureGroup();
+        onTicket(
+          m.later('key', layer: layer, name: name, word: '$at', number: value),
+          'key(layer:$layer, $name@$at=$value)',
+        );
+        if (ease.isNotEmpty) {
+          onTicket(
+            m.later('easing', layer: layer, name: name, number: at, word: ease),
+            'easing(layer:$layer, $name@$at="$ease")',
+          );
+        }
+      }
+      return true;
+    case 'create':
+      final recipe = word.isNotEmpty ? word : name;
+      if (recipe.isNotEmpty) {
+        ensureGroup();
+        onTicket(m.later('create', word: recipe), 'create("$recipe")');
+      }
+      return true;
+    case 'psd':
+      if (file.isNotEmpty) {
+        ensureGroup();
+        onTicket(m.later('psd', word: file), 'psd("$file")');
+      }
+      return true;
+    case 'pivot':
+      if (layer != 0) {
+        ensureGroup();
+        onTicket(
+          m.later('pivot', layer: layer, word: '${x ?? 0.0} ${y ?? 0.0}'),
+          'pivot(layer:$layer)',
+        );
+      }
+      return true;
+    case 'explode':
+      if (layer > 0) {
+        ensureGroup();
+        onTicket(
+          m.later(
+            'text_explode',
+            layer: layer,
+            word: mode.isEmpty ? 'letters' : mode,
+          ),
+          'explode(layer:$layer)',
+        );
+      }
+      return true;
+    case 'outline':
+      if (layer > 0) {
+        ensureGroup();
+        onTicket(m.later('outline', layer: layer), 'outline(layer:$layer)');
+      }
+      return true;
+    case 'unkey':
+      if (name.isNotEmpty && at != null) {
+        ensureGroup();
+        onTicket(
+          m.later('unkey', layer: layer, name: name, number: at),
+          'unkey(layer:$layer, $name@$at)',
+        );
+      }
+      return true;
+    case 'duplicate':
+      if (layer > 0) {
+        ensureGroup();
+        onTicket(m.later('duplicate', layer: layer), 'duplicate(layer:$layer)');
+      }
+      return true;
+    case 'mark':
+      if (at != null) {
+        ensureGroup();
+        onTicket(
+          m.later('mark', number: at, word: word.isNotEmpty ? word : name),
+          'mark($at)',
+        );
+      }
+      return true;
+    case 'unmark':
+      if (at != null) {
+        ensureGroup();
+        onTicket(m.later('unmark', number: at), 'unmark($at)');
+      }
+      return true;
+    case 'remove':
+      if (layer > 0) {
+        ensureGroup();
+        onTicket(m.later('remove', layer: layer), 'remove(layer:$layer)');
+      }
+      return true;
+    case 'fx':
+      final files = fxFiles.isNotEmpty ? fxFiles : [if (file.isNotEmpty) file];
+      if (files.isNotEmpty) {
+        ensureGroup();
+        final cur = layer >= 0 ? m.word(layer, 'fx') : '';
+        final joined = files.join(' ');
+        sendSay(layer, 'fx', cur.isEmpty ? joined : '$cur $joined');
+      }
+      return true;
+    case 'later':
+      if (name.isNotEmpty) {
+        ensureGroup();
+        onTicket(
+          m.later(
+            name,
+            layer: layer,
+            name: mode,
+            word: word.isNotEmpty ? word : file,
+            number: value ?? at ?? 0,
+          ),
+          'later($name)',
+        );
+      }
+      return true;
+    default:
+      return false;
+  }
+}
+
 /// Executes [ops] returned by `onAction` or an ACP agent in a single undo step.
 /// Layer 0 (stage/composition properties) and raw engine `later` calls are permitted.
 /// When [onDone] is given, reports the engine's actual commit result `(done, why)`.
@@ -511,6 +705,15 @@ void applyCustomPanelOps(
     }
   }
 
+  void sendSay(int layer, String name, String word) {
+    lastTicket = m.later(
+      'say',
+      layer: layer,
+      name: name,
+      word: normalizePanelColorWord(name, word),
+    );
+  }
+
   for (final o in docOps) {
     final isStandaloneUndo =
         o.op == 'undo' ||
@@ -522,17 +725,32 @@ void applyCustomPanelOps(
       lastTicket = m.later(o.op == 'later' ? o.name : o.op);
       continue;
     }
+    if (_dispatchCommonDocOp(
+      m,
+      op: o.op,
+      layer: o.layer,
+      name: o.name,
+      word: o.word,
+      file: o.file,
+      ease: o.ease,
+      mode: o.mode,
+      value: o.value,
+      at: o.at,
+      x: o.x,
+      y: o.y,
+      fxFiles: const [],
+      ensureGroup: ensureGroup,
+      onTicket: (t, _) => lastTicket = t,
+      sendSay: sendSay,
+    )) {
+      continue;
+    }
     switch (o.op) {
       case 'set':
         if (o.name.isNotEmpty && (o.value != null || o.word.isNotEmpty)) {
           ensureGroup();
           if (o.value == null && o.word.isNotEmpty) {
-            lastTicket = m.later(
-              'say',
-              layer: o.layer,
-              name: o.name,
-              word: normalizePanelColorWord(o.name, o.word),
-            );
+            sendSay(o.layer, o.name, o.word);
           } else {
             lastTicket = m.later(
               'set',
@@ -546,48 +764,12 @@ void applyCustomPanelOps(
       case 'say':
         if (o.name.isNotEmpty) {
           ensureGroup();
-          lastTicket = m.later(
-            'say',
-            layer: o.layer,
-            name: o.name,
-            word: normalizePanelColorWord(o.name, o.word),
-          );
-        }
-      case 'raise':
-        if (o.layer != 0) {
-          ensureGroup();
-          lastTicket = m.later('raise', layer: o.layer, number: o.value ?? 0);
-        }
-      case 'key':
-        if (o.name.isNotEmpty && o.at != null && o.value != null) {
-          ensureGroup();
-          lastTicket = m.later(
-            'key',
-            layer: o.layer,
-            name: o.name,
-            word: '${o.at!}',
-            number: o.value!,
-          );
-          if (o.ease.isNotEmpty) {
-            lastTicket = m.later(
-              'easing',
-              layer: o.layer,
-              name: o.name,
-              number: o.at!,
-              word: o.ease,
-            );
-          }
+          sendSay(o.layer, o.name, o.word);
         }
       case 'add':
         if (o.kind.isNotEmpty || o.file.isNotEmpty) {
           ensureGroup();
           lastTicket = m.later('add', name: o.kind, word: o.file);
-        }
-      case 'create':
-        final recipe = o.word.isNotEmpty ? o.word : o.name;
-        if (recipe.isNotEmpty) {
-          ensureGroup();
-          lastTicket = m.later('create', word: recipe);
         }
       case 'relate':
         final rawScript = o.file.isNotEmpty ? o.file : o.word;
@@ -604,88 +786,6 @@ void applyCustomPanelOps(
             lastTicket = m.later('lead', layer: -1, number: o.layer.toDouble());
           }
         }
-      case 'psd':
-        if (o.file.isNotEmpty) {
-          ensureGroup();
-          lastTicket = m.later('psd', word: o.file);
-        }
-      case 'pivot':
-        if (o.layer != 0) {
-          ensureGroup();
-          lastTicket = m.later(
-            'pivot',
-            layer: o.layer,
-            word: '${o.x ?? 0.0} ${o.y ?? 0.0}',
-          );
-        }
-      case 'explode':
-        if (o.layer > 0) {
-          ensureGroup();
-          lastTicket = m.later(
-            'text_explode',
-            layer: o.layer,
-            word: o.mode.isEmpty ? 'letters' : o.mode,
-          );
-        }
-      case 'outline':
-        if (o.layer > 0) {
-          ensureGroup();
-          lastTicket = m.later('outline', layer: o.layer);
-        }
-      case 'unkey':
-        if (o.name.isNotEmpty && o.at != null) {
-          ensureGroup();
-          lastTicket = m.later(
-            'unkey',
-            layer: o.layer,
-            name: o.name,
-            number: o.at!,
-          );
-        }
-      case 'duplicate':
-        if (o.layer > 0) {
-          ensureGroup();
-          lastTicket = m.later('duplicate', layer: o.layer);
-        }
-      case 'mark':
-        if (o.at != null) {
-          ensureGroup();
-          lastTicket = m.later(
-            'mark',
-            number: o.at!,
-            word: o.word.isNotEmpty ? o.word : o.name,
-          );
-        }
-      case 'unmark':
-        if (o.at != null) {
-          ensureGroup();
-          lastTicket = m.later('unmark', number: o.at!);
-        }
-      case 'remove':
-        if (o.layer > 0) {
-          ensureGroup();
-          lastTicket = m.later('remove', layer: o.layer);
-        }
-      case 'fx':
-        if (o.file.isNotEmpty) {
-          ensureGroup();
-          final cur = o.layer >= 0 ? m.word(o.layer, 'fx') : '';
-          final next = cur.isEmpty ? o.file : '$cur ${o.file}';
-          lastTicket = m.later('say', layer: o.layer, name: 'fx', word: next);
-        }
-      case 'later':
-        // Escape hatch for any engine motolii_later verb (mark, guide, split,
-        // brush, fx_move, isolate, ...), keeping the core unconstrained.
-        if (o.name.isNotEmpty) {
-          ensureGroup();
-          lastTicket = m.later(
-            o.name,
-            layer: o.layer,
-            name: o.mode,
-            word: o.word.isNotEmpty ? o.word : o.file,
-            number: o.value ?? o.at ?? 0,
-          );
-        }
     }
   }
   closeGroup();
@@ -695,35 +795,17 @@ void applyCustomPanelOps(
     onDone?.call(true, '');
   }
   for (final o in ops) {
-    switch (o.op) {
-      case 'select':
-        final ids = o.layers.toSet();
-        if (ids.isEmpty) {
-          ws.select(null);
-        } else if (ids.length == 1) {
-          ws.select(ids.first);
-        } else {
-          ws.select(ids.last);
-          ws.pickMany(ids, lead: ids.last);
-        }
-      case 'time' when o.at != null:
-        ws.frame = (o.at! * WorkspaceController.fps).round();
-      case 'play':
-        ws.playing = (o.value ?? 1) > 0.5;
-      case 'reload_shelves':
-        clearShelfMetaCache();
-        clearCustomCardUiCache();
-        m.forgetFolders();
-        ws.reread();
-      case 'open_panel':
-        openVismPanelInDock(
-          ws,
-          path: o.file.isNotEmpty ? o.file : null,
-          name: o.name.isNotEmpty
-              ? o.name
-              : (o.word.isNotEmpty ? o.word : null),
-        );
-    }
+    _applyUiOp(
+      ws,
+      m,
+      op: o.op,
+      layers: o.layers,
+      at: o.at,
+      value: o.value,
+      file: o.file,
+      name: o.name,
+      word: o.word,
+    );
   }
 }
 
@@ -956,24 +1038,9 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     return (false, why);
   }
 
-  // Guardrail against C++ doc_raise rolling back on no-op moves
-  // ("it is the nearest already" / "it is the furthest back already").
-  void maybeRaise(int layer, double delta, {bool newlyCreated = false}) {
+  // C++ doc_raise is idempotent at stack ends, so just skip zero deltas.
+  void maybeRaise(int layer, double delta) {
     if (delta == 0) return;
-    if (newlyCreated && delta > 0) return;
-    if (newlyCreated &&
-        delta < 0 &&
-        existingLayerCount == 0 &&
-        created.length <= 1) {
-      return;
-    }
-    if (!newlyCreated && ws.layers.length <= 1) return;
-    if (!newlyCreated && ws.layers.isNotEmpty) {
-      final topId = ws.layers.first.id;
-      final bottomId = ws.layers.last.id;
-      if (delta > 0 && layer == topId) return;
-      if (delta < 0 && layer == bottomId) return;
-    }
     track(
       m.later('raise', layer: layer, number: delta),
       'raise(layer:$layer, $delta)',
@@ -981,7 +1048,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
   }
 
   /// Resolves semantic stacking (`place: "back"|"front"`, `behind: <id>`,
-  /// `above: <id>`, or numeric `raise`) without ever triggering C++ no-op rollbacks.
+  /// `above: <id>`, or numeric `raise`).
   void applyStacking(int layer, PanelOp o, {required bool newlyCreated}) {
     final total = existingLayerCount + created.length;
     if (o.place == 'back' || o.place == 'bottom' || o.place == 'behind') {
@@ -993,22 +1060,22 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       if (bgLayer != null && bgLayer != layer) {
         final idx = ws.layers.indexWhere((l) => l.id == bgLayer);
         if (idx > 0 && newlyCreated) {
-          maybeRaise(layer, -idx.toDouble(), newlyCreated: true);
+          maybeRaise(layer, -idx.toDouble());
           return;
         }
       }
-      maybeRaise(layer, -(total + 16).toDouble(), newlyCreated: newlyCreated);
+      maybeRaise(layer, -(total + 16).toDouble());
       return;
     }
     if (o.place == 'front' || o.place == 'top') {
-      maybeRaise(layer, (total + 16).toDouble(), newlyCreated: newlyCreated);
+      maybeRaise(layer, (total + 16).toDouble());
       return;
     }
     if (o.behindLayer case final target? when target > 0) {
       final idx = ws.layers.indexWhere((l) => l.id == target);
       if (idx >= 0) {
         if (newlyCreated) {
-          maybeRaise(layer, -(idx + 1).toDouble(), newlyCreated: true);
+          maybeRaise(layer, -(idx + 1).toDouble());
         } else {
           final cur = ws.layers.indexWhere((l) => l.id == layer);
           if (cur >= 0 && cur < idx) {
@@ -1019,14 +1086,14 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         }
         return;
       }
-      maybeRaise(layer, -(total + 16).toDouble(), newlyCreated: newlyCreated);
+      maybeRaise(layer, -(total + 16).toDouble());
       return;
     }
     if (o.aboveLayer case final target? when target > 0) {
       final idx = ws.layers.indexWhere((l) => l.id == target);
       if (idx >= 0) {
         if (newlyCreated) {
-          if (idx > 0) maybeRaise(layer, -idx.toDouble(), newlyCreated: true);
+          if (idx > 0) maybeRaise(layer, -idx.toDouble());
         } else {
           final cur = ws.layers.indexWhere((l) => l.id == layer);
           if (cur > idx) {
@@ -1039,7 +1106,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       }
     }
     if (o.raiseBy != null && o.raiseBy != 0) {
-      maybeRaise(layer, o.raiseBy!, newlyCreated: newlyCreated);
+      maybeRaise(layer, o.raiseBy!);
     }
   }
 
@@ -1232,6 +1299,26 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         }
         continue;
       }
+      if (_dispatchCommonDocOp(
+        m,
+        op: o.op,
+        layer: o.layer,
+        name: o.name,
+        word: o.word,
+        file: o.file,
+        ease: o.ease,
+        mode: o.mode,
+        value: o.value,
+        at: o.at,
+        x: o.x,
+        y: o.y,
+        fxFiles: o.fxFiles,
+        ensureGroup: ensureGroup,
+        onTicket: track,
+        sendSay: sendSay,
+      )) {
+        continue;
+      }
       switch (o.op) {
         case 'group':
         case 'add':
@@ -1267,43 +1354,6 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
           } else if (o.sayMap.isNotEmpty) {
             ensureGroup();
             applyInlineProps(o.layer, o);
-          }
-        case 'raise':
-          if (o.layer != 0 && o.value != null && o.value != 0) {
-            ensureGroup();
-            maybeRaise(o.layer, o.value!, newlyCreated: o.layer < 0);
-          }
-        case 'key':
-          if (o.name.isNotEmpty && o.at != null && o.value != null) {
-            ensureGroup();
-            track(
-              m.later(
-                'key',
-                layer: o.layer,
-                name: o.name,
-                word: '${o.at!}',
-                number: o.value!,
-              ),
-              'key(layer:${o.layer}, ${o.name}@${o.at}=${o.value})',
-            );
-            if (o.ease.isNotEmpty) {
-              track(
-                m.later(
-                  'easing',
-                  layer: o.layer,
-                  name: o.name,
-                  number: o.at!,
-                  word: o.ease,
-                ),
-                'easing(layer:${o.layer}, ${o.name}@${o.at}="${o.ease}")',
-              );
-            }
-          }
-        case 'create':
-          final recipe = o.word.isNotEmpty ? o.word : o.name;
-          if (recipe.isNotEmpty) {
-            ensureGroup();
-            track(m.later('create', word: recipe), 'create("$recipe")');
           }
         case 'relate':
           final rawScript = o.file.isNotEmpty
@@ -1369,109 +1419,6 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
               }
             }
           }
-        case 'psd':
-          if (o.file.isNotEmpty) {
-            ensureGroup();
-            track(m.later('psd', word: o.file), 'psd("${o.file}")');
-          }
-        case 'pivot':
-          if (o.layer != 0) {
-            ensureGroup();
-            track(
-              m.later(
-                'pivot',
-                layer: o.layer,
-                word: '${o.x ?? 0.0} ${o.y ?? 0.0}',
-              ),
-              'pivot(layer:${o.layer})',
-            );
-          }
-        case 'explode':
-          if (o.layer > 0) {
-            ensureGroup();
-            track(
-              m.later(
-                'text_explode',
-                layer: o.layer,
-                word: o.mode.isEmpty ? 'letters' : o.mode,
-              ),
-              'explode(layer:${o.layer})',
-            );
-          }
-        case 'outline':
-          if (o.layer > 0) {
-            ensureGroup();
-            track(
-              m.later('outline', layer: o.layer),
-              'outline(layer:${o.layer})',
-            );
-          }
-        case 'unkey':
-          if (o.name.isNotEmpty && o.at != null) {
-            ensureGroup();
-            track(
-              m.later('unkey', layer: o.layer, name: o.name, number: o.at!),
-              'unkey(layer:${o.layer}, ${o.name}@${o.at})',
-            );
-          }
-        case 'duplicate':
-          if (o.layer > 0) {
-            ensureGroup();
-            track(
-              m.later('duplicate', layer: o.layer),
-              'duplicate(layer:${o.layer})',
-            );
-          }
-        case 'mark':
-          if (o.at != null) {
-            ensureGroup();
-            track(
-              m.later(
-                'mark',
-                number: o.at!,
-                word: o.word.isNotEmpty ? o.word : o.name,
-              ),
-              'mark(${o.at})',
-            );
-          }
-        case 'unmark':
-          if (o.at != null) {
-            ensureGroup();
-            track(m.later('unmark', number: o.at!), 'unmark(${o.at})');
-          }
-        case 'remove':
-          if (o.layer > 0) {
-            ensureGroup();
-            track(
-              m.later('remove', layer: o.layer),
-              'remove(layer:${o.layer})',
-            );
-          }
-        case 'fx':
-          final files = o.fxFiles.isNotEmpty
-              ? o.fxFiles
-              : [if (o.file.isNotEmpty) o.file];
-          if (files.isNotEmpty) {
-            ensureGroup();
-            final cur = o.layer >= 0 ? m.word(o.layer, 'fx') : '';
-            final joined = files.join(' ');
-            final next = cur.isEmpty ? joined : '$cur $joined';
-            sendSay(o.layer, 'fx', next);
-          }
-        case 'later':
-          if (o.name.isNotEmpty) {
-            ensureGroup();
-            track(
-              m.later(
-                o.name,
-                layer: o.layer,
-                name: o.mode,
-                word: o.word.isNotEmpty ? o.word : o.file,
-                number: o.value ?? o.at ?? 0,
-              ),
-              'later(${o.name})',
-            );
-          }
       }
     }
     if (ok && grouped) {
@@ -1497,35 +1444,17 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     );
   }
   for (final o in ops) {
-    switch (o.op) {
-      case 'select':
-        final ids = o.layers.toSet();
-        if (ids.isEmpty) {
-          ws.select(null);
-        } else if (ids.length == 1) {
-          ws.select(ids.first);
-        } else {
-          ws.select(ids.last);
-          ws.pickMany(ids, lead: ids.last);
-        }
-      case 'time' when o.at != null:
-        ws.frame = (o.at! * WorkspaceController.fps).round();
-      case 'play':
-        ws.playing = (o.value ?? 1) > 0.5;
-      case 'reload_shelves':
-        clearShelfMetaCache();
-        clearCustomCardUiCache();
-        m.forgetFolders();
-        ws.reread();
-      case 'open_panel':
-        openVismPanelInDock(
-          ws,
-          path: o.file.isNotEmpty ? o.file : null,
-          name: o.name.isNotEmpty
-              ? o.name
-              : (o.word.isNotEmpty ? o.word : null),
-        );
-    }
+    _applyUiOp(
+      ws,
+      m,
+      op: o.op,
+      layers: o.layers,
+      at: o.at,
+      value: o.value,
+      file: o.file,
+      name: o.name,
+      word: o.word,
+    );
   }
   // Always reread even on rollback so stale pre-rollback layer IDs never linger.
   ws.reread();

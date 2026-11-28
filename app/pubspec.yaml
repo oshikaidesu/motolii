@@ -23,6 +23,7 @@ dependencies:
   path_parsing: ^1.1.0   # (an SVG path's text read into a Path: the Paths card draws the outline the engine gives it, motolii_shape_svg)
   perfect_freehand: ^2.5.2+1
   vector_math: ^2.4.3
+  xml: ^7.0.1
   yaml: ^3.1.0   # (meta.yaml in shelves: author, licence and source of each effect, read by shelf_meta.dart)
   acpd: ^1.0.0
   acpd_io: ^1.0.0

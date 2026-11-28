@@ -207,6 +207,10 @@ class Motolii {
 
   final String home;
 
+  /// Latest engine property schema JSON read from `motolii_schema_json()`,
+  /// when the native library has been loaded.
+  static String? liveSchemaJson;
+
   /// Opens the project at [document], creating it if missing. Null if it cannot be opened.
   static Motolii? open(
     String document, {
@@ -230,6 +234,16 @@ class Motolii {
         stackTrace: stack,
       );
       return null;
+    }
+    if (lib.providesSymbol('motolii_schema_json')) {
+      final schemaFn = lib
+          .lookupFunction<Pointer<Utf8> Function(), Pointer<Utf8> Function()>(
+            'motolii_schema_json',
+          );
+      final ptr = schemaFn();
+      if (ptr != nullptr) {
+        liveSchemaJson = ptr.toDartString();
+      }
     }
     final home = '$dir/out/filament_webgpu'.toNativeUtf8(),
         doc = document.toNativeUtf8();
