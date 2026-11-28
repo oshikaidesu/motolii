@@ -94,7 +94,7 @@ class ColorCommands {
         word != 'none' &&
         (valueOf(c.ws, t, widthProp, 0) ?? 0) <= 0;
     if (_dragged) {
-      if (!c.ws.live.isOpen) c.ws.live.hold(t ?? 0, scrub: true);
+      c.ws.live.hold(t ?? 0, scrub: true);
       if (addWidth) c.ws.live.update(widthProp, 6);
       // Defer persisting ink/edge to endUndoStep so drag frames do zero SQLite writes.
       if (t != null && (prop == 'fill' || prop == 'stroke')) {

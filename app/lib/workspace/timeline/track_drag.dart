@@ -963,9 +963,6 @@ class TrackDrag extends ChangeNotifier {
       ws.select(l.id);
     }
     if (ws.playing) ws.playing = false;
-    // Settle any stale gesture left open by another panel so hold() never silently drops.
-    if (ws.live.isCarry) ws.live.letGo(keep: true);
-    if (ws.live.isOpen) ws.live.done();
 
     final Set<int> members;
     var minIn = l.inF;

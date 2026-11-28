@@ -227,10 +227,17 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
       const bool uniform3d = h.from.count(" uniform3d") &&
                              h.from[" uniform3d"] > 0.5;
       if (even || uniform3d) alike(k0, k1, on0, on1, g0, g1, n0, n1);
-      ok = (!on0 || tries("scale_x", was("scale_x") * k0)) &&
-           (!on1 || tries("scale_y", was("scale_y") * k1));
-      if (ok && uniform3d && (on0 || on1) && doc_knows(d, h.layer, "scale_z"))
-        ok = tries("scale_z", was("scale_z") * k0);
+      ok = tries("scale_x", on0 ? was("scale_x") * k0 : was("scale_x")) &&
+           tries("scale_y", on1 ? was("scale_y") * k1 : was("scale_y"));
+      if (ok && doc_knows(d, h.layer, "scale_z") &&
+          (uniform3d || h.tried.count("scale_z")))
+        ok = tries("scale_z",
+                   uniform3d && (on0 || on1) ? was("scale_z") * k0
+                                             : was("scale_z"));
+      // Reset position if switching from "side" to "scale" (Alt) mid-drag.
+      if (ok && h.tried.count("x")) ok = tries("x", was("x"));
+      if (ok && h.tried.count("y")) ok = tries("y", was("y"));
+      if (ok && h.tried.count("z")) ok = tries("z", was("z"));
     } else if (!strcmp(by, "turn")) {
       // Rotates by the angle the pointer has swept round the pivot. The canvas
       // counts angles clockwise and the stage counts them the other way, hence
@@ -321,10 +328,13 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     // middle. 3D solids and tilted layers always scale uniformly across X/Y/Z
     // so the upright bounding box matches the rendered mesh.
     if (even || uniform3d) alike(k0, k1, on0, on1, g.x, g.y, n.x, n.y);
-    ok = (!on0 || tries("scale_x", was("scale_x") * k0)) &&
-         (!on1 || tries("scale_y", was("scale_y") * k1));
-    if (ok && uniform3d && (on0 || on1) && doc_knows(d, h.layer, "scale_z"))
-      ok = tries("scale_z", was("scale_z") * k0);
+    ok = tries("scale_x", on0 ? was("scale_x") * k0 : was("scale_x")) &&
+         tries("scale_y", on1 ? was("scale_y") * k1 : was("scale_y"));
+    if (ok && doc_knows(d, h.layer, "scale_z") &&
+        (uniform3d || h.tried.count("scale_z")))
+      ok = tries("scale_z",
+                 uniform3d && (on0 || on1) ? was("scale_z") * k0
+                                           : was("scale_z"));
     // Scaling about the pivot moves the opposite side. `back` is how far to
     // move the layer to put that side back, in the layer's upright axes.
     const math::double2 back{(1.0 - k0) * (o.x - pivot.x),

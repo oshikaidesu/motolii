@@ -121,6 +121,7 @@ class CameraGestures extends ChangeNotifier {
   _orbitFrom; // The camera's rotation when the drag started.
   double? _dollyAt; // Its distance while the wheel turns.
   WorkspaceController? _dollyWs;
+  int? _dollyToken;
   Timer? _dollyRest;
 
   ({double distance, double reach, Offset middle})? _frameFrom; // Boxcam frame distance, reach and centre when corner resize started.
@@ -178,20 +179,23 @@ class CameraGestures extends ChangeNotifier {
         (ws.eye[2] * math.exp(by * .002)).clamp(.05, 100.0),
       ]);
     }
-    if (_dollyAt == null) {
+    if (_dollyAt == null || ws.live.carryToken != _dollyToken) {
       ws.live.hold(cam);
       _dollyWs = ws;
+      _dollyToken = ws.live.carryToken;
       _dollyAt =
           stageValue(ws, cam, 'distance', ws.frame / WorkspaceController.fps) ??
           1;
     }
     _dollyAt = (_dollyAt! * math.exp(by * .002)).clamp(.05, 100.0);
     stageUpdateDrag(ws, 'distance', _dollyAt!);
+    final token = _dollyToken;
     _dollyRest?.cancel();
     _dollyRest = Timer(Gestures.burstRest, () {
       _dollyAt = null;
       _dollyWs = null;
-      ws.live.letGo(keep: true);
+      _dollyToken = null;
+      ws.live.letGo(keep: true, token: token);
     });
   }
 
@@ -202,10 +206,12 @@ class CameraGestures extends ChangeNotifier {
     _dollyRest = null;
     if (_dollyAt != null) {
       final ws = _dollyWs;
+      final token = _dollyToken;
       _dollyAt = null;
       _dollyWs = null;
+      _dollyToken = null;
       if (ws != null && stageConnected(ws)) {
-        ws.live.letGo(keep: keep);
+        ws.live.letGo(keep: keep, token: token);
       }
     }
   }
@@ -402,8 +408,10 @@ class CameraGestures extends ChangeNotifier {
     if (_dollyAt != null) {
       _dollyAt = null;
       final ws = _dollyWs;
+      final token = _dollyToken;
       _dollyWs = null;
-      ws?.live.letGo(keep: true);
+      _dollyToken = null;
+      ws?.live.letGo(keep: true, token: token);
     }
     super.dispose();
   }

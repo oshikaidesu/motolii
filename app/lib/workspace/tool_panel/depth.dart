@@ -40,7 +40,7 @@ class _DepthToolState extends State<DepthTool> {
     void edit(void Function() f, String name, double value) {
       setState(f);
       if (joined != null) {
-        if (!ws.live.isOpen) ws.live.hold(joined.camera);
+        ws.live.hold(joined.camera);
         ws.live.update(name, value);
       }
     }

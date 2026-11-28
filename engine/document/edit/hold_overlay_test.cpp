@@ -373,5 +373,47 @@ TEST(HoldOverlay, SpanAbsoluteTrimSetsExactBoundsAndAdjustsVideoClock) {
   ASSERT_TRUE(doc_let_go(*hv.d, false));
 }
 
+TEST(HoldOverlay, ResizeModifierToggleResetsStalePositionAndAxisScale) {
+  HeldDoc h;
+  h.AddLayer(1, "shape", 0.0);
+  h.Put(1, "x", 0.0, 0.0);
+  h.Put(1, "y", 0.0, 0.0);
+  h.Put(1, "scale_x", 0.0, 1.0);
+  h.Put(1, "scale_y", 0.0, 1.0);
+  doc_forget(*h.d);
+
+  ASSERT_TRUE(doc_hold(*h.d, 1));
+  // Seed grip snapshot directly (as doc_carry("grip", ...) does on a stage).
+  h.d->held.from[" grip x"] = 150.0;
+  h.d->held.from[" grip y"] = 100.0;
+  h.d->held.from[" pivot x"] = 100.0;
+  h.d->held.from[" pivot y"] = 100.0;
+  h.d->held.from[" middle x"] = 100.0;
+  h.d->held.from[" middle y"] = 100.0;
+  h.d->held.from[" wide"] = 100.0;
+  h.d->held.from[" high"] = 100.0;
+  h.d->held.from[" turned"] = 0.0;
+  h.d->held.from[" point"] = 100.0;
+  h.d->held.from[" uniform3d"] = 0.0;
+
+  // 1. Shift + edge resize ("even_side") scales BOTH scale_x and scale_y and shifts x.
+  ASSERT_TRUE(doc_carry(*h.d, "even_side", 50.0, 0.0));
+  EXPECT_NEAR(doc_number(*h.d, 1, "scale_x", 0.0, 1.0), 1.5, 1e-5);
+  EXPECT_NEAR(doc_number(*h.d, 1, "scale_y", 0.0, 1.0), 1.5, 1e-5);
+  EXPECT_GT(std::fabs(doc_number(*h.d, 1, "x", 0.0, 0.0)), 0.1);
+
+  // 2. Releasing Shift ("side") on the right edge must restore untouched scale_y to 1.0.
+  ASSERT_TRUE(doc_carry(*h.d, "side", 50.0, 0.0));
+  EXPECT_NEAR(doc_number(*h.d, 1, "scale_x", 0.0, 1.0), 1.5, 1e-5);
+  EXPECT_NEAR(doc_number(*h.d, 1, "scale_y", 0.0, 1.0), 1.0, 1e-5);
+
+  // 3. Pressing Alt ("scale") mid-drag must restore x back to original 0.0 (no stale shift).
+  ASSERT_TRUE(doc_carry(*h.d, "scale", 50.0, 0.0));
+  EXPECT_NEAR(doc_number(*h.d, 1, "scale_x", 0.0, 1.0), 2.0, 1e-5);
+  EXPECT_NEAR(doc_number(*h.d, 1, "scale_y", 0.0, 1.0), 1.0, 1e-5);
+  EXPECT_NEAR(doc_number(*h.d, 1, "x", 0.0, 0.0), 0.0, 1e-5);
+  ASSERT_TRUE(doc_let_go(*h.d, false));
+}
+
 }  // namespace
 }  // namespace motolii

@@ -21,6 +21,7 @@ class LiveEdit {
 
   bool _open = false, _going = false, _carry = false, _keysOnly = false;
   int? _carriedLayer;
+  int _carryToken = 0;
   LiveWrites? _waiting;
 
   /// Starting values recorded at the beginning of a carry drag (for multi-select deltas).
@@ -39,18 +40,26 @@ class LiveEdit {
   /// The layer currently held by a carry drag, or null when no carry is active.
   int? get carriedLayer => _carry ? _carriedLayer : null;
 
+  /// Monotonic token for the active carry drag, so delayed timers only close their own carry.
+  int get carryToken => _carryToken;
+
   // ---- carry ------------------------------------------------
 
   /// Begins a carry-style drag on [layer]. The engine holds values in memory; updates go through
   /// [Motolii.dragUpdate] / [Motolii.dragUpdateWord] without writing to SQLite until [letGo].
   /// Pass [scrub] true for inspector/color scrubs so stage overlays stay quiet.
   void hold(int layer, {bool scrub = false}) {
-    if (_carry) return;
-    assert(!_open, 'A live-writes gesture is already open');
+    if (_carry && _carriedLayer == layer) {
+      if (scrub) scrubbing.value = true;
+      return;
+    }
+    if (_carry) letGo(keep: true);
+    if (_open) done();
     ws.inside!.take(layer);
     _open = true;
     _carry = true;
     _carriedLayer = layer;
+    _carryToken++;
     carryStart.clear();
     if (scrub) scrubbing.value = true;
   }
@@ -58,12 +67,13 @@ class LiveEdit {
   /// Begins a multi-layer carry bar drag in memory; updates go through [Motolii.dragUpdate]('bar', deltaSeconds)
   /// and [letGo] commits every member's start and keyframes in one undo step.
   void holdBars(Iterable<int> layers) {
-    if (_carry) return;
-    assert(!_open, 'A live-writes gesture is already open');
+    if (_carry) letGo(keep: true);
+    if (_open) done();
     ws.inside!.takeBars(layers);
     _open = true;
     _carry = true;
     _carriedLayer = null;
+    _carryToken++;
     carryStart.clear();
   }
 
@@ -87,11 +97,17 @@ class LiveEdit {
   }
 
   /// Ends the carry, keeping or discarding it. [then] hears the engine's answer.
-  void letGo({bool keep = true, void Function(bool, String)? then}) {
-    if (!_carry) return;
+  /// When [token] is given, only closes if that carry is still the active one.
+  void letGo({
+    bool keep = true,
+    int? token,
+    void Function(bool, String)? then,
+  }) {
+    if (!_carry || (token != null && token != _carryToken)) return;
     _open = false;
     _carry = false;
     _carriedLayer = null;
+    _carryToken++;
     carryStart.clear();
     scrubbing.value = false;
     final m = ws.inside;
@@ -103,6 +119,7 @@ class LiveEdit {
     _open = false;
     _carry = false;
     _carriedLayer = null;
+    _carryToken++;
     carryStart.clear();
     scrubbing.value = false;
   }
@@ -124,7 +141,7 @@ class LiveEdit {
   /// Writes [writes] into the gesture's undo step, opening it at the first move, and shows the result.
   /// With [keysOnly] the engine skips the full rebuild and only re-evaluates the changed keyframes.
   void move(LiveWrites writes, {bool keysOnly = false}) {
-    assert(!_carry, 'A carry gesture is open — use dragUpdate, not move');
+    if (_carry) letGo(keep: true);
     final m = ws.inside;
     if (m == null) return;
     _keysOnly = keysOnly;
@@ -160,7 +177,7 @@ class LiveEdit {
   /// Ends the gesture with [last] written, if given, as one undo step; a change with no gesture before it is a step
   /// of its own. [then] hears why the step was refused, or null when it was kept.
   void done([LiveWrites? last, void Function(String? why)? then]) {
-    assert(!_carry, 'A carry gesture is open — use letGo, not done');
+    if (_carry) letGo(keep: true);
     final m = ws.inside;
     if (m == null) return;
     _waiting = null;

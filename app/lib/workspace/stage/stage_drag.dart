@@ -37,6 +37,9 @@ class StageDrag extends ChangeNotifier {
 
   String? get heldGrip => _heldGrip;
   String? _heldGrip;
+  // Immutable start snapshots so async handle/crop refreshes never compound mid-drag.
+  ({List<Offset> corners, List<double> crop, Offset handleAt})? _cropStart;
+  Offset? _edgeAxis;
 
   // Edges/centre and equal-spacing targets collected on drag start so holding ⌘
   // mid-drag activates snapping immediately.
@@ -402,6 +405,25 @@ class StageDrag extends ChangeNotifier {
         stageUpdateDrag(ws, 'grip', at.dx, at.dy);
         if (ws.playing) ws.playing = false;
         held = (from: local, moved: false, by: by);
+        _cropStart = by.startsWith('crop ')
+            ? (
+                corners: [
+                  for (var i = 0; i < 4; i++)
+                    _stage.handles['corner $i'] ?? Offset.zero,
+                ],
+                crop: List<double>.of(_stage.crop),
+                handleAt: _stage.handles[by] ?? local,
+              )
+            : null;
+        _edgeAxis = null;
+        if (by == 'edge' && grip != null) {
+          final gAt = _stage.handles[grip],
+              across = _stage
+                  .handles['side ${(int.parse(grip.substring(5)) + 2) % 4}'];
+          if (gAt != null && across != null && (gAt - across).distance > 1) {
+            _edgeAxis = (gAt - across) / (gAt - across).distance;
+          }
+        }
         if (by == 'point') {
           _pointFalloff =
               (stageValue(ws, picked, 'path_falloff', stageNow(ws)) ?? 0.35)
@@ -465,24 +487,22 @@ class StageDrag extends ChangeNotifier {
     if (h == null || !stageConnected(ws)) return;
     final all = (local - h.from) / v.scale; // Screen pixels to canvas points.
     if (h.by case final way? when way.startsWith('crop c')) {
-      // A crop corner moves its two sides at once.
+      // A crop corner moves its two sides at once from the drag-start snapshot.
       final corner =
               int.parse(
                 way.substring(6),
               ), // 0..3: top-left, top-right, bottom-right, bottom-left
-          c = [
-            for (var i = 0; i < 4; i++)
-              _stage.handles['corner $i'] ?? Offset.zero,
-          ],
-          crop = _stage.crop;
-      if (crop.length == 4) {
-        final w = c[1] - c[0],
+          snap = _cropStart;
+      if (snap != null && snap.crop.length == 4) {
+        final c = snap.corners,
+            crop = snap.crop,
+            w = c[1] - c[0],
             hgt = c[3] - c[0],
             wlen = math.max(1.0, w.distance),
             hlen = math.max(1.0, hgt.distance),
             wdir = w / wlen,
             hdir = hgt / hlen,
-            at = _stage.handles[way] ?? h.from,
+            at = snap.handleAt,
             overW =
                 ((local - at).dx * wdir.dx + (local - at).dy * wdir.dy) / wlen,
             overH =
@@ -513,18 +533,15 @@ class StageDrag extends ChangeNotifier {
       return;
     }
     if (h.by case final way? when way.startsWith('crop ')) {
-      final side = int.parse(way.substring(5)),
-          c = [
-            for (var i = 0; i < 4; i++)
-              _stage.handles['corner $i'] ?? Offset.zero,
-          ],
-          crop = _stage.crop;
-      final across = side.isEven ? c[1] - c[0] : c[3] - c[0],
-          len = math.max(1.0, across.distance),
-          dir = across / len * (side < 2 ? 1.0 : -1.0);
-      final at = _stage.handles[way] ?? h.from,
-          inBy = ((local - at).dx * dir.dx + (local - at).dy * dir.dy) / len;
-      if (crop.length == 4) {
+      final side = int.parse(way.substring(5)), snap = _cropStart;
+      if (snap != null && snap.crop.length == 4) {
+        final c = snap.corners,
+            crop = snap.crop,
+            across = side.isEven ? c[1] - c[0] : c[3] - c[0],
+            len = math.max(1.0, across.distance),
+            dir = across / len * (side < 2 ? 1.0 : -1.0),
+            at = snap.handleAt,
+            inBy = ((local - at).dx * dir.dx + (local - at).dy * dir.dy) / len;
         stageUpdateDrag(
           ws,
           cropSides[side],
@@ -552,14 +569,9 @@ class StageDrag extends ChangeNotifier {
         if (keys.isShiftPressed) gone = snapAngle45(Offset.zero, gone);
         _pointCenter = h.from + gone * v.scale;
       }
-      if (_heldGrip case final g? when way == 'edge') {
-        final at = _stage.handles[g],
-            across =
-                _stage.handles['side ${(int.parse(g.substring(5)) + 2) % 4}'];
-        if (at != null && across != null && (at - across).distance > 1) {
-          final n = (at - across) / (at - across).distance;
-          gone = n * (gone.dx * n.dx + gone.dy * n.dy);
-        }
+      if (way == 'edge' && _edgeAxis != null) {
+        final n = _edgeAxis!;
+        gone = n * (gone.dx * n.dx + gone.dy * n.dy);
       }
       stageUpdateDrag(
         ws,
@@ -596,6 +608,8 @@ class StageDrag extends ChangeNotifier {
         free = h?.by == 'orbit' && ws.freeEye;
     held = null;
     _snapTo = null;
+    _cropStart = null;
+    _edgeAxis = null;
     if (_pointCenter != null) {
       _pointCenter = null;
       notifyListeners();

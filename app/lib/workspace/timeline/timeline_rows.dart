@@ -71,6 +71,7 @@ class TimelineRows extends ChangeNotifier {
   double? _settleTo;
   double _settleStartLift = 1;
   double _settleProgress = 0;
+  int _reorderToken = 0;
 
   /// Animation hooks driven by the timeline's State (AbsentMotion lift/slide/drop timings).
   VoidCallback? onLiftStart;
@@ -454,6 +455,7 @@ class TimelineRows extends ChangeNotifier {
   /// A drag of a row's label up or down starts, lifting the row (and any multi-selected peers / descendants) in depth.
   void reorderStart(Layer l, int rowIndex) {
     if (isSettling) return;
+    _reorderToken++;
     _draggingLayerId = l.id;
     _draggingRowIndex = rowIndex;
     final ws = workspace;
@@ -542,6 +544,7 @@ class TimelineRows extends ChangeNotifier {
         timeline_service.isConnected(ws) &&
         by != 0) {
       final movingIds = <int>{commitLayer.id, ..._draggingDescendants};
+      final token = ++_reorderToken;
       if (movingIds.length > 1) {
         final boundary = _targetBoundaryRow(dragRow, by);
         int? insertBefore;
@@ -553,10 +556,12 @@ class TimelineRows extends ChangeNotifier {
             break;
           }
         }
-        ws.after(
-          timeline_service.reorderLayers(ws, movingIds, insertBefore),
-          (_, _) => _clearReorderState(),
-        );
+        ws.after(timeline_service.reorderLayers(ws, movingIds, insertBefore), (
+          _,
+          _,
+        ) {
+          if (token == _reorderToken) _clearReorderState();
+        });
         return;
       }
       // Hold settled visual offsets until the engine's reordered snapshot arrives to prevent a 1-frame snap-back flicker.
@@ -566,7 +571,9 @@ class TimelineRows extends ChangeNotifier {
           commitLayer.id,
           (by > 0 ? -1 : 1) * _places(ws, commitLayer, by).toDouble(),
         ),
-        (_, _) => _clearReorderState(),
+        (_, _) {
+          if (token == _reorderToken) _clearReorderState();
+        },
       );
       return;
     }

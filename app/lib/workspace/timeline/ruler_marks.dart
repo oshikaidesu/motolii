@@ -43,6 +43,8 @@ class RulerMarks extends ChangeNotifier {
 
   int? _workDrag; // 0 in, 1 out, 2 both, null scrub
   double _workGrab = 0;
+  bool _committingWork = false;
+  int _workCommitToken = 0;
 
   (double, String)? _markHeld;
   int _markTo = 0;
@@ -58,7 +60,7 @@ class RulerMarks extends ChangeNotifier {
   /// Takes the project's work area, unless it is being dragged. Called while the timeline is built, so it does not
   /// notify.
   void takeWorkArea() {
-    if (_workDrag == null) {
+    if (_workDrag == null && !_committingWork) {
       final (from, to) = workspace!.work;
       _workIn = (from * WorkspaceController.fps).round();
       _workOut = (to * WorkspaceController.fps).round();
@@ -94,6 +96,8 @@ class RulerMarks extends ChangeNotifier {
     final v = _viewport.view, f = v.frameAt(p.dx);
     _cancelled = false;
     _workDrag = null;
+    _workCommitToken++;
+    _committingWork = false;
     if (flagAt(p) case final flag?) {
       _markHeld = flag;
       _markTo = (flag.$1 * WorkspaceController.fps).round();
@@ -204,13 +208,23 @@ class RulerMarks extends ChangeNotifier {
     }
     if (_workDrag != null &&
         (_workIn != _workStartIn || _workOut != _workStartOut)) {
+      final token = ++_workCommitToken;
+      _committingWork = true;
+      _workDrag = null;
       workspace!.after(
         timeline_service.setWorkArea(
           workspace!,
           _workIn / WorkspaceController.fps,
           _workOut / WorkspaceController.fps,
         ),
+        (_, _) {
+          if (token != _workCommitToken) return;
+          _committingWork = false;
+          takeWorkArea();
+          notifyListeners();
+        },
       );
+      return;
     }
     _workDrag = null;
   }
@@ -220,6 +234,8 @@ class RulerMarks extends ChangeNotifier {
     _cancelled = true;
     _markHeld = null;
     _workDrag = null;
+    _workCommitToken++;
+    _committingWork = false;
     takeWorkArea();
     notifyListeners();
   }
