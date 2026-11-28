@@ -981,12 +981,59 @@ String? matchAuthorGitHubRepo(
   return bestScore >= 60 ? bestUrl : null;
 }
 
+/// Extracts likely OSS project/repository name candidates from a post
+/// (e.g. hyphenated names like `VFX-JS` or specific project hashtags).
+List<String> extractProjectNameCandidates(String postText) {
+  const genericTags = {
+    'webgl',
+    'webgpu',
+    'glsl',
+    'wgsl',
+    'shader',
+    'shaders',
+    'threejs',
+    'creativecoding',
+    'generativeart',
+    'vfx',
+    'design',
+    'motion',
+    'opensource',
+    'javascript',
+    'typescript',
+    'css',
+    'html',
+    'ai',
+  };
+  final out = <String>[];
+  final seen = <String>{};
+  void add(String raw) {
+    final clean = raw.trim().toLowerCase();
+    if (clean.length < 3 || genericTags.contains(clean)) return;
+    if (seen.add(clean)) out.add(clean);
+  }
+
+  // 1. Hyphenated project names like "VFX-JS", "p5-easing", "shader-park"
+  for (final m in RegExp(
+    r'\b([A-Za-z][A-Za-z0-9]{1,}(?:-[A-Za-z0-9]+)+)\b',
+  ).allMatches(postText)) {
+    add(m.group(1)!);
+  }
+  // 2. Non-generic hashtags like #VFXJS or #TypeGPU
+  for (final m in RegExp(
+    r'#([A-Za-z][A-Za-z0-9_-]{3,})\b',
+  ).allMatches(postText)) {
+    add(m.group(1)!);
+  }
+  return out;
+}
+
 Future<String?> _discoverAuthorGitHubRepo(
   HttpClient client,
   String authorHandle,
   String postText,
   Duration timeout,
 ) async {
+  // 1. First check the author's own GitHub account (matches X handle == GH user).
   final res = await _getBytes(
     client,
     Uri.parse(
@@ -995,18 +1042,48 @@ Future<String?> _discoverAuthorGitHubRepo(
     256 * 1024,
     timeout,
   );
-  if (res.error != null || res.bytes == null) return null;
-  try {
-    final decoded = jsonDecode(utf8.decode(res.bytes!));
-    if (decoded is! List) return null;
-    final repos = [
-      for (final item in decoded)
-        if (item is Map<String, dynamic>) item,
-    ];
-    return matchAuthorGitHubRepo(postText, repos);
-  } catch (_) {
-    return null;
+  if (res.error == null && res.bytes != null) {
+    try {
+      final decoded = jsonDecode(utf8.decode(res.bytes!));
+      if (decoded is List) {
+        final repos = [
+          for (final item in decoded)
+            if (item is Map<String, dynamic>) item,
+        ];
+        final matched = matchAuthorGitHubRepo(postText, repos);
+        if (matched != null) return matched;
+      }
+    } catch (_) {}
   }
+
+  // 2. Fallback: GitHub handle often differs from X handle (e.g. @amagitakayosi -> fand/vfx-js).
+  // Search public repos by strong project-name candidates from the post text.
+  String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[-_.\s]'), '');
+  for (final candidate in extractProjectNameCandidates(postText).take(2)) {
+    final searchUri = Uri.https('api.github.com', '/search/repositories', {
+      'q': '$candidate in:name',
+      'sort': 'stars',
+      'per_page': '5',
+    });
+    final sRes = await _getBytes(client, searchUri, 256 * 1024, timeout);
+    if (sRes.error != null || sRes.bytes == null) continue;
+    try {
+      final j = jsonDecode(utf8.decode(sRes.bytes!)) as Map<String, dynamic>;
+      final items = j['items'];
+      if (items is! List) continue;
+      final wantNorm = norm(candidate);
+      for (final it in items) {
+        if (it is! Map<String, dynamic>) continue;
+        final name = '${it['name'] ?? ''}';
+        final url = '${it['html_url'] ?? ''}';
+        final stars = (it['stargazers_count'] as num?)?.toInt() ?? 0;
+        if (url.isNotEmpty && stars >= 20 && norm(name) == wantNorm) {
+          return url;
+        }
+      }
+    } catch (_) {}
+  }
+  return null;
 }
 
 Future<String> _writeNote(

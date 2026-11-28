@@ -25,6 +25,7 @@ import 'package:motolii/storage/reference_intake.dart'
     show
         detectMotoliiTarget,
         extractImageUrlFromHtml,
+        extractProjectNameCandidates,
         extractReferenceUrls,
         githubBlobToRawUrl,
         isReferenceImageUrl,
@@ -1317,6 +1318,12 @@ struct Params {
         },
       ]),
       isNull,
+    );
+    expect(
+      extractProjectNameCandidates(
+        'VFX-JS new effect: SwirlParticleEffect #WebGL #VFXJS',
+      ),
+      containsAllInOrder(['vfx-js', 'vfxjs']),
     );
 
     final urls = extractReferenceUrls(
