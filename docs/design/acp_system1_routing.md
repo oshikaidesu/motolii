@@ -57,3 +57,17 @@ ACP 送信時（または URL 取り込み時）、ユーザー入力を 1 回�
 - **翻訳メンテ不要の多言語検索**：プロトタイプ記述と棚の英語・日本語説明を `passage:` として事前ベクトル化しておけば、英語・日本語・韓国語・中国語・欧州言語のどれで話しかけても同一のベクトル空間で武器と棚が引けます。
 - **本体に重みを同梱しない**：`clip_b32.onnx` と同じく `~/Library/Caches/Motolii/models/multilingual_e5_small_int8.onnx`（約 120 MB・MIT）を無料オプトイン取得とし、未導入環境でも既存の FTS5 + WordNet + ルールベースで依存ゼロのまま動作します。
 - **課金・API キーによる足払いをしない**：すべてのルーティング・棚検索・実機描画・クレジットレシート（`_credits.txt`）までローカル完全無料で完結させます。
+
+---
+
+## 4. 実装ファイルと実機計測
+
+| ファイル | 役割 |
+|---|---|
+| `engine/deps/router_model.py` | `intfloat/multilingual-e5-small`（MIT）を INT8 ONNX + Unigram 語彙 TSV として `~/Library/Caches/Motolii/models/` へ出力（PyTorch FP32 との cosine parity `0.9945`） |
+| `engine/entry/motolii.h` / `engine/entry/calls_map.cpp` | `motolii_embed_texts()` — 既存の ONNX Runtime 1.31.1 + Unigram Viterbi 分割でバッチ埋め込みを返す（未配置時は `0`） |
+| `app/lib/bridge/motolii_questions.dart` | `Motolii.embedTexts()` — `Isolate.run` で UI 非ブロック呼び出し |
+| `app/lib/workspace/state/system1_router.dart` | `System1Router` — プロトタイプ＋棚キャッシュ・ソフトルーティング・未配置時のゼロ依存フォールバック |
+| `app/lib/workspace/agent/layer_code.dart` / `agent_pane.dart` | `ownedFor(..., userPrompt: text)` で ACP 全ターン（Talk / Edit / Vism）へ `[SYSTEM-1 ROUTE]` をデフォルト自動付与 |
+
+- **C++ FFI 実測レイテンシ（Apple Silicon / ONNX Runtime CPU 4 threads）**：クエリ 1 回 **2〜4 ms**（日本語 5 ケース＋英語 1 ケース 6/6 的中、韓国語 Top-2 的中）。

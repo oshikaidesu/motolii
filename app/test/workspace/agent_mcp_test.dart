@@ -50,6 +50,8 @@ import 'package:motolii/workspace/agent/layer_code.dart'
         isCodeWorkspace;
 import 'package:motolii/workspace/agent/reference_analysis.dart'
     show analyzeReferenceRgba;
+import 'package:motolii/workspace/state/system1_router.dart'
+    show routeHeuristic, routeWithEmbeddings;
 import 'package:motolii/workspace/state/custom_panel_service.dart'
     show normalizePanelColorWord;
 import 'package:motolii/workspace/state/svg_to_motolii_ops.dart'
@@ -1485,5 +1487,51 @@ struct Params {
     visSession.onTurnModeChanged = (m) => notifiedMode = m;
     visSession.turnMode = AgentTurnMode.edit;
     expect(notifiedMode, AgentTurnMode.edit);
+
+    // 8. Free local System-1 router: embedding scorer + heuristic fallback + SVG brute-force guard
+    final p5Route = routeHeuristic(
+      '文字の周りに手描き風の点線フレームと20個のパーティクルがうねる演出',
+      shelfCatalog: const [
+        ('Holospot Prism', 'Holographic diffraction foil'),
+        ('Swirl Particles', 'Swirling glowing particles around text'),
+      ],
+    );
+    expect(p5Route.visual.label, 'p5_2d');
+    expect(p5Route.avoidSvgBruteForce, isTrue);
+    expect(p5Route.toPromptBlock(), contains('[SYSTEM-1 ROUTE'));
+    expect(p5Route.toPromptBlock(), contains('instead of spamming static SVG'));
+
+    final iconRoute = routeHeuristic('ミニマルな幾何学ロゴ（静止アイコン）を1個だけ作って');
+    expect(iconRoute.visual.label, 'svg');
+    expect(iconRoute.motion.label, 'static');
+    expect(iconRoute.avoidSvgBruteForce, isFalse);
+
+    final embRoute = routeWithEmbeddings(
+      Float32List.fromList([1.0, 0.0, 0.0]),
+      {
+        'visual': [
+          ('p5_2d', Float32List.fromList([0.99, 0.1, 0.0])),
+          ('svg', Float32List.fromList([0.0, 1.0, 0.0])),
+        ],
+        'motion': [
+          ('audio', Float32List.fromList([0.98, 0.0, 0.1])),
+          ('static', Float32List.fromList([0.0, 0.0, 1.0])),
+        ],
+        'ui': [
+          ('vism_card', Float32List.fromList([0.95, 0.2, 0.0])),
+          ('standard', Float32List.fromList([0.0, 1.0, 0.0])),
+        ],
+      },
+      shelfBank: [
+        ('Holospot Prism', Float32List.fromList([0.92, 0.2, 0.0])),
+        ('ASCII Art', Float32List.fromList([0.1, 0.9, 0.0])),
+      ],
+      latencyMs: 9,
+    );
+    expect(embRoute.backend, 'onnx');
+    expect(embRoute.visual.label, 'p5_2d');
+    expect(embRoute.motion.label, 'audio');
+    expect(embRoute.ui.label, 'vism_card');
+    expect(embRoute.shelfMatches.map((m) => m.label), ['Holospot Prism']);
   });
 }

@@ -125,6 +125,11 @@ int motolii_map(const float* points, int n, int dims, double* xy);
    file. Any thread. Returns 0 on failure. */
 int motolii_likeness(const char* model, const unsigned char* rgba, int n,
                      int dims, float* out);
+/* Encodes each of n UTF-8 texts into a dims-float L2-normalized embedding using
+   a local ONNX text encoder (e.g. multilingual_e5_small_int8.onnx with sibling
+   *_vocab.tsv). Any thread. Returns n on success, or 0 if unavailable. */
+int motolii_embed_texts(const char* model, const char* const* texts, int n,
+                        int dims, float* out);
 /* Writes a thumbnail .png of the video, `wide` pixels wide, taken `fraction` (0
    to 1) of the way through it. */
 int motolii_thumbnail_at(const char* video, const char* png, int wide,

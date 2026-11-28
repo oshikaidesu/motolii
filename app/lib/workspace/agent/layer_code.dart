@@ -10,6 +10,7 @@ import 'package:motolii/storage/agent_files.dart'
 import 'package:motolii/storage/shelf_disk.dart' show readTextIfThere;
 import 'package:motolii/workspace/agent/reference_analysis.dart'
     show analyzeReferenceImage;
+import 'package:motolii/workspace/state/system1_router.dart' show System1Router;
 import 'package:motolii/workspace/inspector_feed/cards.dart';
 import 'package:motolii/workspace/shelf/effect_code.dart';
 import 'package:motolii/workspace/state/agent_context.dart';
@@ -269,7 +270,11 @@ Future<List<ContentBlock>> ownedFor(
   bool talkMode = false,
   List<String> attachments = const [],
   Map<String, ReferenceMode> referenceModes = const {},
+  String userPrompt = '',
 }) async {
+  final routeBlock = userPrompt.trim().isNotEmpty
+      ? (await System1Router.instance.route(ws, userPrompt)).toPromptBlock()
+      : '';
   final hasExistingLayers = ws.layers.isNotEmpty;
   final extraBlocks = <ContentBlock>[];
   final refSummaries = <String>[];
@@ -342,6 +347,7 @@ Future<List<ContentBlock>> ownedFor(
           'MODE: TALK (fast read-only creative & technical director mode). Reply concisely in 2–5 sentences. Do NOT call scene-editing tools (apply_ops is disabled in Talk mode; read-only `list_shelves`/`get_scene` are fine if needed).',
           'Think boldly with Motolii\'s REAL procedural & dynamic engines below — NEVER settle for lazy busywork like merely renaming/regrouping 50 static SVG layers when they can be collapsed into live native weapons (e.g. ONE 2D p5.js HUD reading `layer().bounds` with `--track@` Inspector sliders, `copies`+`each()` / Cavalry recipes, `strokes`, `op:"relate"`, `behaviour`, `.css`, or AviUtl2/ISF `fx`). Name the exact Motolii weapons and layer reduction you recommend so the user can switch to Edit to build it cleanly.',
           _weaponMapLines(fresh),
+          if (routeBlock.isNotEmpty) routeBlock,
           ...sit,
           if (outline.isNotEmpty) ...[
             'Scene layers (#1 front -> back):',
@@ -421,6 +427,7 @@ Future<List<ContentBlock>> ownedFor(
     if (guideBlock != null) TextContentBlock(text: guideBlock),
     TextContentBlock(
       text: [
+        if (routeBlock.isNotEmpty) routeBlock,
         ...situationLines,
         if (outline.isNotEmpty) ...[
           'Current scene layers (TOP #1 = front-most / foreground, BOTTOM = back-most / background; * = selected):',

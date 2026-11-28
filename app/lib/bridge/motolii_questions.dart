@@ -200,6 +200,50 @@ extension MotoliiQuestions on Motolii {
     });
   }
 
+  /// Multilingual text encoding (e.g. multilingual-e5-small INT8 ONNX):
+  /// UTF-8 strings → L2-normalized [dims]-float vectors. Null if model is missing. Isolate.
+  Future<List<Float32List>?> embedTexts(
+    String model,
+    List<String> texts, {
+    int dims = 384,
+  }) {
+    if (texts.isEmpty) return Future.value(const []);
+    final lib = libPath;
+    final copy = List<String>.of(texts);
+    return Isolate.run(() {
+      final n = copy.length;
+      final file = model.toNativeUtf8();
+      final ptrs = malloc<Pointer<Utf8>>(n);
+      final allocated = <Pointer<Utf8>>[];
+      for (var i = 0; i < n; i++) {
+        final s = copy[i].toNativeUtf8();
+        allocated.add(s);
+        ptrs[i] = s;
+      }
+      final out = malloc<Float>(n * dims + 1);
+      try {
+        final encoded =
+            c.MotoliiBindings(DynamicLibrary.open(lib))
+                .motolii_embed_texts(file, ptrs, n, dims, out) ==
+            n;
+        if (!encoded) return null;
+        return [
+          for (var i = 0; i < n; i++)
+            Float32List.fromList(
+              out.asTypedList(n * dims).sublist(i * dims, (i + 1) * dims),
+            ),
+        ];
+      } finally {
+        for (final s in allocated) {
+          malloc.free(s);
+        }
+        malloc.free(ptrs);
+        malloc.free(file);
+        malloc.free(out);
+      }
+    });
+  }
+
   /// t-SNE layout: each point → (x, y) in [0,1]. Null if < 4 points. Isolate.
   Future<List<(double, double)>?> map(List<Float32List> points) {
     final lib = libPath;

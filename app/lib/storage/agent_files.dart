@@ -50,6 +50,23 @@ bool fileExistsOnDisk(String path) {
   }
 }
 
+/// Default on-disk path for the free MIT multilingual-e5-small INT8 ONNX model
+/// exported by `engine/deps/router_model.py` (matches `likeness_models.py`).
+String defaultRouterModelPath() {
+  final override = Platform.environment['MOTOLII_ROUTER_MODEL']?.trim();
+  if (override != null && override.isNotEmpty) return override;
+  final home = Platform.environment['HOME'] ?? '';
+  if (Platform.isMacOS && home.isNotEmpty) {
+    return '$home/Library/Caches/Motolii/models/multilingual_e5_small_int8.onnx';
+  }
+  if (Platform.isWindows) {
+    final local = Platform.environment['LOCALAPPDATA'] ?? home;
+    return '$local/Motolii/models/multilingual_e5_small_int8.onnx';
+  }
+  final xdg = Platform.environment['XDG_CACHE_HOME'] ?? '$home/.cache';
+  return '$xdg/motolii/models/multilingual_e5_small_int8.onnx';
+}
+
 List<String>? _cachedSystemFonts;
 
 List<String> _listSystemFonts() {

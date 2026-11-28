@@ -1178,6 +1178,39 @@ class MotoliiBindings {
         )
       >();
 
+  int motolii_embed_texts(
+    ffi.Pointer<pkg_ffi.Utf8> model,
+    ffi.Pointer<ffi.Pointer<pkg_ffi.Utf8>> texts,
+    int n,
+    int dims,
+    ffi.Pointer<ffi.Float> out,
+  ) {
+    return _motolii_embed_texts(model, texts, n, dims, out);
+  }
+
+  late final _motolii_embed_textsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<pkg_ffi.Utf8>,
+            ffi.Pointer<ffi.Pointer<pkg_ffi.Utf8>>,
+            ffi.Int,
+            ffi.Int,
+            ffi.Pointer<ffi.Float>,
+          )
+        >
+      >('motolii_embed_texts');
+  late final _motolii_embed_texts = _motolii_embed_textsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<pkg_ffi.Utf8>,
+          ffi.Pointer<ffi.Pointer<pkg_ffi.Utf8>>,
+          int,
+          int,
+          ffi.Pointer<ffi.Float>,
+        )
+      >();
+
   ffi.Pointer<pkg_ffi.Utf8> motolii_list(ffi.Pointer<Motolii> m) {
     return _motolii_list(m);
   }
