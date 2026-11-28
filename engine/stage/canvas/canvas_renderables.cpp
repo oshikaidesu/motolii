@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "base/file_read.h"
+#include "base/json.h"
 #include "community/css/svg.h"
 #include "gpu/gpu_interop.h"
 #include "stage/canvas/canvas_cache.h"
@@ -49,33 +50,11 @@ namespace {
 // level of the file. ThorVG does not report it.
 float lottie_in(const char* file) {
   const std::string all = read_text(file);
-  int depth = 0;
-  bool quoted = false;
-  // Look only at the key at the outermost depth, because each layer has its
-  // own.
-  for (size_t i = 0; i < all.size(); ++i) {
-    const char c = all[i];
-    if (quoted) {
-      if (c == '\\')
-        ++i;
-      else if (c == '"')
-        quoted = false;
-      continue;
-    }
-    if (c == '"') {
-      if (depth == 1 && all.compare(i, 4, "\"ip\"") == 0) {
-        const size_t colon = all.find(':', i + 4);
-        return colon == std::string::npos
-                   ? 0.f
-                   : std::strtof(all.c_str() + colon + 1, nullptr);
-      }
-      quoted = true;
-    } else if (c == '{' || c == '[')
-      ++depth;
-    else if (c == '}' || c == ']')
-      --depth;
-  }
-  return 0.f;
+  rapidjson::Document doc;
+  if (doc.Parse(all.c_str()).HasParseError() || !doc.IsObject()) return 0.f;
+  const auto it = doc.FindMember("ip");
+  return it != doc.MemberEnd() && it->value.IsNumber() ? it->value.GetFloat()
+                                                       : 0.f;
 }
 
 }  // namespace

@@ -3,9 +3,34 @@
 
 // Reads ISF effect files (.fs) as .wgsl effect files. The conversion is done in
 // isf.cpp and cached on disk, so each file is converted only once per change.
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace motolii {
+
+// Uniform field layout extracted by Dawn's Tint WGSL parser/semantic analyzer.
+struct WgslFieldInfo {
+  std::string name;
+  uint32_t offset = 0;
+  uint32_t count = 0;
+  bool isInt = false;
+};
+
+struct WgslReflection {
+  bool isCompute = false;
+  bool hasStepEntry = false;
+  bool hasStorage = false;
+  uint32_t wgX = 8, wgY = 8, stepWgX = 64;
+  std::string uniformStruct;
+  uint32_t uniformBytes = 0;
+  std::vector<WgslFieldInfo> fields;
+};
+
+// Reflects WGSL entry points, compute workgroup sizes, storage usage, and exact
+// spec-compliant uniform struct field offsets via Dawn's Tint parser.
+bool wgsl_reflect(const std::string& wgsl, WgslReflection& out,
+                  std::string& why);
 
 // Returns the .wgsl file to read for an effect file. A file that is not ISF is
 // returned as it is. For a .fs file, returns the converted .wgsl, or "" if the

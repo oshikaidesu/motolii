@@ -121,8 +121,6 @@ bool screen_read(ScreenFx& fx, std::string& code) {
     fx.computeWgX = 8;
     fx.computeWgY = 8;
     fx.stepWgX = 64;
-    fx.hasStepEntry =
-        std::regex_search(code, std::regex(R"(\bfn\s+step\s*\()"));
     std::istringstream lines(code);
     for (std::string line;
          std::getline(lines, line) && line.rfind("//", 0) == 0;) {
@@ -134,29 +132,6 @@ bool screen_read(ScreenFx& fx, std::string& code) {
         }
       }
       if (line.find("--alpha") != std::string::npos) fx.alpha = true;
-    }
-    if (fx.computeStateCount == 0 &&
-        code.find("var<storage") != std::string::npos) {
-      fx.computeStateCount = 65536u;
-    }
-    if (std::smatch m; std::regex_search(
-            code, m,
-            std::regex(R"(var<\s*uniform\s*>\s+\w+\s*:\s*([A-Za-z_]\w*))"))) {
-      parametersType = m[1];
-    }
-    if (std::smatch m; std::regex_search(
-            code, m,
-            std::regex(
-                R"(@workgroup_size\(\s*(\d+)(?:\s*,\s*(\d+))?[^)]*\)\s*fn\s+main\b)"))) {
-      fx.computeWgX = (uint32_t)std::max(1, std::atoi(m[1].str().c_str()));
-      if (m[2].matched)
-        fx.computeWgY = (uint32_t)std::max(1, std::atoi(m[2].str().c_str()));
-    }
-    if (std::smatch m; std::regex_search(
-            code, m,
-            std::regex(
-                R"(@workgroup_size\(\s*(\d+)[^)]*\)\s*fn\s+step\b)"))) {
-      fx.stepWgX = (uint32_t)std::max(1, std::atoi(m[1].str().c_str()));
     }
     std::istringstream header(raw_code);
     declared = script_header_parameters(header);
@@ -366,35 +341,30 @@ bool screen_read(ScreenFx& fx, std::string& code) {
              ? out
              : std::regex_replace(out, std::regex(R"(\bfn\s+fs_main\s*\()"),
                                   "fn main(");
-  // Computes each member's offset by WGSL's rule for a uniform: aligned to its
-  // size, with a vec3 aligned as a vec4.
-  if (!parametersType.empty()) {
-    std::smatch body;
-    if (!std::regex_search(
-            code, body,
-            std::regex("struct\\s+" + parametersType + "\\s*\\{([^}]*)\\}")))
-      return fx.trouble = "no struct " + parametersType, false;
-    const std::regex field(R"((\w+)\s*:\s*([\w<>]+))");
-    const std::string inside = body[1];
-    uint32_t end = 0, most = 4;
-    for (std::sregex_iterator f(inside.begin(), inside.end(), field), stop;
-         f != stop; ++f) {
-      const std::string t = (*f)[2];
-      const uint32_t n = t == "f32" || t == "i32" || t == "u32" ? 1
-                         : t.find("vec2") == 0                  ? 2
-                         : t.find("vec3") == 0                  ? 3
-                         : t.find("vec4") == 0                  ? 4
-                                                                : 0;
-      if (!n)
-        return fx.trouble =
-                   "a parameter of a kind an effect cannot be given: " + t,
-               false;
-      const uint32_t align = n == 1 ? 4 : n == 2 ? 8 : 16;
-      end = (end + align - 1) / align * align;
-      fx.fields.push_back({(*f)[1], end, n, t == "i32" || t == "u32"});
-      end += 4 * n, most = std::max(most, align);
+  // Extract spec-compliant uniform struct offsets, workgroup sizes, and
+  // storage usage via Dawn's Tint WGSL parser instead of regex scanning.
+  WgslReflection refl;
+  std::string reflErr;
+  if (wgsl_reflect(code, refl, reflErr)) {
+    if (fx.isCompute) {
+      fx.hasStepEntry = refl.hasStepEntry;
+      fx.computeWgX = refl.wgX;
+      fx.computeWgY = refl.wgY;
+      fx.stepWgX = refl.stepWgX;
+      if (fx.computeStateCount == 0 && refl.hasStorage)
+        fx.computeStateCount = 65536u;
     }
-    fx.bytes = (end + most - 1) / most * most;
+    fx.bytes = refl.uniformBytes;
+    for (const WgslFieldInfo& fi : refl.fields)
+      fx.fields.push_back({fi.name, fi.offset, fi.count, fi.isInt});
+  } else if (!reflErr.empty() &&
+             reflErr.find("a parameter of a kind an effect cannot be given:") !=
+                 std::string::npos) {
+    return fx.trouble = reflErr, false;
+  } else if (!parametersType.empty()) {
+    return fx.trouble = reflErr.empty() ? ("no struct " + parametersType)
+                                        : reflErr,
+           false;
   }
   fx.parameters = declared;
   // Fill in the default values where the file's own declarations give none; see

@@ -1,5 +1,9 @@
 #include "stage/effects/viewer_settings.h"
 
+#include <filament/ToneMapper.h>
+#include <filament/View.h>
+#include <viewer/Settings.h>
+
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -157,6 +161,64 @@ std::string viewer_said(const std::string& file,
       write(out);
   doc.Accept(write);
   return out.GetString();
+}
+
+const filament::ToneMapper* viewer_tone_mapper(const std::string& name) {
+  static filament::PBRNeutralToneMapper pbrNeutral;
+  static filament::AgxToneMapper agxNone(
+      filament::AgxToneMapper::AgxLook::NONE);
+  static filament::AgxToneMapper agxPunchy(
+      filament::AgxToneMapper::AgxLook::PUNCHY);
+  static filament::ACESToneMapper aces;
+  static filament::LinearToneMapper linear;
+  if (name == "linear") return &linear;
+  if (name == "agx") return &agxNone;
+  if (name == "agx_punchy") return &agxPunchy;
+  if (name == "aces") return &aces;
+  return &pbrNeutral;
+}
+
+void viewer_apply_view(filament::View* view,
+                       const std::vector<std::string>& told,
+                       bool* shadowOverride, bool* dofOverride) {
+  if (!view || told.empty()) return;
+  filament::viewer::Settings in;
+  in.view.antiAliasing = view->getAntiAliasing();
+  in.view.dithering = view->getDithering();
+  in.view.shadowType = view->getShadowType();
+  in.view.bloom = view->getBloomOptions();
+  in.view.vignette = view->getVignetteOptions();
+  in.view.fog = view->getFogOptions();
+  in.view.ssao = view->getAmbientOcclusionOptions();
+  in.view.screenSpaceReflections = view->getScreenSpaceReflectionsOptions();
+  in.view.dof = view->getDepthOfFieldOptions();
+  in.view.taa = view->getTemporalAntiAliasingOptions();
+  in.view.msaa = view->getMultiSampleAntiAliasingOptions();
+  in.view.vsmShadowOptions = view->getVsmShadowOptions();
+  in.view.guardBand = view->getGuardBandOptions();
+  in.view.renderQuality = view->getRenderQuality();
+  filament::viewer::JsonSerializer read;
+  for (const std::string& t : told) {
+    read.readJson(t.c_str(), t.size(), &in);
+    if (shadowOverride && t.find("\"shadowType\"") != std::string::npos)
+      *shadowOverride = true;
+    if (dofOverride && t.find("\"dof\"") != std::string::npos)
+      *dofOverride = true;
+  }
+  view->setAntiAliasing(in.view.antiAliasing);
+  view->setDithering(in.view.dithering);
+  view->setShadowType(in.view.shadowType);
+  view->setBloomOptions(in.view.bloom);
+  view->setVignetteOptions(in.view.vignette);
+  view->setFogOptions(in.view.fog);
+  view->setAmbientOcclusionOptions(in.view.ssao);
+  view->setScreenSpaceReflectionsOptions(in.view.screenSpaceReflections);
+  view->setDepthOfFieldOptions(in.view.dof);
+  view->setTemporalAntiAliasingOptions(in.view.taa);
+  view->setMultiSampleAntiAliasingOptions(in.view.msaa);
+  view->setVsmShadowOptions(in.view.vsmShadowOptions);
+  view->setGuardBandOptions(in.view.guardBand);
+  view->setRenderQuality(in.view.renderQuality);
 }
 
 }  // namespace motolii

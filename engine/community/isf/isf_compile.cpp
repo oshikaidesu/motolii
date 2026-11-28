@@ -2,11 +2,21 @@
 // Tint converts that to WGSL. Both are already part of the Filament build.
 
 #include "SPIRV/GlslangToSpv.h"
+#include "community/isf/isf.h"
 #include "community/isf/isf_translate.h"
 #include "sca/builtinResource.h"
 #include "src/tint/lang/core/ir/module.h"
+#include "src/tint/lang/core/type/f32.h"
+#include "src/tint/lang/core/type/i32.h"
+#include "src/tint/lang/core/type/struct.h"
+#include "src/tint/lang/core/type/u32.h"
+#include "src/tint/lang/core/type/vector.h"
 #include "src/tint/lang/spirv/reader/reader.h"
+#include "src/tint/lang/wgsl/ast/module.h"
+#include "src/tint/lang/wgsl/inspector/inspector.h"
 #include "src/tint/lang/wgsl/program/program.h"
+#include "src/tint/lang/wgsl/reader/reader.h"
+#include "src/tint/lang/wgsl/sem/variable.h"
 #include "src/tint/lang/wgsl/writer/writer.h"
 
 namespace motolii {
@@ -44,6 +54,70 @@ std::string isf_compile(const std::string& glsl, std::string& why) {
   auto wgsl = tint::wgsl::writer::Generate(built.Get(), o);
   if (wgsl != tint::Success) return why = "WGSL: " + wgsl.Failure().reason, "";
   return wgsl->wgsl;
+}
+
+bool wgsl_reflect(const std::string& wgsl, WgslReflection& out,
+                  std::string& why) {
+  out = WgslReflection{};
+  tint::Source::File file("shader.wgsl", wgsl);
+  tint::Program program = tint::wgsl::reader::Parse(&file);
+  if (!program.IsValid()) {
+    why = program.Diagnostics().Str();
+    return false;
+  }
+  tint::inspector::Inspector inspector(program);
+  for (const auto& ep : inspector.GetEntryPoints()) {
+    if (ep.stage != tint::inspector::PipelineStage::kCompute) continue;
+    out.isCompute = true;
+    if (ep.name == "main" && ep.workgroup_size.has_value()) {
+      out.wgX = std::max(1u, ep.workgroup_size->x);
+      out.wgY = std::max(1u, ep.workgroup_size->y);
+    } else if (ep.name == "step") {
+      out.hasStepEntry = true;
+      if (ep.workgroup_size.has_value())
+        out.stepWgX = std::max(1u, ep.workgroup_size->x);
+    }
+  }
+  for (const auto* var : program.AST().GlobalVariables()) {
+    const auto* gv = program.Sem().Get<tint::sem::GlobalVariable>(var);
+    if (!gv) continue;
+    if (gv->AddressSpace() == tint::core::AddressSpace::kStorage) {
+      out.hasStorage = true;
+    } else if (gv->AddressSpace() == tint::core::AddressSpace::kUniform &&
+               out.uniformStruct.empty()) {
+      const auto* st = gv->Type()->UnwrapRef()->As<tint::core::type::Struct>();
+      if (!st) continue;
+      out.uniformStruct = st->Name().Name();
+      out.uniformBytes = st->Size();
+      for (const auto* m : st->Members()) {
+        const auto* ty = m->Type();
+        uint32_t count = 0;
+        bool isInt = false;
+        if (ty->Is<tint::core::type::F32>()) {
+          count = 1;
+        } else if (ty->IsAnyOf<tint::core::type::I32, tint::core::type::U32>()) {
+          count = 1;
+          isInt = true;
+        } else if (const auto* vec = ty->As<tint::core::type::Vector>()) {
+          if (vec->Type()->Is<tint::core::type::F32>()) {
+            count = vec->Width();
+          } else if (vec->Type()
+                         ->IsAnyOf<tint::core::type::I32,
+                                   tint::core::type::U32>()) {
+            count = vec->Width();
+            isInt = true;
+          }
+        }
+        if (count == 0) {
+          why = "a parameter of a kind an effect cannot be given: " +
+                ty->FriendlyName();
+          return false;
+        }
+        out.fields.push_back({m->Name().Name(), m->Offset(), count, isInt});
+      }
+    }
+  }
+  return true;
 }
 
 }  // namespace motolii

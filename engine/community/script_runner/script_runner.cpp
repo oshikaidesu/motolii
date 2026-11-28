@@ -138,21 +138,8 @@ Script::Script(const std::string& file, const std::string& p5,
     // Cavalry object-literal wrapping (run_cavalry.cpp).
     body = wrap_cavalry_expression(own->cx, src, file);
   }
-  // Detect top-level ES module `import ...` in non-sketch scripts so shelf
-  // scripts can import sibling helper modules cleanly.
-  bool isModule = false;
-  if (!sketch) {
-    std::istringstream lines(body);
-    for (std::string ln; std::getline(lines, ln);) {
-      const size_t first = ln.find_first_not_of(" \t\r");
-      if (first == std::string::npos) continue;
-      if (ln.compare(first, 7, "import ") == 0 ||
-          ln.compare(first, 7, "import{") == 0) {
-        isModule = true;
-        break;
-      }
-    }
-  }
+  // Detect ES modules via QuickJS's built-in detector instead of scanning lines.
+  const bool isModule = !sketch && JS_DetectModule(body.c_str(), body.size());
   const std::string run =
       sketch ? body + "\n;\n" +
                    read_text(std::filesystem::path(p5).parent_path() / "stand" /
@@ -184,14 +171,16 @@ Script::Script(const std::string& file, const std::string& p5,
   JSValue g = JS_GetGlobalObject(own->cx);
   own->each = JS_GetPropertyStr(own->cx, g, "each");
   own->text = JS_GetPropertyStr(own->cx, g, "sourceText");
+  JSValue relFn = JS_GetPropertyStr(own->cx, g, "relate");
+  JSValue drawFn = JS_GetPropertyStr(own->cx, g, "draw");
+  own->relates = JS_IsFunction(own->cx, relFn) && !JS_IsFunction(own->cx, drawFn);
+  JS_FreeValue(own->cx, relFn), JS_FreeValue(own->cx, drawFn);
   JS_FreeValue(own->cx, g);
   // TSL WGSL compilation is deferred to Script::wgsl() on demand so Script
   // construction and parallel copy helpers pay zero unused compiler cost.
   // A file that only says a layer's text places no copy: each stays where it
   // is.
   own->whole = !JS_IsFunction(own->cx, own->each) && !says_text();
-  own->relates = src.find("function relate") != std::string::npos &&
-                 src.find("function draw") == std::string::npos;
   own->parameters = JS_NewObject(own->cx), own->at = JS_NewObject(own->cx);
 }
 Script::~Script() {

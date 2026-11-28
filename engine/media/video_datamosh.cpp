@@ -23,10 +23,6 @@
 #include <system_error>
 #include <thread>
 
-#include "base/cache_folder.h"
-#include "base/hash.h"
-#include "base/video_encoder.h"
-
 namespace motolii {
 
 std::atomic<bool> mosh_done{false};

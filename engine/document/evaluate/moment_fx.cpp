@@ -249,22 +249,9 @@ void doc_layers_fx(Doc& d) {
             next = filament::viewer::createColorGrading(in.view.colorGrading,
                                                         s.engine);
           } else {
-            static filament::PBRNeutralToneMapper pbrNeutral;
-            static filament::AgxToneMapper agxNone(
-                filament::AgxToneMapper::AgxLook::NONE);
-            static filament::AgxToneMapper agxPunchy(
-                filament::AgxToneMapper::AgxLook::PUNCHY);
-            static filament::ACESToneMapper aces;
-            static filament::LinearToneMapper linear;
-            const filament::ToneMapper* mapper =
-                effTm == "linear"       ? (const filament::ToneMapper*)&linear
-                : effTm == "agx"        ? (const filament::ToneMapper*)&agxNone
-                : effTm == "agx_punchy" ? (const filament::ToneMapper*)&agxPunchy
-                : effTm == "aces"       ? (const filament::ToneMapper*)&aces
-                                        : (const filament::ToneMapper*)&pbrNeutral;
             next = filament::ColorGrading::Builder()
                        .quality(filament::ColorGrading::QualityLevel::HIGH)
-                       .toneMapper(mapper)
+                       .toneMapper(viewer_tone_mapper(effTm))
                        .outputColorSpace(Rec709 - Linear - D65)
                        .build(*s.engine);
           }
@@ -288,42 +275,7 @@ void doc_layers_fx(Doc& d) {
         e.view->setVignetteOptions({});
         e.view->setTemporalAntiAliasingOptions({});
         e.view->setDepthOfFieldOptions({});
-        if (!told.empty()) {
-          filament::viewer::Settings in;
-          in.view.antiAliasing = e.view->getAntiAliasing();
-          in.view.dithering = e.view->getDithering();
-          in.view.shadowType = e.view->getShadowType();
-          in.view.bloom = e.view->getBloomOptions();
-          in.view.vignette = e.view->getVignetteOptions();
-          in.view.fog = e.view->getFogOptions();
-          in.view.ssao = e.view->getAmbientOcclusionOptions();
-          in.view.screenSpaceReflections =
-              e.view->getScreenSpaceReflectionsOptions();
-          in.view.dof = e.view->getDepthOfFieldOptions();
-          in.view.taa = e.view->getTemporalAntiAliasingOptions();
-          in.view.msaa = e.view->getMultiSampleAntiAliasingOptions();
-          in.view.vsmShadowOptions = e.view->getVsmShadowOptions();
-          in.view.guardBand = e.view->getGuardBandOptions();
-          in.view.renderQuality = e.view->getRenderQuality();
-          filament::viewer::JsonSerializer read;
-          for (const std::string& t : told)
-            read.readJson(t.c_str(), t.size(), &in);
-          e.view->setAntiAliasing(in.view.antiAliasing);
-          e.view->setDithering(in.view.dithering);
-          e.view->setShadowType(in.view.shadowType);
-          e.view->setBloomOptions(in.view.bloom);
-          e.view->setVignetteOptions(in.view.vignette);
-          e.view->setFogOptions(in.view.fog);
-          e.view->setAmbientOcclusionOptions(in.view.ssao);
-          e.view->setScreenSpaceReflectionsOptions(
-              in.view.screenSpaceReflections);
-          e.view->setDepthOfFieldOptions(in.view.dof);
-          e.view->setTemporalAntiAliasingOptions(in.view.taa);
-          e.view->setMultiSampleAntiAliasingOptions(in.view.msaa);
-          e.view->setVsmShadowOptions(in.view.vsmShadowOptions);
-          e.view->setGuardBandOptions(in.view.guardBand);
-          e.view->setRenderQuality(in.view.renderQuality);
-        }
+        viewer_apply_view(e.view, told);
       } else {
         e.view->setPostProcessingEnabled(false);
         e.view->setAmbientOcclusionOptions({});

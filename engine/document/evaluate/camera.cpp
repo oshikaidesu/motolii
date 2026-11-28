@@ -236,12 +236,13 @@ void doc_look(Doc& d) {
     for (const std::string& t : told) key += t;
   }
   bool stageIsPbrNeutral = !theirs && tmWord == "pbr_neutral";
+  filament::viewer::Settings parsedGrade;
   if (theirs) {
-    filament::viewer::Settings check;
     filament::viewer::JsonSerializer read;
-    for (const std::string& t : told) read.readJson(t.c_str(), t.size(), &check);
+    for (const std::string& t : told)
+      read.readJson(t.c_str(), t.size(), &parsedGrade);
     stageIsPbrNeutral =
-        check.view.colorGrading.toneMapping ==
+        parsedGrade.view.colorGrading.toneMapping ==
         filament::viewer::ToneMapping::PBR_NEUTRAL;
   }
   if (d.look.graded != key) {
@@ -249,30 +250,14 @@ void doc_look(Doc& d) {
     ColorGrading* was = const_cast<ColorGrading*>(s.view->getColorGrading());
     ColorGrading* now = nullptr;
     if (theirs) {
-      filament::viewer::Settings in;
-      filament::viewer::JsonSerializer read;
-      for (const std::string& t : told) read.readJson(t.c_str(), t.size(), &in);
-      now =
-          filament::viewer::createColorGrading(in.view.colorGrading, s.engine);
+      now = filament::viewer::createColorGrading(parsedGrade.view.colorGrading,
+                                                 s.engine);
     } else {
-      static filament::PBRNeutralToneMapper pbrNeutral;
-      static filament::AgxToneMapper agxNone(
-          filament::AgxToneMapper::AgxLook::NONE);
-      static filament::AgxToneMapper agxPunchy(
-          filament::AgxToneMapper::AgxLook::PUNCHY);
-      static filament::ACESToneMapper aces;
-      static LinearToneMapper linear;
-      const filament::ToneMapper* mapper =
-          tmWord == "linear"       ? (const filament::ToneMapper*)&linear
-          : tmWord == "agx"        ? (const filament::ToneMapper*)&agxNone
-          : tmWord == "agx_punchy" ? (const filament::ToneMapper*)&agxPunchy
-          : tmWord == "aces"       ? (const filament::ToneMapper*)&aces
-                                   : (const filament::ToneMapper*)&pbrNeutral;
       // Avoid calling adjustment setters (exposure/contrast/etc.) when using a
       // plain tone mapper so LinearToneMapper keeps Filament's exact 1D LUT.
       now = ColorGrading::Builder()
                 .quality(ColorGrading::QualityLevel::ULTRA)
-                .toneMapper(mapper)
+                .toneMapper(viewer_tone_mapper(tmWord))
                 .build(*s.engine);
     }
     s.view->setColorGrading(now);
@@ -307,47 +292,8 @@ void doc_look(Doc& d) {
   s.view->setMultiSampleAntiAliasingOptions(many);
   s.viewerShadowOverride = false;
   s.viewerDofOverride = false;
-  // Filament settings files are applied over the options above. Every View
-  // field in viewer::Settings (TAA, SSR, DOF, VSM, MSAA, GuardBand, etc.) is
-  // forwarded instead of filtering to a hardcoded subset.
-  if (!told.empty()) {
-    filament::viewer::Settings in;
-    in.view.antiAliasing = s.view->getAntiAliasing();
-    in.view.dithering = s.view->getDithering();
-    in.view.shadowType = s.view->getShadowType();
-    in.view.bloom = s.view->getBloomOptions();
-    in.view.vignette = s.view->getVignetteOptions();
-    in.view.fog = s.view->getFogOptions();
-    in.view.ssao = s.view->getAmbientOcclusionOptions();
-    in.view.screenSpaceReflections = s.view->getScreenSpaceReflectionsOptions();
-    in.view.dof = s.view->getDepthOfFieldOptions();
-    in.view.taa = s.view->getTemporalAntiAliasingOptions();
-    in.view.msaa = s.view->getMultiSampleAntiAliasingOptions();
-    in.view.vsmShadowOptions = s.view->getVsmShadowOptions();
-    in.view.guardBand = s.view->getGuardBandOptions();
-    in.view.renderQuality = s.view->getRenderQuality();
-    filament::viewer::JsonSerializer read;
-    for (const std::string& t : told) {
-      read.readJson(t.c_str(), t.size(), &in);
-      if (t.find("\"shadowType\"") != std::string::npos)
-        s.viewerShadowOverride = true;
-      if (t.find("\"dof\"") != std::string::npos) s.viewerDofOverride = true;
-    }
-    s.view->setAntiAliasing(in.view.antiAliasing);
-    s.view->setDithering(in.view.dithering);
-    s.view->setShadowType(in.view.shadowType);
-    s.view->setBloomOptions(in.view.bloom);
-    s.view->setVignetteOptions(in.view.vignette);
-    s.view->setFogOptions(in.view.fog);
-    s.view->setAmbientOcclusionOptions(in.view.ssao);
-    s.view->setScreenSpaceReflectionsOptions(in.view.screenSpaceReflections);
-    s.view->setDepthOfFieldOptions(in.view.dof);
-    s.view->setTemporalAntiAliasingOptions(in.view.taa);
-    s.view->setMultiSampleAntiAliasingOptions(in.view.msaa);
-    s.view->setVsmShadowOptions(in.view.vsmShadowOptions);
-    s.view->setGuardBandOptions(in.view.guardBand);
-    s.view->setRenderQuality(in.view.renderQuality);
-  }
+  viewer_apply_view(s.view, told, &s.viewerShadowOverride,
+                    &s.viewerDofOverride);
   // Remember the intensity of the light that the canvas was opened with.
   if (d.look.roomLight <= 0.f && s.scene->getIndirectLight())
     d.look.roomLight = s.scene->getIndirectLight()->getIntensity();

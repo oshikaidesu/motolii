@@ -20,7 +20,24 @@
 
 #include "community/quickjs/script.h"
 
+namespace filament {
+class ToneMapper;
+class View;
+}  // namespace filament
+
 namespace motolii {
+
+// Returns the Filament ToneMapper singleton for a Motolii tone_mapping word
+// ("linear", "agx", "agx_punchy", "aces", or default "pbr_neutral").
+const filament::ToneMapper* viewer_tone_mapper(const std::string& name);
+
+// Applies a stack of Filament viewer Settings JSON documents onto `view` in
+// one pass. Optionally sets `shadowOverride` / `dofOverride` when any document
+// mentions those keys.
+void viewer_apply_view(filament::View* view,
+                       const std::vector<std::string>& told,
+                       bool* shadowOverride = nullptr,
+                       bool* dofOverride = nullptr);
 
 // Returns true if the file is a viewer settings file.
 bool viewer_is(const std::string& file);

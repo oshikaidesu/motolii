@@ -681,49 +681,68 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
         coords: Vec<F2Dot14>,
     }
 
-    let mut shaped_chars: Vec<Option<ShapedChar>> = Vec::with_capacity(n);
-    for i in 0..n {
-        let ch = chars[i];
-        if ch == '\n' || ch == '\r' {
-            shaped_chars.push(None);
+    // Cache ShaperData once per font instead of rebuilding per character, and
+    // shape contiguous same-style vertical runs in one HarfRust pass so vkrn
+    // kerning and contextual vertical forms work across adjacent characters.
+    let faces: Vec<Option<FontRef<'_>>> = font_bytes.iter().map(|b| FontRef::new(b).ok()).collect();
+    let shaper_datas: Vec<Option<ShaperData>> = faces.iter().map(|f| f.as_ref().map(ShaperData::new)).collect();
+
+    let mut shaped_chars: Vec<Option<ShapedChar>> = (0..n).map(|_| None).collect();
+    let mut run_start = 0usize;
+    while run_start < n {
+        if chars[run_start] == '\n' || chars[run_start] == '\r' {
+            run_start += 1;
             continue;
         }
-        let cs = &cstyles[i];
-        let Ok(face) = FontRef::new(&font_bytes[cs.font_idx]) else {
-            shaped_chars.push(None);
+        let cs0 = &cstyles[run_start];
+        let Some(face) = faces[cs0.font_idx].as_ref() else {
+            run_start += 1;
             continue;
         };
-        let upem = face.metrics(Size::new(cs.size), LocationRef::default()).units_per_em as f32;
-        let scale = if upem > 0.0 { cs.size / upem } else { 1.0 };
-        let inst = ShaperInstance::from_variations(&face, cs.variations.iter().copied());
-        let coords: Vec<F2Dot14> = inst.coords().iter().map(|c| F2Dot14::from_bits(c.to_bits())).collect();
-        let shaper_data = ShaperData::new(&face);
-        let shaper = shaper_data.shaper(&face).instance(Some(&inst)).build();
+        let Some(shaper_data) = shaper_datas[cs0.font_idx].as_ref() else {
+            run_start += 1;
+            continue;
+        };
+        let script0 = harfrust_script_of(script_map.get(chars[run_start]), doc_script);
+        let rot0 = rotates_in_vertical(face, chars[run_start], script0);
 
-        let gm = face.metrics(Size::new(cs.size), LocationRef::new(&coords));
-        let char_script = harfrust_script_of(script_map.get(ch), doc_script);
-        let rotate_cw = rotates_in_vertical(&face, ch, char_script);
-        let mut buf = UnicodeBuffer::new();
-        let mut s_buf = [0u8; 4];
-        buf.push_str(ch.encode_utf8(&mut s_buf));
-        if rotate_cw {
-            buf.set_direction(Direction::LeftToRight);
-            buf.guess_segment_properties();
-        } else {
-            buf.set_direction(Direction::TopToBottom);
-            buf.set_script(char_script);
-            if let Ok(lang) = Language::from_str(doc_lang) {
-                buf.set_language(lang);
+        let mut run_end = run_start + 1;
+        while run_end < n {
+            let ch = chars[run_end];
+            if ch == '\n' || ch == '\r' {
+                break;
             }
+            let cs = &cstyles[run_end];
+            if cs.font_idx != cs0.font_idx
+                || cs.size.to_bits() != cs0.size.to_bits()
+                || cs.color != cs0.color
+                || cs.variations.len() != cs0.variations.len()
+                || cs.variations.iter().zip(&cs0.variations).any(|(a, b)| a.tag != b.tag || a.value.to_bits() != b.value.to_bits())
+            {
+                break;
+            }
+            let sc = harfrust_script_of(script_map.get(ch), doc_script);
+            let rot = rotates_in_vertical(face, ch, sc);
+            if sc != script0 || rot != rot0 {
+                break;
+            }
+            run_end += 1;
         }
+
+        let upem = face.metrics(Size::new(cs0.size), LocationRef::default()).units_per_em as f32;
+        let scale = if upem > 0.0 { cs0.size / upem } else { 1.0 };
+        let inst = ShaperInstance::from_variations(face, cs0.variations.iter().copied());
+        let coords: Vec<F2Dot14> = inst.coords().iter().map(|c| F2Dot14::from_bits(c.to_bits())).collect();
+        let shaper = shaper_data.shaper(face).instance(Some(&inst)).build();
+        let gm = face.metrics(Size::new(cs0.size), LocationRef::new(&coords));
+
         let mut feats = Vec::with_capacity(base_feats.len() + 2);
-        if !rotate_cw {
+        if !rot0 {
             feats.push(Feature::new(HbTag::new(b"vert"), 1, ..));
             feats.push(Feature::new(HbTag::new(b"vrt2"), 1, ..));
         }
         for &(tag, val) in &base_feats {
-            // Map horizontal CJK metrics tags to their vertical equivalents automatically.
-            let mapped = if !rotate_cw {
+            let mapped = if !rot0 {
                 match &tag {
                     b"palt" => *b"vpal",
                     b"halt" => *b"vhal",
@@ -736,34 +755,56 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
             };
             feats.push(Feature::new(HbTag::new(&mapped), val, ..));
         }
-        let out_buf = shaper.shape(buf, ShapeOptions::new().features(&feats));
-        let Some(info) = out_buf.glyph_infos().first() else {
-            shaped_chars.push(None);
-            continue;
-        };
-        let pos = out_buf.glyph_positions()[0];
-        let (adv_y, xo, yo) = if rotate_cw {
-            // Center rotated glyph optically on column axis using the font's real cap height.
-            let visual_h = gm.cap_height.unwrap_or_else(|| (gm.ascent + gm.descent).max(gm.ascent * 0.7));
-            (pos.x_advance as f32 * scale, -0.5 * visual_h, pos.y_offset as f32 * scale)
+
+        let mut buf = UnicodeBuffer::new();
+        let mut run_str = String::new();
+        let mut byte_to_char: Vec<(u32, usize)> = Vec::with_capacity(run_end - run_start);
+        for idx in run_start..run_end {
+            byte_to_char.push((run_str.len() as u32, idx));
+            run_str.push(chars[idx]);
+        }
+        buf.push_str(&run_str);
+        if rot0 {
+            buf.set_direction(Direction::LeftToRight);
+            buf.guess_segment_properties();
         } else {
-            // In HarfRust TopToBottom, y_advance is negative (downward).
-            let raw_adv = (-pos.y_advance as f32 * scale).max(0.0);
-            let adv = if raw_adv > 1.0 { raw_adv } else { cs.size };
-            (adv, pos.x_offset as f32 * scale, -pos.y_offset as f32 * scale)
-        };
-        shaped_chars.push(Some(ShapedChar {
-            idx: i,
-            font_idx: cs.font_idx,
-            glyph_id: info.glyph_id,
-            size: cs.size,
-            advance_y: (adv_y + cs.tracking_px).max(0.0),
-            x_offset: xo,
-            y_offset: yo,
-            rotate_cw,
-            color: cs.color,
-            coords,
-        }));
+            buf.set_direction(Direction::TopToBottom);
+            buf.set_script(script0);
+            if let Ok(lang) = Language::from_str(doc_lang) {
+                buf.set_language(lang);
+            }
+        }
+        let out_buf = shaper.shape(buf, ShapeOptions::new().features(&feats));
+        let visual_h = gm.cap_height.unwrap_or_else(|| (gm.ascent + gm.descent).max(gm.ascent * 0.7));
+        for (info, pos) in out_buf.glyph_infos().iter().zip(out_buf.glyph_positions().iter()) {
+            let idx = match byte_to_char.binary_search_by_key(&info.cluster, |&(b, _)| b) {
+                Ok(pos_i) => byte_to_char[pos_i].1,
+                Err(ins) => byte_to_char[ins.saturating_sub(1)].1,
+            };
+            let cs = &cstyles[idx];
+            let (adv_y, xo, yo) = if rot0 {
+                (pos.x_advance as f32 * scale, -0.5 * visual_h, pos.y_offset as f32 * scale)
+            } else {
+                let raw_adv = (-pos.y_advance as f32 * scale).max(0.0);
+                let adv = if raw_adv > 1.0 { raw_adv } else { cs.size };
+                (adv, pos.x_offset as f32 * scale, -pos.y_offset as f32 * scale)
+            };
+            if shaped_chars[idx].is_none() {
+                shaped_chars[idx] = Some(ShapedChar {
+                    idx,
+                    font_idx: cs.font_idx,
+                    glyph_id: info.glyph_id,
+                    size: cs.size,
+                    advance_y: (adv_y + cs.tracking_px).max(0.0),
+                    x_offset: xo,
+                    y_offset: yo,
+                    rotate_cw: rot0,
+                    color: cs.color,
+                    coords: coords.clone(),
+                });
+            }
+        }
+        run_start = run_end;
     }
 
     // Partition into columns respecting `\n`, column wrap height, kinsoku, and hanging punctuation.
