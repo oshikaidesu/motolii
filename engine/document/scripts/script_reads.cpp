@@ -560,26 +560,12 @@ void doc_script_reads(Doc& d, Script& run) {
     for (const auto& [kp, vel] : active) st.notes.push_back({kp.second, vel});
     return st;
   };
-  host.midi = [&d](int current_layer, const std::string& source, int channel,
-                   double t) -> std::array<double, 4> {
+  host.midi = [&d, resolve_midi_file](int current_layer,
+                                      const std::string& source, int channel,
+                                      double t) -> std::array<double, 4> {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-    std::string file;
-    if (source.empty()) {
-      if (current_layer > 0) file = doc_word(d, current_layer, "script");
-    } else if (is_digits(source)) {
-      const int id = std::atoi(source.c_str());
-      if (id > 0) file = doc_word(d, id, "script");
-    } else {
-      for (const int id : doc_layers(d)) {
-        if (doc_word(d, id, "name") == source) {
-          file = doc_word(d, id, "script");
-          break;
-        }
-      }
-      if (file.empty()) file = source;
-    }
-    if (file.empty() || std::filesystem::path(file).extension() != ".mid")
-      return {0, 0, 0, 120};
+    const std::string file = resolve_midi_file(current_layer, source);
+    if (file.empty()) return {0, 0, 0, 120};
     const double bpm = cached_midi_bpm(file);
     if (channel < 0) {
       const auto& notes = midi_of(file);

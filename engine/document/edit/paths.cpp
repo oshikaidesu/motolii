@@ -535,6 +535,88 @@ std::string serialize_loops_path(const std::vector<const SubLoop*>& group,
 
 }  // namespace
 
+std::string doc_shape_svg(Doc& d, int layer, bool scaleByHigh, bool textAsRect,
+                          double* outWide, double* outHigh) {
+  const std::string kind = doc_word(d, layer, "kind");
+  const bool text = textAsRect && kind == "text";
+  const std::string form =
+      text ? std::string("rect") : doc_word(d, layer, "shape");
+  if (!text && (kind != "shape" || form.empty() || form == "path" ||
+                form == "null" || form == "solid"))
+    return "";
+  const bool line = form == "line", wave = form == "wave";
+  const double high = line   ? 0.04
+                      : wave ? 0.3
+                             : 1.0,
+               wide = doc_number(d, layer, "wide", 0,
+                                 line   ? 25
+                                 : wave ? 10
+                                        : 1);
+  if (outWide) *outWide = wide;
+  if (outHigh) *outHigh = high;
+  const int h = 1024, w = std::max(2, (int)std::lround(1024.0 * wide));
+  Canvas2D made;
+  tvg::Shape* shape = tvg::Shape::gen();
+  flat_path(&made, shape, form.c_str(), w, h, 0.f,
+            (float)doc_number(d, layer, "points", 0,
+                              form == "star"       ? 5
+                              : form == "rect"     ? 4
+                              : form == "arc"      ? 270
+                              : form == "squircle" ? 4
+                              : form == "cog"      ? 12
+                              : form == "spiral"   ? 3
+                              : wave               ? 4
+                                                   : 6),
+            (float)doc_number(d, layer, "inner", 0,
+                              form == "cog"       ? 0.2
+                              : form == "arc"     ? 0.3
+                              : form == "spiral"  ? 0.1
+                              : form == "chamfer" ? 0.3
+                              : form == "rect"    ? 0.0
+                                                  : 0.5),
+            0.f, 0.f);
+  const auto num = [&](const char* name, double usual) {
+    return (float)doc_number(d, layer, name, d.stage->now, usual);
+  };
+  tvg_bend(shape, made.plain.data(), (uint32_t)made.plain.size(),
+           made.plainAt.data(), (uint32_t)made.plainAt.size(),
+           line ? 0.f : std::clamp(num("round", 0), 0.f, 0.5f) * made.plainSide,
+           100.f * std::clamp(num("bloat", 0), -4.f, 4.f),
+           num("zigzag", 0) * (float)h,
+           (int)std::clamp(num("zigzag_ridges", 5), 0.f, 1000.f),
+           num("zigzag_smooth", 0) > 0.5f, num("offset", 0) * (float)h, 0.f);
+  const tvg::PathCommand* cmds;
+  const tvg::Point* pts;
+  uint32_t cmdsCnt = 0, ptsCnt = 0;
+  shape->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
+  const double scale = (scaleByHigh ? high : 1.0) / (double)h;
+  std::string path;
+  char one[96];
+  const auto fmt = [&](const tvg::Point& p) {
+    std::snprintf(one, sizeof one, "%.5f %.5f", (p.x - 0.5 * w) * scale,
+                  (p.y - 0.5 * h) * scale);
+    return std::string(one);
+  };
+  for (uint32_t c = 0, p = 0; c < cmdsCnt; ++c) switch (cmds[c]) {
+      case tvg::PathCommand::MoveTo:
+        path += (path.empty() ? "M" : " M") + fmt(pts[p++]);
+        break;
+      case tvg::PathCommand::LineTo:
+        path += " L" + fmt(pts[p++]);
+        break;
+      case tvg::PathCommand::CubicTo:
+        path += " C" + fmt(pts[p]) + " " + fmt(pts[p + 1]) + " " +
+                fmt(pts[p + 2]);
+        p += 3;
+        break;
+      case tvg::PathCommand::Close:
+        path += " Z";
+        break;
+    }
+  tvg::Paint::rel(shape);
+  return path;
+}
+
 bool doc_to_path(Doc& d, int layer) {
   if (doc_word(d, layer, "kind") == "text") {
     TextOutlineLayout lay;
@@ -574,74 +656,9 @@ bool doc_to_path(Doc& d, int layer) {
                "only a shape of a kind of its own is made a path (not a path, "
                "a null or a solid)",
            false;
-  const bool line = form == "line", wave = form == "wave";
-  // The shape's height and width in its own units, with the defaults that
-  // doc_match uses.
-  const double high = line   ? 0.04
-                      : wave ? 0.3
-                             : 1.0,
-               wide = doc_number(d, layer, "wide", 0,
-                                 line   ? 25
-                                 : wave ? 10
-                                        : 1);
-  const int h = 1024, w = std::max(2, (int)std::lround(1024.0 * wide));
-  Canvas2D made;
-  tvg::Shape* shape = tvg::Shape::gen();
-  flat_path(&made, shape, form.c_str(), w, h, 0.f,
-            (float)doc_number(d, layer, "points", 0,
-                              form == "star"       ? 5
-                              : form == "rect"     ? 4
-                              : form == "arc"      ? 270
-                              : form == "squircle" ? 4
-                              : form == "cog"      ? 12
-                              : form == "spiral"   ? 3
-                              : wave               ? 4
-                                                   : 6),
-            (float)doc_number(d, layer, "inner", 0,
-                              form == "cog"       ? 0.2
-                              : form == "arc"     ? 0.3
-                              : form == "spiral"  ? 0.1
-                              : form == "chamfer" ? 0.3
-                              : form == "rect"    ? 0.0
-                                                  : 0.5),
-            0.f, 0.f);
-  const auto num = [&](const char* name, double usual) {
-    return (float)doc_number(d, layer, name, d.stage->now, usual);
-  };
-  tvg_bend(shape, made.plain.data(), (uint32_t)made.plain.size(),
-           made.plainAt.data(), (uint32_t)made.plainAt.size(),
-           line ? 0.f : std::clamp(num("round", 0), 0.f, 0.5f) * made.plainSide,
-           100.f * std::clamp(num("bloat", 0), -4.f, 4.f),
-           num("zigzag", 0) * (float)h,
-           (int)std::clamp(num("zigzag_ridges", 5), 0.f, 1000.f),
-           num("zigzag_smooth", 0) > 0.5f, num("offset", 0) * (float)h, 0.f);
-  const tvg::PathCommand* cmds;
-  const tvg::Point* pts;
-  uint32_t cmdsCnt = 0, ptsCnt = 0;
-  shape->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
-  std::string path;
-  char one[96];
-  const auto at = [&](const tvg::Point& p) {
-    std::snprintf(one, sizeof one, "%.5f %.5f", (p.x - 0.5 * w) / h * high,
-                  (p.y - 0.5 * h) / h * high);
-    return std::string(one);
-  };
-  for (uint32_t c = 0, p = 0; c < cmdsCnt; ++c) switch (cmds[c]) {
-      case tvg::PathCommand::MoveTo:
-        path += (path.empty() ? "M" : " M") + at(pts[p++]);
-        break;
-      case tvg::PathCommand::LineTo:
-        path += " L" + at(pts[p++]);
-        break;
-      case tvg::PathCommand::CubicTo:
-        path += " C" + at(pts[p]) + " " + at(pts[p + 1]) + " " + at(pts[p + 2]),
-            p += 3;
-        break;
-      case tvg::PathCommand::Close:
-        path += " Z";
-        break;
-    }
-  tvg::Paint::rel(shape);
+  double wide = 1.0, high = 1.0;
+  const std::string path = doc_shape_svg(
+      d, layer, /*scaleByHigh=*/true, /*textAsRect=*/false, &wide, &high);
   if (path.empty())
     return d.error = "it has no outline to make a path of", false;
   doc_act(d);

@@ -2,6 +2,7 @@
 // path shapes, and text layers) mapped directly from viewBox to stage coordinates.
 import 'dart:math' as math;
 
+import 'package:flutter/animation.dart' show Cubic;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show PanelKeySpec, PanelOp;
 import 'package:path_parsing/path_parsing.dart'

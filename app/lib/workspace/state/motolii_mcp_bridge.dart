@@ -4,6 +4,7 @@
 // export/pack, and host TypeScript API references.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate' show Isolate;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -1841,85 +1842,101 @@ Future<({String path, double movingAreaPct})?> composeOnionSkinWithMetrics(
     final n = rawList.length;
     if (n < 2 || imgW <= 0 || imgH <= 0) return null;
 
-    final pxCount = imgW * imgH;
-    final out = Uint8List(pxCount * 4);
-    final bg = Uint8List(pxCount * 4);
-    final chR = List<int>.filled(n, 0);
-    final chG = List<int>.filled(n, 0);
-    final chB = List<int>.filled(n, 0);
-    final mid = n >> 1;
+    // Compute per-pixel median background + ghost compositing off the UI Isolate
+    // using an inline insertion sort on small N (<=8) instead of 390k List.sort calls.
+    final composite = await Isolate.run(() {
+      final pxCount = imgW * imgH;
+      final out = Uint8List(pxCount * 4);
+      final bg = Uint8List(pxCount * 4);
+      final chR = Uint8List(n);
+      final chG = Uint8List(n);
+      final chB = Uint8List(n);
+      final mid = n >> 1;
 
-    // 1. Estimate clean static background per pixel via channel median.
-    for (var p = 0; p < pxCount; p++) {
-      final o = p * 4;
-      for (var k = 0; k < n; k++) {
-        final buf = rawList[k];
-        chR[k] = buf[o];
-        chG[k] = buf[o + 1];
-        chB[k] = buf[o + 2];
+      void sortSmall(Uint8List arr) {
+        for (var i = 1; i < n; i++) {
+          final v = arr[i];
+          var j = i - 1;
+          while (j >= 0 && arr[j] > v) {
+            arr[j + 1] = arr[j];
+            j--;
+          }
+          arr[j + 1] = v;
+        }
       }
-      chR.sort();
-      chG.sort();
-      chB.sort();
-      final br = chR[mid];
-      final bgc = chG[mid];
-      final bb = chB[mid];
-      bg[o] = out[o] = br;
-      bg[o + 1] = out[o + 1] = bgc;
-      bg[o + 2] = out[o + 2] = bb;
-      bg[o + 3] = out[o + 3] = 255;
-    }
 
-    // 2. Layer past moving pixels (oldest -> newest) with rising opacity & cool
-    //    past-tint so trajectory direction & easing spacing read at a glance.
-    const diffThreshold = 26;
-    final movedMask = Uint8List(pxCount);
-    for (var k = 0; k < n - 1; k++) {
-      final buf = rawList[k];
-      final progress = (k + 1) / n;
-      final alpha = 0.22 + 0.42 * progress;
-      final invA = 1.0 - alpha;
-      final coolTint = (1.0 - progress) * 0.28;
+      // 1. Estimate clean static background per pixel via channel median.
       for (var p = 0; p < pxCount; p++) {
         final o = p * 4;
-        final r = buf[o];
-        final g = buf[o + 1];
-        final b = buf[o + 2];
+        for (var k = 0; k < n; k++) {
+          final buf = rawList[k];
+          chR[k] = buf[o];
+          chG[k] = buf[o + 1];
+          chB[k] = buf[o + 2];
+        }
+        sortSmall(chR);
+        sortSmall(chG);
+        sortSmall(chB);
+        bg[o] = out[o] = chR[mid];
+        bg[o + 1] = out[o + 1] = chG[mid];
+        bg[o + 2] = out[o + 2] = chB[mid];
+        bg[o + 3] = out[o + 3] = 255;
+      }
+
+      // 2. Layer past moving pixels (oldest -> newest) with rising opacity & cool past-tint.
+      const diffThreshold = 26;
+      final movedMask = Uint8List(pxCount);
+      for (var k = 0; k < n - 1; k++) {
+        final buf = rawList[k];
+        final progress = (k + 1) / n;
+        final alpha = 0.22 + 0.42 * progress;
+        final invA = 1.0 - alpha;
+        final coolTint = (1.0 - progress) * 0.28;
+        for (var p = 0; p < pxCount; p++) {
+          final o = p * 4;
+          final r = buf[o];
+          final g = buf[o + 1];
+          final b = buf[o + 2];
+          final diff =
+              (r - bg[o]).abs() + (g - bg[o + 1]).abs() + (b - bg[o + 2]).abs();
+          if (diff < diffThreshold) continue;
+          movedMask[p] = 1;
+          final tr = (r * (1.0 - coolTint) + 40.0 * coolTint);
+          final tg = (g * (1.0 - coolTint) + 170.0 * coolTint);
+          final tb = (b * (1.0 - coolTint) + 235.0 * coolTint);
+          out[o] = (out[o] * invA + tr * alpha).round().clamp(0, 255);
+          out[o + 1] = (out[o + 1] * invA + tg * alpha).round().clamp(0, 255);
+          out[o + 2] = (out[o + 2] * invA + tb * alpha).round().clamp(0, 255);
+        }
+      }
+
+      // 3. Stamp the final frame's moving pixels at full opacity on top.
+      final last = rawList[n - 1];
+      for (var p = 0; p < pxCount; p++) {
+        final o = p * 4;
+        final r = last[o];
+        final g = last[o + 1];
+        final b = last[o + 2];
         final diff =
             (r - bg[o]).abs() + (g - bg[o + 1]).abs() + (b - bg[o + 2]).abs();
         if (diff < diffThreshold) continue;
         movedMask[p] = 1;
-        // Shift oldest ghosts gently toward cool slate/cyan so time order reads clearly.
-        final tr = (r * (1.0 - coolTint) + 40.0 * coolTint);
-        final tg = (g * (1.0 - coolTint) + 170.0 * coolTint);
-        final tb = (b * (1.0 - coolTint) + 235.0 * coolTint);
-        out[o] = (out[o] * invA + tr * alpha).round().clamp(0, 255);
-        out[o + 1] = (out[o + 1] * invA + tg * alpha).round().clamp(0, 255);
-        out[o + 2] = (out[o + 2] * invA + tb * alpha).round().clamp(0, 255);
+        out[o] = r;
+        out[o + 1] = g;
+        out[o + 2] = b;
+        out[o + 3] = 255;
       }
-    }
-
-    // 3. Stamp the final frame's moving pixels at full opacity on top.
-    final last = rawList[n - 1];
-    for (var p = 0; p < pxCount; p++) {
-      final o = p * 4;
-      final r = last[o];
-      final g = last[o + 1];
-      final b = last[o + 2];
-      final diff =
-          (r - bg[o]).abs() + (g - bg[o + 1]).abs() + (b - bg[o + 2]).abs();
-      if (diff < diffThreshold) continue;
-      movedMask[p] = 1;
-      out[o] = r;
-      out[o + 1] = g;
-      out[o + 2] = b;
-      out[o + 3] = 255;
-    }
-    var movedPixels = 0;
-    for (var p = 0; p < pxCount; p++) {
-      movedPixels += movedMask[p];
-    }
-    final movingAreaPct = pxCount > 0 ? (movedPixels * 100.0) / pxCount : 0.0;
+      var movedPixels = 0;
+      for (var p = 0; p < pxCount; p++) {
+        movedPixels += movedMask[p];
+      }
+      return (
+        out: out,
+        movingAreaPct: pxCount > 0 ? (movedPixels * 100.0) / pxCount : 0.0,
+      );
+    });
+    final out = composite.out;
+    final movingAreaPct = composite.movingAreaPct;
 
     // Encode RGBA buffer + crisp top-left ONION badge into PNG.
     final completer = Completer<ui.Image>();

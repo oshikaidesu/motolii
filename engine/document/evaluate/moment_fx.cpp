@@ -1118,8 +1118,9 @@ double doc_aviutl_asked(Doc& d, int layer, const double* box,
       in = (int)doc_number(d, in, "parent", d.stage->now, 0);
     return in ? layerOf(in) : NAN;
   }
-  if (!std::regex_match(
-          name, m, std::regex(R"(aviutl\.layer(\d+)(?:\.(\w+))?(?:@(.+))?)")))
+  static const std::regex kLayerRe(
+      R"(aviutl\.layer(\d+)(?:\.(\w+))?(?:@(.+))?)");
+  if (!std::regex_match(name, m, kLayerRe))
     return NAN;
   const size_t n = std::stoul(m[1]);
   if (n < 1 || n > laid.size()) return NAN;

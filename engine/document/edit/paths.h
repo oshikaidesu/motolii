@@ -6,6 +6,8 @@
 
 #include <math/vec2.h>
 
+#include <string>
+
 namespace motolii {
 
 struct Doc;
@@ -101,7 +103,14 @@ int doc_brush(Doc& d, const char* said, int into = 0);
 // in SVG. Those operators are set to 0 afterwards, because they are now part of
 // the path. The fill, the edge and everything else stay as they were. Returns
 // false, with d.error set, if the shape cannot be converted.
+// Turns a text or primitive shape layer into an editable vector path layer.
 bool doc_to_path(Doc& d, int layer);
+// Builds the SVG path string of a primitive shape layer with its current path
+// operators applied (`scaleByHigh`: document units vs unit-height preview;
+// `textAsRect`: preview text layers as a unit rect so path operators show).
+std::string doc_shape_svg(Doc& d, int layer, bool scaleByHigh,
+                          bool textAsRect = false, double* outWide = nullptr,
+                          double* outHigh = nullptr);
 
 // Explodes a text layer into individual child layers under a parent Null group
 // in one undo step, hiding the original text layer non-destructively.

@@ -820,27 +820,7 @@ double _evalMotoliiEase(String ease, double u) {
 double _evalCubicBezier(double x1, double y1, double x2, double y2, double x) {
   if (x <= 0.0) return 0.0;
   if (x >= 1.0) return 1.0;
-  double bx(double t) {
-    final mt = 1.0 - t;
-    return 3.0 * mt * mt * t * x1 + 3.0 * mt * t * t * x2 + t * t * t;
-  }
-
-  double by(double t) {
-    final mt = 1.0 - t;
-    return 3.0 * mt * mt * t * y1 + 3.0 * mt * t * t * y2 + t * t * t;
-  }
-
-  var lo = 0.0;
-  var hi = 1.0;
-  for (var i = 0; i < 16; i++) {
-    final mid = 0.5 * (lo + hi);
-    if (bx(mid) < x) {
-      lo = mid;
-    } else {
-      hi = mid;
-    }
-  }
-  return by(0.5 * (lo + hi));
+  return Cubic(x1, y1, x2, y2).transform(x);
 }
 
 List<_ParsedCssAnim> _extractCssAnimations(_XmlNode node, _SvgDefs defs) {

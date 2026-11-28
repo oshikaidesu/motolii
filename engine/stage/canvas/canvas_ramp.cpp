@@ -1,6 +1,7 @@
 // Color ramps for ThorVG gradients: the blend modes between two stops (OKLab,
 // HSV, constant) and the gradient that carries the stops.
 
+#include <filament/Color.h>
 #include <thorvg.h>
 
 #include <algorithm>
@@ -16,26 +17,15 @@ using filament::math::float4;
 
 namespace {
 
-// Converts an sRGB component to linear light.
-float ramp_lin(float c) {
-  return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
-}
-
-// Converts a linear-light component to sRGB.
-float ramp_gam(float c) {
-  return c <= 0.0031308f ? 12.92f * c
-                         : 1.055f * std::pow(c, 1.f / 2.4f) - 0.055f;
-}
-
-// Converts an sRGB color to OKLab.
+// Converts an sRGB color to OKLab using Filament's accurate sRGB->linear.
 float3 ramp_oklab(float3 c) {
-  const float r = ramp_lin(c.x), g = ramp_lin(c.y), b = ramp_lin(c.z);
-  const float l = std::cbrt(0.4122214708f * r + 0.5363325363f * g +
-                            0.0514459929f * b),
-              m = std::cbrt(0.2119034982f * r + 0.6806995451f * g +
-                            0.1073969566f * b),
-              s = std::cbrt(0.0883024619f * r + 0.2817188376f * g +
-                            0.6299787005f * b);
+  const float3 lin = filament::Color::toLinear<filament::ACCURATE>(c);
+  const float l = std::cbrt(0.4122214708f * lin.r + 0.5363325363f * lin.g +
+                            0.0514459929f * lin.b),
+              m = std::cbrt(0.2119034982f * lin.r + 0.6806995451f * lin.g +
+                            0.1073969566f * lin.b),
+              s = std::cbrt(0.0883024619f * lin.r + 0.2817188376f * lin.g +
+                            0.6299787005f * lin.b);
   return {0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s,
           1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s,
           0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s};
@@ -47,16 +37,14 @@ float3 ramp_srgb(float3 o) {
               m = o.x - 0.1055613458f * o.y - 0.0638541728f * o.z,
               s = o.x - 0.0894841775f * o.y - 1.2914855480f * o.z;
   const float L = l * l * l, M = m * m * m, S = s * s * s;
-  return {
-      std::clamp(
-          ramp_gam(4.0767416621f * L - 3.3077115913f * M + 0.2309699292f * S),
-          0.f, 1.f),
-      std::clamp(
-          ramp_gam(-1.2684380046f * L + 2.6097574011f * M - 0.3413193965f * S),
-          0.f, 1.f),
-      std::clamp(
-          ramp_gam(-0.0041960863f * L - 0.7034186147f * M + 1.7076147010f * S),
-          0.f, 1.f)};
+  const float3 lin{
+      std::clamp(4.0767416621f * L - 3.3077115913f * M + 0.2309699292f * S, 0.f,
+                 1.f),
+      std::clamp(-1.2684380046f * L + 2.6097574011f * M - 0.3413193965f * S,
+                 0.f, 1.f),
+      std::clamp(-0.0041960863f * L - 0.7034186147f * M + 1.7076147010f * S,
+                 0.f, 1.f)};
+  return filament::Color::toSRGB<filament::ACCURATE>(lin);
 }
 
 // Converts an RGB color to HSV: hue in degrees, saturation and value in [0, 1].

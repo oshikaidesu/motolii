@@ -128,16 +128,17 @@ Future<ReferenceAnalysis?> analyzeReferenceImage(
   final raw = await readAgentBytes(path);
   if (raw == null || raw.isEmpty) return null;
   try {
-    // Decode natural dimensions first, then downscale for fast deterministic sampling.
-    final fullCodec = await ui.instantiateImageCodec(raw);
-    final fullFrame = await fullCodec.getNextFrame();
-    final natW = fullFrame.image.width;
-    final natH = fullFrame.image.height;
-    fullFrame.image.dispose();
-    fullCodec.dispose();
-
+    // Read natural dimensions via ImageDescriptor header without decoding full pixels.
+    final buf = await ui.ImmutableBuffer.fromUint8List(raw);
+    final desc = await ui.ImageDescriptor.encoded(buf);
+    final natW = desc.width;
+    final natH = desc.height;
     const sampleW = 128;
-    final codec = await ui.instantiateImageCodec(raw, targetWidth: sampleW);
+    final codec = await desc.instantiateCodec(
+      targetWidth: natW > sampleW ? sampleW : natW,
+    );
+    desc.dispose();
+    buf.dispose();
     final frame = await codec.getNextFrame();
     codec.dispose();
     final img = frame.image;

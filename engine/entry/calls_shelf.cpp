@@ -1,6 +1,7 @@
 // The calls about what the shelves offer: effects, create scripts, presets,
 // animators, relations and cards, the layer kind a file makes, and whether a
 // font sets a text.
+#include "base/json.h"
 #include "community/quickjs/panel_script.h"
 #include "document/cards.h"
 #include "document/edit/fx_put.h"
@@ -115,27 +116,16 @@ const char* motolii_font_lacks(const char* font, const char* words) {
 }
 
 namespace {
-std::string json_escape(const std::string& s) {
-  std::string out;
-  out.reserve(s.size() + 8);
-  for (unsigned char c : s) {
-    switch (c) {
-      case '"': out += "\\\""; break;
-      case '\\': out += "\\\\"; break;
-      case '\n': out += "\\n"; break;
-      case '\r': out += "\\r"; break;
-      case '\t': out += "\\t"; break;
-      default:
-        if (c < 0x20) {
-          char buf[8];
-          std::snprintf(buf, sizeof buf, "\\u%04x", c);
-          out += buf;
-        } else {
-          out.push_back((char)c);
-        }
-    }
-  }
-  return out;
+std::string panel_error_json(const std::string& err) {
+  rapidjson::StringBuffer buf;
+  rapidjson::Writer<rapidjson::StringBuffer> w(buf);
+  w.StartObject();
+  w.Key("ok");
+  w.Bool(false);
+  w.Key("error");
+  w.String(err.c_str(), (rapidjson::SizeType)err.size());
+  w.EndObject();
+  return buf.GetString();
 }
 }  // namespace
 
@@ -151,7 +141,7 @@ const char* motolii_panel_render(const char* file, const char* ctx_json) {
   const std::string out =
       panel_eval_render(file ? file : "", ctx_json ? ctx_json : "{}", &err);
   said = err.empty() ? ("{\"ok\":true,\"ui\":" + out + "}")
-                     : ("{\"ok\":false,\"error\":\"" + json_escape(err) + "\"}");
+                     : panel_error_json(err);
   return said.c_str();
 }
 
@@ -162,9 +152,8 @@ const char* motolii_panel_action(const char* file, const char* action_json,
   const std::string out = panel_eval_action(
       file ? file : "", action_json ? action_json : "{}",
       ctx_json ? ctx_json : "{}", &err);
-  said = err.empty()
-             ? ("{\"ok\":true,\"result\":" + out + "}")
-             : ("{\"ok\":false,\"error\":\"" + json_escape(err) + "\"}");
+  said = err.empty() ? ("{\"ok\":true,\"result\":" + out + "}")
+                     : panel_error_json(err);
   return said.c_str();
 }
 
@@ -180,7 +169,7 @@ const char* motolii_card_ui_render(const char* ui_file, const char* ctx_json) {
   const std::string out = panel_eval_card_render(
       ui_file ? ui_file : "", ctx_json ? ctx_json : "{}", &err);
   said = err.empty() ? ("{\"ok\":true,\"ui\":" + out + "}")
-                     : ("{\"ok\":false,\"error\":\"" + json_escape(err) + "\"}");
+                     : panel_error_json(err);
   return said.c_str();
 }
 
@@ -191,8 +180,7 @@ const char* motolii_card_ui_action(const char* ui_file, const char* action_json,
   const std::string out = panel_eval_card_action(
       ui_file ? ui_file : "", action_json ? action_json : "{}",
       ctx_json ? ctx_json : "{}", &err);
-  said = err.empty()
-             ? ("{\"ok\":true,\"result\":" + out + "}")
-             : ("{\"ok\":false,\"error\":\"" + json_escape(err) + "\"}");
+  said = err.empty() ? ("{\"ok\":true,\"result\":" + out + "}")
+                     : panel_error_json(err);
   return said.c_str();
 }

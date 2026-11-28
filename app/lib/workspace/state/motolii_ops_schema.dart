@@ -1793,14 +1793,15 @@ const _namedCssColors = <String, String>{
   'white': 'ffffff',
   'black': '000000',
   'red': 'ff0000',
-  'green': '00ff00',
+  'green': '008000',
+  'lime': '00ff00',
   'blue': '0000ff',
   'yellow': 'ffff00',
   'cyan': '00ffff',
   'magenta': 'ff00ff',
   'gray': '808080',
   'grey': '808080',
-  'orange': 'ff8800',
+  'orange': 'ffa500',
 };
 
 const _flagNumericProps = {
