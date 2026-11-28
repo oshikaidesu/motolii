@@ -274,6 +274,5 @@ MouseCursor cursorForTrackHit(TrackHit hit) => switch (hit) {
   LaneKeyHit() || LaneStretchHit() || BarKeyHit() => SystemMouseCursors.click,
   BarBodyHit() || BarSlipHit() => SystemMouseCursors.grab,
   LaneBlankHit() => SystemMouseCursors.precise,
-  EmptyTrackHit(:final layer) =>
-    layer == null ? MouseCursor.defer : SystemMouseCursors.precise,
+  EmptyTrackHit() => MouseCursor.defer,
 };

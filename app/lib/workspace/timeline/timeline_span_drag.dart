@@ -22,6 +22,7 @@ class SpanBlock {
     required this.maxOut,
     this.sourceBounds,
     this.childSpans = const {},
+    this.peerSpans = const {},
   });
 
   final int leadId;
@@ -42,6 +43,9 @@ class SpanBlock {
 
   /// Original `(inF, outF)` of unlocked descendants when trimming a group edge (for Option+drag bulk trim).
   final Map<int, ({int inF, int outF})> childSpans;
+
+  /// Original `(inF, outF)` of other multi-selected unlocked bars trimmed simultaneously with [leadId].
+  final Map<int, ({int inF, int outF})> peerSpans;
 
   bool get isMulti => memberIds.length > 1;
 }
@@ -369,6 +373,28 @@ class TimelineSpanDrag {
     return {for (final id in b.childSpans.keys) id: ?childTrimSpan(id)};
   }
 
+  /// Target `(inF, outF)` for a multi-selected peer bar during simultaneous head/tail trim, or null.
+  ({int inF, int outF})? peerTrimSpan(int peerId) {
+    final b = _block;
+    if (b == null || _delta == 0) return null;
+    if (_kind != SpanDragKind.head && _kind != SpanDragKind.tail) return null;
+    final orig = b.peerSpans[peerId];
+    if (orig == null) return null;
+    if (_kind == SpanDragKind.head) {
+      final nextIn = (orig.inF + _delta).clamp(0, orig.outF - 1);
+      return nextIn == orig.inF ? null : (inF: nextIn, outF: orig.outF);
+    }
+    final nextOut = math.max(orig.inF + 1, orig.outF + _delta);
+    return nextOut == orig.outF ? null : (inF: orig.inF, outF: nextOut);
+  }
+
+  /// All multi-selected peer bars modified by the current simultaneous head/tail trim.
+  Map<int, ({int inF, int outF})> get targetPeerSpans {
+    final b = _block;
+    if (b == null || _delta == 0 || b.peerSpans.isEmpty) return const {};
+    return {for (final id in b.peerSpans.keys) id: ?peerTrimSpan(id)};
+  }
+
   /// Live `(inF, outF)` preview for bar [id], or null if unaffected by the active drag.
   ({int inF, int outF})? previewBar(int? id, int inF, int outF) {
     final b = _block;
@@ -379,6 +405,9 @@ class TimelineSpanDrag {
     if (id == b.leadId &&
         (_kind == SpanDragKind.head || _kind == SpanDragKind.tail)) {
       return targetLeadSpan;
+    }
+    if (b.peerSpans.containsKey(id)) {
+      return peerTrimSpan(id);
     }
     if (isTrimmingChildren) {
       return childTrimSpan(id);

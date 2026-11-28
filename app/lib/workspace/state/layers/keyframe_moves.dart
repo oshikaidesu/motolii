@@ -222,6 +222,32 @@ Iterable<int> slideWrites(Motolii m, Iterable<SelectedKeyframe> keys, int by) {
   return layers;
 }
 
+/// Duplicates [cache] keyframes to the frames given by [targetFrameOf] without removing
+/// the original keyframes (Option+drag keyframe duplicate), in one FFI call.
+Iterable<int> duplicateCachedKeyMoves(
+  Motolii m,
+  List<SlideEntry> cache,
+  int Function(int layer, int frame, String? property) targetFrameOf,
+) {
+  final buf = StringBuffer();
+  final layers = <int>{};
+  final fps = WorkspaceController.fps;
+  for (final e in cache) {
+    final targetFrame = targetFrameOf(e.layer, e.frame, e.property);
+    if (targetFrame == e.frame) continue;
+    final to = math.max(0, targetFrame) / fps;
+    for (final p in e.props) {
+      buf.write('${e.layer}\t${p.name}\t$to\t${p.value}');
+      if (p.easing.isNotEmpty) buf.write('\t${p.easing}');
+      buf.writeln();
+    }
+    layers.add(e.layer);
+  }
+  if (layers.isEmpty) return const [];
+  m.later('paste_keys', word: buf.toString());
+  return layers;
+}
+
 /// Queues the removal of the keyframes [keys], and of the other properties'
 /// keyframes at the same times, in one FFI call. The undo step is begun and
 /// ended by the caller (see [groupBegin] and [groupEnd]).

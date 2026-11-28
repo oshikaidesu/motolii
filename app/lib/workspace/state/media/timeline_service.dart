@@ -77,8 +77,21 @@ int setLayerClipped(WorkspaceController ws, int layer, bool clipped) => ws
 int setLayerSwitch(WorkspaceController ws, int layer, String name, bool on) =>
     ws.inside!.later('set', layer: layer, name: name, number: on ? 1 : 0);
 
-int reorderLayer(WorkspaceController ws, int layer, double places) =>
-    ws.inside!.later('raise', layer: layer, number: places);
+int reorderLayer(
+  WorkspaceController ws,
+  int layer,
+  double places, {
+  int? newParent,
+}) {
+  final m = ws.inside!;
+  if (newParent == null) {
+    return m.later('raise', layer: layer, number: places);
+  }
+  m.later('together', number: 1);
+  if (places != 0) m.later('raise', layer: layer, number: places);
+  m.later('set', layer: layer, name: 'parent', number: newParent.toDouble());
+  return m.later('together');
+}
 
 int renameLayer(WorkspaceController ws, int layer, String name) =>
     ws.inside!.later('say', layer: layer, name: 'name', word: name);
@@ -191,6 +204,34 @@ int commitGroupBulkTrim(
   return m.later('together');
 }
 
+/// Commits a multi-selected bar head/tail trim in one undo step: keeps the held lead trim
+/// and applies head/tail trims to every other selected peer bar.
+int commitMultiBarTrim(
+  WorkspaceController ws, {
+  required bool isHead,
+  required Map<int, ({int inF, int outF})> origPeerSpans,
+  required Map<int, ({int inF, int outF})> nextPeerSpans,
+}) {
+  final m = ws.inside!;
+  final fps = WorkspaceController.fps;
+  m.later('together', number: 1);
+  m.later('drag_end', number: 1);
+  for (final MapEntry(key: peerId, value: next) in nextPeerSpans.entries) {
+    final orig = origPeerSpans[peerId];
+    if (orig == null) continue;
+    final deltaF = isHead ? next.inF - orig.inF : next.outF - orig.outF;
+    if (deltaF == 0) continue;
+    m.later('drag_start', layer: peerId);
+    m.later(
+      'drag_update',
+      name: isHead ? 'head' : 'tail',
+      number: deltaF / fps,
+    );
+    m.later('drag_end', number: 1);
+  }
+  return m.later('together');
+}
+
 /// Expands [seeds] with all unlocked descendant layers (so moving a group moves its children together).
 List<int> expandWithDescendants(
   WorkspaceController ws,
@@ -234,8 +275,9 @@ int shiftLayersBy(
 int reorderLayers(
   WorkspaceController ws,
   Set<int> movingIds,
-  int? insertBeforeLayerId,
-) {
+  int? insertBeforeLayerId, {
+  Map<int, int> reparent = const {},
+}) {
   final m = ws.inside!;
   final cur = [for (final l in ws.layers) l.id];
   final moving = [
@@ -258,6 +300,9 @@ int reorderLayers(
     cur.removeAt(from);
     cur.insert(to, id);
     m.later('raise', layer: id, number: (from - to).toDouble());
+  }
+  for (final MapEntry(:key, :value) in reparent.entries) {
+    m.later('set', layer: key, name: 'parent', number: value.toDouble());
   }
   return m.later('together');
 }

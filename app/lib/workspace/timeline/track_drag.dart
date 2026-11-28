@@ -11,7 +11,7 @@ import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/widgets/picks.dart' show clickKeys;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
-    show SlideEntry, commitCachedKeyMoves;
+    show SlideEntry, commitCachedKeyMoves, duplicateCachedKeyMoves;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/pending_commit.dart';
@@ -314,12 +314,7 @@ class TrackDrag extends ChangeNotifier {
         }
         continue;
       }
-      for (final k in l.keys) {
-        if (v.x(k) >= r.left && v.x(k) <= r.right) {
-          final sk = (layer: l.id, frame: k, property: null);
-          if (seenKeys.add(sk)) keys.add(sk);
-        }
-      }
+      // On closed layer rows, marquee selects layers rather than hijacking into 1 summary keyframe.
       if (v.x(l.outF) >= r.left &&
           v.x(l.inF) <= r.right &&
           seenLayers.add(l.id)) {
@@ -539,18 +534,39 @@ class TrackDrag extends ChangeNotifier {
       _slideKeys = const [];
       _slideStretches = const [];
       if (commit && targetMap.isNotEmpty) {
+        // Option+drag (without Ctrl stagger) duplicates keyframes in place like AE / Blender / Premiere.
+        final duplicate =
+            kind == SpanDragKind.keySlide &&
+            HardwareKeyboard.instance.isAltPressed &&
+            !HardwareKeyboard.instance.isControlPressed;
         // Hold preview until the committed snapshot arrives so keyframes never flicker back.
         final token = _commit.start();
         onDragStateChanged?.call();
         ws.live.done(
           (m) {
-            final touched = commitCachedKeyMoves(
-              m,
-              cache,
-              (layer, frame, property) =>
-                  targetMap[(layer: layer, frame: frame, property: property)] ??
-                  frame,
-            );
+            final touched = duplicate
+                ? duplicateCachedKeyMoves(
+                    m,
+                    cache,
+                    (layer, frame, property) =>
+                        targetMap[(
+                          layer: layer,
+                          frame: frame,
+                          property: property,
+                        )] ??
+                        frame,
+                  )
+                : commitCachedKeyMoves(
+                    m,
+                    cache,
+                    (layer, frame, property) =>
+                        targetMap[(
+                          layer: layer,
+                          frame: frame,
+                          property: property,
+                        )] ??
+                        frame,
+                  );
             // Clear the in-memory keyframe overlay atomically in the same render-thread batch.
             timeline_service.clearKeyOverlayInBatch(m);
             return touched;
@@ -618,6 +634,23 @@ class TrackDrag extends ChangeNotifier {
             origChildSpans: block.childSpans,
             nextChildSpans: nextChildren,
             groupIds: groupIds,
+          ),
+          (done, why) {
+            finishClear(token);
+            if (!done && why.isNotEmpty) {
+              ws.notice = 'Not taken: ${why.split(':').first}';
+            }
+          },
+        );
+      } else if (_span.targetPeerSpans.isNotEmpty) {
+        final nextPeers = _span.targetPeerSpans;
+        ws.live.releaseLocal();
+        ws.after(
+          timeline_service.commitMultiBarTrim(
+            ws,
+            isHead: kind == SpanDragKind.head,
+            origPeerSpans: block.peerSpans,
+            nextPeerSpans: nextPeers,
           ),
           (done, why) {
             finishClear(token);
@@ -995,17 +1028,21 @@ class TrackDrag extends ChangeNotifier {
     SpanDragKind kind,
     Offset p,
   ) {
-    // Keep multi-selection when grabbing one of the selected bars; avoid redundant select rebuilds.
-    if (ws.selected != l.id &&
-        !(kind == SpanDragKind.bar &&
-            ws.many.length > 1 &&
-            ws.many.contains(l.id))) {
+    // Keep multi-selection when grabbing or trimming one of the selected bars; avoid redundant select rebuilds.
+    final isMultiBarOrTrim =
+        (kind == SpanDragKind.bar ||
+            kind == SpanDragKind.head ||
+            kind == SpanDragKind.tail) &&
+        ws.many.length > 1 &&
+        ws.many.contains(l.id);
+    if (ws.selected != l.id && !isMultiBarOrTrim) {
       ws.select(l.id);
     }
     if (ws.playing) ws.playing = false;
 
     final Set<int> members;
     var childSpans = const <int, ({int inF, int outF})>{};
+    var peerSpans = const <int, ({int inF, int outF})>{};
     var minIn = l.inF;
     var maxOut = l.outF;
     if (kind == SpanDragKind.bar) {
@@ -1032,15 +1069,26 @@ class TrackDrag extends ChangeNotifier {
       }
     } else {
       members = {l.id};
-      if ((kind == SpanDragKind.head || kind == SpanDragKind.tail) &&
-          l.kind == LayerKind.group) {
+      if (kind == SpanDragKind.head || kind == SpanDragKind.tail) {
         final byId = {for (final k in ws.layers) k.id: k};
-        final desc = timeline_service.expandWithDescendants(ws, [l.id]);
-        childSpans = {
-          for (final id in desc)
-            if (id != l.id && byId[id] != null)
-              id: (inF: byId[id]!.inF, outF: byId[id]!.outF),
-        };
+        final flags = RowFlags(ws);
+        if (ws.many.length > 1 && ws.many.contains(l.id)) {
+          peerSpans = {
+            for (final id in ws.many)
+              if (id != l.id &&
+                  byId[id] != null &&
+                  !flags.isEffectivelyLocked(id))
+                id: (inF: byId[id]!.inF, outF: byId[id]!.outF),
+          };
+        }
+        if (l.kind == LayerKind.group) {
+          final desc = timeline_service.expandWithDescendants(ws, [l.id]);
+          childSpans = {
+            for (final id in desc)
+              if (id != l.id && byId[id] != null && !peerSpans.containsKey(id))
+                id: (inF: byId[id]!.inF, outF: byId[id]!.outF),
+          };
+        }
       }
       ws.live.hold(l.id);
     }
@@ -1063,6 +1111,7 @@ class TrackDrag extends ChangeNotifier {
         maxOut: maxOut,
         sourceBounds: _slip.whole,
         childSpans: childSpans,
+        peerSpans: peerSpans,
       ),
       grabFrame: _viewport.view.frameAt(p.dx),
     );

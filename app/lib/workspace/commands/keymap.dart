@@ -36,9 +36,14 @@ const defaultKeys = <(String, String)>[
     'edit.deselectAll',
   ), // Deselect All, as in After Effects and Premiere Pro.
   ('cmd+alt+b', 'edit.workToPicked'),
-  ('i', 'edit.workStart'),
-  ('o', 'edit.workEnd'),
+  ('b', 'edit.workStart'), // After Effects: Work Area Start / End.
+  ('n', 'edit.workEnd'),
   ('alt+x', 'edit.workReset'),
+  (
+    'i',
+    'frame.layerIn',
+  ), // After Effects: jump to selected layer's In / Out point.
+  ('o', 'frame.layerOut'),
   ('cmd+d', 'thing.duplicate'), // Live 42.5.
   ('cmd+g', 'thing.group'), // Group, as in Figma and Keynote.
   ('cmd+shift+g', 'thing.ungroup'),
@@ -49,8 +54,15 @@ const defaultKeys = <(String, String)>[
   (']', 'time.playhead_end'),
   ('alt+[', 'time.extend'), // Final Cut Pro: Trim Start and Trim End.
   ('alt+]', 'time.trim_end'),
-  ('cmd+r', 'thing.rename'), // Live 42.5 and 42.19.
-  ('0', 'thing.deactivate'), // Live 42.15, 42.16 and 42.19: 0 switches a clip off and on. Here it toggles the layer's visibility.
+  (
+    'enter',
+    'thing.rename',
+  ), // After Effects / Finder: Enter renames selected layer.
+  ('cmd+r', 'thing.rename'),
+  (
+    'cmd+shift+h',
+    'thing.deactivate',
+  ), // Avoid bare '0' accidentally hiding layers.
   ('s', 'thing.solo'), // Live 42.15 and 42.19.
   (
     'shift+s',
@@ -82,9 +94,9 @@ const defaultKeys = <(String, String)>[
   ('=', 'zoom.in'),
   ('shift+=', 'zoom.in'),
   ('-', 'zoom.out'),
-  ('z', 'zoom.selection'),
-  ('x', 'zoom.back'),
-  ('w', 'zoom.width'),
+  ('shift+z', 'zoom.selection'),
+  ('alt+z', 'zoom.back'),
+  ('shift+w', 'zoom.width'),
   (',', 'frame.previous'),
   ('.', 'frame.next'),
   ('j', 'frame.previousStop'),
@@ -102,7 +114,7 @@ const defaultKeys = <(String, String)>[
   ('e', 'tool.ellipse'),
   ('p', 'tool.pen'),
   ('t', 'tool.text'),
-  ('b', 'tool.brush'),
+  ('shift+b', 'tool.brush'),
   ('c', 'tool.camera'),
   ('shift+c', 'view.overview'),
   ('alt+c', 'camera.alignToView'),
@@ -154,6 +166,8 @@ const commandTitles = <String, String>{
   'frame.nextStop': 'Next Keyframe / Marker',
   'frame.first': 'Jump to Start',
   'frame.last': 'Jump to End',
+  'frame.layerIn': 'Jump to Layer Start',
+  'frame.layerOut': 'Jump to Layer End',
   'nudge.left': 'Nudge Left (1 Frame)',
   'nudge.right': 'Nudge Right (1 Frame)',
   'nudge.left10': 'Nudge Left (10 Frames)',

@@ -218,15 +218,19 @@ class RulerMarks extends ChangeNotifier {
     );
     switch (_workDrag) {
       case 0:
-        // Allow short ~0.1s work areas for looping tight micro-motions.
-        final target = (_viewport.view.frameAt(p.dx) - _workGrab).round();
+        // Allow short ~0.1s work areas for looping tight micro-motions; snap edge to timeline stops.
+        var target = (_viewport.view.frameAt(p.dx) - _workGrab).round();
+        final snapped = _snapTo(workspace!.snapTargets())?.nearest(target);
+        if (snapped != null) target = snapped.frame;
         _workIn = target.clamp(
           0,
           (_workOut - minSpan).clamp(0, WorkspaceController.duration),
         );
         notifyListeners();
       case 1:
-        final target = (_viewport.view.frameAt(p.dx) - _workGrab).round();
+        var target = (_viewport.view.frameAt(p.dx) - _workGrab).round();
+        final snapped = _snapTo(workspace!.snapTargets())?.nearest(target);
+        if (snapped != null) target = snapped.frame;
         _workOut = target.clamp(
           (_workIn + minSpan).clamp(0, WorkspaceController.duration),
           WorkspaceController.duration,

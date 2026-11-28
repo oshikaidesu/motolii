@@ -602,6 +602,47 @@ class TimelineRows extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Infers the target group parent (0 = root) when dropping [movingIds] at [boundary] in [_order].
+  int _inferredParentAt(
+    WorkspaceController ws,
+    Set<int> movingIds,
+    int boundary,
+  ) {
+    Layer? prevLayer;
+    for (var i = boundary - 1; i >= 0; i--) {
+      if (_order[i].value != null) continue;
+      final cand = ws.layers[_order[i].layer];
+      if (!movingIds.contains(cand.id)) {
+        prevLayer = cand;
+        break;
+      }
+    }
+    if (prevLayer == null) return 0;
+    // Dropping directly below an expanded group places the layer inside it.
+    if (prevLayer.kind == LayerKind.group && ws.groupOpen(prevLayer.id)) {
+      return prevLayer.id;
+    }
+    // Dropping after a child of a group keeps it in that group only if the next layer is
+    // also in that group, or if the dragged layer wasn't being pulled out to the very bottom.
+    final prevParent = prevLayer.parent ?? 0;
+    if (prevParent == 0) return 0;
+    Layer? nextLayer;
+    for (var i = boundary; i < _order.length; i++) {
+      if (_order[i].value != null) continue;
+      final cand = ws.layers[_order[i].layer];
+      if (!movingIds.contains(cand.id)) {
+        nextLayer = cand;
+        break;
+      }
+    }
+    if (nextLayer == null) return 0;
+    final byId = {for (final l in ws.layers) l.id: l};
+    final nextInSame =
+        nextLayer.parent == prevParent ||
+        nextLayer.ancestors(byId).any((p) => p.id == prevParent);
+    return nextInSame ? prevParent : 0;
+  }
+
   void _finishReorder(Layer? commitLayer, int by) {
     final ws = workspace;
     final dragRow = _draggingRowIndex;
@@ -611,9 +652,11 @@ class TimelineRows extends ChangeNotifier {
         timeline_service.isConnected(ws) &&
         by != 0) {
       final movingIds = <int>{commitLayer.id, ..._draggingDescendants};
+      final boundary = _targetBoundaryRow(dragRow, by);
+      final inferred = _inferredParentAt(ws, movingIds, boundary);
+      final targetParent = movingIds.contains(inferred) ? 0 : inferred;
       final token = _reorderCommit.start();
       if (movingIds.length > 1) {
-        final boundary = _targetBoundaryRow(dragRow, by);
         int? insertBefore;
         for (var i = boundary; i < _order.length; i++) {
           if (_order[i].value != null) continue;
@@ -623,20 +666,36 @@ class TimelineRows extends ChangeNotifier {
             break;
           }
         }
-        ws.after(timeline_service.reorderLayers(ws, movingIds, insertBefore), (
-          _,
-          _,
-        ) {
-          if (_reorderCommit.finish(token)) _clearReorderState();
-        });
+        // Only reparent top-level items of the moved block (preserve internal group hierarchy).
+        final reparent = <int, int>{};
+        for (final l in ws.layers) {
+          if (!movingIds.contains(l.id)) continue;
+          if (l.parent != null && movingIds.contains(l.parent)) continue;
+          if ((l.parent ?? 0) != targetParent) reparent[l.id] = targetParent;
+        }
+        ws.after(
+          timeline_service.reorderLayers(
+            ws,
+            movingIds,
+            insertBefore,
+            reparent: reparent,
+          ),
+          (_, _) {
+            if (_reorderCommit.finish(token)) _clearReorderState();
+          },
+        );
         return;
       }
+      final newParent = (commitLayer.parent ?? 0) != targetParent
+          ? targetParent
+          : null;
       // Hold settled visual offsets until the engine's reordered snapshot arrives to prevent a 1-frame snap-back flicker.
       ws.after(
         timeline_service.reorderLayer(
           ws,
           commitLayer.id,
           (by > 0 ? -1 : 1) * _places(ws, commitLayer, by).toDouble(),
+          newParent: newParent,
         ),
         (_, _) {
           if (_reorderCommit.finish(token)) _clearReorderState();

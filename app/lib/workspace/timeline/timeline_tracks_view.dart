@@ -2,6 +2,7 @@
 // box of a selection being dragged and the marker name being edited in place.
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show kMiddleMouseButton;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
@@ -46,6 +47,8 @@ mixin TimelineTracksView<T extends StatefulWidget>
 
   /// Zooms the lanes from the overview strip's edge-drag, anchored at [anchor].
   void overviewZoom(double zoom, int anchor);
+
+  bool _midPanning = false;
 
   // The tracks area: the ruler, the painted rows with their pointer handling, the overview strip, and the playhead
   // drawn over them.
@@ -106,10 +109,32 @@ mixin TimelineTracksView<T extends StatefulWidget>
                   // Cursor updates only rebuild MouseRegion when the cursor icon itself changes.
                   child: ValueListenableBuilder<MouseCursor>(
                     valueListenable: drag.cursorNotifier,
-                    builder: (_, cursor, child) => MouseRegion(
-                      cursor: cursor,
-                      onHover: (e) => drag.hover(e.localPosition),
-                      child: child,
+                    builder: (_, cursor, child) => Listener(
+                      onPointerDown: (e) {
+                        if (e.buttons == kMiddleMouseButton) {
+                          setState(() => _midPanning = true);
+                        }
+                      },
+                      onPointerMove: (e) {
+                        if (_midPanning &&
+                            (e.buttons & kMiddleMouseButton) != 0) {
+                          viewport.scrollBy(-e.delta.dx);
+                          viewport.scrollRowsBy(-e.delta.dy);
+                        }
+                      },
+                      onPointerUp: (_) {
+                        if (_midPanning) setState(() => _midPanning = false);
+                      },
+                      onPointerCancel: (_) {
+                        if (_midPanning) setState(() => _midPanning = false);
+                      },
+                      child: MouseRegion(
+                        cursor: _midPanning
+                            ? SystemMouseCursors.grabbing
+                            : cursor,
+                        onHover: (e) => drag.hover(e.localPosition),
+                        child: child,
+                      ),
                     ),
                     child: TwoFingerGestures(
                       onWheelAt: (d, at) => scrollBy(d, at: at),

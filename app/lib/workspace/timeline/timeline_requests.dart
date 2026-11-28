@@ -12,7 +12,7 @@ import 'package:motolii/workspace/commands/keymap.dart'
     show deleteKeyLabel, keyLabel;
 import 'package:motolii/workspace/workspace.dart' show WorkspaceState;
 import 'package:motolii/workspace/commands/panel_requests.dart'
-    show timelineRequest, renameRequested, requestTimeline, selectedMarker;
+    show timelineRequest, renameRequested, selectedMarker;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
@@ -107,7 +107,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     ws.playing = true;
   }
 
-  /// On a marker: selects it. On the work-area bar: no-op. Elsewhere: moves the playhead and stops playback.
+  /// On a marker: selects it. Elsewhere (including work-area band click): moves the playhead and stops playback.
   void rulerTap(Offset p) {
     final ws = workspace;
     if (ws == null) return;
@@ -117,11 +117,6 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
       f = (flag.$1 * WorkspaceController.fps).round();
     } else {
       selectedMarker.value = null;
-      if (p.dy <= TimelineMetrics.band + 2) {
-        final v = viewport.view;
-        final a = v.x(ruler.workIn), b = v.x(ruler.workOut);
-        if (p.dx >= a - 6 && p.dx <= b + 6) return;
-      }
       f = viewport.view
           .frameAt(p.dx)
           .round()
@@ -132,7 +127,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
       ..frame = f;
   }
 
-  /// Double-click: on a marker renames it, on the work-area band resets the work area, elsewhere zooms to selection.
+  /// Double-click: on a marker renames it, on the work-area band resets the work area, elsewhere fits the timeline.
   void rulerDouble(Offset p) {
     if (ruler.flagAt(p) case final flag?) {
       selectedMarker.value = flag;
@@ -145,9 +140,6 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
         ws.after(timeline_service.setWorkArea(ws, 0.0, total));
       }
       return;
-    }
-    if (ws != null && (ws.keys.isNotEmpty || ws.layer != null)) {
-      return requestTimeline('selection');
     }
     fitView();
   }

@@ -81,7 +81,7 @@ void main() {
     },
   );
 
-  test('video-editor defaults: Space pauses in place, arrows step frames, Alt+arrows nudge, I/O/Alt+X set work area', () {
+  test('video-editor defaults: Space pauses in place, arrows step frames, Alt+arrows nudge, B/N/Alt+X set work area, I/O jump layer ends, Enter renames', () {
     String? cmdFor(String key) =>
         defaultKeys.where((p) => p.$1 == key).map((p) => p.$2).firstOrNull;
     expect(cmdFor('space'), 'play.continue');
@@ -92,9 +92,13 @@ void main() {
     expect(cmdFor('shift+right'), 'frame.forward10');
     expect(cmdFor('alt+left'), 'nudge.left');
     expect(cmdFor('alt+right'), 'nudge.right');
-    expect(cmdFor('i'), 'edit.workStart');
-    expect(cmdFor('o'), 'edit.workEnd');
+    expect(cmdFor('b'), 'edit.workStart');
+    expect(cmdFor('n'), 'edit.workEnd');
     expect(cmdFor('alt+x'), 'edit.workReset');
+    expect(cmdFor('i'), 'frame.layerIn');
+    expect(cmdFor('o'), 'frame.layerOut');
+    expect(cmdFor('enter'), 'thing.rename');
+    expect(cmdFor('0'), isNull);
     // Every default keybinding string is unique (no accidental collisions).
     final keys = [for (final (k, _) in defaultKeys) k];
     expect(keys.toSet().length, keys.length);

@@ -166,6 +166,12 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
     'frame.nextStop': () => hop(1),
     'frame.back10': () => step(-Gestures.nudgeShift),
     'frame.forward10': () => step(Gestures.nudgeShift),
+    'frame.layerIn': () {
+      if (ws.layer case final l?) step(l.inF - ws.frame);
+    },
+    'frame.layerOut': () {
+      if (ws.layer case final l?) step(l.outF - ws.frame);
+    },
     'view.overview': () {
       if (ws.hasCamera) ws.setOverview(!ws.freeEye);
     },

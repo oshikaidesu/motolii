@@ -257,9 +257,7 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                           _lastLabelTapId = null;
                           _lastLabelTapAt = null;
                           if (l.kind == LayerKind.group) {
-                            ws.isolateGroup(
-                              ws.isolatedGroup == l.id ? null : l.id,
-                            );
+                            ws.turnGroup(l.id);
                           } else if (effectiveLocked) {
                             ws.notice = 'Layer is locked';
                           } else {
