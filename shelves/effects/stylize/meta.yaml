@@ -112,6 +112,11 @@ Halo Glow:
 Highlighter Overlay:
   author: VIDVOX
 
+Holospot Prism:
+  author: Dmitry Kurash
+  license: MIT
+  source: "https://github.com/dmitrykurash/holospot"
+
 Inner Halftone (Sashimono):
   author: Sashimono Edit
   license: MIT
