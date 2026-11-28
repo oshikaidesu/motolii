@@ -143,6 +143,7 @@ void main() {
       addTearDown(drag.dispose);
 
       final drawn = rowsState.layOut();
+      final menuOpens = <(int, Offset)>[];
 
       await t.pumpWidget(
         Directionality(
@@ -177,6 +178,7 @@ void main() {
                             onLock: () {},
                             clip: false,
                             onClip: () {},
+                            onMenu: (pos) => menuOpens.add((drawn[i].id, pos)),
                           ),
                         ),
                     ],
@@ -204,6 +206,12 @@ void main() {
       expect(find.byKey(const ValueKey('ws-tl-group-count-1')), findsOneWidget);
       expect(find.byKey(const ValueKey('ws-tl-group-count-6')), findsOneWidget);
       expect(find.byKey(const ValueKey('ws-tl-group-count-10')), findsNothing);
+      await t.tap(find.byKey(const ValueKey('ws-tl-more-1')));
+      await t.pump();
+      expect(menuOpens.length, 1);
+      expect(menuOpens.single.$1, 1);
+      expect(menuOpens.single.$2.dx, greaterThan(0));
+      expect(menuOpens.single.$2.dy, greaterThan(0));
     },
   );
 }

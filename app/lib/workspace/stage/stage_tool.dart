@@ -23,7 +23,7 @@ class StageTool {
   const StageTool({
     this.make,
     this.fromCentre = false,
-    this.snap = true,
+    this.snap = false,
     this.pivots = false,
     this.group = false,
     this.mask = false,

@@ -106,6 +106,7 @@ class TrackSpec {
     required this.solo,
     required this.lock,
     required this.clip,
+    this.more,
     this.badge,
   });
   final int index;
@@ -113,7 +114,7 @@ class TrackSpec {
   final bool selected, dim, hot;
   final VoidCallback onSelect;
   final Widget kind, eye, solo, lock, clip;
-  final Widget? badge;
+  final Widget? more, badge;
 }
 
 /// How a skin draws the app's controls.

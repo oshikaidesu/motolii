@@ -6,7 +6,7 @@ import 'package:motolii/widgets/gestures.dart';
 abstract final class TimelineMetrics {
   static const divider = 1.0;
   static double get header => Shape.z(32.0);
-  static double get label => Shape.z(200.0);
+  static double get label => Shape.z(220.0);
 
   /// The draggable name-column width is kept between these. The low end is where the header's "# LAYER n" and its
   /// four icons still fit without overflowing; the rows below clip, so only the header sets the floor.

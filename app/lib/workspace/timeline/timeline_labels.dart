@@ -153,12 +153,14 @@ class TimelineLabelRow extends StatefulWidget {
     required this.onLock,
     required this.clip,
     required this.onClip,
+    this.onMenu,
   });
   final int index, depth;
   final TimelineRow row;
   final bool hidden, solo, clip;
   final bool? lanes; // Whether its keyframed properties are expanded; null if the layer has no keyframes.
   final VoidCallback onLanes, onSelect, onEye, onSolo, onLock, onClip;
+  final ValueChanged<Offset>? onMenu;
   @override
   State<TimelineLabelRow> createState() => _LabelRowState();
 }
@@ -247,6 +249,14 @@ class _LabelRowState extends State<TimelineLabelRow> {
             tip: widget.clip ? 'Release Clipping Mask' : 'Clip to Layer Below',
             onTap: widget.onClip,
           ),
+          more: widget.onMenu == null
+              ? null
+              : _MenuButton(
+                  key: ValueKey('ws-tl-more-${r.id}'),
+                  lit: _h || sel,
+                  tip: isGroup ? 'Group Actions' : 'Layer Actions',
+                  onMenu: widget.onMenu!,
+                ),
         ),
       ),
     );
@@ -292,6 +302,48 @@ class _Toggle extends StatelessWidget {
               color: on
                   ? WindowTokens.onAccent
                   : (strong ? Grey.g95 : (lit ? Grey.g76 : Grey.g38)),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Compact three-dot menu trigger for layer/group actions, anchored under the button.
+class _MenuButton extends StatelessWidget {
+  const _MenuButton({
+    super.key,
+    required this.lit,
+    required this.tip,
+    required this.onMenu,
+  });
+  final bool lit;
+  final String tip;
+  final ValueChanged<Offset> onMenu;
+
+  @override
+  Widget build(BuildContext context) => Tip(
+    tip,
+    child: Builder(
+      builder: (ctx) => NakedButton(
+        enableFeedback: false,
+        onPressed: () {
+          final box = ctx.findRenderObject() as RenderBox?;
+          final pos = box == null
+              ? Offset.zero
+              : box.localToGlobal(Offset(0, box.size.height));
+          onMenu(pos);
+        },
+        mouseCursor: SystemMouseCursors.click,
+        child: SizedBox(
+          width: Shape.z(16),
+          height: TimelineMetrics.row - 1,
+          child: Center(
+            child: Glyph(
+              TimelineGlyphs.more,
+              size: 10,
+              color: lit ? Grey.g76 : Grey.g38,
             ),
           ),
         ),

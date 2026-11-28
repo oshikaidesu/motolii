@@ -268,6 +268,7 @@ abstract final class BaseControls {
           t.solo,
           t.lock,
           t.clip,
+          if (t.more != null) t.more!,
         ],
       ),
     );

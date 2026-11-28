@@ -284,6 +284,7 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                       },
                       clip: l.clipped,
                       onClip: () => flags.toggleClipped(l.id),
+                      onMenu: (pos) => labelRight(l, pos),
                     );
                     if (isDragged && lift > 0) {
                       // Keep GestureDetector outside the lift wrapper so changing lift does not dispose the active drag recognizer.
