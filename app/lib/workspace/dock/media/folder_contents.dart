@@ -48,25 +48,48 @@ class _FolderContentsState extends State<FolderContents> {
     final List<FileNode> items;
     if (searching) {
       final found = <FileNode>[];
+      final allFiles = <FileNode>[];
       void walk(FileNode n, int depth) {
         for (final k in media.kidsOf(n)) {
           if (k.folder) {
             if (depth < 4) walk(k, depth + 1);
-          } else if (ShelfTags.hit(
-            c.query,
-            k.name,
-            media.tags.of('Media', k.id, {
-              kindLabelOf(k).toLowerCase(),
-              if (k.id.contains('.')) k.id.split('.').last.toLowerCase(),
-            }),
-          )) {
-            found.add(k);
+          } else {
+            allFiles.add(k);
+            if (ShelfTags.hit(
+              c.query,
+              k.name,
+              media.tags.of('Media', k.id, {
+                kindLabelOf(k).toLowerCase(),
+                if (k.id.contains('.')) k.id.split('.').last.toLowerCase(),
+              }),
+            )) {
+              found.add(k);
+            }
           }
         }
       }
 
       walk(root, 0);
-      items = {for (final n in found) n.id: n}.values
+      final unique = {for (final n in found) n.id: n};
+      final qTrim = c.query.trim();
+      if (qTrim.isNotEmpty &&
+          (unique.isEmpty || (qTrim.length >= 2 && unique.length < 6))) {
+        final ascii = qTrim.runes.every((r) => r < 128);
+        final byId = {for (final n in allFiles) n.id: n};
+        final near = c.near(
+          [
+            for (final n in byId.values)
+              if (!unique.containsKey(n.id))
+                (n.id, '${n.name} ${kindLabelOf(n)}', ''),
+          ],
+          least: ascii ? (unique.isEmpty ? 58 : 72) : 0,
+          limit: 20,
+        );
+        for (final id in near) {
+          if (byId[id] case final n?) unique[id] = n;
+        }
+      }
+      items = unique.values
           .toList(); // A file in use appears twice, so keep one per id.
     } else {
       if (c.mem.mediaDeep) {

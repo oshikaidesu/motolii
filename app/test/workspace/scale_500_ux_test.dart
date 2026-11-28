@@ -196,6 +196,14 @@ void main() {
       expect(find.text('A–Z ↓'), findsOneWidget);
       expect(find.byKey(const ValueKey('ws-tag-alpha-rail')), findsOneWidget);
 
+      // Search with a typo ("gltch") -> rough/fuzzy matcher still finds #glitch and #color-glitch.
+      await tester.enterText(
+        find.byKey(const ValueKey('ws-tag-browser-search')),
+        'gltch',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('≈'), findsWidgets);
+
       // Search for "glitch" and select second ranked match via ArrowDown + Enter.
       await tester.enterText(
         find.byKey(const ValueKey('ws-tag-browser-search')),

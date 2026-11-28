@@ -80,7 +80,8 @@ List<String> nearShelfItems(
   String query,
   Iterable<(String, String, String)> items, {
   double least = 0,
-}) => ws.inside?.find(query, items, least: least) ?? const [];
+  int limit = 24,
+}) => ws.inside?.find(query, items, least: least, limit: limit) ?? const [];
 
 /// Removes the name kept beside [file], if there is one.
 void shelfSidecarDelete(String file) {

@@ -47,4 +47,5 @@ List<String> findIn(
   String words,
   Iterable<(String, String, String)> items, {
   double least = 0,
-}) => ws.inside?.find(words, items, least: least) ?? const [];
+  int limit = 24,
+}) => ws.inside?.find(words, items, least: least, limit: limit) ?? const [];

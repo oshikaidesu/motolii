@@ -29,6 +29,10 @@ class WorkspaceScope extends StatefulWidget {
   static WorkspaceController read(BuildContext c) =>
       c.getInheritedWidgetOfExactType<_AspectScope>()!.ws;
 
+  /// Returns the window's state if inside a [WorkspaceScope], else null.
+  static WorkspaceController? maybeRead(BuildContext c) =>
+      c.getInheritedWidgetOfExactType<_AspectScope>()?.ws;
+
   /// Returns the playhead frame and rebuilds the caller when it moves. Nothing else in the window rebuilds on that.
   static int frameOf(BuildContext c) =>
       c.dependOnInheritedWidgetOfExactType<PlayheadScope>()!.notifier!.value;

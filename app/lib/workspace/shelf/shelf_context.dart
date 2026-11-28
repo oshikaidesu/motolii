@@ -99,16 +99,15 @@ class ShelfContext {
   bool hit(String name) =>
       query.isEmpty || name.toLowerCase().contains(query.toLowerCase());
 
-  /// The ids of the five closest [items], best first, for when the search text finds nothing.
-  /// Each item is its id, name and description. The engine does the matching, as it does for the effects shelf:
-  /// RapidFuzz for a misspelled or partial word and Japanese WordNet for a Japanese word. Every shelf uses it.
-  /// Empty while nothing is typed. [least] is the score below which an item is left out (see Motolii.find).
+  /// The ids of the closest [items], best first (RapidFuzz for typos/partial words and Japanese WordNet + shelves/words
+  /// for Japanese rough queries). Empty while nothing is typed. [least] is the score below which an item is left out.
   List<String> near(
     Iterable<(String, String, String)> items, {
     double least = 0,
+    int limit = 24,
   }) => query.trim().isEmpty
       ? const []
-      : nearShelfItems(ws, query, items, least: least);
+      : nearShelfItems(ws, query, items, least: least, limit: limit);
   Set<String> get _stars => mem.starred;
   bool starred(String id) => _stars.contains(id);
   void star(String id) => set(() {

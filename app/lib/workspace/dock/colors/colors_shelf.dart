@@ -106,15 +106,68 @@ class _ColorsShelfState extends State<ColorsShelf> {
         : t == 0
         ? 'the stage'
         : (c.ws.layer?.name ?? 'the picked thing');
-    final q = c.query.toLowerCase();
-    final pals = [
+    final q = c.query.trim().toLowerCase();
+    final asciiQ = q.runes.every((r) => r < 128);
+    bool matchColorWords(String name, String moods) {
+      if (q.isEmpty) return true;
+      final hay = '${name.toLowerCase()} $moods';
+      for (final w in q.split(RegExp(r'\s+'))) {
+        if (w.isEmpty) continue;
+        final bare = w.startsWith('#') ? w.substring(1) : w;
+        if (bare.isNotEmpty && !hay.contains(bare)) return false;
+      }
+      return true;
+    }
+
+    final palMoods = {
+      for (final p in colors.saved.allPalettes) p.id: _colorMoods(p.colors),
+    };
+    var pals = [
       for (final p in colors.saved.allPalettes)
-        if (q.isEmpty || p.name.toLowerCase().contains(q)) p,
+        if (matchColorWords(p.name, palMoods[p.id]!)) p,
     ];
-    final grads = [
+    if (q.isNotEmpty && (pals.isEmpty || (q.length >= 2 && pals.length < 4))) {
+      final seenIds = {for (final p in pals) p.id};
+      final near = c.near(
+        [
+          for (final p in colors.saved.allPalettes)
+            if (!seenIds.contains(p.id)) (p.id, p.name, palMoods[p.id]!),
+        ],
+        least: asciiQ ? (pals.isEmpty ? 55 : 70) : 0,
+        limit: 16,
+      );
+      pals = [
+        ...pals,
+        for (final id in near)
+          ...colors.saved.allPalettes.where((p) => p.id == id).take(1),
+      ];
+    }
+    final gradMoods = [
+      for (final g in colors.saved.allGradients) _colorMoods(g.colors),
+    ];
+    var grads = [
       for (final (i, g) in colors.saved.allGradients.indexed)
-        if (q.isEmpty || g.name.toLowerCase().contains(q)) (i, g),
+        if (matchColorWords(g.name, gradMoods[i])) (i, g),
     ];
+    if (q.isNotEmpty &&
+        (grads.isEmpty || (q.length >= 2 && grads.length < 4))) {
+      final seenIdx = {for (final (i, _) in grads) i};
+      final near = c.near(
+        [
+          for (final (i, g) in colors.saved.allGradients.indexed)
+            if (!seenIdx.contains(i)) ('$i', g.name, gradMoods[i]),
+        ],
+        least: asciiQ ? (grads.isEmpty ? 55 : 70) : 0,
+        limit: 12,
+      );
+      grads = [
+        ...grads,
+        for (final id in near)
+          if (int.tryParse(id) case final i?
+              when i >= 0 && i < colors.saved.allGradients.length)
+            (i, colors.saved.allGradients[i]),
+      ];
+    }
     final photo = _pickedPhoto(c);
     void to(HSVColor v) {
       // The square or the hue moved: update the color, or the selected stop's color.
@@ -408,6 +461,78 @@ const _blends = {
   'hue': 'Hue',
   'steps': 'Steps',
 };
+
+/// Derives searchable hue/temperature/tone keywords from a palette or gradient's actual colors
+/// so rough & Japanese queries (e.g. "パステル", "暖色", "ネオン", "夜", "青") find matching palettes.
+String _colorMoods(List<Color> swatch) {
+  if (swatch.isEmpty) return '';
+  final tags = <String>{};
+  var warm = 0, cool = 0, dark = 0, light = 0, pastel = 0, vivid = 0, mono = 0;
+  for (final col in swatch) {
+    final hsl = HSLColor.fromColor(col);
+    final h = hsl.hue, s = hsl.saturation, l = hsl.lightness;
+    if (l < 0.24) {
+      dark++;
+      tags.addAll(const ['dark', 'black', 'night', 'deep']);
+    } else if (l > 0.84) {
+      light++;
+      tags.addAll(const ['light', 'white', 'bright']);
+    }
+    if (s < 0.14) {
+      mono++;
+      if (l >= 0.24 && l <= 0.84) {
+        tags.addAll(const ['gray', 'grey', 'neutral']);
+      }
+      continue;
+    }
+    if (s >= 0.72 && l >= 0.42 && l <= 0.68) {
+      vivid++;
+      tags.addAll(const ['vivid', 'bright', 'pop', 'neon', 'saturated']);
+    } else if (l >= 0.68 && s >= 0.25 && s <= 0.75) {
+      pastel++;
+      tags.addAll(const ['pastel', 'soft', 'cute', 'dreamy']);
+    } else if (s < 0.42 && l >= 0.3 && l <= 0.75) {
+      tags.addAll(const ['muted', 'matte', 'dusty', 'vintage']);
+    }
+    if (h < 22 || h >= 342) {
+      warm++;
+      tags.addAll(l > 0.68 ? const ['pink', 'rose'] : const ['red', 'crimson']);
+    } else if (h < 46) {
+      warm++;
+      tags.addAll(
+        l < 0.38
+            ? const ['brown', 'earth']
+            : const ['orange', 'amber', 'sunset'],
+      );
+    } else if (h < 72) {
+      warm++;
+      tags.addAll(const ['yellow', 'gold', 'sun']);
+    } else if (h < 162) {
+      tags.addAll(const ['green', 'mint', 'forest', 'nature']);
+    } else if (h < 205) {
+      cool++;
+      tags.addAll(const ['cyan', 'teal', 'sea', 'ocean']);
+    } else if (h < 258) {
+      cool++;
+      tags.addAll(const ['blue', 'sky', 'navy', 'sea']);
+    } else if (h < 306) {
+      cool++;
+      tags.addAll(const ['purple', 'violet', 'lavender']);
+    } else {
+      warm++;
+      tags.addAll(const ['pink', 'magenta', 'rose']);
+    }
+  }
+  final n = swatch.length;
+  if (mono == n) tags.addAll(const ['monochrome', 'bw', 'minimal']);
+  if (warm > cool && warm >= n / 2) tags.add('warm');
+  if (cool > warm && cool >= n / 2) tags.add('cool');
+  if (dark >= n / 2) tags.addAll(const ['noir', 'moody', 'cyber']);
+  if (light >= n / 2) tags.add('clean');
+  if (pastel >= n / 2) tags.add('candy');
+  if (vivid >= n / 2) tags.add('colorful');
+  return tags.join(' ');
+}
 
 /// The photo picked on the Media shelf, if it is an image file on disk that Flutter can read.
 /// It reads Media's own selection, because each shelf keeps its selection apart (the pane's memory in shelf_pane.dart).

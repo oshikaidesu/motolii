@@ -282,13 +282,13 @@ extension MotoliiShelves on Motolii {
   String kindOf(String file) =>
       withStrings([file], (s) => bindings.motolii_kind_of(s[0]).toDartString());
 
-  /// The five items that best match the text the user typed, best first (like RapidFuzz's extract).
-  /// Each result is an id, name and label, and what the item does. The engine's motolii_find tolerates typos, partial
-  /// words and abbreviations. Items scoring below [least] are left out, as with RapidFuzz's score_cutoff (0 keeps all).
+  /// The items that best match the text the user typed, best first (RapidFuzz + Japanese WordNet FTS5).
+  /// Each result is an id, name and label, and what the item does. Items scoring below [least] are dropped.
   List<String> find(
     String words,
     Iterable<(String, String, String)> items, {
     double least = 0,
+    int limit = 24,
   }) {
     final lines = [
       for (final (id, name, about) in items)
@@ -301,7 +301,7 @@ extension MotoliiShelves on Motolii {
     return [
       for (final line in withStrings(
         [words, lines],
-        (s) => bindings.motolii_find(handle, s[0], s[1], 0).toDartString(),
+        (s) => bindings.motolii_find(handle, s[0], s[1], limit).toDartString(),
       ).split('\n'))
         if (line.lastIndexOf('\t') case final i
             when i > 0 &&

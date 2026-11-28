@@ -18,6 +18,9 @@ import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/tip.dart' show Tip;
+import 'package:motolii/workspace/state/media/shelf_items.dart'
+    show nearShelfItems;
+import 'package:motolii/workspace/state/workspace_scope.dart';
 
 const _maxInlineChips = 10;
 const _browserTriggerMin = 9;
@@ -234,7 +237,7 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
 
   bool _isHashTag(String name) => name.startsWith('#') && name.length > 1;
 
-  List<(String, int?)> _filtered() {
+  ({List<(String, int?)> items, Set<String> rough}) _filtered() {
     final rawQ = _queryCtrl.text.trim().toLowerCase();
     final forceHash = rawQ.startsWith('#');
     final q = forceHash ? rawQ.substring(1) : rawQ;
@@ -259,7 +262,7 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
           if (b.$1 == 'All') return 1;
           return _bare(a.$1).toLowerCase().compareTo(_bare(b.$1).toLowerCase());
         });
-        return copy;
+        return (items: copy, rough: const {});
       }
       final copy = [...base];
       copy.sort((a, b) {
@@ -269,38 +272,86 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
         if (cCmp != 0) return cCmp;
         return _bare(a.$1).toLowerCase().compareTo(_bare(b.$1).toLowerCase());
       });
-      return copy;
+      return (items: copy, rough: const {});
     }
 
-    // Rank search hits: exact -> prefix -> word boundary -> substring.
-    final ranked = <(int tier, (String, int?) chip)>[];
+    // Rank search hits: exact -> prefix -> word boundary -> substring -> rough (fuzzy / Japanese WordNet).
+    final ranked = <(int tier, double score, (String, int?) chip)>[];
+    final exactIds = <String>{};
     for (final c in base) {
       final b = _bare(c.$1).toLowerCase();
       if (b == q) {
-        ranked.add((0, c));
+        ranked.add((0, 1.0, c));
+        exactIds.add(c.$1);
       } else if (b.startsWith(q)) {
-        ranked.add((1, c));
+        ranked.add((1, 1.0, c));
+        exactIds.add(c.$1);
       } else {
         final idx = b.indexOf(q);
         if (idx > 0) {
           final prev = b.codeUnitAt(idx - 1);
           final boundary = prev == 45 || prev == 95 || prev == 32;
-          ranked.add((boundary ? 2 : 3, c));
+          ranked.add((boundary ? 2 : 3, 1.0, c));
+          exactIds.add(c.$1);
         }
       }
     }
+
+    final roughIds = <String>{};
+    // Rough search ("ざっくり検索"): runs automatically on typos, abbreviations (mblr -> motion-blur),
+    // and Japanese mood/concept queries (ぼかし -> #blur) via engine WordNet+RapidFuzz + local fuzzy matcher.
+    if (q.length >= 2 && exactIds.length < 8) {
+      final byName = {for (final c in base) c.$1: c};
+      final ws = WorkspaceScope.maybeRead(context);
+      final ascii = q.runes.every((r) => r < 128);
+      if (ws != null) {
+        final near = nearShelfItems(
+          ws,
+          q,
+          [
+            for (final c in base)
+              if (!exactIds.contains(c.$1)) (c.$1, _bare(c.$1), ''),
+          ],
+          least: ascii ? 62 : 0,
+          limit: 20,
+        );
+        for (var i = 0; i < near.length; i++) {
+          final id = near[i];
+          if (byName[id] case final chip?) {
+            if (roughIds.add(id)) {
+              ranked.add((4, 1.0 - i * 0.02, chip));
+            }
+          }
+        }
+      }
+      if (ascii) {
+        for (final c in base) {
+          if (exactIds.contains(c.$1) || roughIds.contains(c.$1)) continue;
+          final s = _roughTagScore(q, _bare(c.$1).toLowerCase());
+          if (s >= 0.56) {
+            roughIds.add(c.$1);
+            ranked.add((4, s, c));
+          }
+        }
+      }
+    }
+
     ranked.sort((a, b) {
       final t = a.$1.compareTo(b.$1);
       if (t != 0) return t;
+      if (a.$1 == 4) {
+        final sc = b.$2.compareTo(a.$2);
+        if (sc != 0) return sc;
+      }
       if (_sort == _TagSort.popular) {
-        final cnt = (b.$2.$2 ?? 0).compareTo(a.$2.$2 ?? 0);
+        final cnt = (b.$3.$2 ?? 0).compareTo(a.$3.$2 ?? 0);
         if (cnt != 0) return cnt;
       }
-      return _bare(a.$2.$1)
+      return _bare(a.$3.$1)
           .toLowerCase()
-          .compareTo(_bare(b.$2.$1).toLowerCase());
+          .compareTo(_bare(b.$3.$1).toLowerCase());
     });
-    return [for (final r in ranked) r.$2];
+    return (items: [for (final r in ranked) r.$3], rough: roughIds);
   }
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
@@ -314,7 +365,7 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
       }
       return KeyEventResult.handled;
     }
-    final shown = _filtered();
+    final shown = _filtered().items;
     if (shown.isEmpty) return KeyEventResult.ignored;
     if (key == LogicalKeyboardKey.arrowDown) {
       setState(() => _cursor = (_cursor + 1).clamp(0, shown.length - 1));
@@ -365,7 +416,9 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
         .length;
     final hasBothTypes = hashCount > 0 && kindCount > 0;
 
-    final shown = _filtered();
+    final filtered = _filtered();
+    final shown = filtered.items;
+    final rough = filtered.rough;
     final safeCursor = shown.isEmpty ? 0 : _cursor.clamp(0, shown.length - 1);
     final rawQ = _queryCtrl.text.trim().toLowerCase();
     final needle = rawQ.startsWith('#') ? rawQ.substring(1) : rawQ;
@@ -442,7 +495,7 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
                         if (!field.hasText)
                           IgnorePointer(
                             child: Text(
-                              'Search ${widget.chips.length} tags…',
+                              'Search ${widget.chips.length} tags (fuzzy / 日本語)…',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyles.name(Grey.g56),
@@ -456,9 +509,10 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
                 Text(
                   needle.isEmpty
                       ? '${shown.length}'
-                      : '${shown.length}/${widget.chips.length}',
-                  style: TextStyles.value(Grey.g56)
-                      .copyWith(fontSize: TextStyles.px(10)),
+                      : '${rough.isNotEmpty ? '≈ ' : ''}${shown.length}/${widget.chips.length}',
+                  style: TextStyles.value(
+                    rough.isNotEmpty ? WindowTokens.accentInk : Grey.g56,
+                  ).copyWith(fontSize: TextStyles.px(10)),
                 ),
                 if (_queryCtrl.text.isNotEmpty) ...[
                   SizedBox(width: Shape.s(5)),
@@ -654,6 +708,7 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
                                 count: count,
                                 ratio: ratio,
                                 needle: needle,
+                                rough: rough.contains(name),
                                 active: active,
                                 focused: focused,
                                 onTap: () => widget.onPick(name),
@@ -725,6 +780,7 @@ class _TagRow extends StatelessWidget {
     required this.count,
     required this.ratio,
     required this.needle,
+    required this.rough,
     required this.active,
     required this.focused,
     required this.onTap,
@@ -736,6 +792,7 @@ class _TagRow extends StatelessWidget {
   final int? count;
   final double ratio;
   final String needle;
+  final bool rough;
   final bool active;
   final bool focused;
   final VoidCallback onTap;
@@ -803,6 +860,14 @@ class _TagRow extends StatelessWidget {
                           ),
                         ),
                       Expanded(child: _matchText(bare, needle, active)),
+                      if (rough && !active) ...[
+                        SizedBox(width: Shape.s(4)),
+                        Text(
+                          '≈',
+                          style: TextStyles.micro(Grey.g56)
+                              .copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ],
                       if (active) ...[
                         SizedBox(width: Shape.s(4)),
                         Text(
@@ -880,6 +945,56 @@ Color _kindDotColor(String name) => HSLColor.fromAHSL(
   0.55,
   0.62,
 ).toColor();
+
+/// Lightweight fuzzy scorer for rough ASCII tag search:
+/// matches ordered subsequences (e.g. `mblr` -> `motion-blur`) and typo bigrams (e.g. `gltch` -> `glitch`).
+double _roughTagScore(String q, String target) {
+  if (q.length < 2 || target.isEmpty) return 0;
+  // Ordered subsequence with word-boundary bonus.
+  var qi = 0;
+  var bonus = 0.0;
+  var streak = 0;
+  for (var ti = 0; ti < target.length && qi < q.length; ti++) {
+    if (target.codeUnitAt(ti) == q.codeUnitAt(qi)) {
+      streak++;
+      if (ti == 0 ||
+          target.codeUnitAt(ti - 1) == 45 ||
+          target.codeUnitAt(ti - 1) == 95 ||
+          target.codeUnitAt(ti - 1) == 32) {
+        bonus += 0.14;
+      }
+      bonus += streak * 0.04;
+      qi++;
+    } else {
+      streak = 0;
+    }
+  }
+  var best = 0.0;
+  if (qi == q.length) {
+    final density = q.length / target.length;
+    best = (0.50 + density * 0.35 + bonus.clamp(0.0, 0.25)).clamp(0.0, 0.99);
+  }
+  // Sørensen–Dice bigram similarity tolerates transpositions and missing letters (`gltch`/`blru`).
+  if (q.length >= 3 && target.length >= 3) {
+    final qBi = <int, int>{};
+    for (var i = 0; i < q.length - 1; i++) {
+      final k = (q.codeUnitAt(i) << 16) | q.codeUnitAt(i + 1);
+      qBi[k] = (qBi[k] ?? 0) + 1;
+    }
+    var shared = 0;
+    for (var i = 0; i < target.length - 1; i++) {
+      final k = (target.codeUnitAt(i) << 16) | target.codeUnitAt(i + 1);
+      final left = qBi[k] ?? 0;
+      if (left > 0) {
+        qBi[k] = left - 1;
+        shared++;
+      }
+    }
+    final dice = (2.0 * shared) / ((q.length - 1) + (target.length - 1));
+    if (dice > best) best = dice;
+  }
+  return best;
+}
 
 /// Compact A–Z vertical quick-jump rail for instant navigation across 1,000+ tags.
 class _AlphaJumpRail extends StatelessWidget {

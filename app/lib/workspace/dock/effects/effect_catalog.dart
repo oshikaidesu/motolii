@@ -108,13 +108,27 @@ EffectListing effectListing({
           if (c.hit(e.name) || (c.query.isNotEmpty && found(c.query, e))) e,
       ],
       hit = {for (final e in hits) e.id};
-  final near = c.query.trim().isEmpty || hits.isNotEmpty
+  final qTrim = c.query.trim();
+  final asciiQuery = qTrim.runes.every((r) => r < 128);
+  final near =
+      qTrim.isEmpty ||
+          (hits.isNotEmpty && (qTrim.length < 2 || hits.length >= 12))
       ? const <String>[]
-      : findIn(ws, c.query, [
-          for (final e in every)
-            if (!hit.contains(e.id))
-              (e.id, '${e.name} ${e.label}', (seen[e.id]?.about ?? '')),
-        ]);
+      : findIn(
+          ws,
+          qTrim,
+          [
+            for (final e in every)
+              if (!hit.contains(e.id))
+                (
+                  e.id,
+                  '${e.name} ${e.label} ${tagsOf(e.id).join(' ')}',
+                  (seen[e.id]?.about ?? ''),
+                ),
+          ],
+          least: asciiQuery ? (hits.isEmpty ? 52 : 68) : 0,
+          limit: 24,
+        );
   final first = tags.latched('Effects', c.query),
       latched = every.where((e) => e.id == first).take(1).toList();
   final all = [

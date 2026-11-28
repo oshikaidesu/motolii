@@ -77,13 +77,23 @@ class _FontsShelfState extends State<FontsShelf> {
     var hits = fonts
         .where((f) => ShelfTags.hit(c.query, f.family, tagsOf(f)))
         .toList();
-    if (hits.isEmpty && c.query.trim().isNotEmpty) {
-      // Nothing matches the query as typed, so show the five nearest fonts.
-      final near = c.near([
-        for (final f in fonts)
-          (f.family, '${f.family} ${tagsOf(f).join(' ')}', ''),
-      ]);
+    final qTrim = c.query.trim();
+    if (qTrim.isNotEmpty &&
+        (hits.isEmpty || (qTrim.length >= 2 && hits.length < 8))) {
+      // Append rough/fuzzy & Japanese-mood font matches after exact hits.
+      final seenFamilies = {for (final f in hits) f.family};
+      final ascii = qTrim.runes.every((r) => r < 128);
+      final near = c.near(
+        [
+          for (final f in fonts)
+            if (!seenFamilies.contains(f.family))
+              (f.family, '${f.family} ${tagsOf(f).join(' ')}', ''),
+        ],
+        least: ascii ? (hits.isEmpty ? 55 : 70) : 0,
+        limit: 24,
+      );
       hits = [
+        ...hits,
         for (final id in near) ...fonts.where((f) => f.family == id).take(1),
       ];
     }
