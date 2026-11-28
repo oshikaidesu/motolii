@@ -262,6 +262,10 @@ SingleActivator? activatorOf(String said) {
   );
 }
 
+/// Platform-appropriate labels for common modifier and delete keys shown in UI hints and menus.
+String get primaryModLabel => hostIsMacOS ? '⌘' : 'Ctrl';
+String get deleteKeyLabel => hostIsMacOS ? '⌫' : 'Del';
+
 /// How [a] is written beside a menu row: ⌃⌥⇧⌘R on the Mac (Apple's order for the modifier symbols),
 /// Ctrl+Alt+Shift+R on Windows and Linux (Microsoft's order). Empty when nothing is bound.
 String keyLabel(SingleActivator? a) {

@@ -129,6 +129,7 @@ class _ModalCardState extends State<ModalCard> {
                           ),
                         ),
                         Pressable(
+                          tip: 'Close',
                           onTap: widget.onClose,
                           builder: (_, hot) => Glyph(
                             AppGlyphs.close,

@@ -102,10 +102,10 @@ class _ColorsShelfState extends State<ColorsShelf> {
     }
     String hexOf(Color col) => hexOfColor(col).substring(1).toLowerCase();
     final whom = t == null
-        ? 'the next thing drawn'
+        ? 'new layers'
         : t == 0
         ? 'the stage'
-        : (c.ws.layer?.name ?? 'the picked thing');
+        : (c.ws.layer?.name ?? 'selected layer');
     final q = c.query.trim().toLowerCase();
     final asciiQ = q.runes.every((r) => r < 128);
     bool matchColorWords(String name, String moods) {

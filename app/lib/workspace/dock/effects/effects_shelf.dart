@@ -367,37 +367,34 @@ class _EffectsShelfState extends State<EffectsShelf> {
         children: [
           Expanded(
             child: LayoutBuilder(
-              // As the Media shelf's tree: beside the tiles when wide, above them with a height the user sets when narrow.
-              builder: (context, box) => box.maxWidth >= 440
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(width: Shape.z(160), child: list(false)),
-                        ColoredBox(
-                          color: WindowTokens.ground,
-                          child: SizedBox(width: WindowTokens.gutter),
-                        ),
-                        Expanded(child: tiles),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (c.mem.fxListOpen || building) // A deck on the map, with what it holds under it, at the list's height.
-                          ResizableBand(
-                            height: c.mem.fxListHeight,
-                            max: box.maxHeight - 160,
-                            reset: defaultEffectListHeight,
-                            gripKey: const ValueKey('ws-fx-list-grip'),
-                            onHeight: (h) =>
-                                c.set(() => c.mem.fxListHeight = h),
-                            child: list(true),
-                          )
-                        else
-                          SizedBox(height: Shape.z(26), child: list(true)), // One row for the list leaves room for tiles: the whole list left 3.3 rows of tiles, or 1.7 with the footer open.
-                        Expanded(child: tiles),
-                      ],
-                    ),
+              // Keep one Flex widget across wide/narrow resizes so the 1,200+ effect grid preserves scroll offset.
+              builder: (context, box) {
+                final wide = box.maxWidth >= 440;
+                return Flex(
+                  direction: wide ? Axis.horizontal : Axis.vertical,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (wide) ...[
+                      SizedBox(width: Shape.z(160), child: list(false)),
+                      ColoredBox(
+                        color: WindowTokens.ground,
+                        child: SizedBox(width: WindowTokens.gutter),
+                      ),
+                    ] else if (c.mem.fxListOpen || building)
+                      ResizableBand(
+                        height: c.mem.fxListHeight,
+                        max: box.maxHeight - 160,
+                        reset: defaultEffectListHeight,
+                        gripKey: const ValueKey('ws-fx-list-grip'),
+                        onHeight: (h) => c.set(() => c.mem.fxListHeight = h),
+                        child: list(true),
+                      )
+                    else
+                      SizedBox(height: Shape.z(26), child: list(true)),
+                    Expanded(child: tiles),
+                  ],
+                );
+              },
             ),
           ),
           if (sel != null && !c.mem.mapped.contains('Effects'))

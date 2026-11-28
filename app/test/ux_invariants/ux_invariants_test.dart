@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,10 +8,14 @@ import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/forms/own_forms.dart';
 import 'package:motolii/widgets/number_field.dart';
 import 'package:motolii/widgets/panel_header.dart';
+import 'package:motolii/widgets/tip.dart';
+import 'package:motolii/widgets/two_finger_gestures.dart';
 import 'package:motolii/workspace/commands/keymap.dart'
     show commandTitle, defaultKeys;
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/state/notices.dart';
+import 'package:motolii/workspace/state/tiles/effect_decks_store.dart'
+    show effectDecks, effectDecksAt;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/timeline/timeline_header.dart';
@@ -208,4 +214,94 @@ void main() {
       },
     );
   });
+
+  group(
+    'UX Invariant 5: Tooltip wrapping, scroll resolution & corrupt backup',
+    () {
+      testWidgets('Tip wraps long text within 260px without overflow', (
+        t,
+      ) async {
+        final errors = <FlutterErrorDetails>[];
+        final prev = FlutterError.onError;
+        FlutterError.onError = errors.add;
+        addTearDown(() => FlutterError.onError = prev);
+
+        await t.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Overlay(
+              initialEntries: [
+                OverlayEntry(
+                  builder: (_) => const Center(
+                    child: Tip(
+                      'A very long tooltip description that should wrap cleanly inside 260 logical pixels without ever overflowing the viewport edge',
+                      keys: '⌘⇧R',
+                      child: SizedBox(width: 24, height: 24),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(t.getCenter(find.byType(SizedBox)));
+        await t.pump(const Duration(milliseconds: 600));
+        expect(find.byKey(const ValueKey('tip')), findsOneWidget);
+        expect(
+          t.getSize(find.byKey(const ValueKey('tip'))).width,
+          lessThanOrEqualTo(260),
+        );
+        expect(errors, isEmpty);
+      });
+
+      testWidgets(
+        'TwoFingerGestures claims PointerScrollEvent via pointerSignalResolver',
+        (t) async {
+          var innerCount = 0;
+          var outerCount = 0;
+          await t.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: TwoFingerGestures(
+                onWheel: (_) => outerCount++,
+                child: TwoFingerGestures(
+                  onWheel: (_) => innerCount++,
+                  child: const Listener(
+                    behavior: HitTestBehavior.opaque,
+                    child: SizedBox(width: 200, height: 200),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await t.pump();
+          t.binding.handlePointerEvent(
+            const PointerScrollEvent(
+              position: Offset(100, 100),
+              scrollDelta: Offset(0, 12),
+            ),
+          );
+          await t.pump();
+          expect(innerCount, 1);
+          expect(outerCount, 0);
+        },
+      );
+
+      test('effectDecks backs up corrupt JSON to .bak before falling back', () {
+        final dir = Directory.systemTemp.createTempSync('motolii_decks_bak_');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final path = '${dir.path}/effect_decks.json';
+        const corrupt = '{not valid json';
+        File(path).writeAsStringSync(corrupt);
+
+        effectDecksAt(path);
+        expect(effectDecks(), isEmpty);
+        final bak = File('$path.bak');
+        expect(bak.existsSync(), isTrue);
+        expect(bak.readAsStringSync(), corrupt);
+      });
+    },
+  );
 }

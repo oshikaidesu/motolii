@@ -40,6 +40,8 @@ class StageDrag extends ChangeNotifier {
   // Immutable start snapshots so async handle/crop refreshes never compound mid-drag.
   ({List<Offset> corners, List<double> crop, Offset handleAt})? _cropStart;
   Offset? _edgeAxis;
+  int? _draggedLayer;
+  Offset _lastPlaceDelta = Offset.zero;
 
   // Edges/centre and equal-spacing targets collected on drag start so holding ⌘
   // mid-drag activates snapping immediately.
@@ -502,6 +504,8 @@ class StageDrag extends ChangeNotifier {
       applyLayerSelection(ws, [id], lead: id);
     }
     if (ws.playing) ws.playing = false;
+    _draggedLayer = id;
+    _lastPlaceDelta = Offset.zero;
     held = (from: local, moved: false, by: null);
     _snapFrom(id);
   }
@@ -621,6 +625,7 @@ class StageDrag extends ChangeNotifier {
       axis: axis,
     );
     stageUpdateDrag(ws, 'place', by.dx, by.dy);
+    _lastPlaceDelta = by;
     held = (from: h.from, moved: true, by: null);
     notifyListeners();
   }
@@ -629,8 +634,12 @@ class StageDrag extends ChangeNotifier {
   void dragEnd({bool keep = true}) {
     final h = held,
         ws = _stage.workspace,
-        free = h?.by == 'orbit' && ws.freeEye;
+        free = h?.by == 'orbit' && ws.freeEye,
+        draggedId = _draggedLayer,
+        placeDelta = _lastPlaceDelta;
     held = null;
+    _draggedLayer = null;
+    _lastPlaceDelta = Offset.zero;
     _snapTo = null;
     _cropStart = null;
     _edgeAxis = null;
@@ -648,6 +657,16 @@ class StageDrag extends ChangeNotifier {
       notifyListeners();
     }
     if (h == null || !stageConnected(ws) || free) return;
+    if (keep &&
+        h.moved &&
+        h.by == null &&
+        draggedId != null &&
+        ws.many.length > 1 &&
+        ws.many.contains(draggedId) &&
+        placeDelta != Offset.zero) {
+      stageFinishMultiPlace(ws, draggedId, placeDelta);
+      return;
+    }
     ws.live.letGo(keep: keep && h.moved);
   }
 

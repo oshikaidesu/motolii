@@ -49,6 +49,7 @@ class LiveEdit {
   /// [Motolii.dragUpdate] / [Motolii.dragUpdateWord] without writing to SQLite until [letGo].
   /// Pass [scrub] true for inspector/color scrubs so stage overlays stay quiet.
   void hold(int layer, {bool scrub = false}) {
+    if (ws.playing) ws.playing = false;
     if (_carry && _carriedLayer == layer) {
       if (scrub) scrubbing.value = true;
       return;
@@ -67,6 +68,7 @@ class LiveEdit {
   /// Begins a multi-layer carry bar drag in memory; updates go through [Motolii.dragUpdate]('bar', deltaSeconds)
   /// and [letGo] commits every member's start and keyframes in one undo step.
   void holdBars(Iterable<int> layers) {
+    if (ws.playing) ws.playing = false;
     if (_carry) letGo(keep: true);
     if (_open) done();
     ws.inside!.takeBars(layers);
@@ -111,7 +113,17 @@ class LiveEdit {
     carryStart.clear();
     scrubbing.value = false;
     final m = ws.inside;
-    if (m != null) ws.after(m.later('drag_end', number: keep ? 1 : 0), then);
+    if (m != null) {
+      ws.after(
+        m.later('drag_end', number: keep ? 1 : 0),
+        then ??
+            (done, why) {
+              if (!done && why.isNotEmpty) {
+                ws.notice = 'Not taken: ${why.split(':').first}';
+              }
+            },
+      );
+    }
   }
 
   /// Closes any open carry state locally without sending `drag_end` (when the caller queues `drag_end` inside a group).
@@ -141,6 +153,7 @@ class LiveEdit {
   /// Writes [writes] into the gesture's undo step, opening it at the first move, and shows the result.
   /// With [keysOnly] the engine skips the full rebuild and only re-evaluates the changed keyframes.
   void move(LiveWrites writes, {bool keysOnly = false}) {
+    if (ws.playing) ws.playing = false;
     if (_carry) letGo(keep: true);
     final m = ws.inside;
     if (m == null) return;

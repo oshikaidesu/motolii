@@ -44,35 +44,31 @@ class MediaShelf extends StatelessWidget {
     }
     return LayoutBuilder(
       builder: (context, box) {
-        if (switch (c.mem.treeSide) {
+        final wide = switch (c.mem.treeSide) {
           1 => true,
           2 => false,
           _ => box.maxWidth >= _wide,
-        }) {
-          // The tree side is chosen by the available room, or by where the user put it.
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+        };
+        // Keep one Flex widget across wide/narrow transitions so FolderContents and _Tree preserve scroll state.
+        return Flex(
+          direction: wide ? Axis.horizontal : Axis.vertical,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (wide) ...[
               SizedBox(width: Shape.z(160), child: _Tree(c, media)),
               ColoredBox(
                 color: WindowTokens.ground,
                 child: SizedBox(width: WindowTokens.gutter),
               ),
-              Expanded(child: FolderContents(c, media)),
-            ],
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ResizableBand(
-              height: c.mem.treeHeight,
-              max: box.maxHeight - 160,
-              reset: defaultTreeHeight,
-              gripKey: const ValueKey('browser:tree-grip'),
-              onHeight: (h) => c.set(() => c.mem.treeHeight = h),
-              child: _Tree(c, media),
-            ),
+            ] else
+              ResizableBand(
+                height: c.mem.treeHeight,
+                max: box.maxHeight - 160,
+                reset: defaultTreeHeight,
+                gripKey: const ValueKey('browser:tree-grip'),
+                onHeight: (h) => c.set(() => c.mem.treeHeight = h),
+                child: _Tree(c, media),
+              ),
             Expanded(child: FolderContents(c, media)),
           ],
         );

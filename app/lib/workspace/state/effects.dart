@@ -71,7 +71,7 @@ extension WorkspaceEffects on WorkspaceController {
     if (file != null) m.later('fx_file', layer: -1, word: file);
   });
 
-  /// Adds effect [file] after the others on the selected layer, as one undo step.
+  /// Adds effect [file] after the others on the selected layer(s), as one undo step.
   /// With no layer selected it creates a new adjustment layer carrying the effect, as Photoshop's Adjustments panel does.
   bool _screenAdd(String file) {
     final m = inside, t = selected;
@@ -80,15 +80,33 @@ extension WorkspaceEffects on WorkspaceController {
       adjustment(file);
       return true;
     }
-    after(m.later('fx_file', layer: t, word: file), _refused);
+    final targets = many.length > 1 && many.contains(t) ? many.toList() : [t];
+    if (targets.length == 1) {
+      after(m.later('fx_file', layer: t, word: file), _refused);
+    } else {
+      m.later('together', number: 1);
+      for (final target in targets) {
+        m.later('fx_file', layer: target, word: file);
+      }
+      after(m.later('together'), _refused);
+    }
     return true;
   }
 
-  /// Takes effect [file] off the selected layer, as one undo step, as the bin on its card does (doc_fx_out).
+  /// Takes effect [file] off the selected layer(s), as one undo step, as the bin on its card does (doc_fx_out).
   bool screenOff(String file) {
     final m = inside, t = selected;
     if (m == null || t == null) return false;
-    after(m.later('fx_out', layer: t, word: file), _refused);
+    final targets = many.length > 1 && many.contains(t) ? many.toList() : [t];
+    if (targets.length == 1) {
+      after(m.later('fx_out', layer: t, word: file), _refused);
+    } else {
+      m.later('together', number: 1);
+      for (final target in targets) {
+        m.later('fx_out', layer: target, word: file);
+      }
+      after(m.later('together'), _refused);
+    }
     return true;
   }
 
@@ -145,11 +163,22 @@ extension WorkspaceEffects on WorkspaceController {
         (m) => m.later('effect', layer: -1, name: name, number: frame / fps),
       );
     }
-    // Not awaited.
-    after(m.later('effect', layer: t, name: name, number: frame / fps));
+    final targets = many.length > 1 && many.contains(t) ? many.toList() : [t];
+    if (targets.length == 1) {
+      after(
+        m.later('effect', layer: t, name: name, number: frame / fps),
+        _refused,
+      );
+    } else {
+      m.later('together', number: 1);
+      for (final target in targets) {
+        m.later('effect', layer: target, name: name, number: frame / fps);
+      }
+      after(m.later('together'), _refused);
+    }
   }
 
-  /// Applies the saved preset [file] to the selected layer, or to a new canvas-sized layer when none is selected.
+  /// Applies the saved preset [file] to the selected layer(s), or to a new canvas-sized layer when none is selected.
   void lookPut(String file) {
     final m = inside, t = selected;
     if (m == null) return;
@@ -159,6 +188,15 @@ extension WorkspaceEffects on WorkspaceController {
         (m) => m.later('paste_style', layer: -1, word: file),
       );
     }
-    after(m.later('paste_style', layer: t, word: file));
+    final targets = many.length > 1 && many.contains(t) ? many.toList() : [t];
+    if (targets.length == 1) {
+      after(m.later('paste_style', layer: t, word: file), _refused);
+    } else {
+      m.later('together', number: 1);
+      for (final target in targets) {
+        m.later('paste_style', layer: target, word: file);
+      }
+      after(m.later('together'), _refused);
+    }
   }
 }

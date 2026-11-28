@@ -32,7 +32,6 @@ class ToolStrip extends StatelessWidget {
         Expanded(
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            physics: const NeverScrollableScrollPhysics(),
             child: Row(children: left),
           ),
         ),

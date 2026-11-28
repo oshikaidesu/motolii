@@ -8,7 +8,8 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/widgets/text_gestures.dart';
 import 'package:motolii/workspace/commands/layer_menu.dart';
-import 'package:motolii/workspace/commands/keymap.dart' show keyLabel;
+import 'package:motolii/workspace/commands/keymap.dart'
+    show deleteKeyLabel, keyLabel;
 import 'package:motolii/workspace/workspace.dart' show WorkspaceState;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show timelineRequest, renameRequested, requestTimeline, selectedMarker;
@@ -175,7 +176,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
         ContextMenuItem('Delete', () {
           selectedMarker.value = null;
           ws.after(timeline_service.removeMarker(ws, flag.$1));
-        }, keys: '⌫'),
+        }, keys: deleteKeyLabel),
         const ContextMenuItem.rule(),
         ContextMenuItem.colors(
           [for (var k = 0; k < 16; k++) labelColor(k)],

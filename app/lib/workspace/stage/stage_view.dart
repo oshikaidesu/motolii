@@ -645,7 +645,7 @@ class _StageViewState extends State<StageView>
                 onPinch: (ratio, at) => _pinchZoom(v, ratio, at),
                 onPan: (by, at) {
                   final k = HardwareKeyboard.instance;
-                  if (k.isAltPressed || k.isMetaPressed) {
+                  if (k.isAltPressed || k.isMetaPressed || k.isControlPressed) {
                     if (widget.tool.make == 'camera') {
                       _camera.dolly(-by.dy);
                     } else {

@@ -4,6 +4,7 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/glyphs.dart';
 
@@ -108,7 +109,7 @@ class InspectorHeader extends StatelessWidget {
                     border: Border.all(color: Grey.g26),
                   ),
                   child: Text(
-                    '⇧A',
+                    hostIsMacOS ? '⇧A' : 'Shift+A',
                     style: TextStyles.micro(
                       doc.animateAll ? InspectorSkin.alert : Grey.g56,
                     ),

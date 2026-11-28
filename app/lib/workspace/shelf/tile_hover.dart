@@ -155,6 +155,7 @@ class _DockHoverState extends State<DockHover> {
       : Draggable<VoidCallback>(
           data: widget.onDoubleTap!,
           dragAnchorStrategy: pointerDragAnchorStrategy,
+          childWhenDragging: Opacity(opacity: 0.4, child: tile),
           feedback: IgnorePointer(
             child: Container(
               width: Shape.z(22),

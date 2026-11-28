@@ -9,6 +9,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook;
 import 'package:motolii/widgets/text_gestures.dart';
+import 'package:motolii/widgets/tip.dart';
 import 'package:motolii/widgets/two_finger_gestures.dart';
 import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
@@ -296,35 +297,38 @@ class _SizeChipState extends State<SizeChip> {
     return OverlayPortal(
       controller: _box,
       overlayChildBuilder: box,
-      child: MouseRegion(
-        cursor: ws.onSize == null
-            ? MouseCursor.defer
-            : SystemMouseCursors.click,
-        child: GestureDetector(
-          supportedDevices: pressingDevices,
-          key: const ValueKey('ws-top-size'),
-          behavior: HitTestBehavior.opaque,
-          onTap: ws.onSize == null ? null : _box.show,
-          onHorizontalDragStart: ws.onSize == null ? null : (_) => _dx = 0,
-          onHorizontalDragCancel: () => setState(() => _scrub = null),
-          onHorizontalDragUpdate: (e) => setState(
-            () => _scrub = math.max(
-              16,
-              w0 + w0 * ((_dx += e.delta.dx) / 3).round() / 100,
+      child: Tip(
+        ws.onSize == null ? '' : 'Document Settings (drag to resize)',
+        child: MouseRegion(
+          cursor: ws.onSize == null
+              ? MouseCursor.defer
+              : SystemMouseCursors.click,
+          child: GestureDetector(
+            supportedDevices: pressingDevices,
+            key: const ValueKey('ws-top-size'),
+            behavior: HitTestBehavior.opaque,
+            onTap: ws.onSize == null ? null : _box.show,
+            onHorizontalDragStart: ws.onSize == null ? null : (_) => _dx = 0,
+            onHorizontalDragCancel: () => setState(() => _scrub = null),
+            onHorizontalDragUpdate: (e) => setState(
+              () => _scrub = math.max(
+                16,
+                w0 + w0 * ((_dx += e.delta.dx) / 3).round() / 100,
+              ),
             ),
-          ),
-          onHorizontalDragEnd: (_) {
-            final rawW = _scrub?.round();
-            setState(() => _scrub = null);
-            if (rawW != null && rawW != w0.round() && ws.onSize != null) {
-              int fit(int v) => (v.clamp(16, 8192) ~/ 2) * 2;
-              final w = fit(rawW), h = fit((w * h0 / w0).round());
-              if (w != w0.round() || h != h0.round()) ws.onSize!(w, h);
-            }
-          },
-          child: Chip(
-            label: '$shownW × $shownH',
-            look: ChipLook.readout(ink: Grey.g76),
+            onHorizontalDragEnd: (_) {
+              final rawW = _scrub?.round();
+              setState(() => _scrub = null);
+              if (rawW != null && rawW != w0.round() && ws.onSize != null) {
+                int fit(int v) => (v.clamp(16, 8192) ~/ 2) * 2;
+                final w = fit(rawW), h = fit((w * h0 / w0).round());
+                if (w != w0.round() || h != h0.round()) ws.onSize!(w, h);
+              }
+            },
+            child: Chip(
+              label: '$shownW × $shownH',
+              look: ChipLook.readout(ink: Grey.g76),
+            ),
           ),
         ),
       ),

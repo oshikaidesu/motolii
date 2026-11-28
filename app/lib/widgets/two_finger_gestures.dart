@@ -68,9 +68,13 @@ class _TwoFingerGesturesState extends State<TwoFingerGestures> {
   @override
   Widget build(BuildContext context) => Listener(
     onPointerSignal: (e) {
-      if (e is PointerScrollEvent) {
-        widget.onWheel?.call(e.scrollDelta);
-        widget.onWheelAt?.call(e.scrollDelta, e.localPosition);
+      if (e is PointerScrollEvent &&
+          (widget.onWheel != null || widget.onWheelAt != null)) {
+        GestureBinding.instance.pointerSignalResolver.register(e, (event) {
+          final s = event as PointerScrollEvent;
+          widget.onWheel?.call(s.scrollDelta);
+          widget.onWheelAt?.call(s.scrollDelta, s.localPosition);
+        });
       }
     },
     onPointerPanZoomStart: (_) {

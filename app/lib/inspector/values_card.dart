@@ -130,6 +130,7 @@ class _ValuesCardState extends State<ValuesCard> {
                   ),
                   Pressable(
                     key: ValueKey('card-save-shelf:${card.name}'),
+                    tip: 'Save to Shelf',
                     onTap: () => setState(() {
                       _savingTemp = !_savingTemp;
                       _saveError = '';
@@ -152,6 +153,7 @@ class _ValuesCardState extends State<ValuesCard> {
                 if (past)
                   Pressable(
                     key: ValueKey('card-past:${card.name}'),
+                    tip: 'Lock Parameter Range',
                     onTap: () => doc.flag('$k.past', false),
                     builder: (_, h) => Padding(
                       padding: EdgeInsets.only(right: Shape.s(6)),
@@ -187,6 +189,9 @@ class _ValuesCardState extends State<ValuesCard> {
                       key: ValueKey(
                         'card-${doc.layer.cardsOff.contains(card.name) ? 'show' : 'hide'}:${card.name}',
                       ),
+                      tip: doc.layer.cardsOff.contains(card.name)
+                          ? 'Enable Effect'
+                          : 'Bypass Effect',
                       onTap: () => doc.actions.onCardEye!(card.name),
                       builder: (_, h) => Padding(
                         padding: EdgeInsets.only(right: Shape.s(6)),

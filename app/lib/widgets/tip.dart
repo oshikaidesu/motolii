@@ -31,6 +31,7 @@ class Tip extends StatelessWidget {
       semanticLabel: name,
       overlayBuilder: (_, _) => Container(
         key: const ValueKey('tip'),
+        constraints: const BoxConstraints(maxWidth: 260),
         padding: EdgeInsets.symmetric(
           horizontal: Shape.s(8),
           vertical: Shape.s(4),
@@ -43,7 +44,7 @@ class Tip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(name, style: TextStyles.name(Grey.g91)),
+            Flexible(child: Text(name, style: TextStyles.name(Grey.g91))),
             if (keys.isNotEmpty) ...[
               SizedBox(width: Shape.s(8)),
               Text(keys, style: TextStyles.label(Grey.g56)),

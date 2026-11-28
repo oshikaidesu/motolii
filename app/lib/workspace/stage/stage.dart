@@ -518,44 +518,34 @@ class _ToolColumnState extends State<_ToolColumn> {
       color: WindowTokens.body,
       border: Border(right: BorderSide(color: WindowTokens.line)),
     ),
-    child: ClipRect(
-      child: OverflowBox(
-        alignment: Alignment.topCenter,
-        maxHeight: double.infinity,
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: Shape.s(6)),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < stageTools.length; i++) ...[
-                if (i == 1 || i == 3 || i == 6)
-                  Container(
-                    width: Shape.z(20),
-                    height: 1,
-                    margin: EdgeInsets.symmetric(vertical: Shape.s(5)),
-                    color: WindowTokens.line,
-                  ),
-                if (i != 0 && i != 1 && i != 3 && i != 6)
-                  SizedBox(height: Shape.s(3)),
-                IconPress(
-                  (ink) =>
-                      Glyph(stageTools[i].$1, size: Shape.z(16), color: ink),
-                  key: ValueKey('ws-tool-$i'),
-                  tip: stageTools[i].$2,
-                  keys: keysOf(
-                    context,
-                    'tool.${stageTools[i].$2.toLowerCase()}',
-                  ),
-                  size: Shape.z(28),
-                  rest: WindowTokens.body,
-                  ink: Grey.g63,
-                  on: i == widget.active,
-                  onTap: () => _press(i),
-                ),
-              ],
-            ],
-          ),
-        ),
+    child: SingleChildScrollView(
+      padding: EdgeInsets.symmetric(vertical: Shape.s(6)),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < stageTools.length; i++) ...[
+            if (i == 1 || i == 3 || i == 6)
+              Container(
+                width: Shape.z(20),
+                height: 1,
+                margin: EdgeInsets.symmetric(vertical: Shape.s(5)),
+                color: WindowTokens.line,
+              ),
+            if (i != 0 && i != 1 && i != 3 && i != 6)
+              SizedBox(height: Shape.s(3)),
+            IconPress(
+              (ink) => Glyph(stageTools[i].$1, size: Shape.z(16), color: ink),
+              key: ValueKey('ws-tool-$i'),
+              tip: stageTools[i].$2,
+              keys: keysOf(context, 'tool.${stageTools[i].$2.toLowerCase()}'),
+              size: Shape.z(28),
+              rest: WindowTokens.body,
+              ink: Grey.g63,
+              on: i == widget.active,
+              onTap: () => _press(i),
+            ),
+          ],
+        ],
       ),
     ),
   );

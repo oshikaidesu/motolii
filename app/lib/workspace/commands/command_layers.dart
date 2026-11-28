@@ -232,6 +232,7 @@ extension LayerCommands on WorkspaceState {
         if (!projectOpen(ws)) return;
         final all = pickedLayers();
         if (all.isEmpty) return;
+        if (ws.playing) ws.playing = false;
         final byId = {for (final l in ws.layers) l.id: l};
         final targets = [
           for (final id in all)

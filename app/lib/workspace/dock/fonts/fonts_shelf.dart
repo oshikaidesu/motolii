@@ -339,7 +339,7 @@ class _FontsShelfState extends State<FontsShelf> {
                                 Shape.s(8),
                               ),
                               child: Text(
-                                '${controller.unoffered} fonts here are not offered: they have no letters of any language (symbols, maths, emoji), or ThorVG cannot read them',
+                                '${controller.unoffered} fonts here are not offered: they have no letters of any language (symbols, maths, emoji), or use an unsupported format',
                                 style: TextStyles.label(Grey.g56),
                               ),
                             )

@@ -97,6 +97,11 @@ List<EffectDeck> effectDecks() => _decks ??= () {
         EffectDeck.of(d as Map)..target = d['target'] == true,
     ];
   } catch (_) {
+    // Preserve any corrupt file as .bak before a later save overwrites it with an empty list.
+    final raw = readTextIfThere(_decksFile);
+    if (raw != null && raw.trim().isNotEmpty) {
+      keepText('$_decksFile.bak', raw);
+    }
     return <EffectDeck>[];
   }
 }();

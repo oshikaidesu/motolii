@@ -191,6 +191,7 @@ class CreateCommands {
     final first =
         t != null &&
         !WorkspaceController.fxFiles(wordOf(c.ws, t, 'fx')).contains(file);
+    if (t != null) groupBegin(c.ws);
     putEffectFile(c.ws, file, expression: true, told: told);
     if (t == null) return;
     // If the script's head has a "// set copies N" line and the layer has no copies to lay out yet, set copies to N.
@@ -210,5 +211,6 @@ class CreateCommands {
         setNumber(c.ws, t, e.key, e.value);
       }
     }
+    c.ws.after(groupEnd(c.ws), _troubled(name));
   }
 }

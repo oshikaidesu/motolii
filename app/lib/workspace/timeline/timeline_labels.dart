@@ -10,6 +10,7 @@ import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/panel_header.dart';
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
+import 'package:motolii/widgets/tip.dart';
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';
@@ -188,6 +189,7 @@ class _LabelRowState extends State<TimelineLabelRow> {
                   open ? TimelineGlyphs.caretD : TimelineGlyphs.caretR,
                   on: false,
                   lit: true,
+                  tip: open ? 'Hide Keyframes' : 'Show Keyframes',
                   onTap: widget.onLanes,
                 )
               else
@@ -199,12 +201,14 @@ class _LabelRowState extends State<TimelineLabelRow> {
             widget.hidden ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
             on: false,
             lit: !widget.hidden,
+            tip: widget.hidden ? 'Show Layer' : 'Hide Layer',
             onTap: widget.onEye,
           ),
           solo: _Toggle(
             TimelineGlyphs.solo,
             on: widget.solo,
             lit: _h || sel,
+            tip: widget.solo ? 'Unsolo Layer' : 'Solo Layer',
             onTap: widget.onSolo,
           ),
           lock: _Toggle(
@@ -212,12 +216,14 @@ class _LabelRowState extends State<TimelineLabelRow> {
             on: false,
             lit: r.locked || _h || sel,
             strong: r.locked,
+            tip: r.locked ? 'Unlock Layer' : 'Lock Layer',
             onTap: widget.onLock,
           ),
           clip: _Toggle(
             TimelineGlyphs.clip,
             on: widget.clip,
             lit: widget.clip || _h || sel,
+            tip: widget.clip ? 'Release Clipping Mask' : 'Clip to Layer Below',
             onTap: widget.onClip,
           ),
         ),
@@ -233,34 +239,39 @@ class _Toggle extends StatelessWidget {
     required this.on,
     required this.lit,
     this.strong = false,
+    this.tip = '',
     required this.onTap,
   });
   final TimelineGlyphs g;
   final bool on, lit, strong;
+  final String tip;
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) => NakedButton(
-    enableFeedback: false,
-    onPressed: onTap,
-    mouseCursor: SystemMouseCursors.click,
-    child: SizedBox(
-      width: Shape.z(20),
-      height: TimelineMetrics.row - 1,
-      child: Center(
-        child: Container(
-          width: Shape.z(17),
-          height: Shape.z(17),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: on ? WindowTokens.accent : (strong ? Grey.g26 : null),
-            borderRadius: Shape.round(WindowTokens.chipRadius),
-          ),
-          child: Glyph(
-            g,
-            size: 10,
-            color: on
-                ? WindowTokens.onAccent
-                : (strong ? Grey.g95 : (lit ? Grey.g76 : Grey.g38)),
+  Widget build(BuildContext context) => Tip(
+    tip,
+    child: NakedButton(
+      enableFeedback: false,
+      onPressed: onTap,
+      mouseCursor: SystemMouseCursors.click,
+      child: SizedBox(
+        width: Shape.z(20),
+        height: TimelineMetrics.row - 1,
+        child: Center(
+          child: Container(
+            width: Shape.z(17),
+            height: Shape.z(17),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? WindowTokens.accent : (strong ? Grey.g26 : null),
+              borderRadius: Shape.round(WindowTokens.chipRadius),
+            ),
+            child: Glyph(
+              g,
+              size: 10,
+              color: on
+                  ? WindowTokens.onAccent
+                  : (strong ? Grey.g95 : (lit ? Grey.g76 : Grey.g38)),
+            ),
           ),
         ),
       ),

@@ -118,13 +118,15 @@ EffectEntries effectEntries({
       said: thing
           ? _said(ws, id)
           : !screened
-          ? (picked ? 'A look for the picked thing' : 'A look, on a new board')
+          ? (picked
+                ? 'Applies look to selected layer'
+                : 'Adds look on a new layer')
           : i.same && TileReview.stopped(id).isNotEmpty
           ? 'Stops here: ${TileReview.stopped(id)}'
           : i.same && TileReview.lacks(id).isNotEmpty
           ? 'Needs: ${TileReview.lacks(id)}'
           : i.about.isEmpty
-          ? (picked ? 'On the picked thing' : 'On all under it')
+          ? (picked ? 'Applies to selected layer' : 'Applies to layers below')
           : i.about,
       tile: (small, menu) => ShelfTile(
         ShelfItem(id, name, picture: i.picture),

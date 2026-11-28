@@ -14,7 +14,7 @@ import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/list_select.dart';
 import 'package:motolii/widgets/number_field.dart';
 import 'package:motolii/workspace/commands/keymap.dart'
-    show Keymap, commandTitle, keyLabel;
+    show Keymap, commandTitle, keyLabel, primaryModLabel;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show requestTimeline;
 import 'package:motolii/workspace/state/window_zoom.dart';
@@ -205,7 +205,7 @@ List<Widget> settingsPageSections({
         children: [
           toggleRow(
             'Snap to Grid',
-            subtitle: 'Hold ⌘ to drag freely without snapping',
+            subtitle: 'Hold $primaryModLabel to drag freely without snapping',
             value: (WindowFile.get('SnapTimeline') ?? 'true') == 'true',
             onToggle: (v) {
               WindowFile.set('SnapTimeline', '$v');

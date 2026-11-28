@@ -64,7 +64,9 @@ class TopBar extends StatelessWidget {
           SizedBox(width: Shape.s(8)),
           Flexible(
             child: Text(
-              ws.layer?.name ?? 'Stage',
+              ws.many.length > 1
+                  ? '${ws.many.length} layers'
+                  : (ws.layer?.name ?? 'Stage'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyles.name(Grey.g76),
@@ -116,6 +118,8 @@ class _Wordmark extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Pressable(
     key: const ValueKey('ws-home'),
+    tip: 'Projects Home',
+    keys: keysOf(context, 'file.home'),
     onTap: () =>
         Actions.maybeInvoke(context, const CommandIntent('file.home', false)),
     builder: (context, hot) => Row(

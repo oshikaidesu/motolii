@@ -35,7 +35,7 @@ class Waited extends StatefulWidget {
 
 class _WaitedState extends State<Waited> {
   final _m = MenuController();
-  late final Timer _look;
+  Timer? _look;
   final _born = Stopwatch()..start();
   // The number shown on the dot.
   int _count = 0,
@@ -74,6 +74,7 @@ class _WaitedState extends State<Waited> {
   @override
   void initState() {
     super.initState();
+    if (!kDebugMode) return;
     SchedulerBinding.instance.addTimingsCallback(_timings);
     GestureBinding.instance.pointerRouter.addGlobalRoute(_pointer);
     _look = Timer.periodic(const Duration(milliseconds: 500), (_) {
@@ -211,15 +212,19 @@ class _WaitedState extends State<Waited> {
 
   @override
   void dispose() {
-    _look.cancel();
-    SchedulerBinding.instance.removeTimingsCallback(_timings);
-    GestureBinding.instance.pointerRouter.removeGlobalRoute(_pointer);
+    if (kDebugMode) {
+      _look?.cancel();
+      SchedulerBinding.instance.removeTimingsCallback(_timings);
+      GestureBinding.instance.pointerRouter.removeGlobalRoute(_pointer);
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_count == 0 && !_m.isOpen) return const SizedBox.shrink();
+    if (!kDebugMode || (_count == 0 && !_m.isOpen)) {
+      return const SizedBox.shrink();
+    }
     // naked_ui's NakedPopover owns the open and shut state: a press on the dot toggles it, a press elsewhere or Esc closes it,
     // and a tap elsewhere still reaches what is under it, like a transient NSPopover on macOS.
     return NakedPopover(

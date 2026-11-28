@@ -80,6 +80,49 @@ int? stageCameraLayer(WorkspaceController ws, int? selected) {
 /// The engine's own message for the last refused call.
 String stageError(WorkspaceController ws) => ws.inside?.error ?? '';
 
+/// Commits an active stage move on [lead] and applies the same [delta] (canvas px)
+/// to all other top-level selected layers in [ws.many] as a single undo step.
+void stageFinishMultiPlace(WorkspaceController ws, int lead, Offset delta) {
+  final m = ws.inside;
+  if (m == null) return;
+  final selected = ws.many;
+  final peers = [
+    for (final id in selected)
+      if (id != lead && !_hasSelectedAncestor(m, id, selected)) id,
+  ];
+  if (peers.isEmpty) {
+    ws.live.letGo(keep: true);
+    return;
+  }
+  final now = ws.frame / WorkspaceController.fps;
+  ws.live.releaseLocal();
+  m.later('together', number: 1);
+  m.later('drag_end', number: 1);
+  for (final o in peers) {
+    final ox = m.value(o, 'x', now);
+    final oy = m.value(o, 'y', now);
+    if (ox == null || oy == null) continue;
+    m.take(o);
+    m.later('drag_update', name: 'x', number: ox + delta.dx);
+    m.later('drag_update', name: 'y', number: oy + delta.dy);
+    m.later('drag_end', number: 1);
+  }
+  ws.after(m.later('together'), (done, why) {
+    if (!done && why.isNotEmpty) {
+      ws.notice = 'Not taken: ${why.split(':').first}';
+    }
+  });
+}
+
+bool _hasSelectedAncestor(Motolii m, int id, Set<int> selected) {
+  var p = m.parentOf(id);
+  while (p > 0) {
+    if (selected.contains(p)) return true;
+    p = m.parentOf(p);
+  }
+  return false;
+}
+
 /// Engine error message plus a user-facing fix hint where known.
 String stageErrorWithHint(WorkspaceController ws) {
   final why = stageError(ws);

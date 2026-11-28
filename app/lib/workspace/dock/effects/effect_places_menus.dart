@@ -108,10 +108,24 @@ class EffectPlacesMenus {
                 saving(held);
                 naming(d);
               },
+        why: 'No favorites yet',
       ),
       ContextMenuItem(
         'Clear Favorites',
-        held.isEmpty ? null : () => c.unstar(held),
+        held.isEmpty
+            ? null
+            : () {
+                final backup = List<String>.of(held);
+                c.unstar(backup);
+                c.ws.notice = 'Cleared ${backup.length} favorites · Undo';
+                c.ws.noticeGo = () {
+                  for (final id in backup) {
+                    if (!c.starred(id)) c.star(id);
+                  }
+                  c.ws.notice = 'Restored favorites';
+                };
+              },
+        why: 'No favorites yet',
       ),
     ];
   }
@@ -127,12 +141,22 @@ class EffectPlacesMenus {
       c.ws.notice = 'Copied ${d.name}: Paste Deck Code on the + brings it back';
     }),
     const ContextMenuItem.rule(),
-    ContextMenuItem(
-      'Delete',
-      () => c.set(() {
-        effectDecks().remove(d);
+    ContextMenuItem('Delete', () {
+      final decks = effectDecks();
+      final at = decks.indexOf(d);
+      if (at < 0) return;
+      c.set(() {
+        decks.removeAt(at);
         effectDecksKeep();
-      }),
-    ),
+      });
+      c.ws.notice = 'Deleted deck "${d.name}" · Undo';
+      c.ws.noticeGo = () {
+        c.set(() {
+          decks.insert(at.clamp(0, decks.length), d);
+          effectDecksKeep();
+        });
+        c.ws.notice = 'Restored deck "${d.name}"';
+      };
+    }),
   ];
 }

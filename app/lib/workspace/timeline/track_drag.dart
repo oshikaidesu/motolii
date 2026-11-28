@@ -590,7 +590,15 @@ class TrackDrag extends ChangeNotifier {
       final token = _commit.start();
       _slipWasFrame = null;
       onDragStateChanged?.call();
-      ws.live.letGo(keep: true, then: (_, _) => finishClear(token));
+      ws.live.letGo(
+        keep: true,
+        then: (done, why) {
+          finishClear(token);
+          if (!done && why.isNotEmpty) {
+            ws.notice = 'Not taken: ${why.split(':').first}';
+          }
+        },
+      );
     } else {
       if (!keep && _slipWasFrame != null) {
         ws.frame = _slipWasFrame!;
@@ -775,6 +783,7 @@ class TrackDrag extends ChangeNotifier {
           final f = _viewport.view.frameAt(p.dx);
           if (f >= layer.inF && f <= layer.outF) {
             _selectBarOnDown(ws, layer.id, k);
+            ws.notice = 'Layer is locked';
             return;
           }
         }

@@ -483,7 +483,7 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
                         if (!field.hasText)
                           IgnorePointer(
                             child: Text(
-                              'Search ${widget.chips.length} tags (fuzzy / 日本語)…',
+                              'Search ${widget.chips.length} tags…',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyles.name(Grey.g56),

@@ -151,6 +151,7 @@ void writeNumbers(
     // Speed stretches the layer in time around the hold point. Applies on release only.
     changed = {...changed}..remove('v_speed');
     if (!live) {
+      if (ws.playing) ws.playing = false;
       ws.after(
         m.later(
           'time_stretch',
@@ -268,19 +269,46 @@ bool writeWords(
         ws.live.updateWord(e.key.substring(2), e.value);
       }
     }
-    ws.live.letGo(
-      keep: true,
-      then: (done, why) => tellRefusal(ws, done ? null : why),
+    final also = _withIt(ws, t);
+    if (also.isEmpty) {
+      ws.live.letGo(
+        keep: true,
+        then: (done, why) => tellRefusal(ws, done ? null : why),
+      );
+      return true;
+    }
+    ws.live.releaseLocal();
+    m.later('together', number: 1);
+    m.later('drag_end', number: 1);
+    for (final o in also) {
+      for (final e in changed.entries) {
+        if (e.key.startsWith('v_')) {
+          m.later('say', layer: o, name: e.key.substring(2), word: e.value);
+        }
+      }
+    }
+    ws.after(
+      m.later('together'),
+      (done, why) => tellRefusal(ws, done ? null : why),
     );
     return true;
   }
+  if (ws.playing) ws.playing = false;
+  final targets = [t, ..._withIt(ws, t)];
   Iterable<int> say(Motolii m) {
-    for (final e in changed.entries) {
-      if (e.key.startsWith('v_')) {
-        m.later('say', layer: t, name: e.key.substring(2), word: e.value);
+    for (final target in targets) {
+      for (final e in changed.entries) {
+        if (e.key.startsWith('v_')) {
+          m.later(
+            'say',
+            layer: target,
+            name: e.key.substring(2),
+            word: e.value,
+          );
+        }
       }
     }
-    return [t];
+    return targets;
   }
 
   ws.live.done(say, (why) => tellRefusal(ws, why));

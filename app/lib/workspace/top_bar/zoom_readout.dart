@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/number_field.dart';
+import 'package:motolii/widgets/tip.dart';
 import 'package:motolii/workspace/state/window_zoom.dart';
 
 /// The zoom readout in the top bar.
@@ -19,26 +20,29 @@ class _ZoomReadoutState extends State<ZoomReadout> {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<double>(
     valueListenable: WindowZoom.value,
-    builder: (context, z, _) => NumberField(
-      key: const ValueKey('ws-zoom'),
-      value: () => WindowZoom.value.value * 100,
-      text: (v, _) => '${v.round()}%',
-      style: TextStyles.micro(z == WindowZoom.usual ? Grey.g56 : Grey.g91),
-      perPx: 1 / 3,
-      typeOnTap: false,
-      onGrab: () => _held = true,
-      onChange: (v) => WindowZoom.set(v / 100, keep: !_held),
-      onDrop: () {
-        _held = false;
-        WindowZoom.set(WindowZoom.value.value);
-      },
-      onReset: () => WindowZoom.set(WindowZoom.usual),
-      paint: (_, shown, _) => Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: Shape.s(4),
-          vertical: Shape.s(4),
+    builder: (context, z, _) => Tip(
+      'UI Zoom (drag to adjust, double-click to reset)',
+      child: NumberField(
+        key: const ValueKey('ws-zoom'),
+        value: () => WindowZoom.value.value * 100,
+        text: (v, _) => '${v.round()}%',
+        style: TextStyles.micro(z == WindowZoom.usual ? Grey.g56 : Grey.g91),
+        perPx: 1 / 3,
+        typeOnTap: false,
+        onGrab: () => _held = true,
+        onChange: (v) => WindowZoom.set(v / 100, keep: !_held),
+        onDrop: () {
+          _held = false;
+          WindowZoom.set(WindowZoom.value.value);
+        },
+        onReset: () => WindowZoom.set(WindowZoom.usual),
+        paint: (_, shown, _) => Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: Shape.s(4),
+            vertical: Shape.s(4),
+          ),
+          child: shown,
         ),
-        child: shown,
       ),
     ),
   );

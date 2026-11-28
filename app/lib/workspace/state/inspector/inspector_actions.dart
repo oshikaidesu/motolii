@@ -170,28 +170,35 @@ void applyKeyframeMark(
   KeyframeState mark,
 ) {
   final m = ws.inside!, t = id ?? 0;
-  final at = ws.frame / WorkspaceController.fps, has = m.values(t).toSet();
-  // Only values the layer has are keyed. A flat layer has no scale_z, and asking for a key on it was refused,
+  if (ws.playing) ws.playing = false;
+  final at = ws.frame / WorkspaceController.fps;
+  final targets = ws.many.contains(t) ? ws.many.toList() : [t];
+  // Only values each layer has are keyed. A flat layer has no scale_z, and asking for a key on it was refused,
   // which rolled back the whole undo step including the number just released.
-  // With Animate on, that lost the first scale of a flat layer.
-  // The calls form one undo step and do not wait for the result.
   m.later('together', number: 1);
-  for (final n in [
-    for (final MapEntry(:key, :value) in keyableValuesOf(ws, t).entries)
-      if (key == prop || propOf(key) == prop) value,
-  ].where(has.contains)) {
-    m.later(
-      switch (mark) {
-        KeyframeState.at => 'key_here',
-        KeyframeState.anim => 'unkey',
-        KeyframeState.off => 'stay',
-      },
-      layer: t,
-      name: n,
-      number: at,
-    );
+  for (final target in targets) {
+    final has = m.values(target).toSet();
+    for (final n in [
+      for (final MapEntry(:key, :value) in keyableValuesOf(ws, target).entries)
+        if (key == prop || propOf(key) == prop) value,
+    ].where(has.contains)) {
+      m.later(
+        switch (mark) {
+          KeyframeState.at => 'key_here',
+          KeyframeState.anim => 'unkey',
+          KeyframeState.off => 'stay',
+        },
+        layer: target,
+        name: n,
+        number: at,
+      );
+    }
   }
-  ws.after(m.later('together'));
+  ws.after(m.later('together'), (done, why) {
+    if (!done && why.isNotEmpty) {
+      ws.notice = 'Not taken: ${why.split(':').first}';
+    }
+  });
 }
 
 /// Dynamically lists every modulator script in `shelves/behaviours/` and user `behaviours/`.

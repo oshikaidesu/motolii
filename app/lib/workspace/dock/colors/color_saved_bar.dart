@@ -206,12 +206,25 @@ class PaletteDetails extends StatelessWidget {
         action: 'Remove',
         done: !p.saved,
         doneLabel: 'Starter',
-        onAction: () => c.set(() {
-          // Removes the user's palette from the shelf and updates its saved file.
-          colors.saved.palettes.remove(p);
-          colors.paletteShown.value = colors.palettePressed = null;
-          colors.saved.keep();
-        }),
+        onAction: () {
+          final list = colors.saved.palettes;
+          final at = list.indexOf(p);
+          if (at < 0) return;
+          c.set(() {
+            // Removes the user's palette from the shelf and updates its saved file.
+            list.removeAt(at);
+            colors.paletteShown.value = colors.palettePressed = null;
+            colors.saved.keep();
+          });
+          c.ws.notice = 'Removed palette "${p.name}" · Undo';
+          c.ws.noticeGo = () {
+            c.set(() {
+              list.insert(at.clamp(0, list.length), p);
+              colors.saved.keep();
+            });
+            c.ws.notice = 'Restored palette "${p.name}"';
+          };
+        },
       );
     },
   );

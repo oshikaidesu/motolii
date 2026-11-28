@@ -202,30 +202,43 @@ class _HomeWindowState extends State<HomeWindow> {
     final hero =
         shown.where((d) => d.path == sel).firstOrNull ?? shown.firstOrNull;
 
+    void tapProject(HomeProject d) {
+      final k = clickKeys();
+      if (!k.add && !k.span) {
+        if (_picked.isNotEmpty) {
+          setState(() {
+            _picked.clear();
+            _lead = d.path;
+          });
+        } else {
+          _lead = d.path;
+        }
+        _choose(d.path);
+        return;
+      }
+      final r = pickOnClick(
+        now: _picked,
+        lead: _lead,
+        id: d.path,
+        order: [for (final e in shown) e.path],
+        add: k.add,
+        span: k.span,
+      );
+      setState(() {
+        _picked
+          ..clear()
+          ..addAll(r.picked);
+        _lead = r.lead;
+      });
+    }
+
     Widget card(HomeProject d, int i) => HomeCard(
       d,
       index: i,
       open: d.path == widget.open,
       picked: _picked.contains(d.path),
       selected: d.path == hero?.path,
-      onTap: () {
-        final k = clickKeys();
-        if (_picked.isEmpty && !k.add && !k.span) return _choose(d.path);
-        final r = pickOnClick(
-          now: _picked,
-          lead: _lead,
-          id: d.path,
-          order: [for (final e in shown) e.path],
-          add: k.add || !k.span,
-          span: k.span,
-        );
-        setState(() {
-          _picked
-            ..clear()
-            ..addAll(r.picked);
-          _lead = r.lead;
-        });
-      },
+      onTap: () => tapProject(d),
       onOpen: () => widget.onOpen(d.path),
       onSelect: () => setState(() => _picked.add(d.path)),
       onExport: () => widget.onExport([d.path]),
@@ -419,7 +432,7 @@ class _HomeWindowState extends State<HomeWindow> {
                                               bottom: Shape.s(4),
                                             ),
                                             child: Pressable(
-                                              onTap: () => _choose(d.path),
+                                              onTap: () => tapProject(d),
                                               builder: (_, hot) => Container(
                                                 padding: EdgeInsets.symmetric(
                                                   horizontal: Shape.s(8),

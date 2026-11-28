@@ -1,5 +1,7 @@
 // The effects shelf's place list: All, Recent, Favorites, In This Video, user decks and packs.
 // When narrow, folds to one row; tap to expand.
+import 'dart:async' show Timer;
+
 import 'package:motolii/workspace/dock/effects/effect_places_menus.dart';
 import 'package:flutter/widgets.dart';
 
@@ -78,9 +80,11 @@ class EffectPlacesState extends State<EffectPlaces> {
   List<String>? _saving;
   // What is typed in the field right now, so the hint can show while it is empty.
   final _typed = ValueNotifier<String>('');
+  Timer? _hoverOpen;
 
   @override
   void dispose() {
+    _hoverOpen?.cancel();
     _typed.dispose();
     super.dispose();
   }
@@ -436,14 +440,27 @@ class EffectPlacesState extends State<EffectPlaces> {
               )
             : widget.narrow && !c.mem.fxListOpen
             ? DragTarget<VoidCallback>(
-                // Dragging over it opens the list so the tile can drop on a deck.
-                onWillAcceptWithDetails: (_) {
-                  c.set(() => c.mem.fxListOpen = true);
+                // Hovering a dragged tile for 400ms opens the list so passing over it to the Stage does not jump layout.
+                onWillAcceptWithDetails: (o) {
+                  if (widget.carried[o.data] != null) {
+                    _hoverOpen ??= Timer(const Duration(milliseconds: 400), () {
+                      _hoverOpen = null;
+                      if (mounted) c.set(() => c.mem.fxListOpen = true);
+                    });
+                  }
                   return false;
+                },
+                onLeave: (_) {
+                  _hoverOpen?.cancel();
+                  _hoverOpen = null;
                 },
                 builder: (context, _, _) => _foldedPlace(
                   c.mem.fxPlace,
-                  onTap: () => c.set(() => c.mem.fxListOpen = true),
+                  onTap: () {
+                    _hoverOpen?.cancel();
+                    _hoverOpen = null;
+                    c.set(() => c.mem.fxListOpen = true);
+                  },
                   menu: deck != null
                       ? (at) => _open(at, menus.deck(deck))
                       : c.mem.fxPlace == '★'
