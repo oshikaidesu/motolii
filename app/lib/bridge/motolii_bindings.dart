@@ -1145,6 +1145,42 @@ class MotoliiBindings {
         int Function(ffi.Pointer<Motolii>, ffi.Pointer<ffi.Int>, int)
       >();
 
+  int motolii_hits_at(
+    ffi.Pointer<Motolii> m,
+    double x,
+    double y,
+    double slop,
+    ffi.Pointer<ffi.Int> out,
+    int room,
+  ) {
+    return _motolii_hits_at(m, x, y, slop, out, room);
+  }
+
+  late final _motolii_hits_atPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<Motolii>,
+            ffi.Double,
+            ffi.Double,
+            ffi.Double,
+            ffi.Pointer<ffi.Int>,
+            ffi.Int,
+          )
+        >
+      >('motolii_hits_at');
+  late final _motolii_hits_at = _motolii_hits_atPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<Motolii>,
+          double,
+          double,
+          double,
+          ffi.Pointer<ffi.Int>,
+          int,
+        )
+      >();
+
   int motolii_likeness(
     ffi.Pointer<pkg_ffi.Utf8> model,
     ffi.Pointer<ffi.UnsignedChar> rgba,

@@ -303,34 +303,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
           broke_one(m, why);
         }
       }
-      if (m->window.pickResult) {
-        const uint64_t seq =
-            m->window.pickResult->seq.load(std::memory_order_acquire);
-        if (seq != m->window.pickSeenSeq) {
-          m->window.pickSeenSeq = seq;
-          const uint32_t eid =
-              m->window.pickResult->entity.load(std::memory_order_relaxed);
-          const int hx =
-              m->window.pickResult->hitX.load(std::memory_order_relaxed);
-          const int hy =
-              m->window.pickResult->hitY.load(std::memory_order_relaxed);
-          int hit = 0;
-          {
-            std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
-            hit = doc_layer_at_entity(*m->d, *m->s, utils::Entity::import(eid));
-          }
-          if (!m->window.hasPickHit || hit != m->window.pickHit ||
-              hx != m->window.pickHitX || hy != m->window.pickHitY) {
-            m->window.hasPickHit = true;
-            m->window.pickHit = hit;
-            m->window.pickHitX = hx;
-            m->window.pickHitY = hy;
-            std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
-            snapshot_time(m);
-            snapshot_notify(m);
-          }
-        }
-      }
       if (m->live && beat != m->display.drew_at && !m->playback.playing &&
           !m->render_thread.changed && beat != m->display.still_at)
         m->display.still_at = beat, ++m->timing.beats_still;
@@ -453,50 +425,12 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       // During playback, use a cached frame if one exists.
       if (!m->playback.playing || m->d->working_camera.asked ||
           m->window.second || m->s->transparentStage ||
-          m->window.pickRequested ||
           !stage_cache_show(m->playback.cache, *m->s, m->live, m->playback.now,
                             RATE)) {
         if (m->playback.cache.dirty_scene) {
           std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
           time_is(*m->s, m->playback.now);
           m->playback.cache.dirty_scene = false;
-        }
-        if (m->window.pickRequested) {
-          m->window.pickRequested = false;
-          // In editor desk mode (desk && !s.over), s.view renders directly into
-          // the desk buffer at (s.desk.x, s.desk.y) scaled by s.desk.scale.
-          const bool inDesk =
-              m->live && m->live->desk && m->s->desk.w > 0 && !m->s->over;
-          const auto vp = m->s->view->getViewport();
-          const double vw = inDesk ? (double)m->s->desk.w : (double)vp.width;
-          const double vh = inDesk ? (double)m->s->desk.h : (double)vp.height;
-          if (vw > 0.0 && vh > 0.0 && m->s->w > 0 && m->s->h > 0) {
-            const double fx =
-                inDesk ? m->window.pickX * m->s->desk.scale + m->s->desk.x
-                       : m->window.pickX * vw / m->s->w;
-            const double fyTop =
-                inDesk ? m->window.pickY * m->s->desk.scale + m->s->desk.y
-                       : m->window.pickY * vh / m->s->h;
-            // Filament View::pick() expects bottom-left origin on every backend.
-            const double fy = vh - fyTop;
-            const uint32_t px = (uint32_t)std::clamp(
-                std::lround(fx), 0L, (long)vw - 1);
-            const uint32_t py = (uint32_t)std::clamp(
-                std::lround(fy), 0L, (long)vh - 1);
-            const int compX = (int)std::lround(m->window.pickX);
-            const int compY = (int)std::lround(m->window.pickY);
-            auto slot = m->window.pickResult;
-            m->s->view->pick(
-                px, py,
-                [slot = std::move(slot), compX, compY](
-                    filament::View::PickingQueryResult const& res) {
-                  slot->entity.store(res.renderable.getId(),
-                                     std::memory_order_relaxed);
-                  slot->hitX.store(compX, std::memory_order_relaxed);
-                  slot->hitY.store(compY, std::memory_order_relaxed);
-                  slot->seq.fetch_add(1, std::memory_order_release);
-                });
-          }
         }
         live_camera(m);
       }

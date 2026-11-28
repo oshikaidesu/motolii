@@ -287,6 +287,11 @@ int motolii_drag_start(Motolii* m, int layer);
 int motolii_drag_update(Motolii* m, const char* by, double a, double b);
 /* Returns how many points of the image make one unit of the preview, at z 0. */
 double motolii_point(Motolii* m);
+/* Camera-projected exact hit test at composition coordinates (x, y) in pixels
+   with edge tolerance `slop`. Writes up to `room` hit layer ids front-to-back
+   into `out`, returning the count (or -1 if the engine lock is busy). */
+int motolii_hits_at(Motolii* m, double x, double y, double slop, int* out,
+                    int room);
 /* Returns how the app reads a property: "times from", where the shown value is
    the stored value times `times`, plus `from`. */
 const char* motolii_reading(Motolii* m, int layer, const char* name);

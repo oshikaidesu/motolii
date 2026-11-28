@@ -123,6 +123,15 @@ int motolii_layers(Motolii* m, int* layers, int room) {
     return (int)all.size();
   });
 }
+// Synchronous camera-projected exact hit test; non-blocking (16 ms cap).
+int motolii_hits_at(Motolii* m, double x, double y, double slop, int* out,
+                    int room) {
+  if (!m || !m->d || !m->s || !out || room <= 0) return -1;
+  std::unique_lock<std::recursive_timed_mutex> holding(
+      m->d->lock, std::chrono::milliseconds(16));
+  if (!holding.owns_lock()) return -1;
+  return doc_hits_at(*m->d, x, y, m->playback.now, slop, out, room);
+}
 // String valid until the same thread calls again.
 const char* motolii_word(Motolii* m, int layer, const char* name) {
   return by_look(m, [=] {

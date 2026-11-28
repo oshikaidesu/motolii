@@ -75,6 +75,11 @@ int doc_shows(Doc& d, int layer, const char* name, double at, double* is);
 // Resolves a Filament renderable entity (from View::pick) back to its document
 // layer id, or 0 when the entity does not belong to a document layer.
 int doc_layer_at_entity(const Doc& d, const Stage& s, utils::Entity entity);
+// Camera-projected exact hit test at composition coordinates (x, y) in pixels
+// with edge tolerance `slop`. Writes up to `room` hit layer ids front-to-back
+// into `out`, returning the count.
+int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
+                int room);
 
 }  // namespace motolii
 

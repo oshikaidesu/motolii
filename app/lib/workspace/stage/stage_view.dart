@@ -131,7 +131,6 @@ class _StageViewState extends State<StageView>
   Duration _lastTick = Duration.zero;
   int? _hover;
   Offset? _hoverLocal;
-  Offset? _lastPickSent;
   StageViewport?
   _shown; // The view as last laid out, so handle positions match the screen.
 
@@ -445,26 +444,15 @@ class _StageViewState extends State<StageView>
     final d = v.toComposition(local),
         slop = (5.0 / v.scale).clamp(0.0, 24.0),
         ws = WorkspaceScope.read(context);
-    List<int> raw;
-    // Trust Filament GPU View::pick() only when its measured composition coordinate matches the pointer.
-    final gpuAt = stageConnected(ws) ? stagePickHitAt(ws) : null;
-    if (gpuAt != null && (d - gpuAt).distance <= 12.0) {
-      final gpuHit = stagePickHit(ws);
-      if (gpuHit == 0) {
-        // Filament GPU View::pick() reported empty vacuum; never fall back to AABB.
-        raw = const [];
-      } else if (!widget.scene.isLocked(gpuHit)) {
-        raw = [
-          gpuHit,
-          for (final id in ArtGeometry.hits(widget.scene, d))
-            if (id != gpuHit) id,
-        ];
-      } else {
-        raw = ArtGeometry.hits(widget.scene, d, slop: slop);
-      }
-    } else {
-      raw = ArtGeometry.hits(widget.scene, d, slop: slop);
-    }
+    final engineHits = stageConnected(ws)
+        ? stageHitsAt(ws, d.dx, d.dy, slop: slop)
+        : null;
+    final raw = engineHits != null
+        ? [
+            for (final id in engineHits)
+              if (!widget.scene.isLocked(id)) id,
+          ]
+        : ArtGeometry.hits(widget.scene, d, slop: slop);
     if (!widget.tool.group || !stageConnected(ws)) return raw;
     final out = <int>[];
     for (final id in raw) {
@@ -668,9 +656,9 @@ class _StageViewState extends State<StageView>
               dpr: MediaQuery.devicePixelRatioOf(context),
               textured: widget.texture != null,
             );
-            final liveHover = _hoverLocal != null
+            final liveHover = !quiet && _hoverLocal != null
                 ? _hitLocal(v, _hoverLocal!)
-                : _hover;
+                : (quiet ? null : _hover);
             _hover = liveHover;
             desk.pick(
               quiet ||
@@ -763,16 +751,8 @@ class _StageViewState extends State<StageView>
                         ? SystemMouseCursors.grab
                         : stageCursor,
                     onHover: (e) {
-                      final compPos = v.toComposition(e.localPosition);
-                      widget.cursor.value = compPos;
-                      final ws = WorkspaceScope.read(context);
-                      if (stageConnected(ws) &&
-                          (_lastPickSent == null ||
-                              (compPos - _lastPickSent!).distance >= 1.5)) {
-                        _lastPickSent = compPos;
-                        stagePickAt(ws, compPos.dx, compPos.dy);
-                      }
-                      final h = _hitLocal(v, e.localPosition);
+                      widget.cursor.value = v.toComposition(e.localPosition);
+                      final h = quiet ? null : _hitLocal(v, e.localPosition);
                       final penLive =
                           widget.tool.make == 'pen' && _draw.penLast != null;
                       final prevCursor =
@@ -795,9 +775,6 @@ class _StageViewState extends State<StageView>
                     },
                     onExit: (_) {
                       widget.cursor.value = null;
-                      _lastPickSent = null;
-                      final ws = WorkspaceScope.read(context);
-                      if (stageConnected(ws)) stageClearPickAt(ws);
                       if (_hover != null || _hoverLocal != null) {
                         setState(() {
                           _hover = null;

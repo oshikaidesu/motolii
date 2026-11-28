@@ -58,18 +58,14 @@ List<(String, double)> stageGuides(WorkspaceController ws) =>
 List<double>? stageBounds(WorkspaceController ws, int layer) =>
     ws.inside?.bounds(layer);
 
-/// Layer id hit by Filament GPU View::pick() at the last hovered point, or 0.
-int stagePickHit(WorkspaceController ws) => ws.inside?.pickHit ?? 0;
-
-/// Composition point measured by the last Filament GPU View::pick() result, or null.
-Offset? stagePickHitAt(WorkspaceController ws) => ws.inside?.pickHitAt;
-
-/// Requests a Filament GPU View::pick() at composition coordinates ([x], [y]).
-void stagePickAt(WorkspaceController ws, double x, double y) =>
-    ws.inside?.pickAt(x, y);
-
-/// Clears the active Filament GPU pick target.
-void stageClearPickAt(WorkspaceController ws) => ws.inside?.clearPickAt();
+/// Synchronous camera-projected exact hit test at composition coordinates ([x], [y]).
+/// Returns layers front-to-back (empty on vacuum), or null when disconnected/busy.
+List<int>? stageHitsAt(
+  WorkspaceController ws,
+  double x,
+  double y, {
+  double slop = 0,
+}) => ws.inside?.hitsAt(x, y, slop: slop);
 
 /// Path points on canvas, without handles.
 List<Offset> stagePathPoints(WorkspaceController ws, int layer) =>

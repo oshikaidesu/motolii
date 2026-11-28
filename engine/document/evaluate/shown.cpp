@@ -321,6 +321,231 @@ int doc_layer_at_entity(const Doc& d, const Stage& s, utils::Entity entity) {
   return 0;
 }
 
+namespace {
+
+struct ProjPt {
+  double x = 0.0, y = 0.0, vz = -1e30;
+  bool ok = false;
+};
+
+double point_seg_dist2(double px, double py, double ax, double ay, double bx,
+                       double by) {
+  const double vx = bx - ax, vy = by - ay;
+  const double len2 = vx * vx + vy * vy;
+  if (len2 <= 1e-12) return (px - ax) * (px - ax) + (py - ay) * (py - ay);
+  const double t =
+      std::clamp(((px - ax) * vx + (py - ay) * vy) / len2, 0.0, 1.0);
+  const double dx = px - (ax + t * vx), dy = py - (ay + t * vy);
+  return dx * dx + dy * dy;
+}
+
+struct HitProbe {
+  bool exact = false;
+  bool slopHit = false;
+  double vz = -1e30;
+  double dist2 = 1e30;
+};
+
+void probe_triangles(const std::vector<ProjPt>& pts, const uint32_t* idx,
+                     size_t idxCount, double x, double y, double slop,
+                     HitProbe& res) {
+  const double slop2 = slop * slop;
+  for (size_t i = 0; i + 2 < idxCount; i += 3) {
+    const uint32_t i0 = idx[i], i1 = idx[i + 1], i2 = idx[i + 2];
+    if (i0 >= pts.size() || i1 >= pts.size() || i2 >= pts.size()) continue;
+    const ProjPt& a = pts[i0];
+    const ProjPt& b = pts[i1];
+    const ProjPt& c = pts[i2];
+    if (!a.ok || !b.ok || !c.ok) continue;
+    const double loX = std::min({a.x, b.x, c.x}) - slop;
+    const double hiX = std::max({a.x, b.x, c.x}) + slop;
+    const double loY = std::min({a.y, b.y, c.y}) - slop;
+    const double hiY = std::max({a.y, b.y, c.y}) + slop;
+    if (x < loX || x > hiX || y < loY || y > hiY) continue;
+    const double denom =
+        (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
+    if (std::fabs(denom) > 1e-9) {
+      const double u =
+          ((b.y - c.y) * (x - c.x) + (c.x - b.x) * (y - c.y)) / denom;
+      const double v =
+          ((c.y - a.y) * (x - c.x) + (a.x - c.x) * (y - c.y)) / denom;
+      const double w = 1.0 - u - v;
+      if (u >= -1e-6 && v >= -1e-6 && w >= -1e-6) {
+        const double z = u * a.vz + v * b.vz + w * c.vz;
+        if (!res.exact || z > res.vz) {
+          res.exact = true;
+          res.vz = z;
+          res.dist2 = 0.0;
+        }
+        continue;
+      }
+    }
+    if (!res.exact && slop > 0.0) {
+      const double d2 = std::min({point_seg_dist2(x, y, a.x, a.y, b.x, b.y),
+                                  point_seg_dist2(x, y, b.x, b.y, c.x, c.y),
+                                  point_seg_dist2(x, y, c.x, c.y, a.x, a.y)});
+      if (d2 <= slop2 && (!res.slopHit || d2 < res.dist2)) {
+        res.slopHit = true;
+        res.dist2 = d2;
+        res.vz = (a.vz + b.vz + c.vz) / 3.0;
+      }
+    }
+  }
+}
+
+}  // namespace
+
+int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
+                int room) {
+  if (!d.stage || !d.stage->camera || !out || room <= 0) return 0;
+  Stage& s = *d.stage;
+  if (s.w <= 0 || s.h <= 0) return 0;
+  const math::mat4 V = s.camera->getViewMatrix();
+  const math::mat4 P = s.camera->getProjectionMatrix();
+  const double sw = (double)s.w, sh = (double)s.h;
+
+  auto projectVerts = [&](const float3* verts, size_t n, const math::mat4& MV,
+                          std::vector<ProjPt>& pts, double& minX, double& maxX,
+                          double& minY, double& maxY) {
+    pts.resize(n);
+    minX = 1e30, minY = 1e30, maxX = -1e30, maxY = -1e30;
+    for (size_t i = 0; i < n; ++i) {
+      const math::double4 vp =
+          MV * math::double4{verts[i].x, verts[i].y, verts[i].z, 1.0};
+      const math::double4 c = P * vp;
+      if (c.w <= 1e-6) {
+        pts[i].ok = false;
+        continue;
+      }
+      const double sx = (0.5 + 0.5 * c.x / c.w) * sw;
+      const double sy = (0.5 - 0.5 * c.y / c.w) * sh;
+      pts[i] = {sx, sy, vp.z, true};
+      if (sx < minX) minX = sx;
+      if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
+    }
+  };
+
+  struct LayerHit {
+    int id = 0;
+    int order = 0;
+    bool exact = false;
+    double vz = -1e30;
+    double dist2 = 1e30;
+  };
+  std::vector<LayerHit> hits;
+  std::vector<ProjPt> pts;
+  const std::vector<int> layers = doc_layers(d);
+  static const uint32_t kQuadIdx[6] = {0, 1, 2, 0, 2, 3};
+  static const uint32_t kBoxIdx[36] = {
+      0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1,
+      2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3};
+
+  for (int idx = 0; idx < (int)layers.size(); ++idx) {
+    const int layer = layers[(size_t)idx];
+    const auto it = d.on_stage.shown.find(layer);
+    if (it == d.on_stage.shown.end() || !it->second.in) continue;
+    const DocShownLayer& t = it->second;
+    if (t.behaviour || t.environment || t.grains) continue;
+    const std::string kind = doc_literal_word(d, layer, "kind");
+    if (kind == "audio" || kind == "group" || kind == "camera" ||
+        kind == "light" || kind == "environment" || kind == "behaviour")
+      continue;
+
+    const math::mat4 place = doc_shown_at(d, layer, now);
+    const math::mat4 MV = V * place;
+    HitProbe res;
+    double minX = 1e30, maxX = -1e30, minY = 1e30, maxY = -1e30;
+
+    // Prefer exact triangulated meshes (cut/extruded shapes, stroked paths, flat shapes).
+    const Mesh* exactMesh =
+        (t.drawn && t.drawn->cut && t.drawn->sheet &&
+         !t.drawn->sheet->pos.empty() && !t.drawn->sheet->idx.empty())
+            ? t.drawn->sheet
+        : (t.shape && !t.shape->pos.empty() && !t.shape->idx.empty())
+            ? t.shape
+            : nullptr;
+    if (exactMesh && exactMesh->pos.size() <= 65536) {
+      projectVerts(exactMesh->pos.data(), exactMesh->pos.size(), MV, pts, minX,
+                   maxX, minY, maxY);
+      if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
+          y <= maxY + slop) {
+        probe_triangles(pts, exactMesh->idx.data(), exactMesh->idx.size(), x, y,
+                        slop, res);
+      }
+    } else if (t.drawn && t.drawn->bentSeen && t.drawn->sheet &&
+               !t.drawn->sheet->pos.empty()) {
+      float3 quad{0.f};
+      for (const float3& v : t.drawn->sheet->pos) quad = max(quad, abs(v));
+      const auto b = t.drawn->bentBox;
+      const float x0 = quad.x * (2.f * b.x - 1.f),
+                  x1 = quad.x * (2.f * b.z - 1.f),
+                  y0 = quad.y * (1.f - 2.f * b.w),
+                  y1 = quad.y * (1.f - 2.f * b.y);
+      const float3 qv[4] = {{x0, y0, 0.f}, {x1, y0, 0.f}, {x1, y1, 0.f},
+                            {x0, y1, 0.f}};
+      projectVerts(qv, 4, MV, pts, minX, maxX, minY, maxY);
+      if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
+          y <= maxY + slop) {
+        probe_triangles(pts, kQuadIdx, 6, x, y, slop, res);
+      }
+    } else if (const Mesh* sheet =
+                   t.video ? t.video->sheet : (t.drawn ? t.drawn->sheet : nullptr);
+               sheet && !sheet->pos.empty() && !sheet->idx.empty() &&
+               sheet->pos.size() <= 65536) {
+      projectVerts(sheet->pos.data(), sheet->pos.size(), MV, pts, minX, maxX,
+                   minY, maxY);
+      if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
+          y <= maxY + slop) {
+        probe_triangles(pts, sheet->idx.data(), sheet->idx.size(), x, y, slop,
+                        res);
+      }
+    } else {
+      float2 half{0.f};
+      float deep = 0.f;
+      if (doc_half(d, layer, &half, &deep)) {
+        if (deep > 1e-6f) {
+          float3 bv[8];
+          for (int c = 0; c < 8; ++c)
+            bv[c] = {c & 1 ? half.x : -half.x, c & 2 ? half.y : -half.y,
+                     c & 4 ? deep : -deep};
+          projectVerts(bv, 8, MV, pts, minX, maxX, minY, maxY);
+          if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
+              y <= maxY + slop) {
+            probe_triangles(pts, kBoxIdx, 36, x, y, slop, res);
+          }
+        } else {
+          const float3 qv[4] = {{-half.x, -half.y, 0.f},
+                                {half.x, -half.y, 0.f},
+                                {half.x, half.y, 0.f},
+                                {-half.x, half.y, 0.f}};
+          projectVerts(qv, 4, MV, pts, minX, maxX, minY, maxY);
+          if (x >= minX - slop && x <= maxX + slop && y >= minY - slop &&
+              y <= maxY + slop) {
+            probe_triangles(pts, kQuadIdx, 6, x, y, slop, res);
+          }
+        }
+      }
+    }
+    if (res.exact || res.slopHit) {
+      hits.push_back({layer, idx, res.exact, res.vz, res.dist2});
+    }
+  }
+
+  std::sort(hits.begin(), hits.end(), [](const LayerHit& a, const LayerHit& b) {
+    if (a.exact != b.exact) return a.exact;
+    if (!a.exact && std::fabs(a.dist2 - b.dist2) > 1e-6)
+      return a.dist2 < b.dist2;
+    if (std::fabs(a.vz - b.vz) > 1e-3) return a.vz > b.vz;
+    return a.order > b.order;
+  });
+
+  const int n = std::min((int)hits.size(), room);
+  for (int i = 0; i < n; ++i) out[i] = hits[(size_t)i].id;
+  return n;
+}
+
 int doc_shows(Doc& d, int layer, const char* name, double at, double* is) {
   if (!doc_value(d, layer, name, at, is)) return 0;
   if (!doc_driven_by(d, layer, name)) return 1;

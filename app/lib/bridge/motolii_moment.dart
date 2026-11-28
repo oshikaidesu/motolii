@@ -1,9 +1,11 @@
 // The time snapshot reader (docs/app/BRIDGE.md M): where layers are and what they show at the snapshot's time.
 // Hot-path data (bounds, seen, shows) comes from the binary time layout; detail
 // data (gizmo, value, points, handles) from the JSON detail snapshot.
+import 'dart:ffi';
 import 'dart:typed_data' show Float64List;
 import 'dart:ui' show Offset, Rect;
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'package:motolii/bridge/motolii.dart';
@@ -140,14 +142,21 @@ extension MotoliiMoment on Motolii {
     return v == null ? null : ((v[0] as num).toDouble(), v[1] as bool);
   }
 
-  /// Layer id under the last Filament View::pick() query, or 0 if vacuum.
-  int get pickHit => (momentSnapshot['pickHit'] as num?)?.toInt() ?? 0;
-
-  /// Composition point measured by the last Filament View::pick() result, or null.
-  Offset? get pickHitAt {
-    final x = momentSnapshot['pickX'] as num?;
-    final y = momentSnapshot['pickY'] as num?;
-    return x != null && y != null ? Offset(x.toDouble(), y.toDouble()) : null;
+  /// Synchronous camera-projected exact hit test at composition coordinates ([x], [y]).
+  /// Returns layers front-to-back (empty on vacuum), or null if closed or engine lock is busy.
+  List<int>? hitsAt(double x, double y, {double slop = 0}) {
+    if (isClosed) return null;
+    const room = 64;
+    final out = malloc<Int>(room);
+    try {
+      final n = bindings.motolii_hits_at(handle, x, y, slop, out, room);
+      if (n < 0) return null;
+      return [for (var i = 0; i < n && i < room; i++) out[i]];
+    } catch (_) {
+      return null;
+    } finally {
+      malloc.free(out);
+    }
   }
 
   /// How the working camera sees a camera layer, as the engine describes it (doc_gizmo). Empty means through its own view.

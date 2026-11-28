@@ -16,12 +16,6 @@ extension MotoliiWrites on Motolii {
   void pick(int layer, int hover) =>
       later('pick', layer: layer, number: hover.toDouble());
 
-  /// Requests a Filament GPU View::pick() at composition coordinates ([x], [y]).
-  void pickAt(double x, double y) => later('pick_at', word: '$x $y');
-
-  /// Clears the active GPU pick target (pointer left the stage).
-  void clearPickAt() => later('pick_at');
-
   /// Subscribes to the animated values of [layers]. Only re-sent when the set changes.
   void subscribe(Set<int> layers) {
     if (setEquals(layers, watched)) return;
