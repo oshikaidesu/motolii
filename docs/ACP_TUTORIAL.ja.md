@@ -95,3 +95,32 @@ scene.json と stage.png を見て、chara グループのパーツを Live2D �
 - **PSD のレイヤー名は意味が分かる名前にする**：`前髪` / `左目` / `頭` / `体` のように付けておくと、`scene.json` だけでエージェントが部位と親子関係をほぼ正確に推定できます。
 - **細かい部位は Group Focus してから頼む**：`Shift+S` で対象グループへ入っておくと、エージェントに渡る `stage.png` が見やすくなり、`pivot` 座標やズレの確認精度が上がります。
 - **二次揺れ・連動は `layerValue(id, name, t)` を指定する**：Motolii の式は他レイヤーの過去時刻（`t - 0.1` など）を直接読めるため、プロンプトで「`layerValue` で親の過去フレームを参照して遅延揺れを作って」と伝えると素直で軽い式が生成されます。
+
+---
+
+## 7. ネットで見つけた表現の自動取り込み（X / GitHub / Shader URL）
+
+Agent タブへ **X（Twitter）・GitHub / Gist・Shadertoy・CodePen・Pinterest の URL** をペースト（`Cmd+V`）・D&D・本文直貼りするだけで、Motolii が以下を自動実行します（[`app/lib/storage/reference_intake.dart`](../app/lib/storage/reference_intake.dart)）：
+
+1. **投稿・画像・動画サムネの取得**：X 投稿の本文・引用・展開済みリンク・添付画像／動画サムネを取得し、カラーパレットと構図を解析します。
+2. **「Link in the thread」や別名 GitHub の自動発見**：投稿にコード URL が無くても、著者の公開 GitHub リポジトリや本文中のプロジェクト名（例：`holospot`, `VFX-JS`）からリポジトリを特定し、シェーダーファイル（`.tgpu.js` / `.wgsl` / `.glsl` / `.frag` / `.fs`）と `README.md` を回収します。
+3. **変換先の自動特定とライセンス管理**：TypeGPU / WGSL / ISF / Three.js TSL / p5.js / CSS の最適な受け皿を判定して Turn 0 へ渡し、動画書き出し時には使用エフェクトの作者・ライセンス・出典をまとめた **`<動画名>_credits.txt`（ライセンスレシート）** を自動出力します（詳細：[エフェクトのライセンス設計](design/effect_licences.md)）。
+
+---
+
+## 8. 多言語・無料ローカル System 1 ルーティング（Vism ＆ SVG 力技の抑止）
+
+Motolii の武器（20 種類以上の形式＋300 本超の棚＋Vism パック）が増えるほど、エージェントが「何を使うべきか」で迷い、**手癖で大量の静止 SVG を並べる力技**や**既存棚の再発明**に逃げやすくなります。
+
+そこで、API キー不要・完全無料のローカル System 1（入口ルーティング＋棚 Top-K 選抜）を実測比較したところ、**`intfloat/multilingual-e5-small`（MIT・118M・100+ 言語対応）**が最速・最小・最高精度でした：
+
+| 無料ローカル方式 | ライセンス | 日本語 (24 判定) | 英語 (12 判定) | 棚 3 本同時選抜 | 速度（中央値） |
+|---|---|---:|---:|---|---:|
+| **`multilingual-e5-small`（埋め込みプロトタイプ）** | **MIT** | **91.7%**（視覚軸 **100%**） | **100.0%** | **Top-3 全的中** | **8〜9 ms** |
+| `laya-multilingual`（322M System 1） | Apache 2.0 | 75.0% | — | 先頭候補に偏り | 62 ms |
+| `Qwen3-0.6B`（AnyJev 1-token ロジット） | Apache 2.0 | 62.5% | 58.3% | 同一候補に偏り | 383〜410 ms |
+
+- 英語プロトタイプ記述だけでも **韓国語・スペイン語・フランス語・ドイツ語・中国語（4/5 的中・7.5 ms）** までそのまま通るため、多言語展開でも翻訳ルールを二重管理せずに済みます。
+- すでに内蔵している `onnxruntime`（`~/Library/Caches/Motolii/models`）と `clip_b32.onnx`・WebGPU 実機描画と組み合わせることで、**Vism 横断パックの構成決定から実機採点までローカル完全無料で完結**する設計方針です。
+
+> 詳しい実測ログ・6 軸スキーマ・Vism 横断探索の設計は [`docs/design/acp_system1_routing.md`](design/acp_system1_routing.md) にまとめています。
