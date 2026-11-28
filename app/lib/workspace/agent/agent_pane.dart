@@ -22,21 +22,21 @@ import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/agent_files.dart'
+import 'package:motolii/storage/agent/agent_files.dart'
     show fileImageProvider, imageMimeForPath, pruneBundledAgentSkills;
 import 'package:motolii/storage/disk.dart' show modifiedOf;
 import 'package:motolii/storage/folder_files.dart';
 import 'package:motolii/storage/open_in_host.dart' show pickFile;
 import 'package:motolii/storage/pasteboard_files.dart'
     show DroppedPayload, clipboardFilePaths, setDropInterceptor;
-import 'package:motolii/storage/reference_intake.dart'
+import 'package:motolii/storage/agent/reference_intake.dart'
     show
         extractReferenceUrls,
         fetchReferenceFromUrl,
         isReferenceImageUrl,
         keepReferenceImageCopy;
 import 'package:motolii/storage/script_files.dart' show textOf;
-import 'package:motolii/storage/shelf_disk.dart' show writeText;
+import 'package:motolii/storage/shelf/shelf_disk.dart' show writeText;
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show parsePanelOpsJson;
@@ -53,13 +53,13 @@ import 'package:motolii/workspace/agent/reference_analysis.dart'
     show analyzeReferenceImage;
 import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
 import 'package:motolii/workspace/shelf/empty_effect.dart' show putEffectFile;
-import 'package:motolii/workspace/state/custom_panel_service.dart'
+import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show
         applyPanelOpsAsync,
         openVismPanelInDock,
         reloadAgentShelves,
         writeAgentSceneSnapshot;
-import 'package:motolii/workspace/state/motolii_mcp_bridge.dart';
+import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart';
 import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/document/expression_engine.dart';
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;

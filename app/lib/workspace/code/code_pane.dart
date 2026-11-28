@@ -21,8 +21,8 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/open_in_host.dart'
     show externalEditorName, openInEditor;
-import 'package:motolii/storage/shelf_disk.dart' show writeText;
-import 'package:motolii/storage/shelf_meta.dart' show shelfMetaOfFile;
+import 'package:motolii/storage/shelf/shelf_disk.dart' show writeText;
+import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
 import 'package:motolii/storage/text_file.dart' show readText;
 import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/controls.dart' show Pressable;
@@ -38,7 +38,7 @@ import 'package:motolii/workspace/shelf/code_field.dart' show CodeField;
 import 'package:motolii/workspace/shelf/effect_code.dart';
 import 'package:motolii/workspace/shelf/empty_effect.dart';
 import 'package:motolii/workspace/shelf/shelf_add.dart' show ShelfNameField;
-import 'package:motolii/workspace/state/custom_panel_service.dart'
+import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show reloadAgentShelves;
 import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'

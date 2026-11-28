@@ -1,5 +1,5 @@
 // AbsentMotion's table of how each of its effects is shown (tools/effect_showcase.json).
-import 'package:motolii/storage/shelf_disk.dart' show readJsonFile;
+import 'package:motolii/storage/shelf/shelf_disk.dart' show readJsonFile;
 
 /// How AbsentMotion shows an effect, from its tools/effect_showcase.json (Apache-2.0).
 /// The effect is looked up by name: the `am_<name>.wgsl` file name, or for an .am file (moved by its own motion.cpp)

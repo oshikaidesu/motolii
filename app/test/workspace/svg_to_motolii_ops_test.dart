@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show parsePanelOpsJson;
-import 'package:motolii/workspace/state/motolii_ops_schema.dart'
+import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
     show validateAndNormalizeOps;
-import 'package:motolii/workspace/state/svg_to_motolii_ops.dart';
+import 'package:motolii/workspace/state/svg_import/svg_to_motolii_ops.dart';
 
 void main() {
   const stageW = 5.716;

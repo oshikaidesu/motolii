@@ -2,8 +2,8 @@
 // The log lists each unique effect once, grouped by licence, so the user can include it with an exported video.
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
-import 'package:motolii/storage/shelf_disk.dart' show keepText;
-import 'package:motolii/storage/shelf_meta.dart' show shelfMetaOfFile;
+import 'package:motolii/storage/shelf/shelf_disk.dart' show keepText;
+import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
 import 'package:motolii/workspace/state/workspace_controller.dart'
     show WorkspaceController;
 

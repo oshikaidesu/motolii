@@ -28,15 +28,15 @@ import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/skin/tokens.dart' show DarkGrey;
-import 'package:motolii/storage/agent_files.dart'
+import 'package:motolii/storage/agent/agent_files.dart'
     show readAgentBytes, readBase64Image, readOptionalTextFile, writeAgentBytes;
-import 'package:motolii/storage/agent_mcp_transport.dart';
-import 'package:motolii/storage/reference_intake.dart'
+import 'package:motolii/storage/agent/agent_mcp_transport.dart';
+import 'package:motolii/storage/agent/reference_intake.dart'
     show ReferenceIntakeResult, fetchReferenceFromUrl;
-import 'package:motolii/storage/shelf_disk.dart'
+import 'package:motolii/storage/shelf/shelf_disk.dart'
     show listFilesIn, makeFolder, readTextIfThere;
-import 'package:motolii/storage/shelf_meta.dart' show clearShelfMetaCache;
-import 'package:motolii/storage/shelf_tags_file.dart'
+import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
+import 'package:motolii/storage/shelf/shelf_tags_file.dart'
     show ownTagsOf, updateOwnTags;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show PanelOp, parsePanelList;
@@ -44,15 +44,15 @@ import 'package:motolii/workspace/agent/reference_analysis.dart'
     show analyzeReferenceImage;
 import 'package:motolii/workspace/inspector_feed/cards.dart' show valueCards;
 import 'package:motolii/workspace/shelf/effect_code.dart' show EffectCode;
-import 'package:motolii/workspace/state/agent_context.dart'
+import 'package:motolii/workspace/state/mcp/agent_context.dart'
     show cardValueLines, sceneSpatialGrid;
-import 'package:motolii/workspace/state/shelf_curation.dart'
+import 'package:motolii/workspace/state/mcp/shelf_curation.dart'
     show
         AgentEffectEntry,
         browseFontsForAgent,
         composeFontSheetPng,
         rankSimilarEffects;
-import 'package:motolii/workspace/state/custom_panel_service.dart'
+import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show
         applyPanelOpsAsync,
         clearCustomCardUiCache,
@@ -65,7 +65,7 @@ import 'package:motolii/workspace/state/document/expression_engine.dart'
     show readCodeFile;
 import 'package:motolii/workspace/state/engine_access.dart'
     show engineFolder, ownFolder, shelvesFolder;
-import 'package:motolii/workspace/state/motolii_ops_schema.dart'
+import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
     show
         motoliiMcpInstructions,
         motoliiOpsReference,

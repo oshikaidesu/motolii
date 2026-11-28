@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:motolii/bridge/engine_paths.dart' show motoliiDir;
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/storage/disk.dart' show existsFile, imageFile;
-import 'package:motolii/storage/shelf_disk.dart';
+import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
 
 /// The cache path of a tile: [kind] and a hash of [key] under the tiles' cache folder.

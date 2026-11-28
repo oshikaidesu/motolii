@@ -8,7 +8,7 @@ import 'package:motolii/workspace/dock/effects/effect_catalog.dart';
 import 'package:motolii/workspace/dock/effects/effect_map_pane.dart';
 import 'package:motolii/workspace/shelf/shelf_looks.dart';
 import 'package:motolii/workspace/shelf/tile_moving.dart';
-import 'package:motolii/workspace/state/custom_panel_service.dart'
+import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show hasCustomCardUi;
 import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:flutter/services.dart';

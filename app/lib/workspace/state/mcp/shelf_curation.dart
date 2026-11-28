@@ -21,8 +21,8 @@ import 'package:flutter/painting.dart'
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/skin/tokens.dart' show DarkGrey;
-import 'package:motolii/storage/agent_files.dart' show writeAgentBytes;
-import 'package:motolii/storage/shelf_tags_file.dart'
+import 'package:motolii/storage/agent/agent_files.dart' show writeAgentBytes;
+import 'package:motolii/storage/shelf/shelf_tags_file.dart'
     show ownTagsOf, readOwnTagsMap;
 import 'package:motolii/workspace/state/media/fonts_service.dart'
     show fontFileTags, readFontFiles;

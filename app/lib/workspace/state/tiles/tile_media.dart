@@ -1,7 +1,7 @@
 // Runs ffmpeg for the effect tiles, and measures how far an effect changed its picture
 // does, so that a tile which shows nothing is told so.
 import 'package:motolii/bridge/engine_paths.dart' show findProgram, motoliiDir;
-import 'package:motolii/storage/shelf_disk.dart';
+import 'package:motolii/storage/shelf/shelf_disk.dart';
 
 /// Whether two pictures (or `_%d` runs of them) look the same: every frame differs by less than 2.0, the threshold
 /// AbsentMotion's effect_thumbs.py uses. False when nothing could be measured because ffmpeg is missing.

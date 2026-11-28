@@ -4,10 +4,10 @@
 import 'package:motolii/storage/motolii_pack.dart';
 import 'package:motolii/storage/open_in_host.dart'
     show openInEditor, pickFile, saveFile;
-import 'package:motolii/storage/shelf_meta.dart' show clearShelfMetaCache;
+import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show panelToneColor, parsePanelList;
-import 'package:motolii/workspace/state/custom_panel_service.dart'
+import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show clearCustomCardUiCache, customPanelListRaw;
 import 'package:motolii/workspace/state/engine_access.dart'
     show ownFolder, shelvesFolder;

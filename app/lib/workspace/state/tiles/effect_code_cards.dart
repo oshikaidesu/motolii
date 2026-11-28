@@ -7,7 +7,7 @@ import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/script_files.dart' show linesOf, textOf;
-import 'package:motolii/storage/shelf_disk.dart'
+import 'package:motolii/storage/shelf/shelf_disk.dart'
     show copyFile, makeFolder, writeText;
 import 'package:motolii/workspace/state/document/expression_engine.dart'
     show supportedIn;

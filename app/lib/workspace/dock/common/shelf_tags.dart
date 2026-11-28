@@ -7,7 +7,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show ChangeNotifier;
-import 'package:motolii/storage/shelf_tags_file.dart'
+import 'package:motolii/storage/shelf/shelf_tags_file.dart'
     show
         addOwnTagsListener,
         canonicalShelfTagId,

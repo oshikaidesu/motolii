@@ -2,18 +2,11 @@
 // box of a selection being dragged and the marker name being edited in place.
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart'
-    show
-        GestureDisposition,
-        OneSequenceGestureRecognizer,
-        PointerDeviceKind,
-        kPrimaryButton,
-        kSecondaryMouseButton;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/context_menu.dart';
-import 'package:motolii/widgets/gestures.dart' show Gestures;
+import 'package:motolii/widgets/single_pointer.dart';
 import 'package:motolii/widgets/text_gestures.dart';
 import 'package:motolii/widgets/two_finger_gestures.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -77,20 +70,18 @@ mixin TimelineTracksView<T extends StatefulWidget>
               children: [
                 ContextMenu(
                   key: rulerMenu,
-                  child: GestureDetector(
+                  child: SinglePointerSurface(
                     key: const ValueKey('ws-tl-ruler'),
-                    behavior: HitTestBehavior.opaque,
-                    supportedDevices: pressingDevices,
-                    onTapUp: (d) => rulerTap(
-                      d.localPosition,
-                    ), // Like Ableton Live's scrub area.
-                    onDoubleTapDown: (d) => rulerDouble(d.localPosition),
-                    onDoubleTap: () {},
-                    onSecondaryTapDown: (d) => rulerRight(d.localPosition),
-                    onPanDown: (d) => ruler.down(d.localPosition),
-                    onPanUpdate: (d) => ruler.move(d.localPosition),
-                    onPanEnd: (_) => ruler.end(),
-                    onPanCancel: ruler.cancel,
+                    onDown: ruler.pointerDown,
+                    onMove: ruler.pointerMove,
+                    onUp: (pointer, p) => ruler.pointerUp(
+                      pointer,
+                      p,
+                      onTap: rulerTap,
+                      onDoubleTap: rulerDouble,
+                    ),
+                    onCancel: ruler.pointerCancel,
+                    onSecondaryDown: rulerRight,
                     child: ClipRect(
                       child: SizedBox(
                         height: TimelineMetrics.ruler,
@@ -128,31 +119,13 @@ mixin TimelineTracksView<T extends StatefulWidget>
                       onPinch: pinch,
                       child: ContextMenu(
                         key: trackMenu,
-                        child: RawGestureDetector(
+                        child: SinglePointerSurface(
                           key: const ValueKey('ws-tl-tracks'),
-                          behavior: HitTestBehavior.opaque,
-                          gestures: {
-                            _TrackPointerRecognizer:
-                                GestureRecognizerFactoryWithHandlers<
-                                  _TrackPointerRecognizer
-                                >(
-                                  () => _TrackPointerRecognizer(
-                                    supportedDevices: pressingDevices,
-                                    onDown: drag.pointerDown,
-                                    onMove: drag.pointerMove,
-                                    onUp: drag.pointerUp,
-                                    onCancel: drag.pointerCancel,
-                                    onSecondaryDown: trackRight,
-                                  ),
-                                  (r) {
-                                    r.onDown = drag.pointerDown;
-                                    r.onMove = drag.pointerMove;
-                                    r.onUp = drag.pointerUp;
-                                    r.onCancel = drag.pointerCancel;
-                                    r.onSecondaryDown = trackRight;
-                                  },
-                                ),
-                          },
+                          onDown: drag.pointerDown,
+                          onMove: drag.pointerMove,
+                          onUp: drag.pointerUp,
+                          onCancel: drag.pointerCancel,
+                          onSecondaryDown: trackRight,
                           child: RepaintBoundary(
                             child: ClipRect(
                               child: CustomPaint(
@@ -378,109 +351,4 @@ class _TimelineVerticalScrollbarState
       },
     );
   }
-}
-
-/// Single arena recognizer for the track canvas: eliminates tap-vs-pan arena races
-/// while still yielding to [PressOutside] when dismissing an open context menu.
-class _TrackPointerRecognizer extends OneSequenceGestureRecognizer {
-  _TrackPointerRecognizer({
-    required this.onDown,
-    required this.onMove,
-    required this.onUp,
-    required this.onCancel,
-    required this.onSecondaryDown,
-    super.supportedDevices,
-  });
-
-  void Function(int pointer, Offset localPosition) onDown;
-  void Function(int pointer, Offset localPosition) onMove;
-  void Function(int pointer, Offset localPosition) onUp;
-  void Function(int pointer) onCancel;
-  void Function(Offset localPosition) onSecondaryDown;
-
-  int? _pointer;
-  Offset? _downPos;
-  Offset? _pendingMovePos;
-  bool _accepted = false;
-
-  bool _isPrimary(PointerDownEvent e) =>
-      (e.buttons & kPrimaryButton) != 0 ||
-      (e.kind == PointerDeviceKind.touch && e.buttons == 0);
-
-  @override
-  String get debugDescription => 'timeline track pointer';
-
-  @override
-  bool isPointerAllowed(PointerDownEvent event) =>
-      super.isPointerAllowed(event) &&
-      (event.buttons == kSecondaryMouseButton || _isPrimary(event));
-
-  @override
-  void addAllowedPointer(PointerDownEvent event) {
-    if (event.buttons == kSecondaryMouseButton) {
-      onSecondaryDown(event.localPosition);
-      return;
-    }
-    if (_pointer != null) return;
-    _pointer = event.pointer;
-    _downPos = event.localPosition;
-    _pendingMovePos = null;
-    _accepted = false;
-    startTrackingPointer(event.pointer, event.transform);
-  }
-
-  @override
-  void acceptGesture(int pointer) {
-    if (pointer != _pointer || _accepted) return;
-    _accepted = true;
-    final downPos = _downPos;
-    if (downPos != null) onDown(pointer, downPos);
-    final pending = _pendingMovePos;
-    _pendingMovePos = null;
-    if (pending != null) onMove(pointer, pending);
-  }
-
-  @override
-  void rejectGesture(int pointer) {
-    if (pointer != _pointer) return;
-    final wasAccepted = _accepted;
-    _reset(pointer);
-    if (wasAccepted) onCancel(pointer);
-  }
-
-  @override
-  void handleEvent(PointerEvent event) {
-    if (event.pointer != _pointer) return;
-    if (event is PointerMoveEvent) {
-      if (_accepted) {
-        onMove(event.pointer, event.localPosition);
-      } else {
-        _pendingMovePos = event.localPosition;
-        if (_downPos != null &&
-            (event.localPosition - _downPos!).distance >= Gestures.dragSlop) {
-          resolve(GestureDisposition.accepted);
-        }
-      }
-    } else if (event is PointerUpEvent) {
-      if (!_accepted) resolve(GestureDisposition.accepted);
-      final accepted = _accepted;
-      _reset(event.pointer);
-      if (accepted) onUp(event.pointer, event.localPosition);
-    } else if (event is PointerCancelEvent) {
-      final accepted = _accepted;
-      _reset(event.pointer);
-      if (accepted) onCancel(event.pointer);
-    }
-  }
-
-  void _reset(int pointer) {
-    stopTrackingPointer(pointer);
-    _pointer = null;
-    _downPos = null;
-    _pendingMovePos = null;
-    _accepted = false;
-  }
-
-  @override
-  void didStopTrackingLastPointer(int pointer) {}
 }

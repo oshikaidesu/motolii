@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:acpd/acpd.dart';
 import 'package:acpd_io/acpd_io.dart' show AcpAgentConfig;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/storage/agent_files.dart' show syncAgentSkills;
+import 'package:motolii/storage/agent/agent_files.dart' show syncAgentSkills;
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
 
 RequestPermissionRequest _permReq(String id, String title) =>

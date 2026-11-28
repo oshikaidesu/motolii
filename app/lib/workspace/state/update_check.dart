@@ -5,9 +5,9 @@ import 'dart:convert';
 import 'package:motolii/storage/host_platform.dart'
     show hostIsMacOS, hostIsWindows;
 import 'package:motolii/storage/open_in_host.dart' show openInHost;
-import 'package:motolii/storage/shelves_sync.dart'
+import 'package:motolii/storage/shelf/shelves_sync.dart'
     show fetchTextUrl, syncShelvesFromUrl, updateFeedBaseUrl;
-import 'package:motolii/storage/shelf_meta.dart' show clearShelfMetaCache;
+import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/workspace/state/engine_access.dart'
     show ownFolder, shelvesFolder;
 import 'package:motolii/workspace/state/workspace_controller.dart';

@@ -6,7 +6,7 @@ import 'dart:typed_data';
 
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
-import 'package:motolii/storage/agent_files.dart'
+import 'package:motolii/storage/agent/agent_files.dart'
     show defaultRouterModelPath, fileExistsOnDisk;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 

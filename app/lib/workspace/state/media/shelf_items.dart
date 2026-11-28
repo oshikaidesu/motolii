@@ -14,7 +14,7 @@ import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/folder_entries.dart' show folderThere;
 import 'package:motolii/storage/folder_files.dart' show filesIn;
 import 'package:motolii/storage/script_files.dart' show linesOf, filesUnder;
-import 'package:motolii/storage/shelf_disk.dart';
+import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/storage/text_file.dart' show readTextNow;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';

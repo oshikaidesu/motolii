@@ -5,7 +5,8 @@
 import 'package:motolii/bridge/engine_paths.dart' show motoliiOwn;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/shelf_disk.dart' show makeFolder, writeText;
+import 'package:motolii/storage/shelf/shelf_disk.dart'
+    show makeFolder, writeText;
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
     show codeTitleOf, showCodeCell;
 import 'package:motolii/workspace/state/effects.dart';

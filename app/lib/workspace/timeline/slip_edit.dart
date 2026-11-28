@@ -20,8 +20,9 @@ class SlipEdit extends ChangeNotifier {
 
   final TimelineMediaCache _media;
 
-  // The whole video's extent when the drag started.
+  // Immutable drag-start snapshot of the video's extent and speed.
   (int, int)? _whole;
+  double _speed = 1.0;
 
   /// The whole source file's frame range cached when the current bar drag began, or null.
   (int, int)? get whole => _whole;
@@ -54,6 +55,7 @@ class SlipEdit extends ChangeNotifier {
   /// Remembers where the whole source of [l] lies as a drag of its bar starts.
   void start(WorkspaceController ws, Layer l) {
     _whole = wholeOf(ws, l);
+    _speed = _whole == null ? 1.0 : _speedOf(ws, l.id);
   }
 
   /// Slips the layer [t] by [by] frames from where the drag started, as far as its source reaches.
@@ -74,7 +76,7 @@ class SlipEdit extends ChangeNotifier {
     timeline_service.dragBarPart(
       ws,
       'begin',
-      (barIn - whole.$1 - to) * _speedOf(ws, t) / WorkspaceController.fps,
+      (barIn - whole.$1 - to) * _speed / WorkspaceController.fps,
     );
     notifyListeners();
   }

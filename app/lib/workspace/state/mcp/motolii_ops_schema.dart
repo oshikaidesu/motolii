@@ -6,7 +6,7 @@ import 'dart:convert' show jsonDecode;
 import 'package:motolii/bridge/motolii.dart' show Motolii;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show PanelKeySpec, PanelOp;
-import 'package:motolii/workspace/state/motolii_ops_schema_data.dart'
+import 'package:motolii/workspace/state/mcp/motolii_ops_schema_data.dart'
     show motoliiEngineSchemaJson;
 
 /// Metadata for one Motolii engine layer/stage property.

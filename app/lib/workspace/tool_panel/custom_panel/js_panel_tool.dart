@@ -11,7 +11,7 @@ import 'package:motolii/storage/open_in_host.dart' show openInEditor;
 import 'package:motolii/storage/panel_presets_file.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/custom_ui/script_watch.dart';
-import 'package:motolii/workspace/state/custom_panel_service.dart';
+import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/pack_service.dart'

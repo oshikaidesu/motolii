@@ -2,13 +2,16 @@
 // The project's markers work locators. A marker can be dragged by its flag and keeps its name;
 // dragging it off the ruler, up or down, deletes it. Each of these is one undo step.
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show kDoubleTapSlop, kDoubleTapTimeout;
 import 'package:flutter/services.dart';
 
 import 'package:motolii/skin/layer_colors.dart';
+import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show selectedMarker;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
+import 'package:motolii/workspace/state/pending_commit.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/frame_snap.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
@@ -43,8 +46,12 @@ class RulerMarks extends ChangeNotifier {
 
   int? _workDrag; // 0 in, 1 out, 2 both, null scrub
   double _workGrab = 0;
-  bool _committingWork = false;
-  int _workCommitToken = 0;
+  final _workCommit = PendingCommit();
+  int? _activePointer;
+  Offset? _downPos;
+  bool _pointerDragging = false;
+  DateTime? _lastTapAt;
+  Offset _lastTapPos = Offset.zero;
 
   (double, String)? _markHeld;
   int _markTo = 0;
@@ -60,7 +67,7 @@ class RulerMarks extends ChangeNotifier {
   /// Takes the project's work area, unless it is being dragged. Called while the timeline is built, so it does not
   /// notify.
   void takeWorkArea() {
-    if (_workDrag == null && !_committingWork) {
+    if (_workDrag == null && !_workCommit.isPending) {
       final (from, to) = workspace!.work;
       _workIn = (from * WorkspaceController.fps).round();
       _workOut = (to * WorkspaceController.fps).round();
@@ -90,14 +97,77 @@ class RulerMarks extends ChangeNotifier {
   int _workStartIn = 0;
   int _workStartOut = 0;
 
+  /// Unified single-pointer down on the ruler.
+  void pointerDown(int pointer, Offset p) {
+    if (_activePointer != null) return;
+    _activePointer = pointer;
+    _downPos = p;
+    _pointerDragging = false;
+    down(p);
+  }
+
+  /// Unified single-pointer move on the ruler.
+  void pointerMove(int pointer, Offset p) {
+    if (pointer != _activePointer) return;
+    if (!_pointerDragging &&
+        _downPos != null &&
+        (p - _downPos!).distance >= Gestures.dragSlop) {
+      _pointerDragging = true;
+    }
+    if (_pointerDragging || (_workDrag == null && _markHeld == null)) {
+      move(p);
+    }
+  }
+
+  /// Unified single-pointer up on the ruler: routes pre-slop release to tap / double-tap.
+  void pointerUp(
+    int pointer,
+    Offset p, {
+    required void Function(Offset p) onTap,
+    required void Function(Offset p) onDoubleTap,
+  }) {
+    if (pointer != _activePointer) return;
+    final wasDragging = _pointerDragging;
+    final downPos = _downPos ?? p;
+    _activePointer = null;
+    _downPos = null;
+    _pointerDragging = false;
+    if (wasDragging) {
+      end();
+      return;
+    }
+    final now = DateTime.now();
+    final isDouble =
+        _lastTapAt != null &&
+        now.difference(_lastTapAt!) < kDoubleTapTimeout &&
+        (downPos - _lastTapPos).distance < kDoubleTapSlop;
+    _lastTapAt = isDouble ? null : now;
+    _lastTapPos = downPos;
+    if (isDouble) {
+      cancel();
+      onDoubleTap(downPos);
+    } else {
+      end();
+      onTap(downPos);
+    }
+  }
+
+  /// Unified single-pointer cancel on the ruler.
+  void pointerCancel(int pointer) {
+    if (pointer != _activePointer) return;
+    _activePointer = null;
+    _downPos = null;
+    _pointerDragging = false;
+    cancel();
+  }
+
   /// A press on the ruler at [p]: picks up the marker, the end of the work area or the work area under it, or else
   /// moves the playhead there.
   void down(Offset p) {
     final v = _viewport.view, f = v.frameAt(p.dx);
     _cancelled = false;
     _workDrag = null;
-    _workCommitToken++;
-    _committingWork = false;
+    _workCommit.reset();
     if (flagAt(p) case final flag?) {
       _markHeld = flag;
       _markTo = (flag.$1 * WorkspaceController.fps).round();
@@ -208,8 +278,7 @@ class RulerMarks extends ChangeNotifier {
     }
     if (_workDrag != null &&
         (_workIn != _workStartIn || _workOut != _workStartOut)) {
-      final token = ++_workCommitToken;
-      _committingWork = true;
+      final token = _workCommit.start();
       _workDrag = null;
       workspace!.after(
         timeline_service.setWorkArea(
@@ -218,8 +287,7 @@ class RulerMarks extends ChangeNotifier {
           _workOut / WorkspaceController.fps,
         ),
         (_, _) {
-          if (token != _workCommitToken) return;
-          _committingWork = false;
+          if (!_workCommit.finish(token)) return;
           takeWorkArea();
           notifyListeners();
         },
@@ -232,10 +300,12 @@ class RulerMarks extends ChangeNotifier {
   /// Escape pressed while dragging: cancel without writing.
   void cancel() {
     _cancelled = true;
+    _activePointer = null;
+    _downPos = null;
+    _pointerDragging = false;
     _markHeld = null;
     _workDrag = null;
-    _workCommitToken++;
-    _committingWork = false;
+    _workCommit.reset();
     takeWorkArea();
     notifyListeners();
   }

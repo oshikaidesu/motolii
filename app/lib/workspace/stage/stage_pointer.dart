@@ -3,6 +3,7 @@
 // update, end and cancel each go to it; StageView only hands the pointer events over.
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/workspace/stage/camera_gestures.dart';
 import 'package:motolii/workspace/stage/draw_tools.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
@@ -38,6 +39,63 @@ class StagePointer {
 
   /// The last position the drag was carried to, for the owners that need where it ended.
   Offset? last;
+
+  // Unified single-pointer sequence state (eliminates Tap-vs-Pan arena races on the stage).
+  int? _activePointer;
+  Offset? _downPos;
+  bool _dragging = false;
+
+  void _clearPointer() {
+    _activePointer = null;
+    _downPos = null;
+    _dragging = false;
+  }
+
+  /// Unified pointer down: latches the press position before slop.
+  void pointerDown(int pointer, Offset local) {
+    if (_activePointer != null) return;
+    _activePointer = pointer;
+    _downPos = local;
+    _dragging = false;
+  }
+
+  /// Unified pointer move: arms a stage drag once past [Gestures.dragSlop] from the latched press position.
+  void pointerMove(int pointer, StageViewport v, Offset local) {
+    if (pointer != _activePointer) return;
+    if (!_dragging) {
+      final origin = _downPos!;
+      if ((local - origin).distance < Gestures.dragSlop) return;
+      _dragging = true;
+      start(v, origin);
+    }
+    update(v, local);
+  }
+
+  /// Unified pointer up: commits drag or runs [onTap] at the latched press position.
+  void pointerUp(
+    int pointer,
+    StageViewport v,
+    Offset local, {
+    required void Function(Offset localPosition) onTap,
+  }) {
+    if (pointer != _activePointer) return;
+    final wasDragging = _dragging;
+    final downPos = _downPos ?? local;
+    _clearPointer();
+    if (wasDragging) {
+      end(v);
+    } else {
+      onTap(downPos);
+    }
+  }
+
+  /// Unified pointer cancel: aborts an active drag cleanly.
+  void pointerCancel(int pointer) {
+    if (pointer != _activePointer) return;
+    final wasDragging = _dragging;
+    _clearPointer();
+    if (wasDragging) cancel();
+  }
 
   /// Decides what a drag starting at [local] grabs, in order: the active tool's action, a handle of the selected layer,
   /// a camera gizmo, a guide, a layer, and otherwise a lasso.
@@ -124,6 +182,7 @@ class StagePointer {
 
   /// Gives the drag up: whatever it changed is discarded.
   void cancel() {
+    _clearPointer();
     if (draw.brush != null) return draw.brushDragCancel();
     if (draw.lasso != null) return draw.lassoDragCancel();
     if (draw.drawFrom != null) return draw.drawDragCancel();

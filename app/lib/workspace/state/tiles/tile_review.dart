@@ -4,7 +4,8 @@ import 'dart:convert';
 
 import 'package:motolii/bridge/engine_paths.dart'
     show motoliiDir, motoliiShelves;
-import 'package:motolii/storage/shelf_disk.dart' show folderAbove, readJsonFile;
+import 'package:motolii/storage/shelf/shelf_disk.dart'
+    show folderAbove, readJsonFile;
 
 abstract final class TileReview {
   /// How much moving each parameter of [file] alone shows its effect, 0 to 10, as an agent that read only the effect's code judged it.

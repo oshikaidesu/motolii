@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/workspace/dock/common/shelf_tags.dart';
 import 'package:motolii/workspace/shelf/effect_decks.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/state/custom_panel_service.dart'
+import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show hasCustomCardUi;
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/engine_access.dart' show ownFolder;

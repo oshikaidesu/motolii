@@ -2,7 +2,7 @@
 // and the app keep their files in. The calls themselves are made in the state services beside this.
 import 'package:motolii/bridge/engine_paths.dart'
     show motoliiDir, motoliiOwn, motoliiShelves;
-import 'package:motolii/storage/shelf_meta.dart' show loadAllShelfMeta;
+import 'package:motolii/storage/shelf/shelf_meta.dart' show loadAllShelfMeta;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// Whether a project is open in the engine.

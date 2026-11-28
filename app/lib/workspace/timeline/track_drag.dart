@@ -14,6 +14,7 @@ import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
     show SlideEntry, commitCachedKeyMoves;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
+import 'package:motolii/workspace/state/pending_commit.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/audio_fade.dart' show readAudioFade;
 import 'package:motolii/workspace/timeline/frame_snap.dart';
@@ -46,11 +47,8 @@ class TrackDrag extends ChangeNotifier {
 
   // Pure horizontal range & keyframe drag calculator.
   final _span = TimelineSpanDrag();
-  // True after pointer release while waiting for the engine's committed snapshot,
-  // holding the final preview in place so the tracks never flash back to the pre-drag position.
-  bool _committing = false;
-  // Monotonic token so a late async commit callback from a previous drag never clears a newer drag.
-  int _commitToken = 0;
+  // Holds the final preview until the engine's committed snapshot arrives and guards late callbacks.
+  final _commit = PendingCommit();
 
   // Single-pointer state machine: hit-tests once on pointer down and latches the hit across drag slop.
   int? _activePointer;
@@ -164,7 +162,8 @@ class TrackDrag extends ChangeNotifier {
 
   /// Whether any track drag (bar, keyframe slide/stretch, fade, or selection box) is active.
   bool get isDragging =>
-      (!_committing && (_span.active || _fade != null)) || selectionBox != null;
+      (!_commit.isPending && (_span.active || _fade != null)) ||
+      selectionBox != null;
 
   /// Furthest right frame of the active drag (used so edge auto-scroll never hits a wall while extending right).
   int? get liveMaxFrame => _span.liveMaxFrame;
@@ -241,9 +240,9 @@ class TrackDrag extends ChangeNotifier {
 
   void _beginDragAt(Offset p, TrackHit hit) {
     _clearPendingTaps();
-    _commitToken++;
-    if (_committing) {
-      _committing = false;
+    final wasPending = _commit.isPending;
+    _commit.reset();
+    if (wasPending) {
       _slideStretches = const [];
       _fade = null;
       _span.clear();
@@ -465,8 +464,7 @@ class TrackDrag extends ChangeNotifier {
     if (_fade case final fd?) {
       final ws = workspace!;
       if (keep && fd.moved && timeline_service.isConnected(ws)) {
-        final token = ++_commitToken;
-        _committing = true;
+        final token = _commit.start();
         onDragStateChanged?.call();
         ws.after(
           timeline_service.applyAudioFade(
@@ -479,8 +477,7 @@ class TrackDrag extends ChangeNotifier {
             peak: fd.peak,
           ),
           (_, _) {
-            if (token != _commitToken) return;
-            _committing = false;
+            if (!_commit.finish(token)) return;
             _fade = null;
             ws.reread();
             notifyListeners();
@@ -532,8 +529,7 @@ class TrackDrag extends ChangeNotifier {
       _slideStretches = const [];
       if (commit && targetMap.isNotEmpty) {
         // Hold preview until the committed snapshot arrives so keyframes never flicker back.
-        final token = ++_commitToken;
-        _committing = true;
+        final token = _commit.start();
         onDragStateChanged?.call();
         ws.live.done(
           (m) {
@@ -549,8 +545,7 @@ class TrackDrag extends ChangeNotifier {
             return touched;
           },
           (_) {
-            if (token != _commitToken) return;
-            _committing = false;
+            if (!_commit.finish(token)) return;
             _span.clear();
             ws.reread();
             if (nextStretchStarts.isNotEmpty) {
@@ -586,16 +581,14 @@ class TrackDrag extends ChangeNotifier {
       return;
     }
     void finishClear(int token) {
-      if (token != _commitToken) return;
-      _committing = false;
+      if (!_commit.finish(token)) return;
       _span.clear();
       notifyListeners();
     }
 
     if (keep && moved && ws.live.isOpen) {
-      final token = ++_commitToken;
+      final token = _commit.start();
       _slipWasFrame = null;
-      _committing = true;
       onDragStateChanged?.call();
       ws.live.letGo(keep: true, then: (_, _) => finishClear(token));
     } else {

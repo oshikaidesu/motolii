@@ -18,6 +18,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/storage/snapshot_files.dart';
 import 'package:motolii/widgets/context_menu.dart';
+import 'package:motolii/widgets/single_pointer.dart';
 import 'package:motolii/widgets/two_finger_gestures.dart';
 import 'package:motolii/workspace/commands/layer_menu.dart';
 import 'package:motolii/workspace/edits/make_relation.dart';
@@ -569,89 +570,92 @@ class _StageViewState extends State<StageView>
                         });
                       }
                     },
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      supportedDevices: pressingDevices,
-                      onSecondaryTapDown: (d) {
+                    child: SinglePointerSurface(
+                      onSecondaryDown: (localPosition) {
                         // Context menu for the layer under the pointer, same as on its bar.
                         final ws = WorkspaceScope.read(context),
-                            id = _hitLocal(v, d.localPosition),
+                            id = _hitLocal(v, localPosition),
                             l = ws.layers.where((l) => l.id == id).firstOrNull;
                         // On the empty stage, what can be done there.
                         _menu.currentState?.show(
-                          d.localPosition,
+                          localPosition,
                           l != null
                               ? layerContextMenu(context, ws, l)
                               : emptyContextMenu(context, ws),
                         );
                       },
-                      onTapUp: (d) {
-                        widget.onPoke?.call();
-                        if (pickingTarget) {
-                          final hit = _hitLocal(v, d.localPosition),
-                              ws = WorkspaceScope.read(context);
-                          ws.setView('stage.pickTarget', false);
-                          if (hit != null && hit != activeCam) {
-                            _camera.tapLayer(hit);
-                          }
-                          return;
-                        }
-                        if (widget.tool.make == 'pen') {
-                          return _draw.pen(
-                            v,
-                            d.localPosition,
-                            d.localPosition,
-                          ); // A click makes a corner point.
-                        }
-                        if (widget.tool.make == 'brush') {
-                          return; // A stroke is drawn, not clicked.
-                        }
-                        if (widget.tool.make == 'camera') {
-                          final ws = WorkspaceScope.read(context);
-                          if (stageConnected(ws) && !ws.hasCamera) {
-                            ensureCameraLayer(ws, keepTool: true);
+                      onDown: pointer.pointerDown,
+                      onMove: (p, local) => pointer.pointerMove(p, v, local),
+                      onUp: (p, local) => pointer.pointerUp(
+                        p,
+                        v,
+                        local,
+                        onTap: (localPosition) {
+                          widget.onPoke?.call();
+                          if (pickingTarget) {
+                            final hit = _hitLocal(v, localPosition),
+                                ws = WorkspaceScope.read(context);
+                            ws.setView('stage.pickTarget', false);
+                            if (hit != null && hit != activeCam) {
+                              _camera.tapLayer(hit);
+                            }
                             return;
                           }
-                          _camera.tapLayer(_hitLocal(v, d.localPosition));
-                          return;
-                        }
-                        if (widget.tool.make != null) {
-                          return _draw.drawAt(
-                            v,
-                            d.localPosition,
-                          ); // A click creates one layer there.
-                        }
-                        final hit = _hitLocal(v, d.localPosition),
-                            ws = WorkspaceScope.read(context);
-                        if (selectedIsCamera &&
-                            HardwareKeyboard.instance.isAltPressed &&
-                            hit != null &&
-                            hit != activeCam) {
-                          _camera.tapLayer(hit);
-                          return;
-                        }
-                        final keys = clickKeys();
-                        if (keys.add || keys.span) {
-                          return hit == null ? null : clickLayer(ws, hit); // Shift or Cmd adds or removes the layer; on empty space nothing is lost.
-                        }
-                        final twice = hit != null && hit == _tapped;
-                        _tapWait?.cancel();
-                        _tapped = twice ? null : hit;
-                        if (!twice) {
-                          _tapWait = Timer(
-                            kDoubleTapTimeout,
-                            () => _tapped = null,
-                          );
-                        }
-                        applyLayerSelection(ws, [?hit], lead: hit);
-                        final crop = twice && _croppable(hit) ? hit : null;
-                        if (crop != _cropping) setState(() => _cropping = crop);
-                      },
-                      dragStartBehavior: DragStartBehavior.down, // Grab the layer where the pointer went down, not where it had got to when the drag was recognised.
-                      onPanStart: (d) => pointer.start(v, d.localPosition),
-                      onPanUpdate: (d) => pointer.update(v, d.localPosition),
-                      onPanEnd: (_) => pointer.end(v),
-                      onPanCancel: pointer.cancel,
+                          if (widget.tool.make == 'pen') {
+                            return _draw.pen(
+                              v,
+                              localPosition,
+                              localPosition,
+                            ); // A click makes a corner point.
+                          }
+                          if (widget.tool.make == 'brush') {
+                            return; // A stroke is drawn, not clicked.
+                          }
+                          if (widget.tool.make == 'camera') {
+                            final ws = WorkspaceScope.read(context);
+                            if (stageConnected(ws) && !ws.hasCamera) {
+                              ensureCameraLayer(ws, keepTool: true);
+                              return;
+                            }
+                            _camera.tapLayer(_hitLocal(v, localPosition));
+                            return;
+                          }
+                          if (widget.tool.make != null) {
+                            return _draw.drawAt(
+                              v,
+                              localPosition,
+                            ); // A click creates one layer there.
+                          }
+                          final hit = _hitLocal(v, localPosition),
+                              ws = WorkspaceScope.read(context);
+                          if (selectedIsCamera &&
+                              HardwareKeyboard.instance.isAltPressed &&
+                              hit != null &&
+                              hit != activeCam) {
+                            _camera.tapLayer(hit);
+                            return;
+                          }
+                          final keys = clickKeys();
+                          if (keys.add || keys.span) {
+                            return hit == null ? null : clickLayer(ws, hit); // Shift or Cmd adds or removes the layer; on empty space nothing is lost.
+                          }
+                          final twice = hit != null && hit == _tapped;
+                          _tapWait?.cancel();
+                          _tapped = twice ? null : hit;
+                          if (!twice) {
+                            _tapWait = Timer(
+                              kDoubleTapTimeout,
+                              () => _tapped = null,
+                            );
+                          }
+                          applyLayerSelection(ws, [?hit], lead: hit);
+                          final crop = twice && _croppable(hit) ? hit : null;
+                          if (crop != _cropping) {
+                            setState(() => _cropping = crop);
+                          }
+                        },
+                      ),
+                      onCancel: pointer.pointerCancel,
                       child: Stack(
                         fit: StackFit.expand,
                         children: [

@@ -35,7 +35,7 @@ import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/media/media_service.dart'
     show placeFileLayer;
-import 'package:motolii/workspace/state/motolii_mcp_bridge.dart'
+import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart'
     show MotoliiMcpBridge;
 import 'package:motolii/workspace/state/pane.dart';
 import 'package:motolii/storage/window_settings.dart' show WindowFile;

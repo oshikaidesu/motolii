@@ -10,20 +10,20 @@ import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/card_actions.dart' show CardCustomUi;
-import 'package:motolii/storage/agent_files.dart'
+import 'package:motolii/storage/agent/agent_files.dart'
     show fileExistsOnDisk, resolveAgentFontFile;
 import 'package:motolii/storage/panel_presets_file.dart';
-import 'package:motolii/storage/shelf_disk.dart'
+import 'package:motolii/storage/shelf/shelf_disk.dart'
     show makeFolder, readBytesAt, readTextIfThere, writeText;
-import 'package:motolii/storage/shelf_meta.dart' show clearShelfMetaCache;
+import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show PanelOp, panelThemeHexMap, panelToneColor, parsePanelList;
 import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
-import 'package:motolii/workspace/state/motolii_ops_schema.dart'
+import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
     show validateAndNormalizeOps;
-import 'package:motolii/workspace/state/svg_to_motolii_ops.dart'
+import 'package:motolii/workspace/state/svg_import/svg_to_motolii_ops.dart'
     show compileSvgToPanelOps, probeImageSizeFromBytes;
 import 'package:motolii/workspace/state/pane.dart';
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'

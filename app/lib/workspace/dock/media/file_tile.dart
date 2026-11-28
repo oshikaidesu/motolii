@@ -9,7 +9,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/agent_files.dart' show readOptionalTextFile;
+import 'package:motolii/storage/agent/agent_files.dart'
+    show readOptionalTextFile;
 import 'package:motolii/storage/disk.dart' show imageFile;
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;

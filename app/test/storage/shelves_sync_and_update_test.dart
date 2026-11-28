@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/storage/shelves_sync.dart';
+import 'package:motolii/storage/shelf/shelves_sync.dart';
 import 'package:motolii/workspace/state/update_check.dart';
 
 void main() {

@@ -6,6 +6,7 @@ import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
+import 'package:motolii/workspace/state/pending_commit.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/audio_fade.dart'
     show layerHasAudio, readAudioFade;
@@ -71,7 +72,7 @@ class TimelineRows extends ChangeNotifier {
   double? _settleTo;
   double _settleStartLift = 1;
   double _settleProgress = 0;
-  int _reorderToken = 0;
+  final _reorderCommit = PendingCommit();
 
   /// Animation hooks driven by the timeline's State (AbsentMotion lift/slide/drop timings).
   VoidCallback? onLiftStart;
@@ -455,7 +456,7 @@ class TimelineRows extends ChangeNotifier {
   /// A drag of a row's label up or down starts, lifting the row (and any multi-selected peers / descendants) in depth.
   void reorderStart(Layer l, int rowIndex) {
     if (isSettling) return;
-    _reorderToken++;
+    _reorderCommit.reset();
     _draggingLayerId = l.id;
     _draggingRowIndex = rowIndex;
     final ws = workspace;
@@ -544,7 +545,7 @@ class TimelineRows extends ChangeNotifier {
         timeline_service.isConnected(ws) &&
         by != 0) {
       final movingIds = <int>{commitLayer.id, ..._draggingDescendants};
-      final token = ++_reorderToken;
+      final token = _reorderCommit.start();
       if (movingIds.length > 1) {
         final boundary = _targetBoundaryRow(dragRow, by);
         int? insertBefore;
@@ -560,7 +561,7 @@ class TimelineRows extends ChangeNotifier {
           _,
           _,
         ) {
-          if (token == _reorderToken) _clearReorderState();
+          if (_reorderCommit.finish(token)) _clearReorderState();
         });
         return;
       }
@@ -572,7 +573,7 @@ class TimelineRows extends ChangeNotifier {
           (by > 0 ? -1 : 1) * _places(ws, commitLayer, by).toDouble(),
         ),
         (_, _) {
-          if (token == _reorderToken) _clearReorderState();
+          if (_reorderCommit.finish(token)) _clearReorderState();
         },
       );
       return;

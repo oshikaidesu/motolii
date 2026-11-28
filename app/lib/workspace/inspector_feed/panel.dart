@@ -28,7 +28,7 @@ import 'package:motolii/workspace/shelf/shelf_add.dart'
         shelfTaken;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraReleaseTarget;
-import 'package:motolii/workspace/state/custom_panel_service.dart'
+import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show cardCustomUiOf;
 import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart';
@@ -45,7 +45,7 @@ import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
         codeTitleOf,
         isAgentCodeFile,
         isTemporaryCodeFile;
-import 'package:motolii/storage/shelf_disk.dart' show readTextIfThere;
+import 'package:motolii/storage/shelf/shelf_disk.dart' show readTextIfThere;
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';

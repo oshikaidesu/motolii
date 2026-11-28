@@ -8,7 +8,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/agent_files.dart' show fileImageProvider;
+import 'package:motolii/storage/agent/agent_files.dart' show fileImageProvider;
 import 'package:motolii/widgets/controls.dart' show Pressable;
 
 /// One visual item shown in the composer, user bubble, tool card, or live strip.

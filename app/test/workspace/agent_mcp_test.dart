@@ -19,12 +19,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/custom_card_body.dart' show CardParamNames;
-import 'package:motolii/storage/agent_files.dart';
-import 'package:motolii/storage/agent_mcp_transport.dart';
-import 'package:motolii/storage/shelf_tags_file.dart'
+import 'package:motolii/storage/agent/agent_files.dart';
+import 'package:motolii/storage/agent/agent_mcp_transport.dart';
+import 'package:motolii/storage/shelf/shelf_tags_file.dart'
     show canonicalShelfTagId, ownTagsAt, updateOwnTags;
 import 'package:motolii/workspace/commands/keymap.dart' show activatorOf;
-import 'package:motolii/storage/reference_intake.dart'
+import 'package:motolii/storage/agent/reference_intake.dart'
     show
         detectMotoliiTarget,
         extractImageUrlFromHtml,
@@ -54,22 +54,22 @@ import 'package:motolii/workspace/agent/layer_code.dart'
 import 'package:motolii/workspace/agent/reference_analysis.dart'
     show analyzeReferenceRgba;
 import 'package:motolii/workspace/dock/common/shelf_tags.dart' show ShelfTags;
-import 'package:motolii/workspace/state/shelf_curation.dart'
+import 'package:motolii/workspace/state/mcp/shelf_curation.dart'
     show AgentEffectEntry, AgentFontEntry, rankFonts, rankSimilarEffects;
-import 'package:motolii/workspace/state/system1_router.dart'
+import 'package:motolii/workspace/state/mcp/system1_router.dart'
     show routeHeuristic, routeWithEmbeddings;
-import 'package:motolii/workspace/state/custom_panel_service.dart'
+import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show normalizePanelColorWord;
-import 'package:motolii/workspace/state/svg_to_motolii_ops.dart'
+import 'package:motolii/workspace/state/svg_import/svg_to_motolii_ops.dart'
     show compileSvgToPanelOps;
-import 'package:motolii/workspace/state/motolii_mcp_bridge.dart'
+import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart'
     show
         MotoliiMcpBridge,
         composeFilmstripPng,
         composeOnionSkinPng,
         composeOnionSkinWithMetrics,
         inferAutoFilmstripTimes;
-import 'package:motolii/workspace/state/motolii_ops_schema.dart'
+import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
     show
         motoliiMcpInstructions,
         motoliiPropsReferenceByKind,

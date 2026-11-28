@@ -5,25 +5,26 @@ import 'package:acpd/acpd.dart'
     show ContentBlock, ImageContent, ResourceLink, TextContentBlock;
 
 import 'package:motolii/inspector/card_declaration.dart';
-import 'package:motolii/storage/agent_files.dart'
+import 'package:motolii/storage/agent/agent_files.dart'
     show imageMimeForPath, listProjectFonts, readBase64Image;
-import 'package:motolii/storage/shelf_disk.dart' show readTextIfThere;
+import 'package:motolii/storage/shelf/shelf_disk.dart' show readTextIfThere;
 import 'package:motolii/workspace/agent/reference_analysis.dart'
     show analyzeReferenceImage;
-import 'package:motolii/workspace/state/system1_router.dart' show System1Router;
+import 'package:motolii/workspace/state/mcp/system1_router.dart'
+    show System1Router;
 import 'package:motolii/workspace/inspector_feed/cards.dart';
 import 'package:motolii/workspace/shelf/effect_code.dart';
-import 'package:motolii/workspace/state/agent_context.dart';
-import 'package:motolii/workspace/state/custom_panel_service.dart'
+import 'package:motolii/workspace/state/mcp/agent_context.dart';
+import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show writeAgentSceneSnapshot;
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentPoint;
 import 'package:motolii/workspace/state/document/expression_engine.dart';
 import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
-import 'package:motolii/workspace/state/motolii_mcp_bridge.dart'
+import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart'
     show downscalePngForVision;
-import 'package:motolii/workspace/state/shelf_curation.dart'
+import 'package:motolii/workspace/state/mcp/shelf_curation.dart'
     show selectedAssetSummary;
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
     show isVismPackPath, vismPackCells;

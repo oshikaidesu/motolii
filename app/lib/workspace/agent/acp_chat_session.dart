@@ -7,7 +7,7 @@ import 'package:acpd/acpd.dart';
 import 'package:acpd_io/acpd_io.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
-import 'package:motolii/storage/agent_files.dart'
+import 'package:motolii/storage/agent/agent_files.dart'
     show imageMimeForPath, readAgentTextFile, writeAgentTextFile;
 import 'package:motolii/workspace/agent/agent_sign_in.dart';
 

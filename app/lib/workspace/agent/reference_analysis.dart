@@ -9,7 +9,7 @@ import 'dart:ui' as ui;
 import 'package:material_color_utilities/material_color_utilities.dart'
     show QuantizerCelebi;
 
-import 'package:motolii/storage/agent_files.dart' show readAgentBytes;
+import 'package:motolii/storage/agent/agent_files.dart' show readAgentBytes;
 
 class ReferenceSwatch {
   const ReferenceSwatch({

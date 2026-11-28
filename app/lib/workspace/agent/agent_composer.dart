@@ -8,7 +8,7 @@ import 'package:naked_ui/naked_ui.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/agent_files.dart' show imageMimeForPath;
+import 'package:motolii/storage/agent/agent_files.dart' show imageMimeForPath;
 import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/workspace/agent/acp_chat_session.dart';

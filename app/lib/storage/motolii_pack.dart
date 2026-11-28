@@ -6,7 +6,7 @@ import 'dart:io';
 import 'package:motolii/storage/host_platform.dart' show hostIsWindows, slashed;
 import 'package:motolii/storage/panel_presets_file.dart'
     show mergePanelPresets, readPanelPresets;
-import 'package:motolii/storage/shelf_meta.dart' show shelfMetaOfFile;
+import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
 
 const _packVersion = 1;
 const _packExtension = '.motoliipack';
