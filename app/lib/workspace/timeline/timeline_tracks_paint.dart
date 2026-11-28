@@ -329,9 +329,8 @@ class TimelineTracksPainter extends CustomPainter {
     final isGroup = r.kind == LayerKind.group;
     final mix = r.mix;
     if (isGroup) {
-      // Ableton-style Group Track: recessed container with top colour cap and stacked child clip preview strips.
-      final deltaF = (outF - inF) == (r.outF - r.inF) ? inF - r.inF : 0;
-      _drawGroupBar(c, bar, rr, fill, r, view, deltaF);
+      // Ableton-style Group Track overview: muted base filled with stacked child clip strips.
+      _drawGroupBar(c, bar, rr, fill, r, view);
     } else if (mix != null && mix.length > 1 && !r.dim) {
       // A behaviour bar blends the colours of the layers it affects.
       c.drawRRect(
@@ -349,17 +348,26 @@ class TimelineTracksPainter extends CustomPainter {
     }
     c.save();
     c.clipRRect(rr);
-    // The trim handles at both ends are wide and have a light notch; turn alert when hitting media bounds.
+    // The trim handles at both ends are wide and have a light notch; turn alert on media bounds or accent on Option bulk-trim.
     final limit = drag.limitEdge;
+    final bulk = drag.bulkTrimEdge;
     final headLimit = limit != null && limit.id == r.id && limit.isHead;
     final tailLimit = limit != null && limit.id == r.id && !limit.isHead;
+    final headBulk = bulk != null && bulk.id == r.id && bulk.isHead;
+    final tailBulk = bulk != null && bulk.id == r.id && !bulk.isHead;
     c.drawRect(
       Rect.fromLTWH(x0, bar.top, 5, bar.height),
-      p..color = headLimit ? WindowTokens.alert : grip,
+      p
+        ..color = headLimit
+            ? WindowTokens.alert
+            : (headBulk ? WindowTokens.accent : grip),
     );
     c.drawRect(
       Rect.fromLTWH(x1 - 5, bar.top, 5, bar.height),
-      p..color = tailLimit ? WindowTokens.alert : grip,
+      p
+        ..color = tailLimit
+            ? WindowTokens.alert
+            : (tailBulk ? WindowTokens.accent : grip),
     );
     final notch = ink.withAlpha(r.selected ? 200 : 120);
     c.drawRect(
@@ -510,7 +518,6 @@ class TimelineTracksPainter extends CustomPainter {
     Color fill,
     TimelineRow r,
     TimelineView view,
-    int deltaF,
   ) {
     final p = Paint();
     final baseBg = Color.lerp(
@@ -539,8 +546,9 @@ class TimelineTracksPainter extends CustomPainter {
       final alpha = r.dim ? 0.35 : (r.groupOpen ? 0.55 : 0.88);
       for (var k = 0; k < n; k++) {
         final clip = clips[k];
-        final cx0 = view.x(clip.inF + deltaF);
-        final cx1 = math.max(view.x(clip.outF + deltaF), cx0 + 2.0);
+        final cp = drag.barRangePreview(clip.id, clip.inF, clip.outF);
+        final cx0 = view.x(cp?.inF ?? clip.inF);
+        final cx1 = math.max(view.x(cp?.outF ?? clip.outF), cx0 + 2.0);
         if (cx1 < inner.left || cx0 > inner.right) continue;
         final y = inner.top + k * (laneH + gap);
         final clipColor = clip.dim

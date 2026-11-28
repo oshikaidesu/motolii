@@ -399,6 +399,7 @@ class TimelineRows extends ChangeNotifier {
         groupCountById[g.id] = (groupCountById[g.id] ?? 0) + 1;
         if (l.kind != LayerKind.group) {
           (groupClipsById[g.id] ??= <GroupPreviewClip>[]).add((
+            id: l.id,
             inF: l.inF,
             outF: l.outF,
             color: l.tone,

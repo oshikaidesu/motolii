@@ -104,6 +104,13 @@ class TrackDrag extends ChangeNotifier {
   /// Trim handle currently hitting its media source boundary, or null.
   ({int id, bool isHead})? get limitEdge => _span.limitEdge;
 
+  /// Trim handle currently performing an Option+drag group bulk trim, or null.
+  ({int id, bool isHead})? get bulkTrimEdge {
+    final b = _span.block;
+    if (b == null || !_span.isTrimmingChildren) return null;
+    return (id: b.leadId, isHead: _span.kind == SpanDragKind.head);
+  }
+
   /// Live range preview `(inF, outF)` for layer [id] while a bar drag is active, or null if unaffected.
   ({int inF, int outF})? barRangePreview(int? id, int inF, int outF) =>
       _span.previewBar(id, inF, outF);
@@ -392,7 +399,11 @@ class TrackDrag extends ChangeNotifier {
     }
     if (!timeline_service.isConnected(ws)) return;
     final snapper = _snapTo(_targets);
-    if (!_span.updateBar(frameAt, snap: snapper?.snap)) {
+    if (!_span.updateBar(
+      frameAt,
+      snap: snapper?.snap,
+      trimChildren: HardwareKeyboard.instance.isAltPressed,
+    )) {
       return;
     }
     final b = _span.block!;
@@ -590,15 +601,42 @@ class TrackDrag extends ChangeNotifier {
       final token = _commit.start();
       _slipWasFrame = null;
       onDragStateChanged?.call();
-      ws.live.letGo(
-        keep: true,
-        then: (done, why) {
-          finishClear(token);
-          if (!done && why.isNotEmpty) {
-            ws.notice = 'Not taken: ${why.split(':').first}';
-          }
-        },
-      );
+      if (_span.isTrimmingChildren && _span.targetLeadSpan != null) {
+        final leadSpan = _span.targetLeadSpan!;
+        final nextChildren = _span.targetChildSpans;
+        final groupIds = {
+          for (final l in ws.layers)
+            if (l.kind == LayerKind.group) l.id,
+        };
+        ws.live.releaseLocal();
+        ws.after(
+          timeline_service.commitGroupBulkTrim(
+            ws,
+            leadId: block.leadId,
+            leadSpan: leadSpan,
+            isHead: kind == SpanDragKind.head,
+            origChildSpans: block.childSpans,
+            nextChildSpans: nextChildren,
+            groupIds: groupIds,
+          ),
+          (done, why) {
+            finishClear(token);
+            if (!done && why.isNotEmpty) {
+              ws.notice = 'Not taken: ${why.split(':').first}';
+            }
+          },
+        );
+      } else {
+        ws.live.letGo(
+          keep: true,
+          then: (done, why) {
+            finishClear(token);
+            if (!done && why.isNotEmpty) {
+              ws.notice = 'Not taken: ${why.split(':').first}';
+            }
+          },
+        );
+      }
     } else {
       if (!keep && _slipWasFrame != null) {
         ws.frame = _slipWasFrame!;
@@ -967,6 +1005,7 @@ class TrackDrag extends ChangeNotifier {
     if (ws.playing) ws.playing = false;
 
     final Set<int> members;
+    var childSpans = const <int, ({int inF, int outF})>{};
     var minIn = l.inF;
     var maxOut = l.outF;
     if (kind == SpanDragKind.bar) {
@@ -993,6 +1032,16 @@ class TrackDrag extends ChangeNotifier {
       }
     } else {
       members = {l.id};
+      if ((kind == SpanDragKind.head || kind == SpanDragKind.tail) &&
+          l.kind == LayerKind.group) {
+        final byId = {for (final k in ws.layers) k.id: k};
+        final desc = timeline_service.expandWithDescendants(ws, [l.id]);
+        childSpans = {
+          for (final id in desc)
+            if (id != l.id && byId[id] != null)
+              id: (inF: byId[id]!.inF, outF: byId[id]!.outF),
+        };
+      }
       ws.live.hold(l.id);
     }
 
@@ -1013,6 +1062,7 @@ class TrackDrag extends ChangeNotifier {
         minIn: minIn,
         maxOut: maxOut,
         sourceBounds: _slip.whole,
+        childSpans: childSpans,
       ),
       grabFrame: _viewport.view.frameAt(p.dx),
     );

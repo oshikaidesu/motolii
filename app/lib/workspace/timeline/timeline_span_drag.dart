@@ -21,6 +21,7 @@ class SpanBlock {
     required this.minIn,
     required this.maxOut,
     this.sourceBounds,
+    this.childSpans = const {},
   });
 
   final int leadId;
@@ -39,6 +40,9 @@ class SpanBlock {
   /// Optional media source `(minIn, maxOut)` for the lead layer when trimming or slipping video/audio.
   final (int, int)? sourceBounds;
 
+  /// Original `(inF, outF)` of unlocked descendants when trimming a group edge (for Option+drag bulk trim).
+  final Map<int, ({int inF, int outF})> childSpans;
+
   bool get isMulti => memberIds.length > 1;
 }
 
@@ -50,6 +54,7 @@ class TimelineSpanDrag {
   int _delta = 0;
   int? _lastDelta;
   bool _moved = false;
+  bool _trimChildren = false;
   ({int id, bool isHead})? _limitEdge;
   SnapTarget? _snappedAt;
 
@@ -84,6 +89,12 @@ class TimelineSpanDrag {
   SnapTarget? get snappedAt => _snappedAt;
   bool get stagger => _stagger;
 
+  /// True while an Option+drag bulk trim of a group's descendants is active.
+  bool get isTrimmingChildren =>
+      _trimChildren &&
+      (_kind == SpanDragKind.head || _kind == SpanDragKind.tail) &&
+      (_block?.childSpans.isNotEmpty ?? false);
+
   /// Active stretch handle endpoints `(lo, hi)` while stretching, or null when idle.
   (int, int)? get liveStretchHandles {
     if (_kind != SpanDragKind.keyStretch) return null;
@@ -111,10 +122,11 @@ class TimelineSpanDrag {
   }
 
   /// Updates an active bar/trim/slip drag to pointer [frameAtPointer].
-  /// Returns true only when the quantized delta, snap guide, or media-limit state changed.
+  /// Returns true only when the quantized delta, snap guide, bulk-trim mode, or media-limit state changed.
   bool updateBar(
     double frameAtPointer, {
     ({int by, SnapTarget? caught})? Function(int by, List<int> ends)? snap,
+    bool trimChildren = false,
   }) {
     final b = _block;
     if (b == null) return false;
@@ -165,11 +177,16 @@ class TimelineSpanDrag {
       }
     }
 
-    if (by == _lastDelta && nextLimit == _limitEdge && nextSnap == _snappedAt) {
+    final bulk = trimChildren && b.childSpans.isNotEmpty;
+    if (by == _lastDelta &&
+        bulk == _trimChildren &&
+        nextLimit == _limitEdge &&
+        nextSnap == _snappedAt) {
       return false;
     }
     _lastDelta = by;
     _delta = by;
+    _trimChildren = bulk;
     _limitEdge = nextLimit;
     _snappedAt = nextSnap;
     _moved = true;
@@ -311,6 +328,47 @@ class TimelineSpanDrag {
     };
   }
 
+  /// Target `(inF, outF)` for child [childId] during an active Option+drag group bulk trim, or null if unchanged.
+  ({int inF, int outF})? childTrimSpan(int childId) {
+    final b = _block;
+    if (b == null || !isTrimmingChildren || _delta == 0) return null;
+    final orig = b.childSpans[childId];
+    if (orig == null) return null;
+    if (_kind == SpanDragKind.tail) {
+      final newOut = b.leadOut + _delta;
+      if (_delta > 0) {
+        // Extending: follow children flush with the group's tail edge (within 1 frame); leave earlier ends alone.
+        if (orig.outF >= b.leadOut - 1) {
+          return (inF: orig.inF, outF: math.max(orig.inF + 1, newOut));
+        }
+      } else if (orig.outF > newOut && orig.inF < newOut) {
+        // Shrinking: clamp any child protruding past the new group tail.
+        return (inF: orig.inF, outF: newOut);
+      }
+      return null;
+    }
+    if (_kind == SpanDragKind.head) {
+      final newIn = b.leadIn + _delta;
+      if (_delta < 0) {
+        // Extending left: follow children flush with the group's head edge (within 1 frame).
+        if (orig.inF <= b.leadIn + 1) {
+          return (inF: math.min(orig.outF - 1, newIn), outF: orig.outF);
+        }
+      } else if (orig.inF < newIn && orig.outF > newIn) {
+        // Shrinking right: trim any child starting before the new group head.
+        return (inF: newIn, outF: orig.outF);
+      }
+    }
+    return null;
+  }
+
+  /// All descendant layers modified by the current Option+drag group bulk trim.
+  Map<int, ({int inF, int outF})> get targetChildSpans {
+    final b = _block;
+    if (b == null || !isTrimmingChildren || _delta == 0) return const {};
+    return {for (final id in b.childSpans.keys) id: ?childTrimSpan(id)};
+  }
+
   /// Live `(inF, outF)` preview for bar [id], or null if unaffected by the active drag.
   ({int inF, int outF})? previewBar(int? id, int inF, int outF) {
     final b = _block;
@@ -321,6 +379,9 @@ class TimelineSpanDrag {
     if (id == b.leadId &&
         (_kind == SpanDragKind.head || _kind == SpanDragKind.tail)) {
       return targetLeadSpan;
+    }
+    if (isTrimmingChildren) {
+      return childTrimSpan(id);
     }
     return null;
   }
@@ -396,6 +457,7 @@ class TimelineSpanDrag {
     _delta = 0;
     _lastDelta = null;
     _moved = false;
+    _trimChildren = false;
     _limitEdge = null;
     _snappedAt = null;
     _keys = const [];

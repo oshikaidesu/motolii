@@ -145,6 +145,52 @@ void clearKeyOverlayInBatch(Motolii m) {
 int endBarDrag(WorkspaceController ws, bool kept) =>
     ws.inside!.later('drag_end', number: kept ? 1 : 0);
 
+/// Commits an Option+drag group bulk trim in one undo step: keeps the held lead group trim,
+/// updates `element_length` on affected groups so extended children play instead of freezing,
+/// and applies head/tail trims to every affected descendant layer.
+int commitGroupBulkTrim(
+  WorkspaceController ws, {
+  required int leadId,
+  required ({int inF, int outF}) leadSpan,
+  required bool isHead,
+  required Map<int, ({int inF, int outF})> origChildSpans,
+  required Map<int, ({int inF, int outF})> nextChildSpans,
+  required Set<int> groupIds,
+}) {
+  final m = ws.inside!;
+  final fps = WorkspaceController.fps;
+  m.later('together', number: 1);
+  m.later('drag_end', number: 1);
+  m.later(
+    'set',
+    layer: leadId,
+    name: 'element_length',
+    number: math.max(1e-3, (leadSpan.outF - leadSpan.inF) / fps),
+  );
+  for (final MapEntry(key: childId, value: next) in nextChildSpans.entries) {
+    final orig = origChildSpans[childId];
+    if (orig == null) continue;
+    final deltaF = isHead ? next.inF - orig.inF : next.outF - orig.outF;
+    if (deltaF == 0) continue;
+    m.later('drag_start', layer: childId);
+    m.later(
+      'drag_update',
+      name: isHead ? 'head' : 'tail',
+      number: deltaF / fps,
+    );
+    m.later('drag_end', number: 1);
+    if (groupIds.contains(childId)) {
+      m.later(
+        'set',
+        layer: childId,
+        name: 'element_length',
+        number: math.max(1e-3, (next.outF - next.inF) / fps),
+      );
+    }
+  }
+  return m.later('together');
+}
+
 /// Expands [seeds] with all unlocked descendant layers (so moving a group moves its children together).
 List<int> expandWithDescendants(
   WorkspaceController ws,

@@ -16,6 +16,7 @@ import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 
 /// One child layer's mini-bar drawn inside a Group Track bar (Ableton-style group overview).
 typedef GroupPreviewClip = ({
+  int id,
   int inF,
   int outF,
   Color color,
@@ -134,7 +135,8 @@ class TimelineRow {
       other.groupClips.length == groupClips.length &&
       [
         for (var i = 0; i < groupClips.length; i++)
-          other.groupClips[i].inF == groupClips[i].inF &&
+          other.groupClips[i].id == groupClips[i].id &&
+              other.groupClips[i].inF == groupClips[i].inF &&
               other.groupClips[i].outF == groupClips[i].outF &&
               other.groupClips[i].color == groupClips[i].color &&
               other.groupClips[i].dim == groupClips[i].dim &&

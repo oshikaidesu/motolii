@@ -230,4 +230,121 @@ void main() {
       },
     );
   });
+
+  group('TimelineSpanDrag Option+drag group bulk trim', () {
+    test('tail extend follows flush children, leaves earlier ends intact, and live-toggles with Option', () {
+      final drag = TimelineSpanDrag();
+      drag.beginBar(
+        kind: SpanDragKind.tail,
+        block: const SpanBlock(
+          leadId: 1,
+          leadIn: 10,
+          leadOut: 100,
+          memberIds: {1},
+          minIn: 10,
+          maxOut: 100,
+          childSpans: {
+            2: (inF: 10, outF: 100), // flush with tail
+            3: (inF: 10, outF: 60), // ends earlier intentionally
+            4: (inF: 40, outF: 99), // within 1 frame of tail
+          },
+        ),
+        grabFrame: 100,
+      );
+
+      // Plain drag (trimChildren: false) leaves children untouched.
+      expect(drag.updateBar(140, trimChildren: false), isTrue);
+      expect(drag.isTrimmingChildren, isFalse);
+      expect(drag.previewBar(1, 10, 100), (inF: 10, outF: 140));
+      expect(drag.previewBar(2, 10, 100), isNull);
+      expect(drag.targetChildSpans, isEmpty);
+
+      // Pressing Option mid-drag immediately previews bulk trim on flush children.
+      expect(drag.updateBar(140, trimChildren: true), isTrue);
+      expect(drag.isTrimmingChildren, isTrue);
+      expect(drag.previewBar(2, 10, 100), (inF: 10, outF: 140));
+      expect(drag.previewBar(3, 10, 60), isNull);
+      expect(drag.previewBar(4, 40, 99), (inF: 40, outF: 140));
+      expect(drag.targetChildSpans, {
+        2: (inF: 10, outF: 140),
+        4: (inF: 40, outF: 140),
+      });
+
+      // Releasing Option mid-drag reverts children cleanly before release.
+      expect(drag.updateBar(140, trimChildren: false), isTrue);
+      expect(drag.isTrimmingChildren, isFalse);
+      expect(drag.previewBar(2, 10, 100), isNull);
+      expect(drag.targetChildSpans, isEmpty);
+    });
+
+    test('tail shrink clamps protruding children and leaves non-overlapping children valid', () {
+      final drag = TimelineSpanDrag();
+      drag.beginBar(
+        kind: SpanDragKind.tail,
+        block: const SpanBlock(
+          leadId: 1,
+          leadIn: 0,
+          leadOut: 120,
+          memberIds: {1},
+          minIn: 0,
+          maxOut: 120,
+          childSpans: {
+            2: (inF: 0, outF: 120),
+            3: (inF: 20, outF: 90),
+            4: (inF: 0, outF: 40), // already shorter than newOut
+            5: (inF: 80, outF: 120), // starts after newOut (60)
+          },
+        ),
+        grabFrame: 120,
+      );
+
+      expect(drag.updateBar(60, trimChildren: true), isTrue);
+      expect(drag.targetChildSpans, {
+        2: (inF: 0, outF: 60),
+        3: (inF: 20, outF: 60),
+      });
+      expect(drag.previewBar(4, 0, 40), isNull);
+      expect(drag.previewBar(5, 80, 120), isNull);
+    });
+
+    test(
+      'head extend/shrink follows flush heads and clamps protruding heads',
+      () {
+        final drag = TimelineSpanDrag();
+        drag.beginBar(
+          kind: SpanDragKind.head,
+          block: const SpanBlock(
+            leadId: 1,
+            leadIn: 30,
+            leadOut: 120,
+            memberIds: {1},
+            minIn: 30,
+            maxOut: 120,
+            childSpans: {
+              2: (inF: 30, outF: 120), // flush with head
+              3: (inF: 50, outF: 120), // starts later
+              4: (inF: 31, outF: 70), // within 1 frame of head
+            },
+          ),
+          grabFrame: 30,
+        );
+
+        // Extend left 30 -> 10: flush children (2, 4) extend left; later child (3) stays at 50.
+        expect(drag.updateBar(10, trimChildren: true), isTrue);
+        expect(drag.targetChildSpans, {
+          2: (inF: 10, outF: 120),
+          4: (inF: 10, outF: 70),
+        });
+        expect(drag.previewBar(3, 50, 120), isNull);
+
+        // Shrink right 30 -> 60: all children starting before 60 and ending after 60 trim to 60.
+        expect(drag.updateBar(60, trimChildren: true), isTrue);
+        expect(drag.targetChildSpans, {
+          2: (inF: 60, outF: 120),
+          3: (inF: 60, outF: 120),
+          4: (inF: 60, outF: 70),
+        });
+      },
+    );
+  });
 }
