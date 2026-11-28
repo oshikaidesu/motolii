@@ -64,6 +64,7 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
   // lockOvershoot: once the graph shows past 0 and 1 it stays so, until the menu or another card or segment resets it.
   bool _overLocked = false;
   int _cancelSeq = 0;
+  bool _cancelledDrag = false;
 
   bool _escapeKey(KeyEvent e) {
     if (e is! KeyDownEvent ||
@@ -72,6 +73,7 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
       return false;
     }
     writer.down = false;
+    _cancelledDrag = true;
     cancelEnd(_ws!);
     writer.giveUp(_ws!);
     setState(() {
@@ -139,6 +141,7 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
         ease = easeCardFor(ws, said(ease));
       }
       void set(Ease e) {
+        if (_cancelledDrag) return;
         setState(() => writer.pending = e);
         writer.down ? writer.live(ws, e) : writer.settle(ws, span);
       }
@@ -146,13 +149,17 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
       return Listener(
         onPointerDown: (_) {
           resetEndCancel();
+          _cancelledDrag = false;
           writer.down = true;
         },
         onPointerUp: (_) {
+          final cancelled = _cancelledDrag;
+          _cancelledDrag = false;
           writer.down = false;
-          writer.settle(ws, span);
+          if (!cancelled) writer.settle(ws, span);
         },
         onPointerCancel: (_) {
+          _cancelledDrag = false;
           writer.down = false;
           cancelEnd(ws);
           writer.giveUp(ws);

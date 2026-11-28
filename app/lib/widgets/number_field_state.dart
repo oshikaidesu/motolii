@@ -10,11 +10,11 @@ import 'package:motolii/widgets/number_field.dart';
 import 'package:motolii/widgets/number_field_look.dart';
 import 'package:motolii/widgets/text_gestures.dart';
 
-/// Shift = finer, Cmd/Ctrl = coarser. Applies to scrub, wheel, arrows and drag.
+/// Shift = coarser (10x), Alt/Option = finer (0.1x). Applies to scrub, wheel, arrows and drag.
 double dragRate() {
   final k = HardwareKeyboard.instance;
-  if (k.isShiftPressed) return Gestures.fine;
-  if (k.isMetaPressed || k.isControlPressed) return Gestures.coarse;
+  if (k.isShiftPressed) return Gestures.coarse;
+  if (k.isAltPressed) return Gestures.fine;
   return 1;
 }
 
@@ -140,9 +140,13 @@ class NumberFieldState extends State<NumberField> {
       setState(() => _moved = false);
       return;
     }
-    // Pressed and released in place: start typing.
-    if (widget.typeOnTap && (e.position - _down).distance < kTouchSlop) {
-      return _startEdit();
+    if ((e.position - _down).distance < kTouchSlop) {
+      // Alt/Option + click resets to default everywhere (modern standard, no double-click reset trap).
+      if (HardwareKeyboard.instance.isAltPressed && widget.onReset != null) {
+        widget.onReset!();
+        return;
+      }
+      if (widget.typeOnTap) return _startEdit();
     }
     final now = DateTime.now(),
         dbl = _lastUp != null && now.difference(_lastUp!) < doubleClickTime;
@@ -207,8 +211,15 @@ class NumberFieldState extends State<NumberField> {
       return KeyEventResult.ignored;
     }
     final k = e.logicalKey;
-    if (k == LogicalKeyboardKey.escape && _drag && _moved) {
-      _abort();
+    if (k == LogicalKeyboardKey.escape) {
+      if (_drag && _moved) {
+        _abort();
+        return KeyEventResult.handled;
+      }
+      if (widget.onKey?.call(e) == KeyEventResult.handled) {
+        return KeyEventResult.handled;
+      }
+      _node.unfocus();
       return KeyEventResult.handled;
     }
     if (widget.onKey?.call(e) == KeyEventResult.handled) {
@@ -260,21 +271,26 @@ class NumberFieldState extends State<NumberField> {
       _ctl.value.composing.isValid && !_ctl.value.composing.isCollapsed;
 
   KeyEventResult _editKey(FocusNode n, KeyEvent e) {
-    if (e is! KeyDownEvent) return KeyEventResult.ignored;
-    if (e.logicalKey == LogicalKeyboardKey.escape) {
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.escape) {
       // Let IME cancel composition instead of aborting the edit.
       if (_composing) return KeyEventResult.ignored;
       _close();
       return KeyEventResult.handled;
     }
-    if (e.logicalKey == LogicalKeyboardKey.enter ||
-        e.logicalKey == LogicalKeyboardKey.numpadEnter) {
+    if (e is KeyDownEvent &&
+        (e.logicalKey == LogicalKeyboardKey.enter ||
+            e.logicalKey == LogicalKeyboardKey.numpadEnter)) {
       // Let IME confirm composition before committing the number.
       if (_composing) return KeyEventResult.ignored;
       _commit();
       return KeyEventResult.handled;
     }
-    if (e.logicalKey == LogicalKeyboardKey.tab && widget.keys) {
+    if (e is KeyDownEvent &&
+        e.logicalKey == LogicalKeyboardKey.tab &&
+        widget.keys) {
       if (_composing) return KeyEventResult.ignored;
       // Tab commits this number and opens the next field for typing.
       if (_commit()) {
@@ -293,8 +309,8 @@ class NumberFieldState extends State<NumberField> {
     if (widget.step case final step?
         when e.logicalKey == LogicalKeyboardKey.arrowUp ||
             e.logicalKey == LogicalKeyboardKey.arrowDown) {
-      // Arrows move the number typed so far by one step.
-      final t = double.tryParse(halfWidth(_ctl.text).trim()) ?? widget.value();
+      // Arrows move the number typed so far by one step (evaluating expressions too).
+      final t = _typed() ?? widget.value();
       if (t == null) return KeyEventResult.handled;
       final up = e.logicalKey == LogicalKeyboardKey.arrowUp ? 1 : -1;
       _ctl.text = widget.text(
@@ -436,7 +452,9 @@ class NumberFieldState extends State<NumberField> {
                         Grey.g15,
                       )
                     : (_hover || live ? Grey.g20 : Grey.g15),
-                borderColor: widget.picked
+                borderColor: _err
+                    ? Role.error
+                    : widget.picked
                     ? Accent.ink.withValues(alpha: .7)
                     : (live
                           ? Role.selected.withValues(alpha: .8)

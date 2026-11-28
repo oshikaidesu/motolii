@@ -2,7 +2,7 @@
 
 This document defines what a press, a double press, a right press, a drag, a wheel, a hover and each key mean on every control of the app, for anyone who builds or changes a panel.
 
-The Dart code of the app is a thin layer over input and has no style of its own. The same gesture means the same thing, with the same numbers, on every control of the same kind. An exception stands only when it has a reason from the side of the person using the app. Basic gestures follow After Effects.
+The Dart code of the app is a thin layer over input and has no style of its own. The same gesture means the same thing, with the same numbers, on every control of the same kind. An exception stands only when it has a reason from the side of the person using the app. Basic gestures follow widely adopted modern conventions (Figma, macOS/Explorer, DaVinci, Blender) while avoiding unintuitive legacy quirks. For the concise Japanese index mapping every rule to its single source-of-truth file, see [`../design/interaction_spec.md`](../design/interaction_spec.md).
 
 Read this before making a panel. A panel built from the standard parts in `app/lib/widgets/` gets these rules from the parts. For how the app looks, see [`../archive/DESIGN.md`](../archive/DESIGN.md).
 
@@ -32,7 +32,7 @@ The shared numbers are written once, in the `Gestures` class in `app/lib/widgets
 
 ## 2. Double press and hold
 
-- `double.1` Numbers and sliders: back to the default value (if the first press opened typing, the second closes it). `[Maintainer]`
+- `double.1` Numbers and sliders: Option/Alt+click (or Right-click › Reset) returns to the default value, so plain click/double-click never accidentally wipes a value. `[other: Figma, Blender, DaVinci]`
 - `double.2` Names: rewrite in place, with everything selected. `[other: Final Cut Pro, Figma]`
 - `double.3` Tiles: use it (apply, create, place or open). One undo step. Repeating does not remove it. `[Mac]`
 - `double.4` Empty space in a view, and the ruler: zoom to the selection, or to everything when nothing is selected. `[other: Ableton Live]`
@@ -65,7 +65,7 @@ The shared numbers are written once, in the `Gestures` class in `app/lib/widgets
 - `wheel.1` Numbers: without pressing, a horizontal wheel turn or a two-finger horizontal slide over the number changes it at the same speed as scrubbing. Vertical scrolls the panel. `[common]`
 - `wheel.2` A run of wheel or slide events that changes a value is one undo step. It closes when the hand has rested for `Gestures.burstRest`. `[AE]`
 - `wheel.3` Views: the wheel pans (vertical; horizontal, or Shift+wheel, for sideways). Zoom is Cmd+wheel, centred under the pointer, by a factor of 1.0015 per tick. On the timeline it zooms around the playhead instead, since the wheel carries no pointer frame there (`timeline.dart`). `[Mac]` `[common]`
-- `wheel.4` Views: two fingers carry what is visible with the fingers (1 px per 1 px). Pinching zooms around the fingers. `[Mac]`
+- `wheel.4` Views: two fingers carry what is visible with the fingers (1 px per 1 px); mouse-only users pan with middle-button drag or by dragging inside the Stage Navigator minimap. Pinching zooms around the fingers. `[Mac]` `[other: Blender, Figma]`
 - `wheel.5` Lists, menus and rows of chips: the wheel scrolls (a horizontal row scrolls with a horizontal slide or Shift+wheel). No row is ever cut off. `[Mac]`
 - `wheel.6` Two fingers are not a press. They never drag a value, handle or bar; they only pan or rotate the view. Only a mouse, a finger or a pen presses (`pressingDevices` in `widgets/two_finger_gestures.dart`). `[other: Blender]`
 
@@ -82,7 +82,7 @@ The shared numbers are written once, in the `Gestures` class in `app/lib/widgets
 
 - `key.1` Return: commits the typed text once and leaves the field. Empty text commits nothing and keeps the old value. Text that cannot be read is refused with a reason and the field stays open. `[common]`
 - `key.2` Leaving the field (pressing elsewhere, Tab) commits, like Return. `[Mac]`
-- `key.3` Escape: discards. The old text returns and nothing is committed. In a dialog it is Cancel, and settings changed since it opened are put back. `[Mac]`
+- `key.3` Escape: discards. The old text returns and nothing is committed. While an IME is composing (e.g. Kana-Kanji), Escape cancels only the composition and never closes a modal or submits. On a focused non-editing number or empty search box, Escape returns focus to the workspace. `[Mac]` `[common]`
 - `key.4` Escape in the middle of a drag: the item and the value go back, and nothing is left in undo. `[common]`
 - `key.5` Escape closes the topmost floating thing (menu, list, dialog). Pressing outside closes it too (with any button, and that press also reaches what is below). `[Mac]`
 - `key.6` Return and Space: press the button that has the key focus. Return on a number opens typing. `[common]`
@@ -102,13 +102,13 @@ The shared numbers are written once, in the `Gestures` class in `app/lib/widgets
 - `arrow.2` Items and time: one unit (1 frame, 1 row, the next tile). Shift moves `Gestures.nudgeShift` units. `[AE]`
 - `arrow.3` Choices, lists and menus: arrows only move the mark (and stop at the ends). Return or Space decides. Home and End go to the ends. `[other: W3C ARIA]`
 - `arrow.4` Sliders: one step is 1 px of the track. Shift and Cmd follow `mod.1`. Page moves a tenth of the width, Home and End go to the ends. `[common]`
-- `keys.1` A one-letter command (the tool keys V, M, R and so on) works anywhere the app holds the keys, except while typing text. A letter shown in a menu follows the key bindings (the user's `~/.motolii/keybindings.json`). `[AE]` `[other: VS Code]`
+- `keys.1` Workspace commands work anywhere except while Home or a modal is open, or while typing in a text/code field (where only global file/undo commands pass through, so Option+Arrow word navigation, Cmd+D, Cmd+[/], etc. stay inside the editor). `[other: VS Code, Figma]`
 - `keys.2` Typing a digit, `.` or `-` on a number with the key focus starts typing with that character. `[common]`
 
 ## 10. Shift, Cmd and Option
 
-- `mod.1` Values (scrub, wheel, slide, arrows; numbers and sliders alike): Shift is a tenth (finer), Cmd is 10 times (coarser). They are read each time, so pressing or releasing one mid-gesture is fine. `[other: Ableton Live]`
-- `mod.2` Selecting: Shift+press selects from the last selected row to here in a list, and adds in the preview, bars and keyframes (or removes, if already selected). Cmd+press adds or removes one. A marquee adds in the same way. `[AE]` `[Mac]`
+- `mod.1` Values (scrub, wheel, slide, arrows; numbers, knobs and sliders alike): Shift is 10 times (coarser, matching `nudgeShift` on time and items), Option/Alt is a tenth (finer). They are read each time, so pressing or releasing one mid-gesture is fine. `[other: Figma, DevTools, DaVinci]`
+- `mod.2` Selecting: Shift+press selects from the last selected row to here in a list, and adds in the preview, bars and keyframes (or removes, if already selected). Cmd+press (Ctrl on Windows/Linux — never Control+click on macOS) adds or removes one. A marquee adds in the same way. `[Mac]` `[other: Figma]`
 - `mod.3` Dragging items and handles: Shift constrains (aspect ratio, one axis, 15 degree steps). Option resizes from the centre. `[other: Illustrator, Figma]`
 - `mod.4` Cmd during a drag turns off snapping to stopping points. `[other: Ableton Live]`
 - `mod.5` Wherever this document says Cmd, it means Cmd or Ctrl (`Gestures.cmd`). `[common]`
@@ -169,8 +169,8 @@ The values for the `Gestures` class (`app/lib/widgets/gestures.dart`). Parts and
 | *(Flutter default)* | `kLongPressTimeout` 500 ms | `[other: Flutter]` |
 | `grab` | 8 px (around a point, keyframe, handle or edge) | `[common]` The preview's handles and keyframes use this value |
 | `snapTimeline`, `snapStage` | 8 px on the timeline; 6 px for a layer on the stage | `[Alight]` `[Maintainer]` The timeline stops within 8 points (Alight); on the stage a layer snaps to edges and guides within 6 screen px (`stage_drag.dart`) |
-| `coarse` | 10 times (Cmd or Ctrl on a value) | `[other: Ableton Live]` Cmd or Ctrl makes scrubbing 10 times coarser (Live manual, section 42.6) |
-| `fine` | one tenth (Shift on a value) | `[other: Ableton Live]` Shift makes scrubbing one tenth, for fine control (Live manual, section 42.6) |
+| `coarse` | 10 times (Shift on a value, matching `nudgeShift`) | `[other: Figma, DevTools]` Shift makes scrubbing and arrow nudges 10 times coarser |
+| `fine` | one tenth (Option/Alt on a value) | `[other: Figma, DaVinci]` Option/Alt makes scrubbing and arrow nudges one tenth, for fine control |
 | `nudgeShift` | 10 (Shift+arrow on items and time) | `[AE]` Shift+arrow moves by 10 |
 | `change` | 120 ms (`Motion.dur`) | `[DESIGN]` The one motion |
 | `menuWidth` | 220 px | `[common]` |

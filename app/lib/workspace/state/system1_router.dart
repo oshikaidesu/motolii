@@ -170,6 +170,7 @@ System1Route routeHeuristic(
   final p = prompt.toLowerCase();
 
   String visual = 'shelf_fx';
+  var visualMatched = true;
   if (RegExp(r'typegpu|use gpu|wgsl|glsl|shadertoy|コンピュート|シェーダ').hasMatch(p)) {
     visual = 'shader';
   } else if (RegExp(r'3d|立方体|ガラス|被写界深度|dof|cube|orbit|glb|カメラ').hasMatch(p)) {
@@ -183,9 +184,14 @@ System1Route routeHeuristic(
     visual = 'text';
   } else if (RegExp(r'アイコン|静止|ロゴ.*1個|static.*icon|minimal.*logo').hasMatch(p)) {
     visual = 'svg';
+  } else if (!RegExp(
+    r'エフェクト|フィルター|プリズム|ホロ|グリッチ|グロー|effect|filter|prism|glitch|glow',
+  ).hasMatch(p)) {
+    visualMatched = false;
   }
 
   String motion = 'camera';
+  var motionMatched = true;
   if (RegExp(r'物理|落下|落ちて|バウンド|重力|積み上が|physics|gravity|bounce|jolt')
       .hasMatch(p)) {
     motion = 'physics';
@@ -197,6 +203,9 @@ System1Route routeHeuristic(
     motion = 'expr';
   } else if (RegExp(r'静止|動かさない|no animation|static').hasMatch(p)) {
     motion = 'static';
+  } else if (!RegExp(r'カメラ|パン|ズーム|オービット|動か|アニメ|camera|pan|zoom|motion|anim')
+      .hasMatch(p)) {
+    motionMatched = false;
   }
 
   String ui = 'standard';
@@ -225,9 +234,9 @@ System1Route routeHeuristic(
   matchedShelf.sort((a, b) => b.score.compareTo(a.score));
 
   return System1Route(
-    visual: (label: visual, score: 0.7),
-    motion: (label: motion, score: 0.7),
-    ui: (label: ui, score: 0.7),
+    visual: (label: visual, score: visualMatched ? 0.7 : 0.3),
+    motion: (label: motion, score: motionMatched ? 0.7 : 0.3),
+    ui: (label: ui, score: ui == 'standard' ? 0.5 : 0.7),
     shelfMatches: matchedShelf.take(4).toList(),
     avoidSvgBruteForce: visual != 'svg',
     backend: 'heuristic',
@@ -261,9 +270,9 @@ class System1Router {
     final catalog = <(String, String)>[];
     if (m != null) {
       final seen = <String>{};
-      for (final (name, _) in [...m.effects, ...m.layerEffects]) {
+      for (final (name, path) in [...m.effects, ...m.layerEffects]) {
         if (name.isEmpty || !seen.add(name)) continue;
-        catalog.add((name, m.about(name)));
+        catalog.add((name, m.about(path)));
         if (catalog.length >= 250) break;
       }
     }

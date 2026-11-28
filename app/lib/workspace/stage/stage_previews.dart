@@ -19,6 +19,7 @@ Widget? stageDrawPreview({
   required Offset? last,
   required Offset? hover,
   required String? make,
+  bool fromCentre = false,
 }) {
   final from = draw.drawFrom;
   final shift = HardwareKeyboard.instance.isShiftPressed;
@@ -43,7 +44,7 @@ Widget? stageDrawPreview({
   }
   // The pen's handle being pulled out, drawn through its point both ways.
   if (make == 'pen') {
-    final anchor = draw.penTarget(view, from);
+    final anchor = draw.penTarget(view, from, shift: draw.penStartShift);
     final rawEnd = anchor + (last - from);
     final end = shift ? snapAngle45(anchor, rawEnd) : rawEnd;
     return IgnorePointer(
@@ -56,12 +57,20 @@ Widget? stageDrawPreview({
       ),
     );
   }
-  // The box of the layer being drawn (1:1 constrained with Shift).
+  if (make == 'text') return null;
+  // The box of the layer being drawn (1:1 constrained with Shift; centre-based when Centre is on).
   final end = shift && (make == 'rect' || make == 'circle')
       ? snapSquare(from, last)
       : last;
+  final rect = make == 'circle' && fromCentre
+      ? Rect.fromCenter(
+          center: from,
+          width: (end.dx - from.dx).abs() * 2,
+          height: (end.dy - from.dy).abs() * 2,
+        )
+      : Rect.fromPoints(from, end);
   return Positioned.fromRect(
-    rect: Rect.fromPoints(from, end),
+    rect: rect,
     child: IgnorePointer(
       child: DecoratedBox(
         decoration: BoxDecoration(

@@ -12,6 +12,8 @@ import 'package:motolii/storage/panel_presets_file.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/custom_ui/script_watch.dart';
 import 'package:motolii/workspace/state/custom_panel_service.dart';
+import 'package:motolii/workspace/state/layers/layer_edits.dart'
+    show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/pack_service.dart'
     show exportPackFromWorkspace;
 import 'package:motolii/workspace/state/workspace_aspect.dart';
@@ -55,6 +57,7 @@ class _JsPanelToolState extends State<JsPanelTool> {
 
   @override
   void dispose() {
+    _closeLiveGroup();
     _watcher.dispose();
     super.dispose();
   }
@@ -74,6 +77,19 @@ class _JsPanelToolState extends State<JsPanelTool> {
   Map<String, Object?> _stateOf(WorkspaceController ws) {
     final raw = ws.view[_stateKey];
     return raw is Map<String, Object?> ? raw : const {};
+  }
+
+  bool _liveGroupOpen = false;
+  WorkspaceController? _liveWs;
+
+  void _closeLiveGroup() {
+    if (!_liveGroupOpen) return;
+    _liveGroupOpen = false;
+    final ws = _liveWs;
+    _liveWs = null;
+    if (ws != null && customPanelsReady(ws)) {
+      ws.after(groupEnd(ws), (_, _) => ws.reread());
+    }
   }
 
   void _onAction(
@@ -120,7 +136,26 @@ class _JsPanelToolState extends State<JsPanelTool> {
       setState(() {});
     }
     if (res.ops.isNotEmpty) {
-      applyCustomPanelOps(ws, [for (final o in res.ops) panelDocOpOf(o)]);
+      // Group continuous `live: true` drag updates into a single undo transaction.
+      if (live) {
+        if (!_liveGroupOpen) {
+          groupBegin(ws);
+          _liveGroupOpen = true;
+          _liveWs = ws;
+        }
+        applyCustomPanelOps(ws, [
+          for (final o in res.ops) panelDocOpOf(o),
+        ], grouped: false);
+      } else if (_liveGroupOpen) {
+        applyCustomPanelOps(ws, [
+          for (final o in res.ops) panelDocOpOf(o),
+        ], grouped: false);
+        _closeLiveGroup();
+      } else {
+        applyCustomPanelOps(ws, [for (final o in res.ops) panelDocOpOf(o)]);
+      }
+    } else if (!live && _liveGroupOpen) {
+      _closeLiveGroup();
     }
   }
 

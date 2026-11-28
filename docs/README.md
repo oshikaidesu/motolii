@@ -18,6 +18,7 @@ Start with the repository [README](../README.md) for an overview and build instr
 | [`TESTING.md`](TESTING.md) | Developers | Test suites (C++, Flutter, golden, mutation) and CI workflow |
 | [`app/BRIDGE.md`](app/BRIDGE.md) | Flutter developers | FFI contract between the Flutter UI and C++ engine |
 | [`app/GESTURES.md`](app/GESTURES.md) | Flutter developers | Pointer, drag, scroll, and keyboard interaction specs |
+| [`design/interaction_spec.md`](design/interaction_spec.md) | Developers & designers (Japanese) | Unified interaction rules (modifiers, NumberField, Stage, Timeline, ACP) and single source-of-truth file index |
 | [`design/uat_scenarios.md`](design/uat_scenarios.md) | QA / testers | Numbered end-to-end user acceptance test scenarios |
 | [`design/uat_order.md`](design/uat_order.md) | QA / testers | Prioritized UAT execution and fix order |
 | [`design/renamed_words.md`](design/renamed_words.md) | Developers | Terminology glossary for legacy symbol and file renames |

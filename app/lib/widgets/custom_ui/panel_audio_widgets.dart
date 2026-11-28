@@ -162,7 +162,7 @@ class _PanelWaveformState extends State<PanelWaveform> {
             return GestureDetector(
               key: widget.surfaceKey,
               behavior: HitTestBehavior.opaque,
-              onTapDown: (d) {
+              onTapUp: (d) {
                 final (x, y, t) = _resolve(d.localPosition, size);
                 widget.onInteract!(x, y, t, 'down');
               },
@@ -401,7 +401,7 @@ class _PanelSequencerState extends State<PanelSequencer> {
             return GestureDetector(
               key: widget.seqKey,
               behavior: HitTestBehavior.opaque,
-              onTapDown: (d) {
+              onTapUp: (d) {
                 final idx = _hitIndex(d.localPosition, size, cols, rows);
                 if (idx >= n) return;
                 final nextVal = widget.steps[idx] > 0.05 ? 0.0 : 1.0;

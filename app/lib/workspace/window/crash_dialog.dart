@@ -50,9 +50,14 @@ class _CrashDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    void dismiss() {
+      deleteFile(path);
+      onClose();
+    }
+
     return ModalCard(
       title: '前回クラッシュしました',
-      onClose: onClose,
+      onClose: dismiss,
       across: CrossAxisAlignment.stretch,
       children: [
         ConstrainedBox(
@@ -85,10 +90,7 @@ class _CrashDialog extends StatelessWidget {
               openInHost(issueReportUrl);
             }),
             SizedBox(width: Shape.s(8)),
-            _button('閉じる', () {
-              deleteFile(path);
-              onClose();
-            }),
+            _button('閉じる', dismiss),
           ],
         ),
       ],

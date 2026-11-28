@@ -215,7 +215,7 @@ class _EaseNumbersState extends State<EaseNumbers> {
                           onChange: (v) => change(
                             n.at,
                             n.many
-                                ? 1 / v
+                                ? 1 / (v <= 0 ? 0.01 : v)
                                 : (n.name.startsWith('X') ||
                                           n.name.startsWith('Y') &&
                                               !widget.overshoot

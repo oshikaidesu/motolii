@@ -35,6 +35,22 @@ class _CardMetaRowState extends State<CardMetaRow> {
   bool _tagging = false;
   String _typed = '';
 
+  void _tagsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    ShelfTags.shared.addListener(_tagsChanged);
+  }
+
+  @override
+  void dispose() {
+    ShelfTags.shared.removeListener(_tagsChanged);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final meta = widget.meta;
@@ -63,31 +79,29 @@ class _CardMetaRowState extends State<CardMetaRow> {
     );
   }
 
-  Widget _chip(String tag) => Pressable(
-    onTap: () => setState(() {
-      ShelfTags.shared.setOwn(
-        'Effects',
-        widget.name,
-        ShelfTags.shared.ownOf('Effects', widget.name)..remove(tag),
-      );
-    }),
-    builder: (_, hot) => Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: Shape.s(5),
-        vertical: Shape.s(1),
-      ),
-      decoration: BoxDecoration(
-        color: hot ? Grey.g26 : Grey.g20,
-        borderRadius: Shape.round(WindowTokens.chipRadius),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('#$tag', style: TextStyles.label(Grey.g63)),
-          SizedBox(width: Shape.s(2)),
-          Text('×', style: TextStyles.label(hot ? Grey.g76 : Grey.g44)),
-        ],
-      ),
+  Widget _chip(String tag) => Container(
+    padding: EdgeInsets.symmetric(horizontal: Shape.s(5), vertical: Shape.s(1)),
+    decoration: BoxDecoration(
+      color: Grey.g20,
+      borderRadius: Shape.round(WindowTokens.chipRadius),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('#$tag', style: TextStyles.label(Grey.g63)),
+        SizedBox(width: Shape.s(2)),
+        Pressable(
+          onTap: () => setState(() {
+            ShelfTags.shared.setOwn(
+              'Effects',
+              widget.name,
+              ShelfTags.shared.ownOf('Effects', widget.name)..remove(tag),
+            );
+          }),
+          builder: (_, hot) =>
+              Text('×', style: TextStyles.label(hot ? Grey.g91 : Grey.g44)),
+        ),
+      ],
     ),
   );
 

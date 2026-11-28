@@ -121,8 +121,16 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                         // The lane shows the effect card's name, then the property's own label (for example Threshold, not js_am_rays_threshold).
                         // This follows Ableton's Device and Control choosers and Logic's plug-in and parameter names.
                         child: Pressable(
-                          cursor: SystemMouseCursors.click,
-                          onTap: () => selectTimelineLaneKeys(ws, layerId, n),
+                          cursor: RowFlags(ws).isEffectivelyLocked(layerId)
+                              ? MouseCursor.defer
+                              : SystemMouseCursors.click,
+                          onTap: () {
+                            if (RowFlags(ws).isEffectivelyLocked(layerId)) {
+                              ws.notice = 'Layer is locked';
+                              return;
+                            }
+                            selectTimelineLaneKeys(ws, layerId, n);
+                          },
                           builder: (_, hot) => Row(
                             children: [
                               if (_lane(ws, i, n)?.card case final card?) ...[
@@ -151,13 +159,17 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                       );
                     }
                     final l = ws.layers[rows.order[i].layer];
+                    final flags = RowFlags(ws);
+                    final selfLocked = flags.isLocked(l.id);
+                    final effectiveLocked = flags.isEffectivelyLocked(l.id);
+                    final parentLocked = effectiveLocked && !selfLocked;
                     Widget labelChild = TimelineLabelRow(
                       // The layer's number, not the row's: After Effects' # column counts layers only, not property lanes.
                       index: rows.order[i].layer,
                       depth: ws.depth(l),
                       row: drawn[i],
-                      hidden: RowFlags(ws).isHidden(l.id),
-                      solo: RowFlags(ws).isSolo(l.id),
+                      hidden: flags.isHidden(l.id),
+                      solo: flags.isSolo(l.id),
                       lanes: l.kind == LayerKind.group
                           ? ws.groupOpen(l.id)
                           : l.keys.isEmpty && l.links.isEmpty && !l.lined
@@ -168,11 +180,18 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                           : ws.twirl([l.id]),
                       // Shift takes visible rows from the last one picked; Cmd adds or removes this layer.
                       onSelect: () => selectTimelineLayer(ws, l.id),
-                      onEye: () => RowFlags(ws).toggleHidden(l.id),
-                      onSolo: () => RowFlags(ws).toggle('solo', l.id),
-                      onLock: () => RowFlags(ws).toggle('lock', l.id),
+                      onEye: () => flags.toggleHidden(l.id),
+                      onSolo: () => flags.toggle('solo', l.id),
+                      onLock: () {
+                        // Avoid silently adding a second lock on a child inherited from a locked parent group.
+                        if (parentLocked) {
+                          ws.notice = 'Locked by parent group';
+                          return;
+                        }
+                        flags.toggle('lock', l.id);
+                      },
                       clip: l.clipped,
-                      onClip: () => RowFlags(ws).toggleClipped(l.id),
+                      onClip: () => flags.toggleClipped(l.id),
                     );
                     if (isDragged && lift > 0) {
                       // Keep GestureDetector outside the lift wrapper so changing lift does not dispose the active drag recognizer.
@@ -204,6 +223,10 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                                 ws.isolatedGroup == l.id ? null : l.id,
                               )
                             : () {
+                                if (effectiveLocked) {
+                                  ws.notice = 'Layer is locked';
+                                  return;
+                                }
                                 ws.select(l.id);
                                 startRenameLayer(l.id);
                               },
@@ -212,6 +235,10 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                         // Count the whole drag from the pointer-down position.
                         dragStartBehavior: DragStartBehavior.down,
                         onVerticalDragStart: (d) {
+                          if (effectiveLocked) {
+                            ws.notice = 'Layer is locked';
+                            return;
+                          }
                           rows.reorderStart(l, i);
                           rows.setDragPointerY(
                             rowTop + d.localPosition.dy,

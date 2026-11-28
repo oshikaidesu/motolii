@@ -155,13 +155,16 @@ List<Widget> settingsPageSections({
                     width: Shape.z(56),
                     child: NumberField(
                       value: () => WindowZoom.value.value * 100,
-                      text: (v, _) => '${v.round()}%',
+                      text: (v, _) => '${v.round()}',
+                      unit: (_, _) => '%',
                       style: TextStyles.value(Grey.g95),
                       perPx: 1 / 3,
                       step: 1,
                       min: 50,
                       max: 200,
                       reach: (to, _) => to.clamp(50.0, 200.0),
+                      parse: (s) =>
+                          double.tryParse(s.replaceAll('%', '').trim()),
                       onChange: (v) => WindowZoom.set(v / 100),
                       onType: (v) => WindowZoom.set(v / 100),
                       onReset: () => WindowZoom.set(WindowZoom.usual),

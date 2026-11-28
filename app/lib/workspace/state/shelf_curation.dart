@@ -181,13 +181,16 @@ List<String> selectedAssetSummary(WorkspaceController ws) {
                 RegExp(r'\.(ttf|otf|ttc|otc)$', caseSensitive: false),
                 '',
               )
-        : 'Default (Noto Sans JP)';
+        : 'NotoSansJP-Regular';
+    final displayFamily = fontPath.isNotEmpty
+        ? family
+        : 'NotoSansJP-Regular (Default)';
     final core = fontPath.isNotEmpty
         ? (fontFileTags(ws, fontPath).toList()..sort())
         : const <String>[];
     final user = ownTagsOf('Fonts', family).toList()..sort();
     lines.add(
-      '- Active font on selected text: "$family"'
+      '- Active font on selected text: "$displayFamily" (tag key: "$family")'
       '${core.isNotEmpty ? ' [style: ${core.join(', ')}]' : ''}'
       '${user.isNotEmpty ? ' [user tags: ${user.map((t) => '#$t').join(' ')}]' : ' [no user tags yet]'}',
     );

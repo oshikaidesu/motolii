@@ -34,13 +34,16 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
     return c.isValid && !c.isCollapsed;
   }
 
-  late final _focus = FocusNode(
+  late final FocusNode _focus = FocusNode(
     onKeyEvent: (_, event) {
       if (event is KeyDownEvent &&
           event.logicalKey == LogicalKeyboardKey.escape &&
-          !_composing &&
-          widget.controller.text.isNotEmpty) {
-        widget.controller.clear();
+          !_composing) {
+        if (widget.controller.text.isNotEmpty) {
+          widget.controller.clear();
+        } else {
+          _focus.unfocus();
+        }
         return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;

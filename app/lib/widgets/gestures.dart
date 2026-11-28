@@ -29,11 +29,11 @@ abstract final class Gestures {
   /// the time.
   static const int nudgeShift = 10;
 
-  /// Section 12 `coarse`: how much faster Cmd (or Ctrl) makes scrubbing,
-  /// wheel and arrow nudges (manual, section 42.6).
+  /// Section 12 `coarse`: how much faster Shift makes scrubbing,
+  /// wheel and arrow nudges (matches Shift+Arrow 10x everywhere).
   static const double coarse = 10.0;
 
-  /// Section 12 `fine`: how much slower Shift makes the same drags, for
+  /// Section 12 `fine`: how much slower Alt/Option makes the same drags, for
   /// precise control.
   static const double fine = 0.1;
 

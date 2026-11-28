@@ -83,7 +83,13 @@ class _AgentComposerState extends State<AgentComposer> {
     if (mounted) setState(() {});
   }
 
-  void _send() => widget.onSend(widget.controller.text);
+  void _send() {
+    // Never submit while an IME (e.g. Japanese Kana-Kanji) is composing.
+    final comp = widget.controller.value.composing;
+    if (comp.isValid && !comp.isCollapsed) return;
+    if (widget.importingReference) return;
+    widget.onSend(widget.controller.text);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -122,12 +128,14 @@ class _AgentComposerState extends State<AgentComposer> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (hasTray) ...[_attachmentTray(), SizedBox(height: Shape.s(7))],
-            // Shift-Enter inserts a newline; Cmd+V pastes clipboard images/Pinterest URLs as references.
+            // Shift-Enter inserts a newline; Cmd/Ctrl+V pastes clipboard images/URLs as references.
             Shortcuts(
               shortcuts: const {
                 SingleActivator(LogicalKeyboardKey.enter, shift: true):
                     _NewLine(),
                 SingleActivator(LogicalKeyboardKey.keyV, meta: true):
+                    _SmartPaste(),
+                SingleActivator(LogicalKeyboardKey.keyV, control: true):
                     _SmartPaste(),
               },
               child: Actions(
@@ -445,7 +453,8 @@ class _AgentComposerState extends State<AgentComposer> {
     final hasInput =
         widget.controller.text.trim().isNotEmpty ||
         widget.attachments.isNotEmpty;
-    final can = working || (talk.ready && hasInput);
+    final can =
+        working || (talk.ready && !widget.importingReference && hasInput);
     return Pressable(
       onTap: !can ? null : (working ? talk.stop : _send),
       cursor: can ? SystemMouseCursors.click : MouseCursor.defer,

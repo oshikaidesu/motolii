@@ -14,8 +14,9 @@ import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-/// Creates and selects a camera layer immediately when none exists yet, then returns to Select.
-void ensureCameraLayer(WorkspaceController ws) {
+/// Creates and selects a camera layer immediately when none exists yet.
+/// When [keepTool] is true (e.g. triggered from the Camera tool), stays on the Camera tool.
+void ensureCameraLayer(WorkspaceController ws, {bool keepTool = false}) {
   if (!stageConnected(ws) || ws.hasCamera) return;
   stageBeginUndoStep(ws);
   var made = 0;
@@ -27,7 +28,7 @@ void ensureCameraLayer(WorkspaceController ws) {
   ws.after(stageEndUndoStep(ws), (done, _) {
     if (!done || made <= 0) return;
     ws.select(made);
-    ws.setView('stage.tool', 0);
+    if (!keepTool) ws.setView('stage.tool', 0);
   });
 }
 
@@ -194,9 +195,25 @@ class CameraGestures extends ChangeNotifier {
     });
   }
 
+  /// Immediately commits (or discards) any pending wheel-dolly burst so a new
+  /// drag or Esc cancel is never hijacked by the delayed timer.
+  void flushDolly({bool keep = true}) {
+    _dollyRest?.cancel();
+    _dollyRest = null;
+    if (_dollyAt != null) {
+      final ws = _dollyWs;
+      _dollyAt = null;
+      _dollyWs = null;
+      if (ws != null && stageConnected(ws)) {
+        ws.live.letGo(keep: keep);
+      }
+    }
+  }
+
   /// Starts the Camera tool's drag at [local]: pans the Boxcam frame by default (or orbits when Shift is held).
   /// With no camera in the project, nothing is held and a notice says so.
   void orbitDragStart(Offset local) {
+    flushDolly();
     final ws = _stage.workspace, cam = _cameraOf(ws);
     if (cam == null) {
       ws.notice = 'No camera: add one from Create › Layers';
@@ -214,8 +231,8 @@ class CameraGestures extends ChangeNotifier {
         (_stage.tool.cameraDrag == 0) !=
         HardwareKeyboard.instance.isShiftPressed;
     if (pan) {
-      // Pans the Boxcam frame directly in screen space.
-      _drag.held = (from: local, moved: false, by: null);
+      // Pans the Boxcam frame directly in screen space without triggering Shift axis-lock.
+      _drag.held = (from: local, moved: false, by: 'cam_pan');
       return;
     }
     _orbitFrom = (
@@ -282,6 +299,7 @@ class CameraGestures extends ChangeNotifier {
       if (tryFrame(id, frame, g[4], _stage.selected == id)) return true;
     }
     // In camera-through view, the composition rect itself is the Boxcam frame while in camera mode.
+    // Only grab corner/roll handles here (never steal center layer picks or Orbit interior drags).
     if (scene.gizmos.isEmpty) {
       final cam = _cameraOf(ws);
       final camMode =
@@ -295,7 +313,17 @@ class CameraGestures extends ChangeNotifier {
           comp.bottomRight,
           comp.bottomLeft,
         ];
-        if (tryFrame(cam, frame, comp.center, true)) return true;
+        final allowInterior = wholeFrame && _stage.tool.cameraDrag == 0;
+        final rollKnob = cameraFrameRollKnob(frame);
+        bool on(Offset? p, double reach) =>
+            p != null && (p - local).distance <= reach;
+        if (on(rollKnob, 14) ||
+            frame.any((p) => on(p, 14)) ||
+            (allowInterior &&
+                (Path()..addPolygon(frame, true)).contains(local))) {
+          flushDolly();
+          if (tryFrame(cam, frame, comp.center, true)) return true;
+        }
       }
     }
     return false;
@@ -355,6 +383,16 @@ class CameraGestures extends ChangeNotifier {
     _orbitFrom = null;
     _frameFrom = null;
     _rollFrom = null;
+  }
+
+  /// Cancels an active camera drag, restoring 3D Edit View's starting eye angle.
+  void dragCancel() {
+    flushDolly(keep: false);
+    final ws = _stage.workspace;
+    if (ws.freeEye && _orbitFrom != null) {
+      ws.setView('stage.eye', [_orbitFrom!.y, _orbitFrom!.x, ws.eye[2]]);
+    }
+    dragEnd();
   }
 
   @override

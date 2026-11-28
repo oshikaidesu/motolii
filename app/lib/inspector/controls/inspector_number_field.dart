@@ -319,11 +319,22 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
 
   void _reset() {
     final doc = _x.doc, id = widget.id;
-    if (id.startsWith('v_') && doc.actions.onCardReset != null) {
-      // Use the card's own Reset, which restores the effect's real default. The Inspector's default is only the value from when the card was made.
-      doc.actions.onCardReset!([id.substring(2)]);
-    } else {
-      doc.resetIds([id]);
+    final targets = doc.fields.isPicked(id) ? doc.fields.picked.toList() : [id];
+    final cardIds = <String>[];
+    final docIds = <String>[];
+    for (final t in targets) {
+      if (t.startsWith('v_') && doc.actions.onCardReset != null) {
+        cardIds.add(t.substring(2));
+      } else {
+        docIds.add(t);
+      }
+    }
+    if (cardIds.isNotEmpty) {
+      // Use the card's own Reset, which restores the effect's real default.
+      doc.actions.onCardReset!(cardIds);
+    }
+    if (docIds.isNotEmpty) {
+      doc.resetIds(docIds);
     }
   }
 
@@ -439,7 +450,7 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
                   ? '° ${(v / 360).truncate()}x ${formatNumber(v.remainder(360), 0)}'
                   : _p.unit),
         keys: true,
-        typeOnTap: false,
+        typeOnTap: true,
         perPx: _p.perPx,
         step: _p.dec > 0 ? _p.step * 10 : 1,
         reach: (to, from) =>

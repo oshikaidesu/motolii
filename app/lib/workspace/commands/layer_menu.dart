@@ -101,16 +101,24 @@ List<ContextMenuItem> layerContextMenu(
       why: 'The playhead is already at the end',
     ),
     const ContextMenuItem.rule(),
-    ContextMenuItem(
-      l.hidden ? 'Show' : 'Hide',
-      () => say('thing.deactivate'),
-      keys: keys('thing.deactivate'),
-    ),
-    ContextMenuItem(
-      'Delete',
-      () => say('thing.remove'),
-      keys: keys('thing.remove'),
-    ),
+    ContextMenuItem(l.hidden ? 'Show' : 'Hide', () {
+      final targets = ws.many.isNotEmpty
+          ? ws.many.toList()
+          : [if (ws.selected != null) ws.selected!];
+      if (targets.length <= 1) {
+        say('thing.deactivate');
+      } else {
+        // Match the menu label shown for the right-clicked layer.
+        ws.select(l.id);
+        ws.pickMany(targets);
+        say('thing.deactivate');
+      }
+    }, keys: keys('thing.deactivate')),
+    ContextMenuItem('Delete', () {
+      // Clear keyframe/stretch/marker selection so "Delete" on a layer always deletes the layer(s).
+      ws.clearKeys();
+      say('thing.remove');
+    }, keys: keys('thing.remove')),
   ];
 }
 

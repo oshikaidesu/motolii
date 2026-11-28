@@ -314,10 +314,12 @@ class _SizeChipState extends State<SizeChip> {
             ),
           ),
           onHorizontalDragEnd: (_) {
-            final w = _scrub?.round();
+            final rawW = _scrub?.round();
             setState(() => _scrub = null);
-            if (w != null && w != w0.round() && ws.onSize != null) {
-              ws.onSize!(w, (w * h0 / w0).round());
+            if (rawW != null && rawW != w0.round() && ws.onSize != null) {
+              int fit(int v) => (v.clamp(16, 8192) ~/ 2) * 2;
+              final w = fit(rawW), h = fit((w * h0 / w0).round());
+              if (w != w0.round() || h != h0.round()) ws.onSize!(w, h);
             }
           },
           child: Chip(

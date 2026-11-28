@@ -15,7 +15,7 @@ import 'package:motolii/storage/flutter_reload.dart'
 import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
 import 'package:motolii/storage/motolii_pack.dart' show isMotoliiPackPath;
 import 'package:motolii/storage/pasteboard_files.dart'
-    show drainOpenedFiles, onDroppedFiles;
+    show clipboardFilePaths, drainOpenedFiles, onDroppedFiles;
 import 'package:motolii/workspace/state/pack_service.dart'
     show importPacksIntoWorkspace;
 import 'package:motolii/storage/project_files.dart' show projectFilesIn;
@@ -208,12 +208,19 @@ class WorkspaceState extends State<Workspace> {
     ws.after(groupEnd(ws));
   }
 
-  /// The system clipboard text at the time of our last copy, to detect whether the clipboard still holds it.
+  /// The system clipboard text and file paths at the time of our last in-app copy,
+  /// so Paste detects whether the OS clipboard changed since our copy.
   String? textWhenCopied;
+  List<String>? filesWhenCopied;
 
-  void copy({bool style = false}) {
+  void snapshotOsClipboard() {
     Clipboard.getData(Clipboard.kTextPlain)
         .then((said) => textWhenCopied = said?.text);
+    clipboardFilePaths().then((paths) => filesWhenCopied = paths);
+  }
+
+  void copy({bool style = false}) {
+    snapshotOsClipboard();
     final t = ws.selected;
     if (!projectOpen(ws) || t == null) return;
     if (style) {
@@ -518,6 +525,7 @@ class WorkspaceState extends State<Workspace> {
         child: KeymapShortcuts(
           keymap: keymap,
           commands: commands(),
+          enabled: !home,
           child: WindowZoomed(child: window),
         ),
       ),

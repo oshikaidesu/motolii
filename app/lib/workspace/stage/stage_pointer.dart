@@ -3,7 +3,6 @@
 // update, end and cancel each go to it; StageView only hands the pointer events over.
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/widgets/picks.dart' show clickKeys;
 import 'package:motolii/workspace/stage/camera_gestures.dart';
 import 'package:motolii/workspace/stage/draw_tools.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
@@ -44,6 +43,10 @@ class StagePointer {
   /// a camera gizmo, a guide, a layer, and otherwise a lasso.
   void start(StageViewport v, Offset local) {
     last = local;
+    final w0 = ws();
+    // Never start a drag or tool stroke while picking a camera target.
+    if (w0.viewOf('stage.pickTarget', false)) return;
+    camera.flushDolly();
     if (tool().make == 'camera') {
       final w = ws();
       if (stageConnected(w) &&
@@ -80,9 +83,8 @@ class StagePointer {
       if (selectedIsCamera && !w.freeEye) {
         return camera.orbitDragStart(local);
       }
-      // Nothing under the pointer: draw a lasso (preserve existing selection on Shift/Cmd).
-      final mods = clickKeys();
-      if (!mods.add && !mods.span) w.select(null);
+      // Nothing under the pointer: start a lasso without clearing selection until commit
+      // so Esc cancel preserves the prior selection.
       draw.lassoDragStart(local);
       return;
     }
@@ -126,7 +128,7 @@ class StagePointer {
     if (draw.lasso != null) return draw.lassoDragCancel();
     if (draw.drawFrom != null) return draw.drawDragCancel();
     if (drag.isPullingGuide) return drag.guideDragCancel();
-    camera.dragEnd();
+    camera.dragCancel();
     drag.dragEnd(keep: false);
   }
 }

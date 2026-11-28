@@ -1250,8 +1250,11 @@ class _XyPadState extends State<_XyPad> {
   double? _dragY;
 
   (double, double) _toValue(Offset local, Size size) {
-    final u = (local.dx / math.max(1.0, size.width)).clamp(0.0, 1.0);
-    final v = (local.dy / math.max(1.0, size.height)).clamp(0.0, 1.0);
+    const pad = 10.0;
+    final innerW = math.max(1.0, size.width - pad * 2);
+    final innerH = math.max(1.0, size.height - pad * 2);
+    final u = ((local.dx - pad) / innerW).clamp(0.0, 1.0);
+    final v = ((local.dy - pad) / innerH).clamp(0.0, 1.0);
     var nx = widget.min + (widget.max - widget.min) * u;
     var ny = widget.min + (widget.max - widget.min) * v;
     if (widget.snap9) {

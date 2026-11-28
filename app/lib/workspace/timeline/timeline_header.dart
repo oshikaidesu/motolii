@@ -43,7 +43,7 @@ class TimelineHeader extends StatelessWidget {
   final double zoom;
   final VoidCallback onToggle, onLoop, onFit, onMark;
   final ValueChanged<int> onStep;
-  final void Function(double z, {int? anchor}) onZoom;
+  final void Function(double z, {int? anchor, bool animate}) onZoom;
 
   @override
   Widget build(BuildContext context) {
@@ -257,6 +257,7 @@ class TimelineHeader extends StatelessWidget {
                               v.first,
                             )
                             .toDouble(),
+                    animate: false,
                   ),
                 ),
                 SizedBox(width: Shape.s(4)),

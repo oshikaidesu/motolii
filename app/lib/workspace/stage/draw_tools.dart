@@ -77,16 +77,20 @@ class DrawTools extends ChangeNotifier {
   /// Last anchor placed by the pen tool, in composition coordinates, for rubber-band & Shift snap.
   Offset? get penLast => _penning ? _penLast : null;
   Offset? _penLast;
+  bool _penStartShift = false;
 
   /// Target screen point for the next pen anchor (45° snapped from [penLast] while Shift is held).
-  Offset penTarget(StageViewport v, Offset local) {
-    if (_penning &&
-        _penLast != null &&
-        HardwareKeyboard.instance.isShiftPressed) {
+  Offset penTarget(StageViewport v, Offset local, {bool? shift}) {
+    final useShift = shift ?? HardwareKeyboard.instance.isShiftPressed;
+    if (_penning && _penLast != null && useShift) {
       return snapAngle45(v.toScreen(_penLast!), local);
     }
     return local;
   }
+
+  /// Whether Shift was pressed when the current pen drag began (so pulling a
+  /// handle with Shift does not jump the already-placed anchor).
+  bool get penStartShift => _penStartShift;
 
   /// The pointer's path while the pen is down, or null. A scribble rather than a handle becomes a path of its own.
   List<Offset>? get penWay => _penWay == null
@@ -118,11 +122,11 @@ class DrawTools extends ChangeNotifier {
   }
 
   void brushDragUpdate(Offset local) {
-    if (HardwareKeyboard.instance.isShiftPressed && _brushStart != null) {
-      _brushStraight = true;
+    // Keep straight-line mode fixed to whether Shift was held when the stroke started,
+    // so touching Shift mid-stroke never destroys a curved stroke.
+    if (_brushStraight && _brushStart != null) {
       _brush = [_brushStart!, snapStraight(_brushStart!, local)];
     } else {
-      _brushStraight = false;
       _brush!.add(local);
     }
     notifyListeners();
@@ -151,7 +155,10 @@ class DrawTools extends ChangeNotifier {
   }
 
   void drawDragStart(Offset local) {
-    if (_stage.tool.make == 'pen') _penWay = [local];
+    if (_stage.tool.make == 'pen') {
+      _penWay = [local];
+      _penStartShift = HardwareKeyboard.instance.isShiftPressed;
+    }
     _drawFrom = local;
     notifyListeners();
   }
@@ -163,6 +170,8 @@ class DrawTools extends ChangeNotifier {
 
   void drawDragCancel() {
     _drawFrom = null;
+    _penWay = null;
+    _penStartShift = false;
     notifyListeners();
   }
 
@@ -301,23 +310,26 @@ class DrawTools extends ChangeNotifier {
   /// Places a pen point at [down] with its handle pulled out to [up]; a click, where the two are the same, makes a
   /// corner point. A scribble between them becomes a fitted path instead.
   void pen(StageViewport v, Offset down, Offset up) {
-    final ws = _stage.workspace, way = _penWay;
+    final ws = _stage.workspace, way = _penWay, startShift = _penStartShift;
     _drawFrom = null;
     _penWay = null;
+    _penStartShift = false;
     notifyListeners();
     if (!stageConnected(ws)) return;
     final shift = HardwareKeyboard.instance.isShiftPressed;
     if (way != null && scribbled(way, down, up)) {
       return _fit(v, shift ? [down, snapAngle45(down, up)] : way);
     }
-    final anchor = penTarget(v, down);
     final dragged = (up - down).distance > 1;
+    final anchor = penTarget(v, down, shift: dragged ? startShift : shift);
     final handleEnd = shift && dragged
         ? snapAngle45(anchor, anchor + (up - down))
         : anchor + (up - down);
     final a = v.toComposition(anchor),
         h = dragged ? v.toComposition(handleEnd) - a : Offset.zero;
     final first = !_penning;
+    final cut = first && _stage.tool.mask ? ws.selected : null;
+    final before = first ? stageLayers(ws).length : 0;
     _penning = true;
     _penLast = a;
     if (first) stageBeginUndoStep(ws);
@@ -325,7 +337,7 @@ class DrawTools extends ChangeNotifier {
     ws.after(
       stagePenPoint(
         ws,
-        layer: first ? _stage.selected ?? 0 : -1,
+        layer: first ? (cut != null ? 0 : (_stage.selected ?? 0)) : -1,
         word: '${a.dx} ${a.dy} ${h.dx} ${h.dy}',
       ),
       first
@@ -342,6 +354,18 @@ class DrawTools extends ChangeNotifier {
     ); // On the first point a closed selected path gains or loses a point; otherwise a new path begins.
     if (first) {
       applyChosenInks(ws, 'shape', 'path');
+      if (cut != null) {
+        final all = stageLayers(ws);
+        if (all.contains(cut)) {
+          stageRaiseLayer(
+            ws,
+            layer: -1,
+            number: (all.indexOf(cut) - before).toDouble(),
+          );
+          stageSetValue(ws, layer: cut, name: 'clip', number: 1);
+          stageSetValue(ws, layer: -1, name: 'opacity', number: 0);
+        }
+      }
       ws.after(
         stageEndUndoStep(ws),
         (done, _) => done && made > 0 ? ws.select(made) : null,
@@ -376,6 +400,8 @@ class DrawTools extends ChangeNotifier {
             (v.toComposition(cleanWay.first + Offset(errPx, 0)) - points.first)
                 .distance;
     final closed = (points.first - points.last).distance < 4 * error;
+    final cut = _stage.tool.mask ? ws.selected : null;
+    final before = stageLayers(ws).length;
     stageBeginUndoStep(ws);
     var made = 0;
     ws.after(
@@ -386,7 +412,7 @@ class DrawTools extends ChangeNotifier {
       (done, why) => done ? null : ws.notice = why,
       (t) => made = t,
     );
-    if (closed) {
+    if (closed || cut != null) {
       applyChosenInks(ws, 'shape', 'path');
     } else {
       stageSetWord(ws, layer: -1, name: 'fill', word: 'none');
@@ -397,6 +423,18 @@ class DrawTools extends ChangeNotifier {
         word: ws.ink.isEmpty || ws.ink.contains(' ') ? 'ffffff' : ws.ink,
       );
       stageSetValue(ws, layer: -1, name: 'stroke_width', number: 6);
+    }
+    if (cut != null) {
+      final all = stageLayers(ws);
+      if (all.contains(cut)) {
+        stageRaiseLayer(
+          ws,
+          layer: -1,
+          number: (all.indexOf(cut) - before).toDouble(),
+        );
+        stageSetValue(ws, layer: cut, name: 'clip', number: 1);
+        stageSetValue(ws, layer: -1, name: 'opacity', number: 0);
+      }
     }
     ws.after(
       stageEndUndoStep(ws),
@@ -478,6 +516,5 @@ class DrawTools extends ChangeNotifier {
       stageEndUndoStep(ws),
       (done, _) => done && made > 0 ? ws.select(made) : null,
     );
-    ws.setView('stage.tool', 0);
   }
 }

@@ -9,6 +9,48 @@ import 'package:motolii/storage/json_file.dart' show fileJson, fileKeep;
 File _tags = File('$homeFolder/.motolii/tags.json');
 File _latched = File('$homeFolder/.motolii/latched.json');
 int _ownTagsVersion = 0;
+final _ownTagsListeners = <void Function()>[];
+
+/// Registers a callback invoked whenever user tags change on disk or path.
+void addOwnTagsListener(void Function() listener) {
+  if (!_ownTagsListeners.contains(listener)) _ownTagsListeners.add(listener);
+}
+
+/// Unregisters a previously added user-tags listener.
+void removeOwnTagsListener(void Function() listener) {
+  _ownTagsListeners.remove(listener);
+}
+
+void _notifyOwnTagsChanged() {
+  _ownTagsVersion++;
+  for (final l in List<void Function()>.of(_ownTagsListeners)) {
+    l();
+  }
+}
+
+/// Canonicalizes a shelf item id so Effects shelf (file paths), Inspector
+/// (display names), and ACP all share the exact same key in `~/.motolii/tags.json`.
+String canonicalShelfTagId(String shelf, String id) {
+  final trimmed = id.trim();
+  if (shelf != 'Effects' || trimmed.isEmpty) return trimmed;
+  if (!trimmed.contains('/') && !trimmed.contains('\\')) return trimmed;
+  final parts = trimmed
+      .split(RegExp(r'[/\\]'))
+      .where((p) => p.isNotEmpty)
+      .toList();
+  if (parts.isEmpty) return trimmed;
+  final last = parts.last;
+  if (last.toLowerCase() == 'vism.json' && parts.length >= 2) {
+    return parts[parts.length - 2];
+  }
+  return last.replaceFirst(
+    RegExp(
+      r'\.(fs|wgsl|js|mjs|css|json|anm2|obj2|cam2|scn2|tra2|way)$',
+      caseSensitive: false,
+    ),
+    '',
+  );
+}
 
 /// Monotonic counter bumped whenever the user's tag file path or contents change,
 /// so in-memory caches (e.g. `ShelfTags.shared`) stay in sync with ACP edits.
@@ -17,7 +59,7 @@ int get ownTagsVersion => _ownTagsVersion;
 /// Sets where the user's own tags are kept. A test points it at a file of its own before it opens a window.
 void ownTagsAt(String path) {
   _tags = File(path);
-  _ownTagsVersion++;
+  _notifyOwnTagsChanged();
 }
 
 /// The user's own tags as JSON, or null when there is no file or it is not JSON.
@@ -26,10 +68,11 @@ Object? ownTagsJson() => fileJson(_tags);
 /// Writes [text] as the user's own tags.
 void keepOwnTags(String text) {
   fileKeep(_tags, text);
-  _ownTagsVersion++;
+  _notifyOwnTagsChanged();
 }
 
-/// Parses `~/.motolii/tags.json` into a normalized `{"Shelf|id": {"tag"}}` map.
+/// Parses `~/.motolii/tags.json` into a normalized `{"Shelf|id": {"tag"}}` map,
+/// merging legacy file-path Effects keys into their canonical display-name key.
 Map<String, Set<String>> readOwnTagsMap() {
   final out = <String, Set<String>>{};
   try {
@@ -37,9 +80,17 @@ Map<String, Set<String>> readOwnTagsMap() {
     if (raw is Map) {
       for (final e in raw.entries) {
         if (e.value is List) {
-          out['${e.key}'] = {
+          final k = '${e.key}';
+          final bar = k.indexOf('|');
+          final normKey = bar > 0
+              ? '${k.substring(0, bar)}|${canonicalShelfTagId(k.substring(0, bar), k.substring(bar + 1))}'
+              : k;
+          final tags = {
             for (final t in e.value as List) '$t'.trim().toLowerCase(),
           }..remove('');
+          if (tags.isNotEmpty) {
+            (out[normKey] ??= <String>{}).addAll(tags);
+          }
         }
       }
     }
@@ -49,7 +100,7 @@ Map<String, Set<String>> readOwnTagsMap() {
 
 /// Reads user tags for one shelf item (e.g. `shelf: 'Effects'` or `'Fonts'`).
 Set<String> ownTagsOf(String shelf, String id) => {
-  ...?readOwnTagsMap()['$shelf|$id'],
+  ...?readOwnTagsMap()['$shelf|${canonicalShelfTagId(shelf, id)}'],
 };
 
 /// Adds and/or removes user tags on `shelf|id` and writes `~/.motolii/tags.json`.
@@ -61,7 +112,7 @@ List<String> updateOwnTags(
   Iterable<String> remove = const [],
 }) {
   final all = readOwnTagsMap();
-  final key = '$shelf|$id';
+  final key = '$shelf|${canonicalShelfTagId(shelf, id)}';
   final cur = {...?all[key]};
   String norm(String s) =>
       s.trim().toLowerCase().replaceFirst(RegExp(r'^#'), '');

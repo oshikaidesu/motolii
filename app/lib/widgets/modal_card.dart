@@ -37,8 +37,28 @@ class ModalCard extends StatefulWidget {
   /// The key of the card itself, for the tests to find it by.
   final Key? cardKey;
 
+  /// True while any [ModalCard] dialog is open.
+  static bool get isAnyOpen => _ModalCardState.isAnyOpen;
+
+  /// True while the focused text field has an active IME composition.
+  static bool isImeComposing() => _ModalCardState.isImeComposing();
+
   @override
   State<ModalCard> createState() => _ModalCardState();
+}
+
+class _ModalDismissAction extends Action<DismissIntent> {
+  _ModalDismissAction(this.onClose);
+  final VoidCallback onClose;
+
+  @override
+  bool isEnabled(DismissIntent intent) => !_ModalCardState.isImeComposing();
+
+  @override
+  Object? invoke(DismissIntent intent) {
+    onClose();
+    return null;
+  }
 }
 
 class _ModalCardState extends State<ModalCard> {
@@ -46,9 +66,22 @@ class _ModalCardState extends State<ModalCard> {
   // The widget that had the keyboard focus before the dialog opened, given it back on close.
   final _was = FocusManager.instance.primaryFocus;
 
+  static int _openCount = 0;
+
+  static bool get isAnyOpen => _openCount > 0;
+
+  static bool isImeComposing() {
+    final c = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorStateOfType<EditableTextState>()
+        ?.textEditingValue
+        .composing;
+    return c != null && c.isValid && !c.isCollapsed;
+  }
+
   @override
   void initState() {
     super.initState();
+    _openCount++;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_inside(FocusManager.instance.primaryFocus)) {
         _scope.requestFocus();
@@ -65,6 +98,7 @@ class _ModalCardState extends State<ModalCard> {
 
   @override
   void dispose() {
+    _openCount = (_openCount - 1).clamp(0, 1000);
     _scope.dispose();
     final was = _was;
     if (was != null && was.context != null && was.canRequestFocus) {
@@ -80,14 +114,7 @@ class _ModalCardState extends State<ModalCard> {
       SingleActivator(LogicalKeyboardKey.period, meta: true): DismissIntent(),
     },
     child: Actions(
-      actions: {
-        DismissIntent: CallbackAction<DismissIntent>(
-          onInvoke: (_) {
-            widget.onClose();
-            return null;
-          },
-        ),
-      },
+      actions: {DismissIntent: _ModalDismissAction(widget.onClose)},
       child: FocusScope(
         node: _scope,
         autofocus: true,

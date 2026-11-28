@@ -115,6 +115,17 @@ class _AgentPaneState extends State<AgentPane> {
   var _choosing = false;
   var _addingThread = false;
   var _importingReference = false;
+  var _sendingPending = false;
+  AcpChatSession? _lastMcpSession;
+
+  void _syncMcpFor(AcpChatSession? session) {
+    if (session == null) return;
+    _lastMcpSession = session;
+    MotoliiMcpBridge.instance
+      ..includeImages = session.sendImages
+      ..supportsVision = session.supportsImage
+      ..readOnlyMode = session.turnMode == AgentTurnMode.talk;
+  }
 
   @override
   void initState() {
@@ -147,7 +158,7 @@ class _AgentPaneState extends State<AgentPane> {
   }
 
   void _handleMcpVisualEvent(McpVisualEvent ev) {
-    final talk = widget.previewSession ?? _currentTalk();
+    final talk = widget.previewSession ?? _lastMcpSession ?? _currentTalk();
     talk?.recordVisual((
       path: ev.path,
       base64: null,
@@ -204,14 +215,15 @@ class _AgentPaneState extends State<AgentPane> {
     });
   }
 
-  Future<void> _attachReferenceUrls(List<String> urls) async {
-    if (urls.isEmpty) return;
+  Future<bool> _attachReferenceUrls(List<String> urls) async {
+    if (urls.isEmpty) return false;
     if (mounted) setState(() => _importingReference = true);
     final refDir = '${ownFolder()}/references';
+    var addedTotal = false;
     try {
       for (final u in urls) {
         final fetched = await fetchReferenceFromUrl(u, refDir);
-        if (!mounted) return;
+        if (!mounted) return addedTotal;
         var addedAny = false;
         for (final p in fetched.imagePaths) {
           if (!_attachments.contains(p)) {
@@ -226,6 +238,7 @@ class _AgentPaneState extends State<AgentPane> {
           setState(() => _attachments.add(np));
           addedAny = true;
         }
+        if (addedAny) addedTotal = true;
         if (addedAny && fetched.detectedKind != null) {
           WorkspaceScope.read(context).notice =
               'Imported reference → ${fetched.detectedKind}';
@@ -237,6 +250,7 @@ class _AgentPaneState extends State<AgentPane> {
     } finally {
       if (mounted) setState(() => _importingReference = false);
     }
+    return addedTotal;
   }
 
   Future<bool> _pasteImageOrUrl() async {
@@ -250,8 +264,7 @@ class _AgentPaneState extends State<AgentPane> {
     if (trimmed.isNotEmpty &&
         !trimmed.contains(RegExp(r'\s')) &&
         isReferenceImageUrl(trimmed)) {
-      unawaited(_attachReferenceUrls([trimmed]));
-      return true;
+      return _attachReferenceUrls([trimmed]);
     }
     return false;
   }
@@ -282,15 +295,18 @@ class _AgentPaneState extends State<AgentPane> {
             additionalDirectories: extraDirs,
           )
           ..onSendImagesChanged = (on) {
-            MotoliiMcpBridge.instance.includeImages = on;
+            if (_currentTalk() == _lastMcpSession) {
+              MotoliiMcpBridge.instance.includeImages = on;
+            }
           }
           ..onTurnModeChanged = (mode) {
-            MotoliiMcpBridge.instance.readOnlyMode = mode == AgentTurnMode.talk;
+            if (_currentTalk() == _lastMcpSession) {
+              MotoliiMcpBridge.instance.readOnlyMode =
+                  mode == AgentTurnMode.talk;
+            }
           }
           ..start();
-    MotoliiMcpBridge.instance
-      ..includeImages = session.sendImages
-      ..readOnlyMode = session.turnMode == AgentTurnMode.talk;
+    _syncMcpFor(session);
     final list = [..._sessions.value];
     if (_addingThread || list.isEmpty) {
       list.add(session);
@@ -335,9 +351,24 @@ class _AgentPaneState extends State<AgentPane> {
     final trimmed = rawText.trim();
     if (!talk.ready ||
         talk.sending ||
+        _sendingPending ||
+        _importingReference ||
         (trimmed.isEmpty && _attachments.isEmpty)) {
       return;
     }
+    _sendingPending = true;
+    try {
+      await _sendImpl(talk, rawText, trimmed);
+    } finally {
+      _sendingPending = false;
+    }
+  }
+
+  Future<void> _sendImpl(
+    AcpChatSession talk,
+    String rawText,
+    String trimmed,
+  ) async {
     final hasUrlNote = _attachments.any((p) => p.endsWith('.md'));
     final text = trimmed.isNotEmpty
         ? rawText
@@ -362,10 +393,8 @@ class _AgentPaneState extends State<AgentPane> {
     }
     final ws = WorkspaceScope.read(context), code = layerCode(ws);
     final isTalk = talk.turnMode == AgentTurnMode.talk;
-    MotoliiMcpBridge.instance
-      ..attach(ws)
-      ..includeImages = talk.sendImages
-      ..readOnlyMode = isTalk;
+    MotoliiMcpBridge.instance.attach(ws);
+    _syncMcpFor(talk);
     final fresh = newFolder();
     final isFirstEdit = !isTalk && !talk.entries.any((e) => e.who == Said.tool);
     final more = projectOpen(ws)
@@ -373,7 +402,8 @@ class _AgentPaneState extends State<AgentPane> {
             ws,
             code,
             fresh,
-            supportsImage: talk.supportsImage && talk.sendImages,
+            supportsImage: talk.supportsImage,
+            sendStageImage: talk.sendImages,
             hasMcp: talk.mcpServers.isNotEmpty,
             includeGuide: !isTalk && (isFirstEdit || talk.mcpServers.isEmpty),
             talkMode: isTalk,
@@ -396,6 +426,7 @@ class _AgentPaneState extends State<AgentPane> {
           Uri.parse(b.uri).toFilePath(): time(Uri.parse(b.uri).toFilePath()),
     };
     talk.settled = ({required bool turnEnded}) {
+      if (isTalk) return;
       // Apply ops.json only once at turn end (never mid-turn on incremental edits,
       // which previously duplicated `add` layers across repeated file writes).
       if (turnEnded && time(opsFile) != null && time(opsFile) != opsSeen) {
@@ -688,7 +719,10 @@ class _AgentPaneState extends State<AgentPane> {
           for (final (i, s) in sessions.indexed) ...[
             if (i > 0) SizedBox(width: Shape.s(4)),
             Pressable(
-              onTap: () => _activeIndex.value = i,
+              onTap: () {
+                _activeIndex.value = i;
+                _syncMcpFor(s);
+              },
               builder: (_, hot) {
                 final active = i == _activeIndex.value;
                 return Container(
@@ -978,7 +1012,10 @@ class _AgentPaneState extends State<AgentPane> {
       WorkspaceAspect.structure,
       WorkspaceAspect.view,
     });
-    final chips = contextChipsFor(ws);
+    final chips = contextChipsFor(
+      ws,
+      talkMode: talk.turnMode == AgentTurnMode.talk,
+    );
     if (chips.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.fromLTRB(

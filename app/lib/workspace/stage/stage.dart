@@ -41,7 +41,7 @@ class StagePane extends StatelessWidget {
 Map<String, VoidCallback> stageToolCommands(WorkspaceController ws) => {
   for (final (i, t) in stageTools.indexed)
     'tool.${t.$2.toLowerCase()}': () {
-      if (t.$2 == 'Camera') ensureCameraLayer(ws);
+      if (t.$2 == 'Camera') ensureCameraLayer(ws, keepTool: true);
       ws.setView('stage.tool', i);
     },
 };
@@ -295,7 +295,7 @@ class _StageState extends State<_Stage> {
                                 onChanged: (i) {
                                   setState(() => _tool = i);
                                   if (stageTools[i].$2 == 'Camera') {
-                                    ensureCameraLayer(ws);
+                                    ensureCameraLayer(ws, keepTool: true);
                                   }
                                 },
                                 onTwice: (kind) => _whole(ws, kind),

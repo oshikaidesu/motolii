@@ -118,8 +118,12 @@ class MotoliiMcpBridge {
   /// without heavy base64 image payloads over MCP.
   bool includeImages = false;
 
-  /// When true (Talk mode), scene-mutating tools (`apply_ops`) are blocked so
-  /// the agent responds quickly like a chatbot without altering layers.
+  /// True when the active ACP model accepts image blocks, so explicit visual
+  /// requests (e.g. `list_shelves(kind:"fonts", preview:true)`) include the PNG.
+  bool supportsVision = false;
+
+  /// When true (Talk mode), scene-mutating tools are blocked so the agent
+  /// responds quickly like a chatbot without altering layers or files.
   bool readOnlyMode = true;
 
   /// Binds the active workspace so tool calls operate on the currently open project
@@ -1327,7 +1331,7 @@ class MotoliiMcpBridge {
                 badge: 'FONTS',
                 path: sheetPath,
               );
-              if (includeImages) {
+              if (includeImages || supportsVision) {
                 sheetImg =
                     await downscalePngForVision(sheetPath, maxWidth: 800) ??
                     readBase64Image(sheetPath);
@@ -1503,6 +1507,12 @@ class MotoliiMcpBridge {
         );
 
       case 'reload_file':
+        if (readOnlyMode) {
+          return _text(
+            'Blocked in Talk mode (read-only). Switch to Edit mode to reload or apply code files.',
+            isError: true,
+          );
+        }
         final path = '${args['path'] ?? ''}'.trim();
         if (path.isEmpty) {
           return _text('Missing "path".', isError: true);
@@ -1539,6 +1549,12 @@ class MotoliiMcpBridge {
         );
 
       case 'open_panel':
+        if (readOnlyMode) {
+          return _text(
+            'Blocked in Talk mode (read-only). Switch to Edit mode to open Vism panels.',
+            isError: true,
+          );
+        }
         final opened = openVismPanelInDock(
           ws,
           path: args['path']?.toString(),
@@ -1553,16 +1569,31 @@ class MotoliiMcpBridge {
         return _text(jsonEncode({'ok': true, 'openedPanel': opened}));
 
       case 'export_media':
+        if (readOnlyMode) {
+          return _text(
+            'Blocked in Talk mode (read-only). Switch to Edit mode to export media.',
+            isError: true,
+          );
+        }
         return _serialized(() async {
           final mode = '${args['mode'] ?? ''}';
           final path = '${args['path'] ?? ''}'.trim();
           if (path.isEmpty) return _text('Missing "path".', isError: true);
           if (mode == 'still') {
+            final fps = WorkspaceController.fps > 0
+                ? WorkspaceController.fps
+                : 60;
+            final wasSec = ws.frame / fps;
+            final moved = args['at'] is num;
             if (args['at'] case final num sec) {
               m.at(sec.toDouble());
             }
-            final ok = m.still(path);
-            return _text(jsonEncode({'ok': ok, 'path': path}), isError: !ok);
+            try {
+              final ok = m.still(path);
+              return _text(jsonEncode({'ok': ok, 'path': path}), isError: !ok);
+            } finally {
+              if (moved) m.at(wasSec);
+            }
           }
           if (mode == 'pack') {
             final packName = '${args['name'] ?? 'project'}'.trim();

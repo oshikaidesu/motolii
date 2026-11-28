@@ -267,6 +267,7 @@ Future<List<ContentBlock>> ownedFor(
   LayerCode? code,
   String fresh, {
   bool supportsImage = false,
+  bool sendStageImage = false,
   bool hasMcp = false,
   bool includeGuide = true,
   bool talkMode = false,
@@ -274,9 +275,18 @@ Future<List<ContentBlock>> ownedFor(
   Map<String, ReferenceMode> referenceModes = const {},
   String userPrompt = '',
 }) async {
-  final routeBlock = userPrompt.trim().isNotEmpty
-      ? (await System1Router.instance.route(ws, userPrompt)).toPromptBlock()
-      : '';
+  var routeBlock = '';
+  if (userPrompt.trim().isNotEmpty) {
+    final route = await System1Router.instance.route(ws, userPrompt);
+    final lowConfidenceChat =
+        route.backend == 'heuristic' &&
+        route.visual.score < 0.5 &&
+        route.motion.score < 0.5 &&
+        route.shelfMatches.isEmpty;
+    if (!lowConfidenceChat) {
+      routeBlock = route.toPromptBlock();
+    }
+  }
   final hasExistingLayers = ws.layers.isNotEmpty;
   final extraBlocks = <ContentBlock>[];
   final refSummaries = <String>[];
@@ -397,7 +407,7 @@ Future<List<ContentBlock>> ownedFor(
       '${engineFolder()}/third_party/js/expression-globals-typescript/index.d.ts';
   final opsPath = '$fresh/ops.json';
   final opsResultPath = '$fresh/ops_result.json';
-  final stageImage = supportsImage && snap.stagePng != null
+  final stageImage = supportsImage && sendStageImage && snap.stagePng != null
       ? await downscalePngForVision(snap.stagePng!, maxWidth: 640)
       : null;
   final situationLines = _describeSituation(
@@ -594,10 +604,37 @@ List<String> _describeSituation(
 typedef ContextChip = ({String id, String label, String prompt});
 
 /// Detects at most 2 genuinely relevant context chips from the live scene structure.
-List<ContextChip> contextChipsFor(WorkspaceController ws) {
+List<ContextChip> contextChipsFor(
+  WorkspaceController ws, {
+  bool talkMode = false,
+}) {
   if (!projectOpen(ws)) return const [];
   final chips = <ContextChip>[];
   final sel = ws.layer;
+  if (talkMode) {
+    if (sel != null && sel.kind == LayerKind.text) {
+      chips.add((
+        id: 'talk-fonts',
+        label: '近いフォントを見比べる',
+        prompt: '今選んでいるテキストのフォントに合う近い書体を Font View で並べて見せて',
+      ));
+    }
+    if (ws.layers.isNotEmpty) {
+      chips.add((
+        id: 'talk-review',
+        label: '今のカットを相談',
+        prompt: '今のカットの見た目・構成・テンポを見て、良くなっている点ともう一段良くする演出案を2〜3個提案して',
+      ));
+    }
+    if (chips.length < 2) {
+      chips.add((
+        id: 'talk-fx',
+        label: '合いそうなエフェクトを探す',
+        prompt: '今のシーンに合いそうなエフェクトや表現の方向性を2〜3個提案して',
+      ));
+    }
+    return chips.take(2).toList();
+  }
   final selCode = sel != null ? layerCode(ws) : null;
   final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
   final totalSec = WorkspaceController.duration / fps;

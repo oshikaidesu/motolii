@@ -8,6 +8,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/storage/pasteboard_files.dart' show clipboardFilePaths;
 import 'package:motolii/storage/window_paths.dart' show clipboardFileThere;
+import 'package:motolii/workspace/commands/panel_requests.dart'
+    show selectedMarker;
 import 'package:motolii/workspace/commands/undo_step_name.dart'
     show undoStepName;
 import 'package:motolii/workspace/edits/keyframe_edits.dart';
@@ -26,8 +28,6 @@ import 'package:motolii/workspace/state/stage/stage_service.dart'
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     show setWorkArea;
 import 'package:motolii/workspace/easing/ease_text.dart' show heard, said;
-import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
-    show unkeyStretches;
 import 'package:motolii/workspace/state/ease/ease_writes.dart' show settleEase;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerEasingAt;
@@ -71,34 +71,42 @@ extension EditCommands on WorkspaceState {
         )) {
           return;
         }
-        // Cut stretches: copy easing then remove keyframes
+        // Cut stretches: copy easing and reset selected stretches to linear without deleting keyframes.
         if (ws.stretches.isNotEmpty) {
           final s = ws.stretch!;
           final easing = layerEasingAt(ws, s.layer, s.name, s.at);
           if (easing.isNotEmpty) easeCopied = heard(easing);
-          groupBegin(ws);
-          unkeyStretches(ws, ws.stretches);
-          ws.clearKeys();
-          ws.after(groupEnd(ws), (_, _) => ws.reread());
+          final all = easeStretches(ws);
+          if (all.isNotEmpty) {
+            settleEase(ws, 'linear', all, (_) {});
+          }
           return;
         }
         // Cut keyframes: copy then delete
         if (ws.keys.isNotEmpty) {
+          snapshotOsClipboard();
           copiedKeyframes = const [];
           copyKeyframes(ws, ws.keys);
           removeKeyframes(ws, ws.keys);
           return;
         }
-        final t = ws.selected;
-        if (t == null) return;
-        Clipboard.getData(Clipboard.kTextPlain)
-            .then((said) => textWhenCopied = said?.text);
-        copyLayerThing(ws, t);
+        final picked = ws.many.isNotEmpty
+            ? ws.many.toList()
+            : [if (ws.selected != null) ws.selected!];
+        if (picked.isEmpty) return;
+        snapshotOsClipboard();
+        copyLayerThing(ws, ws.selected ?? picked.first);
+        final ts = [
+          for (final id in {
+            for (final id in picked) ...ws.under(id),
+            ...picked,
+          })
+            id,
+        ];
         groupBegin(ws);
-        for (final held in ws.under(t)) {
-          removeLayer(ws, held);
+        for (final t in ts) {
+          removeLayer(ws, t);
         }
-        removeLayer(ws, t);
         ws.after(groupEnd(ws));
         ws.select(null);
       },
@@ -111,7 +119,12 @@ extension EditCommands on WorkspaceState {
           if (easing.isNotEmpty) easeCopied = heard(easing);
           return;
         }
-        ws.keys.isEmpty ? copy() : copyKeyframes(ws, ws.keys);
+        if (ws.keys.isNotEmpty) {
+          snapshotOsClipboard();
+          copyKeyframes(ws, ws.keys);
+        } else {
+          copy();
+        }
       },
       'edit.paste': () {
         if (typed(const PasteTextIntent(SelectionChangedCause.keyboard))) {
@@ -136,11 +149,18 @@ extension EditCommands on WorkspaceState {
                 (made) => ws.select(made),
               )
             : null;
+        bool hasOwn() =>
+            copiedKeyframes.isNotEmpty || clipboardFileThere('thing');
+        bool sameFiles(List<String> a, List<String>? b) =>
+            b != null &&
+            a.length == b.length &&
+            [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((x) => x);
         // Finder からコピーしたファイル、または画像データ (⌘⇧⌃4 のスクリーンショットなど) をクリップボードから拾って、
-        // 1 ファイル 1 レイヤーとして置く. 以降のコード/キーフレームペーストは走らない。
+        // 1 ファイル 1 レイヤーとして置く. ただしアプリ内コピー後に変化していない古い OS クリップボードよりアプリ内コピーを優先。
         Future<bool> pasteFiles() async {
           final paths = await clipboardFilePaths();
           if (paths.isEmpty || !projectOpen(ws)) return false;
+          if (hasOwn() && sameFiles(paths, filesWhenCopied)) return false;
           groupBegin(ws);
           for (final p in paths) {
             placeFileLayer(
@@ -199,9 +219,12 @@ extension EditCommands on WorkspaceState {
           : applyLayerSelection(ws, visibleLayerOrder(ws)), // Unless typing: all visible layers, keeping selected/many/lead in sync.
       // Selects nothing, as a click below the rows does.
       // This is the only way to deselect when one layer covers the whole canvas.
-      'edit.deselectAll': () => ws
-        ..clearKeys()
-        ..select(null),
+      'edit.deselectAll': () {
+        selectedMarker.value = null;
+        ws
+          ..clearKeys()
+          ..select(null);
+      },
       // Removes the work area and closes the gap.
       'edit.extractWork': () => ws.after(
         extractWorkArea(ws),

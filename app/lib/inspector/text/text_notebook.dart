@@ -60,7 +60,7 @@ class TextNotebook extends StatefulWidget {
 }
 
 class _TextNotebookState extends State<TextNotebook> {
-  static const _wrapCycle = [0, 2, 1, 3, 4];
+  static const _wrapCycle = [0, 2, 1, 3, 4, 5];
 
   final _fieldFocus = FocusNode();
   bool _draggingMargin = false;
@@ -269,6 +269,12 @@ class _TextNotebookState extends State<TextNotebook> {
                             cursor: SystemMouseCursors.resizeColumn,
                             child: GestureDetector(
                               behavior: HitTestBehavior.translucent,
+                              onTap: () {
+                                final at = _wrapCycle.indexOf(wrap);
+                                final next =
+                                    _wrapCycle[(at + 1) % _wrapCycle.length];
+                                widget.doc.set('v_wrap', next.toDouble());
+                              },
                               onHorizontalDragStart: _startMarginDrag,
                               onHorizontalDragUpdate: (d) =>
                                   _updateMarginDrag(d, w),

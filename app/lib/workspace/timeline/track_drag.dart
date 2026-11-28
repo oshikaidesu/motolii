@@ -58,8 +58,10 @@ class TrackDrag extends ChangeNotifier {
     int fadeInF,
     int fadeOutF,
     double peak,
+    bool moved,
   })?
   _fade;
+  int? _slipWasFrame;
 
   /// Live fade preview while dragging an audio fade corner, or null.
   ({int id, int fadeInF, int fadeOutF})? get fadePreview => _fade == null
@@ -288,6 +290,7 @@ class TrackDrag extends ChangeNotifier {
           fadeInF: nextIn,
           fadeOutF: nextOut,
           peak: fd.peak,
+          moved: true,
         );
         notifyListeners();
       }
@@ -383,7 +386,7 @@ class TrackDrag extends ChangeNotifier {
     }
     if (_fade case final fd?) {
       final ws = workspace!;
-      if (keep && timeline_service.isConnected(ws)) {
+      if (keep && fd.moved && timeline_service.isConnected(ws)) {
         _committing = true;
         onDragStateChanged?.call();
         ws.after(
@@ -507,10 +510,15 @@ class TrackDrag extends ChangeNotifier {
     }
 
     if (keep && moved && ws.live.isOpen) {
+      _slipWasFrame = null;
       _committing = true;
       onDragStateChanged?.call();
       ws.live.letGo(keep: true, then: (_, _) => finishClear());
     } else {
+      if (!keep && _slipWasFrame != null) {
+        ws.frame = _slipWasFrame!;
+      }
+      _slipWasFrame = null;
       ws.live.letGo(keep: false);
       _span.clear();
       onDragStateChanged?.call();
@@ -552,8 +560,12 @@ class TrackDrag extends ChangeNotifier {
     if (pending?.clear == true) {
       if (timeline_service.isConnected(ws)) {
         final hit = hitAt(p);
-        if (hit is LaneBlankHit &&
-            _checkLaneDoubleClick(ws, hit.layer.id, hit.property, p)) {
+        if (hit is LaneBlankHit) {
+          if (_checkLaneDoubleClick(ws, hit.layer.id, hit.property, p)) {
+            return;
+          }
+          // Clicking empty space in a property lane clears key/stretch picks while keeping the layer selected.
+          ws.clearKeys();
           return;
         }
       }
@@ -799,6 +811,7 @@ class TrackDrag extends ChangeNotifier {
           fadeInF: fade.fadeInF,
           fadeOutF: fade.fadeOutF,
           peak: fade.peak,
+          moved: false,
         );
         notifyListeners();
         return true;
@@ -887,7 +900,9 @@ class TrackDrag extends ChangeNotifier {
     }
 
     _slip.start(ws, l);
+    _slipWasFrame = null;
     if (kind == SpanDragKind.slip && (ws.frame < l.inF || ws.frame >= l.outF)) {
+      _slipWasFrame = ws.frame;
       ws.frame = l.inF;
     }
     _targets = ws.snapTargets(skip: {...members, ...ws.many});

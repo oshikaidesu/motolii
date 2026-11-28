@@ -6,25 +6,37 @@
 //   edit (a file that came with the app or from outside); a file's own `// --tag:` line is read by the engine.
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:motolii/storage/shelf_tags_file.dart'
     show
+        addOwnTagsListener,
+        canonicalShelfTagId,
         keepLatched,
         keepOwnTags,
         latchFileAt,
         latchedJson,
         ownTagsAt,
-        ownTagsJson,
-        ownTagsVersion;
+        ownTagsVersion,
+        readOwnTagsMap;
 
 /// The tags of the shelves' items, the words a search is completed from, and the item each search was last answered
 /// with. One for the window, shared by its shelves.
-class ShelfTags {
+class ShelfTags extends ChangeNotifier {
   /// The window's tags. All panes that read or write user tags share this instance,
-  /// so a tag added in the Code tab is seen by the Effects shelf at once.
+  /// so a tag added in the Code tab, Inspector, or ACP is seen by every shelf at once.
   static final shared = ShelfTags();
+
+  ShelfTags() {
+    addOwnTagsListener(_onFileChanged);
+  }
 
   final _own = <String, Set<String>>{};
   int _readVersion = -1;
+
+  void _onFileChanged() {
+    _readVersion = -1;
+    notifyListeners();
+  }
 
   /// Sets where the user's own tags are kept. A test points it at a file of its own before it opens a window.
   static void ownAt(String path) => ownTagsAt(path);
@@ -32,39 +44,35 @@ class ShelfTags {
   /// The tags each shelf has used so far. A search is completed from these words.
   final seen = <String, Set<String>>{};
 
+  String _key(String shelf, String id) =>
+      '$shelf|${canonicalShelfTagId(shelf, id)}';
+
   void _load() {
     if (_readVersion == ownTagsVersion) return;
     _readVersion = ownTagsVersion;
-    _own.clear();
-    try {
-      final told = ownTagsJson() as Map;
-      for (final e in told.entries) {
-        _own['${e.key}'] = {
-          for (final t in e.value as List) '$t'.toLowerCase(),
-        };
-      }
-    } catch (_) {
-      // No file, or not a map: only the built-in tags are used.
-    }
+    _own
+      ..clear()
+      ..addAll(readOwnTagsMap());
   }
 
   /// The user's own tags of an item.
   Set<String> ownOf(String shelf, String id) {
     _load();
-    return {...?_own['$shelf|$id']};
+    return {...?_own[_key(shelf, id)]};
   }
 
   /// Sets the user's own tags of an item and keeps them in the tag file. A leading # is dropped, so `#basic` is `basic`.
   void setOwn(String shelf, String id, Iterable<String> tags) {
     _load();
+    final key = _key(shelf, id);
     final set = {
       for (final t in tags)
         t.trim().toLowerCase().replaceFirst(RegExp(r'^#'), ''),
     }..remove('');
     if (set.isEmpty) {
-      _own.remove('$shelf|$id');
+      _own.remove(key);
     } else {
-      _own['$shelf|$id'] = set;
+      _own[key] = set;
     }
     keepOwnTags(
       jsonEncode({
@@ -77,7 +85,7 @@ class ShelfTags {
   /// The tags of an item: the built-in ones and the user's own.
   Set<String> of(String shelf, String id, Set<String> builtIn) {
     _load();
-    final all = {...builtIn, ...?_own['$shelf|$id']};
+    final all = {...builtIn, ...?_own[_key(shelf, id)]};
     (seen[shelf] ??= {}).addAll(all);
     return all;
   }

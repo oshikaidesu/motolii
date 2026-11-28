@@ -149,25 +149,31 @@ TrackHit hitTestTrack({
 
   // 1. Multi-keyframe stretch handles within the vertical span of selected keyframe rows.
   if (stretchHandles case (final lo, final hi)?) {
-    final pickedLayers = {for (final k in ws.keys) k.layer};
-    final span = stretchHandleRowSpan(
-      rowLayerIds: [
-        for (final entry in rows.order)
-          if (entry.layer >= 0 && entry.layer < ws.layers.length)
-            ws.layers[entry.layer].id
-          else
-            -1,
-      ],
-      pickedLayers: pickedLayers,
-      verticalScroll: viewport.verticalScroll,
-    );
-    if (span != null && p.dy >= span.top && p.dy <= span.bottom) {
-      final lx = view.x(lo), hx = view.x(hi);
-      if ((p.dx - lx).abs() <= 6) {
-        return StretchHandleHit(isLeft: true, lo: lo, hi: hi);
-      }
-      if ((p.dx - hx).abs() <= 6) {
-        return StretchHandleHit(isLeft: false, lo: lo, hi: hi);
+    final flags = RowFlags(ws);
+    final pickedLayers = {
+      for (final k in ws.keys)
+        if (!flags.isEffectivelyLocked(k.layer)) k.layer,
+    };
+    if (pickedLayers.isNotEmpty) {
+      final span = stretchHandleRowSpan(
+        rowLayerIds: [
+          for (final entry in rows.order)
+            if (entry.layer >= 0 && entry.layer < ws.layers.length)
+              ws.layers[entry.layer].id
+            else
+              -1,
+        ],
+        pickedLayers: pickedLayers,
+        verticalScroll: viewport.verticalScroll,
+      );
+      if (span != null && p.dy >= span.top && p.dy <= span.bottom) {
+        final lx = view.x(lo), hx = view.x(hi);
+        if ((p.dx - lx).abs() <= 6) {
+          return StretchHandleHit(isLeft: true, lo: lo, hi: hi);
+        }
+        if ((p.dx - hx).abs() <= 6) {
+          return StretchHandleHit(isLeft: false, lo: lo, hi: hi);
+        }
       }
     }
   }

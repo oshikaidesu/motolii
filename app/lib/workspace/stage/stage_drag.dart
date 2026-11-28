@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 
 import 'package:motolii/widgets/gestures.dart';
+import 'package:motolii/widgets/picks.dart' show clickKeys;
 import 'package:motolii/workspace/stage/draw_tools.dart' show snapAngle45;
 import 'package:motolii/workspace/stage/selection_handles.dart';
 import 'package:motolii/workspace/stage/stage_context.dart';
@@ -341,10 +342,7 @@ class StageDrag extends ChangeNotifier {
       String? by, grip;
       var near = 8.0;
       for (final MapEntry(:key, :value) in _stage.handles.entries) {
-        final d = (value - local).distance;
-        if (d > near) continue;
-        near = d;
-        by = switch (key.split(' ').first) {
+        final kind = switch (key.split(' ').first) {
           'corner' => 'scale',
           'side' => 'edge',
           'turn' => 'turn',
@@ -352,6 +350,12 @@ class StageDrag extends ChangeNotifier {
           'crop' => key,
           _ => null,
         };
+        // Skip non-handle markers like 'body' so a centered anchor handle is never shadowed.
+        if (kind == null) continue;
+        final d = (value - local).distance;
+        if (d > near) continue;
+        near = d;
+        by = kind;
         grip = key;
       }
       for (final p in [
@@ -429,6 +433,7 @@ class StageDrag extends ChangeNotifier {
     final ws = _stage.workspace;
     if (!stageConnected(ws)) return;
     ws.live.hold(id);
+    final mods = clickKeys();
     if (ws.many.length > 1 && ws.many.contains(id)) {
       if (ws.selected != id) {
         applyLayerSelection(
@@ -439,6 +444,14 @@ class StageDrag extends ChangeNotifier {
           inOrder: ws.manyInOrder,
         );
       }
+    } else if ((mods.add || mods.span) && ws.many.isNotEmpty) {
+      applyLayerSelection(
+        ws,
+        {...ws.many, id},
+        primary: id,
+        lead: id,
+        inOrder: ws.manyInOrder,
+      );
     } else {
       applyLayerSelection(ws, [id], lead: id);
     }
@@ -519,6 +532,13 @@ class StageDrag extends ChangeNotifier {
         );
       }
       held = (from: h.from, moved: true, by: way);
+      notifyListeners();
+      return;
+    }
+    if (h.by == 'cam_pan') {
+      // Camera pan uses Shift as the Orbit<->Pan modifier, so never apply Shift axis-lock here.
+      stageUpdateDrag(ws, 'place', all.dx, all.dy);
+      held = (from: h.from, moved: true, by: 'cam_pan');
       notifyListeners();
       return;
     }

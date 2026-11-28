@@ -124,6 +124,9 @@ class Selection {
   /// Selects one keyframe, or adds it to the selection when [add] is true.
   void pickKey(SelectedKeyframe k, {bool add = false}) {
     final next = add ? {..._keys, k} : {k};
+    many.clear();
+    manyInOrder = false;
+    lead = null;
     _setTimeItems(keys: next, keyLead: k);
     _selected = k.layer;
     _onLayerSelected();
@@ -132,6 +135,9 @@ class Selection {
 
   /// Selects exactly these keyframes, for example after a box selection.
   void pickKeys(Iterable<SelectedKeyframe> ks, {SelectedKeyframe? lead}) {
+    many.clear();
+    manyInOrder = false;
+    this.lead = null;
     _setTimeItems(keys: ks, keyLead: lead);
     if (_keys.isNotEmpty) _selected = _keys.first.layer;
     _onLayerSelected();
@@ -174,6 +180,9 @@ class Selection {
   void pickStretch(int layer, String name, int from, {bool add = false}) {
     final s = stretchAt(layer, name, from);
     final next = <StretchPicked>[if (add) ..._stretches, ?s];
+    many.clear();
+    manyInOrder = false;
+    lead = null;
     _setTimeItems(
       stretches: next,
       stretchLead: s ?? (add ? stretchLead : null),
@@ -186,6 +195,9 @@ class Selection {
 
   /// Replaces the selected stretches with [items] (used by unified Cmd/Shift range selection).
   void pickStretches(Iterable<StretchPicked> items, {StretchPicked? lead}) {
+    many.clear();
+    manyInOrder = false;
+    this.lead = null;
     _setTimeItems(stretches: items, stretchLead: lead);
     if (_stretches.isNotEmpty) {
       _selected = (lead ?? _stretches.last).layer;

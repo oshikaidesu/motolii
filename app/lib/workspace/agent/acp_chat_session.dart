@@ -271,6 +271,11 @@ class AcpChatSession extends ChangeNotifier {
                   );
                 })
                 ..onWriteTextFile((_, r, _) async {
+                  if (turnMode == AgentTurnMode.talk) {
+                    throw StateError(
+                      'Talk mode is read-only; switch to Edit mode to write files.',
+                    );
+                  }
                   writeAgentTextFile(r.path, r.content);
                   settled?.call(turnEnded: false);
                   return const WriteTextFileResponse();

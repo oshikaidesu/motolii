@@ -15,37 +15,61 @@ class StageNavigator extends StatelessWidget {
     required this.scene,
     required this.view,
     this.texture,
+    this.onPanTo,
   });
   final ArtScene scene;
   final StageViewport view;
 
   /// The engine's preview of the whole frame, drawn under the outline. It is the same texture the stage shows.
   final int? texture;
+
+  /// Called with a composition coordinate when the user clicks or drags on the minimap.
+  final ValueChanged<Offset>? onPanTo;
+
+  void _seek(Offset local, double w, double h) {
+    if (onPanTo == null || w <= 0 || h <= 0) return;
+    final u = (local.dx / w).clamp(0.0, 1.0);
+    final v = (local.dy / h).clamp(0.0, 1.0);
+    onPanTo!(Offset(u * ArtGeometry.comp.width, v * ArtGeometry.comp.height));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final h =
-        StageTokens.mapW * ArtGeometry.comp.height / ArtGeometry.comp.width;
+    final w = StageTokens.mapW;
+    final h = w * ArtGeometry.comp.height / ArtGeometry.comp.width;
+    final map = Stack(
+      fit: StackFit.expand,
+      children: [
+        if (texture != null)
+          Texture(textureId: texture!, filterQuality: FilterQuality.medium),
+        CustomPaint(
+          painter: _MapPainter(
+            scene,
+            Rect.fromPoints(
+              view.toComposition(view.area.topLeft),
+              view.toComposition(view.area.bottomRight),
+            ),
+          ),
+        ),
+      ],
+    );
     return Container(
-      width: StageTokens.mapW + 8,
+      width: w + 8,
       height: h + 8,
       padding: EdgeInsets.all(Shape.s(4)),
       color: WindowTokens.card,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (texture != null)
-            Texture(textureId: texture!, filterQuality: FilterQuality.medium),
-          CustomPaint(
-            painter: _MapPainter(
-              scene,
-              Rect.fromPoints(
-                view.toComposition(view.area.topLeft),
-                view.toComposition(view.area.bottomRight),
+      child: onPanTo == null
+          ? map
+          : MouseRegion(
+              cursor: SystemMouseCursors.grab,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (d) => _seek(d.localPosition, w, h),
+                onPanStart: (d) => _seek(d.localPosition, w, h),
+                onPanUpdate: (d) => _seek(d.localPosition, w, h),
+                child: map,
               ),
             ),
-          ),
-        ],
-      ),
     );
   }
 }

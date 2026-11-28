@@ -12,6 +12,7 @@ import 'package:motolii/storage/open_in_host.dart' show pickFolder;
 import 'package:motolii/storage/project_files.dart';
 import 'package:motolii/storage/thumbnail_folder.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/modal_card.dart' show ModalCard;
 import 'package:motolii/widgets/picks.dart' show clickKeys, pickOnClick;
 import 'package:motolii/workspace/state/engine_access.dart' show shelvesFolder;
 import 'package:motolii/workspace/state/project_facts.dart';
@@ -211,215 +212,249 @@ class _HomeWindowState extends State<HomeWindow> {
     );
 
     final side = Shape.z(232), ground = Grey.g00;
-    return ColoredBox(
-      key: const ValueKey('ws-home'),
-      color: ground,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: RepaintBoundary(
-              child: CustomPaint(
-                painter: HomeCollage(
-                  tones: homeTones(),
-                  ink: Grey.g95,
-                  ground: ground,
-                  keep: Size(side, Shape.z(440)),
-                ),
-              ),
-            ),
+    return Shortcuts(
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+        SingleActivator(LogicalKeyboardKey.period, meta: true): DismissIntent(),
+      },
+      child: Actions(
+        actions: {
+          DismissIntent: CallbackAction<DismissIntent>(
+            onInvoke: (_) {
+              if (ModalCard.isImeComposing()) return null;
+              if (_settings) {
+                setState(() => _settings = false);
+              } else {
+                widget.onClose();
+              }
+              return null;
+            },
           ),
-          Row(
+        },
+        child: ColoredBox(
+          key: const ValueKey('ws-home'),
+          color: ground,
+          child: Stack(
             children: [
-              SizedBox(
-                width: side,
-                child: HomeSidebar(
-                  docs: _docs,
-                  samples: _samples,
-                  folder: widget.folder,
-                  selected: hero?.path,
-                  find: _findText,
-                  onChoose: _choose,
-                  onSample: _openSample,
-                  onClose: widget.onClose,
-                  settings: _settings,
-                  onSettings: () => setState(() => _settings = !_settings),
-                ),
-              ),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    final pad = Shape.s(16), gap = Shape.s(10);
-                    final sides = EdgeInsets.only(right: pad);
-                    final heroTall = (box.maxHeight * .26)
-                        .clamp(180.0, 260.0)
-                        .roundToDouble();
-                    final rowTall = ((box.maxWidth - pad) * .13)
-                        .clamp(100.0, 160.0)
-                        .roundToDouble();
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        ColoredBox(
-                          color: ground,
-                          child: Padding(
-                            padding: sides.copyWith(
-                              top: pad,
-                              bottom: Shape.s(10),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                SizedBox(
-                                  height: heroTall,
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      Expanded(
-                                        child: hero == null
-                                            ? HomeEmpty(
-                                                searching: _find.isNotEmpty,
-                                              )
-                                            : HomeHero(
-                                                d: hero,
-                                                index: shown.indexOf(hero),
-                                                note: hero.path == widget.open
-                                                    ? 'OPEN NOW'
-                                                    : hero.path ==
-                                                          widget.lastProject
-                                                    ? 'LAST OPENED'
-                                                    : 'PREVIEW',
-                                                action: hero.path == widget.open
-                                                    ? 'CONTINUE EDITING →'
-                                                    : 'OPEN →',
-                                                onOpen: () =>
-                                                    widget.onOpen(hero.path),
-                                              ),
-                                      ),
-                                      SizedBox(width: gap),
-                                      SizedBox(
-                                        width: Shape.z(160),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            Expanded(
-                                              child: HomeActionCard(
-                                                key: const ValueKey('home-new'),
-                                                glyph: AppGlyphs.plus,
-                                                label: 'NEW PROJECT',
-                                                solid: true,
-                                                onTap: widget.onNew,
-                                              ),
-                                            ),
-                                            if (widget.onFolder != null) ...[
-                                              SizedBox(height: gap),
-                                              Expanded(
-                                                child: HomeActionCard(
-                                                  key: const ValueKey(
-                                                    'home-folder',
-                                                  ),
-                                                  glyph: AppGlyphs.folder,
-                                                  label: 'CHANGE FOLDER',
-                                                  solid: false,
-                                                  onTap: _pickFolder,
-                                                ),
-                                              ),
-                                            ],
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                SizedBox(height: Shape.s(10)),
-                                HomeGridHeader(
-                                  count: shown.length,
-                                  byName: byName,
-                                  picked: _picked.length,
-                                  onByDate: () =>
-                                      setState(() => byName = false),
-                                  onByName: () => setState(() => byName = true),
-                                  onExport: () => widget.onExport([..._picked]),
-                                  onUnpick: () => setState(_picked.clear),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: ListView(
-                            padding: EdgeInsets.only(bottom: Shape.s(80)),
-                            children: [
-                              for (final block in homeBento(
-                                [
-                                  for (final (i, d) in shown.indexed)
-                                    card(d, i),
-                                ],
-                                rowTall,
-                                gap,
-                              ))
-                                Padding(padding: sides, child: block),
-                            ],
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-          if (_settings)
-            Positioned.fill(
-              child: Shortcuts(
-                shortcuts: const {
-                  SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
-                  SingleActivator(LogicalKeyboardKey.period, meta: true):
-                      DismissIntent(),
-                },
-                child: Actions(
-                  actions: {
-                    DismissIntent: CallbackAction<DismissIntent>(
-                      onInvoke: (_) {
-                        setState(() => _settings = false);
-                        return null;
-                      },
-                    ),
-                  },
-                  child: FocusScope(
-                    autofocus: true,
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: ExcludeFocus(
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () => setState(() => _settings = false),
-                              child: ColoredBox(
-                                color: Grey.g00.withValues(alpha: .45),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Center(
-                          child: HomeSettingsPopover(
-                            folder: widget.folder,
-                            onFolder: widget.onFolder != null
-                                ? _pickFolder
-                                : null,
-                            onSkin: (name) =>
-                                setState(() => ColorTheme.wear(name)),
-                            onClose: () => setState(() => _settings = false),
-                          ),
-                        ),
-                      ],
+              Positioned.fill(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: HomeCollage(
+                      tones: homeTones(),
+                      ink: Grey.g95,
+                      ground: ground,
+                      keep: Size(side, Shape.z(440)),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+              Row(
+                children: [
+                  SizedBox(
+                    width: side,
+                    child: HomeSidebar(
+                      docs: _docs,
+                      samples: _samples,
+                      folder: widget.folder,
+                      selected: hero?.path,
+                      find: _findText,
+                      onChoose: _choose,
+                      onSample: _openSample,
+                      onClose: widget.onClose,
+                      settings: _settings,
+                      onSettings: () => setState(() => _settings = !_settings),
+                    ),
+                  ),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final pad = Shape.s(16), gap = Shape.s(10);
+                        final sides = EdgeInsets.only(right: pad);
+                        final heroTall = (box.maxHeight * .26)
+                            .clamp(180.0, 260.0)
+                            .roundToDouble();
+                        final rowTall = ((box.maxWidth - pad) * .13)
+                            .clamp(100.0, 160.0)
+                            .roundToDouble();
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ColoredBox(
+                              color: ground,
+                              child: Padding(
+                                padding: sides.copyWith(
+                                  top: pad,
+                                  bottom: Shape.s(10),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    SizedBox(
+                                      height: heroTall,
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          Expanded(
+                                            child: hero == null
+                                                ? HomeEmpty(
+                                                    searching: _find.isNotEmpty,
+                                                  )
+                                                : HomeHero(
+                                                    d: hero,
+                                                    index: shown.indexOf(hero),
+                                                    note:
+                                                        hero.path == widget.open
+                                                        ? 'OPEN NOW'
+                                                        : hero.path ==
+                                                              widget.lastProject
+                                                        ? 'LAST OPENED'
+                                                        : 'PREVIEW',
+                                                    action:
+                                                        hero.path == widget.open
+                                                        ? 'CONTINUE EDITING →'
+                                                        : 'OPEN →',
+                                                    onOpen: () => widget.onOpen(
+                                                      hero.path,
+                                                    ),
+                                                  ),
+                                          ),
+                                          SizedBox(width: gap),
+                                          SizedBox(
+                                            width: Shape.z(160),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: [
+                                                Expanded(
+                                                  child: HomeActionCard(
+                                                    key: const ValueKey(
+                                                      'home-new',
+                                                    ),
+                                                    glyph: AppGlyphs.plus,
+                                                    label: 'NEW PROJECT',
+                                                    solid: true,
+                                                    onTap: widget.onNew,
+                                                  ),
+                                                ),
+                                                if (widget.onFolder !=
+                                                    null) ...[
+                                                  SizedBox(height: gap),
+                                                  Expanded(
+                                                    child: HomeActionCard(
+                                                      key: const ValueKey(
+                                                        'home-folder',
+                                                      ),
+                                                      glyph: AppGlyphs.folder,
+                                                      label: 'CHANGE FOLDER',
+                                                      solid: false,
+                                                      onTap: _pickFolder,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    SizedBox(height: Shape.s(10)),
+                                    HomeGridHeader(
+                                      count: shown.length,
+                                      byName: byName,
+                                      picked: _picked.length,
+                                      onByDate: () =>
+                                          setState(() => byName = false),
+                                      onByName: () =>
+                                          setState(() => byName = true),
+                                      onExport: () =>
+                                          widget.onExport([..._picked]),
+                                      onUnpick: () => setState(_picked.clear),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: ListView(
+                                padding: EdgeInsets.only(bottom: Shape.s(80)),
+                                children: [
+                                  for (final block in homeBento(
+                                    [
+                                      for (final (i, d) in shown.indexed)
+                                        card(d, i),
+                                    ],
+                                    rowTall,
+                                    gap,
+                                  ))
+                                    Padding(padding: sides, child: block),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              if (_settings)
+                Positioned.fill(
+                  child: Shortcuts(
+                    shortcuts: const {
+                      SingleActivator(LogicalKeyboardKey.escape):
+                          DismissIntent(),
+                      SingleActivator(LogicalKeyboardKey.period, meta: true):
+                          DismissIntent(),
+                    },
+                    child: Actions(
+                      actions: {
+                        DismissIntent: CallbackAction<DismissIntent>(
+                          onInvoke: (_) {
+                            if (ModalCard.isImeComposing()) return null;
+                            setState(() => _settings = false);
+                            return null;
+                          },
+                        ),
+                      },
+                      child: FocusScope(
+                        autofocus: true,
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: ExcludeFocus(
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () =>
+                                      setState(() => _settings = false),
+                                  child: ColoredBox(
+                                    color: Grey.g00.withValues(alpha: .45),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Center(
+                              child: HomeSettingsPopover(
+                                folder: widget.folder,
+                                onFolder: widget.onFolder != null
+                                    ? _pickFolder
+                                    : null,
+                                onSkin: (name) =>
+                                    setState(() => ColorTheme.wear(name)),
+                                onClose: () =>
+                                    setState(() => _settings = false),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -64,6 +64,7 @@ List<EaseHandle> easeHandles(Ease e) {
           param: h.param,
           fromX: h.fromX == null ? null : 1 - h.fromX!,
           fromY: h.fromY == null ? null : 1 - h.fromY!,
+          along: h.along,
           dashed: h.dashed,
           overshoot: h.overshoot,
           damping: h.damping,

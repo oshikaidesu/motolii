@@ -8,6 +8,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/inspector/card_actions.dart' show CardActions;
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/link_line.dart';
@@ -383,7 +384,15 @@ class _TextBodyState extends State<TextBody> {
                     '',
               ),
           ];
-    final range = _RangeValues(doc)..actions = doc.actions;
+    final range = _RangeValues(doc)
+      ..actions = CardActions(onSum: doc.actions.onSum);
+    range.numberDefaults
+      ..['v_size'] = 100
+      ..['v_letter_spacing'] = doc.get('v_letter_spacing') ?? 0
+      ..['v_baseline'] = 0;
+    for (final a in axes) {
+      range.numberDefaults['v_axis_${a.tag}'] = a.def;
+    }
     range.numbers
       ..['v_size'] = number(at('font-size', '100%'), (v) => v) ?? double.nan
       ..['v_letter_spacing'] =

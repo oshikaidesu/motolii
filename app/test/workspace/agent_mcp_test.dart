@@ -22,7 +22,8 @@ import 'package:motolii/inspector/custom_card_body.dart' show CardParamNames;
 import 'package:motolii/storage/agent_files.dart';
 import 'package:motolii/storage/agent_mcp_transport.dart';
 import 'package:motolii/storage/shelf_tags_file.dart'
-    show ownTagsAt, updateOwnTags;
+    show canonicalShelfTagId, ownTagsAt, updateOwnTags;
+import 'package:motolii/workspace/commands/keymap.dart' show activatorOf;
 import 'package:motolii/storage/reference_intake.dart'
     show
         detectMotoliiTarget,
@@ -1559,6 +1560,36 @@ struct Params {
     );
     expect(afterRemove, ['holo']);
     expect(ShelfTags.shared.ownOf('Effects', 'Holospot Prism'), {'holo'});
+    // File-path Effects shelf key and display-name Inspector/ACP key resolve identically.
+    expect(
+      canonicalShelfTagId('Effects', '/shelves/stylize/Holospot Prism.fs'),
+      'Holospot Prism',
+    );
+    expect(
+      ShelfTags.shared.ownOf('Effects', '/shelves/stylize/Holospot Prism.fs'),
+      {'holo'},
+    );
+    var tagNotified = 0;
+    void onTagChange() => tagNotified++;
+    ShelfTags.shared.addListener(onTagChange);
+    updateOwnTags(
+      'Effects',
+      '/shelves/stylize/Holospot Prism.fs',
+      add: ['prism'],
+    );
+    ShelfTags.shared.removeListener(onTagChange);
+    expect(tagNotified, greaterThan(0));
+    expect(ShelfTags.shared.ownOf('Effects', 'Holospot Prism'), {
+      'holo',
+      'prism',
+    });
+
+    // Keymap '+' parsing & low-confidence chat routing suppression.
+    expect(activatorOf('+'), isNotNull);
+    expect(activatorOf('cmd++'), isNotNull);
+    final casual = routeHeuristic('こんにちは、いい天気だね');
+    expect(casual.visual.score, lessThan(0.5));
+    expect(casual.motion.score, lessThan(0.5));
 
     final fonts = <AgentFontEntry>[
       (

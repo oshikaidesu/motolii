@@ -65,8 +65,9 @@ class _MacroKnobState extends State<MacroKnob> {
 
   void _dragUpdate(DragUpdateDetails d) {
     if (!_dragging) return;
-    final fine = HardwareKeyboard.instance.isShiftPressed ? 0.25 : 1.0;
-    final delta = (_startY - d.globalPosition.dy) * 0.7 * fine;
+    final k = HardwareKeyboard.instance;
+    final rate = k.isAltPressed ? 0.1 : (k.isShiftPressed ? 4.0 : 1.0);
+    final delta = (_startY - d.globalPosition.dy) * 0.7 * rate;
     final next = (_startVal + delta).clamp(0.0, 100.0);
     widget.doc.setMany({_id: next});
   }

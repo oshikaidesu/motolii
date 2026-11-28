@@ -84,10 +84,15 @@ class RulerMarks extends ChangeNotifier {
     return null;
   }
 
+  bool _cancelled = false;
+  int _workStartIn = 0;
+  int _workStartOut = 0;
+
   /// A press on the ruler at [p]: picks up the marker, the end of the work area or the work area under it, or else
   /// moves the playhead there.
   void down(Offset p) {
     final v = _viewport.view, f = v.frameAt(p.dx);
+    _cancelled = false;
     _workDrag = null;
     if (flagAt(p) case final flag?) {
       _markHeld = flag;
@@ -98,13 +103,20 @@ class RulerMarks extends ChangeNotifier {
     }
     if (p.dy <= TimelineMetrics.band + 2) {
       final a = v.x(_workIn), b = v.x(_workOut);
+      _workStartIn = _workIn;
+      _workStartOut = _workOut;
       if ((p.dx - a).abs() <= 6) {
         _workDrag = 0;
+        _workGrab = f - _workIn;
+        return;
       } else if ((p.dx - b).abs() <= 6) {
         _workDrag = 1;
+        _workGrab = f - _workOut;
+        return;
       } else if (p.dx > a && p.dx < b) {
         _workDrag = 2;
         _workGrab = f - _workIn;
+        return;
       }
     }
     move(p);
@@ -112,6 +124,7 @@ class RulerMarks extends ChangeNotifier {
 
   /// The pointer moved to [p] during a drag on the ruler.
   void move(Offset p) {
+    if (_cancelled) return;
     final f = _viewport.view.frameAt(p.dx).round();
     if (_markHeld != null) {
       _markTo = (_viewport.view.frameAt(p.dx) - _markGrab).round().clamp(
@@ -132,13 +145,15 @@ class RulerMarks extends ChangeNotifier {
     switch (_workDrag) {
       case 0:
         // Allow short ~0.1s work areas for looping tight micro-motions.
-        _workIn = f.clamp(
+        final target = (_viewport.view.frameAt(p.dx) - _workGrab).round();
+        _workIn = target.clamp(
           0,
           (_workOut - minSpan).clamp(0, WorkspaceController.duration),
         );
         notifyListeners();
       case 1:
-        _workOut = f.clamp(
+        final target = (_viewport.view.frameAt(p.dx) - _workGrab).round();
+        _workOut = target.clamp(
           (_workIn + minSpan).clamp(0, WorkspaceController.duration),
           WorkspaceController.duration,
         );
@@ -165,6 +180,10 @@ class RulerMarks extends ChangeNotifier {
 
   /// Ends a drag on the ruler. The work area becomes the project's on release, as one undo step.
   void end() {
+    if (_cancelled) {
+      _cancelled = false;
+      return;
+    }
     if (_markHeld case (final at, final name)?) {
       _markHeld = null;
       final to = _markTo / WorkspaceController.fps;
@@ -183,7 +202,8 @@ class RulerMarks extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (_workDrag != null) {
+    if (_workDrag != null &&
+        (_workIn != _workStartIn || _workOut != _workStartOut)) {
       workspace!.after(
         timeline_service.setWorkArea(
           workspace!,
@@ -197,6 +217,7 @@ class RulerMarks extends ChangeNotifier {
 
   /// Escape pressed while dragging: cancel without writing.
   void cancel() {
+    _cancelled = true;
     _markHeld = null;
     _workDrag = null;
     takeWorkArea();

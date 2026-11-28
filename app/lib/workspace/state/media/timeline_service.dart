@@ -321,7 +321,8 @@ int stretchLayerSpeed(
   word: '$hold $now',
 );
 
-/// Writes fade-in and fade-out durations onto [layer]'s `volume` keyframes in one undo step.
+/// Writes fade-in and fade-out durations onto [layer]'s `volume` keyframes in one undo step,
+/// preserving any interior volume automation keyframes outside the fade ramps.
 int applyAudioFade(
   WorkspaceController ws,
   int layer, {
@@ -332,24 +333,34 @@ int applyAudioFade(
   required double peak,
 }) {
   final m = ws.inside!;
+  final fps = WorkspaceController.fps;
   final level = peak > 0.01 ? peak : 1.0;
+  final fadeInEnd = (inF + fadeInF) / fps;
+  final fadeOutStart = (outF - fadeOutF) / fps;
+  const eps = 1e-4;
+  // Preserve existing interior volume keyframes between the fade-in end and fade-out start.
+  final interior = <(double, double)>[];
+  for (final sec in m.keyTimes(layer, 'volume')) {
+    if (sec > fadeInEnd + eps && sec < fadeOutStart - eps) {
+      final v = m.value(layer, 'volume', sec);
+      if (v != null) interior.add((sec, v));
+    }
+  }
   final keys = buildAudioFadeKeys(
     inF: inF,
     outF: outF,
     fadeInF: fadeInF,
     fadeOutF: fadeOutF,
     peak: level,
-    fps: WorkspaceController.fps,
+    fps: fps,
   );
   m.later('together', number: 1);
-  m.later(
-    'stay',
-    layer: layer,
-    name: 'volume',
-    number: inF / WorkspaceController.fps,
-  );
+  m.later('stay', layer: layer, name: 'volume', number: inF / fps);
   m.later('set', layer: layer, name: 'volume', number: level);
   for (final (sec, val) in keys) {
+    m.later('key', layer: layer, name: 'volume', word: '$sec', number: val);
+  }
+  for (final (sec, val) in interior) {
     m.later('key', layer: layer, name: 'volume', word: '$sec', number: val);
   }
   return m.later('together');

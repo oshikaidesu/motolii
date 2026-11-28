@@ -56,7 +56,7 @@ class TypedField extends StatefulWidget {
     this.standing = false,
     this.pickOnFocus = false,
     this.sayOnLeave = true,
-    this.escapes = false,
+    this.escapes = true,
     this.hold,
     this.onPick,
     this.styled,

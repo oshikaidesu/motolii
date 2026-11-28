@@ -377,7 +377,21 @@ class WorkspaceController extends ChangeNotifier {
   bool aimsOpen(int id) => folds.aimsOpen(id);
   void twirl(Iterable<int> ids) => folds.twirl(ids);
   bool groupOpen(int id) => folds.groupOpen(id);
-  void turnGroup(int id) => folds.turnGroup(id);
+  void turnGroup(int id) {
+    folds.turnGroup(id);
+    if (!folds.groupOpen(id)) {
+      // If a folded child layer or its keys/stretches remain selected, promote selection to the parent group.
+      final folded = folds.foldedAway;
+      final selFolded = selected != null && folded[selected] == id;
+      final manyFolded = many.any((m) => folded[m] == id);
+      final keysFolded = keys.any((k) => folded[k.layer] == id);
+      final stretchFolded = stretches.any((s) => folded[s.layer] == id);
+      if (selFolded || manyFolded || keysFolded || stretchFolded) {
+        select(id);
+      }
+    }
+  }
+
   Map<int, int> get foldedAway => folds.foldedAway;
 
   // Splits an effect list entry into (id, path). Format: "a1b2c3:/…/blur.wgsl".

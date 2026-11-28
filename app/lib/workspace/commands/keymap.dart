@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/storage/keybindings_file.dart';
+import 'package:motolii/widgets/modal_card.dart' show ModalCard;
 
 /// The default keys: Ableton Live 12's (manual chapter 42; command_actions.dart says where each comes from),
 /// the standard Mac ones (New, Undo, Cut, Copy, Paste, Select All), and the canvas tools.
@@ -142,9 +143,21 @@ class Keymap {
       a.alt == b.alt;
 }
 
-/// Parses a key written as "cmd+shift+z", "space" or "left" into a [SingleActivator]; null if the key is unknown.
+/// Parses a key written as "cmd+shift+z", "space", "left", "+" or "cmd++" into a [SingleActivator]; null if unknown.
 SingleActivator? activatorOf(String said) {
-  final parts = said.toLowerCase().split('+').map((p) => p.trim()).toList();
+  final raw = said.trim().toLowerCase();
+  if (raw.isEmpty) return null;
+  final List<String> parts;
+  if (raw == '+') {
+    parts = const ['+'];
+  } else if (raw.endsWith('++')) {
+    parts = [
+      ...raw.substring(0, raw.length - 2).split('+').map((p) => p.trim()),
+      '+',
+    ];
+  } else {
+    parts = raw.split('+').map((p) => p.trim()).toList();
+  }
   final key =
       _keys[parts.last] ??
       (parts.last.length == 1
@@ -220,6 +233,7 @@ const _keys = {
   'enter': LogicalKeyboardKey.enter,
   'escape': LogicalKeyboardKey.escape,
   'tab': LogicalKeyboardKey.tab,
+  'plus': LogicalKeyboardKey.add,
   'f1': LogicalKeyboardKey.f1,
   'f2': LogicalKeyboardKey.f2,
   'f3': LogicalKeyboardKey.f3,
@@ -250,17 +264,22 @@ class KeymapShortcuts extends StatelessWidget {
     required this.keymap,
     required this.commands,
     required this.child,
+    this.enabled = true,
   });
   final Keymap keymap;
   final Map<String, VoidCallback> commands;
   final Widget child;
+  final bool enabled;
   @override
   Widget build(BuildContext context) => Shortcuts(
     shortcuts: {
       for (final (a, c) in keymap.pairs)
         a: CommandIntent(c, !a.meta && !a.control && !a.alt),
     },
-    child: Actions(actions: {CommandIntent: _Command(commands)}, child: child),
+    child: Actions(
+      actions: {CommandIntent: _Command(commands, enabled: enabled)},
+      child: child,
+    ),
   );
 }
 
@@ -273,21 +292,30 @@ bool isTextInputFocused() {
 }
 
 class _Command extends Action<CommandIntent> {
-  _Command(this.commands);
+  _Command(this.commands, {required this.enabled});
   final Map<String, VoidCallback> commands;
+  final bool enabled;
 
-  static const _textEditingCommands = {
-    'edit.selectAll',
-    'edit.copy',
-    'edit.paste',
-    'edit.cut',
+  // Only global file/undo commands may fire while typing text or code; all
+  // other shortcuts (Opt+Arrow word move, Cmd+D, Cmd+[/], etc.) belong to the editor.
+  static const _allowedInTextInput = {
+    'file.new',
+    'file.open',
+    'file.home',
+    'file.save',
+    'file.render',
+    'file.settings',
+    'edit.undo',
+    'edit.redo',
   };
 
   @override
   bool isEnabled(CommandIntent intent) =>
+      enabled &&
+      !ModalCard.isAnyOpen &&
       commands.containsKey(intent.name) &&
-      !(isTextInputFocused() &&
-          (intent.plain || _textEditingCommands.contains(intent.name)));
+      (!isTextInputFocused() ||
+          (!intent.plain && _allowedInTextInput.contains(intent.name)));
   @override
   Object? invoke(CommandIntent intent) {
     commands[intent.name]?.call();

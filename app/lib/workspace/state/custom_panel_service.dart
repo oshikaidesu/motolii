@@ -672,6 +672,7 @@ bool _dispatchCommonDocOp(
 void applyCustomPanelOps(
   WorkspaceController ws,
   List<PanelDocOp> ops, {
+  bool grouped = true,
   void Function(bool done, String why)? onDone,
 }) {
   final m = ws.inside;
@@ -689,19 +690,19 @@ void applyCustomPanelOps(
     'preset_delete',
   };
   final docOps = ops.where((o) => !nonDocOps.contains(o.op)).toList();
-  var grouped = false;
+  var openedGroup = false;
   int? lastTicket;
   void ensureGroup() {
-    if (!grouped) {
+    if (grouped && !openedGroup) {
       groupBegin(ws);
-      grouped = true;
+      openedGroup = true;
     }
   }
 
   void closeGroup() {
-    if (grouped) {
+    if (openedGroup) {
       lastTicket = groupEnd(ws);
-      grouped = false;
+      openedGroup = false;
     }
   }
 

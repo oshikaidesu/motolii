@@ -30,7 +30,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
   RulerMarks get ruler;
   TimelineRows get rows;
 
-  void setZoom(double z, {int? anchor, double? scroll});
+  void setZoom(double z, {int? anchor, double? scroll, bool animate = true});
   void fitView();
 
   final rulerMenu = GlobalKey<ContextMenuState>();

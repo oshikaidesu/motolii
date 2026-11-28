@@ -277,6 +277,10 @@ class _StageViewState extends State<StageView>
     }
     if (oldWidget.tool.make != widget.tool.make) {
       _draw.endPenPath(); // Another tool: the pen's next point starts a new shape.
+      _cropping = null;
+    } else if (oldWidget.selected != widget.selected) {
+      _cropping = null;
+      _draw.endPenPath();
     }
   }
 
@@ -383,7 +387,7 @@ class _StageViewState extends State<StageView>
     return p > 0 ? p : null;
   }
 
-  /// Pans by [by] (two-finger trackpad movement). Smoothly detaches from Fit if panned.
+  /// Pans by [by] (two-finger trackpad or middle-mouse drag). Smoothly detaches from Fit if panned.
   void _panBy(Offset by, StageViewport v) {
     _stopZoomAnim();
     setState(() {
@@ -391,6 +395,15 @@ class _StageViewState extends State<StageView>
       _pan = v.clampPan(_pan + by);
     });
   }
+
+  /// Centers the viewport on composition coordinate [compPoint] (used by StageNavigator click/drag).
+  void _panTo(Offset compPoint, StageViewport v) {
+    final targetScreen = v.toScreen(compPoint);
+    final delta = v.area.center - targetScreen;
+    _panBy(delta, v);
+  }
+
+  bool _midPanning = false;
 
   final _menu = GlobalKey<ContextMenuState>();
 
@@ -516,243 +529,263 @@ class _StageViewState extends State<StageView>
                     _panBy(by, v);
                   }
                 },
-                child: MouseRegion(
-                  cursor: stageCursor,
-                  onHover: (e) {
-                    widget.cursor.value = v.toComposition(e.localPosition);
-                    final h = _hitLocal(v, e.localPosition);
-                    final penLive =
-                        widget.tool.make == 'pen' && _draw.penLast != null;
-                    if (h != _hover || penLive) {
-                      setState(() {
-                        _hover = h;
+                child: Listener(
+                  onPointerDown: (e) {
+                    if (e.buttons == kMiddleMouseButton) {
+                      _midPanning = true;
+                    }
+                  },
+                  onPointerMove: (e) {
+                    if (_midPanning && (e.buttons & kMiddleMouseButton) != 0) {
+                      _panBy(e.delta, v);
+                    }
+                  },
+                  onPointerUp: (_) => _midPanning = false,
+                  onPointerCancel: (_) => _midPanning = false,
+                  child: MouseRegion(
+                    cursor: _midPanning
+                        ? SystemMouseCursors.grabbing
+                        : stageCursor,
+                    onHover: (e) {
+                      widget.cursor.value = v.toComposition(e.localPosition);
+                      final h = _hitLocal(v, e.localPosition);
+                      final penLive =
+                          widget.tool.make == 'pen' && _draw.penLast != null;
+                      if (h != _hover || penLive) {
+                        setState(() {
+                          _hover = h;
+                          _hoverLocal = e.localPosition;
+                        });
+                      } else {
                         _hoverLocal = e.localPosition;
-                      });
-                    } else {
-                      _hoverLocal = e.localPosition;
-                    }
-                  },
-                  onExit: (_) {
-                    widget.cursor.value = null;
-                    if (_hover != null || _hoverLocal != null) {
-                      setState(() {
-                        _hover = null;
-                        _hoverLocal = null;
-                      });
-                    }
-                  },
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    supportedDevices: pressingDevices,
-                    onSecondaryTapDown: (d) {
-                      // Context menu for the layer under the pointer, same as on its bar.
-                      final ws = WorkspaceScope.read(context),
-                          id = _hitLocal(v, d.localPosition),
-                          l = ws.layers.where((l) => l.id == id).firstOrNull;
-                      // On the empty stage, what can be done there.
-                      _menu.currentState?.show(
-                        d.localPosition,
-                        l != null
-                            ? layerContextMenu(context, ws, l)
-                            : emptyContextMenu(context, ws),
-                      );
+                      }
                     },
-                    onTapUp: (d) {
-                      widget.onPoke?.call();
-                      if (widget.tool.make == 'pen') {
-                        return _draw.pen(
-                          v,
-                          d.localPosition,
-                          d.localPosition,
-                        ); // A click makes a corner point.
+                    onExit: (_) {
+                      widget.cursor.value = null;
+                      if (_hover != null || _hoverLocal != null) {
+                        setState(() {
+                          _hover = null;
+                          _hoverLocal = null;
+                        });
                       }
-                      if (widget.tool.make == 'brush') {
-                        return; // A stroke is drawn, not clicked.
-                      }
-                      if (widget.tool.make == 'camera') {
-                        final ws = WorkspaceScope.read(context);
-                        if (stageConnected(ws) && !ws.hasCamera) {
-                          ensureCameraLayer(ws);
+                    },
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      supportedDevices: pressingDevices,
+                      onSecondaryTapDown: (d) {
+                        // Context menu for the layer under the pointer, same as on its bar.
+                        final ws = WorkspaceScope.read(context),
+                            id = _hitLocal(v, d.localPosition),
+                            l = ws.layers.where((l) => l.id == id).firstOrNull;
+                        // On the empty stage, what can be done there.
+                        _menu.currentState?.show(
+                          d.localPosition,
+                          l != null
+                              ? layerContextMenu(context, ws, l)
+                              : emptyContextMenu(context, ws),
+                        );
+                      },
+                      onTapUp: (d) {
+                        widget.onPoke?.call();
+                        if (pickingTarget) {
+                          final hit = _hitLocal(v, d.localPosition),
+                              ws = WorkspaceScope.read(context);
+                          ws.setView('stage.pickTarget', false);
+                          if (hit != null && hit != activeCam) {
+                            _camera.tapLayer(hit);
+                          }
                           return;
                         }
-                        _camera.tapLayer(_hitLocal(v, d.localPosition));
-                        return;
-                      }
-                      if (widget.tool.make != null) {
-                        return _draw.drawAt(
-                          v,
-                          d.localPosition,
-                        ); // A click creates one layer there.
-                      }
-                      final hit = _hitLocal(v, d.localPosition),
-                          ws = WorkspaceScope.read(context);
-                      if (pickingTarget) {
-                        ws.setView('stage.pickTarget', false);
-                        if (hit != null && hit != activeCam) {
-                          _camera.tapLayer(hit);
+                        if (widget.tool.make == 'pen') {
+                          return _draw.pen(
+                            v,
+                            d.localPosition,
+                            d.localPosition,
+                          ); // A click makes a corner point.
                         }
-                        return;
-                      }
-                      if (selectedIsCamera &&
-                          HardwareKeyboard.instance.isAltPressed &&
-                          hit != null &&
-                          hit != activeCam) {
-                        _camera.tapLayer(hit);
-                        return;
-                      }
-                      final keys = clickKeys();
-                      if (keys.add || keys.span) {
-                        return hit == null ? null : clickLayer(ws, hit); // Shift or Cmd adds or removes the layer; on empty space nothing is lost.
-                      }
-                      final twice = hit != null && hit == _tapped;
-                      _tapWait?.cancel();
-                      _tapped = twice ? null : hit;
-                      if (!twice) {
-                        _tapWait = Timer(
-                          kDoubleTapTimeout,
-                          () => _tapped = null,
-                        );
-                      }
-                      applyLayerSelection(ws, [?hit], lead: hit);
-                      final crop = twice && _croppable(hit) ? hit : null;
-                      if (crop != _cropping) setState(() => _cropping = crop);
-                    },
-                    dragStartBehavior: DragStartBehavior.down, // Grab the layer where the pointer went down, not where it had got to when the drag was recognised.
-                    onPanStart: (d) => pointer.start(v, d.localPosition),
-                    onPanUpdate: (d) => pointer.update(v, d.localPosition),
-                    onPanEnd: (_) => pointer.end(v),
-                    onPanCancel: pointer.cancel,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        RepaintBoundary(
-                          child: CustomPaint(
-                            painter: painter(
-                              widget.texture == null
-                                  ? ViewPart.all
-                                  : ViewPart.under,
-                            ),
-                          ),
-                        ),
-                        if (desk.id case final deskId?
-                            when widget.texture != null) ...[
-                          // The whole pane as the engine draws it: the area off the stage is half covered and the selected layer is marked.
-                          Positioned.fromRect(
-                            rect: v.area,
-                            child: IgnorePointer(
-                              child: Texture(
-                                textureId: deskId,
-                                filterQuality: FilterQuality.medium,
-                              ),
-                            ),
-                          ),
-                          Positioned.fromRect(
-                            rect: v.compositionRect,
-                            child: const IgnorePointer(
-                              child: SizedBox(key: ValueKey('ws-stage-comp')),
-                            ),
-                          ), // Where the canvas lies inside it.
-                        ] else
-                          Positioned.fromRect(
-                            rect: v.compositionRect,
-                            child: IgnorePointer(
-                              child: widget.texture == null
-                                  ? const SizedBox(
-                                      key: ValueKey('ws-stage-comp'),
-                                    )
-                                  : ClipRect(
-                                      key: const ValueKey('ws-stage-comp'),
-                                      child: Texture(
-                                        textureId: widget.texture!,
-                                        filterQuality: FilterQuality.medium,
-                                      ),
-                                    ),
-                            ),
-                          ),
-                        if (widget.snapshot case final shot?) // While Show Snapshot is held, the earlier frame is drawn over the canvas.
-                          Positioned.fromRect(
-                            rect: v.compositionRect,
-                            child: IgnorePointer(
-                              child: Image(
-                                image: snapshotImage(shot),
-                                key: const ValueKey('ws-stage-snapshot'),
-                                fit: BoxFit.fill,
-                                gaplessPlayback: true,
-                              ),
-                            ),
-                          ),
-                        if (!quiet &&
-                            widget.selected != null &&
-                            stageConnected(WorkspaceScope.read(context))) // The selected path's own points, so they can be grabbed.
-                          IgnorePointer(
-                            child: CustomPaint(
-                              size: Size.infinite,
-                              painter: PointsPainter(
-                                [
-                                  for (final p in stagePathPoints(
-                                    WorkspaceScope.read(context),
-                                    widget.selected!,
-                                  ))
-                                    v.toScreen(p),
-                                ],
-                                [
-                                  for (final (h, o) in stagePathHandles(
-                                    WorkspaceScope.read(context),
-                                    widget.selected!,
-                                  ))
-                                    (v.toScreen(h), v.toScreen(o)),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ?stageDrawPreview(
-                          draw: _draw,
-                          view: v,
-                          last: pointer.last,
-                          hover: _hoverLocal,
-                          make: widget.tool.make,
-                        ),
-                        ?stageHeldSays(drag: _drag, last: pointer.last),
-                        if (widget.texture != null)
-                          IgnorePointer(
+                        if (widget.tool.make == 'brush') {
+                          return; // A stroke is drawn, not clicked.
+                        }
+                        if (widget.tool.make == 'camera') {
+                          final ws = WorkspaceScope.read(context);
+                          if (stageConnected(ws) && !ws.hasCamera) {
+                            ensureCameraLayer(ws, keepTool: true);
+                            return;
+                          }
+                          _camera.tapLayer(_hitLocal(v, d.localPosition));
+                          return;
+                        }
+                        if (widget.tool.make != null) {
+                          return _draw.drawAt(
+                            v,
+                            d.localPosition,
+                          ); // A click creates one layer there.
+                        }
+                        final hit = _hitLocal(v, d.localPosition),
+                            ws = WorkspaceScope.read(context);
+                        if (selectedIsCamera &&
+                            HardwareKeyboard.instance.isAltPressed &&
+                            hit != null &&
+                            hit != activeCam) {
+                          _camera.tapLayer(hit);
+                          return;
+                        }
+                        final keys = clickKeys();
+                        if (keys.add || keys.span) {
+                          return hit == null ? null : clickLayer(ws, hit); // Shift or Cmd adds or removes the layer; on empty space nothing is lost.
+                        }
+                        final twice = hit != null && hit == _tapped;
+                        _tapWait?.cancel();
+                        _tapped = twice ? null : hit;
+                        if (!twice) {
+                          _tapWait = Timer(
+                            kDoubleTapTimeout,
+                            () => _tapped = null,
+                          );
+                        }
+                        applyLayerSelection(ws, [?hit], lead: hit);
+                        final crop = twice && _croppable(hit) ? hit : null;
+                        if (crop != _cropping) setState(() => _cropping = crop);
+                      },
+                      dragStartBehavior: DragStartBehavior.down, // Grab the layer where the pointer went down, not where it had got to when the drag was recognised.
+                      onPanStart: (d) => pointer.start(v, d.localPosition),
+                      onPanUpdate: (d) => pointer.update(v, d.localPosition),
+                      onPanEnd: (_) => pointer.end(v),
+                      onPanCancel: pointer.cancel,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          RepaintBoundary(
                             child: CustomPaint(
                               painter: painter(
-                                ViewPart.over,
-                                marked: desk.id != null,
+                                widget.texture == null
+                                    ? ViewPart.all
+                                    : ViewPart.under,
                               ),
                             ),
                           ),
-                        if (widget.rulers)
-                          IgnorePointer(
-                            child: CustomPaint(
-                              painter: RulerPainter(v, widget.cursor, scene),
+                          if (desk.id case final deskId?
+                              when widget.texture != null) ...[
+                            // The whole pane as the engine draws it: the area off the stage is half covered and the selected layer is marked.
+                            Positioned.fromRect(
+                              rect: v.area,
+                              child: IgnorePointer(
+                                child: Texture(
+                                  textureId: deskId,
+                                  filterQuality: FilterQuality.medium,
+                                ),
+                              ),
                             ),
+                            Positioned.fromRect(
+                              rect: v.compositionRect,
+                              child: const IgnorePointer(
+                                child: SizedBox(key: ValueKey('ws-stage-comp')),
+                              ),
+                            ), // Where the canvas lies inside it.
+                          ] else
+                            Positioned.fromRect(
+                              rect: v.compositionRect,
+                              child: IgnorePointer(
+                                child: widget.texture == null
+                                    ? const SizedBox(
+                                        key: ValueKey('ws-stage-comp'),
+                                      )
+                                    : ClipRect(
+                                        key: const ValueKey('ws-stage-comp'),
+                                        child: Texture(
+                                          textureId: widget.texture!,
+                                          filterQuality: FilterQuality.medium,
+                                        ),
+                                      ),
+                              ),
+                            ),
+                          if (widget.snapshot case final shot?) // While Show Snapshot is held, the earlier frame is drawn over the canvas.
+                            Positioned.fromRect(
+                              rect: v.compositionRect,
+                              child: IgnorePointer(
+                                child: Image(
+                                  image: snapshotImage(shot),
+                                  key: const ValueKey('ws-stage-snapshot'),
+                                  fit: BoxFit.fill,
+                                  gaplessPlayback: true,
+                                ),
+                              ),
+                            ),
+                          if (!quiet &&
+                              widget.selected != null &&
+                              stageConnected(WorkspaceScope.read(context))) // The selected path's own points, so they can be grabbed.
+                            IgnorePointer(
+                              child: CustomPaint(
+                                size: Size.infinite,
+                                painter: PointsPainter(
+                                  [
+                                    for (final p in stagePathPoints(
+                                      WorkspaceScope.read(context),
+                                      widget.selected!,
+                                    ))
+                                      v.toScreen(p),
+                                  ],
+                                  [
+                                    for (final (h, o) in stagePathHandles(
+                                      WorkspaceScope.read(context),
+                                      widget.selected!,
+                                    ))
+                                      (v.toScreen(h), v.toScreen(o)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ?stageDrawPreview(
+                            draw: _draw,
+                            view: v,
+                            last: pointer.last,
+                            hover: _hoverLocal,
+                            make: widget.tool.make,
+                            fromCentre: widget.tool.fromCentre,
                           ),
-                        PickMarks(scene: scene, v: v, lasso: _draw.lasso),
-                        // The brush path so far, drawn thin; once released the stroke belongs to the engine.
-                        if (_draw.brush case final way?)
-                          IgnorePointer(
-                            child: CustomPaint(painter: BrushWay(way)),
-                          ),
-                        Positioned(
-                          left: _ruler + StageTokens.pad,
-                          bottom: StageTokens.pad,
-                          child: Hud(scale: v.scale, cursor: widget.cursor),
-                        ),
-                        if (widget.navigator &&
-                            (_customScale != null || widget.zoom != 0) &&
-                            box.maxWidth > 360 &&
-                            box.maxHeight > 220)
+                          ?stageHeldSays(drag: _drag, last: pointer.last),
+                          if (widget.texture != null)
+                            IgnorePointer(
+                              child: CustomPaint(
+                                painter: painter(
+                                  ViewPart.over,
+                                  marked: desk.id != null,
+                                ),
+                              ),
+                            ),
+                          if (widget.rulers)
+                            IgnorePointer(
+                              child: CustomPaint(
+                                painter: RulerPainter(v, widget.cursor, scene),
+                              ),
+                            ),
+                          PickMarks(scene: scene, v: v, lasso: _draw.lasso),
+                          // The brush path so far, drawn thin; once released the stroke belongs to the engine.
+                          if (_draw.brush case final way?)
+                            IgnorePointer(
+                              child: CustomPaint(painter: BrushWay(way)),
+                            ),
                           Positioned(
-                            right: StageTokens.pad,
+                            left: _ruler + StageTokens.pad,
                             bottom: StageTokens.pad,
-                            child: StageNavigator(
-                              scene: scene,
-                              view: v,
-                              texture: widget.texture,
-                            ),
+                            child: Hud(scale: v.scale, cursor: widget.cursor),
                           ),
-                      ],
+                          if (widget.navigator &&
+                              (_customScale != null || widget.zoom != 0) &&
+                              box.maxWidth > 360 &&
+                              box.maxHeight > 220)
+                            Positioned(
+                              right: StageTokens.pad,
+                              bottom: StageTokens.pad,
+                              child: StageNavigator(
+                                scene: scene,
+                                view: v,
+                                texture: widget.texture,
+                                onPanTo: (pt) => _panTo(pt, v),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

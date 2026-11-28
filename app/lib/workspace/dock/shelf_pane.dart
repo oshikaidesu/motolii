@@ -192,6 +192,16 @@ class _ShelfPaneState extends State<ShelfPane> {
       ..ensureVisualUpdate();
   }
 
+  void _tagsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    ShelfTags.shared.addListener(_tagsChanged);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -208,6 +218,7 @@ class _ShelfPaneState extends State<ShelfPane> {
 
   @override
   void dispose() {
+    ShelfTags.shared.removeListener(_tagsChanged);
     for (final a in const [WorkspaceAspect.layers, WorkspaceAspect.picked]) {
       _ws?.on[a]!.removeListener(_later);
     }

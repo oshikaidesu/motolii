@@ -202,7 +202,7 @@ class _FileTileState extends State<FileTile> {
     final c = widget.c,
         media = widget.media,
         list = widget.list,
-        sel = list || media.picked.isEmpty
+        sel = media.picked.isEmpty
             ? c.sel == n.id
             : media.picked.contains(n.id),
         t = mediaTypeOf(n.g);
@@ -221,7 +221,7 @@ class _FileTileState extends State<FileTile> {
       says: meta,
       onTap: () => openNode(n, c, media, widget.shown),
       onMenu: widget.onMenu,
-      onApply: !list && can && !n.folder
+      onApply: can && !n.folder
           ? () => MediaCommands(c, media).placeFile(n)
           : null, // Double-click or drag to the canvas places the file.
       onMove: _film && !_playing

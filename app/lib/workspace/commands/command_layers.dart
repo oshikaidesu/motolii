@@ -7,12 +7,11 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/edits/keyframe_edits.dart';
-import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
-    show unkeyStretches;
 import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/document/command_writes.dart';
 import 'package:motolii/workspace/state/media/create_service.dart'
     show addLayer;
+import 'package:motolii/workspace/state/ease/ease_writes.dart' show settleEase;
 import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd, sayWord, setNumber, valueOf, wordOf;
@@ -23,6 +22,8 @@ import 'package:motolii/workspace/state/stage/stage_service.dart'
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     show loudnessOf, removeMarker, reorderLayer, setLayerVisible;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/tool_panel/ease/ease_writer.dart'
+    show easeStretches;
 import 'package:motolii/workspace/workspace.dart';
 
 extension LayerCommands on WorkspaceState {
@@ -131,10 +132,11 @@ extension LayerCommands on WorkspaceState {
           return ws.after(removeMarker(ws, at));
         }
         if (ws.stretches.isNotEmpty) {
-          groupBegin(ws);
-          unkeyStretches(ws, ws.stretches);
-          ws.clearKeys();
-          ws.after(groupEnd(ws), (_, _) => ws.reread());
+          // Deleting a selected stretch resets its easing to Linear without removing keyframes.
+          final all = easeStretches(ws);
+          if (all.isNotEmpty) {
+            settleEase(ws, 'linear', all, (_) {});
+          }
           return;
         }
         // Selected keyframes are removed instead of the layer.
@@ -197,22 +199,26 @@ extension LayerCommands on WorkspaceState {
       'thing.groupMask': () => group('mask'),
       'thing.groupExclude': () => group('exclude'),
       'thing.ungroup': () {
-        // Releases the layers of the selected group where they are and removes the null, as one undo step.
-        final g = ws.selected;
-        if (!projectOpen(ws) || g == null || wordOf(ws, g, 'shape') != 'null') {
-          return;
-        }
-        final kids = [
-          for (final t in stageLayers(ws))
-            if (stageParentOf(ws, t) == g) t,
+        // Releases the layers of every selected group where they are and removes each null, as one undo step.
+        if (!projectOpen(ws)) return;
+        final groups = [
+          for (final g in pickedLayers())
+            if (wordOf(ws, g, 'shape') == 'null') g,
         ];
+        if (groups.isEmpty) return;
+        final kids = <int>[];
         groupBegin(ws);
-        for (final t in kids) {
-          setNumber(ws, t, 'parent', 0);
+        for (final g in groups) {
+          for (final t in stageLayers(ws)) {
+            if (stageParentOf(ws, t) == g) {
+              setNumber(ws, t, 'parent', 0);
+              kids.add(t);
+            }
+          }
+          removeLayer(ws, g);
         }
-        removeLayer(ws, g);
         ws.after(groupEnd(ws), (_, _) => ws.reread());
-        ws.pickMany(kids);
+        if (kids.isNotEmpty) ws.pickMany(kids);
       },
       'thing.unlinkElement': () {
         // The element becomes a plain group and no longer follows its file.
