@@ -35,9 +35,8 @@ class ShelfMap {
   final places = ValueNotifier<Map<String, Offset>>(const {});
   final laying = ValueNotifier<bool>(false);
 
-  /// How tightly the islands are drawn together, from 0 to 1 (the `squeeze` of [spreadApart], Obsidian's graph "Center
-  /// force"). It starts at 0, which gives the map as FontMap lays it out.
-  final squeeze = ValueNotifier<double>(0);
+  /// How tightly the open world pulls together, from 0 to 1 (Obsidian's graph "Center force").
+  final squeeze = ValueNotifier<double>(0.25);
   bool _disposed = false;
   String? _for;
 

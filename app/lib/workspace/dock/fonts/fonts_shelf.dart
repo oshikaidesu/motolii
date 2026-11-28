@@ -185,10 +185,10 @@ class _FontsShelfState extends State<FontsShelf> {
                                       ..[all.indexOf(k)] = 1,
                                 ],
                               ],
-                              const [1, 0.5],
-                            ); // The font style is blended in at half weight so fonts of the same style group together.
+                              const [1, 0.18],
+                            ); // Gentle style bias keeps the font space one seamless open world instead of isolated islands.
                           },
-                          also: '${clip ?? ''} kinds',
+                          also: '${clip ?? ''} openworld',
                         );
                         final byPath = {for (final f in list) ?f.path: f};
                         String fontGroupOf(FontFile f) {

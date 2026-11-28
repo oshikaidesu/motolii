@@ -35,9 +35,8 @@ class EffectsController {
   final byName = Expando<List<(String, ShelfItem)>>();
 
   /// The Effects map's coordinates for the effects whose tile frames are read from [homes].
-  /// An effect is placed by how it looks, from CLIP at three of its sixteen frames so motion counts (or tiny colours), and what it is for ([kinds], the engine's label, such as an ISF's CATEGORIES or its startImage, endImage and progress, see isf.cpp).
-  /// The kind is weighted twice as much as the look: each kind becomes an island with similar effects near each other,
-  /// as XO's Space keeps each drum type's colour together.
+  /// Visual look (CLIP / tiny colours) drives a seamless open-world layout; [kinds] applies a gentle
+  /// regional bias (0.22) so categories blend smoothly into neighboring biomes instead of breaking into isolated islands.
   Future<List<Float32List?>> numbersOf(
     Future<Float32List?> Function(List<String> at)? seen,
     List<String> kinds,
@@ -55,7 +54,7 @@ class EffectsController {
         look,
         [for (final k in kinds) Float32List(all.length)..[all.indexOf(k)] = 1],
       ],
-      const [1, 2],
+      const [1, 0.22],
       even: const {0},
     );
   }

@@ -83,7 +83,7 @@ class EffectMapPane extends StatelessWidget {
             [for (final e in drawn) e.label],
             from,
           ),
-          also: '${clip ?? ''} kinds',
+          also: '${clip ?? ''} openworld',
         );
       }
       final byId = {for (final e in every) e.id: e};

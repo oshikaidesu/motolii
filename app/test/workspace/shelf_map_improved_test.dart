@@ -24,12 +24,13 @@ void main() {
       addTearDown(tester.view.reset);
 
       final fxMap = ShelfMap('effects_preview');
+      // Seamless open-world biome distribution (overlapping gradients, not isolated island nations).
       final clusters = [
-        ('Blur', const Offset(360, 290), const Color(0xFF38BDF8)),
-        ('Glitch', const Offset(1360, 270), const Color(0xFFFF4DCA)),
-        ('Stylize', const Offset(860, 520), const Color(0xFFA855F7)),
-        ('Color', const Offset(420, 790), const Color(0xFFFFB547)),
-        ('Distortion', const Offset(1320, 780), const Color(0xFF10B981)),
+        ('Blur', const Offset(390, 290), const Color(0xFF38BDF8)),
+        ('Glitch', const Offset(1020, 290), const Color(0xFFFF4DCA)),
+        ('Stylize', const Offset(705, 450), const Color(0xFFA855F7)),
+        ('Color', const Offset(430, 620), const Color(0xFFFFB547)),
+        ('Distortion', const Offset(990, 620), const Color(0xFF10B981)),
       ];
       final positions = <String, Offset>{};
       final names = <String, String>{};
@@ -39,13 +40,13 @@ void main() {
       for (final (label, center, col) in clusters) {
         for (var i = 0; i < 24; i++) {
           final angle = i * 2.39996;
-          final rad = 22 + math.sqrt(i) * 34;
+          final rad = 34 + math.sqrt(i) * 44;
           final id = '${label.toLowerCase()}_$i';
           positions[id] = Offset(
-            center.dx + math.cos(angle) * rad + (rng.nextDouble() - 0.5) * 10,
+            center.dx + math.cos(angle) * rad + (rng.nextDouble() - 0.5) * 26,
             center.dy +
-                math.sin(angle) * rad * 0.8 +
-                (rng.nextDouble() - 0.5) * 10,
+                math.sin(angle) * rad * 0.72 +
+                (rng.nextDouble() - 0.5) * 26,
           );
           names[id] = '$label FX ${i + 1}';
           groups[id] = label;
@@ -57,9 +58,20 @@ void main() {
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    col.withValues(alpha: 0.78),
-                    Color.lerp(col, Grey.g10, 0.7)!,
+                    col.withValues(alpha: 0.85),
+                    Color.lerp(col, Grey.g10, 0.62)!,
                   ],
+                ),
+              ),
+              child: Center(
+                child: Container(
+                  width: 14,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    shape: i.isEven ? BoxShape.circle : BoxShape.rectangle,
+                    borderRadius: i.isEven ? null : BorderRadius.circular(3),
+                    color: Grey.g95.withValues(alpha: 0.22),
+                  ),
                 ),
               ),
             ),

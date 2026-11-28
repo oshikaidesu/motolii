@@ -283,10 +283,33 @@ class _ShelfMapViewState extends State<ShelfMapView>
       for (final MapEntry(key: id, value: p) in at.entries)
         id: Offset(left + p.dx * s, top + p.dy * s),
     };
-    // Keep tiles strictly inside their collision diameter (0.86x) so items breathe without overlapping.
-    final tileW = math.max(8.0, side * a * s * 0.88 * _nodeScale);
-    final tileH = math.max(6.0, side * s * 0.88 * _nodeScale);
-    final dotRadius = (r * s * 0.62 * _nodeScale).clamp(3.2, 11.0);
+    // Derive tile size from actual local spacing so real thumbnails & fonts fill the open world
+    // cleanly without overlapping or shrinking to tiny 10px dots.
+    final pts = centers.values.toList();
+    var spacing = side * s;
+    if (pts.length >= 2) {
+      final step = math.max(1, pts.length ~/ 64);
+      final nearest = <double>[];
+      for (var i = 0; i < pts.length; i += step) {
+        var best = double.infinity;
+        final pi = pts[i];
+        for (var j = 0; j < pts.length; j++) {
+          if (i == j) continue;
+          final d2 = (pi - pts[j]).distanceSquared;
+          if (d2 < best && d2 > 1e-4) best = d2;
+        }
+        if (best.isFinite) nearest.add(math.sqrt(best));
+      }
+      if (nearest.isNotEmpty) {
+        nearest.sort();
+        spacing = nearest[nearest.length ~/ 2];
+      }
+    }
+    final diag = math.max(12.0, spacing * 0.84 * _nodeScale);
+    final baseH = diag / math.sqrt(1 + a * a);
+    final tileW = (baseH * a).clamp(10.0, 96.0);
+    final tileH = baseH.clamp(8.0, 72.0);
+    final dotRadius = (spacing * 0.28 * _nodeScale).clamp(3.2, 10.0);
     return _MapLayout(
       centers: centers,
       tileW: tileW,
@@ -582,7 +605,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
                     border: Border.all(color: WindowTokens.line),
                   ),
                   child: Text(
-                    '${shownIds.length} of ${at.length} · Click island to zoom · Scroll to zoom · Drag to pan',
+                    '${shownIds.length} of ${at.length} · Click region to zoom · Scroll to zoom · Drag to pan',
                     style: TextStyles.micro(Grey.g63),
                   ),
                 ),
@@ -594,8 +617,10 @@ class _ShelfMapViewState extends State<ShelfMapView>
     );
   }
 
-  /// Renders crisp detail tiles ONLY for items currently visible in the viewport when zoomed in
-  /// enough to be genuinely readable (Obsidian semantic zoom / LOD). Never mounts 500+ widgets.
+  /// Renders real interactive tiles (effect thumbnails / live vector font specimens) for every
+  /// item currently visible in the viewport whenever tiles are large enough to read (>= 18px) and
+  /// count stays smooth (<= 140 visible). Only drops to micro-card satellite mode when 500+ items
+  /// are zoomed all the way out simultaneously.
   Widget _culledDetailLayer(
     _MapLayout layout,
     Map<String, Widget> tiles,
@@ -607,8 +632,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
       final scale = mat.getMaxScaleOnAxis().clamp(0.5, 14.0);
       final screenW = layout.tileW * scale;
       final screenH = layout.tileH * scale;
-      // Stay in ultra-clean XO constellation dot mode while zoomed out so nothing crushes into noisy 10px boxes.
-      if (screenW < 26.0 && screenH < 20.0) {
+      if (screenW < 18.0 && screenH < 14.0) {
         return const SizedBox.shrink();
       }
       final inv = Matrix4.tryInvert(mat);
@@ -623,10 +647,10 @@ class _ShelfMapViewState extends State<ShelfMapView>
         final r = layout.rectOf(id);
         if (r == null || !r.overlaps(vis)) continue;
         visible.add((id, r));
-        if (visible.length >= 96) break;
+        if (visible.length > 140) return const SizedBox.shrink();
       }
       if (visible.isEmpty) return const SizedBox.shrink();
-      final showNames = screenW >= 42.0 || scale >= 2.6;
+      final showNames = screenW >= 36.0 || scale >= 2.0;
       final labelH = showNames ? (11.0 / scale).clamp(3.0, 12.0) : 0.0;
 
       return Stack(
@@ -1200,22 +1224,42 @@ class _ConstellationPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final scale = view.value.getMaxScaleOnAxis().clamp(0.5, 14.0);
+    final screenW = layout.tileW * scale;
+    final screenH = layout.tileH * scale;
+    final inv = Matrix4.tryInvert(view.value);
+    var visibleCount = shownIds.length;
+    if (inv != null && (screenW >= 18.0 || screenH >= 14.0)) {
+      final vis = MatrixUtils.transformRect(
+        inv,
+        Offset.zero & layout.room,
+      ).inflate(math.max(layout.tileW, layout.tileH));
+      var c = 0;
+      for (final id in shownIds) {
+        final r = layout.rectOf(id);
+        if (r != null && r.overlaps(vis)) {
+          c++;
+          if (c > 140) break;
+        }
+      }
+      visibleCount = c;
+    }
     final detailMode =
-        layout.tileW * scale >= 26.0 || layout.tileH * scale >= 20.0;
+        (screenW >= 18.0 || screenH >= 14.0) && visibleCount <= 140;
 
-    // 1. Soft island halos.
+    // 1. Wide, softly overlapping open-world biome atmospheres (seamless continent, not isolated islands).
     for (final z in zones) {
-      final rect = Rect.fromCircle(center: z.center, radius: z.radius);
+      final wideRad = z.radius * 1.45;
+      final rect = Rect.fromCircle(center: z.center, radius: wideRad);
       final paint = Paint()
         ..shader = RadialGradient(
           colors: [
-            z.color.withValues(alpha: 0.13),
-            z.color.withValues(alpha: 0.04),
+            z.color.withValues(alpha: 0.11),
+            z.color.withValues(alpha: 0.045),
             z.color.withValues(alpha: 0.0),
           ],
-          stops: const [0.0, 0.65, 1.0],
+          stops: const [0.0, 0.55, 1.0],
         ).createShader(rect);
-      canvas.drawCircle(z.center, z.radius, paint);
+      canvas.drawCircle(z.center, wideRad, paint);
     }
 
     final hovered = over.value;
@@ -1227,76 +1271,108 @@ class _ConstellationPainter extends CustomPainter {
     final neighbors = active == null ? const <String>[] : neighborsOf(active);
     final neighborSet = neighbors.toSet();
 
-    // 2. Obsidian-style neighbor links connecting active node to its closest similar items.
+    // 2. Obsidian-style neighbor links connecting active item to its closest similar items across the open world.
     if (active != null && layout.centers[active] != null) {
       final origin = layout.centers[active]!;
       final linePaint = Paint()
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
-        ..strokeWidth = (1.15 / scale).clamp(0.25, 1.4);
+        ..strokeWidth = (1.25 / scale).clamp(0.3, 1.5);
       for (var i = 0; i < neighbors.length; i++) {
         final target = layout.centers[neighbors[i]];
         if (target == null) continue;
-        final strength = 1.0 - (i / math.max(1, neighbors.length)) * 0.6;
+        final strength = 1.0 - (i / math.max(1, neighbors.length)) * 0.55;
         final tint = palette[active] ?? WindowTokens.accent;
-        linePaint.color = tint.withValues(alpha: 0.55 * strength);
+        linePaint.color = tint.withValues(alpha: 0.62 * strength);
         canvas.drawLine(origin, target, linePaint);
       }
     }
 
-    // 3. All nodes as clean XO constellation dots (dimmed background stars for filtered-out items).
-    final dotPaint = Paint()..style = PaintingStyle.fill;
+    // 3. Background filtered-out stars & satellite-zoom micro-tiles (aspect-matched rounded cards, not plain circles).
+    final tilePaint = Paint()..style = PaintingStyle.fill;
     final ringPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = (1.4 / scale).clamp(0.35, 1.8);
-    final baseR = layout.dotRadius;
     final hasFocus = hovered != null && shownIds.contains(hovered);
 
     for (final MapEntry(key: id, value: center) in layout.centers.entries) {
       final col = palette[id] ?? Grey.g63;
       if (!shownIds.contains(id)) {
-        dotPaint.color = col.withValues(alpha: 0.14);
-        canvas.drawCircle(center, math.max(1.8, baseR * 0.45), dotPaint);
-        continue;
-      }
-      if (detailMode) {
-        // In detail mode, draw subtle glowing anchors under the culled cards for off-card cohesion.
-        if (id == active || neighborSet.contains(id)) {
-          dotPaint.color = col.withValues(alpha: id == active ? 0.35 : 0.18);
-          canvas.drawCircle(center, baseR * 1.4, dotPaint);
-        }
+        tilePaint.color = col.withValues(alpha: 0.14);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(
+              center: center,
+              width: math.max(4.0, layout.tileW * 0.45),
+              height: math.max(3.0, layout.tileH * 0.45),
+            ),
+            Radius.circular(1.5 / scale),
+          ),
+          tilePaint,
+        );
         continue;
       }
       final isActive = id == active;
       final isPicked = id == picked;
       final isNeighbor = neighborSet.contains(id);
+      if (detailMode) {
+        // Real thumbnail/font cards are mounted above; paint subtle aura behind active & similar neighbors.
+        if (isActive || isPicked || isNeighbor) {
+          final r = Rect.fromCenter(
+            center: center,
+            width: layout.tileW + (6 / scale),
+            height: layout.tileH + (6 / scale),
+          );
+          tilePaint.color = (isPicked ? WindowTokens.accent : col).withValues(
+            alpha: isActive || isPicked ? 0.28 : 0.14,
+          );
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(r, Radius.circular(4 / scale)),
+            tilePaint,
+          );
+        }
+        continue;
+      }
+      // Satellite view (500+ items all in viewport at once): crisp aspect-matched glowing micro-tiles.
       final alpha = isActive || isPicked
           ? 1.0
           : isNeighbor
           ? 0.94
           : hasFocus
-          ? 0.46
+          ? 0.48
           : 0.86;
-      final r = isActive
-          ? baseR * 1.38
+      final mult = isActive
+          ? 1.24
           : isPicked || isNeighbor
-          ? baseR * 1.12
-          : baseR;
+          ? 1.08
+          : 1.0;
+      final rect = Rect.fromCenter(
+        center: center,
+        width: math.max(5.0, layout.tileW * mult),
+        height: math.max(4.0, layout.tileH * mult),
+      );
+      final rad = Radius.circular((2.5 / scale).clamp(1.0, 4.0));
       if (isActive || isPicked) {
-        dotPaint.color = (isPicked ? WindowTokens.accent : col).withValues(
-          alpha: 0.24,
+        tilePaint.color = (isPicked ? WindowTokens.accent : col).withValues(
+          alpha: 0.26,
         );
-        canvas.drawCircle(center, r * 1.85, dotPaint);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect.inflate(3.5 / scale), rad),
+          tilePaint,
+        );
       }
-      dotPaint.color = col.withValues(alpha: alpha);
-      canvas.drawCircle(center, r, dotPaint);
+      tilePaint.color = col.withValues(alpha: alpha);
+      canvas.drawRRect(RRect.fromRectAndRadius(rect, rad), tilePaint);
       if (isPicked || isActive) {
         ringPaint.color = isPicked ? WindowTokens.accent : Grey.g95;
-        canvas.drawCircle(center, r + (1.1 / scale).clamp(0.3, 1.4), ringPaint);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect.inflate(1.0 / scale), rad),
+          ringPaint,
+        );
       }
     }
 
-    // 4. Crisp unobtrusive single-line tag directly below hovered/picked dot (never a 184px popup box).
+    // 4. Crisp unobtrusive tag below hovered/picked node when in satellite view.
     if (!detailMode && active != null && layout.centers[active] != null) {
       final label = names[active] ?? active.split('/').last;
       final fontSize = (10.0 / scale).clamp(2.5, 11.0);
@@ -1310,7 +1386,10 @@ class _ConstellationPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout(maxWidth: 160 / scale);
       final c = layout.centers[active]!;
-      final pos = Offset(c.dx - tp.width / 2, c.dy + baseR * 1.6 + (3 / scale));
+      final pos = Offset(
+        c.dx - tp.width / 2,
+        c.dy + layout.tileH * 0.65 + (4 / scale),
+      );
       final padX = 4.0 / scale;
       final padY = 1.5 / scale;
       final bgRect = RRect.fromRectAndRadius(
@@ -1324,7 +1403,7 @@ class _ConstellationPainter extends CustomPainter {
       );
       canvas.drawRRect(
         bgRect,
-        Paint()..color = WindowTokens.body.withValues(alpha: 0.86),
+        Paint()..color = WindowTokens.body.withValues(alpha: 0.88),
       );
       tp.paint(canvas, pos);
     }
