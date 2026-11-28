@@ -549,6 +549,8 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
                             _scope = _TagScope.tags;
                             _cursor = 0;
                           }),
+                          markColor: WindowTokens.seiji,
+                          isHash: true,
                         ),
                         _segTab(
                           'Kinds $kindCount',
@@ -557,6 +559,7 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
                             _scope = _TagScope.kinds;
                             _cursor = 0;
                           }),
+                          markColor: WindowTokens.usuki,
                         ),
                       ],
                     ),
@@ -749,22 +752,72 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
     );
   }
 
-  Widget _segTab(String label, bool on, VoidCallback onTap) => Pressable(
+  Widget _segTab(
+    String label,
+    bool on,
+    VoidCallback onTap, {
+    Color? markColor,
+    bool isHash = false,
+  }) => Pressable(
     onTap: onTap,
-    builder: (_, h) => Container(
-      height: Shape.z(18),
-      padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: on ? WindowTokens.raised : null,
-        borderRadius: Shape.round(3.5),
-      ),
-      child: Text(
-        label,
-        style: TextStyles.micro(on ? Grey.g95 : (h ? Grey.g76 : Grey.g56))
-            .copyWith(fontWeight: on ? FontWeight.w600 : FontWeight.w400),
-      ),
-    ),
+    builder: (_, h) {
+      final showHash = isHash && label.startsWith('#');
+      final text = showHash ? label.substring(1) : label;
+      return Container(
+        height: Shape.z(18),
+        padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: on ? WindowTokens.raised : null,
+          borderRadius: Shape.round(3.5),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!showHash && markColor != null)
+              Container(
+                width: Shape.z(5),
+                height: Shape.z(5),
+                margin: EdgeInsets.only(right: Shape.s(4)),
+                decoration: BoxDecoration(
+                  color: on ? markColor : markColor.withValues(alpha: 0.72),
+                  borderRadius: Shape.round(1.5),
+                ),
+              ),
+            if (showHash && markColor != null)
+              Text.rich(
+                TextSpan(
+                  style:
+                      TextStyles.micro(
+                        on ? Grey.g95 : (h ? Grey.g76 : Grey.g56),
+                      ).copyWith(
+                        fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                  children: [
+                    TextSpan(
+                      text: '#',
+                      style: TextStyle(
+                        color: on
+                            ? markColor
+                            : markColor.withValues(alpha: 0.75),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    TextSpan(text: text),
+                  ],
+                ),
+              )
+            else
+              Text(
+                text,
+                style: TextStyles.micro(
+                  on ? Grey.g95 : (h ? Grey.g76 : Grey.g56),
+                ).copyWith(fontWeight: on ? FontWeight.w600 : FontWeight.w400),
+              ),
+          ],
+        ),
+      );
+    },
   );
 
   Widget _keyHint(String key, String label) => Row(
@@ -820,109 +873,116 @@ class _TagRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Pressable(
-    onTap: onTap,
-    builder: (_, hot) {
-      final lit = active || hot || focused;
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: Shape.s(1)),
-        child: Container(
-          decoration: BoxDecoration(
-            color: lit ? WindowTokens.raised : null,
-            borderRadius: Shape.round(5),
-          ),
-          child: Row(
-            children: [
-              // Surgical 2px accent indicator reserved strictly for active item (never washes the row).
-              Container(
-                width: 2,
-                height: Shape.z(13),
-                margin: EdgeInsets.only(left: Shape.s(3), right: Shape.s(6)),
-                decoration: BoxDecoration(
-                  color: active ? WindowTokens.accent : null,
-                  borderRadius: Shape.round(1),
+  Widget build(BuildContext context) {
+    final markColor = active
+        ? WindowTokens.accent
+        : (isTag
+              ? WindowTokens.seiji
+              : (name == 'All' ? Grey.g56 : _kindTone(name)));
+    return Pressable(
+      onTap: onTap,
+      builder: (_, hot) {
+        final lit = active || hot || focused;
+        return Padding(
+          padding: EdgeInsets.symmetric(vertical: Shape.s(1)),
+          child: Container(
+            decoration: BoxDecoration(
+              color: lit ? WindowTokens.raised : null,
+              borderRadius: Shape.round(5),
+            ),
+            child: Row(
+              children: [
+                // Surgical 2.5px accent bar strictly on active item (pure dark ground, zero background wash).
+                Container(
+                  width: 2.5,
+                  height: Shape.z(14),
+                  margin: EdgeInsets.only(left: Shape.s(3), right: Shape.s(6)),
+                  decoration: BoxDecoration(
+                    color: active ? WindowTokens.accent : null,
+                    borderRadius: Shape.round(1.5),
+                  ),
                 ),
-              ),
-              SizedBox(
-                width: Shape.z(12),
-                child: isTag
-                    ? Text(
-                        '#',
-                        style: TextStyles.micro(
-                          active ? WindowTokens.accentInk : Grey.g56,
-                        ).copyWith(fontWeight: FontWeight.w600),
-                      )
-                    : Align(
+                SizedBox(
+                  width: Shape.z(13),
+                  child: isTag
+                      ? Text(
+                          '#',
+                          style: TextStyles.micro(
+                            active ? WindowTokens.accentInk : markColor,
+                          ).copyWith(fontWeight: FontWeight.w800),
+                        )
+                      : Align(
+                          alignment: Alignment.centerLeft,
+                          child: Container(
+                            width: Shape.z(5.5),
+                            height: Shape.z(5.5),
+                            decoration: BoxDecoration(
+                              color: markColor,
+                              borderRadius: Shape.round(1.5),
+                            ),
+                          ),
+                        ),
+                ),
+                Expanded(child: _matchText(bare, needle, active)),
+                if (rough && !active) ...[
+                  SizedBox(width: Shape.s(4)),
+                  Text(
+                    '≈',
+                    style: TextStyles.micro(WindowTokens.usuki)
+                        .copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ],
+                if (active) ...[
+                  SizedBox(width: Shape.s(5)),
+                  Text(
+                    '✓',
+                    style: TextStyles.micro(WindowTokens.accentInk)
+                        .copyWith(fontWeight: FontWeight.w800),
+                  ),
+                ],
+                if (count != null) ...[
+                  SizedBox(width: Shape.s(8)),
+                  // Crisp solid 3px frequency meter in the item's own Motolii palette color.
+                  if (ratio > 0)
+                    Container(
+                      width: Shape.z(28),
+                      height: 3.0,
+                      margin: EdgeInsets.only(right: Shape.s(7)),
+                      decoration: BoxDecoration(
+                        color: WindowTokens.body,
+                        borderRadius: Shape.round(2),
+                      ),
+                      child: FractionallySizedBox(
                         alignment: Alignment.centerLeft,
-                        child: Container(
-                          width: Shape.z(4),
-                          height: Shape.z(4),
+                        widthFactor: ratio,
+                        child: DecoratedBox(
                           decoration: BoxDecoration(
                             color: active
                                 ? WindowTokens.accent
-                                : (name == 'All' ? Grey.g56 : Grey.g38),
-                            borderRadius: Shape.round(1),
+                                : markColor.withValues(alpha: 0.88),
+                            borderRadius: Shape.round(2),
                           ),
                         ),
                       ),
-              ),
-              Expanded(child: _matchText(bare, needle, active)),
-              if (rough && !active) ...[
-                SizedBox(width: Shape.s(4)),
-                Text(
-                  '≈',
-                  style: TextStyles.micro(Grey.g56)
-                      .copyWith(fontWeight: FontWeight.w600),
-                ),
-              ],
-              if (active) ...[
-                SizedBox(width: Shape.s(5)),
-                Text(
-                  '✓',
-                  style: TextStyles.micro(WindowTokens.accentInk)
-                      .copyWith(fontWeight: FontWeight.w800),
-                ),
-              ],
-              if (count != null) ...[
-                SizedBox(width: Shape.s(8)),
-                // Crisp inline hairline frequency meter (clean monochrome, zero muddy background wash).
-                if (ratio > 0)
-                  Container(
+                    ),
+                  SizedBox(
                     width: Shape.z(26),
-                    height: 2.5,
-                    margin: EdgeInsets.only(right: Shape.s(7)),
-                    decoration: BoxDecoration(
-                      color: WindowTokens.body,
-                      borderRadius: Shape.round(2),
-                    ),
-                    child: FractionallySizedBox(
-                      alignment: Alignment.centerLeft,
-                      widthFactor: ratio,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: active ? WindowTokens.accent : Grey.g44,
-                          borderRadius: Shape.round(2),
-                        ),
-                      ),
+                    child: Text(
+                      '$count',
+                      textAlign: TextAlign.right,
+                      style: TextStyles.value(active ? Grey.g95 : Grey.g63)
+                          .copyWith(fontSize: TextStyles.px(10)),
                     ),
                   ),
-                SizedBox(
-                  width: Shape.z(26),
-                  child: Text(
-                    '$count',
-                    textAlign: TextAlign.right,
-                    style: TextStyles.value(active ? Grey.g95 : Grey.g56)
-                        .copyWith(fontSize: TextStyles.px(10)),
-                  ),
-                ),
+                ],
+                SizedBox(width: Shape.s(7)),
               ],
-              SizedBox(width: Shape.s(7)),
-            ],
+            ),
           ),
-        ),
-      );
-    },
-  );
+        );
+      },
+    );
+  }
 
   Widget _matchText(String text, String q, bool active) {
     final base = TextStyles.micro(active ? Grey.g100 : Grey.g91)
@@ -964,6 +1024,19 @@ class _TagRow extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
     );
   }
+}
+
+/// Curated Motolii palette tones for Kinds (pure solid foreground marks, never muddy background tints).
+Color _kindTone(String name) {
+  final palette = [
+    WindowTokens.toneShape,
+    WindowTokens.usuki,
+    WindowTokens.toneGroup,
+    WindowTokens.nadeshiko,
+    WindowTokens.toneAudio,
+    WindowTokens.toneParticles,
+  ];
+  return palette[name.hashCode.abs() % palette.length];
 }
 
 /// Lightweight fuzzy scorer for rough ASCII tag search:

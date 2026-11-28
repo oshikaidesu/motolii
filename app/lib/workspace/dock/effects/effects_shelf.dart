@@ -149,8 +149,10 @@ class _EffectsShelfState extends State<EffectsShelf> {
               Text(
                 '#',
                 style: TextStyles.micro(
-                  on ? WindowTokens.onAccent.withValues(alpha: 0.72) : Grey.g56,
-                ).copyWith(fontWeight: FontWeight.w600),
+                  on
+                      ? WindowTokens.onAccent.withValues(alpha: 0.78)
+                      : WindowTokens.seiji,
+                ).copyWith(fontWeight: FontWeight.w700),
               ),
             Text(
               body,

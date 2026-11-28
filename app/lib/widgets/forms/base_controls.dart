@@ -160,10 +160,10 @@ abstract final class BaseControls {
                                 style: TextStyles.micro(
                                   on
                                       ? WindowTokens.onAccent.withValues(
-                                          alpha: 0.72,
+                                          alpha: 0.78,
                                         )
-                                      : Grey.g56,
-                                ).copyWith(fontWeight: FontWeight.w600),
+                                      : WindowTokens.seiji,
+                                ).copyWith(fontWeight: FontWeight.w700),
                               ),
                             Text(
                               body,

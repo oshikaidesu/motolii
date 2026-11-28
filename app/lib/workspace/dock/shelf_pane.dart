@@ -429,8 +429,8 @@ class _ShelfPaneState extends State<ShelfPane> {
                           children: [
                             Text(
                               '#',
-                              style: TextStyles.micro(Grey.g56)
-                                  .copyWith(fontWeight: FontWeight.w600),
+                              style: TextStyles.micro(WindowTokens.seiji)
+                                  .copyWith(fontWeight: FontWeight.w700),
                             ),
                             _highlightedTag(t, needle),
                             if (count > 0) ...[
