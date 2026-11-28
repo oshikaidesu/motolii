@@ -12,10 +12,13 @@ import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/workspace/window/home_card.dart'
     show homeButton, homeCaps;
 
-/// Lays [cards] out as bento blocks of up to six: a tall card beside two rows of unequal ones.
-/// Every other block is mirrored. A card fills whatever cell it gets, so its picture is cropped, not stretched.
-/// Each block carries the gap below it.
-List<Widget> homeBento(List<Widget> cards, double rowTall, double gap) {
+/// Builds a single bento block [blockIndex] for up to six [cards] (used by ListView.builder for 500+ projects).
+Widget homeBentoBlock(
+  List<Widget> cards,
+  int blockIndex,
+  double rowTall,
+  double gap,
+) {
   Widget across(List<(int, Widget)> parts) => Row(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -34,63 +37,68 @@ List<Widget> homeBento(List<Widget> cards, double rowTall, double gap) {
     ],
   );
 
+  List<(int, Widget)> side(List<(int, Widget)> parts) =>
+      blockIndex.isOdd ? parts.reversed.toList() : parts;
+  final (rows, body) = switch (cards.length) {
+    1 => (1, across([(4, cards[0]), (6, const SizedBox())])),
+    2 => (1, across(side([(6, cards[0]), (4, cards[1])]))),
+    3 => (2, across(side([(4, cards[0]), (6, down(cards[1], cards[2]))]))),
+    4 => (
+      2,
+      across(
+        side([
+          (3, cards[0]),
+          (7, down(across([(1, cards[1]), (1, cards[2])]), cards[3])),
+        ]),
+      ),
+    ),
+    5 => (
+      2,
+      across(
+        side([
+          (3, cards[0]),
+          (
+            7,
+            down(
+              across([(4, cards[1]), (6, cards[2])]),
+              across([(6, cards[3]), (4, cards[4])]),
+            ),
+          ),
+        ]),
+      ),
+    ),
+    _ => (
+      2,
+      across(
+        side([
+          (6, cards[0]),
+          (
+            13,
+            down(
+              across([(1, cards[1]), (1, cards[2])]),
+              across([(4, cards[3]), (6, cards[4])]),
+            ),
+          ),
+          (5, cards[5]),
+        ]),
+      ),
+    ),
+  };
+  return Padding(
+    padding: EdgeInsets.only(bottom: gap),
+    child: SizedBox(height: rowTall * rows + gap * (rows - 1), child: body),
+  );
+}
+
+/// Lays [cards] out as bento blocks of up to six: a tall card beside two rows of unequal ones.
+/// Every other block is mirrored. A card fills whatever cell it gets, so its picture is cropped, not stretched.
+/// Each block carries the gap below it.
+List<Widget> homeBento(List<Widget> cards, double rowTall, double gap) {
   final blocks = <Widget>[];
   for (var at = 0, n = 0; at < cards.length; n++) {
     final c = cards.sublist(at, math.min(at + 6, cards.length));
     at += c.length;
-    List<(int, Widget)> side(List<(int, Widget)> parts) =>
-        n.isOdd ? parts.reversed.toList() : parts;
-    final (rows, body) = switch (c.length) {
-      1 => (1, across([(4, c[0]), (6, const SizedBox())])),
-      2 => (1, across(side([(6, c[0]), (4, c[1])]))),
-      3 => (2, across(side([(4, c[0]), (6, down(c[1], c[2]))]))),
-      4 => (
-        2,
-        across(
-          side([
-            (3, c[0]),
-            (7, down(across([(1, c[1]), (1, c[2])]), c[3])),
-          ]),
-        ),
-      ),
-      5 => (
-        2,
-        across(
-          side([
-            (3, c[0]),
-            (
-              7,
-              down(
-                across([(4, c[1]), (6, c[2])]),
-                across([(6, c[3]), (4, c[4])]),
-              ),
-            ),
-          ]),
-        ),
-      ),
-      _ => (
-        2,
-        across(
-          side([
-            (6, c[0]),
-            (
-              13,
-              down(
-                across([(1, c[1]), (1, c[2])]),
-                across([(4, c[3]), (6, c[4])]),
-              ),
-            ),
-            (5, c[5]),
-          ]),
-        ),
-      ),
-    };
-    blocks.add(
-      Padding(
-        padding: EdgeInsets.only(bottom: gap),
-        child: SizedBox(height: rowTall * rows + gap * (rows - 1), child: body),
-      ),
-    );
+    blocks.add(homeBentoBlock(c, n, rowTall, gap));
   }
   return blocks;
 }
@@ -106,10 +114,13 @@ class HomeGridHeader extends StatelessWidget {
     required this.onByName,
     required this.onExport,
     required this.onUnpick,
+    this.listView = false,
+    this.onListView,
   });
   final int count, picked;
-  final bool byName;
+  final bool byName, listView;
   final VoidCallback onByDate, onByName, onExport, onUnpick;
+  final ValueChanged<bool>? onListView;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -141,6 +152,39 @@ class HomeGridHeader extends StatelessWidget {
             homeButton('home-export', 'Export $picked', true, onExport),
             homeButton('home-unpick', 'Cancel', false, onUnpick),
             SizedBox(width: Shape.s(16)),
+          ],
+          if (onListView != null) ...[
+            NakedToggleGroup<bool>(
+              selectedValue: listView,
+              onChanged: (v) {
+                if (v != null) onListView!(v);
+              },
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: Grey.g07,
+                  borderRadius: Shape.round(100),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _homeSortOption(
+                      key: const ValueKey('home-view-bento'),
+                      text: 'BENTO',
+                      value: false,
+                      on: !listView,
+                    ),
+                    _homeSortOption(
+                      key: const ValueKey('home-view-list'),
+                      text: 'LIST',
+                      value: true,
+                      on: listView,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            SizedBox(width: Shape.s(12)),
           ],
           Padding(
             padding: EdgeInsets.only(right: Shape.s(10), bottom: Shape.s(10)),

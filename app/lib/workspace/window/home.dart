@@ -2,16 +2,21 @@
 // It is drawn flat, in the manner of a design tool's concept art: solid blocks, one outline width, very large type, and
 // the tool's own marks (a bounding box with handles, a tag beside a cursor, a pen path) used as the decoration.
 // A collage of those marks covers the whole window; the parts above it are opaque, so it shows wherever they leave room.
+import 'dart:async' show unawaited;
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/theme.dart';
-import 'package:motolii/storage/disk.dart' show existsFile;
+import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/disk.dart' show existsFile, imageFile;
 import 'package:motolii/storage/open_in_host.dart' show pickFolder;
 import 'package:motolii/storage/project_files.dart';
 import 'package:motolii/storage/thumbnail_folder.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/modal_card.dart' show ModalCard;
 import 'package:motolii/widgets/picks.dart' show clickKeys, pickOnClick;
 import 'package:motolii/workspace/state/engine_access.dart' show shelvesFolder;
@@ -56,6 +61,7 @@ class HomeWindow extends StatefulWidget {
 
 class _HomeWindowState extends State<HomeWindow> {
   static var byName = false;
+  static var listView = false;
   List<HomeProject> _docs = const [];
   List<HomeProject> _samples = const [];
   String _find = '';
@@ -64,6 +70,7 @@ class _HomeWindowState extends State<HomeWindow> {
   bool _settings = false;
   late final String _pictures = makeThumbnailFolder();
   final _findText = TextEditingController();
+  final _gridScroll = ScrollController();
 
   String? _selected;
   String? _pressed;
@@ -85,6 +92,7 @@ class _HomeWindowState extends State<HomeWindow> {
 
   @override
   void dispose() {
+    _gridScroll.dispose();
     _findText.dispose();
     try {
       removeThumbnailFolder(_pictures);
@@ -94,10 +102,12 @@ class _HomeWindowState extends State<HomeWindow> {
 
   var _reads = 0;
   void _read() {
-    final docs = <HomeProject>[], samples = <HomeProject>[], read = _reads++;
+    final docs = <HomeProject>[], samples = <HomeProject>[], read = ++_reads;
     for (final f in projectFilesIn(widget.folder)) {
       docs.add(HomeProject(f.path, f.modified, f.size));
     }
+    // Load newest projects' thumbnails first so the visible first screen populates immediately even at 500+ projects.
+    docs.sort((a, b) => b.changed.compareTo(a.changed));
     for (final f in sampleProjectsIn('${shelvesFolder()}/samples')) {
       samples.add(HomeProject(f.path, f.modified, f.size));
     }
@@ -109,20 +119,32 @@ class _HomeWindowState extends State<HomeWindow> {
       for (final (i, d) in docs.indexed) (d, '$_pictures/$read-$i.png'),
       for (final (i, s) in samples.indexed) (s, '$_pictures/$read-s$i.png'),
     ];
-    savedProjectFactsBatch(widget.lib, [
-      for (final (proj, png) in jobs) (doc: proj.path, png: png),
-    ]).then((results) {
-      if (!mounted) return;
+    unawaited(_loadFactsProgressively(read, jobs));
+  }
+
+  Future<void> _loadFactsProgressively(
+    int read,
+    List<(HomeProject, String)> jobs,
+  ) async {
+    const chunkSize = 18;
+    for (var start = 0; start < jobs.length; start += chunkSize) {
+      if (!mounted || read != _reads) return;
+      final end = math.min(start + chunkSize, jobs.length);
+      final slice = jobs.sublist(start, end);
+      final results = await savedProjectFactsBatch(widget.lib, [
+        for (final (proj, png) in slice) (doc: proj.path, png: png),
+      ]);
+      if (!mounted || read != _reads) return;
       setState(() {
-        for (var i = 0; i < jobs.length && i < results.length; i++) {
-          final (proj, png) = jobs[i];
+        for (var i = 0; i < slice.length && i < results.length; i++) {
+          final (proj, png) = slice[i];
           final facts = results[i];
           proj
             ..facts = facts
             ..picture = facts != null && existsFile(png) ? png : null;
         }
       });
-    });
+    }
   }
 
   void _openSample(HomeProject sample) {
@@ -363,11 +385,14 @@ class _HomeWindowState extends State<HomeWindow> {
                                     HomeGridHeader(
                                       count: shown.length,
                                       byName: byName,
+                                      listView: listView,
                                       picked: _picked.length,
                                       onByDate: () =>
                                           setState(() => byName = false),
                                       onByName: () =>
                                           setState(() => byName = true),
+                                      onListView: (v) =>
+                                          setState(() => listView = v),
                                       onExport: () =>
                                           widget.onExport([..._picked]),
                                       onUnpick: () => setState(_picked.clear),
@@ -377,19 +402,152 @@ class _HomeWindowState extends State<HomeWindow> {
                               ),
                             ),
                             Expanded(
-                              child: ListView(
-                                padding: EdgeInsets.only(bottom: Shape.s(80)),
-                                children: [
-                                  for (final block in homeBento(
-                                    [
-                                      for (final (i, d) in shown.indexed)
-                                        card(d, i),
-                                    ],
-                                    rowTall,
-                                    gap,
-                                  ))
-                                    Padding(padding: sides, child: block),
-                                ],
+                              child: RawScrollbar(
+                                controller: _gridScroll,
+                                child: listView
+                                    ? ListView.builder(
+                                        controller: _gridScroll,
+                                        primary: false,
+                                        padding: EdgeInsets.only(
+                                          bottom: Shape.s(80),
+                                        ),
+                                        itemCount: shown.length,
+                                        itemExtent: Shape.z(44),
+                                        itemBuilder: (_, i) {
+                                          final d = shown[i];
+                                          final isSelected =
+                                              d.path == hero?.path ||
+                                              _picked.contains(d.path);
+                                          return Padding(
+                                            padding: sides.copyWith(
+                                              bottom: Shape.s(4),
+                                            ),
+                                            child: Pressable(
+                                              onTap: () => _choose(d.path),
+                                              builder: (_, hot) => Container(
+                                                padding: EdgeInsets.symmetric(
+                                                  horizontal: Shape.s(8),
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: isSelected
+                                                      ? Grey.g20
+                                                      : (hot
+                                                            ? Grey.g13
+                                                            : Grey.g07),
+                                                  borderRadius: Shape.round(8),
+                                                  border: Border.all(
+                                                    color: isSelected
+                                                        ? WindowTokens.accent
+                                                        : Grey.g20,
+                                                  ),
+                                                ),
+                                                child: Row(
+                                                  children: [
+                                                    ClipRRect(
+                                                      borderRadius: Shape.round(
+                                                        4,
+                                                      ),
+                                                      child: SizedBox(
+                                                        width: Shape.z(44),
+                                                        height: Shape.z(26),
+                                                        child: d.picture != null
+                                                            ? Image(
+                                                                image: imageFile(
+                                                                  d.picture!,
+                                                                  cacheWidth:
+                                                                      96,
+                                                                ),
+                                                                fit: BoxFit
+                                                                    .cover,
+                                                              )
+                                                            : ColoredBox(
+                                                                color: Grey.g13,
+                                                              ),
+                                                      ),
+                                                    ),
+                                                    SizedBox(
+                                                      width: Shape.s(10),
+                                                    ),
+                                                    Expanded(
+                                                      child: Text(
+                                                        d.name,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style:
+                                                            TextStyles.name(
+                                                              Grey.g95,
+                                                            ).copyWith(
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w600,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      homeBytes(d.bytes),
+                                                      style: TextStyles.micro(
+                                                        Grey.g56,
+                                                      ),
+                                                    ),
+                                                    SizedBox(
+                                                      width: Shape.s(10),
+                                                    ),
+                                                    Pressable(
+                                                      onTap: () =>
+                                                          widget.onOpen(d.path),
+                                                      builder: (_, hOpen) => Text(
+                                                        d.path == widget.open
+                                                            ? 'OPEN'
+                                                            : 'Open →',
+                                                        style:
+                                                            TextStyles.micro(
+                                                              hOpen
+                                                                  ? Grey.g100
+                                                                  : WindowTokens
+                                                                        .accentInk,
+                                                            ).copyWith(
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w700,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      )
+                                    : ListView.builder(
+                                        controller: _gridScroll,
+                                        primary: false,
+                                        padding: EdgeInsets.only(
+                                          bottom: Shape.s(80),
+                                        ),
+                                        itemCount: (shown.length + 5) ~/ 6,
+                                        itemBuilder: (_, blockIdx) {
+                                          final start = blockIdx * 6;
+                                          final end = math.min(
+                                            start + 6,
+                                            shown.length,
+                                          );
+                                          final slice = [
+                                            for (var i = start; i < end; i++)
+                                              card(shown[i], i),
+                                          ];
+                                          return Padding(
+                                            padding: sides,
+                                            child: homeBentoBlock(
+                                              slice,
+                                              blockIdx,
+                                              rowTall,
+                                              gap,
+                                            ),
+                                          );
+                                        },
+                                      ),
                               ),
                             ),
                           ],

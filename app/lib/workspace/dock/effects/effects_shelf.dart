@@ -179,10 +179,7 @@ class _EffectsShelfState extends State<EffectsShelf> {
         : deckIds[deck]!;
     final held = !building
         ? const <EffectEntry>[]
-        : [
-            for (final id in holds) ...every.where((e) => e.id == id).take(1),
-            ...lost,
-          ];
+        : [for (final id in holds) ?byId[id], ...lost];
     void menuOn(EffectEntry e, Offset at) {
       final box = _menu.currentContext?.findRenderObject() as RenderBox?;
       _menu.currentState?.show(
@@ -352,44 +349,35 @@ class _EffectsShelfState extends State<EffectsShelf> {
                     ),
             ),
           ),
-          if (sel != null)
-            ListenableBuilder(
-              listenable: widget.effects.map.places,
-              builder: (context, _) {
-                if (c.mem.mapped.contains('Effects') &&
-                    !widget.effects.map.places.value.containsKey(sel.id)) {
-                  return const SizedBox.shrink();
-                }
-                return ShelfFooter(
-                  preview: pic(sel.id).isEmpty
-                      ? null
-                      : ClipRRect(
-                          borderRadius: Shape.round(WindowTokens.radius),
-                          child: TileMoving(pic(sel.id), playing: true),
-                        ),
-                  title: sel.name,
-                  meta: sel.label.isEmpty
-                      ? sel.said
-                      : '${sel.label} · ${sel.said} · double-click to add',
-                  action: sel.on ? 'Remove' : 'Add',
-                  fresh: !picked,
-                  onAction: commands.off(sel) ?? sel.apply,
-                  extra: _footerTags(sel.id, seen, chip, c),
-                  more: Builder(
-                    builder: (b) => IconPress(
-                      dockMark(AppGlyphs.more),
-                      key: const ValueKey('ws-fx-more'),
-                      tip: 'More',
-                      onTap: () => menuOn(
-                        sel,
-                        (b.findRenderObject() as RenderBox).localToGlobal(
-                          Offset.zero,
-                        ),
-                      ),
+          if (sel != null && !c.mem.mapped.contains('Effects'))
+            ShelfFooter(
+              preview: pic(sel.id).isEmpty
+                  ? null
+                  : ClipRRect(
+                      borderRadius: Shape.round(WindowTokens.radius),
+                      child: TileMoving(pic(sel.id), playing: true),
+                    ),
+              title: sel.name,
+              meta: sel.label.isEmpty
+                  ? sel.said
+                  : '${sel.label} · ${sel.said} · double-click to add',
+              action: sel.on ? 'Remove' : 'Add',
+              fresh: !picked,
+              onAction: commands.off(sel) ?? sel.apply,
+              extra: _footerTags(sel.id, seen, chip, c),
+              more: Builder(
+                builder: (b) => IconPress(
+                  dockMark(AppGlyphs.more),
+                  key: const ValueKey('ws-fx-more'),
+                  tip: 'More',
+                  onTap: () => menuOn(
+                    sel,
+                    (b.findRenderObject() as RenderBox).localToGlobal(
+                      Offset.zero,
                     ),
                   ),
-                );
-              },
+                ),
+              ),
             ),
         ],
       ),

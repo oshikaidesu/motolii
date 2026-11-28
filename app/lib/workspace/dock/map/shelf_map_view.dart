@@ -1,4 +1,5 @@
-// The map view: items at their embedding positions, cluster zone labels, zoom bar, hover loupe, and similarity list.
+// The map view (XO Space × Obsidian Graph View): organic constellation of items at their embedding positions,
+// clickable cluster islands, Obsidian neighbor links, viewport-culled zoom LOD, and a fixed XO live-preview bar.
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -16,8 +17,9 @@ import 'package:motolii/workspace/dock/map/shelf_map.dart';
 import 'package:motolii/workspace/dock/map/spread.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
 
-/// Tiles at their [ShelfMap] positions, fitted to the viewport at 0.94×, zoomable up to 10×.
-/// Shows subtle dot grid, cluster island labels & halos, zoom controls, and an enlarged hover loupe.
+/// Organic 2D space of [ShelfMap] items with spatial stability (clicking/hovering never moves
+/// nodes or resets camera), Obsidian-style neighbor links + semantic zoom LOD, and an unobstructed
+/// fixed-height XO live-preview & similarity dock below the canvas.
 class ShelfMapView extends StatefulWidget {
   const ShelfMapView(
     this.places,
@@ -26,7 +28,11 @@ class ShelfMapView extends StatefulWidget {
     this.aspect = 1,
     this.picked,
     this.press,
+    this.onApply,
+    this.onHover,
     this.peek,
+    this.detailBuilder,
+    this.actionLabel,
     this.names = const {},
     this.groups = const {},
   });
@@ -36,7 +42,22 @@ class ShelfMapView extends StatefulWidget {
   final double aspect;
   final String? picked;
   final void Function(String id)? press;
+
+  /// Invoked on double-click or action button press for [id].
+  final void Function(String id)? onApply;
+
+  /// Invoked when the hovered node changes (null when leaving).
+  final void Function(String? id)? onHover;
+
+  /// Renders a crisp preview inside the fixed XO bottom dock (never covers the map).
   final Widget Function(String id)? peek;
+
+  /// Optional crisp zoomed-in tile builder (e.g. live vector font text instead of low-res dot bitmap).
+  final Widget Function(String id, Color tint, bool picked)? detailBuilder;
+
+  /// Label for the bottom dock's quick action button when [onApply] is provided.
+  final String Function(String id)? actionLabel;
+
   final Map<String, String> names;
 
   /// Optional category / cluster label per item id (e.g. "Blur", "Glitch", "Japanese", "Serif").
@@ -51,38 +72,80 @@ class _ClusterZone {
     required this.label,
     required this.center,
     required this.radius,
+    required this.bounds,
     required this.count,
     required this.color,
   });
   final String label;
   final Offset center;
   final double radius;
+  final Rect bounds;
   final int count;
   final Color color;
 }
 
-class _ShelfMapViewState extends State<ShelfMapView> {
+class _MapLayout {
+  const _MapLayout({
+    required this.centers,
+    required this.tileW,
+    required this.tileH,
+    required this.dotRadius,
+    required this.room,
+  });
+  final Map<String, Offset> centers;
+  final double tileW;
+  final double tileH;
+  final double dotRadius;
+  final Size room;
+
+  Rect? rectOf(String id) {
+    final c = centers[id];
+    if (c == null) return null;
+    return Rect.fromCenter(center: c, width: tileW, height: tileH);
+  }
+}
+
+class _ShelfMapViewState extends State<ShelfMapView>
+    with SingleTickerProviderStateMixin {
   final _keys = FocusNode(debugLabel: 'ws-map');
+  final _view = TransformationController();
+  final _over = ValueNotifier<String?>(null);
+  final _forcesMenu = MenuController();
+
+  late final AnimationController _cameraAnim =
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 240),
+      )..addListener(() {
+        final tween = _cameraTween;
+        if (tween != null) {
+          _view.value = tween.evaluate(
+            CurvedAnimation(parent: _cameraAnim, curve: Curves.easeOutCubic),
+          );
+        }
+      });
+  Matrix4Tween? _cameraTween;
 
   String? _from;
-
   final _seen = <String>[];
   int _at = -1;
 
-  final _view = TransformationController();
-
-  final _over = ValueNotifier<String?>(null);
-  Map<String, Offset>? _atWas;
-  Size _roomWas = Size.zero;
-
-  final _forcesMenu = MenuController();
   bool _showLabels = true;
-  double _tileBoost = 1.18;
+  double _nodeScale = 1.0;
+
+  // Cached similarity neighbors per anchor id so hover/build never re-sorts repeatedly.
+  Map<String, Offset>? _neighborsForAt;
+  final _neighborCache = <String, List<String>>{};
 
   @override
   void initState() {
     super.initState();
     _saw(widget.picked);
+    _over.addListener(_notifyHover);
+  }
+
+  void _notifyHover() {
+    widget.onHover?.call(_over.value);
   }
 
   @override
@@ -108,6 +171,8 @@ class _ShelfMapViewState extends State<ShelfMapView> {
 
   @override
   void dispose() {
+    _over.removeListener(_notifyHover);
+    _cameraAnim.dispose();
     _keys.dispose();
     _view.dispose();
     _over.dispose();
@@ -122,11 +187,18 @@ class _ShelfMapViewState extends State<ShelfMapView> {
     widget.press!(list[(i + by).clamp(0, list.length - 1)]);
   }
 
-  double get _currentScale => _view.value.getMaxScaleOnAxis().clamp(1.0, 11.0);
+  double get _currentScale => _view.value.getMaxScaleOnAxis().clamp(0.6, 14.0);
+
+  void _animateTo(Matrix4 target) {
+    _cameraAnim.stop();
+    _cameraTween = Matrix4Tween(begin: _view.value.clone(), end: target);
+    _cameraAnim.forward(from: 0);
+  }
 
   void _zoomBy(double factor, Size room) {
+    _cameraAnim.stop();
     final cur = _currentScale;
-    final next = (cur * factor).clamp(1.0, 10.0);
+    final next = (cur * factor).clamp(1.0, 12.0);
     if ((next - cur).abs() < 1e-3) return;
     if (next <= 1.01) {
       _view.value = Matrix4.identity();
@@ -140,20 +212,94 @@ class _ShelfMapViewState extends State<ShelfMapView> {
     final ty = m.storage[13];
     m.storage[0] = next;
     m.storage[5] = next;
-    m.storage[12] = (cx - (cx - tx) * ratio).clamp(room.width * (1 - next), 0);
-    m.storage[13] = (cy - (cy - ty) * ratio).clamp(room.height * (1 - next), 0);
+    m.storage[12] = cx - (cx - tx) * ratio;
+    m.storage[13] = cy - (cy - ty) * ratio;
     _view.value = m;
   }
 
   void _resetZoom() {
+    _cameraAnim.stop();
     _view.value = Matrix4.identity();
   }
 
-  /// Computes spatial cluster zones (centroid + radius) for the densest visible categories.
-  List<_ClusterZone> _computeZones(
+  /// Smoothly frames [bounds] inside [room] when the user clicks a cluster island pill.
+  void _focusRect(Rect bounds, Size room) {
+    if (room.isEmpty || bounds.isEmpty) return;
+    final padded = bounds.inflate(24);
+    final sx = room.width / math.max(40.0, padded.width);
+    final sy = room.height / math.max(40.0, padded.height);
+    final scale = (math.min(sx, sy) * 0.84).clamp(1.6, 6.5);
+    final tx = room.width / 2 - padded.center.dx * scale;
+    final ty = room.height / 2 - padded.center.dy * scale;
+    final target = Matrix4.identity()
+      ..storage[0] = scale
+      ..storage[5] = scale
+      ..storage[12] = tx
+      ..storage[13] = ty;
+    _animateTo(target);
+  }
+
+  List<String> _neighborsOf(
+    String id,
     Map<String, Offset> at,
+    Set<String> shownIds,
+  ) {
+    if (!identical(_neighborsForAt, at)) {
+      _neighborsForAt = at;
+      _neighborCache.clear();
+    }
+    final cached = _neighborCache[id];
+    if (cached != null) return cached;
+    final raw = widget.places.alike(id, at.keys, 8);
+    final result = [
+      for (final o in raw.skip(1))
+        if (shownIds.contains(o)) o,
+    ].take(6).toList();
+    if (_neighborCache.length > 256) _neighborCache.clear();
+    _neighborCache[id] = result;
+    return result;
+  }
+
+  _MapLayout _computeLayout(Map<String, Offset> at, Size room) {
+    final r = mapTileRadius;
+    final a = widget.aspect;
+    final side = 2 * r / math.sqrt(1 + a * a);
+    var box = Rect.fromCenter(center: at.values.first, width: 0, height: 0);
+    for (final p in at.values) {
+      box = box.expandToInclude(
+        Rect.fromCenter(center: p, width: 0, height: 0),
+      );
+    }
+    box = box.inflate(r * 1.4);
+    final s =
+        math.min(
+          room.width / math.max(1.0, box.width),
+          room.height / math.max(1.0, box.height),
+        ) *
+        0.92;
+    final left = (room.width - box.width * s) / 2 - box.left * s;
+    final top = (room.height - box.height * s) / 2 - box.top * s;
+    final centers = <String, Offset>{
+      for (final MapEntry(key: id, value: p) in at.entries)
+        id: Offset(left + p.dx * s, top + p.dy * s),
+    };
+    // Keep tiles strictly inside their collision diameter (0.86x) so items breathe without overlapping.
+    final tileW = math.max(8.0, side * a * s * 0.88 * _nodeScale);
+    final tileH = math.max(6.0, side * s * 0.88 * _nodeScale);
+    final dotRadius = (r * s * 0.62 * _nodeScale).clamp(3.2, 11.0);
+    return _MapLayout(
+      centers: centers,
+      tileW: tileW,
+      tileH: tileH,
+      dotRadius: dotRadius,
+      room: room,
+    );
+  }
+
+  /// Computes spatial cluster zones (centroid + radius + bounding rect) for visible categories.
+  List<_ClusterZone> _computeZones(
+    _MapLayout layout,
     Set<String> visibleIds,
-    Rect? Function(String) place,
     Map<String, Color> palette,
   ) {
     if (widget.groups.isEmpty || visibleIds.isEmpty) return const [];
@@ -161,20 +307,22 @@ class _ShelfMapViewState extends State<ShelfMapView> {
     for (final id in visibleIds) {
       final g = widget.groups[id];
       if (g == null || g.isEmpty) continue;
-      final r = place(id);
-      if (r == null) continue;
-      (byGroup[g] ??= []).add((id, r.center));
+      final c = layout.centers[id];
+      if (c == null) continue;
+      (byGroup[g] ??= []).add((id, c));
     }
     final zones = <_ClusterZone>[];
     for (final MapEntry(key: label, value: pts) in byGroup.entries) {
       if (pts.length < 3) continue;
-      // Use coordinate median to anchor each island at its main cluster rather than outliers.
       final xs = [for (final p in pts) p.$2.dx]..sort();
       final ys = [for (final p in pts) p.$2.dy]..sort();
       final center = Offset(xs[xs.length ~/ 2], ys[ys.length ~/ 2]);
-      // Radius covers the inner 65% of points around the median.
       final dists = [for (final p in pts) (p.$2 - center).distance]..sort();
-      final rad = math.max(26.0, dists[(dists.length * 0.65).floor()]);
+      final rad = math.max(28.0, dists[(dists.length * 0.68).floor()]);
+      // Inner 80% bounds so flying to a cluster isn't skewed by one far outlier.
+      final lo = (pts.length * 0.1).floor();
+      final hi = math.max(lo, (pts.length * 0.9).floor() - 1);
+      final bounds = Rect.fromLTRB(xs[lo], ys[lo], xs[hi], ys[hi]);
       final sampleId = pts.first.$1;
       final col = palette[sampleId] ?? WindowTokens.accent;
       zones.add(
@@ -182,26 +330,52 @@ class _ShelfMapViewState extends State<ShelfMapView> {
           label: label,
           center: center,
           radius: rad,
+          bounds: bounds,
           count: pts.length,
           color: col,
         ),
       );
     }
     zones.sort((a, b) => b.count.compareTo(a.count));
-    // Suppress overlapping labels so the map stays crisp and legible.
     final kept = <_ClusterZone>[];
     for (final z in zones) {
-      final overlaps = kept.any((k) => (k.center - z.center).distance < 68.0);
+      final overlaps = kept.any((k) => (k.center - z.center).distance < 64.0);
       if (!overlaps) kept.add(z);
-      if (kept.length >= 14) break;
+      if (kept.length >= 16) break;
     }
     return kept;
+  }
+
+  /// Fast nearest-node hit-test in world space (gives XO's effortless magnetic sweeping feel).
+  String? _hitTest(Offset localPos, _MapLayout layout, Set<String> shownIds) {
+    final inv = Matrix4.tryInvert(_view.value);
+    if (inv == null) return null;
+    final world = MatrixUtils.transformPoint(inv, localPos);
+    final scale = _currentScale;
+    final maxDist = math.max(layout.dotRadius * 1.9, 15.0 / scale);
+    final maxDist2 = maxDist * maxDist;
+    String? best;
+    var bestD2 = maxDist2;
+    for (final id in shownIds) {
+      final c = layout.centers[id];
+      if (c == null) continue;
+      final dx = c.dx - world.dx;
+      final dy = c.dy - world.dy;
+      final d2 = dx * dx + dy * dy;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = id;
+      }
+    }
+    return best;
   }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      widget.places.roomIs(box.maxWidth / box.maxHeight);
+      if (box.maxWidth > 0 && box.maxHeight > 0) {
+        widget.places.roomIs(box.maxWidth / box.maxHeight);
+      }
       return ListenableBuilder(
         listenable: Listenable.merge([
           widget.places.places,
@@ -220,25 +394,28 @@ class _ShelfMapViewState extends State<ShelfMapView> {
             );
           }
           final tiles = {for (final (id, tile) in widget.shown) id: tile};
-          final sw = Shape.z(36) * widget.aspect, gap = Shape.s(4);
+          final shownIds = tiles.keys.toSet();
+          final sw = Shape.z(32) * widget.aspect.clamp(1.0, 1.8);
+          final gap = Shape.s(4);
+          final availSim = math.max(80.0, box.maxWidth - Shape.z(210));
           final k = math.max(
-            2,
-            ((box.maxWidth - 3 * Shape.z(20) - 2 * gap) / (sw + gap)).floor(),
+            3,
+            math.min(8, ((availSim - 3 * Shape.z(20)) / (sw + gap)).floor()),
           );
           final picked = widget.picked;
           if (picked != null &&
               at.containsKey(picked) &&
-              (_from == null ||
-                  !widget.places
-                      .alike(_from!, tiles.keys, k)
-                      .contains(picked))) {
-            // Picked elsewhere, so it gets its own list.
+              (_from == null || !tiles.containsKey(_from))) {
             _from = picked;
           }
-          final list =
-              picked == null || _from == null || !tiles.containsKey(_from)
+          final anchor = (_from != null && tiles.containsKey(_from))
+              ? _from
+              : picked;
+          final list = anchor == null || !tiles.containsKey(anchor)
               ? const <String>[]
-              : widget.places.alike(_from!, tiles.keys, k);
+              : widget.places.alike(anchor, tiles.keys, k);
+          final palette = widget.places.paletteOf(at);
+
           return CallbackShortcuts(
             bindings: {
               const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
@@ -264,20 +441,22 @@ class _ShelfMapViewState extends State<ShelfMapView> {
               focusNode: _keys,
               child: Listener(
                 behavior: HitTestBehavior.translucent,
-                // Keys go to the map once pressed, not to the canvas nudge.
                 onPointerDown: (_) => _keys.requestFocus(),
                 child: Column(
                   children: [
                     Expanded(
                       child: LayoutBuilder(
-                        builder: (context, room) => _map(
+                        builder: (context, roomBox) => _map(
                           at,
                           tiles,
-                          Size(room.maxWidth, room.maxHeight),
+                          shownIds,
+                          palette,
+                          Size(roomBox.maxWidth, roomBox.maxHeight),
                         ),
                       ),
                     ),
-                    if (list.length > 1) _alike(list, tiles, sw, gap),
+                    // Fixed-height XO preview & similarity dock: hovering/clicking never resizes the map.
+                    _xoDock(list, tiles, palette, sw, gap),
                   ],
                 ),
               ),
@@ -288,103 +467,99 @@ class _ShelfMapViewState extends State<ShelfMapView> {
     },
   );
 
-  Widget _map(Map<String, Offset> at, Map<String, Widget> tiles, Size room) {
-    final r = mapTileRadius,
-        a = widget.aspect,
-        side = 2 * r / math.sqrt(1 + a * a);
-    var box = Rect.fromCenter(center: at.values.first, width: 0, height: 0);
-    for (final p in at.values) {
-      box = box.expandToInclude(
-        Rect.fromCenter(center: p, width: 0, height: 0),
-      );
-    }
-    box = box.inflate(r);
-    final s = math.min(room.width / box.width, room.height / box.height) * .94,
-        left = (room.width - box.width * s) / 2 - box.left * s,
-        top = (room.height - box.height * s) / 2 - box.top * s;
-    final tileW = math.max(12.0, side * a * s * _tileBoost);
-    final tileH = math.max(10.0, side * s * _tileBoost);
-    Rect? place(String id) => at[id] == null
-        ? null
-        : Rect.fromCenter(
-            center: Offset(left + at[id]!.dx * s, top + at[id]!.dy * s),
-            width: tileW,
-            height: tileH,
-          );
-    if (!identical(at, _atWas) || room != _roomWas) {
-      // Reset view when layout or viewport changes.
-      if (_atWas != null) _view.value = Matrix4.identity();
-      _atWas = at;
-      _roomWas = room;
-    }
-    final palette = widget.places.paletteOf(at);
+  Widget _map(
+    Map<String, Offset> at,
+    Map<String, Widget> tiles,
+    Set<String> shownIds,
+    Map<String, Color> palette,
+    Size room,
+  ) {
+    final layout = _computeLayout(at, room);
     final zones = _showLabels
-        ? _computeZones(at, tiles.keys.toSet(), place, palette)
+        ? _computeZones(layout, shownIds, palette)
         : const <_ClusterZone>[];
-    Widget item(String id, Widget tile) {
-      final isPicked = widget.picked == id;
-      return MouseRegion(
-        onEnter: (_) => _over.value = id,
-        onExit: (_) => _over.value == id ? _over.value = null : null,
-        child: Listener(
-          onPointerDown: (_) => _from = id,
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              borderRadius: Shape.round(2),
-              border: Border.all(
-                color: isPicked
-                    ? WindowTokens.accent
-                    : Grey.g38.withValues(alpha: 0.45),
-                width: isPicked ? 1.6 : 0.6,
-              ),
-            ),
-            child: ClipRRect(borderRadius: Shape.round(2), child: tile),
-          ),
-        ),
-      );
-    }
+    final margin = EdgeInsets.symmetric(
+      horizontal: room.width * 0.55,
+      vertical: room.height * 0.55,
+    );
 
     return ClipRect(
       child: Stack(
         children: [
           Positioned.fill(child: CustomPaint(painter: _MapGridPainter())),
-          InteractiveViewer(
-            key: ValueKey('ws-map-$_name'),
-            transformationController: _view,
-            minScale: 1,
-            maxScale: 10 / .94,
-            child: SizedBox.fromSize(
-              size: room,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  if (zones.isNotEmpty)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: CustomPaint(painter: _ClusterHaloPainter(zones)),
+          MouseRegion(
+            onHover: (e) {
+              final hit = _hitTest(e.localPosition, layout, shownIds);
+              if (_over.value != hit) _over.value = hit;
+            },
+            onExit: (_) => _over.value = null,
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTapUp: (d) {
+                final hit = _hitTest(d.localPosition, layout, shownIds);
+                if (hit != null) {
+                  _from = hit;
+                  widget.press?.call(hit);
+                }
+              },
+              onDoubleTapDown: (d) {
+                final hit = _hitTest(d.localPosition, layout, shownIds);
+                if (hit != null) {
+                  _from = hit;
+                  if (widget.onApply != null) {
+                    widget.onApply!(hit);
+                  } else {
+                    widget.press?.call(hit);
+                  }
+                }
+              },
+              child: InteractiveViewer(
+                key: ValueKey('ws-map-$_name'),
+                transformationController: _view,
+                boundaryMargin: margin,
+                minScale: 0.75,
+                maxScale: 12.0,
+                child: SizedBox.fromSize(
+                  size: room,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      // Pass 1: GPU-single-pass XO constellation + Obsidian neighbor links for ALL 500–2000 items.
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            painter: _ConstellationPainter(
+                              layout: layout,
+                              shownIds: shownIds,
+                              palette: palette,
+                              zones: zones,
+                              names: widget.names,
+                              picked: widget.picked,
+                              over: _over,
+                              view: _view,
+                              neighborsOf: (id) =>
+                                  _neighborsOf(id, at, shownIds),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                  for (final MapEntry(key: id, value: tile) in tiles.entries)
-                    if (place(id) case final rect?)
-                      AnimatedPositioned.fromRect(
-                        key: ValueKey('ws-map-$_name-$id'),
-                        rect: rect,
-                        duration: const Duration(milliseconds: 220),
-                        curve: Curves.easeOutCubic,
-                        child: item(id, tile),
+                      // Pass 2: Viewport-culled crisp detail cards ONLY when zoomed in (20–60 visible items max).
+                      Positioned.fill(
+                        child: _culledDetailLayer(
+                          layout,
+                          tiles,
+                          shownIds,
+                          palette,
+                        ),
                       ),
-                ],
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
           if (zones.isNotEmpty)
-            Positioned.fill(
-              child: IgnorePointer(child: _clusterLabelsOverlay(zones, room)),
-            ),
-          Positioned.fill(
-            child: IgnorePointer(child: _told(tiles, place, room)),
-          ),
+            Positioned.fill(child: _clusterLabelsOverlay(zones, room)),
           Positioned(
             top: Shape.s(6),
             right: Shape.s(6),
@@ -394,19 +569,22 @@ class _ShelfMapViewState extends State<ShelfMapView> {
             left: Shape.s(8),
             bottom: Shape.s(6),
             child: IgnorePointer(
-              child: Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: Shape.s(6),
-                  vertical: Shape.s(2),
-                ),
-                decoration: BoxDecoration(
-                  color: WindowTokens.card.withValues(alpha: 0.84),
-                  borderRadius: Shape.round(4),
-                  border: Border.all(color: WindowTokens.line),
-                ),
-                child: Text(
-                  '${tiles.length} shown · Scroll to zoom · Drag to pan',
-                  style: TextStyles.micro(Grey.g63),
+              child: ValueListenableBuilder<Matrix4>(
+                valueListenable: _view,
+                builder: (_, _, _) => Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: Shape.s(6),
+                    vertical: Shape.s(2),
+                  ),
+                  decoration: BoxDecoration(
+                    color: WindowTokens.card.withValues(alpha: 0.84),
+                    borderRadius: Shape.round(4),
+                    border: Border.all(color: WindowTokens.line),
+                  ),
+                  child: Text(
+                    '${shownIds.length} of ${at.length} · Click island to zoom · Scroll to zoom · Drag to pan',
+                    style: TextStyles.micro(Grey.g63),
+                  ),
                 ),
               ),
             ),
@@ -416,76 +594,199 @@ class _ShelfMapViewState extends State<ShelfMapView> {
     );
   }
 
-  /// Renders crisp, constant-size category pill labels anchored near the top edge of each island.
+  /// Renders crisp detail tiles ONLY for items currently visible in the viewport when zoomed in
+  /// enough to be genuinely readable (Obsidian semantic zoom / LOD). Never mounts 500+ widgets.
+  Widget _culledDetailLayer(
+    _MapLayout layout,
+    Map<String, Widget> tiles,
+    Set<String> shownIds,
+    Map<String, Color> palette,
+  ) => ValueListenableBuilder<Matrix4>(
+    valueListenable: _view,
+    builder: (context, mat, _) {
+      final scale = mat.getMaxScaleOnAxis().clamp(0.5, 14.0);
+      final screenW = layout.tileW * scale;
+      final screenH = layout.tileH * scale;
+      // Stay in ultra-clean XO constellation dot mode while zoomed out so nothing crushes into noisy 10px boxes.
+      if (screenW < 26.0 && screenH < 20.0) {
+        return const SizedBox.shrink();
+      }
+      final inv = Matrix4.tryInvert(mat);
+      if (inv == null) return const SizedBox.shrink();
+      final vis = MatrixUtils.transformRect(
+        inv,
+        Offset.zero & layout.room,
+      ).inflate(math.max(layout.tileW, layout.tileH));
+
+      final visible = <(String, Rect)>[];
+      for (final id in shownIds) {
+        final r = layout.rectOf(id);
+        if (r == null || !r.overlaps(vis)) continue;
+        visible.add((id, r));
+        if (visible.length >= 96) break;
+      }
+      if (visible.isEmpty) return const SizedBox.shrink();
+      final showNames = screenW >= 42.0 || scale >= 2.6;
+      final labelH = showNames ? (11.0 / scale).clamp(3.0, 12.0) : 0.0;
+
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          for (final (id, rect) in visible)
+            Positioned.fromRect(
+              key: ValueKey('ws-map-$_name-$id'),
+              rect: Rect.fromLTWH(
+                rect.left,
+                rect.top,
+                rect.width,
+                rect.height + labelH,
+              ),
+              child: _detailTile(
+                id,
+                tiles[id]!,
+                palette[id] ?? WindowTokens.accent,
+                scale: scale,
+                showName: showNames,
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget _detailTile(
+    String id,
+    Widget fallbackTile,
+    Color tint, {
+    required double scale,
+    required bool showName,
+  }) {
+    final isPicked = widget.picked == id;
+    final content =
+        widget.detailBuilder?.call(id, tint, isPicked) ?? fallbackTile;
+    return MouseRegion(
+      onEnter: (_) => _over.value = id,
+      onExit: (_) => _over.value == id ? _over.value = null : null,
+      child: Listener(
+        onPointerDown: (_) => _from = id,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  borderRadius: Shape.round(2.5 / scale),
+                  border: Border.all(
+                    color: isPicked
+                        ? WindowTokens.accent
+                        : tint.withValues(alpha: 0.45),
+                    width: (isPicked ? 2.0 : 0.8) / scale,
+                  ),
+                ),
+                child: ClipRRect(
+                  borderRadius: Shape.round(2.5 / scale),
+                  child: content,
+                ),
+              ),
+            ),
+            if (showName)
+              Padding(
+                padding: EdgeInsets.only(top: (1.5 / scale).clamp(0.4, 2.0)),
+                child: Text(
+                  widget.names[id] ?? id.split('/').last,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyles.micro(isPicked ? Grey.g100 : Grey.g76)
+                      .copyWith(
+                        fontSize: (9.5 / scale).clamp(2.4, 10.5),
+                        height: 1.05,
+                        fontWeight: isPicked
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                      ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Clickable cluster island pills: clicking smoothly flies the camera into that island.
   Widget _clusterLabelsOverlay(
     List<_ClusterZone> zones,
     Size room,
   ) => ValueListenableBuilder<Matrix4>(
     valueListenable: _view,
     builder: (context, mat, _) {
-      final zoom = mat.getMaxScaleOnAxis().clamp(1.0, 10.0);
-      final fade = zoom <= 2.0
+      final zoom = mat.getMaxScaleOnAxis().clamp(0.75, 12.0);
+      final fade = zoom <= 2.2
           ? 1.0
-          : (1.0 - (zoom - 2.0) * 0.25).clamp(0.35, 1.0);
-      return Opacity(
-        opacity: fade,
-        child: Stack(
-          children: [
-            for (final z in zones)
-              () {
-                final anchor = Offset(
-                  z.center.dx,
-                  z.center.dy - z.radius * 0.78,
-                );
-                final p = MatrixUtils.transformPoint(mat, anchor);
-                if (p.dx < -40 ||
-                    p.dx > room.width + 40 ||
-                    p.dy < -20 ||
-                    p.dy > room.height + 20) {
-                  return const SizedBox.shrink();
-                }
-                return Positioned(
-                  left: (p.dx - 46).clamp(4.0, math.max(4.0, room.width - 104)),
-                  top: (p.dy - 10).clamp(4.0, math.max(4.0, room.height - 24)),
-                  child: Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: Shape.s(6),
-                      vertical: Shape.s(2),
-                    ),
-                    decoration: BoxDecoration(
-                      color: WindowTokens.body.withValues(alpha: 0.86),
-                      borderRadius: Shape.round(99),
-                      border: Border.all(
-                        color: z.color.withValues(alpha: 0.6),
-                        width: 1,
+          : (1.0 - (zoom - 2.2) * 0.25).clamp(0.35, 1.0);
+      return Stack(
+        children: [
+          for (final z in zones)
+            () {
+              final anchor = Offset(z.center.dx, z.center.dy - z.radius * 0.72);
+              final p = MatrixUtils.transformPoint(mat, anchor);
+              if (p.dx < -40 ||
+                  p.dx > room.width + 40 ||
+                  p.dy < -20 ||
+                  p.dy > room.height + 20) {
+                return const SizedBox.shrink();
+              }
+              return Positioned(
+                left: (p.dx - 46).clamp(4.0, math.max(4.0, room.width - 108)),
+                top: (p.dy - 10).clamp(4.0, math.max(4.0, room.height - 24)),
+                child: Opacity(
+                  opacity: fade,
+                  child: Pressable(
+                    key: ValueKey('ws-map-$_name-island-${z.label}'),
+                    cursor: SystemMouseCursors.click,
+                    onTap: () => _focusRect(z.bounds, room),
+                    builder: (_, hot) => Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: Shape.s(6),
+                        vertical: Shape.s(2),
+                      ),
+                      decoration: BoxDecoration(
+                        color: (hot ? WindowTokens.raised : WindowTokens.body)
+                            .withValues(alpha: 0.9),
+                        borderRadius: Shape.round(99),
+                        border: Border.all(
+                          color: z.color.withValues(alpha: hot ? 0.95 : 0.6),
+                          width: 1,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 5,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              color: z.color,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          SizedBox(width: Shape.s(4)),
+                          Text(
+                            z.label,
+                            style: TextStyles.micro(Grey.g95)
+                                .copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          SizedBox(width: Shape.s(3)),
+                          Text('${z.count}', style: TextStyles.micro(Grey.g56)),
+                        ],
                       ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 5,
-                          height: 5,
-                          decoration: BoxDecoration(
-                            color: z.color,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        SizedBox(width: Shape.s(4)),
-                        Text(
-                          z.label,
-                          style: TextStyles.micro(Grey.g91)
-                              .copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        SizedBox(width: Shape.s(3)),
-                        Text('${z.count}', style: TextStyles.micro(Grey.g56)),
-                      ],
-                    ),
                   ),
-                );
-              }(),
-          ],
-        ),
+                ),
+              );
+            }(),
+        ],
       );
     },
   );
@@ -568,13 +869,13 @@ class _ShelfMapViewState extends State<ShelfMapView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('Tile size', style: TextStyles.label(Grey.g76)),
+                      Text('Node size', style: TextStyles.label(Grey.g76)),
                       MiniSlider(
                         key: ValueKey('ws-map-$_name-size'),
-                        values: [((_tileBoost - 0.8) / 1.0).clamp(0.0, 1.0)],
+                        values: [((_nodeScale - 0.7) / 0.9).clamp(0.0, 1.0)],
                         width: Shape.z(104),
                         onChanged: (v) {
-                          setState(() => _tileBoost = 0.8 + v.first * 1.0);
+                          setState(() => _nodeScale = 0.7 + v.first * 0.9);
                           again(() {});
                         },
                       ),
@@ -622,92 +923,12 @@ class _ShelfMapViewState extends State<ShelfMapView> {
     ],
   );
 
-  /// Enlarged hover loupe card: shows a clear preview, name, and category tag.
-  Widget _told(
-    Map<String, Widget> tiles,
-    Rect? Function(String) place,
-    Size room,
-  ) => ListenableBuilder(
-    listenable: Listenable.merge([_over, _view]),
-    builder: (context, _) {
-      final id = _over.value, r = id == null ? null : place(id);
-      if (id == null || r == null || tiles[id] == null) return const SizedBox();
-      final w = Shape.z(184), at = MatrixUtils.transformRect(_view.value, r);
-      final left =
-          (at.right + Shape.s(8) + w > room.width
-                  ? at.left - Shape.s(8) - w
-                  : at.right + Shape.s(8))
-              .clamp(4.0, math.max(4.0, room.width - w - 4));
-      final previewH = ((w - Shape.s(12)) / widget.aspect).clamp(52.0, 148.0);
-      final group = widget.groups[id];
-      return Stack(
-        children: [
-          Positioned(
-            key: ValueKey('ws-map-$_name-told'),
-            left: left.toDouble(),
-            top: at.top
-                .clamp(4.0, math.max(4.0, room.height - previewH - Shape.z(44)))
-                .toDouble(),
-            width: w,
-            child: Container(
-              padding: EdgeInsets.all(Shape.s(6)),
-              decoration: BoxDecoration(
-                color: WindowTokens.card,
-                borderRadius: Shape.round(6),
-                border: Border.all(
-                  color: WindowTokens.accent.withValues(alpha: 0.7),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Grey.g00.withValues(alpha: 0.55),
-                    blurRadius: 14,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ClipRRect(
-                    borderRadius: Shape.round(4),
-                    child: Container(
-                      width: w - Shape.s(12),
-                      height: previewH,
-                      color: WindowTokens.well,
-                      child: widget.peek?.call(id) ?? tiles[id],
-                    ),
-                  ),
-                  SizedBox(height: Shape.s(6)),
-                  Text(
-                    widget.names[id] ?? id.split('/').last,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyles.name(Grey.g95)
-                        .copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  if (group != null && group.isNotEmpty) ...[
-                    SizedBox(height: Shape.s(2)),
-                    Text(
-                      group,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyles.micro(Grey.g63),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ],
-      );
-    },
-  );
-
-  /// Similarity row: arrows and nearest items, picked item first.
-  Widget _alike(
+  /// Fixed-height XO live-preview + similarity dock below the map.
+  /// Always occupies a constant height so hovering or clicking NEVER shifts the map canvas.
+  Widget _xoDock(
     List<String> list,
     Map<String, Widget> tiles,
+    Map<String, Color> palette,
     double sw,
     double gap,
   ) {
@@ -723,38 +944,177 @@ class _ShelfMapViewState extends State<ShelfMapView> {
     );
     return Container(
       key: ValueKey('ws-alike-$_name'),
-      padding: EdgeInsets.symmetric(vertical: gap),
+      height: Shape.z(58),
+      padding: EdgeInsets.symmetric(
+        horizontal: Shape.s(8),
+        vertical: Shape.s(5),
+      ),
       decoration: BoxDecoration(
         color: WindowTokens.card,
         border: Border(top: BorderSide(color: WindowTokens.line)),
       ),
       child: Row(
         children: [
-          arrow('prev', -1),
+          // Left: live XO preview of hovered (or picked) item without ever obstructing the map.
           Expanded(
-            child: Row(
-              children: [
-                for (final id in list)
-                  Padding(
-                    padding: EdgeInsets.only(right: gap),
-                    child: SizedBox(
-                      key: ValueKey('ws-alike-$_name-$id'),
-                      width: sw,
-                      height: sw / widget.aspect,
-                      child: tiles[id],
+            flex: 5,
+            child: ValueListenableBuilder<String?>(
+              valueListenable: _over,
+              builder: (context, over, _) {
+                final id = (over != null && tiles.containsKey(over))
+                    ? over
+                    : (widget.picked != null &&
+                          tiles.containsKey(widget.picked))
+                    ? widget.picked
+                    : null;
+                if (id == null) {
+                  return Row(
+                    children: [
+                      Text(
+                        'Sweep over dots to preview · Click to pick · Double-click to apply',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyles.micro(Grey.g56),
+                      ),
+                    ],
+                  );
+                }
+                final tint = palette[id] ?? WindowTokens.accent;
+                final group = widget.groups[id];
+                final previewW = (Shape.z(44) * widget.aspect).clamp(
+                  Shape.z(44),
+                  Shape.z(92),
+                );
+                return Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: Shape.round(4),
+                      child: Container(
+                        width: previewW,
+                        height: Shape.z(44),
+                        decoration: BoxDecoration(
+                          color: WindowTokens.well,
+                          border: Border.all(
+                            color: tint.withValues(alpha: 0.55),
+                          ),
+                          borderRadius: Shape.round(4),
+                        ),
+                        child: widget.peek?.call(id) ?? tiles[id],
+                      ),
                     ),
-                  ),
-              ],
+                    SizedBox(width: Shape.s(8)),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.names[id] ?? id.split('/').last,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyles.name(Grey.g95)
+                                .copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          SizedBox(height: Shape.s(2)),
+                          Row(
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: tint,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              SizedBox(width: Shape.s(4)),
+                              Flexible(
+                                child: Text(
+                                  group != null && group.isNotEmpty
+                                      ? '$group · ${over == id ? 'Preview' : 'Selected'}'
+                                      : (over == id ? 'Preview' : 'Selected'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyles.micro(Grey.g63),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (widget.onApply != null) ...[
+                      SizedBox(width: Shape.s(6)),
+                      _MiniToolButton(
+                        label: widget.actionLabel?.call(id) ?? 'Apply',
+                        on: true,
+                        onTap: () => widget.onApply!(id),
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
           ),
-          arrow('next', 1),
-          IconPress(
-            dockMark(AppGlyphs.reload),
-            key: ValueKey('ws-map-$_name-refresh'),
-            tip: 'Reload',
-            on: i > 0,
-            onTap: () => setState(() => _from = widget.picked),
-          ),
+          if (list.length > 1) ...[
+            Container(
+              width: 1,
+              height: Shape.z(32),
+              margin: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+              color: WindowTokens.line,
+            ),
+            Expanded(
+              flex: 4,
+              child: Row(
+                children: [
+                  arrow('prev', -1),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final id in list)
+                            Padding(
+                              padding: EdgeInsets.only(right: gap),
+                              child: MouseRegion(
+                                onEnter: (_) => _over.value = id,
+                                onExit: (_) => _over.value == id
+                                    ? _over.value = null
+                                    : null,
+                                child: GestureDetector(
+                                  onTap: () => widget.press?.call(id),
+                                  onDoubleTap: () => widget.onApply?.call(id),
+                                  child: SizedBox(
+                                    key: ValueKey('ws-alike-$_name-$id'),
+                                    width: sw,
+                                    height: math.min(
+                                      Shape.z(40),
+                                      sw / widget.aspect,
+                                    ),
+                                    child: ClipRRect(
+                                      borderRadius: Shape.round(3),
+                                      child: tiles[id],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  arrow('next', 1),
+                  IconPress(
+                    dockMark(AppGlyphs.reload),
+                    key: ValueKey('ws-map-$_name-refresh'),
+                    tip: 'Re-center similar list',
+                    on: i > 0,
+                    onTap: () => setState(() => _from = widget.picked),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -801,10 +1161,10 @@ class _MapGridPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = WindowTokens.body);
     const step = 24.0;
-    final dot = Paint()..color = Grey.g26.withValues(alpha: 0.55);
+    final dot = Paint()..color = Grey.g26.withValues(alpha: 0.45);
     for (var y = step / 2; y < size.height; y += step) {
       for (var x = step / 2; x < size.width; x += step) {
-        canvas.drawCircle(Offset(x, y), 0.9, dot);
+        canvas.drawCircle(Offset(x, y), 0.85, dot);
       }
     }
   }
@@ -813,18 +1173,43 @@ class _MapGridPainter extends CustomPainter {
   bool shouldRepaint(_MapGridPainter oldDelegate) => false;
 }
 
-class _ClusterHaloPainter extends CustomPainter {
-  const _ClusterHaloPainter(this.zones);
+/// GPU single-pass painter for XO constellation dots, soft island halos, and Obsidian neighbor links.
+class _ConstellationPainter extends CustomPainter {
+  _ConstellationPainter({
+    required this.layout,
+    required this.shownIds,
+    required this.palette,
+    required this.zones,
+    required this.names,
+    required this.picked,
+    required this.over,
+    required this.view,
+    required this.neighborsOf,
+  }) : super(repaint: Listenable.merge([over, view]));
+
+  final _MapLayout layout;
+  final Set<String> shownIds;
+  final Map<String, Color> palette;
   final List<_ClusterZone> zones;
+  final Map<String, String> names;
+  final String? picked;
+  final ValueNotifier<String?> over;
+  final TransformationController view;
+  final List<String> Function(String id) neighborsOf;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final scale = view.value.getMaxScaleOnAxis().clamp(0.5, 14.0);
+    final detailMode =
+        layout.tileW * scale >= 26.0 || layout.tileH * scale >= 20.0;
+
+    // 1. Soft island halos.
     for (final z in zones) {
       final rect = Rect.fromCircle(center: z.center, radius: z.radius);
       final paint = Paint()
         ..shader = RadialGradient(
           colors: [
-            z.color.withValues(alpha: 0.14),
+            z.color.withValues(alpha: 0.13),
             z.color.withValues(alpha: 0.04),
             z.color.withValues(alpha: 0.0),
           ],
@@ -832,9 +1217,123 @@ class _ClusterHaloPainter extends CustomPainter {
         ).createShader(rect);
       canvas.drawCircle(z.center, z.radius, paint);
     }
+
+    final hovered = over.value;
+    final active = (hovered != null && shownIds.contains(hovered))
+        ? hovered
+        : (picked != null && shownIds.contains(picked))
+        ? picked
+        : null;
+    final neighbors = active == null ? const <String>[] : neighborsOf(active);
+    final neighborSet = neighbors.toSet();
+
+    // 2. Obsidian-style neighbor links connecting active node to its closest similar items.
+    if (active != null && layout.centers[active] != null) {
+      final origin = layout.centers[active]!;
+      final linePaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = (1.15 / scale).clamp(0.25, 1.4);
+      for (var i = 0; i < neighbors.length; i++) {
+        final target = layout.centers[neighbors[i]];
+        if (target == null) continue;
+        final strength = 1.0 - (i / math.max(1, neighbors.length)) * 0.6;
+        final tint = palette[active] ?? WindowTokens.accent;
+        linePaint.color = tint.withValues(alpha: 0.55 * strength);
+        canvas.drawLine(origin, target, linePaint);
+      }
+    }
+
+    // 3. All nodes as clean XO constellation dots (dimmed background stars for filtered-out items).
+    final dotPaint = Paint()..style = PaintingStyle.fill;
+    final ringPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = (1.4 / scale).clamp(0.35, 1.8);
+    final baseR = layout.dotRadius;
+    final hasFocus = hovered != null && shownIds.contains(hovered);
+
+    for (final MapEntry(key: id, value: center) in layout.centers.entries) {
+      final col = palette[id] ?? Grey.g63;
+      if (!shownIds.contains(id)) {
+        dotPaint.color = col.withValues(alpha: 0.14);
+        canvas.drawCircle(center, math.max(1.8, baseR * 0.45), dotPaint);
+        continue;
+      }
+      if (detailMode) {
+        // In detail mode, draw subtle glowing anchors under the culled cards for off-card cohesion.
+        if (id == active || neighborSet.contains(id)) {
+          dotPaint.color = col.withValues(alpha: id == active ? 0.35 : 0.18);
+          canvas.drawCircle(center, baseR * 1.4, dotPaint);
+        }
+        continue;
+      }
+      final isActive = id == active;
+      final isPicked = id == picked;
+      final isNeighbor = neighborSet.contains(id);
+      final alpha = isActive || isPicked
+          ? 1.0
+          : isNeighbor
+          ? 0.94
+          : hasFocus
+          ? 0.46
+          : 0.86;
+      final r = isActive
+          ? baseR * 1.38
+          : isPicked || isNeighbor
+          ? baseR * 1.12
+          : baseR;
+      if (isActive || isPicked) {
+        dotPaint.color = (isPicked ? WindowTokens.accent : col).withValues(
+          alpha: 0.24,
+        );
+        canvas.drawCircle(center, r * 1.85, dotPaint);
+      }
+      dotPaint.color = col.withValues(alpha: alpha);
+      canvas.drawCircle(center, r, dotPaint);
+      if (isPicked || isActive) {
+        ringPaint.color = isPicked ? WindowTokens.accent : Grey.g95;
+        canvas.drawCircle(center, r + (1.1 / scale).clamp(0.3, 1.4), ringPaint);
+      }
+    }
+
+    // 4. Crisp unobtrusive single-line tag directly below hovered/picked dot (never a 184px popup box).
+    if (!detailMode && active != null && layout.centers[active] != null) {
+      final label = names[active] ?? active.split('/').last;
+      final fontSize = (10.0 / scale).clamp(2.5, 11.0);
+      final tp = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: TextStyles.micro(Grey.g95)
+              .copyWith(fontSize: fontSize, fontWeight: FontWeight.w600),
+        ),
+        maxLines: 1,
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: 160 / scale);
+      final c = layout.centers[active]!;
+      final pos = Offset(c.dx - tp.width / 2, c.dy + baseR * 1.6 + (3 / scale));
+      final padX = 4.0 / scale;
+      final padY = 1.5 / scale;
+      final bgRect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(
+          pos.dx - padX,
+          pos.dy - padY,
+          tp.width + padX * 2,
+          tp.height + padY * 2,
+        ),
+        Radius.circular(3 / scale),
+      );
+      canvas.drawRRect(
+        bgRect,
+        Paint()..color = WindowTokens.body.withValues(alpha: 0.86),
+      );
+      tp.paint(canvas, pos);
+    }
   }
 
   @override
-  bool shouldRepaint(_ClusterHaloPainter oldDelegate) =>
-      oldDelegate.zones.length != zones.length;
+  bool shouldRepaint(_ConstellationPainter old) =>
+      old.layout != layout ||
+      old.shownIds.length != shownIds.length ||
+      old.picked != picked ||
+      old.zones.length != zones.length;
 }

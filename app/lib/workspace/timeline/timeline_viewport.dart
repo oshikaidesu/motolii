@@ -180,13 +180,24 @@ class TimelineViewport extends ChangeNotifier {
     notifyListeners();
   }
 
+  double get maxVerticalScroll => math.max(
+    0.0,
+    _rows * TimelineMetrics.row + verticalHeadroom - _rowsHeight,
+  );
+
   /// Scrolls the rows down by [pixels].
   void scrollRowsBy(double pixels) {
-    final max = math.max(
-      0.0,
-      _rows * TimelineMetrics.row + verticalHeadroom - _rowsHeight,
-    );
-    _verticalScroll = (_verticalScroll + pixels).clamp(0.0, max).toDouble();
+    _verticalScroll = (_verticalScroll + pixels)
+        .clamp(0.0, maxVerticalScroll)
+        .toDouble();
+    notifyListeners();
+  }
+
+  /// Jumps the vertical row scroll directly to [offset] (used by the vertical scrollbar).
+  void scrollRowsTo(double offset) {
+    final next = offset.clamp(0.0, maxVerticalScroll).toDouble();
+    if (next == _verticalScroll) return;
+    _verticalScroll = next;
     notifyListeners();
   }
 

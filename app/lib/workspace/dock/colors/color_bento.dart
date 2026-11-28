@@ -1,4 +1,4 @@
-// The colour bento of the Colors shelf: boxes of colours and gradients.
+// The colour bento of the Colors shelf: virtualized sections of organic bento chunks or uniform grids.
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -9,6 +9,7 @@ import 'package:material_color_utilities/material_color_utilities.dart'
 import 'package:naked_ui/naked_ui.dart' show NakedFocusableDetector;
 
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/grid_columns.dart' show BentoItem, bentoPack;
@@ -31,6 +32,14 @@ class BentoBox {
   BentoItem get _item => BentoItem(group, i, weight, wide: grad != null);
 }
 
+/// One titled section inside [BentoScrollView] (Saved, In Video, Palettes, Gradients).
+class BentoSection {
+  const BentoSection(this.title, this.boxes, {this.count});
+  final String title;
+  final List<BentoBox> boxes;
+  final int? count;
+}
+
 const _rainbow = [
   Color(0xFFFF3B30),
   Color(0xFFFF9500),
@@ -47,10 +56,191 @@ const _rainbow = [
 List<(int, int, int, int)> _packed(List<BentoBox> boxes, int cols, int seed) =>
     bentoPack([for (final b in boxes) b._item], cols, seed);
 
-/// The colors as a bento of boxes of many sizes, wide and tall, packed with no holes.
-/// As many boxes fit in a row as the shelf is wide. A poster's colors take the space they cover, so the boxes are not all squares.
-/// The dice throws the shapes again. Boxes move to their new place quickly and without overshooting
-/// (AnimatedPositioned with easeOutCubic).
+/// Splits [boxes] into palette-preserving chunks of up to ~20 items so 500+ palettes
+/// pack and scroll lazily in a [SliverList.builder] while preserving the organic toybox bento look.
+List<List<BentoBox>> _chunkByGroup(List<BentoBox> boxes, {int target = 20}) {
+  if (boxes.length <= target + 6) return [boxes];
+  final chunks = <List<BentoBox>>[];
+  var current = <BentoBox>[];
+  String? lastGroup;
+  for (final b in boxes) {
+    if (current.length >= target && b.group != lastGroup) {
+      chunks.add(current);
+      current = <BentoBox>[];
+    }
+    current.add(b);
+    lastGroup = b.group;
+  }
+  if (current.isNotEmpty) chunks.add(current);
+  return chunks;
+}
+
+/// Virtualized scroll view of color sections with scrollbar, section headers, and stable positions
+/// (clicking a swatch updates only the "In Video" section and never shifts Palettes or Saved Colors).
+class BentoScrollView extends StatelessWidget {
+  const BentoScrollView({
+    super.key,
+    required this.controller,
+    required this.grid,
+    required this.sections,
+    required this.c,
+    required this.colors,
+    this.commands,
+  });
+
+  final ScrollController controller;
+  final bool grid;
+  final List<BentoSection> sections;
+  final ShelfContext c;
+  final ColorsController colors;
+  final ColorCommands? commands;
+
+  @override
+  Widget build(BuildContext context) {
+    final cmds = commands ?? ColorCommands(c, colors);
+    final pad = EdgeInsets.fromLTRB(
+      WindowTokens.inset,
+      Shape.s(6),
+      WindowTokens.inset,
+      WindowTokens.inset,
+    );
+    return ContextMenu(
+      key: colors.boxMenu,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final innerW = math.max(40.0, box.maxWidth - pad.horizontal);
+          final cols = math.max(1, innerW ~/ Shape.z(colors.saved.tile));
+          final gap = Shape.s(3);
+          final unit = innerW / cols;
+
+          Widget tile(BentoBox b) => b.grad != null
+              ? _GradientTile('grad-${b.i}', b.grad!, c, colors, cmds)
+              : _ColorBox(b, c, colors, cmds);
+
+          return RawScrollbar(
+            controller: controller,
+            child: CustomScrollView(
+              controller: controller,
+              primary: false,
+              slivers: [
+                for (final (si, sec) in sections.indexed) ...[
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      pad.left,
+                      si == 0 ? pad.top : Shape.s(10),
+                      pad.right,
+                      Shape.s(4),
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: Row(
+                        children: [
+                          Text(
+                            sec.title.toUpperCase(),
+                            style: TextStyles.micro(Grey.g56).copyWith(
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                          SizedBox(width: Shape.s(5)),
+                          Text(
+                            '${sec.count ?? sec.boxes.length}',
+                            style: TextStyles.micro(Grey.g44),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (grid)
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(horizontal: pad.left),
+                      sliver: SliverGrid.builder(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: cols,
+                          crossAxisSpacing: gap,
+                          mainAxisSpacing: gap,
+                          childAspectRatio: 1,
+                        ),
+                        itemCount: sec.boxes.length,
+                        itemBuilder: (_, i) => tile(sec.boxes[i]),
+                      ),
+                    )
+                  else
+                    () {
+                      final chunks = _chunkByGroup(sec.boxes);
+                      return SliverPadding(
+                        padding: EdgeInsets.symmetric(horizontal: pad.left),
+                        sliver: SliverList.builder(
+                          itemCount: chunks.length,
+                          itemBuilder: (_, ci) => _BentoChunk(
+                            boxes: chunks[ci],
+                            cols: cols,
+                            unit: unit,
+                            gap: gap,
+                            seed: colors.dice + ci * 31,
+                            colors: colors,
+                            tile: tile,
+                          ),
+                        ),
+                      );
+                    }(),
+                ],
+                SliverToBoxAdapter(child: SizedBox(height: pad.bottom)),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _BentoChunk extends StatelessWidget {
+  const _BentoChunk({
+    required this.boxes,
+    required this.cols,
+    required this.unit,
+    required this.gap,
+    required this.seed,
+    required this.colors,
+    required this.tile,
+  });
+  final List<BentoBox> boxes;
+  final int cols, seed;
+  final double unit, gap;
+  final ColorsController colors;
+  final Widget Function(BentoBox) tile;
+
+  @override
+  Widget build(BuildContext context) {
+    final key =
+        '$cols/$seed/${[for (final b in boxes) '${b.group}.${b.i}.${b.weight.toStringAsFixed(2)}'].join(',')}';
+    final cached = colors.laidChunks[key];
+    final laid = cached ?? _packed(boxes, cols, seed);
+    if (cached == null) {
+      if (colors.laidChunks.length > 256) colors.laidChunks.clear();
+      colors.laidChunks[key] = laid;
+    }
+    final rows = laid.fold(0, (a, l) => math.max(a, l.$2 + l.$4));
+    return SizedBox(
+      height: rows * unit,
+      child: Stack(
+        children: [
+          for (final (k, b) in boxes.indexed)
+            Positioned(
+              key: ValueKey('${b.group}-${b.i}'),
+              left: laid[k].$1 * unit,
+              top: laid[k].$2 * unit,
+              width: math.max(1.0, laid[k].$3 * unit - gap),
+              height: math.max(1.0, laid[k].$4 * unit - gap),
+              child: tile(b),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Standalone bento widget kept for direct callers/tests.
 class Bento extends StatelessWidget {
   const Bento(
     this.boxes,
@@ -61,31 +251,22 @@ class Bento extends StatelessWidget {
     this.commands,
   });
 
-  /// Whether to show a uniform grid instead of mixed-size bento.
   final bool grid;
-
-  /// The boxes, in the order they are packed.
   final List<BentoBox> boxes;
   final ShelfContext c;
-
-  /// What the shelf keeps between builds: the box size, the dice, the last layout and the boxes' menu.
   final ColorsController colors;
-
-  /// Shared command instance held by [ColorsShelf] state.
   final ColorCommands? commands;
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final cols = math.max(1, box.maxWidth ~/ Shape.z(colors.saved.tile)),
           unit = box.maxWidth / cols,
-          all = boxes;
-      final gap = Shape.s(3);
-      final cmds = commands ?? ColorCommands(c, colors);
-
+          gap = Shape.s(3),
+          cmds = commands ?? ColorCommands(c, colors);
       Widget tile(BentoBox b) => b.grad != null
           ? _GradientTile('grad-${b.i}', b.grad!, c, colors, cmds)
           : _ColorBox(b, c, colors, cmds);
-
       if (grid) {
         return ContextMenu(
           key: colors.boxMenu,
@@ -93,59 +274,77 @@ class Bento extends StatelessWidget {
             spacing: gap,
             runSpacing: gap,
             children: [
-              for (final b in all)
+              for (final b in boxes)
                 SizedBox(width: unit - gap, height: unit - gap, child: tile(b)),
             ],
           ),
         );
       }
-
-      final key =
-          '$cols/${colors.dice}/${[for (final b in all) '${b.group}.${b.i}.${b.weight.toStringAsFixed(2)}'].join(',')}';
-      final laid = colors.laid?.$1 == key
-              ? colors.laid!.$2
-              : _packed(all, cols, colors.dice),
-          moved = colors.laid?.$1 != key;
-      colors.laid = (key, laid);
-      final rows = laid.fold(0, (a, l) => math.max(a, l.$2 + l.$4));
       return ContextMenu(
         key: colors.boxMenu,
-        child: SizedBox(
-          height: rows * unit,
-          child: Stack(
-            children: [
-              for (final (k, b) in all.indexed)
-                AnimatedPositioned(
-                  key: ValueKey('${b.group}-${b.i}'),
-                  duration: moved
-                      ? const Duration(milliseconds: 200)
-                      : Duration.zero,
-                  curve: Curves.easeOutCubic,
-                  left: laid[k].$1 * unit,
-                  top: laid[k].$2 * unit,
-                  width: laid[k].$3 * unit - gap,
-                  height: laid[k].$4 * unit - gap,
-                  child: tile(b),
-                ),
-            ],
-          ),
+        child: _BentoChunk(
+          boxes: boxes,
+          cols: cols,
+          unit: unit,
+          gap: gap,
+          seed: colors.dice,
+          colors: colors,
+          tile: tile,
         ),
       );
     },
   );
 }
 
-/// A color's box. Pressing it applies the color, or sets the selected stop while a gradient is the target.
-/// Hovering it draws a rim around its group and shows the group in the shelf footer.
-/// For the user's own colors, the right-click menu replaces or deletes it.
-class _ColorBox extends StatelessWidget {
+/// A color's box. Listens selectively to [colors.hovered] so moving the pointer only rebuilds
+/// the previous and next hovered palette group (never all 2,500 boxes at once).
+class _ColorBox extends StatefulWidget {
   const _ColorBox(this.b, this.c, this.colors, this.commands);
   final BentoBox b;
   final ShelfContext c;
   final ColorsController colors;
   final ColorCommands commands;
+
+  @override
+  State<_ColorBox> createState() => _ColorBoxState();
+}
+
+class _ColorBoxState extends State<_ColorBox> {
+  late bool _groupHovered = widget.colors.hovered.value == widget.b.group;
+
+  void _syncHover() {
+    final next = widget.colors.hovered.value == widget.b.group;
+    if (next != _groupHovered && mounted) {
+      setState(() => _groupHovered = next);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.colors.hovered.addListener(_syncHover);
+  }
+
+  @override
+  void didUpdateWidget(_ColorBox old) {
+    super.didUpdateWidget(old);
+    if (old.colors != widget.colors) {
+      old.colors.hovered.removeListener(_syncHover);
+      widget.colors.hovered.addListener(_syncHover);
+    }
+    _groupHovered = widget.colors.hovered.value == widget.b.group;
+  }
+
+  @override
+  void dispose() {
+    widget.colors.hovered.removeListener(_syncHover);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final b = widget.b, c = widget.c, colors = widget.colors;
+    final commands = widget.commands;
     final col = b.colour!,
         own = b.group == 'mine',
         pal = colors.saved.allPalettes
@@ -230,34 +429,30 @@ class _ColorBox extends StatelessWidget {
             colors.paletteShown.value = colors.palettePressed = b.group;
             commands.takeColor(col);
           },
-          builder: (context, _) => ValueListenableBuilder<String?>(
-            valueListenable: colors.hovered,
-            builder: (context, over, _) {
-              // Hovering a box puts a rainbow rim around each box of its palette, so the palette is seen whole. The other boxes are not darkened.
-              final box = Container(
-                decoration: BoxDecoration(
-                  color: col,
-                  borderRadius: Shape.round(over == b.group ? 3 : 5),
-                  border:
-                      colors.wheelFrom ==
-                          hexOfColor(col).substring(1).toLowerCase()
-                      ? Border.all(color: Grey.g95, width: 2)
-                      : null,
-                ),
-              );
-              return over != b.group
-                  ? box
-                  : Container(
-                      key: const ValueKey('colour-rim'),
-                      padding: const EdgeInsets.all(2),
-                      decoration: BoxDecoration(
-                        borderRadius: Shape.round(5),
-                        gradient: const SweepGradient(colors: _rainbow),
-                      ),
-                      child: box,
-                    );
-            },
-          ),
+          builder: (context, _) {
+            final box = Container(
+              decoration: BoxDecoration(
+                color: col,
+                borderRadius: Shape.round(_groupHovered ? 3 : 5),
+                border:
+                    colors.wheelFrom ==
+                        hexOfColor(col).substring(1).toLowerCase()
+                    ? Border.all(color: Grey.g95, width: 2)
+                    : null,
+              ),
+            );
+            return !_groupHovered
+                ? box
+                : Container(
+                    key: const ValueKey('colour-rim'),
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      borderRadius: Shape.round(5),
+                      gradient: const SweepGradient(colors: _rainbow),
+                    ),
+                    child: box,
+                  );
+          },
         ),
       ),
     );
@@ -287,7 +482,6 @@ class _GradientTile extends StatelessWidget {
         onSecondaryTapDown: !g.saved
             ? null
             : (d) {
-                // The menu of the user's own gradient, which can be deleted like the user's own colors.
                 final box =
                     colors.boxMenu.currentContext?.findRenderObject()
                         as RenderBox?;
@@ -305,11 +499,7 @@ class _GradientTile extends StatelessWidget {
                 );
               },
         child: Pressable(
-          onTap: () => commands.putGradient(
-            g.colors,
-            g.blend,
-            g.at,
-          ), // Applies it with the stop positions and blend it was saved with.
+          onTap: () => commands.putGradient(g.colors, g.blend, g.at),
           builder: (context, h) => Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(colors: look, stops: at),
@@ -325,7 +515,7 @@ class _GradientTile extends StatelessWidget {
   }
 }
 
-/// The stops for a gradient's preview on the shelf, mixed as the engine will mix it. OKLab is drawn with CAM16, the nearest perceptual mix Flutter has.
+/// The stops for a gradient's preview on the shelf, mixed as the engine will mix it.
 (List<Color>, List<double>?) _previewOf(
   List<Color> cs,
   String blend, [
@@ -361,9 +551,6 @@ class _GradientTile extends StatelessWidget {
         _ => (cs, null),
       };
 
-// ---- Gradient mixing in CAM16-UCS (from Google's material_color_utilities). This color space is close to how an eye mixes
-// colors, so the middle of two colors looks as expected. The ramp the engine draws mixes plainly, so the middle is
-// supplied as extra stops laid in that space, a few between each pair.
 List<Color> _stopsOf(List<Color> cs, bool smooth) {
   if (!smooth || cs.length < 2) return cs;
   final out = <Color>[];

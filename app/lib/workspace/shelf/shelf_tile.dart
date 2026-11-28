@@ -327,7 +327,7 @@ class ShelfTile extends StatelessWidget {
 /// - [small]: the tiles are their images alone.
 /// - [shrinkWrap]: only as high as its content, for use inside another list that does the scrolling.
 /// - [pad]: the space around the tiles. If null, only the look's top space is used.
-class ShelfGrid extends StatelessWidget {
+class ShelfGrid extends StatefulWidget {
   const ShelfGrid(
     this.look, {
     super.key,
@@ -349,12 +349,29 @@ class ShelfGrid extends StatelessWidget {
   final Widget? footer;
 
   @override
+  State<ShelfGrid> createState() => _ShelfGridState();
+}
+
+class _ShelfGridState extends State<ShelfGrid> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
+      final look = widget.look,
+          list = widget.list,
+          small = widget.small,
+          shrinkWrap = widget.shrinkWrap;
       final tiled = !list && !small;
       final gap = tiled ? 3.0 : WindowTokens.gutter;
       final round =
-          pad ??
+          widget.pad ??
           (list
               ? EdgeInsets.only(top: look.top)
               : EdgeInsets.fromLTRB(
@@ -366,14 +383,16 @@ class ShelfGrid extends StatelessWidget {
       final wide = box.maxWidth - round.horizontal;
       final across = list
           ? 1
-          : cols ??
+          : widget.cols ??
                 gridColumns(
                   wide,
                   look.sized ? Shape.z(look.cell) : look.cell,
                   gap: gap,
                   min: look.min,
                 );
-      return CustomScrollView(
+      final view = CustomScrollView(
+        controller: shrinkWrap ? null : _scroll,
+        primary: false,
         shrinkWrap: shrinkWrap,
         physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
         slivers: [
@@ -393,13 +412,14 @@ class ShelfGrid extends StatelessWidget {
                               (small ? 0 : Shape.z(ShelfTile.bar)),
                       },
               ),
-              itemCount: count,
-              itemBuilder: (context, i) => tile(i),
+              itemCount: widget.count,
+              itemBuilder: (context, i) => widget.tile(i),
             ),
           ),
-          if (footer case final f?) SliverToBoxAdapter(child: f),
+          if (widget.footer case final f?) SliverToBoxAdapter(child: f),
         ],
       );
+      return shrinkWrap ? view : RawScrollbar(controller: _scroll, child: view);
     },
   );
 }

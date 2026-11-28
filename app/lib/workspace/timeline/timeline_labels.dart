@@ -5,46 +5,133 @@ import 'package:naked_ui/naked_ui.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/panel_header.dart';
+import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';
 
-/// Header of the name column: layer count.
-class TimelineLabelHeader extends StatelessWidget {
+/// Header of the name column: layer count and optional compact inline layer filter.
+class TimelineLabelHeader extends StatefulWidget {
   const TimelineLabelHeader({
     super.key,
     required this.count,
     required this.solo,
+    this.filter = '',
+    this.shownCount,
+    this.onFilter,
   });
   final int count;
+  final int? shownCount;
   final bool solo;
+  final String filter;
+  final ValueChanged<String>? onFilter;
+
   @override
-  Widget build(BuildContext context) => PanelHeader(
-    '',
-    height: TimelineMetrics.ruler,
-    color: Grey.g10,
-    padding: EdgeInsets.only(left: Shape.s(8), right: Shape.s(6)),
-    leading: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text('#', style: TextStyles.micro(Grey.g56)),
-        SizedBox(width: Shape.s(12)),
-        Text(
-          'LAYER',
-          style: TextStyles.micro(Grey.g63).copyWith(letterSpacing: 1),
-        ),
-        SizedBox(width: Shape.s(6)),
-        Text(
-          '$count',
-          style: TextStyles.value(Grey.g56)
-              .copyWith(fontSize: TextStyles.px(10)),
-        ),
-      ],
-    ),
-  );
+  State<TimelineLabelHeader> createState() => _TimelineLabelHeaderState();
+}
+
+class _TimelineLabelHeaderState extends State<TimelineLabelHeader> {
+  bool _searching = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final open = _searching || widget.filter.isNotEmpty;
+    final filtered = widget.filter.isNotEmpty;
+    return PanelHeader(
+      '',
+      height: TimelineMetrics.ruler,
+      color: Grey.g10,
+      padding: EdgeInsets.only(left: Shape.s(8), right: Shape.s(10)),
+      leading: open && widget.onFilter != null
+          ? Expanded(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      height: Shape.z(18),
+                      padding: EdgeInsets.symmetric(horizontal: Shape.s(5)),
+                      alignment: Alignment.centerLeft,
+                      decoration: BoxDecoration(
+                        color: WindowTokens.well,
+                        borderRadius: Shape.round(4),
+                        border: Border.all(
+                          color: filtered
+                              ? WindowTokens.accent.withValues(alpha: 0.6)
+                              : WindowTokens.line,
+                        ),
+                      ),
+                      child: TypedField(
+                        key: const ValueKey('ws-tl-layer-filter'),
+                        text: widget.filter,
+                        placeholder: 'Filter layers…',
+                        style: TextStyles.micro(Grey.g95),
+                        cursor: WindowTokens.accent,
+                        take: true,
+                        escapes: true,
+                        onPick: (v) => widget.onFilter?.call(v.text),
+                        onDone: (v) {
+                          if (v == null || v.trim().isEmpty) {
+                            widget.onFilter?.call('');
+                            setState(() => _searching = false);
+                          }
+                        },
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: Shape.s(4)),
+                  Pressable(
+                    key: const ValueKey('ws-tl-layer-filter-close'),
+                    onTap: () {
+                      widget.onFilter?.call('');
+                      setState(() => _searching = false);
+                    },
+                    builder: (_, hot) => Text(
+                      '×',
+                      style: TextStyles.label(hot ? Grey.g95 : Grey.g56),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('#', style: TextStyles.micro(Grey.g56)),
+                SizedBox(width: Shape.s(12)),
+                Text(
+                  'LAYER',
+                  style: TextStyles.micro(Grey.g63).copyWith(letterSpacing: 1),
+                ),
+                SizedBox(width: Shape.s(6)),
+                Text(
+                  filtered && widget.shownCount != null
+                      ? '${widget.shownCount}/${widget.count}'
+                      : '${widget.count}',
+                  style: TextStyles.value(Grey.g56)
+                      .copyWith(fontSize: TextStyles.px(10)),
+                ),
+              ],
+            ),
+      trailing: !open && widget.onFilter != null
+          ? [
+              IconPress(
+                (c) => Text(
+                  '⌕',
+                  style: TextStyles.label(c)
+                      .copyWith(fontSize: TextStyles.px(12), height: 1),
+                ),
+                key: const ValueKey('ws-tl-layer-filter-btn'),
+                tip: 'Filter layers',
+                onTap: () => setState(() => _searching = true),
+              ),
+            ]
+          : const [],
+    );
+  }
 }
 
 /// One layer's row in the name column.

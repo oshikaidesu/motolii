@@ -40,6 +40,7 @@ class ColorsShelf extends StatefulWidget {
 
 class _ColorsShelfState extends State<ColorsShelf> {
   late final ColorCommands _commands = ColorCommands(widget.c, widget.colors);
+  final _scroll = ScrollController();
 
   ShelfContext get c => widget.c;
   ColorsController get colors => widget.colors;
@@ -52,6 +53,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     _commands.dispose();
     super.dispose();
   }
@@ -339,48 +341,54 @@ class _ColorsShelfState extends State<ColorsShelf> {
         ],
       ),
     );
-    final list = SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        WindowTokens.inset,
-        Shape.s(6),
-        WindowTokens.inset,
-        WindowTokens.inset,
-      ),
-      child: Bento(
-        grid: c.mem.colorGrid,
-        [
-          // The newest additions come first: the user's own colors, then the user's own gradients.
-          // No other app does this: Procreate fills the next empty slot and Canva sorts by hue.
-          if (q.isEmpty)
-            for (final (i, col) in colors.saved.colors.indexed)
-              BentoBox('mine', i, 1, colour: col),
-          for (final (i, g) in grads)
-            if (g.saved) BentoBox('grads', i, 1, grad: g),
-          if (q.isEmpty)
-            for (final (i, col) in used.indexed)
-              BentoBox(
-                'used',
-                i,
-                usedCount[col]! *
-                    used.length /
-                    usedCount.values.fold(0, (a, b) => a + b),
-                colour: col,
-              ),
-          for (final p in pals)
-            for (final (i, col) in p.colors.indexed)
-              BentoBox(
-                p.id,
-                i,
-                (p.shares?[i] ?? 1 / p.colors.length) * p.colors.length,
-                colour: col,
-              ),
-          for (final (i, g) in grads)
-            if (!g.saved) BentoBox('grads', i, 1, grad: g),
-        ],
-        c,
-        colors,
-        commands: commands,
-      ),
+    final myBoxes = <BentoBox>[
+      if (q.isEmpty)
+        for (final (i, col) in colors.saved.colors.indexed)
+          BentoBox('mine', i, 1, colour: col),
+      for (final (i, g) in grads)
+        if (g.saved) BentoBox('grads', i, 1, grad: g),
+    ];
+    final usedTotal = usedCount.values.fold(0, (a, b) => a + b);
+    final usedBoxes = <BentoBox>[
+      if (q.isEmpty)
+        for (final (i, col) in used.indexed)
+          BentoBox(
+            'used',
+            i,
+            usedTotal > 0 ? usedCount[col]! * used.length / usedTotal : 1,
+            colour: col,
+          ),
+    ];
+    final paletteBoxes = <BentoBox>[
+      for (final p in pals)
+        for (final (i, col) in p.colors.indexed)
+          BentoBox(
+            p.id,
+            i,
+            (p.shares?[i] ?? 1 / p.colors.length) * p.colors.length,
+            colour: col,
+          ),
+    ];
+    final gradBoxes = <BentoBox>[
+      for (final (i, g) in grads)
+        if (!g.saved) BentoBox('grads', i, 1, grad: g),
+    ];
+    // Separate sections keep clicking a color (which updates "In Video") from shifting
+    // or re-packing Saved Colors, Palettes, or Gradients, and let 500+ items virtualize cleanly.
+    final sections = <BentoSection>[
+      if (myBoxes.isNotEmpty) BentoSection('Saved', myBoxes),
+      if (usedBoxes.isNotEmpty) BentoSection('In Video', usedBoxes),
+      if (paletteBoxes.isNotEmpty)
+        BentoSection('Palettes', paletteBoxes, count: pals.length),
+      if (gradBoxes.isNotEmpty) BentoSection('Gradients', gradBoxes),
+    ];
+    final list = BentoScrollView(
+      controller: _scroll,
+      grid: c.mem.colorGrid,
+      sections: sections,
+      c: c,
+      colors: colors,
+      commands: commands,
     );
     return Column(
       children: [

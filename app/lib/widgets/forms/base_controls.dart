@@ -213,8 +213,8 @@ abstract final class BaseControls {
             color: t.hot || t.selected ? Grey.g63 : Grey.g38,
           ),
           SizedBox(width: Shape.s(2)),
-          SizedBox(
-            width: 14,
+          ConstrainedBox(
+            constraints: BoxConstraints(minWidth: t.index >= 99 ? 22 : 15),
             child: Text(
               '${t.index + 1}',
               softWrap: false,

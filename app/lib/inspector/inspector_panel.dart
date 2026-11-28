@@ -11,6 +11,7 @@ import 'package:motolii/inspector/host_cards.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/more_menu.dart';
 import 'package:motolii/widgets/text_gestures.dart';
@@ -19,12 +20,13 @@ import 'package:motolii/widgets/text_gestures.dart';
 // written as a WGSL uniform struct by workspace/inspector_feed/cards.dart), and [ValuesCard] draws each one the way it draws an effect.
 // No card is named in this file.
 
-// Returns true when [name] is listed in an active host card's absorbs set.
-bool _absorbed(List<CardDeclaration> cards, String name) {
+// Returns all card names absorbed by active host cards (computed once in O(N) instead of O(N^2)).
+Set<String> _absorbedNames(List<CardDeclaration> cards) {
+  final out = <String>{};
   for (final c in cards) {
-    if (hostCards[c.name]?.absorbs.contains(name) ?? false) return true;
+    if (hostCards[c.name]?.absorbs case final a?) out.addAll(a);
   }
-  return false;
+  return out;
 }
 
 int _addAt(InspectorValues doc) {
@@ -118,6 +120,7 @@ class InspectorPanel extends StatefulWidget {
 class _InspectorPanelState extends State<InspectorPanel> {
   final _node = FocusNode(debugLabel: 'inspector');
   final _scroll = ScrollController();
+  String _filter = '';
 
   @override
   void dispose() {
@@ -129,22 +132,35 @@ class _InspectorPanelState extends State<InspectorPanel> {
   @override
   Widget build(BuildContext context) {
     final doc = InspectorScope.of(context).doc, k = doc.kind;
-    final body = <Widget>[
-      if (k == Kind.none)
-        const EmptyState()
-      else ...[
-        // One stack: Transform first, then the layer's effects, then the other cards. Premiere Pro's Effect Controls lists effects under Motion and Opacity the same way.
-        // Every titled card folds on its own.
-        // Cards absorbed by a host card (e.g. Stroke cards shown inside the Fill card) are suppressed here.
-        for (final (i, c) in doc.cards.indexed) ...[
-          if (doc.actions.onAddEffect != null && i == _addAt(doc))
-            const AddEffectRow(),
-          if (!_absorbed(doc.cards, c.name)) ValuesCard(c),
-        ],
-        if (doc.actions.onAddEffect != null && _addAt(doc) >= doc.cards.length)
-          const AddEffectRow(),
-      ],
-    ];
+    // Build lightweight item descriptors in O(N) and materialize ValuesCard lazily via ListView.builder.
+    final items = <CardDeclaration?>[];
+    if (k != Kind.none) {
+      final absorbed = _absorbedNames(doc.cards);
+      final addAt = doc.actions.onAddEffect != null ? _addAt(doc) : -1;
+      final q = _filter.trim().toLowerCase();
+      for (final (i, c) in doc.cards.indexed) {
+        if (i == addAt && q.isEmpty) items.add(null);
+        if (absorbed.contains(c.name)) continue;
+        if (q.isNotEmpty) {
+          final hit =
+              c.name.toLowerCase().contains(q) ||
+              c.params.any(
+                (p) =>
+                    p.label.toLowerCase().contains(q) ||
+                    p.id.toLowerCase().contains(q),
+              );
+          if (!hit) continue;
+        }
+        items.add(c);
+      }
+      if (addAt >= doc.cards.length && q.isEmpty) items.add(null);
+    }
+    final showTools =
+        k != Kind.none && (doc.cards.length >= 6 || _filter.isNotEmpty);
+    final allFolded =
+        doc.cards.isNotEmpty &&
+        doc.cards.every((c) => doc.flags['fold.${c.name}'] ?? false);
+
     final panel = Focus(
       focusNode: _node,
       child: TapRegion(
@@ -162,13 +178,9 @@ class _InspectorPanelState extends State<InspectorPanel> {
           width: widget.width,
           height: widget.height,
           color: Grey.g07,
-          // Only the cards in view are built, so seventy effects cost no more than seven.
-          // A newly placed text layer waits for its card, which is out of view under Transform.
-          // The cache extent below builds it anyway, and its box then scrolls itself to the caret.
           child: Column(
             children: [
               // The name and Animate button stay put while the cards scroll under them.
-              // Alight Motion's keyframe button also sits outside the scrolling area (LayerTools.kt, LayerPanel).
               if (k != Kind.none)
                 Padding(
                   padding: EdgeInsets.fromLTRB(
@@ -179,19 +191,104 @@ class _InspectorPanelState extends State<InspectorPanel> {
                   ),
                   child: const InspectorHeader(),
                 ),
-              Expanded(
-                child: RawScrollbar(
-                  controller: _scroll,
-                  child: ListView(
-                    controller: _scroll,
-                    padding: EdgeInsets.all(InspectorSkin.gap),
-                    scrollCacheExtent:
-                        textToType || NumberField.asked.value != null
-                        ? const ScrollCacheExtent.pixels(4000)
-                        : null,
-                    children: body,
+              if (showTools)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    InspectorSkin.gap,
+                    Shape.s(6),
+                    InspectorSkin.gap,
+                    0,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          height: Shape.z(22),
+                          padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                          alignment: Alignment.centerLeft,
+                          decoration: BoxDecoration(
+                            color: InspectorSkin.well,
+                            borderRadius: Shape.round(4),
+                            border: Border.all(
+                              color: _filter.isNotEmpty
+                                  ? WindowTokens.accent.withValues(alpha: 0.55)
+                                  : Grey.g20,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: TypedField(
+                                  key: const ValueKey('inspector-card-filter'),
+                                  text: _filter,
+                                  placeholder:
+                                      'Filter ${doc.cards.length} cards…',
+                                  style: TextStyles.micro(Grey.g95),
+                                  cursor: WindowTokens.accent,
+                                  escapes: true,
+                                  onPick: (v) =>
+                                      setState(() => _filter = v.text),
+                                  onDone: (v) {
+                                    if (v == null) {
+                                      setState(() => _filter = '');
+                                    }
+                                  },
+                                ),
+                              ),
+                              if (_filter.isNotEmpty)
+                                Pressable(
+                                  onTap: () => setState(() => _filter = ''),
+                                  builder: (_, hot) => Text(
+                                    '×',
+                                    style: TextStyles.label(
+                                      hot ? Grey.g95 : Grey.g56,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: Shape.s(6)),
+                      Chip(
+                        key: const ValueKey('inspector-fold-all'),
+                        label: allFolded ? 'Expand' : 'Fold all',
+                        look: ChipLook.word,
+                        onTap: () {
+                          final fold = !allFolded;
+                          for (final c in doc.cards) {
+                            doc.flag('fold.${c.name}', fold);
+                          }
+                        },
+                      ),
+                    ],
                   ),
                 ),
+              Expanded(
+                child: k == Kind.none
+                    ? ListView(
+                        controller: _scroll,
+                        padding: EdgeInsets.all(InspectorSkin.gap),
+                        children: const [EmptyState()],
+                      )
+                    : RawScrollbar(
+                        controller: _scroll,
+                        child: ListView.builder(
+                          controller: _scroll,
+                          padding: EdgeInsets.all(InspectorSkin.gap),
+                          scrollCacheExtent:
+                              textToType || NumberField.asked.value != null
+                              ? const ScrollCacheExtent.pixels(4000)
+                              : null,
+                          itemCount: items.length,
+                          itemBuilder: (_, i) {
+                            final card = items[i];
+                            return card == null
+                                ? const AddEffectRow()
+                                : ValuesCard(card);
+                          },
+                        ),
+                      ),
               ),
             ],
           ),

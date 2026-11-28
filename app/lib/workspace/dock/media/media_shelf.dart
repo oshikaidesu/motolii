@@ -91,6 +91,13 @@ class _Tree extends StatefulWidget {
 
 class _TreeState extends State<_Tree> {
   final _menu = GlobalKey<ContextMenuState>();
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   void _showMenu(Offset at, List<ContextMenuItem> items) {
     final box = _menu.currentContext?.findRenderObject() as RenderBox?;
@@ -100,7 +107,8 @@ class _TreeState extends State<_Tree> {
   @override
   Widget build(BuildContext context) {
     final c = widget.c, media = widget.media;
-    final rows = <Widget>[];
+    final entries =
+        <({FileNode node, int depth, bool open, bool hasSubs, int files})>[];
     void walk(FileNode n, int depth) {
       final open = c.mem.open.contains(n.id),
           subs = open || media.listed(n)
@@ -110,34 +118,13 @@ class _TreeState extends State<_Tree> {
           files = media.listed(n)
               ? media.kidsOf(n).where((k) => !k.folder).length
               : 0;
-      rows.add(
-        folderRow(
-          key: ValueKey('browser:folder:${n.id}'),
-          here: c.mem.folder == n.id,
-          glyph: AppGlyphs.folder,
-          glyphInk: depth == 0 ? WindowTokens.accentInk : Grey.g63,
-          rest: depth == 0 ? Grey.g95 : null,
-          bold: depth == 0,
-          depth: depth,
-          open: hasSubs ? open : null,
-          onToggle: hasSubs ? () => c.toggle(c.mem.open, n.id) : null,
-          count: files > 0 ? files : null,
-          onTap: () => openFolder(c, media, n.id),
-          onMenu: n.disk
-              ? (at) => _showMenu(at, [
-                  ContextMenuItem('Open', () => openFolder(c, media, n.id)),
-                  const ContextMenuItem.rule(),
-                  ContextMenuItem(revealLabel, () => revealFile(n.id)),
-                ])
-              : null,
-          name: (s) => Text(
-            n.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: s,
-          ),
-        ),
-      );
+      entries.add((
+        node: n,
+        depth: depth,
+        open: open,
+        hasSubs: hasSubs,
+        files: files,
+      ));
       if (open) {
         for (final s in subs) {
           walk(s, depth + 1);
@@ -152,9 +139,46 @@ class _TreeState extends State<_Tree> {
       key: _menu,
       child: ColoredBox(
         color: WindowTokens.body,
-        child: ListView(
-          padding: EdgeInsets.symmetric(vertical: Shape.s(2)),
-          children: rows,
+        child: RawScrollbar(
+          controller: _scroll,
+          child: ListView.builder(
+            controller: _scroll,
+            primary: false,
+            padding: EdgeInsets.symmetric(vertical: Shape.s(2)),
+            itemCount: entries.length,
+            itemBuilder: (_, i) {
+              final e = entries[i], n = e.node;
+              return folderRow(
+                key: ValueKey('browser:folder:${n.id}'),
+                here: c.mem.folder == n.id,
+                glyph: AppGlyphs.folder,
+                glyphInk: e.depth == 0 ? WindowTokens.accentInk : Grey.g63,
+                rest: e.depth == 0 ? Grey.g95 : null,
+                bold: e.depth == 0,
+                depth: e.depth,
+                open: e.hasSubs ? e.open : null,
+                onToggle: e.hasSubs ? () => c.toggle(c.mem.open, n.id) : null,
+                count: e.files > 0 ? e.files : null,
+                onTap: () => openFolder(c, media, n.id),
+                onMenu: n.disk
+                    ? (at) => _showMenu(at, [
+                        ContextMenuItem(
+                          'Open',
+                          () => openFolder(c, media, n.id),
+                        ),
+                        const ContextMenuItem.rule(),
+                        ContextMenuItem(revealLabel, () => revealFile(n.id)),
+                      ])
+                    : null,
+                name: (s) => Text(
+                  n.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: s,
+                ),
+              );
+            },
+          ),
         ),
       ),
     );

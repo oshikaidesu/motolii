@@ -7,6 +7,7 @@ import 'package:motolii/workspace/dock/map/image_features.dart';
 import 'package:motolii/workspace/dock/map/shelf_map_view.dart';
 import 'package:motolii/workspace/shelf/effect_tiles.dart';
 import 'package:motolii/workspace/shelf/tile_moving.dart';
+import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/media/pictures_service.dart'
     show layOutMap;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -85,11 +86,15 @@ class EffectMapPane extends StatelessWidget {
           also: '${clip ?? ''} kinds',
         );
       }
+      final byId = {for (final e in every) e.id: e};
       return ShelfMapView(
         map,
         [for (final e in listed) (e.id, tile(e))],
         picked: picked,
         press: press,
+        onApply: (id) => byId[id]?.apply(),
+        onHover: (id) => ws.tryOn(id),
+        actionLabel: (id) => (byId[id]?.on ?? false) ? 'Remove' : 'Add',
         peek: (id) => TileMoving(pic(id), playing: true),
         names: {for (final e in every) e.id: e.name},
         groups: {for (final e in every) e.id: e.label},

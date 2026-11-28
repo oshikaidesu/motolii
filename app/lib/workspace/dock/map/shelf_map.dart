@@ -52,15 +52,23 @@ class ShelfMap {
   /// Positions from t-SNE, before overlap removal. Similarity is judged from these.
   Map<String, Offset> _laid = const {};
 
-  /// Width to height of the viewport.
-  double _aspect = 1920 / 1080;
+  /// Canonical viewport aspect locked once laid out so pane resizes or footer changes
+  /// never re-scatter items under the user's cursor.
+  double _aspect = 16 / 10;
+  bool _aspectLocked = false;
   Future<void>? _spreading;
 
-  /// Sets the viewport's width to height ratio and pushes the items apart again on a canvas of that shape.
+  /// Sets the initial viewport's width to height ratio before the first layout.
+  /// Once items are placed, minor pane resizes keep their spatial coordinates stable.
   void roomIs(double aspect) {
-    if (!aspect.isFinite || aspect <= 0 || aspect == _aspect) return;
-    _aspect = aspect;
-    if (_laid.isNotEmpty) _spread();
+    if (_aspectLocked || !aspect.isFinite || aspect <= 0) return;
+    final clamped = aspect.clamp(0.75, 2.2);
+    if ((clamped - _aspect).abs() < 0.05) return;
+    _aspect = clamped;
+    if (_laid.isNotEmpty) {
+      _aspectLocked = true;
+      _spread();
+    }
   }
 
   /// Pushes [_laid] apart for the current viewport and draws it together by [squeeze] ([spreadApart]).
@@ -117,6 +125,7 @@ class ShelfMap {
       Future<void> show(Map<String, Offset> laid) async {
         if (_disposed || key != _for) return;
         _laid = laid;
+        if (laid.isNotEmpty) _aspectLocked = true;
         await _spread();
       }
 

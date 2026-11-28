@@ -261,6 +261,43 @@ class _FontsShelfState extends State<FontsShelf> {
                               ),
                             );
                           },
+                          // Crisp vector font preview when zoomed in on the map (replaces blurry 96x32 dot bitmap).
+                          detailBuilder: (p, tint, isPicked) {
+                            final f = byPath[p];
+                            if (f == null) return const SizedBox.shrink();
+                            final jp = tagsOf(f).contains('japanese');
+                            final bright = Color.lerp(tint, Grey.g95, 0.55)!;
+                            return Container(
+                              color: isPicked
+                                  ? WindowTokens.raised
+                                  : WindowTokens.card,
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 3,
+                                vertical: 1,
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  jp ? 'あアAa' : 'Aa Bb',
+                                  style: fontFaceStyle(
+                                    f,
+                                    18,
+                                    isPicked ? Grey.g100 : bright,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                          actionLabel: (_) => c.ws.layer?.kind == LayerKind.text
+                              ? 'Apply'
+                              : 'Place',
+                          onApply: (p) {
+                            if (byPath[p] case final f?) {
+                              c.pick(f.family);
+                              commands.setFont(f);
+                            }
+                          },
                           press: (p) {
                             if (byPath[p] case final f?) {
                               // Match Grid/List: apply immediately on a text layer, else set the role's font.

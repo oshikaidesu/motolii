@@ -136,6 +136,7 @@ class _TimelinePaneState extends State<TimelinePane>
     // viewport, ruler, drag and slip repaint directly via CustomPainter.repaint without rebuilding widgets;
     // only async media loads (frames/waveforms) trigger a widget rebuild.
     media.addListener(_rebuild);
+    rows.onFilterChanged = _rebuild;
     rows.onLiftStart = () {
       _liftAnim.forward(from: 0);
       _syncAutoScroll();

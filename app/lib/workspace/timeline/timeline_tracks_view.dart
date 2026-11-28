@@ -19,6 +19,7 @@ import 'package:motolii/workspace/timeline/timeline_paint.dart';
 import 'package:motolii/workspace/timeline/timeline_ruler_painter.dart';
 import 'package:motolii/workspace/timeline/timeline_requests.dart';
 import 'package:motolii/workspace/timeline/timeline_tracks_paint.dart';
+import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 import 'package:motolii/workspace/timeline/track_drag.dart';
 
 /// Mixed into the timeline's State, which provides the drag on the tracks, the media read for the rows and the gestures.
@@ -189,6 +190,20 @@ mixin TimelineTracksView<T extends StatefulWidget>
                 ),
               ),
             ),
+            // Draggable vertical scrollbar for navigating 500+ timeline rows without endless wheeling.
+            Positioned(
+              right: 2,
+              top: TimelineMetrics.ruler + 2,
+              bottom: TimelineMetrics.overview + 2,
+              width: Shape.z(10),
+              child: ListenableBuilder(
+                listenable: viewport,
+                builder: (_, _) => _TimelineVerticalScrollbar(
+                  viewport: viewport,
+                  totalRows: drawn.length,
+                ),
+              ),
+            ),
             // The selection box rebuilds only while a lasso drag is active, never during bar/keyframe drags.
             ValueListenableBuilder<(Offset, Offset)?>(
               valueListenable: drag.selectionBoxNotifier,
@@ -250,4 +265,98 @@ mixin TimelineTracksView<T extends StatefulWidget>
       );
     },
   );
+}
+
+class _TimelineVerticalScrollbar extends StatefulWidget {
+  const _TimelineVerticalScrollbar({
+    required this.viewport,
+    required this.totalRows,
+  });
+  final TimelineViewport viewport;
+  final int totalRows;
+
+  @override
+  State<_TimelineVerticalScrollbar> createState() =>
+      _TimelineVerticalScrollbarState();
+}
+
+class _TimelineVerticalScrollbarState
+    extends State<_TimelineVerticalScrollbar> {
+  bool _hot = false;
+  bool _dragging = false;
+  double _dragGrabY = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final vp = widget.viewport;
+    final maxScroll = vp.maxVerticalScroll;
+    if (maxScroll <= 0 || vp.rowsHeight <= 0) return const SizedBox.shrink();
+    final contentH =
+        widget.totalRows * TimelineMetrics.row +
+        TimelineViewport.verticalHeadroom;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final trackH = box.maxHeight;
+        if (trackH <= 24) return const SizedBox.shrink();
+        final thumbH = (trackH * (vp.rowsHeight / contentH)).clamp(
+          24.0,
+          trackH,
+        );
+        final travel = math.max(1.0, trackH - thumbH);
+        final thumbTop =
+            (vp.verticalScroll / maxScroll).clamp(0.0, 1.0) * travel;
+        void jumpTo(double localY) {
+          final frac = ((localY - thumbH / 2) / travel).clamp(0.0, 1.0);
+          vp.scrollRowsTo(frac * maxScroll);
+        }
+
+        return MouseRegion(
+          cursor: SystemMouseCursors.grab,
+          onEnter: (_) => setState(() => _hot = true),
+          onExit: (_) => setState(() => _hot = false),
+          child: GestureDetector(
+            key: const ValueKey('ws-tl-vscroll'),
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (d) => jumpTo(d.localPosition.dy),
+            onVerticalDragStart: (d) {
+              setState(() => _dragging = true);
+              final y = d.localPosition.dy;
+              if (y >= thumbTop && y <= thumbTop + thumbH) {
+                _dragGrabY = y - thumbTop;
+              } else {
+                _dragGrabY = thumbH / 2;
+                jumpTo(y);
+              }
+            },
+            onVerticalDragUpdate: (d) {
+              final nextTop = (d.localPosition.dy - _dragGrabY).clamp(
+                0.0,
+                travel,
+              );
+              vp.scrollRowsTo((nextTop / travel) * maxScroll);
+            },
+            onVerticalDragEnd: (_) => setState(() => _dragging = false),
+            onVerticalDragCancel: () => setState(() => _dragging = false),
+            child: Stack(
+              children: [
+                Positioned(
+                  right: 1,
+                  top: thumbTop,
+                  height: thumbH,
+                  width: _hot || _dragging ? 6 : 4,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: (_hot || _dragging ? Grey.g63 : Grey.g44)
+                          .withValues(alpha: _hot || _dragging ? 0.85 : 0.5),
+                      borderRadius: Shape.round(99),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 }

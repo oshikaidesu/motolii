@@ -47,7 +47,21 @@ class TimelineRows extends ChangeNotifier {
   int? _draggingLayerId;
   int? _draggingRowIndex;
   Set<int> _draggingDescendants = const {};
+  int _cachedBlockRows = 1;
+  String _filter = '';
   double? _dragPointerY;
+
+  /// Optional case-insensitive substring filter for the layer list (for navigating 500+ layers).
+  String get filter => _filter;
+  VoidCallback? onFilterChanged;
+  void setFilter(String value) {
+    final next = value.trim();
+    if (next == _filter) return;
+    _filter = next;
+    onFilterChanged?.call();
+    notifyListeners();
+  }
+
   double _dragViewHeight = 0;
   int _lastDelta = 0;
   double _liftAmount = 0;
@@ -233,12 +247,7 @@ class TimelineRows extends ChangeNotifier {
     final by = dragDeltaLayers;
     if (by == 0) return 0;
     final boundary = _targetBoundaryRow(dragRow, by);
-    final blockRows =
-        1 +
-        [
-          for (var i = 0; i < _order.length; i++)
-            if (i != dragRow && _isDraggingMemberRow(i)) i,
-        ].length;
+    final blockRows = _cachedBlockRows;
     if (by < 0) {
       if (rowIndex >= boundary && rowIndex < dragRow) {
         return TimelineMetrics.row * blockRows;
@@ -329,9 +338,27 @@ class TimelineRows extends ChangeNotifier {
         };
     // The lit layers are those selected together, those moved by the selected relation, and the closed group a selected layer is in.
 
+    Set<int>? matched;
+    if (_filter.isNotEmpty) {
+      final q = _filter.toLowerCase();
+      final byId = {for (final l in ws.layers) l.id: l};
+      matched = <int>{};
+      for (final l in ws.layers) {
+        if (l.name.toLowerCase().contains(q) ||
+            l.kind.name.toLowerCase().contains(q)) {
+          matched.add(l.id);
+          // Keep parent groups visible so nested matches stay intelligible.
+          for (final p in l.ancestors(byId)) {
+            matched.add(p.id);
+          }
+        }
+      }
+    }
+
     _order = [
       for (final (i, l) in ws.layers.indexed)
-        if (!away.containsKey(l.id)) ...[
+        if (!away.containsKey(l.id) &&
+            (matched == null || matched.contains(l.id))) ...[
           (layer: i, value: null, aim: null),
           if (ws.aimsOpen(l.id))
             for (final a in l.links) (layer: i, value: '', aim: a),
@@ -443,6 +470,11 @@ class TimelineRows extends ChangeNotifier {
     } else {
       _draggingDescendants = const {};
     }
+    var count = 1;
+    for (var i = 0; i < _order.length; i++) {
+      if (i != rowIndex && _isDraggingMemberRow(i)) count++;
+    }
+    _cachedBlockRows = count;
     _dragPointerY = null;
     _lift = 0;
     _lastDelta = 0;

@@ -193,16 +193,25 @@ class ContextMenuList extends StatelessWidget {
       constraints: BoxConstraints(maxHeight: max),
       child: NotificationListener<ScrollNotification>(
         onNotification: (_) => true,
-        child: SingleChildScrollView(
-          primary: false,
-          child: FocusTraversalGroup(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [for (final it in items) _one(it)],
-            ),
-          ),
-        ),
+        child: items.length > 32
+            ? FocusTraversalGroup(
+                child: ListView.builder(
+                  primary: false,
+                  shrinkWrap: true,
+                  itemCount: items.length,
+                  itemBuilder: (_, i) => _one(items[i]),
+                ),
+              )
+            : SingleChildScrollView(
+                primary: false,
+                child: FocusTraversalGroup(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [for (final it in items) _one(it)],
+                  ),
+                ),
+              ),
       ),
     ),
   );

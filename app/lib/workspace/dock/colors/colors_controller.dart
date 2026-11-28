@@ -41,8 +41,8 @@ class ColorsController {
   /// The right-click menu of the boxes.
   final boxMenu = GlobalKey<ContextMenuState>();
 
-  /// The last layout of the boxes, keyed by what it was laid out for.
-  (String, List<(int, int, int, int)>)? laid;
+  /// Cached bento layouts keyed by chunk/section signature (supports 500+ palettes lazily).
+  final laidChunks = <String, List<(int, int, int, int)>>{};
 
   /// The colors, palettes and gradients the user has saved.
   final saved = SavedColors();

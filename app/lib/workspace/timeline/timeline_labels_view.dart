@@ -42,7 +42,13 @@ mixin TimelineLabelsView<T extends StatefulWidget>
   Widget labels(WorkspaceController ws, List<TimelineRow> drawn) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      TimelineLabelHeader(count: ws.layers.length, solo: RowFlags(ws).anySolo),
+      TimelineLabelHeader(
+        count: ws.layers.length,
+        shownCount: rows.order.where((o) => o.value == null).length,
+        solo: RowFlags(ws).anySolo,
+        filter: rows.filter,
+        onFilter: rows.setFilter,
+      ),
       Expanded(
         child: ContextMenu(
           key: labelMenu,
@@ -273,6 +279,15 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                     );
                   }
 
+                  // Viewport culling: only instantiate label widgets visible on screen (+2-row overscan),
+                  // so 500 layers + expanded lanes build ~25 widgets instead of 1,500+.
+                  final rowH = TimelineMetrics.row;
+                  final firstVis = ((top / rowH).floor() - 2).clamp(
+                    0,
+                    drawn.length,
+                  );
+                  final lastVis = (((top + box.maxHeight) / rowH).ceil() + 2)
+                      .clamp(0, drawn.length);
                   return Stack(
                     children: [
                       Positioned.fill(
@@ -284,7 +299,7 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                           },
                         ),
                       ),
-                      for (var i = 0; i < drawn.length; i++)
+                      for (var i = firstVis; i < lastVis; i++)
                         if (!rows.isDraggingRow(i)) buildRow(i),
                       if (reordering && lift > 0)
                         Positioned.fill(
@@ -296,15 +311,16 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                             ),
                           ),
                         ),
-                      for (var i = 0; i < drawn.length; i++)
-                        if (rows.isDraggingRow(i)) buildRow(i),
-                      for (var i = 0; i < drawn.length; i++)
+                      if (reordering)
+                        for (var i = 0; i < drawn.length; i++)
+                          if (rows.isDraggingRow(i)) buildRow(i),
+                      for (var i = firstVis; i < lastVis; i++)
                         if (rows.order[i].value == null)
                           // The rename field is written over the label (Cmd+R).
                           ?renameField(
                             i,
                             ws.layers[rows.order[i].layer].id,
-                            i * TimelineMetrics.row - top,
+                            i * rowH - top,
                           ),
                     ],
                   );

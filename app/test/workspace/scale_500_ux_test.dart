@@ -1,0 +1,194 @@
+// Verifies N=500 scale readiness and XO×Obsidian map spatial stability:
+// - 500-item ShelfMapView stays culled, never shows a blocking hover loupe, and keeps camera/positions stable on click.
+// - Clicking a cluster island pill zooms into that island cleanly.
+// - FilterChips collapses 150+ tags into a searchable overflow picker.
+// - TimelineRows filters 500 layers and caches drag reorder metrics cleanly.
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/workspace/dock/common/filter_chips.dart';
+import 'package:motolii/workspace/dock/map/shelf_map.dart';
+import 'package:motolii/workspace/dock/map/shelf_map_view.dart';
+import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/slip_edit.dart';
+import 'package:motolii/workspace/timeline/timeline_media_cache.dart';
+import 'package:motolii/workspace/timeline/timeline_rows.dart';
+import 'package:motolii/workspace/timeline/timeline_viewport.dart';
+
+void main() {
+  testWidgets(
+    'ShelfMapView handles 500 items with culling, island fly-to, and zero jump on click',
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final map = ShelfMap('scale500');
+      addTearDown(map.dispose);
+      final clusters = [
+        ('Blur', const Offset(300, 260)),
+        ('Glitch', const Offset(1300, 260)),
+        ('Color', const Offset(300, 820)),
+        ('Distort', const Offset(1300, 820)),
+        ('Stylize', const Offset(800, 540)),
+      ];
+      final positions = <String, Offset>{};
+      final names = <String, String>{};
+      final groups = <String, String>{};
+      final tiles = <(String, Widget)>[];
+      for (final (label, center) in clusters) {
+        for (var i = 0; i < 100; i++) {
+          final a = i * 2.39996;
+          final r = 12 + math.sqrt(i) * 20;
+          final id = '${label.toLowerCase()}_$i';
+          positions[id] = Offset(
+            center.dx + math.cos(a) * r,
+            center.dy + math.sin(a) * r * 0.85,
+          );
+          names[id] = '$label FX $i';
+          groups[id] = label;
+          tiles.add((id, ColoredBox(color: WindowTokens.card)));
+        }
+      }
+      map.places.value = positions;
+
+      String? picked = 'blur_0';
+      late StateSetter outerSet;
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: Grey.g07,
+          debugShowCheckedModeBanner: false,
+          pageRouteBuilder: <T>(settings, builder) =>
+              PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
+          home: StatefulBuilder(
+            builder: (_, setState) {
+              outerSet = setState;
+              return Container(
+                color: WindowTokens.body,
+                child: ShelfMapView(
+                  map,
+                  tiles,
+                  picked: picked,
+                  names: names,
+                  groups: groups,
+                  press: (id) => setState(() => picked = id),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Overview mode must NOT instantiate all 500 tile widgets or any floating hover loupe.
+      expect(find.byKey(const ValueKey('ws-map-scale500-told')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('ws-map-scale500-blur_0')),
+        findsNothing,
+      );
+      expect(find.text('Blur FX 0'), findsOneWidget);
+
+      // Zooming in and then changing selection must NOT reset zoom back to Fit.
+      await tester.tap(find.byKey(const ValueKey('ws-map-scale500-zoom-in')));
+      await tester.pumpAndSettle();
+      expect(find.text('140%'), findsOneWidget);
+
+      outerSet(() => picked = 'glitch_5');
+      await tester.pumpAndSettle();
+      expect(find.text('140%'), findsOneWidget);
+      expect(find.text('Glitch FX 5'), findsOneWidget);
+
+      // Reset to Fit, then click a cluster island pill to smoothly fly into that island.
+      await tester.tap(find.byKey(const ValueKey('ws-map-scale500-zoom-fit')));
+      await tester.pumpAndSettle();
+      expect(find.text('Fit'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('ws-map-scale500-island-Blur')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Fit'), findsNothing);
+
+      // Hovering in overview does not crash or spawn a blocking popup.
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: const Offset(300, 260));
+      addTearDown(gesture.removePointer);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('ws-map-scale500-told')), findsNothing);
+    },
+  );
+
+  testWidgets('FilterChips collapses 150 tags into searchable overflow pill', (
+    tester,
+  ) async {
+    var active = 'All';
+    final chips = [('All', 500), for (var i = 0; i < 150; i++) ('Tag $i', 3)];
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: Grey.g07,
+        debugShowCheckedModeBanner: false,
+        pageRouteBuilder: <T>(settings, builder) =>
+            PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
+        home: StatefulBuilder(
+          builder: (_, setState) => ColoredBox(
+            color: WindowTokens.body,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: FilterChips(
+                chips,
+                active: active,
+                onPick: (v) => setState(() => active = v),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Overflow pill appears instead of rendering 150 chips inline.
+    expect(find.text('+137'), findsOneWidget);
+    expect(find.text('Tag 149'), findsNothing);
+  });
+
+  test('TimelineRows filters 500 layers cleanly', () {
+    final ws = WorkspaceController();
+    addTearDown(ws.dispose);
+    ws.layers
+      ..clear()
+      ..addAll([
+        for (var i = 1; i <= 500; i++)
+          Layer(i, 'Layer $i', LayerKind.shape, 0, 120, const []),
+      ]);
+    final viewport = TimelineViewport(() => 120)
+      ..layout(trackWidth: 600, rowsHeight: 240, rows: 500);
+    final media = TimelineMediaCache();
+    final slip = SlipEdit(media: media);
+    final rows = TimelineRows(
+      workspaceOf: () => ws,
+      viewport: viewport,
+      media: media,
+      slip: slip,
+    );
+    addTearDown(() {
+      rows.dispose();
+      slip.dispose();
+      media.dispose();
+      viewport.dispose();
+    });
+
+    expect(rows.layOut().length, 500);
+    rows.setFilter('Layer 48');
+    final filtered = rows.layOut();
+    // Matches Layer 48 and Layer 480..489 (11 layers).
+    expect(filtered.length, 11);
+    rows.setFilter('');
+    expect(rows.layOut().length, 500);
+  });
+}

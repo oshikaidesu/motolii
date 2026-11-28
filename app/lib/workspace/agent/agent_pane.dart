@@ -1095,21 +1095,31 @@ class _AgentPaneState extends State<AgentPane> {
         for (final a in shown)
           if (!a.installed) a,
       ];
-      return ListView(
-        controller: _listScroll,
-        primary: false,
-        padding: EdgeInsets.symmetric(vertical: Shape.s(2)),
-        children: [
-          if (ready.isNotEmpty) ...[
-            _section('INSTALLED', ready.length),
-            for (final a in ready) _agentRow(a),
-          ],
-          if (rest.isNotEmpty) ...[
-            if (ready.isNotEmpty) SizedBox(height: Shape.s(6)),
-            _section(ready.isNotEmpty ? 'REGISTRY' : 'ALL AGENTS', rest.length),
-            for (final a in rest) _agentRow(a),
-          ],
+      final rows = <Object>[
+        if (ready.isNotEmpty) ...[('INSTALLED', ready.length), ...ready],
+        if (rest.isNotEmpty) ...[
+          (ready.isNotEmpty ? 'REGISTRY' : 'ALL AGENTS', rest.length),
+          ...rest,
         ],
+      ];
+      return RawScrollbar(
+        controller: _listScroll,
+        child: ListView.builder(
+          controller: _listScroll,
+          primary: false,
+          padding: EdgeInsets.symmetric(vertical: Shape.s(2)),
+          itemCount: rows.length,
+          itemBuilder: (_, i) {
+            final row = rows[i];
+            if (row is (String, int)) {
+              return Padding(
+                padding: EdgeInsets.only(top: i > 0 ? Shape.s(6) : 0),
+                child: _section(row.$1, row.$2),
+              );
+            }
+            return _agentRow(row as AgentEntry);
+          },
+        ),
       );
     },
   );
@@ -1278,23 +1288,27 @@ class _AgentPaneState extends State<AgentPane> {
       : SelectableRegion(
           focusNode: _selectionFocus,
           selectionControls: emptyTextSelectionControls,
-          child: ListView(
+          child: RawScrollbar(
             controller: _chatScroll,
-            primary: false,
-            reverse: true,
-            padding: EdgeInsets.fromLTRB(
-              WindowTokens.inset,
-              Shape.s(8),
-              WindowTokens.inset,
-              Shape.s(8),
-            ),
-            children: [
-              for (final (i, e) in talk.entries.indexed.toList().reversed)
-                Padding(
+            child: ListView.builder(
+              controller: _chatScroll,
+              primary: false,
+              reverse: true,
+              padding: EdgeInsets.fromLTRB(
+                WindowTokens.inset,
+                Shape.s(8),
+                WindowTokens.inset,
+                Shape.s(8),
+              ),
+              itemCount: talk.entries.length,
+              itemBuilder: (_, revIdx) {
+                final i = talk.entries.length - 1 - revIdx;
+                return Padding(
                   padding: EdgeInsets.only(top: Shape.s(8)),
-                  child: _line(talk, i, e),
-                ),
-            ],
+                  child: _line(talk, i, talk.entries[i]),
+                );
+              },
+            ),
           ),
         );
 
