@@ -28,6 +28,7 @@ import 'package:motolii/storage/reference_intake.dart'
         extractReferenceUrls,
         githubBlobToRawUrl,
         isReferenceImageUrl,
+        matchAuthorGitHubRepo,
         parseFxTwitterResponse,
         parseTwitterStatusUrl;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
@@ -1291,6 +1292,31 @@ struct Params {
     expect(
       detectMotoliiTarget('function setup() { createCanvas(1920, 1080); }'),
       'p5.js 2D Sketch (.js)',
+    );
+    expect(
+      matchAuthorGitHubRepo(
+        "I'm opensourcing holospot materials, go crazy, make things holo, free. Link in the thread:",
+        const [
+          {
+            'name': 'holocloth',
+            'html_url': 'https://github.com/dmitrykurash/holocloth',
+          },
+          {
+            'name': 'holospot',
+            'html_url': 'https://github.com/dmitrykurash/holospot',
+          },
+        ],
+      ),
+      'https://github.com/dmitrykurash/holospot',
+    );
+    expect(
+      matchAuthorGitHubRepo('Unrelated casual tweet with no repo name', const [
+        {
+          'name': 'holospot',
+          'html_url': 'https://github.com/dmitrykurash/holospot',
+        },
+      ]),
+      isNull,
     );
 
     final urls = extractReferenceUrls(

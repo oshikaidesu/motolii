@@ -166,6 +166,8 @@ String detectMotoliiTarget(String text) {
       lower.contains('mainimage(') ||
       lower.contains('shadertoy') ||
       lower.contains('gl_fragcolor') ||
+      lower.contains('.frag') ||
+      lower.contains('.glsl') ||
       RegExp(r'\bglsl\b').hasMatch(lower)) {
     return 'ISF / Shadertoy (.fs)';
   }
@@ -676,8 +678,30 @@ Future<ReferenceIntakeResult> _fetchTwitterPost(
   }
 
   // Follow linked GitHub / Gist / raw code URLs mentioned in the post (max 2).
+  // Many X creators put "link in thread" instead of a URL in tweet #1; when no
+  // code link is present, check the author's recent public GitHub repos for a
+  // strong name match against the post text.
+  final allLinkedUrls = [...parsed.linkedUrls];
+  final hasCodeLink = allLinkedUrls.any((u) {
+    final lu = Uri.tryParse(u);
+    return lu != null &&
+        (_githubHostPattern.hasMatch(lu.host.toLowerCase()) ||
+            _codeExtPattern.hasMatch(lu.path));
+  });
+  if (!hasCodeLink && parsed.authorHandle.isNotEmpty) {
+    final discovered = await _discoverAuthorGitHubRepo(
+      client,
+      parsed.authorHandle,
+      '${parsed.text}\n${parsed.quoteSummary ?? ''}',
+      timeout,
+    );
+    if (discovered != null && !allLinkedUrls.contains(discovered)) {
+      allLinkedUrls.add(discovered);
+    }
+  }
+
   final codeSnippets = <String>[];
-  for (final link in parsed.linkedUrls.take(2)) {
+  for (final link in allLinkedUrls.take(2)) {
     final lu = Uri.tryParse(link);
     if (lu == null) continue;
     final host = lu.host.toLowerCase();
@@ -693,7 +717,7 @@ Future<ReferenceIntakeResult> _fetchTwitterPost(
   final corpus = [
     parsed.text,
     ?parsed.quoteSummary,
-    ...parsed.linkedUrls,
+    ...allLinkedUrls,
     ...codeSnippets,
   ].join('\n');
   final detectedKind = detectMotoliiTarget(corpus);
@@ -706,9 +730,9 @@ Future<ReferenceIntakeResult> _fetchTwitterPost(
   if (parsed.videoUrls.isNotEmpty) {
     md.writeln('- Video URL: ${parsed.videoUrls.first}');
   }
-  if (parsed.linkedUrls.isNotEmpty) {
+  if (allLinkedUrls.isNotEmpty) {
     md.writeln('- Linked URLs:');
-    for (final l in parsed.linkedUrls) {
+    for (final l in allLinkedUrls) {
       md.writeln('  - $l');
     }
   }
@@ -741,7 +765,7 @@ Future<ReferenceIntakeResult> _fetchTwitterPost(
     notePath: notePath,
     summary: '@${parsed.authorHandle} ($detectedKind): $preview',
     detectedKind: detectedKind,
-    linkedUrls: parsed.linkedUrls,
+    linkedUrls: allLinkedUrls,
     resolvedUrl: parsed.url.isNotEmpty ? parsed.url : originalUrl,
     error: null,
   );
@@ -860,22 +884,57 @@ Future<String?> _fetchCodeSnippetText(
               jsonDecode(utf8.decode(treeRes.bytes!)) as Map<String, dynamic>;
           final items = (t['tree'] as List? ?? const []);
           final shaderFiles = <String>[];
+          final otherCodeFiles = <String>[];
+          String? docFile;
+          final shaderPriority = RegExp(
+            r'\.(tgpu\.js|wgsl|glsl|frag|vert|fs|tsl)$',
+            caseSensitive: false,
+          );
           for (final it in items) {
             if (it is Map<String, dynamic> && it['type'] == 'blob') {
               final p = '${it['path'] ?? ''}';
+              if (p == 'AGENTS.md' || p == 'README.md') {
+                if (docFile == null || p == 'README.md') docFile = p;
+              }
               if (_codeExtPattern.hasMatch(p) &&
                   !p.contains('node_modules/') &&
                   !p.contains('dist/')) {
-                shaderFiles.add(p);
+                if (shaderPriority.hasMatch(p)) {
+                  shaderFiles.add(p);
+                } else {
+                  otherCodeFiles.add(p);
+                }
               }
             }
           }
-          if (shaderFiles.isNotEmpty) {
+          final prioritized = [...shaderFiles, ...otherCodeFiles];
+          if (prioritized.isNotEmpty) {
             buf.writeln('\nCandidate shader/code files:');
-            for (final f in shaderFiles.take(25)) {
+            for (final f in prioritized.take(25)) {
               buf.writeln(
                 '- https://raw.githubusercontent.com/${repo.owner}/${repo.repo}/$branch/$f',
               );
+            }
+          }
+          if (docFile != null) {
+            final docRes = await _getBytes(
+              client,
+              Uri.parse(
+                'https://raw.githubusercontent.com/${repo.owner}/${repo.repo}/$branch/$docFile',
+              ),
+              128 * 1024,
+              timeout,
+            );
+            if (docRes.error == null && docRes.bytes != null) {
+              final txt = utf8
+                  .decode(docRes.bytes!, allowMalformed: true)
+                  .trim();
+              if (txt.isNotEmpty) {
+                final slice = txt.length > 3500
+                    ? '${txt.substring(0, 3500)}\n...(truncated)'
+                    : txt;
+                buf.writeln('\n#### $docFile\n$slice');
+              }
             }
           }
         }
@@ -884,6 +943,70 @@ Future<String?> _fetchCodeSnippetText(
     }
   }
   return null;
+}
+
+/// Matches a tweet's text against an author's public GitHub repositories
+/// (used when a tweet says "link in thread" without embedding the repo URL).
+String? matchAuthorGitHubRepo(
+  String postText,
+  List<Map<String, dynamic>> repos,
+) {
+  final lowerText = postText.toLowerCase();
+  final textTokens = RegExp(r'[a-z0-9][a-z0-9_-]{2,}')
+      .allMatches(lowerText)
+      .map((m) => m.group(0)!)
+      .toSet();
+  String? bestUrl;
+  var bestScore = 0;
+  for (final r in repos) {
+    final name = '${r['name'] ?? ''}'.toLowerCase();
+    final url = '${r['html_url'] ?? ''}';
+    if (name.length < 3 || url.isEmpty) continue;
+    var score = 0;
+    if (textTokens.contains(name)) {
+      score += 100 + name.length;
+    } else if (lowerText.contains(name) && name.length >= 5) {
+      score += 80 + name.length;
+    } else {
+      final parts = name.split(RegExp(r'[-_.]')).where((p) => p.length >= 4);
+      for (final p in parts) {
+        if (textTokens.contains(p)) score += 30;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestUrl = url;
+    }
+  }
+  return bestScore >= 60 ? bestUrl : null;
+}
+
+Future<String?> _discoverAuthorGitHubRepo(
+  HttpClient client,
+  String authorHandle,
+  String postText,
+  Duration timeout,
+) async {
+  final res = await _getBytes(
+    client,
+    Uri.parse(
+      'https://api.github.com/users/$authorHandle/repos?sort=updated&per_page=15',
+    ),
+    256 * 1024,
+    timeout,
+  );
+  if (res.error != null || res.bytes == null) return null;
+  try {
+    final decoded = jsonDecode(utf8.decode(res.bytes!));
+    if (decoded is! List) return null;
+    final repos = [
+      for (final item in decoded)
+        if (item is Map<String, dynamic>) item,
+    ];
+    return matchAuthorGitHubRepo(postText, repos);
+  } catch (_) {
+    return null;
+  }
 }
 
 Future<String> _writeNote(
