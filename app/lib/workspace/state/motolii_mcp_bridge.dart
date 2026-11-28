@@ -36,6 +36,8 @@ import 'package:motolii/storage/reference_intake.dart'
 import 'package:motolii/storage/shelf_disk.dart'
     show listFilesIn, makeFolder, readTextIfThere;
 import 'package:motolii/storage/shelf_meta.dart' show clearShelfMetaCache;
+import 'package:motolii/storage/shelf_tags_file.dart'
+    show ownTagsOf, updateOwnTags;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show PanelOp, parsePanelList;
 import 'package:motolii/workspace/agent/reference_analysis.dart'
@@ -44,6 +46,12 @@ import 'package:motolii/workspace/inspector_feed/cards.dart' show valueCards;
 import 'package:motolii/workspace/shelf/effect_code.dart' show EffectCode;
 import 'package:motolii/workspace/state/agent_context.dart'
     show cardValueLines, sceneSpatialGrid;
+import 'package:motolii/workspace/state/shelf_curation.dart'
+    show
+        AgentEffectEntry,
+        browseFontsForAgent,
+        composeFontSheetPng,
+        rankSimilarEffects;
 import 'package:motolii/workspace/state/custom_panel_service.dart'
     show
         applyPanelOpsAsync,
@@ -182,22 +190,16 @@ class MotoliiMcpBridge {
     'type': 'object',
     'required': ['name', 'at', 'value'],
     'properties': {
-      'name': {
-        'type': 'string',
-        'description': 'Keyframeable property name (e.g. trim, trim_begin, x, y, scale_x, scale_y, rotate, opacity, size, stroke_width).',
-      },
-      'at': {'type': 'number', 'description': 'Timestamp in seconds.'},
-      'value': {'type': 'number', 'description': 'Numeric value at `at`.'},
-      'ease': {
-        'type': 'string',
-        'description': 'Optional easing (e.g. "Bezier 0.16 1 0.3 1").',
-      },
+      'name': {'type': 'string'},
+      'at': {'type': 'number'},
+      'value': {'type': 'number'},
+      'ease': {'type': 'string'},
     },
   };
 
   static const _propsSchema = <String, Object?>{
     'type': 'object',
-    'description': 'Flat property map (auto-routed & normalized): name, x, y, z, rotate, scale_x, scale_y, size (stage units), opacity (0..1), space ("2d"|"2.5d"|"3d"), fill (6-hex|"none"), stroke (6-hex), stroke_width (**PIXELS** e.g. 1..4, NOT stage units!), wide (W/H ratio; uniform-stroke rect = size:H + wide:W/H), tall (Y multiplier, stretches stroke), round (0..0.5), path (SVG d, +y DOWN), trim (0..1), trim_begin, trim_offset, dash (px), dash_gap (px), heads, head_shape, head_size, text, file, align, letter_spacing (**1/1000 em** e.g. -20 or 80, NOT 0.08!), line_spacing, wrap, split, start, duration, <prop>_loop ("cycle"|"pingpong"|"offset").',
+    'description': 'Flat props (auto-normalized): name, x, y, z, rotate, scale_x/y, size (stage), opacity, space, fill (6-hex|"none"), stroke, stroke_width (px), wide, tall, round, path (+y DOWN), trim, dash (px), text, file, align, letter_spacing (1/1000 em), split, <prop>_loop.',
     'additionalProperties': true,
   };
 
@@ -278,9 +280,9 @@ class MotoliiMcpBridge {
     },
     {
       'name': 'apply_ops',
-      'title': 'Apply Atomic Scene Ops',
+      'title': 'Apply Scene Ops',
       'annotations': _writeAnnotations,
-      'description': 'Validate (0ms) and apply Motolii ops atomically in one undo step; returns `created` rects, `motionMetrics`, `warnings`, and auto 2x2+onion-skin PNG on animated edits. Use `op:"update"` with `layer` or `layers:[...]` + `stagger:<sec>` to edit existing layers, or `op:"import_svg"` / `op:"group"` to create.',
+      'description': 'Validate & apply ops atomically (1 undo); auto-returns 2x2+onion PNG on animated edits.',
       'inputSchema': {
         'type': 'object',
         'required': ['ops'],
@@ -408,9 +410,9 @@ class MotoliiMcpBridge {
     },
     {
       'name': 'list_shelves',
-      'title': 'Search Built-in Shelves',
+      'title': 'Browse Shelves & Fonts',
       'annotations': _readOnlyAnnotations,
-      'description': 'Search Motolii shelves by kind.',
+      'description': 'Browse effects, fonts (`kind:"fonts"`, `preview:true` renders specimen PNG), or find similar items (`similarTo`).',
       'inputSchema': {
         'type': 'object',
         'properties': {
@@ -418,6 +420,7 @@ class MotoliiMcpBridge {
             'type': 'string',
             'enum': [
               'effects',
+              'fonts',
               'animators',
               'relations',
               'behaviours',
@@ -429,7 +432,35 @@ class MotoliiMcpBridge {
             ],
           },
           'query': {'type': 'string'},
+          'similarTo': {'type': 'string'},
+          'sampleText': {'type': 'string'},
+          'preview': {'type': 'boolean'},
           'limit': {'type': 'integer'},
+        },
+      },
+    },
+    {
+      'name': 'tag_shelf_item',
+      'title': 'Tag Effect or Font',
+      'annotations': _readOnlyAnnotations,
+      'description': 'Add/remove user tags in `~/.motolii/tags.json` for an effect or font.',
+      'inputSchema': {
+        'type': 'object',
+        'required': ['shelf', 'item'],
+        'properties': {
+          'shelf': {
+            'type': 'string',
+            'enum': ['Effects', 'Fonts'],
+          },
+          'item': {'type': 'string'},
+          'add': {
+            'type': 'array',
+            'items': {'type': 'string'},
+          },
+          'remove': {
+            'type': 'array',
+            'items': {'type': 'string'},
+          },
         },
       },
     },
@@ -1261,9 +1292,80 @@ class MotoliiMcpBridge {
       case 'list_shelves':
         final kind = '${args['kind'] ?? 'effects'}';
         final query = '${args['query'] ?? ''}'.trim().toLowerCase();
+        final similarTo = '${args['similarTo'] ?? ''}'.trim();
+        final sampleText = '${args['sampleText'] ?? ''}'.trim();
+        final wantPreview = args['preview'] == true;
         final limit = (args['limit'] is num)
             ? (args['limit'] as num).toInt().clamp(1, 200)
             : 40;
+        if (kind == 'fonts') {
+          final fontRes = await browseFontsForAgent(
+            ws,
+            query: query,
+            similarTo: similarTo,
+            sampleText: sampleText,
+            limit: limit,
+          );
+          String? sheetPath;
+          ({String data, String mimeType})? sheetImg;
+          if (wantPreview && fontRes.items.isNotEmpty) {
+            final dir = '${ownFolder()}/mcp_preview';
+            makeFolder(dir);
+            final dst =
+                '$dir/fonts_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.png';
+            sheetPath = await composeFontSheetPng(
+              ws,
+              fontRes.items,
+              fontRes.sample,
+              dst,
+            );
+            if (sheetPath != null) {
+              _emitVisual(
+                tool: 'list_shelves',
+                title:
+                    'Font View (${fontRes.items.take(8).length} faces · "${fontRes.sample}")',
+                badge: 'FONTS',
+                path: sheetPath,
+              );
+              if (includeImages) {
+                sheetImg =
+                    await downscalePngForVision(sheetPath, maxWidth: 800) ??
+                    readBase64Image(sheetPath);
+              }
+            }
+          }
+          return {
+            'content': [
+              {
+                'type': 'text',
+                'text': jsonEncode({
+                  'kind': 'fonts',
+                  'total': fontRes.total,
+                  'sample': fontRes.sample,
+                  if (similarTo.isNotEmpty) 'similarTo': similarTo,
+                  'specimenSheet': ?sheetPath,
+                  'items': [
+                    for (final f in fontRes.items)
+                      {
+                        'family': f.family,
+                        'path': f.path,
+                        'script': ?f.script,
+                        'tags': f.coreTags.toList()..sort(),
+                        'userTags': f.userTags.toList()..sort(),
+                        'coversSample': f.coversSample,
+                      },
+                  ],
+                }),
+              },
+              if (sheetImg != null)
+                {
+                  'type': 'image',
+                  'data': sheetImg.data,
+                  'mimeType': sheetImg.mimeType,
+                },
+            ],
+          };
+        }
         final rows = <Map<String, Object?>>[];
         if (kind == 'panels') {
           for (final p in parsePanelList(customPanelListRaw(ws))) {
@@ -1318,20 +1420,51 @@ class MotoliiMcpBridge {
             'layer_effects' => m.layerEffects,
             _ => m.effects,
           };
-          for (final (n, f) in pairs) {
-            rows.add({
-              'name': n,
-              'path': f,
-              'about': m.about(f),
-              'tags': m.tags(f).toList(),
-            });
+          final isEffectShelf = kind == 'effects' || kind == 'layer_effects';
+          if (isEffectShelf && similarTo.isNotEmpty) {
+            final entries = <AgentEffectEntry>[
+              for (final (n, f) in pairs)
+                (
+                  name: n,
+                  path: f,
+                  about: m.about(f),
+                  tags: m.tags(f),
+                  userTags: ownTagsOf('Effects', n),
+                ),
+            ];
+            for (final e in rankSimilarEffects(
+              entries,
+              similarTo: similarTo,
+              limit: limit,
+            )) {
+              rows.add({
+                'name': e.name,
+                'path': e.path,
+                'about': e.about,
+                'tags': e.tags.toList(),
+                if (e.userTags.isNotEmpty) 'userTags': e.userTags.toList(),
+              });
+            }
+          } else {
+            for (final (n, f) in pairs) {
+              final userTags = isEffectShelf
+                  ? ownTagsOf('Effects', n)
+                  : const <String>{};
+              rows.add({
+                'name': n,
+                'path': f,
+                'about': m.about(f),
+                'tags': m.tags(f).toList(),
+                if (userTags.isNotEmpty) 'userTags': userTags.toList(),
+              });
+            }
           }
         }
         final filtered = query.isEmpty
             ? rows
             : [
                 for (final r in rows)
-                  if ('${r['name']} ${r['path']} ${r['about']} ${r['tags']}'
+                  if ('${r['name']} ${r['path']} ${r['about']} ${r['tags']} ${r['userTags'] ?? ''}'
                       .toLowerCase()
                       .contains(query))
                     r,
@@ -1340,7 +1473,32 @@ class MotoliiMcpBridge {
           jsonEncode({
             'kind': kind,
             'total': filtered.length,
+            if (similarTo.isNotEmpty) 'similarTo': similarTo,
             'items': filtered.take(limit).toList(),
+          }),
+        );
+
+      case 'tag_shelf_item':
+        final shelf = '${args['shelf'] ?? 'Effects'}'.trim();
+        final item = '${args['item'] ?? ''}'.trim();
+        if (item.isEmpty || (shelf != 'Effects' && shelf != 'Fonts')) {
+          return _text(
+            'Provide shelf ("Effects" or "Fonts") and item name.',
+            isError: true,
+          );
+        }
+        final add = [for (final t in (args['add'] as List? ?? const [])) '$t'];
+        final remove = [
+          for (final t in (args['remove'] as List? ?? const [])) '$t',
+        ];
+        final resultTags = updateOwnTags(shelf, item, add: add, remove: remove);
+        ws.reread();
+        return _text(
+          jsonEncode({
+            'ok': true,
+            'shelf': shelf,
+            'item': item,
+            'userTags': resultTags,
           }),
         );
 

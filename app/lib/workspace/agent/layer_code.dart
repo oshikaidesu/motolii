@@ -23,6 +23,8 @@ import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/motolii_mcp_bridge.dart'
     show downscalePngForVision;
+import 'package:motolii/workspace/state/shelf_curation.dart'
+    show selectedAssetSummary;
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
     show isVismPackPath, vismPackCells;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -344,8 +346,9 @@ Future<List<ContentBlock>> ownedFor(
     return [
       TextContentBlock(
         text: [
-          'MODE: TALK (fast read-only creative & technical director mode). Reply concisely in 2–5 sentences. Do NOT call scene-editing tools (apply_ops is disabled in Talk mode; read-only `list_shelves`/`get_scene` are fine if needed).',
+          'MODE: TALK (fast read-only creative & technical director mode). Reply concisely in 2–5 sentences. Do NOT call scene-editing tools (apply_ops is disabled in Talk mode; read-only `list_shelves`/`get_scene`/`tag_shelf_item` are fine).',
           'Think boldly with Motolii\'s REAL procedural & dynamic engines below — NEVER settle for lazy busywork like merely renaming/regrouping 50 static SVG layers when they can be collapsed into live native weapons (e.g. ONE 2D p5.js HUD reading `layer().bounds` with `--track@` Inspector sliders, `copies`+`each()` / Cavalry recipes, `strokes`, `op:"relate"`, `behaviour`, `.css`, or AviUtl2/ISF `fx`). Name the exact Motolii weapons and layer reduction you recommend so the user can switch to Edit to build it cleanly.',
+          'Proactive curation: when the user praises or likes an effect or font on the selected layer ("このエフェクト/フォントいいよねー"), warmly offer to (1) add user tags via `tag_shelf_item` (suggesting 2–3 fitting tags) and/or (2) scout similar alternatives via `list_shelves(kind:"effects"|"fonts", similarTo:..., preview:true)` (which renders a live Font Specimen View).',
           _weaponMapLines(fresh),
           if (routeBlock.isNotEmpty) routeBlock,
           ...sit,
@@ -582,6 +585,7 @@ List<String> _describeSituation(
       '- Recent user activity (oldest → newest): ${ws.recentActivity.join(' -> ')}.',
     );
   }
+  lines.addAll(selectedAssetSummary(ws));
   return lines;
 }
 

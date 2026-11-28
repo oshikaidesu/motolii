@@ -21,6 +21,8 @@ import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/custom_card_body.dart' show CardParamNames;
 import 'package:motolii/storage/agent_files.dart';
 import 'package:motolii/storage/agent_mcp_transport.dart';
+import 'package:motolii/storage/shelf_tags_file.dart'
+    show ownTagsAt, updateOwnTags;
 import 'package:motolii/storage/reference_intake.dart'
     show
         detectMotoliiTarget,
@@ -50,6 +52,9 @@ import 'package:motolii/workspace/agent/layer_code.dart'
         isCodeWorkspace;
 import 'package:motolii/workspace/agent/reference_analysis.dart'
     show analyzeReferenceRgba;
+import 'package:motolii/workspace/dock/common/shelf_tags.dart' show ShelfTags;
+import 'package:motolii/workspace/state/shelf_curation.dart'
+    show AgentEffectEntry, AgentFontEntry, rankFonts, rankSimilarEffects;
 import 'package:motolii/workspace/state/system1_router.dart'
     show routeHeuristic, routeWithEmbeddings;
 import 'package:motolii/workspace/state/custom_panel_service.dart'
@@ -1533,5 +1538,85 @@ struct Params {
     expect(embRoute.motion.label, 'audio');
     expect(embRoute.ui.label, 'vism_card');
     expect(embRoute.shelfMatches.map((m) => m.label), ['Holospot Prism']);
+
+    // 9. Proactive font/effect curation: user-tag sync, similar fonts, similar effects, MCP schema
+    final tagFile = '${tmp.path}/tags.json';
+    ownTagsAt(tagFile);
+    final updated = updateOwnTags(
+      'Effects',
+      'Holospot Prism',
+      add: const ['#holo', 'favorite'],
+    );
+    expect(updated, ['favorite', 'holo']);
+    expect(ShelfTags.shared.ownOf('Effects', 'Holospot Prism'), {
+      'favorite',
+      'holo',
+    });
+    final afterRemove = updateOwnTags(
+      'Effects',
+      'Holospot Prism',
+      remove: const ['favorite'],
+    );
+    expect(afterRemove, ['holo']);
+    expect(ShelfTags.shared.ownOf('Effects', 'Holospot Prism'), {'holo'});
+
+    final fonts = <AgentFontEntry>[
+      (
+        family: 'Hiragino Mincho',
+        path: '/Fonts/HiraginoMincho.ttc',
+        script: 'Jpan',
+        coreTags: {'serif', 'light'},
+        userTags: {'title'},
+        coversSample: true,
+      ),
+      (
+        family: 'Shippori Mincho',
+        path: '/Fonts/ShipporiMincho.otf',
+        script: 'Jpan',
+        coreTags: {'serif', 'light'},
+        userTags: {'editorial'},
+        coversSample: true,
+      ),
+      (
+        family: 'Impact Mono',
+        path: '/Fonts/ImpactMono.ttf',
+        script: null,
+        coreTags: {'mono', 'bold'},
+        userTags: const <String>{},
+        coversSample: false,
+      ),
+    ];
+    final simFonts = rankFonts(fonts, similarTo: 'Hiragino Mincho');
+    expect(simFonts.first.family, 'Shippori Mincho');
+
+    final fxList = <AgentEffectEntry>[
+      (
+        name: 'Holospot Prism',
+        path: '/shelves/Holospot Prism.fs',
+        about: 'holographic rainbow diffraction foil glow',
+        tags: {'image', 'time'},
+        userTags: {'holo'},
+      ),
+      (
+        name: 'Swirl Particles',
+        path: '/shelves/Swirl Particles.fs',
+        about: 'swirling luminous glow particles foil',
+        tags: {'image', 'time'},
+        userTags: {'holo'},
+      ),
+      (
+        name: 'ASCII Art',
+        path: '/shelves/ASCII Art.fs',
+        about: 'monochrome text ascii characters',
+        tags: {'image'},
+        userTags: const <String>{},
+      ),
+    ];
+    final simFx = rankSimilarEffects(fxList, similarTo: 'Holospot Prism');
+    expect(simFx.first.name, 'Swirl Particles');
+
+    final schemaText = jsonEncode(MotoliiMcpBridge.toolSchemas());
+    expect(schemaText, contains('"fonts"'));
+    expect(schemaText, contains('"tag_shelf_item"'));
   });
 }

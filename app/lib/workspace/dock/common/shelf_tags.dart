@@ -13,7 +13,8 @@ import 'package:motolii/storage/shelf_tags_file.dart'
         latchFileAt,
         latchedJson,
         ownTagsAt,
-        ownTagsJson;
+        ownTagsJson,
+        ownTagsVersion;
 
 /// The tags of the shelves' items, the words a search is completed from, and the item each search was last answered
 /// with. One for the window, shared by its shelves.
@@ -23,7 +24,7 @@ class ShelfTags {
   static final shared = ShelfTags();
 
   final _own = <String, Set<String>>{};
-  bool _read = false;
+  int _readVersion = -1;
 
   /// Sets where the user's own tags are kept. A test points it at a file of its own before it opens a window.
   static void ownAt(String path) => ownTagsAt(path);
@@ -32,8 +33,9 @@ class ShelfTags {
   final seen = <String, Set<String>>{};
 
   void _load() {
-    if (_read) return;
-    _read = true;
+    if (_readVersion == ownTagsVersion) return;
+    _readVersion = ownTagsVersion;
+    _own.clear();
     try {
       final told = ownTagsJson() as Map;
       for (final e in told.entries) {
@@ -69,6 +71,7 @@ class ShelfTags {
         for (final e in _own.entries) e.key: e.value.toList()..sort(),
       }),
     );
+    _readVersion = ownTagsVersion;
   }
 
   /// The tags of an item: the built-in ones and the user's own.
