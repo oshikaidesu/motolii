@@ -85,9 +85,8 @@ class _InspectorHostState extends State<InspectorHost> {
   }
 
   /// What makes a list of cards need a new document: their names and declarations, whatever their defaults are.
-  static List<String>? _shapeOf(List<CardDeclaration>? cards) => cards
-      ?.map((f) => f.name + f.wgsl.replaceAll(RegExp(r'@default\([^)]*\)'), ''))
-      .toList();
+  static List<String>? _shapeOf(List<CardDeclaration>? cards) =>
+      cards?.map((f) => f.name + f.shapeKey).toList();
 
   @override
   void didUpdateWidget(InspectorHost oldWidget) {

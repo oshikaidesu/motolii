@@ -204,6 +204,12 @@ void tvg_edge(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
               int join, float dash, float dashFrom, float from, float to,
               std::vector<float>& xy, std::vector<uint32_t>& idx);
 
+// Rasterizes a CSS/Canvas conic gradient (`g[1..6]` affine matrix, `g[7..]`
+// five-number stops: offset, r, g, b, a in 0..255) into a `w x h` RGBA8888
+// buffer covering canvas bounds `(bx, by, bw, bh)` via Skia SweepGradient.
+bool sk_sweep_gradient(int w, int h, float bx, float by, float bw, float bh,
+                       const double* g, size_t many, uint8_t* outRgba);
+
 }  // namespace motolii
 
 #endif  // MOTOLII_STAGE_CANVAS_PATH_OPERATIONS_H_

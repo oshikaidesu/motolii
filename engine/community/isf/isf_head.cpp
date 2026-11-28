@@ -1,9 +1,8 @@
 // Reading the JSON head of an ISF file: its strings and numbers, the size of a
 // pass, and the shelf an effect goes on.
-#include <sqlite3.h>
-
 #include <regex>
 
+#include "base/math_expr.h"
 #include "community/isf/isf_translate.h"
 
 namespace motolii {
@@ -48,36 +47,22 @@ bool isf_pass_size(const rapidjson::Value& p, const char* k, const char* side,
            said = out, true;
   if (std::regex_match(e, std::regex(R"([\d.]+)")))
     return said = "a" + std::to_string((int)std::stod(e)), true;
-  // Any other expression is evaluated by SQLite with $WIDTH and $HEIGHT bound
-  // as parameters, using 1000 pixels as the frame size. If it reads the frame
-  // size, the result is a share of the frame value / 1000. If it reads no
-  // parameter, the result is a number of pixels. An expression with any other
-  // parameter is rejected.
-  sqlite3* db = nullptr;
-  sqlite3_stmt* q = nullptr;
-  double v = -1;
-  if (sqlite3_open(":memory:", &db) == SQLITE_OK &&
-      sqlite3_prepare_v2(db, ("SELECT " + e).c_str(), -1, &q, nullptr) ==
-          SQLITE_OK) {
-    bool known = true;
-    for (int i = 1; i <= sqlite3_bind_parameter_count(q); ++i) {
-      const std::string n = sqlite3_bind_parameter_name(q, i)
-                                ? sqlite3_bind_parameter_name(q, i)
-                                : "";
-      if (n == "$WIDTH" || n == "$HEIGHT")
-        sqlite3_bind_double(q, i, 1000);
-      else
-        known = false;
-    }
-    if (known && sqlite3_step(q) == SQLITE_ROW &&
-        sqlite3_column_type(q, 0) != SQLITE_NULL)
-      v = sqlite3_column_double(q, 0);
-  }
-  sqlite3_finalize(q);
-  sqlite3_close(db);
-  if (v <= 0) return false;
-  if (e.find('$') != std::string::npos)
-    return std::snprintf(out, sizeof out, "s%g", v / 1000), said = out, true;
+  // Evaluate $WIDTH / $HEIGHT expressions directly without opening SQLite.
+  double v = -1.0;
+  bool usedVar = false;
+  const bool ok = eval_math_expr(
+      e.c_str(), v,
+      [](const std::string& name, double& val) {
+        if (name == "$WIDTH" || name == "$HEIGHT") {
+          val = 1000.0;
+          return true;
+        }
+        return false;
+      },
+      &usedVar);
+  if (!ok || v <= 0) return false;
+  if (usedVar)
+    return std::snprintf(out, sizeof out, "s%g", v / 1000.0), said = out, true;
   return said = "a" + std::to_string((int)v), true;
 }
 

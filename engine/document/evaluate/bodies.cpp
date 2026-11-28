@@ -8,13 +8,15 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <cstring>
 #include <memory>
 #include <set>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "base/hash.h"
 #include "community/jolt/rigid_bodies.h"
 #include "document/document.h"
 #include "document/evaluate/kept_frames.h"
@@ -166,8 +168,17 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
     std::set<int>* const outer = d.solver.reading;
     if (!f) k.reads.clear(), d.solver.reading = &k.reads;
     told.clear();
-    std::ostringstream all;
-    all.precision(9);
+    uint64_t h = kFnv1aOffset;
+    const auto mix_d = [&](double v) {
+      // Canonicalize -0.0 and NaN so identical states produce identical hashes.
+      const double c = std::isnan(v) ? 0x7ff8000000000000 : (v == 0.0 ? 0.0 : v);
+      uint64_t bits = 0;
+      if (std::isnan(v))
+        bits = 0x7ff8000000000000ull;
+      else
+        std::memcpy(&bits, &c, sizeof bits);
+      h = fnv1a64(&bits, sizeof bits, h);
+    };
     for (const auto& [layer, n] : b.layers) {
       const BodyPlane plane = doc_body_plane(d, layer, at);
       const std::vector<ScriptCopy> laid = doc_copies_laid(d, layer, n, at);
@@ -219,22 +230,27 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
         body.shape = c.physics_shape;
         body.allow_3d = is3d;
         told.push_back(body);
-        all << body.present << ' ' << body.half_wide << ' ' << body.half_high
-            << ' ' << body.half_deep << ' ' << body.middle_y << ' ' << body.x
-            << ' ' << body.y << ' ' << body.z << ' ' << body.turn << ' '
-            << body.rot_x << ' ' << body.rot_y << ' ' << body.mass << ' '
-            << body.gravity_factor << ' ' << body.restitution << ' '
-            << body.friction << ' ' << body.linear_damping << ' '
-            << body.angular_damping << ' ' << body.force_x << ' '
-            << body.force_y << ' ' << body.force_z << ' ' << body.impulse_x
-            << ' ' << body.impulse_y << ' ' << body.impulse_z << ' '
-            << body.torque_x << ' ' << body.torque_y << ' ' << body.torque_z
-            << ' ' << body.vel_x << ' ' << body.vel_y << ' ' << body.vel_z
-            << ' ' << body.shape << ' ' << body.allow_3d << '\n';
+        h = fnv1a64_mix(h, (uint8_t)body.present);
+        for (double v :
+             {body.half_wide,       body.half_high,      body.half_deep,
+              body.middle_y,        body.x,              body.y,
+              body.z,               body.turn,           body.rot_x,
+              body.rot_y,           body.mass,           body.gravity_factor,
+              body.restitution,     body.friction,       body.linear_damping,
+              body.angular_damping, body.force_x,        body.force_y,
+              body.force_z,         body.impulse_x,      body.impulse_y,
+              body.impulse_z,       body.torque_x,       body.torque_y,
+              body.torque_z,        body.vel_x,          body.vel_y,
+              body.vel_z})
+          mix_d(v);
+        h = fnv1a64(&body.shape, sizeof body.shape, h);
+        h = fnv1a64_mix(h, (uint8_t)body.allow_3d);
       }
     }
     d.solver.reading = outer;
-    return all.str();
+    char key[17];
+    std::snprintf(key, sizeof key, "%016llx", (unsigned long long)h);
+    return std::string(key, 16);
   };
   const auto make = [&](const std::string&, size_t f) {
     // The first frame is every body where its layer puts it. Any other is one

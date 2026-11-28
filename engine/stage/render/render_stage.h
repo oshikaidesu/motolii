@@ -211,8 +211,14 @@ struct Stage {
   // Interactive preview resolution policy for native AE plugins (0 = Auto FSR,
   // 1 = Full, 2 = Half FSR). Exports (desk.w == 0) always render full res.
   int aePreviewMode = 0;
-  // canvas_edge's three processing screens: seeds, flood, length.
+  // canvas_edge's three processing screens: seeds, flood, length, plus the
+  // scratch ping-pong textures used by live edge_compute().
   std::array<interop::Screen*, 3> edge_screens = {nullptr, nullptr, nullptr};
+  struct EdgeScratch {
+    uint32_t w = 0, h = 0;
+    filament::Texture* tex[3] = {nullptr, nullptr, nullptr};
+    filament::RenderTarget* rt[3] = {nullptr, nullptr, nullptr};
+  } edge_scratch;
   // glTF asset/texture loaders (gltf_model.h).
   void* solids = nullptr;
   void* solidTextures = nullptr;

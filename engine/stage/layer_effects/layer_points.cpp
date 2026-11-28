@@ -38,14 +38,25 @@ struct CompiledPoints {
   bool stateful = false;
 };
 
+std::map<std::pair<filament::Engine*, std::string>, CompiledPoints>&
+points_program_cache() {
+  static std::map<std::pair<filament::Engine*, std::string>, CompiledPoints> c;
+  return c;
+}
+
+std::map<filament::Engine*, interop::Program*>& frames_program_cache() {
+  static std::map<filament::Engine*, interop::Program*> c;
+  return c;
+}
+
 // Compiles and caches each points compute shader per (engine, file, mtime).
 const CompiledPoints& points_program(Stage& s, const std::string& file) {
-  static std::map<std::pair<filament::Engine*, std::string>, CompiledPoints>
-      cache;
+  auto& cache = points_program_cache();
   std::error_code wrong;
   const auto stamp = std::filesystem::last_write_time(file, wrong);
   auto& entry = cache[{s.engine, file}];
   if (!entry.program || entry.stamp != stamp) {
+    if (entry.program) interop::drop(s.engine, entry.program);
     entry.stamp = stamp;
     const std::string text = points_text(file);
     entry.stateful = text.find("--stateful") != std::string::npos ||
@@ -62,7 +73,7 @@ const CompiledPoints& points_program(Stage& s, const std::string& file) {
 }
 
 interop::Program* frames_program(Stage& s) {
-  static std::map<filament::Engine*, interop::Program*> cache;
+  auto& cache = frames_program_cache();
   auto& prog = cache[s.engine];
   if (!prog) {
     const interop::Kind two[2] = {interop::Kind::STORAGE,
@@ -343,6 +354,24 @@ void mesh_points_deform(Stage& s, Mesh* m,
     }
   }
   p.deformed = true;
+}
+
+void points_programs_drop(filament::Engine* engine) {
+  if (!engine) return;
+  auto& pc = points_program_cache();
+  for (auto it = pc.begin(); it != pc.end();) {
+    if (it->first.first == engine) {
+      if (it->second.program) interop::drop(engine, it->second.program);
+      it = pc.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  auto& fc = frames_program_cache();
+  if (auto it = fc.find(engine); it != fc.end()) {
+    if (it->second) interop::drop(engine, it->second);
+    fc.erase(it);
+  }
 }
 
 void thing_fx_points(Stage& s, ThingFx& e) {

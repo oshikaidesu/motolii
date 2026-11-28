@@ -20,6 +20,7 @@
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_renderables.h"
+#include "stage/canvas/path_operations.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -197,33 +198,9 @@ tvg::Paint* sketch_conic(
   shape->bounds(&bx, &by, &bw, &bh);
   const int W = std::clamp((int)std::ceil(bw), 1, 1024),
             H = std::clamp((int)std::ceil(bh), 1, 1024);
-  const double det = g[1] * g[4] - g[2] * g[3];
-  if (det == 0.0) return shape;
-  uint32_t ramp[1024];
-  for (int i = 0; i < 1024; ++i) {
-    const double t = (i + 0.5) / 1024.0;
-    size_t b = 7;
-    while (b + 5 < many && g[b + 5] <= t) b += 5;
-    const size_t c = b + 5 < many ? b + 5 : b;
-    const double f = c == b || t <= g[b] ? 0.0 : (t - g[b]) / (g[c] - g[b]);
-    uint32_t out = 0;
-    for (int k = 3; k >= 0; --k)
-      out = out << 8 | (uint32_t)std::lround(g[b + 1 + k] +
-                                             f * (g[c + 1 + k] - g[b + 1 + k]));
-    ramp[i] = out;
-  }
   auto pic = std::make_shared<std::vector<uint8_t>>(4ull * W * H);
-  uint32_t* to = (uint32_t*)pic->data();
-  for (int y = 0; y < H; ++y)
-    for (int x = 0; x < W; ++x) {
-      const double dx = bx + (x + 0.5) * bw / W - g[5],
-                   dy = by + (y + 0.5) * bh / H - g[6];
-      double t = std::atan2((g[1] * dy - g[2] * dx) / det,
-                            (g[4] * dx - g[3] * dy) / det) /
-                 (2.0 * M_PI);
-      if (t < 0.0) t += 1.0;
-      *to++ = ramp[std::min(1023, (int)(t * 1024.0))];
-    }
+  if (!sk_sweep_gradient(W, H, bx, by, bw, bh, g, many, pic->data()))
+    return shape;
   held.push_back(pic);
   tvg::Picture* out = tvg::Picture::gen();
   out->load((const uint32_t*)pic->data(), W, H, tvg::ColorSpace::ABGR8888S,

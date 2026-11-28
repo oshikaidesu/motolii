@@ -216,6 +216,8 @@ void mesh_points_deform(Stage& s, Mesh* m,
 void mesh_points_restore(Stage& s, Mesh* m, struct PointsFx*& state);
 // Releases host-side PointsFx tracking state.
 void points_fx_free(struct PointsFx*& state);
+// Releases cached compute shader Programs owned by `engine` before teardown.
+void points_programs_drop(filament::Engine* engine);
 void thing_fx_points(Stage& s, ThingFx& e);
 
 // Reads back the coverage (alpha) of the layer's image, for a shape built from

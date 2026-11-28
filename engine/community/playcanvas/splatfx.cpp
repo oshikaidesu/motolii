@@ -163,7 +163,9 @@ SplatEffect::SplatEffect(const std::string& file) : own(new Own) {
       parameter(name, name, "", one, std::min(low, one), std::max(high, one));
       own->fields.push_back({name, 1});
     } else if (JS_IsObject(v)) {
-      const bool colour = JS_HasProperty(cx, v, JS_NewAtom(cx, "r"));
+      const JSAtom rAtom = JS_NewAtom(cx, "r");
+      const bool colour = JS_HasProperty(cx, v, rAtom);
+      JS_FreeAtom(cx, rAtom);
       const char* parts = colour ? "rgb" : "xyz";
       for (int c = 0; c < 3; ++c) {
         JSValue p = JS_GetPropertyStr(cx, v, std::string(1, parts[c]).c_str());
@@ -274,6 +276,42 @@ struct SplatConfig : matp::Config {
     return "splat effect";
   }
 };
+
+// Compiles a Filament `.mat` source string once via filamat and caches the
+// compiled package at `cached`, serializing access to MaterialBuilder.
+std::vector<uint8_t> compile_filamat_cached(const std::string& text,
+                                            const std::filesystem::path& dir,
+                                            const std::filesystem::path& cached,
+                                            utils::JobSystem& jobs,
+                                            const std::string& parsePrefix,
+                                            const std::string& buildErr,
+                                            std::string& why) {
+  // filamat is initialized once and builds one material at a time.
+  static std::mutex one;
+  std::lock_guard<std::mutex> hold(one);
+  static bool ready = (filamat::MaterialBuilder::init(), true);
+  (void)ready;
+  SplatConfig config;
+  matp::MaterialParser parser;
+  filamat::MaterialBuilder builder;
+  ssize_t size = (ssize_t)text.size();
+  std::unique_ptr<const char[]> buffer(new char[text.size()]);
+  std::memcpy(const_cast<char*>(buffer.get()), text.data(), text.size());
+  if (const utils::Status s = parser.parse(builder, config, size, buffer);
+      !s.isOk())
+    return why = parsePrefix + std::string(s.getMessage()),
+           std::vector<uint8_t>{};
+  const filamat::Package package = builder.build(jobs);
+  if (!package.isValid()) return why = buildErr, std::vector<uint8_t>{};
+  std::vector<uint8_t> bytes(
+      (const uint8_t*)package.getData(),
+      (const uint8_t*)package.getData() + package.getSize());
+  std::error_code e;
+  std::filesystem::create_directories(dir, e);
+  std::ofstream(cached, std::ios::binary)
+      .write((const char*)bytes.data(), (std::streamsize)bytes.size());
+  return bytes;
+}
 }  // namespace
 
 // See splatfx.h.
@@ -318,35 +356,10 @@ std::vector<uint8_t> splat_effect_look(const std::string& mat,
            std::vector<uint8_t>{};
   text.insert(at, "#define SPLAT_EFFECT\n" + names + code + "\n");
   text.insert(list + 14, "\n" + params);
-  // filamat is initialized once and builds one material at a time.
-  static std::mutex one;
-  std::lock_guard<std::mutex> hold(one);
-  static bool ready = (filamat::MaterialBuilder::init(), true);
-  (void)ready;
-  SplatConfig config;
-  matp::MaterialParser parser;
-  filamat::MaterialBuilder builder;
-  ssize_t size = (ssize_t)text.size();
-  std::unique_ptr<const char[]> buffer(new char[text.size()]);
-  std::memcpy(const_cast<char*>(buffer.get()), text.data(), text.size());
-  if (const utils::Status s = parser.parse(builder, config, size, buffer);
-      !s.isOk())
-    return why = "the effect's look: " + std::string(s.getMessage()),
-           std::vector<uint8_t>{};
-  const filamat::Package package = builder.build(jobs);
-  if (!package.isValid())
-    return why =
-               "the effect's look could not be built (its GLSL as Filament "
-               "takes it)",
-           std::vector<uint8_t>{};
-  std::vector<uint8_t> bytes(
-      (const uint8_t*)package.getData(),
-      (const uint8_t*)package.getData() + package.getSize());
-  std::error_code e;
-  std::filesystem::create_directories(dir, e);
-  std::ofstream(cached, std::ios::binary)
-      .write((const char*)bytes.data(), (std::streamsize)bytes.size());
-  return bytes;
+  return compile_filamat_cached(
+      text, dir, cached, jobs, "the effect's look: ",
+      "the effect's look could not be built (its GLSL as Filament takes it)",
+      why);
 }
 
 std::vector<uint8_t> custom_material_compile(const std::string& matFile,
@@ -364,34 +377,9 @@ std::vector<uint8_t> custom_material_compile(const std::string& matFile,
   const std::filesystem::path cached = dir / name;
   if (std::error_code wrong; std::filesystem::exists(cached, wrong))
     return read_bytes(cached);
-  static std::mutex one;
-  std::lock_guard<std::mutex> hold(one);
-  static bool ready = (filamat::MaterialBuilder::init(), true);
-  (void)ready;
-  SplatConfig config;
-  matp::MaterialParser parser;
-  filamat::MaterialBuilder builder;
-  ssize_t size = (ssize_t)text.size();
-  std::unique_ptr<const char[]> buffer(new char[text.size()]);
-  std::memcpy(const_cast<char*>(buffer.get()), text.data(), text.size());
-  if (const utils::Status s = parser.parse(builder, config, size, buffer);
-      !s.isOk()) {
-    why = "custom .mat parse error: " + std::string(s.getMessage());
-    return {};
-  }
-  const filamat::Package package = builder.build(jobs);
-  if (!package.isValid()) {
-    why = "custom .mat build failed: " + matFile;
-    return {};
-  }
-  std::vector<uint8_t> bytes(
-      (const uint8_t*)package.getData(),
-      (const uint8_t*)package.getData() + package.getSize());
-  std::error_code e;
-  std::filesystem::create_directories(dir, e);
-  std::ofstream(cached, std::ios::binary)
-      .write((const char*)bytes.data(), (std::streamsize)bytes.size());
-  return bytes;
+  return compile_filamat_cached(
+      text, dir, cached, jobs, "custom .mat parse error: ",
+      "custom .mat build failed: " + matFile, why);
 }
 
 }  // namespace motolii

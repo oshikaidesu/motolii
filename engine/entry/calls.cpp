@@ -4,8 +4,9 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <regex>
 #include <string>
+
+#include "base/math_expr.h"
 
 #include "document/cards.h"
 #include "document/edit/arrange.h"
@@ -92,26 +93,16 @@ int motolii_effect(Motolii* m, int layer, const char* name, double at) {
     return changes(m, (int)(doc_effect(doc(m), layer, name, at)));
   });
 }
-// Evaluates arithmetic text with SQLite. Only allows [0-9.+-*/()eE ].
-int motolii_work_out(Motolii* m, const char* sum, double* is) {
+// Evaluates pure arithmetic text (`0-9 . + - * / () e E` and spaces).
+int motolii_work_out(Motolii*, const char* sum, double* is) {
+  if (!sum || !is) return 0;
   const std::string said(sum);
   if (said.find_first_not_of("0123456789.+-*/()eE ") != std::string::npos)
     return 0;
-  static const std::regex whole("(^|[^0-9.eE])([0-9]+)(?![0-9.eE])");
-  // SQLite integer division: 1/3 = 0. Make every literal a real.
-  const std::string real = std::regex_replace(said, whole, "$1$2.0");
-  return by_look(m, [&] {
-    sqlite3_stmt* asked = nullptr;
-    char* text = sqlite3_mprintf("select (%s)", real.c_str());
-    const bool prepared =
-        sqlite3_prepare_v2(m->d->file, text, -1, &asked, nullptr) == SQLITE_OK;
-    sqlite3_free(text);
-    const bool ok = prepared && sqlite3_step(asked) == SQLITE_ROW &&
-                    sqlite3_column_type(asked, 0) != SQLITE_NULL;
-    if (ok) *is = sqlite3_column_double(asked, 0);
-    sqlite3_finalize(asked);
-    return (int)ok;
-  });
+  double out = 0.0;
+  if (!eval_math_expr(sum, out)) return 0;
+  *is = out;
+  return 1;
 }
 // Returns 0 (no such property), 1 (own value), or 2 (driven; *is is the own
 // value, not the driven one).

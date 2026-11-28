@@ -273,6 +273,23 @@ bool angleLabel(String label) =>
 
 double? _num(String? s) => s == null ? null : double.tryParse(s);
 
+/// Decimal precision from type, unit and numeric span.
+int inferDecimals({
+  required bool whole,
+  required String unit,
+  double? lo,
+  double? hi,
+  String? step,
+}) {
+  if (whole) return 0;
+  if (step != null) return step.contains('.') ? step.split('.').last.length : 0;
+  // Fixed decimal places per unit: seconds and multipliers get one, pixels and degrees get none.
+  if (unit == 's' || unit == '×') return 1;
+  if (unit == 'px' || unit == '°') return 0;
+  final span = lo != null && hi != null ? hi - lo : 100;
+  return span <= 4 ? 2 : (span <= 40 ? 1 : 0);
+}
+
 /// What one field is. Explicit attributes win; then the type; then the unit; then the shape of the range. A name decides nothing
 /// but the label.
 Parameter infer(FieldDeclaration d) {
@@ -287,17 +304,13 @@ Parameter infer(FieldDeclaration d) {
   final lab = a['label']?.join(', ') ?? paramLabel(w);
   final ui = a['ui']?.firstOrNull;
   final whole = d.type == WgslType.i32 || d.type == WgslType.u32;
-  int dec(double? lo, double? hi) {
-    if (whole) return 0;
-    if (a['step']?.firstOrNull case final s?) {
-      return s.contains('.') ? s.split('.').last.length : 0;
-    }
-    // Fixed decimal places per unit: seconds and multipliers get one, pixels and degrees get none.
-    if (unit == 's' || unit == '×') return 1;
-    if (unit == 'px' || unit == '°') return 0;
-    final span = lo != null && hi != null ? hi - lo : 100;
-    return span <= 4 ? 2 : (span <= 40 ? 1 : 0);
-  }
+  int dec(double? lo, double? hi) => inferDecimals(
+    whole: whole,
+    unit: unit,
+    lo: lo,
+    hi: hi,
+    step: a['step']?.firstOrNull,
+  );
 
   Parameter p(
     ParameterLook look, {

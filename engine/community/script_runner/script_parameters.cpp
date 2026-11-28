@@ -132,23 +132,26 @@ std::vector<ScriptParameter> script_parameters(const std::string& file) {
     parameters.insert(parameters.end(), attrParams.begin(), attrParams.end());
     return parameters;
   }
+  if (ext == ".css") {
+    std::stringstream all;
+    all << in.rdbuf();
+    append_css_variable_params(all.str(), parameters);
+    in.clear(), in.seekg(0);
+    auto headerParams = script_header_parameters(in);
+    parameters.insert(parameters.end(), headerParams.begin(),
+                      headerParams.end());
+    return parameters;
+  }
   if (ext == ".js") {
     std::stringstream all;
     all << in.rdbuf();
-    const std::string told = adapter_js(
-        all.str(),
-        adapter_form(
-            all.str()));  // (a form from the net told as a sketch: adapter.h)
+    const std::string src = all.str();
+    const std::string form = adapter_form(src);
+    const std::string told = adapter_js(src, form);
     if (script_is_sketch(told) &&
         told.find("function relate") == std::string::npos &&
-        !script_pushes(told) &&
-        !solid_is(file)) {  // (a relation is p5's too, but its head says its
-                            // parameters; a solid's shape says THREE. too, but
-                            // is no scene from the net: its head says its
-                            // parameters, solid_three.h)
-      if (adapter_form(all.str()) ==
-          "three") {  // (which part of the scene this thing is:
-                      // document/scripts/import_adapter.h)
+        !script_pushes(told) && !solid_is(file)) {
+      if (form == "three") {
         ScriptParameter part;
         part.kind = "track", part.name = "part", part.label = "Part",
         part.high = 9999, part.step = 1;
@@ -156,7 +159,7 @@ std::vector<ScriptParameter> script_parameters(const std::string& file) {
       }
       // Explicit --track@ / --check@ / --select@ parameters declared in the
       // sketch header appear first on the Inspector Script card.
-      std::istringstream sketch_head(all.str());
+      std::istringstream sketch_head(src);
       parameters = script_header_parameters(sketch_head);
       std::vector<SketchLine> lines;
       sketch_marked(told, &lines);
@@ -169,21 +172,15 @@ std::vector<ScriptParameter> script_parameters(const std::string& file) {
       }
       return parameters;
     }
-    // A recipe that holds After Effects expressions: harvest its free
-    // effect() references so the user can drive them from the card.
-    if (all.str().find("AE.compile") != std::string::npos) {
-      append_ae_expression_params(all.str(), parameters);
+    if (src.find("AE.compile") != std::string::npos) {
+      append_ae_expression_params(src, parameters);
     }
-    // A CSS pen's custom properties (`--duration: 2s`) become sliders too,
-    // so the user can retime or resize what the pen does without editing
-    // the CSS text.
-    if (adapter_form(all.str()) == "css") {
-      append_css_variable_params(all.str(), parameters);
+    if (form == "css") {
+      append_css_variable_params(src, parameters);
     }
     in.clear(), in.seekg(0);
-    if (const std::string head = leva_head(all.str()); !head.empty())
-      told_head.str(head),
-          from = &told_head;  // (leva's object at its top: script_leva.h)
+    if (const std::string head = leva_head(src); !head.empty())
+      told_head.str(head), from = &told_head;
   }
   auto headerParams = script_header_parameters(*from);
   parameters.insert(parameters.end(), headerParams.begin(), headerParams.end());

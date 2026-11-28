@@ -172,6 +172,42 @@ sqlite3_stmt* doc_easing_named(Doc& d, const std::string& name) {
   return d.value_cache.named[name] = statement;
 }
 
+namespace {
+// Native evaluation of built-in Cavalry Magic Easing names (easing_names.h)
+// without hitting the SQLite VM. Returns false for custom project easings.
+bool eval_builtin_named_way(const std::string& name, double u, double& out) {
+  constexpr double kPi = 3.14159265358979323846;
+  if (name == "SlowIn") return out = std::pow(u, 3.0), true;
+  if (name == "SlowOut") return out = 1.0 - std::pow(1.0 - u, 3.0), true;
+  if (name == "SlowInSlowOut")
+    return out = u * u * u * (u * (6.0 * u - 15.0) + 10.0), true;
+  if (name == "VerySlowIn") return out = std::pow(u, 5.0), true;
+  if (name == "VerySlowOut") return out = 1.0 - std::pow(1.0 - u, 5.0), true;
+  if (name == "SpringOut")
+    return out = 1.0 - std::exp(-5.0 * u) * std::cos(3.0 * kPi * u) * (1.0 - u),
+           true;
+  if (name == "SmallSpringOut")
+    return out = 1.0 - std::exp(-7.0 * u) * std::cos(2.0 * kPi * u) * (1.0 - u),
+           true;
+  if (name == "BounceOut")
+    return out = 1.0 - std::abs(std::cos(3.5 * kPi * u)) *
+                           std::pow(1.0 - u, 2.0),
+           true;
+  if (name == "Overshoot")
+    return out = 1.0 + 2.70158 * std::pow(u - 1.0, 3.0) +
+                 1.70158 * std::pow(u - 1.0, 2.0),
+           true;
+  return false;
+}
+
+// Sentinel stored in d.value_cache.named when a built-in easing has no custom
+// override in the project's easing table, avoiding repeated SQLite lookups.
+sqlite3_stmt* builtin_easing_sentinel() {
+  static char tag = 0;
+  return reinterpret_cast<sqlite3_stmt*>(&tag);
+}
+}  // namespace
+
 double doc_went_by(Doc& d, const std::string& own, double u, double t,
                    double length, double a, double b) {
   std::istringstream said(own);
@@ -179,8 +215,32 @@ double doc_went_by(Doc& d, const std::string& own, double u, double t,
   double p[4] = {0, 0, 0, 0};
   said >> easing;
   for (double& one : p) said >> one;
+  auto known = d.value_cache.named.find(easing);
+  if (known != d.value_cache.named.end() &&
+      known->second == builtin_easing_sentinel()) {
+    double f = 0.0;
+    return eval_builtin_named_way(easing, u, f) ? a + (b - a) * f : a;
+  }
+  if (known == d.value_cache.named.end()) {
+    bool hasCustom = false;
+    doc_rows(d,
+             sqlite3_mprintf("select 1 from easing where name = %Q",
+                             easing.c_str()),
+             [&](sqlite3_stmt*) { hasCustom = true; });
+    if (!hasCustom) {
+      double f = 0.0;
+      if (eval_builtin_named_way(easing, u, f)) {
+        d.value_cache.named[easing] = builtin_easing_sentinel();
+        return a + (b - a) * f;
+      }
+    }
+  }
   sqlite3_stmt* statement = doc_easing_named(d, easing);
-  return statement ? doc_went(statement, u, t, length, a, b, p) : a;
+  if (!statement || statement == builtin_easing_sentinel()) {
+    double f = 0.0;
+    return eval_builtin_named_way(easing, u, f) ? a + (b - a) * f : a;
+  }
+  return doc_went(statement, u, t, length, a, b, p);
 }
 
 namespace {

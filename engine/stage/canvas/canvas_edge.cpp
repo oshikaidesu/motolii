@@ -70,27 +70,31 @@ void edge_prepare(Stage& s) {
                         edge_wgsl("canvas_edge_length.wgsl").c_str(), 0)};
 }
 
+void edge_run_jfa(Stage& s, Texture* src, Texture* const tex[3],
+                  RenderTarget* const rt[3], uint32_t w, uint32_t h,
+                  int reach) {
+  auto& built = s.edge_screens;
+  if (!built[0] || !built[1] || !built[2]) return;
+  interop::draw(s.engine, built[0], src, rt[0], w, h);
+  int front = 0, pass = 0, step = 1;
+  while (step < std::max(reach, 8))
+    step *= 2;  // (8: the last pass reads 6 points round each, outside too)
+  for (; step >= 1; step /= 2, pass++) {
+    const float k[4] = {(float)step, 0.f, 0.f, 0.f};
+    interop::parameters(s.engine, built[1], k, sizeof k, pass);
+    Texture* from = tex[front];
+    interop::draw(s.engine, built[1], &from, rt[!front], w, h, pass);
+    front = !front;
+  }
+  interop::draw(s.engine, built[2], tex[front], rt[2], w, h);
+}
+
 void edge_ask(Stage& s, Canvas2D* d, int reach) {
   d->stale = false;
   s.once[d] = [&s, d, reach] {
     edge_prepare(s);
-    auto& built = s.edge_screens;
-    if (!built[0] || !built[1] || !built[2]) return;
-    interop::draw(s.engine, built[0], d->texture, d->edgeInto[0], d->edgeW,
-                  d->edgeH);
-    int front = 0, pass = 0, step = 1;
-    while (step < std::max(reach, 8))
-      step *= 2;  // (8: the last pass reads 6 points round each, outside too)
-    for (; step >= 1; step /= 2, pass++) {
-      const float k[4] = {(float)step, 0.f, 0.f, 0.f};
-      interop::parameters(s.engine, built[1], k, sizeof k, pass);
-      Texture* from = d->edge[front];
-      interop::draw(s.engine, built[1], &from, d->edgeInto[!front], d->edgeW,
-                    d->edgeH, pass);
-      front = !front;
-    }
-    interop::draw(s.engine, built[2], d->edge[front], d->edgeInto[2], d->edgeW,
-                  d->edgeH);
+    edge_run_jfa(s, d->texture, d->edge, d->edgeInto, d->edgeW, d->edgeH,
+                 reach);
   };
 }
 
@@ -99,25 +103,16 @@ Texture* edge_compute(Stage& s, Texture* src, uint32_t w, uint32_t h,
   if (!src || w == 0 || h == 0) return nullptr;
   auto& built = s.edge_screens;
   if (!built[0] || !built[1] || !built[2]) return nullptr;
-  struct Scratch {
-    Engine* engine = nullptr;
-    uint32_t w = 0, h = 0;
-    Texture* tex[3] = {nullptr, nullptr, nullptr};
-    RenderTarget* rt[3] = {nullptr, nullptr, nullptr};
-  };
-  static std::map<Stage*, Scratch> cache;
-  Scratch& sc = cache[&s];
-  if (sc.engine != s.engine || sc.w != w || sc.h != h || !sc.tex[2]) {
-    if (sc.engine == s.engine) {
-      for (int k = 0; k < 3; ++k) {
-        if (sc.rt[k]) s.engine->destroy(sc.rt[k]), sc.rt[k] = nullptr;
-        if (sc.tex[k]) {
-          interop::invalidate_textures(s.engine);
-          s.engine->destroy(sc.tex[k]), sc.tex[k] = nullptr;
-        }
+  Stage::EdgeScratch& sc = s.edge_scratch;
+  if (sc.w != w || sc.h != h || !sc.tex[2]) {
+    for (int k = 0; k < 3; ++k) {
+      if (sc.rt[k]) s.engine->destroy(sc.rt[k]), sc.rt[k] = nullptr;
+      if (sc.tex[k]) {
+        interop::invalidate_textures(s.engine);
+        s.engine->destroy(sc.tex[k]), sc.tex[k] = nullptr;
       }
     }
-    sc.engine = s.engine, sc.w = w, sc.h = h;
+    sc.w = w, sc.h = h;
     for (int k = 0; k < 3; ++k) {
       sc.tex[k] = Texture::Builder()
                       .width(w)
@@ -132,17 +127,7 @@ Texture* edge_compute(Stage& s, Texture* src, uint32_t w, uint32_t h,
                      .build(*s.engine);
     }
   }
-  interop::draw(s.engine, built[0], src, sc.rt[0], w, h);
-  int front = 0, pass = 0, step = 1;
-  while (step < std::max(reach, 8)) step *= 2;
-  for (; step >= 1; step /= 2, pass++) {
-    const float k[4] = {(float)step, 0.f, 0.f, 0.f};
-    interop::parameters(s.engine, built[1], k, sizeof k, pass);
-    Texture* from = sc.tex[front];
-    interop::draw(s.engine, built[1], &from, sc.rt[!front], w, h, pass);
-    front = !front;
-  }
-  interop::draw(s.engine, built[2], sc.tex[front], sc.rt[2], w, h);
+  edge_run_jfa(s, src, sc.tex, sc.rt, w, h, reach);
   return sc.tex[2];
 }
 

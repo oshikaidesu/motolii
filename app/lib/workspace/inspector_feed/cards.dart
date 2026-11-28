@@ -118,27 +118,47 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
       .replaceAll('Colour', 'Color')
       .replaceAll('colours', 'colors')
       .replaceAll('colour', 'color');
-  String field(String n) {
+  Parameter field(String n, {bool advanced = false, String? fold}) {
     final sh = shownFactOf(ws, n),
         shownLabel = usSpelling(
           sh?.label ??
               n.replaceAll('_', ' ').replaceRange(0, 1, n[0].toUpperCase()),
         ),
-        label =
-            '@label($shownLabel)${switch (weightOf(weights, n)) {
-              null => '',
-              final w => ' @weight($w)',
-            }}';
+        weight = weightOf(weights, n);
     if (sh?.look == 'thing') {
       // Another layer, listed by the names the timeline shows: None first, then the others. The stored number is the document's.
       final others = otherLayers(ws, t),
           at = others.values.toList().indexOf(
             (layerValue(ws, t, n, 0) ?? 0).round(),
-          );
-      return '  /// $label @enum(${['None', ...others.keys.map((o) => o.replaceAll(',', ' '))].join(', ')}) @default(${at + 1})\n  $n: u32,';
+          ),
+          opts = ['None', ...others.keys];
+      return Parameter(
+        id: n,
+        label: shownLabel,
+        look: ParameterLook.choice,
+        min: 0,
+        max: opts.length - 1.0,
+        def: (at + 1).toDouble(),
+        options: opts,
+        advanced: advanced,
+        fold: fold,
+        weight: weight,
+      );
     }
     if (layerWords(ws, t, n) case final words when words.isNotEmpty) {
-      return '  /// $label @enum(${words.map(usSpelling).join(', ')}) @default(${math.max(0, words.indexOf(layerWord(ws, t, n)))})\n  $n: u32,';
+      final opts = words.map(usSpelling).toList();
+      return Parameter(
+        id: n,
+        label: shownLabel,
+        look: ParameterLook.choice,
+        min: 0,
+        max: opts.length - 1.0,
+        def: math.max(0, words.indexOf(layerWord(ws, t, n))).toDouble(),
+        options: opts,
+        advanced: advanced,
+        fold: fold,
+        weight: weight,
+      );
     }
     if (layerRangeOf(ws, t, n) case (final lo0, final hi0)) {
       final a = shownNumber(
@@ -156,42 +176,73 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
           lo = math.min(a, b),
           hi = math.max(a, b);
       // The card's range is how far the slider goes. A typed number may go as far as the engine accepts.
-      // After Effects does the same with a slider range and a valid range (PF_FloatSliderDef).
-      // Example: the From value of Datamosh slides to 10 s but can be typed up to the engine's limit.
       final va = shownNumber(ws, t, n, lo0),
           vb = shownNumber(ws, t, n, hi0),
-          valid =
-              sh?.open != true &&
-                  (math.min(va, vb) < lo || math.max(va, vb) > hi)
-              ? ' @valid(${math.min(va, vb)}, ${math.max(va, vb)})'
-              : '';
-      // An effect's angle in degrees is recognised by its label and shown as a dial, like PF_ADD_ANGLE in After Effects.
+          vLo = math.min(va, vb),
+          vHi = math.max(va, vb),
+          hasValid = sh?.open != true && (vLo < lo || vHi > hi);
       final turned = sh?.look == '' && hi - lo >= 90 && angleLabel(sh!.label);
-      final ui = switch (turned ? 'angle' : sh?.look) {
-        'onoff' => '@toggle',
-        'angle' => '@ui(angle)',
-        'seed' => '@ui(seed)',
-        'count' => hi - lo <= 12 ? '@ui(stepper)' : '@ui(bar)',
-        'share' when lo >= 0 && hi <= 100 => '@ui(percent)',
-        _ => lo < 0 && hi > 0 ? '@ui(bipolar)' : '@ui(bar)',
+      final look = switch (turned ? 'angle' : sh?.look) {
+        'onoff' => ParameterLook.toggle,
+        'angle' => ParameterLook.angle,
+        'seed' => ParameterLook.seed,
+        'count' => hi - lo <= 12 ? ParameterLook.stepper : ParameterLook.bar,
+        'share' when lo >= 0 && hi <= 100 => ParameterLook.percent,
+        _ => lo < 0 && hi > 0 ? ParameterLook.bipolar : ParameterLook.bar,
       };
       final whole =
           sh?.look == 'count' || sh?.look == 'onoff' || sh?.look == 'seed';
-      return '  /// $label $ui @range($lo, $hi)${sh?.open == true ? ' @open' : ''}$valid @unit(${turned ? '°' : sh?.unit ?? ''}) @default(${shownNumber(ws, t, n, layerValue(ws, t, n, at) ?? lo0)})\n  $n: ${whole ? 'u32' : 'f32'},';
+      final unit = turned ? '°' : sh?.unit ?? '';
+      return Parameter(
+        id: n,
+        label: shownLabel,
+        look: look,
+        min: look == ParameterLook.toggle ? 0 : lo,
+        max: look == ParameterLook.toggle ? 1 : hi,
+        def: shownNumber(ws, t, n, layerValue(ws, t, n, at) ?? lo0),
+        unit: unit,
+        dec: inferDecimals(
+          whole: whole,
+          unit: unit,
+          lo: look == ParameterLook.toggle ? 0 : lo,
+          hi: look == ParameterLook.toggle ? 1 : hi,
+        ),
+        advanced: advanced,
+        fold: fold,
+        open: sh?.open == true,
+        validMin: hasValid ? vLo : null,
+        validMax: hasValid ? vHi : null,
+        weight: weight,
+      );
     }
     // Any word: colours of six digits each, taken from the Colors shelf, or numbers with one for each copy.
-    return '  /// $label${const ['numbers', 'colours', 'words', 'file'].contains(sh?.look) ? ' @unit(${sh!.look})' : ''}\n  $n: vec3<f32>,';
+    return Parameter(
+      id: n,
+      label: shownLabel,
+      look: ParameterLook.color,
+      unit: const ['numbers', 'colours', 'words', 'file'].contains(sh?.look)
+          ? sh!.look
+          : '',
+      advanced: advanced,
+      fold: fold,
+      weight: weight,
+    );
   }
 
   // An ISF colour input is stored by the engine as three numbers (_x, _y, _z) plus an alpha.
-  // It is shown as one colour on the card, as the effect colour is in After Effects and Alight Motion,
-  // and choosing from the Colors shelf sets all three numbers.
-  // Without this, a white colour took three number fields.
-  String colour(String base) =>
-      '  /// @label(${shownFactOf(ws, '${base}_x')!.label.substring(0, shownFactOf(ws, '${base}_x')!.label.length - 2)})${switch (weightOf(weights, '${base}_x')) {
-        null => '',
-        final w => ' @weight($w)',
-      }} @unit(colours)\n  $base: vec3<f32>,';
+  Parameter colour(String base, {bool advanced = false, String? fold}) {
+    final xLabel = shownFactOf(ws, '${base}_x')!.label;
+    return Parameter(
+      id: base,
+      label: xLabel.substring(0, xLabel.length - 2),
+      look: ParameterLook.color,
+      unit: 'colours',
+      advanced: advanced,
+      fold: fold,
+      weight: weightOf(weights, '${base}_x'),
+    );
+  }
+
   return [
     for (final (title, names) in layerCardsOf(ws, t))
       // A sound layer has a volume and nothing to place on the canvas
@@ -222,20 +273,24 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
             weights: weights,
             labelOf: (n) => shownFactOf(ws, n)?.label ?? n,
           );
-          String renderEntry(String n) => switch (colourBaseOf(ws, n, names)) {
-            final base? => colour(base),
-            null => field(n),
+          Parameter buildEntry(
+            String n, {
+            bool advanced = false,
+            String? fold,
+          }) => switch (colourBaseOf(ws, n, names)) {
+            final base? => colour(base, advanced: advanced, fold: fold),
+            null => field(n, advanced: advanced, fold: fold),
           };
-          return CardDeclaration(
-            title,
-            'struct Params {\n${[
-              for (final n in heroes) renderEntry(n),
-              if (autoAdv.isNotEmpty) ...['  // @advanced(Advanced)', for (final n in autoAdv) renderEntry(n)],
-              for (final fold in explicitFolds) ...['  // @advanced($fold)', for (final n in names)
-                if (shownFactOf(ws, n)?.fold == fold && !colourParts.contains(n)) renderEntry(n)],
-            ].join('\n')}\n}',
-            toneOf: () => InspectorSkin.toneLayer,
-          );
+          return CardDeclaration.fromParams(title, [
+            for (final n in heroes) buildEntry(n),
+            for (final n in autoAdv)
+              buildEntry(n, advanced: true, fold: 'Advanced'),
+            for (final fold in explicitFolds)
+              for (final n in names)
+                if (shownFactOf(ws, n)?.fold == fold &&
+                    !colourParts.contains(n))
+                  buildEntry(n, advanced: true, fold: fold),
+          ], toneOf: () => InspectorSkin.toneLayer);
         }(),
   ];
 }

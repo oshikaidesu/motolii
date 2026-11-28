@@ -27,14 +27,18 @@
 #include <utility>
 #include <vector>
 
+#include "include/core/SkCanvas.h"
 #include "include/core/SkContourMeasure.h"
 #include "include/core/SkMatrix.h"
+#include "include/core/SkPaint.h"
 #include "include/core/SkPath.h"
 #include "include/core/SkPathBuilder.h"
 #include "include/core/SkRegion.h"
 #include "include/core/SkString.h"
 #include "include/core/SkStrokeRec.h"
+#include "include/core/SkSurface.h"
 #include "include/effects/SkDiscretePathEffect.h"
+#include "include/effects/SkGradient.h"
 #include "include/pathops/SkPathOps.h"
 #include "include/utils/SkParsePath.h"
 #include "stage/canvas/path_operations.h"
@@ -352,24 +356,30 @@ bool sk_trim(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
              std::vector<tvg::PathCommand>& outCmds,
              std::vector<tvg::Point>& outPts) {
   outCmds.clear(), outPts.clear();
+  if (to <= from) return false;
   SkContourMeasureIter it(sk_of(cmds, cmdsCnt, pts), false);
   while (const sk_sp<SkContourMeasure> c = it.next()) {
-    if (to <= from) break;
-    const int steps =
-        std::clamp((int)(c->length() * (to - from) / 2.f), 8, 512);
-    for (int i = 0; i <= steps; ++i) {
-      const float at = from + (to - from) * (float)i / (float)steps;
-      SkPoint p;
-      if (!c->getPosTan(
-              c->length() * (c->isClosed() ? at - std::floor(at)
-                                           : std::clamp(at, 0.f, 1.f)),
-              &p, nullptr))
-        continue;
-      outCmds.push_back(i ? tvg::PathCommand::LineTo
-                          : tvg::PathCommand::MoveTo),
-          outPts.push_back({p.fX, p.fY});
+    const float len = c->length();
+    if (len <= 0.f) continue;
+    SkPathBuilder seg;
+    if (c->isClosed()) {
+      const float span = std::min(1.f, to - from);
+      const float a = from - std::floor(from);
+      const float b = a + span;
+      if (b <= 1.f) {
+        c->getSegment(a * len, b * len, &seg, true);
+      } else {
+        c->getSegment(a * len, len, &seg, true);
+        c->getSegment(0.f, (b - 1.f) * len, &seg, false);
+      }
+    } else {
+      const float a = std::clamp(from, 0.f, 1.f);
+      const float b = std::clamp(to, 0.f, 1.f);
+      if (b <= a) continue;
+      c->getSegment(a * len, b * len, &seg, true);
     }
-    outCmds.push_back(tvg::PathCommand::Close);
+    seg.close();
+    tvg_of(seg.detach(), outCmds, outPts);
   }
   return !outCmds.empty();
 }
@@ -560,6 +570,48 @@ bool sk_stroke_outline(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   if (result->getFillType() != SkPathFillType::kWinding)
     result = AsWinding(*result);
   return result && !result->isEmpty() && tvg_of(*result, outCmds, outPts);
+}
+
+bool sk_sweep_gradient(int w, int h, float bx, float by, float bw, float bh,
+                       const double* g, size_t many, uint8_t* outRgba) {
+  if (!g || !outRgba || w <= 0 || h <= 0 || bw == 0.f || bh == 0.f || many < 12)
+    return false;
+  const double det = g[1] * g[4] - g[2] * g[3];
+  if (det == 0.0) return false;
+  std::vector<SkColor4f> colors;
+  std::vector<float> pos;
+  for (size_t i = 7; i + 5 <= many; i += 5) {
+    pos.push_back((float)g[i]);
+    colors.push_back({(float)(g[i + 1] / 255.0), (float)(g[i + 2] / 255.0),
+                      (float)(g[i + 3] / 255.0), (float)(g[i + 4] / 255.0)});
+  }
+  if (colors.empty()) return false;
+  // Map gradient local coordinates -> canvas -> w x h pixel surface.
+  const SkMatrix gradToCanvas =
+      SkMatrix::MakeAll((float)g[1], (float)g[3], (float)g[5], (float)g[2],
+                        (float)g[4], (float)g[6], 0.f, 0.f, 1.f);
+  SkMatrix canvasToPx;
+  canvasToPx.setScaleTranslate((float)w / bw, (float)h / bh, -bx * (float)w / bw,
+                               -by * (float)h / bh);
+  const SkMatrix localMatrix = SkMatrix::Concat(canvasToPx, gradToCanvas);
+  const SkGradient::Colors gradColors(colors, pos, SkTileMode::kClamp);
+  const SkGradient::Interpolation interp{
+      SkGradient::Interpolation::InPremul::kNo,
+      SkGradient::Interpolation::ColorSpace::kSRGB,
+      SkGradient::Interpolation::HueMethod::kShorter};
+  sk_sp<SkShader> shader = SkShaders::SweepGradient(
+      {0.f, 0.f}, 0.f, 360.f, SkGradient(gradColors, interp), &localMatrix);
+  if (!shader) return false;
+  const SkImageInfo info =
+      SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType);
+  sk_sp<SkSurface> surface =
+      SkSurfaces::WrapPixels(info, outRgba, (size_t)w * 4);
+  if (!surface) return false;
+  SkPaint paint;
+  paint.setShader(std::move(shader));
+  paint.setBlendMode(SkBlendMode::kSrc);
+  surface->getCanvas()->drawPaint(paint);
+  return true;
 }
 
 }  // namespace motolii
