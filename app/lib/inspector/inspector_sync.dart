@@ -111,10 +111,11 @@ class InspectorSync {
             if (_seen[e.key] != e.value) e.key: e.value,
         };
     final settled = live ? const <String>{} : changed.keys.toSet();
+    final droppedNumbers = !live && changed.isEmpty && _live;
     if (changed.isNotEmpty) {
       if (!live) _seen.addAll(changed);
       edits.onValues(changed, live: live);
-    } else if (_live && !live) {
+    } else if (droppedNumbers) {
       edits.onDrop();
     }
     var deferredKeys = false;
@@ -129,12 +130,14 @@ class InspectorSync {
     }
     // A drag that told numbers or deferred keys has something held to drop.
     _live = live && (_live || changed.isNotEmpty || deferredKeys);
+    final hadLiveWords = _liveWords.isNotEmpty;
     final words = {
-      if (!live) ..._liveWords,
       for (final e in doc.strings.entries)
         if (e.key != 'route' &&
             e.key != 'route.at' &&
-            _seenWords[e.key] != e.value)
+            (live
+                ? (_liveWords[e.key] ?? _seenWords[e.key]) != e.value
+                : _seenWords[e.key] != e.value))
           e.key: e.value,
     };
     live ? _liveWords.addAll(words) : _liveWords.clear();
@@ -155,9 +158,15 @@ class InspectorSync {
         }
       }
     }
-    if (words.isEmpty) return settled;
+    if (words.isEmpty) {
+      // Live string drag cancelled back to its pre-drag value: drop preview with no undo step.
+      if (!live && hadLiveWords && !droppedNumbers && changed.isEmpty) {
+        edits.onDrop();
+      }
+      return settled;
+    }
     if (edits.onWords(words, live: live)) {
-      _seenWords.addAll(words);
+      if (!live) _seenWords.addAll(words);
     } else {
       for (final id in words.keys) {
         _seenWords.containsKey(id)

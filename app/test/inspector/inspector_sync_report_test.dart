@@ -228,6 +228,58 @@ void main() {
       expect(doc.strings.containsKey('fresh'), isFalse);
     });
 
+    test('a live string drag that cancels back to its pre-drag value drops cleanly with no words commit', () {
+      final (doc, _, owner) = syncStarted(
+        snapshot: const InspectorSnapshot(words: {'v_text': 'Hello'}),
+      );
+      doc.beginGesture();
+      doc.str('v_text', 'Hello!');
+      expect(owner.take(), [
+        [
+          'words',
+          {'v_text': 'Hello!'},
+        ],
+      ]);
+      // Revert to original pre-drag value before ending gesture (Esc cancel).
+      doc.str('v_text', 'Hello');
+      expect(owner.take(), [
+        [
+          'words',
+          {'v_text': 'Hello'},
+        ],
+      ]);
+      doc.endGesture();
+      expect(owner.take(), ['{', 'drop', '}']);
+    });
+
+    test('a live string drag that settles on a new value commits once in one undo step', () {
+      final (doc, _, owner) = syncStarted(
+        snapshot: const InspectorSnapshot(words: {'v_text': 'Hello'}),
+      );
+      doc.beginGesture();
+      doc.str('v_text', 'Hello!');
+      doc.str('v_text', 'Hello!!');
+      expect(owner.take(), [
+        [
+          'words',
+          {'v_text': 'Hello!'},
+        ],
+        [
+          'words',
+          {'v_text': 'Hello!!'},
+        ],
+      ]);
+      doc.endGesture();
+      expect(owner.take(), [
+        '{',
+        [
+          'words',
+          {'v_text': 'Hello!!'},
+        ],
+        '}',
+      ]);
+    });
+
     test('a panel link is not a string of the owner: route and route.at are never told and stay', () {
       final (doc, _, owner) = syncStarted();
       doc.strings['route.at'] = 'v_tint';

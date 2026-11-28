@@ -204,7 +204,12 @@ class _MacroKnobState extends State<MacroKnob> {
                         onVerticalDragUpdate: _dragUpdate,
                         onVerticalDragEnd: (_) => _dragEnd(),
                         onVerticalDragCancel: () => _dragEnd(cancel: true),
-                        onDoubleTap: () => doc.set(_id, 0.0),
+                        onTap: () {
+                          // Option/Alt+click resets knob to 0 (matching GESTURES.md double.1).
+                          if (HardwareKeyboard.instance.isAltPressed) {
+                            doc.set(_id, 0.0);
+                          }
+                        },
                         child: SizedBox(
                           width: Shape.z(36),
                           height: Shape.z(32),

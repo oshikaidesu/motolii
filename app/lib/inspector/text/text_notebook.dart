@@ -67,6 +67,7 @@ class _TextNotebookState extends State<TextNotebook> {
   bool _draggingMargin = false;
   double _dragStartX = 0;
   double _dragStartWrap = 12.0;
+  double _dragStartWrapMode = 0.0;
 
   @override
   void dispose() {
@@ -99,9 +100,9 @@ class _TextNotebookState extends State<TextNotebook> {
     _draggingMargin = true;
     _dragStartX = d.localPosition.dx;
     _dragStartWrap = (widget.doc.get('v_wrap_at') ?? b.def).clamp(b.min, b.max);
+    _dragStartWrapMode = widget.doc.get('v_wrap') ?? 0;
     widget.doc.beginGesture();
-    if ((widget.doc.get('v_wrap') ?? 0).round() == 0 &&
-        widget.layer.containsKey('wrap')) {
+    if (_dragStartWrapMode.round() == 0 && widget.layer.containsKey('wrap')) {
       widget.doc.set('v_wrap', 2);
     }
     setState(() {});
@@ -121,9 +122,16 @@ class _TextNotebookState extends State<TextNotebook> {
     widget.doc.setMany({'v_wrap_at': next});
   }
 
-  void _endMarginDrag() {
+  void _endMarginDrag({bool cancel = false}) {
     if (!_draggingMargin) return;
     _draggingMargin = false;
+    if (cancel) {
+      final restore = <String, double>{'v_wrap_at': _dragStartWrap};
+      if (widget.layer.containsKey('wrap')) {
+        restore['v_wrap'] = _dragStartWrapMode;
+      }
+      widget.doc.setMany(restore);
+    }
     widget.doc.endGesture();
     setState(() {});
   }
@@ -281,7 +289,8 @@ class _TextNotebookState extends State<TextNotebook> {
                               onHorizontalDragUpdate: (d) =>
                                   _updateMarginDrag(d, w),
                               onHorizontalDragEnd: (_) => _endMarginDrag(),
-                              onHorizontalDragCancel: _endMarginDrag,
+                              onHorizontalDragCancel: () =>
+                                  _endMarginDrag(cancel: true),
                             ),
                           ),
                         ),
