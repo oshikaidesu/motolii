@@ -209,6 +209,7 @@ a + (b - a) * bezier(u, .2, 0, 0, 1)
 | `// --sound@audioLink:AudioLink,audiolink,128` | Stage 共有 `128×8` R16F AudioLink テクスチャ（行 0–3: Bass/LowMid/HighMid/Treble 履歴、4: FFT、5: 波形、6: RMS、7: ビートパルス。未指定時はステージ全体ミックスを自動入力） |
 | `// --pad:指定` | はみ出し余白の上界を px で宣言（`0` / `<px>` / `<param>*<scale>+<base>:<cap>`、ISF JSON は `"PAD"`）。未指定は自動解析または全画面 |
 | `// --bypass:パラメータ` | 指定パラメータが `<= 0` のとき GPU パスを丸ごとスキップ（ISF JSON は `"BYPASS"`） |
+| `// --compute[:N]` | WebGPU コンピュートパス（`@compute`＋`texture_storage_2d`、`.tgpu.js` の `'use gpu'` 含む）。`:N` 指定で永続 `vec4f` 状態バッファを確保、`texture_2d<f32>` 宣言で前段レイヤー画像をゼロコピー入力 |
 | `// --group:グループ名` … `// --group` | 折り畳み可能なパラメータグループ |
 | `// --macro@名前:ラベル,初期値 -> 対象 最小 最大, ...` | 単一の `0..1` スライダーで複数パラメータを連動制御 |
 | `// --label:カテゴリ` | 棚のカテゴリ名（`create/` ではパックの区切り） |
@@ -229,7 +230,7 @@ a + (b - a) * bezier(u, .2, 0, 0, 1)
 
 | フォルダ | 表示先 | 対象ファイル | 表示名 |
 |---|---|---|---|
-| `effects/` | Effects タブ | `.fs`（ISF）・`.wgsl`・`.js`（three.js）・`.mjs`・`.json`（Filament 設定） | 1 行目の `// 名前:` またはファイル名（`.fs` は常にファイル名） |
+| `effects/` | Effects タブ | `.fs`（ISF）・`.wgsl`・`.tgpu.js`（TypeGPU `'use gpu'`）・`.js`（three.js）・`.mjs`・`.json`（Filament 設定） | 1 行目の `// 名前:` またはファイル名（`.fs` は常にファイル名） |
 | `ae_plugins/` | Effects タブ（サブフォルダがパックになる） | `.plugin`（macOS）・`.aex`（Windows）※ユーザー配置／シンボリックリンク専用 | ファイル名 stem（`_` を空白化） |
 | `aviutl_scripts/` | Effects タブ（パッケージがパックになる） | AviUtl2 パッケージ（`.anm2`・`.obj2`・`@` ファイル） | スクリプト名と `--label:`。パック名はフォルダ名の `__` 以降 |
 | `create/` | Create タブ（Recipes。`function each` 付きは Expression にも表示） | `.js` | 1 行目の `// 名前:`（ヘッダなし p5 スケッチはファイル名） |

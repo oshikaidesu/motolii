@@ -1,5 +1,6 @@
 // Compiles TypeGPU (.tgpu.js) shader modules into WGSL via QuickJS-ng native
-// ES module loading backed by real TypeGPU (third_party/js/typegpu/).
+// ES module loading backed by real TypeGPU 0.12.10 + tinyest-for-wgsl
+// runtime `'use gpu'` transpilation (third_party/js/typegpu/).
 #include "community/quickjs/tgpu_compile.h"
 
 #include <quickjs.h>
@@ -27,6 +28,11 @@ const std::string& tgpu_bundle_src(const char* rel) {
         read_text(doc_engine("third_party/js/typegpu/std.mjs"));
     return src;
   }
+  if (std::strcmp(rel, "transform") == 0) {
+    static const std::string src =
+        read_text(doc_engine("third_party/js/typegpu/transform.mjs"));
+    return src;
+  }
   static const std::string src =
       read_text(doc_engine("third_party/js/typegpu/typegpu.mjs"));
   return src;
@@ -41,29 +47,67 @@ std::string js_exception_text(JSContext* cx) {
   return out;
 }
 
+// Runs TypeGPU's runtime `'use gpu'` + auto-naming transformer (`transform.mjs`,
+// backed by `acorn` + `tinyest-for-wgsl`) on user module source when present.
+std::string tgpu_transform_src(JSContext* cx, const std::string& raw) {
+  if (raw.find("use gpu") == std::string::npos &&
+      raw.find("typegpu") == std::string::npos &&
+      raw.find("tgpu") == std::string::npos) {
+    return raw;
+  }
+  JSValue g = JS_GetGlobalObject(cx);
+  JSValue fn = JS_GetPropertyStr(cx, g, "__tgpuTransform");
+  JS_FreeValue(cx, g);
+  if (!JS_IsFunction(cx, fn)) {
+    JS_FreeValue(cx, fn);
+    return raw;
+  }
+  JSValue arg = JS_NewStringLen(cx, raw.c_str(), raw.size());
+  JSValue res = JS_Call(cx, fn, JS_UNDEFINED, 1, &arg);
+  JS_FreeValue(cx, arg);
+  JS_FreeValue(cx, fn);
+  if (JS_IsException(res)) {
+    JS_FreeValue(cx, JS_GetException(cx));
+    JS_FreeValue(cx, res);
+    return raw;
+  }
+  std::string out = raw;
+  if (JS_IsString(res)) {
+    const char* s = JS_ToCString(cx, res);
+    if (s) out = s, JS_FreeCString(cx, s);
+  }
+  JS_FreeValue(cx, res);
+  return out;
+}
+
 // Native QuickJS ES module loader resolving `typegpu`, `typegpu/data`,
-// `typegpu/std`, and relative sibling `.js` modules.
+// `typegpu/std`, `typegpu/transform`, and relative sibling `.js` modules.
 JSModuleDef* tgpu_module_loader(JSContext* cx, const char* module_name,
                                 void* opaque) {
   const std::string name(module_name ? module_name : "");
   std::string src;
+  bool isUserModule = false;
   if (name == "typegpu") {
     src = tgpu_bundle_src("main");
   } else if (name == "typegpu/data") {
     src = tgpu_bundle_src("data");
   } else if (name == "typegpu/std") {
     src = tgpu_bundle_src("std");
+  } else if (name == "typegpu/transform") {
+    src = tgpu_bundle_src("transform");
   } else {
     const auto* baseDir = static_cast<const std::filesystem::path*>(opaque);
     std::filesystem::path p(name);
     if (p.is_relative() && baseDir) p = *baseDir / p;
     src = read_text(p);
+    isUserModule = true;
   }
   if (src.empty()) {
     JS_ThrowReferenceError(cx, "could not load TypeGPU module '%s'",
                            name.c_str());
     return nullptr;
   }
+  if (isUserModule) src = tgpu_transform_src(cx, src);
   JSValue func =
       JS_Eval(cx, src.c_str(), src.size(), name.c_str(),
               JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
@@ -141,14 +185,27 @@ std::string tgpu_compile_wgsl(const std::string& file, std::string& why) {
     JS_FreeValue(cx, c);
   }
 
-  const bool isModule = JS_DetectModule(raw.c_str(), raw.size());
+  // Register the Acorn + tinyest-for-wgsl `'use gpu'` runtime transformer.
+  if (!tgpu_bundle_src("transform").empty()) {
+    static constexpr const char* kLoadXform =
+        "import { transformTypeGpu } from 'typegpu/transform';"
+        "globalThis.__tgpuTransform = transformTypeGpu;";
+    JSValue x = JS_Eval(cx, kLoadXform, std::strlen(kLoadXform), "<xform>",
+                        JS_EVAL_TYPE_MODULE);
+    for (JSContext* job = nullptr; JS_ExecutePendingJob(rt, &job) > 0;) {
+    }
+    JS_FreeValue(cx, x);
+  }
+
+  const std::string transformed = tgpu_transform_src(cx, raw);
+  const bool isModule = JS_DetectModule(transformed.c_str(), transformed.size());
   JSValue outVal = JS_UNDEFINED;
   JSValue res = JS_UNDEFINED;
 
   if (isModule) {
-    JSValue modVal =
-        JS_Eval(cx, raw.c_str(), raw.size(), file.c_str(),
-                JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    JSValue modVal = JS_Eval(cx, transformed.c_str(), transformed.size(),
+                             file.c_str(),
+                             JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     if (JS_IsException(modVal)) return fail(js_exception_text(cx));
     auto* mod = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(modVal));
     res = JS_EvalFunction(cx, modVal);
@@ -193,7 +250,8 @@ std::string tgpu_compile_wgsl(const std::string& file, std::string& why) {
       return fail(js_exception_text(cx));
     }
     JS_FreeValue(cx, pre);
-    res = JS_Eval(cx, raw.c_str(), raw.size(), file.c_str(), JS_EVAL_TYPE_GLOBAL);
+    res = JS_Eval(cx, transformed.c_str(), transformed.size(), file.c_str(),
+                  JS_EVAL_TYPE_GLOBAL);
     if (JS_IsException(res)) {
       JS_FreeValue(cx, res);
       return fail(js_exception_text(cx));

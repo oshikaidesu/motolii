@@ -207,6 +207,7 @@ Parameters use `// --<kind>@<name>:<Label>,...` where `<name>` is read in code a
 | `// --sound@audioLink:AudioLink,audiolink,128` | Stage-shared `128×8` R16F AudioLink bus texture (rows 0–3: Bass/LowMid/HighMid/Treble history, 4: FFT, 5: wave, 6: RMS, 7: beat pulse; defaults to master audio mix) |
 | `// --pad:spec` | Bounded offscreen spill margin in px (`0`, `<px>`, or `<param>*<scale>+<base>:<cap>`; ISF JSON `"PAD"`). Unset falls back to auto-analysis or full stage |
 | `// --bypass:param` | Skip GPU passes completely when `param <= 0` (ISF JSON `"BYPASS"`) |
+| `// --compute[:N]` | WebGPU compute pass (`@compute` + `texture_storage_2d`, including `.tgpu.js` with `'use gpu'`). Optional `:N` allocates `N` persistent `vec4f` state slots; declaring `texture_2d<f32>` receives the upstream layer image zero-copy |
 | `// --group:Name` … `// --group` | Collapsible parameter group |
 | `// --macro@name:Label,default -> param min max, ...` | Single `0..1` macro driving multiple parameters |
 | `// --label:Category` | Shelf category (marks a closed pack in `create/`) |
@@ -227,7 +228,7 @@ Saving a file in any shelf folder updates Motolii immediately without restarting
 
 | Folder | Appears in | File types | Display name |
 |---|---|---|---|
-| `effects/` | Effects tab | `.fs` (ISF), `.wgsl`, `.js` (three.js), `.mjs`, `.json` (Filament settings) | `// Name:` or filename (`.fs` always uses filename) |
+| `effects/` | Effects tab | `.fs` (ISF), `.wgsl`, `.tgpu.js` (TypeGPU `'use gpu'`), `.js` (three.js), `.mjs`, `.json` (Filament settings) | `// Name:` or filename (`.fs` always uses filename) |
 | `ae_plugins/` | Effects tab (subfolders become Packs) | `.plugin` (macOS), `.aex` (Windows) — user-placed or symlinked only | Cleaned filename stem (`_` → space) |
 | `aviutl_scripts/` | Effects tab (package becomes a Pack) | AviUtl2 packages (`.anm2`, `.obj2`, `@` files) | Script name & `--label:`; pack name follows `__` |
 | `create/` | Create tab (Recipes; `function each` also in Expression) | `.js` | `// Name:` (bare p5 sketches use filename) |

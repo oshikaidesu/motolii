@@ -28,10 +28,11 @@ std::shared_ptr<ComputeProgram> screen_compute_compile(Stage& s,
                                                        const std::string& wgsl,
                                                        std::string& why);
 
-// Dispatches the compute shader on Filament's driver thread and composites the
-// resulting zero-copy storage texture into `to`.
+// Dispatches the compute shader on Filament's driver thread (passing `from`
+// zero-copy when the shader declares a `texture_2d<f32>` input) and composites
+// the resulting storage texture into `to`.
 void screen_compute_draw(Stage& s, ScreenStack& st, ScreenFx& fx,
-                         filament::RenderTarget* to,
+                         filament::Texture* from, filament::RenderTarget* to,
                          const ScreenNumbers& numbers, uint32_t w, uint32_t h,
                          bool over);
 

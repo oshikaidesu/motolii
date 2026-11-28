@@ -96,7 +96,7 @@ void screen_draw(Stage& s, ScreenStack& st, ScreenFx& fx, Texture* from,
   screen_frame_begin(s);
   if (!w) w = (uint32_t)s.w, h = (uint32_t)s.h;
   if (fx.isCompute) {
-    screen_compute_draw(s, st, fx, to, numbers, w, h, over);
+    screen_compute_draw(s, st, fx, from, to, numbers, w, h, over);
     return;
   }
   std::copy(fx.source ? st.own : st.frame, (fx.source ? st.own : st.frame) + 4,

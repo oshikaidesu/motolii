@@ -22,6 +22,11 @@ struct WgslReflection {
   bool hasStepEntry = false;
   bool hasStorage = false;
   uint32_t wgX = 8, wgY = 8, stepWgX = 64;
+  int computeOutBinding = -1;
+  int computeUniformBinding = -1;
+  int computeStateBinding = -1;
+  int computeInTexBinding = -1;
+  int computeInSamplerBinding = -1;
   std::string uniformVar;
   std::string uniformStruct;
   uint32_t uniformBytes = 0;

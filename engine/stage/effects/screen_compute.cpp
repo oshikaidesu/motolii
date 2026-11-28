@@ -1,5 +1,7 @@
 // Zero-copy WebGPU compute-to-texture pass running directly on Filament's Dawn
-// device via `gpu_interop.h` and `Texture::Builder::import`.
+// device via `gpu_interop.h` and `Texture::Builder::import`. Supports both
+// compute generators and compute image filters (`texture_2d<f32>` + optional
+// `sampler`) with binding numbers reflected directly via Dawn Tint.
 #include "stage/effects/screen_compute.h"
 
 #include <filament/Engine.h>
@@ -31,8 +33,12 @@ struct ComputeProgram {
   WGPUPipelineLayout pl = nullptr;
   WGPUComputePipeline mainPipe = nullptr;
   WGPUComputePipeline stepPipe = nullptr;
-  bool hasUniform = false;
-  bool hasState = false;
+  int outBinding = 0;
+  int uniformBinding = -1;
+  int stateBinding = -1;
+  int inTexBinding = -1;
+  int inSamplerBinding = -1;
+  int samplerMode = 0;
   uint32_t wgX = 8, wgY = 8;
   uint32_t stepWgX = 64;
   uint32_t stateCount = 0;
@@ -62,6 +68,11 @@ struct ComputeInstance {
   WGPUTexture outWgpu = nullptr;
   WGPUTextureView outView = nullptr;
   Texture* outTex = nullptr;
+  WGPUTexture inWgpu = nullptr;
+  WGPUTextureView inView = nullptr;
+  WGPUSampler inSampler = nullptr;
+  Texture* inTex = nullptr;
+  RenderTarget* inRt = nullptr;
   WGPUBuffer uniformBuf = nullptr;
   WGPUBuffer stateBuf = nullptr;
   WGPUBindGroup bindGroup = nullptr;
@@ -86,8 +97,12 @@ std::shared_ptr<ComputeProgram> screen_compute_compile(Stage& s,
 
   auto prog = std::make_shared<ComputeProgram>();
   prog->engine = s.engine;
-  prog->hasUniform = fx.bytes > 0;
-  prog->hasState = fx.computeStateCount > 0;
+  prog->outBinding = fx.computeOutBinding >= 0 ? fx.computeOutBinding : 0;
+  prog->uniformBinding = fx.bytes > 0 ? fx.computeUniformBinding : -1;
+  prog->stateBinding = fx.computeStateCount > 0 ? fx.computeStateBinding : -1;
+  prog->inTexBinding = fx.computeInTexBinding;
+  prog->inSamplerBinding = fx.computeInSamplerBinding;
+  prog->samplerMode = fx.sampler;
   prog->wgX = std::max(1u, fx.computeWgX);
   prog->wgY = std::max(1u, fx.computeWgY);
   prog->stepWgX = std::max(1u, fx.stepWgX);
@@ -100,8 +115,6 @@ std::shared_ptr<ComputeProgram> screen_compute_compile(Stage& s,
 
   const std::string src = wgsl;
   const bool wantStep = fx.hasStepEntry;
-  const bool hasUniform = prog->hasUniform;
-  const bool hasState = prog->hasState;
 
   interop::on_driver(s.engine, [&] {
     wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
@@ -116,25 +129,40 @@ std::shared_ptr<ComputeProgram> screen_compute_compile(Stage& s,
     std::vector<WGPUBindGroupLayoutEntry> entries;
     {
       WGPUBindGroupLayoutEntry e{};
-      e.binding = 0;
+      e.binding = (uint32_t)prog->outBinding;
       e.visibility = WGPUShaderStage_Compute;
       e.storageTexture.access = WGPUStorageTextureAccess_WriteOnly;
       e.storageTexture.format = WGPUTextureFormat_RGBA8Unorm;
       e.storageTexture.viewDimension = WGPUTextureViewDimension_2D;
       entries.push_back(e);
     }
-    if (hasUniform) {
+    if (prog->uniformBinding >= 0) {
       WGPUBindGroupLayoutEntry e{};
-      e.binding = 1;
+      e.binding = (uint32_t)prog->uniformBinding;
       e.visibility = WGPUShaderStage_Compute;
       e.buffer.type = WGPUBufferBindingType_Uniform;
       entries.push_back(e);
     }
-    if (hasState) {
+    if (prog->stateBinding >= 0) {
       WGPUBindGroupLayoutEntry e{};
-      e.binding = 2;
+      e.binding = (uint32_t)prog->stateBinding;
       e.visibility = WGPUShaderStage_Compute;
       e.buffer.type = WGPUBufferBindingType_Storage;
+      entries.push_back(e);
+    }
+    if (prog->inTexBinding >= 0) {
+      WGPUBindGroupLayoutEntry e{};
+      e.binding = (uint32_t)prog->inTexBinding;
+      e.visibility = WGPUShaderStage_Compute;
+      e.texture.sampleType = WGPUTextureSampleType_Float;
+      e.texture.viewDimension = WGPUTextureViewDimension_2D;
+      entries.push_back(e);
+    }
+    if (prog->inSamplerBinding >= 0) {
+      WGPUBindGroupLayoutEntry e{};
+      e.binding = (uint32_t)prog->inSamplerBinding;
+      e.visibility = WGPUShaderStage_Compute;
+      e.sampler.type = WGPUSamplerBindingType_Filtering;
       entries.push_back(e);
     }
 
@@ -196,45 +224,56 @@ std::shared_ptr<ComputeProgram> screen_compute_compile(Stage& s,
 void screen_compute_drop_instance(Stage& s,
                                   std::shared_ptr<ComputeInstance>& inst) {
   if (!inst) return;
-  if (inst->outTex && s.engine) {
-    interop::invalidate_textures(s.engine);
-    s.engine->destroy(inst->outTex);
-    inst->outTex = nullptr;
-  }
   if (s.engine) {
+    if (inst->outTex || inst->inTex) interop::invalidate_textures(s.engine);
+    if (inst->inRt) s.engine->destroy(inst->inRt), inst->inRt = nullptr;
+    if (inst->inTex) s.engine->destroy(inst->inTex), inst->inTex = nullptr;
+    if (inst->outTex) s.engine->destroy(inst->outTex), inst->outTex = nullptr;
     WGPUBindGroup bg = inst->bindGroup;
     WGPUBuffer ub = inst->uniformBuf;
     WGPUBuffer sb = inst->stateBuf;
     WGPUTextureView tv = inst->outView;
     WGPUTexture tx = inst->outWgpu;
+    WGPUSampler sp = inst->inSampler;
+    WGPUTextureView iv = inst->inView;
+    WGPUTexture itx = inst->inWgpu;
     inst->bindGroup = nullptr;
     inst->uniformBuf = nullptr;
     inst->stateBuf = nullptr;
     inst->outView = nullptr;
     inst->outWgpu = nullptr;
-    if (bg || ub || sb || tv || tx) {
-      interop::on_driver(s.engine, [bg, ub, sb, tv, tx] {
+    inst->inSampler = nullptr;
+    inst->inView = nullptr;
+    inst->inWgpu = nullptr;
+    if (bg || ub || sb || tv || tx || sp || iv || itx) {
+      interop::on_driver(s.engine, [bg, ub, sb, tv, tx, sp, iv, itx] {
         if (bg) wgpuBindGroupRelease(bg);
         if (ub) wgpuBufferRelease(ub);
         if (sb) wgpuBufferRelease(sb);
         if (tv) wgpuTextureViewRelease(tv);
         if (tx) wgpuTextureRelease(tx);
+        if (sp) wgpuSamplerRelease(sp);
+        if (iv) wgpuTextureViewRelease(iv);
+        if (itx) wgpuTextureRelease(itx);
       });
     }
   }
   inst.reset();
 }
 
-void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx,
+void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx, Texture* from,
                          RenderTarget* to, const ScreenNumbers& numbers,
                          uint32_t w, uint32_t h, bool over) {
   if (!fx.computeProg || !w || !h) return;
   WGPUDevice device = (WGPUDevice)interop::device(s.engine);
   if (!device) return;
 
-  const uint32_t uBytes = fx.bytes ? ((fx.bytes + 15u) & ~15u) : 0u;
+  const uint32_t uBytes =
+      (fx.computeProg->uniformBinding >= 0 && fx.bytes)
+          ? ((fx.bytes + 15u) & ~15u)
+          : 0u;
   const uint32_t sBytes =
-      fx.computeProg->hasState ? fx.computeProg->stateCount * 16u : 0u;
+      fx.computeProg->stateBinding >= 0 ? fx.computeProg->stateCount * 16u : 0u;
 
   const bool needRebuild =
       !fx.computeInst || fx.computeInst->prog != fx.computeProg ||
@@ -265,6 +304,40 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx,
       if (!inst->outWgpu) return;
       inst->outView = wgpuTextureCreateView(inst->outWgpu, nullptr);
 
+      if (inst->prog->inTexBinding >= 0) {
+        WGPUTextureDescriptor itd{};
+        itd.size = {w, h, 1};
+        itd.format = WGPUTextureFormat_RGBA8Unorm;
+        itd.usage = WGPUTextureUsage_RenderAttachment |
+                    WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
+        itd.dimension = WGPUTextureDimension_2D;
+        itd.mipLevelCount = 1;
+        itd.sampleCount = 1;
+        itd.label = {"motolii compute in", WGPU_STRLEN};
+        inst->inWgpu = wgpuDeviceCreateTexture(device, &itd);
+        if (!inst->inWgpu) return;
+        inst->inView = wgpuTextureCreateView(inst->inWgpu, nullptr);
+      }
+
+      if (inst->prog->inSamplerBinding >= 0) {
+        WGPUSamplerDescriptor sd{};
+        const WGPUAddressMode addr =
+            inst->prog->samplerMode == 2   ? WGPUAddressMode_Repeat
+            : inst->prog->samplerMode == 3 ? WGPUAddressMode_MirrorRepeat
+                                           : WGPUAddressMode_ClampToEdge;
+        const WGPUFilterMode filt = inst->prog->samplerMode == 1
+                                        ? WGPUFilterMode_Nearest
+                                        : WGPUFilterMode_Linear;
+        sd.addressModeU = addr;
+        sd.addressModeV = addr;
+        sd.addressModeW = addr;
+        sd.magFilter = filt;
+        sd.minFilter = filt;
+        sd.mipmapFilter = WGPUMipmapFilterMode_Nearest;
+        sd.maxAnisotropy = 1;
+        inst->inSampler = wgpuDeviceCreateSampler(device, &sd);
+      }
+
       if (uBytes > 0) {
         WGPUBufferDescriptor bd{};
         bd.size = uBytes;
@@ -283,22 +356,34 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx,
       std::vector<WGPUBindGroupEntry> bgEntries;
       {
         WGPUBindGroupEntry e{};
-        e.binding = 0;
+        e.binding = (uint32_t)inst->prog->outBinding;
         e.textureView = inst->outView;
         bgEntries.push_back(e);
       }
-      if (inst->uniformBuf) {
+      if (inst->uniformBuf && inst->prog->uniformBinding >= 0) {
         WGPUBindGroupEntry e{};
-        e.binding = 1;
+        e.binding = (uint32_t)inst->prog->uniformBinding;
         e.buffer = inst->uniformBuf;
         e.size = uBytes;
         bgEntries.push_back(e);
       }
-      if (inst->stateBuf) {
+      if (inst->stateBuf && inst->prog->stateBinding >= 0) {
         WGPUBindGroupEntry e{};
-        e.binding = 2;
+        e.binding = (uint32_t)inst->prog->stateBinding;
         e.buffer = inst->stateBuf;
         e.size = sBytes;
+        bgEntries.push_back(e);
+      }
+      if (inst->inView && inst->prog->inTexBinding >= 0) {
+        WGPUBindGroupEntry e{};
+        e.binding = (uint32_t)inst->prog->inTexBinding;
+        e.textureView = inst->inView;
+        bgEntries.push_back(e);
+      }
+      if (inst->inSampler && inst->prog->inSamplerBinding >= 0) {
+        WGPUBindGroupEntry e{};
+        e.binding = (uint32_t)inst->prog->inSamplerBinding;
+        e.sampler = inst->inSampler;
         bgEntries.push_back(e);
       }
       WGPUBindGroupDescriptor bgd{};
@@ -320,11 +405,38 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx,
             .import((intptr_t)inst->outWgpu)
             .build(*s.engine);
 
+    if (inst->inWgpu) {
+      inst->inTex =
+          Texture::Builder()
+              .width(w)
+              .height(h)
+              .levels(1)
+              .format(Texture::InternalFormat::RGBA8)
+              .usage(Texture::Usage::COLOR_ATTACHMENT |
+                     Texture::Usage::SAMPLEABLE)
+              .import((intptr_t)inst->inWgpu)
+              .build(*s.engine);
+      inst->inRt = RenderTarget::Builder()
+                       .texture(RenderTarget::AttachmentPoint::COLOR,
+                                inst->inTex)
+                       .build(*s.engine);
+    }
+
     fx.computeInst = std::move(inst);
   }
 
   auto inst = fx.computeInst;
   if (!inst || !inst->bindGroup || !inst->outTex) return;
+
+  // Copy the upstream layer texture into our imported WebGPU input texture on
+  // the GPU with zero CPU readback before dispatching compute.
+  if (from && inst->inRt) {
+    interop::Screen* copy = screen_shared_copy(s);
+    if (copy) {
+      interop::draw(s.engine, copy, &from, inst->inRt, w, h, 0);
+      interop::submit(s.engine);
+    }
+  }
 
   std::vector<float> packed;
   if (uBytes > 0) {

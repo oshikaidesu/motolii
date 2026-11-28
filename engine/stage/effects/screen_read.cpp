@@ -132,6 +132,28 @@ bool screen_read(ScreenFx& fx, std::string& code) {
         }
       }
       if (line.find("--alpha") != std::string::npos) fx.alpha = true;
+      if (line.find("--spill") != std::string::npos) fx.spill = true;
+      if (const size_t sp = line.find("--sampler:"); sp != std::string::npos) {
+        std::string mode = line.substr(sp + 10);
+        while (!mode.empty() && std::isspace((unsigned char)mode.back()))
+          mode.pop_back();
+        fx.sampler = mode == "nearest"  ? 1
+                     : mode == "repeat" ? 2
+                     : mode == "mirror" ? 3
+                                        : 0;
+      }
+      if (const size_t pad = line.find("--pad:"); pad != std::string::npos) {
+        fx.padSpec = line.substr(pad + 6);
+        while (!fx.padSpec.empty() &&
+               std::isspace((unsigned char)fx.padSpec.back()))
+          fx.padSpec.pop_back();
+      }
+      if (const size_t bp = line.find("--bypass:"); bp != std::string::npos) {
+        fx.bypassParam = line.substr(bp + 9);
+        while (!fx.bypassParam.empty() &&
+               std::isspace((unsigned char)fx.bypassParam.back()))
+          fx.bypassParam.pop_back();
+      }
     }
     std::istringstream header(raw_code);
     declared = script_header_parameters(header);
@@ -351,6 +373,14 @@ bool screen_read(ScreenFx& fx, std::string& code) {
       fx.computeWgX = refl.wgX;
       fx.computeWgY = refl.wgY;
       fx.stepWgX = refl.stepWgX;
+      fx.computeOutBinding = refl.computeOutBinding >= 0 ? refl.computeOutBinding : 0;
+      fx.computeUniformBinding = refl.computeUniformBinding;
+      fx.computeStateBinding = refl.computeStateBinding;
+      fx.computeInTexBinding = refl.computeInTexBinding;
+      fx.computeInSamplerBinding = refl.computeInSamplerBinding;
+      // Compute shaders that declare a sampled input texture act as layer
+      // filters (`source = false`); shaders without one are generators.
+      fx.source = refl.computeInTexBinding < 0;
       if (fx.computeStateCount == 0 && refl.hasStorage)
         fx.computeStateCount = 65536u;
     }

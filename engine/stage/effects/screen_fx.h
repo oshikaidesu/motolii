@@ -124,6 +124,11 @@ struct ScreenFx {
   bool hasStepEntry = false;
   uint32_t computeStateCount = 0;
   uint32_t computeWgX = 8, computeWgY = 8, stepWgX = 64;
+  int computeOutBinding = 0;
+  int computeUniformBinding = -1;
+  int computeStateBinding = -1;
+  int computeInTexBinding = -1;
+  int computeInSamplerBinding = -1;
   std::shared_ptr<struct ComputeProgram> computeProg;
   std::shared_ptr<struct ComputeInstance> computeInst;
   // Image count: stage image + one per ISF pass target.

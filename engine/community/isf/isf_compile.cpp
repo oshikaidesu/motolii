@@ -8,6 +8,9 @@
 #include "src/tint/lang/core/ir/module.h"
 #include "src/tint/lang/core/type/f32.h"
 #include "src/tint/lang/core/type/i32.h"
+#include "src/tint/lang/core/type/sampled_texture.h"
+#include "src/tint/lang/core/type/sampler.h"
+#include "src/tint/lang/core/type/storage_texture.h"
 #include "src/tint/lang/core/type/struct.h"
 #include "src/tint/lang/core/type/u32.h"
 #include "src/tint/lang/core/type/vector.h"
@@ -82,12 +85,24 @@ bool wgsl_reflect(const std::string& wgsl, WgslReflection& out,
   for (const auto* var : program.AST().GlobalVariables()) {
     const auto* gv = program.Sem().Get<tint::sem::GlobalVariable>(var);
     if (!gv) continue;
-    if (gv->AddressSpace() == tint::core::AddressSpace::kStorage) {
+    const auto bp = gv->Attributes().binding_point;
+    const int binding = bp.has_value() ? (int)bp->binding : -1;
+    const auto* unwrapped = gv->Type()->UnwrapRef();
+    if (unwrapped->Is<tint::core::type::StorageTexture>()) {
+      if (out.computeOutBinding < 0) out.computeOutBinding = binding;
+    } else if (unwrapped->Is<tint::core::type::SampledTexture>()) {
+      if (out.computeInTexBinding < 0) out.computeInTexBinding = binding;
+    } else if (unwrapped->Is<tint::core::type::Sampler>()) {
+      if (out.computeInSamplerBinding < 0)
+        out.computeInSamplerBinding = binding;
+    } else if (gv->AddressSpace() == tint::core::AddressSpace::kStorage) {
       out.hasStorage = true;
+      if (out.computeStateBinding < 0) out.computeStateBinding = binding;
     } else if (gv->AddressSpace() == tint::core::AddressSpace::kUniform &&
                out.uniformStruct.empty()) {
-      const auto* st = gv->Type()->UnwrapRef()->As<tint::core::type::Struct>();
+      const auto* st = unwrapped->As<tint::core::type::Struct>();
       if (!st) continue;
+      out.computeUniformBinding = binding;
       out.uniformVar = var->name->symbol.Name();
       out.uniformStruct = st->Name().Name();
       out.uniformBytes = st->Size();
