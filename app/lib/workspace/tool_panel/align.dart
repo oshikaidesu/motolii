@@ -177,12 +177,20 @@ class AlignTool extends StatelessWidget {
                       ][side],
                       size: Shape.z(36),
                       on: at(side),
-                      onTap: () => items.isEmpty ? null : align(ws, side),
+                      onTap: items.isEmpty ? null : () => align(ws, side),
                     ),
                     SizedBox(width: Shape.s(4)),
                   ],
                 ],
               ),
+            ),
+          ),
+        if (items.isEmpty)
+          Padding(
+            padding: EdgeInsets.only(top: Shape.s(4)),
+            child: Text(
+              'Select a visible layer to align',
+              style: TextStyles.label(Grey.g56),
             ),
           ),
       ],

@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:motolii/storage/disk.dart';
+import 'package:motolii/widgets/tile_loading.dart';
 import 'package:motolii/workspace/shelf/effect_tiles.dart';
 
 export '../../bridge/motolii.dart' show ShelfItem;
@@ -132,6 +133,8 @@ class TileMovingState extends State<TileMoving> {
     ),
     fit: BoxFit.cover,
     gaplessPlayback: true,
+    frameBuilder: (_, child, frame, wasSync) =>
+        wasSync || frame != null ? child : const TileLoading(),
     errorBuilder: (_, _, _) => const SizedBox(),
   );
 }

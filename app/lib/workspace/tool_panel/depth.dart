@@ -11,8 +11,12 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/tool_strip.dart';
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook;
+import 'package:motolii/workspace/stage/camera_gestures.dart'
+    show ensureCameraLayer;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -46,24 +50,45 @@ class _DepthToolState extends State<DepthTool> {
     }
 
     final cam = activeDepthCamera(ws);
-    if (joined != null) {
-      final d = lens.dof,
-          sharp =
-              depthSlabsOf(ws, lens)
-                  .where(
-                    (s) =>
-                        s.depthPx > 0 &&
-                        s.depthPx >= d.near &&
-                        s.depthPx <= d.far,
-                  )
-                  .toList()
-                ..sort(
-                  (a, b) => (a.depthPx - lens.focus).abs().compareTo(
-                    (b.depthPx - lens.focus).abs(),
-                  ),
-                );
-      lens.target = sharp.firstOrNull?.id;
+    if (joined == null) {
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.all(Shape.s(16)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Glyph(AppGlyphs.camera, size: Shape.z(22), color: Grey.g44),
+              SizedBox(height: Shape.s(8)),
+              Text(
+                'No camera in this composition',
+                style: TextStyles.label(Grey.g63),
+              ),
+              SizedBox(height: Shape.s(10)),
+              Forms.worn.action(
+                context,
+                ActionSpec('+ Add Camera', () => ensureCameraLayer(ws)),
+              ),
+            ],
+          ),
+        ),
+      );
     }
+    final d = lens.dof,
+        sharp =
+            depthSlabsOf(ws, lens)
+                .where(
+                  (s) =>
+                      s.depthPx > 0 &&
+                      s.depthPx >= d.near &&
+                      s.depthPx <= d.far,
+                )
+                .toList()
+              ..sort(
+                (a, b) => (a.depthPx - lens.focus).abs().compareTo(
+                  (b.depthPx - lens.focus).abs(),
+                ),
+              );
+    lens.target = sharp.firstOrNull?.id;
     final target = ws.layers.where((l) => l.id == lens.target).firstOrNull;
     final locked = ws.layers.where((l) => l.id == lens.lockTarget).firstOrNull;
     return Column(
@@ -98,7 +123,7 @@ class _DepthToolState extends State<DepthTool> {
                   ? (target == null ? 'Auto focus' : 'Auto · ${target.name}')
                   : (target == null ? 'Manual ×' : 'On ${target.name} ×'),
               dot: target == null ? Grey.g56 : layerKindColor(target.kind),
-              onTap: !lens.autoFocus && joined != null
+              onTap: !lens.autoFocus
                   ? () {
                       // Reset manual focus back to 0 (auto-focus on the Boxcam frame).
                       edit(
@@ -132,7 +157,7 @@ class _DepthToolState extends State<DepthTool> {
                         lens.target = id;
                       },
                       'focus',
-                      z.clamp(0.0, depthZMax * 3) / (joined?.point ?? 1),
+                      z.clamp(0.0, depthZMax * 3) / joined.point,
                     ),
                     // A narrower view is a longer lens.
                     onFocal: (f) => edit(
@@ -140,14 +165,10 @@ class _DepthToolState extends State<DepthTool> {
                       'focal_length',
                       f.clamp(1.0, 400.0),
                     ),
-                    onDone: () {
-                      if (joined != null) ws.live.letGo();
-                    },
+                    onDone: () => ws.live.letGo(),
                     onCancel: () {
-                      if (joined != null) {
-                        ws.live.cancel();
-                        setState(() {});
-                      }
+                      ws.live.cancel();
+                      setState(() {});
                     },
                   ),
                 ),

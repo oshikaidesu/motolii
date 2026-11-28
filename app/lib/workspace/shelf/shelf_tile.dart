@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/grid_columns.dart';
+import 'package:motolii/widgets/tile_loading.dart';
 import 'package:motolii/workspace/shelf/tile_hover.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
 
@@ -21,6 +22,7 @@ class ShelfTile extends StatelessWidget {
     super.key,
     this.list = false,
     this.small = false,
+    this.loading = false,
     this.art,
     this.says,
     this.picked = false,
@@ -44,7 +46,7 @@ class ShelfTile extends StatelessWidget {
   static const bar = 17.0;
   final ShelfItem item;
   final ShelfLook look;
-  final bool list, small, picked, lit, bold, picks;
+  final bool list, small, loading, picked, lit, bold, picks;
   final Widget Function(bool hover)? art;
   final String? says;
   final List<Widget> Function(bool hover)? over, after;
@@ -127,17 +129,19 @@ class ShelfTile extends StatelessWidget {
                     ColoredBox(color: WindowTokens.well),
                     art?.call(h) ??
                         _image(h) ??
-                        ColoredBox(
-                          color: WindowTokens.card,
-                          child: Center(
-                            child: Text(
-                              item.name.isNotEmpty
-                                  ? item.name[0].toUpperCase()
-                                  : '',
-                              style: TextStyles.title(Grey.g38),
-                            ),
-                          ),
-                        ),
+                        (loading
+                            ? const TileLoading()
+                            : ColoredBox(
+                                color: WindowTokens.card,
+                                child: Center(
+                                  child: Text(
+                                    item.name.isNotEmpty
+                                        ? item.name[0].toUpperCase()
+                                        : '',
+                                    style: TextStyles.title(Grey.g38),
+                                  ),
+                                ),
+                              )),
                     ...?over?.call(h),
                   ],
                 ),
@@ -211,15 +215,17 @@ class ShelfTile extends StatelessWidget {
               children: [
                 art?.call(h) ??
                     _image(h) ??
-                    ColoredBox(
-                      color: WindowTokens.card,
-                      child: Center(
-                        child: Text(
-                          item.name.isNotEmpty ? item.name[0] : '',
-                          style: TextStyles.micro(Grey.g38),
-                        ),
-                      ),
-                    ),
+                    (loading
+                        ? const TileLoading()
+                        : ColoredBox(
+                            color: WindowTokens.card,
+                            child: Center(
+                              child: Text(
+                                item.name.isNotEmpty ? item.name[0] : '',
+                                style: TextStyles.micro(Grey.g38),
+                              ),
+                            ),
+                          )),
               ],
             ),
           ),

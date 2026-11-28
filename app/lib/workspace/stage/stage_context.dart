@@ -27,4 +27,7 @@ abstract interface class StageContext {
   /// The selected image's crop while it is being cropped: the share cut from its left, top, right and bottom.
   /// Empty when no image is being cropped.
   List<double> get crop;
+
+  /// True while path vertex/handle editing is active (double-clicked path layer or Pen tool).
+  bool get editingPath;
 }

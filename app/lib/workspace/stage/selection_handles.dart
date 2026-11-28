@@ -34,14 +34,16 @@ Map<String, Offset> selectionHandles(
       dir = top - scr(b.c),
       n = dir.distance < 1 ? const Offset(0, -1) : dir / dir.distance;
   final c = [for (final p in b.corners) scr(p)];
+  final boxW = (c[1] - c[0]).distance;
+  final boxH = (c[3] - c[0]).distance;
   return {
     for (final (i, p) in c.indexed) 'corner $i': p,
     if (knob && crop.length != 4) ...{
-      // The middle of each side, resizing one way only, Alight Motion and Keynote: left, top, right, bottom.
-      'side 0': (c[0] + c[3]) / 2,
-      'side 1': (c[0] + c[1]) / 2,
-      'side 2': (c[1] + c[2]) / 2,
-      'side 3': (c[3] + c[2]) / 2,
+      // Omit side handles on narrow edges so corner and body grabs stay unobstructed.
+      if (boxH >= 28) 'side 0': (c[0] + c[3]) / 2,
+      if (boxW >= 28) 'side 1': (c[0] + c[1]) / 2,
+      if (boxH >= 28) 'side 2': (c[1] + c[2]) / 2,
+      if (boxW >= 28) 'side 3': (c[3] + c[2]) / 2,
     },
     if (knob) 'turn': top + n * StageTokens.stem,
     'anchor': scr(b.anchor),

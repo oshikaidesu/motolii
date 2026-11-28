@@ -242,7 +242,7 @@ class _Toggle extends StatelessWidget {
   Widget build(BuildContext context) => NakedButton(
     enableFeedback: false,
     onPressed: onTap,
-    mouseCursor: MouseCursor.defer,
+    mouseCursor: SystemMouseCursors.click,
     child: SizedBox(
       width: Shape.z(20),
       height: TimelineMetrics.row - 1,

@@ -12,6 +12,7 @@ import 'package:motolii/storage/reveal_in_finder.dart';
 import 'package:motolii/storage/script_files.dart' show writtenAt;
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/context_menu.dart';
+import 'package:motolii/widgets/tile_loading.dart';
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/shelf_footer.dart';
@@ -322,17 +323,21 @@ Widget _makeArt(
     return Positioned.fill(
       child: ValueListenableBuilder(
         valueListenable: CreateTiles.drawn,
-        builder: (_, _, _) =>
-            switch (CreateTiles.ofRecipe(m.name, file: rFiles[m.name])) {
-              '' => RecipeMotionView(
-                m.name,
-                fallback: Padding(
-                  padding: EdgeInsets.all(Shape.s(6)),
-                  child: mark(),
-                ),
+        builder: (_, _, _) {
+          final file = rFiles[m.name];
+          return switch (CreateTiles.ofRecipe(m.name, file: file)) {
+            '' when CreateTiles.isPendingRecipe(m.name, file: file) =>
+              TileLoading(child: mark()),
+            '' => RecipeMotionView(
+              m.name,
+              fallback: Padding(
+                padding: EdgeInsets.all(Shape.s(6)),
+                child: mark(),
               ),
-              final p => TileMoving(p, playing: true),
-            },
+            ),
+            final p => TileMoving(p, playing: true),
+          };
+        },
       ),
     );
   }
@@ -352,7 +357,9 @@ Widget _makeArt(
                     '$drawn ${writtenAt(drawn).millisecondsSinceEpoch}',
                   ),
                 )
-              : mark();
+              : (CodeTiles.isPending(m.file!)
+                    ? TileLoading(child: mark())
+                    : mark());
         },
       ),
     );
@@ -364,6 +371,7 @@ Widget _makeArt(
       child: ValueListenableBuilder(
         valueListenable: CopiesTiles.drawn,
         builder: (_, _, _) => switch (CopiesTiles.of(f)) {
+          '' when CopiesTiles.isPending(f) => TileLoading(child: mark()),
           '' => mark(),
           final p => TileMoving(p, playing: true),
         },
@@ -376,6 +384,7 @@ Widget _makeArt(
       child: ValueListenableBuilder(
         valueListenable: MaterialTiles.drawn,
         builder: (_, _, _) => switch (MaterialTiles.of(w)) {
+          '' when MaterialTiles.isPending(w) => TileLoading(child: mark()),
           '' => mark(),
           final p => TileMoving(p, playing: true),
         },
@@ -387,6 +396,9 @@ Widget _makeArt(
       child: ValueListenableBuilder(
         valueListenable: CreateTiles.drawn,
         builder: (_, _, _) => switch (CreateTiles.ofBuiltIn(m.name)) {
+          '' when CreateTiles.isPendingBuiltIn(m.name) => TileLoading(
+            child: mark(),
+          ),
           '' => mark(),
           final p => TileMoving(p, playing: true),
         },
@@ -399,6 +411,9 @@ Widget _makeArt(
         child: ValueListenableBuilder(
           valueListenable: CreateTiles.drawn,
           builder: (_, _, _) => switch (CreateTiles.ofElement(m.name, elFile)) {
+            '' when CreateTiles.isPendingElement(m.name, elFile) => TileLoading(
+              child: mark(),
+            ),
             '' => mark(),
             final p => TileMoving(p, playing: false),
           },

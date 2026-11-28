@@ -63,6 +63,13 @@ class TileQueue<T> {
     return true;
   }
 
+  /// True when [home] has been queued for rendering and neither its image nor `.none` marker exists yet.
+  bool isPending(String home) =>
+      _asked.contains(home) && !existsFile(home) && !existsFile('$home.none');
+
+  /// True when a custom request [key] is currently queued or rendering.
+  bool isPendingKey(String key) => _asked.contains(key);
+
   void forget(String key) => _asked.remove(key);
   void drop(bool Function(T job) where) => _queue.removeWhere(where);
   void start() {

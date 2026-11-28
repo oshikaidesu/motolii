@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart' show NakedTextField;
 
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/ime_guard.dart' show ImeGuard;
 
 /// Gives an [EditableText] Flutter's text selection gestures.
 class TextGestures extends StatefulWidget {
@@ -105,6 +106,7 @@ class TypedField extends StatefulWidget {
 class TypedFieldState extends State<TypedField> {
   late final TextEditingController _c = _Styled(this, widget.text)
     ..addListener(() => _f.hasFocus ? widget.onPick?.call(_c.value) : null);
+  late final _ime = ImeGuard(controller: _c);
   late final FocusNode _f = (widget.focusNode ?? FocusNode())
     ..addListener(_moved);
   // The text when the user entered the field. Null while the field is not focused.
@@ -156,14 +158,14 @@ class TypedFieldState extends State<TypedField> {
 
   @override
   void dispose() {
+    _ime.dispose();
     _f.removeListener(_moved);
     if (widget.focusNode == null) _f.dispose();
     _c.dispose();
     super.dispose();
   }
 
-  bool get _composing =>
-      _c.value.composing.isValid && !_c.value.composing.isCollapsed;
+  bool get _composing => _ime.isActive;
 
   @override
   Widget build(BuildContext context) {
@@ -184,7 +186,7 @@ class TypedFieldState extends State<TypedField> {
       keyboardType: w.styled == null ? null : TextInputType.multiline,
       enableInteractiveSelection: Overlay.maybeOf(context) != null,
       onSubmitted: w.styled == null
-          ? (_) => _composing ? null : _leave(true)
+          ? (_) => _ime.consumeIfActive() ? null : _leave(true)
           : null,
       builder: (context, state, editable) {
         if (w.placeholder.isEmpty) return editable;

@@ -19,6 +19,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
+import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/resizable_band.dart';
@@ -310,17 +311,22 @@ class _EffectsShelfState extends State<EffectsShelf> {
           child: CallbackShortcuts(
             // B runs the target action on the selected effect, like the menu's single row, as in Lightroom's Library grid.
             bindings: {
-              const SingleActivator(LogicalKeyboardKey.keyB): () =>
-                  sel == null ? null : commands.target(listing, sel),
+              const SingleActivator(LogicalKeyboardKey.keyB): () {
+                if (isEditableTextFocused() || sel == null) return;
+                commands.target(listing, sel);
+              },
             },
             child: Focus(
               focusNode: _tileKeys,
               child: TapRegion(
                 behavior: HitTestBehavior.translucent,
-                onTapInside: (_) => c.mem.mapped.contains('Effects')
-                    ? null
-                    : _tileKeys
-                          .requestFocus(), // The map handles the keys itself.
+                onTapInside: (_) {
+                  if (c.mem.mapped.contains('Effects') ||
+                      isEditableTextFocused()) {
+                    return;
+                  }
+                  _tileKeys.requestFocus(); // The map handles the keys itself.
+                },
                 child: listed.isEmpty
                     ? EmptyShelf(
                         c.query,

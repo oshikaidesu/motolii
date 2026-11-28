@@ -478,6 +478,7 @@ class _HeightsState extends State<_Heights> {
             onVerticalDragStart: (d) => start(d.localPosition),
             onVerticalDragUpdate: (d) => _at(d.localPosition, size),
             onVerticalDragEnd: (_) => end(),
+            onVerticalDragCancel: () => setState(() => _held = null),
             onTapUp: (d) {
               start(d.localPosition);
               end();

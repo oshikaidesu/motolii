@@ -14,6 +14,7 @@ import 'package:motolii/storage/agent/agent_files.dart'
 import 'package:motolii/storage/disk.dart' show imageFile;
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
+import 'package:motolii/widgets/tile_loading.dart';
 import 'package:motolii/workspace/dock/media/file_node.dart';
 import 'package:motolii/workspace/dock/media/folder_navigation.dart';
 import 'package:motolii/workspace/dock/media/media_commands.dart';
@@ -47,16 +48,28 @@ class FileArt extends StatelessWidget {
       if (n.g == AppGlyphs.video) {
         return FutureBuilder<String?>(
           future: media.thumbnailAt(n.id, step, 8),
-          builder: (context, made) => made.data == null
-              ? flat
-              : ColoredBox(
-                  color: WindowTokens.well,
-                  child: Image(
-                    image: imageFile(made.data!),
-                    fit: BoxFit.contain,
-                    gaplessPlayback: true,
-                  ),
-                ),
+          builder: (context, made) {
+            if (made.connectionState != ConnectionState.done) {
+              return const TileLoading(glyph: AppGlyphs.video, glyphSize: 26);
+            }
+            return made.data == null
+                ? flat
+                : ColoredBox(
+                    color: WindowTokens.well,
+                    child: Image(
+                      image: imageFile(made.data!),
+                      fit: BoxFit.contain,
+                      gaplessPlayback: true,
+                      frameBuilder: (_, child, frame, wasSync) =>
+                          wasSync || frame != null
+                          ? child
+                          : const TileLoading(
+                              glyph: AppGlyphs.video,
+                              glyphSize: 26,
+                            ),
+                    ),
+                  );
+          },
         );
       }
       if (n.id.toLowerCase().endsWith('.svg')) {
@@ -82,6 +95,10 @@ class FileArt extends StatelessWidget {
               child: Image(
                 image: imageFile(n.id, cacheWidth: 240),
                 fit: BoxFit.contain,
+                frameBuilder: (_, child, frame, wasSync) =>
+                    wasSync || frame != null
+                    ? child
+                    : const TileLoading(glyph: AppGlyphs.image, glyphSize: 26),
                 errorBuilder: (_, _, _) => flat,
               ),
             )

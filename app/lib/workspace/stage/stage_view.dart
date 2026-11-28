@@ -16,8 +16,13 @@ import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/snapshot_files.dart';
 import 'package:motolii/widgets/context_menu.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
+import 'package:motolii/widgets/modal_card.dart' show ModalCard;
 import 'package:motolii/widgets/single_pointer.dart';
 import 'package:motolii/widgets/two_finger_gestures.dart';
 import 'package:motolii/workspace/commands/layer_menu.dart';
@@ -174,11 +179,24 @@ class _StageViewState extends State<StageView>
         }.contains(l.kind);
   }
 
-  // Double-clicking a selected image starts cropping: bars appear on its sides until a click elsewhere or Enter.
-  // Figma's Crop and Keynote's image editing work this way.
+  // Double-clicking a path layer enters vertex/handle edit mode; double-clicking another
+  // croppable layer starts cropping. Esc, Enter, clicking outside, or changing tool exits.
   int? _cropping;
+  int? _editingPath;
   int? _tapped;
   Timer? _tapWait;
+
+  @override
+  bool get editingPath =>
+      widget.tool.make == 'pen' ||
+      (_editingPath != null && _editingPath == widget.selected);
+
+  bool _hasEditablePath(int? id) {
+    if (id == null) return false;
+    final ws = WorkspaceScope.read(context);
+    return stageConnected(ws) && stagePathPoints(ws, id).isNotEmpty;
+  }
+
   bool _enter(KeyEvent e) {
     if (widget.tool.make == 'pen' &&
         _draw.penLast != null &&
@@ -187,10 +205,10 @@ class _StageViewState extends State<StageView>
       setState(() {});
     }
     if (e is! KeyDownEvent) return false;
-    // Ignored while the user is typing text or editing code.
+    // Yield to open modal dialogs, text fields, and code editors.
+    if (ModalCard.isAnyOpen) return false;
     final focusContext = primaryFocus?.context;
-    if (focusContext?.findAncestorWidgetOfExactType<EditableText>() != null ||
-        focusContext?.findAncestorStateOfType<EditableTextState>() != null ||
+    if (isEditableTextFocused() ||
         focusContext?.findAncestorWidgetOfExactType<CodeField>() != null) {
       return false;
     }
@@ -217,6 +235,10 @@ class _StageViewState extends State<StageView>
       if (widget.tool.make == 'camera' && _camera.releaseIfLocked()) {
         return true;
       }
+      if (_editingPath != null) {
+        setState(() => _editingPath = null);
+        return true;
+      }
       if (_cropping != null) {
         setState(() => _cropping = null);
         return true;
@@ -229,6 +251,10 @@ class _StageViewState extends State<StageView>
       _draw.endPenPath();
       WorkspaceScope.read(context).setView('stage.tool', 0);
       setState(() {});
+      return true;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.enter && _editingPath != null) {
+      setState(() => _editingPath = null);
       return true;
     }
     if (_cropping == null || e.logicalKey != LogicalKeyboardKey.enter) {
@@ -279,8 +305,10 @@ class _StageViewState extends State<StageView>
     if (oldWidget.tool.make != widget.tool.make) {
       _draw.endPenPath(); // Another tool: the pen's next point starts a new shape.
       _cropping = null;
+      _editingPath = null;
     } else if (oldWidget.selected != widget.selected) {
       _cropping = null;
+      _editingPath = null;
       _draw.endPenPath();
     }
   }
@@ -404,6 +432,92 @@ class _StageViewState extends State<StageView>
     _panBy(delta, v);
   }
 
+  MouseCursor _selectHoverCursor(StageViewport v, Offset local) {
+    final heldBy = _drag.held?.by;
+    if (heldBy != null) {
+      return switch (heldBy) {
+        'scale' => SystemMouseCursors.resizeUpLeftDownRight,
+        'edge' => SystemMouseCursors.resizeLeftRight,
+        'turn' || 'pivot' || 'point' => SystemMouseCursors.grabbing,
+        _ when heldBy.startsWith('crop ') => SystemMouseCursors.resizeLeftRight,
+        _ => SystemMouseCursors.grabbing,
+      };
+    }
+    final ws = WorkspaceScope.read(context);
+    final picked = widget.selected;
+    if (picked != null && stageConnected(ws)) {
+      if (editingPath) {
+        for (final p in [
+          ...stagePathPoints(ws, picked),
+          for (final (h, _) in stagePathHandles(ws, picked)) h,
+        ]) {
+          if ((v.toScreen(p) - local).distance <= 8.0) {
+            return SystemMouseCursors.grab;
+          }
+        }
+      } else {
+        for (final MapEntry(:key, :value) in handles.entries) {
+          if (key == 'body' || key == 'anchor') continue;
+          if ((value - local).distance > 8.0) continue;
+          if (key.startsWith('corner ')) {
+            return (key == 'corner 0' || key == 'corner 2')
+                ? SystemMouseCursors.resizeUpLeftDownRight
+                : SystemMouseCursors.resizeUpRightDownLeft;
+          }
+          if (key == 'side 0' ||
+              key == 'side 2' ||
+              key == 'crop 0' ||
+              key == 'crop 2') {
+            return SystemMouseCursors.resizeLeftRight;
+          }
+          if (key == 'side 1' ||
+              key == 'side 3' ||
+              key == 'crop 1' ||
+              key == 'crop 3') {
+            return SystemMouseCursors.resizeUpDown;
+          }
+          if (key.startsWith('crop c')) {
+            return SystemMouseCursors.resizeUpLeftDownRight;
+          }
+          if (key == 'turn') return SystemMouseCursors.grab;
+        }
+      }
+    }
+    return _hover != null ? SystemMouseCursors.move : MouseCursor.defer;
+  }
+
+  Widget _modePill(String label, VoidCallback onDone) => Align(
+    alignment: Alignment.topCenter,
+    child: Padding(
+      padding: EdgeInsets.only(top: _ruler + Shape.s(8)),
+      child: Pressable(
+        key: const ValueKey('ws-stage-mode-pill'),
+        onTap: onDone,
+        builder: (_, hot) => Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: Shape.s(10),
+            vertical: Shape.s(4),
+          ),
+          decoration: BoxDecoration(
+            color: hot ? WindowTokens.raised : WindowTokens.card,
+            borderRadius: Shape.round(WindowTokens.radius * 3),
+            border: Border.all(
+              color: hot ? WindowTokens.accentInk : WindowTokens.line,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: TextStyles.micro(WindowTokens.accentInk).bold),
+              SizedBox(width: Shape.s(6)),
+              Text('Esc / Enter', style: TextStyles.micro(Grey.g63)),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
   bool _midPanning = false;
 
   final _menu = GlobalKey<ContextMenuState>();
@@ -442,12 +556,16 @@ class _StageViewState extends State<StageView>
                     pickingTarget) &&
                 activeCam != null;
             final inCamView = camActive && !wsNow.freeEye;
+            final editingThisPath =
+                _editingPath != null && _editingPath == widget.selected;
+            final croppingThis =
+                _cropping != null && _cropping == widget.selected;
             // What the stage paints around and over the preview: the one painter, once for all of it or once for each side of the engine's image.
             ViewPainter painter(ViewPart part, {bool marked = false}) =>
                 ViewPainter(
                   scene,
                   v,
-                  widget.selected,
+                  editingThisPath ? null : widget.selected,
                   _hover == widget.selected ? null : _hover,
                   grid: widget.grid,
                   safe: widget.safe,
@@ -482,28 +600,35 @@ class _StageViewState extends State<StageView>
             );
             desk.pick(
               quiet ||
+                      editingThisPath ||
                       (widget.tool.make == 'camera' && inCamView) ||
                       pickingTarget
                   ? null
                   : widget.selected,
               quiet ||
+                      editingThisPath ||
                       (widget.tool.make == 'camera' && inCamView) ||
                       pickingTarget
                   ? null
                   : _hover,
             );
+            final make = widget.tool.make;
             final stageCursor = pickingTarget
                 ? (_hover != null && _hover != activeCam
                       ? SystemMouseCursors.click
                       : SystemMouseCursors.precise)
-                : widget.tool.make == 'camera'
+                : make == 'camera'
                 ? (_drag.held != null
                       ? SystemMouseCursors.grabbing
                       : (inCamView && _hover != null && _hover != activeCam
                             ? SystemMouseCursors.click
                             : SystemMouseCursors.grab))
-                : (widget.tool.make == 'pen' || widget.tool.make == 'brush'
-                      ? SystemMouseCursors.precise
+                : make == 'text'
+                ? SystemMouseCursors.text
+                : make != null
+                ? SystemMouseCursors.precise
+                : (_hoverLocal != null && !quiet
+                      ? _selectHoverCursor(v, _hoverLocal!)
                       : MouseCursor.defer);
             return ContextMenu(
               key: _menu,
@@ -552,7 +677,16 @@ class _StageViewState extends State<StageView>
                       final h = _hitLocal(v, e.localPosition);
                       final penLive =
                           widget.tool.make == 'pen' && _draw.penLast != null;
-                      if (h != _hover || penLive) {
+                      final prevCursor =
+                          widget.tool.make == null &&
+                              _hoverLocal != null &&
+                              !quiet
+                          ? _selectHoverCursor(v, _hoverLocal!)
+                          : null;
+                      final nextCursor = widget.tool.make == null && !quiet
+                          ? _selectHoverCursor(v, e.localPosition)
+                          : null;
+                      if (h != _hover || penLive || nextCursor != prevCursor) {
                         setState(() {
                           _hover = h;
                           _hoverLocal = e.localPosition;
@@ -576,11 +710,32 @@ class _StageViewState extends State<StageView>
                         final ws = WorkspaceScope.read(context),
                             id = _hitLocal(v, localPosition),
                             l = ws.layers.where((l) => l.id == id).firstOrNull;
+                        final canEditPath = l != null && _hasEditablePath(l.id);
+                        final isEditingThis = l != null && _editingPath == l.id;
                         // On the empty stage, what can be done there.
                         _menu.currentState?.show(
                           localPosition,
                           l != null
-                              ? layerContextMenu(context, ws, l)
+                              ? [
+                                  if (canEditPath) ...[
+                                    ContextMenuItem(
+                                      isEditingThis
+                                          ? 'Done Editing Path'
+                                          : 'Edit Path',
+                                      () {
+                                        ws.select(l.id);
+                                        setState(() {
+                                          _cropping = null;
+                                          _editingPath = isEditingThis
+                                              ? null
+                                              : l.id;
+                                        });
+                                      },
+                                    ),
+                                    const ContextMenuItem.rule(),
+                                  ],
+                                  ...layerContextMenu(context, ws, l),
+                                ]
                               : emptyContextMenu(context, ws),
                         );
                       },
@@ -649,9 +804,18 @@ class _StageViewState extends State<StageView>
                             );
                           }
                           applyLayerSelection(ws, [?hit], lead: hit);
-                          final crop = twice && _croppable(hit) ? hit : null;
-                          if (crop != _cropping) {
-                            setState(() => _cropping = crop);
+                          final nextPath = twice && _hasEditablePath(hit)
+                              ? hit
+                              : null;
+                          final crop =
+                              twice && nextPath == null && _croppable(hit)
+                              ? hit
+                              : null;
+                          if (crop != _cropping || nextPath != _editingPath) {
+                            setState(() {
+                              _cropping = crop;
+                              _editingPath = nextPath;
+                            });
                           }
                         },
                       ),
@@ -716,8 +880,9 @@ class _StageViewState extends State<StageView>
                               ),
                             ),
                           if (!quiet &&
+                              editingPath &&
                               widget.selected != null &&
-                              stageConnected(WorkspaceScope.read(context))) // The selected path's own points, so they can be grabbed.
+                              stageConnected(WorkspaceScope.read(context))) // Show path points/handles only in Path Edit mode or Pen tool.
                             IgnorePointer(
                               child: CustomPaint(
                                 size: Size.infinite,
@@ -763,7 +928,18 @@ class _StageViewState extends State<StageView>
                                 painter: RulerPainter(v, widget.cursor, scene),
                               ),
                             ),
-                          PickMarks(scene: scene, v: v, lasso: _draw.lasso),
+                          if (!quiet)
+                            PickMarks(scene: scene, v: v, lasso: _draw.lasso),
+                          if (!quiet && editingThisPath)
+                            _modePill(
+                              'Editing Path',
+                              () => setState(() => _editingPath = null),
+                            )
+                          else if (!quiet && croppingThis)
+                            _modePill(
+                              'Cropping',
+                              () => setState(() => _cropping = null),
+                            ),
                           // The brush path so far, drawn thin; once released the stroke belongs to the engine.
                           if (_draw.brush case final way?)
                             IgnorePointer(

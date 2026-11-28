@@ -14,6 +14,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
 import 'package:motolii/widgets/media.dart' show MiniSlider;
+import 'package:motolii/widgets/tile_loading.dart';
 import 'package:motolii/widgets/tip.dart' show Tip;
 import 'package:motolii/workspace/dock/map/shelf_map.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
@@ -561,12 +562,27 @@ class _ShelfMapViewState extends State<ShelfMapView>
         builder: (context, _) {
           final at = widget.places.places.value;
           if (at.isEmpty) {
+            final laying = widget.places.laying.value;
             return Center(
-              child: Text(
-                widget.places.laying.value
-                    ? 'Laying out the map…'
-                    : 'Nothing on the map yet',
-                style: TextStyles.label(Grey.g63),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (laying) ...[
+                    SizedBox(
+                      width: Shape.z(84),
+                      height: Shape.z(4),
+                      child: ClipRRect(
+                        borderRadius: Shape.round(2),
+                        child: const TileLoading(),
+                      ),
+                    ),
+                    SizedBox(height: Shape.s(8)),
+                  ],
+                  Text(
+                    laying ? 'Laying out the map…' : 'Nothing on the map yet',
+                    style: TextStyles.label(Grey.g63),
+                  ),
+                ],
               ),
             );
           }
@@ -614,33 +630,38 @@ class _ShelfMapViewState extends State<ShelfMapView>
               const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
                   _back(1),
             },
-            child: Focus(
-              focusNode: _keys,
-              child: Listener(
-                behavior: HitTestBehavior.translucent,
-                onPointerDown: (_) => _keys.requestFocus(),
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, roomBox) => _map(
-                          at,
-                          tiles,
-                          shownIds,
-                          palette,
-                          Size(roomBox.maxWidth, roomBox.maxHeight),
+            child: TapRegion(
+              onTapOutside: (_) {
+                if (_keys.hasFocus) _keys.unfocus();
+              },
+              child: Focus(
+                focusNode: _keys,
+                child: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: (_) => _keys.requestFocus(),
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, roomBox) => _map(
+                            at,
+                            tiles,
+                            shownIds,
+                            palette,
+                            Size(roomBox.maxWidth, roomBox.maxHeight),
+                          ),
                         ),
                       ),
-                    ),
-                    _xoDock(
-                      list,
-                      tiles,
-                      palette,
-                      sw,
-                      gap,
-                      portrait: box.maxWidth < 520,
-                    ),
-                  ],
+                      _xoDock(
+                        list,
+                        tiles,
+                        palette,
+                        sw,
+                        gap,
+                        portrait: box.maxWidth < 520,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

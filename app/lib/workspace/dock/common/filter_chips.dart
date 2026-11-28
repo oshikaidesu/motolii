@@ -17,6 +17,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/forms/forms.dart';
+import 'package:motolii/widgets/ime_guard.dart' show ImeGuard;
 import 'package:motolii/widgets/tip.dart' show Tip;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show nearShelfItems;
@@ -195,6 +196,7 @@ class _TagBrowserPopover extends StatefulWidget {
 
 class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
   final _queryCtrl = TextEditingController();
+  late final _ime = ImeGuard(controller: _queryCtrl);
   final _scroll = ScrollController();
   late final FocusNode _focus = FocusNode(onKeyEvent: _onKey);
 
@@ -215,6 +217,7 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
 
   @override
   void dispose() {
+    _ime.dispose();
     _queryCtrl.removeListener(_onQueryChanged);
     _queryCtrl.dispose();
     _scroll.dispose();
@@ -349,6 +352,7 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (_ime.consumeIfActive()) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {
       if (_queryCtrl.text.isNotEmpty) {

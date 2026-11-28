@@ -24,6 +24,14 @@ abstract final class CodeTiles {
   /// The cache path of a code file's still PNG (with `_0.jpg`…`_15.jpg` beside it).
   static String home(String file) => tileHome('program16', file);
 
+  /// True while [file]'s code thumbnail is queued or rendering.
+  static bool isPending(String file) {
+    final to = home(file);
+    if (existsFile(to) || existsFile('$to.none')) return false;
+    final key = '$file ${writtenAt(file)}';
+    return _tiles.isPendingKey(key) || existsFile('$to.trying');
+  }
+
   /// Queues the code files whose tile has not been drawn since the file last changed.
   /// A code file that crashed the app (its .trying marker was left behind) waits until its file changes.
   static void ask(Iterable<String> files, void Function() changed) {

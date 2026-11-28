@@ -6,32 +6,40 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:motolii/storage/font_bytes.dart';
 
-/// Font files whose loading has started, and those that loaded successfully.
+/// Font files currently loading, failed, or loaded into Flutter's registry.
 final _loading = <String>{};
+final _failed = <String>{};
 final _ready = <String>{};
 
 /// Increments whenever an external font file finishes loading so widgets displaying it can rebuild.
 final fontFilesReady = ValueNotifier<int>(0);
 
+/// True while [path] is actively being read and registered into Flutter's font registry.
+bool isFontLoading(String path) =>
+    path.isNotEmpty && _loading.contains(path) && !_ready.contains(path);
+
 /// Loads [path] into Flutter's font registry if not already loaded.
 Future<void> loadFontFile(String path) async {
-  if (path.isEmpty || _ready.contains(path)) return;
+  if (path.isEmpty || _ready.contains(path) || _failed.contains(path)) return;
   _loading.add(path);
   try {
     final bytes = await readFontBytes(path);
     await (FontLoader(
       path,
     )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+    _loading.remove(path);
     if (_ready.add(path)) fontFilesReady.value++;
   } on Object {
     // Missing or unreadable font keeps the caller's fallback family instead of rendering tofu.
+    _loading.remove(path);
+    if (_failed.add(path)) fontFilesReady.value++;
   }
 }
 
 /// Returns the font family for [path] once loaded, or null while loading / if unreadable so the
 /// caller's existing fontFamily and fallbacks remain active without falling back to Ahem tofu.
 String? fontFileFamily(String path) {
-  if (path.isEmpty) return null;
+  if (path.isEmpty || _failed.contains(path)) return null;
   if (_ready.contains(path)) return path;
   if (_loading.add(path)) {
     Zone.root.run(() => unawaited(loadFontFile(path)));

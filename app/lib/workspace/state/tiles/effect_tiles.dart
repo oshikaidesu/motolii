@@ -48,6 +48,18 @@ abstract final class EffectTiles {
   static void again(WorkspaceController ws, {String? file}) =>
       _again(ws.inside!, file: file);
 
+  /// True while [file]'s thumbnail is queued or being rendered by the background tile isolate.
+  static bool isLoading(WorkspaceController ws, String file) {
+    final m = ws.inside;
+    if (m == null) return false;
+    final home = m.tileHome(file);
+    if (home.isEmpty) return false;
+    if (_tiles.isPending(home)) return true;
+    return progress.value != null &&
+        !existsFile(home) &&
+        !existsFile('$home.none');
+  }
+
   static void _again(Motolii m, {String? file}) {
     _tiles.drop((q) => file == null || q.$1 == file);
     if (file == null) _toldCache.clear();

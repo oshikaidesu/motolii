@@ -57,6 +57,8 @@ abstract final class MaterialTiles {
     return _tiles.of(h, (wears, h));
   }
 
+  static bool isPending(String wears) => _tiles.isPending(home(wears));
+
   /// Draws each material's animated tile at its home path and returns the paths drawn.
   static List<String> draw(String dir, List<(String, String)> materials) =>
       drawTiles(dir, 'motolii_materials', materials, (j) => j.$2, (

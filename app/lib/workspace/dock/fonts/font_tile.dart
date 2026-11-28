@@ -7,6 +7,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook;
 import 'package:motolii/widgets/font_files.dart';
+import 'package:motolii/widgets/tile_loading.dart';
 import 'package:motolii/workspace/dock/common/star_button.dart';
 import 'package:motolii/workspace/dock/fonts/font_commands.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
@@ -55,6 +56,8 @@ Widget fontTile(
       ? liveText
       : (f.sample ?? fontSampleLine);
   final cardSample = liveText.isNotEmpty ? liveText : (f.sample ?? 'Motion');
+  final faceStyle = fontFaceStyle(f, list ? 17 : 28, dockInk(sel, Grey.g95));
+  final loadingFont = f.path != null && isFontLoading(f.path!);
   return ShelfTile(
     ShelfItem(f.family, f.family, label: f.script ?? '', about: f.sample ?? ''),
     shelfLooks['Fonts']!,
@@ -74,25 +77,35 @@ Widget fontTile(
         commands.toRole(f);
       }
     },
-    art: (_) => list
-        ? FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              listSample,
+    art: (_) {
+      final sample = list
+          ? FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(listSample, maxLines: 1, style: faceStyle),
+            )
+          : Text(
+              cardSample,
               maxLines: 1,
-              style: fontFaceStyle(f, 17, dockInk(sel, Grey.g95)),
-            ),
-          )
-        : Text(
-            cardSample,
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.fade,
-            style: fontFaceStyle(f, 28, dockInk(sel, Grey.g95)),
-          ),
+              softWrap: false,
+              overflow: TextOverflow.fade,
+              style: faceStyle,
+            );
+      return loadingFont ? Opacity(opacity: 0.45, child: sample) : sample;
+    },
     says: '${f.family}  ·  $tags',
     marks: [
+      if (loadingFont) ...[
+        SizedBox(width: Shape.s(6)),
+        SizedBox(
+          width: Shape.z(22),
+          height: Shape.z(5),
+          child: ClipRRect(
+            borderRadius: Shape.round(2.5),
+            child: const TileLoading(),
+          ),
+        ),
+      ],
       if (usedBy case final u?) ...[
         SizedBox(width: Shape.s(6)),
         Chip(label: u, look: ChipLook.tag(sel ? null : WindowTokens.toneText)),

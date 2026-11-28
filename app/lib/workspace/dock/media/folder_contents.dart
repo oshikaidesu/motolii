@@ -142,7 +142,13 @@ class _FolderContentsState extends State<FolderContents> {
           ),
           Expanded(
             child: shown.isEmpty
-                ? EmptyShelf(c.query)
+                ? EmptyShelf(
+                    c.query,
+                    loading: here.disk && media.isReading(here.id),
+                    said: here.disk && media.isReading(here.id)
+                        ? 'Reading folder…'
+                        : null,
+                  )
                 : ShelfGrid(
                     shelfLooks['Media']!,
                     list: c.mem.mediaList,

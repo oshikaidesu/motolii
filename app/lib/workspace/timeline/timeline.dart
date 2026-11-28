@@ -17,6 +17,7 @@ import 'package:naked_ui/naked_ui.dart' show NakedFocusableDetector;
 
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/window_settings.dart';
+import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/workspace_aspect.dart';
@@ -543,7 +544,9 @@ class _TimelinePaneState extends State<TimelinePane>
     return Focus(
       focusNode: _focus,
       child: TapRegion(
-        onTapInside: (_) => _focus.requestFocus(),
+        onTapInside: (_) {
+          if (!isEditableTextFocused()) _focus.requestFocus();
+        },
         child: ColoredBox(
           color: WindowTokens.body,
           child: Column(

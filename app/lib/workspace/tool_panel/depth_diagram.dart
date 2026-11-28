@@ -2,7 +2,6 @@
 // Boxcam frame plane, DOF band, Z-target lock highlight, and spatial layer slabs.
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
@@ -10,7 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/paint_helpers.dart';
-import 'package:motolii/widgets/two_finger_gestures.dart';
+import 'package:motolii/widgets/single_pointer.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/tool_panel/depth_lens.dart';
@@ -41,6 +40,8 @@ class _DiagramState extends State<DepthDiagram> {
   _DragKind _drag = _DragKind.none;
   _DragKind _hot = _DragKind.none;
   double? _focusBefore, _focalBefore;
+  Offset? _downAt;
+  bool _dragged = false;
 
   void _cancelDrag() {
     HardwareKeyboard.instance.removeHandler(_escapeKey);
@@ -117,30 +118,23 @@ class _DiagramState extends State<DepthDiagram> {
           onExit: (_) {
             if (_hot != _DragKind.none) setState(() => _hot = _DragKind.none);
           },
-          child: GestureDetector(
-            supportedDevices: pressingDevices,
-            behavior: HitTestBehavior.opaque,
-            dragStartBehavior: DragStartBehavior.down,
-            onTapUp: (e) {
-              final id = hitSlab(e.localPosition);
-              if (id == null) return;
-              final slab = slabs.firstWhere((s) => s.id == id);
-              if (slab.depthPx > 10) {
-                widget.onFocus(slab.depthPx, id);
-                widget.onDone();
-              }
-            },
-            onPanStart: (e) {
-              final kind = hitControl(e.localPosition);
+          child: SinglePointerSurface(
+            onDown: (_, local) {
+              _downAt = local;
+              _dragged = false;
+              final kind = hitControl(local);
               if (kind == _DragKind.none) return;
               _focusBefore = lens.focus;
               _focalBefore = lens.focal;
               HardwareKeyboard.instance.addHandler(_escapeKey);
               setState(() => _drag = kind);
             },
-            onPanUpdate: (e) {
+            onMove: (_, local) {
+              if (_downAt != null && (local - _downAt!).distance > 3.0) {
+                _dragged = true;
+              }
               if (_drag == _DragKind.none) return;
-              final (wx, wz) = map.toWorld(e.localPosition);
+              final (wx, wz) = map.toWorld(local);
               final (fx, fz) = lens.forward;
               final (rx, rz) = lens.right;
               final dx = wx - lens.eyeX, dz = wz - lens.eyeZ;
@@ -155,8 +149,27 @@ class _DiagramState extends State<DepthDiagram> {
                 widget.onFocal(12.0 / math.tan(halfAngle));
               }
             },
-            onPanEnd: (_) => _endDrag(),
-            onPanCancel: _cancelDrag,
+            onUp: (_, local) {
+              if (_drag != _DragKind.none) {
+                _endDrag();
+              } else if (!_dragged) {
+                final id = hitSlab(local);
+                if (id != null) {
+                  final slab = slabs.firstWhere((s) => s.id == id);
+                  if (slab.depthPx > 10) {
+                    widget.onFocus(slab.depthPx, id);
+                    widget.onDone();
+                  }
+                }
+              }
+              _downAt = null;
+              _dragged = false;
+            },
+            onCancel: (_) {
+              _downAt = null;
+              _dragged = false;
+              _cancelDrag();
+            },
             child: CustomPaint(
               size: box.biggest,
               painter: _RadarPainter(

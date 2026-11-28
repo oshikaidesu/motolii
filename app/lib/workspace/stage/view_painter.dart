@@ -144,7 +144,8 @@ class ViewPainter extends CustomPainter {
     if (safe && scene.gizmos.isEmpty) _safe(c, comp);
     c.restore();
     _guides(c);
-    if (trail case final w? when w.length > 1) {
+    if (!hideGizmos && trail != null && trail!.length > 1) {
+      final w = trail!;
       // Hairline path + time-sampled velocity dots (dense = slow, spaced = fast), hollow start -> solid end.
       final pts = [for (final q in w) v.toScreen(q)];
       final accent = WindowTokens.accent;

@@ -1,5 +1,7 @@
 // Single source of truth for timeline track hit-testing and cursor mapping.
 // Shared by hover cursors, left clicks, right-click menus, and drag pickup so hit geometry never drifts across gestures.
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/workspace/state/layer.dart';
@@ -223,18 +225,30 @@ TrackHit hitTestTrack({
   }
 
   // 4a. Audio fade-in / fade-out corner handle.
+  // Require selection for uncreated (0-frame) corner fades and inset them past
+  // the trim edges so unselected bars never lose their trim handles to invisible fades.
   final cy =
       row.i * TimelineMetrics.row -
       viewport.verticalScroll +
       TimelineMetrics.row / 2;
-  if (layerHasAudio(l) && b - a >= 22) {
+  final barW = b - a;
+  if (layerHasAudio(l) && barW >= 28) {
     final barTop = cy - TimelineMetrics.bar / 2;
-    if (p.dy >= barTop - 2 && p.dy <= barTop + 10) {
+    if (p.dy >= barTop - 1 && p.dy <= barTop + 7) {
       final fade = readAudioFade(l, fps: WorkspaceController.fps);
-      final inX = fade.fadeInF > 0 ? view.x(l.inF + fade.fadeInF) : a + 6;
-      final outX = fade.fadeOutF > 0 ? view.x(l.outF - fade.fadeOutF) : b - 6;
-      if ((p.dx - inX).abs() <= 6) return BarFadeHit(layer: l, isIn: true);
-      if ((p.dx - outX).abs() <= 6) return BarFadeHit(layer: l, isIn: false);
+      final isSelected = ws.selected == l.id || ws.many.contains(l.id);
+      if (fade.fadeInF > 0) {
+        final inX = view.x(l.inF + fade.fadeInF);
+        if ((p.dx - inX).abs() <= 6) return BarFadeHit(layer: l, isIn: true);
+      } else if (isSelected && barW >= 32 && (p.dx - (a + 10)).abs() <= 5) {
+        return BarFadeHit(layer: l, isIn: true);
+      }
+      if (fade.fadeOutF > 0) {
+        final outX = view.x(l.outF - fade.fadeOutF);
+        if ((p.dx - outX).abs() <= 6) return BarFadeHit(layer: l, isIn: false);
+      } else if (isSelected && barW >= 32 && (p.dx - (b - 10)).abs() <= 5) {
+        return BarFadeHit(layer: l, isIn: false);
+      }
     }
   }
 
@@ -245,9 +259,10 @@ TrackHit hitTestTrack({
     }
   }
 
-  // 4c. Head/tail trim handles or bar body.
-  if ((p.dx - b).abs() <= 6) return BarTrimHit(layer: l, isHead: false);
-  if ((p.dx - a).abs() <= 6) return BarTrimHit(layer: l, isHead: true);
+  // 4c. Head/tail trim handles or bar body (shrink trim reach on short bars so the center stays grabbable).
+  final trimReach = barW < 20 ? math.max(2.0, barW * 0.25) : 6.0;
+  if ((p.dx - b).abs() <= trimReach) return BarTrimHit(layer: l, isHead: false);
+  if ((p.dx - a).abs() <= trimReach) return BarTrimHit(layer: l, isHead: true);
   return BarBodyHit(layer: l);
 }
 

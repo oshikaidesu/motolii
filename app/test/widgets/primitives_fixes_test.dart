@@ -101,7 +101,7 @@ void main() {
       selection: TextSelection.collapsed(offset: 2),
       composing: TextRange.empty,
     );
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     expect(find.byType(EditableText), findsNothing);

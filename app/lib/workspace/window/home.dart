@@ -17,7 +17,7 @@ import 'package:motolii/storage/project_files.dart';
 import 'package:motolii/storage/thumbnail_folder.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/modal_card.dart' show ModalCard;
+import 'package:motolii/widgets/ime_guard.dart' show ImeSafeDismissAction;
 import 'package:motolii/widgets/picks.dart' show clickKeys, pickOnClick;
 import 'package:motolii/workspace/state/engine_access.dart' show shelvesFolder;
 import 'package:motolii/workspace/state/project_facts.dart';
@@ -241,17 +241,13 @@ class _HomeWindowState extends State<HomeWindow> {
       },
       child: Actions(
         actions: {
-          DismissIntent: CallbackAction<DismissIntent>(
-            onInvoke: (_) {
-              if (ModalCard.isImeComposing()) return null;
-              if (_settings) {
-                setState(() => _settings = false);
-              } else {
-                widget.onClose();
-              }
-              return null;
-            },
-          ),
+          DismissIntent: ImeSafeDismissAction(() {
+            if (_settings) {
+              setState(() => _settings = false);
+            } else {
+              widget.onClose();
+            }
+          }),
         },
         child: ColoredBox(
           key: const ValueKey('ws-home'),
@@ -568,12 +564,8 @@ class _HomeWindowState extends State<HomeWindow> {
                     },
                     child: Actions(
                       actions: {
-                        DismissIntent: CallbackAction<DismissIntent>(
-                          onInvoke: (_) {
-                            if (ModalCard.isImeComposing()) return null;
-                            setState(() => _settings = false);
-                            return null;
-                          },
+                        DismissIntent: ImeSafeDismissAction(
+                          () => setState(() => _settings = false),
                         ),
                       },
                       child: FocusScope(

@@ -1,6 +1,7 @@
 // What the Effects shelf draws besides its tiles: a deck's cover and the map of every effect.
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/widgets/tile_loading.dart';
 import 'package:motolii/workspace/dock/effects/effect_catalog.dart';
 import 'package:motolii/workspace/dock/effects/effects_controller.dart';
 import 'package:motolii/workspace/dock/map/image_features.dart';
@@ -97,11 +98,18 @@ class EffectMapPane extends StatelessWidget {
         onApply: (id) => byId[id]?.apply(),
         onHover: (id) => ws.tryOn(id),
         actionLabel: (id) => (byId[id]?.on ?? false) ? 'Remove' : 'Add',
-        peek: (id) => TileMoving(pic(id), playing: true),
+        peek: (id) {
+          final p = pic(id);
+          if (p.isNotEmpty) return TileMoving(p, playing: true);
+          return EffectTiles.isLoading(ws, id)
+              ? const TileLoading()
+              : const SizedBox.shrink();
+        },
         // Animate effect thumbnails live on the map once zoomed in close enough to compare motion.
         detailBuilder: (id, _, _, animate) {
           final p = pic(id);
           if (p.isEmpty) {
+            if (EffectTiles.isLoading(ws, id)) return const TileLoading();
             final entry = byId[id];
             return entry != null ? tile(entry) : const SizedBox.shrink();
           }

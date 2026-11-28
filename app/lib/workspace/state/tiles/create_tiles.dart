@@ -88,6 +88,15 @@ abstract final class CreateTiles {
     return _tiles.of(h, (kind: 'element', name: name, file: file, home: h));
   }
 
+  static bool isPendingBuiltIn(String name) =>
+      _tiles.isPending(homeBuiltIn(name));
+
+  static bool isPendingRecipe(String name, {String? file}) =>
+      _tiles.isPending(homeRecipe(name, file: file));
+
+  static bool isPendingElement(String name, String file) =>
+      _tiles.isPending(homeElement(name, file));
+
   static List<String> _drawBatch(String dir, List<_CreateJob> jobs) {
     final folder = makeTempFolder('motolii_create_tiles');
     final made = <String>[];

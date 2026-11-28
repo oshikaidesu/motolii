@@ -61,6 +61,9 @@ class MediaController {
   /// Whether the entries of [n] are known. A folder on disk is listed once it has been read (see [kidsOf]).
   bool listed(FileNode n) => !n.disk || _lists.containsKey(n.id);
 
+  /// True while [path] is currently being scanned off the UI thread.
+  bool isReading(String path) => _reading.contains(path);
+
   /// The entries of [n]. A folder's contents are read when it is first opened (see [listed]).
   List<FileNode> kidsOf(FileNode n) =>
       n.disk && n.folder ? _listed(n.id) : n.fixedKids;

@@ -10,6 +10,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/reveal_in_finder.dart';
 import 'package:motolii/widgets/context_menu.dart';
+import 'package:motolii/widgets/font_files.dart' show fontFilesReady;
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
@@ -60,9 +61,9 @@ class _FontsShelfState extends State<FontsShelf> {
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<int>(
-    valueListenable: widget.controller.reads,
-    builder: (context, _, _) => _shelf(context),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([widget.controller.reads, fontFilesReady]),
+    builder: (context, _) => _shelf(context),
   );
 
   Widget _shelf(BuildContext context) {
@@ -148,7 +149,11 @@ class _FontsShelfState extends State<FontsShelf> {
           ),
           Expanded(
             child: list.isEmpty
-                ? EmptyShelf(c.query)
+                ? EmptyShelf(
+                    c.query,
+                    loading: controller.offered == null,
+                    said: controller.offered == null ? 'Loading fonts…' : null,
+                  )
                 : LayoutBuilder(
                     builder: (context, box) {
                       String? usedBy(FontFile f) => setIn[f.path]?.name;

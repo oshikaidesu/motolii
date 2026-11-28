@@ -281,7 +281,7 @@ class CameraGestures extends ChangeNotifier {
           reach: math.max((local - look).distance, 1.0),
           middle: look,
         );
-      } else if (on(look, 12) ||
+      } else if (((selected || wholeFrame) && on(look, 12)) ||
           (wholeFrame &&
               frame.length == 4 &&
               (Path()..addPolygon(frame, true)).contains(local))) {

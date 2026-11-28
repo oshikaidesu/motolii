@@ -8,6 +8,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/ime_guard.dart' show ImeGuard;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show dockSearchAsked, dockSearchAwaited;
 
@@ -29,16 +30,13 @@ class ShelfSearchField extends StatefulWidget {
 }
 
 class _ShelfSearchFieldState extends State<ShelfSearchField> {
-  bool get _composing {
-    final c = widget.controller.value.composing;
-    return c.isValid && !c.isCollapsed;
-  }
+  late final _ime = ImeGuard(controller: widget.controller);
 
   late final FocusNode _focus = FocusNode(
     onKeyEvent: (_, event) {
       if (event is KeyDownEvent &&
           event.logicalKey == LogicalKeyboardKey.escape &&
-          !_composing) {
+          !_ime.isActive) {
         if (widget.controller.text.isNotEmpty) {
           widget.controller.clear();
         } else {
@@ -68,6 +66,7 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_r);
       widget.controller.addListener(_r);
+      _ime.attach(widget.controller);
     }
     if (oldWidget.listenGlobalSearch != widget.listenGlobalSearch) {
       if (widget.listenGlobalSearch) {
@@ -109,6 +108,7 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
 
   @override
   void dispose() {
+    _ime.dispose();
     widget.controller.removeListener(_r);
     if (widget.listenGlobalSearch) {
       dockSearchAsked.removeListener(_asked);
@@ -182,14 +182,19 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
         ),
       ),
     );
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        WindowTokens.inset,
-        Shape.s(6),
-        WindowTokens.inset,
-        Shape.s(4),
+    return TapRegion(
+      onTapOutside: (_) {
+        if (_focus.hasFocus) _focus.unfocus();
+      },
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          WindowTokens.inset,
+          Shape.s(6),
+          WindowTokens.inset,
+          Shape.s(4),
+        ),
+        child: well,
       ),
-      child: well,
     );
   }
 }

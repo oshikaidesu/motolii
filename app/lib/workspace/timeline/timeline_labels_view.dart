@@ -1,6 +1,7 @@
 // The column of layer names beside the timeline's tracks: a row for each layer (its eye, solo and lock, its number and name, its twirl), the
 // lanes of properties under a layer, the targets of a relation, and the rename field. Dragging a row reorders the layer.
-import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/gestures.dart'
+    show DragStartBehavior, kDoubleTapTimeout;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
@@ -24,6 +25,11 @@ mixin TimelineLabelsView<T extends StatefulWidget>
   void scrollBy(Offset d, {Offset? at});
   void fingersStart();
   void fingersEnd(Offset velocity);
+
+  // Track double-clicks on the label select target alone (avoids GestureDetector.onDoubleTap's
+  // 300ms click delay and stops rapid Eye/Solo/Lock clicks from triggering rename).
+  int? _lastLabelTapId;
+  DateTime? _lastLabelTapAt;
 
   /// The layer's row number and name
   String numbered(WorkspaceController ws, int id) {
@@ -187,7 +193,35 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                           ? ws.turnGroup(l.id)
                           : ws.twirl([l.id]),
                       // Shift takes visible rows from the last one picked; Cmd adds or removes this layer.
-                      onSelect: () => selectTimelineLayer(ws, l.id),
+                      onSelect: () {
+                        final now = DateTime.now();
+                        final keys = clickKeys();
+                        final twice =
+                            !keys.add &&
+                            !keys.span &&
+                            _lastLabelTapId == l.id &&
+                            _lastLabelTapAt != null &&
+                            now.difference(_lastLabelTapAt!) <=
+                                kDoubleTapTimeout;
+                        if (twice) {
+                          _lastLabelTapId = null;
+                          _lastLabelTapAt = null;
+                          if (l.kind == LayerKind.group) {
+                            ws.isolateGroup(
+                              ws.isolatedGroup == l.id ? null : l.id,
+                            );
+                          } else if (effectiveLocked) {
+                            ws.notice = 'Layer is locked';
+                          } else {
+                            ws.select(l.id);
+                            startRenameLayer(l.id);
+                          }
+                          return;
+                        }
+                        _lastLabelTapId = l.id;
+                        _lastLabelTapAt = now;
+                        selectTimelineLayer(ws, l.id);
+                      },
                       onEye: () => l.kind == LayerKind.audio
                           ? flags.toggleAudioMute(l.id)
                           : flags.toggleHidden(l.id),
@@ -228,18 +262,6 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                           : SystemMouseCursors.grab,
                       child: GestureDetector(
                         supportedDevices: pressingDevices,
-                        onDoubleTap: l.kind == LayerKind.group
-                            ? () => ws.isolateGroup(
-                                ws.isolatedGroup == l.id ? null : l.id,
-                              )
-                            : () {
-                                if (effectiveLocked) {
-                                  ws.notice = 'Layer is locked';
-                                  return;
-                                }
-                                ws.select(l.id);
-                                startRenameLayer(l.id);
-                              },
                         onSecondaryTapDown: (d) =>
                             labelRight(l, d.globalPosition),
                         // Count the whole drag from the pointer-down position.

@@ -9,6 +9,8 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/disclosure_triangle.dart';
+import 'package:motolii/widgets/ime_guard.dart'
+    show ImeSafeDismissAction, isAnyImeComposing;
 import 'package:motolii/widgets/list_select.dart';
 
 /// A dialog card over a scrim. It closes itself the way a Mac or Windows dialog does: a press on the scrim, Esc and Cmd+. call [onClose],
@@ -41,24 +43,10 @@ class ModalCard extends StatefulWidget {
   static bool get isAnyOpen => _ModalCardState.isAnyOpen;
 
   /// True while the focused text field has an active IME composition.
-  static bool isImeComposing() => _ModalCardState.isImeComposing();
+  static bool isImeComposing() => isAnyImeComposing();
 
   @override
   State<ModalCard> createState() => _ModalCardState();
-}
-
-class _ModalDismissAction extends Action<DismissIntent> {
-  _ModalDismissAction(this.onClose);
-  final VoidCallback onClose;
-
-  @override
-  bool isEnabled(DismissIntent intent) => !_ModalCardState.isImeComposing();
-
-  @override
-  Object? invoke(DismissIntent intent) {
-    onClose();
-    return null;
-  }
 }
 
 class _ModalCardState extends State<ModalCard> {
@@ -69,14 +57,6 @@ class _ModalCardState extends State<ModalCard> {
   static int _openCount = 0;
 
   static bool get isAnyOpen => _openCount > 0;
-
-  static bool isImeComposing() {
-    final c = FocusManager.instance.primaryFocus?.context
-        ?.findAncestorStateOfType<EditableTextState>()
-        ?.textEditingValue
-        .composing;
-    return c != null && c.isValid && !c.isCollapsed;
-  }
 
   @override
   void initState() {
@@ -114,7 +94,7 @@ class _ModalCardState extends State<ModalCard> {
       SingleActivator(LogicalKeyboardKey.period, meta: true): DismissIntent(),
     },
     child: Actions(
-      actions: {DismissIntent: _ModalDismissAction(widget.onClose)},
+      actions: {DismissIntent: ImeSafeDismissAction(widget.onClose)},
       child: FocusScope(
         node: _scope,
         autofocus: true,

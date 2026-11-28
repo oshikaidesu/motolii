@@ -74,6 +74,9 @@ class _FakeStageContext implements StageContext {
 
   @override
   List<double> get crop => const [];
+
+  @override
+  bool get editingPath => false;
 }
 
 void main() {

@@ -36,6 +36,8 @@ abstract final class CopiesTiles {
     return _tiles.of(h, (file, h));
   }
 
+  static bool isPending(String file) => _tiles.isPending(home(file));
+
   /// Draws each file's tile at its cache path and returns the paths drawn.
   static List<String> draw(String dir, List<(String, String)> files) {
     final extras = <String>[];

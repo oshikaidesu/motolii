@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/gestures.dart';
+import 'package:motolii/widgets/ime_guard.dart' show ImeGuard;
 import 'package:motolii/widgets/number_field.dart';
 import 'package:motolii/widgets/number_field_look.dart';
 import 'package:motolii/widgets/text_gestures.dart';
@@ -27,6 +28,7 @@ class NumberFieldState extends State<NumberField> {
   // True while the field receiving focus was reached with Tab. That field opens for typing.
   static bool _tabbed = false;
   final _ctl = TextEditingController();
+  late final _ime = ImeGuard(controller: _ctl);
   bool _editing = false,
       _err = false,
       _hover = false,
@@ -66,6 +68,7 @@ class NumberFieldState extends State<NumberField> {
   void dispose() {
     _burst?.cancel();
     NumberField.asked.removeListener(_askedToType);
+    _ime.dispose();
     _ef.dispose();
     _node.dispose();
     _ctl.dispose();
@@ -267,8 +270,7 @@ class NumberFieldState extends State<NumberField> {
     });
   }
 
-  bool get _composing =>
-      _ctl.value.composing.isValid && !_ctl.value.composing.isCollapsed;
+  bool get _composing => _ime.isActive;
 
   KeyEventResult _editKey(FocusNode n, KeyEvent e) {
     if (e is! KeyDownEvent && e is! KeyRepeatEvent) {
@@ -309,6 +311,7 @@ class NumberFieldState extends State<NumberField> {
     if (widget.step case final step?
         when e.logicalKey == LogicalKeyboardKey.arrowUp ||
             e.logicalKey == LogicalKeyboardKey.arrowDown) {
+      if (_composing) return KeyEventResult.ignored;
       // Arrows move the number typed so far by one step (evaluating expressions too).
       final t = _typed() ?? widget.value();
       if (t == null) return KeyEventResult.handled;

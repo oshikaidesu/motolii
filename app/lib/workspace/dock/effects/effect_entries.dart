@@ -15,6 +15,7 @@ import 'package:motolii/workspace/dock/common/star_button.dart';
 import 'package:motolii/workspace/dock/effects/effect_drawings.dart';
 import 'package:motolii/workspace/dock/effects/effects_controller.dart';
 import 'package:motolii/workspace/shelf/effect_decks.dart';
+import 'package:motolii/workspace/shelf/effect_tiles.dart';
 import 'package:motolii/workspace/shelf/empty_effect.dart';
 import 'package:motolii/workspace/shelf/shelf_add.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
@@ -132,6 +133,7 @@ EffectEntries effectEntries({
             ? null
             : ValueKey(screened ? 'ws-screen-$id' : 'ws-look-$name'),
         small: small,
+        loading: screened && i.picture.isEmpty && EffectTiles.isLoading(ws, id),
         art: thing && i.picture.isEmpty
             ? paintedArt(Draw((c, _) => drawEffectLook(c, name), name))
             : null, // Without an image, its small drawing.

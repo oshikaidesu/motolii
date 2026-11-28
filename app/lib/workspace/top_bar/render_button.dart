@@ -15,6 +15,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/free_space.dart';
 import 'package:motolii/widgets/controls.dart' show Chip, Pressable, Segmented;
 import 'package:motolii/widgets/forms/forms.dart';
+import 'package:motolii/widgets/ime_guard.dart' show ImeGuard;
 import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/document/document_reads.dart';
@@ -39,6 +40,7 @@ class _RenderState extends State<RenderButton> {
   final _open = OverlayPortalController(),
       _name = TextEditingController(),
       _focus = FocusNode();
+  late final _ime = ImeGuard(controller: _name);
   @override
   void initState() {
     super.initState();
@@ -48,6 +50,7 @@ class _RenderState extends State<RenderButton> {
   @override
   void dispose() {
     renderRequested.removeListener(_ask);
+    _ime.dispose();
     _name.dispose();
     _focus.dispose();
     super.dispose();
@@ -102,6 +105,7 @@ class _RenderState extends State<RenderButton> {
   );
 
   void _go(WorkspaceController ws) {
+    if (ws.noticeProgress != null) return;
     var name = _name.text.trim();
     if (name.isEmpty) return;
     if (!_formats.any((f) => name.toLowerCase().endsWith(f.$2))) {
@@ -115,11 +119,18 @@ class _RenderState extends State<RenderButton> {
 
   @override
   Widget build(BuildContext context) {
-    final ws = WorkspaceScope.of(context, {WorkspaceAspect.structure});
+    final ws = WorkspaceScope.of(context, {
+      WorkspaceAspect.structure,
+      WorkspaceAspect.notice,
+    });
+    final busy = ws.noticeProgress != null;
     return OverlayPortal(
       controller: _open,
       overlayChildBuilder: (_) => _dialog(ws),
-      child: Forms.worn.action(context, ActionSpec('Render', _ask)),
+      child: Forms.worn.action(
+        context,
+        ActionSpec('Render', busy ? null : _ask),
+      ),
     );
   }
 
@@ -198,7 +209,9 @@ class _RenderState extends State<RenderButton> {
           cursorColor: WindowTokens.accent,
           cursorWidth: 1.5,
           maxLines: 1,
-          onSubmitted: (_) => _go(ws),
+          onSubmitted: (_) {
+            if (!_ime.consumeIfActive()) _go(ws);
+          },
           builder: (context, field, editable) => Container(
             padding: EdgeInsets.symmetric(
               horizontal: Shape.s(10),
@@ -352,24 +365,35 @@ class _RenderState extends State<RenderButton> {
     );
   }
 
-  Widget _actions(WorkspaceController ws) => Row(
-    mainAxisAlignment: MainAxisAlignment.end,
-    children: [
-      Pressable(
-        cursor: MouseCursor.defer,
-        onTap: _open.hide,
-        builder: (_, _) => Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: Shape.s(12),
-            vertical: Shape.s(6),
-          ),
-          child: Text('Cancel', style: TextStyles.name(Grey.g76)),
-        ),
-      ),
-      SizedBox(width: Shape.s(6)),
-      Forms.worn.action(context, ActionSpec('Render', () => _go(ws))),
-    ],
-  );
+  Widget _actions(WorkspaceController ws) =>
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: _name,
+        builder: (context, _, _) {
+          final canRender =
+              _name.text.trim().isNotEmpty && ws.noticeProgress == null;
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              Pressable(
+                cursor: SystemMouseCursors.click,
+                onTap: _open.hide,
+                builder: (_, _) => Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: Shape.s(12),
+                    vertical: Shape.s(6),
+                  ),
+                  child: Text('Cancel', style: TextStyles.name(Grey.g76)),
+                ),
+              ),
+              SizedBox(width: Shape.s(6)),
+              Forms.worn.action(
+                context,
+                ActionSpec('Render', canRender ? () => _go(ws) : null),
+              ),
+            ],
+          );
+        },
+      );
 }
 
 /// The outline thumbnail + size label at the top of the render dialog.

@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/hex_color.dart' show colorOfHex;
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/single_pointer.dart';
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 
@@ -84,6 +85,7 @@ class _GradientStopsState extends State<GradientStops> {
   List<(Color, double)>?
   _before; // The stops before the drag started, for Escape cancel.
   bool _listening = false;
+  double? _dragStartDx;
 
   void _addEscapeHandler() {
     if (_listening) return;
@@ -163,19 +165,22 @@ class _GradientStopsState extends State<GradientStops> {
                 width: w,
                 top: 0,
                 height: Shape.z(18),
-                child: GestureDetector(
-                  key: const ValueKey('colour-stops-bar'),
-                  onTapUp: (d) {
-                    final x = (d.localPosition.dx / w).clamp(0.0, 1.0);
-                    widget.onChanged([...s, (_at(s, x), x)]);
-                    widget.onPick(s.where((e) => e.$2 <= x).length); // The index among the stops, because the document keeps them in order.
-                  },
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: Shape.round(3),
-                      gradient: LinearGradient(
-                        colors: [for (final e in sorted) e.$1],
-                        stops: [for (final e in sorted) e.$2],
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    key: const ValueKey('colour-stops-bar'),
+                    onTapUp: (d) {
+                      final x = (d.localPosition.dx / w).clamp(0.0, 1.0);
+                      widget.onChanged([...s, (_at(s, x), x)]);
+                      widget.onPick(s.where((e) => e.$2 <= x).length); // The index among the stops, because the document keeps them in order.
+                    },
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: Shape.round(3),
+                        gradient: LinearGradient(
+                          colors: [for (final e in sorted) e.$1],
+                          stops: [for (final e in sorted) e.$2],
+                        ),
                       ),
                     ),
                   ),
@@ -187,48 +192,65 @@ class _GradientStopsState extends State<GradientStops> {
                   top: Shape.z(18) + Shape.s(3),
                   width: knob,
                   height: knob,
-                  child: GestureDetector(
-                    key: ValueKey('colour-stop-$i'),
-                    onTap: () => widget.onPick(i),
-                    onHorizontalDragStart: (_) {
-                      widget.onPick(i);
-                      widget.onDrag?.call(true);
-                      _addEscapeHandler();
-                      setState(() {
-                        _before = [...s];
-                        _held = [...s];
-                      });
-                    },
-                    onHorizontalDragUpdate: (d) {
-                      final held = _held;
-                      if (held == null) return;
-                      held[i] = (
-                        held[i].$1,
-                        (held[i].$2 + d.delta.dx / w).clamp(0.0, 1.0),
-                      );
-                      setState(() {});
-                      widget.onChanged([...held]);
-                    },
-                    onHorizontalDragEnd: (_) {
-                      _removeEscapeHandler();
-                      final held = _held;
-                      if (held == null) return; // Already cancelled by Escape.
-                      final at = held[i].$2;
-                      widget.onPick(held.where((e) => e.$2 < at).length);
-                      setState(() {
-                        _held = null;
-                        _before = null;
-                      });
-                      widget.onDrag?.call(false);
-                    },
-                    onHorizontalDragCancel: _cancelDrag,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: col,
-                        borderRadius: Shape.round(2),
-                        border: Border.all(
-                          color: i == widget.colors.stop ? Grey.g95 : Grey.g44,
-                          width: i == widget.colors.stop ? 2 : 1,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.resizeLeftRight,
+                    child: SinglePointerSurface(
+                      key: ValueKey('colour-stop-$i'),
+                      onDown: (_, local) {
+                        widget.onPick(i);
+                        widget.onDrag?.call(true);
+                        _addEscapeHandler();
+                        _dragStartDx = local.dx;
+                        setState(() {
+                          _before = [...s];
+                          _held = [...s];
+                        });
+                      },
+                      onMove: (_, local) {
+                        final held = _held;
+                        final startDx = _dragStartDx;
+                        if (held == null || startDx == null || w <= 0) return;
+                        // Because this stop's Positioned left tracks held[i].$2 * w,
+                        // (local.dx - startDx) equals the incremental pointer delta since the last layout.
+                        held[i] = (
+                          held[i].$1,
+                          (held[i].$2 + (local.dx - startDx) / w).clamp(
+                            0.0,
+                            1.0,
+                          ),
+                        );
+                        setState(() {});
+                        widget.onChanged([...held]);
+                      },
+                      onUp: (_, _) {
+                        _removeEscapeHandler();
+                        _dragStartDx = null;
+                        final held = _held;
+                        if (held == null) {
+                          return; // Already cancelled by Escape.
+                        }
+                        final endAt = held[i].$2;
+                        widget.onPick(held.where((e) => e.$2 < endAt).length);
+                        setState(() {
+                          _held = null;
+                          _before = null;
+                        });
+                        widget.onDrag?.call(false);
+                      },
+                      onCancel: (_) {
+                        _dragStartDx = null;
+                        _cancelDrag();
+                      },
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: col,
+                          borderRadius: Shape.round(2),
+                          border: Border.all(
+                            color: i == widget.colors.stop
+                                ? Grey.g95
+                                : Grey.g44,
+                            width: i == widget.colors.stop ? 2 : 1,
+                          ),
                         ),
                       ),
                     ),

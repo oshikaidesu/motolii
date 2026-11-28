@@ -2,7 +2,7 @@
 // tray (extracted color swatches + click-to-cycle STYLE/DETAIL/LAYOUT badge),
 // NakedTextField input with Cmd+V image/Pinterest paste, and compact pill controls.
 import 'package:flutter/services.dart'
-    show Clipboard, LogicalKeyboardKey, TextInputAction;
+    show Clipboard, KeyDownEvent, LogicalKeyboardKey, TextInputAction;
 import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart';
 
@@ -11,6 +11,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/agent/agent_files.dart' show imageMimeForPath;
 import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/ime_guard.dart' show ImeGuard;
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
 import 'package:motolii/workspace/agent/agent_media.dart';
 import 'package:motolii/workspace/agent/agent_settings.dart';
@@ -51,7 +52,18 @@ class AgentComposer extends StatefulWidget {
 }
 
 class _AgentComposerState extends State<AgentComposer> {
-  final _focus = FocusNode();
+  late final _ime = ImeGuard(controller: widget.controller);
+  late final FocusNode _focus = FocusNode(
+    onKeyEvent: (_, event) {
+      if (event is KeyDownEvent &&
+          event.logicalKey == LogicalKeyboardKey.escape &&
+          !_ime.isActive) {
+        _focus.unfocus();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    },
+  );
   final _cmdMenu = GlobalKey<ContextMenuState>();
 
   @override
@@ -67,11 +79,13 @@ class _AgentComposerState extends State<AgentComposer> {
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_refresh);
       widget.controller.addListener(_refresh);
+      _ime.attach(widget.controller);
     }
   }
 
   @override
   void dispose() {
+    _ime.dispose();
     widget.controller.removeListener(_refresh);
     _focus
       ..removeListener(_refresh)
@@ -84,9 +98,8 @@ class _AgentComposerState extends State<AgentComposer> {
   }
 
   void _send() {
-    // Never submit while an IME (e.g. Japanese Kana-Kanji) is composing.
-    final comp = widget.controller.value.composing;
-    if (comp.isValid && !comp.isCollapsed) return;
+    // Never submit while an IME is composing or within its post-confirm window.
+    if (_ime.consumeIfActive()) return;
     if (widget.importingReference) return;
     widget.onSend(widget.controller.text);
   }
@@ -102,124 +115,136 @@ class _AgentComposerState extends State<AgentComposer> {
         ? 'Starting ${talk.agentName}'
         : 'Not started';
     final hasTray = widget.attachments.isNotEmpty || widget.importingReference;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        WindowTokens.inset,
-        Shape.s(5),
-        WindowTokens.inset,
-        WindowTokens.inset,
-      ),
-      child: Container(
+    return TapRegion(
+      onTapOutside: (_) {
+        if (_focus.hasFocus) _focus.unfocus();
+      },
+      child: Padding(
         padding: EdgeInsets.fromLTRB(
-          Shape.s(9),
-          Shape.s(8),
-          Shape.s(8),
-          Shape.s(7),
+          WindowTokens.inset,
+          Shape.s(5),
+          WindowTokens.inset,
+          WindowTokens.inset,
         ),
-        decoration: BoxDecoration(
-          color: WindowTokens.card,
-          borderRadius: Shape.round(WindowTokens.radius * 2),
-          border: Border.all(
-            color: _focus.hasFocus ? WindowTokens.accentInk : WindowTokens.line,
+        child: Container(
+          padding: EdgeInsets.fromLTRB(
+            Shape.s(9),
+            Shape.s(8),
+            Shape.s(8),
+            Shape.s(7),
           ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (hasTray) ...[_attachmentTray(), SizedBox(height: Shape.s(7))],
-            // Shift-Enter inserts a newline; Cmd/Ctrl+V pastes clipboard images/URLs as references.
-            Shortcuts(
-              shortcuts: const {
-                SingleActivator(LogicalKeyboardKey.enter, shift: true):
-                    _NewLine(),
-                SingleActivator(LogicalKeyboardKey.keyV, meta: true):
-                    _SmartPaste(),
-                SingleActivator(LogicalKeyboardKey.keyV, control: true):
-                    _SmartPaste(),
-              },
-              child: Actions(
-                actions: {
-                  _NewLine: CallbackAction<_NewLine>(
-                    onInvoke: (_) => _newLine(),
-                  ),
-                  _SmartPaste: CallbackAction<_SmartPaste>(
-                    onInvoke: (_) {
-                      _smartPaste();
-                      return null;
-                    },
-                  ),
+          decoration: BoxDecoration(
+            color: WindowTokens.card,
+            borderRadius: Shape.round(WindowTokens.radius * 2),
+            border: Border.all(
+              color: _focus.hasFocus
+                  ? WindowTokens.accentInk
+                  : WindowTokens.line,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (hasTray) ...[_attachmentTray(), SizedBox(height: Shape.s(7))],
+              // Shift-Enter inserts a newline; Cmd/Ctrl+V pastes clipboard images/URLs as references.
+              Shortcuts(
+                shortcuts: const {
+                  SingleActivator(LogicalKeyboardKey.enter, shift: true):
+                      _NewLine(),
+                  SingleActivator(LogicalKeyboardKey.keyV, meta: true):
+                      _SmartPaste(),
+                  SingleActivator(LogicalKeyboardKey.keyV, control: true):
+                      _SmartPaste(),
                 },
-                child: NakedTextField(
-                  controller: widget.controller,
-                  focusNode: _focus,
-                  minLines: 2,
-                  maxLines: 8,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _send(),
-                  style: TextStyles.name(Grey.g95, 11.5, null, 1.45),
-                  cursorColor: WindowTokens.accent,
-                  cursorWidth: 1.5,
-                  builder: (context, field, editable) => Stack(
-                    children: [
-                      if (!field.hasText)
-                        IgnorePointer(
-                          child: Text(
-                            hint,
-                            style: TextStyles.name(Grey.g56, 11.5, null, 1.45),
+                child: Actions(
+                  actions: {
+                    _NewLine: CallbackAction<_NewLine>(
+                      onInvoke: (_) => _ime.isActive ? null : _newLine(),
+                    ),
+                    _SmartPaste: CallbackAction<_SmartPaste>(
+                      onInvoke: (_) {
+                        _smartPaste();
+                        return null;
+                      },
+                    ),
+                  },
+                  child: NakedTextField(
+                    controller: widget.controller,
+                    focusNode: _focus,
+                    minLines: 2,
+                    maxLines: 8,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => _send(),
+                    style: TextStyles.name(Grey.g95, 11.5, null, 1.45),
+                    cursorColor: WindowTokens.accent,
+                    cursorWidth: 1.5,
+                    builder: (context, field, editable) => Stack(
+                      children: [
+                        if (!field.hasText)
+                          IgnorePointer(
+                            child: Text(
+                              hint,
+                              style: TextStyles.name(
+                                Grey.g56,
+                                11.5,
+                                null,
+                                1.45,
+                              ),
+                            ),
                           ),
-                        ),
-                      editable,
-                    ],
+                        editable,
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            SizedBox(height: Shape.s(7)),
-            if (talk.hasSettings) ...[
-              AgentSettings(talk),
-              SizedBox(height: Shape.s(6)),
-            ],
-            ContextMenu(
-              key: _cmdMenu,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  _modeSwitch(talk),
-                  SizedBox(width: Shape.s(5)),
-                  if (widget.onAttach != null)
-                    _pillAction(
-                      label: '+ Img',
-                      onTap: widget.onAttach,
-                      marginRight: Shape.s(5),
-                    ),
-                  if (talk.commands.isNotEmpty)
-                    Builder(
-                      builder: (b) => _pillAction(
-                        label: '/',
+              SizedBox(height: Shape.s(7)),
+              if (talk.hasSettings) ...[
+                AgentSettings(talk),
+                SizedBox(height: Shape.s(6)),
+              ],
+              ContextMenu(
+                key: _cmdMenu,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    _modeSwitch(talk),
+                    SizedBox(width: Shape.s(5)),
+                    if (widget.onAttach != null)
+                      _pillAction(
+                        label: '+ Img',
+                        onTap: widget.onAttach,
                         marginRight: Shape.s(5),
-                        onTap: () {
-                          final box = b.findRenderObject() as RenderBox?;
-                          if (box != null) {
-                            _showCommands(box.localToGlobal(Offset.zero));
-                          }
-                        },
                       ),
-                    ),
-                  if (talk.turnMode == AgentTurnMode.edit)
-                    _pillToggle(
-                      key: const ValueKey('agent-auto-approve'),
-                      label: talk.autoApprove ? 'Auto' : 'Ask',
-                      active: talk.autoApprove,
-                      onTap: () => talk.autoApprove = !talk.autoApprove,
-                      marginRight: Shape.s(5),
-                    ),
-                  const Spacer(),
-                  _button(talk),
-                ],
+                    if (talk.commands.isNotEmpty)
+                      Builder(
+                        builder: (b) => _pillAction(
+                          label: '/',
+                          marginRight: Shape.s(5),
+                          onTap: () {
+                            final box = b.findRenderObject() as RenderBox?;
+                            if (box != null) {
+                              _showCommands(box.localToGlobal(Offset.zero));
+                            }
+                          },
+                        ),
+                      ),
+                    if (talk.turnMode == AgentTurnMode.edit)
+                      _pillToggle(
+                        key: const ValueKey('agent-auto-approve'),
+                        label: talk.autoApprove ? 'Auto' : 'Ask',
+                        active: talk.autoApprove,
+                        onTap: () => talk.autoApprove = !talk.autoApprove,
+                        marginRight: Shape.s(5),
+                      ),
+                    const Spacer(),
+                    _button(talk),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
