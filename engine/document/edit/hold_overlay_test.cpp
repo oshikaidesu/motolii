@@ -302,5 +302,44 @@ TEST(HoldOverlay, BarRightShiftPreservesOpenEndedSpanAndExtendsFullWorkArea) {
   EXPECT_NEAR(w_out, 6.0, 1e-6);
 }
 
+TEST(HoldOverlay, RepeatedTailAndHeadTrimOnOpenEndedShapeDoesNotCollapseToZero) {
+  HeldDoc h;
+  h.AddLayer(1, "shape", 0.0);
+  h.d->on_stage.shown[1] = DocShownLayer{};
+  ASSERT_NEAR(doc_seconds(*h.d), 8.0, 1e-6);
+
+  // Repeated tail drag updates (total delta from drag start) must subtract once from initial 8s,
+  // never cumulatively shrinking through doc_seconds(d) down to 0s.
+  ASSERT_TRUE(doc_hold(*h.d, 1));
+  for (int i = 1; i <= 10; ++i) {
+    ASSERT_TRUE(doc_carry(*h.d, "tail", -0.2 * i, 0.0));
+  }
+  EXPECT_NEAR(doc_number(*h.d, 1, "duration", 0.0, -1.0), 6.0, 1e-6);
+  ASSERT_TRUE(doc_let_go(*h.d, true));
+  EXPECT_NEAR(doc_number(*h.d, 1, "duration", 0.0, -1.0), 6.0, 1e-6);
+
+  // Extending an open-ended shape right across multiple updates must not explode exponentially either.
+  HeldDoc h2;
+  h2.AddLayer(1, "shape", 1.0);
+  h2.d->on_stage.shown[1] = DocShownLayer{};
+  ASSERT_TRUE(doc_hold(*h2.d, 1));
+  for (int i = 1; i <= 8; ++i) {
+    ASSERT_TRUE(doc_carry(*h2.d, "tail", 0.5 * i, 0.0));
+  }
+  // Initial open-ended span was 8.0 - 1.0 = 7.0s; +4.0s total delta => 11.0s.
+  EXPECT_NEAR(doc_number(*h2.d, 1, "duration", 0.0, -1.0), 11.0, 1e-6);
+  ASSERT_TRUE(doc_let_go(*h2.d, true));
+  EXPECT_NEAR(doc_number(*h2.d, 1, "duration", 0.0, -1.0), 11.0, 1e-6);
+
+  // Head trim on an open-ended shape clamps cleanly inside the initial 8.0s composition end.
+  HeldDoc h3;
+  h3.AddLayer(1, "shape", 0.0);
+  h3.d->on_stage.shown[1] = DocShownLayer{};
+  ASSERT_TRUE(doc_hold(*h3.d, 1));
+  ASSERT_TRUE(doc_carry(*h3.d, "head", 20.0, 0.0));
+  EXPECT_NEAR(doc_number(*h3.d, 1, "start", 0.0, 0.0), 8.0 - 1e-3, 1e-5);
+  ASSERT_TRUE(doc_let_go(*h3.d, false));
+}
+
 }  // namespace
 }  // namespace motolii

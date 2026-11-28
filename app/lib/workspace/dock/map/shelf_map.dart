@@ -14,7 +14,6 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/storage/map_cache.dart';
 import 'package:motolii/workspace/dock/map/map_palette.dart';
-import 'package:motolii/workspace/dock/map/spread.dart';
 
 export 'package:motolii/storage/map_cache.dart' show shelfMapsAt;
 
@@ -55,7 +54,9 @@ class ShelfMap {
   /// never re-scatter items under the user's cursor.
   double _aspect = 16 / 10;
   bool _aspectLocked = false;
-  Future<void>? _spreading;
+  int _lastFastHash = -1;
+  int _lastItemCount = -1;
+  String _lastAlso = '';
 
   /// Sets the initial viewport's width to height ratio before the first layout.
   /// Once items are placed, minor pane resizes keep their spatial coordinates stable.
@@ -70,37 +71,31 @@ class ShelfMap {
     }
   }
 
-  /// Pushes [_laid] apart for the current viewport and draws it together by [squeeze] ([spreadApart]).
-  /// One run is active at a time. It repeats until its result matches the latest layout, aspect and squeeze.
-  Future<void> _spread() =>
-      _spreading ??
-      (_spreading = Zone.root.run<Future<void>>(
-        () => Future<void>(() async {
-          try {
-            for (
-              var laid = const <String, Offset>{}, a = 0.0, q = -1.0;
-              !_disposed &&
-                  (!identical(laid, _laid) ||
-                      a != _aspect ||
-                      q != squeeze.value);
-            ) {
-              laid = _laid;
-              a = _aspect;
-              q = squeeze.value;
-              final s = laid.isEmpty
-                  ? const <Offset>[]
-                  : await _spreadAway(laid.values.toList(), a, q);
-              if (!_disposed && identical(laid, _laid)) {
-                places.value = {
-                  for (final (i, id) in laid.keys.indexed) id: s[i],
-                };
-              }
-            }
-          } finally {
-            _spreading = null;
-          }
-        }),
-      ));
+  /// Applies gentle center cohesion (`squeeze`) to [_laid] in O(N) (<0.2 ms);
+  /// ShelfMapView runs its own fast O(N) 360-degree AABB overlap solver, avoiding
+  /// a slow redundant 200-tick O(N^2) force simulation on every map open.
+  void _spread() {
+    if (_disposed) return;
+    if (_laid.isEmpty) {
+      places.value = const {};
+      return;
+    }
+    var sumX = 0.0, sumY = 0.0;
+    for (final p in _laid.values) {
+      sumX += p.dx;
+      sumY += p.dy;
+    }
+    final cx = sumX / _laid.length;
+    final cy = sumY / _laid.length;
+    final pull = (squeeze.value.clamp(0.0, 1.0) * 0.45);
+    places.value = {
+      for (final MapEntry(:key, value: p) in _laid.entries)
+        key: Offset(
+          (p.dx + (cx - p.dx) * pull) * _aspect,
+          p.dy + (cy - p.dy) * pull,
+        ),
+    };
+  }
 
   /// Lays out [items], each an id and the source it is read from.
   /// [read] turns the sources into feature vectors, or null for an item to leave off the map. [also] is any other input
@@ -114,32 +109,57 @@ class ShelfMap {
     Future<List<Float32List?>> Function(List<String> from) read, {
     String also = '',
   }) {
+    // Fast O(N) hash short-circuits repeated builds without re-encoding 1,300 JSON strings per frame.
+    var h = Object.hash(also, items.length);
+    for (final (id, from) in items) {
+      h = Object.hash(h, id, from);
+    }
+    if (h == _lastFastHash &&
+        items.length == _lastItemCount &&
+        also == _lastAlso &&
+        _for != null) {
+      return;
+    }
     final key = jsonEncode([
       also,
       for (final (id, from) in items) '$id\t$from',
     ]);
+    _lastFastHash = h;
+    _lastItemCount = items.length;
+    _lastAlso = also;
     if (key == _for) return;
     _for = key;
     Zone.root.run(() async {
-      Future<void> show(Map<String, Offset> laid) async {
+      void show(Map<String, Offset> laid) {
         if (_disposed || key != _for) return;
         _laid = laid;
         if (laid.isNotEmpty) _aspectLocked = true;
-        await _spread();
+        _spread();
       }
 
       var known = <String, Offset>{};
+      var preview = <String, Offset>{};
       try {
         final kept =
                 jsonDecode(await readMapCache(name)) as Map<String, dynamic>,
             was = (jsonDecode(kept['for'] as String) as List).cast<String>();
         final same = was.skip(1).toSet(),
             from = {for (final (id, f) in items) id: f};
+        final rawPlaces = kept['places'] as Map<String, dynamic>;
         if (was.first.trim() == also.trim()) {
           known = {
-            for (final MapEntry(key: id, value: at)
-                in (kept['places'] as Map<String, dynamic>).entries)
+            for (final MapEntry(key: id, value: at) in rawPlaces.entries)
               if (same.contains('$id\t${from[id]}'))
+                id: Offset(
+                  ((at as List)[0] as num).toDouble(),
+                  (at[1] as num).toDouble(),
+                ),
+          };
+        } else {
+          // Even if `also` changed (e.g. model update), show the old cached layout immediately while refreshing in background.
+          preview = {
+            for (final MapEntry(key: id, value: at) in rawPlaces.entries)
+              if (from.containsKey(id))
                 id: Offset(
                   ((at as List)[0] as num).toDouble(),
                   (at[1] as num).toDouble(),
@@ -150,10 +170,17 @@ class ShelfMap {
         _
       ) {} // Nothing cached, or the cache is for other items: lay out now.
       if (_disposed) return;
-      if (known.length == items.length) return show(known);
-      if (known.isNotEmpty) await show(known);
+      if (known.length == items.length) {
+        show(known);
+        return;
+      }
+      if (known.isNotEmpty) {
+        show(known);
+      } else if (preview.isNotEmpty) {
+        show(preview);
+      }
       if (_disposed) return;
-      laying.value = known.isEmpty;
+      laying.value = known.isEmpty && preview.isEmpty;
       final numbers = await read([for (final (_, from) in items) from]);
       if (_disposed || key != _for) return;
       var at = <String, Offset>{};
@@ -179,7 +206,7 @@ class ShelfMap {
         };
       }
       if (_disposed || key != _for) return;
-      await show(at);
+      show(at);
       if (_disposed) return;
       laying.value = false;
       try {
@@ -250,13 +277,7 @@ class ShelfMap {
       _palettes[at] ??= mapPalette(at);
 }
 
-/// Runs [spreadApart] and [ShelfMap._joined] on their own isolate. Only their arguments are sent, because a closure
-/// made inside [ShelfMap.need] would capture its library too.
-Future<List<Offset>> _spreadAway(
-  List<Offset> at,
-  double aspect,
-  double squeeze,
-) => Isolate.run(() => spreadApart(at, aspect, squeeze));
+/// Runs [ShelfMap._joined] on its own isolate so adding new items never blocks the UI thread.
 Future<Map<String, Offset>> _joinedAway(
   Map<String, Offset> known,
   Map<String, Float32List> seen,

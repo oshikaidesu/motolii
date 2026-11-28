@@ -338,7 +338,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
     // snapping purely to X or Y), preventing horizontal rows or vertical cracks while guaranteeing 0 overlap.
     final cellW = math.max(1.0, minDx);
     final cellH = math.max(1.0, minDy);
-    final passes = n > 2000 ? 24 : 80;
+    final passes = n > 2000 ? 24 : 45;
     final grid = <int, List<int>>{};
     int cellKey(int cx, int cy) => (cx + 100000) * 200003 + (cy + 100000);
     for (var pass = 0; pass < passes; pass++) {
@@ -373,7 +373,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
                   py = math.sin(ang) * minDy * 0.55;
                 } else {
                   // Radial push in normalized box space (1 - m) clears the rectangle along its natural angle.
-                  final push = ((1.0 - m) / m).clamp(0.0, 2.2) * 0.52;
+                  final push = ((1.0 - m) / m).clamp(0.0, 2.2) * 0.55;
                   px = dx * push;
                   py = dy * push;
                 }
@@ -811,8 +811,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
       if (visible.isEmpty) return const SizedBox.shrink();
 
       final showNames = visible.length <= 48 && screenW >= 78.0;
-      final animateTiles =
-          visible.length <= 42 && scale >= 1.2 && screenW >= 76.0;
+      final animateTiles = showNames;
 
       return Stack(
         clipBehavior: Clip.none,

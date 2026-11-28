@@ -407,9 +407,13 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
       ok = tries("start", std::max(0.0, lead->second + h.bar_shift));
     }
   } else if (!strcmp(by, "head")) {
-    const double start = was("start"), lasts = was("duration"),
-                 to = std::clamp(start + a, 0.0,
-                                 lasts >= 0.0 ? start + lasts - 1e-3 : 1e6);
+    const double start = was("start"), lasts = was("duration");
+    // Freeze the initial composition length once per drag so open-ended layers never
+    // re-read their own changing h.tried["duration"] through doc_seconds(d).
+    if (!h.from.count(" seconds")) h.from[" seconds"] = doc_seconds(d);
+    const double base_end =
+        lasts >= 0.0 ? start + lasts : std::max(start + 1e-3, h.from[" seconds"]);
+    const double to = std::clamp(start + a, 0.0, base_end - 1e-3);
     ok = tries("start", to) &&
          (lasts < 0.0 || tries("duration", start + lasts - to));
     if (const double on = doc_own_clock(d, h.layer, to - start);
@@ -417,9 +421,10 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
       ok = tries("begin", std::max(0.0, was("begin") + on));
   } else if (!strcmp(by, "tail")) {
     const double start = was("start"), lasts = was("duration");
-    ok = tries(
-        "duration",
-        std::max(1e-3, (lasts >= 0.0 ? lasts : doc_seconds(d) - start) + a));
+    if (!h.from.count(" seconds")) h.from[" seconds"] = doc_seconds(d);
+    const double base_lasts =
+        lasts >= 0.0 ? lasts : std::max(1e-3, h.from[" seconds"] - start);
+    ok = tries("duration", std::max(1e-3, base_lasts + a));
   } else {
     // `by` is the name of a property. Save its original value first, so that it
     // can be restored when the drag is discarded.

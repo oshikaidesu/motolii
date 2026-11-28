@@ -156,7 +156,6 @@ class _FontsShelfState extends State<FontsShelf> {
                         // Map view: each font is placed by how its letters look when drawn by ThorVG.
                         final map = controller.map,
                             files = [for (final f in fonts) ?f.path];
-                        controller.drawDots(c.ws, files);
                         // Place fonts by how FontCLIP sees them once the model is available, otherwise by a small drawing of the sample.
                         final clip = likenessModel('fontclip_b32');
                         map.need(
