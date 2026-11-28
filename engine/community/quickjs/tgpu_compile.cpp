@@ -1,5 +1,5 @@
 // Compiles TypeGPU (.tgpu.js) shader modules into WGSL via QuickJS-ng native
-// ES module loading (tgpu_prelude.js).
+// ES module loading backed by real TypeGPU (third_party/js/typegpu/).
 #include "community/quickjs/tgpu_compile.h"
 
 #include <quickjs.h>
@@ -16,9 +16,19 @@ namespace motolii {
 
 namespace {
 
-const std::string& tgpu_prelude_src() {
+const std::string& tgpu_bundle_src(const char* rel) {
+  if (std::strcmp(rel, "data") == 0) {
+    static const std::string src =
+        read_text(doc_engine("third_party/js/typegpu/data.mjs"));
+    return src;
+  }
+  if (std::strcmp(rel, "std") == 0) {
+    static const std::string src =
+        read_text(doc_engine("third_party/js/typegpu/std.mjs"));
+    return src;
+  }
   static const std::string src =
-      read_text(doc_engine("community/quickjs/tgpu_prelude.js"));
+      read_text(doc_engine("third_party/js/typegpu/typegpu.mjs"));
   return src;
 }
 
@@ -31,15 +41,18 @@ std::string js_exception_text(JSContext* cx) {
   return out;
 }
 
-// Native QuickJS ES module loader resolving `typegpu` / `typegpu/data` and
-// relative sibling `.js` modules without regex import/export rewriting.
+// Native QuickJS ES module loader resolving `typegpu`, `typegpu/data`,
+// `typegpu/std`, and relative sibling `.js` modules.
 JSModuleDef* tgpu_module_loader(JSContext* cx, const char* module_name,
                                 void* opaque) {
   const std::string name(module_name ? module_name : "");
   std::string src;
-  if (name == "typegpu" || name == "typegpu/data" ||
-      name.rfind("typegpu/", 0) == 0) {
-    src = tgpu_prelude_src();
+  if (name == "typegpu") {
+    src = tgpu_bundle_src("main");
+  } else if (name == "typegpu/data") {
+    src = tgpu_bundle_src("data");
+  } else if (name == "typegpu/std") {
+    src = tgpu_bundle_src("std");
   } else {
     const auto* baseDir = static_cast<const std::filesystem::path*>(opaque);
     std::filesystem::path p(name);
@@ -98,7 +111,7 @@ std::string tgpu_compile_wgsl(const std::string& file, std::string& why) {
     why = "failed to create QuickJS runtime for TypeGPU";
     return "";
   }
-  JS_SetMemoryLimit(rt, 64ull << 20);
+  JS_SetMemoryLimit(rt, 128ull << 20);
   const std::filesystem::path baseDir = std::filesystem::path(file).parent_path();
   JS_SetModuleLoaderFunc(rt, nullptr, tgpu_module_loader,
                          const_cast<std::filesystem::path*>(&baseDir));
@@ -117,6 +130,17 @@ std::string tgpu_compile_wgsl(const std::string& file, std::string& why) {
     return "";
   };
 
+  // Provide minimal `console` and `process.env` expected by TypeGPU in QuickJS.
+  {
+    static constexpr const char* kEnvStub =
+        "globalThis.console = globalThis.console || "
+        "{ log(){}, warn(){}, error(){}, info(){}, debug(){} };"
+        "globalThis.process = globalThis.process || { env: {} };";
+    JSValue c = JS_Eval(cx, kEnvStub, std::strlen(kEnvStub), "<env>",
+                        JS_EVAL_TYPE_GLOBAL);
+    JS_FreeValue(cx, c);
+  }
+
   const bool isModule = JS_DetectModule(raw.c_str(), raw.size());
   JSValue outVal = JS_UNDEFINED;
   JSValue res = JS_UNDEFINED;
@@ -134,6 +158,15 @@ std::string tgpu_compile_wgsl(const std::string& file, std::string& why) {
       JS_FreeValue(cx, res);
       return fail(js_exception_text(cx));
     }
+    if (JS_PromiseState(cx, res) == JS_PROMISE_REJECTED) {
+      JSValue errVal = JS_PromiseResult(cx, res);
+      const char* es = JS_ToCString(cx, errVal);
+      std::string msg = es ? es : "TypeGPU module evaluation rejected";
+      if (es) JS_FreeCString(cx, es);
+      JS_FreeValue(cx, errVal);
+      JS_FreeValue(cx, res);
+      return fail(msg);
+    }
     JSValue ns = JS_GetModuleNamespace(cx, mod);
     if (!JS_IsException(ns)) {
       for (const char* prop : {"default", "wgsl", "shader"}) {
@@ -147,10 +180,12 @@ std::string tgpu_compile_wgsl(const std::string& file, std::string& why) {
       JS_FreeValue(cx, ns);
     }
   } else {
-    // Non-module script: preload `tgpu` and `d` onto globalThis via prelude.
-    const std::string& preSrc = tgpu_prelude_src();
-    JSValue pre = JS_Eval(cx, preSrc.c_str(), preSrc.size(), "tgpu_prelude.js",
-                          JS_EVAL_TYPE_MODULE);
+    // Non-module script: expose `tgpu`, `d`, and `std` on globalThis.
+    static constexpr const char* kPre =
+        "import tgpu, { d, std } from 'typegpu';"
+        "globalThis.tgpu = tgpu; globalThis.d = d; globalThis.std = std;";
+    JSValue pre =
+        JS_Eval(cx, kPre, std::strlen(kPre), "<tgpu>", JS_EVAL_TYPE_MODULE);
     for (JSContext* job = nullptr; JS_ExecutePendingJob(rt, &job) > 0;) {
     }
     if (JS_IsException(pre)) {
@@ -204,10 +239,10 @@ std::string tgpu_compile_wgsl(const std::string& file, std::string& why) {
   JS_FreeRuntime(rt);
 
   if (body.empty()) {
-    if (why.empty()) why = "TypeGPU module returned empty WGSL";
+    if (why.empty()) why = "TypeGPU module produced empty WGSL";
     return "";
   }
-  return header + body;
+  return header + "\n" + body + "\n";
 }
 
 }  // namespace motolii

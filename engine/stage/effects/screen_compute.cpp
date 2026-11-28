@@ -251,18 +251,64 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx,
     inst->uniformBytes = uBytes;
     inst->stateBytes = sBytes;
 
-    WGPUTextureDescriptor td{};
-    td.size = {w, h, 1};
-    td.format = WGPUTextureFormat_RGBA8Unorm;
-    td.usage = WGPUTextureUsage_StorageBinding |
-               WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc;
-    td.dimension = WGPUTextureDimension_2D;
-    td.mipLevelCount = 1;
-    td.sampleCount = 1;
-    td.label = {"motolii compute out", WGPU_STRLEN};
-    inst->outWgpu = wgpuDeviceCreateTexture(device, &td);
-    if (!inst->outWgpu) return;
-    inst->outView = wgpuTextureCreateView(inst->outWgpu, nullptr);
+    interop::on_driver(s.engine, [&] {
+      WGPUTextureDescriptor td{};
+      td.size = {w, h, 1};
+      td.format = WGPUTextureFormat_RGBA8Unorm;
+      td.usage = WGPUTextureUsage_StorageBinding |
+                 WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc;
+      td.dimension = WGPUTextureDimension_2D;
+      td.mipLevelCount = 1;
+      td.sampleCount = 1;
+      td.label = {"motolii compute out", WGPU_STRLEN};
+      inst->outWgpu = wgpuDeviceCreateTexture(device, &td);
+      if (!inst->outWgpu) return;
+      inst->outView = wgpuTextureCreateView(inst->outWgpu, nullptr);
+
+      if (uBytes > 0) {
+        WGPUBufferDescriptor bd{};
+        bd.size = uBytes;
+        bd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+        bd.label = {"motolii compute uniforms", WGPU_STRLEN};
+        inst->uniformBuf = wgpuDeviceCreateBuffer(device, &bd);
+      }
+      if (sBytes > 0) {
+        WGPUBufferDescriptor bd{};
+        bd.size = sBytes;
+        bd.usage = WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst;
+        bd.label = {"motolii compute state", WGPU_STRLEN};
+        inst->stateBuf = wgpuDeviceCreateBuffer(device, &bd);
+      }
+
+      std::vector<WGPUBindGroupEntry> bgEntries;
+      {
+        WGPUBindGroupEntry e{};
+        e.binding = 0;
+        e.textureView = inst->outView;
+        bgEntries.push_back(e);
+      }
+      if (inst->uniformBuf) {
+        WGPUBindGroupEntry e{};
+        e.binding = 1;
+        e.buffer = inst->uniformBuf;
+        e.size = uBytes;
+        bgEntries.push_back(e);
+      }
+      if (inst->stateBuf) {
+        WGPUBindGroupEntry e{};
+        e.binding = 2;
+        e.buffer = inst->stateBuf;
+        e.size = sBytes;
+        bgEntries.push_back(e);
+      }
+      WGPUBindGroupDescriptor bgd{};
+      bgd.layout = inst->prog->bgl;
+      bgd.entryCount = bgEntries.size();
+      bgd.entries = bgEntries.data();
+      inst->bindGroup = wgpuDeviceCreateBindGroup(device, &bgd);
+    });
+    s.engine->flushAndWait();
+    if (!inst->outWgpu || !inst->bindGroup) return;
 
     inst->outTex =
         Texture::Builder()
@@ -273,48 +319,6 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx,
             .usage(Texture::Usage::SAMPLEABLE | Texture::Usage::BLIT_SRC)
             .import((intptr_t)inst->outWgpu)
             .build(*s.engine);
-
-    if (uBytes > 0) {
-      WGPUBufferDescriptor bd{};
-      bd.size = uBytes;
-      bd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
-      bd.label = {"motolii compute uniforms", WGPU_STRLEN};
-      inst->uniformBuf = wgpuDeviceCreateBuffer(device, &bd);
-    }
-    if (sBytes > 0) {
-      WGPUBufferDescriptor bd{};
-      bd.size = sBytes;
-      bd.usage = WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst;
-      bd.label = {"motolii compute state", WGPU_STRLEN};
-      inst->stateBuf = wgpuDeviceCreateBuffer(device, &bd);
-    }
-
-    std::vector<WGPUBindGroupEntry> bgEntries;
-    {
-      WGPUBindGroupEntry e{};
-      e.binding = 0;
-      e.textureView = inst->outView;
-      bgEntries.push_back(e);
-    }
-    if (inst->uniformBuf) {
-      WGPUBindGroupEntry e{};
-      e.binding = 1;
-      e.buffer = inst->uniformBuf;
-      e.size = uBytes;
-      bgEntries.push_back(e);
-    }
-    if (inst->stateBuf) {
-      WGPUBindGroupEntry e{};
-      e.binding = 2;
-      e.buffer = inst->stateBuf;
-      e.size = sBytes;
-      bgEntries.push_back(e);
-    }
-    WGPUBindGroupDescriptor bgd{};
-    bgd.layout = inst->prog->bgl;
-    bgd.entryCount = bgEntries.size();
-    bgd.entries = bgEntries.data();
-    inst->bindGroup = wgpuDeviceCreateBindGroup(device, &bgd);
 
     fx.computeInst = std::move(inst);
   }
