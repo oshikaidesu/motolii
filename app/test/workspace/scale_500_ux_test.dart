@@ -88,10 +88,19 @@ void main() {
 
       // Overview mode must NOT instantiate all 500 tile widgets or any floating hover loupe.
       expect(find.byKey(const ValueKey('ws-map-scale500-told')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('ws-map-scale500-blur_0')),
-        findsNothing,
+      final mountedTiles = find.byWidgetPredicate(
+        (w) =>
+            w.key is ValueKey<String> &&
+            (w.key as ValueKey<String>).value.startsWith('ws-map-scale500-') &&
+            !(w.key as ValueKey<String>).value.contains('zoom') &&
+            !(w.key as ValueKey<String>).value.contains('island') &&
+            !(w.key as ValueKey<String>).value.contains('labels') &&
+            !(w.key as ValueKey<String>).value.contains('forces') &&
+            !(w.key as ValueKey<String>).value.contains('prev') &&
+            !(w.key as ValueKey<String>).value.contains('next') &&
+            !(w.key as ValueKey<String>).value.contains('refresh'),
       );
+      expect(mountedTiles.evaluate().length, lessThan(230));
       expect(find.text('Blur FX 0'), findsOneWidget);
 
       // Zooming in and then changing selection must NOT reset zoom back to Fit.

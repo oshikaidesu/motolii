@@ -6,6 +6,7 @@ import 'package:motolii/workspace/dock/effects/effects_controller.dart';
 import 'package:motolii/workspace/dock/map/image_features.dart';
 import 'package:motolii/workspace/dock/map/shelf_map_view.dart';
 import 'package:motolii/workspace/shelf/effect_tiles.dart';
+import 'package:motolii/workspace/shelf/shelf_looks.dart';
 import 'package:motolii/workspace/shelf/tile_moving.dart';
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/media/pictures_service.dart'
@@ -90,12 +91,22 @@ class EffectMapPane extends StatelessWidget {
       return ShelfMapView(
         map,
         [for (final e in listed) (e.id, tile(e))],
+        aspect: shelfLooks['Effects']!.aspect,
         picked: picked,
         press: press,
         onApply: (id) => byId[id]?.apply(),
         onHover: (id) => ws.tryOn(id),
         actionLabel: (id) => (byId[id]?.on ?? false) ? 'Remove' : 'Add',
         peek: (id) => TileMoving(pic(id), playing: true),
+        // Animate effect thumbnails live on the map once zoomed in close enough to compare motion.
+        detailBuilder: (id, _, _, animate) {
+          final p = pic(id);
+          if (p.isEmpty) {
+            final entry = byId[id];
+            return entry != null ? tile(entry) : const SizedBox.shrink();
+          }
+          return TileMoving(p, playing: animate);
+        },
         names: {for (final e in every) e.id: e.name},
         groups: {for (final e in every) e.id: e.label},
       );

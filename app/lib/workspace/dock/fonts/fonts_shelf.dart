@@ -262,7 +262,7 @@ class _FontsShelfState extends State<FontsShelf> {
                             );
                           },
                           // Crisp vector font preview when zoomed in on the map (replaces blurry 96x32 dot bitmap).
-                          detailBuilder: (p, tint, isPicked) {
+                          detailBuilder: (p, tint, isPicked, _) {
                             final f = byPath[p];
                             if (f == null) return const SizedBox.shrink();
                             final jp = tagsOf(f).contains('japanese');

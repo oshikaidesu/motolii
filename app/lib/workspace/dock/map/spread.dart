@@ -24,7 +24,7 @@ List<Offset> spreadApart(List<Offset> at, double aspect, double squeeze) {
         ..x = p.dx * (w - 2 * pad) + pad
         ..y = p.dy * (h - 2 * pad) + pad,
   ];
-  final collide = CollideForce(radius: (_) => r * 1.06),
+  final collide = CollideForce(radius: (_) => r * 1.16),
       sim = ForceSimulation(nodes)
         ..alphaDecay =
             1 -
@@ -46,7 +46,7 @@ List<Offset> spreadApart(List<Offset> at, double aspect, double squeeze) {
   sim
     ..clearForces()
     ..addForce(collide);
-  for (var tick = 0; tick < 45; tick++) {
+  for (var tick = 0; tick < 60; tick++) {
     sim.tick();
   }
   return [for (final n in nodes) Offset(n.x, n.y)];
