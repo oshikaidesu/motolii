@@ -80,96 +80,143 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                         ? slideDuration
                         : Duration.zero;
                     if (rows.order[i].aim case (final said, final other)?) {
+                      final rails = drawn[i].groupRails;
                       return AnimatedPositioned(
                         key: ValueKey(
                           'ws-tl-aim-${ws.layers[rows.order[i].layer].id}-$said-$other',
                         ),
                         duration: dur,
                         curve: Curves.easeOutCubic,
-                        left: Shape.s(34),
-                        right: Shape.s(8),
+                        left: 0,
+                        right: 0,
                         top: rowTop,
                         height: TimelineMetrics.row,
-                        child: Pressable(
-                          cursor: SystemMouseCursors.click,
-                          // Pressing selects the target layer
-                          onTap: () => ws.select(other),
-                          builder: (_, hot) => Row(
-                            children: [
-                              Text(
-                                said,
-                                maxLines: 1,
-                                style: TextStyles.label(
-                                  hot ? Grey.g76 : Grey.g56,
-                                ),
-                              ),
-                              SizedBox(width: Shape.s(5)),
-                              Flexible(
-                                child: Text(
-                                  numbered(ws, other),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyles.label(
-                                    hot ? Grey.g100 : Grey.g91,
+                        child: Stack(
+                          children: [
+                            if (rails.isNotEmpty)
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: CustomPaint(
+                                    painter: GroupBracketPainter(
+                                      rails: rails,
+                                      startX: Shape.z(45),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ],
-                          ),
+                            Padding(
+                              padding: EdgeInsets.only(
+                                left: Shape.s(34),
+                                right: Shape.s(8),
+                              ),
+                              child: Pressable(
+                                cursor: SystemMouseCursors.click,
+                                // Pressing selects the target layer
+                                onTap: () => ws.select(other),
+                                builder: (_, hot) => Row(
+                                  children: [
+                                    Text(
+                                      said,
+                                      maxLines: 1,
+                                      style: TextStyles.label(
+                                        hot ? Grey.g76 : Grey.g56,
+                                      ),
+                                    ),
+                                    SizedBox(width: Shape.s(5)),
+                                    Flexible(
+                                      child: Text(
+                                        numbered(ws, other),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyles.label(
+                                          hot ? Grey.g100 : Grey.g91,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       );
                     }
                     // A property lane shows the property name under its layer's name; clicking selects all keys on that lane.
                     if (rows.order[i].value case final n?) {
                       final layerId = ws.layers[rows.order[i].layer].id;
+                      final rails = drawn[i].groupRails;
                       return AnimatedPositioned(
                         key: ValueKey('ws-tl-lane-$layerId-$n'),
                         duration: dur,
                         curve: Curves.easeOutCubic,
-                        left: Shape.s(34),
-                        right: Shape.s(8),
+                        left: 0,
+                        right: 0,
                         top: rowTop,
                         height: TimelineMetrics.row,
                         // The lane shows the effect card's name, then the property's own label (for example Threshold, not js_am_rays_threshold).
                         // This follows Ableton's Device and Control choosers and Logic's plug-in and parameter names.
-                        child: Pressable(
-                          cursor: RowFlags(ws).isEffectivelyLocked(layerId)
-                              ? MouseCursor.defer
-                              : SystemMouseCursors.click,
-                          onTap: () {
-                            if (RowFlags(ws).isEffectivelyLocked(layerId)) {
-                              ws.notice = 'Layer is locked';
-                              return;
-                            }
-                            selectTimelineLaneKeys(ws, layerId, n);
-                          },
-                          builder: (_, hot) => Row(
-                            children: [
-                              if (_lane(ws, i, n)?.card case final card?) ...[
-                                Flexible(
-                                  child: Text(
-                                    card,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyles.label(
-                                      hot ? Grey.g76 : Grey.g56,
+                        child: Stack(
+                          children: [
+                            if (rails.isNotEmpty)
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: CustomPaint(
+                                    painter: GroupBracketPainter(
+                                      rails: rails,
+                                      startX: Shape.z(45),
                                     ),
                                   ),
                                 ),
-                                SizedBox(width: Shape.s(5)),
-                              ],
-                              Flexible(
-                                child: Text(
-                                  _lane(ws, i, n)?.label ?? n,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyles.label(
-                                    hot ? Grey.g95 : Grey.g76,
-                                  ),
+                              ),
+                            Padding(
+                              padding: EdgeInsets.only(
+                                left: Shape.s(34),
+                                right: Shape.s(8),
+                              ),
+                              child: Pressable(
+                                cursor:
+                                    RowFlags(ws).isEffectivelyLocked(layerId)
+                                    ? MouseCursor.defer
+                                    : SystemMouseCursors.click,
+                                onTap: () {
+                                  if (RowFlags(ws)
+                                      .isEffectivelyLocked(layerId)) {
+                                    ws.notice = 'Layer is locked';
+                                    return;
+                                  }
+                                  selectTimelineLaneKeys(ws, layerId, n);
+                                },
+                                builder: (_, hot) => Row(
+                                  children: [
+                                    if (_lane(ws, i, n)?.card
+                                        case final card?) ...[
+                                      Flexible(
+                                        child: Text(
+                                          card,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyles.label(
+                                            hot ? Grey.g76 : Grey.g56,
+                                          ),
+                                        ),
+                                      ),
+                                      SizedBox(width: Shape.s(5)),
+                                    ],
+                                    Flexible(
+                                      child: Text(
+                                        _lane(ws, i, n)?.label ?? n,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyles.label(
+                                          hot ? Grey.g95 : Grey.g76,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       );
                     }

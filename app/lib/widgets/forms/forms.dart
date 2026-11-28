@@ -106,12 +106,14 @@ class TrackSpec {
     required this.solo,
     required this.lock,
     required this.clip,
+    this.badge,
   });
   final int index;
   final String name;
   final bool selected, dim, hot;
   final VoidCallback onSelect;
   final Widget kind, eye, solo, lock, clip;
+  final Widget? badge;
 }
 
 /// How a skin draws the app's controls.

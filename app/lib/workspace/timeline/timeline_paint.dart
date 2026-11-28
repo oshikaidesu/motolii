@@ -14,6 +14,18 @@ import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 
+/// One child layer's mini-bar drawn inside a Group Track bar (Ableton-style group overview).
+typedef GroupPreviewClip = ({
+  int inF,
+  int outF,
+  Color color,
+  bool dim,
+  List<int> keys,
+});
+
+/// One enclosing group's vertical bracket rail on a row, ordered outermost to innermost.
+typedef GroupRail = ({Color color, bool isLast});
+
 /// One row as drawn: a snapshot of the layer plus how the panel shows it.
 @immutable
 class TimelineRow {
@@ -44,6 +56,10 @@ class TimelineRow {
     this.laneWays,
     this.laneOn = const {},
     this.whole,
+    this.groupClips = const [],
+    this.groupCount = 0,
+    this.groupOpen = false,
+    this.groupRails = const [],
   });
 
   final int id;
@@ -76,6 +92,12 @@ class TimelineRow {
 
   /// [clipped] means the layer is cut to the layer under it; a mark before its name shows this
   final bool selected, dim, locked, clipped;
+
+  /// Child mini-clips shown inside a group's bar, total descendant count, whether unfolded, and ancestor rails.
+  final List<GroupPreviewClip> groupClips;
+  final int groupCount;
+  final bool groupOpen;
+  final List<GroupRail> groupRails;
   @override
   bool operator ==(Object other) =>
       other is TimelineRow &&
@@ -106,6 +128,18 @@ class TimelineRow {
       other.outline == outline &&
       listEquals(other.lane, lane) &&
       setEquals(other.laneOn, laneOn) &&
+      other.groupCount == groupCount &&
+      other.groupOpen == groupOpen &&
+      listEquals(other.groupRails, groupRails) &&
+      other.groupClips.length == groupClips.length &&
+      [
+        for (var i = 0; i < groupClips.length; i++)
+          other.groupClips[i].inF == groupClips[i].inF &&
+              other.groupClips[i].outF == groupClips[i].outF &&
+              other.groupClips[i].color == groupClips[i].color &&
+              other.groupClips[i].dim == groupClips[i].dim &&
+              listEquals(other.groupClips[i].keys, groupClips[i].keys),
+      ].every((same) => same) &&
       other.stretches.length == stretches.length &&
       [
         for (var i = 0; i < stretches.length; i++)
@@ -127,6 +161,10 @@ class TimelineRow {
     selected,
     dim,
     locked,
+    groupCount,
+    groupOpen,
+    groupClips.length,
+    groupRails.length,
   );
 }
 

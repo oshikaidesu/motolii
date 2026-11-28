@@ -326,8 +326,13 @@ class TimelineTracksPainter extends CustomPainter {
     final fill = trackBarFill(r),
         ink = r.dim ? Grey.g56 : WindowTokens.onAccent,
         grip = Color.lerp(fill, Grey.g00, .28)!;
+    final isGroup = r.kind == LayerKind.group;
     final mix = r.mix;
-    if (mix != null && mix.length > 1 && !r.dim) {
+    if (isGroup) {
+      // Ableton-style Group Track: recessed container with top colour cap and stacked child clip preview strips.
+      final deltaF = (outF - inF) == (r.outF - r.inF) ? inF - r.inF : 0;
+      _drawGroupBar(c, bar, rr, fill, r, view, deltaF);
+    } else if (mix != null && mix.length > 1 && !r.dim) {
       // A behaviour bar blends the colours of the layers it affects.
       c.drawRRect(
         rr,
@@ -495,6 +500,56 @@ class TimelineTracksPainter extends CustomPainter {
       }
     }
     if (lift > 0) c.restore();
+  }
+
+  /// Paints an Ableton-style Group Track overview bar: calm muted base filled edge-to-edge with stacked child clips.
+  void _drawGroupBar(
+    Canvas c,
+    Rect bar,
+    RRect rr,
+    Color fill,
+    TimelineRow r,
+    TimelineView view,
+    int deltaF,
+  ) {
+    final p = Paint();
+    final baseBg = Color.lerp(
+      Grey.g20,
+      fill,
+      r.dim ? 0.14 : (r.selected ? 0.36 : 0.24),
+    )!;
+    c.drawRRect(rr, p..color = baseBg);
+
+    final clips = r.groupClips;
+    if (clips.isEmpty) return;
+
+    c.save();
+    c.clipRRect(rr);
+    final inner = Rect.fromLTRB(
+      bar.left + 5.0,
+      bar.top + 1.0,
+      bar.right - 5.0,
+      bar.bottom - 1.0,
+    );
+    if (inner.width > 2 && inner.height > 2) {
+      c.clipRect(inner);
+      final n = clips.length;
+      final gap = n <= 4 ? 1.0 : (n <= 8 ? 0.5 : 0.0);
+      final laneH = math.max(1.0, (inner.height - gap * (n - 1)) / n);
+      final alpha = r.dim ? 0.35 : (r.groupOpen ? 0.55 : 0.88);
+      for (var k = 0; k < n; k++) {
+        final clip = clips[k];
+        final cx0 = view.x(clip.inF + deltaF);
+        final cx1 = math.max(view.x(clip.outF + deltaF), cx0 + 2.0);
+        if (cx1 < inner.left || cx0 > inner.right) continue;
+        final y = inner.top + k * (laneH + gap);
+        final clipColor = clip.dim
+            ? Grey.g44.withValues(alpha: 0.45)
+            : Color.lerp(clip.color, Grey.g20, 0.12)!.withValues(alpha: alpha);
+        c.drawRect(Rect.fromLTRB(cx0, y, cx1, y + laneH), p..color = clipColor);
+      }
+    }
+    c.restore();
   }
 
   /// Draws a clean motion-velocity strip between two keyframes on a solid-colour layer bar.

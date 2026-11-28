@@ -274,7 +274,11 @@ class TimelineRows extends ChangeNotifier {
   }
 
   /// The lane for the property [name] of [l]: its keyframe times and values as the window last read them.
-  TimelineRow laneRow(Layer l, String name) {
+  TimelineRow laneRow(
+    Layer l,
+    String name, {
+    List<GroupRail> groupRails = const [],
+  }) {
     final ws = workspace!, flags = RowFlags(ws);
     final lane = l.lanes.where((a) => a.name == name).firstOrNull;
     if (lane == null) {
@@ -287,6 +291,7 @@ class TimelineRows extends ChangeNotifier {
         keys: const [],
         picked: const {},
         lane: const [],
+        groupRails: groupRails,
       );
     }
     final keys = [
@@ -321,6 +326,7 @@ class TimelineRows extends ChangeNotifier {
           if (s.layer == l.id && s.name == name)
             if (keys.indexOf(s.from) case final idx when idx >= 0) idx,
       },
+      groupRails: groupRails,
     );
   }
 
@@ -374,17 +380,67 @@ class TimelineRows extends ChangeNotifier {
       (picksByLayer[k.layer] ??= <int>{}).add(k.frame);
     }
 
+    final byId = {for (final l in ws.layers) l.id: l};
+    // Collect descendant preview clips and counts per group in one O(N * depth) pass.
+    final groupClipsById = <int, List<GroupPreviewClip>>{};
+    final groupCountById = <int, int>{};
+    for (final l in ws.layers) {
+      final ancs = [
+        for (final p in l.ancestors(byId))
+          if (p.kind == LayerKind.group) p,
+      ];
+      if (ancs.isEmpty) continue;
+      final isDim =
+          (l.kind == LayerKind.audio
+              ? flags.isAudioMuted(l.id)
+              : flags.isEffectivelyHidden(l.id)) ||
+          (flags.anySolo && !flags.isSolo(l.id));
+      for (final g in ancs) {
+        groupCountById[g.id] = (groupCountById[g.id] ?? 0) + 1;
+        if (l.kind != LayerKind.group) {
+          (groupClipsById[g.id] ??= <GroupPreviewClip>[]).add((
+            inF: l.inF,
+            outF: l.outF,
+            color: l.tone,
+            dim: isDim,
+            keys: l.keys,
+          ));
+        }
+      }
+    }
+
+    // Track the last visible row inside each open group so bracket rails terminate with a crisp bottom hook.
+    final rowAncestorGroups = <List<Layer>>[];
+    final lastRowOfGroup = <int, int>{};
+    for (var i = 0; i < _order.length; i++) {
+      final l = ws.layers[_order[i].layer];
+      final groups = [
+        for (final p in l.ancestors(byId))
+          if (p.kind == LayerKind.group) p,
+      ].reversed.toList();
+      rowAncestorGroups.add(groups);
+      for (final g in groups) {
+        lastRowOfGroup[g.id] = i;
+      }
+    }
+
+    List<GroupRail> railsFor(int rowIdx) => [
+      for (final g in rowAncestorGroups[rowIdx])
+        (color: g.tone, isLast: lastRowOfGroup[g.id] == rowIdx),
+    ];
+
     return <TimelineRow>[
-      for (final o in order)
-        if (o.value case final n?)
-          laneRow(ws.layers[o.layer], n)
-        else if (ws.layers[o.layer] case final l)
+      for (var i = 0; i < order.length; i++)
+        if (order[i].value case final n?)
+          laneRow(ws.layers[order[i].layer], n, groupRails: railsFor(i))
+        else if (ws.layers[order[i].layer] case final l)
           () {
             final wave = _media.waveOf(ws, l);
             final audio = layerHasAudio(l) || wave != null;
             final fade = audio
                 ? readAudioFade(l, fps: WorkspaceController.fps)
                 : (fadeInF: 0, fadeOutF: 0, peak: 1.0);
+            final isGroup = l.kind == LayerKind.group;
             return TimelineRow(
               id: l.id,
               name: l.name,
@@ -416,6 +472,15 @@ class TimelineRows extends ChangeNotifier {
                 null => null,
               },
               whole: _slip.wholeOf(ws, l),
+              groupClips: isGroup
+                  ? (groupClipsById[l.id] ?? const [])
+                  : const [],
+              groupCount: isGroup ? (groupCountById[l.id] ?? 0) : 0,
+              groupOpen:
+                  isGroup &&
+                  ws.groupOpen(l.id) &&
+                  lastRowOfGroup.containsKey(l.id),
+              groupRails: railsFor(i),
             );
           }(),
     ];

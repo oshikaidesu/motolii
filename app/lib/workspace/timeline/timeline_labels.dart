@@ -12,6 +12,7 @@ import 'package:motolii/widgets/panel_header.dart';
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 import 'package:motolii/widgets/tip.dart';
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
+import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';
 
@@ -167,6 +168,7 @@ class _LabelRowState extends State<TimelineLabelRow> {
   @override
   Widget build(BuildContext context) {
     final r = widget.row, sel = r.selected;
+    final isGroup = r.kind == LayerKind.group;
     return MouseRegion(
       onEnter: (_) => setState(() => _h = true),
       onExit: (_) => setState(() => _h = false),
@@ -179,17 +181,36 @@ class _LabelRowState extends State<TimelineLabelRow> {
           dim: r.dim,
           hot: _h,
           onSelect: widget.onSelect,
+          badge: isGroup && r.groupCount > 0
+              ? Text(
+                  '${r.groupCount}',
+                  key: ValueKey('ws-tl-group-count-${r.id}'),
+                  style: TextStyles.micro(Grey.g44)
+                      .copyWith(fontSize: TextStyles.px(9)),
+                )
+              : null,
           kind: Row(
-            // A small thumbnail rows, preceded by the expand triangle if the layer has keyframes.
+            // Quiet 1px tree guides sit inside the indent column without competing with layer names.
             mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox(width: Shape.z(10) * widget.depth), // Indent layers inside a group, as in Apple Motion's Layers list and Cavalry's tree.
+              if (widget.depth > 0)
+                SizedBox(
+                  width: Shape.z(10) * widget.depth,
+                  height: TimelineMetrics.row - 1,
+                  child: r.groupRails.isNotEmpty
+                      ? CustomPaint(
+                          painter: GroupBracketPainter(rails: r.groupRails),
+                        )
+                      : null,
+                ),
               if (widget.lanes case final open?)
                 _Toggle(
                   open ? TimelineGlyphs.caretD : TimelineGlyphs.caretR,
                   on: false,
                   lit: true,
-                  tip: open ? 'Hide Keyframes' : 'Show Keyframes',
+                  tip: isGroup
+                      ? (open ? 'Fold Group' : 'Unfold Group')
+                      : (open ? 'Hide Keyframes' : 'Show Keyframes'),
                   onTap: widget.onLanes,
                 )
               else
@@ -277,4 +298,35 @@ class _Toggle extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Paints quiet 1px vertical nesting guides inside the label indent column.
+class GroupBracketPainter extends CustomPainter {
+  const GroupBracketPainter({required this.rails, this.startX});
+  final List<GroupRail> rails;
+  final double? startX;
+
+  @override
+  void paint(Canvas c, Size s) {
+    final p = Paint()
+      ..isAntiAlias = false
+      ..color = Grey.g26;
+    final step = Shape.z(10);
+    final base = startX ?? Shape.z(8);
+    for (var i = 0; i < rails.length; i++) {
+      final rail = rails[i];
+      final x = base + i * step;
+      c.drawRect(
+        Rect.fromLTWH(x, 0, 1, rail.isLast ? s.height - 4 : s.height),
+        p,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(GroupBracketPainter o) =>
+      o.startX != startX ||
+      o.rails.length != rails.length ||
+      [for (var i = 0; i < rails.length; i++) o.rails[i] == rails[i]]
+          .any((same) => !same);
 }

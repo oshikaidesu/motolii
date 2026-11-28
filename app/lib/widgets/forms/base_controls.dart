@@ -263,6 +263,7 @@ abstract final class BaseControls {
               overflow: TextOverflow.ellipsis,
             ),
           ),
+          if (t.badge != null) ...[SizedBox(width: Shape.s(4)), t.badge!],
           t.eye,
           t.solo,
           t.lock,
