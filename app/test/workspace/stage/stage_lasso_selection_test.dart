@@ -137,9 +137,7 @@ void main() {
 
   List<Offset> box(double left, double right) => [
     Offset(left, 50),
-    Offset(right, 50),
     Offset(right, 150),
-    Offset(left, 150),
   ];
 
   test('plain lasso normalizes 1-item, multi-item, and empty selection with valid lead', () {

@@ -339,91 +339,111 @@ class StageDrag extends ChangeNotifier {
     _pulling = null;
   }
 
+  /// Finds a handle or path point near [local] without starting a drag.
+  (String, String?)? _findHandle(StageViewport v, Offset local) {
+    final ws = _stage.workspace;
+    final picked = _stage.selected;
+    if (!stageConnected(ws) || picked == null) return null;
+    String? by, grip;
+    var near = 8.0;
+    if (_stage.editingPath) {
+      for (final p in [
+        ...stagePathPoints(ws, picked),
+        for (final (h, _) in stagePathHandles(ws, picked)) h,
+      ]) {
+        final d = (v.toScreen(p) - local).distance;
+        if (d > near) continue;
+        near = d;
+        by = 'point';
+        grip = null;
+      }
+    } else {
+      final handles = _stage.handles;
+      final c0 = handles['corner 0'];
+      final c1 = handles['corner 1'];
+      final c3 = handles['corner 3'];
+      final body = handles['body'];
+      // On tiny layers, prioritize whole-layer body movement near the center over cramped handles.
+      final tiny =
+          c0 != null &&
+          c1 != null &&
+          c3 != null &&
+          math.min((c1 - c0).distance, (c3 - c0).distance) < 24.0;
+      if (tiny && body != null && (body - local).distance <= 6.0) {
+        return null;
+      }
+      final alt = HardwareKeyboard.instance.isAltPressed;
+      for (final MapEntry(:key, :value) in handles.entries) {
+        final kind = switch (key.split(' ').first) {
+          'corner' => 'scale',
+          'side' => 'edge',
+          'turn' => 'turn',
+          'anchor' => 'pivot',
+          'crop' => key,
+          _ => null,
+        };
+        if (kind == null) continue;
+        // Prevent grabbing a centered anchor by accident during normal center drags; hold Alt to drag a centered anchor.
+        if (kind == 'pivot' &&
+            !alt &&
+            body != null &&
+            (value - body).distance <= 14.0) {
+          continue;
+        }
+        final d = (value - local).distance;
+        if (d > near) continue;
+        near = d;
+        by = kind;
+        grip = key;
+      }
+      // Just outside a corner the drag rotates (14.58 px zone).
+      for (var i = 0; by == null && handles.containsKey('turn') && i < 4; i++) {
+        final (c, a, b) = (
+          handles['corner $i'],
+          handles['corner ${(i + 1) % 4}'],
+          handles['corner ${(i + 3) % 4}'],
+        );
+        if (c == null ||
+            a == null ||
+            b == null ||
+            (c - a).distance < 1 ||
+            (c - b).distance < 1) {
+          continue;
+        }
+        final p = local - c,
+            u = (c - a) / (c - a).distance,
+            w = (c - b) / (c - b).distance,
+            s = p.dx * u.dx + p.dy * u.dy,
+            r = p.dx * w.dx + p.dy * w.dy;
+        if (s >= 0 && r >= 0 && s <= 14.58 && r <= 14.58) {
+          (by, grip) = ('turn', 'turn');
+        }
+      }
+    }
+    return by == null ? null : (by, grip);
+  }
+
+  /// Whether [local] sits on a handle, path point, ruler, or guide.
+  bool hasHandleOrGuideAt(StageViewport v, Offset local) {
+    if (_findHandle(v, local) != null) return true;
+    if (local.dy < v.area.top || local.dx < v.area.left) return true;
+    final ws = _stage.workspace;
+    if (!stageConnected(ws)) return false;
+    final at = v.toComposition(local), tol = 4 / v.scale;
+    for (final (axis, g) in stageGuides(ws)) {
+      if (((axis == 'x' ? at.dx : at.dy) - g).abs() <= tol) return true;
+    }
+    return false;
+  }
+
   /// Grabs a handle or path point near [local]. Returns whether one was found.
   bool handleDragStart(StageViewport v, Offset local) {
     final ws = _stage.workspace;
     final picked = _stage.selected;
     if (stageConnected(ws) && picked != null) {
-      String? by, grip;
-      var near = 8.0;
-      if (_stage.editingPath) {
-        for (final p in [
-          ...stagePathPoints(ws, picked),
-          for (final (h, _) in stagePathHandles(ws, picked)) h,
-        ]) {
-          final d = (v.toScreen(p) - local).distance;
-          if (d > near) continue;
-          near = d;
-          by = 'point';
-          grip = null;
-        }
-      } else {
-        final handles = _stage.handles;
-        final c0 = handles['corner 0'];
-        final c1 = handles['corner 1'];
-        final c3 = handles['corner 3'];
-        final body = handles['body'];
-        // On tiny layers, prioritize whole-layer body movement near the center over cramped handles.
-        final tiny =
-            c0 != null &&
-            c1 != null &&
-            c3 != null &&
-            math.min((c1 - c0).distance, (c3 - c0).distance) < 24.0;
-        if (tiny && body != null && (body - local).distance <= 6.0) {
-          return false;
-        }
-        final alt = HardwareKeyboard.instance.isAltPressed;
-        for (final MapEntry(:key, :value) in handles.entries) {
-          final kind = switch (key.split(' ').first) {
-            'corner' => 'scale',
-            'side' => 'edge',
-            'turn' => 'turn',
-            'anchor' => 'pivot',
-            'crop' => key,
-            _ => null,
-          };
-          if (kind == null) continue;
-          // Prevent grabbing a centered anchor by accident during normal center drags; hold Alt to drag a centered anchor.
-          if (kind == 'pivot' &&
-              !alt &&
-              body != null &&
-              (value - body).distance <= 14.0) {
-            continue;
-          }
-          final d = (value - local).distance;
-          if (d > near) continue;
-          near = d;
-          by = kind;
-          grip = key;
-        }
-        // Just outside a corner the drag rotates (14.58 px zone).
-        for (
-          var i = 0;
-          by == null && handles.containsKey('turn') && i < 4;
-          i++
-        ) {
-          final (c, a, b) = (
-            handles['corner $i'],
-            handles['corner ${(i + 1) % 4}'],
-            handles['corner ${(i + 3) % 4}'],
-          );
-          if (c == null ||
-              a == null ||
-              b == null ||
-              (c - a).distance < 1 ||
-              (c - b).distance < 1) {
-            continue;
-          }
-          final p = local - c,
-              u = (c - a) / (c - a).distance,
-              w = (c - b) / (c - b).distance,
-              s = p.dx * u.dx + p.dy * u.dy,
-              r = p.dx * w.dx + p.dy * w.dy;
-          if (s >= 0 && r >= 0 && s <= 14.58 && r <= 14.58) {
-            (by, grip) = ('turn', 'turn');
-          }
-        }
-      }
+      final found = _findHandle(v, local);
+      final by = found?.$1;
+      final grip = found?.$2;
       if (by != null) {
         ws.live.hold(picked);
         // Canvas coordinates, which is what the engine expects.

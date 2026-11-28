@@ -146,7 +146,8 @@ class DrawTools extends ChangeNotifier {
   }
 
   void lassoDragUpdate(Offset local) {
-    _lasso!.add(local);
+    if (_lasso == null || _lasso!.isEmpty) return;
+    _lasso = [_lasso!.first, local];
     notifyListeners();
   }
 
@@ -180,27 +181,17 @@ class DrawTools extends ChangeNotifier {
   void drawAt(StageViewport v, Offset local) =>
       drawDragEnd(v, _drawFrom = local);
 
-  /// Selects the layers whose visible bounds intersect the lasso or marquee.
+  /// Selects the layers whose visible bounds intersect the rectangular marquee.
   /// Skips locked and non-visual layers. Supports plain replace, Shift union, and Cmd toggle.
   void lassoDragEnd(StageViewport v, {bool? add, bool? span}) {
     final round = _lasso, ws = _stage.workspace;
     _lasso = null;
     notifyListeners();
-    if (round == null || round.length < 3) return;
-    // A nearly straight drag selects the box between its ends.
-    final a = round.first, z = round.last, along = z - a;
-    final straight =
-        along.distance > 4 &&
-        round.every(
-          (p) =>
-              ((p - a).dx * along.dy - (p - a).dy * along.dx).abs() /
-                  along.distance <
-              12,
-        );
-    final path = straight
-        ? (Path()..addRect(Rect.fromPoints(a, z)))
-        : (Path()..addPolygon(round, true));
-    final pathBounds = path.getBounds();
+    if (round == null || round.length < 2) return;
+    final rect = Rect.fromPoints(round.first, round.last);
+    if (rect.width < 2 && rect.height < 2) return;
+    final path = Path()..addRect(rect);
+    final pathBounds = rect;
     final scene = _stage.scene;
     final hits = <int>[];
     for (final l in scene.layers) {

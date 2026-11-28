@@ -1,4 +1,4 @@
-// The lasso being drawn and a ring on each layer picked together, over the stage.
+// The rectangular selection marquee and multi-selection bounding boxes over the stage.
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/window_tokens.dart';
@@ -28,14 +28,16 @@ class PickMarks extends StatelessWidget {
     ]), // Where the layers are in the preview shown.
     builder: (context, _) {
       final ws = WorkspaceScope.read(context);
-      final picked = [
-        for (final id in ws.many)
-          if (scene.box(id) case final b?) v.toScreen(b.c),
+      final boxes = <List<Offset>>[
+        if (ws.many.length > 1)
+          for (final id in ws.many)
+            if (scene.box(id) case final b?)
+              [for (final c in b.corners) v.toScreen(c)],
       ];
       return IgnorePointer(
         child: CustomPaint(
           size: Size.infinite,
-          painter: _MarksPainter(lasso, picked),
+          painter: _MarksPainter(lasso, boxes),
         ),
       );
     },
@@ -43,17 +45,36 @@ class PickMarks extends StatelessWidget {
 }
 
 class _MarksPainter extends CustomPainter {
-  _MarksPainter(this.lasso, this.at);
+  _MarksPainter(this.lasso, this.boxes);
   final List<Offset>? lasso;
-  final List<Offset> at;
+  final List<List<Offset>> boxes;
+
   @override
   void paint(Canvas c, Size s) {
-    final ink = linePaint(WindowTokens.accent, 1.5);
     if (lasso case final l? when l.length > 1) {
-      c.drawPath(Path()..addPolygon(l, false), ink);
+      final rect = Rect.fromPoints(l.first, l.last);
+      c.drawRect(
+        rect,
+        Paint()..color = WindowTokens.accent.withValues(alpha: 0.14),
+      );
+      c.drawRect(rect, linePaint(WindowTokens.accent, 1.0));
     }
-    for (final p in at) {
-      c.drawCircle(p, 14, ink);
+    if (boxes.isEmpty) return;
+    final perLayer = linePaint(
+      WindowTokens.accent.withValues(alpha: 0.65),
+      1.0,
+    );
+    Rect? union;
+    for (final corners in boxes) {
+      if (corners.length < 4) continue;
+      c.drawPath(Path()..addPolygon(corners, true), perLayer);
+      for (final pt in corners) {
+        final r = Rect.fromLTWH(pt.dx, pt.dy, 0, 0);
+        union = union == null ? r : union.expandToInclude(r);
+      }
+    }
+    if (union != null) {
+      c.drawRect(union, linePaint(WindowTokens.accent, 1.25));
     }
   }
 

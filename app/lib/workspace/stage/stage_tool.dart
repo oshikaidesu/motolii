@@ -10,8 +10,8 @@ const stageTools = [
   (Glyphs.ellipse, 'Ellipse', 'E'),
   (Glyphs.pen, 'Pen', 'P'),
   (Glyphs.text, 'Text', 'T'),
-  // Freehand path. B is the brush key in Photoshop and After Effects.
-  (Glyphs.brush, 'Brush', 'B'),
+  // Freehand path. Shift+B avoids conflicting with AE's Work Area Start (B).
+  (Glyphs.brush, 'Brush', '⇧B'),
   // After Effects' Unified Camera tool: a drag orbits the camera, the wheel dollies it.
   (Glyphs.camera, 'Camera', 'C'),
 ];
@@ -23,7 +23,7 @@ class StageTool {
   const StageTool({
     this.make,
     this.fromCentre = false,
-    this.snap = false,
+    this.snap = true,
     this.pivots = false,
     this.group = false,
     this.mask = false,

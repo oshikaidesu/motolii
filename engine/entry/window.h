@@ -19,6 +19,8 @@ struct Doc;
 // driver thread; survives Motolii teardown without dangling pointers.
 struct PickResult {
   std::atomic<uint32_t> entity{0};
+  std::atomic<int> hitX{0};
+  std::atomic<int> hitY{0};
   std::atomic<uint64_t> seq{0};
 };
 
@@ -30,7 +32,9 @@ struct WindowState {
   // Async GPU picking state (Filament View::pick).
   bool pickRequested = false;
   double pickX = 0.0, pickY = 0.0;
+  bool hasPickHit = false;
   int pickHit = 0;
+  int pickHitX = 0, pickHitY = 0;
   uint64_t pickSeenSeq = 0;
   std::shared_ptr<PickResult> pickResult = std::make_shared<PickResult>();
   // Layers whose changing values the window displays. Their values are included

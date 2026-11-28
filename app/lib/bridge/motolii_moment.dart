@@ -143,6 +143,13 @@ extension MotoliiMoment on Motolii {
   /// Layer id under the last Filament View::pick() query, or 0 if vacuum.
   int get pickHit => (momentSnapshot['pickHit'] as num?)?.toInt() ?? 0;
 
+  /// Composition point measured by the last Filament View::pick() result, or null.
+  Offset? get pickHitAt {
+    final x = momentSnapshot['pickX'] as num?;
+    final y = momentSnapshot['pickY'] as num?;
+    return x != null && y != null ? Offset(x.toDouble(), y.toDouble()) : null;
+  }
+
   /// How the working camera sees a camera layer, as the engine describes it (doc_gizmo). Empty means through its own view.
   String gizmo(int layer) => _momentOf(layer)?['gizmo'] as String? ?? '';
 

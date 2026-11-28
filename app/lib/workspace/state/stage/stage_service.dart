@@ -61,6 +61,9 @@ List<double>? stageBounds(WorkspaceController ws, int layer) =>
 /// Layer id hit by Filament GPU View::pick() at the last hovered point, or 0.
 int stagePickHit(WorkspaceController ws) => ws.inside?.pickHit ?? 0;
 
+/// Composition point measured by the last Filament GPU View::pick() result, or null.
+Offset? stagePickHitAt(WorkspaceController ws) => ws.inside?.pickHitAt;
+
 /// Requests a Filament GPU View::pick() at composition coordinates ([x], [y]).
 void stagePickAt(WorkspaceController ws, double x, double y) =>
     ws.inside?.pickAt(x, y);

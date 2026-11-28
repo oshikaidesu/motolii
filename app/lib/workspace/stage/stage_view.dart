@@ -13,7 +13,13 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
+    show
+        HardwareKeyboard,
+        KeyDownEvent,
+        KeyEvent,
+        KeyRepeatEvent,
+        KeyUpEvent,
+        LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
@@ -24,6 +30,7 @@ import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
 import 'package:motolii/widgets/modal_card.dart' show ModalCard;
 import 'package:motolii/widgets/single_pointer.dart';
+import 'package:motolii/widgets/text_gestures.dart' show textToType;
 import 'package:motolii/widgets/two_finger_gestures.dart';
 import 'package:motolii/workspace/commands/layer_menu.dart';
 import 'package:motolii/workspace/edits/make_relation.dart';
@@ -204,6 +211,39 @@ class _StageViewState extends State<StageView>
         (e.logicalKey == LogicalKeyboardKey.shiftLeft ||
             e.logicalKey == LogicalKeyboardKey.shiftRight)) {
       setState(() {});
+    }
+    if (e.logicalKey == LogicalKeyboardKey.space) {
+      if (_spaceHeld && e is KeyUpEvent) {
+        final panned = _spaceDragged;
+        setState(() {
+          _spaceHeld = false;
+          _spacePanning = false;
+          _spaceDragged = false;
+        });
+        if (!panned) {
+          final ws = WorkspaceScope.read(context);
+          ws.playing = !ws.playing;
+        }
+        return true;
+      }
+      if (_spaceHeld && e is KeyRepeatEvent) return true;
+      final k = HardwareKeyboard.instance;
+      if (e is KeyDownEvent &&
+          _hoverLocal != null &&
+          !ModalCard.isAnyOpen &&
+          !isEditableTextFocused() &&
+          primaryFocus?.context?.findAncestorWidgetOfExactType<CodeField>() ==
+              null &&
+          !k.isAltPressed &&
+          !k.isMetaPressed &&
+          !k.isControlPressed &&
+          !k.isShiftPressed) {
+        setState(() {
+          _spaceHeld = true;
+          _spaceDragged = false;
+        });
+        return true;
+      }
     }
     if (e is! KeyDownEvent) return false;
     // Yield to open modal dialogs, text fields, and code editors.
@@ -406,9 +446,9 @@ class _StageViewState extends State<StageView>
         slop = (5.0 / v.scale).clamp(0.0, 24.0),
         ws = WorkspaceScope.read(context);
     List<int> raw;
-    if (stageConnected(ws) &&
-        _lastPickSent != null &&
-        (d - _lastPickSent!).distance <= 12.0) {
+    // Trust Filament GPU View::pick() only when its measured composition coordinate matches the pointer.
+    final gpuAt = stageConnected(ws) ? stagePickHitAt(ws) : null;
+    if (gpuAt != null && (d - gpuAt).distance <= 12.0) {
       final gpuHit = stagePickHit(ws);
       if (gpuHit == 0) {
         // Filament GPU View::pick() reported empty vacuum; never fall back to AABB.
@@ -546,6 +586,9 @@ class _StageViewState extends State<StageView>
   );
 
   bool _midPanning = false;
+  bool _spaceHeld = false;
+  bool _spacePanning = false;
+  bool _spaceDragged = false;
 
   final _menu = GlobalKey<ContextMenuState>();
 
@@ -690,18 +733,34 @@ class _StageViewState extends State<StageView>
                   onPointerDown: (e) {
                     if (e.buttons == kMiddleMouseButton) {
                       _midPanning = true;
+                    } else if (_spaceHeld && e.buttons == kPrimaryMouseButton) {
+                      setState(() {
+                        _spacePanning = true;
+                        _spaceDragged = true;
+                      });
                     }
                   },
                   onPointerMove: (e) {
-                    if (_midPanning && (e.buttons & kMiddleMouseButton) != 0) {
+                    if ((_midPanning &&
+                            (e.buttons & kMiddleMouseButton) != 0) ||
+                        (_spacePanning &&
+                            (e.buttons & kPrimaryMouseButton) != 0)) {
                       _panBy(e.delta, v);
                     }
                   },
-                  onPointerUp: (_) => _midPanning = false,
-                  onPointerCancel: (_) => _midPanning = false,
+                  onPointerUp: (_) {
+                    _midPanning = false;
+                    if (_spacePanning) setState(() => _spacePanning = false);
+                  },
+                  onPointerCancel: (_) {
+                    _midPanning = false;
+                    if (_spacePanning) setState(() => _spacePanning = false);
+                  },
                   child: MouseRegion(
-                    cursor: _midPanning
+                    cursor: (_midPanning || _spacePanning)
                         ? SystemMouseCursors.grabbing
+                        : _spaceHeld
+                        ? SystemMouseCursors.grab
                         : stageCursor,
                     onHover: (e) {
                       final compPos = v.toComposition(e.localPosition);
@@ -800,98 +859,121 @@ class _StageViewState extends State<StageView>
                               : emptyContextMenu(context, ws),
                         );
                       },
-                      onDown: pointer.pointerDown,
-                      onMove: (p, local) => pointer.pointerMove(p, v, local),
-                      onUp: (p, local) => pointer.pointerUp(
-                        p,
-                        v,
-                        local,
-                        onTap: (localPosition) {
-                          widget.onPoke?.call();
-                          if (pickingTarget) {
-                            final hit = _hitLocal(v, localPosition),
-                                ws = WorkspaceScope.read(context);
-                            ws.setView('stage.pickTarget', false);
-                            if (hit != null && hit != activeCam) {
-                              _camera.tapLayer(hit);
-                            }
-                            return;
-                          }
-                          if (widget.tool.make == 'pen') {
-                            return _draw.pen(
-                              v,
-                              localPosition,
-                              localPosition,
-                            ); // A click makes a corner point.
-                          }
-                          if (widget.tool.make == 'brush') {
-                            return; // A stroke is drawn, not clicked.
-                          }
-                          if (widget.tool.make == 'camera') {
-                            final ws = WorkspaceScope.read(context);
-                            if (stageConnected(ws) && !ws.hasCamera) {
-                              ensureCameraLayer(ws, keepTool: true);
+                      onDown: (p, local) {
+                        if (_spaceHeld || _spacePanning) return;
+                        pointer.pointerDown(p, v, local);
+                      },
+                      onMove: (p, local) {
+                        if (_spacePanning) return;
+                        pointer.pointerMove(p, v, local);
+                      },
+                      onUp: (p, local) {
+                        if (_spacePanning) return;
+                        pointer.pointerUp(
+                          p,
+                          v,
+                          local,
+                          onTap: (localPosition) {
+                            widget.onPoke?.call();
+                            if (pickingTarget) {
+                              final hit = _hitLocal(v, localPosition),
+                                  ws = WorkspaceScope.read(context);
+                              ws.setView('stage.pickTarget', false);
+                              if (hit != null && hit != activeCam) {
+                                _camera.tapLayer(hit);
+                              }
                               return;
                             }
-                            _camera.tapLayer(_hitLocal(v, localPosition));
-                            return;
-                          }
-                          if (widget.tool.make != null) {
-                            return _draw.drawAt(
-                              v,
-                              localPosition,
-                            ); // A click creates one layer there.
-                          }
-                          final hits = _hitsLocal(v, localPosition),
-                              ws = WorkspaceScope.read(context);
-                          final alt = HardwareKeyboard.instance.isAltPressed;
-                          final hit = switch (hits) {
-                            _ when hits.isEmpty => null,
-                            // Alt+click cycles through overlapping layers under the pointer.
-                            _
-                                when alt &&
-                                    !selectedIsCamera &&
-                                    hits.length > 1 =>
-                              hits[(hits.indexOf(ws.selected ?? -1) + 1) %
-                                  hits.length],
-                            _ => hits.first,
-                          };
-                          if (selectedIsCamera &&
-                              alt &&
-                              hit != null &&
-                              hit != activeCam) {
-                            _camera.tapLayer(hit);
-                            return;
-                          }
-                          final keys = clickKeys();
-                          if (keys.add || keys.span) {
-                            return hit == null ? null : clickLayer(ws, hit); // Shift or Cmd adds or removes the layer; on empty space nothing is lost.
-                          }
-                          final twice = hit != null && hit == _tapped;
-                          _tapWait?.cancel();
-                          _tapped = twice ? null : hit;
-                          if (!twice) {
-                            _tapWait = Timer(
-                              kDoubleTapTimeout,
-                              () => _tapped = null,
-                            );
-                          }
-                          applyLayerSelection(ws, [?hit], lead: hit);
-                          final nextPath = twice && _hasEditablePath(hit)
-                              ? hit
-                              : null;
-                          final crop =
-                              twice && nextPath == null && _croppable(hit)
-                              ? hit
-                              : null;
-                          if (crop != _cropping || nextPath != _editingPath) {
-                            setState(() {
-                              _cropping = crop;
-                              _editingPath = nextPath;
-                            });
-                          }
-                        },
-                      ),
+                            if (widget.tool.make == 'pen') {
+                              return _draw.pen(
+                                v,
+                                localPosition,
+                                localPosition,
+                              ); // A click makes a corner point.
+                            }
+                            if (widget.tool.make == 'brush') {
+                              return; // A stroke is drawn, not clicked.
+                            }
+                            if (widget.tool.make == 'camera') {
+                              final ws = WorkspaceScope.read(context);
+                              if (stageConnected(ws) && !ws.hasCamera) {
+                                ensureCameraLayer(ws, keepTool: true);
+                                return;
+                              }
+                              _camera.tapLayer(_hitLocal(v, localPosition));
+                              return;
+                            }
+                            if (widget.tool.make != null) {
+                              return _draw.drawAt(
+                                v,
+                                localPosition,
+                              ); // A click creates one layer there.
+                            }
+                            final hits = _hitsLocal(v, localPosition),
+                                ws = WorkspaceScope.read(context);
+                            final alt = HardwareKeyboard.instance.isAltPressed;
+                            final hit = switch (hits) {
+                              _ when hits.isEmpty => null,
+                              // Alt+click cycles through overlapping layers under the pointer.
+                              _
+                                  when alt &&
+                                      !selectedIsCamera &&
+                                      hits.length > 1 =>
+                                hits[(hits.indexOf(ws.selected ?? -1) + 1) %
+                                    hits.length],
+                              _ => hits.first,
+                            };
+                            if (selectedIsCamera &&
+                                alt &&
+                                hit != null &&
+                                hit != activeCam) {
+                              _camera.tapLayer(hit);
+                              return;
+                            }
+                            final keys = clickKeys();
+                            if (keys.add || keys.span) {
+                              return hit == null ? null : clickLayer(ws, hit); // Shift or Cmd adds or removes the layer; on empty space nothing is lost.
+                            }
+                            final twice = hit != null && hit == _tapped;
+                            _tapWait?.cancel();
+                            _tapped = twice ? null : hit;
+                            if (!twice) {
+                              _tapWait = Timer(
+                                kDoubleTapTimeout,
+                                () => _tapped = null,
+                              );
+                            }
+                            applyLayerSelection(ws, [?hit], lead: hit);
+                            if (twice &&
+                                widget.scene.layer(hit)?.kind ==
+                                    LayerKind.text) {
+                              textToType = true;
+                              ws.front('Inspector');
+                              ws.reread();
+                              if (_cropping != null || _editingPath != null) {
+                                setState(() {
+                                  _cropping = null;
+                                  _editingPath = null;
+                                });
+                              }
+                              return;
+                            }
+                            final nextPath = twice && _hasEditablePath(hit)
+                                ? hit
+                                : null;
+                            final crop =
+                                twice && nextPath == null && _croppable(hit)
+                                ? hit
+                                : null;
+                            if (crop != _cropping || nextPath != _editingPath) {
+                              setState(() {
+                                _cropping = crop;
+                                _editingPath = nextPath;
+                              });
+                            }
+                          },
+                        );
+                      },
                       onCancel: pointer.pointerCancel,
                       child: Stack(
                         fit: StackFit.expand,

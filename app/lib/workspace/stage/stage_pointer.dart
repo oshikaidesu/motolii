@@ -1,9 +1,11 @@
 // Who owns the pointer while it is down on the stage. A drag belongs to one of five: the brush, the lasso, a drawing tool, a guide being
 // pulled out of a ruler, or the layer, handle or camera gizmo that was under it. The owner is chosen once, in this order, and start,
 // update, end and cancel each go to it; StageView only hands the pointer events over.
+import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/widgets/gestures.dart' show Gestures;
+import 'package:motolii/widgets/picks.dart' show clickKeys;
 import 'package:motolii/workspace/stage/camera_gestures.dart';
 import 'package:motolii/workspace/stage/draw_tools.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
@@ -11,6 +13,8 @@ import 'package:motolii/workspace/stage/stage_tool.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/timeline_selection.dart'
+    show applyLayerSelection;
 
 class StagePointer {
   StagePointer({
@@ -51,12 +55,25 @@ class StagePointer {
     _dragging = false;
   }
 
-  /// Unified pointer down: latches the press position before slop.
-  void pointerDown(int pointer, Offset local) {
+  /// Unified pointer down: latches press position and selects a newly hit layer immediately.
+  void pointerDown(int pointer, StageViewport v, Offset local) {
     if (_activePointer != null) return;
     _activePointer = pointer;
     _downPos = local;
     _dragging = false;
+    final w = ws();
+    if (tool().make != null ||
+        !stageConnected(w) ||
+        w.viewOf('stage.pickTarget', false)) {
+      return;
+    }
+    final keys = clickKeys();
+    if (keys.add || keys.span || HardwareKeyboard.instance.isAltPressed) return;
+    if (drag.hasHandleOrGuideAt(v, local)) return;
+    final id = hit(v, local);
+    if (id != null && id != w.selected && !w.many.contains(id)) {
+      applyLayerSelection(w, [id], lead: id);
+    }
   }
 
   /// Unified pointer move: arms a stage drag once past [Gestures.dragSlop] from the latched press position.

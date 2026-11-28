@@ -522,6 +522,7 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
             ok = 1;
           } else {
             m->window.pickRequested = false;
+            m->window.hasPickHit = false;
             m->window.pickHit = 0;
             ok = 1;
           }

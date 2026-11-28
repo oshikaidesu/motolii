@@ -20,10 +20,66 @@ using filament::math::float4;
 void canvas_measure_bent(Stage& s, Canvas2D* d) {
   if (!d->shape || d->canvasWide <= 0.f || d->canvasHigh <= 0.f) return;
   float x = 0.f, y = 0.f, w = 0.f, h = 0.f;
-  // An empty or reset shape (the 64x guard below) has no bounds to measure.
-  if (d->shape->bounds(&x, &y, &w, &h) != tvg::Result::Success ||
-      !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(w) ||
-      !std::isfinite(h) || w <= 0.f || h <= 0.f)
+  // Evaluate actual cubic Bezier points instead of ThorVG's control-point box
+  // so concave Bloat/Pucker stars never inflate bounds by 2x.
+  const tvg::PathCommand* cmds = nullptr;
+  const tvg::Point* pts = nullptr;
+  uint32_t cmdsCnt = 0, ptsCnt = 0;
+  bool tight = false;
+  if (d->shape->path(&cmds, &cmdsCnt, &pts, &ptsCnt) == tvg::Result::Success &&
+      cmds && pts && cmdsCnt > 0) {
+    float minX = 1e30f, minY = 1e30f, maxX = -1e30f, maxY = -1e30f;
+    auto grow = [&](float px, float py) {
+      if (px < minX) minX = px;
+      if (py < minY) minY = py;
+      if (px > maxX) maxX = px;
+      if (py > maxY) maxY = py;
+    };
+    tvg::Point cur{0.f, 0.f};
+    uint32_t pi = 0;
+    for (uint32_t ci = 0; ci < cmdsCnt; ++ci) {
+      switch (cmds[ci]) {
+        case tvg::PathCommand::MoveTo:
+        case tvg::PathCommand::LineTo:
+          if (pi < ptsCnt) {
+            cur = pts[pi++];
+            grow(cur.x, cur.y);
+          }
+          break;
+        case tvg::PathCommand::CubicTo:
+          if (pi + 2 < ptsCnt) {
+            const tvg::Point a = cur, b = pts[pi], c = pts[pi + 1],
+                             e = pts[pi + 2];
+            pi += 3;
+            for (int k = 1; k <= 8; ++k) {
+              const float u = (float)k / 8.f, v = 1.f - u;
+              grow(v * v * v * a.x + 3.f * v * v * u * b.x +
+                       3.f * v * u * u * c.x + u * u * u * e.x,
+                   v * v * v * a.y + 3.f * v * v * u * b.y +
+                       3.f * v * u * u * c.y + u * u * u * e.y);
+            }
+            cur = e;
+          }
+          break;
+        case tvg::PathCommand::Close:
+          break;
+      }
+    }
+    if (maxX > minX && maxY > minY) {
+      // Map path coordinates through room padding and canvasScale to texture px.
+      const float sc = d->canvasScale;
+      const float pad = d->room;
+      x = (minX + pad) * sc;
+      y = (minY + pad) * sc;
+      w = (maxX - minX) * sc;
+      h = (maxY - minY) * sc;
+      tight = true;
+    }
+  }
+  if (!tight &&
+      (d->shape->bounds(&x, &y, &w, &h) != tvg::Result::Success ||
+       !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(w) ||
+       !std::isfinite(h) || w <= 0.f || h <= 0.f))
     return;
   // The bend's bounds, 0..1 over the texture's width and height. The box
   // reaches past 0..1 when the bend overflows the texture, which is how a clip
