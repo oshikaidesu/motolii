@@ -141,11 +141,6 @@ class _EffectsShelfState extends State<EffectsShelf> {
               ? WindowTokens.accent
               : (h ? WindowTokens.raised : WindowTokens.well),
           borderRadius: Shape.round(WindowTokens.chipRadius),
-          border: isTag && !on
-              ? Border.all(
-                  color: WindowTokens.accent.withValues(alpha: h ? 0.42 : 0.22),
-                )
-              : null,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -154,8 +149,8 @@ class _EffectsShelfState extends State<EffectsShelf> {
               Text(
                 '#',
                 style: TextStyles.micro(
-                  on ? WindowTokens.onAccent : WindowTokens.accentInk,
-                ).copyWith(fontWeight: FontWeight.w700),
+                  on ? WindowTokens.onAccent.withValues(alpha: 0.72) : Grey.g56,
+                ).copyWith(fontWeight: FontWeight.w600),
               ),
             Text(
               body,

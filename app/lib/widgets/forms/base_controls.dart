@@ -150,13 +150,6 @@ abstract final class BaseControls {
                               ? WindowTokens.accent
                               : (h ? WindowTokens.raised : WindowTokens.well),
                           borderRadius: Shape.round(WindowTokens.radius),
-                          border: isTag && !on
-                              ? Border.all(
-                                  color: WindowTokens.accent.withValues(
-                                    alpha: h ? 0.45 : 0.24,
-                                  ),
-                                )
-                              : null,
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -166,9 +159,11 @@ abstract final class BaseControls {
                                 '#',
                                 style: TextStyles.micro(
                                   on
-                                      ? WindowTokens.onAccent
-                                      : WindowTokens.accentInk,
-                                ).copyWith(fontWeight: FontWeight.w700),
+                                      ? WindowTokens.onAccent.withValues(
+                                          alpha: 0.72,
+                                        )
+                                      : Grey.g56,
+                                ).copyWith(fontWeight: FontWeight.w600),
                               ),
                             Text(
                               body,

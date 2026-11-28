@@ -1,5 +1,5 @@
-// The row of filter chips at the top of a shelf, with a searchable 1,000-tag browser
-// (type scope, Popular/A–Z sort, log-scaled frequency bars, match highlight, keyboard nav, A–Z jump rail).
+// The row of filter chips at the top of a shelf, with a clean monochrome 1,000-tag command-palette browser
+// (type scope, Popular/A–Z sort, crisp hairline frequency meters, rough/Japanese search, keyboard nav, A–Z jump rail).
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
@@ -28,7 +28,7 @@ const _browserTriggerMin = 9;
 /// A row of filter chips with counts; the active one is the accent.
 /// When more than 8 tags/kinds exist (up to 1,000+), pins the active filter with a one-click clear
 /// and exposes a searchable, virtualized Tag Browser popover with Popular/A–Z sort, scope tabs,
-/// visual frequency bars, keyboard navigation, and an A–Z quick-jump rail.
+/// hairline frequency meters, rough/Japanese search, keyboard navigation, and an A–Z quick-jump rail.
 class FilterChips extends StatefulWidget {
   const FilterChips(
     this.chips, {
@@ -99,14 +99,11 @@ class _FilterChipsState extends State<FilterChips> {
                   decoration: BoxDecoration(
                     color: hot ? WindowTokens.raised : WindowTokens.well,
                     borderRadius: Shape.round(WindowTokens.radius),
-                    border: Border.all(
-                      color: WindowTokens.accent.withValues(alpha: 0.45),
-                    ),
                   ),
                   child: Glyph(
                     AppGlyphs.close,
-                    size: Shape.z(9),
-                    color: hot ? Grey.g100 : WindowTokens.accentInk,
+                    size: Shape.z(8.5),
+                    color: hot ? Grey.g100 : Grey.g63,
                   ),
                 ),
               ),
@@ -146,7 +143,7 @@ class _FilterChipsState extends State<FilterChips> {
                       : WindowTokens.well,
                   borderRadius: Shape.round(WindowTokens.radius),
                   border: Border.all(
-                    color: st.isOpen ? WindowTokens.accent : WindowTokens.line,
+                    color: st.isOpen ? Grey.g38 : WindowTokens.line,
                   ),
                 ),
                 child: Row(
@@ -155,9 +152,7 @@ class _FilterChipsState extends State<FilterChips> {
                     Glyph(
                       AppGlyphs.search,
                       size: Shape.z(9.5),
-                      color: st.isOpen || st.isHovered
-                          ? WindowTokens.accentInk
-                          : Grey.g63,
+                      color: st.isOpen || st.isHovered ? Grey.g95 : Grey.g63,
                     ),
                     SizedBox(width: Shape.s(4)),
                     Text(
@@ -207,7 +202,7 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
   _TagSort _sort = _TagSort.popular;
   int _cursor = 0;
 
-  static double get _rowHeight => Shape.z(26);
+  static double get _rowHeight => Shape.z(27);
 
   @override
   void initState() {
@@ -298,8 +293,6 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
     }
 
     final roughIds = <String>{};
-    // Rough search ("ざっくり検索"): runs automatically on typos, abbreviations (mblr -> motion-blur),
-    // and Japanese mood/concept queries (ぼかし -> #blur) via engine WordNet+RapidFuzz + local fuzzy matcher.
     if (q.length >= 2 && exactIds.length < 8) {
       final byName = {for (final c in base) c.$1: c};
       final ws = WorkspaceScope.maybeRead(context);
@@ -407,8 +400,8 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.maybeSizeOf(context) ?? const Size(800, 600);
-    final popW = math.min(Shape.z(308), math.max(240.0, screen.width - 24));
-    final popH = math.min(Shape.z(376), math.max(220.0, screen.height - 80));
+    final popW = math.min(Shape.z(312), math.max(240.0, screen.width - 20));
+    final popH = math.min(Shape.z(384), math.max(220.0, screen.height - 80));
 
     final hashCount = widget.chips.where((c) => _isHashTag(c.$1)).length;
     final kindCount = widget.chips
@@ -431,7 +424,6 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
     }
     final logMax = math.log(maxCount + 1);
 
-    // Build A–Z quick-jump index when sorted alphabetically on large lists.
     final jumpIndex = <(String letter, int row)>[];
     if (_sort == _TagSort.alpha && shown.length > 20) {
       String? lastLetter;
@@ -451,7 +443,6 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
       key: const ValueKey('ws-tag-browser'),
       width: popW,
       height: popH,
-      padding: EdgeInsets.all(Shape.s(8)),
       decoration: BoxDecoration(
         color: WindowTokens.card,
         borderRadius: Shape.round(8),
@@ -461,25 +452,18 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Search bar with live hit counter and clear button.
-          Container(
-            height: Shape.z(28),
-            padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
-            decoration: BoxDecoration(
-              color: WindowTokens.well,
-              borderRadius: Shape.round(5),
-              border: Border.all(
-                color: WindowTokens.accentInk.withValues(alpha: 0.5),
-              ),
+          // Flush command-palette search header (zero box-in-box clutter).
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              Shape.s(10),
+              Shape.s(8),
+              Shape.s(10),
+              Shape.s(8),
             ),
             child: Row(
               children: [
-                Glyph(
-                  AppGlyphs.search,
-                  size: Shape.z(11),
-                  color: WindowTokens.accentInk,
-                ),
-                SizedBox(width: Shape.s(6)),
+                Glyph(AppGlyphs.search, size: Shape.z(12), color: Grey.g63),
+                SizedBox(width: Shape.s(8)),
                 Expanded(
                   child: NakedTextField(
                     key: const ValueKey('ws-tag-browser-search'),
@@ -506,145 +490,156 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
                     ),
                   ),
                 ),
+                SizedBox(width: Shape.s(6)),
                 Text(
                   needle.isEmpty
                       ? '${shown.length}'
-                      : '${rough.isNotEmpty ? '≈ ' : ''}${shown.length}/${widget.chips.length}',
+                      : '${rough.isNotEmpty ? '≈ ' : ''}${shown.length}',
                   style: TextStyles.value(
                     rough.isNotEmpty ? WindowTokens.accentInk : Grey.g56,
                   ).copyWith(fontSize: TextStyles.px(10)),
                 ),
                 if (_queryCtrl.text.isNotEmpty) ...[
-                  SizedBox(width: Shape.s(5)),
+                  SizedBox(width: Shape.s(6)),
                   Pressable(
                     onTap: _queryCtrl.clear,
                     builder: (_, h) => Glyph(
                       AppGlyphs.close,
                       size: Shape.z(9.5),
-                      color: h ? Grey.g100 : Grey.g63,
+                      color: h ? Grey.g100 : Grey.g56,
                     ),
                   ),
                 ],
               ],
             ),
           ),
-          SizedBox(height: Shape.s(6)),
-          // Active filter indicator + 1-click clear when filtering.
-          if (widget.active != 'All') ...[
-            Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: Shape.s(7),
-                vertical: Shape.s(4),
-              ),
-              decoration: BoxDecoration(
-                color: WindowTokens.accent.withValues(alpha: 0.14),
-                borderRadius: Shape.round(5),
-                border: Border.all(
-                  color: WindowTokens.accent.withValues(alpha: 0.35),
+          Container(height: 1, color: WindowTokens.line),
+          // Unified monochrome toolbar: segmented scope control + ghost sort toggle.
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              Shape.s(8),
+              Shape.s(6),
+              Shape.s(8),
+              Shape.s(5),
+            ),
+            child: Row(
+              children: [
+                if (hasBothTypes)
+                  Container(
+                    padding: EdgeInsets.all(Shape.s(2)),
+                    decoration: BoxDecoration(
+                      color: WindowTokens.body,
+                      borderRadius: Shape.round(5),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _segTab(
+                          'All',
+                          _scope == _TagScope.all,
+                          () => setState(() {
+                            _scope = _TagScope.all;
+                            _cursor = 0;
+                          }),
+                        ),
+                        _segTab(
+                          '#Tags $hashCount',
+                          _scope == _TagScope.tags,
+                          () => setState(() {
+                            _scope = _TagScope.tags;
+                            _cursor = 0;
+                          }),
+                        ),
+                        _segTab(
+                          'Kinds $kindCount',
+                          _scope == _TagScope.kinds,
+                          () => setState(() {
+                            _scope = _TagScope.kinds;
+                            _cursor = 0;
+                          }),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Text(
+                    _sort == _TagSort.popular ? 'Popular' : 'A–Z',
+                    style: TextStyles.micro(Grey.g56),
+                  ),
+                const Spacer(),
+                Pressable(
+                  key: const ValueKey('ws-tag-browser-sort'),
+                  onTap: () => setState(() {
+                    _sort = _sort == _TagSort.popular
+                        ? _TagSort.alpha
+                        : _TagSort.popular;
+                    _cursor = 0;
+                    if (_scroll.hasClients) _scroll.jumpTo(0);
+                  }),
+                  builder: (_, h) => Container(
+                    height: Shape.z(20),
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: h ? WindowTokens.raised : null,
+                      borderRadius: Shape.round(4),
+                    ),
+                    child: Text(
+                      _sort == _TagSort.popular ? 'Popular ↓' : 'A–Z ↓',
+                      style: TextStyles.micro(h ? Grey.g95 : Grey.g63)
+                          .copyWith(fontWeight: FontWeight.w500),
+                    ),
+                  ),
                 ),
+              ],
+            ),
+          ),
+          // Active filter pill (monochrome surface, zero muddy tint).
+          if (widget.active != 'All')
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                Shape.s(10),
+                0,
+                Shape.s(10),
+                Shape.s(5),
               ),
               child: Row(
                 children: [
-                  Text('Active:', style: TextStyles.micro(Grey.g63)),
-                  SizedBox(width: Shape.s(5)),
-                  Expanded(
-                    child: Text(
-                      widget.active,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyles.micro(Grey.g95)
-                          .copyWith(fontWeight: FontWeight.w700),
+                  Text('Active', style: TextStyles.micro(Grey.g56)),
+                  SizedBox(width: Shape.s(6)),
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: Shape.s(6),
+                      vertical: Shape.s(2),
                     ),
-                  ),
-                  Pressable(
-                    onTap: () => widget.onPick('All'),
-                    builder: (_, h) => Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: Shape.s(5),
-                        vertical: Shape.s(1),
-                      ),
-                      decoration: BoxDecoration(
-                        color: h ? WindowTokens.raised : WindowTokens.well,
-                        borderRadius: Shape.round(4),
-                      ),
-                      child: Text(
-                        'Clear',
-                        style: TextStyles.micro(
-                          h ? Grey.g100 : WindowTokens.accentInk,
-                        ).copyWith(fontWeight: FontWeight.w600),
-                      ),
+                    decoration: BoxDecoration(
+                      color: WindowTokens.raised,
+                      borderRadius: Shape.round(4),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          widget.active,
+                          style: TextStyles.micro(Grey.g95)
+                              .copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        SizedBox(width: Shape.s(5)),
+                        Pressable(
+                          onTap: () => widget.onPick('All'),
+                          builder: (_, h) => Glyph(
+                            AppGlyphs.close,
+                            size: Shape.z(8),
+                            color: h ? Grey.g100 : Grey.g56,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-            SizedBox(height: Shape.s(6)),
-          ],
-          // Scope tabs (All / #Tags / Kinds) + Sort toggle (Popular / A-Z).
-          Row(
-            children: [
-              if (hasBothTypes) ...[
-                _segPill(
-                  'All',
-                  _scope == _TagScope.all,
-                  () => setState(() {
-                    _scope = _TagScope.all;
-                    _cursor = 0;
-                  }),
-                ),
-                SizedBox(width: Shape.s(3)),
-                _segPill(
-                  '#Tags $hashCount',
-                  _scope == _TagScope.tags,
-                  () => setState(() {
-                    _scope = _TagScope.tags;
-                    _cursor = 0;
-                  }),
-                ),
-                SizedBox(width: Shape.s(3)),
-                _segPill(
-                  'Kinds $kindCount',
-                  _scope == _TagScope.kinds,
-                  () => setState(() {
-                    _scope = _TagScope.kinds;
-                    _cursor = 0;
-                  }),
-                ),
-              ] else
-                Text(
-                  _sort == _TagSort.popular ? 'By popularity' : 'Alphabetical',
-                  style: TextStyles.micro(Grey.g56),
-                ),
-              const Spacer(),
-              Pressable(
-                key: const ValueKey('ws-tag-browser-sort'),
-                onTap: () => setState(() {
-                  _sort = _sort == _TagSort.popular
-                      ? _TagSort.alpha
-                      : _TagSort.popular;
-                  _cursor = 0;
-                  if (_scroll.hasClients) _scroll.jumpTo(0);
-                }),
-                builder: (_, h) => Container(
-                  height: Shape.z(20),
-                  padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: h ? WindowTokens.raised : WindowTokens.well,
-                    borderRadius: Shape.round(4),
-                    border: Border.all(color: WindowTokens.line),
-                  ),
-                  child: Text(
-                    _sort == _TagSort.popular ? 'Popular ↓' : 'A–Z ↓',
-                    style: TextStyles.micro(h ? Grey.g95 : Grey.g76)
-                        .copyWith(fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: Shape.s(6)),
-          // Main virtualized list + optional A–Z quick-jump index rail.
+          // Main virtualized list + floating A–Z quick-jump index rail.
           Expanded(
             child: shown.isEmpty
                 ? Center(
@@ -655,7 +650,7 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
                           'No matching tags',
                           style: TextStyles.label(Grey.g63),
                         ),
-                        SizedBox(height: Shape.s(4)),
+                        SizedBox(height: Shape.s(6)),
                         Pressable(
                           onTap: () {
                             _queryCtrl.clear();
@@ -663,112 +658,139 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
                           },
                           builder: (_, h) => Text(
                             'Reset filter',
-                            style: TextStyles.micro(
-                              h ? Grey.g100 : WindowTokens.accentInk,
-                            ).copyWith(fontWeight: FontWeight.w600),
+                            style: TextStyles.micro(h ? Grey.g100 : Grey.g76)
+                                .copyWith(fontWeight: FontWeight.w600),
                           ),
                         ),
                       ],
                     ),
                   )
-                : Row(
-                    children: [
-                      Expanded(
-                        child: RawScrollbar(
-                          controller: _scroll,
-                          thumbVisibility: shown.length > 14,
-                          thickness: 4,
-                          radius: const Radius.circular(2),
-                          child: ListView.builder(
+                : Padding(
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(5)),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: RawScrollbar(
                             controller: _scroll,
-                            padding: EdgeInsets.only(
-                              right: shown.length > 14 ? Shape.s(7) : 0,
+                            thumbVisibility: shown.length > 14,
+                            thickness: 3,
+                            radius: const Radius.circular(2),
+                            child: ListView.builder(
+                              controller: _scroll,
+                              padding: EdgeInsets.only(
+                                right: shown.length > 14 ? Shape.s(6) : 0,
+                              ),
+                              itemCount: shown.length,
+                              itemExtent: _rowHeight,
+                              itemBuilder: (_, i) {
+                                final (name, count) = shown[i];
+                                final active = name == widget.active;
+                                final focused = i == safeCursor;
+                                final isTag = _isHashTag(name);
+                                final bare = _bare(name);
+                                final ratio =
+                                    (name == 'All' ||
+                                        count == null ||
+                                        logMax <= 0)
+                                    ? 0.0
+                                    : (math.log(count + 1) / logMax).clamp(
+                                        0.0,
+                                        1.0,
+                                      );
+                                return _TagRow(
+                                  name: name,
+                                  bare: bare,
+                                  isTag: isTag,
+                                  count: count,
+                                  ratio: ratio,
+                                  needle: needle,
+                                  rough: rough.contains(name),
+                                  active: active,
+                                  focused: focused,
+                                  onTap: () => widget.onPick(name),
+                                );
+                              },
                             ),
-                            itemCount: shown.length,
-                            itemExtent: _rowHeight,
-                            itemBuilder: (_, i) {
-                              final (name, count) = shown[i];
-                              final active = name == widget.active;
-                              final focused = i == safeCursor;
-                              final isTag = _isHashTag(name);
-                              final bare = _bare(name);
-                              final ratio =
-                                  (name == 'All' ||
-                                      count == null ||
-                                      logMax <= 0)
-                                  ? 0.0
-                                  : (math.log(count + 1) / logMax).clamp(
-                                      0.0,
-                                      1.0,
-                                    );
-                              return _TagRow(
-                                name: name,
-                                bare: bare,
-                                isTag: isTag,
-                                count: count,
-                                ratio: ratio,
-                                needle: needle,
-                                rough: rough.contains(name),
-                                active: active,
-                                focused: focused,
-                                onTap: () => widget.onPick(name),
-                              );
-                            },
                           ),
                         ),
-                      ),
-                      if (jumpIndex.length >= 4) ...[
-                        SizedBox(width: Shape.s(3)),
-                        _AlphaJumpRail(
-                          entries: jumpIndex,
-                          onJump: (row) {
-                            setState(() => _cursor = row);
-                            _scrollToIndex(row, jumpTop: true);
-                          },
-                        ),
+                        if (jumpIndex.length >= 4) ...[
+                          SizedBox(width: Shape.s(2)),
+                          _AlphaJumpRail(
+                            entries: jumpIndex,
+                            onJump: (row) {
+                              setState(() => _cursor = row);
+                              _scrollToIndex(row, jumpTop: true);
+                            },
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
           ),
-          SizedBox(height: Shape.s(4)),
-          // Compact keyboard shortcut hint bar.
-          Row(
-            children: [
-              Text(
-                '↑↓ move · Enter pick · Esc close',
-                style: TextStyles.micro(Grey.g56)
-                    .copyWith(fontSize: TextStyles.px(9)),
-              ),
-            ],
+          // Minimal hairline footer with crisp keycap hints.
+          Container(height: 1, color: WindowTokens.line),
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: Shape.s(10),
+              vertical: Shape.s(5),
+            ),
+            child: Row(
+              children: [
+                _keyHint('↑↓', 'move'),
+                SizedBox(width: Shape.s(10)),
+                _keyHint('↵', 'pick'),
+                SizedBox(width: Shape.s(10)),
+                _keyHint('esc', 'close'),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _segPill(String label, bool on, VoidCallback onTap) => Pressable(
+  Widget _segTab(String label, bool on, VoidCallback onTap) => Pressable(
     onTap: onTap,
     builder: (_, h) => Container(
-      height: Shape.z(20),
-      padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+      height: Shape.z(18),
+      padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: on
-            ? WindowTokens.accent.withValues(alpha: 0.22)
-            : (h ? WindowTokens.raised : WindowTokens.well),
-        borderRadius: Shape.round(4),
-        border: Border.all(
-          color: on
-              ? WindowTokens.accent.withValues(alpha: 0.55)
-              : WindowTokens.line,
-        ),
+        color: on ? WindowTokens.raised : null,
+        borderRadius: Shape.round(3.5),
       ),
       child: Text(
         label,
-        style: TextStyles.micro(on ? WindowTokens.accentInk : Grey.g76)
-            .copyWith(fontWeight: on ? FontWeight.w700 : FontWeight.w500),
+        style: TextStyles.micro(on ? Grey.g95 : (h ? Grey.g76 : Grey.g56))
+            .copyWith(fontWeight: on ? FontWeight.w600 : FontWeight.w400),
       ),
     ),
+  );
+
+  Widget _keyHint(String key, String label) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: Shape.s(4),
+          vertical: Shape.s(1),
+        ),
+        decoration: BoxDecoration(
+          color: WindowTokens.well,
+          borderRadius: Shape.round(3),
+        ),
+        child: Text(
+          key,
+          style: TextStyles.micro(Grey.g63)
+              .copyWith(fontSize: TextStyles.px(8.5), height: 1.1),
+        ),
+      ),
+      SizedBox(width: Shape.s(4)),
+      Text(
+        label,
+        style: TextStyles.micro(Grey.g56).copyWith(fontSize: TextStyles.px(9)),
+      ),
+    ],
   );
 }
 
@@ -798,107 +820,113 @@ class _TagRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final dotColor = isTag
-        ? WindowTokens.accentInk
-        : (name == 'All' ? Grey.g63 : _kindDotColor(name));
-    return Pressable(
-      onTap: onTap,
-      builder: (_, hot) {
-        final bg = active
-            ? WindowTokens.accent
-            : (hot || focused ? WindowTokens.raised : null);
-        return Padding(
-          padding: EdgeInsets.symmetric(vertical: Shape.s(1)),
-          child: ClipRRect(
-            borderRadius: Shape.round(4),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (bg != null) ColoredBox(color: bg),
-                // Proportional log-scaled density bar makes high-frequency vs rare tags instantly legible.
-                if (ratio > 0 && !active)
-                  FractionallySizedBox(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: ratio,
-                    child: ColoredBox(
-                      color: (isTag ? WindowTokens.accent : dotColor)
-                          .withValues(alpha: hot || focused ? 0.14 : 0.08),
-                    ),
-                  ),
-                if (focused && !active)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Container(width: 2, color: WindowTokens.accent),
-                  ),
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
-                  child: Row(
-                    children: [
-                      if (isTag)
-                        SizedBox(
-                          width: Shape.z(11),
-                          child: Text(
-                            '#',
-                            style: TextStyles.micro(
-                              active
-                                  ? WindowTokens.onAccent
-                                  : WindowTokens.accentInk,
-                            ).copyWith(fontWeight: FontWeight.w800),
-                          ),
-                        )
-                      else
-                        Container(
-                          width: Shape.z(6),
-                          height: Shape.z(6),
-                          margin: EdgeInsets.only(right: Shape.s(5)),
+  Widget build(BuildContext context) => Pressable(
+    onTap: onTap,
+    builder: (_, hot) {
+      final lit = active || hot || focused;
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: Shape.s(1)),
+        child: Container(
+          decoration: BoxDecoration(
+            color: lit ? WindowTokens.raised : null,
+            borderRadius: Shape.round(5),
+          ),
+          child: Row(
+            children: [
+              // Surgical 2px accent indicator reserved strictly for active item (never washes the row).
+              Container(
+                width: 2,
+                height: Shape.z(13),
+                margin: EdgeInsets.only(left: Shape.s(3), right: Shape.s(6)),
+                decoration: BoxDecoration(
+                  color: active ? WindowTokens.accent : null,
+                  borderRadius: Shape.round(1),
+                ),
+              ),
+              SizedBox(
+                width: Shape.z(12),
+                child: isTag
+                    ? Text(
+                        '#',
+                        style: TextStyles.micro(
+                          active ? WindowTokens.accentInk : Grey.g56,
+                        ).copyWith(fontWeight: FontWeight.w600),
+                      )
+                    : Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          width: Shape.z(4),
+                          height: Shape.z(4),
                           decoration: BoxDecoration(
                             color: active
-                                ? WindowTokens.onAccent
-                                : dotColor.withValues(alpha: 0.85),
-                            shape: BoxShape.circle,
+                                ? WindowTokens.accent
+                                : (name == 'All' ? Grey.g56 : Grey.g38),
+                            borderRadius: Shape.round(1),
                           ),
                         ),
-                      Expanded(child: _matchText(bare, needle, active)),
-                      if (rough && !active) ...[
-                        SizedBox(width: Shape.s(4)),
-                        Text(
-                          '≈',
-                          style: TextStyles.micro(Grey.g56)
-                              .copyWith(fontWeight: FontWeight.w700),
+                      ),
+              ),
+              Expanded(child: _matchText(bare, needle, active)),
+              if (rough && !active) ...[
+                SizedBox(width: Shape.s(4)),
+                Text(
+                  '≈',
+                  style: TextStyles.micro(Grey.g56)
+                      .copyWith(fontWeight: FontWeight.w600),
+                ),
+              ],
+              if (active) ...[
+                SizedBox(width: Shape.s(5)),
+                Text(
+                  '✓',
+                  style: TextStyles.micro(WindowTokens.accentInk)
+                      .copyWith(fontWeight: FontWeight.w800),
+                ),
+              ],
+              if (count != null) ...[
+                SizedBox(width: Shape.s(8)),
+                // Crisp inline hairline frequency meter (clean monochrome, zero muddy background wash).
+                if (ratio > 0)
+                  Container(
+                    width: Shape.z(26),
+                    height: 2.5,
+                    margin: EdgeInsets.only(right: Shape.s(7)),
+                    decoration: BoxDecoration(
+                      color: WindowTokens.body,
+                      borderRadius: Shape.round(2),
+                    ),
+                    child: FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: ratio,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: active ? WindowTokens.accent : Grey.g44,
+                          borderRadius: Shape.round(2),
                         ),
-                      ],
-                      if (active) ...[
-                        SizedBox(width: Shape.s(4)),
-                        Text(
-                          '✓',
-                          style: TextStyles.micro(WindowTokens.onAccent)
-                              .copyWith(fontWeight: FontWeight.w800),
-                        ),
-                      ],
-                      if (count != null) ...[
-                        SizedBox(width: Shape.s(6)),
-                        Text(
-                          '$count',
-                          style: TextStyles.value(
-                            active ? WindowTokens.onAccent : Grey.g63,
-                          ).copyWith(fontSize: TextStyles.px(10)),
-                        ),
-                      ],
-                    ],
+                      ),
+                    ),
+                  ),
+                SizedBox(
+                  width: Shape.z(26),
+                  child: Text(
+                    '$count',
+                    textAlign: TextAlign.right,
+                    style: TextStyles.value(active ? Grey.g95 : Grey.g56)
+                        .copyWith(fontSize: TextStyles.px(10)),
                   ),
                 ),
               ],
-            ),
+              SizedBox(width: Shape.s(7)),
+            ],
           ),
-        );
-      },
-    );
-  }
+        ),
+      );
+    },
+  );
 
   Widget _matchText(String text, String q, bool active) {
-    final base = TextStyles.micro(active ? WindowTokens.onAccent : Grey.g91)
-        .copyWith(fontWeight: active ? FontWeight.w700 : FontWeight.w500);
+    final base = TextStyles.micro(active ? Grey.g100 : Grey.g91)
+        .copyWith(fontWeight: active ? FontWeight.w600 : FontWeight.w400);
     if (q.isEmpty) {
       return Text(
         text,
@@ -925,9 +953,8 @@ class _TagRow extends StatelessWidget {
           TextSpan(
             text: text.substring(idx, end),
             style: base.copyWith(
-              color: active ? WindowTokens.onAccent : WindowTokens.accentInk,
-              fontWeight: FontWeight.w800,
-              decoration: active ? TextDecoration.underline : null,
+              color: WindowTokens.accentInk,
+              fontWeight: FontWeight.w700,
             ),
           ),
           if (end < text.length) TextSpan(text: text.substring(end)),
@@ -939,18 +966,10 @@ class _TagRow extends StatelessWidget {
   }
 }
 
-Color _kindDotColor(String name) => HSLColor.fromAHSL(
-  1.0,
-  (name.hashCode.abs() * 137.508) % 360.0,
-  0.55,
-  0.62,
-).toColor();
-
 /// Lightweight fuzzy scorer for rough ASCII tag search:
 /// matches ordered subsequences (e.g. `mblr` -> `motion-blur`) and typo bigrams (e.g. `gltch` -> `glitch`).
 double _roughTagScore(String q, String target) {
   if (q.length < 2 || target.isEmpty) return 0;
-  // Ordered subsequence with word-boundary bonus.
   var qi = 0;
   var bonus = 0.0;
   var streak = 0;
@@ -974,7 +993,6 @@ double _roughTagScore(String q, String target) {
     final density = q.length / target.length;
     best = (0.50 + density * 0.35 + bonus.clamp(0.0, 0.25)).clamp(0.0, 0.99);
   }
-  // Sørensen–Dice bigram similarity tolerates transpositions and missing letters (`gltch`/`blru`).
   if (q.length >= 3 && target.length >= 3) {
     final qBi = <int, int>{};
     for (var i = 0; i < q.length - 1; i++) {
@@ -996,7 +1014,7 @@ double _roughTagScore(String q, String target) {
   return best;
 }
 
-/// Compact A–Z vertical quick-jump rail for instant navigation across 1,000+ tags.
+/// Floating A–Z vertical quick-jump rail for instant navigation across 1,000+ tags.
 class _AlphaJumpRail extends StatelessWidget {
   const _AlphaJumpRail({required this.entries, required this.onJump});
 
@@ -1027,22 +1045,18 @@ class _AlphaJumpRail extends StatelessWidget {
         onTapDown: (d) => _pickAt(d.localPosition.dy, box.maxHeight, visible),
         onVerticalDragUpdate: (d) =>
             _pickAt(d.localPosition.dy, box.maxHeight, visible),
-        child: Container(
+        child: SizedBox(
           key: const ValueKey('ws-tag-alpha-rail'),
-          width: Shape.z(15),
-          decoration: BoxDecoration(
-            color: WindowTokens.well.withValues(alpha: 0.7),
-            borderRadius: Shape.round(4),
-          ),
+          width: Shape.z(14),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
               for (final (letter, _) in visible)
                 Text(
                   letter,
-                  style: TextStyles.micro(Grey.g63).copyWith(
+                  style: TextStyles.micro(Grey.g44).copyWith(
                     fontSize: TextStyles.px(8.5),
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                     height: 1.0,
                   ),
                 ),

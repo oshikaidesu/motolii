@@ -423,19 +423,14 @@ class _ShelfPaneState extends State<ShelfPane> {
                         decoration: BoxDecoration(
                           color: h ? WindowTokens.raised : WindowTokens.well,
                           borderRadius: Shape.round(WindowTokens.chipRadius),
-                          border: Border.all(
-                            color: WindowTokens.accent.withValues(
-                              alpha: h ? 0.45 : 0.22,
-                            ),
-                          ),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
                               '#',
-                              style: TextStyles.micro(WindowTokens.accentInk)
-                                  .copyWith(fontWeight: FontWeight.w700),
+                              style: TextStyles.micro(Grey.g56)
+                                  .copyWith(fontWeight: FontWeight.w600),
                             ),
                             _highlightedTag(t, needle),
                             if (count > 0) ...[
