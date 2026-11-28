@@ -3,7 +3,13 @@
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/storage/open_in_host.dart';
+import 'package:motolii/storage/window_paths.dart' show clipboardFileThere;
+import 'package:motolii/workspace/commands/panel_requests.dart'
+    show selectedMarker;
+import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
 import 'package:motolii/workspace/state/help_readme.dart';
+import 'package:motolii/workspace/state/layers/layer_edits.dart' show wordOf;
+import 'package:motolii/workspace/state/pane.dart' show PaneStrip;
 import 'package:motolii/workspace/state/update_check.dart' show checkForUpdates;
 import 'package:motolii/workspace/workspace.dart';
 import 'package:motolii/workspace/commands/command_arrange.dart'
@@ -19,10 +25,14 @@ extension WorkspaceMenuItems on WorkspaceState {
 
   List<PlatformMenuItem> menus() {
     final does = commands();
-    PlatformMenuItem item(String label, String command) => PlatformMenuItem(
+    PlatformMenuItem item(
+      String label,
+      String command, {
+      bool enabled = true,
+    }) => PlatformMenuItem(
       label: label,
       shortcut: keymap.keyOf(command),
-      onSelected: does[command],
+      onSelected: enabled ? does[command] : null,
     );
     return [
       _motoliiMenu(),
@@ -32,6 +42,7 @@ extension WorkspaceMenuItems on WorkspaceState {
       _viewMenu(item),
       _arrangeMenu(item),
       _animationMenu(item),
+      _windowMenu(),
       _helpMenu(),
     ];
   }
@@ -49,238 +60,335 @@ extension WorkspaceMenuItems on WorkspaceState {
     ],
   );
 
-  PlatformMenu _fileMenu(PlatformMenuItem Function(String, String) item) =>
-      PlatformMenu(
-        label: 'File',
-        menus: [
-          PlatformMenuItemGroup(
-            members: [
-              item('New Document', 'file.new'),
-              item('Projects…', 'file.home'),
-              PlatformMenu(
-                label: 'Open',
-                menus: [
-                  for (final f in beside)
-                    PlatformMenuItem(
-                      label: f.split('/').last,
-                      onSelected: f == documentPath ? null : () => open(f),
-                    ),
-                ],
-              ),
+  PlatformMenu _fileMenu(
+    PlatformMenuItem Function(String, String, {bool enabled}) item,
+  ) => PlatformMenu(
+    label: 'File',
+    menus: [
+      PlatformMenuItemGroup(
+        members: [
+          item('New Document', 'file.new'),
+          item('Projects…', 'file.home'),
+          PlatformMenu(
+            label: 'Open',
+            menus: [
+              for (final f in beside)
+                PlatformMenuItem(
+                  label: f.split('/').last,
+                  onSelected: f == documentPath ? null : () => open(f),
+                ),
             ],
           ),
-          item(
-            'Export Video…',
-            'file.render',
-          ), // Live's File menu: Export Audio/Video.
-          item('Export Frame', 'file.exportFrame'),
-          item('Package Project', 'file.package'),
-          item('Import Pack (.motoliipack)…', 'file.importPack'),
-          item('Use Frame as Project Picture', 'file.poster'),
-        ],
-      );
-
-  PlatformMenu _editMenu(
-    PlatformMenuItem Function(String, String) item,
-  ) => PlatformMenu(
-    label: 'Edit',
-    menus: [
-      // Undo's label picks up what the last change touched ("Undo: Stage distance")
-      // Premiere Pro name undo steps. Redo's label stays plain, because the engine does not report the next
-      // forward step; the `ws.notice` after a redo spells out what came back.
-      PlatformMenuItemGroup(
-        members: [
-          item(undoStepName(ws, 'Undo'), 'edit.undo'),
-          item('Redo', 'edit.redo'),
         ],
       ),
-      // These menus replace the system's Edit menu, so text boxes handle their own editing keys.
-      PlatformMenuItemGroup(
-        members: [
-          item('Cut', 'edit.cut'),
-          item('Copy', 'edit.copy'),
-          item('Paste', 'edit.paste'),
-          item('Copy Style', 'edit.copyStyle'),
-          item('Paste Style', 'edit.pasteStyle'),
-          item('Save Look', 'thing.saveLook'),
-          item('Save to My Elements', 'thing.saveElement'),
-          item('Select All', 'edit.selectAll'),
-          item('Deselect All', 'edit.deselectAll'),
-          item(
-            'Select Previous Layer',
-            'layer.previous',
-          ), // After Effects' names for its ⌘↑ and ⌘↓.
-          item('Select Next Layer', 'layer.next'),
-        ],
-      ),
-      PlatformMenuItemGroup(
-        members: [
-          item('Duplicate', 'thing.duplicate'),
-          item('Convert to Outline', 'thing.outline'),
-          item('Group', 'thing.group'),
-          item('Group and Mask', 'thing.groupMask'),
-          item('Group and Exclude', 'thing.groupExclude'),
-          item('Ungroup', 'thing.ungroup'),
-          item('Unlink from Element', 'thing.unlinkElement'),
-          item('Split', 'thing.split'),
-          item('Extract Work Area', 'edit.extractWork'),
-          item('Set Work Area Start', 'edit.workStart'),
-          item('Set Work Area End', 'edit.workEnd'),
-          item('Reset Work Area', 'edit.workReset'),
-          item('Set Work Area to Selected', 'edit.workToPicked'),
-          item('Extract Sound', 'thing.extractSound'),
-          item('Rename', 'thing.rename'),
-          item('Remove', 'thing.remove'),
-        ],
-      ),
-      item('Solo', 'thing.solo'),
-      item('Keyed Values', 'thing.lanes'),
-      item('Hide', 'thing.deactivate'),
+      item(
+        'Export Video…',
+        'file.render',
+      ), // Live's File menu: Export Audio/Video.
+      item('Export Frame', 'file.exportFrame'),
+      item('Package Project', 'file.package'),
+      item('Import Pack (.motoliipack)…', 'file.importPack'),
+      item('Use Frame as Project Picture', 'file.poster'),
     ],
   );
+
+  PlatformMenu _editMenu(
+    PlatformMenuItem Function(String, String, {bool enabled}) item,
+  ) {
+    final open = projectOpen(ws);
+    final sel = ws.layer;
+    final pickedIds = ws.many.isNotEmpty
+        ? ws.many
+        : (ws.selected != null ? {ws.selected!} : const <int>{});
+    final hasSel = open && pickedIds.isNotEmpty;
+    final hasTarget =
+        hasSel ||
+        ws.keys.isNotEmpty ||
+        ws.stretches.isNotEmpty ||
+        selectedMarker.value != null;
+    final canOutline =
+        open &&
+        sel != null &&
+        wordOf(ws, sel.id, 'kind') == 'shape' &&
+        !const ['path', 'null', 'solid'].contains(wordOf(ws, sel.id, 'shape'));
+    final canUngroup =
+        hasSel && pickedIds.any((id) => wordOf(ws, id, 'shape') == 'null');
+    final canUnlink =
+        open && sel != null && wordOf(ws, sel.id, 'element').isNotEmpty;
+    final canSplit =
+        open && sel != null && ws.frame > sel.inF && ws.frame < sel.outF;
+    final selKind = open && sel != null ? wordOf(ws, sel.id, 'kind') : '';
+    final canExtractSound = selKind == 'video' || selKind == 'film';
+    final selHidden = sel != null && sel.hidden;
+    return PlatformMenu(
+      label: 'Edit',
+      menus: [
+        // Undo's label picks up what the last change touched ("Undo: Stage distance")
+        // Premiere Pro name undo steps. Redo's label stays plain, because the engine does not report the next
+        // forward step; the `ws.notice` after a redo spells out what came back.
+        PlatformMenuItemGroup(
+          members: [
+            item(undoStepName(ws, 'Undo'), 'edit.undo', enabled: open),
+            item('Redo', 'edit.redo', enabled: open),
+          ],
+        ),
+        // These menus replace the system's Edit menu, so text boxes handle their own editing keys.
+        PlatformMenuItemGroup(
+          members: [
+            item('Cut', 'edit.cut', enabled: hasTarget),
+            item('Copy', 'edit.copy', enabled: hasTarget),
+            item('Paste', 'edit.paste', enabled: open),
+            item('Copy Style', 'edit.copyStyle', enabled: hasSel),
+            item(
+              'Paste Style',
+              'edit.pasteStyle',
+              enabled: hasSel && clipboardFileThere('style'),
+            ),
+            item('Save Look', 'thing.saveLook', enabled: hasSel),
+            item('Save to My Elements', 'thing.saveElement', enabled: hasSel),
+            item(
+              'Select All',
+              'edit.selectAll',
+              enabled: open && ws.layers.isNotEmpty,
+            ),
+            item('Deselect All', 'edit.deselectAll', enabled: hasTarget),
+            item(
+              'Select Previous Layer',
+              'layer.previous',
+              enabled: open && ws.layers.isNotEmpty,
+            ), // After Effects' names for its ⌘↑ and ⌘↓.
+            item(
+              'Select Next Layer',
+              'layer.next',
+              enabled: open && ws.layers.isNotEmpty,
+            ),
+          ],
+        ),
+        PlatformMenuItemGroup(
+          members: [
+            item('Duplicate', 'thing.duplicate', enabled: hasSel),
+            item('Convert to Outline', 'thing.outline', enabled: canOutline),
+            item('Group', 'thing.group', enabled: hasSel),
+            item('Group and Mask', 'thing.groupMask', enabled: hasSel),
+            item('Group and Exclude', 'thing.groupExclude', enabled: hasSel),
+            item('Ungroup', 'thing.ungroup', enabled: canUngroup),
+            item(
+              'Unlink from Element',
+              'thing.unlinkElement',
+              enabled: canUnlink,
+            ),
+            item('Split', 'thing.split', enabled: canSplit),
+            item('Extract Work Area', 'edit.extractWork', enabled: open),
+            item('Set Work Area Start', 'edit.workStart', enabled: open),
+            item('Set Work Area End', 'edit.workEnd', enabled: open),
+            item('Reset Work Area', 'edit.workReset', enabled: open),
+            item(
+              'Set Work Area to Selected',
+              'edit.workToPicked',
+              enabled: hasSel,
+            ),
+            item(
+              'Extract Sound',
+              'thing.extractSound',
+              enabled: canExtractSound,
+            ),
+            item('Rename', 'thing.rename', enabled: open && sel != null),
+            item('Delete', 'thing.remove', enabled: hasTarget),
+          ],
+        ),
+        item('Solo', 'thing.solo', enabled: hasSel),
+        item('Keyed Values', 'thing.lanes', enabled: hasSel),
+        item(selHidden ? 'Show' : 'Hide', 'thing.deactivate', enabled: hasSel),
+      ],
+    );
+  }
 
   // Modelled on Final Cut Pro's Mark menu: Go To Beginning and End, Previous and Next Frame, as its guide's
   // "Navigate within your clips" names them. Ten frames and After Effects' J and K (previous and next visible item) sit beside them.
   // Every command is in the menu bar so that the Help menu's search finds it by name (Apple's HIG).
-  PlatformMenu _markMenu(PlatformMenuItem Function(String, String) item) =>
-      PlatformMenu(
-        label: 'Mark',
-        menus: [
-          PlatformMenu(
-            label: 'Go To',
-            menus: [
-              item('Beginning', 'frame.first'),
-              item('End', 'frame.last'),
-            ],
-          ),
-          PlatformMenu(
-            label: 'Previous',
-            menus: [
-              item('Frame', 'frame.previous'),
-              item('10 Frames', 'frame.back10'),
-              item('Visible Item', 'frame.previousStop'),
-            ],
-          ),
-          PlatformMenu(
-            label: 'Next',
-            menus: [
-              item('Frame', 'frame.next'),
-              item('10 Frames', 'frame.forward10'),
-              item('Visible Item', 'frame.nextStop'),
-            ],
-          ),
-          item(
-            'Animate All',
-            'mark.animate',
-          ), // Apple Motion's Mark > Record Animation.
-        ],
-      );
-
-  PlatformMenu _viewMenu(PlatformMenuItem Function(String, String) item) =>
-      PlatformMenu(
-        label: 'View',
-        menus: [
-          PlatformMenuItemGroup(
-            // Live's View menu: zoom of the arrangement.
-            members: [
-              item('Zoom In', 'zoom.in'),
-              item('Zoom Out', 'zoom.out'),
-              item('Zoom to Selection', 'zoom.selection'),
-              item('Zoom Back', 'zoom.back'),
-              item('Optimize Width', 'zoom.width'),
-            ],
-          ),
-          PlatformMenuItemGroup(
-            members: [
-              item('Play / Pause', 'play.continue'),
-              item('Play / Return to Start', 'play.fromStart'),
-              item('Loop', 'loop.toggle'),
-            ],
-          ),
-          PlatformMenu(
-            label: 'Skin',
-            menus: [
-              PlatformMenuItemGroup(
-                members: [
-                  PlatformMenuItem(
-                    label: 'Default',
-                    onSelected: ColorTheme.skin == null
-                        ? null
-                        : () => _wear(null),
-                  ),
-                  for (final n in ColorTheme.skinNames())
-                    PlatformMenuItem(
-                      label: n,
-                      onSelected: n == ColorTheme.skin ? null : () => _wear(n),
-                    ),
-                ],
-              ),
-              PlatformMenuItem(
-                label: 'Show Skins Folder',
-                onSelected: () => openFolderInHost(ColorTheme.skins),
-              ),
-            ],
-          ),
-        ],
-      );
-
-  PlatformMenu _arrangeMenu(
-    PlatformMenuItem Function(String, String) item,
+  PlatformMenu _markMenu(
+    PlatformMenuItem Function(String, String, {bool enabled}) item,
   ) => PlatformMenu(
-    label:
-        'Arrange', // Keynote's and Figma's Align, Alight Motion's Fit and Flip.
+    label: 'Mark',
+    menus: [
+      PlatformMenu(
+        label: 'Go To',
+        menus: [item('Beginning', 'frame.first'), item('End', 'frame.last')],
+      ),
+      PlatformMenu(
+        label: 'Previous',
+        menus: [
+          item('Frame', 'frame.previous'),
+          item('10 Frames', 'frame.back10'),
+          item('Visible Item', 'frame.previousStop'),
+        ],
+      ),
+      PlatformMenu(
+        label: 'Next',
+        menus: [
+          item('Frame', 'frame.next'),
+          item('10 Frames', 'frame.forward10'),
+          item('Visible Item', 'frame.nextStop'),
+        ],
+      ),
+      item(
+        'Animate All',
+        'mark.animate',
+      ), // Apple Motion's Mark > Record Animation.
+    ],
+  );
+
+  PlatformMenu _viewMenu(
+    PlatformMenuItem Function(String, String, {bool enabled}) item,
+  ) => PlatformMenu(
+    label: 'View',
     menus: [
       PlatformMenuItemGroup(
+        // Live's View menu: zoom of the arrangement.
         members: [
-          for (final (label, how) in workspaceAligns)
-            item(label, 'arrange.$how'),
+          item('Zoom In', 'zoom.in'),
+          item('Zoom Out', 'zoom.out'),
+          item('Zoom to Selection', 'zoom.selection'),
+          item('Zoom Back', 'zoom.back'),
+          item('Optimize Width', 'zoom.width'),
         ],
       ),
       PlatformMenuItemGroup(
         members: [
-          item('Fit to Picture', 'arrange.fit'),
-          item('Fill Picture', 'arrange.fill'),
-          item('Stretch to Picture', 'arrange.stretch'),
+          item('Play / Pause', 'play.continue'),
+          item('Play / Return to Start', 'play.fromStart'),
+          item('Loop', 'loop.toggle'),
         ],
       ),
-      PlatformMenuItemGroup(
-        members: [
-          item('Flip Horizontal', 'arrange.flipX'),
-          item('Flip Vertical', 'arrange.flipY'),
-        ],
-      ),
-      PlatformMenuItemGroup(
-        members: [
-          item('Bring Forward', 'thing.forward'),
-          item('Send Backward', 'thing.backward'),
+      PlatformMenu(
+        label: 'Skin',
+        menus: [
+          PlatformMenuItemGroup(
+            members: [
+              PlatformMenuItem(
+                label: 'Default',
+                onSelected: ColorTheme.skin == null ? null : () => _wear(null),
+              ),
+              for (final n in ColorTheme.skinNames())
+                PlatformMenuItem(
+                  label: n,
+                  onSelected: n == ColorTheme.skin ? null : () => _wear(n),
+                ),
+            ],
+          ),
+          PlatformMenuItem(
+            label: 'Show Skins Folder',
+            onSelected: () => openFolderInHost(ColorTheme.skins),
+          ),
         ],
       ),
     ],
   );
 
-  PlatformMenu _animationMenu(PlatformMenuItem Function(String, String) item) =>
-      PlatformMenu(
-        label: 'Animation',
-        menus: [
-          item('Sequence Layers', 'layers.sequence'),
-          item('Auto Duck', 'sound.duck'), // Audacity's Effect menu name: makes the selected layers quieter under the other sounds.
-          PlatformMenuItemGroup(
-            members: [
-              for (final (label, how) in workspaceTimes)
-                item(label, 'time.$how'),
-            ],
-          ),
-          PlatformMenuItemGroup(
-            // Live 42.16's Nudge Selection Left and Right, ten frames with ⇧.
-            members: [
-              item('Nudge Selection Left', 'nudge.left'),
-              item('Nudge Selection Right', 'nudge.right'),
-              item('Nudge Selection Left 10 Frames', 'nudge.left10'),
-              item('Nudge Selection Right 10 Frames', 'nudge.right10'),
-            ],
-          ),
-        ],
-      );
+  PlatformMenu _arrangeMenu(
+    PlatformMenuItem Function(String, String, {bool enabled}) item,
+  ) {
+    final hasSel =
+        projectOpen(ws) && (ws.selected != null || ws.many.isNotEmpty);
+    return PlatformMenu(
+      label: 'Arrange', // Keynote's and Figma's Align, Alight Motion's Fit and Flip.
+      menus: [
+        PlatformMenuItemGroup(
+          members: [
+            for (final (label, how) in workspaceAligns)
+              item(label, 'arrange.$how', enabled: hasSel),
+          ],
+        ),
+        PlatformMenuItemGroup(
+          members: [
+            item('Fit to Picture', 'arrange.fit', enabled: hasSel),
+            item('Fill Picture', 'arrange.fill', enabled: hasSel),
+            item('Stretch to Picture', 'arrange.stretch', enabled: hasSel),
+          ],
+        ),
+        PlatformMenuItemGroup(
+          members: [
+            item('Flip Horizontal', 'arrange.flipX', enabled: hasSel),
+            item('Flip Vertical', 'arrange.flipY', enabled: hasSel),
+          ],
+        ),
+        PlatformMenuItemGroup(
+          members: [
+            item('Bring Forward', 'thing.forward', enabled: hasSel),
+            item('Send Backward', 'thing.backward', enabled: hasSel),
+          ],
+        ),
+      ],
+    );
+  }
+
+  PlatformMenu _animationMenu(
+    PlatformMenuItem Function(String, String, {bool enabled}) item,
+  ) {
+    final hasSel =
+        projectOpen(ws) && (ws.selected != null || ws.many.isNotEmpty);
+    final hasNudge = hasSel || ws.keys.isNotEmpty || ws.stretches.isNotEmpty;
+    return PlatformMenu(
+      label: 'Animation',
+      menus: [
+        item(
+          'Sequence Layers',
+          'layers.sequence',
+          enabled: projectOpen(ws) && ws.many.length > 1,
+        ),
+        item('Auto Duck', 'sound.duck', enabled: hasSel), // Audacity's Effect menu name: makes the selected layers quieter under the other sounds.
+        PlatformMenuItemGroup(
+          members: [
+            for (final (label, how) in workspaceTimes)
+              item(label, 'time.$how', enabled: hasSel),
+          ],
+        ),
+        PlatformMenuItemGroup(
+          // Live 42.16's Nudge Selection Left and Right, ten frames with ⇧.
+          members: [
+            item('Nudge Selection Left', 'nudge.left', enabled: hasNudge),
+            item('Nudge Selection Right', 'nudge.right', enabled: hasNudge),
+            item(
+              'Nudge Selection Left 10 Frames',
+              'nudge.left10',
+              enabled: hasNudge,
+            ),
+            item(
+              'Nudge Selection Right 10 Frames',
+              'nudge.right10',
+              enabled: hasNudge,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  PlatformMenu _windowMenu() {
+    final openTabs = ws.openTabs;
+    final permanent = [
+      for (final p in ws.panes)
+        if (p.at != PaneStrip.shelves && p.at != PaneStrip.catalog) p,
+    ];
+    return PlatformMenu(
+      label: 'Window',
+      menus: [
+        PlatformMenuItemGroup(
+          members: [
+            for (final p in permanent)
+              PlatformMenuItem(
+                label: openTabs.contains(p.name) ? p.name : 'Show ${p.name}',
+                onSelected: () => ws.front(p.name),
+              ),
+          ],
+        ),
+        PlatformMenuItem(
+          label: 'Reset Layout',
+          onSelected: () => ws.resetLayout(),
+        ),
+      ],
+    );
+  }
 
   // A menu titled Help: macOS puts its search of every menu item there (Apple's HIG, the Help menu),
   // so a forgotten feature can be found by name. It also links the README, which lists what Motolii has.

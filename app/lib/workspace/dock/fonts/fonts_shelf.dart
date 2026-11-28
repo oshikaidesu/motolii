@@ -10,6 +10,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/reveal_in_finder.dart';
 import 'package:motolii/widgets/context_menu.dart';
+import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/shelf_footer.dart';
@@ -27,6 +28,7 @@ import 'package:motolii/workspace/dock/map/shelf_map_view.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
 import 'package:motolii/workspace/state/document/document_service.dart';
+import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/media/fonts_service.dart';
 import 'package:motolii/workspace/state/media/pictures_service.dart';
 
@@ -43,6 +45,14 @@ class FontsShelf extends StatefulWidget {
 
 class _FontsShelfState extends State<FontsShelf> {
   final _menu = GlobalKey<ContextMenuState>();
+  String? _tagging;
+
+  void _tagged(String family, String? to) {
+    setState(() => _tagging = null);
+    if (to != null) {
+      widget.controller.tags.setOwn('Fonts', family, to.split(RegExp(r'\s+')));
+    }
+  }
 
   void _showMenu(Offset at, List<ContextMenuItem> items) {
     final box = _menu.currentContext?.findRenderObject() as RenderBox?;
@@ -253,9 +263,13 @@ class _FontsShelfState extends State<FontsShelf> {
                           },
                           press: (p) {
                             if (byPath[p] case final f?) {
-                              // One click, as elsewhere on the map: it sets the role's font when no text layer is selected.
+                              // Match Grid/List: apply immediately on a text layer, else set the role's font.
                               c.pick(f.family);
-                              commands.toRole(f);
+                              if (c.ws.layer?.kind == LayerKind.text) {
+                                commands.setFont(f);
+                              } else {
+                                commands.toRole(f);
+                              }
                             }
                           },
                         );
@@ -287,12 +301,27 @@ class _FontsShelfState extends State<FontsShelf> {
                         footer: notHere,
                         tile: (i) {
                           final font = list[i];
+                          final starred = c.starred(font.family);
+                          final editingTags = _tagging == font.family;
                           return fontTile(
                             font,
                             c,
                             controller,
                             list: box.maxWidth < 440,
                             usedBy: usedBy(font),
+                            naming: editingTags
+                                ? TypedField(
+                                    text: controller.tags
+                                        .ownOf('Fonts', font.family)
+                                        .join(' '),
+                                    placeholder: 'tags separated by spaces',
+                                    style: TextStyles.name(Grey.g95, 11),
+                                    cursor: WindowTokens.accent,
+                                    take: true,
+                                    pickOnFocus: true,
+                                    onDone: (to) => _tagged(font.family, to),
+                                  )
+                                : null,
                             onMenu: (at) => _showMenu(at, [
                               ContextMenuItem(
                                 layerWord(c.ws, c.ws.selected ?? 0, 'kind') ==
@@ -300,6 +329,14 @@ class _FontsShelfState extends State<FontsShelf> {
                                     ? 'Apply'
                                     : 'Place',
                                 () => commands.setFont(font),
+                              ),
+                              ContextMenuItem(
+                                starred ? 'Remove Star' : 'Star',
+                                () => c.star(font.family),
+                              ),
+                              ContextMenuItem(
+                                'Tags…',
+                                () => setState(() => _tagging = font.family),
                               ),
                               if (font.path case final p?
                                   when existsFile(p)) ...[

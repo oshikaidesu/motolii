@@ -36,6 +36,7 @@ Widget fontTile(
   FontsController controller, {
   required bool list,
   String? usedBy,
+  Widget? naming,
   ValueChanged<Offset>? onMenu,
 }) {
   final commands = FontCommands(c, controller);
@@ -60,8 +61,11 @@ Widget fontTile(
     list: list,
     picked: sel,
     picks: false,
+    naming: naming,
     onMenu: onMenu,
-    // Single-click applies immediately on a text layer (no 300ms double-tap delay).
+    // Single-click applies immediately on a text layer; when no text layer is selected,
+    // double-click or drag-to-stage places a new text layer in this font.
+    onApply: onText ? null : () => commands.setFont(f),
     onTap: () {
       c.pick(f.family);
       if (onText) {

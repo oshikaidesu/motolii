@@ -84,6 +84,15 @@ class PanelLayout {
   /// The panel last brought to the front, with a count that goes up every time, so that fronting the same panel again is heard.
   (String, int)? fronted;
 
+  /// Incremented whenever the user asks to reset the active workspace layout to defaults.
+  int layoutResetCount = 0;
+
+  /// Resets the active workspace's docking layout back to its shipped default.
+  void resetLayout() {
+    layoutResetCount++;
+    _onFronted();
+  }
+
   /// Set of pane names currently open in the docking layout (kept in sync by `Panes`).
   Set<String> openTabs = const {};
 

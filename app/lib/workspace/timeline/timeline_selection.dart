@@ -184,6 +184,33 @@ List<SelectedKeyframe> orderedKeyframesFor(
   return out;
 }
 
+/// Reading-order list of all keyframes across open property lanes (visible row order × lane order × frame order),
+/// so Shift-click range selection works across multiple lanes or layers, matching [orderedStretchesFor].
+List<SelectedKeyframe> orderedLaneKeyframesFor(
+  WorkspaceController ws, {
+  int? includeLayer,
+  String? includeProperty,
+}) {
+  final visible = visibleLayerOrder(ws);
+  final byId = {for (final l in ws.layers) l.id: l};
+  final fps = WorkspaceController.fps;
+  final out = <SelectedKeyframe>[];
+  for (final id in visible) {
+    final l = byId[id];
+    if (l == null) continue;
+    final open = ws.lanesOpen(id);
+    if (!open && id != includeLayer) continue;
+    for (final lane in l.lanes) {
+      if (!open && lane.name != includeProperty) continue;
+      final frames = [for (final s in lane.at) (s * fps).round()]..sort();
+      for (final f in frames) {
+        out.add((layer: id, frame: f, property: lane.name));
+      }
+    }
+  }
+  return out;
+}
+
 /// Unified keyframe click on both layer bars and property lanes.
 void selectTimelineKeyframe(
   WorkspaceController ws,

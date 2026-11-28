@@ -7,6 +7,8 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart' show kPrimaryButton;
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_declaration.dart';
@@ -41,9 +43,21 @@ class _BlendPreviewState extends State<BlendPreview> {
   bool _moved = false;
   double _fromX = 0;
   int _fromI = 0;
+  InspectorValues? _dragDoc;
+
+  bool _onEscape(KeyEvent e) {
+    if (e is KeyDownEvent &&
+        e.logicalKey == LogicalKeyboardKey.escape &&
+        _held) {
+      _let(cancel: true);
+      return true;
+    }
+    return false;
+  }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onEscape);
     _pending.dispose();
     super.dispose();
   }
@@ -105,6 +119,8 @@ class _BlendPreviewState extends State<BlendPreview> {
                               _fromX = e.localPosition.dx;
                               _fromI = actualI;
                               _moved = false;
+                              _dragDoc = doc;
+                              HardwareKeyboard.instance.addHandler(_onEscape);
                               doc.beginGesture();
                               setState(() => _held = true);
                             },
@@ -116,7 +132,7 @@ class _BlendPreviewState extends State<BlendPreview> {
                               if (_moved) scrub(e.localPosition.dx);
                             },
                             onPointerUp: (_) => _let(),
-                            onPointerCancel: (_) => _let(),
+                            onPointerCancel: (_) => _let(cancel: true),
                             child: MouseRegion(
                               cursor: SystemMouseCursors.resizeLeftRight,
                               child: CustomPaint(
@@ -242,10 +258,16 @@ class _BlendPreviewState extends State<BlendPreview> {
     );
   }
 
-  void _let() {
+  void _let({bool cancel = false}) {
     if (!_held) return;
-    InspectorScope.of(context).doc.endGesture();
-    setState(() => _held = false);
+    HardwareKeyboard.instance.removeHandler(_onEscape);
+    final doc = _dragDoc;
+    _dragDoc = null;
+    if (cancel && doc != null) {
+      doc.set('v_blend', _fromI.toDouble());
+    }
+    (doc ?? InspectorScope.of(context).doc).endGesture();
+    if (mounted) setState(() => _held = false);
   }
 }
 
@@ -280,6 +302,22 @@ class _MatteWellState extends State<_MatteWell> {
   double _fromX = 0;
   double _fromFeather = 0;
 
+  bool _onEscape(KeyEvent e) {
+    if (e is KeyDownEvent &&
+        e.logicalKey == LogicalKeyboardKey.escape &&
+        _dragging) {
+      _endDrag(cancel: true);
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onEscape);
+    super.dispose();
+  }
+
   void _cycleMatte() {
     if (widget.matteOpts.length < 2) return;
     final next = (widget.matteIndex + 1) % widget.matteOpts.length;
@@ -289,10 +327,14 @@ class _MatteWellState extends State<_MatteWell> {
   void _toggleInvert() =>
       widget.doc.set('v_clip_invert', widget.inverted ? 0 : 1);
 
-  void _endDrag() {
+  void _endDrag({bool cancel = false}) {
     if (!_dragging) return;
+    HardwareKeyboard.instance.removeHandler(_onEscape);
+    if (cancel) {
+      widget.doc.set('v_clip_feather', _fromFeather);
+    }
     widget.doc.endGesture();
-    setState(() => _dragging = false);
+    if (mounted) setState(() => _dragging = false);
   }
 
   static String _cap(String s) =>
@@ -318,6 +360,7 @@ class _MatteWellState extends State<_MatteWell> {
                     if (!canScrub || e.buttons != kPrimaryButton) return;
                     _fromX = e.localPosition.dx;
                     _fromFeather = widget.feather;
+                    HardwareKeyboard.instance.addHandler(_onEscape);
                     widget.doc.beginGesture();
                     setState(() => _dragging = true);
                   },
@@ -330,7 +373,7 @@ class _MatteWellState extends State<_MatteWell> {
                     widget.doc.set('v_clip_feather', fp.typed(next));
                   },
                   onPointerUp: (_) => _endDrag(),
-                  onPointerCancel: (_) => _endDrag(),
+                  onPointerCancel: (_) => _endDrag(cancel: true),
                   child: CustomPaint(
                     key: const ValueKey('matte-preview'),
                     size: size,

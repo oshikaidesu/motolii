@@ -633,10 +633,10 @@ class TrackDrag extends ChangeNotifier {
         selectTimelineKeyframe(
           ws,
           key,
-          order: orderedKeyframesFor(
+          order: orderedLaneKeyframesFor(
             ws,
-            laneLayer: layer.id,
-            laneProperty: property,
+            includeLayer: layer.id,
+            includeProperty: property,
           ),
           add: k.add,
           span: k.span,
@@ -759,29 +759,36 @@ class TrackDrag extends ChangeNotifier {
         );
 
       case LaneStretchHit(:final layer, :final property):
-        // Inside any selected stretch on this lane: slide all selected stretches' boundary keyframes together.
-        final laneStretches = [
-          for (final s in ws.stretches)
-            if (s.layer == layer.id && s.name == property) s,
-        ];
+        // Inside any selected stretch on this lane: slide ALL selected stretches across lanes together.
         final f = v.frameAt(p.dx);
-        if (!laneStretches.any((s) => f >= s.from && f <= s.to)) return false;
+        final hitSelected = ws.stretches.any(
+          (s) =>
+              s.layer == layer.id &&
+              s.name == property &&
+              f >= s.from &&
+              f <= s.to,
+        );
+        if (!hitSelected) return false;
+        final flags = RowFlags(ws);
+        final activeStretches = [
+          for (final s in ws.stretches)
+            if (!flags.isEffectivelyLocked(s.layer)) s,
+        ];
+        if (activeStretches.isEmpty) return false;
         final boundary = <SelectedKeyframe>{
-          for (final s in laneStretches) ...[
-            (layer: layer.id, frame: s.from, property: property),
-            (layer: layer.id, frame: s.to, property: property),
+          for (final s in activeStretches) ...[
+            (layer: s.layer, frame: s.from, property: s.name),
+            (layer: s.layer, frame: s.to, property: s.name),
           ],
         }.toList();
         if (ws.playing) ws.playing = false;
         _slideKeys = boundary;
-        _slideStretches = laneStretches;
-        _slideCache = timeline_service.cacheSelectedSlide(
-          ws,
-          boundary,
-          property: property,
-        );
+        _slideStretches = activeStretches;
+        _slideCache = timeline_service.cacheSelectedSlide(ws, boundary);
         _span.beginKeySlide(keys: boundary, grabFrame: f.round());
-        _targets = ws.snapTargets(skip: {layer.id, ...ws.many});
+        _targets = ws.snapTargets(
+          skip: {for (final s in activeStretches) s.layer, ...ws.many},
+        );
         return true;
 
       case LaneBlankHit():

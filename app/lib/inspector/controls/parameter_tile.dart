@@ -1,6 +1,9 @@
 // One parameter as a block: the name on top, the number large under it, a picture of the value in the top-right corner.
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show kPrimaryButton;
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/chooser.dart';
@@ -19,6 +22,7 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/controls.dart';
 import 'package:motolii/widgets/forms/forms.dart' show Forms, SwitchSpec;
+import 'package:motolii/widgets/number_field_state.dart' show dragRate;
 import 'package:motolii/widgets/two_finger_gestures.dart';
 
 /// One parameter as a block: the name on top, the number large under it, a picture of the value in the top-right corner.
@@ -313,13 +317,56 @@ class _PadGlyph extends StatefulWidget {
 
 class _PadGlyphState extends State<_PadGlyph> {
   bool _drag = false, _hot = false;
+  double? _startX, _startY;
+  InspectorValues? _dragDoc;
+
+  bool _onEscape(KeyEvent e) {
+    if (e is KeyDownEvent &&
+        e.logicalKey == LogicalKeyboardKey.escape &&
+        _drag) {
+      _finish(cancel: true);
+      return true;
+    }
+    return false;
+  }
+
+  void _finish({required bool cancel}) {
+    if (!_drag) return;
+    HardwareKeyboard.instance.removeHandler(_onEscape);
+    final doc = _dragDoc;
+    final sx = _startX, sy = _startY;
+    _drag = false;
+    _dragDoc = null;
+    _startX = null;
+    _startY = null;
+    if (cancel && doc != null) {
+      final restore = <String, double>{
+        '${widget.id}.x': ?sx,
+        '${widget.id}.y': ?sy,
+      };
+      if (restore.isNotEmpty) doc.setMany(restore);
+    }
+    doc?.endGesture();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onEscape);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final x = InspectorScope.of(context), doc = x.doc, p = widget.p;
     final ix = '${widget.id}.x', iy = '${widget.id}.y';
     double step(double v, double d) => double.parse(
       p
-          .scrubbed(v + d * p.perPx, v, past: goingPast(context, doc))
+          .scrubbed(
+            v + d * p.perPx * dragRate(),
+            v,
+            past: goingPast(context, doc),
+          )
           .toStringAsFixed(math.max(p.dec, 2)),
     );
     return MouseRegion(
@@ -327,7 +374,12 @@ class _PadGlyphState extends State<_PadGlyph> {
       onEnter: (_) => setState(() => _hot = true),
       onExit: (_) => setState(() => _hot = false),
       child: Listener(
-        onPointerDown: (_) {
+        onPointerDown: (e) {
+          if (e.buttons != kPrimaryButton) return;
+          _startX = doc.get(ix);
+          _startY = doc.get(iy);
+          _dragDoc = doc;
+          HardwareKeyboard.instance.addHandler(_onEscape);
           doc.beginGesture();
           setState(() => _drag = true);
         },
@@ -338,14 +390,8 @@ class _PadGlyphState extends State<_PadGlyph> {
             iy: step(doc.get(iy) ?? 0, widget.size ? -e.delta.dy : e.delta.dy),
           });
         },
-        onPointerUp: (_) {
-          if (_drag) doc.endGesture();
-          setState(() => _drag = false);
-        },
-        onPointerCancel: (_) {
-          if (_drag) doc.endGesture();
-          setState(() => _drag = false);
-        },
+        onPointerUp: (_) => _finish(cancel: false),
+        onPointerCancel: (_) => _finish(cancel: true),
         child: Container(
           width: InspectorSkin.tile,
           height: InspectorSkin.tile,

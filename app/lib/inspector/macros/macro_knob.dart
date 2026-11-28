@@ -55,10 +55,21 @@ class _MacroKnobState extends State<MacroKnob> {
 
   String get _id => 'v_macro_${widget.slot}';
 
+  bool _onEscape(KeyEvent e) {
+    if (e is KeyDownEvent &&
+        e.logicalKey == LogicalKeyboardKey.escape &&
+        _dragging) {
+      _dragEnd(cancel: true);
+      return true;
+    }
+    return false;
+  }
+
   void _dragStart(DragStartDetails d) {
     _dragging = true;
     _startY = d.globalPosition.dy;
     _startVal = (widget.doc.get(_id) ?? 0.0).clamp(0.0, 100.0);
+    HardwareKeyboard.instance.addHandler(_onEscape);
     widget.doc.beginGesture();
     setState(() {});
   }
@@ -72,11 +83,19 @@ class _MacroKnobState extends State<MacroKnob> {
     widget.doc.setMany({_id: next});
   }
 
-  void _dragEnd() {
+  void _dragEnd({bool cancel = false}) {
     if (!_dragging) return;
+    HardwareKeyboard.instance.removeHandler(_onEscape);
     _dragging = false;
+    if (cancel) widget.doc.setMany({_id: _startVal});
     widget.doc.endGesture();
-    setState(() {});
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onEscape);
+    super.dispose();
   }
 
   @override
@@ -182,7 +201,7 @@ class _MacroKnobState extends State<MacroKnob> {
                         onVerticalDragStart: _dragStart,
                         onVerticalDragUpdate: _dragUpdate,
                         onVerticalDragEnd: (_) => _dragEnd(),
-                        onVerticalDragCancel: _dragEnd,
+                        onVerticalDragCancel: () => _dragEnd(cancel: true),
                         onDoubleTap: () => doc.set(_id, 0.0),
                         child: SizedBox(
                           width: Shape.z(36),

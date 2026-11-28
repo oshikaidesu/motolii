@@ -351,6 +351,8 @@ class WorkspaceController extends ChangeNotifier {
       layout.openDockTab(pane, onPane: onPane);
   void front(String pane) => layout.front(pane);
   (String, int)? get fronted => layout.fronted;
+  int get layoutResetCount => layout.layoutResetCount;
+  void resetLayout() => layout.resetLayout();
 
   /// The last custom tab requested to open via [openDockTab].
   (Pane, String?, int)? get dockOpened => layout.dockOpened;

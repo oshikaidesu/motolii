@@ -24,6 +24,35 @@ class RowFlags {
     return l != null && (l.hidden || l.ancestors(byId).any((p) => p.hidden));
   }
 
+  static final _unmutedVolume = <int, double>{};
+
+  /// Whether an audio layer is muted (volume near 0).
+  bool isAudioMuted(int id) {
+    if (!timeline_service.isConnected(workspace)) return false;
+    final vol = timeline_service.layerValue(
+      workspace,
+      id,
+      'volume',
+      workspace.frame / WorkspaceController.fps,
+    );
+    return vol != null && vol < 0.001;
+  }
+
+  /// Toggles mute on an audio layer by switching `volume` between 0 and its last audible level,
+  /// leaving `visible` untouched so extracted sound tracks keep their audio kind.
+  void toggleAudioMute(int id) {
+    if (!timeline_service.isConnected(workspace)) return;
+    final at = workspace.frame / WorkspaceController.fps;
+    final cur = timeline_service.layerValue(workspace, id, 'volume', at) ?? 1.0;
+    if (cur >= 0.001) {
+      _unmutedVolume[id] = cur;
+      workspace.after(timeline_service.setLayerVolume(workspace, id, 0));
+    } else {
+      final restore = _unmutedVolume[id] ?? 1.0;
+      workspace.after(timeline_service.setLayerVolume(workspace, id, restore));
+    }
+  }
+
   /// Hides the layer [id], or shows it again. It is one undo step.
   void toggleHidden(int id) {
     workspace.after(

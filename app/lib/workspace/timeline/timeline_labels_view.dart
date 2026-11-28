@@ -168,7 +168,9 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                       index: rows.order[i].layer,
                       depth: ws.depth(l),
                       row: drawn[i],
-                      hidden: flags.isHidden(l.id),
+                      hidden: l.kind == LayerKind.audio
+                          ? flags.isAudioMuted(l.id)
+                          : flags.isHidden(l.id),
                       solo: flags.isSolo(l.id),
                       lanes: l.kind == LayerKind.group
                           ? ws.groupOpen(l.id)
@@ -180,7 +182,9 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                           : ws.twirl([l.id]),
                       // Shift takes visible rows from the last one picked; Cmd adds or removes this layer.
                       onSelect: () => selectTimelineLayer(ws, l.id),
-                      onEye: () => flags.toggleHidden(l.id),
+                      onEye: () => l.kind == LayerKind.audio
+                          ? flags.toggleAudioMute(l.id)
+                          : flags.toggleHidden(l.id),
                       onSolo: () => flags.toggle('solo', l.id),
                       onLock: () {
                         // Avoid silently adding a second lock on a child inherited from a locked parent group.

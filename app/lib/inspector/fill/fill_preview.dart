@@ -6,6 +6,8 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart' show kPrimaryButton;
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/controls/link_line.dart'
@@ -67,6 +69,41 @@ class _FillPreviewState extends State<FillPreview> {
   bool _hoverHandle = false;
   bool _dragging = false;
   Offset? _down;
+  double? _startAngle;
+  double? _startScale;
+  InspectorValues? _dragDoc;
+
+  bool _onEscape(KeyEvent e) {
+    if (e is KeyDownEvent &&
+        e.logicalKey == LogicalKeyboardKey.escape &&
+        _dragging) {
+      _finishDrag(cancel: true);
+      return true;
+    }
+    return false;
+  }
+
+  void _finishDrag({required bool cancel}) {
+    if (!_dragging) return;
+    HardwareKeyboard.instance.removeHandler(_onEscape);
+    final doc = _dragDoc;
+    final sa = _startAngle, ss = _startScale;
+    _dragDoc = null;
+    _startAngle = null;
+    _startScale = null;
+    if (cancel && doc != null) {
+      if (sa != null) doc.set('v_gradient_angle', sa);
+      if (ss != null) doc.set('v_gradient_scale', ss);
+    }
+    doc?.endGesture();
+    if (mounted) setState(() => _dragging = false);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onEscape);
+    super.dispose();
+  }
 
   bool get _canDragAngle =>
       widget.hasGradient && !widget.radial && widget.angleParam != null;
@@ -173,6 +210,10 @@ class _FillPreviewState extends State<FillPreview> {
                     _down = e.localPosition;
                     if (_canDragHandle &&
                         (e.localPosition - handle).distance <= 16) {
+                      _dragDoc = doc;
+                      _startAngle = _canDragAngle ? widget.angle : null;
+                      _startScale = _canDragRadius ? widget.scale : null;
+                      HardwareKeyboard.instance.addHandler(_onEscape);
                       doc.beginGesture();
                       setState(() => _dragging = true);
                     }
@@ -185,8 +226,7 @@ class _FillPreviewState extends State<FillPreview> {
                     final d = _down;
                     _down = null;
                     if (_dragging) {
-                      doc.endGesture();
-                      setState(() => _dragging = false);
+                      _finishDrag(cancel: false);
                       return;
                     }
                     if (d != null && (e.localPosition - d).distance < 5) {
@@ -195,10 +235,7 @@ class _FillPreviewState extends State<FillPreview> {
                   },
                   onPointerCancel: (_) {
                     _down = null;
-                    if (_dragging) {
-                      doc.endGesture();
-                      setState(() => _dragging = false);
-                    }
+                    _finishDrag(cancel: true);
                   },
                   child: CustomPaint(
                     key: const ValueKey('fill-preview'),

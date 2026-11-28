@@ -1,9 +1,13 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show kPrimaryButton;
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
+import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/tokens.dart';
 
 /// A dial for an angle. The user turns it by dragging around its centre, or drags the number beside it.
@@ -18,11 +22,45 @@ class AngleDial extends StatefulWidget {
 
 class _AngleDialState extends State<AngleDial> {
   double? _last;
+  double? _startVal;
+  InspectorValues? _dragDoc;
   bool _hot = false;
+
   double _angle(Offset local) {
     // The dial is drawn around this centre. Its slot may be smaller than the size it asks for (InspectorSkin.glyph).
     final o = (context.size ?? const Size(22, 22)).center(Offset.zero);
     return math.atan2(local.dy - o.dy, local.dx - o.dx);
+  }
+
+  bool _onEscape(KeyEvent e) {
+    if (e is KeyDownEvent &&
+        e.logicalKey == LogicalKeyboardKey.escape &&
+        _last != null) {
+      _finish(cancel: true);
+      return true;
+    }
+    return false;
+  }
+
+  void _finish({required bool cancel}) {
+    if (_last == null) return;
+    HardwareKeyboard.instance.removeHandler(_onEscape);
+    final doc = _dragDoc;
+    final start = _startVal;
+    _last = null;
+    _startVal = null;
+    _dragDoc = null;
+    if (cancel && doc != null && start != null) {
+      doc.set(widget.id, start);
+    }
+    doc?.endGesture();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onEscape);
+    super.dispose();
   }
 
   @override
@@ -34,7 +72,11 @@ class _AngleDialState extends State<AngleDial> {
       onExit: (_) => setState(() => _hot = false),
       child: Listener(
         onPointerDown: (e) {
+          if (e.buttons != kPrimaryButton) return;
           _last = _angle(e.localPosition);
+          _startVal = doc.get(widget.id);
+          _dragDoc = doc;
+          HardwareKeyboard.instance.addHandler(_onEscape);
           doc.beginGesture();
         },
         onPointerMove: (e) {
@@ -56,14 +98,8 @@ class _AngleDialState extends State<AngleDial> {
           }
           doc.set(widget.id, p.typed(v).roundToDouble());
         },
-        onPointerUp: (_) {
-          if (_last != null) doc.endGesture();
-          _last = null;
-        },
-        onPointerCancel: (_) {
-          if (_last != null) doc.endGesture();
-          _last = null;
-        },
+        onPointerUp: (_) => _finish(cancel: false),
+        onPointerCancel: (_) => _finish(cancel: true),
         // Repaints when its value changes, as a number field does (InspectorValues.watch), without rebuilding the Inspector.
         child: ListenableBuilder(
           listenable: doc.watch(widget.id),

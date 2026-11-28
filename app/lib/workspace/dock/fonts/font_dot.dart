@@ -13,6 +13,7 @@ import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
 import 'package:motolii/workspace/dock/map/shelf_map.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
+import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 
 /// A font's dot on the map, inked by where it lies on the [map] (see [ShelfMap.paletteOf]).
 /// Unlike the effect thumbnails, a word is a single ink, so colour can tell which island of fonts it belongs to.
@@ -68,13 +69,18 @@ class _FontDotState extends State<FontDot> {
         when controller.dotsMaking.add(p)) {
       _make(p, g);
     }
+    final onText = c.ws.layer?.kind == LayerKind.text;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onDoubleTap: () => commands.setFont(f),
+      onDoubleTap: onText ? null : () => commands.setFont(f),
       child: Pressable(
         onTap: () {
           c.pick(f.family);
-          commands.toRole(f);
+          if (onText) {
+            commands.setFont(f);
+          } else {
+            commands.toRole(f);
+          }
         },
         builder: (context, h) => Container(
           padding: EdgeInsets.symmetric(

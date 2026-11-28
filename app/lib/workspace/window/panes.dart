@@ -95,6 +95,7 @@ class _PanesState extends State<Panes> {
 
   (String, int)? _fronted;
   (Pane, String?, int)? _dockOpened;
+  int _layoutResetCount = 0;
   final _dynamicPanes = <String, Pane>{};
   // Measured width of each pane's enclosing strip so tab labels adapt dynamically
   // without hardcoded icon-only vs named disparities.
@@ -185,10 +186,35 @@ class _PanesState extends State<Panes> {
     if (changed) _layout.rebuild();
   }
 
+  void _resetCurrentLayout() {
+    final to = widget.workspaces[_shown];
+    if (to == null) return;
+    _kept.remove(_shown);
+    final text = to.$1 == null ? _shipped(_shown) : null;
+    if (text != null) {
+      _layout.load(layout: text, parser: _ids, builder: _Areas(this));
+    } else if (to.$1 != null) {
+      _layout.root = to.$1!(_strip);
+    }
+    to.$2.forEach(_toFront);
+    _syncOpenTabs();
+  }
+
   void _follow() {
+    if (_ws!.layoutResetCount != _layoutResetCount) {
+      _layoutResetCount = _ws!.layoutResetCount;
+      _resetCurrentLayout();
+    }
     if (_ws!.fronted case final f? when f != _fronted) {
-      // A pane has asked to be brought to the front.
+      // A pane has asked to be brought to the front; if a permanent pane was closed, reopen it.
       _fronted = f;
+      if (_layout.findDockingItem(f.$1) == null) {
+        final permanent = widget.panes.where((p) => p.name == f.$1).firstOrNull;
+        if (permanent != null) {
+          _openDynamicTab(permanent);
+          return;
+        }
+      }
       _toFront(f.$1);
     }
     if (_ws!.dockOpened case final d? when d != _dockOpened) {

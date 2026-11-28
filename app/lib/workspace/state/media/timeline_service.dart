@@ -65,6 +65,10 @@ int setLayerVisible(WorkspaceController ws, int layer, bool visible) => ws
     .inside!
     .later('set', layer: layer, name: 'visible', number: visible ? 1 : 0);
 
+/// Sets an audio layer's `volume` (used for audio mute toggle without altering `visible`).
+int setLayerVolume(WorkspaceController ws, int layer, double volume) =>
+    ws.inside!.later('set', layer: layer, name: 'volume', number: volume);
+
 int setLayerClipped(WorkspaceController ws, int layer, bool clipped) => ws
     .inside!
     .later('set', layer: layer, name: 'clip', number: clipped ? 1 : 0);

@@ -5,6 +5,9 @@
 // It does not use flex_color_picker's ColorWheelPicker: that one compares the pointer's screen position
 // with its own corner, so when the window is drawn scaled down (WindowZoom, 76%) clicks missed the wheel.
 // The ring and square used here convert the position with globalToLocal, which works at any scale.
+import 'package:flutter/gestures.dart' show kPrimaryButton;
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:flutter_colorpicker/flutter_colorpicker.dart'
@@ -13,7 +16,7 @@ import 'package:flutter_colorpicker/flutter_colorpicker.dart'
 import 'package:motolii/skin/tokens.dart';
 
 /// A hue ring with a saturation and value square inside it. [onChanged] gets every new color.
-class ColorWheel extends StatelessWidget {
+class ColorWheel extends StatefulWidget {
   const ColorWheel({
     super.key,
     required this.color,
@@ -31,13 +34,60 @@ class ColorWheel extends StatelessWidget {
   static const _ring = 14.0;
 
   @override
+  State<ColorWheel> createState() => _ColorWheelState();
+}
+
+class _ColorWheelState extends State<ColorWheel> {
+  HSVColor? _startColor;
+  bool _cancelled = false;
+
+  bool _onEscape(KeyEvent e) {
+    if (e is KeyDownEvent &&
+        e.logicalKey == LogicalKeyboardKey.escape &&
+        _startColor != null) {
+      _finish(cancel: true);
+      return true;
+    }
+    return false;
+  }
+
+  void _finish({required bool cancel}) {
+    final start = _startColor;
+    if (start == null) return;
+    HardwareKeyboard.instance.removeHandler(_onEscape);
+    _startColor = null;
+    if (cancel) {
+      _cancelled = true;
+      widget.onChanged(start);
+    }
+    widget.onEnd?.call();
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onEscape);
+    super.dispose();
+  }
+
+  void _forward(HSVColor next) {
+    if (_cancelled) return;
+    widget.onChanged(next);
+  }
+
+  @override
   Widget build(BuildContext context) => Listener(
-    onPointerDown: (_) => onStart?.call(),
-    onPointerUp: (_) => onEnd?.call(),
-    onPointerCancel: (_) => onEnd?.call(),
+    onPointerDown: (e) {
+      if (e.buttons != kPrimaryButton) return;
+      _cancelled = false;
+      _startColor = widget.color;
+      HardwareKeyboard.instance.addHandler(_onEscape);
+      widget.onStart?.call();
+    },
+    onPointerUp: (_) => _finish(cancel: false),
+    onPointerCancel: (_) => _finish(cancel: true),
     child: LayoutBuilder(
       builder: (context, box) {
-        final s = box.biggest.shortestSide - _ring;
+        final s = box.biggest.shortestSide - ColorWheel._ring;
         return Stack(
           alignment: Alignment.center,
           children: [
@@ -47,21 +97,29 @@ class ColorWheel extends StatelessWidget {
             SizedBox.square(
               dimension: s,
               child: IgnorePointer(
-                child: ColorPickerHueRing(color, onChanged, strokeWidth: _ring),
+                child: ColorPickerHueRing(
+                  widget.color,
+                  _forward,
+                  strokeWidth: ColorWheel._ring,
+                ),
               ),
             ),
             SizedBox.square(
-              dimension: s + _ring,
+              dimension: s + ColorWheel._ring,
               child: Opacity(
                 opacity: 0,
-                child: ColorPickerHueRing(color, onChanged, strokeWidth: _ring),
+                child: ColorPickerHueRing(
+                  widget.color,
+                  _forward,
+                  strokeWidth: ColorWheel._ring,
+                ),
               ),
             ),
             SizedBox.square(
               dimension: s / 1.6,
               child: ClipRRect(
                 borderRadius: Shape.round(3),
-                child: ColorPickerArea(color, onChanged, PaletteType.hsv),
+                child: ColorPickerArea(widget.color, _forward, PaletteType.hsv),
               ),
             ),
           ],
