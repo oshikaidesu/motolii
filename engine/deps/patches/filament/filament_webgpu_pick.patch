@@ -1,0 +1,75 @@
+diff --git a/filament/backend/src/webgpu/WebGPUDriver.cpp b/filament/backend/src/webgpu/WebGPUDriver.cpp
+index ad409d397..dd3144c36 100644
+--- a/filament/backend/src/webgpu/WebGPUDriver.cpp
++++ b/filament/backend/src/webgpu/WebGPUDriver.cpp
+@@ -1660,10 +1665,16 @@ void WebGPUDriver::readTextureToBuffer(wgpu::Texture srcTexture, uint32_t level,
+     uint32_t readLayer{ layer };
+ 
+     bool isReadingFromOriginalTexture = true;
++    // View::pick() reads an RG32Uint picking buffer into an RGBA32Uint host struct;
++    // WebGPUBlitter uses float shaders and cannot blit uint textures, so copy RG32Uint directly.
++    const bool expandRG32ToRGBA32 =
++            srcFormat == wgpu::TextureFormat::RG32Uint &&
++            dstFormat == wgpu::TextureFormat::RGBA32Uint &&
++            srcTexture.GetSampleCount() == 1;
+ 
+     // If the source format is different from the destination (e.g. BGRA vs RGBA),
+     // we need to perform a conversion using an intermediate blit.
+-    if (conversionNecessary(srcFormat, dstFormat, pixelBufferDescriptor.type)) {
++    if (!expandRG32ToRGBA32 && conversionNecessary(srcFormat, dstFormat, pixelBufferDescriptor.type)) {
+         const wgpu::TextureDescriptor stagingDescriptor{
+                 .label = "readtexture_staging_texture",
+                 .usage = wgpu::TextureUsage::CopySrc | wgpu::TextureUsage::RenderAttachment,
+@@ -1714,8 +1725,10 @@ void WebGPUDriver::readTextureToBuffer(wgpu::Texture srcTexture, uint32_t level,
+     }
+ 
+     // Create a staging buffer to copy the texture to. WebGPU requires 256 byte alignment for buffer-to-texture copies.
+-    const size_t bytesPerPixel{ PixelBufferDescriptor::computePixelSize(
+-            pixelBufferDescriptor.format, pixelBufferDescriptor.type) };
++    const size_t bytesPerPixel{ expandRG32ToRGBA32
++            ? 8u
++            : PixelBufferDescriptor::computePixelSize(
++                    pixelBufferDescriptor.format, pixelBufferDescriptor.type) };
+     const size_t unpaddedBytesPerRow{ actualWidth * bytesPerPixel };
+     const size_t alignment{ 256 };
+     const size_t paddedBytesPerRow = { (unpaddedBytesPerRow + alignment - 1) & ~(alignment - 1) };
+@@ -1767,6 +1780,7 @@ void WebGPUDriver::readTextureToBuffer(wgpu::Texture srcTexture, uint32_t level,
+         size_t paddedBytesPerRow;
+         uint32_t width;
+         uint32_t height;
++        bool expandRG32ToRGBA32;
+         WebGPUDriver *driver;
+     };
+     auto userData = std::make_unique<UserData>(UserData{
+@@ -1774,8 +1788,9 @@ void WebGPUDriver::readTextureToBuffer(wgpu::Texture srcTexture, uint32_t level,
+             .buffer = std::move(stagingBuffer),
+             .unpaddedBytesPerRow = unpaddedBytesPerRow,
+             .paddedBytesPerRow = paddedBytesPerRow,
+-            .width = width,
++            .width = actualWidth,
+             .height = actualHeight,
++            .expandRG32ToRGBA32 = expandRG32ToRGBA32,
+             .driver = this,
+     });
+ 
+@@ -1800,7 +1815,19 @@ void WebGPUDriver::readTextureToBuffer(wgpu::Texture srcTexture, uint32_t level,
+                     char* const pDstStart = dst + p.left * bpp + p.top * dstBpr;
+ 
+                     // If padding was added for alignment, we need to copy row by row.
+-                    if (dstBpr == data->paddedBytesPerRow) {
++                    if (data->expandRG32ToRGBA32) {
++                        for (uint32_t row = 0; row < data->height; ++row) {
++                            const uint32_t* s = reinterpret_cast<const uint32_t*>(
++                                    src + row * data->paddedBytesPerRow);
++                            uint32_t* d = reinterpret_cast<uint32_t*>(pDstStart + row * dstBpr);
++                            for (uint32_t col = 0; col < data->width; ++col) {
++                                d[col * 4 + 0] = s[col * 2 + 0];
++                                d[col * 4 + 1] = s[col * 2 + 1];
++                                d[col * 4 + 2] = 0;
++                                d[col * 4 + 3] = 0;
++                            }
++                        }
++                    } else if (dstBpr == data->paddedBytesPerRow) {
+                         memcpy(pDstStart, src, dstBpr * data->height);
+                     } else {
+                         for (uint32_t i{ 0 }; i < data->height; ++i) {

@@ -477,10 +477,8 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
             const double fyTop =
                 inDesk ? m->window.pickY * m->s->desk.scale + m->s->desk.y
                        : m->window.pickY * vh / m->s->h;
-            // WebGPUDriver::readPixels reads top-down; Metal/GL read bottom-up.
-            const bool flipY = m->s->engine->getBackend() !=
-                               filament::Engine::Backend::WEBGPU;
-            const double fy = flipY ? (vh - fyTop) : fyTop;
+            // Filament View::pick() expects bottom-left origin on every backend.
+            const double fy = vh - fyTop;
             const uint32_t px = (uint32_t)std::clamp(
                 std::lround(fx), 0L, (long)vw - 1);
             const uint32_t py = (uint32_t)std::clamp(

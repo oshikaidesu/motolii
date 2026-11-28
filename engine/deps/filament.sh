@@ -19,6 +19,8 @@ fi
 (cd "$SRC" && { git apply --reverse --check "$P/filament/filament_webgpu_viewport.patch" 2>/dev/null || git apply "$P/filament/filament_webgpu_viewport.patch"; })
 # (a depth-only pass keeps a material's fragment stage: without it a shadow is its whole quad, whatever it cuts away)
 (cd "$SRC" && { git apply --reverse --check "$P/filament/filament_webgpu_depth_fragment.patch" 2>/dev/null || git apply "$P/filament/filament_webgpu_depth_fragment.patch"; })
+# (View::pick reads RG32Uint into RGBA32Uint; copy directly instead of failing through WebGPUBlitter's float shader)
+(cd "$SRC" && { git apply --reverse --check "$P/filament/filament_webgpu_pick.patch" 2>/dev/null || git apply "$P/filament/filament_webgpu_pick.patch"; })
 (cd "$SRC" && { git apply --reverse --check "$P/tint/tint_msl_let.patch" 2>/dev/null || git apply "$P/tint/tint_msl_let.patch"; })   # (a first open of a 立体 took 76 s in Apple's compiler, on one shader, for a `const`)
 WINDOWS=()
 if [[ $OSTYPE == (msys|cygwin)* ]]; then
