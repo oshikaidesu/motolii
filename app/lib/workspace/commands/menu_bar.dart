@@ -34,6 +34,7 @@ extension WorkspaceMenus on WorkspaceState {
           renderRequested.value++, // Opens the render settings window first.
       'file.exportFrame': exportFrame,
       'file.home': () => setState(() {
+        ws.playing = false;
         // Save the current project's picture first, so its card shows it as it is.
         keepPoster();
         home = true;

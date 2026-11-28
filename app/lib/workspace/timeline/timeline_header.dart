@@ -63,7 +63,9 @@ class TimelineHeader extends StatelessWidget {
               slide =
                   box.maxWidth >=
                   600; // Narrower than this, only the zoom buttons remain.
-          return Row(
+          final narrow = box.maxWidth < 580;
+          final row = Row(
+            mainAxisSize: narrow ? MainAxisSize.min : MainAxisSize.max,
             children: [
               if (mid) ...[
                 Chip(
@@ -206,7 +208,7 @@ class TimelineHeader extends StatelessWidget {
                           child: Text(
                             picked > 0
                                 ? '${layer.name}  ·  $picked key${picked == 1 ? '' : 's'}'
-                                : '${layer.name}  ·  ${layer.keys.length} keys',
+                                : '${layer.name}  ·  ${layer.keys.length} key${layer.keys.length == 1 ? '' : 's'}',
                             style: TextStyles.label(Grey.g76),
                             maxLines: 1,
                           ),
@@ -217,7 +219,7 @@ class TimelineHeader extends StatelessWidget {
                     ],
                   ),
                 ),
-              const Spacer(),
+              if (!narrow) const Spacer() else SizedBox(width: Shape.s(8)),
               _RoundButton(
                 TimelineGlyphs.minus,
                 key: const ValueKey('ws-tl-zoom-out'),
@@ -282,6 +284,12 @@ class TimelineHeader extends StatelessWidget {
               ),
             ],
           );
+          return narrow
+              ? SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: row,
+                )
+              : row;
         },
       ),
     );
@@ -483,6 +491,7 @@ class _TempoState extends State<_Tempo> {
           child: NakedButton(
             key: const ValueKey('ws-tl-bpm-tap'),
             enableFeedback: false,
+            mouseCursor: SystemMouseCursors.click,
             onPressed: _tap,
             child: Chip(label: 'Tap', look: _readout(mono: false)),
           ),

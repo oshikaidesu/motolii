@@ -56,6 +56,7 @@ class _DockHoverState extends State<DockHover> {
   bool _h = false;
   // Active while a second press would make a double-click.
   Timer? _second;
+  DateTime? _lastTapAt;
 
   @override
   void dispose() {
@@ -112,17 +113,38 @@ class _DockHoverState extends State<DockHover> {
         onPointerDown: _down,
         onPointerUp: _up,
         onPointerCancel: _up,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.picks && widget.onDoubleTap != null
-              ? null
-              : widget.onTap,
-          onDoubleTap: widget.onDoubleTap,
-          onSecondaryTapDown: widget.onMenu == null
-              ? null
-              : (d) => widget.onMenu!(d.globalPosition),
-          child: widget.builder(context, _h),
-        ),
+        child: widget.picks && widget.onDoubleTap != null
+            ? GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onDoubleTap: widget.onDoubleTap,
+                onSecondaryTapDown: widget.onMenu == null
+                    ? null
+                    : (d) => widget.onMenu!(d.globalPosition),
+                child: widget.builder(context, _h),
+              )
+            : GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onTap == null && widget.onDoubleTap == null
+                    ? null
+                    : () {
+                        final now = DateTime.now();
+                        final dbl =
+                            widget.onDoubleTap != null &&
+                            _lastTapAt != null &&
+                            now.difference(_lastTapAt!) <= kDoubleTapTimeout;
+                        if (dbl) {
+                          _lastTapAt = null;
+                          widget.onDoubleTap!();
+                          return;
+                        }
+                        _lastTapAt = now;
+                        widget.onTap?.call();
+                      },
+                onSecondaryTapDown: widget.onMenu == null
+                    ? null
+                    : (d) => widget.onMenu!(d.globalPosition),
+                child: widget.builder(context, _h),
+              ),
       ),
     ),
   );

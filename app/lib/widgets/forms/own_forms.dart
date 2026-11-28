@@ -16,27 +16,36 @@ class OwnForms extends Forms {
 
   /// A flat lime pill with dark text, or the skin's frame for it.
   @override
-  Widget action(BuildContext context, ActionSpec a) => Pressable(
-    onTap: a.onPressed,
-    builder: (_, h) => SkinFrame(
-      'render',
-      hover: h,
-      usual: BoxDecoration(
-        color: h ? WindowTokens.accentHot : WindowTokens.accent,
-        borderRadius: Shape.round(13),
-      ),
-      child: Container(
-        height: Shape.z(26),
-        padding: EdgeInsets.symmetric(horizontal: Shape.s(14)),
-        alignment: Alignment.center,
-        child: Text(
-          a.label,
-          style: TextStyles.name(WindowTokens.onAccent)
-              .copyWith(fontWeight: FontWeight.w800),
+  Widget action(BuildContext context, ActionSpec a) {
+    final enabled = a.onPressed != null;
+    return Pressable(
+      onTap: a.onPressed,
+      cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+      builder: (_, h) => Opacity(
+        opacity: enabled ? 1.0 : 0.45,
+        child: SkinFrame(
+          'render',
+          hover: enabled && h,
+          usual: BoxDecoration(
+            color: !enabled
+                ? Grey.g26
+                : (h ? WindowTokens.accentHot : WindowTokens.accent),
+            borderRadius: Shape.round(13),
+          ),
+          child: Container(
+            height: Shape.z(26),
+            padding: EdgeInsets.symmetric(horizontal: Shape.s(14)),
+            alignment: Alignment.center,
+            child: Text(
+              a.label,
+              style: TextStyles.name(enabled ? WindowTokens.onAccent : Grey.g63)
+                  .copyWith(fontWeight: FontWeight.w800),
+            ),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   /// The word On or Off next to a switch, so the state is never shown by colour alone.
   /// The word and the switch are one control
@@ -46,6 +55,7 @@ class OwnForms extends Forms {
     asSwitch: true,
     enabled: s.enabled,
     enableFeedback: false,
+    mouseCursor: s.enabled ? SystemMouseCursors.click : MouseCursor.defer,
     onChanged: s.onChanged,
     child: Row(
       mainAxisSize: MainAxisSize.min,

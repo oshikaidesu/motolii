@@ -4,6 +4,7 @@
 // links, close-zoom live animation, and a responsive fixed-height XO preview dock (never covers the map).
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart'
@@ -105,6 +106,8 @@ class _ShelfMapViewState extends State<ShelfMapView>
   final _view = TransformationController();
   final _over = ValueNotifier<String?>(null);
   final _forcesMenu = MenuController();
+  String? _lastAlikeTapId;
+  DateTime? _lastAlikeTapAt;
 
   late final AnimationController _cameraAnim =
       AnimationController(
@@ -1306,12 +1309,29 @@ class _ShelfMapViewState extends State<ShelfMapView>
                         Padding(
                           padding: EdgeInsets.only(right: gap),
                           child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
                             onEnter: (_) => _over.value = id,
                             onExit: (_) =>
                                 _over.value == id ? _over.value = null : null,
                             child: GestureDetector(
-                              onTap: () => widget.press?.call(id),
-                              onDoubleTap: () => widget.onApply?.call(id),
+                              onTap: () {
+                                final now = DateTime.now();
+                                final dbl =
+                                    widget.onApply != null &&
+                                    _lastAlikeTapId == id &&
+                                    _lastAlikeTapAt != null &&
+                                    now.difference(_lastAlikeTapAt!) <=
+                                        kDoubleTapTimeout;
+                                if (dbl) {
+                                  _lastAlikeTapId = null;
+                                  _lastAlikeTapAt = null;
+                                  widget.onApply!(id);
+                                  return;
+                                }
+                                _lastAlikeTapId = id;
+                                _lastAlikeTapAt = now;
+                                widget.press?.call(id);
+                              },
                               child: SizedBox(
                                 key: ValueKey('ws-alike-$_name-$id'),
                                 width: simTileW,

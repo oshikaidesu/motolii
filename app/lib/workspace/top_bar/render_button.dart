@@ -84,7 +84,7 @@ class _RenderState extends State<RenderButton> {
 
   // The export formats the engine writes, chosen by file extension (see render_draw.h).
   static const _formats = [
-    ('MP4', '.mp4', "H.264, with the films' sound"),
+    ('MP4', '.mp4', "H.264, with the film's sound"),
     ('MOV', '.mov', 'HEVC (Solid) or ProRes 4444 alpha (Clear), with sound'),
     ('APNG', '.apng', 'Animated PNG (lossless alpha), no sound'),
     ('WebM', '.webm', 'VP9 (supports alpha with Clear), Opus sound'),

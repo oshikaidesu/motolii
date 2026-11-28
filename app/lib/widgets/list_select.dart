@@ -97,7 +97,10 @@ class ListSelect<T> extends StatelessWidget {
         itemBuilder: (_, i) => NakedSelectOption<T>(
           value: options[i].$1,
           builder: (_, st, _) {
-            final row = _option(i, st.isHovered || st.isFocused);
+            final row = MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: _option(i, st.isHovered || st.isFocused),
+            );
             final over = hover;
             if (over == null) return row;
             return MouseRegion(

@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:naked_ui/naked_ui.dart'
     show NakedCheckbox, NakedDisclosure, NakedToggleGroup, NakedToggleOption;
@@ -1328,6 +1329,7 @@ class _XyPadState extends State<_XyPad> {
             final size = Size(box.maxWidth, st?.height ?? Shape.z(64));
             return GestureDetector(
               key: widget.padKey,
+              supportedDevices: pressingDevices,
               behavior: HitTestBehavior.opaque,
               onTapDown: (d) {
                 final (nx, ny) = _toValue(d.localPosition, size);
@@ -1528,6 +1530,7 @@ class _InteractiveSurfaceState extends State<_InteractiveSurface> {
             if (!widget.interactive) return surface;
             return GestureDetector(
               key: widget.surfaceKey,
+              supportedDevices: pressingDevices,
               behavior: HitTestBehavior.opaque,
               onTapDown: (d) {
                 final (x, y) = _norm(d.localPosition, size);

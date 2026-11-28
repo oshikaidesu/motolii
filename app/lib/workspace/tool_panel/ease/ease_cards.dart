@@ -103,6 +103,7 @@ class EaseCards extends StatelessWidget {
     );
     Widget place(int i, Widget child) => DragTarget<Object>(
       onWillAcceptWithDetails: (d) {
+        if (d.data is! Ease && d.data is! int) return false;
         if (d.data case final Ease e) onOver(e, i);
         return d.data != i && d.data != _all;
       },
@@ -126,9 +127,7 @@ class EaseCards extends StatelessWidget {
       dragAnchorStrategy: pointerDragAnchorStrategy,
       feedback: easeHeld(card(i, c), this.side),
       childWhenDragging: Opacity(opacity: .3, child: card(i, c)),
-      // Dropped on the flow or the graph, the drop target accepts it and the card stays.
-      // Dropped on the presets, the card stays too. Dropped anywhere else, it is removed.
-      onDraggableCanceled: (_, _) => onOff(i),
+      // Keep the card if the drag is cancelled or slightly misses a slot; delete explicitly via EaseOff.
       child: card(i, c),
     );
     final axis = across ? Axis.horizontal : Axis.vertical;

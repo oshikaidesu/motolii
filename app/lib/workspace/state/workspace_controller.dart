@@ -119,6 +119,7 @@ class WorkspaceController extends ChangeNotifier {
 
   /// Detaches the current engine before closing it so widgets stop reading it across async project switches.
   void detach() {
+    playhead.playing = false;
     trying = false;
     live.reset();
     project.detach();
@@ -126,6 +127,7 @@ class WorkspaceController extends ChangeNotifier {
 
   /// Connects the window to the engine [inside], resetting session-scoped state from any prior project.
   void join(Motolii inside) {
+    playhead.playing = false;
     trying = false;
     live.reset();
     selection.reset();

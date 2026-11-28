@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
@@ -197,6 +198,7 @@ class _MacroKnobState extends State<MacroKnob> {
                       cursor: SystemMouseCursors.resizeUpDown,
                       child: GestureDetector(
                         key: ValueKey('macros:knob:${widget.slot}'),
+                        supportedDevices: pressingDevices,
                         behavior: HitTestBehavior.opaque,
                         onVerticalDragStart: _dragStart,
                         onVerticalDragUpdate: _dragUpdate,

@@ -342,7 +342,7 @@ class _StageState extends State<_Stage> {
                                     fromCentre: (_opts['ell.from'] ?? 0) == 1,
                                     snap:
                                         _tool == 0 &&
-                                        (_opts['sel.snap'] ?? 0) == 1,
+                                        (_opts['sel.snap'] ?? 1) == 1,
                                     pivots: (_opts['sel.pivot'] ?? 0) == 1,
                                     group:
                                         _tool == 0 &&

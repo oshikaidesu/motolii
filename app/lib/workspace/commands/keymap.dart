@@ -108,6 +108,89 @@ const defaultKeys = <(String, String)>[
   ('alt+c', 'camera.alignToView'),
 ];
 
+/// Human-readable titles for every built-in command ID, shown in Settings → Shortcuts.
+const commandTitles = <String, String>{
+  'file.new': 'New Project',
+  'file.home': 'Projects Home',
+  'file.render': 'Render Video',
+  'file.exportFrame': 'Export Frame',
+  'edit.undo': 'Undo',
+  'edit.redo': 'Redo',
+  'edit.cut': 'Cut',
+  'edit.copy': 'Copy',
+  'edit.paste': 'Paste',
+  'edit.copyStyle': 'Copy Style',
+  'edit.pasteStyle': 'Paste Style',
+  'edit.selectAll': 'Select All',
+  'edit.deselectAll': 'Deselect All',
+  'edit.workToPicked': 'Set Work Area to Selection',
+  'edit.workStart': 'Set Work Area Start',
+  'edit.workEnd': 'Set Work Area End',
+  'edit.workReset': 'Reset Work Area',
+  'thing.duplicate': 'Duplicate Layer',
+  'thing.group': 'Group Layers',
+  'thing.ungroup': 'Ungroup Layers',
+  'thing.forward': 'Bring Forward',
+  'thing.backward': 'Send Backward',
+  'thing.split': 'Split Layer at Playhead',
+  'time.playhead': 'Move Layer Start to Playhead',
+  'time.playhead_end': 'Move Layer End to Playhead',
+  'time.extend': 'Trim Start to Playhead',
+  'time.trim_end': 'Trim End to Playhead',
+  'thing.rename': 'Rename Layer',
+  'thing.deactivate': 'Toggle Layer Visibility',
+  'thing.solo': 'Toggle Solo',
+  'thing.isolate': 'Focus / Exit Group',
+  'thing.lanes': 'Toggle Keyframed Properties',
+  'mark.animate': 'Toggle Animate All',
+  'thing.remove': 'Delete Selection',
+  'play.continue': 'Play / Pause',
+  'play.fromStart': 'Play from Start',
+  'frame.previous': 'Previous Frame',
+  'frame.next': 'Next Frame',
+  'frame.back10': 'Back 10 Frames',
+  'frame.forward10': 'Forward 10 Frames',
+  'frame.previousStop': 'Previous Keyframe / Marker',
+  'frame.nextStop': 'Next Keyframe / Marker',
+  'frame.first': 'Jump to Start',
+  'frame.last': 'Jump to End',
+  'nudge.left': 'Nudge Left (1 Frame)',
+  'nudge.right': 'Nudge Right (1 Frame)',
+  'nudge.left10': 'Nudge Left (10 Frames)',
+  'nudge.right10': 'Nudge Right (10 Frames)',
+  'layer.previous': 'Select Previous Layer',
+  'layer.next': 'Select Next Layer',
+  'layer.extendPrevious': 'Extend Selection Up',
+  'layer.extendNext': 'Extend Selection Down',
+  'loop.toggle': 'Toggle Loop',
+  'zoom.in': 'Zoom In',
+  'zoom.out': 'Zoom Out',
+  'zoom.selection': 'Zoom to Selection',
+  'zoom.back': 'Restore Previous Zoom',
+  'zoom.width': 'Fit Timeline Width',
+  'tool.select': 'Select Tool',
+  'tool.rectangle': 'Rectangle Tool',
+  'tool.ellipse': 'Ellipse Tool',
+  'tool.pen': 'Pen Tool',
+  'tool.text': 'Text Tool',
+  'tool.brush': 'Brush Tool',
+  'tool.camera': 'Camera Tool',
+  'view.overview': 'Toggle 3D Overview',
+  'camera.alignToView': 'Align Camera to View',
+};
+
+/// Returns a readable label for [commandId], falling back to a formatted label for custom IDs.
+String commandTitle(String commandId) {
+  if (commandTitles[commandId] case final title?) return title;
+  final tail = commandId.contains('.') ? commandId.split('.').last : commandId;
+  final spaced = tail
+      .replaceAll('_', ' ')
+      .replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (m) => '${m[1]} ${m[2]}');
+  return spaced.isEmpty
+      ? commandId
+      : '${spaced[0].toUpperCase()}${spaced.substring(1)}';
+}
+
 /// The keys in use: the defaults with the user's keybindings.json applied over them.
 class Keymap {
   Keymap(this.pairs);

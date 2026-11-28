@@ -297,16 +297,16 @@ class _SizeChipState extends State<SizeChip> {
       controller: _box,
       overlayChildBuilder: box,
       child: MouseRegion(
-        cursor: SystemMouseCursors.resizeLeftRight,
+        cursor: ws.onSize == null
+            ? MouseCursor.defer
+            : SystemMouseCursors.click,
         child: GestureDetector(
           supportedDevices: pressingDevices,
           key: const ValueKey('ws-top-size'),
           behavior: HitTestBehavior.opaque,
           onTap: ws.onSize == null ? null : _box.show,
-          onDoubleTap: ws.onSize == null
-              ? null
-              : () => setState(() => _editing = true),
-          onHorizontalDragStart: (_) => _dx = 0,
+          onHorizontalDragStart: ws.onSize == null ? null : (_) => _dx = 0,
+          onHorizontalDragCancel: () => setState(() => _scrub = null),
           onHorizontalDragUpdate: (e) => setState(
             () => _scrub = math.max(
               16,

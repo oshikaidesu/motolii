@@ -7,6 +7,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
@@ -268,6 +269,7 @@ class _TextNotebookState extends State<TextNotebook> {
                           MouseRegion(
                             cursor: SystemMouseCursors.resizeColumn,
                             child: GestureDetector(
+                              supportedDevices: pressingDevices,
                               behavior: HitTestBehavior.translucent,
                               onTap: () {
                                 final at = _wrapCycle.indexOf(wrap);

@@ -3,11 +3,10 @@
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
-import 'package:naked_ui/naked_ui.dart';
-
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/disclosure_triangle.dart';
 import 'package:motolii/widgets/ime_guard.dart'
     show ImeSafeDismissAction, isAnyImeComposing;
@@ -129,12 +128,12 @@ class _ModalCardState extends State<ModalCard> {
                             style: TextStyles.title(Grey.g95).bold,
                           ),
                         ),
-                        NakedButton(
-                          onPressed: widget.onClose,
-                          child: Glyph(
+                        Pressable(
+                          onTap: widget.onClose,
+                          builder: (_, hot) => Glyph(
                             AppGlyphs.close,
                             size: Shape.z(14),
-                            color: Grey.g56,
+                            color: hot ? Grey.g95 : Grey.g56,
                           ),
                         ),
                       ],

@@ -3,6 +3,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 import 'package:naked_ui/naked_ui.dart' show NakedSlider;
 
 import 'package:motolii/skin/inspector_tokens.dart';
@@ -161,6 +162,7 @@ class _PanelWaveformState extends State<PanelWaveform> {
             if (widget.onInteract == null) return surface;
             return GestureDetector(
               key: widget.surfaceKey,
+              supportedDevices: pressingDevices,
               behavior: HitTestBehavior.opaque,
               onTapUp: (d) {
                 final (x, y, t) = _resolve(d.localPosition, size);
@@ -400,6 +402,7 @@ class _PanelSequencerState extends State<PanelSequencer> {
             final size = Size(box.maxWidth, totalH);
             return GestureDetector(
               key: widget.seqKey,
+              supportedDevices: pressingDevices,
               behavior: HitTestBehavior.opaque,
               onTapUp: (d) {
                 final idx = _hitIndex(d.localPosition, size, cols, rows);

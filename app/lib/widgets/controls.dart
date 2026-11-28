@@ -407,6 +407,7 @@ class Segmented extends StatelessWidget {
     Widget seg(int i) => NakedToggleOption<int>(
       value: i,
       enableFeedback: false,
+      mouseCursor: SystemMouseCursors.click,
       semanticLabel: items[i],
       builder: (context, st, _) {
         final selected = i == index;

@@ -38,8 +38,15 @@ class PanelHeader extends StatelessWidget {
           children: [
             if (leading case final l?) ...[l, SizedBox(width: Shape.s(6))],
             if (title.isNotEmpty)
-              Text(title, style: TextStyles.name(Grey.g95).bold),
-            const Spacer(),
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyles.name(Grey.g95).bold,
+                ),
+              ),
+            if (leading is! Expanded) const Spacer(),
             ...trailing,
           ],
         ),

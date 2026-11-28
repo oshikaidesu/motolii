@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/storage/pasteboard_files.dart' show clipboardFilePaths;
 import 'package:motolii/storage/window_paths.dart' show clipboardFileThere;
+import 'package:motolii/workspace/commands/keymap.dart' show isTextInputFocused;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show selectedMarker;
 import 'package:motolii/workspace/commands/undo_step_name.dart'
@@ -44,26 +45,37 @@ extension EditCommands on WorkspaceState {
   Map<String, VoidCallback> editCommands() {
     final ws = this.ws;
     return {
-      'edit.undo': () =>
-          typed(const UndoTextIntent(SelectionChangedCause.keyboard))
-          ? null
-          : requestUndo(
-              ws,
-              redo: false,
-              then: (done, why) => ws.notice = done
-                  ? undoStepName(ws, 'Undone')
-                  : (why.isNotEmpty ? why : null),
-            ),
-      'edit.redo': () =>
-          typed(const RedoTextIntent(SelectionChangedCause.keyboard))
-          ? null
-          : requestUndo(
-              ws,
-              redo: true,
-              then: (done, why) => ws.notice = done
-                  ? undoStepName(ws, 'Redone')
-                  : (why.isNotEmpty ? why : null),
-            ),
+      'edit.undo': () {
+        if (typed(const UndoTextIntent(SelectionChangedCause.keyboard))) return;
+        // Never fall through to document undo while a text/number editor has focus.
+        if (isTextInputFocused()) return;
+        requestUndo(
+          ws,
+          redo: false,
+          then: (done, why) {
+            if (done) {
+              ws.notice = undoStepName(ws, 'Undone');
+            } else if (why.isNotEmpty) {
+              ws.notice = why;
+            }
+          },
+        );
+      },
+      'edit.redo': () {
+        if (typed(const RedoTextIntent(SelectionChangedCause.keyboard))) return;
+        if (isTextInputFocused()) return;
+        requestUndo(
+          ws,
+          redo: true,
+          then: (done, why) {
+            if (done) {
+              ws.notice = undoStepName(ws, 'Redone');
+            } else if (why.isNotEmpty) {
+              ws.notice = why;
+            }
+          },
+        );
+      },
       'edit.cut': () {
         // Unless the user is typing text, copy the selected layer and then remove it, as one undo step each
         if (typed(
@@ -71,6 +83,7 @@ extension EditCommands on WorkspaceState {
         )) {
           return;
         }
+        if (isTextInputFocused()) return;
         // Cut stretches: copy easing and reset selected stretches to linear without deleting keyframes.
         if (ws.stretches.isNotEmpty) {
           final s = ws.stretch!;
@@ -94,14 +107,16 @@ extension EditCommands on WorkspaceState {
             ? ws.many.toList()
             : [if (ws.selected != null) ws.selected!];
         if (picked.isEmpty) return;
+        // Layer clipboard holds a single layer; refuse multi-layer Cut rather than silently losing layers.
+        if (picked.length > 1) {
+          ws.notice = 'Cut supports one layer at a time (use Delete to remove multiple layers)';
+          return;
+        }
         snapshotOsClipboard();
-        copyLayerThing(ws, ws.selected ?? picked.first);
+        final id = picked.first;
+        copyLayerThing(ws, id);
         final ts = [
-          for (final id in {
-            for (final id in picked) ...ws.under(id),
-            ...picked,
-          })
-            id,
+          for (final t in {...ws.under(id), id}) t,
         ];
         groupBegin(ws);
         for (final t in ts) {

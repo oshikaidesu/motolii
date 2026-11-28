@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
@@ -253,6 +254,7 @@ class _PanelShaderViewState extends State<PanelShaderView> {
             if (!widget.interactive || widget.onPointer == null) return surface;
             return GestureDetector(
               key: widget.surfaceKey,
+              supportedDevices: pressingDevices,
               behavior: HitTestBehavior.opaque,
               onTapDown: (d) {
                 final (x, y) = _norm(d.localPosition, size);

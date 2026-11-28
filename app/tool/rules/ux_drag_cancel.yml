@@ -1,0 +1,76 @@
+# UX RULE: Every drag GestureDetector with on*DragStart / onPanStart must pair
+# an on*DragCancel / onPanCancel handler so interrupted drags never leave UI state stuck.
+id: ux-drag-cancel
+language: dart
+severity: error
+message: 'Pair onVerticalDragStart/onHorizontalDragStart/onPanStart with a matching Cancel callback so interrupted drags never leave controls stuck.'
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        kind: identifier
+        regex: '^GestureDetector$'
+    - any:
+        - all:
+            - has:
+                field: arguments
+                has:
+                  kind: named_argument
+                  has:
+                    kind: label
+                    has:
+                      kind: identifier
+                      regex: '^onVerticalDragStart$'
+            - not:
+                has:
+                  field: arguments
+                  has:
+                    kind: named_argument
+                    has:
+                      kind: label
+                      has:
+                        kind: identifier
+                        regex: '^onVerticalDragCancel$'
+        - all:
+            - has:
+                field: arguments
+                has:
+                  kind: named_argument
+                  has:
+                    kind: label
+                    has:
+                      kind: identifier
+                      regex: '^onHorizontalDragStart$'
+            - not:
+                has:
+                  field: arguments
+                  has:
+                    kind: named_argument
+                    has:
+                      kind: label
+                      has:
+                        kind: identifier
+                        regex: '^onHorizontalDragCancel$'
+        - all:
+            - has:
+                field: arguments
+                has:
+                  kind: named_argument
+                  has:
+                    kind: label
+                    has:
+                      kind: identifier
+                      regex: '^onPanStart$'
+            - not:
+                has:
+                  field: arguments
+                  has:
+                    kind: named_argument
+                    has:
+                      kind: label
+                      has:
+                        kind: identifier
+                        regex: '^onPanCancel$'
+files:
+  - lib/**

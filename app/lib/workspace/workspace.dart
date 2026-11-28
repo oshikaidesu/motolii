@@ -155,6 +155,10 @@ class WorkspaceState extends State<Workspace> {
 
   /// Opens another project in place of the current one.
   Future<void> open(String doc) async {
+    if (ws.noticeProgress != null) {
+      // Do not silently destroy the engine while a video export is writing to disk.
+      return;
+    }
     _own?.cancel();
     _own = null;
     ws.detach();
@@ -249,28 +253,34 @@ class WorkspaceState extends State<Workspace> {
     final mp4 = ws.renderTo ?? '${doc.substring(0, doc.lastIndexOf('.'))}.mp4';
     ws.renderTo = null;
     final name = mp4.split('/').last;
-    ws.notice = 'Writing $name · Cancel …';
-    ws.noticeGo = () => cancelExportOf(ws);
-    ws.noticeProgress = 0;
+    ws.playing = false;
+    ws.notices.setProgress(
+      'Writing $name · Cancel …',
+      0,
+      onTap: () => cancelExportOf(ws),
+    );
     final poll = Timer.periodic(const Duration(milliseconds: 200), (_) {
       if (!mounted) return;
       final f = exportFractionOf(ws);
       if (f > 0 && f < 1) {
-        ws.notice = 'Writing $name · ${(f * 100).round()}%  ·  Cancel';
-        ws.noticeGo = () => cancelExportOf(ws);
-        ws.noticeProgress = f;
+        ws.notices.setProgress(
+          'Writing $name · ${(f * 100).round()}%  ·  Cancel …',
+          f,
+          onTap: () => cancelExportOf(ws),
+        );
       }
     });
     final done = await exportVideoTo(ws, mp4);
     poll.cancel();
     if (mounted) {
       final cancelled = !done && stageError(ws) == 'cancelled';
-      ws.notice = done
-          ? 'Written: $name'
-          : cancelled
-          ? 'Cancelled writing $name'
-          : 'Not written: ${stageErrorWithHint(ws)}';
-      ws.noticeProgress = null;
+      ws.notices.finishProgress(
+        done
+            ? 'Written: $name'
+            : cancelled
+            ? 'Cancelled writing $name'
+            : 'Not written: ${stageErrorWithHint(ws)}',
+      );
     }
     if (done) {
       writeCreditsFile(ws, mp4);
@@ -372,7 +382,14 @@ class WorkspaceState extends State<Workspace> {
     // Ensure any native engine left running across an external hot restart is shut down before opening a new one.
     await ProjectSession.releaseLeaked();
     if (!mounted) return;
-    if (!_session.open(doc)) return;
+    if (!_session.open(doc)) {
+      // Never strand the user on a dead blank canvas if opening a project fails.
+      if (mounted) {
+        ws.notice = 'Could not open ${doc.split('/').last}';
+        setState(() => home = true);
+      }
+      return;
+    }
     _session.followOnOpen(ws);
     documentPath = doc;
     beside = _documents();
@@ -470,7 +487,7 @@ class WorkspaceState extends State<Workspace> {
           child: Stack(
             children: [
               Overlay(key: ValueKey(_overlayGen), initialEntries: [_entry]),
-              if (home && documentPath != null && projectOpen(ws))
+              if (home)
                 Positioned.fill(
                   child: Overlay(
                     initialEntries: [
@@ -478,20 +495,24 @@ class WorkspaceState extends State<Workspace> {
                         builder: (_) => HomeWindow(
                           folder:
                               WindowFile.projectsFolder ??
-                              parentFolderOf(documentPath!),
-                          lib: engineLibPath(ws),
-                          open: documentPath!,
+                              (documentPath != null
+                                  ? parentFolderOf(documentPath!)
+                                  : '.'),
+                          lib: projectOpen(ws) ? engineLibPath(ws) : '',
+                          open: documentPath ?? '',
                           lastProject: WindowFile.lastProject,
                           onOpen: (d) {
                             setState(() => home = false);
-                            if (d != documentPath) open(d);
+                            if (d != documentPath || !projectOpen(ws)) open(d);
                           },
                           onExport: _exportFrom,
                           onNew: () {
                             setState(() => home = false);
                             commands()['file.new']!();
                           },
-                          onClose: () => setState(() => home = false),
+                          onClose: projectOpen(ws)
+                              ? () => setState(() => home = false)
+                              : () {},
                           onFolder: (folder) {
                             WindowFile.projectsFolder = folder;
                             setState(() {});
@@ -506,10 +527,12 @@ class WorkspaceState extends State<Workspace> {
         ),
       ),
     );
-    // The project is still opening, so no panel is built yet.
+    // The project is still opening, so no panel is built yet (unless Home was forced on open failure).
     if (!projectOpen(ws)) {
       _framed = null;
-      return ColoredBox(color: WindowTokens.ground);
+      return home
+          ? WindowZoomed(child: window)
+          : ColoredBox(color: WindowTokens.ground);
     }
     _menusNow = menus();
     if (menusShown(_menusNow) case final shown when shown != _menusShown) {

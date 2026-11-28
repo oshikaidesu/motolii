@@ -1,0 +1,34 @@
+# UX RULE: Never combine `onTap` and `onDoubleTap` on the same GestureDetector.
+# Flutter's gesture arena delays every single click by kDoubleTapTimeout (300 ms)
+# when both callbacks coexist, making desktop buttons feel sluggish.
+id: ux-no-double-tap-delay
+language: dart
+severity: error
+message: 'Do not combine onTap and onDoubleTap on the same GestureDetector (adds 300ms click delay). Use timestamp-based double-click tracking on the tap handler instead.'
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        kind: identifier
+        regex: '^GestureDetector$'
+    - has:
+        field: arguments
+        has:
+          kind: named_argument
+          has:
+            kind: label
+            has:
+              kind: identifier
+              regex: '^onTap$'
+    - has:
+        field: arguments
+        has:
+          kind: named_argument
+          has:
+            kind: label
+            has:
+              kind: identifier
+              regex: '^onDoubleTap$'
+files:
+  - lib/**

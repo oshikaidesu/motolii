@@ -31,6 +31,7 @@ abstract final class BaseControls {
                 NakedToggleOption<int>(
                   value: i,
                   enableFeedback: false,
+                  mouseCursor: SystemMouseCursors.click,
                   semanticLabel: c.labels[i],
                   builder: (_, st, _) {
                     final on = st.isSelected;
@@ -71,6 +72,7 @@ abstract final class BaseControls {
         asSwitch: true,
         enabled: s.enabled,
         enableFeedback: false,
+        mouseCursor: s.enabled ? SystemMouseCursors.click : MouseCursor.defer,
         onChanged: s.onChanged,
         builder: (context, st, _) =>
             Opacity(opacity: s.enabled ? 1 : .4, child: look(st.isHovered)),
@@ -80,6 +82,7 @@ abstract final class BaseControls {
   static Widget flag(BuildContext context, FlagSpec f) => NakedToggle(
     value: f.on,
     enableFeedback: false,
+    mouseCursor: SystemMouseCursors.click,
     semanticLabel: f.label,
     onChanged: (_) => f.onTap(),
     builder: (_, st, _) {
@@ -134,6 +137,7 @@ abstract final class BaseControls {
                   NakedToggleOption<String>(
                     value: name,
                     enableFeedback: false,
+                    mouseCursor: SystemMouseCursors.click,
                     semanticLabel: name,
                     builder: (_, st, _) {
                       final on = st.isSelected;

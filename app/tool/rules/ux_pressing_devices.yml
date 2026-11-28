@@ -1,0 +1,36 @@
+# UX RULE: Interactive drag GestureDetectors inside scrollable Inspector / Custom UI panels
+# must declare `supportedDevices: pressingDevices` so two-finger macOS trackpad scrolls
+# are never hijacked to accidentally mutate parameter values.
+id: ux-pressing-devices
+language: dart
+severity: error
+message: 'Drag GestureDetectors inside scrollable inspector/custom UI must pass supportedDevices pressingDevices so trackpad two-finger scrolling is not hijacked.'
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        kind: identifier
+        regex: '^GestureDetector$'
+    - has:
+        field: arguments
+        has:
+          kind: named_argument
+          has:
+            kind: label
+            has:
+              kind: identifier
+              regex: '^(onVerticalDragStart|onHorizontalDragStart|onPanStart)$'
+    - not:
+        has:
+          field: arguments
+          has:
+            kind: named_argument
+            has:
+              kind: label
+              has:
+                kind: identifier
+                regex: '^supportedDevices$'
+files:
+  - lib/inspector/**
+  - lib/widgets/custom_ui/**

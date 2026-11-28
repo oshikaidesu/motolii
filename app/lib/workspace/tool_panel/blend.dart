@@ -37,7 +37,11 @@ class BlendTool extends StatelessWidget {
       ),
       children: [
         for (final l in ws.layers)
-          _Row(l, picked: l.id == ws.selected || ws.many.contains(l.id)),
+          _Row(
+            l,
+            key: ValueKey(l.id),
+            picked: l.id == ws.selected || ws.many.contains(l.id),
+          ),
       ],
     );
   }
@@ -45,7 +49,7 @@ class BlendTool extends StatelessWidget {
 
 /// One layer's row: name, current blend mode, and a disclosure that expands the list of all modes.
 class _Row extends StatefulWidget {
-  const _Row(this.l, {required this.picked});
+  const _Row(this.l, {super.key, required this.picked});
   final Layer l;
   final bool picked;
   @override
@@ -184,7 +188,7 @@ class _RowState extends State<_Row> {
                             rest: WindowTokens.well,
                             ink: Grey.g76,
                             key: ValueKey('blend.${l.id}.$w'),
-                            tip: w,
+                            tip: w.replaceAll('_', ' '),
                             size: Shape.z(26),
                             on: w == now,
                             onTap: () => say('blend', w),

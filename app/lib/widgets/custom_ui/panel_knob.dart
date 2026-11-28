@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
@@ -132,6 +133,7 @@ class _PanelKnobState extends State<PanelKnob> {
       children: [
         GestureDetector(
           key: widget.knobKey,
+          supportedDevices: pressingDevices,
           behavior: HitTestBehavior.opaque,
           onVerticalDragStart: (_) {
             _dragging = true;

@@ -163,11 +163,23 @@ class NumberFieldState extends State<NumberField> {
     _moved = false;
   }
 
-  // Horizontal wheel/slide scrubs the value. Vertical is not claimed (scrolls the panel).
+  // Horizontal wheel/slide scrubs the value only when focused or a modifier is held
+  // so scrolling past an unfocused field never accidentally mutates its value.
+  bool get _allowWheelScrub {
+    if (_focus) return true;
+    final k = HardwareKeyboard.instance;
+    return k.isAltPressed || k.isMetaPressed || k.isControlPressed;
+  }
+
   void _onSignal(PointerSignalEvent e) {
-    if (e is! PointerScrollEvent || _editing || widget.perPx == null) return;
+    if (e is! PointerScrollEvent ||
+        _editing ||
+        widget.perPx == null ||
+        !_allowWheelScrub) {
+      return;
+    }
     final d = e.scrollDelta;
-    if (d.dx.abs() <= d.dy.abs()) return;
+    if (d.dx.abs() <= d.dy.abs() * 1.5) return;
     GestureBinding.instance.pointerSignalResolver.register(
       e,
       (ev) => _by(
@@ -177,9 +189,9 @@ class NumberFieldState extends State<NumberField> {
   }
 
   void _onPan(PointerPanZoomUpdateEvent e) {
-    if (_editing || widget.perPx == null) return;
+    if (_editing || widget.perPx == null || !_allowWheelScrub) return;
     final d = e.localPanDelta;
-    if (d.dx.abs() > d.dy.abs()) _by(d.dx * widget.perPx! * dragRate());
+    if (d.dx.abs() > d.dy.abs() * 1.5) _by(d.dx * widget.perPx! * dragRate());
   }
 
   void _by(double d) {

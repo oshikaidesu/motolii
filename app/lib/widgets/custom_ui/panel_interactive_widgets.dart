@@ -4,6 +4,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:motolii/skin/inspector_tokens.dart';
@@ -168,6 +169,7 @@ class _PanelCurveEditorState extends State<PanelCurveEditor> {
                 : SizedBox(height: h, child: paint);
             return GestureDetector(
               key: widget.curveKey,
+              supportedDevices: pressingDevices,
               behavior: HitTestBehavior.opaque,
               onPanStart: (d) {
                 final idx = _nearest(d.localPosition, size);
@@ -399,6 +401,7 @@ class _PanelGradientBarState extends State<PanelGradientBar> {
             final w = box.maxWidth;
             return GestureDetector(
               key: widget.gradKey,
+              supportedDevices: pressingDevices,
               behavior: HitTestBehavior.opaque,
               onPanStart: (d) {
                 final idx = _nearest(d.localPosition.dx, w);
@@ -666,6 +669,7 @@ class _PanelRigPickerState extends State<PanelRigPicker> {
 
             return GestureDetector(
               key: widget.pickerKey,
+              supportedDevices: pressingDevices,
               behavior: HitTestBehavior.opaque,
               onTapDown: (d) {
                 final idx = _hitPin(d.localPosition, size);

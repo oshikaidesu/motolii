@@ -296,6 +296,7 @@ class _CodeFieldState extends State<CodeField> {
       onVerticalDragStart: (_) => _dragged = now,
       onVerticalDragUpdate: (d) =>
           widget.onHeight!(math.max(least, _dragged += d.delta.dy)),
+      onVerticalDragCancel: () => _dragged = now,
       onDoubleTap: () => widget.onHeight!(null),
       child: SizedBox(
         height: Shape.s(8),

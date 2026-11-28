@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
 
 import 'package:motolii/skin/inspector_tokens.dart';
@@ -373,6 +374,7 @@ class _PanelScene3dState extends State<PanelScene3d> {
             if (!widget.interactive || widget.onOrbit == null) return surface;
             return GestureDetector(
               key: widget.surfaceKey,
+              supportedDevices: pressingDevices,
               behavior: HitTestBehavior.opaque,
               onPanStart: (d) {
                 _dragYaw = widget.spec.yaw;

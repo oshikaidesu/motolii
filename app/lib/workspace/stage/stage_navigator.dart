@@ -67,6 +67,7 @@ class StageNavigator extends StatelessWidget {
                 onTapDown: (d) => _seek(d.localPosition, w, h),
                 onPanStart: (d) => _seek(d.localPosition, w, h),
                 onPanUpdate: (d) => _seek(d.localPosition, w, h),
+                onPanCancel: () {},
                 child: map,
               ),
             ),

@@ -132,38 +132,57 @@ class ContextMenuList extends StatelessWidget {
             semanticLabel: it.label,
             builder: (_, st, _) {
               final h = (st.isHovered || st.isFocused) && it.go != null;
-              return Container(
-                height: _row,
-                padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
-                decoration: BoxDecoration(
-                  color: h ? Grey.g20 : null,
-                  borderRadius: Shape.round(4),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        it.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyles.name(
-                          it.go != null ? Grey.g91 : Grey.g56,
+              final showWhy = it.go == null && it.why.isNotEmpty;
+              return ConstrainedBox(
+                constraints: BoxConstraints(minHeight: _row),
+                child: Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: Shape.s(8),
+                    vertical: showWhy ? Shape.s(4) : 0,
+                  ),
+                  decoration: BoxDecoration(
+                    color: h ? Grey.g20 : null,
+                    borderRadius: Shape.round(4),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              it.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyles.name(
+                                it.go != null ? Grey.g91 : Grey.g56,
+                              ),
+                            ),
+                          ),
+                          if (it.keys.isNotEmpty) ...[
+                            SizedBox(width: Shape.s(8)),
+                            Text(
+                              it.keys,
+                              maxLines: 1,
+                              style: TextStyles.label(Grey.g56),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (showWhy)
+                        Padding(
+                          padding: EdgeInsets.only(top: Shape.s(1)),
+                          child: Text(
+                            it.why,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyles.micro(Grey.g44),
+                          ),
                         ),
-                      ),
-                    ),
-                    if (it.go == null && it.why.isNotEmpty)
-                      Text(
-                        it.why,
-                        maxLines: 1,
-                        style: TextStyles.label(Grey.g56),
-                      )
-                    else if (it.keys.isNotEmpty)
-                      Text(
-                        it.keys,
-                        maxLines: 1,
-                        style: TextStyles.label(Grey.g56),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               );
             },
@@ -237,6 +256,21 @@ class MenuHost extends StatelessWidget {
   final bool useRootOverlay;
   final VoidCallback? onClose;
 
+  // Single active-menu registry so opening any menu closes any previously open menu.
+  static MenuController? _active;
+
+  static void claimActive(MenuController controller) {
+    final prev = _active;
+    if (prev != null && !identical(prev, controller) && prev.isOpen) {
+      prev.close();
+    }
+    _active = controller;
+  }
+
+  static void releaseActive(MenuController controller) {
+    if (identical(_active, controller)) _active = null;
+  }
+
   @override
   Widget build(BuildContext context) => NakedMenu<ContextMenuItem>(
     controller: controller,
@@ -245,8 +279,12 @@ class MenuHost extends StatelessWidget {
     // Closing is done by [PressOutside], which also keeps the closing press from reaching what is under it.
     closeOnClickOutside: false,
     consumeOutsideTaps: false,
+    onOpen: () => claimActive(controller),
     onSelected: (it) => it.go?.call(),
-    onClose: onClose,
+    onClose: () {
+      releaseActive(controller);
+      onClose?.call();
+    },
     overlayBuilder: (context, info) => PressOutside(
       group: info.tapRegionGroupId,
       shut: controller.close,
@@ -390,6 +428,7 @@ class ContextMenuState extends State<ContextMenu> with WidgetsBindingObserver {
                 controller: _m,
                 items: _items,
                 width: Shape.z(Gestures.menuWidth),
+                useRootOverlay: true,
                 onClose: _stopListening,
                 child: const SizedBox.shrink(),
               ),

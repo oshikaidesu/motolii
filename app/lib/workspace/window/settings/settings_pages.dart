@@ -13,7 +13,8 @@ import 'package:motolii/widgets/disclosure_triangle.dart';
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/list_select.dart';
 import 'package:motolii/widgets/number_field.dart';
-import 'package:motolii/workspace/commands/keymap.dart' show Keymap, keyLabel;
+import 'package:motolii/workspace/commands/keymap.dart'
+    show Keymap, commandTitle, keyLabel;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show requestTimeline;
 import 'package:motolii/workspace/state/window_zoom.dart';
@@ -377,28 +378,40 @@ List<Widget> settingsPageSections({
 
 List<Widget> _keyboardSections() {
   final loaded = Keymap.load();
+  // Group multiple key bindings for the same command onto a single readable row.
+  final byCmd = <String, List<String>>{};
+  for (final (activator, cmd) in loaded.pairs) {
+    final label = keyLabel(activator);
+    final list = byCmd.putIfAbsent(cmd, () => <String>[]);
+    if (!list.contains(label)) list.add(label);
+  }
   return [
     _SettingsSection(
-      title: 'LOADED KEYBINDINGS',
+      title: 'SHORTCUTS',
       children: [
-        for (final (activator, cmd) in loaded.pairs)
+        for (final entry in byCmd.entries)
           _SettingsRow(
-            title: cmd,
+            title: commandTitle(entry.key),
             dense: true,
-            trailing: Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: Shape.s(6),
-                vertical: Shape.s(3),
-              ),
-              decoration: BoxDecoration(
-                color: WindowTokens.well,
-                borderRadius: Shape.round(WindowTokens.chipRadius),
-                border: Border.all(color: WindowTokens.line),
-              ),
-              child: Text(
-                keyLabel(activator),
-                style: TextStyles.value(Grey.g76),
-              ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (i, k) in entry.value.indexed) ...[
+                  if (i > 0) SizedBox(width: Shape.s(4)),
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: Shape.s(6),
+                      vertical: Shape.s(3),
+                    ),
+                    decoration: BoxDecoration(
+                      color: WindowTokens.well,
+                      borderRadius: Shape.round(WindowTokens.chipRadius),
+                      border: Border.all(color: WindowTokens.line),
+                    ),
+                    child: Text(k, style: TextStyles.value(Grey.g76)),
+                  ),
+                ],
+              ],
             ),
           ),
       ],
@@ -407,7 +420,7 @@ List<Widget> _keyboardSections() {
     Padding(
       padding: EdgeInsets.symmetric(horizontal: Shape.s(4)),
       child: Text(
-        'Overrides are loaded from ~/.motolii/keybindings.json',
+        'Custom overrides are loaded from your keybindings.json file',
         style: TextStyles.micro(Grey.g56),
       ),
     ),

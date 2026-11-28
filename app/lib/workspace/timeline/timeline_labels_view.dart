@@ -158,11 +158,14 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                                 ),
                                 SizedBox(width: Shape.s(5)),
                               ],
-                              Text(
-                                _lane(ws, i, n)?.label ?? n,
-                                maxLines: 1,
-                                style: TextStyles.label(
-                                  hot ? Grey.g95 : Grey.g76,
+                              Flexible(
+                                child: Text(
+                                  _lane(ws, i, n)?.label ?? n,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyles.label(
+                                    hot ? Grey.g95 : Grey.g76,
+                                  ),
                                 ),
                               ),
                             ],
@@ -257,7 +260,9 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                       );
                     }
                     final rowWidget = MouseRegion(
-                      cursor: isDragged
+                      cursor: effectiveLocked
+                          ? MouseCursor.defer
+                          : isDragged
                           ? SystemMouseCursors.grabbing
                           : SystemMouseCursors.grab,
                       child: GestureDetector(

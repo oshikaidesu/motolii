@@ -59,51 +59,65 @@ class AddEffectRow extends StatelessWidget {
     );
     return Padding(
       padding: EdgeInsets.only(bottom: InspectorSkin.gap),
-      child: Row(
-        children: [
-          Expanded(
-            child: Pressable(
-              key: const ValueKey('add-effect'),
-              onTap: doc.actions.onAddEffect,
-              builder: (_, h) => Container(
-                height: InspectorSkin.cell,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: h ? Grey.g20 : InspectorSkin.well,
-                  borderRadius: Shape.round(6),
-                ),
-                child: Text(
-                  '+ Add Effect',
-                  style: TextStyles.label(h ? Grey.g95 : Grey.g76),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final compact = box.maxWidth < 260;
+          return Row(
+            children: [
+              Expanded(
+                child: Pressable(
+                  key: const ValueKey('add-effect'),
+                  onTap: doc.actions.onAddEffect,
+                  builder: (_, h) => Container(
+                    height: InspectorSkin.cell,
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: h ? Grey.g20 : InspectorSkin.well,
+                      borderRadius: Shape.round(6),
+                    ),
+                    child: Text(
+                      compact ? '+ Effect' : '+ Add Effect',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyles.label(h ? Grey.g95 : Grey.g76),
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-          // + Stroke lives inside the Fill card when present; fall back here only
-          // for layers that accept strokes without a Fill card.
-          if (doc.actions.onAddStroke case final stroke?
-              when !doc.cards.any((c) => c.name == 'Fill'))
-            word('add-stroke', '+ Stroke', stroke),
-          // Copy and paste the whole effect stack with its parameters
-          if (doc.layer.movable.isNotEmpty)
-            if (doc.actions.onCardCopy case final copy?)
-              word('effects-copy', 'Copy all', () => copy(names)),
-          if (doc.actions.onCardPaste case final paste?)
-            word('effects-paste', 'Paste', paste),
-          if (doc.layer.moreCards.isNotEmpty &&
-              doc.actions.onMoreCard != null) ...[
-            //, only the cards for the layer's kind show by default. The rest are listed by name here.
-            SizedBox(width: Shape.s(10)),
-            CardMore(
-              name: 'More',
-              word: 'More',
-              items: [
-                for (final title in doc.layer.moreCards)
-                  (title, title, () => doc.actions.onMoreCard!(title)),
+              // + Stroke lives inside the Fill card when present; fall back here only
+              // for layers that accept strokes without a Fill card.
+              if (!compact &&
+                  doc.actions.onAddStroke != null &&
+                  !doc.cards.any((c) => c.name == 'Fill'))
+                word('add-stroke', '+ Stroke', doc.actions.onAddStroke),
+              // Copy and paste the whole effect stack with its parameters
+              if (!compact &&
+                  doc.layer.movable.isNotEmpty &&
+                  doc.actions.onCardCopy != null)
+                word(
+                  'effects-copy',
+                  'Copy all',
+                  () => doc.actions.onCardCopy!(names),
+                ),
+              if (!compact && doc.actions.onCardPaste != null)
+                word('effects-paste', 'Paste', doc.actions.onCardPaste),
+              if (doc.layer.moreCards.isNotEmpty &&
+                  doc.actions.onMoreCard != null) ...[
+                //, only the cards for the layer's kind show by default. The rest are listed by name here.
+                SizedBox(width: Shape.s(compact ? 6 : 10)),
+                CardMore(
+                  name: 'More',
+                  word: 'More',
+                  items: [
+                    for (final title in doc.layer.moreCards)
+                      (title, title, () => doc.actions.onMoreCard!(title)),
+                  ],
+                ),
               ],
-            ),
-          ],
-        ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -118,14 +132,66 @@ class InspectorPanel extends StatefulWidget {
 }
 
 class _InspectorPanelState extends State<InspectorPanel> {
+  // Preserve scroll offset and card filter per inspected layer across layer switches.
+  static final _savedScroll = <Object, double>{};
+  static final _savedFilter = <Object, String>{};
+
   final _node = FocusNode(debugLabel: 'inspector');
   final _scroll = ScrollController();
+  Object? _stateKey;
   String _filter = '';
 
   @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_rememberScroll);
+  }
+
+  void _rememberScroll() {
+    final k = _stateKey;
+    if (k != null && _scroll.hasClients) {
+      _savedScroll[k] = _scroll.offset;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final doc = InspectorScope.of(context).doc;
+    final nextKey = (doc.kind, doc.name);
+    if (_stateKey != nextKey) {
+      _stateKey = nextKey;
+      _filter = _savedFilter[nextKey] ?? '';
+      final savedOffset = _savedScroll[nextKey];
+      if (savedOffset != null && savedOffset > 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_scroll.hasClients) return;
+          final max = _scroll.position.maxScrollExtent;
+          _scroll.jumpTo(savedOffset.clamp(0.0, max));
+        });
+      }
+    }
+  }
+
+  void _setFilter(String value) {
+    final k = _stateKey;
+    if (k != null) {
+      if (value.isEmpty) {
+        _savedFilter.remove(k);
+      } else {
+        _savedFilter[k] = value;
+      }
+    }
+    setState(() => _filter = value);
+  }
+
+  @override
   void dispose() {
+    _rememberScroll();
+    _scroll
+      ..removeListener(_rememberScroll)
+      ..dispose();
     _node.dispose();
-    _scroll.dispose();
     super.dispose();
   }
 
@@ -226,18 +292,15 @@ class _InspectorPanelState extends State<InspectorPanel> {
                                   style: TextStyles.micro(Grey.g95),
                                   cursor: WindowTokens.accent,
                                   escapes: true,
-                                  onPick: (v) =>
-                                      setState(() => _filter = v.text),
+                                  onPick: (v) => _setFilter(v.text),
                                   onDone: (v) {
-                                    if (v == null) {
-                                      setState(() => _filter = '');
-                                    }
+                                    if (v == null) _setFilter('');
                                   },
                                 ),
                               ),
                               if (_filter.isNotEmpty)
                                 Pressable(
-                                  onTap: () => setState(() => _filter = ''),
+                                  onTap: () => _setFilter(''),
                                   builder: (_, hot) => Text(
                                     '×',
                                     style: TextStyles.label(

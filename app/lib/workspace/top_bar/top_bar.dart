@@ -62,7 +62,14 @@ class TopBar extends StatelessWidget {
           SizedBox(width: Shape.s(8)),
           Glyph(AppGlyphs.chevron, size: Shape.z(9), color: Grey.g44),
           SizedBox(width: Shape.s(8)),
-          Text(ws.layer?.name ?? 'Stage', style: TextStyles.name(Grey.g76)),
+          Flexible(
+            child: Text(
+              ws.layer?.name ?? 'Stage',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyles.name(Grey.g76),
+            ),
+          ),
           SizedBox(width: Shape.s(10)),
           const SizeChip(),
           SizedBox(width: Shape.s(4)),

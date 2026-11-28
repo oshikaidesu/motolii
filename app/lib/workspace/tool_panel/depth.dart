@@ -206,7 +206,7 @@ class _LensNumbers extends StatelessWidget {
     );
     return ColoredBox(
       color: WindowTokens.card,
-      child: Padding(
+      child: SingleChildScrollView(
         padding: EdgeInsets.all(WindowTokens.inset),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
