@@ -91,8 +91,37 @@ void main() {
         expect(drag.delta, 39);
         expect(drag.limitEdge, isNull);
         expect(drag.previewBar(1, 40, 80), (inF: 79, outF: 80));
+        expect(drag.targetLeadSpan, (inF: 79, outF: 80));
+
+        // Mid-commit snapshot refresh with already-updated bounds does not double-apply delta.
+        expect(drag.previewBar(1, 79, 80), (inF: 79, outF: 80));
       },
     );
+
+    test('tail trim computes authoritative targetLeadSpan from immutable start snapshot and resets moved at delta 0', () {
+      final drag = TimelineSpanDrag();
+      drag.beginBar(
+        kind: SpanDragKind.tail,
+        block: const SpanBlock(
+          leadId: 1,
+          leadIn: 0,
+          leadOut: 480,
+          memberIds: {1},
+          minIn: 0,
+          maxOut: 480,
+        ),
+        grabFrame: 480,
+      );
+
+      expect(drag.updateBar(360), isTrue);
+      expect(drag.targetLeadSpan, (inF: 0, outF: 360));
+      expect(drag.moved, isTrue);
+
+      // Returning to the original tail frame marks moved false (zero-op release = no undo step).
+      expect(drag.updateBar(480), isTrue);
+      expect(drag.targetLeadSpan, (inF: 0, outF: 480));
+      expect(drag.moved, isFalse);
+    });
   });
 
   group('TimelineSpanDrag keyframe slide, stagger, and stretch', () {

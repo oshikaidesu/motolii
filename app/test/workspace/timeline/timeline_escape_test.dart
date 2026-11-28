@@ -99,4 +99,48 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets(
+    'TimelinePane single-pointer state machine treats sub-slop jitter as tap and post-slop move as drag',
+    (tester) async {
+      final ws = WorkspaceController();
+      addTearDown(ws.dispose);
+
+      await tester.pumpWidget(wrap(ws));
+      await tester.pump();
+
+      final tracks = find.byKey(const ValueKey('ws-tl-tracks'));
+      final start = tester.getTopLeft(tracks) + const Offset(40, 24);
+
+      // Sub-slop 2px jitter must NOT start a marquee drag (Escape stays unconsumed).
+      final jitter = await tester.startGesture(
+        start,
+        kind: PointerDeviceKind.mouse,
+      );
+      await jitter.moveBy(const Offset(2, 1));
+      await tester.pump();
+      final escDuringJitter = await tester.sendKeyDownEvent(
+        LogicalKeyboardKey.escape,
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      expect(escDuringJitter, isFalse);
+      await jitter.up();
+      await tester.pump();
+
+      // Past 4px drag slop immediately arms the marquee drag (Escape consumes it).
+      final dragGesture = await tester.startGesture(
+        start,
+        kind: PointerDeviceKind.mouse,
+      );
+      await dragGesture.moveBy(const Offset(6, 0));
+      await tester.pump();
+      final escDuringDrag = await tester.sendKeyDownEvent(
+        LogicalKeyboardKey.escape,
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      expect(escDuringDrag, isTrue);
+      await dragGesture.up();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show kDoubleTapSlop, kDoubleTapTimeout;
 import 'package:flutter/services.dart';
 
+import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/widgets/picks.dart' show clickKeys;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
@@ -48,6 +49,21 @@ class TrackDrag extends ChangeNotifier {
   // True after pointer release while waiting for the engine's committed snapshot,
   // holding the final preview in place so the tracks never flash back to the pre-drag position.
   bool _committing = false;
+  // Monotonic token so a late async commit callback from a previous drag never clears a newer drag.
+  int _commitToken = 0;
+
+  // Single-pointer state machine: hit-tests once on pointer down and latches the hit across drag slop.
+  int? _activePointer;
+  Offset? _pointerDownPos;
+  TrackHit? _pointerDownHit;
+  bool _pointerDragging = false;
+
+  void _clearPointerState() {
+    _activePointer = null;
+    _pointerDownPos = null;
+    _pointerDownHit = null;
+    _pointerDragging = false;
+  }
 
   // Audio fade-in / fade-out corner drag on a video/sound bar.
   ({
@@ -143,6 +159,9 @@ class TrackDrag extends ChangeNotifier {
   /// Callback invoked when a track drag starts/ends so the pane can drive continuous horizontal edge auto-scroll.
   VoidCallback? onDragStateChanged;
 
+  /// True while a primary pointer is held on the tracks (before or during drag).
+  bool get isPointerActive => _activePointer != null;
+
   /// Whether any track drag (bar, keyframe slide/stretch, fade, or selection box) is active.
   bool get isDragging =>
       (!_committing && (_span.active || _fade != null)) || selectionBox != null;
@@ -171,16 +190,66 @@ class TrackDrag extends ChangeNotifier {
     }
   }
 
-  /// Drag start: bar, keyframe, fade, or selection box.
-  void down(Offset p) {
+  /// Unified pointer down: hit-tests once, latches the target, and runs immediate selection.
+  void pointerDown(int pointer, Offset p) {
+    if (_activePointer != null) return;
+    _activePointer = pointer;
+    _pointerDownPos = p;
+    _pointerDragging = false;
+    final hit = hitAt(p);
+    _pointerDownHit = hit;
+    _tapDownHit(p, hit);
+  }
+
+  /// Unified pointer move: arms a drag once past [Gestures.dragSlop] using the latched down hit.
+  void pointerMove(int pointer, Offset p) {
+    if (pointer != _activePointer) return;
+    if (!_pointerDragging) {
+      final origin = _pointerDownPos!;
+      if ((p - origin).distance < Gestures.dragSlop) return;
+      _pointerDragging = true;
+      _beginDragAt(origin, _pointerDownHit ?? hitAt(origin));
+    }
+    move(p);
+  }
+
+  /// Unified pointer up: finishes drag or runs plain-click release on the latched down hit.
+  void pointerUp(int pointer, Offset p) {
+    if (pointer != _activePointer) return;
+    final wasDragging = _pointerDragging;
+    final downPos = _pointerDownPos ?? p;
+    final downHit = _pointerDownHit;
+    _clearPointerState();
+    if (wasDragging) {
+      up(keep: true);
+    } else {
+      _tapUpHit(downPos, downHit);
+    }
+  }
+
+  /// Unified pointer cancel: reverts any active drag without committing.
+  void pointerCancel(int pointer) {
+    if (pointer != _activePointer) return;
+    final wasDragging = _pointerDragging;
+    _clearPointerState();
     _clearPendingTaps();
+    if (wasDragging) up(keep: false);
+  }
+
+  /// Drag start: bar, keyframe, fade, or selection box.
+  void down(Offset p) => _beginDragAt(p, hitAt(p));
+
+  void _beginDragAt(Offset p, TrackHit hit) {
+    _clearPendingTaps();
+    _commitToken++;
     if (_committing) {
       _committing = false;
       _slideStretches = const [];
+      _fade = null;
       _span.clear();
     }
     _dragPointer = p;
-    if (!_grab(p)) {
+    if (!_grabHit(p, hit)) {
       selectionBoxNotifier.value = (p, p);
     } else if (_span.kind == SpanDragKind.bar ||
         _span.kind == SpanDragKind.head ||
@@ -338,18 +407,23 @@ class TrackDrag extends ChangeNotifier {
       );
       return;
     }
-    // Both single-bar and multi-bar/group drags update the engine's in-memory
-    // held overlay on quantized frame steps (0 SQLite writes until release).
-    final part = switch (_span.kind) {
-      SpanDragKind.head => 'head',
-      SpanDragKind.tail => 'tail',
-      _ => 'bar',
-    };
-    timeline_service.dragBarPart(
-      ws,
-      part,
-      _span.delta / WorkspaceController.fps,
-    );
+    // Single source of truth: trims send exact absolute (start, duration) from drag-start
+    // snapshot so Dart preview and C++ engine can never drift or collapse.
+    if (_span.kind == SpanDragKind.head || _span.kind == SpanDragKind.tail) {
+      final span = _span.targetLeadSpan!;
+      final fps = WorkspaceController.fps;
+      timeline_service.dragBarSpan(
+        ws,
+        span.inF / fps,
+        (span.outF - span.inF) / fps,
+      );
+    } else {
+      timeline_service.dragBarPart(
+        ws,
+        'bar',
+        _span.delta / WorkspaceController.fps,
+      );
+    }
     notifyListeners();
   }
 
@@ -375,6 +449,10 @@ class TrackDrag extends ChangeNotifier {
   /// Drag end. [keep] false = cancelled; commits range or keyframe batch in one undo step.
   void up({bool keep = true}) {
     _dragPointer = null;
+    if (!keep) {
+      _clearPointerState();
+      _clearPendingTaps();
+    }
     if (selectionBox != null) {
       if (keep) {
         _boxUp();
@@ -387,6 +465,7 @@ class TrackDrag extends ChangeNotifier {
     if (_fade case final fd?) {
       final ws = workspace!;
       if (keep && fd.moved && timeline_service.isConnected(ws)) {
+        final token = ++_commitToken;
         _committing = true;
         onDragStateChanged?.call();
         ws.after(
@@ -400,6 +479,7 @@ class TrackDrag extends ChangeNotifier {
             peak: fd.peak,
           ),
           (_, _) {
+            if (token != _commitToken) return;
             _committing = false;
             _fade = null;
             ws.reread();
@@ -452,6 +532,7 @@ class TrackDrag extends ChangeNotifier {
       _slideStretches = const [];
       if (commit && targetMap.isNotEmpty) {
         // Hold preview until the committed snapshot arrives so keyframes never flicker back.
+        final token = ++_commitToken;
         _committing = true;
         onDragStateChanged?.call();
         ws.live.done(
@@ -468,6 +549,7 @@ class TrackDrag extends ChangeNotifier {
             return touched;
           },
           (_) {
+            if (token != _commitToken) return;
             _committing = false;
             _span.clear();
             ws.reread();
@@ -503,17 +585,19 @@ class TrackDrag extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    void finishClear() {
+    void finishClear(int token) {
+      if (token != _commitToken) return;
       _committing = false;
       _span.clear();
       notifyListeners();
     }
 
     if (keep && moved && ws.live.isOpen) {
+      final token = ++_commitToken;
       _slipWasFrame = null;
       _committing = true;
       onDragStateChanged?.call();
-      ws.live.letGo(keep: true, then: (_, _) => finishClear());
+      ws.live.letGo(keep: true, then: (_, _) => finishClear(token));
     } else {
       if (!keep && _slipWasFrame != null) {
         ws.frame = _slipWasFrame!;
@@ -538,7 +622,9 @@ class TrackDrag extends ChangeNotifier {
 
   /// Click release (only fires when the gesture did not become a drag):
   /// finishes deferred plain-click narrowing/clearing and handles property-lane double-click keyframe creation.
-  void tapUp(Offset p) {
+  void tapUp(Offset p) => _tapUpHit(p, null);
+
+  void _tapUpHit(Offset p, TrackHit? latchedHit) {
     final ws = workspace!;
     final pending = _pendingTap;
     _downMods = (add: false, span: false);
@@ -559,7 +645,7 @@ class TrackDrag extends ChangeNotifier {
     }
     if (pending?.clear == true) {
       if (timeline_service.isConnected(ws)) {
-        final hit = hitAt(p);
+        final hit = latchedHit ?? hitAt(p);
         if (hit is LaneBlankHit) {
           if (_checkLaneDoubleClick(ws, hit.layer.id, hit.property, p)) {
             return;
@@ -574,7 +660,7 @@ class TrackDrag extends ChangeNotifier {
     }
 
     if (!timeline_service.isConnected(ws)) return;
-    switch (hitAt(p)) {
+    switch (latchedHit ?? hitAt(p)) {
       case LaneStretchHit(:final layer, :final property) ||
           LaneBlankHit(:final layer, :final property):
         _checkLaneDoubleClick(ws, layer.id, property, p);
@@ -611,13 +697,15 @@ class TrackDrag extends ChangeNotifier {
 
   /// Press: unified immediate selection for bars, keys, and stretches (both bar rows and property lanes).
   /// When clicking an already multi-selected item without modifiers, defers narrowing to [tapUp] so dragging moves all.
-  void tapDown(Offset p) {
+  void tapDown(Offset p) => _tapDownHit(p, hitAt(p));
+
+  void _tapDownHit(Offset p, TrackHit hit) {
     _clearPendingTaps();
     final ws = workspace!;
     final k = clickKeys();
     _downMods = k;
 
-    switch (hitAt(p)) {
+    switch (hit) {
       case StretchHandleHit():
         return;
       case LaneKeyHit(:final layer, :final property, :final frame):
@@ -730,11 +818,11 @@ class TrackDrag extends ChangeNotifier {
   /// Cursor for the pointer at [p].
   MouseCursor cursorAt(Offset p) => cursorForTrackHit(hitAt(p));
 
-  bool _grab(Offset p) {
+  bool _grabHit(Offset p, TrackHit hit) {
     final ws = workspace!, v = _viewport.view;
     if (!timeline_service.isConnected(ws)) return false;
 
-    switch (hitAt(p)) {
+    switch (hit) {
       case StretchHandleHit(:final isLeft, :final lo, :final hi):
         final keys = ws.keys.toList();
         _slideKeys = keys;
@@ -875,6 +963,9 @@ class TrackDrag extends ChangeNotifier {
       ws.select(l.id);
     }
     if (ws.playing) ws.playing = false;
+    // Settle any stale gesture left open by another panel so hold() never silently drops.
+    if (ws.live.isCarry) ws.live.letGo(keep: true);
+    if (ws.live.isOpen) ws.live.done();
 
     final Set<int> members;
     var minIn = l.inF;

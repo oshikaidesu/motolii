@@ -212,7 +212,7 @@ int motolii_drag_update(Motolii* m, const char* by, double a, double b) {
   return posted(m, std::string("carry ") + by, [m, by = std::string(by), a, b] {
     Doc& d = doc(m);
     if (doc_carry(d, by.c_str(), a, b) && by != "bar" && by != "head" &&
-        by != "tail")
+        by != "tail" && by != "span")
       d.changes.changed.insert({d.held.layer, ""}), snapshot_update(m);
   });
 }

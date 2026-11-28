@@ -341,5 +341,37 @@ TEST(HoldOverlay, RepeatedTailAndHeadTrimOnOpenEndedShapeDoesNotCollapseToZero) 
   ASSERT_TRUE(doc_let_go(*h3.d, false));
 }
 
+TEST(HoldOverlay, SpanAbsoluteTrimSetsExactBoundsAndAdjustsVideoClock) {
+  HeldDoc h;
+  h.AddLayer(1, "shape", 0.0);
+  h.d->on_stage.shown[1] = DocShownLayer{};
+
+  // Repeated absolute span updates on an open-ended shape stay exact with zero SQLite writes.
+  const long before = sqlite3_total_changes(h.d->file);
+  ASSERT_TRUE(doc_hold(*h.d, 1));
+  ASSERT_TRUE(doc_carry(*h.d, "span", 0.0, 6.0));
+  ASSERT_TRUE(doc_carry(*h.d, "span", 0.0, 4.5));
+  ASSERT_TRUE(doc_carry(*h.d, "span", 1.5, 3.0));
+  EXPECT_EQ(sqlite3_total_changes(h.d->file), before);
+  EXPECT_NEAR(doc_number(*h.d, 1, "start", 0.0, 0.0), 1.5, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 1, "duration", 0.0, -1.0), 3.0, 1e-6);
+  ASSERT_TRUE(doc_let_go(*h.d, true));
+  EXPECT_NEAR(doc_number(*h.d, 1, "start", 0.0, 0.0), 1.5, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 1, "duration", 0.0, -1.0), 3.0, 1e-6);
+
+  // Head trim on a video layer advances begin by speed * deltaStart and restores when dragged back.
+  HeldDoc hv;
+  hv.AddLayer(1, "video", 2.0);
+  hv.Put(1, "duration", 0.0, 5.0);
+  hv.Put(1, "begin", 0.0, 1.0);
+  hv.Put(1, "speed", 0.0, 2.0);
+  ASSERT_TRUE(doc_hold(*hv.d, 1));
+  ASSERT_TRUE(doc_carry(*hv.d, "span", 3.5, 3.5));
+  EXPECT_NEAR(doc_number(*hv.d, 1, "begin", 0.0, 0.0), 4.0, 1e-6);
+  ASSERT_TRUE(doc_carry(*hv.d, "span", 2.0, 5.0));
+  EXPECT_NEAR(doc_number(*hv.d, 1, "begin", 0.0, 0.0), 1.0, 1e-6);
+  ASSERT_TRUE(doc_let_go(*hv.d, false));
+}
+
 }  // namespace
 }  // namespace motolii

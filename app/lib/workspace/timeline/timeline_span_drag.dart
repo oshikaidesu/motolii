@@ -298,6 +298,19 @@ class TimelineSpanDrag {
     return true;
   }
 
+  /// Authoritative absolute `(inF, outF)` for the lead layer during bar/trim drags.
+  /// Shared by preview painting and engine updates so Dart and C++ never drift.
+  ({int inF, int outF})? get targetLeadSpan {
+    final b = _block;
+    if (b == null) return null;
+    return switch (_kind) {
+      SpanDragKind.head => (inF: b.leadIn + _delta, outF: b.leadOut),
+      SpanDragKind.tail => (inF: b.leadIn, outF: b.leadOut + _delta),
+      SpanDragKind.bar => (inF: b.leadIn + _delta, outF: b.leadOut + _delta),
+      _ => null,
+    };
+  }
+
   /// Live `(inF, outF)` preview for bar [id], or null if unaffected by the active drag.
   ({int inF, int outF})? previewBar(int? id, int inF, int outF) {
     final b = _block;
@@ -305,9 +318,9 @@ class TimelineSpanDrag {
     if (_kind == SpanDragKind.bar && b.memberIds.contains(id)) {
       return (inF: inF + _delta, outF: outF + _delta);
     }
-    if (id == b.leadId) {
-      if (_kind == SpanDragKind.head) return (inF: inF + _delta, outF: outF);
-      if (_kind == SpanDragKind.tail) return (inF: inF, outF: outF + _delta);
+    if (id == b.leadId &&
+        (_kind == SpanDragKind.head || _kind == SpanDragKind.tail)) {
+      return targetLeadSpan;
     }
     return null;
   }

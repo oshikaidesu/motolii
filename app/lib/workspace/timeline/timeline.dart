@@ -394,6 +394,8 @@ class _TimelinePaneState extends State<TimelinePane>
       return;
     }
     _lastRevealedId = id;
+    // Never scroll rows out from under an active pointer or track drag.
+    if (drag.isPointerActive || drag.isDragging) return;
     final rowIndex = rows.order.indexWhere(
       (o) => o.value == null && ws.layers[o.layer].id == id,
     );

@@ -122,6 +122,15 @@ void dragBarPart(WorkspaceController ws, String part, double seconds) {
   ws.inside!.dragUpdate(part, seconds);
 }
 
+/// Sets the held bar's absolute `(start, duration)` in seconds during head/tail trims.
+void dragBarSpan(
+  WorkspaceController ws,
+  double startSeconds,
+  double durationSeconds,
+) {
+  ws.inside!.dragUpdate('span', startSeconds, durationSeconds);
+}
+
 /// Updates the coalesced in-memory keyframe remap overlay (empty clears it).
 void dragKeyOverlay(WorkspaceController ws, String spec) {
   ws.inside?.dragKeys(spec);

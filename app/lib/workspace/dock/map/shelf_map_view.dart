@@ -811,7 +811,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
       if (visible.isEmpty) return const SizedBox.shrink();
 
       final showNames = visible.length <= 48 && screenW >= 78.0;
-      final animateTiles = showNames;
+      final animateTiles = visible.length <= 64 && scale >= 0.80;
 
       return Stack(
         clipBehavior: Clip.none,

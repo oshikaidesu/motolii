@@ -242,8 +242,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Portrait view starts static (not burning CPU animating all 80 tiles), then animates when zoomed in.
-    expect(animatedCount, 0);
+    // Portrait street-level view opens at ~96% (>= 80% threshold), so visible tiles animate.
+    expect(animatedCount, greaterThan(0));
     final outPath = Platform.environment['MOTOLII_MAP_PORTRAIT_PNG'];
     if (outPath != null && outPath.isNotEmpty) {
       await tester.runAsync(() async {
@@ -260,7 +260,18 @@ void main() {
       });
     }
 
-    // Zooming in triggers live animation on visible close-up tiles.
+    // Zooming out to Fit (< 80%) stops live tile animations; zooming back in past 80% resumes them.
+    animatedCount = 0;
+    await tester.tap(
+      find.byKey(const ValueKey('ws-map-effects_portrait-zoom-fit')),
+    );
+    await tester.pumpAndSettle();
+    expect(animatedCount, 0);
+
+    await tester.tap(
+      find.byKey(const ValueKey('ws-map-effects_portrait-zoom-in')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(const ValueKey('ws-map-effects_portrait-zoom-in')),
     );
