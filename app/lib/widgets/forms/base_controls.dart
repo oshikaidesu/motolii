@@ -214,7 +214,16 @@ abstract final class BaseControls {
           ),
           SizedBox(width: Shape.s(2)),
           ConstrainedBox(
-            constraints: BoxConstraints(minWidth: t.index >= 99 ? 22 : 15),
+            constraints: BoxConstraints(
+              // Accommodate 1..5 digit layer numbers (up to 99,999) cleanly without overlapping icons.
+              minWidth: t.index >= 9999
+                  ? 34
+                  : t.index >= 999
+                  ? 28
+                  : t.index >= 99
+                  ? 22
+                  : 15,
+            ),
             child: Text(
               '${t.index + 1}',
               softWrap: false,

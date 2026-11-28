@@ -199,8 +199,13 @@ class TimelineTracksPainter extends CustomPainter {
         );
       }
     }
-    for (var i = 0; i < rows.length; i++) {
-      if (rowsState?.isDraggingRow(i) == true) continue;
+    final reordering = rowsState?.isReordering == true;
+    final rowStart = reordering ? 0 : firstRow.clamp(0, rows.length);
+    final rowEnd = reordering
+        ? rows.length
+        : (lastRow + 1).clamp(0, rows.length);
+    for (var i = rowStart; i < rowEnd; i++) {
+      if (reordering && rowsState!.isDraggingRow(i)) continue;
       final offset = rowsState?.animatedRowOffset(i) ?? 0;
       final top = i * TimelineMetrics.row - vscroll + offset;
       if (top > s.height || top + TimelineMetrics.row < 0) continue;

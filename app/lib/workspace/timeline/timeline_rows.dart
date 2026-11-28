@@ -366,6 +366,12 @@ class TimelineRows extends ChangeNotifier {
             for (final a in l.lanes) (layer: i, value: a.name, aim: null),
         ],
     ];
+    // Pre-group picked keyframes by layer id so 10,000 layers x 1,000 keys stays O(N + K).
+    final picksByLayer = <int, Set<int>>{};
+    for (final k in picks) {
+      (picksByLayer[k.layer] ??= <int>{}).add(k.frame);
+    }
+
     return <TimelineRow>[
       for (final o in order)
         if (o.value case final n?)
@@ -385,10 +391,7 @@ class TimelineRows extends ChangeNotifier {
               outF: l.outF,
               keys: l.keys,
               stretches: l.stretches,
-              picked: {
-                for (final k in picks)
-                  if (k.layer == l.id) k.frame,
-              },
+              picked: picksByLayer[l.id] ?? const <int>{},
               selected: l.id == sel || lit.contains(l.id),
               dim:
                   (l.kind == LayerKind.audio

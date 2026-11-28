@@ -262,7 +262,11 @@ void main() {
 
     // Zooming in triggers live animation on visible close-up tiles.
     await tester.tap(
-      find.byKey(const ValueKey('ws-map-effects_portrait-island-Glitch')),
+      find.byKey(const ValueKey('ws-map-effects_portrait-zoom-in')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('ws-map-effects_portrait-zoom-in')),
     );
     await tester.pumpAndSettle();
     expect(animatedCount, greaterThan(0));
