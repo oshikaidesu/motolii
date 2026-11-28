@@ -22,6 +22,7 @@ struct WgslReflection {
   bool hasStepEntry = false;
   bool hasStorage = false;
   uint32_t wgX = 8, wgY = 8, stepWgX = 64;
+  std::string uniformVar;
   std::string uniformStruct;
   uint32_t uniformBytes = 0;
   std::vector<WgslFieldInfo> fields;

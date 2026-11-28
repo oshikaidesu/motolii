@@ -355,6 +355,8 @@ bool screen_read(ScreenFx& fx, std::string& code) {
         fx.computeStateCount = 65536u;
     }
     fx.bytes = refl.uniformBytes;
+    fx.uniformVar = refl.uniformVar;
+    fx.uniformStruct = refl.uniformStruct;
     for (const WgslFieldInfo& fi : refl.fields)
       fx.fields.push_back({fi.name, fi.offset, fi.count, fi.isInt});
   } else if (!reflErr.empty() &&

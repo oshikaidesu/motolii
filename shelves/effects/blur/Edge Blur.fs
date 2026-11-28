@@ -1,6 +1,7 @@
 /*{
 	"CREDIT": "by zoidberg",
 	"ISFVSN": "2",
+	"PAD": "blurAmount*5+8:128",
 	"CATEGORIES": [
 		"Blur"
 	],

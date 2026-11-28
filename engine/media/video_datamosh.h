@@ -1,16 +1,13 @@
 #ifndef MOTOLII_MEDIA_VIDEO_DATAMOSH_H_
 #define MOTOLII_MEDIA_VIDEO_DATAMOSH_H_
 
-// Datamosh done on the compressed video itself, not with a shader.
-// FFmpeg re-encodes the video with its keyframes dropped, using its noise
-// bitstream filter with drop='key*gt(n,0)'. After the cut, the motion of the
-// other video is applied to the last image of this one, so the result has the
-// pixels of one video and the movement of the other. The result is made once,
-// on a thread of its own, into
-// ~/Library/Caches/Motolii/mosh/<hash>.mp4. The name is a hash of the input
-// files and the cut time. Until the file exists the layer plays its own video.
-// This is a step on the video before it is decoded, so it runs first, before
-// any effect of the layer.
+// Datamosh done in-memory on MPEG-4 part 2 compressed packets via linked FFmpeg
+// libraries (libavformat/libavcodec/libswscale), with no external CLI calls.
+// `film` is encoded up to `at` seconds, then `with` is encoded at the same size
+// and rate with its keyframes dropped and its P-frames fed directly into the
+// continuing MPEG-4 decoder so motion vectors from `with` smear the last image
+// of `film`. The decoded result is saved once into
+// ~/Library/Caches/Motolii/mosh/<hash>.mp4 on a background thread.
 
 #include <atomic>
 #include <string>
@@ -20,6 +17,11 @@ namespace motolii {
 // Set when a datamosh file has been made since the last time it was asked for.
 // The canvas then has to be rebuilt to match; see motolii.mm.
 extern std::atomic<bool> mosh_done;
+
+// Synchronously builds the datamoshed MP4 at `out` from `film` (up to `at`
+// seconds) and `with`. Returns true on success.
+bool mosh_build(const std::string& film, double at, const std::string& with,
+                const std::string& out);
 
 // Returns the path of the datamoshed video made of `film` up to `at` seconds,
 // followed by the motion of `with` applied to it. Returns "" until the file

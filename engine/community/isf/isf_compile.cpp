@@ -12,6 +12,7 @@
 #include "src/tint/lang/core/type/u32.h"
 #include "src/tint/lang/core/type/vector.h"
 #include "src/tint/lang/spirv/reader/reader.h"
+#include "src/tint/lang/wgsl/ast/identifier.h"
 #include "src/tint/lang/wgsl/ast/module.h"
 #include "src/tint/lang/wgsl/inspector/inspector.h"
 #include "src/tint/lang/wgsl/program/program.h"
@@ -87,6 +88,7 @@ bool wgsl_reflect(const std::string& wgsl, WgslReflection& out,
                out.uniformStruct.empty()) {
       const auto* st = gv->Type()->UnwrapRef()->As<tint::core::type::Struct>();
       if (!st) continue;
+      out.uniformVar = var->name->symbol.Name();
       out.uniformStruct = st->Name().Name();
       out.uniformBytes = st->Size();
       for (const auto* m : st->Members()) {

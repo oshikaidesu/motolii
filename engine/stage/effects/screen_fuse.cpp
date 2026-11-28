@@ -421,11 +421,10 @@ void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl) {
   }
   if (!fx.spill && !fx.alpha && !fx.source && fx.historyFrames == 0 &&
       fx.others.empty() && fx.layered == 0) {
-    // 1. Non-pointwise SkSL/WGSL filters that strictly early-return 0 on
-    //    alpha == 0 and premultiply output by center alpha (e.g. denoise).
+    // Non-pointwise filters that strictly early-return 0 on alpha == 0 and
+    // premultiply output by center alpha (e.g. denoise) have zero spill.
     if (fx.spillKind == ScreenFx::SpillKind::Unbounded && !fx.hasFrameRect &&
-        fx.passes.empty() && fx.textureCount == 1 &&
-        wgsl.find("invert_alpha") == std::string::npos) {
+        fx.passes.empty() && fx.textureCount == 1) {
       static const std::regex kEarlyZeroFilter(
           R"(if\s*\(?[\w\.]+\s*<=?\s*(?:0\.0|0\.001|1e-0?[456])(?:\s*\)\s*\|\|\s*\([^)]*\))?\s*\)?\s*\{\s*(?:\{\s*)?return\s+vec4(?:f|<f32>)\(0(?:\.0)?\))");
       static const std::regex kPremulReturn(
@@ -434,60 +433,6 @@ void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl) {
           std::regex_search(wgsl, kPremulReturn)) {
         fx.preservesZeroAlpha = true;
         fx.spillKind = ScreenFx::SpillKind::Zero;
-      }
-    }
-    // 2. Bounded-length SkSL directional blur (samples within blurLength px).
-    if (fx.spillKind == ScreenFx::SpillKind::Unbounded && !fx.hasFrameRect &&
-        fx.passes.empty() && fx.textureCount == 1) {
-      if (const int idx = find_param_field("blurLength");
-          idx >= 0 && wgsl.find("_uniform0.blurLength") != std::string::npos &&
-          wgsl.find("/ _uniform0.resolution") != std::string::npos) {
-        fx.spillKind = ScreenFx::SpillKind::ParamPx;
-        fx.spillField = idx;
-        fx.spillScale = 1.f;
-        fx.spillBase = 0.f;
-        fx.spillCap = 0.f;
-        if (fx.bypassField < 0) fx.bypassField = idx, fx.bypassBelow = 0.f;
-      }
-    }
-    // 3. Sashimono separable 1D-tap blur / glow ISF shaders (taps clamped to
-    //    min(param, 96.0) pixels).
-    if (fx.spillKind == ScreenFx::SpillKind::Unbounded && fx.hasFrameRect) {
-      for (const char* pname : {"radius", "blur"}) {
-        const int idx = find_param_field(pname);
-        if (idx >= 0 && wgsl.find(std::string("min(v.") + pname + ", 96.0f)") !=
-                            std::string::npos) {
-          fx.spillKind = ScreenFx::SpillKind::ParamPx;
-          fx.spillField = idx;
-          fx.spillScale = 1.f;
-          fx.spillBase = 0.f;
-          fx.spillCap = 96.f;
-          if (fx.bypassField < 0) {
-            if (const int inten = find_param_field("intensity"); inten >= 0)
-              fx.bypassField = inten, fx.bypassBelow = 0.f;
-            else
-              fx.bypassField = idx, fx.bypassBelow = 0.499f;
-          }
-          break;
-        }
-      }
-    }
-    // 4. Multi-pass pyramid Gaussian / Fast blur ISF shaders whose texOffsets
-    //    are clamped to [0, 1] of frameRect (worst-case spread <= 5*blurAmount
-    //    + 8 px, capped at 128 px).
-    if (fx.spillKind == ScreenFx::SpillKind::Unbounded && fx.hasFrameRect &&
-        !fx.passes.empty()) {
-      if (const int idx = find_param_field("blurAmount");
-          idx >= 0 && wgsl.find("blurRadiusInPixels") != std::string::npos &&
-          wgsl.find("halfSizeBaseRender") != std::string::npos &&
-          wgsl.find("clamp(") != std::string::npos) {
-        fx.spillKind = ScreenFx::SpillKind::ParamPx;
-        fx.spillField = idx;
-        fx.spillScale = 5.f;
-        fx.spillBase = 8.f;
-        fx.spillCap = 128.f;
-        if (fx.bypassField < 0 && find_param_field("intensity") < 0)
-          fx.bypassField = idx, fx.bypassBelow = 0.f;
       }
     }
   }
@@ -499,15 +444,6 @@ void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl) {
   static const std::regex kForbidden(
       R"(\btexture(?:Load|Gather|Dimensions)\s*\()");
   if (std::regex_search(wgsl, kForbidden)) return;
-
-  // Locate uniform var + struct names if present.
-  static const std::regex kUniformDecl(
-      R"(var\s*<\s*uniform\s*>\s*(\w+)\s*:\s*(\w+)\s*;)");
-  std::smatch um;
-  if (std::regex_search(wgsl, um, kUniformDecl)) {
-    fx.uniformVar = um[1];
-    fx.uniformStruct = um[2];
-  }
 
   // Count texture sample calls outside synthetic `frame_level`/`frame_sample`
   // helpers so normal user-written WGSL & TSL shaders fuse automatically too.
@@ -583,8 +519,7 @@ void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl) {
   // A pointwise shader that cannot emit non-zero pixels where input alpha is
   // zero (and never inverts/replaces alpha) can safely render into a tight
   // bounding texture around the layer without full-screen expansion.
-  if (fx.pointwise && !fx.spill && !fx.alpha && !fx.source &&
-      wgsl.find("invert_alpha") == std::string::npos) {
+  if (fx.pointwise && !fx.spill && !fx.alpha && !fx.source) {
     if (fx.spillKind == ScreenFx::SpillKind::Unbounded) {
       static const std::regex kEarlyZero(
           R"(if\s*\(?[\w\.]+\s*<=?\s*(?:0\.0f?|0\.001f?|1e-0?[456]f?)\s*\)?\s*\{\s*(?:\{\s*)?(?:return\s+(?:vec4(?:f|<f32>)\(0(?:\.0)?f?\)|\w+)|[\w_]+\s*=\s*vec4(?:f|<f32>)\(0(?:\.0)?f?\)))");

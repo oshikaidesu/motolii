@@ -5,6 +5,8 @@
   "Blur"
  ],
  "ISFVSN": "2",
+ "PAD": "radius:96",
+ "BYPASS": "radius",
  "INPUTS": [
   {
    "NAME": "inputImage",

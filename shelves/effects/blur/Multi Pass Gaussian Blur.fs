@@ -1,6 +1,8 @@
 /*{
 	"CREDIT": "original implementation as v002.blur in QC by anton marini and tom butterworth, ported by zoidberg",
 	"ISFVSN": "2",
+	"PAD": "blurAmount*5+8:128",
+	"BYPASS": "blurAmount",
 	"DESCRIPTION": "Performs a deep blur",
 	"CATEGORIES": [
 		"Blur"

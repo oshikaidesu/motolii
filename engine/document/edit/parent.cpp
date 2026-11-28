@@ -156,10 +156,7 @@ bool doc_raise(Doc& d, int layer, int places) {
                            }),
             lie.end());
   const long to = std::clamp(from + (long)places, 0L, (long)lie.size());
-  if (to == from)
-    return d.error = places > 0 ? "it is the nearest already"
-                                : "it is the furthest back already",
-           false;
+  if (to == from) return true;
   lie.insert(lie.begin() + to, going.begin(), going.end());
   char* all = sqlite3_mprintf("");
   for (size_t i = 0; i < lie.size(); ++i)

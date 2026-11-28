@@ -532,6 +532,8 @@ int motolii_play(Motolii* m, int playing);
 double motolii_now(Motolii* m);
 /* Samples process CPU %, busiest-core CPU %, and system RAM % (0..100) via sysinfo. */
 void motolii_sys_load(double* cpu_pct, double* peak_core_pct, double* ram_pct);
+/* Returns the engine layer/property schema JSON derived directly from kinds.h. */
+const char* motolii_schema_json();
 #if defined(_WIN32) && defined(MOTOLII_EXPORTS)
 #pragma clang attribute pop
 #endif

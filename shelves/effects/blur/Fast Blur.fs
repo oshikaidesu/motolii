@@ -1,6 +1,8 @@
 /*{
 	"CREDIT": "by zoidberg WOOP WOOP WOOP WOOP WOOP",
 	"ISFVSN": "2",
+	"PAD": "blurAmount*5+8:128",
+	"BYPASS": "blurAmount",
 	"CATEGORIES": [
 		"Blur"
 	],

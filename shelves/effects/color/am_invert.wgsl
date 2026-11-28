@@ -1,6 +1,7 @@
 // Invert: AbsentMotion's invert (Apache-2.0, Copyright 2026 The AbsentMotion authors, github.com/Comett1225/AbsentMotion), its SkSL made WGSL by Skia's skslc (shelves/effects/sources/from_absent.py)
 // --label:Color
 // --about:Inverts the color channels of the image with a blend amount and optional alpha inversion.
+// --alpha
 diagnostic(off, derivative_uniformity);
 diagnostic(off, chromium.unreachable_code);
 struct FSIn {

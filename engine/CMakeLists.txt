@@ -75,7 +75,7 @@ if(NOT EXISTS ${THIRD_PARTY}/ffmpeg_lgpl/lib/pkgconfig/libavcodec.pc)
   message(FATAL_ERROR "third_party/ffmpeg_lgpl is not built: run engine/deps/ffmpeg.sh")
 endif()
 set(ENV{PKG_CONFIG_PATH} "${THIRD_PARTY}/ffmpeg_lgpl/lib/pkgconfig")
-pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
+pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale)
 
 # ---- Sources with flags of their own: each reads another project's internal headers, built as that project builds.
 

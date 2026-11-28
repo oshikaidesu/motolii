@@ -1,5 +1,7 @@
 #include "entry/calls.h"
 
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
 #include <thorvg.h>
 
 #include <algorithm>
@@ -9,6 +11,7 @@
 #include "base/math_expr.h"
 
 #include "document/cards.h"
+#include "document/kinds.h"
 #include "document/edit/arrange.h"
 #include "document/edit/fx_put.h"
 #include "document/edit/layer_edit.h"
@@ -393,4 +396,50 @@ const char* motolii_shape_svg(Motolii* m, int layer) {
                                         /*textAsRect=*/true))
         .c_str();
   });
+}
+const char* motolii_schema_json() {
+  static const std::string kJson = [] {
+    rapidjson::StringBuffer buf;
+    rapidjson::Writer<rapidjson::StringBuffer> w(buf);
+    w.StartObject();
+    w.Key("kinds");
+    w.String(doc_kinds);
+    w.Key("solids");
+    w.String(doc_shapes);
+    w.Key("props");
+    w.StartArray();
+    for (const DocValue& v : doc_values) {
+      w.StartObject();
+      w.Key("name");
+      w.String(v.name);
+      w.Key("kinds");
+      w.String(v.kinds);
+      w.Key("word");
+      w.Bool(v.words != nullptr);
+      if (v.words != nullptr) {
+        if (*v.words) {
+          w.Key("words");
+          w.String(v.words);
+        }
+      } else {
+        w.Key("low");
+        w.Double(v.low);
+        w.Key("high");
+        w.Double(v.high);
+      }
+      if (v.moves) {
+        w.Key("moves");
+        w.Bool(true);
+      }
+      if (v.open) {
+        w.Key("open");
+        w.Bool(true);
+      }
+      w.EndObject();
+    }
+    w.EndArray();
+    w.EndObject();
+    return std::string(buf.GetString(), buf.GetSize());
+  }();
+  return kJson.c_str();
 }
