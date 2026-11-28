@@ -43,6 +43,8 @@ class ShelfTags extends ChangeNotifier {
 
   /// The tags each shelf has used so far. A search is completed from these words.
   final seen = <String, Set<String>>{};
+  // Tracks unique item ids per (shelf, tag) so autocomplete can rank by real item frequency without unbounded growth.
+  final _holders = <String, Map<String, Set<String>>>{};
 
   String _key(String shelf, String id) =>
       '$shelf|${canonicalShelfTagId(shelf, id)}';
@@ -64,11 +66,21 @@ class ShelfTags extends ChangeNotifier {
   /// Sets the user's own tags of an item and keeps them in the tag file. A leading # is dropped, so `#basic` is `basic`.
   void setOwn(String shelf, String id, Iterable<String> tags) {
     _load();
-    final key = _key(shelf, id);
+    final canon = canonicalShelfTagId(shelf, id);
+    final key = '$shelf|$canon';
+    final prev = _own[key];
     final set = {
       for (final t in tags)
         t.trim().toLowerCase().replaceFirst(RegExp(r'^#'), ''),
     }..remove('');
+    if (prev != null) {
+      final shelfHolders = _holders[shelf];
+      if (shelfHolders != null) {
+        for (final old in prev) {
+          if (!set.contains(old)) shelfHolders[old]?.remove(canon);
+        }
+      }
+    }
     if (set.isEmpty) {
       _own.remove(key);
     } else {
@@ -85,10 +97,19 @@ class ShelfTags extends ChangeNotifier {
   /// The tags of an item: the built-in ones and the user's own.
   Set<String> of(String shelf, String id, Set<String> builtIn) {
     _load();
-    final all = {...builtIn, ...?_own[_key(shelf, id)]};
-    (seen[shelf] ??= {}).addAll(all);
+    final canon = canonicalShelfTagId(shelf, id);
+    final all = {...builtIn, ...?_own['$shelf|$canon']};
+    final shelfSeen = seen[shelf] ??= {};
+    final shelfHolders = _holders[shelf] ??= {};
+    for (final t in all) {
+      shelfSeen.add(t);
+      (shelfHolders[t] ??= {}).add(canon);
+    }
     return all;
   }
+
+  /// How many distinct items on [shelf] carry [tag].
+  int countOf(String shelf, String tag) => _holders[shelf]?[tag]?.length ?? 0;
 
   /// An item chosen after a search becomes the first result the next time the same words are typed.
   /// This follows Alfred's Keyword Latching (alfredapp.com/help/kb/understanding-result-ordering).
@@ -124,32 +145,87 @@ class ShelfTags extends ChangeNotifier {
   }
 
   /// Whether an item matches a search: every word of [query] is in its name or in one of its tags.
+  /// A `#word` token matches tags explicitly (stripping the leading `#`).
   static bool hit(String query, String name, Set<String> tags) {
     if (query.trim().isEmpty) return true;
     final lower = name.toLowerCase();
     for (final w in query.toLowerCase().split(RegExp(r'\s+'))) {
       if (w.isEmpty) continue;
+      if (w.startsWith('#')) {
+        final bare = w.substring(1);
+        if (bare.isEmpty) continue;
+        if (tags.any((t) => t.contains(bare))) continue;
+        return false;
+      }
       if (lower.contains(w) || tags.any((t) => t.contains(w))) continue;
       return false;
     }
     return true;
   }
 
-  /// The tags that complete the last word of [query], sorted. A tag equal to the word is not included.
-  List<String> completing(String shelf, String query) {
+  /// Ranked tag completions with item counts for the last word of [query].
+  /// Supports `#tag` prefixes (typing bare `#` surfaces the most popular tags),
+  /// matches prefix before substring, and sorts each tier by item count descending.
+  ({List<(String tag, int count)> items, int total, String needle})
+  completingWithCounts(String shelf, String query, {int limit = 40}) {
     final words = query.split(RegExp(r'\s+'));
-    final last = words.isEmpty ? '' : words.last.toLowerCase();
-    if (last.isEmpty) return const [];
-    final found = [
-      for (final t in seen[shelf] ?? const <String>{})
-        if (t.startsWith(last) && t != last) t,
-    ]..sort();
-    return found;
+    final rawLast = words.isEmpty ? '' : words.last.toLowerCase();
+    if (rawLast.isEmpty) {
+      return (items: const [], total: 0, needle: '');
+    }
+    final explicitHash = rawLast.startsWith('#');
+    final needle = explicitHash ? rawLast.substring(1) : rawLast;
+    final allTags = seen[shelf];
+    if (allTags == null || allTags.isEmpty) {
+      return (items: const [], total: 0, needle: needle);
+    }
+    final holders = _holders[shelf];
+    int countFor(String t) => holders?[t]?.length ?? 0;
+
+    final ranked = <(int tier, int count, String tag)>[];
+    if (needle.isEmpty) {
+      // Bare `#`: surface top tags by usage so users can browse directly from the search box.
+      for (final t in allTags) {
+        ranked.add((0, countFor(t), t));
+      }
+    } else {
+      for (final t in allTags) {
+        if (t == needle) continue;
+        if (t.startsWith(needle)) {
+          ranked.add((0, countFor(t), t));
+        } else {
+          final idx = t.indexOf(needle);
+          if (idx > 0) {
+            final prev = t.codeUnitAt(idx - 1);
+            final boundary =
+                prev == 45 || prev == 95 || prev == 32; // -, _, space
+            ranked.add((boundary ? 1 : 2, countFor(t), t));
+          }
+        }
+      }
+    }
+    ranked.sort((a, b) {
+      final t = a.$1.compareTo(b.$1);
+      if (t != 0) return t;
+      final c = b.$2.compareTo(a.$2);
+      if (c != 0) return c;
+      return a.$3.compareTo(b.$3);
+    });
+    final shown = [for (final r in ranked.take(limit)) (r.$3, r.$2)];
+    return (items: shown, total: ranked.length, needle: needle);
   }
 
-  /// [query] with its last word replaced by [tag].
+  /// The tags that complete the last word of [query], ranked by relevance and popularity.
+  List<String> completing(String shelf, String query) => [
+    for (final (t, _) in completingWithCounts(shelf, query, limit: 40).items) t,
+  ];
+
+  /// [query] with its last word replaced by [tag] (preserving a leading `#` when typed).
   static String complete(String query, String tag) {
     final i = query.lastIndexOf(RegExp(r'\s'));
-    return '${i < 0 ? '' : query.substring(0, i + 1)}$tag ';
+    final prefix = i < 0 ? '' : query.substring(0, i + 1);
+    final last = i < 0 ? query : query.substring(i + 1);
+    final hash = last.startsWith('#') ? '#' : '';
+    return '$prefix$hash$tag ';
   }
 }

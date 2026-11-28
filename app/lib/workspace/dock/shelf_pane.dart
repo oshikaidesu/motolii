@@ -371,45 +371,86 @@ class _ShelfPaneState extends State<ShelfPane> {
         ),
         Builder(
           builder: (context) {
-            // Completions of the word being typed, from the tags the shelf has. A click takes one.
-            final done = _tags.completing(name, _search.text);
-            if (done.isEmpty) return const SizedBox.shrink();
+            // Ranked, virtualized tag completions with item counts and match highlights (handles 1,000+ tags smoothly).
+            final res = _tags.completingWithCounts(
+              name,
+              _search.text,
+              limit: 40,
+            );
+            if (res.items.isEmpty) return const SizedBox.shrink();
+            final needle = res.needle;
+            final extra = res.total - res.items.length;
             return Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: WindowTokens.inset,
                 vertical: Shape.s(3),
               ),
-              child: SingleChildScrollView(
-                // All of them in one line that scrolls sideways, as the chips row does (BaseControls.chips).
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final t in done) ...[
-                      if (t != done.first) SizedBox(width: Shape.s(4)),
-                      Pressable(
-                        onTap: () {
-                          final text = ShelfTags.complete(_search.text, t);
-                          _search.value = TextEditingValue(
-                            text: text,
-                            selection: TextSelection.collapsed(
-                              offset: text.length,
+              child: SizedBox(
+                height: Shape.z(20),
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: res.items.length + (extra > 0 ? 1 : 0),
+                  separatorBuilder: (_, _) => SizedBox(width: Shape.s(4)),
+                  itemBuilder: (context, i) {
+                    if (i >= res.items.length) {
+                      return Container(
+                        padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: WindowTokens.well,
+                          borderRadius: Shape.round(WindowTokens.chipRadius),
+                        ),
+                        child: Text(
+                          '+$extra more',
+                          style: TextStyles.micro(Grey.g56),
+                        ),
+                      );
+                    }
+                    final (t, count) = res.items[i];
+                    return Pressable(
+                      onTap: () {
+                        final text = ShelfTags.complete(_search.text, t);
+                        _search.value = TextEditingValue(
+                          text: text,
+                          selection: TextSelection.collapsed(
+                            offset: text.length,
+                          ),
+                        );
+                      },
+                      builder: (context, h) => Container(
+                        padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: h ? WindowTokens.raised : WindowTokens.well,
+                          borderRadius: Shape.round(WindowTokens.chipRadius),
+                          border: Border.all(
+                            color: WindowTokens.accent.withValues(
+                              alpha: h ? 0.45 : 0.22,
                             ),
-                          );
-                        },
-                        builder: (context, h) => Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: Shape.s(7),
-                            vertical: Shape.s(2),
                           ),
-                          decoration: BoxDecoration(
-                            color: h ? WindowTokens.raised : WindowTokens.well,
-                            borderRadius: Shape.round(WindowTokens.chipRadius),
-                          ),
-                          child: Text(t, style: TextStyles.micro(Grey.g91)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '#',
+                              style: TextStyles.micro(WindowTokens.accentInk)
+                                  .copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            _highlightedTag(t, needle),
+                            if (count > 0) ...[
+                              SizedBox(width: Shape.s(4)),
+                              Text(
+                                '$count',
+                                style: TextStyles.value(Grey.g56)
+                                    .copyWith(fontSize: TextStyles.px(9.5)),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                    ],
-                  ],
+                    );
+                  },
                 ),
               ),
             );
@@ -444,4 +485,29 @@ class _KeptRef {
   _KeptRef(this.dispose);
   int count = 0;
   final VoidCallback dispose;
+}
+
+Widget _highlightedTag(String tag, String needle) {
+  final base = TextStyles.micro(Grey.g91);
+  if (needle.isEmpty) return Text(tag, style: base);
+  final idx = tag.toLowerCase().indexOf(needle);
+  if (idx < 0) return Text(tag, style: base);
+  final end = idx + needle.length;
+  return Text.rich(
+    TextSpan(
+      style: base,
+      children: [
+        if (idx > 0) TextSpan(text: tag.substring(0, idx)),
+        TextSpan(
+          text: tag.substring(idx, end),
+          style: base.copyWith(
+            color: WindowTokens.accentInk,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        if (end < tag.length) TextSpan(text: tag.substring(end)),
+      ],
+    ),
+    maxLines: 1,
+  );
 }

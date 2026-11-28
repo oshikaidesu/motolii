@@ -138,6 +138,8 @@ abstract final class BaseControls {
                     builder: (_, st, _) {
                       final on = st.isSelected;
                       final h = st.isHovered || st.isFocused;
+                      final isTag = name.startsWith('#') && name.length > 1;
+                      final body = isTag ? name.substring(1) : name;
                       return AnimatedContainer(
                         duration: Motion.dur,
                         curve: Motion.ease,
@@ -148,12 +150,28 @@ abstract final class BaseControls {
                               ? WindowTokens.accent
                               : (h ? WindowTokens.raised : WindowTokens.well),
                           borderRadius: Shape.round(WindowTokens.radius),
+                          border: isTag && !on
+                              ? Border.all(
+                                  color: WindowTokens.accent.withValues(
+                                    alpha: h ? 0.45 : 0.24,
+                                  ),
+                                )
+                              : null,
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            if (isTag)
+                              Text(
+                                '#',
+                                style: TextStyles.micro(
+                                  on
+                                      ? WindowTokens.onAccent
+                                      : WindowTokens.accentInk,
+                                ).copyWith(fontWeight: FontWeight.w700),
+                              ),
                             Text(
-                              name,
+                              body,
                               style:
                                   TextStyles.micro(
                                     on ? WindowTokens.onAccent : Grey.g91,

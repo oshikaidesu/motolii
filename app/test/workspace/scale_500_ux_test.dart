@@ -6,6 +6,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -133,38 +134,87 @@ void main() {
     },
   );
 
-  testWidgets('FilterChips collapses 150 tags into searchable overflow pill', (
-    tester,
-  ) async {
-    var active = 'All';
-    final chips = [('All', 500), for (var i = 0; i < 150; i++) ('Tag $i', 3)];
-    await tester.pumpWidget(
-      WidgetsApp(
-        color: Grey.g07,
-        debugShowCheckedModeBanner: false,
-        pageRouteBuilder: <T>(settings, builder) =>
-            PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
-        home: StatefulBuilder(
-          builder: (_, setState) => ColoredBox(
-            color: WindowTokens.body,
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: FilterChips(
-                chips,
-                active: active,
-                onPick: (v) => setState(() => active = v),
+  testWidgets(
+    'FilterChips handles 1,000 mixed tags/kinds in a 340px vertical tab with search, scope, A-Z rail, and keyboard pick',
+    (tester) async {
+      tester.view.physicalSize = const Size(340, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      var active = 'All';
+      final chips = <(String, int?)>[
+        ('All', 2400),
+        ('#blur', 180),
+        ('#glitch', 95),
+        ('#color-glitch', 42),
+        ('#glow', 130),
+        ('Distort', 210),
+        ('Stylize', 160),
+        for (var i = 0; i < 600; i++)
+          ('#${String.fromCharCode(97 + (i % 26))}tag-$i', (i * 17) % 120 + 1),
+        for (var i = 0; i < 394; i++)
+          ('${String.fromCharCode(65 + (i % 26))}Kind $i', (i * 13) % 90 + 1),
+      ];
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: Grey.g07,
+          debugShowCheckedModeBanner: false,
+          pageRouteBuilder: <T>(settings, builder) =>
+              PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
+          home: StatefulBuilder(
+            builder: (_, setState) => ColoredBox(
+              color: WindowTokens.body,
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: FilterChips(
+                  chips,
+                  active: active,
+                  onPick: (v) => setState(() => active = v),
+                ),
               ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    // Overflow pill appears instead of rendering 150 chips inline.
-    expect(find.text('+137'), findsOneWidget);
-    expect(find.text('Tag 149'), findsNothing);
-  });
+      // Overflow browser trigger appears instead of rendering 1,000 chips inline.
+      expect(find.byKey(const ValueKey('ws-chips-browse')), findsOneWidget);
+      expect(find.text('+${chips.length - 10}'), findsOneWidget);
+      expect(find.text('ztag-599'), findsNothing);
+
+      // Open the 1,000-tag browser popover.
+      await tester.tap(find.byKey(const ValueKey('ws-chips-browse')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ws-tag-browser')), findsOneWidget);
+      expect(find.text('#Tags 604'), findsOneWidget);
+      expect(find.text('Kinds 396'), findsOneWidget);
+
+      // Toggle to A-Z sort -> quick-jump alphabet rail appears.
+      await tester.tap(find.byKey(const ValueKey('ws-tag-browser-sort')));
+      await tester.pumpAndSettle();
+      expect(find.text('A–Z ↓'), findsOneWidget);
+      expect(find.byKey(const ValueKey('ws-tag-alpha-rail')), findsOneWidget);
+
+      // Search for "glitch" and select second ranked match via ArrowDown + Enter.
+      await tester.enterText(
+        find.byKey(const ValueKey('ws-tag-browser-search')),
+        'glitch',
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(active, '#color-glitch');
+      // Active filter is pinned inline with a 1-click clear button.
+      expect(find.byKey(const ValueKey('ws-chips-clear')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ws-chips-clear')));
+      await tester.pumpAndSettle();
+      expect(active, 'All');
+    },
+  );
 
   test('TimelineRows filters 500 layers cleanly', () {
     final ws = WorkspaceController();

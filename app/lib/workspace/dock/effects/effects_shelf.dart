@@ -51,6 +51,8 @@ class _EffectsShelfState extends State<EffectsShelf> {
   ShelfContext get c => widget.c;
   String? _renaming; // The file the user added whose name is being edited in its tile (shelf_add.dart).
   String? _tagging; // The effect whose own tags are being edited in its tile, as words with spaces between.
+  String? _footerTagsId;
+  bool _footerTagsExpanded = false;
 
   void _tagged(String id, String? to) {
     setState(() => _tagging = null);
@@ -78,6 +80,10 @@ class _EffectsShelfState extends State<EffectsShelf> {
     String activeChip,
     ShelfContext c,
   ) {
+    if (_footerTagsId != id) {
+      _footerTagsId = id;
+      _footerTagsExpanded = false;
+    }
     final effectTags = {
       ...widget.effects.tags.of('Effects', id, seen[id]?.tags ?? const {}),
       if (seen[id]?.from == 'screen' && hasCustomCardUi(c.ws, id)) ...const [
@@ -86,39 +92,81 @@ class _EffectsShelfState extends State<EffectsShelf> {
       ],
     };
     if (effectTags.isEmpty) return null;
+    final all = <String>[
+      if (seen[id]?.label case final kind? when kind.isNotEmpty) kind,
+      for (final t in effectTags) '#$t',
+    ];
+    const maxShown = 8;
+    final capped = !_footerTagsExpanded && all.length > maxShown;
+    final visible = capped ? all.take(maxShown) : all;
     return Wrap(
       spacing: Shape.s(4),
       runSpacing: Shape.s(3),
       children: [
-        if (seen[id]?.label case final kind? when kind.isNotEmpty)
-          _tagChip(kind, activeChip == kind, c),
-        for (final t in effectTags) _tagChip('#$t', activeChip == '#$t', c),
+        for (final label in visible) _tagChip(label, activeChip == label, c),
+        if (capped)
+          Pressable(
+            onTap: () => setState(() => _footerTagsExpanded = true),
+            builder: (_, h) => Container(
+              padding: EdgeInsets.symmetric(horizontal: Shape.s(5)),
+              height: Shape.z(16),
+              decoration: BoxDecoration(
+                color: h ? WindowTokens.raised : WindowTokens.well,
+                borderRadius: Shape.round(WindowTokens.chipRadius),
+              ),
+              child: Center(
+                child: Text(
+                  '+${all.length - maxShown}',
+                  style: TextStyles.micro(Grey.g63),
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
 
-  Widget _tagChip(String label, bool on, ShelfContext c) => Pressable(
-    onTap: () => c.pickChip(on ? 'All' : label),
-    builder: (context, h) => AnimatedContainer(
-      duration: Motion.dur,
-      curve: Motion.ease,
-      padding: EdgeInsets.symmetric(horizontal: Shape.s(5)),
-      height: Shape.z(16),
-      decoration: BoxDecoration(
-        color: on
-            ? WindowTokens.accent
-            : (h ? WindowTokens.raised : WindowTokens.well),
-        borderRadius: Shape.round(WindowTokens.chipRadius),
-      ),
-      child: Center(
-        child: Text(
-          label,
-          style: TextStyles.micro(on ? WindowTokens.onAccent : Grey.g76)
-              .copyWith(fontWeight: on ? FontWeight.w700 : FontWeight.w500),
+  Widget _tagChip(String label, bool on, ShelfContext c) {
+    final isTag = label.startsWith('#') && label.length > 1;
+    final body = isTag ? label.substring(1) : label;
+    return Pressable(
+      onTap: () => c.pickChip(on ? 'All' : label),
+      builder: (context, h) => AnimatedContainer(
+        duration: Motion.dur,
+        curve: Motion.ease,
+        padding: EdgeInsets.symmetric(horizontal: Shape.s(5)),
+        height: Shape.z(16),
+        decoration: BoxDecoration(
+          color: on
+              ? WindowTokens.accent
+              : (h ? WindowTokens.raised : WindowTokens.well),
+          borderRadius: Shape.round(WindowTokens.chipRadius),
+          border: isTag && !on
+              ? Border.all(
+                  color: WindowTokens.accent.withValues(alpha: h ? 0.42 : 0.22),
+                )
+              : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isTag)
+              Text(
+                '#',
+                style: TextStyles.micro(
+                  on ? WindowTokens.onAccent : WindowTokens.accentInk,
+                ).copyWith(fontWeight: FontWeight.w700),
+              ),
+            Text(
+              body,
+              style: TextStyles.micro(on ? WindowTokens.onAccent : Grey.g76)
+                  .copyWith(fontWeight: on ? FontWeight.w700 : FontWeight.w500),
+            ),
+          ],
         ),
       ),
-    ),
-  );
+    );
+  }
 
   @override
   void dispose() {
