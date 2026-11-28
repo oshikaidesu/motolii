@@ -1162,12 +1162,8 @@ pub unsafe extern "C" fn motolii_text_new(words: *const c_char, styles: *const c
     .map_or(std::ptr::null_mut(), |t| Box::into_raw(Box::new(t)))
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn motolii_font_meta_read(font_file: *const c_char, out: *mut c_char, cap: i32) -> i32 {
-    let path = unsafe { text(font_file) };
-    let Some(bytes) = load_font_bytes(path) else { return 0 };
-    let Some(meta) = std::panic::catch_unwind(|| font_meta(&bytes)).ok().flatten() else { return 0 };
-    let b = meta.as_bytes();
+fn write_c_string(text: &str, out: *mut c_char, cap: i32) -> i32 {
+    let b = text.as_bytes();
     if !out.is_null() && cap > 0 {
         let take = b.len().min((cap - 1) as usize);
         unsafe {
@@ -1178,19 +1174,115 @@ pub unsafe extern "C" fn motolii_font_meta_read(font_file: *const c_char, out: *
     b.len() as i32
 }
 
+fn font_lacks(bytes: &[u8], words: &str) -> String {
+    let Ok(font) = FontRef::from_index(bytes, 0) else { return String::new() };
+    let cmap = font.charmap();
+    let mut lacks = String::new();
+    let mut seen = BTreeSet::new();
+    for ch in words.chars() {
+        let u = ch as u32;
+        if u <= 0x20
+            || (0x7f..=0xa0).contains(&u)
+            || (0x200b..=0x200f).contains(&u)
+            || u == 0xfeff
+            || (0xfe00..=0xfe0f).contains(&u)
+        {
+            continue;
+        }
+        if cmap.map(ch).is_none() && seen.insert(ch) {
+            lacks.push(ch);
+        }
+    }
+    lacks
+}
+
+fn font_tags(bytes: &[u8]) -> String {
+    let Ok(font) = FontRef::from_index(bytes, 0) else { return String::new() };
+    let mut tags: Vec<&'static str> = Vec::new();
+    let mut weight: u16 = 400;
+    let mut italic = false;
+    if let Ok(os2) = font.os2() {
+        weight = os2.us_weight_class();
+        let kind = (os2.s_family_class() >> 8) as u8;
+        match kind {
+            1..=7 => tags.push("serif"),
+            8 => tags.push("sans"),
+            9 => tags.push("ornaments"),
+            10 => tags.push("script"),
+            12 => tags.push("symbols"),
+            _ => {}
+        }
+        italic = (os2.fs_selection().bits() & 1) != 0;
+    }
+    if let Ok(post) = font.post()
+        && post.is_fixed_pitch() != 0
+    {
+        tags.push("mono");
+    }
+    if weight >= 600 {
+        tags.push("bold");
+    }
+    if weight <= 300 {
+        tags.push("light");
+    }
+    if italic {
+        tags.push("italic");
+    }
+    let cmap = font.charmap();
+    const SCRIPTS: &[(char, &str)] = &[
+        ('\u{3042}', "japanese"),
+        ('\u{D55C}', "korean"),
+        ('\u{8FD9}', "chinese"),
+        ('\u{0416}', "russian"),
+        ('\u{03AC}', "greek"),
+        ('\u{0639}', "arabic"),
+        ('\u{05D0}', "hebrew"),
+        ('\u{0E01}', "thai"),
+        ('\u{0915}', "hindi"),
+    ];
+    for &(ch, name) in SCRIPTS {
+        if cmap.map(ch).is_some() {
+            tags.push(name);
+        }
+    }
+    tags.join(" ")
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn motolii_font_meta_read(font_file: *const c_char, out: *mut c_char, cap: i32) -> i32 {
+    let path = unsafe { text(font_file) };
+    let Some(bytes) = load_font_bytes(path) else { return 0 };
+    let Some(meta) = std::panic::catch_unwind(|| font_meta(&bytes)).ok().flatten() else { return 0 };
+    write_c_string(&meta, out, cap)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn motolii_font_lacks_read(
+    font_file: *const c_char,
+    words: *const c_char,
+    out: *mut c_char,
+    cap: i32,
+) -> i32 {
+    let path = unsafe { text(font_file) };
+    let words = unsafe { text(words) };
+    let Some(bytes) = load_font_bytes(path) else { return 0 };
+    let Ok(lacks) = std::panic::catch_unwind(|| font_lacks(&bytes, words)) else { return 0 };
+    write_c_string(&lacks, out, cap)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn motolii_font_tags_read(font_file: *const c_char, out: *mut c_char, cap: i32) -> i32 {
+    let path = unsafe { text(font_file) };
+    let Some(bytes) = load_font_bytes(path) else { return 0 };
+    let Ok(tags) = std::panic::catch_unwind(|| font_tags(&bytes)) else { return 0 };
+    write_c_string(&tags, out, cap)
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_text_classes_read(words: *const c_char, out: *mut c_char, cap: i32) -> i32 {
     let words = unsafe { text(words) };
     let Ok(report) = std::panic::catch_unwind(|| detect_text_classes(words)) else { return 0 };
-    let b = report.as_bytes();
-    if !out.is_null() && cap > 0 {
-        let take = b.len().min((cap - 1) as usize);
-        unsafe {
-            std::ptr::copy_nonoverlapping(b.as_ptr(), out as *mut u8, take);
-            *out.add(take) = 0;
-        }
-    }
-    b.len() as i32
+    write_c_string(&report, out, cap)
 }
 
 #[unsafe(no_mangle)]

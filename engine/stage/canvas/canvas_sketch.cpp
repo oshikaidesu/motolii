@@ -97,30 +97,8 @@ tvg::Paint* sketch_words(Canvas2D* d, const double* p, const double* q,
             std::filesystem::path(path).stem().generic_string();
         return true;
       };
-      bool loaded = try_load(type_fallback(d->sketchFontFile, words));
-      // ThorVG loads standalone TTF/OTF files; if system fallback returned a
-      // .ttc collection, scan font folders for a .ttf/.otf with these glyphs.
-      if (!loaded) {
-        for (const std::filesystem::path& dir : doc_folders("fonts")) {
-          std::error_code ec;
-          for (const auto& entry :
-               std::filesystem::directory_iterator(dir, ec)) {
-            const std::string ext =
-                entry.path().extension().generic_string();
-            if ((ext == ".ttf" || ext == ".otf" || ext == ".TTF" ||
-                 ext == ".OTF") &&
-                entry.path() != std::filesystem::path(d->sketchFontFile) &&
-                type_lacks(entry.path().generic_string(), words).empty() &&
-                try_load(entry.path().generic_string())) {
-              loaded = true;
-              break;
-            }
-          }
-          if (loaded) break;
-        }
-      }
-      if (!loaded)
-        loaded = try_load("/System/Library/Fonts/Supplemental/Arial Unicode.ttf");
+      // ThorVG loads standalone TTF/OTF files; ask type_fallback with allowTtc=false.
+      bool loaded = try_load(type_fallback(d->sketchFontFile, words, false));
       if (!loaded) d->sketchFallbackFont = "-";
     }
     if (d->sketchFallbackFont != "-")

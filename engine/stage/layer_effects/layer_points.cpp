@@ -56,7 +56,7 @@ const CompiledPoints& points_program(Stage& s, const std::string& file) {
   const auto stamp = std::filesystem::last_write_time(file, wrong);
   auto& entry = cache[{s.engine, file}];
   if (!entry.program || entry.stamp != stamp) {
-    if (entry.program) interop::drop(s.engine, entry.program);
+    if (entry.program) interop::free_program(s.engine, entry.program);
     entry.stamp = stamp;
     const std::string text = points_text(file);
     entry.stateful = text.find("--stateful") != std::string::npos ||
@@ -361,7 +361,7 @@ void points_programs_drop(filament::Engine* engine) {
   auto& pc = points_program_cache();
   for (auto it = pc.begin(); it != pc.end();) {
     if (it->first.first == engine) {
-      if (it->second.program) interop::drop(engine, it->second.program);
+      if (it->second.program) interop::free_program(engine, it->second.program);
       it = pc.erase(it);
     } else {
       ++it;
@@ -369,7 +369,7 @@ void points_programs_drop(filament::Engine* engine) {
   }
   auto& fc = frames_program_cache();
   if (auto it = fc.find(engine); it != fc.end()) {
-    if (it->second) interop::drop(engine, it->second);
+    if (it->second) interop::free_program(engine, it->second);
     fc.erase(it);
   }
 }

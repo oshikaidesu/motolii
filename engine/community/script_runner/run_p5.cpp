@@ -172,29 +172,142 @@ std::vector<uint8_t> Script::bytes(const std::string& js) {
       JS_FreeValue(own->cx, g);
   return out;
 }
+namespace {
+std::vector<double> extract_f64_result(JSContext* cx, JSValue out,
+                                       std::string& trouble,
+                                       const std::string& file) {
+  if (JS_IsException(out) && trouble.empty()) {
+    JSValue e = JS_GetException(cx);
+    const char* s = JS_ToCString(cx, e);
+    trouble = std::string("the sketch ") + file + ": " + (s ? s : "?");
+    std::fprintf(stderr, "%s\n", trouble.c_str());
+    JS_FreeCString(cx, s), JS_FreeValue(cx, e);
+  }
+  size_t at = 0, bytes = 0, unit = 0, size = 0;
+  JSValue buffer = JS_IsException(out)
+                       ? JS_EXCEPTION
+                       : JS_GetTypedArrayBuffer(cx, out, &at, &bytes, &unit);
+  std::vector<double> all;
+  if (const uint8_t* data = JS_IsException(buffer)
+                                ? nullptr
+                                : JS_GetArrayBuffer(cx, &size, buffer)) {
+    const double* from = (const double*)(data + at);
+    all.assign(from, from + bytes / sizeof(double));
+  }
+  JS_FreeValue(cx, buffer), JS_FreeValue(cx, out);
+  return all;
+}
+
+template <size_t N>
+JSValue make_rows_array(JSContext* cx,
+                        const std::vector<std::array<double, N>>& rows) {
+  JSValue outer = JS_NewArray(cx);
+  for (size_t i = 0; i < rows.size(); ++i) {
+    JSValue inner = JS_NewArray(cx);
+    for (size_t j = 0; j < N; ++j)
+      JS_SetPropertyUint32(cx, inner, (uint32_t)j,
+                           JS_NewFloat64(cx, rows[i][j]));
+    JS_SetPropertyUint32(cx, outer, (uint32_t)i, inner);
+  }
+  return outer;
+}
+
+JSValue make_params_object(JSContext* cx,
+                           const std::map<std::string, double>& nums,
+                           const std::map<std::string, std::string>& words) {
+  JSValue k = JS_NewObject(cx);
+  for (const auto& [name, v] : nums)
+    JS_SetPropertyStr(cx, k, name.c_str(), JS_NewFloat64(cx, v));
+  for (const auto& [name, s] : words)
+    JS_SetPropertyStr(cx, k, name.c_str(),
+                      JS_NewStringLen(cx, s.data(), s.size()));
+  return k;
+}
+
+std::vector<double> call_global_numbers(JSRuntime* rt, JSContext* cx,
+                                        std::string& trouble,
+                                        const std::string& file,
+                                        const char* name, int argc,
+                                        JSValue* argv) {
+  JS_UpdateStackTop(rt);
+  SketchTimeout guard(rt, std::chrono::milliseconds(2000));
+  JSValue g = JS_GetGlobalObject(cx);
+  JSValue fn = JS_GetPropertyStr(cx, g, name);
+  JSValue out = JS_IsFunction(cx, fn) ? JS_Call(cx, fn, g, argc, argv)
+                                      : JS_UNDEFINED;
+  for (int i = 0; i < argc; ++i) JS_FreeValue(cx, argv[i]);
+  JS_FreeValue(cx, fn), JS_FreeValue(cx, g);
+  return extract_f64_result(cx, out, trouble, file);
+}
+}  // namespace
+
 int Script::most() {
-  return own->sketch && ok()
-             ? std::atoi(script_said(own->cx, "__most()").c_str())
-             : 0;
+  if (!own->sketch || !ok()) return 0;
+  JS_UpdateStackTop(own->rt);
+  JSValue g = JS_GetGlobalObject(own->cx);
+  JSValue fn = JS_GetPropertyStr(own->cx, g, "__most");
+  JSValue v = JS_IsFunction(own->cx, fn) ? JS_Call(own->cx, fn, g, 0, nullptr)
+                                         : JS_UNDEFINED;
+  int32_t out = 0;
+  if (!JS_IsException(v)) JS_ToInt32(own->cx, &out, v);
+  JS_FreeValue(own->cx, v), JS_FreeValue(own->cx, fn), JS_FreeValue(own->cx, g);
+  return (int)out;
 }
 std::string Script::shape() {
-  return own->sketch && ok() ? script_said(own->cx, "__shape()") : "";
+  if (!own->sketch || !ok()) return "";
+  JS_UpdateStackTop(own->rt);
+  JSValue g = JS_GetGlobalObject(own->cx);
+  JSValue fn = JS_GetPropertyStr(own->cx, g, "__shape");
+  JSValue v = JS_IsFunction(own->cx, fn) ? JS_Call(own->cx, fn, g, 0, nullptr)
+                                         : JS_UNDEFINED;
+  std::string out;
+  if (!JS_IsException(v) && !JS_IsUndefined(v)) {
+    if (const char* s = JS_ToCString(own->cx, v))
+      out = s, JS_FreeCString(own->cx, s);
+  }
+  JS_FreeValue(own->cx, v), JS_FreeValue(own->cx, fn), JS_FreeValue(own->cx, g);
+  return out;
 }
 bool Script::flat() {
-  return own->sketch && ok() && script_said(own->cx, "__2d") == "true";
+  if (!own->sketch || !ok()) return false;
+  JS_UpdateStackTop(own->rt);
+  JSValue g = JS_GetGlobalObject(own->cx);
+  JSValue v = JS_GetPropertyStr(own->cx, g, "__2d");
+  const bool out = !JS_IsException(v) && JS_ToBool(own->cx, v) > 0;
+  JS_FreeValue(own->cx, v), JS_FreeValue(own->cx, g);
+  return out;
 }
 float Script::density() {
-  return own->sketch && ok()
-             ? (float)std::atof(script_said(own->cx, "pixelDensity()").c_str())
-             : 1.f;
+  if (!own->sketch || !ok()) return 1.f;
+  JS_UpdateStackTop(own->rt);
+  JSValue g = JS_GetGlobalObject(own->cx);
+  JSValue fn = JS_GetPropertyStr(own->cx, g, "pixelDensity");
+  JSValue v = JS_IsFunction(own->cx, fn) ? JS_Call(own->cx, fn, g, 0, nullptr)
+                                         : JS_UNDEFINED;
+  double out = 1.0;
+  if (!JS_IsException(v)) JS_ToFloat64(own->cx, &out, v);
+  JS_FreeValue(own->cx, v), JS_FreeValue(own->cx, fn), JS_FreeValue(own->cx, g);
+  return (float)out;
 }
 int Script::width() {
-  return own->sketch && ok() ? std::atoi(script_said(own->cx, "width").c_str())
-                             : 0;
+  if (!own->sketch || !ok()) return 0;
+  JS_UpdateStackTop(own->rt);
+  JSValue g = JS_GetGlobalObject(own->cx);
+  JSValue v = JS_GetPropertyStr(own->cx, g, "width");
+  int32_t out = 0;
+  if (!JS_IsException(v)) JS_ToInt32(own->cx, &out, v);
+  JS_FreeValue(own->cx, v), JS_FreeValue(own->cx, g);
+  return (int)out;
 }
 int Script::height() {
-  return own->sketch && ok() ? std::atoi(script_said(own->cx, "height").c_str())
-                             : 0;
+  if (!own->sketch || !ok()) return 0;
+  JS_UpdateStackTop(own->rt);
+  JSValue g = JS_GetGlobalObject(own->cx);
+  JSValue v = JS_GetPropertyStr(own->cx, g, "height");
+  int32_t out = 0;
+  if (!JS_IsException(v)) JS_ToInt32(own->cx, &out, v);
+  JS_FreeValue(own->cx, v), JS_FreeValue(own->cx, g);
+  return (int)out;
 }
 std::vector<int> Script::lines() const {
   std::vector<int> all;
@@ -202,8 +315,10 @@ std::vector<int> Script::lines() const {
   return all;
 }
 std::vector<double> Script::paints(int frame, int had, int pic) {
-  return numbers("__paints(" + std::to_string(frame) + "," +
-                 std::to_string(had) + "," + std::to_string(pic) + ")");
+  JSValue argv[3] = {JS_NewInt32(own->cx, frame), JS_NewInt32(own->cx, had),
+                     JS_NewInt32(own->cx, pic)};
+  return call_global_numbers(own->rt, own->cx, own->trouble, own->file,
+                             "__paints", 3, argv);
 }
 void Script::set_host_context(int layerId, double timeSec, double startSec,
                               double fps, double wide, double high,
@@ -250,10 +365,75 @@ void Script::set_host_params(
   JS_FreeValue(own->cx, g);
 }
 std::vector<double> Script::paints_live(int frame, double timeSec) {
-  std::ostringstream js;
-  js.precision(17);
-  js << "__live_paints(" << frame << ',' << timeSec << ')';
-  return numbers(js.str());
+  JSValue argv[2] = {JS_NewInt32(own->cx, frame),
+                     JS_NewFloat64(own->cx, timeSec)};
+  return call_global_numbers(own->rt, own->cx, own->trouble, own->file,
+                             "__live_paints", 2, argv);
+}
+int Script::relate_arity() {
+  if (!own->cx || !ok()) return 0;
+  JS_UpdateStackTop(own->rt);
+  JSValue g = JS_GetGlobalObject(own->cx);
+  JSValue fn = JS_GetPropertyStr(own->cx, g, "__relate");
+  JSValue rel = JS_IsFunction(own->cx, fn) ? JS_Call(own->cx, fn, g, 0, nullptr)
+                                           : JS_UNDEFINED;
+  int32_t len = 0;
+  if (!JS_IsException(rel) && !JS_IsUndefined(rel)) {
+    JSValue l = JS_GetPropertyStr(own->cx, rel, "length");
+    if (!JS_IsException(l)) JS_ToInt32(own->cx, &len, l);
+    JS_FreeValue(own->cx, l);
+  }
+  JS_FreeValue(own->cx, rel), JS_FreeValue(own->cx, fn),
+      JS_FreeValue(own->cx, g);
+  return (int)len;
+}
+bool Script::has_force() {
+  if (!own->cx || !ok()) return false;
+  JS_UpdateStackTop(own->rt);
+  JSValue g = JS_GetGlobalObject(own->cx);
+  JSValue v = JS_GetPropertyStr(own->cx, g, "force");
+  const bool yes = JS_IsFunction(own->cx, v);
+  JS_FreeValue(own->cx, v), JS_FreeValue(own->cx, g);
+  return yes;
+}
+std::vector<double> Script::call_relates(
+    const std::vector<std::array<double, 14>>& rows, double t,
+    const std::map<std::string, double>& nums,
+    const std::map<std::string, std::string>& words, int rel, size_t frame,
+    bool awake) {
+  if (!own->cx || !ok()) return {};
+  JS_UpdateStackTop(own->rt);
+  JSValue argv[6] = {make_rows_array(own->cx, rows),
+                     JS_NewFloat64(own->cx, t),
+                     make_params_object(own->cx, nums, words),
+                     JS_NewInt32(own->cx, rel),
+                     JS_NewFloat64(own->cx, (double)frame),
+                     JS_NewBool(own->cx, awake)};
+  return call_global_numbers(own->rt, own->cx, own->trouble, own->file,
+                             "__relates", 6, argv);
+}
+std::vector<double> Script::call_forces(
+    const std::vector<std::array<double, 18>>& rows, double t,
+    const std::map<std::string, double>& nums,
+    const std::map<std::string, std::string>& words, int rel, size_t frame,
+    bool awake) {
+  if (!own->cx || !ok()) return {};
+  JS_UpdateStackTop(own->rt);
+  JSValue argv[6] = {make_rows_array(own->cx, rows),
+                     JS_NewFloat64(own->cx, t),
+                     make_params_object(own->cx, nums, words),
+                     JS_NewInt32(own->cx, rel),
+                     JS_NewFloat64(own->cx, (double)frame),
+                     JS_NewBool(own->cx, awake)};
+  return call_global_numbers(own->rt, own->cx, own->trouble, own->file,
+                             "__forces", 6, argv);
+}
+void Script::call_asleep(int rel, size_t frame) {
+  if (!own->cx || !ok()) return;
+  JSValue argv[2] = {JS_NewInt32(own->cx, rel),
+                     JS_NewFloat64(own->cx, (double)frame)};
+  call_global_numbers(own->rt, own->cx, own->trouble, own->file, "__asleep", 2,
+                      argv);
 }
 std::vector<double> Script::numbers(const std::string& js) {
   JS_UpdateStackTop(
@@ -262,29 +442,7 @@ std::vector<double> Script::numbers(const std::string& js) {
   SketchTimeout guard(own->rt, std::chrono::milliseconds(2000));
   JSValue out =
       JS_Eval(own->cx, js.c_str(), js.size(), "sketch", JS_EVAL_TYPE_GLOBAL);
-  if (JS_IsException(out) &&
-      own->trouble.empty()) {  // (its draw() has failed: it stays as it was,
-                               // and says so once)
-    JSValue e = JS_GetException(own->cx);
-    const char* s = JS_ToCString(own->cx, e);
-    own->trouble =
-        std::string("the sketch ") + own->file + ": " + (s ? s : "?");
-    std::fprintf(stderr, "%s\n", own->trouble.c_str());
-    JS_FreeCString(own->cx, s), JS_FreeValue(own->cx, e);
-  }
-  size_t at = 0, bytes = 0, unit = 0, size = 0;
-  JSValue buffer = JS_IsException(out) ? JS_EXCEPTION
-                                       : JS_GetTypedArrayBuffer(
-                                             own->cx, out, &at, &bytes, &unit);
-  std::vector<double> all;
-  if (const uint8_t* data = JS_IsException(buffer)
-                                ? nullptr
-                                : JS_GetArrayBuffer(own->cx, &size, buffer)) {
-    const double* from = (const double*)(data + at);
-    all.assign(from, from + bytes / sizeof(double));
-  }
-  JS_FreeValue(own->cx, buffer), JS_FreeValue(own->cx, out);
-  return all;
+  return extract_f64_result(own->cx, out, own->trouble, own->file);
 }
 
 // ---------------------------------------------------------------------------

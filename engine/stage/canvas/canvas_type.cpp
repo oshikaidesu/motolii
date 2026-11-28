@@ -30,17 +30,6 @@
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/canvas/path_operations.h"
 #include "stage/render/render_layers.h"
-// stb_truetype reports a malformed font by throwing instead of aborting the
-// program. One example is an OpenType cmap (format 4) whose last segment is not
-// 0xFFFF.
-#define STBTT_assert(x) \
-  ((x) ? (void)0 : throw std::out_of_range("stb_truetype"))
-// Keep stb_truetype's symbols private to this translation unit.
-#define STBTT_STATIC
-#define STB_TRUETYPE_IMPLEMENTATION
-// Used by type_lacks() to find which characters a font has.
-#include <stb_truetype.h>
-
 #include "shelf/shelf_folders.h"
 
 namespace motolii {
@@ -91,66 +80,18 @@ void draw_letters(const MotoliiText* t, tvg::Shape* shape) {
 }  // namespace
 
 std::string type_lacks(const std::string& fontFile, const std::string& words) {
-  static std::mutex lock;
-  // Most recently used first.
-  static std::list<
-      std::pair<std::string, std::shared_ptr<const std::vector<unsigned char>>>>
-      cached;
-  std::shared_ptr<const std::vector<unsigned char>> bytes;
-  {
-    std::lock_guard<std::mutex> hold(lock);
-    for (auto it = cached.begin(); it != cached.end() && !bytes; ++it)
-      if (it->first == fontFile)
-        bytes = it->second, cached.splice(cached.begin(), cached, it);
-    if (!bytes) {
-      std::ifstream in(fontFile, std::ios::binary);
-      if (!in) return "";
-      bytes = std::make_shared<const std::vector<unsigned char>>(
-          std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-      cached.emplace_front(fontFile, bytes);
-      if (cached.size() > 64) cached.pop_back();
-    }
-  }
-  stbtt_fontinfo info;
-  try {
-    const int at = stbtt_GetFontOffsetForIndex(bytes->data(), 0);
-    if (at < 0 || !stbtt_InitFont(&info, bytes->data(), at)) return "";
-  } catch (const std::out_of_range&) {
-    return "";
-  }
-  // A font whose cmap lacks the final 0xFFFF segment makes stb_truetype throw.
-  // Treat that as no glyph.
-  const auto has = [&](uint32_t u) {
-    try {
-      return stbtt_FindGlyphIndex(&info, (int)u) != 0;
-    } catch (const std::out_of_range&) {
-      return false;
-    }
-  };
-  std::string lacks;
-  // Walk the UTF-8 string one character at a time.
-  for (size_t i = 0; i < words.size();) {
-    const unsigned char c = (unsigned char)words[i];
-    const int n = c < 0x80         ? 1
-                  : (c >> 5) == 6  ? 2
-                  : (c >> 4) == 14 ? 3
-                  : (c >> 3) == 30 ? 4
-                                   : 1;
-    uint32_t u = n == 1 ? c : c & (0x7f >> n);
-    for (int k = 1; k < n && i + k < words.size(); ++k)
-      u = (u << 6) | ((unsigned char)words[i + k] & 0x3f);
-    const std::string letter = words.substr(i, n);
-    i += n;
-    if (u <= 0x20 || (u >= 0x7f && u <= 0xa0) || (u >= 0x200b && u <= 0x200f) ||
-        u == 0xfeff || (u >= 0xfe00 && u <= 0xfe0f))
-      continue;
-    if (!has(u) && lacks.find(letter) == std::string::npos) lacks += letter;
-  }
+  if (fontFile.empty() || words.empty()) return "";
+  const int32_t need =
+      motolii_font_lacks_read(fontFile.c_str(), words.c_str(), nullptr, 0);
+  if (need <= 0) return "";
+  std::string lacks((size_t)need, '\0');
+  motolii_font_lacks_read(fontFile.c_str(), words.c_str(), lacks.data(),
+                          need + 1);
   return lacks;
 }
 
-std::string type_fallback(const std::string& fontFile,
-                          const std::string& words) {
+std::string type_fallback(const std::string& fontFile, const std::string& words,
+                          bool allowTtc) {
   if (type_lacks(fontFile, words).empty()) return "";
   for (const std::filesystem::path& dir : doc_folders("fonts")) {
     // Per-folder listing errors are ignored.
@@ -158,8 +99,8 @@ std::string type_fallback(const std::string& fontFile,
     std::vector<std::filesystem::path> fonts;
     for (const auto& e : std::filesystem::directory_iterator(dir, wrong))
       if (const std::string x = e.path().extension().generic_string();
-          x == ".otf" || x == ".ttf" || x == ".ttc" || x == ".OTF" ||
-          x == ".TTF")
+          x == ".otf" || x == ".ttf" || x == ".OTF" || x == ".TTF" ||
+          (allowTtc && (x == ".ttc" || x == ".TTC")))
         fonts.push_back(e.path());
     std::sort(fonts.begin(), fonts.end());
     for (const auto& f : fonts)

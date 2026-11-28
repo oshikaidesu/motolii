@@ -5,20 +5,22 @@
 #include <sqlite3.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <iterator>
 #include <map>
 #include <mutex>
 #include <set>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "base/hash.h"
 #include "community/script_runner/script_runner.h"
 #include "document/document.h"
 #include "document/evaluate/kept_frames.h"
@@ -34,31 +36,51 @@ namespace math = filament::math;
 using filament::math::float2;
 
 namespace {
-// Returns the script parameters of relation `by` at time `at` as the text of a
-// JavaScript object literal. Choice parameters send the selected word, or the
-// first choice when none is selected.
-std::string doc_relate_parameters(Doc& d, int by, const DocScript& sc,
-                                  double at) {
-  std::ostringstream js;
-  js.precision(12);
-  js << '{';
+
+void hash_double(uint64_t& h, double v) {
+  uint64_t bits = 0x7ff8000000000000ull;
+  if (!std::isnan(v)) {
+    const double c = v == 0.0 ? 0.0 : v;
+    std::memcpy(&bits, &c, sizeof bits);
+  }
+  h = fnv1a64(&bits, sizeof bits, h);
+}
+
+std::string hex_hash(uint64_t h) {
+  char buf[17];
+  std::snprintf(buf, sizeof buf, "%016llx", (unsigned long long)h);
+  return std::string(buf, 16);
+}
+
+// Collects the script parameters of relation `by` at time `at` into typed maps
+// (no JS source formatting or unescaped string interpolation).
+void doc_relate_param_maps(Doc& d, int by, const DocScript& sc, double at,
+                           std::map<std::string, double>& nums,
+                           std::map<std::string, std::string>& words,
+                           uint64_t& h) {
+  nums.clear(), words.clear();
   for (size_t i = 0; i < sc.parameters.size(); ++i) {
-    js << sc.parameters[i].name << ':';
+    const std::string& name = sc.parameters[i].name;
+    h = fnv1a64(name, h);
+    h = fnv1a64_mix(h, 0xff);
     if (sc.parameters[i].kind != "select") {
-      js << doc_number(d, by, sc.names[i].c_str(), at, sc.parameters[i].usual)
-         << ',';
+      const double v =
+          doc_number(d, by, sc.names[i].c_str(), at, sc.parameters[i].usual);
+      nums[name] = v;
+      hash_double(h, v);
       continue;
     }
     const std::string w = doc_word(d, by, sc.names[i].c_str());
-    js << '"'
-       << (w.empty() ? sc.parameters[i].words.substr(
-                           0, sc.parameters[i].words.find(' '))
-                     : w)
-       << "\",";
+    const std::string val =
+        w.empty()
+            ? sc.parameters[i].words.substr(0, sc.parameters[i].words.find(' '))
+            : w;
+    words[name] = val;
+    h = fnv1a64(val, h);
+    h = fnv1a64_mix(h, 0xfe);
   }
-  js << '}';
-  return js.str();
 }
+
 }  // namespace
 
 const std::vector<double>& doc_related_all(Doc& d, int by, double t) {
@@ -78,27 +100,35 @@ const std::vector<double>& doc_related_all(Doc& d, int by, double t) {
   k.values.clear();
   DocScript* sc = doc_script_of(d, doc_word(d, by, "script"));
   if (!sc || !sc->run || !sc->run->ok()) return k.values;
-  if (k.solves < 0) {
-    const std::vector<double> takes =
-        sc->run->numbers("Float64Array.of(__relate().length)");
-    k.solves = !takes.empty() && takes[0] > 3;
-  }
+  if (k.solves < 0) k.solves = sc->run->relate_arity() > 3;
   const DocRelation& rel = doc_relation_of(d, by);
   constexpr size_t many = std::size(doc_relate_names);
   // What the script reads of other layers: layerValue() and the rest.
   doc_script_reads(d, *sc->run);
+
+  struct FrameInput {
+    std::vector<std::array<double, 14>> rows;
+    double at = 0.0;
+    std::map<std::string, double> nums;
+    std::map<std::string, std::string> words;
+    size_t frame = 0;
+    bool awake = true;
+  } input;
+
   const auto tell = [&](double at, size_t frame) {
-    std::ostringstream js;
-    js.precision(12);
-    js << "__relates([";
+    input.rows.clear();
+    input.at = at;
+    input.frame = frame;
+    uint64_t h = kFnv1aOffset;
     for (size_t i = 0; i < rel.members.size(); ++i) {
       const int layer = rel.members[i];
       if (!layer) continue;
       const int was = rel.under.empty() ? 0 : rel.under[i];
-      js << '[';
+      std::array<double, 14> row{};
       double size = 1;
       math::double3 place{0.0};
-      for (const char* name : doc_relate_names) {
+      for (size_t j = 0; j < many; ++j) {
+        const char* name = doc_relate_names[j];
         const double own = doc_number(
                          d, layer, name, at,
                          !strcmp(name, "size") || !strcmp(name, "opacity") ? 1
@@ -106,49 +136,55 @@ const std::vector<double>& doc_related_all(Doc& d, int by, double t) {
                      is = was ? doc_related(d, was, layer, name, at, own) : own;
         if (!strcmp(name, "size")) size = is;
         if (name[0] >= 'x' && !name[1]) place[name[0] - 'x'] = is;
-        js << is << ',';
+        row[j] = is;
       }
       float2 half{0.f};
       doc_half(d, layer, &half);
-      js << 2.0 * half.x * size << ',' << 2.0 * half.y * size << ',' << layer
-         << ',' << doc_falloff_at(d, by, place, at) << ',';
-      // Where it showed when it joined, x and y, or NaN where that is not
-      // known.
-      for (size_t axis = 0; axis < 2; ++axis) {
-        const double came =
+      row[8] = 2.0 * half.x * size;
+      row[9] = 2.0 * half.y * size;
+      row[10] = (double)layer;
+      row[11] = doc_falloff_at(d, by, place, at);
+      for (size_t axis = 0; axis < 2; ++axis)
+        row[12 + axis] =
             rel.from.empty() ? std::nan("") : rel.from[2 * i + axis];
-        if (std::isnan(came))
-          js << "NaN,";
-        else
-          js << came << ',';
-      }
-      js << "],";
+      for (double v : row) hash_double(h, v);
+      input.rows.push_back(row);
     }
-    js << "]," << at << ',' << doc_relate_parameters(d, by, *sc, at) << ','
-       << by << ',' << frame << ','
-       << (!k.solves || doc_number(d, by, "strength", at, 1) > 0 ? "true"
-                                                                 : "false")
-       << ')';
-    return js.str();
+    hash_double(h, at);
+    doc_relate_param_maps(d, by, *sc, at, input.nums, input.words, h);
+    h = fnv1a64(&by, sizeof by, h);
+    h = fnv1a64(&frame, sizeof frame, h);
+    input.awake = !k.solves || doc_number(d, by, "strength", at, 1) > 0;
+    h = fnv1a64_mix(h, (uint8_t)input.awake);
+    return hex_hash(h);
   };
+
   // Builds the input as `tell` does. On the first frame it also records which
   // layers are read.
   const auto told = [&](double at, size_t frame) {
     std::set<int>* const outer = d.solver.reading;
     if (!frame) k.reads.clear(), d.solver.reading = &k.reads;
-    const std::string js = tell(at, frame);
+    const std::string key = tell(at, frame);
     d.solver.reading = outer;
-    return js;
+    return key;
+  };
+  const auto eval_input = [&] {
+    return sc->run->call_relates(input.rows, input.at, input.nums, input.words,
+                                 by, input.frame, input.awake);
   };
   if (k.solves &&
       !doc_kept_walk(
           d, k, t, [&](size_t f) { return told((double)f / 60.0, f); },
-          [&](const std::string& js, size_t) { return sc->run->numbers(js); }))
+          [&](const std::string&, size_t) { return eval_input(); }))
     return k.values;
-  const std::vector<double> said =
-      k.solves ? k.frames[std::min((size_t)std::max(0.0, std::round(t * 60.0)),
-                                   k.frames.size() - 1)]
-               : sc->run->numbers(told(t, 0));
+  std::vector<double> said;
+  if (k.solves) {
+    said = k.frames[std::min((size_t)std::max(0.0, std::round(t * 60.0)),
+                             k.frames.size() - 1)];
+  } else {
+    told(t, 0);
+    said = eval_input();
+  }
   if (said.size() !=
       many * (rel.members.size() -
               (size_t)std::count(rel.members.begin(), rel.members.end(), 0)))
@@ -167,41 +203,15 @@ const std::vector<double>& doc_related_all(Doc& d, int by, double t) {
 bool doc_pushes(Doc& d, int by) {
   DocScript* sc = doc_script_of(d, doc_word(d, by, "script"));
   if (!sc || !sc->run || !sc->run->ok()) return false;
-  if (sc->pushes < 0) {
-    const std::vector<double> has =
-        sc->run->numbers("Float64Array.of(typeof force == 'function' ? 1 : 0)");
-    sc->pushes = !has.empty() && has[0] > 0;
-  }
+  if (sc->pushes < 0) sc->pushes = sc->run->has_force() ? 1 : 0;
   return sc->pushes > 0;
 }
 
 namespace {
-// All relations that push share one world, as Houdini's POP microsolvers share
-// one stream of particles. Each layer is one particle with a position and a
-// speed, whichever relations act on it. Every relation receives the frame as it
-// stands and adds to the speed. This is the contract of d3-force: "read the
-// node's current position and then add to the node's velocity", so d3's own
-// forces run unchanged. What each relation adds is weighted by its Strength and
-// Falloff. The weighted
-// additions are summed, as the POP Solver's microsolvers "accumulate forces",
-// and the world then moves each layer by its speed once, as d3-force's tick
-// does. A rule can therefore change without a jerk, because the speed carries
-// on whichever relation provides it. A layer that nothing pushes shows what is
-// under all the relations, and continues from there with the speed it has, as a
-// Houdini Bullet object follows its animation until it is made active. While
-// some relations push it, it blends by the total weight, as Strength always
-// weights. A layer fading out of its only force goes home. The only source for
-// that is this file's own earlier behavior; Houdini's would coast. A plain
-// relation between two layers that push is passed over, and the world stands on
-// what is under the lowest one.
-// Layout of the values for each layer. "Told" is the input sent to the scripts:
-// the values in doc_relate_names, then the speed. "Kept" is what is cached per
-// frame: the 8 values the layer shows, its position, its speed, and the
-// position where it would be left alone.
+// All relations that push share one world (d3-force contract).
 constexpr size_t doc_world_told = 11, doc_world_at = 8, doc_world_speed = 11,
                  doc_world_home = 14, doc_world_kept = 17;
-// Rebuilds d.solver.world: the layers that pushing relations act on and the
-// relations themselves.
+
 void doc_world_made(Doc& d) {
   DocSolver::World w;
   std::vector<int> files;
@@ -221,9 +231,7 @@ void doc_world_made(Doc& d) {
   }
   d.solver.world = std::move(w);
 }
-// Returns the cached values of the shared world at time `t`, doc_world_kept
-// doubles per layer, solving any frames not yet cached. Returns nullptr if
-// nothing can be shown yet.
+
 const std::vector<double>* doc_world(Doc& d, double t) {
   DocSolver::RelatedKept& k = d.solver.relatedKept[0];
   DocKeptTells tells{d, k};
@@ -237,8 +245,6 @@ const std::vector<double>* doc_world(Doc& d, double t) {
   if (k.solves < 0) {
     const std::vector<int> was = d.solver.world.layers;
     doc_world_made(d), k.solves = 1;
-    // Cached frames were laid out for different layers, so they are no longer
-    // valid.
     if (d.solver.world.layers != was)
       k.frames.clear(), k.told.clear(), k.sure = k.fresh = 0;
   }
@@ -249,11 +255,17 @@ const std::vector<double>* doc_world(Doc& d, double t) {
   } walking(d);
   const DocSolver::World& w = d.solver.world;
   const size_t many = std::size(doc_relate_names), n = w.layers.size();
-  // One script call. `on` lists, for each layer the call covers, its slot in
-  // the world and the weight of the call for it.
+
   struct Call {
-    DocScript* sc;
-    std::string js;
+    DocScript* sc = nullptr;
+    int by = 0;
+    size_t frame = 0;
+    double at = 0.0;
+    bool asleep = false;
+    bool awake = false;
+    std::vector<std::array<double, 18>> rows;
+    std::map<std::string, double> nums;
+    std::map<std::string, std::string> words;
     std::vector<std::pair<size_t, double>> on;
   };
   std::vector<Call> calls;
@@ -279,69 +291,77 @@ const std::vector<double>* doc_world(Doc& d, double t) {
       }
       float2 half{0.f};
       doc_half(d, w.layers[s], &half);
-      home[s * (many + 2) + many] = 2.0 * half.x * size,
-                            home[s * (many + 2) + many + 1] =
-                                2.0 * half.y * size;
+      home[s * (many + 2) + many] = 2.0 * half.x * size;
+      home[s * (many + 2) + many + 1] = 2.0 * half.y * size;
       if (was)
         for (size_t j = 0; j < 3; ++j)
-          now[s * doc_world_told +
-              j] = was[s * doc_world_kept + doc_world_at + j],
-              now[s * doc_world_told + many + j] =
-                  was[s * doc_world_kept + doc_world_speed + j];
+          now[s * doc_world_told + j] =
+              was[s * doc_world_kept + doc_world_at + j],
+          now[s * doc_world_told + many + j] =
+              was[s * doc_world_kept + doc_world_speed + j];
     }
     calls.clear();
-    std::string all;
+    uint64_t h = kFnv1aOffset;
     for (const int by : w.forces) {
       DocScript* sc = doc_script_of(d, doc_word(d, by, "script"));
       if (!sc || !sc->run) continue;
       const DocRelation& rel = doc_relation_of(d, by);
-      // The weight is 0 at the first frame, where every layer starts at its
-      // home position.
       const double strength = doc_number(d, by, "strength", at, 1),
                    weight = f && doc_number(d, by, "visible", 0, 1) > 0.5 &&
                                     std::isfinite(strength)
                                 ? std::max(0.0, strength)
                                 : 0.0;
-      std::ostringstream js;
-      js.precision(12);
-      // An asleep relation forgets the state it wrote, so it starts anew when
-      // it wakes. At the first frame it is still called, to find out which
-      // layers it reads.
+      Call call;
+      call.sc = sc, call.by = by, call.frame = f, call.at = at;
       if (f && weight <= 0.0) {
-        js << "__asleep(" << by << ',' << f << ')';
-        all += js.str(), calls.push_back(Call{sc, js.str(), {}});
+        call.asleep = true;
+        h = fnv1a64_mix(h, 0x01);
+        h = fnv1a64(&by, sizeof by, h);
+        h = fnv1a64(&f, sizeof f, h);
+        calls.push_back(std::move(call));
         continue;
       }
-      js << "__forces([";
-      Call call{sc, "", {}};
+      h = fnv1a64_mix(h, 0x02);
       for (const int layer : rel.members) {
         if (!layer) continue;
         const size_t s = w.slot.at(layer);
         const double *const is = &now[s * doc_world_told],
                             *const stands = &home[s * (many + 2)];
         const double near = doc_falloff_at(d, by, {is[0], is[1], is[2]}, at);
-        js << '[';
-        for (size_t j = 0; j < doc_world_told; ++j) js << is[j] << ',';
-        js << stands[many] << ',' << stands[many + 1] << ',' << layer << ','
-           << near << ',' << stands[0] << ',' << stands[1] << ',' << stands[2]
-           << "],";
+        std::array<double, 18> row{};
+        for (size_t j = 0; j < doc_world_told; ++j) row[j] = is[j];
+        row[11] = stands[many];
+        row[12] = stands[many + 1];
+        row[13] = (double)layer;
+        row[14] = near;
+        row[15] = stands[0];
+        row[16] = stands[1];
+        row[17] = stands[2];
+        for (double v : row) hash_double(h, v);
+        call.rows.push_back(row);
         call.on.emplace_back(s, weight * near);
       }
-      js << "]," << at << ',' << doc_relate_parameters(d, by, *sc, at) << ','
-         << by << ',' << f << ',' << (weight > 0.0 ? "true" : "false") << ')';
-      call.js = js.str();
-      all += call.js;
+      hash_double(h, at);
+      doc_relate_param_maps(d, by, *sc, at, call.nums, call.words, h);
+      h = fnv1a64(&by, sizeof by, h);
+      h = fnv1a64(&f, sizeof f, h);
+      call.awake = weight > 0.0;
+      h = fnv1a64_mix(h, (uint8_t)call.awake);
       calls.push_back(std::move(call));
     }
     d.solver.reading = outer;
-    return all;
+    return hex_hash(h);
   };
   const auto make = [&](const std::string&, size_t f) {
     std::vector<double> sum = now, pushed(n, 0.0), next(n * doc_world_kept);
     for (const Call& call : calls) {
-      const std::vector<double> said = call.sc->run->numbers(call.js);
-      // The call failed and its error is reported; the results of the other
-      // calls stand.
+      if (call.asleep) {
+        call.sc->run->call_asleep(call.by, call.frame);
+        continue;
+      }
+      const std::vector<double> said = call.sc->run->call_forces(
+          call.rows, call.at, call.nums, call.words, call.by, call.frame,
+          call.awake);
       if (said.size() != call.on.size() * doc_world_told) continue;
       for (size_t in = 0; in < call.on.size(); ++in) {
         const auto [s, weight] = call.on[in];

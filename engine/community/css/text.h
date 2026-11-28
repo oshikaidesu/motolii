@@ -38,6 +38,16 @@ MotoliiText* motolii_text_new(const char* words, const char* styles,
 // NUL).
 int32_t motolii_font_meta_read(const char* fontFile, char* out, int32_t cap);
 
+// Returns the deduplicated UTF-8 characters of `words` that `fontFile` has no
+// cmap glyph for (ignoring control/format codepoints), via skrifa.
+int32_t motolii_font_lacks_read(const char* fontFile, const char* words,
+                                char* out, int32_t cap);
+
+// Reads space-separated font classification & script coverage tags
+// (serif/sans/ornaments/script/symbols/mono/bold/light/italic + japanese/...)
+// directly from OpenType OS/2, post and cmap tables via skrifa.
+int32_t motolii_font_tags_read(const char* fontFile, char* out, int32_t cap);
+
 // Detects Unicode character classes present in `words` via ICU4X
 // (`icu_properties`), writing one tab-separated line per class
 // (`id\tlabel\tname`) into `out`.

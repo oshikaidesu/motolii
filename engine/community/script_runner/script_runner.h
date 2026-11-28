@@ -92,6 +92,21 @@ class Script {
   // Evaluates js in the sketch and returns the Float64Array it answers with.
   // Returns an empty vector if the evaluation failed, which is reported once.
   std::vector<double> numbers(const std::string& js);
+  // Direct QuickJS C API calls for relation/force evaluation (avoids per-frame
+  // JS source string formatting and JS_Eval parsing).
+  int relate_arity();
+  bool has_force();
+  std::vector<double> call_relates(
+      const std::vector<std::array<double, 14>>& rows, double t,
+      const std::map<std::string, double>& nums,
+      const std::map<std::string, std::string>& words, int rel, size_t frame,
+      bool awake);
+  std::vector<double> call_forces(
+      const std::vector<std::array<double, 18>>& rows, double t,
+      const std::map<std::string, double>& nums,
+      const std::map<std::string, std::string>& words, int rel, size_t frame,
+      bool awake);
+  void call_asleep(int rel, size_t frame);
   // Returns what makes frame `frame` on a canvas holding frame `had`, which is
   // the result of
   // __paints in p5_stand.h.

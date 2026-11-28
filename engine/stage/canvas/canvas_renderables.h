@@ -119,14 +119,13 @@ tvg::Paint* stroke_with_rims(tvg::Paint* top, tvg::Shape* base, float baseOut,
                              float baseIn, float rimScale, float w, float h,
                              const Canvas2DFx& fx, Canvas2D* owner = nullptr);
 
-// Characters of `words` missing from the font (cmap via stb_truetype). Cached.
-// .ttc: only first face (thorvg_ttc.patch).
+// Characters of `words` missing from the font (cmap via skrifa). Cached.
 std::string type_lacks(const std::string& fontFile, const std::string& words);
 // Returns a fallback font that has every character, or "" if none found.
-// Searches bundled fonts then user's own fonts/ folder. One font for the whole
-// text (ThorVG limitation).
-std::string type_fallback(const std::string& fontFile,
-                          const std::string& words);
+// Searches bundled fonts then user's own fonts/ folder. Set `allowTtc = false`
+// for callers (like ThorVG text) that only load standalone TTF/OTF files.
+std::string type_fallback(const std::string& fontFile, const std::string& words,
+                          bool allowTtc = true);
 
 // Whether ThorVG can set `words` in the font file. Thread-safe after ThorVG
 // init.

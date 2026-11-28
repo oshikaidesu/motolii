@@ -254,20 +254,45 @@ std::vector<ScriptCopy> Script::copies(
                        // its things, told at once; what it says of each goes
                        // on top of that copy, as each() does)
     parameters(numbers, words);
-    JSValue g = JS_GetGlobalObject(own->cx);
-    JS_SetPropertyStr(own->cx, g, "__k", JS_DupValue(own->cx, own->parameters));
-    JS_FreeValue(own->cx, g);
-    std::ostringstream js;
-    js.precision(17);
-    js << "__copies_by_relate(" << n << ',' << t << ",__k,[";
+    JSContext* cx = own->cx;
+    JS_UpdateStackTop(own->rt);
+    JSValue g = JS_GetGlobalObject(cx);
+    JSValue fn = JS_GetPropertyStr(cx, g, "__copies_by_relate");
+    JSValue laid = JS_NewArray(cx);
     for (int i = 0; i < n; ++i) {
       const ScriptCopy c =
           (size_t)i < before.size() ? before[(size_t)i] : ScriptCopy{};
-      js << c.x << ',' << c.y << ',' << c.z << ',' << c.size << ',' << c.rotate
-         << ',' << c.rotate_x << ',' << c.rotate_y << ',' << c.opacity << ',';
+      const double vals[8] = {c.x,      c.y,        c.z,        c.size,
+                              c.rotate, c.rotate_x, c.rotate_y, c.opacity};
+      for (int j = 0; j < 8; ++j)
+        JS_SetPropertyUint32(cx, laid, (uint32_t)(i * 8 + j),
+                             JS_NewFloat64(cx, vals[j]));
     }
-    js << "])";
-    const std::vector<double> said = this->numbers(js.str());
+    JSValue argv[4] = {JS_NewInt32(cx, n), JS_NewFloat64(cx, t),
+                       JS_DupValue(cx, own->parameters), laid};
+    JSValue out = JS_IsFunction(cx, fn) ? JS_Call(cx, fn, g, 4, argv)
+                                        : JS_UNDEFINED;
+    for (JSValue& a : argv) JS_FreeValue(cx, a);
+    JS_FreeValue(cx, fn), JS_FreeValue(cx, g);
+    std::vector<double> said;
+    if (!JS_IsException(out)) {
+      size_t at = 0, bytes = 0, unit = 0, size = 0;
+      JSValue buffer = JS_GetTypedArrayBuffer(cx, out, &at, &bytes, &unit);
+      if (const uint8_t* data = JS_IsException(buffer)
+                                    ? nullptr
+                                    : JS_GetArrayBuffer(cx, &size, buffer)) {
+        const double* from = (const double*)(data + at);
+        said.assign(from, from + bytes / sizeof(double));
+      }
+      JS_FreeValue(cx, buffer);
+    } else if (own->trouble.empty()) {
+      JSValue e = JS_GetException(cx);
+      const char* s = JS_ToCString(cx, e);
+      own->trouble =
+          std::string("the sketch ") + own->file + ": " + (s ? s : "?");
+      JS_FreeCString(cx, s), JS_FreeValue(cx, e);
+    }
+    JS_FreeValue(cx, out);
     if (said.size() != (size_t)n * 8) return all;
     for (size_t i = 0; i < (size_t)n; ++i) {
       ScriptCopy& c = all[i];

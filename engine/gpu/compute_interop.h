@@ -50,4 +50,6 @@ void read(filament::Engine*, Buffer*, uint32_t at, uint32_t bytes, void* into);
 void free_buffer(filament::Engine*, Buffer*, bool owned = true);
 // Releases a descriptor set and its GPU DescriptorSetHandle.
 void free_set(filament::Engine*, Set*);
+// Releases a compute program, its ProgramHandle, and DescriptorSetLayoutHandle.
+void free_program(filament::Engine*, Program*);
 }  // namespace interop

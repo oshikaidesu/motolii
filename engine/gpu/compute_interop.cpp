@@ -142,4 +142,13 @@ void free_set(Engine* engine, Set* s) {
   if (engine) driver(engine).destroyDescriptorSet(std::move(s->handle));
   delete s;
 }
+
+void free_program(Engine* engine, Program* p) {
+  if (!p) return;
+  if (engine) {
+    driver(engine).destroyProgram(std::move(p->handle));
+    driver(engine).destroyDescriptorSetLayout(std::move(p->layout));
+  }
+  delete p;
+}
 }  // namespace interop
