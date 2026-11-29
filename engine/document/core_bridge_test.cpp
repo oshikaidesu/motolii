@@ -200,5 +200,67 @@ TEST(CoreBridge, StageOverlayGradingOpensAndClosesWithoutDoubleFree) {
   EXPECT_EQ(s.overlay_grading, nullptr);
 }
 
+TEST(CoreBridge, MemoryStoreServesReadsWithZeroSqliteScansAndAutoRefreshes) {
+  BridgeDoc env;
+  Doc& d = *env.d;
+  const int l1 = env.AddLayer("shape", "rect");
+  const int l2 = env.AddLayer("shape", "circle");
+  ASSERT_TRUE(doc_set(d, l1, "x", 1.5));
+  ASSERT_TRUE(doc_set(d, l2, "x", -2.5));
+
+  // First read / sync primes the single in-memory store once.
+  doc_core_sync(d, 0.0, l1);
+  const uint64_t scans_after_prime = d.dag_state.store.sql_scans;
+
+  // Repeated playback reads + live multi-layer drags do ZERO SQLite scans.
+  ASSERT_TRUE(doc_hold_layers(d, l1, {l2}));
+  for (int i = 1; i <= 5; ++i) {
+    ASSERT_TRUE(doc_carry(d, "x", 1.5 + i * 0.2, 0.0));
+    doc_core_sync(d, i * 0.016, l1);
+    EXPECT_NEAR(doc_number(d, l1, "x", 0.0, 0.0), 1.5 + i * 0.2, 1e-6);
+    EXPECT_NEAR(doc_number(d, l2, "x", 0.0, 0.0), -2.5 + i * 0.2, 1e-6);
+    EXPECT_EQ(doc_laid(d).size(), 2u);
+    EXPECT_EQ(doc_word(d, l1, "shape"), "rect");
+  }
+  EXPECT_EQ(d.dag_state.store.sql_scans, scans_after_prime);
+  ASSERT_TRUE(doc_let_go(d, false));
+
+  // Direct SQLite edit WITHOUT calling doc_forget() still refreshes automatically.
+  sqlite3_exec(d.file,
+               "update keyframe set value = 42.0 where layer = 1 and name = 'x'",
+               nullptr, nullptr, nullptr);
+  EXPECT_NEAR(doc_number(d, l1, "x", 0.0, 0.0), 42.0, 1e-6);
+  EXPECT_EQ(d.dag_state.store.sql_scans, scans_after_prime + 1);
+}
+
+TEST(CoreBridge, StructuredHistoryPersistsAndSupportsTimeTravelJump) {
+  BridgeDoc env;
+  Doc& d = *env.d;
+  const int l1 = env.AddLayer("shape", "rect");
+  ASSERT_TRUE(doc_set(d, l1, "x", 1.0));  // step 1
+  ASSERT_TRUE(doc_set(d, l1, "x", 2.0));  // step 2
+  ASSERT_TRUE(doc_set(d, l1, "x", 3.0));  // step 3
+
+  const std::string hist = doc_history_json(d);
+  EXPECT_NE(hist.find("\"current\":3"), std::string::npos);
+  EXPECT_NE(hist.find("\"summary\":\"L1: x\""), std::string::npos);
+  EXPECT_NE(hist.find("\"new\":3"), std::string::npos);
+
+  // Jump straight back to step 1 (skipping step 2) in one call.
+  ASSERT_TRUE(doc_jump_history(d, 1));
+  EXPECT_NEAR(doc_number(d, l1, "x", 0.0, 0.0), 1.0, 1e-6);
+  EXPECT_NE(doc_history_json(d).find("\"current\":1"), std::string::npos);
+
+  // Jump straight forward to step 3.
+  ASSERT_TRUE(doc_jump_history(d, 3));
+  EXPECT_NEAR(doc_number(d, l1, "x", 0.0, 0.0), 3.0, 1e-6);
+  EXPECT_NE(doc_history_json(d).find("\"current\":3"), std::string::npos);
+
+  // Jump to step 0 restores initial pre-edit state.
+  ASSERT_TRUE(doc_jump_history(d, 0));
+  EXPECT_NEAR(doc_number(d, l1, "x", 0.0, 0.0), 0.0, 1e-6);
+  EXPECT_NE(doc_history_json(d).find("\"current\":0"), std::string::npos);
+}
+
 }  // namespace
 }  // namespace motolii

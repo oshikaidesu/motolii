@@ -1,4 +1,4 @@
-// Synchronizes Doc -> CoreDocument -> DagGraph on every evaluated frame.
+// Single in-memory read store (DocMemStore) + CoreDocument / DagGraph sync.
 #include "document/core_bridge.h"
 
 #include <sqlite3.h>
@@ -8,11 +8,13 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "document/document.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/value_at.h"
+#include "motion/easing_curves.h"
 
 namespace motolii {
 
@@ -27,103 +29,162 @@ core::LayerSpace parse_space(const std::string& w, const std::string& kind) {
 }
 
 bool is_held_active(const DocHeld& h) {
-  return h.active() || !h.tried.empty() || !h.said.empty();
+  return h.active() || !h.tried.empty() || !h.said.empty() || !h.peers.empty();
 }
 
-void sync_core_from_sqlite(Doc& d) {
-  if (!d.file) return;
-  const std::vector<int>& laid = doc_laid(d);
-  std::vector<int> order;
-  order.reserve(laid.size());
-  for (int id : laid)
-    if (id > 0) order.push_back(id);
+void ingest_keyframe_row(sqlite3_stmt* st, DocMemStore& store) {
+  const int lid = sqlite3_column_int(st, 0);
+  const char* nc = (const char*)sqlite3_column_text(st, 1);
+  if (!nc) return;
+  const std::string name = nc;
+  const double at = sqlite3_column_double(st, 2);
+  const int vtype = sqlite3_column_type(st, 3);
+  const int etype = sqlite3_column_type(st, 4);
+  const char* ec =
+      etype == SQLITE_NULL ? nullptr : (const char*)sqlite3_column_text(st, 4);
+  const std::string easing = ec ? ec : "";
 
-  // One fast sequential scan of keyframe rows builds per-layer properties.
-  struct RawLayer {
-    std::map<std::string, core::Property> props;
-  };
-  std::map<int, RawLayer> raw;
-  std::string stageBg = "000000";
+  auto& prop = store.raw_props[lid][name];
+  if (vtype == SQLITE_TEXT) {
+    const char* vc = (const char*)sqlite3_column_text(st, 3);
+    const std::string text = vc ? vc : "";
+    store.words[lid][name] = text;
+    prop.isWord = true;
+    prop.word = text;
+    // Preserve numeric fallback for text rows with explicit easing/time metadata
+    // if queried via doc_keys_of (matches legacy SQLite column_double behavior).
+    if (etype != SQLITE_NULL || at != 0.0) {
+      auto& k = store.keys[lid][name];
+      k.at.push_back(at);
+      k.value.push_back(sqlite3_column_double(st, 3));
+      Interp kind;
+      const bool builtin =
+          interp_said(easing.empty() ? "Linear" : easing, &kind) == 0;
+      k.interp.push_back(kind);
+      k.own.push_back(builtin ? "" : easing);
+      if (etype != SQLITE_NULL) k.has_explicit_easing = true;
+    }
+  } else if (vtype == SQLITE_INTEGER || vtype == SQLITE_FLOAT) {
+    const double num = sqlite3_column_double(st, 3);
+    auto& k = store.keys[lid][name];
+    k.at.push_back(at);
+    k.value.push_back(num);
+    Interp kind;
+    const bool builtin =
+        interp_said(easing.empty() ? "Linear" : easing, &kind) == 0;
+    k.interp.push_back(kind);
+    k.own.push_back(builtin ? "" : easing);
+    if (etype != SQLITE_NULL) k.has_explicit_easing = true;
 
-  sqlite3_stmt* st = nullptr;
-  const char* sql =
-      "select layer, name, at, value, easing from keyframe "
-      "order by layer, name, at";
-  if (sqlite3_prepare_v2(d.file, sql, -1, &st, nullptr) == SQLITE_OK) {
-    while (sqlite3_step(st) == SQLITE_ROW) {
-      const int lid = sqlite3_column_int(st, 0);
-      const char* nc = (const char*)sqlite3_column_text(st, 1);
-      if (!nc) continue;
-      const std::string name = nc;
-      const double at = sqlite3_column_double(st, 2);
-      const int vtype = sqlite3_column_type(st, 3);
-      const char* ec = (const char*)sqlite3_column_text(st, 4);
-      const std::string easing = ec ? ec : "";
-
-      if (lid == 0) {
-        if (name == "background" && vtype == SQLITE_TEXT) {
-          const char* vc = (const char*)sqlite3_column_text(st, 3);
-          if (vc) stageBg = vc;
-        }
-        continue;
+    if (prop.keyframes.empty() && !prop.isWord && at == 0.0 && easing.empty()) {
+      prop.number = num;
+    } else {
+      if (prop.keyframes.empty() && prop.number != 0.0) {
+        prop.keyframes.push_back({0.0, prop.number, ""});
       }
+      prop.keyframes.push_back({at, num, easing});
+    }
+  }
+}
 
-      auto& prop = raw[lid].props[name];
-      if (vtype == SQLITE_TEXT) {
-        const char* vc = (const char*)sqlite3_column_text(st, 3);
-        prop.isWord = true;
-        prop.word = vc ? vc : "";
-      } else if (vtype == SQLITE_INTEGER || vtype == SQLITE_FLOAT) {
-        const double num = sqlite3_column_double(st, 3);
-        if (prop.keyframes.empty() && !prop.isWord && at == 0.0 &&
-            easing.empty()) {
-          prop.number = num;
-        } else {
-          if (prop.keyframes.empty() && prop.number != 0.0) {
-            prop.keyframes.push_back({0.0, prop.number, ""});
+void attach_loop_modes(DocMemStore& store, int lid) {
+  auto kit = store.keys.find(lid);
+  if (kit == store.keys.end()) return;
+  auto wit = store.words.find(lid);
+  if (wit == store.words.end()) return;
+  for (auto& [name, k] : kit->second) {
+    if (k.at.size() > 1) {
+      auto lit = wit->second.find(name + "_loop");
+      if (lit != wit->second.end()) k.loop = lit->second;
+    }
+  }
+}
+
+void rebuild_laid_order(DocMemStore& store) {
+  struct Entry {
+    double order;
+    int id;
+  };
+  std::vector<Entry> items;
+  items.reserve(store.words.size());
+  for (const auto& [lid, wmap] : store.words) {
+    if (lid <= 0) continue;
+    if (wmap.find("kind") == wmap.end()) continue;
+    double ord = (double)lid;
+    if (const auto kit = store.keys.find(lid); kit != store.keys.end()) {
+      if (const auto oit = kit->second.find("order"); oit != kit->second.end()) {
+        for (size_t i = 0; i < oit->second.at.size(); ++i) {
+          if (oit->second.at[i] == 0.0) {
+            ord = oit->second.value[i];
+            break;
           }
-          prop.keyframes.push_back({at, num, easing});
         }
       }
     }
+    items.push_back({ord, lid});
   }
-  sqlite3_finalize(st);
+  std::sort(items.begin(), items.end(), [](const Entry& a, const Entry& b) {
+    return a.order != b.order ? a.order < b.order : a.id < b.id;
+  });
+  store.laid.clear();
+  store.laid.reserve(items.size());
+  for (const auto& e : items) store.laid.push_back(e.id);
+}
 
-  if (d.core.settings().background != stageBg) {
-    d.core.settings().background = stageBg;
+void sync_core_from_mem_store(Doc& d) {
+  const DocMemStore& store = d.dag_state.store;
+  if (d.core.settings().background != store.stage_bg) {
+    d.core.settings().background = store.stage_bg;
     ++d.core.settings().version;
   }
 
-  // Apply live drag / hover-preview overlay in memory without touching SQLite.
-  const auto overlayHeld = [&](int lid,
-                               const std::map<std::string, double>& tried,
-                               const std::map<std::string, std::string>& said) {
-    if (lid <= 0) return;
-    auto& hp = raw[lid].props;
-    for (const auto& [k, v] : tried) {
-      auto& prop = hp[k];
-      prop.isWord = false;
-      prop.number = v;
-      prop.keyframes.clear();
-    }
-    for (const auto& [k, w] : said) {
-      auto& prop = hp[k];
-      prop.isWord = true;
-      prop.word = w;
-    }
-  };
-  overlayHeld(d.held.layer, d.held.tried, d.held.said);
-  for (const auto& p : d.held.peers) overlayHeld(p.layer, p.tried, p.said);
-  for (const auto& [lid, startVal] : d.held.bar_from_start) {
-    auto it = raw.find(lid);
-    if (it == raw.end()) continue;
-    auto& prop = it->second.props["start"];
-    prop.isWord = false;
-    prop.number = doc_number(d, lid, "start", 0.0, startVal);
-  }
+  // Copy per-layer props only when an active drag overlay mutates them;
+  // untouched layers reference store.raw_props directly with zero SQLite reads.
+  const auto overlayHeld =
+      [&](int lid, const std::map<std::string, double>& tried,
+          const std::map<std::string, std::string>& said,
+          std::map<std::string, core::Property>& out) {
+        if (lid <= 0) return;
+        for (const auto& [k, v] : tried) {
+          auto& prop = out[k];
+          prop.isWord = false;
+          prop.number = v;
+          prop.keyframes.clear();
+        }
+        for (const auto& [k, w] : said) {
+          auto& prop = out[k];
+          prop.isWord = true;
+          prop.word = w;
+        }
+      };
 
-  for (int lid : order) {
-    auto& props = raw[lid].props;
+  static const std::map<std::string, core::Property> kEmptyProps;
+  for (int lid : store.laid) {
+    const auto rit = store.raw_props.find(lid);
+    const std::map<std::string, core::Property>* baseProps =
+        rit != store.raw_props.end() ? &rit->second : &kEmptyProps;
+
+    std::map<std::string, core::Property> overlaid;
+    const std::map<std::string, core::Property>* propsPtr = baseProps;
+    const bool hasHold = d.held.touches(lid);
+    if (hasHold) {
+      overlaid = *baseProps;
+      if (d.held.layer == lid)
+        overlayHeld(lid, d.held.tried, d.held.said, overlaid);
+      for (const auto& p : d.held.peers) {
+        if (p.layer == lid) overlayHeld(lid, p.tried, p.said, overlaid);
+      }
+      if (const auto bit = d.held.bar_from_start.find(lid);
+          bit != d.held.bar_from_start.end()) {
+        auto& prop = overlaid["start"];
+        prop.isWord = false;
+        prop.number = std::max(0.0, bit->second + d.held.bar_shift);
+        prop.keyframes.clear();
+      }
+      propsPtr = &overlaid;
+    }
+
+    const auto& props = *propsPtr;
     const auto getWord = [&](const char* k,
                              const std::string& def = "") -> std::string {
       const auto it = props.find(k);
@@ -147,7 +208,6 @@ void sync_core_from_sqlite(Doc& d) {
     const double duration = getNum("duration", -1.0);
     const bool visible = getNum("visible", 1.0) > 0.5;
 
-    // Build ordered effect steps from Doc's fx entries + fx_off list.
     std::set<std::string> offSet;
     {
       const std::string offWord = getWord("fx_off");
@@ -187,19 +247,93 @@ void sync_core_from_sqlite(Doc& d) {
     d.core.sync_layer(lid, kind, name, parent, space, postProcess, start,
                       duration, visible, effects, props);
   }
-  d.core.sync_order_and_prune(order);
+  d.core.sync_order_and_prune(store.laid);
 }
 
 }  // namespace
 
+void doc_core_refresh_store(Doc& d) {
+  if (!d.file) return;
+  const int changes = sqlite3_total_changes(d.file);
+  DocMemStore& store = d.dag_state.store;
+  if (store.sqlite_changes == changes) return;
+
+  store.words.clear();
+  store.keys.clear();
+  store.raw_props.clear();
+  store.stage_bg = "000000";
+
+  sqlite3_stmt* st = nullptr;
+  const char* sql =
+      "select layer, name, at, value, easing from keyframe "
+      "order by layer, name, at";
+  if (sqlite3_prepare_v2(d.file, sql, -1, &st, nullptr) == SQLITE_OK) {
+    while (sqlite3_step(st) == SQLITE_ROW) ingest_keyframe_row(st, store);
+  }
+  sqlite3_finalize(st);
+
+  for (const auto& [lid, _] : store.keys) attach_loop_modes(store, lid);
+  if (const auto w0 = store.words.find(0); w0 != store.words.end()) {
+    if (const auto bg = w0->second.find("background"); bg != w0->second.end())
+      store.stage_bg = bg->second;
+  }
+  rebuild_laid_order(store);
+
+  // Derived macro caches stay coherent automatically whenever the store refreshes.
+  d.value_cache.macro_maps.clear();
+  d.value_cache.macro_sources.clear();
+
+  store.sqlite_changes = changes;
+  ++store.generation;
+  ++store.sql_scans;
+}
+
+void doc_core_reload_layer(Doc& d, int layer) {
+  if (!d.file) return;
+  DocMemStore& store = d.dag_state.store;
+  if (store.sqlite_changes < 0) {
+    doc_core_refresh_store(d);
+    return;
+  }
+  store.words.erase(layer);
+  store.keys.erase(layer);
+  store.raw_props.erase(layer);
+
+  sqlite3_stmt* st = nullptr;
+  const char* sql =
+      "select layer, name, at, value, easing from keyframe "
+      "where layer = ? order by name, at";
+  if (sqlite3_prepare_v2(d.file, sql, -1, &st, nullptr) == SQLITE_OK) {
+    sqlite3_bind_int(st, 1, layer);
+    while (sqlite3_step(st) == SQLITE_ROW) ingest_keyframe_row(st, store);
+  }
+  sqlite3_finalize(st);
+
+  attach_loop_modes(store, layer);
+  if (layer == 0) {
+    store.stage_bg = "000000";
+    if (const auto w0 = store.words.find(0); w0 != store.words.end()) {
+      if (const auto bg = w0->second.find("background"); bg != w0->second.end())
+        store.stage_bg = bg->second;
+    }
+  } else {
+    rebuild_laid_order(store);
+  }
+  store.sqlite_changes = sqlite3_total_changes(d.file);
+  ++store.generation;
+}
+
+void doc_core_invalidate_store(Doc& d) {
+  d.dag_state.store.sqlite_changes = -1;
+}
+
 void doc_core_sync(Doc& d, double now, int selectedLayer) {
-  const int changes = d.file ? sqlite3_total_changes(d.file) : -1;
+  doc_core_refresh_store(d);
   const bool heldNow = is_held_active(d.held);
-  // Skip SQLite scan completely on pure playback frames (zero edits & no drag).
-  if (changes != d.dag_state.synced_sqlite_changes || heldNow ||
-      d.dag_state.synced_had_hold) {
-    sync_core_from_sqlite(d);
-    d.dag_state.synced_sqlite_changes = changes;
+  if (d.dag_state.synced_store_generation != d.dag_state.store.generation ||
+      heldNow || d.dag_state.synced_had_hold) {
+    sync_core_from_mem_store(d);
+    d.dag_state.synced_store_generation = d.dag_state.store.generation;
     d.dag_state.synced_had_hold = heldNow;
   }
 

@@ -453,23 +453,12 @@ double doc_literal(Doc& d, int layer, const char* literal, double at,
     return doc_given(d, by, d.copy_context.copy, d.copy_context.n, at, own,
                      d.copy_context.has_at ? &d.copy_context.at : nullptr);
   }
-  const auto key = std::make_pair(layer, literal);
-  auto kept = d.value_cache.literals.find(key);
-  if (kept == d.value_cache.literals.end())
-    kept = d.value_cache.literals.emplace(key, &doc_keys_of(d, layer, literal))
-               .first;
-  return doc_keys_at(d, *kept->second, doc_stepped(d, layer, *kept->second, at),
-                     otherwise);
+  const DocKeys& k = doc_keys_of(d, layer, literal);
+  return doc_keys_at(d, k, doc_stepped(d, layer, k, at), otherwise);
 }
 
 const std::string& doc_literal_word(Doc& d, int layer, const char* literal) {
-  doc_note_used(d.build_track, layer, literal);
-  const auto key = std::make_pair(layer, literal);
-  if (const auto kept = d.value_cache.heardWords.find(key);
-      kept != d.value_cache.heardWords.end())
-    return kept->second;
-  return d.value_cache.heardWords.emplace(key, doc_word(d, layer, literal))
-      .first->second;
+  return doc_word_ref(d, layer, literal);
 }
 
 const std::vector<AbsentCopy>& doc_absent_copies(Doc& d, int layer,

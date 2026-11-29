@@ -75,18 +75,11 @@ bool doc_visible(Doc& d, int layer, double at) {
 }
 
 std::vector<double> doc_key_times(Doc& d, int layer, const char* name) {
-  // This is asked for again and again between changes, so the document is asked
-  // only once.
-  const auto known = d.value_cache.keyed.find({layer, name});
-  if (known != d.value_cache.keyed.end()) return known->second;
-  std::vector<double>& at = d.value_cache.keyed[{layer, name}];
-  doc_rows(
-      d,
-      sqlite3_mprintf("select at from keyframe where layer = %d and name = %Q "
-                      "and " DOC_KEYED " order by at",
-                      layer, name, layer, name),
-      [&](sqlite3_stmt* row) { at.push_back(sqlite3_column_double(row, 0)); });
-  return at;
+  const DocKeys& k = doc_keys_of(d, layer, name);
+  const bool keyed = k.at.size() > 1 ||
+                     (!k.at.empty() && k.at.back() != 0.0) ||
+                     k.has_explicit_easing;
+  return keyed ? k.at : std::vector<double>{};
 }
 
 bool doc_half(Doc& d, int layer, float2* half, float* deep) {

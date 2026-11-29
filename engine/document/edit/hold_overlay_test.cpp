@@ -158,16 +158,21 @@ TEST(HoldOverlay, TargetedCachePreservesUntouchedLayers) {
   h.AddLayer(2, "shape", 0.0);
   h.Put(2, "x", 0.0, 2.0);
 
-  // Warm cache for both layers.
+  // Warm the single in-memory store for both layers.
   EXPECT_NEAR(doc_number(*h.d, 1, "x", 0.0, 0.0), 1.0, 1e-6);
   EXPECT_NEAR(doc_number(*h.d, 2, "x", 0.0, 0.0), 2.0, 1e-6);
-  ASSERT_EQ(h.d->value_cache.moving.count(1), 1u);
-  ASSERT_EQ(h.d->value_cache.moving.count(2), 1u);
+  ASSERT_EQ(h.d->dag_state.store.keys.count(1), 1u);
+  ASSERT_EQ(h.d->dag_state.store.keys.count(2), 1u);
+  const uint64_t scans_before = h.d->dag_state.store.sql_scans;
 
-  // Scoped invalidation clears only layer 1; layer 2 stays hot in RAM.
+  // Scoped single-layer reload refreshes layer 1 without full-scanning layer 2.
+  sqlite3_exec(h.d->file,
+               "update keyframe set value = 9.0 where layer = 1 and name = 'x'",
+               nullptr, nullptr, nullptr);
   doc_forget_keys(*h.d, 1);
-  EXPECT_EQ(h.d->value_cache.moving.count(1), 0u);
-  EXPECT_EQ(h.d->value_cache.moving.count(2), 1u);
+  EXPECT_EQ(h.d->dag_state.store.sql_scans, scans_before);
+  EXPECT_NEAR(doc_number(*h.d, 1, "x", 0.0, 0.0), 9.0, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 2, "x", 0.0, 0.0), 2.0, 1e-6);
 }
 
 TEST(HoldOverlay, UnkeyResolvesOffGridAndFloatDriftedTimestampsWithoutDuplicating) {

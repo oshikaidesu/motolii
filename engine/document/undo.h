@@ -123,6 +123,14 @@ double doc_edited(Doc& d);
 // step. Returns false with d.error set if there is none or if the step no
 // longer fits the project.
 bool doc_undo_step(Doc& d, bool back);
+// Returns structured persistent edit history (for spreadsheet / timeline history
+// UIs) as JSON: {"current":N,"steps":[{"n":...,"undone":bool,"made":...,
+// "summary":"...","changes":[{"op":...,"table":...,"layer":...,"name":...,
+// "at":...,"old":...,"new":...}]}]}.
+std::string doc_history_json(Doc& d);
+// Jumps directly to history step `target_n` (0 = initial state before step 1)
+// by stepping undo/redo cleanly through persistent history.
+bool doc_jump_history(Doc& d, int target_n);
 // Returns the easing that runs from the keyframe at time `at` to the next
 // keyframe, in one form: the name of a built-in kind as the table writes it,
 // with all its numbers, however the easing was written. Returns "" if the

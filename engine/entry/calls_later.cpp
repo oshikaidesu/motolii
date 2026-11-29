@@ -123,6 +123,10 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
           ok = (int)doc_undo(doc(m));
         else if (c == "redo")
           ok = (int)doc_redo(doc(m));
+        else if (c == "history")
+          said = doc_history_json(doc(m)), ok = 1;
+        else if (c == "jump_history")
+          ok = changes(m, (int)doc_jump_history(doc(m), (int)std::llround(number)));
         // number: <0 rollback, 1 begin, 0 end.
         else if (c == "together") {
           ok =

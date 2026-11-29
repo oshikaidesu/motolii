@@ -39,22 +39,20 @@ bool doc_rows(Doc& d, char* ask,
 }
 
 void doc_forget(Doc& d) {
+  doc_core_invalidate_store(d);
   d.place_cache.scripted.clear();
-  d.value_cache.moving.clear(), d.value_cache.literals.clear(),
-      d.value_cache.words.clear(), d.value_cache.keyed.clear(),
-      d.place_cache.halves.clear(), d.value_cache.heardWords.clear(),
-      d.place_cache.talls.clear(), d.place_cache.placing.clear();
+  d.place_cache.halves.clear(), d.place_cache.talls.clear(),
+      d.place_cache.placing.clear();
   d.value_cache.named.clear(), d.place_cache.tracks.clear(),
       d.relations.drivers.clear(), d.relations.connects.clear(),
       d.relations.relationsOf.clear();
-  d.value_cache.laid.clear();
   d.value_cache.macro_maps.clear();
   d.value_cache.macro_sources.clear();
   d.look.jsonHoldersValid = false;
 }
 
 void doc_forget_keys(Doc& d, int layer) {
-  d.value_cache.moving.erase(layer);
+  doc_core_reload_layer(d, layer);
   d.value_cache.macro_maps.erase(layer);
   d.value_cache.macro_sources.erase(layer);
   // Invalidate scripted caches only for `layer`, its ancestor chain (so parent
@@ -81,49 +79,11 @@ void doc_forget_keys(Doc& d, int layer) {
       return std::get<0>(kv.first) == layer;
     });
   }
-  // literals stores pointers into moving; erase them too or they dangle.
-  for (auto it = d.value_cache.literals.begin();
-       it != d.value_cache.literals.end();) {
-    if (it->first.first == layer)
-      it = d.value_cache.literals.erase(it);
-    else
-      ++it;
-  }
-  for (auto it = d.value_cache.words.begin();
-       it != d.value_cache.words.end();) {
-    if (it->first.first == layer)
-      it = d.value_cache.words.erase(it);
-    else
-      ++it;
-  }
-  for (auto it = d.value_cache.heardWords.begin();
-       it != d.value_cache.heardWords.end();) {
-    if (it->first.first == layer)
-      it = d.value_cache.heardWords.erase(it);
-    else
-      ++it;
-  }
-  for (auto it = d.value_cache.keyed.begin();
-       it != d.value_cache.keyed.end();) {
-    if (it->first.first == layer)
-      it = d.value_cache.keyed.erase(it);
-    else
-      ++it;
-  }
 }
 
 const std::vector<int>& doc_laid(Doc& d) {
-  if (d.value_cache.laid.empty())
-    doc_rows(
-        d,
-        sqlite3_mprintf(
-            "select f.layer from keyframe f where f.name = 'kind' order by "
-            "coalesce((select o.value from keyframe o where o.layer = f.layer "
-            "and o.name = 'order' and o.at = 0), f.layer), f.layer"),
-        [&](sqlite3_stmt* row) {
-          d.value_cache.laid.push_back(sqlite3_column_int(row, 0));
-        });
-  return d.value_cache.laid;
+  doc_core_refresh_store(d);
+  return d.dag_state.store.laid;
 }
 
 sqlite3_stmt* doc_expression_statement(Doc& d, const std::string& expression) {
@@ -739,38 +699,15 @@ double doc_cel(Doc& d, int layer, double at) {
 }
 
 const DocKeys& doc_keys_of(Doc& d, int layer, const char* name) {
+  static const DocKeys kEmpty{};
   doc_note_used(d.build_track, layer, name);
   if (d.solver.reading) d.solver.reading->insert(layer);
-  auto& of = d.value_cache.moving[layer];
-  auto found = of.find(std::string_view(name));
-  if (found == of.end()) {
-    DocKeys keys;
-    doc_rows(
-        d,
-        sqlite3_mprintf("select at, value, coalesce(easing, '') from keyframe "
-                        "where layer = %d and name = %Q order by at",
-                        layer, name),
-        [&](sqlite3_stmt* row) {
-          keys.at.push_back(sqlite3_column_double(row, 0));
-          keys.value.push_back(sqlite3_column_double(row, 1));
-          const std::string easing = (const char*)sqlite3_column_text(row, 2);
-          Interp kind;
-          // An empty easing means Linear. A name that is not one of the nine
-          // built-in kinds is a project-defined easing, kept in keys.own.
-          const bool of_the_nine =
-              interp_said(easing.empty() ? "Linear" : easing, &kind) == 0;
-          keys.interp.push_back(kind);
-          keys.own.push_back(of_the_nine ? "" : easing);
-        });
-    // The `<name>_loop` property says how the keys repeat after the last one;
-    // see doc_keys_at.
-    if (keys.at.size() > 1)
-      keys.loop = doc_word(d, layer, (std::string(name) + "_loop").c_str());
-    found = d.value_cache.moving[layer]
-                .emplace(std::string(name), std::move(keys))
-                .first;
-  }
-  return found->second;
+  if (!name || !*name) return kEmpty;
+  doc_core_refresh_store(d);
+  const auto lit = d.dag_state.store.keys.find(layer);
+  if (lit == d.dag_state.store.keys.end()) return kEmpty;
+  const auto kit = lit->second.find(std::string_view(name));
+  return kit == lit->second.end() ? kEmpty : kit->second;
 }
 
 double doc_keys_at(Doc& d, const DocKeys& k, double at, double otherwise) {
@@ -807,9 +744,11 @@ double doc_keys_at(Doc& d, const DocKeys& k, double at, double otherwise) {
          on;
 }
 
-std::string doc_word(Doc& d, int layer, const char* name) {
+const std::string& doc_word_ref(Doc& d, int layer, const char* name) {
+  static const std::string kEmpty;
+  static const std::string kStage = "stage";
   doc_note_used(d.build_track, layer, name);
-  const auto record = [&](const std::string& w) -> std::string {
+  const auto record = [&](const std::string& w) -> const std::string& {
     if (d.build_track.deps && d.build_track.pause == 0 && name && *name) {
       if (layer == d.build_track.layer)
         d.build_track.deps->words.try_emplace(name, w);
@@ -818,25 +757,37 @@ std::string doc_word(Doc& d, int layer, const char* name) {
     }
     return w;
   };
+  if (!name || !*name) return kEmpty;
   // Layer 0 is the stage; its properties apply to the whole image.
-  if (layer == 0 && !strcmp(name, "kind")) return "stage";
+  if (layer == 0 && !strcmp(name, "kind")) return kStage;
   if (const auto* sd = d.held.said_for(layer))
     if (const auto said = sd->find(name); said != sd->end())
       return record(said->second);
-  // The same property is read many times between changes, so the database is
-  // queried once.
-  const auto known = d.value_cache.words.find({layer, name});
-  if (known != d.value_cache.words.end()) return record(known->second);
-  std::string is;
-  doc_rows(d,
-           sqlite3_mprintf(
-               "select value from keyframe where layer = %d and name = %Q",
-               layer, name),
-           [&](sqlite3_stmt* row) {
-             is = (const char*)sqlite3_column_text(row, 0);
-           });
-  d.value_cache.words.emplace(std::make_pair(layer, std::string(name)), is);
-  return record(is);
+  doc_core_refresh_store(d);
+  if (const auto lit = d.dag_state.store.words.find(layer);
+      lit != d.dag_state.store.words.end()) {
+    if (const auto wit = lit->second.find(std::string_view(name));
+        wit != lit->second.end())
+      return record(wit->second);
+  }
+  // Matches SQLite's sqlite3_column_text() fallback when a numeric keyframe
+  // row is queried via doc_word (e.g. cards.cpp checking whether a property is set).
+  if (const auto kit = d.dag_state.store.keys.find(layer);
+      kit != d.dag_state.store.keys.end()) {
+    if (const auto pit = kit->second.find(std::string_view(name));
+        pit != kit->second.end() && !pit->second.value.empty()) {
+      static thread_local std::string numText;
+      char buf[64];
+      std::snprintf(buf, sizeof(buf), "%.17g", pit->second.value.back());
+      numText = buf;
+      return record(numText);
+    }
+  }
+  return record(kEmpty);
+}
+
+std::string doc_word(Doc& d, int layer, const char* name) {
+  return doc_word_ref(d, layer, name);
 }
 
 bool doc_needs_match_for(Doc& d, int layer, const std::string& name) {

@@ -31,14 +31,13 @@ struct DocKeys {
   std::vector<Interp> interp;
   std::vector<std::string> own;
   std::string loop;
+  bool has_explicit_easing = false;
 };
 
-// What was read from the project's keyframes, kept until the project changes
-// (doc_forget).
+// Lightweight derived caches (compiled SQLite easing statements and parsed
+// macro maps). Primary layer/property/keyframe reads live in DocMemStore
+// (core_bridge.h) and auto-refresh on SQLite generation changes.
 struct DocValueCache {
-  // The layers in stacking order, the one furthest back first. Read on first
-  // use and cleared at every change.
-  std::vector<int> laid;
   // Hash that lets a map be searched with a std::string_view without building a
   // std::string.
   struct NameHash {
@@ -47,29 +46,6 @@ struct DocValueCache {
       return std::hash<std::string_view>{}(n);
     }
   };
-  // Each value's keyframes and the easing of the segment after each, by layer
-  // and name. Read from the keyframes on first use and cleared at every change.
-  std::unordered_map<
-      int, std::unordered_map<std::string, DocKeys, NameHash, std::equal_to<>>>
-      moving;
-  struct HeardWordHash {
-    size_t operator()(const std::pair<int, const char*>& k) const {
-      return std::hash<int>{}(k.first) * 31u ^
-             std::hash<const void*>{}(k.second);
-    }
-  };
-  // Words of values, cached the same way as moving.
-  std::unordered_map<std::pair<int, const char*>, std::string, HeardWordHash>
-      heardWords;
-  // Where doc_place's own values have their keyframes, by layer and the place
-  // of the name in the program. A literal never names another value. Found once
-  // and cleared at every change.
-  std::unordered_map<std::pair<int, const char*>, const DocKeys*, HeardWordHash>
-      literals;
-  // Each value's word, cached the same way as moving.
-  std::map<std::pair<int, std::string>, std::string> words;
-  // The times of each value's keyframes, cached the same way as moving.
-  std::map<std::pair<int, std::string>, std::vector<double>> keyed;
   // Prepared SQLite statements for an easing by its name and by its expression.
   // Each is prepared once and then evaluated by SQLite.
   std::map<std::string, sqlite3_stmt*> named, expression_statements;
@@ -149,6 +125,9 @@ const DocKeys& doc_keys_of(Doc& d, int layer, const char* name);
 // Returns the text value of a property, or an empty string if it is not set.
 // A value being dragged by the user overrides the stored one.
 std::string doc_word(Doc& d, int layer, const char* name);
+// Zero-copy reference to the property's text value in the in-memory store (or
+// active drag overlay). Valid until the next store refresh or drag mutation.
+const std::string& doc_word_ref(Doc& d, int layer, const char* name);
 // Returns the time `layer` sees at stage time `at`. If the layer is inside a
 // nested element, the element's clock applies; otherwise the stage time is
 // returned unchanged.

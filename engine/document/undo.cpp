@@ -2,9 +2,13 @@
 
 #include <sqlite3.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iomanip>
+#include <sstream>
 #include <string_view>
 #include <unordered_set>
 #include <vector>
@@ -134,6 +138,162 @@ bool changeset_is_eval_only(Doc& d, int size, void* changeset,
   }
   sqlite3changeset_finalize(it);
   return pure && !touched_layers.empty();
+}
+
+std::string json_escape(std::string_view s) {
+  std::string out;
+  out.reserve(s.size() + 2);
+  out.push_back('"');
+  for (unsigned char c : s) {
+    if (c == '"')
+      out += "\\\"";
+    else if (c == '\\')
+      out += "\\\\";
+    else if (c == '\n')
+      out += "\\n";
+    else if (c == '\r')
+      out += "\\r";
+    else if (c == '\t')
+      out += "\\t";
+    else if (c < 0x20) {
+      char buf[8];
+      std::snprintf(buf, sizeof(buf), "\\u%04x", (unsigned)c);
+      out += buf;
+    } else {
+      out.push_back((char)c);
+    }
+  }
+  out.push_back('"');
+  return out;
+}
+
+std::string json_sqlite_val(sqlite3_value* v) {
+  if (!v) return "null";
+  switch (sqlite3_value_type(v)) {
+    case SQLITE_NULL:
+      return "null";
+    case SQLITE_INTEGER:
+      return std::to_string((long long)sqlite3_value_int64(v));
+    case SQLITE_FLOAT: {
+      const double x = sqlite3_value_double(v);
+      if (!std::isfinite(x)) return "null";
+      std::ostringstream os;
+      os << std::setprecision(12) << x;
+      return os.str();
+    }
+    case SQLITE_TEXT: {
+      const char* t = (const char*)sqlite3_value_text(v);
+      return json_escape(t ? t : "");
+    }
+    default:
+      return "null";
+  }
+}
+
+void ensure_history_table(sqlite3* file) {
+  if (!file) return;
+  sqlite3_exec(
+      file,
+      "create table if not exists history_step("
+      "n integer primary key, made real, summary text, changes text);",
+      nullptr, nullptr, nullptr);
+}
+
+// Extracts human- & spreadsheet-readable structured diffs from a SQLite
+// changeset so edit history persists cleanly across restarts.
+void build_history_record(int size, void* changeset, std::string& summary,
+                          std::string& json) {
+  summary.clear();
+  json = "[";
+  if (size <= 0 || !changeset) {
+    json += "]";
+    return;
+  }
+  sqlite3_changeset_iter* it = nullptr;
+  if (sqlite3changeset_start(&it, size, changeset) != SQLITE_OK) {
+    json += "]";
+    return;
+  }
+  bool first = true;
+  std::vector<int> layers;
+  std::vector<std::string> props;
+  while (sqlite3changeset_next(it) == SQLITE_ROW) {
+    const char* table = nullptr;
+    int columns = 0, op = 0, indirect = 0;
+    sqlite3changeset_op(it, &table, &columns, &op, &indirect);
+    if (!table) continue;
+    const char* opName = op == SQLITE_INSERT   ? "insert"
+                         : op == SQLITE_UPDATE ? "update"
+                         : op == SQLITE_DELETE ? "delete"
+                                               : "other";
+    if (!strcmp(table, "keyframe")) {
+      sqlite3_value *lv = nullptr, *nv = nullptr, *av = nullptr, *ov = nullptr,
+                    *vv = nullptr;
+      (op == SQLITE_INSERT ? sqlite3changeset_new : sqlite3changeset_old)(it, 0,
+                                                                          &lv);
+      (op == SQLITE_INSERT ? sqlite3changeset_new : sqlite3changeset_old)(it, 1,
+                                                                          &nv);
+      (op == SQLITE_INSERT ? sqlite3changeset_new : sqlite3changeset_old)(it, 2,
+                                                                          &av);
+      if (op != SQLITE_INSERT) sqlite3changeset_old(it, 3, &ov);
+      if (op != SQLITE_DELETE) sqlite3changeset_new(it, 3, &vv);
+      const int layer = lv ? sqlite3_value_int(lv) : 0;
+      const char* nc = nv ? (const char*)sqlite3_value_text(nv) : "";
+      const std::string name = nc ? nc : "";
+      const double at = av ? sqlite3_value_double(av) : 0.0;
+      if (std::find(layers.begin(), layers.end(), layer) == layers.end())
+        layers.push_back(layer);
+      if (!name.empty() &&
+          std::find(props.begin(), props.end(), name) == props.end())
+        props.push_back(name);
+      if (!first) json.push_back(',');
+      first = false;
+      std::ostringstream row;
+      row << "{\"op\":" << json_escape(opName)
+          << ",\"table\":\"keyframe\",\"layer\":" << layer
+          << ",\"name\":" << json_escape(name)
+          << ",\"at\":" << std::setprecision(9) << at
+          << ",\"old\":" << json_sqlite_val(ov)
+          << ",\"new\":" << json_sqlite_val(vv) << "}";
+      json += row.str();
+    } else if (!strcmp(table, "easing")) {
+      sqlite3_value *nv = nullptr, *ov = nullptr, *vv = nullptr;
+      (op == SQLITE_INSERT ? sqlite3changeset_new : sqlite3changeset_old)(it, 0,
+                                                                          &nv);
+      if (op != SQLITE_INSERT) sqlite3changeset_old(it, 1, &ov);
+      if (op != SQLITE_DELETE) sqlite3changeset_new(it, 1, &vv);
+      const char* nc = nv ? (const char*)sqlite3_value_text(nv) : "";
+      const std::string name = nc ? nc : "";
+      if (!first) json.push_back(',');
+      first = false;
+      json += "{\"op\":" + json_escape(opName) +
+              ",\"table\":\"easing\",\"name\":" + json_escape(name) +
+              ",\"old\":" + json_sqlite_val(ov) +
+              ",\"new\":" + json_sqlite_val(vv) + "}";
+    }
+  }
+  sqlite3changeset_finalize(it);
+  json.push_back(']');
+
+  std::ostringstream sum;
+  if (!layers.empty()) {
+    for (size_t i = 0; i < layers.size() && i < 3; ++i) {
+      if (i) sum << ',';
+      sum << (layers[i] == 0 ? "Stage" : ("L" + std::to_string(layers[i])));
+    }
+    if (layers.size() > 3) sum << "+";
+    if (!props.empty()) {
+      sum << ": ";
+      for (size_t i = 0; i < props.size() && i < 4; ++i) {
+        if (i) sum << ", ";
+        sum << props[i];
+      }
+      if (props.size() > 4) sum << ", ...";
+    }
+  } else {
+    sum << "Edit";
+  }
+  summary = sum.str();
 }
 
 }  // namespace
@@ -266,6 +426,8 @@ Doc* doc_open(Stage& s, const char* path) {
           "text) without rowid;"
           "create table if not exists undo_step(n integer primary key, change "
           "blob, undone integer default 0, made real);"
+          "create table if not exists history_step(n integer primary key, "
+          "made real, summary text, changes text);"
           "create table if not exists layer(id integer primary key "
           "autoincrement);"
           "create table if not exists setting(name text primary key, value "
@@ -341,8 +503,13 @@ bool doc_acted(Doc& d) {
   // A new step discards the steps that were undone and not redone, so history
   // stays a single line.
   if (d.act.ok && size) {
-    sqlite3_exec(d.file, "delete from undo_step where undone", nullptr, nullptr,
-                 nullptr);
+    ensure_history_table(d.file);
+    sqlite3_exec(
+        d.file,
+        "delete from history_step where n in (select n from undo_step where "
+        "undone);"
+        "delete from undo_step where undone;",
+        nullptr, nullptr, nullptr);
     sqlite3_stmt* keep = nullptr;
     // Store the step with the time it was made, in seconds since 1970.
     // doc_edited reads it.
@@ -353,6 +520,22 @@ bool doc_acted(Doc& d) {
     sqlite3_bind_blob(keep, 1, changed, size, SQLITE_TRANSIENT);
     sqlite3_step(keep);
     sqlite3_finalize(keep);
+    const sqlite3_int64 stepN = sqlite3_last_insert_rowid(d.file);
+    std::string summary, changesJson;
+    build_history_record(size, changed, summary, changesJson);
+    sqlite3_stmt* hst = nullptr;
+    if (sqlite3_prepare_v2(
+            d.file,
+            "insert or replace into history_step(n, made, summary, changes) "
+            "values(?, (select made from undo_step where n = ?), ?, ?)",
+            -1, &hst, nullptr) == SQLITE_OK) {
+      sqlite3_bind_int64(hst, 1, stepN);
+      sqlite3_bind_int64(hst, 2, stepN);
+      sqlite3_bind_text(hst, 3, summary.c_str(), -1, SQLITE_TRANSIENT);
+      sqlite3_bind_text(hst, 4, changesJson.c_str(), -1, SQLITE_TRANSIENT);
+      sqlite3_step(hst);
+    }
+    sqlite3_finalize(hst);
   }
   sqlite3_free(changed);
   sqlite3_exec(d.file, d.act.ok ? "commit" : "rollback", nullptr, nullptr,
@@ -454,6 +637,70 @@ bool doc_undo_step(Doc& d, bool back) {
   doc_forget(d);
   return d.stage ? doc_match(d) : true;
 }
+
+std::string doc_history_json(Doc& d) {
+  if (!d.file) return "{\"current\":0,\"steps\":[]}";
+  ensure_history_table(d.file);
+  int currentN = 0;
+  std::ostringstream out;
+  out << "{\"steps\":[";
+  bool first = true;
+  doc_rows(
+      d,
+      sqlite3_mprintf(
+          "select u.n, coalesce(u.undone, 0), coalesce(u.made, 0.0), "
+          "coalesce(h.summary, ''), coalesce(h.changes, '[]') "
+          "from undo_step u left join history_step h on h.n = u.n "
+          "where u.change is not null order by u.n"),
+      [&](sqlite3_stmt* row) {
+        const int n = sqlite3_column_int(row, 0);
+        const bool undone = sqlite3_column_int(row, 1) != 0;
+        const double made = sqlite3_column_double(row, 2);
+        const char* sc = (const char*)sqlite3_column_text(row, 3);
+        const char* cc = (const char*)sqlite3_column_text(row, 4);
+        if (!undone) currentN = n;
+        if (!first) out << ',';
+        first = false;
+        out << "{\"n\":" << n << ",\"undone\":" << (undone ? "true" : "false")
+            << ",\"made\":" << std::setprecision(13) << made
+            << ",\"summary\":" << json_escape(sc ? sc : "")
+            << ",\"changes\":" << (cc && *cc ? cc : "[]") << "}";
+      });
+  out << "],\"current\":" << currentN << "}";
+  return out.str();
+}
+
+bool doc_jump_history(Doc& d, int target_n) {
+  if (!d.file) return false;
+  if (target_n < 0) return d.error = "invalid history step", false;
+  auto current_step = [&]() {
+    int cur = 0;
+    doc_rows(d,
+             sqlite3_mprintf("select coalesce(max(n), 0) from undo_step where "
+                             "not undone and change is not null"),
+             [&](sqlite3_stmt* row) { cur = sqlite3_column_int(row, 0); });
+    return cur;
+  };
+  int cur = current_step();
+  if (cur == target_n) return true;
+  if (target_n < cur) {
+    while (cur > target_n) {
+      if (!doc_undo_step(d, /*back=*/true)) return false;
+      const int next = current_step();
+      if (next >= cur) return false;
+      cur = next;
+    }
+    return true;
+  }
+  while (cur < target_n) {
+    if (!doc_undo_step(d, /*back=*/false)) return false;
+    const int next = current_step();
+    if (next <= cur) return false;
+    cur = next;
+  }
+  return true;
+}
+
 std::string doc_easing_of(Doc& d, int layer, const char* name, double at) {
   std::string said;
   doc_rows(
