@@ -131,20 +131,25 @@ void rebuild_laid_order(DocMemStore& store) {
   for (const auto& e : items) store.laid.push_back(e.id);
 }
 
-void sync_core_from_mem_store(Doc& d) {
-  const DocMemStore& store = d.dag_state.store;
-  if (d.core.settings().background != store.stage_bg) {
-    d.core.settings().background = store.stage_bg;
-    ++d.core.settings().version;
-  }
+std::vector<int> collect_held_layers(const DocHeld& h) {
+  std::vector<int> out;
+  const auto pushUnique = [&](int lid) {
+    if (lid <= 0) return;
+    if (std::find(out.begin(), out.end(), lid) == out.end()) out.push_back(lid);
+  };
+  pushUnique(h.layer);
+  for (const auto& p : h.peers) pushUnique(p.layer);
+  for (const auto& [lid, _] : h.bar_from_start) pushUnique(lid);
+  return out;
+}
 
-  // Copy per-layer props only when an active drag overlay mutates them;
-  // untouched layers reference store.raw_props directly with zero SQLite reads.
+void sync_one_layer_from_store(Doc& d, int lid) {
+  const DocMemStore& store = d.dag_state.store;
   const auto overlayHeld =
-      [&](int lid, const std::map<std::string, double>& tried,
+      [&](int id, const std::map<std::string, double>& tried,
           const std::map<std::string, std::string>& said,
           std::map<std::string, core::Property>& out) {
-        if (lid <= 0) return;
+        if (id <= 0) return;
         for (const auto& [k, v] : tried) {
           auto& prop = out[k];
           prop.isWord = false;
@@ -159,94 +164,102 @@ void sync_core_from_mem_store(Doc& d) {
       };
 
   static const std::map<std::string, core::Property> kEmptyProps;
-  for (int lid : store.laid) {
-    const auto rit = store.raw_props.find(lid);
-    const std::map<std::string, core::Property>* baseProps =
-        rit != store.raw_props.end() ? &rit->second : &kEmptyProps;
+  const auto rit = store.raw_props.find(lid);
+  const std::map<std::string, core::Property>* baseProps =
+      rit != store.raw_props.end() ? &rit->second : &kEmptyProps;
 
-    std::map<std::string, core::Property> overlaid;
-    const std::map<std::string, core::Property>* propsPtr = baseProps;
-    const bool hasHold = d.held.touches(lid);
-    if (hasHold) {
-      overlaid = *baseProps;
-      if (d.held.layer == lid)
-        overlayHeld(lid, d.held.tried, d.held.said, overlaid);
-      for (const auto& p : d.held.peers) {
-        if (p.layer == lid) overlayHeld(lid, p.tried, p.said, overlaid);
-      }
-      if (const auto bit = d.held.bar_from_start.find(lid);
-          bit != d.held.bar_from_start.end()) {
-        auto& prop = overlaid["start"];
-        prop.isWord = false;
-        prop.number = std::max(0.0, bit->second + d.held.bar_shift);
-        prop.keyframes.clear();
-      }
-      propsPtr = &overlaid;
+  std::map<std::string, core::Property> overlaid;
+  const std::map<std::string, core::Property>* propsPtr = baseProps;
+  const bool hasHold = d.held.touches(lid);
+  if (hasHold) {
+    overlaid = *baseProps;
+    if (d.held.layer == lid)
+      overlayHeld(lid, d.held.tried, d.held.said, overlaid);
+    for (const auto& p : d.held.peers) {
+      if (p.layer == lid) overlayHeld(lid, p.tried, p.said, overlaid);
     }
-
-    const auto& props = *propsPtr;
-    const auto getWord = [&](const char* k,
-                             const std::string& def = "") -> std::string {
-      const auto it = props.find(k);
-      if (it == props.end() || !it->second.isWord) return def;
-      return it->second.word;
-    };
-    const auto getNum = [&](const char* k, double def = 0.0) -> double {
-      const auto it = props.find(k);
-      if (it == props.end() || it->second.isWord) return def;
-      return it->second.keyframes.empty() ? it->second.number
-                                          : it->second.keyframes.front().value;
-    };
-
-    const std::string kind = getWord("kind", "shape");
-    const std::string name = getWord("name", "");
-    const int parent = (int)std::lround(getNum("parent", 0.0));
-    const core::LayerSpace space = parse_space(getWord("space"), kind);
-    const double defPost = space == core::LayerSpace::Screen2D ? 0.0 : 1.0;
-    const bool postProcess = getNum("post_process", defPost) > 0.5;
-    const double start = getNum("start", 0.0);
-    const double duration = getNum("duration", -1.0);
-    const bool visible = getNum("visible", 1.0) > 0.5;
-
-    std::set<std::string> offSet;
-    {
-      const std::string offWord = getWord("fx_off");
-      size_t pos = 0;
-      while (pos < offWord.size()) {
-        size_t sep = offWord.find(';', pos);
-        if (sep == std::string::npos) sep = offWord.size();
-        const std::string tok = offWord.substr(pos, sep - pos);
-        if (!tok.empty()) offSet.insert(tok);
-        pos = sep + 1;
-      }
+    if (const auto bit = d.held.bar_from_start.find(lid);
+        bit != d.held.bar_from_start.end()) {
+      auto& prop = overlaid["start"];
+      prop.isWord = false;
+      prop.number = std::max(0.0, bit->second + d.held.bar_shift);
+      prop.keyframes.clear();
     }
-
-    std::vector<core::EffectStep> effects;
-    const std::string fxWord = getWord("fx");
-    size_t fxPos = 0;
-    size_t fxIdx = 0;
-    while (fxPos < fxWord.size()) {
-      size_t sep = fxWord.find_first_of(";\n", fxPos);
-      if (sep == std::string::npos) sep = fxWord.size();
-      std::string entry = fxWord.substr(fxPos, sep - fxPos);
-      fxPos = sep + 1;
-      while (!entry.empty() && (entry.front() == ' ' || entry.front() == '\t'))
-        entry.erase(entry.begin());
-      while (!entry.empty() && (entry.back() == ' ' || entry.back() == '\t'))
-        entry.pop_back();
-      if (entry.empty()) continue;
-      std::string eid = fx_entry_id(entry);
-      if (eid.empty()) eid = "step_" + std::to_string(fxIdx);
-      const std::string path = fx_entry_path(entry);
-      const bool enabled = offSet.find(entry) == offSet.end() &&
-                           offSet.find(path) == offSet.end();
-      effects.push_back({eid, path, enabled, 1});
-      ++fxIdx;
-    }
-
-    d.core.sync_layer(lid, kind, name, parent, space, postProcess, start,
-                      duration, visible, effects, props);
+    propsPtr = &overlaid;
   }
+
+  const auto& props = *propsPtr;
+  const auto getWord = [&](const char* k,
+                           const std::string& def = "") -> std::string {
+    const auto it = props.find(k);
+    if (it == props.end() || !it->second.isWord) return def;
+    return it->second.word;
+  };
+  const auto getNum = [&](const char* k, double def = 0.0) -> double {
+    const auto it = props.find(k);
+    if (it == props.end() || it->second.isWord) return def;
+    return it->second.keyframes.empty() ? it->second.number
+                                        : it->second.keyframes.front().value;
+  };
+
+  const std::string kind = getWord("kind", "shape");
+  const std::string name = getWord("name", "");
+  const int parent = (int)std::lround(getNum("parent", 0.0));
+  const core::LayerSpace space = parse_space(getWord("space"), kind);
+  const double defPost = space == core::LayerSpace::Screen2D ? 0.0 : 1.0;
+  const bool postProcess = getNum("post_process", defPost) > 0.5;
+  const double start = getNum("start", 0.0);
+  const double duration = getNum("duration", -1.0);
+  const bool visible = getNum("visible", 1.0) > 0.5;
+
+  std::set<std::string> offSet;
+  {
+    const std::string offWord = getWord("fx_off");
+    size_t pos = 0;
+    while (pos < offWord.size()) {
+      size_t sep = offWord.find(';', pos);
+      if (sep == std::string::npos) sep = offWord.size();
+      const std::string tok = offWord.substr(pos, sep - pos);
+      if (!tok.empty()) offSet.insert(tok);
+      pos = sep + 1;
+    }
+  }
+
+  std::vector<core::EffectStep> effects;
+  const std::string fxWord = getWord("fx");
+  size_t fxPos = 0;
+  size_t fxIdx = 0;
+  while (fxPos < fxWord.size()) {
+    size_t sep = fxWord.find_first_of(";\n", fxPos);
+    if (sep == std::string::npos) sep = fxWord.size();
+    std::string entry = fxWord.substr(fxPos, sep - fxPos);
+    fxPos = sep + 1;
+    while (!entry.empty() && (entry.front() == ' ' || entry.front() == '\t'))
+      entry.erase(entry.begin());
+    while (!entry.empty() && (entry.back() == ' ' || entry.back() == '\t'))
+      entry.pop_back();
+    if (entry.empty()) continue;
+    std::string eid = fx_entry_id(entry);
+    if (eid.empty()) eid = "step_" + std::to_string(fxIdx);
+    const std::string path = fx_entry_path(entry);
+    const bool enabled = offSet.find(entry) == offSet.end() &&
+                         offSet.find(path) == offSet.end();
+    effects.push_back({eid, path, enabled, 1});
+    ++fxIdx;
+  }
+
+  d.core.sync_layer(lid, kind, name, parent, space, postProcess, start,
+                    duration, visible, effects, props);
+  ++d.dag_state.core_layer_sync_count;
+}
+
+void sync_core_from_mem_store(Doc& d) {
+  const DocMemStore& store = d.dag_state.store;
+  if (d.core.settings().background != store.stage_bg) {
+    d.core.settings().background = store.stage_bg;
+    ++d.core.settings().version;
+  }
+  for (int lid : store.laid) sync_one_layer_from_store(d, lid);
   d.core.sync_order_and_prune(store.laid);
 }
 
@@ -284,6 +297,7 @@ void doc_core_refresh_store(Doc& d) {
   d.value_cache.macro_sources.clear();
 
   store.sqlite_changes = changes;
+  store.dirty_single_layer = -1;
   ++store.generation;
   ++store.sql_scans;
 }
@@ -295,6 +309,7 @@ void doc_core_reload_layer(Doc& d, int layer) {
     doc_core_refresh_store(d);
     return;
   }
+  const std::vector<int> prevLaid = store.laid;
   store.words.erase(layer);
   store.keys.erase(layer);
   store.raw_props.erase(layer);
@@ -316,8 +331,18 @@ void doc_core_reload_layer(Doc& d, int layer) {
       if (const auto bg = w0->second.find("background"); bg != w0->second.end())
         store.stage_bg = bg->second;
     }
+    store.dirty_single_layer = -1;
   } else {
     rebuild_laid_order(store);
+    const bool sameOrder = (store.laid == prevLaid);
+    if (sameOrder && d.dag_state.synced_store_generation == store.generation &&
+        d.core.has_layer(layer)) {
+      store.dirty_single_layer = layer;
+    } else if (sameOrder && store.dirty_single_layer == layer) {
+      store.dirty_single_layer = layer;
+    } else {
+      store.dirty_single_layer = -1;
+    }
   }
   store.sqlite_changes = sqlite3_total_changes(d.file);
   ++store.generation;
@@ -325,22 +350,50 @@ void doc_core_reload_layer(Doc& d, int layer) {
 
 void doc_core_invalidate_store(Doc& d) {
   d.dag_state.store.sqlite_changes = -1;
+  d.dag_state.store.dirty_single_layer = -1;
 }
 
 void doc_core_sync(Doc& d, double now, int selectedLayer) {
   doc_core_refresh_store(d);
+  DocMemStore& store = d.dag_state.store;
   const bool heldNow = is_held_active(d.held);
-  if (d.dag_state.synced_store_generation != d.dag_state.store.generation ||
-      heldNow || d.dag_state.synced_had_hold) {
-    sync_core_from_mem_store(d);
-    d.dag_state.synced_store_generation = d.dag_state.store.generation;
+  const std::vector<int> curHeld =
+      heldNow ? collect_held_layers(d.held) : std::vector<int>{};
+
+  if (d.dag_state.synced_store_generation != store.generation) {
+    if (store.dirty_single_layer > 0 && d.core.has_layer(store.dirty_single_layer)) {
+      std::vector<int> touched = {store.dirty_single_layer};
+      for (int lid : curHeld)
+        if (std::find(touched.begin(), touched.end(), lid) == touched.end())
+          touched.push_back(lid);
+      for (int lid : d.dag_state.synced_held_layers)
+        if (std::find(touched.begin(), touched.end(), lid) == touched.end())
+          touched.push_back(lid);
+      for (int lid : touched)
+        if (d.core.has_layer(lid)) sync_one_layer_from_store(d, lid);
+    } else {
+      sync_core_from_mem_store(d);
+    }
+    store.dirty_single_layer = -1;
+    d.dag_state.synced_store_generation = store.generation;
     d.dag_state.synced_had_hold = heldNow;
+    d.dag_state.synced_held_layers = curHeld;
+  } else if (heldNow || d.dag_state.synced_had_hold) {
+    // Live drag / release fast path: sync only the held layers (and any
+    // previously held layers on release), never untouched layers.
+    std::vector<int> touched = curHeld;
+    for (int lid : d.dag_state.synced_held_layers)
+      if (std::find(touched.begin(), touched.end(), lid) == touched.end())
+        touched.push_back(lid);
+    for (int lid : touched)
+      if (d.core.has_layer(lid)) sync_one_layer_from_store(d, lid);
+    d.dag_state.synced_had_hold = heldNow;
+    d.dag_state.synced_held_layers = curHeld;
   }
 
   d.dag_state.dirty_transforms.clear();
   d.dag_state.dirty_sources.clear();
   d.dag_state.dirty_fx.clear();
-  d.dag.reset_cycle_flag();
 
   core::LayerDagHooks hooks;
   hooks.onTransform = [&d](int lid) {
@@ -355,33 +408,24 @@ void doc_core_sync(Doc& d, double now, int selectedLayer) {
   const std::vector<uint32_t> boards =
       core::sync_document_dag(d.dag, d.core, now, selectedLayer, hooks);
 
-  for (uint32_t bid : boards) d.dag.eval(bid);
-  d.dag.release_transients();
+  const auto& cache = d.dag.sync_cache();
+  if (cache.lastSyncChangedAny) {
+    d.dag.reset_cycle_flag();
+    for (uint32_t bid : boards) d.dag.eval(bid);
+    d.dag.release_transients();
+    d.dag_state.saw_cycle = d.dag.saw_cycle();
+  }
 
-  d.dag_state.saw_cycle = d.dag.saw_cycle();
-  d.dag_state.layer_fx_order = d.dag.topological_layers(boards);
-  d.dag_state.fx_node_version.clear();
-  for (int lid : d.core.layer_order()) {
-    const core::Layer* l = d.core.layer(lid);
-    if (!l) continue;
-    const std::string pfx = "L" + std::to_string(lid) + ":";
-    const core::DagNode* imgNode = nullptr;
-    for (auto it = l->effects.rbegin(); it != l->effects.rend(); ++it) {
-      if (!it->enabled) continue;
-      imgNode = d.dag.find(pfx + "fx:" + it->id);
-      if (imgNode) break;
-    }
-    if (!imgNode) imgNode = d.dag.find(pfx + "source");
-    if (imgNode) d.dag_state.fx_node_version[lid] = imgNode->version;
-    if (!l->effects.empty() && !d.dag_state.dirty_fx.count(lid))
+  d.dag_state.layer_fx_order = cache.topoLayers;
+  for (const auto& lc : cache.layers) {
+    if (lc.hasEffects && !d.dag_state.dirty_fx.count(lc.lid))
       ++d.dag_state.total_fx_skips;
   }
   ++d.dag_state.frame_eval_count;
 }
 
 uint64_t doc_dag_fx_version(const Doc& d, int layer) {
-  const auto it = d.dag_state.fx_node_version.find(layer);
-  return it == d.dag_state.fx_node_version.end() ? 0 : it->second;
+  return d.dag.final_image_version(layer);
 }
 
 bool doc_save_core_sqlite(Doc& d, const std::string& path, std::string* error) {

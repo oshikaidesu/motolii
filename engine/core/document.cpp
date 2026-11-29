@@ -24,6 +24,11 @@ bool exec_sql(sqlite3* db, const char* sql, std::string* error) {
   return true;
 }
 
+bool is_dag_edge_prop(const std::string& name) {
+  return name.find("effect_mask") != std::string::npos ||
+         name.find("picture_ref") != std::string::npos;
+}
+
 bool properties_equal(const Property& a, const Property& b) {
   if (a.isWord != b.isWord || a.expression != b.expression) return false;
   if (a.isWord) return a.word == b.word;
@@ -172,6 +177,7 @@ bool CoreDocument::sync_layer(
 
   Layer& l = it->second;
   bool anyChanged = false;
+  bool structChanged = (l.parent != parent || l.visible != visible);
   const std::string normKind = kind.empty() ? "shape" : kind;
   if (l.parent != parent || l.kind != normKind || l.name != name ||
       l.space != space || l.postProcess != postProcess || l.start != start ||
@@ -210,9 +216,16 @@ bool CoreDocument::sync_layer(
   if (fxChanged) {
     l.effects = std::move(nextEffects);
     anyChanged = true;
+    structChanged = true;
   }
 
   bool propsChanged = (properties.size() != l.properties.size());
+  if (propsChanged) {
+    for (const auto& [k, _] : l.properties) {
+      if (properties.find(k) == properties.end() && is_dag_edge_prop(k))
+        structChanged = true;
+    }
+  }
   std::map<std::string, Property> nextProps = properties;
   for (auto& [k, prop] : nextProps) {
     const auto oldIt = l.properties.find(k);
@@ -221,6 +234,7 @@ bool CoreDocument::sync_layer(
     } else {
       prop.version = ++versionClock_;
       propsChanged = true;
+      if (is_dag_edge_prop(k)) structChanged = true;
     }
   }
   if (propsChanged) {
@@ -230,7 +244,10 @@ bool CoreDocument::sync_layer(
 
   if (anyChanged) {
     l.version = ++versionClock_;
-    touch_document();
+    if (structChanged)
+      touch_structure();
+    else
+      touch_document();
   }
   return anyChanged;
 }
@@ -341,7 +358,7 @@ bool CoreDocument::set_visible(int layerId, bool visible) {
   before_mutation();
   it->second.visible = visible;
   it->second.version = ++versionClock_;
-  touch_document();
+  touch_structure();
   after_auto_mutation();
   return true;
 }
@@ -360,7 +377,10 @@ bool CoreDocument::set_number(int layerId, const std::string& name,
   p.keyframes.clear();
   p.version = ++versionClock_;
   layers_.at(layerId).version = ++versionClock_;
-  touch_document();
+  if (is_dag_edge_prop(name))
+    touch_structure();
+  else
+    touch_document();
   after_auto_mutation();
   return true;
 }
@@ -377,7 +397,10 @@ bool CoreDocument::set_word(int layerId, const std::string& name,
   p.word = value;
   p.version = ++versionClock_;
   layers_.at(layerId).version = ++versionClock_;
-  touch_document();
+  if (is_dag_edge_prop(name))
+    touch_structure();
+  else
+    touch_document();
   after_auto_mutation();
   return true;
 }
@@ -410,7 +433,10 @@ bool CoreDocument::set_keyframe(int layerId, const std::string& name,
   p.number = value;
   p.version = ++versionClock_;
   layers_.at(layerId).version = ++versionClock_;
-  touch_document();
+  if (is_dag_edge_prop(name))
+    touch_structure();
+  else
+    touch_document();
   after_auto_mutation();
   return true;
 }
@@ -436,7 +462,10 @@ bool CoreDocument::remove_keyframe(int layerId, const std::string& name,
       mutableKeys.end());
   layers_.at(layerId).properties.at(name).version = ++versionClock_;
   layers_.at(layerId).version = ++versionClock_;
-  touch_document();
+  if (is_dag_edge_prop(name))
+    touch_structure();
+  else
+    touch_document();
   after_auto_mutation();
   return true;
 }
@@ -497,7 +526,7 @@ bool CoreDocument::set_effect_enabled(int layerId, const std::string& effectId,
         }
       }
       layers_.at(layerId).version = ++versionClock_;
-      touch_document();
+      touch_structure();
       after_auto_mutation();
       return true;
     }

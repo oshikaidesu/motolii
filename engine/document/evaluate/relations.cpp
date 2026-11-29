@@ -216,12 +216,22 @@ bool doc_connects(Doc& d, int layer) {
   if (const auto known = d.relations.connects.find(layer);
       known != d.relations.connects.end())
     return known->second;
+  doc_core_refresh_store(d);
   bool any = false;
-  doc_rows(d,
-           sqlite3_mprintf("select 1 from keyframe where layer = %d and name "
-                           "glob '*_by' and value <> 0 limit 1",
-                           layer),
-           [&](sqlite3_stmt*) { any = true; });
+  if (const auto lit = d.dag_state.store.keys.find(layer);
+      lit != d.dag_state.store.keys.end()) {
+    for (const auto& [name, k] : lit->second) {
+      if (name.size() < 3 || name.compare(name.size() - 3, 3, "_by") != 0)
+        continue;
+      for (double v : k.value) {
+        if (v != 0.0) {
+          any = true;
+          break;
+        }
+      }
+      if (any) break;
+    }
+  }
   return d.relations.connects.emplace(layer, any).first->second;
 }
 
@@ -316,12 +326,23 @@ const DocRelation& doc_relation_of(Doc& d, int by) {
   } deeper;
   DocRelation r;
   std::vector<int> connected;
-  doc_rows(
-      d,
-      sqlite3_mprintf("select distinct layer from keyframe where name glob "
-                      "'*_by' and value = %d order by layer",
-                      by),
-      [&](sqlite3_stmt* q) { connected.push_back(sqlite3_column_int(q, 0)); });
+  doc_core_refresh_store(d);
+  for (const auto& [lid, kmap] : d.dag_state.store.keys) {
+    bool matches = false;
+    for (const auto& [name, k] : kmap) {
+      if (name.size() < 3 || name.compare(name.size() - 3, 3, "_by") != 0)
+        continue;
+      for (double v : k.value) {
+        if (v == (double)by) {
+          matches = true;
+          break;
+        }
+      }
+      if (matches) break;
+    }
+    if (matches) connected.push_back(lid);
+  }
+  std::sort(connected.begin(), connected.end());
   // Splits the text value `name` of the relation into words.
   const auto words = [&](const char* name) {
     std::vector<std::string> all;

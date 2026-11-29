@@ -95,14 +95,16 @@ void DagGraph::set_inputs(uint32_t id, std::vector<uint32_t> inputs) {
   }
 }
 
-void DagGraph::set_external_version(uint32_t id, uint64_t version) {
-  if (id >= nodes_.size()) return;
+bool DagGraph::set_external_version(uint32_t id, uint64_t version) {
+  if (id >= nodes_.size()) return false;
   DagNode& n = nodes_[id];
   if (n.externalVersion != version || n.version == 0) {
     n.externalVersion = version;
     n.version = version == 0 ? 1 : version;
     n.dirty = false;
+    return true;
   }
+  return false;
 }
 
 bool DagGraph::eval(uint32_t id) {
@@ -124,7 +126,26 @@ bool DagGraph::eval(uint32_t id) {
       needsCompute = true;
   }
   if (needsCompute) {
-    if (n.compute) n.compute();
+    if (n.compute) {
+      n.compute();
+    } else {
+      switch (n.kind) {
+        case DagNodeKind::Transform:
+          if (hooks_.onTransform) hooks_.onTransform(n.layerId);
+          break;
+        case DagNodeKind::Source:
+          if (hooks_.onSource) hooks_.onSource(n.layerId);
+          break;
+        case DagNodeKind::Effect:
+          if (hooks_.onEffect) hooks_.onEffect(n.layerId, n.effectId);
+          break;
+        case DagNodeKind::Board:
+          if (hooks_.onBoard) hooks_.onBoard(n.layerId);
+          break;
+        case DagNodeKind::External:
+          break;
+      }
+    }
     n.lastInputVersions.resize(n.inputs.size());
     for (size_t i = 0; i < n.inputs.size(); ++i) {
       const uint32_t depId = n.inputs[i];
@@ -177,7 +198,11 @@ std::vector<int> DagGraph::topological_layers(
 
 void DagGraph::release_transients() {
   for (DagNode& n : nodes_) {
-    if (!n.retainOutput && n.releaseTransient) n.releaseTransient();
+    if (n.retainOutput) continue;
+    if (n.releaseTransient)
+      n.releaseTransient();
+    else if (n.kind == DagNodeKind::Effect && hooks_.onReleaseEffect)
+      hooks_.onReleaseEffect(n.layerId, n.effectId);
   }
 }
 
@@ -185,7 +210,10 @@ void DagGraph::prune_unused(const std::set<std::string>& liveKeys) {
   for (auto it = byKey_.begin(); it != byKey_.end();) {
     if (liveKeys.find(it->first) == liveKeys.end()) {
       DagNode& dead = nodes_[it->second];
-      if (dead.releaseTransient) dead.releaseTransient();
+      if (dead.releaseTransient)
+        dead.releaseTransient();
+      else if (dead.kind == DagNodeKind::Effect && hooks_.onReleaseEffect)
+        hooks_.onReleaseEffect(dead.layerId, dead.effectId);
       dead.compute = nullptr;
       dead.releaseTransient = nullptr;
       dead.inputs.clear();
@@ -197,17 +225,123 @@ void DagGraph::prune_unused(const std::set<std::string>& liveKeys) {
   }
 }
 
+namespace {
+
+bool hash_layer_externals(DagGraph& graph, const Layer& l, uint64_t timeKey,
+                          DagLayerCache& lc) {
+  bool anyChanged = false;
+  uint64_t transformHash = 14695981039346656037ull;
+  uint64_t sourceHash = 14695981039346656037ull;
+  mix_str(sourceHash, l.kind);
+  mix_u64(transformHash, (uint64_t)l.space);
+  mix_u64(transformHash, l.postProcess ? 1ull : 0ull);
+  mix_u64(transformHash, (uint64_t)l.parent);
+
+  bool animTransform = false;
+  bool animSource = false;
+  for (const auto& [pname, prop] : l.properties) {
+    bool belongsToFx = false;
+    for (const EffectStep& s : l.effects) {
+      if (is_effect_prop_for(pname, s.id)) {
+        belongsToFx = true;
+        break;
+      }
+    }
+    if (belongsToFx) continue;
+    const bool anim = !prop.keyframes.empty() || !prop.expression.empty();
+    if (is_transform_prop(pname)) {
+      mix_str(transformHash, pname);
+      mix_u64(transformHash, prop.version);
+      if (anim) {
+        mix_u64(transformHash, timeKey);
+        animTransform = true;
+      }
+    } else {
+      mix_str(sourceHash, pname);
+      mix_u64(sourceHash, prop.version);
+      if (anim) {
+        mix_u64(sourceHash, timeKey);
+        animSource = true;
+      }
+    }
+  }
+
+  anyChanged |= graph.set_external_version(lc.tInId, transformHash);
+  anyChanged |= graph.set_external_version(lc.sInId, sourceHash);
+
+  bool animFx = false;
+  size_t fxIdx = 0;
+  for (const EffectStep& step : l.effects) {
+    if (!step.enabled) continue;
+    if (fxIdx >= lc.fx.size()) break;
+    uint64_t fxHash = 14695981039346656037ull;
+    mix_str(fxHash, step.file);
+    mix_u64(fxHash, step.version);
+    for (const auto& [pname, prop] : l.properties) {
+      if (!is_effect_prop_for(pname, step.id)) continue;
+      mix_str(fxHash, pname);
+      mix_u64(fxHash, prop.version);
+      if (!prop.keyframes.empty() || !prop.expression.empty()) {
+        mix_u64(fxHash, timeKey);
+        animFx = true;
+      }
+    }
+    anyChanged |= graph.set_external_version(lc.fx[fxIdx].fInId, fxHash);
+    ++fxIdx;
+  }
+
+  lc.animatedTransform = animTransform;
+  lc.animatedSource = animSource;
+  lc.animatedFx = animFx;
+  lc.lastLayerVersion = l.version;
+  return anyChanged;
+}
+
+}  // namespace
+
 std::vector<uint32_t> sync_document_dag(DagGraph& graph,
                                         const CoreDocument& doc, double time,
                                         int selectedLayer,
                                         const LayerDagHooks& hooks) {
+  graph.set_layer_hooks(hooks);
+
+  // Quantize time to microsecond bucket for animated properties.
+  const uint64_t timeKey = (uint64_t)std::llround(time * 1e6);
+  DagSyncCache& cache = graph.sync_cache();
+
+  // Fast incremental path: topology, selection, and cross-layer edge refs are
+  // unchanged, so skip all static untouched layers in O(1).
+  if (cache.doc == &doc &&
+      cache.structureVersion == doc.structure_version() &&
+      cache.selectedLayer == selectedLayer && !cache.hasAnimatedEdgeRef) {
+    ++cache.fastSyncs;
+    const bool timeChanged = (timeKey != cache.lastTimeKey);
+    uint64_t hashed = 0;
+    bool anyChanged = false;
+    for (DagLayerCache& lc : cache.layers) {
+      const Layer* l = doc.layer(lc.lid);
+      if (!l) continue;
+      const bool versionChanged = (l->version != lc.lastLayerVersion);
+      if (!versionChanged &&
+          (!timeChanged ||
+           (!lc.animatedTransform && !lc.animatedSource && !lc.animatedFx))) {
+        continue;
+      }
+      ++hashed;
+      anyChanged |= hash_layer_externals(graph, *l, timeKey, lc);
+    }
+    cache.lastTimeKey = timeKey;
+    cache.hashedLayersLastSync = hashed;
+    cache.lastSyncChangedAny = anyChanged;
+    return cache.boardNodes;
+  }
+
   std::set<std::string> liveKeys;
   std::unordered_map<int, uint32_t> transformNodes;
   std::unordered_map<int, uint32_t> finalImageNodes;
   std::vector<uint32_t> boardNodes;
-
-  // Quantize time to microsecond bucket for animated properties.
-  const uint64_t timeKey = (uint64_t)std::llround(time * 1e6);
+  std::vector<DagLayerCache> nextLayers;
+  nextLayers.reserve(doc.layer_order().size());
 
   // Pass 1: create all per-layer nodes and external input hashes.
   for (int lid : doc.layer_order()) {
@@ -215,67 +349,29 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
     if (!l || !l->visible) continue;
     const std::string pfx = "L" + std::to_string(lid) + ":";
 
-    uint64_t transformHash = 14695981039346656037ull;
-    uint64_t sourceHash = 14695981039346656037ull;
-    mix_str(sourceHash, l->kind);
-    mix_u64(transformHash, (uint64_t)l->space);
-    mix_u64(transformHash, l->postProcess ? 1ull : 0ull);
-    mix_u64(transformHash, (uint64_t)l->parent);
-
-    // Collect effect IDs so we separate source vs per-effect properties cleanly.
-    std::set<std::string> fxIds;
-    for (const EffectStep& s : l->effects) fxIds.insert(s.id);
-
-    for (const auto& [pname, prop] : l->properties) {
-      bool belongsToFx = false;
-      for (const std::string& fid : fxIds) {
-        if (is_effect_prop_for(pname, fid)) {
-          belongsToFx = true;
-          break;
-        }
-      }
-      if (belongsToFx) continue;
-      const bool anim = !prop.keyframes.empty() || !prop.expression.empty();
-      if (is_transform_prop(pname)) {
-        mix_str(transformHash, pname);
-        mix_u64(transformHash, prop.version);
-        if (anim) mix_u64(transformHash, timeKey);
-      } else {
-        mix_str(sourceHash, pname);
-        mix_u64(sourceHash, prop.version);
-        if (anim) mix_u64(sourceHash, timeKey);
-      }
-    }
-
     const std::string tInKey = pfx + "transform_in";
     const std::string tKey = pfx + "transform";
     const std::string sInKey = pfx + "source_in";
     const std::string sKey = pfx + "source";
     liveKeys.insert({tInKey, tKey, sInKey, sKey});
 
-    const uint32_t tInId = graph.ensure_node(tInKey, DagNodeKind::External, lid).id;
-    graph.set_external_version(tInId, transformHash);
+    DagLayerCache lc;
+    lc.lid = lid;
+    lc.hasEffects = !l->effects.empty();
+
+    lc.tInId = graph.ensure_node(tInKey, DagNodeKind::External, lid).id;
     DagNode& tNode = graph.ensure_node(tKey, DagNodeKind::Transform, lid);
     const uint32_t tId = tNode.id;
     tNode.retainOutput = true;
-    tNode.compute = hooks.onTransform
-                        ? std::function<void()>([cb = hooks.onTransform, lid] {
-                            cb(lid);
-                          })
-                        : nullptr;
+    tNode.compute = nullptr;
     transformNodes[lid] = tId;
 
-    const uint32_t sInId = graph.ensure_node(sInKey, DagNodeKind::External, lid).id;
-    graph.set_external_version(sInId, sourceHash);
+    lc.sInId = graph.ensure_node(sInKey, DagNodeKind::External, lid).id;
     DagNode& sNode = graph.ensure_node(sKey, DagNodeKind::Source, lid);
     const uint32_t sId = sNode.id;
     sNode.retainOutput = true;
-    sNode.compute = hooks.onSource
-                        ? std::function<void()>([cb = hooks.onSource, lid] {
-                            cb(lid);
-                          })
-                        : nullptr;
-    graph.set_inputs(sId, {sInId});
+    sNode.compute = nullptr;
+    graph.set_inputs(sId, {lc.sInId});
 
     uint32_t curImgId = sId;
     size_t enabledCount = 0;
@@ -287,68 +383,49 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
       if (!step.enabled) continue;
       ++seenEnabled;
       const bool isLast = (seenEnabled == enabledCount);
-      uint64_t fxHash = 14695981039346656037ull;
-      mix_str(fxHash, step.file);
-      mix_u64(fxHash, step.version);
-      for (const auto& [pname, prop] : l->properties) {
-        if (!is_effect_prop_for(pname, step.id)) continue;
-        mix_str(fxHash, pname);
-        mix_u64(fxHash, prop.version);
-        if (!prop.keyframes.empty() || !prop.expression.empty())
-          mix_u64(fxHash, timeKey);
-      }
       const std::string fInKey = pfx + "fx_in:" + step.id;
       const std::string fKey = pfx + "fx:" + step.id;
       liveKeys.insert({fInKey, fKey});
 
       const uint32_t fInId =
           graph.ensure_node(fInKey, DagNodeKind::External, lid, step.id).id;
-      graph.set_external_version(fInId, fxHash);
-      DagNode& fNode = graph.ensure_node(fKey, DagNodeKind::Effect, lid, step.id);
+      DagNode& fNode =
+          graph.ensure_node(fKey, DagNodeKind::Effect, lid, step.id);
       const uint32_t fId = fNode.id;
       // Keep final output for every layer and intermediates only for the active layer.
       fNode.retainOutput = isLast || (lid == selectedLayer);
-      fNode.compute = hooks.onEffect
-                          ? std::function<void()>(
-                                [cb = hooks.onEffect, lid, eid = step.id] {
-                                  cb(lid, eid);
-                                })
-                          : nullptr;
-      fNode.releaseTransient =
-          hooks.onReleaseEffect
-              ? std::function<void()>(
-                    [cb = hooks.onReleaseEffect, lid, eid = step.id] {
-                      cb(lid, eid);
-                    })
-              : nullptr;
+      fNode.compute = nullptr;
+      fNode.releaseTransient = nullptr;
       graph.set_inputs(fId, {curImgId, fInId});
+      lc.fx.push_back({step.id, fInId, fId});
       curImgId = fId;
     }
+    lc.finalImgId = curImgId;
     finalImageNodes[lid] = curImgId;
 
     const std::string bKey = pfx + "board";
     liveKeys.insert(bKey);
     DagNode& bNode = graph.ensure_node(bKey, DagNodeKind::Board, lid);
-    const uint32_t bId = bNode.id;
+    lc.boardId = bNode.id;
     bNode.retainOutput = true;
-    bNode.compute = hooks.onBoard
-                        ? std::function<void()>([cb = hooks.onBoard, lid] {
-                            cb(lid);
-                          })
-                        : nullptr;
-    graph.set_inputs(bId, {tId, curImgId});
-    boardNodes.push_back(bId);
+    bNode.compute = nullptr;
+    graph.set_inputs(lc.boardId, {tId, curImgId});
+    boardNodes.push_back(lc.boardId);
+
+    hash_layer_externals(graph, *l, timeKey, lc);
+    nextLayers.push_back(std::move(lc));
   }
 
   // Pass 2: wire cross-layer edges (parent transforms & external effect masks).
-  for (int lid : doc.layer_order()) {
+  bool anyAnimEdgeRef = false;
+  for (const DagLayerCache& lc : nextLayers) {
+    const int lid = lc.lid;
     const Layer* l = doc.layer(lid);
     if (!l || !l->visible) continue;
     const std::string pfx = "L" + std::to_string(lid) + ":";
 
-    const uint32_t tInId = graph.find(pfx + "transform_in")->id;
     const uint32_t tId = transformNodes[lid];
-    std::vector<uint32_t> tInputs = {tInId};
+    std::vector<uint32_t> tInputs = {lc.tInId};
     if (l->parent > 0) {
       const auto pIt = transformNodes.find(l->parent);
       if (pIt != transformNodes.end()) tInputs.push_back(pIt->second);
@@ -356,12 +433,11 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
     graph.set_inputs(tId, std::move(tInputs));
 
     uint32_t prevImgId = graph.find(pfx + "source")->id;
+    size_t fxIdx = 0;
     for (const EffectStep& step : l->effects) {
       if (!step.enabled) continue;
-      DagNode* fNode = graph.find(pfx + "fx:" + step.id);
-      DagNode* fInNode = graph.find(pfx + "fx_in:" + step.id);
-      if (!fNode || !fInNode) continue;
-      std::vector<uint32_t> fInputs = {prevImgId, fInNode->id};
+      const DagFxCache& fc = lc.fx[fxIdx++];
+      std::vector<uint32_t> fInputs = {prevImgId, fc.fInId};
       std::string maskMode =
           doc.eval_word(lid, step.id + ":effect_mask", "");
       std::string maskLayerKey = step.id + ":effect_mask_layer";
@@ -373,6 +449,7 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
       if (maskMode == "below") {
         maskRef = layer_below_in_order(doc, lid);
       } else if (maskMode == "layer") {
+        if (doc.property_is_animated(lid, maskLayerKey)) anyAnimEdgeRef = true;
         maskRef =
             (int)std::lround(doc.eval_number(lid, maskLayerKey, time, 0.0));
       }
@@ -385,18 +462,33 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
       for (const auto& [pname, prop] : l->properties) {
         if (!is_effect_prop_for(pname, step.id)) continue;
         if (pname.find("picture_ref") == std::string::npos) continue;
+        if (!prop.keyframes.empty() || !prop.expression.empty())
+          anyAnimEdgeRef = true;
         const int ref = (int)std::lround(doc.eval_number(lid, pname, time, 0.0));
         if (ref > 0 && ref != lid) {
           const auto mIt = finalImageNodes.find(ref);
           if (mIt != finalImageNodes.end()) fInputs.push_back(mIt->second);
         }
       }
-      graph.set_inputs(fNode->id, std::move(fInputs));
-      prevImgId = fNode->id;
+      graph.set_inputs(fc.fId, std::move(fInputs));
+      prevImgId = fc.fId;
     }
   }
 
   graph.prune_unused(liveKeys);
+
+  cache.doc = &doc;
+  cache.structureVersion = doc.structure_version();
+  cache.selectedLayer = selectedLayer;
+  cache.lastTimeKey = timeKey;
+  cache.hasAnimatedEdgeRef = anyAnimEdgeRef;
+  cache.lastSyncChangedAny = true;
+  cache.layers = std::move(nextLayers);
+  cache.finalImgByLayer = std::move(finalImageNodes);
+  cache.boardNodes = boardNodes;
+  cache.topoLayers = graph.topological_layers(cache.boardNodes);
+  cache.hashedLayersLastSync = cache.layers.size();
+  ++cache.topologyBuilds;
   return boardNodes;
 }
 

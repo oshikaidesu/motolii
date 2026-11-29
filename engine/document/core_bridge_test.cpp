@@ -290,5 +290,61 @@ TEST(CoreBridge, FastNumericCommitAvoidsFullSqliteScan) {
   close_stage(stage);
 }
 
+TEST(CoreBridge, IncrementalCoreAndDagSyncSkipsUntouchedLayersDuringDragAndPlayback) {
+  BridgeDoc env;
+  Doc& d = *env.d;
+
+  std::vector<int> ids;
+  for (int i = 0; i < 25; ++i) ids.push_back(env.AddLayer("shape", "rect"));
+  // Make only layer 0 animated; layers 1..24 are static.
+  env.Put(ids[0], "x", 0.0, 0.0);
+  env.Put(ids[0], "x", 1.0, 10.0);
+
+  doc_core_sync(d, 0.0, ids[0]);
+  EXPECT_EQ(d.dag.sync_cache().topologyBuilds, 1u);
+  const uint64_t syncsAfterPrime = d.dag_state.core_layer_sync_count;
+  const uint64_t scansAfterPrime = d.dag_state.store.sql_scans;
+
+  // 1. Playback across 5 frames: zero topology rebuilds, zero CoreDocument
+  // layer syncs, and ONLY the 1 animated layer is hashed each frame.
+  for (int f = 1; f <= 5; ++f) {
+    doc_core_sync(d, f * 0.1, ids[0]);
+    EXPECT_EQ(d.dag.sync_cache().topologyBuilds, 1u);
+    EXPECT_EQ(d.dag.sync_cache().hashedLayersLastSync, 1u);
+    EXPECT_EQ(d.dag_state.core_layer_sync_count, syncsAfterPrime);
+    EXPECT_EQ(d.dag_state.store.sql_scans, scansAfterPrime);
+  }
+
+  // 2. Live drag of 1 static layer across 4 ticks at fixed time:
+  // each tick syncs ONLY that 1 layer into CoreDocument and hashes ONLY 1 layer.
+  const int target = ids[5];
+  ASSERT_TRUE(doc_hold(d, target));
+  for (int step = 1; step <= 4; ++step) {
+    const uint64_t before = d.dag_state.core_layer_sync_count;
+    ASSERT_TRUE(doc_carry(d, "x", step * 0.5, 0.5));
+    doc_core_sync(d, 0.5, ids[0]);
+    EXPECT_EQ(d.dag_state.core_layer_sync_count - before, 1u);
+    EXPECT_EQ(d.dag.sync_cache().topologyBuilds, 1u);
+    EXPECT_EQ(d.dag.sync_cache().hashedLayersLastSync, 1u);
+    EXPECT_EQ(d.dag_state.dirty_transforms.size(), 1u);
+    EXPECT_EQ(d.dag_state.dirty_transforms.count(target), 1u);
+    EXPECT_TRUE(d.dag_state.dirty_sources.empty());
+  }
+
+  // 3. Releasing drag restores ONLY the 1 previously held layer; idle frame after
+  // does zero CoreDocument syncs and zero layer hashes.
+  const uint64_t beforeRelease = d.dag_state.core_layer_sync_count;
+  ASSERT_TRUE(doc_let_go(d, false));
+  doc_core_sync(d, 0.5, ids[0]);
+  EXPECT_EQ(d.dag_state.core_layer_sync_count - beforeRelease, 1u);
+  EXPECT_NEAR(d.core.eval_number(target, "x", 0.5), 0.0, 1e-6);
+
+  const uint64_t beforeIdle = d.dag_state.core_layer_sync_count;
+  doc_core_sync(d, 0.5, ids[0]);
+  EXPECT_EQ(d.dag_state.core_layer_sync_count, beforeIdle);
+  EXPECT_EQ(d.dag.sync_cache().hashedLayersLastSync, 0u);
+  EXPECT_EQ(d.dag.sync_cache().topologyBuilds, 1u);
+}
+
 }  // namespace
 }  // namespace motolii

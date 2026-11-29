@@ -77,12 +77,14 @@ std::vector<std::string> snapshot_names(Motolii* m, int layer) {
     all.insert(n);
   // Includes properties that only exist as keyframes, such as a relation's own,
   // for example x_by.
-  doc_rows(*m->d,
-           sqlite3_mprintf(
-               "select distinct name from keyframe where layer = %d", layer),
-           [&](sqlite3_stmt* row) {
-             all.insert((const char*)sqlite3_column_text(row, 0));
-           });
+  doc_core_refresh_store(*m->d);
+  const DocMemStore& store = m->d->dag_state.store;
+  if (const auto wit = store.words.find(layer); wit != store.words.end()) {
+    for (const auto& [name, _] : wit->second) all.insert(name);
+  }
+  if (const auto kit = store.keys.find(layer); kit != store.keys.end()) {
+    for (const auto& [name, _] : kit->second) all.insert(name);
+  }
   return {all.begin(), all.end()};
 }
 

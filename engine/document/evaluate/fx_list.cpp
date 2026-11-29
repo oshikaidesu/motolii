@@ -200,13 +200,12 @@ std::string doc_fx_join(const std::vector<std::string>& list) {
 }
 double doc_most(Doc& d, int layer, const char* name, double otherwise) {
   double most = doc_number(d, layer, name, 0, otherwise);
-  if (doc_keys(d, layer, name, -1.0))
-    doc_rows(
-        d,
-        sqlite3_mprintf(
-            "select max(value) from keyframe where layer = %d and name = %Q",
-            layer, name),
-        [&](sqlite3_stmt* row) { most = sqlite3_column_double(row, 0); });
+  const DocKeys& k = doc_keys_of(d, layer, name);
+  if (!k.value.empty()) {
+    most = k.value.front();
+    for (double v : k.value)
+      if (v > most) most = v;
+  }
   return most;
 }
 // Returns the signed value with the largest magnitude among `at` (including any
@@ -219,16 +218,8 @@ static double doc_extreme(Doc& d, int layer, const char* name, double at,
     if (std::fabs(v) > std::fabs(best)) best = v;
   };
   pick(doc_number(d, layer, name, 0.0, otherwise));
-  if (doc_keys(d, layer, name, -1.0))
-    doc_rows(
-        d,
-        sqlite3_mprintf("select min(value), max(value) from keyframe where "
-                        "layer = %d and name = %Q",
-                        layer, name),
-        [&](sqlite3_stmt* row) {
-          pick(sqlite3_column_double(row, 0));
-          pick(sqlite3_column_double(row, 1));
-        });
+  const DocKeys& k = doc_keys_of(d, layer, name);
+  for (double v : k.value) pick(v);
   return best;
 }
 bool doc_fx(Doc& d, int layer, double at, bool most, Canvas2DFx& fx,

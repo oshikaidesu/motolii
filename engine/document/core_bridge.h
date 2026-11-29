@@ -36,6 +36,9 @@ struct DocMemStore {
   int sqlite_changes = -1;
   uint64_t generation = 0;
   uint64_t sql_scans = 0;
+  // > 0 when the latest generation touched only one existing layer (fast reload),
+  // -1 when a full sync into CoreDocument is required.
+  int dirty_single_layer = -1;
   std::string stage_bg = "000000";
   std::vector<int> laid;
   std::unordered_map<int, WordMap> words;
@@ -47,11 +50,12 @@ struct DocDagState {
   DocMemStore store;
   uint64_t synced_store_generation = 0;
   bool synced_had_hold = false;
+  std::vector<int> synced_held_layers;
   std::vector<int> layer_fx_order;
   std::set<int> dirty_transforms;
   std::set<int> dirty_sources;
   std::set<int> dirty_fx;
-  std::map<int, uint64_t> fx_node_version;
+  uint64_t core_layer_sync_count = 0;
   uint64_t frame_eval_count = 0;
   uint64_t total_fx_recomputes = 0;
   uint64_t total_fx_skips = 0;

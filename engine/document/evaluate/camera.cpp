@@ -195,12 +195,14 @@ void doc_look(Doc& d) {
   if (!d.look.jsonHoldersValid) {
     d.look.jsonHolders.clear();
     d.look.jsonHolders.push_back(0);
-    doc_rows(d,
-             sqlite3_mprintf("select distinct layer from keyframe where name = "
-                             "'fx' and value like '%%.json%%'"),
-             [&](sqlite3_stmt* row) {
-               d.look.jsonHolders.push_back(sqlite3_column_int(row, 0));
-             });
+    doc_core_refresh_store(d);
+    for (const auto& [lid, wmap] : d.dag_state.store.words) {
+      if (lid <= 0) continue;
+      const auto fxIt = wmap.find("fx");
+      if (fxIt != wmap.end() && fxIt->second.find(".json") != std::string::npos)
+        d.look.jsonHolders.push_back(lid);
+    }
+    std::sort(d.look.jsonHolders.begin() + 1, d.look.jsonHolders.end());
     d.look.jsonHoldersValid = true;
   }
   for (const int h : d.look.jsonHolders) {
