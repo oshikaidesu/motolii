@@ -22,6 +22,7 @@
 
 #include "community/quickjs/panel_script.h"
 #include "document/document.h"
+#include "document/edit/arrange.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
 #include "document/evaluate/camera.h"
@@ -603,6 +604,38 @@ TEST(Cards, FiltersCardsAndPropertiesFromEngineUsedReads) {
   }
   EXPECT_TRUE(recorded.count("round") == 1);
   EXPECT_TRUE(recorded.count("fill") == 1);
+}
+
+TEST(Cards, PixelEffectsExposeCompositeFoldAndDefaultOpacityIsOne) {
+  Layer shape("shape");
+  shape.Say("shape", "circle");
+  shape.Say("fx", "a1b2c3:shelves/effects/stylize/sl_ascii_boxes.wgsl");
+  const std::string cards = shape.Cards();
+  const size_t at = cards.find("ASCII Boxes:");
+  ASSERT_NE(at, std::string::npos) << cards;
+  const std::string line = cards.substr(at, cards.find(';', at) - at);
+  for (const char* prop : {
+           "a1b2c3:effect_mask",
+           "a1b2c3:effect_mask_invert",
+           "a1b2c3:effect_output",
+           "a1b2c3:effect_output_invert",
+           "a1b2c3:effect_background",
+           "a1b2c3:effect_background_opacity",
+           "a1b2c3:effect_blend",
+           "a1b2c3:effect_opacity",
+       })
+    EXPECT_NE(line.find(prop), std::string::npos) << line;
+  // Mask layer picker stays hidden until Mask is switched to "layer".
+  EXPECT_EQ(line.find("a1b2c3:effect_mask_layer"), std::string::npos) << line;
+  EXPECT_DOUBLE_EQ(doc_usual(*shape.d, "a1b2c3:effect_opacity"), 1.0);
+
+  shape.Say("a1b2c3:effect_mask", "layer");
+  const std::string cardsLayer = shape.Cards();
+  const size_t at2 = cardsLayer.find("ASCII Boxes:");
+  ASSERT_NE(at2, std::string::npos) << cardsLayer;
+  const std::string line2 =
+      cardsLayer.substr(at2, cardsLayer.find(';', at2) - at2);
+  EXPECT_NE(line2.find("a1b2c3:effect_mask_layer"), std::string::npos) << line2;
 }
 
 }  // namespace

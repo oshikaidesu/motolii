@@ -17,6 +17,7 @@
 #include "community/isf/isf.h"
 #include "community/quickjs/script.h"
 #include "community/script_runner/script_runner.h"
+#include "community/three/solid_three.h"
 #include "document/card_table.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
@@ -32,6 +33,7 @@
 #include "document/scripts/scripts.h"
 #include "document/undo.h"
 #include "shelf/shelf_folders.h"
+#include "stage/layer_effects/layer_fx.h"
 #include "stage/render/gltf_model.h"
 
 namespace motolii {
@@ -427,6 +429,31 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
         if (!copies && doc_expression(d, w))
           card = "copies" + std::string(card.empty() ? "" : " ") + card + copied,
           copies = true;
+      }
+      // Pixel image effects get a shared Composite fold (mask, output mode,
+      // background colour, blend, opacity) so any shelf shader works cleanly on
+      // objects without modifying its source.
+      const bool pixelFx = doc_among(doc_visible_kinds, kind) &&
+                           doc_fx_files({w}) && !doc_expression(d, w) &&
+                           !solid_is(w) && !points_is(w);
+      if (pixelFx) {
+        const auto addComp = [&](const char* prop) {
+          const std::string key = id.empty() ? std::string(prop) : id + ":" + prop;
+          if ((" " + card + " ").find(" " + key + " ") == std::string::npos)
+            card += (card.empty() ? "" : " ") + key;
+        };
+        const std::string maskKey =
+            id.empty() ? std::string("effect_mask") : id + ":effect_mask";
+        const std::string maskMode = doc_word(d, layer, maskKey.c_str());
+        addComp("effect_mask");
+        if (maskMode == "layer") addComp("effect_mask_layer");
+        addComp("effect_mask_invert");
+        addComp("effect_output");
+        addComp("effect_output_invert");
+        addComp("effect_background");
+        addComp("effect_background_opacity");
+        addComp("effect_blend");
+        addComp("effect_opacity");
       }
       card = doc_fx_title(w) + ": " + card;
       all += (all.empty() ? "" : "; ") + card;

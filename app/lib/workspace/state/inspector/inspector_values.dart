@@ -7,6 +7,8 @@ import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_watch.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/workspace/inspector_feed/cards.dart'
+    show isEndImageParam;
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentNow;
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
@@ -37,12 +39,15 @@ double _unshown(WorkspaceController ws, int t, String n, double x) {
 ) {
   if (id.startsWith('v_') &&
       ws.inside!.shown(id.substring(2))?.look == 'thing') {
-    // Another layer: None first, then the others by position.
+    final prop = id.substring(2);
     final others = otherLayers(ws, t).values.toList(), i = x.round();
-    return (
-      id.substring(2),
-      i >= 1 && i <= others.length ? others[i - 1].toDouble() : 0,
-    );
+    if (isEndImageParam(prop)) {
+      if (i <= 0) return (prop, 0);
+      if (i == 1) return (prop, -1);
+      return (prop, i - 2 < others.length ? others[i - 2].toDouble() : 0);
+    }
+    // Another layer: None first, then the others by position.
+    return (prop, i >= 1 && i <= others.length ? others[i - 1].toDouble() : 0);
   }
   final m = ws.inside!, n = id.substring(2);
   final seen = id.startsWith('v_') && (n == 'x' || n == 'y')
@@ -426,14 +431,18 @@ double _onCard(WorkspaceController ws, int t, String n, double at) {
     // Use the displayed value (includes drags and relations).
     return shownNumber(ws, t, n, seen.$1);
   }
-  return shownFactOf(ws, n)?.look == 'thing'
-      ? (otherLayers(
-                  ws,
-                  t,
-                ).values.toList().indexOf((m.value(t, n, at) ?? 0).round()) +
-                1)
-            .toDouble()
-      : m.words(t, n).isEmpty
+  if (shownFactOf(ws, n)?.look == 'thing') {
+    final stored = (m.value(t, n, at) ?? 0).round();
+    final others = otherLayers(ws, t).values.toList();
+    if (isEndImageParam(n)) {
+      if (stored < 0) return 1.0;
+      if (stored == 0) return 0.0;
+      final pos = others.indexOf(stored);
+      return (pos >= 0 ? pos + 2 : 0).toDouble();
+    }
+    return (others.indexOf(stored) + 1).toDouble();
+  }
+  return m.words(t, n).isEmpty
       ? shownNumber(ws, t, n, m.value(t, n, at) ?? 0)
       : math.max(0, m.words(t, n).indexOf(m.word(t, n))).toDouble();
 }

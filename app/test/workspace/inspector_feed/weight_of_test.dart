@@ -2,7 +2,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/bridge/engine_paths.dart' show motoliiShelves;
 import 'package:motolii/workspace/inspector_feed/cards.dart'
-    show autoHeroLimit, splitCardParams, weightOf;
+    show autoHeroLimit, isEndImageParam, splitCardParams, weightOf;
 import 'package:motolii/workspace/shelf/effect_tiles_review.dart';
 
 void main() {
@@ -59,6 +59,16 @@ void main() {
       );
       expect(h2, plain);
       expect(a2, isEmpty);
+    },
+  );
+
+  test(
+    'isEndImageParam matches transition endImage inputs with or without ID',
+    () {
+      expect(isEndImageParam('endImage'), isTrue);
+      expect(isEndImageParam('js_CrossZoom_endImage'), isTrue);
+      expect(isEndImageParam('a1b2c3:js_CrossZoom_endImage'), isTrue);
+      expect(isEndImageParam('a1b2c3:effect_mask_layer'), isFalse);
     },
   );
 }

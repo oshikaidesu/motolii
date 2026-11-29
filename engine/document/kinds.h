@@ -404,6 +404,19 @@ inline const DocValue doc_values[] = {
     {"background", "stage environment", 0, 0, false, ""},
     {"background_gradient", "stage environment", 0, 0, false, "linear radial"},
     {"background_angle", "stage environment", -1e6, 1e6, true, nullptr},
+    // Per-effect compositing & masking controls (prefixed by 6-hex instance ID).
+    {"effect_mask", doc_visible_kinds, 0, 0, false,
+     "auto none self below layer"},
+    {"effect_mask_layer", doc_visible_kinds, 0, 1e9, false, nullptr},
+    {"effect_mask_invert", doc_visible_kinds, 0, 1, false, nullptr},
+    {"effect_output", doc_visible_kinds, 0, 0, false,
+     "effect luma_mask alpha_mask key_black"},
+    {"effect_output_invert", doc_visible_kinds, 0, 1, false, nullptr},
+    {"effect_background", doc_visible_kinds, 0, 0, false, ""},
+    {"effect_background_opacity", doc_visible_kinds, 0, 1, true, nullptr},
+    {"effect_blend", doc_visible_kinds, 0, 0, false,
+     "normal add screen multiply overlay"},
+    {"effect_opacity", doc_visible_kinds, 0, 1, true, nullptr},
     {"background_media", "stage environment", 0, 0, false, ""}};
 
 }  // namespace motolii

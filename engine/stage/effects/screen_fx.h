@@ -91,6 +91,10 @@ struct ScreenFx {
   // alpha == 0, which `toLinear` zeroes out at the end of a pure pointwise
   // chain).
   bool preservesAlpha = false;
+  // True when the shader paints opaque alpha across transparent areas (e.g.
+  // generators or filters writing constant alpha = 1.0), so `effect_mask=auto`
+  // clips it to the object's shape on regular layers.
+  bool fillsAlpha = false;
   bool usesTime = true;
   // Bounded spill classification for tight offscreen texture sizing.
   // Unbounded falls back to full stage corners (doc_fx_sides).
@@ -197,6 +201,59 @@ std::filesystem::file_time_type screen_stamp(const std::string& file);
 // params after. Returns false and sets fx.trouble on failure.
 bool screen_read(ScreenFx& fx, std::string& code);
 
+// Per-step compositing & masking controls applied after an effect step.
+// When `active()` is false the step runs with zero extra pass and stays
+// eligible for single-pass pointwise fusion.
+struct StepComposite {
+  enum MaskMode : uint8_t {
+    MaskNone = 0,
+    MaskSelf = 1,
+    MaskExternal = 2,
+  };
+  enum OutputMode : uint8_t {
+    OutputEffect = 0,
+    OutputLumaMask = 1,
+    OutputAlphaMask = 2,
+    OutputKeyBlack = 3,
+  };
+  enum BlendMode : uint8_t {
+    BlendNormal = 0,
+    BlendAdd = 1,
+    BlendScreen = 2,
+    BlendMultiply = 3,
+    BlendOverlay = 4,
+  };
+  MaskMode maskMode = MaskNone;
+  bool maskAuto = true;
+  bool maskInvert = false;
+  OutputMode outputMode = OutputEffect;
+  bool outputInvert = false;
+  float bgColor[3] = {0.f, 0.f, 0.f};
+  float bgOpacity = 0.f;
+  BlendMode blendMode = BlendNormal;
+  float opacity = 1.f;
+  filament::Texture* externalMask = nullptr;
+  // Triangulated vector/text mesh fallback when the mask layer has no Canvas2D
+  // texture (`Canvas2D::cut`), rendered directly into `e.camera` space.
+  const Mesh* externalMaskMesh = nullptr;
+  filament::math::mat4f externalMaskPlace{};
+  // Inverse 3x3 homography packed into 3 rows of 4 floats (xyz used), mapping
+  // effect NDC (x, y, 1) to external mask local plane coordinates (lx, ly, w).
+  float maskHomography[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+
+  MaskMode resolvedMask(bool autoSelf) const {
+    if (maskAuto) return autoSelf ? MaskSelf : MaskNone;
+    if (maskMode == MaskExternal && !externalMask && !externalMaskMesh)
+      return MaskNone;
+    return maskMode;
+  }
+  bool active(bool autoSelf) const {
+    return resolvedMask(autoSelf) != MaskNone || outputMode != OutputEffect ||
+           bgOpacity > 1e-4f || blendMode != BlendNormal ||
+           opacity < 1.f - 1e-4f;
+  }
+};
+
 // The effect chain on the stage or a layer. Effects chain through two
 // alternating intermediate images. Unbuildable effects are skipped (stderr).
 struct ScreenStack {
@@ -204,6 +261,13 @@ struct ScreenStack {
   std::vector<ScreenFx*> fx;
   // True if an effect reads the image behind the layer.
   bool readsBehind = false;
+  // True for adjustment layers (`shape == "null"`), which intentionally cover
+  // the stage rather than auto-clipping generators to their own alpha.
+  bool isAdjustmentLayer = false;
+  // Linear backdrop behind this layer (rendered by `doc_layers_read`) and its
+  // per-frame sRGB copy used as the default `endImage` for transitions.
+  filament::Texture* backdropTex = nullptr;
+  filament::Texture* backdropSrgb = nullptr;
   // True if an effect draws to the full stage (e.g. AviUtl2 obj.draw).
   bool wide = false;
   // True when every step is a zero-alpha-preserving pointwise GPU effect, so
@@ -244,6 +308,10 @@ struct ScreenStack {
   // Steps in order: 0 = next GPU effect, 'a' = AviUtl2 script,
   // 'p' = After Effects plugin, 'v' = Vision/ONNX recognition effect.
   std::vector<char> steps;
+  // Document instance ID per step (empty when unprefixed) and its per-frame
+  // compositing & masking controls.
+  std::vector<std::string> stepIds;
+  std::vector<StepComposite> stepComposites;
   std::vector<std::shared_ptr<struct AviutlRun>> aviutl;
   std::vector<std::shared_ptr<struct AePluginRun>> aePlugins;
   std::vector<std::shared_ptr<struct VisionFxRun>> visionFx;
@@ -254,6 +322,8 @@ struct ScreenStack {
                                    const std::string& name, bool fft, int wide)>
       sounds;
 };
+// Returns the stack's 1x1 transparent texture (creating it on first use).
+filament::Texture* screen_clear_texture(Stage& s, ScreenStack& st);
 filament::Texture* screen_texture(Stage& s);
 // The frame rate effects see: the document's frame_rate, or 60 when none.
 inline double screen_rate(const Stage& s) {

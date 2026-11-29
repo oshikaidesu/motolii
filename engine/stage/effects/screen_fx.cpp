@@ -90,6 +90,24 @@ void screen_tone(Stage& s, Texture* from, RenderTarget* to, uint32_t w,
   if (one) interop::draw(s.engine, one, from, to, w, h, nullptr);
 }
 
+Texture* screen_clear_texture(Stage& s, ScreenStack& st) {
+  if (!st.clear) {
+    st.clear = Texture::Builder()
+                   .width(1)
+                   .height(1)
+                   .levels(1)
+                   .format(Texture::InternalFormat::RGBA8)
+                   .build(*s.engine);
+    st.clear->setImage(
+        *s.engine, 0,
+        backend::PixelBufferDescriptor(
+            new uint32_t(0), 4, backend::PixelDataFormat::RGBA,
+            backend::PixelDataType::UBYTE,
+            [](void* p, size_t, void*) { delete (uint32_t*)p; }));
+  }
+  return st.clear;
+}
+
 void screen_draw(Stage& s, ScreenStack& st, ScreenFx& fx, Texture* from,
                  RenderTarget* to, const ScreenNumbers& numbers, uint32_t w,
                  uint32_t h, bool over) {
@@ -185,26 +203,18 @@ void screen_draw(Stage& s, ScreenStack& st, ScreenFx& fx, Texture* from,
         continue;
       }
       const bool end = fx.others[k - own] == "endImage";
-      if (end && !st.clear) {
-        st.clear = Texture::Builder()
-                       .width(1)
-                       .height(1)
-                       .levels(1)
-                       .format(Texture::InternalFormat::RGBA8)
-                       .build(*s.engine);
-        st.clear->setImage(
-            *s.engine, 0,
-            backend::PixelBufferDescriptor(
-                new uint32_t(0), 4, backend::PixelDataFormat::RGBA,
-                backend::PixelDataType::UBYTE,
-                [](void* p, size_t, void*) { delete (uint32_t*)p; }));
-      }
-      read[k] = k - own < fx.othersNow.size() && fx.othersNow[k - own]
-                    ? fx.othersNow[k - own]
-                : end ? st.clear
+      Texture* explicitTex =
+          k - own < fx.othersNow.size() ? fx.othersNow[k - own] : nullptr;
+      // An unassigned transition `endImage` defaults to the live sRGB backdrop
+      // copy behind this layer so transitions cut cleanly to whatever lies
+      // underneath without needing manual layer wiring.
+      read[k] = explicitTex ? explicitTex
+                : end ? (st.backdropSrgb ? st.backdropSrgb
+                                         : screen_clear_texture(s, st))
                       : from;
       fx.othersOwn.resize(fx.others.size()),
-          fx.othersOwn[k - own] = read[k] == from;
+          fx.othersOwn[k - own] =
+              read[k] == from || (st.backdropSrgb && read[k] == st.backdropSrgb);
     }
   };
   if (fx.passes.empty()) {
@@ -275,6 +285,7 @@ void sync_from_shared(Stage& s, ScreenFx& fx, SharedScreen& sh) {
   fx.pointwiseSksl = sh.proto.pointwiseSksl;
   fx.preservesZeroAlpha = sh.proto.preservesZeroAlpha;
   fx.preservesAlpha = sh.proto.preservesAlpha;
+  fx.fillsAlpha = sh.proto.fillsAlpha;
   fx.usesTime = sh.proto.usesTime;
   fx.spillKind = sh.proto.spillKind;
   fx.spillField = sh.proto.spillField;

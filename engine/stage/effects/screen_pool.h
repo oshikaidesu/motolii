@@ -109,6 +109,16 @@ struct StageFxCache {
   interop::Screen* flatBlit[2] = {nullptr, nullptr};
   uint64_t flatBlitFrame[2] = {0, 0};
   uint32_t flatBlitSlot[2] = {0, 0};
+  // Stage-shared per-step compositing & masking shader (`screen_composite`).
+  interop::Screen* fxComposite = nullptr;
+  uint64_t fxCompositeFrame = 0;
+  uint32_t fxCompositeSlot = 0;
+  // Reusable Filament scene/view/material for rasterizing triangulated shape or
+  // text meshes used as external effect masks in the consumer's camera space.
+  filament::Scene* maskScene = nullptr;
+  filament::View* maskView = nullptr;
+  filament::MaterialInstance* maskMat = nullptr;
+  std::vector<utils::Entity> maskPending;
 };
 
 // Returns (creating on first use) the Stage's shared GPU effect cache.
@@ -161,6 +171,22 @@ void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl);
 void screen_blit_flat(Stage& s, filament::Texture* from,
                       filament::RenderTarget* to, uint32_t w, uint32_t h,
                       const float rect[4], const float wash[4], bool toLinear);
+
+// Applies per-step compositing & masking (`StepComposite`) in premultiplied
+// sRGB space, combining `src` (before step), `fxOut` (after step), and an
+// optional external mask texture into `to`.
+void screen_composite(Stage& s, filament::Texture* src,
+                      filament::Texture* fxOut, filament::Texture* extMask,
+                      filament::RenderTarget* to, uint32_t w, uint32_t h,
+                      const StepComposite& comp, bool autoSelf);
+
+// Rasterizes a triangulated shape/text mesh (`Canvas2D::cut`) into `to` using
+// the consumer's camera so external effect masks match circles, stars, paths,
+// and text pixel-for-pixel.
+bool screen_render_mesh_mask(Stage& s, const Mesh* mesh,
+                             const filament::math::mat4f& place,
+                             filament::Camera* cam, filament::RenderTarget* to,
+                             uint32_t w, uint32_t h);
 
 // Draws a contiguous run of pointwise effects (optionally folding linear->sRGB
 // or a direct flat-2D Canvas2D blit at entry, and sRGB->linear at exit) in a

@@ -559,10 +559,9 @@ std::vector<float> doc_sound_now(Doc& d, int layer, const std::string& file,
   const int t = (int)doc_number(
       d, layer, doc_screen_parameter(file, name).c_str(), now, 0);
   if (t <= 0 || !doc_knows(d, t, nullptr, nullptr, nullptr, false)) {
-    // AudioLink inputs default to the stage's master audio mix when no
-    // individual audio layer is picked on the effect card.
-    if (name == "audioLink" || name == "audiolink") return mixAll();
-    return {};
+    // Unassigned audio inputs (AudioLink, ISF audio/audioFFT) fall back to the
+    // stage's master audio mix so audio-reactive effects work out of the box.
+    return mixAll();
   }
   const std::string heard = doc_word(d, t, "file");
   if (heard.empty()) return {};

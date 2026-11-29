@@ -4,9 +4,19 @@
 #include <backend/DriverEnums.h>
 #include <backend/PixelBufferDescriptor.h>
 #include <filament/Engine.h>
+#include <filament/Material.h>
+#include <filament/MaterialInstance.h>
 #include <filament/RenderTarget.h>
+#include <filament/RenderableManager.h>
+#include <filament/Renderer.h>
+#include <filament/Scene.h>
 #include <filament/Texture.h>
+#include <filament/TextureSampler.h>
+#include <filament/TransformManager.h>
+#include <filament/View.h>
+#include <filament/Viewport.h>
 #include <math/half.h>
+#include <utils/EntityManager.h>
 #include <webgpu/webgpu.h>
 
 #include <algorithm>
@@ -18,6 +28,7 @@
 #include "gpu/screen_interop.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_compute.h"
+#include "stage/render/render_layers.h"
 
 namespace motolii {
 
@@ -82,6 +93,7 @@ void compile_shared(Stage& s, SharedScreen& sh) {
     }
     if (sh.interop) interop::drop(s.engine, sh.interop), sh.interop = nullptr;
     sh.computeProg = std::move(prog);
+    next.fillsAlpha = true;
     next.wgsl = std::move(code);
     sh.proto = std::move(next);
     return;
@@ -130,6 +142,18 @@ void screen_cache_off(Stage& s) {
       if (cache->flatBlit[k])
         interop::drop(s.engine, cache->flatBlit[k]),
             cache->flatBlit[k] = nullptr;
+    if (cache->fxComposite)
+      interop::drop(s.engine, cache->fxComposite),
+          cache->fxComposite = nullptr;
+    for (utils::Entity e : cache->maskPending) {
+      if (cache->maskScene) cache->maskScene->remove(e);
+      s.engine->destroy(e);
+      utils::EntityManager::get().destroy(e);
+    }
+    cache->maskPending.clear();
+    if (cache->maskView) s.engine->destroy(cache->maskView);
+    if (cache->maskScene) s.engine->destroy(cache->maskScene);
+    if (cache->maskMat) s.engine->destroy(cache->maskMat);
     for (PooledLayerSlot& slot : cache->layerSlots) destroy_layer_slot(s, slot);
     for (PooledTarget& t : cache->targets) destroy_target(s, t);
     for (auto& [k, d] : cache->depths)
@@ -145,6 +169,14 @@ void screen_frame_begin(Stage& s) {
   StageFxCache& cache = screen_cache(s);
   if (cache.lastFrame == s.frameCount && s.frameCount != 0) return;
   cache.lastFrame = s.frameCount;
+  if (s.engine && !cache.maskPending.empty()) {
+    for (utils::Entity e : cache.maskPending) {
+      if (cache.maskScene) cache.maskScene->remove(e);
+      s.engine->destroy(e);
+      utils::EntityManager::get().destroy(e);
+    }
+    cache.maskPending.clear();
+  }
   // Evict pooled textures that have not been touched for 180 frames (e.g. after
   // resizing the stage panel).
   if (s.frameCount > 180 && (s.frameCount % 60) == 0) {
@@ -528,6 +560,228 @@ void screen_blit_flat(Stage& s, Texture* from, RenderTarget* to, uint32_t w,
                 wash ? wash[3] : 0.f};
   interop::parameters(s.engine, sh, u, sizeof u, slot);
   interop::draw(s.engine, sh, &from, to, w, h, slot);
+}
+
+void screen_composite(Stage& s, Texture* src, Texture* fxOut, Texture* extMask,
+                      RenderTarget* to, uint32_t w, uint32_t h,
+                      const StepComposite& comp, bool autoSelf) {
+  if (!src || !fxOut || !to) return;
+  StageFxCache& cache = screen_cache(s);
+  interop::Screen*& sh = cache.fxComposite;
+  if (!sh) {
+    static const char* const kCode = R"(
+@group(0) @binding(0) var srcTex: texture_2d<f32>;
+@group(0) @binding(1) var srcSamp: sampler;
+@group(0) @binding(2) var fxTex: texture_2d<f32>;
+@group(0) @binding(3) var fxSamp: sampler;
+@group(0) @binding(4) var maskTex: texture_2d<f32>;
+@group(0) @binding(5) var maskSamp: sampler;
+struct CompU {
+  flags: vec4<f32>,
+  bg: vec4<f32>,
+  mixp: vec4<f32>,
+  h0: vec4<f32>,
+  h1: vec4<f32>,
+  h2: vec4<f32>,
+};
+@group(0) @binding(6) var<uniform> u: CompU;
+
+fn blend_rgb(a: vec3<f32>, b: vec3<f32>, mode: i32) -> vec3<f32> {
+  if (mode == 1) { return min(a + b, vec3<f32>(1.0)); }
+  if (mode == 2) { return vec3<f32>(1.0) - (vec3<f32>(1.0) - a) * (vec3<f32>(1.0) - b); }
+  if (mode == 3) { return a * b; }
+  if (mode == 4) {
+    let lo = 2.0 * a * b;
+    let hi = vec3<f32>(1.0) - 2.0 * (vec3<f32>(1.0) - a) * (vec3<f32>(1.0) - b);
+    return select(hi, lo, a < vec3<f32>(0.5));
+  }
+  return b;
+}
+
+@fragment fn main(@builtin(position) frag: vec4<f32>,
+                  @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+  let src = textureSampleLevel(srcTex, srcSamp, uv, 0.0);
+  let fx = textureSampleLevel(fxTex, fxSamp, uv, 0.0);
+  let srcRgb = select(vec3<f32>(0.0), src.rgb / max(src.a, 1e-4), src.a > 1e-4);
+  let fxRgb = select(vec3<f32>(0.0), fx.rgb / max(fx.a, 1e-4), fx.a > 1e-4);
+
+  let outMode = i32(u.flags.x + 0.5);
+  let maskMode = i32(u.flags.y + 0.5);
+  let blendMode = i32(u.flags.z + 0.5);
+  let bits = u32(u.flags.w + 0.5);
+  let maskInvert = (bits & 1u) != 0u;
+  let outInvert = (bits & 2u) != 0u;
+
+  // Step 1: interpret effect output (effect / luma_mask / alpha_mask / key_black).
+  var eff = fx;
+  if (outMode == 1) {
+    let luma = dot(clamp(fxRgb, vec3<f32>(0.0), vec3<f32>(1.0)),
+                   vec3<f32>(0.2126, 0.7152, 0.0722)) * clamp(fx.a, 0.0, 1.0);
+    let m = select(luma, 1.0 - luma, outInvert);
+    eff = src * m;
+  } else if (outMode == 2) {
+    let a = clamp(fx.a, 0.0, 1.0);
+    let m = select(a, 1.0 - a, outInvert);
+    eff = src * m;
+  } else if (outMode == 3) {
+    // Unmult-style black keying: pure saturated hues keep full alpha while black becomes transparent.
+    let key = max(fxRgb.r, max(fxRgb.g, fxRgb.b)) * clamp(fx.a, 0.0, 1.0);
+    let m = select(key, 1.0 - key, outInvert);
+    let rgb = select(vec3<f32>(0.0), clamp(fx.rgb / max(key, 1e-4), vec3<f32>(0.0), vec3<f32>(1.0)), key > 1e-4);
+    eff = vec4<f32>(rgb * m, m);
+  }
+
+  // Step 2: optional background fill behind the effect output.
+  if (u.bg.a > 1e-4) {
+    let bgPm = vec4<f32>(u.bg.rgb * u.bg.a, u.bg.a);
+    eff = eff + bgPm * (1.0 - clamp(eff.a, 0.0, 1.0));
+  }
+
+  // Step 3: blend with pre-effect input.
+  var blended = eff;
+  if (blendMode > 0) {
+    let effA = clamp(eff.a, 0.0, 1.0);
+    let srcA = clamp(src.a, 0.0, 1.0);
+    let effRgb = select(vec3<f32>(0.0), eff.rgb / max(effA, 1e-4), effA > 1e-4);
+    let b = blend_rgb(clamp(srcRgb, vec3<f32>(0.0), vec3<f32>(1.0)),
+                      clamp(effRgb, vec3<f32>(0.0), vec3<f32>(1.0)), blendMode);
+    let outRgb = src.rgb * (1.0 - effA) + eff.rgb * (1.0 - srcA) + srcA * effA * b;
+    let outA = effA + srcA * (1.0 - effA);
+    blended = vec4<f32>(outRgb, outA);
+  }
+
+  // Step 4: clip/mask and mix opacity.
+  let opacity = clamp(u.mixp.x, 0.0, 1.0);
+  if (maskMode == 1) {
+    let sa = clamp(src.a, 0.0, 1.0);
+    if (!maskInvert) {
+      // Clip effect output to the object's shape without double-multiplying anti-aliased edges.
+      let scale = select(0.0, min(blended.a, sa) / max(blended.a, 1e-4), blended.a > 1e-4);
+      let clipped = blended * scale;
+      return mix(src, clipped, opacity);
+    }
+    return mix(src, blended, (1.0 - sa) * opacity);
+  }
+  if (maskMode == 2) {
+    let ndc = vec3<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0);
+    let lx = dot(u.h0.xyz, ndc);
+    let ly = dot(u.h1.xyz, ndc);
+    let lw = dot(u.h2.xyz, ndc);
+    var m = 0.0;
+    if (abs(lw) > 1e-6) {
+      let px = lx / lw;
+      let py = ly / lw;
+      let muv = vec2<f32>(px * 0.5 + 0.5, 0.5 - py * 0.5);
+      if (muv.x >= 0.0 && muv.x <= 1.0 && muv.y >= 0.0 && muv.y <= 1.0) {
+        m = clamp(textureSampleLevel(maskTex, maskSamp, muv, 0.0).a, 0.0, 1.0);
+      }
+    }
+    if (maskInvert) { m = 1.0 - m; }
+    return mix(src, blended, m * opacity);
+  }
+  return mix(src, blended, opacity);
+}
+)";
+    std::string why;
+    sh = interop::screen(s.engine, "fx_composite", kCode, 96, &why, 3);
+    if (!sh) {
+      std::fprintf(stderr, "fx_composite compile failed: %s\n", why.c_str());
+      return;
+    }
+  }
+  if (cache.fxCompositeFrame != s.frameCount) {
+    cache.fxCompositeFrame = s.frameCount;
+    cache.fxCompositeSlot = 0;
+  }
+  const int slot = (int)cache.fxCompositeSlot++;
+  const StepComposite::MaskMode effMask = comp.resolvedMask(autoSelf);
+  const uint32_t bits =
+      (comp.maskInvert ? 1u : 0u) | (comp.outputInvert ? 2u : 0u);
+  float u[24] = {
+      (float)comp.outputMode,
+      (float)effMask,
+      (float)comp.blendMode,
+      (float)bits,
+      comp.bgColor[0],
+      comp.bgColor[1],
+      comp.bgColor[2],
+      comp.bgOpacity,
+      comp.opacity,
+      0.f,
+      0.f,
+      0.f,
+      comp.maskHomography[0],
+      comp.maskHomography[1],
+      comp.maskHomography[2],
+      comp.maskHomography[3],
+      comp.maskHomography[4],
+      comp.maskHomography[5],
+      comp.maskHomography[6],
+      comp.maskHomography[7],
+      comp.maskHomography[8],
+      comp.maskHomography[9],
+      comp.maskHomography[10],
+      comp.maskHomography[11],
+  };
+  Texture* texs[3] = {src, fxOut, extMask ? extMask : src};
+  interop::parameters(s.engine, sh, u, sizeof u, slot);
+  interop::draw(s.engine, sh, texs, to, w, h, slot);
+}
+
+bool screen_render_mesh_mask(Stage& s, const Mesh* mesh,
+                             const filament::math::mat4f& place,
+                             filament::Camera* cam, RenderTarget* to,
+                             uint32_t w, uint32_t h) {
+  if (!mesh || !mesh->vb || !mesh->ib || mesh->idx.empty() || !cam || !to ||
+      !s.engine || !s.renderer)
+    return false;
+  StageFxCache& cache = screen_cache(s);
+  if (!cache.maskMat) {
+    filament::Material* base = material(s, "matte.filamat");
+    if (!base) return false;
+    cache.maskMat = base->createInstance();
+    cache.maskMat->setParameter(
+        "picture", white_point(s),
+        filament::TextureSampler(filament::TextureSampler::MinFilter::LINEAR,
+                                 filament::TextureSampler::MagFilter::LINEAR));
+    cache.maskMat->setParameter("byLight", 0.f);
+    cache.maskMat->setParameter("strength", 1.f);
+  }
+  if (!cache.maskScene) cache.maskScene = s.engine->createScene();
+  if (!cache.maskView) {
+    cache.maskView = s.engine->createView();
+    cache.maskView->setScene(cache.maskScene);
+    cache.maskView->setPostProcessingEnabled(false);
+    cache.maskView->setBlendMode(filament::View::BlendMode::TRANSLUCENT);
+  }
+  const utils::Entity ent = utils::EntityManager::get().create();
+  filament::RenderableManager::Builder(1)
+      .geometry(0, filament::RenderableManager::PrimitiveType::TRIANGLES,
+                mesh->vb, mesh->ib, 0, mesh->idx.size())
+      .material(0, cache.maskMat)
+      .culling(false)
+      .castShadows(false)
+      .receiveShadows(false)
+      .build(*s.engine, ent);
+  auto& tm = s.engine->getTransformManager();
+  tm.create(ent, {}, place);
+  cache.maskScene->addEntity(ent);
+  cache.maskPending.push_back(ent);
+
+  const auto clearWas = s.renderer->getClearOptions();
+  auto clear = clearWas;
+  clear.clearColor = {0, 0, 0, 0};
+  clear.clear = true;
+  clear.discard = true;
+  s.renderer->setClearOptions(clear);
+  cache.maskView->setCamera(cam);
+  cache.maskView->setViewport({0, 0, w, h});
+  cache.maskView->setRenderTarget(to);
+  s.renderer->render(cache.maskView);
+  cache.maskView->setRenderTarget(nullptr);
+  s.renderer->setClearOptions(clearWas);
+  cache.maskScene->remove(ent);
+  return true;
 }
 
 }  // namespace motolii

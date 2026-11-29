@@ -44,6 +44,43 @@ List<CardDeclaration>? valueCards(WorkspaceController ws, int? id) {
 double? weightOf(Map<String, double> weights, String n) =>
     weights[n.replaceFirst(_useId, '')];
 
+/// True when [name] is an ISF transition's `endImage` layer input.
+bool isEndImageParam(String name) =>
+    name == 'endImage' || name.endsWith('_endImage');
+
+String _choiceLabel(String baseName, String word) {
+  if (baseName == 'effect_mask') {
+    return switch (word) {
+      'auto' => 'Auto',
+      'none' => 'None',
+      'self' => 'This Object',
+      'below' => 'Layer Below',
+      'layer' => 'Layer',
+      _ => word,
+    };
+  }
+  if (baseName == 'effect_output') {
+    return switch (word) {
+      'effect' => 'Effect',
+      'luma_mask' => 'Luma Mask',
+      'alpha_mask' => 'Alpha Mask',
+      'key_black' => 'Key Black',
+      _ => word,
+    };
+  }
+  if (baseName == 'effect_blend') {
+    return switch (word) {
+      'normal' => 'Normal',
+      'add' => 'Add',
+      'screen' => 'Screen',
+      'multiply' => 'Multiply',
+      'overlay' => 'Overlay',
+      _ => word,
+    };
+  }
+  return word;
+}
+
 final _useId = RegExp(r'^[0-9a-f]{6}:');
 
 /// Primary parameter names preferred as heroes when a newly added script/effect
@@ -126,11 +163,35 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
         ),
         weight = weightOf(weights, n);
     if (sh?.look == 'thing') {
-      // Another layer, listed by the names the timeline shows: None first, then the others. The stored number is the document's.
-      final others = otherLayers(ws, t),
-          at = others.values.toList().indexOf(
-            (layerValue(ws, t, n, 0) ?? 0).round(),
-          ),
+      // Another layer, listed by the names the timeline shows. Transition
+      // `endImage` defaults to the live backdrop copy behind this layer (0),
+      // with Transparent (-1) and explicit layers following.
+      final others = otherLayers(ws, t);
+      final stored = (layerValue(ws, t, n, 0) ?? 0).round();
+      if (isEndImageParam(n)) {
+        final opts = ['Backdrop (Auto)', 'Transparent', ...others.keys];
+        final defIdx = stored < 0
+            ? 1
+            : stored == 0
+            ? 0
+            : () {
+                final pos = others.values.toList().indexOf(stored);
+                return pos >= 0 ? pos + 2 : 0;
+              }();
+        return Parameter(
+          id: n,
+          label: shownLabel,
+          look: ParameterLook.choice,
+          min: 0,
+          max: opts.length - 1.0,
+          def: defIdx.toDouble(),
+          options: opts,
+          advanced: advanced,
+          fold: fold,
+          weight: weight,
+        );
+      }
+      final at = others.values.toList().indexOf(stored),
           opts = ['None', ...others.keys];
       return Parameter(
         id: n,
@@ -146,7 +207,10 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
       );
     }
     if (layerWords(ws, t, n) case final words when words.isNotEmpty) {
-      final opts = words.map(usSpelling).toList();
+      final baseName = n.replaceFirst(_useId, '');
+      final opts = [
+        for (final w in words) _choiceLabel(baseName, usSpelling(w)),
+      ];
       return Parameter(
         id: n,
         label: shownLabel,
@@ -266,10 +330,17 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
           final explicitFolds = {
             for (final n in names) ?shownFactOf(ws, n)?.fold,
           };
+          // Keep the shared `Composite` fold last and do not let it suppress
+          // automatic `Advanced` folding on effects with many parameters.
+          final orderedFolds = [
+            for (final f in explicitFolds)
+              if (f != 'Composite') f,
+            if (explicitFolds.contains('Composite')) 'Composite',
+          ];
           final (heroes, autoAdv) = splitCardParams(
             title: title,
             plain: plain,
-            hasExplicitFolds: explicitFolds.isNotEmpty,
+            hasExplicitFolds: explicitFolds.any((f) => f != 'Composite'),
             weights: weights,
             labelOf: (n) => shownFactOf(ws, n)?.label ?? n,
           );
@@ -285,7 +356,7 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
             for (final n in heroes) buildEntry(n),
             for (final n in autoAdv)
               buildEntry(n, advanced: true, fold: 'Advanced'),
-            for (final fold in explicitFolds)
+            for (final fold in orderedFolds)
               for (final n in names)
                 if (shownFactOf(ws, n)?.fold == fold &&
                     !colourParts.contains(n))

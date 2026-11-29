@@ -182,5 +182,39 @@ TEST(ScreenFuse, ClassifiesSinglePassIsfColorShadersAsPointwise) {
   EXPECT_EQ(ctrl.spillKind, ScreenFx::SpillKind::Unbounded);
 }
 
+TEST(ScreenFuse, DetectsFillsAlphaForGeneratorsAndOpaqueFiltersOnly) {
+  // Generators paint across the full frame -> fillsAlpha=true (auto-clipped to
+  // object shape on regular layers).
+  EXPECT_TRUE(analyze_effect("generate/Noise.fs").fillsAlpha);
+  EXPECT_TRUE(analyze_effect("color/Linear Gradient.fs").fillsAlpha);
+  EXPECT_TRUE(analyze_effect("color/Checkerboard.fs").fillsAlpha);
+  // Filters writing constant alpha=1.0 -> fillsAlpha=true.
+  EXPECT_TRUE(analyze_effect("stylize/RGB Halftone-lookaround.fs").fillsAlpha);
+
+  // Blurs, glows, color filters preserving alpha, and transitions must NOT
+  // auto-clip to the object's shape.
+  EXPECT_FALSE(analyze_effect("blur/Dual Kawase Blur.fs").fillsAlpha);
+  EXPECT_FALSE(analyze_effect("blur/Physical Bloom.fs").fillsAlpha);
+  EXPECT_FALSE(analyze_effect("blur/am_directionalblur.wgsl").fillsAlpha);
+  EXPECT_FALSE(analyze_effect("blur/Glow (Sashimono).fs").fillsAlpha);
+  EXPECT_FALSE(analyze_effect("color/Exposure Adjust.fs").fillsAlpha);
+  EXPECT_FALSE(analyze_effect("transition/CrossZoom.fs").fillsAlpha);
+}
+
+TEST(ScreenFuse, StepCompositeDefaultsToInactiveUnlessAutoSelfOrEdited) {
+  StepComposite c;
+  EXPECT_FALSE(c.active(/*autoSelf=*/false));
+  EXPECT_TRUE(c.active(/*autoSelf=*/true));
+  EXPECT_EQ(c.resolvedMask(/*autoSelf=*/true), StepComposite::MaskSelf);
+  EXPECT_EQ(c.resolvedMask(/*autoSelf=*/false), StepComposite::MaskNone);
+
+  c.maskAuto = false;
+  c.maskMode = StepComposite::MaskNone;
+  EXPECT_FALSE(c.active(/*autoSelf=*/true));
+
+  c.outputMode = StepComposite::OutputLumaMask;
+  EXPECT_TRUE(c.active(/*autoSelf=*/false));
+}
+
 }  // namespace
 }  // namespace motolii

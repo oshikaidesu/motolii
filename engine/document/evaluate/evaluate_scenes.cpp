@@ -202,7 +202,17 @@ void evaluate_runs(Evaluation& evaluation) {
     if (!lies[i].on || lies[i].shown->camera || lies[i].shown->behaviour ||
         lies[i].shown->environment || !lies[i].shown->light.isNull())
       continue;
-    const int sort = lies[i].solid ? 1 : 0;
+    // Screen-space effect sheets (`e.world == false`, e.g. backdrop/transition
+    // layers) do not write or test 3D depth; placing them in a flat run (sort
+    // 0) ensures Filament render channels composite them strictly in stacking
+    // order over 2.5D layers underneath.
+    bool screenSpaceFx = false;
+    if (lies[i].solid && doc_own_fx(evaluation.d, lies[i].layer)) {
+      ThingFx& fx = evaluation.d.effects.layerFx[lies[i].layer];
+      const bool shows = doc_layer_shows(evaluation.d, lies[i].layer, fx);
+      screenSpaceFx = !shows && !doc_layer_stands(evaluation.d, lies[i].layer, fx);
+    }
+    const int sort = (lies[i].solid && !screenSpaceFx) ? 1 : 0;
     if (sorts.empty() || sorts.back() != sort) sorts.push_back(sort);
     runOf[i] = (int)sorts.size() - 1;
   }

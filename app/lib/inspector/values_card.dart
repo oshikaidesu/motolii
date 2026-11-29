@@ -7,6 +7,8 @@ import 'package:motolii/inspector/card_words.dart';
 import 'package:motolii/inspector/controls/inspector_disclosure.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_grid.dart';
+import 'package:motolii/inspector/controls/parameter_inference.dart'
+    show Parameter;
 import 'package:motolii/inspector/custom_card_body.dart';
 import 'package:motolii/inspector/effect_drag_ghost.dart';
 import 'package:motolii/inspector/host_cards.dart';
@@ -369,24 +371,47 @@ class _ValuesCardState extends State<ValuesCard> {
             onChanged: (v) => doc.flag('$k.params', v),
             panel: ParameterGrid(hiddenParams),
           ),
-        // The fold row shows only when something sits under it: the card's own
-        // fold widget, or folded values the body does not draw itself. A card
-        // whose advanced values are all drawn by its body (the gradient's
-        // settings in Fill, Zig zag's in Paths) shows them there, not an empty row.
-        if (rest.isNotEmpty && (folded.isNotEmpty || host?.fold != null))
-          InspectorFold(
-            label: rest.first.fold ?? 'Advanced',
-            open: adv,
-            onChanged: (v) => doc.flag('$k.adv', v),
-            panel: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ?host?.fold?.call(card),
-                if (folded.isNotEmpty) ParameterGrid(folded),
-              ],
-            ),
-          ),
+        // Group folded parameters by their fold name in declaration order so
+        // distinct folds (e.g. Advanced and Composite) render as separate rows.
+        // The first fold reuses `$k.adv` for compatibility with host folds.
+        ...() {
+          if (rest.isEmpty || (folded.isEmpty && host?.fold == null)) {
+            return const <Widget>[];
+          }
+          final groups = <(String, List<Parameter>)>[];
+          for (final p in folded) {
+            final label = p.fold ?? 'Advanced';
+            final existing = groups.where((g) => g.$1 == label).firstOrNull;
+            if (existing != null) {
+              existing.$2.add(p);
+            } else {
+              groups.add((label, [p]));
+            }
+          }
+          if (groups.isEmpty) {
+            groups.add((rest.first.fold ?? 'Advanced', const []));
+          }
+          return [
+            for (final (gi, (label, items)) in groups.indexed)
+              InspectorFold(
+                triggerKey: gi == 0
+                    ? null
+                    : ValueKey('card-fold:${card.name}:$label'),
+                label: label,
+                open: gi == 0 ? adv : (doc.flags['$k.fold.$label'] ?? false),
+                onChanged: (v) =>
+                    doc.flag(gi == 0 ? '$k.adv' : '$k.fold.$label', v),
+                panel: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (gi == 0) ?host?.fold?.call(card),
+                    if (items.isNotEmpty) ParameterGrid(items),
+                  ],
+                ),
+              ),
+          ];
+        }(),
         if (doc.actions.cardEdit?.call(card.name, [
               for (final p in card.params) p.id,
             ])

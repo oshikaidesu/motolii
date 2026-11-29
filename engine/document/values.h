@@ -248,6 +248,15 @@ inline const DocShown doc_shown[] = {
     {"background", "colours", "", "Background", 0, 0, nullptr},
     {"background_gradient", "", "", "Gradient", 0, 0, nullptr},
     {"background_angle", "angle", "°", "Angle", -180, 180, nullptr},
+    {"effect_mask", "", "", "Mask", 0, 0, "Composite"},
+    {"effect_mask_layer", "thing", "", "Mask layer", 0, 0, "Composite"},
+    {"effect_mask_invert", "onoff", "", "Invert mask", 0, 1, "Composite"},
+    {"effect_output", "", "", "Output", 0, 0, "Composite"},
+    {"effect_output_invert", "onoff", "", "Invert output", 0, 1, "Composite"},
+    {"effect_background", "colours", "", "Background", 0, 0, "Composite"},
+    {"effect_background_opacity", "share", "%", "Bg opacity", 0, 1, "Composite"},
+    {"effect_blend", "", "", "Blend", 0, 0, "Composite"},
+    {"effect_opacity", "share", "%", "Opacity", 0, 1, "Composite"},
     {"background_media", "file", "", "Image", 0, 0, nullptr},
 };
 

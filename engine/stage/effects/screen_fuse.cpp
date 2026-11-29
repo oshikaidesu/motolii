@@ -316,10 +316,50 @@ FusedScreen* get_or_build_fused(Stage& s, ScreenFx* const* nodes, size_t count,
   return &entry;
 }
 
+// Detects shaders that paint opaque alpha across transparent areas (generators
+// or filters writing a constant 1.0 alpha to their final fragment output),
+// excluding transitions (`endImage`) and backdrop-reading shaders.
+bool detect_fills_alpha(const ScreenFx& fx, const std::string& wgsl) {
+  if (fx.source) return true;
+  if (fx.spill || fx.alpha || fx.preservesZeroAlpha || fx.preservesAlpha)
+    return false;
+  for (const std::string& other : fx.others)
+    if (other == "endImage" || other == "backdrop") return false;
+  // Match Tint-emitted ISF final output (`isf_FragColor = vec4<f32>(..., 1.0f);`
+  // or `isf_FragColor.w = 1.0f;`) and plain WGSL `return vec4...(..., 1.0f);`
+  // inside `@fragment fn main`.
+  static const std::regex kIsfVecOne(
+      R"(\bisf_FragColor\s*=\s*vec4(?:f|<f32>)\s*\([^;]*,\s*1(?:\.0*)?f?\s*\)\s*;)");
+  static const std::regex kIsfAlphaOne(
+      R"(\bisf_FragColor\.[wa]\s*=\s*1(?:\.0*)?f?\s*;)");
+  static const std::regex kIsfAlphaWrite(R"(\bisf_FragColor\.[wa]\s*=\s*)");
+  if (std::regex_search(wgsl, kIsfAlphaOne)) return true;
+  if (std::regex_search(wgsl, kIsfVecOne) &&
+      !std::regex_search(wgsl, kIsfAlphaWrite))
+    return true;
+  const size_t fragPos = wgsl.find("@fragment");
+  if (fragPos != std::string::npos) {
+    const size_t open = wgsl.find('{', fragPos);
+    const size_t close =
+        open != std::string::npos ? find_matching_brace(wgsl, open) : std::string::npos;
+    if (close != std::string::npos) {
+      const std::string mainBody = wgsl.substr(open, close - open + 1);
+      static const std::regex kRetOne(
+          R"(\breturn\s+vec4(?:f|<f32>)\s*\([^;]*,\s*1(?:\.0*)?f?\s*\)\s*;)");
+      if (std::regex_search(mainBody, kRetOne)) return true;
+    }
+  }
+  return false;
+}
+
 }  // namespace
 
 void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl) {
-  if (fx.sampler != 0) return;
+  fx.fillsAlpha = false;
+  if (fx.sampler != 0) {
+    fx.fillsAlpha = detect_fills_alpha(fx, wgsl);
+    return;
+  }
   fx.pointwise = false;
   fx.pointwiseSksl = false;
   fx.preservesZeroAlpha = false;
@@ -438,12 +478,17 @@ void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl) {
   }
 
   if (!fx.passes.empty() || fx.historyFrames != 0 || !fx.others.empty() ||
-      fx.textureCount != 1 || fx.source || fx.layered != 0)
+      fx.textureCount != 1 || fx.source || fx.layered != 0) {
+    fx.fillsAlpha = detect_fills_alpha(fx, wgsl);
     return;
+  }
   // Disallow any non-pointwise texture intrinsic.
   static const std::regex kForbidden(
       R"(\btexture(?:Load|Gather|Dimensions)\s*\()");
-  if (std::regex_search(wgsl, kForbidden)) return;
+  if (std::regex_search(wgsl, kForbidden)) {
+    fx.fillsAlpha = detect_fills_alpha(fx, wgsl);
+    return;
+  }
 
   // Count texture sample calls outside synthetic `frame_level`/`frame_sample`
   // helpers so normal user-written WGSL & TSL shaders fuse automatically too.
@@ -603,6 +648,7 @@ void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl) {
       }
     }
   }
+  fx.fillsAlpha = detect_fills_alpha(fx, wgsl);
 }
 
 bool screen_draw_fused(Stage& s, ScreenStack& st, ScreenFx* const* nodes,
