@@ -14,6 +14,8 @@
 #include "document/edit/layer_edit.h"
 #include "document/edit/time_edit.h"
 #include "document/evaluate/value_at.h"
+#include "document/match.h"
+#include "document/match/match_layers.h"
 #include "document/undo.h"
 #include "stage/render/render_stage.h"
 
@@ -260,6 +262,32 @@ TEST(CoreBridge, StructuredHistoryPersistsAndSupportsTimeTravelJump) {
   ASSERT_TRUE(doc_jump_history(d, 0));
   EXPECT_NEAR(doc_number(d, l1, "x", 0.0, 0.0), 0.0, 1e-6);
   EXPECT_NE(doc_history_json(d).find("\"current\":0"), std::string::npos);
+}
+
+TEST(CoreBridge, FastNumericCommitAvoidsFullSqliteScan) {
+  BridgeDoc env;
+  Doc& d = *env.d;
+  Stage stage = open_stage(64, 64);
+  ASSERT_NE(stage.engine, nullptr);
+  d.stage = &stage;
+
+  const int l1 = env.AddLayer("camera", "");
+  const int l2 = env.AddLayer("camera", "");
+  ASSERT_TRUE(doc_match(d)) << d.error;
+  doc_core_sync(d, 0.0, l1);
+  const uint64_t scans_after_prime = d.dag_state.store.sql_scans;
+
+  // Fast numeric edit on an already-shown layer reloads only layer l1 and
+  // keeps store.sqlite_changes synced past undo_step/history_step inserts.
+  ASSERT_TRUE(doc_set(d, l1, "x", 9.25));
+  doc_core_sync(d, 0.0, l1);
+  EXPECT_NEAR(doc_number(d, l1, "x", 0.0, 0.0), 9.25, 1e-6);
+  EXPECT_NEAR(doc_number(d, l2, "x", 0.0, 0.0), 0.0, 1e-6);
+  EXPECT_EQ(d.dag_state.store.sql_scans, scans_after_prime);
+
+  doc_teardown(d);
+  d.stage = nullptr;
+  close_stage(stage);
 }
 
 }  // namespace

@@ -1,5 +1,7 @@
 // The project snapshot reader (docs/app/BRIDGE.md D): layers, their properties and keyframes, cards, easings, markers and guides.
 // The engine rebuilds the snapshot whenever the project changes.
+import 'dart:convert' show jsonDecode;
+
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_watch.dart';
 import 'package:motolii/bridge/snapshot_parts.dart';
@@ -94,6 +96,25 @@ extension MotoliiDocument on Motolii {
   }
 
   double get seconds => (documentSnapshot['seconds'] as num?)?.toDouble() ?? 0;
+
+  /// Persistent structured edit history (`{current, steps}`), decoded once per snapshot.
+  Map<String, Object?> get history => _documentOnce<Map<String, Object?>>(
+    'history',
+    (raw) {
+      if (raw is Map) {
+        return {for (final e in raw.entries) e.key.toString(): e.value};
+      }
+      if (raw is String && raw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(raw);
+          if (decoded is Map) {
+            return {for (final e in decoded.entries) e.key.toString(): e.value};
+          }
+        } catch (_) {}
+      }
+      return const {'current': 0, 'steps': <Object>[]};
+    },
+  );
 
   /// A layer's string property by name (kind, file, shape, blend, text, fill). Empty if it has none.
   String word(int layer, String name) =>

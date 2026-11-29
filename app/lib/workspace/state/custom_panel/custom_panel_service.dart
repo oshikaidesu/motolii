@@ -113,6 +113,16 @@ String customPanelCtxJson(
   final at = m?.now ?? (ws.frame / (fps > 0 ? fps : 60.0));
   final selected = ws.many.isNotEmpty ? ws.many.toList() : [?ws.selected];
   final selSet = selected.toSet();
+  final hasMomentNow =
+      m != null && (m.timeLayout.isNotEmpty || m.momentSnapshot['now'] != null);
+  double liveNum(int layer, String name, double fallback) {
+    if (m == null) return fallback;
+    if (ws.live.isCarry && hasMomentNow) {
+      if (m.shows(layer, name, at) case (final v, _)) return v;
+    }
+    return m.valueOrShown(layer, name, at) ?? fallback;
+  }
+
   final pt = m?.point ?? 1.0;
   final compW = ArtGeometry.comp.width;
   final compH = ArtGeometry.comp.height;
@@ -157,19 +167,19 @@ String customPanelCtxJson(
           'animated': [for (final lane in l.lanes) lane.name],
           'start': m?.valueOrShown(l.id, 'start', 0) ?? 0.0,
           'duration': m?.valueOrShown(l.id, 'duration', 0) ?? -1.0,
-          'x': m?.valueOrShown(l.id, 'x', at) ?? 0.0,
-          'y': m?.valueOrShown(l.id, 'y', at) ?? 0.0,
-          'z': m?.valueOrShown(l.id, 'z', at) ?? 0.0,
-          'rotate': m?.valueOrShown(l.id, 'rotate', at) ?? 0.0,
+          'x': liveNum(l.id, 'x', 0.0),
+          'y': liveNum(l.id, 'y', 0.0),
+          'z': liveNum(l.id, 'z', 0.0),
+          'rotate': liveNum(l.id, 'rotate', 0.0),
           'rotate_x': m?.valueOrShown(l.id, 'rotate_x', at) ?? 0.0,
           'rotate_y': m?.valueOrShown(l.id, 'rotate_y', at) ?? 0.0,
-          'scale_x': m?.valueOrShown(l.id, 'scale_x', at) ?? 1.0,
-          'scale_y': m?.valueOrShown(l.id, 'scale_y', at) ?? 1.0,
+          'scale_x': liveNum(l.id, 'scale_x', 1.0),
+          'scale_y': liveNum(l.id, 'scale_y', 1.0),
           'scale_z': m?.valueOrShown(l.id, 'scale_z', at) ?? 1.0,
           'anchor_x': m?.valueOrShown(l.id, 'anchor_x', at) ?? 0.0,
           'anchor_y': m?.valueOrShown(l.id, 'anchor_y', at) ?? 0.0,
           'anchor_z': m?.valueOrShown(l.id, 'anchor_z', at) ?? 0.0,
-          'opacity': m?.valueOrShown(l.id, 'opacity', at) ?? 1.0,
+          'opacity': liveNum(l.id, 'opacity', 1.0),
           'fill': m?.word(l.id, 'fill') ?? '',
           'text': m?.word(l.id, 'text') ?? '',
           'split': m?.word(l.id, 'split') ?? '',
@@ -232,6 +242,7 @@ String customPanelCtxJson(
     'audio': m?.soundSpectrum(at) ?? const <double>[],
     'waveform': _waveformFor(ws, at),
     'strikes': [for (final f in ws.strikes) f / (fps > 0 ? fps : 60.0)],
+    'history': m?.history ?? const {'current': 0, 'steps': <Object>[]},
   });
 }
 
@@ -902,11 +913,16 @@ void applyCustomPanelOps(
     final isStandaloneUndo =
         o.op == 'undo' ||
         o.op == 'redo' ||
-        (o.op == 'later' && (o.name == 'undo' || o.name == 'redo'));
+        o.op == 'jump_history' ||
+        (o.op == 'later' &&
+            (o.name == 'undo' || o.name == 'redo' || o.name == 'jump_history'));
     if (isStandaloneUndo) {
-      // Engine undo/redo cannot execute inside an open `together` transaction.
+      // Engine undo/redo/history jumps cannot execute inside an open `together` transaction.
       closeGroup();
-      lastTicket = m.later(o.op == 'later' ? o.name : o.op);
+      final call = o.op == 'later' ? o.name : o.op;
+      lastTicket = call == 'jump_history'
+          ? m.later('jump_history', number: o.value ?? o.at ?? 0)
+          : m.later(call);
       continue;
     }
     if (_dispatchCommonDocOp(

@@ -245,8 +245,11 @@ void doc_look(Doc& d) {
         filament::viewer::ToneMapping::PBR_NEUTRAL;
   }
   if (d.look.graded != key) {
-    // The previous grading, destroyed once the new one is set.
-    ColorGrading* was = const_cast<ColorGrading*>(s.view->getColorGrading());
+    // Only destroy a ColorGrading created by doc_look; a fresh View points at
+    // Filament's engine-owned default ColorGrading.
+    ColorGrading* was = d.look.graded.empty()
+                            ? nullptr
+                            : const_cast<ColorGrading*>(s.view->getColorGrading());
     ColorGrading* now = nullptr;
     if (theirs) {
       now = filament::viewer::createColorGrading(parsedGrade.view.colorGrading,

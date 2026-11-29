@@ -243,6 +243,9 @@ void snapshot_own(Motolii* m, rapidjson::StringBuffer& out, bool rows_written,
     w.Key("markColours"), w.String(motolii_mark_colours(m));
     w.Key("settings"), w.String(motolii_settings(m));
     w.Key("guides"), w.String(motolii_guides(m));
+    const std::string history = doc_history_json(*m->d);
+    w.Key("history"),
+        w.String(history.c_str(), (rapidjson::SizeType)history.size());
   }
   w.Key("changes"), w.String(changes.c_str());
   w.Key("layers"), w.StartArray();

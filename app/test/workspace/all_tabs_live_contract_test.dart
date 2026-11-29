@@ -25,7 +25,7 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_sync.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
-    show parseCardUiRenderResponse;
+    show parseCardUiRenderResponse, parsePanelRenderResponse;
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';
@@ -107,6 +107,27 @@ class _SpyBindings implements c.MotoliiBindings {
   Pointer<Utf8> motolii_error(Pointer<c.Motolii> m) => nullptr;
 
   @override
+  // ignore: non_constant_identifier_names
+  int motolii_sound_spectrum(
+    Pointer<c.Motolii> m,
+    int layer,
+    double at,
+    Pointer<Float> out,
+    int bands,
+  ) => 0;
+
+  @override
+  // ignore: non_constant_identifier_names
+  int motolii_loudness_over(
+    Pointer<c.Motolii> m,
+    int layer,
+    double from,
+    double to,
+    int count,
+    Pointer<Float> out,
+  ) => 0;
+
+  @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
@@ -142,8 +163,6 @@ class _SpyEngine implements Motolii {
   Map<String, dynamic> momentSnapshot = const {'layer': <String, dynamic>{}};
   @override
   String get answerWhy => '';
-  @override
-  String get error => '';
   @override
   Float64List timeLayout = Float64List(0);
   @override
@@ -632,6 +651,122 @@ struct VismDemo {
       ws.live.letGo(keep: true);
       expect(spy.laterCalls.last.call, 'drag_end');
       expect(spy.laterCalls.last.number, 1);
+    });
+
+    test('Vism panel live opt-in, live drag readout, history context & jump_history op', () {
+      // 1. Static panel stays zero-cost (no frame/drag tracking).
+      final staticRes = parsePanelRenderResponse(
+        jsonEncode({
+          'ok': true,
+          'ui': {
+            'type': 'column',
+            'children': [
+              {'type': 'text', 'text': 'Hello'},
+            ],
+          },
+        }),
+      );
+      expect(staticRes.error, isNull);
+      expect(staticRes.liveFrame, isFalse);
+      expect(staticRes.liveDrag, isFalse);
+
+      // 2. Explicit `live: true` opts into both frame & drag updates.
+      final liveBoth = parsePanelRenderResponse(
+        jsonEncode({
+          'ok': true,
+          'live': true,
+          'ui': {'type': 'column', 'children': const []},
+        }),
+      );
+      expect(liveBoth.liveFrame, isTrue);
+      expect(liveBoth.liveDrag, isTrue);
+
+      // 3. Fine-grained `watch: ['frame']` vs `watch: ['drag']`.
+      final watchFrame = parsePanelRenderResponse(
+        jsonEncode({
+          'ok': true,
+          'ui': {
+            'type': 'column',
+            'watch': ['frame'],
+            'children': const [],
+          },
+        }),
+      );
+      expect(watchFrame.liveFrame, isTrue);
+      expect(watchFrame.liveDrag, isFalse);
+
+      final watchDrag = parsePanelRenderResponse(
+        jsonEncode({
+          'ok': true,
+          'watch': ['drag'],
+          'ui': {'type': 'column', 'children': const []},
+        }),
+      );
+      expect(watchDrag.liveFrame, isFalse);
+      expect(watchDrag.liveDrag, isTrue);
+
+      // 4. Visual live nodes (waveform / shader) auto-opt into frame tracking.
+      final autoWave = parsePanelRenderResponse(
+        jsonEncode({
+          'ok': true,
+          'ui': {
+            'type': 'column',
+            'children': [
+              {
+                'type': 'waveform',
+                'samples': const [0.1, 0.5],
+              },
+            ],
+          },
+        }),
+      );
+      expect(autoWave.liveFrame, isTrue);
+      expect(autoWave.liveDrag, isFalse);
+
+      // 5. Structured history & live carry values flow into `customPanelCtxJson`.
+      final (:ws, :spy) = _makeWorkspace();
+      addTearDown(ws.dispose);
+      final engine = ws.inside! as _SpyEngine;
+      engine.put({
+        'document': {
+          'history': jsonEncode({
+            'current': 2,
+            'steps': [
+              {'n': 1, 'summary': 'L1: x'},
+              {'n': 2, 'summary': 'L1: rotate'},
+            ],
+          }),
+        },
+      });
+      engine.momentSnapshot = {
+        'now': 0.0,
+        'layer': {
+          '1': {
+            'shows': {
+              'x': [9.5, false],
+            },
+          },
+        },
+      };
+      ws.live.hold(1);
+      final ctx =
+          jsonDecode(customPanelCtxJson(ws, const {})) as Map<String, dynamic>;
+      final hist = ctx['history'] as Map<String, dynamic>;
+      expect(hist['current'], 2);
+      expect((hist['steps'] as List).length, 2);
+      final layer1 = (ctx['layers'] as List)
+          .cast<Map<String, dynamic>>()
+          .firstWhere((l) => l['id'] == 1);
+      expect(layer1['x'], 9.5);
+      ws.live.cancel();
+
+      // 6. `jump_history` op routes directly to `later('jump_history', number: N)`.
+      spy.clear();
+      applyCustomPanelOps(ws, [_op('jump_history', value: 1)]);
+      expect(
+        spy.laterCalls.any((e) => e.call == 'jump_history' && e.number == 1.0),
+        isTrue,
+      );
     });
   });
 }

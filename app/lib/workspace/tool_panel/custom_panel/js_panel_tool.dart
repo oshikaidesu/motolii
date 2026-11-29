@@ -58,6 +58,8 @@ class _JsPanelToolState extends State<JsPanelTool> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.panel.path != widget.panel.path) {
       _actionError = null;
+      _liveFrame = false;
+      _liveDrag = false;
       _watchScript();
     }
   }
@@ -88,6 +90,8 @@ class _JsPanelToolState extends State<JsPanelTool> {
 
   bool _panelGestureActive = false;
   WorkspaceController? _liveWs;
+  bool _liveFrame = false;
+  bool _liveDrag = false;
 
   void _closeLiveGesture() {
     if (!_panelGestureActive) return;
@@ -157,6 +161,10 @@ class _JsPanelToolState extends State<JsPanelTool> {
 
   @override
   Widget build(BuildContext context) {
+    // Only follow playback frames or live stage drags when the panel opts in
+    // (`live: true`, `watch: ['frame', 'drag']`, or audio/shader nodes).
+    if (_liveFrame) WorkspaceScope.frameOf(context);
+    if (_liveDrag) WorkspaceScope.pictureOf(context);
     final ws = WorkspaceScope.of(context, {
       WorkspaceAspect.document,
       WorkspaceAspect.picked,
@@ -184,6 +192,19 @@ class _JsPanelToolState extends State<JsPanelTool> {
         ),
       ),
     );
+    if (renderRes.liveFrame != _liveFrame || renderRes.liveDrag != _liveDrag) {
+      final nextFrame = renderRes.liveFrame;
+      final nextDrag = renderRes.liveDrag;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (_liveFrame != nextFrame || _liveDrag != nextDrag) {
+          setState(() {
+            _liveFrame = nextFrame;
+            _liveDrag = nextDrag;
+          });
+        }
+      });
+    }
     final err = _actionError ?? renderRes.error;
 
     return ListView(

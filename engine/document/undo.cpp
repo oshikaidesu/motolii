@@ -486,6 +486,7 @@ bool doc_acted(Doc& d) {
   // Show the changes that were put off on the stage once, all together. Pure
   // numeric value/keyframe edits invalidate only the touched layers and skip
   // doc_match; structural edits fall back to full doc_forget + doc_match.
+  bool fast_eval = false;
   if (d.act.unmatched) {
     d.act.unmatched = false;
     if (d.act.ok && size > 0) {
@@ -493,6 +494,7 @@ bool doc_acted(Doc& d) {
       if (changeset_is_eval_only(d, size, changed, fast_layers)) {
         for (const int t : fast_layers) doc_forget_keys(d, t);
         doc_evaluate(d, d.stage->now);
+        fast_eval = true;
       } else {
         doc_forget(d);
         if (d.stage && !doc_match(d)) d.act.ok = false;
@@ -540,6 +542,10 @@ bool doc_acted(Doc& d) {
   sqlite3_free(changed);
   sqlite3_exec(d.file, d.act.ok ? "commit" : "rollback", nullptr, nullptr,
                nullptr);
+  // Keep DocMemStore's generation in sync past undo_step/history_step inserts so
+  // fast per-layer commits never trigger a redundant full keyframe scan.
+  if (fast_eval && d.act.ok && d.dag_state.store.sqlite_changes >= 0)
+    d.dag_state.store.sqlite_changes = sqlite3_total_changes(d.file);
   // After a rollback, rebuild the stage from the restored project and keep the
   // error.
   if (!d.act.ok) {

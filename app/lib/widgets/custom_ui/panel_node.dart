@@ -756,25 +756,80 @@ class PanelOp {
 }
 
 /// Parsed result of `motolii_panel_render`.
-typedef PanelRenderResult = ({PanelNode? root, String? error});
+/// `liveFrame` / `liveDrag` indicate whether the panel wants automatic rebuilds
+/// during playback or live stage/inspector drags (zero-cost when false).
+typedef PanelRenderResult = ({
+  PanelNode? root,
+  bool liveFrame,
+  bool liveDrag,
+  String? error,
+});
+
+bool _hasLiveVisualNode(PanelNode node) {
+  if (node.type == 'waveform' ||
+      node.type == 'spectrum' ||
+      node.type == 'meter' ||
+      node.type == 'shader') {
+    return true;
+  }
+  for (final child in node.children) {
+    if (_hasLiveVisualNode(child)) return true;
+  }
+  return false;
+}
 
 PanelRenderResult parsePanelRenderResponse(String rawJson) {
   try {
     final decoded = jsonDecode(rawJson);
-    if (decoded is! Map) return (root: null, error: 'Invalid panel response');
+    if (decoded is! Map) {
+      return (
+        root: null,
+        liveFrame: false,
+        liveDrag: false,
+        error: 'Invalid panel response',
+      );
+    }
     if (decoded['ok'] != true) {
       return (
         root: null,
+        liveFrame: false,
+        liveDrag: false,
         error: decoded['error']?.toString() ?? 'Panel render failed',
       );
     }
-    final root = PanelNode.fromJson(decoded['ui']);
+    final uiRaw = decoded['ui'];
+    final root = PanelNode.fromJson(uiRaw);
     if (root == null) {
-      return (root: null, error: 'render(ctx) must return a UI node object');
+      return (
+        root: null,
+        liveFrame: false,
+        liveDrag: false,
+        error: 'render(ctx) must return a UI node object',
+      );
     }
-    return (root: root, error: null);
+    final uiMap = uiRaw is Map ? uiRaw : const <Object?, Object?>{};
+    final liveFlag = decoded['live'] == true || uiMap['live'] == true;
+    final watchRaw = decoded['watch'] ?? uiMap['watch'];
+    final watches = <String>{
+      if (watchRaw is List)
+        for (final w in watchRaw) w.toString().toLowerCase(),
+    };
+    final liveFrame =
+        liveFlag ||
+        watches.contains('frame') ||
+        watches.contains('time') ||
+        watches.contains('audio') ||
+        _hasLiveVisualNode(root);
+    final liveDrag =
+        liveFlag || watches.contains('drag') || watches.contains('live');
+    return (root: root, liveFrame: liveFrame, liveDrag: liveDrag, error: null);
   } catch (e) {
-    return (root: null, error: 'Panel JSON parse error: $e');
+    return (
+      root: null,
+      liveFrame: false,
+      liveDrag: false,
+      error: 'Panel JSON parse error: $e',
+    );
   }
 }
 
