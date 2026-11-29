@@ -113,6 +113,11 @@ struct StageFxCache {
   interop::Screen* fxComposite = nullptr;
   uint64_t fxCompositeFrame = 0;
   uint32_t fxCompositeSlot = 0;
+  // Stage-shared backdrop projection + linear->sRGB shader for standing-layer
+  // transitions (`screen_project_backdrop`).
+  interop::Screen* backdropProject = nullptr;
+  uint64_t backdropProjectFrame = 0;
+  uint32_t backdropProjectSlot = 0;
   // Reusable Filament scene/view/material for rasterizing triangulated shape or
   // text meshes used as external effect masks in the consumer's camera space.
   filament::Scene* maskScene = nullptr;
@@ -179,6 +184,14 @@ void screen_composite(Stage& s, filament::Texture* src,
                       filament::Texture* fxOut, filament::Texture* extMask,
                       filament::RenderTarget* to, uint32_t w, uint32_t h,
                       const StepComposite& comp, bool autoSelf);
+
+// Projects the stage's linear backdrop behind a standing layer's local sheet
+// via 3x3 clip homography `hMat` (3 rows of 4 floats) into premultiplied sRGB
+// `to`. When `toneKeep > 0.5`, undoes `toneKeepLinear` from `view_behind` so
+// the sheet's own `toneKeep` does not apply twice.
+void screen_project_backdrop(Stage& s, filament::Texture* backdrop,
+                             filament::RenderTarget* to, uint32_t w, uint32_t h,
+                             const float hMat[12], float toneKeep = 0.f);
 
 // Rasterizes a triangulated shape/text mesh (`Canvas2D::cut`) into `to` using
 // the consumer's camera so external effect masks match circles, stars, paths,

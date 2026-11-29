@@ -339,7 +339,7 @@ bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
     if (doc_layer_grade_spec(d, layer, tmWord, told)) return false;
   }
   thing_effects(*d.stage, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
-  if (e.st.readsBehind || e.st.wide || !e.st.aviutl.empty() ||
+  if (e.st.readsBackdropDirect || e.st.wide || !e.st.aviutl.empty() ||
       !e.st.aePlugins.empty() || doc_holds_fx(d, layer))
     return false;
   for (const std::string& w : doc_fx_list(d, layer))
@@ -706,12 +706,68 @@ void doc_layers_fx(Doc& d) {
         const double now = d.stage->now;
         const bool baseBounded = !e.st.steps.empty() && e.st.aviutl.empty() &&
                                  e.st.aePlugins.empty() &&
-                                 e.st.visionFx.empty() && !e.st.readsBehind &&
-                                 !e.st.wide;
+                                 e.st.visionFx.empty() &&
+                                 !e.st.readsBackdropDirect && !e.st.wide;
         bool bounded = baseBounded;
         bool anyFrame = false;
         double totalPadPx = 0.0;
-        for (ScreenFx* fx : e.st.fx) {
+        e.st.isAdjustmentLayer = doc_holds_fx(d, layer);
+        // Evaluate per-step Composite controls first so steps clipped to the
+        // object's own alpha stay bounded to the object's gizmo rectangle.
+        e.st.stepComposites.assign(e.st.steps.size(), StepComposite{});
+        for (size_t si = 0; si < e.st.steps.size(); ++si) {
+          const std::string& sid =
+              si < e.st.stepIds.size() ? e.st.stepIds[si] : std::string();
+          const auto k = [&](const char* prop) {
+            return sid.empty() ? std::string(prop) : sid + ":" + prop;
+          };
+          StepComposite& c = e.st.stepComposites[si];
+          const std::string mw = doc_word(d, layer, k("effect_mask").c_str());
+          if (mw.empty() || mw == "auto") {
+            c.maskAuto = true;
+            c.maskMode = StepComposite::MaskNone;
+          } else {
+            c.maskAuto = false;
+            if (mw == "self")
+              c.maskMode = StepComposite::MaskSelf;
+            else if (mw == "below" || mw == "layer")
+              c.maskMode = StepComposite::MaskExternal;
+            else
+              c.maskMode = StepComposite::MaskNone;
+          }
+          c.maskInvert =
+              doc_number(d, layer, k("effect_mask_invert").c_str(), now, 0) >
+              0.5;
+          const std::string ow = doc_word(d, layer, k("effect_output").c_str());
+          c.outputMode = ow == "luma_mask"  ? StepComposite::OutputLumaMask
+                         : ow == "alpha_mask"
+                             ? StepComposite::OutputAlphaMask
+                         : ow == "key_black" ? StepComposite::OutputKeyBlack
+                                             : StepComposite::OutputEffect;
+          c.outputInvert =
+              doc_number(d, layer, k("effect_output_invert").c_str(), now, 0) >
+              0.5;
+          parse_hex_rgb(doc_word(d, layer, k("effect_background").c_str()),
+                        c.bgColor);
+          c.bgOpacity = (float)std::clamp(
+              doc_number(d, layer, k("effect_background_opacity").c_str(), now,
+                         0),
+              0.0, 1.0);
+          const std::string bw = doc_word(d, layer, k("effect_blend").c_str());
+          c.blendMode = bw == "add"        ? StepComposite::BlendAdd
+                        : bw == "screen"   ? StepComposite::BlendScreen
+                        : bw == "multiply" ? StepComposite::BlendMultiply
+                        : bw == "overlay"  ? StepComposite::BlendOverlay
+                                           : StepComposite::BlendNormal;
+          c.opacity = (float)std::clamp(
+              doc_number(d, layer, k("effect_opacity").c_str(), now, 1.0), 0.0,
+              1.0);
+        }
+        size_t fxCursor = 0;
+        for (size_t si = 0; si < e.st.steps.size(); ++si) {
+          if (e.st.steps[si] != 0 || fxCursor >= e.st.fx.size()) continue;
+          ScreenFx* fx = e.st.fx[fxCursor++];
+          if (!fx) continue;
           screen_fresh(s, *fx);
           anyFrame |= fx->hasFrameRect;
           const bool synthMotionBlur =
@@ -732,6 +788,23 @@ void doc_layers_fx(Doc& d) {
           }
           fx->paramValsFrame = s.frameCount;
           if (!bounded) continue;
+          const StepComposite& c = e.st.stepComposites[si];
+          const bool autoSelf =
+              !e.st.isAdjustmentLayer && (c.bgOpacity > 1e-4f || fx->fillsAlpha);
+          const StepComposite::MaskMode effMask = c.resolvedMask(autoSelf);
+          // Unmasked background fills paint outside the object's tight box.
+          if (c.bgOpacity > 1e-4f && effMask == StepComposite::MaskNone) {
+            bounded = false;
+            continue;
+          }
+          // Steps clipped to the object's own alpha or transitions confined to
+          // the object's gizmo rectangle do not spill past the box.
+          const bool clippedToSelf =
+              effMask == StepComposite::MaskSelf && !c.maskInvert;
+          const bool isTransition =
+              std::find(fx->others.begin(), fx->others.end(), "endImage") !=
+              fx->others.end();
+          if (clippedToSelf || isTransition) continue;
           if (fx->spillKind == ScreenFx::SpillKind::Zero) {
             continue;
           } else if (fx->spillKind == ScreenFx::SpillKind::FixedPx) {
@@ -751,72 +824,6 @@ void doc_layers_fx(Doc& d) {
             totalPadPx += pad;
           } else {
             bounded = false;
-          }
-        }
-        e.st.isAdjustmentLayer = doc_holds_fx(d, layer);
-        // Evaluate per-step Composite controls under this single lock.
-        e.st.stepComposites.assign(e.st.steps.size(), StepComposite{});
-        {
-          size_t fi = 0;
-          for (size_t si = 0; si < e.st.steps.size(); ++si) {
-            const std::string& sid =
-                si < e.st.stepIds.size() ? e.st.stepIds[si] : std::string();
-            const auto k = [&](const char* prop) {
-              return sid.empty() ? std::string(prop) : sid + ":" + prop;
-            };
-            StepComposite& c = e.st.stepComposites[si];
-            const std::string mw = doc_word(d, layer, k("effect_mask").c_str());
-            if (mw.empty() || mw == "auto") {
-              c.maskAuto = true;
-              c.maskMode = StepComposite::MaskNone;
-            } else {
-              c.maskAuto = false;
-              if (mw == "self")
-                c.maskMode = StepComposite::MaskSelf;
-              else if (mw == "below" || mw == "layer")
-                c.maskMode = StepComposite::MaskExternal;
-              else
-                c.maskMode = StepComposite::MaskNone;
-            }
-            c.maskInvert =
-                doc_number(d, layer, k("effect_mask_invert").c_str(), now, 0) >
-                0.5;
-            const std::string ow =
-                doc_word(d, layer, k("effect_output").c_str());
-            c.outputMode = ow == "luma_mask"  ? StepComposite::OutputLumaMask
-                           : ow == "alpha_mask"
-                               ? StepComposite::OutputAlphaMask
-                           : ow == "key_black" ? StepComposite::OutputKeyBlack
-                                               : StepComposite::OutputEffect;
-            c.outputInvert =
-                doc_number(d, layer, k("effect_output_invert").c_str(), now, 0) >
-                0.5;
-            parse_hex_rgb(doc_word(d, layer, k("effect_background").c_str()),
-                          c.bgColor);
-            c.bgOpacity = (float)std::clamp(
-                doc_number(d, layer, k("effect_background_opacity").c_str(), now,
-                           0),
-                0.0, 1.0);
-            const std::string bw =
-                doc_word(d, layer, k("effect_blend").c_str());
-            c.blendMode = bw == "add"        ? StepComposite::BlendAdd
-                          : bw == "screen"   ? StepComposite::BlendScreen
-                          : bw == "multiply" ? StepComposite::BlendMultiply
-                          : bw == "overlay"  ? StepComposite::BlendOverlay
-                                             : StepComposite::BlendNormal;
-            c.opacity = (float)std::clamp(
-                doc_number(d, layer, k("effect_opacity").c_str(), now, 1.0), 0.0,
-                1.0);
-            const bool autoSelf =
-                !e.st.isAdjustmentLayer &&
-                (c.bgOpacity > 1e-4f ||
-                 (e.st.steps[si] == 0 && fi < e.st.fx.size() && e.st.fx[fi] &&
-                  e.st.fx[fi]->fillsAlpha));
-            if (e.st.steps[si] == 0) ++fi;
-            // Unmasked background fills paint outside the object's tight box.
-            if (c.bgOpacity > 1e-4f &&
-                c.resolvedMask(autoSelf) == StepComposite::MaskNone)
-              bounded = false;
           }
         }
         // Pure pointwise chains whose steps all preserve input alpha end in
@@ -907,6 +914,38 @@ void doc_layers_fx(Doc& d) {
         doc_layer_stand(d, layer, e);
       else
         thing_fx_aim(s, e, box);
+      // Project standing-layer transitions onto the exact region behind the
+      // object's gizmo rectangle in `view_behind` clip space.
+      e.st.hasBackdropHomography = false;
+      if (e.world && e.st.readsBehind) {
+        const filament::Camera* cam =
+            s.view_behind ? &s.view_behind->getCamera() : s.camera;
+        const double across = e.ortho[0] + e.ortho[1],
+                     tall = e.ortho[2] + e.ortho[3];
+        if (cam && across > 1e-9 && tall > 1e-9) {
+          const math::mat4 dstModel =
+              e.square *
+              math::mat4::translation(math::double3{
+                  (e.ortho[1] - e.ortho[0]) / 2.0,
+                  (e.ortho[3] - e.ortho[2]) / 2.0, 0.0}) *
+              math::mat4::scaling(math::double3{across / 2.0, tall / 2.0, 1.0});
+          const math::mat4 m =
+              cam->getProjectionMatrix() * cam->getViewMatrix() * dstModel;
+          e.st.backdropHomography[0] = (float)m[0][0];
+          e.st.backdropHomography[1] = (float)m[1][0];
+          e.st.backdropHomography[2] = (float)m[3][0];
+          e.st.backdropHomography[3] = 0.f;
+          e.st.backdropHomography[4] = (float)m[0][1];
+          e.st.backdropHomography[5] = (float)m[1][1];
+          e.st.backdropHomography[6] = (float)m[3][1];
+          e.st.backdropHomography[7] = 0.f;
+          e.st.backdropHomography[8] = (float)m[0][3];
+          e.st.backdropHomography[9] = (float)m[1][3];
+          e.st.backdropHomography[10] = (float)m[3][3];
+          e.st.backdropHomography[11] = 0.f;
+          e.st.hasBackdropHomography = true;
+        }
+      }
       // Populate per-frame cached layerRect, clip timing, and external effect
       // mask homographies once under lock (after `e.camera` is aimed).
       bool hasExternalEffectMask = false;
@@ -1404,7 +1443,7 @@ void doc_layer_stand(Doc& d, int layer, ThingFx& e) {
     if (e.st.boundPadPx >= 0.0) {
       double stageSides[4];
       doc_fx_sides(d, place, seen, stageSides);
-      if (e.st.boundPadPx <= 0.0 && !e.st.anyHasFrameRect) {
+      if (e.st.boundPadPx <= 0.0) {
         std::fill(e.sides, e.sides + 4, 0.0);
       } else {
         // Quantize spill margin to 64px steps so smoothly animating blur/glow

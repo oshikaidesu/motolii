@@ -261,6 +261,12 @@ struct ScreenStack {
   std::vector<ScreenFx*> fx;
   // True if an effect reads the image behind the layer.
   bool readsBehind = false;
+  // True when an effect samples `backdrop` directly in screen space (or an
+  // AviUtl2 `behind` script), requiring a screen-aligned pass instead of a
+  // standing local-space object pass.
+  bool readsBackdropDirect = false;
+  // True when the stack includes a transition (`endImage` input).
+  bool hasEndImage = false;
   // True for adjustment layers (`shape == "null"`), which intentionally cover
   // the stage rather than auto-clipping generators to their own alpha.
   bool isAdjustmentLayer = false;
@@ -268,6 +274,10 @@ struct ScreenStack {
   // per-frame sRGB copy used as the default `endImage` for transitions.
   filament::Texture* backdropTex = nullptr;
   filament::Texture* backdropSrgb = nullptr;
+  // Projects standing-layer local sheet NDC (x, y, 1) into stage backdrop clip
+  // coordinates so transitions sample the exact pixels behind the object's box.
+  bool hasBackdropHomography = false;
+  float backdropHomography[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
   // True if an effect draws to the full stage (e.g. AviUtl2 obj.draw).
   bool wide = false;
   // True when every step is a zero-alpha-preserving pointwise GPU effect, so

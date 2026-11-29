@@ -39,7 +39,8 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
   st.steps.clear();
   st.stepIds.clear();
   st.stepComposites.clear();
-  st.readsBehind = false, st.wide = false;
+  st.readsBehind = false, st.readsBackdropDirect = false,
+  st.hasEndImage = false, st.wide = false;
   std::vector<std::shared_ptr<AviutlRun>> scripts;
   std::vector<std::shared_ptr<AePluginRun>> plugins;
   std::vector<std::shared_ptr<VisionFxRun>> visions;
@@ -93,6 +94,7 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
       // A script that reads its frame needs what is behind the layer: the stage
       // drawn without this layer's own sheet.
       st.readsBehind |= scripts.back()->behind;
+      st.readsBackdropDirect |= scripts.back()->behind;
       // A script that draws works on the whole stage, as AviUtl2 draws an
       // object on its screen.
       st.wide |= scripts.back()->wide;
@@ -121,11 +123,17 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
     }
     // Backdrop shaders and transitions (defaulting unassigned `endImage` to the
     // live backdrop) need what lies behind this layer.
-    if (ok && std::any_of(built->others.begin(), built->others.end(),
-                          [](const std::string& nm) {
-                            return nm == "backdrop" || nm == "endImage";
-                          }))
-      st.readsBehind = true;
+    if (ok) {
+      for (const std::string& nm : built->others) {
+        if (nm == "backdrop") {
+          st.readsBehind = true;
+          st.readsBackdropDirect = true;
+        } else if (nm == "endImage") {
+          st.readsBehind = true;
+          st.hasEndImage = true;
+        }
+      }
+    }
   }
   // Returns the effect's name: for an @ file the part after '#', otherwise the
   // file stem. Entries may carry an instance-ID prefix, so strip it first.
@@ -506,7 +514,11 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
         });
     if (needsEndBackdrop) {
       backdropSlot = screen_pool_acquire_layer(s, w, h, false, wantHdr);
-      screen_tone(s, st.backdropTex, backdropSlot->colorTarget, w, h, true);
+      static const float kIdentityH[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+      screen_project_backdrop(
+          s, st.backdropTex, backdropSlot->colorTarget, w, h,
+          st.hasBackdropHomography ? st.backdropHomography : kIdentityH,
+          s.toneKeep);
       st.backdropSrgb = backdropSlot->tex;
     }
   }

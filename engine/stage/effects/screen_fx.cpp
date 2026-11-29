@@ -117,7 +117,11 @@ void screen_draw(Stage& s, ScreenStack& st, ScreenFx& fx, Texture* from,
     screen_compute_draw(s, st, fx, from, to, numbers, w, h, over);
     return;
   }
-  std::copy(fx.source ? st.own : st.frame, (fx.source ? st.own : st.frame) + 4,
+  const bool useOwn =
+      fx.source ||
+      std::find(fx.others.begin(), fx.others.end(), "endImage") !=
+          fx.others.end();
+  std::copy(useOwn ? st.own : st.frame, (useOwn ? st.own : st.frame) + 4,
             fx.frame);
   const auto passing = [&](int t) {
     for (int i = 0; i < 2; ++i) {

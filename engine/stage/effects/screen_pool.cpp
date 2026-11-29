@@ -145,6 +145,9 @@ void screen_cache_off(Stage& s) {
     if (cache->fxComposite)
       interop::drop(s.engine, cache->fxComposite),
           cache->fxComposite = nullptr;
+    if (cache->backdropProject)
+      interop::drop(s.engine, cache->backdropProject),
+          cache->backdropProject = nullptr;
     for (utils::Entity e : cache->maskPending) {
       if (cache->maskScene) cache->maskScene->remove(e);
       s.engine->destroy(e);
@@ -726,6 +729,95 @@ fn blend_rgb(a: vec3<f32>, b: vec3<f32>, mode: i32) -> vec3<f32> {
   Texture* texs[3] = {src, fxOut, extMask ? extMask : src};
   interop::parameters(s.engine, sh, u, sizeof u, slot);
   interop::draw(s.engine, sh, texs, to, w, h, slot);
+}
+
+void screen_project_backdrop(Stage& s, Texture* backdrop, RenderTarget* to,
+                             uint32_t w, uint32_t h, const float hMat[12],
+                             float toneKeep) {
+  if (!backdrop || !to) return;
+  StageFxCache& cache = screen_cache(s);
+  interop::Screen*& sh = cache.backdropProject;
+  if (!sh) {
+    static const char* const kCode = R"(
+@group(0) @binding(0) var srcTex: texture_2d<f32>;
+@group(0) @binding(1) var srcSamp: sampler;
+struct ProjU {
+  h0: vec4<f32>,
+  h1: vec4<f32>,
+  h2: vec4<f32>,
+};
+@group(0) @binding(2) var<uniform> u: ProjU;
+
+fn tone(c: vec3<f32>) -> vec3<f32> {
+  return select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055,
+                c * 12.92, c <= vec3<f32>(0.0031308));
+}
+
+// Forward Khronos PBR Neutral tone mapper (exact inverse of `toneKeepLinear`),
+// recovering linear sRGB from `view_behind` before the sheet reapplies toneKeep.
+fn undo_tone_keep(x: vec3<f32>) -> vec3<f32> {
+  let sRGBTo2020 = mat3x3<f32>(
+    vec3<f32>(0.6274039, 0.0690973, 0.0163914),
+    vec3<f32>(0.3292830, 0.9195404, 0.0880133),
+    vec3<f32>(0.0433131, 0.0113623, 0.8955953)
+  );
+  let rec2020ToSRGB = mat3x3<f32>(
+    vec3<f32>( 1.6604910, -0.1245505, -0.0181508),
+    vec3<f32>(-0.5876411,  1.1328999, -0.1005789),
+    vec3<f32>(-0.0728499, -0.0083494,  1.1187297)
+  );
+  var c = max(sRGBTo2020 * max(x, vec3<f32>(0.0)), vec3<f32>(0.0));
+  let xMin = min(c.r, min(c.g, c.b));
+  let off = select(0.04, xMin - 6.25 * xMin * xMin, xMin < 0.08);
+  c = max(c - vec3<f32>(off), vec3<f32>(0.0));
+  let peak = max(c.r, max(c.g, c.b));
+  if (peak > 0.76) {
+    let d = 0.24;
+    let newPeak = 1.0 - (d * d) / (peak + d - 0.76);
+    c = c * (newPeak / peak);
+    let g = 1.0 - 1.0 / (0.15 * (peak - newPeak) + 1.0);
+    c = mix(c, vec3<f32>(newPeak), g);
+  }
+  return max(rec2020ToSRGB * c, vec3<f32>(0.0));
+}
+
+@fragment fn main(@builtin(position) frag: vec4<f32>,
+                  @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+  let ndc = vec3<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0);
+  let cx = dot(u.h0.xyz, ndc);
+  let cy = dot(u.h1.xyz, ndc);
+  let cw = dot(u.h2.xyz, ndc);
+  if (abs(cw) <= 1e-6) { return vec4<f32>(0.0); }
+  let buv = vec2<f32>((cx / cw) * 0.5 + 0.5, 0.5 - (cy / cw) * 0.5);
+  if (buv.x < 0.0 || buv.x > 1.0 || buv.y < 0.0 || buv.y > 1.0) {
+    return vec4<f32>(0.0);
+  }
+  let p = textureSampleLevel(srcTex, srcSamp, buv, 0.0);
+  if (p.a <= 0.0) { return vec4<f32>(0.0); }
+  var lin = max(p.rgb / p.a, vec3<f32>(0.0));
+  if (u.h0.w > 0.5) {
+    lin = undo_tone_keep(lin);
+  }
+  return vec4<f32>(tone(clamp(lin, vec3<f32>(0.0), vec3<f32>(1.0))) * p.a, p.a);
+}
+)";
+    std::string why;
+    sh = interop::screen(s.engine, "backdrop_project", kCode, 48, &why, 1);
+    if (!sh) {
+      std::fprintf(stderr, "backdrop_project compile failed: %s\n", why.c_str());
+      return;
+    }
+  }
+  if (cache.backdropProjectFrame != s.frameCount) {
+    cache.backdropProjectFrame = s.frameCount;
+    cache.backdropProjectSlot = 0;
+  }
+  const int slot = (int)cache.backdropProjectSlot++;
+  float u[12];
+  std::memcpy(u, hMat, sizeof u);
+  u[3] = toneKeep;
+  interop::parameters(s.engine, sh, u, sizeof u, slot);
+  interop::draw(s.engine, sh, &backdrop, to, w, h, slot);
 }
 
 bool screen_render_mesh_mask(Stage& s, const Mesh* mesh,

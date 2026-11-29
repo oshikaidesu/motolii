@@ -115,10 +115,12 @@ void thing_fx_stand(Stage& s, ThingFx& e, const math::mat4& place, float2 half,
   // match the quantized spill radius (8px for zero-alpha-preserving chains)
   // instead of the 128px ISF bake margin.
   double roomPx = 128.0;
-  if (e.st.boundPadPx >= 0.0 && !e.st.anyHasFrameRect) {
-    roomPx = e.st.boundPadPx <= 0.0
-                 ? 8.0
-                 : std::ceil((e.st.boundPadPx + 8.0) / 64.0) * 64.0;
+  if (e.st.boundPadPx >= 0.0) {
+    if (e.st.boundPadPx <= 0.0) {
+      roomPx = e.st.hasEndImage ? 0.0 : 8.0;
+    } else if (!e.st.anyHasFrameRect) {
+      roomPx = std::ceil((e.st.boundPadPx + 8.0) / 64.0) * 64.0;
+    }
   } else if (e.st.allPointwiseTight) {
     roomPx = 8.0;
   }
