@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -34,9 +35,10 @@ struct DocKeys {
   bool has_explicit_easing = false;
 };
 
-// Lightweight derived caches (compiled SQLite easing statements and parsed
-// macro maps). Primary layer/property/keyframe reads live in DocMemStore
+// Lightweight derived caches (compiled native easing ASTs and parsed macro
+// maps). Primary layer/property/keyframe/easing reads live in DocMemStore
 // (core_bridge.h) and auto-refresh on SQLite generation changes.
+struct EasingExpr;
 struct DocValueCache {
   // Hash that lets a map be searched with a std::string_view without building a
   // std::string.
@@ -46,9 +48,8 @@ struct DocValueCache {
       return std::hash<std::string_view>{}(n);
     }
   };
-  // Prepared SQLite statements for an easing by its name and by its expression.
-  // Each is prepared once and then evaluated by SQLite.
-  std::map<std::string, sqlite3_stmt*> named, expression_statements;
+  // Compiled native ASTs for custom easing expressions (zero SQLite VM).
+  std::unordered_map<std::string, std::shared_ptr<EasingExpr>> easing_ast;
   // Parsed user macro mappings (`macro_map` word property) per layer:
   // prop_name -> {macro slot 1..8, doc-unit min, doc-unit max}.
   struct MacroTarget {
@@ -91,22 +92,15 @@ void doc_forget_keys(Doc& d, int layer);
 // property are sorted by it; the others keep their creation order. The result
 // is cached until doc_forget.
 const std::vector<int>& doc_laid(Doc& d);
-// Returns a prepared statement that evaluates an easing expression, cached by
-// expression text. Returns nullptr if SQLite rejects the expression; d.error
-// then holds the reason. The statement binds, in order: u, t, d, a, b, p1, p2,
-// p3, p4.
-sqlite3_stmt* doc_expression_statement(Doc& d, const std::string& expression);
-// Runs an easing statement from doc_expression_statement. `u` is progress
-// through the segment, `t` is seconds into it, `length` is its duration in
-// seconds, `a` and `b` are the keyframe values at its ends, and `p` points to
-// the four easing parameters. Returns the eased value, or `a` if the statement
-// yields no row.
-double doc_went(sqlite3_stmt* statement, double u, double t, double length,
-                double a, double b, const double* p);
-// Returns the prepared statement for the easing called `name`, or nullptr if
-// there is none. The project's own easing table is searched first, then the
-// built-in easings in easing_names.h. Results are cached by name.
-sqlite3_stmt* doc_easing_named(Doc& d, const std::string& name);
+// Returns true if `name` is defined in the project's easing table or built-in
+// named_ways (served from DocMemStore with zero SQLite queries).
+bool doc_easing_has_named(Doc& d, const std::string& name);
+// Evaluates a custom easing formula natively in C++ (zero SQLite VM).
+// Supports variables u, t, d, a, b, p1..p4, math funcs, bezier(), way()/easing(),
+// anime(), comparisons, and CASE WHEN expressions. Returns false on syntax/eval error.
+bool doc_easing_eval(Doc& d, const std::string& expression, double u, double t,
+                     double length, double a, double b, const double* p,
+                     double& out, std::string* error = nullptr);
 // Evaluates a keyframe segment that uses an easing defined in the project.
 // `own` is the easing name followed by up to four numeric parameters. `u` is
 // progress through the segment, `t` is seconds into it, `length` is its

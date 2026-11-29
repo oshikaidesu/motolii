@@ -43,7 +43,7 @@ struct DocMemStore {
   std::vector<int> laid;
   std::unordered_map<int, WordMap> words;
   std::unordered_map<int, KeyMap> keys;
-  std::unordered_map<int, std::map<std::string, core::Property>> raw_props;
+  std::unordered_map<std::string, std::string> easings;
 };
 
 struct DocDagState {
@@ -70,6 +70,9 @@ void doc_core_refresh_store(Doc& d);
 void doc_core_reload_layer(Doc& d, int layer);
 // Marks the in-memory store dirty so the next read refreshes from SQLite.
 void doc_core_invalidate_store(Doc& d);
+// Clears all derived document caches (macros, relations, easing ASTs, scripted
+// place cache, look JSON holders) when store generation advances.
+void doc_clear_derived_caches(Doc& d);
 
 // Synchronizes `d.core` and `d.dag` with the in-memory store + drag overlay
 // state and evaluates the DAG for frame `now` with zero SQLite queries.

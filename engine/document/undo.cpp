@@ -346,67 +346,6 @@ Doc* doc_open(Stage& s, const char* path) {
                "pragma cache_size = -16000;"
                "pragma mmap_size = 67108864;",
                nullptr, nullptr, nullptr);
-  // SQL function bezier(u, x1, y1, x2, y2): how far a cubic Bezier easing with
-  // handles (x1, y1) and (x2, y2) has gone at u. It is the same function the
-  // built-in Bezier easing uses, and an easing defined in the project can call
-  // it.
-  sqlite3_create_function(
-      d->file, "bezier", 5, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nullptr,
-      [](sqlite3_context* c, int, sqlite3_value** v) {
-        sqlite3_result_double(
-            c, interp_bezier(interp_clamp(sqlite3_value_double(v[1]), 0.0, 1.0),
-                             sqlite3_value_double(v[2]),
-                             interp_clamp(sqlite3_value_double(v[3]), 0.0, 1.0),
-                             sqlite3_value_double(v[4]),
-                             sqlite3_value_double(v[0])));
-      },
-      nullptr, nullptr);
-  // SQL function anime(text, u): how far an anime.js easing has gone at u,
-  // written as anime.js writes it, for example anime('outElastic(1, .3)', u).
-  // Implemented in script.h. An invalid easing raises an SQL error.
-  sqlite3_create_function(
-      d->file, "anime", 2, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nullptr,
-      [](sqlite3_context* c, int, sqlite3_value** v) {
-        static const std::string bundle =
-            (doc_engine("third_party/anime") / "anime.umd.min.js")
-                .generic_string();
-        std::string error;
-        const double went =
-            anime_ease(bundle, (const char*)sqlite3_value_text(v[0]),
-                       sqlite3_value_double(v[1]), &error);
-        if (error.empty())
-          sqlite3_result_double(c, went);
-        else
-          sqlite3_result_error(c, error.c_str(), -1);
-      },
-      nullptr, nullptr);
-  // SQL functions easing(text, u) and way(text, u): how far the easing named by
-  // `text` has gone at u, for example easing('Cyclic', u) or easing('Bezier .2
-  // 0 0 1', u). Easings can therefore be layered over one another: one through
-  // another, multiplied or added, as GSAP's CustomWiggle does with timingEase
-  // and amplitudeEase and F-Curve modifier stack and Noise do.
-  // Each easing begins at its first keyframe and ends at the next, so what they
-  // make does too. `way` is the old name of `easing`. It stays registered
-  // because projects and shelves/ease/*.way written before the rename call it
-  // (rename_words.md section 3).
-  static void (*const ease_by)(sqlite3_context*, int, sqlite3_value**) =
-      [](sqlite3_context* c, int, sqlite3_value** v) {
-        const char* text = (const char*)sqlite3_value_text(v[0]);
-        const std::string said = text ? text : "";
-        const double u = sqlite3_value_double(v[1]);
-        Interp kind;
-        // Outside the open interval (0, 1) the value is returned as it is, so
-        // an overshoot beyond the ends stays an overshoot.
-        sqlite3_result_double(c, u <= 0.0 || u >= 1.0 ? u
-                                 : interp_said(said, &kind) == 0
-                                     ? interp_ease(kind, u)
-                                     : doc_went_by(*(Doc*)sqlite3_user_data(c),
-                                                   said, u, u, 1.0, 0.0, 1.0));
-      };
-  for (const char* name : {"easing", "way"})
-    sqlite3_create_function(d->file, name, 2,
-                            SQLITE_UTF8 | SQLITE_DETERMINISTIC, d, ease_by,
-                            nullptr, nullptr);
   // Wait up to 2 seconds if another program has the project file locked.
   sqlite3_busy_timeout(d->file, 2000);
   if (std::string why; !doc_upgrade(d->file, "main", why))

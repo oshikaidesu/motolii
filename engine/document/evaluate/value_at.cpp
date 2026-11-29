@@ -4,10 +4,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <set>
 #include <sstream>
 #include <string>
@@ -15,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "community/quickjs/script.h"
 #include "document/document.h"
 #include "document/scripts/scripts.h"
 #include "media/live_input.h"
@@ -23,6 +26,7 @@
 #include "media/sound_lipsync.h"
 #include "motion/easing_curves.h"
 #include "motion/easing_names.h"
+#include "shelf/shelf_folders.h"
 #include "stage/effects/screen_fx.h"
 
 namespace motolii {
@@ -38,17 +42,24 @@ bool doc_rows(Doc& d, char* ask,
   return ok;
 }
 
-void doc_forget(Doc& d) {
-  doc_core_invalidate_store(d);
+void doc_clear_derived_caches(Doc& d) {
   d.place_cache.scripted.clear();
-  d.place_cache.halves.clear(), d.place_cache.talls.clear(),
-      d.place_cache.placing.clear();
-  d.value_cache.named.clear(), d.place_cache.tracks.clear(),
-      d.relations.drivers.clear(), d.relations.connects.clear(),
-      d.relations.relationsOf.clear();
+  d.place_cache.tracks.clear();
+  d.value_cache.easing_ast.clear();
   d.value_cache.macro_maps.clear();
   d.value_cache.macro_sources.clear();
+  d.relations.drivers.clear();
+  d.relations.connects.clear();
+  d.relations.relationsOf.clear();
   d.look.jsonHoldersValid = false;
+}
+
+void doc_forget(Doc& d) {
+  doc_core_invalidate_store(d);
+  doc_clear_derived_caches(d);
+  d.place_cache.halves.clear();
+  d.place_cache.talls.clear();
+  d.place_cache.placing.clear();
 }
 
 void doc_forget_keys(Doc& d, int layer) {
@@ -86,57 +97,29 @@ const std::vector<int>& doc_laid(Doc& d) {
   return d.dag_state.store.laid;
 }
 
-sqlite3_stmt* doc_expression_statement(Doc& d, const std::string& expression) {
-  auto ready = d.value_cache.expression_statements.find(expression);
-  if (ready != d.value_cache.expression_statements.end()) return ready->second;
-  sqlite3_stmt* made = nullptr;
-  char* asked = sqlite3_mprintf(
-      "with v(u, t, d, a, b, p1, p2, p3, p4) as (select ?, ?, ?, ?, ?, ?, ?, "
-      "?, ?) select (%s) from v",
-      expression.c_str());
-  if (sqlite3_prepare_v2(d.file, asked, -1, &made, nullptr) != SQLITE_OK)
-    d.error = sqlite3_errmsg(d.file), made = nullptr;
-  sqlite3_free(asked);
-  return made ? d.value_cache.expression_statements[expression] = made
-              : nullptr;
-}
-
-double doc_went(sqlite3_stmt* statement, double u, double t, double length,
-                double a, double b, const double* p) {
-  const double told[] = {u, t, length, a, b, p[0], p[1], p[2], p[3]};
-  for (int i = 0; i < 9; ++i) sqlite3_bind_double(statement, i + 1, told[i]);
-  const double is = sqlite3_step(statement) == SQLITE_ROW
-                        ? sqlite3_column_double(statement, 0)
-                        : a;
-  sqlite3_reset(statement);
-  return is;
-}
-
-sqlite3_stmt* doc_easing_named(Doc& d, const std::string& name) {
-  auto known = d.value_cache.named.find(name);
-  if (known != d.value_cache.named.end()) return known->second;
-  sqlite3_stmt* statement = nullptr;
-  doc_rows(d,
-           sqlite3_mprintf("select expression from easing where name = %Q",
-                           name.c_str()),
-           [&](sqlite3_stmt* row) {
-             statement = doc_expression_statement(
-                 d, (const char*)sqlite3_column_text(row, 0));
-           });
-  // Not defined in the project, so try the built-in easings.
-  if (!statement)
-    for (const auto& one : named_ways)
-      if (name == one.name)
-        statement = doc_expression_statement(
-            d, std::string("a + (b - a) * (") + one.goes + ")");
-  return d.value_cache.named[name] = statement;
-}
+struct EasingExpr {
+  enum class Kind : uint8_t {
+    Number,
+    String,
+    Var,
+    Unary,
+    Binary,
+    Call,
+    Ternary,
+    Case,
+  };
+  Kind kind = Kind::Number;
+  double num = 0.0;
+  std::string text;
+  std::vector<EasingExpr> kids;
+};
 
 namespace {
-// Native evaluation of built-in Cavalry Magic Easing names (easing_names.h)
-// without hitting the SQLite VM. Returns false for custom project easings.
+
+constexpr double kPi = 3.14159265358979323846;
+
+// Native evaluation of built-in Cavalry Magic Easing names (easing_names.h).
 bool eval_builtin_named_way(const std::string& name, double u, double& out) {
-  constexpr double kPi = 3.14159265358979323846;
   if (name == "SlowIn") return out = std::pow(u, 3.0), true;
   if (name == "SlowOut") return out = 1.0 - std::pow(1.0 - u, 3.0), true;
   if (name == "SlowInSlowOut")
@@ -150,7 +133,7 @@ bool eval_builtin_named_way(const std::string& name, double u, double& out) {
     return out = 1.0 - std::exp(-7.0 * u) * std::cos(2.0 * kPi * u) * (1.0 - u),
            true;
   if (name == "BounceOut")
-    return out = 1.0 - std::abs(std::cos(3.5 * kPi * u)) *
+    return out = 1.0 - std::fabs(std::cos(3.5 * kPi * u)) *
                            std::pow(1.0 - u, 2.0),
            true;
   if (name == "Overshoot")
@@ -160,13 +143,544 @@ bool eval_builtin_named_way(const std::string& name, double u, double& out) {
   return false;
 }
 
-// Sentinel stored in d.value_cache.named when a built-in easing has no custom
-// override in the project's easing table, avoiding repeated SQLite lookups.
-sqlite3_stmt* builtin_easing_sentinel() {
-  static char tag = 0;
-  return reinterpret_cast<sqlite3_stmt*>(&tag);
+std::string lower_ascii(std::string_view s) {
+  std::string out(s);
+  for (char& c : out) c = (char)std::tolower((unsigned char)c);
+  return out;
 }
+
+struct EasingParser {
+  const std::string& src;
+  size_t pos = 0;
+  std::string error;
+
+  void skip_ws() {
+    while (pos < src.size() && std::isspace((unsigned char)src[pos])) ++pos;
+  }
+
+  bool match_kw(const char* kw) {
+    skip_ws();
+    const size_t n = std::strlen(kw);
+    if (pos + n > src.size()) return false;
+    for (size_t i = 0; i < n; ++i) {
+      if (std::tolower((unsigned char)src[pos + i]) !=
+          std::tolower((unsigned char)kw[i]))
+        return false;
+    }
+    if (pos + n < src.size() &&
+        (std::isalnum((unsigned char)src[pos + n]) || src[pos + n] == '_'))
+      return false;
+    pos += n;
+    return true;
+  }
+
+  bool match_op(const char* op) {
+    skip_ws();
+    const size_t n = std::strlen(op);
+    if (pos + n > src.size() || src.compare(pos, n, op) != 0) return false;
+    pos += n;
+    return true;
+  }
+
+  bool fail(const std::string& msg) {
+    if (error.empty()) error = msg;
+    return false;
+  }
+
+  bool parse_expr(EasingExpr& out) { return parse_ternary(out); }
+
+  bool parse_ternary(EasingExpr& out) {
+    if (!parse_or(out)) return false;
+    if (match_op("?")) {
+      EasingExpr t, f;
+      if (!parse_expr(t)) return false;
+      if (!match_op(":")) return fail("expected ':' in ternary expression");
+      if (!parse_ternary(f)) return false;
+      EasingExpr node;
+      node.kind = EasingExpr::Kind::Ternary;
+      node.kids = {std::move(out), std::move(t), std::move(f)};
+      out = std::move(node);
+    }
+    return true;
+  }
+
+  bool parse_or(EasingExpr& out) {
+    if (!parse_and(out)) return false;
+    while (match_op("||") || match_kw("or")) {
+      EasingExpr rhs;
+      if (!parse_and(rhs)) return false;
+      EasingExpr node;
+      node.kind = EasingExpr::Kind::Binary;
+      node.text = "or";
+      node.kids = {std::move(out), std::move(rhs)};
+      out = std::move(node);
+    }
+    return true;
+  }
+
+  bool parse_and(EasingExpr& out) {
+    if (!parse_cmp(out)) return false;
+    while (match_op("&&") || match_kw("and")) {
+      EasingExpr rhs;
+      if (!parse_cmp(rhs)) return false;
+      EasingExpr node;
+      node.kind = EasingExpr::Kind::Binary;
+      node.text = "and";
+      node.kids = {std::move(out), std::move(rhs)};
+      out = std::move(node);
+    }
+    return true;
+  }
+
+  bool parse_cmp(EasingExpr& out) {
+    if (!parse_add(out)) return false;
+    for (;;) {
+      std::string op;
+      if (match_op("<=")) op = "<=";
+      else if (match_op(">=")) op = ">=";
+      else if (match_op("<>") || match_op("!=")) op = "!=";
+      else if (match_op("==") || match_op("=")) op = "=";
+      else if (match_op("<")) op = "<";
+      else if (match_op(">")) op = ">";
+      else break;
+      EasingExpr rhs;
+      if (!parse_add(rhs)) return false;
+      EasingExpr node;
+      node.kind = EasingExpr::Kind::Binary;
+      node.text = std::move(op);
+      node.kids = {std::move(out), std::move(rhs)};
+      out = std::move(node);
+    }
+    return true;
+  }
+
+  bool parse_add(EasingExpr& out) {
+    if (!parse_mul(out)) return false;
+    for (;;) {
+      std::string op;
+      if (match_op("+")) op = "+";
+      else if (match_op("-")) op = "-";
+      else break;
+      EasingExpr rhs;
+      if (!parse_mul(rhs)) return false;
+      EasingExpr node;
+      node.kind = EasingExpr::Kind::Binary;
+      node.text = std::move(op);
+      node.kids = {std::move(out), std::move(rhs)};
+      out = std::move(node);
+    }
+    return true;
+  }
+
+  bool parse_mul(EasingExpr& out) {
+    if (!parse_unary(out)) return false;
+    for (;;) {
+      std::string op;
+      if (match_op("*")) op = "*";
+      else if (match_op("/")) op = "/";
+      else if (match_op("%")) op = "%";
+      else break;
+      EasingExpr rhs;
+      if (!parse_unary(rhs)) return false;
+      EasingExpr node;
+      node.kind = EasingExpr::Kind::Binary;
+      node.text = std::move(op);
+      node.kids = {std::move(out), std::move(rhs)};
+      out = std::move(node);
+    }
+    return true;
+  }
+
+  bool parse_unary(EasingExpr& out) {
+    if (match_op("+")) return parse_unary(out);
+    if (match_op("-")) {
+      EasingExpr sub;
+      if (!parse_unary(sub)) return false;
+      out.kind = EasingExpr::Kind::Unary;
+      out.text = "-";
+      out.kids = {std::move(sub)};
+      return true;
+    }
+    if (match_op("!") || match_kw("not")) {
+      EasingExpr sub;
+      if (!parse_unary(sub)) return false;
+      out.kind = EasingExpr::Kind::Unary;
+      out.text = "not";
+      out.kids = {std::move(sub)};
+      return true;
+    }
+    return parse_primary(out);
+  }
+
+  bool parse_primary(EasingExpr& out) {
+    skip_ws();
+    if (pos >= src.size()) return fail("unexpected end of easing expression");
+
+    if (match_kw("case")) {
+      out.kind = EasingExpr::Kind::Case;
+      out.kids.clear();
+      const size_t save = pos;
+      const bool hasBase = !match_kw("when");
+      pos = save;
+      out.num = hasBase ? 1.0 : 0.0;
+      if (hasBase) {
+        EasingExpr base;
+        if (!parse_expr(base)) return false;
+        out.kids.push_back(std::move(base));
+      }
+      int branches = 0;
+      while (match_kw("when")) {
+        EasingExpr cond, val;
+        if (!parse_expr(cond)) return false;
+        if (!match_kw("then")) return fail("expected THEN in CASE expression");
+        if (!parse_expr(val)) return false;
+        out.kids.push_back(std::move(cond));
+        out.kids.push_back(std::move(val));
+        ++branches;
+      }
+      if (branches == 0) return fail("expected WHEN in CASE expression");
+      if (match_kw("else")) {
+        EasingExpr el;
+        if (!parse_expr(el)) return false;
+        out.kids.push_back(std::move(el));
+      } else {
+        EasingExpr zero;
+        zero.kind = EasingExpr::Kind::Number;
+        zero.num = 0.0;
+        out.kids.push_back(std::move(zero));
+      }
+      if (!match_kw("end")) return fail("expected END in CASE expression");
+      return true;
+    }
+
+    if (src[pos] == '(') {
+      ++pos;
+      if (!parse_expr(out)) return false;
+      if (!match_op(")")) return fail("missing ')' in easing expression");
+      return true;
+    }
+
+    if (src[pos] == '\'' || src[pos] == '"') {
+      const char quote = src[pos++];
+      std::string s;
+      bool closed = false;
+      while (pos < src.size()) {
+        if (src[pos] == quote) {
+          if (pos + 1 < src.size() && src[pos + 1] == quote) {
+            s.push_back(quote);
+            pos += 2;
+            continue;
+          }
+          ++pos;
+          closed = true;
+          break;
+        }
+        s.push_back(src[pos++]);
+      }
+      if (!closed) return fail("unterminated string in easing expression");
+      out.kind = EasingExpr::Kind::String;
+      out.text = std::move(s);
+      return true;
+    }
+
+    if (std::isdigit((unsigned char)src[pos]) ||
+        (src[pos] == '.' && pos + 1 < src.size() &&
+         std::isdigit((unsigned char)src[pos + 1]))) {
+      const char* start = src.c_str() + pos;
+      char* end = nullptr;
+      const double v = std::strtod(start, &end);
+      if (!end || end == start) return fail("invalid number in easing expression");
+      pos = (size_t)(end - src.c_str());
+      out.kind = EasingExpr::Kind::Number;
+      out.num = v;
+      return true;
+    }
+
+    if (std::isalpha((unsigned char)src[pos]) || src[pos] == '_') {
+      const size_t start = pos;
+      while (pos < src.size() &&
+             (std::isalnum((unsigned char)src[pos]) || src[pos] == '_'))
+        ++pos;
+      const std::string ident =
+          lower_ascii(std::string_view(src).substr(start, pos - start));
+      if (match_op("(")) {
+        out.kind = EasingExpr::Kind::Call;
+        out.text = ident;
+        out.kids.clear();
+        if (!match_op(")")) {
+          for (;;) {
+            EasingExpr arg;
+            if (!parse_expr(arg)) return false;
+            out.kids.push_back(std::move(arg));
+            if (match_op(")")) break;
+            if (!match_op(","))
+              return fail("expected ',' or ')' in function call " + ident);
+          }
+        }
+        return true;
+      }
+      if (ident == "u" || ident == "t" || ident == "d" || ident == "a" ||
+          ident == "b" || ident == "p1" || ident == "p2" || ident == "p3" ||
+          ident == "p4" || ident == "pi") {
+        out.kind = EasingExpr::Kind::Var;
+        out.text = ident;
+        return true;
+      }
+      return fail("unknown identifier in easing expression: " + ident);
+    }
+
+    return fail(std::string("unexpected character in easing expression: ") +
+                src[pos]);
+  }
+};
+
+struct EasingEvalCtx {
+  Doc& d;
+  double u, t, length, a, b;
+  const double* p;
+  int depth = 0;
+  std::string* error = nullptr;
+
+  bool fail(const std::string& msg) {
+    if (error && error->empty()) *error = msg;
+    return false;
+  }
+
+  bool eval(const EasingExpr& e, double& out) {
+    switch (e.kind) {
+      case EasingExpr::Kind::Number:
+        out = e.num;
+        return true;
+      case EasingExpr::Kind::String:
+        out = std::strtod(e.text.c_str(), nullptr);
+        return true;
+      case EasingExpr::Kind::Var:
+        if (e.text == "u") out = u;
+        else if (e.text == "t") out = t;
+        else if (e.text == "d") out = length;
+        else if (e.text == "a") out = a;
+        else if (e.text == "b") out = b;
+        else if (e.text == "p1") out = p[0];
+        else if (e.text == "p2") out = p[1];
+        else if (e.text == "p3") out = p[2];
+        else if (e.text == "p4") out = p[3];
+        else if (e.text == "pi") out = kPi;
+        else return fail("unknown variable: " + e.text);
+        return true;
+      case EasingExpr::Kind::Unary: {
+        double v = 0.0;
+        if (!eval(e.kids[0], v)) return false;
+        out = (e.text == "-") ? -v : (v == 0.0 ? 1.0 : 0.0);
+        return true;
+      }
+      case EasingExpr::Kind::Binary: {
+        double l = 0.0;
+        if (!eval(e.kids[0], l)) return false;
+        if (e.text == "and") {
+          if (l == 0.0) return out = 0.0, true;
+          double r = 0.0;
+          if (!eval(e.kids[1], r)) return false;
+          return out = (r != 0.0 ? 1.0 : 0.0), true;
+        }
+        if (e.text == "or") {
+          if (l != 0.0) return out = 1.0, true;
+          double r = 0.0;
+          if (!eval(e.kids[1], r)) return false;
+          return out = (r != 0.0 ? 1.0 : 0.0), true;
+        }
+        double r = 0.0;
+        if (!eval(e.kids[1], r)) return false;
+        if (e.text == "+") out = l + r;
+        else if (e.text == "-") out = l - r;
+        else if (e.text == "*") out = l * r;
+        else if (e.text == "/") out = (r == 0.0 ? 0.0 : l / r);
+        else if (e.text == "%") out = (r == 0.0 ? 0.0 : std::fmod(l, r));
+        else if (e.text == "<") out = l < r ? 1.0 : 0.0;
+        else if (e.text == "<=") out = l <= r ? 1.0 : 0.0;
+        else if (e.text == ">") out = l > r ? 1.0 : 0.0;
+        else if (e.text == ">=") out = l >= r ? 1.0 : 0.0;
+        else if (e.text == "=") out = l == r ? 1.0 : 0.0;
+        else if (e.text == "!=") out = l != r ? 1.0 : 0.0;
+        else return fail("unknown operator: " + e.text);
+        return true;
+      }
+      case EasingExpr::Kind::Ternary: {
+        double c = 0.0;
+        if (!eval(e.kids[0], c)) return false;
+        return eval(c != 0.0 ? e.kids[1] : e.kids[2], out);
+      }
+      case EasingExpr::Kind::Case: {
+        const bool hasBase = e.num != 0.0;
+        double base = 0.0;
+        size_t i = 0;
+        if (hasBase) {
+          if (!eval(e.kids[0], base)) return false;
+          i = 1;
+        }
+        const size_t endPairs = e.kids.size() - 1;
+        for (; i + 1 < endPairs; i += 2) {
+          double cond = 0.0;
+          if (!eval(e.kids[i], cond)) return false;
+          if (hasBase ? (cond == base) : (cond != 0.0))
+            return eval(e.kids[i + 1], out);
+        }
+        return eval(e.kids.back(), out);
+      }
+      case EasingExpr::Kind::Call: {
+        const std::string& fn = e.text;
+        if (fn == "pi") {
+          if (!e.kids.empty()) return fail("pi() takes no arguments");
+          return out = kPi, true;
+        }
+        if (fn == "way" || fn == "easing") {
+          if (e.kids.size() != 2 || e.kids[0].kind != EasingExpr::Kind::String)
+            return fail(fn + "() expects (name, u)");
+          if (depth >= 16) return out = u, true;
+          double uu = 0.0;
+          if (!eval(e.kids[1], uu)) return false;
+          if (uu <= 0.0 || uu >= 1.0) return out = uu, true;
+          Interp kind;
+          if (interp_said(e.kids[0].text, &kind) == 0)
+            return out = interp_ease(kind, uu), true;
+          out = doc_went_by(d, e.kids[0].text, uu, uu, 1.0, 0.0, 1.0);
+          return true;
+        }
+        if (fn == "anime") {
+          if (e.kids.size() != 2 || e.kids[0].kind != EasingExpr::Kind::String)
+            return fail("anime() expects (spec, u)");
+          double uu = 0.0;
+          if (!eval(e.kids[1], uu)) return false;
+          static const std::string bundle =
+              (doc_engine("third_party/anime") / "anime.umd.min.js")
+                  .generic_string();
+          std::string err;
+          const double went =
+              anime_ease(bundle, e.kids[0].text.c_str(), uu, &err);
+          if (!err.empty()) return fail(err);
+          return out = went, true;
+        }
+        std::vector<double> args;
+        args.reserve(e.kids.size());
+        for (const EasingExpr& k : e.kids) {
+          double v = 0.0;
+          if (!eval(k, v)) return false;
+          args.push_back(v);
+        }
+        if (fn == "bezier") {
+          if (args.size() != 5) return fail("bezier() expects 5 arguments");
+          out = interp_bezier(interp_clamp(args[1], 0.0, 1.0), args[2],
+                              interp_clamp(args[3], 0.0, 1.0), args[4],
+                              args[0]);
+          return true;
+        }
+        if (args.size() == 1) {
+          const double x = args[0];
+          if (fn == "sin") return out = std::sin(x), true;
+          if (fn == "cos") return out = std::cos(x), true;
+          if (fn == "tan") return out = std::tan(x), true;
+          if (fn == "asin") return out = std::asin(x), true;
+          if (fn == "acos") return out = std::acos(x), true;
+          if (fn == "atan") return out = std::atan(x), true;
+          if (fn == "sinh") return out = std::sinh(x), true;
+          if (fn == "cosh") return out = std::cosh(x), true;
+          if (fn == "tanh") return out = std::tanh(x), true;
+          if (fn == "exp") return out = std::exp(x), true;
+          if (fn == "log" || fn == "ln") return out = std::log(x), true;
+          if (fn == "log10") return out = std::log10(x), true;
+          if (fn == "log2") return out = std::log2(x), true;
+          if (fn == "sqrt") return out = std::sqrt(x), true;
+          if (fn == "abs") return out = std::fabs(x), true;
+          if (fn == "floor") return out = std::floor(x), true;
+          if (fn == "ceil" || fn == "ceiling") return out = std::ceil(x), true;
+          if (fn == "round") return out = std::round(x), true;
+        } else if (args.size() == 2) {
+          if (fn == "pow" || fn == "power")
+            return out = std::pow(args[0], args[1]), true;
+          if (fn == "atan2") return out = std::atan2(args[0], args[1]), true;
+          if (fn == "mod")
+            return out = (args[1] == 0.0 ? 0.0 : std::fmod(args[0], args[1])),
+                   true;
+          if (fn == "round") {
+            const double scale = std::pow(10.0, args[1]);
+            return out = std::round(args[0] * scale) / scale, true;
+          }
+        }
+        if (fn == "min" && !args.empty()) {
+          out = *std::min_element(args.begin(), args.end());
+          return true;
+        }
+        if (fn == "max" && !args.empty()) {
+          out = *std::max_element(args.begin(), args.end());
+          return true;
+        }
+        if (fn == "clamp" && args.size() == 3) {
+          out = std::clamp(args[0], args[1], args[2]);
+          return true;
+        }
+        return fail("unknown easing function: " + fn);
+      }
+    }
+    return false;
+  }
+};
+
+std::shared_ptr<EasingExpr> compile_easing_expr(Doc& d,
+                                                const std::string& expression,
+                                                std::string* error) {
+  auto it = d.value_cache.easing_ast.find(expression);
+  if (it != d.value_cache.easing_ast.end()) return it->second;
+  EasingParser parser{expression};
+  auto ast = std::make_shared<EasingExpr>();
+  if (!parser.parse_expr(*ast)) {
+    const std::string msg =
+        parser.error.empty() ? "invalid easing expression" : parser.error;
+    if (error) *error = msg;
+    d.error = msg;
+    return nullptr;
+  }
+  parser.skip_ws();
+  if (parser.pos != expression.size()) {
+    const std::string msg = "unexpected trailing text in easing expression: " +
+                            expression.substr(parser.pos);
+    if (error) *error = msg;
+    d.error = msg;
+    return nullptr;
+  }
+  d.value_cache.easing_ast[expression] = ast;
+  return ast;
+}
+
 }  // namespace
+
+bool doc_easing_has_named(Doc& d, const std::string& name) {
+  doc_core_refresh_store(d);
+  if (d.dag_state.store.easings.count(name)) return true;
+  for (const auto& one : named_ways)
+    if (name == one.name) return true;
+  return false;
+}
+
+bool doc_easing_eval(Doc& d, const std::string& expression, double u, double t,
+                     double length, double a, double b, const double* p,
+                     double& out, std::string* error) {
+  std::shared_ptr<EasingExpr> ast = compile_easing_expr(d, expression, error);
+  if (!ast) return false;
+  static thread_local int depth = 0;
+  struct Guard {
+    int& d;
+    Guard(int& d) : d(d) { ++d; }
+    ~Guard() { --d; }
+  } guard{depth};
+  if (depth > 16) return out = a, true;
+  std::string localErr;
+  EasingEvalCtx ctx{d, u, t, length, a, b, p, depth, &localErr};
+  if (!ctx.eval(*ast, out)) {
+    if (error) *error = localErr;
+    d.error = localErr;
+    return false;
+  }
+  return true;
+}
 
 double doc_went_by(Doc& d, const std::string& own, double u, double t,
                    double length, double a, double b) {
@@ -175,32 +689,24 @@ double doc_went_by(Doc& d, const std::string& own, double u, double t,
   double p[4] = {0, 0, 0, 0};
   said >> easing;
   for (double& one : p) said >> one;
-  auto known = d.value_cache.named.find(easing);
-  if (known != d.value_cache.named.end() &&
-      known->second == builtin_easing_sentinel()) {
-    double f = 0.0;
-    return eval_builtin_named_way(easing, u, f) ? a + (b - a) * f : a;
+  doc_core_refresh_store(d);
+  if (const auto it = d.dag_state.store.easings.find(easing);
+      it != d.dag_state.store.easings.end()) {
+    double out = a;
+    return doc_easing_eval(d, it->second, u, t, length, a, b, p, out) ? out : a;
   }
-  if (known == d.value_cache.named.end()) {
-    bool hasCustom = false;
-    doc_rows(d,
-             sqlite3_mprintf("select 1 from easing where name = %Q",
-                             easing.c_str()),
-             [&](sqlite3_stmt*) { hasCustom = true; });
-    if (!hasCustom) {
-      double f = 0.0;
-      if (eval_builtin_named_way(easing, u, f)) {
-        d.value_cache.named[easing] = builtin_easing_sentinel();
-        return a + (b - a) * f;
-      }
+  double f = 0.0;
+  if (eval_builtin_named_way(easing, u, f)) return a + (b - a) * f;
+  for (const auto& one : named_ways) {
+    if (easing == one.name) {
+      double out = a;
+      return doc_easing_eval(d, std::string("a + (b - a) * (") + one.goes + ")",
+                             u, t, length, a, b, p, out)
+                 ? out
+                 : a;
     }
   }
-  sqlite3_stmt* statement = doc_easing_named(d, easing);
-  if (!statement || statement == builtin_easing_sentinel()) {
-    double f = 0.0;
-    return eval_builtin_named_way(easing, u, f) ? a + (b - a) * f : a;
-  }
-  return doc_went(statement, u, t, length, a, b, p);
+  return a;
 }
 
 namespace {

@@ -346,5 +346,41 @@ TEST(CoreBridge, IncrementalCoreAndDagSyncSkipsUntouchedLayersDuringDragAndPlayb
   EXPECT_EQ(d.dag.sync_cache().topologyBuilds, 1u);
 }
 
+TEST(CoreBridge, NativeEasingAstEvaluatesWithoutSqliteVmAndAutoInvalidates) {
+  BridgeDoc env;
+  Doc& d = *env.d;
+  // Define custom easings using bezier(), way(), CASE WHEN, and SQL '' escaping.
+  sqlite3_exec(
+      d.file,
+      "insert into easing(name, expression) values "
+      "('Snappy', 'a + (b - a) * bezier(u, .2, 0, 0, 1)'),"
+      "('Reverse:Hold', 'a + (b - a) * (1 - way(''Hold'', 1 - u))'),"
+      "('StepHalf', 'case when u < 0.5 then a else b end');",
+      nullptr, nullptr, nullptr);
+
+  // Prime store once; repeated evaluations do ZERO SQLite scans.
+  EXPECT_TRUE(doc_easing_has_named(d, "Snappy"));
+  EXPECT_TRUE(doc_easing_has_named(d, "SlowIn"));
+  EXPECT_FALSE(doc_easing_has_named(d, "NoSuchEasing"));
+  const uint64_t scansAfterPrime = d.dag_state.store.sql_scans;
+
+  const double midSnappy = doc_went_by(d, "Snappy", 0.5, 0.5, 1.0, 0.0, 100.0);
+  EXPECT_GT(midSnappy, 70.0);
+  EXPECT_LT(midSnappy, 99.0);
+  EXPECT_NEAR(doc_went_by(d, "Reverse:Hold", 0.5, 0.5, 1.0, 10.0, 20.0), 20.0,
+              1e-6);
+  EXPECT_NEAR(doc_went_by(d, "StepHalf", 0.25, 0.25, 1.0, 2.0, 8.0), 2.0, 1e-6);
+  EXPECT_NEAR(doc_went_by(d, "StepHalf", 0.75, 0.75, 1.0, 2.0, 8.0), 8.0, 1e-6);
+  EXPECT_EQ(d.dag_state.store.sql_scans, scansAfterPrime);
+
+  // Direct SQLite edit without doc_forget() automatically refreshes easings &
+  // derived caches on next read.
+  sqlite3_exec(d.file,
+               "update easing set expression = 'a + (b - a) * u' where name = "
+               "'StepHalf';",
+               nullptr, nullptr, nullptr);
+  EXPECT_NEAR(doc_went_by(d, "StepHalf", 0.25, 0.25, 1.0, 2.0, 8.0), 3.5, 1e-6);
+}
+
 }  // namespace
 }  // namespace motolii

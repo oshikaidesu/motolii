@@ -93,7 +93,7 @@ bool doc_easing(Doc& d, int layer, const char* name, double at,
   said >> named;
   while (said >> p) ++numbers;
   said.clear();
-  if (of_the_nine < 0 && !doc_easing_named(d, named))
+  if (of_the_nine < 0 && !doc_easing_has_named(d, named))
     return d.error = "an easing is one of: " + doc_easings(d), false;
   if (of_the_nine < 0 && (said >> more || numbers > 4))
     return d.error =
@@ -110,14 +110,14 @@ bool doc_define(Doc& d, const char* name, const char* expression) {
   if (interp_said(name, &kind) >= 0)
     return d.error = std::string(name) + " is one of the nine kinds already",
            false;
-  sqlite3_stmt* statement = doc_expression_statement(d, expression);
-  if (!statement) return false;
   const double p[4] = {1, 1, 1, 1}, tried[2][3] = {{0, 1, 1}, {2, -5, 3}};
   // Each trial is {a, b, seconds}: a segment from value a to value b lasting
   // that long.
   for (const auto& s : tried) {
-    const double from = doc_went(statement, 0, 0, s[2], s[0], s[1], p),
-                 to = doc_went(statement, 1, s[2], s[2], s[0], s[1], p);
+    double from = 0.0, to = 0.0;
+    if (!doc_easing_eval(d, expression, 0, 0, s[2], s[0], s[1], p, from) ||
+        !doc_easing_eval(d, expression, 1, s[2], s[2], s[0], s[1], p, to))
+      return false;
     char why[160];
     if (std::isfinite(from) && std::isfinite(to) &&
         std::fabs(from - s[0]) < 1e-6 && std::fabs(to - s[1]) < 1e-6)

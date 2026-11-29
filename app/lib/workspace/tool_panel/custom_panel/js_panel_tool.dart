@@ -151,11 +151,10 @@ class _JsPanelToolState extends State<JsPanelTool> {
       writePanelPresets(widget.panel.name, nextPresets);
       setState(() {});
     }
-    final ops = [for (final o in res.ops) panelDocOpOf(o)];
-    if (ops.isNotEmpty || (!live && _panelGestureActive)) {
+    if (res.ops.isNotEmpty || (!live && _panelGestureActive)) {
       _panelGestureActive = live;
       _liveWs = live ? ws : null;
-      applyCustomPanelLiveAction(ws, ops, live: live);
+      applyCustomPanelLiveAction(ws, res.ops, live: live);
     }
   }
 

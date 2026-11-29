@@ -32,39 +32,6 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/tool_panel/custom_panel/js_panel_tool.dart'
     show JsPanelTool;
 
-/// One document mutation produced by a custom panel's `onAction` or an ACP agent.
-typedef PanelDocOp = ({
-  String op,
-  int layer,
-  String name,
-  String word,
-  String kind,
-  String file,
-  String ease,
-  String mode,
-  double? value,
-  double? at,
-  double? x,
-  double? y,
-  List<int> layers,
-});
-
-PanelDocOp panelDocOpOf(PanelOp o) => (
-  op: o.op,
-  layer: o.layer,
-  name: o.name,
-  word: o.word,
-  kind: o.kind,
-  file: o.file,
-  ease: o.ease,
-  mode: o.mode,
-  value: o.value,
-  at: o.at,
-  x: o.x,
-  y: o.y,
-  layers: o.layers,
-);
-
 /// True when the engine handle is open and can evaluate QuickJS panels.
 bool customPanelsReady(WorkspaceController ws) => ws.inside != null;
 
@@ -102,6 +69,108 @@ bool customPanelsReady(WorkspaceController ws) => ws.inside != null;
 String customPanelListRaw(WorkspaceController ws) =>
     ws.inside?.panelListRaw() ?? '';
 
+double _round3(double v) => double.parse(v.toStringAsFixed(3));
+
+/// Single canonical layer JSON builder shared by Vism dock panels (`customPanelCtxJson`)
+/// and custom Inspector cards (`cardCustomUiOf`), including live drag readouts and bounds.
+Map<String, Object?> _panelLayerMap(
+  WorkspaceController ws,
+  Motolii? m,
+  int id,
+  double at, {
+  required Set<int> selSet,
+  required double fps,
+  required double pt,
+  required double compW,
+  required double compH,
+  required bool hasMomentNow,
+}) {
+  double liveNum(String name, double fallback) {
+    if (m == null) return fallback;
+    if (ws.live.isCarry && hasMomentNow) {
+      if (m.shows(id, name, at) case (final v, _)) return v;
+    }
+    return m.valueOrShown(id, name, at) ?? fallback;
+  }
+
+  final l = ws.layers.where((e) => e.id == id).firstOrNull;
+  final b = m?.bounds(id);
+  final shapeWord = m?.word(id, 'shape') ?? '';
+  final hasBox = b != null && b.length >= 4 && pt > 0 && shapeWord != 'null';
+  final wStage = hasBox ? b[2] / pt : 0.0;
+  final hStage = hasBox ? b[3] / pt : 0.0;
+  final cxStage = hasBox ? (b[0] - compW / 2) / pt : 0.0;
+  final cyStage = hasBox ? (compH / 2 - b[1]) / pt : 0.0;
+  final pxX = hasBox ? (b[0] - b[2] / 2).round() : 0;
+  final pxY = hasBox ? (b[1] - b[3] / 2).round() : 0;
+  final pxW = hasBox ? b[2].round() : 0;
+  final pxH = hasBox ? b[3].round() : 0;
+  final engineKind = m?.word(id, 'kind') ?? '';
+  return {
+    'id': id,
+    'name': l?.name ?? m?.word(id, 'name') ?? '',
+    'kind': engineKind.isNotEmpty ? engineKind : (l?.kind.name ?? ''),
+    'shape': shapeWord,
+    'selected': selSet.contains(id),
+    'parent': m?.parentOf(id) ?? 0,
+    'order': m?.value(id, 'order', 0) ?? 0.0,
+    'visible': (m?.valueOrShown(id, 'visible', at) ?? 1.0) > 0.5,
+    'clip': (m?.valueOrShown(id, 'clip', at) ?? 0.0) > 0.5,
+    'script': m?.word(id, 'script') ?? '',
+    'fx': m?.word(id, 'fx') ?? '',
+    'audio_fx': m?.word(id, 'audio_fx') ?? '',
+    'data_file': m?.word(id, 'data_file') ?? '',
+    'data_row': m?.valueOrShown(id, 'data_row', at) ?? 0.0,
+    'keys': [
+      if (l != null)
+        for (final f in l.keys) _round3(f / (fps > 0 ? fps : 60.0)),
+    ],
+    'animated': [
+      if (l != null)
+        for (final lane in l.lanes) lane.name,
+    ],
+    'start': m?.valueOrShown(id, 'start', 0) ?? 0.0,
+    'duration': m?.valueOrShown(id, 'duration', 0) ?? -1.0,
+    'x': liveNum('x', 0.0),
+    'y': liveNum('y', 0.0),
+    'z': liveNum('z', 0.0),
+    'rotate': liveNum('rotate', 0.0),
+    'rotate_x': m?.valueOrShown(id, 'rotate_x', at) ?? 0.0,
+    'rotate_y': m?.valueOrShown(id, 'rotate_y', at) ?? 0.0,
+    'scale_x': liveNum('scale_x', 1.0),
+    'scale_y': liveNum('scale_y', 1.0),
+    'scale_z': m?.valueOrShown(id, 'scale_z', at) ?? 1.0,
+    'anchor_x': m?.valueOrShown(id, 'anchor_x', at) ?? 0.0,
+    'anchor_y': m?.valueOrShown(id, 'anchor_y', at) ?? 0.0,
+    'anchor_z': m?.valueOrShown(id, 'anchor_z', at) ?? 0.0,
+    'opacity': liveNum('opacity', 1.0),
+    'fill': m?.word(id, 'fill') ?? '',
+    'text': m?.word(id, 'text') ?? '',
+    'split': m?.word(id, 'split') ?? '',
+    'space': m?.word(id, 'space') ?? '',
+    'font': m?.word(id, 'file') ?? '',
+    'size': m?.valueOrShown(id, 'size', at) ?? 1.0,
+    'width': _round3(wStage),
+    'height': _round3(hStage),
+    if (hasBox)
+      'rect': {
+        'left': _round3(cxStage - wStage / 2),
+        'right': _round3(cxStage + wStage / 2),
+        'bottom': _round3(cyStage - hStage / 2),
+        'top': _round3(cyStage + hStage / 2),
+      },
+    if (hasBox)
+      'pxRect': {
+        'x': pxX,
+        'y': pxY,
+        'w': pxW,
+        'h': pxH,
+        'right': pxX + pxW,
+        'bottom': pxY + pxH,
+      },
+  };
+}
+
 /// Builds the JSON context object passed to `render(ctx)` and `onAction(action, ctx)`.
 String customPanelCtxJson(
   WorkspaceController ws,
@@ -109,108 +178,37 @@ String customPanelCtxJson(
   Map<String, Object?> presets = const {},
 }) {
   final m = ws.inside;
-  final fps = WorkspaceController.fps;
+  final fps = WorkspaceController.fps.toDouble();
   final at = m?.now ?? (ws.frame / (fps > 0 ? fps : 60.0));
   final selected = ws.many.isNotEmpty ? ws.many.toList() : [?ws.selected];
   final selSet = selected.toSet();
   final hasMomentNow =
       m != null && (m.timeLayout.isNotEmpty || m.momentSnapshot['now'] != null);
-  double liveNum(int layer, String name, double fallback) {
-    if (m == null) return fallback;
-    if (ws.live.isCarry && hasMomentNow) {
-      if (m.shows(layer, name, at) case (final v, _)) return v;
-    }
-    return m.valueOrShown(layer, name, at) ?? fallback;
-  }
 
   final pt = m?.point ?? 1.0;
   final compW = ArtGeometry.comp.width;
   final compH = ArtGeometry.comp.height;
   final stageW = pt > 0 ? compW / pt : compW;
   final stageH = pt > 0 ? compH / pt : compH;
-  double round3(double v) => double.parse(v.toStringAsFixed(3));
   final layers = [
     for (final l in ws.layers)
-      () {
-        final b = m?.bounds(l.id);
-        final shapeWord = m?.word(l.id, 'shape') ?? '';
-        final hasBox =
-            b != null && b.length >= 4 && pt > 0 && shapeWord != 'null';
-        final wStage = hasBox ? b[2] / pt : 0.0;
-        final hStage = hasBox ? b[3] / pt : 0.0;
-        final cxStage = hasBox ? (b[0] - compW / 2) / pt : 0.0;
-        final cyStage = hasBox ? (compH / 2 - b[1]) / pt : 0.0;
-        final pxX = hasBox ? (b[0] - b[2] / 2).round() : 0;
-        final pxY = hasBox ? (b[1] - b[3] / 2).round() : 0;
-        final pxW = hasBox ? b[2].round() : 0;
-        final pxH = hasBox ? b[3].round() : 0;
-        final engineKind = m?.word(l.id, 'kind') ?? '';
-        return {
-          'id': l.id,
-          'name': l.name,
-          'kind': engineKind.isNotEmpty ? engineKind : l.kind.name,
-          'shape': shapeWord,
-          'selected': selSet.contains(l.id),
-          'parent': m?.parentOf(l.id) ?? 0,
-          'order': m?.value(l.id, 'order', 0) ?? 0.0,
-          'visible': (m?.valueOrShown(l.id, 'visible', at) ?? 1.0) > 0.5,
-          'clip': (m?.valueOrShown(l.id, 'clip', at) ?? 0.0) > 0.5,
-          'script': m?.word(l.id, 'script') ?? '',
-          'fx': m?.word(l.id, 'fx') ?? '',
-          'audio_fx': m?.word(l.id, 'audio_fx') ?? '',
-          'data_file': m?.word(l.id, 'data_file') ?? '',
-          'data_row': m?.valueOrShown(l.id, 'data_row', at) ?? 0.0,
-          'keys': [
-            for (final f in l.keys)
-              double.parse((f / (fps > 0 ? fps : 60.0)).toStringAsFixed(3)),
-          ],
-          'animated': [for (final lane in l.lanes) lane.name],
-          'start': m?.valueOrShown(l.id, 'start', 0) ?? 0.0,
-          'duration': m?.valueOrShown(l.id, 'duration', 0) ?? -1.0,
-          'x': liveNum(l.id, 'x', 0.0),
-          'y': liveNum(l.id, 'y', 0.0),
-          'z': liveNum(l.id, 'z', 0.0),
-          'rotate': liveNum(l.id, 'rotate', 0.0),
-          'rotate_x': m?.valueOrShown(l.id, 'rotate_x', at) ?? 0.0,
-          'rotate_y': m?.valueOrShown(l.id, 'rotate_y', at) ?? 0.0,
-          'scale_x': liveNum(l.id, 'scale_x', 1.0),
-          'scale_y': liveNum(l.id, 'scale_y', 1.0),
-          'scale_z': m?.valueOrShown(l.id, 'scale_z', at) ?? 1.0,
-          'anchor_x': m?.valueOrShown(l.id, 'anchor_x', at) ?? 0.0,
-          'anchor_y': m?.valueOrShown(l.id, 'anchor_y', at) ?? 0.0,
-          'anchor_z': m?.valueOrShown(l.id, 'anchor_z', at) ?? 0.0,
-          'opacity': liveNum(l.id, 'opacity', 1.0),
-          'fill': m?.word(l.id, 'fill') ?? '',
-          'text': m?.word(l.id, 'text') ?? '',
-          'split': m?.word(l.id, 'split') ?? '',
-          'space': m?.word(l.id, 'space') ?? '',
-          'font': m?.word(l.id, 'file') ?? '',
-          'size': m?.valueOrShown(l.id, 'size', at) ?? 1.0,
-          'width': round3(wStage),
-          'height': round3(hStage),
-          if (hasBox)
-            'rect': {
-              'left': round3(cxStage - wStage / 2),
-              'right': round3(cxStage + wStage / 2),
-              'bottom': round3(cyStage - hStage / 2),
-              'top': round3(cyStage + hStage / 2),
-            },
-          if (hasBox)
-            'pxRect': {
-              'x': pxX,
-              'y': pxY,
-              'w': pxW,
-              'h': pxH,
-              'right': pxX + pxW,
-              'bottom': pxY + pxH,
-            },
-        };
-      }(),
+      _panelLayerMap(
+        ws,
+        m,
+        l.id,
+        at,
+        selSet: selSet,
+        fps: fps,
+        pt: pt,
+        compW: compW,
+        compH: compH,
+        hasMomentNow: hasMomentNow,
+      ),
   ];
   return jsonEncode({
     'time': at,
     'frame': ws.frame,
-    'fps': fps,
+    'fps': WorkspaceController.fps,
     'duration': WorkspaceController.duration,
     'bpm': m?.value(0, 'bpm', 0) ?? 0.0,
     'marks': [
@@ -220,18 +218,18 @@ String customPanelCtxJson(
     'comp': {
       'width': compW,
       'height': compH,
-      'point': round3(pt),
-      'stageWidth': round3(stageW),
-      'stageHeight': round3(stageH),
-      'left': round3(-stageW / 2),
-      'right': round3(stageW / 2),
-      'bottom': round3(-stageH / 2),
-      'top': round3(stageH / 2),
-      'safeLeft': round3(-stageW * 0.45),
-      'safeRight': round3(stageW * 0.45),
-      'safeBottom': round3(-stageH * 0.45),
-      'safeTop': round3(stageH * 0.45),
-      'fullFrameImageScale': round3(stageH),
+      'point': _round3(pt),
+      'stageWidth': _round3(stageW),
+      'stageHeight': _round3(stageH),
+      'left': _round3(-stageW / 2),
+      'right': _round3(stageW / 2),
+      'bottom': _round3(-stageH / 2),
+      'top': _round3(stageH / 2),
+      'safeLeft': _round3(-stageW * 0.45),
+      'safeRight': _round3(stageW * 0.45),
+      'safeBottom': _round3(-stageH * 0.45),
+      'safeTop': _round3(stageH * 0.45),
+      'fullFrameImageScale': _round3(stageH),
     },
     'selected': selected,
     'isolated_group': ws.isolatedGroup ?? 0,
@@ -301,37 +299,23 @@ CardCustomUi? cardCustomUiOf(
   if (uiFile.isEmpty) return null;
   final presetBucket = 'card_$title';
   Map<String, Object?> layerMap(int id) {
-    final fps = WorkspaceController.fps;
-    final at = ws.frame / (fps > 0 ? fps : 60.0);
-    final pt = m.point;
-    final b = m.bounds(id);
-    final l = ws.layers.where((e) => e.id == id).firstOrNull;
-    return {
-      'id': id,
-      'name': l?.name ?? m.word(id, 'name'),
-      'kind': l?.kind.name ?? m.word(id, 'kind'),
-      'parent': m.parentOf(id),
-      'order': m.value(id, 'order', 0) ?? 0.0,
-      'visible': (m.value(id, 'visible', at) ?? 1.0) > 0.5,
-      'clip': (m.value(id, 'clip', at) ?? 0.0) > 0.5,
-      'fx': m.word(id, 'fx'),
-      'start': m.value(id, 'start', 0) ?? 0.0,
-      'duration': m.value(id, 'duration', 0) ?? -1.0,
-      'x': m.value(id, 'x', at) ?? 0.0,
-      'y': m.value(id, 'y', at) ?? 0.0,
-      'z': m.value(id, 'z', at) ?? 0.0,
-      'rotate': m.value(id, 'rotate', at) ?? 0.0,
-      'scale_x': m.value(id, 'scale_x', at) ?? 1.0,
-      'scale_y': m.value(id, 'scale_y', at) ?? 1.0,
-      'opacity': m.value(id, 'opacity', at) ?? 1.0,
-      'fill': m.word(id, 'fill'),
-      'text': m.word(id, 'text'),
-      'split': m.word(id, 'split'),
-      'space': m.word(id, 'space'),
-      'size': m.value(id, 'size', at) ?? 1.0,
-      'width': b != null && b.length >= 4 && pt > 0 ? b[2] / pt : 0.0,
-      'height': b != null && b.length >= 4 && pt > 0 ? b[3] / pt : 0.0,
-    };
+    final fps = WorkspaceController.fps.toDouble();
+    final at = m.now;
+    final selSet = ws.many.isNotEmpty ? ws.many.toSet() : {?ws.selected};
+    final hasMomentNow =
+        m.timeLayout.isNotEmpty || m.momentSnapshot['now'] != null;
+    return _panelLayerMap(
+      ws,
+      m,
+      id,
+      at,
+      selSet: selSet,
+      fps: fps,
+      pt: m.point,
+      compW: ArtGeometry.comp.width,
+      compH: ArtGeometry.comp.height,
+      hasMomentNow: hasMomentNow,
+    );
   }
 
   return (
@@ -386,7 +370,7 @@ CardCustomUi? cardCustomUiOf(
       }
       if (presetsChanged) writePanelPresets(presetBucket, presets);
       if (ops.isNotEmpty) {
-        applyCustomPanelOps(ws, [for (final o in ops) panelDocOpOf(o)]);
+        applyCustomPanelOps(ws, ops);
       }
     },
   );
@@ -677,12 +661,39 @@ bool _dispatchCommonDocOp(
   }
 }
 
+PanelOp _opWithLayer(PanelOp o, int layer) => PanelOp(
+  op: o.op,
+  layer: layer,
+  name: o.name,
+  word: o.word,
+  svg: o.svg,
+  kind: o.kind,
+  file: o.file,
+  ease: o.ease,
+  mode: o.mode,
+  value: o.value,
+  at: o.at,
+  x: o.x,
+  y: o.y,
+  layers: o.layers,
+  setMap: o.setMap,
+  sayMap: o.sayMap,
+  fxFiles: o.fxFiles,
+  keys: o.keys,
+  raiseBy: o.raiseBy,
+  place: o.place,
+  behindLayer: o.behindLayer,
+  aboveLayer: o.aboveLayer,
+  stagger: o.stagger,
+  children: o.children,
+);
+
 /// Dispatches ops returned by an interactive Vism dock panel (`JsPanelTool`) through
 /// [WorkspaceController.live] so panel authors get zero-SQLite live scrubbing,
 /// automatic multi-selection propagation, single-step undo, and Escape cancel for free.
 void applyCustomPanelLiveAction(
   WorkspaceController ws,
-  List<PanelDocOp> ops, {
+  List<PanelOp> ops, {
   required bool live,
 }) {
   final m = ws.inside;
@@ -780,44 +791,15 @@ void applyCustomPanelLiveAction(
       ws.live.letGo(keep: true);
     } else {
       // One-shot settled click on multi-selection: apply to target + peers in one undo step.
-      final expanded = [
+      final expanded = <PanelOp>[
         for (final o in ops)
           if (!nonDocOps.contains(o.op) && o.layer <= 0 && target > 0)
-            (
-              op: o.op,
-              layer: target,
-              name: o.name,
-              word: o.word,
-              kind: o.kind,
-              file: o.file,
-              ease: o.ease,
-              mode: o.mode,
-              value: o.value,
-              at: o.at,
-              x: o.x,
-              y: o.y,
-              layers: o.layers,
-            )
+            _opWithLayer(o, target)
           else
             o,
         if (peers.isNotEmpty)
           for (final peer in peers)
-            for (final o in docOps)
-              (
-                op: o.op,
-                layer: peer,
-                name: o.name,
-                word: o.word,
-                kind: o.kind,
-                file: o.file,
-                ease: o.ease,
-                mode: o.mode,
-                value: o.value,
-                at: o.at,
-                x: o.x,
-                y: o.y,
-                layers: o.layers,
-              ),
+            for (final o in docOps) _opWithLayer(o, peer),
       ];
       applyCustomPanelOps(ws, expanded);
       return;
@@ -865,7 +847,7 @@ void applyCustomPanelLiveAction(
 /// When [onDone] is given, reports the engine's actual commit result `(done, why)`.
 void applyCustomPanelOps(
   WorkspaceController ws,
-  List<PanelDocOp> ops, {
+  List<PanelOp> ops, {
   bool grouped = true,
   void Function(bool done, String why)? onDone,
 }) {

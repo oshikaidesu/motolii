@@ -122,22 +122,22 @@ double motolii_easing_at(Motolii* m, const char* easing, double u) {
   Interp kind;
   if (interp_said(easing, &kind) == 0) return interp_ease(kind, u);
   return by_look(m, [=] {
-    bool here = false;
-    doc_rows(*m->d,
-             sqlite3_mprintf("select 1 from easing where name = %Q", easing),
-             [&](sqlite3_stmt*) { here = true; });
+    Doc& d = *m->d;
+    doc_core_refresh_store(d);
+    const bool here = d.dag_state.store.easings.count(easing) > 0;
     const auto easings = doc_own_easings();
     const auto own = easings.find(easing);
     // The user's own easing, not yet in this project: evaluate it as its file
     // says. The parameters are all 1.
     if (!here && own != easings.end()) {
       const double p[4] = {1, 1, 1, 1};
-      sqlite3_stmt* expression = doc_expression_statement(*m->d, own->second);
-      return expression ? doc_went(expression, u, u, 1.0, 0.0, 1.0, p) : u;
+      double out = u;
+      return doc_easing_eval(d, own->second, u, u, 1.0, 0.0, 1.0, p, out) ? out
+                                                                          : u;
     }
     // An easing defined in the project, evaluated as between a keyframe of 0
     // and a keyframe of 1 that are one second apart.
-    return doc_went_by(*m->d, easing, u, u, 1.0, 0.0, 1.0);
+    return doc_went_by(d, easing, u, u, 1.0, 0.0, 1.0);
   });
 }
 // Returns the easing of the keyframe of property `name` at time `at`.

@@ -44,13 +44,10 @@ void ingest_keyframe_row(sqlite3_stmt* st, DocMemStore& store) {
       etype == SQLITE_NULL ? nullptr : (const char*)sqlite3_column_text(st, 4);
   const std::string easing = ec ? ec : "";
 
-  auto& prop = store.raw_props[lid][name];
   if (vtype == SQLITE_TEXT) {
     const char* vc = (const char*)sqlite3_column_text(st, 3);
     const std::string text = vc ? vc : "";
     store.words[lid][name] = text;
-    prop.isWord = true;
-    prop.word = text;
     // Preserve numeric fallback for text rows with explicit easing/time metadata
     // if queried via doc_keys_of (matches legacy SQLite column_double behavior).
     if (etype != SQLITE_NULL || at != 0.0) {
@@ -75,15 +72,6 @@ void ingest_keyframe_row(sqlite3_stmt* st, DocMemStore& store) {
     k.interp.push_back(kind);
     k.own.push_back(builtin ? "" : easing);
     if (etype != SQLITE_NULL) k.has_explicit_easing = true;
-
-    if (prop.keyframes.empty() && !prop.isWord && at == 0.0 && easing.empty()) {
-      prop.number = num;
-    } else {
-      if (prop.keyframes.empty() && prop.number != 0.0) {
-        prop.keyframes.push_back({0.0, prop.number, ""});
-      }
-      prop.keyframes.push_back({at, num, easing});
-    }
   }
 }
 
@@ -163,32 +151,48 @@ void sync_one_layer_from_store(Doc& d, int lid) {
         }
       };
 
-  static const std::map<std::string, core::Property> kEmptyProps;
-  const auto rit = store.raw_props.find(lid);
-  const std::map<std::string, core::Property>* baseProps =
-      rit != store.raw_props.end() ? &rit->second : &kEmptyProps;
-
-  std::map<std::string, core::Property> overlaid;
-  const std::map<std::string, core::Property>* propsPtr = baseProps;
-  const bool hasHold = d.held.touches(lid);
-  if (hasHold) {
-    overlaid = *baseProps;
+  // Build props directly from store.words + store.keys (no duplicate raw_props
+  // mirror in RAM), then overlay any active live drag values.
+  std::map<std::string, core::Property> props;
+  if (const auto kit = store.keys.find(lid); kit != store.keys.end()) {
+    for (const auto& [name, k] : kit->second) {
+      if (k.at.empty()) continue;
+      auto& prop = props[name];
+      prop.isWord = false;
+      if (k.at.size() == 1 && k.at[0] == 0.0 && !k.has_explicit_easing) {
+        prop.number = k.value[0];
+      } else {
+        prop.keyframes.reserve(k.at.size());
+        for (size_t i = 0; i < k.at.size(); ++i) {
+          prop.keyframes.push_back(
+              {k.at[i], k.value[i], i < k.own.size() ? k.own[i] : ""});
+        }
+        prop.number = k.value[0];
+      }
+    }
+  }
+  if (const auto wit = store.words.find(lid); wit != store.words.end()) {
+    for (const auto& [name, w] : wit->second) {
+      auto& prop = props[name];
+      prop.isWord = true;
+      prop.word = w;
+    }
+  }
+  if (d.held.touches(lid)) {
     if (d.held.layer == lid)
-      overlayHeld(lid, d.held.tried, d.held.said, overlaid);
+      overlayHeld(lid, d.held.tried, d.held.said, props);
     for (const auto& p : d.held.peers) {
-      if (p.layer == lid) overlayHeld(lid, p.tried, p.said, overlaid);
+      if (p.layer == lid) overlayHeld(lid, p.tried, p.said, props);
     }
     if (const auto bit = d.held.bar_from_start.find(lid);
         bit != d.held.bar_from_start.end()) {
-      auto& prop = overlaid["start"];
+      auto& prop = props["start"];
       prop.isWord = false;
       prop.number = std::max(0.0, bit->second + d.held.bar_shift);
       prop.keyframes.clear();
     }
-    propsPtr = &overlaid;
   }
 
-  const auto& props = *propsPtr;
   const auto getWord = [&](const char* k,
                            const std::string& def = "") -> std::string {
     const auto it = props.find(k);
@@ -273,7 +277,7 @@ void doc_core_refresh_store(Doc& d) {
 
   store.words.clear();
   store.keys.clear();
-  store.raw_props.clear();
+  store.easings.clear();
   store.stage_bg = "000000";
 
   sqlite3_stmt* st = nullptr;
@@ -285,6 +289,17 @@ void doc_core_refresh_store(Doc& d) {
   }
   sqlite3_finalize(st);
 
+  sqlite3_stmt* est = nullptr;
+  if (sqlite3_prepare_v2(d.file, "select name, expression from easing", -1,
+                         &est, nullptr) == SQLITE_OK) {
+    while (sqlite3_step(est) == SQLITE_ROW) {
+      const char* n = (const char*)sqlite3_column_text(est, 0);
+      const char* e = (const char*)sqlite3_column_text(est, 1);
+      if (n) store.easings[n] = e ? e : "";
+    }
+  }
+  sqlite3_finalize(est);
+
   for (const auto& [lid, _] : store.keys) attach_loop_modes(store, lid);
   if (const auto w0 = store.words.find(0); w0 != store.words.end()) {
     if (const auto bg = w0->second.find("background"); bg != w0->second.end())
@@ -292,9 +307,9 @@ void doc_core_refresh_store(Doc& d) {
   }
   rebuild_laid_order(store);
 
-  // Derived macro caches stay coherent automatically whenever the store refreshes.
-  d.value_cache.macro_maps.clear();
-  d.value_cache.macro_sources.clear();
+  // Derived caches stay automatically coherent whenever SQLite advances,
+  // eliminating stale-cache bugs even if doc_forget() was skipped.
+  doc_clear_derived_caches(d);
 
   store.sqlite_changes = changes;
   store.dirty_single_layer = -1;
@@ -312,7 +327,6 @@ void doc_core_reload_layer(Doc& d, int layer) {
   const std::vector<int> prevLaid = store.laid;
   store.words.erase(layer);
   store.keys.erase(layer);
-  store.raw_props.erase(layer);
 
   sqlite3_stmt* st = nullptr;
   const char* sql =

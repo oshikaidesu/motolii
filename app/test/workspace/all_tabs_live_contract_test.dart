@@ -25,7 +25,7 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_sync.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
-    show parseCardUiRenderResponse, parsePanelRenderResponse;
+    show PanelOp, parseCardUiRenderResponse, parsePanelRenderResponse;
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';
@@ -302,7 +302,7 @@ class _FakeStageContext implements StageContext {
   return (ws: ws, spy: spy);
 }
 
-PanelDocOp _op(
+PanelOp _op(
   String op, {
   int layer = 0,
   String name = '',
@@ -310,20 +310,14 @@ PanelDocOp _op(
   double? value,
   String kind = '',
   String file = '',
-}) => (
+}) => PanelOp(
   op: op,
   layer: layer,
   name: name,
   word: word,
   kind: kind,
   file: file,
-  ease: '',
-  mode: '',
   value: value,
-  at: null,
-  x: null,
-  y: null,
-  layers: const [],
 );
 
 void main() {
