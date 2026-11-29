@@ -55,15 +55,19 @@ String _shelfAbout(String file, String fallback) {
   return fallback;
 }
 
+(String, String)? _solidGroupKey;
+(String, List<CreateTile>)? _solidGroupCache;
+
 /// Built-in 3D solids plus every `.js` solid dynamically discovered in `shelves/solids/` and user `solids/`.
 (String, List<CreateTile>) solidGroupOf() {
+  final key = (shelvesFolder(), EffectTiles.own);
+  if (_solidGroupKey == key && _solidGroupCache != null) {
+    return _solidGroupCache!;
+  }
   final builtInFiles = _solidScriptSource.values.toSet();
   final extra = <CreateTile>[];
   final seen = <String>{};
-  for (final dir in [
-    '${shelvesFolder()}/solids',
-    '${EffectTiles.own}/solids',
-  ]) {
+  for (final dir in ['${key.$1}/solids', '${key.$2}/solids']) {
     for (final f in filesUnder(dir, recursive: false)) {
       if (!f.endsWith('.js')) continue;
       final base = f.split('/').last;
@@ -81,17 +85,22 @@ String _shelfAbout(String file, String fallback) {
     }
   }
   extra.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-  return (solidGroup.$1, [...solidGroup.$2, ...extra]);
+  _solidGroupKey = key;
+  return _solidGroupCache = (solidGroup.$1, [...solidGroup.$2, ...extra]);
 }
+
+(String, String)? _materialGroupKey;
+(String, List<CreateTile>)? _materialGroupCache;
 
 /// Built-in materials plus every custom `.mat` shader dynamically discovered in `shelves/materials/` and user `materials/`.
 (String, List<CreateTile>) materialGroupOf() {
+  final key = (shelvesFolder(), EffectTiles.own);
+  if (_materialGroupKey == key && _materialGroupCache != null) {
+    return _materialGroupCache!;
+  }
   final extra = <CreateTile>[];
   final seen = <String>{};
-  for (final dir in [
-    '${shelvesFolder()}/materials',
-    '${EffectTiles.own}/materials',
-  ]) {
+  for (final dir in ['${key.$1}/materials', '${key.$2}/materials']) {
     for (final f in filesUnder(dir, recursive: false)) {
       if (!f.endsWith('.mat')) continue;
       final base = f.split('/').last;
@@ -109,24 +118,41 @@ String _shelfAbout(String file, String fallback) {
     }
   }
   extra.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-  return (materialGroup.$1, [...materialGroup.$2, ...extra]);
+  _materialGroupKey = key;
+  return _materialGroupCache = (
+    materialGroup.$1,
+    [...materialGroup.$2, ...extra],
+  );
 }
 
+(String, String)? _recipeFilesKey;
 Map<String, String>? _recipeFilesCache;
 
-/// Clears the cached [recipeFiles] map when shelf folders change on disk.
-void forgetRecipeFiles() => _recipeFilesCache = null;
+/// Clears cached Create shelf directory scans when shelf folders change on disk.
+void forgetRecipeFiles() {
+  _recipeFilesKey = null;
+  _recipeFilesCache = null;
+  _solidGroupKey = null;
+  _solidGroupCache = null;
+  _materialGroupKey = null;
+  _materialGroupCache = null;
+  forgetExpressionRecipes();
+  forgetCodeFiles();
+}
 
 /// Maps Create recipe names to their backing `.js` files so [CreateTiles] can
 /// key caches by modification time and re-render automatically when edited.
 /// Cached in memory until [forgetRecipeFiles] is called on folder watch events.
 Map<String, String> recipeFiles() {
-  if (_recipeFilesCache case final cached?) return cached;
+  final key = (shelvesFolder(), EffectTiles.own);
+  if (_recipeFilesKey == key && _recipeFilesCache != null) {
+    return _recipeFilesCache!;
+  }
   final by = <String, String>{};
   for (final dir in [
-    '${shelvesFolder()}/create',
-    '${EffectTiles.own}/recipes',
-    '${EffectTiles.own}/create',
+    '${key.$1}/create',
+    '${key.$2}/recipes',
+    '${key.$2}/create',
   ]) {
     for (final f in filesUnder(dir, recursive: true)) {
       if (!f.endsWith('.js')) continue;
@@ -139,6 +165,7 @@ Map<String, String> recipeFiles() {
       }
     }
   }
+  _recipeFilesKey = key;
   return _recipeFilesCache = by;
 }
 

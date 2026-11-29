@@ -86,11 +86,11 @@ LayerCode? layerCode(WorkspaceController ws) {
   );
 }
 
-/// Compact one-line summary of what the agent sees right now, shown above the composer.
-String situationSummary(WorkspaceController ws) {
-  if (!projectOpen(ws)) return 'No project open';
+/// Static prefix of [situationSummary] that only changes with structure/selection,
+/// never on 60fps playhead ticks.
+({List<String> parts, int bpm})? situationPrefix(WorkspaceController ws) {
+  if (!projectOpen(ws)) return null;
   final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
-  final sec = ws.frame / fps;
   final parts = <String>[];
   if (isCodeWorkspace(ws)) parts.add('CODE');
   if (ws.isolatedGroup case final g?) {
@@ -115,10 +115,27 @@ String situationSummary(WorkspaceController ws) {
   } else if (ws.keys.isNotEmpty) {
     parts.add('${ws.keys.length} key${ws.keys.length == 1 ? '' : 's'}');
   }
-  parts.add('${sec.toStringAsFixed(2)}s');
-  if (ws.bpm > 0) parts.add('${ws.bpm.round()} BPM');
-  return parts.join(' · ');
+  return (parts: parts, bpm: ws.bpm > 0 ? ws.bpm.round() : 0);
 }
+
+/// Formats a cached [situationPrefix] with the current playhead time (zero FFI/disk I/O).
+String formatSituation(
+  ({List<String> parts, int bpm})? prefix,
+  WorkspaceController ws,
+) {
+  if (prefix == null) return 'No project open';
+  final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
+  final sec = ws.frame / fps;
+  return [
+    ...prefix.parts,
+    '${sec.toStringAsFixed(2)}s',
+    if (prefix.bpm > 0) '${prefix.bpm} BPM',
+  ].join(' · ');
+}
+
+/// Compact one-line summary of what the agent sees right now, shown above the composer.
+String situationSummary(WorkspaceController ws) =>
+    formatSituation(situationPrefix(ws), ws);
 
 /// Context-routed guide mode so agents receive only the rules needed right now
 /// (cutting prompt clutter and preventing exploration bloat).

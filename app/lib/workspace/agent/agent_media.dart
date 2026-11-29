@@ -38,14 +38,29 @@ class AgentMediaItem {
   }
 }
 
+const _maxDecodedBase64 = 64;
+final _decodedBase64Cache = <String, MemoryImage>{};
+
 /// Resolves an [ImageProvider] from either a local file path or base64 payload.
+/// Reuses decoded [MemoryImage] instances so Flutter's ImageCache hits across streaming rebuilds.
 ImageProvider? resolveAgentMediaProvider(AgentMediaItem item) {
   if (item.path case final p? when p.isNotEmpty) {
     if (fileImageProvider(p) case final img?) return img;
   }
   if (item.base64 case final b64? when b64.isNotEmpty) {
+    final cached = _decodedBase64Cache.remove(b64);
+    if (cached != null) {
+      _decodedBase64Cache[b64] = cached;
+      return cached;
+    }
     try {
-      return MemoryImage(base64Decode(b64));
+      final bytes = base64Decode(b64);
+      final img = MemoryImage(bytes);
+      _decodedBase64Cache[b64] = img;
+      while (_decodedBase64Cache.length > _maxDecodedBase64) {
+        _decodedBase64Cache.remove(_decodedBase64Cache.keys.first);
+      }
+      return img;
     } catch (_) {
       return null;
     }

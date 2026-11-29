@@ -22,9 +22,18 @@ import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/tool_panel/custom_panel/panel_node.dart';
 import 'package:motolii/workspace/tool_panel/custom_panel/panel_renderer.dart';
 
-/// Discovers JS custom panels from the open engine, or returns empty in headless tests.
-List<PanelDescriptor> discoverJsPanels(WorkspaceController ws) =>
-    parsePanelList(customPanelListRaw(ws));
+final _panelListCache = Expando<(int, List<PanelDescriptor>)>('jsPanelList');
+
+/// Discovers JS custom panels from the open engine, cached per document read so ToolPanel builds never rescan 2N+1 times.
+List<PanelDescriptor> discoverJsPanels(WorkspaceController ws) {
+  final cached = _panelListCache[ws];
+  if (cached != null && cached.$1 == ws.reads) return cached.$2;
+  final list = List<PanelDescriptor>.unmodifiable(
+    parsePanelList(customPanelListRaw(ws)),
+  );
+  _panelListCache[ws] = (ws.reads, list);
+  return list;
+}
 
 /// Interactive ToolPanel body backed by a `.js` file evaluated in QuickJS.
 class JsPanelTool extends StatefulWidget {

@@ -43,9 +43,37 @@ class TimelineMediaCache extends ChangeNotifier {
     notifyListeners();
   }
 
+  // Replaces any cached images for [id], disposing old GPU textures so overwritten or late-arriving frames never leak.
+  void _putFrames(int id, (Object, List<ui.Image>?) next) {
+    if (_disposed) {
+      if (next.$2 case final imgs?) {
+        for (final img in imgs) {
+          img.dispose();
+        }
+      }
+      return;
+    }
+    final prev = _frames[id]?.$2;
+    _frames[id] = next;
+    if (prev != null && !identical(prev, next.$2)) {
+      for (final img in prev) {
+        img.dispose();
+      }
+    }
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _disposed = true;
+    for (final entry in _frames.values) {
+      if (entry.$2 case final imgs?) {
+        for (final img in imgs) {
+          img.dispose();
+        }
+      }
+    }
+    _frames.clear();
     super.dispose();
   }
 
@@ -101,15 +129,25 @@ class TimelineMediaCache extends ChangeNotifier {
       ]).then((pngs) async {
         // No frames could be read: the file has sound only.
         if (pngs.any((p) => p == null)) {
-          return _set(() => _frames[l.id] = (key, null));
+          return _putFrames(l.id, (key, null));
         }
-        final read = [
-          for (final p in pngs)
-            (await (await ui.instantiateImageCodec(
-              readImageSync(p!),
-            )).getNextFrame()).image,
-        ];
-        _set(() => _frames[l.id] = (key, read));
+        try {
+          final read = <ui.Image>[];
+          for (final p in pngs) {
+            final bytes = await readImage(p!);
+            if (_disposed) {
+              for (final img in read) {
+                img.dispose();
+              }
+              return;
+            }
+            final codec = await ui.instantiateImageCodec(bytes);
+            read.add((await codec.getNextFrame()).image);
+          }
+          _putFrames(l.id, (key, read));
+        } catch (_) {
+          _putFrames(l.id, (key, null));
+        }
       });
     }
     return _frames[l.id]?.$2;
@@ -127,9 +165,9 @@ class TimelineMediaCache extends ChangeNotifier {
             await readImage(file),
             targetHeight: 48,
           )).getNextFrame()).image;
-          _set(() => _frames[id] = (file, [read]));
+          _putFrames(id, (file, [read]));
         } catch (_) {
-          _set(() => _frames[id] = (file, null));
+          _putFrames(id, (file, null));
         }
       }();
     }

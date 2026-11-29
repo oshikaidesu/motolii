@@ -39,6 +39,10 @@ void main() {
       } else {
         WidgetsFlutterBinding.ensureInitialized();
       }
+      // Cap decoded image memory so browsing large shelves cannot exhaust RAM.
+      PaintingBinding.instance.imageCache
+        ..maximumSize = 400
+        ..maximumSizeBytes = 128 << 20;
       void pushShade() => syncWindowShade(Grey.light);
       Grey.shade.addListener(pushShade);
       ColorTheme.shadeSaid.addListener(pushShade);

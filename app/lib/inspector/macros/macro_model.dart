@@ -249,11 +249,16 @@ typedef MacroBinding = ({int slot, String prop, double min, double max});
 /// matching Ableton Live's Macro Variations.
 typedef MacroVariation = ({String name, List<double> values});
 
+String? _lastMapRaw;
+List<MacroBinding> _lastMapList = const [];
+Map<String, MacroBinding> _lastMapByProp = const {};
+
 /// Parses `macro_map` ("slot prop min max" per line).
 List<MacroBinding> parseMacroMap(String raw) {
   if (raw.isEmpty) return const [];
+  if (raw == _lastMapRaw) return _lastMapList;
   final out = <MacroBinding>[];
-  final seen = <String>{};
+  final byProp = <String, MacroBinding>{};
   for (final line in raw.split('\n')) {
     final parts = line.trim().split(RegExp(r'\s+'));
     if (parts.length < 4) continue;
@@ -264,11 +269,15 @@ List<MacroBinding> parseMacroMap(String raw) {
     if (slot == null || slot < 1 || slot > macroSlotCount) continue;
     if (prop.isEmpty || prop.startsWith('macro_')) continue;
     if (min == null || max == null) continue;
-    if (seen.add(prop)) {
-      out.add((slot: slot, prop: prop, min: min, max: max));
+    if (!byProp.containsKey(prop)) {
+      final b = (slot: slot, prop: prop, min: min, max: max);
+      byProp[prop] = b;
+      out.add(b);
     }
   }
-  return out;
+  _lastMapRaw = raw;
+  _lastMapByProp = Map<String, MacroBinding>.unmodifiable(byProp);
+  return _lastMapList = List<MacroBinding>.unmodifiable(out);
 }
 
 /// Serializes macro bindings back into `macro_map` format.
@@ -302,10 +311,9 @@ String updateMacroRange(String raw, String prop, double min, double max) =>
 
 /// Finds the binding driving document property [prop], or null.
 MacroBinding? macroBindingOf(String raw, String prop) {
-  for (final b in parseMacroMap(raw)) {
-    if (b.prop == prop) return b;
-  }
-  return null;
+  if (raw.isEmpty) return null;
+  if (raw != _lastMapRaw) parseMacroMap(raw);
+  return _lastMapByProp[prop];
 }
 
 /// Picks the first unused slot (1..8), or 1 when all 8 already have mappings.

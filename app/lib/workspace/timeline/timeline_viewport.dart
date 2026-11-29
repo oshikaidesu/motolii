@@ -36,6 +36,22 @@ class TimelineViewport extends ChangeNotifier {
   final int Function()? dragExtent;
   double? _pixelsPerFrame;
 
+  final _zoomChanged = _ViewportSignal();
+  final _verticalChanged = _ViewportSignal();
+
+  /// Fires only when zoom changes, so TimelineHeader ignores pure scroll ticks.
+  Listenable get zoomChanged => _zoomChanged;
+
+  /// Fires only when vertical row scroll changes, so label rows ignore horizontal scroll.
+  Listenable get verticalChanged => _verticalChanged;
+
+  @override
+  void dispose() {
+    _zoomChanged.dispose();
+    _verticalChanged.dispose();
+    super.dispose();
+  }
+
   int get duration => _duration();
 
   /// Minimum timeline span in frames (e.g. 10 s), grown dynamically while dragging past the right edge.
@@ -128,6 +144,7 @@ class TimelineViewport extends ChangeNotifier {
     final nextPpf = fit * nz;
     _pixelsPerFrame = nextPpf;
     _scroll = clampScroll(a - (ax - TimelineMetrics.padL) / nextPpf);
+    _zoomChanged.fire();
     notifyListeners();
   }
 
@@ -136,6 +153,7 @@ class TimelineViewport extends ChangeNotifier {
     final nz = z.clamp(TimelineMetrics.minZoom, TimelineMetrics.maxZoom);
     _pixelsPerFrame = fit * nz;
     _scroll = clampScroll(scroll);
+    _zoomChanged.fire();
     notifyListeners();
   }
 
@@ -143,6 +161,7 @@ class TimelineViewport extends ChangeNotifier {
   void fitToSpan() {
     _pixelsPerFrame = null;
     _scroll = 0;
+    _zoomChanged.fire();
     notifyListeners();
   }
 
@@ -187,9 +206,12 @@ class TimelineViewport extends ChangeNotifier {
 
   /// Scrolls the rows down by [pixels].
   void scrollRowsBy(double pixels) {
-    _verticalScroll = (_verticalScroll + pixels)
+    final next = (_verticalScroll + pixels)
         .clamp(0.0, maxVerticalScroll)
         .toDouble();
+    if (next == _verticalScroll) return;
+    _verticalScroll = next;
+    _verticalChanged.fire();
     notifyListeners();
   }
 
@@ -198,6 +220,7 @@ class TimelineViewport extends ChangeNotifier {
     final next = offset.clamp(0.0, maxVerticalScroll).toDouble();
     if (next == _verticalScroll) return;
     _verticalScroll = next;
+    _verticalChanged.fire();
     notifyListeners();
   }
 
@@ -219,6 +242,11 @@ class TimelineViewport extends ChangeNotifier {
         .toDouble();
     if (next == _verticalScroll) return;
     _verticalScroll = next;
+    _verticalChanged.fire();
     notifyListeners();
   }
+}
+
+class _ViewportSignal extends ChangeNotifier {
+  void fire() => notifyListeners();
 }

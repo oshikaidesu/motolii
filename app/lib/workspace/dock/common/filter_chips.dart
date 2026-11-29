@@ -204,6 +204,13 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
   _TagSort _sort = _TagSort.popular;
   int _cursor = 0;
 
+  String? _cacheQuery;
+  _TagScope? _cacheScope;
+  _TagSort? _cacheSort;
+  List<(String, int?)>? _cacheChips;
+  int _cacheChipsLen = -1;
+  ({List<(String, int?)> items, Set<String> rough})? _cacheFiltered;
+
   static double get _rowHeight => Shape.z(27);
 
   @override
@@ -236,7 +243,28 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
   bool _isHashTag(String name) => name.startsWith('#') && name.length > 1;
 
   ({List<(String, int?)> items, Set<String> rough}) _filtered() {
-    final rawQ = _queryCtrl.text.trim().toLowerCase();
+    final text = _queryCtrl.text;
+    if (_cacheFiltered != null &&
+        _cacheQuery == text &&
+        _cacheScope == _scope &&
+        _cacheSort == _sort &&
+        identical(_cacheChips, widget.chips) &&
+        _cacheChipsLen == widget.chips.length) {
+      return _cacheFiltered!;
+    }
+    final result = _computeFiltered(text);
+    _cacheQuery = text;
+    _cacheScope = _scope;
+    _cacheSort = _sort;
+    _cacheChips = widget.chips;
+    _cacheChipsLen = widget.chips.length;
+    return _cacheFiltered = result;
+  }
+
+  ({List<(String, int?)> items, Set<String> rough}) _computeFiltered(
+    String text,
+  ) {
+    final rawQ = text.trim().toLowerCase();
     final forceHash = rawQ.startsWith('#');
     final q = forceHash ? rawQ.substring(1) : rawQ;
 

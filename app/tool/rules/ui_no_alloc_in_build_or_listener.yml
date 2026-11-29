@@ -1,0 +1,21 @@
+# UI HYGIENE RULE: Never allocate MemoryImage(base64Decode(...)) per build
+# (bypasses Flutter's ImageCache) or CurvedAnimation(...) inside addListener
+# (leaks animation listeners on every tick).
+id: ui-no-alloc-in-build-or-listener
+language: dart
+severity: error
+message: 'Cache decoded MemoryImage instances and use Curves.<name>.transform(controller.value) instead of allocating inside build() or addListener().'
+rule:
+  any:
+    - pattern: MemoryImage(base64Decode($$$))
+    - kind: call_expression
+      all:
+        - has:
+            field: function
+            kind: identifier
+            regex: '^CurvedAnimation$'
+        - inside:
+            pattern: $OBJ.addListener($$$)
+            stopBy: end
+files:
+  - lib/**

@@ -22,12 +22,14 @@ class DepthDiagram extends StatefulWidget {
   const DepthDiagram({
     super.key,
     required this.lens,
+    this.slabs,
     required this.onFocus,
     required this.onFocal,
     required this.onDone,
     this.onCancel,
   });
   final DepthLens lens;
+  final List<DepthSlab>? slabs;
   final void Function(double zPx, int? id) onFocus;
   final void Function(double focal) onFocal;
   final VoidCallback onDone;
@@ -80,11 +82,15 @@ class _DiagramState extends State<DepthDiagram> {
 
   @override
   Widget build(BuildContext context) {
-    WorkspaceScope.frameOf(context);
-    WorkspaceScope.pictureOf(context);
-    final ws = WorkspaceScope.of(context, {WorkspaceAspect.document});
     final lens = widget.lens;
-    final slabs = depthSlabsOf(ws, lens);
+    final slabs =
+        widget.slabs ??
+        () {
+          WorkspaceScope.frameOf(context);
+          WorkspaceScope.pictureOf(context);
+          final ws = WorkspaceScope.of(context, {WorkspaceAspect.document});
+          return depthSlabsOf(ws, lens);
+        }();
     return LayoutBuilder(
       builder: (context, box) {
         final map = _RadarMap(box.biggest, lens, slabs);

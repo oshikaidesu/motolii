@@ -9,17 +9,23 @@ File _presetFile(String panelName) {
   return File('$homeFolder/.motolii/panel_presets/$safe.json');
 }
 
+final _panelPresetsCache = <String, Map<String, Object?>>{};
+
 /// Reads saved presets for [panelName] as a map of preset name -> JSON value.
+/// Cached in memory and refreshed by [writePanelPresets] so panel builds avoid sync disk I/O.
 Map<String, Object?> readPanelPresets(String panelName) {
+  if (_panelPresetsCache[panelName] case final cached?) return cached;
   try {
     final f = _presetFile(panelName);
-    if (!f.existsSync()) return const {};
+    if (!f.existsSync()) return _panelPresetsCache[panelName] = const {};
     final decoded = jsonDecode(f.readAsStringSync());
     if (decoded is Map) {
-      return {for (final e in decoded.entries) e.key.toString(): e.value};
+      return _panelPresetsCache[panelName] = Map<String, Object?>.unmodifiable({
+        for (final e in decoded.entries) e.key.toString(): e.value,
+      });
     }
   } catch (_) {}
-  return const {};
+  return _panelPresetsCache[panelName] = const {};
 }
 
 /// Merges [incoming] preset entries into the saved presets for [panelName].
@@ -32,6 +38,7 @@ void mergePanelPresets(String panelName, Map<String, Object?> incoming) {
 
 /// Writes [presets] for [panelName] atomically to ~/.motolii/panel_presets/.
 void writePanelPresets(String panelName, Map<String, Object?> presets) {
+  _panelPresetsCache[panelName] = Map<String, Object?>.unmodifiable(presets);
   try {
     final f = _presetFile(panelName);
     f.parent.createSync(recursive: true);

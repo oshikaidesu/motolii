@@ -1,6 +1,5 @@
-// A tile's moving image: played forward and back while it plays, otherwise its still.
-import 'dart:async';
-
+// A tile's moving image: played forward and back at 12 fps while playing, otherwise its still.
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motolii/storage/disk.dart';
 import 'package:motolii/widgets/tile_loading.dart';
@@ -8,37 +7,70 @@ import 'package:motolii/workspace/shelf/effect_tiles.dart';
 
 export '../../bridge/motolii.dart' show ShelfItem;
 
-/// One clock for every moving tile, so the frames of all of them change on the same beat, in one frame, not each on its own timer.
+/// One VSync-aligned 12 fps clock for moving tiles, matching the 1/12s capture interval.
 class _Beat {
+  static const _interval = Duration(microseconds: 83333);
   static final beat = ValueNotifier<int>(0);
   static int _users = 0;
-  static Timer? _timer;
+  static Ticker? _ticker;
+  static Duration _lastStep = Duration.zero;
 
   static void join() {
     if (_users++ == 0) {
-      _timer = Timer.periodic(
-        const Duration(microseconds: 41667),
-        (_) => beat.value++,
-      );
+      _lastStep = Duration.zero;
+      _ticker = Ticker((elapsed) {
+        if (elapsed - _lastStep >= _interval) {
+          _lastStep = elapsed;
+          beat.value++;
+        }
+      })..start();
     }
   }
 
   static void leave() {
-    if (--_users == 0) {
-      _timer?.cancel();
-      _timer = null;
+    if (--_users <= 0) {
+      _users = 0;
+      _ticker?.stop();
+      _ticker?.dispose();
+      _ticker = null;
     }
   }
 }
 
-/// A tile's image. An animated one plays forward and back at 24 frames a second while [playing], so it neither steps
-/// nor jumps where it loops (effect_tiles.dart). Otherwise, or when no animation sits beside the file, the still is shown.
-/// It is keyed by the file's modification time, so a widget given the same file keeps its image. An equal image
-/// provider is not resolved again.
+/// A tile's image. An animated one plays forward and back at 12 fps (matching
+/// capture cadence) while [playing], otherwise its still is shown.
 class TileMoving extends StatefulWidget {
   const TileMoving(this.file, {super.key, required this.playing});
   final String file;
   final bool playing;
+
+  static final _stamps = <String, DateTime?>{};
+  static final _animated = <String, bool>{};
+
+  /// Drops cached file metadata when a tile is re-rendered on disk.
+  static void invalidate([String? file]) {
+    if (file == null) {
+      _stamps.clear();
+      _animated.clear();
+    } else {
+      _stamps.remove(file);
+      _animated.remove(file);
+    }
+  }
+
+  static DateTime? _stampOf(String file) {
+    EffectTiles.onInvalidate ??= TileMoving.invalidate;
+    return _stamps.putIfAbsent(file, () => modifiedOf(file));
+  }
+
+  static bool _hasFrames(String file) {
+    EffectTiles.onInvalidate ??= TileMoving.invalidate;
+    return _animated.putIfAbsent(
+      file,
+      () => existsFile(EffectTiles.frame(file, EffectTiles.moments.length - 1)),
+    );
+  }
+
   @override
   State<TileMoving> createState() => TileMovingState();
 }
@@ -51,18 +83,11 @@ class TileMovingState extends State<TileMoving> {
   int? _step;
   DateTime? _stamp;
   bool _clocked = false;
-  // False while its tab or page is hidden, via TickerMode as an AnimationController does.
   bool _awake = true;
 
   void _follow() {
-    _stamp = modifiedOf(widget.file);
-    final go =
-        widget.playing &&
-        _awake &&
-        // Check the last frame: a tile drawn with fewer frames stays as it is until it is drawn again.
-        existsFile(
-          EffectTiles.frame(widget.file, EffectTiles.moments.length - 1),
-        );
+    _stamp = TileMoving._stampOf(widget.file);
+    final go = widget.playing && _awake && TileMoving._hasFrames(widget.file);
     if (go == _clocked) return;
     _clocked = go;
     if (go) {
@@ -76,7 +101,9 @@ class TileMovingState extends State<TileMoving> {
   }
 
   void _next() {
-    if (mounted && _inSight()) {
+    if (!mounted) return;
+    if (Scrollable.recommendDeferredLoadingForContext(context)) return;
+    if (_inSight()) {
       setState(() => _step = ((_step ?? EffectTiles.still) + 1) % _way.length);
     }
   }

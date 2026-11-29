@@ -35,6 +35,9 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 abstract final class EffectTiles {
   static void Function()? _told;
 
+  /// Optional hook notified when a tile home is invalidated or freshly drawn on disk.
+  static void Function(String? home)? onInvalidate;
+
   /// How many of the queued tiles are drawn, out of how many, while any are queued. The shelf's reload mark shows it.
   static final progress = ValueNotifier<(int, int)?>(null);
   static final _tiles = TileQueue<(String, String)>(
@@ -62,12 +65,16 @@ abstract final class EffectTiles {
 
   static void _again(Motolii m, {String? file}) {
     _tiles.drop((q) => file == null || q.$1 == file);
-    if (file == null) _toldCache.clear();
+    if (file == null) {
+      _toldCache.clear();
+      onInvalidate?.call(null);
+    }
     for (final (_, f) in m.effects) {
       final home = m.tileHome(f);
       if (home.isEmpty || (file != null && f != file)) continue;
       _tiles.forget(home);
       _toldCache.remove(home);
+      onInvalidate?.call(home);
       try {
         deleteFile('$home.tells');
       } catch (_) {}
@@ -178,6 +185,7 @@ abstract final class EffectTiles {
     _tiles.onDrawn = (homes) {
       for (final h in homes) {
         _toldCache.remove(h);
+        onInvalidate?.call(h);
         m.tileRendered(h, same: existsFile('$h.same'));
       }
       changed();

@@ -81,11 +81,11 @@ class ShelfTile extends StatelessWidget {
     },
   );
 
-  // In the grid the image always plays while in sight (TileMoving decides that). When [small] it plays only under the
-  // pointer, because decoding 1,255 animated images at 16 frames each takes about 3 GB.
+  // Animate only when hovered or selected so 30+ visible grid tiles do not
+  // decode and rebuild concurrently at every tick.
   Widget? _image(bool h) => item.picture.isEmpty
       ? null
-      : TileMoving(item.picture, playing: h || !small);
+      : TileMoving(item.picture, playing: h || picked);
 
   Widget _box({
     double? height,

@@ -9,9 +9,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/agent/agent_files.dart'
-    show readOptionalTextFile;
-import 'package:motolii/storage/disk.dart' show imageFile;
+import 'package:motolii/storage/disk.dart' show imageFile, readTextFileAsync;
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/tile_loading.dart';
@@ -24,7 +22,7 @@ import 'package:motolii/workspace/shelf/shelf_tile.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
 
 /// A file's thumbnail if it is media, otherwise a flat tile with its kind's mark.
-class FileArt extends StatelessWidget {
+class FileArt extends StatefulWidget {
   /// The picture of the file [n].
   const FileArt(this.n, this.media, {super.key, this.step = 0});
 
@@ -36,8 +34,52 @@ class FileArt extends StatelessWidget {
 
   /// For a video, which of eight thumbnails to show.
   final int step;
+
+  @override
+  State<FileArt> createState() => _FileArtState();
+}
+
+class _FileArtState extends State<FileArt> {
+  Future<String?>? _thumbFuture;
+  Future<String?>? _svgFuture;
+
+  void _refreshFutures() {
+    final n = widget.n;
+    if (n.disk && n.g == AppGlyphs.video) {
+      _thumbFuture = widget.media.thumbnailAt(n.id, widget.step, 8);
+      _svgFuture = null;
+    } else if (n.disk &&
+        n.g == AppGlyphs.image &&
+        n.id.toLowerCase().endsWith('.svg')) {
+      _svgFuture = readTextFileAsync(n.id);
+      _thumbFuture = null;
+    } else {
+      _thumbFuture = null;
+      _svgFuture = null;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshFutures();
+  }
+
+  @override
+  void didUpdateWidget(FileArt oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.n.id != widget.n.id ||
+        oldWidget.n.g != widget.n.g ||
+        oldWidget.n.disk != widget.n.disk ||
+        oldWidget.step != widget.step ||
+        !identical(oldWidget.media, widget.media)) {
+      _refreshFutures();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final n = widget.n;
     if (n.disk && (n.g == AppGlyphs.video || n.g == AppGlyphs.image)) {
       // A video shows a thumbnail made by the engine and a photo is read by Flutter. Other files get a flat tile.
       final flat = Container(
@@ -47,7 +89,7 @@ class FileArt extends StatelessWidget {
       );
       if (n.g == AppGlyphs.video) {
         return FutureBuilder<String?>(
-          future: media.thumbnailAt(n.id, step, 8),
+          future: _thumbFuture,
           builder: (context, made) {
             if (made.connectionState != ConnectionState.done) {
               return const TileLoading(glyph: AppGlyphs.video, glyphSize: 26);
@@ -73,17 +115,22 @@ class FileArt extends StatelessWidget {
         );
       }
       if (n.id.toLowerCase().endsWith('.svg')) {
-        final svg = readOptionalTextFile(n.id);
-        if (svg != null && svg.trim().isNotEmpty) {
-          return ColoredBox(
-            color: WindowTokens.well,
-            child: Padding(
-              padding: EdgeInsets.all(Shape.s(6)),
-              child: SvgPicture.string(svg, fit: BoxFit.contain),
-            ),
-          );
-        }
-        return flat;
+        return FutureBuilder<String?>(
+          future: _svgFuture,
+          builder: (context, snap) {
+            final svg = snap.data;
+            if (svg != null && svg.trim().isNotEmpty) {
+              return ColoredBox(
+                color: WindowTokens.well,
+                child: Padding(
+                  padding: EdgeInsets.all(Shape.s(6)),
+                  child: SvgPicture.string(svg, fit: BoxFit.contain),
+                ),
+              );
+            }
+            return flat;
+          },
+        );
       }
       final photo = RegExp(
         r'\.(png|jpe?g|webp|gif|bmp)$',

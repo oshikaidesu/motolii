@@ -1,0 +1,18 @@
+# UI HYGIENE RULE: Prevent synchronous disk I/O and leaking periodic timers
+# from creeping back into hot UI render paths (timeline, media tiles, shelves).
+id: ui-no-sync-io-in-hot-paths
+language: dart
+severity: error
+message: 'Avoid synchronous disk reads (readImageSync/readOptionalTextFile) or unguarded Timer.periodic in hot shelf/timeline/media UI paths.'
+rule:
+  any:
+    - kind: identifier
+      regex: '^readImageSync$'
+    - kind: identifier
+      regex: '^readOptionalTextFile$'
+    - pattern: Timer.periodic($$$)
+files:
+  - lib/workspace/timeline/**
+  - lib/workspace/dock/media/file_tile.dart
+  - lib/workspace/shelf/tile_moving.dart
+  - lib/workspace/shelf/create_preview.dart

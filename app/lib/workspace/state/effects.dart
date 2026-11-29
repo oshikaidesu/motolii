@@ -1,5 +1,7 @@
 // What is applied to the canvas: effects on a layer, a canvas-sized shape or adjustment layer,
 // and the presets and motions the shelf previews, applies and removes.
+import 'dart:async';
+
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
@@ -74,6 +76,7 @@ extension WorkspaceEffects on WorkspaceController {
   /// Adds effect [file] after the others on the selected layer(s), as one undo step.
   /// With no layer selected it creates a new adjustment layer carrying the effect, as Photoshop's Adjustments panel does.
   bool _screenAdd(String file) {
+    _cancelTry();
     final m = inside, t = selected;
     if (m == null) return false;
     if (t == null) {
@@ -95,6 +98,7 @@ extension WorkspaceEffects on WorkspaceController {
 
   /// Takes effect [file] off the selected layer(s), as one undo step, as the bin on its card does (doc_fx_out).
   bool screenOff(String file) {
+    _cancelTry();
     final m = inside, t = selected;
     if (m == null || t == null) return false;
     final targets = many.length > 1 && many.contains(t) ? many.toList() : [t];
@@ -132,16 +136,35 @@ extension WorkspaceEffects on WorkspaceController {
     );
   }
 
-  /// Previews effect [file] on the selected layer without changing the document. Null ends the preview.
+  static final _tryTimers = Expando<Timer>('tryOnDebounce');
+
+  void _cancelTry() {
+    _tryTimers[this]?.cancel();
+    _tryTimers[this] = null;
+  }
+
+  /// Previews effect [file] on the selected layer without changing the document.
+  /// Debounced so sweeping across the shelf does not trigger shader compiles per tile.
   void tryOn(String? file) {
+    _cancelTry();
     final m = inside, t = selected;
-    if (m == null) return;
-    if (trying) after(m.later('drag_end', number: 0));
-    trying = file != null && t != null;
-    if (!trying) return;
-    // Not awaited, like Align's drag, so the shelf never stalls on it.
-    after(m.later('drag_start', layer: t!));
-    after(m.later('drag_update', name: 'effect', word: file!));
+    if (m == null) {
+      trying = false;
+      return;
+    }
+    if (file == null || t == null) {
+      if (trying) after(m.later('drag_end', number: 0));
+      trying = false;
+      return;
+    }
+    _tryTimers[this] = Timer(const Duration(milliseconds: 100), () {
+      _tryTimers[this] = null;
+      if (!identical(inside, m) || selected != t) return;
+      if (trying) after(m.later('drag_end', number: 0));
+      trying = true;
+      after(m.later('drag_start', layer: t));
+      after(m.later('drag_update', name: 'effect', word: file));
+    });
   }
 
   /// The motion of the selected layer: its script file, or '' for none.
@@ -155,6 +178,7 @@ extension WorkspaceEffects on WorkspaceController {
   /// With no layer selected it creates a canvas-sized layer carrying the effect
   /// puts a preset on a new solid when no layer is selected (scripting guide, Layer.applyPreset).
   void fxToggle(String name) {
+    _cancelTry();
     final m = inside, t = selected;
     if (m == null) return;
     if (t == null) {
@@ -180,6 +204,7 @@ extension WorkspaceEffects on WorkspaceController {
 
   /// Applies the saved preset [file] to the selected layer(s), or to a new canvas-sized layer when none is selected.
   void lookPut(String file) {
+    _cancelTry();
     final m = inside, t = selected;
     if (m == null) return;
     if (t == null) {

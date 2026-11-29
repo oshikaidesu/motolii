@@ -156,6 +156,8 @@ class _CodePaneState extends State<CodePane> {
             case final code?)
           (c.name, code, [for (final p in c.params) p.id]),
     ];
+    final activeCellKeys = {for (final (title, _, _) in cells) '$t/$title'};
+    _cells.removeWhere((k, _) => !activeCellKeys.contains(k));
     if (ws.selected == null && cells.isEmpty) {
       return const _Said(
         'Pick a layer. Its code opens here, one cell for each effect and expression.',
@@ -542,6 +544,19 @@ class _PackNestedCellsState extends State<_PackNestedCells> {
   bool _initializedFolds = false;
   final Map<String, String> _errors = {};
   String? _ownedManifest;
+
+  @override
+  void didUpdateWidget(_PackNestedCells oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.thing != widget.thing ||
+        oldWidget.manifestWord != widget.manifestWord ||
+        oldWidget.slot != widget.slot) {
+      _ownedManifest = null;
+      _errors.clear();
+      _closed.clear();
+      _initializedFolds = false;
+    }
+  }
 
   String get _manifest =>
       _ownedManifest ?? EffectCode.source(widget.manifestWord);

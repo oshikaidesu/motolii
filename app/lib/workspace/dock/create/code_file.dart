@@ -61,6 +61,7 @@ class CodeFile {
       }
     }
     shelfSidecarWrite(file, to);
+    forgetCodeFiles();
   }
 
   /// The first line of the file that says something.
@@ -89,11 +90,24 @@ class CodeFile {
   }
 }
 
+String? _codeFilesRoot;
+List<CodeFile>? _codeFilesCache;
+
+/// Clears cached pasted-code scans when shelf folders change on disk.
+void forgetCodeFiles() {
+  _codeFilesRoot = null;
+  _codeFilesCache = null;
+}
+
 /// The user's code files, most recently written first.
 /// A Hydra or p5 source is hidden when the shader it became sits beside it, because that shader stands for it.
 List<CodeFile> codeFiles() {
+  final root = EffectTiles.own;
+  if (_codeFilesRoot == root && _codeFilesCache != null) {
+    return _codeFilesCache!;
+  }
   final all = [
-    for (final p in filesUnder('${EffectTiles.own}/programs'))
+    for (final p in filesUnder('$root/programs'))
       if (RegExp(r'\.(js|fs|hydra)$').hasMatch(p)) p,
   ];
   final made = {
@@ -103,5 +117,6 @@ List<CodeFile> codeFiles() {
   };
   final kept = all.where((p) => !made.contains(p)).toList()
     ..sort((a, b) => writtenAt(b).compareTo(writtenAt(a)));
-  return [for (final p in kept) CodeFile(p)];
+  _codeFilesRoot = root;
+  return _codeFilesCache = [for (final p in kept) CodeFile(p)];
 }

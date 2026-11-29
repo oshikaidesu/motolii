@@ -28,7 +28,11 @@ import 'package:motolii/storage/disk.dart' show modifiedOf;
 import 'package:motolii/storage/folder_files.dart';
 import 'package:motolii/storage/open_in_host.dart' show pickFile;
 import 'package:motolii/storage/pasteboard_files.dart'
-    show DroppedPayload, clipboardFilePaths, setDropInterceptor;
+    show
+        DroppedPayload,
+        clearDropInterceptor,
+        clipboardFilePaths,
+        setDropInterceptor;
 import 'package:motolii/storage/agent/reference_intake.dart'
     show
         extractReferenceUrls,
@@ -110,8 +114,8 @@ class _AgentPaneState extends State<AgentPane> {
   final _attachments = <String>[];
   final _attachmentSwatches = <String, List<int>>{};
   final _attachmentModes = <String, ReferenceMode>{};
-  final _expandedThoughts = <int>{};
-  final _collapsedTools = <int>{};
+  final _expandedThoughts = <(int, int)>{};
+  final _collapsedTools = <(int, int)>{};
   var _choosing = false;
   var _addingThread = false;
   var _importingReference = false;
@@ -144,7 +148,7 @@ class _AgentPaneState extends State<AgentPane> {
   @override
   void dispose() {
     if (widget.previewSession == null) {
-      setDropInterceptor(null);
+      clearDropInterceptor(_handleDroppedPayload);
       if (MotoliiMcpBridge.instance.onVisualEvent == _handleMcpVisualEvent) {
         MotoliiMcpBridge.instance.onVisualEvent = null;
       }
@@ -997,9 +1001,11 @@ class _AgentPaneState extends State<AgentPane> {
       WorkspaceAspect.structure,
       WorkspaceAspect.view,
     });
+    // Precompute layer/card prefix outside the 60fps playhead listener so playback does zero FFI/disk I/O.
+    final prefix = situationPrefix(ws);
     return ListenableBuilder(
       listenable: ws.playhead.moment,
-      builder: (context, _) => strip(situationSummary(ws)),
+      builder: (context, _) => strip(formatSituation(prefix, ws)),
     );
   }
 
@@ -1326,12 +1332,13 @@ class _AgentPaneState extends State<AgentPane> {
         border: Border.all(color: WindowTokens.line),
       ),
       child: NakedDisclosure(
-        expanded: _expandedThoughts.contains(index),
+        expanded: _expandedThoughts.contains((identityHashCode(talk), index)),
         onExpandedChanged: (open) => setState(() {
+          final key = (identityHashCode(talk), index);
           if (open) {
-            _expandedThoughts.add(index);
+            _expandedThoughts.add(key);
           } else {
-            _expandedThoughts.remove(index);
+            _expandedThoughts.remove(key);
           }
         }),
         enableFeedback: false,
@@ -1357,7 +1364,7 @@ class _AgentPaneState extends State<AgentPane> {
         ),
       ),
     ),
-    Said.tool => _toolCard(index, e),
+    Said.tool => _toolCard(talk, index, e),
     Said.error => Container(
       padding: EdgeInsets.all(Shape.s(9)),
       decoration: BoxDecoration(
@@ -1588,7 +1595,7 @@ class _AgentPaneState extends State<AgentPane> {
   /// Modern collapsible tool card showing status dot, title, touched files,
   /// inline visual previews (2x2 contact sheet, onion-skin, Read PNG, reference),
   /// and styled code diffs.
-  Widget _toolCard(int index, Entry e) {
+  Widget _toolCard(AcpChatSession talk, int index, Entry e) {
     final call = e.call;
     final status = '${call['status'] ?? ''}';
     final dot = switch (status) {
@@ -1609,7 +1616,8 @@ class _AgentPaneState extends State<AgentPane> {
         if (resolveAgentMediaProvider(_toMedia(v)) != null) _toMedia(v),
     ];
     final hasBody = visuals.isNotEmpty || diffs.isNotEmpty;
-    final collapsed = _collapsedTools.contains(index);
+    final toolKey = (identityHashCode(talk), index);
+    final collapsed = _collapsedTools.contains(toolKey);
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: Shape.s(8),
@@ -1631,9 +1639,9 @@ class _AgentPaneState extends State<AgentPane> {
             onTap: hasBody
                 ? () => setState(() {
                     if (collapsed) {
-                      _collapsedTools.remove(index);
+                      _collapsedTools.remove(toolKey);
                     } else {
-                      _collapsedTools.add(index);
+                      _collapsedTools.add(toolKey);
                     }
                   })
                 : null,

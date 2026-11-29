@@ -119,54 +119,61 @@ class _ColorsShelfState extends State<ColorsShelf> {
       return true;
     }
 
-    final palMoods = {
-      for (final p in colors.saved.allPalettes) p.id: _colorMoods(p.colors),
-    };
-    var pals = [
-      for (final p in colors.saved.allPalettes)
-        if (matchColorWords(p.name, palMoods[p.id]!)) p,
-    ];
-    if (q.isNotEmpty && (pals.isEmpty || (q.length >= 2 && pals.length < 4))) {
-      final seenIds = {for (final p in pals) p.id};
-      final near = c.near(
-        [
-          for (final p in colors.saved.allPalettes)
-            if (!seenIds.contains(p.id)) (p.id, p.name, palMoods[p.id]!),
-        ],
-        least: asciiQ ? (pals.isEmpty ? 55 : 70) : 0,
-        limit: 16,
-      );
+    var pals = colors.saved.allPalettes.toList();
+    if (q.isNotEmpty) {
+      final palMoods = {
+        for (final p in colors.saved.allPalettes) p.id: _colorMoods(p.colors),
+      };
       pals = [
-        ...pals,
-        for (final id in near)
-          ...colors.saved.allPalettes.where((p) => p.id == id).take(1),
+        for (final p in colors.saved.allPalettes)
+          if (matchColorWords(p.name, palMoods[p.id]!)) p,
       ];
+      if (pals.isEmpty || (q.length >= 2 && pals.length < 4)) {
+        final seenIds = {for (final p in pals) p.id};
+        final near = c.near(
+          [
+            for (final p in colors.saved.allPalettes)
+              if (!seenIds.contains(p.id)) (p.id, p.name, palMoods[p.id]!),
+          ],
+          least: asciiQ ? (pals.isEmpty ? 55 : 70) : 0,
+          limit: 16,
+        );
+        pals = [
+          ...pals,
+          for (final id in near)
+            ...colors.saved.allPalettes.where((p) => p.id == id).take(1),
+        ];
+      }
     }
-    final gradMoods = [
-      for (final g in colors.saved.allGradients) _colorMoods(g.colors),
-    ];
     var grads = [
-      for (final (i, g) in colors.saved.allGradients.indexed)
-        if (matchColorWords(g.name, gradMoods[i])) (i, g),
+      for (final (i, g) in colors.saved.allGradients.indexed) (i, g),
     ];
-    if (q.isNotEmpty &&
-        (grads.isEmpty || (q.length >= 2 && grads.length < 4))) {
-      final seenIdx = {for (final (i, _) in grads) i};
-      final near = c.near(
-        [
-          for (final (i, g) in colors.saved.allGradients.indexed)
-            if (!seenIdx.contains(i)) ('$i', g.name, gradMoods[i]),
-        ],
-        least: asciiQ ? (grads.isEmpty ? 55 : 70) : 0,
-        limit: 12,
-      );
-      grads = [
-        ...grads,
-        for (final id in near)
-          if (int.tryParse(id) case final i?
-              when i >= 0 && i < colors.saved.allGradients.length)
-            (i, colors.saved.allGradients[i]),
+    if (q.isNotEmpty) {
+      final gradMoods = [
+        for (final g in colors.saved.allGradients) _colorMoods(g.colors),
       ];
+      grads = [
+        for (final (i, g) in colors.saved.allGradients.indexed)
+          if (matchColorWords(g.name, gradMoods[i])) (i, g),
+      ];
+      if (grads.isEmpty || (q.length >= 2 && grads.length < 4)) {
+        final seenIdx = {for (final (i, _) in grads) i};
+        final near = c.near(
+          [
+            for (final (i, g) in colors.saved.allGradients.indexed)
+              if (!seenIdx.contains(i)) ('$i', g.name, gradMoods[i]),
+          ],
+          least: asciiQ ? (grads.isEmpty ? 55 : 70) : 0,
+          limit: 12,
+        );
+        grads = [
+          ...grads,
+          for (final id in near)
+            if (int.tryParse(id) case final i?
+                when i >= 0 && i < colors.saved.allGradients.length)
+              (i, colors.saved.allGradients[i]),
+        ];
+      }
     }
     final photo = _pickedPhoto(c);
     void to(HSVColor v) {
@@ -212,9 +219,18 @@ class _ColorsShelfState extends State<ColorsShelf> {
                     final at = name == 'fill'
                         ? commands.lettersPicked(t)
                         : null;
-                    final who = at == null
+                    final runes = at == null || t == null
+                        ? const <int>[]
+                        : wordOf(c.ws, t, 'text').runes.toList();
+                    final start = at == null
+                        ? 0
+                        : at.start.clamp(0, runes.length);
+                    final end = at == null
+                        ? 0
+                        : (at.start + at.count).clamp(start, runes.length);
+                    final who = at == null || end <= start
                         ? whom
-                        : '“${String.fromCharCodes(wordOf(c.ws, t!, 'text').runes.toList().sublist(at.start, at.start + at.count))}” in $whom';
+                        : '“${String.fromCharCodes(runes.sublist(start, end))}” in $whom';
                     return Text(
                       '${name == 'fill'
                           ? 'Fill'

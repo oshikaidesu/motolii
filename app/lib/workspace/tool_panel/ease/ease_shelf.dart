@@ -89,6 +89,8 @@ class EaseShelf extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final kept = easeKept();
+    final keptSet = kept.toSet();
+    _tiles.removeWhere((k, _) => !keptSet.contains(k));
     final across = SliverGridDelegateWithFixedCrossAxisCount(
       crossAxisCount: columns,
       mainAxisExtent: pitch,

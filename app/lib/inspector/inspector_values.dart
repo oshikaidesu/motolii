@@ -183,6 +183,13 @@ class InspectorValues extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Updates several flags in one notification (e.g. Fold all / Expand).
+  void setFlags(Map<String, bool> next) {
+    if (next.isEmpty) return;
+    flags.addAll(next);
+    notifyListeners();
+  }
+
   void poke() => notifyListeners();
 
   /// The fields selected together, so that an edit of one changes them all. A change of it notifies this object's listeners.

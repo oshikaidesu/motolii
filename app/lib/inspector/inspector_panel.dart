@@ -132,9 +132,18 @@ class InspectorPanel extends StatefulWidget {
 }
 
 class _InspectorPanelState extends State<InspectorPanel> {
+  static const _maxSavedEntries = 64;
   // Preserve scroll offset and card filter per inspected layer across layer switches.
   static final _savedScroll = <Object, double>{};
   static final _savedFilter = <Object, String>{};
+
+  static void _putBounded<T>(Map<Object, T> map, Object key, T value) {
+    map.remove(key);
+    map[key] = value;
+    while (map.length > _maxSavedEntries) {
+      map.remove(map.keys.first);
+    }
+  }
 
   final _node = FocusNode(debugLabel: 'inspector');
   final _scroll = ScrollController();
@@ -150,7 +159,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
   void _rememberScroll() {
     final k = _stateKey;
     if (k != null && _scroll.hasClients) {
-      _savedScroll[k] = _scroll.offset;
+      _putBounded(_savedScroll, k, _scroll.offset);
     }
   }
 
@@ -179,7 +188,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
       if (value.isEmpty) {
         _savedFilter.remove(k);
       } else {
-        _savedFilter[k] = value;
+        _putBounded(_savedFilter, k, value);
       }
     }
     setState(() => _filter = value);
@@ -319,9 +328,9 @@ class _InspectorPanelState extends State<InspectorPanel> {
                         look: ChipLook.word,
                         onTap: () {
                           final fold = !allFolded;
-                          for (final c in doc.cards) {
-                            doc.flag('fold.${c.name}', fold);
-                          }
+                          doc.setFlags({
+                            for (final c in doc.cards) 'fold.${c.name}': fold,
+                          });
                         },
                       ),
                     ],

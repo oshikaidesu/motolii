@@ -52,6 +52,25 @@ class _ExpressionResultState extends State<ExpressionResult> {
   bool _asking = false;
   String? _askedFor;
   Timer? _again;
+  int _fileStamp = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshFileStamp();
+  }
+
+  @override
+  void didUpdateWidget(ExpressionResult oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.file != widget.file) {
+      _refreshFileStamp();
+    }
+  }
+
+  void _refreshFileStamp() {
+    _fileStamp = modifiedOf(widget.file)?.microsecondsSinceEpoch ?? 0;
+  }
 
   @override
   void dispose() {
@@ -59,10 +78,9 @@ class _ExpressionResultState extends State<ExpressionResult> {
     super.dispose();
   }
 
-  /// The frame, how many times the document was read and the time the code was written: the answer changes when any
-  /// does (a slider typed into changes the document, not the frame). Not each new snapshot: asking makes one.
-  String _key(int frame) =>
-      '$frame $_reads ${modifiedOf(widget.file)?.microsecondsSinceEpoch ?? 0}';
+  /// The frame, how many times the document was read and the cached file timestamp:
+  /// avoids calling statSync on every playback frame.
+  String _key(int frame) => '$frame $_reads $_fileStamp';
 
   int _reads = 0;
 
@@ -70,6 +88,7 @@ class _ExpressionResultState extends State<ExpressionResult> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _reads++;
+    _refreshFileStamp();
   }
 
   void _ask(WorkspaceController ws, int frame, [int tries = 0]) {
@@ -83,11 +102,19 @@ class _ExpressionResultState extends State<ExpressionResult> {
     expressionAt(ws, widget.file, ms).then((said) {
       _asking = false;
       if (!mounted) return;
-      final last = said.isEmpty ? null : jsonDecode(said);
+      Object? last;
+      if (said.isNotEmpty) {
+        try {
+          last = jsonDecode(said);
+        } catch (_) {
+          last = null;
+        }
+      }
       if (last is Map<String, dynamic>) {
-        setState(() => _last = last);
+        final parsed = last;
+        setState(() => _last = parsed);
         _markMissing();
-      } else if (tries < 10 && existsFile(widget.file)) {
+      } else if (tries < 10 && (_fileStamp > 0 || existsFile(widget.file))) {
         // The engine has not run that time yet: what was shown stays, and it is asked again.
         _again?.cancel();
         _again = Timer(const Duration(milliseconds: 100), () {
@@ -99,14 +126,15 @@ class _ExpressionResultState extends State<ExpressionResult> {
         _markMissing();
       }
       // The playhead moved, or the code was written, while the question was out.
-      if (_key(ws.frame) != key) _ask(ws, ws.frame);
+      if (!widget.onlyError && _key(ws.frame) != key) _ask(ws, ws.frame);
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final ws = WorkspaceScope.read(context),
-        frame = WorkspaceScope.frameOf(context);
+    final ws = WorkspaceScope.read(context);
+    // Collapsed cells (onlyError) only need document updates, not 60fps playhead ticks.
+    final frame = widget.onlyError ? ws.frame : WorkspaceScope.frameOf(context);
     WorkspaceScope.of(context, {WorkspaceAspect.document});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _ask(ws, frame);

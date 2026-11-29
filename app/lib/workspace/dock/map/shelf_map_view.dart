@@ -116,8 +116,8 @@ class _ShelfMapViewState extends State<ShelfMapView>
       )..addListener(() {
         final tween = _cameraTween;
         if (tween != null) {
-          _view.value = tween.evaluate(
-            CurvedAnimation(parent: _cameraAnim, curve: Curves.easeOutCubic),
+          _view.value = tween.transform(
+            Curves.easeOutCubic.transform(_cameraAnim.value),
           );
         }
       });
@@ -835,7 +835,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
       if (visible.isEmpty) return const SizedBox.shrink();
 
       final showNames = visible.length <= 48 && screenW >= 78.0;
-      final animateTiles = visible.length <= 64 && scale >= 0.80;
+      final allowAnimate = scale >= 0.80;
 
       return Stack(
         clipBehavior: Clip.none,
@@ -850,7 +850,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
                 palette[id] ?? WindowTokens.accent,
                 scale: scale,
                 showName: showNames,
-                animate: animateTiles,
+                animate: allowAnimate,
               ),
             ),
         ],
@@ -867,8 +867,17 @@ class _ShelfMapViewState extends State<ShelfMapView>
     required bool animate,
   }) {
     final isPicked = widget.picked == id;
-    final content =
-        widget.detailBuilder?.call(id, tint, isPicked, animate) ?? fallbackTile;
+    final detail = widget.detailBuilder;
+    // Animate only the picked or hovered tile rather than up to 64 tiles at once.
+    final content = detail == null
+        ? fallbackTile
+        : (!animate || isPicked
+              ? detail(id, tint, isPicked, animate && isPicked)
+              : ValueListenableBuilder<String?>(
+                  valueListenable: _over,
+                  builder: (_, hovered, _) =>
+                      detail(id, tint, isPicked, hovered == id),
+                ));
     return MouseRegion(
       onEnter: (_) => _over.value = id,
       onExit: (_) => _over.value == id ? _over.value = null : null,

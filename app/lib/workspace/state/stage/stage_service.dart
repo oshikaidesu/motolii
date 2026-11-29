@@ -99,21 +99,23 @@ void stageFinishMultiPlace(WorkspaceController ws, int lead, Offset delta) {
     for (final id in selected)
       if (id != lead && !_hasSelectedAncestor(m, id, selected)) id,
   ];
-  if (peers.isEmpty) {
+  if (peers.isEmpty || delta == Offset.zero) {
     ws.live.letGo(keep: true);
     return;
   }
-  final now = ws.frame / WorkspaceController.fps;
   ws.live.releaseLocal();
   m.later('together', number: 1);
   m.later('drag_end', number: 1);
+  // Reuse the engine's 'place' drag math so peers convert canvas px to stage units
+  // with the exact same Y-flip, camera basis, and parent-space inverse as lead.
   for (final o in peers) {
-    final ox = m.value(o, 'x', now);
-    final oy = m.value(o, 'y', now);
-    if (ox == null || oy == null) continue;
     m.take(o);
-    m.later('drag_update', name: 'x', number: ox + delta.dx);
-    m.later('drag_update', name: 'y', number: oy + delta.dy);
+    m.later(
+      'drag_update',
+      name: 'place',
+      number: delta.dx,
+      word: '${delta.dy}',
+    );
     m.later('drag_end', number: 1);
   }
   ws.after(m.later('together'), (done, why) {

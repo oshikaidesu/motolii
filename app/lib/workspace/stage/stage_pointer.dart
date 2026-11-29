@@ -49,6 +49,9 @@ class StagePointer {
   Offset? _downPos;
   bool _dragging = false;
 
+  bool get hasActivePointer => _activePointer != null;
+  bool owns(int pointer) => _activePointer == pointer;
+
   void _clearPointer() {
     _activePointer = null;
     _downPos = null;

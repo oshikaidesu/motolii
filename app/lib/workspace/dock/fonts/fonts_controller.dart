@@ -34,11 +34,15 @@ class FontsController {
   /// The tags of the fonts, which a search matches beside their names.
   final ShelfTags tags;
 
+  final _fileTagsCache = <String, Set<String>>{};
+
   /// The tags of a font: the user's own if it has them, else the ones read from the font file by the engine.
   Set<String> tagsOf(FontFile f, WorkspaceController ws) => tags.of(
     'Fonts',
     f.family,
-    f.path == null ? const <String>{} : fontFileTags(ws, f.path!),
+    f.path == null
+        ? const <String>{}
+        : _fileTagsCache.putIfAbsent(f.path!, () => fontFileTags(ws, f.path!)),
   );
 
   /// The shelf's map: where each font lies when the shelf is shown as a map.

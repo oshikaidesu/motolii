@@ -3,11 +3,11 @@
 // It reports where every layer and copy is at each time step, in 3D (motolii_path3). The tile draws those positions as points, seen a
 // little from above and turning, and loops them. Nothing is cached on disk: the motion is recomputed whenever the shelf
 // is shown.
-import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show PointMode;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
@@ -17,10 +17,37 @@ import 'package:motolii/workspace/state/tiles/recipe_motions.dart';
 export 'package:motolii/workspace/state/tiles/recipe_motions.dart'
     show RecipeMotion, RecipeMotions;
 
-final _clock = ValueNotifier<int>(0);
-Timer? _ticking;
+/// Ref-counted VSync clock (~8 fps) that stops completely when no animated recipe tile is visible.
+abstract final class _MotionClock {
+  static const _interval = Duration(milliseconds: 125);
+  static final tick = ValueNotifier<int>(0);
+  static int _users = 0;
+  static Ticker? _ticker;
+  static Duration _last = Duration.zero;
 
-/// A recipe's motion drawn in its tile, looping by itself.
+  static void join() {
+    if (_users++ == 0) {
+      _last = Duration.zero;
+      _ticker = Ticker((elapsed) {
+        if (elapsed - _last >= _interval) {
+          _last = elapsed;
+          tick.value++;
+        }
+      })..start();
+    }
+  }
+
+  static void leave() {
+    if (--_users <= 0) {
+      _users = 0;
+      _ticker?.stop();
+      _ticker?.dispose();
+      _ticker = null;
+    }
+  }
+}
+
+/// A recipe's motion drawn in its tile, looping by itself while mounted and awake.
 class RecipeMotionView extends StatelessWidget {
   const RecipeMotionView(this.recipe, {super.key, this.fallback});
 
@@ -30,40 +57,70 @@ class RecipeMotionView extends StatelessWidget {
   /// Shown while the motion is being computed or when the recipe produces no points.
   final Widget? fallback;
   @override
-  Widget build(BuildContext context) {
-    _ticking ??= Timer.periodic(
-      const Duration(milliseconds: 1000 * 3 ~/ 24),
-      (_) => _clock.value++,
-    );
-    return ValueListenableBuilder<int>(
-      valueListenable: RecipeMotions.ready,
-      builder: (context, _, _) {
-        final motion = RecipeMotions.of(recipe);
-        if (motion == null || motion.isEmpty) {
-          return fallback ?? const SizedBox.shrink();
-        }
-        // A single path shape that does not move is drawn as its outline.
-        if (motion case [final one]
-            when one.outline.isNotEmpty && one.copies.length <= 1) {
-          return _Outline(one);
-        }
-        // A single stationary non-path layer (e.g. a full-stage flash or sketch)
-        // has no meaningful point-cloud motion; show the centered tile mark instead.
-        if (motion case [final one]
-            when one.outline.isEmpty &&
-                one.copies.length <= 1 &&
-                _isStaticPoint(one.copies)) {
-          return fallback ?? const SizedBox.shrink();
-        }
-        return ValueListenableBuilder<int>(
-          valueListenable: _clock,
-          builder: (context, k, _) => CustomPaint(
-            painter: _MotionPainter(motion, k % recipeMoments, k),
-          ),
-        );
-      },
-    );
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+    valueListenable: RecipeMotions.ready,
+    builder: (context, _, _) {
+      final motion = RecipeMotions.of(recipe);
+      if (motion == null || motion.isEmpty) {
+        return fallback ?? const SizedBox.shrink();
+      }
+      // A single path shape that does not move is drawn as its outline.
+      if (motion case [final one]
+          when one.outline.isNotEmpty && one.copies.length <= 1) {
+        return _Outline(one);
+      }
+      // A single stationary non-path layer (e.g. a full-stage flash or sketch)
+      // has no meaningful point-cloud motion; show the centered tile mark instead.
+      if (motion case [final one]
+          when one.outline.isEmpty &&
+              one.copies.length <= 1 &&
+              _isStaticPoint(one.copies)) {
+        return fallback ?? const SizedBox.shrink();
+      }
+      return _LiveMotion(motion);
+    },
+  );
+}
+
+class _LiveMotion extends StatefulWidget {
+  const _LiveMotion(this.motion);
+  final RecipeMotion motion;
+  @override
+  State<_LiveMotion> createState() => _LiveMotionState();
+}
+
+class _LiveMotionState extends State<_LiveMotion> {
+  bool _joined = false;
+
+  void _sync(bool active) {
+    if (active == _joined) return;
+    _joined = active;
+    if (active) {
+      _MotionClock.join();
+    } else {
+      _MotionClock.leave();
+    }
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync(TickerMode.valuesOf(context).enabled);
+  }
+
+  @override
+  void dispose() {
+    _sync(false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+    valueListenable: _MotionClock.tick,
+    builder: (context, k, _) => CustomPaint(
+      painter: _MotionPainter(widget.motion, k % recipeMoments, k),
+    ),
+  );
 }
 
 class _MotionPainter extends CustomPainter {

@@ -62,7 +62,21 @@ class EaseGraphPanel extends StatelessWidget {
                   builder: (_, frame, _) => graph(frame),
                 ),
         ),
-        if (span == null && isConnected(ws))
+        if (trouble case final why?)
+          Positioned(
+            left: Shape.s(6),
+            right: Shape.s(6),
+            top: Shape.s(4),
+            child: IgnorePointer(
+              child: Text(
+                why,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyles.label(Grey.g63),
+              ),
+            ),
+          )
+        else if (span == null && isConnected(ws))
           Positioned(
             left: Shape.s(6),
             top: Shape.s(4),
@@ -76,20 +90,8 @@ class EaseGraphPanel extends StatelessWidget {
                 style: TextStyles.micro(Grey.g63),
               ),
             ),
-          ),
-        if (trouble case final why?)
-          Positioned(
-            left: Shape.s(4),
-            right: Shape.s(4),
-            top: Shape.s(2),
-            child: Text(
-              why,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyles.label(Grey.g63),
-            ),
-          ),
-        if (span case final s?)
+          )
+        else if (span case final s?)
           Positioned(
             left: Shape.s(6),
             top: Shape.s(4),

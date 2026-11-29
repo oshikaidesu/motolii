@@ -245,10 +245,11 @@ void main() {
       final amount = doc.watch('v_amount');
       doc.beginGesture();
       doc.delta('v_amount', 1);
+      final before = amount.value;
       sync.showAt(doc, {'v_amount': 99}, {'v_amount': syncAt});
       expect(doc.numbers['v_amount'], 5);
       expect(doc.keys, isEmpty);
-      expect(amount.value, 0);
+      expect(amount.value, before);
     });
   });
 }

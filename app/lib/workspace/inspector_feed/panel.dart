@@ -323,8 +323,7 @@ class _InspectorPanelState extends State<InspectorPane> {
                   return null;
                 }
                 final src = codeSource(info.word);
-                final code = readTextIfThere(src) ?? '';
-                final bucket = shelfBucketForCode(src, code);
+                final bucket = _cachedShelfBucket(src);
                 final suggested = title == 'Script'
                     ? codeTitleOf(info.word)
                     : title;
@@ -521,3 +520,15 @@ Kind _kindOf(Layer? l) => switch (l?.kind) {
   LayerKind.group => Kind.group,
   _ => Kind.shape,
 };
+
+final _tempBucketCache = <String, String>{};
+
+/// Caches shelf-bucket classification for temporary effect files to avoid reading disk on every card build.
+String _cachedShelfBucket(String src) {
+  if (_tempBucketCache[src] case final bucket?) return bucket;
+  final bucket = shelfBucketForCode(src, readTextIfThere(src) ?? '');
+  if (_tempBucketCache.length >= 64) {
+    _tempBucketCache.remove(_tempBucketCache.keys.first);
+  }
+  return _tempBucketCache[src] = bucket;
+}

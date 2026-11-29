@@ -21,14 +21,27 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 // Each is added to the picked layer as a card of its own, as many times as wanted (fx_file, empty_effect.dart putEffectFile).
 // With nothing picked, a script creates its own layer as its head says, and the others go on a new layer.
 
+(String, String)? _exprRecipesKey;
+List<(String, String)>? _exprRecipesCache;
+
+/// Clears cached expression recipe scans when shelf folders change on disk.
+void forgetExpressionRecipes() {
+  _exprRecipesKey = null;
+  _exprRecipesCache = null;
+}
+
 /// The create scripts that are expressions, as (name from the file's head, file path).
 /// A user's file replaces a library file of the same name, as the engine's doc_folders does.
 List<(String, String)> expressionRecipes() {
+  final key = (shelvesFolder(), EffectTiles.own);
+  if (_exprRecipesKey == key && _exprRecipesCache != null) {
+    return _exprRecipesCache!;
+  }
   final by = <String, String>{};
   for (final dir in [
-    '${shelvesFolder()}/create',
-    '${EffectTiles.own}/recipes',
-    '${EffectTiles.own}/create',
+    '${key.$1}/create',
+    '${key.$2}/recipes',
+    '${key.$2}/create',
   ]) {
     // recipes/ is the user's folder under its former name, which doc_folders still reads.
     for (final f in filesUnder(dir, recursive: true)) {
@@ -40,12 +53,14 @@ List<(String, String)> expressionRecipes() {
       }
     }
   }
-  return [
+  final result = [
     for (final f in by.values)
       if (linesOf(f).firstOrNull case final first?
           when first.startsWith('// ') && first.contains(':'))
         (first.substring(3, first.indexOf(':')), f),
   ]..sort((a, b) => a.$1.toLowerCase().compareTo(b.$1.toLowerCase()));
+  _exprRecipesKey = key;
+  return _exprRecipesCache = result;
 }
 
 /// The tiles of the Expression group: scripts that are expressions, then the engine's motions, then the user's own.

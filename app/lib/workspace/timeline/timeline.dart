@@ -553,7 +553,7 @@ class _TimelinePaneState extends State<TimelinePane>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ListenableBuilder(
-                listenable: viewport,
+                listenable: viewport.zoomChanged,
                 builder: (_, _) => TimelineHeader(
                   ws: ws,
                   loop: timeline_service.isLooping(ws),
@@ -576,9 +576,12 @@ class _TimelinePaneState extends State<TimelinePane>
                       width: _labelWidth,
                       child: Stack(
                         children: [
-                          // The labels scroll with the rows via viewport and animate reorder lifts via rows.
+                          // Labels listen only to vertical scroll and reorder animations, never horizontal scroll.
                           ListenableBuilder(
-                            listenable: Listenable.merge([viewport, rows]),
+                            listenable: Listenable.merge([
+                              viewport.verticalChanged,
+                              rows,
+                            ]),
                             builder: (_, _) => labels(ws, drawn),
                           ),
                           // The resize handle overlays the header's right edge (its empty padding), so dragging it

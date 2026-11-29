@@ -275,7 +275,7 @@ Widget _makeTile(
     onTap: () => c.pick(m.id),
     // A double-click creates it, in one undo step.
     onApply: makes ? () => CreateCommands(c).make(m) : null,
-    art: (_) => _makeArt(m, c, sel, rFiles),
+    art: (h) => _makeArt(m, c, sel || h, rFiles),
     over: (_) => [
       if (m.customUi)
         Align(
@@ -335,7 +335,7 @@ Widget _makeArt(
                 child: mark(),
               ),
             ),
-            final p => TileMoving(p, playing: true),
+            final p => TileMoving(p, playing: sel),
           };
         },
       ),
@@ -352,7 +352,7 @@ Widget _makeArt(
           return existsFile(drawn)
               ? TileMoving(
                   drawn,
-                  playing: true,
+                  playing: sel,
                   key: ValueKey(
                     '$drawn ${writtenAt(drawn).millisecondsSinceEpoch}',
                   ),
@@ -366,14 +366,14 @@ Widget _makeArt(
   }
   if (m.file case final f?
       when !f.endsWith('.mat') && !f.contains('/solids/')) {
-    // An expression/relation/CSS: drawn by the engine like an effect's tile and played while visible (copies_tiles.dart).
+    // An expression/relation/CSS: drawn by the engine like an effect's tile and played while hovered or picked (copies_tiles.dart).
     return Positioned.fill(
       child: ValueListenableBuilder(
         valueListenable: CopiesTiles.drawn,
         builder: (_, _, _) => switch (CopiesTiles.of(f)) {
           '' when CopiesTiles.isPending(f) => TileLoading(child: mark()),
           '' => mark(),
-          final p => TileMoving(p, playing: true),
+          final p => TileMoving(p, playing: sel),
         },
       ),
     );
@@ -386,7 +386,7 @@ Widget _makeArt(
         builder: (_, _, _) => switch (MaterialTiles.of(w)) {
           '' when MaterialTiles.isPending(w) => TileLoading(child: mark()),
           '' => mark(),
-          final p => TileMoving(p, playing: true),
+          final p => TileMoving(p, playing: sel),
         },
       ),
     );
@@ -400,7 +400,7 @@ Widget _makeArt(
             child: mark(),
           ),
           '' => mark(),
-          final p => TileMoving(p, playing: true),
+          final p => TileMoving(p, playing: sel),
         },
       ),
     );

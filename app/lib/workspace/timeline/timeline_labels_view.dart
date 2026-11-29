@@ -70,23 +70,18 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                   final top = viewport.clampVerticalScroll(drawn.length);
                   final reordering = rows.isReordering;
                   final lift = rows.liftAmount;
-                  const slideDuration = Duration(milliseconds: 120);
 
                   Widget buildRow(int i) {
-                    final offset = rows.rowVisualOffset(i);
+                    // Use the same animatedRowOffset as the track painter so labels and bars move in lockstep.
+                    final offset = rows.animatedRowOffset(i);
                     final rowTop = i * TimelineMetrics.row - top + offset;
                     final isDragged = rows.isDraggingRow(i);
-                    final dur = reordering && !isDragged
-                        ? slideDuration
-                        : Duration.zero;
                     if (rows.order[i].aim case (final said, final other)?) {
                       final rails = drawn[i].groupRails;
-                      return AnimatedPositioned(
+                      return Positioned(
                         key: ValueKey(
                           'ws-tl-aim-${ws.layers[rows.order[i].layer].id}-$said-$other',
                         ),
-                        duration: dur,
-                        curve: Curves.easeOutCubic,
                         left: 0,
                         right: 0,
                         top: rowTop,
@@ -145,10 +140,8 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                     if (rows.order[i].value case final n?) {
                       final layerId = ws.layers[rows.order[i].layer].id;
                       final rails = drawn[i].groupRails;
-                      return AnimatedPositioned(
+                      return Positioned(
                         key: ValueKey('ws-tl-lane-$layerId-$n'),
-                        duration: dur,
-                        curve: Curves.easeOutCubic,
                         left: 0,
                         right: 0,
                         top: rowTop,
@@ -340,10 +333,8 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                         child: labelChild,
                       ),
                     );
-                    return AnimatedPositioned(
+                    return Positioned(
                       key: ValueKey('ws-tl-label-${l.id}'),
-                      duration: dur,
-                      curve: Curves.easeOutCubic,
                       left: 0,
                       right: 0,
                       top: rowTop,

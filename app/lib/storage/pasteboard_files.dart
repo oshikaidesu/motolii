@@ -25,6 +25,12 @@ void setDropInterceptor(DropInterceptor? handler) {
   _dropInterceptor = handler;
 }
 
+/// Clears [handler] only if it is still the active drop interceptor, preventing
+/// an older disposing pane from clobbering a newly mounted pane's registration.
+void clearDropInterceptor(DropInterceptor handler) {
+  if (_dropInterceptor == handler) _dropInterceptor = null;
+}
+
 /// File paths currently on the clipboard. An image on the clipboard is
 /// written to a temp file first and that path is returned. Empty if the
 /// clipboard holds neither files nor an image.

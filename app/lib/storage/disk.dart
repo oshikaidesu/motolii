@@ -12,6 +12,17 @@ DateTime? modifiedOf(String path) {
 
 bool existsFile(String path) => File(path).existsSync();
 
+/// Reads [path] as UTF-8 asynchronously, or null if missing/unreadable.
+Future<String?> readTextFileAsync(String path) async {
+  try {
+    final file = File(path);
+    if (!await file.exists()) return null;
+    return await file.readAsString();
+  } catch (_) {
+    return null;
+  }
+}
+
 /// The image in [path], shrunk to [cacheWidth] wide when given.
 ImageProvider imageFile(String path, {int? cacheWidth}) {
   final image = FileImage(File(path));

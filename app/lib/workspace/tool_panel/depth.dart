@@ -74,8 +74,9 @@ class _DepthToolState extends State<DepthTool> {
       );
     }
     final d = lens.dof,
+        slabs = depthSlabsOf(ws, lens),
         sharp =
-            depthSlabsOf(ws, lens)
+            slabs
                 .where(
                   (s) =>
                       s.depthPx > 0 &&
@@ -150,6 +151,7 @@ class _DepthToolState extends State<DepthTool> {
                   color: WindowTokens.card,
                   child: DepthDiagram(
                     lens: lens,
+                    slabs: slabs,
                     onFocus: (z, id) => edit(
                       () {
                         lens.autoFocus = false;

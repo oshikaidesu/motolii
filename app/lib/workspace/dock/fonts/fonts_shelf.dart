@@ -417,7 +417,11 @@ class _FontsShelfState extends State<FontsShelf> {
               title: sel.family,
               meta:
                   c.mem.trouble[sel.family] ??
-                  '${sel.path!.split('.').last.toUpperCase()} · ${parentFolderOf(sel.path!).split('/').last}',
+                  switch (sel.path) {
+                    final path? =>
+                      '${path.split('.').last.toUpperCase()} · ${parentFolderOf(path).split('/').last}',
+                    null => 'System font',
+                  },
               // Applies to the selected text layer, or places a new text layer when none is selected.
               action: layerWord(c.ws, c.ws.selected ?? 0, 'kind') != 'text'
                   ? 'Place'

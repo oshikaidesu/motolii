@@ -280,7 +280,17 @@ class _StageState extends State<_Stage> {
               ),
               Expanded(
                 child: _AtFrame(
-                  builder: (context, scene) {
+                  child: _ToolColumn(
+                    active: _tool,
+                    onChanged: (i) {
+                      setState(() => _tool = i);
+                      if (stageTools[i].$2 == 'Camera') {
+                        ensureCameraLayer(ws, keepTool: true);
+                      }
+                    },
+                    onTwice: (kind) => _whole(ws, kind),
+                  ),
+                  builder: (context, scene, toolColumn) {
                     _tellEye(ws);
                     _alphaTold.tell(ws, _alpha);
                     return Column(
@@ -290,16 +300,7 @@ class _StageState extends State<_Stage> {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              _ToolColumn(
-                                active: _tool,
-                                onChanged: (i) {
-                                  setState(() => _tool = i);
-                                  if (stageTools[i].$2 == 'Camera') {
-                                    ensureCameraLayer(ws, keepTool: true);
-                                  }
-                                },
-                                onTwice: (kind) => _whole(ws, kind),
-                              ),
+                              toolColumn,
                               Expanded(
                                 child: StageView(
                                   key: _view,
@@ -384,8 +385,10 @@ class _StageState extends State<_Stage> {
 /// Builds what follows the playhead and the image being shown, with the scene as it is then: on every frame, and
 /// whenever what surrounds it is built. What surrounds it is not built for a frame.
 class _AtFrame extends StatelessWidget {
-  const _AtFrame({required this.builder});
-  final Widget Function(BuildContext context, ArtScene scene) builder;
+  const _AtFrame({required this.child, required this.builder});
+  final Widget child;
+  final Widget Function(BuildContext context, ArtScene scene, Widget child)
+  builder;
 
   @override
   Widget build(BuildContext context) {
@@ -398,6 +401,7 @@ class _AtFrame extends StatelessWidget {
         'stage scene',
         () => ArtScene.of(ws, camera: !ws.freeEye),
       ),
+      child,
     );
   }
 }

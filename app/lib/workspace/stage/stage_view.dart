@@ -131,6 +131,7 @@ class _StageViewState extends State<StageView>
   Duration _lastTick = Duration.zero;
   int? _hover;
   Offset? _hoverLocal;
+  MouseCursor _hoverCursor = MouseCursor.defer;
   StageViewport?
   _shown; // The view as last laid out, so handle positions match the screen.
 
@@ -656,10 +657,7 @@ class _StageViewState extends State<StageView>
               dpr: MediaQuery.devicePixelRatioOf(context),
               textured: widget.texture != null,
             );
-            final liveHover = !quiet && _hoverLocal != null
-                ? _hitLocal(v, _hoverLocal!)
-                : (quiet ? null : _hover);
-            _hover = liveHover;
+            final liveHover = quiet ? null : _hover;
             desk.pick(
               quiet ||
                       editingThisPath ||
@@ -676,13 +674,15 @@ class _StageViewState extends State<StageView>
             );
             final make = widget.tool.make;
             final stageCursor = pickingTarget
-                ? (_hover != null && _hover != activeCam
+                ? (liveHover != null && liveHover != activeCam
                       ? SystemMouseCursors.click
                       : SystemMouseCursors.precise)
                 : make == 'camera'
                 ? (_drag.held != null
                       ? SystemMouseCursors.grabbing
-                      : (inCamView && _hover != null && _hover != activeCam
+                      : (inCamView &&
+                                liveHover != null &&
+                                liveHover != activeCam
                             ? SystemMouseCursors.click
                             : SystemMouseCursors.grab))
                 : make == 'text'
@@ -690,7 +690,7 @@ class _StageViewState extends State<StageView>
                 : make != null
                 ? SystemMouseCursors.precise
                 : (_hoverLocal != null && !quiet
-                      ? _selectHoverCursor(v, _hoverLocal!)
+                      ? _hoverCursor
                       : MouseCursor.defer);
             return ContextMenu(
               key: _menu,
@@ -721,7 +721,9 @@ class _StageViewState extends State<StageView>
                   onPointerDown: (e) {
                     if (e.buttons == kMiddleMouseButton) {
                       _midPanning = true;
-                    } else if (_spaceHeld && e.buttons == kPrimaryMouseButton) {
+                    } else if (_spaceHeld &&
+                        e.buttons == kPrimaryMouseButton &&
+                        !pointer.hasActivePointer) {
                       setState(() {
                         _spacePanning = true;
                         _spaceDragged = true;
@@ -755,19 +757,16 @@ class _StageViewState extends State<StageView>
                       final h = quiet ? null : _hitLocal(v, e.localPosition);
                       final penLive =
                           widget.tool.make == 'pen' && _draw.penLast != null;
-                      final prevCursor =
-                          widget.tool.make == null &&
-                              _hoverLocal != null &&
-                              !quiet
-                          ? _selectHoverCursor(v, _hoverLocal!)
-                          : null;
                       final nextCursor = widget.tool.make == null && !quiet
                           ? _selectHoverCursor(v, e.localPosition)
-                          : null;
-                      if (h != _hover || penLive || nextCursor != prevCursor) {
+                          : MouseCursor.defer;
+                      if (h != _hover ||
+                          penLive ||
+                          nextCursor != _hoverCursor) {
                         setState(() {
                           _hover = h;
                           _hoverLocal = e.localPosition;
+                          _hoverCursor = nextCursor;
                         });
                       } else {
                         _hoverLocal = e.localPosition;
@@ -775,10 +774,13 @@ class _StageViewState extends State<StageView>
                     },
                     onExit: (_) {
                       widget.cursor.value = null;
-                      if (_hover != null || _hoverLocal != null) {
+                      if (_hover != null ||
+                          _hoverLocal != null ||
+                          _hoverCursor != MouseCursor.defer) {
                         setState(() {
                           _hover = null;
                           _hoverLocal = null;
+                          _hoverCursor = MouseCursor.defer;
                         });
                       }
                     },
@@ -841,11 +843,11 @@ class _StageViewState extends State<StageView>
                         pointer.pointerDown(p, v, local);
                       },
                       onMove: (p, local) {
-                        if (_spacePanning) return;
+                        if (_spacePanning && !pointer.owns(p)) return;
                         pointer.pointerMove(p, v, local);
                       },
                       onUp: (p, local) {
-                        if (_spacePanning) return;
+                        if (_spacePanning && !pointer.owns(p)) return;
                         pointer.pointerUp(
                           p,
                           v,

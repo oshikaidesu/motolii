@@ -11,7 +11,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/disk.dart' show existsFile, modifiedOf;
+import 'package:motolii/storage/disk.dart' show modifiedOf;
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/disclosure_triangle.dart';
 import 'package:motolii/workspace/code/expression_reference.dart';
@@ -50,6 +50,24 @@ class _FunctionsPanelState extends State<FunctionsPanel> {
     _search.addListener(_searched);
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ask();
+  }
+
+  @override
+  void didUpdateWidget(FunctionsPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.file != widget.file) {
+      _askedFor = null;
+      _answered = false;
+      _runs = null;
+      _adds = const [];
+      _ask();
+    }
+  }
+
   void _searched() {
     if (_search.text != _query) setState(() => _query = _search.text);
   }
@@ -62,19 +80,27 @@ class _FunctionsPanelState extends State<FunctionsPanel> {
 
   void _ask() {
     final ws = WorkspaceScope.read(context), file = widget.file;
-    if (!projectOpen(ws) || file == null || !existsFile(file)) return;
-    final key = '$file ${modifiedOf(file)!.microsecondsSinceEpoch}';
+    if (!projectOpen(ws) || file == null) return;
+    final stamp = modifiedOf(file);
+    if (stamp == null) return;
+    final key = '$file ${stamp.microsecondsSinceEpoch}';
     if (key == _askedFor) return;
     _askedFor = key;
     askFunctions(ws, file).then((said) {
       if (!mounted || _askedFor != key) return;
       final adds = said.$2;
+      var parsedAdds = const <String>[];
+      if (adds.isNotEmpty) {
+        try {
+          parsedAdds = [
+            for (final n in jsonDecode(adds) as List<dynamic>) n as String,
+          ];
+        } catch (_) {}
+      }
       setState(() {
         _answered = true;
         _runs = said.$1;
-        _adds = adds.isEmpty
-            ? const []
-            : [for (final n in jsonDecode(adds) as List<dynamic>) n as String];
+        _adds = parsedAdds;
       });
     });
   }
@@ -101,7 +127,6 @@ class _FunctionsPanelState extends State<FunctionsPanel> {
 
   @override
   Widget build(BuildContext context) {
-    _ask();
     final runs = _runs;
     final roots = referenceRoots(expressionReference);
     // First what the expression is handed, in the order After Effects looks a bare name up: its property, then its
