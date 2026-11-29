@@ -528,6 +528,7 @@ add_library(motolii_document STATIC
   document/evaluate/value_at.cpp
   document/evaluate/world.cpp
   document/marks.cpp
+  document/core_bridge.cpp
   document/match.cpp
   document/match/match_describe.cpp
   document/match/match_image.cpp
@@ -546,7 +547,7 @@ add_library(motolii_document STATIC
   document/scripts/recipes.cpp
   document/scripts/scripts.cpp
   document/undo.cpp)
-target_link_libraries(motolii_document PUBLIC motolii_flags motolii_base motolii_community_absent_motion motolii_community_css motolii_community_quickjs motolii_community_after_effects motolii_community_after_effects_plugin motolii_shelf motolii_community_sites motolii_community_three motolii_community_isf motolii_community_playcanvas motolii_stage_render motolii_stage_effects motolii_community_aviutl motolii_community_hydra motolii_community_p5js motolii_media motolii_motion motolii_community_script_runner motolii_stage_canvas motolii_stage_layer_effects)
+target_link_libraries(motolii_document PUBLIC motolii_flags motolii_base motolii_core motolii_community_absent_motion motolii_community_css motolii_community_quickjs motolii_community_after_effects motolii_community_after_effects_plugin motolii_shelf motolii_community_sites motolii_community_three motolii_community_isf motolii_community_playcanvas motolii_stage_render motolii_stage_effects motolii_community_aviutl motolii_community_hydra motolii_community_p5js motolii_media motolii_motion motolii_community_script_runner motolii_stage_canvas motolii_stage_layer_effects)
 target_link_libraries(motolii_document PUBLIC motolii_community_jolt motolii_community_psd)
 target_link_libraries(motolii_document PUBLIC ${SQLITE_LIBRARY}
   ${THIRD_PARTY}/curve_fit_nd/build/libcurve_fit_nd.a)

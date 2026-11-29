@@ -7,6 +7,9 @@
 #include <mutex>
 #include <string>
 
+#include "core/dag.h"
+#include "core/document.h"
+#include "document/core_bridge.h"
 #include "document/edit/hold.h"
 #include "document/edit/keys_put.h"
 #include "document/evaluate/camera.h"
@@ -96,6 +99,10 @@ struct Doc {
   DocHeld held;
   // Auto-tracks properties read during build_layer (evaluate/evaluate.h).
   DocBuildTrack build_track;
+  // Unified in-memory core state and reactive dependency graph (engine/core/).
+  core::CoreDocument core;
+  core::DagGraph dag;
+  DocDagState dag_state;
   // The layers as they are on the stage (evaluate/evaluate.h).
   DocOnStage on_stage;
 };

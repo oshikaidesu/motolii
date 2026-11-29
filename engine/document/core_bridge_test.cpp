@@ -1,0 +1,204 @@
+// Integration tests proving CoreDocument & Reactive DAG drive live Doc evaluation.
+#include <gtest/gtest.h>
+#include <sqlite3.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "document/core_bridge.h"
+#include "document/document.h"
+#include "document/edit/hold.h"
+#include "document/edit/layer_edit.h"
+#include "document/edit/time_edit.h"
+#include "document/evaluate/value_at.h"
+#include "document/undo.h"
+#include "stage/render/render_stage.h"
+
+namespace motolii {
+namespace {
+
+class BridgeDoc {
+ public:
+  BridgeDoc() : d(new Doc) {
+    sqlite3_open(":memory:", &d->file);
+    std::string why;
+    EXPECT_TRUE(doc_upgrade(d->file, "main", why)) << why;
+    sqlite3_exec(
+        d->file,
+        "create table keyframe(layer integer, name text, at numeric, "
+        "value, easing text, primary key(layer, name, at)) without rowid;"
+        "create table easing(name text primary key, expression text) without "
+        "rowid;"
+        "create table undo_step(n integer primary key, change blob, undone "
+        "integer default 0, made real);"
+        "create table layer(id integer primary key autoincrement);"
+        "create table setting(name text primary key, value text) without rowid;",
+        nullptr, nullptr, nullptr);
+  }
+  ~BridgeDoc() {
+    doc_close_file(*d);
+    delete d;
+  }
+
+  int AddLayer(const char* kind = "shape", const char* shape = "rect") {
+    sqlite3_exec(d->file, "insert into layer default values", nullptr, nullptr,
+                 nullptr);
+    const int id = (int)sqlite3_last_insert_rowid(d->file);
+    Say(id, "kind", kind);
+    if (shape && *shape) Say(id, "shape", shape);
+    Put(id, "start", 0.0, 0.0);
+    return id;
+  }
+
+  void Say(int id, const char* name, const char* word) {
+    char* sql = sqlite3_mprintf(
+        "insert or replace into keyframe(layer, name, at, value) "
+        "values(%d, %Q, 0.0, %Q)",
+        id, name, word);
+    sqlite3_exec(d->file, sql, nullptr, nullptr, nullptr);
+    sqlite3_free(sql);
+    doc_forget(*d);
+  }
+
+  void Put(int id, const char* name, double at, double value) {
+    char* sql = sqlite3_mprintf(
+        "insert or replace into keyframe(layer, name, at, value) "
+        "values(%d, %Q, %!.17g, %!.17g)",
+        id, name, at, value);
+    sqlite3_exec(d->file, sql, nullptr, nullptr, nullptr);
+    sqlite3_free(sql);
+    doc_forget(*d);
+  }
+
+  Doc* d;
+};
+
+TEST(CoreBridge, DraggingOneLayerSkipsOtherLayersAndOwnSourceInRealDoc) {
+  BridgeDoc env;
+  Doc& d = *env.d;
+
+  std::vector<int> ids;
+  for (int i = 0; i < 10; ++i) ids.push_back(env.AddLayer("shape", "rect"));
+
+  doc_core_sync(d, 0.0, 0);
+  EXPECT_EQ(d.core.layer_order().size(), 10u);
+
+  // Clean static frame: zero SQLite scan, zero DAG recomputations.
+  doc_core_sync(d, 0.0, 0);
+  EXPECT_TRUE(d.dag_state.dirty_transforms.empty());
+  EXPECT_TRUE(d.dag_state.dirty_sources.empty());
+  EXPECT_TRUE(d.dag_state.dirty_fx.empty());
+
+  // Live in-memory drag of x on layer 1 only dirties layer 1's Transform,
+  // skipping its own Source and all other 9 layers completely.
+  ASSERT_TRUE(doc_hold(d, ids[0]));
+  ASSERT_TRUE(doc_carry(d, "x", 0.75, 0.0));
+  doc_core_sync(d, 0.0, ids[0]);
+
+  EXPECT_EQ(d.dag_state.dirty_transforms.count(ids[0]), 1u);
+  EXPECT_EQ(d.dag_state.dirty_transforms.size(), 1u);
+  EXPECT_TRUE(d.dag_state.dirty_sources.empty());
+  EXPECT_TRUE(d.dag_state.dirty_fx.empty());
+  EXPECT_NEAR(d.core.eval_number(ids[0], "x", 0.0), 0.75, 1e-6);
+
+  ASSERT_TRUE(doc_let_go(d, false));
+}
+
+TEST(CoreBridge, CrossLayerExternalMaskOrdersProducerBeforeConsumerInDoc) {
+  BridgeDoc env;
+  Doc& d = *env.d;
+
+  const int consumer = env.AddLayer("shape", "rect");
+  const int producer = env.AddLayer("shape", "circle");
+  ASSERT_GT(producer, consumer);
+
+  env.Say(consumer, "fx", "a1b2c3:color/Invert.fs");
+  env.Say(consumer, "a1b2c3:effect_mask", "layer");
+  env.Put(consumer, "a1b2c3:effect_mask_layer", 0.0, (double)producer);
+
+  doc_core_sync(d, 0.0, 0);
+  EXPECT_FALSE(d.dag_state.saw_cycle);
+
+  const auto& ord = d.dag_state.layer_fx_order;
+  const auto posProd = std::find(ord.begin(), ord.end(), producer);
+  const auto posCons = std::find(ord.begin(), ord.end(), consumer);
+  ASSERT_NE(posProd, ord.end());
+  ASSERT_NE(posCons, ord.end());
+  EXPECT_LT(posProd, posCons);
+}
+
+TEST(CoreBridge, CyclicExternalMaskIsGuardedWithoutHanging) {
+  BridgeDoc env;
+  Doc& d = *env.d;
+
+  const int a = env.AddLayer("shape", "rect");
+  const int b = env.AddLayer("shape", "circle");
+  env.Say(a, "fx", "a10001:color/Invert.fs");
+  env.Say(a, "a10001:effect_mask", "layer");
+  env.Put(a, "a10001:effect_mask_layer", 0.0, (double)b);
+
+  env.Say(b, "fx", "b20002:color/Invert.fs");
+  env.Say(b, "b20002:effect_mask", "layer");
+  env.Put(b, "b20002:effect_mask_layer", 0.0, (double)a);
+
+  doc_core_sync(d, 0.0, 0);
+  EXPECT_TRUE(d.dag_state.saw_cycle);
+}
+
+TEST(CoreBridge, UndoRedoAndCleanCoreSqliteExportStayInLockstep) {
+  BridgeDoc env;
+  Doc& d = *env.d;
+
+  const int l1 = env.AddLayer("shape", "rect");
+  env.Say(l1, "space", "2d");
+  env.Put(l1, "post_process", 0.0, 1.0);
+  doc_core_sync(d, 0.0, 0);
+
+  ASSERT_NE(d.core.layer(l1), nullptr);
+  EXPECT_EQ(d.core.layer(l1)->space, core::LayerSpace::Screen2D);
+  EXPECT_TRUE(d.core.layer(l1)->postProcess);
+
+  // Record a real undo step via doc_set, then undo and redo it.
+  ASSERT_TRUE(doc_set(d, l1, "x", 1.25));
+  doc_core_sync(d, 0.0, 0);
+  EXPECT_NEAR(d.core.eval_number(l1, "x", 0.0), 1.25, 1e-6);
+
+  ASSERT_TRUE(doc_undo_step(d, true));
+  doc_core_sync(d, 0.0, 0);
+  EXPECT_NEAR(d.core.eval_number(l1, "x", 0.0), 0.0, 1e-6);
+
+  ASSERT_TRUE(doc_undo_step(d, false));
+  doc_core_sync(d, 0.0, 0);
+  EXPECT_NEAR(d.core.eval_number(l1, "x", 0.0), 1.25, 1e-6);
+
+  // Clean 5-table CoreDocument SQLite export & reload round-trip.
+  const std::string cleanPath =
+      "/tmp/motolii_core_clean_" + std::to_string((long)getpid()) + ".sqlite";
+  std::remove(cleanPath.c_str());
+  std::string err;
+  ASSERT_TRUE(doc_save_core_sqlite(d, cleanPath, &err)) << err;
+
+  core::CoreDocument reloaded;
+  ASSERT_TRUE(reloaded.load_sqlite(cleanPath, &err)) << err;
+  ASSERT_NE(reloaded.layer(l1), nullptr);
+  EXPECT_EQ(reloaded.layer(l1)->space, core::LayerSpace::Screen2D);
+  EXPECT_TRUE(reloaded.layer(l1)->postProcess);
+  EXPECT_NEAR(reloaded.eval_number(l1, "x", 0.0), 1.25, 1e-6);
+  std::remove(cleanPath.c_str());
+}
+
+TEST(CoreBridge, StageOverlayGradingOpensAndClosesWithoutDoubleFree) {
+  Stage s = open_stage(64, 64);
+  ASSERT_NE(s.engine, nullptr);
+  ASSERT_NE(s.view_overlay, nullptr);
+  ASSERT_NE(s.overlay_grading, nullptr);
+  close_stage(s);
+  EXPECT_EQ(s.engine, nullptr);
+  EXPECT_EQ(s.overlay_grading, nullptr);
+}
+
+}  // namespace
+}  // namespace motolii

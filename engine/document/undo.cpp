@@ -14,7 +14,6 @@
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/value_at.h"
 #include "document/match.h"
-#include "document/scripts/recipes.h"
 #include "motion/easing_curves.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_cache.h"
@@ -140,82 +139,24 @@ bool changeset_is_eval_only(Doc& d, int size, void* changeset,
 }  // namespace
 
 bool doc_upgrade(sqlite3* file, const std::string& schema, std::string& why) {
-  // Runs `sql` and returns the first integer of the first row, or -1 if it
-  // fails or has no row.
-  const auto count = [&](const std::string& sql) {
-    int n = -1;
-    sqlite3_stmt* q = nullptr;
-    if (sqlite3_prepare_v2(file, sql.c_str(), -1, &q, nullptr) == SQLITE_OK &&
-        sqlite3_step(q) == SQLITE_ROW)
-      n = sqlite3_column_int(q, 0);
-    sqlite3_finalize(q);
-    return n;
-  };
-  const int version = count("pragma " + schema + ".user_version");
+  int version = -1;
+  sqlite3_stmt* q = nullptr;
+  const std::string ask = "pragma " + schema + ".user_version";
+  if (sqlite3_prepare_v2(file, ask.c_str(), -1, &q, nullptr) == SQLITE_OK &&
+      sqlite3_step(q) == SQLITE_ROW)
+    version = sqlite3_column_int(q, 0);
+  sqlite3_finalize(q);
   if (version > 1)
     return why = "the document was made by a newer Motolii (version " +
                  std::to_string(version) + ")",
            false;
   if (version == 1) return true;
-  // True if `table` exists in the schema.
-  const auto has = [&](const char* table) {
-    return count("select count(*) from " + schema +
-                 ".sqlite_master where type = 'table' and name = '" + table +
-                 "'") > 0;
-  };
-  const std::string at = schema + ".";
-  std::string sql = "begin;";
-  // Only a file that still has the old tables needs renaming.
-  if (has("fact")) {
-    // Create the tables if they are missing so that the renames below cannot
-    // fail.
-    sql += "create table if not exists " + at +
-           "thing(id integer primary key autoincrement);"
-           "create table if not exists " +
-           at + "way(name text primary key, goes text) without rowid;";
-    // The oldest files have no easing column. Add it before renaming.
-    if (count("select count(*) from pragma_table_info('fact', '" + schema +
-              "') where name = 'way'") == 0)
-      sql += "alter table " + at + "fact add column way text;";
-    // Rename tables and columns to their current names, then rewrite the kind
-    // values 'film' to 'video' and 'picture' to 'image'.
-    sql +=
-        "alter table " + at +
-        "thing rename to layer;"
-        "alter table " +
-        at +
-        "fact rename to keyframe;"
-        "alter table " +
-        at +
-        "keyframe rename column thing to layer;"
-        "alter table " +
-        at +
-        "keyframe rename column way to easing;"
-        "alter table " +
-        at +
-        "way rename to easing;"
-        "alter table " +
-        at +
-        "easing rename column goes to expression;"
-        "update " +
-        at +
-        "keyframe set value = 'video' where name = 'kind' and value = 'film';"
-        "update " +
-        at +
-        "keyframe set value = 'image' where name = 'kind' and value = "
-        "'picture';";
-    // Clear the changesets of old undo steps, for the reason given above this
-    // function.
-    if (has("step"))
-      sql += "alter table " + at + "step rename to undo_step; update " + at +
-             "undo_step set change = null;";
-  }
-  sql += "pragma " + at + "user_version = 1; commit;";
-  if (sqlite3_exec(file, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK)
+  // Fresh project: stamp schema version 1 directly (no legacy table shims).
+  const std::string stamp = "pragma " + schema + ".user_version = 1;";
+  if (sqlite3_exec(file, stamp.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK)
     return true;
-  why = std::string("the document could not be brought up to date: ") +
+  why = std::string("the document could not be initialized: ") +
         sqlite3_errmsg(file);
-  sqlite3_exec(file, "rollback", nullptr, nullptr, nullptr);
   return false;
 }
 void doc_settle(Doc& d) {
@@ -324,7 +265,7 @@ Doc* doc_open(Stage& s, const char* path) {
           "create table if not exists easing(name text primary key, expression "
           "text) without rowid;"
           "create table if not exists undo_step(n integer primary key, change "
-          "blob, undone integer default 0);"
+          "blob, undone integer default 0, made real);"
           "create table if not exists layer(id integer primary key "
           "autoincrement);"
           "create table if not exists setting(name text primary key, value "
@@ -333,116 +274,6 @@ Doc* doc_open(Stage& s, const char* path) {
           "count(*) from layer) = 0 having max(layer) is not null",
           nullptr, nullptr, nullptr) != SQLITE_OK)
     return nullptr;
-  // Files from before easings existed have no easing column.
-  if (sqlite3_exec(d->file, "select easing from keyframe limit 0", nullptr,
-                   nullptr, nullptr) != SQLITE_OK)
-    sqlite3_exec(d->file, "alter table keyframe add column easing text",
-                 nullptr, nullptr, nullptr);
-  // Files from before undo steps recorded their time have no `made` column.
-  if (sqlite3_exec(d->file, "select made from undo_step limit 0", nullptr,
-                   nullptr, nullptr) != SQLITE_OK)
-    sqlite3_exec(d->file, "alter table undo_step add column made real", nullptr,
-                 nullptr, nullptr);
-  // Files from before `at` became numeric have it as REAL. With a REAL time,
-  // SQLite's session extension records a keyframe that is inserted and then
-  // changed in one undo step as two changes if its time is a whole number, and
-  // such a step cannot be undone. Rebuild the table once with a numeric column.
-  bool real = false;
-  doc_rows(*d,
-           sqlite3_mprintf("select 1 from pragma_table_info('keyframe') where "
-                           "name = 'at' and type = 'REAL'"),
-           [&](sqlite3_stmt*) { real = true; });
-  if (real)
-    sqlite3_exec(d->file,
-                 "begin; create table keyframe_numeric(layer integer, name "
-                 "text, at numeric, value, easing text, primary key(layer, "
-                 "name, at)) without rowid;"
-                 "insert into keyframe_numeric select layer, name, at, value, "
-                 "easing from keyframe; drop table keyframe; alter table "
-                 "keyframe_numeric rename to keyframe; commit",
-                 nullptr, nullptr, nullptr);
-  // Files from before the copy and scatter properties were taken out, when the
-  // Repeater recipe started to provide them. A layer that has any of the old
-  // properties and no script of its own is given the Repeater script, and its
-  // properties are renamed to the Repeater's js_ names with their keyframes and
-  // easings kept. The `<name>_by` properties that used to drive them are
-  // deleted because nothing drives those names now.
-  // A layer that had no copy_x gets js_StepX = 0, because the recipe's own
-  // default is 0.3. The old `seed` becomes js_Seed for a layer with scatter
-  // properties. A layer with another script keeps its old rows, which nothing
-  // reads.
-  {
-    // Pairs of an old property name and the Repeater parameter that replaces
-    // it.
-    static const char* const moved[][2] = {
-        {"copy_x", "js_StepX"},
-        {"copy_y", "js_StepY"},
-        {"copy_z", "js_StepZ"},
-        {"copy_columns", "js_Columns"},
-        {"copy_turn", "js_Turn"},
-        {"copy_rotate", "js_Rotate"},
-        {"copy_rotate_x", "js_RotateX"},
-        {"copy_rotate_y", "js_RotateY"},
-        {"copy_size", "js_Size"},
-        {"copy_wide", "js_Wide"},
-        {"scatter_x", "js_ScatterX"},
-        {"scatter_y", "js_ScatterY"},
-        {"scatter_z", "js_ScatterZ"},
-        {"scatter_rotate", "js_ScatterRotate"},
-        {"scatter_size", "js_ScatterSize"},
-        {"drift_x", "js_DriftX"},
-        {"drift_y", "js_DriftY"}};
-    std::string names, by, rename;
-    // Build the SQL lists: the old names, their `_by` names, and the CASE
-    // branches that rename them.
-    for (const auto& m : moved) {
-      names += std::string(names.empty() ? "" : ",") + "'" + m[0] + "'",
-          by += std::string(by.empty() ? "" : ",") + "'" + m[0] + "_by'";
-      rename += std::string(" when '") + m[0] + "' then '" + m[1] + "'";
-    }
-    // Skip scanning shelves/create/*.js and running a write transaction on
-    // normal projects that have no legacy Repeater keyframes.
-    bool has_legacy = false;
-    doc_rows(
-        *d,
-        sqlite3_mprintf("select 1 from keyframe where name in (%s,%s) limit 1",
-                        names.c_str(), by.c_str()),
-        [&](sqlite3_stmt*) { has_legacy = true; });
-    if (has_legacy) {
-      if (const std::string repeater = doc_recipe_code_path("Repeater");
-          !repeater.empty()) {
-        char* sql = sqlite3_mprintf(
-            "begin;"
-            "create temp table if not exists old_layers(layer integer primary "
-            "key); delete from old_layers;"
-            "insert into old_layers select distinct layer from keyframe where "
-            "name in (%s) and layer not in (select layer from keyframe where "
-            "name = 'script' and value not in ('', 'none'));"
-            "insert or ignore into keyframe(layer, name, at, value) select "
-            "f.layer, 'js_Seed', 0.0, s.value from (select distinct layer from "
-            "keyframe where name in ('scatter_x', 'scatter_y', 'scatter_z', "
-            "'scatter_rotate', 'scatter_size') and layer in (select layer from "
-            "old_layers)) f join keyframe s on s.layer = f.layer and s.name = "
-            "'seed' and s.at = 0;"
-            "insert or ignore into keyframe(layer, name, at, value) select "
-            "layer, 'js_StepX', 0.0, 0.0 from old_layers where layer not in "
-            "(select layer from keyframe where name = 'copy_x');"
-            "update keyframe set name = case name%s end where layer in (select "
-            "layer from old_layers) and name in (%s);"
-            "delete from keyframe where name in (%s);"
-            "delete from keyframe where layer in (select layer from "
-            "old_layers) and name = 'script';"
-            "insert into keyframe(layer, name, at, value) select layer, "
-            "'script', 0.0, %Q from old_layers;"
-            "drop table old_layers; commit;",
-            names.c_str(), rename.c_str(), names.c_str(), by.c_str(),
-            repeater.c_str());
-        if (sqlite3_exec(d->file, sql, nullptr, nullptr, nullptr) != SQLITE_OK)
-          sqlite3_exec(d->file, "rollback", nullptr, nullptr, nullptr);
-        sqlite3_free(sql);
-      }
-    }
-  }
   d->stage = &s;
   // Evaluate the project on every frame while it plays.
   s.playing[d] = [d](double now) { doc_evaluate(*d, now); };
@@ -621,7 +452,7 @@ bool doc_undo_step(Doc& d, bool back) {
     return true;
   }
   doc_forget(d);
-  return doc_match(d);
+  return d.stage ? doc_match(d) : true;
 }
 std::string doc_easing_of(Doc& d, int layer, const char* name, double at) {
   std::string said;

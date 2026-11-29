@@ -138,6 +138,43 @@ bool DagGraph::eval(uint32_t id) {
   return needsCompute;
 }
 
+std::vector<int> DagGraph::topological_layers(
+    const std::vector<uint32_t>& boardNodes) const {
+  // Collect each layer's final image node (`Board.inputs[1]`) so we order
+  // strictly by image/mask dependencies (never emitting a consumer early via
+  // its own Transform or Source node).
+  std::vector<uint32_t> finalImgs;
+  std::unordered_map<uint32_t, bool> isFinalImg;
+  finalImgs.reserve(boardNodes.size());
+  for (uint32_t b : boardNodes) {
+    if (b < nodes_.size() && nodes_[b].inputs.size() >= 2) {
+      const uint32_t imgId = nodes_[b].inputs[1];
+      finalImgs.push_back(imgId);
+      isFinalImg[imgId] = true;
+    }
+  }
+
+  std::vector<uint8_t> state(nodes_.size(), 0);  // 0=unvisited, 1=visiting, 2=done
+  std::vector<int> order;
+  std::unordered_map<int, bool> emitted;
+
+  std::function<void(uint32_t)> dfs = [&](uint32_t id) {
+    if (id >= nodes_.size()) return;
+    if (state[id] != 0) return;
+    state[id] = 1;
+    const DagNode& n = nodes_[id];
+    for (uint32_t dep : n.inputs) dfs(dep);
+    state[id] = 2;
+    if (isFinalImg[id] && n.layerId > 0 && !emitted[n.layerId]) {
+      emitted[n.layerId] = true;
+      order.push_back(n.layerId);
+    }
+  };
+
+  for (uint32_t imgId : finalImgs) dfs(imgId);
+  return order;
+}
+
 void DagGraph::release_transients() {
   for (DagNode& n : nodes_) {
     if (!n.retainOutput && n.releaseTransient) n.releaseTransient();
@@ -325,18 +362,34 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
       DagNode* fInNode = graph.find(pfx + "fx_in:" + step.id);
       if (!fNode || !fInNode) continue;
       std::vector<uint32_t> fInputs = {prevImgId, fInNode->id};
-      const std::string maskMode =
-          doc.eval_word(lid, step.id + ":effect_mask", "auto");
+      std::string maskMode =
+          doc.eval_word(lid, step.id + ":effect_mask", "");
+      std::string maskLayerKey = step.id + ":effect_mask_layer";
+      if (maskMode.empty()) {
+        maskMode = doc.eval_word(lid, "effect_mask", "auto");
+        maskLayerKey = "effect_mask_layer";
+      }
       int maskRef = 0;
       if (maskMode == "below") {
         maskRef = layer_below_in_order(doc, lid);
       } else if (maskMode == "layer") {
-        maskRef = (int)std::lround(
-            doc.eval_number(lid, step.id + ":effect_mask_layer", time, 0.0));
+        maskRef =
+            (int)std::lround(doc.eval_number(lid, maskLayerKey, time, 0.0));
       }
       if (maskRef > 0 && maskRef != lid) {
         const auto mIt = finalImageNodes.find(maskRef);
         if (mIt != finalImageNodes.end()) fInputs.push_back(mIt->second);
+      }
+      // Also wire explicit `picture_ref:<n>` external texture references (e.g.
+      // `// --picture@endImage`) so producers evaluate before consumers.
+      for (const auto& [pname, prop] : l->properties) {
+        if (!is_effect_prop_for(pname, step.id)) continue;
+        if (pname.find("picture_ref") == std::string::npos) continue;
+        const int ref = (int)std::lround(doc.eval_number(lid, pname, time, 0.0));
+        if (ref > 0 && ref != lid) {
+          const auto mIt = finalImageNodes.find(ref);
+          if (mIt != finalImageNodes.end()) fInputs.push_back(mIt->second);
+        }
       }
       graph.set_inputs(fNode->id, std::move(fInputs));
       prevImgId = fNode->id;

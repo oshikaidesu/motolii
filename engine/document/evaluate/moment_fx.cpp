@@ -13,6 +13,7 @@
 #include "base/hash.h"
 #include "community/three/solid_three.h"
 #include "document/card_table.h"
+#include "document/core_bridge.h"
 #include "document/edit/arrange.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/material.h"
@@ -382,42 +383,19 @@ void doc_layers_fx(Doc& d) {
       ++deep;
     order.emplace_back(-deep, layer);
   }
+  // Order layer FX passes by the Reactive DAG's topological dependency order
+  // (producers before consumers, cycle-safe), breaking ties by depth.
+  std::map<int, size_t> dagRank;
+  for (size_t i = 0; i < d.dag_state.layer_fx_order.size(); ++i)
+    dagRank[d.dag_state.layer_fx_order[i]] = i;
   std::stable_sort(
-      order.begin(), order.end(),
-      [](const auto& a, const auto& b) { return a.first < b.first; });
-  // Ensure layers referenced as external effect masks render before their
-  // consumers so post-effect mask textures are fresh in the same frame.
-  for (size_t pass = 0; pass < order.size(); ++pass) {
-    bool moved = false;
-    for (size_t i = 0; i < order.size(); ++i) {
-      const int layer = order[i].second;
-      for (const std::string& entry : doc_fx_entries(d, layer)) {
-        const std::string id = doc_fx_values_id(d, entry);
-        const std::string mk =
-            id.empty() ? std::string("effect_mask") : id + ":effect_mask";
-        const std::string mw = doc_word(d, layer, mk.c_str());
-        int ref = 0;
-        if (mw == "below")
-          ref = doc_layer_below(d, layer);
-        else if (mw == "layer") {
-          const std::string lk = id.empty() ? std::string("effect_mask_layer")
-                                            : id + ":effect_mask_layer";
-          ref = (int)std::lround(doc_number(d, layer, lk.c_str(), 0, 0));
-        }
-        if (ref <= 0 || ref == layer) continue;
-        for (size_t j = i + 1; j < order.size(); ++j) {
-          if (order[j].second == ref) {
-            const auto item = order[j];
-            order.erase(order.begin() + (long)j);
-            order.insert(order.begin() + (long)i, item);
-            moved = true;
-            break;
-          }
-        }
-      }
-    }
-    if (!moved) break;
-  }
+      order.begin(), order.end(), [&](const auto& a, const auto& b) {
+        const auto ra = dagRank.find(a.second);
+        const auto rb = dagRank.find(b.second);
+        const bool ha = ra != dagRank.end(), hb = rb != dagRank.end();
+        if (ha && hb && ra->second != rb->second) return ra->second < rb->second;
+        return a.first < b.first;
+      });
   // Each layer is drawn alone, effects applied, before the stage's own view.
   for (const auto& [deep, layer] : order) {
     ThingFx& e = d.effects.layerFx.at(layer);
@@ -1095,9 +1073,13 @@ void doc_layers_fx(Doc& d) {
                 if (t.persistent) return false;
               return true;
             });
+        // When object-local (`e.world`) and DAG reports Source + Effect nodes
+        // clean, allow static caching even while the layer's x/y is dragged.
+        const bool dagFxClean = !d.dag_state.dirty_sources.count(layer) &&
+                                !d.dag_state.dirty_fx.count(layer);
         bool layerCacheable =
             fxCacheable && !hasExternalEffectMask && e.solidFile.empty() &&
-            !e.shell && !d.held.touches(layer) &&
+            !e.shell && (!d.held.touches(layer) || (e.world && dagFxClean)) &&
             found != d.on_stage.shown.end() && doc_members(d, layer) == 1 &&
             doc_sheet_material(d, layer).empty();
         if (layerCacheable) {
@@ -1147,17 +1129,23 @@ void doc_layers_fx(Doc& d) {
             mix(&tn, sizeof(tn));
             mix(&s.bentChanges, sizeof(s.bentChanges));
           }
+          const uint64_t dagVer = doc_dag_fx_version(d, layer);
+          mix(&dagVer, sizeof(dagVer));
           const math::mat4 worldAt = doc_shown_at(d, layer, d.stage->now);
-          mix(&worldAt, sizeof(worldAt));
+          const math::mat4 relModel =
+              e.world ? (e.camera->getViewMatrix() * worldAt) : worldAt;
+          mix(&relModel, sizeof(relModel));
           const double opacity =
               doc_number(d, layer, "opacity", d.stage->now, 1);
           mix(&opacity, sizeof(opacity));
           const std::string col = doc_word(d, layer, "color");
           mix(col.data(), col.size());
           const math::mat4 proj = e.camera->getProjectionMatrix();
-          const math::mat4 model = e.camera->getModelMatrix();
           mix(&proj, sizeof(proj));
-          mix(&model, sizeof(model));
+          if (!e.world) {
+            const math::mat4 model = e.camera->getModelMatrix();
+            mix(&model, sizeof(model));
+          }
           const float ap = e.camera->getAperture(),
                       shutter = e.camera->getShutterSpeed(),
                       sens = e.camera->getSensitivity();

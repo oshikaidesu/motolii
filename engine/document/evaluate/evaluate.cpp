@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/evaluate/camera.h"
 #include "document/evaluate/evaluate_camera.h"
@@ -148,6 +149,9 @@ void doc_evaluate(Doc& d, double now) {
   if (rebuilt_changed_layer(d, now)) return;
   Evaluation evaluation{d, s, now};
   evaluate_layer_states(evaluation);
+  // Synchronize CoreDocument & Reactive DAG before FX/layer evaluation so
+  // topological producer->consumer order and differential versions are current.
+  doc_core_sync(d, now, d.held.layer > 0 ? d.held.layer : 0);
   evaluate_camera(evaluation);
   doc_look(d);
   d.on_stage.round = doc_seconds(d);

@@ -141,6 +141,116 @@ int CoreDocument::add_layer(const std::string& kind, const std::string& name,
   return order_.back();
 }
 
+bool CoreDocument::sync_layer(
+    int explicitId, const std::string& kind, const std::string& name,
+    int parent, LayerSpace space, bool postProcess, double start,
+    double duration, bool visible, const std::vector<EffectStep>& effects,
+    const std::map<std::string, Property>& properties) {
+  if (explicitId <= 0) return false;
+  if (explicitId >= nextLayerId_) nextLayerId_ = explicitId + 1;
+  auto it = layers_.find(explicitId);
+  if (it == layers_.end()) {
+    Layer l;
+    l.id = explicitId;
+    l.parent = parent;
+    l.kind = kind.empty() ? "shape" : kind;
+    l.name = name;
+    l.space = space;
+    l.postProcess = postProcess;
+    l.start = start;
+    l.duration = duration;
+    l.visible = visible;
+    l.version = ++versionClock_;
+    l.effects = effects;
+    for (EffectStep& s : l.effects) s.version = ++versionClock_;
+    l.properties = properties;
+    for (auto& [k, p] : l.properties) p.version = ++versionClock_;
+    layers_.emplace(explicitId, std::move(l));
+    touch_structure();
+    return true;
+  }
+
+  Layer& l = it->second;
+  bool anyChanged = false;
+  const std::string normKind = kind.empty() ? "shape" : kind;
+  if (l.parent != parent || l.kind != normKind || l.name != name ||
+      l.space != space || l.postProcess != postProcess || l.start != start ||
+      l.duration != duration || l.visible != visible) {
+    l.parent = parent;
+    l.kind = normKind;
+    l.name = name;
+    l.space = space;
+    l.postProcess = postProcess;
+    l.start = start;
+    l.duration = duration;
+    l.visible = visible;
+    anyChanged = true;
+  }
+
+  std::vector<EffectStep> nextEffects = effects;
+  bool fxChanged = (nextEffects.size() != l.effects.size());
+  for (size_t i = 0; i < nextEffects.size(); ++i) {
+    const EffectStep* prev = nullptr;
+    for (const EffectStep& old : l.effects) {
+      if (old.id == nextEffects[i].id) {
+        prev = &old;
+        break;
+      }
+    }
+    if (prev && prev->file == nextEffects[i].file &&
+        prev->enabled == nextEffects[i].enabled) {
+      nextEffects[i].version = prev->version;
+      if (i >= l.effects.size() || l.effects[i].id != nextEffects[i].id)
+        fxChanged = true;
+    } else {
+      nextEffects[i].version = ++versionClock_;
+      fxChanged = true;
+    }
+  }
+  if (fxChanged) {
+    l.effects = std::move(nextEffects);
+    anyChanged = true;
+  }
+
+  bool propsChanged = (properties.size() != l.properties.size());
+  std::map<std::string, Property> nextProps = properties;
+  for (auto& [k, prop] : nextProps) {
+    const auto oldIt = l.properties.find(k);
+    if (oldIt != l.properties.end() && properties_equal(prop, oldIt->second)) {
+      prop.version = oldIt->second.version;
+    } else {
+      prop.version = ++versionClock_;
+      propsChanged = true;
+    }
+  }
+  if (propsChanged) {
+    l.properties = std::move(nextProps);
+    anyChanged = true;
+  }
+
+  if (anyChanged) {
+    l.version = ++versionClock_;
+    touch_document();
+  }
+  return anyChanged;
+}
+
+void CoreDocument::sync_order_and_prune(const std::vector<int>& order) {
+  bool changed = (order_ != order);
+  for (auto it = layers_.begin(); it != layers_.end();) {
+    if (std::find(order.begin(), order.end(), it->first) == order.end()) {
+      it = layers_.erase(it);
+      changed = true;
+    } else {
+      ++it;
+    }
+  }
+  if (changed) {
+    order_ = order;
+    touch_structure();
+  }
+}
+
 bool CoreDocument::remove_layer(int layerId) {
   auto it = layers_.find(layerId);
   if (it == layers_.end()) return false;

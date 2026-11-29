@@ -170,11 +170,6 @@ Stage open_stage(int w, int h) {
 
 void close_stage(Stage& s) {
   if (!s.engine) return;
-  if (s.overlay_grading) {
-    if (s.view_overlay) s.view_overlay->setColorGrading(nullptr);
-    s.engine->destroy(s.overlay_grading);
-    s.overlay_grading = nullptr;
-  }
   if (s.fxCacheDrop) s.fxCacheDrop(s), s.fxCacheDrop = nullptr;
   s.fxCache = nullptr;
   Engine* e = s.engine;
@@ -198,6 +193,7 @@ void close_stage(Stage& s) {
   s.through_depth = nullptr;
   s.view_behind = nullptr;
   s.view_overlay = nullptr;
+  s.overlay_grading = nullptr;
   s.hasOverlay = false;
   s.behind = nullptr;
   s.behindDepth = nullptr;

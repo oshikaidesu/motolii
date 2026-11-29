@@ -55,6 +55,10 @@ class DagGraph {
 
   // Evaluates `id` and its dependencies. Returns true if `id` recomputed.
   bool eval(uint32_t id);
+  // Returns all unique layer IDs reachable from `boardNodes` in strict
+  // topological dependency order (producers before consumers, cycle-safe).
+  std::vector<int> topological_layers(
+      const std::vector<uint32_t>& boardNodes) const;
   // Releases non-retained intermediate outputs (e.g. non-selected FX steps).
   void release_transients();
   // Drops nodes whose keys are no longer present in the document.

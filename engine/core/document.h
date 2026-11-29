@@ -106,6 +106,15 @@ class CoreDocument {
   bool translate_layers(const std::vector<int>& layerIds, double dx, double dy,
                         double dz = 0.0, double time = 0.0);
 
+  // Differential sync helpers used when bridging from Doc into CoreDocument:
+  // preserves versions of unchanged properties/effects so the DAG skips them.
+  bool sync_layer(int explicitId, const std::string& kind,
+                  const std::string& name, int parent, LayerSpace space,
+                  bool postProcess, double start, double duration, bool visible,
+                  const std::vector<EffectStep>& effects,
+                  const std::map<std::string, Property>& properties);
+  void sync_order_and_prune(const std::vector<int>& order);
+
   double eval_number(int layerId, const std::string& name, double time,
                      double fallback = 0.0) const;
   std::string eval_word(int layerId, const std::string& name,
