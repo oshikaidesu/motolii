@@ -23,7 +23,7 @@ import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
     show validateAndNormalizeOps;
-import 'package:motolii/workspace/state/svg_import/svg_to_motolii_ops.dart'
+import 'package:motolii/importers/svg/svg_compiler.dart'
     show compileSvgToPanelOps, probeImageSizeFromBytes;
 import 'package:motolii/workspace/state/pane.dart';
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'

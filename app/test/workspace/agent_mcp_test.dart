@@ -60,7 +60,7 @@ import 'package:motolii/workspace/state/mcp/system1_router.dart'
     show routeHeuristic, routeWithEmbeddings;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show normalizePanelColorWord;
-import 'package:motolii/workspace/state/svg_import/svg_to_motolii_ops.dart'
+import 'package:motolii/importers/svg/svg_compiler.dart'
     show compileSvgToPanelOps;
 import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart'
     show
