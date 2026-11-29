@@ -13,8 +13,10 @@
 #include "document/edit/keys_put.h"
 #include "document/edit/time_edit.h"
 #include "document/evaluate/evaluate.h"
+#include "document/evaluate/relations.h"
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
+#include "document/undo.h"
 
 namespace motolii {
 namespace {
@@ -412,6 +414,122 @@ TEST(HoldOverlay, ResizeModifierToggleResetsStalePositionAndAxisScale) {
   EXPECT_NEAR(doc_number(*h.d, 1, "scale_x", 0.0, 1.0), 2.0, 1e-5);
   EXPECT_NEAR(doc_number(*h.d, 1, "scale_y", 0.0, 1.0), 1.0, 1e-5);
   EXPECT_NEAR(doc_number(*h.d, 1, "x", 0.0, 0.0), 0.0, 1e-5);
+  ASSERT_TRUE(doc_let_go(*h.d, false));
+}
+
+TEST(HoldOverlay, MultiLayerPlaceMovesPeersLiveBeforeReleaseAndSkipsSelectedDescendants) {
+  HeldDoc h;
+  h.AddLayer(1, "shape", 0.0);
+  h.AddLayer(2, "shape", 0.0);
+  h.AddLayer(3, "shape", 0.0, /*parent=*/1);
+  h.Put(1, "x", 0.0, 1.0);
+  h.Put(1, "y", 0.0, 2.0);
+  h.Put(2, "x", 0.0, 5.0);
+  h.Put(2, "y", 0.0, -3.0);
+  h.Put(3, "x", 0.0, 0.5);
+  h.Put(3, "y", 0.0, 0.5);
+  doc_forget(*h.d);
+
+  // Warm literal cache before drag to verify live drag bypasses stale cache for peers too.
+  EXPECT_NEAR(doc_literal(*h.d, 2, "x", 0.0, 0.0), 5.0, 1e-6);
+
+  const long changes_before = sqlite3_total_changes(h.d->file);
+  ASSERT_TRUE(doc_hold_layers(*h.d, 1, {2, 3}));
+  ASSERT_TRUE(doc_carry(*h.d, "place", 100.0, 50.0));
+
+  // Before release: zero SQLite writes, both lead & peer move live by identical delta;
+  // child (layer 3) whose parent (layer 1) is also held does not double-move.
+  EXPECT_EQ(sqlite3_total_changes(h.d->file), changes_before);
+  const double dx1 = doc_number(*h.d, 1, "x", 0.0, 0.0) - 1.0;
+  const double dy1 = doc_number(*h.d, 1, "y", 0.0, 0.0) - 2.0;
+  EXPECT_GT(dx1, 0.0);
+  EXPECT_LT(dy1, 0.0);
+  EXPECT_NEAR(doc_number(*h.d, 2, "x", 0.0, 0.0) - 5.0, dx1, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 2, "y", 0.0, 0.0) - (-3.0), dy1, 1e-6);
+  EXPECT_NEAR(doc_literal(*h.d, 2, "x", 0.0, 0.0) - 5.0, dx1, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 3, "x", 0.0, 0.0), 0.5, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 3, "y", 0.0, 0.0), 0.5, 1e-6);
+
+  // Second live update tracks continuously before release.
+  ASSERT_TRUE(doc_carry(*h.d, "place", 200.0, -40.0));
+  const double dx2 = doc_number(*h.d, 1, "x", 0.0, 0.0) - 1.0;
+  const double dy2 = doc_number(*h.d, 1, "y", 0.0, 0.0) - 2.0;
+  EXPECT_NEAR(dx2, dx1 * 2.0, 1e-5);
+  EXPECT_GT(dy2, 0.0);
+  EXPECT_NEAR(doc_number(*h.d, 2, "x", 0.0, 0.0) - 5.0, dx2, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 2, "y", 0.0, 0.0) - (-3.0), dy2, 1e-6);
+
+  // Cancel restores every held layer without touching SQLite.
+  ASSERT_TRUE(doc_let_go(*h.d, false));
+  EXPECT_EQ(sqlite3_total_changes(h.d->file), changes_before);
+  EXPECT_NEAR(doc_number(*h.d, 1, "x", 0.0, 0.0), 1.0, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 2, "x", 0.0, 0.0), 5.0, 1e-6);
+
+  // Commit writes all held layers as one undo step; single undo reverts both.
+  ASSERT_TRUE(doc_hold_layers(*h.d, 1, {2, 3}));
+  ASSERT_TRUE(doc_carry(*h.d, "place", 100.0, 50.0));
+  ASSERT_TRUE(doc_let_go(*h.d, true));
+  EXPECT_NEAR(doc_number(*h.d, 1, "x", 0.0, 0.0) - 1.0, dx1, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 2, "x", 0.0, 0.0) - 5.0, dx1, 1e-6);
+
+  ASSERT_TRUE(doc_undo(*h.d));
+  EXPECT_NEAR(doc_number(*h.d, 1, "x", 0.0, 0.0), 1.0, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 2, "x", 0.0, 0.0), 5.0, 1e-6);
+}
+
+TEST(HoldOverlay, MultiLayerPropertyWordScaleAndTurnUpdatePeersLiveBeforeRelease) {
+  HeldDoc h;
+  h.AddLayer(1, "shape", 0.0);
+  h.AddLayer(2, "shape", 0.0);
+  h.Put(1, "opacity", 0.0, 1.0);
+  h.Put(2, "opacity", 0.0, 0.8);
+  h.Put(1, "rotate", 0.0, 10.0);
+  h.Put(2, "rotate", 0.0, 40.0);
+  h.Put(1, "scale_x", 0.0, 1.0);
+  h.Put(2, "scale_x", 0.0, 2.0);
+  h.Put(1, "scale_y", 0.0, 1.0);
+  h.Put(2, "scale_y", 0.0, 2.0);
+  h.Say(1, "fill", "112233");
+  h.Say(2, "fill", "445566");
+  doc_forget(*h.d);
+
+  // 1. Live property delta drag + live word/color drag updates both layers before release.
+  const long changes_before = sqlite3_total_changes(h.d->file);
+  ASSERT_TRUE(doc_hold_layers(*h.d, 1, {2}));
+  ASSERT_TRUE(doc_carry(*h.d, "opacity", 0.6, 0.0));
+  ASSERT_TRUE(doc_carry_word(*h.d, "fill", "ff00aa"));
+  EXPECT_EQ(sqlite3_total_changes(h.d->file), changes_before);
+  EXPECT_NEAR(doc_number(*h.d, 1, "opacity", 0.0, 1.0), 0.6, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 2, "opacity", 0.0, 1.0), 0.4, 1e-6);
+  EXPECT_EQ(doc_word(*h.d, 1, "fill"), "ff00aa");
+  EXPECT_EQ(doc_word(*h.d, 2, "fill"), "ff00aa");
+  ASSERT_TRUE(doc_let_go(*h.d, true));
+  EXPECT_NEAR(doc_number(*h.d, 2, "opacity", 0.0, 1.0), 0.4, 1e-6);
+  EXPECT_EQ(doc_word(*h.d, 2, "fill"), "ff00aa");
+
+  // Single undo reverts both layers' opacity and fill together.
+  ASSERT_TRUE(doc_undo(*h.d));
+  EXPECT_NEAR(doc_number(*h.d, 1, "opacity", 0.0, 1.0), 1.0, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 2, "opacity", 0.0, 1.0), 0.8, 1e-6);
+  EXPECT_EQ(doc_word(*h.d, 1, "fill"), "112233");
+  EXPECT_EQ(doc_word(*h.d, 2, "fill"), "445566");
+
+  // 2. Live stage handle scale & turn also scale/rotate peers live before release.
+  ASSERT_TRUE(doc_hold_layers(*h.d, 1, {2}));
+  h.d->held.from[" grip x"] = 150.0;
+  h.d->held.from[" grip y"] = 100.0;
+  h.d->held.from[" pivot x"] = 100.0;
+  h.d->held.from[" pivot y"] = 100.0;
+  h.d->held.from[" turned"] = 0.0;
+  h.d->held.from[" uniform3d"] = 0.0;
+  ASSERT_TRUE(doc_carry(*h.d, "scale", 50.0, 0.0));
+  EXPECT_NEAR(doc_number(*h.d, 1, "scale_x", 0.0, 1.0), 2.0, 1e-5);
+  EXPECT_NEAR(doc_number(*h.d, 2, "scale_x", 0.0, 1.0), 4.0, 1e-5);
+
+  ASSERT_TRUE(doc_carry(*h.d, "turn", -50.0, 50.0));  // +90 deg clockwise -> -90 deg stage
+  const double dRot = doc_number(*h.d, 1, "rotate", 0.0, 0.0) - 10.0;
+  EXPECT_NEAR(dRot, -90.0, 1e-3);
+  EXPECT_NEAR(doc_number(*h.d, 2, "rotate", 0.0, 0.0) - 40.0, dRot, 1e-3);
   ASSERT_TRUE(doc_let_go(*h.d, false));
 }
 

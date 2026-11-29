@@ -93,8 +93,14 @@ class ColorCommands {
         word.isNotEmpty &&
         word != 'none' &&
         (valueOf(c.ws, t, widthProp, 0) ?? 0) <= 0;
+    final peers = t != null && c.ws.many.length > 1 && c.ws.many.contains(t)
+        ? [
+            for (final other in c.ws.many)
+              if (other != t) other,
+          ]
+        : const <int>[];
     if (_dragged) {
-      c.ws.live.hold(t ?? 0, scrub: true);
+      c.ws.live.hold(t ?? 0, scrub: true, peers: peers);
       if (addWidth) c.ws.live.update(widthProp, 6);
       // Defer persisting ink/edge to endUndoStep so drag frames do zero SQLite writes.
       if (t != null && (prop == 'fill' || prop == 'stroke')) {
@@ -103,11 +109,21 @@ class ColorCommands {
       c.ws.live.updateWord(prop, word);
       return;
     }
-    if (addWidth) groupBegin(c.ws);
+    final batch = addWidth || peers.isNotEmpty;
+    if (batch) groupBegin(c.ws);
     final said = sayWord(c.ws, t ?? 0, prop, word);
     if (addWidth) setNumber(c.ws, t, widthProp, 6);
+    for (final o in peers) {
+      sayWord(c.ws, o, prop, word);
+      if (isStroke &&
+          word.isNotEmpty &&
+          word != 'none' &&
+          (valueOf(c.ws, o, widthProp, 0) ?? 0) <= 0) {
+        setNumber(c.ws, o, widthProp, 6);
+      }
+    }
     c.ws.after(
-      addWidth ? groupEnd(c.ws) : said,
+      batch ? groupEnd(c.ws) : said,
       (done, why) => c.set(() {
         if (done && t != null) keepInk();
         done ? c.mem.trouble.remove('fill') : c.mem.trouble['fill'] = why;

@@ -84,14 +84,21 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
         else if (c == "drag_end") {
           // A reverted drag changes no row; rebuild previews from current state.
           const int held = doc(m).held.layer;
+          std::vector<int> peer_ids;
+          for (const auto& p : doc(m).held.peers) peer_ids.push_back(p.layer);
           std::vector<int> bar_ids;
           for (const auto& [id, _] : doc(m).held.bar_from_start)
             bar_ids.push_back(id);
           ok = changes(m, (int)doc_let_go(doc(m), number != 0.0));
-          if (number == 0.0 && (held >= 0 || !bar_ids.empty())) {
+          if (number == 0.0 &&
+              (held >= 0 || !peer_ids.empty() || !bar_ids.empty())) {
             if (held >= 0) {
               m->d->changes.changed.insert({held, ""});
               m->d->changes.reshaped.insert(held);
+            }
+            for (const int id : peer_ids) {
+              m->d->changes.changed.insert({id, ""});
+              m->d->changes.reshaped.insert(id);
             }
             for (const int id : bar_ids) m->d->changes.changed.insert({id, ""});
             snapshot_update(m);
@@ -547,13 +554,15 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
           }
           ok = 1, m->render_thread.changed = true;
         }
-        // Begins a drag on this layer (or on all space-separated layer ids in word for multi-bar drags).
+        // Begins a drag on this layer. With space-separated ids in word:
+        // layer > 0 holds lead + peers together; layer <= 0 holds multi-bar drag.
         else if (c == "drag_start") {
           if (!w.empty()) {
             std::vector<int> ids;
             std::istringstream in(w);
             for (int id; in >> id;) ids.push_back(id);
-            ok = (int)doc_hold_bars(doc(m), ids);
+            ok = (int)(layer > 0 ? doc_hold_layers(doc(m), layer, ids)
+                                 : doc_hold_bars(doc(m), ids));
           } else {
             ok = (int)doc_hold(doc(m), layer);
           }

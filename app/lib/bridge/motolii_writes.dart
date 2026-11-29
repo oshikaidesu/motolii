@@ -109,8 +109,19 @@ extension MotoliiWrites on Motolii {
 
   bool get keyingNow => !isClosed && bindings.motolii_keying(handle, -1) != 0;
 
-  /// Starts a drag. The change becomes part of the project only on drag end (one undo step).
-  void take(int layer) => later('drag_start', layer: layer);
+  /// Starts a drag on [layer] (and any companion [peers] moving together in real time).
+  /// All held changes commit as one undo step on drag end.
+  void take(int layer, {Iterable<int> peers = const []}) {
+    final others = [
+      for (final id in peers)
+        if (id != layer && id > 0) id,
+    ];
+    later(
+      'drag_start',
+      layer: layer,
+      word: others.isEmpty ? '' : others.join(' '),
+    );
+  }
 
   /// Starts a multi-layer bar time-shift drag in memory (single undo step on drag end).
   void takeBars(Iterable<int> layers) =>

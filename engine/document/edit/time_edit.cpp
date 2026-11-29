@@ -161,20 +161,29 @@ bool doc_let_go(Doc& d, bool keep) {
   if (!h.active()) return d.error = "nothing is held", false;
   const bool has_bar_move =
       !h.bar_from_start.empty() && std::fabs(h.bar_shift) > 1e-9;
-  // Revert or no-op: only rebuild stage meshes if a build-dep property was previewed.
-  if (!keep || (h.tried.empty() && h.said.empty() && !has_bar_move)) {
-    bool needs_match = false;
-    for (const auto& [name, _] : h.said) {
-      if (name[0] == ' ' || doc_needs_match_for(d, h.layer, name)) {
-        needs_match = true;
-        break;
-      }
+  bool has_peer_edit = false;
+  for (const auto& p : h.peers) {
+    if (!p.tried.empty() || !p.said.empty()) {
+      has_peer_edit = true;
+      break;
     }
-    for (const auto& [name, _] : h.tried) {
-      if (needs_match || doc_needs_match_for(d, h.layer, name)) {
-        needs_match = true;
-        break;
-      }
+  }
+  // Revert or no-op: only rebuild stage meshes if a build-dep property was previewed.
+  if (!keep ||
+      (h.tried.empty() && h.said.empty() && !has_peer_edit && !has_bar_move)) {
+    const auto layerNeedsMatch = [&](int lid,
+                                     const std::map<std::string, double>& tr,
+                                     const std::map<std::string, std::string>& sd) {
+      for (const auto& [name, _] : sd)
+        if (name[0] == ' ' || doc_needs_match_for(d, lid, name)) return true;
+      for (const auto& [name, _] : tr)
+        if (doc_needs_match_for(d, lid, name)) return true;
+      return false;
+    };
+    bool needs_match = layerNeedsMatch(h.layer, h.tried, h.said);
+    for (const auto& p : h.peers) {
+      if (needs_match) break;
+      needs_match = layerNeedsMatch(p.layer, p.tried, p.said);
     }
     if (d.stage) {
       if (needs_match)
@@ -213,26 +222,37 @@ bool doc_let_go(Doc& d, bool keep) {
       if (std::fabs(actual_by) > 1e-9 && !doc_keys_by(d, t, actual_by)) break;
     }
   }
-  for (const auto& [name, is] : h.tried) {
-    if (has_bar_move && name == "start") continue;
-    const std::string base = doc_prop_base(name);
-    bool moves = false;
-    for (const DocValue& one : doc_values)
-      moves = moves || (one.moves && base == one.name);
-    // Names starting with js_ (including "<id>:js_...") are script/effect
-    // parameters; animatable ones take keyframes via doc_put.
-    if (!moves && base.rfind("js_", 0) == 0)
-      for (const DocScript* sc : doc_scripts_on(d, h.layer))
-        for (const DocValue& one : sc->values)
-          moves = moves || (one.moves && base == one.name);
-    if (!(moves ? doc_put(d, h.layer, name.c_str(), d.stage->now, is)
-                : doc_set(d, h.layer, name.c_str(), is)))
-      break;
+  const auto commitLayer = [&](int lid, const std::map<std::string, double>& tr,
+                               const std::map<std::string, std::string>& sd) {
+    const double at = d.stage ? d.stage->now : 0.0;
+    for (const auto& [name, is] : tr) {
+      if (has_bar_move && name == "start") continue;
+      const std::string base = doc_prop_base(name);
+      bool moves = false;
+      for (const DocValue& one : doc_values)
+        moves = moves || (one.moves && base == one.name);
+      // Names starting with js_ (including "<id>:js_...") are script/effect
+      // parameters; animatable ones take keyframes via doc_put.
+      if (!moves && base.rfind("js_", 0) == 0)
+        for (const DocScript* sc : doc_scripts_on(d, lid))
+          for (const DocValue& one : sc->values)
+            moves = moves || (one.moves && base == one.name);
+      if (!(moves ? doc_put(d, lid, name.c_str(), at, is)
+                  : doc_set(d, lid, name.c_str(), is)))
+        return false;
+    }
+    // Text values. Names starting with a space are bookkeeping stored with the
+    // drag, such as ' path', which holds the earlier value. They are not written.
+    for (const auto& [name, is] : sd)
+      if (name[0] != ' ' && !doc_say(d, lid, name.c_str(), is.c_str()))
+        return false;
+    return true;
+  };
+  if (commitLayer(h.layer, h.tried, h.said)) {
+    for (const auto& p : h.peers) {
+      if (!commitLayer(p.layer, p.tried, p.said)) break;
+    }
   }
-  // Text values. Names starting with a space are bookkeeping stored with the
-  // drag, such as ' path', which holds the earlier value. They are not written.
-  for (const auto& [name, is] : h.said)
-    if (name[0] != ' ' && !doc_say(d, h.layer, name.c_str(), is.c_str())) break;
   // Carry a full-length stored work area along when a drag extends the project end.
   if (work_was_full) {
     doc_forget(d);

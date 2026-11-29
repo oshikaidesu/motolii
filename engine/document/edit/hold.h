@@ -65,9 +65,17 @@ struct DocHeld {
     double to = 0.0;
   };
 
+  // Additional selected layer dragged in lockstep with `layer`.
+  struct Peer {
+    int layer = -1;
+    std::map<std::string, double> from, tried;
+    std::map<std::string, std::string> said;
+  };
+
   int layer = -1;
   std::map<std::string, double> from, tried;
   std::map<std::string, std::string> said;
+  std::vector<Peer> peers;
 
   // In-memory time shift (seconds) applied to a set of layers during a bar drag
   // (single bar with keyframes, group + descendants, or multi-selected bars).
@@ -80,8 +88,26 @@ struct DocHeld {
   bool active() const {
     return layer >= 0 || !bar_from_start.empty() || !key_moves.empty();
   }
+  bool holds_layer(int id) const {
+    if (layer == id) return true;
+    for (const auto& p : peers)
+      if (p.layer == id) return true;
+    return false;
+  }
+  const std::map<std::string, double>* tried_for(int id) const {
+    if (layer == id) return &tried;
+    for (const auto& p : peers)
+      if (p.layer == id) return &p.tried;
+    return nullptr;
+  }
+  const std::map<std::string, std::string>* said_for(int id) const {
+    if (layer == id) return &said;
+    for (const auto& p : peers)
+      if (p.layer == id) return &p.said;
+    return nullptr;
+  }
   bool touches(int id) const {
-    return layer == id || bar_from_start.count(id) != 0 ||
+    return holds_layer(id) || bar_from_start.count(id) != 0 ||
            key_moves.count(id) != 0;
   }
 };
@@ -90,6 +116,10 @@ struct DocHeld {
 // the project is being exported, because nothing can be dragged until the
 // export is done. If a drag is already on this layer it simply continues.
 bool doc_hold(Doc& d, int layer);
+// Starts a live multi-layer drag with primary `lead` and companion `peers`.
+// All carried updates apply to every held layer in memory until doc_let_go
+// commits everything as one undo step.
+bool doc_hold_layers(Doc& d, int lead, const std::vector<int>& peers);
 // Starts a multi-layer bar time-shift drag on `layers` (automatically expanding
 // group descendants) purely in memory until doc_let_go commits one undo step.
 bool doc_hold_bars(Doc& d, const std::vector<int>& layers);

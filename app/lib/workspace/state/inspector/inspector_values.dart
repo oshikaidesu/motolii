@@ -171,12 +171,15 @@ void writeNumbers(
     if (changed.isEmpty) return;
   }
   final now = ws.frame / WorkspaceController.fps,
-      dragged = ws.live.carriedLayer == t;
+      dragged = ws.live.carriedLayer == t,
+      also = _withIt(ws, t);
   if (!dragged) {
     // The drag starts once through LiveEdit so Esc/cancel/project-switch all share one owner.
     if (ws.live.isCarry) ws.live.letGo(keep: true);
     if (ws.live.isOpen) ws.live.done();
-    ws.live.hold(t, scrub: live);
+    // Live drags hold all multi-selected peers in engine memory so every selected
+    // layer updates live every frame; settled typed edits apply absolute values below.
+    ws.live.hold(t, scrub: live, peers: live ? also : const []);
   } else {
     ws.live.scrubbing.value = live;
   }
@@ -203,9 +206,8 @@ void writeNumbers(
     if (ws.playing) ws.playing = false;
     if (why != null) tellRefusal(ws, why);
   } else {
-    final also = _withIt(ws, t);
-    final starts = Map.of(ws.live.carryStart);
-    if (also.isEmpty) {
+    // A live drag already held all peers in engine memory; letGo commits every member as one undo step.
+    if (dragged || also.isEmpty) {
       ws.live.letGo(
         keep: true,
         then: (done, no) => tellRefusal(ws, why ?? (done ? null : no)),
@@ -216,16 +218,10 @@ void writeNumbers(
     m.later('together', number: 1);
     m.later('drag_end', number: 1);
     for (final o in also) {
-      // Multi-select: a dragged number moves by the same delta, a typed number sets the absolute value.
+      // Settled typed value on multi-selection sets the same absolute value on every peer.
       m.take(o);
       for (final e in carried.entries) {
-        m.later(
-          'drag_update',
-          name: e.key,
-          number: dragged
-              ? (m.value(o, e.key, now) ?? e.value) + e.value - starts[e.key]!
-              : e.value,
-        );
+        m.later('drag_update', name: e.key, number: e.value);
       }
       m.later('drag_end', number: 1);
     }
@@ -259,7 +255,7 @@ bool writeWords(
     if (!wasDragging) {
       if (ws.live.isCarry) ws.live.letGo(keep: true);
       if (ws.live.isOpen) ws.live.done();
-      ws.live.hold(t, scrub: true);
+      ws.live.hold(t, scrub: true, peers: _withIt(ws, t));
     }
     for (final e in changed.entries) {
       if (e.key.startsWith('v_')) {
@@ -274,27 +270,9 @@ bool writeWords(
         ws.live.updateWord(e.key.substring(2), e.value);
       }
     }
-    final also = _withIt(ws, t);
-    if (also.isEmpty) {
-      ws.live.letGo(
-        keep: true,
-        then: (done, why) => tellRefusal(ws, done ? null : why),
-      );
-      return true;
-    }
-    ws.live.releaseLocal();
-    m.later('together', number: 1);
-    m.later('drag_end', number: 1);
-    for (final o in also) {
-      for (final e in changed.entries) {
-        if (e.key.startsWith('v_')) {
-          m.later('say', layer: o, name: e.key.substring(2), word: e.value);
-        }
-      }
-    }
-    ws.after(
-      m.later('together'),
-      (done, why) => tellRefusal(ws, done ? null : why),
+    ws.live.letGo(
+      keep: true,
+      then: (done, why) => tellRefusal(ws, done ? null : why),
     );
     return true;
   }

@@ -42,13 +42,54 @@ bool doc_hold(Doc& d, int layer) {
                "the document is being written as a film: nothing is held until "
                "that is done",
            false;
-  if (d.held.layer != layer || !d.held.bar_from_start.empty() ||
-      !d.held.key_moves.empty()) {
+  if (d.held.layer != layer || !d.held.peers.empty() ||
+      !d.held.bar_from_start.empty() || !d.held.key_moves.empty()) {
     d.held = DocHeld{};
     d.held.layer = layer;
   }
   return true;
 }
+
+bool doc_hold_layers(Doc& d, int lead, const std::vector<int>& peers) {
+  if (!doc_knows(d, lead)) return false;
+  if (d.video_export.writing)
+    return d.error =
+               "the document is being written as a film: nothing is held until "
+               "that is done",
+           false;
+  std::vector<int> clean;
+  clean.reserve(peers.size());
+  for (const int id : peers) {
+    if (id == lead || !doc_knows(d, id)) continue;
+    if (std::find(clean.begin(), clean.end(), id) == clean.end())
+      clean.push_back(id);
+  }
+  if (clean.empty()) return doc_hold(d, lead);
+  bool same = d.held.layer == lead && d.held.bar_from_start.empty() &&
+              d.held.key_moves.empty() && d.held.peers.size() == clean.size();
+  for (size_t i = 0; same && i < clean.size(); ++i)
+    same = d.held.peers[i].layer == clean[i];
+  if (same) return true;
+  d.held = DocHeld{};
+  d.held.layer = lead;
+  d.held.peers.reserve(clean.size());
+  for (const int id : clean) d.held.peers.push_back(DocHeld::Peer{id, {}, {}, {}});
+  return true;
+}
+
+namespace {
+
+// True when any ancestor of `id` is already held in the same multi-layer drag.
+bool peer_has_held_ancestor(Doc& d, const DocHeld& h, int id) {
+  int up = (int)doc_number(d, id, "parent", 0, 0);
+  for (int hop = 0; up > 0 && hop < 64; ++hop) {
+    if (h.holds_layer(up)) return true;
+    up = (int)doc_number(d, up, "parent", 0, 0);
+  }
+  return false;
+}
+
+}  // namespace
 
 bool doc_hold_bars(Doc& d, const std::vector<int>& layers) {
   if (d.video_export.writing)
@@ -162,6 +203,19 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
   const auto tries = [&](const char* name, double is) {
     return doc_knows(d, h.layer, name, &is) && (h.tried[name] = is, true);
   };
+  // Peer helpers: lazily capture initial values and write live overrides.
+  const auto peer_was = [&](DocHeld::Peer& p, const char* name) {
+    auto found = p.from.find(name);
+    if (found == p.from.end())
+      found = p.from
+                  .emplace(name, doc_number(d, p.layer, name, now,
+                                            doc_usual(d, name)))
+                  .first;
+    return found->second;
+  };
+  const auto peer_tries = [&](DocHeld::Peer& p, const char* name, double is) {
+    return doc_knows(d, p.layer, name, &is) && (p.tried[name] = is, true);
+  };
   bool ok = true;
   if (!strcmp(by, "place")) {
     // Saved with the drag: how many canvas points one stage unit is where the
@@ -172,11 +226,39 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
                  point = std::max(1e-3, h.from[" point"]);
     // The pointer's travel is in stage space. A layer that moves with another
     // layer, its parent, is moved in the parent's rotated and scaled space.
-    const math::double3 by =
+    const math::double3 delta =
         inverse(doc_above(d, h.layer, now).upperLeft()) *
         (cameraWays * math::double3{a / point, -b / point, 0.0});
-    ok = tries("x", x + by.x) && tries("y", y + by.y) &&
-         (!moveZ || tries("z", z + by.z));
+    ok = tries("x", x + delta.x) && tries("y", y + delta.y) &&
+         (!moveZ || tries("z", z + delta.z));
+    if (ok) {
+      for (auto& p : h.peers) {
+        if (peer_has_held_ancestor(d, h, p.layer)) continue;
+        if (!p.from.count(" point"))
+          p.from[" point"] = doc_point(d, p.layer, now);
+        const auto pshown = d.on_stage.shown.find(p.layer);
+        const bool p2d = pshown != d.on_stage.shown.end()
+                             ? pshown->second.space == 2
+                             : doc_literal_word(d, p.layer, "space") == "2d";
+        const math::mat3 pCamWays =
+            (p2d || !d.stage || !d.stage->camera)
+                ? math::mat3{}
+                : d.stage->camera->getModelMatrix().upperLeft();
+        const bool pMoveZ =
+            !p2d &&
+            (d.working_camera.on || std::fabs(pCamWays[0].z) > 1e-6 ||
+             std::fabs(pCamWays[1].z) > 1e-6);
+        const double px = peer_was(p, "x"), py = peer_was(p, "y"),
+                     pz = pMoveZ ? peer_was(p, "z") : 0.0,
+                     ppt = std::max(1e-3, p.from[" point"]);
+        const math::double3 pdelta =
+            inverse(doc_above(d, p.layer, now).upperLeft()) *
+            (pCamWays * math::double3{a / ppt, -b / ppt, 0.0});
+        peer_tries(p, "x", px + pdelta.x);
+        peer_tries(p, "y", py + pdelta.y);
+        if (pMoveZ) peer_tries(p, "z", pz + pdelta.z);
+      }
+    }
   } else if (!strcmp(by, "grip")) {
     // Records where on the canvas the pointer took hold, in points from the top
     // left. Scale, turn and pivot measure from it. frame[] is the layer's box
@@ -238,13 +320,36 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
       if (ok && h.tried.count("x")) ok = tries("x", was("x"));
       if (ok && h.tried.count("y")) ok = tries("y", was("y"));
       if (ok && h.tried.count("z")) ok = tries("z", was("z"));
+      if (ok) {
+        for (auto& p : h.peers) {
+          if (peer_has_held_ancestor(d, h, p.layer)) continue;
+          if (on0) peer_tries(p, "scale_x", peer_was(p, "scale_x") * k0);
+          if (on1) peer_tries(p, "scale_y", peer_was(p, "scale_y") * k1);
+          if (doc_knows(d, p.layer, "scale_z") &&
+              (uniform3d || p.tried.count("scale_z")))
+            peer_tries(p, "scale_z",
+                       uniform3d && (on0 || on1) ? peer_was(p, "scale_z") * k0
+                                                 : peer_was(p, "scale_z"));
+          if (p.tried.count("x")) peer_tries(p, "x", peer_was(p, "x"));
+          if (p.tried.count("y")) peer_tries(p, "y", peer_was(p, "y"));
+          if (p.tried.count("z")) peer_tries(p, "z", peer_was(p, "z"));
+        }
+      }
     } else if (!strcmp(by, "turn")) {
       // Rotates by the angle the pointer has swept round the pivot. The canvas
       // counts angles clockwise and the stage counts them the other way, hence
       // the minus sign.
-      const double by = std::atan2(hy, hx) - std::atan2(gy, gx),
-                   to = was("rotate") - by * 360.0 / (double)TAU;
-      ok = tries("rotate", even ? std::round(to / 15.0) * 15.0 : to);
+      const double sweep = std::atan2(hy, hx) - std::atan2(gy, gx),
+                   rawTo = was("rotate") - sweep * 360.0 / (double)TAU,
+                   to = even ? std::round(rawTo / 15.0) * 15.0 : rawTo;
+      ok = tries("rotate", to);
+      if (ok) {
+        const double delta = to - was("rotate");
+        for (auto& p : h.peers) {
+          if (peer_has_held_ancestor(d, h, p.layer)) continue;
+          peer_tries(p, "rotate", peer_was(p, "rotate") + delta);
+        }
+      }
     } else {
       // Moves the pivot under the pointer while the layer stays where it
       // appears, like the Pan Behind tool of After Effects. Uses the full 3D
@@ -346,6 +451,18 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
         (cameraWays * math::double3{dx / point, -dy / point, 0.0});
     ok = ok && tries("x", was("x") + move.x) && tries("y", was("y") + move.y) &&
          (!moveZ || tries("z", was("z") + move.z));
+    if (ok) {
+      for (auto& p : h.peers) {
+        if (peer_has_held_ancestor(d, h, p.layer)) continue;
+        if (on0) peer_tries(p, "scale_x", peer_was(p, "scale_x") * k0);
+        if (on1) peer_tries(p, "scale_y", peer_was(p, "scale_y") * k1);
+        if (doc_knows(d, p.layer, "scale_z") &&
+            (uniform3d || p.tried.count("scale_z")))
+          peer_tries(p, "scale_z",
+                     uniform3d && (on0 || on1) ? peer_was(p, "scale_z") * k0
+                                               : peer_was(p, "scale_z"));
+      }
+    }
   } else if (!strcmp(by, "point")) {
     // Moves the point of a path shape that is nearest the grip, as far as the
     // pointer has moved. a, b are the pointer's travel.
@@ -454,13 +571,28 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     ok = tries(by, nextVal);
     // Rebuild automatically whenever the layer's recorded build dependencies
     // read this property (or when a mesh shape toggles stroke_width 0 <-> >0).
-    const bool strokeToggle =
-        doc_prop_base(by) == "stroke_width" &&
-        ((before > 0.0) != (nextVal > 0.0)) &&
-        shown != d.on_stage.shown.end() && shown->second.drawn &&
-        shown->second.drawn->cut;
-    if (ok && d.stage && (doc_needs_match_for(d, h.layer, by) || strokeToggle))
-      ok = doc_match(d);
+    const auto needsStrokeToggle = [&](int lid, double prev, double next) {
+      const auto it = d.on_stage.shown.find(lid);
+      return doc_prop_base(by) == "stroke_width" &&
+             ((prev > 0.0) != (next > 0.0)) && it != d.on_stage.shown.end() &&
+             it->second.drawn && it->second.drawn->cut;
+    };
+    bool needsMatch =
+        ok && d.stage &&
+        (doc_needs_match_for(d, h.layer, by) ||
+         needsStrokeToggle(h.layer, before, nextVal));
+    if (ok && !h.peers.empty()) {
+      const double delta = nextVal - before;
+      for (auto& p : h.peers) {
+        const double pBefore = peer_was(p, by);
+        const double pNext = pBefore + delta;
+        if (peer_tries(p, by, pNext) && d.stage && !needsMatch &&
+            (doc_needs_match_for(d, p.layer, by) ||
+             needsStrokeToggle(p.layer, pBefore, pNext)))
+          needsMatch = true;
+      }
+    }
+    if (needsMatch) ok = doc_match(d);
   }
   if (d.stage) doc_evaluate(d, now);
   return ok;
@@ -476,24 +608,40 @@ bool doc_carry_word(Doc& d, const char* name, const char* word) {
   // Match doc_say: setting a solid/gradient fill clears fill_media in preview.
   if (!strcmp(name, "fill") && !doc_word(d, h.layer, "fill_media").empty())
     h.said["fill_media"] = "";
+  for (auto& p : h.peers) {
+    if (!doc_knows(d, p.layer, name, nullptr, safe)) continue;
+    p.said[name] = safe;
+    if (!strcmp(name, "fill") && !doc_word(d, p.layer, "fill_media").empty())
+      p.said["fill_media"] = "";
+  }
   if (d.stage) {
     // Fast path: solid 6-hex fill/stroke on a cut flat_mesh only updates the GPU wash uniform.
-    bool recolored = false;
     const bool isFill = !strcmp(name, "fill"), isStroke = !strcmp(name, "stroke");
-    if ((isFill || isStroke) && std::strlen(safe) == 6 &&
-        std::strspn(safe, "0123456789abcdefABCDEF") == 6) {
-      if (const auto it = d.on_stage.shown.find(h.layer);
-          it != d.on_stage.shown.end() && it->second.drawn) {
-        const long rgb = std::strtol(safe, nullptr, 16);
-        const filament::math::float3 colour{
-            (float)((rgb >> 16) & 255) / 255.f,
-            (float)((rgb >> 8) & 255) / 255.f,
-            (float)(rgb & 255) / 255.f,
-        };
-        recolored = flat_recolor(it->second.drawn, isStroke, colour);
-      }
+    const bool isHex6 =
+        (isFill || isStroke) && std::strlen(safe) == 6 &&
+        std::strspn(safe, "0123456789abcdefABCDEF") == 6;
+    filament::math::float3 colour{0.f};
+    if (isHex6) {
+      const long rgb = std::strtol(safe, nullptr, 16);
+      colour = {
+          (float)((rgb >> 16) & 255) / 255.f,
+          (float)((rgb >> 8) & 255) / 255.f,
+          (float)(rgb & 255) / 255.f,
+      };
     }
-    if (!recolored && doc_needs_match_for(d, h.layer, name)) doc_match(d);
+    const auto tryRecolor = [&](int lid) {
+      if (!isHex6) return false;
+      const auto it = d.on_stage.shown.find(lid);
+      return it != d.on_stage.shown.end() && it->second.drawn &&
+             flat_recolor(it->second.drawn, isStroke, colour);
+    };
+    bool needsMatch = !tryRecolor(h.layer) && doc_needs_match_for(d, h.layer, name);
+    for (const auto& p : h.peers) {
+      if (!p.said.count(name)) continue;
+      if (!tryRecolor(p.layer) && doc_needs_match_for(d, p.layer, name))
+        needsMatch = true;
+    }
+    if (needsMatch) doc_match(d);
     doc_evaluate(d, d.stage->now);
   }
   return true;

@@ -433,7 +433,7 @@ double doc_literal(Doc& d, int layer, const char* literal, double at,
   doc_note_used(d.build_track, layer, literal);
   // The layer is being dragged. Use its own value. If it is in a relation, the
   // relation still applies, because the drag moves the layer's own value.
-  if (d.held.layer == layer) {
+  if (d.held.holds_layer(layer)) {
     const double own = doc_number(d, layer, literal, at, otherwise);
     const int by = doc_driven_by(d, layer, literal);
     return by && doc_among(doc_relations, doc_word(d, by, "file"))

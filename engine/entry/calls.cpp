@@ -214,15 +214,25 @@ int motolii_drag_update(Motolii* m, const char* by, double a, double b) {
       std::string prop(by + 4, (size_t)(eq - (by + 4)));
       std::string word(eq + 1);
       return posted(m, "carry say:" + prop, [m, prop, word] {
-        doc_carry_word(doc(m), prop.c_str(), word.c_str());
+        Doc& d = doc(m);
+        if (doc_carry_word(d, prop.c_str(), word.c_str())) {
+          d.changes.changed.insert({d.held.layer, ""});
+          for (const auto& p : d.held.peers)
+            d.changes.changed.insert({p.layer, ""});
+          snapshot_update(m);
+        }
       });
     }
   }
   return posted(m, std::string("carry ") + by, [m, by = std::string(by), a, b] {
     Doc& d = doc(m);
     if (doc_carry(d, by.c_str(), a, b) && by != "bar" && by != "head" &&
-        by != "tail" && by != "span")
-      d.changes.changed.insert({d.held.layer, ""}), snapshot_update(m);
+        by != "tail" && by != "span") {
+      d.changes.changed.insert({d.held.layer, ""});
+      for (const auto& p : d.held.peers)
+        d.changes.changed.insert({p.layer, ""});
+      snapshot_update(m);
+    }
   });
 }
 int motolii_work_of(Motolii* m, double* from, double* to) {

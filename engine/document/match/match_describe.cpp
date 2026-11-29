@@ -145,31 +145,37 @@ void told_held_values(Rebuild& rebuild) {
   std::map<int, std::string>& told = rebuild.told;
   // Values held by a drag in progress also count, so the layer is rebuilt as it
   // will be after the drag.
-  if (const auto held = told.find(d.held.layer); held != told.end())
-    for (const auto& [name, is] : d.held.said)
+  const auto applyHeld = [&](int lid, const std::map<std::string, double>& from,
+                             const std::map<std::string, double>& tried,
+                             const std::map<std::string, std::string>& said) {
+    const auto held = told.find(lid);
+    if (held == told.end()) return;
+    for (const auto& [name, is] : said)
       if (name[0] != ' ') held->second += " " + name + "~" + is;
-  if (const auto held = told.find(d.held.layer); held != told.end())
-    for (const auto& [name, is] : d.held.tried) {
+    for (const auto& [name, is] : tried) {
       const std::string base = doc_prop_base(name);
       // A property that moves is redrawn at every time by doc_evaluate anyway.
       // It triggers a rebuild only when it switches on or off.
-      if (doc_is_making(name) && !doc_sheet_told(d, d.held.layer, base)) {
+      if (doc_is_making(name) && !doc_sheet_told(d, lid, base)) {
         bool moves = false;
         for (const DocValue& one : doc_values)
           moves = moves || (one.moves && base == one.name);
-        const auto from = d.held.from.find(name);
+        const auto f = from.find(name);
         // During a drag, reflect value changes in `of` even for moves=true
         // properties so that match_tear_down_changed rebuilds the layer.
         // During animation playback, only on/off switches (the else branch).
-        const bool dragging =
-            d.held.layer == held->first && !d.held.tried.empty();
+        const bool dragging = !tried.empty();
         if (!moves || dragging)
           held->second += " " + name + "~" + std::to_string(is);
-        else if (from != d.held.from.end() &&
-                 (from->second != 0.0) != (is != 0.0))
+        else if (f != from.end() && (f->second != 0.0) != (is != 0.0))
           held->second += " " + name + "~" + (is != 0.0 ? "on" : "off");
       }
     }
+  };
+  if (d.held.layer >= 0)
+    applyHeld(d.held.layer, d.held.from, d.held.tried, d.held.said);
+  for (const auto& p : d.held.peers)
+    applyHeld(p.layer, p.from, p.tried, p.said);
 }
 
 }  // namespace

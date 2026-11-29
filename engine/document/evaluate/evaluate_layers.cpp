@@ -216,6 +216,7 @@ void sketch_host_sync(Doc& d, int layer, DocShownLayer& t, double now) {
     for (unsigned char c : s) mix(c);
   mix(d.file ? (uint64_t)sqlite3_total_changes(d.file) : 0ull);
   mix((uint64_t)(int64_t)d.held.layer);
+  for (const auto& p : d.held.peers) mix((uint64_t)(int64_t)p.layer);
   mix((uint64_t)std::llround(now * 1000.0));
   for (const auto& [other, _] : d.on_stage.shown) {
     if (other == layer) continue;

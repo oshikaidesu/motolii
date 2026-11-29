@@ -90,9 +90,8 @@ math::double3 target_layer_center(Doc& d, int camera, int target_id,
 // Resolves a camera's Z-target look-at anchor at `now`, smoothly interpolating
 // world positions across target layer transitions using each segment's easing.
 math::double3 camera_target_anchor(Doc& d, int camera, double now) {
-  if (d.held.layer == camera) {
-    if (const auto tried = d.held.tried.find("target");
-        tried != d.held.tried.end())
+  if (const auto* tr = d.held.tried_for(camera)) {
+    if (const auto tried = tr->find("target"); tried != tr->end())
       return target_layer_center(d, camera, (int)std::llround(tried->second),
                                  now);
   }

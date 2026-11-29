@@ -187,6 +187,7 @@ void doc_desk_cameras(Doc& d, double now, int pickedLayer, Stage& s) {
 }
 
 double doc_point(Doc& d, int layer, double now) {
+  if (!d.stage || !d.stage->camera) return 100.0;
   const auto shown = d.on_stage.shown.find(layer);
   const bool is2d = shown != d.on_stage.shown.end()
                         ? shown->second.space == 2

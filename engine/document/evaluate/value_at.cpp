@@ -604,9 +604,8 @@ double doc_macro_signal(Doc& d, int layer, int slot, double at) {
                                                  "macro_5", "macro_6",
                                                  "macro_7", "macro_8"};
       const char* name = kMacros[slot - 1];
-      if (d.held.layer == layer)
-        if (const auto tried = d.held.tried.find(name);
-            tried != d.held.tried.end())
+      if (const auto* tr = d.held.tried_for(layer))
+        if (const auto tried = tr->find(name); tried != tr->end())
           return std::clamp(tried->second, 0.0, 1.0);
       const DocKeys& k = doc_keys_of(d, layer, name);
       return std::clamp(doc_keys_at(d, k, doc_stepped(d, layer, k, at), 0.0),
@@ -707,8 +706,8 @@ double doc_number(Doc& d, int layer, const char* name, double at,
         it != d.held.bar_from_start.end())
       return record(std::max(0.0, it->second + d.held.bar_shift));
   }
-  if (d.held.layer == layer)
-    if (const auto tried = d.held.tried.find(name); tried != d.held.tried.end())
+  if (const auto* tr = d.held.tried_for(layer))
+    if (const auto tried = tr->find(name); tried != tr->end())
       return record(tried->second);
   if (const int slot = macro_slot_of(name); slot > 0) {
     if (doc_macro_source(d, layer, slot).kind !=
@@ -821,8 +820,8 @@ std::string doc_word(Doc& d, int layer, const char* name) {
   };
   // Layer 0 is the stage; its properties apply to the whole image.
   if (layer == 0 && !strcmp(name, "kind")) return "stage";
-  if (d.held.layer == layer)
-    if (const auto said = d.held.said.find(name); said != d.held.said.end())
+  if (const auto* sd = d.held.said_for(layer))
+    if (const auto said = sd->find(name); said != sd->end())
       return record(said->second);
   // The same property is read many times between changes, so the database is
   // queried once.

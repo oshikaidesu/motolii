@@ -21,6 +21,7 @@ class LiveEdit {
 
   bool _open = false, _going = false, _carry = false, _keysOnly = false;
   int? _carriedLayer;
+  List<int> _carriedPeers = const [];
   int _carryToken = 0;
   LiveWrites? _waiting;
 
@@ -45,21 +46,31 @@ class LiveEdit {
 
   // ---- carry ------------------------------------------------
 
-  /// Begins a carry-style drag on [layer]. The engine holds values in memory; updates go through
-  /// [Motolii.dragUpdate] / [Motolii.dragUpdateWord] without writing to SQLite until [letGo].
+  /// Begins a carry-style drag on [layer] (plus any multi-selected [peers]).
+  /// The engine holds every member in memory so all selected layers update live
+  /// every frame without writing to SQLite until [letGo] commits one undo step.
   /// Pass [scrub] true for inspector/color scrubs so stage overlays stay quiet.
-  void hold(int layer, {bool scrub = false}) {
+  void hold(int layer, {bool scrub = false, Iterable<int> peers = const []}) {
     if (ws.playing) ws.playing = false;
-    if (_carry && _carriedLayer == layer) {
+    final cleanPeers = [
+      for (final id in peers)
+        if (id != layer && id > 0) id,
+    ];
+    bool samePeers = cleanPeers.length == _carriedPeers.length;
+    for (var i = 0; samePeers && i < cleanPeers.length; i++) {
+      samePeers = cleanPeers[i] == _carriedPeers[i];
+    }
+    if (_carry && _carriedLayer == layer && samePeers) {
       if (scrub) scrubbing.value = true;
       return;
     }
     if (_carry) letGo(keep: true);
     if (_open) done();
-    ws.inside!.take(layer);
+    ws.inside!.take(layer, peers: cleanPeers);
     _open = true;
     _carry = true;
     _carriedLayer = layer;
+    _carriedPeers = cleanPeers;
     _carryToken++;
     carryStart.clear();
     if (scrub) scrubbing.value = true;
@@ -75,6 +86,7 @@ class LiveEdit {
     _open = true;
     _carry = true;
     _carriedLayer = null;
+    _carriedPeers = const [];
     _carryToken++;
     carryStart.clear();
   }
@@ -109,6 +121,7 @@ class LiveEdit {
     _open = false;
     _carry = false;
     _carriedLayer = null;
+    _carriedPeers = const [];
     _carryToken++;
     carryStart.clear();
     scrubbing.value = false;
@@ -131,6 +144,7 @@ class LiveEdit {
     _open = false;
     _carry = false;
     _carriedLayer = null;
+    _carriedPeers = const [];
     _carryToken++;
     carryStart.clear();
     scrubbing.value = false;

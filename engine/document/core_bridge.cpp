@@ -95,20 +95,25 @@ void sync_core_from_sqlite(Doc& d) {
   }
 
   // Apply live drag / hover-preview overlay in memory without touching SQLite.
-  if (d.held.layer > 0) {
-    auto& hp = raw[d.held.layer].props;
-    for (const auto& [k, v] : d.held.tried) {
+  const auto overlayHeld = [&](int lid,
+                               const std::map<std::string, double>& tried,
+                               const std::map<std::string, std::string>& said) {
+    if (lid <= 0) return;
+    auto& hp = raw[lid].props;
+    for (const auto& [k, v] : tried) {
       auto& prop = hp[k];
       prop.isWord = false;
       prop.number = v;
       prop.keyframes.clear();
     }
-    for (const auto& [k, w] : d.held.said) {
+    for (const auto& [k, w] : said) {
       auto& prop = hp[k];
       prop.isWord = true;
       prop.word = w;
     }
-  }
+  };
+  overlayHeld(d.held.layer, d.held.tried, d.held.said);
+  for (const auto& p : d.held.peers) overlayHeld(p.layer, p.tried, p.said);
   for (const auto& [lid, startVal] : d.held.bar_from_start) {
     auto it = raw.find(lid);
     if (it == raw.end()) continue;
