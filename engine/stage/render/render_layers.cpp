@@ -372,7 +372,7 @@ Camera* god_view(Stage& s, bool on) {
   }
   if (Camera* eye = on ? s.god : s.film; eye != s.camera) {
     s.camera = eye;
-    for (View* v : {s.view, s.view_behind, s.view_through})
+    for (View* v : {s.view, s.view_behind, s.view_through, s.view_overlay})
       if (v) v->setCamera(s.camera);
   }
   return s.camera;
@@ -435,6 +435,20 @@ void textures_of(Stage& s) {
   if (s.view_through) s.renderer->render(s.view_through);
   // A single view, because everything is in the stage's own scene.
   s.renderer->render(s.view);
+  // Composite post-processing-free overlay layers (`post_process == 0`) on top
+  // without clearing `view`'s color buffer.
+  if (s.hasOverlay && s.view_overlay) {
+    const auto clearWas = s.renderer->getClearOptions();
+    auto overlayClear = clearWas;
+    overlayClear.clear = false;
+    overlayClear.discard = false;
+    s.renderer->setClearOptions(overlayClear);
+    s.view_overlay->setRenderTarget(s.view->getRenderTarget());
+    s.view_overlay->setViewport(s.view->getViewport());
+    s.view_overlay->setCamera(&s.view->getCamera());
+    s.renderer->render(s.view_overlay);
+    s.renderer->setClearOptions(clearWas);
+  }
   for (const auto& one : s.after) one();
   if (s.over) s.over();
   if (s.lastly) s.lastly();

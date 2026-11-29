@@ -18,9 +18,17 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <string>
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace motolii {
 namespace {
@@ -37,8 +45,19 @@ constexpr uint8_t kPng[] = {
     0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};
 
 struct Picture {
-  fs::path file = fs::temp_directory_path() / "motolii_pixels4x2.png";
+  // Unique temp path per process and test case avoids collisions under parallel ctest.
+  fs::path file;
   Picture() {
+    static std::atomic<int> seq{0};
+    const int pid =
+#ifdef _WIN32
+        _getpid();
+#else
+        static_cast<int>(getpid());
+#endif
+    file = fs::temp_directory_path() /
+           ("motolii_pixels4x2_" + std::to_string(pid) + "_" +
+            std::to_string(seq.fetch_add(1)) + ".png");
     std::ofstream(file, std::ios::binary)
         .write(reinterpret_cast<const char*>(kPng), sizeof kPng);
   }

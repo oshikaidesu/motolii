@@ -188,8 +188,10 @@ TEST(ScreenFuse, DetectsFillsAlphaForGeneratorsAndOpaqueFiltersOnly) {
   EXPECT_TRUE(analyze_effect("generate/Noise.fs").fillsAlpha);
   EXPECT_TRUE(analyze_effect("color/Linear Gradient.fs").fillsAlpha);
   EXPECT_TRUE(analyze_effect("color/Checkerboard.fs").fillsAlpha);
-  // Filters writing constant alpha=1.0 -> fillsAlpha=true.
+  // Filters writing constant alpha=1.0 or mixing opaque noise over transparent
+  // regions (`Broken LCD.fs`) -> fillsAlpha=true.
   EXPECT_TRUE(analyze_effect("stylize/RGB Halftone-lookaround.fs").fillsAlpha);
+  EXPECT_TRUE(analyze_effect("glitch/Broken LCD.fs").fillsAlpha);
 
   // Blurs, glows, color filters preserving alpha, and transitions must NOT
   // auto-clip to the object's shape.

@@ -253,8 +253,11 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     return;
   }
 
-  // Refresh compiled GPU steps before building the fused execution plan.
-  for (ScreenFx* fx : st.fx) screen_fresh(s, *fx);
+  // Refresh compiled GPU steps and sync empirical transparent-input alpha probes.
+  for (ScreenFx* fx : st.fx) {
+    screen_fresh(s, *fx);
+    if (fx) screen_probe_fills_alpha(s, *fx);
+  }
   st.allPointwiseTight =
       st.aviutl.empty() && st.aePlugins.empty() && !st.readsBehind &&
       !st.wide &&

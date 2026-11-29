@@ -191,6 +191,12 @@ target_include_directories(motolii_flags INTERFACE
 add_library(motolii_base INTERFACE)
 target_link_libraries(motolii_base INTERFACE motolii_flags)
 
+# Minimal single-source document and reactive differential DAG core.
+add_library(motolii_core STATIC
+  core/document.cpp
+  core/dag.cpp)
+target_link_libraries(motolii_core PUBLIC motolii_flags motolii_base ${SQLITE_LIBRARY})
+
 # Adapter: absent motion code run as it is.
 # Only part of AbsentMotion is compiled: what its scene.cpp would call to draw a whole scene is never reached, and
 # the linker has to drop it before it looks for those functions.
@@ -732,7 +738,7 @@ if(BUILD_TESTING)
       gtest_discover_tests(${module}_test DISCOVERY_MODE PRE_TEST)
     endif()
   endfunction()
-  foreach(folder base shelf motion media preview stage entry)
+  foreach(folder base core shelf motion media preview stage entry)
     motolii_module_tests(motolii_${folder} ${folder}/*_test.cpp)
   endforeach()
   foreach(folder absent_motion after_effects after_effects_plugin aviutl hydra isf jolt p5js playcanvas quickjs script_runner sites three)

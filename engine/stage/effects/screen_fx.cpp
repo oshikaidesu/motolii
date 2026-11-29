@@ -290,6 +290,10 @@ void sync_from_shared(Stage& s, ScreenFx& fx, SharedScreen& sh) {
   fx.preservesZeroAlpha = sh.proto.preservesZeroAlpha;
   fx.preservesAlpha = sh.proto.preservesAlpha;
   fx.fillsAlpha = sh.proto.fillsAlpha;
+  if (sh.alphaProbe) {
+    const int probed = sh.alphaProbe->load(std::memory_order_acquire);
+    if (probed >= 0) fx.fillsAlpha = (probed == 1);
+  }
   fx.usesTime = sh.proto.usesTime;
   fx.spillKind = sh.proto.spillKind;
   fx.spillField = sh.proto.spillField;

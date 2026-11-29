@@ -1,10 +1,12 @@
 #include "stage/render/render_stage.h"
 
 #include <filament/BufferObject.h>
+#include <filament/ColorGrading.h>
 #include <filament/IndirectLight.h>
 #include <filament/RenderableManager.h>
 #include <filament/Skybox.h>
 #include <filament/TextureSampler.h>
+#include <filament/ToneMapper.h>
 #include <filament/TransformManager.h>
 #include <filament/Viewport.h>
 #include <filament-iblprefilter/IBLPrefilterContext.h>
@@ -28,10 +30,12 @@ namespace motolii {
 
 using filament::Box;
 using filament::BufferObject;
+using filament::ColorGrading;
 using filament::Engine;
 using filament::IndexBuffer;
 using filament::IndirectLight;
 using filament::InstanceBuffer;
+using filament::LinearToneMapper;
 using filament::Material;
 using filament::MaterialInstance;
 using filament::RenderableManager;
@@ -100,7 +104,7 @@ Stage open_stage(int w, int h) {
       {.enabled = true, .sampleCount = 4});
   s.view->setScreenSpaceRefractionEnabled(true);
   s.view->setTransparentPickingEnabled(true);
-  s.view->setVisibleLayers(0x03, 0x03);
+  s.view->setVisibleLayers(0xFF, 0x03);
   Renderer::ClearOptions clear{};
   // Clear to transparent, not black. The stage's own view covers all of it
   // anyway, and an image of one layer alone shows the card where the layer is
@@ -137,11 +141,40 @@ Stage open_stage(int w, int h) {
           .build(*s.engine));
   s.view_behind->setPostProcessingEnabled(false);
   s.view_behind->setScreenSpaceRefractionEnabled(false);
+  s.view_overlay = s.engine->createView();
+  s.view_overlay->setScene(s.scene);
+  s.view_overlay->setCamera(s.camera);
+  s.view_overlay->setViewport({0, 0, (uint32_t)w, (uint32_t)h});
+  // LinearToneMapper applies exact linear-to-sRGB OETF with zero tone-mapping,
+  // bloom, DOF, fog, AO, or vignette so `post_process == 0` layers stay crisp.
+  LinearToneMapper linearTm;
+  s.overlay_grading = ColorGrading::Builder()
+                          .quality(ColorGrading::QualityLevel::ULTRA)
+                          .toneMapper(&linearTm)
+                          .build(*s.engine);
+  s.view_overlay->setColorGrading(s.overlay_grading);
+  s.view_overlay->setPostProcessingEnabled(true);
+  s.view_overlay->setScreenSpaceRefractionEnabled(false);
+  s.view_overlay->setAntiAliasing(View::AntiAliasing::NONE);
+  s.view_overlay->setMultiSampleAntiAliasingOptions(
+      {.enabled = true, .sampleCount = 4});
+  s.view_overlay->setAmbientOcclusionOptions({.enabled = false});
+  s.view_overlay->setBloomOptions({.enabled = false});
+  s.view_overlay->setDepthOfFieldOptions({.enabled = false});
+  s.view_overlay->setFogOptions({.enabled = false});
+  s.view_overlay->setVignetteOptions({.enabled = false});
+  s.view_overlay->setBlendMode(View::BlendMode::TRANSLUCENT);
+  s.view_overlay->setVisibleLayers(0xFF, 0x04);
   return s;
 }
 
 void close_stage(Stage& s) {
   if (!s.engine) return;
+  if (s.overlay_grading) {
+    if (s.view_overlay) s.view_overlay->setColorGrading(nullptr);
+    s.engine->destroy(s.overlay_grading);
+    s.overlay_grading = nullptr;
+  }
   if (s.fxCacheDrop) s.fxCacheDrop(s), s.fxCacheDrop = nullptr;
   s.fxCache = nullptr;
   Engine* e = s.engine;
@@ -164,6 +197,8 @@ void close_stage(Stage& s) {
   s.through = nullptr;
   s.through_depth = nullptr;
   s.view_behind = nullptr;
+  s.view_overlay = nullptr;
+  s.hasOverlay = false;
   s.behind = nullptr;
   s.behindDepth = nullptr;
   s.swap = nullptr;
@@ -196,7 +231,7 @@ void apply_scissor(Stage& s, MaterialInstance* look, const double* box,
 void desk_lay(Stage& s, bool on) {
   const Viewport at = on ? Viewport{0, 0, s.desk.w, s.desk.h}
                          : Viewport{0, 0, (uint32_t)s.w, (uint32_t)s.h};
-  for (View* v : {s.view, s.view_behind, s.view_through})
+  for (View* v : {s.view, s.view_behind, s.view_through, s.view_overlay})
     if (v) v->setViewport(at);
   for (const Stage::Scissor& sc : s.scissors)
     apply_scissor(s, sc.look, sc.box, on);

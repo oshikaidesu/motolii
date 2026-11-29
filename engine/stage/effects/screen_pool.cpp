@@ -111,6 +111,7 @@ void compile_shared(Stage& s, SharedScreen& sh) {
   if (sh.interop) interop::drop(s.engine, sh.interop);
   sh.computeProg.reset();
   sh.interop = built;
+  sh.alphaProbe = std::make_shared<std::atomic<int>>(-1);
   next.wgsl = std::move(code);
   screen_analyze_pointwise(next, next.wgsl);
   sh.proto = std::move(next);
@@ -157,6 +158,9 @@ void screen_cache_off(Stage& s) {
     if (cache->maskView) s.engine->destroy(cache->maskView);
     if (cache->maskScene) s.engine->destroy(cache->maskScene);
     if (cache->maskMat) s.engine->destroy(cache->maskMat);
+    if (cache->probeOutRt) s.engine->destroy(cache->probeOutRt);
+    if (cache->probeOutTex) s.engine->destroy(cache->probeOutTex);
+    if (cache->probeClearTex) s.engine->destroy(cache->probeClearTex);
     for (PooledLayerSlot& slot : cache->layerSlots) destroy_layer_slot(s, slot);
     for (PooledTarget& t : cache->targets) destroy_target(s, t);
     for (auto& [k, d] : cache->depths)
@@ -495,6 +499,105 @@ Texture* screen_pool_audiolink(
           halves));
   al.frame = s.frameCount;
   return al.tex;
+}
+
+void screen_probe_fills_alpha(Stage& s, ScreenFx& fx) {
+  if (!s.engine || !s.renderer || fx.isCompute || !fx.interop || fx.source ||
+      fx.spill || fx.alpha || fx.preservesZeroAlpha || fx.preservesAlpha ||
+      fx.layered != 0 || fx.depthMask != 0 || fx.passes.size() > 1 ||
+      !fx.targets.empty())
+    return;
+  for (const std::string& nm : fx.others)
+    if (nm == "endImage" || nm == "backdrop") return;
+  SharedScreen& sh = screen_shared(s, fx.file);
+  if (!sh.alphaProbe || !sh.interop) return;
+  int state = sh.alphaProbe->load(std::memory_order_acquire);
+  if (state >= 0) {
+    const bool probed = (state == 1);
+    fx.fillsAlpha = probed;
+    sh.proto.fillsAlpha = probed;
+    return;
+  }
+  if (state != -1) return;
+  int expected = -1;
+  if (!sh.alphaProbe->compare_exchange_strong(expected, -2,
+                                              std::memory_order_acq_rel))
+    return;
+  StageFxCache& cache = screen_cache(s);
+  constexpr uint32_t kSize = 4;
+  if (!cache.probeClearTex) {
+    cache.probeClearTex = Texture::Builder()
+                              .width(kSize)
+                              .height(kSize)
+                              .levels(1)
+                              .format(Texture::InternalFormat::RGBA8)
+                              .build(*s.engine);
+    auto* zeros = new std::vector<uint8_t>(kSize * kSize * 4, 0);
+    cache.probeClearTex->setImage(
+        *s.engine, 0,
+        filament::backend::PixelBufferDescriptor(
+            zeros->data(), zeros->size(),
+            filament::backend::PixelDataFormat::RGBA,
+            filament::backend::PixelDataType::UBYTE,
+            [](void*, size_t, void* user) {
+              delete static_cast<std::vector<uint8_t>*>(user);
+            },
+            zeros));
+  }
+  if (!cache.probeOutTex) {
+    cache.probeOutTex =
+        Texture::Builder()
+            .width(kSize)
+            .height(kSize)
+            .levels(1)
+            .format(Texture::InternalFormat::RGBA8)
+            .usage(Texture::Usage::COLOR_ATTACHMENT |
+                   Texture::Usage::SAMPLEABLE | Texture::Usage::BLIT_SRC)
+            .build(*s.engine);
+    cache.probeOutRt =
+        RenderTarget::Builder()
+            .texture(RenderTarget::AttachmentPoint::COLOR, cache.probeOutTex)
+            .build(*s.engine);
+  }
+  if (sh.slotFrame != s.frameCount) {
+    sh.slotFrame = s.frameCount;
+    sh.nextSlot = 0;
+  }
+  const int slot = (int)sh.nextSlot++;
+  if (fx.bytes > 0) {
+    std::vector<float> buf(fx.bytes / 4, 0.f);
+    const ScreenNumbers defaults = [](const std::string&, const std::string&,
+                                      double usual) { return usual; };
+    const double savedFrame[4] = {fx.frame[0], fx.frame[1], fx.frame[2],
+                                  fx.frame[3]};
+    const double savedPass[4] = {fx.pass[0], fx.pass[1], fx.pass[2],
+                                 fx.pass[3]};
+    fx.frame[0] = 0.0, fx.frame[1] = 0.0, fx.frame[2] = 1.0, fx.frame[3] = 1.0;
+    fx.pass[0] = 0.0, fx.pass[1] = 0.0, fx.pass[2] = 1.0, fx.pass[3] = 1.0;
+    screen_fill_parameters(s, fx, defaults, buf.data(), 0, kSize, kSize);
+    std::copy(savedFrame, savedFrame + 4, fx.frame);
+    std::copy(savedPass, savedPass + 4, fx.pass);
+    interop::parameters(s.engine, sh.interop, buf.data(), fx.bytes, slot);
+  }
+  std::vector<Texture*> inputs((size_t)std::max(1, fx.textureCount),
+                               cache.probeClearTex);
+  interop::draw(s.engine, sh.interop, inputs.data(), cache.probeOutRt, kSize,
+                kSize, slot, nullptr, false, 0, fx.sampler);
+  auto* pixels = new std::vector<uint8_t>(kSize * kSize * 4, 0);
+  auto probeFlag = sh.alphaProbe;
+  s.renderer->readPixels(
+      cache.probeOutRt, 0, 0, kSize, kSize,
+      filament::backend::PixelBufferDescriptor::make(
+          pixels->data(), pixels->size(),
+          filament::backend::PixelDataFormat::RGBA,
+          filament::backend::PixelDataType::UBYTE,
+          [pixels, probeFlag](void const*, size_t) {
+            uint8_t maxAlpha = 0;
+            for (size_t i = 3; i < pixels->size(); i += 4)
+              maxAlpha = std::max(maxAlpha, (*pixels)[i]);
+            probeFlag->store(maxAlpha > 2 ? 1 : 0, std::memory_order_release);
+            delete pixels;
+          }));
 }
 
 void screen_blit_flat(Stage& s, Texture* from, RenderTarget* to, uint32_t w,

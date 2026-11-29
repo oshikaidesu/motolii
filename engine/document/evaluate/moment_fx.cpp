@@ -1202,8 +1202,14 @@ void doc_layers_fx(Doc& d) {
               shIt != d.on_stage.shown.end() &&
               (shIt->second.solid || shIt->second.shape ||
                (shIt->second.drawn && shIt->second.drawn->inLight));
-          e.look->setParameter("toneKeep",
-                               (e.ownGrading || !lit3d) ? s.toneKeep : 0.f);
+          const double defPost =
+              (shIt != d.on_stage.shown.end() && shIt->second.space == 2) ? 0.0
+                                                                          : 1.0;
+          const bool wantPost =
+              doc_number(d, layer, "post_process", d.stage->now, defPost) > 0.5;
+          e.look->setParameter(
+              "toneKeep",
+              (wantPost && (e.ownGrading || !lit3d)) ? s.toneKeep : 0.f);
         }
       }
     });

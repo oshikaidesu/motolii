@@ -40,8 +40,8 @@ inline const DocCard doc_cards[] = {
     // rotation here (no anchor, scale or opacity), and its lens stays on the
     // Camera card below.
     {"Transform",
-     "space parent anchor_x anchor_y anchor_z x y z scale_x scale_y scale_z "
-     "rotate_x rotate_y rotate opacity"},
+     "space post_process parent anchor_x anchor_y anchor_z x y z scale_x "
+     "scale_y scale_z rotate_x rotate_y rotate opacity"},
     // After Effects' camera lens. Where the camera is and how it is turned live
     // on the Transform card above, like every other placed layer.
     {"Camera",
@@ -155,7 +155,8 @@ inline const DocCard doc_cards[] = {
     {"Room",
      "room hdr_file environment environment_rotate tone_mapping behind "
      "background background_gradient background_angle gradient_blend "
-     "background_media"},
+     "background_media",
+     "kind", "stage environment"},
     // A behaviour written as a file: its own parameters come under it, as a
     // script's do.
     {"Relation", "strength", "file", "relate"},

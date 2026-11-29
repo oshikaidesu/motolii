@@ -4,6 +4,7 @@
 #include <backend/BufferDescriptor.h>
 #include <filament/BufferObject.h>
 #include <filament/Camera.h>
+#include <filament/ColorGrading.h>
 #include <filament/Engine.h>
 #include <filament/IndexBuffer.h>
 #include <filament/InstanceBuffer.h>
@@ -103,6 +104,11 @@ struct Stage {
   filament::Renderer* renderer;
   filament::Scene* scene;
   filament::View* view;
+  // Post-processing-free overlay pass (`layerMask == 0x04`) composited over
+  // `view` for foreground 2D layers with `post_process == 0`.
+  filament::View* view_overlay = nullptr;
+  filament::ColorGrading* overlay_grading = nullptr;
+  bool hasOverlay = false;
   filament::SwapChain* swap;
   filament::Camera* camera;
   // The project's camera (Camera View). Separate from `camera` (the working

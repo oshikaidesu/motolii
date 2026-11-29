@@ -105,11 +105,12 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
         // name "say:<prop>": live in-memory word/color preview (no SQLite write).
         else if (c == "drag_update") {
           const bool isWord = n.rfind("say:", 0) == 0;
+          const double b = w.empty() ? 0.0 : std::strtod(w.c_str(), nullptr);
           ok = (int)(n == "effect" ? doc_carry_effect(doc(m), w.c_str())
                      : n == "keys" ? doc_carry_keys(doc(m), w)
                      : isWord
                          ? doc_carry_word(doc(m), n.c_str() + 4, w.c_str())
-                         : doc_carry(doc(m), n.c_str(), number, 0.0));
+                         : doc_carry(doc(m), n.c_str(), number, b));
         }
         else if (c == "undo")
           ok = (int)doc_undo(doc(m));

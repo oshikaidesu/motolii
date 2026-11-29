@@ -349,6 +349,16 @@ bool detect_fills_alpha(const ScreenFx& fx, const std::string& wgsl) {
       if (std::regex_search(mainBody, kRetOne)) return true;
     }
   }
+  // Filters that mix opaque color values (`vec4(..., 1.0)`) into the output
+  // pixel variable (e.g. `Broken LCD.fs`) paint alpha > 0 over transparent areas.
+  static const std::regex kMixOpaque(R"(\bmix\s*\()");
+  static const std::regex kAnyVecOne(
+      R"(\bvec4(?:f|<f32>)\s*\([^;()]*,\s*1(?:\.0*)?f?\s*\))");
+  if (fx.passes.size() <= 1 && std::regex_search(wgsl, kMixOpaque) &&
+      std::regex_search(wgsl, kAnyVecOne) &&
+      wgsl.find("isf_FragColor") != std::string::npos) {
+    return true;
+  }
   return false;
 }
 

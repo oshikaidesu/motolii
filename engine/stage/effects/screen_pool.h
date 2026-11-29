@@ -6,10 +6,12 @@
 #include <filament/RenderTarget.h>
 #include <filament/Texture.h>
 
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -29,6 +31,9 @@ struct SharedScreen {
   uint32_t nextSlot = 0;
   interop::Screen* interop = nullptr;
   std::shared_ptr<struct ComputeProgram> computeProg;
+  // Async 4x4 transparent-black GPU probe result: -1 unprobed, -2 in flight,
+  // 0 preserves transparent input, 1 paints opaque alpha over transparent areas.
+  std::shared_ptr<std::atomic<int>> alphaProbe;
   ScreenFx proto;
 };
 
@@ -124,6 +129,10 @@ struct StageFxCache {
   filament::View* maskView = nullptr;
   filament::MaterialInstance* maskMat = nullptr;
   std::vector<utils::Entity> maskPending;
+  // Reusable 4x4 transparent-black probe textures for empirical fillsAlpha detection.
+  filament::Texture* probeClearTex = nullptr;
+  filament::Texture* probeOutTex = nullptr;
+  filament::RenderTarget* probeOutRt = nullptr;
 };
 
 // Returns (creating on first use) the Stage's shared GPU effect cache.
@@ -168,6 +177,10 @@ filament::Texture* screen_pool_sound(
 // Analyzes normalized WGSL produced by `screen_read` and sets `fx.pointwise`
 // and its fusion metadata when the shader strictly samples only its own pixel.
 void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl);
+
+// Probes unknown single-pass shaders once with a 4x4 transparent-black input
+// and updates `fx.fillsAlpha` from the empirical GPU result (zero-stall async).
+void screen_probe_fills_alpha(Stage& s, ScreenFx& fx);
 
 // Blits a straight-sRGB flat Canvas2D texture directly into `to` at normalized
 // rectangle `rect` = {u0, v0, 1/uw, 1/vh} with optional linear `wash`,

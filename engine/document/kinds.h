@@ -200,6 +200,9 @@ inline const DocValue doc_values[] = {
     // 2d = screen-stuck. 2.5d = billboard facing viewer. 3d = turned by camera.
     // Default is 2.5d (doc_add writes it on a new layer).
     {"space", doc_visible_kinds, 0, 0, false, "2d 2.5d 3d"},
+    // Whether the layer participates in stage camera post-processing (DOF, fog,
+    // bloom, tone mapping). Defaults to 0 for 2d overlays and 1 for 2.5d/3d.
+    {"post_process", doc_visible_kinds, 0, 1, false, nullptr},
     {"align", "text", 0, 1, false, nullptr},
     {"trim", "shape text", 0, 1, true, nullptr},
     // trim_offset slides the visible part along the path, in turns.

@@ -182,6 +182,46 @@ void layer_into_scene(const Evaluation& evaluation, size_t i) {
   const uint16_t stride = d.on_stage.blendStride;
   layer_ordered(s, t, run, i, selfSolid, stride);
   if (own) fx_sheet_laid(d, lies[i].layer, above, run, i, lies[i].solid, stride);
+  // Route foreground layers with `post_process == 0` into the post-process-free
+  // overlay view (`layerMask == 0x04`); keep background layers under 3D runs in
+  // the main view so 3D content still composites above them.
+  if (above == s.scene) {
+    t.used.insert("post_process");
+    const bool behindWorld = evaluation.base == 1 && run == 0;
+    const double defPost = t.space == 2 ? 0.0 : 1.0;
+    const bool wantPost =
+        behindWorld ||
+        doc_number(d, lies[i].layer, "post_process", d.stage->now, defPost) >
+            0.5;
+    auto& faces = s.engine->getRenderableManager();
+    const auto setLayerOverlay = [&](utils::Entity ent, bool isOverlay) {
+      const auto inst = faces.getInstance(ent);
+      if (!inst) return;
+      if (isOverlay) {
+        faces.setLayerMask(inst, 0xFF, 0x04);
+      } else if (faces.getLayerMask(inst) == 0x04) {
+        faces.setLayerMask(inst, 0xFF, 0x01);
+      }
+    };
+    if (!wantPost) s.hasOverlay = true;
+    if (own && !shows) {
+      ThingFx& fx = d.effects.layerFx[lies[i].layer];
+      for (const Stage::Renderable& made : s.renderables)
+        if (made.of == fx.sheet || (fx.solid && made.of == fx.solid))
+          setLayerOverlay(made.thing, !wantPost);
+      if (!wantPost && fx.look &&
+          fx.look->getMaterial()->hasParameter("toneKeep"))
+        fx.look->setParameter("toneKeep", 0.f);
+    } else {
+      doc_entities(s, t,
+                   [&](utils::Entity ent) { setLayerOverlay(ent, !wantPost); });
+      if (!wantPost)
+        doc_material_instances(s, t, [](MaterialInstance* mi) {
+          if (mi && mi->getMaterial()->hasParameter("toneKeep"))
+            mi->setParameter("toneKeep", 0.f);
+        });
+    }
+  }
 }
 
 }  // namespace
@@ -223,6 +263,7 @@ void evaluate_runs(Evaluation& evaluation) {
 void evaluate_scenes(const Evaluation& evaluation) {
   const std::vector<EvaluatedLayer>& lies = evaluation.lies;
   const std::vector<int>& runOf = evaluation.runOf;
+  evaluation.s.hasOverlay = false;
   evaluation.d.on_stage.blendStride = (uint16_t)std::max<size_t>(
       1, std::min<size_t>(128, 32767 / std::max<size_t>(1, lies.size())));
   for (size_t i = 0; i < lies.size(); ++i) {
