@@ -12,8 +12,6 @@ import 'package:motolii/storage/panel_presets_file.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/custom_ui/script_watch.dart';
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart';
-import 'package:motolii/workspace/state/layers/layer_edits.dart'
-    show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/pack_service.dart'
     show exportPackFromWorkspace;
 import 'package:motolii/workspace/state/workspace_aspect.dart';
@@ -66,7 +64,7 @@ class _JsPanelToolState extends State<JsPanelTool> {
 
   @override
   void dispose() {
-    _closeLiveGroup();
+    _closeLiveGesture();
     _watcher.dispose();
     super.dispose();
   }
@@ -88,16 +86,20 @@ class _JsPanelToolState extends State<JsPanelTool> {
     return raw is Map<String, Object?> ? raw : const {};
   }
 
-  bool _liveGroupOpen = false;
+  bool _panelGestureActive = false;
   WorkspaceController? _liveWs;
 
-  void _closeLiveGroup() {
-    if (!_liveGroupOpen) return;
-    _liveGroupOpen = false;
+  void _closeLiveGesture() {
+    if (!_panelGestureActive) return;
+    _panelGestureActive = false;
     final ws = _liveWs;
     _liveWs = null;
     if (ws != null && customPanelsReady(ws)) {
-      ws.after(groupEnd(ws), (_, _) => ws.reread());
+      if (ws.live.isCarry) {
+        ws.live.letGo(keep: true);
+      } else if (ws.live.isOpen) {
+        ws.live.done();
+      }
     }
   }
 
@@ -115,6 +117,7 @@ class _JsPanelToolState extends State<JsPanelTool> {
       customPanelAction(ws, widget.panel.path, actionJson, ctxJson),
     );
     if (res.error != null) {
+      if (!live) _closeLiveGesture();
       setState(() => _actionError = res.error);
       return;
     }
@@ -144,27 +147,11 @@ class _JsPanelToolState extends State<JsPanelTool> {
       writePanelPresets(widget.panel.name, nextPresets);
       setState(() {});
     }
-    if (res.ops.isNotEmpty) {
-      // Group continuous `live: true` drag updates into a single undo transaction.
-      if (live) {
-        if (!_liveGroupOpen) {
-          groupBegin(ws);
-          _liveGroupOpen = true;
-          _liveWs = ws;
-        }
-        applyCustomPanelOps(ws, [
-          for (final o in res.ops) panelDocOpOf(o),
-        ], grouped: false);
-      } else if (_liveGroupOpen) {
-        applyCustomPanelOps(ws, [
-          for (final o in res.ops) panelDocOpOf(o),
-        ], grouped: false);
-        _closeLiveGroup();
-      } else {
-        applyCustomPanelOps(ws, [for (final o in res.ops) panelDocOpOf(o)]);
-      }
-    } else if (!live && _liveGroupOpen) {
-      _closeLiveGroup();
+    final ops = [for (final o in res.ops) panelDocOpOf(o)];
+    if (ops.isNotEmpty || (!live && _panelGestureActive)) {
+      _panelGestureActive = live;
+      _liveWs = live ? ws : null;
+      applyCustomPanelLiveAction(ws, ops, live: live);
     }
   }
 

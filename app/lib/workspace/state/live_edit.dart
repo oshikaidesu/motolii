@@ -41,6 +41,9 @@ class LiveEdit {
   /// The layer currently held by a carry drag, or null when no carry is active.
   int? get carriedLayer => _carry ? _carriedLayer : null;
 
+  /// Companion multi-selected layers held alongside [carriedLayer] during a carry drag.
+  List<int> get carriedPeers => _carry ? _carriedPeers : const [];
+
   /// Monotonic token for the active carry drag, so delayed timers only close their own carry.
   int get carryToken => _carryToken;
 
@@ -224,6 +227,7 @@ class LiveEdit {
     _going = false;
     _carry = false;
     _carriedLayer = null;
+    _carriedPeers = const [];
     _keysOnly = false;
     _waiting = null;
     carryStart.clear();
@@ -239,6 +243,7 @@ class LiveEdit {
       _open = false;
       _carry = false;
       _carriedLayer = null;
+      _carriedPeers = const [];
       _going = false;
       carryStart.clear();
       scrubbing.value = false;

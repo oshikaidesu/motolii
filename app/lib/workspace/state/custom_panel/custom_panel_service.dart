@@ -666,6 +666,189 @@ bool _dispatchCommonDocOp(
   }
 }
 
+/// Dispatches ops returned by an interactive Vism dock panel (`JsPanelTool`) through
+/// [WorkspaceController.live] so panel authors get zero-SQLite live scrubbing,
+/// automatic multi-selection propagation, single-step undo, and Escape cancel for free.
+void applyCustomPanelLiveAction(
+  WorkspaceController ws,
+  List<PanelDocOp> ops, {
+  required bool live,
+}) {
+  final m = ws.inside;
+  if (m == null) return;
+  const nonDocOps = {
+    'select',
+    'time',
+    'play',
+    'open_panel',
+    'reload_shelves',
+    'preset_save',
+    'preset_delete',
+  };
+  final docOps = [
+    for (final o in ops)
+      if (!nonDocOps.contains(o.op)) o,
+  ];
+
+  // Empty release closes any gesture this panel opened.
+  if (docOps.isEmpty) {
+    if (!live) {
+      if (ws.live.isCarry) {
+        ws.live.letGo(keep: true);
+      } else if (ws.live.isOpen) {
+        ws.live.done();
+      }
+    }
+    for (final o in ops) {
+      _applyUiOp(
+        ws,
+        m,
+        op: o.op,
+        layers: o.layers,
+        at: o.at,
+        value: o.value,
+        file: o.file,
+        name: o.name,
+        word: o.word,
+      );
+    }
+    return;
+  }
+
+  // Fast carry path: all doc ops are `set`/`say` targeting one layer (omitted layer
+  // defaults to the primary selection and automatically follows multi-selected peers).
+  int? singleTarget;
+  var canCarry = true;
+  for (final o in docOps) {
+    if ((o.op != 'set' && o.op != 'say') || o.name.isEmpty) {
+      canCarry = false;
+      break;
+    }
+    if (o.op == 'set' && o.value == null && o.word.isEmpty) {
+      canCarry = false;
+      break;
+    }
+    final target = o.layer > 0 ? o.layer : (ws.selected ?? 0);
+    if (singleTarget == null) {
+      singleTarget = target;
+    } else if (singleTarget != target) {
+      canCarry = false;
+      break;
+    }
+  }
+
+  if (canCarry && singleTarget != null) {
+    final target = singleTarget;
+    final peers =
+        target > 0 &&
+            target == ws.selected &&
+            ws.many.length > 1 &&
+            ws.many.contains(target)
+        ? [
+            for (final id in ws.many)
+              if (id != target) id,
+          ]
+        : const <int>[];
+    if (live) {
+      ws.live.hold(target, scrub: true, peers: peers);
+      for (final o in docOps) {
+        if (o.op == 'say' || (o.op == 'set' && o.value == null)) {
+          ws.live.updateWord(o.name, normalizePanelColorWord(o.name, o.word));
+        } else {
+          ws.live.update(o.name, o.value!);
+        }
+      }
+    } else if (ws.live.isCarry && ws.live.carriedLayer == target) {
+      for (final o in docOps) {
+        if (o.op == 'say' || (o.op == 'set' && o.value == null)) {
+          ws.live.updateWord(o.name, normalizePanelColorWord(o.name, o.word));
+        } else {
+          ws.live.updateLater(o.name, o.value!);
+        }
+      }
+      ws.live.letGo(keep: true);
+    } else {
+      // One-shot settled click on multi-selection: apply to target + peers in one undo step.
+      final expanded = [
+        for (final o in ops)
+          if (!nonDocOps.contains(o.op) && o.layer <= 0 && target > 0)
+            (
+              op: o.op,
+              layer: target,
+              name: o.name,
+              word: o.word,
+              kind: o.kind,
+              file: o.file,
+              ease: o.ease,
+              mode: o.mode,
+              value: o.value,
+              at: o.at,
+              x: o.x,
+              y: o.y,
+              layers: o.layers,
+            )
+          else
+            o,
+        if (peers.isNotEmpty)
+          for (final peer in peers)
+            for (final o in docOps)
+              (
+                op: o.op,
+                layer: peer,
+                name: o.name,
+                word: o.word,
+                kind: o.kind,
+                file: o.file,
+                ease: o.ease,
+                mode: o.mode,
+                value: o.value,
+                at: o.at,
+                x: o.x,
+                y: o.y,
+                layers: o.layers,
+              ),
+      ];
+      applyCustomPanelOps(ws, expanded);
+      return;
+    }
+    for (final o in ops) {
+      if (nonDocOps.contains(o.op)) {
+        _applyUiOp(
+          ws,
+          m,
+          op: o.op,
+          layers: o.layers,
+          at: o.at,
+          value: o.value,
+          file: o.file,
+          name: o.name,
+          word: o.word,
+        );
+      }
+    }
+    return;
+  }
+
+  // Complex multi-layer/structural ops during a drag still route through ws.live
+  // so Escape cancel and single-step undo share one gateway with every other tab.
+  if (live) {
+    ws.live.move((_) {
+      applyCustomPanelOps(ws, ops, grouped: false);
+      return {
+        for (final o in docOps)
+          if (o.layer > 0) o.layer,
+      };
+    });
+  } else if (ws.live.isOpen && !ws.live.isCarry) {
+    ws.live.done((_) {
+      applyCustomPanelOps(ws, ops, grouped: false);
+      return const [];
+    });
+  } else {
+    applyCustomPanelOps(ws, ops);
+  }
+}
+
 /// Executes [ops] returned by `onAction` or an ACP agent in a single undo step.
 /// Layer 0 (stage/composition properties) and raw engine `later` calls are permitted.
 /// When [onDone] is given, reports the engine's actual commit result `(done, why)`.
