@@ -12,7 +12,7 @@ Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report security vulnera
 
 ## Development setup
 
-Follow the build steps in [`README.md`](../README.md#build-and-run) (detailed troubleshooting is in the [build guide](../docs/archive/using/guide.md)). Enable the pre-commit formatting hook once per clone:
+Follow the build steps in [`README.md`](../README.md#build-and-run) (see [`docs/GUIDE.md`](../docs/GUIDE.md) for usage). Enable the pre-commit formatting hook once per clone:
 
 ```bash
 git config core.hooksPath .githooks
@@ -70,8 +70,8 @@ These principles are non-negotiable; changes violating them will not be merged. 
 | Task | Starting points | Difficulty |
 |---|---|---|
 | Redistributable macOS `.app` bundle: package Homebrew dynamic libraries (GStreamer, GLib, SQLite, LuaJIT, QuickJS, FFmpeg) inside the `.app` using [dylibbundler](https://github.com/auriamg/macdylibbundler) or GStreamer's macOS framework | `engine/edit.sh`, `app/macos/` | Medium |
-| Implement remaining AviUtl2 script APIs (`obj.computeshader`, built-in effects, etc.) following AviUtl2's lua.txt and `sashimono-edit` | `docs/archive/design/aviutl2_converter_plan.md`, `engine/community/aviutl/aviutl.cpp` | Medium–Hard |
-| Expand TSL effects on the Effects shelf | `engine/community/three_shading_language_to_shelf/`, `docs/archive/design/tsl_collection.md` | Medium |
+| Implement remaining AviUtl2 script APIs (`obj.computeshader`, built-in effects, etc.) following AviUtl2's lua.txt and `sashimono-edit` | `engine/community/aviutl/aviutl.cpp` | Medium–Hard |
+| Expand TSL effects on the Effects shelf | `engine/community/three_shading_language_to_shelf/` | Medium |
 
 ## Known limitations
 
