@@ -18,11 +18,9 @@ import 'package:motolii/inspector/rows/section.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/guide_translator.dart' show GuideTranslator;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaByName;
 import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/custom_ui/panel_style.dart'
-    show PanelThemeScope;
-import 'package:motolii/widgets/disclosure_triangle.dart';
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/media.dart' show Draw, glyph;
 import 'package:motolii/widgets/more_menu.dart';
@@ -482,16 +480,6 @@ class _ValuesCardState extends State<ValuesCard> {
               ),
           ];
         }(),
-        if (doc.actions.cardEdit?.call(card.name, [
-              for (final p in card.params) p.id,
-            ])
-            case final edit?)
-          // The card's code is in the Code tab, one text for both. The sliders are what is edited here and the code is what they drive.
-          _ActionFoldRow(
-            'Edit code',
-            edit,
-            key: ValueKey('card-code:${card.name}'),
-          ),
       ],
     );
     final shown = PastRange(flag: '$k.past', child: sect);
@@ -523,43 +511,6 @@ class _ValuesCardState extends State<ValuesCard> {
           ],
         );
       },
-    );
-  }
-}
-
-/// Action row styled like [InspectorFold] for jumping to another tab (e.g. Edit code).
-class _ActionFoldRow extends StatelessWidget {
-  const _ActionFoldRow(this.label, this.onTap, {super.key});
-  final String label;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) {
-    final theme = PanelThemeScope.of(context);
-    final rule =
-        theme.border?.withValues(alpha: 0.35) ?? const InspectorHairline().rule;
-    return Padding(
-      padding: EdgeInsets.only(top: Shape.s(4)),
-      child: Pressable(
-        onTap: onTap,
-        builder: (_, h) => Container(
-          height: Shape.z(24),
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: rule)),
-          ),
-          child: Row(
-            children: [
-              Text(
-                label,
-                style: TextStyles.label(
-                  h ? (theme.fg ?? Grey.g95) : (theme.muted ?? Grey.g63),
-                ),
-              ),
-              const Spacer(),
-              DisclosureTriangle(open: false, hot: h),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
@@ -717,7 +668,7 @@ class _CardHintBar extends StatelessWidget {
   );
 }
 
-class _CardGuidePanel extends StatelessWidget {
+class _CardGuidePanel extends StatefulWidget {
   const _CardGuidePanel({
     super.key,
     required this.guide,
@@ -727,7 +678,93 @@ class _CardGuidePanel extends StatelessWidget {
   final VoidCallback onClose;
 
   @override
+  State<_CardGuidePanel> createState() => _CardGuidePanelState();
+}
+
+class _CardGuidePanelState extends State<_CardGuidePanel> {
+  String? _translated;
+  String? _error;
+  bool _busy = false;
+  bool _needsModel = false;
+  bool _showTranslated = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (GuideTranslator.autoTranslate && widget.guide.onTranslate != null) {
+      _translate();
+    }
+  }
+
+  @override
+  void didUpdateWidget(_CardGuidePanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.guide.markdown != widget.guide.markdown) {
+      _translated = null;
+      _error = null;
+      _needsModel = false;
+      _showTranslated = false;
+      if (GuideTranslator.autoTranslate && widget.guide.onTranslate != null) {
+        _translate();
+      }
+    }
+  }
+
+  Future<void> _translate() async {
+    final fn = widget.guide.onTranslate;
+    if (fn == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _needsModel = false;
+    });
+    final res = await fn(GuideTranslator.targetLanguage());
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (res.text != null) {
+        _translated = res.text;
+        _showTranslated = true;
+        GuideTranslator.autoTranslate = true;
+      } else {
+        _needsModel = res.needsModel;
+        _error = res.error;
+      }
+    });
+  }
+
+  Future<void> _downloadAndTranslate() async {
+    final dl = widget.guide.onDownloadModel;
+    if (dl == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final err = await dl(GuideTranslator.targetLanguage());
+    if (!mounted) return;
+    if (err != null) {
+      setState(() {
+        _busy = false;
+        _error = err;
+      });
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _needsModel = false;
+    });
+    await _translate();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final guide = widget.guide;
+    final targetLang = GuideTranslator.targetLanguage().toUpperCase();
+    final sourceLang = guide.sourceLang.toUpperCase();
+    final canTranslate = guide.onTranslate != null;
+    final activeMarkdown = (_showTranslated && _translated != null)
+        ? _translated!
+        : guide.markdown;
     final bodyStyle = TextStyles.label(Grey.g76).copyWith(height: 1.45);
     final codeStyle = TextStyles.micro(Grey.g91)
         .copyWith(fontFamily: TextStyles.mono, backgroundColor: Grey.g13);
@@ -748,28 +785,131 @@ class _CardGuidePanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (guide.markdown.isNotEmpty)
-            MarkdownBody(
-              data: guide.markdown,
-              softLineBreak: true,
-              styleSheet: MarkdownStyleSheet(
-                p: bodyStyle,
-                h1: TextStyles.label(Grey.g95)
-                    .copyWith(fontWeight: FontWeight.w700),
-                h2: TextStyles.label(Grey.g91)
-                    .copyWith(fontWeight: FontWeight.w600),
-                h3: TextStyles.label(Grey.g91)
-                    .copyWith(fontWeight: FontWeight.w600),
-                listBullet: TextStyles.label(Grey.g56),
-                code: codeStyle,
-                codeblockPadding: EdgeInsets.all(Shape.s(6)),
-                codeblockDecoration: BoxDecoration(
-                  color: Grey.g13,
-                  borderRadius: Shape.round(3),
+          Row(
+            children: [
+              if (canTranslate)
+                Pressable(
+                  key: const ValueKey('card-guide-translate'),
+                  onTap: _busy
+                      ? null
+                      : () {
+                          if (_showTranslated) {
+                            setState(() {
+                              _showTranslated = false;
+                              GuideTranslator.autoTranslate = false;
+                            });
+                          } else if (_translated != null) {
+                            setState(() {
+                              _showTranslated = true;
+                              GuideTranslator.autoTranslate = true;
+                            });
+                          } else {
+                            _translate();
+                          }
+                        },
+                  builder: (_, h) => Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: Shape.s(5),
+                      vertical: Shape.s(1),
+                    ),
+                    decoration: BoxDecoration(
+                      color: _showTranslated
+                          ? WindowTokens.accent.withValues(alpha: 0.16)
+                          : Grey.g13,
+                      borderRadius: Shape.round(3),
+                      border: Border.all(
+                        color: _showTranslated
+                            ? WindowTokens.accent.withValues(alpha: 0.45)
+                            : Grey.g26,
+                      ),
+                    ),
+                    child: Text(
+                      _busy
+                          ? 'Translating…'
+                          : _showTranslated
+                          ? 'Original ($sourceLang)'
+                          : 'Translate ($targetLang)',
+                      style: TextStyles.micro(
+                        _showTranslated || h ? WindowTokens.accent : Grey.g63,
+                      ),
+                    ),
+                  ),
                 ),
-                blockSpacing: Shape.s(5),
+              const Spacer(),
+              Pressable(
+                onTap: widget.onClose,
+                builder: (_, h) => Text(
+                  'Close',
+                  style: TextStyles.micro(h ? Grey.g91 : Grey.g56),
+                ),
+              ),
+            ],
+          ),
+          if (_needsModel && guide.onDownloadModel != null) ...[
+            SizedBox(height: Shape.s(5)),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Offline $sourceLang→$targetLang model not installed.',
+                    style: TextStyles.micro(Grey.g63),
+                  ),
+                ),
+                Pressable(
+                  key: const ValueKey('card-guide-download-model'),
+                  onTap: _busy ? null : _downloadAndTranslate,
+                  builder: (_, h) => Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: Shape.s(6),
+                      vertical: Shape.s(2),
+                    ),
+                    decoration: BoxDecoration(
+                      color: WindowTokens.accent.withValues(alpha: 0.18),
+                      borderRadius: Shape.round(3),
+                    ),
+                    child: Text(
+                      'Download',
+                      style: TextStyles.micro(
+                        h ? Grey.g95 : WindowTokens.accent,
+                      ).copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (_error != null) ...[
+            SizedBox(height: Shape.s(4)),
+            Text(_error!, style: TextStyles.micro(Role.warning)),
+          ],
+          if (activeMarkdown.isNotEmpty) ...[
+            SizedBox(height: Shape.s(6)),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: Shape.z(240)),
+              child: SingleChildScrollView(
+                child: MarkdownBody(
+                  data: activeMarkdown,
+                  softLineBreak: true,
+                  styleSheet: MarkdownStyleSheet(
+                    p: bodyStyle,
+                    h1: TextStyles.label(Grey.g95)
+                        .copyWith(fontWeight: FontWeight.w700),
+                    h2: TextStyles.label(Grey.g91)
+                        .copyWith(fontWeight: FontWeight.w600),
+                    h3: TextStyles.label(Grey.g91)
+                        .copyWith(fontWeight: FontWeight.w600),
+                    listBullet: TextStyles.label(Grey.g56),
+                    code: codeStyle,
+                    codeblockPadding: EdgeInsets.all(Shape.s(6)),
+                    codeblockDecoration: BoxDecoration(
+                      color: Grey.g13,
+                      borderRadius: Shape.round(3),
+                    ),
+                    blockSpacing: Shape.s(5),
+                  ),
+                ),
               ),
             ),
+          ],
           if (guide.onTryExample != null) ...[
             SizedBox(height: Shape.s(6)),
             Row(
@@ -797,14 +937,6 @@ class _CardGuidePanel extends StatelessWidget {
                         h ? Grey.g95 : WindowTokens.accent,
                       ).copyWith(fontWeight: FontWeight.w600),
                     ),
-                  ),
-                ),
-                const Spacer(),
-                Pressable(
-                  onTap: onClose,
-                  builder: (_, h) => Text(
-                    'Close',
-                    style: TextStyles.micro(h ? Grey.g91 : Grey.g56),
                   ),
                 ),
               ],

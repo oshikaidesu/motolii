@@ -1,0 +1,9 @@
+{
+  "label": "6-bar animated chart",
+  "copies": 6,
+  "values": {
+    "spacing": 130,
+    "maxHeight": 3.2,
+    "growDuration": 0.8
+  }
+}

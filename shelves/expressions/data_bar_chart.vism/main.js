@@ -1,5 +1,4 @@
-// Data Bar Chart: lays out copies of a shape as an animated bar chart driven
-// directly by the layer's CSV/JSON `data_file` (or shelves/samples/chart_data.csv).
+// Data Bar Chart: lays out copies of a shape as an animated bar chart from CSV/JSON data.
 // --track@spacing:Bar Spacing,40,300,130,1
 // --track@maxHeight:Max Height Scale,0.5,8,3.2,0.05
 // --track@growDuration:Grow Duration (s),0.1,4,0.8,0.05

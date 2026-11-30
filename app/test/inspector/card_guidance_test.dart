@@ -10,6 +10,7 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/values_card.dart';
+import 'package:motolii/storage/guide_translator.dart';
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart';
 
 void main() {
@@ -41,23 +42,104 @@ void main() {
       expect(cells.map((c) => c.role).toList(), ['Vism UI', 'Step 1 · JS']);
     });
 
-    test('bundled shelves/expressions/Field.vism resolves cleanly', () {
-      final path = '../shelves/expressions/Field.vism';
-      if (!Directory(path).existsSync()) return;
-      final pack = readVismPack(path);
-      expect(pack, isNotNull);
-      expect(pack!.name, 'Field');
-      expect(pack.uiFile, endsWith('/ui.js'));
-      expect(pack.steps, hasLength(1));
-      expect(pack.readmeFile, endsWith('/README.md'));
-      expect(pack.exampleFile, endsWith('/example.json'));
+    test('bundled .vism expression packs resolve cleanly', () {
+      for (final name in const ['Field', 'path_orbit', 'data_bar_chart']) {
+        final path = '../shelves/expressions/$name.vism';
+        if (!Directory(path).existsSync()) continue;
+        final pack = readVismPack(path);
+        expect(pack, isNotNull, reason: name);
+        expect(pack!.name, name);
+        expect(pack.steps, hasLength(1));
+        expect(pack.readmeFile, endsWith('/README.md'));
+        expect(pack.exampleFile, endsWith('/example.json'));
+      }
     });
+  });
+
+  group('GuideTranslator markdown protection and caching', () {
+    test('protects fenced code, inline code, and link URLs across translation', () {
+      const md =
+          '# Field\nUse `Copies` >= 8 and [docs](https://example.com/a).\n```js\nconst k = 1;\n```\n';
+      final p = protectMarkdown(md);
+      expect(p.masked.contains('`Copies`'), isFalse);
+      expect(p.masked.contains('https://example.com/a'), isFalse);
+      expect(p.masked.contains('const k = 1;'), isFalse);
+      expect(restoreMarkdown(p.masked, p.slots), md);
+    });
+
+    test('detects English and Japanese guides accurately', () {
+      expect(detectGuideLanguage('# Field\nSpatial radial falloff.'), 'en');
+      expect(detectGuideLanguage('# Field\nコピー配列を拡大します。'), 'ja');
+    });
+
+    test(
+      'extractPairModelSpec selects Release build with split CJK vocabs',
+      () {
+        final registry = {
+          'baseUrl': 'https://example.test/bucket',
+          'models': {
+            'en-ja': [
+              {
+                'releaseStatus': null,
+                'files': {
+                  'model': {'path': 'models/en-ja/dev/model.bin.gz'},
+                },
+              },
+              {
+                'releaseStatus': 'Release',
+                'files': {
+                  'model': {'path': 'models/en-ja/rel/model.bin.gz'},
+                  'lexicalShortlist': {'path': 'models/en-ja/rel/lex.bin.gz'},
+                  'srcVocab': {'path': 'models/en-ja/rel/srcvocab.spm.gz'},
+                  'trgVocab': {'path': 'models/en-ja/rel/trgvocab.spm.gz'},
+                },
+              },
+            ],
+          },
+        };
+        final spec = GuideTranslator.extractPairModelSpec(registry, 'en', 'ja');
+        expect(spec, isNotNull);
+        expect(spec!.baseUrl, 'https://example.test/bucket/');
+        expect(spec.files['model'], 'models/en-ja/rel/model.bin.gz');
+        expect(spec.files['srcVocab'], 'models/en-ja/rel/srcvocab.spm.gz');
+        expect(spec.files['trgVocab'], 'models/en-ja/rel/trgvocab.spm.gz');
+      },
+    );
+
+    test('live offline Bergamot translates Field.vism/README.md en->ja preserving code spans', () async {
+      final prevHttp = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = prevHttp);
+      final md = File('../shelves/expressions/Field.vism/README.md')
+          .readAsStringSync();
+      if (!GuideTranslator.hasLocalModel('en', 'ja')) {
+        final dlErr = await GuideTranslator.downloadModel('en', 'ja');
+        expect(dlErr, isNull);
+      }
+      final res = await GuideTranslator.translateMarkdown(
+        md,
+        fromLang: 'en',
+        toLang: 'ja',
+      );
+      expect(res.error, isNull);
+      expect(res.text, isNotNull);
+      expect(detectGuideLanguage(res.text!), 'ja');
+      expect(res.text!, contains('`Copies`'));
+      expect(res.text!, contains('`Field`'));
+    }, skip: Platform.environment['MOTOLII_TEST_BERGAMOT'] != '1');
   });
 
   group('ValuesCard guide, hint, and quick actions', () {
     testWidgets(
-      'shows hint repair chip, I/O summary, and toggles Markdown guide + Try Example',
+      'shows hint repair chip, I/O summary, and toggles Markdown guide + Translate + Try Example',
       (tester) async {
+        GuideTranslator.targetLocaleOverride = 'ja';
+        GuideTranslator.autoTranslate = false;
+        addTearDown(() {
+          GuideTranslator.targetLocaleOverride = null;
+          GuideTranslator.autoTranslate = false;
+        });
+
         var fixed = false;
         var tried = false;
         var openedCode = false;
@@ -84,8 +166,15 @@ void main() {
             ),
             cardGuide: (_, _) => (
               markdown: '# Field\nRadial falloff over copies.',
+              sourceLang: 'en',
               exampleLabel: '8 copies + Radial Field',
               onTryExample: () => tried = true,
+              onTranslate: (lang) async => (
+                text: '# Field\nコピーへの放射状フォールオフ。',
+                error: null,
+                needsModel: false,
+              ),
+              onDownloadModel: null,
             ),
           );
 
@@ -129,6 +218,10 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Radial falloff over copies.'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('card-guide-translate')));
+        await tester.pumpAndSettle();
+        expect(find.text('コピーへの放射状フォールオフ。'), findsOneWidget);
 
         await tester.tap(find.byKey(const ValueKey('card-guide-try-example')));
         expect(tried, isTrue);

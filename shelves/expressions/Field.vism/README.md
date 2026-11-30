@@ -1,17 +1,17 @@
 # Field
 
-コピー配列・分割テキスト・グループ子レイヤーに対して、**指定した円／リング領域の近くにある要素だけ**を拡大・回転・押し出し（または引き寄せ）する空間 Falloff です。
+Spatial radial falloff for copy arrays, split text, and group child layers. Scales, rotates, and pushes (or pulls) items near the field center.
 
-## 使い方（効かせるコツ）
+## Quick Tips
 
-1. **複数要素が必要**: 複製数（`Copies`）を増やすか、テキストを `Split: Letters` にするか、子レイヤーを持つ Group に適用します。
-2. **順番が大事**: コピーを並べる式（`Row`・`Around`・`wave` 等）の **後ろ（下）** に置くと、並んだ位置からの距離で綺麗に反応します。
-3. **中心をドラッグ**: カード内のマップをドラッグすると `At X / At Y` が動きます。ここをキーフレームで横切らせると波紋のような反応になります。
+1. **Needs multiple items**: Increase `Copies`, set text `Split` to `Letters`, or apply to a Group with child layers.
+2. **Stack order matters**: Place `Field` **after** layout expressions (`Row`, `Around`, `wave`, etc.) so distances are measured from the laid-out positions.
+3. **Animate the center**: Drag the center dot in the card map (or keyframe `At X` / `At Y`) to sweep a ripple across copies.
 
-## 主なパラメータ
+## Parameters
 
-- **Sphere / Ring**: `Sphere` は中心ほど強く、`Ring` は半径 `Size` の円周上（幅 `Ring`）だけ強く効きます。
-- **Size**: 影響が届く半径。`0` だと無効。
-- **Grow**: 領域内のスケール増減（`+` で拡大、`-` で縮小）。
-- **Push**: `+` で外へ押し出し、`-` で中心へ引き寄せ。
-- **Turn（Advanced）**: 領域内の回転角度。
+- **Sphere / Ring**: `Sphere` peaks at the center; `Ring` peaks on a ring of radius `Size` with width `Ring`.
+- **Size**: Falloff radius (`0` disables the field).
+- **Grow**: Scale boost inside the field (`+` enlarges, `-` shrinks).
+- **Push**: `+` pushes items outward; `-` pulls them inward.
+- **Turn (Advanced)**: Rotation angle in degrees inside the field.

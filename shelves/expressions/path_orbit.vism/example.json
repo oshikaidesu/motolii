@@ -1,0 +1,10 @@
+{
+  "label": "12 copies orbiting path",
+  "copies": 12,
+  "split": "letters",
+  "values": {
+    "speed": 0.25,
+    "offset": 0.05,
+    "align": 1
+  }
+}

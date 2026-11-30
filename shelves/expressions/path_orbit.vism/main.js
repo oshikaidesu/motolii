@@ -1,4 +1,4 @@
-// Path Orbit: distributes copies along any target shape or text layer's vector outline
+// Path Orbit: distributes copies along a target shape or text layer's vector outline.
 // --picture@target:Path Layer
 // --track@speed:Orbit Speed,-2,2,0.25,0.01
 // --track@offset:Normal Offset,-1,1,0.0,0.01

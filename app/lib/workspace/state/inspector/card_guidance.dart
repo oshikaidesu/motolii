@@ -8,6 +8,8 @@ import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/host_cards.dart' show hostCards;
 import 'package:motolii/storage/disk.dart' show existsFile;
+import 'package:motolii/storage/guide_translator.dart'
+    show GuideTranslator, detectGuideLanguage;
 import 'package:motolii/storage/script_files.dart' show textOf;
 import 'package:motolii/workspace/shelf/effect_code.dart' show EffectCode;
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart'
@@ -54,13 +56,26 @@ String _readCardSource(String word) {
   return existsFile(src) ? textOf(src) : '';
 }
 
-String? _packageReadmeOf(String src) {
-  if (isVismPackPath(src)) return readVismPack(src)?.readmeFile;
-  final slash = src.lastIndexOf('/');
-  if (slash <= 0) return null;
-  final dir = src.substring(0, slash);
-  final folder = dir.split('/').last;
-  if (_shelfRoots.contains(folder)) return null;
+String? _packageReadmeOf(String src, {String? preferredLang}) {
+  final dir = isVismPackPath(src)
+      ? (src.endsWith('.vism')
+            ? src
+            : (src.contains('/')
+                  ? src.substring(0, src.lastIndexOf('/'))
+                  : '.'))
+      : () {
+          final slash = src.lastIndexOf('/');
+          if (slash <= 0) return null;
+          final d = src.substring(0, slash);
+          return _shelfRoots.contains(d.split('/').last) ? null : d;
+        }();
+  if (dir == null) return null;
+  final lang = preferredLang?.trim().toLowerCase();
+  if (lang != null && lang.isNotEmpty && lang != 'en') {
+    for (final cand in ['$dir/README.$lang.md', '$dir/readme.$lang.md']) {
+      if (existsFile(cand)) return cand;
+    }
+  }
   for (final cand in ['$dir/README.md', '$dir/readme.md']) {
     if (existsFile(cand)) return cand;
   }
@@ -168,11 +183,12 @@ CardGuide? cardGuideOf(
   List<String> names,
 ) {
   final code = codeOfCard(ws, thing, title, names);
+  final targetLang = GuideTranslator.targetLanguage();
   String markdown = '';
   ({String label, VoidCallback run})? example;
   if (code != null) {
     final src = codeSource(code.word);
-    final readme = _packageReadmeOf(src);
+    final readme = _packageReadmeOf(src, preferredLang: targetLang);
     if (readme != null) {
       markdown = textOf(readme).trim();
     }
@@ -188,10 +204,22 @@ CardGuide? cardGuideOf(
     if (about.isNotEmpty) markdown = about;
   }
   if (markdown.isEmpty && example == null) return null;
+  final sourceLang = detectGuideLanguage(markdown);
   return (
     markdown: markdown,
+    sourceLang: sourceLang,
     exampleLabel: example?.label,
     onTryExample: example?.run,
+    onTranslate: sourceLang == targetLang
+        ? null
+        : (lang) => GuideTranslator.translateMarkdown(
+            markdown,
+            fromLang: sourceLang,
+            toLang: lang,
+          ),
+    onDownloadModel: sourceLang == targetLang
+        ? null
+        : (lang) => GuideTranslator.downloadModel(sourceLang, lang),
   );
 }
 

@@ -35,7 +35,7 @@ shelves/expressions/
 - **表示名**: フォルダ名から `.vism` を除いた名前（例: `Field.vism/` → `Field`）。`vism.json` に `"name"` がある場合はそちらを優先。
 - **コード本体**: `vism.json` の `"steps"` があればその順で実行。無ければ `main.js` / `main.fs` / `main.wgsl` / `main.css`（または `<名前>.js` 等）を自動検出。
 - **カスタム UI**: `vism.json` の `"ui"`、無ければ `ui.js` / `card.ui.js` / `<名前>.ui.js` を自動検出。
-- **ドキュメント**: `README.md` があればインスペクターの **`?`** ボタンからその場で Markdown 描画。
+- **ドキュメント**: 既定は **英語の `README.md`**（手書き翻訳 `README.ja.md` 等があれば OS 言語に合わせて優先表示）。OS 言語と異なる場合はガイド内の **`Translate`** ボタンでオフライン自動翻訳（`./engine/deps/bergamot.sh` でビルドするクロスプラットフォーム Bergamot エンジン＋Mozilla 公式モデル自動取得、コードブロック・`` `パラメータ名` `` は自動保護＆ローカルキャッシュ）。
 - **動く最小例**: `example.json` があればガイド内に **`Try Example`** ボタンが出現し、ワンクリックで効いている状態を再現できます。
 
 > **既存の単体 sidecar や外部リポジトリとの互換**
