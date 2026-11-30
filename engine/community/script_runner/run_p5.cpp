@@ -135,6 +135,27 @@ void setup_p5_sketch(JSContext* cx, const std::string& src,
   JS_SetPropertyStr(
       cx, g, "__motolii_compile_p5_shader",
       JS_NewCFunction(cx, compile_p5_shader, "__motolii_compile_p5_shader", 2));
+  {
+    // User-configurable limits parsed from script header directives (`0` = unlimited).
+    auto readInt = [&](const char* key, int fallback) {
+      const size_t pos = code.find(key);
+      return pos == std::string::npos ? fallback
+                                      : std::max(0, std::atoi(code.c_str() + pos + std::strlen(key)));
+    };
+    const bool skipShaderMat =
+        code.find("--shader_material:skip") != std::string::npos;
+    JSValue lim = JS_NewObject(cx);
+    JS_SetPropertyStr(cx, lim, "shaderMaterial",
+                      JS_NewString(cx, skipShaderMat ? "skip" : "keep"));
+    JS_SetPropertyStr(cx, lim, "maxParts",
+                      JS_NewInt32(cx, readInt("--max_parts:", 48)));
+    JS_SetPropertyStr(cx, lim, "maxPoints",
+                      JS_NewInt32(cx, readInt("--max_points:", 20000)));
+    const int histMb = readInt("--max_history_mb:", 400);
+    JS_SetPropertyStr(cx, lim, "maxHistoryBytes",
+                      JS_NewFloat64(cx, histMb <= 0 ? 0.0 : (double)histMb * 1e6));
+    JS_SetPropertyStr(cx, g, "__motolii_limits", lim);
+  }
   if (form == "subtitles") {
     subtitles = std::make_unique<Subtitles>(code);
     JSValue size = JS_NewArray(cx),

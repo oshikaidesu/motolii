@@ -165,7 +165,8 @@ function __mesh_done() {
   __mesh_held += one.draws.byteLength + one.tris.byteLength + one.lines.byteLength;
   __draws_most = Math.max(__draws_most, __draws_now), __draws_now = 0;
   __tex_done(__meshes.length), __meshes.push(one), __mesh = __mesh_new(null, false);
-  for (; __mesh_held > 400e6 && __mesh_gone < __meshes.length - 1; ++__mesh_gone) {   // (a long heavy sketch: what it drew first goes, so that going back finds it gone rather than the Mac full)
+  const maxHeld = globalThis.__motolii_limits ? globalThis.__motolii_limits.maxHistoryBytes : 400e6;
+  if (maxHeld > 0) for (; __mesh_held > maxHeld && __mesh_gone < __meshes.length - 1; ++__mesh_gone) {
     const g = __meshes[__mesh_gone];
     __mesh_held -= g.draws.byteLength + g.tris.byteLength + g.lines.byteLength;
     g.draws = g.tris = g.lines = new Float32Array(0), g.rows = g.sets = g.groups = [];

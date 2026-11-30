@@ -75,7 +75,8 @@ function __three_tube(g, kind, r) {   // (glTF lines and points do not reach Fil
 }
 function __three_octahedra(g, m) {
   const span = __three_span(g), size = m && m.size > 0 ? m.size : 1, r = Math.min(span * 0.008 * size, span * 0.05);
-  const order = __three_order(g).slice(0, 20000), pos = [], nrm = [], col = [], idx = [], hasCol = __three_has_colour(g), colourSize = g.attributes.color && g.attributes.color.itemSize > 3 ? 4 : 3, none = colourSize === 4 ? [1, 1, 1, 1] : [1, 1, 1];
+  const maxPts = globalThis.__motolii_limits ? globalThis.__motolii_limits.maxPoints : 20000;
+  const fullOrder = __three_order(g), order = maxPts > 0 ? fullOrder.slice(0, maxPts) : fullOrder, pos = [], nrm = [], col = [], idx = [], hasCol = __three_has_colour(g), colourSize = g.attributes.color && g.attributes.color.itemSize > 3 ? 4 : 3, none = colourSize === 4 ? [1, 1, 1, 1] : [1, 1, 1];
   const corners = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], tris = [[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4], [2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5]];
   for (const at of order) {
     const p = __three_at(g, at), c = __three_colour(g, at), first = pos.length / 3;
@@ -127,23 +128,25 @@ function __three_render(scene, camera) {
     q.most = Math.max(q.most, ++q.now);
     __placed.push(e[12] * s, e[13] * s, (e[14] + __three.d) * s, sx * s, sy * s, sz * s, Math.atan2(e[1] / sx, e[0] / sx) * deg, Math.asin(Math.max(-1, Math.min(1, -e[2] / sx))) * deg, Math.atan2(e[6] / sy, e[10] / sz) * deg, p, -1);
   };
+  const skipShaderMat = globalThis.__motolii_limits && globalThis.__motolii_limits.shaderMaterial === 'skip';
   scene.traverseVisible(o => {
     if (!(o.isMesh || o.isLine || o.isPoints) || !o.geometry || !o.geometry.attributes.position || !o.geometry.attributes.position.count) return;
     const m = Array.isArray(o.material) ? o.material[0] : o.material;
-    if (!m || m.isShaderMaterial) return;   // (its look is its own GLSL, which a solid has not got; a sky dome over everything, as a rule)
+    if (!m || (skipShaderMat && m.isShaderMaterial)) return;
     if (o.isInstancedMesh) for (let i = 0; i < o.count; ++i) o.getMatrixAt(i, one), say(o, m, w.copy(o.matrixWorld).multiply(one));
     else say(o, m, o.matrixWorld);
   });
 }
 var __whole = null;
-function __three_whole() {   // (the solids a scene stands as. A part a pair; so many that they would crowd the timeline, the same shape in much the same colour one, then the same shape one)
+function __three_whole() {
   if (__whole) return __whole;
   __to(60);
-  const tone = q => { const c = q.material.color; return c ? [c.r, c.g, c.b].map(v => Math.floor(Math.min(v, 0.99) * 3)).join('') : ''; };
+  const maxParts = globalThis.__motolii_limits ? globalThis.__motolii_limits.maxParts : 48;
+  const tone = q => { const c = __three_color_of(q.material); return c ? [c.r, c.g, c.b].map(v => Math.floor(Math.min(v, 0.99) * 3)).join('') : ''; };
   for (const by of [(q, i) => i, q => q.geometry.uuid + tone(q), q => q.geometry.uuid]) {
     const of = new Map();
     __whole = { of: __parts.map((q, i) => { const k = by(q, i); if (!of.has(k)) of.set(k, of.size); return of.get(k); }), first: [], most: [] };
-    if (of.size <= 48) break;
+    if (maxParts <= 0 || of.size <= maxParts) break;
   }
   __whole.of.forEach((w, i) => { if (__whole.first[w] === undefined) __whole.first[w] = i; __whole.most[w] = (__whole.most[w] || 0) + __parts[i].most; });
   return __whole;
@@ -209,12 +212,28 @@ function __three_png(pixels) {
   for (let at = 0, i = 0; i < chunks.length; ++i) png.set(chunks[i], at), at += chunks[i].length;
   return png;
 }
+function __three_color_of(m) {
+  if (m && m.color) return m.color;
+  if (m && m.uniforms) for (const k of Object.keys(m.uniforms)) {
+    const v = m.uniforms[k] && m.uniforms[k].value;
+    if (v && v.isColor) return v;
+  }
+  return null;
+}
+function __three_map_of(m) {
+  if (m && m.map) return m.map;
+  if (m && m.uniforms) for (const k of Object.keys(m.uniforms)) {
+    const v = m.uniforms[k] && m.uniforms[k].value;
+    if (v && v.isTexture) return v;
+  }
+  return null;
+}
 function __three_part_pixels(q) {
-  if (!('pixels' in q)) q.pixels = __three_pixels(q.material && q.material.map);
+  if (!('pixels' in q)) q.pixels = __three_pixels(__three_map_of(q.material));
   return q.pixels;
 }
 function __three_material(m, texture) {
-  const c = m.color || new THREE.Color(1, 1, 1), opacity = m.opacity === undefined ? 1 : m.opacity, pbr = {
+  const c = __three_color_of(m) || new THREE.Color(1, 1, 1), opacity = m.opacity === undefined ? 1 : m.opacity, pbr = {
     baseColorFactor: [c.r, c.g, c.b, opacity],
     metallicFactor: m.metalness === undefined ? 0 : m.metalness,
     roughnessFactor: m.roughness === undefined ? 1 : m.roughness,
@@ -283,6 +302,6 @@ function __three_glb(w) {   // (a part's shape as a .glb, what a solid is read f
   return globalThis.__bytes = all, all.length;
 }
 function __three_says(w) {   // (what a part is, for document/scripts/adapter.h)
-  const q = __parts[__three_whole().first[w]], m = q.material, c = m.color || new THREE.Color(1, 1, 1);
+  const q = __parts[__three_whole().first[w]], m = q.material, c = __three_color_of(m) || new THREE.Color(1, 1, 1);
   return [__whole.most[w], c.getHexString(), m.metalness === undefined ? 0 : m.metalness, m.roughness === undefined ? 1 : m.roughness, __three_own(q) ? 1 : 0].join(' ');
 }

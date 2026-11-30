@@ -49,10 +49,14 @@ Script::Script(const std::string& file, const std::string& p5,
           code,
           form);  // (a form from the net told as a sketch: adapter.h)
   own->rt = JS_NewRuntime();
-  JS_SetMemoryLimit(own->rt,
-                    2ull << 30);  // (a sketch keeps its frames: 100,000
-                                  // rectangles a frame are 1.5 GB a second. It
-                                  // stops with an error, not with the machine)
+  // Default 2 GiB safety limit; scripts may override via `// --memory_limit_mb:N` (0 = unlimited).
+  uint64_t memLimitBytes = 2ull << 30;
+  if (const size_t pos = code.find("--memory_limit_mb:");
+      pos != std::string::npos) {
+    const long long mb = std::atoll(code.c_str() + pos + 18);
+    memLimitBytes = mb <= 0 ? (size_t)-1 : (uint64_t)mb << 20;
+  }
+  if (memLimitBytes != (size_t)-1) JS_SetMemoryLimit(own->rt, memLimitBytes);
   own->cx = JS_NewContext(own->rt);
   // What JavaScript itself has is noted before anything of ours is added, so
   // that a script can be asked what its runtime adds (Script::answers).

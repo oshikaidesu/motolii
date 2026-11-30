@@ -107,9 +107,15 @@ int doc_three_part(Doc& d, Script& run, const std::filesystem::path& file,
   if (!(says >> ownLook)) ownLook = 0;
   if (!solid && !(solid = doc_add(d, "solid", glb.generic_string().c_str())))
     return 0;
+  int maxCopies = 1000;
+  {
+    const std::string src = read_text(file);
+    if (const size_t pos = src.find("--max_copies:"); pos != std::string::npos)
+      maxCopies = std::max(0, std::atoi(src.c_str() + pos + 13));
+  }
   doc_say(d, solid, "fill", ownLook ? "" : colour.c_str());
   doc_set(d, solid, "metallic", metal), doc_set(d, solid, "roughness", rough),
-      doc_set(d, solid, "copies", std::min(most, 1000));
+      doc_set(d, solid, "copies", maxCopies > 0 ? std::min(most, maxCopies) : most);
   doc_say(d, solid, "script", file.generic_string().c_str()),
       doc_set(d, solid, "js_part", p);
   return solid;
