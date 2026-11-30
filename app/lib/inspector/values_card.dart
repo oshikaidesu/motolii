@@ -118,8 +118,10 @@ class _ValuesCardState extends State<ValuesCard> {
                       child: Text(
                         '?',
                         style: TextStyles.micro(
-                          guideOpen || h ? Grey.g95 : Grey.g56,
-                        ).copyWith(fontWeight: FontWeight.w600),
+                          guideOpen
+                              ? WindowTokens.accent
+                              : (h ? Grey.g95 : Grey.g56),
+                        ).copyWith(fontWeight: FontWeight.w700),
                       ),
                     ),
                   ),
@@ -416,6 +418,7 @@ class _ValuesCardState extends State<ValuesCard> {
         if (guideOpen && guide != null)
           _CardGuidePanel(
             key: ValueKey('card-guide-body:${card.name}'),
+            cardName: card.name,
             guide: guide,
             onClose: () => doc.flag('$k.guide', false),
           ),
@@ -622,45 +625,61 @@ class _CardHintBar extends StatelessWidget {
     ),
     padding: EdgeInsets.fromLTRB(
       Shape.s(8),
-      Shape.s(5),
-      Shape.s(7),
-      Shape.s(5),
+      Shape.s(6),
+      Shape.s(8),
+      Shape.s(6),
     ),
     decoration: BoxDecoration(
       color: Grey.g13,
       borderRadius: Shape.round(3),
-      border: Border(left: BorderSide(color: Grey.g44, width: 2)),
+      border: Border(left: BorderSide(color: Role.warning, width: 2.5)),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(hint.message, style: TextStyles.micro(Grey.g76)),
+        Text(
+          hint.message,
+          style: TextStyles.micro(Grey.g91).copyWith(height: 1.35),
+        ),
         if (hint.actions.isNotEmpty) ...[
-          SizedBox(height: Shape.s(5)),
+          SizedBox(height: Shape.s(6)),
           Wrap(
             spacing: Shape.s(5),
-            runSpacing: Shape.s(3),
+            runSpacing: Shape.s(4),
             children: [
-              for (final a in hint.actions)
+              for (final (i, a) in hint.actions.indexed)
                 Pressable(
                   onTap: a.run,
-                  builder: (_, h) => Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: Shape.s(7),
-                      vertical: Shape.s(2),
-                    ),
-                    decoration: BoxDecoration(
-                      color: h ? Grey.g26 : Grey.g20,
-                      borderRadius: Shape.round(3),
-                      border: Border.all(color: h ? Grey.g38 : Grey.g26),
-                    ),
-                    child: Text(
-                      a.label,
-                      style: TextStyles.micro(h ? Grey.g100 : Grey.g91)
-                          .copyWith(fontWeight: FontWeight.w500),
-                    ),
-                  ),
+                  builder: (_, h) {
+                    final primary = i == 0;
+                    return Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: Shape.s(8),
+                        vertical: Shape.s(2.5),
+                      ),
+                      decoration: BoxDecoration(
+                        color: primary
+                            ? (h ? Grey.g100 : WindowTokens.accent)
+                            : (h ? Grey.g26 : Grey.g20),
+                        borderRadius: Shape.round(3),
+                        border: primary
+                            ? null
+                            : Border.all(color: h ? Grey.g38 : Grey.g26),
+                      ),
+                      child: Text(
+                        a.label,
+                        style:
+                            TextStyles.micro(
+                              primary ? Grey.g07 : (h ? Grey.g100 : Grey.g91),
+                            ).copyWith(
+                              fontWeight: primary
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                      ),
+                    );
+                  },
                 ),
             ],
           ),
@@ -673,9 +692,11 @@ class _CardHintBar extends StatelessWidget {
 class _CardGuidePanel extends StatefulWidget {
   const _CardGuidePanel({
     super.key,
+    required this.cardName,
     required this.guide,
     required this.onClose,
   });
+  final String cardName;
   final CardGuide guide;
   final VoidCallback onClose;
 
@@ -758,183 +779,273 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
     await _translate();
   }
 
+  /// Strips a leading `# <cardName>` heading that merely repeats the card's own title.
+  String _trimTitleHeading(String md) {
+    final trimmed = md.trimLeft();
+    final firstNl = trimmed.indexOf('\n');
+    final firstLine = firstNl < 0 ? trimmed : trimmed.substring(0, firstNl);
+    if (firstLine.startsWith('# ')) {
+      final h = firstLine.substring(2).trim().toLowerCase();
+      if (h == widget.cardName.trim().toLowerCase() && firstNl >= 0) {
+        return trimmed.substring(firstNl + 1).trimLeft();
+      }
+    }
+    return trimmed;
+  }
+
   @override
   Widget build(BuildContext context) {
     final guide = widget.guide;
     final targetLang = GuideTranslator.targetLanguage().toUpperCase();
     final sourceLang = guide.sourceLang.toUpperCase();
     final canTranslate = guide.onTranslate != null;
-    final activeMarkdown = (_showTranslated && _translated != null)
+    final rawMarkdown = (_showTranslated && _translated != null)
         ? _translated!
         : guide.markdown;
-    final bodyStyle = TextStyles.label(Grey.g76).copyWith(height: 1.45);
-    final codeStyle = TextStyles.micro(Grey.g91)
-        .copyWith(fontFamily: TextStyles.mono, backgroundColor: Grey.g20);
+    final activeMarkdown = _trimTitleHeading(rawMarkdown);
+    final bodyStyle = TextStyles.label(Grey.g76)
+        .copyWith(fontSize: TextStyles.px(11), height: 1.58);
+    final codeStyle = TextStyles.micro(WindowTokens.accent).copyWith(
+      fontFamily: TextStyles.mono,
+      fontSize: TextStyles.px(10),
+      backgroundColor: Grey.g20,
+    );
     return Container(
       margin: EdgeInsets.fromLTRB(
         InspectorSkin.inset,
         0,
         InspectorSkin.inset,
-        Shape.s(6),
+        Shape.s(8),
       ),
-      padding: EdgeInsets.all(Shape.s(8)),
       decoration: BoxDecoration(
         color: Grey.g13,
-        borderRadius: Shape.round(3),
+        borderRadius: Shape.round(4),
         border: Border.all(color: Grey.g26),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              if (canTranslate)
-                Pressable(
-                  key: const ValueKey('card-guide-translate'),
-                  onTap: _busy
-                      ? null
-                      : () {
-                          if (_showTranslated) {
-                            setState(() {
-                              _showTranslated = false;
-                              GuideTranslator.autoTranslate = false;
-                            });
-                          } else if (_translated != null) {
-                            setState(() {
-                              _showTranslated = true;
-                              GuideTranslator.autoTranslate = true;
-                            });
-                          } else {
-                            _translate();
-                          }
-                        },
-                  builder: (_, h) => Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: Shape.s(6),
-                      vertical: Shape.s(1.5),
-                    ),
-                    decoration: BoxDecoration(
-                      color: _showTranslated || h ? Grey.g26 : Grey.g20,
-                      borderRadius: Shape.round(3),
-                      border: Border.all(
-                        color: _showTranslated || h ? Grey.g38 : Grey.g26,
-                      ),
-                    ),
-                    child: Text(
-                      _busy
-                          ? 'Translating…'
-                          : _showTranslated
-                          ? 'Original ($sourceLang)'
-                          : 'Translate ($targetLang)',
-                      style: TextStyles.micro(
-                        _showTranslated || h ? Grey.g95 : Grey.g76,
-                      ),
-                    ),
-                  ),
-                ),
-              const Spacer(),
-              Pressable(
-                onTap: widget.onClose,
-                builder: (_, h) => Text(
-                  'Close',
-                  style: TextStyles.micro(h ? Grey.g95 : Grey.g56),
-                ),
-              ),
-            ],
-          ),
-          if (_needsModel && guide.onDownloadModel != null) ...[
-            SizedBox(height: Shape.s(5)),
-            Row(
+          Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: Shape.s(8),
+              vertical: Shape.s(5),
+            ),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: Grey.g20)),
+            ),
+            child: Row(
               children: [
-                Expanded(
-                  child: Text(
-                    'Offline $sourceLang→$targetLang model not installed.',
-                    style: TextStyles.micro(Grey.g63),
+                Text(
+                  'GUIDE',
+                  style: TextStyles.micro(Grey.g56).copyWith(
+                    fontSize: TextStyles.px(9),
+                    letterSpacing: 0.6,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
+                if (canTranslate) ...[
+                  SizedBox(width: Shape.s(8)),
+                  Pressable(
+                    key: const ValueKey('card-guide-translate'),
+                    onTap: _busy
+                        ? null
+                        : () {
+                            if (_showTranslated) {
+                              setState(() {
+                                _showTranslated = false;
+                                GuideTranslator.autoTranslate = false;
+                              });
+                            } else if (_translated != null) {
+                              setState(() {
+                                _showTranslated = true;
+                                GuideTranslator.autoTranslate = true;
+                              });
+                            } else {
+                              _translate();
+                            }
+                          },
+                    builder: (_, h) => Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: Shape.s(6),
+                        vertical: Shape.s(1.5),
+                      ),
+                      decoration: BoxDecoration(
+                        color: _showTranslated
+                            ? WindowTokens.accent
+                            : (h ? Grey.g26 : Grey.g20),
+                        borderRadius: Shape.round(3),
+                      ),
+                      child: Text(
+                        _busy
+                            ? 'Translating…'
+                            : _showTranslated
+                            ? 'Original ($sourceLang)'
+                            : 'Translate ($targetLang)',
+                        style:
+                            TextStyles.micro(
+                              _showTranslated
+                                  ? Grey.g07
+                                  : (h ? Grey.g100 : Grey.g91),
+                            ).copyWith(
+                              fontWeight: _showTranslated
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                      ),
+                    ),
+                  ),
+                ],
+                const Spacer(),
                 Pressable(
-                  key: const ValueKey('card-guide-download-model'),
-                  onTap: _busy ? null : _downloadAndTranslate,
-                  builder: (_, h) => Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: Shape.s(7),
-                      vertical: Shape.s(2),
-                    ),
-                    decoration: BoxDecoration(
-                      color: h ? Grey.g26 : Grey.g20,
-                      borderRadius: Shape.round(3),
-                      border: Border.all(color: h ? Grey.g38 : Grey.g26),
-                    ),
-                    child: Text(
-                      'Download',
-                      style: TextStyles.micro(h ? Grey.g100 : Grey.g91)
-                          .copyWith(fontWeight: FontWeight.w500),
-                    ),
+                  onTap: widget.onClose,
+                  builder: (_, h) => Text(
+                    'Close',
+                    style: TextStyles.micro(h ? Grey.g95 : Grey.g56),
                   ),
                 ),
               ],
             ),
-          ] else if (_error != null) ...[
-            SizedBox(height: Shape.s(4)),
-            Text(_error!, style: TextStyles.micro(Role.warning)),
-          ],
-          if (activeMarkdown.isNotEmpty) ...[
-            SizedBox(height: Shape.s(6)),
+          ),
+          if (_needsModel && guide.onDownloadModel != null)
+            Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: Shape.s(8),
+                vertical: Shape.s(6),
+              ),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: Grey.g20)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Offline $sourceLang→$targetLang model not installed.',
+                      style: TextStyles.micro(Grey.g76),
+                    ),
+                  ),
+                  Pressable(
+                    key: const ValueKey('card-guide-download-model'),
+                    onTap: _busy ? null : _downloadAndTranslate,
+                    builder: (_, h) => Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: Shape.s(8),
+                        vertical: Shape.s(2.5),
+                      ),
+                      decoration: BoxDecoration(
+                        color: h ? Grey.g100 : WindowTokens.accent,
+                        borderRadius: Shape.round(3),
+                      ),
+                      child: Text(
+                        'Download',
+                        style: TextStyles.micro(Grey.g07)
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (_error != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                Shape.s(8),
+                Shape.s(6),
+                Shape.s(8),
+                0,
+              ),
+              child: Text(_error!, style: TextStyles.micro(Role.warning)),
+            ),
+          if (activeMarkdown.isNotEmpty)
             ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: Shape.z(240)),
+              constraints: BoxConstraints(maxHeight: Shape.z(260)),
               child: SingleChildScrollView(
+                padding: EdgeInsets.all(Shape.s(9)),
                 child: MarkdownBody(
                   data: activeMarkdown,
                   softLineBreak: true,
                   styleSheet: MarkdownStyleSheet(
                     p: bodyStyle,
-                    h1: TextStyles.label(Grey.g95)
-                        .copyWith(fontWeight: FontWeight.w700),
-                    h2: TextStyles.label(Grey.g91)
-                        .copyWith(fontWeight: FontWeight.w600),
-                    h3: TextStyles.label(Grey.g91)
-                        .copyWith(fontWeight: FontWeight.w600),
-                    listBullet: TextStyles.label(Grey.g56),
+                    pPadding: EdgeInsets.only(bottom: Shape.s(4)),
+                    strong: bodyStyle.copyWith(
+                      color: Grey.g95,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    h1: TextStyles.label(Grey.g100).copyWith(
+                      fontSize: TextStyles.px(12.5),
+                      fontWeight: FontWeight.w700,
+                      height: 1.4,
+                    ),
+                    h1Padding: EdgeInsets.only(
+                      top: Shape.s(4),
+                      bottom: Shape.s(4),
+                    ),
+                    h2: TextStyles.micro(Grey.g95).copyWith(
+                      fontSize: TextStyles.px(10.5),
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.2,
+                      height: 1.4,
+                    ),
+                    h2Padding: EdgeInsets.only(
+                      top: Shape.s(8),
+                      bottom: Shape.s(3),
+                    ),
+                    h3: TextStyles.label(Grey.g91).copyWith(
+                      fontSize: TextStyles.px(11),
+                      fontWeight: FontWeight.w600,
+                    ),
+                    h3Padding: EdgeInsets.only(
+                      top: Shape.s(6),
+                      bottom: Shape.s(2),
+                    ),
+                    listBullet: bodyStyle.copyWith(color: Grey.g56),
+                    listIndent: Shape.s(14),
+                    listBulletPadding: EdgeInsets.only(right: Shape.s(4)),
                     code: codeStyle,
-                    codeblockPadding: EdgeInsets.all(Shape.s(6)),
+                    codeblockPadding: EdgeInsets.all(Shape.s(7)),
                     codeblockDecoration: BoxDecoration(
                       color: Grey.g07,
                       borderRadius: Shape.round(3),
+                      border: Border.all(color: Grey.g20),
                     ),
-                    blockSpacing: Shape.s(5),
+                    blockSpacing: Shape.s(6),
                   ),
                 ),
               ),
             ),
-          ],
-          if (guide.onTryExample != null) ...[
-            SizedBox(height: Shape.s(6)),
-            Row(
-              children: [
-                Pressable(
-                  key: const ValueKey('card-guide-try-example'),
-                  onTap: guide.onTryExample,
-                  builder: (_, h) => Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: Shape.s(8),
-                      vertical: Shape.s(3),
-                    ),
-                    decoration: BoxDecoration(
-                      color: h ? Grey.g26 : Grey.g20,
-                      borderRadius: Shape.round(3),
-                      border: Border.all(color: h ? Grey.g38 : Grey.g26),
-                    ),
-                    child: Text(
-                      guide.exampleLabel ?? 'Try Example',
-                      style: TextStyles.micro(h ? Grey.g100 : Grey.g95)
-                          .copyWith(fontWeight: FontWeight.w500),
+          if (guide.onTryExample != null)
+            Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: Shape.s(8),
+                vertical: Shape.s(6),
+              ),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: Grey.g20)),
+              ),
+              child: Row(
+                children: [
+                  Pressable(
+                    key: const ValueKey('card-guide-try-example'),
+                    onTap: guide.onTryExample,
+                    builder: (_, h) => Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: Shape.s(9),
+                        vertical: Shape.s(3),
+                      ),
+                      decoration: BoxDecoration(
+                        color: h ? Grey.g100 : WindowTokens.accent,
+                        borderRadius: Shape.round(3),
+                      ),
+                      child: Text(
+                        guide.exampleLabel ?? 'Try Example',
+                        style: TextStyles.micro(Grey.g07)
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ],
         ],
       ),
     );
