@@ -96,7 +96,7 @@ void main() {
   testWidgets('card guidance contact sheet', (tester) async {
     const colW = 340.0;
     const totalW = colW * 3 + 48.0;
-    const totalH = 740.0;
+    const totalH = 880.0;
     tester.view.physicalSize = const Size(totalW, totalH);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -250,7 +250,7 @@ void main() {
                 ),
                 const SizedBox(width: 12),
                 col(
-                  '2. 複数コピー設定済み（ヒント消去・? で読み物を開く）',
+                  '2. 見出しの ? を押した状態（スライダー下に読み物展開）',
                   _cardHost(
                     [fieldCard],
                     movable: const ['Field'],
@@ -260,6 +260,7 @@ void main() {
                       'js_field_push': 0.25,
                       'js_field_rotate': 0,
                     },
+                    flags: const {'v.Field.guide': true},
                     actions: CardActions(
                       onCardEye: (_) {},
                       onCardRemove: (_, _) {},
@@ -322,16 +323,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     await expectLater(
-      find.byType(WidgetsApp),
+      find.byKey(const ValueKey('guidance-contact-root')),
       matchesGoldenFile('goldens/card_guidance_contact.png'),
-    );
-
-    // Tap '?' on the second Field card to open the ModalCard editorial guide reader.
-    await tester.tap(find.byKey(const ValueKey('card-guide:Field')).at(1));
-    await tester.pumpAndSettle();
-    await expectLater(
-      find.byType(WidgetsApp),
-      matchesGoldenFile('goldens/card_guide_modal.png'),
     );
   });
 }

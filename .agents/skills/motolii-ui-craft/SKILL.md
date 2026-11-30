@@ -23,7 +23,7 @@ Before designing or reviewing any screen or shared control, read the relevant Ap
 
 - **Pick the right component, not `Chip` for everything.**
   - Exclusive choices (`Full / 1080p / 720p`, `EN / JA`) → **`Segmented`** (`subtle: true` for secondary options).
-  - Readable docs / guides (`?`) → **Dedicated `ModalCard` reader** (~560px editorial width, comfortable reading scale, Esc/scrim dismiss) — never a cramped floating popover covering sliders or an inline article box shoving cards down.
+  - Card guides (`?`) → **Inline editorial section directly below the card's sliders** (borderless full-bleed `Grey.g10` sheet bounded by hairlines, generous 12px/1.65 reading typography, no inner scroll trap, no floating overlay or blocking modal — users keep tweaking sliders while reading).
   - Card-level single action (empty code card, `+ Stroke`, `+ Operator`) → quiet full-width hairline row or inline text action matching `Fill`/`Text` (`Colors ↗`, `Fonts ↗`).
   - Status / subject labels → borderless text + semantic dot or `2px` bar (`ChipLook.status` / `ChipLook.flat`).
 - **Content leads; chrome recedes.** Sliders and editable parameters stay at the top of Inspector cards; secondary hints sit quietly below or inline.
@@ -36,7 +36,7 @@ Before designing or reviewing any screen or shared control, read the relevant Ap
 2. **No box-in-box-in-box nesting.** Separate with negative space, a single `1px` hairline, or a floating **Popover**.
 3. **No decorative status dots on action buttons.** A colored dot means *live state* or *layer kind* — never "click me".
 4. **No `ALL CAPS` micro-headers with wide letter-spacing** (`GUIDE`, `TIPS`, `STATUS`).
-5. **No inline article boxes inside Inspector cards** when a transient **Popover** preserves the Inspector layout (`popovers.md › Best practices`).
+5. **No nested scrollboxes or floating overlays covering sliders** for Inspector guides — keep them as clean, full-bleed inline reading sections below the sliders.
 6. **No translucent neon-tinted alert washes** (`accent.withValues(alpha: 0.12)` banners). Keep surfaces flat and opaque (`app/lib/workspace/README.md`).
 
 ## 4. Review & verification loop
