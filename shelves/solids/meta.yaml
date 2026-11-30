@@ -123,6 +123,14 @@ Torus:
 
     - `Radius` & `Tube`: Sets the overall ring width and how plump the donut tube is.
     - `Lit`: Shades the curved donut surface with 3D scene lighting.
+Torus_Knot:
+  author: motolii
+  guide: |
+    Sculpts an interlocking 3D knot that twists and ripples into abstract glass or chrome forms, with optional procedural holes carved across the surface.
+
+    - `Winds P` & `Winds Q`: Changes how many times the ribbon loops and weaves around itself.
+    - `Twist` & `Warp`: Applies three-axis twisting and organic wave deformation to bend the silhouette.
+    - `Cutout` & `Seed`: Carves open pockets out of the mesh and rolls new cutout and warp variations.
 Tunnel:
   author: motolii
   guide: |
