@@ -1,5 +1,5 @@
-// The Room card's picture: a 360° HDRI environment compass that drags
-// `environment_rotate` directly to hunt specular highlights on 3D glass/metals.
+// The Room card's inside: a 360° HDRI compass paired inline with compact Turn
+// and Bright fields, replacing duplicate number tiles below.
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kPrimaryButton;
@@ -8,12 +8,37 @@ import 'package:flutter/services.dart'
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_declaration.dart';
+import 'package:motolii/inspector/controls/inspector_number_field.dart';
+import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
+import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
+import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/skin/tokens.dart';
 
 const _rotId = 'v_environment_rotate';
 const _brightId = 'v_environment';
+
+const _fallbackRotate = Parameter(
+  id: 'environment_rotate',
+  label: 'Turn',
+  look: ParameterLook.angle,
+  min: -180,
+  max: 180,
+  def: 0,
+  unit: '°',
+);
+
+const _fallbackBright = Parameter(
+  id: 'environment',
+  label: 'Bright',
+  look: ParameterLook.bar,
+  min: 0,
+  max: 5,
+  def: 1,
+  dec: 1,
+  unit: '×',
+);
 
 /// Wraps [deg] into the Room card's `[-180, 180]` range.
 double wrapEnvironmentDegrees(double deg) {
@@ -23,24 +48,104 @@ double wrapEnvironmentDegrees(double deg) {
   return v == -180 && deg > 0 ? 180 : v;
 }
 
-/// The Room card's visual control: drag around the ring to spin the HDRI room,
-/// hold Shift for 15° steps, double-tap to reset to 0°, press Esc to cancel.
+/// The Room card's integrated control: 360° HDRI compass beside compact Turn
+/// and Bright numeric fields (scrub, type, keyframes, and Macros all stay intact).
 class RoomBody extends StatelessWidget {
   const RoomBody(this.card, {super.key});
   final CardDeclaration card;
 
-  /// Keeps Turn and Bright sliders below for numeric entry, keyframes, and Macros.
-  static const drawn = <String>{};
+  /// Replaces the standalone Turn and Bright blocks below to avoid duplicate readouts.
+  static const drawn = <String>{'environment_rotate', 'environment'};
 
   @override
   Widget build(BuildContext context) {
     final doc = InspectorScope.of(context).doc;
-    return ListenableBuilder(
-      listenable: Listenable.merge([doc.watch(_rotId), doc.watch(_brightId)]),
-      builder: (context, _) => _EnvironmentCompass(
-        rotateDeg: doc.get(_rotId) ?? 0,
-        brightness: doc.get(_brightId) ?? 1,
-      ),
+    final byId = {for (final p in card.params) p.id: p};
+    final rotParam = byId['environment_rotate'] ?? _fallbackRotate;
+    final brightParam = byId['environment'] ?? _fallbackBright;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        ListenableBuilder(
+          listenable: Listenable.merge([
+            doc.watch(_rotId),
+            doc.watch(_brightId),
+          ]),
+          builder: (context, _) => _EnvironmentCompass(
+            rotateDeg: doc.get(_rotId) ?? 0,
+            brightness: doc.get(_brightId) ?? 1,
+          ),
+        ),
+        SizedBox(width: Shape.s(10)),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _RoomFieldRow(label: rotParam.label, id: _rotId, param: rotParam),
+              SizedBox(height: Shape.s(6)),
+              _RoomFieldRow(
+                label: brightParam.label,
+                id: _brightId,
+                param: brightParam,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RoomFieldRow extends StatelessWidget {
+  const _RoomFieldRow({
+    required this.label,
+    required this.id,
+    required this.param,
+  });
+
+  final String label;
+  final String id;
+  final Parameter param;
+
+  @override
+  Widget build(BuildContext context) {
+    final doc = InspectorScope.of(context).doc;
+    final unit = param.unit;
+    return Row(
+      children: [
+        SizedBox(
+          width: Shape.z(48),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyles.micro(Grey.g63),
+                ),
+              ),
+              if (unit.isNotEmpty)
+                Text(unit, style: TextStyles.micro(Grey.g44)),
+            ],
+          ),
+        ),
+        SizedBox(width: Shape.s(6)),
+        Expanded(
+          child: RowInfo(
+            keys: doc.keys[id] ?? KeyframeState.off,
+            child: InspectorNumberField(
+              param,
+              key: ValueKey('room:$id'),
+              id: id,
+              caption: '',
+              compact: true,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -64,7 +169,7 @@ class _EnvironmentCompassState extends State<_EnvironmentCompass> {
   InspectorValues? _dragDoc;
   bool _hot = false;
 
-  static double get _height => Shape.z(92);
+  static double get _size => Shape.z(68);
 
   double _pointerAngle(Offset local, Size size) {
     final c = size.center(Offset.zero);
@@ -112,79 +217,61 @@ class _EnvironmentCompassState extends State<_EnvironmentCompass> {
   @override
   Widget build(BuildContext context) {
     final dragging = _lastRad != null;
-    final degText = '${widget.rotateDeg.round()}°';
-    final brightText = '${widget.brightness.toStringAsFixed(1)}×';
+    final side = _size;
+    final size = Size.square(side);
     return SizedBox(
       key: const ValueKey('room:hdri-compass'),
-      height: _height,
-      child: LayoutBuilder(
-        builder: (_, box) {
-          final size = Size(box.maxWidth, _height);
-          return Stack(
-            children: [
-              GestureDetector(
-                onDoubleTap: _reset,
-                child: Listener(
-                  onPointerDown: (e) {
-                    if (e.buttons != kPrimaryButton) return;
-                    final doc = InspectorScope.read(context).doc;
-                    _lastRad = _pointerAngle(e.localPosition, size);
-                    _startDeg = doc.get(_rotId) ?? 0;
-                    _accumDeg = _startDeg!;
-                    _dragDoc = doc;
-                    HardwareKeyboard.instance.addHandler(_onEscape);
-                    doc.beginGesture();
-                    setState(() {});
-                  },
-                  onPointerMove: (e) {
-                    final last = _lastRad;
-                    final doc = _dragDoc;
-                    if (last == null || doc == null) return;
-                    final cur = _pointerAngle(e.localPosition, size);
-                    var delta = cur - last;
-                    if (delta > math.pi) delta -= 2 * math.pi;
-                    if (delta < -math.pi) delta += 2 * math.pi;
-                    _lastRad = cur;
-                    _accumDeg = wrapEnvironmentDegrees(
-                      _accumDeg + delta * 180 / math.pi,
-                    );
-                    final snapped = HardwareKeyboard.instance.isShiftPressed
-                        ? (_accumDeg / 15).round() * 15.0
-                        : _accumDeg.roundToDouble();
-                    doc.set(_rotId, wrapEnvironmentDegrees(snapped));
-                  },
-                  onPointerUp: (_) => _finish(cancel: false),
-                  onPointerCancel: (_) => _finish(cancel: true),
-                  child: MouseRegion(
-                    cursor: dragging
-                        ? SystemMouseCursors.grabbing
-                        : SystemMouseCursors.grab,
-                    onEnter: (_) => setState(() => _hot = true),
-                    onExit: (_) => setState(() => _hot = false),
-                    child: CustomPaint(
-                      size: size,
-                      painter: _CompassPainter(
-                        rotateDeg: widget.rotateDeg,
-                        brightness: widget.brightness,
-                        active: _hot || dragging,
-                      ),
-                    ),
-                  ),
-                ),
+      width: side,
+      height: side,
+      child: GestureDetector(
+        onDoubleTap: _reset,
+        child: Listener(
+          onPointerDown: (e) {
+            if (e.buttons != kPrimaryButton) return;
+            final doc = InspectorScope.read(context).doc;
+            _lastRad = _pointerAngle(e.localPosition, size);
+            _startDeg = doc.get(_rotId) ?? 0;
+            _accumDeg = _startDeg!;
+            _dragDoc = doc;
+            HardwareKeyboard.instance.addHandler(_onEscape);
+            doc.beginGesture();
+            setState(() {});
+          },
+          onPointerMove: (e) {
+            final last = _lastRad;
+            final doc = _dragDoc;
+            if (last == null || doc == null) return;
+            final cur = _pointerAngle(e.localPosition, size);
+            var delta = cur - last;
+            if (delta > math.pi) delta -= 2 * math.pi;
+            if (delta < -math.pi) delta += 2 * math.pi;
+            _lastRad = cur;
+            _accumDeg = wrapEnvironmentDegrees(
+              _accumDeg + delta * 180 / math.pi,
+            );
+            final snapped = HardwareKeyboard.instance.isShiftPressed
+                ? (_accumDeg / 15).round() * 15.0
+                : _accumDeg.roundToDouble();
+            doc.set(_rotId, wrapEnvironmentDegrees(snapped));
+          },
+          onPointerUp: (_) => _finish(cancel: false),
+          onPointerCancel: (_) => _finish(cancel: true),
+          child: MouseRegion(
+            cursor: dragging
+                ? SystemMouseCursors.grabbing
+                : SystemMouseCursors.grab,
+            onEnter: (_) => setState(() => _hot = true),
+            onExit: (_) => setState(() => _hot = false),
+            child: CustomPaint(
+              size: size,
+              painter: _CompassPainter(
+                rotateDeg: widget.rotateDeg,
+                brightness: widget.brightness,
+                active: _hot || dragging,
               ),
-              Positioned(
-                top: 0,
-                right: 0,
-                child: IgnorePointer(
-                  child: Text(
-                    '$degText · $brightText',
-                    style: TextStyles.value(dragging ? Grey.g95 : Grey.g63),
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -204,8 +291,8 @@ class _CompassPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
-    final ringR = math.min(size.width, size.height) * 0.40;
-    final sphereR = ringR * 0.42;
+    final ringR = math.min(size.width, size.height) * 0.42;
+    final sphereR = ringR * 0.44;
     // 0° points straight up (12 o'clock) so clockwise turns match positive degrees.
     final theta = (rotateDeg - 90) * math.pi / 180;
     final lightPos = Offset(
@@ -223,7 +310,7 @@ class _CompassPainter extends CustomPainter {
     for (var i = 0; i < 24; i++) {
       final a = i * math.pi / 12;
       final cardinal = i % 6 == 0;
-      final inner = ringR - (cardinal ? 5.0 : 2.5);
+      final inner = ringR - (cardinal ? 4.5 : 2.2);
       final tickPaint = Paint()
         ..color = cardinal ? Grey.g44 : Grey.g20
         ..strokeWidth = cardinal ? 1.2 : 1.0
@@ -259,7 +346,7 @@ class _CompassPainter extends CustomPainter {
       ..strokeWidth = 2.0
       ..strokeCap = StrokeCap.round;
     canvas.drawArc(
-      Rect.fromCircle(center: center, radius: sphereR - 2.2),
+      Rect.fromCircle(center: center, radius: sphereR - 2.0),
       theta - 0.55,
       1.10,
       false,
@@ -268,8 +355,8 @@ class _CompassPainter extends CustomPainter {
 
     // Subtle ray from HDRI handle toward the sphere.
     final rayEnd = Offset(
-      center.dx + math.cos(theta) * (sphereR + 4),
-      center.dy + math.sin(theta) * (sphereR + 4),
+      center.dx + math.cos(theta) * (sphereR + 3),
+      center.dy + math.sin(theta) * (sphereR + 3),
     );
     canvas.drawLine(
       lightPos,
@@ -281,8 +368,8 @@ class _CompassPainter extends CustomPainter {
     );
 
     // HDRI peak handle on the ring.
-    canvas.drawCircle(lightPos, 4.2, Paint()..color = Accent.fill);
-    canvas.drawCircle(lightPos, 1.6, Paint()..color = Accent.on);
+    canvas.drawCircle(lightPos, 3.8, Paint()..color = Accent.fill);
+    canvas.drawCircle(lightPos, 1.4, Paint()..color = Accent.on);
   }
 
   @override
