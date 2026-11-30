@@ -35,10 +35,11 @@ typedef CardTemporary = ({
 /// One-click repair or example action shown inside a card hint or guide.
 typedef CardQuickAction = ({String label, VoidCallback run});
 
-/// Markdown documentation and optional live example + offline translation for an Inspector card.
+/// Markdown documentation and optional live example + offline translation / ACP rewrite for an Inspector card.
 typedef CardGuide = ({
   String markdown,
   String sourceLang,
+  String? originalMarkdown,
   String? exampleLabel,
   VoidCallback? onTryExample,
   Future<({String? text, String? error, bool needsModel})> Function(
@@ -46,6 +47,7 @@ typedef CardGuide = ({
   )?
   onTranslate,
   Future<String?> Function(String targetLang)? onDownloadModel,
+  VoidCallback? onRewriteWithAgent,
 });
 
 /// Precondition warning or empty-code guidance shown only when a card needs setup.

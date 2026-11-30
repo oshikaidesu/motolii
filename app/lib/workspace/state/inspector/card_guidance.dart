@@ -9,7 +9,7 @@ import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/host_cards.dart' show hostCards;
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/guide_translator.dart'
-    show GuideTranslator, detectGuideLanguage;
+    show GuideTranslator, detectGuideLanguage, supportedAppLanguages;
 import 'package:motolii/storage/script_files.dart' show textOf;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
 import 'package:motolii/workspace/shelf/effect_code.dart' show EffectCode;
@@ -18,7 +18,7 @@ import 'package:motolii/workspace/state/inspector/inspector_actions.dart'
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue, layerWord;
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
-    show codeOfCard, codeSource, isVismPackPath, readVismPack;
+    show codeOfCard, codeSource, isVismPackPath, readVismPack, vismPackDir;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 const _shelfRoots = {
@@ -176,6 +176,34 @@ String? _matchParamName(List<String> names, String key) {
   }
 }
 
+String _langLabel(String code) {
+  final c = code.trim().toLowerCase();
+  for (final (k, label) in supportedAppLanguages) {
+    if (k == c) return label;
+  }
+  return c.toUpperCase();
+}
+
+String _rewriteGuidePrompt(String src, String targetLang) {
+  final lang = targetLang.trim().toLowerCase();
+  final label = _langLabel(lang);
+  if (isVismPackPath(src)) {
+    final dir = vismPackDir(src);
+    final outFile = lang == 'en' ? '$dir/README.md' : '$dir/README.$lang.md';
+    return 'Read the `.vism/` effect code in `$dir` and write a concise, beginner-friendly Markdown guide in $label to `$outFile`. '
+        'Focus on what visual look the user gets, any prerequisites, and what each slider visibly changes (avoid formulas or GPU jargon; keep exact slider labels).';
+  }
+  final sep = src.lastIndexOf('/');
+  final dir = sep > 0 ? src.substring(0, sep) : '.';
+  final file = sep >= 0 ? src.substring(sep + 1) : src;
+  final stem = file.endsWith('.tgpu.js')
+      ? file.substring(0, file.length - 8)
+      : (file.contains('.') ? file.substring(0, file.lastIndexOf('.')) : file);
+  final keyName = lang == 'en' ? 'guide' : 'guide_$lang';
+  return 'Read `$src` and write a concise, beginner-friendly `$keyName: |` Markdown guide in $label under "$stem" in `$dir/meta.yaml`, preserving all existing entries and fields. '
+      'Focus on what visual look the user gets, any prerequisites, and what each slider visibly changes (avoid formulas or GPU jargon; keep exact slider labels).';
+}
+
 /// Resolves Markdown guide and optional `example.json` trigger for card [title] on layer [thing].
 CardGuide? cardGuideOf(
   WorkspaceController ws,
@@ -186,16 +214,31 @@ CardGuide? cardGuideOf(
   final code = codeOfCard(ws, thing, title, names);
   final targetLang = GuideTranslator.targetLanguage();
   String markdown = '';
+  String? originalMarkdown;
+  String? codeSrc;
   ({String label, VoidCallback run})? example;
   if (code != null) {
     final src = codeSource(code.word);
+    codeSrc = src;
     final readme = _packageReadmeOf(src, preferredLang: targetLang);
     if (readme != null) {
       markdown = textOf(readme).trim();
+      final fallbackReadme = _packageReadmeOf(src);
+      if (fallbackReadme != null && fallbackReadme != readme) {
+        final orig = textOf(fallbackReadme).trim();
+        if (orig.isNotEmpty && orig != markdown) originalMarkdown = orig;
+      }
     }
     if (markdown.isEmpty) {
-      final metaGuide = shelfMetaOfFile(src)?.guideFor(targetLang).trim() ?? '';
-      if (metaGuide.isNotEmpty) markdown = metaGuide;
+      final meta = shelfMetaOfFile(src);
+      if (meta != null) {
+        final localized = meta.guideFor(targetLang).trim();
+        if (localized.isNotEmpty) {
+          markdown = localized;
+          final orig = meta.guide.trim();
+          if (orig.isNotEmpty && orig != markdown) originalMarkdown = orig;
+        }
+      }
     }
     if (isVismPackPath(src)) {
       final ex = readVismPack(src)?.exampleFile;
@@ -213,6 +256,7 @@ CardGuide? cardGuideOf(
   return (
     markdown: markdown,
     sourceLang: sourceLang,
+    originalMarkdown: originalMarkdown,
     exampleLabel: example?.label,
     onTryExample: example?.run,
     onTranslate: (lang) => GuideTranslator.translateMarkdown(
@@ -221,6 +265,15 @@ CardGuide? cardGuideOf(
       toLang: lang,
     ),
     onDownloadModel: (lang) => GuideTranslator.downloadModel(sourceLang, lang),
+    onRewriteWithAgent: codeSrc == null
+        ? null
+        : () {
+            final lang = GuideTranslator.targetLanguage();
+            final prompt = _rewriteGuidePrompt(codeSrc!, lang);
+            final prev = ws.viewOf<(String, int)?>('agent.ask', null)?.$2 ?? 0;
+            ws.setView('agent.ask', (prompt, prev + 1));
+            ws.front('Agent');
+          },
   );
 }
 

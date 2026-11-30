@@ -287,11 +287,13 @@ void main() {
                                 '- **Angle**: How far the samples rotate.\n'
                                 '- **Center X / Y**: Spin center.',
                             sourceLang: 'en',
+                            originalMarkdown: null,
                             exampleLabel: null,
                             onTryExample: null,
                             onTranslate: (_) async =>
                                 (text: '', error: null, needsModel: false),
                             onDownloadModel: null,
+                            onRewriteWithAgent: () {},
                           ),
                         ),
                       ),
@@ -458,6 +460,7 @@ void main() {
                                         guide: (
                                           markdown: fieldReadme,
                                           sourceLang: 'en',
+                                          originalMarkdown: null,
                                           exampleLabel:
                                               '8 copies + Radial Field',
                                           onTryExample: () {},
@@ -467,6 +470,7 @@ void main() {
                                             needsModel: false,
                                           ),
                                           onDownloadModel: null,
+                                          onRewriteWithAgent: () {},
                                         ),
                                       ),
                                     ),

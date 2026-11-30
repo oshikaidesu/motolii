@@ -260,10 +260,12 @@ Only Guide:
               markdown:
                   'Spatial radial falloff over copies.\n- **Size**: Radius.',
               sourceLang: 'en',
+              originalMarkdown: null,
               exampleLabel: null,
               onTryExample: null,
               onTranslate: null,
               onDownloadModel: null,
+              onRewriteWithAgent: () {},
             ),
             cardOpenGuide: (_, _) =>
                 () => openedGuide = true,
@@ -337,9 +339,11 @@ Only Guide:
         });
 
         var tried = false;
+        var rewrote = false;
         final guide = (
           markdown: '# Field\nRadial falloff over copies.',
           sourceLang: 'en',
+          originalMarkdown: null,
           exampleLabel: '8 copies + Radial Field',
           onTryExample: () => tried = true,
           onTranslate: (String lang) async => (
@@ -348,6 +352,7 @@ Only Guide:
             needsModel: false,
           ),
           onDownloadModel: null,
+          onRewriteWithAgent: () => rewrote = true,
         );
 
         await tester.pumpWidget(
@@ -372,6 +377,11 @@ Only Guide:
 
         await tester.tap(find.byKey(const ValueKey('code-guide-try-example')));
         expect(tried, isTrue);
+
+        await tester.tap(
+          find.byKey(const ValueKey('code-guide-rewrite-agent')),
+        );
+        expect(rewrote, isTrue);
       },
     );
 

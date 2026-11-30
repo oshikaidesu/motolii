@@ -55,7 +55,8 @@ enum AppGlyphs implements GlyphKind {
   reload,
   person,
   guideBook,
-  translate;
+  translate,
+  sparkle;
 
   @override
   String get skin => 'dock.$name';
@@ -370,6 +371,17 @@ enum AppGlyphs implements GlyphKind {
           st,
         );
         cv.drawLine(p(.6, .73), p(.84, .73), st);
+      case AppGlyphs.sparkle:
+        // Four-point star + small satellite dot for ACP agent guide authoring.
+        final star = Path()
+          ..moveTo(w * .44, w * .1)
+          ..quadraticBezierTo(w * .46, w * .44, w * .78, w * .46)
+          ..quadraticBezierTo(w * .46, w * .48, w * .44, w * .84)
+          ..quadraticBezierTo(w * .42, w * .48, w * .1, w * .46)
+          ..quadraticBezierTo(w * .42, w * .44, w * .44, w * .1)
+          ..close();
+        cv.drawPath(star, st);
+        cv.drawCircle(p(.8, .22), w * .065, fl);
     }
   }
 }

@@ -41,6 +41,7 @@ import 'package:motolii/storage/agent/reference_intake.dart'
         keepReferenceImageCopy;
 import 'package:motolii/storage/script_files.dart' show textOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show writeText;
+import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show parsePanelOpsJson;
@@ -103,6 +104,16 @@ class AgentPane extends StatefulWidget {
   final Map<String, ReferenceMode> previewModes;
   final String? previewSituation;
 
+  /// View-state key carrying external prompt requests `(prompt, seq)` into the Agent pane.
+  static const askKey = 'agent.ask';
+
+  /// Brings the Agent pane forward and queues [prompt] into the active session (or composer when no agent is chosen yet).
+  static void ask(WorkspaceController ws, String prompt) {
+    final prev = ws.viewOf<(String, int)?>(askKey, null)?.$2 ?? 0;
+    ws.setView(askKey, (prompt, prev + 1));
+    ws.front('Agent');
+  }
+
   @override
   State<AgentPane> createState() => _AgentPaneState();
 }
@@ -125,6 +136,7 @@ class _AgentPaneState extends State<AgentPane> {
   var _importingReference = false;
   var _sendingPending = false;
   AcpChatSession? _lastMcpSession;
+  int? _handledAskSeq;
 
   void _syncMcpFor(AcpChatSession? session) {
     if (session == null) return;
@@ -147,6 +159,22 @@ class _AgentPaneState extends State<AgentPane> {
       setDropInterceptor(_handleDroppedPayload);
       MotoliiMcpBridge.instance.onVisualEvent = _handleMcpVisualEvent;
     }
+  }
+
+  void _checkExternalAsk(WorkspaceController ws) {
+    final req = ws.viewOf<(String, int)?>(AgentPane.askKey, null);
+    if (req == null || req.$2 == _handledAskSeq) return;
+    _handledAskSeq = req.$2;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final talk = _currentTalk();
+      if (talk != null && !_choosing && !talk.sending && !talk.needsSignIn) {
+        _send(talk, req.$1);
+      } else {
+        _say.text = req.$1;
+        setState(() {});
+      }
+    });
   }
 
   @override
@@ -526,6 +554,9 @@ class _AgentPaneState extends State<AgentPane> {
           _read(ws, talk, f);
         }
       }
+      // Refresh shelf metadata cache so newly written `meta.yaml` guides show up immediately.
+      clearShelfMetaCache();
+      ws.reread();
     };
     String? stagePreviewPath;
     for (final b in more) {
@@ -603,7 +634,9 @@ class _AgentPaneState extends State<AgentPane> {
   @override
   Widget build(BuildContext context) {
     if (widget.previewSession == null) {
-      MotoliiMcpBridge.instance.attach(WorkspaceScope.read(context));
+      final ws = WorkspaceScope.of(context, {WorkspaceAspect.view});
+      MotoliiMcpBridge.instance.attach(ws);
+      _checkExternalAsk(ws);
     }
     return ListenableBuilder(
       listenable: Listenable.merge([_sessions, _activeIndex]),

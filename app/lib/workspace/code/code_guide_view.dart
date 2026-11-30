@@ -6,7 +6,8 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:motolii/inspector/card_actions.dart' show CardGuide;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/guide_translator.dart' show GuideTranslator;
+import 'package:motolii/storage/guide_translator.dart'
+    show GuideTranslator, supportedAppLanguages;
 import 'package:motolii/storage/window_settings.dart' show WindowFile;
 import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
@@ -207,11 +208,24 @@ class _CodeGuideViewState extends State<CodeGuideView> {
       );
     }
 
-    final target = GuideTranslator.targetLanguage().toUpperCase();
+    final targetCode = GuideTranslator.targetLanguage();
+    final target = targetCode.toUpperCase();
+    final targetLabel =
+        supportedAppLanguages
+            .where((e) => e.$1 == targetCode)
+            .map((e) => e.$2)
+            .firstOrNull ??
+        target;
     final source = guide.sourceLang.toUpperCase();
+    final hasHandLocalized =
+        guide.originalMarkdown != null && guide.originalMarkdown!.isNotEmpty;
+    final showingLocalized = hasHandLocalized && !_showOriginal;
     final hasTranslation = _translated != null && !_showOriginal;
+    final showingTranslatedOrLocalized = showingLocalized || hasTranslation;
     final activeMarkdown = _trimTitleHeading(
-      hasTranslation ? _translated! : guide.markdown,
+      hasHandLocalized
+          ? (_showOriginal ? guide.originalMarkdown! : guide.markdown)
+          : (hasTranslation ? _translated! : guide.markdown),
     );
     final compact = widget.compact;
     final bodyStyle = TextStyles.label(Grey.g76).copyWith(
@@ -225,9 +239,16 @@ class _CodeGuideViewState extends State<CodeGuideView> {
     );
 
     final showTranslateLink =
-        _differsFromTarget && guide.onTranslate != null && !_needsModel;
+        hasHandLocalized ||
+        (_differsFromTarget && guide.onTranslate != null && !_needsModel);
+    final showRewriteAgent = guide.onRewriteWithAgent != null;
     final showOpenInCode = widget.onOpenInCode != null;
-    final showTopBar = showTranslateLink || canEdit || showOpenInCode || _busy;
+    final showTopBar =
+        showTranslateLink ||
+        showRewriteAgent ||
+        canEdit ||
+        showOpenInCode ||
+        _busy;
 
     return Padding(
       padding: compact
@@ -269,11 +290,17 @@ class _CodeGuideViewState extends State<CodeGuideView> {
                       else if (showTranslateLink)
                         Pressable(
                           key: const ValueKey('code-guide-translate'),
-                          tip: hasTranslation
-                              ? 'Show original ($source)'
-                              : 'Translate ($target)',
+                          tip: hasHandLocalized
+                              ? (_showOriginal
+                                    ? 'Show $targetLabel guide'
+                                    : 'Show original')
+                              : (hasTranslation
+                                    ? 'Show original ($source)'
+                                    : 'Translate ($target)'),
                           onTap: () {
-                            if (hasTranslation) {
+                            if (hasHandLocalized) {
+                              setState(() => _showOriginal = !_showOriginal);
+                            } else if (hasTranslation) {
                               setState(() => _showOriginal = true);
                             } else if (_translated != null) {
                               setState(() => _showOriginal = false);
@@ -284,12 +311,29 @@ class _CodeGuideViewState extends State<CodeGuideView> {
                           builder: (_, hot) => Glyph(
                             AppGlyphs.translate,
                             size: 13,
-                            color: hasTranslation
+                            color: showingTranslatedOrLocalized
                                 ? (hot ? Grey.g100 : WindowTokens.accentInk)
                                 : (hot ? Grey.g95 : Grey.g56),
                             fade: true,
                           ),
                         ),
+                      if (showRewriteAgent) ...[
+                        if (_busy || showTranslateLink)
+                          SizedBox(width: Shape.s(8)),
+                        Pressable(
+                          key: const ValueKey('code-guide-rewrite-agent'),
+                          tip: hasHandLocalized
+                              ? 'Refine $targetLabel guide with Agent'
+                              : 'Rewrite guide in $targetLabel with Agent',
+                          onTap: guide.onRewriteWithAgent!,
+                          builder: (_, hot) => Glyph(
+                            AppGlyphs.sparkle,
+                            size: 13,
+                            color: hot ? Grey.g95 : Grey.g56,
+                            fade: true,
+                          ),
+                        ),
+                      ],
                       const Spacer(),
                       if (showOpenInCode)
                         Pressable(
