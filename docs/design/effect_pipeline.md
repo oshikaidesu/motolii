@@ -38,7 +38,7 @@
 ### 5. VRChat AudioLink 互換の Stage 共有音バス（`SharedAudioLink`）
 - 従来の `--sound@`（`fft` / `wave`）を Stage 単位キャッシュ（`screen_pool_sound`）で共通化し、複数レイヤーからの重複 FFT・重複 GPU アップロードを排除。
 - `// --sound@audioLink:AudioLink,audiolink,128`（ISF は `"TYPE": "audioLink"`）で、Stage 全体で 1 フレーム 1 回だけ更新される共有 `128×8 R16F` テクスチャ（4 バンド時間履歴・FFT・波形・RMS・ビート検出パルス）を供給。音声レイヤー未選択時はステージ全体の音ミックスへ自動接続する。
-- `screen_framed` は `@binding(0)` の主入力テクスチャのみを `frameRect` 変換するため、AudioLink や LUT 等の補助テクスチャは `[0, 1]` UV のまま自然に読める。
+- `wgsl_frame_wrap`（Dawn `Tint` AST）は `@binding(0)` の主入力テクスチャのみを `frameRect` 変換するため、AudioLink や LUT 等の補助テクスチャは `[0, 1]` UV のまま自然に読める。
 
 ### 6. フラット 2D 単体レイヤーの `renderLayer` バイパス
 - **対象条件**（`moment_fx.cpp` で安全判定）：単一コピー（`doc_members == 1`）かつ正対配置（`e.world == true`）のフラット 2D `Canvas2D` レイヤーで、3D 厚み・ライト・wear マテリアル・三角形カット（`cut`）・別シート輪郭（`edgeLook`）・文字分割・エミッシブ・シザー・グループマスク親・斜行（skew）のいずれも無い場合（Live2D / PSD パーツ立ち絵・PNG / SVG / テキスト等の大半が該当）。
@@ -61,8 +61,8 @@
 |---|---|---|
 | GPU インターオプ | `engine/gpu/screen_interop.h` / `.cpp` | `DYNAMIC_OFFSET`・`DescriptorSet` キャッシュ・`ParamPool`・`invalidate_textures` |
 | GPU 共有キャッシュ・プール・音バス | `engine/stage/effects/screen_pool.h` / `.cpp` | `StageFxCache`・共有シェーダー・`screen_blit_flat`・テクスチャプール・共有 AudioLink |
-| WGSL 解析・自動融合 | `engine/stage/effects/screen_fuse.cpp` | ポイントワイズ検出・1 パス融合（`foldFlat` 対応）・`usesTime`・`SpillKind`・`--pad`/`--bypass` |
-| 読み込み・ISF 変換 | `engine/stage/effects/screen_read.cpp`, `engine/community/isf/isf_translate.cpp` | ディレクティブ解釈・`FieldKind` 事前解決・`screen_framed` 主入力限定化 |
+| WGSL 解析・自動融合 | `engine/community/isf/wgsl_frontend.h` / `.cpp`, `engine/stage/effects/screen_fuse.cpp` | Dawn `Tint` AST/Sem によるバインディング正規化・`wgsl_frame_wrap`・ポイントワイズ検出・1 パス融合（`foldFlat` 対応）・`usesTime`・`SpillKind`・`--pad`/`--bypass` |
+| 読み込み・ISF 変換 | `engine/stage/effects/screen_read.cpp`, `engine/community/isf/isf_translate.cpp` | ディレクティブ解釈・`FieldKind` 事前解決・ISF→GLSL→WGSL 変換 |
 | 実行・カリング・一括評価 | `engine/stage/layer_effects/layer_fx.cpp`, `engine/document/evaluate/moment_fx.cpp` | フラット 2D バイパス判定・遅延 `st.shot`・融合実行プラン・ゼロ強度バイパス・静止キャッシュ・ドメインカリング |
 | タイト領域配置 | `engine/stage/layer_effects/layer_fx_place.cpp` | `boundPadPx` に基づく `room` / `e.sides` / `ortho` 計算 |
 | モダン棚シェーダー | `shelves/effects/blur/Dual Kawase Blur.fs`, `Physical Bloom.fs`, `shelves/effects/stylize/AudioLink Pulse.wgsl` | SIGGRAPH 2015 Kawase・SIGGRAPH 2014 Jimenez Bloom・AudioLink 実装例 |

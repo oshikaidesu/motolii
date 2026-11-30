@@ -22,6 +22,5 @@ Start with the repository [README](../README.md) for an overview and build instr
 | [`design/uat_scenarios.md`](design/uat_scenarios.md) | QA / testers | Numbered end-to-end user acceptance test scenarios |
 | [`design/uat_order.md`](design/uat_order.md) | QA / testers | Prioritized UAT execution and fix order |
 | [`design/renamed_words.md`](design/renamed_words.md) | Developers | Terminology glossary for legacy symbol and file renames |
-| [`archive/`](archive/) | Reference | Historical planning notes and superseded docs |
 
 For contribution guidelines, see [`.github/CONTRIBUTING.md`](../.github/CONTRIBUTING.md).

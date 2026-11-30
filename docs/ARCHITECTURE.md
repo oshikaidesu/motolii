@@ -4,6 +4,12 @@ Technical overview of Motolii's codebase for contributors.
 
 Motolii pairs a Flutter desktop frontend (`app/`) with a C++ engine (`engine/`, compiled as `libmotolii.dylib`) over a narrow C FFI surface (`engine/entry/motolii.h`). A single render thread in the engine owns both the project database (SQLite) and the GPU device. Filament — built from source with its WebGPU (Dawn) backend and Motolii patches — renders 3D scenes and composites layers, while ThorVG's WebGPU backend draws 2D vector art and text on the same Dawn device. GStreamer decodes video and audio, FFmpeg encodes exports, and finished frames reach Flutter zero-copy via IOSurface-backed `CVPixelBuffer`s.
 
+### Core architectural boundaries
+
+1. **Compositing-first shared world:** Motolii is a compositor, not a closed 3D suite. External creative formats (WGSL, ISF, Shadertoy, Three.js, p5.js, AviUtl2, After Effects, CSS, SVG, Lottie) coexist in the same Filament + Dawn world so they can interact (camera, lighting, physics, relations, masks, depth), while integration choices such as per-object environment maps, shading, and safety limits stay user-selectable.
+2. **Delegate specification to upstream runtimes:** Language and shader semantics belong to their upstream specifications and runtimes (`glslang`, Dawn `Tint`, QuickJS-ng, LuaJIT, Stylo, ThorVG, `aexlo`). Production C++ engine code contains **zero `std::regex` shader/code rewriters** — shader preprocessing, AST reflection, and WGSL transforms go through `glslang` (`engine/community/glsl/`) and Dawn `Tint` (`engine/community/isf/wgsl_frontend.cpp`).
+3. **One narrow C++ ↔ Dart seam:** `app/` holds no authoritative project state and never touches the GPU directly. Every read and write crosses the single C header `engine/entry/motolii.h` (auto-bound via `ffigen`), so Flutter contributors and C++ contributors can work independently on either side of the seam.
+
 Terminology follows After Effects, Filament, Flutter, and Blender, with two Motolii-specific terms:
 - **Shelf:** Left-dock asset tabs displaying bundled and user-supplied items (following Blender's Asset Shelf).
 - **Skin:** A drop-in theme folder customizing UI colors, metrics, fonts, and SVG parts.
@@ -65,17 +71,21 @@ flowchart TB
 - **Skia** (path operations only, `engine/deps/skia.sh`) performs boolean path ops; **libtess2** triangulates 2D shapes.
 - **Frame pacing** uses Thermion's `FrameScheduler` driven by `CVDisplayLink` (`engine/third_party/thermion_frame/`).
 
-### Effect runtimes
+### Effect & creative runtimes
+
+Each external format runs on its upstream compiler or runtime; specification authority lives upstream (see [`CODING.md`](CODING.md) for user-selectable safety directives):
 
 | Format | Execution path | Location |
 |---|---|---|
-| ISF (`.fs`, GLSL) | Compiled via Filament's bundled glslang → SPIR-V → Tint → WGSL | `engine/community/isf/isf.cpp` |
-| WGSL (`.wgsl`) | Executed natively on WebGPU. Parameters declared in AviUtl2-style header comments; adjacent images loaded once via ThorVG (`--image@name:file`). | `engine/stage/effects/screen_fx.h`, `engine/stage/layer_effects/layer_fx.h` |
-| AviUtl2 (`.anm2`, `.obj2`) | Lua runs in LuaJIT with engine-backed `obj` APIs; embedded HLSL compiles via glslang → SPIR-V → Tint → WGSL. | `engine/community/aviutl/` (`aviutl_run.h`, `aviutl_fx.h`) |
-| After Effects plugins (`.plugin`, `.aex`) | Probed and rendered inside an isolated persistent worker (`motolii_ae_worker`, backed by [aexlo](https://github.com/potistudio/aexlo)) over timed binary pipe IPC. Straight RGBA8 buffers cross process boundaries; plugins are never bundled. | `engine/community/after_effects_plugin/` (`ae_plugin.h`, `ae_plugin_fx.h`, `ae_worker_proc.h`) |
-| three.js solids (`shelves/solids/*.js`) | Evaluated in QuickJS-ng to extract `BufferGeometry`. | `engine/community/three/solid_three.cpp` |
-| Recipes (`shelves/create/*/*.js`) | Executed once in QuickJS-ng to instantiate layers and keyframes. | `engine/community/quickjs/script.cpp` |
-| three.js TSL | Converted to WGSL via `WGSLNodeBuilder` in QuickJS-ng (bundled outputs live in `shelves/effects/`). | `engine/community/three_shading_language_to_shelf/` |
+| WGSL (`.wgsl`) | Parsed, rebound, analyzed, and fused via Dawn `Tint` AST/Sem, then executed natively on WebGPU. Non-UI uniform types (`mat4x4`, arrays, nested structs) pass straight through to Dawn. | `engine/community/isf/wgsl_frontend.cpp`, `engine/stage/effects/screen_read.cpp`, `engine/stage/effects/screen_fuse.cpp` |
+| ISF (`.fs`) & Web GLSL (Shadertoy, GLSL Sandbox, twigl, Bonzomatic) | Compiled via Filament's bundled `glslang` → SPIR-V → Dawn `Tint` → WGSL. | `engine/community/isf/`, `engine/community/sites/` |
+| p5.js (2D & WEBGL) & Three.js scenes | Executed in QuickJS-ng on upstream `p5.min.js` / `three.core.js`. Custom GLSL (`shader()`, `ShaderMaterial` / Three.js effects) is reflected via `glslang` AST (`glsl_frontend`, `p5_material`, `three_isf`) and compiled by Filament `matc` or Dawn. | `engine/community/glsl/`, `engine/community/p5js/`, `engine/community/three/`, `engine/third_party/js/p5/stand/` |
+| three.js solids & TSL (`shelves/solids/*.js`) | Evaluated in QuickJS-ng (`solid_three.cpp`); TSL converted to WGSL via Three.js `WGSLNodeBuilder`. | `engine/community/three/`, `engine/community/three_shading_language_to_shelf/` |
+| AviUtl2 (`.anm2`, `.obj2`) | Lua runs in LuaJIT with engine-backed `obj` APIs; embedded HLSL compiles via `glslang` (HLSL) → SPIR-V → Dawn `Tint` AST → WGSL. | `engine/community/aviutl/` |
+| After Effects expressions & plugins (`.plugin`, `.aex`) | Expressions run on precompiled `lottie-web` bytecode in QuickJS-ng; native plugins run out-of-process via `motolii_ae_worker` ([aexlo](https://github.com/potistudio/aexlo)). | `engine/community/after_effects/`, `engine/community/after_effects_plugin/` |
+| CSS `@keyframes` & Animated SVG | Evaluated natively by Firefox's **Stylo** engine (via Blitz in Rust) and drawn by **ThorVG** on Dawn. | `engine/community/css/` |
+| PlayCanvas Splat / Hydra / Subtitles | PlayCanvas splat shaders compile via `filamat`; Hydra compiles via Hydra JS → ISF; ASS/SRT/LRC/VTT render via FFmpeg + `libass`. | `engine/community/playcanvas/`, `engine/community/hydra/`, `engine/community/subtitles/` |
+| Recipes & Expressions (`shelves/create/`, `expressions/`, `relations/`) | Executed in QuickJS-ng (with `d3-force-3d` and Jolt Physics where referenced). | `engine/community/script_runner/`, `engine/community/jolt/` |
 
 ## Media I/O
 

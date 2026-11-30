@@ -8,7 +8,7 @@ This guide explains what each coding format in Motolii is based on, how upstream
 
 ## 1. Format & compatibility matrix
 
-Motolii separates **external formats** (run as their authors published them, without rewriting their syntax) from **Motolii-native formats** (modern, single-source declarations with zero duplication).
+Motolii separates **external formats** (run as their authors published them, with upstream official docs as the spec authority — no custom syntax rewrites or arbitrary host brakes) from **Motolii-native formats** (modern, single-source declarations with zero duplication). All formats coexist in the same Filament + Dawn compositing world.
 
 | Format | Upstream base | Runtime in Motolii | How compatibility is preserved |
 |---|---|---|---|
@@ -101,6 +101,16 @@ function each(i, n, t, k) {
 ```
 
 See [`shelves/README.md`](../shelves/README.md) for the complete `each`, `relate`, `force`, `solid`, and recipe APIs.
+
+### User-selectable safety & compatibility directives (scripts)
+
+Motolii avoids silently dropping creative output. Default safety guards in p5.js / Three.js sketches can be overridden per script via single-line top comments (`0` means unlimited):
+
+- `// --shader_material:keep` (default) or `// --shader_material:skip` — whether Three.js `ShaderMaterial` meshes are kept or skipped
+- `// --max_parts:N` (default `48`), `// --max_points:N` (default `20000`), `// --max_copies:N` (default `1000`)
+- `// --max_history_mb:N` (default `400`), `// --max_bitmap_mb:N` (default `300`), `// --memory_limit_mb:N` (default `2048`)
+- `// --timeout_ms:N` (default `2000` per evaluation; `0` disables timeout)
+- `// --video_width:N` (`0` = native video resolution)
 
 ---
 
