@@ -177,7 +177,56 @@ class _MacrosBodyState extends State<MacrosBody> {
                 onTap: () => doc.flag('macros.ranges', !showRanges),
               ),
             ],
-            const Spacer(),
+            if (mapMode) ...[
+              SizedBox(width: Shape.s(6)),
+              Expanded(
+                child: ValueListenableBuilder<int?>(
+                  valueListenable: doc.macroDrag,
+                  builder: (context, active, _) {
+                    final slot = active ?? 1;
+                    final tone = macroSlotColor(slot);
+                    return Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        key: const ValueKey('macros:map-banner'),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: Shape.s(5),
+                          vertical: Shape.s(2),
+                        ),
+                        decoration: BoxDecoration(
+                          color: InspectorSkin.well,
+                          borderRadius: Shape.round(3),
+                          border: Border.all(color: tone),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 5,
+                              height: 5,
+                              decoration: BoxDecoration(
+                                color: tone,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            SizedBox(width: Shape.s(4)),
+                            Flexible(
+                              child: Text(
+                                'M$slot → click param',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyles.micro(Grey.g91),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ] else
+              const Spacer(),
             maybeTip(
               context,
               count == 4 ? 'Show 8 channels' : 'Show 4 channels',
@@ -198,52 +247,6 @@ class _MacrosBodyState extends State<MacrosBody> {
             ),
           ],
         ),
-
-        // Compact Map mode strip: switch active slot and scroll freely to bind hidden FX.
-        if (mapMode) ...[
-          SizedBox(height: Shape.s(5)),
-          ValueListenableBuilder<int?>(
-            valueListenable: doc.macroDrag,
-            builder: (context, active, _) {
-              final slot = active ?? 1;
-              final tone = macroSlotColor(slot);
-              final slotName = names[slot] ?? 'Macro $slot';
-              return Container(
-                key: const ValueKey('macros:map-banner'),
-                padding: EdgeInsets.symmetric(
-                  horizontal: Shape.s(6),
-                  vertical: Shape.s(4),
-                ),
-                decoration: BoxDecoration(
-                  color: InspectorSkin.well,
-                  borderRadius: Shape.round(4),
-                  border: Border.all(color: tone),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: tone,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    SizedBox(width: Shape.s(5)),
-                    Expanded(
-                      child: Text(
-                        'Mapping M$slot ($slotName) — click any param below',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyles.micro(Grey.g91),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ],
 
         // Signal channel grid (4 across, 1 or 2 rows).
         SizedBox(height: Shape.s(5)),
