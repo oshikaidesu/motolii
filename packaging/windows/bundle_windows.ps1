@@ -111,6 +111,7 @@ foreach ($ffBin in @("ffmpeg.exe", "ffprobe.exe")) {
 
 foreach ($relFile in @(
   "engine/third_party/js/p5/p5.min.js",
+  "engine/third_party/js/three/shader_chunks.json",
   "engine/third_party/anime/anime.umd.min.js",
   "engine/third_party/midi_roll/PianoRollSvg.js"
 )) {
