@@ -48,13 +48,14 @@ class EffectCode extends StatefulWidget {
   @override
   State<EffectCode> createState() => _EffectCodeState();
 
-  /// The view state the Code tab keeps: the titles of the cards whose cell is folded, and the card last asked for
-  /// with a count, so that asking for the same card again is heard.
-  static const folded = cards.codeFolded, asked = cards.codeAsked;
+  /// The view state the Code tab keeps: folded cells, active sub-tabs, and the card last asked for.
+  static const folded = cards.codeFolded,
+      asked = cards.codeAsked,
+      tab = cards.codeTab;
 
-  /// Opens the Code tab on the card [title]: its cell is unfolded and scrolled into sight.
-  static void show(WorkspaceController ws, String title) =>
-      cards.showCodeCell(ws, title);
+  /// Opens the Code tab on the card [title]: its cell is unfolded, switched to [tab], and scrolled into sight.
+  static void show(WorkspaceController ws, String title, {String? tab}) =>
+      cards.showCodeCell(ws, title, tab: tab);
 
   /// The code of the card [title] on layer [thing], or null if the card has no code.
   static EffectCode? ofCard(

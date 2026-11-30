@@ -11,6 +11,7 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/storage/guide_translator.dart';
+import 'package:motolii/workspace/code/code_guide_view.dart';
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart';
 
 void main() {
@@ -42,11 +43,17 @@ void main() {
       expect(cells.map((c) => c.role).toList(), ['Vism UI', 'Step 1 · JS']);
     });
 
-    test('bundled .vism expression packs resolve cleanly', () {
+    test('bundled .vism expression packs resolve cleanly from folder or main.js path', () {
       for (final name in const ['Field', 'path_orbit', 'data_bar_chart']) {
         final path = '../shelves/expressions/$name.vism';
         if (!Directory(path).existsSync()) continue;
-        final pack = readVismPack(path);
+        expect(isVismPackPath(path), isTrue, reason: name);
+        expect(
+          isVismPackPath('$path/main.js'),
+          isTrue,
+          reason: '$name/main.js',
+        );
+        final pack = readVismPack('$path/main.js');
         expect(pack, isNotNull, reason: name);
         expect(pack!.name, name);
         expect(pack.steps, hasLength(1));
@@ -129,20 +136,13 @@ void main() {
     }, skip: Platform.environment['MOTOLII_TEST_BERGAMOT'] != '1');
   });
 
-  group('ValuesCard guide, hint, and quick actions', () {
+  group('ValuesCard instrument and CodeGuideView', () {
     testWidgets(
-      'shows hint repair chip, I/O summary, and toggles Markdown guide + Translate + Try Example',
+      'ValuesCard shows hint/IO and jumps to Code tab for ? and </>',
       (tester) async {
-        GuideTranslator.targetLocaleOverride = 'ja';
-        GuideTranslator.autoTranslate = false;
-        addTearDown(() {
-          GuideTranslator.targetLocaleOverride = null;
-          GuideTranslator.autoTranslate = false;
-        });
-
         var fixed = false;
-        var tried = false;
         var openedCode = false;
+        var openedGuide = false;
 
         final card = CardDeclaration.fromParams('Field', const [
           Parameter(
@@ -159,22 +159,12 @@ void main() {
           ..actions = CardActions(
             cardEdit: (_, _) =>
                 () => openedCode = true,
+            cardOpenGuide: (_, _) =>
+                () => openedGuide = true,
             cardIoSummary: (_, _) => 'copies → x, y, size',
             cardHint: (_, _) => (
               message: '1 item only — needs multiple copies or children',
               actions: [(label: 'Set copies: 8', run: () => fixed = true)],
-            ),
-            cardGuide: (_, _) => (
-              markdown: '# Field\nRadial falloff over copies.',
-              sourceLang: 'en',
-              exampleLabel: '8 copies + Radial Field',
-              onTryExample: () => tried = true,
-              onTranslate: (lang) async => (
-                text: '# Field\nコピーへの放射状フォールオフ。',
-                error: null,
-                needsModel: false,
-              ),
-              onDownloadModel: null,
             ),
           );
 
@@ -206,24 +196,56 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('card-code-head:Field')));
         expect(openedCode, isTrue);
 
-        expect(
-          find.byKey(const ValueKey('card-guide-body:Field')),
-          findsNothing,
-        );
         await tester.tap(find.byKey(const ValueKey('card-guide:Field')));
-        await tester.pump();
+        expect(openedGuide, isTrue);
+      },
+    );
 
-        expect(
-          find.byKey(const ValueKey('card-guide-body:Field')),
-          findsOneWidget,
+    testWidgets(
+      'CodeGuideView translates per app language, toggles original, and runs example',
+      (tester) async {
+        GuideTranslator.targetLocaleOverride = 'ja';
+        GuideTranslator.autoTranslate = false;
+        addTearDown(() {
+          GuideTranslator.targetLocaleOverride = null;
+          GuideTranslator.autoTranslateOverride = null;
+        });
+
+        var tried = false;
+        final guide = (
+          markdown: '# Field\nRadial falloff over copies.',
+          sourceLang: 'en',
+          exampleLabel: '8 copies + Radial Field',
+          onTryExample: () => tried = true,
+          onTranslate: (String lang) async => (
+            text: '# Field\nコピーへの放射状フォールオフ。',
+            error: null,
+            needsModel: false,
+          ),
+          onDownloadModel: null,
         );
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: SingleChildScrollView(
+              child: CodeGuideView(cardName: 'Field', guide: guide),
+            ),
+          ),
+        );
+
         expect(find.text('Radial falloff over copies.'), findsOneWidget);
 
-        await tester.tap(find.byKey(const ValueKey('card-guide-translate')));
+        await tester.tap(find.byKey(const ValueKey('code-guide-translate')));
         await tester.pumpAndSettle();
         expect(find.text('コピーへの放射状フォールオフ。'), findsOneWidget);
 
-        await tester.tap(find.byKey(const ValueKey('card-guide-try-example')));
+        // Toggle back to original text cleanly.
+        await tester.tap(find.byKey(const ValueKey('code-guide-translate')));
+        await tester.pumpAndSettle();
+        expect(find.text('Radial falloff over copies.'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('code-guide-try-example')));
         expect(tried, isTrue);
       },
     );

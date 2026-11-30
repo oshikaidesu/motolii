@@ -31,13 +31,21 @@ typedef VismPackInfo = ({
   String? exampleFile,
 });
 
-/// True when [path] names a Vism pack manifest (`vism.json`) or a `.vism` bundle folder.
-bool isVismPackPath(String path) =>
-    path == 'vism.json' ||
-    path.endsWith('/vism.json') ||
-    path.endsWith('.vism');
+/// True when [path] names a Vism pack manifest (`vism.json`), a `.vism` bundle folder,
+/// or a file inside a `.vism` bundle folder (e.g. `Field.vism/main.js`).
+bool isVismPackPath(String path) {
+  final src = codeSource(path);
+  if (src == 'vism.json' ||
+      src.endsWith('/vism.json') ||
+      src.endsWith('.vism')) {
+    return true;
+  }
+  final slash = src.lastIndexOf('/');
+  return slash > 0 && src.substring(0, slash).endsWith('.vism');
+}
 
-/// Returns the root folder of a Vism pack manifest (`vism.json`) or `.vism` bundle folder.
+/// Returns the root folder of a Vism pack manifest (`vism.json`), `.vism` bundle folder,
+/// or file inside a `.vism` bundle folder.
 String vismPackDir(String path) {
   final src = codeSource(path);
   if (src.endsWith('.vism')) return src;
@@ -50,9 +58,7 @@ VismPackInfo? readVismPack(String path) {
   final src = codeSource(path);
   if (!isVismPackPath(src)) return null;
   final isManifest = src == 'vism.json' || src.endsWith('/vism.json');
-  final dir = isManifest
-      ? (src.contains('/') ? src.substring(0, src.lastIndexOf('/')) : '.')
-      : src;
+  final dir = vismPackDir(src);
   final manifest = isManifest ? src : '$dir/vism.json';
   final hasManifest = existsFile(manifest);
   if (!hasManifest && !folderThere(dir)) return null;
@@ -309,13 +315,28 @@ bool codeAlone(WorkspaceController ws, int thing, String word, String slot) {
 ) {
   final m = ws.inside!, file = codeSource(word);
   final dir =
-          '$motoliiOwn/programs/$slot/${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}',
-      to = '$dir/${file.split('/').last}',
-      said = '$dir/${word.split('/').last}';
-  if (file.endsWith('.vism') && folderThere(file)) {
-    makeFolder(to);
-    codeBeside(file, word, to);
+      '$motoliiOwn/programs/$slot/${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+  late final String to, said;
+  if (isVismPackPath(file)) {
+    final packRoot = vismPackDir(file);
+    final packName = packRoot.split('/').last;
+    final destPack = packRoot.endsWith('.vism') ? '$dir/$packName' : dir;
+    makeFolder(destPack);
+    codeBeside(packRoot, word, destPack);
+    if (existsFile('$packRoot/vism.json')) {
+      copyFile('$packRoot/vism.json', '$destPack/vism.json');
+    }
+    if (file == packRoot) {
+      to = destPack;
+      said = destPack;
+    } else {
+      final leaf = file.split('/').last;
+      to = '$destPack/$leaf';
+      said = '$destPack/$leaf';
+    }
   } else {
+    to = '$dir/${file.split('/').last}';
+    said = '$dir/${word.split('/').last}';
     makeFolder(dir);
     codeBeside(file, word, dir);
     copyFile(file, to);
@@ -422,15 +443,23 @@ void codeBeside(String from, String word, String dir) {
   shelfCopyImages(from, dir);
 }
 
-/// View state for the Code tab: folded cell titles and the last-requested card.
-const codeFolded = 'code.folded', codeAsked = 'code.asked';
+/// View state for the Code tab: folded cell titles, active sub-tabs, and the last-requested card.
+const codeFolded = 'code.folded',
+    codeAsked = 'code.asked',
+    codeTab = 'code.tab';
 
-/// Opens the Code tab on the card [title]: its cell is unfolded and scrolled into sight.
-void showCodeCell(WorkspaceController ws, String title) {
+/// Opens the Code tab on the card [title]: its cell is unfolded, optionally switched to [tab]
+/// (`'guide'`, `'code'`, or a filename inside a `.vism/` bundle), and scrolled into sight.
+void showCodeCell(WorkspaceController ws, String title, {String? tab}) {
   ws.setView(
     codeFolded,
     {...ws.viewOf(codeFolded, const <String>{})}..remove(title),
   );
+  if (tab != null) {
+    final tabs = {...ws.viewOf(codeTab, const <String, String>{})};
+    tabs[title] = tab;
+    ws.setView(codeTab, tabs);
+  }
   ws.setView(codeAsked, (
     title,
     (ws.viewOf<(String, int)?>(codeAsked, null)?.$2 ?? 0) + 1,

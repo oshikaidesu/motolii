@@ -5,10 +5,12 @@ import 'package:motolii/skin/layer_colors.dart' show labelColor;
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/guide_translator.dart'
+    show supportedAppLanguages;
 import 'package:motolii/storage/window_settings.dart' show WindowFile;
 import 'package:motolii/storage/window_shade.dart' show syncWindowShade;
 import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/controls.dart' show Chip, Pressable;
 import 'package:motolii/widgets/disclosure_triangle.dart';
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/list_select.dart';
@@ -200,6 +202,47 @@ List<Widget> settingsPageSections({
       ),
     ],
     SettingsPage.workspace => [
+      _SettingsSection(
+        title: 'LANGUAGE',
+        children: [
+          Padding(
+            padding: EdgeInsets.all(Shape.s(10)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Language', style: TextStyles.name(Grey.g91)),
+                SizedBox(height: Shape.s(6)),
+                Wrap(
+                  spacing: Shape.s(5),
+                  runSpacing: Shape.s(5),
+                  children: [
+                    for (final (code, label) in supportedAppLanguages)
+                      Chip(
+                        key: ValueKey('settings-lang-$code'),
+                        label: label,
+                        on: (WindowFile.language ?? 'auto') == code,
+                        onTap: () {
+                          WindowFile.language = code;
+                          onChanged();
+                        },
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          toggleRow(
+            'Auto-translate Guides',
+            subtitle: 'Translate effect and expression guides offline when written in another language',
+            value: WindowFile.autoTranslate,
+            onToggle: (v) {
+              WindowFile.autoTranslate = v;
+              onChanged();
+            },
+          ),
+        ],
+      ),
+      SizedBox(height: Shape.s(14)),
       _SettingsSection(
         title: 'TIMELINE & PLAYBACK',
         children: [

@@ -64,7 +64,7 @@ class CardActions {
     this.onAddStroke,
     this.cardEdit,
     this.cardTemporary,
-    this.cardGuide,
+    this.cardOpenGuide,
     this.cardHint,
     this.cardIoSummary,
     this.onCardEye,
@@ -122,9 +122,8 @@ class CardActions {
   final CardTemporary? Function(String title, List<String> names)?
   cardTemporary;
 
-  /// Markdown guide (`.vism/README.md`, package `README.md`, or author one-liner)
-  /// plus optional `example.json` trigger for a card. Null when none exists.
-  final CardGuide? Function(String title, List<String> names)? cardGuide;
+  /// Opens this card's Guide (`README.md` / doc header) in the Code tab. Null when no guide exists.
+  final VoidCallback? Function(String title, List<String> names)? cardOpenGuide;
 
   /// Precondition status + one-click repair shown only when the card is currently a no-op.
   final CardHint? Function(String title, List<String> names)? cardHint;

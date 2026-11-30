@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:motolii/storage/host_platform.dart' show homeFolder;
+import 'package:motolii/storage/window_settings.dart' show WindowFile;
 
 /// Result of attempting to translate a Markdown guide.
 typedef GuideTranslateResult = ({String? text, String? error, bool needsModel});
@@ -79,14 +80,31 @@ String _fnv1aHex(String s) {
   return h.toRadixString(16).padLeft(16, '0');
 }
 
-/// Translates Inspector Markdown guides offline using Bergamot with local caching.
+/// App-wide language options shared by Settings and offline guide translation.
+const supportedAppLanguages = <(String code, String label)>[
+  ('auto', 'Auto'),
+  ('en', 'English'),
+  ('ja', '日本語'),
+  ('ko', '한국어'),
+  ('zh', '中文'),
+  ('es', 'Español'),
+  ('fr', 'Français'),
+  ('de', 'Deutsch'),
+];
+
+/// Translates Markdown guides offline using Bergamot with local caching.
 class GuideTranslator {
   GuideTranslator._();
 
-  /// When true, guides written in a language other than the user's locale translate on open.
-  static bool autoTranslate = false;
+  /// Test override for [autoTranslate]. Null reads [WindowFile.autoTranslate].
+  static bool? autoTranslateOverride;
 
-  /// Test or user override for target language (e.g. `'ja'`). Null reads OS locale.
+  /// When true, guides written in a language other than the configured language translate on open.
+  static bool get autoTranslate =>
+      autoTranslateOverride ?? WindowFile.autoTranslate;
+  static set autoTranslate(bool v) => autoTranslateOverride = v;
+
+  /// Test override for target language (e.g. `'ja'`). Null reads [WindowFile.language] then OS locale.
   static String? targetLocaleOverride;
 
   /// Pluggable backend (defaults to offline [bergamotBackend]; overrideable in tests).
@@ -94,8 +112,12 @@ class GuideTranslator {
 
   /// Current target language code (2-letter ISO 639-1, e.g. `'ja'`, `'en'`).
   static String targetLanguage() {
+    final saved = WindowFile.language?.trim();
     final raw =
-        targetLocaleOverride ?? PlatformDispatcher.instance.locale.languageCode;
+        targetLocaleOverride ??
+        (saved != null && saved.isNotEmpty && saved != 'auto'
+            ? saved
+            : PlatformDispatcher.instance.locale.languageCode);
     final code = raw.trim().toLowerCase();
     return code.isEmpty ? 'en' : code.split(RegExp(r'[-_]')).first;
   }

@@ -75,6 +75,15 @@ abstract final class WindowFile {
   static String? get lastProject => get('LastProject');
   static set lastProject(String? v) => set('LastProject', v);
 
+  /// Preferred app language (`'auto'`/null follows OS locale, or ISO 639-1 like `'en'`, `'ja'`).
+  static String? get language => get('Language');
+  static set language(String? v) =>
+      set('Language', v == null || v == 'auto' ? null : v);
+
+  /// Whether guides written in another language translate offline automatically.
+  static bool get autoTranslate => (get('AutoTranslate') ?? 'true') == 'true';
+  static set autoTranslate(bool v) => set('AutoTranslate', '$v');
+
   /// Saves [value] for [name] and leaves the other settings as they were. A null [value] removes the setting.
   static void set(String name, String? value) {
     final all = _all();

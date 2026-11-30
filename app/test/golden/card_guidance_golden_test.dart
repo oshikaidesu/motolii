@@ -23,6 +23,8 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/guide_translator.dart' show GuideTranslator;
+import 'package:motolii/widgets/disclosure_triangle.dart';
+import 'package:motolii/workspace/code/code_guide_view.dart' show CodeGuideView;
 
 import '../main_tests_only.dart';
 
@@ -96,7 +98,7 @@ void main() {
   testWidgets('card guidance contact sheet', (tester) async {
     const colW = 340.0;
     const totalW = colW * 3 + 48.0;
-    const totalH = 880.0;
+    const totalH = 760.0;
     tester.view.physicalSize = const Size(totalW, totalH);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -228,6 +230,7 @@ void main() {
                       onCardRemove: (_, _) {},
                       cardEdit: (_, _) => () {},
                       cardIoSummary: (_, _) => 'copies → x, y, z, size, rotate',
+                      cardOpenGuide: (_, _) => () {},
                       cardHint: (_, _) => (
                         message:
                             '1 item only — needs multiple copies or children',
@@ -236,83 +239,200 @@ void main() {
                           (label: 'Set copies: 8', run: () {}),
                         ],
                       ),
-                      cardGuide: (_, _) => (
-                        markdown: fieldReadme,
-                        sourceLang: 'en',
-                        exampleLabel: '8 copies + Radial Field',
-                        onTryExample: () {},
-                        onTranslate: (_) async =>
-                            (text: fieldReadme, error: null, needsModel: false),
-                        onDownloadModel: null,
-                      ),
                     ),
                   ),
                 ),
                 const SizedBox(width: 12),
-                col(
-                  '2. 見出しの ? を押した状態（スライダー下に読み物展開）',
-                  _cardHost(
-                    [fieldCard],
-                    movable: const ['Field'],
-                    numbers: const {
-                      'js_field_radius': 0.8,
-                      'js_field_size': 0.6,
-                      'js_field_push': 0.25,
-                      'js_field_rotate': 0,
-                    },
-                    flags: const {'v.Field.guide': true},
-                    actions: CardActions(
-                      onCardEye: (_) {},
-                      onCardRemove: (_, _) {},
-                      cardEdit: (_, _) => () {},
-                      cardIoSummary: (_, _) =>
-                          '8 copies → x, y, z, size, rotate',
-                      cardGuide: (_, _) => (
-                        markdown: fieldReadme,
-                        sourceLang: 'en',
-                        exampleLabel: '8 copies + Radial Field',
-                        onTryExample: () {},
-                        onTranslate: (_) async =>
-                            (text: fieldReadme, error: null, needsModel: false),
-                        onDownloadModel: null,
+                SizedBox(
+                  width: colW * 2 + 12,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.only(bottom: Shape.s(8)),
+                        child: Text(
+                          '2. Code タブの .vism/ セル（main.js · ui.js · example.json · Guide）',
+                          style: TextStyles.micro(WindowTokens.accent)
+                              .copyWith(fontWeight: FontWeight.w700),
+                        ),
                       ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                col(
-                  '3. Leader 未選択ヒント & スライダー 0 個コード',
-                  _cardHost(
-                    [followCard, emptyCodeCard],
-                    movable: const ['Follow', 'Wiggle Expression'],
-                    numbers: const {'js_lag': 0.1},
-                    words: const {'js_leader': 'None'},
-                    actions: CardActions(
-                      onCardEye: (_) {},
-                      onCardRemove: (_, _) {},
-                      cardEdit: (_, _) => () {},
-                      cardIoSummary: (title, _) =>
-                          title == 'Follow' ? 'layers + Leader → x, y' : '',
-                      cardHint: (title, _) => title == 'Follow'
-                          ? (
-                              message: 'Pick a Leader layer below to activate',
-                              actions: const [],
-                            )
-                          : (
-                              message: 'No sliders declared — open Code or add // --track@',
-                              actions: [(label: 'Open Code', run: () {})],
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Grey.g13,
+                          borderRadius: Shape.round(6),
+                          border: Border.all(color: Grey.g20),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              height: Shape.z(26),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: WindowTokens.inset,
+                              ),
+                              decoration: BoxDecoration(
+                                color: WindowTokens.card,
+                                borderRadius: BorderRadius.vertical(
+                                  top: Shape.r(6),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const DisclosureTriangle(
+                                    open: true,
+                                    hot: false,
+                                  ),
+                                  SizedBox(width: Shape.s(6)),
+                                  Text(
+                                    'Field',
+                                    style: TextStyles.name(Grey.g91),
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    'Vism · main.js · ui.js · Guide',
+                                    style: TextStyles.micro(Grey.g56),
+                                  ),
+                                ],
+                              ),
                             ),
-                      cardGuide: (title, _) => title == 'Follow'
-                          ? (
-                              markdown: 'Follow the leader: each goes where Leader goes, delayed by Lag seconds.',
-                              sourceLang: 'en',
-                              exampleLabel: null,
-                              onTryExample: null,
-                              onTranslate: null,
-                              onDownloadModel: null,
-                            )
-                          : null,
-                    ),
+                            Container(
+                              height: Shape.z(26),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: WindowTokens.inset,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Grey.g10,
+                                border: Border.symmetric(
+                                  horizontal: BorderSide(color: Grey.g20),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  for (final (label, on) in const [
+                                    ('main.js', false),
+                                    ('ui.js', false),
+                                    ('example.json', false),
+                                    ('Guide', true),
+                                  ])
+                                    Container(
+                                      height: double.infinity,
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: Shape.s(8),
+                                      ),
+                                      alignment: Alignment.center,
+                                      decoration: on
+                                          ? BoxDecoration(
+                                              border: Border(
+                                                bottom: BorderSide(
+                                                  color: WindowTokens.accent,
+                                                  width: 1.5,
+                                                ),
+                                              ),
+                                            )
+                                          : null,
+                                      child: Text(
+                                        label,
+                                        style:
+                                            TextStyles.micro(
+                                              on ? Grey.g95 : Grey.g56,
+                                            ).copyWith(
+                                              fontWeight: on
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w500,
+                                            ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            CodeGuideView(
+                              cardName: 'Field',
+                              readmePath: '/tmp/Field.vism/README.md',
+                              onSaveReadme: (_) {},
+                              guide: (
+                                markdown: fieldReadme,
+                                sourceLang: 'en',
+                                exampleLabel: '8 copies + Radial Field',
+                                onTryExample: () {},
+                                onTranslate: (_) async => (
+                                  text: fieldReadme,
+                                  error: null,
+                                  needsModel: false,
+                                ),
+                                onDownloadModel: null,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(height: Shape.s(12)),
+                      Padding(
+                        padding: EdgeInsets.only(bottom: Shape.s(8)),
+                        child: Text(
+                          '3. Leader 未選択ヒント & スライダー 0 個コード（Inspector 計器盤）',
+                          style: TextStyles.micro(WindowTokens.accent)
+                              .copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: Grey.g13,
+                                borderRadius: Shape.round(6),
+                                border: Border.all(color: Grey.g20),
+                              ),
+                              child: _cardHost(
+                                [followCard],
+                                movable: const ['Follow'],
+                                numbers: const {'js_lag': 0.1},
+                                words: const {'js_leader': 'None'},
+                                actions: CardActions(
+                                  onCardEye: (_) {},
+                                  onCardRemove: (_, _) {},
+                                  cardEdit: (_, _) => () {},
+                                  cardOpenGuide: (_, _) => () {},
+                                  cardIoSummary: (_, _) =>
+                                      'layers + Leader → x, y',
+                                  cardHint: (_, _) => (
+                                    message:
+                                        'Pick a Leader layer below to activate',
+                                    actions: const [],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: Grey.g13,
+                                borderRadius: Shape.round(6),
+                                border: Border.all(color: Grey.g20),
+                              ),
+                              child: _cardHost(
+                                [emptyCodeCard],
+                                movable: const ['Wiggle Expression'],
+                                actions: CardActions(
+                                  onCardEye: (_) {},
+                                  onCardRemove: (_, _) {},
+                                  cardEdit: (_, _) => () {},
+                                  cardHint: (_, _) => (
+                                    message: 'No sliders declared — open Code or add // --track@',
+                                    actions: [(label: 'Open Code', run: () {})],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ],

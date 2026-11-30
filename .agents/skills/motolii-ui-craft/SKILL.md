@@ -22,8 +22,9 @@ Before designing or reviewing any screen or shared control, read the relevant Ap
 ## 2. Structural discipline (never just tweak colors)
 
 - **Pick the right component, not `Chip` for everything.**
-  - Exclusive choices (`Full / 1080p / 720p`, `EN / JA`) → **`Segmented`** (`subtle: true` for secondary options).
-  - Card guides (`?`) → **Inline editorial section directly below the card's sliders** (borderless full-bleed `Grey.g10` sheet bounded by hairlines, generous 12px/1.65 reading typography, no inner scroll trap, no floating overlay or blocking modal — users keep tweaking sliders while reading).
+  - Exclusive choices (`Full / 1080p / 720p`) → **`Segmented`** (`subtle: true` for secondary options).
+  - Card guides (`?`) and `.vism/` bundle files (`main.js`, `ui.js`, `example.json`, `README.md`) → **Code tab notebook cell with horizontal file tabs** (`CodeGuideView` + `CodeField`), keeping Stage visible above and Inspector sliders untouched on the right.
+  - Language preference → **App-wide `Settings → Workspace → Language`** (`WindowFile.language` / `WindowFile.autoTranslate`) — never per-card `EN | JA` switches.
   - Card-level single action (empty code card, `+ Stroke`, `+ Operator`) → quiet full-width hairline row or inline text action matching `Fill`/`Text` (`Colors ↗`, `Fonts ↗`).
   - Status / subject labels → borderless text + semantic dot or `2px` bar (`ChipLook.status` / `ChipLook.flat`).
 - **Content leads; chrome recedes.** Sliders and editable parameters stay at the top of Inspector cards; secondary hints sit quietly below or inline.

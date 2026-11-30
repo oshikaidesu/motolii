@@ -315,7 +315,7 @@ class _InspectorPanelState extends State<InspectorPane> {
           final targetId = l?.id ?? 0;
           return EffectCode.ofCard(ws, targetId, title, names) == null
               ? null
-              : () => EffectCode.show(ws, title);
+              : () => EffectCode.show(ws, title, tab: 'code');
         },
         cardTemporary: l == null
             ? null
@@ -344,7 +344,10 @@ class _InspectorPanelState extends State<InspectorPane> {
                   ),
                 );
               },
-        cardGuide: (title, names) => cardGuideOf(ws, l?.id ?? 0, title, names),
+        cardOpenGuide: (title, names) =>
+            cardGuideOf(ws, l?.id ?? 0, title, names) == null
+            ? null
+            : () => EffectCode.show(ws, title, tab: 'guide'),
         cardHint: (title, names) => cardHintOf(ws, l?.id ?? 0, title, names),
         cardIoSummary: (title, names) =>
             cardIoSummaryOf(ws, l?.id ?? 0, title, names),

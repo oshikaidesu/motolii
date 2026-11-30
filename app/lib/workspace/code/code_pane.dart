@@ -14,6 +14,7 @@
 // first one open. The word "Functions" in the head hides and shows it.
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/inspector/card_actions.dart' show CardGuide;
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/card_meta_row.dart';
 import 'package:motolii/inspector/values_card.dart' show CardBin, CardGrip;
@@ -31,6 +32,7 @@ import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/panel_header.dart';
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 import 'package:motolii/widgets/tip.dart' show Tip;
+import 'package:motolii/workspace/code/code_guide_view.dart' show CodeGuideView;
 import 'package:motolii/workspace/code/expression_result.dart';
 import 'package:motolii/workspace/code/functions_panel.dart';
 import 'package:motolii/workspace/inspector_feed/cards.dart';
@@ -41,10 +43,18 @@ import 'package:motolii/workspace/shelf/shelf_add.dart' show ShelfNameField;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show reloadAgentShelves;
 import 'package:motolii/workspace/state/engine_access.dart';
-import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
-    show codeNameRefused, codeWritten, isVismPackPath, vismPackCells;
+import 'package:motolii/workspace/state/inspector/card_guidance.dart'
+    show cardGuideOf;
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart'
     show effectTitles, effectsOff, moveEffect, removeCard, toggleEffect;
+import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+    show
+        codeNameRefused,
+        codeWritten,
+        isVismPackPath,
+        readVismPack,
+        vismPackCells,
+        vismPackDir;
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -167,6 +177,7 @@ class _CodePaneState extends State<CodePane> {
     // as its card can in the Inspector; the Script card's cell is not among them.
     final stack = effectTitles(ws, t), off = effectsOff(ws, t);
     final folded = ws.viewOf(EffectCode.folded, const <String>{});
+    final tabs = ws.viewOf(EffectCode.tab, const <String, String>{});
     final asked = ws.viewOf<(String, int)?>(EffectCode.asked, null);
     if (asked != null && asked != _shown) {
       _shown = asked;
@@ -255,6 +266,12 @@ class _CodePaneState extends State<CodePane> {
                             code,
                             key: _cells.putIfAbsent('$t/$title', GlobalKey.new),
                             open: !folded.contains(title),
+                            activeTab: tabs[title],
+                            onTab: (id) => ws.setView(EffectCode.tab, {
+                              ...tabs,
+                              title: id,
+                            }),
+                            guide: cardGuideOf(ws, t, title, names),
                             onFold: () => ws.setView(
                               EffectCode.folded,
                               folded.contains(title)
@@ -313,6 +330,9 @@ class _Cell extends StatefulWidget {
     this.code, {
     super.key,
     required this.open,
+    required this.activeTab,
+    required this.onTab,
+    required this.guide,
     required this.onFold,
     required this.naming,
     required this.onName,
@@ -324,6 +344,9 @@ class _Cell extends StatefulWidget {
   final String title;
   final EffectCode code;
   final bool open;
+  final String? activeTab;
+  final ValueChanged<String> onTab;
+  final CardGuide? guide;
   final VoidCallback onFold;
 
   /// The field the name is typed in while the card is being named, and what starts the naming when the name is
@@ -350,8 +373,15 @@ class _CellState extends State<_Cell> {
   String get _on {
     final src = EffectCode.source(widget.code.word);
     if (isVismPackPath(src)) {
-      final n = vismPackCells(src).length;
-      return 'Vism Pack · $n ${n == 1 ? 'cell' : 'cells'}';
+      final pack = readVismPack(src);
+      final parts = <String>[
+        if (pack != null) ...[
+          for (final s in pack.steps) s.split('/').last,
+          if (pack.uiFile != null) pack.uiFile!.split('/').last,
+          if (pack.readmeFile != null) 'Guide',
+        ],
+      ];
+      return parts.isEmpty ? 'Vism Bundle' : 'Vism · ${parts.join(' · ')}';
     }
     final text = readText(src) ?? '';
     final named = RegExp(r'//\s*--property:\s*(\w+)')
@@ -498,84 +528,206 @@ class _CellState extends State<_Cell> {
       ),
       if (widget.open)
         isVismPackPath(EffectCode.source(widget.code.word))
-            ? _PackNestedCells(
+            ? _PackTabbedCell(
                 ws: widget.code.ws,
                 thing: widget.code.thing,
+                cardName: widget.title,
                 manifestWord: widget.code.word,
                 slot: widget.code.slot,
+                guide: widget.guide,
+                activeTab: widget.activeTab,
+                onTab: widget.onTab,
               )
-            : Padding(
-                padding: EdgeInsets.fromLTRB(
-                  WindowTokens.inset,
-                  Shape.s(4),
-                  WindowTokens.inset,
-                  Shape.s(8),
-                ),
-                child: widget.code,
+            : _SingleFileCell(
+                title: widget.title,
+                code: widget.code,
+                guide: widget.guide,
+                activeTab: widget.activeTab,
+                onTab: widget.onTab,
               ),
     ],
   );
 }
 
-/// Nested notebook sub-cells for a multi-code Vism pack (`vism.json`):
-/// exposes Vism UI (`.ui.js`) and every step (Expression / p5.js / WGSL / ISF)
-/// inside the parent pack cell so users can inspect or hack any layer directly.
-class _PackNestedCells extends StatefulWidget {
-  const _PackNestedCells({
+/// Horizontal file-tab strip shared by `.vism/` bundles and single-file scripts with guides.
+class _CellTabBar extends StatelessWidget {
+  const _CellTabBar({
+    required this.tabs,
+    required this.activeId,
+    required this.onSelect,
+    this.trailing,
+  });
+  final List<({String id, String label})> tabs;
+  final String activeId;
+  final ValueChanged<String> onSelect;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: Shape.z(26),
+    padding: EdgeInsets.symmetric(horizontal: WindowTokens.inset),
+    decoration: BoxDecoration(
+      color: Grey.g10,
+      border: Border(
+        top: BorderSide(color: Grey.g20),
+        bottom: BorderSide(color: Grey.g20),
+      ),
+    ),
+    child: Row(
+      children: [
+        for (final t in tabs)
+          Pressable(
+            key: ValueKey('code-cell-tab:${t.id}'),
+            onTap: () => onSelect(t.id),
+            builder: (_, hot) {
+              final on = t.id == activeId;
+              return Container(
+                height: double.infinity,
+                padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
+                alignment: Alignment.center,
+                decoration: on
+                    ? BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(
+                            color: WindowTokens.accent,
+                            width: 1.5,
+                          ),
+                        ),
+                      )
+                    : null,
+                child: Text(
+                  t.label,
+                  style:
+                      TextStyles.micro(
+                        on ? Grey.g95 : (hot ? Grey.g91 : Grey.g56),
+                      ).copyWith(
+                        fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                      ),
+                ),
+              );
+            },
+          ),
+        const Spacer(),
+        ?trailing,
+      ],
+    ),
+  );
+}
+
+/// Body for a single-file script: shows `Code | Guide` tabs only when a guide exists.
+class _SingleFileCell extends StatelessWidget {
+  const _SingleFileCell({
+    required this.title,
+    required this.code,
+    required this.guide,
+    required this.activeTab,
+    required this.onTab,
+  });
+  final String title;
+  final EffectCode code;
+  final CardGuide? guide;
+  final String? activeTab;
+  final ValueChanged<String> onTab;
+
+  @override
+  Widget build(BuildContext context) {
+    final g = guide;
+    if (g == null) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          WindowTokens.inset,
+          Shape.s(4),
+          WindowTokens.inset,
+          Shape.s(8),
+        ),
+        child: code,
+      );
+    }
+    final active = activeTab == 'guide' ? 'guide' : 'code';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _CellTabBar(
+          tabs: const [
+            (id: 'code', label: 'Code'),
+            (id: 'guide', label: 'Guide'),
+          ],
+          activeId: active,
+          onSelect: onTab,
+        ),
+        if (active == 'guide')
+          CodeGuideView(cardName: title, guide: g)
+        else
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              WindowTokens.inset,
+              Shape.s(6),
+              WindowTokens.inset,
+              Shape.s(8),
+            ),
+            child: code,
+          ),
+      ],
+    );
+  }
+}
+
+/// Tabbed notebook body for a `.vism/` bundle or `vism.json` pack:
+/// exposes executable steps (`main.js`), `ui.js`, `example.json`, and `Guide` (`README.md`)
+/// cleanly as horizontal tabs with copy-on-write editing for every file.
+class _PackTabbedCell extends StatefulWidget {
+  const _PackTabbedCell({
     required this.ws,
     required this.thing,
+    required this.cardName,
     required this.manifestWord,
     required this.slot,
+    required this.guide,
+    required this.activeTab,
+    required this.onTab,
   });
   final WorkspaceController ws;
   final int thing;
+  final String cardName;
   final String manifestWord;
   final String slot;
+  final CardGuide? guide;
+  final String? activeTab;
+  final ValueChanged<String> onTab;
 
   @override
-  State<_PackNestedCells> createState() => _PackNestedCellsState();
+  State<_PackTabbedCell> createState() => _PackTabbedCellState();
 }
 
-class _PackNestedCellsState extends State<_PackNestedCells> {
-  final Set<String> _closed = {};
-  bool _initializedFolds = false;
+class _PackTabbedCellState extends State<_PackTabbedCell> {
   final Map<String, String> _errors = {};
   String? _ownedManifest;
 
   @override
-  void didUpdateWidget(_PackNestedCells oldWidget) {
+  void didUpdateWidget(_PackTabbedCell oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.thing != widget.thing ||
         oldWidget.manifestWord != widget.manifestWord ||
         oldWidget.slot != widget.slot) {
       _ownedManifest = null;
       _errors.clear();
-      _closed.clear();
-      _initializedFolds = false;
     }
   }
 
   String get _manifest =>
       _ownedManifest ?? EffectCode.source(widget.manifestWord);
 
-  void _ensureInitialFolds(List<({String role, String path})> cells) {
-    if (_initializedFolds) return;
-    _initializedFolds = true;
-    // Start with the `.ui.js` sub-cell collapsed when executable steps exist so
-    // the nested notebook immediately shows every step's code alongside the UI header.
-    if (cells.length >= 2) {
-      for (final c in cells) {
-        if (c.role == 'Vism UI') _closed.add(c.path.split('/').last);
-      }
-    }
-  }
-
   void _saveSubFile(String subPath, String text) {
     final ws = widget.ws;
     final fileName = subPath.split('/').last;
     void writeAndReload(String targetPath) {
       writeText(targetPath, text);
-      if (targetPath.endsWith('.ui.js') || targetPath.endsWith('/ui.js')) {
+      if (targetPath.endsWith('.md') || targetPath.endsWith('.json')) {
+        if (mounted) setState(() => _errors.remove(fileName));
+        ws.reread();
+      } else if (targetPath.endsWith('.ui.js') ||
+          targetPath.endsWith('/ui.js')) {
         reloadAgentShelves(ws);
         if (mounted) setState(() => _errors.remove(fileName));
       } else {
@@ -604,132 +756,111 @@ class _PackNestedCellsState extends State<_PackNestedCells> {
       widget.slot,
     );
     _ownedManifest = toManifest;
-    final newDir = toManifest.endsWith('.vism')
-        ? toManifest
-        : toManifest.substring(0, toManifest.lastIndexOf('/'));
+    final newDir = vismPackDir(toManifest);
     ws.after(read, (_, _) => writeAndReload('$newDir/$fileName'));
   }
 
   @override
   Widget build(BuildContext context) {
-    final cells = vismPackCells(_manifest);
-    _ensureInitialFolds(cells);
-    return Container(
-      margin: EdgeInsets.fromLTRB(
-        WindowTokens.inset + Shape.s(8),
-        Shape.s(4),
-        WindowTokens.inset,
-        Shape.s(8),
-      ),
-      padding: EdgeInsets.only(left: Shape.s(8)),
-      decoration: BoxDecoration(
-        border: Border(
-          left: BorderSide(
-            color: Accent.fill.withValues(alpha: 0.45),
-            width: 2,
-          ),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [for (final c in cells) _subCell(c.role, c.path)],
-      ),
-    );
-  }
+    final pack = readVismPack(_manifest);
+    if (pack == null) return const SizedBox.shrink();
+    final fileMap = <String, String>{};
+    final tabs = <({String id, String label})>[];
+    for (final step in pack.steps) {
+      final name = step.split('/').last;
+      fileMap[name] = step;
+      tabs.add((id: name, label: name));
+    }
+    if (pack.uiFile case final ui?) {
+      final name = ui.split('/').last;
+      fileMap[name] = ui;
+      tabs.add((id: name, label: name));
+    }
+    if (pack.exampleFile case final ex?) {
+      final name = ex.split('/').last;
+      fileMap[name] = ex;
+      tabs.add((id: name, label: name));
+    }
+    final hasGuide = widget.guide != null || pack.readmeFile != null;
+    if (hasGuide) {
+      tabs.add((id: 'guide', label: 'Guide'));
+    }
+    if (tabs.isEmpty) return const SizedBox.shrink();
 
-  Widget _subCell(String role, String path) {
-    final name = path.split('/').last;
-    final open = !_closed.contains(name);
-    final err = _errors[name] ?? '';
-    return Padding(
-      padding: EdgeInsets.only(bottom: Shape.s(6)),
-      child: Container(
-        decoration: BoxDecoration(
-          color: WindowTokens.well,
-          borderRadius: Shape.round(WindowTokens.radius),
-          border: Border.all(color: WindowTokens.line),
+    final firstCodeId = pack.steps.isNotEmpty
+        ? pack.steps.first.split('/').last
+        : tabs.first.id;
+    final requested = widget.activeTab;
+    final activeId = requested == 'code'
+        ? firstCodeId
+        : (requested != null && tabs.any((t) => t.id == requested)
+              ? requested
+              : firstCodeId);
+    final activePath = activeId == 'guide'
+        ? pack.readmeFile
+        : fileMap[activeId];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _CellTabBar(
+          tabs: tabs,
+          activeId: activeId,
+          onSelect: widget.onTab,
+          trailing: activePath == null
+              ? null
+              : Tip(
+                  'Open ${activePath.split('/').last} in ${externalEditorName()}',
+                  child: Pressable(
+                    onTap: () => openInEditor(activePath),
+                    builder: (_, h) => Glyph(
+                      AppGlyphs.link,
+                      size: 11,
+                      color: h ? Grey.g95 : Grey.g56,
+                      fade: true,
+                    ),
+                  ),
+                ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              height: Shape.z(22),
-              padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Pressable(
-                      onTap: () => setState(() {
-                        if (!_closed.remove(name)) _closed.add(name);
-                      }),
-                      builder: (_, hot) => Row(
-                        key: ValueKey('vism-subcell-head:$name'),
-                        children: [
-                          DisclosureTriangle(open: open, hot: hot),
-                          SizedBox(width: Shape.s(5)),
-                          Text(
-                            role,
-                            style: TextStyles.micro(Accent.ink)
-                                .copyWith(fontWeight: FontWeight.w700),
-                          ),
-                          SizedBox(width: Shape.s(6)),
-                          Flexible(
-                            child: Text(
-                              name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyles.micro(
-                                hot ? Grey.g95 : Grey.g76,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Tip(
-                    'Open in ${externalEditorName()}',
-                    child: Pressable(
-                      onTap: () => openInEditor(path),
-                      builder: (_, h) => Glyph(
-                        AppGlyphs.link,
-                        size: 11,
-                        color: h ? Grey.g95 : Grey.g56,
-                        fade: true,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+        if (activeId == 'guide' && widget.guide != null)
+          CodeGuideView(
+            cardName: widget.cardName,
+            guide: widget.guide!,
+            readmePath: pack.readmeFile,
+            onSaveReadme: pack.readmeFile == null
+                ? null
+                : (text) => _saveSubFile(pack.readmeFile!, text),
+          )
+        else if (activePath != null)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              WindowTokens.inset,
+              Shape.s(6),
+              WindowTokens.inset,
+              Shape.s(8),
             ),
-            if (open)
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  Shape.s(6),
-                  0,
-                  Shape.s(6),
-                  Shape.s(6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                CodeField(
+                  activePath,
+                  (text) => _saveSubFile(activePath, text),
+                  key: ValueKey('vism-subcell-code:$activePath'),
+                  fit: true,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    CodeField(
-                      path,
-                      (text) => _saveSubFile(path, text),
-                      key: ValueKey('vism-subcell-code:$path'),
-                      fit: true,
+                if ((_errors[activeId] ?? '').isNotEmpty)
+                  Padding(
+                    padding: EdgeInsets.only(top: Shape.s(4)),
+                    child: Text(
+                      _errors[activeId]!,
+                      style: TextStyles.micro(Role.error),
                     ),
-                    if (err.isNotEmpty)
-                      Padding(
-                        padding: EdgeInsets.only(top: Shape.s(4)),
-                        child: Text(err, style: TextStyles.micro(Role.error)),
-                      ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
