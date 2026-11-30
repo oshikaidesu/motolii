@@ -594,7 +594,8 @@ std::string isf_wgsl(const std::string& text, const std::string& name,
       "RENDERSIZE.x, (1.0 - isf_here.y) * RENDERSIZE.y, gl_FragCoord.zw)\n";
   glsl +=
       "#define textureSize(i, l) ivec2(vec2(textureSize(i, l)) * frameRect.zw "
-      "+ 0.5)\n#define isf_fetch(i, p, l) texelFetch(i, ivec2(p) + "
+      "+ 0.5)\n#define isf_fetch(i, p, l) texelFetch(i, ivec2(int((p).x), "
+      "int(RENDERSIZE.y) - 1 - int((p).y)) + "
       "ivec2(frameRect.xy * RENDERSIZE / passRect.zw + 0.5), l)\n";
 
   if (!vertex.empty()) {

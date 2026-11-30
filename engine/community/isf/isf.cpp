@@ -176,17 +176,36 @@ std::string isf_file(const std::string& asked) {
   const auto when = std::filesystem::last_write_time(file, missing);
   const auto size = std::filesystem::file_size(file, missing);
   if (missing) return "";
+  std::string vsStamp;
+  const auto vsPath = std::filesystem::path(file).replace_extension(".vs");
+  std::error_code vsErr;
+  if (std::filesystem::exists(vsPath, vsErr)) {
+    const auto vsWhen = std::filesystem::last_write_time(vsPath, vsErr);
+    const auto vsSize = std::filesystem::file_size(vsPath, vsErr);
+    if (!vsErr)
+      vsStamp = "|vs:" + std::to_string((long long)vsWhen.time_since_epoch().count()) +
+                ":" + std::to_string(vsSize);
+  }
   const std::string key =
-      "isf 18|" + file + "|" +
+      "isf 19|" + file + "|" +
       std::to_string((long long)when.time_since_epoch().count()) + "|" +
-      std::to_string(size);
+      std::to_string(size) + vsStamp;
 #else
   struct stat st{};
   if (stat(file.c_str(), &st) != 0) return "";
-  const std::string key = "isf 18|" + file + "|" +
+  std::string vsStamp;
+  const std::string vsPath =
+      std::filesystem::path(file).replace_extension(".vs").generic_string();
+  struct stat vsSt{};
+  if (stat(vsPath.c_str(), &vsSt) == 0) {
+    vsStamp = "|vs:" + std::to_string(vsSt.st_mtimespec.tv_sec) + "." +
+              std::to_string(vsSt.st_mtimespec.tv_nsec) + ":" +
+              std::to_string(vsSt.st_size);
+  }
+  const std::string key = "isf 19|" + file + "|" +
                           std::to_string(st.st_mtimespec.tv_sec) + "." +
                           std::to_string(st.st_mtimespec.tv_nsec) + "|" +
-                          std::to_string(st.st_size);
+                          std::to_string(st.st_size) + vsStamp;
 #endif
   // What each file, as it is now, became: its last good output, or "" if it
   // could not be made.

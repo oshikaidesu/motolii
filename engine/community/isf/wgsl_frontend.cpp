@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -48,10 +49,12 @@
 #include "src/tint/lang/wgsl/sem/call.h"
 #include "src/tint/lang/wgsl/sem/for_loop_statement.h"
 #include "src/tint/lang/wgsl/sem/function.h"
+#include "src/tint/lang/wgsl/sem/if_statement.h"
 #include "src/tint/lang/wgsl/sem/load.h"
 #include "src/tint/lang/wgsl/sem/loop_statement.h"
 #include "src/tint/lang/wgsl/sem/member_accessor_expression.h"
 #include "src/tint/lang/wgsl/sem/statement.h"
+#include "src/tint/lang/wgsl/sem/type_expression.h"
 #include "src/tint/lang/wgsl/sem/value_constructor.h"
 #include "src/tint/lang/wgsl/sem/variable.h"
 #include "src/tint/lang/wgsl/sem/while_statement.h"
@@ -99,36 +102,6 @@ std::string apply_edits(const std::string& src, std::vector<Edit> edits) {
     if (lastBegin != std::string::npos && e.end > lastBegin) continue;
     out.replace(e.begin, e.end - e.begin, e.text);
     lastBegin = e.begin;
-  }
-  return out;
-}
-
-bool is_ident(char c) { return std::isalnum((unsigned char)c) || c == '_'; }
-
-// Replaces whole-word occurrences of `from` with `to`, skipping `.member` names.
-std::string replace_ident(const std::string& src, const std::string& from,
-                          const std::string& to) {
-  if (from.empty() || from == to) return src;
-  std::string out;
-  out.reserve(src.size() + 64);
-  size_t pos = 0;
-  while (true) {
-    const size_t hit = src.find(from, pos);
-    if (hit == std::string::npos) {
-      out.append(src, pos, std::string::npos);
-      break;
-    }
-    const bool leftOk =
-        hit == 0 || (!is_ident(src[hit - 1]) && src[hit - 1] != '.');
-    const size_t after = hit + from.size();
-    const bool rightOk = after >= src.size() || !is_ident(src[after]);
-    if (leftOk && rightOk) {
-      out.append(src, pos, hit - pos);
-      out.append(to);
-    } else {
-      out.append(src, pos, after - pos);
-    }
-    pos = after;
   }
   return out;
 }
@@ -300,8 +273,21 @@ bool is_premul_vec4_expr(const tint::Program& prog,
   return false;
 }
 
-// Checks whether `cond` compares something `<=` or `<` a small zero threshold
-// (e.g. `c.a <= 0.0`, `a <= 0.001`, `a < 1e-4`), allowing `||` clauses.
+// Checks whether `expr` reads an alpha channel (`.a`/`.w`) or an alpha-named variable.
+bool is_alpha_expr(const tint::ast::Expression* expr) {
+  if (!expr) return false;
+  std::string obj;
+  if (match_alpha_member(expr, obj)) return true;
+  if (const auto* id = expr->As<tint::ast::IdentifierExpression>()) {
+    const std::string n = id->identifier->symbol.Name();
+    return n == "a" || n == "alpha" || n == "srcAlpha" || n == "inAlpha" ||
+           n.ends_with("_a") || n.ends_with("_alpha") || n.ends_with("Alpha");
+  }
+  return false;
+}
+
+// Checks whether `cond` compares an alpha expression `<=` or `<` a small zero
+// threshold (e.g. `c.a <= 0.0`, `a <= 0.001`), allowing `||` clauses.
 bool is_zero_threshold_cond(const tint::ast::Expression* cond) {
   if (!cond) return false;
   const auto* bin = cond->As<tint::ast::BinaryExpression>();
@@ -310,7 +296,8 @@ bool is_zero_threshold_cond(const tint::ast::Expression* cond) {
     return is_zero_threshold_cond(bin->lhs) || is_zero_threshold_cond(bin->rhs);
   if (bin->IsLessThanEqual() || bin->IsLessThan()) {
     double v = 1.0;
-    if (is_const_literal_value(bin->rhs, v) && v >= 0.0 && v <= 0.0011)
+    if (is_alpha_expr(bin->lhs) && is_const_literal_value(bin->rhs, v) &&
+        v >= 0.0 && v <= 0.0011)
       return true;
   }
   return false;
@@ -409,17 +396,21 @@ void wgsl_frame_wrap(std::string& code) {
   }
   if (!fragFn || !uvParam || !fragFn->body) return;
 
-  // Locate `struct <uniformStructName> {`.
+  // Locate `struct <uniformStructName> {` and check whether it declares `resolution`.
   const tint::ast::Struct* uniformStructDecl = nullptr;
+  bool hasResolutionField = false;
   for (const auto* td : prog.AST().TypeDecls()) {
     if (const auto* st = td->As<tint::ast::Struct>()) {
       if (st->name->symbol.Name() == uniformStructName) {
         uniformStructDecl = st;
+        for (const auto* m : st->members)
+          if (m->name->symbol.Name() == "resolution") hasResolutionField = true;
         break;
       }
     }
   }
   if (!uniformStructDecl) return;
+  if (!hasResolutionField) posParam = nullptr;
 
   std::vector<Edit> edits;
   const std::string uvName = uvParam->name->symbol.Name();
@@ -477,6 +468,9 @@ void wgsl_frame_wrap(std::string& code) {
     const bool isSample = bi->Fn() == tint::wgsl::BuiltinFn::kTextureSample;
     const bool isLevel = bi->Fn() == tint::wgsl::BuiltinFn::kTextureSampleLevel;
     if (!isSample && !isLevel) continue;
+    // Skip calls with optional `offset` argument (`frame_sample`/`frame_level` take 3/4 args).
+    if (isSample && call->args.Length() != 3) continue;
+    if (isLevel && call->args.Length() != 4) continue;
     if (!primaryTexName.empty()) {
       if (call->args.IsEmpty()) continue;
       const auto* id = call->args[0]->As<tint::ast::IdentifierExpression>();
@@ -624,26 +618,54 @@ bool wgsl_emit_fused_node(const std::string& wgsl, size_t k, bool pointwiseSksl,
   }
   if (!mainFn || !mainFn->body) return false;
 
-  std::vector<Edit> stripEdits;
+  std::vector<Edit> edits;
+  std::vector<std::pair<size_t, size_t>> erasedSpans;
+  auto addErase = [&](size_t b, size_t e) {
+    edits.push_back({b, e, ""});
+    erasedSpans.push_back({b, e});
+  };
+  auto isErased = [&](size_t b, size_t e) {
+    for (const auto& [eb, ee] : erasedSpans)
+      if (b >= eb && e <= ee) return true;
+    return false;
+  };
+
   for (const auto* d : prog.AST().DiagnosticDirectives()) {
     auto [b, e] = idx.span(d->source.range);
     const size_t semi = wgsl.find(';', e);
     if (semi != std::string::npos) e = semi + 1;
-    stripEdits.push_back({b, e, ""});
+    addErase(b, e);
   }
+  const tint::sem::GlobalVariable* uniformGlobal = nullptr;
+  std::set<const tint::sem::GlobalVariable*> renameGlobals;
   for (const auto* var : prog.AST().GlobalVariables()) {
     const auto* gv = prog.Sem().Get<tint::sem::GlobalVariable>(var);
     if (gv && gv->Attributes().binding_point.has_value()) {
+      if (!uniformVar.empty() && uniformBytes > 0 &&
+          var->name->symbol.Name() == uniformVar) {
+        uniformGlobal = gv;
+      }
       auto [b, e] = global_var_span(wgsl, idx, var);
-      stripEdits.push_back({b, e, ""});
+      addErase(b, e);
+    } else if (gv) {
+      renameGlobals.insert(gv);
     }
   }
+  std::set<const tint::sem::Function*> renameFuncs;
   for (const auto* fn : prog.AST().Functions()) {
     const std::string name = fn->name->symbol.Name();
-    if (name == "frame_level" || name == "frame_sample" || fn == mainFn) {
+    if (name == "frame_level" || name == "frame_sample" ||
+        (pointwiseSksl && fn == mainFn)) {
       auto [b, e] = func_span(wgsl, idx, fn);
-      stripEdits.push_back({b, e, ""});
+      addErase(b, e);
+    } else if (fn != mainFn) {
+      if (const auto* sf = prog.Sem().Get(fn)) renameFuncs.insert(sf);
     }
+  }
+  std::set<std::string> renameTypes;
+  for (const auto* td : prog.AST().TypeDecls()) {
+    const std::string name = td->name->symbol.Name();
+    if (!name.empty()) renameTypes.insert(name);
   }
   if (pointwiseSksl) {
     for (const auto* td : prog.AST().TypeDecls()) {
@@ -654,14 +676,13 @@ bool wgsl_emit_fused_node(const std::string& wgsl, size_t k, bool pointwiseSksl,
           if (a->Is<tint::ast::BuiltinAttribute>() ||
               a->Is<tint::ast::LocationAttribute>()) {
             auto [b, e] = attr_span(wgsl, idx, a);
-            stripEdits.push_back({b, e, ""});
+            addErase(b, e);
           }
         }
       }
     }
   }
 
-  // Build wrapper for `mainFn` before stripping it from `body`.
   const std::string pfx = "_n" + std::to_string(k) + "_";
   std::string mainWrapper;
   if (pointwiseSksl) {
@@ -673,6 +694,8 @@ bool wgsl_emit_fused_node(const std::string& wgsl, size_t k, bool pointwiseSksl,
                   "FSOut;\n  " + pfx +
                   "_skslMain(_in, &_out);\n  return _out.sk_FragColor;\n}\n";
   } else {
+    // Rewrite only `mainFn`'s header into `fn _n{k}_run(...) -> vec4<f32> ` so
+    // the function body stays in original source coordinates for Tint Sem edits.
     std::string fragName = "_unused_frag", uvName = "_unused_uv";
     for (const auto* p : mainFn->params) {
       for (const auto* a : p->attributes) {
@@ -680,63 +703,113 @@ bool wgsl_emit_fused_node(const std::string& wgsl, size_t k, bool pointwiseSksl,
         if (is_location_zero(a)) uvName = p->name->symbol.Name();
       }
     }
-    auto [bb, be] = idx.span(mainFn->body->source.range);
+    auto [fb, _] = func_span(wgsl, idx, mainFn);
+    auto [bb, __] = idx.span(mainFn->body->source.range);
     const size_t open = wgsl.find('{', bb);
-    if (open == std::string::npos || be <= open) return false;
-    std::string fnBody = wgsl.substr(open, be - open);
-    if (fnBody.back() != '}') {
-      const size_t close = wgsl.find('}', be > 0 ? be - 1 : 0);
-      if (close != std::string::npos)
-        fnBody = wgsl.substr(open, close - open + 1);
+    if (open == std::string::npos || open <= fb) return false;
+    edits.push_back({fb, open,
+                     "fn " + pfx + "run(" + fragName + ": vec4<f32>, " +
+                         uvName + ": vec2<f32>) -> vec4<f32> "});
+    erasedSpans.push_back({fb, open});
+  }
+
+  // Locate the single pointwise sample call directly via Tint AST/Sem.
+  bool replacedSample = false;
+  for (const auto* node : prog.ASTNodes().Objects()) {
+    const auto* call = node->As<tint::ast::CallExpression>();
+    if (!call) continue;
+    const auto* semCall = prog.Sem().Get<tint::sem::Call>(call);
+    if (!semCall) continue;
+    bool isSampleCall = false;
+    if (const auto* bi = semCall->Target()->As<tint::sem::BuiltinFn>()) {
+      if (bi->Fn() == tint::wgsl::BuiltinFn::kTextureSample ||
+          bi->Fn() == tint::wgsl::BuiltinFn::kTextureSampleLevel)
+        isSampleCall = true;
+    } else if (const auto* uf = semCall->Target()->As<tint::sem::Function>()) {
+      const std::string uname = uf->Declaration()->name->symbol.Name();
+      if (uname == "frame_sample" || uname == "frame_level")
+        isSampleCall = true;
     }
-    mainWrapper = "fn " + pfx + "run(" + fragName + ": vec4<f32>, " + uvName +
-                  ": vec2<f32>) -> vec4<f32> " + fnBody + "\n";
+    if (!isSampleCall) continue;
+    auto [cb, ce] = idx.span(call->source.range);
+    if (ce < wgsl.size() && wgsl[ce - 1] != ')') {
+      int d = 0;
+      for (size_t i = cb; i < wgsl.size(); ++i) {
+        if (wgsl[i] == '(') ++d;
+        else if (wgsl[i] == ')' && --d == 0) {
+          ce = i + 1;
+          break;
+        }
+      }
+    }
+    if (isErased(cb, ce)) continue;
+    if (!sampleExpr.empty() && wgsl.substr(cb, ce - cb) != sampleExpr) continue;
+    edits.push_back({cb, ce, "_m_in"});
+    erasedSpans.push_back({cb, ce});
+    replacedSample = true;
+    break;
   }
+  if (!replacedSample) return false;
 
-  std::string body = apply_edits(wgsl, std::move(stripEdits));
-
-  // Replace the single pointwise sample expression with `_m_in`.
-  if (const size_t p = body.find(sampleExpr); p != std::string::npos) {
-    body.replace(p, sampleExpr.size(), "_m_in");
-  } else if (const size_t p2 = mainWrapper.find(sampleExpr);
-             p2 != std::string::npos) {
-    mainWrapper.replace(p2, sampleExpr.size(), "_m_in");
-  } else {
-    return false;
+  // Scope-aware Tint Sem renaming: only declaration identifiers and semantically
+  // bound references are renamed, never struct fields, shadowed locals, or comments.
+  const std::string fieldRef = "_m_u._n" + std::to_string(k);
+  for (const auto* td : prog.AST().TypeDecls()) {
+    auto [b, e] = idx.span(td->name->source.range);
+    if (!isErased(b, e)) edits.push_back({b, e, pfx + td->name->symbol.Name()});
   }
-
-  // Collect all top-level user declaration names from Tint AST (excluding
-  // `main`, `frame_level`, `frame_sample`, and binding variables).
-  std::vector<std::string> decls;
-  std::set<std::string> seen;
-  auto pushDecl = [&](const std::string& n) {
-    if (!n.empty() && n != "main" && n != "frame_level" &&
-        n != "frame_sample" && seen.insert(n).second)
-      decls.push_back(n);
-  };
-  for (const auto* td : prog.AST().TypeDecls())
-    pushDecl(td->name->symbol.Name());
-  for (const auto* fn : prog.AST().Functions())
-    pushDecl(fn->name->symbol.Name());
+  for (const auto* fn : prog.AST().Functions()) {
+    const auto* sf = prog.Sem().Get(fn);
+    if (!sf || renameFuncs.count(sf) == 0) continue;
+    auto [b, e] = idx.span(fn->name->source.range);
+    if (!isErased(b, e)) edits.push_back({b, e, pfx + fn->name->symbol.Name()});
+  }
   for (const auto* var : prog.AST().GlobalVariables()) {
     const auto* gv = prog.Sem().Get<tint::sem::GlobalVariable>(var);
-    if (gv && gv->Attributes().binding_point.has_value()) continue;
-    pushDecl(var->name->symbol.Name());
+    if (!gv || renameGlobals.count(gv) == 0) continue;
+    auto [b, e] = idx.span(var->name->source.range);
+    if (!isErased(b, e)) edits.push_back({b, e, pfx + var->name->symbol.Name()});
+  }
+  for (const auto* node : prog.ASTNodes().Objects()) {
+    if (const auto* id = node->As<tint::ast::IdentifierExpression>()) {
+      auto [b, e] = idx.span(id->identifier->source.range);
+      if (isErased(b, e)) continue;
+      if (const auto* val = prog.Sem().GetVal(id)) {
+        if (const auto* vu = val->UnwrapLoad()->As<tint::sem::VariableUser>()) {
+          const auto* gv = vu->Variable()->As<tint::sem::GlobalVariable>();
+          if (gv && gv == uniformGlobal) {
+            edits.push_back({b, e, fieldRef});
+          } else if (gv && renameGlobals.count(gv) > 0) {
+            edits.push_back({b, e, pfx + id->identifier->symbol.Name()});
+          }
+        }
+      } else if (prog.Sem().Get<tint::sem::TypeExpression>(id)) {
+        const std::string n = id->identifier->symbol.Name();
+        if (renameTypes.count(n) > 0) edits.push_back({b, e, pfx + n});
+      }
+    } else if (const auto* call = node->As<tint::ast::CallExpression>()) {
+      if (!call->target) continue;
+      auto [b, e] = idx.span(call->target->identifier->source.range);
+      if (isErased(b, e)) continue;
+      const auto* semCall = prog.Sem().Get<tint::sem::Call>(call);
+      if (!semCall) continue;
+      if (const auto* uf = semCall->Target()->As<tint::sem::Function>()) {
+        if (renameFuncs.count(uf) > 0)
+          edits.push_back({b, e, pfx + call->target->identifier->symbol.Name()});
+      } else if (semCall->Target()->Is<tint::sem::ValueConstructor>()) {
+        const std::string n = call->target->identifier->symbol.Name();
+        if (renameTypes.count(n) > 0) edits.push_back({b, e, pfx + n});
+      }
+    }
   }
 
-  for (const std::string& d : decls) {
-    body = replace_ident(body, d, pfx + d);
-    if (!pointwiseSksl) mainWrapper = replace_ident(mainWrapper, d, pfx + d);
-  }
   if (!uniformVar.empty() && uniformBytes > 0) {
-    const std::string fieldRef = "_m_u._n" + std::to_string(k);
-    body = replace_ident(body, uniformVar, fieldRef);
-    mainWrapper = replace_ident(mainWrapper, uniformVar, fieldRef);
     outStructType = pfx + uniformStruct;
   } else {
     outStructType.clear();
   }
-  outBody = body + "\n" + mainWrapper;
+  outBody = apply_edits(wgsl, std::move(edits));
+  if (!mainWrapper.empty()) outBody += "\n" + mainWrapper;
   return true;
 }
 
@@ -750,18 +823,33 @@ bool wgsl_analyze_shader(const std::string& wgsl, bool isSource, bool hasSpill,
   if (!prog.IsValid()) return false;
   const LineIndex idx(wgsl);
 
-  // Locate fragment entry point and its UV parameter name.
+  // Locate fragment entry point and its `@location(0)` UV semantic variable(s).
   const tint::ast::Function* fragFn = nullptr;
   std::string uvName = "uv";
+  std::set<const tint::sem::Variable*> uvVars;
   for (const auto* fn : prog.AST().Functions()) {
     if (fn->PipelineStage() != tint::ast::PipelineStage::kFragment) continue;
     fragFn = fn;
     for (const auto* p : fn->params) {
       for (const auto* a : p->attributes) {
         if (is_location_zero(a)) {
-          uvName = p->name->symbol.Name();
-          if (uvName.size() > 3 && uvName.ends_with("_on"))
+          const std::string rawUv = p->name->symbol.Name();
+          uvName = rawUv;
+          if (const auto* sv = prog.Sem().Get(p)) uvVars.insert(sv);
+          if (uvName.size() > 3 && uvName.ends_with("_on")) {
             uvName.resize(uvName.size() - 3);
+            // Allow the synthetic `let <uvName> = (<uvName>_on - frameRect.xy) / frameRect.zw`
+            // emitted at the top of `fragFn` by wgsl_frame_wrap().
+            if (fn->body && !fn->body->statements.IsEmpty()) {
+              if (const auto* vd = fn->body->statements[0]
+                                       ->As<tint::ast::VariableDeclStatement>()) {
+                if (vd->variable->name->symbol.Name() == uvName) {
+                  if (const auto* sv = prog.Sem().Get(vd->variable))
+                    uvVars.insert(sv);
+                }
+              }
+            }
+          }
         }
       }
     }
@@ -780,6 +868,52 @@ bool wgsl_analyze_shader(const std::string& wgsl, bool isSource, bool hasSpill,
       -> const tint::ast::Function* {
     if (!st || !st->Function()) return nullptr;
     return st->Function()->Declaration();
+  };
+
+  // Track functions invoked directly (non-loop, single call site) from `fragFn`
+  // with `fragFn`'s `@location(0)` UV passed verbatim (e.g. Tint's `main_inner`).
+  std::set<const tint::ast::Function*> directEntryHelpers;
+  if (fragFn) {
+    std::map<const tint::ast::Function*, int> callCounts;
+    for (const auto* node : prog.ASTNodes().Objects()) {
+      const auto* call = node->As<tint::ast::CallExpression>();
+      if (!call) continue;
+      const auto* semCall = prog.Sem().Get<tint::sem::Call>(call);
+      if (!semCall) continue;
+      if (const auto* uf = semCall->Target()->As<tint::sem::Function>())
+        ++callCounts[uf->Declaration()];
+    }
+    for (const auto* node : prog.ASTNodes().Objects()) {
+      const auto* call = node->As<tint::ast::CallExpression>();
+      if (!call) continue;
+      const auto* semCall = prog.Sem().Get<tint::sem::Call>(call);
+      if (!semCall || !semCall->Stmt()) continue;
+      const auto* uf = semCall->Target()->As<tint::sem::Function>();
+      if (!uf) continue;
+      const auto* callee = uf->Declaration();
+      if (callee == fragFn || callCounts[callee] != 1) continue;
+      if (enclosing_fn(semCall->Stmt()) != fragFn ||
+          stmt_in_loop(semCall->Stmt()))
+        continue;
+      // Record any parameter of `callee` that receives an unmodified `uvVars` argument.
+      for (size_t ai = 0;
+           ai < call->args.Length() && ai < callee->params.Length(); ++ai) {
+        const auto* argId =
+            call->args[ai]->As<tint::ast::IdentifierExpression>();
+        if (!argId) continue;
+        const auto* val = prog.Sem().GetVal(argId);
+        const auto* vu =
+            val ? val->UnwrapLoad()->As<tint::sem::VariableUser>() : nullptr;
+        if (vu && uvVars.count(vu->Variable()) > 0) {
+          directEntryHelpers.insert(callee);
+          if (const auto* psv = prog.Sem().Get(callee->params[ai]))
+            uvVars.insert(psv);
+        }
+      }
+    }
+  }
+  auto is_entry_scope = [&](const tint::ast::Function* f) {
+    return f == fragFn || directEntryHelpers.count(f) > 0;
   };
 
   // Single pass over Tint's semantic AST for member reads, texture calls, and
@@ -897,9 +1031,14 @@ bool wgsl_analyze_shader(const std::string& wgsl, bool isSource, bool hasSpill,
       }
     }
 
-    // 6. Early zero-alpha guard (`if (x <= 0.0) { return vec4(0.0); }` etc.).
+    // 6. Early zero-alpha guard (`if (c.a <= 0.0) { return vec4(0.0); }` etc.).
     if (const auto* ifs = node->As<tint::ast::IfStatement>()) {
-      if (is_zero_threshold_cond(ifs->condition)) {
+      const auto* enc = enclosing_fn(prog.Sem().Get(ifs));
+      const bool inSkslEffect =
+          enc && (enc->name->symbol.Name() == "_skslMain" ||
+                  enc->name->symbol.Name().rfind("effect_", 0) == 0);
+      if ((is_entry_scope(enc) || inSkslEffect) &&
+          is_zero_threshold_cond(ifs->condition)) {
         const auto* s0 = first_inner_stmt(ifs->body);
         if (const auto* r = s0 ? s0->As<tint::ast::ReturnStatement>() : nullptr) {
           if (is_vec4_zero_ctor(prog, r->value)) {
@@ -952,14 +1091,21 @@ bool wgsl_analyze_shader(const std::string& wgsl, bool isSource, bool hasSpill,
       out.pointwise = true;
       out.pointwiseSksl = true;
       out.sampleExpr = expr;
-    } else if (singleSampleCall->args.Length() >= 3) {
-      // Direct UV sample: `sample(tex, samp, uv[, 0.0])`.
+    } else if (is_entry_scope(enclosing_fn(singleSampleStmt)) &&
+               singleSampleCall->args.Length() >= 3) {
+      // Direct UV sample inside `fragFn` or a single-call direct helper (e.g.
+      // Tint's `main_inner`): `uv` must resolve semantically to `@location(0)`.
       const bool texIsIdent =
           singleSampleCall->args[0]->Is<tint::ast::IdentifierExpression>();
       const bool sampIsIdent =
           singleSampleCall->args[1]->Is<tint::ast::IdentifierExpression>();
       const auto* uvArg =
           singleSampleCall->args[2]->As<tint::ast::IdentifierExpression>();
+      const auto* uvVal = uvArg ? prog.Sem().GetVal(uvArg) : nullptr;
+      const auto* uvUser =
+          uvVal ? uvVal->UnwrapLoad()->As<tint::sem::VariableUser>() : nullptr;
+      const bool uvBoundToEntry =
+          uvUser && uvVars.count(uvUser->Variable()) > 0;
       bool lodOk = true;
       if (singleSampleCall->args.Length() == 4) {
         double lod = 1.0;
@@ -968,8 +1114,7 @@ bool wgsl_analyze_shader(const std::string& wgsl, bool isSource, bool hasSpill,
       } else if (singleSampleCall->args.Length() > 4) {
         lodOk = false;
       }
-      if (texIsIdent && sampIsIdent && uvArg &&
-          uvArg->identifier->symbol.Name() == uvName && lodOk) {
+      if (texIsIdent && sampIsIdent && uvBoundToEntry && lodOk) {
         out.pointwise = true;
         out.pointwiseSksl = false;
         out.sampleExpr = expr;
@@ -1042,7 +1187,8 @@ bool wgsl_analyze_shader(const std::string& wgsl, bool isSource, bool hasSpill,
           for (const auto* node : prog.ASTNodes().Objects()) {
             const tint::ast::Expression* outExpr = nullptr;
             if (const auto* ret = node->As<tint::ast::ReturnStatement>()) {
-              outExpr = ret->value;
+              if (is_entry_scope(enclosing_fn(prog.Sem().Get(ret))))
+                outExpr = ret->value;
             } else if (const auto* asgn =
                            node->As<tint::ast::AssignmentStatement>()) {
               if (const auto* id =
@@ -1065,12 +1211,15 @@ bool wgsl_analyze_shader(const std::string& wgsl, bool isSource, bool hasSpill,
                 }
               }
             }
-            // Check pure mul/pow vs add/sub/mix/curve on `rgbAliases`.
+            // Check pure mul/pow vs add/sub/mix/curve on `rgbAliases` (both sides, e.g. `1.0 - c.rgb`).
             if (const auto* bin = node->As<tint::ast::BinaryExpression>()) {
-              if (bin->IsMultiply() && expr_uses_ident(bin->lhs, rgbAliases))
+              if (bin->IsMultiply() &&
+                  (expr_uses_ident(bin->lhs, rgbAliases) ||
+                   expr_uses_ident(bin->rhs, rgbAliases)))
                 pureMulOrPow = true;
               if ((bin->IsAdd() || bin->IsSubtract()) &&
-                  expr_uses_ident(bin->lhs, rgbAliases))
+                  (expr_uses_ident(bin->lhs, rgbAliases) ||
+                   expr_uses_ident(bin->rhs, rgbAliases)))
                 hasAddOrMix = true;
             }
             if (const auto* call = node->As<tint::ast::CallExpression>()) {

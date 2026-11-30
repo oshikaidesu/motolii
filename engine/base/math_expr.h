@@ -101,6 +101,56 @@ class MathExprParser {
       used_var_ = true;
       return v;
     }
+    if (std::isalpha((unsigned char)*p_) || *p_ == '_') {
+      const char* start = p_++;
+      while (*p_ && (std::isalnum((unsigned char)*p_) || *p_ == '_')) ++p_;
+      std::string fn(start, p_);
+      for (char& c : fn) c = (char)std::tolower((unsigned char)c);
+      skip_ws();
+      if (*p_ != '(') {
+        ok_ = false;
+        return 0.0;
+      }
+      ++p_;
+      double a = parse_add();
+      skip_ws();
+      if (*p_ == ')') {
+        ++p_;
+        if (fn == "floor") return std::floor(a);
+        if (fn == "ceil") return std::ceil(a);
+        if (fn == "round") return std::round(a);
+        if (fn == "abs") return std::fabs(a);
+        if (fn == "sqrt") return a >= 0.0 ? std::sqrt(a) : (ok_ = false, 0.0);
+        ok_ = false;
+        return 0.0;
+      }
+      if (*p_ == ',') {
+        ++p_;
+        double b = parse_add();
+        skip_ws();
+        if (*p_ == ')') {
+          ++p_;
+          if (fn == "min") return a < b ? a : b;
+          if (fn == "max") return a > b ? a : b;
+          if (fn == "pow") return std::pow(a, b);
+          if (fn == "mod" || fn == "fmod")
+            return b != 0.0 ? std::fmod(a, b) : (ok_ = false, 0.0);
+          ok_ = false;
+          return 0.0;
+        }
+        if (*p_ == ',') {
+          ++p_;
+          double c = parse_add();
+          skip_ws();
+          if (*p_ == ')') {
+            ++p_;
+            if (fn == "clamp") return a < b ? b : (a > c ? c : a);
+          }
+        }
+      }
+      ok_ = false;
+      return 0.0;
+    }
     char* end = nullptr;
     const double v = std::strtod(p_, &end);
     if (end == p_) {

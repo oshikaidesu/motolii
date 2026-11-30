@@ -44,23 +44,36 @@ bool isf_pass_size(const rapidjson::Value& p, const char* k, const char* side,
                   [](unsigned char c) { return std::isdigit(c) || c == '.'; }))
     return said = "a" + std::to_string((int)std::strtod(e.c_str(), nullptr)),
            true;
-  // Evaluate $WIDTH / $HEIGHT expressions directly via eval_math_expr.
-  double v = -1.0;
+  // Evaluate $WIDTH / $HEIGHT expressions with distinct probes for each axis
+  // so linear scale along `side` is separated from constant/cross-axis expressions.
+  const std::string ownVar = std::string("$") + side;
+  double v1 = -1.0, v2 = -1.0;
   bool usedVar = false;
-  const bool ok = eval_math_expr(
-      e.c_str(), v,
-      [](const std::string& name, double& val) {
-        if (name == "$WIDTH" || name == "$HEIGHT") {
-          val = 1000.0;
-          return true;
-        }
-        return false;
-      },
-      &usedVar);
-  if (!ok || v <= 0) return false;
-  if (usedVar)
-    return std::snprintf(out, sizeof out, "s%g", v / 1000.0), said = out, true;
-  return said = "a" + std::to_string((int)v), true;
+  auto probe = [&](double ownVal, double otherVal, double& res) {
+    return eval_math_expr(
+        e.c_str(), res,
+        [&](const std::string& name, double& val) {
+          if (name == ownVar) {
+            val = ownVal;
+            return true;
+          }
+          if (name == "$WIDTH" || name == "$HEIGHT") {
+            val = otherVal;
+            return true;
+          }
+          return false;
+        },
+        &usedVar);
+  };
+  if (!probe(1000.0, 1000.0, v1) || v1 <= 0) return false;
+  if (!usedVar) return said = "a" + std::to_string((int)v1), true;
+  if (probe(2000.0, 1000.0, v2) && std::abs(v2 - 2.0 * v1) < 1e-3)
+    return std::snprintf(out, sizeof out, "s%g", v1 / 1000.0), said = out, true;
+  // Cross-axis or affine expression (e.g. `min($WIDTH, 512)`): if doubling `ownVar`
+  // did not change the result, treat as absolute pixel size; otherwise scale ratio.
+  if (v2 > 0 && std::abs(v2 - v1) < 1e-3)
+    return said = "a" + std::to_string((int)v1), true;
+  return std::snprintf(out, sizeof out, "s%g", v1 / 1000.0), said = out, true;
 }
 
 bool isf_read_head(const std::string& text, IsfHead& h) {

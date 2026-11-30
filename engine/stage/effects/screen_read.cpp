@@ -251,14 +251,19 @@ bool screen_read(ScreenFx& fx, std::string& code) {
   if (wgsl_reflect(code, refl, reflErr)) {
     if (fx.isCompute) {
       fx.hasStepEntry = refl.hasStepEntry;
+      fx.computeStateReadOnly = refl.computeStateReadOnly;
+      fx.computeStateStride = std::max(4u, refl.computeStateStride);
       fx.computeWgX = refl.wgX;
       fx.computeWgY = refl.wgY;
       fx.stepWgX = refl.stepWgX;
       fx.computeOutBinding = refl.computeOutBinding >= 0 ? refl.computeOutBinding : 0;
+      fx.computeOutAccess = refl.computeOutAccess;
+      fx.computeOutFormat = refl.computeOutFormat;
       fx.computeUniformBinding = refl.computeUniformBinding;
       fx.computeStateBinding = refl.computeStateBinding;
       fx.computeInTexBinding = refl.computeInTexBinding;
       fx.computeInSamplerBinding = refl.computeInSamplerBinding;
+      fx.computeMainEntry = refl.computeMainEntry.empty() ? "main" : refl.computeMainEntry;
       // Compute shaders that declare a sampled input texture act as layer
       // filters (`source = false`); shaders without one are generators.
       fx.source = refl.computeInTexBinding < 0;

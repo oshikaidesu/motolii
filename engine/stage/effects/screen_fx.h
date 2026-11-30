@@ -126,13 +126,18 @@ struct ScreenFx {
   // General-purpose WebGPU compute pass (`@compute` + `texture_storage_2d`).
   bool isCompute = false;
   bool hasStepEntry = false;
+  bool computeStateReadOnly = false;
   uint32_t computeStateCount = 0;
+  uint32_t computeStateStride = 16;
   uint32_t computeWgX = 8, computeWgY = 8, stepWgX = 64;
   int computeOutBinding = 0;
+  int computeOutAccess = 0;  // 0 = WriteOnly, 1 = ReadWrite
+  int computeOutFormat = 0;  // 0 = RGBA8Unorm, 1 = RGBA16Float, 2 = RGBA32Float, 3 = BGRA8Unorm
   int computeUniformBinding = -1;
   int computeStateBinding = -1;
   int computeInTexBinding = -1;
   int computeInSamplerBinding = -1;
+  std::string computeMainEntry = "main";
   std::shared_ptr<struct ComputeProgram> computeProg;
   std::shared_ptr<struct ComputeInstance> computeInst;
   // Image count: stage image + one per ISF pass target.
