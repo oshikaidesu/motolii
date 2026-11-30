@@ -26,6 +26,15 @@ namespace {
 
 constexpr int kRenderTimeoutMs = 5000;
 
+int ae_render_timeout_ms(bool exporting) {
+  if (const char* env = std::getenv("MOTOLII_AE_TIMEOUT_MS"); env && *env) {
+    char* end = nullptr;
+    const long v = std::strtol(env, &end, 10);
+    if (end != env && v >= 0) return v == 0 ? 3600000 : (int)v;
+  }
+  return exporting ? 60000 : kRenderTimeoutMs;
+}
+
 // Must match TAG_* in engine/community/after_effects_plugin/src/main.rs.
 enum class ParamTag : uint8_t {
   Float = 0,
@@ -427,7 +436,7 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, Texture* from,
     return fail(msg);
   }
 
-  const int timeoutMs = s.desk.w == 0 ? 60000 : kRenderTimeoutMs;
+  const int timeoutMs = ae_render_timeout_ms(s.desk.w == 0);
   uint8_t dim_b[8] = {};
   if (!r.proc.read_all(dim_b, 8, timeoutMs))
     return fail("reading output dimensions failed");
