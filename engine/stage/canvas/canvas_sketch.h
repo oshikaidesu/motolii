@@ -10,12 +10,16 @@
 // The paint commands arrive as a flat array of doubles, which is built by
 // p5_stand.h. Each command has a header of 12 numbers followed by `n` path or
 // text numbers and `more` gradient numbers. The header is laid out as follows:
-//   p[0]: kind, 1 fill, 2 stroke, 3 text, 4 bitmap.
+//   p[0]: kind, 1 fill, 2 stroke, 3 text, 4 bitmap, 5 push clip, 6 pop
+//   clip, 7 begin an offscreen canvas's isolated paints, 8 end them (p[4]
+//   carries group opacity and p[5] group blend/mask).
 //   p[1..4]: red, green, blue and alpha, each 0 to 255.
-//   p[5]: ThorVG blend method, 0 for none.
+//   p[5]: ThorVG blend method, 0 for none. 17 is destination-out and 18
+//   destination-in, which are masks rather than ThorVG blend methods.
 //   p[6..8]: stroke width, cap and join for strokes. For text, p[6] is the font
 //   size, p[7] the
-//     textAlign value and p[8] the textBaseline value.
+//     textAlign value and p[8] the textBaseline value. For a pushed clip,
+//     p[6] is 1 for evenodd and 0 for nonzero.
 //   p[9]: n, the number of path or text numbers after the header.
 //   p[10]: more, the number of gradient numbers after those.
 //   p[11]: the source line of the call in the sketch, which is used to look up

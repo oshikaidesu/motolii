@@ -13,7 +13,7 @@ function __any(name) {
 // (canvas_sketch.h), each paint its kind (1 fill, 2 stroke, 3 words), colour, blend, line, how many numbers follow of its path
 // (0 move, 1 line, 2 curve, 3 close) and of its gradient and the sketch's line that drew it, its points turned by the matrix as they are told, as the spec says. svgcanvas, which writes the same calls as SVG, took
 // 45 ms a frame in QuickJS for 1161 shapes and this 6, and has no globalCompositeOperation.
-const __blends = { multiply: 1, screen: 2, overlay: 3, darken: 4, lighten: 5, 'color-dodge': 6, 'color-burn': 7, 'hard-light': 8, 'soft-light': 9, difference: 10, exclusion: 11, hue: 12, saturation: 13, color: 14, luminosity: 15, lighter: 16 };   // (ThorVG's BlendMethod)
+const __blends = { multiply: 1, screen: 2, overlay: 3, darken: 4, lighten: 5, 'color-dodge': 6, 'color-burn': 7, 'hard-light': 8, 'soft-light': 9, difference: 10, exclusion: 11, hue: 12, saturation: 13, color: 14, luminosity: 15, lighter: 16, 'destination-out': 17, 'destination-in': 18 };   // (ThorVG's BlendMethod, then masks: canvas_sketch.h)
 const __colours = new Map();
 function __rgba(style) {   // (a colour as p5 itself reads it)
   let c = __colours.get(style);
@@ -32,7 +32,7 @@ function __bitmap_new(bytes, stays) {
 function __bitmap(i) { globalThis.__bytes = __bitmaps[i] || new Uint8Array(0); }
 function __flat(e) {
   const keep = ['fillStyle', 'strokeStyle', 'lineWidth', 'lineCap', 'lineJoin', 'miterLimit', 'globalAlpha', 'globalCompositeOperation', 'font', 'textAlign', 'textBaseline', 'shadowBlur', 'shadowColor', 'shadowOffsetX', 'shadowOffsetY', 'filter', 'imageSmoothingEnabled', 'lineDashOffset'], saved = [];
-  let m = [1, 0, 0, 1, 0, 0], path = [], ux = 0, uy = 0, sx = 0, sy = 0, ops = [], clear = false, seen = 0, dash = [];
+  let m = [1, 0, 0, 1, 0, 0], path = [], ux = 0, uy = 0, sx = 0, sy = 0, ops = [], clear = false, seen = 0, dash = [], clips = [];
   const X = (x, y) => m[0] * x + m[2] * y + m[4], Y = (x, y) => m[1] * x + m[3] * y + m[5];
   const M = (x, y) => { path.push(0, X(x, y), Y(x, y)), ux = sx = x, uy = sy = y; };
   const L = (x, y) => { if (!path.length) return M(x, y); path.push(1, X(x, y), Y(x, y)), ux = x, uy = y; };
@@ -63,17 +63,22 @@ function __flat(e) {
   const bitmap = (id, w, h, x, y, ax = 0, ay = 0, aw = w, ah = h) => ops.push(4, 255, 255, 255, 255 * c.globalAlpha, __blends[c.globalCompositeOperation] || 0, 0, 0, 0, 14, 0, __L, m[0], m[1], m[2], m[3], X(x, y), Y(x, y), id, w, h, ax, ay, aw, ah, c.imageSmoothingEnabled ? 0 : 1);
   const whole_ink = k => typeof k === 'string' ? __rgba(k)[3] === 255 : k.kind && k.stops.every(q => __rgba(q[1])[3] === 255);
   const whole = (x, y, w, h) => X(x, y) <= 0 && Y(x, y) <= 0 && X(x + w, y + h) >= e.width && Y(x + w, y + h) >= e.height && !m[1] && !m[2];   // (a background(): what was painted before is gone)
+  const masked = a => {
+    for (let i = 0; i + 12 <= a.length; i += 12 + a[i + 9] + a[i + 10]) if (a[i + 5] === 17 || a[i + 5] === 18) return true;
+    return false;
+  };
+  const head = (kind, n = 0) => [kind, 0, 0, 0, 0, 0, 0, 0, 0, n, 0, __L];
   const box = (x, y, w, h) => { M(x, y), L(x + w, y), L(x + w, y + h), L(x, y + h), path.push(3), ux = sx, uy = sy; };
   const wipe = () => {   // (the spec's: a canvas told its size again is new; a page's own colour behind it, __adapter_canvas's sheet, is what it then shows)
-    ops = [], clear = true, path = [], m = [1, 0, 0, 1, 0, 0], dash = [];
+    ops = [], clear = true, path = [], m = [1, 0, 0, 1, 0, 0], dash = [], clips = [];
     if (c) Object.assign(c, { fillStyle: '#000000', strokeStyle: '#000000', lineWidth: 1, globalAlpha: 1, globalCompositeOperation: 'source-over', lineDashOffset: 0 });
     if (c && e.sheet) c.fillStyle = e.sheet, c.fillRect(0, 0, e.width, e.height), c.fillStyle = '#000000';
   };
   for (const side of ['width', 'height']) { let size = e[side]; Object.defineProperty(e, side, { get: () => size, set: v => { size = v, wipe(); }, configurable: true, enumerable: true }); }
   const alone = (f) => { const was = path; path = [], f(), path = was; };   // (fillRect and its like leave the path as it was)
   const c = { canvas: e, fillStyle: '#000000', strokeStyle: '#000000', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', miterLimit: 10, globalAlpha: 1, globalCompositeOperation: 'source-over', font: '10px sans-serif', textAlign: 'start', textBaseline: 'alphabetic', shadowBlur: 0, shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0, filter: 'none', imageSmoothingEnabled: true, lineDashOffset: 0,
-    save() { saved.push([m.slice(), keep.map(k => c[k]), dash.slice()]); },
-    restore() { const s = saved.pop(); if (s) m = s[0], keep.forEach((k, i) => c[k] = s[1][i]), dash = s[2]; },
+    save() { saved.push([m.slice(), keep.map(k => c[k]), dash.slice(), clips.length]); },
+    restore() { const s = saved.pop(); if (s) { m = s[0], keep.forEach((k, i) => c[k] = s[1][i]), dash = s[2]; while (clips.length > s[3]) clips.pop(), ops.push(...head(6)); } },
     setTransform(a, b, cc, d, x, y) { m = typeof a === 'object' ? [a.a, a.b, a.c, a.d, a.e, a.f] : [a, b, cc, d, x, y]; }, resetTransform() { m = [1, 0, 0, 1, 0, 0]; }, getTransform() { return { a: m[0], b: m[1], c: m[2], d: m[3], e: m[4], f: m[5] }; },
     transform(a, b, cc, d, x, y) { const [A, B, C2, D, E, F] = m; m = [A * a + C2 * b, B * a + D * b, A * cc + C2 * d, B * cc + D * d, A * x + C2 * y + E, B * x + D * y + F]; },
     translate(x, y) { c.transform(1, 0, 0, 1, x, y); }, scale(x, y) { c.transform(x, 0, 0, y, 0, 0); }, rotate(a) { const q = Math.cos(a), s = Math.sin(a); c.transform(q, s, -s, q, 0, 0); },
@@ -100,9 +105,9 @@ function __flat(e) {
       M(x + a, y), c.arcTo(x + w, y, x + w, y + h, b), c.arcTo(x + w, y + h, x, y + h, d), c.arcTo(x, y + h, x, y, e), c.arcTo(x, y, x + w, y, a), path.push(3), ux = sx, uy = sy;
     },
     fill() { paint(1, c.fillStyle); }, stroke() { paint(2, c.strokeStyle); },
-    fillRect(x, y, w, h) { if (whole(x, y, w, h) && whole_ink(c.fillStyle) && c.globalAlpha === 1 && !__blends[c.globalCompositeOperation]) ops = [], clear = true; alone(() => { box(x, y, w, h), paint(1, c.fillStyle); }); },
+    fillRect(x, y, w, h) { if (!clips.length && whole(x, y, w, h) && whole_ink(c.fillStyle) && c.globalAlpha === 1 && !__blends[c.globalCompositeOperation]) ops = [], clear = true; alone(() => { box(x, y, w, h), paint(1, c.fillStyle); }); },
     strokeRect(x, y, w, h) { alone(() => { box(x, y, w, h), paint(2, c.strokeStyle); }); },
-    clearRect(x, y, w, h) { if (whole(x, y, w, h)) ops = [], clear = true; },
+    clearRect(x, y, w, h) { if (!clips.length && whole(x, y, w, h)) ops = [], clear = true; },
     createLinearGradient(x0, y0, x1, y1) { const g = { kind: 1, x0, y0, r0: 0, x1, y1, r1: 0, stops: [], addColorStop(at, k) { g.stops.push([at, k]); } }; return g; },
     createRadialGradient(x0, y0, r0, x1, y1, r1) { return Object.assign(c.createLinearGradient(x0, y0, x1, y1), { kind: 2, r0, r1 }); }, createConicGradient(a, x, y) { return Object.assign(c.createLinearGradient(x, y, x, y), { kind: 3, a }); }, createPattern() { return { kind: 0, stops: [] }; },
     measureText(t) { return { width: String(t).length * parseFloat(c.font) * 0.5, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 0 }; },
@@ -125,11 +130,23 @@ function __flat(e) {
       if (!from) return;
       if (dx === undefined) dx = a, dy = b, dw = w === undefined ? im.width : w, dh = h === undefined ? im.height : h, a = b = 0, w = im.width, h = im.height;
       const o = from === c ? ops.slice() : from.held(), sx = dw / w, sy = dh / h, U = x => dx + (x - a) * sx, V = y => dy + (y - b) * sy, grow = large() * Math.sqrt(Math.abs(sx * sy)), P = (x, y) => { const u = U(x), v = V(y); ops.push(X(u, v), Y(u, v)); };
+      const callerBlend = __blends[c.globalCompositeOperation] || 0, apart = masked(o) || callerBlend === 17 || callerBlend === 18;
+      if (apart) ops.push(...head(7));
+      let depth = 0;
+      const copyHead = (kind, i) => {   // (what another canvas holds shows where image() says it does; isolated groups apply caller alpha/blend once on end)
+        for (let j = 0; j < 12; ++j) ops.push(j === 6 && kind === 2 ? o[i + 6] * grow : j === 11 ? __L : !apart && j === 4 && kind < 5 ? o[i + 4] * c.globalAlpha : !apart && j === 5 && kind < 5 ? (callerBlend || o[i + 5]) : o[i + j]);
+      };
       for (let i = 0; i < o.length;) {
         const kind = o[i], n = o[i + 9], more = o[i + 10], end = i + 12 + n;
-        for (let j = 0; j < 12; ++j) ops.push(j === 6 && kind !== 3 ? o[i + 6] * grow : j === 11 ? __L : j === 4 ? o[i + 4] * c.globalAlpha : j === 5 ? __blends[c.globalCompositeOperation] || o[i + 5] : o[i + j]);   // (what another canvas holds shows where image() says it does)
+        if (kind === 6) {
+          if (depth > 0) copyHead(kind, i), --depth;
+          i = end + more;
+          continue;
+        }
+        copyHead(kind, i);
+        if (kind === 5) ++depth;
         let q = i + 12;
-        if (kind >= 3) {
+        if (kind === 3 || kind === 4) {
           const part = kind === 4 ? [Math.max(o[q + 9], (a - o[q + 4]) / o[q]), Math.max(o[q + 10], (b - o[q + 5]) / o[q + 3]), Math.min(o[q + 9] + o[q + 11], (a + w - o[q + 4]) / o[q]), Math.min(o[q + 10] + o[q + 12], (b + h - o[q + 5]) / o[q + 3])] : null;   // (the part of a picture asked for: as it stands, not turned)
           ops.push(m[0] * sx * o[q] + m[2] * sy * o[q + 1], m[1] * sx * o[q] + m[3] * sy * o[q + 1], m[0] * sx * o[q + 2] + m[2] * sy * o[q + 3], m[1] * sx * o[q + 2] + m[3] * sy * o[q + 3]), P(o[q + 4], o[q + 5]), q += 6;
           if (part) ops.push(o[q], o[q + 1], o[q + 2], part[0], part[1], part[2] - part[0], part[3] - part[1], c.imageSmoothingEnabled ? 0 : 1), q = end;
@@ -140,10 +157,35 @@ function __flat(e) {
         else if (more) { ops.push(o[q]), P(o[q + 1], o[q + 2]), ops.push(o[q + 3] * grow), P(o[q + 4], o[q + 5]), ops.push(o[q + 6] * grow); for (let j = q + 7; j < q + more; ++j) ops.push(o[j]); }
         i = end + more;
       }
+      while (depth > 0) ops.push(...head(6)), --depth;
+      if (apart) { const end = head(8); end[4] = 255 * c.globalAlpha, end[5] = __blends[c.globalCompositeOperation] || 0; ops.push(...end); }
     },
-    clip() {}, setLineDash(a) { dash = Array.isArray(a) ? a.map(Number).filter(v => isFinite(v) && v >= 0) : []; }, getLineDash() { return dash.slice(); }, isPointInPath() { return false; }, isPointInStroke() { return false; }, getContextAttributes() { return {}; },
-    held() { return ops; }, take() { const o = Float64Array.from(ops), was = clear; ops = [], clear = false; return [was, o]; },
-    fresh() { const o = Float64Array.from(ops.slice(clear ? 0 : seen)), was = clear; clear = false, seen = ops.length; return [was, o]; } };   // (what came since it was last asked, what it holds staying: another canvas's own picture)
+    clip(fillRule) {   // (the path stays, as the spec's clip() leaves it)
+      if (!path.length) return;
+      const rule = fillRule === 'evenodd' ? 1 : 0, h = head(5, path.length);
+      h[6] = rule, clips.push({ rule, path: path.slice() }), ops.push(...h, ...path);
+    }, setLineDash(a) { dash = Array.isArray(a) ? a.map(Number).filter(v => isFinite(v) && v >= 0) : []; }, getLineDash() { return dash.slice(); }, isPointInPath() { return false; }, isPointInStroke() { return false; }, getContextAttributes() { return {}; },
+    held() { return ops; },
+    take() {
+      let use = ops, was = clear;
+      if (masked(ops)) {
+        was = true;
+        if (!clear && globalThis.__canvas === c && Array.isArray(globalThis.__frames)) {
+          const frames = globalThis.__frames, from = globalThis.__from || [], first = from.length ? from[from.length - 1] : 0, prior = [];
+          for (let i = first; i < frames.length; ++i) if (frames[i]) for (let j = 0; j < frames[i].length; ++j) prior.push(frames[i][j]);
+          use = prior.concat(ops);
+        }
+      }
+      const o = Float64Array.from(use);
+      ops = [], clear = false, seen = 0;
+      return [was, o];
+    },
+    fresh() {
+      const at = clear ? 0 : seen, delta = ops.slice(at), cuts = masked(delta);
+      const o = Float64Array.from(cuts ? ops : delta), was = clear || cuts;
+      clear = false, seen = ops.length;
+      return [was, o];
+    } };   // (what came since it was last asked, what it holds staying: another canvas's own picture)
   return c;
 }
 function __element(tag) {
