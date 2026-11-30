@@ -23,7 +23,7 @@ Before designing or reviewing any screen or shared control, read the relevant Ap
 
 - **Pick the right component, not `Chip` for everything.**
   - Exclusive choices (`Full / 1080p / 720p`, `EN / JA`) → **`Segmented`** (`subtle: true` for secondary options).
-  - Contextual help / docs (`?`) → **Floating Popover** (`OverlayPortal`), never an inline article shoving cards down.
+  - Readable docs / guides (`?`) → **Dedicated `ModalCard` reader** (~560px editorial width, comfortable reading scale, Esc/scrim dismiss) — never a cramped floating popover covering sliders or an inline article box shoving cards down.
   - Card-level single action (empty code card, `+ Stroke`, `+ Operator`) → quiet full-width hairline row or inline text action matching `Fill`/`Text` (`Colors ↗`, `Fonts ↗`).
   - Status / subject labels → borderless text + semantic dot or `2px` bar (`ChipLook.status` / `ChipLook.flat`).
 - **Content leads; chrome recedes.** Sliders and editable parameters stay at the top of Inspector cards; secondary hints sit quietly below or inline.

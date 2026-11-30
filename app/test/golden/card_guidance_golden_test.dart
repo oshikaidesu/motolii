@@ -250,7 +250,7 @@ void main() {
                 ),
                 const SizedBox(width: 12),
                 col(
-                  '2. 見出しの ? を押した状態（英語既定 + Translate + Scroll）',
+                  '2. 複数コピー設定済み（ヒント消去・? で読み物を開く）',
                   _cardHost(
                     [fieldCard],
                     movable: const ['Field'],
@@ -260,7 +260,6 @@ void main() {
                       'js_field_push': 0.25,
                       'js_field_rotate': 0,
                     },
-                    flags: const {'v.Field.guide': true},
                     actions: CardActions(
                       onCardEye: (_) {},
                       onCardRemove: (_, _) {},
@@ -325,6 +324,14 @@ void main() {
     await expectLater(
       find.byType(WidgetsApp),
       matchesGoldenFile('goldens/card_guidance_contact.png'),
+    );
+
+    // Tap '?' on the second Field card to open the ModalCard editorial guide reader.
+    await tester.tap(find.byKey(const ValueKey('card-guide:Field')).at(1));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(WidgetsApp),
+      matchesGoldenFile('goldens/card_guide_modal.png'),
     );
   });
 }

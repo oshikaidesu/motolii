@@ -22,6 +22,8 @@ class ModalCard extends StatefulWidget {
     required this.onClose,
     required this.children,
     this.cardKey,
+    this.width = 380,
+    this.headerTrailing,
     this.across = CrossAxisAlignment.start,
   });
 
@@ -34,6 +36,12 @@ class ModalCard extends StatefulWidget {
   /// What the card holds under its heading, and how it lines them up across the card.
   final List<Widget> children;
   final CrossAxisAlignment across;
+
+  /// Logical width of the card (scaled by Shape; clamped to viewport with padding).
+  final double width;
+
+  /// Optional trailing control placed beside the close button in the title row.
+  final Widget? headerTrailing;
 
   /// The key of the card itself, for the tests to find it by.
   final Key? cardKey;
@@ -107,41 +115,51 @@ class _ModalCardState extends State<ModalCard> {
               ),
             ),
             Center(
-              child: Container(
-                key: widget.cardKey,
-                width: Shape.z(380),
-                padding: EdgeInsets.all(Shape.s(16)),
-                decoration: BoxDecoration(
-                  color: WindowTokens.card,
-                  borderRadius: Shape.round(8),
-                  border: Border.all(color: WindowTokens.line),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: widget.across,
-                  children: [
-                    Row(
+              child: Padding(
+                padding: EdgeInsets.all(Shape.s(20)),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: Shape.z(widget.width)),
+                  child: Container(
+                    key: widget.cardKey,
+                    width: double.infinity,
+                    padding: EdgeInsets.all(Shape.s(16)),
+                    decoration: BoxDecoration(
+                      color: WindowTokens.card,
+                      borderRadius: Shape.round(8),
+                      border: Border.all(color: WindowTokens.line),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: widget.across,
                       children: [
-                        Expanded(
-                          child: Text(
-                            widget.title,
-                            style: TextStyles.title(Grey.g95).bold,
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                widget.title,
+                                style: TextStyles.title(Grey.g95).bold,
+                              ),
+                            ),
+                            if (widget.headerTrailing case final extra?) ...[
+                              extra,
+                              SizedBox(width: Shape.s(10)),
+                            ],
+                            Pressable(
+                              tip: 'Close',
+                              onTap: widget.onClose,
+                              builder: (_, hot) => Glyph(
+                                AppGlyphs.close,
+                                size: Shape.z(14),
+                                color: hot ? Grey.g95 : Grey.g56,
+                              ),
+                            ),
+                          ],
                         ),
-                        Pressable(
-                          tip: 'Close',
-                          onTap: widget.onClose,
-                          builder: (_, hot) => Glyph(
-                            AppGlyphs.close,
-                            size: Shape.z(14),
-                            color: hot ? Grey.g95 : Grey.g56,
-                          ),
-                        ),
+                        SizedBox(height: Shape.s(12)),
+                        ...widget.children,
                       ],
                     ),
-                    SizedBox(height: Shape.s(12)),
-                    ...widget.children,
-                  ],
+                  ),
                 ),
               ),
             ),

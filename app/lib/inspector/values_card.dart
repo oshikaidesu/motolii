@@ -24,6 +24,7 @@ import 'package:motolii/widgets/controls.dart'
     show Chip, ChipLook, Pressable, Segmented;
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/media.dart' show Draw, glyph;
+import 'package:motolii/widgets/modal_card.dart' show ModalCard;
 import 'package:motolii/widgets/more_menu.dart';
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
@@ -39,7 +40,6 @@ class ValuesCard extends StatefulWidget {
 class _ValuesCardState extends State<ValuesCard> {
   bool _savingTemp = false;
   String _saveError = '';
-  final _guideLink = LayerLink();
   final _guidePortal = OverlayPortalController();
 
   void _syncGuidePortal(bool show) {
@@ -129,65 +129,41 @@ class _ValuesCardState extends State<ValuesCard> {
                 if (guide != null)
                   OverlayPortal(
                     controller: _guidePortal,
-                    overlayChildBuilder: (_) => Stack(
-                      children: [
-                        Positioned.fill(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.translucent,
-                            onTap: () {
-                              if (_guidePortal.isShowing) _guidePortal.hide();
-                              doc.flag('$k.guide', false);
-                            },
-                          ),
-                        ),
-                        CompositedTransformFollower(
-                          link: _guideLink,
-                          showWhenUnlinked: false,
-                          targetAnchor: Alignment.bottomRight,
-                          followerAnchor: Alignment.topRight,
-                          offset: Offset(Shape.s(42), Shape.s(6)),
-                          child: SizedBox(
-                            width: Shape.z(288),
-                            child: _CardGuidePanel(
-                              key: ValueKey('card-guide-body:${card.name}'),
-                              cardName: card.name,
-                              guide: guide,
-                              floating: true,
-                              onClose: () {
-                                if (_guidePortal.isShowing) _guidePortal.hide();
-                                doc.flag('$k.guide', false);
-                              },
-                            ),
-                          ),
-                        ),
-                      ],
+                    overlayChildBuilder: (_) => _CardGuidePanel(
+                      key: ValueKey('card-guide-body:${card.name}'),
+                      cardName: card.name,
+                      ioSummary: ioSummary,
+                      guide: guide,
+                      modal: true,
+                      onEditCode: editCode,
+                      onClose: () {
+                        if (_guidePortal.isShowing) _guidePortal.hide();
+                        doc.flag('$k.guide', false);
+                      },
                     ),
-                    child: CompositedTransformTarget(
-                      link: _guideLink,
-                      child: Pressable(
-                        key: ValueKey('card-guide:${card.name}'),
-                        tip: guideOpen ? 'Hide Guide' : 'Guide & Examples',
-                        onTap: () {
-                          final next = !guideOpen;
-                          if (hasOverlay) {
-                            if (next && !_guidePortal.isShowing) {
-                              _guidePortal.show();
-                            } else if (!next && _guidePortal.isShowing) {
-                              _guidePortal.hide();
-                            }
+                    child: Pressable(
+                      key: ValueKey('card-guide:${card.name}'),
+                      tip: guideOpen ? 'Hide Guide' : 'Guide & Examples',
+                      onTap: () {
+                        final next = !guideOpen;
+                        if (hasOverlay) {
+                          if (next && !_guidePortal.isShowing) {
+                            _guidePortal.show();
+                          } else if (!next && _guidePortal.isShowing) {
+                            _guidePortal.hide();
                           }
-                          doc.flag('$k.guide', next);
-                        },
-                        builder: (_, h) => Padding(
-                          padding: EdgeInsets.only(right: Shape.s(6)),
-                          child: Text(
-                            '?',
-                            style: TextStyles.micro(
-                              guideOpen
-                                  ? WindowTokens.accent
-                                  : (h ? Grey.g95 : Grey.g56),
-                            ).copyWith(fontWeight: FontWeight.w700),
-                          ),
+                        }
+                        doc.flag('$k.guide', next);
+                      },
+                      builder: (_, h) => Padding(
+                        padding: EdgeInsets.only(right: Shape.s(6)),
+                        child: Text(
+                          '?',
+                          style: TextStyles.micro(
+                            guideOpen
+                                ? WindowTokens.accent
+                                : (h ? Grey.g95 : Grey.g56),
+                          ).copyWith(fontWeight: FontWeight.w700),
                         ),
                       ),
                     ),
@@ -485,8 +461,10 @@ class _ValuesCardState extends State<ValuesCard> {
           _CardGuidePanel(
             key: ValueKey('card-guide-body:${card.name}'),
             cardName: card.name,
+            ioSummary: ioSummary,
             guide: guide,
-            floating: false,
+            modal: false,
+            onEditCode: editCode,
             onClose: () => doc.flag('$k.guide', false),
           ),
         if (hint != null && hint.actions.isEmpty)
@@ -816,14 +794,18 @@ class _CardGuidePanel extends StatefulWidget {
   const _CardGuidePanel({
     super.key,
     required this.cardName,
+    required this.ioSummary,
     required this.guide,
-    required this.floating,
+    required this.modal,
     required this.onClose,
+    this.onEditCode,
   });
   final String cardName;
+  final String ioSummary;
   final CardGuide guide;
-  final bool floating;
+  final bool modal;
   final VoidCallback onClose;
+  final VoidCallback? onEditCode;
 
   @override
   State<_CardGuidePanel> createState() => _CardGuidePanelState();
@@ -929,206 +911,223 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
         : guide.markdown;
     final activeMarkdown = _trimTitleHeading(rawMarkdown);
     final bodyStyle = TextStyles.label(Grey.g76)
-        .copyWith(fontSize: TextStyles.px(11), height: 1.55);
-    final codeStyle = TextStyles.micro(Grey.g91).copyWith(
+        .copyWith(fontSize: TextStyles.px(12.5), height: 1.68);
+    final codeStyle = TextStyles.micro(Grey.g95).copyWith(
       fontFamily: TextStyles.mono,
-      fontSize: TextStyles.px(10),
+      fontSize: TextStyles.px(11),
       backgroundColor: Grey.g20,
     );
-    final floating = widget.floating;
-    final padX = Shape.s(12);
+    final langToggle = canTranslate
+        ? Segmented(
+            subtle: true,
+            compact: true,
+            expand: false,
+            items: [sourceLang, _busy ? '…' : targetLang],
+            itemKeys: const [
+              ValueKey('card-guide-original'),
+              ValueKey('card-guide-translate'),
+            ],
+            index: _showTranslated ? 1 : 0,
+            onChanged: _busy
+                ? null
+                : (i) {
+                    if (i == 0) {
+                      setState(() {
+                        _showTranslated = false;
+                        GuideTranslator.autoTranslate = false;
+                      });
+                    } else if (_translated != null) {
+                      setState(() {
+                        _showTranslated = true;
+                        GuideTranslator.autoTranslate = true;
+                      });
+                    } else {
+                      _translate();
+                    }
+                  },
+          )
+        : null;
+
+    final bodyChildren = <Widget>[
+      if (widget.ioSummary.isNotEmpty)
+        Padding(
+          padding: EdgeInsets.only(bottom: Shape.s(12)),
+          child: Container(
+            padding: EdgeInsets.only(bottom: Shape.s(10)),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: Grey.g20)),
+            ),
+            child: Text(
+              widget.ioSummary,
+              style: TextStyles.micro(Grey.g56)
+                  .copyWith(fontFamily: TextStyles.mono),
+            ),
+          ),
+        ),
+      if (_needsModel && guide.onDownloadModel != null)
+        Padding(
+          padding: EdgeInsets.only(bottom: Shape.s(10)),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Offline $sourceLang→$targetLang model not installed.',
+                  style: TextStyles.label(Grey.g63),
+                ),
+              ),
+              Chip(
+                key: const ValueKey('card-guide-download-model'),
+                label: 'Download',
+                look: ChipLook.action,
+                onTap: _busy ? null : _downloadAndTranslate,
+              ),
+            ],
+          ),
+        )
+      else if (_error != null)
+        Padding(
+          padding: EdgeInsets.only(bottom: Shape.s(10)),
+          child: Text(_error!, style: TextStyles.label(Role.warning)),
+        ),
+      if (activeMarkdown.isNotEmpty)
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: Shape.z(440)),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.only(right: Shape.s(4)),
+            child: MarkdownBody(
+              data: activeMarkdown,
+              softLineBreak: true,
+              styleSheet: MarkdownStyleSheet(
+                p: bodyStyle,
+                pPadding: EdgeInsets.only(bottom: Shape.s(8)),
+                strong: bodyStyle.copyWith(
+                  color: Grey.g95,
+                  fontWeight: FontWeight.w600,
+                ),
+                h1: TextStyles.title(Grey.g95).copyWith(
+                  fontSize: TextStyles.px(15),
+                  fontWeight: FontWeight.w700,
+                  height: 1.4,
+                ),
+                h1Padding: EdgeInsets.only(top: Shape.s(6), bottom: Shape.s(6)),
+                h2: TextStyles.label(Grey.g95).copyWith(
+                  fontSize: TextStyles.px(13),
+                  fontWeight: FontWeight.w700,
+                  height: 1.4,
+                ),
+                h2Padding: EdgeInsets.only(
+                  top: Shape.s(14),
+                  bottom: Shape.s(6),
+                ),
+                h3: TextStyles.label(Grey.g91).copyWith(
+                  fontSize: TextStyles.px(12.5),
+                  fontWeight: FontWeight.w600,
+                ),
+                h3Padding: EdgeInsets.only(
+                  top: Shape.s(10),
+                  bottom: Shape.s(4),
+                ),
+                listBullet: bodyStyle.copyWith(color: Grey.g56),
+                listIndent: Shape.s(18),
+                listBulletPadding: EdgeInsets.only(right: Shape.s(6)),
+                code: codeStyle,
+                codeblockPadding: EdgeInsets.all(Shape.s(12)),
+                codeblockDecoration: BoxDecoration(
+                  color: Grey.g07,
+                  borderRadius: Shape.round(6),
+                  border: Border.all(color: Grey.g20),
+                ),
+                blockSpacing: Shape.s(8),
+              ),
+            ),
+          ),
+        ),
+      if (guide.onTryExample != null || widget.onEditCode != null)
+        Container(
+          margin: EdgeInsets.only(top: Shape.s(14)),
+          padding: EdgeInsets.only(top: Shape.s(12)),
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: Grey.g20)),
+          ),
+          child: Row(
+            children: [
+              if (widget.onEditCode case final edit?)
+                Pressable(
+                  onTap: () {
+                    if (widget.modal) widget.onClose();
+                    edit();
+                  },
+                  builder: (_, hot) => Text(
+                    'Open Code ↗',
+                    style: TextStyles.label(hot ? Grey.g95 : Grey.g63),
+                  ),
+                ),
+              const Spacer(),
+              if (guide.onTryExample case final tryEx?)
+                Pressable(
+                  key: const ValueKey('card-guide-try-example'),
+                  onTap: () {
+                    tryEx();
+                    if (widget.modal) widget.onClose();
+                  },
+                  builder: (_, hot) => Container(
+                    height: Shape.z(30),
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(14)),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: hot ? WindowTokens.accentHot : WindowTokens.accent,
+                      borderRadius: Shape.round(6),
+                    ),
+                    child: Text(
+                      guide.exampleLabel ?? 'Try Example',
+                      style: TextStyles.label(WindowTokens.onAccent)
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+    ];
+
+    if (widget.modal) {
+      return ModalCard(
+        title: widget.cardName,
+        width: 560,
+        headerTrailing: langToggle,
+        onClose: widget.onClose,
+        across: CrossAxisAlignment.stretch,
+        children: bodyChildren,
+      );
+    }
+
     return Container(
-      margin: floating ? null : EdgeInsets.only(bottom: Shape.s(8)),
+      margin: EdgeInsets.only(bottom: Shape.s(8)),
+      padding: EdgeInsets.all(Shape.s(12)),
       decoration: BoxDecoration(
-        color: floating ? (Grey.light ? Grey.g13 : Grey.g15) : Grey.g10,
-        borderRadius: floating ? Shape.round(9) : null,
-        border: floating
-            ? Border.all(color: Grey.g100.withValues(alpha: 0.15), width: 0.5)
-            : Border.symmetric(horizontal: BorderSide(color: Grey.g20)),
-        boxShadow: floating ? WindowTokens.lift : null,
+        color: Grey.g10,
+        border: Border.symmetric(horizontal: BorderSide(color: Grey.g20)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(padX, Shape.s(10), padX, Shape.s(4)),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
+          if (langToggle != null)
+            Padding(
+              padding: EdgeInsets.only(bottom: Shape.s(8)),
+              child: Row(
+                children: [
+                  Text(
                     widget.cardName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyles.label(Grey.g95)
                         .copyWith(fontWeight: FontWeight.w600),
                   ),
-                ),
-                if (canTranslate) ...[
-                  SizedBox(width: Shape.s(8)),
-                  Segmented(
-                    subtle: true,
-                    compact: true,
-                    expand: false,
-                    items: [sourceLang, _busy ? '…' : targetLang],
-                    itemKeys: const [
-                      ValueKey('card-guide-original'),
-                      ValueKey('card-guide-translate'),
-                    ],
-                    index: _showTranslated ? 1 : 0,
-                    onChanged: _busy
-                        ? null
-                        : (i) {
-                            if (i == 0) {
-                              setState(() {
-                                _showTranslated = false;
-                                GuideTranslator.autoTranslate = false;
-                              });
-                            } else if (_translated != null) {
-                              setState(() {
-                                _showTranslated = true;
-                                GuideTranslator.autoTranslate = true;
-                              });
-                            } else {
-                              _translate();
-                            }
-                          },
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (_needsModel && guide.onDownloadModel != null)
-            Padding(
-              padding: EdgeInsets.fromLTRB(padX, Shape.s(4), padX, Shape.s(4)),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Offline $sourceLang→$targetLang model not installed.',
-                      style: TextStyles.micro(Grey.g63),
-                    ),
-                  ),
-                  Chip(
-                    key: const ValueKey('card-guide-download-model'),
-                    label: 'Download',
-                    look: ChipLook.action,
-                    onTap: _busy ? null : _downloadAndTranslate,
-                  ),
+                  const Spacer(),
+                  langToggle,
                 ],
               ),
-            )
-          else if (_error != null)
-            Padding(
-              padding: EdgeInsets.fromLTRB(padX, Shape.s(4), padX, 0),
-              child: Text(_error!, style: TextStyles.micro(Role.warning)),
             ),
-          if (activeMarkdown.isNotEmpty)
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: Shape.z(240)),
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(
-                  padX,
-                  Shape.s(4),
-                  padX,
-                  Shape.s(10),
-                ),
-                child: MarkdownBody(
-                  data: activeMarkdown,
-                  softLineBreak: true,
-                  styleSheet: MarkdownStyleSheet(
-                    p: bodyStyle,
-                    pPadding: EdgeInsets.only(bottom: Shape.s(4)),
-                    strong: bodyStyle.copyWith(
-                      color: Grey.g95,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    h1: TextStyles.label(Grey.g95).copyWith(
-                      fontSize: TextStyles.px(12),
-                      fontWeight: FontWeight.w600,
-                      height: 1.4,
-                    ),
-                    h1Padding: EdgeInsets.only(
-                      top: Shape.s(4),
-                      bottom: Shape.s(4),
-                    ),
-                    h2: TextStyles.label(Grey.g95).copyWith(
-                      fontSize: TextStyles.px(11),
-                      fontWeight: FontWeight.w600,
-                      height: 1.4,
-                    ),
-                    h2Padding: EdgeInsets.only(
-                      top: Shape.s(8),
-                      bottom: Shape.s(3),
-                    ),
-                    h3: TextStyles.label(Grey.g91).copyWith(
-                      fontSize: TextStyles.px(11),
-                      fontWeight: FontWeight.w600,
-                    ),
-                    h3Padding: EdgeInsets.only(
-                      top: Shape.s(6),
-                      bottom: Shape.s(2),
-                    ),
-                    listBullet: bodyStyle.copyWith(color: Grey.g56),
-                    listIndent: Shape.s(14),
-                    listBulletPadding: EdgeInsets.only(right: Shape.s(4)),
-                    code: codeStyle,
-                    codeblockPadding: EdgeInsets.all(Shape.s(7)),
-                    codeblockDecoration: BoxDecoration(
-                      color: Grey.g07,
-                      borderRadius: Shape.round(4),
-                    ),
-                    blockSpacing: Shape.s(6),
-                  ),
-                ),
-              ),
-            ),
-          if (guide.onTryExample != null)
-            Pressable(
-              key: const ValueKey('card-guide-try-example'),
-              onTap: () {
-                guide.onTryExample!();
-                if (floating) widget.onClose();
-              },
-              builder: (_, hot) => Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: padX,
-                  vertical: Shape.s(8),
-                ),
-                decoration: BoxDecoration(
-                  color: hot ? Grey.g20 : null,
-                  borderRadius: floating
-                      ? BorderRadius.vertical(bottom: Shape.r(9))
-                      : null,
-                  border: Border(
-                    top: BorderSide(
-                      color: Grey.g100.withValues(alpha: 0.10),
-                      width: 0.5,
-                    ),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        guide.exampleLabel ?? 'Try Example',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyles.micro(
-                          hot ? Grey.g100 : WindowTokens.accentInk,
-                        ).copyWith(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    Text(
-                      '→',
-                      style: TextStyles.micro(
-                        hot ? Grey.g100 : WindowTokens.accentInk,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          ...bodyChildren,
         ],
       ),
     );
