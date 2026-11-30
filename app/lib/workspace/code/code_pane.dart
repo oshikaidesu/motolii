@@ -70,6 +70,9 @@ class _CodePaneState extends State<CodePane> {
   /// The view state that keeps the height each cell was dragged to.
   static const _heights = 'code.heights';
 
+  /// The view state that keeps per-file open/folded overrides inside `.vism/` and guided cells.
+  static const _subOpen = 'code.subOpen';
+
   /// One key for each cell on screen, by layer and card, so a cell that was asked for can be scrolled to.
   final _cells = <String, GlobalKey>{};
 
@@ -108,12 +111,24 @@ class _CodePaneState extends State<CodePane> {
         return;
       }
       final folded = ws.viewOf(EffectCode.folded, const <String>{}),
-          heights = ws.viewOf(_heights, const <String, double>{});
+          heights = ws.viewOf(_heights, const <String, double>{}),
+          subOpen = ws.viewOf(_subOpen, const <String, bool>{});
       if (folded.contains(was)) {
         ws.setView(EffectCode.folded, {...folded, name}..remove(was));
       }
       if (heights['$t/$was'] case final h?) {
         ws.setView(_heights, {...heights, '$t/$name': h}..remove('$t/$was'));
+      }
+      final oldPrefix = '$t/$was/';
+      if (subOpen.keys.any((k) => k.startsWith(oldPrefix))) {
+        final next = {...subOpen};
+        for (final e in subOpen.entries) {
+          if (e.key.startsWith(oldPrefix)) {
+            next['$t/$name/${e.key.substring(oldPrefix.length)}'] = e.value;
+            next.remove(e.key);
+          }
+        }
+        ws.setView(_subOpen, next);
       }
       if (off) toggleEffect(ws, t, name);
     });
@@ -178,10 +193,13 @@ class _CodePaneState extends State<CodePane> {
     final stack = effectTitles(ws, t), off = effectsOff(ws, t);
     final folded = ws.viewOf(EffectCode.folded, const <String>{});
     final tabs = ws.viewOf(EffectCode.tab, const <String, String>{});
+    final subOpen = ws.viewOf(_subOpen, const <String, bool>{});
     final asked = ws.viewOf<(String, int)?>(EffectCode.asked, null);
     if (asked != null && asked != _shown) {
       _shown = asked;
-      if (_cells['$t/${asked.$1}'] case final cell?) _scrollTo(cell);
+      if (tabs[asked.$1] == null) {
+        if (_cells['$t/${asked.$1}'] case final cell?) _scrollTo(cell);
+      }
     }
     // The cell the lists beside the code are for: the one last asked for if it is open, else the first open one.
     final open = [
@@ -261,16 +279,29 @@ class _CodePaneState extends State<CodePane> {
                         itemBuilder: (context, i) {
                           final (title, code, names) = cells[i];
                           final effect = stack.contains(title);
+                          final prefix = '$t/$title/';
+                          final cellSubOpen = <String, bool>{
+                            for (final e in subOpen.entries)
+                              if (e.key.startsWith(prefix))
+                                e.key.substring(prefix.length): e.value,
+                          };
+                          final jump =
+                              asked != null &&
+                                  asked.$1 == title &&
+                                  tabs[title] != null
+                              ? (tabs[title]!, asked.$2)
+                              : null;
                           return _Cell(
                             title,
                             code,
                             key: _cells.putIfAbsent('$t/$title', GlobalKey.new),
                             open: !folded.contains(title),
-                            activeTab: tabs[title],
-                            onTab: (id) => ws.setView(EffectCode.tab, {
-                              ...tabs,
-                              title: id,
-                            }),
+                            subOpen: cellSubOpen,
+                            onSetSubOpen: (id, openSub) => ws.setView(
+                              _subOpen,
+                              {...subOpen, '$prefix$id': openSub},
+                            ),
+                            jump: jump,
                             guide: cardGuideOf(ws, t, title, names),
                             onFold: () => ws.setView(
                               EffectCode.folded,
@@ -323,15 +354,16 @@ class _CodePaneState extends State<CodePane> {
   }
 }
 
-/// One cell: a head with the card's title and what its code is on or written in, and under it the code, unless folded.
+/// One cell: a head with the card's title and inline file jump buttons, and under it the vertically stacked code/files.
 class _Cell extends StatefulWidget {
   const _Cell(
     this.title,
     this.code, {
     super.key,
     required this.open,
-    required this.activeTab,
-    required this.onTab,
+    required this.subOpen,
+    required this.onSetSubOpen,
+    required this.jump,
     required this.guide,
     required this.onFold,
     required this.naming,
@@ -344,8 +376,13 @@ class _Cell extends StatefulWidget {
   final String title;
   final EffectCode code;
   final bool open;
-  final String? activeTab;
-  final ValueChanged<String> onTab;
+
+  /// Explicit open/folded overrides for sub-files inside this cell; omitted entries use their default (processing steps open, others folded).
+  final Map<String, bool> subOpen;
+  final void Function(String id, bool open) onSetSubOpen;
+
+  /// Pending external jump request `(targetId, seq)` triggered from Inspector (`?` or `</>`).
+  final (String, int)? jump;
   final CardGuide? guide;
   final VoidCallback onFold;
 
@@ -366,9 +403,26 @@ class _Cell extends StatefulWidget {
   State<_Cell> createState() => _CellState();
 }
 
+typedef _CellEntry = ({
+  String id,
+  String label,
+  String role,
+  String? path,
+  bool defaultOpen,
+});
+
 class _CellState extends State<_Cell> {
   final Map<String, String> _errors = {};
+  final Map<String, GlobalKey> _subKeys = {};
   String? _ownedManifest;
+  int? _handledJump;
+  String? _focusedFileId;
+
+  @override
+  void initState() {
+    super.initState();
+    _maybeHandleJump();
+  }
 
   @override
   void didUpdateWidget(_Cell oldWidget) {
@@ -378,7 +432,30 @@ class _CellState extends State<_Cell> {
         oldWidget.code.slot != widget.code.slot) {
       _ownedManifest = null;
       _errors.clear();
+      _subKeys.clear();
     }
+    if (widget.jump != null && widget.jump?.$2 != _handledJump) {
+      _maybeHandleJump();
+    }
+  }
+
+  void _maybeHandleJump() {
+    final jump = widget.jump;
+    if (jump == null || jump.$2 == _handledJump) return;
+    _handledJump = jump.$2;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final resolved = _resolveEntries();
+      if (resolved.entries.isEmpty) {
+        Scrollable.ensureVisible(
+          context,
+          duration: const Duration(milliseconds: 160),
+          curve: Motion.ease,
+        );
+        return;
+      }
+      _jumpTo(jump.$1, resolved.entries);
+    });
   }
 
   String get _manifest => _ownedManifest ?? EffectCode.source(widget.code.word);
@@ -396,109 +473,91 @@ class _CellState extends State<_Cell> {
       return 'Expression: ${named[0].toUpperCase()}${named.substring(1)}';
     }
     if (widget.code.word.endsWith('.tgpu.js')) return 'TypeGPU';
-    return switch (widget.code.word.split('.').last) {
+    return _kindOf(widget.code.word);
+  }
+
+  static String _kindOf(String path) {
+    if (path.endsWith('.tgpu.js')) return 'TypeGPU';
+    return switch (path.split('.').last.toLowerCase()) {
       'wgsl' => 'WGSL',
       'fs' || 'glsl' => 'GLSL',
       'css' => 'CSS',
       'af' => 'Audio FX',
       'lua' || 'anm2' || 'obj2' => 'Lua',
+      'json' => 'JSON',
+      'md' => 'README.md',
       _ => 'JavaScript',
     };
   }
 
-  /// Resolves the cell's inline file buttons and active file for both `.vism/` bundles and single-file cards.
-  ({
-    bool isPack,
-    String? readmeFile,
-    List<CodeCellFile> files,
-    String? activeId,
-    String? activePath,
-  })
-  _resolveFiles() {
+  /// Resolves every vertically stacked file section for `.vism/` bundles and guided single-file cards.
+  /// Processing steps default to open; auxiliary files (`ui.js`, `example.json`, `Guide`) default to folded.
+  ({bool isPack, String? readmeFile, List<_CellEntry> entries})
+  _resolveEntries() {
     final src = _manifest;
     if (isVismPackPath(src)) {
       final pack = readVismPack(src);
       if (pack == null) {
-        return (
-          isPack: true,
-          readmeFile: null,
-          files: const [],
-          activeId: null,
-          activePath: src,
-        );
+        return (isPack: true, readmeFile: null, entries: const []);
       }
-      final fileMap = <String, String>{};
-      final files = <CodeCellFile>[];
-      for (final step in pack.steps) {
-        final name = step.split('/').last;
-        fileMap[name] = step;
-        files.add((id: name, label: name));
-      }
-      if (pack.uiFile case final ui?) {
-        final name = ui.split('/').last;
-        fileMap[name] = ui;
-        files.add((id: name, label: name));
-      }
-      if (pack.exampleFile case final ex?) {
-        final name = ex.split('/').last;
-        fileMap[name] = ex;
-        files.add((id: name, label: name));
-      }
-      if (widget.guide != null || pack.readmeFile != null) {
-        files.add((id: 'guide', label: 'Guide'));
-      }
-      if (files.isEmpty) {
-        return (
-          isPack: true,
-          readmeFile: pack.readmeFile,
-          files: const [],
-          activeId: null,
-          activePath: src,
-        );
-      }
-      final firstCodeId = pack.steps.isNotEmpty
-          ? pack.steps.first.split('/').last
-          : files.first.id;
-      final requested = widget.activeTab;
-      final activeId = requested == 'code'
-          ? firstCodeId
-          : (requested != null && files.any((f) => f.id == requested)
-                ? requested
-                : firstCodeId);
-      final activePath = activeId == 'guide'
-          ? pack.readmeFile
-          : fileMap[activeId];
-      return (
-        isPack: true,
-        readmeFile: pack.readmeFile,
-        files: files,
-        activeId: activeId,
-        activePath: activePath,
-      );
+      final entries = <_CellEntry>[
+        for (final step in pack.steps)
+          (
+            id: step.split('/').last,
+            label: step.split('/').last,
+            role: _kindOf(step),
+            path: step,
+            defaultOpen: true,
+          ),
+        if (pack.uiFile case final ui?)
+          (
+            id: ui.split('/').last,
+            label: ui.split('/').last,
+            role: 'Vism UI',
+            path: ui,
+            defaultOpen: false,
+          ),
+        if (pack.exampleFile case final ex?)
+          (
+            id: ex.split('/').last,
+            label: ex.split('/').last,
+            role: 'Example',
+            path: ex,
+            defaultOpen: false,
+          ),
+        if (widget.guide != null || pack.readmeFile != null)
+          (
+            id: 'guide',
+            label: 'Guide',
+            role: 'README.md',
+            path: pack.readmeFile,
+            defaultOpen: false,
+          ),
+      ];
+      return (isPack: true, readmeFile: pack.readmeFile, entries: entries);
     }
 
     if (widget.guide != null) {
-      final activeId = widget.activeTab == 'guide' ? 'guide' : 'code';
       return (
         isPack: false,
         readmeFile: null,
-        files: const [
-          (id: 'code', label: 'Code'),
-          (id: 'guide', label: 'Guide'),
+        entries: [
+          (id: 'code', label: 'Code', role: _on, path: src, defaultOpen: true),
+          const (
+            id: 'guide',
+            label: 'Guide',
+            role: 'README.md',
+            path: null,
+            defaultOpen: false,
+          ),
         ],
-        activeId: activeId,
-        activePath: src,
       );
     }
 
-    return (
-      isPack: false,
-      readmeFile: null,
-      files: const [],
-      activeId: null,
-      activePath: src,
-    );
+    return (isPack: false, readmeFile: null, entries: const []);
   }
+
+  bool _isSubOpen(_CellEntry e) => widget.subOpen[e.id] ?? e.defaultOpen;
 
   void _saveSubFile(String subPath, String text) {
     final c = widget.code;
@@ -543,43 +602,66 @@ class _CellState extends State<_Cell> {
     ws.after(read, (_, _) => writeAndReload('$newDir/$fileName'));
   }
 
-  /// Opens the cell's active file in the detected external IDE, cloning a layer-local copy first if it is still a shelf original.
-  void _openInIde(String? activePath) {
+  /// Opens [subPath] (or the whole `.vism/` bundle folder / single script when null) in the external IDE,
+  /// cloning a layer-local copy first if it is still a shelf original.
+  void _openInIde({String? subPath}) {
     final c = widget.code;
     final ws = c.ws;
     final src = _manifest;
-    final target = activePath ?? src;
+    final pack = isVismPackPath(src);
+    final target = subPath ?? (pack ? vismPackDir(src) : src);
     if (EffectCode.alone(ws, c.thing, c.word, c.slot) ||
         _ownedManifest != null) {
       openInEditor(target);
       return;
     }
     final (_, to, read) = EffectCode.copyOwn(ws, c.thing, c.word, c.slot);
-    if (isVismPackPath(src)) {
+    if (pack) {
       _ownedManifest = to;
-      final fileName = target.split('/').last;
       final newDir = vismPackDir(to);
-      ws.after(read, (_, _) => openInEditor('$newDir/$fileName'));
+      final dest = subPath != null
+          ? '$newDir/${subPath.split('/').last}'
+          : newDir;
+      ws.after(read, (_, _) => openInEditor(dest));
     } else {
       ws.after(read, (_, _) => openInEditor(to));
     }
   }
 
-  void _selectFile(String id) {
-    widget.onTab(id);
+  /// Unfolds the cell and target sub-file without hiding sibling files, then scrolls it into sight.
+  void _jumpTo(String id, List<_CellEntry> entries) {
+    final targetId = id == 'code'
+        ? (entries.where((e) => e.defaultOpen).firstOrNull?.id ??
+              entries.firstOrNull?.id)
+        : (entries.any((e) => e.id == id) ? id : entries.firstOrNull?.id);
+    if (targetId == null) return;
+    if (mounted) setState(() => _focusedFileId = targetId);
     if (!widget.open) widget.onFold();
+    widget.onSetSubOpen(targetId, true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _subKeys[targetId]?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 160),
+          curve: Motion.ease,
+          alignment: 0.08,
+        );
+      }
+    });
   }
 
-  /// The single-row head: fold/title on the left, scrollable inline file buttons in the middle, IDE/eye/bin/grip on the right.
-  Widget _head({
-    required List<CodeCellFile> files,
-    required String? activeId,
-    required String? activePath,
-  }) {
-    final hasFiles = files.isNotEmpty;
-    final ideFile = activePath?.split('/').last;
-    final ideTip = ideFile != null && hasFiles
-        ? 'Open $ideFile in ${externalEditorName()}'
+  /// The single-row head: fold/title on the left, scrollable file jump buttons in the middle, IDE/eye/bin/grip on the right.
+  Widget _head({required bool isPack, required List<_CellEntry> entries}) {
+    final hasFiles = entries.isNotEmpty;
+    final files = [for (final e in entries) (id: e.id, label: e.label)];
+    final openIds = {
+      for (final e in entries)
+        if (_isSubOpen(e)) e.id,
+    };
+    final ideTip = isPack
+        ? 'Open ${vismPackDir(_manifest).split('/').last} in ${externalEditorName()}'
         : 'Open in ${externalEditorName()}';
 
     final titlePart = Pressable(
@@ -648,9 +730,10 @@ class _CellState extends State<_Cell> {
             Expanded(
               child: CodeCellFileStrip(
                 files: files,
-                activeId: activeId,
+                openIds: openIds,
+                focusId: _focusedFileId,
                 open: widget.open,
-                onSelect: _selectFile,
+                onSelect: (id) => _jumpTo(id, entries),
                 onBlankTap: widget.onFold,
               ),
             ),
@@ -663,7 +746,7 @@ class _CellState extends State<_Cell> {
             ideTip,
             child: Pressable(
               key: ValueKey('code-cell-ide:${widget.title}'),
-              onTap: () => _openInIde(activePath),
+              onTap: _openInIde,
               builder: (_, h) => Padding(
                 padding: EdgeInsets.only(right: Shape.s(6)),
                 child: Glyph(
@@ -701,13 +784,12 @@ class _CellState extends State<_Cell> {
     );
   }
 
-  Widget _body({
+  Widget _subBody(
+    _CellEntry e, {
     required bool isPack,
     required String? readmeFile,
-    required String? activeId,
-    required String? activePath,
   }) {
-    if (activeId == 'guide' && widget.guide != null) {
+    if (e.id == 'guide' && widget.guide != null) {
       return CodeGuideView(
         cardName: widget.title,
         guide: widget.guide!,
@@ -717,22 +799,12 @@ class _CellState extends State<_Cell> {
             : null,
       );
     }
-    if (!isPack) {
-      return Padding(
-        padding: EdgeInsets.fromLTRB(
-          WindowTokens.inset,
-          Shape.s(6),
-          WindowTokens.inset,
-          Shape.s(8),
-        ),
-        child: widget.code,
-      );
-    }
-    if (activePath == null) return const SizedBox.shrink();
-    final err = activeId == null ? '' : (_errors[activeId] ?? '');
+    final path = e.path;
+    if (path == null) return const SizedBox.shrink();
+    final err = _errors[e.id] ?? '';
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        WindowTokens.inset,
+        Shape.s(8),
         Shape.s(6),
         WindowTokens.inset,
         Shape.s(8),
@@ -741,9 +813,9 @@ class _CellState extends State<_Cell> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           CodeField(
-            activePath,
-            (text) => _saveSubFile(activePath, text),
-            key: ValueKey('vism-subcell-code:$activePath'),
+            path,
+            (text) => _saveSubFile(path, text),
+            key: ValueKey('vism-subcell-code:$path'),
             fit: true,
           ),
           if (err.isNotEmpty)
@@ -756,14 +828,100 @@ class _CellState extends State<_Cell> {
     );
   }
 
+  Widget _body({
+    required bool isPack,
+    required String? readmeFile,
+    required List<_CellEntry> entries,
+  }) {
+    if (!isPack) {
+      final guideEntry = entries.where((e) => e.id == 'guide').firstOrNull;
+      final codeOpen = entries.isEmpty || _isSubOpen(entries.first);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (codeOpen)
+            KeyedSubtree(
+              key: _subKeys.putIfAbsent('code', GlobalKey.new),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  WindowTokens.inset,
+                  Shape.s(6),
+                  WindowTokens.inset,
+                  Shape.s(8),
+                ),
+                child: widget.code,
+              ),
+            ),
+          if (guideEntry != null && widget.guide != null)
+            Container(
+              margin: EdgeInsets.only(left: WindowTokens.inset + Shape.s(4)),
+              decoration: BoxDecoration(
+                border: Border(left: BorderSide(color: WindowTokens.line)),
+              ),
+              child: KeyedSubtree(
+                key: _subKeys.putIfAbsent('guide', GlobalKey.new),
+                child: CodeSubCell(
+                  id: guideEntry.id,
+                  label: guideEntry.label,
+                  role: guideEntry.role,
+                  open: _isSubOpen(guideEntry),
+                  topDivider: true,
+                  onToggle: () =>
+                      widget.onSetSubOpen('guide', !_isSubOpen(guideEntry)),
+                  child: CodeGuideView(
+                    cardName: widget.title,
+                    guide: widget.guide!,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+
+    if (entries.isEmpty) return const SizedBox.shrink();
+    return Container(
+      margin: EdgeInsets.only(left: WindowTokens.inset + Shape.s(4)),
+      decoration: BoxDecoration(
+        border: Border(left: BorderSide(color: WindowTokens.line)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < entries.length; i++)
+            KeyedSubtree(
+              key: _subKeys.putIfAbsent(entries[i].id, GlobalKey.new),
+              child: CodeSubCell(
+                id: entries[i].id,
+                label: entries[i].label,
+                role: entries[i].role,
+                open: _isSubOpen(entries[i]),
+                topDivider: i > 0,
+                onToggle: () =>
+                    widget.onSetSubOpen(entries[i].id, !_isSubOpen(entries[i])),
+                onOpenInIde: entries[i].path != null
+                    ? () => _openInIde(subPath: entries[i].path)
+                    : null,
+                child: _subBody(
+                  entries[i],
+                  isPack: true,
+                  readmeFile: readmeFile,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final resolved = _resolveFiles();
-    final head = _head(
-      files: resolved.files,
-      activeId: resolved.activeId,
-      activePath: resolved.activePath,
-    );
+    final resolved = _resolveEntries();
+    final validIds = {for (final e in resolved.entries) e.id};
+    _subKeys.removeWhere((k, _) => !validIds.contains(k));
+    final head = _head(isPack: resolved.isPack, entries: resolved.entries);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -791,30 +949,123 @@ class _CellState extends State<_Cell> {
           _body(
             isPack: resolved.isPack,
             readmeFile: resolved.readmeFile,
-            activeId: resolved.activeId,
-            activePath: resolved.activePath,
+            entries: resolved.entries,
           ),
       ],
     );
   }
 }
 
-/// One file entry inside a Code cell's single-row header switcher.
+/// One vertically stacked file section inside an expanded `.vism/` (or guided) Code cell.
+class CodeSubCell extends StatelessWidget {
+  const CodeSubCell({
+    super.key,
+    required this.id,
+    required this.label,
+    required this.role,
+    required this.open,
+    required this.onToggle,
+    required this.child,
+    this.topDivider = false,
+    this.onOpenInIde,
+  });
+  final String id;
+  final String label;
+  final String role;
+  final bool open;
+  final VoidCallback onToggle;
+  final Widget child;
+  final bool topDivider;
+  final VoidCallback? onOpenInIde;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        height: Shape.z(22),
+        padding: EdgeInsets.fromLTRB(Shape.s(8), 0, WindowTokens.inset, 0),
+        decoration: BoxDecoration(
+          color: open ? Grey.g10 : null,
+          border: Border(
+            top: topDivider ? BorderSide(color: Grey.g15) : BorderSide.none,
+            bottom: open ? BorderSide(color: Grey.g15) : BorderSide.none,
+          ),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Pressable(
+                key: ValueKey('code-subcell-head:$id'),
+                onTap: onToggle,
+                builder: (_, hot) => Row(
+                  children: [
+                    DisclosureTriangle(open: open, hot: hot),
+                    SizedBox(width: Shape.s(6)),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            TextStyles.micro(
+                              open ? Grey.g91 : (hot ? Grey.g91 : Grey.g63),
+                            ).copyWith(
+                              fontWeight: open
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                            ),
+                      ),
+                    ),
+                    SizedBox(width: Shape.s(8)),
+                    Text(role, style: TextStyles.micro(Grey.g44)),
+                  ],
+                ),
+              ),
+            ),
+            if (onOpenInIde case final openIde?) ...[
+              SizedBox(width: Shape.s(8)),
+              Tip(
+                'Open $label in ${externalEditorName()}',
+                child: Pressable(
+                  key: ValueKey('code-subcell-ide:$id'),
+                  onTap: openIde,
+                  builder: (_, h) => Glyph(
+                    AppGlyphs.link,
+                    size: 11,
+                    color: h ? Grey.g95 : Grey.g44,
+                    fade: true,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      if (open) child,
+    ],
+  );
+}
+
+/// One file entry inside a Code cell's single-row header jump strip.
 typedef CodeCellFile = ({String id, String label});
 
-/// Horizontally scrollable inline file switcher that fits inside a 26px Code cell header.
-/// Shows subtle edge fades only when items overflow the available horizontal space.
+/// Horizontally scrollable inline file jump strip embedded inside a 26px Code cell header.
+/// Highlights every currently expanded file and shows subtle edge fades only when overflowing.
 class CodeCellFileStrip extends StatefulWidget {
   const CodeCellFileStrip({
     super.key,
     required this.files,
-    required this.activeId,
+    required this.openIds,
     required this.onSelect,
+    this.focusId,
     this.open = true,
     this.onBlankTap,
   });
   final List<CodeCellFile> files;
-  final String? activeId;
+  final Set<String> openIds;
+  final String? focusId;
   final ValueChanged<String> onSelect;
   final bool open;
   final VoidCallback? onBlankTap;
@@ -841,8 +1092,8 @@ class _CodeCellFileStripState extends State<CodeCellFileStrip> {
     final validIds = {for (final f in widget.files) f.id};
     _itemKeys.removeWhere((k, _) => !validIds.contains(k));
     if (oldWidget.files.length != widget.files.length ||
-        oldWidget.activeId != widget.activeId) {
-      _scheduleCheck(scrollToActive: oldWidget.activeId != widget.activeId);
+        oldWidget.focusId != widget.focusId) {
+      _scheduleCheck(scrollToFocus: oldWidget.focusId != widget.focusId);
     }
   }
 
@@ -852,12 +1103,12 @@ class _CodeCellFileStripState extends State<CodeCellFileStrip> {
     super.dispose();
   }
 
-  void _scheduleCheck({bool scrollToActive = false}) {
+  void _scheduleCheck({bool scrollToFocus = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
       _syncFade(_scroll.position);
-      if (scrollToActive && widget.activeId != null) {
-        final ctx = _itemKeys[widget.activeId]?.currentContext;
+      if (scrollToFocus && widget.focusId != null) {
+        final ctx = _itemKeys[widget.focusId]?.currentContext;
         if (ctx != null && _scroll.position.maxScrollExtent > 0) {
           Scrollable.ensureVisible(
             ctx,
@@ -951,7 +1202,7 @@ class _CodeCellFileStripState extends State<CodeCellFileStrip> {
         key: ValueKey('code-cell-tab:${f.id}'),
         onTap: () => widget.onSelect(f.id),
         builder: (_, hot) {
-          final on = widget.open && f.id == widget.activeId;
+          final on = widget.open && widget.openIds.contains(f.id);
           return AnimatedContainer(
             duration: Motion.dur,
             curve: Motion.ease,

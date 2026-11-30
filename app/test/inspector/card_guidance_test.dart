@@ -12,7 +12,8 @@ import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/storage/guide_translator.dart';
 import 'package:motolii/workspace/code/code_guide_view.dart';
-import 'package:motolii/workspace/code/code_pane.dart' show CodeCellFileStrip;
+import 'package:motolii/workspace/code/code_pane.dart'
+    show CodeCellFileStrip, CodeSubCell;
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart';
 
 void main() {
@@ -252,31 +253,54 @@ void main() {
     );
 
     testWidgets(
-      'CodeCellFileStrip stays single-row, switches files, and scrolls horizontally when narrow',
+      'CodeCellFileStrip highlights open files, scrolls when narrow, and CodeSubCell toggles independently',
       (tester) async {
         final picked = <String>[];
         var blankTaps = 0;
+        var uiOpen = false;
 
         await tester.pumpWidget(
           Directionality(
             textDirection: TextDirection.ltr,
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: SizedBox(
-                width: 150,
-                height: 26,
-                child: CodeCellFileStrip(
-                  files: const [
-                    (id: 'main.js', label: 'main.js'),
-                    (id: 'ui.js', label: 'ui.js'),
-                    (id: 'helpers.js', label: 'helpers.js'),
-                    (id: 'example.json', label: 'example.json'),
-                    (id: 'guide', label: 'Guide'),
+            child: StatefulBuilder(
+              builder: (context, setState) => Align(
+                alignment: Alignment.topLeft,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 150,
+                      height: 26,
+                      child: CodeCellFileStrip(
+                        files: const [
+                          (id: 'main.js', label: 'main.js'),
+                          (id: 'ui.js', label: 'ui.js'),
+                          (id: 'helpers.js', label: 'helpers.js'),
+                          (id: 'example.json', label: 'example.json'),
+                          (id: 'guide', label: 'Guide'),
+                        ],
+                        openIds: {'main.js', if (uiOpen) 'ui.js'},
+                        open: true,
+                        onSelect: (id) {
+                          picked.add(id);
+                          if (id == 'ui.js') setState(() => uiOpen = true);
+                        },
+                        onBlankTap: () => blankTaps++,
+                      ),
+                    ),
+                    SizedBox(
+                      width: 300,
+                      child: CodeSubCell(
+                        id: 'ui.js',
+                        label: 'ui.js',
+                        role: 'Vism UI',
+                        open: uiOpen,
+                        onToggle: () => setState(() => uiOpen = !uiOpen),
+                        child: const Text('ui body'),
+                      ),
+                    ),
                   ],
-                  activeId: 'main.js',
-                  open: true,
-                  onSelect: picked.add,
-                  onBlankTap: () => blankTaps++,
                 ),
               ),
             ),
@@ -284,9 +308,17 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
+        expect(find.text('ui body'), findsNothing);
 
         await tester.tap(find.byKey(const ValueKey('code-cell-tab:ui.js')));
+        await tester.pumpAndSettle();
         expect(picked, ['ui.js']);
+        expect(find.text('ui body'), findsOneWidget);
+
+        // Sub-cell header collapses it again independently.
+        await tester.tap(find.byKey(const ValueKey('code-subcell-head:ui.js')));
+        await tester.pumpAndSettle();
+        expect(find.text('ui body'), findsNothing);
 
         // Drag horizontally to reveal overflowing files on the right.
         await tester.drag(

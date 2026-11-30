@@ -28,7 +28,8 @@ import 'package:motolii/widgets/disclosure_triangle.dart';
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 import 'package:motolii/workspace/code/code_guide_view.dart' show CodeGuideView;
-import 'package:motolii/workspace/code/code_pane.dart' show CodeCellFileStrip;
+import 'package:motolii/workspace/code/code_pane.dart'
+    show CodeCellFileStrip, CodeSubCell;
 
 import '../main_tests_only.dart';
 
@@ -102,7 +103,7 @@ void main() {
   testWidgets('card guidance contact sheet', (tester) async {
     const colW = 340.0;
     const totalW = colW * 3 + 48.0;
-    const totalH = 760.0;
+    const totalH = 944.0;
     tester.view.physicalSize = const Size(totalW, totalH);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -256,7 +257,7 @@ void main() {
                       Padding(
                         padding: EdgeInsets.only(bottom: Shape.s(8)),
                         child: Text(
-                          '2. Code タブの .vism/ セル（1行ヘッダーにファイルボタン＋横スクロール）',
+                          '2. Code タブの .vism/ セル（裏面なし縦積み一覧 ＋ 1行ヘッダーで展開＆推移）',
                           style: TextStyles.micro(WindowTokens.accent)
                               .copyWith(fontWeight: FontWeight.w700),
                         ),
@@ -309,7 +310,7 @@ void main() {
                                           ),
                                           (id: 'guide', label: 'Guide'),
                                         ],
-                                        activeId: 'guide',
+                                        openIds: const {'main.js', 'guide'},
                                         open: true,
                                         onSelect: (_) {},
                                       ),
@@ -329,21 +330,96 @@ void main() {
                                   ],
                                 ),
                               ),
-                              CodeGuideView(
-                                cardName: 'Field',
-                                readmePath: '/tmp/Field.vism/README.md',
-                                onSaveReadme: (_) {},
-                                guide: (
-                                  markdown: fieldReadme,
-                                  sourceLang: 'en',
-                                  exampleLabel: '8 copies + Radial Field',
-                                  onTryExample: () {},
-                                  onTranslate: (_) async => (
-                                    text: fieldReadme,
-                                    error: null,
-                                    needsModel: false,
+                              Container(
+                                margin: EdgeInsets.only(
+                                  left: WindowTokens.inset + Shape.s(4),
+                                ),
+                                decoration: BoxDecoration(
+                                  border: Border(
+                                    left: BorderSide(color: WindowTokens.line),
                                   ),
-                                  onDownloadModel: null,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    CodeSubCell(
+                                      id: 'main.js',
+                                      label: 'main.js',
+                                      role: 'JavaScript',
+                                      open: true,
+                                      onToggle: () {},
+                                      onOpenInIde: () {},
+                                      child: Padding(
+                                        padding: EdgeInsets.fromLTRB(
+                                          Shape.s(10),
+                                          Shape.s(8),
+                                          WindowTokens.inset,
+                                          Shape.s(10),
+                                        ),
+                                        child: Text(
+                                          '// Field: radial falloff over copies\n'
+                                          'function each(i, n, t, k, at) {\n'
+                                          '  const d = Math.hypot(at.x - k.at_x, at.y - k.at_y);\n'
+                                          '  return { size: 1 + falloff(d, k.radius) * k.grow };\n'
+                                          '}',
+                                          style: TextStyles.micro(Grey.g76)
+                                              .copyWith(
+                                                fontFamily: TextStyles.mono,
+                                                height: 1.55,
+                                              ),
+                                        ),
+                                      ),
+                                    ),
+                                    CodeSubCell(
+                                      id: 'ui.js',
+                                      label: 'ui.js',
+                                      role: 'Vism UI',
+                                      open: false,
+                                      topDivider: true,
+                                      onToggle: () {},
+                                      onOpenInIde: () {},
+                                      child: const SizedBox.shrink(),
+                                    ),
+                                    CodeSubCell(
+                                      id: 'example.json',
+                                      label: 'example.json',
+                                      role: 'Example',
+                                      open: false,
+                                      topDivider: true,
+                                      onToggle: () {},
+                                      onOpenInIde: () {},
+                                      child: const SizedBox.shrink(),
+                                    ),
+                                    CodeSubCell(
+                                      id: 'guide',
+                                      label: 'Guide',
+                                      role: 'README.md',
+                                      open: true,
+                                      topDivider: true,
+                                      onToggle: () {},
+                                      onOpenInIde: () {},
+                                      child: CodeGuideView(
+                                        cardName: 'Field',
+                                        readmePath: '/tmp/Field.vism/README.md',
+                                        onSaveReadme: (_) {},
+                                        guide: (
+                                          markdown: fieldReadme,
+                                          sourceLang: 'en',
+                                          exampleLabel:
+                                              '8 copies + Radial Field',
+                                          onTryExample: () {},
+                                          onTranslate: (_) async => (
+                                            text: fieldReadme,
+                                            error: null,
+                                            needsModel: false,
+                                          ),
+                                          onDownloadModel: null,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                               Container(
@@ -380,7 +456,7 @@ void main() {
                                           ),
                                           (id: 'guide', label: 'Guide'),
                                         ],
-                                        activeId: 'main.js',
+                                        openIds: const {'main.js'},
                                         open: false,
                                         onSelect: (_) {},
                                       ),
