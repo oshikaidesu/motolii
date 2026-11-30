@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/host_cards.dart' show hostCards;
-import 'package:motolii/storage/disk.dart' show existsFile;
+import 'package:motolii/storage/disk.dart' show existsFile, modifiedOf;
 import 'package:motolii/storage/guide_translator.dart'
     show GuideTranslator, detectGuideLanguage, supportedAppLanguages;
 import 'package:motolii/storage/script_files.dart' show textOf;
@@ -47,14 +47,120 @@ final _outKeys = <String, RegExp>{
   'physics': RegExp(r'\bmass\s*:'),
 };
 
-String _readCardSource(String word) {
+/// Pre-parsed static facts extracted from a card's source code, cached by file mtime.
+class CardSourceAnalysis {
+  const CardSourceAnalysis({
+    required this.isEmpty,
+    required this.hasEach,
+    required this.hasRelate,
+    required this.hasSound,
+    required this.hasData,
+    required this.pictureHeaders,
+    required this.outputs,
+  });
+
+  static const empty = CardSourceAnalysis(
+    isEmpty: true,
+    hasEach: false,
+    hasRelate: false,
+    hasSound: false,
+    hasData: false,
+    pictureHeaders: [],
+    outputs: [],
+  );
+
+  final bool isEmpty;
+  final bool hasEach;
+  final bool hasRelate;
+  final bool hasSound;
+  final bool hasData;
+  final List<({String key, String label, bool guardsUnset})> pictureHeaders;
+  final List<String> outputs;
+}
+
+typedef _ExampleSpec = ({
+  String label,
+  int? copies,
+  String? split,
+  Map<String, Object?>? values,
+});
+
+final _analysisCache = <String, (String, CardSourceAnalysis)>{};
+final _readmePathCache = <String, (int, String?)>{};
+final _readmeTextCache = <String, (int, String)>{};
+final _exampleCache = <String, (int, _ExampleSpec?)>{};
+
+/// Clears cached source analysis, README paths/texts, and example JSON specs.
+void clearCardGuidanceCache() {
+  _analysisCache.clear();
+  _readmePathCache.clear();
+  _readmeTextCache.clear();
+  _exampleCache.clear();
+}
+
+int _stampMs(String path) => modifiedOf(path)?.microsecondsSinceEpoch ?? -1;
+
+String _cachedTextOf(String path) {
+  final stamp = _stampMs(path);
+  if (stamp < 0) return '';
+  final hit = _readmeTextCache[path];
+  if (hit != null && hit.$1 == stamp) return hit.$2;
+  final text = textOf(path);
+  _readmeTextCache[path] = (stamp, text);
+  return text;
+}
+
+/// Returns mtime-cached static analysis of a card's code word (used by hints & I/O summary).
+CardSourceAnalysis analyzeCardSource(String word) {
   final src = codeSource(word);
+  final List<String> files;
   if (isVismPackPath(src)) {
     final pack = readVismPack(src);
-    if (pack == null || pack.steps.isEmpty) return '';
-    return [for (final s in pack.steps) textOf(s)].join('\n');
+    if (pack == null || pack.steps.isEmpty) return CardSourceAnalysis.empty;
+    files = pack.steps;
+  } else {
+    if (!existsFile(src)) return CardSourceAnalysis.empty;
+    files = [src];
   }
-  return existsFile(src) ? textOf(src) : '';
+  final stamp = [for (final f in files) '$f@${_stampMs(f)}'].join('\x00');
+  final hit = _analysisCache[word];
+  if (hit != null && hit.$1 == stamp) return hit.$2;
+
+  final text = files.length == 1
+      ? textOf(files.first)
+      : [for (final f in files) textOf(f)].join('\n');
+  if (text.isEmpty) {
+    _analysisCache[word] = (stamp, CardSourceAnalysis.empty);
+    return CardSourceAnalysis.empty;
+  }
+
+  final pictures = <({String key, String label, bool guardsUnset})>[];
+  for (final m in _pictureHeader.allMatches(text)) {
+    final key = m.group(1) ?? '';
+    final label = (m.group(2) ?? key).trim();
+    if (key.isEmpty && label.isEmpty) continue;
+    final guardsUnset =
+        key.isNotEmpty &&
+        (RegExp('!\\s*k\\.$key\\b').hasMatch(text) ||
+            key == 'leader' ||
+            key == 'target');
+    pictures.add((key: key, label: label, guardsUnset: guardsUnset));
+  }
+
+  final analysis = CardSourceAnalysis(
+    isEmpty: false,
+    hasEach: _eachDecl.hasMatch(text),
+    hasRelate: _relateDecl.hasMatch(text),
+    hasSound: _soundHeader.hasMatch(text),
+    hasData: _dataUse.hasMatch(text),
+    pictureHeaders: pictures,
+    outputs: [
+      for (final e in _outKeys.entries)
+        if (e.value.hasMatch(text)) e.key,
+    ],
+  );
+  _analysisCache[word] = (stamp, analysis);
+  return analysis;
 }
 
 String? _packageReadmeOf(String src, {String? preferredLang}) {
@@ -71,16 +177,31 @@ String? _packageReadmeOf(String src, {String? preferredLang}) {
           return _shelfRoots.contains(d.split('/').last) ? null : d;
         }();
   if (dir == null) return null;
-  final lang = preferredLang?.trim().toLowerCase();
-  if (lang != null && lang.isNotEmpty && lang != 'en') {
+  final lang = preferredLang?.trim().toLowerCase() ?? '';
+  final cacheKey = '$dir\x00$lang';
+  final dirStamp = _stampMs(dir);
+  final hit = _readmePathCache[cacheKey];
+  if (hit != null && hit.$1 == dirStamp) return hit.$2;
+
+  String? found;
+  if (lang.isNotEmpty && lang != 'en') {
     for (final cand in ['$dir/README.$lang.md', '$dir/readme.$lang.md']) {
-      if (existsFile(cand)) return cand;
+      if (existsFile(cand)) {
+        found = cand;
+        break;
+      }
     }
   }
-  for (final cand in ['$dir/README.md', '$dir/readme.md']) {
-    if (existsFile(cand)) return cand;
+  if (found == null) {
+    for (final cand in ['$dir/README.md', '$dir/readme.md']) {
+      if (existsFile(cand)) {
+        found = cand;
+        break;
+      }
+    }
   }
-  return null;
+  _readmePathCache[cacheKey] = (dirStamp, found);
+  return found;
 }
 
 String? _matchParamName(List<String> names, String key) {
@@ -96,84 +217,104 @@ String? _matchParamName(List<String> names, String key) {
   return null;
 }
 
+_ExampleSpec? _readExampleSpec(String exampleFile) {
+  final stamp = _stampMs(exampleFile);
+  if (stamp < 0) return null;
+  final hit = _exampleCache[exampleFile];
+  if (hit != null && hit.$1 == stamp) return hit.$2;
+  _ExampleSpec? spec;
+  try {
+    final decoded = jsonDecode(textOf(exampleFile));
+    if (decoded is Map) {
+      final label =
+          decoded['label'] is String &&
+              (decoded['label'] as String).trim().isNotEmpty
+          ? (decoded['label'] as String).trim()
+          : 'Try Example';
+      final copies = decoded['copies'] is num
+          ? (decoded['copies'] as num).round()
+          : null;
+      final split = decoded['split'] is String
+          ? (decoded['split'] as String).trim()
+          : null;
+      final values = decoded['values'] is Map
+          ? {
+              for (final e in (decoded['values'] as Map).entries)
+                '${e.key}': e.value as Object?,
+            }
+          : null;
+      spec = (label: label, copies: copies, split: split, values: values);
+    }
+  } catch (_) {
+    spec = null;
+  }
+  _exampleCache[exampleFile] = (stamp, spec);
+  return spec;
+}
+
 ({String label, VoidCallback run})? _exampleRunner(
   WorkspaceController ws,
   int thing,
   List<String> names,
   String exampleFile,
 ) {
-  try {
-    final decoded = jsonDecode(textOf(exampleFile));
-    if (decoded is! Map) return null;
-    final label =
-        decoded['label'] is String &&
-            (decoded['label'] as String).trim().isNotEmpty
-        ? (decoded['label'] as String).trim()
-        : 'Try Example';
-    final copies = decoded['copies'] is num
-        ? (decoded['copies'] as num).round()
-        : null;
-    final split = decoded['split'] is String
-        ? (decoded['split'] as String).trim()
-        : null;
-    final values = decoded['values'] is Map ? decoded['values'] as Map : null;
-    return (
-      label: label,
-      run: () {
-        final m = ws.inside;
-        if (m == null || thing <= 0) return;
-        final kind = layerWord(ws, thing, 'kind');
-        final curSplit = layerWord(ws, thing, 'split');
-        final curCopies = (layerValue(ws, thing, 'copies', 1) ?? 1).round();
-        final children = ws.layers
-            .where(
-              (l) => (layerValue(ws, l.id, 'parent', 0) ?? 0).round() == thing,
-            )
-            .length;
-        int? ticket;
-        if (kind == 'text' &&
-            split != null &&
-            split.isNotEmpty &&
-            (curSplit.isEmpty || curSplit == 'none')) {
-          ticket = m.later('say', layer: thing, name: 'split', word: split);
-        } else if (copies != null &&
-            copies > 1 &&
-            curCopies <= 1 &&
-            children <= 1 &&
-            (curSplit.isEmpty || curSplit == 'none')) {
-          ticket = m.later(
-            'put',
-            layer: thing,
-            name: 'copies',
-            number: copies.toDouble(),
-          );
-        }
-        if (values != null) {
-          for (final entry in values.entries) {
-            final key = '${entry.key}';
-            final val = entry.value;
-            final target = _matchParamName(names, key);
-            if (target == null) continue;
-            if (val is num) {
-              ticket = m.later(
-                'put',
-                layer: thing,
-                name: target,
-                number: val.toDouble(),
-              );
-            } else if (val is String) {
-              ticket = m.later('say', layer: thing, name: target, word: val);
-            }
+  final spec = _readExampleSpec(exampleFile);
+  if (spec == null) return null;
+  final (:label, :copies, :split, :values) = spec;
+  return (
+    label: label,
+    run: () {
+      final m = ws.inside;
+      if (m == null || thing <= 0) return;
+      final kind = layerWord(ws, thing, 'kind');
+      final curSplit = layerWord(ws, thing, 'split');
+      final curCopies = (layerValue(ws, thing, 'copies', 1) ?? 1).round();
+      final children = ws.layers
+          .where(
+            (l) => (layerValue(ws, l.id, 'parent', 0) ?? 0).round() == thing,
+          )
+          .length;
+      int? ticket;
+      if (kind == 'text' &&
+          split != null &&
+          split.isNotEmpty &&
+          (curSplit.isEmpty || curSplit == 'none')) {
+        ticket = m.later('say', layer: thing, name: 'split', word: split);
+      } else if (copies != null &&
+          copies > 1 &&
+          curCopies <= 1 &&
+          children <= 1 &&
+          (curSplit.isEmpty || curSplit == 'none')) {
+        ticket = m.later(
+          'put',
+          layer: thing,
+          name: 'copies',
+          number: copies.toDouble(),
+        );
+      }
+      if (values != null) {
+        for (final entry in values.entries) {
+          final key = entry.key;
+          final val = entry.value;
+          final target = _matchParamName(names, key);
+          if (target == null) continue;
+          if (val is num) {
+            ticket = m.later(
+              'put',
+              layer: thing,
+              name: target,
+              number: val.toDouble(),
+            );
+          } else if (val is String) {
+            ticket = m.later('say', layer: thing, name: target, word: val);
           }
         }
-        if (ticket != null) {
-          ws.after(ticket, (_, _) => ws.reread());
-        }
-      },
-    );
-  } catch (_) {
-    return null;
-  }
+      }
+      if (ticket != null) {
+        ws.after(ticket, (_, _) => ws.reread());
+      }
+    },
+  );
 }
 
 String _langLabel(String code) {
@@ -222,10 +363,10 @@ CardGuide? cardGuideOf(
     codeSrc = src;
     final readme = _packageReadmeOf(src, preferredLang: targetLang);
     if (readme != null) {
-      markdown = textOf(readme).trim();
+      markdown = _cachedTextOf(readme).trim();
       final fallbackReadme = _packageReadmeOf(src);
       if (fallbackReadme != null && fallbackReadme != readme) {
-        final orig = textOf(fallbackReadme).trim();
+        final orig = _cachedTextOf(fallbackReadme).trim();
         if (orig.isNotEmpty && orig != markdown) originalMarkdown = orig;
       }
     }
@@ -287,10 +428,10 @@ CardHint? cardHintOf(
   if (hostCards.containsKey(title)) return null;
   final code = codeOfCard(ws, thing, title, names);
   if (code == null) return null;
-  final src = _readCardSource(code.word);
+  final analysis = analyzeCardSource(code.word);
 
   // 1. Array expression (`function each`) on a single unsplit item with no children.
-  if (thing > 0 && _eachDecl.hasMatch(src)) {
+  if (thing > 0 && analysis.hasEach) {
     final copies = (layerValue(ws, thing, 'copies', 1) ?? 1).round();
     final split = layerWord(ws, thing, 'split');
     final isSplit = split.isNotEmpty && split != 'none';
@@ -329,21 +470,14 @@ CardHint? cardHintOf(
 
   // 2. Required layer reference (`--picture@`) that guards on `!k.<name>` and is currently unset.
   if (thing > 0) {
-    for (final m in _pictureHeader.allMatches(src)) {
-      final key = m.group(1) ?? '';
-      final label = (m.group(2) ?? key).trim();
-      if (key.isEmpty) continue;
-      final guardsUnset =
-          RegExp('!\\s*k\\.$key\\b').hasMatch(src) ||
-          key == 'leader' ||
-          key == 'target';
-      if (!guardsUnset) continue;
-      final paramName = _matchParamName(names, key);
+    for (final p in analysis.pictureHeaders) {
+      if (p.key.isEmpty || !p.guardsUnset) continue;
+      final paramName = _matchParamName(names, p.key);
       if (paramName == null) continue;
       final cur = layerValue(ws, thing, paramName, 0) ?? 0;
       if (cur <= 0) {
         return (
-          message: 'Pick a $label layer below to activate',
+          message: 'Pick a ${p.label} layer below to activate',
           actions: const [],
         );
       }
@@ -370,11 +504,11 @@ String cardIoSummaryOf(
   if (hostCards.containsKey(title)) return '';
   final code = codeOfCard(ws, thing, title, names);
   if (code == null) return '';
-  final src = _readCardSource(code.word);
-  if (src.isEmpty) return '';
+  final analysis = analyzeCardSource(code.word);
+  if (analysis.isEmpty) return '';
 
   final inputs = <String>[];
-  if (_eachDecl.hasMatch(src)) {
+  if (analysis.hasEach) {
     if (thing > 0) {
       final split = layerWord(ws, thing, 'split');
       final children = ws.layers
@@ -393,23 +527,19 @@ String cardIoSummaryOf(
     } else {
       inputs.add('copies');
     }
-  } else if (_relateDecl.hasMatch(src)) {
+  } else if (analysis.hasRelate) {
     inputs.add('layers');
   }
-  if (_soundHeader.hasMatch(src)) inputs.add('audio');
-  if (_dataUse.hasMatch(src)) inputs.add('data');
-  for (final m in _pictureHeader.allMatches(src)) {
-    final label = (m.group(2) ?? '').trim();
-    if (label.isNotEmpty && !inputs.contains(label)) {
-      inputs.add(label);
+  if (analysis.hasSound) inputs.add('audio');
+  if (analysis.hasData) inputs.add('data');
+  for (final p in analysis.pictureHeaders) {
+    if (p.label.isNotEmpty && !inputs.contains(p.label)) {
+      inputs.add(p.label);
       break;
     }
   }
 
-  final outputs = <String>[
-    for (final e in _outKeys.entries)
-      if (e.value.hasMatch(src)) e.key,
-  ];
+  final outputs = analysis.outputs;
   if (inputs.isEmpty || outputs.isEmpty) return '';
   return '${inputs.join(' + ')} → ${outputs.join(', ')}';
 }

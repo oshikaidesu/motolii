@@ -14,6 +14,8 @@ import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/panel_header.dart';
 import 'package:motolii/workspace/dock/shelf_pane.dart';
+import 'package:motolii/workspace/state/inspector/card_guidance.dart'
+    show analyzeCardSource, clearCardGuidanceCache;
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -332,5 +334,41 @@ void main() {
         );
       }
     });
+  });
+
+  group('CPU Budget 5: Card Guidance Static Analysis Cache', () {
+    test(
+      'analyzeCardSource caches parsed facts by mtime and refreshes on write',
+      () {
+        clearCardGuidanceCache();
+        addTearDown(clearCardGuidanceCache);
+        final dir = Directory.systemTemp.createTempSync('motolii_card_cache_');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final file = File('${dir.path}/wave.js')
+          ..writeAsStringSync(
+            '// --picture@leader:Leader\nfunction each(i, n, t, k) { if (!k.leader) return {}; return { x: i, rotate: t }; }\n',
+          );
+
+        final first = analyzeCardSource(file.path);
+        final second = analyzeCardSource(file.path);
+        expect(identical(first, second), isTrue);
+        expect(first.hasEach, isTrue);
+        expect(first.pictureHeaders.single.guardsUnset, isTrue);
+        expect(first.outputs, containsAll(['x', 'rotate']));
+
+        // Touch with a strictly newer mtime so the cache invalidates automatically.
+        file.writeAsStringSync(
+          'function relate(a, b, k) { return { opacity: 0.5 }; }\n',
+        );
+        file.setLastModifiedSync(
+          file.lastModifiedSync().add(const Duration(seconds: 2)),
+        );
+        final refreshed = analyzeCardSource(file.path);
+        expect(identical(first, refreshed), isFalse);
+        expect(refreshed.hasEach, isFalse);
+        expect(refreshed.hasRelate, isTrue);
+        expect(refreshed.outputs, ['opacity']);
+      },
+    );
   });
 }
