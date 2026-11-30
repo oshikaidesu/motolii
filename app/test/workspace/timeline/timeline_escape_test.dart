@@ -24,8 +24,10 @@ class _OpenLive extends LiveEdit {
 }
 
 class _FakeLiveWorkspace extends WorkspaceController {
+  late final _OpenLive _live = _OpenLive(this);
+
   @override
-  late final _OpenLive live = _OpenLive(this);
+  _OpenLive get live => _live;
 }
 
 void main() {
