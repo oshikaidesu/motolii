@@ -215,9 +215,9 @@ class _MacrosBodyState extends State<MacrosBody> {
                   vertical: Shape.s(4),
                 ),
                 decoration: BoxDecoration(
-                  color: tone.withValues(alpha: 0.12),
+                  color: InspectorSkin.well,
                   borderRadius: Shape.round(4),
-                  border: Border.all(color: tone.withValues(alpha: 0.40)),
+                  border: Border.all(color: tone),
                 ),
                 child: Row(
                   children: [
@@ -235,7 +235,7 @@ class _MacrosBodyState extends State<MacrosBody> {
                         'Mapping M$slot ($slotName) — click any param below',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyles.micro(tone),
+                        style: TextStyles.micro(Grey.g91),
                       ),
                     ),
                   ],
@@ -413,7 +413,7 @@ class _SourceConfigTray extends StatelessWidget {
       decoration: BoxDecoration(
         color: InspectorSkin.well,
         borderRadius: Shape.round(6),
-        border: Border.all(color: tone.withValues(alpha: 0.45)),
+        border: Border.all(color: Grey.g26),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -451,22 +451,24 @@ class _SourceConfigTray extends StatelessWidget {
                   builder: (_, hot) => Container(
                     height: Shape.z(19),
                     padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                    alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: source.kind == k
-                          ? tone.withValues(alpha: 0.22)
+                          ? Grey.g20
                           : (hot ? Grey.g26 : Grey.g15),
                       borderRadius: Shape.round(4),
                       border: Border.all(
-                        color: source.kind == k
-                            ? tone.withValues(alpha: 0.70)
-                            : Grey.g26,
+                        color: source.kind == k ? tone : Grey.g26,
                       ),
                     ),
-                    child: Text(
-                      name,
-                      style: TextStyles.micro(
-                        source.kind == k ? tone : (hot ? Grey.g95 : Grey.g76),
+                    child: Center(
+                      widthFactor: 1,
+                      child: Text(
+                        name,
+                        style: TextStyles.micro(
+                          source.kind == k
+                              ? Grey.g95
+                              : (hot ? Grey.g95 : Grey.g76),
+                        ),
                       ),
                     ),
                   ),
@@ -883,21 +885,21 @@ class _TinyToggle extends StatelessWidget {
     builder: (_, hot) => Container(
       height: Shape.z(18),
       padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-      alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: active
-            ? tone.withValues(alpha: 0.22)
-            : (hot ? Grey.g26 : Grey.g15),
+        color: active ? Grey.g20 : (hot ? Grey.g26 : Grey.g15),
         borderRadius: Shape.round(3),
-        border: Border.all(
-          color: active ? tone.withValues(alpha: 0.65) : Grey.g26,
-        ),
+        border: Border.all(color: active ? tone : Grey.g26),
       ),
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyles.micro(active ? tone : (hot ? Grey.g95 : Grey.g76)),
+      child: Center(
+        widthFactor: 1,
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyles.micro(
+            active ? Grey.g95 : (hot ? Grey.g95 : Grey.g76),
+          ),
+        ),
       ),
     ),
   );
@@ -928,18 +930,14 @@ class _ActionPill extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: active
-              ? Accent.fill.withValues(alpha: hot ? 0.28 : 0.20)
-              : (hot ? Grey.g26 : InspectorSkin.well),
+          color: active ? Accent.fill : (hot ? Grey.g26 : InspectorSkin.well),
           borderRadius: Shape.round(4),
-          border: Border.all(
-            color: active ? Accent.fill.withValues(alpha: 0.65) : Grey.g26,
-          ),
+          border: Border.all(color: active ? Accent.fill : Grey.g26),
         ),
         child: Text(
           label,
           style: TextStyles.micro(
-            active ? Accent.fill : (hot ? Grey.g95 : Grey.g76),
+            active ? Accent.on : (hot ? Grey.g95 : Grey.g76),
           ),
         ),
       ),

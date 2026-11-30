@@ -154,15 +154,20 @@ class _MacroKnobState extends State<MacroKnob> {
                         ),
                         decoration: BoxDecoration(
                           color: widget.configOpen || !isKnob
-                              ? tone.withValues(alpha: hot ? 0.28 : 0.16)
+                              ? Grey.g20
                               : (hot ? Grey.g26 : Grey.g15),
                           borderRadius: Shape.round(3),
+                          border: Border.all(
+                            color: widget.configOpen || !isKnob
+                                ? tone
+                                : Grey.g26,
+                          ),
                         ),
                         child: Text(
                           src.badgeLabel,
                           style: TextStyles.micro(
                             widget.configOpen || !isKnob
-                                ? tone
+                                ? Grey.g95
                                 : (hot ? Grey.g91 : Grey.g56),
                           ),
                         ),
