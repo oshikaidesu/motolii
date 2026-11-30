@@ -7,7 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
-#include <regex>
+#include <cctype>
 #include <sstream>
 #include <system_error>
 #include <utility>
@@ -92,13 +92,23 @@ std::string doc_wgsl_tags(const std::filesystem::path& file) {
   int passes = 0;
   bool feedback = false, image = false, clock = false;
   std::string said;
-  // Matches a read such as knobs.time. A field that is only declared is not use
-  // of the clock.
-  static const std::regex ticks(R"(\.\s*(time|frame)\b)");
+  // Matches a member read such as `knobs.time` or `knobs.frame` without regex.
+  auto hasClockField = [](const std::string& line) {
+    for (size_t p = 0; (p = line.find('.', p)) != std::string::npos; ++p) {
+      size_t q = p + 1;
+      while (q < line.size() && std::isspace((unsigned char)line[q])) ++q;
+      for (const char* w : {"time", "frame"}) {
+        const size_t len = std::strlen(w);
+        if (line.compare(q, len, w) == 0 &&
+            (q + len >= line.size() ||
+             !(std::isalnum((unsigned char)line[q + len]) ||
+               line[q + len] == '_')))
+          return true;
+      }
+    }
+    return false;
+  };
   for (std::string line; std::getline(in, line);) {
-    // On lines that are not comments, run the regex only if they contain the
-    // words, like a literal prefilter in ripgrep. That is 1,024 of 82,592
-    // lines, and std::regex was most of the time spent listing the shelf.
     if (line.rfind("//", 0) == 0) {
       if (const size_t at = line.find("--pass@"); at != std::string::npos) {
         ++passes;
@@ -110,10 +120,7 @@ std::string doc_wgsl_tags(const std::filesystem::path& file) {
       image = image || line.find("--picture@") != std::string::npos;
       if (line.rfind("// --tag:", 0) == 0)
         said += (said.empty() ? "" : " ") + line.substr(9);
-    } else if (!clock &&
-               (line.find("time") != std::string::npos ||
-                line.find("frame") != std::string::npos) &&
-               std::regex_search(line, ticks))
+    } else if (!clock && hasClockField(line))
       clock = true;
   }
   std::string tags;

@@ -8,7 +8,7 @@
 #include <viewer/Settings.h>
 
 #include <filesystem>
-#include <regex>
+#include <cctype>
 
 #include "base/hash.h"
 #include "community/three/solid_three.h"
@@ -1538,26 +1538,40 @@ double doc_aviutl_asked(Doc& d, int layer, const double* box,
     return std::isnan(layerOf(layer)) ? usual : layerOf(layer);
   if (name == "aviutl.layer_max")
     return (double)std::max<size_t>(1, laid.size());
-  std::smatch m;
-  static const std::regex kGroupRe(R"(aviutl\.group(\d+))");
-  if (std::regex_match(name, m, kGroupRe)) {
+  if (name.rfind("aviutl.group", 0) == 0 && name.size() > 12 &&
+      std::all_of(name.begin() + 12, name.end(),
+                  [](unsigned char c) { return std::isdigit(c); })) {
     int in = layer;
-    for (int n = std::stoi(m[1]); in && n >= 0; --n)
+    for (int n = std::atoi(name.c_str() + 12); in && n >= 0; --n)
       in = (int)doc_number(d, in, "parent", d.stage->now, 0);
     return in ? layerOf(in) : NAN;
   }
-  static const std::regex kLayerRe(
-      R"(aviutl\.layer(\d+)(?:\.(\w+))?(?:@(.+))?)");
-  if (!std::regex_match(name, m, kLayerRe))
-    return NAN;
-  const size_t n = std::stoul(m[1]);
+  if (name.rfind("aviutl.layer", 0) != 0) return NAN;
+  size_t p = 12;
+  while (p < name.size() && std::isdigit((unsigned char)name[p])) ++p;
+  if (p == 12) return NAN;
+  const size_t n = std::stoul(name.substr(12, p - 12));
   if (n < 1 || n > laid.size()) return NAN;
   const int other = laid[n - 1];
-  if (!m[2].matched) return 1;
+  std::string what, atSpec;
+  if (p < name.size() && name[p] == '.') {
+    const size_t wStart = ++p;
+    while (p < name.size() &&
+           (std::isalnum((unsigned char)name[p]) || name[p] == '_'))
+      ++p;
+    if (p == wStart) return NAN;
+    what = name.substr(wStart, p - wStart);
+  }
+  if (p < name.size() && name[p] == '@') {
+    if (p + 1 >= name.size()) return NAN;
+    atSpec = name.substr(p + 1);
+    p = name.size();
+  }
+  if (p != name.size()) return NAN;
+  if (what.empty()) return 1;
   const double start = doc_number(d, other, "start", 0, 0),
-               now = m[3].matched ? start + std::atof(m[3].str().c_str())
-                                  : d.stage->now;
-  const std::string what = m[2];
+               now = !atSpec.empty() ? start + std::atof(atSpec.c_str())
+                                     : d.stage->now;
   if (what == "time") return now - start;
   double frame[8];
   if (!doc_frame(d, other, now, frame)) return NAN;

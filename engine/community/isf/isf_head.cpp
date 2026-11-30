@@ -1,6 +1,7 @@
 // Reading the JSON head of an ISF file: its strings and numbers, the size of a
 // pass, and the shelf an effect goes on.
-#include <regex>
+#include <cctype>
+#include <cstdlib>
 
 #include "base/math_expr.h"
 #include "community/isf/isf_translate.h"
@@ -36,18 +37,14 @@ bool isf_pass_size(const rapidjson::Value& p, const char* k, const char* side,
                                         : std::to_string((int)isf_num(p[k], 0)))
                      : std::string("$") + side;
   e.erase(std::remove(e.begin(), e.end(), ' '), e.end());
-  std::smatch m;
   char out[32];
-  if (std::regex_match(e, m,
-                       std::regex(std::string(R"((?:floor\()?\$)") + side +
-                                  R"((?:/([\d.]+))?(?:\*([\d.]+))?\)?)")))
-    return std::snprintf(out, sizeof out, "s%g",
-                         (m[1].matched ? 1 / std::stod(m[1]) : 1) *
-                             (m[2].matched ? std::stod(m[2]) : 1)),
-           said = out, true;
-  if (std::regex_match(e, std::regex(R"([\d.]+)")))
-    return said = "a" + std::to_string((int)std::stod(e)), true;
-  // Evaluate $WIDTH / $HEIGHT expressions directly without opening SQLite.
+  // Pure numeric absolute size (e.g. `512` or `512.0`).
+  if (!e.empty() &&
+      std::all_of(e.begin(), e.end(),
+                  [](unsigned char c) { return std::isdigit(c) || c == '.'; }))
+    return said = "a" + std::to_string((int)std::strtod(e.c_str(), nullptr)),
+           true;
+  // Evaluate $WIDTH / $HEIGHT expressions directly via eval_math_expr.
   double v = -1.0;
   bool usedVar = false;
   const bool ok = eval_math_expr(

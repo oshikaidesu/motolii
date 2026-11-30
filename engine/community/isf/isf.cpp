@@ -22,7 +22,7 @@
 
 #include <fstream>
 #include <mutex>
-#include <regex>
+#include <cctype>
 #include <sstream>
 
 #include "base/cache_folder.h"
@@ -40,10 +40,19 @@ namespace motolii {
 std::string fx_source(const std::string& f) {
   std::error_code wrong;
   if (std::filesystem::exists(f, wrong)) return f;
-  static const std::regex copy(R"((.*)~[0-9]+(\.[^./]+)$)");
-  std::smatch m;
-  const std::string base =
-      std::regex_match(f, m, copy) ? m[1].str() + m[2].str() : f;
+  // Strip duplicate suffix `~<digits>` before extension (e.g. `Glow~2.fs`).
+  std::string base = f;
+  const size_t slash = f.rfind('/');
+  const size_t dot = f.rfind('.');
+  if (dot != std::string::npos && (slash == std::string::npos || dot > slash)) {
+    const size_t tilde = f.rfind('~', dot);
+    if (tilde != std::string::npos && tilde + 1 < dot &&
+        (slash == std::string::npos || tilde > slash) &&
+        std::all_of(f.begin() + (long)tilde + 1, f.begin() + (long)dot,
+                    [](unsigned char c) { return std::isdigit(c); })) {
+      base = f.substr(0, tilde) + f.substr(dot);
+    }
+  }
   return resolve_shelf_path(base);
 }
 
@@ -63,25 +72,32 @@ std::string isf_tags_of(const IsfHead& head) {
                                  : p["PERSISTENT"].IsNumber() &&
                                        p["PERSISTENT"].GetDouble() != 0));
   const std::string& body = head.body;
-  // The uniforms of ISF_Spec's clock: a shader that reads them moves by itself.
-  static const std::regex clock(R"(\b(TIME|TIMEDELTA|FRAMEINDEX|DATE)\b)");
+  auto hasClockWord = [&] {
+    for (const char* w : {"TIME", "TIMEDELTA", "FRAMEINDEX", "DATE"}) {
+      const size_t len = std::strlen(w);
+      for (size_t p = 0; (p = body.find(w, p)) != std::string::npos; p += len) {
+        const bool leftOk =
+            p == 0 || !(std::isalnum((unsigned char)body[p - 1]) ||
+                        body[p - 1] == '_');
+        const bool rightOk =
+            p + len >= body.size() ||
+            !(std::isalnum((unsigned char)body[p + len]) ||
+              body[p + len] == '_');
+        if (leftOk && rightOk) return true;
+      }
+    }
+    return false;
+  };
   std::string tags;
   const auto tag = [&](bool on, const char* word) {
     if (on) tags += (tags.empty() ? "" : " ") + std::string(word);
   };
   tag(transition, "transition");
-  // No image input: ISF_Spec's sources.
   tag(imageNames.empty(), "generator");
   tag(sound, "sound");
-  // Shadertoy's Multipass.
   tag(passes.Size() > 1, "multipass");
   tag(feedback, "feedback");
-  // The regex runs only where one of its words is present. See doc_wgsl_tags.
-  tag((body.find("TIME") != std::string::npos ||
-       body.find("FRAMEINDEX") != std::string::npos ||
-       body.find("DATE") != std::string::npos) &&
-          std::regex_search(body, clock),
-      "time");
+  tag(hasClockWord(), "time");
   // Another layer's image as input besides its own, like Shadertoy's Webcam, an
   // image from outside.
   tag(!transition && imageNames.size() > 1, "image");

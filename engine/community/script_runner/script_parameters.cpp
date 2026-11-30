@@ -7,7 +7,8 @@
 #include <filesystem>
 #include <fstream>
 #include <istream>
-#include <regex>
+#include <cstdlib>
+#include <string_view>
 #include <set>
 #include <sstream>
 #include <string>
@@ -44,68 +45,123 @@ std::string snake_name(const std::string& human) {
 // The parameter's label is `--name`, which is what the user sees in the CSS.
 void append_css_variable_params(const std::string& css,
                                 std::vector<ScriptParameter>& out) {
-  // Match `--name: <number><unit?>` (ignore gradient / calc / var() uses).
-  static const std::regex varRe{
-      R"(--([A-Za-z][\w-]*)\s*:\s*(-?\d+(?:\.\d+)?)\s*(ms|s|px|%|deg|rem|em)?\b)"};
   std::set<std::string> seen;
-  for (std::sregex_iterator it(css.begin(), css.end(), varRe), end; it != end;
-       ++it) {
-    const std::string cssName = it->str(1);
+  for (size_t i = 0; (i = css.find("--", i)) != std::string::npos;) {
+    size_t p = i + 2;
+    if (p >= css.size() || !std::isalpha((unsigned char)css[p])) {
+      i += 2;
+      continue;
+    }
+    const size_t nStart = p;
+    while (p < css.size() && (std::isalnum((unsigned char)css[p]) ||
+                              css[p] == '_' || css[p] == '-'))
+      ++p;
+    const std::string cssName = css.substr(nStart, p - nStart);
+    while (p < css.size() && std::isspace((unsigned char)css[p])) ++p;
+    if (p >= css.size() || css[p] != ':') {
+      i = p;
+      continue;
+    }
+    ++p;
+    while (p < css.size() && std::isspace((unsigned char)css[p])) ++p;
+    if (p >= css.size() ||
+        !(std::isdigit((unsigned char)css[p]) ||
+          (css[p] == '-' && p + 1 < css.size() &&
+           std::isdigit((unsigned char)css[p + 1])))) {
+      i = p;
+      continue;
+    }
+    char* numEnd = nullptr;
+    const double value = std::strtod(css.c_str() + p, &numEnd);
+    if (!numEnd || numEnd == css.c_str() + p) {
+      i = p + 1;
+      continue;
+    }
+    p = (size_t)(numEnd - css.c_str());
+    while (p < css.size() && std::isspace((unsigned char)css[p])) ++p;
+    std::string unit;
+    for (const char* u : {"ms", "rem", "deg", "px", "em", "s", "%"}) {
+      const size_t ulen = std::strlen(u);
+      if (css.compare(p, ulen, u) == 0 &&
+          (u[0] == '%' || p + ulen >= css.size() ||
+           !(std::isalnum((unsigned char)css[p + ulen]) ||
+             css[p + ulen] == '_'))) {
+        unit = u;
+        p += ulen;
+        break;
+      }
+    }
+    i = p;
     if (!seen.insert(cssName).second) continue;
-    const double value = std::stod(it->str(2));
-    const std::string unit = it->str(3);
-    const double unitScale = unit == "ms" ? 0.001 : 1.0;  // slider in seconds
+    const double unitScale = unit == "ms" ? 0.001 : 1.0;
     const double seed = value * unitScale;
-    ScriptParameter p;
-    p.kind = "track";
-    p.name = snake_name(cssName);
-    p.label = "--" + cssName;
-    p.low = std::min(0.0, seed);
-    p.high = std::max(1.0, std::abs(seed) * 2.0);
-    p.usual = seed;
-    p.step = 0;
-    // Remember the unit so doc_css_lay can write the slider's value back
-    // into the pen with the same unit the author used. 'ms' is folded to
-    // seconds here, so the unit stored is 's' instead.
-    p.unit = unit == "ms" ? std::string("s") : unit;
-    out.push_back(std::move(p));
+    ScriptParameter param;
+    param.kind = "track";
+    param.name = snake_name(cssName);
+    param.label = "--" + cssName;
+    param.low = std::min(0.0, seed);
+    param.high = std::max(1.0, std::abs(seed) * 2.0);
+    param.usual = seed;
+    param.step = 0;
+    param.unit = unit == "ms" ? std::string("s") : unit;
+    out.push_back(std::move(param));
   }
 }
 
-// Pulls every `effect("Name Control")("Slider")` reference out of each
-// AE.compile(`...`) call in `js` and emits one track parameter per unique
-// control. The parameter's name is a snake_case form of the effect name;
-// the label is the effect name as pasted. Range defaults to 0..1 so the
-// user can set it on the card; After Effects' own Slider control also
-// starts at 0..1.
 void append_ae_expression_params(const std::string& js,
                                  std::vector<ScriptParameter>& out) {
-  // The expression source is quoted with backticks in recipes
-  // (AE.compile(`...`)). This keeps the regex simple and matches the
-  // existing ae_ease_test / sample_image_test shape.
-  const std::regex compileRe{R"(AE\.compile\(\s*`([^`]*)`)"};
-  const std::regex effectRe{
-      R"(effect\(\s*["']([^"']+)["']\s*\)\s*\(\s*["']([^"']+)["']\s*\))"};
+  auto readQuoted = [](std::string_view s, size_t& p, std::string& val) {
+    while (p < s.size() && std::isspace((unsigned char)s[p])) ++p;
+    if (p >= s.size() || (s[p] != '"' && s[p] != '\'')) return false;
+    const char q = s[p++];
+    const size_t end = s.find(q, p);
+    if (end == std::string_view::npos || end == p) return false;
+    val = std::string(s.substr(p, end - p));
+    p = end + 1;
+    while (p < s.size() && std::isspace((unsigned char)s[p])) ++p;
+    return true;
+  };
   std::set<std::string> seen;
-  for (std::sregex_iterator it(js.begin(), js.end(), compileRe), end; it != end;
-       ++it) {
-    const std::string inside = it->str(1);
-    for (std::sregex_iterator ex(inside.begin(), inside.end(), effectRe),
-         ex_end;
-         ex != ex_end; ++ex) {
-      const std::string effectName = ex->str(1);
-      const std::string propName = ex->str(2);
-      const std::string key = effectName + "/" + propName;
-      if (!seen.insert(key).second) continue;
-      ScriptParameter p;
-      p.kind = "track";
-      p.name = snake_name(effectName);
-      p.label = effectName;
-      p.low = 0;
-      p.high = 1;
-      p.usual = 0;
-      p.step = 0;
-      out.push_back(std::move(p));
+  for (size_t c = 0; (c = js.find("AE.compile(", c)) != std::string::npos;) {
+    size_t p = c + 11;
+    while (p < js.size() && std::isspace((unsigned char)js[p])) ++p;
+    if (p >= js.size() || js[p] != '`') {
+      c = p;
+      continue;
+    }
+    const size_t endTick = js.find('`', p + 1);
+    if (endTick == std::string::npos) break;
+    const std::string_view inside(js.data() + p + 1, endTick - p - 1);
+    c = endTick + 1;
+    for (size_t e = 0; (e = inside.find("effect(", e)) != std::string_view::npos;) {
+      size_t q = e + 7;
+      std::string effectName, propName;
+      if (readQuoted(inside, q, effectName) && q < inside.size() &&
+          inside[q] == ')') {
+        ++q;
+        while (q < inside.size() && std::isspace((unsigned char)inside[q])) ++q;
+        if (q < inside.size() && inside[q] == '(') {
+          ++q;
+          if (readQuoted(inside, q, propName) && q < inside.size() &&
+              inside[q] == ')') {
+            const std::string key = effectName + "/" + propName;
+            if (seen.insert(key).second) {
+              ScriptParameter param;
+              param.kind = "track";
+              param.name = snake_name(effectName);
+              param.label = effectName;
+              param.low = 0;
+              param.high = 1;
+              param.usual = 0;
+              param.step = 0;
+              out.push_back(std::move(param));
+            }
+            e = q + 1;
+            continue;
+          }
+        }
+      }
+      e += 7;
     }
   }
 }

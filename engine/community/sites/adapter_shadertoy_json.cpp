@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <map>
-#include <regex>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -112,9 +112,11 @@ std::string adapter_shadertoy(const std::string& json, std::string& why) {
   // Returns the shader's info field `k`, with characters that are unsafe in an
   // ISF header replaced by spaces. Used for the name and the author.
   const auto word = [&](const char* k) {
-    const std::string said =
+    std::string said =
         root->HasMember("info") ? text((*root)["info"], k) : "";
-    return std::regex_replace(said, std::regex(R"(["\\\n\r\t])"), " ");
+    for (char& c : said)
+      if (c == '"' || c == '\\' || c == '\n' || c == '\r' || c == '\t') c = ' ';
+    return said;
   };
   return adapter_tabs_isf(common, tabs, film,
                           word("name").empty() ? "Shadertoy" : word("name"),

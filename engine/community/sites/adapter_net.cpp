@@ -4,7 +4,7 @@
 
 #include <filesystem>
 #include <fstream>
-#include <regex>
+#include <cctype>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -31,12 +31,21 @@ bool adapter_fetch(const std::string& url, const std::filesystem::path& to) {
 }
 
 std::string adapter_site_work(const std::string& word) {
-  static const std::regex address(
-      R"(^\s*(?:https?://)?(?:www\.)?openprocessing\.org/sketch/(\d+)[^\s]*\s*$)");
-  std::smatch said;
-  return word.size() < 200 && std::regex_match(word, said, address)
-             ? said[1].str()
-             : "";
+  if (word.size() >= 200) return "";
+  size_t b = 0, e = word.size();
+  while (b < e && std::isspace((unsigned char)word[b])) ++b;
+  while (e > b && std::isspace((unsigned char)word[e - 1])) --e;
+  std::string_view s(word.data() + b, e - b);
+  if (s.find_first_of(" \t\r\n") != std::string_view::npos) return "";
+  if (s.rfind("https://", 0) == 0) s.remove_prefix(8);
+  else if (s.rfind("http://", 0) == 0) s.remove_prefix(7);
+  if (s.rfind("www.", 0) == 0) s.remove_prefix(4);
+  constexpr std::string_view kPrefix = "openprocessing.org/sketch/";
+  if (s.rfind(kPrefix, 0) != 0) return "";
+  s.remove_prefix(kPrefix.size());
+  size_t n = 0;
+  while (n < s.size() && std::isdigit((unsigned char)s[n])) ++n;
+  return n > 0 ? std::string(s.substr(0, n)) : "";
 }
 
 std::filesystem::path adapter_openprocessing(const std::string& id,
@@ -66,9 +75,11 @@ std::filesystem::path adapter_openprocessing(const std::string& id,
     return why = "OpenProcessing gave nothing for the work " + id +
                  ": it may be private, or asked too often (40 a minute)",
            std::filesystem::path{};
-  // Replaces characters that are unsafe in a file name with underscores.
-  const auto safe = [](const std::string& name) {
-    return std::regex_replace(name, std::regex(R"([^A-Za-z0-9._\-])"), "_");
+  const auto safe = [](std::string name) {
+    for (char& c : name)
+      if (!(std::isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-'))
+        c = '_';
+    return name;
   };
   std::vector<std::string> scripts;
   bool page = false;
@@ -95,10 +106,11 @@ std::filesystem::path adapter_openprocessing(const std::string& id,
   if (page) return at / "index.html";
   if (std::filesystem::exists(at / "mySketch.js", wrong))
     scripts.push_back("mySketch.js");
-  std::string head = std::regex_replace(
-      word(about, "title") + " by " + word(about, "username") + ", " +
-          word(about, "license") + ", openprocessing.org/sketch/" + id,
-      std::regex(R"([<>\n\r])"), " ");
+  std::string head = word(about, "title") + " by " + word(about, "username") +
+                     ", " + word(about, "license") +
+                     ", openprocessing.org/sketch/" + id;
+  for (char& c : head)
+    if (c == '<' || c == '>' || c == '\n' || c == '\r') c = ' ';
   std::ofstream out(at / "index.html");
   // The first line of the saved page says what the work is and whose it is.
   out << "<script>// " << head << "</script>\n";
