@@ -319,6 +319,41 @@ bool glsl_reflect(const std::string& source, bool isVertex,
         "linearToOutputTexel", "luminance", "toneMapping"};
     AstReflector reflector(out, skip);
     inter->getTreeRoot()->traverse(&reflector);
+    // Also record top-level `struct Name` declarations (glslang folds struct
+    // types into symbol types rather than emitting a standalone AST node).
+    std::set<std::string> seen(out.userDecls.begin(), out.userDecls.end());
+    int braceDepth = 0;
+    for (size_t i = 0; i < out.preprocessed.size();) {
+      const char c = out.preprocessed[i];
+      if (c == '{') {
+        ++braceDepth;
+        ++i;
+      } else if (c == '}') {
+        if (braceDepth > 0) --braceDepth;
+        ++i;
+      } else if (braceDepth == 0 && is_ident_start(c)) {
+        const size_t start = i;
+        while (i < out.preprocessed.size() && is_ident_char(out.preprocessed[i]))
+          ++i;
+        if (std::string_view(out.preprocessed.data() + start, i - start) ==
+            "struct") {
+          while (i < out.preprocessed.size() &&
+                 std::isspace((unsigned char)out.preprocessed[i]))
+            ++i;
+          if (i < out.preprocessed.size() && is_ident_start(out.preprocessed[i])) {
+            const size_t nStart = i;
+            while (i < out.preprocessed.size() &&
+                   is_ident_char(out.preprocessed[i]))
+              ++i;
+            const std::string name(out.preprocessed.data() + nStart, i - nStart);
+            if (!skip.count(name) && seen.insert(name).second)
+              out.userDecls.push_back(name);
+          }
+        }
+      } else {
+        ++i;
+      }
+    }
     return true;
   };
 
