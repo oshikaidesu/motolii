@@ -14,9 +14,9 @@ use crate::{Played, placed};
 
 /// Properties every SVG element takes as a presentation attribute that Stylo computes and ThorVG reads (SVG2 §6.6,
 /// svgwg.org/svg2-draft/styling.html#PresentationAttributes; ThorVG's loaders/svg/tvgSvgLoader.cpp, attribute tags).
-const PAINT: [&str; 14] = ["opacity", "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity",
+const PAINT: [&str; 15] = ["opacity", "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity",
     "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
-    "visibility", "clip-path"];
+    "visibility", "display", "clip-path"];
 /// Elements whose paint is drawn or passed down (SVG2 §3.6, graphics and container elements, as ThorVG has them).
 const DRAWN: [&str; 11] = ["svg", "g", "use", "circle", "ellipse", "rect", "line", "polyline", "polygon", "path", "text"];
 
@@ -60,8 +60,8 @@ struct Element {
     tag: String,
     /// The text offset just after the tag's name, where new attributes go.
     at: usize,
-    /// The attributes' ranges in the text, by name.
-    attrs: Vec<(String, std::ops::Range<usize>)>,
+    /// The attributes' ranges and raw values in the text, by name.
+    attrs: Vec<(String, std::ops::Range<usize>, String)>,
     node: Option<NodeId>,
 }
 
@@ -69,6 +69,8 @@ pub struct Svg {
     text: String,
     played: Played,
     elements: Vec<Element>,
+    /// `<style>...</style>` byte ranges stripped from output so ThorVG's CSS cascade cannot overwrite animated values.
+    style_ranges: Vec<std::ops::Range<usize>>,
     /// The root's view box, x y w h: what transform-origin is measured against (transform-box view-box, the initial
     /// value, css-transforms-1 §5.2).
     view: [f32; 4],
@@ -88,6 +90,7 @@ impl Svg {
         // transform-origin (SVG2 §6.12, svgwg.org/svg2-draft/styling.html#UAStyleSheet), also missing from Blitz.
         let (mut marked, mut rules, mut last) = (String::new(), String::from(":where(svg *){transform-origin:0 0}"), 0);
         let mut elements = Vec::new();
+        let mut style_ranges = Vec::new();
         for (k, n) in doc.descendants().filter(|n| n.is_element()).enumerate() {
             let start = n.range().start;
             let at = start + 1 + text[start + 1..].find(|c: char| c.is_whitespace() || c == '/' || c == '>').unwrap_or(0);
@@ -95,10 +98,13 @@ impl Svg {
             marked += &format!(" data-motolii-n=\"{k}\"");
             last = at;
             let tag = n.tag_name().name().to_string();
+            if tag.eq_ignore_ascii_case("style") {
+                style_ranges.push(n.range());
+            }
             let decl: String = n.attributes().filter(|a| presentation(a.name(), &tag))
                 .map(|a| format!("{}:{};", a.name(), as_css(a.name(), a.value()))).collect();
             if !decl.is_empty() { rules += &format!(":where([data-motolii-n=\"{k}\"]){{{decl}}}"); }
-            let attrs = n.attributes().map(|a| (a.name().to_string(), a.range())).collect();
+            let attrs = n.attributes().map(|a| (a.name().to_string(), a.range(), a.value().to_string())).collect();
             elements.push(Element { tag, at, attrs, node: None });
         }
         marked += &text[last..];
@@ -108,7 +114,7 @@ impl Svg {
         let nodes = played.doc.query_selector_all("[data-motolii-n]").ok()?.to_vec();
         if nodes.len() != elements.len() { return None; }
         for (e, n) in elements.iter_mut().zip(nodes) { e.node = Some(n); }
-        Some(Svg { text: text.to_string(), played, elements, view })
+        Some(Svg { text: text.to_string(), played, elements, style_ranges, view })
     }
 
     /// The SVG as it is at `t` seconds.
@@ -117,6 +123,9 @@ impl Svg {
         let doc = &self.played.doc;
         // (where in the text, how much of it goes, what comes in), applied from the end.
         let mut edits: Vec<(usize, usize, String)> = Vec::new();
+        for r in &self.style_ranges {
+            edits.push((r.start, r.len(), String::new()));
+        }
         for (k, e) in self.elements.iter().enumerate() {
             let Some(styles) = e.node.and_then(|n| doc.get_node(n)).and_then(|n| n.primary_styles()) else { continue };
             if !DRAWN.contains(&e.tag.as_str()) { continue; }
@@ -125,24 +134,44 @@ impl Svg {
                 if !presentation(p, &e.tag) || (k == 0 && matches!(p, "x" | "y" | "width" | "height")) { continue; }
                 let mut v = value(&styles, p);
                 if p == "d" {
-                    if let Some(inner) = v.strip_prefix("path('").and_then(|s| s.strip_suffix("')")) {
+                    let inner = v.strip_prefix("path('").and_then(|s| s.strip_suffix("')"))
+                        .or_else(|| v.strip_prefix("path(\"").and_then(|s| s.strip_suffix("\")")));
+                    if let Some(inner) = inner {
                         v = inner.to_string();
                     } else {
                         continue;
                     }
                 }
                 // auto: not set, the element's own rule decides (rx, ry, a rect's size); a paint server stays as written.
-                if v == "auto" || v == "none" && p == "clip-path" || (v.contains("url(") && p != "clip-path") { continue; }
+                if v == "auto" || (v == "none" && p == "clip-path") || (v.contains("url(") && p != "clip-path") { continue; }
                 written.push((p, v));
             }
             if k > 0 {
                 let m = placed(&styles, &[self.view[0], self.view[1], self.view[0] + self.view[2], self.view[1] + self.view[3]]);
                 written.push(("transform", format!("matrix({} {} {} {} {} {})", m.m11, m.m12, m.m21, m.m22, m.m41, m.m42)));
             }
-            for (name, range) in &e.attrs {
-                if written.iter().any(|(p, _)| p == name) { edits.push((range.start, range.len(), String::new())); }
+            for (name, range, raw) in &e.attrs {
+                if name == "style" {
+                    // Strip inline style declarations whose properties were resolved and written back above.
+                    let kept: Vec<&str> = raw.split(';')
+                        .map(str::trim)
+                        .filter(|decl| {
+                            if decl.is_empty() { return false; }
+                            let prop = decl.split(':').next().unwrap_or("").trim();
+                            !written.iter().any(|(p, _)| p.eq_ignore_ascii_case(prop))
+                        })
+                        .collect();
+                    let rep = if kept.is_empty() {
+                        String::new()
+                    } else {
+                        format!("style=\"{}\"", escape_xml_attr(&kept.join("; ")))
+                    };
+                    edits.push((range.start, range.len(), rep));
+                } else if written.iter().any(|(p, _)| p == name) {
+                    edits.push((range.start, range.len(), String::new()));
+                }
             }
-            let add: String = written.iter().map(|(p, v)| format!(" {p}=\"{v}\"")).collect();
+            let add: String = written.iter().map(|(p, v)| format!(" {p}=\"{}\"", escape_xml_attr(v))).collect();
             edits.push((e.at, 0, add));
         }
         edits.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
@@ -152,13 +181,49 @@ impl Svg {
     }
 }
 
+fn escape_xml_attr(v: &str) -> String {
+    let mut out = String::with_capacity(v.len());
+    for c in v.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Removes `px` unit suffixes immediately following numeric tokens without corrupting identifiers such as `url(#clipx)`.
+fn strip_px_units(v: &str) -> String {
+    let b = v.as_bytes();
+    let mut out = String::with_capacity(v.len());
+    let mut i = 0;
+    while i < b.len() {
+        if i + 2 <= b.len()
+            && &b[i..i + 2] == b"px"
+            && i > 0
+            && b[i - 1].is_ascii_digit()
+            && (i + 2 == b.len() || !(b[i + 2].is_ascii_alphanumeric() || b[i + 2] == b'_' || b[i + 2] == b'-'))
+        {
+            i += 2;
+            continue;
+        }
+        let ch = v[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
 /// A computed value as SVG writes it: lengths in user units, which are CSS px.
 fn value(styles: &ComputedValues, property: &str) -> String {
     let Some(id) = PropertyId::parse_enabled_for_all_content(property).ok().and_then(|p| p.longhand_id()) else {
         return "auto".into();
     };
     let v = styles.computed_value_to_string(PropertyDeclarationId::Longhand(id));
-    v.replace("px", "").replace('"', "'")
+    strip_px_units(&v).replace('"', "'")
 }
 
 // The C side (svg.h). A panic inside Blitz or Stylo is caught here and the SVG treated as still.
@@ -188,5 +253,9 @@ pub unsafe extern "C" fn motolii_svg_at(svg: *mut MotoliiSvg, t: f64) -> *const 
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_svg_free(svg: *mut MotoliiSvg) {
-    if !svg.is_null() { drop(unsafe { Box::from_raw(svg) }); }
+    if !svg.is_null() {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            drop(unsafe { Box::from_raw(svg) });
+        }));
+    }
 }

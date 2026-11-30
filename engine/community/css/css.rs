@@ -57,6 +57,8 @@ impl Played {
     /// servo/animation.rs), as Servo updates once a frame: so the page goes forward a frame (1/60 s) at a time, and back
     /// by starting again.
     pub fn to(&mut self, t: f64) {
+        if !t.is_finite() { return; }
+        let t = t.max(0.0);
         if t < self.now { self.doc = Played::open(&self.page, self.size); self.now = 0.0; }
         while self.now + 1.0 / 60.0 < t { self.now += 1.0 / 60.0; self.doc.resolve(self.now); }
         if t != self.now { self.now = t; self.doc.resolve(t); }
@@ -183,7 +185,7 @@ impl Source {
         // Motolii's letters are every character of the line, spaces too; its words are what lies between spaces
         // (stage/canvas/canvas_type.cpp).
         let letters: Vec<Option<NodeId>> = if self.by_words {
-            self.text.split(' ').filter(|w| !w.is_empty()).enumerate().map(|(k, _)| words.get(k).copied()).collect()
+            self.text.split_whitespace().enumerate().map(|(k, _)| words.get(k).copied()).collect()
         } else {
             let mut k = 0;
             self.text.chars().map(|c| if c.is_whitespace() { None } else { k += 1; chars.get(k - 1).copied() }).collect()
@@ -307,7 +309,11 @@ impl Page {
             while let Some(id) = node {
                 let Some(n) = doc.get_node(id) else { break };
                 if let (Some(styles), Some(r)) = (n.primary_styles(), around.get(&id)) {
-                    opacity *= styles.get_effects().opacity as f64;
+                    if styles.get_box().display.is_none() || styles.get_inherited_box().visibility != style::computed_values::visibility::T::Visible {
+                        opacity = 0.0;
+                    } else {
+                        opacity *= styles.get_effects().opacity as f64;
+                    }
                     // A plain inline box is not a transformable element (drafts.csswg.org/css-transforms-1/
                     // #transformable-element): letters left inline, with no display set, do not move in a browser either.
                     if !styles.get_box().display.is_inline_flow() { total = total.then(&placed(&styles, r)); }
@@ -364,6 +370,10 @@ fn resolved(list: &Transform, size: &Rect<Length>) -> Vec<TransformOperation> {
             let (a, b) = (matrix(from_list), matrix(to_list));
             TransformOperation::Matrix3D(a.animate(&b, Procedure::Interpolate { progress: progress.0 as f64 }).unwrap_or(a))
         }
+        TransformOperation::AccumulateMatrix { from_list, to_list, count } => {
+            let (a, b) = (matrix(from_list), matrix(to_list));
+            TransformOperation::Matrix3D(a.animate(&b, Procedure::Accumulate { count: (*count).max(0) as u64 }).unwrap_or(b))
+        }
         other => other.clone(),
     }).collect()
 }
@@ -384,23 +394,30 @@ pub unsafe extern "C" fn motolii_css_new(css: *const c_char, html: *const c_char
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_css_letters(page: *const Page) -> i32 {
-    unsafe { page.as_ref() }.map_or(0, |p| p.letters() as i32)
+    let Some(p) = (unsafe { page.as_ref() }) else { return 0 };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.letters() as i32)).unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_css_at(page: *mut Page, t: f64, boxes: *const f32, n: i32, out: *mut f64) -> i32 {
     let Some(p) = (unsafe { page.as_mut() }) else { return 0 };
-    let n = n.max(0) as usize;
-    let boxes: Vec<[f32; 4]> = unsafe { std::slice::from_raw_parts(boxes, n * 4) }.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
+    if n <= 0 || boxes.is_null() || out.is_null() { return 0; }
+    let n = n as usize;
+    let (Some(in_len), Some(out_len)) = (n.checked_mul(4), n.checked_mul(17)) else { return 0 };
+    let boxes: Vec<[f32; 4]> = unsafe { std::slice::from_raw_parts(boxes, in_len) }.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
     let Ok(all) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.at(t, &boxes))) else { return 0 };
-    let out = unsafe { std::slice::from_raw_parts_mut(out, n * 17) };
+    let out = unsafe { std::slice::from_raw_parts_mut(out, out_len) };
     for (i, one) in all.iter().take(n).enumerate() { out[i * 17..i * 17 + 17].copy_from_slice(one); }
     all.len().min(n) as i32
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_css_free(page: *mut Page) {
-    if !page.is_null() { drop(unsafe { Box::from_raw(page) }); }
+    if !page.is_null() {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            drop(unsafe { Box::from_raw(page) });
+        }));
+    }
 }
 
 // ── Group Flexbox / Grid Layout (Blitz + Stylo + Taffy) ──────────────────────
@@ -587,7 +604,11 @@ impl GroupLayout {
                 while let Some(nid) = cur {
                     let Some(n) = doc.get_node(nid) else { break };
                     if let (Some(styles), Some(nb)) = (n.primary_styles(), node_page_box(doc, nid)) {
-                        opacity *= styles.get_effects().opacity as f64;
+                        if styles.get_box().display.is_none() || styles.get_inherited_box().visibility != style::computed_values::visibility::T::Visible {
+                            opacity = 0.0;
+                        } else {
+                            opacity *= styles.get_effects().opacity as f64;
+                        }
                         if !styles.get_box().display.is_inline_flow() {
                             total = total.then(&placed(&styles, &nb));
                         }
@@ -639,7 +660,10 @@ pub unsafe extern "C" fn motolii_css_group_at(
     if n == 0 || sizes.is_null() || out.is_null() {
         return 0;
     }
-    let sizes: Vec<[f32; 2]> = unsafe { std::slice::from_raw_parts(sizes, n * 2) }
+    let (Some(in_len), Some(out_len)) = (n.checked_mul(2), n.checked_mul(19)) else {
+        return 0;
+    };
+    let sizes: Vec<[f32; 2]> = unsafe { std::slice::from_raw_parts(sizes, in_len) }
         .chunks(2)
         .map(|c| [c[0], c[1]])
         .collect();
@@ -655,7 +679,7 @@ pub unsafe extern "C" fn motolii_css_group_at(
     else {
         return 0;
     };
-    let out = unsafe { std::slice::from_raw_parts_mut(out, n * 19) };
+    let out = unsafe { std::slice::from_raw_parts_mut(out, out_len) };
     for (i, one) in all.iter().take(n).enumerate() {
         out[i * 19..i * 19 + 19].copy_from_slice(one);
     }

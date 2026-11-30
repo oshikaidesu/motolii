@@ -514,10 +514,9 @@ fn parse_variations(css: &str) -> Vec<Variation> {
 }
 
 /// True when `font` has a `vert` or `vrt2` substitution for `c` (so HarfRust handles it upright).
-fn has_vertical_glyph(face: &FontRef<'_>, c: char, script: harfrust::Script) -> bool {
+fn has_vertical_glyph(face: &FontRef<'_>, shaper_data: &ShaperData, c: char, script: harfrust::Script) -> bool {
     let Some(gid) = face.charmap().map(c) else { return false };
-    let data = ShaperData::new(face);
-    let shaper = data.shaper(face).build();
+    let shaper = shaper_data.shaper(face).build();
     let mut buf = UnicodeBuffer::new();
     let mut s = [0u8; 4];
     buf.push_str(c.encode_utf8(&mut s));
@@ -531,12 +530,13 @@ fn has_vertical_glyph(face: &FontRef<'_>, c: char, script: harfrust::Script) -> 
     shaped.glyph_infos().first().is_some_and(|g| g.glyph_id != gid.to_u32())
 }
 
-/// UAX #50 vertical orientation: Rotated/TransformedRotated characters rotate 90° CW
+/// UAX #50 vertical orientation: Rotated (R) always rotates 90° CW; TransformedRotated (Tr) rotates
 /// unless the font supplies an explicit `vert`/`vrt2` vertical glyph form.
-fn rotates_in_vertical(face: &FontRef<'_>, c: char, script: harfrust::Script) -> bool {
+fn rotates_in_vertical(face: &FontRef<'_>, shaper_data: &ShaperData, c: char, script: harfrust::Script) -> bool {
     match CodePointMapData::<VerticalOrientation>::new().get(c) {
         VerticalOrientation::Upright | VerticalOrientation::TransformedUpright => false,
-        VerticalOrientation::Rotated | VerticalOrientation::TransformedRotated => !has_vertical_glyph(face, c, script),
+        VerticalOrientation::Rotated => true,
+        VerticalOrientation::TransformedRotated => !has_vertical_glyph(face, shaper_data, c, script),
         _ => false,
     }
 }
@@ -574,7 +574,7 @@ fn line_break_mask(words: &str, kinsoku: &str) -> Vec<bool> {
 #[allow(clippy::too_many_arguments)]
 fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, line: f32, tracking: f32, slant: f32,
                 wrap: f32, kinsoku: &str, hanging: bool, align: f32, features: &str) -> Option<Text> {
-    let first = FontRef::new(fonts.first()?.as_slice()).ok()?;
+    let first = FontRef::from_index(fonts.first()?.as_slice(), 0).ok()?;
     let m = first.metrics(Size::new(size), LocationRef::default());
     let chars: Vec<char> = words.chars().collect();
     let n = chars.len();
@@ -654,7 +654,7 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
         // Fallback to a later font when the chosen font lacks this character.
         let ch = chars[i];
         if ch != '\n' && ch != '\r' {
-            let has_in = |idx: usize| FontRef::new(&font_bytes[idx]).ok().and_then(|f| f.charmap().map(ch)).is_some();
+            let has_in = |idx: usize| FontRef::from_index(&font_bytes[idx], 0).ok().and_then(|f| f.charmap().map(ch)).is_some();
             if !has_in(font_idx) {
                 for alt in 0..font_bytes.len() {
                     if has_in(alt) {
@@ -669,7 +669,6 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
 
     // Shape each character vertically with HarfRust to obtain glyph id, offsets, and advance.
     struct ShapedChar {
-        idx: usize,
         font_idx: usize,
         glyph_id: u32,
         size: f32,
@@ -684,10 +683,10 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
     // Cache ShaperData once per font instead of rebuilding per character, and
     // shape contiguous same-style vertical runs in one HarfRust pass so vkrn
     // kerning and contextual vertical forms work across adjacent characters.
-    let faces: Vec<Option<FontRef<'_>>> = font_bytes.iter().map(|b| FontRef::new(b).ok()).collect();
+    let faces: Vec<Option<FontRef<'_>>> = font_bytes.iter().map(|b| FontRef::from_index(b, 0).ok()).collect();
     let shaper_datas: Vec<Option<ShaperData>> = faces.iter().map(|f| f.as_ref().map(ShaperData::new)).collect();
 
-    let mut shaped_chars: Vec<Option<ShapedChar>> = (0..n).map(|_| None).collect();
+    let mut shaped_chars: Vec<Vec<ShapedChar>> = (0..n).map(|_| Vec::new()).collect();
     let mut run_start = 0usize;
     while run_start < n {
         if chars[run_start] == '\n' || chars[run_start] == '\r' {
@@ -704,7 +703,7 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
             continue;
         };
         let script0 = harfrust_script_of(script_map.get(chars[run_start]), doc_script);
-        let rot0 = rotates_in_vertical(face, chars[run_start], script0);
+        let rot0 = rotates_in_vertical(face, shaper_data, chars[run_start], script0);
 
         let mut run_end = run_start + 1;
         while run_end < n {
@@ -722,7 +721,7 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
                 break;
             }
             let sc = harfrust_script_of(script_map.get(ch), doc_script);
-            let rot = rotates_in_vertical(face, ch, sc);
+            let rot = rotates_in_vertical(face, shaper_data, ch, sc);
             if sc != script0 || rot != rot0 {
                 break;
             }
@@ -782,30 +781,31 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
                 Err(ins) => byte_to_char[ins.saturating_sub(1)].1,
             };
             let cs = &cstyles[idx];
+            let first_in_cluster = shaped_chars[idx].is_empty();
             let (adv_y, xo, yo) = if rot0 {
                 (pos.x_advance as f32 * scale, -0.5 * visual_h, pos.y_offset as f32 * scale)
             } else {
                 let raw_adv = (-pos.y_advance as f32 * scale).max(0.0);
-                let adv = if raw_adv > 1.0 { raw_adv } else { cs.size };
+                // Combining marks in the same cluster legitimately have zero advance; only the base glyph falls back to em-size.
+                let adv = if raw_adv > 1.0 || !first_in_cluster { raw_adv } else { cs.size };
                 (adv, pos.x_offset as f32 * scale, -pos.y_offset as f32 * scale)
             };
-            if shaped_chars[idx].is_none() {
-                shaped_chars[idx] = Some(ShapedChar {
-                    idx,
-                    font_idx: cs.font_idx,
-                    glyph_id: info.glyph_id,
-                    size: cs.size,
-                    advance_y: (adv_y + cs.tracking_px).max(0.0),
-                    x_offset: xo,
-                    y_offset: yo,
-                    rotate_cw: rot0,
-                    color: cs.color,
-                    coords: coords.clone(),
-                });
-            }
+            shaped_chars[idx].push(ShapedChar {
+                font_idx: cs.font_idx,
+                glyph_id: info.glyph_id,
+                size: cs.size,
+                advance_y: (adv_y + if first_in_cluster { cs.tracking_px } else { 0.0 }).max(0.0),
+                x_offset: xo,
+                y_offset: yo,
+                rotate_cw: rot0,
+                color: cs.color,
+                coords: coords.clone(),
+            });
         }
         run_start = run_end;
     }
+
+    let char_adv = |idx: usize| -> f32 { shaped_chars[idx].iter().map(|s| s.advance_y).sum() };
 
     // Partition into columns respecting `\n`, column wrap height, kinsoku, and hanging punctuation.
     let mut columns: Vec<Vec<usize>> = Vec::new();
@@ -823,7 +823,7 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
             i += 1;
             continue;
         }
-        let adv = shaped_chars[i].as_ref().map_or(0.0, |s| s.advance_y);
+        let adv = char_adv(i);
         if wrap > 0.0 && !col.is_empty() && col_h + adv > wrap + 0.5 {
             // Hanging punctuation: allow one trailing punctuation mark past the column measure.
             if hanging && is_hanging_punct(chars[i]) {
@@ -840,7 +840,7 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
                     let carry = col.split_off(split_pos);
                     columns.push(std::mem::take(&mut col));
                     col = carry;
-                    col_h = col.iter().map(|&idx| shaped_chars[idx].as_ref().map_or(0.0, |s| s.advance_y)).sum();
+                    col_h = col.iter().map(|&idx| char_adv(idx)).sum();
                     continue;
                 }
             }
@@ -864,7 +864,7 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
             if hanging && is_last && is_hanging_punct(chars[idx]) {
                 continue;
             }
-            h += shaped_chars[idx].as_ref().map_or(0.0, |s| s.advance_y);
+            h += char_adv(idx);
         }
         h
     };
@@ -885,37 +885,45 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
         let ch_total = col_height(col_chars);
         let mut y = align * (tallest - ch_total).max(0.0);
         for &idx in col_chars {
-            let Some(sc) = shaped_chars[idx].as_ref() else { continue };
-            let Ok(face) = FontRef::new(&font_bytes[sc.font_idx]) else { continue };
-            let outlines = face.outline_glyphs();
-            let gm = face.metrics(Size::new(sc.size), LocationRef::new(&sc.coords));
-            let glyph_metrics = face.glyph_metrics(Size::new(sc.size), LocationRef::new(&sc.coords));
+            let glyphs = &shaped_chars[idx];
+            if glyphs.is_empty() { continue; }
             let mut ink = (f32::INFINITY, f32::NEG_INFINITY);
-            let (gx, gy) = if sc.rotate_cw {
-                (cx + sc.x_offset, y + sc.y_offset)
-            } else {
-                // Center horizontal advance around column axis `cx`, placing baseline at y + ascent.
-                let gw = glyph_metrics.advance_width(sc.glyph_id.into()).unwrap_or(sc.size);
-                (cx - 0.5 * gw + sc.x_offset, y + gm.ascent + sc.y_offset)
-            };
-            if let Some(o) = outlines.get(sc.glyph_id.into()) {
-                let mut pen = Pen {
-                    verbs: &mut out.verbs,
-                    points: &mut out.points,
-                    at: (gx, gy),
-                    italic: if sc.rotate_cw { 0.0 } else { slant_tan },
-                    rotate_cw: sc.rotate_cw,
-                    ink,
+            let cluster_y0 = y;
+            let mut cluster_adv = 0.0f32;
+            let first_size = glyphs[0].size;
+            let first_color = glyphs[0].color;
+            for sc in glyphs {
+                let Ok(face) = FontRef::from_index(&font_bytes[sc.font_idx], 0) else { continue };
+                let outlines = face.outline_glyphs();
+                let gm = face.metrics(Size::new(sc.size), LocationRef::new(&sc.coords));
+                let glyph_metrics = face.glyph_metrics(Size::new(sc.size), LocationRef::new(&sc.coords));
+                let (gx, gy) = if sc.rotate_cw {
+                    (cx + sc.x_offset, y + sc.y_offset)
+                } else {
+                    // Center horizontal advance around column axis `cx`, placing baseline at y + ascent.
+                    let gw = glyph_metrics.advance_width(sc.glyph_id.into()).unwrap_or(sc.size);
+                    (cx - 0.5 * gw + sc.x_offset, y + gm.ascent + sc.y_offset)
                 };
-                let _ = o.draw(DrawSettings::unhinted(Size::new(sc.size), LocationRef::new(&sc.coords)), &mut pen);
-                ink = pen.ink;
+                if let Some(o) = outlines.get(sc.glyph_id.into()) {
+                    let mut pen = Pen {
+                        verbs: &mut out.verbs,
+                        points: &mut out.points,
+                        at: (gx, gy),
+                        italic: if sc.rotate_cw { 0.0 } else { slant_tan },
+                        rotate_cw: sc.rotate_cw,
+                        ink,
+                    };
+                    let _ = o.draw(DrawSettings::unhinted(Size::new(sc.size), LocationRef::new(&sc.coords)), &mut pen);
+                    ink = pen.ink;
+                }
+                y += sc.advance_y;
+                cluster_adv += sc.advance_y;
             }
             let (a, b) = if ink.0 <= ink.1 { ink } else { (0.0, 0.0) };
-            out.letters[sc.idx] = [cx - 0.5 * sc.size, sc.size, a, b, col_idx as f32];
-            if let Some(c) = sc.color {
-                out.colors.push([cx - 0.5 * sc.size, y, sc.size, sc.advance_y, c[0], c[1], c[2], c[3]]);
+            out.letters[idx] = [cx - 0.5 * first_size, first_size, a, b, col_idx as f32];
+            if let Some(c) = first_color {
+                out.colors.push([cx - 0.5 * first_size, cluster_y0, first_size, cluster_adv, c[0], c[1], c[2], c[3]]);
             }
-            y += sc.advance_y;
         }
         out.lines.push([y, m.ascent, -m.descent, cx - 0.5 * size, size]);
     }
@@ -938,7 +946,7 @@ fn set_shared(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, line
     if vertical {
         return set_vertical(words, styles, fonts, size, line, tracking, slant, wrap, kinsoku, hanging, align, features);
     }
-    let first = FontRef::new(fonts.first()?.as_slice()).ok()?;
+    let first = FontRef::from_index(fonts.first()?.as_slice(), 0).ok()?;
     let m = first.metrics(Size::new(size), LocationRef::default());
     // Motolii registers every font file explicitly below; disabling system font discovery avoids rescanning
     // the OS font library on every text layer build.
@@ -1179,8 +1187,8 @@ pub unsafe extern "C" fn motolii_text_new(words: *const c_char, styles: *const c
                                           hanging: i32, features: *const c_char) -> *mut Text {
     let (words, styles, fonts, kinsoku, features) =
         unsafe { (text(words), text(styles), text(fonts), text(kinsoku), text(features)) };
-    let bytes: Vec<Arc<Vec<u8>>> = fonts.lines().filter_map(load_font_bytes).collect();
     std::panic::catch_unwind(|| {
+        let bytes: Vec<Arc<Vec<u8>>> = fonts.lines().filter_map(load_font_bytes).collect();
         set_shared(
             words,
             styles,
@@ -1204,15 +1212,23 @@ pub unsafe extern "C" fn motolii_text_new(words: *const c_char, styles: *const c
 }
 
 fn write_c_string(text: &str, out: *mut c_char, cap: i32) -> i32 {
-    let b = text.as_bytes();
+    let clean: std::borrow::Cow<'_, str> = if text.as_bytes().contains(&0) {
+        std::borrow::Cow::Owned(text.replace('\0', ""))
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    };
+    let b = clean.as_bytes();
     if !out.is_null() && cap > 0 {
-        let take = b.len().min((cap - 1) as usize);
+        let mut take = b.len().min((cap - 1) as usize);
+        while take > 0 && !clean.is_char_boundary(take) {
+            take -= 1;
+        }
         unsafe {
             std::ptr::copy_nonoverlapping(b.as_ptr(), out as *mut u8, take);
             *out.add(take) = 0;
         }
     }
-    b.len() as i32
+    i32::try_from(b.len()).unwrap_or(i32::MAX)
 }
 
 fn font_lacks(bytes: &[u8], words: &str) -> String {
@@ -1292,8 +1308,9 @@ fn font_tags(bytes: &[u8]) -> String {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_font_meta_read(font_file: *const c_char, out: *mut c_char, cap: i32) -> i32 {
     let path = unsafe { text(font_file) };
-    let Some(bytes) = load_font_bytes(path) else { return 0 };
-    let Some(meta) = std::panic::catch_unwind(|| font_meta(&bytes)).ok().flatten() else { return 0 };
+    let Some(meta) = std::panic::catch_unwind(|| load_font_bytes(path).and_then(|b| font_meta(&b))).ok().flatten() else {
+        return 0;
+    };
     write_c_string(&meta, out, cap)
 }
 
@@ -1306,16 +1323,18 @@ pub unsafe extern "C" fn motolii_font_lacks_read(
 ) -> i32 {
     let path = unsafe { text(font_file) };
     let words = unsafe { text(words) };
-    let Some(bytes) = load_font_bytes(path) else { return 0 };
-    let Ok(lacks) = std::panic::catch_unwind(|| font_lacks(&bytes, words)) else { return 0 };
+    let Some(lacks) = std::panic::catch_unwind(|| load_font_bytes(path).map(|b| font_lacks(&b, words))).ok().flatten() else {
+        return 0;
+    };
     write_c_string(&lacks, out, cap)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_font_tags_read(font_file: *const c_char, out: *mut c_char, cap: i32) -> i32 {
     let path = unsafe { text(font_file) };
-    let Some(bytes) = load_font_bytes(path) else { return 0 };
-    let Ok(tags) = std::panic::catch_unwind(|| font_tags(&bytes)) else { return 0 };
+    let Some(tags) = std::panic::catch_unwind(|| load_font_bytes(path).map(|b| font_tags(&b))).ok().flatten() else {
+        return 0;
+    };
     write_c_string(&tags, out, cap)
 }
 
@@ -1329,42 +1348,69 @@ pub unsafe extern "C" fn motolii_text_classes_read(words: *const c_char, out: *m
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_text_path(t: *const Text, verbs: *mut *const u8, verb_count: *mut i32,
                                            points: *mut *const f32, point_count: *mut i32) {
-    let t = unsafe { &*t };
+    let Some(t) = (unsafe { t.as_ref() }) else {
+        unsafe {
+            if !verbs.is_null() { *verbs = std::ptr::null(); }
+            if !verb_count.is_null() { *verb_count = 0; }
+            if !points.is_null() { *points = std::ptr::null(); }
+            if !point_count.is_null() { *point_count = 0; }
+        }
+        return;
+    };
     unsafe {
-        *verbs = t.verbs.as_ptr();
-        *verb_count = t.verbs.len() as i32;
-        *points = t.points.as_ptr();
-        *point_count = (t.points.len() / 2) as i32;
+        if !verbs.is_null() { *verbs = t.verbs.as_ptr(); }
+        if !verb_count.is_null() { *verb_count = t.verbs.len() as i32; }
+        if !points.is_null() { *points = t.points.as_ptr(); }
+        if !point_count.is_null() { *point_count = (t.points.len() / 2) as i32; }
     }
 }
 
 unsafe fn give<const N: usize>(all: &[[f32; N]], out: *mut f32) -> i32 {
-    if !out.is_null() {
+    if !out.is_null() && !all.is_empty() {
         unsafe { std::ptr::copy_nonoverlapping(all.as_ptr() as *const f32, out, all.len() * N) };
     }
     all.len() as i32
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn motolii_text_lines(t: *const Text, out: *mut f32) -> i32 { unsafe { give(&(*t).lines, out) } }
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn motolii_text_letters(t: *const Text, out: *mut f32) -> i32 {
-    unsafe { give(&(*t).letters, out) }
+pub unsafe extern "C" fn motolii_text_lines(t: *const Text, out: *mut f32) -> i32 {
+    let Some(t) = (unsafe { t.as_ref() }) else { return 0 };
+    unsafe { give(&t.lines, out) }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn motolii_text_colors(t: *const Text, out: *mut f32) -> i32 { unsafe { give(&(*t).colors, out) } }
+pub unsafe extern "C" fn motolii_text_letters(t: *const Text, out: *mut f32) -> i32 {
+    let Some(t) = (unsafe { t.as_ref() }) else { return 0 };
+    unsafe { give(&t.letters, out) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn motolii_text_colors(t: *const Text, out: *mut f32) -> i32 {
+    let Some(t) = (unsafe { t.as_ref() }) else { return 0 };
+    unsafe { give(&t.colors, out) }
+}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_text_font(t: *const Text, ascent: *mut f32, descent: *mut f32) {
-    unsafe { (*ascent, *descent) = ((*t).font[0], (*t).font[1]) };
+    let Some(t) = (unsafe { t.as_ref() }) else {
+        unsafe {
+            if !ascent.is_null() { *ascent = 0.0; }
+            if !descent.is_null() { *descent = 0.0; }
+        }
+        return;
+    };
+    unsafe {
+        if !ascent.is_null() { *ascent = t.font[0]; }
+        if !descent.is_null() { *descent = t.font[1]; }
+    }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_text_free(t: *mut Text) {
     if !t.is_null() {
-        drop(unsafe { Box::from_raw(t) });
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            drop(unsafe { Box::from_raw(t) });
+        }));
     }
 }
 
