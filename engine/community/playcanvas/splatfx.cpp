@@ -21,6 +21,7 @@
 #include "base/cache_folder.h"
 #include "base/file_read.h"
 #include "base/hash.h"
+#include "community/glsl/glsl_frontend.h"
 #include "shelf/shelf_folders.h"
 
 namespace motolii {
@@ -338,6 +339,22 @@ std::vector<uint8_t> compile_filamat_cached(const std::string& text,
       .write((const char*)bytes.data(), (std::streamsize)bytes.size());
   return bytes;
 }
+// Maps a glslang-reflected GLSL type to a Filament .mat parameter type.
+std::string filament_param_type(const std::string& glslType) {
+  if (glslType == "vec2") return "float2";
+  if (glslType == "vec3") return "float3";
+  if (glslType == "vec4") return "float4";
+  if (glslType == "ivec2") return "int2";
+  if (glslType == "ivec3") return "int3";
+  if (glslType == "ivec4") return "int4";
+  if (glslType == "uvec2") return "uint2";
+  if (glslType == "uvec3") return "uint3";
+  if (glslType == "uvec4") return "uint4";
+  if (glslType == "bvec2") return "bool2";
+  if (glslType == "bvec3") return "bool3";
+  if (glslType == "bvec4") return "bool4";
+  return glslType;
+}
 }  // namespace
 
 // See splatfx.h.
@@ -346,60 +363,41 @@ std::vector<uint8_t> splat_effect_look(const std::string& mat,
                                        utils::JobSystem& jobs,
                                        std::string& why) {
   // FNV-1a hash of both texts names the cache file.
-  const uint64_t hash = fnv1a64(mat + "\x01" + glsl);
+  const uint64_t hash = fnv1a64("splatfx 2\x01" + mat + "\x01" + glsl);
   const std::filesystem::path dir = cache_folder("splatfx");
   char name[40];
   std::snprintf(name, sizeof name, "%016llx.filamat", (unsigned long long)hash);
   const std::filesystem::path cached = dir / name;
   if (std::error_code wrong; std::filesystem::exists(cached, wrong))
     return read_bytes(cached);
-  // Turn each uniform declaration in the GLSL into a material parameter, and
-  // define a macro so that the GLSL still refers to it by its own name. All
-  // other lines are kept as they are.
-  std::string params, names, code;
-  std::istringstream lines(glsl);
-  for (std::string line; std::getline(lines, line);) {
-    // Parse `uniform [highp|mediump|lowp] (float|vec2|vec3|vec4|int|mat3|mat4) <name>;`.
-    std::istringstream ls(line);
-    std::string kw, tok, varName;
-    bool matched = false;
-    if (ls >> kw && kw == "uniform" && ls >> tok) {
-      if (tok == "highp" || tok == "mediump" || tok == "lowp") {
-        if (!(ls >> tok)) tok.clear();
-      }
-      if ((tok == "float" || tok == "vec2" || tok == "vec3" || tok == "vec4" ||
-           tok == "int" || tok == "mat3" || tok == "mat4") &&
-          ls >> varName) {
-        std::string tail;
-        ls >> tail;
-        const bool hasSemi =
-            (!varName.empty() && varName.back() == ';') || tail == ";";
-        if (!varName.empty() && varName.back() == ';') varName.pop_back();
-        const bool identOk =
-            !varName.empty() &&
-            std::all_of(varName.begin(), varName.end(), [](unsigned char c) {
-              return std::isalnum(c) || c == '_';
-            });
-        if (hasSemi && identOk) {
-          const std::string type = tok == "vec2"   ? "float2"
-                                   : tok == "vec3" ? "float3"
-                                   : tok == "vec4" ? "float4"
-                                                   : tok;
-          params += "        { type : " + type + ", name : " + varName + " },\n";
-          names += "#define " + varName + " materialParams." + varName + "\n";
-          matched = true;
-        }
-      }
-    }
-    if (!matched) code += line + "\n";
+  // Reflect uniform declarations via real glslang (handles precision, arrays,
+  // multi-declarators, #ifdef, and comments) and rewrite uniform references to
+  // Filament's materialParams without leaking #define macros into points.mat.
+  static const std::string kSplatBuiltins =
+      "void gsplatMakeSpherical(inout vec3 scale, float size);\n"
+      "float gsplatGetSizeFromScale(vec3 scale);\n";
+  GlslReflection refl;
+  if (!glsl_reflect(glsl, /*isVertex=*/true, "", kSplatBuiltins, nullptr, refl,
+                    why))
+    return {};
+  std::string params;
+  std::map<std::string, std::string> renames;
+  for (const auto& u : refl.uniforms) {
+    std::string type = filament_param_type(u.type);
+    if (u.arraySize > 1) type += "[" + std::to_string(u.arraySize) + "]";
+    params += "        { type : " + type + ", name : " + u.name + " },\n";
+    renames[u.name] = "materialParams." + u.name;
   }
+  const std::string stripped = glsl_strip_decls(
+      refl.preprocessed, /*stripUniforms=*/true, /*stripVaryings=*/false);
+  const std::string code = glsl_rename_idents(stripped, renames);
   std::string text = mat;
   const size_t list = text.find("parameters : [");
   const size_t at = text.find("//@effect");
   if (list == std::string::npos || at == std::string::npos)
     return why = "points.mat has no place for an effect",
            std::vector<uint8_t>{};
-  text.insert(at, "#define SPLAT_EFFECT\n" + names + code + "\n");
+  text.insert(at, "#define SPLAT_EFFECT\n" + code + "\n");
   text.insert(list + 14, "\n" + params);
   return compile_filamat_cached(
       text, dir, cached, jobs, "the effect's look: ",

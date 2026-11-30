@@ -79,5 +79,27 @@ TEST(AfterEffectsEase, EaseOutEasesOnlyTheEnd) {
            0.747361995, 0.844156257, 0.923142068, 0.978327388});
 }
 
+TEST(AfterEffectsEase, DegreesToRadiansAndWiggleFreq) {
+  const fs::path file =
+      fs::temp_directory_path() / "motolii_ae_deg_wiggle_test.js";
+  std::ofstream(file)
+      << "const fDeg = AE.compile(`degrees_to_radians(180)`);\n"
+         "const fWig0 = AE.compile(`wiggle(0, 100)`);\n"
+         "const fMulti = AE.compile(`const a = 10; const b = 32; a + b;`);\n"
+         "const c = { value: 0, comp: AE.comp({ width: 1920, height: 1080 }, []) };\n"
+         "function each(i, n, t, k) {\n"
+         "  c.index = i + 1; c.time = t; c.comp.numLayers = n;\n"
+         "  return { x: AE.run(fDeg, c), y: AE.run(fWig0, c), z: AE.run(fMulti, c) };\n"
+         "}\n";
+  Script s(file.generic_string(), P5());
+  fs::remove(file);
+  ASSERT_TRUE(s.ok()) << s.trouble();
+  const auto copies = s.copies(1, 0.5, {}, {}, 1.0);
+  ASSERT_EQ(copies.size(), 1u);
+  EXPECT_NEAR(copies[0].x, 3.141592653589793, 1e-6);
+  EXPECT_DOUBLE_EQ(copies[0].y, 0.0);
+  EXPECT_DOUBLE_EQ(copies[0].z, 42.0);
+}
+
 }  // namespace
 }  // namespace motolii

@@ -337,7 +337,7 @@ target_link_libraries(motolii_community_isf PUBLIC filament_libraries motolii_ba
 # Adapter: playcanvas code run as it is.
 add_library(motolii_community_playcanvas STATIC
   community/playcanvas/splatfx.cpp)
-target_link_libraries(motolii_community_playcanvas PUBLIC motolii_flags motolii_base motolii_community_quickjs)
+target_link_libraries(motolii_community_playcanvas PUBLIC motolii_flags motolii_base motolii_community_glsl motolii_community_quickjs)
 
 # Filament: the scene, cameras, lights, 3D files.
 add_library(motolii_stage_render STATIC
