@@ -31,11 +31,11 @@ void main() {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // --- Chips: tool look ---
-                  _label('Chip — tool'),
+                  // --- Chips: tool / action / status / flat ---
+                  _label('Chip — tool / action / status / flat'),
                   Wrap(
-                    spacing: Shape.s(4),
-                    runSpacing: Shape.s(4),
+                    spacing: Shape.s(5),
+                    runSpacing: Shape.s(5),
                     children: [
                       Chip(label: 'Off', on: false, onTap: null),
                       Chip(label: 'On', on: true, onTap: null),
@@ -50,6 +50,21 @@ void main() {
                         dot: Accent.fill,
                         on: true,
                         onTap: null,
+                      ),
+                      Chip(
+                        label: 'Action',
+                        dot: Accent.fill,
+                        look: ChipLook.action,
+                        onTap: null,
+                      ),
+                      Chip(
+                        label: 'Status',
+                        dot: WindowTokens.toneCamera,
+                        look: ChipLook.status,
+                      ),
+                      Chip(
+                        label: 'Camera',
+                        look: ChipLook.flat(WindowTokens.toneCamera),
                       ),
                     ],
                   ),

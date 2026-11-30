@@ -116,7 +116,11 @@ class _DepthToolState extends State<DepthTool> {
           ],
           right: [
             if (locked != null) ...[
-              Chip(label: 'Lock ${locked.name}', dot: WindowTokens.toneCamera),
+              Chip(
+                label: 'Lock ${locked.name}',
+                dot: WindowTokens.toneCamera,
+                look: ChipLook.status,
+              ),
               SizedBox(width: Shape.s(6)),
             ],
             Chip(
@@ -124,6 +128,7 @@ class _DepthToolState extends State<DepthTool> {
                   ? (target == null ? 'Auto focus' : 'Auto · ${target.name}')
                   : (target == null ? 'Manual ×' : 'On ${target.name} ×'),
               dot: target == null ? Grey.g56 : layerKindColor(target.kind),
+              look: lens.autoFocus ? ChipLook.status : ChipLook.tool,
               onTap: !lens.autoFocus
                   ? () {
                       // Reset manual focus back to 0 (auto-focus on the Boxcam frame).

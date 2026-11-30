@@ -3,7 +3,8 @@
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/widgets/controls.dart' show Chip, Pressable, IconPress;
+import 'package:motolii/widgets/controls.dart'
+    show Chip, ChipLook, IconPress, Pressable;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/storage/open_in_host.dart' show openInEditor;
@@ -137,6 +138,7 @@ class _ToolHeader extends StatelessWidget {
                 Chip(
                   label: wide ? 'Follows selection' : 'Follows',
                   dot: WindowTokens.accent,
+                  look: ChipLook.status,
                 ),
             ],
             SizedBox(width: WindowTokens.gap),

@@ -179,9 +179,9 @@ class ChipLook {
     required this.ink,
     required this.text,
     this.height,
-    this.padX = 6,
+    this.padX = 8,
     this.padY = 0,
-    this.radius = 4,
+    this.radius = 5,
     this.center = false,
     this.fill,
     this.hoverFill,
@@ -189,6 +189,10 @@ class ChipLook {
     this.hoverInk,
     this.onInk,
     this.edge,
+    this.hoverEdge,
+    this.onEdge,
+    this.leadBar,
+    this.onWeight,
     this.edgeWidth = 1,
     this.margin,
     this.cursor,
@@ -201,21 +205,60 @@ class ChipLook {
   final double padX, padY, radius, edgeWidth;
   final bool center, press;
 
-  /// Ring border, drawn while not on.
-  final Color? edge;
+  /// Border colours for idle, hover, and selected states.
+  final Color? edge, hoverEdge, onEdge;
+
+  /// Optional 2px vertical bar on the leading edge for non-clickable subject labels.
+  final Color? leadBar;
+
+  /// Font weight override while [Chip.on] is true.
+  final FontWeight? onWeight;
   final EdgeInsets? margin;
 
   final MouseCursor? cursor;
 
-  /// The tool panel's header chip.
+  /// Interactive tool/filter chip: monochrome bordered key, inverted when selected.
   static ChipLook get tool => ChipLook(
-    height: 18,
+    height: 20,
+    padX: 8,
+    radius: 5,
     fill: WindowTokens.well,
     hoverFill: WindowTokens.raised,
-    onFill: WindowTokens.accent,
+    onFill: Grey.g91,
     ink: Grey.g76,
     hoverInk: Grey.g95,
-    onInk: WindowTokens.onAccent,
+    onInk: Grey.g07,
+    edge: Grey.g26,
+    hoverEdge: Grey.g38,
+    onEdge: Grey.g91,
+    onWeight: FontWeight.w700,
+    text: (c) => TextStyles.micro(c).copyWith(fontWeight: FontWeight.w500),
+  );
+
+  /// Emphasized action chip: slightly brighter neutral key, paired with a small dot for primary actions.
+  static ChipLook get action => ChipLook(
+    height: 20,
+    padX: 8,
+    radius: 5,
+    fill: WindowTokens.raised,
+    hoverFill: Grey.g26,
+    onFill: Grey.g91,
+    ink: Grey.g95,
+    hoverInk: Grey.g100,
+    onInk: Grey.g07,
+    edge: Grey.g38,
+    hoverEdge: Grey.g56,
+    onEdge: Grey.g91,
+    onWeight: FontWeight.w700,
+    text: (c) => TextStyles.micro(c).copyWith(fontWeight: FontWeight.w600),
+  );
+
+  /// Quiet borderless status readout (paired with a colored dot when needed).
+  static ChipLook get status => ChipLook(
+    height: 20,
+    padX: 3,
+    ink: Grey.g56,
+    press: false,
     text: (c) => TextStyles.micro(c),
   );
 
@@ -223,7 +266,7 @@ class ChipLook {
   static ChipLook readout({
     required Color ink,
     double size = 10,
-    double radius = 4,
+    double radius = 5,
     bool mono = true,
   }) => ChipLook(
     height: 20,
@@ -238,14 +281,14 @@ class ChipLook {
         : TextStyles.micro(c).copyWith(fontWeight: FontWeight.w600),
   );
 
-  /// Filled with a layer's colour, dark ink.
+  /// Non-clickable subject indicator: a 2px vertical bar in [tone] beside clean text.
   static ChipLook flat(Color tone) => ChipLook(
-    height: 16,
-    center: true,
-    fill: tone,
-    ink: WindowTokens.onAccent,
+    height: 20,
+    padX: 2,
+    leadBar: tone,
+    ink: Grey.g91,
     press: false,
-    text: (c) => TextStyles.micro(c).bold,
+    text: (c) => TextStyles.micro(c).copyWith(fontWeight: FontWeight.w600),
   );
 
   /// The dock's tag: borderless colored text (with a subtle scrim when [edge] is set over thumbnails).
@@ -323,6 +366,12 @@ class Chip extends StatelessWidget {
     Widget chip(bool h) {
       final lit = h && onTap != null;
       final ink = on ? l.onInk ?? l.ink : (lit ? l.hoverInk ?? l.ink : l.ink);
+      final borderColor = on
+          ? l.onEdge
+          : (lit ? l.hoverEdge ?? l.edge : l.edge);
+      final textStyle = on && l.onWeight != null
+          ? l.text(ink).copyWith(fontWeight: l.onWeight)
+          : l.text(ink);
       return AnimatedContainer(
         duration: Motion.dur,
         curve: Motion.ease,
@@ -337,20 +386,35 @@ class Chip extends StatelessWidget {
           color: on
               ? l.onFill ?? l.fill
               : (lit ? l.hoverFill ?? l.fill : l.fill),
-          border: l.edge != null && !on
-              ? Border.all(color: l.edge!, width: l.edgeWidth)
+          border: borderColor != null
+              ? Border.all(
+                  color: borderColor,
+                  width: l.edgeWidth,
+                  strokeAlign: BorderSide.strokeAlignInside,
+                )
               : null,
           borderRadius: Shape.round(l.radius),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (l.leadBar != null) ...[
+              Container(
+                width: Shape.z(2),
+                height: Shape.z(12),
+                decoration: BoxDecoration(
+                  color: l.leadBar,
+                  borderRadius: Shape.round(1),
+                ),
+              ),
+              SizedBox(width: Shape.s(6)),
+            ],
             if (dot != null) ...[
               Container(
-                width: Shape.z(6),
-                height: Shape.z(6),
+                width: Shape.z(5),
+                height: Shape.z(5),
                 decoration: BoxDecoration(
-                  color: on ? WindowTokens.onAccent : dot,
+                  color: on ? (l.onInk ?? WindowTokens.onAccent) : dot,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -365,7 +429,7 @@ class Chip extends StatelessWidget {
                   maxLines: 1,
                   softWrap: false,
                   overflow: TextOverflow.ellipsis,
-                  style: l.text(ink),
+                  style: textStyle,
                 ),
               ),
           ],

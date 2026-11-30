@@ -133,7 +133,8 @@ class OptionsStrip extends StatelessWidget {
         Chip(
           key: const ValueKey('ws-camera-add-chip'),
           label: '+ Camera',
-          look: ChipLook.flat(WindowTokens.accent),
+          dot: WindowTokens.accent,
+          look: ChipLook.action,
           onTap: !stageConnected(ws) ? null : () => ensureCameraLayer(ws),
         ),
       ];
@@ -171,7 +172,8 @@ class OptionsStrip extends StatelessWidget {
         Chip(
           key: const ValueKey('ws-camera-align-chip'),
           label: 'Match View',
-          look: ChipLook.flat(WindowTokens.accent),
+          dot: WindowTokens.accent,
+          look: ChipLook.action,
           onTap: () => cameraAlignToView(ws, cam),
         ),
       ],
@@ -179,7 +181,8 @@ class OptionsStrip extends StatelessWidget {
       if (targetLayer != null)
         Chip(
           label: '${targetLayer.name} ×',
-          look: ChipLook.flat(WindowTokens.toneCamera),
+          dot: WindowTokens.toneCamera,
+          look: ChipLook.tool,
           onTap: () => cameraReleaseTarget(ws, cam),
         ),
     ];

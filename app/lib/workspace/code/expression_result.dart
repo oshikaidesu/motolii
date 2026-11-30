@@ -12,9 +12,10 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/disk.dart' show existsFile, modifiedOf;
 import 'package:motolii/storage/text_file.dart' show readText;
-import 'package:motolii/widgets/controls.dart' show Chip;
+import 'package:motolii/widgets/controls.dart' show Chip, ChipLook;
 import 'package:motolii/widgets/number_field.dart' show NumberField;
 import 'package:motolii/workspace/code/expression_reference.dart'
     show expressionReference;
@@ -214,6 +215,8 @@ class _ExpressionResultState extends State<ExpressionResult> {
             Chip(
               key: const ValueKey('code-fix'),
               label: 'Add slider "$missing"',
+              dot: WindowTokens.accent,
+              look: ChipLook.action,
               onTap: () {
                 write(withSlider(code, missing));
                 // The new slider's value takes the cursor, so that its first number is typed at once.

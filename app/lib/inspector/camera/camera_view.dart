@@ -142,9 +142,8 @@ class _TargetBar extends StatelessWidget {
             Chip(
               key: const ValueKey('ws-camera-pick-target'),
               label: picking ? 'Cancel' : (locked ? 'Change' : 'Pick'),
-              look: picking
-                  ? ChipLook.flat(WindowTokens.toneCamera)
-                  : ChipLook.flat(Grey.g20),
+              dot: picking ? WindowTokens.toneCamera : null,
+              look: picking ? ChipLook.action : ChipLook.tool,
               onTap: onPick,
             ),
           ],
@@ -153,7 +152,7 @@ class _TargetBar extends StatelessWidget {
             Chip(
               key: const ValueKey('ws-camera-release-target'),
               label: '×',
-              look: ChipLook.flat(Grey.g20),
+              look: ChipLook.tool,
               onTap: onRelease,
             ),
           ],

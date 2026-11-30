@@ -20,7 +20,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/guide_translator.dart' show GuideTranslator;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaByName;
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/media.dart' show Draw, glyph;
 import 'package:motolii/widgets/more_menu.dart';
@@ -649,37 +649,11 @@ class _CardHintBar extends StatelessWidget {
             runSpacing: Shape.s(4),
             children: [
               for (final (i, a) in hint.actions.indexed)
-                Pressable(
+                Chip(
+                  label: a.label,
+                  dot: i == 0 ? WindowTokens.accent : null,
+                  look: i == 0 ? ChipLook.action : ChipLook.tool,
                   onTap: a.run,
-                  builder: (_, h) {
-                    final primary = i == 0;
-                    return Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: Shape.s(8),
-                        vertical: Shape.s(2.5),
-                      ),
-                      decoration: BoxDecoration(
-                        color: primary
-                            ? (h ? Grey.g100 : WindowTokens.accent)
-                            : (h ? Grey.g26 : Grey.g20),
-                        borderRadius: Shape.round(3),
-                        border: primary
-                            ? null
-                            : Border.all(color: h ? Grey.g38 : Grey.g26),
-                      ),
-                      child: Text(
-                        a.label,
-                        style:
-                            TextStyles.micro(
-                              primary ? Grey.g07 : (h ? Grey.g100 : Grey.g91),
-                            ).copyWith(
-                              fontWeight: primary
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                            ),
-                      ),
-                    );
-                  },
                 ),
             ],
           ),
@@ -846,8 +820,15 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
                 ),
                 if (canTranslate) ...[
                   SizedBox(width: Shape.s(8)),
-                  Pressable(
+                  Chip(
                     key: const ValueKey('card-guide-translate'),
+                    label: _busy
+                        ? 'Translating…'
+                        : _showTranslated
+                        ? 'Original ($sourceLang)'
+                        : 'Translate ($targetLang)',
+                    on: _showTranslated,
+                    look: ChipLook.tool,
                     onTap: _busy
                         ? null
                         : () {
@@ -865,35 +846,6 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
                               _translate();
                             }
                           },
-                    builder: (_, h) => Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: Shape.s(6),
-                        vertical: Shape.s(1.5),
-                      ),
-                      decoration: BoxDecoration(
-                        color: _showTranslated
-                            ? WindowTokens.accent
-                            : (h ? Grey.g26 : Grey.g20),
-                        borderRadius: Shape.round(3),
-                      ),
-                      child: Text(
-                        _busy
-                            ? 'Translating…'
-                            : _showTranslated
-                            ? 'Original ($sourceLang)'
-                            : 'Translate ($targetLang)',
-                        style:
-                            TextStyles.micro(
-                              _showTranslated
-                                  ? Grey.g07
-                                  : (h ? Grey.g100 : Grey.g91),
-                            ).copyWith(
-                              fontWeight: _showTranslated
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                            ),
-                      ),
-                    ),
                   ),
                 ],
                 const Spacer(),
@@ -924,24 +876,12 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
                       style: TextStyles.micro(Grey.g76),
                     ),
                   ),
-                  Pressable(
+                  Chip(
                     key: const ValueKey('card-guide-download-model'),
+                    label: 'Download',
+                    dot: WindowTokens.accent,
+                    look: ChipLook.action,
                     onTap: _busy ? null : _downloadAndTranslate,
-                    builder: (_, h) => Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: Shape.s(8),
-                        vertical: Shape.s(2.5),
-                      ),
-                      decoration: BoxDecoration(
-                        color: h ? Grey.g100 : WindowTokens.accent,
-                        borderRadius: Shape.round(3),
-                      ),
-                      child: Text(
-                        'Download',
-                        style: TextStyles.micro(Grey.g07)
-                            .copyWith(fontWeight: FontWeight.w700),
-                      ),
-                    ),
                   ),
                 ],
               ),
@@ -1024,24 +964,12 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
               ),
               child: Row(
                 children: [
-                  Pressable(
+                  Chip(
                     key: const ValueKey('card-guide-try-example'),
+                    label: guide.exampleLabel ?? 'Try Example',
+                    dot: WindowTokens.accent,
+                    look: ChipLook.action,
                     onTap: guide.onTryExample,
-                    builder: (_, h) => Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: Shape.s(9),
-                        vertical: Shape.s(3),
-                      ),
-                      decoration: BoxDecoration(
-                        color: h ? Grey.g100 : WindowTokens.accent,
-                        borderRadius: Shape.round(3),
-                      ),
-                      child: Text(
-                        guide.exampleLabel ?? 'Try Example',
-                        style: TextStyles.micro(Grey.g07)
-                            .copyWith(fontWeight: FontWeight.w700),
-                      ),
-                    ),
                   ),
                 ],
               ),
