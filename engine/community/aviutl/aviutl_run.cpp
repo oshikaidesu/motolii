@@ -12,10 +12,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <cctype>
 #include <lua.hpp>
 #include <memory>
 #include <random>
-#include <regex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -71,15 +71,38 @@ std::shared_ptr<AviutlRun> aviutl_open(Stage& s, const std::string& file,
                         file.c_str(), r->trouble.c_str()),
            r;
   r->vars = aviutl_vars(r->own);
-  // The script reads the frame buffer. Its content is then what the stage shows
-  // behind the layer.
-  r->behind = std::regex_search(
-      r->all,
-      std::regex(
-          R"re(copybuffer\s*\([^)]*"(framebuffer|frm)"|getoption\s*\(\s*"drawtarget"\s*\)|load\s*\(\s*"framebuffer"|pixeloption\s*\(\s*"get"\s*,\s*"(framebuffer|frm)")re"));
-  // The script draws the object itself, so it decides where the object appears
-  // on the screen.
-  r->wide = std::regex_search(r->all, std::regex(R"(obj\.draw(poly)?\s*\()"));
+  // Detect framebuffer reads and explicit draw calls without regex.
+  auto hasCallWithArg = [&](const char* fn, const char* arg1,
+                            const char* arg2) {
+    for (size_t p = 0; (p = r->all.find(fn, p)) != std::string::npos;
+         p += std::strlen(fn)) {
+      size_t i = p + std::strlen(fn);
+      while (i < r->all.size() && std::isspace((unsigned char)r->all[i])) ++i;
+      if (i >= r->all.size() || r->all[i] != '(') continue;
+      const size_t close = r->all.find(')', i + 1);
+      if (close == std::string::npos) continue;
+      const std::string_view inside(r->all.data() + i + 1, close - i - 1);
+      if ((arg1 && inside.find(arg1) != std::string_view::npos) ||
+          (arg2 && inside.find(arg2) != std::string_view::npos))
+        return true;
+    }
+    return false;
+  };
+  auto hasCall = [&](const char* fn) {
+    for (size_t p = 0; (p = r->all.find(fn, p)) != std::string::npos;
+         p += std::strlen(fn)) {
+      size_t i = p + std::strlen(fn);
+      while (i < r->all.size() && std::isspace((unsigned char)r->all[i])) ++i;
+      if (i < r->all.size() && r->all[i] == '(') return true;
+    }
+    return false;
+  };
+  r->behind = hasCallWithArg("copybuffer", "\"framebuffer\"", "\"frm\"") ||
+              hasCallWithArg("getoption", "\"drawtarget\"", nullptr) ||
+              hasCallWithArg("load", "\"framebuffer\"", nullptr) ||
+              (hasCallWithArg("pixeloption", "\"get\"", nullptr) &&
+               (hasCallWithArg("pixeloption", "\"framebuffer\"", "\"frm\"")));
+  r->wide = hasCall("obj.draw") || hasCall("obj.drawpoly");
   for (const ScriptParameter& k : aviutl_parameters(file))
     r->usual[k.name] = k.usual;
   // Search path for require: the script's own folder first, then the other
@@ -223,18 +246,24 @@ std::shared_ptr<AviutlRun> aviutl_open(Stage& s, const std::string& file,
           [](void*, size_t, void* u) { delete (std::vector<math::half>*)u; },
           noise));
   int built = 0, all = 0;
-  const std::regex shader(R"(--\[\[pixelshader@(\w+):)");
-  for (std::sregex_iterator m(r->all.begin(), r->all.end(), shader), end;
-       m != end; ++m, ++all) {
+  constexpr std::string_view kShaderPrefix = "--[[pixelshader@";
+  for (size_t p = 0;
+       (p = r->all.find(kShaderPrefix, p)) != std::string::npos;) {
+    p += kShaderPrefix.size();
+    const size_t nStart = p;
+    while (p < r->all.size() &&
+           (std::isalnum((unsigned char)r->all[p]) || r->all[p] == '_'))
+      ++p;
+    if (p == nStart || p >= r->all.size() || r->all[p] != ':') continue;
+    const std::string shaderName = r->all.substr(nStart, p - nStart);
+    ++all;
     std::string why;
-    // Also builds the variant that samples "clip" now, so that no shader is
-    // built while a frame is running.
-    if (aviutl_interop(*r, (*m)[1], false, why) &&
-        (aviutl_interop(*r, (*m)[1], true, why) || true))
+    if (aviutl_interop(*r, shaderName, false, why) &&
+        (aviutl_interop(*r, shaderName, true, why) || true))
       ++built;
     else
       std::fprintf(stderr, "the AviUtl2 shader %s of %s is not built: %s\n",
-                   (*m)[1].str().c_str(), file.c_str(),
+                   shaderName.c_str(), file.c_str(),
                    why.substr(0, 400).c_str());
   }
   std::fprintf(stderr, "AviUtl2 script %s: %d of %d shaders built%s%s\n",
