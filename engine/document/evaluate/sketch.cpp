@@ -253,6 +253,52 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
     t.sketchPaints.push_back(doc_sketch_paint(
         s, sc->run->said("__mesh_shader(" + std::to_string(i) + ")"),
         sc->run->said("__mesh_shader_names(" + std::to_string(i) + ")")));
+  // Load the images the sketch draws with, up to PICTURES. Each has a width, a
+  // height and wrap modes for S and T as in p5's textureWrap: 0 clamp, 1
+  // repeat, 2 mirror. These are loaded before shader uniforms are set below so
+  // that a sampler uniform can bind a texture of this same frame.
+  constexpr TextureSampler::WrapMode wraps[] = {
+      TextureSampler::WrapMode::CLAMP_TO_EDGE, TextureSampler::WrapMode::REPEAT,
+      TextureSampler::WrapMode::MIRRORED_REPEAT};
+  for (size_t i = t.sketchPics.size(); i < std::min((size_t)f[10], PICTURES);
+       ++i) {
+    const std::vector<uint8_t> said =
+        sc->run->bytes("__mesh_pic(" + std::to_string(i) + ")");
+    if (said.size() < 4 * sizeof(float)) break;
+    const float* p = (const float*)said.data();
+    Canvas2D* pic =
+        sketch_texture(s, sc->run.get(),
+                       (doc_engine("third_party/filament_src/assets/fonts") /
+                        "Roboto-Medium.ttf")
+                           .generic_string(),
+                       (int)i, (int)p[0], (int)p[1]);
+    t.sketchPics.push_back(pic);
+    if (!pic) continue;
+    TextureSampler read(TextureSampler::MinFilter::LINEAR,
+                        TextureSampler::MagFilter::LINEAR);
+    read.setWrapModeS(wraps[(int)p[2]]), read.setWrapModeT(wraps[(int)p[3]]);
+    t.look->setParameter(("picture" + std::to_string(i)).c_str(), pic->texture,
+                         read);
+  }
+  // Draw each image for this frame's time.
+  for (Canvas2D* pic : t.sketchPics)
+    if (pic) canvas_at(s, pic, (float)frame / 60.f);
+  // The sampler of each loaded image, read again here because a layer keeps no
+  // copy of it. The script's wrap numbers do not change once an image is
+  // registered.
+  std::vector<TextureSampler> samplers;
+  for (size_t i = 0; i < t.sketchPics.size(); ++i) {
+    TextureSampler read(TextureSampler::MinFilter::LINEAR,
+                        TextureSampler::MagFilter::LINEAR);
+    const std::vector<uint8_t> said =
+        sc->run->bytes("__mesh_pic(" + std::to_string(i) + ")");
+    if (said.size() >= 4 * sizeof(float)) {
+      const float* p = (const float*)said.data();
+      const int x = std::clamp((int)p[2], 0, 2), y = std::clamp((int)p[3], 0, 2);
+      read.setWrapModeS(wraps[x]), read.setWrapModeT(wraps[y]);
+    }
+    samplers.push_back(read);
+  }
   // The material instance for each shader use, or null if it has none.
   std::vector<MaterialInstance*> worn(std::min(ways, WAYS), nullptr);
   std::map<size_t, size_t> used;
@@ -276,42 +322,27 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
       }
       worn[i] = paint.looks[n++];
       worn[i]->setParameter("s_scale", float4{way[1], way[2], way[3], way[4]});
+      if (paint.material->hasParameter("toneKeep"))
+        worn[i]->setParameter("toneKeep", s.toneKeep);
       const float* v = way + 5;
-      for (const SketchTold& one : paint.told)
-        doc_sketch_told(worn[i], one, v), v += one.count * one.size;
+      for (const SketchTold& one : paint.told) {
+        if (one.type == "sampler2D") {
+          const int texId = (int)std::lround(v[0]);
+          if (texId >= 1 && (size_t)texId <= t.sketchPics.size() &&
+              t.sketchPics[texId - 1] && t.sketchPics[texId - 1]->texture)
+            worn[i]->setParameter(one.name.c_str(),
+                                  t.sketchPics[texId - 1]->texture,
+                                  samplers[texId - 1]);
+          else
+            worn[i]->setParameter(one.name.c_str(), white_point(s),
+                                  TextureSampler());
+        } else
+          doc_sketch_told(worn[i], one, v);
+        v += one.count * one.size;
+      }
     }
     way += 5 + paint.size;
   }
-  // Load the images the sketch draws with, up to PICTURES. Each has a width, a
-  // height and wrap modes for S and T as in p5's textureWrap: 0 clamp, 1
-  // repeat, 2 mirror.
-  for (size_t i = t.sketchPics.size(); i < std::min((size_t)f[10], PICTURES);
-       ++i) {
-    const std::vector<uint8_t> said =
-        sc->run->bytes("__mesh_pic(" + std::to_string(i) + ")");
-    if (said.size() < 4 * sizeof(float)) break;
-    const float* p = (const float*)said.data();
-    Canvas2D* pic =
-        sketch_texture(s, sc->run.get(),
-                       (doc_engine("third_party/filament_src/assets/fonts") /
-                        "Roboto-Medium.ttf")
-                           .generic_string(),
-                       (int)i, (int)p[0], (int)p[1]);
-    t.sketchPics.push_back(pic);
-    if (!pic) continue;
-    constexpr TextureSampler::WrapMode wraps[] = {
-        TextureSampler::WrapMode::CLAMP_TO_EDGE,
-        TextureSampler::WrapMode::REPEAT,
-        TextureSampler::WrapMode::MIRRORED_REPEAT};
-    TextureSampler read(TextureSampler::MinFilter::LINEAR,
-                        TextureSampler::MagFilter::LINEAR);
-    read.setWrapModeS(wraps[(int)p[2]]), read.setWrapModeT(wraps[(int)p[3]]);
-    t.look->setParameter(("picture" + std::to_string(i)).c_str(), pic->texture,
-                         read);
-  }
-  // Draw each image for this frame's time.
-  for (Canvas2D* pic : t.sketchPics)
-    if (pic) canvas_at(s, pic, (float)frame / 60.f);
   // Start the mesh again from empty.
   Mesh& m = *t.shape;
   m.pos.clear(), m.nrm.clear(), m.uv.clear(), m.uv1.clear(), m.color.clear(),

@@ -48,7 +48,7 @@ function __lit(r) {
 // already where its camera sees it, so its matrices are nothing and aPosition is that place; what its vertex shader leaves there
 // stands in the world, moved or not. What it tells a shader goes with each draw: those told the same are drawn as one.
 var __shaders = [], __shader_of = new Map();
-const __glsl = { float: ['float', 1], int: ['int', 1], bool: ['bool', 1], vec2: ['float2', 2], vec3: ['float3', 3], vec4: ['float4', 4], mat3: ['mat3', 9], mat4: ['mat4', 16], sampler2D: ['sampler2d', 0] };
+const __glsl = { float: ['float', 1], int: ['int', 1], bool: ['bool', 1], vec2: ['float2', 2], vec3: ['float3', 3], vec4: ['float4', 4], mat3: ['mat3', 9], mat4: ['mat4', 16], sampler2D: ['sampler2d', 1] };
 const __given = { uModelViewMatrix: 'mat4(1.0)', uProjectionMatrix: 'mat4(1.0)', uModelViewProjectionMatrix: 'mat4(1.0)', uViewMatrix: 'mat4(1.0)', uModelMatrix: 'mat4(1.0)', uCameraMatrix: 'mat4(1.0)', uNormalMatrix: 'mat3(1.0)' };
 function __shader_text(s) {   // (the two shaders in a Filament material's own blocks, what each stage reads put there as a global before it runs. The names a sketch makes for itself get s_, for Filament's own are beside them)
   const clean = t => String(t).replace(/#version[^\n]*|#extension[^\n]*|#include[^\n]*|\bprecision\s+\w+\s+\w+\s*;/g, '').replace(/\btexture(?:2D|Cube)\b/g, 'texture').replace(/\bgl_FragData\[0\]/g, 'gl_FragColor');
@@ -76,7 +76,7 @@ function __shader_text(s) {   // (the two shaders in a Filament material's own b
   const on = [...names.map(u => u.type === 'sampler2D' ? ['materialParams_' + u.name, u.name] : ['materialParams.' + u.name, u.name]), ...Object.entries(__given).map(([k, v]) => [v, k])];
   const says = on.map(([what, name]) => '#define ' + name + ' ' + what + '\n').join(''), done = [...on.map(u => u[1]), ...macros, ...vary.keys()].map(n => '#undef ' + n + '\n').join('');
   const vec = (n, type) => type === 'float' ? 'vec4(' + n + ', 0.0, 0.0, 0.0)' : type === 'vec2' ? 'vec4(' + n + ', 0.0, 0.0)' : type === 'vec3' ? 'vec4(' + n + ', 0.0)' : n;
-  const params = [{ name: 's_scale', type: 'vec4', count: 1 }, ...names].map(u => '        { type : ' + __glsl[u.type][0] + (u.count > 1 ? '[' + u.count + ']' : '') + ', name : ' + u.name + ' }').join(',\n');
+  const params = [{ name: 's_scale', type: 'vec4', count: 1 }, ...names, { name: 'toneKeep', type: 'float', count: 1 }].map(u => '        { type : ' + __glsl[u.type][0] + (u.count > 1 ? '[' + u.count + ']' : '') + ', name : ' + u.name + ' }').join(',\n');
   const undo = [...macros, 'PI', 'HALF_PI', 'saturate'].map(n => '#undef ' + n + '\n').join('');
   return { names, text: `material {
     name : Painted,
@@ -107,6 +107,37 @@ ${[...vary].map(([n, t]) => '        material.' + n + ' = ' + vec(n, t) + ';\n')
 ${done}}
 
 fragment {
+vec3 toneKeepLinear(vec3 y) {
+    const mat3 sRGBTo2020 = mat3(
+        0.6274039, 0.0690973, 0.0163914,
+        0.3292830, 0.9195404, 0.0880133,
+        0.0433131, 0.0113623, 0.8955953
+    );
+    const mat3 rec2020ToSRGB = mat3(
+         1.6604910, -0.1245505, -0.0181508,
+        -0.5876411,  1.1328999, -0.1005789,
+        -0.0728499, -0.0083494,  1.1187297
+    );
+    vec3 c = max(sRGBTo2020 * max(y, vec3(0.0)), vec3(0.0));
+    float np = max(c.r, max(c.g, c.b));
+    if (np > 0.76) {
+        float cl = min(np, 0.9975);
+        float excess = max(np - 0.9975, 0.0);
+        float peak = 0.52 + 0.0576 / (1.0 - cl);
+        float g = 1.0 - 1.0 / (0.15 * (peak - cl) + 1.0);
+        vec3 cScaled = max((c * (cl / np) - vec3(g * cl)) / max(1.0 - g, 1e-4), vec3(0.0));
+        c = cScaled * ((peak + excess * 4.0) / cl);
+    }
+    float m = min(c.r, min(c.g, c.b));
+    float off = m < 0.04 ? (0.4 * sqrt(m) - m) : 0.04;
+    return max(rec2020ToSRGB * (c + vec3(off)), vec3(0.0));
+}
+
+vec4 toneKeepPremul(vec4 premul, float on) {
+    if (on < 0.5 || premul.a <= 1e-4) return premul;
+    vec3 straight = premul.rgb / premul.a;
+    return vec4(toneKeepLinear(straight) * premul.a, premul.a);
+}
 ${undo}${says}${[...vary].map(([n, t]) => '#define ' + n + ' variable_' + n + '.' + (swizzle[t] || 'xyzw') + '\n').join('')}
 vec4 s_out = vec4(1.0);
 ${frag}
@@ -114,7 +145,8 @@ ${frag}
         prepareMaterial(material);
         s_stage();
         vec3 c = clamp(s_out.rgb, 0.0, 1.0);
-        material.baseColor = vec4(mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)), s_out.a);
+        vec3 linearRgb = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+        material.baseColor = toneKeepPremul(vec4(linearRgb * s_out.a, s_out.a), materialParams.toneKeep);
     }
 ${done}}
 ` };
@@ -127,7 +159,7 @@ function __paint(r) {   // (what sketch.mat reads, or 1000 and on: which of this
   const told = s.__told || {}, v = __view(r), row = [i, __U * v.x, -__U * v.y, __U * v.z, v.back];
   for (const u of __shaders[i].names) {
     const had = u.name in told ? told[u.name] : u.name === 'uMaterialColor' ? r.curFillColor : u.name === 'uTint' ? r._tint : 0, a = Array.isArray(had) ? had : [had];
-    for (let k = 0; k < u.size * u.count; ++k) row.push(+a[k] || 0);
+    for (let k = 0; k < u.size * u.count; ++k) row.push(u.type === 'sampler2D' ? (typeof a[k] === 'number' ? a[k] : 0) : +a[k] || 0);
   }
   const key = row.join();
   let g = __mesh.groups.get(key);
@@ -303,7 +335,8 @@ p5.RendererGL.prototype.drawBuffersScaled = function (gId, x, y, z) {
 var __shaded = null, __shaded_kind = '', __draws_most = 0, __draws_now = 0;
 p5.prototype.shader = function (s) { this._renderer.userFillShader = s, this._renderer._useNormalMaterial = false; return this; };
 p5.Shader.prototype.setUniform = function (n, v) {
-  (this.__told = this.__told || {})[n] = typeof v === 'number' || typeof v === 'boolean' ? +v : Array.isArray(v) || ArrayBuffer.isView(v) ? Array.from(v) : null;
+  const e = v && (v.canvas || v), flat = e && e.flat, isTexture = flat && typeof flat.fresh === 'function', r = p5.instance && p5.instance._renderer;
+  (this.__told = this.__told || {})[n] = isTexture ? (v instanceof p5.Image && !flat.held().length ? 0 : __tex_on(e, (r && r.textureWrapX) || 'clamp', (r && r.textureWrapY) || 'clamp')) : typeof v === 'number' || typeof v === 'boolean' ? +v : Array.isArray(v) || ArrayBuffer.isView(v) ? Array.from(v) : null;
   return this;
 };
 for (const way of ['drawBuffers', 'drawBuffersScaled', '_drawImmediateFill']) {
