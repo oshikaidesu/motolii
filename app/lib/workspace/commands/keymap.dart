@@ -139,6 +139,7 @@ const commandTitles = <String, String>{
   'edit.workStart': 'Set Work Area Start',
   'edit.workEnd': 'Set Work Area End',
   'edit.workReset': 'Reset Work Area',
+  'thing.addAdjustment': 'Add Adjustment Layer',
   'thing.duplicate': 'Duplicate Layer',
   'thing.group': 'Group Layers',
   'thing.ungroup': 'Ungroup Layers',

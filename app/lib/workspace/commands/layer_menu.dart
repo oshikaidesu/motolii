@@ -10,6 +10,7 @@ import 'package:motolii/workspace/edits/keyframe_edits.dart'
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraLockTarget, cameraReleaseTarget, cameraTargetOf;
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/layer_edits.dart' show wordOf;
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageCameraLayer;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -37,6 +38,12 @@ List<ContextMenuItem> layerContextMenu(
   final canFocus =
       l.kind == LayerKind.group || ws.layers.any((c) => c.parent == l.id);
   final focusedHere = ws.isolatedGroup == l.id;
+  final pickedIds = ws.many.isNotEmpty
+      ? ws.many
+      : (ws.selected != null ? {ws.selected!} : {l.id});
+  final canUngroup =
+      l.kind == LayerKind.group ||
+      pickedIds.any((id) => wordOf(ws, id, 'shape') == 'null');
   return [
     if (canFocus || focusedHere) ...[
       ContextMenuItem(
@@ -77,6 +84,21 @@ List<ContextMenuItem> layerContextMenu(
       () => say('thing.duplicate'),
       keys: keys('thing.duplicate'),
     ),
+    const ContextMenuItem.rule(),
+    ContextMenuItem(
+      'Group',
+      () => say('thing.group'),
+      keys: keys('thing.group'),
+    ),
+    ContextMenuItem('Group and Mask', () => say('thing.groupMask')),
+    if (canUngroup)
+      ContextMenuItem(
+        'Ungroup',
+        () => say('thing.ungroup'),
+        keys: keys('thing.ungroup'),
+      ),
+    ContextMenuItem('Save to My Elements', () => say('thing.saveElement')),
+    const ContextMenuItem.rule(),
     ContextMenuItem(
       ws.frame < l.inF
           ? 'Extend Start to Playhead'
@@ -134,6 +156,8 @@ List<ContextMenuItem> emptyContextMenu(
 ) {
   final (say, keys) = _commands(context);
   return [
+    ContextMenuItem('Add Adjustment Layer', () => say('thing.addAdjustment')),
+    const ContextMenuItem.rule(),
     ContextMenuItem('Paste', () => say('edit.paste'), keys: keys('edit.paste')),
     const ContextMenuItem.rule(),
     ContextMenuItem(

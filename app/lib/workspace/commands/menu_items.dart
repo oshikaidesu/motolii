@@ -146,6 +146,7 @@ extension WorkspaceMenuItems on WorkspaceState {
             ),
             item('Save Look', 'thing.saveLook', enabled: hasSel),
             item('Save to My Elements', 'thing.saveElement', enabled: hasSel),
+            item('Add Adjustment Layer', 'thing.addAdjustment', enabled: open),
             item(
               'Select All',
               'edit.selectAll',

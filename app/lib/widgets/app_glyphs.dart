@@ -32,6 +32,7 @@ enum AppGlyphs implements GlyphKind {
   shape,
   camera,
   nullObj,
+  adjustment,
   rect,
   ellipse,
   polygon,
@@ -283,6 +284,10 @@ enum AppGlyphs implements GlyphKind {
         cv.drawRect(r(.18, .18, .64, .64), st);
         cv.drawLine(p(.5, .3), p(.5, .7), st);
         cv.drawLine(p(.3, .5), p(.7, .5), st);
+      // Half-filled circle: standard adjustment-layer contrast icon across AE, Photoshop, and Final Cut.
+      case AppGlyphs.adjustment:
+        cv.drawCircle(p(.5, .5), w * .34, st);
+        cv.drawArc(r(.16, .16, .68, .68), math.pi / 2, math.pi, true, fl);
 
       case AppGlyphs.rect:
         cv.drawRRect(rr(.14, .22, .72, .56, .06), fl);

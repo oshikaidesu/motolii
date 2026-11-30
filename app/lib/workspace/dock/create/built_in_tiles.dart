@@ -29,8 +29,8 @@ final builtInGroups = <(String, List<CreateTile>)>[
       CreateTile('Null', AppGlyphs.nullObj, Grey.g76, '⇧N', 'Invisible parent'),
       CreateTile(
         'Adjustment',
-        AppGlyphs.nullObj,
-        Grey.g76,
+        AppGlyphs.adjustment,
+        WindowTokens.toneGroup,
         '',
         'What is put on it works on all under it',
       ),

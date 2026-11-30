@@ -9,6 +9,7 @@ import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/edits/keyframe_edits.dart';
 import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/document/command_writes.dart';
+import 'package:motolii/workspace/state/effects.dart' show WorkspaceEffects;
 import 'package:motolii/workspace/state/media/create_service.dart'
     show addLayer;
 import 'package:motolii/workspace/state/ease/ease_writes.dart' show settleEase;
@@ -100,6 +101,10 @@ extension LayerCommands on WorkspaceState {
     }
 
     return {
+      'thing.addAdjustment': () {
+        if (!projectOpen(ws)) return;
+        ws.adjustment();
+      },
       'thing.saveLook': () {
         // Saves the layer as a preset on the Effects shelf, named after the layer.
         final l = ws.layer;
