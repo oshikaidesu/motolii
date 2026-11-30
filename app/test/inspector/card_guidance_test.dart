@@ -12,6 +12,7 @@ import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/storage/guide_translator.dart';
 import 'package:motolii/workspace/code/code_guide_view.dart';
+import 'package:motolii/workspace/code/code_pane.dart' show CodeCellFileStrip;
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart';
 
 void main() {
@@ -247,6 +248,55 @@ void main() {
 
         await tester.tap(find.byKey(const ValueKey('code-guide-try-example')));
         expect(tried, isTrue);
+      },
+    );
+
+    testWidgets(
+      'CodeCellFileStrip stays single-row, switches files, and scrolls horizontally when narrow',
+      (tester) async {
+        final picked = <String>[];
+        var blankTaps = 0;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 150,
+                height: 26,
+                child: CodeCellFileStrip(
+                  files: const [
+                    (id: 'main.js', label: 'main.js'),
+                    (id: 'ui.js', label: 'ui.js'),
+                    (id: 'helpers.js', label: 'helpers.js'),
+                    (id: 'example.json', label: 'example.json'),
+                    (id: 'guide', label: 'Guide'),
+                  ],
+                  activeId: 'main.js',
+                  open: true,
+                  onSelect: picked.add,
+                  onBlankTap: () => blankTaps++,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byKey(const ValueKey('code-cell-tab:ui.js')));
+        expect(picked, ['ui.js']);
+
+        // Drag horizontally to reveal overflowing files on the right.
+        await tester.drag(
+          find.byType(SingleChildScrollView),
+          const Offset(-200, 0),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('code-cell-tab:guide')));
+        expect(picked, ['ui.js', 'guide']);
+        expect(blankTaps, 0);
       },
     );
   });

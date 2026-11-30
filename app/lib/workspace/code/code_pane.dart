@@ -367,22 +367,27 @@ class _Cell extends StatefulWidget {
 }
 
 class _CellState extends State<_Cell> {
-  /// What the head says beside the title: the property an After Effects expression is on, as After Effects' Timeline
-  /// names it under the layer (`// --property:rotation` says Expression: Rotation, read as engine/community/sites/adapter.cpp
-  /// reads it); for any other code, what it is written in, said by the file's ending.
-  String get _on {
-    final src = EffectCode.source(widget.code.word);
-    if (isVismPackPath(src)) {
-      final pack = readVismPack(src);
-      final parts = <String>[
-        if (pack != null) ...[
-          for (final s in pack.steps) s.split('/').last,
-          if (pack.uiFile != null) pack.uiFile!.split('/').last,
-          if (pack.readmeFile != null) 'Guide',
-        ],
-      ];
-      return parts.isEmpty ? 'Vism Bundle' : 'Vism · ${parts.join(' · ')}';
+  final Map<String, String> _errors = {};
+  String? _ownedManifest;
+
+  @override
+  void didUpdateWidget(_Cell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.code.thing != widget.code.thing ||
+        oldWidget.code.word != widget.code.word ||
+        oldWidget.code.slot != widget.code.slot) {
+      _ownedManifest = null;
+      _errors.clear();
     }
+  }
+
+  String get _manifest => _ownedManifest ?? EffectCode.source(widget.code.word);
+
+  /// What the head says beside the title for single-file code without a guide: the property an After Effects
+  /// expression is on, or the language from the file's ending.
+  String get _on {
+    final src = _manifest;
+    if (isVismPackPath(src)) return 'Vism';
     final text = readText(src) ?? '';
     final named = RegExp(r'//\s*--property:\s*(\w+)')
         .firstMatch(text)
@@ -401,325 +406,103 @@ class _CellState extends State<_Cell> {
     };
   }
 
-  /// Opens this cell's file in the detected external IDE, making a layer-local copy first if it is still a shelf original.
-  void _openInIde() {
-    final c = widget.code;
-    final ws = c.ws;
-    if (EffectCode.alone(ws, c.thing, c.word, c.slot)) {
-      openInEditor(EffectCode.source(c.word));
-      return;
-    }
-    final (_, to, read) = EffectCode.copyOwn(ws, c.thing, c.word, c.slot);
-    ws.after(read, (_, _) => openInEditor(to));
-  }
-
-  /// The head: a press folds the cell, a drag moves it. Its eye and bin are the card's in the Inspector.
-  Widget _head() => Container(
-    height: Shape.z(26),
-    padding: EdgeInsets.symmetric(horizontal: WindowTokens.inset),
-    decoration: BoxDecoration(
-      color: WindowTokens.card,
-      border: Border(top: BorderSide(color: WindowTokens.line)),
-    ),
-    child: Row(
-      children: [
-        Expanded(
-          child: Pressable(
-            onTap: widget.onFold,
-            builder: (_, hot) => Row(
-              key: ValueKey('code-cell-head:${widget.title}'),
-              children: [
-                DisclosureTriangle(open: widget.open, hot: hot),
-                SizedBox(width: Shape.s(6)),
-                if (widget.naming case final field?)
-                  SizedBox(
-                    width: Shape.z(180),
-                    height: Shape.s(18),
-                    child: field,
-                  )
-                else
-                  Flexible(
-                    child: GestureDetector(
-                      key: ValueKey('code-cell-name:${widget.title}'),
-                      onDoubleTap: widget.onName,
-                      child: Text(
-                        widget.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyles.name(
-                          widget.off ? Grey.g56 : (hot ? Grey.g95 : Grey.g91),
-                        ),
-                      ),
-                    ),
-                  ),
-                const Spacer(),
-                if (!widget.open)
-                  ExpressionResult.mark(EffectCode.source(widget.code.word)),
-                Text(_on, style: TextStyles.micro(Grey.g56)),
-                SizedBox(width: Shape.s(10)),
-              ],
-            ),
-          ),
-        ),
-        Tip(
-          'Open in ${externalEditorName()}',
-          child: Pressable(
-            key: ValueKey('code-cell-ide:${widget.title}'),
-            onTap: _openInIde,
-            builder: (_, h) => Padding(
-              padding: EdgeInsets.only(right: Shape.s(6)),
-              child: Glyph(
-                AppGlyphs.link,
-                size: 12,
-                color: h ? Grey.g95 : Grey.g56,
-                fade: true,
-              ),
-            ),
-          ),
-        ),
-        if (widget.onEye case final eye?)
-          Pressable(
-            key: ValueKey(
-              'code-cell-${widget.off ? 'show' : 'hide'}:${widget.title}',
-            ),
-            onTap: eye,
-            builder: (_, h) => Padding(
-              padding: EdgeInsets.only(right: Shape.s(6)),
-              child: Glyph(
-                widget.off ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
-                size: 12,
-                color: h ? Grey.g95 : Grey.g56,
-                fade: true,
-              ),
-            ),
-          ),
-        CardBin(
-          widget.onRemove,
-          key: ValueKey('code-cell-remove:${widget.title}'),
-        ),
-        if (widget.at != null) const CardGrip(),
-      ],
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      if (widget.at case final i?)
-        ReorderableDragStartListener(
-          key: ValueKey('code-cell-drag:${widget.title}'),
-          index: i,
-          child: _head(),
-        )
-      else
-        _head(),
-      CardMetaRow(
-        widget.title,
-        meta: shelfMetaOfFile(EffectCode.source(widget.code.word)),
-        license: true,
-        padding: EdgeInsets.fromLTRB(
-          WindowTokens.inset + Shape.s(18),
-          0,
-          WindowTokens.inset,
-          Shape.s(4),
-        ),
-        fieldKey: ValueKey('code-cell-tag-input:${widget.title}'),
-      ),
-      if (widget.open)
-        isVismPackPath(EffectCode.source(widget.code.word))
-            ? _PackTabbedCell(
-                ws: widget.code.ws,
-                thing: widget.code.thing,
-                cardName: widget.title,
-                manifestWord: widget.code.word,
-                slot: widget.code.slot,
-                guide: widget.guide,
-                activeTab: widget.activeTab,
-                onTab: widget.onTab,
-              )
-            : _SingleFileCell(
-                title: widget.title,
-                code: widget.code,
-                guide: widget.guide,
-                activeTab: widget.activeTab,
-                onTab: widget.onTab,
-              ),
-    ],
-  );
-}
-
-/// Horizontal file-tab strip shared by `.vism/` bundles and single-file scripts with guides.
-class _CellTabBar extends StatelessWidget {
-  const _CellTabBar({
-    required this.tabs,
-    required this.activeId,
-    required this.onSelect,
-    this.trailing,
-  });
-  final List<({String id, String label})> tabs;
-  final String activeId;
-  final ValueChanged<String> onSelect;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    height: Shape.z(26),
-    padding: EdgeInsets.symmetric(horizontal: WindowTokens.inset),
-    decoration: BoxDecoration(
-      color: Grey.g10,
-      border: Border(
-        top: BorderSide(color: Grey.g20),
-        bottom: BorderSide(color: Grey.g20),
-      ),
-    ),
-    child: Row(
-      children: [
-        for (final t in tabs)
-          Pressable(
-            key: ValueKey('code-cell-tab:${t.id}'),
-            onTap: () => onSelect(t.id),
-            builder: (_, hot) {
-              final on = t.id == activeId;
-              return Container(
-                height: double.infinity,
-                padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
-                alignment: Alignment.center,
-                decoration: on
-                    ? BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(
-                            color: WindowTokens.accent,
-                            width: 1.5,
-                          ),
-                        ),
-                      )
-                    : null,
-                child: Text(
-                  t.label,
-                  style:
-                      TextStyles.micro(
-                        on ? Grey.g95 : (hot ? Grey.g91 : Grey.g56),
-                      ).copyWith(
-                        fontWeight: on ? FontWeight.w600 : FontWeight.w500,
-                      ),
-                ),
-              );
-            },
-          ),
-        const Spacer(),
-        ?trailing,
-      ],
-    ),
-  );
-}
-
-/// Body for a single-file script: shows `Code | Guide` tabs only when a guide exists.
-class _SingleFileCell extends StatelessWidget {
-  const _SingleFileCell({
-    required this.title,
-    required this.code,
-    required this.guide,
-    required this.activeTab,
-    required this.onTab,
-  });
-  final String title;
-  final EffectCode code;
-  final CardGuide? guide;
-  final String? activeTab;
-  final ValueChanged<String> onTab;
-
-  @override
-  Widget build(BuildContext context) {
-    final g = guide;
-    if (g == null) {
-      return Padding(
-        padding: EdgeInsets.fromLTRB(
-          WindowTokens.inset,
-          Shape.s(4),
-          WindowTokens.inset,
-          Shape.s(8),
-        ),
-        child: code,
+  /// Resolves the cell's inline file buttons and active file for both `.vism/` bundles and single-file cards.
+  ({
+    bool isPack,
+    String? readmeFile,
+    List<CodeCellFile> files,
+    String? activeId,
+    String? activePath,
+  })
+  _resolveFiles() {
+    final src = _manifest;
+    if (isVismPackPath(src)) {
+      final pack = readVismPack(src);
+      if (pack == null) {
+        return (
+          isPack: true,
+          readmeFile: null,
+          files: const [],
+          activeId: null,
+          activePath: src,
+        );
+      }
+      final fileMap = <String, String>{};
+      final files = <CodeCellFile>[];
+      for (final step in pack.steps) {
+        final name = step.split('/').last;
+        fileMap[name] = step;
+        files.add((id: name, label: name));
+      }
+      if (pack.uiFile case final ui?) {
+        final name = ui.split('/').last;
+        fileMap[name] = ui;
+        files.add((id: name, label: name));
+      }
+      if (pack.exampleFile case final ex?) {
+        final name = ex.split('/').last;
+        fileMap[name] = ex;
+        files.add((id: name, label: name));
+      }
+      if (widget.guide != null || pack.readmeFile != null) {
+        files.add((id: 'guide', label: 'Guide'));
+      }
+      if (files.isEmpty) {
+        return (
+          isPack: true,
+          readmeFile: pack.readmeFile,
+          files: const [],
+          activeId: null,
+          activePath: src,
+        );
+      }
+      final firstCodeId = pack.steps.isNotEmpty
+          ? pack.steps.first.split('/').last
+          : files.first.id;
+      final requested = widget.activeTab;
+      final activeId = requested == 'code'
+          ? firstCodeId
+          : (requested != null && files.any((f) => f.id == requested)
+                ? requested
+                : firstCodeId);
+      final activePath = activeId == 'guide'
+          ? pack.readmeFile
+          : fileMap[activeId];
+      return (
+        isPack: true,
+        readmeFile: pack.readmeFile,
+        files: files,
+        activeId: activeId,
+        activePath: activePath,
       );
     }
-    final active = activeTab == 'guide' ? 'guide' : 'code';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _CellTabBar(
-          tabs: const [
-            (id: 'code', label: 'Code'),
-            (id: 'guide', label: 'Guide'),
-          ],
-          activeId: active,
-          onSelect: onTab,
-        ),
-        if (active == 'guide')
-          CodeGuideView(cardName: title, guide: g)
-        else
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              WindowTokens.inset,
-              Shape.s(6),
-              WindowTokens.inset,
-              Shape.s(8),
-            ),
-            child: code,
-          ),
-      ],
+
+    if (widget.guide != null) {
+      final activeId = widget.activeTab == 'guide' ? 'guide' : 'code';
+      return (
+        isPack: false,
+        readmeFile: null,
+        files: const [
+          (id: 'code', label: 'Code'),
+          (id: 'guide', label: 'Guide'),
+        ],
+        activeId: activeId,
+        activePath: src,
+      );
+    }
+
+    return (
+      isPack: false,
+      readmeFile: null,
+      files: const [],
+      activeId: null,
+      activePath: src,
     );
   }
-}
-
-/// Tabbed notebook body for a `.vism/` bundle or `vism.json` pack:
-/// exposes executable steps (`main.js`), `ui.js`, `example.json`, and `Guide` (`README.md`)
-/// cleanly as horizontal tabs with copy-on-write editing for every file.
-class _PackTabbedCell extends StatefulWidget {
-  const _PackTabbedCell({
-    required this.ws,
-    required this.thing,
-    required this.cardName,
-    required this.manifestWord,
-    required this.slot,
-    required this.guide,
-    required this.activeTab,
-    required this.onTab,
-  });
-  final WorkspaceController ws;
-  final int thing;
-  final String cardName;
-  final String manifestWord;
-  final String slot;
-  final CardGuide? guide;
-  final String? activeTab;
-  final ValueChanged<String> onTab;
-
-  @override
-  State<_PackTabbedCell> createState() => _PackTabbedCellState();
-}
-
-class _PackTabbedCellState extends State<_PackTabbedCell> {
-  final Map<String, String> _errors = {};
-  String? _ownedManifest;
-
-  @override
-  void didUpdateWidget(_PackTabbedCell oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.thing != widget.thing ||
-        oldWidget.manifestWord != widget.manifestWord ||
-        oldWidget.slot != widget.slot) {
-      _ownedManifest = null;
-      _errors.clear();
-    }
-  }
-
-  String get _manifest =>
-      _ownedManifest ?? EffectCode.source(widget.manifestWord);
 
   void _saveSubFile(String subPath, String text) {
-    final ws = widget.ws;
+    final c = widget.code;
+    final ws = c.ws;
     final fileName = subPath.split('/').last;
     void writeAndReload(String targetPath) {
       writeText(targetPath, text);
@@ -744,123 +527,452 @@ class _PackTabbedCellState extends State<_PackTabbedCell> {
       }
     }
 
-    if (EffectCode.alone(ws, widget.thing, widget.manifestWord, widget.slot) ||
+    if (EffectCode.alone(ws, c.thing, c.word, c.slot) ||
         _ownedManifest != null) {
       writeAndReload(subPath);
       return;
     }
     final (_, toManifest, read) = EffectCode.copyOwn(
       ws,
-      widget.thing,
-      widget.manifestWord,
-      widget.slot,
+      c.thing,
+      c.word,
+      c.slot,
     );
     _ownedManifest = toManifest;
     final newDir = vismPackDir(toManifest);
     ws.after(read, (_, _) => writeAndReload('$newDir/$fileName'));
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final pack = readVismPack(_manifest);
-    if (pack == null) return const SizedBox.shrink();
-    final fileMap = <String, String>{};
-    final tabs = <({String id, String label})>[];
-    for (final step in pack.steps) {
-      final name = step.split('/').last;
-      fileMap[name] = step;
-      tabs.add((id: name, label: name));
+  /// Opens the cell's active file in the detected external IDE, cloning a layer-local copy first if it is still a shelf original.
+  void _openInIde(String? activePath) {
+    final c = widget.code;
+    final ws = c.ws;
+    final src = _manifest;
+    final target = activePath ?? src;
+    if (EffectCode.alone(ws, c.thing, c.word, c.slot) ||
+        _ownedManifest != null) {
+      openInEditor(target);
+      return;
     }
-    if (pack.uiFile case final ui?) {
-      final name = ui.split('/').last;
-      fileMap[name] = ui;
-      tabs.add((id: name, label: name));
+    final (_, to, read) = EffectCode.copyOwn(ws, c.thing, c.word, c.slot);
+    if (isVismPackPath(src)) {
+      _ownedManifest = to;
+      final fileName = target.split('/').last;
+      final newDir = vismPackDir(to);
+      ws.after(read, (_, _) => openInEditor('$newDir/$fileName'));
+    } else {
+      ws.after(read, (_, _) => openInEditor(to));
     }
-    if (pack.exampleFile case final ex?) {
-      final name = ex.split('/').last;
-      fileMap[name] = ex;
-      tabs.add((id: name, label: name));
-    }
-    final hasGuide = widget.guide != null || pack.readmeFile != null;
-    if (hasGuide) {
-      tabs.add((id: 'guide', label: 'Guide'));
-    }
-    if (tabs.isEmpty) return const SizedBox.shrink();
+  }
 
-    final firstCodeId = pack.steps.isNotEmpty
-        ? pack.steps.first.split('/').last
-        : tabs.first.id;
-    final requested = widget.activeTab;
-    final activeId = requested == 'code'
-        ? firstCodeId
-        : (requested != null && tabs.any((t) => t.id == requested)
-              ? requested
-              : firstCodeId);
-    final activePath = activeId == 'guide'
-        ? pack.readmeFile
-        : fileMap[activeId];
+  void _selectFile(String id) {
+    widget.onTab(id);
+    if (!widget.open) widget.onFold();
+  }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _CellTabBar(
-          tabs: tabs,
-          activeId: activeId,
-          onSelect: widget.onTab,
-          trailing: activePath == null
-              ? null
-              : Tip(
-                  'Open ${activePath.split('/').last} in ${externalEditorName()}',
-                  child: Pressable(
-                    onTap: () => openInEditor(activePath),
-                    builder: (_, h) => Glyph(
-                      AppGlyphs.link,
-                      size: 11,
-                      color: h ? Grey.g95 : Grey.g56,
-                      fade: true,
-                    ),
+  /// The single-row head: fold/title on the left, scrollable inline file buttons in the middle, IDE/eye/bin/grip on the right.
+  Widget _head({
+    required List<CodeCellFile> files,
+    required String? activeId,
+    required String? activePath,
+  }) {
+    final hasFiles = files.isNotEmpty;
+    final ideFile = activePath?.split('/').last;
+    final ideTip = ideFile != null && hasFiles
+        ? 'Open $ideFile in ${externalEditorName()}'
+        : 'Open in ${externalEditorName()}';
+
+    final titlePart = Pressable(
+      onTap: widget.onFold,
+      builder: (_, hot) {
+        final label = widget.naming != null
+            ? SizedBox(
+                width: Shape.z(180),
+                height: Shape.s(18),
+                child: widget.naming,
+              )
+            : GestureDetector(
+                key: ValueKey('code-cell-name:${widget.title}'),
+                onDoubleTap: widget.onName,
+                child: Text(
+                  widget.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyles.name(
+                    widget.off ? Grey.g56 : (hot ? Grey.g95 : Grey.g91),
                   ),
                 ),
+              );
+        return Row(
+          key: ValueKey('code-cell-head:${widget.title}'),
+          mainAxisSize: hasFiles ? MainAxisSize.min : MainAxisSize.max,
+          children: [
+            DisclosureTriangle(open: widget.open, hot: hot),
+            SizedBox(width: Shape.s(6)),
+            if (hasFiles)
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: Shape.z(160)),
+                child: label,
+              )
+            else
+              Expanded(child: label),
+            if (!hasFiles) ...[
+              if (!widget.open)
+                ExpressionResult.mark(EffectCode.source(widget.code.word)),
+              SizedBox(width: Shape.s(8)),
+              Text(_on, style: TextStyles.micro(Grey.g56)),
+              SizedBox(width: Shape.s(10)),
+            ],
+          ],
+        );
+      },
+    );
+
+    return Container(
+      height: Shape.z(26),
+      padding: EdgeInsets.symmetric(horizontal: WindowTokens.inset),
+      decoration: BoxDecoration(
+        color: WindowTokens.card,
+        border: Border(
+          top: BorderSide(color: WindowTokens.line),
+          bottom: widget.open
+              ? BorderSide(color: WindowTokens.line)
+              : BorderSide.none,
         ),
-        if (activeId == 'guide' && widget.guide != null)
-          CodeGuideView(
-            cardName: widget.cardName,
-            guide: widget.guide!,
-            readmePath: pack.readmeFile,
-            onSaveReadme: pack.readmeFile == null
-                ? null
-                : (text) => _saveSubFile(pack.readmeFile!, text),
-          )
-        else if (activePath != null)
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              WindowTokens.inset,
-              Shape.s(6),
-              WindowTokens.inset,
-              Shape.s(8),
+      ),
+      child: Row(
+        children: [
+          if (hasFiles) ...[
+            titlePart,
+            SizedBox(width: Shape.s(10)),
+            Expanded(
+              child: CodeCellFileStrip(
+                files: files,
+                activeId: activeId,
+                open: widget.open,
+                onSelect: _selectFile,
+                onBlankTap: widget.onFold,
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                CodeField(
-                  activePath,
-                  (text) => _saveSubFile(activePath, text),
-                  key: ValueKey('vism-subcell-code:$activePath'),
-                  fit: true,
+            if (!widget.open)
+              ExpressionResult.mark(EffectCode.source(widget.code.word)),
+            SizedBox(width: Shape.s(8)),
+          ] else
+            Expanded(child: titlePart),
+          Tip(
+            ideTip,
+            child: Pressable(
+              key: ValueKey('code-cell-ide:${widget.title}'),
+              onTap: () => _openInIde(activePath),
+              builder: (_, h) => Padding(
+                padding: EdgeInsets.only(right: Shape.s(6)),
+                child: Glyph(
+                  AppGlyphs.link,
+                  size: 12,
+                  color: h ? Grey.g95 : Grey.g56,
+                  fade: true,
                 ),
-                if ((_errors[activeId] ?? '').isNotEmpty)
-                  Padding(
-                    padding: EdgeInsets.only(top: Shape.s(4)),
-                    child: Text(
-                      _errors[activeId]!,
-                      style: TextStyles.micro(Role.error),
-                    ),
-                  ),
-              ],
+              ),
             ),
           ),
+          if (widget.onEye case final eye?)
+            Pressable(
+              key: ValueKey(
+                'code-cell-${widget.off ? 'show' : 'hide'}:${widget.title}',
+              ),
+              onTap: eye,
+              builder: (_, h) => Padding(
+                padding: EdgeInsets.only(right: Shape.s(6)),
+                child: Glyph(
+                  widget.off ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
+                  size: 12,
+                  color: h ? Grey.g95 : Grey.g56,
+                  fade: true,
+                ),
+              ),
+            ),
+          CardBin(
+            widget.onRemove,
+            key: ValueKey('code-cell-remove:${widget.title}'),
+          ),
+          if (widget.at != null) const CardGrip(),
+        ],
+      ),
+    );
+  }
+
+  Widget _body({
+    required bool isPack,
+    required String? readmeFile,
+    required String? activeId,
+    required String? activePath,
+  }) {
+    if (activeId == 'guide' && widget.guide != null) {
+      return CodeGuideView(
+        cardName: widget.title,
+        guide: widget.guide!,
+        readmePath: readmeFile,
+        onSaveReadme: isPack && readmeFile != null
+            ? (text) => _saveSubFile(readmeFile, text)
+            : null,
+      );
+    }
+    if (!isPack) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          WindowTokens.inset,
+          Shape.s(6),
+          WindowTokens.inset,
+          Shape.s(8),
+        ),
+        child: widget.code,
+      );
+    }
+    if (activePath == null) return const SizedBox.shrink();
+    final err = activeId == null ? '' : (_errors[activeId] ?? '');
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        WindowTokens.inset,
+        Shape.s(6),
+        WindowTokens.inset,
+        Shape.s(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CodeField(
+            activePath,
+            (text) => _saveSubFile(activePath, text),
+            key: ValueKey('vism-subcell-code:$activePath'),
+            fit: true,
+          ),
+          if (err.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(top: Shape.s(4)),
+              child: Text(err, style: TextStyles.micro(Role.error)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final resolved = _resolveFiles();
+    final head = _head(
+      files: resolved.files,
+      activeId: resolved.activeId,
+      activePath: resolved.activePath,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.at case final i?)
+          ReorderableDragStartListener(
+            key: ValueKey('code-cell-drag:${widget.title}'),
+            index: i,
+            child: head,
+          )
+        else
+          head,
+        CardMetaRow(
+          widget.title,
+          meta: shelfMetaOfFile(EffectCode.source(widget.code.word)),
+          license: true,
+          padding: EdgeInsets.fromLTRB(
+            WindowTokens.inset + Shape.s(18),
+            0,
+            WindowTokens.inset,
+            Shape.s(4),
+          ),
+          fieldKey: ValueKey('code-cell-tag-input:${widget.title}'),
+        ),
+        if (widget.open)
+          _body(
+            isPack: resolved.isPack,
+            readmeFile: resolved.readmeFile,
+            activeId: resolved.activeId,
+            activePath: resolved.activePath,
+          ),
       ],
+    );
+  }
+}
+
+/// One file entry inside a Code cell's single-row header switcher.
+typedef CodeCellFile = ({String id, String label});
+
+/// Horizontally scrollable inline file switcher that fits inside a 26px Code cell header.
+/// Shows subtle edge fades only when items overflow the available horizontal space.
+class CodeCellFileStrip extends StatefulWidget {
+  const CodeCellFileStrip({
+    super.key,
+    required this.files,
+    required this.activeId,
+    required this.onSelect,
+    this.open = true,
+    this.onBlankTap,
+  });
+  final List<CodeCellFile> files;
+  final String? activeId;
+  final ValueChanged<String> onSelect;
+  final bool open;
+  final VoidCallback? onBlankTap;
+
+  @override
+  State<CodeCellFileStrip> createState() => _CodeCellFileStripState();
+}
+
+class _CodeCellFileStripState extends State<CodeCellFileStrip> {
+  final _scroll = ScrollController();
+  final _itemKeys = <String, GlobalKey>{};
+  bool _fadeLeft = false;
+  bool _fadeRight = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleCheck();
+  }
+
+  @override
+  void didUpdateWidget(CodeCellFileStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final validIds = {for (final f in widget.files) f.id};
+    _itemKeys.removeWhere((k, _) => !validIds.contains(k));
+    if (oldWidget.files.length != widget.files.length ||
+        oldWidget.activeId != widget.activeId) {
+      _scheduleCheck(scrollToActive: oldWidget.activeId != widget.activeId);
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _scheduleCheck({bool scrollToActive = false}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _syncFade(_scroll.position);
+      if (scrollToActive && widget.activeId != null) {
+        final ctx = _itemKeys[widget.activeId]?.currentContext;
+        if (ctx != null && _scroll.position.maxScrollExtent > 0) {
+          Scrollable.ensureVisible(
+            ctx,
+            duration: Motion.dur,
+            curve: Motion.ease,
+            alignment: 0.5,
+          );
+        }
+      }
+    });
+  }
+
+  void _syncFade(ScrollMetrics m) {
+    final left = m.pixels > 1.0;
+    final right = m.pixels < m.maxScrollExtent - 1.0;
+    if (left != _fadeLeft || right != _fadeRight) {
+      setState(() {
+        _fadeLeft = left;
+        _fadeRight = right;
+      });
+    }
+  }
+
+  Widget _fadeWrap(Widget child) {
+    if (!_fadeLeft && !_fadeRight) return child;
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (bounds) {
+        final w = bounds.width;
+        final edge = w <= 0 ? 0.0 : (14.0 / w).clamp(0.0, 0.25);
+        final opaque = Grey.g100;
+        final clear = Grey.g100.withValues(alpha: 0);
+        return LinearGradient(
+          colors: [
+            _fadeLeft ? clear : opaque,
+            opaque,
+            opaque,
+            _fadeRight ? clear : opaque,
+          ],
+          stops: [
+            0.0,
+            _fadeLeft ? edge : 0.0,
+            _fadeRight ? 1.0 - edge : 1.0,
+            1.0,
+          ],
+        ).createShader(bounds);
+      },
+      child: child,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strip = NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        _syncFade(n.metrics);
+        return false;
+      },
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (n) {
+          _syncFade(n.metrics);
+          return false;
+        },
+        child: SingleChildScrollView(
+          controller: _scroll,
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < widget.files.length; i++) ...[
+                if (i > 0) SizedBox(width: Shape.s(2)),
+                _fileButton(widget.files[i]),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: widget.onBlankTap,
+      child: Align(alignment: Alignment.centerLeft, child: _fadeWrap(strip)),
+    );
+  }
+
+  Widget _fileButton(CodeCellFile f) {
+    final key = _itemKeys.putIfAbsent(f.id, GlobalKey.new);
+    return KeyedSubtree(
+      key: key,
+      child: Pressable(
+        key: ValueKey('code-cell-tab:${f.id}'),
+        onTap: () => widget.onSelect(f.id),
+        builder: (_, hot) {
+          final on = widget.open && f.id == widget.activeId;
+          return AnimatedContainer(
+            duration: Motion.dur,
+            curve: Motion.ease,
+            height: Shape.z(18),
+            padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? Grey.g26 : (hot ? Grey.g20 : null),
+              borderRadius: Shape.round(WindowTokens.chipRadius),
+            ),
+            child: Text(
+              f.label,
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyles.micro(
+                on ? Grey.g95 : (hot ? Grey.g91 : Grey.g63),
+              ).copyWith(fontWeight: on ? FontWeight.w600 : FontWeight.w500),
+            ),
+          );
+        },
+      ),
     );
   }
 }

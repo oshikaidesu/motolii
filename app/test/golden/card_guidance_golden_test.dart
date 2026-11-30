@@ -23,8 +23,12 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/guide_translator.dart' show GuideTranslator;
+import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/disclosure_triangle.dart';
+import 'package:motolii/widgets/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 import 'package:motolii/workspace/code/code_guide_view.dart' show CodeGuideView;
+import 'package:motolii/workspace/code/code_pane.dart' show CodeCellFileStrip;
 
 import '../main_tests_only.dart';
 
@@ -252,119 +256,152 @@ void main() {
                       Padding(
                         padding: EdgeInsets.only(bottom: Shape.s(8)),
                         child: Text(
-                          '2. Code タブの .vism/ セル（main.js · ui.js · example.json · Guide）',
+                          '2. Code タブの .vism/ セル（1行ヘッダーにファイルボタン＋横スクロール）',
                           style: TextStyles.micro(WindowTokens.accent)
                               .copyWith(fontWeight: FontWeight.w700),
                         ),
                       ),
                       Container(
                         decoration: BoxDecoration(
-                          color: Grey.g13,
+                          color: Grey.g07,
                           borderRadius: Shape.round(6),
                           border: Border.all(color: Grey.g20),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              height: Shape.z(26),
-                              padding: EdgeInsets.symmetric(
-                                horizontal: WindowTokens.inset,
-                              ),
-                              decoration: BoxDecoration(
-                                color: WindowTokens.card,
-                                borderRadius: BorderRadius.vertical(
-                                  top: Shape.r(6),
+                        child: ClipRRect(
+                          borderRadius: Shape.round(6),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                height: Shape.z(26),
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: WindowTokens.inset,
                                 ),
-                              ),
-                              child: Row(
-                                children: [
-                                  const DisclosureTriangle(
-                                    open: true,
-                                    hot: false,
+                                decoration: BoxDecoration(
+                                  color: WindowTokens.card,
+                                  border: Border(
+                                    bottom: BorderSide(
+                                      color: WindowTokens.line,
+                                    ),
                                   ),
-                                  SizedBox(width: Shape.s(6)),
-                                  Text(
-                                    'Field',
-                                    style: TextStyles.name(Grey.g91),
-                                  ),
-                                  const Spacer(),
-                                  Text(
-                                    'Vism · main.js · ui.js · Guide',
-                                    style: TextStyles.micro(Grey.g56),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Container(
-                              height: Shape.z(26),
-                              padding: EdgeInsets.symmetric(
-                                horizontal: WindowTokens.inset,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Grey.g10,
-                                border: Border.symmetric(
-                                  horizontal: BorderSide(color: Grey.g20),
                                 ),
-                              ),
-                              child: Row(
-                                children: [
-                                  for (final (label, on) in const [
-                                    ('main.js', false),
-                                    ('ui.js', false),
-                                    ('example.json', false),
-                                    ('Guide', true),
-                                  ])
-                                    Container(
-                                      height: double.infinity,
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: Shape.s(8),
-                                      ),
-                                      alignment: Alignment.center,
-                                      decoration: on
-                                          ? BoxDecoration(
-                                              border: Border(
-                                                bottom: BorderSide(
-                                                  color: WindowTokens.accent,
-                                                  width: 1.5,
-                                                ),
-                                              ),
-                                            )
-                                          : null,
-                                      child: Text(
-                                        label,
-                                        style:
-                                            TextStyles.micro(
-                                              on ? Grey.g95 : Grey.g56,
-                                            ).copyWith(
-                                              fontWeight: on
-                                                  ? FontWeight.w600
-                                                  : FontWeight.w500,
-                                            ),
+                                child: Row(
+                                  children: [
+                                    const DisclosureTriangle(
+                                      open: true,
+                                      hot: false,
+                                    ),
+                                    SizedBox(width: Shape.s(6)),
+                                    Text(
+                                      'Field',
+                                      style: TextStyles.name(Grey.g91),
+                                    ),
+                                    SizedBox(width: Shape.s(10)),
+                                    Expanded(
+                                      child: CodeCellFileStrip(
+                                        files: const [
+                                          (id: 'main.js', label: 'main.js'),
+                                          (id: 'ui.js', label: 'ui.js'),
+                                          (
+                                            id: 'example.json',
+                                            label: 'example.json',
+                                          ),
+                                          (id: 'guide', label: 'Guide'),
+                                        ],
+                                        activeId: 'guide',
+                                        open: true,
+                                        onSelect: (_) {},
                                       ),
                                     ),
-                                ],
-                              ),
-                            ),
-                            CodeGuideView(
-                              cardName: 'Field',
-                              readmePath: '/tmp/Field.vism/README.md',
-                              onSaveReadme: (_) {},
-                              guide: (
-                                markdown: fieldReadme,
-                                sourceLang: 'en',
-                                exampleLabel: '8 copies + Radial Field',
-                                onTryExample: () {},
-                                onTranslate: (_) async => (
-                                  text: fieldReadme,
-                                  error: null,
-                                  needsModel: false,
+                                    SizedBox(width: Shape.s(8)),
+                                    Glyph(
+                                      AppGlyphs.link,
+                                      size: 12,
+                                      color: Grey.g56,
+                                    ),
+                                    SizedBox(width: Shape.s(6)),
+                                    Glyph(
+                                      TimelineGlyphs.eye,
+                                      size: 12,
+                                      color: Grey.g56,
+                                    ),
+                                  ],
                                 ),
-                                onDownloadModel: null,
                               ),
-                            ),
-                          ],
+                              CodeGuideView(
+                                cardName: 'Field',
+                                readmePath: '/tmp/Field.vism/README.md',
+                                onSaveReadme: (_) {},
+                                guide: (
+                                  markdown: fieldReadme,
+                                  sourceLang: 'en',
+                                  exampleLabel: '8 copies + Radial Field',
+                                  onTryExample: () {},
+                                  onTranslate: (_) async => (
+                                    text: fieldReadme,
+                                    error: null,
+                                    needsModel: false,
+                                  ),
+                                  onDownloadModel: null,
+                                ),
+                              ),
+                              Container(
+                                height: Shape.z(26),
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: WindowTokens.inset,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: WindowTokens.card,
+                                  border: Border(
+                                    top: BorderSide(color: WindowTokens.line),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const DisclosureTriangle(
+                                      open: false,
+                                      hot: false,
+                                    ),
+                                    SizedBox(width: Shape.s(6)),
+                                    Text(
+                                      'Path Orbit',
+                                      style: TextStyles.name(Grey.g91),
+                                    ),
+                                    SizedBox(width: Shape.s(10)),
+                                    Expanded(
+                                      child: CodeCellFileStrip(
+                                        files: const [
+                                          (id: 'main.js', label: 'main.js'),
+                                          (id: 'ui.js', label: 'ui.js'),
+                                          (
+                                            id: 'example.json',
+                                            label: 'example.json',
+                                          ),
+                                          (id: 'guide', label: 'Guide'),
+                                        ],
+                                        activeId: 'main.js',
+                                        open: false,
+                                        onSelect: (_) {},
+                                      ),
+                                    ),
+                                    SizedBox(width: Shape.s(8)),
+                                    Glyph(
+                                      AppGlyphs.link,
+                                      size: 12,
+                                      color: Grey.g56,
+                                    ),
+                                    SizedBox(width: Shape.s(6)),
+                                    Glyph(
+                                      TimelineGlyphs.eye,
+                                      size: 12,
+                                      color: Grey.g56,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                       SizedBox(height: Shape.s(12)),
