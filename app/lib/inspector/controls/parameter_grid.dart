@@ -181,6 +181,21 @@ class Steps extends StatelessWidget {
   }
 }
 
+/// Picks a new whole-number seed inside [lo]..[hi], guaranteed to differ from
+/// [current] whenever the span contains at least two integers.
+double rollSeedValue(double current, {required double lo, required double hi}) {
+  final minInt = lo.ceil();
+  final maxInt = hi.floor();
+  if (maxInt <= minInt) return lo;
+  final span = maxInt - minInt + 1;
+  final prev = current.round();
+  var rolled = minInt + ((prev * 7919 + 104729) % span);
+  if (rolled == prev) {
+    rolled = minInt + ((prev - minInt + 1) % span);
+  }
+  return rolled.toDouble();
+}
+
 /// A seed's re-roll button: clicking the die picks another random value. The number stays editable beside it.
 class Dice extends StatelessWidget {
   const Dice({super.key, required this.id, required this.p});
@@ -190,10 +205,12 @@ class Dice extends StatelessWidget {
   Widget build(BuildContext context) {
     final x = InspectorScope.of(context), doc = x.doc;
     return Pressable(
+      key: ValueKey('dice:$id'),
+      tip: 'Roll new seed',
       onTap: () {
         // With no declared top, a roll stays where a 32-bit float still holds every whole number (IEEE 754 binary32, 2^24).
         final v = doc.get(id) ?? 0, hi = p.max ?? 16777216, lo = p.min ?? 0;
-        doc.set(id, (lo + (v * 7919 + 104729) % (hi - lo + 1)).roundToDouble());
+        doc.set(id, rollSeedValue(v, lo: lo, hi: hi));
       },
       builder: (_, h) => CustomPaint(
         size: const Size(22, 22),

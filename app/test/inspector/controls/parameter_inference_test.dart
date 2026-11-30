@@ -62,6 +62,30 @@ void main() {
     },
   );
 
+  test('seedLabel knows English and Japanese seed names and ignores speed/amount sliders', () {
+    for (final seed in [
+      'Seed',
+      'seed',
+      'Random Seed',
+      'cutout_seed',
+      'シード',
+      '乱数シード',
+      '乱数',
+    ]) {
+      expect(seedLabel(seed), isTrue, reason: seed);
+    }
+    for (final other in [
+      'Twist',
+      'Cutout',
+      'Seed speed',
+      'Seed amount',
+      '乱数幅',
+      'シード速度',
+    ]) {
+      expect(seedLabel(other), isFalse, reason: other);
+    }
+  });
+
   group('infer', () {
     test('guesses the look, the range and the unit of each kind of field', () {
       const cases = <(String, List<Object?>)>[

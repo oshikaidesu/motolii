@@ -271,6 +271,15 @@ bool angleLabel(String label) =>
         RegExp('角度|回転|色相|向き|方向').hasMatch(label)) &&
     !RegExp('速|speed|rate', caseSensitive: false).hasMatch(label);
 
+/// Whether a parameter's label names a random seed (English or AviUtl Japanese),
+/// excluding speed, strength, amount, or scale sliders.
+bool seedLabel(String label) =>
+    (paramWords(label).contains('seed') || RegExp('シード|乱数').hasMatch(label)) &&
+    !RegExp(
+      '速|speed|rate|量|strength|amount|scale|size|幅|度',
+      caseSensitive: false,
+    ).hasMatch(label);
+
 double? _num(String? s) => s == null ? null : double.tryParse(s);
 
 /// Decimal precision from type, unit and numeric span.

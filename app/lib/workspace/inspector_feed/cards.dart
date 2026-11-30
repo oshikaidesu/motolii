@@ -246,7 +246,14 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
           vHi = math.max(va, vb),
           hasValid = sh?.open != true && (vLo < lo || vHi > hi);
       final turned = sh?.look == '' && hi - lo >= 90 && angleLabel(sh!.label);
-      final look = switch (turned ? 'angle' : sh?.look) {
+      final seeded =
+          sh?.look == '' && !turned && hi - lo >= 2 && seedLabel(sh!.label);
+      final inferredLook = turned
+          ? 'angle'
+          : seeded
+          ? 'seed'
+          : sh?.look;
+      final look = switch (inferredLook) {
         'onoff' => ParameterLook.toggle,
         'angle' => ParameterLook.angle,
         'seed' => ParameterLook.seed,
@@ -255,7 +262,9 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
         _ => lo < 0 && hi > 0 ? ParameterLook.bipolar : ParameterLook.bar,
       };
       final whole =
-          sh?.look == 'count' || sh?.look == 'onoff' || sh?.look == 'seed';
+          inferredLook == 'count' ||
+          inferredLook == 'onoff' ||
+          inferredLook == 'seed';
       final unit = turned ? '°' : sh?.unit ?? '';
       return Parameter(
         id: n,
