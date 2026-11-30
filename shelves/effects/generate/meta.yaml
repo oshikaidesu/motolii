@@ -1,688 +1,743 @@
+am_blockdissolve:
+  guide: |
+    Chews random rectangular tiles out of the picture until it dissolves away — a classic digital wipe that keeps holes transparent. Animate Strength upward for a blocky disappear.
+    - **Strength**: At 0 the picture is intact; raise it and more tiles vanish until almost nothing remains.
+    - **Size**: Bigger tiles fall away as large mosaic chips; small values dissolve into fine sand.
+    - **Fade**: Softens each tile’s exit so they melt instead of popping off.
+    - **Seed**: Picks a different which-tiles-go-first map without changing Size.
+
+am_blocknoise:
+  guide: |
+    Flickers chunky TV-static blocks over the opaque parts of your footage (transparent areas stay clear). Use for dirty digital interference, scanline slabs, or frozen grain when Freeze is on.
+    - **Size**: Bigger tiles read as chunky interference; smaller approaches fine static.
+    - **Strength**: How hard the noise rides on the picture — 0 leaves it alone; higher dirties it more.
+    - **Blending Mode**: Below halfway adds grain on top; at/above halfway multiplies like dirty gain.
+    - **Mono** / **Freeze**: Mono keeps gray static; Freeze locks the pattern so it stops flickering.
+
+am_clouds:
+  guide: |
+    Paints soft, billowy cloud shapes over whatever is solid in the layer — like cotton fog drifting between two colors you pick. Perfect for skies, misty title beds, or a gentle organic fill when you want atmosphere without hard edges.
+    - **Scale**: Bigger values make large fluffy islands; smaller values break the clouds into fine mist.
+    - **Intensity**: Tips the mix toward Color 1 (lower) or Color 2 (higher), so one tint can dominate the puffs.
+    - **Color 1** / **Color 2**: The dark and light tints of the cloud itself (their transparency rides along too).
+    - **Octaves**: Raise for extra wispy detail on top of the big soft blobs; lower keeps the look simple and chunky.
+
+am_dissolve:
+  guide: |
+    Eats random holes out of the layer until it crumbles away — classic speck-or-block vanish. Animate Strength from low to high for a dissolve wipe between shots, or leave a partial chew for a damaged, moth-eaten graphic.
+    - **Strength**: How much of the picture is already gone — near 0 looks intact; toward 1 almost nothing remains.
+    - **Size**: Tiny values nibble pixel-fine dust; larger values punch out chunky square bites.
+    - **Seed**: Picks a different random hole map so two dissolves don’t vanish in the same places.
+
+am_filmgrain:
+  guide: |
+    Lays restless monochrome speckles over the picture like old film stock — the underlying shot stays, just lightly “shot on film.” Great for subtle texture on footage, photos, or clean vector titles that feel too digital.
+    - **Amount**: How bold the speckles read — low is a soft whisper of grit; high is heavy, busy grain.
+    - **Grain size**: Small keeps a fine powder; large makes softer, chunkier flecks.
+    - **Speed**: How fast the grain plate reshuffles — 0 freezes one dusty frame; higher values chatter and crawl.
+
+am_fractalridges:
+  guide: |
+    Covers solid areas with sharp, turbulent ridges — cracked stone, lightning veins, or brushed metal — while the original picture can still peek underneath. Use it for rugged texture beds, sci-fi energy maps, or animated ridges that morph in place.
+    - **Scale**: Large values throw broad mountain-like folds; small values tighten into fine crackle.
+    - **Intensity**: Lower snaps bright razor peaks; higher softens the ridges into a milky wash.
+    - **Evolution**: Morphs the ridge pattern over time without sliding it sideways — keyframe for living stone or energy.
+    - **Alpha**: How strongly the ridge colors cover the original — 0 leaves the layer alone; 1 fully paints the ridges.
+
+am_noise:
+  guide: |
+    Sprinkles fine, per-pixel sparkle that usually flickers every frame — like digital snow riding on top of your picture. Handy for TV grit, glitchy energy, or a still dirt plate when you freeze it.
+    - **Strength**: How far the picture leans into the sparkle — low is a light dusting; high nearly replaces the colors with noise.
+    - **Mono**: On keeps the grain grey; off lets each channel sparkle with its own color flecks.
+    - **Freeze**: On locks one speck pattern in place; off lets it flicker with the timeline.
+    - **Extremes**: On hardens every speck into pure black or white static instead of soft grey grain.
+
+am_static:
+  guide: |
+    Washes the layer with flickering grey snow like a television with no signal. Drop Amount for restless interference over footage, or push it high for a full dead-channel takeover.
+    - **Amount**: How much grey snow covers the picture — low is a restless veil; 1 replaces the colors with pure static.
+    - **Size**: Small glitter is almost per-pixel; large values make chunky TV-block snow.
+
+am_turbulence:
+  guide: |
+    Paints soft, layered wisps over the solid parts of the layer — like drifting smoke, cloud fill, or a living brightness map between two colors. Reach for it when a logo, matte, or still needs organic motion without looking like flat TV snow.
+    - **Scale**: How big the soft blobs are — raise for cottony cloud masses; drop toward fine mottling and mist.
+    - **Evolution**: Morphs the pattern in place over time (keyframe it for boiling smoke) without sliding the whole field sideways.
+    - **Intensity**: How hard the lights and darks push apart — low stays soft and milky; high snaps toward hard black/white patches.
+    - **Bias**: Tips the mix toward **Color 1** or **Color 2**, so the fill reads darker or brighter overall.
+    - **Octaves**: How many detail layers stack — 1 is broad soft shapes; higher values weave in finer wisps on top.
+    - **Blending Mode**: How the fill sits on the original picture (replace, multiply, screen, overlay, and other compositing looks).
+
 Audio Waveform Shape:
   author: ""
   guide: |
-    Wraps an audio waveform around a shape and does video feedback.
-    - **Audio Gain**: Audio amplitude gain.
-    - **Line Width**: Wave stroke width.
-    - **Shape Radius**: Radius of the wrapped shape.
-    - **Feedback Level**: Video feedback mix.
+    Draws a colored outline that dances to your soundtrack — circle, star, heart, and more — then leaves glowing trails behind. Needs audio; fully replaces the layer (no original picture underneath).
+    - **Audio Gain**: Turn up and the outline heaves with every beat; at 0 it sits still as a clean geometric ring.
+    - **Line Width**: Hairline thin near 0; toward the top it becomes a thick glowing ribbon.
+    - **Shape Radius**: How big the outline sits in the frame — small keeps it centered; large pushes it toward the edges.
+    - **Feedback Level** / **Feedback Zoom**: Stronger Level keeps older strokes lingering; Zoom slowly expands or contracts those trails each frame.
 
 Copy Reverse (Sashimono):
   author: Sashimono Edit
   license: MIT
   guide: |
-    Duplicates the input with optional mirroring and spacing (Sashimono copy-reverse).
-    - **Layout Direction**: Layout direction for copies.
-    - **Spacing**: Spacing between copies.
-    - **Flip Horizontal**: Mirror copies horizontally.
-    - **Flip Vertical**: Mirror copies vertically.
+    Places a second copy of the layer beside (or above/below) the original, optionally flipped like a mirror print. Modifies the layer — great for symmetrical titles, twin characters, or quick sashimono-style layouts.
+    - **並べる向き**: Which side the copy appears on — 右, 左, 下, or 上.
+    - **間隔**: Gap between the pair. 0 packs them edge-to-edge; higher opens space; negative lets them overlap.
+    - **左右を反転** / **上下を反転**: Mirror the copy left–right and/or top–bottom (horizontal flip is on by default).
+    - **中央に寄せる**: When on, the pair stays balanced around the original center instead of the copy alone sliding away.
 
 Crop Angle (Sashimono):
   author: Sashimono Edit
   license: MIT
   guide: |
-    Crops the input with an angled rectangular window and optional edge blur.
-    - **Center X**: Horizontal center.
-    - **Center Y**: Vertical center.
-    - **Angle**: Crop or cut angle.
-    - **Width**: Width of the region or kernel.
+    Keeps only a straight strip of the picture at any tilt and fades everything outside it to clear. Modifies the layer — handy for diagonal reveals, letterbox wipes, or slicing a graphic without rotating the artwork.
+    - **角度**: Tilts the strip. 0 is a vertical band; around 90 lays it flat across the frame.
+    - **幅**: How thick the visible band is. Narrow for a thin slit; wide to show almost everything.
+    - **ぼかし**: Softens the two long edges of the cut so the strip dissolves instead of snapping hard.
+    - **中心 X** / **中心 Y**: Slide the strip across the picture without changing its tilt.
 
 Crop Slant (Sashimono):
   author: Sashimono Edit
   license: MIT
   guide: |
-    Clips the input with a slanted cut, controlling angle, width, and blur.
-    - **Center X**: Horizontal center.
-    - **Center Y**: Vertical center.
-    - **Angle**: Crop or cut angle.
-    - **Blur**: Softens edges.
+    Cuts the layer along a tilted line and throws away one side (or keeps/ punches a band along that line). Modifies the layer — classic AviUtl-style diagonal wipe for titles and transitions.
+    - **角度**: Rotates the cutting line. At 0 the bottom half disappears; turn it to sweep the wipe around.
+    - **幅**: At 0 you get a pure half-and-half cut. Positive keeps only a band on the line; negative punches that band out and keeps both sides.
+    - **ぼかし**: Feathers the cut so the edge melts instead of looking jagged.
+    - **中心 X** / **中心 Y**: Nudge where the cut sits — wipe across a title without moving the artwork itself.
 
 Edge Trim (Sashimono):
   author: Sashimono Edit
   license: MIT
   guide: |
-    Erodes opaque edges inward by a controllable thickness.
-    - **Thickness**: Stroke or edge thickness.
+    Shaves the silhouette inward from any transparent edge, so text and cutouts look tighter and thinner. Modifies the layer; full-frame opaque video barely changes — you need real cutouts or a clear background for it to show.
+    - **太さ**: How far the edge pulls in. Near 0 nothing moves; turn it up and hairlines vanish first, then thicker shapes start to shrink.
 
 FFT Color Lines:
   author: VIDVOX
   guide: |
-    Visualizes an FFT analysis image with custom set colors for frequency domain.
-    - **Gain FFT**: FFT amplitude gain.
-    - **Range FFT**: FFT frequency range.
-    - **Wave Size**: Overlay waveform thickness.
-    - **Vertical**: Orient visualization vertically.
+    Paints a rainbow frequency field with a waveform ribbon on top — classic club/visualizer look. Needs audio (waveform + frequency analysis); fully replaces the layer.
+    - **Gain FFT**: Louder bars and hotter color. At 0 the spectrum goes dark; push past 1 and quiet bands light up hard.
+    - **Range FFT**: How much of the frequency span you see. Lower values zoom into the bass end; 1 shows the full sweep.
+    - **Wave Size**: Thickness of the white (or tinted) waveform stroke riding on the bars — hairline near 0, a glowing band toward the top.
+    - **Vertical** / **Stereo**: Vertical flips the layout so bars run sideways; Stereo splits left/right channels into two side-by-side traces.
 
 FFT Filled Waveform:
   author: VIDVOX
   guide: |
-    Visualizes an FFT analysis image with custom set colors for frequency domain.
-    - **Stroke Size**: Outline stroke width.
-    - **Gain**: Amplitude / cascade gain.
-    - **Min Range**: Lower frequency bound.
-    - **Max Range**: Upper frequency bound.
+    Paints the soundtrack as a solid filled silhouette—loud bands rise like city skylines, quiet bands stay low—so you can slap a bold audio-reactive backdrop or lower-third shape behind titles without drawing bars by hand. Needs a live audio/FFT feed; with silence the fill sits flat at the bottom.
+    - **Gain**: Turn up and even soft music climbs toward the top of the frame; leave near 1 for a shy, quiet outline.
+    - **Min Range** / **Max Range**: Zoom into bass, mids, or treble—pull them closer together to focus on one part of the mix, leave them at 0–1 to show the full spectrum.
+    - **Bottom Color** / **Top Color**: The filled “mountain” uses Bottom Color; everything above the ridge uses Top Color (often left transparent so the sky vanishes).
+    - **Stroke Size** / **Stroke Color**: Grow Stroke Size for a colored rim along the ridge; at 0 the edge is a hard cut with no outline.
 
 FFT Spectrogram:
   author: VIDVOX
   guide: |
-    Buffers the incoming FFTs for timed display.
-    - **Gain**: Amplitude / cascade gain.
-    - **Range**: Displayed frequency range.
-    - **Axis scale**: Vertical axis scaling.
-    - **Luma Mode**: Render as luminance instead of color.
+    Streams a scrolling heat-map of the mix: newest sound lands on the left and older columns drift right, like a classic music visualizer tape. Great for lyric videos, DJ loops, or any cut where you want frequency history to linger instead of a single snapshot.
+    - **Clear**: Instantly wipes the whole trail to black so a new section can start clean.
+    - **Gain**: Raise it and mid-level energy lights up brighter; drop toward 0 and the plot goes dark.
+    - **Range** / **Axis Scale**: Range near 0 crowds the picture toward the low end; Axis Scale higher gives bass more vertical room and squeezes the highs toward the top.
+    - **Luma Mode** / **Color 1–3**: Off = color by pitch band (low→mid→high). On = color by loudness, so hard hits bleach toward white. Pick the three gradient stops to match your palette.
+
+gpu_particles_compute:
+  guide: |
+    A dark navy field of glowing sparks that keep orbiting a ring forever — a swirling galaxy or ember cloud, not a one-shot burst. Use it for night-sky backdrops, magical dust, or a calm sci-fi energy loop behind titles.
+    - **Swirl Speed**: How fast the sparks race around the ring — 0 freezes the constellation; high values whip the orbit and make the ring breathe harder.
+    - **Glow Radius**: How soft each spark blooms — low is pinprick stars; high melts them into a luminous haze.
+    - **Hue Shift**: Rotates the whole spark palette through the spectrum without changing the motion.
 
 Halftone Border (Sashimono):
   author: Sashimono Edit
   license: MIT
   guide: |
-    Softens silhouette edges with a controllable halftone-dot border.
-    - **Blur**: Softens edges.
-    - **Grid**: Halftone grid arrangement.
-    - **Spacing**: Gap between repeated elements.
-    - **Dot Size**: Size of each halftone dot.
+    Turns soft edges into a comic-print fringe of dots while solid interiors stay clean—perfect for stickers, cutouts, and print-style titles that need a dotted halo instead of a blurry glow. Needs a layer with real transparency; below a tiny blur amount nothing changes.
+    - **ぼかし**: Widen the soft rim that can become dots; near zero the picture passes through untouched.
+    - **並び**: `菱形` tilts the screen like classic print; `正方形` keeps a straight grid.
+    - **間隔** / **点の大きさ**: Spacing farther apart makes a coarser mesh; larger dots fill soft areas until they almost merge.
+    - **強さ**: Push toward full for hard punchy dots; ease down to keep more of the original soft edge.
 
 Life:
   author: VIDVOX
   guide: |
-    Cellular automaton generator based on Conway's Game of Life.
-    - **Start Thresh**: Initial live-cell density.
-    - **Random Regrowth**: Chance of random cell birth.
-    - **Random Death**: Chance of random cell death.
+    Fills the frame with Conway’s Game of Life—living white cells and dead black cells that birth, survive, and die each frame—so you get a restless binary organism with no footage required. Ideal as an abstract texture bed, glitch plate, or generative B-roll.
+    - **Restart Now**: Scrambles the whole grid into a fresh random seed instantly.
+    - **Start Thresh**: Higher wakes more cells on seed (nearly full white); lower leaves a sparse field that grows slowly.
+    - **Random Regrowth**: Chance each frame that lonely dead cells spark back to life, keeping dying patterns from going extinct.
+    - **Random Death**: Chance each frame that stable clusters punch holes, so still shapes never sit perfectly still.
 
 Morphology (Sashimono):
   author: Sashimono Edit
   license: MIT
   guide: |
-    Dilates or erodes the alpha/shape using a rectangular structuring element.
-    - **Mode**: Morphology operation mode.
-    - **Width**: Width of the region or kernel.
-    - **Height**: Height of the region or kernel.
+    Fat or nibble the silhouette of a cutout: expand opaque shapes to close holes and thicken type, or shrink them for a bitten, eroded look. Reads strongest on alpha edges—flat solid plates barely move.
+    - **方法**: `膨張` grows the shape outward and fills gaps; `収縮` eats inward and opens gaps.
+    - **横**: How far left/right the grow-or-shrink reaches—wide values make horizontal streaks of change.
+    - **縦**: Same idea up/down; pair a large 横 with a small 縦 (or the reverse) for a stretched, directional carve.
 
-Noise Adapt:
-  author: VIDVOX
+nf_crater:
   guide: |
-    Pixels that change become noise until they match the input again.
-    - **Adapt Rate**: How fast noise settles to the input.
-    - **Threshold**: Cutoff for binary or noise response.
-    - **Use RGBA**: Compare full RGBA vs luminance.
+    Grayscale moon-surface texture: scattered impact pits with concentric rings, like a close-up of an asteroid or cratered planet. Great as a rock displacement map, sci-fi ground plate, or weathered metal underlay.
+    - **Scale**: How dense the craters pack — near 0 one huge pit fills the frame; high values pepper the surface with tiny impacts.
+    - **Pace**: How quickly the crater field drifts as time plays — 0 locks a still terrain; higher values make the landscape slide and shimmer.
+
+nf_curl:
+  guide: |
+    Colorful swirling eddies that look like ink in water or smoke vectors — a flow map more than a flat texture. Handy when you need a displacement or advection look for liquid, wind, or magical currents.
+    - **Scale**: Size of the swirls — low gives broad, lazy vortices; high packs tight, busy eddies.
+    - **Pace**: How fast the flow washes across the frame — 0 freezes the current pattern; raise it for restless, living motion.
+
+nf_erosion:
+  guide: |
+    Weathered stone and drainage channels — branched rivulets carved like rain-worn rock or canyon folds, not soft cloudy blobs. Use it for cliff faces, dry riverbeds, aged plaster, or any surface that should feel washed by water over time.
+    - **Scale**: Zoom of the carved pattern — lower opens into big canyon folds; higher cuts finer rivulets and cracks.
+    - **Pace**: How quickly the watershed pattern creeps — leave at 0 for a still plate; raise it so the channels slowly migrate.
+
+nf_gabor:
+  guide: |
+    Directional ripple grain — fingerprint ridges, woven textile, or brushstroke interference bands that feel sharper and more oriented than soft cloud noise. Perfect for fabric underlays, paper tooth, engraved metal, or abstract stripe fields.
+    - **Scale**: How stretched or packed the ripples are — small values make wide wavy stripes; large values tighten into dense, almost noisy weave.
+    - **Pace**: How fast the interference pattern drifts — raise for shimmering fabric motion; set 0 to lock a still grain plate.
+
+nf_paper:
+  guide: |
+    Soft pulp-fiber grayscale — like handmade paper or cardboard stock filling the solid parts of the layer. Reach for it when titles need a quiet paper bed, a gentle print texture, or a matte underlay that still feels organic instead of flat.
+
+    - **Scale**: How fine the pulp reads — low keeps broad, cloudy washes; high packs tight stationery grain across the silhouette.
+    - **Pace**: How fast the fibers drift — 0 locks a still sheet; raise it and the pulp slowly breathes and crawls.
+
+nf_scratches:
+  guide: |
+    White hairline gouges on black — scored glass, distressed film, or scratched acrylic. Use it for worn overlays, scratched-lens looks, or a damage plate that stays inside the layer’s opaque shape.
+
+    - **Scale**: How dense the marks pack — low leaves a few long gouges; high turns them into fine cross-hatch dust.
+    - **Pace**: How quickly the whole scratch field slides — leave at 0 for locked damage; raise it so the scuffs crawl and re-angle.
+
+nf_stone:
+  guide: |
+    Mottled rock and concrete — irregular blotches that feel like a close-up of stone, plaster, or pebble grit rather than soft clouds. Great as a wall plate, cliff skin, or height-style texture under lighting.
+
+    - **Scale**: Size of the rock cells — low opens into big soft blotches; high breaks into fine grit and pebble mottling.
+    - **Pace**: How fast the stone pattern migrates — 0 freezes a still slab; higher values let the surface slowly crawl (handy as living displacement dust).
+
+nf_wavelet:
+  guide: |
+    Soft interference ripples — shimmering lobes that pulse like water caustics or fingerprint ridges overlapping. Handy as an organic brightness map, a liquid underlay, or a restless abstract wash behind type.
+
+    - **Scale**: How big each ripple cell is — low paints large soft lobes; high packs fine sparkling grain.
+    - **Pace**: Extra slide of the whole lattice across the frame — the lobes already pulse on their own, so Pace mainly makes the field drift sideways.
+
+nf_wool:
+  guide: |
+    Felted yarn ridges — diamond-ish fiber crossings that read like sweater knit or brushed wool rather than cloudy fog. Drop it on fabric fills, cozy title beds, or any matte that should feel fibrous.
+
+    - **Scale**: Zoom of the weave — low keeps broad soft streaks; high packs a dense fuzzy nap.
+    - **Pace**: How fast the fibers crawl — 0 locks the cloth; raise it and the yarn looks brushed across the silhouette.
 
 Noise:
   author: VIDVOX
   guide: |
-    Generates animated procedural noise cells with seed, size, threshold, and color modes.
-    - **Random Seed**: Offsets the procedural pattern.
-    - **Cell Size**: Noise cell size.
-    - **Threshold**: Cutoff for binary or noise response.
-    - **Animated**: Animate the noise over time.
+    Fills the frame with TV-static speckles or a mosaic of flat random tiles — great as a glitch bed, film-grain plate, or abstract color wash under titles.
+    - **Random Seed**: Nudge this and the whole pattern reshuffles into a different arrangement of lit spots and colors.
+    - **Cell Size**: Near 0 every speck is tiny; raise it and the noise clumps into bigger solid tiles.
+    - **Threshold**: Push up to punch holes so only the brightest sparks survive; leave at 0 for a full field.
+    - **Animated**: On → the pattern flickers every frame; off → a frozen still locked to Random Seed.
+    - **Color Mode**: B&W paints solid white sparks; Alpha fades them; RGB / RGBA splash independent random colors (RGBA also varies transparency).
+
+Noise Adapt:
+  author: VIDVOX
+  guide: |
+    Wherever the picture jumps—cuts, motion, flashes—those pixels erupt into grain that then settles back into the clean plate, like snow that only sticks to change. Use it for reactive film grain, transition sparkle, or a “memory lag” look over video.
+    - **Adapt Rate**: Near 0 the noisy trail hangs around; near 1 the image snaps back to the live frame almost immediately.
+    - **Threshold**: Low values sparkle on tiny shifts; high values only fire on big jumps and hard cuts.
+    - **Use RGBA**: On lets each color channel spark independently; Off treats the whole pixel as one brightness and rewrites it as a fresh random color when it trips.
 
 Radial Spectrogram:
   author: "icalvin102 (calvin@icalvin.de)"
   guide: |
-    Generates a radial audiospectrogram from fft-input.
-    - **Size**: Ring or feature size.
-    - **Feedback Opacity**: Trail persistence of prior frames.
-    - **Lowest Frequency**: Lowest frequency shown.
-    - **Heighest Frequency**: Highest frequency shown.
+    Turns live audio into a spinning radar of color rings — frequencies paint outward from the center like a vinyl groove or DJ visualizer. Needs an audio FFT input so the trail can build over time.
+    - **Size**: Tiny values draw a thin needle that creeps around slowly; larger values widen the wedge and jump farther each frame.
+    - **Feedback Opacity**: Near 1 older rings linger for many spins; closer to 0.7 the trail fades quickly so only recent sound remains.
+    - **Lowest Frequency** / **Heighest Frequency**: Choose which band of the spectrum maps from the outer edge into the center — shrink or swap the span to zoom a register.
 
 Random Characters:
   author: VIDVOX
   guide: |
-    Drawing random characters from a font encoded as an array.
-    - **Char Code Seed**: Seed for random character codes.
-    - **Block Size**: Glyph cell size.
-    - **Char Color**: Glyph color.
-    - **Bg Color**: Background color.
+    Covers the screen with a grid of random typewriter glyphs — password scramble, Matrix still, or retro terminal wallpaper. No input image; change the seed whenever you want a new scramble.
+    - **Char Code Seed**: Picks a different letter, digit, or symbol in every cell; the same seed always redraws the same matrix.
+    - **Block Size**: 1 packs dense tiny text; toward 8 each character grows huge and fewer fit on screen.
+    - **Char Color**: Tint (and transparency) of the lit glyph strokes.
+    - **Bg Color**: Fill behind every empty bit of each cell — set it dark for a classic CRT look.
 
 Ridgelines:
   author: VIDVOX
   license: simplex by Ashima Arts / Stefan Gustavson
   guide: |
-    Ridged multifractal noise — turns simplex noise's smooth zero-crossings into sharp ridgelines.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Octaves**: Number of noise layers summed.
-    - **Persistence**: Amplitude falloff per octave.
-    - **Lacunarity**: Frequency multiplier per octave.
+    Paints sharp mountain crests and valley shadows — like ridgelines on a topo map or veins of lightning frozen in place. Use for abstract landscapes, ink textures, or drifting organic backgrounds.
+    - **Scale**: Low values make broad continent-sized folds; high values pack fine hairline creases.
+    - **Octaves**: 1 keeps a soft ridge map; toward 6 nestles finer wrinkles along those same crests.
+    - **Sharpness**: Near 1 softens into rolling hills; raise it to pinch the crests into knife edges.
+    - **Speed**: 0 freezes the terrain; raise it so the ridges slowly drift and morph.
+    - **Contrast** / **Low Color** / **High Color**: Contrast punches the light/dark split; Low and High tint the valleys versus the bright crests.
 
 Round Corner (Sashimono):
   author: Sashimono Edit
   license: MIT
   guide: |
-    Rounds opaque corners with adjustable radius and edge blur.
-    - **Radius**: Corner or feature radius.
-    - **Blur**: Softens edges.
+    Clips your layer into a rounded rectangle — phone-screenshot corners, soft sticker cards, or UI mockup frames — without redrawing the picture inside.
+    - **半径**: How far the corners curve in. Small nicks just the tips; large values (up to the shorter side) turn the plate into a capsule or circle.
+    - **ぼかし**: Softens the cut into a feathered falloff; leave low for a crisp printed edge.
 
 Shake:
   author: VIDVOX
   guide: |
-    Offsets the frame with noisy camera-like shake.
-    - **Magnitude**: Shake displacement amount.
-    - **Intensity**: Shake frequency / energy.
+    Makes the footage jitter like a handheld camera hit by an impact — found-footage rattle, quake hit, or bass drop punch. Slight zoom-in keeps the shaking edges from revealing empty frame.
+    - **Magnitude**: How far the picture leaps. Near 0 is a subtle tremble; toward 2 it jumps hard across the frame.
+    - **Intensity**: How frantically the direction chatters. Low wobbles slowly; high flips and buzzes every frame.
 
 Shape Mask (Sashimono):
   author: Sashimono Edit
   license: MIT
   guide: |
-    Masks the layer with a rectangle, ellipse, or fan shape.
-    - **Shape**: Mask shape type.
-    - **Width**: Width of the region or kernel.
-    - **Height**: Height of the region or kernel.
-    - **Corner Roundness**: Corner roundness.
+    Cuts the layer into a clean oval, box, pie slice, or triangle so only that region stays visible. Use it for vignettes, pie wipe-ins, or — with Invert — a shaped hole punched through the picture.
+    - **図形**: 全体 shows everything; 楕円 / 四角 / 扇 / 三角 pick the cutout silhouette.
+    - **幅** / **高さ**: Grow or shrink the cutout on each axis.
+    - **ぼかし**: Softens the rim into a feathered edge; near 0 stays crisp.
+    - **反転**: Turns the shape into a hole so the outside remains and the inside disappears.
 
 Simplex Noise:
   author: VIDVOX
   license: simplex by Ashima Arts / Stefan Gustavson
   guide: |
-    2D simplex noise generator with fractal-Brownian-motion octave summation.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Octaves**: Number of noise layers summed.
-    - **Persistence**: Amplitude falloff per octave.
-    - **Lacunarity**: Frequency multiplier per octave.
+    Fills the frame with soft, cloudy mottling — fog, smoke, or an organic backdrop — and fully replaces the layer. Tint Low/High Color for mood plates, or keep it grayscale as a gentle warp/brightness map.
+    - **Scale**: Low makes big rolling clouds; high packs fine grainy mottling.
+    - **Octaves**: More steps add finer wiggles inside the big shapes; 1 stays smooth and soft.
+    - **Persistence**: How loud that fine detail stays — low keeps only soft blobs; high makes the surface busier.
+    - **Speed**: 0 freezes the clouds; raise it and they slowly boil and drift.
 
 Test Pattern Generator:
   author: Cornelius // ProjectileObjects
   guide: |
-    Full-featured scope test shader with rotating patterns, animated luma, and time-controlled generative visuals.
-    - **Pattern Type**: Selects which test pattern to draw.
-    - **Brightness**: Overall brightness.
-    - **Contrast**: Expands or compresses tonal range.
-    - **Saturation**: Color saturation.
+    Paints a full-screen calibration plate — color bars, gradients, moiré, flowing rainbows, or audio-reactive strips — and replaces whatever was on the layer. Handy for checking scopes, lining up color, or as a synthetic motion reference.
+    - **Pattern Type**: Switch Color Bars, Luma Gradient, Hue Ramp, Saturation Rings, RGB Ramps, Noise, Moiré Grid, RGB Flow, or Audio Flow.
+    - **Animation Speed**: How fast animated patterns scroll or pulse; negative reverses; 0 freezes.
+    - **Brightness** / **Contrast**: Lift the whole plate, or punch midtones harder.
+    - **Pattern Rotation**: Spins the entire pattern around the center.
+
+tf_impact:
+  guide: |
+    A looping hit flash: an expanding ring plus overlapping petal shapes that bloom and fade from the center — comic punches, UI tap feedback, or stylized shockwaves without sprites. Masks to the layer’s opaque silhouette.
+
+    - **Duration**: How long one burst lasts — short feels snappy; toward the top the ring and petals swell and die slowly.
+    - **Vesica Count**: How many petals fan out — 0 is ring-only; mid values make a starburst; high fills the frame with overlapping lobes.
+    - **Circle Size Start** / **Circle Size End**: Ring radius at the beginning vs end of each burst — start near 0 and end higher for a classic expanding shockwave; keep them close for a nearly static halo.
+    - **Circle Thickness**: How fat the ring stroke is — near 0 it thins to a hairline; high becomes a thick glowing shell.
+    - **Circle Color** / **Vesica Color**: Tint of the expanding ring vs the petal burst — bright saturated picks read as energy or sparks; darker tones mute the flash.
+
+tf_scatter:
+  guide: |
+    Overlapping lens-shaped petals bloom, drift upward, and fade in a looping burst — like confetti made of soft ovals. Drop it on titles, logo hits, or short accent moments when you want a playful scatter without painting particles by hand.
+
+    - **Duration**: How long one bloom-and-fade cycle lasts; shorter feels snappy and frantic, longer lets each petal swell and rise more slowly before it vanishes.
+    - **Vesica Count**: How many petals appear at once — sparse sparkles at low values, a dense overlapping bouquet near the top of the range.
+    - **Vesica Color**: The solid fill tint of every petal; overlapping shapes stack brighter where they cross.
+
+tg_simple:
+  guide: |
+    A soft teal-and-coral mist that gently morphs over time — cloudy ridges rolling through a fixed cool palette. Use it as a quiet animated underlay, a mood plate behind type, or a cheap organic wash when you want motion and do not need dials.
+
+    There are no inspector sliders on this effect; the look rides the timeline clock on its own. Pause playback to freeze a still frame of the mist.
+
+tt_brain:
+  guide: |
+    Soft cortex-like folds — organic ridges and valleys that look like brain tissue or wrinkled flesh. Great for medical/abstract skins, gooey title fills, or still organic textures when you want something fleshy without drawing it.
+
+    - **Scale**: Zooms the fold pattern; low keeps big, lobe-scale wrinkles, high packs fine creases across the frame.
+    - **Smooth**: Soft blotches at the high end, tight detailed sulci when you turn it down.
+    - **Color**: The main flesh tone that fills the quieter valleys.
+    - **Background**: The contrasting tone that settles into the raised ridges and grooves.
+
+tt_bricks:
+  guide: |
+    A full brick wall with mortar lines, staggered courses, and weathered face color — from clean subway tile to mossy red brick. Reach for it when a set needs masonry, urban texture, or a stylized wall plate without photo tiles.
+
+    - **Scale**: Zooms the whole wall; raise it to shrink every brick so more courses fit in frame.
+    - **Brick Size** / **Brick Shift**: Brick Size stretches or squashes each brick; Brick Shift offsets each row (stacked bond versus classic running bond).
+    - **Joint Size**: Thickens the mortar gaps between bricks; near zero the faces almost kiss, higher opens visible grout lines.
+    - **Color** / **Additional** / **Background**: Color and Additional tint the brick faces (some lean one way, some the other); Background is the mortar in the joints.
+
+tt_camouflage:
+  guide: |
+    Hard-edged four-tone camo blotches — military fabric, jungle print, or posterized organic shapes with crisp region borders. Use it for gear skins, stylized nature maps, or graphic backgrounds where soft gradients would feel too mushy.
+
+    - **Scale**: Size of the patches; low paints big theater-sized blobs, high breaks them into tight flecks.
+    - **Color A**: The dominant field tone — usually the largest share of the pattern.
+    - **Color B** / **Color C**: Mid and smaller islands carved into the leftovers.
+    - **Color D**: The ground tone filling the cracks between the other bands.
+
+tt_caustics:
+  guide: |
+    Shimmering underwater light webs — bright filaments that crawl like pool-floor caustics or sun through rippling water. Perfect for liquid UI beds, aquarium mood, or a refractive overlay on titles and plates.
+
+    - **Scale**: How fine the light mesh is; low keeps broad lazy cells, high packs a sparkling fine web.
+    - **Speed**: How fast the shimmer crawls — zero freezes a still plate, positive advances it, negative runs it backward; larger magnitudes boil faster.
+    - **Color**: Tints the glow; mid-gray keeps a neutral caustic, warmer or cooler picks push the whole web toward that hue.
+
+tt_cave_art:
+  guide: |
+    Irregular pigment strokes on a warm rock face — like prehistoric wall marks scratched into plaster. Reach for it when you want ancient murals, weathered graffiti, or a chalky cave-painting look under titles.
+
+    - **Scale**: Bigger values pack the marks into a tight cluster of glyphs; smaller values stretch them into broad mural strokes across the frame.
+    - **Thinness**: Turn it up for hairline scratches; turn it down and the strokes fatten into filled blotches of paint.
+    - **Noise**: Adds chalky grit in the open rock between strokes. Leave it low for a clean wall; raise it for a dusty, worn surface.
+    - **Color**: The pigment of the marks (defaults to a dark reddish brown).
+
+tt_circle_decor:
+  guide: |
+    Soft concentric blotches that tile like wallpaper or ceramic glaze spots. Handy for wall décor plates, organic camo fills, or a quiet patterned backdrop behind type.
+
+    - **Scale**: Higher packs more motifs into the frame; lower opens them into large medallions.
+    - **Grains**: Freckles each halo with tiny satellite spots. Near zero the edges stay smooth; higher values look speckled and hand-stamped.
+    - **Complexity**: Low keeps one soft ring per blotch; higher stacks tighter ripples inside each motif.
+    - **Blur**: Softens the ring edges. Near zero they stay crisp; higher washes the pattern into a foggy glaze.
+
+tt_circles:
+  guide: |
+    Stacked horizontal color rings that read like topographic contours or a vinyl-record groove. Good for abstract equalizer backdrops, map-style plates, or a looping banded fill.
+
+    - **Scale**: Raise it to pack tightly spaced rings; lower it for sparse, wide bands.
+    - **Variety**: At zero the surface stays near one hue; turn it up and neighboring rings swing through a rainbow of stepped tints.
+    - **Color**: The base tint the rings are built from (defaults to a warm sand). Saturation and brightness stay; only the hue shifts with Variety.
+
+tt_clouds:
+  guide: |
+    Soft cotton cloud banks that fill the frame — sky plates, fog mattes, or a gentle atmospheric wash behind graphics. Coverage follows the layer’s own transparency.
+
+    - **Scale**: Higher breaks the sky into small tufts; lower stretches broad, horizon-scale banks.
+    - **Density**: How much of the frame the clouds cover. Low leaves big clear gaps; high floods the plate with solid cloud.
+    - **Color**: Bright cloud body (defaults to white).
+    - **Subcolor**: The tint showing through the gaps — the under-cloud sky (defaults to a cool gray-blue).
+
+tt_cork:
+  guide: |
+    A corkboard surface with soft cellular granules and fine speckles — bulletin-board props, bottle-stopper close-ups, or warm insulation fills.
+
+    - **Scale**: Higher shrinks the granules into a fine cork grain; lower grows oversized, almost tile-like cells.
+    - **Straight**: Low lets cell borders wander organically; higher calms them toward straighter, more polygonal edges.
+    - **Noise**: Adds the familiar cork speckles on each cell. Near zero the faces look flat; higher digs a heavily pitted surface.
+    - **Color**: Lighter cork face (defaults to pale ochre) that mixes toward the darker Background in shaded pits.
+
+tt_crumpled_fabric:
+  guide: |
+    Wrinkled cloth with lit ridges and deep crease shadows — rumpled shirts, bedsheets, paper wads, or a fabric underlay for titles.
+
+    - **Scale**: Higher packs a denser wrinkle network; lower stretches the folds into large drapery.
+    - **Pinch**: How hard the cloth is crushed. Near zero it stays almost flat with gentle shading; higher tangles the folds into tight, chaotic bunches.
+    - **Color**: Midtone of the fold shoulders (defaults to a light cyan) — strongest on the ridges between peaks and valleys.
+    - **Subcolor**: Lit crest tint that blooms on the highest wrinkles (defaults to a deep blue).
+
+tt_dalmatian_spots:
+  guide: |
+    Irregular ink-blot holes punched through a solid coat — classic dalmatian print when Color is white and Background is black, or flip them for light freckles on a dark hide. Reach for it for animal-print fills, confetti mattes, or a speckled underlay behind titles.
+
+    - **Scale**: Near zero the spots are huge and sparse; the middle packs a coat of mid-size dots; push high and they shrink into a dense freckle field.
+    - **Density**: Low leaves a few hard-edged islands of coat; raise it and more overlapping blotches eat most of the fill.
+    - **Color**: The unbroken coat between the spots.
+    - **Background**: The ink showing inside each punched hole — swap with Color to flip spot-vs-coat polarity.
+
+tt_dyson_sphere:
+  guide: |
+    Soft ridges and voids that read like a sci-fi megastructure skin — cloudy metal plating rather than hard lines. Handy for alien hull fills, low-contrast tech backdrops, or a quiet lattice under HUD art.
+
+    - **Scale**: Near zero the structure stays broad and planetary; the middle is mid-detail scaffolding; high crushes it into a fine weave.
+    - **Complexity**: Low keeps a soft, simple blot; raise it and nested freckles pile on top of the large ridges.
+    - **Color**: The bright lattice peaks where the surface sits high.
+    - **Background**: The dark basins between structure — default black makes Color read as glowing scaffolding on void.
+
+tt_entangled:
+  guide: |
+    A yarn-ball of thin scribbled filaments — tangled wire, hair, or ink-scribble overlays that sit cleanly on a flat field. Good when you want chaotic line energy without drawing every stroke by hand.
+
+    - **Scale**: Low yields a few thick, lazy loops; raise it and the same strand budget wraps into a tighter, finer nest.
+    - **Density**: One pass is a sparse scribble; push toward the top and intersecting lines fill the frame with a dense hairball.
+    - **Color**: Stroke pigment along the filament ridges (defaults near black so lines read as ink).
+    - **Background**: Fill between the threads (default white). Drop it toward Color to mute contrast into a tonal weave.
+
+tt_fordite:
+  guide: |
+    Stratified rainbow bands like fordite — Detroit agate paint rock — with bright-to-dark enamel ridges in every stripe. Use it for psychedelic stone, candy enamel, jewelry close-ups, or a colorful abstract plate under titles.
+
+    - **Scale**: Near zero makes wide paint strata like thick enamel pours; the middle is jewelry-scale agate; high tightens the strata into fine candy stripes.
+    - **Color**: A tint bias laid over the rainbow. Leave it black for pure spectral bands; warm values shift every layer toward amber, cool ones toward teal and violet, without changing the fold shapes.
+
+tt_gas_giant:
+  guide: |
+    A gas-giant atmosphere with latitude belts, soft storms, and shaded band edges — Jupiter-like planet skins, sky plates, or abstract fluid backdrops.
+
+    - **Scale**: Lower stretches broad planetary belts; higher packs many thin atmospheric stripes across the frame.
+    - **Turbulence**: At zero the bands stay calm stripes; the default already swirls; toward the top the surface breaks into storm blotches where Color C seeps in.
+    - **Blur**: Near zero the belts stay razor-edged; the default already milks them; at full the planet looks smudged and soft.
+    - **Color A / Color B / Color C**: A and B are the high and low belt pigments; C is the storm accent that blooms where Turbulence is strong.
+
+tt_grid:
+  guide: |
+    A latitude/longitude wireframe over the layer — globe overlays, map guides, or HUD reticles without drawing the mesh by hand. Denser grids automatically get thinner strokes so the lines stay readable.
+
+    - **Count U**: How many vertical meridians cross the frame. Raising it packs more longitude lines.
+    - **Count V**: How many horizontal parallels. Keep it lower than Count U for the familiar taller-globe look.
+    - **Thinness**: Near zero draws chunky bars; the default is already fine wire; full is hairline.
+    - **Equirectangular**: Off keeps flat graph-paper spacing. On keeps vertical lines roughly even width toward the top and bottom instead of flaring out.
+
+tt_halftone:
+  guide: |
+    Comic-print dots punched through the layer — each spot either stays solid or vanishes, so the alpha reads like a silkscreen stencil. Use it for pop-art overlays, newsprint looks, or dotted masks over titles and shapes.
+
+    - **Scale**: Low leaves big, sparse spots; high packs a fine pin-dot screen across the frame.
+    - **Radius**: How wide each kept spot grows — near zero only tiny cores survive; higher values swell until neighbors almost fill solid.
+    - **Pattern**: Switches the motif — square grid, brick-offset rows, diamonds, cross-hatches, or plain vertical/horizontal stripes.
+
+tt_isolayers:
+  guide: |
+    Terraced “contour map” bands that step from Background up to Color, with dark grooves carved between each level. Reach for topo graphics, geological strata, or layered abstract fills.
+
+    - **Scale**: Low stretches broad continents; high tightens the terraces into fine topographic grain.
+    - **Layers**: How many elevation steps you get — few make chunky posterized plateaus; many stack thin, map-like shelves.
+    - **Edge**: Near zero the grooves stay razor ink lines; raise it and each boundary softens into a wider valley.
+    - **Darkness**: At zero every band stays bright; toward one the higher terraces dim, deepening the relief between Color and Background.
+    - **Color** / **Background**: Color tints the upper shelves; Background is the floor under the lowest band.
+
+tt_isolines:
+  guide: |
+    Wandering contour strokes only — like a topo map drawn in ink, without the filled terraces of Isolayers. Handy for line-art maps, fingerprint textures, or glowing wire overlays.
+
+    - **Scale**: Low stretches large lazy curves; high packs tighter wiggles into the same frame.
+    - **Density**: How many lines crowd the picture — low leaves a few broad loops; high becomes a dense fingerprint of strokes.
+    - **Blur**: Softens the edge of every line — zero stays hard ink; high blooms them into foggy bands.
+    - **Thinness**: Higher keeps fatter Color strokes; lower clips them down to hairlines.
+    - **Color** / **Background**: Color paints the ridges; Background fills the gaps between them.
+
+tt_karst_rock:
+  guide: |
+    Porous limestone with dark pits opening in a brighter stone body — cave walls, weathered concrete, or eroded rock props without a photo texture.
+
+    - **Scale**: Low opens large solution cavities; high densifies into sponge-like micro-pores.
+    - **Color**: Tint of the solid rock between the pits (defaults to warm stone).
+    - **Background**: Shadow color that shows through the cavities — cooler for wet limestone, warmer for desert sandstone.
+
+tt_marble:
+  guide: |
+    Polished stone with wandering mineral veins threading through a pale body — countertops, statue skins, or elegant abstract fills.
+
+    - **Scale**: Low stretches wide slab veins; high weaves a dense web of micro-threads.
+    - **Thinness**: Higher slim the veins to hairlines; lower fattens them into broad Color blotches.
+    - **Noise**: Fine crystalline grit in the stone — zero keeps silky polish; higher sugars the surface with speckles.
+    - **Color** / **Background**: Color is the vein pigment; Background is the polished body between threads.
+
+tt_neon_lights:
+  guide: |
+    Three overlapping glowing ribbons that weave across a dark plate — club signage, cyber grids, or abstract energy fields. Ribbon zoom and thickness are fixed in this port; only Mode and the four colors are live.
+
+    - **Mode**: 0 stacks bright ribbons on top of Background; 1 carves dark inverted trails that read like photographic-negative neon.
+    - **Color A** / **Color B** / **Color C**: The three ribbon tints (defaults red, green, blue) that weave differently through the same field.
+    - **Background**: Base plate under the ribbons — keep it dark for classic neon, or raise it for hazy backlit glass.
+
+tt_perlin_noise:
+  guide: |
+    Soft cloudy blotches that blend two colors — big lazy shapes when zoomed out, fine speckles when zoomed in. Reach for it as fog, smoke fill, organic weight maps, or a quick two-tone base before other looks.
+
+    - **Scale**: Low keeps continent-sized blobs; high shreds the field into fine grain.
+    - **Balance**: Raise it and Color floods the frame; lower it and Background takes over, leaving Color only in the brightest peaks.
+    - **Contrast**: Higher values harden the edges between the two tints; lower values melt them into a soft wash.
+    - **Color** / **Background**: Color paints the peaks; Background fills the valleys.
+
+tt_photosphere:
+  guide: |
+    Packed convection cells like the surface of the sun — hot ridges and cooler troughs that read as solar granulation, lava plates, or abstract plasma. Drop it on spheres, sci-fi backgrounds, or molten title fills.
+
+    - **Scale**: Low keeps large lazy cells; high densifies them into a fine honeycomb.
+    - **Color**: Hot ridge / cell-interior tint (defaults to yellow).
+    - **Background**: Cooler trough tint in the cell boundaries (defaults to red).
+
+tt_planet:
+  guide: |
+    A ready-made Earth-like world map — deep ocean, shallow water, beaches, grass, forest, and snow caps — with no dials to twist. Drop it on a sphere or flat backdrop when you need an instant globe or planet plate.
+
+    There are no inspector sliders; the biomes and palette are baked in. Pause or scrub the timeline only if other effects are moving around it.
+
+tt_polka_dots:
+  guide: |
+    Evenly scattered round dots on a field — classic polka-dot fabric, from sparse spots to a dense stipple. Great for fashion plates, playful title fills, or retro pattern overlays.
+
+    - **Count**: How many dots appear — low leaves a few bold spots; high packs thousands of pinpricks.
+    - **Size**: How big each dot is; near zero they shrink to seeds, high they swell until neighbors merge into blotches.
+    - **Blur**: Softens the rim of every dot — low stays crisp, high smears each one into a soft halo.
+    - **Color** / **Background**: Color fills the dots; Background is the cloth behind them (swap for light-on-dark fabric).
+
+tt_processed_wood:
+  guide: |
+    Engineered wood grain — stretched veins broken into plank-like streaks, like laminated tabletops or flooring. Use it for furniture panels, desk fills, or warm set dressings without photo wood.
+
+    - **Scale**: Zooms the grain; low shows wide boards, high tightens into dense veneer lines.
+    - **Lengths**: Raises to elongate streaks into long continuous planks; lowers to shorten them into choppy chips.
+    - **Strength**: Higher lets the dark vein Color dominate; lower leaves more of the warm Background wood showing through.
+    - **Angle**: Rotates the grain direction — 0 feels horizontal, ±45 diagonals, ±90 flips to vertical.
+
+tt_protozoa:
+  guide: |
+    A microscope-slide pool of overlapping translucent blobs with soft internal highlights — like amoebas under glass. Handy for bio/lab aesthetics, gooey title fills, or abstract cellular backgrounds.
+
+    - **Scale**: Low makes large, few creatures; high shrinks them into fine microbial dust.
+    - **Fat**: High fattens each body into soft amoebas; low thins them into wiry, stringy forms.
+    - **Amount**: Raise to crowd the slide with more overlapping organisms; lower leaves sparse loners on the Background.
+    - **Color** / **Subcolor** / **Background**: Color is the main body tint; Subcolor peeks inside as brighter cytoplasm; Background is the clear fluid behind them.
+
+tt_reticular_veins:
+  guide: |
+    Leaf tissue with branching veins — pale corridors spread through a green membrane, like holding a leaf up to the light. Reach for botanical close-ups, translucent plant overlays, or organic panel fills.
+
+    - **Scale**: Low shows a few big leaf lobes; high packs a dense web of tiny cells across the frame.
+    - **Reticulation**: Low keeps thick, sparse in-between veins; high draws a fine capillary mesh between the main corridors.
+    - **Strength**: Low leaves mostly smooth tissue; high lets the fine veins (and organelle speckles) take over the leaf face.
+    - **Organelles**: Low keeps clean tissue; high scatters tiny chloroplast-like dots inside the cells.
+
+tt_roman_paving:
+  guide: |
+    Tight irregular paving stones with light mortar seams — like an ancient Roman cobble floor or dry-stone courtyard. Drop it under props, plaza plates, or weathered ground without photo texture.
+
+    - **Scale**: Low keeps large, few stones; high shrinks them so many more polygons fill the frame.
+    - **Depth**: Low softens joints into a wide, almost flat wash; high cuts thin bright seams like deep-set grout.
+
+tt_runny_eggs:
+  guide: |
+    Scattered fried-egg shapes — soft white rings around sharp yolks on a flat pan. Egg size and spacing are baked in, so you restyle with the three colors for food graphics, playful kitchen fills, or whimsical motion titles.
+
+    - **Color Yolk**: Tint of the inner disk (defaults to warm orange).
+    - **Color White**: Tint of the albumen ring around each yolk.
+    - **Color Background**: Pan or table color under the eggs (defaults to medium gray).
+
+tt_rust:
+  guide: |
+    Blotchy corrosion that eats into a clean base — flaking orange rust on dark metal. Use for weathered hulls, industrial props, or aged hardware plates.
+
+    - **Scale**: Low opens large flaking patches; high peppers the surface with fine rust grain.
+    - **Amount**: Toward the high end, rust pigment covers more of the surface; toward the low end, clean metal shows through.
+    - **Noise**: Low keeps smooth blotches; high freckles the rust with denser pits (**Noise Scale** zooms those freckles).
+    - **Color** / **Background**: Color is the rust pigment; Background is the clean metal underneath.
+
+tt_satin:
+  guide: |
+    Soft folded cloth with sharp crease highlights — like satin or silk catching a sidelight. Handy for fabric fills, luxury title cards, or soft specular masks on costumes.
+
+    - **Scale**: Low opens into broad, heavy folds; high tightens into fine silk grain.
+    - **Color**: Crest / highlight tint along the bright ridges.
+    - **Background**: Cloth body in the valleys between creases.
+
+tt_scepter_head:
+  guide: |
+    A faceted jewel set in a bright metal rim — checkered gem faces with a polished band around the edge. Style fantasy props, heraldic UI gems, or ornate title ornaments with the three colors (facet size is fixed).
+
+    - **Color Rim**: Metal band tint that lights up along the outer ridges (defaults to white).
+    - **Color A**: First gem-facet tint in the alternating stone pattern.
+    - **Color B**: Second gem-facet tint; pairs with A for the checkered jewel body.
+
+tt_scream:
+  guide: |
+    Swirling two-tone ribbons like Edvard Munch’s *The Scream* — twisted folds of Color over Background that feel painted, not photographic. Great for Expressionist backdrops, psychedelic title fills, or abstract mood plates.
+
+    - **Scale**: Low opens into huge lazy arcs; higher packs the ribbons into tighter, denser folds.
+    - **Variety**: At 0 the palette sticks to your two colors; raise it and warm/cool hues start streaking along each fold.
+    - **Color**: Tint of the bright ridges in the swirl (defaults to warm peach).
+    - **Background**: Tint of the valleys between folds (defaults to dusty rose).
+
+tt_stars:
+  guide: |
+    A night-sky sprinkle of pinpoint stars over a flat sky plate — no particle system needed. Use for space mattes, dreamy night windows, or a quick starfield under titles.
+
+    - **Scale**: Low leaves bigger gaps between star candidates; high packs the sky with finer, closer sparkles.
+    - **Density**: Low fades most stars into the sky; high makes surviving points flare bright and crowded.
+    - **Variation**: At 0 every star matches Color; raise it and bright points pick up their own cool/warm tints.
+    - **Color** / **Background**: Star tint versus the sky underneath — keep Background dark so the points read as stars, not fog.
+
+tt_static_noise:
+  guide: |
+    TV-static snow that can flicker or freeze — classic no-signal interference that still respects the layer’s silhouette. Drive Delay for restless grain, or hold it still as a grain plate under titles and UI.
+
+    - **Scale**: Low keeps fine speckles; high grows soft blotches until it looks like cloudy interference, not pixel snow.
+    - **Balance**: Positive lifts the whole plate toward white; negative sinks it toward black without changing the grain shape.
+    - **Contrast**: Low stays soft mid-greys; high snaps into hard black/white static; negative flattens toward medium grey.
+    - **Delay**: Near 0 the snow flips to a new pattern almost every frame (violent flicker); toward 1 it holds longer between refreshes.
+
+tt_tiger_fur:
+  guide: |
+    A tiger-pelt plate — orange stripes over a cream undercoat, with optional fine hair ticks. Handy for animal costume fills, stylized fur mats, or stripe patterns you can recolor.
+
+    - **Scale**: Low yields broad flank bands; high tightens into dense fur grain.
+    - **Lengths**: Higher stretches each stripe longer and thinner down the “body”; low keeps stubbier, blob-like bands.
+    - **Blur**: Near 0 stripes have crisp inked edges; toward 1 they feather into soft airbrushed bands.
+    - **Strength**: Low leaves more bright undercoat showing; high lets dark stripes claim more of the coat.
+
+tt_turbulent_smoke:
+  guide: |
+    Animated greyscale smoke that boils and curls on the timeline — billowing fog, chimney plumes, or ink-in-water without filming real smoke.
+
+    - **Scale**: Low keeps large lazy volumes; high breaks the field into fine turbulent wisps.
+    - **Speed**: Negative reverses the boil; around 0 the smoke creeps; positive rushes the plumes.
+    - **Details**: Low stays soft ballooning blobs; higher carves filamentary edges; near the top the smoke looks highly crumpled.
+
+tt_voronoi_cells:
+  guide: |
+    A mosaic of irregular cells — cracked ceramic, reptile skin, stained-glass leading, or abstract cellular backgrounds, tinted between Color and Background.
+
+    - **Scale**: Low makes a few large tiles; high floods the frame with tiny cells.
+    - **Facet**: Low shades each cell with a soft center-to-edge falloff; high flattens each tile into a solid crystal-like facet.
+    - **Variation**: At 0 the look stays two-tone; raise it and cells bloom into iridescent, multi-colored tiles.
+    - **Color** / **Background**: Interior (or near-center) tint versus borders / far regions — swap them to invert the cell look.
+
+tt_watermelon:
+  guide: |
+    Paints a watermelon-rind plate — dark and light green bands that wobble like real melon skin. Drop it under produce titles, summer graphics, or any playful two-tone camouflage fill.
+    - **Scale**: Raise it and the mottling gets finer and tighter; lower it and the blotches grow big and soft.
+    - **Stripes**: How many dark/light bands cross the frame — low for fat melon ribs, high for a densely lined rind.
+    - **Variation**: Low keeps the bands almost even; high lets edges wobble and widths breathe like natural fruit skin.
+    - **Noise**: Adds tiny flecks inside both greens so the surface feels speckled instead of flat paint.
+
+tt_waves:
+  guide: |
+    Animated water with a foamy crest that marches across the frame — ocean matte, tide wipe, or looping lower-third wash without filming a beach. The foam sits on Color; the water body is Background.
+    - **Speed**: How fast the crest travels — positive races the foam, negative crawls or flips the direction.
+    - **Level**: Where the waterline sits — raise it to flood the frame with foam, lower it to leave mostly open water.
+    - **Rough**: Soft single swells when low; toward the top the edge breaks into choppy, ragged foam.
+    - **Foam Size**: Narrow crisp crest at low values; wide misty foam skirt when you push it up.
+
+tt_wood:
+  guide: |
+    Flat wood-veneer grain with growth rings and fine pores — warm furniture fills, prop materials, or organic title backdrops that feel cut from a plank.
+    - **Scale**: Low keeps huge sparse rings; high tightens both the rings and the pore detail.
+    - **Rings**: Pack annual rings denser when raised; lower for wide, open earlywood bands.
+    - **Angle**: Tips the grain direction, as if you rotated the board under the camera.
+    - **Fibers**: At 0 you mostly see clean rings; toward 1 lengthwise pores shred the surface into fibrous grain.
+
+tt_zebra_lines:
+  guide: |
+    High-contrast rays that fan from the center like a hazard sunburst or comic “pow” burst — bold target fills, warning stripes, or graphic title plates with no motion of their own.
+    - **Scale**: Fat pie wedges when low; finely ribbed rays when high.
+    - **Thinness**: Below the middle fattens the Color wedges; above thins them toward hairlines; middle is an even split.
+    - **Color**: Tint of the rays (default black).
+    - **Background**: Field between the rays (default white) — swap the two for a white-on-black burst.
+
+typegpu_wave:
+  guide: |
+    Concentric iridescent ripples with a soft glow at the center — a looping prismatic puddle or HUD aura that can sit as a full-frame energy plate under logos and UI.
+    - **Wave Speed**: Freezes the field at 0; the default is a calm pulse; push higher and the rings race while the colors cycle faster.
+    - **Frequency**: One or two fat bullseyes when low; a balanced ripple stack around the middle; tight concentric rings near the top.
+    - **Color Shift**: Slides through the rainbow tint without changing the ripple shape — turn it to recolor the whole puddle.
 
 Worley Cells:
   author: VIDVOX
   guide: |
-    Worley/Voronoi cellular noise generator.
-    - **Density**: How tightly cells or features pack.
-    - **Jitter**: Randomizes feature placement.
-    - **Speed**: Animation rate over time.
-    - **Distance Metric**: Distance function for cells.
-
-am_blockdissolve:
-  guide: |
-    Removes random grid-aligned blocks from the layer; animate Strength to dissolve further.
-    - **Strength**: Blend strength of the effect.
-    - **Size**: Glyph cell size.
-    - **Stretch**: Anisotropically stretches the pattern.
-    - **Seed**: Offsets the procedural pattern.
-
-am_blocknoise:
-  guide: |
-    Flickers random blocks of noise over the layer.
-    - **Size**: Glyph cell size.
-    - **Stretch**: Anisotropically stretches the pattern.
-    - **Strength**: Blend strength of the effect.
-    - **Mono**: Forces monochrome grain.
-
-am_clouds:
-  guide: |
-    Covers the opaque parts of the layer with a soft cloud pattern, also handy as a noise source.
-    - **Parallax**: Shifts layered depth parallax.
-    - **Offset**: Shifts the pattern in space.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Stretch**: Anisotropically stretches the pattern.
-
-am_dissolve:
-  guide: |
-    Removes random pixels or blocks from the layer.
-    - **Strength**: Blend strength of the effect.
-    - **Size**: Ring or feature size.
-    - **Seed**: Offsets the procedural pattern.
-
-am_filmgrain:
-  guide: |
-    Animated monochrome film grain with adjustable amount, grain size, and animation speed.
-    - **Amount**: Blend strength of the effect.
-    - **Grain Size**: Size of each grain speck.
-    - **Speed**: Animation rate over time.
-
-am_fractalridges:
-  guide: |
-    Fills the opaque parts of the layer with sharp, turbulent ridges of fractal noise.
-    - **Offset**: Shifts the pattern in space.
-    - **Evolution**: Advances the noise evolution over time.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Stretch**: Anisotropically stretches the pattern.
-
-am_noise:
-  guide: |
-    Covers the layer with fine grain, one grain per pixel, that changes every frame.
-    - **Strength**: Blend strength of the effect.
-    - **Mono**: Forces monochrome grain.
-    - **Freeze**: Holds the pattern still.
-    - **Extremes**: Forces grains fully light or dark.
-
-am_static:
-  guide: |
-    Flickering gray noise, like a television with no signal.
-    - **Amount**: Blend strength of the effect.
-    - **Size**: Ring or feature size.
-
-am_turbulence:
-  guide: |
-    Fills the opaque parts of the layer with smooth fractal noise, for clouds, smoke or a brightness map.
-    - **Parallax**: Shifts layered depth parallax.
-    - **Offset**: Shifts the pattern in space.
-    - **Evolution**: Advances the noise evolution over time.
-    - **Scale**: Controls pattern frequency / zoom.
-
-gpu_particles_compute:
-  guide: |
-    Simulates a persistent 16,384-particle GPU field and renders glowing swirling points.
-    - **Swirl Speed**: How fast particles orbit.
-    - **Glow Radius**: Glow falloff radius.
-    - **Hue Shift**: Rotates particle colors.
-
-nf_crater:
-  guide: |
-    Generates crater-like procedural noise pits.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Pace**: Animation rate over time.
-
-nf_curl:
-  guide: |
-    Generates curl-noise vector-field patterns.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Pace**: Animation rate over time.
-
-nf_erosion:
-  guide: |
-    Generates erosion-style procedural noise.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Pace**: Animation rate over time.
-
-nf_gabor:
-  guide: |
-    Generates Gabor (oriented wavelet) noise.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Pace**: Animation rate over time.
-
-nf_paper:
-  guide: |
-    Generates paper-fiber surface noise.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Pace**: Animation rate over time.
-
-nf_scratches:
-  guide: |
-    Generates scratch-mark surface noise.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Pace**: Animation rate over time.
-
-nf_stone:
-  guide: |
-    Generates stone-like procedural texture noise.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Pace**: Animation rate over time.
-
-nf_wavelet:
-  guide: |
-    Generates wavelet-based procedural noise.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Pace**: Animation rate over time.
-
-nf_wool:
-  guide: |
-    Generates wool-fiber procedural noise.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Pace**: Animation rate over time.
-
-tf_impact:
-  guide: |
-    Animates an impact burst of expanding circles and vesica shapes.
-    - **Duration**: Length of the animated burst.
-    - **Vesica Count**: Number of vesica shapes.
-    - **Circle Size Start**: Starting circle size.
-    - **Circle Size End**: Ending circle size.
-
-tf_scatter:
-  guide: |
-    Scatters animated particulate marks across the frame.
-    - **Duration**: Length of the animated burst.
-    - **Vesica Count**: Number of vesica shapes.
-    - **Radius Start**: Starting particle radius.
-    - **Radius End**: Ending particle radius.
-
-tg_simple:
-  guide: |
-    Renders TypeGPU Perlin-style procedural noise in a minimal WebGPU material.
-
-tt_brain:
-  guide: |
-    Generates an organic brain-like cortical fold texture.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Smooth**: Smooths organic fold detail.
-    - **Wave**: Adds undulating wave modulation.
-    - **Speed**: Animation rate over time.
-
-tt_bricks:
-  guide: |
-    Recreates brick walls with mortar joints and surface noise.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Brick Size**: Brick dimensions.
-    - **Brick Shift**: Row stagger amount.
-    - **Joint Size**: Mortar joint thickness.
-
-tt_camouflage:
-  guide: |
-    Generates a camouflage blotch pattern.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Color A**: First pattern color.
-    - **Color B**: Second pattern color.
-    - **Color C**: Third pattern color.
-
-tt_caustics:
-  guide: |
-    Recreates animated underwater caustic light patterns.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Speed**: Animation rate over time.
-    - **Color**: Primary tint.
-
-tt_cave_art:
-  guide: |
-    Generates a carved cave-art style surface pattern.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Thinness**: Controls how thin carved strokes appear.
-    - **Noise**: Adds surface noise breakup.
-    - **Color**: Primary tint.
-
-tt_circle_decor:
-  guide: |
-    Generates concentric circle wall/wallpaper decoration.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Grains**: Amount of decorative grain detail.
-    - **Complexity**: Increases structural detail.
-    - **Blur**: Softens edges.
-
-tt_circles:
-  guide: |
-    Generates concentric horizontal circle rings.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Variety**: Increases pattern variation.
-    - **Color**: Primary tint.
-
-tt_clouds:
-  guide: |
-    Renders soft cloud volumes with an alpha channel.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Density**: How tightly cells or features pack.
-    - **Opacity**: Opacity of the generated pattern.
-    - **Color**: Primary tint.
-
-tt_cork:
-  guide: |
-    Generates a cork-material cellular surface texture.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Straight**: Straightens cork cell edges.
-    - **Noise**: Adds surface noise breakup.
-    - **Color**: Primary tint.
-
-tt_crumpled_fabric:
-  guide: |
-    Recreates wrinkled crumpled-fabric folds.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Pinch**: Pinches fabric folds tighter.
-    - **Color**: Primary tint.
-    - **Subcolor**: Secondary fold tint.
-
-tt_dalmatian_spots:
-  guide: |
-    Generates irregular black-on-white dalmatian-like spots.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Density**: How tightly cells or features pack.
-    - **Color**: Primary tint.
-    - **Background**: Background tint.
-
-tt_dyson_sphere:
-  guide: |
-    Generates a fractal Dyson-sphere style lattice texture.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Complexity**: Increases structural detail.
-    - **Color**: Primary tint.
-    - **Background**: Background tint.
-
-tt_entangled:
-  guide: |
-    Renders a ball of entangled lines or scribbled fibers.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Density**: How tightly cells or features pack.
-    - **Color**: Primary tint.
-    - **Background**: Background tint.
-
-tt_fordite:
-  guide: |
-    Generates layered fordite (paint-rock) swirl patterns.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Color**: Primary tint.
-
-tt_gas_giant:
-  guide: |
-    Recreates turbulent gas-giant atmospheric bands.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Turbulence**: Amount of atmospheric turbulence.
-    - **Blur**: Softens edges.
-    - **Color A**: First pattern color.
-
-tt_grid:
-  guide: |
-    Draws a spherical grid that keeps line width roughly constant.
-    - **Count U**: Number of grid divisions in U.
-    - **Count V**: Number of grid divisions in V.
-    - **Thinness**: Controls how thin carved strokes appear.
-    - **Equirectangular**: Maps the grid in equirectangular space.
-
-tt_halftone:
-  guide: |
-    Enforces a halftone pattern across the surface.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Radius**: Corner or feature radius.
-    - **Pattern**: Selects which test pattern to draw.
-
-tt_isolayers:
-  guide: |
-    Renders looped concentric isoline layers.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Layers**: Number of concentric layers.
-    - **Edge**: Edge contrast of each isoline.
-    - **Darkness**: Darkens inter-line valleys.
-
-tt_isolines:
-  guide: |
-    Renders looped concentric isolines.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Density**: How tightly cells or features pack.
-    - **Blur**: Softens edges.
-    - **Thinness**: Controls how thin carved strokes appear.
-
-tt_karst_rock:
-  guide: |
-    Imitates porous karst-rock surface detail.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Color**: Primary tint.
-    - **Background**: Background tint.
-
-tt_marble:
-  guide: |
-    Renders marble with embedded vein threads.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Thinness**: Controls how thin carved strokes appear.
-    - **Noise**: Adds surface noise breakup.
-    - **Color**: Primary tint.
-
-tt_neon_lights:
-  guide: |
-    Generates plasma-like overlapping neon light ribbons.
-    - **Mode**: Selects neon pattern variant.
-    - **Color A**: First neon ribbon color.
-    - **Color B**: Second neon ribbon color.
-    - **Color C**: Third neon ribbon color.
-
-tt_perlin_noise:
-  guide: |
-    Renders classic Perlin noise as a procedural texture.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Balance**: Balances foreground vs background.
-    - **Contrast**: Expands or compresses tonal range.
-    - **Color**: Primary tint.
-
-tt_photosphere:
-  guide: |
-    Renders solar photosphere convection-cell plasma patterns.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Color**: Primary tint.
-    - **Background**: Background tint.
-
-tt_planet:
-  guide: |
-    Generates planetary surface color regions.
-
-tt_polka_dots:
-  guide: |
-    Arranges evenly spaced polka-dot circles.
-    - **Count**: Number of scattered elements.
-    - **Size**: Ring or feature size.
-    - **Blur**: Softens edges.
-    - **Color**: Primary tint.
-
-tt_processed_wood:
-  guide: |
-    Imitates processed/laminated wood grain.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Lengths**: Length variation of wood fibers.
-    - **Strength**: Blend strength of the effect.
-    - **Angle**: Crop or cut angle.
-
-tt_protozoa:
-  guide: |
-    Generates a pool of protozoa-like organisms.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Fat**: Body thickness of organisms.
-    - **Amount**: Blend strength of the effect.
-    - **Color**: Primary tint.
-
-tt_reticular_veins:
-  guide: |
-    Generates reticular plant-leaf vein networks.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Reticulation**: Density of the vein network.
-    - **Strength**: Blend strength of the effect.
-    - **Organelles**: Amount of organelle-like dots.
-
-tt_roman_paving:
-  guide: |
-    Draws tightly packed irregular Roman paving polygons.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Depth**: Apparent relief depth.
-
-tt_runny_eggs:
-  guide: |
-    Imitates runny fried-egg shapes as a procedural texture.
-    - **Color Yolk**: Egg yolk color.
-    - **Color White**: Egg white color.
-    - **Color Background**: Background color behind eggs.
-
-tt_rust:
-  guide: |
-    Generates a rust corrosion pattern with controllable colors.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Iterations**: Number of rust growth iterations.
-    - **Amount**: Blend strength of the effect.
-    - **Opacity**: Opacity of the generated pattern.
-
-tt_satin:
-  guide: |
-    Recreates satin-cloth wrinkle highlights.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Color**: Primary tint.
-    - **Background**: Background tint.
-
-tt_scepter_head:
-  guide: |
-    Designs a jeweled scepter-head stone and metal rim.
-    - **Color Rim**: Color Rim tint.
-    - **Color A**: First pattern color.
-    - **Color B**: Second pattern color.
-
-tt_scream:
-  guide: |
-    Imitates swirling curves reminiscent of The Scream.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Variety**: Increases pattern variation.
-    - **Color**: Primary tint.
-    - **Background**: Background tint.
-
-tt_stars:
-  guide: |
-    Renders a star-field sky texture.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Density**: How tightly cells or features pack.
-    - **Variation**: Controls variation.
-    - **Color**: Primary tint.
-
-tt_static_noise:
-  guide: |
-    Renders static noise with optional temporal refresh.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Balance**: Balances foreground vs background.
-    - **Contrast**: Expands or compresses tonal range.
-    - **Delay**: Controls delay.
-
-tt_tiger_fur:
-  guide: |
-    Generates a tiger-fur stripe texture.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Lengths**: Length variation of wood fibers.
-    - **Blur**: Softens edges.
-    - **Strength**: Blend strength of the effect.
-
-tt_turbulent_smoke:
-  guide: |
-    Recreates animated turbulent smoke plumes.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Speed**: Animation rate over time.
-    - **Details**: Controls details.
-
-tt_voronoi_cells:
-  guide: |
-    Generates Worley/Voronoi cellular noise cells.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Variation**: Controls variation.
-    - **Facet**: Controls facet.
-    - **Color**: Primary tint.
-
-tt_watermelon:
-  guide: |
-    Renders a two-tone watermelon rind surface pattern.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Stripes**: Number of stripes.
-    - **Variation**: Controls variation.
-    - **Noise**: Adds surface noise breakup.
-
-tt_waves:
-  guide: |
-    Recreates animated waves with foam along the front.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Speed**: Animation rate over time.
-    - **Level**: Threshold level for the pattern.
-    - **Rough**: Controls rough.
-
-tt_wood:
-  guide: |
-    Imitates a natural wood-grain procedural texture.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Rings**: Number of rings.
-    - **Lengths**: Length variation of wood fibers.
-    - **Angle**: Crop or cut angle.
-
-tt_zebra_lines:
-  guide: |
-    Renders regularly spaced zebra-stripe lines.
-    - **Scale**: Controls pattern frequency / zoom.
-    - **Thinness**: Controls how thin carved strokes appear.
-    - **Color**: Primary tint.
-    - **Background**: Background tint.
-
-typegpu_wave:
-  guide: |
-    Renders iridescent radial ripples with a soft center glow via a TypeGPU compute shader.
-    - **Wave Speed**: How fast ripples animate.
-    - **Frequency**: Number of radial wave rings.
-    - **Color Shift**: Shifts the iridescent palette.
+    Covers the frame with a stained-glass mosaic of cells — soft blobs, diamond tiles, or square blocks — and fully replaces the layer. Great for abstract backgrounds, organic textures, or a living field when Speed is up.
+    - **Density**: Low = a few huge cells; high = a fine honeycomb of tiny tiles.
+    - **Jitter**: 0 snaps to a neat grid; 1 lets cells sprawl into irregular shapes.
+    - **Distance Metric**: Euclidean (Round) for soft blobs, Manhattan (Diamond) for diamond tiles, Chebyshev (Square) for boxy cells.
+    - **Border Width**: Thickens the seams between cells; 0 hides the borders completely.
