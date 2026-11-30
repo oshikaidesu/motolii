@@ -52,8 +52,11 @@ void main() {
     });
 
     test('AgentPane does not run situationSummary inside playhead builder', () {
-      final pane = File('lib/workspace/agent/agent_pane.dart')
-          .readAsStringSync();
+      final pane = [
+        'lib/workspace/agent/agent_pane.dart',
+        'lib/workspace/agent/agent_pane_chrome.dart',
+        'lib/workspace/agent/agent_pane_messages.dart',
+      ].map((p) => File(p).readAsStringSync()).join('\n');
       expect(
         RegExp(r'ws\.playhead\.moment[\s\S]{0,160}situationSummary')
             .hasMatch(pane),
