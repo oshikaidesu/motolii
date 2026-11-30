@@ -82,7 +82,7 @@ class _TargetBar extends StatelessWidget {
     final locked = targetId != null && targetName != null;
     final dotColor = locked
         ? layerLabelColor(targetId!)
-        : (picking ? WindowTokens.toneCamera : Grey.g56);
+        : (picking ? WindowTokens.toneCamera : Grey.g44);
     return Container(
       margin: EdgeInsets.only(bottom: Shape.s(6)),
       padding: EdgeInsets.symmetric(
@@ -90,59 +90,50 @@ class _TargetBar extends StatelessWidget {
         vertical: Shape.s(5),
       ),
       decoration: BoxDecoration(
-        color: picking
-            ? WindowTokens.toneCamera.withValues(alpha: .12)
-            : locked
-            ? WindowTokens.toneCamera.withValues(alpha: .08)
-            : Grey.g10,
+        color: WindowTokens.well,
         borderRadius: Shape.round(WindowTokens.chipRadius),
         border: Border.all(
-          color: picking || locked
-              ? WindowTokens.toneCamera.withValues(alpha: .45)
-              : WindowTokens.line,
+          color: picking ? WindowTokens.toneCamera : WindowTokens.line,
         ),
       ),
       child: Row(
         children: [
           Container(
-            width: Shape.z(7),
-            height: Shape.z(7),
+            width: Shape.z(6),
+            height: Shape.z(6),
             decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
           ),
           SizedBox(width: Shape.s(6)),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  picking
-                      ? 'Click a layer on Stage…'
-                      : locked
-                      ? 'Z-Target · $targetName'
-                      : 'Z-Target · Free',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyles.micro(
-                    picking || locked ? Grey.g91 : Grey.g63,
-                  ).bold,
-                ),
-                if (locked && !picking)
-                  Text(
-                    'Position = offset from target',
+            child: picking
+                ? Text(
+                    'Click a layer on Stage…',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyles.micro(Grey.g56),
+                    style: TextStyles.micro(Grey.g91).bold,
+                  )
+                : Row(
+                    children: [
+                      Text('Target', style: TextStyles.micro(Grey.g56)),
+                      SizedBox(width: Shape.s(6)),
+                      Expanded(
+                        child: Text(
+                          locked ? targetName! : 'Free',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: locked
+                              ? TextStyles.micro(Grey.g91).bold
+                              : TextStyles.micro(Grey.g63),
+                        ),
+                      ),
+                    ],
                   ),
-              ],
-            ),
           ),
           if (onPick != null) ...[
             SizedBox(width: Shape.s(6)),
             Chip(
               key: const ValueKey('ws-camera-pick-target'),
               label: picking ? 'Cancel' : (locked ? 'Change' : 'Pick'),
-              dot: picking ? WindowTokens.toneCamera : null,
               look: picking ? ChipLook.action : ChipLook.tool,
               onTap: onPick,
             ),
