@@ -50,6 +50,21 @@ std::string glsl_strip_decls(const std::string& preprocessed,
                              bool stripUniforms, bool stripVaryings,
                              bool stripOutputs = false);
 
+// Replaces whole-word identifier tokens using `renames` (skipping `.member`
+// field names after `.`), without regex.
+std::string glsl_rename_idents(const std::string& preprocessed,
+                               const std::map<std::string, std::string>& renames);
+
+// Rewrites `texture(samplerName, ...)` and `texture2D(samplerName, ...)` calls
+// to `replacement(...)` using a token scanner (zero regex).
+std::string glsl_rewrite_sampler_calls(const std::string& preprocessed,
+                                       const std::string& samplerName,
+                                       const std::string& replacement);
+
+// Inserts `prologue` immediately after the opening `{` of `void main(...)`.
+std::string glsl_inject_main_prologue(const std::string& preprocessed,
+                                      const std::string& prologue);
+
 }  // namespace motolii
 
 #endif  // MOTOLII_COMMUNITY_GLSL_GLSL_FRONTEND_H_

@@ -1,43 +1,23 @@
+// Adapts a p5.js WEBGL shader pair into ISF vertex/fragment shaders using
+// glslang's real preprocessor and AST reflection (zero regex).
 #include "community/p5js/adapter_p5_shader.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <map>
-#include <regex>
 #include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "base/json.h"
+#include "community/glsl/glsl_frontend.h"
 #include "community/hydra/hydra_isf.h"
 #include "community/sites/site_adapter.h"
 
 namespace motolii {
-
-namespace {
-
-// Rewrites GLSL ES as a browser accepts it into the form that isf.cpp reads.
-// Removes #version, #extension and precision statements, and turns every in,
-// out, attribute and varying declaration into a separate "varying" declaration
-// on its own line.
-std::string adapter_p5_glsl(const std::string& text) {
-  std::string t = std::regex_replace(
-      text,
-      std::regex(
-          R"(#version[^\n]*|#extension[^\n]*|\bprecision\s+\w+\s+\w+\s*;)"),
-      "");
-  return std::regex_replace(
-      t,
-      std::regex(
-          R"((^|[;\n}])\s*(?:(?:flat|smooth|centroid)\s+)?(?:varying|attribute|in|out)\s+(?:(?:highp|mediump|lowp)\s+)?(\w+)\s+(\w+)\s*(\[[^\]]*\])?\s*;)"),
-      "$1\nvarying $2 $3$4;\n");
-}
-
-}  // namespace
 
 bool adapter_line(const std::vector<double>& keys) {
   if (keys.size() < 3) return false;
@@ -61,41 +41,63 @@ bool adapter_p5_shader(const std::string& json, std::string& fs,
                "this sketch's shaders are in files beside it: bring the .js "
                "with them",
            false;
-  std::string vert = all["vert"].GetString(), frag = all["frag"].GetString();
+
+  const std::string rawVert = all["vert"].GetString();
+  const std::string rawFrag = all["frag"].GetString();
   const rapidjson::Value& told = all["told"];
   const double width = all["width"].GetDouble(),
                height = all["height"].GetDouble(),
                density = all["density"].GetDouble();
   const std::string kind = all["kind"].GetString();
+
+  // Reflect both stages with real glslang (handles GLSL ES 100 & 300,
+  // #ifdef branches, multi-variable declarations, comments, and layouts).
+  GlslReflection vertRefl, fragRefl;
+  if (!glsl_reflect(rawVert, /*isVertex=*/true, "", "", nullptr, vertRefl,
+                    why))
+    return false;
+  if (!glsl_reflect(rawFrag, /*isVertex=*/false, "", "", nullptr, fragRefl,
+                    why))
+    return false;
+
   // p5's own matrices flip y, so a sketch that uses them counts corner
   // coordinates from the top. Without them, coordinates count from the bottom.
-  const bool down = adapter_has(vert, "uProjectionMatrix");
+  const bool down = adapter_has(vertRefl.preprocessed, "uProjectionMatrix");
+
   std::string head, set, inputs;
-  static const std::regex output(
-      R"((^|[;\n}])\s*(?:layout\s*\([^)]*\)\s*)?out\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)\s*;)");
-  std::smatch said;
-  if (std::regex_search(frag, said, output))
-    head += "#define " + said[2].str() + " gl_FragColor\n",
-        frag = std::regex_replace(frag, output, "$1");
-  vert = adapter_p5_glsl(vert), frag = adapter_p5_glsl(frag);
-  static const std::regex uniform(
-      R"(\buniform\s+(?:(?:highp|mediump|lowp)\s+)?(\w+)\s+([^;]+);)"),
-      each(R"((\w+)\s*(?:\[\s*(\d+)\s*\])?)");
-  // Maps each uniform name to its type and its array length (0 if it is not an
-  // array).
-  std::map<std::string, std::pair<std::string, int>> names;
-  for (std::string* t : {&vert, &frag}) {
-    for (std::sregex_iterator u(t->begin(), t->end(), uniform), end; u != end;
-         ++u) {
-      const std::string list = (*u)[2];
-      for (std::sregex_iterator n(list.begin(), list.end(), each); n != end;
-           ++n)
-        names[(*n)[1].str()] = {
-            (*u)[1].str(),
-            (*n)[2].matched ? std::atoi((*n)[2].str().c_str()) : 0};
-    }
-    *t = std::regex_replace(*t, uniform, "");
+  if (!fragRefl.outputs.empty()) {
+    head += "#define " + fragRefl.outputs[0].name + " gl_FragColor\n";
   }
+
+  // Strip storage declarations and re-emit AST-reflected stage I/O as clean
+  // `varying` lines so isf.cpp merges vertex and fragment stages reliably.
+  auto emit_varyings = [](const std::vector<GlslVar>& vars) {
+    std::string out;
+    for (const GlslVar& v : vars) {
+      out += "varying " + v.type + " " + v.name +
+             (v.arraySize > 1 ? "[" + std::to_string(v.arraySize) + "]" : "") +
+             ";\n";
+    }
+    return out;
+  };
+  std::string vert = emit_varyings(vertRefl.inputs) +
+                     emit_varyings(vertRefl.outputs) +
+                     glsl_strip_decls(vertRefl.preprocessed,
+                                      /*stripUniforms=*/true,
+                                      /*stripVaryings=*/true,
+                                      /*stripOutputs=*/true);
+  std::string frag = emit_varyings(fragRefl.inputs) +
+                     glsl_strip_decls(fragRefl.preprocessed,
+                                      /*stripUniforms=*/true,
+                                      /*stripVaryings=*/true,
+                                      /*stripOutputs=*/true);
+
+  // Collect all uniforms across vertex & fragment stages from real AST.
+  std::map<std::string, std::pair<std::string, int>> names;
+  for (const GlslReflection* r : {&vertRefl, &fragRefl})
+    for (const GlslVar& u : r->uniforms)
+      names[u.name] = {u.type, u.arraySize > 1 ? u.arraySize : 0};
+
   const auto number = [](double v) {
     char o[32];
     std::snprintf(o, sizeof o, "%.9g", v);
@@ -122,24 +124,17 @@ bool adapter_p5_shader(const std::string& json, std::string& fs,
               ",\"MAX\":" + number(std::max(1.0, high * 2)) + "}";
     if (low != high) moving.push_back({name, keys});
   };
+
   bool reads = false;
-  // Names that isf.cpp already defines. A sketch uniform with one of these
-  // names is renamed.
   static const std::set<std::string> taken = {
       "time",      "resolution",  "frame",     "passindex",
       "clip_time", "clip_length", "frameRect", "passRect"};
   for (const auto& [name, info] : names) {
     const auto& [type, row] = info;
-    // The first sampler reads the input image, which is the layer the effect is
-    // applied to, whether it is a video or an image. Later samplers read
-    // nothing. p5's texture rows start at the top, so the read flips v (see
-    // adapter_read).
     if (type.rfind("sampler", 0) == 0) {
-      const std::regex read(R"(\b(?:texture2D|texture)\s*\(\s*)" + name +
-                            R"(\s*,)");
-      for (std::string* t : {&vert, &frag})
-        *t = std::regex_replace(*t, read,
-                                reads ? "adapter_none(" : "adapter_read(");
+      const std::string fn = reads ? "adapter_none" : "adapter_read";
+      vert = glsl_rewrite_sampler_calls(vert, name, fn);
+      frag = glsl_rewrite_sampler_calls(frag, name, fn);
       reads = true;
       continue;
     }
@@ -164,14 +159,11 @@ bool adapter_p5_shader(const std::string& json, std::string& fs,
             v.push_back(n.IsNumber() ? n.GetDouble() : 0.0);
         if (!v.empty()) samples.push_back(v);
       }
-    // The sketch never set this uniform. For p5's own matrices that means the
-    // identity, because nothing transformed them.
     if (samples.empty()) {
       if (type.rfind("mat", 0) == 0 && !row) set += name + "=" + type + "(1.);";
       continue;
     }
     const std::vector<double>& first = samples[0];
-    // An array uniform is set once, to the values of the first sample.
     if (row) {
       set += name + "=" + type + "[" + std::to_string(row) + "](";
       for (int i = 0; i < row; ++i)
@@ -193,9 +185,6 @@ bool adapter_p5_shader(const std::string& json, std::string& fs,
       stage = stage && s.size() >= 2 && std::abs(s[0] / width - times) < 1e-6 &&
               std::abs(s[1] / height - times) < 1e-6;
     }
-    // The uniform holds the sketch's canvas size, scaled by a constant. Replace
-    // it with the size of the canvas the effect runs on, so that it follows the
-    // project.
     if (stage) {
       const std::string size2 = "adapter_size()*" + number(times / density);
       set +=
@@ -206,8 +195,6 @@ bool adapter_p5_shader(const std::string& json, std::string& fs,
           ";";
       continue;
     }
-    // A constant vec3 or vec4 with every component in [0, 1] is taken to be a
-    // color and becomes a color parameter.
     if ((type == "vec3" || type == "vec4") && still &&
         std::all_of(first.begin(), first.end(),
                     [](double v) { return v >= 0.0 && v <= 1.0; })) {
@@ -232,6 +219,7 @@ bool adapter_p5_shader(const std::string& json, std::string& fs,
     set += name + "=" + type +
            (type == "bool" ? "(" + parts + ">.5);" : "(" + parts + ");");
   }
+
   const double lo = kind == "rect"    ? 0.0
                     : kind == "plane" ? -0.5
                                       : -1.0,
@@ -247,9 +235,8 @@ bool adapter_p5_shader(const std::string& json, std::string& fs,
     start += "aPosition=vec3(" + number(lo) + "+adapter_uv*" + number(hi - lo) +
              ",0.);";
   if (adapter_has(vert, "aNormal")) start += "aNormal=vec3(0.,0.,1.);";
-  vert = std::regex_replace(
-      vert, std::regex(R"(\bvoid\s+main\s*\(\s*(?:void)?\s*\)\s*\{)"),
-      "void main(){" + start);
+  vert = glsl_inject_main_prologue(vert, start);
+
   vs = "vec2 adapter_size(){return RENDERSIZE;}\n" + head +
        "vec4 adapter_none(vec2 a){return vec4(0.);}\nvec4 adapter_none(vec2 "
        "a,float b){return vec4(0.);}\n#define adapter_read(c) "

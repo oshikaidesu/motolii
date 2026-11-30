@@ -276,7 +276,8 @@ bool glsl_reflect(const std::string& source, bool isVertex,
 
   // Step 1: Real glslang preprocessor (resolves #include, #if/#ifdef/#elif,
   // #define/#undef, and strips all comments).
-  std::string prepInput;
+  std::string prepInput =
+      "#version " + std::to_string(version) + (version >= 300 ? " es\n" : "\n");
   if (includes) prepInput += "#extension GL_GOOGLE_include_directive : enable\n";
   prepInput += definesPreamble;
   prepInput += cleanSrc;
@@ -369,6 +370,117 @@ std::string glsl_strip_decls(const std::string& preprocessed,
   if (stmtStart < preprocessed.size())
     out.append(preprocessed, stmtStart, preprocessed.size() - stmtStart);
   return out;
+}
+
+std::string glsl_rename_idents(
+    const std::string& preprocessed,
+    const std::map<std::string, std::string>& renames) {
+  if (renames.empty()) return preprocessed;
+  std::string out;
+  out.reserve(preprocessed.size() + 64);
+  for (size_t i = 0; i < preprocessed.size();) {
+    if (is_ident_start(preprocessed[i])) {
+      const bool afterDot = i > 0 && preprocessed[i - 1] == '.';
+      const size_t start = i;
+      while (i < preprocessed.size() && is_ident_char(preprocessed[i])) ++i;
+      const std::string tok(preprocessed.data() + start, i - start);
+      if (!afterDot) {
+        if (const auto it = renames.find(tok); it != renames.end()) {
+          out.append(it->second);
+          continue;
+        }
+      }
+      out.append(tok);
+    } else {
+      out.push_back(preprocessed[i++]);
+    }
+  }
+  return out;
+}
+
+std::string glsl_rewrite_sampler_calls(const std::string& preprocessed,
+                                       const std::string& samplerName,
+                                       const std::string& replacement) {
+  std::string out;
+  out.reserve(preprocessed.size());
+  for (size_t i = 0; i < preprocessed.size();) {
+    if (is_ident_start(preprocessed[i])) {
+      const size_t start = i;
+      while (i < preprocessed.size() && is_ident_char(preprocessed[i])) ++i;
+      const std::string_view fn(preprocessed.data() + start, i - start);
+      if (fn == "texture" || fn == "texture2D") {
+        size_t p = i;
+        while (p < preprocessed.size() &&
+               std::isspace((unsigned char)preprocessed[p]))
+          ++p;
+        if (p < preprocessed.size() && preprocessed[p] == '(') {
+          size_t a = p + 1;
+          while (a < preprocessed.size() &&
+                 std::isspace((unsigned char)preprocessed[a]))
+            ++a;
+          size_t aEnd = a;
+          while (aEnd < preprocessed.size() && is_ident_char(preprocessed[aEnd]))
+            ++aEnd;
+          if (std::string_view(preprocessed.data() + a, aEnd - a) ==
+              samplerName) {
+            size_t comma = aEnd;
+            while (comma < preprocessed.size() &&
+                   std::isspace((unsigned char)preprocessed[comma]))
+              ++comma;
+            if (comma < preprocessed.size() && preprocessed[comma] == ',') {
+              out.append(replacement);
+              out.push_back('(');
+              i = comma + 1;
+              continue;
+            }
+          }
+        }
+      }
+      out.append(fn.data(), fn.size());
+    } else {
+      out.push_back(preprocessed[i++]);
+    }
+  }
+  return out;
+}
+
+std::string glsl_inject_main_prologue(const std::string& preprocessed,
+                                      const std::string& prologue) {
+  auto skip_ws = [&](size_t p) {
+    while (p < preprocessed.size() &&
+           std::isspace((unsigned char)preprocessed[p]))
+      ++p;
+    return p;
+  };
+  for (size_t i = 0; i < preprocessed.size();) {
+    if (!is_ident_start(preprocessed[i])) {
+      ++i;
+      continue;
+    }
+    const size_t start = i;
+    while (i < preprocessed.size() && is_ident_char(preprocessed[i])) ++i;
+    if (std::string_view(preprocessed.data() + start, i - start) != "void")
+      continue;
+    size_t p = skip_ws(i);
+    const size_t nameStart = p;
+    while (p < preprocessed.size() && is_ident_char(preprocessed[p])) ++p;
+    if (std::string_view(preprocessed.data() + nameStart, p - nameStart) !=
+        "main")
+      continue;
+    p = skip_ws(p);
+    if (p >= preprocessed.size() || preprocessed[p] != '(') continue;
+    p = skip_ws(p + 1);
+    if (p + 4 <= preprocessed.size() &&
+        std::string_view(preprocessed.data() + p, 4) == "void" &&
+        (p + 4 == preprocessed.size() || !is_ident_char(preprocessed[p + 4])))
+      p = skip_ws(p + 4);
+    if (p >= preprocessed.size() || preprocessed[p] != ')') continue;
+    p = skip_ws(p + 1);
+    if (p >= preprocessed.size() || preprocessed[p] != '{') continue;
+    return preprocessed.substr(0, p + 1) + prologue +
+           preprocessed.substr(p + 1);
+  }
+  return preprocessed;
 }
 
 }  // namespace motolii
