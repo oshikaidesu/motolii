@@ -61,6 +61,31 @@ flowchart TB
 | Zero-copy preview frames | `engine/stage/live.h` | Renders into three IOSurface-backed `CVPixelBuffer`s imported into Dawn as Filament render targets and exposed to Flutter as an external texture (`app/macos/Runner/MainFlutterWindow.swift`). |
 | Upstream patches | `engine/deps/patches/<library>/` | Third-party dependencies are never edited in place; pinned versions are fetched and patched at build time ([`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) §2). |
 
+## Language & FFI boundaries
+
+Motolii combines Dart (Flutter), C++/Objective-C++, Rust, JavaScript (QuickJS-ng), and Lua (LuaJIT), **but every cross-language seam is confined to a small, explicit file set with plain C ABIs or process pipes**. There are no hidden callbacks across languages and no shared mutable state across FFI boundaries.
+
+| Boundary | Exact seam files | Build / link | Ownership & threading rules |
+|---|---|---|---|
+| **Dart ↔ C++** (`dart:ffi`) | `engine/entry/motolii.h` → auto-generated `app/lib/bridge/motolii_bindings.dart` (`app/ffigen.yaml`) → `app/lib/bridge/motolii.dart` | Dynamic library `libmotolii.dylib`. Regenerate Dart bindings with `cd app && dart run ffigen --config ffigen.yaml` (never hand-edit `motolii_bindings.dart`). | Dart holds no GPU or SQLite handles. Writes enqueue onto the single render thread (`engine/entry/render_thread.h`); reads take immutable snapshots. Preview frames cross zero-copy via IOSurface-backed `CVPixelBuffer`s (`engine/stage/live.h` ↔ `app/macos/Runner/MainFlutterWindow.swift`). |
+| **C++ ↔ Rust (in-process staticlib)** | **Only** `engine/community/css/`: 4 C headers (`css.h`, `svg.h`, `text.h`, `sys_load.h`) declaring all **22 `extern "C"` functions** implemented in `css.rs`, `svg.rs`, `text.rs`, `sys_load.rs`. | Cargo crate `engine/community/css/Cargo.toml` imported by CMake via **Corrosion** (`CRATE_TYPES staticlib LOCKED`, pinned `Cargo.lock`, patched Stylo from `engine/deps/stylo.sh`). Linked statically as layer-0 module `motolii_community_css`. | Plain C ABI (`const char*`, `float*`, `double*`, opaque `MotoliiCss*` / `MotoliiCssGroup*` / `MotoliiSvg*` / `MotoliiText*`). Strict `*_new` → `*_at` / getters → `*_free` ownership; flat caller-allocated buffers for arrays/strings; borrowed pointers (`motolii_svg_at`, `motolii_text_path`) remain valid until the next call or `*_free`. **Zero Rust callbacks into C++** and **zero GPU/SQLite access**. |
+| **C++ ↔ Rust (out-of-process IPC)** | `engine/community/after_effects_plugin/ae_worker_proc.h` (C++) ↔ `engine/community/after_effects_plugin/src/main.rs` (Rust + `aexlo`) | Standalone binary `engine/out/motolii_ae_worker` built by `engine/deps/aexlo.sh` (`engine/community/after_effects_plugin/Cargo.toml`). **Not linked into `libmotolii.dylib`** (no in-process FFI). | Timed binary stdin/stdout pipe IPC with hard-kill teardown. Raw RGBA8 pixel buffers cross the pipe so crashing or hanging native `.plugin`/`.aex` binaries cannot take down Motolii. |
+| **C++ ↔ JavaScript** (QuickJS-ng) | Confined to `engine/community/quickjs/` and adapters built on it (`script_runner/`, `p5js/`, `three/`, `after_effects/`, `hydra/`, `playcanvas/`). | Standard QuickJS-ng C API linked into `motolii_community_quickjs`. | Isolated per-script `JSRuntime` / `JSContext` with user-configurable `--memory_limit_mb` and `--timeout_ms` directives ([`CODING.md`](CODING.md)). |
+| **C++ ↔ Lua** (LuaJIT) | Confined to `engine/community/aviutl/` (`aviutl_run.cpp`, `aviutl_obj*.cpp`). | Standard LuaJIT C API linked into `motolii_community_aviutl`. | Per-script `lua_State` exposing AviUtl2 `obj` APIs; embedded HLSL compiles via `glslang` → SPIR-V → Dawn `Tint` → WGSL. |
+
+### Inside the Rust staticlib boundary (`engine/community/css/`)
+
+`engine/community/css/` is the **only** Rust crate linked into `libmotolii.dylib`. Every exported symbol has a matching C header in that folder:
+
+| Header / Rust source | Exported C symbols | Purpose |
+|---|---|---|
+| `css.h` / `css.rs` | `motolii_css_new`, `motolii_css_letters`, `motolii_css_at`, `motolii_css_free`, `motolii_css_group_new`, `motolii_css_group_at`, `motolii_css_group_free` | Evaluates CSS `@keyframes` and Flexbox/Grid layouts via Blitz + Firefox Stylo, writing flat `double*` transform arrays into caller buffers. |
+| `svg.h` / `svg.rs` | `motolii_svg_new`, `motolii_svg_at`, `motolii_svg_free` | Evaluates CSS animations inside an SVG and returns animated SVG text for ThorVG to draw. |
+| `text.h` / `text.rs` | `motolii_text_new`, `motolii_text_path`, `motolii_text_lines`, `motolii_text_letters`, `motolii_text_colors`, `motolii_text_font`, `motolii_text_free`, `motolii_font_meta_read`, `motolii_font_lacks_read`, `motolii_font_tags_read`, `motolii_text_classes_read` | Rich text layout, OpenType shaping, glyph outlines, font metadata, and Unicode segmentation via Blitz, Parley, HarfRust, skrifa, and ICU4X. |
+| `sys_load.h` / `sys_load.rs` | `motolii_sys_load_raw` | Cross-platform process CPU, busiest-core CPU, and system RAM percentages via `sysinfo` (called only from `engine/entry/window.cpp`). |
+
+Contributors working on Flutter UI (`app/`) or C++ rendering/effects (`engine/stage/`, `engine/document/`) never need to touch Rust unless changing one of those 4 headers; conversely, Rust changes in `engine/community/css/` can be tested standalone with `cd engine/community/css && cargo test`.
+
 ## Rendering pipeline
 
 - **Filament v1.77.2** is compiled from source with the WebGPU (Dawn) backend (`engine/deps/filament.sh`). Patches under `engine/deps/patches/filament/`:
