@@ -11,6 +11,7 @@ import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/guide_translator.dart'
     show GuideTranslator, detectGuideLanguage;
 import 'package:motolii/storage/script_files.dart' show textOf;
+import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
 import 'package:motolii/workspace/shelf/effect_code.dart' show EffectCode;
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart'
     show aboutEffect;
@@ -191,6 +192,10 @@ CardGuide? cardGuideOf(
     final readme = _packageReadmeOf(src, preferredLang: targetLang);
     if (readme != null) {
       markdown = textOf(readme).trim();
+    }
+    if (markdown.isEmpty) {
+      final metaGuide = shelfMetaOfFile(src)?.guide.trim() ?? '';
+      if (metaGuide.isNotEmpty) markdown = metaGuide;
     }
     if (isVismPackPath(src)) {
       final ex = readVismPack(src)?.exampleFile;

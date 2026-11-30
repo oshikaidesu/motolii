@@ -6,15 +6,17 @@ import 'package:yaml/yaml.dart';
 
 import 'package:motolii/storage/text_file.dart' show readText;
 
-/// What a shelf's meta.yaml says about one item: who made it, under what licence, and where it came from.
+/// What a shelf's meta.yaml says about one item: who made it, under what licence, where it came from, and an optional Markdown guide.
 class ShelfMeta {
   const ShelfMeta({
     this.author = '',
     this.license = '',
     this.source = '',
     this.origin = '',
+    this.guide = '',
   });
-  final String author, license, source, origin;
+  final String author, license, source, origin, guide;
+  // Metadata line in CardMetaRow only renders attribution fields; guide is shown in the Code tab.
   bool get isEmpty =>
       author.isEmpty && license.isEmpty && source.isEmpty && origin.isEmpty;
 
@@ -44,7 +46,12 @@ ShelfMeta? shelfMetaOfFile(String path) {
   final file = path.substring(sep + 1);
   final dot = file.lastIndexOf('.');
   final stem = dot > 0 ? file.substring(0, dot) : file;
-  return shelfMetaOf(folder, stem);
+  final hit = shelfMetaOf(folder, stem);
+  if (hit != null) return hit;
+  if (file.endsWith('.tgpu.js')) {
+    return shelfMetaOf(folder, file.substring(0, file.length - 8));
+  }
+  return null;
 }
 
 Map<String, ShelfMeta> _read(String folder) {
@@ -61,6 +68,7 @@ Map<String, ShelfMeta> _read(String folder) {
             license: '${(e.value as YamlMap)['license'] ?? ''}',
             source: '${(e.value as YamlMap)['source'] ?? ''}',
             origin: '${(e.value as YamlMap)['origin'] ?? ''}',
+            guide: '${(e.value as YamlMap)['guide'] ?? ''}'.trim(),
           ),
     };
   } catch (_) {

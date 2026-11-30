@@ -11,6 +11,8 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/storage/guide_translator.dart';
+import 'package:motolii/storage/shelf/shelf_meta.dart'
+    show clearShelfMetaCache, shelfMetaOfFile;
 import 'package:motolii/workspace/code/code_guide_view.dart';
 import 'package:motolii/workspace/code/code_pane.dart'
     show CodeCellFileStrip, CodeSubCell;
@@ -62,6 +64,37 @@ void main() {
         expect(pack.readmeFile, endsWith('/README.md'));
         expect(pack.exampleFile, endsWith('/example.json'));
       }
+    });
+
+    test('shelfMetaOfFile reads multi-line guide from meta.yaml without polluting attribution isEmpty', () {
+      final root = Directory.systemTemp.createTempSync('motolii_meta_guide_');
+      addTearDown(() {
+        clearShelfMetaCache();
+        root.deleteSync(recursive: true);
+      });
+      File('${root.path}/meta.yaml').writeAsStringSync('''
+Diagonal Blur:
+  author: VIDVOX
+  license: MIT
+  guide: |
+    Blurs along a diagonal axis.
+    - **Amount**: Strength of the blur.
+
+Only Guide:
+  guide: |
+    Lightweight guide without attribution.
+''');
+      final full = shelfMetaOfFile('${root.path}/Diagonal Blur.fs');
+      expect(full, isNotNull);
+      expect(full!.author, 'VIDVOX');
+      expect(full.isEmpty, isFalse);
+      expect(full.guide, contains('Blurs along a diagonal axis.'));
+      expect(full.guide, contains('**Amount**'));
+
+      final guideOnly = shelfMetaOfFile('${root.path}/Only Guide.tgpu.js');
+      expect(guideOnly, isNotNull);
+      expect(guideOnly!.isEmpty, isTrue);
+      expect(guideOnly.guide, 'Lightweight guide without attribution.');
     });
   });
 

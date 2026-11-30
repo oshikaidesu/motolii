@@ -11,7 +11,7 @@ Motolii の棚（`shelves/` およびユーザーフォルダ `~/Library/Applica
 
 | 種類 | フォルダ / ファイル名 | 役割 |
 |---|---|---|
-| **単純な 1 ファイル** | `bounce_in.js`, `Blur.fs` など | フォルダ不要。ネットで見つけたコードを 1 ファイル置くだけで即動く |
+| **単純な 1 ファイル** | `bounce_in.js`, `Blur.fs` など | フォルダ不要。ネットで見つけたコードを 1 ファイル置くだけで即動く。解説は同フォルダの `meta.yaml` に `guide: \|` で書ける |
 | **カテゴリフォルダ** | `blur/`, `array/`, `text/`（**拡張子なし**） | 100% 分類用フォルダ。`effects/`・`expressions/`・`relations/`・`create/` のどこでも自由にサブフォルダを切れる |
 | **バンドル（複合アイテム）** | `Field.vism/`（**`.vism` 拡張子つきフォルダ**） | 1 アイテムの箱。コード本体・カスタム UI・解説・サンプルをすべて 1 箇所に閉じ込める |
 
@@ -35,7 +35,7 @@ shelves/expressions/
 - **表示名**: フォルダ名から `.vism` を除いた名前（例: `Field.vism/` → `Field`）。`vism.json` に `"name"` がある場合はそちらを優先。
 - **コード本体**: `vism.json` の `"steps"` があればその順で実行。無ければ `main.js` / `main.fs` / `main.wgsl` / `main.css`（または `<名前>.js` 等）を自動検出。
 - **カスタム UI**: `vism.json` の `"ui"`、無ければ `ui.js` / `card.ui.js` / `<名前>.ui.js` を自動検出。
-- **ドキュメント**: 既定は **英語の `README.md`**（手書き翻訳 `README.ja.md` 等があればアプリ言語に合わせて優先表示）。アプリ内設定（`Settings → Workspace → Language`）の言語と異なる場合はガイド内の **`Translate`**（自動翻訳 ON 時は自動）でオフライン翻訳されます（`./engine/deps/bergamot.sh` でビルドするクロスプラットフォーム Bergamot エンジン＋Mozilla 公式モデル自動取得、コードブロック・`` `パラメータ名` `` は自動保護＆ローカルキャッシュ）。
+- **ドキュメント**: 優先順は `Foo.vism/README.md`（手書き翻訳 `README.<lang>.md` を優先）＞ 同フォルダ `meta.yaml` の `guide: |` ＞ コード先頭 1 行コメント。アプリ内設定（`Settings → Workspace → Language`）の言語と異なる場合はガイド内の **`Translate`**（自動翻訳 ON 時は自動）でオフライン翻訳されます（`./engine/deps/bergamot.sh` でビルドするクロスプラットフォーム Bergamot エンジン＋Mozilla 公式モデル自動取得、コードブロック・`` `パラメータ名` `` は自動保護＆ローカルキャッシュ）。
 - **動く最小例**: `example.json` があればガイド内に **`Try Example`** ボタンが出現し、ワンクリックで効いている状態を再現できます。
 
 > **既存の単体 sidecar や外部リポジトリとの互換**
