@@ -1,0 +1,269 @@
+am_arc:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Arc silhouette as a closed vector path shape.
+
+am_arrow:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Arrow silhouette as a closed vector path shape.
+
+am_bookmark:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Bookmark silhouette as a closed vector path shape.
+
+am_callout:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Callout silhouette as a closed vector path shape.
+
+am_check_mark:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Check Mark silhouette as a closed vector path shape.
+
+am_chevron:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Chevron silhouette as a closed vector path shape.
+
+am_circle:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Circle silhouette as a closed vector path shape.
+
+am_cloud:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Cloud silhouette as a closed vector path shape.
+
+am_crescent_and_star:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Crescent and Star silhouette as a closed vector path shape.
+
+am_crown:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Crown silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
+
+am_curved_arrow:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Curved Arrow silhouette as a closed vector path shape.
+
+am_double_arrow:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Double Arrow silhouette as a closed vector path shape.
+
+am_droplet_pair:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Droplet Pair silhouette as a closed vector path shape.
+
+am_eye:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Eye silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
+
+am_flag:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Flag silhouette as a closed vector path shape.
+
+am_gear:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Gear silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
+
+am_heart:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Heart silhouette as a closed vector path shape.
+
+am_hexagon_outline:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Hexagon Outline silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
+
+am_house:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion House silhouette as a closed vector path shape.
+
+am_irregular_pentagon:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Irregular Pentagon silhouette as a closed vector path shape.
+
+am_key:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Key silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
+
+am_leaf:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Leaf silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
+
+am_lightning_bolt:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Lightning Bolt silhouette as a closed vector path shape.
+
+am_line:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Line silhouette as a closed vector path shape.
+
+am_location_pin:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Location Pin silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
+
+am_moon:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Moon silhouette as a closed vector path shape.
+
+am_multifoil:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Multifoil silhouette as a closed vector path shape.
+
+am_music_note:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Music Note silhouette as a closed vector path shape.
+
+am_parallelogram:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Parallelogram silhouette as a closed vector path shape.
+
+am_pause:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Pause silhouette as a closed vector path shape.
+
+am_pie:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Pie silhouette as a closed vector path shape.
+
+am_plus:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Plus silhouette as a closed vector path shape.
+
+am_polygon:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Polygon silhouette as a closed vector path shape.
+
+am_quad:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Quad silhouette as a closed vector path shape.
+
+am_record:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Record silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
+
+am_rectangle:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Rectangle silhouette as a closed vector path shape.
+
+am_ring:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Ring silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
+
+am_rounded_play:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Rounded Play silhouette as a closed vector path shape.
+
+am_rounded_rectangle:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Rounded Rectangle silhouette as a closed vector path shape.
+
+am_seal_burst:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Seal Burst silhouette as a closed vector path shape.
+
+am_shield:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Shield silhouette as a closed vector path shape.
+
+am_speech_bubble:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Speech Bubble silhouette as a closed vector path shape.
+
+am_stamp:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Stamp silhouette as a closed vector path shape.
+
+am_star:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Star silhouette as a closed vector path shape.
+
+am_star_outline:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Star Outline silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
+
+am_sun:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Sun silhouette as a closed vector path shape.
+
+am_tag:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Tag silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
+
+am_teardrop:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Teardrop silhouette as a closed vector path shape.
+
+am_ticket:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Ticket silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
+
+am_trapezoid:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Trapezoid silhouette as a closed vector path shape.
+
+am_triangle:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Triangle silhouette as a closed vector path shape.
+
+am_umbrella:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Umbrella silhouette as a closed vector path shape.
+
+am_wide_line:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion Wide Line silhouette as a closed vector path shape.
+
+am_x_mark:
+  author: AbsentMotion
+  guide: |
+    AbsentMotion X Mark silhouette as a closed vector path shape.

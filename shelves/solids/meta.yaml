@@ -1,0 +1,145 @@
+Box:
+  author: motolii
+  guide: |
+    Maps the layer’s picture onto a box as wide and high as the layer (optional rounded edges).
+    - **Depth**: Box depth relative to height.
+    - **Smoothing**: Corner roundness (0 = sharp BoxGeometry).
+    - **Lit**: Whether lighting shades the mesh.
+
+Cube:
+  author: motolii
+  guide: |
+    Maps the picture onto a cube as high as the layer without stretching a square.
+    - **Size**: Cube edge relative to layer height.
+    - **Smoothing**: Corner roundness.
+    - **Lit**: Whether lighting shades the mesh.
+
+Cylinder:
+  author: motolii
+  guide: |
+    Wraps the picture once around a cylinder; Radius 1 matches picture width around.
+    - **Radius**: Cylinder radius scale.
+    - **Lit**: Whether lighting shades the mesh.
+
+Ellipsoid:
+  author: motolii
+  guide: |
+    Wraps the picture around a stretched sphere (middle toward the eye).
+    - **Width**: X scale of the ellipsoid.
+    - **Height**: Y scale of the ellipsoid.
+    - **Depth**: Z scale of the ellipsoid.
+    - **Lit**: Whether lighting shades the mesh.
+
+Heart:
+  author: motolii
+  guide: |
+    Extrudes a heart outline into depth with optional bevel smoothing.
+    - **Size**: Overall heart scale.
+    - **Depth**: Extrusion depth.
+    - **Smoothing**: Bevel size.
+    - **Lit**: Whether lighting shades the mesh.
+
+Hexagonal_Prism:
+  author: motolii
+  guide: |
+    Wraps the picture once around a flat-faced six-sided prism.
+    - **Radius**: Prism radius scale.
+    - **Lit**: Whether lighting shades the mesh.
+
+Hollow_Box:
+  author: motolii
+  guide: |
+    Six thick plates forming a hollow box with optional circle/square cutouts.
+    - **Thickness**: Wall thickness.
+    - **Cutout**: none, circle, or square hole in each face.
+    - **Progress**: Cutout size (0–0.95 of half edge).
+    - **Lit**: Whether lighting shades the mesh.
+
+Icosahedron:
+  author: motolii
+  guide: |
+    Maps the picture onto the twenty flat faces of an icosahedron.
+    - **Size**: Radius scale relative to layer height.
+    - **Lit**: Whether lighting shades the mesh.
+
+Octahedron:
+  author: motolii
+  guide: |
+    Maps the picture onto an octahedron (sphere-like UVs).
+    - **Size**: Radius scale relative to layer height.
+    - **Lit**: Whether lighting shades the mesh.
+
+Plane:
+  author: motolii
+  guide: |
+    Flat subdivided sheet for effects that move points; default solid when a point effect has none.
+    - **Points Across**: Horizontal vertex count.
+    - **Points Down**: Vertical vertex count.
+    - **Lit**: Whether lighting shades the mesh (default off).
+
+Pyramid:
+  author: motolii
+  guide: |
+    Wraps the picture around a square-base pyramid facing the eye.
+    - **Base**: Base size scale.
+    - **Height**: Pyramid height scale.
+    - **Lit**: Whether lighting shades the mesh.
+
+Raster_Extrude:
+  author: motolii
+  guide: |
+    Extrudes the layer’s own alpha silhouette into depth (d3-contour + ExtrudeGeometry).
+    - **Depth**: Extrusion depth.
+    - **Precision**: Max cells along the longer side for the alpha grid.
+    - **Lit**: Whether lighting shades the mesh.
+
+Ring:
+  author: motolii
+  guide: |
+    Flat-faced ring from a lathed rectangle (inner/outer radius and length).
+    - **Radius**: Outer radius scale.
+    - **Width**: Radial thickness as a share of radius.
+    - **Length**: Axial thickness of the ring.
+    - **Lit**: Whether lighting shades the mesh.
+
+Spherize:
+  author: motolii
+  guide: |
+    Reads the picture as equirectangular around a ball (middle toward the eye).
+    - **Size**: Sphere radius scale.
+    - **Lit**: Whether lighting shades the mesh.
+
+Star_Prism:
+  author: motolii
+  guide: |
+    Extrudes a star polygon into depth with optional bevel.
+    - **Points**: Number of star points.
+    - **Inner**: Inner radius as a share of outer.
+    - **Size**: Overall star scale.
+    - **Depth**: Extrusion depth.
+    - **Smoothing**: Bevel size.
+
+"Three-axis_Cross":
+  author: motolii
+  guide: |
+    Three crossing bars along X, Y, and Z mapped with the layer’s picture.
+    - **Length**: Bar length scale.
+    - **Thickness**: Bar thickness scale.
+    - **Lit**: Whether lighting shades the mesh.
+
+Torus:
+  author: motolii
+  guide: |
+    Wraps the picture around a torus (along the ring and around the tube).
+    - **Radius**: Major radius scale.
+    - **Tube**: Tube radius as a share of major radius.
+    - **Lit**: Whether lighting shades the mesh.
+
+Tunnel:
+  author: motolii
+  guide: |
+    Open tube going away from the layer; picture repeats along the inside.
+    - **Radius**: Tunnel radius scale.
+    - **Length**: Tunnel depth scale.
+    - **Repeat**: How many times the picture tiles along the length.
+    - **Lit**: Whether lighting shades the mesh (default off).

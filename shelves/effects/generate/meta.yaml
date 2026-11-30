@@ -1,75 +1,688 @@
 Audio Waveform Shape:
   author: ""
+  guide: |
+    Wraps an audio waveform around a shape and does video feedback.
+    - **Audio Gain**: Audio amplitude gain.
+    - **Line Width**: Wave stroke width.
+    - **Shape Radius**: Radius of the wrapped shape.
+    - **Feedback Level**: Video feedback mix.
 
 Copy Reverse (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Duplicates the input with optional mirroring and spacing (Sashimono copy-reverse).
+    - **Layout Direction**: Layout direction for copies.
+    - **Spacing**: Spacing between copies.
+    - **Flip Horizontal**: Mirror copies horizontally.
+    - **Flip Vertical**: Mirror copies vertically.
 
 Crop Angle (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Crops the input with an angled rectangular window and optional edge blur.
+    - **Center X**: Horizontal center.
+    - **Center Y**: Vertical center.
+    - **Angle**: Crop or cut angle.
+    - **Width**: Width of the region or kernel.
 
 Crop Slant (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Clips the input with a slanted cut, controlling angle, width, and blur.
+    - **Center X**: Horizontal center.
+    - **Center Y**: Vertical center.
+    - **Angle**: Crop or cut angle.
+    - **Blur**: Softens edges.
 
 Edge Trim (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Erodes opaque edges inward by a controllable thickness.
+    - **Thickness**: Stroke or edge thickness.
 
 FFT Color Lines:
   author: VIDVOX
+  guide: |
+    Visualizes an FFT analysis image with custom set colors for frequency domain.
+    - **Gain FFT**: FFT amplitude gain.
+    - **Range FFT**: FFT frequency range.
+    - **Wave Size**: Overlay waveform thickness.
+    - **Vertical**: Orient visualization vertically.
 
 FFT Filled Waveform:
   author: VIDVOX
+  guide: |
+    Visualizes an FFT analysis image with custom set colors for frequency domain.
+    - **Stroke Size**: Outline stroke width.
+    - **Gain**: Amplitude / cascade gain.
+    - **Min Range**: Lower frequency bound.
+    - **Max Range**: Upper frequency bound.
 
 FFT Spectrogram:
   author: VIDVOX
+  guide: |
+    Buffers the incoming FFTs for timed display.
+    - **Gain**: Amplitude / cascade gain.
+    - **Range**: Displayed frequency range.
+    - **Axis scale**: Vertical axis scaling.
+    - **Luma Mode**: Render as luminance instead of color.
 
 Halftone Border (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Softens silhouette edges with a controllable halftone-dot border.
+    - **Blur**: Softens edges.
+    - **Grid**: Halftone grid arrangement.
+    - **Spacing**: Gap between repeated elements.
+    - **Dot Size**: Size of each halftone dot.
 
 Life:
   author: VIDVOX
+  guide: |
+    Cellular automaton generator based on Conway's Game of Life.
+    - **Start Thresh**: Initial live-cell density.
+    - **Random Regrowth**: Chance of random cell birth.
+    - **Random Death**: Chance of random cell death.
 
 Morphology (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Dilates or erodes the alpha/shape using a rectangular structuring element.
+    - **Mode**: Morphology operation mode.
+    - **Width**: Width of the region or kernel.
+    - **Height**: Height of the region or kernel.
 
 Noise Adapt:
   author: VIDVOX
+  guide: |
+    Pixels that change become noise until they match the input again.
+    - **Adapt Rate**: How fast noise settles to the input.
+    - **Threshold**: Cutoff for binary or noise response.
+    - **Use RGBA**: Compare full RGBA vs luminance.
 
 Noise:
   author: VIDVOX
+  guide: |
+    Generates animated procedural noise cells with seed, size, threshold, and color modes.
+    - **Random Seed**: Offsets the procedural pattern.
+    - **Cell Size**: Noise cell size.
+    - **Threshold**: Cutoff for binary or noise response.
+    - **Animated**: Animate the noise over time.
 
 Radial Spectrogram:
   author: "icalvin102 (calvin@icalvin.de)"
+  guide: |
+    Generates a radial audiospectrogram from fft-input.
+    - **Size**: Ring or feature size.
+    - **Feedback Opacity**: Trail persistence of prior frames.
+    - **Lowest Frequency**: Lowest frequency shown.
+    - **Heighest Frequency**: Highest frequency shown.
 
 Random Characters:
   author: VIDVOX
+  guide: |
+    Drawing random characters from a font encoded as an array.
+    - **Char Code Seed**: Seed for random character codes.
+    - **Block Size**: Glyph cell size.
+    - **Char Color**: Glyph color.
+    - **Bg Color**: Background color.
 
 Ridgelines:
   author: VIDVOX
   license: simplex by Ashima Arts / Stefan Gustavson
+  guide: |
+    Ridged multifractal noise — turns simplex noise's smooth zero-crossings into sharp ridgelines.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Octaves**: Number of noise layers summed.
+    - **Persistence**: Amplitude falloff per octave.
+    - **Lacunarity**: Frequency multiplier per octave.
 
 Round Corner (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Rounds opaque corners with adjustable radius and edge blur.
+    - **Radius**: Corner or feature radius.
+    - **Blur**: Softens edges.
 
 Shake:
   author: VIDVOX
+  guide: |
+    Offsets the frame with noisy camera-like shake.
+    - **Magnitude**: Shake displacement amount.
+    - **Intensity**: Shake frequency / energy.
 
 Shape Mask (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Masks the layer with a rectangle, ellipse, or fan shape.
+    - **Shape**: Mask shape type.
+    - **Width**: Width of the region or kernel.
+    - **Height**: Height of the region or kernel.
+    - **Corner Roundness**: Corner roundness.
 
 Simplex Noise:
   author: VIDVOX
   license: simplex by Ashima Arts / Stefan Gustavson
+  guide: |
+    2D simplex noise generator with fractal-Brownian-motion octave summation.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Octaves**: Number of noise layers summed.
+    - **Persistence**: Amplitude falloff per octave.
+    - **Lacunarity**: Frequency multiplier per octave.
 
 Test Pattern Generator:
   author: Cornelius // ProjectileObjects
+  guide: |
+    Full-featured scope test shader with rotating patterns, animated luma, and time-controlled generative visuals.
+    - **Pattern Type**: Selects which test pattern to draw.
+    - **Brightness**: Overall brightness.
+    - **Contrast**: Expands or compresses tonal range.
+    - **Saturation**: Color saturation.
 
 Worley Cells:
   author: VIDVOX
+  guide: |
+    Worley/Voronoi cellular noise generator.
+    - **Density**: How tightly cells or features pack.
+    - **Jitter**: Randomizes feature placement.
+    - **Speed**: Animation rate over time.
+    - **Distance Metric**: Distance function for cells.
+
+am_blockdissolve:
+  guide: |
+    Removes random grid-aligned blocks from the layer; animate Strength to dissolve further.
+    - **Strength**: Blend strength of the effect.
+    - **Size**: Glyph cell size.
+    - **Stretch**: Anisotropically stretches the pattern.
+    - **Seed**: Offsets the procedural pattern.
+
+am_blocknoise:
+  guide: |
+    Flickers random blocks of noise over the layer.
+    - **Size**: Glyph cell size.
+    - **Stretch**: Anisotropically stretches the pattern.
+    - **Strength**: Blend strength of the effect.
+    - **Mono**: Forces monochrome grain.
+
+am_clouds:
+  guide: |
+    Covers the opaque parts of the layer with a soft cloud pattern, also handy as a noise source.
+    - **Parallax**: Shifts layered depth parallax.
+    - **Offset**: Shifts the pattern in space.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Stretch**: Anisotropically stretches the pattern.
+
+am_dissolve:
+  guide: |
+    Removes random pixels or blocks from the layer.
+    - **Strength**: Blend strength of the effect.
+    - **Size**: Ring or feature size.
+    - **Seed**: Offsets the procedural pattern.
+
+am_filmgrain:
+  guide: |
+    Animated monochrome film grain with adjustable amount, grain size, and animation speed.
+    - **Amount**: Blend strength of the effect.
+    - **Grain Size**: Size of each grain speck.
+    - **Speed**: Animation rate over time.
+
+am_fractalridges:
+  guide: |
+    Fills the opaque parts of the layer with sharp, turbulent ridges of fractal noise.
+    - **Offset**: Shifts the pattern in space.
+    - **Evolution**: Advances the noise evolution over time.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Stretch**: Anisotropically stretches the pattern.
+
+am_noise:
+  guide: |
+    Covers the layer with fine grain, one grain per pixel, that changes every frame.
+    - **Strength**: Blend strength of the effect.
+    - **Mono**: Forces monochrome grain.
+    - **Freeze**: Holds the pattern still.
+    - **Extremes**: Forces grains fully light or dark.
+
+am_static:
+  guide: |
+    Flickering gray noise, like a television with no signal.
+    - **Amount**: Blend strength of the effect.
+    - **Size**: Ring or feature size.
+
+am_turbulence:
+  guide: |
+    Fills the opaque parts of the layer with smooth fractal noise, for clouds, smoke or a brightness map.
+    - **Parallax**: Shifts layered depth parallax.
+    - **Offset**: Shifts the pattern in space.
+    - **Evolution**: Advances the noise evolution over time.
+    - **Scale**: Controls pattern frequency / zoom.
+
+gpu_particles_compute:
+  guide: |
+    Simulates a persistent 16,384-particle GPU field and renders glowing swirling points.
+    - **Swirl Speed**: How fast particles orbit.
+    - **Glow Radius**: Glow falloff radius.
+    - **Hue Shift**: Rotates particle colors.
+
+nf_crater:
+  guide: |
+    Generates crater-like procedural noise pits.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Pace**: Animation rate over time.
+
+nf_curl:
+  guide: |
+    Generates curl-noise vector-field patterns.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Pace**: Animation rate over time.
+
+nf_erosion:
+  guide: |
+    Generates erosion-style procedural noise.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Pace**: Animation rate over time.
+
+nf_gabor:
+  guide: |
+    Generates Gabor (oriented wavelet) noise.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Pace**: Animation rate over time.
+
+nf_paper:
+  guide: |
+    Generates paper-fiber surface noise.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Pace**: Animation rate over time.
+
+nf_scratches:
+  guide: |
+    Generates scratch-mark surface noise.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Pace**: Animation rate over time.
+
+nf_stone:
+  guide: |
+    Generates stone-like procedural texture noise.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Pace**: Animation rate over time.
+
+nf_wavelet:
+  guide: |
+    Generates wavelet-based procedural noise.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Pace**: Animation rate over time.
+
+nf_wool:
+  guide: |
+    Generates wool-fiber procedural noise.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Pace**: Animation rate over time.
+
+tf_impact:
+  guide: |
+    Animates an impact burst of expanding circles and vesica shapes.
+    - **Duration**: Length of the animated burst.
+    - **Vesica Count**: Number of vesica shapes.
+    - **Circle Size Start**: Starting circle size.
+    - **Circle Size End**: Ending circle size.
+
+tf_scatter:
+  guide: |
+    Scatters animated particulate marks across the frame.
+    - **Duration**: Length of the animated burst.
+    - **Vesica Count**: Number of vesica shapes.
+    - **Radius Start**: Starting particle radius.
+    - **Radius End**: Ending particle radius.
+
+tg_simple:
+  guide: |
+    Renders TypeGPU Perlin-style procedural noise in a minimal WebGPU material.
+
+tt_brain:
+  guide: |
+    Generates an organic brain-like cortical fold texture.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Smooth**: Smooths organic fold detail.
+    - **Wave**: Adds undulating wave modulation.
+    - **Speed**: Animation rate over time.
+
+tt_bricks:
+  guide: |
+    Recreates brick walls with mortar joints and surface noise.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Brick Size**: Brick dimensions.
+    - **Brick Shift**: Row stagger amount.
+    - **Joint Size**: Mortar joint thickness.
+
+tt_camouflage:
+  guide: |
+    Generates a camouflage blotch pattern.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Color A**: First pattern color.
+    - **Color B**: Second pattern color.
+    - **Color C**: Third pattern color.
+
+tt_caustics:
+  guide: |
+    Recreates animated underwater caustic light patterns.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Speed**: Animation rate over time.
+    - **Color**: Primary tint.
+
+tt_cave_art:
+  guide: |
+    Generates a carved cave-art style surface pattern.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Thinness**: Controls how thin carved strokes appear.
+    - **Noise**: Adds surface noise breakup.
+    - **Color**: Primary tint.
+
+tt_circle_decor:
+  guide: |
+    Generates concentric circle wall/wallpaper decoration.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Grains**: Amount of decorative grain detail.
+    - **Complexity**: Increases structural detail.
+    - **Blur**: Softens edges.
+
+tt_circles:
+  guide: |
+    Generates concentric horizontal circle rings.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Variety**: Increases pattern variation.
+    - **Color**: Primary tint.
+
+tt_clouds:
+  guide: |
+    Renders soft cloud volumes with an alpha channel.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Density**: How tightly cells or features pack.
+    - **Opacity**: Opacity of the generated pattern.
+    - **Color**: Primary tint.
+
+tt_cork:
+  guide: |
+    Generates a cork-material cellular surface texture.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Straight**: Straightens cork cell edges.
+    - **Noise**: Adds surface noise breakup.
+    - **Color**: Primary tint.
+
+tt_crumpled_fabric:
+  guide: |
+    Recreates wrinkled crumpled-fabric folds.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Pinch**: Pinches fabric folds tighter.
+    - **Color**: Primary tint.
+    - **Subcolor**: Secondary fold tint.
+
+tt_dalmatian_spots:
+  guide: |
+    Generates irregular black-on-white dalmatian-like spots.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Density**: How tightly cells or features pack.
+    - **Color**: Primary tint.
+    - **Background**: Background tint.
+
+tt_dyson_sphere:
+  guide: |
+    Generates a fractal Dyson-sphere style lattice texture.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Complexity**: Increases structural detail.
+    - **Color**: Primary tint.
+    - **Background**: Background tint.
+
+tt_entangled:
+  guide: |
+    Renders a ball of entangled lines or scribbled fibers.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Density**: How tightly cells or features pack.
+    - **Color**: Primary tint.
+    - **Background**: Background tint.
+
+tt_fordite:
+  guide: |
+    Generates layered fordite (paint-rock) swirl patterns.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Color**: Primary tint.
+
+tt_gas_giant:
+  guide: |
+    Recreates turbulent gas-giant atmospheric bands.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Turbulence**: Amount of atmospheric turbulence.
+    - **Blur**: Softens edges.
+    - **Color A**: First pattern color.
+
+tt_grid:
+  guide: |
+    Draws a spherical grid that keeps line width roughly constant.
+    - **Count U**: Number of grid divisions in U.
+    - **Count V**: Number of grid divisions in V.
+    - **Thinness**: Controls how thin carved strokes appear.
+    - **Equirectangular**: Maps the grid in equirectangular space.
+
+tt_halftone:
+  guide: |
+    Enforces a halftone pattern across the surface.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Radius**: Corner or feature radius.
+    - **Pattern**: Selects which test pattern to draw.
+
+tt_isolayers:
+  guide: |
+    Renders looped concentric isoline layers.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Layers**: Number of concentric layers.
+    - **Edge**: Edge contrast of each isoline.
+    - **Darkness**: Darkens inter-line valleys.
+
+tt_isolines:
+  guide: |
+    Renders looped concentric isolines.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Density**: How tightly cells or features pack.
+    - **Blur**: Softens edges.
+    - **Thinness**: Controls how thin carved strokes appear.
+
+tt_karst_rock:
+  guide: |
+    Imitates porous karst-rock surface detail.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Color**: Primary tint.
+    - **Background**: Background tint.
+
+tt_marble:
+  guide: |
+    Renders marble with embedded vein threads.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Thinness**: Controls how thin carved strokes appear.
+    - **Noise**: Adds surface noise breakup.
+    - **Color**: Primary tint.
+
+tt_neon_lights:
+  guide: |
+    Generates plasma-like overlapping neon light ribbons.
+    - **Mode**: Selects neon pattern variant.
+    - **Color A**: First neon ribbon color.
+    - **Color B**: Second neon ribbon color.
+    - **Color C**: Third neon ribbon color.
+
+tt_perlin_noise:
+  guide: |
+    Renders classic Perlin noise as a procedural texture.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Balance**: Balances foreground vs background.
+    - **Contrast**: Expands or compresses tonal range.
+    - **Color**: Primary tint.
+
+tt_photosphere:
+  guide: |
+    Renders solar photosphere convection-cell plasma patterns.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Color**: Primary tint.
+    - **Background**: Background tint.
+
+tt_planet:
+  guide: |
+    Generates planetary surface color regions.
+
+tt_polka_dots:
+  guide: |
+    Arranges evenly spaced polka-dot circles.
+    - **Count**: Number of scattered elements.
+    - **Size**: Ring or feature size.
+    - **Blur**: Softens edges.
+    - **Color**: Primary tint.
+
+tt_processed_wood:
+  guide: |
+    Imitates processed/laminated wood grain.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Lengths**: Length variation of wood fibers.
+    - **Strength**: Blend strength of the effect.
+    - **Angle**: Crop or cut angle.
+
+tt_protozoa:
+  guide: |
+    Generates a pool of protozoa-like organisms.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Fat**: Body thickness of organisms.
+    - **Amount**: Blend strength of the effect.
+    - **Color**: Primary tint.
+
+tt_reticular_veins:
+  guide: |
+    Generates reticular plant-leaf vein networks.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Reticulation**: Density of the vein network.
+    - **Strength**: Blend strength of the effect.
+    - **Organelles**: Amount of organelle-like dots.
+
+tt_roman_paving:
+  guide: |
+    Draws tightly packed irregular Roman paving polygons.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Depth**: Apparent relief depth.
+
+tt_runny_eggs:
+  guide: |
+    Imitates runny fried-egg shapes as a procedural texture.
+    - **Color Yolk**: Egg yolk color.
+    - **Color White**: Egg white color.
+    - **Color Background**: Background color behind eggs.
+
+tt_rust:
+  guide: |
+    Generates a rust corrosion pattern with controllable colors.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Iterations**: Number of rust growth iterations.
+    - **Amount**: Blend strength of the effect.
+    - **Opacity**: Opacity of the generated pattern.
+
+tt_satin:
+  guide: |
+    Recreates satin-cloth wrinkle highlights.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Color**: Primary tint.
+    - **Background**: Background tint.
+
+tt_scepter_head:
+  guide: |
+    Designs a jeweled scepter-head stone and metal rim.
+    - **Color Rim**: Color Rim tint.
+    - **Color A**: First pattern color.
+    - **Color B**: Second pattern color.
+
+tt_scream:
+  guide: |
+    Imitates swirling curves reminiscent of The Scream.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Variety**: Increases pattern variation.
+    - **Color**: Primary tint.
+    - **Background**: Background tint.
+
+tt_stars:
+  guide: |
+    Renders a star-field sky texture.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Density**: How tightly cells or features pack.
+    - **Variation**: Controls variation.
+    - **Color**: Primary tint.
+
+tt_static_noise:
+  guide: |
+    Renders static noise with optional temporal refresh.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Balance**: Balances foreground vs background.
+    - **Contrast**: Expands or compresses tonal range.
+    - **Delay**: Controls delay.
+
+tt_tiger_fur:
+  guide: |
+    Generates a tiger-fur stripe texture.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Lengths**: Length variation of wood fibers.
+    - **Blur**: Softens edges.
+    - **Strength**: Blend strength of the effect.
+
+tt_turbulent_smoke:
+  guide: |
+    Recreates animated turbulent smoke plumes.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Speed**: Animation rate over time.
+    - **Details**: Controls details.
+
+tt_voronoi_cells:
+  guide: |
+    Generates Worley/Voronoi cellular noise cells.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Variation**: Controls variation.
+    - **Facet**: Controls facet.
+    - **Color**: Primary tint.
+
+tt_watermelon:
+  guide: |
+    Renders a two-tone watermelon rind surface pattern.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Stripes**: Number of stripes.
+    - **Variation**: Controls variation.
+    - **Noise**: Adds surface noise breakup.
+
+tt_waves:
+  guide: |
+    Recreates animated waves with foam along the front.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Speed**: Animation rate over time.
+    - **Level**: Threshold level for the pattern.
+    - **Rough**: Controls rough.
+
+tt_wood:
+  guide: |
+    Imitates a natural wood-grain procedural texture.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Rings**: Number of rings.
+    - **Lengths**: Length variation of wood fibers.
+    - **Angle**: Crop or cut angle.
+
+tt_zebra_lines:
+  guide: |
+    Renders regularly spaced zebra-stripe lines.
+    - **Scale**: Controls pattern frequency / zoom.
+    - **Thinness**: Controls how thin carved strokes appear.
+    - **Color**: Primary tint.
+    - **Background**: Background tint.
+
+typegpu_wave:
+  guide: |
+    Renders iridescent radial ripples with a soft center glow via a TypeGPU compute shader.
+    - **Wave Speed**: How fast ripples animate.
+    - **Frequency**: Number of radial wave rings.
+    - **Color Shift**: Shifts the iridescent palette.

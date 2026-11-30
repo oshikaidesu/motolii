@@ -1,43 +1,144 @@
 After Image (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Leaves trailing after-images of previous frames.
+    - **Strength**: How strongly trails remain.
+    - **Mode**: How trails are composited.
+    - **Samples**: How many past frames to keep.
 
 Jump (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Makes the layer bounce up and down with squash on landing.
+    - **Height**: Jump height.
+    - **Stretch**: In-air stretch.
+    - **Period / Interval**: Jump duration and rest between jumps.
+    - **Distortion**: Squash on landing.
 
 Particles (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Emits particle copies of the layer with physics-like motion.
+    - **Rate / Lifetime**: Spawn rate and particle life.
+    - **Size / End Scale**: Start and end particle size.
+    - **Emitter / Speed / Gravity / Wind**: Emission and motion.
+    - **Fade / Randomness / Turbulence**: Opacity fade and variation.
 
 Random Move (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Randomly displaces the layer on an interval.
+    - **Range X / Y / Z**: Displacement ranges.
+    - **Interval**: Time between jumps.
+    - **Seed**: Random seed.
 
 Random Rotate (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Randomly rotates the layer on an interval.
+    - **Angle X / Y / Z**: Rotation ranges.
+    - **3D**: Enable 3D rotation.
+    - **Interval / Seed**: Timing and randomness.
+    - **Anchor / Pivot**: Rotation center.
 
 Random Zoom (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Randomly zooms the layer on an interval.
+    - **Zoom / Zoom X / Y**: Scale ranges.
+    - **Interval / Seed**: Timing and randomness.
+    - **Anchor / Pivot**: Zoom center.
 
 Reel Spin (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Spins the layer like a reel.
+    - **Rotation**: Spin amount.
+    - **Direction**: Spin direction.
 
 Repeat Move (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Oscillates position on a repeating cycle.
+    - **Move X / Y / Z**: Travel distances.
+    - **Interval**: Cycle length.
+    - **Centering**: Oscillate around the original position.
+    - **Easing / Easing Mode**: Interpolation curve.
 
 Repeat Opacity (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Oscillates opacity on a repeating cycle.
+    - **Opacity**: Target opacity swing.
+    - **Interval**: Cycle length.
+    - **Easing / Easing Mode**: Interpolation curve.
 
 Repeat Rotate (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Oscillates rotation on a repeating cycle.
+    - **Angle X / Y / Z**: Rotation amounts.
+    - **3D / Centering**: 3D mode; swing around original angle.
+    - **Interval / Easing**: Cycle and curve.
+    - **Anchor / Pivot**: Rotation center.
 
 Repeat Zoom (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Oscillates scale on a repeating cycle.
+    - **Zoom / Zoom X / Y**: Scale amounts.
+    - **Interval / Centering**: Cycle; swing around 1x scale.
+    - **Easing / Easing Mode**: Interpolation curve.
+
+am_kaleidoscope:
+  guide: |
+    Mirrored slices around a point.
+    - **Center**: Kaleidoscope origin.
+    - **Segments**: Number of slices.
+    - **Angle / Mirror**: Rotation and mirror mode.
+
+am_mirror:
+  guide: |
+    Reflects one half of the image across a mirror line.
+    - **Angle**: Mirror line angle.
+    - **Center**: Point the mirror line passes through.
+
+am_offset:
+  guide: |
+    Shifts the layer's picture, wrapping at the edges of the layer box.
+    - **Offset**: Shift amount.
+    - **Feather**: Softness at wrap seams.
+    - **Mask**: Keep result inside the original shape.
+
+am_rastertransform:
+  guide: |
+    Scales, turns, and moves the finished picture after effects above it.
+    - **Scale / Angle / Offset**: Transform.
+    - **Fill**: Keep some of the original underneath.
+    - **Mask**: Keep the result inside the original shape.
+    - **Alpha / Sampling**: Opacity and sample mode.
+
+am_stretchaxis:
+  guide: |
+    Stretches the layer in any direction.
+    - **Scale**: Stretch amount.
+    - **Angle**: Stretch axis.
+    - **Mask**: Keep result inside the original shape.
+
+am_tile:
+  guide: |
+    Repeats the picture in a grid.
+    - **Scale**: Tile size.
+    - **Offset**: Grid offset.
+    - **Mirror**: Mirror adjacent tiles.

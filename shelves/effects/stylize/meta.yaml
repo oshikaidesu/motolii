@@ -1,232 +1,1270 @@
-ASCII Art:
+"ASCII Art":
   author: "VIDVOX (Ported from https://www.shadertoy.com/view/lssGDj)"
+  guide: |
+    Renders the image as ASCII-character art.
+    - **Size**: Scale of the pattern or kernel.
+    - **Gamma**: Tonal gamma response.
+    - **Tint**: Mix of tint color over the pattern.
+    - **Tint Color**: Color used when tinting.
 
-AudioLink Pulse:
+"AudioLink Pulse":
   author: "Motolii (AudioLink-compatible layout)"
   license: MIT
+  guide: |
+    Pulses color, radial bass waves, and beat highlights in sync with the stage's shared AudioLink audio bus (no per-layer audio wiring required).
+    - **Intensity**: Overall effect strength.
+    - **Wave Spread**: How far the radial wave travels.
+    - **Bass / Treble**: Balances bass versus treble pulse response.
 
-Bevel Light (Sashimono):
-  author: Sashimono Edit
+"Bevel Light (Sashimono)":
+  author: "Sashimono Edit"
   license: MIT
+  guide: |
+    Bevel lighting that shades the edge of opaque shapes as a lit relief.
+    - **Light Mode**: How bevel lighting is applied to the edge.
+    - **Light Azimuth**: Horizontal angle of the bevel light.
+    - **Light Elevation**: Vertical angle of the bevel light.
+    - **Strength**: Overall effect strength.
 
 Bloom:
   author: VIDVOX
+  guide: |
+    Soft bloom that blurs and lifts bright regions into a glowing haze.
+    - **Blur Amount**: Blur radius for the glow/softening pass.
+    - **Intensity**: Overall effect strength.
 
-Border (Sashimono):
-  author: Sashimono Edit
+"Border (Sashimono)":
+  author: "Sashimono Edit"
   license: MIT
+  guide: |
+    Draws a colored border around opaque shapes.
+    - **Width**: Stroke or band width.
+    - **Color**: Tint or stroke color.
+    - **Edge Only**: Shows only the border without the fill.
+    - **Opacity**: Output opacity of the effect layer.
 
 Boxinator:
   author: mojovideotech
+  guide: |
+    Breaks the image into a grid of boxed cells with optional edge emphasis.
+    - **Rate**: How quickly the pattern updates.
+    - **Edge**: Edge emphasis of each cell.
+    - **Blend**: Mix of the effect over the source.
+    - **Randomize**: Randomizes cell variation.
 
-CMYK Halftone-Lookaround:
+"CMYK Halftone-Lookaround":
   author: zoidberg
+  guide: |
+    CMYK halftone with neighborhood lookaround for smoother dot placement.
+    - **Grid Size**: Halftone grid cell size.
+    - **Smoothing**: Dot edge smoothing.
 
-CMYK Halftone:
+"CMYK Halftone":
   author: zoidberg
+  guide: |
+    CMYK print-style halftone dots for a four-color process look.
+    - **Grid Size**: Halftone grid cell size.
+    - **Smoothing**: Dot edge smoothing.
 
-Circular Screen:
+"Circular Screen":
   author: VIDVOX
+  guide: |
+    Circular-screen halftone that maps luminance into concentric rings.
+    - **Sharpness**: Edge or pattern sharpness.
+    - **Offset**: Spatial offset.
+    - **Scale**: Pattern or cell scale.
+    - **Colorize**: Tints the pattern with source color.
 
-City Lights:
+"City Lights":
   author: VIDVOX
+  guide: |
+    Extracts and blooms bright edges into a city-lights glow look.
+    - **Blur Amount**: Blur radius for the glow/softening pass.
+    - **Intensity**: Overall effect strength.
+    - **Edge Intensity**: Strength of the extracted edge glow.
+    - **Edge Threshold**: Brightness cutoff for edge extraction.
 
-Color Shift (Sashimono):
-  author: Sashimono Edit
+"Color Shift (Sashimono)":
+  author: "Sashimono Edit"
   license: MIT
+  guide: |
+    Shifts RGB channels apart for a chromatic fringe look.
+    - **Shift**: Channel or sample shift amount.
+    - **Angle**: Rotation angle of the pattern.
+    - **Strength**: Overall effect strength.
+    - **Order**: Channel shift order.
 
-Dirty Lens:
+"Dirty Lens":
   author: "Inigo Quilez ported by @colin_movecraft and VIDVOX"
+  guide: |
+    Overlays procedural dirt and grime on a lens.
+    - **Dirt Size**: Scale of dirt blobs.
+    - **Dirt Thickness**: Coverage thickness of dirt.
+    - **Dirt Shape**: Shape character of dirt blobs.
+    - **Dirt Spread**: How widely dirt is scattered.
 
 Dither-Bayer:
   author: "Hugh Kennedy, adapted by David Lublin"
+  guide: |
+    Bayer style dithering.
+    - **Colorize**: Tints the pattern with source color.
+    - **Matrix Mode**: Bayer matrix size/mode.
 
-Doodler Overlay:
+"Doodler Overlay":
   author: VIDVOX
+  guide: |
+    Uses a virtual pen to draw colors on top of an image.
+    - **Pen Down**: Enables the doodler pen.
+    - **Eraser Mode**: Switches the pen to eraser.
+    - **Erase All**: Clears all doodle strokes.
+    - **Auto Rate**: Automatic stroke advance rate.
 
 Doodler:
   author: VIDVOX
+  guide: |
+    Uses a virtual pen to draw colors with a random walk.
+    - **Pen Down**: Enables the doodler pen.
+    - **Eraser Mode**: Switches the pen to eraser.
+    - **Erase All**: Clears all doodle strokes.
+    - **Auto Rate**: Automatic stroke advance rate.
 
-Dot Screen:
+"Dot Screen":
   author: VIDVOX
+  guide: |
+    Classic angled dot-screen halftone from luminance.
+    - **Sharpness**: Edge or pattern sharpness.
+    - **Angle**: Rotation angle of the pattern.
+    - **Scale**: Pattern or cell scale.
+    - **Colorize**: Tints the pattern with source color.
 
-Double Vision:
+"Double Vision":
   author: VIDVOX
+  guide: |
+    Offsets a second copy of the image for a double-vision smear.
+    - **H Shift**: Horizontal offset of the double image.
+    - **V Shift**: Vertical offset of the double image.
+    - **Shift Mix**: Mix of the shifted copy.
+    - **Original Mix**: Mix of the unshifted original.
 
-Edge Blowout:
+"Edge Blowout":
   author: VIDVOX
+  guide: |
+    Stretches the edges out a region of the video.
+    - **Left Edge**: Left blowout boundary.
+    - **Right Edge**: Right blowout boundary.
+    - **Bottom Edge**: Bottom blowout boundary.
+    - **Top Edge**: Top blowout boundary.
 
-Edge Detect (Sashimono):
-  author: Sashimono Edit
+"Edge Detect (Sashimono)":
+  author: "Sashimono Edit"
   license: MIT
+  guide: |
+    Extracts contours and optionally overlays them on the source.
+    - **Strength**: Overall effect strength.
+    - **Width**: Stroke or band width.
+    - **Method**: Edge detection algorithm.
+    - **Overlay Original**: Composites edges over the source.
 
-Edge Trace:
+"Edge Trace":
   author: VIDVOX
+  guide: |
+    Traces image edges into outlined strokes.
+    - **Intensity**: Overall effect strength.
+    - **Spread**: How far the effect spreads.
+    - **Invert Lines**: Inverts traced line polarity.
 
 Edges:
   author: VIDVOX
+  guide: |
+    Sobel-style edge detection stylization.
+    - **Intensity**: Overall effect strength.
+    - **Threshold**: Brightness cutoff for the effect.
+    - **Sobel**: Sobel filter contribution.
+    - **Opaque**: Forces opaque edge output.
 
-Emboss (Sashimono):
-  author: Sashimono Edit
+"Emboss (Sashimono)":
+  author: "Sashimono Edit"
   license: MIT
+  guide: |
+    Embosses the alpha silhouette into a lit relief.
+    - **Light Direction**: Direction of the emboss light.
+    - **Height**: Vertical scale or relief height.
+    - **Amount**: Overall effect strength.
+    - **Height Source**: What drives emboss height.
 
 Emboss:
   author: VIDVOX
+  guide: |
+    Embosses the image into a raised relief look.
+    - **Intensity**: Overall effect strength.
+    - **Colorize**: Tints the pattern with source color.
+    - **Brightness**: Emboss brightness.
 
-Fill Background (Sashimono):
-  author: Sashimono Edit
+"Fill Background (Sashimono)":
+  author: "Sashimono Edit"
   license: MIT
+  guide: |
+    Fills transparent areas behind the layer with a solid color.
+    - **Color**: Tint or stroke color.
+    - **Density**: Fill density / darkness.
+    - **Corner Radius**: Rounds the filled background corners.
+    - **Padding Top**: Top padding of the fill.
 
-Flash (Sashimono):
-  author: Sashimono Edit
+"Flash (Sashimono)":
+  author: "Sashimono Edit"
   license: MIT
+  guide: |
+    Flashes the layer with a timed brightness pulse.
+    - **Strength**: Overall effect strength.
+    - **Flash Color**: Color of the flash pulse.
+    - **Fixed Size**: Locks flash size.
 
 Flipbook:
   author: VIDVOX
+  guide: |
+    Creates a flipbook like effect.
+    - **Flip Rate**: Flipbook frame advance rate.
+    - **Stretch Mode**: How frames are stretched.
+    - **Flip Direction**: Adjusts flip direction.
+    - **Hold Time**: Adjusts hold time.
 
-Frosted Glass:
+"Frosted Glass":
   author: geeks3d
+  guide: |
+    Frosted-glass diffusion that softens detail.
+    - **Magnitude**: Adjusts magnitude.
+    - **Seed**: Random seed.
 
 Gloom:
   author: VIDVOX
+  guide: |
+    Dark-focused bloom that glows shadowy regions instead of highlights.
+    - **Blur Amount**: Blur radius for the glow/softening pass.
+    - **Intensity**: Overall effect strength.
 
-Glow (VIDVOX):
+"Glow (VIDVOX)":
   author: VIDVOX
+  guide: |
+    Multi-pass glow that softens and brightens luminous areas.
+    - **Intensity**: Overall effect strength.
 
 Glow-Fast:
   author: VIDVOX
+  guide: |
+    Faster multi-pass glow for bright-area bloom.
+    - **Intensity**: Overall effect strength.
+    - **Blur Amount**: Blur radius for the glow/softening pass.
 
-God Rays:
+"God Rays":
   author: VIDVOX
   source: "https://github.com/neilmendoza/ofxPostProcessing/blob/master/src/GodRaysPass.cpp"
+  guide: |
+    Casts volumetric god-ray shafts from bright regions.
+    - **Light Alignment**: Alignment of light direction to the view.
+    - **Light Position**: Screen-space origin of the rays.
+    - **Quality**: Sample quality (Low / Mid / High).
 
-Gradient (Sashimono):
-  author: Sashimono Edit
+"Gradient (Sashimono)":
+  author: "Sashimono Edit"
   license: MIT
+  guide: |
+    Applies a directional gradient wash over the layer.
+    - **Strength**: Overall effect strength.
+    - **Start Color**: Gradient start color.
+    - **End Color**: Gradient end color.
+    - **Color Mix**: How colors are blended.
 
-Halo Glow:
-  author: PALF MovieWorks
+"Halo Glow":
+  author: "PALF MovieWorks"
   license: MIT
   source: "https://github.com/palf-gh/HaloGlow"
+  guide: |
+    Multi-scale screen glow with soft-knee extraction, HDR-safe octave roll-off, and two-colour tint.
+    - **Intensity**: Overall effect strength.
+    - **Size**: Scale of the pattern or kernel.
+    - **Threshold**: Brightness cutoff for the effect.
+    - **Threshold Softness**: Softness of the glow extraction knee.
 
-Highlighter Overlay:
+"Highlighter Overlay":
   author: VIDVOX
+  guide: |
+    Draws a highlighting bounding box on top of the input image.
+    - **Box Width**: Adjusts box width.
+    - **Box Height**: Adjusts box height.
+    - **Border Size**: Adjusts border size.
+    - **Box Center**: Adjusts box center.
 
-Holospot Prism:
-  author: Dmitry Kurash
+"Holospot Prism":
+  author: "Dmitry Kurash"
   license: MIT
   source: "https://github.com/dmitrykurash/holospot"
+  guide: |
+    Physically-based holographic diffraction grating foil (Prism Rainbow: thin-phase sinusoidal grating with Bessel order efficiencies, CIE spectral dispersion, clear coat, and micro-waviness).
+    - **Pattern**: Adjusts pattern.
+    - **Pitch (nm)**: Adjusts pitch (nm).
+    - **Groove Depth (nm)**: Adjusts groove depth (nm).
+    - **Groove Angle**: Adjusts groove angle.
 
-Inner Halftone (Sashimono):
-  author: Sashimono Edit
+"Inner Halftone (Sashimono)":
+  author: "Sashimono Edit"
   license: MIT
+  guide: |
+    Halftone dots clipped inside the layer silhouette.
+    - **X**: Adjusts x.
+    - **Y**: Adjusts y.
+    - **Blur**: Blur radius of the glow band.
+    - **Density**: Fill density / darkness.
 
-Inner Outline (Sashimono):
-  author: Sashimono Edit
+"Inner Outline (Sashimono)":
+  author: "Sashimono Edit"
   license: MIT
+  guide: |
+    Draws an outline inside the opaque silhouette.
+    - **Width**: Stroke or band width.
+    - **Blur**: Blur radius of the glow band.
+    - **Density**: Fill density / darkness.
+    - **Color**: Tint or stroke color.
 
-Inner Shadow (Sashimono):
-  author: Sashimono Edit
+"Inner Shadow (Sashimono)":
+  author: "Sashimono Edit"
   license: MIT
+  guide: |
+    Casts an inner shadow within the opaque silhouette.
+    - **X**: Adjusts x.
+    - **Y**: Adjusts y.
+    - **Blur**: Blur radius of the glow band.
+    - **Density**: Fill density / darkness.
 
 Kaleidoscope:
   author: VIDVOX
+  guide: |
+    Mirrors the image into a kaleidoscopic radial pattern.
+    - **Sides**: Adjusts sides.
+    - **Angle**: Rotation angle of the pattern.
+    - **Slidex**: Adjusts slidex.
+    - **Slidey**: Adjusts slidey.
 
-Lens Flare:
+"Lens Flare":
   author: VIDVOX
+  guide: |
+    Adds an optical lens-flare streak and hotspot.
+    - **Bias**: Adjusts bias.
+    - **Scale**: Pattern or cell scale.
+    - **Source Gain**: Adjusts source gain.
+    - **Chromatic Distortion**: Adjusts chromatic distortion.
 
-Line Screen:
+"Line Screen":
   author: VIDVOX
+  guide: |
+    Line-screen halftone made of parallel striped bands.
+    - **Sharpness**: Edge or pattern sharpness.
+    - **Offset**: Spatial offset.
+    - **Angle**: Rotation angle of the pattern.
+    - **Scale**: Pattern or cell scale.
 
-Long Shadow (Sashimono):
-  author: Sashimono Edit
+"Long Shadow (Sashimono)":
+  author: "Sashimono Edit"
   license: MIT
+  guide: |
+    Extends a long flat shadow from the silhouette.
+    - **Angle**: Rotation angle of the pattern.
+    - **Length**: Length of the light leak or shadow.
+    - **Density**: Fill density / darkness.
+    - **Fade**: Fade-out amount.
 
-Meta Image:
+"Meta Image":
   author: Toneburst
+  guide: |
+    Renders a meta-image mosaic of tiled mini copies.
+    - **Cell Size**: Pixel cell size.
+    - **Zoom Tile**: Adjusts zoom tile.
+    - **Mix**: Adjusts mix.
+    - **Mode**: Adjusts mode.
 
-Mosaic (Sashimono):
-  author: Sashimono Edit
+"Mosaic (Sashimono)":
+  author: "Sashimono Edit"
   license: MIT
+  guide: |
+    Mosaic tiles clipped to the layer silhouette.
+    - **Size**: Scale of the pattern or kernel.
 
 Multi-Border:
-  author: pixi-filters OutlineFilter
+  author: "pixi-filters OutlineFilter"
   license: MIT
+  guide: |
+    Borders round what is seen, each round the one before (Alight Motion's Multi-Border): pixi-filters' OutlineFilter (MIT, Copyright (c) 2013-2025 Mathew Groves, Chad Engler; pixi-filters 6.1.5, lib/outline/outline.mjs), its fragment shader's lines as they are, run once a pass on the pass before; its uniforms ISF's inputs: the thickness in pixels made a share of the picture as its apply() makes it (thickness / the input's size), the angle step from quality as its getAngleStep (2 pi / max(quality x 100, 1)). A thickness of 0 leaves that border out.
+    - **Border 1**: Adjusts border 1.
+    - **Colour 1**: Adjusts colour 1.
+    - **Border 2**: Adjusts border 2.
+    - **Colour 2**: Adjusts colour 2.
 
 Multi-Pixellate:
   author: VIDVOX
+  guide: |
+    Multi-scale pixellation with layered cell sizes.
+    - **Cell Size**: Pixel cell size.
+    - **Min Cell Size**: Adjusts min cell size.
+    - **R Seed**: Adjusts r seed.
+    - **Shape**: Shape of the pattern element.
 
-MultiFrame 2x2:
+"MultiFrame 2x2":
   author: VIDVOX
+  guide: |
+    buffers the last 3 frames and draws a 2x2 grid of the 4 current frames available.
+    - **Lag**: Adjusts lag.
+    - **Hue Shift**: Adjusts hue shift.
 
-MultiFrame 3x3:
+"MultiFrame 3x3":
   author: VIDVOX
+  guide: |
+    buffers the last 3 frames and draws a 2x2 grid of the 4 current frames available.
+    - **Lag**: Adjusts lag.
+    - **Hue Shift**: Adjusts hue shift.
 
 Neon:
   author: VIDVOX
   source: "https://github.com/neilmendoza/ofxPostProcessing/blob/master/src/GodRaysPass.cpp"
+  guide: |
+    Neon-style edge glow with colored light bleed.
+    - **Intensity**: Overall effect strength.
+    - **Gain**: Amplifies the glow contribution.
+    - **Neon Color**: Color of the neon glow.
 
-Noise (Sashimono):
-  author: Sashimono Edit
+"Noise (Sashimono)":
+  author: "Sashimono Edit"
   license: MIT
+  guide: |
+    Adds grain noise over the layer.
+    - **Strength**: Overall effect strength.
+    - **Monochrome**: Forces a monochrome look.
+    - **Animate**: Enables time-based animation.
+    - **Seed**: Random seed.
 
-Noise Pixellate:
+"Noise Pixellate":
   author: VIDVOX
+  guide: |
+    Pixellates the image with noise-driven cell variation.
+    - **Cell Size**: Pixel cell size.
+    - **Sig Gain**: Adjusts sig gain.
+    - **Mode**: Adjusts mode.
+    - **Shape**: Shape of the pattern element.
 
 Pixellate:
   author: VIDVOX
+  guide: |
+    Reduces the image to chunky pixel cells.
+    - **Cell Size**: Pixel cell size.
+    - **Shape**: Shape of the pattern element.
 
-RGB Halftone-lookaround:
+"RGB Halftone-lookaround":
   author: zoidberg
+  guide: |
+    RGB halftone with neighborhood lookaround sampling.
+    - **Grid Size**: Halftone grid cell size.
+    - **Smoothing**: Dot edge smoothing.
 
-RGB Halftone:
+"RGB Halftone":
   author: zoidberg
+  guide: |
+    RGB-channel halftone dots for a print-process look.
+    - **Grid Size**: Halftone grid cell size.
+    - **Smoothing**: Dot edge smoothing.
 
-Shadow (Sashimono):
-  author: Sashimono Edit
+"Shadow (Sashimono)":
+  author: "Sashimono Edit"
   license: MIT
+  guide: |
+    Casts a drop shadow from the opaque silhouette.
+    - **X**: Adjusts x.
+    - **Y**: Adjusts y.
+    - **Blur**: Blur radius of the glow band.
+    - **Density**: Fill density / darkness.
 
 Sketch:
   author: VIDVOX
+  guide: |
+    Converts the image into a pencil-sketch outline look.
+    - **Intensity**: Overall effect strength.
 
-Smoke Screen:
+"Smoke Screen":
   author: jackdavenport
+  guide: |
+    A smoke screen overlay effect.
+    - **Smoke Color**: Adjusts smoke color.
+    - **Smoke Intensity**: Adjusts smoke intensity.
+    - **Smoke Direction**: Adjusts smoke direction.
 
-Smudged Lens:
+"Smudged Lens":
   author: "Inigo Quilez ported by @colin_movecraft and VIDVOX"
+  guide: |
+    Blurs parts of an image as if the lens is smudged.
+    - **Dirt Size**: Scale of dirt blobs.
+    - **Dirt Thickness**: Coverage thickness of dirt.
+    - **Dirt Shape**: Shape character of dirt blobs.
+    - **Dirt Spread**: How widely dirt is scattered.
 
-Stripe Glitch (Sashimono):
-  author: Sashimono Edit
+"Stripe Glitch (Sashimono)":
+  author: "Sashimono Edit"
   license: MIT
+  guide: |
+    Slices the layer into glitchy horizontal stripes.
+    - **Count**: Number of repeats or elements.
+    - **Max Band Width**: Maximum stripe/band width.
+    - **Max Shift**: Maximum channel/pixel shift.
+    - **Color Fringe**: Chromatic fringe amount.
 
-Swirl Particles:
+"Swirl Particles":
   author: AMAGI
   license: MIT
   source: "https://github.com/fand/vfx-js"
+  guide: |
+    Luminous curl-noise particle fibers and firefly sparkles swirling over any text, logo, or shape silhouette with extruded 3D shading, bloom, and soft drop shadow.
+    - **Palette**: Adjusts palette.
+    - **Swirl Flow**: Adjusts swirl flow.
+    - **Curl Scale**: Adjusts curl scale.
+    - **Flow Speed**: Adjusts flow speed.
 
-Tiny Date Time Overlay:
+"Tiny Date Time Overlay":
   author: VIDVOX
+  guide: |
+    Draws a small (80x48 pixel) time / date stamp.
+    - **Char Color**: Adjusts char color.
+    - **Bg Color**: Adjusts bg color.
+    - **24 Hours**: Adjusts 24 hours.
+    - **Month First**: Adjusts month first.
 
 Toon:
   author: VIDVOX
+  guide: |
+    Posterizes shading and outlines edges for a toon look.
+    - **Normal Edge Threshold**: Sensitivity of toon edge outlines.
+    - **Q Level**: Posterization quantization levels.
 
-Triangle Mosaic:
+"Triangle Mosaic":
   author: VIDVOX
+  guide: |
+    Renders the input as a mesh of jittered triangles and lines.
+    - **Cell Size**: Pixel cell size.
+    - **Jitter**: Adjusts jitter.
+    - **Seed**: Random seed.
+    - **Outline Width**: Adjusts outline width.
 
 Triangles:
   author: VIDVOX
+  guide: |
+    Tiles the image into a triangular lattice pattern.
+    - **Cell Size**: Pixel cell size.
+    - **Style**: Adjusts style.
 
-Video Snake:
+"Video Snake":
   author: VIDVOX
+  guide: |
+    Makes a grid of frame delayed images.
+    - **Start Corner**: Adjusts start corner.
+    - **Columns**: Adjusts columns.
+    - **Rows**: Adjusts rows.
+    - **Direction**: Adjusts direction.
 
-Zooming Feedback:
+"Zooming Feedback":
   author: ""
+  guide: |
+    Creates a simple zooming feedback loop.
+    - **Pre Shift**: Shift applied before the feedback sample.
+    - **Feedback Level**: How much of the feedback loop returns.
+    - **Rotate Angle**: Rotation inside the feedback loop.
+    - **Zoom Level**: Zoom factor inside the feedback loop.
 
-v002 Crosshatch:
+"v002 Crosshatch":
   author: v002
+  guide: |
+    Crosshatched ink-style shading from luminance.
+    - **Invert**: Inverts the effect response.
+    - **Separation**: Spacing between hatch lines.
+    - **Greyscale**: Mix toward greyscale output.
+    - **Thickness**: Stroke thickness.
 
-v002 Light Leak:
+"v002 Light Leak":
   author: v002
+  guide: |
+    Adds an angled photographic light-leak wash.
+    - **Amount**: Overall effect strength.
+    - **Length**: Length of the light leak or shadow.
+    - **Angle**: Rotation angle of the pattern.
 
-v002 Vignette:
+"v002 Vignette":
   author: v002
+  guide: |
+    Darkens the frame edges with a classic vignette.
+    - **Vignette**: How dark the vignette gets.
+    - **Vignette Edge**: Where the vignette falloff begins.
+    - **Vignette Mix**: Mix of vignette over the source.
+
+am_blink:
+  guide: |
+    Switches the layer on and off a number of times per second.
+    - **Frequency**: Adjusts frequency.
+
+am_bumpmap:
+  guide: |
+    Lights the layer as if its brightness were a raised surface, for an embossed, textured look that keeps the colors.
+    - **Light Angle**: Adjusts light angle.
+    - **Height**: Vertical scale or relief height.
+    - **Ambient**: Adjusts ambient.
+    - **Shine**: Adjusts shine.
+
+am_checker:
+  guide: |
+    Draws a checkerboard over the opaque parts of the layer, or punches the checkers out of it.
+    - **Offset**: Spatial offset.
+    - **Count**: Number of repeats or elements.
+    - **Stretch**: Adjusts stretch.
+    - **Color**: Tint or stroke color.
+
+am_cmykhalftone:
+  guide: |
+    Redraws the layer like a magazine print: cyan, magenta, yellow and black dots on four rotated screens.
+    - **Amount**: Overall effect strength.
+    - **Strength**: Overall effect strength.
+    - **Black**: Adjusts black.
+    - **Angle**: Rotation angle of the pattern.
+
+am_contourgradient:
+  guide: |
+    Paints a two-color gradient outwards from the edges of the opaque parts of the layer, like a soft colored halo.
+    - **Color 1**: First tint color.
+    - **Color 2**: Second tint color.
+    - **Width**: Stroke or band width.
+    - **Alpha**: Adjusts alpha.
+
+am_contourlines:
+  guide: |
+    Draws outline rings around the opaque parts of the layer, for stacked sticker or neon outlines.
+    - **Color**: Tint or stroke color.
+    - **Outset**: Adjusts outset.
+    - **Width**: Stroke or band width.
+    - **Alpha**: Adjusts alpha.
+
+am_contourstrips:
+  guide: |
+    Draws stacked paper strips whose height follows the layer's brightness or opacity, like a ridge-line landscape.
+    - **Count**: Number of repeats or elements.
+    - **Height**: Vertical scale or relief height.
+    - **Angle**: Rotation angle of the pattern.
+    - **Thickness**: Stroke thickness.
+
+am_datamosh:
+  guide: |
+    Between the start and end times, in seconds from the beginning of the layer, the picture stops refreshing and is dragged around by the motion that follows, as if a key frame were missing. Video layers are smeared by their real motion, other layers by moving blocks.
+    - **Start**: Adjusts start.
+    - **End**: Adjusts end.
+    - **Intensity**: Overall effect strength.
+    - **Block Size**: Adjusts block size.
+
+am_dots:
+  guide: |
+    Draws a random but even pattern of soft dots over the layer, or uses the layer only as a mask for the dots.
+    - **Scale**: Pattern or cell scale.
+    - **Phase**: Phase offset across elements.
+    - **Radius**: Effect radius.
+    - **Feather**: Adjusts feather.
+
+am_edgedetect:
+  guide: |
+    Bright lines where the picture changes, dark elsewhere.
+    - **Strength**: Overall effect strength.
+
+am_edgeglow:
+  guide: |
+    Finds the edges in the layer and makes them glow like neon over a darkened picture.
+    - **Threshold**: Brightness cutoff for the effect.
+    - **Blur**: Blur radius of the glow band.
+    - **Spread**: How far the effect spreads.
+    - **Color**: Tint or stroke color.
+
+am_electricedges:
+  guide: |
+    Draws a crackling, glowing outline around the layer that jitters like electricity when Seed or Evolution is animated, with optional contour lines inside.
+    - **Distance**: Adjusts distance.
+    - **Thickness**: Stroke thickness.
+    - **Detail**: Adjusts detail.
+    - **Distortion**: Adjusts distortion.
+
+am_emboss:
+  guide: |
+    Applies an emboss effect using luminance gradients along a specified light angle.
+    - **Light Angle**: Adjusts light angle.
+    - **Strength**: Overall effect strength.
+
+am_fade:
+  guide: |
+    Fades the layer in at its start and out again at its end, over the times you set.
+    - **In**: Adjusts in.
+    - **Out**: Adjusts out.
+
+am_flicker:
+  guide: |
+    Flickers the opacity of the layer at random.
+    - **Frequency**: Adjusts frequency.
+    - **Strength**: Overall effect strength.
+    - **Seed**: Random seed.
+
+am_glowscan:
+  guide: |
+    Blurs and lights up only the parts of the layer whose brightness falls in a band; animate Position to sweep the glow from shadows to highlights.
+    - **Blur**: Blur radius of the glow band.
+    - **Position**: Center of the brightness band that glows.
+    - **Width**: Stroke or band width.
+    - **Softness**: Feather of the brightness band edges.
+
+am_grid:
+  guide: |
+    Draws grid lines over the opaque parts of the layer, or cuts them out of it.
+    - **Offset**: Spatial offset.
+    - **Count**: Number of repeats or elements.
+    - **Stretch**: Adjusts stretch.
+    - **Width**: Stroke or band width.
+
+am_halftone:
+  guide: |
+    Printed dots that grow where the picture is dark.
+    - **Size**: Scale of the pattern or kernel.
+    - **Angle**: Rotation angle of the pattern.
+
+am_halftonelines:
+  guide: |
+    Redraws the layer as printed lines that get thicker in dark areas and thinner in light ones.
+    - **Amount**: Overall effect strength.
+    - **Strength**: Overall effect strength.
+    - **Angle**: Rotation angle of the pattern.
+    - **Phase**: Phase offset across elements.
+
+am_innerglow:
+  guide: |
+    Adds a glow along the inside edges of the opaque parts of the layer.
+    - **Size**: Scale of the pattern or kernel.
+    - **Intensity**: Overall effect strength.
+    - **Color**: Tint or stroke color.
+
+am_iridescence:
+  guide: |
+    Covers the opaque parts of the layer with a flowing rainbow sheen, like oil on water or a soap bubble.
+    - **Scale**: Pattern or cell scale.
+    - **Evolution**: Adjusts evolution.
+    - **Hue Shift**: Adjusts hue shift.
+    - **Saturation**: Saturation of the glow.
+
+am_lensflare:
+  guide: |
+    A bright light with a halo, laid over the picture.
+    - **Center**: Center point of the effect.
+    - **Radius**: Effect radius.
+    - **Brightness**: Emboss brightness.
+    - **Color**: Tint or stroke color.
+
+am_lightglow:
+  guide: |
+    Adds a colored glow around the parts of the picture brighter than a threshold. Light Glow in AbsentMotion.
+    - **Size**: Scale of the pattern or kernel.
+    - **Threshold**: Brightness cutoff for the effect.
+    - **Intensity**: Overall effect strength.
+    - **Color**: Tint or stroke color.
+
+am_lightning:
+  guide: |
+    Draws a forked bolt of lightning between two points on the layer.
+    - **Start**: Adjusts start.
+    - **End**: Adjusts end.
+    - **Width**: Stroke or band width.
+    - **Detail**: Adjusts detail.
+
+am_longshadow:
+  guide: |
+    Casts long, parallel shadows from the opaque parts of the layer.
+    - **Angle**: Rotation angle of the pattern.
+    - **Length**: Length of the light leak or shadow.
+    - **Color**: Tint or stroke color.
+    - **Alpha**: Adjusts alpha.
+
+am_mosaic:
+  guide: |
+    Divides the layer into squares and fills each one with its average color.
+    - **Count**: Number of repeats or elements.
+    - **Stretch**: Adjusts stretch.
+    - **Offset**: Spatial offset.
+
+am_ominodiffusion:
+  guide: |
+    Redraws the layer in a small palette and drags the rounding error along a direction, for a glitchy dithered look that comes alive in motion.
+    - **Angle**: Rotation angle of the pattern.
+    - **Strength**: Overall effect strength.
+    - **Steps**: Adjusts steps.
+    - **Error Weight**: Adjusts error weight.
+
+am_pixelate:
+  guide: |
+    Turns the layer into blocks of one color each, taken from the middle of the block, on a grid centered on the layer (or on the frame with Screen Space). Stretch, Offset and Angle shape the grid and Vignette darkens each block toward its edges.
+    - **Size**: Scale of the pattern or kernel.
+    - **Stretch**: Adjusts stretch.
+    - **Offset**: Spatial offset.
+    - **Angle**: Rotation angle of the pattern.
+
+am_radialrays:
+  guide: |
+    Paints solid sunburst rays from a point over the opaque parts of the layer.
+    - **Center**: Center point of the effect.
+    - **Count**: Number of repeats or elements.
+    - **Width**: Stroke or band width.
+    - **Angle**: Rotation angle of the pattern.
+
+am_radialshadow:
+  guide: |
+    Casts long shadows from the opaque parts of the layer, spreading out away from a light point.
+    - **Light**: Adjusts light.
+    - **Length**: Length of the light leak or shadow.
+    - **Color**: Tint or stroke color.
+    - **Alpha**: Adjusts alpha.
+
+am_rays:
+  guide: |
+    Shines rays of light out from the bright parts of the layer, away from a center point.
+    - **Center**: Center point of the effect.
+    - **Length**: Length of the light leak or shadow.
+    - **Threshold**: Brightness cutoff for the effect.
+    - **Intensity**: Overall effect strength.
+
+am_rgbsplit:
+  guide: |
+    Splits the red, green and blue channels: the Center channel stays put and the other two shift in opposite directions along Angle. Light adds the shifted colors, Dark keeps them solid, Mask keeps only where all three overlap and Luma makes the fringes as opaque as they are bright.
+    - **Strength**: Overall effect strength.
+    - **Angle**: Rotation angle of the pattern.
+    - **Center**: Center point of the effect.
+    - **Mode**: Adjusts mode.
+
+am_ribbon:
+  guide: |
+    Draws a twisting ribbon of changing width across the opaque parts of the layer; animate Phase to make it flow, or punch it out of the layer.
+    - **Magnitude**: Adjusts magnitude.
+    - **Frequency**: Adjusts frequency.
+    - **Width**: Stroke or band width.
+    - **Phase**: Phase offset across elements.
+
+am_roughenedges:
+  guide: |
+    Eats into the edges of the opaque parts with noise, for a torn, worn or burnt outline.
+    - **Border**: Adjusts border.
+    - **Roughness**: Adjusts roughness.
+    - **Scale**: Pattern or cell scale.
+    - **Evolution**: Adjusts evolution.
+
+am_scanlines:
+  guide: |
+    Adds horizontal scanlines for a CRT monitor effect with optional vertical rolling.
+    - **Line Spacing**: Adjusts line spacing.
+    - **Darkness**: Adjusts darkness.
+    - **Roll Speed**: Adjusts roll speed.
+
+am_sharpen:
+  guide: |
+    Applies an unsharp mask using a 3x3 neighborhood to enhance fine details.
+    - **Strength**: Overall effect strength.
+    - **Radius**: Effect radius.
+
+am_simplestarfield:
+  guide: |
+    Scatters small stars in layers of depth over the opaque parts of the layer. Position moves the field with parallax, Depth flies through it, Scale zooms it, Size and Feather shape each star and Amount sets how many there are.
+    - **Position**: Center of the brightness band that glows.
+    - **Depth**: Adjusts depth.
+    - **Scale**: Pattern or cell scale.
+    - **Size**: Scale of the pattern or kernel.
+
+am_smoothbevel:
+  guide: |
+    Gives the opaque parts of the layer a smooth, rounded bevel lit from one side.
+    - **Size**: Scale of the pattern or kernel.
+    - **Light Angle**: Adjusts light angle.
+    - **Depth**: Adjusts depth.
+    - **Intensity**: Overall effect strength.
+
+am_softglow:
+  guide: |
+    Screens a soft, blurred copy of the picture over it for a dreamy glow, mostly from the highlights.
+    - **Size**: Scale of the pattern or kernel.
+    - **Brightness**: Emboss brightness.
+    - **Contrast**: Contrast of the dot response.
+    - **Highlights**: Adjusts highlights.
+
+am_star:
+  guide: |
+    Draws one glowing star on the layer.
+    - **Position**: Center of the brightness band that glows.
+    - **Radius**: Effect radius.
+    - **Brightness**: Emboss brightness.
+    - **Shine**: Adjusts shine.
+
+am_starfield:
+  guide: |
+    Fills the opaque parts of the layer with a deep field of stars. Offset moves through the field, with nearby stars moving farther than distant stars.
+    - **Offset**: Spatial offset.
+    - **Scale**: Pattern or cell scale.
+    - **Brightness**: Emboss brightness.
+    - **Dark Matter**: Adjusts dark matter.
+
+am_stripes:
+  guide: |
+    Draws a pattern of stripes over the opaque parts of the layer, or punches the stripes out of it.
+    - **Count**: Number of repeats or elements.
+    - **Width**: Stroke or band width.
+    - **Angle**: Rotation angle of the pattern.
+    - **Phase**: Phase offset across elements.
+
+am_unsharpmask:
+  guide: |
+    Sharpens by adding back the difference between the layer and a blurred copy of it. Strength sets how wide the blur is, Amount how much is added back, and Threshold above 50% leaves small differences alone.
+    - **Strength**: Overall effect strength.
+    - **Amount**: Overall effect strength.
+    - **Threshold**: Brightness cutoff for the effect.
+
+am_vhs:
+  guide: |
+    Looks like an old video tape: color bleed, smeared lines, scanlines, tape noise and rolling tracking bands.
+    - **Color Bleed**: Adjusts color bleed.
+    - **Smear**: Adjusts smear.
+    - **Scanlines**: Adjusts scanlines.
+    - **Noise**: Adjusts noise.
+
+am_vignette:
+  guide: |
+    Darkens the layer toward its edges outside a rounded shape: Size sets the shape, Roundness how round it is, Feather how soft its edge is, Strength how dark it gets and Tint how much it takes on Color. Punch Out makes the edges transparent instead.
+    - **Size**: Scale of the pattern or kernel.
+    - **Strength**: Overall effect strength.
+    - **Roundness**: Adjusts roundness.
+    - **Feather**: Adjusts feather.
+
+am_voronoicells:
+  guide: |
+    Fills the opaque parts of the layer with a pattern of cells around randomly placed points.
+    - **Scale**: Pattern or cell scale.
+    - **Phase**: Phase offset across elements.
+    - **Line Width**: Adjusts line width.
+    - **Color 1**: First tint color.
+
+aura:
+  guide: |
+    Soft aura halo and subtle bloom lift for Kinetic Array Vism pack.
+    - **Glow**: Glow intensity.
+    - **Halo Radius**: Radius of the soft halo.
+    - **Aura Tint**: Tint color of the aura.
+
+crt_finish:
+  guide: |
+    CRT finish with bloom and phosphor radiance.
+    - **Parallax**: Adjusts parallax.
+
+depth_scanner:
+  guide: |
+    Depth-buffer silhouette outlines with an animated Z scanner pulse.
+    - **Scan Distance**: Adjusts scan distance.
+    - **Band Width**: Adjusts band width.
+    - **Outline Strength**: Adjusts outline strength.
+    - **Auto Speed**: Adjusts auto speed.
+
+dot_screen:
+  guide: |
+    Angled dot-screen halftone (three.js port).
+    - **Center X**: Horizontal center.
+    - **Angle**: Rotation angle of the pattern.
+    - **Scale**: Pattern or cell scale.
+    - **T Size X**: Adjusts t size x.
+
+film:
+  guide: |
+    Film grain and optional greyscale projection look.
+    - **Intensity**: Overall effect strength.
+    - **Grayscale**: Mix toward greyscale output.
+
+fine_grain:
+  guide: |
+    Fine photographic grain over the whole image.
+    - **Amount**: Overall effect strength.
+    - **Size**: Scale of the pattern or kernel.
+    - **Boil every (frames; 0 still)**: Adjusts boil every (frames; 0 still).
+    - **Shadows**: Adjusts shadows.
+
+grain:
+  guide: |
+    Stochastic grain that turns opacity into dotted coverage.
+    - **Grain size**: Adjusts grain size.
+    - **Seed**: Random seed.
+
+halftone:
+  guide: |
+    Print-style halftone (three.js port).
+    - **Radius**: Effect radius.
+    - **Rotate R**: Adjusts rotate r.
+    - **Rotate G**: Adjusts rotate g.
+    - **Rotate B**: Adjusts rotate b.
+
+halo_glow:
+  guide: |
+    Multi-scale screen glow with soft-knee extraction, HDR-safe octave roll-off, and two-colour tint.
+    - **Intensity**: Overall effect strength.
+    - **Size**: Scale of the pattern or kernel.
+    - **Threshold**: Brightness cutoff for the effect.
+    - **Threshold Softness**: Softness of the glow extraction knee.
+
+motion:
+  guide: |
+    Array choreography that spreads, waves, and spins group children.
+    - **Spread**: How far the effect spreads.
+    - **Wave**: Vertical wave amplitude.
+    - **Spin**: Rotation amplitude per element.
+    - **Tempo**: Motion tempo.
+
+sdf_neon:
+  guide: |
+    Neon glow along the layer's signed-distance field.
+    - **Contour Rings**: Adjusts contour rings.
+    - **Line Width**: Adjusts line width.
+    - **Pulse Speed**: Adjusts pulse speed.
+    - **Glow Strength**: Adjusts glow strength.
+
+sl_ascii_binary:
+  guide: |
+    Redraws the image as text characters, like an old terminal.
+    - **Columns**: Adjusts columns.
+    - **Boldness**: Adjusts boldness.
+    - **Color Mode**: Adjusts color mode.
+    - **Tint r**: Adjusts tint r.
+
+sl_ascii_boxes:
+  guide: |
+    Redraws the image as text characters, like an old terminal.
+    - **Columns**: Adjusts columns.
+    - **Boldness**: Adjusts boldness.
+    - **Color Mode**: Adjusts color mode.
+    - **Tint r**: Adjusts tint r.
+
+sl_ascii_dense:
+  guide: |
+    Redraws the image as text characters, like an old terminal.
+    - **Columns**: Adjusts columns.
+    - **Boldness**: Adjusts boldness.
+    - **Color Mode**: Adjusts color mode.
+    - **Tint r**: Adjusts tint r.
+
+sl_ascii_hex:
+  guide: |
+    Redraws the image as text characters, like an old terminal.
+    - **Columns**: Adjusts columns.
+    - **Boldness**: Adjusts boldness.
+    - **Color Mode**: Adjusts color mode.
+    - **Tint r**: Adjusts tint r.
+
+sl_ascii_light:
+  guide: |
+    Redraws the image as text characters, like an old terminal.
+    - **Columns**: Adjusts columns.
+    - **Boldness**: Adjusts boldness.
+    - **Color Mode**: Adjusts color mode.
+    - **Tint r**: Adjusts tint r.
+
+sl_bloom:
+  guide: |
+    Makes bright areas glow and bleed into their surroundings.
+    - **Intensity**: Overall effect strength.
+    - **Threshold**: Brightness cutoff for the effect.
+    - **Softness**: Feather of the brightness band edges.
+    - **Knee**: Soft-knee width around the bloom threshold.
+
+sl_connected_dots:
+  guide: |
+    Turns the image into points linked to their neighbors: tone graphs, ink blobs or fading plexus lines. Points can drift so links form and break.
+    - **Mode**: Adjusts mode.
+    - **Spacing**: Gap between pattern elements.
+    - **Jitter**: Adjusts jitter.
+    - **Cutoff**: Adjusts cutoff.
+
+sl_crt:
+  guide: |
+    An old CRT screen: scanlines, phosphor glow and signal noise.
+    - **Mask Scale**: Adjusts mask scale.
+    - **Scanline Intensity**: Adjusts scanline intensity.
+    - **Mask Intensity**: Adjusts mask intensity.
+    - **Barrel Distortion**: Adjusts barrel distortion.
+
+sl_dithering:
+  guide: |
+    Reduces the image to a few colors with ordered or textured dithering patterns.
+    - **Algorithm**: Adjusts algorithm.
+    - **Pixel Size**: Adjusts pixel size.
+    - **Strength**: Overall effect strength.
+    - **Levels**: Adjusts levels.
+
+sl_dot_grid:
+  guide: |
+    A precise grid of dots locked to the artboard, each sized by the tone beneath it.
+    - **Shape**: Shape of the pattern element.
+    - **Spacing**: Gap between pattern elements.
+    - **Min Dot**: Adjusts min dot.
+    - **Max Dot**: Adjusts max dot.
+
+sl_flares:
+  guide: |
+    Light flares on the brightest points: crosses, stars, starbursts or anamorphic streaks.
+    - **Threshold**: Brightness cutoff for the effect.
+    - **Isolation**: Adjusts isolation.
+    - **Intensity**: Overall effect strength.
+    - **Rays**: Adjusts rays.
+
+sl_focus_blur:
+  guide: |
+    Blur that varies across the frame: depth of field, tilt-shift, radial focus or tone-based, with Gaussian, lens bokeh or motion streaks.
+    - **Blur From**: Adjusts blur from.
+    - **Kind**: Adjusts kind.
+    - **Radius**: Effect radius.
+    - **Motion Angle**: Adjusts motion angle.
+
+sl_gradient:
+  guide: |
+    Mesh gradient wash over the image.
+    - **Active Points**: Adjusts active points.
+    - **Point 1 Color r**: Adjusts point 1 color r.
+    - **Point 1 Weight**: Adjusts point 1 weight.
+    - **Point 2 Color r**: Adjusts point 2 color r.
+
+sl_gradient_map:
+  guide: |
+    Recolors the image by brightness using a color ramp you edit.
+    - **Amount**: Overall effect strength.
+    - **Invert**: Inverts the effect response.
+
+sl_halftone:
+  guide: |
+    Turns the image into printed dot screens.
+    - **Shape**: Shape of the pattern element.
+    - **Spacing**: Gap between pattern elements.
+    - **Dot Size**: Size of each halftone dot.
+    - **Dot Min**: Adjusts dot min.
+
+sl_ink:
+  guide: |
+    Smeared glow and fluid bleed for neon, ink-like edges.
+    - **Detail Blend**: Adjusts detail blend.
+    - **Bleed Strength**: Adjusts bleed strength.
+    - **Flow Direction**: Adjusts flow direction.
+    - **Drip Length**: Adjusts drip length.
+
+sl_lumen_print:
+  guide: |
+    An analog sun print: toned shadows, solarized highlights, halation, burned edges and grain.
+    - **Amount**: Overall effect strength.
+    - **Exposure**: Adjusts exposure.
+    - **Contrast**: Contrast of the dot response.
+    - **Solarize**: Adjusts solarize.
+
+sl_outline:
+  guide: |
+    Draws outlines around text, cutouts or the shapes in the image: solid, double, dashed or scalloped, repeated as rings.
+    - **Outline**: Outline thickness/intensity.
+    - **Threshold**: Brightness cutoff for the effect.
+    - **Style**: Adjusts style.
+    - **Ring Gap**: Adjusts ring gap.
+
+sl_pattern_bars:
+  guide: |
+    Rebuilds the image from repeating graphic patterns, light to dark.
+    - **Cell Size**: Pixel cell size.
+    - **Color Mode**: Adjusts color mode.
+    - **Tint r**: Adjusts tint r.
+    - **Background**: Adjusts background.
+
+sl_pattern_candles:
+  guide: |
+    Rebuilds the image from repeating graphic patterns, light to dark.
+    - **Cell Size**: Pixel cell size.
+    - **Color Mode**: Adjusts color mode.
+    - **Tint r**: Adjusts tint r.
+    - **Background**: Adjusts background.
+
+sl_pattern_shapes:
+  guide: |
+    Rebuilds the image from repeating graphic patterns, light to dark.
+    - **Cell Size**: Pixel cell size.
+    - **Color Mode**: Adjusts color mode.
+    - **Tint r**: Adjusts tint r.
+    - **Background**: Adjusts background.
+
+sl_photocopy:
+  guide: |
+    A worn photocopy: crushed toner, speckle, streaks, misregistration and folds. Copies of copies degrade further.
+    - **Threshold**: Brightness cutoff for the effect.
+    - **Contrast**: Contrast of the dot response.
+    - **Generations**: Adjusts generations.
+    - **Amount**: Overall effect strength.
+
+sl_pixelation:
+  guide: |
+    Turns the image into large square pixels.
+    - **Cell Size**: Pixel cell size.
+    - **Aspect Ratio**: Adjusts aspect ratio.
+
+sl_plotter:
+  guide: |
+    Redraws the image as a pen plotter would: hatching, flow lines, contours, squiggles, a spiral or stipple.
+    - **Mode**: Adjusts mode.
+    - **Angle**: Rotation angle of the pattern.
+    - **Spacing**: Gap between pattern elements.
+    - **Pen Width**: Adjusts pen width.
+
+sl_posterize:
+  guide: |
+    Flattens the image into a few bands of color.
+    - **Levels**: Adjusts levels.
+    - **Gamma**: Tonal gamma response.
+    - **Mode**: Adjusts mode.
+
+sl_relief:
+  guide: |
+    Embosses or debosses the image into a lit surface: silver plate, letterpress, blind emboss or gold foil.
+    - **Relief**: Adjusts relief.
+    - **Height From**: Adjusts height from.
+    - **Depth**: Adjusts depth.
+    - **Bevel**: Adjusts bevel.
+
+sl_shape:
+  guide: |
+    A flat color silhouette: ellipse, rectangle, triangle, polygon, star, ring or blades. Blend it over photography or mask it.
+    - **Shape**: Shape of the pattern element.
+    - **SVG Colors**: Adjusts svg colors.
+    - **Corner Radius**: Rounds the filled background corners.
+    - **Sides**: Adjusts sides.
+
+sl_threshold:
+  guide: |
+    Turns the image into stark black and white at a cutoff you set.
+    - **Threshold**: Brightness cutoff for the effect.
+    - **Softness**: Feather of the brightness band edges.
+    - **Noise**: Adjusts noise.
+    - **Invert**: Inverts the effect response.
+
+sl_voxel:
+  guide: |
+    Rebuilds the image from isometric cubes, with brighter areas rising higher.
+    - **Cell Size**: Pixel cell size.
+    - **Depth**: Adjusts depth.
+    - **Max Height**: Adjusts max height.
+    - **Top Shade**: Adjusts top shade.
+
+stuck_dots:
+  guide: |
+    Halftone dots that stick to the subject's own shading.
+    - **Cell**: Halftone cell size.
+    - **Angle**: Rotation angle of the pattern.
+    - **Ink**: Ink coverage of the dots.
+    - **Lift**: Lifts shadow tones before spotting.
+
+typegpu_prism:
+  guide: |
+    TypeGPU ('use gpu') zero-copy compute filter with radial chromatic prism split.
+    - **Prism Spread**: Chromatic split distance.
+    - **Radial Twist**: Twist angle of the radial split.

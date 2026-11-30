@@ -1,0 +1,215 @@
+archimedean_spiral:
+  author: Phill T
+  guide: |
+    Places copies along an Archimedean spiral (r = a + b·θ) with evenly spaced turns.
+    - **Initial Radius a**: Inner starting radius of the spiral.
+    - **Growth Rate b**: Distance between successive turns.
+    - **Turns**: How many full revolutions to cover.
+    - **Point Count**: Number of points along the spiral.
+
+butterfly_curve:
+  author: Phill T
+  guide: |
+    Places copies along Temple Fay's butterfly curve in polar form.
+    - **Scale**: Overall size of the curve.
+    - **Point Count**: Number of points sampled along the curve.
+
+concentric_rings:
+  author: Phill T
+  guide: |
+    Places copies on concentric circles with optional size falloff toward the centre.
+    - **Max Radius**: Radius of the outermost ring.
+    - **Ring Count**: Number of concentric rings.
+    - **Points Per Ring**: How many points sit on each ring.
+    - **Size Falloff**: 0 keeps sizes uniform; 1 shrinks points toward the centre.
+
+cone:
+  author: Phill T
+  guide: |
+    Places copies on a cone surface (optional base cap), with 3D rotation and perspective projection.
+    - **Base Radius**: Radius at the cone's base.
+    - **Height**: Apex-to-base length.
+    - **Point Count**: How many surface points to place.
+    - **Perspective**: Projection depth; 0 is orthographic.
+
+cube:
+  author: Phill T
+  guide: |
+    Places copies evenly across the six faces of a cube, with 3D rotation, perspective, and backface culling.
+    - **Half-size**: Distance from cube centre to a face.
+    - **Point Count**: Total points distributed over the faces.
+    - **Rotation X / Y / Z**: View orientation in degrees.
+    - **Perspective**: Projection depth; 0 is orthographic.
+
+cylinder:
+  author: Phill T
+  guide: |
+    Places copies on a cylinder barrel (optional end caps), with 3D rotation and perspective.
+    - **Radius**: Barrel radius.
+    - **Height**: Cylinder length.
+    - **Point Count**: How many surface points to place.
+    - **Perspective**: Projection depth; 0 is orthographic.
+
+epitrochoid:
+  author: Phill T
+  guide: |
+    Places copies along an epitrochoid (circle rolling outside a fixed circle)—the outer-rolling spirograph family.
+    - **Fixed Radius R**: Radius of the fixed circle.
+    - **Rolling Radius r**: Radius of the outer rolling circle.
+    - **Pen Distance d**: Offset from the rolling centre to the pen.
+    - **Revolutions / Point Count**: How many rolls to draw and how densely to sample.
+
+galaxy_spiral:
+  author: Phill T
+  guide: |
+    Places copies on logarithmic spiral arms with random scatter for a galaxy / swirl look.
+    - **Scale**: Overall size of the arms.
+    - **Arm Count**: Number of spiral arms.
+    - **Tightness**: How tightly the arms wind.
+    - **Scatter / Seed**: Random offset from each arm and the RNG seed.
+
+heart_curve:
+  author: Phill T
+  guide: |
+    Places copies along a classic parametric heart curve.
+    - **Scale**: Overall size of the heart.
+    - **Point Count**: Number of points along the curve.
+
+helix_points:
+  author: Phill T
+  guide: |
+    Places copies along a 3D helix (coil / spring / DNA-style path) with perspective projection.
+    - **Radius**: Coil radius.
+    - **Height**: Vertical length of the helix.
+    - **Turns**: Number of coil wraps.
+    - **Perspective**: Projection depth; 0 is orthographic.
+
+honeycomb:
+  author: Phill T
+  guide: |
+    Places copies on a hexagonal grid (every other row offset by half a cell).
+    - **Cell Size**: Distance between neighbouring cell centres.
+    - **Columns**: Number of cells across.
+    - **Rows**: Number of cells down.
+
+hypotrochoid:
+  author: Phill T
+  guide: |
+    Places copies along a hypotrochoid (circle rolling inside a fixed circle)—the classic spirograph family.
+    - **Outer Radius R**: Radius of the fixed outer circle.
+    - **Inner Radius r**: Radius of the rolling inner circle.
+    - **Pen Distance d**: Offset from the inner centre to the pen.
+    - **Revolutions / Point Count**: How many rolls to draw and how densely to sample.
+
+lissajous:
+  author: Phill T
+  guide: |
+    Places copies along a Lissajous curve (frequency ratio and phase make figures-of-eight, knots, weaves).
+    - **Width A / Height B**: Amplitudes on X and Y.
+    - **Frequency A / B**: Horizontal and vertical frequencies.
+    - **Phase delta**: Phase offset in degrees between the axes.
+    - **Point Count**: Number of points along the curve.
+
+lorenz_attractor:
+  author: Phill T
+  guide: |
+    Iterates the Lorenz ODEs into the iconic butterfly-shaped strange attractor, then projects it in 3D.
+    - **Scale**: Overall display size.
+    - **Rho / Sigma / Beta**: Lorenz parameters (chaos, rotation rate, damping).
+    - **Iterations / Step Size dt**: How many points to integrate and the integrator step.
+    - **Perspective**: Projection depth; 0 is orthographic.
+
+mobius_strip:
+  author: Phill T
+  guide: |
+    Places copies on a Möbius strip surface (a band with a half-twist), with 3D rotation and perspective.
+    - **Radius R**: Major radius of the strip.
+    - **Half-width w**: Half the band width.
+    - **Point Count**: How many surface points to place.
+    - **Perspective**: Projection depth; 0 is orthographic.
+
+platonic_solids:
+  author: Phill T
+  guide: |
+    Places copies at the vertices of a chosen Platonic solid, with optional face subdivision for denser coverage.
+    - **Scale / Radius**: Overall size of the solid.
+    - **Solid Type**: 0 tetrahedron, 1 cube, 2 octahedron, 3 dodecahedron, 4 icosahedron.
+    - **Subdivisions**: Splits each face for more points.
+    - **Perspective**: Projection depth; 0 is orthographic.
+
+rose_curve:
+  author: Phill T
+  guide: |
+    Places copies along a polar rose (r = radius·cos(k·θ)); odd k → k petals, even k → 2k; fractional k spirals.
+    - **Radius**: Overall size of the rose.
+    - **k**: Petal / winding parameter.
+    - **Count**: Number of points along the curve.
+
+sierpinski_triangle:
+  author: Phill T
+  guide: |
+    Places copies at the vertices of a recursively subdivided Sierpinski triangle (centre triangles removed).
+    - **Scale / Side Length**: Side length of the outer triangle.
+    - **Depth**: Recursion depth (0 ≈ 3 points; higher depths grow fast).
+
+sphere:
+  author: Phill T
+  guide: |
+    Places copies on a sphere surface via the Fibonacci / golden-spiral packing, with perspective and backface culling.
+    - **Radius**: Sphere radius.
+    - **Point Count**: How many surface points to place.
+    - **Rotation X / Y / Z**: View orientation in degrees.
+    - **Perspective**: Projection depth; 0 is orthographic.
+
+superellipse:
+  author: Phill T
+  guide: |
+    Places copies along a superellipse / squircle boundary (|x/a|^n + |y/b|^n = 1).
+    - **Width a / Height b**: Half-widths on X and Y.
+    - **Exponent n**: Shape: 1 diamond, 2 ellipse, 4 squircle, large n ≈ rectangle.
+    - **Point Count**: Number of points along the boundary.
+
+superformula:
+  author: Phill T
+  guide: |
+    Places copies along Gielis' superformula—one equation for circles, stars, flowers, blobs and more.
+    - **Scale**: Overall size.
+    - **m**: Symmetry / number of lobes.
+    - **a / b / n1 / n2 / n3**: Rounding and exponent knobs that reshape the outline.
+    - **Point Count**: Number of points along the curve.
+
+torus:
+  author: Phill T
+  guide: |
+    Places copies on a torus (donut) surface with 3D rotation, perspective, and backface culling.
+    - **Major Radius R**: Distance from tube centre to torus centre.
+    - **Minor Radius r**: Tube thickness.
+    - **Point Count**: How many surface points to place.
+    - **Perspective**: Projection depth; 0 is orthographic.
+
+trefoil_knot:
+  author: Phill T
+  guide: |
+    Places copies along a 3D trefoil knot path, with rotation and perspective projection.
+    - **Scale**: Overall size of the knot.
+    - **Point Count**: Number of points along the path.
+    - **Rotation X / Y / Z**: View orientation in degrees.
+    - **Perspective**: Projection depth; 0 is orthographic.
+
+wave_grid:
+  author: Phill T
+  guide: |
+    Builds a grid whose Z is displaced by layered sine waves, then perspective-projects it as undulating terrain.
+    - **Grid Width / Height**: Extents of the grid plane.
+    - **Columns / Rows**: Point resolution across the grid.
+    - **Wave Amplitude / Frequency**: Height and spatial frequency of the waves.
+    - **Phase**: Wave phase—drive with time/frame to animate.
+
+wave_interference:
+  author: Phill T
+  guide: |
+    Places a grid of copies sized by the combined amplitude of two circular wave sources (interference bands).
+    - **Grid Size**: Extent of the sampling grid.
+    - **Resolution**: Points per side.
+    - **Source 1 / 2 X·Y**: Positions of the two wave centres.
+    - **Wavelength**: Spatial wavelength of both sources.

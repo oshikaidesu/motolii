@@ -1,0 +1,46 @@
+noise:
+  author: motolii
+  guide: |
+    Smooth Perlin-style noise over time as a modulator (0–1 hashed lattice). Wire onto a property’s `_by`.
+    - **Minimum**: Low end of the mapped range.
+    - **Maximum**: High end of the mapped range.
+    - **Frequency**: Noise advance rate (Hz).
+    - **Offset**: Phase offset along the noise.
+    - **Delay**: Per-copy phase stagger (engine `stagger`).
+    - **Seed**: Hash seed for the lattice.
+
+oscillator:
+  author: motolii
+  guide: |
+    Sine oscillator mapped to 0–1 as a Cavalry-style modulator. Wire onto a property’s `_by`.
+    - **Minimum**: Low end of the mapped range.
+    - **Maximum**: High end of the mapped range.
+    - **Frequency**: Cycles per second.
+    - **Offset**: Phase in turns.
+    - **Delay**: Per-copy phase difference (engine `stagger`).
+
+random:
+  author: motolii
+  guide: |
+    Fixed per-copy random value from Seed (stable across frames). Wire onto a property’s `_by`.
+    - **Minimum**: Low end of the mapped range.
+    - **Maximum**: High end of the mapped range.
+    - **Seed**: Draws the same value for the same copy.
+
+spring:
+  author: motolii
+  guide: |
+    Damped harmonic overshoot (1 − e^(−decay·t)·cos) as a modulator. Wire onto a property’s `_by`.
+    - **Minimum**: Low end of the mapped range.
+    - **Maximum**: High end of the mapped range.
+    - **Frequency**: Oscillation rate of the spring.
+    - **Offset**: Time offset before the spring starts.
+    - **Delay**: Per-copy start stagger (engine `stagger`).
+
+stagger:
+  author: motolii
+  guide: |
+    Linear 0→1 ramp across copies (plus Offset), clamped. Wire onto a property’s `_by`.
+    - **Minimum**: Low end of the mapped range.
+    - **Maximum**: High end of the mapped range.
+    - **Offset**: Shift added to each copy’s position in the ramp.

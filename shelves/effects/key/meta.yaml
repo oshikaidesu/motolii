@@ -1,45 +1,169 @@
 Chroma Key (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Removes a key color (e.g. green screen) with similarity and spill control.
+    - **Key Color**: Color to remove.
+    - **Similarity**: How close colors must be to key.
+    - **Smoothness**: Softness of the key edge.
+    - **Spill**: Reduce key-color spill on kept edges.
 
 Color Key (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Keys out a chosen color by tolerance.
+    - **Key Color**: Color to cut out.
+    - **Tolerance**: How wide the match is.
+    - **Feather**: Soften the cut edge.
+    - **Invert**: Keep the keyed color instead.
 
 Key Spill Cleaner:
   author: gl-chromakey
   license: MIT
   source: "https://github.com/bhj/gl-chromakey/blob/d8e616f6f61f72f4f7354c771f07e00e99d842d5/src/lib/shaders/fragmentShaderPaint.js"
+  guide: |
+    Removes key-color spill from kept edges after a chroma key.
+    - **Key Color**: Spill color to suppress.
+    - **Tolerance**: How widely spill is detected.
+    - **Spill**: How strongly spill is removed.
 
 Luma Key:
   author: "IMIMOT (ported from http://www.memo.tv/)"
+  guide: |
+    Keys the image by luminance threshold.
+    - **Threshold**: Luma cutoff.
+    - **Softness**: Soft transition around the cutoff.
 
 Luminance Key (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Keys by luminance, optionally keeping dark areas instead of bright.
+    - **Threshold**: Luma cutoff.
+    - **Smoothness**: Softness of the key edge.
+    - **Invert**: Keep dark areas instead of light.
 
 Mask (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Applies a geometric shape mask with feather.
+    - **Shape**: Mask shape.
+    - **Center X / Y**: Mask position.
+    - **Width / Height**: Mask size.
+    - **Feather / Invert**: Soft edge; invert the mask.
 
 Motion Mask:
   author: VIDVOX
+  guide: |
+    Masks based on motion versus a captured background.
+    - **Threshold**: Motion sensitivity.
+    - **Persistence**: How long motion stays in the mask.
+    - **Dilate / Blur**: Grow and soften the mask.
+    - **Reset BG / Output Mask**: Recapture background; show mask only.
 
 Opacity (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Sets overall opacity of the layer.
+    - **Opacity**: Transparency amount.
 
 Optical Flow Generator:
   author: VIDVOX / v002 / Andrew Benson
+  guide: |
+    Creates a raw optical-flow mask from the input image.
+    - **Scale**: Flow magnitude scale.
+    - **Offset**: Flow value offset.
+    - **Noise Removal**: Suppress noisy flow.
+    - **Mask Opacity**: Output opacity.
 
 Quad Mask:
   author: ""
+  guide: |
+    Masks with a four-corner quadrilateral.
+    - **Bottom/Top Left/Right**: Four corner points of the quad.
+    - **Invert Mask**: Invert the masked area.
+    - **Apply Mask**: How the mask is applied.
 
 Random Squares Mask:
   author: VIDVOX
+  guide: |
+    Masks with a grid of randomly thresholded squares.
+    - **Width**: Square size.
+    - **Offset**: Grid offset.
+    - **Alpha 1 / 2**: Alphas for passed/failed squares.
+    - **Seed / Random Threshold**: Random pattern controls.
 
 Shape Mask:
   author: VIDVOX
+  guide: |
+    Masks with a repeatable geometric shape.
+    - **Mask Shape Mode**: Which shape to use.
+    - **Shape Width / Height / Center**: Shape geometry.
+    - **Horizontal / Vertical Repeat**: Tiling of the shape.
+    - **Invert Mask / Apply Mask**: Invert and apply mode.
 
 Slit Scan Mask:
   author: VIDVOX
+  guide: |
+    Updates pixels only near slit lines, producing a slit-scan mask.
+    - **Spacing / Line Width**: Slit spacing and width.
+    - **Angle / Shift**: Orientation and phase.
+    - **Edge Sharpness**: Hardness of slit edges.
+
+am_chromakey:
+  guide: |
+    Removes one color, such as a green screen.
+    - **Key**: Color to remove.
+    - **Tolerance**: Match width.
+    - **Softness**: Edge softness.
+    - **Invert**: Invert the key.
+
+am_feather:
+  guide: |
+    Softens the alpha edges of the layer (inward or blur-alpha outward).
+    - **Blur**: Edge softness amount.
+    - **Mode**: Inward vs. blur-alpha style.
+
+am_lumakey:
+  guide: |
+    Removes the dark parts of the layer (or the light ones).
+    - **Threshold**: Luma cutoff.
+    - **Softness**: Soft transition.
+    - **Invert**: Key light areas instead of dark.
+
+am_mattechoker:
+  guide: |
+    Shrinks the opaque parts of the layer by eating into their edges.
+    - **Blur**: Edge processing radius.
+    - **Amount**: How much the matte is choked.
+    - **Softness**: Softness of the choked edge.
+
+am_radialwipe:
+  guide: |
+    Hides a wedge swept around Center from Start Angle (clock-hand wipe).
+    - **Progress**: Angle swept (animate for a transition).
+    - **Start / Center**: Start angle and pivot.
+    - **Feather / Count / Direction**: Soft edge, repeats, and both-ways sweep.
+
+am_smoothedges:
+  guide: |
+    Rounds and smooths opaque edges without changing interior colors.
+    - **Blur**: How much edges are rounded.
+    - **Mask**: Mask To Layer: only allow edges to move inward.
+
+am_solidmatte:
+  guide: |
+    Puts a solid color behind the layer, filling transparent parts.
+    - **Alpha**: Matte opacity.
+    - **Punch**: Punch Out: show only the color with the layer cut out.
+    - **Screen Space**: Fill the whole screen instead of the layer box.
+
+am_wipe:
+  guide: |
+    Hides the layer from two opposite sides (animate Start/End for a wipe).
+    - **Start / End**: Wipe positions from each side.
+    - **Angle**: Wipe direction.
+    - **Feather**: Softness of the wipe edge.

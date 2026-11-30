@@ -96,6 +96,62 @@ Only Guide:
       expect(guideOnly!.isEmpty, isTrue);
       expect(guideOnly.guide, 'Lightweight guide without attribution.');
     });
+
+    test('all shipped shelf meta.yaml files parse cleanly via Dart YAML and populate guides', () {
+      const dirs = [
+        '../shelves/expressions',
+        '../shelves/relations',
+        '../shelves/behaviours',
+        '../shelves/audio_fx',
+        '../shelves/solids',
+        '../shelves/create/cavalry',
+        '../shelves/create/over_footage',
+        '../shelves/create/repeats',
+        '../shelves/create/shapes',
+        '../shelves/effects/blur',
+        '../shelves/effects/color',
+        '../shelves/effects/distort',
+        '../shelves/effects/generate',
+        '../shelves/effects/geometry',
+        '../shelves/effects/glitch',
+        '../shelves/effects/key',
+        '../shelves/effects/move',
+        '../shelves/effects/stylize',
+        '../shelves/effects/transition',
+        '../shelves/effects/utility',
+      ];
+      clearShelfMetaCache();
+      addTearDown(clearShelfMetaCache);
+      var checked = 0;
+      final missing = <String>[];
+      for (final d in dirs) {
+        final dir = Directory(d);
+        if (!dir.existsSync()) continue;
+        for (final ent in dir.listSync()) {
+          if (ent is! File) continue;
+          final name = ent.path.split('/').last;
+          if (name.endsWith('.ui.js') || name == 'ui.js') continue;
+          if (!RegExp(
+            r'\.(fs|js|wgsl|css|af|lua)$',
+            caseSensitive: false,
+          ).hasMatch(name)) {
+            continue;
+          }
+          checked++;
+          final meta = shelfMetaOfFile(ent.path);
+          if (meta == null || meta.guide.isEmpty) {
+            missing.add(ent.path);
+          }
+        }
+      }
+      expect(checked, greaterThan(800));
+      expect(
+        missing,
+        isEmpty,
+        reason:
+            'Missing or unparseable meta.yaml guide for: ${missing.take(10).join(', ')}',
+      );
+    });
   });
 
   group('GuideTranslator markdown protection and caching', () {

@@ -1,83 +1,257 @@
 Bad TV:
   author: VIDVOX
+  guide: |
+    Simulates a bad TV signal with noise, distortion, scroll, and scan lines.
+    - **Noise Level**: Static/noise amount.
+    - **Distortion 1 / 2**: Horizontal waviness.
+    - **Speed / Scroll**: Animation and vertical roll.
+    - **Scan Lines**: Thickness, intensity, and offset of scan lines.
 
 Broken LCD:
   author: VIDVOX
+  guide: |
+    Broken-LCD look using value noise, flicker, and tinted glitch patches.
+    - **Flicker Level**: Overall flicker.
+    - **Pattern Style / Glitch Size**: Block pattern and scale.
+    - **Glitch Thickness / Spread / Smoothness**: Shape of broken regions.
+    - **Tint / Row Glitch**: Color wash and row-level corruption.
 
 Circular Feedback Mask:
   author: VIDVOX
+  guide: |
+    Feedback loop inside a circular mask with optional twirl.
+    - **Mask Radius**: Size of the feedback circle.
+    - **Feedback Rate / Fade Rate**: How fast frames accumulate and fade.
+    - **Twirl Amount**: Spin inside the mask.
+    - **Clear Buffer**: Reset the feedback buffer.
 
 Color Relookup:
   author: VIDVOX
+  guide: |
+    Remaps colors using a second lookup image; needs a lookup image input.
+    - **Lookup Image**: Second image used as the color LUT/source.
+    - **Mix Amount**: Blend between original and remapped colors.
 
 Comet Tails:
   author: VIDVOX
+  guide: |
+    Feedback motion blur based on pixel brightness for analog comet-trail streaks.
+    - **Absorption Rate**: How fast new bright pixels charge the trail.
+    - **Discharge Rate**: How fast trails fade.
 
 Convergence:
   author: VIDVOX
+  guide: |
+    CRT-style RGB convergence misalignment.
+    - **Horizontal / Vertical Magnitude**: Channel shift amounts.
+    - **Color Magnitude**: How strongly colors separate.
+    - **Mode**: Convergence style.
 
 Echo Trace:
   author: VIDVOX
+  guide: |
+    Pixels below a brightness threshold stop updating, leaving echo trails.
+    - **Threshold**: Brightness cutoff for updates.
+    - **Gain**: Brightness of held pixels.
+    - **Hard Cutoff / Invert**: Hard gate; invert which pixels freeze.
 
 FastMosh:
   author: VIDVOX
+  guide: |
+    Fast faked data-mosh look with keyframe updates and posterize.
+    - **Update Keyframe**: Force a fresh keyframe.
+    - **Update Rate**: How often frames refresh.
+    - **Sharpen / Blur / Posterize**: Look of the moshed frames.
+    - **Mode**: Mosh style.
 
 Glitch Shifter:
   author: VIDVOX
+  guide: |
+    Shifts image blocks for a glitch; optional second alt image.
+    - **Size**: Block size.
+    - **Horizontal / Vertical Amount**: Block shift amounts.
+    - **Randomize Size / Zoom**: Randomize block geometry.
+    - **Use Alt Image / Alt Image**: Pull blocks from a second image.
 
 Interlace Mirror:
   author: Carter Rosenberg
+  guide: |
+    Mirrors alternating interlaced lines horizontally and/or vertically.
+    - **Horizontal**: Mirror on horizontal interlacing.
+    - **Vertical**: Mirror on vertical interlacing.
 
 Interlace:
   author: Carter Rosenberg
+  guide: |
+    Draws interlaced line gaps across the image.
+    - **Line Size**: Thickness of interlaced lines.
 
 JPEG Block Corruption:
   author: VIDVOX
+  guide: |
+    Simulates over-compressed or corrupted JPEG block artifacts.
+    - **Block Size**: JPEG-style block size in pixels.
+    - **Quantize**: Color flattening.
+    - **Chroma Subsample**: Chroma resolution loss.
+    - **DC Corruption / Block Displace / Seed**: Block damage and randomness.
 
 Micro Buffer RGB:
   author: VIDVOX
+  guide: |
+    Buffers 8 recent frames with per-channel RGB delay (optional delay image).
+    - **Buffer Lag**: How fast the buffer advances.
+    - **Delay Mode**: How delays are applied.
+    - **Buffer**: Per-channel delay amounts (as a color).
+    - **Delay Image**: Optional image that drives delay.
 
 Micro Buffer:
   author: VIDVOX
+  guide: |
+    Buffers 8 recent frames and mixes delayed copies.
+    - **Buffer / Buffer 2 / Buffer 3**: Delay taps.
+    - **Buffer Lag**: How fast the buffer advances.
+    - **Mode**: How taps are combined.
 
 Pattern Glitch:
   author: VIDVOX
+  guide: |
+    Applies randomized glitch effects to different parts of the image.
+    - **Glitch Level**: Max glitch region size.
+    - **Glitch Rate**: How often new glitches appear.
+    - **Pattern Mode**: Pattern used to place glitches.
 
 Poly Glitch:
   author: VIDVOX
+  guide: |
+    Cuts the image into polygonal shards and resamples them.
+    - **Random Seed**: Pattern seed.
+    - **Poly Size / Size Gain**: Shard size and variation.
+    - **Sample Mode**: How shards sample the source.
 
 Random Freeze:
   author: VIDVOX
+  guide: |
+    Only part of the image updates; the rest stays frozen.
+    - **Size**: Max region that can update.
+    - **Max Blend Amount**: Blend of frozen vs. live.
+    - **Reset Image**: Clear the freeze buffer.
 
 Resize Glitch:
   author: VIDVOX
+  guide: |
+    Randomly rescales regions of the image for a resize glitch.
+    - **Random Frequency**: How often glitches trigger.
+    - **Glitch Now**: Force a glitch.
+    - **Level X / Y**: Horizontal and vertical scale amounts.
+    - **Center / Randomize**: Pivot and randomization flags.
 
 Shape Morph Feedback Mask:
   author: VIDVOX
+  guide: |
+    Feedback inside a morphing shape mask with twirl and fade.
+    - **Mask Radius / Shapes**: Mask size and morphing shapes.
+    - **Feedback Rate / Fade Rate**: Accumulation and fade.
+    - **Twirl Amount / Mix Point**: Spin and morph mix.
+    - **Clear Buffer**: Reset the feedback buffer.
 
 Slit Scan:
   author: VIDVOX
+  guide: |
+    Pixels update only near specified lines, creating a slit-scan look.
+    - **Spacing**: Distance between slit lines.
+    - **Line Width**: Width of each updating slit.
+    - **Angle / Shift**: Orientation and phase of the slits.
 
 Sorting Smear:
   author: VIDVOX
+  guide: |
+    Pixel-sorting smear that adapts over time horizontally and/or vertically.
+    - **Adapt Rate**: How fast the sort adapts.
+    - **Sort Rate**: Sorting intensity.
+    - **H Sort / V Sort**: Enable horizontal/vertical sorting.
+    - **Flush Buffer**: Reset the sort buffer.
 
 Stylize Glitch:
   author: VIDVOX
+  guide: |
+    Applies randomized stylized glitch effects to different parts of the image.
+    - **Glitch Level**: Max glitch region size.
+    - **Glitch Rate**: How often new glitches appear.
+    - **Style Mode**: Which stylize effect is applied.
 
 Time Glitch RGB:
   author: VIDVOX
+  guide: |
+    Buffers 8 recent frames and glitch-shifts them with per-channel delay.
+    - **Buffer / Buffer Lag**: Per-channel delay and buffer speed.
+    - **Size**: Glitch block size.
+    - **Horizontal / Vertical Amount**: Block shift amounts.
+    - **Randomize Size / Position / Zoom**: Randomize glitch geometry.
 
 Trail Mask:
   author: VIDVOX
+  guide: |
+    Pixels update only where a second mask image allows; needs a mask image.
+    - **Mask Image**: Second image controlling where pixels update.
+    - **Mask Size Mode**: How the mask is fitted.
+    - **Bright / Contrast**: Mask levels.
+    - **RGB Mode**: Treat mask channels separately.
 
 VHS Glitch:
   author: "David Lublin, original by Staffan Widegarn Åhlvik"
+  guide: |
+    VHS-style glitch with scanlines, grain, analog distort, and color bleed.
+    - **Auto Scan / Scanlines**: Automatic and manual scanline positions/sizes.
+    - **Grain Level**: Tape grain.
+    - **Analog Distort**: Horizontal wobble.
+    - **Bleed Amount / Colors**: Chromatic bleed strength and side colors.
 
 Vertical Tearing:
   author: VIDVOX
+  guide: |
+    Vertical tearing similar to running without VBL sync.
+    - **Tear Position**: Where the frame tears vertically.
 
 Y-C Time Blur:
   author: VIDVOX
+  guide: |
+    Converts to YIQ and applies separate feedback blur on Y and chroma.
+    - **Y Feedback Level**: Luma temporal blur.
+    - **C Feedback Level**: Chroma temporal blur.
+
+chroma:
+  guide: |
+    Lens chromatic fringe: pulls red and blue apart from green, stronger farther from the origin.
+    - **Amount**: Fringe strength.
+    - **Falloff**: How fringe grows with distance.
+    - **Twist**: Angular twist of the fringe.
+    - **Origin X / Y**: Center of the fringe.
+
+datamosh:
+  guide: |
+    Datamosh look: motion-warped blocks held like wrong-reference P-frames, refreshing on keyframes.
+    - **Keyframe**: How often a fresh frame is taken.
+    - **Residual**: How much moshed residual remains.
+    - **Range**: Motion search / mosh range.
+
+rgbshift:
+  guide: |
+    Shifts the red and blue channels apart (RGB split).
+    - **Amount**: Channel separation distance.
+    - **Angle**: Direction of the split.
+
+time_displacement:
+  guide: |
+    Each point shows the picture from frames ago (slit-scan time displacement), or eight past frames as hues.
+    - **Axis**: Direction across which delay increases.
+    - **Reach**: How far back in time the farthest edge goes.
+    - **Rainbow**: Show past frames as separate hues.
 
 v002 Glitch Analog:
   author: Vade / VIDVOX
+  guide: |
+    Emulates analog video interference, distortion, and sync issues; optional distortion image.
+    - **Distortion Image**: Optional second image driving distortion.
+    - **Distortion / Distortion Mix**: Warp amount and mix.
+    - **V Sync / H Sync**: Vertical and horizontal sync errors.
+    - **Scan Line Size / Mix**: Scan-line resolution artifact.

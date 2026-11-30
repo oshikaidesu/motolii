@@ -1,0 +1,28 @@
+bass_boost:
+  author: motolii
+  guide: |
+    Warm low-end punch with a soft-knee compressor. Apply via a layer’s Audio FX.
+    - **eq**: Low/mid/high shelf gains (6 : −1 : 1.5 dB).
+    - **comp**: Soft-knee compressor threshold/ratio (0.45 : 3).
+
+cathedral_reverb:
+  author: motolii
+  guide: |
+    Large-hall ambient tail with soft high-frequency damping. Apply via a layer’s Audio FX.
+    - **reverb**: Room size and damping (0.82 : 0.35).
+    - **highpass**: Cuts rumble below 120 Hz.
+
+radio_lofi:
+  author: motolii
+  guide: |
+    Vintage telephone / AM radio bandpass with gentle compression. Apply via a layer’s Audio FX.
+    - **bandpass**: Pass band 380–2800 Hz.
+    - **comp**: Gentle compressor (0.35 : 4).
+    - **eq**: Tone tilt (−4 : 3 : −6 dB).
+
+slapback_echo:
+  author: motolii
+  guide: |
+    Crisp 160 ms rhythmic delay for vocals and percussion. Apply via a layer’s Audio FX.
+    - **echo**: Delay ms and intensity (160 : 0.42).
+    - **highpass**: Cuts rumble below 140 Hz.

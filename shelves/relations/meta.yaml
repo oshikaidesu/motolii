@@ -1,0 +1,138 @@
+Around:
+  author: motolii
+  guide: |
+    Arranges related layers in a ring (optionally around a Leader). Needs multiple layers in the relation.
+    - **Radius**: Distance from the centre.
+    - **Offset**: Ring rotation (1 = full turn).
+    - **Tilt**: Tip the ring in depth about X.
+    - **Leader**: Optional centre layer; Centre offsets from it.
+    - **Lag**: Seconds each member trails Strength.
+
+Follow:
+  author: motolii
+  guide: |
+    Each layer trails a Leader’s position with per-index Lag (AE-style valueAtTime). Pick a `Leader` layer to activate.
+    - **Leader**: Layer to follow.
+    - **Lag**: Seconds of delay per place in the order.
+    - **Hand to**: Optional second leader to blend toward.
+    - **Handed**: 0–1 blend from Leader to Hand to.
+
+Gravity:
+  author: motolii
+  guide: |
+    Simulates falling onto a floor with bounce and friction (relation force, 60 fps).
+    - **Gravity**: Downward acceleration (stage units/s²).
+    - **Floor**: Y of the floor (bottom edge rests here).
+    - **Bounce**: Restitution on impact (0 stops, 1 keeps speed).
+    - **Friction**: Sideways speed lost each frame on the floor.
+
+Group:
+  author: motolii
+  guide: |
+    Alight Motion–style Move In: offsets, spreads, and scales members along Strength with Lag.
+    - **X**: Shared horizontal offset.
+    - **Y**: Shared vertical offset.
+    - **Spread**: 1 keeps join spacing; 0 collapses to the middle.
+    - **Lag**: Seconds each member trails Strength.
+    - **Scatter**: Extra per-layer random push.
+
+Letter:
+  author: motolii
+  guide: |
+    Pins each related layer to a letter of a split text Leader. Pick a `Leader` text layer (Split letters).
+    - **Leader**: Text layer whose letters to follow.
+    - **Letter**: 1-based starting letter for the first member.
+
+Orient:
+  author: motolii
+  guide: |
+    Auto-orients each layer to its motion heading (After Effects Auto-Orient).
+    - **Offset**: Degrees added to the heading for artwork facing.
+
+Push:
+  author: motolii
+  guide: |
+    Pushes layers out of a Leader’s Radius so none sit on it. Pick a `Leader` layer to activate.
+    - **Radius**: Push distance around the Leader.
+    - **Leader**: Layer that clears space around itself.
+
+Row:
+  author: motolii
+  guide: |
+    Places related layers in a line Gap apart about Centre or a Leader. Needs multiple layers.
+    - **Gap**: Spacing between neighbours.
+    - **Leader**: Optional centre layer.
+    - **Lag**: Seconds each member trails Strength.
+    - **Centre X**: Horizontal centre offset.
+    - **Centre Y**: Vertical centre offset.
+
+collide:
+  author: motolii
+  guide: |
+    Keeps layers from overlapping via d3-force collide.
+    - **Room**: Collision radius scale (× half width/height).
+    - **Hard**: Collision strength 0–1.
+
+flock:
+  author: motolii
+  guide: |
+    Reynolds boids: separation, alignment, cohesion, and Home pull. Needs multiple related layers.
+    - **Speed**: Cruise speed cap.
+    - **Apart**: Separation weight.
+    - **Together**: Cohesion weight.
+    - **Sight**: Neighbour perception radius.
+    - **Home**: Pull back toward each layer’s rest place.
+
+look:
+  author: motolii
+  guide: |
+    Turns every member to face the first layer in the relation (Look At).
+    - **Offset**: Degrees added to the look heading.
+
+shove:
+  author: motolii
+  guide: |
+    Wanders each layer with noise, then shoves overlaps apart. Needs multiple related layers.
+    - **Amount**: Noise wander amplitude.
+    - **Speed**: Noise time rate.
+    - **Room**: Extra padding while resolving overlaps.
+
+spring:
+  author: motolii
+  guide: |
+    Springs each layer toward its alone/home pose (Mass, Damping, Speed Limit).
+    - **Mass**: Inertia of the spring response.
+    - **Damping**: How quickly motion dies.
+    - **Speed Limit**: Max speed (stage units/s).
+
+stay:
+  author: motolii
+  guide: |
+    Remembers the strongest Falloff coverage (Highest) with Fade; move a Falloff shape across members.
+    - **Grow**: Size multiplier at full coverage.
+    - **Turn**: Rotation added at full coverage.
+    - **Lift**: Y offset at full coverage.
+    - **Fade**: How fast remembered coverage decays.
+
+swell:
+  author: motolii
+  guide: |
+    Scales members near Focus and shifts neighbours so gaps stay; one place depends on all others.
+    - **Focus**: X position that peaks the swell.
+    - **Reach**: Distance over which Focus falls off.
+    - **Grow**: Peak size multiplier at Focus.
+
+turns:
+  author: motolii
+  guide: |
+    Reveals words left-to-right with rise, swell, and lean-away. Needs multiple related layers in reading order.
+    - **Lag**: Seconds between each word’s entrance.
+    - **Rise**: How far up each word starts.
+    - **Lean**: How far neighbours lean from an entering word.
+
+wave:
+  author: motolii
+  guide: |
+    Adds a sine wave along the row based on each layer’s X and time.
+    - **Height**: Wave amplitude on Y.
+    - **Speed**: Wave cycles over time.

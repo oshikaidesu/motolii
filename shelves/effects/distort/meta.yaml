@@ -1,174 +1,769 @@
 Bump Distortion:
   author: carter rosenberg
+  guide: |
+    Radial bulge/pinch around a center point.
+    - **level**: Distortion strength (positive bulges, negative pinches).
+    - **radius**: Size of the affected circular region.
+    - **center**: Distortion center in normalized coordinates.
 
 Chromatic Aberration:
   author: VIDVOX
+  guide: |
+    Radial lens-style chromatic aberration that splits red and blue along lines from a center.
+    - **Amount**: How far the color channels separate.
+    - **Falloff**: How quickly the split fades toward the edges.
+    - **Center**: Chromatic center of the radial split.
+    - **Direction**: Which way the channel offset is applied.
 
 Circle Splash Distortion:
   author: VIDVOX
+  guide: |
+    Keeps pixels inside a circle and stretches outer pixels into radial streaks.
+    - **radius**: Circle that stays undistorted.
+    - **streaks**: How far outer samples stretch outward.
+    - **center**: Splash center.
 
 Circle Warp:
   author: VIDVOX
+  guide: |
+    Warps the image to fit inside a circle by mapping image height to circle height.
+    - **radius**: Circle size.
+    - **width**: Thickness/width of the warped band.
+    - **resultRotation**: Rotates the warped result.
 
 Circle Wrap Distortion:
   author: VIDVOX
+  guide: |
+    Wraps the frame into a circular ring or tunnel shape.
+    - **inputAngle**: Angular placement of the wrap.
+    - **inputRadius**: Radius of the circular wrap.
+    - **inputCenter**: Wrap center.
+    - **mirror**: Mirrors content across the wrap.
 
 Circular Duplicate (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Places rotated copies of the layer around a circle.
+    - **Count**: Number of duplicates around the ring.
+    - **Radius**: Distance of copies from the center.
+    - **Circumference**: Portion of the circle used.
+    - **Sync rotation**: Keeps each copy facing the same way while orbiting.
 
 Crop (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Crops the layer inward from each edge with optional soft falloff.
+    - **Top / Bottom / Left / Right**: Crop amounts per edge.
+    - **Feather**: Softens the crop boundary.
 
 Cubic Warp:
   author: carter rosenberg
+  guide: |
+    Applies a cubic radial lens warp around a center point.
+    - **level**: Warp strength (0 is a mild barrel term).
+    - **center**: Warp center.
 
 Diagonalize:
   author: VIDVOX
+  guide: |
+    Remaps the image into diagonal bands along a chosen angle.
+    - **Width**: Band thickness (0 disables banding).
+    - **Angle**: Diagonal direction of the remap.
 
 Displace:
   author: "@colin_movecraft"
+  guide: |
+    Displaces the image using a second displacement-map image input.
+    - **displace image**: Map that drives the warp.
+    - **uDisplaceAmt**: Displacement strength.
+    - **xComponent / yComponent**: Which map channel drives X and Y.
+    - **relativeShift**: Scales shift relative to map values.
 
 Displacement Map (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Warps the image with a built-in geometric displacement pattern (circle, square, or axis).
+    - **Size**: Pattern scale.
+    - **Move X / Move Y**: Horizontal and vertical displacement amounts.
+    - **Blur**: Softens the displacement field.
+    - **Map type**: Circle, square, horizontal, or vertical map.
 
 Edge Distort:
   author: VIDVOX
+  guide: |
+    Distorts UVs from local edge/brightness differences in neighboring pixels.
+    - **intensity**: How strongly edges push the sampling.
+    - **invert_map**: Inverts the edge response used for the warp.
 
 Expand Area (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Expands the layer bounds outward on each side, optionally filling the new area.
+    - **Top / Bottom / Left / Right**: Expansion per edge.
+    - **Fill**: Fills the expanded region instead of leaving it empty.
 
 Fish Eye (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Applies a fish-eye projection that bends the frame like a wide-angle lens.
+    - **Projection**: Orthographic, equidistant, stereographic, or equisolid.
+    - **Angle**: Field of view in degrees.
+    - **Zoom**: Magnification of the projected result.
 
 Flip (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Mirrors the layer horizontally and/or vertically.
+    - **Horizontal**: Flip left/right.
+    - **Vertical**: Flip top/bottom.
 
 Hyperspace:
   author: VIDVOX
+  guide: |
+    Splits the frame at a vertical seam and scrolls each side into a hyperspace-style tunnel.
+    - **centerX**: Split position between left and right halves.
+    - **scrollAmount**: How far content scrolls along each half.
+    - **midHeight**: Vertical compression toward the vanishing line.
+    - **seamless**: Ping-pong scroll for seamless looping.
 
 Kaleidoscope (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Builds a kaleidoscope of mirrored wedges around a center.
+    - **Center X / Y**: Kaleidoscope origin.
+    - **Corners**: Number of mirrored facets.
+    - **Repeats**: How many times the pattern repeats.
+    - **Circle mask**: Limits output to a circular region.
 
 Kaleidoscope Tile:
   author: VIDVOX
+  guide: |
+    Tiles the image with mirrored kaleidoscope cells.
+    - **size**: Tile scale.
+    - **sides**: Number of kaleidoscope facets.
+    - **rotation / angle**: Tile and facet orientation.
+    - **shift**: Overall pattern offset.
 
 Mirror (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Reflects part of the layer across a chosen edge with soft falloff.
+    - **Side**: Which edge is mirrored (top/bottom/left/right).
+    - **Opacity**: Strength of the reflection.
+    - **Falloff**: Softness of the mirror blend.
+    - **Gap**: Adjusts the seam between source and reflection.
 
 Mirror Edge:
   author: VIDVOX
+  guide: |
+    Mirrored edge wrap that folds UVs back into the frame like a kaleidoscope tile.
+    - **Angle**: Orientation of the mirrored wrap (via vertex transform).
+    - **Shift**: Offsets the mirrored sampling.
 
 Noise Displace:
   author: VIDVOX
+  guide: |
+    Displaces pixels with animated noise.
+    - **Displace X / Y**: Displacement amounts on each axis.
+    - **Detail X / Y**: Noise detail/frequency per axis.
+    - **Frequency**: Overall noise rate.
 
 Noise Displacement (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Warps the image with selectable procedural noise (block, Perlin, random, Voronoi, cell).
+    - **X / Y offset**: Displacement amounts.
+    - **Noise**: Noise algorithm.
+    - **Strength**: Overall warp intensity.
+    - **Scale X / Y / Z**: Noise scale per axis.
 
 Optical Flow Distort:
   author: "VIDVOX, based on original implementation by Andrew Benson and v002"
+  guide: |
+    Builds an optical-flow mask from frame motion and uses it to distort the image.
+    - **Distortion Amount**: Warp strength from the flow field.
+    - **Flow Persistence**: How long flow accumulates across frames.
+    - **Scale / Offset**: Flow field scale and bias.
+    - **Restart**: Clears the accumulated flow.
 
 Pixel Shifter:
   author: VIDVOX
+  guide: |
+    Shifts rows and columns of pixels with optional sinusoidal or random motion.
+    - **Horizontal / Vertical Phase**: Phase of the shift wave.
+    - **Horizontal / Vertical Frequency**: How often shifts repeat.
+    - **Sinusoidal**: Use a sine wave instead of a hard shift.
+    - **Mirror**: Mirror sampling at the edges.
 
 Polar (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Converts the layer between Cartesian and polar layouts with a hollow core and twist.
+    - **Core**: Radius of the empty center hole.
+    - **Twist**: Angular twist applied during the remap.
 
 Polar Coordinates:
   author: ossia score
+  guide: |
+    Remaps between Cartesian and polar UV space for tunnels, rings, and radial unwraps.
+    - **Mode**: Cartesian to polar or polar to Cartesian.
+    - **Center**: Polar origin.
+    - **Angle Offset / Radius Scale**: Rotate and scale the polar map.
+    - **Angular Repeats**: Repeats content around the circle.
 
 Power Warp:
   author: ""
+  guide: |
+    Warps UVs with independent power curves and shifts on X and Y.
+    - **power_x / power_y**: Power-curve strength per axis.
+    - **shift_x / shift_y**: Offsets after the curve.
+    - **mode_x / mode_y**: Curve mode for each axis.
 
 Quad Tile:
   author: VIDVOX
+  guide: |
+    Tiles the image into mirrored quad cells with rotation and slides.
+    - **size**: Tile scale.
+    - **rotation / angle**: Tile and polar-style orientation.
+    - **slide1 / slide2**: Per-half offsets inside tiles.
+    - **shift**: Overall pattern offset.
 
 Radial Replicate:
   author: VIDVOX
+  guide: |
+    Replicates a radial slice of the image around a full circle.
+    - **Number Of Divisions**: How many wedge copies.
+    - **Pre / Post Rotate Angle**: Rotation before and after replication.
+    - **Radius Start / End**: Inner and outer radius of the slice.
 
 Replicate Random:
   author: ""
+  guide: |
+    Scatters randomly zoomed and padded copies of the image.
+    - **randomSeed**: Seed for placement randomness.
+    - **repetitions**: Number of random copies.
+    - **randomizeOpacity**: Varies opacity per copy.
 
 Replicate:
   author: ""
+  guide: |
+    Stacks repeated scaled copies of the image between a start and end transform.
+    - **startSize / endSize**: Scale at the first and last copy.
+    - **startCenter / endCenter**: Centers for the blend.
+    - **startOpacity / endOpacity**: Opacity ramp across copies.
+    - **repetitions**: Number of layered copies.
 
 Ripple (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Concentric ripple waves radiating from a center.
+    - **Center X / Y**: Ripple origin.
+    - **Amplitude**: Wave height.
+    - **Wavelength**: Distance between ripples.
+    - **Period**: Animation period of the wave.
 
 Ripples:
   author: carter rosenberg
+  guide: |
+    Radial sine ripples around a center with optional smear axes.
+    - **level**: Ripple frequency/strength.
+    - **offset**: Phase of the ripple.
+    - **x_smear / y_smear**: Blend of the warp back toward original UVs.
+    - **mode**: Alternate ripple calculation.
 
 Scatter (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Places multiple scattered copies of the layer in a region.
+    - **Count**: Number of copies.
+    - **Span / Spread**: Area and scatter distance.
+    - **Angle**: Base rotation of copies.
+    - **Random angle**: Randomizes each copy's rotation.
 
 Shape Morph Wrap:
   author: VIDVOX
+  guide: |
+    Wraps the image into a silhouette made by morphing two primitive shapes.
+    - **mixPoint**: Blend between shape1 and shape2.
+    - **shape1 / shape2**: Primitive shapes to morph.
+    - **resultSize / resultWidth / resultAngle**: Final wrap scale, width, and rotation.
+    - **resultCenter**: Where the wrapped shape is placed.
 
 Shockwave Pulse:
   author: VIDVOX
+  guide: |
+    Triggered pulsing shockwave rings that expand from a center over time.
+    - **pulse**: Event that starts a new pulse.
+    - **rate**: How fast pulses expand.
+    - **magnitude / distortion**: Ring thickness and warp strength.
+    - **center**: Pulse origin.
 
 Shockwave:
   author: VIDVOX
+  guide: |
+    Expanding ring distortion that pushes pixels along a circular shock front.
+    - **positionVal**: Progress of the shockwave ring.
+    - **magnitude**: Thickness of the active ring.
+    - **distortion**: How strongly pixels are displaced in the ring.
+    - **center**: Shockwave origin.
 
 Sine Warp Tile:
   author: VIDVOX
+  guide: |
+    Tiles the image through a sine-warped UV lattice.
+    - **size**: Tile/warp scale.
+    - **rotation / angle**: Orientation of the sine lattice.
+    - **shift**: Pattern offset.
 
 Skew (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Skews the layer horizontally and vertically around a center.
+    - **Horizontal skew / Vertical skew**: Shear amounts.
+    - **Center X / Y**: Skew pivot.
 
 Sphere Map:
   author: VIDVOX
+  guide: |
+    Maps the image onto a sphere as if wrapping a globe.
+    - **Image Scale**: How much of the image covers the sphere.
+    - **Radius Scale**: Apparent sphere size.
+    - **Rotate**: Spherical rotation.
 
 Spiral (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Twists the layer into a spiral around a chosen pivot.
+    - **Angle**: Spiral twist amount.
+    - **Outer twist**: Increases twist farther from the center.
+    - **Center X / Y**: Spiral pivot.
 
 Split Pieces (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Cuts the layer into a grid and spreads/rearranges the pieces.
+    - **Columns / Rows**: Grid divisions.
+    - **Gap scale**: Spacing between pieces.
+    - **Position rotation**: Rotates piece layout around the center.
+    - **Offset X / Y**: Shifts the whole arrangement.
 
 Stretch (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Stretches a band of the layer along a chosen axis.
+    - **Center X / Y**: Stretch origin.
+    - **Angle**: Stretch direction.
+    - **Stretch length / width**: How far and how wide the stretch is.
+    - **Both sides**: Stretch outward in both directions.
 
 Tile (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Repeats the layer in a simple rectangular tile grid.
+    - **Columns**: Horizontal tile count.
+    - **Rows**: Vertical tile count.
 
 Transform (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Position, scale, and rotate the layer in 2D/3D around a pivot.
+    - **X / Y**: Position offset.
+    - **Scale**: Uniform and per-axis scale.
+    - **Rotation / X-axis / Y-axis rotation**: Orientation.
+    - **Anchor**: Pivot used for the transform.
 
 Trapezoid Distortion:
   author: VIDVOX
+  guide: |
+    Warps the frame into a trapezoid by scaling top and bottom widths.
+    - **Top Width / Bottom Width**: Horizontal scale at top and bottom.
+    - **Height**: Vertical scale of the trapezoid.
 
 Triangle Warp:
   author: VIDVOX
+  guide: |
+    Warps the image to fit a triangle by mapping height to the triangle height.
+    - **peakPoint**: Triangle peak location.
+    - **distortX**: Horizontal distortion within the triangle.
 
 Twirl:
   author: VIDVOX
+  guide: |
+    Twists pixels around a center inside a circular radius.
+    - **radius**: Size of the twirl region.
+    - **amount**: Twist strength.
+    - **center**: Twirl center.
 
 Video Bricks:
   author: adapted from patriciogv bricks.fs by vidvox
+  guide: |
+    Tiles the image in a brick-wall layout with optional borders.
+    - **Brick Size**: Size of each brick cell.
+    - **Border Size / Border Color**: Grout between bricks.
+    - **Crop Image**: Crops content inside each brick.
+    - **Brick Offset**: Shifts the brick pattern.
 
 Wave (Sashimono):
   author: Sashimono Edit
   license: MIT
+  guide: |
+    Displaces the layer with a traveling sine wave.
+    - **Travel angle**: Direction the wave advances.
+    - **Wave angle**: Direction pixels are pushed.
+    - **Amplitude / Wavelength / Period**: Wave height, spacing, and timing.
 
 Waveform Displace:
   author: "icalvin102 (calvin@icalvin.de)"
+  guide: |
+    Displaces the image using a live audio waveform input.
+    - **Audio Waveform**: Audio source for the displacement.
+    - **Displace X / Y**: How strongly the waveform moves each axis.
+    - **Detail X / Y**: Waveform sampling detail per axis.
 
 v002-CRT-Displacement:
   author: vade
+  guide: |
+    Barrel-style CRT screen curvature displacement.
+    - **Amount**: Strength of the CRT curve warp.
+
+am_bulge:
+  guide: |
+    Bulges the layer out like a lens (positive Strength) or pinches it in toward Center (negative).
+    - **Center**: Bulge/pinch origin.
+    - **Strength**: Positive bulges, negative pinches.
+    - **radius**: Affected circle as a share of layer size.
+
+am_circularripple:
+  guide: |
+    Circular ripples that spread from a point like a drop in water.
+    - **Center**: Ripple origin.
+    - **frequency / strength / phase**: Wave rate, amplitude, and phase.
+    - **radius / feather**: Extent and soft edge of the effect.
+
+am_curl:
+  guide: |
+    Rolls one end of the layer around a circle while the other end stays flat (best on wide, thin layers).
+    - **offset**: Roll/unroll progress.
+    - **radius**: Curl cylinder radius.
+    - **curlFrom / direction**: Which edge curls and which way.
+    - **stretch**: Extra stretch along the roll.
+
+am_displacementmap:
+  guide: |
+    Uses this layer's colors to push layers behind it (or, with Map = Layer Below, displace itself). Uses a backdrop/map picture input.
+    - **offset**: Displacement strength.
+    - **X / Y**: Channels that drive horizontal and vertical push.
+    - **edges**: Edge handling of displaced samples.
+    - **map**: Whether the map is this layer or the layer below.
+
+am_fractalwarp:
+  guide: |
+    Warps the layer with folded fractal noise for fire, water, and heat shimmer.
+    - **strength**: Warp intensity.
+    - **scale / complexity**: Noise size and detail.
+    - **evolution / seed**: Animation and randomness.
+
+am_glass:
+  guide: |
+    Turns the layer into beveled glass that refracts layers behind it (backdrop picture input).
+    - **Bevel**: Edge bevel width/blur of the glass shape.
+    - **refraction**: How strongly background bends.
+    - **Light Angle / highlight**: Rim lighting direction and strength.
+    - **tint**: Glass color tint.
+
+am_glitch:
+  guide: |
+    Random horizontal block displacement and RGB channel offsets that refresh a few times per second.
+    - **intensity**: Glitch strength.
+    - **blockHeight**: Height of displaced blocks.
+    - **seed**: Randomization seed.
+
+am_hexagontilerotate:
+  guide: |
+    Divides the layer into hexagonal tiles and rotates the picture inside each tile.
+    - **rotation**: Per-tile turn amount.
+    - **count / offset**: Tile density and pattern offset.
+    - **angle**: Hex grid orientation.
+    - **Randomize / seed**: Per-tile random rotation.
+
+am_hexagontileshift:
+  guide: |
+    Divides the layer into hexagonal tiles and slides content inside each tile.
+    - **strength**: Slide amount.
+    - **count / offset**: Tile density and offset.
+    - **angle**: Hex grid orientation.
+    - **seed**: Random slide directions.
+
+am_hexagontiling:
+  guide: |
+    Repeats the middle of the layer in hexagonal tiles that fill the screen.
+    - **scale**: Hex tile size.
+    - **angle**: Grid rotation.
+    - **mirror**: Mirror tiles across edges.
+
+am_innerbulge:
+  guide: |
+    Bulges or pinches the middle of the layer while the edges stay fixed.
+    - **strength**: Positive bulges the center; negative pinches it.
+
+am_magnifybackground:
+  guide: |
+    Turns the layer into a magnifying glass over the backdrop behind it (backdrop picture input).
+    - **scale**: Magnification amount.
+    - **sampling**: How the enlarged backdrop is sampled.
+
+am_noisedisplace:
+  guide: |
+    Displaces pixels with smooth value noise that animates over time.
+    - **amount**: Displacement strength.
+    - **Noise Scale**: Spatial size of the noise.
+    - **Animation Speed**: How fast the noise evolves.
+
+am_ominoglass:
+  guide: |
+    Glass shaped by the layer's brightness that refracts the backdrop with rainbow fringes (backdrop picture input).
+    - **Bevel / refraction**: Edge softness and bend strength.
+    - **Chromatic Aberration**: RGB fringe amount.
+    - **Feature Size**: Scale of brightness features used as glass.
+    - **Shading / shine**: Surface lighting response.
+
+am_polar:
+  guide: |
+    Bends the layer around its center (Cartesian/polar), turning lines into circles or unrolling rings.
+    - **Interpolation**: Blend amount of the polar remap.
+    - **Type**: Direction of the Cartesian/polar conversion.
+
+am_polardisplacement:
+  guide: |
+    Turns and pulls backdrop layers around a center using this layer's colors, then hides the map layer (backdrop picture input).
+    - **Center**: Displacement origin.
+    - **angle / Inset/Outset**: Angular and radial push amounts.
+    - **Angle From / Distance From**: Which channels drive angle and radius.
+    - **edges**: Edge sampling mode.
+
+am_reorient360:
+  guide: |
+    Reorients a 360 degree panorama inside its sphere (level horizon or change facing).
+    - **yaw / pitch / roll**: Panorama orientation.
+
+am_ripple:
+  guide: |
+    Concentric ripples from a center with amplitude, wavelength, and speed.
+    - **Center**: Ripple origin.
+    - **amplitude**: Wave height.
+    - **wavelength**: Distance between rings.
+    - **speed**: Animation speed.
+
+am_squeeze:
+  guide: |
+    Pinches the middle inward (positive Strength) or bulges it outward (negative).
+    - **Strength**: Pinch/bulge amount.
+    - **shape**: Cross-section of the squeeze (legacy shape preserved).
+
+am_stretch:
+  guide: |
+    Cuts the layer along a line and pulls the halves apart, stretching pixels in the gap.
+    - **angle**: Cut/stretch direction.
+    - **stretch**: How far the halves separate.
+    - **offset / spread**: Line position and soft width.
+
+am_tilerotate:
+  guide: |
+    Divides the layer into a grid and rotates the picture inside each tile.
+    - **rotation**: Per-tile turn.
+    - **count / offset**: Grid density and offset.
+    - **stretch / angle**: Tile aspect and grid orientation.
+    - **Randomize / seed**: Per-tile random rotation.
+
+am_tiles:
+  guide: |
+    Repeats the layer to fill the screen; raise Crop for smaller tiles with optional mirror and rotation.
+    - **Crop**: How much of the source each tile shows.
+    - **sizing / offset**: Tile sizing mode and pattern shift.
+    - **mirror / angle**: Mirrored tiling and rotation.
+
+am_tileshift:
+  guide: |
+    Divides the layer into a grid and slides content inside each tile randomly.
+    - **strength**: Slide amount.
+    - **count / offset**: Grid density and offset.
+    - **stretch / angle**: Tile aspect and orientation.
+    - **seed**: Random slide directions.
+
+am_turbulentdisplace:
+  guide: |
+    Pushes the layer with smooth fractal noise for fire, water, heat haze, or rough edges.
+    - **strength / offset**: Displacement amount and bias.
+    - **evolution / scale**: Noise animation and size.
+    - **direction / stretch**: Prefer a push axis and anisotropic scale.
+    - **octaves / seed**: Detail layers and randomness.
+
+am_twirl:
+  guide: |
+    Twists the layer around Center like a whirlpool, fading out at Radius.
+    - **Center**: Twirl origin.
+    - **strength**: Twist amount (negative reverses).
+    - **radius**: Falloff radius as a share of layer size.
+
+am_viewer360:
+  guide: |
+    Views a 360 degree panorama through a virtual camera you can turn and zoom.
+    - **yaw / pitch / roll**: Camera orientation.
+    - **Field of View**: Camera zoom/FOV.
+
+am_wavewarp:
+  guide: |
+    Bends the layer with a sine wave whose spacing, magnitude, and angles are controllable.
+    - **spacing / magnitude**: Wave count and push distance.
+    - **angle / warpAngle**: Wave travel direction and push direction.
+    - **phase / speed**: Phase offset and animation speed.
+
+content_aware_scale:
+  guide: |
+    Content-aware scale that carves low-importance seams so the picture can shrink while preserving subjects.
+    - **Keep width / Keep height**: Target fraction of original size kept.
+    - **melt**: Prefers removing important seams first (inverse cost).
+    - **steady**: Mixes seam cost with the previous frame for temporal stability.
+    - **stretch**: Draws the carved result back across the frame.
+
+corner_pin:
+  guide: |
+    Moves the four corners of the layer with true perspective (unit-square to quad map).
+    - **Top-left x / y**: Destination of the top-left corner.
+    - **Top-right x / y**: Destination of the top-right corner.
+    - **Bottom-right / Bottom-left**: Destinations of the remaining corners.
+
+kaleido:
+  guide: |
+    Kaleidoscope mirror of the image into radial wedges (from three.js KaleidoShader).
+    - **sides**: Number of mirrored segments.
+    - **angle**: Rotation of the kaleidoscope.
+
+layer_displace:
+  guide: |
+    Warps this layer using another layer's luminance/color as a real-time displacement map (second picture input).
+    - **Displacement Map**: Layer used as the map.
+    - **Strength**: Displacement amount.
+    - **Angle**: Direction the map pushes pixels.
+
+mirror:
+  guide: |
+    Mirrors the image across a chosen side (from three.js MirrorShader).
+    - **side**: Which side to mirror across (0-4).
+
+sl_chromatic_aberration:
+  guide: |
+    Splits color channels apart for lens-style fringing.
+    - **intensity**: How far the channels separate.
+
+sl_circuit_bent:
+  guide: |
+    Turns the image into scanlines and bends them around a pull/push point.
+    - **Black / White Point / Gamma**: Signal levels before bending.
+    - **linePitch / lineThickness / lineAngle**: Scanline spacing, width, and direction.
+    - **noiseAmount / scrollSpeed**: Line noise and scroll.
+
+sl_directional_blur:
+  guide: |
+    Smears the image in one direction or outward from a center for motion trails.
+    - **strength**: Blur length.
+    - **samples**: Number of blur taps.
+    - **angle**: Smear direction.
+
+sl_displaced_rings:
+  guide: |
+    Cuts the image into concentric rings or half-discs and shifts each ring.
+    - **Shape / Rings**: Ring geometry and count.
+    - **radius / Band Distribution**: Ring size and spacing.
+    - **rotation / rotationStep**: Base and per-ring rotation.
+    - **seed / gap / softness**: Randomness, spacing, and edge softness.
+
+sl_displacement_map:
+  guide: |
+    Warps the image by pushing pixels according to brightness.
+    - **strength**: Displacement amount.
+    - **midpoint**: Brightness treated as zero displacement.
+
+sl_edge_detect:
+  guide: |
+    Finds edges and draws them as outlines.
+    - **threshold**: Edge detection cutoff.
+    - **strength**: Outline intensity.
+
+sl_erosion:
+  guide: |
+    Crumbles the image into speckles along edges, tones, or a cutout border.
+    - **Erode From / erode**: Source of erosion and amount.
+    - **edgeWidth / speckleSize**: Edge band and fragment size.
+    - **clumping / scatter**: How fragments cluster and fly outward.
+    - **seed**: Randomization.
+
+sl_fluted_glass:
+  guide: |
+    Ribbed/fluted glass that slices the image into strips with a slight color split.
+    - **frequency / amplitude**: Rib spacing and bend strength.
+    - **warp / irregularity**: Extra distortion and uneven ribs.
+    - **angle**: Orientation of the flutes.
+
+sl_glass:
+  guide: |
+    Textured glass (reeded, hammered, pyramid, hex, frosted) where each cell acts as a small lens.
+    - **pattern / cellSize**: Glass cell style and size.
+    - **refraction / distance**: Bend strength and apparent thickness.
+    - **frost / frostSize**: Frosted blur amount and grain.
+    - **dispersion / tint**: Chromatic spread and color cast.
+
+sl_photographic_cells:
+  guide: |
+    Reveals the photo through a grid of cells joined into regions, with stepped edges and outlines.
+    - **Layout / Cell Size**: Cell arrangement and size.
+    - **Selection Source / threshold**: What joins cells into regions.
+    - **gap / softness**: Spacing and edge softness.
+    - **outline**: Region outline strength.
+
+sl_pixel_sorting:
+  guide: |
+    Sorts pixels into streaks by brightness or color.
+    - **threshold / upperThreshold**: Brightness range that gets sorted.
+    - **mode**: Sort key / direction mode.
+
+sl_signal_rot:
+  guide: |
+    Failing-scan look with dragged streaks, wobble, torn bands, color drift, and line noise.
+    - **drag / dragLength / stretch**: Streak pull amount and length.
+    - **wobble / tear**: Horizontal jitter and torn bands.
+    - **chroma / crush / lineNoise**: Color drift, contrast crush, and line noise.
+    - **seed**: Randomization.
+
+sl_slice:
+  guide: |
+    Shifts horizontal slices sideways into glitchy bands.
+    - **amount**: Slice offset strength.
+    - **sliceHeight / blockWidth**: Slice and block sizes.
+    - **density / dispersion**: How many slices move and how far.
+    - **speed / direction**: Animation rate and axis.
+
+sl_smear:
+  guide: |
+    Directional blur that ramps from sharp to soft across the frame.
+    - **angle**: Smear direction.
+    - **start / end**: Where the blur ramp begins and ends.
+    - **strength / samples**: Blur length and quality.

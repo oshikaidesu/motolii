@@ -1,17 +1,36 @@
 Color Bars:
   author: VIDVOX
+  guide: |
+    Generates SMPTE-style color bars.
+    - **Color Shift**: Hue shift of the bars.
 
 ConstantAlpha:
   author: VIDVOX
+  guide: |
+    Sets the alpha channel to a constant value.
+    - **Alpha**: Constant alpha to write.
 
 Deinterlace:
   author: zoidberg
+  guide: |
+    Removes interlacing artifacts from the image.
 
 Digital Clock:
   author: VIDVOX
+  guide: |
+    Shows the current time of day or time since the composition started.
+    - **Color**: Clock digit color.
+    - **Clock Mode**: Wall clock vs. composition time.
+    - **Y Offset**: Vertical position.
+    - **Blink / 24 Hour**: Blinking colons; 24-hour style.
 
 Freeze Frame:
   author: VIDVOX
+  guide: |
+    Holds the output on a captured freeze frame.
+    - **Freeze**: When on, hold the current frame.
 
 Show Alpha:
   author: VIDVOX
+  guide: |
+    Maps the alpha channel to grayscale for inspection.
