@@ -168,6 +168,7 @@ extension WorkspaceMenuItems on WorkspaceState {
         PlatformMenuItemGroup(
           members: [
             item('Duplicate', 'thing.duplicate', enabled: hasSel),
+            item('Duplicate Linked', 'thing.duplicateLinked', enabled: hasSel),
             item('Convert to Outline', 'thing.outline', enabled: canOutline),
             item('Group', 'thing.group', enabled: hasSel),
             item('Group and Mask', 'thing.groupMask', enabled: hasSel),

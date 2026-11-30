@@ -84,6 +84,11 @@ List<ContextMenuItem> layerContextMenu(
       () => say('thing.duplicate'),
       keys: keys('thing.duplicate'),
     ),
+    ContextMenuItem(
+      'Duplicate Linked',
+      () => say('thing.duplicateLinked'),
+      keys: keys('thing.duplicateLinked'),
+    ),
     const ContextMenuItem.rule(),
     ContextMenuItem(
       'Group',

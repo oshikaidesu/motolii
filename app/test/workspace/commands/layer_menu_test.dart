@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/context_menu.dart';
+import 'package:motolii/workspace/commands/command_layers.dart'
+    show sanitizeElementName;
 import 'package:motolii/workspace/commands/keymap.dart' show commandTitle;
 import 'package:motolii/workspace/commands/layer_menu.dart';
 import 'package:motolii/workspace/dock/create/built_in_tiles.dart';
@@ -37,6 +39,7 @@ void main() {
         shapeLabels,
         containsAll([
           'Duplicate',
+          'Duplicate Linked',
           'Group',
           'Group and Mask',
           'Save to My Elements',
@@ -50,8 +53,15 @@ void main() {
       final emptyLabels = [for (final it in emptyItems) it.label];
       expect(emptyLabels.first, 'Add Adjustment Layer');
       expect(commandTitle('thing.addAdjustment'), 'Add Adjustment Layer');
+      expect(commandTitle('thing.duplicateLinked'), 'Duplicate Linked');
     },
   );
+
+  test('sanitizeElementName strips path separators and falls back cleanly', () {
+    expect(sanitizeElementName('Hyper//Distortion: 01'), 'Hyper Distortion 01');
+    expect(sanitizeElementName('  /// ::  '), 'Element');
+    expect(sanitizeElementName('Torus Glass'), 'Torus Glass');
+  });
 
   test('Adjustment tile uses a distinct glyph from Null', () {
     final layers = builtInGroups.firstWhere((g) => g.$1 == 'Layers').$2;

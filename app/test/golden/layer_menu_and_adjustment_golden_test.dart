@@ -35,7 +35,7 @@ void main() {
     final tileH = tileW / look.aspect + Shape.z(ShelfTile.bar);
     final menuCtrl = MenuController();
 
-    tester.view.physicalSize = const Size(520, 540);
+    tester.view.physicalSize = const Size(520, 575);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 

@@ -5,13 +5,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/storage/unique_name.dart' show firstFree;
 import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/edits/keyframe_edits.dart';
 import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/document/command_writes.dart';
 import 'package:motolii/workspace/state/effects.dart' show WorkspaceEffects;
 import 'package:motolii/workspace/state/media/create_service.dart'
-    show addLayer;
+    show addElement, addLayer, elementFile, hasElement;
 import 'package:motolii/workspace/state/ease/ease_writes.dart' show settleEase;
 import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
@@ -26,6 +27,15 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_writer.dart'
     show easeStretches;
 import 'package:motolii/workspace/workspace.dart';
+
+/// Normalizes a layer name into a valid element filename stem (engine forbids `/`, `\`, `:`).
+String sanitizeElementName(String raw) {
+  final cleaned = raw
+      .replaceAll(RegExp(r'[/\\:]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  return cleaned.isEmpty ? 'Element' : cleaned;
+}
 
 extension LayerCommands on WorkspaceState {
   Map<String, VoidCallback> layerCommands() {
@@ -182,6 +192,58 @@ extension LayerCommands on WorkspaceState {
           });
         }
         ws.after(groupEnd(ws));
+      },
+      'thing.duplicateLinked': () {
+        // One-click linked instance: reuses an existing Element link or promotes the layer to an Element first.
+        final l = ws.layer;
+        if (!projectOpen(ws) || l == null) return;
+        final at = l.inF / WorkspaceController.fps;
+        void place(String file, String label) {
+          ws.after(
+            addElement(ws, file, at),
+            (done, why) {
+              if (!done && why.isNotEmpty) {
+                ws.notice = 'Not duplicated: $why';
+              }
+            },
+            (made) {
+              ws.select(made);
+              ws.notice = 'Linked copy added: $label';
+            },
+          );
+        }
+
+        final existing = wordOf(ws, l.id, 'element').trim();
+        if (existing.isNotEmpty) {
+          final fileName = existing.split('/').last;
+          final stem = fileName.endsWith('.motolii')
+              ? fileName.substring(0, fileName.length - 8)
+              : fileName;
+          final resolved = elementFile(ws, stem);
+          if (resolved != null) {
+            place(resolved, stem);
+            return;
+          }
+        }
+        final base = sanitizeElementName(l.name);
+        final name = firstFree(
+          base,
+          (n) => hasElement(ws, n),
+          (n) => '$base $n',
+        );
+        keepElement(ws, l.id, name, (done, why) {
+          if (!done) {
+            ws.notice = 'Not saved: $why';
+            return;
+          }
+          final file = elementFile(ws, name);
+          if (file == null) {
+            ws.notice = 'Saved to My Elements: $name';
+            ws.reread();
+            return;
+          }
+          place(file, name);
+        });
       },
       'thing.outline': () {
         // Alight Motion's Convert to Outline: turns a shape into a path of the outline it shows, whose points then belong to the Pen tool (doc_to_path).

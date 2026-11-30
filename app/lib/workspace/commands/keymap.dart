@@ -45,6 +45,7 @@ const defaultKeys = <(String, String)>[
   ), // After Effects: jump to selected layer's In / Out point.
   ('o', 'frame.layerOut'),
   ('cmd+d', 'thing.duplicate'), // Live 42.5.
+  ('cmd+alt+d', 'thing.duplicateLinked'), // One-click linked Element instance.
   ('cmd+g', 'thing.group'), // Group, as in Figma and Keynote.
   ('cmd+shift+g', 'thing.ungroup'),
   ('cmd+]', 'thing.forward'), // Bring Forward and Send Backward, as in After Effects, Figma and Illustrator.
@@ -141,6 +142,7 @@ const commandTitles = <String, String>{
   'edit.workReset': 'Reset Work Area',
   'thing.addAdjustment': 'Add Adjustment Layer',
   'thing.duplicate': 'Duplicate Layer',
+  'thing.duplicateLinked': 'Duplicate Linked',
   'thing.group': 'Group Layers',
   'thing.ungroup': 'Ungroup Layers',
   'thing.forward': 'Bring Forward',
