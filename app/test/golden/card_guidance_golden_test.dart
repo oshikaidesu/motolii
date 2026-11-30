@@ -323,7 +323,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await expectLater(
-      find.byKey(const ValueKey('guidance-contact-root')),
+      find.byType(WidgetsApp),
       matchesGoldenFile('goldens/card_guidance_contact.png'),
     );
   });

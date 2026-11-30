@@ -13,7 +13,7 @@ import 'package:naked_ui/naked_ui.dart' show NakedTextField;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/free_space.dart';
-import 'package:motolii/widgets/controls.dart' show Chip, Pressable, Segmented;
+import 'package:motolii/widgets/controls.dart' show Pressable, Segmented;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/ime_guard.dart' show ImeGuard;
 import 'package:motolii/workspace/commands/panel_requests.dart';
@@ -327,29 +327,32 @@ class _RenderState extends State<RenderButton> {
           child: StatefulBuilder(
             builder: (context, again) {
               final now = (layerValue(ws, 0, name, 0) ?? 0).round(),
-                  tail = trailing?.call(now);
-              return Wrap(
-                spacing: Shape.s(6),
-                runSpacing: Shape.s(6),
-                crossAxisAlignment: WrapCrossAlignment.center,
+                  tail = trailing?.call(now),
+                  idx = choices.indexWhere((c) => c.$1 == now);
+              return Row(
                 children: [
-                  for (final (v, said) in choices)
-                    Chip(
-                      key: ValueKey('render-$name-$v'),
-                      label: said,
-                      on: now == v,
-                      onTap: !isConnected(ws)
+                  Expanded(
+                    child: Segmented(
+                      subtle: true,
+                      items: [for (final (_, said) in choices) said],
+                      itemKeys: [
+                        for (final (v, _) in choices)
+                          ValueKey('render-$name-$v'),
+                      ],
+                      index: idx < 0 ? 0 : idx,
+                      onChanged: !isConnected(ws)
                           ? null
-                          : () => setDocumentNumber(
+                          : (i) => setDocumentNumber(
                               ws,
                               name,
-                              v.toDouble(),
+                              choices[i].$1.toDouble(),
                               (_, _) => mounted ? again(() {}) : null,
                             ),
                     ),
+                  ),
                   if (tail != null)
                     Padding(
-                      padding: EdgeInsets.only(left: Shape.s(4)),
+                      padding: EdgeInsets.only(left: Shape.s(8)),
                       child: Text(
                         tail,
                         key: const ValueKey('render-estimate'),

@@ -20,7 +20,8 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/guide_translator.dart' show GuideTranslator;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaByName;
-import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
+import 'package:motolii/widgets/controls.dart'
+    show Chip, ChipLook, Pressable, Segmented;
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/media.dart' show Draw, glyph;
 import 'package:motolii/widgets/more_menu.dart';
@@ -38,6 +39,20 @@ class ValuesCard extends StatefulWidget {
 class _ValuesCardState extends State<ValuesCard> {
   bool _savingTemp = false;
   String _saveError = '';
+  final _guideLink = LayerLink();
+  final _guidePortal = OverlayPortalController();
+
+  void _syncGuidePortal(bool show) {
+    if (_guidePortal.isShowing == show) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (show && !_guidePortal.isShowing) {
+        _guidePortal.show();
+      } else if (!show && _guidePortal.isShowing) {
+        _guidePortal.hide();
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -55,6 +70,9 @@ class _ValuesCardState extends State<ValuesCard> {
     final hint = doc.actions.cardHint?.call(card.name, paramIds);
     final ioSummary =
         doc.actions.cardIoSummary?.call(card.name, paramIds) ?? '';
+    final hasOverlay = Overlay.maybeOf(context) != null;
+    final showGuideOverlay = guideOpen && guide != null && hasOverlay;
+    _syncGuidePortal(showGuideOverlay);
     if (temp == null && _savingTemp) _savingTemp = false;
     // A card the window draws itself shows its picture first; its values the picture does not hold stay blocks.
     final host = hostCards[card.name];
@@ -109,19 +127,68 @@ class _ValuesCardState extends State<ValuesCard> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (guide != null)
-                  Pressable(
-                    key: ValueKey('card-guide:${card.name}'),
-                    tip: guideOpen ? 'Hide Guide' : 'Guide & Examples',
-                    onTap: () => doc.flag('$k.guide', !guideOpen),
-                    builder: (_, h) => Padding(
-                      padding: EdgeInsets.only(right: Shape.s(6)),
-                      child: Text(
-                        '?',
-                        style: TextStyles.micro(
-                          guideOpen
-                              ? WindowTokens.accent
-                              : (h ? Grey.g95 : Grey.g56),
-                        ).copyWith(fontWeight: FontWeight.w700),
+                  OverlayPortal(
+                    controller: _guidePortal,
+                    overlayChildBuilder: (_) => Stack(
+                      children: [
+                        Positioned.fill(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onTap: () {
+                              if (_guidePortal.isShowing) _guidePortal.hide();
+                              doc.flag('$k.guide', false);
+                            },
+                          ),
+                        ),
+                        CompositedTransformFollower(
+                          link: _guideLink,
+                          showWhenUnlinked: false,
+                          targetAnchor: Alignment.bottomRight,
+                          followerAnchor: Alignment.topRight,
+                          offset: Offset(Shape.s(42), Shape.s(6)),
+                          child: SizedBox(
+                            width: Shape.z(288),
+                            child: _CardGuidePanel(
+                              key: ValueKey('card-guide-body:${card.name}'),
+                              cardName: card.name,
+                              guide: guide,
+                              floating: true,
+                              onClose: () {
+                                if (_guidePortal.isShowing) _guidePortal.hide();
+                                doc.flag('$k.guide', false);
+                              },
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    child: CompositedTransformTarget(
+                      link: _guideLink,
+                      child: Pressable(
+                        key: ValueKey('card-guide:${card.name}'),
+                        tip: guideOpen ? 'Hide Guide' : 'Guide & Examples',
+                        onTap: () {
+                          final next = !guideOpen;
+                          if (hasOverlay) {
+                            if (next && !_guidePortal.isShowing) {
+                              _guidePortal.show();
+                            } else if (!next && _guidePortal.isShowing) {
+                              _guidePortal.hide();
+                            }
+                          }
+                          doc.flag('$k.guide', next);
+                        },
+                        builder: (_, h) => Padding(
+                          padding: EdgeInsets.only(right: Shape.s(6)),
+                          child: Text(
+                            '?',
+                            style: TextStyles.micro(
+                              guideOpen
+                                  ? WindowTokens.accent
+                                  : (h ? Grey.g95 : Grey.g56),
+                            ).copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -413,14 +480,20 @@ class _ValuesCardState extends State<ValuesCard> {
               style: TextStyles.micro(Grey.g56),
             ),
           ),
-        if (hint != null)
-          _CardHintBar(key: ValueKey('card-hint:${card.name}'), hint: hint),
-        if (guideOpen && guide != null)
+        // Fallback inline guide only when pumped without an Overlay (e.g. headless unit tests).
+        if (guideOpen && guide != null && !hasOverlay)
           _CardGuidePanel(
             key: ValueKey('card-guide-body:${card.name}'),
             cardName: card.name,
             guide: guide,
+            floating: false,
             onClose: () => doc.flag('$k.guide', false),
+          ),
+        if (hint != null && hint.actions.isEmpty)
+          _CardHintBar(
+            key: ValueKey('card-hint:${card.name}'),
+            hint: hint,
+            hasControls: heroes.isNotEmpty || host != null || customUi != null,
           ),
         ?host?.body(card),
         if (customUi != null && customEval != null)
@@ -433,6 +506,12 @@ class _ValuesCardState extends State<ValuesCard> {
             names: customEval.names,
           ),
         if (heroes.isNotEmpty) ParameterGrid(heroes),
+        if (hint != null && hint.actions.isNotEmpty)
+          _CardHintBar(
+            key: ValueKey('card-hint:${card.name}'),
+            hint: hint,
+            hasControls: heroes.isNotEmpty || host != null || customUi != null,
+          ),
         if (hiddenParams.isNotEmpty)
           InspectorFold(
             triggerKey: ValueKey('card-params:${card.name}'),
@@ -612,47 +691,125 @@ class CardGrip extends StatelessWidget {
 }
 
 class _CardHintBar extends StatelessWidget {
-  const _CardHintBar({super.key, required this.hint});
+  const _CardHintBar({
+    super.key,
+    required this.hint,
+    required this.hasControls,
+  });
   final CardHint hint;
+  final bool hasControls;
 
   @override
-  Widget build(BuildContext context) => Container(
-    margin: EdgeInsets.only(bottom: Shape.s(6)),
-    padding: EdgeInsets.fromLTRB(
-      InspectorSkin.inset,
-      Shape.s(6),
-      InspectorSkin.inset,
-      Shape.s(2),
-    ),
-    decoration: BoxDecoration(
-      border: Border(top: BorderSide(color: Grey.g20)),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          hint.message,
-          style: TextStyles.micro(Grey.g63).copyWith(height: 1.4),
+  Widget build(BuildContext context) {
+    // Empty code card: match Motolii's Fill (+ Stroke) / Paths (+ Operator) full-width quiet bar.
+    if (!hasControls && hint.actions.length == 1) {
+      final a = hint.actions.first;
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          InspectorSkin.inset,
+          Shape.s(2),
+          InspectorSkin.inset,
+          Shape.s(8),
         ),
-        if (hint.actions.isNotEmpty) ...[
-          SizedBox(height: Shape.s(6)),
-          Wrap(
-            spacing: Shape.s(6),
-            runSpacing: Shape.s(4),
-            children: [
-              for (final (i, a) in hint.actions.indexed)
-                Chip(
-                  label: a.label,
-                  look: i == 0 ? ChipLook.action : ChipLook.tool,
-                  onTap: a.run,
+        child: Pressable(
+          onTap: a.run,
+          builder: (_, hot) => Container(
+            height: Shape.z(28),
+            decoration: BoxDecoration(
+              color: hot ? Grey.g15 : null,
+              borderRadius: Shape.round(6),
+              border: Border.all(
+                color: hot ? Grey.g26 : Grey.g20,
+                strokeAlign: BorderSide.strokeAlignInside,
+              ),
+            ),
+            alignment: Alignment.center,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  a.label,
+                  style: TextStyles.label(hot ? Grey.g95 : Grey.g76),
                 ),
+                SizedBox(width: Shape.s(4)),
+                Text('↗', style: TextStyles.micro(hot ? Grey.g95 : Grey.g56)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Caption-only guidance (e.g. Follow waiting for a Leader): one quiet line, zero chrome.
+    if (hint.actions.isEmpty) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          InspectorSkin.inset,
+          0,
+          InspectorSkin.inset,
+          Shape.s(6),
+        ),
+        child: Text(
+          hint.message,
+          style: TextStyles.micro(Grey.g56).copyWith(height: 1.35),
+        ),
+      );
+    }
+
+    // Card with sliders + quick-fix actions: quiet hairline footer with boxless inline links.
+    return Container(
+      margin: EdgeInsets.only(top: Shape.s(4)),
+      padding: EdgeInsets.fromLTRB(
+        InspectorSkin.inset,
+        Shape.s(6),
+        InspectorSkin.inset,
+        Shape.s(7),
+      ),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: Grey.g20)),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: Shape.s(10),
+        runSpacing: Shape.s(4),
+        children: [
+          Text(
+            hint.message,
+            style: TextStyles.micro(Grey.g56).copyWith(height: 1.35),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (i, a) in hint.actions.indexed) ...[
+                if (i > 0)
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                    child: Text('·', style: TextStyles.micro(Grey.g44)),
+                  ),
+                Pressable(
+                  onTap: a.run,
+                  builder: (_, hot) => Text(
+                    a.label,
+                    style:
+                        TextStyles.micro(
+                          i == 0
+                              ? (hot ? Grey.g100 : WindowTokens.accentInk)
+                              : (hot ? Grey.g100 : Grey.g76),
+                        ).copyWith(
+                          fontWeight: i == 0
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                        ),
+                  ),
+                ),
+              ],
             ],
           ),
         ],
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 class _CardGuidePanel extends StatefulWidget {
@@ -660,10 +817,12 @@ class _CardGuidePanel extends StatefulWidget {
     super.key,
     required this.cardName,
     required this.guide,
+    required this.floating,
     required this.onClose,
   });
   final String cardName;
   final CardGuide guide;
+  final bool floating;
   final VoidCallback onClose;
 
   @override
@@ -770,45 +929,57 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
         : guide.markdown;
     final activeMarkdown = _trimTitleHeading(rawMarkdown);
     final bodyStyle = TextStyles.label(Grey.g76)
-        .copyWith(fontSize: TextStyles.px(11), height: 1.58);
+        .copyWith(fontSize: TextStyles.px(11), height: 1.55);
     final codeStyle = TextStyles.micro(Grey.g91).copyWith(
       fontFamily: TextStyles.mono,
       fontSize: TextStyles.px(10),
-      backgroundColor: Grey.g15,
+      backgroundColor: Grey.g20,
     );
+    final floating = widget.floating;
+    final padX = Shape.s(12);
     return Container(
-      margin: EdgeInsets.only(bottom: Shape.s(8)),
+      margin: floating ? null : EdgeInsets.only(bottom: Shape.s(8)),
       decoration: BoxDecoration(
-        color: Grey.g10,
-        border: Border.symmetric(horizontal: BorderSide(color: Grey.g20)),
+        color: floating ? (Grey.light ? Grey.g13 : Grey.g15) : Grey.g10,
+        borderRadius: floating ? Shape.round(9) : null,
+        border: floating
+            ? Border.all(color: Grey.g100.withValues(alpha: 0.15), width: 0.5)
+            : Border.symmetric(horizontal: BorderSide(color: Grey.g20)),
+        boxShadow: floating ? WindowTokens.lift : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(
-              InspectorSkin.inset,
-              Shape.s(7),
-              InspectorSkin.inset,
-              Shape.s(2),
-            ),
+            padding: EdgeInsets.fromLTRB(padX, Shape.s(10), padX, Shape.s(4)),
             child: Row(
               children: [
-                if (canTranslate)
-                  Chip(
-                    key: const ValueKey('card-guide-translate'),
-                    label: _busy
-                        ? 'Translating…'
-                        : _showTranslated
-                        ? 'Original ($sourceLang)'
-                        : 'Translate ($targetLang)',
-                    on: _showTranslated,
-                    look: ChipLook.tool,
-                    onTap: _busy
+                Expanded(
+                  child: Text(
+                    widget.cardName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyles.label(Grey.g95)
+                        .copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                if (canTranslate) ...[
+                  SizedBox(width: Shape.s(8)),
+                  Segmented(
+                    subtle: true,
+                    compact: true,
+                    expand: false,
+                    items: [sourceLang, _busy ? '…' : targetLang],
+                    itemKeys: const [
+                      ValueKey('card-guide-original'),
+                      ValueKey('card-guide-translate'),
+                    ],
+                    index: _showTranslated ? 1 : 0,
+                    onChanged: _busy
                         ? null
-                        : () {
-                            if (_showTranslated) {
+                        : (i) {
+                            if (i == 0) {
                               setState(() {
                                 _showTranslated = false;
                                 GuideTranslator.autoTranslate = false;
@@ -823,25 +994,13 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
                             }
                           },
                   ),
-                const Spacer(),
-                Pressable(
-                  onTap: widget.onClose,
-                  builder: (_, h) => Text(
-                    'Close',
-                    style: TextStyles.micro(h ? Grey.g95 : Grey.g56),
-                  ),
-                ),
+                ],
               ],
             ),
           ),
           if (_needsModel && guide.onDownloadModel != null)
             Padding(
-              padding: EdgeInsets.fromLTRB(
-                InspectorSkin.inset,
-                Shape.s(6),
-                InspectorSkin.inset,
-                Shape.s(2),
-              ),
+              padding: EdgeInsets.fromLTRB(padX, Shape.s(4), padX, Shape.s(4)),
               child: Row(
                 children: [
                   Expanded(
@@ -861,23 +1020,18 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
             )
           else if (_error != null)
             Padding(
-              padding: EdgeInsets.fromLTRB(
-                InspectorSkin.inset,
-                Shape.s(6),
-                InspectorSkin.inset,
-                0,
-              ),
+              padding: EdgeInsets.fromLTRB(padX, Shape.s(4), padX, 0),
               child: Text(_error!, style: TextStyles.micro(Role.warning)),
             ),
           if (activeMarkdown.isNotEmpty)
             ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: Shape.z(260)),
+              constraints: BoxConstraints(maxHeight: Shape.z(240)),
               child: SingleChildScrollView(
                 padding: EdgeInsets.fromLTRB(
-                  InspectorSkin.inset,
-                  Shape.s(6),
-                  InspectorSkin.inset,
-                  Shape.s(8),
+                  padX,
+                  Shape.s(4),
+                  padX,
+                  Shape.s(10),
                 ),
                 child: MarkdownBody(
                   data: activeMarkdown,
@@ -930,25 +1084,49 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
               ),
             ),
           if (guide.onTryExample != null)
-            Container(
-              padding: EdgeInsets.fromLTRB(
-                InspectorSkin.inset,
-                Shape.s(6),
-                InspectorSkin.inset,
-                Shape.s(7),
-              ),
-              decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: Grey.g20)),
-              ),
-              child: Row(
-                children: [
-                  Chip(
-                    key: const ValueKey('card-guide-try-example'),
-                    label: guide.exampleLabel ?? 'Try Example',
-                    look: ChipLook.action,
-                    onTap: guide.onTryExample,
+            Pressable(
+              key: const ValueKey('card-guide-try-example'),
+              onTap: () {
+                guide.onTryExample!();
+                if (floating) widget.onClose();
+              },
+              builder: (_, hot) => Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: padX,
+                  vertical: Shape.s(8),
+                ),
+                decoration: BoxDecoration(
+                  color: hot ? Grey.g20 : null,
+                  borderRadius: floating
+                      ? BorderRadius.vertical(bottom: Shape.r(9))
+                      : null,
+                  border: Border(
+                    top: BorderSide(
+                      color: Grey.g100.withValues(alpha: 0.10),
+                      width: 0.5,
+                    ),
                   ),
-                ],
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        guide.exampleLabel ?? 'Try Example',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyles.micro(
+                          hot ? Grey.g100 : WindowTokens.accentInk,
+                        ).copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    Text(
+                      '→',
+                      style: TextStyles.micro(
+                        hot ? Grey.g100 : WindowTokens.accentInk,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
         ],

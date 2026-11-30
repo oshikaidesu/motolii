@@ -1,42 +1,46 @@
 ---
 name: motolii-ui-craft
 description: >-
-  Motolii desktop UI craft rules pairing Apple HIG (apple-design skill) with
-  macOS Pro Apps (Motion, Final Cut Pro, Logic Pro, Xcode) aesthetics for Flutter.
+  Motolii cross-platform desktop UI craft rules (Flutter on macOS, Windows, Linux)
+  pairing Apple HIG design principles with Pro Creative App aesthetics.
   Activate whenever designing, reviewing, or modifying Motolii app UI, controls,
   inspector cards, dialogs, or tool panels.
 ---
 
-# Motolii UI Craft (Apple Pro Apps × Flutter)
+# Motolii UI Craft (Cross-Platform Pro Apps × Flutter)
 
-Motolii is a dark, dense desktop motion-graphics instrument — closer to **Apple Motion, Final Cut Pro, Logic Pro, and Xcode** than a consumer iOS app or a Web SaaS dashboard.
+Motolii is a **cross-platform desktop** (macOS, Windows, Linux) motion-graphics instrument in Flutter — dark, dense, quiet, and precise like Pro Creative Apps (Motion, Final Cut Pro, Logic Pro, Ableton, Blender), never a consumer mobile app or a Web SaaS dashboard.
 
-## 1. Pair with `apple-design` (Apple HIG ground truth)
+## 1. Use `apple-design` for *principles*, implement in cross-platform Flutter
 
 Before designing or reviewing any screen or shared control, read the relevant Apple HIG pages in `~/.agents/skills/apple-design/references/`:
 - Always: `hig/designing-for-macos.md`, `hig/dark-mode.md`, `hig/layout.md`, `hig/typography.md`, `cross-platform.md`
 - As needed: `hig/buttons.md`, `hig/toggles.md`, `hig/segmented-controls.md`, `hig/popovers.md`, `hig/offering-help.md`, `hig/toolbars.md`
 
-Cite specific files/headings when making design calls. Translate Apple terms to Motolii's Flutter tokens (`WindowTokens`, `InspectorSkin`, `Grey`, `TextStyles`, `Shape`).
+**Cross-platform rule:** Take Apple HIG's *information design and component discipline* (hierarchy, contrast, control roles, Popovers, Segmented Controls) and render everything with **pure cross-platform Flutter** and Motolii's tokens (`WindowTokens`, `InspectorSkin`, `Grey`, `TextStyles`, `Shape`). Never rely on macOS-only native chrome, platform blur/vibrancy, or OS-specific assumptions.
 
-## 2. Motolii visual baseline (never dilute into generic iOS/Web)
+## 2. Structural discipline (never just tweak colors)
 
-- **Chrome recedes; artwork leads.** Panels are quiet, dense, and monochromatic. Color carries meaning (layer kind, keyframe, active playhead, alert) — never decoration.
-- **One accent, spent sparingly.** Reserve lime (`WindowTokens.accent`) for at most 1–2 focal elements per view (`buttons.md › Style`). Secondary selections and toggles stay monochromatic.
-- **macOS push-control optics, not dead Web boxes.** Small interactive controls (`Chip`, toolbar actions, buttons) distinguish themselves from readouts via subtle surface elevation, crisp top-edge light in Dark mode (or hairline separation in Light mode), clean hover, and an **explicit pressed state** (`buttons.md › Best practices`).
-- **Same role, one primitive.** Never hand-roll one-off button/chip containers inside cards or panels; use or refine `app/lib/widgets/controls.dart`.
+- **Pick the right component, not `Chip` for everything.**
+  - Exclusive choices (`Full / 1080p / 720p`, `EN / JA`) → **`Segmented`** (`subtle: true` for secondary options).
+  - Contextual help / docs (`?`) → **Floating Popover** (`OverlayPortal`), never an inline article shoving cards down.
+  - Card-level single action (empty code card, `+ Stroke`, `+ Operator`) → quiet full-width hairline row or inline text action matching `Fill`/`Text` (`Colors ↗`, `Fonts ↗`).
+  - Status / subject labels → borderless text + semantic dot or `2px` bar (`ChipLook.status` / `ChipLook.flat`).
+- **Content leads; chrome recedes.** Sliders and editable parameters stay at the top of Inspector cards; secondary hints sit quietly below or inline.
+- **One accent, spent sparingly.** Reserve lime (`WindowTokens.accent`) for at most 1–2 focal elements per view (`buttons.md › Style`). Secondary controls stay monochromatic with clear hover and **pressed** states (`buttons.md › Best practices`).
+- **Same role, one primitive.** Never hand-roll one-off button/chip containers inside cards or panels; use `app/lib/widgets/controls.dart`.
 
 ## 3. AI Slop Ban List (reject on sight)
 
-1. **No left-colored-stripe callout banners** (`border-left: 2-3px solid warning/accent` inside a rounded dark box). Use a quiet hairline row or inline macOS-style caption + push button instead.
-2. **No box-in-box-in-box nesting.** Never stack bordered cards inside Inspector cards. Separate with negative space, a single `1px` hairline, or a floating **Popover**.
-3. **No decorative status dots on action buttons.** A colored dot means *live state* or *layer kind* (e.g., camera target, follows selection) — never "this is a primary button". Action buttons use plain text or a clean monochrome glyph.
-4. **No `ALL CAPS` micro-headers with wide letter-spacing** (`GUIDE`, `TIPS`, `STATUS`). Use sentence-case or title-case labels in the standard type scale.
-5. **No inline article boxes inside the Inspector.** Contextual help/guides belong in a transient **Popover** (`popovers.md › Best practices`, `offering-help.md`) that does not shove cards down the Inspector column.
+1. **No left-colored-stripe callout banners** (`border-left: 2-3px solid warning/accent` inside a rounded dark box).
+2. **No box-in-box-in-box nesting.** Separate with negative space, a single `1px` hairline, or a floating **Popover**.
+3. **No decorative status dots on action buttons.** A colored dot means *live state* or *layer kind* — never "click me".
+4. **No `ALL CAPS` micro-headers with wide letter-spacing** (`GUIDE`, `TIPS`, `STATUS`).
+5. **No inline article boxes inside Inspector cards** when a transient **Popover** preserves the Inspector layout (`popovers.md › Best practices`).
 6. **No translucent neon-tinted alert washes** (`accent.withValues(alpha: 0.12)` banners). Keep surfaces flat and opaque (`app/lib/workspace/README.md`).
 
 ## 4. Review & verification loop
 
 1. **Measure, don't hand-wave.** Verify contrast (≥ 4.5:1 normal, target ≥ 7:1 for small dark-mode text per `dark-mode.md`) and Light/Dark parity via `Grey` tokens.
 2. **Look for one thing to remove.** Before finishing any UI change, strip at least one unnecessary border, label, icon, or container.
-3. **Inspect real Flutter goldens.** Run the relevant `app/test/golden/` test and visually inspect the PNG with `read_file` before presenting to the user.
+3. **Inspect real Flutter goldens.** Run `app/test/golden/` and visually inspect the PNG with `read_file`.

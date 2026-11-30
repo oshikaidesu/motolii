@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Chip;
+import 'package:motolii/widgets/controls.dart' show Segmented;
 import 'package:motolii/widgets/modal_card.dart';
 import 'package:motolii/workspace/top_bar/render_button.dart' show RenderHeader;
 
@@ -68,17 +68,23 @@ void main() {
                 child: Text('film.mp4', style: TextStyles.value(Grey.g95)),
               ),
               SizedBox(height: Shape.s(14)),
-              ChipGroup('Resolution', [
-                Chip(label: 'Full', on: true, onTap: null),
-                Chip(label: '1080p', on: false, onTap: null),
-                Chip(label: '720p', on: false, onTap: null),
-              ]),
+              Text('Resolution', style: TextStyles.label(Grey.g56)),
+              SizedBox(height: Shape.s(5)),
+              Segmented(
+                subtle: true,
+                items: const ['Full', '1080p', '720p'],
+                index: 0,
+                onChanged: (_) {},
+              ),
               SizedBox(height: Shape.s(10)),
-              ChipGroup('Quality', [
-                Chip(label: 'Auto', on: true, onTap: null),
-                Chip(label: '8 Mbps', on: false, onTap: null),
-                Chip(label: '16 Mbps', on: false, onTap: null),
-              ]),
+              Text('Quality', style: TextStyles.label(Grey.g56)),
+              SizedBox(height: Shape.s(5)),
+              Segmented(
+                subtle: true,
+                items: const ['Auto', '8 Mbps', '16 Mbps'],
+                index: 0,
+                onChanged: (_) {},
+              ),
               SizedBox(height: Shape.s(16)),
               SizedBox(
                 width: double.infinity,

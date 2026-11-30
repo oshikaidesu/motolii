@@ -486,35 +486,78 @@ class Segmented extends StatelessWidget {
     required this.index,
     required this.onChanged,
     this.glyphs,
+    this.itemKeys,
+    this.subtle = false,
+    this.compact = false,
+    this.expand = true,
   });
   final List<String> items;
   final int index;
-  final ValueChanged<int> onChanged;
+  final ValueChanged<int>? onChanged;
 
   /// A picture for each option, drawn in a 16 x 14 box before its word with the given stroke, so the option reads
   /// by its shape (Transform's flat square, tilted card and cube for 2D, 2.5D and 3D).
   final List<void Function(Canvas c, Paint stroke)>? glyphs;
 
-  // Every selected state uses this one style: a g20 pill with g95 text and a 1 px underline in the selection colour.
+  /// Optional per-segment keys (for widget tests targeting individual choices).
+  final List<Key?>? itemKeys;
+
+  /// Neutral monochrome active segment instead of lime accent fill, for secondary choices.
+  final bool subtle;
+
+  /// Tighter 20px height and padding, e.g. inline language switches inside popovers.
+  final bool compact;
+
+  /// Whether segments stretch equally across the available width.
+  final bool expand;
+
   @override
   Widget build(BuildContext context) {
+    final active = onChanged != null;
     Widget seg(int i) => NakedToggleOption<int>(
+      key: itemKeys?.elementAtOrNull(i),
       value: i,
+      enabled: active,
       enableFeedback: false,
-      mouseCursor: SystemMouseCursors.click,
+      mouseCursor: active ? SystemMouseCursors.click : MouseCursor.defer,
       semanticLabel: items[i],
       builder: (context, st, _) {
         final selected = i == index;
-        final hot = !selected && (st.isHovered || st.isFocused);
-        final fg = selected ? Accent.on : (hot ? Grey.g95 : Grey.g63);
+        final hot = active && !selected && (st.isHovered || st.isFocused);
+        final fg = selected
+            ? (subtle ? Grey.g95 : Accent.on)
+            : (hot ? Grey.g95 : Grey.g63);
+        final bg = selected
+            ? (subtle ? (Grey.light ? Grey.g13 : Grey.g20) : Accent.fill)
+            : (hot ? Grey.g15 : null);
         return AnimatedContainer(
           duration: Motion.dur,
           curve: Motion.ease,
-          padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+          padding: EdgeInsets.symmetric(horizontal: Shape.s(compact ? 7 : 8)),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? Accent.fill : (hot ? Grey.g15 : null),
-            borderRadius: Shape.round(5),
+            color: bg,
+            border: selected && subtle
+                ? Border.all(
+                    color: Grey.light
+                        ? const Color(0x22000000)
+                        : const Color(0x1CFFFFFF),
+                    width: 0.5,
+                    strokeAlign: BorderSide.strokeAlignInside,
+                  )
+                : null,
+            boxShadow: selected && subtle
+                ? [
+                    BoxShadow(
+                      color: Grey.light
+                          ? const Color(0x14000000)
+                          : const Color(0x45000000),
+                      offset: const Offset(0, 0.5),
+                      blurRadius: 1,
+                    ),
+                  ]
+                : null,
+            borderRadius: Shape.round(compact ? 4 : 5),
           ),
           child: FittedBox(
             fit: BoxFit.scaleDown,
@@ -529,10 +572,13 @@ class Segmented extends StatelessWidget {
                   SizedBox(width: Shape.s(6)),
                 ],
                 Text(
-                  items[i].toUpperCase(),
+                  subtle ? items[i] : items[i].toUpperCase(),
                   maxLines: 1,
                   softWrap: false,
-                  style: TextStyles.micro(fg).copyWith(letterSpacing: .4),
+                  style: TextStyles.micro(fg).copyWith(
+                    letterSpacing: subtle ? 0 : .4,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  ),
                 ),
               ],
             ),
@@ -542,19 +588,22 @@ class Segmented extends StatelessWidget {
     );
     return NakedToggleGroup<int>(
       selectedValue: index,
-      onChanged: (v) => v == null ? null : onChanged(v),
+      onChanged: onChanged == null
+          ? null
+          : (v) => v == null ? null : onChanged!(v),
       child: Container(
-        height: Shape.z(26),
+        height: Shape.z(compact ? 20 : (subtle ? 24 : 26)),
         padding: EdgeInsets.all(Shape.s(2)),
         decoration: BoxDecoration(
-          color: Grey.g07,
-          borderRadius: Shape.round(7),
+          color: Grey.light ? Grey.g20 : Grey.g07,
+          borderRadius: Shape.round(compact ? 5.5 : 7),
         ),
         child: Flex(
           direction: Axis.horizontal,
-          mainAxisSize: MainAxisSize.max,
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
           children: [
-            for (var i = 0; i < items.length; i++) Expanded(child: seg(i)),
+            for (var i = 0; i < items.length; i++)
+              expand ? Expanded(child: seg(i)) : seg(i),
           ],
         ),
       ),
