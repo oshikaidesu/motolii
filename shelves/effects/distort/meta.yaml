@@ -1,769 +1,712 @@
-Bump Distortion:
+"Bump Distortion":
   author: carter rosenberg
   guide: |
-    Radial bulge/pinch around a center point.
-    - **level**: Distortion strength (positive bulges, negative pinches).
-    - **radius**: Size of the affected circular region.
-    - **center**: Distortion center in normalized coordinates.
+    Bulges or pinches the image around a center point like a magnifying lens or squeeze for playful motion and emphasis.
 
-Chromatic Aberration:
+    - `level`: Pushes outward to bulge or pulls inward to pinch.
+    - `radius`: Sets how wide the distorted circle reaches.
+    - `center`: Moves the center point of the bulge or pinch.
+"Chromatic Aberration":
   author: VIDVOX
   guide: |
-    Radial lens-style chromatic aberration that splits red and blue along lines from a center.
-    - **Amount**: How far the color channels separate.
-    - **Falloff**: How quickly the split fades toward the edges.
-    - **Center**: Chromatic center of the radial split.
-    - **Direction**: Which way the channel offset is applied.
+    Splits red and blue edges outward or inward from a center point for lens-like color fringe, glitch hits, and energy accents.
 
-Circle Splash Distortion:
+    - `Amount`: Controls how far red and blue separate.
+    - `Falloff`: Shapes how quickly the color split fades toward the edges.
+    - `Center` / `Direction`: Moves the split center and flips between outward and inward fringe.
+"Circle Splash Distortion":
   author: VIDVOX
   guide: |
-    Keeps pixels inside a circle and stretches outer pixels into radial streaks.
-    - **radius**: Circle that stays undistorted.
-    - **streaks**: How far outer samples stretch outward.
-    - **center**: Splash center.
+    Keeps the inside of a circle untouched while shooting outer edges into radial streaks for splash bursts, warp hits, and kinetic accents.
 
-Circle Warp:
+    - `radius`: Sets how wide the clean, undistorted center circle stays.
+    - `streaks`: Controls how far outer details stretch outward into rays.
+    - `center`: Moves where the splash burst originates.
+"Circle Warp":
   author: VIDVOX
   guide: |
-    Warps the image to fit inside a circle by mapping image height to circle height.
-    - **radius**: Circle size.
-    - **width**: Thickness/width of the warped band.
-    - **resultRotation**: Rotates the warped result.
+    Bends the image into a circular band by matching the image height to a circle for round badges, graphic rings, and stylized transitions.
 
-Circle Wrap Distortion:
+    - `radius`: Changes the size of the circle.
+    - `width`: Controls how thick the wrapped band looks.
+    - `resultRotation`: Rotates the circular warp around its center.
+"Circle Wrap Distortion":
   author: VIDVOX
   guide: |
-    Wraps the frame into a circular ring or tunnel shape.
-    - **inputAngle**: Angular placement of the wrap.
-    - **inputRadius**: Radius of the circular wrap.
-    - **inputCenter**: Wrap center.
-    - **mirror**: Mirrors content across the wrap.
+    Wraps the frame around into a circular ring or tunnel shape for surreal portals, round graphic frames, and motion loops.
 
-Circular Duplicate (Sashimono):
+    - `inputRadius` / `inputAngle`: Sets the ring size and rotates where the wrap sits.
+    - `inputCenter`: Moves the center of the circular wrap.
+    - `mirror` / `correctAspect`: Mirrors the wrapped image across the loop and keeps proportions natural.
+"Circular Duplicate (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Places rotated copies of the layer around a circle.
-    - **Count**: Number of duplicates around the ring.
-    - **Radius**: Distance of copies from the center.
-    - **Circumference**: Portion of the circle used.
-    - **Sync rotation**: Keeps each copy facing the same way while orbiting.
+    Arranges copies of the layer around a circle for radial patterns, flower-like bursts, and spinning graphic rings.
 
-Crop (Sashimono):
+    - `個数` / `半径`: Sets how many copies appear and how far they sit from the center.
+    - `円周の割合`: Controls how much of the circle arc the copies fill.
+    - `向きを揃えて回す`: Keeps each copy facing the same direction as the ring goes around.
+"Crop (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Crops the layer inward from each edge with optional soft falloff.
-    - **Top / Bottom / Left / Right**: Crop amounts per edge.
-    - **Feather**: Softens the crop boundary.
+    Trims the layer inward from any side with optional soft edges for framing shots, letterbox cuts, and clean reveals.
 
-Cubic Warp:
+    - `上` / `下` / `左` / `右`: Cuts inward from each edge of the layer.
+    - `ぼかし`: Softens the trimmed edges so they fade instead of cutting sharply.
+"Cubic Warp":
   author: carter rosenberg
   guide: |
-    Applies a cubic radial lens warp around a center point.
-    - **level**: Warp strength (0 is a mild barrel term).
-    - **center**: Warp center.
+    Bends the image with a smooth radial lens curve around a center point for subtle barrel bulges or strong wide-angle warps.
 
+    - `level`: Controls how strongly the radial lens warp bends the image.
+    - `center`: Moves the center point of the warp.
 Diagonalize:
   author: VIDVOX
   guide: |
-    Remaps the image into diagonal bands along a chosen angle.
-    - **Width**: Band thickness (0 disables banding).
-    - **Angle**: Diagonal direction of the remap.
+    Slices and shifts the image into angled diagonal bands for graphic transitions, rhythmic motion, and stylized splits.
 
+    - `Width`: Sets how thick the diagonal bands are.
+    - `Angle`: Tilts the direction of the diagonal bands.
 Displace:
   author: "@colin_movecraft"
   guide: |
-    Displaces the image using a second displacement-map image input.
-    - **displace image**: Map that drives the warp.
-    - **uDisplaceAmt**: Displacement strength.
-    - **xComponent / yComponent**: Which map channel drives X and Y.
-    - **relativeShift**: Scales shift relative to map values.
+    Warps the image using a second map layer so bright or colored areas push pixels around for ripples, heat haze, or liquid motion.
 
-Displacement Map (Sashimono):
+    - `uDisplaceAmt`: Controls how strongly the map shifts pixels.
+    - `xComponent` / `yComponent`: Chooses which brightness or color channel drives horizontal and vertical shifts.
+    - `relativeShift`: Scales the displacement relative to the layer size.
+"Displacement Map (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Warps the image with a built-in geometric displacement pattern (circle, square, or axis).
-    - **Size**: Pattern scale.
-    - **Move X / Move Y**: Horizontal and vertical displacement amounts.
-    - **Blur**: Softens the displacement field.
-    - **Map type**: Circle, square, horizontal, or vertical map.
+    Warps the layer using a built-in circle, square, or straight-line pattern for quick ripples, bulges, and directional shifts.
 
-Edge Distort:
+    - `マップの種類` / `サイズ`: Picks the pattern shape and sets its overall scale.
+    - `変形 X` / `変形 Y`: Controls how far the warp pushes horizontally and vertically.
+    - `ぼかし`: Softens the displacement pattern so the bend looks smoother.
+"Edge Distort":
   author: VIDVOX
   guide: |
-    Distorts UVs from local edge/brightness differences in neighboring pixels.
-    - **intensity**: How strongly edges push the sampling.
-    - **invert_map**: Inverts the edge response used for the warp.
+    Warps the image along strong brightness and detail edges for textured ripples, sketchy outlines, and tactile motion.
 
-Expand Area (Sashimono):
+    - `intensity`: Controls how strongly edges push nearby pixels.
+    - `invert_map`: Flips the warp so smoother areas shift instead of sharp edges.
+"Expand Area (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Expands the layer bounds outward on each side, optionally filling the new area.
-    - **Top / Bottom / Left / Right**: Expansion per edge.
-    - **Fill**: Fills the expanded region instead of leaving it empty.
+    Grows the layer's boundary outward on chosen sides—optionally filling the new space—so blurs, glows, or warps don't clip at the edges.
 
-Fish Eye (Sashimono):
+    - `上` / `下` / `左` / `右`: Extends the layer boundary on each side.
+    - `塗りつぶし`: Fills the newly expanded area instead of leaving it transparent.
+"Fish Eye (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Applies a fish-eye projection that bends the frame like a wide-angle lens.
-    - **Projection**: Orthographic, equidistant, stereographic, or equisolid.
-    - **Angle**: Field of view in degrees.
-    - **Zoom**: Magnification of the projected result.
+    Curves the image like a wide-angle fish-eye lens for playful close-ups, retro music visuals, and dramatic perspective bends.
 
-Flip (Sashimono):
+    - `射影`: Switches between wide-angle lens projection styles.
+    - `画角`: Widens or narrows the lens field of view.
+    - `拡大率`: Zooms in or out on the curved result.
+"Flip (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Mirrors the layer horizontally and/or vertically.
-    - **Horizontal**: Flip left/right.
-    - **Vertical**: Flip top/bottom.
-
+    Flips the layer horizontally or vertically for mirror poses, upside-down gags, and quick layout reversals.
 Hyperspace:
   author: VIDVOX
   guide: |
-    Splits the frame at a vertical seam and scrolls each side into a hyperspace-style tunnel.
-    - **centerX**: Split position between left and right halves.
-    - **scrollAmount**: How far content scrolls along each half.
-    - **midHeight**: Vertical compression toward the vanishing line.
-    - **seamless**: Ping-pong scroll for seamless looping.
+    Splits the frame down a vertical seam and scrolls each side into a warp-speed tunnel for sci-fi jumps, transitions, and motion beds.
 
-Kaleidoscope (Sashimono):
+    - `centerX`: Moves the vertical split seam left or right.
+    - `scrollAmount` / `rightScrollOffset`: Controls how far each side scrolls and offsets the right half.
+    - `midHeight` / `seamless`: Squeezes the tunnel vertically and keeps the scroll seam smooth.
+"Kaleidoscope (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Builds a kaleidoscope of mirrored wedges around a center.
-    - **Center X / Y**: Kaleidoscope origin.
-    - **Corners**: Number of mirrored facets.
-    - **Repeats**: How many times the pattern repeats.
-    - **Circle mask**: Limits output to a circular region.
+    Reflects the image into mirrored pie wedges around a center for kaleidoscope patterns, psychedelic loops, and graphic transitions.
 
-Kaleidoscope Tile:
+    - `中心 X` / `中心 Y` / `回転`: Moves the mirror center and rotates the pattern.
+    - `角数` / `繰り返し回数`: Sets how many mirrored facets form the ring and how often the pattern repeats.
+    - `円形マスク` / `領域外を透過`: Clips the kaleidoscope into a circle or makes outside areas transparent.
+"Kaleidoscope Tile":
   author: VIDVOX
   guide: |
-    Tiles the image with mirrored kaleidoscope cells.
-    - **size**: Tile scale.
-    - **sides**: Number of kaleidoscope facets.
-    - **rotation / angle**: Tile and facet orientation.
-    - **shift**: Overall pattern offset.
+    Repeats mirrored kaleidoscope cells across the frame for intricate geometric patterns, tiled backdrops, and rhythmic visuals.
 
-Mirror (Sashimono):
+    - `size` / `sides`: Sets tile scale and how many mirrored facets each cell has.
+    - `rotation` / `angle`: Rotates the tile grid and adjusts facet orientation.
+    - `slide1` / `slide2` / `shift`: Offsets inner halves and slides the whole tiled pattern.
+"Mirror (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Reflects part of the layer across a chosen edge with soft falloff.
-    - **Side**: Which edge is mirrored (top/bottom/left/right).
-    - **Opacity**: Strength of the reflection.
-    - **Falloff**: Softness of the mirror blend.
-    - **Gap**: Adjusts the seam between source and reflection.
+    Reflects part of the layer across a chosen edge with soft blending for water reflections, symmetry looks, and graphic splits.
 
-Mirror Edge:
+    - `映す向き`: Chooses which side reflects across the seam.
+    - `透明度` / `減衰`: Controls how visible the reflection is and how smoothly it fades out.
+    - `境目調整`: Shifts the seam line where the reflection meets the original image.
+"Mirror Edge":
   author: VIDVOX
   guide: |
-    Mirrored edge wrap that folds UVs back into the frame like a kaleidoscope tile.
-    - **Angle**: Orientation of the mirrored wrap (via vertex transform).
-    - **Shift**: Offsets the mirrored sampling.
+    Folds mirrored reflections back across the frame edges so warped or shifted footage keeps a continuous, kaleidoscope-like border.
 
-Noise Displace:
+    - `Angle`: Rotates the angle of the mirrored edge wrap.
+    - `Shift`: Slides the mirrored image across the frame.
+"Noise Displace":
   author: VIDVOX
   guide: |
-    Displaces pixels with animated noise.
-    - **Displace X / Y**: Displacement amounts on each axis.
-    - **Detail X / Y**: Noise detail/frequency per axis.
-    - **Frequency**: Overall noise rate.
+    Ripples and wiggles the image with animated noise for heat shimmer, organic wave motion, and jittery textures.
 
-Noise Displacement (Sashimono):
+    - `Displace X` / `Displace Y`: Controls how far pixels shift horizontally and vertically.
+    - `Detail X` / `Detail Y`: Changes how fine or coarse the wave texture looks on each axis.
+    - `Frequency`: Controls how fast the noise animation moves.
+"Noise Displacement (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Warps the image with selectable procedural noise (block, Perlin, random, Voronoi, cell).
-    - **X / Y offset**: Displacement amounts.
-    - **Noise**: Noise algorithm.
-    - **Strength**: Overall warp intensity.
-    - **Scale X / Y / Z**: Noise scale per axis.
+    Warps the image using selectable noise textures—like blocks, smooth waves, or cells—for glitchy shifts, ripples, and organic motion.
 
-Optical Flow Distort:
+    - `ノイズ` / `強さ`: Chooses the noise pattern style and sets overall warp strength.
+    - `X のずれ` / `Y のずれ`: Controls horizontal and vertical displacement amounts.
+    - `大きさ X` / `速さ X` / `速さ Y`: Scales the noise pattern and animates how fast it drifts.
+"Optical Flow Distort":
   author: "VIDVOX, based on original implementation by Andrew Benson and v002"
   guide: |
-    Builds an optical-flow mask from frame motion and uses it to distort the image.
-    - **Distortion Amount**: Warp strength from the flow field.
-    - **Flow Persistence**: How long flow accumulates across frames.
-    - **Scale / Offset**: Flow field scale and bias.
-    - **Restart**: Clears the accumulated flow.
+    Uses movement between frames to warp the image so moving subjects push and smear the picture around them.
 
-Pixel Shifter:
+    - `Distortion Amount` / `Flow Persistence`: Controls warp strength and how long motion trails build up across frames.
+    - `Scale` / `Offset`: Scales and shifts the movement warp field.
+    - `Noise Removal` / `Restart`: Cleans up stray motion jitter or resets the trail history.
+"Pixel Shifter":
   author: VIDVOX
   guide: |
-    Shifts rows and columns of pixels with optional sinusoidal or random motion.
-    - **Horizontal / Vertical Phase**: Phase of the shift wave.
-    - **Horizontal / Vertical Frequency**: How often shifts repeat.
-    - **Sinusoidal**: Use a sine wave instead of a hard shift.
-    - **Mirror**: Mirror sampling at the edges.
+    Slides rows and columns of pixels back and forth or up and down in waves or random steps for glitch cuts and rhythmic motion.
 
-Polar (Sashimono):
+    - `Horizontal Frequency` / `Vertical Frequency`: Sets how many bands slice across horizontally and vertically.
+    - `Horizontal Phase` / `Vertical Phase`: Shifts the wave timing of the sliding bands.
+    - `Sinusoidal` / `Mirror`: Switches between smooth wave motion and sharper shifts, and mirrors edge pixels.
+"Polar (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Converts the layer between Cartesian and polar layouts with a hollow core and twist.
-    - **Core**: Radius of the empty center hole.
-    - **Twist**: Angular twist applied during the remap.
+    Wraps a flat layout into a circle—or unwraps a circle into a strip—with a center hole and twist for tunnels, rings, and radial transitions.
 
-Polar Coordinates:
+    - `中心の穴`: Opens up a hollow gap in the middle of the circular wrap.
+    - `ねじれ`: Twists the radial layout into a spiral swirl.
+"Polar Coordinates":
   author: ossia score
   guide: |
-    Remaps between Cartesian and polar UV space for tunnels, rings, and radial unwraps.
-    - **Mode**: Cartesian to polar or polar to Cartesian.
-    - **Center**: Polar origin.
-    - **Angle Offset / Radius Scale**: Rotate and scale the polar map.
-    - **Angular Repeats**: Repeats content around the circle.
+    Turns straight images into circular rings or tunnels—and unwraps circular shapes into flat bands—for portals, planets, and radial motion.
 
-Power Warp:
+    - `Mode`: Switches between wrapping into a circle or unwrapping a circle into a strip.
+    - `Center` / `Angle Offset` / `Radius Scale`: Moves the center, rotates the wrap, and scales ring size.
+    - `Angular Repeats` / `Tile Edges`: Repeats wedges around the circle and keeps edges wrapped cleanly.
+"Power Warp":
   author: ""
   guide: |
-    Warps UVs with independent power curves and shifts on X and Y.
-    - **power_x / power_y**: Power-curve strength per axis.
-    - **shift_x / shift_y**: Offsets after the curve.
-    - **mode_x / mode_y**: Curve mode for each axis.
+    Bends and shifts the image horizontally and vertically with curved pulls for custom lens warps, stretches, and transitions.
 
-Quad Tile:
+    - `power_x` / `power_y`: Shapes how strongly the image bends horizontally and vertically.
+    - `shift_x` / `shift_y`: Offsets the warped image along each axis.
+    - `mode_x` / `mode_y`: Switches between curve styles for horizontal and vertical warps.
+"Quad Tile":
   author: VIDVOX
   guide: |
-    Tiles the image into mirrored quad cells with rotation and slides.
-    - **size**: Tile scale.
-    - **rotation / angle**: Tile and polar-style orientation.
-    - **slide1 / slide2**: Per-half offsets inside tiles.
-    - **shift**: Overall pattern offset.
+    Tiles the image into mirrored four-part cells with shifts and rotation for symmetrical patterns, kaleidoscopic grids, and motion beds.
 
-Radial Replicate:
+    - `size` / `rotation` / `angle`: Scales the tiles and rotates the grid and pattern angle.
+    - `slide1` / `slide2`: Offsets each half inside the mirrored cells.
+    - `shift`: Moves the whole tiled pattern across the frame.
+"Radial Replicate":
   author: VIDVOX
   guide: |
-    Replicates a radial slice of the image around a full circle.
-    - **Number Of Divisions**: How many wedge copies.
-    - **Pre / Post Rotate Angle**: Rotation before and after replication.
-    - **Radius Start / End**: Inner and outer radius of the slice.
+    Repeats a wedge slice of the image around a full circle to build rosettes, mandalas, and radial graphic patterns.
 
-Replicate Random:
+    - `Number Of Divisions`: Sets how many wedge slices fill the circle.
+    - `Radius Start` / `Radius End`: Sets the inner and outer ring bounds of the slice.
+    - `Pre Rotate Angle` / `Post Rotate Angle`: Rotates the slice before repeating and spins the finished circle.
+"Replicate Random":
   author: ""
   guide: |
-    Scatters randomly zoomed and padded copies of the image.
-    - **randomSeed**: Seed for placement randomness.
-    - **repetitions**: Number of random copies.
-    - **randomizeOpacity**: Varies opacity per copy.
+    Scatters multiple zoomed and spaced copies of the image at random spots for collage bursts, playful transitions, and layered motion.
 
+    - `repetitions` / `randomSeed`: Sets how many copies appear and picks a different random layout.
+    - `randomizeOpacity`: Varies transparency across copies so overlaps look more natural.
 Replicate:
   author: ""
   guide: |
-    Stacks repeated scaled copies of the image between a start and end transform.
-    - **startSize / endSize**: Scale at the first and last copy.
-    - **startCenter / endCenter**: Centers for the blend.
-    - **startOpacity / endOpacity**: Opacity ramp across copies.
-    - **repetitions**: Number of layered copies.
+    Stacks a trail of scaled, moved, and faded copies from a start look to an end look for zoom tunnels, step trails, and motion accents.
 
-Ripple (Sashimono):
+    - `repetitions`: Sets how many copies stack between the start and end states.
+    - `startSize` / `endSize`: Sets how big the first and last copies appear.
+    - `startOpacity` / `endOpacity`: Fades copies smoothly from the start of the stack to the end.
+"Ripple (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Concentric ripple waves radiating from a center.
-    - **Center X / Y**: Ripple origin.
-    - **Amplitude**: Wave height.
-    - **Wavelength**: Distance between ripples.
-    - **Period**: Animation period of the wave.
+    Sends concentric water-like ripples outward from a center point for pond drops, shock accents, and wavy transitions.
 
+    - `中心 X` / `中心 Y`: Moves where the ripples radiate from.
+    - `振れ幅` / `波長`: Controls how tall the ripples push and how far apart the rings sit.
+    - `周期`: Sets how fast the ripple wave animates over time.
 Ripples:
   author: carter rosenberg
   guide: |
-    Radial sine ripples around a center with optional smear axes.
-    - **level**: Ripple frequency/strength.
-    - **offset**: Phase of the ripple.
-    - **x_smear / y_smear**: Blend of the warp back toward original UVs.
-    - **mode**: Alternate ripple calculation.
+    Sends circular wave ripples outward from a center point with directional smear options for water rings, pulses, and stylized warps.
 
-Scatter (Sashimono):
+    - `level` / `offset`: Controls how tight the ripples pack and shifts the wave phase.
+    - `x_smear` / `y_smear`: Blends the warp back along horizontal or vertical axes.
+    - `center` / `mode`: Moves the ripple center and switches between single and double wave styles.
+"Scatter (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Places multiple scattered copies of the layer in a region.
-    - **Count**: Number of copies.
-    - **Span / Spread**: Area and scatter distance.
-    - **Angle**: Base rotation of copies.
-    - **Random angle**: Randomizes each copy's rotation.
+    Spreads multiple copies of the layer across an area with adjustable spacing and spin for confetti-like bursts, crowds, and pattern fills.
 
-Shape Morph Wrap:
+    - `数` / `範囲`: Sets how many copies appear and how wide the scatter area spans.
+    - `拡散` / `回転`: Controls extra spread distance and base copy rotation.
+    - `ランダム角度`: Gives each copy its own random angle instead of a uniform spin.
+"Shape Morph Wrap":
   author: VIDVOX
   guide: |
-    Wraps the image into a silhouette made by morphing two primitive shapes.
-    - **mixPoint**: Blend between shape1 and shape2.
-    - **shape1 / shape2**: Primitive shapes to morph.
-    - **resultSize / resultWidth / resultAngle**: Final wrap scale, width, and rotation.
-    - **resultCenter**: Where the wrapped shape is placed.
+    Wraps the image inside a silhouette blended from two basic shapes—like a circle morphing into a star or heart—for shape wipes and badges.
 
-Shockwave Pulse:
+    - `shape1` / `shape2` / `mixPoint`: Picks the two shapes to blend and sets how far the morph sits between them.
+    - `resultSize` / `resultWidth` / `resultAngle`: Scales, stretches, and rotates the final wrapped shape.
+    - `repeatStyle` / `mirrorX` / `mirrorY`: Repeats or mirrors the image inside the shape silhouette.
+"Shockwave Pulse":
   author: VIDVOX
   guide: |
-    Triggered pulsing shockwave rings that expand from a center over time.
-    - **pulse**: Event that starts a new pulse.
-    - **rate**: How fast pulses expand.
-    - **magnitude / distortion**: Ring thickness and warp strength.
-    - **center**: Pulse origin.
+    Sends expanding shockwave rings outward from a center on cue to add punch to impacts, beat drops, and transitions.
 
+    - `pulse`: Triggers a fresh expanding shockwave ring.
+    - `rate`: Controls how quickly each ring expands outward.
+    - `magnitude` / `distortion` / `center`: Sets ring thickness, warp strength, and where the pulse starts.
 Shockwave:
   author: VIDVOX
   guide: |
-    Expanding ring distortion that pushes pixels along a circular shock front.
-    - **positionVal**: Progress of the shockwave ring.
-    - **magnitude**: Thickness of the active ring.
-    - **distortion**: How strongly pixels are displaced in the ring.
-    - **center**: Shockwave origin.
+    Pushes pixels along an expanding circular ring to create a crisp shockwave distortion for hits, bursts, and scene transitions.
 
-Sine Warp Tile:
+    - `positionVal`: Moves the shockwave ring outward from center to edge.
+    - `magnitude` / `distortion`: Controls how thick the ring band is and how strongly it bends pixels.
+    - `center` / `background`: Sets where the shockwave starts and keeps background continuity.
+"Sine Warp Tile":
   author: VIDVOX
   guide: |
-    Tiles the image through a sine-warped UV lattice.
-    - **size**: Tile/warp scale.
-    - **rotation / angle**: Orientation of the sine lattice.
-    - **shift**: Pattern offset.
+    Tiles the image through a wavy, repeating grid for fluid pattern motion, rhythmic backdrops, and stylized transitions.
 
-Skew (Sashimono):
+    - `size`: Scales the tiled wave grid.
+    - `rotation` / `angle`: Rotates the grid and angles the wave pattern.
+    - `shift`: Slides the wavy pattern across the frame.
+"Skew (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Skews the layer horizontally and vertically around a center.
-    - **Horizontal skew / Vertical skew**: Shear amounts.
-    - **Center X / Y**: Skew pivot.
+    Slants the layer horizontally or vertically around a pivot for fast italic motion, perspective leans, and dynamic graphic tilts.
 
-Sphere Map:
+    - `横の傾き` / `縦の傾き`: Leans the layer horizontally and vertically.
+    - `中心 X` / `中心 Y`: Moves the pivot point that the slant hinges around.
+"Sphere Map":
   author: VIDVOX
   guide: |
-    Maps the image onto a sphere as if wrapping a globe.
-    - **Image Scale**: How much of the image covers the sphere.
-    - **Radius Scale**: Apparent sphere size.
-    - **Rotate**: Spherical rotation.
+    Wraps the image onto a 3D-looking globe so you can spin and size it like a planet, orb, or curved display.
 
-Spiral (Sashimono):
+    - `Image Scale` / `Radius Scale`: Controls how much of the image wraps onto the sphere and how big the sphere looks.
+    - `Rotate`: Spins the globe around to show different parts of the image.
+"Spiral (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Twists the layer into a spiral around a chosen pivot.
-    - **Angle**: Spiral twist amount.
-    - **Outer twist**: Increases twist farther from the center.
-    - **Center X / Y**: Spiral pivot.
+    Twists the layer into a swirling vortex around a pivot point for whirlpools, transitions, and hypnotic motion accents.
 
-Split Pieces (Sashimono):
+    - `角度`: Controls how far the spiral twists.
+    - `外側ほど回す`: Increases the swirl toward the outer edges rather than twisting evenly.
+    - `中心 X` / `中心 Y`: Moves the center of the vortex.
+"Split Pieces (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Cuts the layer into a grid and spreads/rearranges the pieces.
-    - **Columns / Rows**: Grid divisions.
-    - **Gap scale**: Spacing between pieces.
-    - **Position rotation**: Rotates piece layout around the center.
-    - **Offset X / Y**: Shifts the whole arrangement.
+    Slices the layer into a grid of pieces and spreads, shifts, or spins them apart for tile transitions, explosions, and modular layouts.
 
-Stretch (Sashimono):
+    - `横分割数` / `縦分割数`: Sets how many columns and rows cut the layer into pieces.
+    - `間隔の拡大率` / `位置の回転`: Spreads pieces apart from the center and rotates their arrangement.
+    - `ずらし X` / `ずらし Y`: Shifts the whole grid of pieces horizontally and vertically.
+"Stretch (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Stretches a band of the layer along a chosen axis.
-    - **Center X / Y**: Stretch origin.
-    - **Angle**: Stretch direction.
-    - **Stretch length / width**: How far and how wide the stretch is.
-    - **Both sides**: Stretch outward in both directions.
+    Stretches a slice or band of the layer along a chosen direction for long pixel smears, speed lines, and stylized transitions.
 
-Tile (Sashimono):
+    - `中心 X` / `中心 Y` / `角度`: Sets where the stretch starts and which way it pulls.
+    - `伸ばす長さ` / `伸ばす幅`: Controls how far the stretch reaches and how wide the band is.
+    - `両側へ伸ばす`: Pulls the stretch outward in both directions from the center line.
+"Tile (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Repeats the layer in a simple rectangular tile grid.
-    - **Columns**: Horizontal tile count.
-    - **Rows**: Vertical tile count.
+    Repeats the layer in a clean rectangular grid for pattern walls, multi-screen looks, and rhythmic backdrops.
 
-Transform (Sashimono):
+    - `横の数`: Sets how many copies sit side by side across each row.
+    - `縦の数`: Sets how many rows stack vertically.
+"Transform (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Position, scale, and rotate the layer in 2D/3D around a pivot.
-    - **X / Y**: Position offset.
-    - **Scale**: Uniform and per-axis scale.
-    - **Rotation / X-axis / Y-axis rotation**: Orientation.
-    - **Anchor**: Pivot used for the transform.
+    Moves, scales, and rotates the layer in 2D or tilted space around a chosen pivot for positioning, framing, and motion.
 
-Trapezoid Distortion:
+    - `X` / `Y` / `拡大率`: Shifts the layer horizontally and vertically and scales it uniformly.
+    - `縦の拡大率` / `横の拡大率` / `回転`: Stretches vertical or horizontal proportions independently and spins the layer.
+    - `中心 X` / `中心 Y` / `中心を絵の中央の位置へ寄せる`: Moves the pivot point or snaps it toward the center of the artwork.
+"Trapezoid Distortion":
   author: VIDVOX
   guide: |
-    Warps the frame into a trapezoid by scaling top and bottom widths.
-    - **Top Width / Bottom Width**: Horizontal scale at top and bottom.
-    - **Height**: Vertical scale of the trapezoid.
+    Tapers the top and bottom edges of the frame into a trapezoid for perspective panels, cinema screens, and angled layouts.
 
-Triangle Warp:
+    - `Top Width` / `Bottom Width`: Widens or narrows the top and bottom edges independently.
+    - `Height`: Compresses or stretches the vertical height of the shape.
+"Triangle Warp":
   author: VIDVOX
   guide: |
-    Warps the image to fit a triangle by mapping height to the triangle height.
-    - **peakPoint**: Triangle peak location.
-    - **distortX**: Horizontal distortion within the triangle.
+    Bends and fits the image inside a triangle silhouette for geometric transitions, angled frames, and stylized masks.
 
+    - `peakPoint`: Moves where the top tip of the triangle sits.
+    - `distortX`: Skews or bends the image horizontally inside the triangle.
 Twirl:
   author: VIDVOX
   guide: |
-    Twists pixels around a center inside a circular radius.
-    - **radius**: Size of the twirl region.
-    - **amount**: Twist strength.
-    - **center**: Twirl center.
+    Swirls pixels around a center point inside a circular area for vortex accents, playful spins, and stylized warps.
 
-Video Bricks:
+    - `radius`: Sets how wide the swirling circle reaches.
+    - `amount`: Controls how tightly the swirl twists.
+    - `center`: Moves the center of the twist.
+"Video Bricks":
   author: adapted from patriciogv bricks.fs by vidvox
   guide: |
-    Tiles the image in a brick-wall layout with optional borders.
-    - **Brick Size**: Size of each brick cell.
-    - **Border Size / Border Color**: Grout between bricks.
-    - **Crop Image**: Crops content inside each brick.
-    - **Brick Offset**: Shifts the brick pattern.
+    Arranges the image into an offset brick-wall grid with optional borders for playful collages, mosaic transitions, and graphic beds.
 
-Wave (Sashimono):
+    - `Brick Size` / `Brick Offset`: Sets brick cell scale and shifts the brick layout.
+    - `Border Size` / `Border Color`: Controls gap thickness between bricks and picks the border color.
+    - `Crop Image`: Trims content cleanly inside each brick cell.
+"Wave (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Displaces the layer with a traveling sine wave.
-    - **Travel angle**: Direction the wave advances.
-    - **Wave angle**: Direction pixels are pushed.
-    - **Amplitude / Wavelength / Period**: Wave height, spacing, and timing.
+    Rolls a traveling wave across the layer to push pixels back and forth for flags, water ripples, and rhythmic motion.
 
-Waveform Displace:
+    - `進む向き` / `揺れる向き`: Sets which way the wave travels and which way pixels shift.
+    - `振幅` / `波長`: Controls how tall the wave pushes and how wide the wave cycles are.
+    - `周期`: Sets how fast the wave motion cycles over time.
+"Waveform Displace":
   author: "icalvin102 (calvin@icalvin.de)"
   guide: |
-    Displaces the image using a live audio waveform input.
-    - **Audio Waveform**: Audio source for the displacement.
-    - **Displace X / Y**: How strongly the waveform moves each axis.
-    - **Detail X / Y**: Waveform sampling detail per axis.
+    Bends and wiggles the image in sync with an audio waveform for sound-reactive visuals, beat pulses, and music motion.
 
+    - `Audio Waveform`: Picks the audio source that drives the movement.
+    - `Displace X` / `Displace Y`: Controls how strongly the audio shifts pixels horizontally and vertically.
+    - `Detail X` / `Detail Y`: Changes how fine or broad the waveform ripple looks on each axis.
 v002-CRT-Displacement:
   author: vade
   guide: |
-    Barrel-style CRT screen curvature displacement.
-    - **Amount**: Strength of the CRT curve warp.
-
+    Curves the image outward like a vintage CRT television screen for retro monitors, arcade vibes, and analog accents.
 am_bulge:
   guide: |
-    Bulges the layer out like a lens (positive Strength) or pinches it in toward Center (negative).
-    - **Center**: Bulge/pinch origin.
-    - **Strength**: Positive bulges, negative pinches.
-    - **radius**: Affected circle as a share of layer size.
+    Puffs the layer outward like a magnifying lens or pulls it inward like a pinch around a chosen center.
 
+    - `Center`: Moves the center point of the lens bulge or pinch.
+    - `Strength`: Pushes outward to bulge or pulls inward to pinch.
+    - `radius`: Sets how wide the affected circle reaches relative to the layer.
 am_circularripple:
   guide: |
-    Circular ripples that spread from a point like a drop in water.
-    - **Center**: Ripple origin.
-    - **frequency / strength / phase**: Wave rate, amplitude, and phase.
-    - **radius / feather**: Extent and soft edge of the effect.
+    Sends circular wave ripples outward from a point like a drop hitting water for pond accents, pulses, and transitions.
 
+    - `Center`: Moves where the ripples start.
+    - `frequency` / `strength` / `phase`: Controls how tightly ripples pack, how tall they push, and how the wave shifts.
+    - `radius` / `feather`: Sets how far the ripple circle reaches and softens its outer edge.
 am_curl:
   guide: |
-    Rolls one end of the layer around a circle while the other end stays flat (best on wide, thin layers).
-    - **offset**: Roll/unroll progress.
-    - **radius**: Curl cylinder radius.
-    - **curlFrom / direction**: Which edge curls and which way.
-    - **stretch**: Extra stretch along the roll.
+    Rolls one side of the layer up like a paper scroll while keeping the other side flatter, working best on wide, thin layers.
 
+    - `offset`: Moves how far the roll curls or uncurls across the layer.
+    - `radius`: Sets how tight or wide the rolled cylinder looks.
+    - `curlFrom` / `direction` / `stretch`: Chooses which edge curls, which way it rolls, and how much it stretches.
 am_displacementmap:
   guide: |
-    Uses this layer's colors to push layers behind it (or, with Map = Layer Below, displace itself). Uses a backdrop/map picture input.
-    - **offset**: Displacement strength.
-    - **X / Y**: Channels that drive horizontal and vertical push.
-    - **edges**: Edge handling of displaced samples.
-    - **map**: Whether the map is this layer or the layer below.
+    Uses this layer's colors to push layers behind it—or shifts itself when set to Layer Below—for ripples, glass warps, and liquid motion.
 
+    - `offset`: Controls how strongly colors push pixels around.
+    - `X` / `Y`: Chooses which channels drive horizontal and vertical shifts.
+    - `edges`: Controls how edges behave when pixels get pushed near borders.
 am_fractalwarp:
   guide: |
-    Warps the layer with folded fractal noise for fire, water, and heat shimmer.
-    - **strength**: Warp intensity.
-    - **scale / complexity**: Noise size and detail.
-    - **evolution / seed**: Animation and randomness.
+    Warps the layer with folded, organic noise for flickering flames, water ripples, heat shimmer, and lively backgrounds.
 
+    - `strength`: Controls how strongly the noise bends the image.
+    - `scale` / `complexity`: Changes noise pattern size and how detailed the folds look.
+    - `evolution` / `seed`: Animates the noise over time and picks a different random variation.
 am_glass:
   guide: |
-    Turns the layer into beveled glass that refracts layers behind it (backdrop picture input).
-    - **Bevel**: Edge bevel width/blur of the glass shape.
-    - **refraction**: How strongly background bends.
-    - **Light Angle / highlight**: Rim lighting direction and strength.
-    - **tint**: Glass color tint.
+    Turns the layer into beveled glass that bends layers behind it with edge highlights for frosted panels, lenses, and UI overlays.
 
+    - `Bevel` / `refraction`: Shapes the beveled edge width and how strongly background details bend.
+    - `Light Angle` / `highlight`: Sets where light hits the glass and how bright the rim highlight looks.
 am_glitch:
   guide: |
-    Random horizontal block displacement and RGB channel offsets that refresh a few times per second.
-    - **intensity**: Glitch strength.
-    - **blockHeight**: Height of displaced blocks.
-    - **seed**: Randomization seed.
+    Slices the layer into shifting horizontal blocks with color splits that refresh a few times a second for digital glitch accents.
 
+    - `intensity`: Controls how strong the block shifts and color offsets look.
+    - `blockHeight`: Changes how tall each horizontal glitch band is.
+    - `seed`: Picks a different random glitch pattern.
 am_hexagontilerotate:
   guide: |
-    Divides the layer into hexagonal tiles and rotates the picture inside each tile.
-    - **rotation**: Per-tile turn amount.
-    - **count / offset**: Tile density and pattern offset.
-    - **angle**: Hex grid orientation.
-    - **Randomize / seed**: Per-tile random rotation.
+    Splits the layer into a honeycomb of hexagons and spins the picture inside each tile for geometric patterns and kinetic transitions.
 
+    - `rotation`: Controls how far the image turns inside each hexagon.
+    - `count` / `offset` / `angle`: Sets tile density, shifts the grid, and rotates the honeycomb angle.
+    - `Randomize` / `seed`: Gives each tile its own random spin amount.
 am_hexagontileshift:
   guide: |
-    Divides the layer into hexagonal tiles and slides content inside each tile.
-    - **strength**: Slide amount.
-    - **count / offset**: Tile density and offset.
-    - **angle**: Hex grid orientation.
-    - **seed**: Random slide directions.
+    Divides the layer into hexagonal tiles and slides the picture inside each cell for choppy, mosaic-like motion accents.
 
+    - `strength`: Controls how far content slides inside each hexagon.
+    - `count` / `offset` / `angle`: Sets tile density, shifts the pattern, and rotates the hex grid.
+    - `seed`: Picks a different random slide pattern across tiles.
 am_hexagontiling:
   guide: |
-    Repeats the middle of the layer in hexagonal tiles that fill the screen.
-    - **scale**: Hex tile size.
-    - **angle**: Grid rotation.
-    - **mirror**: Mirror tiles across edges.
+    Repeats the middle of the layer across a screen-filling honeycomb of hexagons with optional mirroring for kaleidoscopic grids.
 
+    - `scale`: Changes how large each hexagon tile appears.
+    - `angle`: Rotates the orientation of the honeycomb grid.
+    - `mirror`: Mirrors tiles across edges for symmetrical patterns.
 am_innerbulge:
   guide: |
-    Bulges or pinches the middle of the layer while the edges stay fixed.
-    - **strength**: Positive bulges the center; negative pinches it.
+    Puffs out or pinches in the middle of the layer while keeping its outer edges anchored in place.
 
+    - `strength`: Pushes the center outward when positive or pulls it inward when negative.
 am_magnifybackground:
   guide: |
-    Turns the layer into a magnifying glass over the backdrop behind it (backdrop picture input).
-    - **scale**: Magnification amount.
-    - **sampling**: How the enlarged backdrop is sampled.
+    Turns the layer into a magnifying glass over the backdrop behind it so you can zoom in on details or highlight spots.
 
+    - `scale`: Controls how much the backdrop zooms in through the lens.
+    - `sampling`: Changes how smoothly the magnified backdrop is drawn.
 am_noisedisplace:
   guide: |
-    Displaces pixels with smooth value noise that animates over time.
-    - **amount**: Displacement strength.
-    - **Noise Scale**: Spatial size of the noise.
-    - **Animation Speed**: How fast the noise evolves.
+    Ripples and wiggles pixels with smooth, animated noise for gentle shimmer, organic motion, and textured warps.
 
+    - `amount`: Controls how far pixels shift back and forth.
+    - `Noise Scale`: Changes whether the ripples feel broad and rolling or tighter.
+    - `Animation Speed`: Controls how fast the noise shifts over time.
 am_ominoglass:
   guide: |
-    Glass shaped by the layer's brightness that refracts the backdrop with rainbow fringes (backdrop picture input).
-    - **Bevel / refraction**: Edge softness and bend strength.
-    - **Chromatic Aberration**: RGB fringe amount.
-    - **Feature Size**: Scale of brightness features used as glass.
-    - **Shading / shine**: Surface lighting response.
+    Shapes refractive glass from the layer's brightness and adds rainbow color fringes over the backdrop behind it.
 
+    - `Bevel` / `refraction`: Sets how soft the glass bevel is and how strongly background shapes bend.
+    - `Chromatic Aberration`: Adds rainbow color separation around refracted edges.
+    - `Feature Size`: Scales how broad or fine the brightness-shaped glass features look.
 am_polar:
   guide: |
-    Bends the layer around its center (Cartesian/polar), turning lines into circles or unrolling rings.
-    - **Interpolation**: Blend amount of the polar remap.
-    - **Type**: Direction of the Cartesian/polar conversion.
+    Bends straight lines into circles or unrolls rings into flat strips around the layer's center for tunnels, portals, and radial transitions.
 
+    - `Interpolation`: Blends smoothly between the original image and the bent polar look.
+    - `Type`: Switches between wrapping into a circle and unrolling into a strip.
 am_polardisplacement:
   guide: |
-    Turns and pulls backdrop layers around a center using this layer's colors, then hides the map layer (backdrop picture input).
-    - **Center**: Displacement origin.
-    - **angle / Inset/Outset**: Angular and radial push amounts.
-    - **Angle From / Distance From**: Which channels drive angle and radius.
-    - **edges**: Edge sampling mode.
+    Swirls and pulls layers behind this one around a center using this layer's colors, hiding the map layer itself.
 
+    - `Center`: Moves the center point around which the backdrop turns and pulls.
+    - `angle` / `Inset/Outset`: Controls how much the backdrop twists around and pushes inward or outward.
+    - `Angle From` / `Distance From`: Chooses which color properties drive the swirl and radial pull.
 am_reorient360:
   guide: |
-    Reorients a 360 degree panorama inside its sphere (level horizon or change facing).
-    - **yaw / pitch / roll**: Panorama orientation.
+    Rotates a 360-degree panorama inside its sphere so you can level the horizon or pick a new viewing direction.
 
+    - `yaw` / `pitch` / `roll`: Turns the panorama left/right, up/down, or tilts the horizon.
 am_ripple:
   guide: |
-    Concentric ripples from a center with amplitude, wavelength, and speed.
-    - **Center**: Ripple origin.
-    - **amplitude**: Wave height.
-    - **wavelength**: Distance between rings.
-    - **speed**: Animation speed.
+    Sends concentric wave rings outward from a center point for water ripples, shock pulses, and wavy motion accents.
 
+    - `Center`: Moves where the ripples start.
+    - `amplitude` / `wavelength`: Controls how tall the ripples push and how far apart the rings sit.
+    - `speed`: Sets how fast the ripple waves travel.
 am_squeeze:
   guide: |
-    Pinches the middle inward (positive Strength) or bulges it outward (negative).
-    - **Strength**: Pinch/bulge amount.
-    - **shape**: Cross-section of the squeeze (legacy shape preserved).
+    Pinches the middle of the layer inward or bulges it outward for squash-and-stretch accents, lenses, and playful warps.
 
+    - `Strength`: Pinches inward when positive or bulges outward when negative.
+    - `shape`: Changes the profile curve of the pinch or bulge.
 am_stretch:
   guide: |
-    Cuts the layer along a line and pulls the halves apart, stretching pixels in the gap.
-    - **angle**: Cut/stretch direction.
-    - **stretch**: How far the halves separate.
-    - **offset / spread**: Line position and soft width.
+    Slices the layer along a line and pulls the two halves apart while stretching pixels across the gap for split reveals and speed warps.
 
+    - `angle`: Sets the direction of the cut and stretch.
+    - `stretch`: Controls how far the two halves separate.
+    - `offset` / `spread`: Moves the cut line and softens how wide the stretch zone feels.
 am_tilerotate:
   guide: |
-    Divides the layer into a grid and rotates the picture inside each tile.
-    - **rotation**: Per-tile turn.
-    - **count / offset**: Grid density and offset.
-    - **stretch / angle**: Tile aspect and grid orientation.
-    - **Randomize / seed**: Per-tile random rotation.
+    Divides the layer into a grid of tiles and rotates the image inside each cell for pattern motion, mosaic spins, and graphic textures.
 
+    - `rotation`: Sets how far the picture turns inside each tile.
+    - `count` / `offset` / `stretch` / `angle`: Controls grid density, shifts tiles, adjusts tile shape, and rotates the grid.
+    - `Randomize` / `seed`: Randomizes per-tile rotation and picks a new random layout.
 am_tiles:
   guide: |
-    Repeats the layer to fill the screen; raise Crop for smaller tiles with optional mirror and rotation.
-    - **Crop**: How much of the source each tile shows.
-    - **sizing / offset**: Tile sizing mode and pattern shift.
-    - **mirror / angle**: Mirrored tiling and rotation.
+    Repeats the layer across the screen in tiles—with cropping, mirroring, and rotation—for pattern walls, collages, and transitions.
 
+    - `Crop`: Trims each tile down to show a smaller portion of the source.
+    - `sizing` / `offset`: Sets how tiles size to the frame and shifts the pattern.
+    - `mirror` / `angle`: Mirrors tiles across edges and rotates the grid.
 am_tileshift:
   guide: |
-    Divides the layer into a grid and slides content inside each tile randomly.
-    - **strength**: Slide amount.
-    - **count / offset**: Grid density and offset.
-    - **stretch / angle**: Tile aspect and orientation.
-    - **seed**: Random slide directions.
+    Splits the layer into a grid and slides the picture inside each tile randomly for staccato glitch motion and textured patterns.
 
+    - `strength`: Controls how far content shifts inside each tile.
+    - `count` / `offset` / `stretch` / `angle`: Sets grid density, shifts the layout, adjusts tile proportions, and rotates the grid.
+    - `seed`: Picks a different random slide pattern across tiles.
 am_turbulentdisplace:
   guide: |
-    Pushes the layer with smooth fractal noise for fire, water, heat haze, or rough edges.
-    - **strength / offset**: Displacement amount and bias.
-    - **evolution / scale**: Noise animation and size.
-    - **direction / stretch**: Prefer a push axis and anisotropic scale.
-    - **octaves / seed**: Detail layers and randomness.
+    Pushes the layer with smooth, boiling noise for fire, water, heat haze, or rough, organic edges.
 
+    - `strength` / `offset`: Controls how strongly pixels shift and biases the push direction.
+    - `evolution` / `scale`: Animates the noise over time and changes pattern size.
+    - `direction` / `stretch`: Favors a push direction and stretches the noise along an axis.
 am_twirl:
   guide: |
-    Twists the layer around Center like a whirlpool, fading out at Radius.
-    - **Center**: Twirl origin.
-    - **strength**: Twist amount (negative reverses).
-    - **radius**: Falloff radius as a share of layer size.
+    Twists the layer around a center like a whirlpool, fading smoothly out toward a chosen radius.
 
+    - `Center`: Moves the center of the whirlpool.
+    - `strength`: Controls how strongly the swirl twists and reverses direction when negative.
+    - `radius`: Sets how wide the twisting area reaches across the layer.
 am_viewer360:
   guide: |
-    Views a 360 degree panorama through a virtual camera you can turn and zoom.
-    - **yaw / pitch / roll**: Camera orientation.
-    - **Field of View**: Camera zoom/FOV.
+    Lets you pan, tilt, roll, and zoom through a 360-degree panorama as if looking through a movable camera.
 
+    - `yaw` / `pitch` / `roll`: Aims the virtual camera left/right, up/down, or tilts it.
+    - `Field of View`: Zooms in for a narrower view or pulls back for a wider angle.
 am_wavewarp:
   guide: |
-    Bends the layer with a sine wave whose spacing, magnitude, and angles are controllable.
-    - **spacing / magnitude**: Wave count and push distance.
-    - **angle / warpAngle**: Wave travel direction and push direction.
-    - **phase / speed**: Phase offset and animation speed.
+    Bends the layer in flowing sine waves with control over wave spacing, height, direction, and motion speed.
 
+    - `spacing` / `magnitude`: Sets how tightly waves repeat and how far pixels bend.
+    - `angle` / `warpAngle`: Controls which way waves travel and which way pixels get pushed.
+    - `phase` / `speed`: Shifts the wave position and animates how fast it moves.
 content_aware_scale:
   guide: |
-    Content-aware scale that carves low-importance seams so the picture can shrink while preserving subjects.
-    - **Keep width / Keep height**: Target fraction of original size kept.
-    - **melt**: Prefers removing important seams first (inverse cost).
-    - **steady**: Mixes seam cost with the previous frame for temporal stability.
-    - **stretch**: Draws the carved result back across the frame.
+    Squishes or stretches the frame while protecting key subjects and detail so backgrounds squeeze more than main focal areas.
 
+    - `Keep width` / `Keep height`: Sets the target width and height ratios to squeeze toward.
+    - `melt` / `steady`: Changes how detail priority behaves and keeps the squeeze steadier across frames.
 corner_pin:
   guide: |
-    Moves the four corners of the layer with true perspective (unit-square to quad map).
-    - **Top-left x / y**: Destination of the top-left corner.
-    - **Top-right x / y**: Destination of the top-right corner.
-    - **Bottom-right / Bottom-left**: Destinations of the remaining corners.
+    Drags each of the four corners to a new spot with true perspective for screens, posters, signs, and angled planes.
 
+    - `Top-left x` / `Top-left y` / `Top-right x` / `Top-right y`: Places the top-left and top-right corners on screen.
+    - `Bottom-right` / `Bottom-left`: Places the bottom-right and bottom-left corners on screen.
 kaleido:
   guide: |
-    Kaleidoscope mirror of the image into radial wedges (from three.js KaleidoShader).
-    - **sides**: Number of mirrored segments.
-    - **angle**: Rotation of the kaleidoscope.
+    Mirrors the image into pie-like wedges around a center for instant kaleidoscope patterns, rings, and graphic transitions.
 
+    - `sides`: Sets how many mirrored wedges form the circle.
+    - `angle`: Rotates the kaleidoscope pattern around its center.
 layer_displace:
   guide: |
-    Warps this layer using another layer's luminance/color as a real-time displacement map (second picture input).
-    - **Displacement Map**: Layer used as the map.
-    - **Strength**: Displacement amount.
-    - **Angle**: Direction the map pushes pixels.
+    Warps this layer using another layer's brightness or color as a live displacement map for ripples, heat shimmer, and liquid motion.
 
+    - `strength`: Controls how strongly the map layer pushes pixels around.
+    - `angle`: Sets the direction the map pushes pixels across the frame.
 mirror:
   guide: |
-    Mirrors the image across a chosen side (from three.js MirrorShader).
-    - **side**: Which side to mirror across (0-4).
-
+    Reflects the image across a chosen side for symmetrical patterns, water reflections, and graphic split transitions.
 sl_chromatic_aberration:
   guide: |
-    Splits color channels apart for lens-style fringing.
-    - **intensity**: How far the channels separate.
-
+    Splits color layers apart for lens-style color fringing, glitch impacts, and stylized edge accents.
 sl_circuit_bent:
   guide: |
-    Turns the image into scanlines and bends them around a pull/push point.
-    - **Black / White Point / Gamma**: Signal levels before bending.
-    - **linePitch / lineThickness / lineAngle**: Scanline spacing, width, and direction.
-    - **noiseAmount / scrollSpeed**: Line noise and scroll.
+    Turns the image into scanlines and bends them around a pull or push point for retro hardware glitches and bent-signal visuals.
 
+    - `Black` / `White Point` / `Gamma`: Shapes signal brightness and midtones before bending scanlines.
+    - `linePitch` / `lineThickness` / `lineAngle`: Sets scanline spacing, line width, and tilt angle.
+    - `noiseAmount` / `scrollSpeed`: Adds line noise and animates how fast scanlines drift.
 sl_directional_blur:
   guide: |
-    Smears the image in one direction or outward from a center for motion trails.
-    - **strength**: Blur length.
-    - **samples**: Number of blur taps.
-    - **angle**: Smear direction.
+    Smears the image in one direction or outward from a center for motion trails, speed streaks, and dynamic transitions.
 
+    - `strength`: Sets how far the directional smear stretches.
+    - `samples`: Balances smoother trails against faster rendering.
+    - `angle`: Sets the direction of the motion smear.
 sl_displaced_rings:
   guide: |
-    Cuts the image into concentric rings or half-discs and shifts each ring.
-    - **Shape / Rings**: Ring geometry and count.
-    - **radius / Band Distribution**: Ring size and spacing.
-    - **rotation / rotationStep**: Base and per-ring rotation.
-    - **seed / gap / softness**: Randomness, spacing, and edge softness.
+    Slices the image into concentric rings or half-discs and shifts each ring for radial transitions, target accents, and graphic motion.
 
+    - `Shape` / `Rings`: Chooses the ring shape and sets how many rings form.
+    - `radius` / `Band Distribution`: Sets overall ring size and how bands space out.
+    - `rotation` / `rotationStep`: Sets base rotation and how much each ring twists from the next.
 sl_displacement_map:
   guide: |
-    Warps the image by pushing pixels according to brightness.
-    - **strength**: Displacement amount.
-    - **midpoint**: Brightness treated as zero displacement.
+    Warps the image by pushing pixels according to brightness for ripples, relief textures, and organic distortions.
 
+    - `strength`: Controls how far pixels shift in response to brightness.
+    - `midpoint`: Sets which brightness level counts as zero shift.
 sl_edge_detect:
   guide: |
-    Finds edges and draws them as outlines.
-    - **threshold**: Edge detection cutoff.
-    - **strength**: Outline intensity.
+    Finds edges in the image and draws them as outlines for graphic sketches, neon wireframes, and stylized overlays.
 
+    - `threshold`: Sets how strong an edge must be to draw a line.
+    - `strength`: Controls how bold and bright the outlines appear.
 sl_erosion:
   guide: |
-    Crumbles the image into speckles along edges, tones, or a cutout border.
-    - **Erode From / erode**: Source of erosion and amount.
-    - **edgeWidth / speckleSize**: Edge band and fragment size.
-    - **clumping / scatter**: How fragments cluster and fly outward.
-    - **seed**: Randomization.
+    Crumbles the image into speckles along edges, tones, or cutout borders for decaying textures, dust dissolves, and gritty accents.
 
+    - `Erode From` / `erode`: Chooses where crumbling starts and sets how far it eats away.
+    - `edgeWidth` / `speckleSize`: Sets the crumbling band width and how large each speck looks.
+    - `clumping` / `scatter`: Groups specks into clusters and spreads fragments outward.
 sl_fluted_glass:
   guide: |
-    Ribbed/fluted glass that slices the image into strips with a slight color split.
-    - **frequency / amplitude**: Rib spacing and bend strength.
-    - **warp / irregularity**: Extra distortion and uneven ribs.
-    - **angle**: Orientation of the flutes.
+    Slices the image through ribbed glass strips with a subtle color split for frosted partitions, tactile transitions, and modern overlays.
 
+    - `frequency` / `amplitude`: Sets how tightly ribs pack and how strongly they bend the image.
+    - `warp` / `irregularity`: Adds extra wave warp and makes rib spacing more organic.
+    - `angle`: Tilts the direction of the ribbed strips.
 sl_glass:
   guide: |
-    Textured glass (reeded, hammered, pyramid, hex, frosted) where each cell acts as a small lens.
-    - **pattern / cellSize**: Glass cell style and size.
-    - **refraction / distance**: Bend strength and apparent thickness.
-    - **frost / frostSize**: Frosted blur amount and grain.
-    - **dispersion / tint**: Chromatic spread and color cast.
+    Places textured glass cells—like reeded, hammered, pyramid, hex, or frosted styles—over the image so each cell acts like a small lens.
 
+    - `pattern` / `cellSize`: Picks the glass texture style and sets cell size.
+    - `refraction` / `distance`: Controls how strongly each cell bends light and sets apparent glass thickness.
+    - `frost` / `frostSize`: Adds frosted blur and sets how fine or broad the frost grain looks.
 sl_photographic_cells:
   guide: |
-    Reveals the photo through a grid of cells joined into regions, with stepped edges and outlines.
-    - **Layout / Cell Size**: Cell arrangement and size.
-    - **Selection Source / threshold**: What joins cells into regions.
-    - **gap / softness**: Spacing and edge softness.
-    - **outline**: Region outline strength.
+    Reveals the photo through stepped cell regions with outlines and spacing for mosaic collages, graphic panels, and stylized reveals.
 
+    - `Layout` / `Cell Size`: Chooses the cell arrangement and sets cell scale.
+    - `Selection Source` / `threshold`: Controls how neighboring cells group into regions.
+    - `gap` / `softness`: Sets spacing between cells and softens region edges.
 sl_pixel_sorting:
   guide: |
-    Sorts pixels into streaks by brightness or color.
-    - **threshold / upperThreshold**: Brightness range that gets sorted.
-    - **mode**: Sort key / direction mode.
+    Stretches pixels into streaks sorted by brightness or color for glitchy data trails, melted looks, and bold motion accents.
 
+    - `threshold` / `upperThreshold`: Sets the brightness range where pixel sorting kicks in.
+    - `mode`: Chooses how pixels sort and which direction streaks pull.
 sl_signal_rot:
   guide: |
-    Failing-scan look with dragged streaks, wobble, torn bands, color drift, and line noise.
-    - **drag / dragLength / stretch**: Streak pull amount and length.
-    - **wobble / tear**: Horizontal jitter and torn bands.
-    - **chroma / crush / lineNoise**: Color drift, contrast crush, and line noise.
-    - **seed**: Randomization.
+    Creates a failing-broadcast look with dragged streaks, wobble, torn bands, color drift, and line noise for analog decay and glitch edits.
 
+    - `drag` / `dragLength` / `stretch`: Controls how strongly streaks pull, how long they drag, and how they stretch.
+    - `wobble` / `tear`: Adds horizontal jitter and slices torn bands across the frame.
+    - `chroma` / `crush` / `lineNoise`: Adds color drift, crushes contrast, and layers horizontal line noise.
 sl_slice:
   guide: |
-    Shifts horizontal slices sideways into glitchy bands.
-    - **amount**: Slice offset strength.
-    - **sliceHeight / blockWidth**: Slice and block sizes.
-    - **density / dispersion**: How many slices move and how far.
-    - **speed / direction**: Animation rate and axis.
+    Shifts horizontal slices sideways into choppy bands for digital glitches, rhythmic cuts, and kinetic motion accents.
 
+    - `amount`: Controls how far horizontal slices shift left or right.
+    - `sliceHeight` / `blockWidth`: Sets slice band height and horizontal block width.
+    - `density` / `dispersion` / `speed` / `direction`: Controls how many slices move, how far they spread, and how fast they animate.
 sl_smear:
   guide: |
-    Directional blur that ramps from sharp to soft across the frame.
-    - **angle**: Smear direction.
-    - **start / end**: Where the blur ramp begins and ends.
-    - **strength / samples**: Blur length and quality.
+    Ramps a directional blur from sharp to soft across the frame for focus pulls, speed trails, and sleek transitions.
+
+    - `angle`: Sets the direction of the directional blur.
+    - `start` / `end`: Controls where the blur ramp begins and reaches full strength.
+    - `strength` / `samples`: Sets blur length and balances smoothness against rendering speed.

@@ -1,874 +1,720 @@
-Apply Alpha:
+"Apply Alpha":
   author: VIDVOX
   guide: |
-    Premultiplies RGB by alpha and forces opaque output.
-
-Auto Color Tone:
+    Bakes transparency edges into the image and makes the output solid, helpful when combining layered graphics or fixing edge fringe.
+"Auto Color Tone":
   author: VIDVOX
   guide: |
-    Creates variations on a base color using a given algorithm.
-    - **Sample Mode**: How the base color is sampled.
-    - **Color Mode**: Algorithm used to derive related colors.
-    - **Color Count**: How many related colors to generate.
-    - **Base Color**: Seed color when not sampling from the image.
+    Builds a palette of related colors from a starting tone for quick color harmony, graphic themes, and matching accents.
 
-Auto Colors Histogram:
+    - `Sample Mode` / `Base Color` / `Pixel Point`: Picks the starting color from a chosen tone, a spot on the image, or the overall average.
+    - `Color Mode`: Changes the color-harmony style used to generate matching shades.
+    - `Color Count`: Sets how many colors appear in the generated set.
+"Auto Colors Histogram":
   author: VIDVOX
   guide: |
-    Auto-corrects colors using a source histogram with gain and smoothing controls.
-    - **Normalization Mode**: Histogram normalization method.
-    - **Adjustment Type**: Which auto-color adjustment to apply.
-    - **maxGain**: Maximum gain allowed during correction.
-    - **threshold**: Sets the cutoff level for the effect.
+    Automatically balances brightness and color tone across a clip so uneven lighting or mismatched shots look more consistent.
 
-Auto Levels:
+    - `Normalization Mode` / `Adjustment Type`: Chooses how tones are balanced and whether contrast or overall brightness curve shifts.
+    - `maxGain`: Caps how strongly the auto-correction boosts tones.
+    - `threshold` / `timeSmoothing`: Sets tone cutoffs and smooths changes over time so flickering stays low.
+"Auto Levels":
   author: Carter Rosenberg
   guide: |
-    Automatically remaps tonal levels using adaptive histogram thresholds.
-    - **min_threshold**: Lower clip threshold for auto levels.
-    - **mid_point**: Midtone pivot for auto levels.
-    - **max_threshold**: Upper clip threshold for auto levels.
-    - **adapt_rate**: How quickly levels adapt over time.
+    Automatically stretches darks and brights to use the full tonal range, helping flat or washed-out footage look punchier.
 
-Binarize (Sashimono):
+    - `min_threshold` / `max_threshold`: Sets how much of the darkest and brightest ends can clip.
+    - `mid_point`: Shifts the middle brightness balance up or down.
+    - `adapt_rate`: Controls how quickly the adjustment reacts from frame to frame.
+"Binarize (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Converts the image to two tones by luminance threshold.
-    - **しきい値**: Binarize / key threshold.
-    - **反転**: Inverts the binary result.
-    - **元の色を残す**: Keeps original colors instead of flat tones.
+    Turns the image into bold two-tone contrast around a brightness cutoff for graphic posters, silhouettes, and high-impact edits.
 
-Brick Pattern:
+    - `しきい値`: Sets the brightness cutoff between light and dark areas.
+    - `反転`: Flips light and dark regions.
+    - `元の色を残す`: Keeps original colors instead of flattening into two solid tones.
+"Brick Pattern":
   author: patriciogv
   guide: |
-    Generates a basic brick pattern.
-    - **brickSize**: Size of each brick cell.
-    - **fillSize**: Inner fill size within each brick.
-    - **fillColor**: Brick fill color.
-    - **brickColor**: Brick mortar/line color.
+    Tiles an offset brick-wall grid across the frame for retro backgrounds, graphic patterns, and stylized transitions.
 
+    - `brickSize` / `fillSize`: Changes how large each brick is and how thick the gaps between bricks look.
+    - `fillColor` / `brickColor`: Sets the colors for the brick faces and the mortar lines.
 Bright:
   author: zoidberg
   guide: |
-    Adjusts overall image brightness.
-    - **bright**: Raises or lowers overall brightness.
-
-Brush Fill (Sashimono):
+    Raises or lowers overall brightness across the image for quick exposure fixes or subtle mood shifts.
+"Brush Fill (Sashimono)":
   author: ""
   guide: |
-    Fills with a procedural brush pattern, optionally masked by a key color.
-    - **模様**: Brush pattern preset.
-    - **合成**: Blend mode for the fill.
-    - **濃さ**: Fill strength.
-    - **模様だけで塗る**: Paints with pattern only.
+    Paints patterns like gradients, stripes, polka dots, grids, or noise over the clip—optionally restricted to a target color—for graphic overlays and accents.
 
-Channel Slide:
+    - `模様` / `合成` / `濃さ`: Chooses the pattern, how it blends with the clip, and how strong the fill looks.
+    - `模様だけで塗る` / `目印の色の所だけ塗る`: Switches to pattern-only fill or limits painting to a chosen key color.
+    - `色の数`: Sets how many colors make up the pattern.
+"Channel Slide":
   author: zoidberg
   guide: |
-    Offsets each RGBA channel by a per-channel slide amount.
-    - **slide amount**: Per-channel RGBA slide offsets.
-    - **reflection**: Reflects samples at edges when sliding.
+    Shifts red, green, blue, and transparency layers apart for a quick color-split or glitchy misregistration look.
 
+    - `slide amount`: Offsets each color and transparency layer by its own amount.
+    - `reflection`: Wraps or reflects edge pixels instead of leaving empty borders when shifting.
 Checkerboard:
   author: VIDVOX
   guide: |
-    Draws a two-color checkerboard pattern.
-    - **width**: Cell or stripe width.
-    - **offset**: Shifts the pattern or band edges.
-    - **color1**: First corner/pattern color.
-    - **color2**: Second corner/pattern color.
+    Draws a crisp two-color checkerboard pattern useful for graphic backdrops, transparency checks, and bold geometric transitions.
 
-Chroma Desaturation Mask:
+    - `width`: Changes the size of the squares or bands.
+    - `offset`: Moves the pattern across the frame.
+    - `color1` / `color2`: Picks the two colors used in the pattern.
+"Chroma Desaturation Mask":
   author: VIDVOX
   guide: |
-    Desaturates pixels outside a keyed chroma range, leaving the key color saturated.
-    - **Key Color**: Color kept saturated.
-    - **Master Threshold**: Overall key/match sensitivity.
-    - **HUE- Tol.**: Hue match tolerance.
-    - **SAT- Tol.**: Saturation match tolerance.
+    Drains color from everything except a chosen hue so a single color pops out for dramatic focus or stylized color-splash looks.
 
-Chroma Mask:
+    - `Key Color`: Picks the color that stays rich and saturated.
+    - `Master Threshold`: Sets how broadly similar colors get matched.
+    - `HUE- Tol.` / `SAT- Tol.`: Widens or narrows how close hue and saturation must be to stay colorful.
+"Chroma Mask":
   author: VIDVOX
   guide: |
-    Builds an alpha mask from a keyed chroma range.
-    - **Key Color**: Color used as the chroma key reference.
-    - **HUE- Tol.**: Hue match tolerance.
-    - **Alpha Mode**: How alpha is derived from the key.
-    - **Cutoff Thresh**: Hard-cutoff threshold for the mask.
+    Cuts out or isolates areas matching a chosen color to make color-keyed cutouts, masks, or selective effects.
 
-Chroma Zoom:
+    - `Key Color`: Picks the target color to key on.
+    - `HUE- Tol.`: Controls how wide a hue range gets matched.
+    - `Alpha Mode` / `Cutoff Thresh`: Shapes how edge transparency is formed and sets a sharp cutoff point.
+"Chroma Zoom":
   author: toneburst
   guide: |
-    Scales red, green, and blue sampling independently around a center (chromatic zoom).
-    - **master_zoom**: Overall chroma zoom scale.
-    - **red_zoom**: Red-channel zoom scale.
-    - **green_zoom**: Green-channel zoom scale.
-    - **blue_zoom**: Blue-channel zoom scale.
+    Zooms red, green, and blue layers slightly differently from a center point for lens-like color fringing and energetic zoom accents.
 
-Color (Sashimono):
+    - `master_zoom`: Scales the overall zoom effect.
+    - `red_zoom` / `green_zoom` / `blue_zoom`: Separately zooms each color layer to create color fringe around edges.
+"Color (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Adjusts brightness, contrast, saturation, hue, and luminance.
-    - **明るさ**: Brightness adjustment.
-    - **コントラスト**: Contrast adjustment.
-    - **彩度**: Saturation adjustment.
-    - **色相**: Hue rotation.
+    Gives you all-in-one brightness, contrast, saturation, and hue controls to shape the mood and color look of a clip.
 
-Color Balance:
+    - `明るさ` / `コントラスト`: Lightens or darkens the image and raises or lowers tonal punch.
+    - `彩度` / `色相`: Boosts or mutes color vividness and shifts hues around the wheel.
+"Color Balance":
   author: "GPUImage ColorBalanceFilter2012, Brad Larson, Ben Cochran, Hugues Lismonde, Keitaroh Kobayashi, Alaric Cole, Matthew Clark, Jacob Gundersen, Chris Williams)"
   license: "BSD-3-Clause, Copyright (c"
   guide: |
-    Pushes shadows, midtones, and highlights toward separate RGB shifts.
-    - **Shadows**: RGB shift applied to shadow tones.
-    - **Midtones**: RGB shift applied to midtones.
-    - **Highlights**: RGB shift applied to highlights.
-    - **Preserve Luminosity**: Keeps luminance while shifting colors.
+    Shifts shadows, midtones, and highlights toward different colors independently for cinema-style grading and mood toning.
 
-Color Blowout:
+    - `Shadows` / `Midtones` / `Highlights`: Pushes dark, middle, and bright tones toward chosen colors.
+    - `Preserve Luminosity`: Keeps overall brightness steady while shifting color tones.
+"Color Blowout":
   author: VIDVOX
   guide: |
-    Blows out or compresses color intensity.
-    - **intensity**: Controls how strongly the effect is applied.
-
-Color Controls:
+    Pushes color intensity into vivid, blown-out highlights or tones it back down for punchy, stylized color accents.
+"Color Controls":
   author: zoidberg
   guide: |
-    Combined brightness, contrast, hue, and saturation controls.
-    - **bright**: Raises or lowers overall brightness.
-    - **contrast**: Increases or decreases tonal contrast.
-    - **hue**: Rotates colors around the color wheel.
-    - **saturation**: Strengthens or weakens color intensity.
+    Combines brightness, contrast, hue, and saturation in one spot for fast everyday color tweaks and look adjustments.
 
-Color Correct (Sashimono):
+    - `bright` / `contrast`: Adjusts overall lightness and the gap between darks and brights.
+    - `hue` / `saturation`: Shifts color hues and controls how vivid or muted colors appear.
+"Color Correct (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    AviUtl-style brightness, contrast, hue, luminance, and saturation correction.
-    - **明るさ**: Brightness adjustment.
-    - **コントラスト**: Contrast adjustment.
-    - **色相**: Hue rotation.
-    - **輝度**: Luminance adjustment.
+    Offers classic brightness, contrast, hue, luminance, and saturation controls for clean, familiar color adjustments.
 
-Color Grade (Sashimono):
+    - `明るさ` / `コントラスト`: Changes overall lightness and contrast separation.
+    - `色相` / `輝度` / `彩度`: Shifts hues, adjusts brightness weight, and tunes color richness.
+"Color Grade (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Lift/gamma/gain/offset grading for brightness and saturation channels.
-    - **明るさのゲイン**: Brightness gain.
-    - **明るさのガンマ**: Brightness gamma.
-    - **明るさのリフト**: Brightness lift.
-    - **明るさのオフセット**: Brightness offset.
+    Fine-tunes shadows, midtones, and highlights across brightness and saturation for detailed color grading.
 
-Color History:
+    - `明るさのゲイン` / `明るさのガンマ` / `明るさのリフト` / `明るさのオフセット`: Shapes brights, midtones, darks, and overall brightness level.
+"Color History":
   author: VIDVOX
   guide: |
-    Displays data over time.
-    - **displayMode**: How historical data is displayed.
-    - **data**: Color/data value recorded over time.
+    Draws a trail of recorded color or line data over time so you can see how a sampled tone shifts across playback.
 
-Color Invert:
+    - `displayMode`: Switches between solid color bands and plotted lines.
+    - `data`: Chooses the color or value sampled over time.
+"Color Invert":
   author: zoidberg
   guide: |
-    Inverts the RGB channels of the input.
-
-Color Levels:
+    Flips every color to its opposite—like a photo negative—for surreal transitions, graphic accents, or high-contrast looks.
+"Color Levels":
   author: VIDVOX
   guide: |
-    Remaps tonal levels with min/mid/max points and optional color offsets.
-    - **Minimum Point**: Input black / minimum level.
-    - **Mid Point**: Midtone pivot level.
-    - **Maximum Point**: Input white / maximum level.
-    - **Levels Mode**: How per-stop color offsets are applied.
+    Remaps black, midtone, and white points with optional color offsets to fix contrast or create stylized color shifts.
 
-Color Monochrome:
+    - `Minimum Point` / `Mid Point` / `Maximum Point`: Sets where darks clip, where midtones pivot, and where brights clip.
+    - `Levels Mode`: Switches how extra per-stop color offsets apply to the image.
+"Color Monochrome":
   author: zoidberg
   guide: |
-    Tints the image toward a single color by intensity.
-    - **intensity**: Controls how strongly the effect is applied.
-    - **color**: Tint or fill color.
+    Washes the image toward a single chosen tint for classic monochrome looks, retro moods, or unified graphic overlays.
 
-Color Organ Polyphonic:
+    - `intensity`: Controls how strongly the single-color tint takes over.
+    - `color`: Picks the tint color applied to the clip.
+"Color Organ Polyphonic":
   author: VIDVOX
   guide: |
-    Maps musical notes to colors using historical color-organ schemes.
-    - **Author**: Color-organ mapping scheme / author preset.
-    - **iColorMode**: How notes map into colors.
-    - **iBaseCustomColor**: Custom base color for the organ palette.
-    - **note0…**: Enable individual notes in the chord.
+    Turns active note switches into color palettes using historical color-scale presets for music-reactive visuals and playful color sets.
 
-Color Posterize:
+    - `Author`: Picks a historical color-mapping preset or custom input.
+    - `iColorMode` / `iBaseCustomColor`: Shapes how notes map into colors and sets a custom starting color.
+    - `note0`–`note10`: Toggles individual note slots on or off.
+"Color Posterize":
   author: zoidberg
   guide: |
-    Reduces continuous colors to a limited number of levels.
-    - **levels**: Number of discrete color/luminance steps.
-
-Color Range Shift (Sashimono):
+    Reduces smooth color gradients into distinct stepped bands for retro poster, screen-print, or cel-shaded graphic looks.
+"Color Range Shift (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Shifts a selected hue/saturation range toward a target color.
-    - **変換前の色**: Source color range center.
-    - **変換後の色**: Destination color.
-    - **色相の範囲**: Hue range width to convert.
-    - **彩度の範囲**: Saturation range width to convert.
+    Swaps a chosen hue and saturation range to a new color so you can recolor clothing, objects, or accents without touching the rest of the frame.
 
-Color Replacement:
+    - `変換前の色` / `変換後の色`: Picks the original color to target and the new color to replace it with.
+    - `色相の範囲` / `彩度の範囲`: Controls how wide a hue and saturation range gets converted.
+"Color Replacement":
   author: VIDVOX
   guide: |
-    Replaces a keyed color range with a target color.
-    - **Key Color**: Color range to replace.
-    - **Target Color**: Replacement color.
-    - **Master Threshold**: Overall key/match sensitivity.
-    - **HUE- Tol.**: Hue match tolerance.
+    Replaces a selected color range with a new color for quick recoloring, prop swaps, or stylized color changes.
 
-Color Scales:
+    - `Key Color` / `Target Color`: Chooses the original color to replace and the new replacement color.
+    - `Master Threshold` / `HUE- Tol.`: Controls how broadly matching tones get swapped.
+"Color Scales":
   author: VIDVOX
   guide: |
-    Maps musical notes to colors for scale visualization/preview.
-    - **Author**: Color-organ mapping scheme / author preset.
-    - **Note**: Musical note used for color mapping.
-    - **iPreviewMode**: Shows a preview of the mapped colors.
+    Shows colors linked to musical notes and scale presets so you can pick or preview note-inspired color palettes.
 
-Color Schemes:
+    - `Author`: Chooses a color-scale preset or comparison view.
+    - `Note`: Picks the musical note step to display.
+    - `iPreviewMode`: Toggles the color palette preview view.
+"Color Schemes":
   author: VIDVOX
   guide: |
-    Creates variations on a base color using a given algorithm.
-    - **Base Color**: Seed color for generated schemes.
-    - **Color Mode**: Algorithm used to derive related colors.
-    - **Color Count**: How many related colors to generate.
+    Generates a set of harmonious colors from a base color to help build cohesive palettes for titles, shapes, and motion graphics.
 
-Color Test Grid:
+    - `Base Color`: Sets the starting color for the palette.
+    - `Color Mode`: Chooses the color-harmony style used to pick companion colors.
+    - `Color Count`: Sets how many colors are generated.
+"Color Test Grid":
   author: VIDVOX
   guide: |
-    Draws a color test grid for calibration.
-    - **Grid Columns**: Number of grid columns.
-    - **Grid Rows**: Number of grid rows.
-    - **Color Shift**: Shifts colors across the grid.
-    - **Color Range**: How wide a color range the grid spans.
+    Displays a color-calibrated grid across the frame to check color layout, spacing, or palette shifts during setup.
 
-Corner Color Tint:
+    - `Grid Columns` / `Grid Rows`: Sets how many columns and rows make up the grid.
+    - `Color Shift` / `Color Range`: Shifts hues across the grid and widens or narrows the color span.
+"Corner Color Tint":
   author: VIDVOX
   guide: |
-    Tints the corners of the image in different colors.
-    - **color1**: Top-left tint color.
-    - **color2**: Top-right tint color.
-    - **color3**: Bottom-left tint color.
-    - **color4**: Bottom-right tint color.
+    Adds different color tints toward each corner of the frame for moody lighting, vignette-like color washes, or stylized moods.
 
-Corner Colors:
+    - `color1` / `color2` / `color3` / `color4`: Sets the tint colors for the four corners.
+"Corner Colors":
   author: VIDVOX
   guide: |
-    Generates a gradient that fades between four different colors.
-    - **color1**: First corner color.
-    - **color2**: Second corner color.
-    - **color3**: Third corner color.
-    - **color4**: Fourth corner color.
+    Creates a smooth four-corner color gradient across the frame for vibrant backgrounds, title cards, and motion beds.
 
-Directional Blur:
+    - `color1` / `color2` / `color3` / `color4`: Sets the four corner colors that blend together.
+"Directional Blur":
   author: ossia score
   guide: |
-    Directional (motion) blur along a specified angle.
-    - **Direction (degrees)**: Blur axis angle in degrees.
-    - **Amount**: Blur strength.
-    - **Quality**: Quality vs. performance tradeoff.
+    Blurs the image in a straight line along a chosen angle to suggest fast movement, wind, or sleek directional transitions.
 
-Directional Key (Sashimono):
+    - `Direction (degrees)`: Sets the angle of the motion streak.
+    - `Amount`: Controls how far the blur stretches.
+    - `Quality`: Balances smoother streaks against faster playback.
+"Directional Key (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Keys between two colors along a directional blend.
-    - **抜く色**: Color keyed out.
-    - **残す色**: Color kept in.
-    - **境目のぼかし**: Softens the key boundary.
-    - **しきい値**: Binarize / key threshold.
+    Cuts out areas between two chosen colors along a blend so you can isolate subjects or create graphic color masks.
 
-Duotone From Histogram:
+    - `抜く色` / `残す色`: Sets which color gets keyed out and which color stays visible.
+    - `境目のぼかし` / `しきい値`: Softens the cutout edge and tunes how strictly colors match.
+"Duotone From Histogram":
   author: VIDVOX
   guide: |
-    Adjusts an image to use colors determined from a histogram.
-    - **timeSmoothing**: Temporal smoothing of histogram-driven colors.
-    - **minStart**: Lower bound of the histogram range used.
-    - **midRange**: Mid emphasis within the histogram range.
-    - **averaging**: How strongly histogram colors are averaged.
+    Maps the image into a two-tone look driven automatically by the clip's brightness distribution for adaptive mood toning.
 
+    - `timeSmoothing`: Smooths out tone shifts over time so changes feel steady.
+    - `minStart` / `midRange` / `averaging`: Shapes which brightness range feeds the two-tone mapping.
 Duotone:
   author: zoidberg
   guide: |
-    Maps dark and bright regions to two colors around a threshold.
-    - **threshold**: Sets the cutoff level for the effect.
-    - **softness**: Softens the transition around the threshold.
-    - **brightColor**: Color used for bright regions.
-    - **darkColor**: Color used for dark regions.
+    Maps dark and bright parts of the image to two chosen colors for bold poster looks, vintage prints, or stylized overlays.
 
-Exposure (Sashimono):
+    - `threshold` / `softness`: Sets where dark turns into light and how soft that transition edge is.
+    - `brightColor` / `darkColor`: Picks the colors used for bright and dark areas.
+"Exposure (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Adjusts photographic exposure.
-    - **露出**: Exposure amount.
-
-Exposure Adjust:
+    Brightens or darkens the image like changing camera exposure to rescue underlit shots or set a moody look.
+"Exposure Adjust":
   author: carter rosenberg
   guide: |
-    Adjusts exposure in EV stops.
-    - **inputEV**: Exposure adjustment in EV stops.
-
-False Color:
+    Brightens or darkens the image in photographic stops so dim shots open up or over-lit clips settle down cleanly.
+"False Color":
   author: zoidberg
   guide: |
-    Maps luminance to a false-color ramp between two colors.
-    - **brightColor**: Color used for bright regions.
-    - **darkColor**: Color used for dark regions.
-
-Fill (Sashimono):
+    Maps light and dark areas to two chosen colors for heat-map-like toning, stylized overlays, or quick brightness checks.
+"Fill (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Fills with a solid color while optionally preserving brightness.
-    - **色**: Fill or tint color.
-    - **強さ**: Effect strength.
-    - **明るさを保つ**: Preserves original brightness while filling.
+    Paints a solid color over the clip while optionally keeping the original light and dark shading intact for silhouettes or color washes.
 
-Gamma Correction:
+    - `色`: Picks the fill or tint color.
+    - `強さ`: Controls how strongly the solid color covers the image.
+    - `明るさを保つ`: Keeps original brightness contrast instead of flattening to a single solid tone.
+"Gamma Correction":
   author: zoidberg
   guide: |
-    Applies gamma correction to the image.
-    - **gamma**: Gamma (midtones) CDL color.
-
+    Shifts midtone brightness up or down to lift shadow detail or add weight without crushing the brightest highlights.
 Ghosting:
   author: VIDVOX
   guide: |
-    Adds dispersed ghost/flare copies of the image.
-    - **Bias**: Ghost brightness bias.
-    - **Scale**: Ghost scale factor.
-    - **Ghosts**: Number of ghost copies.
-    - **Ghost Dispersal**: How far ghosts spread.
+    Adds layered, offset lens-ghost copies of the image for dreamy reflections, light flares, and energetic motion accents.
 
-Gradient Map (Sashimono):
+    - `Ghosts` / `Ghost Dispersal`: Sets how many ghost copies appear and how far they spread out.
+    - `Scale` / `Direction`: Resizes the ghost copies and steers which way they drift.
+    - `Bias` / `Additive Mode` / `Lens Color`: Shapes ghost brightness, bright light stacking, and tint color.
+"Gradient Map (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Remaps luminance through a gradient of colors.
-    - **強さ**: Effect strength.
-    - **暗部色**: Controls 暗部色.
-    - **明部色**: Controls 明部色.
+    Replaces dark and bright tones with a color gradient for instant duotone looks, poster moods, and stylized grading.
 
-Graph Paper:
+    - `強さ`: Controls how strongly the gradient mapping blends over the image.
+    - `暗部色` / `明部色`: Picks the colors used for dark shadows and bright highlights.
+"Graph Paper":
   author: VIDVOX
   guide: |
-    Draws a basic graph-paper pattern.
-    - **bgColor**: Background paper color.
-    - **lineColor**: Grid line color.
-    - **majorDivisions**: Number of major divisions.
-    - **square**: Forces square grid cells.
+    Draws a clean grid of major and minor lines over the frame for technical backgrounds, layout guides, and graphic overlays.
 
+    - `bgColor` / `lineColor`: Sets the background fill and grid line colors.
+    - `majorDivisions` / `minorHDivisions` / `minorVDivisions`: Controls how many major sections and smaller subdivisions appear.
+    - `majorDivisionLineWidth` / `square`: Thickens major lines or locks grid cells to equal squares.
 HSVtoRGB:
   author: zoidberg
   guide: |
-    Interprets input RGB as HSV and converts it to RGB.
-
-Highlights Shadows (Sashimono):
+    Converts color values stored in hue-saturation-value layout back into standard display colors for stylized or experimental color tricks.
+"Highlights Shadows (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Independently adjusts highlight and shadow regions.
-    - **ハイライト**: Controls ハイライト.
-    - **シャドウ**: Controls シャドウ.
+    Brightens or darkens bright highlights and dark shadows separately to rescue backlit shots or deepen contrast.
 
-Histogram Viewer:
+    - `ハイライト`: Lifts or pulls back bright areas.
+    - `シャドウ`: Opens up or deepens dark shadow areas.
+"Histogram Viewer":
   author: VIDVOX
   guide: |
-    Draws an RGB histogram from a provided histogram image.
-
-Invert (Sashimono):
+    Displays a visual red, green, and blue tone chart from an input image so you can check brightness and color balance at a glance.
+"Invert (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Inverts image colors.
-
+    Flips colors to their opposite hues—like a film negative—for high-contrast transitions, graphic accents, and surreal looks.
 LGG:
   author: VIDVOX
   guide: |
-    Performs Lift/Gamma/Gain CDL with saturation.
-    - **lift**: Lift (shadows) CDL color.
-    - **gamma**: Gamma (midtones) CDL color.
-    - **gain**: Gain (highlights) CDL color.
-    - **saturation**: Overall saturation multiplier.
+    Shapes shadows, midtones, and highlights with separate color wheels alongside saturation for film-style color grading.
 
-Layer Mask:
+    - `lift` / `gamma` / `gain`: Shifts the color of darks, midtones, and bright highlights.
+    - `saturation`: Boosts or softens overall color richness.
+"Layer Mask":
   author: zoidberg
   guide: |
-    Takes a mask image and applies it to the input image's alpha.
+    Uses a separate mask image to cut out or shape the visibility of your clip for custom wipes, frames, and compositing.
 
-Linear Gradient:
+    - `mask size mode`: Fits, fills, stretches, or matches the mask image to the frame.
+    - `bright` / `contrast`: Adjusts mask brightness and edge punch before applying it.
+    - `Alpha Mode` / `applyAlpha`: Controls how the mask combines with existing transparency.
+"Linear Gradient":
   author: Carter Rosenberg
   guide: |
-    Generates a linear two-color gradient.
-    - **offset**: Shifts the pattern or band edges.
-    - **vertical**: Orients the gradient or stripes vertically.
+    Fills the frame with a smooth gradient between two colors—or repeating stripes—for clean backgrounds, wipes, and color overlays.
 
-Linear Transfer (Sashimono):
+    - `offset` / `frequency`: Slides the gradient position and repeats bands across the frame.
+    - `curve` / `vertical`: Shapes how the blend transitions and flips between horizontal and vertical.
+    - `startColor` / `endColor`: Sets the two colors at either end of the gradient.
+"Linear Transfer (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Applies a linear transfer curve to color values.
-    - **赤の傾き**: Controls 赤の傾き.
-    - **赤の切片**: Controls 赤の切片.
-    - **緑の傾き**: Controls 緑の傾き.
-    - **緑の切片**: Controls 緑の切片.
+    Stretches or shifts red, green, blue, and transparency levels linearly for custom color remapping and graphic tone shifts.
 
-Long Exposure:
+    - `赤の傾き` / `緑の傾き` / `青の傾き`: Scales how strongly each color channel responds.
+    - `赤の切片` / `緑の切片` / `青の切片`: Shifts each color channel up or down as a baseline.
+    - `不透明度の傾き` / `不透明度の切片`: Scales and shifts layer transparency.
+"Long Exposure":
   author: VIDVOX
   guide: |
-    Bright objects burn in and optionally decay.
-    - **Absorption Rate**: How quickly bright detail burns in.
-    - **Discharge Rate**: How quickly accumulated detail fades.
+    Lets bright moving elements burn trails into the frame and slowly fade out for light streaks, glowing paths, and time-lapse motion.
 
-Luminance Posterize:
+    - `Absorption Rate`: Controls how quickly bright areas build up trails.
+    - `Discharge Rate`: Sets how fast accumulated trails fade away.
+"Luminance Posterize":
   author: zoidberg
   guide: |
-    Posterizes the image by luminance levels.
-    - **levels**: Number of discrete color/luminance steps.
-
-Maximum Component:
+    Steps brightness levels into distinct bands while keeping hue character intact for graphic posters, cel looks, and bold shading.
+"Maximum Component":
   author: zoidberg
   guide: |
-    Outputs grayscale from the maximum of R, G, and B.
-
-Minimum Component:
+    Outputs a grayscale image from the brightest of red, green, and blue in each spot, giving a bright, high-key monochrome look.
+"Minimum Component":
   author: zoidberg
   guide: |
-    Outputs grayscale from the minimum of R, G, and B.
-
-Motion Heat Map:
+    Outputs a grayscale image from the darkest of red, green, and blue in each spot, giving a deep, dark-leaning monochrome look.
+"Motion Heat Map":
   author: VIDVOX
   guide: |
-    Shows where there is motion between frames.
-    - **Threshold**: Motion detection threshold.
-    - **Gain**: Amplifies the detected motion signal.
-    - **Motion Color**: Colors motion instead of grayscale.
-    - **Display Mode**: How motion data is visualized.
+    Highlights areas that move from frame to frame so you can spot action, make tech overlays, or drive motion visuals.
 
-Multi Gradient:
+    - `Threshold` / `Gain`: Sets what counts as motion and boosts how bright the motion signal looks.
+    - `Motion Color` / `Display Mode`: Switches between colored or grayscale motion and shows motion alone or over the clip.
+"Multi Gradient":
   author: Carter Rosenberg
   guide: |
-    Overlays up to three configurable color gradients.
-    - **frequency1 / 2 / 3**: Repetition frequency for each gradient layer.
-    - **startColor / endColor**: Endpoint colors for each gradient layer.
-    - **mixLevel**: Blend strength of each gradient layer.
-    - **angle / curve**: Orientation and easing of each gradient.
+    Stacks up to three layered color gradients with independent angles, repeats, and blends for rich backgrounds and dynamic overlays.
 
-Multi Hue Shift:
+    - `frequency1` / `angle1`: Controls how often the gradient repeats and which way it angles (also available on layers 2 and 3).
+    - `startColor1` / `endColor1`: Picks the colors for each gradient layer.
+    - `mixLevel1` / `curve1`: Controls how strongly each layer blends in and how sharp or smooth its transition is.
+"Multi Hue Shift":
   author: VIDVOX
   guide: |
-    Performs hue shifts of different amounts depending on brightness levels.
-    - **shiftLow**: Hue shift applied to dark regions.
-    - **shiftMid**: Hue shift applied to midtones.
-    - **shiftHigh**: Hue shift applied to bright regions.
+    Shifts hues differently in darks, midtones, and brights so shadows and highlights split into contrasting color moods.
 
+    - `shiftLow`: Rotates hues in dark areas.
+    - `shiftMid`: Rotates hues in midtones.
+    - `shiftHigh`: Rotates hues in bright areas.
 Posterize:
   author: VIDVOX
   guide: |
-    Posterizes an image.
-    - **Gamma**: Gamma shaping for posterization.
-    - **Quality**: Quality vs. performance tradeoff.
+    Breaks smooth color gradients into distinct, stepped bands for bold poster art, retro graphics, and stylized transitions.
 
-RE RGB Gradient Generator:
+    - `Gamma`: Shapes how tones group before stepping into bands.
+    - `Quality`: Trades detail smoothness against faster playback.
+"RE RGB Gradient Generator":
   author: Carter Rosenberg
   guide: |
-    Generates layered RGB gradients for look-development.
-    - **frequency1 / 2 / 3**: Repetition frequency for each gradient layer.
-    - **startColor / endColor**: Endpoint colors for each gradient layer.
-    - **mixLevel**: Blend strength of each gradient layer.
-    - **angle / curve**: Orientation and easing of each gradient.
+    Builds multi-layered color gradients across the frame for vibrant backdrops, color washes, and look-development accents.
 
-RGB EQ:
+    - `frequency1` / `angle1`: Sets how tightly the gradient repeats and its angle across each layer.
+    - `startColor1` / `endColor1`: Picks the endpoint colors for each gradient layer.
+    - `mixLevel1` / `curve1`: Adjusts blend strength and transition shape for each layer.
+"RGB EQ":
   author: VIDVOX
   guide: |
-    Equalizes red, green, and blue channels with overall gain.
-    - **red**: Red channel multiplier.
-    - **green**: Green channel multiplier.
-    - **blue**: Blue channel multiplier.
-    - **gain**: Overall channel gain.
+    Balances red, green, and blue levels with an overall gain boost for quick color casts, warmth tweaks, and punchy grading.
 
-RGB Invert:
+    - `red` / `green` / `blue`: Boosts or cuts each primary color channel.
+    - `gain`: Raises or lowers overall color output strength.
+"RGB Invert":
   author: VIDVOX
   guide: |
-    Selectively inverts individual RGBA channels.
-    - **r**: Affects the red channel.
-    - **g**: Affects the green channel.
-    - **b**: Affects the blue channel.
-    - **a**: Affects the alpha channel.
+    Flips chosen red, green, blue, or transparency channels to their opposites for selective color flips and glitchy graphic looks.
 
-RGB Strobe:
+    - `r` / `g` / `b`: Inverts the red, green, or blue channel individually.
+    - `a`: Inverts layer transparency.
+"RGB Strobe":
   author: VIDVOX
   guide: |
-    Strobes selected RGBA channels at configurable rates.
-    - **r**: Affects the red channel.
-    - **g**: Affects the green channel.
-    - **b**: Affects the blue channel.
-    - **a**: Affects the alpha channel.
+    Flashes chosen red, green, blue, or transparency channels on and off for rhythmic strobes, glitch pulses, and energetic accents.
 
-RGB Trails 3.0:
+    - `r` / `g` / `b` / `a`: Chooses which color or transparency channels strobe.
+    - `Strobe Rates`: Sets the flashing pace for the strobe channels.
+"RGB Trails 3.0":
   author: zoidberg
   guide: |
-    Builds persistent per-channel motion trails with separate weights.
-    - **rWeight**: Persistence weight for the red trail.
-    - **gWeight**: Persistence weight for the green trail.
-    - **bWeight**: Persistence weight for the blue trail.
-    - **aWeight**: Persistence weight for the alpha trail.
+    Leaves lingering red, green, and blue motion trails behind moving elements with separate fade lengths for colorful ghost afterimages.
 
-RGBA Swap:
+    - `rWeight` / `gWeight` / `bWeight`: Controls how long red, green, and blue trails linger.
+    - `aWeight`: Controls how long transparency trails persist.
+"RGBA Swap":
   author: VIDVOX
   guide: |
-    Remaps each output channel from R, G, B, A, or constants.
-    - **Red**: Source mapping for the red output channel.
-    - **Green**: Source mapping for the green output channel.
-    - **Blue**: Source mapping for the blue output channel.
-    - **Alpha**: Source mapping or opacity for alpha.
+    Swaps or averages red, green, blue, and transparency channels into new slots for surreal color swaps and channel experiments.
 
+    - `Red` / `Green` / `Blue`: Chooses which source channel feeds each output color.
+    - `Alpha`: Chooses which source channel or average feeds transparency.
 RGBtoHSV:
   author: zoidberg
   guide: |
-    Converts RGB pixels to HSV (stored in the RGB channels).
-
-Radial Blur:
+    Converts standard image colors into hue-saturation-value layout so you can inspect or feed them into stylized color effects.
+"Radial Blur":
   author: ossia score
   guide: |
-    Radial (zoom) blur from a center point.
-    - **Amount**: Blur strength along each ray.
-    - **Center**: Blur center point.
-    - **Quality (Samples)**: Number of samples along each ray.
-    - **Center Falloff**: How blur falls off toward the center.
+    Streaks the image outward from a center point—or spins it—to suggest camera zoom, impact hits, or fast motion.
 
-Radial Gradient:
+    - `Amount` / `Center`: Sets how strong the streak is and where the zoom or spin originates.
+    - `Mode` / `Center Falloff`: Switches between zoom, spin, or both and softens blur near the center.
+    - `Quality (Samples)`: Balances smoother streaks against faster rendering.
+"Radial Gradient":
   author: Carter Rosenberg
   guide: |
-    Generates a radial two-color gradient.
-    - **radius1**: Inner radius of the radial gradient.
-    - **radius2**: Outer radius of the radial gradient.
-    - **location**: Gradient center location.
+    Creates a circular gradient between two colors—great for spotlights, soft vignettes, glowing orbs, and graphic backdrops.
 
-Random Checkerboard:
+    - `radius1` / `radius2`: Sets the inner and outer sizes of the circular transition.
+    - `location`: Moves the center of the radial gradient.
+    - `startColor` / `endColor`: Picks the inner and outer colors.
+"Random Checkerboard":
   author: VIDVOX
   guide: |
-    Creates a checkerboard pattern with randomized colors.
-    - **width**: Cell width.
-    - **hue**: Base hue before randomization.
-    - **randHue**: Randomizes hue per cell.
-    - **rSeed**: Seed for the random pattern.
+    Fills a checkerboard grid with randomized colors for playful mosaic backdrops, rhythmic pattern cuts, and vibrant accents.
 
-Random Stripes:
+    - `width` / `offset`: Sets square size and shifts the grid position.
+    - `hue` / `saturation` / `brightness`: Sets the base color tone before randomization.
+    - `randHue` / `rSeed`: Randomizes hues per square and picks a new random pattern layout.
+"Random Stripes":
   author: VIDVOX
   guide: |
-    Creates a stripe pattern with randomized colors.
-    - **width**: Stripe width.
-    - **vertical**: Orients stripes vertically.
-    - **randHue**: Randomizes hue per stripe.
-    - **rSeed**: Seed for the random pattern.
+    Draws stripes with randomized colors across the frame for energetic backgrounds, glitchy bars, and bold graphic transitions.
 
-Saturation Bleed:
+    - `width` / `vertical`: Sets stripe thickness and switches between horizontal and vertical stripes.
+    - `hue` / `saturation` / `brightness`: Sets the starting color look before randomization.
+    - `randHue` / `rSeed`: Varies hues per stripe and picks a different random arrangement.
+"Saturation Bleed":
   author: VIDVOX
   guide: |
-    Applies a blur to the saturation levels of pixels.
-    - **bleedLevel**: How far saturation bleeds to neighbors.
-    - **depth**: Bleed sampling depth.
-    - **gainLevel**: Gain applied to bled saturation.
+    Spreads color saturation outward into neighboring areas so vivid colors bleed softly into surrounding tones.
 
-Sepia Tone:
+    - `bleedLevel`: Controls how strongly saturation spills outward.
+    - `depth`: Sets how far the saturation bleed reaches.
+    - `gainLevel`: Boosts or tames the intensity of the bled colors.
+"Sepia Tone":
   author: VIDVOX
   guide: |
-    Applies a sepia tone with contrast control.
-    - **contrast**: Increases or decreases tonal contrast.
-
-Set Alpha:
+    Warms the image into a classic brownish sepia look with adjustable contrast for vintage, nostalgic, or period moods.
+"Set Alpha":
   author: VIDVOX
   guide: |
-    Sets the alpha channel of the image.
-    - **New Alpha**: Replacement alpha value.
-
-Sine Warp Gradient:
+    Sets the entire layer to one chosen transparency level for quick fades, ghosted overlays, or semi-transparent graphics.
+"Sine Warp Gradient":
   author: VIDVOX
   guide: |
-    Generates a sine-warped two-axis color gradient.
-    - **size**: Pattern scale.
-    - **rotation**: Pattern rotation.
-    - **angle**: Warp or gradient angle.
-    - **shift**: Phase shift of the sine warp.
+    Creates a wavy, two-axis color gradient that bends smoothly across the frame for fluid backgrounds and colorful motion beds.
 
+    - `size` / `rotation` / `angle`: Scales, rotates, and angles the wavy gradient pattern.
+    - `shift`: Moves the wave pattern across the frame.
+    - `xcolor` / `ycolor` / `background`: Sets the two wave colors and the background tone.
 Solarize:
   author: VIDVOX
   guide: |
-    Solarizes an image.
-    - **centerBrightness**: Brightness center around which solarization folds.
-    - **powerCurve**: Shapes the solarize response curve.
-    - **colorize**: Adds colorization to the solarized result.
-    - **inverse**: Inverts the solarize mapping.
+    Reverses tones past a brightness point so part of the image flips like a darkroom solarization for surreal, graphic looks.
 
-Solid Color:
+    - `centerBrightness` / `powerCurve`: Sets the brightness pivot where tones flip and shapes the curve.
+    - `colorize` / `inverse`: Adds color tinting or flips the solarized result.
+"Solid Color":
   author: Carter Rosenberg
   guide: |
-    Outputs a solid color.
-    - **Color**: Controls Color.
-
+    Fills the layer with a single flat color for solid backgrounds, color cards, wipes, or clean graphic mattes.
 Strobe:
   author: VIDVOX
   guide: |
-    Strobes the image with rate, mode, and color controls.
-    - **Strobe Rate**: How quickly the strobe toggles.
-    - **Strobe Mode**: Strobe behavior mode.
-    - **Strobe Color**: Color used while strobing.
+    Flashes the image on and off with color shifts or inversion for energetic beats, glitch bursts, and high-impact cuts.
 
-Thermal Camera:
+    - `Strobe Rate`: Sets how fast the flashing pulse toggles.
+    - `Strobe Mode`: Switches between inverting tones and flashing a chosen color.
+    - `Strobe Color`: Picks the flash color when color strobe mode is active.
+"Thermal Camera":
   author: VIDVOX
   guide: |
-    Maps luminance to a thermal-camera false-color palette.
-
-Tint (Sashimono):
+    Recolors brightness levels like a heat-sensing camera for sci-fi overlays, dramatic mood shifts, and stylized visual effects.
+"Tint (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Tints the image with a color.
-    - **色**: Fill or tint color.
-
-Trio Tone:
+    Washes the image with a chosen color tint for quick mood shifts, unified palettes, or stylized overlays.
+"Trio Tone":
   author: VIDVOX
   guide: |
-    Maps dark, mid, and bright regions to three colors.
-    - **darkColor**: Color used for dark regions.
-    - **midColor**: Color used for midtone regions.
-    - **brightColor**: Color used for bright regions.
-
+    Maps dark shadows, midtones, and bright highlights to three separate colors for graphic posters, bold grading, and stylized accents.
 Vibrance:
   author: zoidberg
   guide: |
-    Boosts or reduces vibrance (saturation of less-saturated colors).
-    - **vibrance**: Changes saturation with more effect on muted colors.
-
-White Point Adjust:
+    Boosts or tones down muted colors first while keeping already vivid tones from clipping or looking overly saturated.
+"White Point Adjust":
   author: zoidberg
   guide: |
-    Modifies the white point by multiplying the src pixel by the color value.
-    - **newWhite**: Color used as the new white point multiplier.
-
-v002 Bleach Bypass:
+    Shifts what counts as pure white across the image to warm up, cool down, or tint bright areas.
+"v002 Bleach Bypass":
   author: v002
   guide: |
-    Applies a film bleach-bypass look.
-    - **amount**: Strength of the bleach-bypass look.
-
-v002 Technicolor:
+    Creates a gritty, high-contrast film look with silvery highlights and muted saturation for dramatic or action-heavy scenes.
+"v002 Technicolor":
   author: v002
   guide: |
-    Applies a Technicolor-style film look.
-    - **amount**: Strength of the Technicolor look.
-    - **style**: Technicolor style variant.
+    Gives footage a rich, retro Technicolor look with bold primary colors and vintage film character.
 
+    - `amount`: Controls how strongly the film color look blends in.
+    - `style`: Chooses between different classic color-strip looks.
 am_brightnesscontrast:
   guide: |
-    Adjusts the brightness and contrast of the image.
-    - **brightness**: Raises or lowers overall brightness.
-    - **contrast**: Increases or decreases tonal contrast.
-
+    Brightens or darkens the image and raises or lowers contrast for fast exposure fixes and cleaner tonal separation.
 am_channelremap:
   guide: |
-    Rebuilds each color channel from another channel of the layer.
-    - **r**: Source channel index for output red.
-    - **g**: Source channel index for output green.
-    - **b**: Source channel index for output blue.
-    - **a**: Source channel index for output alpha.
+    Swaps red, green, blue, and transparency sources across output channels for surreal color flips and graphic experiments.
 
+    - `r` / `g` / `b`: Picks which channel feeds red, green, and blue.
+    - `a`: Picks which channel drives layer transparency.
 am_channelremaphsv:
   guide: |
-    Rebuilds hue, saturation, value, and alpha from other channels of the layer.
-    - **h**: Source for output hue.
-    - **s**: Source for output saturation.
-    - **v**: Source for output value.
-    - **a**: Source for output alpha.
+    Rebuilds hue, saturation, brightness, and transparency from other channels for experimental color shifts and graphic effects.
 
+    - `h` / `s` / `v`: Picks source channels for hue, saturation, and brightness.
+    - `a`: Picks the source channel for transparency.
 am_colorbalance:
   guide: |
-    Pushes shadows, midtones, and highlights toward their own colors.
-    - **shadows**: Target color for shadows (gray leaves unchanged).
-    - **midtones**: Target color for midtones.
-    - **highlights**: Target color for highlights.
-    - **amount**: Overall balance strength.
+    Shifts shadows, midtones, and highlights toward separate colors so darks and brights can hold distinct moods.
 
+    - `shadows` / `midtones` / `highlights`: Pushes dark, middle, and bright tones toward chosen colors.
+    - `amount`: Controls how strongly the color balance shift applies.
 am_colorize:
   guide: |
-    Tints the whole layer with one hue while keeping light and shade.
-    - **hue**: Tint hue in degrees.
-    - **amount**: Strength of the colorize.
-
+    Washes the whole layer in a single hue while keeping its light and shadow shading for monochrome or duotone-like looks.
 am_colorwheels:
   guide: |
-    Lift/gamma/gain color wheels for shadows, midtones, and highlights.
-    - **liftHue / liftAmount / liftLevel**: Shadow (lift) wheel: hue, push, and level.
-    - **gammaHue / gammaAmount / gammaLevel**: Midtone (gamma) wheel controls.
-    - **gainHue / gainAmount / gainLevel**: Highlight (gain) wheel controls.
+    Shapes shadows, midtones, and highlights with separate hue, push, and level controls for detailed color grading.
 
+    - `liftHue` / `liftAmount` / `liftLevel`: Tunes color hue, push strength, and brightness level in shadows.
+    - `gammaHue` / `gammaAmount` / `gammaLevel`: Tunes color hue, push strength, and brightness level in midtones.
+    - `gainHue` / `gainAmount` / `gainLevel`: Tunes color hue, push strength, and brightness level in highlights.
 am_darkglow:
   guide: |
-    Spreads dark regions outward like a glow made of shadow.
-    - **Diffusion**: How far the dark glow spreads.
-    - **threshold**: Which dark values expand.
-    - **blend**: Mix with the original image.
-    - **alpha**: Opacity of the glow.
+    Spreads dark areas outward like a shadowy halo for moody silhouettes, dark ink bleeds, and atmospheric contrast.
 
+    - `Diffusion` / `threshold`: Sets how far the dark halo spreads and which dark tones trigger it.
+    - `blend` / `alpha`: Controls how the dark glow mixes with the image and sets its opacity.
 am_duotone:
   guide: |
-    Applies a two-color luminance gradient map with contrast and amount.
-    - **contrast**: Increases or decreases tonal contrast.
-    - **amount**: Controls how strongly the effect is applied.
-    - **Shadow Color**: Color mapped to shadows.
-    - **Highlight Color**: Color mapped to highlights.
+    Maps dark and bright areas to two colors with contrast and blend controls for bold posters, prints, and stylized titles.
 
+    - `Shadow Color` / `Highlight Color`: Picks the colors used for dark and bright tones.
+    - `contrast` / `amount`: Adjusts tonal contrast and how strongly the two-color look applies.
 am_exposure:
   guide: |
-    Simulates photographic exposure with stops, offset, and gamma.
-    - **stops**: Exposure change in stops.
-    - **offset**: Additive brightness offset.
-    - **gamma**: Gamma correction after exposure.
+    Adjusts overall exposure in photographic stops with brightness offset and midtone gamma for balanced lighting tweaks.
 
+    - `stops`: Raises or lowers exposure in camera stops.
+    - `offset` / `gamma`: Adds a baseline brightness shift and curves midtone response.
 am_fourcolor:
   guide: |
-    Blends four positioned colors over the layer.
-    - **Color 1…4**: Colors placed at the four points.
-    - **Point 1…4**: Point positions from the layer center.
-    - **softness**: Softness of color falloff.
-    - **opacity**: Overall overlay opacity.
+    Blends four positioned colors smoothly across the layer for rich motion backgrounds, gradients, and color washes.
 
+    - `Color 1`–`Color 4` / `Point 1`–`Point 4`: Sets each of the four colors and moves its anchor spot around the layer.
+    - `softness`: Controls how widely and smoothly the four colors blend together.
+    - `opacity`: Sets the overall transparency of the four-color blend.
 am_gradientmap:
   guide: |
-    Recolors by brightness through three colors with repeat and phase.
-    - **Shadows**: Color for dark values.
-    - **Midtones**: Color for middle values.
-    - **Highlights**: Color for bright values.
-    - **repeat**: How many times the gradient repeats.
+    Recolors shadows, midtones, and highlights through a three-color gradient that can repeat for striking graphic looks.
 
+    - `Shadows` / `Midtones` / `Highlights`: Picks the colors for dark, middle, and bright tones.
+    - `repeat`: Sets how many times the gradient cycles across tonal ranges.
 am_gradientoverlay:
   guide: |
-    Lays a two-color gradient over the layer with shape and blend modes.
-    - **Color 1**: First gradient color.
-    - **Color 2**: Second gradient color.
-    - **shape**: Gradient shape selector.
-    - **angle**: Gradient orientation.
+    Layers a two-color gradient over the clip with selectable shapes and blend modes for vignettes, washes, and accents.
 
+    - `Color 1` / `Color 2`: Picks the start and end colors of the gradient.
+    - `shape` / `angle`: Chooses the gradient shape and tilts its direction.
 am_highlightshadow:
   guide: |
-    Recovers or boosts bright highlights and lifts or deepens dark shadows.
-    - **highlights**: Highlight recovery/boost.
-    - **shadows**: Shadow lift/deepen.
+    Recovers or boosts bright highlights and lifts or deepens shadows to bring out detail in tricky lighting.
 
+    - `highlights`: Pulls back blown highlights or lifts bright areas.
+    - `shadows`: Opens up dark shadows or makes them deeper.
 am_huesaturation:
   guide: |
-    Adjusts hue, saturation, vibrance, and lightness.
-    - **hue**: Rotates colors around the wheel.
-    - **saturation**: Overall saturation multiplier.
-    - **vibrance**: Boosts muted colors more than vivid ones.
-    - **lightness**: Raises or lowers lightness.
+    Shifts colors around the wheel and tunes saturation, vibrance, and lightness in one place for fast look adjustments.
 
+    - `hue` / `saturation`: Rotates hues and changes overall color vividness.
+    - `vibrance` / `lightness`: Lifts muted colors gently and raises or lowers overall lightness.
 am_invert:
   guide: |
-    Inverts the color channels of the image with a blend amount and optional alpha inversion.
-    - **amount**: Blend strength of the inversion.
-
+    Flips colors to their opposites with adjustable blend strength for negative looks, graphic cuts, and stylized accents.
 am_levels:
   guide: |
-    Adjusts input/output black and white points with gamma.
-    - **Input Black**: Input black point.
-    - **Input White**: Input white point.
-    - **gamma**: Midtone gamma.
-    - **Output White**: Output white point.
+    Shapes darks, midtones, and brights using black, white, and gamma points to add punch or rescue flat footage.
 
+    - `Input Black` / `Input White`: Sets where shadows crush to black and highlights clip to white.
+    - `gamma` / `Output White`: Shifts midtone brightness and caps the brightest output level.
 am_palettemap:
   guide: |
-    Maps each pixel to the nearest color in a palette of up to eight colors.
-    - **colors**: How many palette entries are active (2–8).
-    - **Color 1…8**: Palette colors.
-    - **dither**: Dithering between palette matches.
-    - **alpha**: Blend of mapped colors over the original.
+    Snaps pixels to a custom palette of up to eight colors with optional dithering for retro art, limited palettes, and graphic looks.
 
+    - `colors` / `Color 1`–`Color 8`: Sets how many palette colors are active and picks each color.
+    - `dither` / `alpha`: Adds grainy pattern dithering between colors and blends over the original image.
 am_posterize:
   guide: |
-    Cuts each color channel into a number of flat Steps, so smooth gradients turn into bands.
-    - **Steps**: Number of discrete posterize steps.
-    - **offset**: Shifts where the band edges fall.
+    Cuts smooth color gradients into distinct flat bands for bold poster art, retro looks, and graphic transitions.
 
+    - `Steps`: Sets how many color bands appear.
+    - `offset`: Shifts where the band edges fall across tones.
 am_replacecolor:
   guide: |
-    Replaces one color with another, with optional locked luminance.
-    - **Replace Color**: Color to search for.
-    - **New Color**: Replacement color.
-    - **threshold**: Match tolerance.
-    - **Lock Luminance**: Keeps original light and shade (when enabled).
+    Swaps a target color for a new color while optionally keeping original light and shadow shading intact.
 
+    - `Replace Color` / `New Color`: Picks the color to find and the new color to swap in.
+    - `threshold` / `Lock Luminance`: Controls color match range and preserves original brightness shading.
 am_sepia:
   guide: |
-    Warm brown tones, like an old photograph.
-    - **amount**: Strength of the sepia grade.
-
+    Gives footage a warm, brownish vintage photo tone with adjustable blend strength for nostalgic or period moods.
 am_solid:
   guide: |
-    Lays one color over the layer with blend modes.
-    - **color**: Solid fill color.
-    - **Alpha**: Fill opacity.
-    - **Blending Mode**: How the fill composites over the layer.
+    Places a solid color over the layer with opacity and blend modes for color washes, tints, and graphic overlays.
 
+    - `color` / `Alpha`: Picks the fill color and sets its opacity.
+    - `Blending Mode`: Chooses how the solid color mixes with the layer underneath.
 am_splittone:
   guide: |
-    Tints shadows and highlights toward separate hues.
-    - **shadowHue**: Hue pushed into shadows.
-    - **shadowAmount**: Strength of the shadow tint.
-    - **highlightHue**: Hue pushed into highlights.
-    - **highlightAmount**: Strength of the highlight tint.
+    Tints shadows and highlights toward separate hues for classic split-toned moods, cinema looks, and graphic accents.
 
+    - `shadowHue` / `shadowAmount`: Picks the hue pushed into darks and sets its strength.
+    - `highlightHue` / `highlightAmount`: Picks the hue pushed into brights and sets its strength.
 am_spotcolor:
   guide: |
-    Keeps one spot color and desaturates everything else.
-    - **color**: Spot color to preserve.
-    - **threshold**: How tightly colors must match.
-    - **feather**: Softens the match edge.
-    - **saturation**: Saturation left in non-spot colors.
+    Keeps one chosen color lively while draining saturation from the rest of the image for dramatic color-pop accents.
 
+    - `color` / `threshold` / `feather`: Picks the kept color, sets match range, and softens the edge transition.
+    - `saturation`: Controls how much color remains in everything else.
 am_temperature:
   guide: |
-    Warms or cools the picture like light of a color temperature in kelvin; 6500 K leaves it unchanged.
-    - **Temperature**: Color temperature in kelvin.
-    - **strength**: How strongly the temperature is applied.
+    Warms up or cools down the image like changing light warmth, leaving neutral 6500 K light untouched.
 
+    - `Temperature`: Shifts warmth or coolness across the image.
+    - `strength`: Controls how strongly the temperature shift applies.
 am_threshold:
   guide: |
-    Pure black and white, split at a brightness.
-    - **Threshold**: Brightness split level.
-    - **Feather**: Softens the threshold edge.
-    - **Blending Mode**: How the result composites over the layer.
+    Splits the image into stark black and white at a chosen brightness level for high-contrast posters, stamps, and masks.
 
+    - `Threshold` / `Feather`: Sets the brightness split point and softens the black-and-white edge.
+    - `Blending Mode`: Chooses how the threshold result blends over the layer.
 am_tint:
   guide: |
-    Maps luminance between a shadow color and a highlight color.
-    - **shadowColor**: Color mapped to shadows.
-    - **highlightColor**: Color mapped to highlights.
-    - **amount**: Blend strength of the tint map.
+    Maps image brightness between a shadow color and a highlight color for quick two-tone tints and stylized moods.
 
+    - `shadowColor` / `highlightColor`: Picks the colors used for dark and bright areas.
+    - `amount`: Controls how strongly the tint map blends over the image.
 bleach_bypass:
   guide: |
-    Applies a bleach-bypass film look that blends luminance with the original.
-    - **opacity**: Blend strength of the bleach-bypass look.
-
+    Blends a high-contrast, silvery bleach-bypass look with your footage for gritty drama, moody music visuals, or punchy titles.
 sepia:
   guide: |
-    Applies a classic sepia tone.
-    - **amount**: Strength of the sepia grade.
-
+    Applies a classic warm sepia tone to give clips an old-photograph or nostalgic mood.
 technicolor:
   guide: |
-    Applies a two-strip Technicolor-style channel remapping.
-
+    Applies a rich two-color Technicolor-style shift for retro film warmth and stylized color grading.
 vignette:
   guide: |
-    Darkens the edges of the image with a vignette.
-    - **offset**: Where the vignette falloff begins.
-    - **darkness**: How dark the vignette edges become.
+    Darkens the outer corners and edges of the frame to draw focus toward the center and add mood.
+
+    - `offset`: Sets how far out from the center the darkening starts.
+    - `darkness`: Controls how deep and heavy the outer edge shadow looks.

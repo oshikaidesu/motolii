@@ -1,489 +1,395 @@
 "3d Rotate":
   author: zoidberg
   guide: |
-    Performs a 3D rotation of the image around the X, Y, and Z axes.
-    - **X rotate**: Pitch rotation around the X axis.
-    - **Y rotate**: Yaw rotation around the Y axis.
-    - **Z rotate**: Roll rotation around the Z axis.
-    - **Zoom Level**: Camera zoom after the rotation.
+    Tilts and spins the image in three dimensions around horizontal, vertical, and depth axes for perspective turns and cards.
 
+    - `X rotate` / `Y rotate` / `Z rotate`: Tilts the image up/down, turns it left/right, or spins it flat like a wheel.
+    - `Zoom Level`: Pulls the view closer or farther back after rotating.
 "Basic Shape":
   author: VIDVOX
   guide: |
-    Draws a filled geometric mask (rectangle, triangle, circle, or diamond) with optional tiling.
-    - **Mask Shape Mode**: Shape type: Rectangle, Triangle, Circle, or Diamond.
-    - **Shape Width**: Horizontal size of the shape.
-    - **Shape Height**: Vertical size of the shape.
-    - **Invert Mask**: Swaps filled and empty regions.
+    Draws a solid rectangle, triangle, circle, or diamond—optionally repeated in a grid—for masks, frames, wipes, or accents.
 
+    - `Mask Shape Mode` / `color`: Picks the shape silhouette and sets its fill color.
+    - `Shape Width` / `Shape Height` / `center`: Sizes the shape horizontally and vertically and moves its position.
+    - `Invert Mask` / `Horizontal Repeat` / `Vertical Repeat`: Flips visibility inside/outside the shape or tiles it across rows and columns.
 "Bordered Box":
   author: VIDVOX
   guide: |
-    Draws a filled rectangle with a colored border on a transparent background.
-    - **Box Width**: Horizontal size of the box.
-    - **Box Height**: Vertical size of the box.
-    - **Border Size**: Thickness of the border stroke.
-    - **Fill Color**: Interior fill color of the box.
+    Draws a filled rectangle with a crisp outline border over a transparent background for badges, callout boxes, and frames.
 
+    - `Box Width` / `Box Height` / `Box Center`: Sets the rectangle's size and moves where it sits.
+    - `Border Size`: Controls how thick the outline stroke looks.
+    - `Fill Color` / `Border Color`: Picks the interior fill color and outer border color.
 Collage:
   author: VIDVOX
   guide: |
-    Tiles the image into a grid of cells and randomly remaps/flips each cell.
-    - **seed**: Random seed for cell remapping.
-    - **cell_size**: Size of each collage tile.
-    - **allow_flips_h**: Allow random horizontal flips per cell.
-    - **allow_flips_v**: Allow random vertical flips per cell.
+    Splits the image into a grid of tiles and randomly shuffles or flips cells for mosaic transitions, glitches, and collages.
 
+    - `cell_size` / `seed`: Sets how large each tile is and picks a new random tile arrangement.
+    - `allow_flips_h` / `allow_flips_v`: Lets tiles flip horizontally or vertically for extra variety.
 "Crop and Feather":
   author: "ProjectileObjects modifed, based on VIDVOX crop"
   guide: |
-    Crops the image from four sides with optional soft feathered edges.
-    - **Top**: Crop amount from the top edge.
-    - **Bottom**: Crop amount from the bottom edge.
-    - **Left**: Crop amount from the left edge.
-    - **Right**: Crop amount from the right edge.
+    Trims the image from any of the four sides with soft edge fading for framing shots, split screens, and smooth vignettes.
 
+    - `Top` / `Bottom` / `Left` / `Right`: Sets how far each edge crops into the image.
+    - `TopFeather` / `BottomFeather` / `LeftFeather` / `RightFeather`: Softens each cropped edge so it blends out smoothly.
 "Dual Side Scroller And Flip":
-  author: "Inspired by Side Scroller and Flip by BrianChasalow"
+  author: Inspired by Side Scroller and Flip by BrianChasalow
   guide: |
-    Independently scrolls and optionally mirrors the top and bottom halves of the image.
-    - **slidetop**: Horizontal scroll of the top half.
-    - **slidebot**: Horizontal scroll of the bottom half.
-    - **mirrorHorizontaltop**: Mirror the top half horizontally.
-    - **mirrorVerticalbot**: Mirror the bottom half vertically.
+    Scrolls and optionally mirrors the top and bottom halves of the image separately for split-screen motion and mirror tricks.
 
+    - `slidetop` / `shifttop` / `mirrorHorizontaltop` / `mirrorVerticaltop`: Scrolls, shifts, and flips the top half of the frame.
+    - `slidebot` / `shiftbot` / `mirrorHorizontalbot` / `mirrorVerticalbot`: Scrolls, shifts, and flips the bottom half of the frame.
 "Flip H":
   author: VIDVOX
   guide: |
-    Mirrors the image horizontally (left-right flip).
-
+    Flips the image horizontally from left to right for mirror poses, quick layout swaps, or symmetrical compositions.
 "Flip V":
   author: VIDVOX
   guide: |
-    Mirrors the image vertically (top-bottom flip).
-
+    Flips the image vertically upside down for reflections, playful reversals, or vertical layout changes.
 "Grid Warp":
   author: VIDVOX
   guide: |
-    Warps a drawn grid mesh around a center point with adjustable major/minor divisions.
-    - **level**: Strength of the warp distortion.
-    - **radius**: Radius of the warp influence.
-    - **center**: Center point of the warp.
-    - **majorDivisions**: Number of major grid lines.
+    Draws a grid of lines and bends them around a center point for perspective meshes, tech backdrops, and lens-like warps.
 
+    - `level` / `radius` / `center`: Controls how strongly the grid bends, how wide the warp reaches, and where it centers.
+    - `majorDivisions` / `minorHDivisions` / `minorVDivisions`: Sets main grid spacing and smaller subdivisions.
+    - `bgColor` / `lineColor` / `majorDivisionLineWidth` / `square`: Sets background and line colors, thickens main lines, or keeps cells square.
 Heart:
   author: VIDVOX
   guide: |
-    Draws a filled heart silhouette.
-    - **Size**: Overall scale of the heart.
-    - **Fill Color**: Color of the heart fill.
+    Draws a solid heart shape for pop-up reactions, badges, playful accents, or graphic masks.
 
+    - `Size`: Scales how large the heart appears on screen.
+    - `Fill Color`: Picks the color filling the heart.
 HorizVertHold:
   author: zoidberg
   guide: |
-    Applies continuous rolling horizontal/vertical hold offsets like an analog sync slip.
-    - **Horiz. Hold**: Per-frame horizontal scroll amount.
-    - **Vert. Hold**: Per-frame vertical scroll amount.
-    - **flashEvent**: Resets the accumulated hold offset.
+    Rolls the image continuously horizontally or vertically like an analog TV sync slip for retro glitches and rolling transitions.
 
+    - `Horiz. Hold` / `Vert. Hold`: Sets how fast the picture rolls sideways or up and down each frame.
+    - `flashEvent`: Resets the rolling offset back to zero on cue.
 "Layer Position":
   author: ""
   guide: |
-    Offsets the image in 2D space with optional edge wrapping.
-    - **offset**: XY translation of the layer.
-    - **repeatImage**: Wrap/repeat the image at the edges.
+    Shifts the image horizontally and vertically with optional edge wrapping for panning, scrolling loops, and offsets.
 
+    - `offset`: Moves the layer left/right and up/down.
+    - `repeatImage`: Wraps shifted edges cleanly across the frame instead of leaving empty gaps.
 "Line Group":
   author: VIDVOX
   guide: |
-    Draws a series of lines along a path with varying length, angle, and color.
-    - **startLineLength**: Line length at the start of the path.
-    - **endLineLength**: Line length at the end of the path.
-    - **lineCount**: Number of lines drawn along the path.
-    - **lineThickness**: Stroke width of each line.
+    Draws a row of angled lines along a path that smoothly change length, angle, and color for graphic ribbons and sweeps.
 
+    - `startPt` / `endPt` / `lineCount`: Sets the start and end points of the path and how many lines draw along it.
+    - `startLineLength` / `endLineLength` / `startAngle` / `endAngle` / `lineThickness`: Shapes line lengths, tilt angles, and stroke thickness.
+    - `startLineColor` / `endLineColor` / `dithering`: Blends colors along the line group and adds dither texture.
 Lines:
   author: VIDVOX
   guide: |
-    Generates repeating angled line stripes across the frame.
-    - **spacing**: Distance between adjacent lines.
-    - **line_width**: Thickness of each line.
-    - **angle**: Rotation angle of the stripe pattern.
-    - **shift**: Phase offset along the stripe direction.
+    Draws repeating angled stripes across the frame for graphic backgrounds, speed lines, wipes, and pattern overlays.
 
+    - `spacing` / `line_width`: Controls how far apart stripes sit and how thick each stripe is.
+    - `angle` / `shift`: Tilts the stripe angle and slides the pattern along its direction.
+    - `color1` / `color2`: Picks the two colors alternating across the stripes.
 Mirror:
   author: VIDVOX
   guide: |
-    Mirrors the image across the horizontal and/or vertical center axis.
-    - **horizontal**: Enable left-right mirroring.
-    - **vertical**: Enable top-bottom mirroring.
+    Reflects the image across the horizontal or vertical center axis for symmetrical patterns, kaleidoscopic splits, and mirror looks.
 
+    - `horizontal`: Mirrors the left and right sides across the vertical center.
+    - `vertical`: Mirrors the top and bottom halves across the horizontal center.
 "Poly Star":
   author: ""
   guide: |
-    Draws a polygonal star with adjustable inner/outer radii and point count.
-    - **Point Count**: Number of star points.
-    - **Radius Inside**: Inner radius of the star.
-    - **Radius Outside**: Outer radius of the star.
-    - **Rotation**: Rotation angle of the star.
+    Draws a multi-pointed star shape with tunable points, bulge, and inner or outer reach for badges, bursts, and graphic accents.
 
+    - `Point Count` / `Buldge Amount`: Sets how many points the star has and puffs or pinches its arms.
+    - `Radius Inside` / `Radius Outside`: Shapes the inner valleys and outer tips of the star.
+    - `Rotation` / `Star Color`: Spins the star and picks its fill color.
 "Random Lines":
   author: VIDVOX
   guide: |
-    Draws a set of randomly placed colored lines with optional wobble.
-    - **Line Count**: Number of random lines.
-    - **Max Line Width**: Upper limit on stroke width.
-    - **Random Seed**: Seed for line placement and style.
-    - **Wobble Amount**: Noise displacement along each line.
+    Scatters colored lines—with optional wiggly wobble—across the frame for sketchy bursts, glitch strokes, and lively accents.
 
+    - `Line Count` / `Max Line Width` / `Wobble Amount`: Sets how many lines appear, caps stroke thickness, and adds organic wiggle.
+    - `Random Seed` / `Hue Range` / `Saturation`: Picks a new random layout and shapes the color spread and vividness.
 "Random Shape Blast":
   author: VIDVOX
   guide: |
-    Overlays randomly generated colored shapes blended onto the image.
-    - **Mask Shape Mode**: Which random shape family to generate.
-    - **Mix Amount**: Blend amount of shapes over the source.
-    - **Saturation**: Color saturation of generated shapes.
-    - **Reset**: Regenerate the random shapes.
+    Layers randomly generated colored shapes over the image for energetic bursts, playful transitions, and graphic accents.
 
+    - `Mask Shape Mode` / `Anchor To Bottom`: Picks the shape family or aligns shapes along the bottom edge.
+    - `Mix Amount` / `Saturation` / `Brightness`: Controls how strongly shapes blend over the image and tunes their color and lightness.
+    - `Reset`: Generates a fresh set of random shapes on demand.
 "Random Shape":
   author: VIDVOX
   guide: |
-    Generates a randomized filled polygon/shape with hue and zoom animation controls.
-    - **Point Count**: Number of vertices in the shape.
-    - **Random Seed**: Seed for vertex placement.
-    - **Wobble Amount**: Random displacement of vertices.
-    - **Zoom Start**: Starting zoom of the shape.
+    Generates a randomized polygon shape with scale, spin, and color controls for abstract badges, morphing fills, and accents.
 
+    - `Point Count` / `Random Seed` / `Wobble Amount`: Sets vertex count, picks a new shape layout, and jitters corners.
+    - `Zoom Start` / `Zoom End` / `Winding Start` / `Winding End`: Shapes the starting and ending scale and twist across the animation.
+    - `Hue Base` / `Hue Range` / `Saturation` / `offsetEnd`: Tunes base color, hue spread, saturation, and end position.
 Rotate:
   author: VIDVOX
   guide: |
-    Rotates the image around its center by a given angle.
-    - **angle**: Rotation angle of the image.
-
+    Spins the image around its center for smooth turns, kinetic motion, or angled compositions.
 "Side Scroller And Flip":
   author: BrianChasalow
   guide: |
-    Scrolls the image sideways with optional horizontal/vertical mirroring.
-    - **slide**: Horizontal scroll amount.
-    - **shift**: Additional vertical/phase shift.
-    - **mirrorHorizontal**: Mirror the image horizontally.
-    - **mirrorVertical**: Mirror the image vertically.
+    Slides the image sideways with optional horizontal or vertical mirroring for scrolling loops, split motion, and pattern shifts.
 
+    - `slide` / `shift`: Moves the image horizontally and shifts its phase offset.
+    - `mirrorHorizontal` / `mirrorVertical`: Flips mirrored halves across the horizontal or vertical axis.
 "Sliding Strips":
   author: ""
   guide: |
-    Splits the image into strips and shifts alternating rows/columns.
-    - **xShiftAmount**: Horizontal shift of strips.
-    - **yShiftAmount**: Vertical shift of strips.
-    - **xTileSize**: Width of each vertical strip.
-    - **yTileSize**: Height of each horizontal strip.
+    Slices the image into bands and shifts alternating strips horizontally or vertically for glitch cuts, kinetic splits, and motion accents.
 
+    - `xShiftAmount` / `yShiftAmount`: Controls how far alternating strips slide horizontally and vertically.
+    - `xTileSize` / `yTileSize`: Sets the width of vertical strips and height of horizontal strips.
 "Soft Flip":
   author: VIDVOX
   guide: |
-    Flips the image across a soft angled band centered on a point.
-    - **angle**: Angle of the flip dividing line.
-    - **centerPt**: Center of the flip region.
-    - **lineWidth**: Softness/width of the flip transition.
-    - **flipH**: Enable horizontal flip across the band.
+    Flips the image across a soft-edged angled band around a center point for stylized folds, wipes, and kinetic splits.
 
+    - `angle` / `centerPt`: Tilts the dividing band and moves where the flip centers.
+    - `lineWidth`: Widens or softens the transition band across the flip.
+    - `flipH` / `flipV`: Toggles horizontal or vertical flipping across the band.
 Spiral:
   author: VIDVOX
   guide: |
-    Draws a two-color spiral pattern with adjustable arm count and softness.
-    - **rotation**: Rotation of the spiral arms.
-    - **count**: Number of spiral arms.
-    - **width**: Relative width of the spiral bands.
-    - **softness**: Edge softness between spiral colors.
+    Draws a two-color spiral with adjustable arms and soft edges for hypnotic backdrops, transitions, and graphic patterns.
 
+    - `count` / `width` / `rotation`: Sets how many spiral arms appear, their band thickness, and overall spin.
+    - `softness` / `color1` / `color2`: Blends the edge between the two spiral colors.
 Star:
   author: VIDVOX
   guide: |
-    Draws a filled star with an optional stroke outline.
-    - **Size**: Overall scale of the star.
-    - **Stroke Width**: Thickness of the outline.
-    - **Fill Color**: Interior fill color.
-    - **Stroke Color**: Outline stroke color.
+    Draws a star shape with fill and outline controls for badges, pop-up ratings, masks, and decorative accents.
 
+    - `Size`: Scales how large the star looks on screen.
+    - `Stroke Width` / `Stroke Color`: Sets the thickness and color of the star's outline.
+    - `Fill Color`: Picks the color filling the inside of the star.
 Stripes:
   author: VIDVOX
   guide: |
-    Generates horizontal or vertical two-color stripes.
-    - **width**: Width of each stripe band.
-    - **offset**: Phase offset of the stripe pattern.
-    - **vertical**: Switch between vertical and horizontal stripes.
-    - **splitPos**: Blend/split position between the two colors.
+    Draws repeating two-color stripes across the frame—horizontal or vertical—for bold backgrounds, wipes, and graphic patterns.
 
+    - `width` / `offset`: Sets stripe thickness and slides the pattern along the frame.
+    - `vertical` / `splitPos`: Switches between vertical and horizontal stripes and shifts the color split.
+    - `color1` / `color2`: Picks the two alternating stripe colors.
 Triangle:
-  author: "Carter Rosenberg"
+  author: Carter Rosenberg
   guide: |
-    Fills a triangle defined by three points over a background color.
-    - **pt1**: First triangle vertex.
-    - **pt2**: Second triangle vertex.
-    - **pt3**: Third triangle vertex.
-    - **fillColor**: Fill color of the triangle.
+    Draws a filled triangle from three corner points over a background color for geometric frames, masks, and sharp graphic accents.
 
+    - `pt1` / `pt2` / `pt3`: Moves each of the three corners of the triangle.
+    - `fillColor` / `bgColor`: Sets the triangle's interior color and the backdrop color behind it.
 "Triple Rotate":
   author: VIDVOX
   guide: |
-    Applies multiple concentric rotations at different radii.
-    - **angle1**: Rotation angle for the first radius band.
-    - **angle2**: Rotation angle for the second radius band.
-    - **radius1**: Radius boundary for the first rotation.
-    - **radius2**: Radius boundary for the second rotation.
+    Spins concentric rings of the image at different angles for swirling radial warps, vortex transitions, and optical motion.
 
+    - `angle1` / `angle2` / `angle3` / `angle4`: Sets the twist angle for each concentric ring zone.
+    - `radius1` / `radius2` / `radius3`: Sets where each rotating ring boundary starts and ends.
 "Truchet Tile":
   author: pjkarlik
   guide: |
-    Creates a Truchet tile pattern of arcs or lines from a noise seed.
-    - **Size**: Tile cell size.
-    - **Noise Seed**: Seed for random tile orientations.
-    - **Color 1**: Primary tile color.
-    - **lineMode**: Switch between arc and line tile styles.
+    Tiles the frame with maze-like Truchet arcs or lines for geometric patterns, puzzles, and graphic backgrounds.
 
+    - `Size` / `Noise Seed`: Sets tile cell size and picks a new random pattern layout.
+    - `Color 1` / `Color 2` / `lineMode`: Picks the tile colors and switches between curved arcs and straight lines.
 "Vertex Manipulator":
   author: VIDVOX
   guide: |
-    Maps the image quad by freely moving its four corner vertices.
-    - **Top Left**: Destination of the top-left corner.
-    - **Bottom Left**: Destination of the bottom-left corner.
-    - **Top Right**: Destination of the top-right corner.
-    - **Bottom Right**: Destination of the bottom-right corner.
+    Pulls each of the four corners freely to reshape the image into custom quads, perspective leans, or skewed panels.
 
+    - `Top Left` / `Top Right`: Moves the top-left and top-right corners on screen.
+    - `Bottom Left` / `Bottom Right`: Moves the bottom-left and bottom-right corners on screen.
 XYZoom:
   author: VIDVOX
   guide: |
-    Zooms the image independently on X and Y around a center point.
-    - **levelX**: Horizontal zoom factor.
-    - **levelY**: Vertical zoom factor.
-    - **center**: Zoom center point.
+    Zooms the image horizontally and vertically at separate rates around a center point for stretches, squashes, and lens punches.
 
+    - `levelX` / `levelY`: Scales horizontal and vertical zoom independently.
+    - `center`: Moves the center point the zoom focuses on.
 Zoom:
   author: VIDVOX
   guide: |
-    Zooms the image uniformly around a center point.
-    - **level**: Zoom magnification factor.
-    - **center**: Zoom center point.
+    Zooms the image in or out evenly around a chosen center point for focus pulls, punch-ins, and smooth scale motion.
 
+    - `level`: Scales how close or far the view zooms.
+    - `center`: Moves the center point of the zoom.
 am_box:
   guide: |
-    Wraps the layer onto a box whose width, height and depth you choose.
-    - **Width**: Box width.
-    - **Height**: Box height.
-    - **Depth**: Box depth.
-    - **Rotation Y**: Yaw rotation of the box.
+    Wraps the layer onto a 3D box with adjustable width, height, depth, and spin for cards, packages, and perspective motion.
 
+    - `Width` / `Height` / `Depth`: Shapes the box's horizontal, vertical, and front-to-back dimensions.
+    - `Rotation Y`: Turns the box left and right in 3D space.
 am_cross:
   guide: |
-    Puts the layer on three bars that cross at the middle.
-    - **Length**: Reach/length of each cross bar.
-    - **Thickness**: Thickness of the bars.
-    - **Rotation Y**: Yaw rotation of the cross.
-    - **Smoothing**: Edge rounding of the bars.
+    Wraps the layer onto three crossing 3D bars that meet in the middle for sculptural motion, tech frames, and bold accents.
 
+    - `Length` / `Thickness`: Sets how far each bar reaches and how chunky the bars look.
+    - `Rotation Y` / `Smoothing`: Turns the cross in 3D space and rounds off bar edges.
 am_cube:
   guide: |
-    Wraps the layer onto every face of a turning cube with rounded edges and lighting.
-    - **Size**: Cube edge length.
-    - **Rotation Y**: Yaw rotation of the cube.
-    - **Smoothing**: Corner/edge rounding.
-    - **Shading**: Lighting intensity on the faces.
+    Wraps the layer across all sides of a 3D cube with rounded edges and lighting for turning blocks, dice-like motion, and titles.
 
+    - `Size` / `Rotation Y`: Sets cube size and spins it left and right in 3D space.
+    - `Smoothing` / `Shading`: Rounds the corners and edges and tunes lighting contrast across faces.
 am_cylinder:
   guide: |
-    Wraps the layer around a cylinder and onto its round ends.
-    - **Radius**: Cylinder radius.
-    - **Height**: Cylinder height.
-    - **Rotation Y**: Yaw rotation of the cylinder.
-    - **Smoothing**: Edge rounding.
+    Wraps the layer around a 3D cylinder and its round caps for rotating drums, cans, columns, and curved banners.
 
+    - `Radius` / `Height`: Sets how wide and tall the cylinder stands.
+    - `Rotation Y` / `Smoothing`: Turns the cylinder around and softens edge rounding.
 am_ellipsoid:
   guide: |
-    Wraps the layer around a sphere that you can squeeze and flatten.
-    - **Radius**: Base sphere radius.
-    - **Squeeze**: Horizontal squeeze ratio.
-    - **Flatten**: Vertical flatten ratio.
-    - **Rotation Y**: Yaw rotation of the ellipsoid.
+    Wraps the layer onto a 3D sphere that you can squash or stretch into an oval or disc for planets, orbs, and organic forms.
 
+    - `Radius` / `Rotation Y`: Sets base sphere size and spins it around in 3D space.
+    - `Squeeze` / `Flatten`: Squeezes the sides inward or flattens the top and bottom.
 am_flip:
   guide: |
-    Turns the layer like a card in 3D, with its back see-through, a picture or a color.
-    - **Rotation Y**: Yaw flip angle of the card.
-    - **Back**: Back-face mode (transparent / image / color).
-    - **Back Color**: Solid color used when the back is colored.
-    - **Perspective**: Amount of 3D perspective.
+    Flips the layer like a 3D card with a transparent, image, or solid-color back for card reveals, tiles, and UI transitions.
 
+    - `Rotation Y`: Flips the card across from front to back in 3D space.
+    - `Back` / `Back Color`: Chooses what shows on the back side and sets its color when solid.
 am_heart:
   guide: |
-    Cuts the layer into a puffy heart.
-    - **Size**: Overall heart size.
-    - **Depth**: Extruded depth of the heart.
-    - **Rotation Y**: Yaw rotation.
-    - **Smoothing**: Surface rounding.
+    Cuts and puffs the layer into a rounded 3D heart for pop-up badges, love reactions, and playful motion accents.
 
+    - `Size` / `Depth`: Sets how big the heart looks and how thick its 3D depth extrudes.
+    - `Rotation Y` / `Smoothing`: Turns the heart in 3D space and rounds its surface.
 am_hexprism:
   guide: |
-    Puts the layer on the front and back of a six-sided prism.
-    - **Radius**: Hexagon radius.
-    - **Depth**: Prism extrusion depth.
-    - **Rotation Y**: Yaw rotation.
-    - **Smoothing**: Edge rounding.
+    Wraps the layer onto the front and back of a 3D six-sided prism for chunky emblems, coins, and geometric motion.
 
+    - `Radius` / `Depth`: Sets how wide the hexagon is and how deep the prism extrudes.
+    - `Rotation Y` / `Smoothing`: Turns the prism in 3D space and rounds its edges.
 am_hollowbox:
   guide: |
-    A box with open top and bottom: the layer covers the outside and the inside takes the interior color.
-    - **Width**: Box width.
-    - **Height**: Box height.
-    - **Depth**: Box depth.
-    - **Interior Color**: Color of the inner surfaces.
+    Wraps the layer around the outside of a 3D box with an open top and bottom and a colored inside for frames and boxes.
 
+    - `Width` / `Height` / `Depth`: Shapes the outer box's width, height, and depth.
+    - `Interior Color`: Sets the color seen inside the open box walls.
 am_octahedron:
   guide: |
-    Puts the layer on the eight faces of an octahedron.
-    - **Radius**: Octahedron radius.
-    - **Rotation Y**: Yaw rotation.
-    - **Shading**: Lighting intensity.
-    - **Perspective**: Amount of 3D perspective.
+    Wraps the layer onto an eight-sided 3D diamond-like solid with lighting and depth for gems, icons, and geometric motion.
 
+    - `Radius` / `Rotation Y`: Sets how large the shape is and turns it left or right.
+    - `Shading` / `Perspective`: Tunes lighting across the eight faces and depth perspective.
 am_pyramid:
   guide: |
-    Puts the layer on the faces of a square pyramid.
-    - **Base**: Pyramid base size.
-    - **Height**: Pyramid height.
-    - **Rotation Y**: Yaw rotation.
-    - **Shading**: Lighting intensity.
+    Wraps the layer onto the sloped sides of a four-sided 3D pyramid for monuments, geometric transitions, and bold visuals.
 
+    - `Base` / `Height`: Sets how wide the square base is and how tall the pyramid rises.
+    - `Rotation Y` / `Shading`: Turns the pyramid in 3D space and adjusts face lighting.
 am_rasterextrude:
   guide: |
-    Pushes the layer's picture out into a solid block; the sides take the interior color.
-    - **Depth**: Extrusion depth of the raster.
-    - **Interior Color**: Color of the extruded sides.
-    - **Rotation Y**: Yaw rotation.
-    - **Shading**: Lighting intensity.
+    Pushes the layer's picture out into a solid 3D block with colored sides for chunky extruded text, logos, and cutouts.
 
+    - `Depth` / `Interior Color`: Sets how far the block extrudes in depth and colors the side walls.
+    - `Rotation Y` / `Shading`: Turns the extruded block in 3D space and tunes side lighting.
 am_spherize:
   guide: |
-    Wraps the layer onto a sphere using a front projection or an equirectangular texture.
-    - **Radius**: Sphere radius.
-    - **Coverage**: How much of the sphere the texture covers.
-    - **Projection**: Front vs equirectangular mapping mode.
-    - **Rotation Y**: Yaw rotation of the sphere.
+    Wraps the layer onto a 3D sphere using front or full-wrap mapping for globes, eyeballs, orbs, and curved displays.
 
+    - `Radius` / `Coverage`: Sets sphere size and how much of the image wraps onto the globe.
+    - `Projection` / `Rotation Y`: Switches mapping style and spins the sphere in 3D space.
 am_starpolyhedron:
   guide: |
-    Puts the layer on a star made of two crossed pyramids.
-    - **Radius**: Star polyhedron radius.
-    - **Rotation Y**: Yaw rotation.
-    - **Shading**: Lighting intensity.
-    - **Perspective**: Amount of 3D perspective.
+    Wraps the layer onto a spiky 3D star solid made of crossing pyramids for starbursts, gems, and high-energy motion.
 
+    - `Radius` / `Rotation Y`: Sets star size and spins it around in 3D space.
+    - `Shading` / `Perspective`: Tunes face lighting and 3D depth perspective.
 am_starprism:
   guide: |
-    Cuts the layer into a star and gives it depth.
-    - **Points**: Number of star points.
-    - **Radius**: Outer radius of the star.
-    - **Inner Radius**: Inner radius of the star.
-    - **Depth**: Extrusion depth.
+    Cuts the layer into a star silhouette and gives it 3D thickness for badges, emblems, and spinning star accents.
 
+    - `Points` / `Radius` / `Inner Radius`: Sets point count, outer reach, and inner star depth.
+    - `Depth`: Controls how thick the 3D star extrudes.
 am_torus:
   guide: |
-    Wraps the layer around a ring.
-    - **Radius**: Major radius of the torus.
-    - **Thickness**: Tube thickness of the ring.
-    - **Rotation Y**: Yaw rotation.
-    - **Shading**: Lighting intensity.
+    Wraps the layer around a 3D donut ring for spinning halos, rings, and kinetic loops.
 
+    - `Radius` / `Thickness`: Sets overall ring size and how thick the tube is.
+    - `Rotation Y` / `Shading`: Spins the ring in 3D space and tunes lighting across the curve.
 am_tunnel:
   guide: |
-    Lines an endless tunnel with the layer and flies through it. Phase shifts the texture along its length.
-    - **Phase**: Texture offset along the tunnel length.
-    - **Speed**: Travel speed through the tunnel.
-    - **Twist**: Spiral twist of the tunnel mapping.
-    - **Fog**: Distance fog amount.
+    Lines an endless 3D tunnel with the layer so you fly through it with optional twist and atmospheric fog.
 
+    - `Phase` / `Speed`: Shifts the pattern along the tunnel and sets how fast you fly through.
+    - `Twist`: Spirals the tunnel pattern as you move deeper inside.
 Balloon:
   guide: |
-    Inflates any 2D text, logo, or shape into a glossy 3D balloon mesh.
-    - **Inflate**: How far the surface pushes out.
-    - **Roundness**: Rounding of the inflated volume.
-    - **Roughness**: Surface roughness of the balloon material.
-    - **Metallic**: Metallic reflectance of the balloon.
+    Puffs 2D shapes, text, or logos into glossy, inflated balloon-like forms that catch light for playful titles and badges.
 
+    - `Inflate` / `Roundness`: Controls how far the surface puffs out and how rounded the volume feels.
+    - `Roughness` / `Metallic`: Shifts between soft matte rubber and shiny metallic balloon sheen.
 deform_inflate_points:
   guide: |
-    Inflates any 3D mesh or plane along its normals like a balloon.
-    - **Inflate**: Outward displacement along normals.
-    - **Bulge**: Spherical bulge shaping.
-    - **Pinch**: Pinch amount opposing the inflate.
-    - **Pulse**: Breathing pulse amplitude.
+    Puffs a 3D shape outward like a balloon with bulging, pinching, and breathing motion for squishy or lively forms.
 
+    - `Inflate`: Pushes the surface outward like an inflating balloon.
+    - `Bulge` / `Pinch` / `Pulse`: Shapes spherical puffiness, pinches inward, and adds a breathing pulse.
 deform_jelly_points:
   guide: |
-    Applies organic jelly wobble, breathing, and squishy 3D noise displacement.
-    - **Wobble**: Strength of the jelly noise motion.
-    - **Scale**: Spatial scale of the noise.
-    - **Speed**: Animation speed of the wobble.
-    - **Squash**: Squash/stretch deformation amount.
+    Adds squishy, wiggling jelly motion with breathing and squash-and-stretch to 3D shapes for playful, organic movement.
 
+    - `Wobble` / `Scale` / `Speed`: Sets wiggle strength, noise wave size, and animation speed.
+    - `Squash`: Squashes or stretches the shape as it moves.
 deform_ripple_points:
   guide: |
-    Sends traveling radial wave ripples across any 3D mesh surface.
-    - **Amplitude**: Ripple wave height.
-    - **Frequency**: Spatial frequency of the ripples.
-    - **Speed**: How fast the ripples travel.
-    - **Falloff**: Distance falloff of the wave.
+    Sends wave ripples traveling across a 3D surface with shading that follows the ripples for water, pulses, and energy effects.
 
+    - `Amplitude` / `Frequency`: Sets how tall the surface ripples rise and how tightly they pack.
+    - `Speed` / `Falloff`: Controls how fast ripples travel and how quickly they fade with distance.
 deform_simple_points:
   guide: |
-    Applies Blender-style Bend, Twist, Taper, and Stretch in one GPU deform pass.
-    - **Bend**: Bend deformation amount.
-    - **Twist**: Twist around the chosen axis.
-    - **Taper**: Taper scale along the axis.
-    - **Stretch**: Stretch along the axis.
+    Bends, twists, tapers, or stretches a 3D shape in one place for quick sculptural warps, flourishes, and transitions.
 
+    - `Bend` / `Twist`: Curves the shape sideways or twists it around an axis.
+    - `Taper` / `Stretch`: Narrows or widens one end and stretches the shape along its length.
 spring_wave_points:
   guide: |
-    Runs a persistent spring-damper physics wave across any 3D mesh on the GPU.
-    - **Stiffness**: Spring stiffness of the wave.
-    - **Damping**: Velocity damping of the motion.
-    - **Drive**: External drive/force into the spring system.
+    Runs a springy wave across a 3D shape that bounces and settles like a real spring when pushed or moved.
 
+    - `Stiffness` / `Damping`: Controls how snappy the spring feels and how quickly bouncing settles down.
+    - `Drive`: Pushes energy into the spring wave to keep it moving.
 tg_simple_points:
   guide: |
-    Displaces mesh points with animated Perlin noise (TypeGPU Three.js Simple example).
-
+    Wobbles the points of a 3D shape with smooth, animated noise for organic, breathing, or living motion.
 tt_melter_points:
   guide: |
-    Melts and drips a 3D mesh downward with noisy organic flow.
-    - **Melt**: How strongly the mesh melts downward.
-    - **Drip Scale**: Spatial scale of the drip noise.
-    - **Softness**: Softness of the melt transition.
-    - **Flow Speed**: Speed of the dripping flow.
+    Melts and drips a 3D shape downward in an organic, noisy flow for gooey drops, melting props, and surreal motion.
 
+    - `Melt` / `Softness`: Controls how far the shape melts downward and softens the melt boundary.
+    - `Drip Scale` / `Flow Speed`: Changes the size of the drip folds and how fast the flow moves.
 tt_rotator_points:
   guide: |
-    Rotates mesh vertices around a 3D center by per-axis angles.
-    - **Angles x**: Rotation angle around X.
-    - **Angles y**: Rotation angle around Y.
-    - **Angles z**: Rotation angle around Z.
-    - **Center x**: X of the rotation center.
+    Spins the points of a 3D shape around a chosen center point across horizontal, vertical, and depth axes.
 
+    - `Angles x` / `Angles y` / `Angles z`: Sets how far points rotate around each axis.
+    - `Center x`: Moves the horizontal center point the rotation pivots around.
 tt_scaler_points:
   guide: |
-    Scales mesh vertices non-uniformly around a 3D center.
-    - **Scales x**: Scale factor on X.
-    - **Scales y**: Scale factor on Y.
-    - **Scales z**: Scale factor on Z.
-    - **Center x**: X of the scale center.
+    Stretches or squashes the points of a 3D shape along each axis around a chosen center for custom proportions and motion.
 
+    - `Scales x` / `Scales y` / `Scales z`: Scales the shape's points horizontally, vertically, and in depth.
+    - `Center x`: Shifts the horizontal center point of the scale.
 tt_supersphere_points:
   guide: |
-    Morphs mesh vertices toward a supersphere by adjusting the shape exponent.
-    - **Exponent**: Supersphere exponent controlling roundness vs boxiness.
+    Morphs a 3D shape between a rounded sphere and a squarer, blockier form for smooth shape shifts and modern icons.
 
+    - `Exponent`: Shifts how round or boxy the morphed shape looks.
 tt_translator_points:
   guide: |
-    Translates mesh vertices by a 3D distance vector.
-    - **Distance x**: Translation along X.
-    - **Distance y**: Translation along Y.
-    - **Distance z**: Translation along Z.
+    Moves the points of a 3D shape sideways, up or down, and in depth for positional shifts and 3D offsets.
+
+    - `Distance x` / `Distance y` / `Distance z`: Shifts points horizontally, vertically, and forward or back.

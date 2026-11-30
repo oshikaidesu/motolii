@@ -1,269 +1,216 @@
 am_arc:
   author: AbsentMotion
   guide: |
-    AbsentMotion Arc silhouette as a closed vector path shape.
-
+    Draws a curved arc silhouette useful for progress gauges, curved pointers, and sleek UI callouts.
 am_arrow:
   author: AbsentMotion
   guide: |
-    AbsentMotion Arrow silhouette as a closed vector path shape.
-
+    Draws a clean directional arrow silhouette great for pointers, swipe cues, and motion transitions.
 am_bookmark:
   author: AbsentMotion
   guide: |
-    AbsentMotion Bookmark silhouette as a closed vector path shape.
-
+    Draws a notched bookmark silhouette suited for tags, ribbon badges, and lower-third labels.
 am_callout:
   author: AbsentMotion
   guide: |
-    AbsentMotion Callout silhouette as a closed vector path shape.
-
+    Draws a rounded callout box with a pointer tail for speech bubbles, tooltips, and highlight notes.
 am_check_mark:
   author: AbsentMotion
   guide: |
-    AbsentMotion Check Mark silhouette as a closed vector path shape.
-
+    Draws a crisp check-mark silhouette ideal for confirmation badges, list ticks, and upbeat motion accents.
 am_chevron:
   author: AbsentMotion
   guide: |
-    AbsentMotion Chevron silhouette as a closed vector path shape.
-
+    Draws a sleek angled chevron silhouette handy for directional arrows, brackets, and clean UI transitions.
 am_circle:
   author: AbsentMotion
   guide: |
-    AbsentMotion Circle silhouette as a closed vector path shape.
-
+    Draws a clean circular silhouette for badges, masks, dots, and versatile graphic accents.
 am_cloud:
   author: AbsentMotion
   guide: |
-    AbsentMotion Cloud silhouette as a closed vector path shape.
-
+    Draws a puffy cloud silhouette suited for weather icons, playful stickers, and soft graphic cut-outs.
 am_crescent_and_star:
   author: AbsentMotion
   guide: |
-    AbsentMotion Crescent and Star silhouette as a closed vector path shape.
-
+    Draws a crescent moon paired with a star silhouette for night-themed badges, emblems, and decorative accents.
 am_crown:
   author: AbsentMotion
   guide: |
-    AbsentMotion Crown silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
-
+    Draws a crown silhouette with open inner cutouts so hollow spaces stay clear for rank badges, icons, and playful overlays.
 am_curved_arrow:
   author: AbsentMotion
   guide: |
-    AbsentMotion Curved Arrow silhouette as a closed vector path shape.
-
+    Draws a sweeping curved arrow silhouette ideal for callout pointers, loop cues, and playful instructional overlays.
 am_double_arrow:
   author: AbsentMotion
   guide: |
-    AbsentMotion Double Arrow silhouette as a closed vector path shape.
-
+    Draws a two-headed arrow silhouette great for scale indicators, back-and-forth transitions, and comparison callouts.
 am_droplet_pair:
   author: AbsentMotion
   guide: |
-    AbsentMotion Droplet Pair silhouette as a closed vector path shape.
-
+    Draws a pair of liquid droplets suited for splash accents, sweat-drop reactions, and energetic motion bursts.
 am_eye:
   author: AbsentMotion
   guide: |
-    AbsentMotion Eye silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
-
+    Draws an eye silhouette with an open inner cutout for view counters, focus cues, and sleek graphic emblems.
 am_flag:
   author: AbsentMotion
   guide: |
-    AbsentMotion Flag silhouette as a closed vector path shape.
-
+    Draws a waving pennant flag silhouette suited for milestone markers, map pins, and banner accents.
 am_gear:
   author: AbsentMotion
   guide: |
-    AbsentMotion Gear silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
-
+    Draws a toothed cogwheel silhouette with a hollow center hole for settings icons, mechanical transitions, and spinning badges.
 am_heart:
   author: AbsentMotion
   guide: |
-    AbsentMotion Heart silhouette as a closed vector path shape.
-
+    Draws a classic heart silhouette ideal for like reactions, pop-up stickers, and upbeat motion accents.
 am_hexagon_outline:
   author: AbsentMotion
   guide: |
-    AbsentMotion Hexagon Outline silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
-
+    Draws a hollow six-sided frame silhouette great for tech badges, sci-fi HUDs, and geometric masks.
 am_house:
   author: AbsentMotion
   guide: |
-    AbsentMotion House silhouette as a closed vector path shape.
-
+    Draws a simple pitched-roof house silhouette suited for home icons, map markers, and clean UI badges.
 am_irregular_pentagon:
   author: AbsentMotion
   guide: |
-    AbsentMotion Irregular Pentagon silhouette as a closed vector path shape.
-
+    Draws an asymmetric five-sided polygon silhouette that works well for dynamic title plates, masks, and modern graphic shards.
 am_key:
   author: AbsentMotion
   guide: |
-    AbsentMotion Key silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
-
+    Draws a classic key silhouette with a hollow bow cutout for unlock animations, badges, and icon overlays.
 am_leaf:
   author: AbsentMotion
   guide: |
-    AbsentMotion Leaf silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
-
+    Draws a botanical leaf silhouette with open vein cutouts for organic accents, eco badges, and gentle floating particles.
 am_lightning_bolt:
   author: AbsentMotion
   guide: |
-    AbsentMotion Lightning Bolt silhouette as a closed vector path shape.
-
+    Draws a sharp jagged lightning bolt silhouette great for high-energy accents, power badges, and punchy transitions.
 am_line:
   author: AbsentMotion
   guide: |
-    AbsentMotion Line silhouette as a closed vector path shape.
-
+    Draws a clean diagonal line segment useful for dividers, slash accents, and minimalist geometric patterns.
 am_location_pin:
   author: AbsentMotion
   guide: |
-    AbsentMotion Location Pin silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
-
+    Draws a teardrop map pin silhouette with a hollow center dot for travel callouts, UI markers, and destination badges.
 am_moon:
   author: AbsentMotion
   guide: |
-    AbsentMotion Moon silhouette as a closed vector path shape.
-
+    Draws a crisp crescent moon silhouette suited for night-mode icons, dreamy accents, and decorative emblems.
 am_multifoil:
   author: AbsentMotion
   guide: |
-    AbsentMotion Multifoil silhouette as a closed vector path shape.
-
+    Draws a scalloped flower-like badge silhouette great for promotional stickers, framing portraits, and playful emblems.
 am_music_note:
   author: AbsentMotion
   guide: |
-    AbsentMotion Music Note silhouette as a closed vector path shape.
-
+    Draws a beamed music note silhouette ideal for audio visualizers, beat-synced pops, and playlist overlays.
 am_parallelogram:
   author: AbsentMotion
   guide: |
-    AbsentMotion Parallelogram silhouette as a closed vector path shape.
-
+    Draws a slanted four-sided block silhouette great for fast-moving lower thirds, speed stripes, and dynamic text backdrops.
 am_pause:
   author: AbsentMotion
   guide: |
-    AbsentMotion Pause silhouette as a closed vector path shape.
-
+    Draws two vertical rounded bars forming a pause symbol for media controls, freeze-frame cues, and UI overlays.
 am_pie:
   author: AbsentMotion
   guide: |
-    AbsentMotion Pie silhouette as a closed vector path shape.
-
+    Draws a wedge-cut circle silhouette suited for chart graphics, countdown accents, and playful geometric masks.
 am_plus:
   author: AbsentMotion
   guide: |
-    AbsentMotion Plus silhouette as a closed vector path shape.
-
+    Draws a bold cross-shaped plus silhouette handy for registration marks, grid accents, and add-item badges.
 am_polygon:
   author: AbsentMotion
   guide: |
-    AbsentMotion Polygon silhouette as a closed vector path shape.
-
+    Draws a crisp regular hexagon silhouette ideal for honeycomb patterns, badge backings, and clean geometric masks.
 am_quad:
   author: AbsentMotion
   guide: |
-    AbsentMotion Quad silhouette as a closed vector path shape.
-
+    Draws an angled four-sided wedge silhouette useful for off-kilter title cards, modern masks, and graphic accents.
 am_record:
   author: AbsentMotion
   guide: |
-    AbsentMotion Record silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
-
+    Draws a concentric ring-and-dot target silhouette with an open gap for recording indicators, camera HUDs, and status badges.
 am_rectangle:
   author: AbsentMotion
   guide: |
-    AbsentMotion Rectangle silhouette as a closed vector path shape.
-
+    Draws a sharp-cornered square block silhouette for clean frames, wipes, masks, and solid title backings.
 am_ring:
   author: AbsentMotion
   guide: |
-    AbsentMotion Ring silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
-
+    Draws a smooth hollow circle silhouette great for target reticles, ripple accents, and framing badges.
 am_rounded_play:
   author: AbsentMotion
   guide: |
-    AbsentMotion Rounded Play silhouette as a closed vector path shape.
-
+    Draws a soft-cornered play triangle silhouette ideal for video buttons, start cues, and friendly UI icons.
 am_rounded_rectangle:
   author: AbsentMotion
   guide: |
-    AbsentMotion Rounded Rectangle silhouette as a closed vector path shape.
-
+    Draws a soft-cornered rectangle silhouette suited for modern UI cards, lower thirds, and smooth masks.
 am_seal_burst:
   author: AbsentMotion
   guide: |
-    AbsentMotion Seal Burst silhouette as a closed vector path shape.
-
+    Draws a spiky starburst seal silhouette great for sale badges, comic callouts, and high-impact text backing.
 am_shield:
   author: AbsentMotion
   guide: |
-    AbsentMotion Shield silhouette as a closed vector path shape.
-
+    Draws a classic crest shield silhouette suited for security icons, team emblems, and status badges.
 am_speech_bubble:
   author: AbsentMotion
   guide: |
-    AbsentMotion Speech Bubble silhouette as a closed vector path shape.
-
+    Draws a rounded chat bubble silhouette with a bottom pointer for dialogue pop-ups, captions, and social callouts.
 am_stamp:
   author: AbsentMotion
   guide: |
-    AbsentMotion Stamp silhouette as a closed vector path shape.
-
+    Draws a scalloped postage-stamp frame silhouette ideal for photo borders, retro stickers, and decorative masks.
 am_star:
   author: AbsentMotion
   guide: |
-    AbsentMotion Star silhouette as a closed vector path shape.
-
+    Draws a classic five-pointed star silhouette great for rating icons, celebratory bursts, and playful masks.
 am_star_outline:
   author: AbsentMotion
   guide: |
-    AbsentMotion Star Outline silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
-
+    Draws a hollow five-pointed star frame silhouette suited for lightweight overlays, sparkle accents, and clean badges.
 am_sun:
   author: AbsentMotion
   guide: |
-    AbsentMotion Sun silhouette as a closed vector path shape.
-
+    Draws a center disc surrounded by radiating rays for weather graphics, bright accents, and cheerful stickers.
 am_tag:
   author: AbsentMotion
   guide: |
-    AbsentMotion Tag silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
-
+    Draws a pointed price-tag silhouette with a hollow eyelet hole for label overlays, category badges, and callouts.
 am_teardrop:
   author: AbsentMotion
   guide: |
-    AbsentMotion Teardrop silhouette as a closed vector path shape.
-
+    Draws a pointed droplet silhouette suited for liquid accents, pin markers, and petal-like radial patterns.
 am_ticket:
   author: AbsentMotion
   guide: |
-    AbsentMotion Ticket silhouette as a closed vector path shape. Uses even-odd fill so hollow regions stay open.
-
+    Draws a notched stub ticket silhouette with inner cutouts for event promos, coupon badges, and retro graphic frames.
 am_trapezoid:
   author: AbsentMotion
   guide: |
-    AbsentMotion Trapezoid silhouette as a closed vector path shape.
-
+    Draws a tapered four-sided platform silhouette useful for perspective pedestals, bold title bars, and geometric accents.
 am_triangle:
   author: AbsentMotion
   guide: |
-    AbsentMotion Triangle silhouette as a closed vector path shape.
-
+    Draws a sharp three-sided triangle silhouette useful for play icons, pointers, graphic accents, and bold masks.
 am_umbrella:
   author: AbsentMotion
   guide: |
-    AbsentMotion Umbrella silhouette as a closed vector path shape.
-
+    Draws an arched umbrella silhouette suited for weather icons, playful stickers, and rainy-day motion accents.
 am_wide_line:
   author: AbsentMotion
   guide: |
-    AbsentMotion Wide Line silhouette as a closed vector path shape.
-
+    Draws a thick diagonal bar silhouette great for slash transitions, speed accents, and graphic dividers.
 am_x_mark:
   author: AbsentMotion
   guide: |
-    AbsentMotion X Mark silhouette as a closed vector path shape.
+    Draws a crisp crossed X silhouette ideal for close buttons, error markers, and punchy graphic accents.

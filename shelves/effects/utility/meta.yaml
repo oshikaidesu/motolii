@@ -1,36 +1,30 @@
-Color Bars:
+"Color Bars":
   author: VIDVOX
   guide: |
-    Generates SMPTE-style color bars.
-    - **Color Shift**: Hue shift of the bars.
+    Displays broadcast-style vertical color bars across the frame for signal checks, calibration, or retro test cards.
 
+    - `Color Shift`: Rotates the color hues across the bars.
 ConstantAlpha:
   author: VIDVOX
   guide: |
-    Sets the alpha channel to a constant value.
-    - **Alpha**: Constant alpha to write.
-
+    Sets layer transparency to a single steady value so the whole layer becomes evenly semi-transparent or solid.
 Deinterlace:
   author: zoidberg
   guide: |
-    Removes interlacing artifacts from the image.
-
-Digital Clock:
+    Smooths out horizontal scanline combing in interlaced video so fast motion looks cleaner on progressive screens.
+"Digital Clock":
   author: VIDVOX
   guide: |
-    Shows the current time of day or time since the composition started.
-    - **Color**: Clock digit color.
-    - **Clock Mode**: Wall clock vs. composition time.
-    - **Y Offset**: Vertical position.
-    - **Blink / 24 Hour**: Blinking colons; 24-hour style.
+    Displays a digital clock, countdown, or running timer on screen for timestamps, HUDs, or live-style overlays.
 
-Freeze Frame:
+    - `Color` / `Y Offset`: Sets digit color and moves the clock up or down on screen.
+    - `Clock Mode`: Switches between time-of-day, countdown, or elapsed timer display.
+    - `Blink` / `24 Hour`: Toggles colon blinking and switches between 12-hour and 24-hour format.
+"Freeze Frame":
   author: VIDVOX
   guide: |
-    Holds the output on a captured freeze frame.
-    - **Freeze**: When on, hold the current frame.
-
-Show Alpha:
+    Holds the current frame frozen in place so motion stops on a still image for freeze-cut accents or pauses.
+"Show Alpha":
   author: VIDVOX
   guide: |
-    Maps the alpha channel to grayscale for inspection.
+    Displays layer transparency as a black-and-white image so you can inspect edges, cutouts, and masks clearly.

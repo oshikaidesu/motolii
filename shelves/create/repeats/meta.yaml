@@ -1,135 +1,118 @@
 ae_grid:
   author: motolii
   guide: |
-    Lays copies into columns and rows using a live After Effects expression (index / numLayers / Slider), Y flipped for Motolii's stage.
-    - **Columns**: Number of columns in the grid.
-    - **Spacing**: Gap between copies in AE pixels (scaled by k.px).
+    Lays copies out in neat rows and columns using a live expression so layouts stay crisp and adaptable for grids, matrices, and graphic tiles.
 
+    - `Columns`: Sets how many items sit across each row.
+    - `Spacing`: Widens or tightens the gap between copies.
 ae_ring:
   author: motolii
   guide: |
-    Lays copies on a ring using a live After Effects expression (Radius / Turn sliders), Y flipped for Motolii's stage.
-    - **Radius**: Ring radius in AE pixels (scaled by k.px).
-    - **Turn**: Extra rotation of the whole ring in degrees.
+    Arranges copies around a circle with a live expression, handy for radial dials, burst frames, and rotating badges.
 
+    - `Radius`: Expands or shrinks the circle size.
+    - `Turn`: Spins the entire ring around its center.
 ae_stagger:
   author: motolii
   guide: |
-    Staggers a row of copies in with an After Effects ease() expression so each copy scales up after the previous one.
-    - **Delay**: Seconds of delay added per copy index.
-    - **Length**: Duration of each copy's ease-in.
+    Brings a row of copies in one after another with smooth easing for snappy title reveals, UI lists, and rhythmic entrances.
 
+    - `Delay`: Sets how long each copy waits before starting after the previous one.
+    - `Length`: Controls how long each copy takes to finish scaling in.
 bars:
   author: motolii
   guide: |
-    Bar-chart scene: rectangles grow up to per-copy heights (copy_tall) then shrink back, staggered across the row.
-
+    Animates a row of bars rising to individual heights and settling back down in sequence for equalizer looks, charts, and beat-synced motion.
 burst:
   author: motolii
   guide: |
-    Radial burst of lines growing out from the centre one after another, with a gentle size ripple.
-
+    Shoots lines outward from a center one after another with a soft size ripple, great for impact accents, highlights, and energetic transitions.
 confetti:
   author: motolii
   guide: |
-    Scattered coloured rectangles that tumble independently (scatter + wave rotate/drift).
-
+    Scatters colored rectangles that drift and tumble on their own for celebratory bursts, playful transitions, and lively backgrounds.
 "Cube Wave":
   author: Daniel Shiffman
   guide: |
-    Coding Train Challenge 86: a WEBGL grid of boxes whose heights ripple outward as a travelling sine wave (p5.js sketch, Bees & Bombs–inspired).
-
+    Builds a 3D grid of boxes whose heights ripple outward in a continuous wave for rhythmic motion loops and kinetic backdrops.
 dot_wave:
   author: motolii
   guide: |
-    Grid of dots that rise and fall in a travelling wave with light noise.
-
+    Sends a smooth wave of rising and falling dots across a grid with subtle variation, useful for clean backgrounds, loaders, and ambient motion.
 field_dots:
   author: motolii
   guide: |
-    Grid of dots that swell and push aside where a moving round Field passes over them.
-
+    Makes a grid of dots swell and push outward as a round area sweeps over them, giving an interactive ripple look to flat backgrounds.
 helix:
   author: motolii
   guide: |
-    Two coloured strands of dots winding around each other in 2.5D, joined by rungs, with depth foreshortening.
-
+    Winds two colored strands of dots with connecting rungs in 2.5D depth, with nearer parts larger and farther parts smaller for DNA-like or tech motion.
 iris:
   author: motolii
   guide: |
-    Ring of radial lines around a centre that breathe in size while cycling through colours.
-
+    Arranges radial lines around a center that breathe in length while cycling through colors, great for kinetic shutters, emblems, and pulsing accents.
 maze:
   author: motolii
   guide: |
-    10 PRINT–style maze: a grid of diagonals randomly slanted / or \, redrawn on a timer.
-    - **Cells**: Columns across the maze grid.
-    - **Spread**: Overall width the grid occupies.
-    - **Seed**: RNG seed for the slash directions.
-    - **Afresh**: Seconds between regenerating the maze (0 = never).
+    Fills a grid with diagonal slashes angled one way or the other and refreshes on a timer for retro puzzle textures, patterns, and transitions.
 
+    - `Cells`: Sets how many columns span the grid.
+    - `Spread`: Controls how wide the whole pattern stretches.
+    - `Seed`: Picks a different random slash layout.
+    - `Afresh`: Sets how many seconds pass before the pattern redraws.
 op_star:
   author: motolii
   guide: |
-    Nested black/white stars that shrink inward, each rotating a little after the one outside it.
-
+    Stacks alternating black-and-white stars that shrink inward and twist slightly after each ring for bold optical-illusion backdrops and graphic transitions.
 plexus:
   author: motolii
   guide: |
-    Cloud of depth-scattered dots that bob and orbit, joined by lines when nearby (plexus / connect look).
-
+    Drifts depth-scattered dots through space and connects nearby dots with fine lines that thin out with distance for network visuals and futuristic backgrounds.
 repeater:
   author: motolii
   guide: |
-    General copy layout: row/grid steps, cumulative turn/size, and seeded scatter/flow (AE Repeater / C4D Cloner / Cavalry Duplicator style).
-    - **Columns**: 0 = single row; >0 wraps copies into a grid.
-    - **Step X / Step Y**: Spacing between neighbouring copies.
-    - **Turn**: Total rotation distributed across all copies.
-    - **Scatter X / Y / Rotate / Size**: Seeded random offsets (Advanced also has Z, seed, and flow).
+    Duplicates items into a row or grid with step-by-step rotation, scaling, and scatter so you can build patterns, stacks, and kinetic arrays fast.
 
+    - `Columns`: Keeps items in one row when set to `0`, or wraps into rows above `0`.
+    - `Step X / Step Y`: Sets the spacing between neighboring copies horizontally and vertically.
 rings:
   author: motolii
   guide: |
-    Nested stroked rings that breathe in size one after another.
-
+    Animates nested outlined rings breathing in size one after another for radar pulses, clean transitions, and minimalist emblems.
 spiral:
   author: motolii
   guide: |
-    Dots on a growing spiral that slowly rotate, with a Field band that enlarges a travelling ring of them.
-
+    Places copies along a rotating spiral while a moving band enlarges a ring of them as it travels out and back for hypnotic motion loops.
 sunflower:
   author: motolii
   guide: |
-    Vogel sunflower packing (golden-angle points) that slowly turns, with an optional outward pulse.
-    - **Spread**: Overall radial scale of the packing.
-    - **Turn**: Spin rate of the whole pattern.
-    - **Grow**: Base size multiplier for each dot.
+    Packs dots in a tight spiral cluster that slowly turns with an optional outward pulse, great for organic patterns, blooms, and rhythmic backdrops.
 
+    - `Spread`: Expands or tightens how far the dots reach outward.
+    - `Turn`: Controls how fast the spiral spins.
+    - `Grow`: Scales the base size of every dot.
 text_ripple:
   author: motolii
   guide: |
-    Splits text into letters that bob and tint in sequence via the wave expression.
-
+    Makes each letter in a word bob and shift color in sequence for lively kinetic titles, captions, and playful motion accents.
 tunnel:
   author: motolii
   guide: |
-    Stroked frames stepping away in Z that rotate in sequence, forming a tunnel into depth.
-
+    Steps outlined frames deeper into the scene with a staggered twist to create a deep tunnel for speed ramps, transitions, and framing shots.
 wave_lines:
   author: motolii
   guide: |
-    Stacked wave shapes, each wider (fewer waves across) than the one above, flowing with a phase lag.
-
+    Stacks flowing wave lines that stretch wider with fewer ripples higher up and lag slightly in motion for smooth, layered backgrounds.
 wave_rows:
   author: motolii
   guide: |
-    Horizontal rows of short line segments that join into sine waves; each lower row adds more cycles.
-    - **Rows**: How many wave rows to build.
-    - **Waves**: Cycles across the first (top) row.
-    - **Height**: Wave amplitude.
-    - **Speed**: How fast the waves travel sideways.
+    Forms horizontal rows of flowing waves where lower rows pack more ripples across the width, great for audio-like bands and graphic motion beds.
 
+    - `Rows`: Sets how many horizontal wave rows appear.
+    - `Waves`: Controls how many wave cycles cross the top row.
+    - `Height`: Adjusts how tall the wave peaks reach.
+    - `Speed`: Changes how fast the waves glide sideways.
 weave:
   author: motolii
   guide: |
-    Alternating horizontal/vertical short lines that rotate where a moving round Field sweeps over them.
+    Arranges alternating horizontal and vertical short lines that turn as a round area passes over them for tactile, responsive pattern motion.

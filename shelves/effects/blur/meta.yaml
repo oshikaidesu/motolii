@@ -1,277 +1,254 @@
-Blur (Sashimono):
+"Blur (Sashimono)":
   author: Sashimono Edit
   license: MIT
-  source: "https://github.com/sashimono-and-tsuitate/sashimono-edit"
+  source: https://github.com/sashimono-and-tsuitate/sashimono-edit
   guide: |
-    Applies a standard blur to the image.
-    - **Radius**: Blur amount.
-    - **Fixed Size**: Keep the layer size unchanged when blurring.
+    Softens the image evenly to create dreamy backgrounds, depth cues, or clean transitions.
 
-Border Blur (Sashimono):
+    - `範囲`: Widens or tightens how far the blur spreads.
+    - `大きさを変えない`: Keeps the layer's frame size locked when turned on instead of expanding for the blur.
+"Border Blur (Sashimono)":
   author: Sashimono Edit
   license: MIT
-  source: "https://github.com/sashimono-and-tsuitate/sashimono-edit"
+  source: https://github.com/sashimono-and-tsuitate/sashimono-edit
   guide: |
-    Blurs toward the edges of the frame (edge/border soft-focus).
-    - **Blur**: How soft the border blur is.
-
-Circular Blur (Sashimono):
+    Softens the outer edges of the frame while keeping the center clearer for subtle framing and focus.
+"Circular Blur (Sashimono)":
   author: Sashimono Edit
   license: MIT
-  source: "https://github.com/sashimono-and-tsuitate/sashimono-edit"
+  source: https://github.com/sashimono-and-tsuitate/sashimono-edit
   guide: |
-    Applies a rotational (spin) blur around a center point.
-    - **Angle**: How far the samples rotate.
-    - **Center X / Y**: Spin center.
-    - **Hard**: Keep the outline sharp.
+    Twirls the image around a pivot point for spinning motion, vortex accents, and dynamic transitions.
 
-Diagonal Blur:
+    - `角度`: Controls how far the spin blur arcs around the center.
+    - `中心 X` / `中心 Y`: Moves the pivot point where the swirl originates.
+    - `輪郭を保つ`: Keeps outer edges crisper rather than letting them smear out.
+"Diagonal Blur":
   author: VIDVOX
   license: MIT
-  source: "https://editor.isf.video"
+  source: https://editor.isf.video
   guide: |
-    Blurs the image along a diagonal axis.
-    - **Width**: Blur radius along the axis.
-    - **Angle**: Direction of the diagonal.
-    - **Quality**: Sample quality vs. speed.
+    Streaks the image along a slanted line for stylized motion, rain-like movement, and graphic transitions.
 
+    - `Width`: Sets how far the diagonal smear stretches.
+    - `Angle`: Tilts the direction of the diagonal streak.
+    - `Quality`: Trades rendering speed for smoother results on heavy streaks.
 Dilate-Fast:
   author: VIDVOX
   license: MIT
-  source: "https://editor.isf.video"
+  source: https://editor.isf.video
   guide: |
-    Faster morphological dilate that expands bright regions.
-    - **Intensity**: How strongly bright areas expand.
-    - **Radius**: Neighborhood size.
+    Expands bright areas outward to give highlights, light text, and bright shapes a thicker, fuller presence.
 
+    - `intensity`: Controls how strongly bright areas push outward.
+    - `radius`: Sets how wide the expansion reaches around bright details.
 Dilate:
   author: VIDVOX
   license: MIT
-  source: "https://editor.isf.video"
+  source: https://editor.isf.video
   guide: |
-    Morphological dilate: expands bright regions.
-    - **Intensity**: How strongly bright areas expand.
-    - **Radius**: Neighborhood size.
+    Pushes bright regions outward to thicken highlights, light edges, and bright graphic elements.
 
-Directional Blur (Sashimono):
+    - `intensity`: Controls how strongly bright areas expand.
+    - `radius`: Sets how far the bright expansion reaches.
+"Directional Blur (Sashimono)":
   author: Sashimono Edit
   license: MIT
-  source: "https://github.com/sashimono-and-tsuitate/sashimono-edit"
+  source: https://github.com/sashimono-and-tsuitate/sashimono-edit
   guide: |
-    Blurs along a single direction (motion-style).
-    - **Radius**: Blur length.
-    - **Angle**: Blur direction.
+    Smears the image in one straight direction to suggest fast movement, wind, or directional wipes.
 
-Dual Kawase Blur:
-  author: Marius Bjørge / ARM (SIGGRAPH 2015)
+    - `範囲`: Stretches or shortens the motion streak.
+    - `角度`: Sets which way the streak travels.
+"Dual Kawase Blur":
+  author: "Marius Bjørge / ARM (SIGGRAPH 2015)"
   license: MIT
   guide: |
-    Bandwidth-efficient 8-pass Dual Kawase blur for smooth wide blur at low cost.
-    - **Radius**: Blur strength.
-
-Edge Blur:
+    Creates a smooth, wide blur quickly, making it great for soft backgrounds, frosted overlays, and heavy defocus.
+"Edge Blur":
   author: VIDVOX
   license: MIT
-  source: "https://editor.isf.video"
+  source: https://editor.isf.video
   guide: |
-    Blurs preferentially around edges (or inverse of the edge map).
-    - **Intensity**: Edge detection strength.
-    - **Blur Amount**: How much edges are blurred.
-    - **Invert Map**: Blur non-edges instead of edges.
+    Softens detail edges while leaving flat areas cleaner, or reverses to blur flat areas while keeping edges sharper.
 
+    - `intensity`: Changes how strongly edges are picked out.
+    - `blurAmount`: Controls how soft the targeted areas become.
+    - `invert_map`: Flips the effect so non-edge areas blur instead of edges.
 Erode-Fast:
   author: VIDVOX
   license: MIT
-  source: "https://editor.isf.video"
+  source: https://editor.isf.video
   guide: |
-    Faster morphological erode that shrinks bright regions.
-    - **Intensity**: How strongly bright areas shrink.
-    - **Radius**: Neighborhood size.
+    Shrinks bright regions inward so highlights, light text, or bright shapes look thinner and more carved out.
 
+    - `intensity`: Controls how strongly bright areas pull inward.
+    - `radius`: Sets how far the shrinkage reaches.
 Erode:
   author: VIDVOX
   license: MIT
-  source: "https://editor.isf.video"
+  source: https://editor.isf.video
   guide: |
-    Morphological erode: shrinks bright regions / expands dark ones.
-    - **Intensity**: How strongly bright areas shrink.
-    - **Bleed Radius**: Neighborhood size.
+    Pulls bright areas inward while letting darker tones spread, useful for thinning bright shapes or etching edges.
 
-Fast Blur:
+    - `intensity`: Controls how strongly bright regions shrink.
+    - `bleedRadius`: Sets how wide the dark or inner spread reaches.
+"Fast Blur":
   author: VIDVOX
   license: MIT
-  source: "https://editor.isf.video"
+  source: https://editor.isf.video
   guide: |
-    A lightweight single-pass blur.
-    - **Blur Amount**: How much to blur.
-
-Glow (Sashimono):
+    Applies a quick, light blur to soften footage or take the sharpness off backgrounds without slowing down playback.
+"Glow (Sashimono)":
   guide: |
-    Adds a soft glow from bright areas above a threshold.
-    - **Threshold**: Brightness cutoff for glow.
-    - **Intensity**: Glow strength.
-    - **Radius**: Glow spread.
-    - **Tinted / Tint**: Optionally colorize the glow.
+    Adds a soft halo of light around bright highlights to give neon signs, sparks, and titles a luminous lift.
 
-Hatch Blur:
+    - `しきい値`: Sets which brightness levels start producing glow.
+    - `強さ`: Boosts or dials back how bright the halo looks.
+    - `範囲`: Widens or tightens how far the glow spreads.
+    - `光に色を付ける` / `光の色`: Switches on colored glow and picks its hue.
+"Hatch Blur":
   guide: |
-    Blurs along hatch-like angled lines.
-    - **Width**: Blur radius along the hatch.
-    - **Angle**: Hatch direction.
-    - **Quality**: Sample quality vs. speed.
+    Smears the image along angled cross-hatch-like lines for sketched, hand-drawn, or stylized motion textures.
 
-Lens Blur (Sashimono):
+    - `Width`: Sets how far the angled hatch streaks extend.
+    - `Angle`: Rotates the direction of the hatch lines.
+    - `Quality`: Balances smoother streaks against faster previewing.
+"Lens Blur (Sashimono)":
   guide: |
-    Lens-style blur with brightness and bokeh-edge emphasis.
-    - **Radius**: Blur amount.
-    - **Brightness**: Highlight boost in the blur.
-    - **Edge Strength**: Ring/edge emphasis.
-    - **Fixed Size**: Keep the layer size unchanged.
+    Mimics camera defocus with brighter highlights and a subtle ring look on out-of-focus edges.
 
+    - `範囲`: Controls how out-of-focus the image becomes.
+    - `明るさ`: Boosts bright highlights inside the blurred areas.
+    - `輪の強さ`: Accentuates the ring-like edge look on highlights.
+    - `大きさを変えない`: Keeps the layer's frame size fixed during blurring.
 Median:
   guide: |
-    Median filter that reduces noise while preserving edges.
-    - **Radius**: Neighborhood size.
-
-Multi Pass Gaussian Blur:
+    Smooths out speckly noise and grain while keeping major edges relatively clean, handy for stylized or cleaned-up footage.
+"Multi Pass Gaussian Blur":
   guide: |
-    Performs a deep multi-pass Gaussian blur.
-    - **Blur Amount**: Overall blur strength.
-
-Physical Bloom:
-  author: Jorge Jimenez (SIGGRAPH 2014)
+    Produces a deep, smooth blur across the whole image for heavy defocus, dreamy backdrops, or blurred transitions.
+"Physical Bloom":
+  author: "Jorge Jimenez (SIGGRAPH 2014)"
   license: MIT
   guide: |
-    Physically-based multi-octave bloom (Karis downsample + tent upsample).
-    - **Threshold**: Brightness cutoff for bloom.
-    - **Soft Knee**: Soft transition around the threshold.
-    - **Intensity**: Bloom strength.
-    - **Radius / Tint**: Spread and color of the bloom.
+    Wraps bright highlights in a rich, natural light spill that makes lamps, reflections, and bright motion pop.
 
-Radial Blur (Sashimono):
+    - `Threshold`: Sets the brightness level where bloom begins.
+    - `Soft Knee`: Smooths the transition between unbloomed and blooming highlights.
+    - `Intensity`: Controls overall bloom brightness.
+    - `Radius` / `Tint`: Widens the light spread and tints the bloom color.
+"Radial Blur (Sashimono)":
   guide: |
-    Applies a radial zoom blur from a center point.
-    - **Amount**: Blur strength along rays.
-    - **Center X / Y**: Zoom center.
-    - **Hard**: Keep the outline sharp.
+    Pulls or pushes streaks outward from a center point for zoom bursts, speed lines, and punchy focus shots.
 
-Region Blur (Sashimono):
+    - `強さ`: Controls how strong the radial zoom streak looks.
+    - `中心 X` / `中心 Y`: Moves the point the zoom radiates from.
+    - `輪郭を保つ`: Keeps outer edges crisper instead of smearing outward.
+"Region Blur (Sashimono)":
   guide: |
-    Blurs or mosaics only a shaped region (or everything outside it).
-    - **Mode**: Blur vs. mosaic.
-    - **Mosaic Size / Blur Radius**: Block size or blur strength.
-    - **Shape / Size / Rotation**: Region geometry.
-    - **Feather / Invert**: Soft edge; apply outside the region.
+    Blurs or pixelates a specific rectangle or oval area—or everything outside it—great for privacy masks or spotlight focus.
 
-Sharpen (Sashimono):
+    - `掛け方` / `モザイクの粒の大きさ` / `ぼかしの強さ`: Chooses blur or mosaic blocks and sets their strength or block size.
+    - `形` / `中心 X（中央から 右が正）` / `中心 Y（中央から 上が正）` / `幅` / `高さ` / `回転`: Shapes, positions, resizes, and tilts the region.
+    - `境目のぼかし` / `範囲の外側に掛ける`: Softens the region edge or flips the effect outside the shape.
+"Sharpen (Sashimono)":
   guide: |
-    Sharpens the image.
-    - **Strength**: How much to sharpen.
-
-Sharpen Luminance:
+    Makes edges and fine details look crisper to bring back punch in soft footage or crisp graphic overlays.
+"Sharpen Luminance":
   guide: |
-    Sharpens using luminance so chroma stays cleaner.
-    - **Intensity**: Sharpen amount.
-
-Sharpen RGB:
+    Crispens fine detail using brightness alone so color edges stay cleaner without extra color fringing.
+"Sharpen RGB":
   guide: |
-    Sharpens each RGB channel independently.
-    - **Intensity R / G / B**: Per-channel sharpen amount.
+    Crispens red, green, and blue detail separately, useful for targeted color-channel punch or glitchy edge accents.
 
-Soft Blur:
+    - `intensityR`: Sharpens red detail.
+    - `intensityG`: Sharpens green detail.
+    - `intensityB`: Sharpens blue detail.
+"Soft Blur":
   guide: |
-    A soft, layered blur controlled by softness and depth.
-    - **Softness**: How soft the blur looks.
-    - **Depth**: How deep/strong the blur stack is.
+    Layers a gentle, dreamy softness over the image for airy highlights, subtle glowy moods, or soft backgrounds.
 
-Unsharp Mask:
+    - `softness`: Controls how gentle and diffused the blur feels.
+    - `depth`: Increases how deep and layered the softness builds up.
+"Unsharp Mask":
   guide: |
-    Classic unsharp-mask sharpening.
-    - **Intensity**: Sharpen amount.
-
-VVMotionBlur 3.0:
+    Boosts edge contrast to make subjects and textures look sharper and more defined.
+"VVMotionBlur 3.0":
   guide: |
-    Temporal motion blur via a persistent frame buffer.
-    - **Blur Amount**: How much past frames trail.
-
+    Leaves motion trails from previous frames behind moving elements for smooth, flowing afterimages.
 am_denoise:
   guide: |
-    Removes image noise with an edge-preserving bilateral filter.
-    - **Strength**: How strongly similar neighbors are averaged.
-    - **Radius**: Neighborhood size.
-    - **Detail**: How much fine detail to keep.
+    Cleans up grainy noise while keeping important edges intact so footage looks smoother without losing key shapes.
 
+    - `Strength`: Controls how strongly grainy spots get smoothed out.
+    - `Radius`: Sets how wide the smoothing looks around each spot.
+    - `Detail`: Preserves finer texture details as you smooth noise.
 am_directionalblur:
   guide: |
-    Motion blur by averaging samples along a directional angle.
-    - **Blur Length**: Length of the directional smear.
-    - **Angle**: Blur direction.
+    Blends frames along a single angle to create clean motion streaks for fast slides, dashes, and directional movement.
 
+    - `Blur Length`: Sets how long the directional streak stretches.
+    - `Angle`: Chooses the direction of the motion smear.
 am_fillbehind:
   guide: |
-    Fills the frame behind the layer with a blurred, zoomed copy of itself (letterbox/pillarbox fill).
-    - **Blur**: Background blur amount.
-    - **Feather**: Softness of the fill edge.
-    - **Saturation / Brightness / Gamma**: Background color grading.
-    - **Tint / Edge / Scan**: Optional tint, edge line, and scan lines.
+    Fills empty side or top/bottom bars behind a clip with a soft, zoomed blur of the clip itself so vertical or mismatched shots fill the frame.
 
+    - `Blur`: Controls how soft the background fill looks.
+    - `Feather`: Softens the edge where the fill blends in.
+    - `Saturation` / `Brightness` / `Gamma` / `Tint`: Shapes the color and brightness of the background fill.
 am_innerblur:
   guide: |
-    Blurs the picture inside the layer while keeping its outline sharp.
-    - **Blur**: Inner blur amount.
-
+    Softens what is inside a layer while keeping its outer outline crisp, great for frosted badges, panels, and cut-out shapes.
 am_lensblur:
   guide: |
-    A spinning blur that stays sharp near the center and grows toward the edges.
-    - **Center**: Sharp focus point.
-    - **Sweep**: How far samples spin.
-    - **Radius / Feather**: Where blur starts and how soft the falloff is.
+    Creates a spinning blur that stays sharp near a focus point and grows softer toward the outer edges for dramatic focus shifts.
 
+    - `Center`: Moves the sharp focus spot around the frame.
+    - `Sweep`: Controls how much rotational blur builds up.
+    - `Radius` / `Feather`: Sets where the blur starts and how smoothly it transitions from sharp to soft.
 am_linearstreaks:
   guide: |
-    Makes straight streaks by sliding copies of the layer along an angle.
-    - **Angle**: Streak direction.
-    - **Reach**: How far copies slide.
-    - **Alpha / Bias / Mode**: Blend strength and combine mode.
+    Pulls straight, layered streaks out of a layer along an angle for speed trails, light rays, and graphic motion.
 
+    - `Angle`: Sets the direction of the streaks.
+    - `Reach`: Controls how far the streaks extend.
+    - `Alpha` / `Bias` / `Mode`: Shapes how streaks blend and stack over the image.
 am_maskblur:
   guide: |
-    Blurs layers behind this one inside its shape (needs a Behind backdrop); brighter parts blur more.
-    - **Strength**: Blur amount.
-    - **Invert**: Invert the luminance mask.
+    Blurs layers behind this one inside its shape, using brightness so brighter areas blur more for glass or depth effects.
 
+    - `Strength`: Controls how strong the blur behind the shape becomes.
+    - `Invert`: Flips brightness so darker areas blur more instead of brighter ones.
 am_radialblur:
   guide: |
-    Applies a radial zoom blur by averaging samples along rays from a center.
-    - **Amount**: Zoom-blur strength.
-    - **Center**: Ray origin.
+    Creates a zoom blur radiating from a chosen point to add speed, impact, or focus pulls toward a subject.
 
+    - `Amount`: Controls how strong the zoom streak looks.
+    - `Center`: Moves the center point where the zoom starts.
 am_spinblur:
   guide: |
-    Blurs the layer in circles around a point, as if it were spinning.
-    - **Center**: Spin center.
-    - **Sweep**: Angular blur amount.
+    Spins the layer in a circular blur around a center point for wheels, turns, and dizzying motion accents.
 
+    - `Center`: Sets where the circular spin pivots.
+    - `Sweep`: Controls how wide the rotational blur sweeps.
 am_spinstreaks:
   guide: |
-    Makes arc-shaped streaks by rotating copies around a point and blending overlaps.
-    - **Center / Sweep**: Pivot and rotation amount.
-    - **Alpha / Bias**: Blend strength.
-    - **R / G / B / A**: Per-channel min/max/average/leave mode.
+    Creates curved, layered motion trails by rotating copies around a point for dynamic spins, bursts, and graphic trails.
 
+    - `Center` / `Sweep`: Sets the rotation pivot and how far the curved trails sweep.
+    - `Alpha` / `Bias`: Controls how strongly overlapping trails blend and weight.
+    - `R` / `G` / `B` / `A`: Chooses how each color or transparency channel combines across trails.
 am_zoomstreaks:
   guide: |
-    Makes streaks that shoot out from a point by scaling copies and keeping the brightest pixels.
-    - **Center / Strength**: Origin and zoom amount.
-    - **Alpha / Bias**: Blend strength.
-    - **R / G / B / A**: Per-channel min/max/average/leave mode.
+    Shoots bright streaks outward from a point by scaling copies and keeping bright highlights, great for warp bursts, speed accents, and dramatic focus hits.
 
-v002 Dilate:
+    - `Center` / `Strength`: Sets where the zoom streaks start and how far they shoot out.
+    - `Alpha` / `Bias`: Controls how strongly the overlapping streaks blend and build up.
+    - `R` / `G` / `B` / `A`: Chooses how each color or transparency channel combines across copies.
+"v002 Dilate":
   guide: |
-    A stylized/messed-up dilate that expands bright regions.
-    - **Amount**: Dilate strength.
-
-v002 Erode:
+    Pushes bright areas outward with a rough, stylized spread that gives highlights and bright shapes a gritty, raw expansion.
+"v002 Erode":
   guide: |
-    A stylized/messed-up erode that shrinks bright regions.
-    - **Amount**: Erode strength.
+    Pulls bright areas inward with a rough, stylized bite that thins bright shapes and creates gritty, edgy cutouts.

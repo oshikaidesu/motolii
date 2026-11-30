@@ -1,260 +1,232 @@
 Field:
   author: motolii
-
+  guide: |
+    Scales, rotates, and pushes or pulls copies, split letters, or child layers based on how close they sit to a center spot. Use with multiple copies, split text, or group children so items react smoothly as the field moves.
 Scale_Assist:
   author: motolii
   guide: |
-    Scales a layer on X, Y, or both while keeping bulk when both axes grow (Alight Motion–style).
-    - **Way**: Grow along X, Y, or Both.
-    - **Amount**: How far the chosen axis grows.
-    - **Damp**: How strongly the opposite axis thins when Way is Both.
+    Grows a layer along one axis or both while thinning the opposite direction when scaling both—like a squashing ball keeping its volume.
 
+    - `Way` / `Amount`: Chooses horizontal, vertical, or both-axis growth and sets how far it stretches.
+    - `Damp`: Controls how strongly the other axis thins when both grow together.
 auto_captions:
   author: motolii
   guide: |
-    Replaces a text layer’s source with live speech from the first video or sound layer (macOS Speech).
-    - **Words Shown**: How many recent spoken words stay on screen.
+    Replaces a text layer's words with live spoken captions pulled from the first video or audio layer on macOS.
 
+    - `Words Shown`: Sets how many recent spoken words stay visible on screen at once.
 auto_lipsync:
   author: motolii
   guide: |
-    Drives mouth `scale_y` / `scale_x` from vocal formants. Reacts to audio lip-sync analysis.
-    - **Gain**: Overall mouth-open / formant sensitivity.
-    - **Closed Height**: Resting mouth height when silent.
-    - **Wide Boost (/i/,/e/)**: How much /i/ and /e/ widen `scale_x`.
+    Drives a mouth layer's width and height from voice sounds in audio so characters talk or sing along naturally.
 
+    - `Gain`: Controls how strongly vocal sounds open the mouth.
+    - `Closed Height` / `Wide Boost (/i/,/e/)`: Sets resting height when quiet and widens the mouth on bright vowel sounds.
 away_from_dark:
   author: motolii
   guide: |
-    Moves each letter or copy toward lighter areas sampled from a Video layer. Needs multiple `Copies`, text `Split`, or a Group with children; pick a `Video` layer to activate.
-    - **Video**: Image or video layer to sample brightness from.
-    - **Reach**: How far (stage units) each ring of samples looks.
-    - **Push**: How strongly darkness pushes the copy toward light.
+    Pushes copies, split letters, or group children toward brighter spots sampled from a chosen video or image layer.
 
+    - `Video`: Picks the video or image layer used to read brightness.
+    - `Reach` / `Push`: Sets how far items look for lighter areas and how strongly they move toward them.
 bento_grid:
   author: motolii
   guide: |
-    Lays out a Group’s children in a kinetic CSS Grid (hero cell spans two rows). Needs a Group with children.
-    - **--width**: Grid width in CSS pixels.
-    - **--height**: Grid height in CSS pixels.
-    - **--gap**: Gap between cells.
-    - **--hero-width**: Width of the first (spanning) column.
+    Arranges child layers inside a group into a structured grid where the first item spans two rows for bento layouts and cards.
 
+    - `--width` / `--height`: Sets the overall width and height of the grid layout.
+    - `--gap` / `--hero-width`: Sets spacing between cells and sizes the lead hero tile.
 bounce_in:
   author: motolii
   guide: |
-    Each letter drops in from above and bounces to rest, one after another. Needs multiple `Copies`, text `Split`, or a Group with children.
-    - **Length**: Duration of each copy’s bounce-in.
-    - **Delay**: Stagger between copies.
-    - **Far**: Starting height above rest (Y).
+    Drops copies, split letters, or group children from above and bounces each one into place in sequence for lively entrances.
 
+    - `Length` / `Delay`: Sets how long each bounce takes and the time gap between items.
+    - `Far`: Controls how high above rest each item starts dropping from.
 data_ticker:
   author: motolii
   guide: |
-    Writes a text layer from a bound CSV/JSON row (`data_row`) or auto-cycles rows over time. Bind a Data File on the layer.
-    - **Auto Cycle (s, 0=use Row)**: Seconds per row when > 0; otherwise uses the layer’s Row index.
+    Fills a text layer from a linked data table row—or steps through rows over time—for tickers, credits, and dynamic labels.
 
+    - `Auto Cycle (s, 0=use Row)`: Sets seconds per row when above zero, or follows the chosen row index when zero.
 face_follow:
   author: motolii
   guide: |
-    Locks this layer to a detected face or landmark on a Target Layer (Vision). Pick a video/image Target Layer with a face.
-    - **Target Layer**: Layer index to run face detection on.
-    - **Anchor**: Track face box, nose, leftEye, rightEye, or mouth.
-    - **Offset Y**: Extra vertical offset after tracking.
+    Locks a layer onto a detected face or facial feature on another video or image layer for stickers, glasses, or callouts.
 
+    - `Target Layer`: Chooses which layer to track faces on.
+    - `Anchor` / `Offset Y`: Picks the face box, nose, eyes, or mouth and shifts the vertical position.
 fade_in:
   author: motolii
   guide: |
-    Fades each letter in one after another. Needs multiple `Copies`, text `Split`, or a Group with children.
-    - **Length**: Fade-in duration per copy.
-    - **Delay**: Stagger between copies.
+    Fades copies, split letters, or group children into view one after another for smooth, staggered title entrances.
 
+    - `Length`: Sets how long each item takes to fade in.
+    - `Delay`: Sets the time stagger between consecutive items.
 fade_out:
   author: motolii
   guide: |
-    Fades each letter out toward the end of the layer. Needs multiple `Copies`, text `Split`, or a Group with children.
-    - **Length**: Fade-out duration per copy.
-    - **Delay**: Stagger between copies.
+    Fades copies, split letters, or group children out one after another toward the end of the layer for clean exits.
 
+    - `Length`: Sets how long each item takes to fade out.
+    - `Delay`: Sets the time stagger between items as they leave.
 fall_out:
   author: motolii
   guide: |
-    Drops each letter downward off-screen toward the end. Needs multiple `Copies`, text `Split`, or a Group with children.
-    - **Length**: Fall duration per copy.
-    - **Delay**: Stagger between copies.
-    - **Far**: How far down each letter travels.
+    Drops copies, split letters, or group children downward off-screen in sequence toward the end for playful exits.
 
+    - `Length` / `Delay`: Sets how long each item falls and the delay between items.
+    - `Far`: Controls how far downward each item drops.
 flex_row:
   author: motolii
   guide: |
-    Arranges a Group’s children in a live CSS Flexbox row. Needs a Group with children.
-    - **--gap**: Space between children.
-    - **--padding**: Padding around the row.
+    Lines up child layers inside a group in a neat horizontal row with automatic spacing and outer padding.
 
+    - `--gap`: Sets the space between items in the row.
+    - `--padding`: Adds breathing room around the outside of the row.
 hop_valhead:
   author: Val Head
   license: MIT
   source: https://codepen.io/valhead/pen/zYvxEVX
   guide: |
-    Each letter hops up and lands in a looping wave (Val Head “Backwards” CodePen CSS). Needs text `Split` into letters.
-    - **--dur**: Length of one hop cycle.
+    Makes split letters hop up and land in a continuous looping wave for bouncy titles and playful text motion.
 
+    - `--dur`: Sets how long one full hop cycle takes.
 lyric:
   author: motolii
   guide: |
-    Slides letters in from one side (and optionally out) with stagger order and ease. Needs multiple `Copies`, text `Split`, or a Group with children.
-    - **Distance**: How far each letter travels on Axis.
-    - **Axis**: Move along X or Y.
-    - **Length**: In/out duration per letter.
-    - **Delay**: Stagger between letters.
-    - **Order**: Stagger from Start, End, Centre, Edges, or Random.
+    Slides copies, split letters, or group children in from one side—and optionally out—with staggered timing for lyrics and titles.
 
+    - `Distance` / `Axis`: Sets how far letters travel and whether they move horizontally or vertically.
+    - `Length`: Controls how long the entrance and exit motions take.
 opencv_contour_trace:
   author: motolii
   guide: |
-    Places copies along the first OpenCV silhouette contour of a Source Layer. Needs multiple copies and an image/video/shape source.
-    - **Source Layer**: Layer to trace; omit to use the first image/video/shape on stage.
-    - **Threshold**: Coverage cutoff for findContours.
-    - **Simplify**: Contour simplification tolerance.
-    - **Pulse Scale**: Sinusoidal size pulse on each point.
+    Places copies along the detected outline of a source layer so shapes, particles, or accents trace around silhouettes.
 
+    - `Source Layer`: Picks the image, video, or shape layer whose outline gets traced.
+    - `Threshold` / `Simplify`: Sets how strongly edges are detected and smooths the outline path.
 osc_live_drive:
   author: motolii
   guide: |
-    Moves and scales a layer from live OSC (`/xy/x`, `/xy/y`, port 9000) or CoreMIDI velocity/bend.
-    - **OSC Move Range**: Stage pixels of full OSC XY travel.
-    - **MIDI Scale Boost**: How much MIDI velocity grows size.
+    Moves and scales a layer live from incoming OSC control signals or MIDI hardware for interactive shows and live visuals.
 
+    - `OSC Move Range`: Sets how many stage pixels the layer travels across full motion input.
+    - `MIDI Scale Boost`: Controls how strongly incoming velocity enlarges the layer.
 physics_3d_drop:
   author: motolii
   guide: |
-    Drops each copy as a 6-DOF Jolt rigid body with bounce and spin. Needs multiple `Copies` or a Group with children.
-    - **Spread**: Horizontal spacing of bodies.
-    - **Drop Height**: Starting height above the floor.
-    - **Bounce**: Restitution (0–1).
-    - **Initial Torque**: Spin burst at the start.
-    - **Shape**: Collision shape: sphere, box, or capsule.
+    Drops copies or group children as 3D rigid bodies that bounce, tumble, and collide in space for dynamic piles and bursts.
 
+    - `Spread` / `Drop Height`: Sets horizontal spacing between items and starting height above the floor.
+    - `Bounce`: Controls how much bounce energy items keep when hitting surfaces.
 print_off:
   author: motolii
   guide: |
-    Hides letters one by one from the first toward the end of the layer. Needs text `Split`.
-    - **Length**: How long the print-off takes.
+    Hides split letters one by one from the start toward the end of the layer like erasing typed text in reverse.
 
+    - `Length`: Sets how long the letter-by-letter disappearance takes.
 print_on:
   author: motolii
   guide: |
-    Reveals letters one by one as if typed. Needs text `Split`.
-    - **Length**: How long the print-on takes.
+    Reveals split letters one by one in typing order for typewriter titles, captions, and step-by-step text reveals.
 
+    - `Length`: Sets how long the typing reveal takes.
 rainbow_skew_letters:
   author: motolii
   guide: |
-    Tints each copy with a rainbow hue and waves italic skew. Needs multiple `Copies`, text `Split`, or a Group with children.
-    - **Speed**: Wave / hue cycle speed.
-    - **Skew (deg)**: Peak italic skew in degrees.
-    - **Wave Y**: Vertical wave amplitude.
+    Tints copies, split letters, or group children with shifting rainbow colors and a wavy italic lean for lively kinetic text.
 
+    - `Speed`: Controls how fast the wave and rainbow colors cycle.
+    - `Skew (deg)` / `Wave Y`: Sets how far letters slant and how tall the vertical wave moves.
 random_fade_in:
   author: motolii
   guide: |
-    Fades letters in in a random order. Needs multiple `Copies`, text `Split`, or a Group with children.
-    - **Length**: Fade-in duration per copy.
-    - **Delay**: Stagger spread across the random order.
+    Fades copies, split letters, or group children into view in a shuffled order for scattered, organic title reveals.
 
+    - `Length`: Sets how long each item takes to fade in.
+    - `Delay`: Spreads out the staggered timing across the random order.
 random_fade_out:
   author: motolii
   guide: |
-    Fades letters out in a random order toward the end. Needs multiple `Copies`, text `Split`, or a Group with children.
-    - **Length**: Fade-out duration per copy.
-    - **Delay**: Stagger spread across the random order.
+    Fades copies, split letters, or group children out in a shuffled order toward the end for scattered, dissolving exits.
 
+    - `Length`: Sets how long each item takes to fade out.
+    - `Delay`: Spreads out the stagger across the random exit order.
 rigid_body:
   author: motolii
   guide: |
-    Treats each letter or copy as a Jolt rigid box that falls and piles up. Mass 0 keeps it keyed as a static collider.
-    - **Mass**: Kilograms; 0 = animated/static collider.
-    - **Gravity**: Gravity factor (1 ≈ 9.81 m/s²).
-    - **Bounciness**: Restitution 0–1.
-    - **Friction**: Surface friction 0–1.
+    Turns copies or split letters into physical blocks that fall, collide, and stack up—or stay anchored as obstacles.
 
+    - `Mass`: Sets block weight, or keeps an item anchored as a static obstacle at zero.
+    - `Gravity` / `Bounciness`: Scales downward pull and sets how much items bounce on impact.
 rise_to_sound:
   author: motolii
   guide: |
-    Raises each copy by the strength of its band in a Sound’s FFT (low left → high right). Pick a `Sound` layer; needs multiple copies.
-    - **Sound**: Audio layer to analyse (FFT).
-    - **Start Frequency**: Lowest Hz of the shared range.
-    - **End Frequency**: Highest Hz of the shared range.
-    - **Maximum Height**: Peak rise in stage pixels.
+    Lifts copies along a pitch range in sync with an audio layer so low and high frequencies move items across the row.
 
+    - `Sound`: Picks the audio layer that drives the motion.
+    - `Start Frequency` / `End Frequency`: Sets the lowest and highest sound frequencies mapped across the items.
 slide_in:
   author: motolii
   guide: |
-    Slides each letter in from the right, one after another. Needs multiple `Copies`, text `Split`, or a Group with children.
-    - **Length**: Slide-in duration per copy.
-    - **Delay**: Stagger between copies.
-    - **Far**: Starting offset on X.
+    Slides copies, split letters, or group children in from the right in sequence to settle into place for clean entrances.
 
+    - `Length` / `Delay`: Sets how long each item slides and the delay between items.
+    - `Far`: Sets how far to the right each item starts.
 slide_out:
   author: motolii
   guide: |
-    Slides each letter off to the right toward the end. Needs multiple `Copies`, text `Split`, or a Group with children.
-    - **Length**: Slide-out duration per copy.
-    - **Delay**: Stagger between copies.
-    - **Far**: Exit distance on X.
+    Slides copies, split letters, or group children off to the right one after another toward the end for smooth exits.
 
+    - `Length` / `Delay`: Sets how long each item takes to exit and the stagger between items.
+    - `Far`: Controls how far to the right each item travels as it leaves.
 spring_in:
   author: motolii
   guide: |
-    Drops each letter in from above with a spring settle. Needs multiple `Copies`, text `Split`, or a Group with children.
-    - **Length**: Spring-in duration per copy.
-    - **Delay**: Stagger between copies.
-    - **Far**: Starting height above rest.
+    Drops copies, split letters, or group children from above with a springy overshoot that settles smoothly into place.
 
+    - `Length` / `Delay`: Sets each spring-in duration and the stagger between items.
+    - `Far`: Controls how high above rest each item starts.
 swing_3d_in:
   author: motolii
   guide: |
-    Swings each letter up from flat (`rotate_x` 90→0) with a spring. Needs multiple `Copies`, text `Split`, or a Group with children.
-    - **Length**: Swing-in duration per copy.
-    - **Delay**: Stagger between copies.
+    Swings copies, split letters, or group children upward from lying flat into an upright spring settle for bold 3D reveals.
 
+    - `Length`: Sets how long each letter or item takes to swing upright.
+    - `Delay`: Sets the time delay between consecutive items.
 swing_3d_out:
   author: motolii
   guide: |
-    Tips each letter flat (`rotate_x` 0→90) toward the end. Needs multiple `Copies`, text `Split`, or a Group with children.
-    - **Length**: Swing-out duration per copy.
-    - **Delay**: Stagger between copies.
+    Tips copies, split letters, or group children forward onto their backs one after another toward the end for 3D exits.
 
+    - `Length`: Sets how long each item takes to tip flat.
+    - `Delay`: Sets the stagger between items as they tip over.
 texflow:
   author: motolii
   guide: |
-    Per-letter text animation with Slide/Bounce/Hang/Scatter modes and Kanji/Kana timing rules. Needs text `Split`.
-    - **Mode**: Slide, Bounce, Hang, or Scatter motion.
-    - **Order**: Stagger from Start, End, Centre, Edges, or Random.
-    - **Axis**: Motion on Y, X, or XY.
-    - **Distance**: Travel distance for Slide/Hang.
-    - **Length**: Duration of each letter’s motion.
+    Animates split letters with sliding, bouncing, hanging, or scattering motion and character-aware timing for expressive titles.
 
+    - `Mode` / `Order`: Chooses the motion style and sets whether stagger runs from start, end, center, edges, or randomly.
+    - `Axis`: Picks whether letters move vertically, horizontally, or across both axes.
 timecode_counter:
   author: motolii
   guide: |
-    Shows live SMPTE timecode, frame count, or seconds on a text layer via `sourceText()`.
-    - **Mode**: timecode, frames, or seconds.
-    - **Offset (s)**: Seconds added before formatting.
+    Displays a live timecode, frame number, or elapsed seconds on a text layer for counters, slates, and HUD readouts.
 
+    - `Mode`: Switches between timecode, frame count, and seconds.
+    - `Offset (s)`: Shifts the displayed time forward or backward in seconds.
 wave:
   author: motolii
   guide: |
-    Moves, turns, and pulses each copy in a phase-offset wave (optional noise). Needs multiple `Copies`, text `Split`, or a Group with children.
-    - **Sideways**: X amplitude of the wave.
-    - **Up/down**: Y amplitude of the wave.
-    - **Swing**: Rotation amplitude in degrees.
-    - **Speed**: Cycles per second (or film loops).
-    - **Ripple**: Phase lag across copies.
+    Moves, turns, and scales copies, split letters, or group children in a phase-lagged wave for flowing, rhythmic motion.
 
+    - `Sideways` / `Up/down`: Sets how far items wave horizontally and vertically.
+    - `Swing`: Sets how far each item rocks back and forth in rotation.
 wind:
   author: motolii
   guide: |
-    Applies a Jolt force (newtons) sideways and up on rigid bodies. Place after Rigid Body on the layer.
-    - **Wind**: Horizontal force.
-    - **Lift**: Upward force.
+    Pushes physical rigid-body items sideways or upward—great to keyframe when gusts blow in and calm down.
+
+    - `Wind`: Pushes rigid bodies left or right across the scene.
+    - `Lift`: Pushes rigid bodies upward or downward.

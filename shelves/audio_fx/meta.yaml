@@ -1,28 +1,29 @@
 bass_boost:
   author: motolii
   guide: |
-    Warm low-end punch with a soft-knee compressor. Apply via a layer’s Audio FX.
-    - **eq**: Low/mid/high shelf gains (6 : −1 : 1.5 dB).
-    - **comp**: Soft-knee compressor threshold/ratio (0.45 : 3).
+    Adds warm, punchy low-end weight to music, drums, or sound effects while keeping the volume smooth and controlled. Great for making beats hit harder or giving thin voiceovers a fuller body.
 
+    - `eq`: Boosts the deep bass and adds a touch of crispness on top while gently dipping the muddy midrange.
+    - `comp`: Smoothly tames loud peaks so the extra bass feels tight instead of distorted.
 cathedral_reverb:
   author: motolii
   guide: |
-    Large-hall ambient tail with soft high-frequency damping. Apply via a layer’s Audio FX.
-    - **reverb**: Room size and damping (0.82 : 0.35).
-    - **highpass**: Cuts rumble below 120 Hz.
+    Wraps your audio in a lush, spacious echo that sounds like a massive stone hall. Ideal for cinematic swells, dramatic vocals, or dreamy ambient transitions.
 
+    - `reverb`: Shapes how huge the virtual room feels and how softly the high frequencies fade out in the tail.
+    - `highpass`: Trims out muddy low-end rumble so the long echo stays clean and clear.
 radio_lofi:
   author: motolii
   guide: |
-    Vintage telephone / AM radio bandpass with gentle compression. Apply via a layer’s Audio FX.
-    - **bandpass**: Pass band 380–2800 Hz.
-    - **comp**: Gentle compressor (0.35 : 4).
-    - **eq**: Tone tilt (−4 : 3 : −6 dB).
+    Gives voices or music a nostalgic, tinny vintage telephone or old AM radio sound. Works great for flashback scenes, walkie-talkie dialogue, or retro intros.
 
+    - `bandpass`: Narrows the sound to the classic mid-range radio frequencies, cutting out deep bass and sparkling highs.
+    - `comp`: Evens out the volume so quiet and loud words stay equally punchy.
+    - `eq`: Tilts the tone to emphasize that crisp, slightly hollow vintage speaker character.
 slapback_echo:
   author: motolii
   guide: |
-    Crisp 160 ms rhythmic delay for vocals and percussion. Apply via a layer’s Audio FX.
-    - **echo**: Delay ms and intensity (160 : 0.42).
-    - **highpass**: Cuts rumble below 140 Hz.
+    Adds a quick, crisp single bounce right behind the original sound, like a classic rockabilly vocal or punchy snare hit. It gives dialogue and percussion instant rhythmic energy without washing them out.
+
+    - `echo`: Determines the gap before the bounce hits and how loud the repeat sits in the mix.
+    - `highpass`: Cleans up low-end rumble so the echo stays snappy instead of boomy.

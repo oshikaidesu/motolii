@@ -1,46 +1,39 @@
 noise:
   author: motolii
   guide: |
-    Smooth Perlin-style noise over time as a modulator (0–1 hashed lattice). Wire onto a property’s `_by`.
-    - **Minimum**: Low end of the mapped range.
-    - **Maximum**: High end of the mapped range.
-    - **Frequency**: Noise advance rate (Hz).
-    - **Offset**: Phase offset along the noise.
-    - **Delay**: Per-copy phase stagger (engine `stagger`).
-    - **Seed**: Hash seed for the lattice.
+    Creates smooth, organic, wandering motion—like a floating camera, flickering candle, or drifting dust—that never repeats in a rigid loop. Link it to any property to bring stiff layers to life.
 
+    - `Minimum` / `Maximum`: Sets the lowest and highest values the motion will wander between.
+    - `Frequency`: Speeds up or slows down how quickly the movement changes direction.
+    - `Offset`: Shifts where the wandering pattern starts in time, useful for making multiple layers move out of sync.
 oscillator:
   author: motolii
   guide: |
-    Sine oscillator mapped to 0–1 as a Cavalry-style modulator. Wire onto a property’s `_by`.
-    - **Minimum**: Low end of the mapped range.
-    - **Maximum**: High end of the mapped range.
-    - **Frequency**: Cycles per second.
-    - **Offset**: Phase in turns.
-    - **Delay**: Per-copy phase difference (engine `stagger`).
+    Drives a property back and forth in a smooth, continuous wave—ideal for bobbing icons, pulsing glows, or swaying pendulums.
 
+    - `Minimum` / `Maximum`: Defines the two endpoints the property rocks between.
+    - `Frequency`: Sets how many full back-and-forth cycles happen each second.
+    - `Offset`: Shifts the starting point of the wave along its cycle.
+    - `Delay`: Offsets the timing between copies so a row of shapes ripples like a wave instead of moving in unison.
 random:
   author: motolii
   guide: |
-    Fixed per-copy random value from Seed (stable across frames). Wire onto a property’s `_by`.
-    - **Minimum**: Low end of the mapped range.
-    - **Maximum**: High end of the mapped range.
-    - **Seed**: Draws the same value for the same copy.
+    Assigns each copy in a group its own unique, steady value—perfect for scattering sizes, rotations, or colors across a crowd of shapes without them jittering every frame.
 
+    - `Minimum` / `Maximum`: Sets the range that each copy's random value can land within.
+    - `Seed`: Changes the random shuffle; use the same number anytime you want to recreate the exact same layout.
 spring:
   author: motolii
   guide: |
-    Damped harmonic overshoot (1 − e^(−decay·t)·cos) as a modulator. Wire onto a property’s `_by`.
-    - **Minimum**: Low end of the mapped range.
-    - **Maximum**: High end of the mapped range.
-    - **Frequency**: Oscillation rate of the spring.
-    - **Offset**: Time offset before the spring starts.
-    - **Delay**: Per-copy start stagger (engine `stagger`).
+    Adds a snappy, elastic bounce that overshoots its target and settles into place—great for playful UI pop-ins, bouncy text, and energetic transitions.
 
+    - `Minimum` / `Maximum`: Sets where the spring starts and where it eventually comes to rest.
+    - `Frequency`: Makes the bounce faster and tighter at higher values, or slower and looser at lower values.
+    - `Offset`: Delays or advances when the spring motion begins.
 stagger:
   author: motolii
   guide: |
-    Linear 0→1 ramp across copies (plus Offset), clamped. Wire onto a property’s `_by`.
-    - **Minimum**: Low end of the mapped range.
-    - **Maximum**: High end of the mapped range.
-    - **Offset**: Shift added to each copy’s position in the ramp.
+    Spreads a gradual progression evenly across a group of copies, from the first item to the last. Use it to fan out rotations, create stepped color gradients, or cascade sizes along a line.
+
+    - `Minimum` / `Maximum`: Sets the value for the first copy and the value for the last copy.
+    - `Offset`: Slides the entire progression forward or backward across the group.

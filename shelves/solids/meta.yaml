@@ -1,145 +1,133 @@
 Box:
   author: motolii
   guide: |
-    Maps the layer’s picture onto a box as wide and high as the layer (optional rounded edges).
-    - **Depth**: Box depth relative to height.
-    - **Smoothing**: Corner roundness (0 = sharp BoxGeometry).
-    - **Lit**: Whether lighting shades the mesh.
+    Turns your flat layer into a 3D box matching the layer's width and height, wrapping the artwork onto all six sides for tumbling cards, product mockups, or 3D transitions.
 
+    - `Depth`: Stretches the box thickness from a thin slab to a deep block.
+    - `Smoothing`: Rounds off the sharp box edges into smooth beveled corners.
+    - `Lit`: Shades the sides with 3D scene lighting for realistic depth.
 Cube:
   author: motolii
   guide: |
-    Maps the picture onto a cube as high as the layer without stretching a square.
-    - **Size**: Cube edge relative to layer height.
-    - **Smoothing**: Corner roundness.
-    - **Lit**: Whether lighting shades the mesh.
+    Wraps your layer onto all six faces of a true equal-sided 3D cube, keeping square artwork unstretched for spinning blocks, dice, or photo cubes.
 
+    - `Size`: Scales the overall dimensions of the cube.
+    - `Smoothing`: Softens the sharp edges into rounded corners.
+    - `Lit`: Enables 3D scene lighting across the cube's faces.
 Cylinder:
   author: motolii
   guide: |
-    Wraps the picture once around a cylinder; Radius 1 matches picture width around.
-    - **Radius**: Cylinder radius scale.
-    - **Lit**: Whether lighting shades the mesh.
+    Curves your layer once around a 3D cylinder with flat top and bottom caps, making it easy to build spinning cans, pillars, or curved banner drums.
 
+    - `Radius`: Widens or narrows the cylinder barrel.
+    - `Lit`: Shades the curved wall and caps with 3D scene lighting.
 Ellipsoid:
   author: motolii
   guide: |
-    Wraps the picture around a stretched sphere (middle toward the eye).
-    - **Width**: X scale of the ellipsoid.
-    - **Height**: Y scale of the ellipsoid.
-    - **Depth**: Z scale of the ellipsoid.
-    - **Lit**: Whether lighting shades the mesh.
+    Wraps your layer around a 3D sphere that you can stretch independently into pills, domes, planets, or floating orbs.
 
+    - `Width`, `Height` & `Depth`: Stretches the sphere along each 3D axis independently.
+    - `Lit`: Shades the curved surface with 3D scene lighting.
 Heart:
   author: motolii
   guide: |
-    Extrudes a heart outline into depth with optional bevel smoothing.
-    - **Size**: Overall heart scale.
-    - **Depth**: Extrusion depth.
-    - **Smoothing**: Bevel size.
-    - **Lit**: Whether lighting shades the mesh.
+    Extrudes your layer onto a thick 3D heart sculpture with rounded edges, ready to spin or tilt for Valentine promos, social reactions, and playful badges.
 
+    - `Size` & `Depth`: Controls the overall heart scale and front-to-back thickness.
+    - `Smoothing`: Rounds the front and back rims with a soft bevel.
+    - `Lit`: Shades the extruded sides with 3D scene lighting.
 Hexagonal_Prism:
   author: motolii
   guide: |
-    Wraps the picture once around a flat-faced six-sided prism.
-    - **Radius**: Prism radius scale.
-    - **Lit**: Whether lighting shades the mesh.
+    Wraps your layer around a crisp, flat-sided six-sided 3D column—great for geometric pedestals, bolts, or rotating showcase pillars.
 
+    - `Radius`: Controls how wide the six-sided column spans.
+    - `Lit`: Shades each flat facet distinctly with 3D scene lighting.
 Hollow_Box:
   author: motolii
   guide: |
-    Six thick plates forming a hollow box with optional circle/square cutouts.
-    - **Thickness**: Wall thickness.
-    - **Cutout**: none, circle, or square hole in each face.
-    - **Progress**: Cutout size (0–0.95 of half edge).
-    - **Lit**: Whether lighting shades the mesh.
+    Builds an open, six-sided 3D frame box with thick walls and optional circular or square windows cut through every face so you can see right inside.
 
+    - `Thickness`: Sets how thick the six outer walls are.
+    - `Cutout` & `Progress`: Chooses a circle or square window and controls how wide the opening cuts.
+    - `Lit`: Shades the outer and inner wall edges with 3D scene lighting.
 Icosahedron:
   author: motolii
   guide: |
-    Maps the picture onto the twenty flat faces of an icosahedron.
-    - **Size**: Radius scale relative to layer height.
-    - **Lit**: Whether lighting shades the mesh.
+    Folds your layer onto a crisp, twenty-sided 3D gem shape that catches light across sharp triangular facets when rotated.
 
+    - `Size`: Scales the overall radius of the 20-sided gem.
+    - `Lit`: Highlights each triangular facet with 3D scene lighting.
 Octahedron:
   author: motolii
   guide: |
-    Maps the picture onto an octahedron (sphere-like UVs).
-    - **Size**: Radius scale relative to layer height.
-    - **Lit**: Whether lighting shades the mesh.
+    Shapes your layer into a sleek eight-sided 3D diamond crystal with smooth wrap-around artwork mapping.
 
+    - `Size`: Scales the overall size of the eight-sided crystal.
+    - `Lit`: Shades the angled crystal faces with 3D scene lighting.
 Plane:
   author: motolii
   guide: |
-    Flat subdivided sheet for effects that move points; default solid when a point effect has none.
-    - **Points Across**: Horizontal vertex count.
-    - **Points Down**: Vertical vertex count.
-    - **Lit**: Whether lighting shades the mesh (default off).
+    Places your layer on a subdivided flat 3D sheet so bend, wave, and displacement effects can ripple and sculpt the surface smoothly.
 
+    - `Points Across` & `Points Down`: Increases mesh detail so curves and ripples look smooth instead of jagged.
+    - `Lit`: Enables 3D scene lighting across the bent surface.
 Pyramid:
   author: motolii
   guide: |
-    Wraps the picture around a square-base pyramid facing the eye.
-    - **Base**: Base size scale.
-    - **Height**: Pyramid height scale.
-    - **Lit**: Whether lighting shades the mesh.
+    Wraps your layer around a sharp four-sided 3D pyramid on a square base, ideal for geometric accents, pointers, or spinning obelisks.
 
+    - `Base` & `Height`: Adjusts the width of the square footprint and how tall the peak rises.
+    - `Lit`: Shades the four sloped sides with 3D scene lighting.
 Raster_Extrude:
   author: motolii
   guide: |
-    Extrudes the layer’s own alpha silhouette into depth (d3-contour + ExtrudeGeometry).
-    - **Depth**: Extrusion depth.
-    - **Precision**: Max cells along the longer side for the alpha grid.
-    - **Lit**: Whether lighting shades the mesh.
+    Traces the visible edges of your transparent logo, cutout, or text and extrudes it into a solid 3D object with real depth.
 
+    - `Depth`: Sets how thick the 3D extrusion extends from front to back.
+    - `Precision`: Controls how tightly the 3D edge hugs fine details and curves in your cutout.
+    - `Lit`: Shades the extruded side walls with 3D scene lighting.
 Ring:
   author: motolii
   guide: |
-    Flat-faced ring from a lathed rectangle (inner/outer radius and length).
-    - **Radius**: Outer radius scale.
-    - **Width**: Radial thickness as a share of radius.
-    - **Length**: Axial thickness of the ring.
-    - **Lit**: Whether lighting shades the mesh.
+    Shapes your layer into a crisp, flat-sided 3D washer or band with an open center hole—great for orbits, dials, and metallic rings.
 
+    - `Radius` & `Width`: Sets the outer ring size and how thick the band is toward the center.
+    - `Length`: Controls the front-to-back depth of the ring band.
+    - `Lit`: Shades the inner and outer walls with 3D scene lighting.
 Spherize:
   author: motolii
   guide: |
-    Reads the picture as equirectangular around a ball (middle toward the eye).
-    - **Size**: Sphere radius scale.
-    - **Lit**: Whether lighting shades the mesh.
+    Wraps a wide panoramic or 360-degree image seamlessly around a full 3D globe so you can orbit around worlds, sky domes, or spherical backgrounds.
 
+    - `Size`: Controls the radius of the 3D sphere.
+    - `Lit`: Shades the globe with 3D scene lighting.
 Star_Prism:
   author: motolii
   guide: |
-    Extrudes a star polygon into depth with optional bevel.
-    - **Points**: Number of star points.
-    - **Inner**: Inner radius as a share of outer.
-    - **Size**: Overall star scale.
-    - **Depth**: Extrusion depth.
-    - **Smoothing**: Bevel size.
+    Extrudes your layer into a chunky 3D star badge with customizable points and beveled edges for awards, stickers, and celebratory titles.
 
-"Three-axis_Cross":
+    - `Points` & `Inner`: Sets how many tips the star has and how deep the valleys dip between them.
+    - `Size`, `Depth` & `Smoothing`: Adjusts overall scale, thickness, and edge bevel roundness.
+Three-axis_Cross:
   author: motolii
   guide: |
-    Three crossing bars along X, Y, and Z mapped with the layer’s picture.
-    - **Length**: Bar length scale.
-    - **Thickness**: Bar thickness scale.
-    - **Lit**: Whether lighting shades the mesh.
+    Builds a bold 3D plus-sign jack made of three intersecting bars along X, Y, and Z—great for HUD markers, gizmos, or floating geometric accents.
 
+    - `Length` & `Thickness`: Controls how far the arms reach and how chunky each bar looks.
+    - `Lit`: Shades the intersecting bars with 3D scene lighting.
 Torus:
   author: motolii
   guide: |
-    Wraps the picture around a torus (along the ring and around the tube).
-    - **Radius**: Major radius scale.
-    - **Tube**: Tube radius as a share of major radius.
-    - **Lit**: Whether lighting shades the mesh.
+    Wraps your layer around a smooth 3D donut ring, curving the image both around the loop and over the rounded tube.
 
+    - `Radius` & `Tube`: Sets the overall ring width and how plump the donut tube is.
+    - `Lit`: Shades the curved donut surface with 3D scene lighting.
 Tunnel:
   author: motolii
   guide: |
-    Open tube going away from the layer; picture repeats along the inside.
-    - **Radius**: Tunnel radius scale.
-    - **Length**: Tunnel depth scale.
-    - **Repeat**: How many times the picture tiles along the length.
-    - **Lit**: Whether lighting shades the mesh (default off).
+    Turns your layer into an open-ended 3D corridor stretching into the distance with your artwork tiled along the inside walls—ideal for hyperspace loops and fly-throughs.
+
+    - `Radius` & `Length`: Controls how wide the tunnel is and how deep it stretches away from the camera.
+    - `Repeat`: Tiles your image multiple times along the tunnel walls.
+    - `Lit`: Shades the interior walls with 3D scene lighting.

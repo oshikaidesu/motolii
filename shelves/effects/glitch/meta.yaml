@@ -1,257 +1,232 @@
-Bad TV:
+"Bad TV":
   author: VIDVOX
   guide: |
-    Simulates a bad TV signal with noise, distortion, scroll, and scan lines.
-    - **Noise Level**: Static/noise amount.
-    - **Distortion 1 / 2**: Horizontal waviness.
-    - **Speed / Scroll**: Animation and vertical roll.
-    - **Scan Lines**: Thickness, intensity, and offset of scan lines.
+    Adds static snow, horizontal waviness, rolling picture, and scan lines for a worn-out television look and retro glitches.
 
-Broken LCD:
+    - `noiseLevel` / `distortion1` / `distortion2`: Controls static grain and adds horizontal wave bends.
+    - `speed` / `scroll`: Sets how fast the interference animates and rolls the picture vertically.
+    - `scanLineThickness` / `scanLineIntensity` / `scanLineOffset`: Tunes scan-line width, darkness, and position offset.
+"Broken LCD":
   author: VIDVOX
   guide: |
-    Broken-LCD look using value noise, flicker, and tinted glitch patches.
-    - **Flicker Level**: Overall flicker.
-    - **Pattern Style / Glitch Size**: Block pattern and scale.
-    - **Glitch Thickness / Spread / Smoothness**: Shape of broken regions.
-    - **Tint / Row Glitch**: Color wash and row-level corruption.
+    Creates damaged-screen patches, flicker, and tinted glitch bands for broken displays, digital hits, and gritty overlays.
 
-Circular Feedback Mask:
+    - `flickerLevel` / `Pattern Style` / `Glitch Size`: Sets overall flicker, picks the glitch pattern, and scales broken blocks.
+    - `Glitch Thickness` / `Glitch Spread` / `Glitch Edge Smoothness`: Shapes how thick, wide, and soft the damaged zones look.
+    - `tintBrightness` / `tintRadius` / `tintBrightnessCurve` / `tintSeed` / `tintColor1`: Colors and shapes tinted glitch highlights.
+"Circular Feedback Mask":
   author: VIDVOX
   guide: |
-    Feedback loop inside a circular mask with optional twirl.
-    - **Mask Radius**: Size of the feedback circle.
-    - **Feedback Rate / Fade Rate**: How fast frames accumulate and fade.
-    - **Twirl Amount**: Spin inside the mask.
-    - **Clear Buffer**: Reset the feedback buffer.
+    Loops trailing echoes inside a circular area with optional spin and fade for hypnotic mirrors, portals, and motion trails.
 
-Color Relookup:
+    - `maskRadius` / `styleMode`: Sets the circle size and chooses how the feedback wraps or masks inside it.
+    - `feedbackRate` / `fadeRate` / `centerFeedback` / `feedbackCenter`: Controls trail build-up, fade speed, center pull, and origin.
+    - `twirlAmount` / `clearBuffer`: Adds a twist inside the circle or clears saved trails on demand.
+"Color Relookup":
   author: VIDVOX
   guide: |
-    Remaps colors using a second lookup image; needs a lookup image input.
-    - **Lookup Image**: Second image used as the color LUT/source.
-    - **Mix Amount**: Blend between original and remapped colors.
+    Remaps colors using a second lookup image for stylized grading, color swaps, and experimental visual looks.
 
-Comet Tails:
+    - `mix_amount`: Blends between the original colors and the remapped lookup colors.
+"Comet Tails":
   author: VIDVOX
   guide: |
-    Feedback motion blur based on pixel brightness for analog comet-trail streaks.
-    - **Absorption Rate**: How fast new bright pixels charge the trail.
-    - **Discharge Rate**: How fast trails fade.
+    Leaves glowing motion trails behind bright areas like analog camera comet tails for light streaks and energetic motion.
 
+    - `absorptionRate`: Controls how quickly bright pixels build up trails.
+    - `dischargeRate`: Sets how fast the glowing tails fade away.
 Convergence:
   author: VIDVOX
   guide: |
-    CRT-style RGB convergence misalignment.
-    - **Horizontal / Vertical Magnitude**: Channel shift amounts.
-    - **Color Magnitude**: How strongly colors separate.
-    - **Mode**: Convergence style.
+    Misaligns color layers like an older CRT screen for retro color fringe, glitch accents, and analog screen looks.
 
-Echo Trace:
+    - `horizontal_magnitude` / `vertical_magnitude`: Shifts color alignment sideways and up or down.
+    - `color_magnitude` / `mode`: Controls how strong the color split looks and how layers combine.
+"Echo Trace":
   author: VIDVOX
   guide: |
-    Pixels below a brightness threshold stop updating, leaving echo trails.
-    - **Threshold**: Brightness cutoff for updates.
-    - **Gain**: Brightness of held pixels.
-    - **Hard Cutoff / Invert**: Hard gate; invert which pixels freeze.
+    Freezes darker—or brighter—pixels so parts of the frame leave lingering echo trails while active areas keep updating.
 
+    - `Threshold` / `Invert`: Sets the brightness cutoff and flips which areas freeze into trails.
+    - `Gain` / `Hard Cutoff`: Boosts held trail brightness and makes the cutoff sharp or gradual.
 FastMosh:
   author: VIDVOX
   guide: |
-    Fast faked data-mosh look with keyframe updates and posterize.
-    - **Update Keyframe**: Force a fresh keyframe.
-    - **Update Rate**: How often frames refresh.
-    - **Sharpen / Blur / Posterize**: Look of the moshed frames.
-    - **Mode**: Mosh style.
+    Creates a fast data-mosh-style smear where motion stretches across frames with refresh steps and posterized tones.
 
-Glitch Shifter:
+    - `update_keyframe` / `update_rate`: Refreshes a clean frame and controls how often frames update.
+    - `sharpen` / `blur` / `posterize`: Shapes edge crispness, blur softness, and stepped color bands.
+    - `mode`: Switches between different mosh motion styles.
+"Glitch Shifter":
   author: VIDVOX
   guide: |
-    Shifts image blocks for a glitch; optional second alt image.
-    - **Size**: Block size.
-    - **Horizontal / Vertical Amount**: Block shift amounts.
-    - **Randomize Size / Zoom**: Randomize block geometry.
-    - **Use Alt Image / Alt Image**: Pull blocks from a second image.
+    Shifts rectangular blocks of the image—or pulls blocks from an alternate image—for choppy digital glitches and cuts.
 
-Interlace Mirror:
+    - `Size` / `Horizontal Amount` / `Vertical Amount`: Sets block size and how far blocks shift sideways or up and down.
+    - `Randomize Size` / `Randomize Zoom` / `Offset`: Varies block sizes and zooms or shifts the block layout.
+    - `Use Alt Image`: Pulls glitch blocks from a second image instead of the main layer.
+"Interlace Mirror":
   author: Carter Rosenberg
   guide: |
-    Mirrors alternating interlaced lines horizontally and/or vertically.
-    - **Horizontal**: Mirror on horizontal interlacing.
-    - **Vertical**: Mirror on vertical interlacing.
+    Mirrors alternating scanline strips horizontally or vertically for striped symmetry and retro video-signal patterns.
 
+    - `Horizontal`: Mirrors alternating horizontal line strips.
+    - `Vertical`: Mirrors alternating vertical line strips.
 Interlace:
   author: Carter Rosenberg
   guide: |
-    Draws interlaced line gaps across the image.
-    - **Line Size**: Thickness of interlaced lines.
+    Draws horizontal scanline gaps across the image for old broadcast monitors, CRT looks, and textured overlays.
 
-JPEG Block Corruption:
+    - `Line Size`: Controls how thick the interlaced scanlines appear.
+"JPEG Block Corruption":
   author: VIDVOX
   guide: |
-    Simulates over-compressed or corrupted JPEG block artifacts.
-    - **Block Size**: JPEG-style block size in pixels.
-    - **Quantize**: Color flattening.
-    - **Chroma Subsample**: Chroma resolution loss.
-    - **DC Corruption / Block Displace / Seed**: Block damage and randomness.
+    Mimics heavy compression and damaged file blocks—with flattened colors, color bleed, and shifted squares—for lo-fi or glitch looks.
 
-Micro Buffer RGB:
+    - `Block Size (px)` / `Quantize (Flatten)`: Sets square block scale and flattens color detail inside blocks.
+    - `Chroma Subsample` / `DC Corruption`: Softens color resolution and adds damaged block shifts.
+    - `Block Displace` / `Seed`: Shifts blocks out of place and picks a new random damage pattern.
+"Micro Buffer RGB":
   author: VIDVOX
   guide: |
-    Buffers 8 recent frames with per-channel RGB delay (optional delay image).
-    - **Buffer Lag**: How fast the buffer advances.
-    - **Delay Mode**: How delays are applied.
-    - **Buffer**: Per-channel delay amounts (as a color).
-    - **Delay Image**: Optional image that drives delay.
+    Delays red, green, and blue frames independently across recent frames for colorful time-lag ghosts and glitch motion.
 
-Micro Buffer:
+    - `Buffer Lag`: Controls how fast the frame history advances.
+    - `Delay Mode` / `Buffer`: Chooses how delays are set and tunes per-channel lag amounts.
+"Micro Buffer":
   author: VIDVOX
   guide: |
-    Buffers 8 recent frames and mixes delayed copies.
-    - **Buffer / Buffer 2 / Buffer 3**: Delay taps.
-    - **Buffer Lag**: How fast the buffer advances.
-    - **Mode**: How taps are combined.
+    Blends recent past frames together with adjustable lag for multi-frame echoes, stutter trails, and time-slice looks.
 
-Pattern Glitch:
+    - `Buffer` / `Buffer 2` / `Buffer 3`: Sets the delay offsets for each layered frame tap.
+    - `Buffer Lag` / `mode`: Controls frame step speed and how single, double, or triple taps combine.
+"Pattern Glitch":
   author: VIDVOX
   guide: |
-    Applies randomized glitch effects to different parts of the image.
-    - **Glitch Level**: Max glitch region size.
-    - **Glitch Rate**: How often new glitches appear.
-    - **Pattern Mode**: Pattern used to place glitches.
+    Applies random glitch patches shaped like stripes, checkerboards, bars, or noise across parts of the frame.
 
-Poly Glitch:
+    - `Glitch Level` / `Glitch Rate`: Sets how large glitch patches get and how often new ones appear.
+    - `Pattern Mode`: Chooses the pattern shape or noise style used to place glitches.
+"Poly Glitch":
   author: VIDVOX
   guide: |
-    Cuts the image into polygonal shards and resamples them.
-    - **Random Seed**: Pattern seed.
-    - **Poly Size / Size Gain**: Shard size and variation.
-    - **Sample Mode**: How shards sample the source.
+    Slices the image into angled polygon shards that shift and sample differently for fractured, crystal-like glitch accents.
 
-Random Freeze:
+    - `Random Seed`: Picks a new random shard layout.
+    - `Poly Size` / `Size Gain`: Sets shard size and varies fragment scale.
+    - `Sample Mode`: Switches between single and double sampling inside shards.
+"Random Freeze":
   author: VIDVOX
   guide: |
-    Only part of the image updates; the rest stays frozen.
-    - **Size**: Max region that can update.
-    - **Max Blend Amount**: Blend of frozen vs. live.
-    - **Reset Image**: Clear the freeze buffer.
+    Keeps part of the image frozen in time while letting other areas update live for eerie freeze-frame glitches and split motion.
 
-Resize Glitch:
+    - `Size` / `maxBlendAmount`: Controls how large the updating area can be and how frozen vs. live frames blend.
+    - `Reset Image`: Clears the frozen frame so everything refreshes fresh.
+"Resize Glitch":
   author: VIDVOX
   guide: |
-    Randomly rescales regions of the image for a resize glitch.
-    - **Random Frequency**: How often glitches trigger.
-    - **Glitch Now**: Force a glitch.
-    - **Level X / Y**: Horizontal and vertical scale amounts.
-    - **Center / Randomize**: Pivot and randomization flags.
+    Snaps sections of the frame into sudden zoom or stretch glitches for energetic cuts, rhythmic hits, and chaotic motion.
 
-Shape Morph Feedback Mask:
+    - `randomFrequency` / `glitchNow`: Sets how often random resizes happen or triggers one right away.
+    - `levelX` / `levelY` / `center`: Controls horizontal and vertical zoom amounts and where the resize centers.
+    - `randomizeWidth` / `randomizeHeight` / `randomizeCenter`: Randomizes width, height, and center on each glitch.
+"Shape Morph Feedback Mask":
   author: VIDVOX
   guide: |
-    Feedback inside a morphing shape mask with twirl and fade.
-    - **Mask Radius / Shapes**: Mask size and morphing shapes.
-    - **Feedback Rate / Fade Rate**: Accumulation and fade.
-    - **Twirl Amount / Mix Point**: Spin and morph mix.
-    - **Clear Buffer**: Reset the feedback buffer.
+    Loops trailing echoes inside a morphing shape mask with optional spin and fade for hypnotic transitions and graphic trails.
 
-Slit Scan:
+    - `maskRadius` / `shape1` / `shape2` / `mixPoint` / `shapeWobble`: Sets mask size, picks two shapes to morph between, and wobbles edges.
+    - `feedbackRate` / `fadeRate` / `centerFeedback` / `feedbackCenter`: Controls trail accumulation, fade speed, center pull, and origin.
+    - `twirlAmount` / `styleMode` / `clearBuffer`: Adds a twist, sets mask display style, or clears the trail loop.
+"Slit Scan":
   author: VIDVOX
   guide: |
-    Pixels update only near specified lines, creating a slit-scan look.
-    - **Spacing**: Distance between slit lines.
-    - **Line Width**: Width of each updating slit.
-    - **Angle / Shift**: Orientation and phase of the slits.
+    Updates pixels only along angled or spaced scan lines to create slit-scan time smears and rhythmic motion bands.
 
-Sorting Smear:
+    - `spacing` / `line_width`: Sets how far apart the slit lines sit and how wide each active band is.
+    - `angle` / `shift`: Tilts the slit lines and slides their position across the frame.
+"Sorting Smear":
   author: VIDVOX
   guide: |
-    Pixel-sorting smear that adapts over time horizontally and/or vertically.
-    - **Adapt Rate**: How fast the sort adapts.
-    - **Sort Rate**: Sorting intensity.
-    - **H Sort / V Sort**: Enable horizontal/vertical sorting.
-    - **Flush Buffer**: Reset the sort buffer.
+    Smears pixels in streaks across the frame over time—horizontally, vertically, or both—for melted, data-sorted visuals.
 
-Stylize Glitch:
+    - `Adapt Rate` / `Sort Rate`: Controls how fast the smear adapts over time and how strong the sorting pull is.
+    - `H Sort` / `V Sort`: Enables horizontal or vertical pixel sorting.
+    - `Flush Buffer`: Resets the accumulated smear back to a clean frame.
+"Stylize Glitch":
   author: VIDVOX
   guide: |
-    Applies randomized stylized glitch effects to different parts of the image.
-    - **Glitch Level**: Max glitch region size.
-    - **Glitch Rate**: How often new glitches appear.
-    - **Style Mode**: Which stylize effect is applied.
+    Applies random patches of color inversion, dithering, or hue shifts across the frame for punchy stylized glitch accents.
 
-Time Glitch RGB:
+    - `Glitch Level` / `Glitch Rate`: Sets how large affected patches get and how frequently they pop in.
+    - `Style Mode`: Chooses between random mix, inversion, dithering, or hue shifts.
+"Time Glitch RGB":
   author: VIDVOX
   guide: |
-    Buffers 8 recent frames and glitch-shifts them with per-channel delay.
-    - **Buffer / Buffer Lag**: Per-channel delay and buffer speed.
-    - **Size**: Glitch block size.
-    - **Horizontal / Vertical Amount**: Block shift amounts.
-    - **Randomize Size / Position / Zoom**: Randomize glitch geometry.
+    Combines delayed red, green, and blue frame trails with shifting glitch blocks for colorful time-lag and digital error looks.
 
-Trail Mask:
+    - `Buffer` / `Buffer Lag`: Sets per-channel frame delay and how fast the buffer steps.
+    - `Size` / `Horizontal Amount` / `Vertical Amount`: Controls glitch block size and horizontal or vertical shifts.
+    - `Randomize Size` / `Randomize Position` / `Randomize Zoom`: Randomizes block size, placement, and zoom.
+"Trail Mask":
   author: VIDVOX
   guide: |
-    Pixels update only where a second mask image allows; needs a mask image.
-    - **Mask Image**: Second image controlling where pixels update.
-    - **Mask Size Mode**: How the mask is fitted.
-    - **Bright / Contrast**: Mask levels.
-    - **RGB Mode**: Treat mask channels separately.
+    Lets pixels update only where a second mask image allows so motion trails build selectively across custom shapes or patterns.
 
-VHS Glitch:
+    - `mask size mode` / `RGB_mode`: Fits the mask to the frame and treats color channels separately or together.
+    - `bright` / `contrast`: Shapes mask brightness and contrast to control where trails appear.
+"VHS Glitch":
   author: "David Lublin, original by Staffan Widegarn Åhlvik"
   guide: |
-    VHS-style glitch with scanlines, grain, analog distort, and color bleed.
-    - **Auto Scan / Scanlines**: Automatic and manual scanline positions/sizes.
-    - **Grain Level**: Tape grain.
-    - **Analog Distort**: Horizontal wobble.
-    - **Bleed Amount / Colors**: Chromatic bleed strength and side colors.
+    Adds tracking lines, tape wobble, grain, and color bleed for nostalgic VHS tape wear and retro analog glitches.
 
-Vertical Tearing:
+    - `autoScan` / `xScanline` / `xScanline2` / `yScanline` / `xScanlineSize` / `xScanlineSize2` / `yScanlineAmount` / `scanFollow`: Controls automatic or manual scan lines and tracking wobbles.
+    - `grainLevel` / `analogDistort`: Adds tape grain and horizontal analog signal wobble.
+    - `bleedAmount` / `bleedDistort` / `bleedRange` / `colorBleedL`: Controls color bleed strength, distortion, spread, and tint.
+"Vertical Tearing":
   author: VIDVOX
   guide: |
-    Vertical tearing similar to running without VBL sync.
-    - **Tear Position**: Where the frame tears vertically.
+    Splits and tears the image vertically—like a display running without frame sync—for glitch cuts and screen-tear motion.
 
-Y-C Time Blur:
+    - `tearPosition`: Moves where the vertical tear line sits across the frame.
+"Y-C Time Blur":
   author: VIDVOX
   guide: |
-    Converts to YIQ and applies separate feedback blur on Y and chroma.
-    - **Y Feedback Level**: Luma temporal blur.
-    - **C Feedback Level**: Chroma temporal blur.
+    Blurs brightness trails and color trails separately over time so moving highlights and colors leave distinct afterimages.
 
+    - `yFeedbackLevel`: Controls how long brightness trails linger across frames.
+    - `cFeedbackLevel`: Controls how long color trails linger across frames.
 chroma:
   guide: |
-    Lens chromatic fringe: pulls red and blue apart from green, stronger farther from the origin.
-    - **Amount**: Fringe strength.
-    - **Falloff**: How fringe grows with distance.
-    - **Twist**: Angular twist of the fringe.
-    - **Origin X / Y**: Center of the fringe.
+    Pulls red and blue apart from green more strongly away from a center point for wild lens color fringe and light spill.
 
+    - `Amount` / `Falloff`: Controls how strongly colors separate and how fast the split grows away from the center.
+    - `Twist` / `Origin X` / `Origin Y`: Adds a rotational twist to the color split and moves its center point.
 datamosh:
   guide: |
-    Datamosh look: motion-warped blocks held like wrong-reference P-frames, refreshing on keyframes.
-    - **Keyframe**: How often a fresh frame is taken.
-    - **Residual**: How much moshed residual remains.
-    - **Range**: Motion search / mosh range.
+    Smears motion across frames like a corrupted video stream—holding stretched motion blocks until a fresh frame resets them.
 
+    - `Keyframe`: Sets how often a clean frame refreshes the smear.
+    - `Residual`: Controls how much stretched motion remains from frame to frame.
+    - `Range`: Sets how far motion blocks reach and smear.
 rgbshift:
   guide: |
-    Shifts the red and blue channels apart (RGB split).
-    - **Amount**: Channel separation distance.
-    - **Angle**: Direction of the split.
+    Shifts red and blue layers apart along a chosen angle for classic color-split glitches, lens accents, and energetic titles.
 
+    - `Amount`: Controls how far red and blue separate from each other.
+    - `Angle`: Sets the direction of the color split.
 time_displacement:
   guide: |
-    Each point shows the picture from frames ago (slit-scan time displacement), or eight past frames as hues.
-    - **Axis**: Direction across which delay increases.
-    - **Reach**: How far back in time the farthest edge goes.
-    - **Rainbow**: Show past frames as separate hues.
+    Shows different parts of the frame from earlier points in time—or splits recent frames into rainbow hues—for time-smear visuals.
 
-v002 Glitch Analog:
+    - `Axis`: Sets which direction across the frame steps further back in time.
+    - `Reach`: Controls how many frames back the farthest edge reaches.
+    - `Rainbow`: Maps recent frames into separate color hues.
+"v002 Glitch Analog":
   author: Vade / VIDVOX
   guide: |
-    Emulates analog video interference, distortion, and sync issues; optional distortion image.
-    - **Distortion Image**: Optional second image driving distortion.
-    - **Distortion / Distortion Mix**: Warp amount and mix.
-    - **V Sync / H Sync**: Vertical and horizontal sync errors.
-    - **Scan Line Size / Mix**: Scan-line resolution artifact.
+    Adds analog broadcast interference, horizontal or vertical sync roll, wave distortion, and scan lines for retro video looks.
+
+    - `Distortion` / `Distortion Mix`: Controls wave warp strength and how much it blends in.
+    - `V Sync` / `H Sync`: Rolls the picture vertically or shifts it horizontally like a loose TV sync.
+    - `Scan Line Size` / `Scan Lin Mix`: Sets scan-line thickness and how strongly scan lines blend in.

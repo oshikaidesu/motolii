@@ -1,590 +1,557 @@
 Angular:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/angular.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/angular.glsl
   guide: |
-    Wipes from the start image to the end image with a rotating angular reveal; `progress` / End Image drives the blend into the target.
-    - **startingAngle**: Angle (degrees) where the angular wipe begins.
+    Wipes from the start image into the end image with a rotating sweep around the frame for dynamic scene transitions.
 
+    - `progress`: Transitions smoothly from the starting image to the target image.
+    - `startingAngle`: Sets the angle where the rotating wipe begins.
 Bounce:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/Bounce.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/Bounce.glsl
   guide: |
-    Slides the end image in with a bounce, casting a shadow under the moving edge; `progress` / End Image controls how far the reveal has gone.
-    - **bounces**: Number of bounce oscillations as the wipe settles.
-    - **shadow_height**: Height of the shadow under the bouncing edge.
-    - **shadow_colour**: Color of the bounce shadow.
+    Slides the new image in with a bouncy settle and a shadow under the moving edge for lively transitions and reveals.
 
-Bow Tie Horizontal:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/BowTieHorizontal.glsl"
-  source: "https://gl-transitions.com/"
+    - `progress`: Advances the transition from start image to end image.
+    - `bounces`: Controls how many times the incoming image bounces as it lands.
+    - `shadow_height` / `shadow_colour`: Sets the size and color of the shadow cast by the moving edge.
+"Bow Tie Horizontal":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/BowTieHorizontal.glsl
+  source: https://gl-transitions.com/
   guide: |
-    Reveals the end image through a horizontal bow-tie shaped wipe; `progress` / End Image controls blending into the target image.
-    - **progress**: Blend amount from the start image into the End Image.
-
-Bow Tie Vertical:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/BowTieVertical.glsl"
+    Reveals the next image through a horizontal bow-tie wipe that opens outward for graphic transitions and cuts.
+"Bow Tie Vertical":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/BowTieVertical.glsl
   guide: |
-    Reveals the end image through a vertical bow-tie shaped wipe; `progress` / End Image controls blending into the target image.
-    - **progress**: Blend amount from the start image into the End Image.
-
+    Reveals the next image through a vertical bow-tie wipe that opens from the center for stylish scene changes.
 Burn:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/burn.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/burn.glsl
   guide: |
-    Burns from the start image into the end image through a colored edge; `progress` / End Image controls the blend into the target.
-    - **color**: Edge or fill color used during the transition.
+    Transitions from one image to the next along a colored burn edge for fiery, dramatic, or high-energy cuts.
 
-Butterfly Wave Scrawler:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/ButterflyWaveScrawler.glsl"
+    - `progress`: Blends from the start image into the end image.
+    - `color`: Sets the color of the burning edge during the wipe.
+"Butterfly Wave Scrawler":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/ButterflyWaveScrawler.glsl
   guide: |
-    Warps the start image with a butterfly-wave distortion as it dissolves into the end image; `progress` / End Image drives the blend.
-    - **amplitude**: Strength of the wave or ripple distortion.
-    - **waves**: Number of wave cycles across the frame.
-    - **colorSeparation**: RGB channel separation amount along the distortion.
+    Warps the starting image in rippling waves with color separation as it dissolves into the next image for dreamy transitions.
 
-Circle Crop:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/CircleCrop.glsl"
+    - `progress`: Controls how far the transition blends into the next image.
+    - `amplitude` / `waves`: Sets how tall the wave ripples push and how many waves cross the frame.
+    - `colorSeparation`: Adds color fringing during the wave transition.
+"Circle Crop":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/CircleCrop.glsl
   guide: |
-    Crops to a shrinking/growing circle over a solid background while revealing the end image; `progress` / End Image controls the blend.
-    - **bgcolor**: Background color outside the active mask.
+    Reveals the next image through a growing or shrinking circle against a colored border for clean, graphic transitions.
 
-Circle Open:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/circleopen.glsl"
+    - `progress`: Advances the circle reveal from start image to end image.
+    - `bgcolor`: Sets the solid color shown outside the circle crop.
+"Circle Open":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/circleopen.glsl
   guide: |
-    Opens or closes a circular wipe between start and end images; `progress` / End Image controls blending into the target.
-    - **smoothness**: Softness of the wipe or noise edge.
-    - **opening**: When true, circle opens; when false, it closes.
+    Opens or closes a circular wipe between the start and end images for clean iris reveals and scene transitions.
 
+    - `progress`: Advances the circular wipe from start image to end image.
+    - `smoothness`: Softens the edge of the opening or closing circle.
+    - `opening`: Expands the circle when on or shrinks it closed when off.
 Circle:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/circle.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/circle.glsl
   guide: |
-    Reveals the end image with a circular wipe from a chosen center over a solid back color; `progress` / End Image drives the blend.
-    - **backColor**: Color shown behind the transforming image.
-    - **center**: Normalized center point of the effect.
+    Reveals the next image through a circular wipe from a chosen center over a solid backdrop color.
 
-Color Phase:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/colorphase.glsl"
+    - `progress`: Blends from the start image into the end image.
+    - `backColor`: Sets the solid color seen behind the circular transition.
+    - `center`: Moves the center point where the circle expands.
+"Color Phase":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/colorphase.glsl
   guide: |
-    Crossfades through per-channel color phase steps from start to end image; `progress` / End Image controls the blend into the target.
-    - **fromStep**: Per-channel start thresholds for the color phase.
-    - **toStep**: Per-channel end thresholds for the color phase.
+    Crossfades from the start image into the end image through stepped color-channel timing for stylized transitions.
 
-Colour Distance:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/ColourDistance.glsl"
+    - `progress`: Advances the transition into the end image.
+    - `fromStep` / `toStep`: Sets starting and ending color-channel thresholds across the blend.
+"Colour Distance":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/ColourDistance.glsl
   guide: |
-    Dissolves based on colour distance between start and end pixels; `progress` / End Image controls blending into the target image.
-    - **power**: Exponent controlling how colour distance maps to the wipe.
+    Dissolves between the start and end images based on how closely their colors match for stylized, tone-driven cuts.
 
-Crazy Parametric Fun:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/CrazyParametricFun.glsl"
+    - `progress`: Controls how far the transition blends into the end image.
+    - `power`: Sharpens or softens how color differences map across the dissolve.
+"Crazy Parametric Fun":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/CrazyParametricFun.glsl
   guide: |
-    Distorts UV with a parametric wave while transitioning to the end image; `progress` / End Image drives the blend.
-    - **b**: Parametric coefficient b for the UV distortion.
-    - **smoothness**: Softness of the wipe or noise edge.
-    - **amplitude**: Strength of the wave or ripple distortion.
-    - **a**: Parametric coefficient a for the UV distortion.
+    Bends the image in wavy, twisting ripples while transitioning into the next image for energetic, playful cuts.
 
+    - `progress`: Advances the blend into the end image.
+    - `a` / `b`: Shapes the wave curve pattern during the transition.
+    - `amplitude` / `smoothness`: Controls how wide the waves swing and softens edge transitions.
 CrossZoom:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/CrossZoom.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/CrossZoom.glsl
   guide: |
-    Zooms and blurs through a cross-dissolve into the end image; `progress` / End Image controls blending into the target.
-    - **strength**: How strong the cross-zoom blur/zoom is.
+    Zooms and blurs smoothly through a cross-dissolve into the next image for punchy camera-push transitions.
 
+    - `progress`: Blends from the start image into the end image.
+    - `strength`: Controls how strong the zoom and blur feel during the transition.
 Crosshatch:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/crosshatch.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/crosshatch.glsl
   guide: |
-    Breaks into a crosshatch pattern while dissolving into the end image; `progress` / End Image controls the blend.
-    - **fadeEdge**: How softly crosshatch cells fade at their edges.
-    - **center**: Normalized center point of the effect.
-    - **threshold**: Crosshatch density / breakup threshold.
+    Breaks the image into a crosshatched pattern as it transitions into the next image for sketched or graphic cuts.
 
+    - `progress`: Advances the blend into the end image.
+    - `threshold` / `fadeEdge`: Sets crosshatch density and softens cell edges.
+    - `center`: Moves the center point of the transition.
 Crosswarp:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/crosswarp.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/crosswarp.glsl
   guide: |
-    Warps both images toward the center in a cross pattern while blending; `progress` / End Image controls blending into the target image.
-    - **progress**: Blend amount from the start image into the End Image.
-
-Directional Warp:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/directionalwarp.glsl"
+    Warps both images toward the center in a cross-like pull while blending from one scene into the next.
+"Directional Warp":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/directionalwarp.glsl
   guide: |
-    Warps the image along a direction vector while revealing the end image; `progress` / End Image drives the blend.
-    - **direction**: Normalized direction vector of the wipe or warp.
+    Stretches and warps the image along a chosen direction as it transitions into the next image for fast sweeps.
 
-Directional Wipe:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/directionalwipe.glsl"
+    - `progress`: Blends from the start image into the end image.
+    - `direction`: Sets which way the warp pulls across the frame.
+"Directional Wipe":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/directionalwipe.glsl
   guide: |
-    Wipes along a direction vector with a smooth edge into the end image; `progress` / End Image controls the blend.
-    - **direction**: Normalized direction vector of the wipe or warp.
-    - **smoothness**: Softness of the wipe or noise edge.
+    Wipes from the start image into the end image along a chosen angle with a feathered edge for smooth scene cuts.
 
+    - `progress`: Advances the wipe into the end image.
+    - `direction`: Sets the angle and direction of the wipe.
+    - `smoothness`: Softens the edge between the two images.
 Directional:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/Directional.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/Directional.glsl
   guide: |
-    Slides from the start image to the end image along a direction vector; `progress` / End Image controls blending into the target.
-    - **direction**: Normalized direction vector of the wipe or warp.
+    Slides the start image and end image across the frame along a chosen direction for clean push or slide transitions.
 
+    - `progress`: Moves the transition from start image to end image.
+    - `direction`: Sets the direction of the slide.
 Displacement:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/displacement.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/displacement.glsl
   guide: |
-    Displaces UVs using a displacement map while blending into the end image; `progress` / End Image drives the blend.
-    - **strength**: How strongly the displacement map warps UVs.
-    - **displacementMap**: Image whose channels displace UVs during the blend.
+    Warps the image using a displacement map while blending into the next image for textured, organic transitions.
 
-Doom Screen Transition:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/DoomScreenTransition.glsl"
+    - `progress`: Controls how far the transition blends into the end image.
+    - `strength`: Sets how strongly the displacement map bends the image.
+"Doom Screen Transition":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/DoomScreenTransition.glsl
   guide: |
-    Melts the start image downward in vertical bars like the Doom screen melt, revealing the end image; `progress` / End Image controls the blend.
-    - **frequency**: Bar timing frequency for the melt.
-    - **noise**: Randomness added to bar drip timing.
-    - **bars**: Number of vertical bars in the melt.
-    - **dripScale**: How far bars drip relative to progress.
+    Melts the start image downward in uneven vertical bars like a classic retro game screen wipe to reveal the next shot.
 
+    - `progress`: Advances the bar-melt transition into the end image.
+    - `bars` / `dripScale` / `amplitude`: Sets bar count, drip spacing, and how far bars drop.
+    - `frequency` / `noise`: Controls bar timing and adds random unevenness to the melt.
 Doorway:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/doorway.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/doorway.glsl
   guide: |
-    Opens like double doors with perspective to reveal the end image; `progress` / End Image controls blending into the target.
-    - **reflection**: Strength of the mirrored reflection under the doors/cards/cube.
-    - **perspective**: Amount of 3D perspective foreshortening.
-    - **depth**: How deep the 3D doorway or swap travels.
+    Swings two halves open like double doors in 3D perspective with a floor reflection to reveal the next image.
 
-Dreamy Zoom:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/DreamyZoom.glsl"
+    - `progress`: Opens the doorway from start image to end image.
+    - `perspective` / `depth`: Sets 3D camera perspective and how deep the doorway swings.
+    - `reflection`: Controls how strongly the reflection shows beneath the doors.
+"Dreamy Zoom":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/DreamyZoom.glsl
   guide: |
-    Spins and scales in a dreamy zoom while dissolving into the end image; `progress` / End Image drives the blend.
-    - **rotation**: Amount of spin during the dreamy zoom.
-    - **scale**: Scale factor applied during the zoom or noise pattern.
+    Spins and zooms with a soft, dreamy blur as the start image transitions into the end image.
 
+    - `progress`: Advances the blend into the end image.
+    - `rotation` / `scale`: Controls how much the view spins and zooms during the transition.
 Dreamy:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/Dreamy.glsl"
-  source: "https://gl-transitions.com/"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/Dreamy.glsl
+  source: https://gl-transitions.com/
   guide: |
-    Applies a soft wavy distortion while dissolving into the end image; `progress` / End Image controls blending into the target image.
-    - **progress**: Blend amount from the start image into the End Image.
-
-Fade Color:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/fadecolor.glsl"
+    Adds a gentle, wavy bend while cross-dissolving from the start image into the end image for soft transitions.
+"Fade Color":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/fadecolor.glsl
   guide: |
-    Fades through a solid color between start and end images; `progress` / End Image controls the blend into the target.
-    - **colorPhase**: Fraction of the transition spent on the solid color hold.
-    - **color**: Edge or fill color used during the transition.
+    Fades through a solid color between the start and end images for clean pauses, flashes, or chapter breaks.
 
-Fade Gray Scale:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/fadegrayscale.glsl"
+    - `progress`: Moves the transition from start image through the color into the end image.
+    - `colorPhase` / `color`: Sets how long the solid color holds mid-transition and picks its color.
+"Fade Gray Scale":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/fadegrayscale.glsl
   guide: |
-    Desaturates then fades into the end image; `progress` / End Image controls blending into the target.
-    - **intensity**: Strength of grayscale or blur during the fade.
+    Drains color toward grayscale as it fades into the next image for dramatic, moody, or reflective transitions.
 
+    - `progress`: Advances the fade into the end image.
+    - `intensity`: Controls how strongly grayscale and fade depth build during the transition.
 Fade:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/fade.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/fade.glsl
   guide: |
-    Simple cross-dissolve from the start image into the end image; `progress` / End Image controls the blend.
-    - **progress**: Blend amount from the start image into the End Image.
-
-Fly Eye:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/flyeye.glsl"
+    Cross-dissolves smoothly from the start image into the end image for gentle, classic scene transitions.
+"Fly Eye":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/flyeye.glsl
   guide: |
-    Breaks the frame into a fly-eye grid that zooms while revealing the end image; `progress` / End Image drives the blend.
-    - **size**: Size of each fly-eye cell.
-    - **colorSeparation**: RGB channel separation amount along the distortion.
-    - **zoom**: Zoom amount for fly-eye cells or stereo framing.
+    Splits the frame into a compound fly-eye grid that zooms with color separation as it reveals the next image.
 
-Glitch Displace:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/GlitchDisplace.glsl"
+    - `progress`: Advances the transition into the end image.
+    - `size` / `zoom`: Sets cell size and how far the grid zooms.
+    - `colorSeparation`: Adds color fringe across the distorted cells.
+"Glitch Displace":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/GlitchDisplace.glsl
   guide: |
-    Glitches and displaces strips of the start image while revealing the end image; `progress` / End Image controls blending into the target.
-    - **progress**: Blend amount from the start image into the End Image.
-
-Glitch Memories:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/GlitchMemories.glsl"
+    Slices and shifts horizontal strips of the start image with glitch motion as it transitions into the end image.
+"Glitch Memories":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/GlitchMemories.glsl
   guide: |
-    Applies RGB-split glitch bands while dissolving into the end image; `progress` / End Image controls the blend.
-    - **progress**: Blend amount from the start image into the End Image.
-
-Grid Flip:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/GridFlip.glsl"
+    Adds color-split glitch bands and jitter while dissolving from the start image into the end image for punchy cuts.
+"Grid Flip":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/GridFlip.glsl
   guide: |
-    Flips a grid of tiles to reveal the end image; `progress` / End Image drives blending into the target.
-    - **pause**: Hold time before tiles begin flipping.
-    - **dividerWidth**: Gap width between grid tiles.
-    - **randomness**: Random stagger of tile flips.
-    - **size**: Grid dimensions (columns, rows).
+    Flips a grid of tiles over to reveal the next image with staggered timing and a colored backdrop.
 
-Heart Transition:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/heart.glsl"
+    - `progress`: Advances the tile flip from start image to end image.
+    - `size` / `dividerWidth` / `bgcolor`: Sets grid dimensions, gap thickness between tiles, and background color.
+    - `pause` / `randomness`: Adds a hold before flipping starts and staggers tile timing randomly.
+"Heart Transition":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/heart.glsl
   guide: |
-    Reveals the end image through a growing heart-shaped mask; `progress` / End Image controls the blend into the target.
-    - **progress**: Blend amount from the start image into the End Image.
-
+    Reveals the next image through an expanding heart shape for playful, romantic, or upbeat transitions.
 Hexagonalize:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/hexagonalize.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/hexagonalize.glsl
   guide: |
-    Pixelates into hexagons then resolves into the end image; `progress` / End Image controls blending into the target.
-    - **steps**: How many steps the pixelation/hex progression uses.
-    - **horizontalHexagons**: Number of hexagons across the width.
+    Pixelates the image into chunky hexagons and resolves smoothly into the next image for stylized transitions.
 
-In-Out Blink (Sashimono):
+    - `progress`: Advances the transition into the end image.
+    - `steps` / `horizontalHexagons`: Controls progression steps and sets how many hexagons span across the width.
+"In-Out Blink (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Blinks the layer in or out by flashing opacity over the effect time (Sashimono appear/disappear).
-    - **登場**: Enable the appear animation at clip start.
-    - **退場**: Enable the disappear animation at clip end.
-    - **時間**: Duration in seconds of the appear/disappear.
-    - **点滅間隔**: Frames between blink toggles.
+    Blinks the layer in at its start or out at its end by flashing opacity on a rhythm for energetic entrances and exits.
 
-In-Out Blur (Sashimono):
+    - `登場` / `退場`: Enables the blink animation at the start or end of the layer.
+    - `時間` / `点滅間隔` / `点滅間隔を一定にする`: Sets transition duration and controls blink spacing or steady timing.
+    - `イージング` / `イージングの向き`: Shapes the easing curve and its direction.
+"In-Out Blur (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Blurs the layer in or out over the effect time (Sashimono appear/disappear).
-    - **範囲**: Blur radius while hidden / mid-transition.
-    - **登場**: Enable the appear animation at clip start.
-    - **退場**: Enable the disappear animation at clip end.
-    - **時間**: Duration in seconds of the appear/disappear.
+    Blurs the layer into focus at the start or out of focus at the end for smooth camera-like entrances and exits.
 
-In-Out Fade (Sashimono):
+    - `登場` / `退場`: Enables the blur animation on entrance or exit.
+    - `範囲` / `時間`: Sets how strong the blur is and how long the transition lasts.
+    - `イージング` / `イージングの向き`: Controls the motion curve and easing direction.
+"In-Out Fade (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Fades the layer in or out over the effect time (Sashimono appear/disappear).
-    - **隠れたときの不透明度**: Opacity percent while fully hidden.
-    - **登場**: Enable the appear animation at clip start.
-    - **退場**: Enable the disappear animation at clip end.
-    - **時間**: Duration in seconds of the appear/disappear.
+    Fades the layer smoothly in at its start or out at its end with customizable opacity and easing curves.
 
-In-Out Fall (Sashimono):
+    - `登場` / `退場` / `隠れたときの不透明度`: Enables entrance or exit fades and sets visibility when hidden.
+    - `時間`: Sets how many seconds the fade takes.
+    - `イージング` / `イージングの向き`: Shapes how smoothly the fade eases in or out.
+"In-Out Fall (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Drops the layer in from above (or exits downward) with random stagger (Sashimono appear/disappear).
-    - **距離**: Fall travel distance in pixels.
-    - **間隔**: Stagger delay between falling elements.
-    - **登場**: Enable the appear animation at clip start.
-    - **時間**: Duration in seconds of the appear/disappear.
+    Drops the layer in from above at the start—or exits downward at the end—with staggered timing for lively entrances.
 
-In-Out Getup (Sashimono):
+    - `登場` / `退場`: Enables the fall animation on entrance or exit.
+    - `距離` / `時間` / `間隔` / `シード`: Sets drop distance, transition length, stagger delay, and random seed.
+    - `イージング` / `イージングの向き`: Shapes how the falling motion accelerates and lands.
+"In-Out Getup (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Pivots the layer up from a chosen edge like getting up (Sashimono appear/disappear).
-    - **基準の辺**: Edge the layer pivots up from.
-    - **立体**: Enable 3D perspective during the motion.
-    - **登場**: Enable the appear animation at clip start.
-    - **時間**: Duration in seconds of the appear/disappear.
+    Pivots the layer upward from a chosen edge like standing up on entrance or folding down on exit with optional 3D depth.
 
-In-Out Jump (Sashimono):
+    - `基準の辺` / `立体`: Picks which edge the layer hinges from and toggles 3D perspective.
+    - `登場` / `退場` / `時間`: Enables entrance or exit motion and sets how long it takes.
+    - `イージング` / `イージングの向き` / `中心 X` / `中心 Y`: Shapes the easing curve and adjusts the pivot position.
+"In-Out Jump (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Bounces the layer in or out with jump height and stretch (Sashimono appear/disappear).
-    - **高さ**: Jump height in pixels.
-    - **伸び縮み**: Vertical stretch amount during the jump.
-    - **登場**: Enable the appear animation at clip start.
-    - **時間**: Duration in seconds of the appear/disappear.
+    Hops the layer in or out with jump height and stretch for bouncy title entrances, pops, and playful exits.
 
-In-Out Move (Sashimono):
+    - `登場` / `退場` / `登場を逆向きに` / `退場を逆向きに`: Enables entrance or exit jumps and reverses jump direction.
+    - `高さ` / `伸び縮み` / `1 回の長さ` / `歪み` / `間隔`: Shapes jump height, stretch, hop duration, squash, and spacing.
+    - `時間` / `開始 X` / `開始 Y`: Sets total transition time and starting position offset.
+"In-Out Move (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Slides the layer in from off-screen (or out) along a chosen direction (Sashimono appear/disappear).
-    - **方向**: Slide direction: up, down, left, or right.
-    - **登場**: Enable the appear animation at clip start.
-    - **退場**: Enable the disappear animation at clip end.
-    - **時間**: Duration in seconds of the appear/disappear.
+    Slides the layer in from off-screen at the start or out off-screen at the end along a chosen direction.
 
-In-Out Offset (Sashimono):
+    - `方向`: Chooses whether the layer slides from up, down, left, or right.
+    - `登場` / `退場` / `時間`: Enables entrance or exit slides and sets transition duration.
+    - `イージング` / `イージングの向き`: Shapes how the slide eases in and settles.
+"In-Out Offset (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Enters or exits from an XYZ offset position (Sashimono appear/disappear).
-    - **X**: Start offset X (or move start X).
-    - **Y**: Start offset Y (or move start Y).
-    - **手前へ**: Forward/back offset toward the camera.
-    - **時間**: Duration in seconds of the appear/disappear.
+    Moves the layer in from an offset position at the start—or out to an offset at the end—across X, Y, and depth.
 
-In-Out Random Direction (Sashimono):
+    - `X` / `Y` / `手前へ`: Sets the starting or ending offset horizontally, vertically, and toward the camera.
+    - `登場` / `退場` / `時間`: Enables entrance or exit motion and sets how long it runs.
+    - `イージング` / `イージングの向き`: Shapes the easing curve and direction.
+"In-Out Random Direction (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Enters or exits from a random direction with optional spin and light (Sashimono appear/disappear).
-    - **回転**: Spin amount during random-direction motion.
-    - **ライト**: Lighting emphasis during the motion.
-    - **シード**: Random seed for stagger or direction.
-    - **時間**: Duration in seconds of the appear/disappear.
+    Brings the layer in from—or sends it out toward—a random direction with optional spin and lighting accents.
 
-In-Out Rotate (Sashimono):
+    - `登場` / `退場` / `時間` / `シード`: Enables entrance or exit motion, sets duration, and picks a random direction seed.
+    - `回転` / `ライト`: Adds spin and lighting shifts during the move.
+    - `イージング` / `イージングの向き`: Shapes the motion curve and easing direction.
+"In-Out Rotate (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Rotates the layer in or out around a pivot (Sashimono appear/disappear).
-    - **回転**: Rotation around Z.
-    - **立体**: Enable 3D perspective during the motion.
-    - **登場**: Enable the appear animation at clip start.
-    - **時間**: Duration in seconds of the appear/disappear.
+    Spins the layer in at the start or out at the end around a chosen pivot with optional 3D depth.
 
-In-Out Skew (Sashimono):
+    - `回転` / `X 軸` / `Y 軸` / `立体`: Sets spin angle, axis tilt, and 3D perspective.
+    - `登場` / `退場` / `時間`: Enables entrance or exit rotation and sets duration.
+    - `イージング` / `イージングの向き` / `中心 X` / `中心 Y`: Shapes the easing curve and moves the rotation pivot.
+"In-Out Skew (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Skews the layer in or out with horizontal/vertical tilt (Sashimono appear/disappear).
-    - **横の傾き**: Rotation or skew around X.
-    - **縦の傾き**: Rotation or skew around Y.
-    - **登場**: Enable the appear animation at clip start.
-    - **時間**: Duration in seconds of the appear/disappear.
+    Slants the layer in or out with horizontal or vertical tilt for dynamic, angled entrances and exits.
 
-In-Out Wipe (Sashimono):
+    - `横の傾き` / `縦の傾き`: Sets how much the layer slants horizontally and vertically.
+    - `登場` / `退場` / `時間`: Enables entrance or exit skewing and sets duration.
+    - `イージング` / `イージングの向き`: Shapes the easing curve and direction.
+"In-Out Wipe (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Wipes the layer in or out with a chosen shape and soft edge (Sashimono appear/disappear).
-    - **形**: Wipe shape (horizontal, vertical, circle, etc.).
-    - **境目のぼかし**: Softness of the wipe boundary.
-    - **角度**: Rotation angle of the wipe pattern in degrees.
-    - **時間**: Duration in seconds of the appear/disappear.
+    Wipes the layer in or out using a chosen shape—horizontal, vertical, circle, rectangle, clock sweep, or fade—with soft edges.
 
-In-Out Zoom (Sashimono):
+    - `形` / `角度` / `境目のぼかし`: Chooses the wipe shape, tilts its angle, and feathers the edge.
+    - `登場` / `退場` / `登場を逆向きに` / `退場を逆向きに`: Enables entrance or exit wipes and reverses direction.
+    - `時間` / `イージング` / `イージングの向き`: Sets duration and shapes the easing curve.
+"In-Out Zoom (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Zooms the layer in or out from a pivot (Sashimono appear/disappear).
-    - **隠れたときの拡大率**: Scale percent while fully hidden.
-    - **横の割合**: Horizontal share of the hidden zoom.
-    - **縦の割合**: Vertical share of the hidden zoom.
-    - **時間**: Duration in seconds of the appear/disappear.
+    Zooms the layer in from a scaled state at the start—or zooms it out at the end—around a chosen pivot.
 
-Inverted Page Curl:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/InvertedPageCurl.glsl"
-  source: "https://gl-transitions.com/"
+    - `隠れたときの拡大率` / `横の割合` / `縦の割合`: Sets scale when hidden and balances horizontal or vertical zoom.
+    - `登場` / `退場` / `時間`: Enables entrance or exit zooming and sets transition duration.
+    - `イージング` / `イージングの向き` / `中心 X` / `中心 Y`: Shapes the easing curve and moves the zoom pivot.
+"Inverted Page Curl":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/InvertedPageCurl.glsl
+  source: https://gl-transitions.com/
   guide: |
-    Curls the start image away like a turning page to reveal the end image; `progress` / End Image drives the blend.
-    - **progress**: Blend amount from the start image into the End Image.
-
-Kaleidoscope Transition:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/kaleidoscope.glsl"
+    Peels the start image away like a curling page to reveal the next image for book-like or editorial transitions.
+"Kaleidoscope Transition":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/kaleidoscope.glsl
   guide: |
-    Kaleidoscopes the frame while transitioning into the end image; `progress` / End Image controls the blend.
-    - **power**: Strength of the kaleidoscope breakup.
-    - **speed**: How quickly the kaleidoscope animates with progress.
-    - **angle**: Twist angle for the kaleidoscope (or wipe angle).
+    Splits and twists the frame into kaleidoscope facets while transitioning from the start image into the end image.
 
-Linear Blur:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/LinearBlur.glsl"
+    - `progress`: Advances the transition into the end image.
+    - `power` / `speed` / `angle`: Controls kaleidoscope breakup strength, motion pace, and twist angle.
+"Linear Blur":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/LinearBlur.glsl
   guide: |
-    Blurs linearly during a dissolve into the end image; `progress` / End Image controls blending into the target.
-    - **intensity**: Strength of grayscale or blur during the fade.
+    Blurs the image linearly as it dissolves into the next shot for smooth, directional scene transitions.
 
-Luma Transition:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/luma.glsl"
-  source: "https://gl-transitions.com/"
+    - `progress`: Advances the transition from the start image into the end image.
+    - `intensity`: Controls how strong the linear blur becomes during the blend.
+"Luma Transition":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/luma.glsl
+  source: https://gl-transitions.com/
   guide: |
-    Wipes using a luma matte image to reveal the end image; `progress` / End Image drives the blend.
-    - **luma**: Luma matte image that shapes the wipe.
-
-Luminance Melt:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/luminance_melt.glsl"
+    Reveals the next image using a brightness pattern so bright or dark areas clear first during the transition.
+"Luminance Melt":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/luminance_melt.glsl
   guide: |
-    Melts brighter or darker regions first based on luminance into the end image; `progress` / End Image controls the blend.
-    - **direction**: When true, melt upward; when false, melt downward.
-    - **l_threshold**: Luminance cutoff that starts melting first.
-    - **above**: When set, melt regions above the luminance threshold.
+    Melts brighter or darker parts of the image first—upward or downward—into the next shot for dramatic, organic transitions.
 
+    - `progress`: Advances the melt from the start image into the end image.
+    - `direction` / `above`: Sets whether melting runs upward or downward and targets brighter or darker tones.
+    - `l_threshold`: Sets the brightness cutoff that starts melting first.
 Morph:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/morph.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/morph.glsl
   guide: |
-    Morphs UVs between start and end images during the dissolve; `progress` / End Image controls blending into the target.
-    - **strength**: How far UVs morph between start and end.
+    Warps and blends the start image smoothly into the end image for fluid, morphing scene transitions.
 
+    - `progress`: Controls how far the blend moves into the end image.
+    - `strength`: Sets how strongly the image bends during the morph.
 Mosaic:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/Mosaic.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/Mosaic.glsl
   guide: |
-    Shatters into a mosaic of sliding tiles toward the end image; `progress` / End Image drives the blend.
-    - **endy**: Vertical mosaic travel multiplier.
-    - **endx**: Horizontal mosaic travel multiplier.
+    Breaks the image into sliding mosaic tiles that scatter toward the next shot for energetic, blocky transitions.
 
-Multiply Blend:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/multiply_blend.glsl"
+    - `progress`: Advances the mosaic transition into the end image.
+    - `endx` / `endy`: Sets how far tiles travel horizontally and vertically.
+"Multiply Blend":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/multiply_blend.glsl
   guide: |
-    Multiplies start and end colors while dissolving; `progress` / End Image controls blending into the target image.
-    - **progress**: Blend amount from the start image into the End Image.
-
-Perlin Transition:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/perlin.glsl"
+    Darkens and blends the start and end images together as they crossfade into the next shot for moody transitions.
+"Perlin Transition":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/perlin.glsl
   guide: |
-    Reveals the end image through a Perlin-noise edge; `progress` / End Image controls the blend.
-    - **seed**: Seed for the Perlin noise field.
-    - **smoothness**: Softness of the wipe or noise edge.
-    - **scale**: Scale factor applied during the zoom or noise pattern.
+    Reveals the next image through a soft, organic noise edge for smoky, cloudy, or natural scene transitions.
 
+    - `progress`: Advances the reveal into the end image.
+    - `scale` / `seed`: Changes noise pattern size and picks a new random noise layout.
+    - `smoothness`: Softens the transition edge along the noise boundary.
 Pinwheel:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/pinwheel.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/pinwheel.glsl
   guide: |
-    Spins a pinwheel wipe into the end image; `progress` / End Image drives blending into the target.
-    - **speed**: How quickly the pinwheel spins relative to progress.
+    Spins a pinwheel wipe around the frame to reveal the next image for energetic, rhythmic transitions.
 
+    - `progress`: Advances the pinwheel wipe into the end image.
+    - `speed`: Controls how fast the pinwheel spins as progress moves.
 Pixelize:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/pixelize.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/pixelize.glsl
   guide: |
-    Pixelates into coarse squares then resolves into the end image; `progress` / End Image controls the blend.
-    - **steps**: How many steps the pixelation/hex progression uses.
-    - **squaresMin**: Minimum square resolution during pixelation.
+    Pixelates the image into coarse squares and resolves into the next shot for retro, blocky transitions.
 
-Polar Function:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/polar_function.glsl"
+    - `progress`: Advances the transition into the end image.
+    - `steps` / `squaresMin`: Controls how many pixelation steps play and sets minimum square size.
+"Polar Function":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/polar_function.glsl
   guide: |
-    Reveals with a polar/segmented radial wipe into the end image; `progress` / End Image controls blending into the target.
-    - **segments**: Number of polar segments in the wipe.
+    Reveals the next image through radial, angled segments around the frame for geometric transitions.
 
-Polka Dots Curtain:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/PolkaDotsCurtain.glsl"
+    - `progress`: Advances the segmented wipe into the end image.
+    - `segments`: Sets how many radial segments form the wipe.
+"Polka Dots Curtain":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/PolkaDotsCurtain.glsl
   guide: |
-    Opens a curtain of expanding polka dots to the end image; `progress` / End Image drives the blend.
-    - **dots**: Number of polka dots in the curtain.
-    - **center**: Normalized center point of the effect.
+    Opens a curtain of growing polka dots to reveal the next image for playful, graphic transitions.
 
+    - `progress`: Advances the polka-dot reveal into the end image.
+    - `dots` / `center`: Sets how many dots appear and moves where the pattern centers.
 Radial:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/Radial.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/Radial.glsl
   guide: |
-    Radial wipe from the center into the end image; `progress` / End Image controls the blend.
-    - **smoothness**: Softness of the wipe or noise edge.
+    Sweeps around a circle from the center to reveal the next image for clock-style or radial scene transitions.
 
-Random Squares:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/randomsquares.glsl"
+    - `progress`: Advances the radial sweep into the end image.
+    - `smoothness`: Softens the edge of the sweeping wipe.
+"Random Squares":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/randomsquares.glsl
   guide: |
-    Reveals random squares of the end image over time; `progress` / End Image controls blending into the target.
-    - **smoothness**: Softness of the wipe or noise edge.
-    - **size**: Grid dimensions (columns, rows) or cell count.
+    Reveals the next image through squares popping in at random spots across a grid for mosaic or glitchy transitions.
 
-Ripple Transition:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/ripple.glsl"
+    - `progress`: Advances the square reveal into the end image.
+    - `size`: Sets how many columns and rows divide the square grid.
+    - `smoothness`: Softens the edges of the revealing squares.
+"Ripple Transition":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/ripple.glsl
   guide: |
-    Ripples the image like water while dissolving into the end image; `progress` / End Image drives the blend.
-    - **amplitude**: Strength of the wave or ripple distortion.
-    - **speed**: How quickly ripples travel relative to progress.
+    Sends water-like ripples across the image as it dissolves into the next shot for fluid, tactile transitions.
 
-Rotate Scale Fade:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/rotate_scale_fade.glsl"
+    - `progress`: Advances the ripple transition into the end image.
+    - `amplitude` / `speed`: Controls how tall the ripples push and how fast waves travel.
+"Rotate Scale Fade":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/rotate_scale_fade.glsl
   guide: |
-    Rotates, scales, and fades into the end image over a back color; `progress` / End Image controls the blend.
-    - **scale**: Scale factor applied during the zoom or noise pattern.
-    - **backColor**: Color shown behind the transforming image.
-    - **rotations**: Number of full rotations during the scale-fade.
-    - **center**: Normalized center point of the effect.
+    Spins, scales, and fades into the next image over a solid background color for dynamic, punchy transitions.
 
-Simple Zoom Transition:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/SimpleZoom.glsl"
+    - `progress`: Advances the transition into the end image.
+    - `rotations` / `scale` / `center`: Sets spin turns, zoom scale, and where the transform centers.
+    - `backColor`: Sets the background color visible behind the turning image.
+"Simple Zoom Transition":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/SimpleZoom.glsl
   guide: |
-    Zooms into the end image during the dissolve; `progress` / End Image controls blending into the target.
-    - **zoom_quickness**: How quickly the zoom ramps during the dissolve.
+    Zooms smoothly into the next image during a crossfade for clean camera-push transitions and cuts.
 
-Squares Wire:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/squareswire.glsl"
+    - `progress`: Advances the zoom transition into the end image.
+    - `zoom_quickness`: Controls how quickly the zoom accelerates during the blend.
+"Squares Wire":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/squareswire.glsl
   guide: |
-    Reveals a wireframe grid of squares wiping toward the end image; `progress` / End Image drives the blend.
-    - **smoothness**: Softness of the wipe or noise edge.
-    - **direction**: Normalized direction vector of the wipe or warp.
-    - **squares**: Grid resolution of the squares-wire wipe.
+    Wipes toward the next image using a wireframe square grid for techy, geometric scene transitions.
 
+    - `progress`: Advances the square-grid wipe into the end image.
+    - `squares` / `direction`: Sets grid resolution and the direction the wipe travels.
+    - `smoothness`: Softens the transition edge across the grid.
 Squeeze:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/squeeze.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/squeeze.glsl
   guide: |
-    Squeezes the start image horizontally with color separation into the end image; `progress` / End Image controls the blend.
-    - **colorSeparation**: RGB channel separation amount along the distortion.
+    Squeezes the start image horizontally with color fringe as it transitions into the next image for snappy cuts.
 
-Stereo Viewer:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/StereoViewer.glsl"
+    - `progress`: Advances the horizontal squeeze into the end image.
+    - `colorSeparation`: Adds color fringing during the squeeze.
+"Stereo Viewer":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/StereoViewer.glsl
   guide: |
-    Mimics a stereo/View-Master style viewer opening onto the end image; `progress` / End Image controls blending into the target.
-    - **zoom**: Zoom amount for fly-eye cells or stereo framing.
-    - **corner_radius**: Roundness of the stereo viewer corners.
+    Frames the transition inside a rounded dual-viewer window that zooms onto the next image for retro or playful cuts.
 
-Swap Transition:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/swap.glsl"
+    - `progress`: Advances the viewer transition into the end image.
+    - `zoom` / `corner_radius`: Controls view zoom and rounds the corners of the viewer frame.
+"Swap Transition":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/swap.glsl
   guide: |
-    Swaps cards in 3D perspective between start and end images; `progress` / End Image drives the blend.
-    - **perspective**: Amount of 3D perspective foreshortening.
-    - **depth**: How deep the 3D doorway or swap travels.
-    - **reflection**: Strength of the mirrored reflection under the doors/cards/cube.
+    Swaps two images like 3D cards in perspective with a reflection underneath for bold, dimensional transitions.
 
+    - `progress`: Advances the 3D card swap into the end image.
+    - `perspective` / `depth`: Sets 3D perspective depth and how far cards travel.
+    - `reflection`: Controls how strongly the reflection appears below the cards.
 Swirl:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/Swirl.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/Swirl.glsl
   guide: |
-    Swirls the start image into the end image; `progress` / End Image controls blending into the target image.
-    - **progress**: Blend amount from the start image into the End Image.
-
-TV Static:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/TVStatic.glsl"
+    Twirls the starting image into a swirl as it transitions into the next image for vortex or dreamlike cuts.
+"TV Static":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/TVStatic.glsl
   guide: |
-    Transitions through TV static noise into the end image; `progress` / End Image controls the blend.
-    - **offset**: Amount of TV-static displacement.
+    Transitions through flickering TV static noise into the next image for retro cuts, signal breaks, and glitches.
 
-Undulating Burn Out:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/undulatingBurnOut.glsl"
+    - `progress`: Advances the static transition into the end image.
+    - `offset`: Controls how strongly static noise shifts pixels during the transition.
+"Undulating Burn Out":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/undulatingBurnOut.glsl
   guide: |
-    Burns out from a center with an undulating edge into the end image; `progress` / End Image drives the blend.
-    - **center**: Normalized center point of the effect.
-    - **color**: Edge or fill color used during the transition.
-    - **smoothness**: Softness of the wipe or noise edge.
+    Burns out from a center point with a wavy edge into the next image for fiery, organic, or dramatic transitions.
 
-Water Drop:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/WaterDrop.glsl"
+    - `progress`: Advances the burn-out reveal into the end image.
+    - `center` / `color`: Moves where the burn starts and sets the glowing burn edge color.
+    - `smoothness`: Softens the wavy burn edge.
+"Water Drop":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/WaterDrop.glsl
   guide: |
-    Ripples like a water drop while revealing the end image; `progress` / End Image controls the blend.
-    - **speed**: How quickly the drop ripple expands relative to progress.
-    - **amplitude**: Strength of the wave or ripple distortion.
+    Ripples outward like a water drop hitting a surface as it reveals the next image for calm or fluid transitions.
 
+    - `progress`: Advances the water-drop transition into the end image.
+    - `amplitude` / `speed`: Controls how strong the water ripples look and how fast they expand.
 Wind:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/wind.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/wind.glsl
   guide: |
-    Blows the start image aside in wind streaks to reveal the end image; `progress` / End Image controls blending into the target.
-    - **size**: Width of the wind streak fringe.
+    Blows the starting image away in wind streaks to reveal the next image for breezy, dynamic scene transitions.
 
-Window Blinds:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/windowblinds.glsl"
+    - `progress`: Advances the wind transition into the end image.
+    - `size`: Controls how wide the wind streaks spread.
+"Window Blinds":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/windowblinds.glsl
   guide: |
-    Opens like horizontal window blinds into the end image; `progress` / End Image drives the blend.
-    - **progress**: Blend amount from the start image into the End Image.
-
-Window Slice:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/windowslice.glsl"
+    Opens horizontal slats like window blinds to reveal the next image for clean, graphic scene transitions.
+"Window Slice":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/windowslice.glsl
   guide: |
-    Slices the frame into vertical window strips wiping to the end image; `progress` / End Image controls the blend.
-    - **count**: Number of vertical window slices.
-    - **smoothness**: Softness of the wipe or noise edge.
+    Slices the frame into vertical window strips that wipe across to reveal the next image for modern transitions.
 
-Wipe Down:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/wipeDown.glsl"
-  source: "https://gl-transitions.com/"
+    - `progress`: Advances the vertical strip wipe into the end image.
+    - `count`: Sets how many vertical window slices appear.
+    - `smoothness`: Softens the edges of the wiping strips.
+"Wipe Down":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/wipeDown.glsl
+  source: https://gl-transitions.com/
   guide: |
-    Wipes downward from the start image into the end image; `progress` / End Image controls blending into the target.
-    - **progress**: Blend amount from the start image into the End Image.
-
-Wipe Left:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/wipeLeft.glsl"
+    Wipes downward from the top of the frame to reveal the next image for clean vertical scene transitions.
+"Wipe Left":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/wipeLeft.glsl
   guide: |
-    Wipes leftward from the start image into the end image; `progress` / End Image controls the blend.
-    - **progress**: Blend amount from the start image into the End Image.
-
-Wipe Right:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/wipeRight.glsl"
+    Wipes from right to left across the frame to reveal the next image for clean horizontal scene transitions.
+"Wipe Right":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/wipeRight.glsl
   guide: |
-    Wipes rightward from the start image into the end image; `progress` / End Image drives blending into the target.
-    - **progress**: Blend amount from the start image into the End Image.
-
-Wipe Up:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/wipeUp.glsl"
+    Wipes from left to right across the frame to reveal the next image for clean horizontal scene transitions.
+"Wipe Up":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/wipeUp.glsl
   guide: |
-    Wipes upward from the start image into the end image; `progress` / End Image controls the blend.
-    - **progress**: Blend amount from the start image into the End Image.
-
-Zoom In Circles:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/ZoomInCircles.glsl"
+    Wipes upward from the bottom of the frame to reveal the next image for clean vertical scene transitions.
+"Zoom In Circles":
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/ZoomInCircles.glsl
   guide: |
-    Zooms through circular cells into the end image; `progress` / End Image controls blending into the target.
-    - **progress**: Blend amount from the start image into the End Image.
-
+    Zooms through circular cells to reveal the next image for playful, graphic scene transitions.
 cube:
-  author: "Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/cube.glsl"
+  author: Automatically converted from https://www.github.com/gl-transitions/gl-transitions/tree/master/cube.glsl
   guide: |
-    Rotates like a 3D cube face from the start image to the end image; `progress` / End Image drives the blend.
-    - **reflection**: Strength of the mirrored reflection under the doors/cards/cube.
-    - **persp**: Perspective amount for the cube rotation.
-    - **unzoom**: How much the cube view pulls back during the turn.
-    - **floating**: Vertical offset of the reflected cube face.
+    Rotates the image like the face of a 3D cube into the next image with a floor reflection for bold transitions.
 
+    - `progress`: Rotates the cube face from the start image to the end image.
+    - `persp` / `unzoom` / `floating`: Sets 3D perspective, pull-back distance, and height above the reflection.
+    - `reflection`: Controls how strong the reflection looks underneath.

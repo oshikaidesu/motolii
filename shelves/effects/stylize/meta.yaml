@@ -1,1277 +1,835 @@
 am_blink:
   guide: |
-    Flips the layer fully on and off like a strobe or warning light — great for blinky titles, alarm UI, and rhythmic on-beat flashes.
-    - **Frequency**: How many full on/off blinks happen each second — low is a slow lighthouse pulse, high is a rapid strobe.
+    Flips the layer fully on and off on a rhythm like a warning light or strobe for blinky titles and beat flashes.
 
+    - `Frequency`: Sets how many full on-and-off blinks happen each second.
 am_bumpmap:
   guide: |
-    Turns bright and dark spots into raised relief under a sidelight — like embossing metal or stamped leather — while keeping the original colors. Great for logos, titles, and photos that need a tactile, carved feel.
-    - **Light Angle**: Moves the highlight and shadow around the relief so ridges catch light from a new direction.
-    - **Height**: Raises the bumps higher for deeper, sharper carving; lower values keep a gentle, almost flat texture.
-    - **Ambient**: Fills in the dark side of the relief — low feels dramatic and contrasty; high softens shadows so the whole surface stays readable.
-    - **Shine**: Adds a glossy hotspot on the ridges; turn it up for polished plastic or metal, down for matte cardboard.
+    Lights the layer as if bright and dark spots are raised or carved relief under a sidelight while keeping original colors.
 
+    - `Light Angle`: Moves the sidelight direction to shift highlights and shadows across the relief.
 am_checker:
   guide: |
-    Lays a classic checkerboard across whatever is solid in the layer — or cuts those squares out like a stencil. Handy for racing-flag looks, fashion graphics, playful title masks, and quick pattern overlays.
-    - **Count**: Packs more tiny squares, or opens into a few big tiles.
-    - **Color**: Paints the “on” squares in this tint (and its opacity).
-    - **Punch**: On punches the checkers out of the picture; off prints the checkers on top of it.
-    - **Angle**: Spins the whole board so the squares run diagonally or any other way.
+    Draws a checkerboard across solid parts of the layer—or cuts squares out like a stencil—for graphic patterns and masks.
 
+    - `Count`: Scales from large bold squares to a denser checkerboard grid.
 am_cmykhalftone:
   guide: |
-    Rebuilds the picture as overlapping cyan, magenta, yellow, and black print dots on angled screens — the look of a magazine page or pop-art poster. Reach for it when you want comic-book print, zine grit, or a retro press finish.
-    - **Amount**: Higher packs a finer, denser print screen; lower makes chunky, poster-size dots.
-    - **Strength**: Grows the dots more boldly in the darks so the print feels ink-heavy; lower keeps them sparse and delicate.
-    - **Black**: Pulls richer black ink into the shadows (0 stays cyan/magenta/yellow only).
-    - **Angle**: Rotates all four color screens together so the moiré pattern shifts.
+    Redraws the layer as overlapping cyan, magenta, yellow, and black print dots for comic, zine, or retro press looks.
 
+    - `Amount`: Shifts from coarse poster dots to a finer print-dot screen.
 am_contourgradient:
   guide: |
-    Paints a soft two-color wash that blooms outward from the silhouette — like a colored halo or sticker glow around text and shapes. Ideal for logo hits, soft neon auras, and gentle edge accents without hard outlines.
-    - **Color 1** / **Color 2**: The near-edge tint versus the outer fade of the halo.
-    - **Width**: How far the colored wash reaches away from the shape.
-    - **Alpha**: How visible that halo is — faint rim versus a bold colored aura.
-    - **Fill**: How much of the original picture stays inside; at 0 you mostly see the glowing rim.
-
+    Paints a soft two-color wash blooming outward from the silhouette like a colored halo or sticker glow around text and shapes.
 am_contourlines:
   guide: |
-    Draws stacked outline rings around solid areas — sticker borders, neon multi-strokes, or topographic-style contour lines hugging a logo. Best on transparent text and shapes so the rings have a clean edge to follow.
-    - **Color**: Tint of the outline rings.
-    - **Outset**: How far from the shape the outer rings can sit.
-    - **Width**: How thick each individual ring stroke looks.
-    - **Count**: How many concentric rings stack outward (more = denser contour nest).
-
+    Draws stacked outline rings around solid areas like sticker borders, neon multi-strokes, or contour lines hugging a logo.
 am_contourstrips:
   guide: |
-    Rebuilds the layer as stacked paper strips whose height rises with brightness or solidity — a ridge-line / paper-cut landscape. Use for topographic titles, paper-craft looks, or abstract height fields from photos and silhouettes.
-    - **Count**: How many strip bands cross the frame — few wide shelves, or many fine ridges.
-    - **Height**: How tall each strip rises where the source is bright or solid.
-    - **Angle**: Turns the whole stack so strips run horizontal, vertical, or diagonal.
-    - **Color 1** / **Color 2**: The gradient along each strip’s face, from the crest down the slope.
-
+    Rebuilds the layer into stacked paper-like strips whose height rises with brightness or solidity for ridge-line titles and paper-cut looks.
 am_datamosh:
   guide: |
-    Freezes the picture between Start and End, then smears it as if a video player skipped a keyframe — frozen chunks get dragged around by whatever motion comes next. Perfect for glitchy transitions, “broken stream” hits, or a sudden corrupted beat in a music video.
-    - **Start** / **End**: The window (in seconds from the layer start) where the freeze-and-smear happens; outside it the picture plays normally.
-    - **Intensity**: How far those frozen chunks get yanked — gentle drag at low values, wild smear trails when you push it up.
-    - **Block Size**: Bigger blocks look like coarse digital tiles sliding; smaller ones shred into finer scrapes.
-    - **Glitch** / **Bloom**: Glitch sprinkles RGB channel tears across random tiles; Bloom lets the smear keep growing and ghosting the longer the freeze runs.
-
+    Freezes the picture between a start and end time and drags frozen chunks along with later motion like a skipped video keyframe.
 am_dots:
   guide: |
-    Scatters a soft, evenly spaced field of colored dots over the layer — or turns the layer into a silhouette that the dots alone fill. Handy for comic screens, playful overlays, or a dotted texture that still follows your shape.
-    - **Scale**: Zooms the whole dot grid — large values space them out into sparse polka dots; small values pack a fine sprinkle.
-    - **Radius** / **Feather**: Radius grows each spot from a pinpoint to a fat blob; Feather softens the rim so dots look airbrushed instead of stamped.
-    - **Density**: How many dots land in each neighborhood — low is sparse and airy, high crowds the frame with overlapping spots.
-    - **Color 1** / **Color 2**: The two tints dots pick between at random; **Fill** leaves more of the original picture showing under the dots, while **Alpha** fades the dots themselves.
-
+    Scatters a soft, evenly spaced field of colored dots over the layer—or fills its silhouette with dots alone—for comic screens and accents.
 am_edgedetect:
   guide: |
-    Turns the shot into a dark field with bright lines only where colors meet — a classic outline pass for sketch looks, comic inking, or feeding another glow/neon effect. Flat, even areas stay black; busy contrast (hair, type, city windows) lights up first.
-    - **Strength**: Raises the white of those outlines so faint seams light up; keep it near the default for a clean sketch, crank it for harsh white line art that catches almost every seam.
-
+    Turns the shot dark with bright lines where colors meet for sketch looks, comic inking, or feeding glow and neon effects.
 am_edgeglow:
   guide: |
-    Finds the outlines in your layer and paints them as a neon glow over a darkened copy of the picture — night-city edges, logo rims, or a music-video outline bloom without redrawing the art.
-    - **Threshold**: Ignores weaker edges when raised, so only bold contours glow; lower it to catch fine detail and noise alike.
-    - **Blur** / **Spread**: Blur fattens the soft halo around each edge; Spread pushes that glow farther out from the hard outline.
-    - **Color**: The neon tint of the glow itself (pink by default).
-    - **Blend**: How much of the darkened original picture stays under the glow — 0 is glow-only night, higher values bring the plate back in.
-
+    Finds outlines in the layer and paints them as a glowing rim over a darkened image for night-city edges, logos, and music visuals.
 am_electricedges:
   guide: |
-    Traces a crackling, glowing outline around the layer’s silhouette that can jitter like live electricity when you animate Seed or Evolution — great for energy auras, sci-fi HUD frames, or a logo that feels electrified. Optional contour lines can stripe the inside too.
-    - **Distance** / **Thickness**: Distance reaches the outline farther from the shape; Thickness fattens the bright core of the bolt.
-    - **Distortion** / **Detail**: Distortion warps the outline into jagged lightning paths; Detail adds finer wiggles along that path.
-    - **Color** / **Glow color** / **Glow**: Color is the hard spark line; Glow color and Glow paint the softer halo around it.
-    - **Evolution** / **Seed**: Evolution morphs the crackle over time (animate it for living bolts); Seed picks a different random lightning pattern.
-
+    Traces a crackling, glowing outline around the layer's silhouette that jitters like live electricity for energy auras and sci-fi frames.
 am_emboss:
   guide: |
-    Flattens the picture into a gray relief that looks stamped or carved — bright on the lit side of each ridge, dark on the other — like a coin, watermark, or raised print. Useful for logo treatments, paper textures, or a quick “pressed into metal” look.
-    - **Light Angle**: Which direction the imaginary light comes from (in degrees), so highlights and shadows flip around the shapes.
-    - **Strength**: How deep the carve feels — low is a soft bas-relief, high pushes hard white/black edges that read almost like a line drawing.
-
+    Flattens the picture into a gray stamped or carved relief—bright on one side of each ridge and dark on the other—like a coin or watermark.
 am_fade:
   guide: |
-    Softly brings the layer from invisible to full at the start of its life, then dissolves it away again near the end — automatic intro/outro without keyframing opacity. Ideal for titles that ease on and off, or any clip that should gently arrive and leave.
-    - **In**: How many seconds the fade-up lasts from the layer’s start; longer feels slower and more cinematic, near 0 snaps in almost instantly.
-    - **Out**: How many seconds the fade-down lasts before the layer ends; longer eases out gently, near 0 cuts off abruptly.
-
+    Fades the layer smoothly in at its start and out near its end automatically without keyframing opacity for easy title and clip entrances.
 am_flicker:
   guide: |
-    Makes the whole layer blink and stutter in opacity like a failing bulb, old film projector, or haunted neon sign. Great for horror, glitchy UI, or a nervous energy hit without moving the artwork.
-    - **Frequency**: How often the blinks fire — low is occasional dips, high is rapid strobing.
-    - **Strength**: How deep each blink drops the layer toward invisible; low is a subtle shimmer, high nearly blacks out between flashes.
-    - **Seed**: Picks a different random blink rhythm so two layers don’t flash in sync.
-
+    Makes the whole layer blink and stutter in opacity like a failing bulb, old projector, or haunted sign for tension and glitchy UI.
 am_glowscan:
   guide: |
-    Lights up only a slice of the brightness range as a soft colored bloom — shadows, midtones, or highlights — while the rest of the picture stays normal. Animate Position to sweep a glowing “scan” from dark areas up through the bright ones, like a highlight pass or sci-fi reveal.
-    - **Position**: Which brightness band gets the glow — low favors deep shadows, high favors the brightest spots.
-    - **Width** / **Softness**: Width fattens the glowing band so more of the picture catches light; Softness feathers the band’s edges so the glow blends instead of cutting hard.
-    - **Blur** / **Intensity**: Blur spreads the bloom into a wider haze; Intensity brightens that haze from a hint to a hot flare.
-    - **Glow Color**: The tint of the bloom (cool cyan by default).
-
+    Lights up a slice of brightness—shadows, midtones, or highlights—as a soft colored bloom while keeping the rest of the picture normal.
 am_grid:
   guide: |
-    Overlays a clean lattice of lines across whatever is solid in the layer — or punches those lines out as cutouts. Handy for HUD frames, comic panel texture, architectural overlays, or a quick “behind bars / window mesh” look.
-    - **Count**: How many cells fill the frame — low is a big chunky lattice, high is a fine mesh.
-    - **Width**: How thick each line draws; near 0 the grid almost vanishes.
-    - **Angle** / **Stretch**: Angle rotates the whole lattice; Stretch squeezes cells into tall or wide rectangles instead of squares.
-    - **Color** / **Punch**: Color tints the drawn lines; Punch flips the look so the lines carve holes out of the picture instead of painting over it.
-
+    Overlays a clean grid of lines across solid parts of the layer—or punches lines out as cutouts—for HUD frames, mesh looks, and patterns.
 am_halftone:
   guide: |
-    Rebuilds the picture as a printed newspaper of dots that swell in dark areas and shrink in light ones — classic comic, pop-art, or screen-print texture. The original continuous tones disappear into a dotted plate.
-    - **Size**: Spacing of the dot grid — small packs a fine print, large makes bold comic spots.
-    - **Angle**: Tilts the whole screen of dots (default sits on a classic 45° print angle).
-    - **Colored**: Off stamps black dots on white; on fills each dot with the picture’s own color so you get a tinted pop-art print.
-
+    Rebuilds the picture as printed dots that grow larger in dark areas and smaller in light ones for comic, pop-art, or print textures.
 am_halftonelines:
   guide: |
-    Redraws the layer as engraved print lines that thicken in the shadows and thin out in the lights — like etching, old book illustration, or a fashion-editorial line screen. Two ink colors replace the original paint.
-    - **Amount**: How many lines pack across the frame — low is bold sparse hatching, high is a fine dense screen.
-    - **Strength**: How hard dark areas fill with thick ink versus staying open; push up for heavier, more contrasty hatching.
-    - **Angle** / **Phase**: Angle sets the slant of the lines; Phase slides the whole stripe pattern sideways so seams land where you want.
-    - **Color 1** / **Color 2**: Color 1 is the dark ink of the lines; Color 2 is the light paper (or fill) between them.
-
+    Redraws the layer as engraved print lines that thicken in shadows and thin in highlights for etching, book art, and editorial looks.
 am_innerglow:
   guide: |
-    Lights a soft colored halo along the *inside* of your shape’s edges — like a neon rim trapped under glass. Great for glowing logos, soft vignette rims on cutouts, or making type feel lit from within without spilling outside the silhouette.
-    - **Size**: How far the inner glow reaches from the edge toward the center — tight for a thin rim, large for a deep wash filling the shape.
-    - **Intensity**: How vivid that rim looks; low is a gentle kiss of light, high burns a strong colored edge.
-    - **Color**: The tint of the inner glow (white by default).
-
+    Lights a soft colored halo along the inside of your shape's edges like a neon rim trapped under glass for glowing logos and cutouts.
 am_iridescence:
   guide: |
-    Paints a flowing rainbow film over the solid parts of the layer — soap-bubble sheen, oil-on-water color, or holographic foil on logos and product shots. Transparent areas stay clear, so it hugs your cutout.
-    - **Scale**: Zooms the rainbow swirls — small values pack fine oily ripples; large values stretch into big color blobs.
-    - **Evolution**: Morphs the sheen pattern over time; animate it for a living, sliding hologram.
-    - **Hue Shift**: Slides the rainbow palette — same pattern, different starting colors.
-    - **Saturation** / **Alpha**: Saturation pushes from pale pearl toward vivid prism; Alpha decides how much of that film covers the original picture.
-
+    Paints a flowing rainbow film over solid parts of the layer like a soap bubble or holographic foil while keeping transparent areas clear.
 am_lensflare:
   guide: |
-    Drops a bright sun-like spot with a soft halo onto the picture — classic lens flare for sun hits, stage spots, or a flashy logo accent. Sits on top of whatever is already there.
-    - **Center**: Where the flare sits in the frame (drag to park it on a highlight or off to the side).
-    - **Radius**: How wide the glowing ball and its ring get — small for a pinpoint spark, large for a big soft sun.
-    - **Brightness**: How hot the flare burns; push past 1 for a blown-out, film-style bloom.
-    - **Color**: The tint of the light (warm cream by default).
-
+    Places a bright sun-like spot with a soft halo over the image for sun hits, stage lights, or flashy logo accents.
 am_lightglow:
   guide: |
-    Pulls a colored bloom only from the bright parts of the picture — streetlights, speculars, white type — and softens them into a dreamy glow. Use it for night-city bloom, soft neon, or making highlights feel hotter without washing the whole frame.
-    - **Size**: How far the glow spreads from those bright spots — tight for a crisp aura, huge for a milky haze.
-    - **Threshold**: How bright a pixel must be before it glows; raise it to catch only the hottest highlights, lower it to let midtones bloom too.
-    - **Intensity** / **Opacity**: Intensity pumps how strong the glow paint is; Opacity fades the whole glow layer in or out.
-    - **Color**: The tint of the bloom (warm gold by default).
-
+    Pulls a colored bloom from bright highlights—streetlights, reflections, or white type—for soft neon and dreamy light spill.
 am_lightning:
   guide: |
-    Draws a jagged, forked bolt between two points on the layer — storm flash, power strike, or sci-fi energy arc. The bolt sits over your artwork and can wiggle when you animate Evolution.
-    - **Start** / **End**: The two ends of the bolt; move them to aim the strike across logos, characters, or empty sky.
-    - **Width**: Thickness of the bright core — skinny for a fine spark, fat for a chunky bolt.
-    - **Detail**: How jagged and branched the path gets; low is almost a straight stroke, high zigzags with a fork.
-    - **Glow** / **Color**: Glow fattens the soft halo around the bolt; Color picks the spark tint (cool blue by default).
-
+    Draws a jagged, forked bolt of lightning between two points over your artwork for storm flashes, power strikes, and energy arcs.
 am_longshadow:
   guide: |
-    Casts a long, flat shadow from every opaque edge of the layer — the bold, graphic “long shadow” look from posters and flat design. Best on text, icons, and cutouts sitting over a clear or simple background.
-    - **Angle**: Which way the shadow stretches (in degrees), like rotating the sun around the art.
-    - **Length**: How far the shadow travels — short for a subtle cast, very long for that dramatic poster stripe.
-    - **Color** / **Alpha**: Shadow tint (black by default) and how solid it looks; lower Alpha for a softer cast.
-    - **Fade**: Softens the shadow as it gets farther from the shape — 0 stays solid all the way, higher values taper into nothing.
-
+    Casts a long, flat shadow from every solid edge for bold poster and flat-design graphics on text, icons, and cutouts.
 am_mosaic:
   guide: |
-    Breaks the picture into a grid of flat colored tiles — each square is one averaged color, like bathroom tile or a chunky low-res print. Use it for retro game looks, posterized backgrounds, or when you want detail to melt into big graphic blocks.
-    - **Count**: How many tiles fit across the layer — low numbers make huge slabs of color; high numbers keep more of the original detail in a fine mosaic.
-    - **Stretch**: Squashes or stretches the tiles into wide bricks or tall columns instead of perfect squares.
-    - **Offset**: Slides the whole tile grid so seams land where you want them (handy when a face or logo sits awkwardly on a cell edge).
-
+    Breaks the picture into a grid of flat colored tiles—each square averaged to one tone—for retro games, poster backgrounds, and blocks.
 am_ominodiffusion:
   guide: |
-    Crushes the picture into a tiny color palette and smears the leftover “wrongness” along a direction — think dithered print, error-crawl glitch, or living 8-bit paint that crawls when you animate Angle. Great for lo-fi titles, game nostalgia, and restless transitions.
-    - **Angle**: Which way the speckled crawl runs across the frame; animate it to make the dither swim.
-    - **Strength**: How far that crawl reaches — short for a tight grainy edge, long for streaks that drag across the whole layer.
-    - **Steps**: How many hops the crawl takes along that path; more steps look denser and busier.
-    - **Error Weight** / **Palette**: Error Weight makes the speckles louder or quieter; Palette picks how few colors the picture is allowed to keep (including your custom Color 1–6 swatches at higher settings).
-
+    Crushes the picture into a small palette and smears leftover color error along a direction for dithered print and crawling glitch looks.
 am_pixelate:
   guide: |
-    Turns every cell of a grid into one solid color sampled from the middle of that cell — classic chunky pixels, not soft averaged tiles. Perfect for 8-bit game vibes, privacy blurs on faces, or a hard digital zoom look; spin Angle and Stretch when you want diamond or brick pixels instead of a straight grid.
-    - **Size**: How big each pixel block is — small for fine mosaic, large for giant LEGO-like squares.
-    - **Stretch** / **Angle**: Stretch pulls blocks into rectangles; Angle rotates the whole pixel grid (try 45° for diamonds).
-    - **Offset**: Nudges where the grid sits so a key subject lands in the middle of a block, not on a seam.
-    - **Vignette**: Darkens toward each block’s edges so pixels feel scooped or beveled instead of flat.
-
+    Turns each grid cell into a single sampled color for chunky pixels, 8-bit game vibes, privacy blurs, or angled mosaic patterns.
 am_radialrays:
   guide: |
-    Paints solid sunburst spokes from a point across whatever is opaque in the layer — carnival graphics, logo starbursts, or a graphic “light rays” fill that hugs your cutout. Transparent areas stay clear, so the rays live inside the silhouette.
-    - **Center**: Where the spokes meet; drag it onto a logo, sun, or off to the side for a dramatic sweep.
-    - **Count**: How many rays fan out — few for bold wedges, many for a fine pinwheel.
-    - **Width**: How fat each spoke is; thin for hairline beams, wide for chunky pie slices.
-    - **Angle** / **Color** / **Alpha**: Angle spins the whole burst; Color tints the rays; Alpha fades them so more of the original picture shows through.
-
+    Paints solid sunburst spokes from a point across solid parts of the layer for carnival graphics, logo bursts, and graphic rays.
 am_radialshadow:
   guide: |
-    Throws long shadows outward from every opaque edge, as if a spotlight sits at Light and everything casts away from it — comic-book cast shadows, floating stickers with depth, or sun-behind-logo drama. The shadow only fills empty (transparent) space around the shape.
-    - **Light**: Where the imaginary lamp sits; move it to change which way shadows stretch and how they fan.
-    - **Length**: How far those shadows travel — short for a subtle lift, long for dramatic streaks across the frame.
-    - **Color** / **Alpha**: Shadow tint (black by default) and how solid it looks; lower Alpha for a softer cast.
-    - **Fade**: Softens the shadow as it gets farther from the shape — 0 stays solid all the way, higher values taper into nothing.
-
+    Throws long shadows outward from solid edges into transparent space as if lit from a spotlight for comic depth and floating stickers.
 am_rays:
   guide: |
-    Pulls glowing light streaks out from the bright parts of the picture, racing away from a Center point — god rays from a window, sun beams through trees, or a neon logo throwing volume light. Dim areas stay quiet; only hot highlights throw the beams.
-    - **Center**: The point the rays race away from (or toward, depending on framing); park it on the sun, a lamp, or behind a subject.
-    - **Length**: How far those beams stretch into the frame — short for a tight aura, long for cinematic shafts.
-    - **Threshold**: How bright a spot must be before it throws rays; raise it to catch only the hottest highlights, lower it to let softer glows join in.
-    - **Intensity** / **Color**: Intensity pumps how vivid the beams look; Color tints them (cool blue-violet by default).
-
+    Pulls glowing light streaks out from bright highlights away from a center point for sunbeams, window rays, and glowing logos.
 am_rgbsplit:
   guide: |
-    Pulls the red, green, and blue of your picture apart into colorful ghost fringes — the classic chromatic-aberration / VHS look for glitchy titles, music-video hits, and retro camera vibes.
-    - **Strength**: How far the color ghosts slide away from each other — tiny for a subtle fringe, high for bold rainbow separation.
-    - **Angle**: The direction those fringes travel (degrees), so you can push them sideways, up/down, or diagonally.
-    - **Center**: Which color stays put while the other two drift opposite ways — Red, Green, or Blue as the anchor.
-    - **Mode**: Light keeps soft overlapping fringes; Dark fills them solid; Mask shows only where all three still overlap; Luma makes brighter fringes more solid.
-
+    Pulls red, green, and blue apart into colorful ghost fringes for chromatic-aberration, VHS, and glitchy title accents.
 am_ribbon:
   guide: |
-    Paints a twisting, wavy ribbon across the solid parts of your layer — like a silk sash or neon strip weaving through a logo or cutout. Animate Phase to make it flow; flip Punch to cut the ribbon shape out of the picture instead.
-    - **Magnitude**: How wildly the ribbon wiggles sideways — low is almost straight, high snakes hard across the art.
-    - **Frequency**: How many bends fit along its path — low for long sweeping curves, high for tight zigzags.
-    - **Width**: How thick the ribbon stroke is.
-    - **Phase**: Slides the wiggle along the ribbon; keyframe it to make the sash crawl and twist over time.
-
+    Paints a twisting, wavy ribbon across solid parts of the layer—or cuts the ribbon shape out—for flowing sash or neon accents.
 am_roughenedges:
   guide: |
-    Chews into the silhouette with irregular bites so clean edges look torn paper, worn stickers, or a burnt cutout. Perfect for distressed titles, scrapbook frames, and handmade poster vibes.
-    - **Border**: How deep the chew reaches inward from the edge — small nicks the rim; large eats farther into the shape.
-    - **Roughness**: How ragged and uneven those bites look — low is gently worn, high is shredded and torn.
-    - **Scale**: Size of the tear pattern — fine for sandy wear, large for big chunky bites.
-    - **Evolution**: Morphs the tear pattern; animate it for edges that slowly crumble or burn away.
-
+    Chews into the silhouette with irregular bites for torn paper, worn stickers, distressed titles, or handmade poster edges.
 am_scanlines:
   guide: |
-    Lays dark horizontal bars across the picture like an old CRT TV or security-monitor feed — instant retro / cyber look for UI overlays, found-footage cuts, and synthwave frames.
-    - **Line Spacing**: Gap between the dark bars — tight for fine TV lines, wide for chunky monitor stripes.
-    - **Darkness**: How black those bars get; raise it for a heavy striped blackout, lower for a subtle dimming.
-    - **Roll Speed**: How fast the stripes crawl up the frame (uses time); 0 freezes them in place, higher values make that classic rolling-TV flicker.
-
+    Lays dark horizontal bars across the picture like an old CRT TV or security feed for retro, cyber, or found-footage looks.
 am_sharpen:
   guide: |
-    Crisps fine edges and texture so soft footage feels snappier — hair, type, product seams, and detail in a slightly soft clip. Go easy: too much rings bright halos around every edge.
-    - **Strength**: How hard edges and fine detail pop; low is a gentle polish, high is razor-crisp (and can look crunchy).
-    - **Radius**: How wide a neighborhood around each edge gets boosted — small keeps the crispness tight on fine detail; larger spreads the emphasis to broader contours.
-
+    Crisps fine edges and texture so soft footage feels snappier; keep it gentle so bright halos don't ring around edges.
 am_simplestarfield:
   guide: |
-    Scatters tiny stars in layers of depth over the opaque parts of your picture — night-sky fill on titles, space backdrops on cutouts, or sparkle sprinkled across a solid graphic. Transparent areas stay empty, so the field hugs your silhouette.
-    - **Position**: Shifts the whole star field (with parallax between near and far layers) — pan it like moving a camera through space.
-    - **Depth**: Flies you through the layers so nearer stars drift faster than distant ones.
-    - **Size**: How big each star speck is — keep it small for pinpricks; raise it for fat glowing dots.
-    - **Amount**: How densely the sky fills with stars.
-
+    Scatters tiny stars in depth layers over solid parts of the picture while leaving transparent areas clear for night-sky fills.
 am_smoothbevel:
   guide: |
-    Rounds the solid edges of text, logos, or cutouts into a soft, lit bevel — like molded plastic or embossed vinyl — with a highlight on one side and a shade on the other. Reach for it when flat graphics need a gentle 3-D rim without a hard carved look.
-    - **Size**: Widens the soft bevel band along the silhouette; low stays a tight lip, high fattens into a chubby rounded rim.
-    - **Light Angle**: Spins which side of the shape catches the bright edge versus the dark edge.
-    - **Depth**: Makes the lit/dark contrast feel steeper — a shallow pillow at low values, a deeper scoop when raised.
-    - **Highlight** / **Shadow**: The tint of the bright side and the dark side (defaults white and black); **Intensity** dials how strongly those tints paint over the original colors.
-
+    Rounds solid edges of text, logos, or cutouts into a soft lit bevel with a highlight and shade for a gentle molded look.
 am_softglow:
   guide: |
-    Lays a dreamy, blurred bloom over the picture — mostly from bright areas — like a soft beauty-filter haze or romantic music-video glow. Use it to sweeten faces, titles, or night lights without wiping out the sharp detail underneath.
-    - **Size**: How far the haze spreads — tight around highlights when low, a wide milky wash when high.
-    - **Brightness** / **Contrast**: Brightness lifts the glow hotter; Contrast makes that glow punchier in the mids instead of a flat wash.
-    - **Highlights**: Favors only the brightest spots when raised, so darks stay cleaner; lower lets the soft haze cover more of the frame.
-    - **Color** / **Blend** / **Opacity**: Color tints the glow (default rosy pink); Blend decides how much of that tint shows versus a white bloom; Opacity fades the whole glow in or out.
-
+    Lays a dreamy, blurred bloom—mostly from bright areas—over the picture for soft haze, romantic mood, or gentle highlight glow.
 am_star:
   guide: |
-    Plants one glowing star burst on the layer — a lens sparkle, magic twinkle, or anime glitter hit you can park anywhere. Ideal for accenting eyes, logos, jewelry, or a single “ding” flash in a title.
-    - **Position**: Where the star sits on the layer (center of the burst).
-    - **Radius** / **Brightness**: Radius grows the whole sparkle; Brightness turns it from a faint glint into a blazing flare (past 1 it starts to blow white-hot).
-    - **Points** / **Shine**: Points picks how many spikes (4–16); Shine pulls a softer halo farther out from the core when raised, or keeps a tighter spike when lowered.
-    - **Color** / **Alpha**: The star’s tint and how solidly it shows; **Blending Mode** changes how that tint mixes with the picture underneath (default is a bright screen-like add).
-
+    Places one glowing star burst on the layer like a lens sparkle or magic twinkle to accent eyes, logos, jewelry, or titles.
 am_starfield:
   guide: |
-    Fills whatever is solid in the layer with a deep night sky of layered stars — nearby ones drift farther than distant ones when you move Offset, so it feels like flying through space. Perfect for silhouettes, title cards, or turning a shape into a window onto the cosmos.
-    - **Offset**: Pans through the star field; animate it for a parallax fly-through (near stars race, far ones crawl).
-    - **Scale**: Zooms the whole field — low packs a dense sprinkle of tiny stars; high opens into sparse, large-spaced dots.
-    - **Brightness**: Lifts faint pinpricks into bold glowing stars; keep it low for a subtle night, push it for a sparkling galaxy fill.
-    - **Dark Matter**: Thickens dusty nebula patches that veil some stars — low is a clean clear sky, high adds cloudy dark blotches between the lights.
-
+    Fills solid parts of the layer with a deep starfield where near and far stars shift at different rates for space motion.
 am_stripes:
   guide: |
-    Draws repeating colored bands across solid areas — or cuts those bands out like a stencil — for racing stripes, hazard tape, fashion graphics, or a striped title mask. Animate Phase to make the bars scroll.
-    - **Count** / **Width**: Count packs more stripes into the frame (or opens into a few fat bars); Width fattens each painted band versus the gap between them.
-    - **Angle** / **Phase**: Angle spins the whole stripe set; Phase slides the pattern along its direction (keyframe Phase for a moving barber-pole scroll).
-    - **Color**: Tint (and opacity) of the painted stripes when Punch is off.
-    - **Punch**: On cuts the stripes out of the picture instead of painting over it; **Smoothing** softens hard stripe edges into a gentler blend.
-
+    Draws repeating colored stripes across solid parts—or cuts stripes out like a stencil—for racing bars, hazard tape, and patterns.
 am_unsharpmask:
   guide: |
-    Crisps edges and fine detail by boosting the difference between the sharp picture and a soft copy of it — the classic photo “clarity” look for titles, product shots, or slightly soft footage. Push it gently; too much turns into harsh halos.
-    - **Strength**: How wide a neighborhood it compares against — tiny values crisp micro detail, larger ones thicken the edge “pop” and can ring brighter outlines.
-    - **Amount**: How hard that edge pop is applied — low is a subtle polish, high is crunchy, almost oversharpened.
-    - **Threshold**: Above the midpoint it skips tiny soft differences so skin and flat areas stay smooth while strong edges still snap; below that it sharpens almost everything, including noise.
-
+    Crisps fine detail and edges by boosting contrast between the sharp image and a soft copy; use a light touch to avoid halos.
 am_vhs:
   guide: |
-    Makes the layer look like a worn VHS tape — colors smear sideways, fine TV lines stripe the picture, tape grain sparkles, and a rolling tracking band occasionally tears across the frame. Reach for it on retro titles, lo-fi music videos, found-footage moments, or anything that should feel recorded on cassette.
-    - **Color Bleed**: How far reds and blues smear sideways off the picture — low is a soft rainbow fringe; high looks like badly tracked tape color.
-    - **Smear**: How much the image streaks horizontally, as if the heads are dragging the frame.
-    - **Tracking**: How strong the rolling tear band is — the glitchy stripe that slides up the screen.
-    - **Noise**: How much sparkly tape grain and random white streaks pepper the picture.
-
+    Adds sideways color smear, fine TV lines, tape grain, and rolling tracking wear for retro VHS titles and lo-fi visuals.
 am_vignette:
   guide: |
-    Darkens (or fades out) the edges of the layer, leaving a brighter window in the middle — the classic “spotlight on the subject” look from film stills and photo lenses. Use it to pull eyes toward a face, logo, or product, or to age a shot with a soft vintage frame.
-    - **Size**: How large the clear center stays — larger keeps more of the picture bright; smaller squeezes the bright area into a tight oval.
-    - **Strength**: How deep the edge darkening goes — a light shade at low values, a heavy black border when high.
-    - **Roundness**: Shape of that bright window — lower feels more rectangular/boxy; higher rounds it into a soft oval.
-    - **Feather**: How soft the fade from bright center to dark edge is — sharp cut vs. a long, gentle falloff.
-
+    Darkens or fades out the outer edges of the layer to spotlight the center like a camera lens or stage light for portraits, logos, and mood.
 am_voronoicells:
   guide: |
-    Replaces the solid parts of the layer with a stained-glass mosaic of irregular cells, each tinted between two colors, with optional colored seams between them. Great for abstract backgrounds, cracked-ice textures, or turning a logo silhouette into a cellular pattern.
-    - **Scale**: How big each cell is — small values make a fine honeycomb; large values open into big, chunky tiles.
-    - **Phase**: Nudges the cell centers around; animate it to make the mosaic slowly crawl and reshape.
-    - **Line Width**: Thickness of the seams between cells — 0 hides the borders; higher values draw clearer outlines.
-    - **Color 1** / **Color 2**: The two fill tints cells pick between; **Line Color** paints the seams.
-
-ASCII Art:
+    Fills solid parts of the layer with an irregular stained-glass cell mosaic between two colors—with optional seams—for abstract fills and textures.
+"ASCII Art":
   author: "VIDVOX (Ported from https://www.shadertoy.com/view/lssGDj)"
   guide: |
-    Turns your footage into a retro terminal picture made of tiny characters (. : * o & 8 @ #). Replaces the layer — great for cyberpunk titles, hacker screens, or a quick low-fi look.
-    - **size**: Bigger values make chunkier letter blocks; smaller values pack denser, finer text.
-    - **gamma**: Push up to favor denser symbols in mid tones; push down to keep the picture airier and lighter.
-    - **tint** / **tintColor**: At 0 you keep the original colors; toward 1 the letters wash into tintColor (default green CRT).
-    - **alphaMode**: When on, dark empty cells go clear so the ASCII sits cleanly over whatever is behind.
+    Turns the image into a retro terminal grid made of text characters for cyberpunk titles, hacker screens, and lo-fi visuals.
 
-AudioLink Pulse:
-  author: Motolii (AudioLink-compatible layout)
+    - `size`: Shifts from chunky character blocks to a finer, denser text grid.
+    - `gamma` / `tint` / `tintColor`: Tunes brightness contrast and blends a color tint over the characters.
+    - `alphaMode`: Controls how transparency is handled in the character output.
+"AudioLink Pulse":
+  author: "Motolii (AudioLink-compatible layout)"
   license: MIT
   guide: |
-    Lights the layer with expanding color rings and beat flashes locked to the stage audio bus. Needs audio playing on the stage — no per-layer sound wiring.
-    - **Intensity**: How hard the pulse paints over the picture; 0 is off, past 1 gets neon-hot.
-    - **Wave Spread**: How far the bass rings travel from the center before they fade.
-    - **Bass / Treble**: Left leans on deep thumps; right leans on bright shimmer and highs.
-    - **Pulse Color**: The tint of the glow that rides on top of the original image.
+    Pulses expanding color waves and beat flashes across the layer in sync with stage audio for music-reactive visuals and live shows.
 
+    - `Intensity`: Controls how strongly the audio pulse paints over the image.
+    - `Wave Spread` / `Beat Flash`: Shapes how far radial waves travel and how hard beat flashes hit.
 aura:
   guide: |
-    Soft aura halo and subtle bloom lift for Kinetic Array Vism pack.
-    - **Glow**: Glow intensity.
-    - **Halo Radius**: Radius of the soft halo.
-    - **Aura Tint**: Tint color of the aura.
+    Adds a soft colored halo and gentle bloom lift around elements for glowing accents, energy looks, and dreamy highlights.
 
-Bevel Light (Sashimono):
+    - `Glow`: Controls how bright the glowing halo looks.
+    - `Halo Radius`: Widens or tightens how far the soft halo spreads.
+    - `Aura Tint`: Picks the color of the surrounding aura.
+"Bevel Light (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Carves a lit bevel along the silhouette so flat text or shapes look embossed or stamped. Best on transparent text/shapes — full-frame opaque video shows little edge to light.
-    - **縁の太さ**: How wide the raised (or sunken) rim is from the cut edge inward.
-    - **光の方位** / **光の高さ**: Where the highlight sits around the edge and how steep the light feels from above.
-    - **強さ** / **鋭さ**: Stronger values brighten the rim; sharper values make a tight specular glint instead of a soft sheen.
-    - **縁の形** / **へこませる**: Pick a straight, rounded, scooped, or stepped rim profile — or flip it so the edge looks pressed in.
+    Carves a lit raised or sunken rim along a cutout's edges so flat text and shapes look embossed or stamped.
 
+    - `縁の太さ` / `縁の形` / `ぼかし` / `へこませる`: Sets rim width, edge profile, edge softness, and whether the rim indents inward.
+    - `光の方位` / `光の高さ` / `強さ` / `鋭さ` / `光の色`: Angles the light, sets light height, boosts brightness, sharpens highlights, and picks light color.
+    - `合成`: Chooses how the bevel lighting blends over the layer.
 Bloom:
   author: VIDVOX
   guide: |
-    Soft glowing haze around bright spots, like camera lens bloom or dreamy film light. Keeps the sharp picture underneath and lifts a blurred glow on top.
-    - **blurAmount**: How far the glow spreads — low stays tight around highlights; high becomes a wide milky wash.
-    - **intensity**: How much of that glow you see. At 0 the layer looks unchanged; higher values make bright areas bloom harder.
+    Lifts a soft, milky glow around bright highlights while keeping crisp details underneath for dreamy light and lens bloom.
 
-Border (Sashimono):
+    - `blurAmount`: Widens the glow from a tight highlight halo to a broad, soft wash.
+    - `intensity`: Controls how strongly the glow layers over the image.
+"Border (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Draws a colored outline around whatever is opaque in the layer. Best on transparent text/shapes — solid full-frame footage gets a frame around the whole image.
-    - **太さ**: How thick the outline is. At 0 with no blur, the border disappears.
-    - **色** / **不透明度**: Outline color and how solid it looks over the background.
-    - **縁だけ**: Keeps only the outline ring and hides the original fill — handy for hollow title strokes.
-    - **ぼかし** / **ずらす X** / **ずらす Y**: Softens the outline into a glow, or slides just the border off the artwork for a drop-outline look.
+    Draws a colored outline around solid parts of the layer—or leaves only the outline—for text strokes, stickers, and frames.
 
+    - `太さ` / `色` / `不透明度`: Sets outline thickness, color, and visibility.
+    - `縁だけ` / `ぼかし`: Shows only the border or softens the outline edge.
+    - `ずらす X` / `ずらす Y`: Offsets the border horizontally and vertically for drop-outline effects.
 Boxinator:
   author: mojovideotech
   guide: |
-    Breaks the picture into a living grid of noisy boxes that shimmer and recombine over time. Replaces the layer with a blocky, glitchy mosaic — good for transitions or abstract fills.
-    - **grid**: How many cells across and down. Low counts look like big tiles; high counts get fine digital confetti.
-    - **rate**: How fast the cells flicker and reshuffle.
-    - **edge**: Gaps between boxes — near 0 they touch; higher values open dark seams in the grid.
-    - **randomize** / **blend**: More randomize scrambles cell brightness; blend decides how strongly the original picture still peeks through the noise.
+    Replaces the layer with a shifting grid of noisy blocks that shimmer and recombine over time for glitchy transitions and abstract fills.
 
-Circular Screen:
+    - `grid`: Sets how many block columns and rows divide the frame.
+    - `rate` / `randomize`: Controls how fast blocks animate and how randomly they change.
+    - `edge` / `blend` / `gamma`: Tunes cell border sharpness, mix balance, and brightness curve.
+"Circular Screen":
   author: VIDVOX
   guide: |
-    Draws concentric ripple rings from a chosen center and uses them as a screen, so bright and dark areas become wavy bulls-eye bands — great for vinyl-sleeve graphics or a hypnotic title card.
-    - **Sharpness**: Pushes outlines and ring contrast harder so the pattern snaps; dial down for a softer, washed screen.
-    - **Offset**: Slides the ripple phase so rings expand or shrink in place without moving the center.
-    - **Scale**: Packs rings tighter toward the middle or stretches them into wide, slow waves.
-    - **Colorize**: Leaves the screen in grayscale when low; raises it to tint the rings with the original colors.
-    - **Center**: Moves the bulls-eye point anywhere in the frame so rings orbit a face, logo, or corner.
+    Turns light and dark areas into concentric ring patterns radiating from a center point for vinyl art, op-art, and graphic titles.
 
-City Lights:
+    - `sharpness` / `colorize`: Sharpens ring contrast and adds color tinting to the bands.
+    - `scale` / `offset` / `center`: Scales ring spacing, shifts the pattern phase, and moves the ring center.
+"City Lights":
   author: VIDVOX
   guide: |
-    Pulls glowing outlines from the shot and blooms them into soft neon streaks — night-city windows, wet-street reflections, or a music-video haze over anything with clear edges.
-    - **Blur Amount**: Spreads those lights into a wider, dreamier bloom; keep it low for thin neon threads.
-    - **Intensity**: How strongly the bloom sits on top of the edge glow — gentle shimmer versus a bright wash.
-    - **Edge Intensity**: Makes the extracted outlines themselves brighter and hotter before they bloom.
-    - **Edge Threshold**: Hides faint outlines so only strong contours light up; raise it to quiet noisy backgrounds.
+    Extracts glowing edges from the image and blooms them into soft neon light streaks for night scenes, reflections, and music visuals.
 
-CMYK Halftone:
+    - `blurAmount` / `intensity`: Controls how wide the light bloom spreads and how brightly it shines.
+    - `edgeIntensity` / `edgeThreshold`: Sets how strongly outlines are picked out and ignores weaker edges.
+    - `erodeIntensity` / `erodeRadius`: Shapes and thins the glowing edge lines before blooming.
+"CMYK Halftone":
   author: zoidberg
   guide: |
-    Rebuilds the image as four angled grids of round print dots (cyan, magenta, yellow, black) — the classic four-color press look for retro posters, zines, and pop-art titles.
-    - **Grid Size**: Raises the gap between dots for a bold comic-dot feel, or lowers it for a tight newspaper screen.
-    - **Smoothing**: Feather how abruptly each dot fades at its edge; higher values look more ink-bled, lower values stay sharp and stamped.
+    Rebuilds the image from four angled grids of cyan, magenta, yellow, and black print dots for comic, poster, and zine looks.
 
-CMYK Halftone-Lookaround:
+    - `gridSize`: Shifts from bold, spaced print dots to a finer press screen.
+    - `smoothing`: Softens dot edges so gradients blend more smoothly.
+"CMYK Halftone-Lookaround":
   author: zoidberg
   guide: |
-    Turns the picture into overlapping cyan, magenta, yellow, and black print dots — like a comic or magazine page — and also blends neighboring dots so busy areas look fuller and less patchy than plain CMYK Halftone.
-    - **Grid Size**: Bigger spacing makes chunky, poster-like dots; smaller spacing packs a finer print screen that still reads as the original image from far away.
-    - **Smoothing**: Softens each dot’s rim so ink looks a bit fuzzy; keep it low for crisp round spots with hard cut edges.
+    Turns the image into overlapping cyan, magenta, yellow, and black print dots while blending neighboring dots for fuller color coverage.
 
-Color Shift (Sashimono):
+    - `gridSize`: Sets dot grid spacing from chunky graphic spots to fine print dots.
+    - `smoothing`: Controls how smoothly neighboring dots blend together.
+"Color Shift (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Slides red, green, and blue apart along a chosen direction so the picture gets that VHS / anaglyph fringe — handy for glitchy logos, transition hits, or a quick “broken monitor” mood.
-    - **ずれ**: How far the color layers pull apart in pixels; small values give a hairline rainbow edge, large values tear colors into clear ghosts.
-    - **角度**: Which way the fringe runs — horizontal for classic RGB split, angled for diagonal chroma trails.
-    - **強さ**: Scales that same split from none (0) to full (100); animate it for a punch-in chromatic hit.
-    - **並び**: Swaps which color leads, sits still, or trails (RGB, RBG, GRB, …) so the fringe palette flips without changing the amount.
+    Slides red, green, and blue layers apart along a chosen angle for VHS fringe, anaglyph looks, and glitchy title hits.
 
+    - `ずれ` / `角度`: Sets how far color layers separate in pixels and the direction of the shift.
+    - `強さ` / `並び`: Controls how strongly the shifted colors blend in and reorders the color sequence.
 crt_finish:
   guide: |
-    Gives the whole picture an old CRT-monitor finish: fine horizontal scan lines, a slight red/blue fringe toward the corners, soft film grain, a darkened rim, and a gentle brightness pulse. Perfect as a final polish on retro UI, arcade looks, or any shot that should feel like it’s on a tube TV.
-    - **Parallax**: Slides the picture a little left/right and up/down (like peeking past the glass) — useful for a subtle interactive tilt or a handheld CRT wobble when animated.
-
+    Adds a retro CRT monitor finish—fine scan lines, slight corner color fringe, grain, dark edges, and a gentle brightness pulse.
 depth_scanner:
   guide: |
-    Traces glowing cyan outlines around 3D shapes by how near or far they sit, then sweeps a hot magenta “scan” band through the scene like a sci-fi rangefinder. Built for 3D layers — ideal for HUD scans, security-cam reveals, or a tech readout that lights objects by distance.
-    - **Scan Distance**: How far into the scene the bright scan band sits — pull it nearer or deeper to park the pulse on a subject.
-    - **Band Width**: How thick that glowing scan stripe is — skinny for a laser sheet, wide for a soft foggy wash.
-    - **Outline Strength**: How hard the cyan silhouette lines show on object edges.
-    - **Auto Speed**: How fast the scan band breathes back and forth on its own; near 0 it stays put at Scan Distance.
+    Draws glowing cyan depth outlines around 3D shapes and sweeps a magenta scan band through depth for sci-fi HUDs and rangefinders.
 
-Dirty Lens:
-  author: "Inigo Quilez ported by @colin_movecraft and VIDVOX"
+    - `scanZ` / `band`: Sets the scan distance and how thick the sweeping depth band looks.
+    - `outline` / `speed`: Controls depth outline strength and how fast the scan sweeps.
+"Dirty Lens":
+  author: Inigo Quilez ported by @colin_movecraft and VIDVOX
   guide: |
-    Darkens the frame with blotchy smudges and fingerprints as if the camera glass never got cleaned — instant found-footage grit or a tired documentary close-up.
-    - **Dirt Size**: Grows fewer big greasy patches or shrinks into fine speckled grime.
-    - **Dirt Thickness**: How opaque the muck feels — a light haze versus heavy, almost black stains.
-    - **Dirt Shape**: Softens blotches into cloudy smudges or pinches them into sharper, more blotchy islands.
-    - **Dirt Spread**: Keeps dirt nearer the middle when low; opens it toward the edges so the corners look filthiest.
-    - **Dirt Seed**: Picks a different random dirt map without changing size or thickness — useful when one pattern sits on someone’s face.
-    - **Alpha Mode**: Original leaves transparency alone; Multiply darkens existing alpha with the dirt; Replace turns the dirt itself into the alpha mask.
+    Adds blotchy smudges and fingerprints across the frame like dirty camera glass for found-footage grit and raw realism.
 
+    - `Dirt Size` / `Dirt Thickness` / `Dirt Shape`: Scales smudge patches, sets grime thickness, and shapes the blotches.
+    - `Dirt Spread` / `Dirt Seed` / `Alpha Mode`: Controls how widely smudges spread, picks a new pattern, and sets transparency blending.
 Dither-Bayer:
   author: "Hugh Kennedy, adapted by David Lublin"
   guide: |
-    Crushes the picture into a chunky black-and-white pixel grid — like an old handheld game screen or a xeroxed flyer. Perfect for retro game looks, harsh lo-fi titles, or a quick print-shop vibe.
-    - **colorize**: At 0 you get pure black/white dots; push toward 1 and the original colors sneak back into those lit pixels.
-    - **matrixMode**: 2x2 is the chunkiest, most poster-like pattern; 4x4 sits in the middle; 8x8 looks finer and closer to a soft gray wash.
+    Turns the image into a crisp, ordered pixel grid for retro handheld game looks, zine prints, and graphic lo-fi styles.
 
+    - `colorize`: Blends from pure black-and-white dots toward tinted colors.
+    - `matrixMode`: Switches between 2x2, 4x4, and 8x8 dither grid sizes.
 Doodler:
   author: VIDVOX
   guide: |
-    Same wandering pen as the overlay — but it paints on a blank canvas instead of over video, so the frame fills with pure generative scribbles. Use as an abstract background, animated drawing plate, or ink that builds from nothing.
-    - **Pen Color**: The ink tint (and how opaque each stroke lands).
-    - **Tip Size**: Fat markers versus skinny pen lines.
-    - **Pen Start**: Where the tip begins (and returns after Erase All).
-    - **Eraser Mode** / **Erase All**: Flip Eraser Mode to scrub with Eraser Color; tap Erase All to wipe the whole drawing and reset to Pen Start.
+    Draws generative ink or colored scribbles across a blank canvas with a wandering pen for animated art and abstract backdrops.
 
-Doodler Overlay:
+    - `Pen Down` / `Eraser Mode` / `Erase All`: Lowers or lifts the pen, switches to eraser mode, or clears the canvas.
+    - `Auto Rate` / `Tip Size` / `Pen Start`: Controls drawing speed, brush tip size, and starting position.
+    - `Pen Color` / `Texture` / `Eraser Color`: Picks ink and eraser colors and adds surface texture.
+"Doodler Overlay":
   author: VIDVOX
   guide: |
-    A virtual pen wanders across your footage and scribbles color on top — like someone doodling live over the video. Great for playful graffiti trails, generative mark-making, or ink that slowly covers a scene.
-    - **Pen Down**: On keeps the tip drawing; off lifts it so the scribble freezes in place.
-    - **Auto Rate**: Higher makes the pen race around the frame; lower leaves slow, careful meanders.
-    - **Tip Size**: Bigger fatten the stroke into a marker blob; smaller keeps a thin pencil line.
-    - **Texture**: Raises the chance of skipped, speckled marks so strokes look dry or scratchy instead of solid.
+    Scribbles colorful pen trails over your footage as a virtual pen wanders across the frame for playful overlays and live ink.
 
-Dot Screen:
+    - `Pen Down` / `Eraser Mode` / `Erase All`: Controls whether the pen draws, erases, or clears strokes.
+    - `Auto Rate` / `Tip Size` / `Pen Start`: Sets stroke speed, tip width, and starting spot.
+    - `Pen Color` / `Texture` / `Eraser Color`: Chooses pen and eraser colors and adds texture to the marks.
+"Dot Screen":
   author: VIDVOX
   guide: |
-    Turns the picture into a newspaper / comic field of dots — bright areas swell into fat spots, shadows shrink to pinpricks. Instant printmaking or vintage magazine look without leaving the timeline.
-    - **sharpness**: Higher punches harder contrast between inked dots and empty paper; lower softens into a gentler gray wash.
-    - **angle**: Twists the whole dot grid — useful to avoid moiré or to match a print plate rotation.
-    - **scale**: Bigger packs denser, tinier dots; smaller opens into chunky poster spots.
-    - **colorize**: At 0 the dots stay monochrome; toward 1 they carry the original picture’s colors.
+    Converts the image into a comic or newspaper dot pattern where brights swell into larger spots and darks shrink to tiny dots.
 
+    - `sharpness` / `colorize`: Sharpens dot contrast and blends color back into the dot pattern.
+    - `scale` / `angle` / `center`: Changes dot spacing, tilts the dot grid, and moves the pattern center.
 dot_screen:
   guide: |
-    Turns the picture into a print-style field of light and dark dots — like a newspaper photo or comic book screen — in black-and-white contrast. Use it for halftone posters, photocopy looks, or a graphic print treatment on photos and type.
-    - **scale**: How coarse or fine the dot grid is — lower packs tiny print dots; higher opens into big, bold spots.
-    - **angle**: Rotates the whole dot screen, so the rows of dots tilt like a print plate alignment.
-    - **center_x**: Where the pattern is anchored in the frame (the screen’s pivot); nudge it to shift the dots without spinning them.
-    - **tSize_x**: How densely the dots are sampled across the picture — higher values tighten the screen into a finer print mesh.
-
-Double Vision:
+    Turns the image into a black-and-white halftone dot screen like a printed comic or newspaper photo for bold graphic looks.
+"Double Vision":
   author: VIDVOX
   guide: |
-    Ghosts the frame into twin offset copies that melt together — drunk-cam stagger, heat shimmer, or a glitchy twin of the same shot. Subtle for vibe; hard for a smash cut into unreality.
-    - **H Shift** / **V Shift**: How far the twin slides sideways and up/down from the original.
-    - **Shift Mix**: Favors the darker twin vs the brighter twin where they overlap (changes which ghost “wins”).
-    - **Original Mix**: Pulls more of the unshifted picture back in, or leans harder on the twin ghosts.
+    Offsets a ghostly twin copy of the frame that blends with the original for drunk-cam motion, heat haze, or surreal splits.
 
-Edge Blowout:
+    - `H Shift` / `V Shift`: Moves the twin copy horizontally and vertically.
+    - `Shift Mix` / `Original Mix`: Balances the strength of the shifted copy against the original frame.
+"Edge Blowout":
   author: VIDVOX
   guide: |
-    Draws a rectangle on the picture and stretches color from its borders — like wet ink bleeding past a frame, or a CRT edge melt. Great for warped TV bezels, stretched portraits, or surreal border smears.
-    - **Left Edge** / **Right Edge** / **Bottom Edge** / **Top Edge**: Place the four sides of the bleed box on screen.
-    - **Horizontal Bleed** / **Vertical Bleed**: Choose whether color smears sideways, up-down, or both.
-    - **Inside Bleed**: On → stretch color across the interior of the box; off → leave the middle alone.
-    - **Outside Bleed**: On → smear past the box into the surrounding frame; off → keep the outside untouched.
+    Stretches colors outward from the borders of a rectangular region like bleeding ink or a melted frame edge.
 
-Edge Detect (Sashimono):
+    - `Left Edge` / `Right Edge` / `Bottom Edge` / `Top Edge`: Sets the four sides of the region that triggers edge stretching.
+    - `Horizontal Bleed` / `Vertical Bleed` / `Inside Bleed` / `Outside Bleed`: Chooses which directions and sides colors bleed into.
+"Edge Detect (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Turns the picture into bright contour lines wherever tones meet — like a quick pencil outline of faces, logos, or product shots. Use it for comic-line looks, title strokes, or a HUD-style wireframe over live video.
-    - **強さ**: Raise it and faint borders light up hard; lower it and only the boldest contrasts stay as thin wisps (0 draws nothing).
-    - **太さ**: Widens how far each outline samples, so lines go from hairline (1) to chunky chalk strokes.
-    - **方法**: ソーベル leans harder on up/down and left/right borders for a punchier map; プレウィット keeps a flatter, more even line.
-    - **元の絵に重ねる**: Off replaces the shot with white-on-black outlines; on paints those lines glowing on top of the original picture.
+    Turns brightness and color edges into bright outline lines—optionally over the original image—for sketch, comic, or HUD looks.
 
-Edge Trace:
+    - `強さ` / `太さ`: Raises edge line brightness and thickens the extracted strokes.
+    - `方法` / `元の絵に重ねる`: Switches the edge detector style and composites outlines over the source image.
+"Edge Trace":
   author: VIDVOX
   guide: |
-    Softens the frame a little, then carves dark (or bright) traced lines along every contour — a hand-inked comic / woodcut feel that still keeps some of the original color underneath.
-    - **Intensity**: How hard the traced lines dig in; near 0 the soft picture barely changes, high values carve deep graphic strokes.
-    - **Spread**: Pulls the outline farther from the true edge so strokes look thicker and coarser; keep it low for fine, close tracing.
-    - **Invert Lines**: Off etches dark lines into the soft image; on flips to bright engraved ridges instead.
+    Softens the image slightly and carves traced dark or light contour lines along edges for hand-inked or woodcut-style looks.
 
+    - `intensity`: Controls how deeply the traced lines cut into the image.
+    - `spread`: Widens how far the traced contour effect reaches.
+    - `invert_lines`: Flips between dark and bright traced lines.
 Edges:
   author: VIDVOX
   guide: |
-    Rebuilds the shot as a glowing edge map — only the contours shine, everything else falls away. Great for neon wireframes, tech HUD overlays, or punching a graphic outline before you composite.
-    - **Intensity**: Brightens the surviving edge lines; crank it for hot neon strokes, ease off for a quieter sketch.
-    - **Threshold**: Hides weak, noisy outlines so only strong borders remain; raise it to quiet busy backgrounds.
-    - **Sobel**: On punches left/right and up/down borders harder; off keeps a milder, more even outline.
-    - **Opaque**: On fills non-edge areas with solid black; off leaves those areas clear so the outline can sit over other layers.
+    Rebuilds the shot into glowing edge outlines while dropping flat areas for neon wireframes, HUDs, and graphic line art.
 
+    - `intensity` / `threshold`: Boosts edge brightness and filters out softer contrast edges.
+    - `sobel` / `opaque`: Switches the edge filter mode and keeps the output solid.
 Emboss:
   author: VIDVOX
   guide: |
-    A fast gray (or tinted) stamp relief that makes flat footage look pressed into metal or paper. Handy for quick logo treatments, retro print posters, or giving UI panels a raised button feel.
-    - **Intensity**: Stronger values carve deeper light/dark ridges; lower values keep a subtle pressed hint.
-    - **Colorize**: At 0 you get a pure gray relief; toward 1 the ridges pick up the original colors.
-    - **Brightness**: Lifts or sinks the mid-gray base of the stamp — higher feels chalkier and lighter, lower feels darker and more engraved.
+    Creates a quick gray or tinted stamped relief that makes flat footage look pressed into metal or heavy paper.
 
-Emboss (Sashimono):
+    - `intensity`: Carves stronger light-and-dark relief depth.
+    - `colorize` / `brightness`: Adds color tinting to the relief and shifts overall brightness.
+"Emboss (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Carves the picture into a lit relief — bright on the lit side, shaded on the far side — like stamped metal, engraved titles, or a raised logo plate. Works on photos, text, or any flat graphic you want to feel carved.
-    - **光の方向**: Spins where the highlight sits (degrees around the frame; 0 lights from the right, like classic photo apps).
-    - **高さ** / **取り込み幅**: 高さ deepens the hills and valleys; 取り込み幅 samples farther out so the ridges look broader and softer instead of razor-thin.
-    - **量**: How far the relief replaces the original — 0 leaves the untouched picture, 100 goes fully embossed.
-    - **高さの基準** / **元の色を残す**: Pick brightness, each color channel, or opacity as the “height map”; turn 元の色を残す on to keep the original hues under the lighting, or off for a gray carved stone look.
+    Carves the picture into a lit relief—bright on the lit side and shaded on the far side—for stamped metal or engraved titles.
 
-Fill Background (Sashimono):
+    - `光の方向` / `高さ` / `量`: Sets the light angle, relief height, and embossing strength.
+    - `高さの基準` / `元の色を残す` / `取り込み幅`: Chooses what drives relief height, keeps source colors, and sets sample width.
+"Fill Background (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Slips a solid colored plate behind the layer — with optional padding and rounded corners — so transparent text or stickers sit on a clean card. Perfect for lower-thirds, emoji/sticker packs, or giving cut-out footage a neat backdrop.
-    - **色** / **濃さ**: Backdrop tint and how solid it looks (濃さ 0 is invisible; 100 is fully painted).
-    - **角の丸み**: Rounds the plate’s corners into a soft card; 0 keeps sharp rectangle corners.
-    - **上の余白** / **下の余白** / **左の余白** / **右の余白**: Grow or shrink the plate past the artwork on each side (negative values pull the plate inward).
-    - **背景だけ**: Shows only the colored plate and hides the original artwork — useful when you want the card shape by itself.
+    Places a solid colored plate behind the layer with padding and rounded corners so text or cutouts sit on a neat card.
 
+    - `色` / `濃さ` / `角の丸み`: Sets the backdrop color, opacity, and corner roundness.
+    - `上の余白` / `下の余白` / `左の余白` / `右の余白`: Expands padding around each side of the layer.
+    - `背景だけ`: Shows only the background plate without the layer on top.
 film:
   guide: |
-    Flickering old-movie speckles wash over the picture — brighter spots get a livelier shimmer, like stock footage shot on celluloid. Reach for it when a clean digital plate needs a quiet “shot on film” pulse, a retro title bed, or a black-and-white projection mood.
-    - **intensity**: How loud that shimmer sits on the picture — near 0 the plate stays clean; past 1 the speckles shout and the frame feels restless.
-    - **grayscale**: On drains the color so you get a classic silver-screen still; off keeps the original hues under the grain.
-
+    Washes flickering old-film speckles over the image—stronger in brighter areas—for vintage projection and celluloid texture.
 fine_grain:
   guide: |
-    Lays a fine photographic grit over the whole frame — like paper texture or film emulsion — with the speckles staying put or “boiling” every few frames. Use it to warm sterile CG, give photos a print finish, or match a dusty archival look without rewriting the colors.
-    - **amount**: How heavy the grit looks — a soft dusting at low values, a thick emulsion when you push it up.
-    - **size**: Coarsens the speckles into bigger flakes, or packs them into a fine powder that holds up at any picture size.
-    - **Boil every (frames; 0 still)**: How often the grain pattern re-rolls — 0 freezes one still pattern; 1 dances every frame; higher numbers hold a pattern for a few frames before jumping.
-    - **shadows** / **mids** / **highlights** / **colour**: Bias grit into darks, midtones, or brights (raise one band to put more texture there); colour tints the speckles with RGB flecks instead of plain gray.
-
-Flash (Sashimono):
+    Lays fine photographic or paper grain across the frame—weighed by brightness—for natural texture on clean CG or video.
+"Flash (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Soft colored light spills outward from your layer’s solid areas — like a camera flash catching a logo or title. Great for punchy logo hits, stinger flashes, or giving flat graphics a luminous halo without rebuilding them.
-    - **強さ**: Turn up for a brighter, denser wash of light; turn down toward a faint rim glow, or 0 to kill the flash.
-    - **光色**: Picks the flash tint (and how opaque that tint is) — white for a clean pop, warm or neon hues for styled hits.
-    - **サイズ固定**: On keeps the glow tight and close to the edges; off lets it bloom farther across the frame.
+    Spills soft colored light outward from solid areas like a camera flash hitting text, logos, or graphic cutouts.
 
+    - `強さ`: Increases how bright and wide the flash spill reaches.
+    - `光色` / `サイズ固定`: Picks the flash light color and locks the layer bounds during the flash.
 Flipbook:
   author: VIDVOX
   guide: |
-    Turns live footage into a page-turning flipbook: the picture freezes, then peels away to reveal a fresh frame. Use it for scrapbook intros, zine-style edits, or playful transitions that feel handmade.
-    - **Flip Rate**: Higher values flip to the next held frame sooner; near 0 the page turns very slowly.
-    - **Stretch Mode**: On stretches the incoming page as it peels in; off slides the new frame across without stretching.
-    - **Flip Direction**: Chooses which edge the page peels from — Left, Right, Up, or Down.
-    - **Hold Time**: How long each flipped frame sits still before the next turn starts; 0 flips continuously.
+    Turns live footage into a page-flipping flipbook that holds frames and peels them away for handmade or zine transitions.
 
-Frosted Glass:
+    - `flipRate` / `holdTime`: Controls how fast pages flip and how long each frame holds before flipping.
+    - `stretchMode` / `flipDirection`: Stretches or peels frames and sets which direction the page turns.
+"Frosted Glass":
   author: geeks3d
   guide: |
-    Scrambles nearby pixels into a milky, frosted-glass haze so sharp detail melts into a soft translucent blur. Ideal for privacy blurs, dreamy overlays, or putting text over busy footage without fighting the background.
-    - **Magnitude**: Raise for a heavier frost that smears farther; keep low for a light mist that still reads the original.
-    - **Seed**: Shuffles which neighboring colors get mixed where — same frost strength, a different speckled pattern.
+    Scatters nearby pixels into a milky frosted-glass blur for privacy screens, soft overlays, or readable text over busy video.
 
+    - `Magnitude`: Increases how heavy and milky the frosted blur looks.
+    - `Seed`: Picks a different random frost grain pattern.
 Gloom:
   author: VIDVOX
   guide: |
-    Softens the picture and gently pulls it darker, like a moody film wash that sinks midtones into shadow. Reach for it when you want a melancholic grade, a night-time veil, or a quiet contrast to bright glow looks.
-    - **Blur Amount**: Higher values spread the soft darkening farther and creamier; low values keep edges clearer with only a light gloom.
-    - **Intensity**: How strongly the darkened soft look replaces the clean picture — 0 leaves the original, 1 goes fully gloomy.
+    Softens the picture and deepens midtones into a dark, moody film wash for melancholic grades and night atmosphere.
 
-Glow (VIDVOX):
+    - `blurAmount`: Widens how far the soft mood haze spreads.
+    - `intensity`: Controls how strongly the dark, moody wash applies.
+"Glow (VIDVOX)":
   author: VIDVOX
   guide: |
-    Soft multi-scale bloom that brightens and radiates light from luminous areas while punching up contrast. Perfect for neon signs, title glows, music-video polish, or making highlights feel ethereal.
-    - **Intensity**: At 0 the layer stays untouched; push toward 1 for a stronger, brighter bloom with more punch in the lights.
-
+    Radiates a soft, multi-scale bloom from bright highlights with extra contrast punch for neon signs, titles, and dreamy polish.
 Glow-Fast:
   author: VIDVOX
   guide: |
-    A quicker cousin of the VIDVOX glow — bright spots bloom soft and punchy, with an extra knob for how far the bloom spreads. Handy when you want neon or highlight glow but need a lighter, more controllable spread than the full Glow.
-    - **Intensity**: Raises the bloom brightness and contrast punch; drop toward 0 for a subtle halo, or 1 for a full luminous wash.
-    - **Blur Amount**: Higher spreads the glow farther into a soft haze; lower keeps the bloom tight around bright edges.
+    Adds a fast, punchy bloom around bright spots with a direct spread control for lighter neon and highlight glows.
 
-God Rays:
+    - `intensity`: Controls how brightly highlights glow.
+    - `blurAmount`: Sets how wide the bloom spreads around bright areas.
+"God Rays":
   author: VIDVOX
-  source: "https://github.com/neilmendoza/ofxPostProcessing/blob/master/src/GodRaysPass.cpp"
+  source: https://github.com/neilmendoza/ofxPostProcessing/blob/master/src/GodRaysPass.cpp
   guide: |
-    Bright areas cast soft beams of light that streak toward a chosen spot — like sunlight pouring through trees or a stage spotlight haze.
-    - **lightDirDOTviewDir**: Raise for stronger, brighter shafts; drop to 0 and the beams vanish completely.
-    - **lightPositionOnScreen**: Drag this to the place the beams should aim toward (the “sun” on screen).
-    - **quality**: Low / Mid / High — higher looks smoother and fuller, at a bit more cost.
+    Casts soft light beams from bright areas toward a chosen spot like sunlight through trees or stage spotlight haze.
 
-Gradient (Sashimono):
+    - `lightDirDOTviewDir`: Controls how bright and strong the light shafts look.
+    - `lightPositionOnScreen`: Moves where the light beams converge on screen.
+    - `quality`: Trades smoother light rays against faster playback.
+"Gradient (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Washes a two-color fade across your layer — linear band or circular glow — great for title fills, sky washes, and soft color overlays.
-    - **強さ**: How much of the fade replaces the original colors (0 leaves the picture alone; 100 paints the full ramp).
-    - **開始色** / **終了色**: The two ends of the fade.
-    - **形状**: 線形 stretches a band in one direction; 円形 radiates from the center like a spotlight.
-    - **角度**: Turns the linear fade (0 ≈ top→bottom; 90 ≈ right→left).
+    Washes a linear or circular two-color gradient across the layer for title fills, backdrops, and color overlays.
 
+    - `強さ` / `開始色` / `終了色`: Sets gradient blend strength and picks the start and end colors.
+    - `色の混ぜ方` / `形状` / `角度` / `幅`: Chooses smooth S-curve or straight blend, linear or circle shape, angle, and width.
+    - `中心 X` / `中心 Y` / `合成`: Moves the gradient center and sets how it composites with the layer.
 grain:
   guide: |
-    Turns soft fades and see-through edges into a scatter of solid dots — like a risograph print or screened ink — so gradients thin out as sparse grains instead of a smooth wash. Ideal for stencil logos, poster fades, and any shape that should feel stamped rather than feathered.
-    - **Grain size**: Bigger values make chunky print dots; smaller values sprinkle a finer screen across the fade.
-    - **seed**: Picks a different random scatter of dots without changing the look’s weight — useful when two layers need mismatched grain patterns.
-
+    Turns soft fades and see-through edges into scattered solid grains—like a risograph print—so gradients thin out into crisp dots instead of a smooth wash.
 halftone:
   guide: |
-    Rebuilds the picture as a print-shop dot screen — classic comic and magazine dots whose size follows light and dark. Reach for posters, pop-art titles, zine grit, or a newspaper finish over live video.
-    - **radius**: How large each print cell is — low packs a fine magazine screen; high makes fat, poster-size dots.
-    - **rotateR** / **rotateG** / **rotateB**: Twists the red, green, and blue screens independently so color plates sit at different angles (the classic print moiré trick).
-    - **scatter** / **shape**: Scatter jitters dots off the perfect grid for a hand-printed feel; shape picks round, elliptical, line, or square dots.
-    - **blending** / **greyscale**: Blending mixes the dotted print back over the original plate; greyscale collapses it to a black-and-white newsprint look.
-
-Halo Glow:
+    Rebuilds the picture as a print-shop dot screen where dot size follows light and dark for comics, pop-art titles, and zine looks.
+"Halo Glow":
   author: PALF MovieWorks
   license: MIT
-  source: "https://github.com/palf-gh/HaloGlow"
+  source: https://github.com/palf-gh/HaloGlow
   guide: |
-    Multi-scale screen glow with soft-knee extraction, HDR-safe octave roll-off, and two-colour tint.
-    - **Intensity**: Overall effect strength.
-    - **Size**: Scale of the pattern or kernel.
-    - **Threshold**: Brightness cutoff for the effect.
-    - **Threshold Softness**: Softness of the glow extraction knee.
-
+    Spreads a soft, multi-layered halo from bright highlights for dreamy light spill, stage glow, and luminous accents.
 halo_glow:
   guide: |
-    Pulls a soft, layered halo from the bright parts of the layer — like stage light spilling past a logo or a dreamy lens bloom around highlights. Perfect for title hits, neon signs, product sparkle, or warming a flat graphic without redrawing it.
-    - **intensity** / **size**: Intensity brightens the bloom; size stretches how far that soft light reaches from the hot spots.
-    - **threshold** / **Threshold Softness**: Threshold decides how bright a spot must be before it glows; Softness eases that cutoff so the glow ramps in gently instead of a hard on/off.
-    - **width** / **height** / **falloff**: Stretch the bloom sideways or tall for oval streaks; falloff decides how quickly the outer wash fades away.
-    - **colour1** / **colour2** / **colourStrength**: Tints the cool-to-hot glow between two colors; Strength decides how much of that tint replaces the natural highlight color.
-
-Highlighter Overlay:
+    Pulls a soft, layered halo from bright parts of the layer like stage light past a logo or lens bloom around highlights.
+"Highlighter Overlay":
   author: VIDVOX
   guide: |
-    Draws a translucent marker-style box over the picture so you can call out a face, product, or UI region without covering it.
-    - **Box Width** / **Box Height**: How wide and tall the highlight rectangle is.
-    - **Box Center**: Where the box sits on screen.
-    - **Border Size**: Thicker values grow the outer rim; thinner keeps a slim frame around the fill.
-    - **Fill Color** / **Border Color**: Tint and opacity of the inside wash versus the outline.
+    Draws a marker-style highlight box with a colored border over the picture to call out a face, product, or UI region.
 
-Holospot Prism:
+    - `Box Width` / `Box Height` / `Box Center`: Sets the width, height, and screen position of the highlight box.
+    - `Border Size` / `Fill Color` / `Border Color`: Adjusts border thickness and picks the interior tint and outline colors.
+"Holospot Prism":
   author: Dmitry Kurash
   license: MIT
-  source: "https://github.com/dmitrykurash/holospot"
+  source: https://github.com/dmitrykurash/holospot
   guide: |
-    Turns the layer into shimmering holographic foil — CD-rainbow streaks that shift as if you were tilting a sticker under a lamp.
-    - **Pattern**: Linear stripes, Concentric (CD) rings, or Radial spokes — pick the rainbow layout.
-    - **Pitch (nm)**: Lower packs denser rainbow lines; higher spreads them into broader color bands.
-    - **Auto Tilt Speed**: Leaves the foil gently rocking so colors keep swimming; 0 freezes the look.
-    - **Foil Blend**: 1 is full hologram; lower mixes more of your original picture back in.
+    Turns the layer into shimmering holographic foil with rainbow streaks that shift as if tilted under a light for stickers and badges.
 
-Inner Halftone (Sashimono):
+    - `Pattern` / `Pitch (nm)` / `Groove Depth (nm)` / `Groove Angle`: Chooses stripe, ring, or radial rainbows and shapes the foil groove spacing, depth, and angle.
+    - `Tilt X` / `Tilt Y` / `Auto Tilt Speed` / `Fan Spread`: Angles the virtual tilt, animates automatic tilting, and widens rainbow spread.
+    - `Roughness` / `Waviness` / `Micro Wear` / `Lacquer Tint` / `Foil Blend`: Tunes surface sheen, ripples, wear, tint, and how strongly the foil blends in.
+"Inner Halftone (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Prints a comic-style shadow as a grid of dots *inside* the shape — offset so it reads as depth, not a flat tint.
-    - **X** / **Y**: Nudges the dotted shadow left/right and up/down relative to the artwork.
-    - **間隔**: Gap between dots — small feels like fine print; large becomes chunky poster dots.
-    - **点の大きさ**: Bigger dots fill the shadow darker; smaller ones leave more of the picture showing through.
-    - **強さ**: How fully the shadow becomes dots versus a smooth shade (100 is fully dotted).
+    Prints an offset grid of comic-style shadow dots inside a shape so titles and cutouts gain depth and print texture.
 
-Inner Outline (Sashimono):
+    - `X` / `Y` / `ぼかし`: Shifts the dotted shadow horizontally and vertically and softens its edge.
+    - `濃さ` / `色` / `合成`: Sets shadow opacity, picks the dot color, and chooses how it blends over the layer.
+    - `並び` / `間隔` / `点の大きさ` / `強さ`: Chooses diamond or square dots and sets dot spacing, size, and strength.
+"Inner Outline (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Traces a colored rim along the *inside* edge of opaque shapes — sticker borders, cutout titles, or a clean frame without growing outside the silhouette.
-    - **太さ**: How deep the rim reaches inward from the edge.
-    - **色**: Tint of the rim (and its own transparency).
-    - **ぼかし**: Softens the rim into a gentle feather; 0 keeps a crisp line.
-    - **縁だけ残す**: On → keep only the rim and drop the fill; off → rim paints over the existing picture.
+    Traces a colored rim along the inside edge of solid shapes so cutouts and text get a border without expanding outward.
 
-Inner Shadow (Sashimono):
+    - `太さ` / `ぼかし` / `濃さ`: Sets how far inward the rim reaches, softens its edge, and controls opacity.
+    - `色` / `合成`: Picks the rim color and sets how it blends over the layer.
+    - `縁だけ残す` / `角ばらせる`: Shows only the inner rim or keeps corners sharper.
+"Inner Shadow (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Casts a soft shadow *inside* the opaque shape — like a recessed stamp or embossed cutout — so titles and stickers feel sunk into the layer instead of floating on top.
-    - **X** / **Y**: Nudge the inner shade left/right and up/down so light seems to come from the opposite corner.
-    - **ぼかし**: Softens the shade into a feathered recess; leave at 0 for a hard carved edge.
-    - **濃さ**: How deep and ink-heavy the recess looks (0 is invisible; 100 is full strength).
-    - **色**: Tint of the shade — black for classic inset depth, or a hue for colored underlighting.
+    Casts a soft shadow inside solid shapes like a recessed stamp so text and stickers feel sunk into the layer.
 
+    - `X` / `Y`: Moves the inner shadow horizontally and vertically to set light direction.
+    - `ぼかし` / `濃さ`: Softens the shadow edge and controls how dark or strong it looks.
+    - `色` / `合成`: Picks the shadow color and sets how it composites over the layer.
 Kaleidoscope:
   author: VIDVOX
   guide: |
-    Mirrors a wedge of the picture around a center point into a radial, mirrored pattern — party lights, music-video psychedelia, or a logo that blooms into a snowflake.
-    - **sides**: How many mirrored slices fan out (few = bold pie wedges; many = dense crystal facets).
-    - **angle**: Twists the whole pattern so the facets spin without moving the center.
-    - **slidex** / **slidey**: Slide which part of the image feeds each wedge — useful when a face or logo sits off-center.
-    - **center**: Where the kaleidoscope pivots in the frame.
+    Mirrors a wedge of the picture around a center point into a radial pattern for party visuals, psychedelia, and bursts.
 
-Lens Flare:
+    - `sides` / `angle`: Sets how many mirrored wedges form the ring and rotates the pattern.
+    - `slidex` / `slidey` / `center`: Shifts the mirrored content and moves the kaleidoscope center point.
+"Lens Flare":
   author: VIDVOX
   guide: |
-    Adds cinematic ghost orbs, a colored halo, and optional grit as if a bright light hit the camera glass — sunrise backlights, concert spots, or a flash cut.
-    - **Bias** / **Scale**: How bright a spot must be before it flares, and how hot that flare burns once it does.
-    - **Ghosts** / **Ghost Dispersal**: More ghosts stack extra orbs along the flare line; dispersal spreads those orbs farther apart.
-    - **Halo Width**: Grows the soft ring around the flare center from a tight glow to a wide bloom.
-    - **Center**: Moves the flare origin — put it on the sun, a practical lamp, or just off-frame for an edge streak.
+    Adds lens ghost orbs, a glowing halo, and subtle glass grit over bright spots for sunrise hits, stage lights, and dramatic cuts.
 
-Line Screen:
+    - `Bias` / `Scale` / `Source Gain`: Sets what brightness triggers flares and boosts flare intensity.
+    - `Ghosts` / `Ghost Dispersal` / `Halo Width`: Controls how many ghost orbs appear, how far they spread, and halo size.
+    - `Chromatic Distortion` / `Lens Color` / `Dirt` / `Center`: Adds color fringe, tints the flare, layers lens dirt, and moves the flare center.
+"Line Screen":
   author: VIDVOX
   guide: |
-    Rebuilds the image as parallel print lines — like an old engraving or newspaper plate — for retro posters, zines, and high-contrast title art.
-    - **sharpness**: Pushes line edges harder so the engraving snaps; dial down for a softer, washed plate.
-    - **angle**: Tilts the whole screen from horizontal toward diagonal or vertical hatch.
-    - **scale**: Packs lines tighter or stretches them into wide, bold bands.
-    - **colorize**: Leaves a grayscale engraving when low; raises it to keep the original colors under the line screen.
+    Rebuilds the image into parallel print lines like an engraving or newspaper plate for posters, zines, and bold titles.
 
-Long Shadow (Sashimono):
+    - `sharpness` / `fill`: Sharpens line edges and fills out line weight.
+    - `scale` / `angle` / `offset`: Changes line spacing, tilts the line angle, and shifts the pattern.
+    - `colorize`: Blends color back into the engraved line look.
+"Long Shadow (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Stretches a hard, flat shadow out from the silhouette — the flat “long shadow” look of modern logos and app-icon posters.
-    - **角度**: Which way the shadow shoots (degrees around the shape).
-    - **長さ**: How far the shadow travels in pixels — short for a stubby foot, long for a dramatic streak.
-    - **濃さ**: How opaque the streak looks against the background.
-    - **塗り**: 単色 uses one flat tint; グラデーション blends 色 1 → 色 2 along the streak; 絵の色 paints the shadow with colors sampled from the artwork itself.
+    Stretches a flat shadow out from a silhouette for the bold long-shadow look of modern posters, icons, and titles.
 
-Meta Image:
+    - `角度` / `長さ`: Sets which direction the shadow shoots and how far it stretches.
+    - `濃さ` / `薄れ`: Controls shadow visibility and fades the tail out along its length.
+    - `塗り` / `色 1` / `色 2`: Chooses solid, gradient, or image-sampled shadow colors.
+"Meta Image":
   author: Toneburst
   guide: |
-    Tiles the whole frame as a mosaic of tiny copies of itself — each cell tinted by the local color — like a photo made of smaller photos of the same shot.
-    - **cell_size**: Bigger cells make chunky poster tiles; smaller cells pack a finer mosaic that still reads as the original from afar.
-    - **zoom_tile**: Zooms into each little copy inside its cell (higher = tighter crop of the mini-image; lower = more of the full picture squeezed in).
-    - **mode**: Multiply darkens each mini-copy by the cell’s average color; Mix crossfades between the mini-copy and that solid cell color.
-    - **mix**: In Mix mode, how far you lean toward the flat cell color versus the tiny picture inside.
+    Tiles the frame as a mosaic of tiny copies of itself—tinted by local color—for photo-mosaic and graphic looks.
 
-Mosaic (Sashimono):
+    - `cell_size` / `zoom_tile`: Sets how big each mini-tile is and zooms the picture inside each tile.
+    - `mix` / `mode`: Blends the tiled mosaic with the image and switches how layers combine.
+"Mosaic (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Breaks the picture into a grid of flat color squares — the classic TV-news privacy mosaic or a chunky pixel-art look. Handy for hiding faces, spoofing a low-res screen, or a playful title treatment.
-    - **大きさ**: Raise for bigger color tiles (coarser mosaic); lower toward 1 for tiny squares that still show most of the detail.
-
+    Breaks the picture into a grid of flat color squares for privacy blurs, low-res screens, or chunky graphic looks.
 motion:
   guide: |
-    Array choreography that spreads, waves, and spins group children.
-    - **Spread**: How far the effect spreads.
-    - **Wave**: Vertical wave amplitude.
-    - **Spin**: Rotation amplitude per element.
-    - **Tempo**: Motion tempo.
+    Spreads, waves, and spins child elements in a group together for coordinated array motion and kinetic layouts.
 
+    - `Spread` / `Wave`: Sets how far elements spread apart and how tall their vertical wave motion travels.
+    - `Spin` / `Tempo`: Controls per-element rotation and sets the overall pace of the motion.
 Multi-Border:
   author: pixi-filters OutlineFilter
   license: MIT
   guide: |
-    Stacks up to three colored outlines around opaque shapes, each ring sitting outside the one before — like sticker borders or Alight Motion’s multi-outline look. Great for titles, icons, and cutout subjects that need a bold framed silhouette.
-    - **Border 1** / **Colour 1**: Thickness and tint of the innermost ring; set Border 1 to 0 to skip that ring.
-    - **Border 2** / **Colour 2**: The next ring outward — default pink — so you can contrast it with the first colour.
-    - **Border 3** / **Colour 3**: Outermost ring; starts at 0 (off) until you thicken it.
-    - **alpha**: How solid the rings look — lower values make them translucent over whatever sits behind.
+    Stacks up to three colored outlines around solid shapes—each ring outside the last—for bold sticker borders and titles.
 
+    - `Border 1` / `Colour 1`: Sets the thickness and color of the innermost outline ring.
+    - `Border 2` / `Colour 2` / `Border 3` / `Colour 3`: Adds and colors the second and third outer outline rings.
+    - `alpha` / `quality`: Controls outline visibility and balances edge smoothness against render speed.
 Multi-Pixellate:
   author: VIDVOX
   guide: |
-    Pixelates the shot into tiles of *mixed* sizes — some big blocks next to fine ones — for a broken digital / glitchy mosaic instead of a uniform grid. Use it when plain pixelate feels too neat.
-    - **cell_size**: The larger end of the tile-size range; push up for bold chunky patches.
-    - **min_cell_size**: The smaller end of that range; keep it close to cell_size for even tiles, or leave a wide gap for wild size jumps.
-    - **rSeed**: Picks a different random layout of big vs small tiles without changing the size range.
-    - **shape**: Square keeps cells even; Rectangle stretches them to match the frame’s width vs height.
+    Pixelates the shot into mixed tile sizes—big blocks alongside smaller ones—for a broken, uneven mosaic look.
 
-MultiFrame 2x2:
+    - `cell_size` / `min_cell_size`: Sets the largest and smallest tile sizes in the mix.
+    - `rSeed` / `shape` / `round_to_divisions`: Picks a random tile layout, switches square or rectangle tiles, and groups sizes.
+"MultiFrame 2x2":
   author: VIDVOX
   guide: |
-    Splits the frame into a 2×2 grid that shows the live picture plus three slightly older moments side by side — a mini time collage. Perfect for music-video panels, reaction layouts, or a “then / now” stutter without editing four clips.
-    - **lag**: On holds each delayed panel a little longer before it advances (choppier echo); off refreshes the delayed tiles more often so the lag feels tighter.
-    - **hueShift**: Tints older panels further along the colour wheel — 0 keeps every tile’s natural colours; raise it so each delayed cell shifts more than the last.
+    Splits the frame into a 2×2 grid showing the live shot alongside three recent moments for stutter cuts and multi-panel looks.
 
-MultiFrame 3x3:
+    - `lag`: Holds delayed frames longer for a choppier time-stepped look.
+    - `hueShift`: Shifts colors across the frame for a stylized look.
+"MultiFrame 3x3":
   author: VIDVOX
   guide: |
-    Same idea as MultiFrame 2x2, but a 3×3 grid of nine moments — the live frame plus eight earlier ones — for a denser time mosaic. Use it when you want a fuller “memory wall” or a busier VJ-style panel.
-    - **lag**: On updates the delayed cells less often for a stuttery echo; off keeps the older tiles catching up more frequently.
-    - **hueShift**: Walks each older cell further around the colour wheel so the grid reads as a rainbow of time, not nine identical copies.
+    Splits the frame into a 3×3 grid of nine recent moments for a dense time mosaic, memory wall, or busy VJ layout.
 
+    - `lag`: Updates older frames more slowly for a choppier stutter effect.
+    - `hueShift`: Shifts color hues across the grid.
 Neon:
   author: VIDVOX
-  source: "https://github.com/neilmendoza/ofxPostProcessing/blob/master/src/GodRaysPass.cpp"
+  source: https://github.com/neilmendoza/ofxPostProcessing/blob/master/src/GodRaysPass.cpp
   guide: |
-    Pulls hard outlines from the picture and paints them as a glowing neon sign with soft light streaks gathering toward the middle — night-city titles, synthwave clips, or anything that should feel electric.
-    - **intensity**: Brightens the neon outline; near 0 the line work fades out, higher values make edges blaze.
-    - **gain**: Strengthens the soft light wash that streaks inward; turn it down for thin neon lines, up for a fuller glowing haze.
-    - **neonColor**: The tint of the whole neon look (default hot pink) — swap it for cyan, lime, or white to match the mood.
+    Pulls outlines from the image and paints them as glowing neon lines with light streaks for night titles and synthwave looks.
 
-Noise (Sashimono):
+    - `intensity`: Brightens the glowing neon outlines.
+    - `gain`: Scales the strength of the light response.
+    - `neonColor`: Picks the color of the neon glow.
+"Noise (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Sprinkles film-grain speckles over the picture — quiet texture for photos, titles, or a “shot on tape” mood without rewriting the colors underneath.
-    - **強さ**: How loud the grain is — near 0 it’s a soft dusting; toward 100 the speckles shout over the image.
-    - **白黒**: On keeps classic gray film grain; off scatters colorful RGB flecks instead.
-    - **時間で変化**: On makes the grain dance every frame (living film stock); off freezes one fixed pattern.
-    - **シード**: Picks a different frozen grain map when animation is off — useful if one pattern lands awkwardly on a face.
+    Sprinkles film-grain speckles over the image for subtle texture on photos, titles, or lo-fi video without changing base colors.
 
-Noise Pixellate:
+    - `強さ`: Controls how loud and heavy the grain speckles look.
+    - `白黒` / `時間で変化` / `シード`: Switches between monochrome and color grain, animates per frame, or picks a new seed.
+"Noise Pixellate":
   author: VIDVOX
   guide: |
-    Breaks the frame into chunky color tiles, then stirs random sparkle into each tile — half retro pixel art, half noisy print screen. Great for lo-fi music videos or glitchy lower-thirds.
-    - **Cell Size**: Bigger tiles read as bold mosaic blocks; smaller tiles keep more of the original detail while still looking pixelated.
-    - **Sig Gain**: Turns up the randomness — Multiply mode gets noisier and brighter; Threshold mode changes how many tiles survive so the screen looks denser or sparser.
-    - **Mode**: Multiply tints each tile with grain; Threshold randomly blanks dim tiles into a speckled stencil.
-    - **Shape**: Square keeps even mosaic cells; Rectangle stretches cells to match wide or tall frames.
+    Turns the frame into blocky color tiles and mixes in random sparkle for retro pixel art with noisy print texture.
 
+    - `cell_size` / `shape`: Sets tile size and switches between square and rectangular blocks.
+    - `sigGain` / `mode`: Shapes how strongly random sparkle blends into the blocks.
 Pixellate:
   author: VIDVOX
   guide: |
-    Turns the whole image into a clean mosaic of flat color blocks — instant 8-bit / early-web vibe for logos, avatars, or a playful transition look.
-    - **Cell Size**: Larger cells make a chunky, poster-pixel feel; smaller cells keep the silhouette readable while still looking blocky.
-    - **Shape**: Square holds even tiles; Rectangle stretches tiles with the frame so wide shots don’t look oddly tall.
+    Turns the image into a neat grid of flat color blocks for 8-bit vibes, avatars, or blocky transitions.
 
-RGB Halftone:
+    - `cell_size`: Shifts from chunky poster blocks to finer pixels that keep more detail.
+    - `shape`: Switches between square and rectangular blocks.
+"RGB Halftone":
   author: zoidberg
   guide: |
-    Classic RGB print-dot look — three angled grids of round dots stand in for the original colors. Perfect for pop-art titles, zine covers, and retro motion graphics.
-    - **Grid Size**: Raise for chunky comic dots; lower for a tight newspaper screen.
-    - **Smoothing**: Feathers how abruptly each dot fades at the edge — soft ink bleed versus a sharp stamp.
+    Rebuilds the image using three angled grids of round print dots for pop-art titles, zine covers, and retro graphics.
 
-RGB Halftone-lookaround:
+    - `gridSize`: Shifts from bold, spaced comic dots to a finer print screen.
+    - `smoothing`: Softens dot edges so color transitions look smoother.
+"RGB Halftone-lookaround":
   author: zoidberg
   guide: |
-    Rebuilds the picture as overlapping red, green, and blue print dots (like a comic or silk-screen), and peeks at neighboring dots so busy areas fill more evenly than plain RGB Halftone.
-    - **Grid Size**: Bigger spacing = bold poster dots; smaller spacing = a fine magazine screen that still reads as the photo from far away.
-    - **Smoothing**: Softens each dot’s rim into a slightly ink-bled edge; keep it low for crisp stamped circles.
+    Rebuilds the image with overlapping print dots while blending neighboring dots so busy areas fill more evenly.
 
+    - `gridSize`: Changes dot spacing from chunky graphic spots to fine screen dots.
+    - `smoothing`: Controls how smoothly neighboring dots blend together.
 sdf_neon:
   guide: |
-    Traces a pulsing cyan-and-magenta neon rim around the layer’s silhouette, with soft outer spill and optional inner contour rings that breathe over time. Best on transparent text, logos, and cutouts when you want a nightclub sign or cyber title without hand-painting the glow.
-    - **Contour Rings**: Packs more magenta rings inside the shape — sparse for a single pulse, dense for a topographic neon nest.
-    - **Line Width**: Fattens the bright rim from a hairline edge into a thick tube of light.
-    - **Pulse Speed**: How fast those rings and the rim breathe — 0 freezes a still sign; higher values make a living flicker.
-    - **Glow Strength**: How hot the neon sits over the dimmed original fill — gentle rim light versus a blazing sign.
+    Traces a pulsing neon rim around a shape's silhouette with outer glow and breathing inner rings for cyber titles and logos.
 
-Shadow (Sashimono):
+    - `rings`: Adds and shapes inner contour rings inside the glowing outline.
+    - `speed`: Controls how fast the neon pulse and rings animate.
+    - `glow`: Sets how strongly the neon rim and outer spill shine.
+"Shadow (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Drops a soft colored shadow behind the opaque silhouette so titles, stickers, and cutouts lift off the background.
-    - **X** / **Y**: Slide the shadow left–right and up–down (positive Y lifts it on screen) to sell a light direction.
-    - **ぼかし**: Softens the shadow into a gentle blur; low stays crisp and cut-paper, high becomes a fuzzy glow under the layer.
-    - **濃さ**: How dark/solid the shadow feels — 0 hides it; toward 100 it sits heavy under the artwork.
-    - **色**: Tint of the shadow (black for everyday depth, colored for neon or sunset lighting).
+    Drops a soft colored shadow behind solid shapes so titles, stickers, and cutouts lift off the background.
 
+    - `X` / `Y` / `ぼかし` / `濃さ`: Moves the shadow horizontally and vertically, softens its edge, and sets opacity.
+    - `色` / `拡大率` / `回転`: Picks the shadow color, scales its size, and rotates the shadow.
 Sketch:
   author: VIDVOX
   guide: |
-    Softens the picture into a muted wash, then draws dark pencil-like lines wherever shapes meet — a quick charcoal / ink sketch of your footage. Perfect for storyboard stills, hand-drawn title cards, or a quiet documentary beat.
-    - **intensity**: Raises how boldly those edge lines print — near 0 the sketch almost vanishes into the soft wash; cranked up, every contour becomes a hard ink stroke.
-
+    Softens the picture into a muted wash and draws dark pencil-like contour lines where shapes meet for hand-drawn looks.
 sl_ascii_binary:
   guide: |
-    Rebuilds the picture as a grid of 0s and 1s — like a Matrix terminal or a hacker HUD made of code. Reach for it when you want a stark, digital readout instead of readable photo detail.
-    - **Columns**: How many character cells fit across the frame — low makes huge chunky digits; high packs a fine binary rain.
-    - **Boldness**: Fattens or thins the digit strokes; push up for chunky CRT ink, pull down for skinny wire-thin marks.
-    - **Color Mode**: On paints every digit in your Tint color; off keeps each cell’s original picture colors.
-    - **Tint r**: The letter color when Color Mode is on (warm cream by default — swap to green for classic terminal glow).
+    Rebuilds the image from a grid of ones and zeros like a terminal or digital readout for tech and hacker visuals.
 
+    - `Columns`: Shifts from huge bold digits across the frame to a finer, denser grid.
 sl_ascii_boxes:
   guide: |
-    Turns the image into wireframe box-drawing marks — corners, bars, and L-shapes like an old text-mode UI. Great for blueprint HUDs, retro computer panels, or a geometric “terminal window” look.
-    - **Columns**: Cell count across the frame — fewer columns = big blocky UI tiles; more = a finer wireframe mesh.
-    - **Boldness**: Thickens the line strokes so the boxes read bolder, or thins them toward delicate hairlines.
-    - **Color Mode**: On uses your Tint for every mark; off keeps the source colors inside each cell.
-    - **Black Point** / **White Point**: Crush the darks or whites so more of the frame falls into empty vs filled box characters.
+    Turns the image into text-style box and corner marks like an old terminal UI for blueprint HUDs and retro panels.
 
+    - `Columns`: Changes how many box-character columns span the frame.
 sl_ascii_dense:
   guide: |
-    Same terminal-letter look, but with a packed set of punctuation (`. , : ; # @` and friends) so midtones keep more detail than the lighter ASCII styles. Use it when you still want the hacker-text vibe but need faces or logos to stay readable.
-    - **Columns**: Wider spacing (low) makes bold poster letters; high packs a dense typewriter field.
-    - **Boldness**: Heavier strokes fill each cell darker; lighter strokes leave more open air between marks.
-    - **Background**: Lets a ghost of the original picture show through empty cells — 0 is pure black gaps, higher washes the photo back in.
-    - **Invert**: Flips which tones get dense marks vs empty space — dark areas become busy type, bright areas go quiet.
+    Turns the image into a packed grid of text and punctuation marks that keeps midtone detail readable for hacker or terminal looks.
 
+    - `Columns`: Sets how many character cells fit across the width of the frame.
 sl_ascii_hex:
   guide: |
-    Redraws the frame as glowing hex digits (`0`–`9`, `A`–`F`) — like a memory dump or cybersecurity wallpaper scrolling across your shot. Perfect for data-breach title cards, tech trailers, or “reading the machine” overlays.
-    - **Columns**: How many hex cells march across — chunky for billboard-scale code, high for fine cascading hex rain.
-    - **Boldness**: Makes the digits thicker and inkier, or thinner and more etched.
-    - **Color Mode**: On tints every digit with Tint; off keeps each cell’s original hue under the hex glyph.
-    - **Tint r**: The monochrome letter color when Color Mode is on — classic green, amber, or ice-blue all read as “terminal.”
+    Redraws the frame with letters and numbers like a memory dump or code screen for tech titles and data visuals.
 
+    - `Columns`: Sets how many character columns span across the frame.
 sl_ascii_light:
   guide: |
-    An airier ASCII mosaic using lighter marks (`. - : * + # @`) so the picture stays open and sketch-like instead of packed solid. Ideal for soft cyber titles, gentle low-fi overlays, or when Dense feels too busy.
-    - **Columns**: Low = big sparse characters; high = a fine dotted typewriter screen.
-    - **Boldness**: Push up to thicken the marks into solid ink; pull down for a delicate, almost dotted drawing.
-    - **Color Mode**: On paints letters in Tint; off keeps the footage’s own colors in each letter cell.
-    - **White Point**: Lower it so more of the bright areas collapse into empty space, leaving only the darker structure as text.
+    Creates an airy text-character mosaic using lighter marks so the image stays open and sketch-like.
 
+    - `Columns`: Shifts from large sparse characters to a finer, more detailed grid.
 sl_bloom:
   guide: |
-    Makes bright spots glow and spill softly into the darks — the dreamy lens haze around lights, speculars, and white type. Use it for night city sparkle, soft neon, or a romantic film glow without blurring the whole frame.
-    - **Intensity**: How hard that glow sits on top of the sharp picture — low is a gentle kiss of light; high floods the highlights.
-    - **Threshold**: How bright something must be before it starts to glow — raise it to catch only the hottest highlights; lower it so midtones bloom too.
-    - **Softness**: How gently the glow ramps in around that cutoff — low snaps on/off, high feathers a milky edge.
-    - **Highlight Drive**: Pumps the extracted bright areas hotter before they blur outward — extra pop on lamps and speculars.
+    Makes bright highlights glow and spill softly into surrounding darks for dreamy bloom, night lights, and soft polish.
 
+    - `Intensity`: Controls how strongly the glowing bloom layers over bright areas.
 sl_connected_dots:
   guide: |
-    Rebuilds the picture as a constellation of dots joined by thin threads — tone charts, ink-blob maps, or a living plexus that forms and breaks as points drift. Perfect for data-viz looks, tech title cards, or turning a portrait into a network diagram.
-    - **Mode**: Pick the look — a clean tone graph of linked dots, soft ink blobs that melt together, or fading plexus lines that glow between neighbors.
-    - **Spacing**: How far apart the dots sit; low packs a dense mesh, high opens into sparse constellations.
-    - **Links**: How many neighbor threads appear; raise for a busy web, drop for dots that mostly stand alone.
-    - **Drift**: Makes points wander so connections flicker and rewire over time — leave at 0 for a still diagram.
+    Rebuilds the image into dots connected by thin lines like a constellation, data chart, or living network.
 
+    - `Mode`: Changes how dots and connecting lines form across the image.
 sl_crt:
   guide: |
-    Dresses the frame like an old tube TV — glowing phosphor dots, dark scanlines, a bowed glass face, and a little signal noise. Instant retro arcade, VHS horror, or “watching on a dusty monitor” mood.
-    - **Scanline Intensity**: Deepens the horizontal dark bars across the picture; low is subtle, high reads like a heavy CRT grille.
-    - **Mask Scale**: Zooms the RGB phosphor grid — small for fine TV pixels, large for chunky arcade-glass dots.
-    - **Barrel Distortion**: Pushes the image into a curved screen belly; raise it and corners pull inward like glass.
-    - **Convergence**: Separates red/green/blue toward the edges — the classic “misaligned tube” color fringe.
-    - **Flicker** / **Glitch**: Flicker adds a living brightness wobble; Glitch throws brief horizontal signal jumps for a broken-set feel.
+    Adds an old tube-TV look with scanlines, curved glass feel, slight color fringe, and light noise for retro or lo-fi scenes.
 
+    - `Scanline Intensity`: Darkens or lightens the horizontal scanlines across the screen.
 sl_dithering:
   guide: |
-    Crushes the picture down to a handful of flat colors with a printed speck pattern — Game Boy screens, early web GIFs, or posterized print. Use it when you want lo-fi charm instead of smooth gradients.
-    - **Pixel Size**: How chunky each “screen pixel” is; 1 stays fine, higher values become big mosaic blocks.
-    - **Levels**: How many brightness steps survive — 2 is stark black/white, higher keeps more color steps.
-    - **Strength**: How boldly the speck pattern breaks up soft fades; low keeps smoother tones, high shouts the dither grain.
-    - **Algorithm**: Switches the speck layout (fine checker vs coarser print patterns) so the texture feel changes without changing the color count.
+    Reduces the image to a limited set of flat colors with a printed dot-and-speck pattern for retro games and lo-fi prints.
 
+    - `Pixel Size`: Shifts from sharp native resolution to chunkier, retro screen blocks.
 sl_dot_grid:
   guide: |
-    Lays a neat, artboard-locked grid of dots sized by the tone underneath — darker spots grow fatter, lighter ones shrink. Classic newspaper halftone, punch-card graphics, or a clean dotted poster treatment.
-    - **Spacing**: Gap between grid points; tight for fine print, wide for bold poster dots.
-    - **Min Dot** / **Max Dot**: The smallest and largest a dot can get from light vs dark areas — stretch the range for more dramatic size contrast.
-    - **Level** / **Contrast**: Level chooses the mid gray that maps to mid-size dots; Contrast sharpens how fast size jumps from small to large.
-    - **Ink**: Off paints every dot in your Ink Color; on samples the picture’s own colors so the grid keeps the original palette.
+    Lays a neat grid of dots across the image where dot size responds to brightness for halftone posters and graphic patterns.
 
+    - `Spacing`: Tightens or widens the gap between dots in the grid.
 sl_flares:
   guide: |
-    Shoots starry light rays out from the brightest spots — crosses, starbursts, or long anamorphic streaks over headlights, sun hits, and speculars. Adds cinematic sparkle without rebuilding the whole light setup.
-    - **Threshold**: How bright a spot must be before it sprouts rays; raise to catch only the hottest highlights, lower to light up more of the frame.
-    - **Rays**: How many spokes each highlight gets — 4 for a simple cross, higher for dense starbursts.
-    - **Length**: How far the rays stretch from the bright core; short for sparkles, long for dramatic anamorphic streaks.
-    - **Intensity**: How hot the flares burn over the picture; low is a gentle kiss, high is blinding star glare.
-    - **Core Glow**: Adds a soft hot ball at each ray center; raise Core Size to fatten that ball.
+    Shoots starry light rays and streaks out from bright highlights over lights, sun hits, and reflections for extra sparkle.
 
+    - `Threshold`: Sets how bright a spot must be before light rays flare out.
 sl_focus_blur:
   guide: |
-    Softens parts of the frame while keeping a chosen band sharp — depth-of-field, tilt-shift miniature, radial “tunnel” focus, or blur driven by brightness. Swap the blur flavor between smooth wash, lens-y bokeh discs, or motion streaks.
-    - **Blur From**: Where softness comes from — depth-style falloff, a tilt-shift band, a radial ring from the center, or tone-based (bright/dark areas soften differently).
-    - **Kind**: Soft Gaussian wash, optical-looking bokeh discs, or directional motion streaks (pair with Motion Angle for pan-blur).
-    - **Radius**: How strong the soft areas get; low is a light cream, high melts detail into fog.
-    - **Focus** / **Focus Range**: Focus parks the sharp sweet spot; Focus Range widens or tightens how much of the frame stays crisp around it.
-    - **Band Angle**: Rotates the sharp strip when you’re in tilt-shift mode — like turning a miniature-world focus plane.
-
+    Softens parts of the frame while keeping a focus band or zone sharp—for shallow depth of field, tilt-shift looks, or tunnel focus.
 sl_gradient:
   guide: |
-    Floods the frame with a soft, liquid mesh of colored blobs that melt into each other — like a living wallpaper of blended color points. Use it for abstract title beds, mood backdrops, or a dreamy color wash that can gently breathe and drift.
-    - **Active Points**: How many color blobs join the blend (2–5); fewer keeps a simple two-tone wash, more paints a richer multi-color field.
-    - **Softness**: Feathers how the blobs melt together — low keeps harder color islands, high turns everything into a silky smear.
-    - **Warp** / **Detail**: Warp twists and swirls the color field; Detail packs finer ripples into that swirl so the mesh feels busier.
-    - **Motion** / **Amount**: Motion picks a still frame or a drifting style; Amount is how far the blobs pulse and wander — 0 stays locked, higher feels like color that breathes.
-
+    Fills the frame with a soft, flowing mesh of blended color blobs for abstract backgrounds, mood plates, and dreamy washes.
 sl_gradient_map:
   guide: |
-    Paints over the picture with a color ramp keyed to brightness — shadows take one end of the ramp, highlights the other — so a photo becomes a duotone poster, neon night look, or curated film grade without redrawing anything.
-    - **Amount**: How fully the ramp replaces the original colors; low leaves a tinted hint of the source, high commits to the full remapped look.
-    - **Invert**: Flips which end of the ramp lands on darks versus lights — shadows suddenly wear the “highlight” colors and vice versa.
-
+    Maps shadows and highlights across a color ramp so photos and footage shift into duotone posters, neon looks, or stylized grades.
 sl_halftone:
   guide: |
-    Rebuilds the picture as a CMYK print shop plate — overlapping screens of cyan, magenta, yellow, and black dots on paper. Instant comic book, zine, or offset-press texture for titles, portraits, and posters.
-    - **Shape**: The mark each screen stamps (round dots, squares, lines, and so on) so the print feel shifts from classic newspaper to engraver or fashion-editorial.
-    - **Spacing** / **Dot Size**: Spacing opens or packs the screen grid; Dot Size fattens every mark — fine magazine print versus chunky pop-art spots.
-    - **Contrast** / **Softness**: Contrast makes dark areas fill harder and lights stay emptier; Softness feathers each mark’s edge from crisp ink to a softer stamp.
-    - **Registration**: Nudges the color plates out of perfect alignment — the classic misprinted look with color fringing at edges.
-
+    Rebuilds the picture as overlapping cyan, magenta, yellow, and black print dots for comic, zine, and offset-press looks.
 sl_ink:
   guide: |
-    Turns bright edges into wet neon that bleeds, drips, and smokes outward — like ink or glow-paint smeared under glass. Perfect for logo trails, night-city neon, or any graphic that should feel fluid and luminous instead of hard-edged.
-    - **Bleed Strength**: How far the glow/ink wash spreads from the bright core; low hugs the edge, high floods a wide aura.
-    - **Flow Direction** / **Drip Length**: Flow Direction aims the smear (degrees); Drip Length stretches that smear into longer runs or short blots.
-    - **Spread**: Widens the soft bleed cloud around the core — a tight halo versus a big misty plume.
-    - **Intensity** / **Threshold**: Intensity pumps how hot the bloom burns; Threshold decides how bright a spot must be before it starts to bleed (raise for only the hottest highlights).
-
+    Turns bright edges into bleeding, dripping neon ink for fluid logo trails, night glow, and expressive accents.
 sl_lumen_print:
   guide: |
-    Grades the picture like an old sun print or cyanotype plate — toned shadows, flipped highlights, a soft light halo, burned ragged edges, and paper grain. Reach for it when you want analog photo-chemistry mood instead of clean digital color.
-    - **Exposure** / **Contrast**: Exposure lifts or sinks the whole plate like opening the aperture; Contrast pushes muddy mids into a harder dark/light split.
-    - **Solarize** / **Pivot**: Solarize folds bright areas back toward dark for that classic print “reversal”; Pivot picks which brightness level the fold hinges around.
-    - **Halation** / **Spread**: Halation blooms a soft glow out of the lights (old-film light leak); Spread widens how far that glow and soft diffusion travel.
-    - **Edge Burn** / **Ragged Edge**: Edge Burn darkens the frame like a scorched print border; Ragged Edge makes washout and burn edges chewed and irregular instead of smooth.
-
+    Gives the image an analog sun-print or cyanotype look with toned shadows, flipped brights, soft halo, ragged edges, and grain.
 sl_outline:
   guide: |
-    Traces rings around text, cutouts, or shapes in the picture — solid, double, dashed, or scalloped strokes that can stack as repeated contour lines. Ideal for sticker logos, comic speech-bubble borders, or turning a silhouette into a graphic line drawing.
-    - **Outline**: What gets traced — the cutout silhouette alone, dark shapes in the picture, or bright shapes — so type/masks and photo forms each get the right contour.
-    - **Threshold**: How strong a shape must be before a stroke appears; raise to keep only clear silhouettes, lower to catch softer edges too.
-    - **Style**: Swaps the stroke language — clean solid, double line, dashed, or scalloped — without changing thickness.
-    - **Ring Gap**: Space between repeated outline rings; tight stacks concentric borders close together, wide opens airy nested contours.
-
+    Draws solid, double, dashed, or scalloped rings around shapes and text for sticker borders, comic frames, and line accents.
 sl_pattern_bars:
   guide: |
-    Rebuilds the picture as a grid of little bar-code stripes that get denser in dark areas and thinner in bright ones — like a graphic poster printed from hatching rules. Reach for it when you want a bold, striped look on portraits, titles, or stills without keeping photo detail.
-    - **Cell Size**: Bigger cells make chunky, poster-scale bars; smaller cells pack a finer striped weave that still reads the scene.
-    - **Color Mode**: Keep the original hues, snap to a reduced palette, wash everything in one tint, or paint with your own shadow-to-highlight swatches.
-    - **Tint r**: The single wash color used in the mono/tint Color Mode (warm paper gray by default).
-    - **Background** / **Invert**: Background lets the original picture peek through the gaps; Invert flips which tones get the densest bars.
-
+    Rebuilds the image from small barcode-like stripes that thicken in darks and thin in brights for bold striped posters.
 sl_pattern_candles:
   guide: |
-    Rebuilds the picture from tiny candle-flame silhouettes tiled across the frame — sparse in bright spots, fuller in shadows — like a votive wall or a soft stamped graphic. Lovely on portraits, night scenes, and titles that want a warm, flickering pattern instead of hard stripes.
-    - **Cell Size**: Larger cells make big, readable flame stamps; smaller cells crowd into a fine candle mosaic.
-    - **Color Mode**: Original colors, a reduced palette, one tint wash, or a custom shadow/mid/highlight palette for the flames.
-    - **Tint r**: The wash color for the mono/tint Color Mode (soft warm gray by default).
-    - **Color Count** / **Luminance Bias**: Color Count picks how many custom-palette steps (2–4) the flames can use; Luminance Bias nudges more of the frame into darker or lighter stamps.
-
+    Rebuilds the picture from tiny candle-flame silhouettes—sparser in lights and fuller in shadows—for warm, patterned visuals.
 sl_pattern_shapes:
   guide: |
-    Rebuilds the picture from tiny geometric stamps — circles, diamonds, and similar marks — that grow denser as areas get darker. Think stamp-art poster or low-fi icon mosaic; great for fashion stills, album art, and graphic title beds.
-    - **Cell Size**: Bigger cells make bold shape tiles; smaller cells keep a finer geometric weave.
-    - **Color Mode**: Original colors, reduced palette, single tint, or your own custom shadow-to-highlight colors for the shapes.
-    - **Background**: How strongly the original picture (or your Background color) shows in the empty gaps between stamps.
-    - **Shadows r** / **Highlights r**: When Color Mode uses the custom palette, the darkest and brightest stamp colors (Midtones / Highlights and High Mids fill the steps between).
-
+    Rebuilds the picture from tiny geometric shapes—like circles or diamonds—that grow denser in darker areas for stamp-art looks.
 sl_photocopy:
   guide: |
-    Crushes the picture into a tired office photocopy — clogged toner blacks, speckled whites, roller streaks, slight color shift, and optional paper folds. Stack Generations for that “copy of a copy” mush; perfect for zine titles, found-footage grit, or fake scanned flyers.
-    - **Threshold** / **Contrast**: Threshold decides where midtones tip into black toner versus empty paper; Contrast hardens that jump from soft gray to stark black-and-white.
-    - **Generations**: How many times the page has been re-copied — each bump blurs detail and piles on more wear.
-    - **Amount**: How fully the photocopy look replaces the clean original (low keeps a hint of the photo, high goes full toner).
-    - **Uneven Fill** / **Speckle** / **Streaks** / **Misregistration**: Blotchy toner, pepper in the whites, roller smear lines, and a crooked feed shift — raise them for dirtier machine wear.
-
+    Crushes the picture into a worn photocopy with clogged darks, speckled lights, roller streaks, and paper folds for zine grit.
 sl_pixelation:
   guide: |
-    Turns the whole frame into big flat color tiles — classic chunky pixel / early-game mosaic. Use it for 8-bit vibes, playful transitions, avatar-style stills, or hiding detail fast without a blur.
-    - **Cell Size**: Larger values make fat poster pixels; smaller values keep more of the silhouette while still looking blocky.
-    - **Aspect Ratio**: Squashes or stretches each tile — 1 stays square; push away from 1 for wide bricks or tall columns.
-
+    Turns the frame into a grid of flat color blocks for 8-bit vibes, playful transitions, or quick detail hiding.
 sl_plotter:
   guide: |
-    Redraws the picture the way a pen plotter would — parallel hatching, flow lines that follow the forms, contour rings, nervous squiggles, a spiral, or stipple dots — sitting on paper you can tint. Ideal for architectural line art, inked portraits, and technical-drawing titles.
-    - **Mode**: Picks the drawing style (hatching, flow lines, contours, squiggles, spiral, or stipple).
-    - **Spacing** / **Pen Width**: Spacing opens or packs the strokes; Pen Width fattens each line from fine drafting pen to marker-like bands.
-    - **Angle** / **Crosshatch**: Aims the main hatch direction; turn Crosshatch on for a second pass of crossing lines (aim that pass with Cross Angle).
-    - **Ink Bleed** / **Color**: Bleed softens edges like wet ink on paper; Color chooses mono ink, multi-pen hues, or source-tinted strokes (pair with Ink Color r / Pen 2 / Pen 3).
-
+    Redraws the image like a pen plotter—with hatching, flow lines, contours, squiggles, spirals, or dots—on tinted paper.
 sl_posterize:
   guide: |
-    Collapses smooth gradients into a handful of flat color steps — the classic screen-print / anime cel look. Reach for it when footage or photos feel too continuous and you want bold, banded color like a poster or comic panel.
-    - **Levels**: Fewer steps = big chunky color bands; more steps = gentler steps that still read as painted, not photographic.
-    - **Gamma**: Pulls the bands toward shadows (lower) or toward highlights (higher), shifting which tones get the coarse steps.
-    - **Mode**: Off posterizes red, green, and blue separately (can shift hues); on locks the bands to brightness so colors stay truer while the light/dark steps flatten.
-
+    Flattens smooth color gradients into bold, stepped color bands for screen-print, cel-shaded, or poster graphics.
 sl_relief:
   guide: |
-    Turns the picture into a lit emboss or press-in — silver plate, letterpress, blind stamp, or gold-foil stamp. Perfect for logos, titles, and photos that should feel carved into metal or paper instead of flat ink.
-    - **Depth** / **Bevel**: Depth how high (or deep) the raised surface feels; Bevel how wide the soft slope along edges runs.
-    - **Light Angle** / **Elevation**: Spins where the highlight sits around the form, and how steep the light feels from above versus the side.
-    - **Color** / **Surface**: Color picks the metal/foil tint when Surface is off; Surface on keeps the original picture colors under the lighting.
-    - **Grain** / **Engrave Depth**: Grain adds fine metal texture; Engrave Depth carves hatch lines into the surface (pair with **Line Spacing** and **Line Angle** for straight or radial engraving).
-
+    Turns the picture into a lit embossed or pressed relief for stamped metal, letterpress, or blind-stamp title looks.
 sl_shape:
   guide: |
-    Paints a flat colored silhouette — ellipse, rectangle, triangle, polygon, star, ring, or fan blades — over the layer. Use it as a graphic badge, title backing, wipe mask, or simple icon without drawing it elsewhere.
-    - **Shape**: Picks the silhouette type (ellipse through blades, plus an SVG slot when available).
-    - **Color** / **Rotation**: Fill tint and how the shape spins in the frame.
-    - **Corner Radius** / **Sides** / **Points** / **Inner Radius**: Rounding for rectangles; side count for polygons; point count and inner bite for stars.
-    - **Outline** / **Softness**: Outline turns the fill into a hollow stroke; Softness feathers the edge from crisp cut to soft glow.
-
+    Draws a flat colored silhouette—ellipse, rectangle, triangle, polygon, star, ring, or fan—for badges, masks, or icons.
 sl_threshold:
   guide: |
-    Snaps the image into two tones at a brightness cutoff you choose — stark stencil, photocopy, or high-contrast graphic. Great for bold titles, ink-stamp looks, or stripping midtones before another effect.
-    - **Threshold**: Where the split happens — lower floods more of the frame into the light tone; higher keeps only the brightest parts light.
-    - **Softness**: Hard knife-edge at 0; a little softness melts the boundary into a short gray ramp instead of a jagged cut.
-    - **Noise**: Speckles the cut edge so it feels like grainy print or distressed ink instead of a perfect digital line.
-    - **Dark Color** / **Light Color**: The two replacement tones (default black and white); **Invert** swaps which side of the cutoff gets which color.
-
+    Snaps the image into stark two-tone contrast at a brightness cutoff for stencils, stamps, or high-impact graphics.
 sl_voxel:
   guide: |
-    Rebuilds the frame as a stack of isometric cubes — brighter spots rise into taller towers, like a city of blocks viewed from above. Ideal for retro game looks, isometric maps, or turning photos into toy-brick landscapes.
-    - **Cell Size**: Bigger cubes for chunky LEGO-scale blocks; smaller for a finer mosaic of mini voxels.
-    - **Depth** / **Max Height**: Depth how strongly brightness becomes height; Max Height the tallest stack bright areas are allowed to climb.
-    - **Top Shade** / **Light Side** / **Dark Side**: Brightness of the cube top and the two side faces — push the contrast for a harder 3-D read, or flatten for a softer block print.
-    - **Lego** / **Outline**: Lego adds little studs on the tops; Outline draws edges around each cube in **Outline Color**.
-
-Smoke Screen:
+    Rebuilds the frame as stacked 3D cubes where brighter spots rise taller for retro game looks or block landscapes.
+"Smoke Screen":
   author: jackdavenport
   guide: |
-    Drifts a living cloud of smoke across the frame so the shot feels fogged, staged, or suddenly veiled — useful for reveals, after-explosion beats, or a dreamy mood without cutting away.
-    - **smokeColor**: Tint and how solid the fog looks (gray haze by default; try teal or amber for stylized atmosphere).
-    - **smokeIntensity**: How thick and smothering the cloud becomes — low leaves the picture readable; high blankets more of the frame.
-    - **smokeDirection**: Where the smoke drifts toward — nudge the point to send the haze crawling up, down, or sideways over time.
+    Drifts a living cloud of smoke across the frame for foggy reveals, dramatic mood, or soft veils over footage.
 
-Smudged Lens:
-  author: "Inigo Quilez ported by @colin_movecraft and VIDVOX"
+    - `smokeColor`: Sets the smoke tint and how solid the fog looks.
+    - `smokeIntensity`: Controls how dense and visible the drifting smoke appears.
+    - `smokeDirection`: Steers which way the smoke cloud drifts across the frame.
+"Smudged Lens":
+  author: Inigo Quilez ported by @colin_movecraft and VIDVOX
   guide: |
-    Smears irregular dirty patches across the frame as if fingerprints and grease are on the camera glass — soft, imperfect blur instead of a clean filter. Great for found-footage grit, rainy windshield vibes, or a “cheap camcorder” moment.
-    - **Dirt Size**: Bigger values make larger greasy blobs; smaller values sprinkle finer speckles of smear.
-    - **Dirt Thickness**: How opaque and heavy each smear feels — raise it so more of the dirt actually softens the picture.
-    - **Dirt Spread**: How far from the center the dirt reaches; low keeps filth near the middle, high lets it crawl toward the edges.
-    - **blurLevel** / **blurDepth**: How soft those dirty zones get — more blurLevel shows the smear; more blurDepth makes the soft patches milkier and dreamier.
+    Smears irregular dirty patches across the frame like fingerprints or grease on camera glass for found-footage grit.
 
-Stripe Glitch (Sashimono):
+    - `Dirt Size` / `Dirt Shape` / `Dirt Seed`: Scales smudge blotches, shapes marks, and picks a new random pattern.
+    - `Dirt Thickness` / `Dirt Spread`: Controls how heavy the grime looks and how far smudges spread.
+    - `blurLevel` / `blurDepth`: Sets how blurry the smudged patches look and how deep the blur layers.
+"Stripe Glitch (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Tears the picture into horizontal bands that jump left and right, with a hint of red/blue color fringing — the classic “broken VHS / hacked feed” hit. Ideal for music-video glitches, cyber titles, or a sudden digital stutter on the beat.
-    - **本数**: How many horizontal tear bands appear at once — few for a sparse glitch, many for a shredded screen.
-    - **帯の最大幅**: How tall each tear band can grow; higher values make chunky bars, lower ones keep thin scrapes.
-    - **最大のずれ**: How far those bands can slide sideways — gentle wobble versus wild sideways jumps.
-    - **色ずれ** / **切り替え**: Color split pulls red and blue apart along the tear; 切り替え how often the random tear pattern re-rolls each second.
+    Jumps horizontal bands sideways with subtle red/blue color fringe for broken-VHS hits, cyber titles, and beat glitches.
 
+    - `本数` / `帯の最大幅` / `最大のずれ`: Sets how many horizontal bands jump, their max thickness, and how far they slide.
+    - `色ずれ` / `切り替え` / `境目をぼかさない`: Adds color fringe, sets how often glitches switch, and keeps band edges sharp.
+    - `幅の減衰` / `ずれの減衰` / `重ねる回数`: Tapers band width and shift across the frame and layers extra glitch passes.
 stuck_dots:
   guide: |
-    Prints Spider-Verse–style halftone dots that cling to the subject’s own shading — lit areas stay flat color, shaded pockets fill with darker ink dots that grow as the shade deepens. The grid rides with the subject’s place and turn, so dots stick to the character instead of sliding like a screen overlay.
-    - **Cell**: Dot spacing — low packs a fine comic-print mesh; high opens into big, graphic polka dots.
-    - **Angle**: Twists the whole dot grid (plus any subject turn) so the screen lines sit diagonal, horizontal, or wherever you want.
-    - **Ink**: How dark the dots go relative to the picture — soft tinted spots when low, heavy black-ink punches when high.
-    - **Lift** / **Contrast**: Lift brightens the flat lit paper between dots; Contrast decides how quickly shade grows fat dots versus staying almost clean.
-
-Swirl Particles:
+    Prints comic halftone dots that cling to a subject's shading—staying flat in light areas and growing darker dots in shadows.
+"Swirl Particles":
   author: AMAGI
   license: MIT
-  source: "https://github.com/fand/vfx-js"
+  source: https://github.com/fand/vfx-js
   guide: |
-    Rebuilds a text, logo, or cutout silhouette as glowing woven strands that swirl and peel at the edges, with twinkling sparks and a soft studio shadow — like living neon hair or liquid light wrapping the shape. Best on transparent titles and shapes, not full-frame video.
-    - **Palette**: Color mood of the strands (Nebula, Ocean, Ember, Aurora, Sakura, or Mono).
-    - **Swirl Flow** / **Flow Speed**: How strongly the fibers twist along the silhouette, and how fast that current runs.
-    - **Fiber Density** / **Edge Peel**: Density packs more silky strands; Edge Peel lets wisps fly free off the rim instead of staying neatly clipped.
-    - **Fireflies** / **Bloom** / **Drop Shadow**: Fireflies add sparkling dots on the strands; Bloom softens a glow around bright tips; Drop Shadow grounds the whole form under the plate.
+    Rebuilds text, logos, or cutouts into glowing swirling strands and sparks with a soft shadow for living neon or light accents.
 
-Tiny Date Time Overlay:
+    - `Palette` / `Source Tint`: Picks the color theme and blends colors from the original layer.
+    - `Swirl Flow` / `Curl Scale` / `Flow Speed` / `Fiber Density`: Shapes how strongly strands swirl, wave size, motion speed, and density.
+    - `Edge Peel` / `Fireflies` / `Bloom` / `Drop Shadow`: Peels edges into motion, adds sparks, boosts glow, and casts a soft shadow.
+"Tiny Date Time Overlay":
   author: VIDVOX
   guide: |
-    Stamps a tiny digital date, clock, and running timer in a corner of the frame — like a camcorder timestamp or security-cam readout. Handy for mock home-video looks, found-footage titles, or quietly branding a clip with “when” it was shot.
-    - **charColor** / **bgColor**: Ink color of the digits and the little backing panel behind them (default green-on-black camcorder style).
-    - **24 Hours**: On shows military-style 24-hour time; off uses a 12-hour clock with AM/PM.
-    - **Month First**: On prints month/day/year (US style); off flips to day/month/year.
-    - **Show at top** / **Show on right**: Park the stamp in any corner — top vs bottom, right vs left.
+    Stamps a small digital date, clock, and timer in a corner like a camcorder or security readout for found-footage looks.
 
+    - `charColor` / `bgColor`: Sets the text color and background box color of the timestamp.
+    - `24 Hours` / `Month First`: Switches between 24-hour time and month-first date order.
+    - `Show at top` / `Show on right`: Moves the timestamp between top/bottom and left/right corners.
 Toon:
   author: VIDVOX
   guide: |
-    Flattens the picture into bold cartoon color bands and stamps hard black outlines on strong edges — instant anime cel or comic-panel look for talking-head clips, logos, or music-video punch-ins.
-    - **Normal Edge Threshold**: Lower values ink more edges (even soft shading becomes a line); raise it so only the strongest contours get the black outline.
-    - **Q Level**: Fewer steps make big poster-paint color flats; more steps keep smoother shading while still feeling hand-painted.
+    Flattens tones into bold cartoon bands with crisp dark outlines for anime cel, comic, or graphic punch-ins.
 
-Triangle Mosaic:
+    - `normalEdgeThreshold`: Controls how sensitive the dark edge outlines are.
+    - `qLevel`: Sets how many stepped color levels form the cartoon shading.
+"Triangle Mosaic":
   author: VIDVOX
   guide: |
-    Breaks the frame into a mesh of flat-shaded triangles with optional outlines — a low-poly / stained-glass vibe for portraits, landscapes, or abstract title beds.
-    - **Cell Size**: Bigger cells make chunky geometric facets; smaller cells keep more of the original detail in a fine mosaic.
-    - **Jitter**: Nudges triangle corners off the grid so the mesh feels organic and wobbly instead of a perfect lattice.
-    - **Outline Width**: Thickens the triangle edges into a stained-glass lead line; 0 drops the outlines entirely.
-    - **Outline Color**: Tints those edge lines (and how solid they look) — black for comic ink, white for chalky facets.
+    Breaks the frame into a mesh of flat-colored triangles with optional outlines for low-poly or stained-glass looks.
 
+    - `Cell Size` / `Jitter` / `Seed`: Sets triangle scale, jitters corners, and picks a new random mesh layout.
+    - `Outline Width` / `Outline Color`: Draws and colors lines along the triangle edges.
 Triangles:
   author: VIDVOX
   guide: |
-    Tiles the shot into flat triangular patches sampled from each tile — a clean geometric mosaic without the wiggly corners of Triangle Mosaic. Handy for retro game looks or simplifying busy B-roll.
-    - **Cell Size**: Larger tiles = bold, abstract triangles; smaller tiles = a finer triangular mosaic that still reads the scene.
-    - **Style**: Squared splits each tile into two right triangles; Diamond fans four triangles from the center for a sharper crystal pattern.
+    Tiles the image into flat triangular patches for a clean geometric mosaic on retro visuals or busy footage.
 
+    - `cell_size`: Shifts from bold, large triangles to a finer mosaic.
+    - `style`: Switches between squared and diamond triangular tile layouts.
 typegpu_prism:
   guide: |
-    Pulls red and blue apart from the middle of the frame like light through a crystal — soft rainbow fringes that grow stronger toward the corners. Perfect for dreamy music-video color bleed, gemstone logos, or a quick “looking through glass” hit without redrawing the shot.
-    - **Prism Spread**: How far those color fringes peel apart — near zero barely kisses the edges; higher values throw bold red/blue ghosts across the frame.
-    - **Radial Twist**: Spins the split into a swirly pinwheel — low keeps a straight outward fringe; raise it for a corkscrew rainbow warp around the center.
-
-v002 Crosshatch:
+    Pulls red and blue apart from the center like light through a crystal with fringes growing stronger toward the edges.
+"v002 Crosshatch":
   author: v002
   guide: |
-    Redraws the picture as pen-and-ink crosshatching — darker spots pick up denser intersecting strokes, like a sketchbook etching or old print. Great for comic panels, zine titles, or turning a photo into drawn illustration shading.
-    - **Invert**: Swaps which color reads as the ink and which as the paper, flipping light and dark roles in the hatch.
-    - **Separation**: Opens or closes the gaps between strokes — higher packs heavier ink coverage; lower leaves airier white space between lines.
-    - **Greyscale**: How much of the original colors stay versus the two-tone hatch palette; push it up for a full inked look, down to let the photo peek through.
-    - **Thickness** / **Front** / **Back**: Thickness spaces the hatch grid coarser or finer; Front and Back pick the ink and paper tints of that two-tone print.
+    Redraws the picture as pen-and-ink crosshatching where darker areas gather denser crossing lines for etching or comic looks.
 
-v002 Light Leak:
+    - `invert` / `greyscale`: Swaps light and dark stroke mapping and shifts toward monochrome ink.
+    - `separation` / `thickness`: Sets how widely lines space apart and how thick the strokes draw.
+    - `front` / `back`: Picks the ink line color and background paper color.
+"v002 Light Leak":
   author: v002
   guide: |
-    Washes a photographic light-leak streak over the shot — the warm edge flare you get when old film catches stray light. Feed it a leak picture (a colored streak or gradient strip) on **Leak Image**, then aim the wash for nostalgic transitions, romantic sun hits, or vintage home-movie color.
-    - **Amount**: How strongly the leak paints over the original — low is a faint blush; higher floods the frame with hot flare.
-    - **Length**: How far the streak reaches into the picture — short stays a thin rim glow; long drags the flare deep across the frame.
-    - **Angle**: Rotates which edge the leak pours from, so you can park it on a corner, side, or top.
+    Washes a warm photographic light-leak streak across the shot for nostalgic transitions, sun flares, and vintage mood.
 
-v002 Vignette:
+    - `amount`: Controls how strongly the light leak washes over the image.
+    - `length`: Stretches or shortens how far the light streak reaches.
+    - `angle`: Aims the direction of the light leak across the frame.
+"v002 Vignette":
   author: v002
   guide: |
-    Darkens the corners and edges into a soft oval so the eye falls back to the middle — the classic portrait and film-still finish. Use it to quiet busy backgrounds, make a logo feel centered, or give a clip that “shot on film” tunnel of light.
-    - **Vignette**: How much of that dark-edge look you see — at 0 the picture is unchanged; at 1 the rim darkening is fully on.
-    - **Vignette Edge**: Softens or hardens the fade from bright center to dark rim — low is a gentle mist; high snaps a sharper oval cut-in.
-    - **Vignette Mix**: How wide the bright center stays before darkening begins — higher keeps more of the middle clear; lower starts shading sooner toward the middle.
+    Darkens the corners and edges into a soft oval to draw attention toward the center like a lens or film still.
 
-Video Snake:
+    - `vignette`: Controls how dark and noticeable the outer vignette becomes.
+    - `vignetteEdge`: Shifts where the edge darkening starts.
+    - `vignetteMix`: Blends how strongly the vignette applies over the frame.
+"Video Snake":
   author: VIDVOX
   guide: |
-    Fills a grid with delayed copies of the shot that crawl from cell to cell like a snake — a surveillance-wall or music-video time-trail where every tile is a slightly older moment.
-    - **Columns** / **Rows**: How many tiles across and down — more cells means a longer trail of past frames.
-    - **Start Corner**: Which corner the live (newest) tile begins from before the trail snakes away.
-    - **Direction**: Horizontal snakes left/right along rows; Vertical snakes up/down along columns.
-    - **FPS Lag**: Higher values hold each delayed step longer so the trail updates in slow, stuttery jumps; lower keeps the snake snappier.
+    Fills a grid with time-delayed copies of the shot that trail from cell to cell like a snake for surveillance or music visuals.
 
-Zooming Feedback:
+    - `Columns` / `Rows` / `Start Corner` / `Direction`: Sets grid size, starting corner, and how the time trail snakes across cells.
+    - `FPS Lag` / `Edge Mode` / `Size Mode`: Controls frame delay pace, how cells wrap or snake, and how frames fit tiles.
+    - `Clear Buffer` / `Auto Clear`: Clears saved frames on demand or refreshes automatically.
+"Zooming Feedback":
   author: ""
   guide: |
-    Echoes the picture into itself with zoom and spin so trails spiral or tunnel inward — classic VJ / psychedelic tunnel loops, logo trails, and infinite-corridor hits.
-    - **Zoom Level**: Above 1 pulls the echo outward into expanding rings; below 1 sucks it inward into a tunnel.
-    - **Feedback Level**: How strongly the echoed picture sticks around — low is a faint ghost trail, high builds dense repeating layers.
-    - **Rotate Angle**: Twists each echo so trails curl into spirals instead of straight zoom tunnels.
-    - **Zoom Center**: The point the zoom orbits around — park it on a face or logo so trails bloom from that spot.
+    Loops the image into itself with zoom and spin to create spiraling trails, infinite tunnels, or psychedelic echoes.
+
+    - `zoomLevel` / `rotateAngle` / `feedbackLevel`: Scales echo zoom, spins each loop, and controls how strongly trails build up.
+    - `zoomCenter` / `feedbackShift` / `preShift`: Moves the zoom pivot and shifts feedback and input offsets.
+    - `invert` / `blendMode` / `blackThresh` / `satLevel` / `colorShift`: Flips tones, sets blend mode, gates darks, and shifts saturation or hue.

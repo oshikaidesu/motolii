@@ -1,18 +1,15 @@
 "Blob Track":
   author: basement.studio
   guide: |
-    Motion blob tracking over the film underneath: outlines, centre dots, coordinate labels and linking lines follow changing regions (needs footage under it; shelf tile uses wandering demo spots).
-
+    Draws outlines, center dots, labels, and connecting lines over moving areas in the footage underneath for an analytical or techy overlay look. Works best over high-contrast motion against a steady background.
 poster:
   author: motolii
   guide: |
-    Cuts the frame into unequal cells (BSP-style splits) and fills each with a square, circle or triangle in cycling colours, regenerating on a timer.
-    - **Cells**: How many cells to cut the picture into.
-    - **Fill**: How large each shape sits inside its cell.
-    - **Afresh**: Seconds between regenerating the cut (0 = never).
-    - **Which**: Which shape this instance draws: 0 square, 1 circle, 2 triangle.
+    Slices the frame into shifting rectangular blocks filled with bold squares, circles, or triangles that refresh on a timer for punchy graphic transitions and visual accents.
 
+    - `Cells`: Sets how many blocks split up the frame.
+    - `Fill`: Adjusts how large each shape sits inside its block.
 white_flash:
   author: motolii
   guide: |
-    Full-frame white flash at the playhead that fades out in 0.4 s (Dip to White / CapCut flash style).
+    Flashes a bright white frame at the playhead and fades away in 0.4 seconds to punctuate cuts, impacts, or scene changes.

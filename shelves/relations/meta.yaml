@@ -1,138 +1,123 @@
 Around:
   author: motolii
   guide: |
-    Arranges related layers in a ring (optionally around a Leader). Needs multiple layers in the relation.
-    - **Radius**: Distance from the centre.
-    - **Offset**: Ring rotation (1 = full turn).
-    - **Tilt**: Tip the ring in depth about X.
-    - **Leader**: Optional centre layer; Centre offsets from it.
-    - **Lag**: Seconds each member trails Strength.
+    Arranges linked layers around a center point—or around a leader layer—in a ring with optional tilt and rotation.
 
+    - `Radius` / `Offset`: Sets how far layers sit from the center and spins the ring around.
+    - `Tilt` / `Leader`: Tilts the ring in depth or anchors its center to a leader layer.
 Follow:
   author: motolii
   guide: |
-    Each layer trails a Leader’s position with per-index Lag (AE-style valueAtTime). Pick a `Leader` layer to activate.
-    - **Leader**: Layer to follow.
-    - **Lag**: Seconds of delay per place in the order.
-    - **Hand to**: Optional second leader to blend toward.
-    - **Handed**: 0–1 blend from Leader to Hand to.
+    Makes linked layers trail a leader layer's movement one after another for whip-pans, snake chains, and follow-through.
 
+    - `Leader`: Picks the main layer that the others follow.
+    - `Lag`: Sets how many seconds each layer trails behind the one ahead of it.
+    - `Hand to`: Blends movement toward a second leader layer when used.
 Gravity:
   author: motolii
   guide: |
-    Simulates falling onto a floor with bounce and friction (relation force, 60 fps).
-    - **Gravity**: Downward acceleration (stage units/s²).
-    - **Floor**: Y of the floor (bottom edge rests here).
-    - **Bounce**: Restitution on impact (0 stops, 1 keeps speed).
-    - **Friction**: Sideways speed lost each frame on the floor.
+    Pulls linked layers downward onto a floor line with bouncing and ground slide so elements land and settle physically.
 
+    - `Gravity` / `Floor`: Sets downward pull speed and where the floor sits on screen.
+    - `Bounce`: Controls how high layers rebound when hitting the floor.
 Group:
   author: motolii
   guide: |
-    Alight Motion–style Move In: offsets, spreads, and scales members along Strength with Lag.
-    - **X**: Shared horizontal offset.
-    - **Y**: Shared vertical offset.
-    - **Spread**: 1 keeps join spacing; 0 collapses to the middle.
-    - **Lag**: Seconds each member trails Strength.
-    - **Scatter**: Extra per-layer random push.
+    Brings linked layers in from an offset and spread with staggered timing as strength eases from one to zero.
 
+    - `X` / `Y`: Sets the shared horizontal and vertical starting offset.
+    - `Spread` / `Lag`: Controls how wide items spread from the center and how long each trails the next.
 Letter:
   author: motolii
   guide: |
-    Pins each related layer to a letter of a split text Leader. Pick a `Leader` text layer (Split letters).
-    - **Leader**: Text layer whose letters to follow.
-    - **Letter**: 1-based starting letter for the first member.
+    Pins linked layers onto individual letters of a split text layer so graphics or accents ride along with specific characters.
 
+    - `Leader`: Picks the split text layer whose letters provide positions.
 Orient:
   author: motolii
   guide: |
-    Auto-orients each layer to its motion heading (After Effects Auto-Orient).
-    - **Offset**: Degrees added to the heading for artwork facing.
+    Turns each linked layer automatically to face the direction it is moving so arrows, ships, and trails point along their path.
 
+    - `Offset`: Adds an angle offset so the artwork faces forward along its motion path.
 Push:
   author: motolii
   guide: |
-    Pushes layers out of a Leader’s Radius so none sit on it. Pick a `Leader` layer to activate.
-    - **Radius**: Push distance around the Leader.
-    - **Leader**: Layer that clears space around itself.
+    Pushes linked layers out of a leader layer's radius so elements clear space around a moving or still subject.
 
+    - `Radius`: Sets how far around the leader layer other layers get pushed.
+    - `Leader`: Picks the layer that clears space around itself.
 Row:
   author: motolii
   guide: |
-    Places related layers in a line Gap apart about Centre or a Leader. Needs multiple layers.
-    - **Gap**: Spacing between neighbours.
-    - **Leader**: Optional centre layer.
-    - **Lag**: Seconds each member trails Strength.
-    - **Centre X**: Horizontal centre offset.
-    - **Centre Y**: Vertical centre offset.
+    Lines up connected layers evenly in a row around a center point or a chosen leader layer, making it effortless to build lower thirds, carousels, or staggered grids.
 
+    - `Gap`: Sets the spacing between neighboring layers in the line.
+    - `Leader`: Picks an optional anchor layer that the rest of the row centers around.
+    - `Lag`: Adds a follow-through delay in seconds so trailing layers chase the movement.
 collide:
   author: motolii
   guide: |
-    Keeps layers from overlapping via d3-force collide.
-    - **Room**: Collision radius scale (× half width/height).
-    - **Hard**: Collision strength 0–1.
+    Pushes connected layers apart whenever they touch so elements bounce off or slide past each other without overlapping. Great for floating bubbles, bouncing badges, or crowded typography.
 
+    - `Room`: Expands the invisible bumper around each layer so they keep extra breathing space.
+    - `Hard`: Controls how firmly layers resist overlapping, from soft nudges to solid collisions.
 flock:
   author: motolii
   guide: |
-    Reynolds boids: separation, alignment, cohesion, and Home pull. Needs multiple related layers.
-    - **Speed**: Cruise speed cap.
-    - **Apart**: Separation weight.
-    - **Together**: Cohesion weight.
-    - **Sight**: Neighbour perception radius.
-    - **Home**: Pull back toward each layer’s rest place.
+    Animates connected layers like a natural flock of birds or school of fish that steer together, avoid crowding, and loop back toward a home point.
 
+    - `Speed`: Sets the top cruising speed for the group.
+    - `Apart` & `Together`: Balances personal space against pulling the flock into a tight cluster.
+    - `Sight`: Controls how far each layer looks around to match its neighbors' direction.
 look:
   author: motolii
   guide: |
-    Turns every member to face the first layer in the relation (Look At).
-    - **Offset**: Degrees added to the look heading.
+    Automatically rotates every connected layer so it always points directly at the first layer in the group—ideal for eyes, arrows, spotlights, or HUD pointers tracking a moving target.
 
+    - `Offset`: Tilts the final facing angle by extra degrees if your artwork points up or sideways by default.
 shove:
   author: motolii
   guide: |
-    Wanders each layer with noise, then shoves overlaps apart. Needs multiple related layers.
-    - **Amount**: Noise wander amplitude.
-    - **Speed**: Noise time rate.
-    - **Room**: Extra padding while resolving overlaps.
+    Gives connected layers a gentle, organic drift while automatically nudging neighbors out of the way so nothing ever piles up or overlaps.
 
+    - `Amount`: Controls how wide the wandering drift roams across the screen.
+    - `Speed`: Sets how quickly the drifting motion flows over time.
+    - `Room`: Adds extra padding around each layer when pushing neighbors aside.
 spring:
   author: motolii
   guide: |
-    Springs each layer toward its alone/home pose (Mass, Damping, Speed Limit).
-    - **Mass**: Inertia of the spring response.
-    - **Damping**: How quickly motion dies.
-    - **Speed Limit**: Max speed (stage units/s).
+    Adds bouncy, elastic follow-through to a layer's keyframed motion so it overshoots its target and settles smoothly like it is attached to a real spring.
 
+    - `Mass`: Gives the layer heavier momentum for wider, slower overshoots.
+    - `Damping`: Controls how fast the wobble settles down; lower values bounce longer.
+    - `Speed Limit`: Caps the maximum snap speed so fast moves stay under control.
 stay:
   author: motolii
   guide: |
-    Remembers the strongest Falloff coverage (Highest) with Fade; move a Falloff shape across members.
-    - **Grow**: Size multiplier at full coverage.
-    - **Turn**: Rotation added at full coverage.
-    - **Lift**: Y offset at full coverage.
-    - **Fade**: How fast remembered coverage decays.
+    Lets you sweep a Falloff shape across connected layers like a paintbrush so anything it touches grows, turns, or lifts—and stays transformed after the shape moves on.
 
+    - `Grow`, `Turn` & `Lift`: Sets the scale boost, rotation angle, and upward shift locked in at full coverage.
+    - `Fade`: Controls how quickly layers relax back to normal once the Falloff passes, or keeps changes permanent at zero.
 swell:
   author: motolii
   guide: |
-    Scales members near Focus and shifts neighbours so gaps stay; one place depends on all others.
-    - **Focus**: X position that peaks the swell.
-    - **Reach**: Distance over which Focus falls off.
-    - **Grow**: Peak size multiplier at Focus.
+    Creates a smooth magnifying-lens ripple across a line of layers as `Focus` sweeps past, automatically sliding neighboring layers outward so gaps never overlap.
 
+    - `Focus`: Moves the horizontal sweet spot where layers reach peak size.
+    - `Reach`: Widens or narrows how many nearby layers join the swell.
+    - `Grow`: Sets how large the center layer scales up at the peak.
 turns:
   author: motolii
   guide: |
-    Reveals words left-to-right with rise, swell, and lean-away. Needs multiple related layers in reading order.
-    - **Lag**: Seconds between each word’s entrance.
-    - **Rise**: How far up each word starts.
-    - **Lean**: How far neighbours lean from an entering word.
+    Animates a line of words or elements one after another in reading order, popping each piece up with a lively bounce while neighboring elements lean politely aside.
 
+    - `Lag`: Sets the delay in seconds between each word's entrance.
+    - `Rise`: Controls how far upward each word pops as it appears.
+    - `Lean`: Tilts nearby words away to make room for the incoming word.
 wave:
   author: motolii
   guide: |
-    Adds a sine wave along the row based on each layer’s X and time.
-    - **Height**: Wave amplitude on Y.
-    - **Speed**: Wave cycles over time.
+    Sends a smooth, continuous up-and-down wave rippling across a row of connected layers—ideal for floating text, equalizer bars, or rhythmic icon rows.
+
+    - `Height`: Controls how high and low the wave lifts each layer.
+    - `Speed`: Sets how fast the wave ripples across the row over time.

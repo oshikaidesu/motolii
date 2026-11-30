@@ -1,144 +1,134 @@
-After Image (Sashimono):
+"After Image (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Leaves trailing after-images of previous frames.
-    - **Strength**: How strongly trails remain.
-    - **Mode**: How trails are composited.
-    - **Samples**: How many past frames to keep.
+    Leaves trailing ghost copies of recent frames behind moving elements for smooth motion trails and speed accents.
 
-Jump (Sashimono):
+    - `残る強さ`: Controls how strongly previous frames remain visible.
+    - `重ね方`: Places trails in front of or behind the current frame.
+    - `残す枚数`: Sets how many past frames stay in the trail.
+"Jump (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Makes the layer bounce up and down with squash on landing.
-    - **Height**: Jump height.
-    - **Stretch**: In-air stretch.
-    - **Period / Interval**: Jump duration and rest between jumps.
-    - **Distortion**: Squash on landing.
+    Bounces the layer up and down with air stretch and landing squash for playful hops, characters, and UI pops.
 
-Particles (Sashimono):
+    - `高さ` / `1 回の長さ` / `休み`: Sets hop height, jump duration, and pause time between jumps.
+    - `伸び縮み` / `着地の潰れ`: Stretches the layer in mid-air and squashes it on landing.
+"Particles (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Emits particle copies of the layer with physics-like motion.
-    - **Rate / Lifetime**: Spawn rate and particle life.
-    - **Size / End Scale**: Start and end particle size.
-    - **Emitter / Speed / Gravity / Wind**: Emission and motion.
-    - **Fade / Randomness / Turbulence**: Opacity fade and variation.
+    Emits copies of the layer like particles with speed, gravity, and wind for bursts, confetti, and dynamic motion.
 
-Random Move (Sashimono):
+    - `1 秒の数` / `寿命` / `先に進めておく時間`: Sets spawn rate, particle life, and pre-warmed start time.
+    - `大きさ` / `消えるときの大きさ`: Controls starting and ending particle scale.
+    - `放つ位置 X` / `放つ位置 Y（下が正）` / `放つ幅` / `放つ角度` / `広がり` / `速さ` / `重力` / `風の角度` / `風の速さ`: Shapes emission area, launch angle, spread, speed, gravity, and wind.
+"Random Move (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Randomly displaces the layer on an interval.
-    - **Range X / Y / Z**: Displacement ranges.
-    - **Interval**: Time between jumps.
-    - **Seed**: Random seed.
+    Jumps the layer to random positions on a timer for stop-motion jitter, camera shakes, and erratic motion.
 
-Random Rotate (Sashimono):
+    - `X の幅` / `Y の幅` / `Z の幅`: Sets how far the layer can jump horizontally, vertically, and in depth.
+    - `間隔` / `シード`: Controls how often jumps happen and picks a new random sequence.
+"Random Rotate (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Randomly rotates the layer on an interval.
-    - **Angle X / Y / Z**: Rotation ranges.
-    - **3D**: Enable 3D rotation.
-    - **Interval / Seed**: Timing and randomness.
-    - **Anchor / Pivot**: Rotation center.
+    Snaps or rotates the layer to random angles on an interval for jittery motion, stop-motion spins, and playful accents.
 
-Random Zoom (Sashimono):
+    - `X 軸の幅` / `Y 軸の幅` / `回転の幅` / `立体`: Sets rotation ranges across axes and toggles 3D rotation.
+    - `間隔` / `シード`: Sets how often rotations change and picks a new random pattern.
+    - `中心 X` / `中心 Y`: Moves the pivot point the rotation turns around.
+"Random Zoom (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Randomly zooms the layer on an interval.
-    - **Zoom / Zoom X / Y**: Scale ranges.
-    - **Interval / Seed**: Timing and randomness.
-    - **Anchor / Pivot**: Zoom center.
+    Scales the layer to random sizes on an interval for punchy beat hops, jittery zooms, and energetic motion.
 
-Reel Spin (Sashimono):
+    - `拡大率` / `横の倍率` / `縦の倍率`: Sets overall, horizontal, and vertical scale ranges.
+    - `間隔` / `シード`: Controls how often scale changes and picks a new random sequence.
+    - `中心 X` / `中心 Y`: Moves the center point the zoom scales around.
+"Reel Spin (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Spins the layer like a reel.
-    - **Rotation**: Spin amount.
-    - **Direction**: Spin direction.
+    Spins the layer like a rotating film reel or wheel for kinetic motion, transitions, and dynamic accents.
 
-Repeat Move (Sashimono):
+    - `回転`: Controls how far the reel spins.
+    - `向き`: Sets the direction of the spin.
+"Repeat Move (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Oscillates position on a repeating cycle.
-    - **Move X / Y / Z**: Travel distances.
-    - **Interval**: Cycle length.
-    - **Centering**: Oscillate around the original position.
-    - **Easing / Easing Mode**: Interpolation curve.
+    Moves the layer back and forth or along a repeating cycle for bobbing motion, loops, and rhythmic accents.
 
-Repeat Opacity (Sashimono):
+    - `X` / `Y` / `Z`: Sets travel distance horizontally, vertically, and in depth.
+    - `周期` / `元の位置を挟んで往復`: Sets cycle duration and swings back across the starting spot.
+    - `イージング` / `イージングの向き`: Shapes the motion curve and easing direction.
+"Repeat Opacity (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Oscillates opacity on a repeating cycle.
-    - **Opacity**: Target opacity swing.
-    - **Interval**: Cycle length.
-    - **Easing / Easing Mode**: Interpolation curve.
+    Pulses layer transparency up and down on a repeating cycle for blinking cues, fades, and rhythmic overlays.
 
-Repeat Rotate (Sashimono):
+    - `不透明度` / `周期`: Sets the transparency swing and how long one cycle takes.
+    - `イージング` / `イージングの向き`: Shapes how smoothly opacity fades in and out.
+"Repeat Rotate (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Oscillates rotation on a repeating cycle.
-    - **Angle X / Y / Z**: Rotation amounts.
-    - **3D / Centering**: 3D mode; swing around original angle.
-    - **Interval / Easing**: Cycle and curve.
-    - **Anchor / Pivot**: Rotation center.
+    Rocks or spins the layer on a repeating cycle for swinging pendulums, bobbing titles, and continuous turns.
 
-Repeat Zoom (Sashimono):
+    - `X 軸` / `Y 軸` / `回転` / `立体`: Sets rotation amounts across axes and enables 3D rotation.
+    - `周期` / `元の角度を挟んで往復`: Sets cycle length and rocks back around the starting angle.
+    - `イージング` / `イージングの向き` / `中心 X` / `中心 Y`: Shapes the motion curve and moves the rotation pivot.
+"Repeat Zoom (Sashimono)":
   author: Sashimono Edit
   license: MIT
   guide: |
-    Oscillates scale on a repeating cycle.
-    - **Zoom / Zoom X / Y**: Scale amounts.
-    - **Interval / Centering**: Cycle; swing around 1x scale.
-    - **Easing / Easing Mode**: Interpolation curve.
+    Pulses the layer's size up and down on a repeating cycle for breathing badges, beat pumps, and lively motion.
 
+    - `拡大率` / `横の割合` / `縦の割合`: Sets overall, horizontal, and vertical scale swings.
+    - `周期` / `等倍を挟んで往復`: Sets cycle duration and rocks back around normal scale.
+    - `イージング` / `イージングの向き`: Shapes how smoothly the zoom pulses.
 am_kaleidoscope:
   guide: |
-    Mirrored slices around a point.
-    - **Center**: Kaleidoscope origin.
-    - **Segments**: Number of slices.
-    - **Angle / Mirror**: Rotation and mirror mode.
+    Mirrors slices of the layer around a center point for kaleidoscope patterns, symmetrical loops, and graphic transitions.
 
+    - `Center` / `Segments`: Moves the mirror center and sets how many mirrored slices form.
+    - `Angle` / `Mirror`: Rotates the pattern and controls how slices mirror across seams.
 am_mirror:
   guide: |
-    Reflects one half of the image across a mirror line.
-    - **Angle**: Mirror line angle.
-    - **Center**: Point the mirror line passes through.
+    Reflects one half of the image across a mirror line for symmetrical compositions, reflections, and split looks.
 
+    - `Angle`: Tilts the mirror line across the image.
+    - `Center`: Moves the point the mirror line passes through.
 am_offset:
   guide: |
-    Shifts the layer's picture, wrapping at the edges of the layer box.
-    - **Offset**: Shift amount.
-    - **Feather**: Softness at wrap seams.
-    - **Mask**: Keep result inside the original shape.
+    Shifts the layer's picture and wraps edges seamlessly around the layer box for scrolling loops and pan offsets.
 
+    - `Offset`: Moves the picture horizontally and vertically.
+    - `Feather`: Softens wrap seams where edges meet.
+    - `Mask`: Keeps the shifted result inside the original layer shape.
 am_rastertransform:
   guide: |
-    Scales, turns, and moves the finished picture after effects above it.
-    - **Scale / Angle / Offset**: Transform.
-    - **Fill**: Keep some of the original underneath.
-    - **Mask**: Keep the result inside the original shape.
-    - **Alpha / Sampling**: Opacity and sample mode.
+    Scales, rotates, and moves the layer's finished look after earlier effects for layered motion and trailing fills.
 
+    - `Scale` / `Angle` / `Offset`: Resizes, rotates, and shifts the transformed picture.
+    - `Fill` / `Mask`: Keeps part of the original underneath or clips within the original shape.
+    - `Alpha` / `Sampling`: Sets opacity and controls how smoothly scaled pixels draw.
 am_stretchaxis:
   guide: |
-    Stretches the layer in any direction.
-    - **Scale**: Stretch amount.
-    - **Angle**: Stretch axis.
-    - **Mask**: Keep result inside the original shape.
+    Stretches the layer along any chosen angle for speed pulls, elastic squashes, and directional motion.
 
+    - `Scale`: Controls how far the layer stretches along the axis.
+    - `Angle`: Sets the direction of the stretch.
+    - `Mask`: Keeps the stretched result inside the original shape.
 am_tile:
   guide: |
-    Repeats the picture in a grid.
-    - **Scale**: Tile size.
-    - **Offset**: Grid offset.
-    - **Mirror**: Mirror adjacent tiles.
+    Repeats the layer's picture in a grid—with optional mirroring—for pattern walls, tiled backgrounds, and loops.
+
+    - `Scale` / `Offset`: Sets tile size and shifts the grid across the frame.
+    - `Mirror`: Mirrors neighboring tiles so edges join seamlessly.

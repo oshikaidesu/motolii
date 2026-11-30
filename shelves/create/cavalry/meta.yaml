@@ -1,215 +1,202 @@
 archimedean_spiral:
   author: Phill T
   guide: |
-    Places copies along an Archimedean spiral (r = a + b·θ) with evenly spaced turns.
-    - **Initial Radius a**: Inner starting radius of the spiral.
-    - **Growth Rate b**: Distance between successive turns.
-    - **Turns**: How many full revolutions to cover.
-    - **Point Count**: Number of points along the spiral.
+    Arranges copies along a classic coiled spiral with evenly spaced gaps between every loop—great for hypnotic backgrounds, loading spinners, or radial reveals.
 
+    - `Initial Radius a`: Opens up or closes the empty space at the very center of the spiral.
+    - `Growth Rate b`: Widens or tightens the spacing between each ring of the coil.
+    - `Turns`: Adds more full loops to the spiral.
+    - `Point Count`: Determines how many copies are placed along the path.
 butterfly_curve:
   author: Phill T
   guide: |
-    Places copies along Temple Fay's butterfly curve in polar form.
-    - **Scale**: Overall size of the curve.
-    - **Point Count**: Number of points sampled along the curve.
+    Arranges copies into an intricate, symmetrical butterfly-wing outline. It makes an eye-catching centerpiece for decorative patterns, kaleidoscopic backgrounds, or animated bursts.
 
+    - `Scale`: Grows or shrinks the overall size of the butterfly shape.
+    - `Point Count`: Adds more copies along the wings for a denser, more detailed outline.
 concentric_rings:
   author: Phill T
   guide: |
-    Places copies on concentric circles with optional size falloff toward the centre.
-    - **Max Radius**: Radius of the outermost ring.
-    - **Ring Count**: Number of concentric rings.
-    - **Points Per Ring**: How many points sit on each ring.
-    - **Size Falloff**: 0 keeps sizes uniform; 1 shrinks points toward the centre.
+    Places copies in neat, target-like circles radiating outward from the center—ideal for radar pulses, sunbursts, and geometric mandalas.
 
+    - `Max Radius`: Sets how wide the outermost circle reaches.
+    - `Ring Count`: Adds more nested circles from the center to the edge.
+    - `Points Per Ring`: Sets how many copies sit around each individual circle.
+    - `Size Falloff`: Gradually shrinks copies toward the center for a sense of depth, or keeps them uniform at zero.
 cone:
   author: Phill T
   guide: |
-    Places copies on a cone surface (optional base cap), with 3D rotation and perspective projection.
-    - **Base Radius**: Radius at the cone's base.
-    - **Height**: Apex-to-base length.
-    - **Point Count**: How many surface points to place.
-    - **Perspective**: Projection depth; 0 is orthographic.
+    Arranges copies over the surface of a 3D cone that you can spin in space. Great for futuristic HUD elements, abstract spotlights, or dynamic title backgrounds.
 
+    - `Base Radius` / `Height`: Shapes how wide the bottom is and how tall the tip reaches.
+    - `Point Count`: Increases or decreases how densely the cone is covered with copies.
+    - `Perspective`: Adds dramatic 3D depth, or flattens the view to a clean technical look at zero.
 cube:
   author: Phill T
   guide: |
-    Places copies evenly across the six faces of a cube, with 3D rotation, perspective, and backface culling.
-    - **Half-size**: Distance from cube centre to a face.
-    - **Point Count**: Total points distributed over the faces.
-    - **Rotation X / Y / Z**: View orientation in degrees.
-    - **Perspective**: Projection depth; 0 is orthographic.
+    Distributes copies evenly across all six faces of a spinning 3D box, automatically hiding the back side when needed. Perfect for tech-inspired motion graphics and geometric showcases.
 
+    - `Half-size`: Expands or shrinks the overall dimensions of the cube.
+    - `Point Count`: Sets how many copies are spread across the six sides.
+    - `Rotation X / Y / Z`: Spins the cube to any viewing angle in 3D space.
 cylinder:
   author: Phill T
   guide: |
-    Places copies on a cylinder barrel (optional end caps), with 3D rotation and perspective.
-    - **Radius**: Barrel radius.
-    - **Height**: Cylinder length.
-    - **Point Count**: How many surface points to place.
-    - **Perspective**: Projection depth; 0 is orthographic.
+    Wraps copies around a 3D tube—with optional top and bottom caps—so you can build rotating carousels, digital tunnels, or kinetic typography columns.
 
+    - `Radius` / `Height`: Sets how wide and how tall the tube is.
+    - `Point Count`: Controls how densely copies populate the surface.
+    - `Perspective`: Dial up for strong 3D depth, or set to zero for a flat, isometric-style view.
 epitrochoid:
   author: Phill T
   guide: |
-    Places copies along an epitrochoid (circle rolling outside a fixed circle)—the outer-rolling spirograph family.
-    - **Fixed Radius R**: Radius of the fixed circle.
-    - **Rolling Radius r**: Radius of the outer rolling circle.
-    - **Pen Distance d**: Offset from the rolling centre to the pen.
-    - **Revolutions / Point Count**: How many rolls to draw and how densely to sample.
+    Draws intricate, looping spirograph-style rosettes with petals that curl around the outside. Animate the sliders slightly to create mesmerizing, blooming geometric patterns.
 
+    - `Fixed Radius R` / `Rolling Radius r`: Changes the number and size of the outer loops.
+    - `Pen Distance d`: Stretches the loops into sharp points or pulls them in toward soft, rounded waves.
 galaxy_spiral:
   author: Phill T
   guide: |
-    Places copies on logarithmic spiral arms with random scatter for a galaxy / swirl look.
-    - **Scale**: Overall size of the arms.
-    - **Arm Count**: Number of spiral arms.
-    - **Tightness**: How tightly the arms wind.
-    - **Scatter / Seed**: Random offset from each arm and the RNG seed.
+    Scatters copies along sweeping, curved arms to form a swirling starfield or cosmic vortex. Ideal for space scenes, magical particle bursts, and abstract backgrounds.
 
+    - `Scale`: Expands or shrinks the overall span of the swirl.
+    - `Arm Count`: Sets how many spiral arms radiate from the core.
+    - `Tightness`: Winds the arms into a tight whirlpool or lets them sweep out wide.
+    - `Scatter / Seed`: Spreads copies loosely away from the arms for a natural starry look and shuffles the random placement.
 heart_curve:
   author: Phill T
   guide: |
-    Places copies along a classic parametric heart curve.
-    - **Scale**: Overall size of the heart.
-    - **Point Count**: Number of points along the curve.
+    Lines up copies along a crisp, classic heart silhouette. Great for celebratory bursts, floating confetti rings, or playful social-media accents.
 
+    - `Scale`: Makes the heart larger or smaller on screen.
+    - `Point Count`: Adds more copies along the outline for a tighter, smoother silhouette.
 helix_points:
   author: Phill T
   guide: |
-    Places copies along a 3D helix (coil / spring / DNA-style path) with perspective projection.
-    - **Radius**: Coil radius.
-    - **Height**: Vertical length of the helix.
-    - **Turns**: Number of coil wraps.
-    - **Perspective**: Projection depth; 0 is orthographic.
+    Arranges copies along a spiraling 3D corkscrew—like a coiled spring or a DNA strand—that you can rotate and animate in depth.
 
+    - `Radius` / `Height`: Sets how wide the coil loops and how tall it stretches vertically.
+    - `Turns`: Adds more twists from bottom to top.
+    - `Perspective`: Deepens the 3D foreshortening, or flattens it out at zero.
 honeycomb:
   author: Phill T
   guide: |
-    Places copies on a hexagonal grid (every other row offset by half a cell).
-    - **Cell Size**: Distance between neighbouring cell centres.
-    - **Columns**: Number of cells across.
-    - **Rows**: Number of cells down.
+    Lays out copies in a tight, interlocking hexagonal grid where every other row shifts neatly into place. Perfect for beehive patterns, tech backdrops, and tiled image reveals.
 
+    - `Cell Size`: Widens or tightens the spacing between neighboring spots.
+    - `Columns` / `Rows`: Sets how many spots span across and down the grid.
 hypotrochoid:
   author: Phill T
   guide: |
-    Places copies along a hypotrochoid (circle rolling inside a fixed circle)—the classic spirograph family.
-    - **Outer Radius R**: Radius of the fixed outer circle.
-    - **Inner Radius r**: Radius of the rolling inner circle.
-    - **Pen Distance d**: Offset from the inner centre to the pen.
-    - **Revolutions / Point Count**: How many rolls to draw and how densely to sample.
+    Creates classic inward-looping spirograph stars, flowers, and woven rings. Try animating the radius sliders to watch the pattern morph smoothly between geometric shapes.
 
+    - `Outer Radius R` / `Inner Radius r`: Determines how many points or loops the pattern forms.
+    - `Pen Distance d`: Pushes the loops inward into tight knots or outward into wide, sweeping arcs.
 lissajous:
   author: Phill T
   guide: |
-    Places copies along a Lissajous curve (frequency ratio and phase make figures-of-eight, knots, weaves).
-    - **Width A / Height B**: Amplitudes on X and Y.
-    - **Frequency A / B**: Horizontal and vertical frequencies.
-    - **Phase delta**: Phase offset in degrees between the axes.
-    - **Point Count**: Number of points along the curve.
+    Weaves copies into graceful figure-eights, ribbons, and glowing oscilloscope-style knots. Animating the phase makes the entire weave appear to tumble smoothly in 3D.
 
+    - `Width A / Height B`: Stretches the pattern horizontally or vertically.
+    - `Frequency A / B`: Changes how many loops and crossings appear in the weave.
+    - `Phase delta`: Rotates the weave's perspective, creating a smooth 3D tumbling illusion when animated.
 lorenz_attractor:
   author: Phill T
   guide: |
-    Iterates the Lorenz ODEs into the iconic butterfly-shaped strange attractor, then projects it in 3D.
-    - **Scale**: Overall display size.
-    - **Rho / Sigma / Beta**: Lorenz parameters (chaos, rotation rate, damping).
-    - **Iterations / Step Size dt**: How many points to integrate and the integrator step.
-    - **Perspective**: Projection depth; 0 is orthographic.
+    Traces copies along a sweeping, double-looped 3D ribbon that looks like butterfly wings caught in a whirlwind. Great for sci-fi data visuals and hypnotic abstract art.
 
+    - `Scale`: Grows or shrinks the overall size of the swirling loops.
+    - `Rho / Sigma / Beta`: Reshapes how wildly the loops twist, spread, and tighten.
+    - `Iterations / Step Size dt`: Extends how long the trail runs and how tightly spaced the copies sit along it.
 mobius_strip:
   author: Phill T
   guide: |
-    Places copies on a Möbius strip surface (a band with a half-twist), with 3D rotation and perspective.
-    - **Radius R**: Major radius of the strip.
-    - **Half-width w**: Half the band width.
-    - **Point Count**: How many surface points to place.
-    - **Perspective**: Projection depth; 0 is orthographic.
+    Arranges copies along a continuous 3D ribbon with a single half-twist, creating an endless, mind-bending loop. Spin it slowly for sleek, modern title backgrounds.
 
+    - `Radius R` / `Half-width w`: Sets the overall ring size and how wide the twisted band is.
+    - `Point Count`: Fills the ribbon with more copies for a denser, more solid look.
+    - `Perspective`: Adds 3D depth as the twisted band turns toward and away from the viewer.
 platonic_solids:
   author: Phill T
   guide: |
-    Places copies at the vertices of a chosen Platonic solid, with optional face subdivision for denser coverage.
-    - **Scale / Radius**: Overall size of the solid.
-    - **Solid Type**: 0 tetrahedron, 1 cube, 2 octahedron, 3 dodecahedron, 4 icosahedron.
-    - **Subdivisions**: Splits each face for more points.
-    - **Perspective**: Projection depth; 0 is orthographic.
+    Places copies at the corners and faces of classic 3D geometric shapes—from pyramids to twenty-sided globes. Ideal for clean, architectural motion graphics and rotating centerpieces.
 
+    - `Scale / Radius`: Makes the 3D shape larger or smaller.
+    - `Solid Type`: Switches between a pyramid, cube, diamond-like octahedron, dodecahedron, and icosahedron.
+    - `Subdivision`: Adds extra points across each flat face for a denser, more detailed structure.
 rose_curve:
   author: Phill T
   guide: |
-    Places copies along a polar rose (r = radius·cos(k·θ)); odd k → k petals, even k → 2k; fractional k spirals.
-    - **Radius**: Overall size of the rose.
-    - **k**: Petal / winding parameter.
-    - **Count**: Number of points along the curve.
+    Arranges copies into a blooming floral rosette with evenly spaced petals. Great for decorative frames, kaleidoscopic animations, and playful badges.
 
+    - `Radius`: Sets the overall width of the flower.
+    - `k`: Changes the number of petals—whole numbers make crisp flowers, while fractions create layered, spiraling blooms.
+    - `Count`: Sets how many copies trace out the petals.
 sierpinski_triangle:
   author: Phill T
   guide: |
-    Places copies at the vertices of a recursively subdivided Sierpinski triangle (centre triangles removed).
-    - **Scale / Side Length**: Side length of the outer triangle.
-    - **Depth**: Recursion depth (0 ≈ 3 points; higher depths grow fast).
+    Builds a striking, repeating triangle-within-a-triangle fractal pattern with hollow centers. Works great for bold geometric posters, glitchy tech visuals, and rhythmic reveals.
 
+    - `Scale / Side Length`: Sets the overall size of the outer triangle.
+    - `Depth`: Splits each triangle into smaller and smaller nested triangles; higher numbers add detail very quickly.
 sphere:
   author: Phill T
   guide: |
-    Places copies on a sphere surface via the Fibonacci / golden-spiral packing, with perspective and backface culling.
-    - **Radius**: Sphere radius.
-    - **Point Count**: How many surface points to place.
-    - **Rotation X / Y / Z**: View orientation in degrees.
-    - **Perspective**: Projection depth; 0 is orthographic.
+    Distributes copies evenly across a 3D globe without awkward bunching at the poles. Ideal for world-map accents, floating orbs, and futuristic UI elements.
 
+    - `Radius`: Expands or shrinks the size of the globe.
+    - `Point Count`: Adds more copies across the surface for a denser sphere.
+    - `Rotation X / Y / Z`: Spins the globe in any direction.
+    - `Perspective`: Adjusts how strongly front copies pop forward compared to back copies.
 superellipse:
   author: Phill T
   guide: |
-    Places copies along a superellipse / squircle boundary (|x/a|^n + |y/b|^n = 1).
-    - **Width a / Height b**: Half-widths on X and Y.
-    - **Exponent n**: Shape: 1 diamond, 2 ellipse, 4 squircle, large n ≈ rectangle.
-    - **Point Count**: Number of points along the boundary.
+    Places copies along a smooth, adaptable outline that morphs seamlessly between a diamond, an oval, a soft-cornered app icon, and a crisp rectangle.
 
+    - `Width a / Height b`: Stretches the outline wider or taller.
+    - `Exponent n`: Morphs the corners—use 1 for a diamond, 2 for an oval, 4 for a smooth squircle, or higher for a sharp box.
+    - `Point Count`: Sets how many copies sit around the border.
 superformula:
   author: Phill T
   guide: |
-    Places copies along Gielis' superformula—one equation for circles, stars, flowers, blobs and more.
-    - **Scale**: Overall size.
-    - **m**: Symmetry / number of lobes.
-    - **a / b / n1 / n2 / n3**: Rounding and exponent knobs that reshape the outline.
-    - **Point Count**: Number of points along the curve.
+    Generates an endless variety of organic and geometric outlines—from stars and flowers to gears and smooth blobs—all from one flexible shape tool.
 
+    - `Scale`: Grows or shrinks the overall shape.
+    - `m`: Sets how many petals, points, or lobes radiate around the center.
+    - `a / b / n1 / n2 / n3`: Fine-tunes the silhouette, letting you pinch points sharp, puff lobes round, or morph into abstract organic forms.
+    - `Point Count`: Adds more copies along the outline to capture finer detail.
 torus:
   author: Phill T
   guide: |
-    Places copies on a torus (donut) surface with 3D rotation, perspective, and backface culling.
-    - **Major Radius R**: Distance from tube centre to torus centre.
-    - **Minor Radius r**: Tube thickness.
-    - **Point Count**: How many surface points to place.
-    - **Perspective**: Projection depth; 0 is orthographic.
+    Arranges copies around a 3D donut ring so you can spin or tilt clusters in space for futuristic HUDs, rings, and abstract loops.
 
+    - `Major Radius R`: Widens or tightens the overall ring diameter.
+    - `Minor Radius r`: Makes the tube around the ring thicker or slimmer.
+    - `Point Count`: Sets how many copies sit around the loop.
+    - `Perspective`: Adds depth foreshortening so closer parts look larger and farther parts shrink.
 trefoil_knot:
   author: Phill T
   guide: |
-    Places copies along a 3D trefoil knot path, with rotation and perspective projection.
-    - **Scale**: Overall size of the knot.
-    - **Point Count**: Number of points along the path.
-    - **Rotation X / Y / Z**: View orientation in degrees.
-    - **Perspective**: Projection depth; 0 is orthographic.
+    Traces copies along a looping 3D knot that twists through space, ideal for eye-catching kinetic logos, titles, and abstract motion loops.
 
+    - `Scale`: Resizes the whole knot on screen.
+    - `Point Count`: Controls how densely copies pack along the twisting path.
+    - `Rotation X / Y / Z`: Angles the knot in three dimensions to find the cleanest silhouette.
+    - `Perspective`: Emphasizes depth from front to back.
 wave_grid:
   author: Phill T
   guide: |
-    Builds a grid whose Z is displaced by layered sine waves, then perspective-projects it as undulating terrain.
-    - **Grid Width / Height**: Extents of the grid plane.
-    - **Columns / Rows**: Point resolution across the grid.
-    - **Wave Amplitude / Frequency**: Height and spatial frequency of the waves.
-    - **Phase**: Wave phase—drive with time/frame to animate.
+    Turns copies into a rolling 3D terrain grid with layered swells, great for energetic backgrounds, data landscapes, and rhythmic motion beds.
 
+    - `Grid Width / Height`: Stretches or compacts the footprint of the grid.
+    - `Columns / Rows`: Sets how fine or blocky the grid points look.
+    - `Wave Amplitude / Frequency`: Controls how tall the swells rise and how tightly the ripples pack.
 wave_interference:
   author: Phill T
   guide: |
-    Places a grid of copies sized by the combined amplitude of two circular wave sources (interference bands).
-    - **Grid Size**: Extent of the sampling grid.
-    - **Resolution**: Points per side.
-    - **Source 1 / 2 X·Y**: Positions of the two wave centres.
-    - **Wavelength**: Spatial wavelength of both sources.
+    Sizes a grid of copies into shifting ripple bands where two circular waves overlap, creating crisp graphic patterns and rhythmic pulses.
+
+    - `Grid Size`: Sets how wide the pattern area spans.
+    - `Resolution`: Controls how many copies form the grid.
+    - `Source 1 / 2 X·Y`: Moves the two wave centers to shift where ripples meet and cancel out.
+    - `Wavelength`: Changes how wide or tight the alternating bands look.
