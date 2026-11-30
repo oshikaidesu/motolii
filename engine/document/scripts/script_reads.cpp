@@ -310,17 +310,21 @@ bool is_digits(const std::string& s) {
 void doc_script_reads(Doc& d, Script& run) {
   // The script runs on this thread inside the call that holds the project, so
   // reading is safe; the lock is taken as well, as the render callback does.
-  // Limits how deeply layers read each other, so that a cycle terminates.
+  // Cycle detection for cross-layer reads: breaks true dependency cycles while
+  // allowing legitimate non-cyclic chains deeper than 4 hops.
   run.reads([&d](int layer, const std::string& name, double at,
                  double otherwise, int copy) {
-    static thread_local int depth = 0;
-    if (depth >= 4 || layer < 0 || name.empty()) return std::nan("");
+    using ReadKey = std::tuple<int, std::string, int>;
+    static thread_local std::set<ReadKey> active;
+    if (layer < 0 || name.empty() || active.size() >= 32) return std::nan("");
+    ReadKey key{layer, name, copy};
+    if (!active.insert(key).second) return std::nan("");
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     struct Guard {
-      int& n;
-      explicit Guard(int& v) : n(v) { ++n; }
-      ~Guard() { --n; }
-    } guard(depth);
+      std::set<ReadKey>& s;
+      ReadKey k;
+      ~Guard() { s.erase(k); }
+    } guard{active, std::move(key)};
     for (const char* known : doc_relate_names) {
       if (name != known) continue;
       if (copy >= 0 && name.size() == 1 && name[0] >= 'x')
@@ -583,7 +587,7 @@ void doc_script_reads(Doc& d, Script& run) {
     int active_pitch = -1, active_vel = 0;
     for (const auto& ev : evs) {
       if (ev.at > t) break;
-      if (ev.channel != channel) continue;
+      if (ev.type != 0 || ev.channel != channel) continue;
       if (ev.on) {
         active_pitch = ev.pitch, active_vel = ev.velocity;
       } else if (ev.pitch == active_pitch) {
@@ -781,7 +785,8 @@ void doc_script_reads(Doc& d, Script& run) {
   host.cv_flow = [&d](int layer, int cols, int rows,
                       double t) -> std::vector<std::pair<double, double>> {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-    const double dt = 1.0 / 30.0;
+    const double fps = doc_number(d, 0, "frame_rate", 0, 60.0);
+    const double dt = 1.0 / std::max(1.0, fps);
     std::shared_ptr<const ImagePixels> k1, k2;
     const ImagePixels* prev = layer_pixels(d, layer, std::max(0.0, t - dt), k1);
     if (!prev || prev->rgba.empty()) return {};

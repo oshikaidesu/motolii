@@ -393,7 +393,7 @@ std::vector<double> Script::paints(int frame, int had, int pic) {
   JSValue argv[3] = {JS_NewInt32(own->cx, frame), JS_NewInt32(own->cx, had),
                      JS_NewInt32(own->cx, pic)};
   return call_global_numbers(own->rt, own->cx, own->trouble, own->file,
-                             "__paints", 3, argv);
+                             "__paints", 3, argv, own->timeoutMs);
 }
 void Script::set_host_context(int layerId, double timeSec, double startSec,
                               double fps, double wide, double high,
@@ -443,7 +443,7 @@ std::vector<double> Script::paints_live(int frame, double timeSec) {
   JSValue argv[2] = {JS_NewInt32(own->cx, frame),
                      JS_NewFloat64(own->cx, timeSec)};
   return call_global_numbers(own->rt, own->cx, own->trouble, own->file,
-                             "__live_paints", 2, argv);
+                             "__live_paints", 2, argv, own->timeoutMs);
 }
 int Script::relate_arity() {
   if (!own->cx || !ok()) return 0;
@@ -485,7 +485,7 @@ std::vector<double> Script::call_relates(
                      JS_NewFloat64(own->cx, (double)frame),
                      JS_NewBool(own->cx, awake)};
   return call_global_numbers(own->rt, own->cx, own->trouble, own->file,
-                             "__relates", 6, argv);
+                             "__relates", 6, argv, own->timeoutMs);
 }
 std::vector<double> Script::call_forces(
     const std::vector<std::array<double, 18>>& rows, double t,
@@ -501,14 +501,14 @@ std::vector<double> Script::call_forces(
                      JS_NewFloat64(own->cx, (double)frame),
                      JS_NewBool(own->cx, awake)};
   return call_global_numbers(own->rt, own->cx, own->trouble, own->file,
-                             "__forces", 6, argv);
+                             "__forces", 6, argv, own->timeoutMs);
 }
 void Script::call_asleep(int rel, size_t frame) {
   if (!own->cx || !ok()) return;
   JSValue argv[2] = {JS_NewInt32(own->cx, rel),
                      JS_NewFloat64(own->cx, (double)frame)};
   call_global_numbers(own->rt, own->cx, own->trouble, own->file, "__asleep", 2,
-                      argv);
+                      argv, own->timeoutMs);
 }
 std::vector<double> Script::numbers(const std::string& js) {
   JS_UpdateStackTop(

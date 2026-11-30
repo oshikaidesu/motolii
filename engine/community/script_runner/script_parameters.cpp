@@ -148,8 +148,13 @@ void append_ae_expression_params(const std::string& js,
             if (seen.insert(key).second) {
               ScriptParameter param;
               param.kind = "track";
-              param.name = snake_name(effectName);
-              param.label = effectName;
+              const std::string baseName = snake_name(effectName);
+              const bool nameTaken = std::any_of(
+                  out.begin(), out.end(),
+                  [&](const ScriptParameter& p) { return p.name == baseName; });
+              param.name =
+                  nameTaken ? snake_name(effectName + "_" + propName) : baseName;
+              param.label = nameTaken ? (effectName + " " + propName) : effectName;
               param.low = 0;
               param.high = 1;
               param.usual = 0;

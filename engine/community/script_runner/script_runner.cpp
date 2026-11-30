@@ -158,20 +158,27 @@ Script::Script(const std::string& file, const std::string& p5,
           : body;
   JSValue ran = JS_Eval(own->cx, run.c_str(), run.size(), file.c_str(),
                         isModule ? JS_EVAL_TYPE_MODULE : JS_EVAL_TYPE_GLOBAL);
-  if (sketch || isModule)
-    for (JSContext* job = nullptr; JS_ExecutePendingJob(own->rt, &job) > 0;) {
-    }  // (an async setup() or ES module finishes pending jobs)
-  if (JS_IsException(ran)) {
-    JSValue e = JS_GetException(own->cx);
-    JSValue stack = JS_GetPropertyStr(own->cx, e, "stack");
-    const char* s = JS_ToCString(own->cx, e);
+  auto record_exception = [&](JSContext* ecx) {
+    JSValue e = JS_GetException(ecx);
+    JSValue stack = JS_GetPropertyStr(ecx, e, "stack");
+    const char* s = JS_ToCString(ecx, e);
     const char* where =
-        JS_IsString(stack) ? JS_ToCString(own->cx, stack) : nullptr;
+        JS_IsString(stack) ? JS_ToCString(ecx, stack) : nullptr;
     own->trouble = std::string("the script ") + file + ": " + (s ? s : "?") +
                    (where ? std::string(" ") + where : "");
-    JS_FreeCString(own->cx, s), JS_FreeValue(own->cx, e);
-    if (where) JS_FreeCString(own->cx, where);
-    JS_FreeValue(own->cx, stack);
+    JS_FreeCString(ecx, s), JS_FreeValue(ecx, e);
+    if (where) JS_FreeCString(ecx, where);
+    JS_FreeValue(ecx, stack);
+  };
+  if (JS_IsException(ran)) {
+    record_exception(own->cx);
+  } else if (sketch || isModule) {
+    // Finish pending async setup() / ES module jobs and capture any rejected job exception.
+    JSContext* job = nullptr;
+    int jr = 0;
+    while ((jr = JS_ExecutePendingJob(own->rt, &job)) > 0) {
+    }
+    if (jr < 0 && job) record_exception(job);
   }
   JS_FreeValue(own->cx, ran);
   JSValue g = JS_GetGlobalObject(own->cx);
