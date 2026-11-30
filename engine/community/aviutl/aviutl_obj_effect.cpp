@@ -299,15 +299,18 @@ int aviutl_effect(lua_State* L) {
   const auto at = [&](const char* k, double otherwise) {
     return said.count(k) ? said[k] : otherwise;
   };
-  if (n == "ぼかし" && at("範囲", 0) == 0) return 0;
-  if (n == "ぼかし" && said.count("範囲") && at("縦横比", 0) == 0 &&
-      at("光の強さ", 0) == 0) {
+  // Invalidate cached CPU pixel readback whenever an effect mutates `object`.
+  r.pixelRead = false;
+  // AviUtl's default blur radius is 5 when "範囲" is omitted.
+  const double blurRadius = at("範囲", 5.0);
+  if (n == "ぼかし" && blurRadius <= 0.0) return 0;
+  if (n == "ぼかし" && at("縦横比", 0) == 0 && at("光の強さ", 0) == 0) {
     // Blur, as in sashimono-edit's effects/builtin.py (_BLUR): a horizontal
     // pass, then a vertical pass. With サイズ固定 (fixed size) the blur reads
     // no further than the image edge, because the sampler clamps. Otherwise the
     // image first grows by the radius on each side, as far as the blur reaches
     // (pixel_reach in strokes.py).
-    const double radius = std::min(at("範囲", 0), 4096.0);
+    const double radius = std::min(blurRadius, 4096.0);
     if (!(radius > 0)) return 0;
     if (!r.blur) return aviutl_no(L, "obj.effect ぼかし: " + r.trouble);
     if (at("サイズ固定", 0) == 0) {
@@ -332,8 +335,8 @@ int aviutl_effect(lua_State* L) {
     }
     return 0;
   }
-  if (n == "リサイズ" && at("拡大率", 100) == 100 && at("X", 100) == 100 &&
-      at("Y", 100) == 100)
+  if (n == "リサイズ" && at("ドット数でサイズ指定", 0) == 0 &&
+      at("拡大率", 100) == 100 && at("X", 100) == 100 && at("Y", 100) == 100)
     return 0;
   if (n == "領域拡張" && !at("塗りつぶし", 0)) {
     // Area expansion without a fill: add transparent margins around the object.

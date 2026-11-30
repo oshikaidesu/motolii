@@ -93,8 +93,12 @@ filament::math::mat4f motion_built(Motion& m, uint32_t id, float* zoom) {
     // is first turned to face it, with no roll.
     mat4f towards;
     if (kind == 2 && length(a - p) > 1e-4f) {
-      const float3 z = normalize(a - p),
-                   x = normalize(cross(float3{0, 1, 0}, z)), y = cross(z, x);
+      const float3 z = normalize(a - p);
+      // Avoid zero cross product when camera looks straight up or down.
+      const float3 refUp =
+          std::fabs(dot(float3{0, 1, 0}, z)) > 0.999f ? float3{0, 0, 1}
+                                                      : float3{0, 1, 0};
+      const float3 x = normalize(cross(refUp, z)), y = cross(z, x);
       towards = mat4f(float4{x, 0.f}, float4{y, 0.f}, float4{z, 0.f},
                       float4{0.f, 0.f, 0.f, 1.f});
     }

@@ -310,9 +310,10 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
                             : h;
   const double atX = left + ow / 2.0 - w / 2.0, atY = top + oh / 2.0 - h / 2.0;
   const AviutlBuf& object = aviutl_buf(r, "object", ow, oh);
-  // The object is premultiplied, as AviUtl2's images are.
+  // Layer effect chain input is already premultiplied sRGB (screen_tone);
+  // copy directly without double-premultiplying.
   aviutl_lay(r, in, object.rt, ow, oh, -atX, -atY, 1, 1, 0, 1, 0, 0, -1, 1, 0,
-             1);
+             0);
   const AviutlBuf& frame = aviutl_buf(r, "framebuffer", w, h);
   const bool behind =
       r.behind && s.behind && r.box[2] > r.box[0] && r.box[3] > r.box[1];
@@ -452,7 +453,8 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
                zoom * f("sy", 1) * (aspect < 0 ? 1 + aspect : 1), f("rz", 0),
                f("alpha", 1), f("cx", 0), f("cy", 0), 0, 0);
   lua_pop(L, 1);
-  aviutl_lay(r, out, to, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1, 0, 2);
+  // Output stays premultiplied sRGB so downstream ToLinear does not unpremultiply twice.
+  aviutl_lay(r, out, to, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1, 0, 0);
 }
 
 }  // namespace motolii

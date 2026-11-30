@@ -121,8 +121,12 @@ int aviutl_getpixel(lua_State* L) {
              y = (long)std::floor(aviutl_num(L, 2));
   const std::string kind =
       lua_isstring(L, 3) ? lua_tostring(L, 3) : r.pixelType;
-  if (x < 0 || y < 0 || x >= (long)r.pixelW || y >= (long)r.pixelH)
+  if (x < 0 || y < 0 || x >= (long)r.pixelW || y >= (long)r.pixelH) {
+    if (kind == "rgb")
+      return lua_pushinteger(L, 0), lua_pushinteger(L, 0),
+             lua_pushinteger(L, 0), lua_pushnumber(L, 0), 4;
     return lua_pushinteger(L, 0), lua_pushnumber(L, 0), 2;
+  }
   const uint8_t* p =
       r.pixelSeen.data() + ((size_t)y * r.pixelW + (size_t)x) * 4;
   if (kind == "rgb")

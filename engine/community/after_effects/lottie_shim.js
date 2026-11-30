@@ -643,7 +643,19 @@ function compile(src) {
   let processed = String(src).trim();
   while (processed.endsWith(';')) processed = processed.slice(0, -1).trim();
   if (!/\$bm_rt\s*=/.test(processed)) {
-    processed = 'var $bm_rt; $bm_rt = (' + processed + ')';
+    let singleExpr = false;
+    try {
+      new Function('var $bm_rt; $bm_rt = (' + processed + ')');
+      singleExpr = true;
+    } catch (_) {}
+    if (singleExpr) {
+      processed = 'var $bm_rt; $bm_rt = (' + processed + ')';
+    } else {
+      // Multi-statement AE expressions return the JS completion value of the
+      // statement list; `eval` inside ExpressionManager's scope preserves all
+      // AE locals (`time`, `value`, `wiggle`, `thisLayer`, etc.).
+      processed = 'var $bm_rt; $bm_rt = eval(' + JSON.stringify(String(src)) + ')';
+    }
   }
   let bound = null;
   const bind = (ctx) => {

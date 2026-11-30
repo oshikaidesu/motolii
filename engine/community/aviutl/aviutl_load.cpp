@@ -154,7 +154,8 @@ std::string aviutl_font_file(const std::string& name, bool bold, bool italic,
   const std::string ext =
       std::filesystem::path(file).extension().generic_string();
   if (file.empty() ||
-      (ext != ".ttf" && ext != ".otf" && ext != ".TTF" && ext != ".OTF") ||
+      (ext != ".ttf" && ext != ".otf" && ext != ".ttc" && ext != ".TTF" &&
+       ext != ".OTF" && ext != ".TTC") ||
       tvg::Text::load(file.c_str()) != tvg::Result::Success) {
     file = default_font();
     sloped = italic;

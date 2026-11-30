@@ -174,10 +174,10 @@ bool should_use_half_preview(const Stage& s, const AePluginRun& r, uint32_t w,
 std::string build_param_signature(const AePluginRun& r,
                                   const ScreenNumbers& numbers,
                                   const ScreenTextures& textures, uint32_t rw,
-                                  uint32_t rh, uint32_t ds_den) {
+                                  uint32_t rh, uint32_t ds_den, double now) {
   const std::string key = r.numbers_key();
   std::ostringstream sig;
-  sig << rw << "x" << rh << "/" << ds_den;
+  sig << rw << "x" << rh << "/" << ds_den << "@" << now;
   for (const AePluginParam& p : r.info.params) {
     if (p.kind == "float" || p.kind == "fixed" || p.kind == "slider" ||
         p.kind == "angle") {
@@ -219,8 +219,9 @@ std::string build_param_signature(const AePluginRun& r,
 
 uint32_t serialize_params(Stage& s, AePluginRun& r,
                           const ScreenNumbers& numbers,
-                          const ScreenTextures& textures, uint32_t rw,
-                          uint32_t rh, std::vector<uint8_t>& out) {
+                          const ScreenTextures& textures, uint32_t w,
+                          uint32_t h, uint32_t rw, uint32_t rh,
+                          std::vector<uint8_t>& out) {
   const std::string key = r.numbers_key();
   uint32_t sent = 0;
   for (const AePluginParam& p : r.info.params) {
@@ -260,10 +261,12 @@ uint32_t serialize_params(Stage& s, AePluginRun& r,
     } else if (p.kind == "point") {
       const double x = numbers ? numbers(key, p.name + "_x", p.x) : p.x;
       const double y = numbers ? numbers(key, p.name + "_y", p.y) : p.y;
+      // AE SDK PF_Param_POINT is in full-resolution layer coordinates; plugins
+      // apply in_data->downsample_x/y themselves.
       push_le<uint32_t>(out, p.index);
       push_tag(out, ParamTag::Point);
-      push_le<double>(out, x * rw);
-      push_le<double>(out, y * rh);
+      push_le<double>(out, x * w);
+      push_le<double>(out, y * h);
       ++sent;
     } else if (p.kind == "point3d") {
       const double x = numbers ? numbers(key, p.name + "_x", p.x) : p.x;
@@ -271,8 +274,8 @@ uint32_t serialize_params(Stage& s, AePluginRun& r,
       const double z = numbers ? numbers(key, p.name + "_z", p.z) : p.z;
       push_le<uint32_t>(out, p.index);
       push_tag(out, ParamTag::Point3D);
-      push_le<double>(out, x * rw);
-      push_le<double>(out, y * rh);
+      push_le<double>(out, x * w);
+      push_le<double>(out, y * h);
       push_le<double>(out, z);
       ++sent;
     } else if (p.kind == "color") {
@@ -374,14 +377,15 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, Texture* from,
   const uint32_t rw = half ? std::max(1u, w / 2) : w;
   const uint32_t rh = half ? std::max(1u, h / 2) : h;
 
+  const bool exporting = s.desk.w == 0;
   const std::string cur_sig =
-      build_param_signature(r, numbers, textures, rw, rh, ds_den);
-  if (r.stuck && *r.stuck == cur_sig)
+      build_param_signature(r, numbers, textures, rw, rh, ds_den, s.now);
+  if (!exporting && r.stuck && *r.stuck == cur_sig)
     return screen_place(s, from, to, w, h, nullptr);
 
   const auto fail = [&](const std::string& why) {
     r.trouble = why;
-    r.stuck = cur_sig;
+    if (!exporting) r.stuck = cur_sig;
     r.proc.stop();
     if (!r.reported) {
       std::fprintf(stderr, "AE plugin %s: %s\n", r.file.c_str(), why.c_str());
@@ -395,7 +399,7 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, Texture* from,
   const auto t_start = std::chrono::steady_clock::now();
   std::vector<uint8_t> param_bytes;
   const uint32_t sent_params =
-      serialize_params(s, r, numbers, textures, rw, rh, param_bytes);
+      serialize_params(s, r, numbers, textures, w, h, rw, rh, param_bytes);
 
   std::vector<uint8_t> in_pixels;
   if (!read_texture_straight(s, r, from, rw, rh, in_pixels))
@@ -412,11 +416,12 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, Texture* from,
   req.insert(req.end(), param_bytes.begin(), param_bytes.end());
   req.insert(req.end(), in_pixels.begin(), in_pixels.end());
 
-  if (!r.proc.write_all(req.data(), req.size(), kRenderTimeoutMs))
+  const int timeoutMs = ae_render_timeout_ms(exporting);
+  if (!r.proc.write_all(req.data(), req.size(), timeoutMs))
     return fail("write to worker timed out");
 
   uint8_t status_b[4] = {};
-  if (!r.proc.read_all(status_b, 4, kRenderTimeoutMs))
+  if (!r.proc.read_all(status_b, 4, timeoutMs))
     return fail("render timed out or worker crashed");
 
   uint32_t status = 0;
@@ -436,7 +441,6 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, Texture* from,
     return fail(msg);
   }
 
-  const int timeoutMs = ae_render_timeout_ms(s.desk.w == 0);
   uint8_t dim_b[8] = {};
   if (!r.proc.read_all(dim_b, 8, timeoutMs))
     return fail("reading output dimensions failed");
