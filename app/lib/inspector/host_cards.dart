@@ -7,6 +7,7 @@ import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/fill/fill_body.dart';
 import 'package:motolii/inspector/macros/macros_body.dart';
 import 'package:motolii/inspector/paths/paths_body.dart';
+import 'package:motolii/inspector/room/room_body.dart';
 import 'package:motolii/inspector/text/text_body.dart';
 import 'package:motolii/inspector/transform/anchor_box.dart';
 import 'package:motolii/inspector/transform/transform_body.dart';
@@ -61,6 +62,12 @@ final hostCards =
         drawn: CameraBody.drawn,
         absorbs: const {},
         body: (card) => CameraBody(card),
+        fold: null,
+      ),
+      'Room': (
+        drawn: RoomBody.drawn,
+        absorbs: const {},
+        body: (card) => RoomBody(card),
         fold: null,
       ),
       'Fill': (
