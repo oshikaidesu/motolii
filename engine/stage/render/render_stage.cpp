@@ -265,11 +265,16 @@ bool room(Stage& s, const char* ktx, float intensity) {
     return false;
   }
   Texture* tex = ktxreader::Ktx1Reader::createTexture(s.engine, bundle, false);
-  s.scene->setIndirectLight(IndirectLight::Builder()
-                                .reflections(tex)
-                                .irradiance(3, sh)
-                                .intensity(intensity)
-                                .build(*s.engine));
+  IndirectLight* ibl = IndirectLight::Builder()
+                           .reflections(tex)
+                           .irradiance(3, sh)
+                           .intensity(intensity)
+                           .build(*s.engine);
+  s.scene->setIndirectLight(ibl);
+  if (s.roomIbl) s.engine->destroy(s.roomIbl);
+  if (s.roomTex) s.engine->destroy(s.roomTex);
+  s.roomIbl = ibl;
+  s.roomTex = tex;
   return true;
 }
 

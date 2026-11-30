@@ -132,7 +132,7 @@ struct SetKeyHash {
 static std::atomic<uint64_t> gTextureGen{1};
 // Tracks destroyed descriptor sets to prevent HandleAllocator overflow during
 // heavy script bursts (e.g. 30,000 uncached draws/frame).
-static uint32_t gDestroyedSince = 0;
+static std::atomic<uint32_t> gDestroyedSince{0};
 
 // A compiled shader with the buffers its passes share.
 struct Screen {
@@ -181,7 +181,10 @@ static DriverApi& driver(Engine* engine) {
 static void destroySet(Engine* engine, DriverApi& d,
                        DescriptorSetHandle&& set) {
   d.destroyDescriptorSet(std::move(set));
-  if (++gDestroyedSince >= 4096) gDestroyedSince = 0, engine->flushAndWait();
+  if (gDestroyedSince.fetch_add(1, std::memory_order_relaxed) + 1 >= 4096) {
+    gDestroyedSince.store(0, std::memory_order_relaxed);
+    engine->flushAndWait();
+  }
 }
 
 static void clearSetCache(Engine* engine, Screen* s) {
@@ -201,9 +204,13 @@ static bool takes(Engine* engine, const char* fragment, std::string* why) {
   WGPUInstance instance = (WGPUInstance)interop::instance(engine);
   if (!device || !instance) return true;
   struct Said {
-    bool done = false, ok = true;
+    std::atomic<bool> done{false};
+    bool ok = false;
     std::string message;
-  } said;
+  };
+  auto said = std::make_shared<Said>();
+  // Keep a heap-allocated shared_ptr alive across any delayed Dawn callback to prevent UAF on timeout.
+  auto* cb_holder = new std::shared_ptr<Said>(said);
   interop::on_driver(engine, [&] {
     wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
     WGPUShaderSourceWGSL code{};
@@ -216,25 +223,34 @@ static bool takes(Engine* engine, const char* fragment, std::string* why) {
     told.mode = WGPUCallbackMode_AllowProcessEvents;
     told.callback = [](WGPUPopErrorScopeStatus, WGPUErrorType type,
                        WGPUStringView message, void* to, void*) {
-      Said& s = *(Said*)to;
-      s.done = true, s.ok = type == WGPUErrorType_NoError;
+      auto* holder = static_cast<std::shared_ptr<Said>*>(to);
+      Said& s = **holder;
+      s.ok = type == WGPUErrorType_NoError;
       if (!s.ok && message.data)
         s.message.assign(message.data, message.length == WGPU_STRLEN
                                            ? std::strlen(message.data)
                                            : message.length);
+      s.done.store(true, std::memory_order_release);
+      delete holder;
     };
-    told.userdata1 = &said;
+    told.userdata1 = cb_holder;
     wgpuDevicePopErrorScope(device, told);
     // Dawn normally reports within a moment; wait two seconds at most.
-    for (int i = 0; i < 2000 && !said.done; ++i) {
+    for (int i = 0; i < 2000 && !said->done.load(std::memory_order_acquire);
+         ++i) {
       wgpuInstanceProcessEvents(instance);
-      if (!said.done) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      if (!said->done.load(std::memory_order_acquire))
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     if (module) wgpuShaderModuleRelease(module);
   });
   engine->flushAndWait();
-  if (!said.ok && why) *why = said.message;
-  return said.ok;
+  if (!said->done.load(std::memory_order_acquire)) {
+    if (why) *why = "shader validation timed out";
+    return false;
+  }
+  if (!said->ok && why) *why = said->message;
+  return said->ok;
 }
 
 // Creates the program and descriptor layout for the shader. Returns nullptr if
@@ -480,8 +496,9 @@ void draw(Engine* engine, Screen* s, Texture* const* from, RenderTarget* to,
   // When laying over, keep what is already in the target.
   params.flags.discardStart =
       over ? TargetBufferFlags::NONE : TargetBufferFlags::ALL;
-  // Drawing only inside a rectangle: clear everything else to transparent.
-  if (at)
+  // Drawing only inside a rectangle (not compositing over existing contents):
+  // clear everything else to transparent.
+  if (at && !over)
     params.flags.clear = TargetBufferFlags::COLOR,
     params.clearColor = {0.f, 0.f, 0.f, 0.f};
   PipelineState pipeline{};

@@ -60,6 +60,7 @@ float usual_depth(const Mesh* m) {
     volume += dot(a, cross(b, c)) / 6.0;
     surface += length(cross(b - a, c - a)) / 2.0;
   }
+  if (surface <= 1e-6) return 0.f;
   return (float)(4.0 * std::fabs(volume) / surface);
 }
 
@@ -76,8 +77,9 @@ MaterialInstance* own_glass(Stage& s, Mesh* m, std::vector<mat4f> places,
   MaterialInstance* mi = add(s, m, "own_glass.filamat", places, 2);
   if (!mi) return nullptr;
   // The depth is exaggerated eight times so that what is behind the glass swims
-  // in it.
-  const float deep = 8.f * usual_depth(m) * length(places[0][0].xyz);
+  // in it; clamp positive so open sheets never divide by zero.
+  const float scale = places.empty() ? 1.f : length(places[0][0].xyz);
+  const float deep = std::max(1e-4f, 8.f * usual_depth(m) * scale);
   mi->setParameter("thickness", deep);
   mi->setParameter("absorb", float3{-std::log(std::max(colour.x, 1e-3f)),
                                     -std::log(std::max(colour.y, 1e-3f)),
@@ -210,9 +212,13 @@ void release_matte(Stage& s, int slot) {
   if (slot < 0 || slot >= (int)s.mattes.size()) return;
   Stage::Matte& m = s.mattes[(size_t)slot];
   if (!m.scene) return;  // already free
-  // RenderTarget attached to the view: setRenderTarget(nullptr) destroys the
-  // previous one, and destroyView then frees the view itself.
-  if (m.view) m.view->setRenderTarget(nullptr), s.engine->destroy(m.view);
+  // View::setRenderTarget only replaces its pointer without destroying the old target.
+  if (m.view) {
+    filament::RenderTarget* rt = m.view->getRenderTarget();
+    m.view->setRenderTarget(nullptr);
+    if (rt) s.engine->destroy(rt);
+    s.engine->destroy(m.view);
+  }
   if (m.frameTexture) s.engine->destroy(m.frameTexture);
   if (m.scene) s.engine->destroy(m.scene);
   // The camera this matte made for itself (one riding on a mesh). The project
@@ -409,8 +415,10 @@ bool begins(Stage& s) {
     c.look->setParameter(
         eyes[c.slot], mat4f(eye->getProjectionMatrix() * eye->getViewMatrix()));
   }
-  while (!s.renderer->beginFrame(s.swap))
+  for (int tries = 0; !s.renderer->beginFrame(s.swap); ++tries) {
+    if (tries >= 400) return false;
     std::this_thread::sleep_for(std::chrono::microseconds(250));
+  }
   return true;
 }
 

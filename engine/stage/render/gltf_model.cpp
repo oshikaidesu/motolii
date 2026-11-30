@@ -55,7 +55,7 @@ void solid_at(Solid* d, const std::string& name, double seconds, size_t nth) {
   for (size_t i = 0; i < d->moves.size(); ++i)
     if (d->moves[i] == name) which = i;
   const float lasts = moves->getAnimationDuration(which);
-  if (lasts < 0.f) return;
+  if (lasts <= 0.f) return;
   moves->applyAnimation(which,
                         (float)(seconds - lasts * std::floor(seconds / lasts)));
   moves->updateBoneMatrices();
@@ -89,7 +89,10 @@ Solid* solid(Stage& s, const char* file, const mat4f& place, float high,
                            : solid_loader(s)->createInstancedAsset(
                                  bytes.data(), (uint32_t)bytes.size(),
                                  ones.data(), ones.size());
-  if (!d->asset) return nullptr;
+  if (!d->asset) {
+    delete d;
+    return nullptr;
+  }
   // Filament's gltf_viewer sets gltfPath so that the resources of a .gltf file
   // are found.
   gltfio::ResourceLoader resources(
@@ -111,7 +114,11 @@ Solid* solid(Stage& s, const char* file, const mat4f& place, float high,
   if (s.solidKtx2)
     resources.addTextureProvider("image/ktx2",
                                  (gltfio::TextureProvider*)s.solidKtx2);
-  if (!resources.loadResources(d->asset)) return nullptr;
+  if (!resources.loadResources(d->asset)) {
+    solid_loader(s)->destroyAsset(d->asset);
+    delete d;
+    return nullptr;
+  }
   d->asset->releaseSourceData();
   const Aabb box = d->asset->getBoundingBox();
   d->fit = mat4f::scaling(high / std::max(box.max.y - box.min.y, 1e-6f)) *
@@ -134,10 +141,15 @@ Solid* solid(Stage& s, const char* file, const mat4f& place, float high,
   // Loop the first animation as the stage's time advances.
   if (moves->getAnimationCount()) {
     d->seconds = moves->getAnimationDuration(0);
-    s.playing[d] = [d, moves](double now) {
-      moves->applyAnimation(0, std::fmod((float)now + d->starts, d->seconds));
-      moves->updateBoneMatrices();
-    };
+    if (d->seconds > 0.f) {
+      s.playing[d] = [d, moves](double now) {
+        const float phase =
+            (float)(now + d->starts -
+                    d->seconds * std::floor((now + d->starts) / d->seconds));
+        moves->applyAnimation(0, phase);
+        moves->updateBoneMatrices();
+      };
+    }
   }
   return d;
 }
@@ -159,6 +171,8 @@ Mesh* solid_mesh(const char* file) {
                       float4{to[4], to[5], to[6], to[7]},
                       float4{to[8], to[9], to[10], to[11]},
                       float4{to[12], to[13], to[14], to[15]});
+    const filament::math::mat3f normalMat =
+        transpose(inverse(world.upperLeft()));
     for (cgltf_size p = 0; p < node.mesh->primitives_count; ++p) {
       const cgltf_primitive& part = node.mesh->primitives[p];
       const cgltf_accessor* places = nullptr;
@@ -181,8 +195,9 @@ Mesh* solid_mesh(const char* file) {
         if (ways) cgltf_accessor_read_float(ways, v, faces, 3);
         if (uvs) cgltf_accessor_read_float(uvs, v, tc, 2);
         m->pos.push_back((world * float4{at[0], at[1], at[2], 1.f}).xyz);
-        m->nrm.push_back(
-            normalize((world * float4{faces[0], faces[1], faces[2], 0.f}).xyz));
+        const float3 n = normalMat * float3{faces[0], faces[1], faces[2]};
+        const float nl = length(n);
+        m->nrm.push_back(nl > 1e-6f ? n / nl : float3{0.f, 0.f, 1.f});
         m->uv.push_back(float2{tc[0], tc[1]});
       }
       const cgltf_size corners =
@@ -234,6 +249,7 @@ void solid_fill(Stage& s, Solid* d, float3 colour, const Surface& is,
   Material* lit = material(s, model);
   if (!lit) return;
   MaterialInstance* look = lit->createInstance();
+  d->fillLooks.push_back(look);
   plain(look, colour, is);
   auto& faces = s.engine->getRenderableManager();
   for (const utils::Entity part : d->parts) {
@@ -257,6 +273,8 @@ void solid_off(Stage& s, Solid* d) {
   s.playing.erase(d);
   solid_seen(s, d, false);
   solid_loader(s)->destroyAsset(d->asset);
+  for (MaterialInstance* look : d->fillLooks)
+    if (look) s.engine->destroy(look);
   delete d;
 }
 

@@ -203,6 +203,9 @@ struct Stage {
   std::vector<Cut> cuts;
   // A white point: the matte of a layer that nothing cuts.
   filament::Texture* white = nullptr;
+  // Owned KTX room IBL resources created by room() so subsequent calls free previous ones.
+  filament::IndirectLight* roomIbl = nullptr;
+  filament::Texture* roomTex = nullptr;
   // Materials made once per stage engine.
   std::map<std::string, filament::Material*> materials;
   // screen_place's copy shader. One per stage; not Filament-owned.
