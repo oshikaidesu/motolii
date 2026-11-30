@@ -251,6 +251,13 @@ class _InspectorPanelState extends State<InspectorPane> {
     if (!own && l == null) {
       return const SizedBox.shrink(); // (never the stage's cards)
     }
+    // Avoid running disk/YAML guide resolution twice per card (cardGuide + cardOpenGuide) within one build.
+    final guideCache = <String, CardGuide?>{};
+    CardGuide? guideFor(String title, List<String> names) =>
+        guideCache.putIfAbsent(
+          '$title\x00${names.join('\x1f')}',
+          () => cardGuideOf(ws, l?.id ?? 0, title, names),
+        );
     // Key by (kind, layer id) so switching layers of the same kind resets InspectorHost and its subtree state.
     Widget host(Widget child) => InspectorHost(
       key: ValueKey((k, l?.id)),
@@ -344,9 +351,8 @@ class _InspectorPanelState extends State<InspectorPane> {
                   ),
                 );
               },
-        cardGuide: (title, names) => cardGuideOf(ws, l?.id ?? 0, title, names),
-        cardOpenGuide: (title, names) =>
-            cardGuideOf(ws, l?.id ?? 0, title, names) == null
+        cardGuide: guideFor,
+        cardOpenGuide: (title, names) => guideFor(title, names) == null
             ? null
             : () => EffectCode.show(ws, title, tab: 'guide'),
         cardHint: (title, names) => cardHintOf(ws, l?.id ?? 0, title, names),

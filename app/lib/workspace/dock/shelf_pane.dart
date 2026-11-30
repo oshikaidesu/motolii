@@ -30,6 +30,7 @@ import 'package:motolii/workspace/shelf/tile_colors.dart';
 import 'package:motolii/workspace/shelf/tile_hover.dart';
 import 'package:motolii/workspace/state/tiles/effect_tiles_service.dart';
 import 'package:motolii/workspace/state/effects.dart';
+import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/media/shelf_reads.dart'
     show elementsOf, presetsOf;
 import 'package:motolii/workspace/state/workspace_aspect.dart';
@@ -168,6 +169,15 @@ class _ShelfPaneState extends State<ShelfPane> {
     'Create' => ws.layers.map((l) => '${l.id} ${l.name}').join(' '),
     _ => ws.reads,
   };
+  Object? _pickedKey(WorkspaceController ws) => switch (widget.name) {
+    'Effects' => ws.selected,
+    'Colors' => (ws.selected, ws.layer?.name),
+    'Fonts' => ws.layer?.kind == LayerKind.text ? ws.selected : null,
+    'Create' || 'Looks' => ws.selected != null,
+    'Media' =>
+      (ws.view['dock.Media'] as ShelfMemory?)?.sel != null ? ws.selected : null,
+    _ => ws.selected,
+  };
   void _later() {
     final ws = _ws!;
     if (ws.reads != _rev) {
@@ -178,8 +188,8 @@ class _ShelfPaneState extends State<ShelfPane> {
         _seen = null;
       }
     }
-    // What the shelf shows of the window: its part of the document, and the selection.
-    final now = (_shows, ws.selected);
+    // Only rebuild when this shelf's own displayed slice or selection dependency changes.
+    final now = (_shows, _pickedKey(ws));
     if (_due || now == _seen) return;
     _seen = now;
     _due = true;
@@ -213,6 +223,9 @@ class _ShelfPaneState extends State<ShelfPane> {
         ws.on[a]!.addListener(_later);
       }
       _ws = ws;
+      _rev = ws.reads;
+      _shows = _showing(ws);
+      _seen = (_shows, _pickedKey(ws));
     }
   }
 

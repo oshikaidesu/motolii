@@ -18,6 +18,11 @@ class _ShimmerClock {
   static void join() {
     if (_users++ == 0) {
       _timer = Timer.periodic(const Duration(milliseconds: 50), (_) {
+        final hidden = switch (WidgetsBinding.instance.lifecycleState) {
+          AppLifecycleState.hidden || AppLifecycleState.paused => true,
+          _ => false,
+        };
+        if (hidden) return;
         phase.value = (phase.value + 0.04) % 1.0;
       });
     }

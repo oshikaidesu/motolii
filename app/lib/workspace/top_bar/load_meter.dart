@@ -29,6 +29,11 @@ class _LoadMeterState extends State<LoadMeter> {
 
   void _sample() {
     if (!mounted) return;
+    final shown = switch (WidgetsBinding.instance.lifecycleState) {
+      AppLifecycleState.hidden || AppLifecycleState.paused => false,
+      _ => true,
+    };
+    if (!shown) return;
     final s = systemLoadNow(WorkspaceScope.read(context));
     if (s == null) return;
     final next = (s.cpu, s.peak, s.ram);
