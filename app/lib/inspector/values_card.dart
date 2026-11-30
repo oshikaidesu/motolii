@@ -155,14 +155,10 @@ class _ValuesCardState extends State<ValuesCard> {
                     ),
                     margin: EdgeInsets.only(right: Shape.s(4)),
                     decoration: BoxDecoration(
-                      color: temp.isAgent
-                          ? WindowTokens.accent.withValues(alpha: 0.18)
-                          : Grey.g20,
+                      color: temp.isAgent ? WindowTokens.well : Grey.g20,
                       borderRadius: Shape.round(3),
                       border: Border.all(
-                        color: temp.isAgent
-                            ? WindowTokens.accent.withValues(alpha: 0.55)
-                            : Grey.g38,
+                        color: temp.isAgent ? WindowTokens.accent : Grey.g38,
                       ),
                     ),
                     child: Text(

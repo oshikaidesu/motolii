@@ -6,7 +6,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 
-/// A section header inside a shelf body: a hue swatch, the title in capitals, an optional count, and an optional fold chevron.
+/// A section header inside a shelf body: a hue swatch, the title, an optional count, and an optional fold chevron.
 class ShelfSection extends StatelessWidget {
   const ShelfSection(
     this.title, {
@@ -57,11 +57,11 @@ class ShelfSection extends StatelessWidget {
           SizedBox(width: Shape.s(6)),
           Expanded(
             child: Text(
-              title.toUpperCase(),
+              title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyles.micro(Grey.g63).bold
-                  .copyWith(letterSpacing: .8),
+              style: TextStyles.label(Grey.g76)
+                  .copyWith(fontWeight: FontWeight.w600),
             ),
           ),
           // The trailing widget is scaled down in a narrow shelf, never clipped.

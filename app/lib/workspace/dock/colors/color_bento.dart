@@ -135,16 +135,15 @@ class BentoScrollView extends StatelessWidget {
                       child: Row(
                         children: [
                           Text(
-                            sec.title.toUpperCase(),
-                            style: TextStyles.micro(Grey.g56).copyWith(
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.5,
-                            ),
+                            sec.title,
+                            style: TextStyles.label(Grey.g76)
+                                .copyWith(fontWeight: FontWeight.w600),
                           ),
                           SizedBox(width: Shape.s(5)),
                           Text(
                             '${sec.count ?? sec.boxes.length}',
-                            style: TextStyles.micro(Grey.g44),
+                            style: TextStyles.value(Grey.g56)
+                                .copyWith(fontSize: TextStyles.px(10)),
                           ),
                         ],
                       ),
