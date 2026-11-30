@@ -9,13 +9,13 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
-#include <regex>
 #include <string>
 #include <system_error>
 #include <vector>
 
 #include "base/file_read.h"
 #include "community/isf/isf.h"
+#include "community/isf/wgsl_frontend.h"
 #include "community/quickjs/script.h"
 #include "community/quickjs/wgsl_attributes.h"
 #include "shelf/shelf_folders.h"
@@ -28,76 +28,6 @@ std::filesystem::file_time_type screen_stamp(const std::string& file) {
   std::error_code wrong;
   return std::filesystem::last_write_time(fx_source(file), wrong);
 }
-
-namespace {
-// Rewrites the WGSL in `code` in place for a shader that does not know
-// layerRect, so that it is told the layer's frame as an ISF effect is (see
-// community/isf/isf.cpp): its uv and pixel coordinates are relative to the
-// frame, and what it reads is read through the frame. The shader's own lines
-// are kept and only names are changed, so a file written for a whole image
-// works on a layer. Does nothing for a shader that reads a texture array or has
-// no uniform struct or fragment entry point.
-void screen_framed(std::string& code) {
-  std::smatch parameters, way;
-  if (code.find("texture_2d_array") != std::string::npos ||
-      !std::regex_search(code, parameters,
-                         std::regex(R"(var<uniform>\s+(\w+)\s*:\s*(\w+)\s*;)")))
-    return;
-  if (!std::regex_search(
-          code, way,
-          std::regex(
-              R"(@fragment\s+fn\s+\w+\s*\([^)]*@location\(0\)\s+(\w+)\s*:\s*vec2(?:f|<f32>)[^)]*\)[^{]*\{)")))
-    return;
-  const std::string k = parameters[1], built = parameters[2], uv = way[1];
-  std::string head = way.str();
-  const bool pixel =
-      std::regex_search(head, std::regex(R"(@builtin\(position\)\s+frag\s*:)"));
-  head = std::regex_replace(
-      std::regex_replace(head, std::regex("\\b" + uv + "(\\s*:)"),
-                         uv + "_on$1"),
-      std::regex(R"(\bfrag(\s*:))"), "frag_on$1");
-  head += "\n    let " + uv + " = (" + uv + "_on - " + k + ".frameRect.xy) / " +
-          k + ".frameRect.zw;\n";
-  if (pixel)
-    head += "    let frag = vec4f(" + uv + " * " + k +
-            ".resolution, frag_on.zw);\n";
-  const size_t at = (size_t)way.position(), end = at + (size_t)way.length();
-  std::string out = code.substr(0, at) + head + code.substr(end);
-  // Only rewrite sampling calls on the primary input texture (binding 0) so
-  // secondary data textures (AudioLink, FFT, LUTs, pictures) keep [0, 1] UVs.
-  std::smatch primaryTex;
-  if (std::regex_search(
-          out, primaryTex,
-          std::regex(
-              R"(@binding\(\s*0u?\s*\)\s*var\s+(\w+)\s*:\s*texture_2d<)"))) {
-    const std::string t0 = primaryTex[1];
-    out = std::regex_replace(
-        std::regex_replace(
-            out, std::regex(R"(\btextureSampleLevel\s*\(\s*)" + t0 + R"(\b)"),
-            "frame_level(" + t0),
-        std::regex(R"(\btextureSample\s*\(\s*)" + t0 + R"(\b)"),
-        "frame_sample(" + t0);
-  } else {
-    out = std::regex_replace(
-        std::regex_replace(out, std::regex(R"(\btextureSampleLevel\s*\()"),
-                           "frame_level("),
-        std::regex(R"(\btextureSample\s*\()"), "frame_sample(");
-  }
-  out = std::regex_replace(out, std::regex("struct\\s+" + built + "\\s*\\{"),
-                           "struct " + built + " {\n    frameRect: vec4f,");
-  std::smatch line;
-  std::regex_search(out, line, std::regex(R"(var<uniform>[^;]*;)"));
-  const std::string reads =
-      "\nfn frame_level(t: texture_2d<f32>, s: sampler, c: vec2f, l: f32) -> "
-      "vec4f { return textureSampleLevel(t, s, c * " +
-      k + ".frameRect.zw + " + k +
-      ".frameRect.xy, l); }\nfn frame_sample(t: texture_2d<f32>, s: sampler, "
-      "c: vec2f) -> vec4f { return textureSample(t, s, c * " +
-      k + ".frameRect.zw + " + k + ".frameRect.xy); }\n";
-  code = out.substr(0, (size_t)line.position() + (size_t)line.length()) +
-         reads + out.substr((size_t)line.position() + (size_t)line.length());
-}
-}  // namespace
 
 bool screen_read(ScreenFx& fx, std::string& code) {
   // An ISF effect is converted to WGSL first.
@@ -163,63 +93,17 @@ bool screen_read(ScreenFx& fx, std::string& code) {
   } else {
   if (code.find("layerRect") == std::string::npos &&
       code.find("frameRect") == std::string::npos)
-    screen_framed(code);
-  const std::regex bound(
-      R"(@group\(\s*\d+u?\s*\)\s*@binding\(\s*\d+u?\s*\)\s*var(<\s*uniform\s*>)?\s+(\w+)\s*:\s*([A-Za-z_][\w<>]*))");
-  // Number of images read. Image k is bound at 2k, sampler k at 2k+1, and the
-  // parameters after them all.
-  int reads = 0;
-  // The declarations sorted below by the binding number written in the source,
-  // since Tint may emit them in any order.
-  std::vector<std::smatch> said;
-  // Counts texture_2d, texture_depth_2d, and texture_2d_array alike.
-  for (std::sregex_iterator m(code.begin(), code.end(), bound), end; m != end;
-       ++m)
-    said.push_back(*m),
-        reads += ((*m)[3].str().rfind("texture_2d", 0) == 0 ||
-                  (*m)[3].str() == "texture_depth_2d");
-  const auto number = [](const std::smatch& m) {
-    const std::string all = m[0];
-    return std::atoi(all.c_str() + all.find("@binding(") + 9);
-  };
-  std::vector<size_t> order(said.size());
-  for (size_t i = 0; i < order.size(); ++i) order[i] = i;
-  std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-    return number(said[a]) < number(said[b]);
-  });
-  std::vector<int> given(said.size(), -1);
-  int textureCount = 0, samplers = 0, uniforms = 0;
-  for (size_t i : order) {
-    const std::string type = said[i][3];
-    int& binding = given[i];
-    if (type.rfind("texture_2d_array", 0) == 0)
-      fx.layered |= 1u << textureCount, binding = 2 * textureCount++;
-    else if (type == "texture_depth_2d")
-      fx.depthMask |= 1u << textureCount, binding = 2 * textureCount++;
-    else if (type.rfind("texture_2d", 0) == 0)
-      binding = 2 * textureCount++;
-    else if (type == "sampler" || type == "sampler_comparison")
-      binding = 2 * samplers++ + 1;
-    else if (said[i][1].matched)
-      binding = 2 * reads, ++uniforms, parametersType = type;
-    if (binding < 0)
-      return fx.trouble =
-                 "the effect has a binding of a kind it cannot be given: " +
-                 type,
-             false;
-  }
-  auto at = code.cbegin();
-  for (size_t i = 0; i < said.size(); ++i) {
-    const std::smatch& m = said[i];
-    const int binding = given[i];
-    out.append(at, code.cbegin() + m.position());
-    out += "@group(0) @binding(" + std::to_string(binding) + ") var" +
-           (m[1].matched ? "<uniform>" : "") + " " + m[2].str() + ": " +
-           m[3].str();
-    at = code.cbegin() + m.position() + m.length();
-  }
-  out.append(at, code.cend());
-  if (textureCount < 1 || samplers > textureCount || uniforms > 1)
+    wgsl_frame_wrap(code);
+  WgslBindingLayout layout;
+  std::string bindErr;
+  if (!wgsl_rebind_and_normalize(code, layout, out, bindErr))
+    return fx.trouble = bindErr, false;
+  fx.layered = layout.layeredMask;
+  fx.depthMask = layout.depthMask;
+  parametersType = layout.parametersType;
+  const int textureCount = layout.textureCount;
+  if (textureCount < 1 || layout.samplerCount > textureCount ||
+      layout.uniformCount > 1)
     return fx.trouble =
                "an effect reads a texture or more, a sampler for each at most, "
                "and one struct of parameters at most",
@@ -359,10 +243,7 @@ bool screen_read(ScreenFx& fx, std::string& code) {
                "them (--history@frames:share)",
            false;
   }  // end non-compute fragment path
-  code = fx.isCompute
-             ? out
-             : std::regex_replace(out, std::regex(R"(\bfn\s+fs_main\s*\()"),
-                                  "fn main(");
+  code = out;
   // Extract spec-compliant uniform struct offsets, workgroup sizes, and
   // storage usage via Dawn's Tint WGSL parser instead of regex scanning.
   WgslReflection refl;
