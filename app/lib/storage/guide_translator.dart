@@ -139,17 +139,27 @@ class GuideTranslator {
   /// Locates the standalone `bergamot` executable built by `engine/deps/bergamot.sh`.
   static String? findBergamotBinary() {
     final exe = Platform.isWindows ? 'bergamot.exe' : 'bergamot';
-    final exeDir = File(Platform.resolvedExecutable).parent.path;
-    final cwd = Directory.current.path;
+    final exeDir = File(Platform.resolvedExecutable).parent.absolute;
     final candidates = <String>[
-      if (repoRootOverride != null) '$repoRootOverride/engine/out/$exe',
-      '$cwd/engine/out/$exe',
-      '$cwd/../engine/out/$exe',
-      '$exeDir/../Resources/engine/out/$exe',
-      '$exeDir/engine/out/$exe',
+      if (repoRootOverride != null) ...[
+        '$repoRootOverride/out/$exe',
+        '$repoRootOverride/engine/out/$exe',
+      ],
+      '${exeDir.parent.path}/Resources/engine/out/$exe',
+      '${exeDir.path}/engine/out/$exe',
     ];
     for (final c in candidates) {
       if (File(c).existsSync()) return File(c).absolute.path;
+    }
+    // Walk up from cwd and the macOS/Windows/Linux executable bundle (e.g. app/build/macos/.../Motolii.app/Contents/MacOS).
+    for (final start in [Directory.current.absolute, exeDir]) {
+      var d = start;
+      for (var i = 0; i < 10; i++) {
+        final hit = File('${d.path}/engine/out/$exe');
+        if (hit.existsSync()) return hit.absolute.path;
+        if (d.parent.path == d.path) break;
+        d = d.parent;
+      }
     }
     return null;
   }

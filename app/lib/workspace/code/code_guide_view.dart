@@ -8,7 +8,9 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/guide_translator.dart' show GuideTranslator;
 import 'package:motolii/storage/window_settings.dart' show WindowFile;
+import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
+import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/workspace/shelf/code_field.dart' show CodeField;
 
 /// Full-width Markdown documentation view inside a Code tab cell, with automatic
@@ -252,10 +254,24 @@ class _CodeGuideViewState extends State<CodeGuideView> {
                   child: Row(
                     children: [
                       if (_busy)
-                        Text('Translating…', style: TextStyles.micro(Grey.g56))
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Glyph(
+                              AppGlyphs.translate,
+                              size: 13,
+                              color: Grey.g56,
+                            ),
+                            SizedBox(width: Shape.s(4)),
+                            Text('…', style: TextStyles.micro(Grey.g56)),
+                          ],
+                        )
                       else if (showTranslateLink)
                         Pressable(
                           key: const ValueKey('code-guide-translate'),
+                          tip: hasTranslation
+                              ? 'Show original ($source)'
+                              : 'Translate ($target)',
                           onTap: () {
                             if (hasTranslation) {
                               setState(() => _showOriginal = true);
@@ -265,11 +281,13 @@ class _CodeGuideViewState extends State<CodeGuideView> {
                               _translate();
                             }
                           },
-                          builder: (_, hot) => Text(
-                            hasTranslation
-                                ? 'Show original ($source)'
-                                : 'Translate ($target)',
-                            style: TextStyles.micro(hot ? Grey.g95 : Grey.g56),
+                          builder: (_, hot) => Glyph(
+                            AppGlyphs.translate,
+                            size: 13,
+                            color: hasTranslation
+                                ? (hot ? Grey.g100 : WindowTokens.accentInk)
+                                : (hot ? Grey.g95 : Grey.g56),
+                            fade: true,
                           ),
                         ),
                       const Spacer(),

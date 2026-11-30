@@ -18,6 +18,7 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaByName;
+import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/media.dart' show Draw, glyph;
@@ -121,11 +122,11 @@ class _ValuesCardState extends State<ValuesCard> {
                         : openGuide!,
                     builder: (_, h) => Padding(
                       padding: EdgeInsets.only(right: Shape.s(6)),
-                      child: Text(
-                        '?',
-                        style: TextStyles.micro(
-                          _guideOpen || h ? Grey.g95 : Grey.g56,
-                        ).copyWith(fontWeight: FontWeight.w700),
+                      child: Glyph(
+                        AppGlyphs.guideBook,
+                        size: 13,
+                        color: _guideOpen || h ? Grey.g95 : Grey.g56,
+                        fade: true,
                       ),
                     ),
                   ),

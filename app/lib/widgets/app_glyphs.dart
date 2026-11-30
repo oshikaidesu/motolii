@@ -53,7 +53,9 @@ enum AppGlyphs implements GlyphKind {
   align,
   tools,
   reload,
-  person;
+  person,
+  guideBook,
+  translate;
 
   @override
   String get skin => 'dock.$name';
@@ -332,6 +334,42 @@ enum AppGlyphs implements GlyphKind {
       case AppGlyphs.link:
         cv.drawRRect(rr(.08, .34, .5, .32, .16), st);
         cv.drawRRect(rr(.42, .34, .5, .32, .16), st);
+      case AppGlyphs.guideBook:
+        // Closed book cover + spine crease + question mark centered on the cover.
+        cv.drawRRect(rr(.14, .1, .72, .8, .1), st);
+        cv.drawLine(p(.29, .11), p(.29, .89), st);
+        cv.drawPath(
+          Path()
+            ..moveTo(w * .47, w * .38)
+            ..cubicTo(w * .47, w * .27, w * .68, w * .27, w * .68, w * .39)
+            ..cubicTo(w * .68, w * .48, w * .575, w * .49, w * .575, w * .58),
+          st,
+        );
+        cv.drawCircle(p(.575, .71), w * .05, fl);
+      case AppGlyphs.translate:
+        // Compact 文 + A glyph for offline guide translation toggle.
+        cv.drawLine(p(.32, .11), p(.32, .22), st);
+        cv.drawLine(p(.1, .23), p(.54, .23), st);
+        cv.drawPath(
+          Path()
+            ..moveTo(w * .44, w * .23)
+            ..quadraticBezierTo(w * .38, w * .44, w * .13, w * .56),
+          st,
+        );
+        cv.drawPath(
+          Path()
+            ..moveTo(w * .22, w * .32)
+            ..quadraticBezierTo(w * .32, w * .45, w * .48, w * .55),
+          st,
+        );
+        cv.drawPath(
+          Path()
+            ..moveTo(w * .54, w * .88)
+            ..lineTo(w * .72, w * .42)
+            ..lineTo(w * .9, w * .88),
+          st,
+        );
+        cv.drawLine(p(.6, .73), p(.84, .73), st);
     }
   }
 }

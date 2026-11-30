@@ -215,16 +215,12 @@ CardGuide? cardGuideOf(
     sourceLang: sourceLang,
     exampleLabel: example?.label,
     onTryExample: example?.run,
-    onTranslate: sourceLang == targetLang
-        ? null
-        : (lang) => GuideTranslator.translateMarkdown(
-            markdown,
-            fromLang: sourceLang,
-            toLang: lang,
-          ),
-    onDownloadModel: sourceLang == targetLang
-        ? null
-        : (lang) => GuideTranslator.downloadModel(sourceLang, lang),
+    onTranslate: (lang) => GuideTranslator.translateMarkdown(
+      markdown,
+      fromLang: sourceLang,
+      toLang: lang,
+    ),
+    onDownloadModel: (lang) => GuideTranslator.downloadModel(sourceLang, lang),
   );
 }
 

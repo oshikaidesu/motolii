@@ -2,6 +2,7 @@
 // and the app keep their files in. The calls themselves are made in the state services beside this.
 import 'package:motolii/bridge/engine_paths.dart'
     show motoliiDir, motoliiOwn, motoliiShelves;
+import 'package:motolii/storage/guide_translator.dart' show GuideTranslator;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show loadAllShelfMeta;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -16,6 +17,7 @@ String engineFolder() => motoliiDir;
 
 /// The shelves that ship with Motolii. Also loads all meta.yaml files the first time it is called.
 String shelvesFolder() {
+  GuideTranslator.repoRootOverride ??= motoliiDir;
   loadAllShelfMeta(motoliiShelves);
   return motoliiShelves;
 }
