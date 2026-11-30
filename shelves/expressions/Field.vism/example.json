@@ -1,0 +1,13 @@
+{
+  "label": "8 copies + Radial Field",
+  "copies": 8,
+  "split": "letters",
+  "values": {
+    "field_x": 0,
+    "field_y": 0,
+    "field_radius": 0.9,
+    "field_band": 0,
+    "field_size": 0.8,
+    "field_push": 0.35
+  }
+}

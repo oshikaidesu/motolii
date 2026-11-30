@@ -1,11 +1,10 @@
-// Custom Inspector card template for spatial falloff `Field.js`.
-// Uses standard SVG (`ui.svg`) for radial glow, dashed ring bands, and interactive center drag.
+// Custom Inspector card UI for `Field.vism`: radial glow, ring band preview, and center drag.
 
 function renderCard(ctx) {
   const p = ctx.params || {};
   const fx = Number(p.field_x ?? 0);
   const fy = Number(p.field_y ?? 0);
-  const radius = Math.max(0, Number(p.field_radius ?? 0));
+  const radius = Math.max(0, Number(p.field_radius ?? 0.8));
   const band = Math.max(0, Number(p.field_band ?? 0));
   const isRing = band > 1e-4;
 
@@ -64,7 +63,7 @@ function renderCard(ctx) {
 function onCardAction(action, ctx) {
   const p = (ctx && ctx.params) || {};
   if (action.id === "mode") {
-    const r = Number(p.field_radius ?? 0);
+    const r = Number(p.field_radius ?? 0.8);
     return {
       set: {
         field_band: action.value === "Ring" ? 0.45 : 0,

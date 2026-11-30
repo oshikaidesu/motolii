@@ -3,6 +3,7 @@
 [English](README.md)
 
 Motolii に同梱されているエフェクト・スクリプト・プリセット・スキンの配置場所と、自分で追加するファイルの配置ルールです。
+`.vism/` バンドルでのまとめ方とインスペクター／Code の使い方は [docs/GUIDE_VISM_AND_INSPECTOR.md](../docs/GUIDE_VISM_AND_INSPECTOR.md) を参照してください。
 
 カスタムファイルを追加する場合は、以下の**ユーザーフォルダ**内に同じ名前のフォルダを作成して配置してください：
 

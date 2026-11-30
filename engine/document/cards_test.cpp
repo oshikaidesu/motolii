@@ -375,6 +375,46 @@ TEST(Cards, VismPackMergesExpressionAndShaderIntoOneCardAndExpandsSteps) {
   std::filesystem::remove_all(dir, ec);
 }
 
+TEST(Cards, VismBundleFolderResolvesMainAndUiWithoutManifest) {
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() / "motolii_vism_bundle_test" /
+      "RadialField.vism";
+  std::error_code ec;
+  std::filesystem::remove_all(dir.parent_path(), ec);
+  std::filesystem::create_directories(dir, ec);
+
+  {
+    std::ofstream(dir / "main.js")
+        << "// Radial Field: scales copies inside a radius\n"
+           "// --track@radius:Size,0,4,0.65,0.01\n"
+           "function each(i, n, t, k) { return { size: 1 + k.radius }; }\n";
+    std::ofstream(dir / "ui.js")
+        << "function renderCard(ctx) { return ui.text('bundle'); }\n";
+    std::ofstream(dir / "README.md") << "# Radial Field\n";
+  }
+
+  const std::string bundlePath = dir.generic_string();
+  EXPECT_TRUE(vism_pack_is(bundlePath));
+  const VismPack* pack = doc_vism_pack(bundlePath);
+  ASSERT_NE(pack, nullptr);
+  EXPECT_EQ(pack->name, "RadialField");
+  EXPECT_EQ(pack->about, "scales copies inside a radius");
+  EXPECT_EQ(pack->ui, (dir / "ui.js").generic_string());
+  ASSERT_EQ(pack->steps.size(), 1u);
+  EXPECT_EQ(pack->steps[0], (dir / "main.js").generic_string());
+  EXPECT_EQ(panel_card_ui_file(bundlePath), (dir / "ui.js").generic_string());
+
+  Layer shape("shape");
+  shape.Say("shape", "rect");
+  shape.Say("fx", ("d4e5f6:" + bundlePath).c_str());
+  const std::string cards = shape.Cards();
+  EXPECT_TRUE(Has(cards, "RadialField")) << cards;
+  EXPECT_NE(cards.find("js_radius"), std::string::npos) << cards;
+  EXPECT_EQ(doc_expressions_fx(*shape.d, 1).size(), 1u);
+
+  std::filesystem::remove_all(dir.parent_path(), ec);
+}
+
 TEST(Cards, GroupLayerExpressionDrivesDirectChildrenAsArrayAndOpacity) {
   const std::filesystem::path dir =
       std::filesystem::temp_directory_path() / "motolii_group_array_test";

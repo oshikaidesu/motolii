@@ -1,14 +1,10 @@
-// Field: a round place over the copies, like Cavalry's Falloff. Where it reaches (Size from its middle At X, At Y, At Z), a
-// copy grows by Grow, turns by Turn and is pushed away by Push, most at the middle and not at all at the edge (a smoothstep).
-// With Ring above 0 it is a ring that wide, strongest at Size from the middle and nothing Ring either side. Push below 0 draws
-// the copies in; above 0 puts them out as if round a hole of that radius. Put it after the expression that lays the copies:
-// the distance is from where each copy lies so far, in the layer's own units.
+// Field: radial falloff that grows, turns, and pushes copies inside a region.
 // --track@field_x:At X,-3,3,0,0.01
 // --track@field_y:At Y,-2,2,0,0.01
-// --track@field_radius:Size,0,4,0,0.01
+// --track@field_radius:Size,0,4,0.8,0.01
 // --track@field_band:Ring,0,2,0,0.01
-// --track@field_size:Grow,-1,5,0,0.01
-// --track@field_push:Push,-2,2,0,0.01
+// --track@field_size:Grow,-1,5,0.6,0.01
+// --track@field_push:Push,-2,2,0.25,0.01
 // --group:Advanced
 // --track@field_z:At Z,-2,2,0,0.01
 // --track@field_rotate:Turn,-180,180,0,1

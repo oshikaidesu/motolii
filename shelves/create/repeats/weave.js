@@ -8,7 +8,9 @@
 // set js_Rotate 90
 // set js_StepX 0.36
 // set js_StepY -0.36
-// say script expressions/Field.js
+// say script expressions/Field.vism/main.js
+// set js_field_size 0
+// set js_field_push 0
 // set js_field_radius 1.4
 // set js_field_rotate 90
 // key js_field_x 0 -3

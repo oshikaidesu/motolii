@@ -325,20 +325,30 @@ std::string panel_card_ui_file(const std::string& effect_path) {
   if (effect_path.empty()) return "";
   std::error_code ec;
   const std::filesystem::path p(resolve_shelf_path(effect_path));
-  // Vism pack manifest (`vism.json`): resolve its declared `ui` file via
-  // RapidJSON (or `<folder>.ui.js` / `card.ui.js` beside it).
-  if (p.filename() == "vism.json" && std::filesystem::is_regular_file(p, ec)) {
-    rapidjson::Document doc;
-    if (!doc.Parse(read_text(p).c_str()).HasParseError() && doc.IsObject() &&
-        doc.HasMember("ui") && doc["ui"].IsString()) {
-      const std::filesystem::path uiPath =
-          p.parent_path() / doc["ui"].GetString();
-      if (std::filesystem::is_regular_file(uiPath, ec))
-        return uiPath.generic_string();
+  // Vism pack manifest (`vism.json`) or `.vism` bundle folder: resolve its
+  // declared `ui` file (or `ui.js` / `<stem>.ui.js` / `card.ui.js`).
+  const bool isManifest =
+      p.filename() == "vism.json" && std::filesystem::is_regular_file(p, ec);
+  const bool isBundle =
+      p.extension() == ".vism" && std::filesystem::is_directory(p, ec);
+  if (isManifest || isBundle) {
+    const std::filesystem::path dir = isManifest ? p.parent_path() : p;
+    const std::filesystem::path manifest =
+        isManifest ? p : (dir / "vism.json");
+    if (std::filesystem::is_regular_file(manifest, ec)) {
+      rapidjson::Document doc;
+      if (!doc.Parse(read_text(manifest).c_str()).HasParseError() &&
+          doc.IsObject() && doc.HasMember("ui") && doc["ui"].IsString()) {
+        const std::filesystem::path uiPath = dir / doc["ui"].GetString();
+        if (std::filesystem::is_regular_file(uiPath, ec))
+          return uiPath.generic_string();
+      }
     }
+    const std::string stem = dir.extension() == ".vism"
+                                 ? dir.stem().string()
+                                 : dir.filename().string();
     for (const std::filesystem::path& cand :
-         {p.parent_path() / (p.parent_path().filename().string() + ".ui.js"),
-          p.parent_path() / "card.ui.js"}) {
+         {dir / "ui.js", dir / (stem + ".ui.js"), dir / "card.ui.js"}) {
       if (std::filesystem::is_regular_file(cand, ec))
         return cand.generic_string();
     }
@@ -348,6 +358,12 @@ std::string panel_card_ui_file(const std::string& effect_path) {
       p.parent_path() / (p.stem().string() + ".ui.js");
   if (std::filesystem::is_regular_file(sidecar, ec)) {
     return sidecar.generic_string();
+  }
+  if (p.parent_path().extension() == ".vism") {
+    const std::filesystem::path bundleUi = p.parent_path() / "ui.js";
+    if (std::filesystem::is_regular_file(bundleUi, ec)) {
+      return bundleUi.generic_string();
+    }
   }
   const std::string ext = p.extension().string();
   if ((ext == ".js" || ext == ".mjs") &&

@@ -184,10 +184,7 @@ class _CodePaneState extends State<CodePane> {
       final src = EffectCode.source(beside.$2.word);
       if (!isVismPackPath(src)) return src;
       final packCells = vismPackCells(src);
-      return packCells
-              .where((c) => !c.path.endsWith('.ui.js'))
-              .firstOrNull
-              ?.path ??
+      return packCells.where((c) => c.role != 'Vism UI').firstOrNull?.path ??
           packCells.firstOrNull?.path ??
           src;
     }();
@@ -568,7 +565,7 @@ class _PackNestedCellsState extends State<_PackNestedCells> {
     // the nested notebook immediately shows every step's code alongside the UI header.
     if (cells.length >= 2) {
       for (final c in cells) {
-        if (c.path.endsWith('.ui.js')) _closed.add(c.path.split('/').last);
+        if (c.role == 'Vism UI') _closed.add(c.path.split('/').last);
       }
     }
   }
@@ -578,7 +575,7 @@ class _PackNestedCellsState extends State<_PackNestedCells> {
     final fileName = subPath.split('/').last;
     void writeAndReload(String targetPath) {
       writeText(targetPath, text);
-      if (targetPath.endsWith('.ui.js')) {
+      if (targetPath.endsWith('.ui.js') || targetPath.endsWith('/ui.js')) {
         reloadAgentShelves(ws);
         if (mounted) setState(() => _errors.remove(fileName));
       } else {
@@ -607,7 +604,9 @@ class _PackNestedCellsState extends State<_PackNestedCells> {
       widget.slot,
     );
     _ownedManifest = toManifest;
-    final newDir = toManifest.substring(0, toManifest.lastIndexOf('/'));
+    final newDir = toManifest.endsWith('.vism')
+        ? toManifest
+        : toManifest.substring(0, toManifest.lastIndexOf('/'));
     ws.after(read, (_, _) => writeAndReload('$newDir/$fileName'));
   }
 

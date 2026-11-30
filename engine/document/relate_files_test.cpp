@@ -384,7 +384,7 @@ TEST(RelateFiles, FieldChangesCopiesInsideItsRadiusAndNotOutside) {
       {"field_x", 0},       {"field_y", 0},     {"field_z", 0},
       {"field_radius", 1},  {"field_band", 0},  {"field_size", 1},
       {"field_rotate", 90}, {"field_push", 0.6}};
-  auto c = Lay("Field.js", field, {}, {{0, 0, 0}, {0.5, 0, 0}, {5, 0, 0}});
+  auto c = Lay("Field.vism/main.js", field, {}, {{0, 0, 0}, {0.5, 0, 0}, {5, 0, 0}});
   EXPECT_NEAR(c[0].size, 2.0, kNear);
   EXPECT_NEAR(c[0].rotate, 90.0, kNear);
   EXPECT_NEAR(c[0].x, 0.0, kNear);
@@ -399,13 +399,13 @@ TEST(RelateFiles, FieldChangesCopiesInsideItsRadiusAndNotOutside) {
   // middle.
   std::map<std::string, double> ring = field;
   ring["field_band"] = 0.5, ring["field_push"] = 0;
-  c = Lay("Field.js", ring, {}, {{1, 0, 0}, {1.25, 0, 0}, {0, 0, 0}});
+  c = Lay("Field.vism/main.js", ring, {}, {{1, 0, 0}, {1.25, 0, 0}, {0, 0, 0}});
   EXPECT_NEAR(c[0].size, 2.0, kNear);
   EXPECT_NEAR(c[1].size, 1.5, kNear);
   EXPECT_NEAR(c[2].size, 1.0, kNear);
   // A radius of 0 is no field.
   ring["field_radius"] = 0;
-  c = Lay("Field.js", ring, {}, {{0, 0, 0}});
+  c = Lay("Field.vism/main.js", ring, {}, {{0, 0, 0}});
   EXPECT_NEAR(c[0].size, 1.0, kNear);
   EXPECT_NEAR(c[0].rotate, 0.0, kNear);
 }
@@ -453,11 +453,11 @@ TEST(RelateFiles, ManyCopiesLaidTogetherEqualEachLaidAlone) {
       {"field_rotate", 90}, {"field_push", 0.6}};
   std::vector<math::double3> at;
   for (int i = 0; i < 5000; ++i) at.push_back({i * 0.0006, 0, 0});
-  const std::vector<ScriptCopy> all = Lay("Field.js", field, {}, at);
+  const std::vector<ScriptCopy> all = Lay("Field.vism/main.js", field, {}, at);
   ASSERT_EQ(all.size(), at.size());
   for (const size_t i :
        {size_t{0}, size_t{999}, size_t{1000}, size_t{2501}, size_t{4999}}) {
-    const std::vector<ScriptCopy> one = Lay("Field.js", field, {}, {at[i]});
+    const std::vector<ScriptCopy> one = Lay("Field.vism/main.js", field, {}, {at[i]});
     EXPECT_NEAR(all[i].size, one[0].size, 1e-12) << "copy " << i;
     EXPECT_NEAR(all[i].rotate, one[0].rotate, 1e-12) << "copy " << i;
     EXPECT_NEAR(all[i].x, one[0].x, 1e-12) << "copy " << i;

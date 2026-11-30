@@ -19,6 +19,7 @@ struct Doc;
 // source file intact for nested Code notebook editing.
 struct VismPack {
   std::string name;
+  std::string about;
   std::string ui;
   std::vector<std::string> steps;
   long long stamp = -1;
@@ -26,9 +27,10 @@ struct VismPack {
 };
 
 // Returns true when `file` (with or without an instance-ID prefix) names a
-// Vism pack manifest (`vism.json`).
+// Vism pack manifest (`vism.json`) or a `.vism` bundle folder.
 bool vism_pack_is(const std::string& file);
-// Reads and caches a Vism pack manifest (`vism.json`), or returns nullptr.
+// Reads and caches a Vism pack manifest (`vism.json`) or `.vism` bundle folder,
+// or returns nullptr.
 const VismPack* doc_vism_pack(const std::string& file);
 // Expands any Vism pack (`vism.json`) entries in `list` into their ordered step
 // file paths; non-pack paths pass through unchanged.

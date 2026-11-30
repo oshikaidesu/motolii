@@ -31,7 +31,29 @@ namespace motolii {
 bool vism_pack_is(const std::string& file) {
   if (file.empty()) return false;
   const std::string path = fx_source(fx_entry_path(file));
-  return std::filesystem::path(path).filename() == "vism.json";
+  const std::filesystem::path p(path);
+  return p.filename() == "vism.json" || p.extension() == ".vism";
+}
+
+static std::string vism_first_about(const std::string& stepPath) {
+  const std::string text = read_text(stepPath);
+  if (text.empty()) return "";
+  std::istringstream in(text);
+  std::string first;
+  if (std::getline(in, first)) {
+    if (first.rfind("// ", 0) == 0 || first.rfind("/* ", 0) == 0) {
+      const size_t colon = first.find(':');
+      if (colon != std::string::npos) {
+        const size_t s = first.find_first_not_of(' ', colon + 1);
+        if (s != std::string::npos) return first.substr(s);
+      }
+    }
+  }
+  for (std::string line; std::getline(in, line) && line.rfind("//", 0) == 0;) {
+    if (const size_t at = line.find("--about:"); at != std::string::npos)
+      return line.substr(at + 8);
+  }
+  return "";
 }
 
 const VismPack* doc_vism_pack(const std::string& file) {
@@ -41,53 +63,83 @@ const VismPack* doc_vism_pack(const std::string& file) {
   VismPack& p = cache[path];
   if (p.stamp >= 0 && p.seen == files_changed()) return &p;
   std::error_code ec;
+  const std::filesystem::path raw(path);
+  const bool isManifest = raw.filename() == "vism.json";
+  const std::filesystem::path dir = isManifest ? raw.parent_path() : raw;
+  const std::filesystem::path manifest = isManifest ? raw : (dir / "vism.json");
+  const bool hasManifest = std::filesystem::is_regular_file(manifest, ec);
+  ec.clear();
+  if (!hasManifest && !std::filesystem::is_directory(dir, ec))
+    return p.stamp >= 0 ? &p : nullptr;
+  const std::filesystem::path stampTarget = hasManifest ? manifest : dir;
   const long long stamp =
-      (long long)std::filesystem::last_write_time(path, ec)
+      (long long)std::filesystem::last_write_time(stampTarget, ec)
           .time_since_epoch()
           .count();
   p.seen = files_changed();
   if (ec) return p.stamp >= 0 ? &p : nullptr;
   if (p.stamp == stamp) return &p;
 
-  const std::string text = read_text(path);
-  rapidjson::Document doc;
-  if (doc.Parse(text.c_str()).HasParseError() || !doc.IsObject())
-    return p.stamp >= 0 ? &p : nullptr;
-
-  const std::filesystem::path dir = std::filesystem::path(path).parent_path();
+  const std::string folderStem = dir.extension() == ".vism"
+                                     ? dir.stem().generic_string()
+                                     : dir.filename().generic_string();
   VismPack fresh;
   fresh.stamp = stamp;
   fresh.seen = files_changed();
-  fresh.name = (doc.HasMember("name") && doc["name"].IsString() &&
-                doc["name"].GetStringLength() > 0)
-                   ? doc["name"].GetString()
-                   : dir.filename().generic_string();
-  if (doc.HasMember("ui") && doc["ui"].IsString() &&
-      doc["ui"].GetStringLength() > 0) {
-    const std::filesystem::path uiPath = dir / doc["ui"].GetString();
-    if (std::filesystem::is_regular_file(uiPath, ec))
-      fresh.ui = uiPath.generic_string();
+  fresh.name = folderStem;
+
+  if (hasManifest) {
+    const std::string text = read_text(manifest);
+    rapidjson::Document doc;
+    if (doc.Parse(text.c_str()).HasParseError() || !doc.IsObject())
+      return p.stamp >= 0 ? &p : nullptr;
+    if (doc.HasMember("name") && doc["name"].IsString() &&
+        doc["name"].GetStringLength() > 0)
+      fresh.name = doc["name"].GetString();
+    if (doc.HasMember("about") && doc["about"].IsString() &&
+        doc["about"].GetStringLength() > 0)
+      fresh.about = doc["about"].GetString();
+    if (doc.HasMember("ui") && doc["ui"].IsString() &&
+        doc["ui"].GetStringLength() > 0) {
+      const std::filesystem::path uiPath = dir / doc["ui"].GetString();
+      if (std::filesystem::is_regular_file(uiPath, ec))
+        fresh.ui = uiPath.generic_string();
+    }
+    if (doc.HasMember("steps") && doc["steps"].IsArray()) {
+      for (const auto& item : doc["steps"].GetArray()) {
+        if (!item.IsString() || item.GetStringLength() == 0) continue;
+        const std::filesystem::path rel(item.GetString());
+        const std::filesystem::path resolved =
+            rel.is_absolute() ? rel : (dir / rel);
+        if (std::filesystem::is_regular_file(resolved, ec))
+          fresh.steps.push_back(resolved.generic_string());
+      }
+    }
   }
   if (fresh.ui.empty()) {
     for (const std::filesystem::path& cand :
-         {dir / (dir.filename().generic_string() + ".ui.js"),
-          dir / "card.ui.js"}) {
+         {dir / "ui.js", dir / (folderStem + ".ui.js"), dir / "card.ui.js"}) {
       if (std::filesystem::is_regular_file(cand, ec)) {
         fresh.ui = cand.generic_string();
         break;
       }
     }
   }
-  if (doc.HasMember("steps") && doc["steps"].IsArray()) {
-    for (const auto& item : doc["steps"].GetArray()) {
-      if (!item.IsString() || item.GetStringLength() == 0) continue;
-      const std::filesystem::path rel(item.GetString());
-      const std::filesystem::path resolved =
-          rel.is_absolute() ? rel : (dir / rel);
-      if (std::filesystem::is_regular_file(resolved, ec))
-        fresh.steps.push_back(resolved.generic_string());
+  // Convention-based entry lookup for `.vism` bundles without an explicit
+  // `vism.json` steps list.
+  if (fresh.steps.empty()) {
+    for (const std::string& candName : std::initializer_list<std::string>{
+             "main.js", "main.fs", "main.wgsl", "main.css", folderStem + ".js",
+             folderStem + ".fs", folderStem + ".wgsl", folderStem + ".css"}) {
+      const std::filesystem::path cand = dir / candName;
+      if (std::filesystem::is_regular_file(cand, ec)) {
+        fresh.steps.push_back(cand.generic_string());
+        break;
+      }
     }
   }
+  if (fresh.about.empty() && !fresh.steps.empty())
+    fresh.about = vism_first_about(fresh.steps.front());
   p = std::move(fresh);
   return &p;
 }

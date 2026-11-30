@@ -1,5 +1,7 @@
 # Vism パック・グループ配列処理・察する ACP 設計
 
+> ユーザー向けマニュアル（`.vism/` バンドルの配置・`README.md` / `example.json`・インスペクターガイド）：[docs/GUIDE_VISM_AND_INSPECTOR.md](../GUIDE_VISM_AND_INSPECTOR.md)
+>
 > 原則：エンジンは最小コア。p5.js / WGSL / ISF / TSL / Expression の元コードを一切隠蔽・再実装せず、使う人には「可視化＋操作ができる 1 枚の Inspector Vism カード」、潜る人には「Code パネルの入れ子 Notebook」としてそのまま解放する。
 
 ---

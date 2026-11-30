@@ -31,6 +31,8 @@ import 'package:motolii/workspace/stage/camera_gestures.dart'
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show cardCustomUiOf;
 import 'package:motolii/workspace/state/engine_access.dart';
+import 'package:motolii/workspace/state/inspector/card_guidance.dart'
+    show cardGuideOf, cardHintOf, cardIoSummaryOf;
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart';
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
 import 'package:motolii/workspace/state/inspector/inspector_values.dart';
@@ -342,6 +344,10 @@ class _InspectorPanelState extends State<InspectorPane> {
                   ),
                 );
               },
+        cardGuide: (title, names) => cardGuideOf(ws, l?.id ?? 0, title, names),
+        cardHint: (title, names) => cardHintOf(ws, l?.id ?? 0, title, names),
+        cardIoSummary: (title, names) =>
+            cardIoSummaryOf(ws, l?.id ?? 0, title, names),
         onCardEye: l == null ? null : (title) => toggleEffect(ws, l.id, title),
         onCardDuplicate: l == null
             ? null

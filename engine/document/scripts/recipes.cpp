@@ -26,6 +26,7 @@
 #include "document/edit/arrange.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
+#include "document/evaluate/fx_list.h"
 #include "document/evaluate/value_at.h"
 #include "document/scripts/scripts.h"
 #include "document/undo.h"
@@ -272,9 +273,16 @@ std::string doc_folder_names(const char* folder, const char* extension) {
     if (!entry) {
       ParsedFile fresh;
       fresh.when = stamp;
-      // A .json file that is not Filament's own settings is not an effect.
-      // Sashimono's obj.effect table reads sashimono_aviutl.json.
-      if (f.extension() == ".json" && !viewer_is(path)) {
+      // A `.vism` bundle or `vism.json` pack resolves through `doc_vism_pack`.
+      if (vism_pack_is(path)) {
+        if (const VismPack* pack = doc_vism_pack(path);
+            pack && !pack->steps.empty()) {
+          fresh.ok = true;
+          fresh.name = pack->name;
+          fresh.about = pack->about;
+          fresh.tags = "vism bundle";
+        }
+      } else if (f.extension() == ".json" && !viewer_is(path)) {
         fresh.ok = false;
       } else if (f.extension() == ".fs") {
         // Parse ISF header directly so listing effects does not synchronously
@@ -357,10 +365,14 @@ std::string doc_folder_names(const char* folder, const char* extension) {
     if (!entry->ok) continue;
     // The last two fields are the description and the tags read from the file
     // by isf_meta or doc_wgsl_tags.
+    const std::filesystem::path thumb =
+        vism_pack_is(path)
+            ? ((f.filename() == "vism.json" ? f.parent_path() : f) /
+               "preview.png")
+            : std::filesystem::path(f).replace_extension(".png");
     all += (all.empty() ? "" : "\n") + entry->name + "\t" + path + "\t" +
-           entry->label +
-           doc_tile(path, std::filesystem::path(f).replace_extension(".png")) +
-           "\t" + entry->about + "\t" + entry->tags;
+           entry->label + doc_tile(path, thumb) + "\t" + entry->about + "\t" +
+           entry->tags;
   }
   return all;
 }

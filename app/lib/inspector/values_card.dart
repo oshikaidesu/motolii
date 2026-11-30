@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart';
@@ -47,9 +48,15 @@ class _ValuesCardState extends State<ValuesCard> {
         doc = x.doc,
         k = 'v.${card.name}',
         adv = doc.flags['$k.adv'] ?? false,
-        past = doc.flags['$k.past'] ?? false;
+        past = doc.flags['$k.past'] ?? false,
+        guideOpen = doc.flags['$k.guide'] ?? false;
     final paramIds = [for (final p in card.params) p.id];
     final temp = doc.actions.cardTemporary?.call(card.name, paramIds);
+    final editCode = doc.actions.cardEdit?.call(card.name, paramIds);
+    final guide = doc.actions.cardGuide?.call(card.name, paramIds);
+    final hint = doc.actions.cardHint?.call(card.name, paramIds);
+    final ioSummary =
+        doc.actions.cardIoSummary?.call(card.name, paramIds) ?? '';
     if (temp == null && _savingTemp) _savingTemp = false;
     // A card the window draws itself shows its picture first; its values the picture does not hold stay blocks.
     final host = hostCards[card.name];
@@ -94,6 +101,8 @@ class _ValuesCardState extends State<ValuesCard> {
       surface: customEval?.result.surface,
       trailing:
           temp == null &&
+              editCode == null &&
+              guide == null &&
               (at < 0 || doc.actions.onCardMove == null) &&
               doc.actions.onCardReset == null &&
               doc.actions.onCardCopy == null
@@ -101,6 +110,39 @@ class _ValuesCardState extends State<ValuesCard> {
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (guide != null)
+                  Pressable(
+                    key: ValueKey('card-guide:${card.name}'),
+                    tip: guideOpen ? 'Hide Guide' : 'Guide & Examples',
+                    onTap: () => doc.flag('$k.guide', !guideOpen),
+                    builder: (_, h) => Padding(
+                      padding: EdgeInsets.only(right: Shape.s(6)),
+                      child: Text(
+                        '?',
+                        style: TextStyles.micro(
+                          guideOpen || h ? WindowTokens.accent : Grey.g56,
+                        ).copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                if (editCode != null)
+                  Pressable(
+                    key: ValueKey('card-code-head:${card.name}'),
+                    tip: 'Open in Code',
+                    onTap: editCode,
+                    builder: (_, h) => Padding(
+                      padding: EdgeInsets.only(right: Shape.s(6)),
+                      child: Text(
+                        '</>',
+                        style:
+                            TextStyles.micro(h ? WindowTokens.accent : Grey.g56)
+                                .copyWith(
+                                  fontSize: TextStyles.px(9),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                      ),
+                    ),
+                  ),
                 if (temp != null) ...[
                   Container(
                     padding: EdgeInsets.symmetric(
@@ -218,7 +260,13 @@ class _ValuesCardState extends State<ValuesCard> {
                         past ? 'Stop at Range Ends' : 'Go Past Range Ends',
                         () => doc.flag('$k.past', !past),
                       ),
-                      if (doc.actions.onCardInfo case final info?)
+                      if (guide != null)
+                        (
+                          'info',
+                          guideOpen ? 'Hide Guide' : 'Effect Guide',
+                          () => doc.flag('$k.guide', !guideOpen),
+                        )
+                      else if (doc.actions.onCardInfo case final info?)
                         ('info', 'Effect Info', () => info(card.name)),
                       if (doc.actions.onCardReset case final reset?)
                         (
@@ -352,6 +400,28 @@ class _ValuesCardState extends State<ValuesCard> {
           ),
           fieldKey: ValueKey('card-meta-tag:${card.name}'),
         ),
+        if (ioSummary.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              InspectorSkin.inset,
+              0,
+              InspectorSkin.inset,
+              Shape.s(4),
+            ),
+            child: Text(
+              ioSummary,
+              key: ValueKey('card-io:${card.name}'),
+              style: TextStyles.micro(Grey.g56),
+            ),
+          ),
+        if (hint != null)
+          _CardHintBar(key: ValueKey('card-hint:${card.name}'), hint: hint),
+        if (guideOpen && guide != null)
+          _CardGuidePanel(
+            key: ValueKey('card-guide-body:${card.name}'),
+            guide: guide,
+            onClose: () => doc.flag('$k.guide', false),
+          ),
         ?host?.body(card),
         if (customUi != null && customEval != null)
           CustomCardBody(
@@ -586,4 +656,162 @@ class CardGrip extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _CardHintBar extends StatelessWidget {
+  const _CardHintBar({super.key, required this.hint});
+  final CardHint hint;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: EdgeInsets.fromLTRB(
+      InspectorSkin.inset,
+      0,
+      InspectorSkin.inset,
+      Shape.s(6),
+    ),
+    padding: EdgeInsets.symmetric(horizontal: Shape.s(7), vertical: Shape.s(5)),
+    decoration: BoxDecoration(
+      color: WindowTokens.accent.withValues(alpha: 0.08),
+      borderRadius: Shape.round(4),
+      border: Border.all(color: WindowTokens.accent.withValues(alpha: 0.32)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(hint.message, style: TextStyles.micro(Grey.g91)),
+        if (hint.actions.isNotEmpty) ...[
+          SizedBox(height: Shape.s(4)),
+          Wrap(
+            spacing: Shape.s(5),
+            runSpacing: Shape.s(3),
+            children: [
+              for (final a in hint.actions)
+                Pressable(
+                  onTap: a.run,
+                  builder: (_, h) => Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: Shape.s(6),
+                      vertical: Shape.s(2),
+                    ),
+                    decoration: BoxDecoration(
+                      color: h
+                          ? WindowTokens.accent.withValues(alpha: 0.28)
+                          : WindowTokens.accent.withValues(alpha: 0.16),
+                      borderRadius: Shape.round(3),
+                    ),
+                    child: Text(
+                      a.label,
+                      style: TextStyles.micro(
+                        h ? Grey.g95 : WindowTokens.accent,
+                      ).copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
+class _CardGuidePanel extends StatelessWidget {
+  const _CardGuidePanel({
+    super.key,
+    required this.guide,
+    required this.onClose,
+  });
+  final CardGuide guide;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final bodyStyle = TextStyles.label(Grey.g76).copyWith(height: 1.45);
+    final codeStyle = TextStyles.micro(Grey.g91)
+        .copyWith(fontFamily: TextStyles.mono, backgroundColor: Grey.g13);
+    return Container(
+      margin: EdgeInsets.fromLTRB(
+        InspectorSkin.inset,
+        0,
+        InspectorSkin.inset,
+        Shape.s(6),
+      ),
+      padding: EdgeInsets.all(Shape.s(8)),
+      decoration: BoxDecoration(
+        color: Grey.g20,
+        borderRadius: Shape.round(4),
+        border: Border.all(color: Grey.g26),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (guide.markdown.isNotEmpty)
+            MarkdownBody(
+              data: guide.markdown,
+              softLineBreak: true,
+              styleSheet: MarkdownStyleSheet(
+                p: bodyStyle,
+                h1: TextStyles.label(Grey.g95)
+                    .copyWith(fontWeight: FontWeight.w700),
+                h2: TextStyles.label(Grey.g91)
+                    .copyWith(fontWeight: FontWeight.w600),
+                h3: TextStyles.label(Grey.g91)
+                    .copyWith(fontWeight: FontWeight.w600),
+                listBullet: TextStyles.label(Grey.g56),
+                code: codeStyle,
+                codeblockPadding: EdgeInsets.all(Shape.s(6)),
+                codeblockDecoration: BoxDecoration(
+                  color: Grey.g13,
+                  borderRadius: Shape.round(3),
+                ),
+                blockSpacing: Shape.s(5),
+              ),
+            ),
+          if (guide.onTryExample != null) ...[
+            SizedBox(height: Shape.s(6)),
+            Row(
+              children: [
+                Pressable(
+                  key: const ValueKey('card-guide-try-example'),
+                  onTap: guide.onTryExample,
+                  builder: (_, h) => Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: Shape.s(7),
+                      vertical: Shape.s(3),
+                    ),
+                    decoration: BoxDecoration(
+                      color: h
+                          ? WindowTokens.accent.withValues(alpha: 0.30)
+                          : WindowTokens.accent.withValues(alpha: 0.18),
+                      borderRadius: Shape.round(3),
+                      border: Border.all(
+                        color: WindowTokens.accent.withValues(alpha: 0.5),
+                      ),
+                    ),
+                    child: Text(
+                      guide.exampleLabel ?? 'Try Example',
+                      style: TextStyles.micro(
+                        h ? Grey.g95 : WindowTokens.accent,
+                      ).copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                Pressable(
+                  onTap: onClose,
+                  builder: (_, h) => Text(
+                    'Close',
+                    style: TextStyles.micro(h ? Grey.g91 : Grey.g56),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }

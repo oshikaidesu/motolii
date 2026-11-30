@@ -32,6 +32,19 @@ typedef CardTemporary = ({
   String Function(String name) saveToShelf,
 });
 
+/// One-click repair or example action shown inside a card hint or guide.
+typedef CardQuickAction = ({String label, VoidCallback run});
+
+/// Markdown documentation and optional live example resolved for an Inspector card.
+typedef CardGuide = ({
+  String markdown,
+  String? exampleLabel,
+  VoidCallback? onTryExample,
+});
+
+/// Precondition warning or empty-code guidance shown only when a card needs setup.
+typedef CardHint = ({String message, List<CardQuickAction> actions});
+
 /// What the buttons and menus on the Inspector's cards do. An action that is null is not offered.
 class CardActions {
   /// Creates the actions offered on an Inspector's cards.
@@ -45,6 +58,9 @@ class CardActions {
     this.onAddStroke,
     this.cardEdit,
     this.cardTemporary,
+    this.cardGuide,
+    this.cardHint,
+    this.cardIoSummary,
     this.onCardEye,
     this.onCardSave,
     this.onCardInfo,
@@ -99,6 +115,16 @@ class CardActions {
   /// saved to a shelf; exposes badge info and one-click shelf promotion.
   final CardTemporary? Function(String title, List<String> names)?
   cardTemporary;
+
+  /// Markdown guide (`.vism/README.md`, package `README.md`, or author one-liner)
+  /// plus optional `example.json` trigger for a card. Null when none exists.
+  final CardGuide? Function(String title, List<String> names)? cardGuide;
+
+  /// Precondition status + one-click repair shown only when the card is currently a no-op.
+  final CardHint? Function(String title, List<String> names)? cardHint;
+
+  /// Concise auto-extracted I/O summary of a code card (e.g. `copies → x, y, size`).
+  final String Function(String title, List<String> names)? cardIoSummary;
 
   /// Turns an effect off or on again, keeping its values (the eye on the card head).
   final void Function(String title)? onCardEye;

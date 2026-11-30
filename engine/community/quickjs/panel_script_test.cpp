@@ -113,7 +113,7 @@ TEST(PanelScript, ExpressionSidecarsExcludeFromShelfAndRenderCleanly) {
   // Every bundled Expression `.ui.js` template resolves and renders a valid
   // ui.svg tree.
   const auto exprDir = doc_folders("expressions").front();
-  for (const char* expr : {"rigid_body.js", "wind.js", "Field.js", "wave.js",
+  for (const char* expr : {"rigid_body.js", "wind.js", "Field.vism", "wave.js",
                            "rise_to_sound.js", "Scale_Assist.js", "lyric.js"}) {
     const std::string uiFile =
         panel_card_ui_file((exprDir / expr).generic_string());

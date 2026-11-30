@@ -10,7 +10,8 @@
 // set js_Size 1.006
 // key rotate 0 0
 // key rotate 8 -360
-// say script expressions/Field.js
+// say script expressions/Field.vism/main.js
+// set js_field_push 0
 // set js_field_band 0.5
 // set js_field_size 2.5
 // key js_field_radius 0 0.2

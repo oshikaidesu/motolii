@@ -106,28 +106,51 @@ std::vector<std::filesystem::path> doc_folder_files(const char* folder,
   // files.
   std::map<std::string, std::filesystem::path> by;
   std::error_code wrong;
+  const std::string extList = " " + std::string(extension) + " ";
+  const bool wantsCode = extList.find(" .js ") != std::string::npos ||
+                         extList.find(" .fs ") != std::string::npos ||
+                         extList.find(" .wgsl ") != std::string::npos ||
+                         extList.find(" .css ") != std::string::npos;
   const auto take = [&](const std::filesystem::path& p) {
     const std::string name = p.filename().generic_string();
     // Sidecar `.ui.js` files supply custom Inspector UI for their sibling
     // effect/expression and must never appear as standalone shelf items.
     if (name.size() > 6 && name.compare(name.size() - 6, 6, ".ui.js") == 0)
       return;
-    if ((" " + std::string(extension) + " ")
-                .find(" " + p.extension().generic_string() + " ") !=
+    if (extList.find(" " + p.extension().generic_string() + " ") !=
             std::string::npos &&
         p.has_extension())
       by[name] = p;
   };
-  // effects/ and create/ keep one subfolder per origin or purpose, such as
-  // blur/ or shapes/, and are read recursively.
-  for (const auto& dir : doc_folders(folder))
-    if (std::string(folder) == "effects" || std::string(folder) == "create")
-      for (const auto& e :
-           std::filesystem::recursive_directory_iterator(dir, wrong))
-        take(e.path());
-    else
+  const std::string kind(folder);
+  const bool recursive = kind == "effects" || kind == "create" ||
+                         kind == "expressions" || kind == "relations";
+  for (const auto& dir : doc_folders(folder)) {
+    if (recursive) {
+      for (auto it = std::filesystem::recursive_directory_iterator(dir, wrong);
+           !wrong && it != std::filesystem::recursive_directory_iterator();
+           it.increment(wrong)) {
+        const auto& p = it->path();
+        if (it->is_directory(wrong) && p.extension() == ".vism") {
+          // A `.vism` directory is a single bundled item, not a category folder.
+          it.disable_recursion_pending();
+          if (wantsCode) {
+            const auto manifest = p / "vism.json";
+            by[p.filename().generic_string()] =
+                std::filesystem::is_regular_file(manifest, wrong) ? manifest
+                                                                  : p;
+          }
+          continue;
+        }
+        if (it->is_regular_file(wrong)) take(p);
+      }
+      wrong.clear();
+    } else {
       for (const auto& e : std::filesystem::directory_iterator(dir, wrong))
         take(e.path());
+      wrong.clear();
+    }
+  }
   std::vector<std::filesystem::path> files;
   for (const auto& [_, f] : by) files.push_back(f);
   return files;

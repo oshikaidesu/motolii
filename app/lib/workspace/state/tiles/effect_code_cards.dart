@@ -6,6 +6,7 @@ import 'package:motolii/bridge/engine_paths.dart'
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
+import 'package:motolii/storage/folder_entries.dart' show folderThere;
 import 'package:motolii/storage/script_files.dart' show linesOf, textOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show copyFile, makeFolder, writeText;
@@ -16,56 +17,118 @@ import 'package:motolii/workspace/state/media/shelf_items.dart'
 import 'package:motolii/workspace/state/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-// Any text-editable code/config backing an effect, material, expression, Vision preset, audio FX, or Vism pack.
+// Any text-editable code/config backing an effect, material, expression, Vision preset, audio FX, or Vism bundle/pack.
 final _code = RegExp(
-  r'(\.(wgsl|fs|js|mjs|mat|vision|json|css|lua|anm2|obj2|scn2|tra2|af)|/vism\.json|^vism\.json)$',
+  r'(\.(wgsl|fs|js|mjs|mat|vision|json|css|lua|anm2|obj2|scn2|tra2|af|vism)|/vism\.json|^vism\.json)$',
 );
 
-/// Parsed multi-code Vism pack manifest (`vism.json`).
-typedef VismPackInfo = ({String name, String? uiFile, List<String> steps});
+/// Parsed Vism pack (`vism.json`) or `.vism` bundle folder.
+typedef VismPackInfo = ({
+  String name,
+  String? uiFile,
+  List<String> steps,
+  String? readmeFile,
+  String? exampleFile,
+});
 
-/// True when [path] names a Vism pack manifest (`vism.json`).
+/// True when [path] names a Vism pack manifest (`vism.json`) or a `.vism` bundle folder.
 bool isVismPackPath(String path) =>
-    path == 'vism.json' || path.endsWith('/vism.json');
+    path == 'vism.json' ||
+    path.endsWith('/vism.json') ||
+    path.endsWith('.vism');
 
-/// Reads a `vism.json` pack manifest and resolves its UI file and ordered steps.
+/// Returns the root folder of a Vism pack manifest (`vism.json`) or `.vism` bundle folder.
+String vismPackDir(String path) {
+  final src = codeSource(path);
+  if (src.endsWith('.vism')) return src;
+  final slash = src.lastIndexOf('/');
+  return slash >= 0 ? src.substring(0, slash) : '.';
+}
+
+/// Reads a `vism.json` pack manifest or `.vism` bundle folder and resolves its UI, steps, README, and example.
 VismPackInfo? readVismPack(String path) {
   final src = codeSource(path);
-  if (!isVismPackPath(src) || !existsFile(src)) return null;
-  try {
-    final decoded = jsonDecode(textOf(src));
-    if (decoded is! Map) return null;
-    final slash = src.lastIndexOf('/');
-    final dir = slash >= 0 ? src.substring(0, slash) : '.';
-    final folder = dir.split('/').last;
-    final rawName = decoded['name'] is String
-        ? (decoded['name'] as String).trim()
-        : '';
-    final name = rawName.isNotEmpty ? rawName : folder;
-    String resolve(String rel) => rel.startsWith('/') ? rel : '$dir/$rel';
-    String? uiFile;
-    if (decoded['ui'] is String &&
-        (decoded['ui'] as String).trim().isNotEmpty) {
-      final cand = resolve((decoded['ui'] as String).trim());
-      if (existsFile(cand)) uiFile = cand;
-    }
-    uiFile ??= [
-      '$dir/$folder.ui.js',
-      '$dir/card.ui.js',
-    ].where(existsFile).firstOrNull;
-    final steps = <String>[];
-    if (decoded['steps'] is List) {
-      for (final s in decoded['steps'] as List) {
-        if (s is String && s.trim().isNotEmpty) {
-          final cand = resolve(s.trim());
-          if (existsFile(cand)) steps.add(cand);
+  if (!isVismPackPath(src)) return null;
+  final isManifest = src == 'vism.json' || src.endsWith('/vism.json');
+  final dir = isManifest
+      ? (src.contains('/') ? src.substring(0, src.lastIndexOf('/')) : '.')
+      : src;
+  final manifest = isManifest ? src : '$dir/vism.json';
+  final hasManifest = existsFile(manifest);
+  if (!hasManifest && !folderThere(dir)) return null;
+  final folder = dir.split('/').last;
+  final folderStem = folder.endsWith('.vism')
+      ? folder.substring(0, folder.length - 5)
+      : folder;
+  String resolve(String rel) => rel.startsWith('/') ? rel : '$dir/$rel';
+
+  var name = folderStem;
+  String? uiFile;
+  final steps = <String>[];
+
+  if (hasManifest) {
+    try {
+      final decoded = jsonDecode(textOf(manifest));
+      if (decoded is! Map) return null;
+      final rawName = decoded['name'] is String
+          ? (decoded['name'] as String).trim()
+          : '';
+      if (rawName.isNotEmpty) name = rawName;
+      if (decoded['ui'] is String &&
+          (decoded['ui'] as String).trim().isNotEmpty) {
+        final cand = resolve((decoded['ui'] as String).trim());
+        if (existsFile(cand)) uiFile = cand;
+      }
+      if (decoded['steps'] is List) {
+        for (final s in decoded['steps'] as List) {
+          if (s is String && s.trim().isNotEmpty) {
+            final cand = resolve(s.trim());
+            if (existsFile(cand)) steps.add(cand);
+          }
         }
       }
+    } catch (_) {
+      return null;
     }
-    return (name: name, uiFile: uiFile, steps: steps);
-  } catch (_) {
-    return null;
   }
+  uiFile ??= [
+    '$dir/ui.js',
+    '$dir/$folderStem.ui.js',
+    '$dir/$folder.ui.js',
+    '$dir/card.ui.js',
+  ].where(existsFile).firstOrNull;
+  if (steps.isEmpty) {
+    for (final candName in [
+      'main.js',
+      'main.fs',
+      'main.wgsl',
+      'main.css',
+      '$folderStem.js',
+      '$folderStem.fs',
+      '$folderStem.wgsl',
+      '$folderStem.css',
+    ]) {
+      final cand = '$dir/$candName';
+      if (existsFile(cand)) {
+        steps.add(cand);
+        break;
+      }
+    }
+  }
+  final readmeFile = [
+    '$dir/README.md',
+    '$dir/readme.md',
+  ].where(existsFile).firstOrNull;
+  final exampleFile = existsFile('$dir/example.json')
+      ? '$dir/example.json'
+      : null;
+  return (
+    name: name,
+    uiFile: uiFile,
+    steps: steps,
+    readmeFile: readmeFile,
+    exampleFile: exampleFile,
+  );
 }
 
 /// Ordered sub-cells of a Vism pack for the nested Code notebook: UI first, then each step.
@@ -249,9 +312,14 @@ bool codeAlone(WorkspaceController ws, int thing, String word, String slot) {
           '$motoliiOwn/programs/$slot/${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}',
       to = '$dir/${file.split('/').last}',
       said = '$dir/${word.split('/').last}';
-  makeFolder(dir);
-  codeBeside(file, word, dir);
-  copyFile(file, to);
+  if (file.endsWith('.vism') && folderThere(file)) {
+    makeFolder(to);
+    codeBeside(file, word, to);
+  } else {
+    makeFolder(dir);
+    codeBeside(file, word, dir);
+    copyFile(file, to);
+  }
   // Joined the way doc_fx_join does. An entry keeps the ID in front of its file, which its values are kept under.
   final fx = [
     for (final e in WorkspaceController.fxEntries(m.word(thing, slot)))
@@ -321,6 +389,12 @@ void codeBeside(String from, String word, String dir) {
     if (pack != null) {
       if (pack.uiFile case final ui?) {
         copyFile(ui, '$dir/${ui.split('/').last}');
+      }
+      if (pack.readmeFile case final md?) {
+        copyFile(md, '$dir/${md.split('/').last}');
+      }
+      if (pack.exampleFile case final ex?) {
+        copyFile(ex, '$dir/${ex.split('/').last}');
       }
       for (final step in pack.steps) {
         copyFile(step, '$dir/${step.split('/').last}');
