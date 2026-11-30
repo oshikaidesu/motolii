@@ -344,6 +344,7 @@ class _InspectorPanelState extends State<InspectorPane> {
                   ),
                 );
               },
+        cardGuide: (title, names) => cardGuideOf(ws, l?.id ?? 0, title, names),
         cardOpenGuide: (title, names) =>
             cardGuideOf(ws, l?.id ?? 0, title, names) == null
             ? null

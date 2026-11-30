@@ -250,6 +250,15 @@ Only Guide:
           ..actions = CardActions(
             cardEdit: (_, _) =>
                 () => openedCode = true,
+            cardGuide: (_, _) => (
+              markdown:
+                  'Spatial radial falloff over copies.\n- **Size**: Radius.',
+              sourceLang: 'en',
+              exampleLabel: null,
+              onTryExample: null,
+              onTranslate: null,
+              onDownloadModel: null,
+            ),
             cardOpenGuide: (_, _) =>
                 () => openedGuide = true,
             cardIoSummary: (_, _) => 'copies → x, y, size',
@@ -287,8 +296,27 @@ Only Guide:
         await tester.tap(find.byKey(const ValueKey('card-code-head:Field')));
         expect(openedCode, isTrue);
 
+        // Clicking ? opens the compact guide inline above the sliders first.
         await tester.tap(find.byKey(const ValueKey('card-guide:Field')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('card-guide-panel:Field')),
+          findsOneWidget,
+        );
+        final guideBottom = tester
+            .getBottomLeft(find.byKey(const ValueKey('card-guide-panel:Field')))
+            .dy;
+        final sliderTop = tester.getTopLeft(find.text('Size')).dy;
+        expect(guideBottom, lessThanOrEqualTo(sliderTop));
+
+        // Clicking `Open in Code ↗` hands off to the Code tab and closes the inline guide.
+        await tester.tap(find.byKey(const ValueKey('card-guide-open-code')));
+        await tester.pumpAndSettle();
         expect(openedGuide, isTrue);
+        expect(
+          find.byKey(const ValueKey('card-guide-panel:Field')),
+          findsNothing,
+        );
       },
     );
 

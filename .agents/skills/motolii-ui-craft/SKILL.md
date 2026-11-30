@@ -23,7 +23,8 @@ Before designing or reviewing any screen or shared control, read the relevant Ap
 
 - **Pick the right component, not `Chip` for everything.**
   - Exclusive choices (`Full / 1080p / 720p`) → **`Segmented`** (`subtle: true` for secondary options).
-  - Card guides (`?`) and `.vism/` bundle files (`main.js`, `ui.js`, `example.json`, `README.md`) → **Code tab vertical notebook cells with no hidden back-side tabs**: every file exists vertically (`CodeSubCell`, processing steps expanded by default, auxiliary files folded), while the 26px cell header shows horizontally scrollable jump/unfold buttons (`CodeCellFileStrip`) so nothing loses overview.
+  - Card guides (`?`) → **Open inline above the card's sliders first** (`CodeGuideView(compact: true)` — read first, then tweak parameters directly below) with a quiet **`Open in Code ↗`** link to hand off long/editable guides to the Code tab.
+  - `.vism/` bundle files (`main.js`, `ui.js`, `example.json`, `README.md`) → **Code tab vertical notebook cells with no hidden back-side tabs**: every file exists vertically (`CodeSubCell`, processing steps expanded by default, auxiliary files folded), while the 26px cell header shows horizontally scrollable jump/unfold buttons (`CodeCellFileStrip`) so nothing loses overview.
   - Language preference → **App-wide `Settings → Workspace → Language`** (`WindowFile.language` / `WindowFile.autoTranslate`) — never per-card `EN | JA` switches.
   - Card-level single action (empty code card, `+ Stroke`, `+ Operator`) → quiet full-width hairline row or inline text action matching `Fill`/`Text` (`Colors ↗`, `Fonts ↗`).
   - Status / subject labels → borderless text + semantic dot or `2px` bar (`ChipLook.status` / `ChipLook.flat`).

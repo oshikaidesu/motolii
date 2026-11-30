@@ -24,6 +24,7 @@ import 'package:motolii/widgets/media.dart' show Draw, glyph;
 import 'package:motolii/widgets/more_menu.dart';
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
+import 'package:motolii/workspace/code/code_guide_view.dart' show CodeGuideView;
 
 /// Draws every card of the panel the same way: one field per Parameter of its declaration, keyed `v_` plus the param name.
 class ValuesCard extends StatefulWidget {
@@ -35,6 +36,7 @@ class ValuesCard extends StatefulWidget {
 
 class _ValuesCardState extends State<ValuesCard> {
   bool _savingTemp = false;
+  bool _guideOpen = false;
   String _saveError = '';
 
   @override
@@ -48,11 +50,13 @@ class _ValuesCardState extends State<ValuesCard> {
     final paramIds = [for (final p in card.params) p.id];
     final temp = doc.actions.cardTemporary?.call(card.name, paramIds);
     final editCode = doc.actions.cardEdit?.call(card.name, paramIds);
+    final guide = doc.actions.cardGuide?.call(card.name, paramIds);
     final openGuide = doc.actions.cardOpenGuide?.call(card.name, paramIds);
     final hint = doc.actions.cardHint?.call(card.name, paramIds);
     final ioSummary =
         doc.actions.cardIoSummary?.call(card.name, paramIds) ?? '';
     if (temp == null && _savingTemp) _savingTemp = false;
+    if (guide == null && _guideOpen) _guideOpen = false;
     // A card the window draws itself shows its picture first; its values the picture does not hold stay blocks.
     final host = hostCards[card.name];
     final customUi = host != null
@@ -97,6 +101,7 @@ class _ValuesCardState extends State<ValuesCard> {
       trailing:
           temp == null &&
               editCode == null &&
+              guide == null &&
               openGuide == null &&
               (at < 0 || doc.actions.onCardMove == null) &&
               doc.actions.onCardReset == null &&
@@ -105,17 +110,22 @@ class _ValuesCardState extends State<ValuesCard> {
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (openGuide != null)
+                if (guide != null || openGuide != null)
                   Pressable(
                     key: ValueKey('card-guide:${card.name}'),
-                    tip: 'Open Guide in Code',
-                    onTap: openGuide,
+                    tip: guide != null
+                        ? (_guideOpen ? 'Hide Guide' : 'Show Guide')
+                        : 'Open Guide in Code',
+                    onTap: guide != null
+                        ? () => setState(() => _guideOpen = !_guideOpen)
+                        : openGuide!,
                     builder: (_, h) => Padding(
                       padding: EdgeInsets.only(right: Shape.s(6)),
                       child: Text(
                         '?',
-                        style: TextStyles.micro(h ? Grey.g95 : Grey.g56)
-                            .copyWith(fontWeight: FontWeight.w700),
+                        style: TextStyles.micro(
+                          _guideOpen || h ? Grey.g95 : Grey.g56,
+                        ).copyWith(fontWeight: FontWeight.w700),
                       ),
                     ),
                   ),
@@ -401,6 +411,30 @@ class _ValuesCardState extends State<ValuesCard> {
               ioSummary,
               key: ValueKey('card-io:${card.name}'),
               style: TextStyles.micro(Grey.g56),
+            ),
+          ),
+        if (_guideOpen && guide != null)
+          Container(
+            key: ValueKey('card-guide-panel:${card.name}'),
+            margin: EdgeInsets.fromLTRB(
+              InspectorSkin.inset,
+              Shape.s(2),
+              InspectorSkin.inset,
+              Shape.s(6),
+            ),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: Grey.g20)),
+            ),
+            child: CodeGuideView(
+              cardName: card.name,
+              guide: guide,
+              compact: true,
+              onOpenInCode: openGuide == null
+                  ? null
+                  : () {
+                      setState(() => _guideOpen = false);
+                      openGuide();
+                    },
             ),
           ),
         if (hint != null && hint.actions.isEmpty)

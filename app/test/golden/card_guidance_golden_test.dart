@@ -219,33 +219,84 @@ void main() {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                col(
-                  '1. 配列系を単体レイヤーにかけた直後（前提ヒント）',
-                  _cardHost(
-                    [fieldCard],
-                    movable: const ['Field'],
-                    numbers: const {
-                      'js_field_radius': 0.8,
-                      'js_field_size': 0.6,
-                      'js_field_push': 0.25,
-                      'js_field_rotate': 0,
-                    },
-                    actions: CardActions(
-                      onCardEye: (_) {},
-                      onCardRemove: (_, _) {},
-                      cardEdit: (_, _) => () {},
-                      cardIoSummary: (_, _) => 'copies → x, y, z, size, rotate',
-                      cardOpenGuide: (_, _) => () {},
-                      cardHint: (_, _) => (
-                        message:
-                            '1 item only — needs multiple copies or children',
-                        actions: [
-                          (label: 'Split letters', run: () {}),
-                          (label: 'Set copies: 8', run: () {}),
-                        ],
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    col(
+                      '1. 配列系を単体レイヤーにかけた直後（前提ヒント）',
+                      _cardHost(
+                        [fieldCard],
+                        movable: const ['Field'],
+                        numbers: const {
+                          'js_field_radius': 0.8,
+                          'js_field_size': 0.6,
+                          'js_field_push': 0.25,
+                          'js_field_rotate': 0,
+                        },
+                        actions: CardActions(
+                          onCardEye: (_) {},
+                          onCardRemove: (_, _) {},
+                          cardEdit: (_, _) => () {},
+                          cardIoSummary: (_, _) =>
+                              'copies → x, y, z, size, rotate',
+                          cardOpenGuide: (_, _) => () {},
+                          cardHint: (_, _) => (
+                            message: '1 item only — needs multiple copies or children',
+                            actions: [
+                              (label: 'Split letters', run: () {}),
+                              (label: 'Set copies: 8', run: () {}),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                    SizedBox(height: Shape.s(12)),
+                    col(
+                      '1b. ? を押した直後（スライダー直上に簡易ガイド → Code へ渡せる）',
+                      _cardHost(
+                        [
+                          CardDeclaration.fromParams('Circular Blur', const [
+                            Parameter(
+                              id: 'angle',
+                              label: 'Angle',
+                              look: ParameterLook.angle,
+                              min: 0,
+                              max: 360,
+                              def: 24,
+                            ),
+                            Parameter(
+                              id: 'cx',
+                              label: 'Center X',
+                              look: ParameterLook.bar,
+                              min: 0,
+                              max: 1,
+                              def: 0.5,
+                            ),
+                          ], toneOf: () => InspectorSkin.toneBlend),
+                        ],
+                        movable: const ['Circular Blur'],
+                        numbers: const {'angle': 24, 'cx': 0.5},
+                        actions: CardActions(
+                          onCardEye: (_) {},
+                          onCardRemove: (_, _) {},
+                          cardEdit: (_, _) => () {},
+                          cardOpenGuide: (_, _) => () {},
+                          cardGuide: (_, _) => (
+                            markdown:
+                                'Applies a rotational (spin) blur around a center point.\n'
+                                '- **Angle**: How far the samples rotate.\n'
+                                '- **Center X / Y**: Spin center.',
+                            sourceLang: 'en',
+                            exampleLabel: null,
+                            onTryExample: null,
+                            onTranslate: (_) async =>
+                                (text: '', error: null, needsModel: false),
+                            onDownloadModel: null,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(width: 12),
                 SizedBox(
@@ -554,6 +605,8 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('card-guide:Circular Blur')));
     await tester.pumpAndSettle();
     await expectLater(
       find.byKey(const ValueKey('guidance-contact-root')),

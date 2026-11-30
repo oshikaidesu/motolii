@@ -64,6 +64,7 @@ class CardActions {
     this.onAddStroke,
     this.cardEdit,
     this.cardTemporary,
+    this.cardGuide,
     this.cardOpenGuide,
     this.cardHint,
     this.cardIoSummary,
@@ -122,7 +123,10 @@ class CardActions {
   final CardTemporary? Function(String title, List<String> names)?
   cardTemporary;
 
-  /// Opens this card's Guide (`README.md` / doc header) in the Code tab. Null when no guide exists.
+  /// Inline Markdown guide rendered above a card's sliders when `?` is toggled. Null when no guide exists.
+  final CardGuide? Function(String title, List<String> names)? cardGuide;
+
+  /// Opens this card's Guide (`README.md` / `meta.yaml` guide) in the Code tab (`Open in Code ↗`). Null when unavailable.
   final VoidCallback? Function(String title, List<String> names)? cardOpenGuide;
 
   /// Precondition status + one-click repair shown only when the card is currently a no-op.

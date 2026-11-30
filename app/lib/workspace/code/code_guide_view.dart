@@ -20,11 +20,15 @@ class CodeGuideView extends StatefulWidget {
     required this.guide,
     this.readmePath,
     this.onSaveReadme,
+    this.compact = false,
+    this.onOpenInCode,
   });
   final String cardName;
   final CardGuide guide;
   final String? readmePath;
   final ValueChanged<String>? onSaveReadme;
+  final bool compact;
+  final VoidCallback? onOpenInCode;
 
   @override
   State<CodeGuideView> createState() => _CodeGuideViewState();
@@ -207,36 +211,44 @@ class _CodeGuideViewState extends State<CodeGuideView> {
     final activeMarkdown = _trimTitleHeading(
       hasTranslation ? _translated! : guide.markdown,
     );
-    final bodyStyle = TextStyles.label(Grey.g76)
-        .copyWith(fontSize: TextStyles.px(12.5), height: 1.68);
+    final compact = widget.compact;
+    final bodyStyle = TextStyles.label(Grey.g76).copyWith(
+      fontSize: TextStyles.px(compact ? 11.5 : 12.5),
+      height: compact ? 1.55 : 1.68,
+    );
     final codeStyle = TextStyles.micro(Grey.g95).copyWith(
       fontFamily: TextStyles.mono,
-      fontSize: TextStyles.px(11),
+      fontSize: TextStyles.px(compact ? 10.5 : 11),
       backgroundColor: Grey.g20,
     );
 
     final showTranslateLink =
         _differsFromTarget && guide.onTranslate != null && !_needsModel;
-    final showTopBar = showTranslateLink || canEdit || _busy;
+    final showOpenInCode = widget.onOpenInCode != null;
+    final showTopBar = showTranslateLink || canEdit || showOpenInCode || _busy;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        Shape.s(14),
-        Shape.s(10),
-        Shape.s(14),
-        Shape.s(12),
-      ),
+      padding: compact
+          ? EdgeInsets.fromLTRB(0, Shape.s(4), 0, Shape.s(8))
+          : EdgeInsets.fromLTRB(
+              Shape.s(14),
+              Shape.s(10),
+              Shape.s(14),
+              Shape.s(12),
+            ),
       child: Align(
         alignment: Alignment.topLeft,
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: Shape.z(680)),
+          constraints: BoxConstraints(
+            maxWidth: compact ? double.infinity : Shape.z(680),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
               if (showTopBar)
                 Padding(
-                  padding: EdgeInsets.only(bottom: Shape.s(8)),
+                  padding: EdgeInsets.only(bottom: Shape.s(compact ? 5 : 8)),
                   child: Row(
                     children: [
                       if (_busy)
@@ -261,7 +273,16 @@ class _CodeGuideViewState extends State<CodeGuideView> {
                           ),
                         ),
                       const Spacer(),
-                      if (canEdit)
+                      if (showOpenInCode)
+                        Pressable(
+                          key: const ValueKey('card-guide-open-code'),
+                          onTap: widget.onOpenInCode!,
+                          builder: (_, hot) => Text(
+                            'Open in Code ↗',
+                            style: TextStyles.micro(hot ? Grey.g95 : Grey.g56),
+                          ),
+                        )
+                      else if (canEdit)
                         Pressable(
                           key: const ValueKey('code-guide-edit-toggle'),
                           onTap: () => setState(() => _editing = true),
@@ -304,48 +325,48 @@ class _CodeGuideViewState extends State<CodeGuideView> {
                   softLineBreak: true,
                   styleSheet: MarkdownStyleSheet(
                     p: bodyStyle,
-                    pPadding: EdgeInsets.only(bottom: Shape.s(8)),
+                    pPadding: EdgeInsets.only(bottom: Shape.s(compact ? 5 : 8)),
                     strong: bodyStyle.copyWith(
                       color: Grey.g95,
                       fontWeight: FontWeight.w600,
                     ),
                     h1: TextStyles.title(Grey.g95).copyWith(
-                      fontSize: TextStyles.px(15),
+                      fontSize: TextStyles.px(compact ? 12.5 : 15),
                       fontWeight: FontWeight.w700,
                       height: 1.4,
                     ),
                     h1Padding: EdgeInsets.only(
-                      top: Shape.s(6),
-                      bottom: Shape.s(6),
+                      top: Shape.s(compact ? 4 : 6),
+                      bottom: Shape.s(compact ? 4 : 6),
                     ),
                     h2: TextStyles.label(Grey.g95).copyWith(
-                      fontSize: TextStyles.px(13),
+                      fontSize: TextStyles.px(compact ? 11.5 : 13),
                       fontWeight: FontWeight.w700,
                       height: 1.4,
                     ),
                     h2Padding: EdgeInsets.only(
-                      top: Shape.s(14),
-                      bottom: Shape.s(6),
+                      top: Shape.s(compact ? 8 : 14),
+                      bottom: Shape.s(compact ? 4 : 6),
                     ),
                     h3: TextStyles.label(Grey.g91).copyWith(
-                      fontSize: TextStyles.px(12.5),
+                      fontSize: TextStyles.px(compact ? 11.5 : 12.5),
                       fontWeight: FontWeight.w600,
                     ),
                     h3Padding: EdgeInsets.only(
-                      top: Shape.s(10),
-                      bottom: Shape.s(4),
+                      top: Shape.s(compact ? 6 : 10),
+                      bottom: Shape.s(compact ? 3 : 4),
                     ),
                     listBullet: bodyStyle.copyWith(color: Grey.g56),
-                    listIndent: Shape.s(18),
+                    listIndent: Shape.s(compact ? 14 : 18),
                     listBulletPadding: EdgeInsets.only(right: Shape.s(6)),
                     code: codeStyle,
-                    codeblockPadding: EdgeInsets.all(Shape.s(12)),
+                    codeblockPadding: EdgeInsets.all(Shape.s(compact ? 8 : 12)),
                     codeblockDecoration: BoxDecoration(
                       color: Grey.g07,
                       borderRadius: Shape.round(6),
                       border: Border.all(color: Grey.g20),
                     ),
-                    blockSpacing: Shape.s(8),
+                    blockSpacing: Shape.s(compact ? 5 : 8),
                   ),
                 ),
               if (guide.onTryExample case final tryEx?)
