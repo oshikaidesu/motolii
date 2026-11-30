@@ -16,6 +16,8 @@ import 'package:motolii/widgets/panel_header.dart';
 import 'package:motolii/workspace/dock/shelf_pane.dart';
 import 'package:motolii/workspace/state/inspector/card_guidance.dart'
     show analyzeCardSource, clearCardGuidanceCache;
+import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+    show clearEffectCodeCardsCache, codeTitleOf, readVismPack;
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -370,5 +372,28 @@ void main() {
         expect(refreshed.outputs, ['opacity']);
       },
     );
+
+    test('readVismPack and codeTitleOf cache by mtime and refresh on edit', () {
+      clearEffectCodeCardsCache();
+      addTearDown(clearEffectCodeCardsCache);
+      final root = Directory.systemTemp.createTempSync('motolii_vism_cache_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final packDir = Directory('${root.path}/Halo.vism')..createSync();
+      File('${packDir.path}/main.js')
+          .writeAsStringSync('// Halo: glow\nfunction each() { return {}; }\n');
+      final firstPack = readVismPack(packDir.path);
+      final secondPack = readVismPack(packDir.path);
+      expect(firstPack, isNotNull);
+      expect(identical(firstPack, secondPack), isTrue);
+
+      final js = File('${root.path}/spin.js')
+        ..writeAsStringSync('// Spin Alpha: rotates\nfunction each() {}\n');
+      expect(codeTitleOf(js.path), 'Spin Alpha');
+      js.writeAsStringSync('// Spin Beta: rotates\nfunction each() {}\n');
+      js.setLastModifiedSync(
+        js.lastModifiedSync().add(const Duration(seconds: 2)),
+      );
+      expect(codeTitleOf(js.path), 'Spin Beta');
+    });
   });
 }

@@ -5,7 +5,7 @@ import 'package:motolii/bridge/engine_paths.dart'
     show motoliiOwn, motoliiShelves;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/disk.dart' show existsFile;
+import 'package:motolii/storage/disk.dart' show existsFile, modifiedOf;
 import 'package:motolii/storage/folder_entries.dart' show folderThere;
 import 'package:motolii/storage/script_files.dart' show linesOf, textOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
@@ -53,6 +53,50 @@ String vismPackDir(String path) {
   return slash >= 0 ? src.substring(0, slash) : '.';
 }
 
+typedef _FileMeta = ({String firstLine, List<String> head, bool isThree});
+
+final _vismPackCache = <String, ((int, int), VismPackInfo?)>{};
+final _fileMetaCache = <String, (int, _FileMeta)>{};
+
+/// Clears mtime-backed caches for Vism packs and card code file headers.
+void clearEffectCodeCardsCache() {
+  _vismPackCache.clear();
+  _fileMetaCache.clear();
+}
+
+int _mtimeUs(String path) => modifiedOf(path)?.microsecondsSinceEpoch ?? -1;
+
+_FileMeta _fileMetaOf(String file) {
+  final stamp = _mtimeUs(file);
+  if (stamp < 0) return const (firstLine: '', head: [], isThree: false);
+  final hit = _fileMetaCache[file];
+  if (hit != null && hit.$1 == stamp) return hit.$2;
+  try {
+    final text = textOf(file);
+    final lines = text.split('\n');
+    final firstLine = lines.isEmpty ? '' : lines.first.replaceAll('\r', '');
+    final head = <String>[];
+    for (final raw in lines) {
+      final l = raw.replaceAll('\r', '');
+      if (l.startsWith('//')) {
+        head.add(l);
+      } else if (l.trim().isNotEmpty) {
+        break;
+      }
+    }
+    // Same test as three_isf.cpp three_is: a .js containing a fragmentShader.
+    final meta = (
+      firstLine: firstLine,
+      head: head,
+      isThree: text.contains('fragmentShader'),
+    );
+    _fileMetaCache[file] = (stamp, meta);
+    return meta;
+  } catch (_) {
+    return const (firstLine: '', head: [], isThree: false);
+  }
+}
+
 /// Reads a `vism.json` pack manifest or `.vism` bundle folder and resolves its UI, steps, README, and example.
 VismPackInfo? readVismPack(String path) {
   final src = codeSource(path);
@@ -60,8 +104,14 @@ VismPackInfo? readVismPack(String path) {
   final isManifest = src == 'vism.json' || src.endsWith('/vism.json');
   final dir = vismPackDir(src);
   final manifest = isManifest ? src : '$dir/vism.json';
-  final hasManifest = existsFile(manifest);
-  if (!hasManifest && !folderThere(dir)) return null;
+  final stamp = (_mtimeUs(dir), _mtimeUs(manifest));
+  final cached = _vismPackCache[dir];
+  if (cached != null && cached.$1 == stamp) return cached.$2;
+  final hasManifest = stamp.$2 >= 0;
+  if (!hasManifest && !folderThere(dir)) {
+    _vismPackCache[dir] = (stamp, null);
+    return null;
+  }
   final folder = dir.split('/').last;
   final folderStem = folder.endsWith('.vism')
       ? folder.substring(0, folder.length - 5)
@@ -128,13 +178,15 @@ VismPackInfo? readVismPack(String path) {
   final exampleFile = existsFile('$dir/example.json')
       ? '$dir/example.json'
       : null;
-  return (
+  final info = (
     name: name,
     uiFile: uiFile,
     steps: steps,
     readmeFile: readmeFile,
     exampleFile: exampleFile,
   );
+  _vismPackCache[dir] = (stamp, info);
+  return info;
 }
 
 /// Ordered sub-cells of a Vism pack for the nested Code notebook: UI first, then each step.
@@ -277,10 +329,7 @@ String codeTitleOf(String w) {
     return '${codeTitleOf(file)} ${stem.substring(stem.lastIndexOf('~') + 1)}';
   }
   if (w.endsWith('.fs')) return stem;
-  var first = '';
-  try {
-    first = linesOf(file).firstOrNull ?? '';
-  } catch (_) {}
+  final first = _fileMetaOf(file).firstLine;
   if (first.startsWith('// ') && first.contains(':')) {
     return first.substring(3, first.indexOf(':'));
   }
@@ -288,10 +337,14 @@ String codeTitleOf(String w) {
   return t.isEmpty ? t : t[0].toUpperCase() + t.substring(1);
 }
 
+final _copySuffix = RegExp(r'~[0-9]+(\.[^./]+)$');
+
 /// The file to read for an effect [w]. An effect applied again ("Glow~2.fs") reads its original's file (fx_source, isf.h).
-String codeSource(String w) => existsFile(w)
-    ? w
-    : w.replaceFirstMapped(RegExp(r'~[0-9]+(\.[^./]+)$'), (x) => x[1]!);
+String codeSource(String w) {
+  // Fast path: without `~` there is no duplicate suffix, so avoid a redundant stat().
+  if (!w.contains('~') || existsFile(w)) return w;
+  return w.replaceFirstMapped(_copySuffix, (x) => x[1]!);
+}
 
 /// Whether [word] is the user's own copy, used by no other card on any layer.
 bool codeAlone(WorkspaceController ws, int thing, String word, String slot) {
@@ -482,18 +535,7 @@ void codeWritten(
   ws.reread();
 });
 
-List<String> _head(String file) {
-  try {
-    return [
-      for (final l in linesOf(
-        file,
-      ).takeWhile((l) => l.startsWith('//') || l.trim().isEmpty))
-        if (l.startsWith('//')) l,
-    ];
-  } catch (_) {
-    return const [];
-  }
-}
+List<String> _head(String file) => _fileMetaOf(file).head;
 
 /// The parameter names declared in [head], such as "// --track@StepX:Step X,…" (script_knobs).
 List<String> _knobs(List<String> head) => [
@@ -504,11 +546,4 @@ List<String> _knobs(List<String> head) => [
       l.substring(a + 1, c),
 ];
 
-bool _three(String file) {
-  // Same test as three_isf.cpp three_is: a .js containing a fragmentShader.
-  try {
-    return textOf(file).contains('fragmentShader');
-  } catch (_) {
-    return false;
-  }
-}
+bool _three(String file) => _fileMetaOf(file).isThree;
