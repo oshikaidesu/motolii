@@ -323,7 +323,7 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
       worn[i] = paint.looks[n++];
       worn[i]->setParameter("s_scale", float4{way[1], way[2], way[3], way[4]});
       if (paint.material->hasParameter("toneKeep"))
-        worn[i]->setParameter("toneKeep", s.toneKeep);
+        worn[i]->setParameter("toneKeep", t.scene ? 0.f : s.toneKeep);
       const float* v = way + 5;
       for (const SketchTold& one : paint.told) {
         if (one.type == "sampler2D") {
