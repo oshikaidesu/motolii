@@ -97,16 +97,17 @@ int doc_three_part(Doc& d, Script& run, const std::filesystem::path& file,
   std::ofstream out(glb, std::ios::binary);
   out.write((const char*)shape.data(), (std::streamsize)shape.size());
   out.close();
-  // The scene reports four values for the part: the number of copies, the fill
-  // color, and the metallic and roughness of its material.
+  // The scene reports the number of copies, the fill color, the metallic and
+  // roughness of its material, and whether the mesh has a look of its own.
   std::istringstream says(run.said("__three_says(" + std::to_string(p) + ")"));
-  int most = 1;
+  int most = 1, ownLook = 0;
   double metal = 0, rough = 1;
   std::string colour;
   says >> most >> colour >> metal >> rough;
+  if (!(says >> ownLook)) ownLook = 0;
   if (!solid && !(solid = doc_add(d, "solid", glb.generic_string().c_str())))
     return 0;
-  doc_say(d, solid, "fill", colour.c_str());
+  doc_say(d, solid, "fill", ownLook ? "" : colour.c_str());
   doc_set(d, solid, "metallic", metal), doc_set(d, solid, "roughness", rough),
       doc_set(d, solid, "copies", std::min(most, 1000));
   doc_say(d, solid, "script", file.generic_string().c_str()),
