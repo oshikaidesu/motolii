@@ -185,12 +185,14 @@ class ChipLook {
     this.center = false,
     this.fill,
     this.hoverFill,
+    this.pressedFill,
     this.onFill,
     this.hoverInk,
     this.onInk,
     this.edge,
     this.hoverEdge,
     this.onEdge,
+    this.bezel = false,
     this.leadBar,
     this.onWeight,
     this.edgeWidth = 1,
@@ -199,7 +201,7 @@ class ChipLook {
     this.press = true,
   });
   final Color ink;
-  final Color? fill, hoverFill, onFill, hoverInk, onInk;
+  final Color? fill, hoverFill, pressedFill, onFill, hoverInk, onInk;
   final TextStyle Function(Color ink) text;
   final double? height;
   final double padX, padY, radius, edgeWidth;
@@ -207,6 +209,9 @@ class ChipLook {
 
   /// Border colours for idle, hover, and selected states.
   final Color? edge, hoverEdge, onEdge;
+
+  /// Subtle macOS push-control optics (0.5px light hairline + grounding micro-shadow) when not selected.
+  final bool bezel;
 
   /// Optional 2px vertical bar on the leading edge for non-clickable subject labels.
   final Color? leadBar;
@@ -217,39 +222,37 @@ class ChipLook {
 
   final MouseCursor? cursor;
 
-  /// Interactive tool/filter chip: monochrome bordered key, inverted when selected.
+  /// Interactive tool/filter chip: macOS Pro App push bezel, monochrome inverted when selected.
   static ChipLook get tool => ChipLook(
     height: 20,
     padX: 8,
     radius: 5,
-    fill: WindowTokens.well,
-    hoverFill: WindowTokens.raised,
+    fill: Grey.light ? Grey.g13 : Grey.g20,
+    hoverFill: Grey.light ? Grey.g10 : Grey.g26,
+    pressedFill: Grey.light ? Grey.g20 : Grey.g15,
     onFill: Grey.g91,
-    ink: Grey.g76,
-    hoverInk: Grey.g95,
+    ink: Grey.g91,
+    hoverInk: Grey.g100,
     onInk: Grey.g07,
-    edge: Grey.g26,
-    hoverEdge: Grey.g38,
-    onEdge: Grey.g91,
-    onWeight: FontWeight.w700,
+    bezel: true,
+    onWeight: FontWeight.w600,
     text: (c) => TextStyles.micro(c).copyWith(fontWeight: FontWeight.w500),
   );
 
-  /// Emphasized action chip: slightly brighter neutral key, paired with a small dot for primary actions.
+  /// Emphasized push button for card/toolbar actions (slightly brighter bezel, no decorative dot).
   static ChipLook get action => ChipLook(
     height: 20,
-    padX: 8,
+    padX: 9,
     radius: 5,
-    fill: WindowTokens.raised,
-    hoverFill: Grey.g26,
+    fill: Grey.light ? Grey.g13 : Grey.g26,
+    hoverFill: Grey.light ? Grey.g10 : Grey.g38,
+    pressedFill: Grey.light ? Grey.g20 : Grey.g20,
     onFill: Grey.g91,
     ink: Grey.g95,
     hoverInk: Grey.g100,
     onInk: Grey.g07,
-    edge: Grey.g38,
-    hoverEdge: Grey.g56,
-    onEdge: Grey.g91,
-    onWeight: FontWeight.w700,
+    bezel: true,
+    onWeight: FontWeight.w600,
     text: (c) => TextStyles.micro(c).copyWith(fontWeight: FontWeight.w600),
   );
 
@@ -363,17 +366,30 @@ class Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = look ?? ChipLook.tool;
-    Widget chip(bool h) {
+    Widget chip(bool h, bool pressed) {
       final lit = h && onTap != null;
+      final down = pressed && onTap != null;
       final ink = on ? l.onInk ?? l.ink : (lit ? l.hoverInk ?? l.ink : l.ink);
+      final useBezel = l.bezel && !on;
       final borderColor = on
           ? l.onEdge
-          : (lit ? l.hoverEdge ?? l.edge : l.edge);
+          : (lit ? l.hoverEdge ?? l.edge : l.edge) ??
+                (useBezel
+                    ? (Grey.light
+                          ? const Color(0x24000000)
+                          : const Color(0x18FFFFFF))
+                    : null);
+      final borderWidth = l.edge == null && useBezel ? 0.5 : l.edgeWidth;
+      final bg = on
+          ? l.onFill ?? l.fill
+          : down
+          ? l.pressedFill ?? l.fill
+          : (lit ? l.hoverFill ?? l.fill : l.fill);
       final textStyle = on && l.onWeight != null
           ? l.text(ink).copyWith(fontWeight: l.onWeight)
           : l.text(ink);
       return AnimatedContainer(
-        duration: Motion.dur,
+        duration: down ? Duration.zero : Motion.dur,
         curve: Motion.ease,
         height: l.height == null ? null : Shape.z(l.height!),
         margin: l.margin,
@@ -383,15 +399,24 @@ class Chip extends StatelessWidget {
         ),
         alignment: l.center ? Alignment.center : null,
         decoration: BoxDecoration(
-          color: on
-              ? l.onFill ?? l.fill
-              : (lit ? l.hoverFill ?? l.fill : l.fill),
+          color: bg,
           border: borderColor != null
               ? Border.all(
                   color: borderColor,
-                  width: l.edgeWidth,
+                  width: borderWidth,
                   strokeAlign: BorderSide.strokeAlignInside,
                 )
+              : null,
+          boxShadow: useBezel && !down
+              ? [
+                  BoxShadow(
+                    color: Grey.light
+                        ? const Color(0x14000000)
+                        : const Color(0x45000000),
+                    offset: const Offset(0, 0.5),
+                    blurRadius: Grey.light ? 1.0 : 0.5,
+                  ),
+                ]
               : null,
           borderRadius: Shape.round(l.radius),
         ),
@@ -437,13 +462,18 @@ class Chip extends StatelessWidget {
       );
     }
 
-    if (!l.press && onTap == null) return chip(false);
-    return Pressable(
-      onTap: onTap,
-      cursor:
-          l.cursor ??
-          (onTap == null ? MouseCursor.defer : SystemMouseCursors.click),
-      builder: (_, h) => chip(h),
+    if (!l.press && onTap == null) return chip(false, false);
+    final active = onTap != null;
+    return NakedButton(
+      enabled: active,
+      onPressed: onTap,
+      mouseCursor:
+          l.cursor ?? (active ? SystemMouseCursors.click : MouseCursor.defer),
+      enableFeedback: false,
+      builder: (_, st, _) => chip(
+        active && (st.isHovered || st.isFocused),
+        active && st.isPressed,
+      ),
     );
   }
 }

@@ -617,22 +617,15 @@ class _CardHintBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    margin: EdgeInsets.fromLTRB(
-      InspectorSkin.inset,
-      0,
-      InspectorSkin.inset,
-      Shape.s(6),
-    ),
+    margin: EdgeInsets.only(bottom: Shape.s(6)),
     padding: EdgeInsets.fromLTRB(
-      Shape.s(8),
+      InspectorSkin.inset,
       Shape.s(6),
-      Shape.s(8),
-      Shape.s(6),
+      InspectorSkin.inset,
+      Shape.s(2),
     ),
     decoration: BoxDecoration(
-      color: Grey.g13,
-      borderRadius: Shape.round(3),
-      border: Border(left: BorderSide(color: Role.warning, width: 2.5)),
+      border: Border(top: BorderSide(color: Grey.g20)),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -640,18 +633,17 @@ class _CardHintBar extends StatelessWidget {
       children: [
         Text(
           hint.message,
-          style: TextStyles.micro(Grey.g91).copyWith(height: 1.35),
+          style: TextStyles.micro(Grey.g63).copyWith(height: 1.4),
         ),
         if (hint.actions.isNotEmpty) ...[
           SizedBox(height: Shape.s(6)),
           Wrap(
-            spacing: Shape.s(5),
+            spacing: Shape.s(6),
             runSpacing: Shape.s(4),
             children: [
               for (final (i, a) in hint.actions.indexed)
                 Chip(
                   label: a.label,
-                  dot: i == 0 ? WindowTokens.accent : null,
                   look: i == 0 ? ChipLook.action : ChipLook.tool,
                   onTap: a.run,
                 ),
@@ -779,47 +771,31 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
     final activeMarkdown = _trimTitleHeading(rawMarkdown);
     final bodyStyle = TextStyles.label(Grey.g76)
         .copyWith(fontSize: TextStyles.px(11), height: 1.58);
-    final codeStyle = TextStyles.micro(WindowTokens.accent).copyWith(
+    final codeStyle = TextStyles.micro(Grey.g91).copyWith(
       fontFamily: TextStyles.mono,
       fontSize: TextStyles.px(10),
-      backgroundColor: Grey.g20,
+      backgroundColor: Grey.g15,
     );
     return Container(
-      margin: EdgeInsets.fromLTRB(
-        InspectorSkin.inset,
-        0,
-        InspectorSkin.inset,
-        Shape.s(8),
-      ),
+      margin: EdgeInsets.only(bottom: Shape.s(8)),
       decoration: BoxDecoration(
-        color: Grey.g13,
-        borderRadius: Shape.round(4),
-        border: Border.all(color: Grey.g26),
+        color: Grey.g10,
+        border: Border.symmetric(horizontal: BorderSide(color: Grey.g20)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: Shape.s(8),
-              vertical: Shape.s(5),
-            ),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: Grey.g20)),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              InspectorSkin.inset,
+              Shape.s(7),
+              InspectorSkin.inset,
+              Shape.s(2),
             ),
             child: Row(
               children: [
-                Text(
-                  'GUIDE',
-                  style: TextStyles.micro(Grey.g56).copyWith(
-                    fontSize: TextStyles.px(9),
-                    letterSpacing: 0.6,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                if (canTranslate) ...[
-                  SizedBox(width: Shape.s(8)),
+                if (canTranslate)
                   Chip(
                     key: const ValueKey('card-guide-translate'),
                     label: _busy
@@ -847,7 +823,6 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
                             }
                           },
                   ),
-                ],
                 const Spacer(),
                 Pressable(
                   onTap: widget.onClose,
@@ -860,26 +835,24 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
             ),
           ),
           if (_needsModel && guide.onDownloadModel != null)
-            Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: Shape.s(8),
-                vertical: Shape.s(6),
-              ),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: Grey.g20)),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                InspectorSkin.inset,
+                Shape.s(6),
+                InspectorSkin.inset,
+                Shape.s(2),
               ),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
                       'Offline $sourceLang→$targetLang model not installed.',
-                      style: TextStyles.micro(Grey.g76),
+                      style: TextStyles.micro(Grey.g63),
                     ),
                   ),
                   Chip(
                     key: const ValueKey('card-guide-download-model'),
                     label: 'Download',
-                    dot: WindowTokens.accent,
                     look: ChipLook.action,
                     onTap: _busy ? null : _downloadAndTranslate,
                   ),
@@ -889,9 +862,9 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
           else if (_error != null)
             Padding(
               padding: EdgeInsets.fromLTRB(
-                Shape.s(8),
+                InspectorSkin.inset,
                 Shape.s(6),
-                Shape.s(8),
+                InspectorSkin.inset,
                 0,
               ),
               child: Text(_error!, style: TextStyles.micro(Role.warning)),
@@ -900,7 +873,12 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: Shape.z(260)),
               child: SingleChildScrollView(
-                padding: EdgeInsets.all(Shape.s(9)),
+                padding: EdgeInsets.fromLTRB(
+                  InspectorSkin.inset,
+                  Shape.s(6),
+                  InspectorSkin.inset,
+                  Shape.s(8),
+                ),
                 child: MarkdownBody(
                   data: activeMarkdown,
                   softLineBreak: true,
@@ -911,19 +889,18 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
                       color: Grey.g95,
                       fontWeight: FontWeight.w600,
                     ),
-                    h1: TextStyles.label(Grey.g100).copyWith(
-                      fontSize: TextStyles.px(12.5),
-                      fontWeight: FontWeight.w700,
+                    h1: TextStyles.label(Grey.g95).copyWith(
+                      fontSize: TextStyles.px(12),
+                      fontWeight: FontWeight.w600,
                       height: 1.4,
                     ),
                     h1Padding: EdgeInsets.only(
                       top: Shape.s(4),
                       bottom: Shape.s(4),
                     ),
-                    h2: TextStyles.micro(Grey.g95).copyWith(
-                      fontSize: TextStyles.px(10.5),
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.2,
+                    h2: TextStyles.label(Grey.g95).copyWith(
+                      fontSize: TextStyles.px(11),
+                      fontWeight: FontWeight.w600,
                       height: 1.4,
                     ),
                     h2Padding: EdgeInsets.only(
@@ -945,8 +922,7 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
                     codeblockPadding: EdgeInsets.all(Shape.s(7)),
                     codeblockDecoration: BoxDecoration(
                       color: Grey.g07,
-                      borderRadius: Shape.round(3),
-                      border: Border.all(color: Grey.g20),
+                      borderRadius: Shape.round(4),
                     ),
                     blockSpacing: Shape.s(6),
                   ),
@@ -955,9 +931,11 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
             ),
           if (guide.onTryExample != null)
             Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: Shape.s(8),
-                vertical: Shape.s(6),
+              padding: EdgeInsets.fromLTRB(
+                InspectorSkin.inset,
+                Shape.s(6),
+                InspectorSkin.inset,
+                Shape.s(7),
               ),
               decoration: BoxDecoration(
                 border: Border(top: BorderSide(color: Grey.g20)),
@@ -967,7 +945,6 @@ class _CardGuidePanelState extends State<_CardGuidePanel> {
                   Chip(
                     key: const ValueKey('card-guide-try-example'),
                     label: guide.exampleLabel ?? 'Try Example',
-                    dot: WindowTokens.accent,
                     look: ChipLook.action,
                     onTap: guide.onTryExample,
                   ),

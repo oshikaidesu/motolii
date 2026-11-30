@@ -51,12 +51,7 @@ void main() {
                         on: true,
                         onTap: null,
                       ),
-                      Chip(
-                        label: 'Action',
-                        dot: Accent.fill,
-                        look: ChipLook.action,
-                        onTap: null,
-                      ),
+                      Chip(label: 'Action', look: ChipLook.action, onTap: null),
                       Chip(
                         label: 'Status',
                         dot: WindowTokens.toneCamera,
