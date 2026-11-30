@@ -22,6 +22,7 @@ struct Script::Own {
                          // which the thread that calls it holds
   JSRuntime* rt = nullptr;
   JSContext* cx = nullptr;
+  int timeoutMs = 2000;  // 0 = unlimited (`// --timeout_ms:N`).
   JSValue each = JS_UNDEFINED, parameters = JS_UNDEFINED, at = JS_UNDEFINED;
   JSValue text = JS_UNDEFINED;  // its sourceText(), when it has one
   std::string trouble, file, src;

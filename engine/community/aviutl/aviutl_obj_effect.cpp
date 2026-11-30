@@ -365,8 +365,8 @@ int aviutl_effect(lua_State* L) {
     if (!std::isfinite(w) || !std::isfinite(h))
       return aviutl_no(L, "obj.effect リサイズ of no number");
     const AviutlBuf& to = aviutl_buf(
-        r, "object", (uint32_t)std::clamp(std::round(w), 1.0, 4096.0),
-        (uint32_t)std::clamp(std::round(h), 1.0, 4096.0));
+        r, "object", (uint32_t)std::clamp(std::round(w), 1.0, 8192.0),
+        (uint32_t)std::clamp(std::round(h), 1.0, 8192.0));
     aviutl_lay(r, from, to.rt, to.w, to.h, 0, 0, (double)to.w / from.w,
                (double)to.h / from.h, 0, 1, 0, 0, -1,
                at("補間なし", 0) != 0 ? 1 : 0);

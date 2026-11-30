@@ -126,9 +126,9 @@ bool wgsl_reflect(const std::string& wgsl, WgslReflection& out,
           }
         }
         if (count == 0) {
-          why = "a parameter of a kind an effect cannot be given: " +
-                ty->FriendlyName();
-          return false;
+          // Non-scalar/vector fields (mat4x4, array, nested struct) are valid
+          // in Dawn/WGSL; skip UI slider inference while keeping uniformBytes.
+          continue;
         }
         out.fields.push_back({m->Name().Name(), m->Offset(), count, isInt});
       }

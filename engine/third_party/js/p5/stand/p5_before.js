@@ -26,7 +26,8 @@ var __bitmaps = [null], __bitmaps_owned = [], __bitmaps_held = 0;
 function __bitmap_new(bytes, stays) {
   __bitmaps.push(bytes);
   if (!stays) __bitmaps_owned.push(__bitmaps.length - 1), __bitmaps_held += bytes.length;
-  while (__bitmaps_held > 3e8 && __bitmaps_owned.length > 1) { const i = __bitmaps_owned.shift(); __bitmaps_held -= __bitmaps[i].length, __bitmaps[i] = null; }
+  const maxBmp = globalThis.__motolii_limits ? globalThis.__motolii_limits.maxBitmapBytes : 3e8;
+  if (maxBmp > 0) while (__bitmaps_held > maxBmp && __bitmaps_owned.length > 1) { const i = __bitmaps_owned.shift(); __bitmaps_held -= __bitmaps[i].length, __bitmaps[i] = null; }
   return __bitmaps.length - 1;
 }
 function __bitmap(i) { globalThis.__bytes = __bitmaps[i] || new Uint8Array(0); }

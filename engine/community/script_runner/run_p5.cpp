@@ -154,6 +154,9 @@ void setup_p5_sketch(JSContext* cx, const std::string& src,
     const int histMb = readInt("--max_history_mb:", 400);
     JS_SetPropertyStr(cx, lim, "maxHistoryBytes",
                       JS_NewFloat64(cx, histMb <= 0 ? 0.0 : (double)histMb * 1e6));
+    const int bmpMb = readInt("--max_bitmap_mb:", 300);
+    JS_SetPropertyStr(cx, lim, "maxBitmapBytes",
+                      JS_NewFloat64(cx, bmpMb <= 0 ? 0.0 : (double)bmpMb * 1e6));
     JS_SetPropertyStr(cx, g, "__motolii_limits", lim);
   }
   if (form == "subtitles") {
@@ -174,27 +177,34 @@ void setup_p5_sketch(JSContext* cx, const std::string& src,
 // Script methods that ask the running sketch.
 // ---------------------------------------------------------------------------
 
-// Guards a single QuickJS evaluation against infinite loops in user/shelf sketches.
+// Guards a single QuickJS evaluation against infinite loops (`limitMs <= 0` disables).
 struct SketchTimeout {
-  JSRuntime* rt;
+  JSRuntime* rt = nullptr;
   std::chrono::steady_clock::time_point deadline;
   static int check(JSRuntime*, void* opaque) {
     auto* self = static_cast<SketchTimeout*>(opaque);
     return std::chrono::steady_clock::now() >= self->deadline ? 1 : 0;
   }
-  SketchTimeout(JSRuntime* r, std::chrono::milliseconds limit)
-      : rt(r), deadline(std::chrono::steady_clock::now() + limit) {
-    JS_SetInterruptHandler(rt, &SketchTimeout::check, this);
+  SketchTimeout(JSRuntime* r, int limitMs) {
+    if (limitMs > 0) {
+      rt = r;
+      deadline = std::chrono::steady_clock::now() +
+                 std::chrono::milliseconds(limitMs);
+      JS_SetInterruptHandler(rt, &SketchTimeout::check, this);
+    }
   }
-  ~SketchTimeout() { JS_SetInterruptHandler(rt, nullptr, nullptr); }
+  ~SketchTimeout() {
+    if (rt) JS_SetInterruptHandler(rt, nullptr, nullptr);
+  }
 };
 
-static std::string script_said(JSContext* cx, const char* js) {
+static std::string script_said(JSContext* cx, const char* js,
+                               int timeoutMs = 2000) {
   JSRuntime* rt = JS_GetRuntime(cx);
   JS_UpdateStackTop(
       rt);  // (asked on whichever thread asks, as numbers() below: quickjs.h,
             // "should be called when changing thread")
-  SketchTimeout guard(rt, std::chrono::milliseconds(2000));
+  SketchTimeout guard(rt, timeoutMs);
   JSValue out = JS_Eval(cx, js, strlen(js), "sketch", JS_EVAL_TYPE_GLOBAL);
   if (JS_IsException(out)) {  // (its draw() has failed where it is asked: said
                               // here, and it goes on as far as it got)
@@ -213,17 +223,18 @@ static std::string script_said(JSContext* cx, const char* js) {
   return said;
 }
 std::string Script::said(const std::string& js) {
-  return own->sketch && ok() ? script_said(own->cx, js.c_str()) : "";
+  return own->sketch && ok() ? script_said(own->cx, js.c_str(), own->timeoutMs)
+                             : "";
 }
 std::string Script::answers(const std::string& js) {
   // Also once the script has failed: its context is still there, and what it
   // last did is what the Code tab asks of a failed expression.
-  return own->cx ? script_said(own->cx, js.c_str()) : "";
+  return own->cx ? script_said(own->cx, js.c_str(), own->timeoutMs) : "";
 }
 std::vector<uint8_t> Script::bytes(const std::string& js) {
   std::vector<uint8_t> out;
   if (!own->sketch || !ok()) return out;
-  script_said(own->cx, js.c_str());
+  script_said(own->cx, js.c_str(), own->timeoutMs);
   JSValue g = JS_GetGlobalObject(own->cx),
           a = JS_GetPropertyStr(own->cx, g, "__bytes");
   size_t from = 0, bytes = 0, each = 0, size = 0;
@@ -292,9 +303,9 @@ std::vector<double> call_global_numbers(JSRuntime* rt, JSContext* cx,
                                         std::string& trouble,
                                         const std::string& file,
                                         const char* name, int argc,
-                                        JSValue* argv) {
+                                        JSValue* argv, int timeoutMs = 2000) {
   JS_UpdateStackTop(rt);
-  SketchTimeout guard(rt, std::chrono::milliseconds(2000));
+  SketchTimeout guard(rt, timeoutMs);
   JSValue g = JS_GetGlobalObject(cx);
   JSValue fn = JS_GetPropertyStr(cx, g, name);
   JSValue out = JS_IsFunction(cx, fn) ? JS_Call(cx, fn, g, argc, argv)
@@ -503,7 +514,7 @@ std::vector<double> Script::numbers(const std::string& js) {
   JS_UpdateStackTop(
       own->rt);  // (asked on whichever thread asks: a question's isolate may
                  // work out a relation the hand's has not, as anime_ease below)
-  SketchTimeout guard(own->rt, std::chrono::milliseconds(2000));
+  SketchTimeout guard(own->rt, own->timeoutMs);
   JSValue out =
       JS_Eval(own->cx, js.c_str(), js.size(), "sketch", JS_EVAL_TYPE_GLOBAL);
   return extract_f64_result(own->cx, out, own->trouble, own->file);

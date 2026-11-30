@@ -57,8 +57,8 @@ bool screen_read(ScreenFx& fx, std::string& code) {
       if (const size_t c = line.find("--compute"); c != std::string::npos) {
         const size_t colon = line.find(':', c);
         if (colon != std::string::npos) {
-          fx.computeStateCount = (uint32_t)std::clamp(
-              std::atoi(line.c_str() + colon + 1), 1, 4194304);
+          fx.computeStateCount =
+              (uint32_t)std::max(1, std::atoi(line.c_str() + colon + 1));
         }
       }
       if (line.find("--alpha") != std::string::npos) fx.alpha = true;
@@ -116,7 +116,7 @@ bool screen_read(ScreenFx& fx, std::string& code) {
        std::getline(lines, line) && line.rfind("//", 0) == 0;) {
     // `// --history@frames:share`
     if (const size_t h = line.find("--history@"); h != std::string::npos) {
-      fx.historyFrames = std::clamp(std::atoi(line.c_str() + h + 10), 2, 240);
+      fx.historyFrames = std::max(2, std::atoi(line.c_str() + h + 10));
       if (const size_t c = line.find(':', h); c != std::string::npos)
         fx.historyShare =
             std::clamp(std::atof(line.c_str() + c + 1), 0.05, 1.0);

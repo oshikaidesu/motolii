@@ -57,6 +57,8 @@ Script::Script(const std::string& file, const std::string& p5,
     memLimitBytes = mb <= 0 ? (size_t)-1 : (uint64_t)mb << 20;
   }
   if (memLimitBytes != (size_t)-1) JS_SetMemoryLimit(own->rt, memLimitBytes);
+  if (const size_t pos = code.find("--timeout_ms:"); pos != std::string::npos)
+    own->timeoutMs = std::max(0, std::atoi(code.c_str() + pos + 13));
   own->cx = JS_NewContext(own->rt);
   // What JavaScript itself has is noted before anything of ours is added, so
   // that a script can be asked what its runtime adds (Script::answers).
