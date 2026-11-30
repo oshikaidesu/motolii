@@ -1,15 +1,28 @@
 #include "community/sites/adapter_shadertoy.h"
 
 #include <algorithm>
+#include <cctype>
 #include <map>
-#include <regex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace motolii {
 
 namespace {
+
+bool is_ident_start(char c) {
+  return std::isalpha((unsigned char)c) || c == '_';
+}
+bool is_ident_char(char c) {
+  return std::isalnum((unsigned char)c) || c == '_';
+}
+
+size_t skip_ws(std::string_view s, size_t i) {
+  while (i < s.size() && std::isspace((unsigned char)s[i])) ++i;
+  return i;
+}
 
 // Returns `t` with its // and /* */ comments removed. A block comment is
 // replaced by one space.
@@ -27,38 +40,52 @@ std::string adapter_bare(const std::string& t) {
   return out;
 }
 
-// What a tab names at its top level, and the macros it defines.
-// Collects the names a tab declares at its top level into `names`, and the
-// macros it defines into `macros`.
+// Extracts the last identifier before optional `[...]` and trailing whitespace.
+std::string last_decl_ident(std::string_view s) {
+  size_t end = s.size();
+  while (end > 0 && std::isspace((unsigned char)s[end - 1])) --end;
+  if (end > 0 && s[end - 1] == ']') {
+    const size_t lb = s.rfind('[', end - 1);
+    if (lb != std::string_view::npos) {
+      end = lb;
+      while (end > 0 && std::isspace((unsigned char)s[end - 1])) --end;
+    }
+  }
+  const size_t idEnd = end;
+  while (end > 0 && is_ident_char(s[end - 1])) --end;
+  return idEnd > end ? std::string(s.substr(end, idEnd - end)) : "";
+}
+
+// Collects top-level declared names (`names`) and `#define` macros (`macros`)
+// via deterministic token scanning (zero regex).
 void adapter_tab_names(const std::string& code, std::set<std::string>& names,
                        std::set<std::string>& macros) {
   const std::string t = adapter_bare(code);
-  static const std::regex function(R"((\w+)\s*\()"),
-      one(R"((\w+)\s*(?:\[[^\]]*\]\s*)?$)"), kind(R"(^\s*struct\s+(\w+))"),
-      macro(R"(^\s*#\s*define\s+(\w+))");
   std::string head;
-  // The depth of nested braces.
   int deep = 0;
-  // True while only whitespace has been seen on the current line.
   bool fresh = true;
-  // Records the name declared by the text gathered in `head`: a struct, a
-  // function or variables. `opens` is true when that text ended at a '{'.
   const auto said = [&](bool opens) {
-    std::smatch m;
     const size_t equals = head.find('='), paren = head.find('(');
-    if (std::regex_search(head, m, kind))
-      names.insert(m[1]);
-    else if (head.find("precision") != std::string::npos) {
+    size_t p = skip_ws(head, 0);
+    if (head.compare(p, 6, "struct") == 0 && p + 6 < head.size() &&
+        std::isspace((unsigned char)head[p + 6])) {
+      p = skip_ws(head, p + 6);
+      const size_t nStart = p;
+      while (p < head.size() && is_ident_char(head[p])) ++p;
+      if (p > nStart) names.insert(head.substr(nStart, p - nStart));
+    } else if (head.find("precision") != std::string::npos) {
     } else if (paren != std::string::npos && (opens || paren < equals)) {
-      if (std::regex_search(head, m, function)) names.insert(m[1]);
+      const std::string fn = last_decl_ident(std::string_view(head).substr(0, paren));
+      if (!fn.empty()) names.insert(fn);
     } else if (!opens) {
-      // A declaration statement. Take every name it declares, for example both
-      // a and b in `const vec3 a = vec3(1.), b = vec3(2.);`.
       std::string part;
       int inner = 0;
       const auto take = [&] {
-        const std::string name = part.substr(0, part.find('='));
-        if (std::regex_search(name, m, one)) names.insert(m[1]);
+        const size_t eq = part.find('=');
+        const std::string id = last_decl_ident(
+            eq == std::string::npos ? std::string_view(part)
+                                    : std::string_view(part).substr(0, eq));
+        if (!id.empty()) names.insert(id);
         part.clear();
       };
       for (const char c : head) {
@@ -75,16 +102,20 @@ void adapter_tab_names(const std::string& code, std::set<std::string>& names,
   for (size_t i = 0; i < t.size(); ++i) {
     const char c = t[i];
     if (fresh && c == '#') {
-      // A preprocessor line, including any continuation lines that end in a
-      // backslash.
       size_t end = i;
       while ((end = t.find('\n', end)) != std::string::npos &&
              t[end - 1] == '\\')
         ++end;
-      const std::string line =
-          t.substr(i, end == std::string::npos ? end : end - i);
-      std::smatch m;
-      if (std::regex_search(line, m, macro)) macros.insert(m[1]);
+      const std::string_view line(
+          t.data() + i, (end == std::string::npos ? t.size() : end) - i);
+      size_t p = skip_ws(line, 1);
+      if (line.substr(p, 6) == "define" && p + 6 < line.size() &&
+          std::isspace((unsigned char)line[p + 6])) {
+        p = skip_ws(line, p + 6);
+        const size_t mStart = p;
+        while (p < line.size() && is_ident_char(line[p])) ++p;
+        if (p > mStart) macros.insert(std::string(line.substr(mStart, p - mStart)));
+      }
       if (end == std::string::npos) break;
       i = end;
       continue;
@@ -101,20 +132,100 @@ void adapter_tab_names(const std::string& code, std::set<std::string>& names,
   }
 }
 
+bool is_shadertoy_builtin_uniform(std::string_view name) {
+  static const std::set<std::string_view> kBuiltins = {
+      "iTime",        "iGlobalTime",        "iResolution", "iMouse",
+      "iFrame",       "iDate",              "iTimeDelta",  "iFrameRate",
+      "iSampleRate",  "iChannelTime",       "iChannelResolution",
+      "time",         "resolution",         "mouse"};
+  if (kBuiltins.count(name)) return true;
+  return name.size() == 9 && name.rfind("iChannel", 0) == 0 &&
+         std::isdigit((unsigned char)name[8]);
+}
+
 }  // namespace
 
 std::string adapter_toy_clean(const std::string& text) {
-  // Any other uniform that is not a sampler loses its `uniform` keyword and
-  // becomes a global variable. Nothing sets it here, so it stays 0, as it does
-  // on the site.
-  static const std::regex left(R"(\buniform\s+(?!sampler))");
-  return std::regex_replace(
-      std::regex_replace(
-          text,
-          std::regex(
-              R"(#iChannel[0-9][^\n]*|#version[^\n]*|#define\s+(?:iTime|iResolution|iMouse)\b[^\n]*|\buniform\s+\w+\s+(?:iTime|iGlobalTime|iResolution|iMouse|iFrame|iDate|iTimeDelta|iFrameRate|iSampleRate|iChannelTime|iChannelResolution|iChannel[0-9]|time|resolution|mouse)\s*(?:\[\s*\d*\s*\])?\s*;)"),
-          ""),
-      left, "");
+  // Strip `#iChannelN`, `#version`, `#define iTime|iResolution|iMouse` lines.
+  std::string step1;
+  step1.reserve(text.size());
+  for (size_t i = 0; i < text.size();) {
+    const size_t end = text.find('\n', i);
+    const size_t next = end == std::string::npos ? text.size() : end + 1;
+    const std::string_view line(text.data() + i, next - i);
+    size_t p = skip_ws(line, 0);
+    bool drop = false;
+    if (p < line.size() && line[p] == '#') {
+      const std::string_view rest = line.substr(p + 1);
+      if (rest.rfind("version", 0) == 0 ||
+          (rest.size() >= 9 && rest.rfind("iChannel", 0) == 0 &&
+           std::isdigit((unsigned char)rest[8]))) {
+        drop = true;
+      } else {
+        size_t d = skip_ws(rest, 0);
+        if (rest.substr(d, 6) == "define" && d + 6 < rest.size() &&
+            std::isspace((unsigned char)rest[d + 6])) {
+          size_t n = skip_ws(rest, d + 6);
+          size_t nEnd = n;
+          while (nEnd < rest.size() && is_ident_char(rest[nEnd])) ++nEnd;
+          const std::string_view mac = rest.substr(n, nEnd - n);
+          if (mac == "iTime" || mac == "iResolution" || mac == "iMouse")
+            drop = true;
+        }
+      }
+    }
+    if (!drop)
+      step1.append(line.data(), line.size());
+    else if (end != std::string::npos)
+      step1.push_back('\n');
+    i = next;
+  }
+
+  // Strip built-in `uniform <type> <builtin>[...];` declarations, and drop the
+  // `uniform` qualifier on remaining non-sampler uniforms.
+  std::string out;
+  out.reserve(step1.size());
+  for (size_t i = 0; i < step1.size();) {
+    if (is_ident_start(step1[i])) {
+      const size_t start = i;
+      while (i < step1.size() && is_ident_char(step1[i])) ++i;
+      const std::string_view tok(step1.data() + start, i - start);
+      if (tok == "uniform") {
+        size_t tStart = skip_ws(step1, i);
+        if (tStart > i && tStart < step1.size() && is_ident_start(step1[tStart])) {
+          size_t tEnd = tStart;
+          while (tEnd < step1.size() && is_ident_char(step1[tEnd])) ++tEnd;
+          const std::string_view ty(step1.data() + tStart, tEnd - tStart);
+          size_t nStart = skip_ws(step1, tEnd);
+          size_t nEnd = nStart;
+          while (nEnd < step1.size() && is_ident_char(step1[nEnd])) ++nEnd;
+          const std::string_view varName(step1.data() + nStart, nEnd - nStart);
+          if (nStart > tEnd && is_shadertoy_builtin_uniform(varName)) {
+            size_t q = skip_ws(step1, nEnd);
+            if (q < step1.size() && step1[q] == '[') {
+              q = skip_ws(step1, q + 1);
+              while (q < step1.size() && std::isdigit((unsigned char)step1[q]))
+                ++q;
+              q = skip_ws(step1, q);
+              if (q < step1.size() && step1[q] == ']') q = skip_ws(step1, q + 1);
+            }
+            if (q < step1.size() && step1[q] == ';') {
+              i = q + 1;
+              continue;
+            }
+          }
+          if (ty.rfind("sampler", 0) != 0) {
+            i = tStart;
+            continue;
+          }
+        }
+      }
+      out.append(tok.data(), tok.size());
+    } else {
+      out.push_back(step1[i++]);
+    }
+  }
+  return out;
 }
 
 std::string adapter_tabs_isf(std::string common, std::vector<AdapterTab> tabs,

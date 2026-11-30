@@ -6,6 +6,7 @@
 #include <quickjs.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -14,7 +15,6 @@
 #include <fstream>
 #include <iterator>
 #include <mutex>
-#include <regex>
 #include <sstream>
 #include <system_error>
 
@@ -140,14 +140,40 @@ SplatEffect::SplatEffect(const std::string& file) : own(new Own) {
         name == "enabled")
       continue;
     double low = 0, high = 1;
-    // Matches a doc comment of the form /** ... @range [a, b] ... */ followed
-    // by name = ...
-    std::smatch r;
-    if (std::regex_search(text, r,
-                          std::regex("@range\\s*\\[\\s*(-?[\\d.]+)\\s*,\\s*(-?["
-                                     "\\d.]+)\\s*\\][^/]*\\*/\\s*" +
-                                     name + "\\s*=")))
-      low = std::stod(r[1]), high = std::stod(r[2]);
+    // Matches `/** ... @range [a, b] ... */ name =` without regex.
+    for (size_t pos = 0; (pos = text.find("@range", pos)) != std::string::npos;
+         pos += 6) {
+      size_t p = pos + 6;
+      auto ws = [&] {
+        while (p < text.size() && std::isspace((unsigned char)text[p])) ++p;
+      };
+      ws();
+      if (p >= text.size() || text[p] != '[') continue;
+      char* e1 = nullptr;
+      const double a = std::strtod(text.c_str() + p + 1, &e1);
+      if (!e1 || e1 == text.c_str() + p + 1) continue;
+      p = (size_t)(e1 - text.c_str());
+      ws();
+      if (p >= text.size() || text[p] != ',') continue;
+      char* e2 = nullptr;
+      const double b = std::strtod(text.c_str() + p + 1, &e2);
+      if (!e2 || e2 == text.c_str() + p + 1) continue;
+      p = (size_t)(e2 - text.c_str());
+      ws();
+      if (p >= text.size() || text[p] != ']') continue;
+      const size_t close = text.find("*/", p + 1);
+      if (close == std::string::npos) continue;
+      if (text.find('/', p + 1) < close) continue;
+      p = close + 2;
+      ws();
+      if (text.compare(p, name.size(), name) != 0) continue;
+      p += name.size();
+      ws();
+      if (p < text.size() && text[p] == '=') {
+        low = a, high = b;
+        break;
+      }
+    }
     JSValue v = JS_GetPropertyStr(cx, own->effect, name.c_str());
     const auto parameter = [&](const std::string& n, const std::string& label,
                                const std::string& group, double usual,
@@ -332,21 +358,40 @@ std::vector<uint8_t> splat_effect_look(const std::string& mat,
   // other lines are kept as they are.
   std::string params, names, code;
   std::istringstream lines(glsl);
-  const std::regex uniform(
-      R"(^\s*uniform\s+(?:highp\s+|mediump\s+|lowp\s+)?(float|vec2|vec3|vec4|int|mat3|mat4)\s+(\w+)\s*;)");
   for (std::string line; std::getline(lines, line);) {
-    std::smatch u;
-    if (!std::regex_search(line, u, uniform)) {
-      code += line + "\n";
-      continue;
+    // Parse `uniform [highp|mediump|lowp] (float|vec2|vec3|vec4|int|mat3|mat4) <name>;`.
+    std::istringstream ls(line);
+    std::string kw, tok, varName;
+    bool matched = false;
+    if (ls >> kw && kw == "uniform" && ls >> tok) {
+      if (tok == "highp" || tok == "mediump" || tok == "lowp") {
+        if (!(ls >> tok)) tok.clear();
+      }
+      if ((tok == "float" || tok == "vec2" || tok == "vec3" || tok == "vec4" ||
+           tok == "int" || tok == "mat3" || tok == "mat4") &&
+          ls >> varName) {
+        std::string tail;
+        ls >> tail;
+        const bool hasSemi =
+            (!varName.empty() && varName.back() == ';') || tail == ";";
+        if (!varName.empty() && varName.back() == ';') varName.pop_back();
+        const bool identOk =
+            !varName.empty() &&
+            std::all_of(varName.begin(), varName.end(), [](unsigned char c) {
+              return std::isalnum(c) || c == '_';
+            });
+        if (hasSemi && identOk) {
+          const std::string type = tok == "vec2"   ? "float2"
+                                   : tok == "vec3" ? "float3"
+                                   : tok == "vec4" ? "float4"
+                                                   : tok;
+          params += "        { type : " + type + ", name : " + varName + " },\n";
+          names += "#define " + varName + " materialParams." + varName + "\n";
+          matched = true;
+        }
+      }
     }
-    const std::string t = u[1], n = u[2];
-    const std::string type = t == "vec2"   ? "float2"
-                             : t == "vec3" ? "float3"
-                             : t == "vec4" ? "float4"
-                                           : t;
-    params += "        { type : " + type + ", name : " + n + " },\n";
-    names += "#define " + n + " materialParams." + n + "\n";
+    if (!matched) code += line + "\n";
   }
   std::string text = mat;
   const size_t list = text.find("parameters : [");
