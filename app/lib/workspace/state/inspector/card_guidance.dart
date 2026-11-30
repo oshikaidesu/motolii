@@ -194,7 +194,7 @@ CardGuide? cardGuideOf(
       markdown = textOf(readme).trim();
     }
     if (markdown.isEmpty) {
-      final metaGuide = shelfMetaOfFile(src)?.guide.trim() ?? '';
+      final metaGuide = shelfMetaOfFile(src)?.guideFor(targetLang).trim() ?? '';
       if (metaGuide.isNotEmpty) markdown = metaGuide;
     }
     if (isVismPackPath(src)) {

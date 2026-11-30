@@ -14,8 +14,23 @@ class ShelfMeta {
     this.source = '',
     this.origin = '',
     this.guide = '',
+    this.localizedGuides = const {},
   });
   final String author, license, source, origin, guide;
+
+  /// Optional per-language guides from `guide_<lang>:` (e.g. `guide_ja:`) in `meta.yaml`.
+  final Map<String, String> localizedGuides;
+
+  /// Returns the hand-written / ACP-authored guide for [lang] when present, falling back to [guide].
+  String guideFor(String lang) {
+    final code = lang.trim().toLowerCase();
+    if (code.isNotEmpty) {
+      final hit = localizedGuides[code];
+      if (hit != null && hit.isNotEmpty) return hit;
+    }
+    return guide;
+  }
+
   // Metadata line in CardMetaRow only renders attribution fields; guide is shown in the Code tab.
   bool get isEmpty =>
       author.isEmpty && license.isEmpty && source.isEmpty && origin.isEmpty;
@@ -63,17 +78,31 @@ Map<String, ShelfMeta> _read(String folder) {
     return {
       for (final e in doc.entries)
         if (e.key is String && e.value is YamlMap)
-          e.key as String: ShelfMeta(
-            author: '${(e.value as YamlMap)['author'] ?? ''}',
-            license: '${(e.value as YamlMap)['license'] ?? ''}',
-            source: '${(e.value as YamlMap)['source'] ?? ''}',
-            origin: '${(e.value as YamlMap)['origin'] ?? ''}',
-            guide: '${(e.value as YamlMap)['guide'] ?? ''}'.trim(),
-          ),
+          e.key as String: _metaFromYaml(e.value as YamlMap),
     };
   } catch (_) {
     return const {};
   }
+}
+
+ShelfMeta _metaFromYaml(YamlMap map) {
+  final localized = <String, String>{};
+  for (final entry in map.entries) {
+    final k = '${entry.key}'.toLowerCase();
+    if ((k.startsWith('guide_') || k.startsWith('guide-')) && k.length > 6) {
+      final lang = k.substring(6).trim();
+      final text = '${entry.value ?? ''}'.trim();
+      if (lang.isNotEmpty && text.isNotEmpty) localized[lang] = text;
+    }
+  }
+  return ShelfMeta(
+    author: '${map['author'] ?? ''}',
+    license: '${map['license'] ?? ''}',
+    source: '${map['source'] ?? ''}',
+    origin: '${map['origin'] ?? ''}',
+    guide: '${map['guide'] ?? ''}'.trim(),
+    localizedGuides: localized,
+  );
 }
 
 /// The metadata of an item looked up by its display name, searching all meta.yaml files under [shelvesDir].

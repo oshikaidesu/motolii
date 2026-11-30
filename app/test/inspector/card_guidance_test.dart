@@ -79,6 +79,9 @@ Diagonal Blur:
   guide: |
     Blurs along a diagonal axis.
     - **Amount**: Strength of the blur.
+  guide_ja: |
+    斜め方向にブラーをかけます。
+    - **Amount**: ブラーの強さ。
 
 Only Guide:
   guide: |
@@ -90,6 +93,9 @@ Only Guide:
       expect(full.isEmpty, isFalse);
       expect(full.guide, contains('Blurs along a diagonal axis.'));
       expect(full.guide, contains('**Amount**'));
+      expect(full.guideFor('ja'), contains('斜め方向にブラーをかけます。'));
+      expect(full.guideFor('en'), contains('Blurs along a diagonal axis.'));
+      expect(full.guideFor('ko'), contains('Blurs along a diagonal axis.'));
 
       final guideOnly = shelfMetaOfFile('${root.path}/Only Guide.tgpu.js');
       expect(guideOnly, isNotNull);
