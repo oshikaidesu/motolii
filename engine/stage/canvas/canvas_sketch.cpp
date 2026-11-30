@@ -57,6 +57,68 @@ tvg::Fill* sketch_ramp(const double* g, size_t many) {
   return out;
 }
 
+struct ClipEntry {
+  int fillRule;
+  std::vector<double> path;
+};
+
+// Creates a ThorVG shape from the path commands in [q, end): 0 move, 1 line,
+// 2 cubic curve and 3 close.
+tvg::Shape* sketch_path(const double* q, const double* end) {
+  tvg::Shape* one = tvg::Shape::gen();
+  while (q < end) switch ((int)*q) {
+      case 0:
+        one->moveTo((float)q[1], (float)q[2]), q += 3;
+        break;
+      case 1:
+        one->lineTo((float)q[1], (float)q[2]), q += 3;
+        break;
+      case 2:
+        one->cubicTo((float)q[1], (float)q[2], (float)q[3], (float)q[4],
+                     (float)q[5], (float)q[6]),
+            q += 7;
+        break;
+      default:
+        one->close(), q += 1;
+    }
+  return one;
+}
+
+// Creates the white clipping shape for one canvas clip path.
+tvg::Shape* sketch_clip_shape(const ClipEntry& clip) {
+  tvg::Shape* out =
+      sketch_path(clip.path.data(), clip.path.data() + clip.path.size());
+  out->fillRule(clip.fillRule ? tvg::FillRule::EvenOdd
+                              : tvg::FillRule::NonZero);
+  out->fill(255, 255, 255);
+  return out;
+}
+
+// Applies nested canvas clips to `out`. A ThorVG paint holds one clip, so each
+// further one clips a scene wrapped around what it already clips.
+tvg::Paint* sketch_clipped(tvg::Paint* out,
+                           const std::vector<ClipEntry>& clips) {
+  for (const ClipEntry& clip : clips) {
+    tvg::Shape* shape = sketch_clip_shape(clip);
+    if (!out->clip()) {
+      out->clip(shape);
+      continue;
+    }
+    tvg::Scene* wrap = tvg::Scene::gen();
+    wrap->add(out), wrap->clip(shape), out = wrap;
+  }
+  return out;
+}
+
+// True when the commands use destination-out or destination-in, which must be
+// able to mask everything drawn before them in the same canvas repaint.
+bool sketch_masked(const std::vector<double>& o) {
+  for (size_t i = 1; i + 12 <= o.size();
+       i += 12 + (size_t)o[i + 9] + (size_t)o[i + 10])
+    if (o[i + 5] == 17.0 || o[i + 5] == 18.0) return true;
+  return false;
+}
+
 // Creates a ThorVG text paint for a text command. `p` is the command header and
 // `q` the first number after it: the six numbers of the transform matrix, then
 // the code points in [q + 6, end). The result is aligned according to the
@@ -214,88 +276,122 @@ void sketch_draw(Canvas2D* d, const std::vector<double>& o) {
   // Bitmap pixels that ThorVG reads in place, so they must stay alive until it
   // has drawn.
   std::vector<std::shared_ptr<std::vector<uint8_t>>> pics;
+  std::vector<ClipEntry> activeClips;
+  std::vector<tvg::Scene*> isolation;
+  tvg::Scene* layer = tvg::Scene::gen();
+  const bool cutting = sketch_masked(o);
+  const auto close_isolation = [&](double alpha, double blend) {
+    if (isolation.empty()) return;
+    tvg::Scene* outside = isolation.back();
+    isolation.pop_back();
+    if (alpha < 255.0)
+      layer->opacity((uint8_t)std::clamp((int)std::lround(alpha), 0, 255));
+    if (blend == 17.0 || blend == 18.0) {
+      outside->mask(layer, blend == 17.0 ? tvg::MaskMethod::InvAlpha
+                                         : tvg::MaskMethod::Alpha);
+      tvg::Scene* next = tvg::Scene::gen();
+      next->add(outside), layer = next;
+    } else {
+      if (blend != 0.0) layer->blend((tvg::BlendMethod)(int)blend);
+      outside->add(layer), layer = outside;
+    }
+  };
   // Draws what has been collected so far and empties the scene. A sketch can
   // paint very many shapes in one frame, for example when it replays a whole
   // painting from the start. Metal's command buffers hold a limited number of
   // commands and the program stops if that is exceeded, so the work is
-  // submitted in batches.
+  // submitted in batches. A mask must see everything before it, so a frame
+  // using destination-out or destination-in is not split.
   const auto out_now = [&] {
+    while (!isolation.empty()) close_isolation(255.0, 0.0);
+    d->sketchScene->add(layer);
     d->canvas->update();
     d->canvas->draw(wipe), d->stale = true, wipe = false;
     d->canvas->sync();
     d->sketchScene->remove();
     pics.clear();
+    layer = nullptr;
   };
   int held = 0;
   for (size_t i = 1; i + 12 <= o.size();) {
     const double* p = &o[i];
     const size_t n = (size_t)p[9], more = (size_t)p[10];
     const double *q = p + 12, *end = q + n;
-    tvg::Paint* out;
-    if (p[0] == 3.0)
-      out = sketch_words(d, p, q, end);
-    else if (p[0] == 4.0)
-      out = sketch_bitmap(d, p, q, pics);
-    else {
-      tvg::Shape* one = tvg::Shape::gen();
-      while (q < end) switch ((int)*q) {
-          case 0:
-            one->moveTo((float)q[1], (float)q[2]), q += 3;
-            break;
-          case 1:
-            one->lineTo((float)q[1], (float)q[2]), q += 3;
-            break;
-          case 2:
-            one->cubicTo((float)q[1], (float)q[2], (float)q[3], (float)q[4],
-                         (float)q[5], (float)q[6]),
-                q += 7;
-            break;
-          default:
-            one->close(), q += 1;
+    if (p[0] == 5.0) {
+      activeClips.push_back({(int)p[6], std::vector<double>(q, end)});
+    } else if (p[0] == 6.0) {
+      if (!activeClips.empty()) activeClips.pop_back();
+    } else if (p[0] == 7.0) {
+      tvg::Scene* outside = tvg::Scene::gen();
+      outside->add(layer);
+      isolation.push_back(outside);
+      layer = tvg::Scene::gen();
+    } else if (p[0] == 8.0) {
+      close_isolation(p[4], p[5]);
+    } else {
+      tvg::Paint* out = nullptr;
+      if (p[0] == 3.0)
+        out = sketch_words(d, p, q, end);
+      else if (p[0] == 4.0)
+        out = sketch_bitmap(d, p, q, pics);
+      else if (p[0] == 1.0 || p[0] == 2.0) {
+        tvg::Shape* one = sketch_path(q, end);
+        const uint8_t r = (uint8_t)std::lround(p[1]),
+                      g = (uint8_t)std::lround(p[2]),
+                      b = (uint8_t)std::lround(p[3]),
+                      a = (uint8_t)std::lround(p[4]);
+        const bool conic = more && end[0] == 3.0;
+        const bool dashed = more >= 3 && end[0] == 4.0;
+        if (p[0] == 1.0) {
+          if (more && !conic && !dashed)
+            one->fill(sketch_ramp(end, more));
+          else
+            one->fill(r, g, b, a);
+        } else {
+          one->strokeWidth((float)p[6]),
+              one->strokeCap((tvg::StrokeCap)(int)p[7]),
+              one->strokeJoin((tvg::StrokeJoin)(int)p[8]);
+          if (dashed) {
+            const size_t cnt = std::min((size_t)end[2], more - 3);
+            std::vector<float> segs(cnt);
+            for (size_t k = 0; k < cnt; ++k) segs[k] = (float)end[3 + k];
+            if (!segs.empty())
+              one->strokeDash(segs.data(), (uint32_t)segs.size(),
+                              (float)end[1]);
+            one->strokeFill(r, g, b, a);
+          } else if (more && !conic)
+            one->strokeFill(sketch_ramp(end, more));
+          else
+            one->strokeFill(r, g, b, a);
         }
-      const uint8_t r = (uint8_t)std::lround(p[1]),
-                    g = (uint8_t)std::lround(p[2]),
-                    b = (uint8_t)std::lround(p[3]),
-                    a = (uint8_t)std::lround(p[4]);
-      const bool conic = more && end[0] == 3.0;
-      const bool dashed = more >= 3 && end[0] == 4.0;
-      if (p[0] == 1.0) {
-        if (more && !conic && !dashed)
-          one->fill(sketch_ramp(end, more));
-        else
-          one->fill(r, g, b, a);
+        out = conic && p[0] == 1.0 ? sketch_conic(one, end, more, pics) : one;
+      }
+      if (out && !activeClips.empty()) out = sketch_clipped(out, activeClips);
+      if (out && (p[5] == 17.0 || p[5] == 18.0)) {
+        layer->mask(out, p[5] == 17.0 ? tvg::MaskMethod::InvAlpha
+                                      : tvg::MaskMethod::Alpha);
+        tvg::Scene* next = tvg::Scene::gen();
+        next->add(layer), layer = next;
       } else {
-        one->strokeWidth((float)p[6]),
-            one->strokeCap((tvg::StrokeCap)(int)p[7]),
-            one->strokeJoin((tvg::StrokeJoin)(int)p[8]);
-        if (dashed) {
-          const size_t cnt = std::min((size_t)end[2], more - 3);
-          std::vector<float> segs(cnt);
-          for (size_t k = 0; k < cnt; ++k) segs[k] = (float)end[3 + k];
-          if (!segs.empty())
-            one->strokeDash(segs.data(), (uint32_t)segs.size(), (float)end[1]);
-          one->strokeFill(r, g, b, a);
-        } else if (more && !conic)
-          one->strokeFill(sketch_ramp(end, more));
-        else
-          one->strokeFill(r, g, b, a);
+        if (out && p[5] != 0.0) {
+          // WgCompositor::renderImage ignores the blend method of a picture
+          // that has a clip, and WgSolidBatch takes none, but both honor the
+          // blend method of a scene. So a picture with a blend method is
+          // wrapped in a scene.
+          if (out->type() == tvg::Type::Picture) {
+            tvg::Scene* alone = tvg::Scene::gen();
+            alone->add(out), out = alone;
+          }
+          out->blend((tvg::BlendMethod)(int)p[5]);
+        }
+        if (out) layer->add(out);
       }
-      out = conic && p[0] == 1.0 ? sketch_conic(one, end, more, pics) : one;
     }
-    if (out && p[5] != 0.0) {
-      // WgCompositor::renderImage ignores the blend method of a picture that
-      // has a clip, and WgSolidBatch takes none, but both honor the blend
-      // method of a scene. So a picture with a blend method is wrapped in a
-      // scene.
-      if (out->type() == tvg::Type::Picture) {
-        tvg::Scene* alone = tvg::Scene::gen();
-        alone->add(out), out = alone;
-      }
-      out->blend((tvg::BlendMethod)(int)p[5]);
-    }
-    if (out) d->sketchScene->add(out);
     i += 12 + n + more;
-    if (++held == 4000 || pics.size() >= 256) out_now(), held = 0;
+    if (!cutting && (++held == 4000 || pics.size() >= 256)) {
+      out_now();
+      layer = tvg::Scene::gen(), held = 0;
+    }
   }
   out_now();
 }
@@ -336,12 +432,13 @@ Canvas2D* sketch_canvas(Stage& s, std::shared_ptr<Script> run,
           for (size_t i = 1; i + 12 <= o.size();) {
             double* p = &o[i];
             const size_t n = (size_t)p[9], more = (size_t)p[10];
-            if (const auto k = lines->find((int)p[11]);
-                k != lines->end() && k->second < 1.0) {
-              p[4] *= k->second;
-              for (size_t stop = 7; stop + 5 <= more; stop += 5)
-                p[12 + n + stop + 4] *= k->second;
-            }
+            if (p[0] <= 4.0)
+              if (const auto k = lines->find((int)p[11]);
+                  k != lines->end() && k->second < 1.0) {
+                p[4] *= k->second;
+                for (size_t stop = 7; stop + 5 <= more; stop += 5)
+                  p[12 + n + stop + 4] *= k->second;
+              }
             i += 12 + n + more;
           }
           sketch_bitmaps(d, run.get(), o);

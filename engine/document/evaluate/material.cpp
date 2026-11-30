@@ -61,8 +61,11 @@ void doc_material_instances(
   if (t.video) each(t.video->look);
   if (t.drawn) each(t.drawn->look);
   for (const Stage::Renderable& made : s.renderables)
-    if (t.shape && made.of == t.shape)
-      each(faces.getMaterialInstanceAt(faces.getInstance(made.thing), 0));
+    if (t.shape && made.of == t.shape) {
+      const auto one = faces.getInstance(made.thing);
+      for (size_t part = 0; part < faces.getPrimitiveCount(one); ++part)
+        each(faces.getMaterialInstanceAt(one, part));
+    }
   if (t.solid)
     for (const utils::Entity e : t.solid->parts) {
       const auto one = faces.getInstance(e);

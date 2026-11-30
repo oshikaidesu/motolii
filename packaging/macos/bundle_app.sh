@@ -32,6 +32,7 @@ RESOURCES="$DST_APP/Contents/Resources"
 mkdir -p "$FRAMEWORKS" \
          "$RESOURCES/engine/out" \
          "$RESOURCES/engine/third_party/js/p5" \
+         "$RESOURCES/engine/third_party/js/three" \
          "$RESOURCES/engine/third_party/anime"
 
 # 1. Copy libmotolii.dylib + recursively collect & rewrite all non-system dylib dependencies
@@ -160,6 +161,8 @@ if [ -f "$REPO_ROOT/engine/third_party/ffmpeg_lgpl/bin/ffmpeg" ]; then
 fi
 [ -f "$REPO_ROOT/engine/third_party/js/p5/p5.min.js" ] && \
   cp -f "$REPO_ROOT/engine/third_party/js/p5/p5.min.js" "$RESOURCES/engine/third_party/js/p5/p5.min.js"
+[ -f "$REPO_ROOT/engine/third_party/js/three/shader_chunks.json" ] && \
+  cp -f "$REPO_ROOT/engine/third_party/js/three/shader_chunks.json" "$RESOURCES/engine/third_party/js/three/shader_chunks.json"
 [ -f "$REPO_ROOT/engine/third_party/anime/anime.umd.min.js" ] && \
   cp -f "$REPO_ROOT/engine/third_party/anime/anime.umd.min.js" "$RESOURCES/engine/third_party/anime/anime.umd.min.js"
 ditto "$REPO_ROOT/shelves" "$RESOURCES/shelves"

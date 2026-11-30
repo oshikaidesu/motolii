@@ -16,14 +16,94 @@ function __three_stand() {
   const WebGLRenderer = function () { return new Proxy(stand, { get: (t, k) => k in t ? t[k] : () => undefined, set: (t, k, v) => (t[k] = v, true) }); };
   globalThis.THREE = new Proxy(Object.assign({}, THREE, { WebGLRenderer, WebGLRenderTarget: THREE.RenderTarget }), { get: (t, k) => k in t ? t[k] : __any(String(k)) });   // (what lives with the renderer, not in three.core.js)
 }
+function __three_at(g, i) { return [g.attributes.position.getX(i), g.attributes.position.getY(i), g.attributes.position.getZ(i)]; }
+function __three_order(g) {
+  const n = g.index ? g.index.count : g.attributes.position.count, out = new Array(n);
+  for (let i = 0; i < n; ++i) out[i] = g.index ? g.index.getX(i) : i;
+  return out;
+}
+function __three_cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function __three_unit(v) { const n = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / n, v[1] / n, v[2] / n]; }
+function __three_colour(g, i) {
+  const c = g.attributes.color;
+  if (!c || i >= c.count) return null;
+  const out = [c.getX(i), c.getY(i), c.getZ(i)];
+  if (c.itemSize > 3) out.push(c.getW(i));
+  return out;
+}
+function __three_has_colour(g) {
+  const c = g.attributes.color;
+  return !!(c && c.count >= g.attributes.position.count);
+}
+function __three_span(g) {
+  g.computeBoundingBox();
+  const b = g.boundingBox;
+  return Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z, 1e-6);
+}
+function __three_segments(g, kind) {
+  const order = __three_order(g), out = [];
+  if (kind === 'segments') for (let i = 0; i + 1 < order.length; i += 2) out.push([order[i], order[i + 1]]);
+  else {
+    for (let i = 0; i + 1 < order.length; ++i) out.push([order[i], order[i + 1]]);
+    if (kind === 'loop' && order.length > 2) out.push([order[order.length - 1], order[0]]);
+  }
+  return out;
+}
+function __three_tube(g, kind, r) {   // (glTF lines and points do not reach Filament's triangles; they are rebuilt as mesh here)
+  const pos = [], nrm = [], col = [], idx = [], hasCol = __three_has_colour(g), colourSize = g.attributes.color && g.attributes.color.itemSize > 3 ? 4 : 3, none = colourSize === 4 ? [1, 1, 1, 1] : [1, 1, 1];
+  const push = (p, n, c) => (pos.push(p[0], p[1], p[2]), nrm.push(n[0], n[1], n[2]), hasCol && col.push(...(c || none)), pos.length / 3 - 1);
+  for (const [ia, ib] of __three_segments(g, kind)) {
+    const A = __three_at(g, ia), B = __three_at(g, ib), along = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
+    if (Math.hypot(along[0], along[1], along[2]) < 1e-12) continue;
+    const d = __three_unit(along), side = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const u = __three_unit(__three_cross(d, side)), v = __three_cross(d, u), ca = __three_colour(g, ia), cb = __three_colour(g, ib), ring = [];
+    for (let k = 0; k < 4; ++k) {
+      const q = Math.cos(k * Math.PI / 2), s = Math.sin(k * Math.PI / 2), n = [u[0] * q + v[0] * s, u[1] * q + v[1] * s, u[2] * q + v[2] * s];
+      ring.push(push([A[0] + n[0] * r, A[1] + n[1] * r, A[2] + n[2] * r], n, ca));
+    }
+    for (let k = 0; k < 4; ++k) {
+      const q = Math.cos(k * Math.PI / 2), s = Math.sin(k * Math.PI / 2), n = [u[0] * q + v[0] * s, u[1] * q + v[1] * s, u[2] * q + v[2] * s];
+      ring.push(push([B[0] + n[0] * r, B[1] + n[1] * r, B[2] + n[2] * r], n, cb));
+    }
+    const endA = push(A, [-d[0], -d[1], -d[2]], ca), endB = push(B, d, cb), first = ring[0];
+    for (let k = 0; k < 4; ++k) {
+      const a = first + k, b = first + (k + 1) % 4, c = first + 4 + k, e = first + 4 + (k + 1) % 4;
+      idx.push(a, c, b, b, c, e, endA, b, a, endB, e, c);
+    }
+  }
+  return { pos, nrm, col: hasCol ? col : null, idx, colourSize };
+}
+function __three_octahedra(g, m) {
+  const span = __three_span(g), size = m && m.size > 0 ? m.size : 1, r = Math.min(span * 0.008 * size, span * 0.05);
+  const order = __three_order(g).slice(0, 20000), pos = [], nrm = [], col = [], idx = [], hasCol = __three_has_colour(g), colourSize = g.attributes.color && g.attributes.color.itemSize > 3 ? 4 : 3, none = colourSize === 4 ? [1, 1, 1, 1] : [1, 1, 1];
+  const corners = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], tris = [[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4], [2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5]];
+  for (const at of order) {
+    const p = __three_at(g, at), c = __three_colour(g, at), first = pos.length / 3;
+    for (const q of corners) pos.push(p[0] + q[0] * r, p[1] + q[1] * r, p[2] + q[2] * r), nrm.push(q[0], q[1], q[2]), hasCol && col.push(...(c || none));
+    for (const t of tris) idx.push(first + t[0], first + t[1], first + t[2]);
+  }
+  return { pos, nrm, col: hasCol ? col : null, idx, colourSize };
+}
+function __three_expand(g, m, kind) {
+  if (kind === 'points') return __three_octahedra(g, m);
+  if (kind !== 'mesh') return __three_tube(g, kind, __three_span(g) * 0.004);
+  return null;
+}
 function __three_part(mesh, material) {
   const key = mesh.geometry.uuid + '|' + material.uuid;
   let p = __part_of.get(key);
   if (p === undefined) {
-    const g = mesh.geometry;
+    const g = mesh.geometry, kind = mesh.isPoints ? 'points' : mesh.isLineSegments ? 'segments' : mesh.isLineLoop ? 'loop' : mesh.isLine ? 'line' : 'mesh';
     g.computeBoundingBox();
-    const b = g.boundingBox, c = b.getCenter(new THREE.Vector3());
-    __part_of.set(key, p = __parts.length), __parts.push({ geometry: g, material, c, high: Math.max(b.max.y - b.min.y, 1e-6), most: 0, now: 0, frame: -1 });
+    const b = g.boundingBox, c = b.getCenter(new THREE.Vector3()), made = __three_expand(g, material, kind);
+    let high = Math.max(b.max.y - b.min.y, 1e-6);
+    if (made) {
+      const low = [Infinity, Infinity, Infinity], top = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < made.pos.length; i += 3) for (let k = 0; k < 3; ++k) low[k] = Math.min(low[k], made.pos[i + k]), top[k] = Math.max(top[k], made.pos[i + k]);
+      high = Math.max(top[1] - low[1], 1e-6), c.set((low[0] + top[0]) / 2, (low[1] + top[1]) / 2, (low[2] + top[2]) / 2);
+    }
+    if (made && !made.pos.length) return -1;
+    __part_of.set(key, p = __parts.length), __parts.push({ geometry: g, material, kind, made, c, high, most: 0, now: 0, frame: -1 });
   }
   return p;
 }
@@ -33,22 +113,24 @@ function __three_render(scene, camera) {
   const V = camera.matrixWorldInverse, deg = 180 / Math.PI, w = new THREE.Matrix4(), A = new THREE.Matrix4(), T = new THREE.Matrix4(), one = new THREE.Matrix4(), P = new THREE.Vector3();
   if (!__three) {   // (the distance its things stand from its eye is the stage: what its camera shows there fills it)
     const far = [];
-    scene.traverseVisible(o => { if (o.isMesh) { const z = -P.setFromMatrixPosition(o.matrixWorld).applyMatrix4(V).z; if (z > 0) far.push(z); } });
+    scene.traverseVisible(o => { if ((o.isMesh || o.isLine || o.isPoints) && o.geometry) { const z = -P.setFromMatrixPosition(o.matrixWorld).applyMatrix4(V).z; if (z > 0) far.push(z); } });
     far.sort((a, b) => a - b);
     const d = Math.max(far.length ? far[far.length >> 1] : 5, 1e-3), high = camera.isPerspectiveCamera ? 2 * d * Math.tan(camera.fov * Math.PI / 360) / (camera.zoom || 1) : (camera.top - camera.bottom) / (camera.zoom || 1);
     __three = { d, s: 3.2154 / high };   // (the height the world's own camera sees at its stage: 2 · 6 · tan 15°)
   }
   const say = (mesh, m, world) => {
-    const p = __three_part(mesh, m), q = __parts[p], e = A.copy(V).multiply(world).multiply(T.makeTranslation(q.c.x, q.c.y, q.c.z)).scale(P.set(q.high, q.high, q.high)).elements, s = __three.s;
+    const p = __three_part(mesh, m);
+    if (p < 0) return;
+    const q = __parts[p], e = A.copy(V).multiply(world).multiply(T.makeTranslation(q.c.x, q.c.y, q.c.z)).scale(P.set(q.high, q.high, q.high)).elements, s = __three.s;
     const sx = Math.hypot(e[0], e[1], e[2]) || 1, sy = Math.hypot(e[4], e[5], e[6]) || 1, sz = Math.hypot(e[8], e[9], e[10]) || 1;
     if (q.frame !== __T) q.frame = __T, q.now = 0;
     q.most = Math.max(q.most, ++q.now);
     __placed.push(e[12] * s, e[13] * s, (e[14] + __three.d) * s, sx * s, sy * s, sz * s, Math.atan2(e[1] / sx, e[0] / sx) * deg, Math.asin(Math.max(-1, Math.min(1, -e[2] / sx))) * deg, Math.atan2(e[6] / sy, e[10] / sz) * deg, p, -1);
   };
   scene.traverseVisible(o => {
-    if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+    if (!(o.isMesh || o.isLine || o.isPoints) || !o.geometry || !o.geometry.attributes.position || !o.geometry.attributes.position.count) return;
     const m = Array.isArray(o.material) ? o.material[0] : o.material;
-    if (m.isShaderMaterial) return;   // (its look is its own GLSL, which a solid has not got; a sky dome over everything, as a rule)
+    if (!m || m.isShaderMaterial) return;   // (its look is its own GLSL, which a solid has not got; a sky dome over everything, as a rule)
     if (o.isInstancedMesh) for (let i = 0; i < o.count; ++i) o.getMatrixAt(i, one), say(o, m, w.copy(o.matrixWorld).multiply(one));
     else say(o, m, o.matrixWorld);
   });
@@ -66,23 +148,141 @@ function __three_whole() {   // (the solids a scene stands as. A part a pair; so
   __whole.of.forEach((w, i) => { if (__whole.first[w] === undefined) __whole.first[w] = i; __whole.most[w] = (__whole.most[w] || 0) + __parts[i].most; });
   return __whole;
 }
+function __three_attr(a, n, size) {
+  const o = new Float32Array(n * size);
+  for (let i = 0; i < n; ++i) {
+    o[i * size] = a.getX(i), o[i * size + 1] = a.getY(i);
+    if (size > 2) o[i * size + 2] = a.getZ(i);
+    if (size > 3) o[i * size + 3] = a.getW(i);
+  }
+  return o;
+}
+function __three_pixels(map) {
+  const im = map && map.image, data = im && (im.data || im.bytes), w = im && im.width | 0, h = im && im.height | 0;
+  if (!data || w <= 0 || h <= 0) return null;
+  const count = w * h, channels = data.length === count * 4 ? 4 : data.length === count * 3 ? 3 : 0;
+  if (!channels) return null;
+  const floats = data instanceof Float32Array || data instanceof Float64Array, rgba = new Uint8Array(count * 4), flip = map.flipY === false;
+  for (let y = 0; y < h; ++y) {
+    const dstY = flip ? h - 1 - y : y;
+    for (let x = 0; x < w; ++x) {
+      const si = (y * w + x) * channels, di = (dstY * w + x) * 4;
+      for (let k = 0; k < 4; ++k) {
+        const v = k < channels ? data[si + k] : 255;
+        rgba[di + k] = Math.max(0, Math.min(255, Math.round(floats ? v * 255 : v)));
+      }
+    }
+  }
+  return { rgba, w, h };
+}
+function __three_crc32(bytes, from, to) {
+  if (!__three_crc32.table) __three_crc32.table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; ++k) c = c & 1 ? 0xEDB88320 ^ c >>> 1 : c >>> 1; return c >>> 0; });
+  let c = 0xFFFFFFFF;
+  for (let i = from; i < to; ++i) c = __three_crc32.table[(c ^ bytes[i]) & 255] ^ c >>> 8;
+  return ~c >>> 0;
+}
+function __three_png(pixels) {
+  const { rgba, w, h } = pixels, scan = new Uint8Array(h * (1 + w * 4));
+  for (let y = 0; y < h; ++y) scan.set(rgba.subarray(y * w * 4, (y + 1) * w * 4), y * (1 + w * 4) + 1);
+  const blocks = Math.max(1, Math.ceil(scan.length / 65535)), z = new Uint8Array(2 + scan.length + blocks * 5 + 4);
+  let at = 0, inAt = 0;
+  z[at++] = 0x78, z[at++] = 0x01;
+  do {
+    const n = Math.min(65535, scan.length - inAt);
+    z[at++] = inAt + n >= scan.length ? 1 : 0, z[at++] = n & 255, z[at++] = n >>> 8 & 255, z[at++] = ~n & 255, z[at++] = ~n >>> 8 & 255;
+    z.set(scan.subarray(inAt, inAt + n), at), at += n, inAt += n;
+  } while (inAt < scan.length);
+  let a = 1, b = 0;
+  for (let i = 0; i < scan.length; ++i) a = (a + scan[i]) % 65521, b = (b + a) % 65521;
+  z[at++] = b >>> 8 & 255, z[at++] = b & 255, z[at++] = a >>> 8 & 255, z[at++] = a & 255;
+  const big = (out, at, v) => { out[at] = v >>> 24 & 255, out[at + 1] = v >>> 16 & 255, out[at + 2] = v >>> 8 & 255, out[at + 3] = v & 255; };
+  const chunk = (type, data) => {
+    const out = new Uint8Array(12 + data.length);
+    big(out, 0, data.length);
+    for (let i = 0; i < 4; ++i) out[4 + i] = type.charCodeAt(i);
+    out.set(data, 8), big(out, 8 + data.length, __three_crc32(out, 4, 8 + data.length));
+    return out;
+  };
+  const head = new Uint8Array(13);
+  big(head, 0, w), big(head, 4, h), head[8] = 8, head[9] = 6;
+  const chunks = [[137, 80, 78, 71, 13, 10, 26, 10], chunk('IHDR', head), chunk('IDAT', z.subarray(0, at)), chunk('IEND', new Uint8Array(0))], n = chunks.reduce((n, c) => n + c.length, 0), png = new Uint8Array(n);
+  for (let at = 0, i = 0; i < chunks.length; ++i) png.set(chunks[i], at), at += chunks[i].length;
+  return png;
+}
+function __three_part_pixels(q) {
+  if (!('pixels' in q)) q.pixels = __three_pixels(q.material && q.material.map);
+  return q.pixels;
+}
+function __three_material(m, texture) {
+  const c = m.color || new THREE.Color(1, 1, 1), opacity = m.opacity === undefined ? 1 : m.opacity, pbr = {
+    baseColorFactor: [c.r, c.g, c.b, opacity],
+    metallicFactor: m.metalness === undefined ? 0 : m.metalness,
+    roughnessFactor: m.roughness === undefined ? 1 : m.roughness,
+  };
+  if (texture) pbr.baseColorTexture = { index: 0 };
+  const out = { pbrMetallicRoughness: pbr };
+  if (m.emissive) {
+    const power = m.emissiveIntensity === undefined ? 1 : m.emissiveIntensity, clamp = v => Math.max(0, Math.min(1, v * power));
+    out.emissiveFactor = [clamp(m.emissive.r), clamp(m.emissive.g), clamp(m.emissive.b)];
+  }
+  if (m.alphaTest > 0) out.alphaMode = 'MASK', out.alphaCutoff = m.alphaTest;
+  else if (m.transparent || opacity < 1) out.alphaMode = 'BLEND';
+  if (m.side === 2) out.doubleSided = true;
+  return out;
+}
+function __three_own(q) {
+  const m = q.material;
+  return !!(__three_part_pixels(q) || __three_has_colour(q.geometry) || m.transparent || m.alphaTest > 0 || (m.opacity !== undefined && m.opacity < 1) || m.side === 2 || (m.emissive && (m.emissive.r || m.emissive.g || m.emissive.b)));
+}
 function __three_glb(w) {   // (a part's shape as a .glb, what a solid is read from: the glTF 2.0 container's chunks, written out)
-  const p = __three_whole().first[w], g = __parts[p].geometry, n = g.attributes.position.count;
-  if (!g.attributes.normal) g.computeVertexNormals();
-  const at = (a, size) => { const o = new Float32Array(n * size); for (let i = 0; i < n; ++i) { o[i * size] = a.getX(i); o[i * size + 1] = a.getY(i); if (size > 2) o[i * size + 2] = a.getZ(i); } return o; };
-  const pos = at(g.attributes.position, 3), nrm = at(g.attributes.normal, 3), idx = g.index ? Uint32Array.from(g.index.array) : Uint32Array.from({ length: n }, (_, i) => i);
-  const low = [0, 1, 2].map(k => { let v = Infinity; for (let i = k; i < pos.length; i += 3) v = Math.min(v, pos[i]); return v; }), high = [0, 1, 2].map(k => { let v = -Infinity; for (let i = k; i < pos.length; i += 3) v = Math.max(v, pos[i]); return v; });
-  const json = JSON.stringify({ asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1 }, indices: 2 }] }], buffers: [{ byteLength: pos.byteLength + nrm.byteLength + idx.byteLength }],
-    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: pos.byteLength }, { buffer: 0, byteOffset: pos.byteLength, byteLength: nrm.byteLength }, { buffer: 0, byteOffset: pos.byteLength + nrm.byteLength, byteLength: idx.byteLength }],
-    accessors: [{ bufferView: 0, componentType: 5126, count: n, type: 'VEC3', min: low, max: high }, { bufferView: 1, componentType: 5126, count: n, type: 'VEC3' }, { bufferView: 2, componentType: 5125, count: idx.length, type: 'SCALAR' }] });
-  const pad = (4 - json.length % 4) % 4, J = json.length + pad, B = pos.byteLength + nrm.byteLength + idx.byteLength, all = new Uint8Array(12 + 8 + J + 8 + B), d = new DataView(all.buffer);
+  const q = __parts[__three_whole().first[w]], g = q.geometry, m = q.material;
+  let pos, nrm, uv = null, col = null, idx, colourSize = 3;
+  if (q.made) {
+    pos = Float32Array.from(q.made.pos), nrm = Float32Array.from(q.made.nrm), idx = Uint32Array.from(q.made.idx);
+    if (q.made.col) col = Float32Array.from(q.made.col), colourSize = q.made.colourSize;
+  } else {
+    const n = g.attributes.position.count;
+    if (!g.attributes.normal) g.computeVertexNormals();
+    pos = __three_attr(g.attributes.position, n, 3), nrm = __three_attr(g.attributes.normal, n, 3);
+    const order = __three_order(g), triangles = order.length - order.length % 3;
+    idx = Uint32Array.from(order.slice(0, triangles));
+    if (g.attributes.uv && g.attributes.uv.count >= n) {
+      uv = __three_attr(g.attributes.uv, n, 2);
+      for (let i = 1; i < uv.length; i += 2) uv[i] = 1 - uv[i];   // (glTF UV origin is top-left; three.js is bottom-left)
+    }
+    if (g.attributes.color && g.attributes.color.count >= n) colourSize = g.attributes.color.itemSize > 3 ? 4 : 3, col = __three_attr(g.attributes.color, n, colourSize);
+  }
+  const n = pos.length / 3, low = [0, 1, 2].map(k => { let v = Infinity; for (let i = k; i < pos.length; i += 3) v = Math.min(v, pos[i]); return v; }), high = [0, 1, 2].map(k => { let v = -Infinity; for (let i = k; i < pos.length; i += 3) v = Math.max(v, pos[i]); return v; });
+  const pixels = __three_part_pixels(q), png = pixels && __three_png(pixels), pieces = [], views = [];
+  let size = 0;
+  const bytes = a => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+  const put = a => {
+    const pad = (4 - size % 4) % 4;
+    if (pad) pieces.push({ at: size, bytes: new Uint8Array(pad) }), size += pad;
+    views.push({ buffer: 0, byteOffset: size, byteLength: a.byteLength }), pieces.push({ at: size, bytes: bytes(a) }), size += a.byteLength;
+    return views.length - 1;
+  };
+  const vp = put(pos), vn = put(nrm), vt = uv && put(uv), vc = col && put(col), vi = put(idx), tp = png && put(png);
+  const tail = (4 - size % 4) % 4;
+  if (tail) pieces.push({ at: size, bytes: new Uint8Array(tail) }), size += tail;
+  const attributes = { POSITION: 0, NORMAL: 1 }, accessors = [
+    { bufferView: vp, componentType: 5126, count: n, type: 'VEC3', min: low, max: high },
+    { bufferView: vn, componentType: 5126, count: n, type: 'VEC3' }];
+  if (uv) attributes.TEXCOORD_0 = accessors.length, accessors.push({ bufferView: vt, componentType: 5126, count: n, type: 'VEC2' });
+  if (col) attributes.COLOR_0 = accessors.length, accessors.push({ bufferView: vc, componentType: 5126, count: n, type: colourSize === 4 ? 'VEC4' : 'VEC3' });
+  const ii = accessors.length;
+  accessors.push({ bufferView: vi, componentType: 5125, count: idx.length, type: 'SCALAR' });
+  const gltf = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes, indices: ii, material: 0 }] }], materials: [__three_material(m, png)],
+    buffers: [{ byteLength: size }], bufferViews: views, accessors };
+  if (png) gltf.images = [{ bufferView: tp, mimeType: 'image/png' }], gltf.textures = [{ source: 0 }];
+  const json = JSON.stringify(gltf), pad = (4 - json.length % 4) % 4, J = json.length + pad, B = size, all = new Uint8Array(12 + 8 + J + 8 + B), d = new DataView(all.buffer);
   d.setUint32(0, 0x46546C67, true), d.setUint32(4, 2, true), d.setUint32(8, all.length, true), d.setUint32(12, J, true), d.setUint32(16, 0x4E4F534A, true);
   for (let i = 0; i < J; ++i) all[20 + i] = i < json.length ? json.charCodeAt(i) : 32;
   d.setUint32(20 + J, B, true), d.setUint32(24 + J, 0x004E4942, true);
-  all.set(new Uint8Array(pos.buffer), 28 + J), all.set(new Uint8Array(nrm.buffer), 28 + J + pos.byteLength), all.set(new Uint8Array(idx.buffer), 28 + J + pos.byteLength + nrm.byteLength);
+  for (const piece of pieces) all.set(piece.bytes, 28 + J + piece.at);
   return globalThis.__bytes = all, all.length;
 }
 function __three_says(w) {   // (what a part is, for document/scripts/adapter.h)
   const q = __parts[__three_whole().first[w]], m = q.material, c = m.color || new THREE.Color(1, 1, 1);
-  return [__whole.most[w], c.getHexString(), m.metalness === undefined ? 0 : m.metalness, m.roughness === undefined ? 1 : m.roughness].join(' ');
+  return [__whole.most[w], c.getHexString(), m.metalness === undefined ? 0 : m.metalness, m.roughness === undefined ? 1 : m.roughness, __three_own(q) ? 1 : 0].join(' ');
 }
