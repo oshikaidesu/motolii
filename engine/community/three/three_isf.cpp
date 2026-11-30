@@ -340,10 +340,14 @@ JSModuleDef* three_load(JSContext* cx, const char* name, void*) {
 
 }  // namespace
 
-// See three_isf.h.
+// See three_isf.h. A three.js scene that includes a ShaderMaterial also writes
+// "fragmentShader", so require a module export and exclude WebGLRenderer scenes.
 bool three_is(const std::string& file) {
   if (std::filesystem::path(file).extension() != ".js") return false;
-  return read_text(file).find("fragmentShader") != std::string::npos;
+  const std::string text = read_text(file);
+  return text.find("fragmentShader") != std::string::npos &&
+         text.find("export") != std::string::npos &&
+         text.find("WebGLRenderer") == std::string::npos;
 }
 
 namespace {
