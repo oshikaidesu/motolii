@@ -10,9 +10,14 @@ source tools/build_lock.sh; build_lock "$@"   # (the machine's one build lock, t
 GPU="$PWD/gpu"   # (gpu/CMakeLists.txt: what of ours Filament's own build builds, MOTOLII_PROBE_DIR below)
 SRC="$PWD/third_party/filament_src"
 P="$PWD/deps/patches"   # (what Motolii changes in Filament, its glslang and its Tint: deps/patches/<library>/)
-if [ ! -d "$SRC" ]; then
-    git clone --depth 1 --branch v1.77.2 https://github.com/google/filament.git "$SRC"
-    (cd "$SRC" && git apply --ignore-whitespace "$P/filament/filament_dawn_compute.patch" && git apply --ignore-whitespace "$P/glslang/glslang_hlsl.patch")   # (glslang_hlsl: its HLSL front end built in, AviUtl2's shaders: community/aviutl/aviutl.cpp)
+[ -d "$SRC" ] || git clone --depth 1 --branch v1.77.2 https://github.com/google/filament.git "$SRC"
+# (the two patches put on a fresh tree, and again on a tree made with older copies of them: the tree goes back to
+#  v1.77.2 first, its build in out/ kept. Their checksum in $SRC/.motolii_patches says which copies the tree has;
+#  a tree made before that file is put back once)
+SUM=$(cat "$P/filament/filament_dawn_compute.patch" "$P/glslang/glslang_hlsl.patch" | { shasum 2>/dev/null || sha256sum; } | cut -c1-16)
+if [ "$(cat "$SRC/.motolii_patches" 2>/dev/null)" != "$SUM" ]; then
+    (cd "$SRC" && git checkout -q -f v1.77.2 && git clean -fdq && git apply --ignore-whitespace "$P/filament/filament_dawn_compute.patch" && git apply --ignore-whitespace "$P/glslang/glslang_hlsl.patch")   # (glslang_hlsl: its HLSL front end built in, AviUtl2's shaders: community/aviutl/aviutl.cpp)
+    echo "$SUM" > "$SRC/.motolii_patches"
 fi
 # (Filament's WebGPU viewport turned to WebGPU's top-left origin, as its own scissor() does: upstream's TODO in
 #  beginRenderPass, still there on main 10/27. Put on a tree made before it too, once)
