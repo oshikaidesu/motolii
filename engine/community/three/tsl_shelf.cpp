@@ -2,11 +2,12 @@
 
 #include <quickjs.h>
 
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <map>
-#include <regex>
 #include <sstream>
+#include <string_view>
 
 #include "base/file_read.h"
 
@@ -109,17 +110,79 @@ bool tsl_shelf(const std::string& three, const std::string& writers,
                const std::string& code, const std::string& name,
                std::string& effect, std::string& points, std::string& why) {
   TslRun run{three, code, {}};
-  // import a, { b, c as d } from 'module': the names asked of each module.
-  static const std::regex imports(
-      R"(import\s+(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from\s*['"]([^'"]+)['"])");
-  static const std::regex one(R"(([\w$]+)(?:\s+as\s+[\w$]+)?)");
-  for (std::sregex_iterator i(code.begin(), code.end(), imports), end; i != end;
-       ++i) {
-    const std::string list = (*i)[1].str();
-    std::string& names = run.absent[kAbsent + (*i)[2].str() + ">"];
-    for (std::sregex_iterator j(list.begin(), list.end(), one); j != end; ++j)
-      if (names.find(" " + (*j)[1].str() + "=") == std::string::npos)
-        names += "export const " + (*j)[1].str() + "=any;";
+  // Scan `import [default,] { b, c as d } from 'module'` without regex.
+  auto isJsIdent = [](char c) {
+    return std::isalnum((unsigned char)c) || c == '_' || c == '$';
+  };
+  for (size_t i = 0; i < code.size();) {
+    if (code.compare(i, 6, "import") == 0 &&
+        (i == 0 || !isJsIdent(code[i - 1])) &&
+        (i + 6 < code.size() && std::isspace((unsigned char)code[i + 6]))) {
+      size_t p = i + 6;
+      auto ws = [&] {
+        while (p < code.size() && std::isspace((unsigned char)code[p])) ++p;
+      };
+      ws();
+      // Optional default import `foo,`
+      if (p < code.size() && isJsIdent(code[p])) {
+        size_t q = p;
+        while (q < code.size() && isJsIdent(code[q])) ++q;
+        while (q < code.size() && std::isspace((unsigned char)code[q])) ++q;
+        if (q < code.size() && code[q] == ',') {
+          p = q + 1;
+          ws();
+        }
+      }
+      if (p < code.size() && code[p] == '{') {
+        const size_t close = code.find('}', p + 1);
+        if (close != std::string::npos) {
+          const std::string_view list(code.data() + p + 1, close - p - 1);
+          p = close + 1;
+          ws();
+          if (code.compare(p, 4, "from") == 0 && p + 4 < code.size() &&
+              !isJsIdent(code[p + 4])) {
+            p += 4;
+            ws();
+            if (p < code.size() && (code[p] == '\'' || code[p] == '"')) {
+              const char q = code[p++];
+              const size_t qEnd = code.find(q, p);
+              if (qEnd != std::string::npos) {
+                const std::string mod = code.substr(p, qEnd - p);
+                std::string& names = run.absent[kAbsent + mod + ">"];
+                size_t j = 0;
+                while (j < list.size()) {
+                  while (j < list.size() && !isJsIdent(list[j])) ++j;
+                  const size_t nStart = j;
+                  while (j < list.size() && isJsIdent(list[j])) ++j;
+                  if (j > nStart) {
+                    const std::string sym(list.substr(nStart, j - nStart));
+                    // Skip optional `as alias` so alias isn't recorded as export.
+                    size_t k = j;
+                    while (k < list.size() &&
+                           std::isspace((unsigned char)list[k]))
+                      ++k;
+                    if (list.substr(k, 2) == "as" && k + 2 < list.size() &&
+                        std::isspace((unsigned char)list[k + 2])) {
+                      k += 2;
+                      while (k < list.size() &&
+                             std::isspace((unsigned char)list[k]))
+                        ++k;
+                      while (k < list.size() && isJsIdent(list[k])) ++k;
+                      j = k;
+                    }
+                    if (names.find(" " + sym + "=") == std::string::npos)
+                      names += "export const " + sym + "=any;";
+                  }
+                }
+                i = qEnd + 1;
+                continue;
+              }
+            }
+          }
+        }
+      }
+    }
+    ++i;
   }
   JSRuntime* rt = JS_NewRuntime();
   JSContext* cx = JS_NewContext(rt);
