@@ -5,6 +5,7 @@
 material {
     name : far_look,
     shadingModel : unlit,
+    variantFilter : [ skinning, shadowReceiver, vsm, fog ],
     blending : transparent,
     depthWrite : false,
     requires : [ tangents ],

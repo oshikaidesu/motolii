@@ -236,11 +236,11 @@ static bool takes(Engine* engine, const char* fragment, std::string* why) {
     told.userdata1 = cb_holder;
     wgpuDevicePopErrorScope(device, told);
     // Dawn normally reports within a moment; wait two seconds at most.
-    for (int i = 0; i < 2000 && !said->done.load(std::memory_order_acquire);
+    for (int i = 0; i < 40000 && !said->done.load(std::memory_order_acquire);
          ++i) {
       wgpuInstanceProcessEvents(instance);
       if (!said->done.load(std::memory_order_acquire))
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        std::this_thread::sleep_for(std::chrono::microseconds(50));
     }
     if (module) wgpuShaderModuleRelease(module);
   });

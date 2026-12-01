@@ -4,6 +4,7 @@
 material {
     name : shape,
     shadingModel : unlit,
+    variantFilter : [ skinning, shadowReceiver, vsm ],
     requires : [ uv0 ],
     blending : transparent,
     doubleSided : true,

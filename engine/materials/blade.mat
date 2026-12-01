@@ -3,6 +3,7 @@
 material {
     name : blade,
     shadingModel : lit,
+    variantFilter : [ skinning ],
     requires : [ uv0 ],
     parameters : [
         { type : float3, name : dark },     // colour at the root
