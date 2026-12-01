@@ -564,7 +564,12 @@ void _zipDirectory(String sourceDir, String zipPath) {
           [
             '-NoProfile',
             '-Command',
-            r'Compress-Archive -LiteralPath (Get-ChildItem -LiteralPath $env:MOTOLII_SRC).FullName -DestinationPath $env:MOTOLII_ZIP -Force',
+            // ZipFile works with non-.zip extensions (.motoliipack, .vism, .motolii-card).
+            r'''
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+if (Test-Path -LiteralPath $env:MOTOLII_ZIP) { Remove-Item -LiteralPath $env:MOTOLII_ZIP -Force }
+[System.IO.Compression.ZipFile]::CreateFromDirectory($env:MOTOLII_SRC, $env:MOTOLII_ZIP)
+''',
           ],
           environment: {'MOTOLII_SRC': absSrc, 'MOTOLII_ZIP': absZip},
         )
@@ -682,7 +687,11 @@ void _unzipArchive(String zipPath, String destDir) {
           [
             '-NoProfile',
             '-Command',
-            r'Expand-Archive -LiteralPath $env:MOTOLII_ZIP -DestinationPath $env:MOTOLII_DST -Force',
+            // ZipFile works with non-.zip extensions (.motoliipack, .vism, .motolii-card).
+            r'''
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::ExtractToDirectory($env:MOTOLII_ZIP, $env:MOTOLII_DST)
+''',
           ],
           environment: {'MOTOLII_ZIP': absZip, 'MOTOLII_DST': absDest},
         )

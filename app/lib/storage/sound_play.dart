@@ -38,8 +38,11 @@ Add-Type -AssemblyName presentationCore
 $p = New-Object System.Windows.Media.MediaPlayer
 $p.Open([Uri]::new($env:MOTOLII_SOUND))
 $p.Play()
-while (-not $p.NaturalDuration.HasTimeSpan) { Start-Sleep -Milliseconds 30 }
-Start-Sleep -Milliseconds ([int]$p.NaturalDuration.TimeSpan.TotalMilliseconds + 50)
+$waited = 0
+while (-not $p.NaturalDuration.HasTimeSpan -and $waited -lt 160) { Start-Sleep -Milliseconds 30; $waited++ }
+if ($p.NaturalDuration.HasTimeSpan) {
+  Start-Sleep -Milliseconds ([int]$p.NaturalDuration.TimeSpan.TotalMilliseconds + 50)
+}
 $p.Close()
 ''',
         ],

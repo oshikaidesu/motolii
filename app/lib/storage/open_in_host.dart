@@ -10,6 +10,7 @@ import 'package:motolii/storage/host_platform.dart'
         hostIsLinux,
         hostIsMacOS,
         hostIsWindows,
+        resolveProgramPath,
         slashed;
 
 String _normalizeLocalPath(String path) {
@@ -122,13 +123,42 @@ Future<ProcessResult> openInEditor(String path) async {
   final ed = _detectedEditor();
   if (ed == null) return openInHost(path);
   final resolved = File(path).absolute.path;
-  // Launch detached so blocking editors do not stall the caller, and allow
-  // Windows `.cmd` shims (`code.cmd`, `cursor.cmd`) via runInShell.
+  final args = [...ed.command.skip(1), resolved];
+  if (hostIsWindows) {
+    final exe = resolveProgramPath(ed.command.first) ?? ed.command.first;
+    final lower = exe.toLowerCase();
+    // Avoid cmd.exe runInShell metacharacter injection (`&`, `|`, `%`) for `.cmd`/`.bat` shims.
+    if (lower.endsWith('.cmd') || lower.endsWith('.bat')) {
+      final env = <String, String>{
+        'MOTOLII_ED_BIN': exe,
+        for (var i = 0; i < args.length; i++) 'MOTOLII_ED_ARG_$i': args[i],
+      };
+      final argExpr = [
+        for (var i = 0; i < args.length; i++) '\$env:MOTOLII_ED_ARG_$i',
+      ].join(', ');
+      final proc = await Process.start(
+        'powershell',
+        [
+          '-NoProfile',
+          '-Command',
+          '& \$env:MOTOLII_ED_BIN${argExpr.isEmpty ? '' : ' @($argExpr)'}',
+        ],
+        environment: env,
+        mode: ProcessStartMode.detached,
+      );
+      return ProcessResult(proc.pid, 0, '', '');
+    }
+    final proc = await Process.start(
+      exe,
+      args,
+      mode: ProcessStartMode.detached,
+    );
+    return ProcessResult(proc.pid, 0, '', '');
+  }
   final proc = await Process.start(
     ed.command.first,
-    [...ed.command.skip(1), resolved],
+    args,
     mode: ProcessStartMode.detached,
-    runInShell: hostIsWindows,
   );
   return ProcessResult(proc.pid, 0, '', '');
 }

@@ -1,11 +1,11 @@
 // The disk as the shelves' tiles and items reach it, by path: the files a tile is drawn into and read from, the folders
 // they are made in, the JSON the decks and stars are kept in, and the tools (ffmpeg, sips) that draw the pictures.
 // Panels and state import this instead of dart:io.
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:motolii/storage/host_platform.dart' show slashed;
-import 'package:motolii/storage/json_file.dart' show fileKeep;
+import 'package:motolii/storage/json_file.dart'
+    show fileJson, fileKeep, fileList;
 
 /// The environment variable [name], or null when it is not set.
 String? envVar(String name) => Platform.environment[name];
@@ -71,19 +71,10 @@ List<int>? readBytesAt(String path, int at, int count) {
 }
 
 /// The JSON in the file [path], or null when it is missing or is not JSON.
-Object? readJsonFile(String path) {
-  try {
-    return jsonDecode(File(path).readAsStringSync());
-  } catch (_) {
-    return null;
-  }
-}
+Object? readJsonFile(String path) => fileJson(File(path));
 
 /// The list in the JSON file [path], or an empty list when the file is missing or does not hold a list.
-List readJsonList(String path) => switch (readJsonFile(path)) {
-  final List l => l,
-  _ => const [],
-};
+List readJsonList(String path) => fileList(File(path));
 
 /// Writes [text] atomically to [path], making its folder first. Any error is ignored, so nothing is saved.
 void keepText(String path, String text) => fileKeep(File(path), text);
@@ -98,7 +89,7 @@ List<String> listFilesIn(String folder) {
   if (!dir.existsSync()) return const [];
   final out = <String>[
     for (final e in dir.listSync())
-      if (e is File) e.path,
+      if (e is File) slashed(e.path),
   ]..sort();
   return out;
 }

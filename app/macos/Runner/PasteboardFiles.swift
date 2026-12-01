@@ -68,7 +68,10 @@ enum PasteboardFiles {
   // temp file first (converting TIFF to PNG so Vision & standard image decoders
   // read it cleanly). Empty if the clipboard holds neither.
   private static func readClipboardPaths() -> [String] {
-    let pb = NSPasteboard.general
+    extractPaths(from: NSPasteboard.general, includePdf: true)
+  }
+
+  fileprivate static func extractPaths(from pb: NSPasteboard, includePdf: Bool) -> [String] {
     var paths: [String] = []
     if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] {
       for u in urls where u.isFileURL { paths.append(u.path) }
@@ -83,7 +86,7 @@ enum PasteboardFiles {
         } else if let p = writeTemp(tiff, ext: "tiff") {
           paths.append(p)
         }
-      } else if let pdf = pb.data(forType: .pdf) {
+      } else if includePdf, let pdf = pb.data(forType: .pdf) {
         if let p = writeTemp(pdf, ext: "pdf") { paths.append(p) }
       }
     }
@@ -168,7 +171,7 @@ final class DropOverlay: NSView {
     if pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) {
       return true
     }
-    if pb.data(forType: .png) != nil || pb.data(forType: .tiff) != nil {
+    if pb.availableType(from: [.png, .tiff]) != nil {
       return true
     }
     if let url = pb.string(forType: .URL), url.hasPrefix("http") {
@@ -179,24 +182,8 @@ final class DropOverlay: NSView {
 
   private func extractPayload(_ sender: NSDraggingInfo) -> ([String], [String]) {
     let pb = sender.draggingPasteboard
-    var paths: [String] = []
+    let paths = PasteboardFiles.extractPaths(from: pb, includePdf: false)
     var webUrls: [String] = []
-    if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] {
-      for u in urls where u.isFileURL { paths.append(u.path) }
-    }
-    if paths.isEmpty {
-      if let png = pb.data(forType: .png), let p = PasteboardFiles.writeTemp(png, ext: "png") {
-        paths.append(p)
-      } else if let tiff = pb.data(forType: .tiff) {
-        if let rep = NSBitmapImageRep(data: tiff),
-           let png = rep.representation(using: .png, properties: [:]),
-           let p = PasteboardFiles.writeTemp(png, ext: "png") {
-          paths.append(p)
-        } else if let p = PasteboardFiles.writeTemp(tiff, ext: "tiff") {
-          paths.append(p)
-        }
-      }
-    }
     if let raw = pb.string(forType: .URL), raw.hasPrefix("http") {
       webUrls.append(raw)
     }

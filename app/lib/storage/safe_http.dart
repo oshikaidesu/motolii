@@ -58,38 +58,107 @@ bool isBlockedPrivateAddress(InternetAddress addr) {
   return true;
 }
 
-Future<String?> _validateOutboundUri(
+Future<({String? error, List<InternetAddress> addresses})> _validateOutboundUri(
   Uri uri, {
   required bool httpsOnly,
   required bool allowPrivateHosts,
 }) async {
   final scheme = uri.scheme.toLowerCase();
   if (httpsOnly ? scheme != 'https' : (scheme != 'http' && scheme != 'https')) {
-    return 'Unsupported URL scheme: ${uri.scheme}';
+    return (
+      error: 'Unsupported URL scheme: ${uri.scheme}',
+      addresses: const <InternetAddress>[],
+    );
   }
   final host = uri.host.trim();
-  if (host.isEmpty) return 'URL missing host';
-  if (allowPrivateHosts) return null;
+  if (host.isEmpty) {
+    return (error: 'URL missing host', addresses: const <InternetAddress>[]);
+  }
+  if (allowPrivateHosts) {
+    return (error: null, addresses: const <InternetAddress>[]);
+  }
   final lower = host.toLowerCase();
   if (lower == 'localhost' ||
       lower.endsWith('.localhost') ||
       lower.endsWith('.local')) {
-    return 'Blocked local host: $host';
+    return (
+      error: 'Blocked local host: $host',
+      addresses: const <InternetAddress>[],
+    );
   }
   final literal = InternetAddress.tryParse(host);
   if (literal != null) {
     return isBlockedPrivateAddress(literal)
-        ? 'Blocked private IP address: $host'
-        : null;
+        ? (
+            error: 'Blocked private IP address: $host',
+            addresses: const <InternetAddress>[],
+          )
+        : (error: null, addresses: [literal]);
   }
   final resolved = await InternetAddress.lookup(host);
-  if (resolved.isEmpty) return 'Could not resolve host: $host';
+  if (resolved.isEmpty) {
+    return (
+      error: 'Could not resolve host: $host',
+      addresses: const <InternetAddress>[],
+    );
+  }
   for (final addr in resolved) {
     if (isBlockedPrivateAddress(addr)) {
-      return 'Blocked private IP resolution for $host';
+      return (
+        error: 'Blocked private IP resolution for $host',
+        addresses: const <InternetAddress>[],
+      );
     }
   }
-  return null;
+  return (error: null, addresses: resolved);
+}
+
+Future<ConnectionTask<Socket>> _connectPinned(
+  Uri targetUri,
+  List<InternetAddress> addresses,
+  Duration Function() remaining,
+) async {
+  final port = targetUri.hasPort
+      ? targetUri.port
+      : (targetUri.isScheme('https') ? 443 : 80);
+  final isHttps = targetUri.isScheme('https');
+  var cancelled = false;
+  ConnectionTask<Socket>? activeTask;
+
+  Future<Socket> dial() async {
+    Object? lastError;
+    for (final addr in addresses) {
+      if (cancelled) throw const SocketException('Connection cancelled');
+      try {
+        final task = await Socket.startConnect(addr, port);
+        activeTask = task;
+        final raw = await task.socket.timeout(remaining());
+        if (cancelled) {
+          raw.destroy();
+          throw const SocketException('Connection cancelled');
+        }
+        if (!isHttps) return raw;
+        try {
+          return await SecureSocket.secure(
+            raw,
+            host: targetUri.host,
+          ).timeout(remaining());
+        } catch (_) {
+          raw.destroy();
+          rethrow;
+        }
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    throw lastError ??
+        SocketException('Could not connect to ${targetUri.host}');
+  }
+
+  return ConnectionTask.fromSocket(dial(), () {
+    cancelled = true;
+    activeTask?.cancel();
+  });
 }
 
 /// Downloads up to [maxBytes] from [uri] with manual redirect validation,
@@ -115,23 +184,41 @@ Future<BoundedHttpResult> fetchBoundedBytes(
     return left;
   }
 
+  // Pin each hop to its validated IP(s) so DNS rebinding between lookup and connect cannot reach private networks.
+  var pinnedAddresses = const <InternetAddress>[];
+  if (ownsClient && !allowPrivateHosts) {
+    http.connectionFactory =
+        (Uri targetUri, String? proxyHost, int? proxyPort) {
+          if (proxyHost != null) {
+            return Socket.startConnect(proxyHost, proxyPort ?? 80);
+          }
+          if (pinnedAddresses.isEmpty) {
+            return Future<ConnectionTask<Socket>>.error(
+              const SocketException('No validated IP addresses for request'),
+            );
+          }
+          return _connectPinned(targetUri, pinnedAddresses, remaining);
+        };
+  }
+
   var current = uri;
   try {
     for (var hop = 0; hop <= maxRedirects; hop++) {
-      final hostErr = await _validateOutboundUri(
+      final check = await _validateOutboundUri(
         current,
         httpsOnly: httpsOnly,
         allowPrivateHosts: allowPrivateHosts,
       ).timeout(remaining());
-      if (hostErr != null) {
+      if (check.error != null) {
         return (
           bytes: null,
           contentType: '',
           finalUri: current,
           statusCode: 0,
-          error: hostErr,
+          error: check.error,
         );
       }
+      pinnedAddresses = check.addresses;
 
       final req = await http.getUrl(current).timeout(remaining());
       req.followRedirects = false;
@@ -187,6 +274,8 @@ Future<BoundedHttpResult> fetchBoundedBytes(
 
       final builder = BytesBuilder(copy: false);
       await for (final chunk in res.timeout(remaining())) {
+        // Re-check overall deadline per chunk so slow-drip responses cannot exceed [timeout].
+        remaining();
         if (builder.length + chunk.length > maxBytes) {
           return (
             bytes: null,

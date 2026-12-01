@@ -33,6 +33,8 @@ final class LiveTexture: NSObject, FlutterTexture {
   private let front: () -> UnsafeMutableRawPointer?
   private let frames: () -> UInt64
   private let textures: FlutterTextureRegistry
+  private let callLock = NSLock()
+  private var stopped = false
   private(set) var id: Int64 = -1
   private var seen: UInt64 = 0
 
@@ -45,18 +47,32 @@ final class LiveTexture: NSObject, FlutterTexture {
   }
 
   func check() {
-    let now = frames()
-    if now != seen {
-      seen = now
-      textures.textureFrameAvailable(id)
-    }
+    let notify: Bool = {
+      callLock.lock()
+      defer { callLock.unlock() }
+      if stopped { return false }
+      let now = frames()
+      if now != seen {
+        seen = now
+        return true
+      }
+      return false
+    }()
+    if notify { textures.textureFrameAvailable(id) }
   }
 
   func stop() {
+    // Serialize with any in-flight copyPixelBuffer()/check() before caller closes the engine.
+    callLock.lock()
+    stopped = true
+    callLock.unlock()
     textures.unregisterTexture(id)
   }
 
   func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
+    callLock.lock()
+    defer { callLock.unlock() }
+    if stopped { return nil }
     guard let p = front() else { return nil }
     return Unmanaged<CVPixelBuffer>.fromOpaque(p)
   }

@@ -47,11 +47,15 @@ String trashFolder() => '$homeFolder/.Trash';
 /// False if it could not be moved.
 bool recycleFile(String file) {
   try {
-    return Process.runSync('powershell', [
-          '-NoProfile',
-          '-Command',
-          "Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile('${file.replaceAll('/', r'\').replaceAll("'", "''")}', 'OnlyErrorDialogs', 'SendToRecycleBin')",
-        ]).exitCode ==
+    return Process.runSync(
+          'powershell',
+          [
+            '-NoProfile',
+            '-Command',
+            r"Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($env:MOTOLII_FILE, 'OnlyErrorDialogs', 'SendToRecycleBin')",
+          ],
+          environment: {'MOTOLII_FILE': file.replaceAll('/', r'\')},
+        ).exitCode ==
         0;
   } on ProcessException {
     return false;

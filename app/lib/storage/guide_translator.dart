@@ -1,9 +1,9 @@
 // Offline-first Markdown guide translation with code-span protection, disk caching,
 // and Bergamot (Firefox Translations) CLI + Mozilla model auto-download.
 import 'dart:async' show TimeoutException;
-import 'dart:convert' show ByteConversionSink, jsonDecode, jsonEncode, utf8;
+import 'dart:convert' show ByteConversionSinkBase, jsonDecode, jsonEncode, utf8;
 import 'dart:io';
-import 'dart:typed_data' show BytesBuilder;
+import 'dart:typed_data' show BytesBuilder, Uint8List;
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:crypto/crypto.dart' show sha256;
@@ -89,20 +89,47 @@ String _requireLangCode(String raw) {
   return code;
 }
 
-/// Decodes gzip [compressed] while enforcing an upper bound on expanded bytes
-/// to prevent OOM from gzip bombs.
-List<int> _boundedGunzip(List<int> compressed, {required int maxBytes}) {
-  final builder = BytesBuilder(copy: false);
-  final outSink = ByteConversionSink.withCallback((chunk) {
-    if (builder.length + chunk.length > maxBytes) {
-      throw FormatException('Decompressed file exceeds $maxBytes byte limit');
+class _BoundedByteSink extends ByteConversionSinkBase {
+  _BoundedByteSink(this._maxBytes);
+
+  final int _maxBytes;
+  final BytesBuilder _builder = BytesBuilder(copy: false);
+
+  @override
+  void add(List<int> chunk) {
+    if (_builder.length + chunk.length > _maxBytes) {
+      throw FormatException('Decompressed file exceeds $_maxBytes byte limit');
     }
-    builder.add(chunk);
-  });
+    _builder.add(chunk);
+  }
+
+  @override
+  void addSlice(List<int> chunk, int start, int end, bool isLast) {
+    final len = end - start;
+    if (_builder.length + len > _maxBytes) {
+      throw FormatException('Decompressed file exceeds $_maxBytes byte limit');
+    }
+    if (start == 0 && end == chunk.length) {
+      _builder.add(chunk);
+    } else {
+      _builder.add(chunk.sublist(start, end));
+    }
+  }
+
+  @override
+  void close() {}
+
+  Uint8List takeBytes() => _builder.takeBytes();
+}
+
+/// Decodes gzip [compressed] while enforcing an upper bound on expanded bytes
+/// mid-stream to prevent OOM from gzip bombs.
+List<int> _boundedGunzip(List<int> compressed, {required int maxBytes}) {
+  final outSink = _BoundedByteSink(maxBytes);
   final inSink = gzip.decoder.startChunkedConversion(outSink);
   inSink.add(compressed);
   inSink.close();
-  return builder.takeBytes();
+  return outSink.takeBytes();
 }
 
 /// App-wide language options shared by Settings and offline guide translation.

@@ -51,7 +51,9 @@ extension _McpEditTools on MotoliiMcpBridge {
       if (existingIds.length >= 2 && args['allowReplaceScene'] != true) {
         final removedExisting = <int>{};
         for (final o in parsed) {
-          if (o.op != 'remove') continue;
+          if (o.op != 'remove' && !(o.op == 'later' && o.name == 'remove')) {
+            continue;
+          }
           if (existingIds.contains(o.layer)) {
             removedExisting.add(o.layer);
           }
@@ -222,7 +224,7 @@ extension _McpEditTools on MotoliiMcpBridge {
           }
         }
       } else if (ok && identical(ws.inside, cur) && !cur.isClosed) {
-        cur.changes();
+        cur.takeSnapshots(3);
       }
       if (!identical(ws.inside, cur) || cur.isClosed) {
         return MotoliiMcpBridge._text(
@@ -450,38 +452,43 @@ extension _McpEditTools on MotoliiMcpBridge {
         isError: true,
       );
     }
-    final cur = _liveEngine(ws);
-    if (cur == null) {
-      return MotoliiMcpBridge._text('No open Motolii project.', isError: true);
-    }
-    invalidateShelfCaches(cur);
-    final isPanel =
-        path.contains('/panels/') &&
-        path.endsWith('.js') &&
-        !path.endsWith('.ui.js');
-    if (path.endsWith('.ui.js') || isPanel || path.endsWith('.way')) {
-      ws.reread();
-      String? opened;
-      if (isPanel && args['openPanel'] == true) {
-        opened = openVismPanelInDock(ws, path: path);
+    return _serialized(() async {
+      final cur = _liveEngine(ws);
+      if (cur == null) {
+        return MotoliiMcpBridge._text(
+          'No open Motolii project.',
+          isError: true,
+        );
       }
-      return MotoliiMcpBridge._text(
-        jsonEncode({'ok': true, 'reloaded': path, 'openedPanel': ?opened}),
+      invalidateShelfCaches(cur);
+      final isPanel =
+          path.contains('/panels/') &&
+          path.endsWith('.js') &&
+          !path.endsWith('.ui.js');
+      if (path.endsWith('.ui.js') || isPanel || path.endsWith('.way')) {
+        ws.reread();
+        String? opened;
+        if (isPanel && args['openPanel'] == true) {
+          opened = openVismPanelInDock(ws, path: path);
+        }
+        return MotoliiMcpBridge._text(
+          jsonEncode({'ok': true, 'reloaded': path, 'openedPanel': ?opened}),
+        );
+      }
+      final completer = Completer<(bool, String)>();
+      readCodeFile(ws, path, (done, why) {
+        ws.reread();
+        if (!completer.isCompleted) completer.complete((done, why));
+      });
+      final (ok, why) = await completer.future.timeout(
+        const Duration(seconds: 30),
+        onTimeout: () => (false, 'Timed out reloading $path'),
       );
-    }
-    final completer = Completer<(bool, String)>();
-    readCodeFile(ws, path, (done, why) {
-      ws.reread();
-      if (!completer.isCompleted) completer.complete((done, why));
+      return MotoliiMcpBridge._text(
+        jsonEncode({'ok': ok, 'path': path, if (!ok) 'error': why.trim()}),
+        isError: !ok,
+      );
     });
-    final (ok, why) = await completer.future.timeout(
-      const Duration(seconds: 30),
-      onTimeout: () => (false, 'Timed out reloading $path'),
-    );
-    return MotoliiMcpBridge._text(
-      jsonEncode({'ok': ok, 'path': path, if (!ok) 'error': why.trim()}),
-      isError: !ok,
-    );
   }
 
   Future<Map<String, Object?>> _toolOpenPanel(

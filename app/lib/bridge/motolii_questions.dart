@@ -32,6 +32,15 @@ Future<void> stopStageTextures(int handleAddress) async {
 /// Cached video thumbnail, keyed by path + mtime.
 final _thumbnails = <String, Future<String?>>{};
 const _maxThumbnailsCache = 512;
+
+String _thumbnailCacheKey(String video, String suffix) {
+  var mtime = 0;
+  try {
+    mtime = File(video).statSync().modified.millisecondsSinceEpoch;
+  } catch (_) {}
+  return '$video|$mtime|$suffix';
+}
+
 Future<String?> _cachedThumbnail(
   String key,
   Future<String?> Function() create,
@@ -43,10 +52,18 @@ Future<String?> _cachedThumbnail(
   }
   final future = create();
   _thumbnails[key] = future;
-  future.catchError((Object _) {
-    _thumbnails.remove(key);
-    return null;
-  });
+  future.then(
+    (res) {
+      if (res == null && identical(_thumbnails[key], future)) {
+        _thumbnails.remove(key);
+      }
+    },
+    onError: (Object _) {
+      if (identical(_thumbnails[key], future)) {
+        _thumbnails.remove(key);
+      }
+    },
+  );
   return future;
 }
 
@@ -400,15 +417,18 @@ extension MotoliiQuestions on Motolii {
 
   /// Video frame thumbnail at [seconds] (rounded to 0.1 s).
   Future<String?> videoFrame(String video, double seconds) => _cachedThumbnail(
-    '$video@${(seconds * 10).round()}',
+    _thumbnailCacheKey(video, '@${(seconds * 10).round()}'),
     () => _thumbnail(libPath, video, 0, 1, (seconds * 10).round() / 10),
   );
 
   /// Video thumbnail at step [step]/[steps]. Made once, isolate.
   Future<String?> thumbnailAt(String video, int step, int steps) => step == 0
-      ? _cachedThumbnail(video, () => _thumbnail(libPath, video))
+      ? _cachedThumbnail(
+          _thumbnailCacheKey(video, '0'),
+          () => _thumbnail(libPath, video),
+        )
       : _cachedThumbnail(
-          '$video#$step/$steps',
+          _thumbnailCacheKey(video, '#$step/$steps'),
           () => _thumbnail(libPath, video, step, steps),
         );
 

@@ -74,37 +74,68 @@ List<String> get windowsFontFolders => Platform.isWindows
 /// The system's temporary folder.
 String get tempFolder => Directory.systemTemp.path;
 
-/// Whether [name] exists as an executable in PATH or common user tool folders.
-bool hostHasProgram(String name) {
-  if (name.isEmpty) return false;
-  if (name.contains('/') || name.contains(r'\')) {
-    final s = FileStat.statSync(name);
+/// Resolves [name] to an existing executable path in PATH or common user tool folders, or null.
+/// On Windows, probes `.exe`, `.cmd`, and `.bat` when [name] has no extension.
+String? resolveProgramPath(
+  String name, {
+  String? pathEnv,
+  List<String>? fallbacks,
+}) {
+  if (name.isEmpty) return null;
+  bool isRunnable(String candidate) {
+    final s = FileStat.statSync(candidate);
     return s.type == FileSystemEntityType.file &&
         (Platform.isWindows || s.mode & 0x49 != 0);
   }
+
+  List<String> winCandidates(String base) {
+    final lower = base.toLowerCase();
+    if (lower.endsWith('.exe') ||
+        lower.endsWith('.cmd') ||
+        lower.endsWith('.bat') ||
+        lower.endsWith('.com')) {
+      return [base];
+    }
+    return ['$base.exe', '$base.cmd', '$base.bat', base];
+  }
+
+  if (name.contains('/') || name.contains(r'\')) {
+    final probes = Platform.isWindows ? winCandidates(name) : [name];
+    for (final p in probes) {
+      if (isRunnable(p)) return p;
+    }
+    return null;
+  }
   final sep = Platform.isWindows ? ';' : ':';
-  final named = Platform.isWindows ? '$name.exe' : name;
   final home = homeFolder;
   final dirs = <String>[
-    ...(Platform.environment['PATH'] ?? '').split(sep),
-    if (!Platform.isWindows) ...[
-      '/opt/homebrew/bin',
-      '/usr/local/bin',
-      if (home != null) ...[
-        '$home/.local/bin',
-        '$home/.cargo/bin',
-        '$home/.bun/bin',
-      ],
-    ],
+    ...(pathEnv ?? Platform.environment['PATH'] ?? '').split(sep),
+    ...(fallbacks ??
+        (Platform.isWindows
+            ? const <String>[]
+            : <String>[
+                '/opt/homebrew/bin',
+                '/usr/local/bin',
+                if (home != null) ...[
+                  '$home/.local/bin',
+                  '$home/.cargo/bin',
+                  '$home/.bun/bin',
+                ],
+              ])),
   ];
+  final names = Platform.isWindows ? winCandidates(name) : [name];
   for (final d in dirs) {
     if (d.isEmpty) continue;
-    final path = d.endsWith('/') ? '$d$named' : '$d/$named';
-    final s = FileStat.statSync(path);
-    if (s.type == FileSystemEntityType.file &&
-        (Platform.isWindows || s.mode & 0x49 != 0)) {
-      return true;
+    final cleanDir = d.endsWith('/') || d.endsWith(r'\')
+        ? d.substring(0, d.length - 1)
+        : d;
+    for (final n in names) {
+      final candidate = '$cleanDir/$n';
+      if (isRunnable(candidate)) return candidate;
     }
   }
-  return false;
+  return null;
 }
+
+/// Whether [name] exists as an executable in PATH or common user tool folders.
+bool hostHasProgram(String name) => resolveProgramPath(name) != null;

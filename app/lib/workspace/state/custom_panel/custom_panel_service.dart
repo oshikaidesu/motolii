@@ -12,6 +12,7 @@ import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/card_actions.dart' show CardCustomUi;
 import 'package:motolii/storage/agent/agent_files.dart'
     show fileExistsOnDisk, resolveAgentFontFile, resolveAgentWorkspacePath;
+import 'package:motolii/storage/host_platform.dart' show tempFolder;
 import 'package:motolii/storage/panel_presets_file.dart';
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show makeFolder, readBytesAt, readTextIfThere, writeText;
@@ -1122,10 +1123,90 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       (ws.documentFolder != null && ws.documentFolder!.isNotEmpty)
       ? ws.documentFolder!
       : ownFolder();
-  final allowedReadRoots = <String>[ownFolder(), shelvesFolder()];
+  final allowedReadRoots = <String>[ownFolder(), shelvesFolder(), tempFolder];
   final expandedOps = <PanelOp>[];
   final svgErrors = <String>[];
   final svgWarnings = <String>[];
+
+  bool isShelfPlaceholder(String p) =>
+      p.startsWith('{motolii}/') || p.startsWith('{own}/');
+
+  void checkPath(String label, String raw, {bool requirePathLike = false}) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty || isShelfPlaceholder(trimmed)) return;
+    if (requirePathLike && !trimmed.contains('/') && !trimmed.contains(r'\')) {
+      return;
+    }
+    if (resolveAgentWorkspacePath(trimmed, workspaceCwd, allowedReadRoots) ==
+        null) {
+      svgErrors.add('$label: path "$raw" is outside allowed workspace folders');
+    }
+  }
+
+  const fileAddKinds = {
+    'image',
+    'video',
+    'sound',
+    'environment',
+    'model',
+    'gltf',
+    'svg',
+    'solid',
+  };
+  const fileSayKeys = {'data_file', 'script', 'hdr_file', 'environment'};
+
+  void checkOpPaths(PanelOp o, String prefix) {
+    if (o.op == 'psd' && o.file.trim().isNotEmpty) {
+      checkPath('$prefix psd', o.file);
+    }
+    if (o.op == 'add' &&
+        fileAddKinds.contains(o.kind.toLowerCase()) &&
+        o.file.trim().isNotEmpty) {
+      checkPath('$prefix add(${o.kind})', o.file);
+    }
+    if (o.op == 'fx' && o.file.trim().isNotEmpty) {
+      checkPath('$prefix fx', o.file, requirePathLike: true);
+    }
+    for (final fx in o.fxFiles) {
+      checkPath('$prefix fx', fx, requirePathLike: true);
+    }
+    if (o.op == 'say' && o.name.isNotEmpty) {
+      final k = o.name.toLowerCase();
+      if (fileSayKeys.contains(k) || (k == 'file' && o.kind != 'text')) {
+        checkPath('$prefix say($k)', o.word, requirePathLike: true);
+      }
+    }
+    for (final e in o.sayMap.entries) {
+      final k = e.key.toLowerCase();
+      if (fileSayKeys.contains(k) ||
+          (k == 'file' && o.kind.toLowerCase() != 'text')) {
+        checkPath('$prefix say($k)', e.value, requirePathLike: true);
+      }
+    }
+    if (o.op == 'later') {
+      final call = o.name.toLowerCase();
+      final payload = o.word.isNotEmpty ? o.word : o.file;
+      if (call == 'psd' || call == 'export' || call == 'still') {
+        checkPath('$prefix later($call)', payload);
+      } else if (call == 'add' &&
+          fileAddKinds.contains(o.mode.toLowerCase()) &&
+          payload.trim().isNotEmpty) {
+        checkPath('$prefix later(add:${o.mode})', payload);
+      } else if (call == 'say' &&
+          (fileSayKeys.contains(o.mode.toLowerCase()) ||
+              o.mode.toLowerCase() == 'file')) {
+        checkPath(
+          '$prefix later(say:${o.mode})',
+          payload,
+          requirePathLike: true,
+        );
+      }
+    }
+    for (var ci = 0; ci < o.children.length; ci++) {
+      checkOpPaths(o.children[ci], '$prefix.children[$ci]');
+    }
+  }
+
   for (var i = 0; i < rawOps.length; i++) {
     final o = rawOps[i];
     if (o.op == 'import_svg' || o.op == 'svg') {
@@ -1186,6 +1267,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       svgWarnings.addAll(compiled.warnings);
       expandedOps.addAll(compiled.ops);
     } else {
+      checkOpPaths(o, 'ops[$i]');
       expandedOps.add(o);
     }
   }
@@ -1193,7 +1275,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     return (
       ok: false,
       error:
-          'SVG import failed (no changes applied):\n- ${svgErrors.join('\n- ')}',
+          'Pre-flight path/SVG validation failed (no changes applied):\n- ${svgErrors.join('\n- ')}',
       created: const <Map<String, Object?>>[],
       normalized: const <String>[],
       warnings: svgWarnings,

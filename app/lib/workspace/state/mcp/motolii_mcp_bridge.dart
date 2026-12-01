@@ -101,6 +101,7 @@ class MotoliiMcpBridge {
 
   AgentMcpTransport? _transport;
   Future<AgentMcpTransport?>? _starting;
+  int _closeGen = 0;
   WorkspaceController? _ws;
   Future<void> _mutationChain = Future<void>.value();
 
@@ -154,10 +155,18 @@ class MotoliiMcpBridge {
 
   /// Shuts down the loopback MCP HTTP server and removes its discovery file.
   Future<void> close() async {
+    _closeGen++;
     final t = _transport;
+    final pending = _starting;
     _transport = null;
     _starting = null;
     if (t != null) await t.close();
+    if (pending != null) {
+      final late = await pending;
+      if (late != null && !identical(late, t)) {
+        await late.close();
+      }
+    }
   }
 
   Motolii? _liveEngine(WorkspaceController ws) {
@@ -184,15 +193,21 @@ class MotoliiMcpBridge {
   }
 
   Future<AgentMcpTransport?> _start() async {
+    final gen = _closeGen;
     try {
-      return _transport = await AgentMcpTransport.start(
+      final started = await AgentMcpTransport.start(
         listTools: _toolSchemas,
         callTool: _callTool,
         instructions: motoliiMcpInstructions,
         discoveryPath: '${ownFolder()}/mcp_live.json',
       );
+      if (gen != _closeGen) {
+        await started.close();
+        return null;
+      }
+      return _transport = started;
     } catch (_) {
-      _starting = null;
+      if (gen == _closeGen) _starting = null;
       return null;
     }
   }
@@ -586,7 +601,7 @@ class MotoliiMcpBridge {
                 i == timestamps.length ~/ 2 ||
                 i == timestamps.length - 1);
         if (checkCenter) {
-          m.changes();
+          m.takeSnapshots(2);
           if (sec != null) {
             for (
               var retry = 0;
@@ -595,7 +610,7 @@ class MotoliiMcpBridge {
             ) {
               await Future<void>.delayed(const Duration(milliseconds: 16));
               if (!identical(ws.inside, m) || m.isClosed) break;
-              m.changes();
+              m.takeSnapshots(2);
             }
           }
           if (!identical(ws.inside, m) || m.isClosed) break;

@@ -40,12 +40,14 @@ struct LiveTexture {
   FreeFn freeFrame = nullptr;
   void* inside = nullptr;
   int64_t id = -1;
+  std::mutex callMu;
   std::atomic<bool> stopped{false};
   FlutterDesktopGpuSurfaceDescriptor told{};
 
   // Flutter's raster thread asks for the picture to draw.
   static const FlutterDesktopGpuSurfaceDescriptor* Picture(size_t, size_t, void* self) {
     auto* t = static_cast<LiveTexture*>(self);
+    std::lock_guard<std::mutex> lock(t->callMu);
     if (t->stopped.load(std::memory_order_acquire) || !t->front || !t->inside) return nullptr;
     auto* frame = static_cast<MotoliiSharedFrame*>(t->front(t->inside));
     if (!frame) return nullptr;
@@ -54,7 +56,11 @@ struct LiveTexture {
     t->told.width = t->told.visible_width = frame->width;
     t->told.height = t->told.visible_height = frame->height;
     t->told.format = kFlutterDesktopPixelFormatBGRA8888;
-    t->told.release_callback = nullptr;
+    // Engine duplicates the DXGI NT handle per frame; close it once Flutter finishes reading.
+    t->told.release_context = frame->handle;
+    t->told.release_callback = +[](void* h) {
+      if (h) CloseHandle(static_cast<HANDLE>(h));
+    };
     // Free through libmotolii.dll's CRT so we never cross DLL heap boundaries.
     if (t->freeFrame) {
       t->freeFrame(frame);
@@ -73,7 +79,13 @@ FlutterDesktopTextureRegistrarRef textures = nullptr;
 
 void UnregisterAsync(std::unique_ptr<LiveTexture> tex) {
   if (!tex) return;
-  tex->stopped.store(true, std::memory_order_release);
+  {
+    // Wait for any in-flight Picture() call to finish before caller closes `inside`.
+    std::lock_guard<std::mutex> lock(tex->callMu);
+    tex->stopped.store(true, std::memory_order_release);
+    tex->inside = nullptr;
+    tex->front = nullptr;
+  }
   if (textures && tex->id >= 0) {
     LiveTexture* raw = tex.release();
     FlutterDesktopTextureRegistrarUnregisterExternalTexture(

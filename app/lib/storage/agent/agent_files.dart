@@ -8,7 +8,13 @@ import 'dart:typed_data';
 import 'package:flutter/painting.dart' show FileImage, ImageProvider;
 
 import 'package:motolii/storage/host_platform.dart'
-    show hostIsWindows, userCacheFolder;
+    show
+        homeFolder,
+        hostIsLinux,
+        hostIsWindows,
+        slashed,
+        userCacheFolder,
+        windowsFontFolders;
 
 /// Returns a Flutter [ImageProvider] for a local image file if it exists, or
 /// null so UI panes never import `dart:io` directly.
@@ -63,15 +69,22 @@ List<String>? _cachedSystemFonts;
 
 List<String> _listSystemFonts() {
   if (_cachedSystemFonts case final cached?) return cached;
+  final home = homeFolder;
   final dirs = hostIsWindows
-      ? ['C:/Windows/Fonts']
+      ? (windowsFontFolders.isNotEmpty
+            ? windowsFontFolders
+            : const ['C:/Windows/Fonts'])
+      : hostIsLinux
+      ? [
+          '/usr/share/fonts',
+          '/usr/local/share/fonts',
+          if (home != null) ...['$home/.local/share/fonts', '$home/.fonts'],
+        ]
       : [
           '/System/Library/Fonts',
           '/System/Library/Fonts/Supplemental',
           '/Library/Fonts',
-          if (Platform.environment['HOME'] case final home?
-              when home.isNotEmpty)
-            '$home/Library/Fonts',
+          if (home != null) '$home/Library/Fonts',
         ];
   // Engine supports .ttf, .otf, and .ttc collections (thorvg_ttc.patch).
   const exts = ['.ttf', '.otf', '.ttc'];
@@ -80,10 +93,13 @@ List<String> _listSystemFonts() {
     final dir = Directory(d);
     if (!dir.existsSync()) continue;
     try {
-      for (final e in dir.listSync()) {
+      for (final e in dir.listSync(
+        recursive: hostIsLinux,
+        followLinks: false,
+      )) {
         if (e is! File) continue;
         final lower = e.path.toLowerCase();
-        if (exts.any(lower.endsWith)) out.add(e.path);
+        if (exts.any(lower.endsWith)) out.add(slashed(e.path));
       }
     } catch (_) {}
   }
@@ -140,6 +156,12 @@ String resolveAgentFontFile(
 
   final defaults = hostIsWindows
       ? const ['C:/Windows/Fonts/arial.ttf', 'C:/Windows/Fonts/segoeui.ttf']
+      : hostIsLinux
+      ? const [
+          '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+          '/usr/share/fonts/TTF/DejaVuSans.ttf',
+          '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+        ]
       : const [
           '/System/Library/Fonts/Supplemental/Arial Unicode.ttf',
           '/System/Library/Fonts/SFNS.ttf',
@@ -158,57 +180,84 @@ String? tryFileUriToPath(String? rawUri) {
   final uri = Uri.tryParse(rawUri);
   if (uri == null || uri.scheme != 'file') return null;
   try {
-    return uri.toFilePath();
+    return slashed(uri.toFilePath());
   } catch (_) {
     return null;
   }
 }
 
+/// Lexically collapses `.` and `..` segments in an absolute path before ancestor walking.
+String _lexicalNormalizeAbsolute(String absPath) {
+  final s = absPath.replaceAll(r'\', '/');
+  var prefix = '';
+  var rest = s;
+  if (RegExp(r'^[A-Za-z]:/').hasMatch(s)) {
+    prefix = s.substring(0, 3);
+    rest = s.substring(3);
+  } else if (s.startsWith('//')) {
+    prefix = '//';
+    rest = s.substring(2);
+  } else if (s.startsWith('/')) {
+    prefix = '/';
+    rest = s.substring(1);
+  }
+  final parts = <String>[];
+  for (final seg in rest.split('/')) {
+    if (seg.isEmpty || seg == '.') continue;
+    if (seg == '..') {
+      if (parts.isNotEmpty) parts.removeLast();
+    } else {
+      parts.add(seg);
+    }
+  }
+  return '$prefix${parts.join('/')}';
+}
+
 String _canonicalizeForBoundary(String rawPath) {
-  final entity = File(rawPath).absolute;
+  final abs = _lexicalNormalizeAbsolute(File(rawPath).absolute.path);
   try {
-    return entity.resolveSymbolicLinksSync();
+    return slashed(File(abs).resolveSymbolicLinksSync());
   } catch (_) {
     // Target does not exist yet (e.g. write_text_file): resolve its nearest existing ancestor.
-    var dir = entity.parent;
-    final tail = <String>[
-      entity.uri.pathSegments.lastWhere((s) => s.isNotEmpty, orElse: () => ''),
-    ];
-    while (!dir.existsSync()) {
-      final parent = dir.parent;
-      if (parent.path == dir.path) break;
-      final seg = dir.uri.pathSegments.lastWhere(
-        (s) => s.isNotEmpty,
-        orElse: () => '',
-      );
+    var cur = abs;
+    final tail = <String>[];
+    while (!FileSystemEntity.isDirectorySync(cur) &&
+        !FileSystemEntity.isFileSync(cur)) {
+      final slash = cur.lastIndexOf('/');
+      if (slash < 0) break;
+      final seg = cur.substring(slash + 1);
+      final parent = slash == 0
+          ? '/'
+          : (slash == 2 && cur.length >= 3 && cur[1] == ':'
+                ? cur.substring(0, 3)
+                : cur.substring(0, slash));
+      if (parent == cur) break;
       if (seg.isNotEmpty) tail.add(seg);
-      dir = parent;
+      cur = parent;
     }
-    var base = dir.path;
+    var base = cur;
     try {
-      if (dir.existsSync()) base = dir.resolveSymbolicLinksSync();
-    } catch (_) {}
-    final normalizedTail = <String>[];
-    for (final seg in tail.reversed) {
-      if (seg.isEmpty || seg == '.') continue;
-      if (seg == '..') {
-        if (normalizedTail.isNotEmpty) normalizedTail.removeLast();
-      } else {
-        normalizedTail.add(seg);
+      if (Directory(cur).existsSync()) {
+        base = slashed(Directory(cur).resolveSymbolicLinksSync());
+      } else if (File(cur).existsSync()) {
+        base = slashed(File(cur).resolveSymbolicLinksSync());
       }
-    }
-    final sep = Platform.pathSeparator;
-    final cleanBase = base.endsWith(sep)
-        ? base.substring(0, base.length - 1)
+    } catch (_) {}
+    final cleanBase = base.endsWith('/') && base.length > 1
+        ? (RegExp(r'^[A-Za-z]:/$').hasMatch(base)
+              ? base
+              : base.substring(0, base.length - 1))
         : base;
-    return normalizedTail.isEmpty
-        ? cleanBase
-        : '$cleanBase$sep${normalizedTail.join(sep)}';
+    if (tail.isEmpty) return cleanBase;
+    final joinedTail = tail.reversed.join('/');
+    return cleanBase.endsWith('/')
+        ? '$cleanBase$joinedTail'
+        : '$cleanBase/$joinedTail';
   }
 }
 
-/// Resolves [rawPath] (absolute or relative to [cwd]) and returns it only if
-/// it resides within [cwd] or one of [additionalRoots]; otherwise returns null.
+/// Resolves [rawPath] (absolute or relative to [cwd]) and returns it (forward-slashed)
+/// only if it resides within [cwd] or one of [additionalRoots]; otherwise returns null.
 String? resolveAgentWorkspacePath(
   String rawPath,
   String cwd,
@@ -218,17 +267,16 @@ String? resolveAgentWorkspacePath(
   if (trimmed.isEmpty) return null;
   final isAbs =
       trimmed.startsWith('/') ||
-      trimmed.startsWith('\\') ||
+      trimmed.startsWith(r'\') ||
       RegExp(r'^[A-Za-z]:[/\\]').hasMatch(trimmed);
   final candidate = isAbs ? trimmed : '$cwd${Platform.pathSeparator}$trimmed';
   final canonical = _canonicalizeForBoundary(candidate);
-  final sep = Platform.pathSeparator;
   final normCand = hostIsWindows ? canonical.toLowerCase() : canonical;
   for (final root in [cwd, ...additionalRoots]) {
     if (root.trim().isEmpty) continue;
     final rawRoot = _canonicalizeForBoundary(root);
     final normRoot = hostIsWindows ? rawRoot.toLowerCase() : rawRoot;
-    final prefix = normRoot.endsWith(sep) ? normRoot : '$normRoot$sep';
+    final prefix = normRoot.endsWith('/') ? normRoot : '$normRoot/';
     if (normCand == normRoot || normCand.startsWith(prefix)) {
       return canonical;
     }
