@@ -2,6 +2,11 @@
 // Python runner describe/render/reload/analyze, and 1080p round-trip timing).
 #include "community/worker/worker_fx.h"
 
+#include <backend/PixelBufferDescriptor.h>
+#include <filament/Engine.h>
+#include <filament/RenderTarget.h>
+#include <filament/Renderer.h>
+#include <filament/Texture.h>
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -13,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "gpu/gpu_interop.h"
 #include "shelf/shelf_folders.h"
 
 namespace motolii {
@@ -296,6 +302,176 @@ TEST(WorkerFx, DenoWebGpuGuiHookRaymarchDepthAnd1080pBench) {
       "[WorkerFx Bench] 1080p Deno WebGPU 3D raymarch (RGBA+Depth): %.2f ms/frame\n",
       avg_ms);
   EXPECT_LT(avg_ms, 100.0);
+}
+
+TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
+  if (!worker_gpu_supported()) {
+    GTEST_SKIP() << "GPU surface sharing not supported on this platform";
+  }
+  const auto runners = doc_folders("runners");
+  ASSERT_FALSE(runners.empty());
+  const auto bars_py =
+      (runners.front() / "examples" / "gpu_rgb_bars.py").generic_string();
+  const auto wave_py =
+      (runners.front() / "examples" / "gpu_mirror_filter.py").generic_string();
+  ASSERT_TRUE(std::filesystem::is_regular_file(bars_py));
+  ASSERT_TRUE(std::filesystem::is_regular_file(wave_py));
+
+  const WorkerDescribe d_bars = worker_fx_describe(bars_py);
+  ASSERT_TRUE(d_bars.ok) << d_bars.error;
+  EXPECT_TRUE(d_bars.supports_gpu_surface);
+  EXPECT_FALSE(d_bars.needs_input);
+
+  Stage s = open_stage(300, 120);
+  if (!s.engine || !interop::device(s.engine)) {
+    close_stage(s);
+    GTEST_SKIP() << "WebGPU device unavailable";
+  }
+
+  auto make_target = [&](uint32_t w, uint32_t h, filament::Texture*& tex,
+                         filament::RenderTarget*& rt) {
+    tex = filament::Texture::Builder()
+              .width(w)
+              .height(h)
+              .levels(1)
+              .format(filament::Texture::InternalFormat::RGBA8)
+              .usage(filament::Texture::Usage::COLOR_ATTACHMENT |
+                     filament::Texture::Usage::SAMPLEABLE |
+                     filament::Texture::Usage::BLIT_SRC)
+              .build(*s.engine);
+    rt = filament::RenderTarget::Builder()
+             .texture(filament::RenderTarget::AttachmentPoint::COLOR, tex)
+             .build(*s.engine);
+  };
+
+  auto read_rt = [&](filament::RenderTarget* rt, uint32_t w, uint32_t h) {
+    std::vector<uint8_t> px((size_t)w * h * 4, 0);
+    s.renderer->readPixels(
+        rt, 0, 0, w, h,
+        filament::backend::PixelBufferDescriptor::make(
+            px.data(), px.size(), filament::backend::PixelDataFormat::RGBA,
+            filament::backend::PixelDataType::UBYTE, [](void const*, size_t) {}));
+    s.engine->flushAndWait();
+    return px;
+  };
+
+  // 1. Generator -> Motolii GPU zero-copy (verify RGB channel order, zero SHM).
+  filament::Texture* mid_tex = nullptr;
+  filament::RenderTarget* mid_rt = nullptr;
+  filament::Texture* out_tex = nullptr;
+  filament::RenderTarget* out_rt = nullptr;
+  make_target(300, 120, mid_tex, mid_rt);
+  make_target(300, 120, out_tex, out_rt);
+
+  {
+    auto run_bars = worker_fx_open(s, bars_py);
+    auto run_wave = worker_fx_open(s, wave_py);
+    s.now = 0.0;
+    worker_fx_draw_step(s, *run_bars, nullptr, mid_rt, {}, 300, 120);
+    EXPECT_TRUE(run_bars->last_used_gpu);
+    EXPECT_TRUE(run_bars->shm.path().empty());
+
+    const auto mid_px = read_rt(mid_rt, 300, 120);
+    auto px_at = [&](const std::vector<uint8_t>& buf, uint32_t x, uint32_t y) {
+      const size_t o = ((size_t)y * 300u + x) * 4u;
+      return std::array<int, 4>{buf[o], buf[o + 1], buf[o + 2], buf[o + 3]};
+    };
+    const auto left = px_at(mid_px, 40, 60);
+    const auto center = px_at(mid_px, 150, 60);
+    const auto right = px_at(mid_px, 260, 60);
+    // Left = Red, Center = Green, Right = Blue (catches any BGRA/RGBA swap!).
+    EXPECT_GT(left[0], 200);
+    EXPECT_LT(left[2], 120);
+    EXPECT_GT(center[1], 200);
+    EXPECT_LT(center[0], 120);
+    EXPECT_GT(right[2], 200);
+    EXPECT_LT(right[0], 120);
+
+    // 2. Motolii GPU -> gpuIn IOSurface -> Python -> gpuOut IOSurface -> Motolii GPU.
+    worker_fx_draw_step(s, *run_wave, mid_tex, out_rt, {}, 300, 120);
+    EXPECT_TRUE(run_wave->last_used_gpu);
+    EXPECT_TRUE(run_wave->shm.path().empty());
+    const auto out_px = read_rt(out_rt, 300, 120);
+    const auto out_left = px_at(out_px, 40, 60);
+    const auto out_right = px_at(out_px, 260, 60);
+    EXPECT_GT(out_left[0], 200);
+    EXPECT_GT(out_right[2], 200);
+
+    // 2b. External worker-returned GPU surface handle (Syphon/Metal/vork path)
+    //     plus straight-alpha GPU premultiply shader (`kPremulWgsl`).
+    TempPy ext_py(
+        "gpu_ext_return.py",
+        "TITLE = 'GPU Ext Return'\n"
+        "NEEDS_INPUT = True\n"
+        "GPU_SURFACE = True\n"
+        "def render(ctx):\n"
+        "  if ctx.gpu_in and ctx.gpu_in.get('kind') == 'iosurface':\n"
+        "    ctx.external_gpu_out = {'kind': 'iosurface', 'id': ctx.gpu_in['id'], 'premultiplied': False}\n");
+    auto run_ext = worker_fx_open(s, ext_py.file.generic_string());
+    worker_fx_draw_step(s, *run_ext, mid_tex, out_rt, {}, 300, 120);
+    EXPECT_TRUE(run_ext->last_used_gpu);
+    EXPECT_TRUE(run_ext->gpu_ext.valid());
+    const auto ext_px = read_rt(out_rt, 300, 120);
+    EXPECT_GT(px_at(ext_px, 40, 60)[0], 200);
+    EXPECT_GT(px_at(ext_px, 150, 60)[1], 200);
+    EXPECT_GT(px_at(ext_px, 260, 60)[2], 200);
+  }
+
+  s.engine->destroy(mid_rt);
+  s.engine->destroy(mid_tex);
+  s.engine->destroy(out_rt);
+  s.engine->destroy(out_tex);
+
+  // 3. 1080p & 4K GPU zero-copy round-trip benchmark (IPC + IOSurface lock + GPU draw).
+  TempPy bench_py(
+      "gpu_zero_copy_bench.py",
+      "TITLE = 'GPU Zero-Copy Bench'\n"
+      "NEEDS_INPUT = False\n"
+      "GPU_SURFACE = True\n"
+      "def render(ctx):\n"
+      "  if ctx.gpu_out and ctx.gpu_out.get('kind') == 'iosurface':\n"
+      "    with ctx.lock_gpu_out(premultiplied=True) as surf:\n"
+      "      surf.view[0] = ctx.frame & 255\n"
+      "      surf.view[3] = 255\n");
+
+  for (auto [bw, bh, label] : std::vector<std::tuple<uint32_t, uint32_t, const char*>>{
+           {1920u, 1080u, "1080p"}, {3840u, 2160u, "4K"}}) {
+    filament::Texture* btex = nullptr;
+    filament::RenderTarget* brt = nullptr;
+    make_target(bw, bh, btex, brt);
+    {
+      auto run = worker_fx_open(s, bench_py.file.generic_string());
+      // Warmup (process startup + IOSurface allocation + Dawn import).
+      s.now = 0.0;
+      worker_fx_draw_step(s, *run, nullptr, brt, {}, bw, bh);
+      ASSERT_TRUE(run->last_used_gpu);
+      s.engine->flushAndWait();
+
+      constexpr int kFrames = 20;
+      const auto t0 = std::chrono::steady_clock::now();
+      for (int i = 1; i <= kFrames; ++i) {
+        s.now = i / 120.0;
+        worker_fx_draw_step(s, *run, nullptr, brt, {}, bw, bh);
+      }
+      s.engine->flushAndWait();
+      const double avg_ms =
+          std::chrono::duration<double, std::milli>(
+              std::chrono::steady_clock::now() - t0)
+              .count() /
+          kFrames;
+      std::fprintf(
+          stderr,
+          "[WorkerFx GPU Zero-Copy Bench] %s (%ux%u) IOSurface->Dawn draw: "
+          "%.2f ms/frame (%.0f FPS)\n",
+          label, bw, bh, avg_ms, avg_ms > 0.0 ? 1000.0 / avg_ms : 0.0);
+      // 120fps budget is 8.33 ms/frame!
+      EXPECT_LT(avg_ms, 8.33);
+    }
+    s.engine->destroy(brt);
+    s.engine->destroy(btex);
+  }
+
+  close_stage(s);
 }
 
 }  // namespace

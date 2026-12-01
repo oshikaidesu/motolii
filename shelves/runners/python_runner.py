@@ -8,6 +8,8 @@ Protocol v1 (newline-delimited JSON on stdin/stdout + mmap frame buffers):
   - reload   : reload the user script module and return updated describe payload
 """
 
+import contextlib
+import ctypes
 import importlib.util
 import inspect
 import json
@@ -21,6 +23,130 @@ try:
     import numpy as _np
 except Exception:
     _np = None
+
+
+class _IOSurfaceBridge:
+    """Zero-copy macOS IOSurface access using stdlib ctypes (zero pip deps)."""
+
+    def __init__(self):
+        self._ready = False
+        self._cache = {}
+        if sys.platform != "darwin":
+            return
+        try:
+            ios = ctypes.CDLL(
+                "/System/Library/Frameworks/IOSurface.framework/IOSurface"
+            )
+            cf = ctypes.CDLL(
+                "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+            )
+            ios.IOSurfaceLookup.argtypes = [ctypes.c_uint32]
+            ios.IOSurfaceLookup.restype = ctypes.c_void_p
+            ios.IOSurfaceLock.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_uint32,
+                ctypes.POINTER(ctypes.c_uint32),
+            ]
+            ios.IOSurfaceLock.restype = ctypes.c_int
+            ios.IOSurfaceUnlock.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_uint32,
+                ctypes.POINTER(ctypes.c_uint32),
+            ]
+            ios.IOSurfaceUnlock.restype = ctypes.c_int
+            ios.IOSurfaceGetBaseAddress.argtypes = [ctypes.c_void_p]
+            ios.IOSurfaceGetBaseAddress.restype = ctypes.c_void_p
+            ios.IOSurfaceGetBytesPerRow.argtypes = [ctypes.c_void_p]
+            ios.IOSurfaceGetBytesPerRow.restype = ctypes.c_size_t
+            ios.IOSurfaceGetAllocSize.argtypes = [ctypes.c_void_p]
+            ios.IOSurfaceGetAllocSize.restype = ctypes.c_size_t
+            ios.IOSurfaceGetWidth.argtypes = [ctypes.c_void_p]
+            ios.IOSurfaceGetWidth.restype = ctypes.c_size_t
+            ios.IOSurfaceGetHeight.argtypes = [ctypes.c_void_p]
+            ios.IOSurfaceGetHeight.restype = ctypes.c_size_t
+            cf.CFRelease.argtypes = [ctypes.c_void_p]
+            cf.CFRelease.restype = None
+            self._ios = ios
+            self._cf = cf
+            self._ready = True
+        except Exception:
+            self._ready = False
+
+    def lookup(self, surf_id):
+        if not self._ready or not surf_id:
+            return None
+        sid = int(surf_id)
+        ref = self._cache.get(sid)
+        if ref:
+            return ref
+        ref = self._ios.IOSurfaceLookup(ctypes.c_uint32(sid))
+        if not ref:
+            return None
+        if len(self._cache) >= 8:
+            old_id, old_ref = next(iter(self._cache.items()))
+            del self._cache[old_id]
+            self._cf.CFRelease(old_ref)
+        self._cache[sid] = ref
+        return ref
+
+    def close(self):
+        if self._ready:
+            for ref in self._cache.values():
+                try:
+                    self._cf.CFRelease(ref)
+                except Exception:
+                    pass
+        self._cache.clear()
+
+    @contextlib.contextmanager
+    def lock(self, desc, readonly=False):
+        if not desc or desc.get("kind") != "iosurface":
+            raise RuntimeError("GPU surface lock requires a macOS IOSurface descriptor")
+        ref = self.lookup(desc.get("id"))
+        if not ref:
+            raise RuntimeError(f"IOSurfaceLookup failed for id={desc.get('id')}")
+        opts = 1 if readonly else 0  # kIOSurfaceLockReadOnly = 1
+        rc = self._ios.IOSurfaceLock(ref, opts, None)
+        if rc != 0:
+            raise RuntimeError(f"IOSurfaceLock failed: {rc}")
+        raw_mv = None
+        mv = None
+        try:
+            base = self._ios.IOSurfaceGetBaseAddress(ref)
+            alloc = int(self._ios.IOSurfaceGetAllocSize(ref))
+            bpr = int(self._ios.IOSurfaceGetBytesPerRow(ref))
+            w = int(self._ios.IOSurfaceGetWidth(ref))
+            h = int(self._ios.IOSurfaceGetHeight(ref))
+            raw = (ctypes.c_uint8 * alloc).from_address(base)
+            raw_mv = memoryview(raw)
+            mv = raw_mv.cast("B")
+            np_view = None
+            if _np is not None:
+                np_view = _np.ndarray(
+                    shape=(h, w, 4),
+                    dtype=_np.uint8,
+                    buffer=mv,
+                    strides=(bpr, 4, 1),
+                )
+            yield _LockedSurface(mv, bpr, w, h, desc.get("format", "bgra8"), np_view)
+        finally:
+            if mv is not None:
+                mv.release()
+            if raw_mv is not None:
+                raw_mv.release()
+            self._ios.IOSurfaceUnlock(ref, opts, None)
+
+
+class _LockedSurface:
+    __slots__ = ("view", "bytes_per_row", "width", "height", "format", "np")
+
+    def __init__(self, view, bpr, w, h, fmt, np_view):
+        self.view = view
+        self.bytes_per_row = bpr
+        self.width = w
+        self.height = h
+        self.format = fmt
+        self.np = np_view
 
 _HEADER_TRACK = re.compile(
     r"^\s*#\s*--(track|check|color|select|text)@([A-Za-z0-9_]+)\s*:\s*(.+)$"
@@ -173,9 +299,15 @@ class RenderContext:
         "depth_out",
         "has_input",
         "wrote_depth",
+        "gpu_in",
+        "gpu_out",
+        "used_gpu_out",
+        "gpu_out_premultiplied",
+        "external_gpu_out",
+        "_iosurface",
     )
 
-    def __init__(self):
+    def __init__(self, iosurface=None):
         self.width = 0
         self.height = 0
         self.time = 0.0
@@ -194,6 +326,24 @@ class RenderContext:
         self.depth_out = None
         self.has_input = False
         self.wrote_depth = False
+        self.gpu_in = None
+        self.gpu_out = None
+        self.used_gpu_out = False
+        self.gpu_out_premultiplied = True
+        self.external_gpu_out = None
+        self._iosurface = iosurface
+
+    @contextlib.contextmanager
+    def lock_gpu_in(self):
+        with self._iosurface.lock(self.gpu_in, readonly=True) as surf:
+            yield surf
+
+    @contextlib.contextmanager
+    def lock_gpu_out(self, premultiplied=True):
+        with self._iosurface.lock(self.gpu_out, readonly=False) as surf:
+            yield surf
+            self.used_gpu_out = True
+            self.gpu_out_premultiplied = bool(premultiplied)
 
 
 def _load_module(script_path):
@@ -218,6 +368,9 @@ def _describe_module(script_path, mod):
     needs_camera = bool(getattr(mod, "NEEDS_CAMERA", False))
     needs_audio = bool(getattr(mod, "NEEDS_AUDIO", False))
     supports_analyze = callable(getattr(mod, "analyze", None))
+    supports_gpu_surface = bool(
+        getattr(mod, "GPU_SURFACE", getattr(mod, "SUPPORTS_GPU_SURFACE", False))
+    )
     return {
         "ok": True,
         "title": mod_title,
@@ -228,6 +381,7 @@ def _describe_module(script_path, mod):
         "needsCamera": needs_camera,
         "needsAudio": needs_audio,
         "supportsAnalyze": supports_analyze,
+        "supportsGpuSurface": supports_gpu_surface,
     }
 
 
@@ -264,6 +418,7 @@ def main():
         return 1
     script_path = sys.argv[1]
     shm = _ShmMap()
+    iosurf = _IOSurfaceBridge()
     mod = None
 
     def ensure_mod():
@@ -273,7 +428,15 @@ def main():
         return mod
 
     # Readiness banner so the host knows the runner process is up.
-    _send({"ok": True, "ready": True, "runner": "python", "numpy": _np is not None})
+    _send(
+        {
+            "ok": True,
+            "ready": True,
+            "runner": "python",
+            "numpy": _np is not None,
+            "iosurface": iosurf._ready,
+        }
+    )
 
     try:
         for raw_line in sys.stdin:
@@ -302,8 +465,8 @@ def main():
                         continue
                     w = int(req["width"])
                     h = int(req["height"])
-                    shm_path = req["shmPath"]
-                    shm_size = int(req["shmSize"])
+                    shm_path = req.get("shmPath") or ""
+                    shm_size = int(req.get("shmSize", 0))
                     in_off = int(req.get("inOffset", 0))
                     out_off = int(req.get("outOffset", 0))
                     depth_in_off = int(req.get("depthInOffset", -1))
@@ -311,8 +474,7 @@ def main():
                     px_bytes = w * h * 4
                     depth_bytes = w * h * 4
 
-                    mm = shm.ensure(shm_path, shm_size)
-                    ctx = RenderContext()
+                    ctx = RenderContext(iosurface=iosurf)
                     ctx.width = w
                     ctx.height = h
                     ctx.time = float(req.get("time", 0.0))
@@ -324,34 +486,50 @@ def main():
                     ctx.camera = req.get("camera") or {}
                     ctx.layers = req.get("layers") or []
                     ctx.has_input = bool(req.get("hasInput", False))
+                    ctx.gpu_in = req.get("gpuIn")
+                    ctx.gpu_out = req.get("gpuOut")
 
-                    in_mv = memoryview(mm)[in_off : in_off + px_bytes]
-                    out_mv = memoryview(mm)[out_off : out_off + px_bytes]
-                    d_in_mv = (
-                        memoryview(mm)[depth_in_off : depth_in_off + depth_bytes].cast("f")
-                        if depth_in_off >= 0
-                        else None
-                    )
-                    d_out_mv = (
-                        memoryview(mm)[depth_out_off : depth_out_off + depth_bytes].cast("f")
-                        if depth_out_off >= 0
-                        else None
-                    )
-                    ctx.input = in_mv
-                    ctx.output = out_mv
-                    ctx.depth_in = d_in_mv
-                    ctx.depth_out = d_out_mv
-                    if _np is not None:
-                        ctx.np_in = _np.frombuffer(in_mv, dtype=_np.uint8).reshape((h, w, 4))
-                        ctx.np_out = _np.frombuffer(out_mv, dtype=_np.uint8).reshape((h, w, 4))
-                        if d_in_mv is not None:
-                            ctx.depth_in = _np.frombuffer(d_in_mv, dtype=_np.float32).reshape((h, w))
-                        if d_out_mv is not None:
-                            ctx.depth_out = _np.frombuffer(d_out_mv, dtype=_np.float32).reshape((h, w))
+                    in_mv = out_mv = d_in_mv = d_out_mv = None
+                    if shm_path and shm_size > 0:
+                        mm = shm.ensure(shm_path, shm_size)
+                        if in_off + px_bytes <= shm_size:
+                            in_mv = memoryview(mm)[in_off : in_off + px_bytes]
+                        if out_off + px_bytes <= shm_size:
+                            out_mv = memoryview(mm)[out_off : out_off + px_bytes]
+                        if depth_in_off >= 0 and depth_in_off + depth_bytes <= shm_size:
+                            d_in_mv = memoryview(mm)[
+                                depth_in_off : depth_in_off + depth_bytes
+                            ].cast("f")
+                        if depth_out_off >= 0 and depth_out_off + depth_bytes <= shm_size:
+                            d_out_mv = memoryview(mm)[
+                                depth_out_off : depth_out_off + depth_bytes
+                            ].cast("f")
+                        ctx.input = in_mv
+                        ctx.output = out_mv
+                        ctx.depth_in = d_in_mv
+                        ctx.depth_out = d_out_mv
+                        if _np is not None:
+                            if in_mv is not None:
+                                ctx.np_in = _np.frombuffer(in_mv, dtype=_np.uint8).reshape(
+                                    (h, w, 4)
+                                )
+                            if out_mv is not None:
+                                ctx.np_out = _np.frombuffer(out_mv, dtype=_np.uint8).reshape(
+                                    (h, w, 4)
+                                )
+                            if d_in_mv is not None:
+                                ctx.depth_in = _np.frombuffer(
+                                    d_in_mv, dtype=_np.float32
+                                ).reshape((h, w))
+                            if d_out_mv is not None:
+                                ctx.depth_out = _np.frombuffer(
+                                    d_out_mv, dtype=_np.float32
+                                ).reshape((h, w))
 
                     try:
                         ret = fn(ctx)
-                        _copy_returned_image(ret, out_mv, ctx.np_out, w, h)
+                        if not ctx.used_gpu_out and ctx.external_gpu_out is None and out_mv is not None:
+                            _copy_returned_image(ret, out_mv, ctx.np_out, w, h)
                     finally:
                         ctx.np_in = None
                         ctx.np_out = None
@@ -363,10 +541,18 @@ def main():
                             d_in_mv.release()
                         if d_out_mv is not None:
                             d_out_mv.release()
-                        in_mv.release()
-                        out_mv.release()
+                        if in_mv is not None:
+                            in_mv.release()
+                        if out_mv is not None:
+                            out_mv.release()
 
-                    _send({"ok": True, "hasDepth": bool(ctx.wrote_depth)})
+                    reply = {"ok": True, "hasDepth": bool(ctx.wrote_depth)}
+                    if ctx.external_gpu_out is not None:
+                        reply["gpuOut"] = ctx.external_gpu_out
+                    elif ctx.used_gpu_out:
+                        reply["usedGpuOut"] = True
+                        reply["premultiplied"] = bool(ctx.gpu_out_premultiplied)
+                    _send(reply)
                 elif op == "analyze":
                     m = ensure_mod()
                     fn = getattr(m, "analyze", None)
@@ -385,6 +571,7 @@ def main():
                 tb = traceback.format_exc(limit=4)
                 _send({"ok": False, "error": f"{exc}\n{tb}"})
     finally:
+        iosurf.close()
         shm.close()
     return 0
 

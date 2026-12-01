@@ -458,8 +458,9 @@ target_link_libraries(motolii_community_jolt PRIVATE Jolt::Jolt)
 add_library(motolii_community_worker STATIC
   community/worker/worker_shm.cpp
   community/worker/worker_proc.cpp
+  $<IF:$<BOOL:${APPLE}>,community/worker/worker_gpu_mac.mm,$<IF:$<BOOL:${WIN32}>,community/worker/worker_gpu_win.cpp,community/worker/worker_gpu_stub.cpp>>
   community/worker/worker_fx.cpp)
-target_link_libraries(motolii_community_worker PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs motolii_stage_effects)
+target_link_libraries(motolii_community_worker PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs motolii_gpu motolii_stage_effects)
 
 # Adapter: script runner code run as it is.
 add_library(motolii_community_script_runner STATIC

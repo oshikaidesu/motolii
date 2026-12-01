@@ -27,6 +27,7 @@
 #include "base/file_read.h"
 #include "base/json.h"
 #include "community/isf/isf.h"
+#include "gpu/gpu_interop.h"
 #include "gpu/screen_interop.h"
 #include "shelf/shelf_folders.h"
 
@@ -245,6 +246,8 @@ WorkerDescribe parse_describe_json(const std::string& json_line,
     desc.needs_audio = d["needsAudio"].GetBool();
   if (d.HasMember("supportsAnalyze") && d["supportsAnalyze"].IsBool())
     desc.supports_analyze = d["supportsAnalyze"].GetBool();
+  if (d.HasMember("supportsGpuSurface") && d["supportsGpuSurface"].IsBool())
+    desc.supports_gpu_surface = d["supportsGpuSurface"].GetBool();
 
   if (d.HasMember("params") && d["params"].IsArray()) {
     for (const auto& item : d["params"].GetArray()) {
@@ -488,7 +491,7 @@ bool read_texture_to_shm(Stage& s, WorkerFxRun& r, Texture* src, uint32_t w,
 constexpr const char* kZMergeWgsl = R"(
 struct Params {
   cameraNear: f32,
-  pad0: f32,
+  premul: f32,
   pad1: f32,
   pad2: f32,
 };
@@ -502,8 +505,9 @@ struct Params {
 
 @fragment
 fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
-  let col = textureSampleLevel(srcColor, srcSamp, uv, 0.0);
+  var col = textureSampleLevel(srcColor, srcSamp, uv, 0.0);
   if (col.a <= 1e-4) { return vec4f(0.0); }
+  if (p.premul > 0.5) { col = vec4f(col.rgb * col.a, col.a); }
   let wz = textureSampleLevel(srcDepth, depthDataSamp, uv, 0.0).r;
   if (wz <= 0.0) { return vec4f(0.0); }
   let dims = vec2f(textureDimensions(sceneDepth));
@@ -514,6 +518,17 @@ fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) 
     if (wz >= sceneZ) { return vec4f(0.0); }
   }
   return col;
+}
+)";
+
+constexpr const char* kPremulWgsl = R"(
+@group(0) @binding(0) var srcColor: texture_2d<f32>;
+@group(0) @binding(1) var srcSamp: sampler;
+
+@fragment
+fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  let col = textureSampleLevel(srcColor, srcSamp, uv, 0.0);
+  return vec4f(col.rgb * col.a, col.a);
 }
 )";
 
@@ -543,13 +558,30 @@ WorkerCamera camera_of(Stage& s) {
   return out;
 }
 
+void write_gpu_surface_json(rapidjson::Writer<rapidjson::StringBuffer>& wr,
+                            const char* key, const WorkerGpuSurface& s,
+                            bool premultiplied) {
+  wr.Key(key), wr.StartObject();
+  wr.Key("kind"), wr.String(s.kind.c_str());
+  if (s.handle_id != 0) wr.Key("id"), wr.Uint64(s.handle_id);
+  if (!s.handle_name.empty()) wr.Key("name"), wr.String(s.handle_name.c_str());
+  wr.Key("width"), wr.Uint(s.width);
+  wr.Key("height"), wr.Uint(s.height);
+  wr.Key("bytesPerRow"), wr.Uint(s.bytes_per_row);
+  wr.Key("format"), wr.String(s.format.c_str());
+  wr.Key("premultiplied"), wr.Bool(premultiplied);
+  wr.EndObject();
+}
+
 std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
                                  double duration_sec, int frame, double fps,
                                  const std::string& shm_path, size_t shm_size,
                                  size_t in_offset, size_t out_offset,
                                  int64_t depth_out_offset, bool has_input,
                                  const WorkerCamera& cam,
-                                 const std::map<std::string, double>& params) {
+                                 const std::map<std::string, double>& params,
+                                 const WorkerGpuSurface* gpu_in = nullptr,
+                                 const WorkerGpuSurface* gpu_out = nullptr) {
   rapidjson::StringBuffer sb;
   rapidjson::Writer<rapidjson::StringBuffer> wr(sb);
   wr.StartObject();
@@ -566,6 +598,10 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
   wr.Key("outOffset"), wr.Uint64((uint64_t)out_offset);
   wr.Key("depthOutOffset"), wr.Int64(depth_out_offset);
   wr.Key("hasInput"), wr.Bool(has_input);
+  if (gpu_in && gpu_in->valid())
+    write_gpu_surface_json(wr, "gpuIn", *gpu_in, true);
+  if (gpu_out && gpu_out->valid())
+    write_gpu_surface_json(wr, "gpuOut", *gpu_out, true);
   if (cam.valid) {
     wr.Key("camera"), wr.StartObject();
     wr.Key("near"), wr.Double(cam.near_plane);
@@ -594,10 +630,15 @@ WorkerFxRun::~WorkerFxRun() {
   proc.stop();
   shm.close();
   if (stage && stage->engine) {
+    worker_gpu_destroy(stage->engine, gpu_in);
+    worker_gpu_destroy(stage->engine, gpu_out[0]);
+    worker_gpu_destroy(stage->engine, gpu_out[1]);
+    worker_gpu_destroy(stage->engine, gpu_ext);
     const bool had_tex =
         read_tex != nullptr || out_tex != nullptr || out_depth_tex != nullptr;
     if (had_tex) interop::invalidate_textures(stage->engine);
     if (zmerge) interop::drop(stage->engine, zmerge), zmerge = nullptr;
+    if (premul) interop::drop(stage->engine, premul), premul = nullptr;
     if (read_rt) stage->engine->destroy(read_rt);
     if (read_tex) stage->engine->destroy(read_tex);
     if (out_tex) stage->engine->destroy(out_tex);
@@ -740,7 +781,9 @@ bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba,
 void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
                          RenderTarget* to, const ScreenNumbers& numbers,
                          uint32_t w, uint32_t h) {
-  auto passthrough = [&]() { screen_place(s, from, to, w, h, nullptr); };
+  auto passthrough = [&]() {
+    if (from) screen_place(s, from, to, w, h, nullptr);
+  };
   if (!w || !h) return passthrough();
 
   const bool exporting = s.desk.w == 0;
@@ -772,11 +815,35 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
 
   const size_t px_bytes = (size_t)rw * rh * 4;
   const bool want_depth = r.desc.outputs_depth;
-  if (!r.shm.ensure(px_bytes * (want_depth ? 3 : 2))) return passthrough();
+  const bool want_gpu = r.desc.supports_gpu_surface && worker_gpu_supported() &&
+                        interop::device(s.engine) != nullptr;
+  const bool has_input = r.desc.needs_input && from != nullptr;
 
   const auto t0 = std::chrono::steady_clock::now();
-  const bool has_input = r.desc.needs_input && from != nullptr;
-  if (has_input &&
+
+  WorkerGpuSurface* gpu_in_ptr = nullptr;
+  WorkerGpuSurface* gpu_out_ptr = nullptr;
+  if (want_gpu) {
+    WorkerGpuSurface& slot = r.gpu_out[r.gpu_out_idx];
+    if (worker_gpu_allocate(s.engine, slot, rw, rh, false)) {
+      gpu_out_ptr = &slot;
+      if (has_input) {
+        if (worker_gpu_allocate(s.engine, r.gpu_in, rw, rh, true)) {
+          screen_place(s, from, r.gpu_in.render_target, rw, rh, nullptr);
+          s.engine->flushAndWait();
+          gpu_in_ptr = &r.gpu_in;
+        } else {
+          gpu_out_ptr = nullptr;
+        }
+      }
+    }
+  }
+
+  const bool need_shm = !gpu_out_ptr || want_depth;
+  if (need_shm && !r.shm.ensure(px_bytes * (want_depth ? 3 : 2)))
+    return passthrough();
+
+  if (has_input && !gpu_in_ptr &&
       !read_texture_to_shm(s, r, from, rw, rh, r.shm.data(), px_bytes))
     return passthrough();
 
@@ -784,8 +851,10 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   const int frame = (int)std::llround(s.now * fps);
   const WorkerCamera cam = camera_of(s);
   const std::string req = build_render_request(
-      rw, rh, s.now, 0.0, frame, fps, r.shm.path(), r.shm.size(), 0, px_bytes,
-      want_depth ? (int64_t)(px_bytes * 2) : -1, has_input, cam, params);
+      rw, rh, s.now, 0.0, frame, fps, need_shm ? r.shm.path() : "",
+      need_shm ? r.shm.size() : 0, 0, px_bytes,
+      want_depth ? (int64_t)(px_bytes * 2) : -1, has_input, cam, params,
+      gpu_in_ptr, gpu_out_ptr);
   if (!r.proc.write_line(req, timeout_ms)) {
     r.proc.stop();
     r.stuck = cur_sig;
@@ -829,33 +898,75 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     }
   }
 
-  auto* upload = new std::vector<uint8_t>(px_bytes);
-  std::memcpy(upload->data(), r.shm.data() + px_bytes, px_bytes);
-  premultiply_rgba8(upload->data(), upload->size());
+  Texture* color_tex = nullptr;
+  bool needs_premul = false;
+  r.last_used_gpu = false;
 
-  if (!r.out_tex || r.out_w != rw || r.out_h != rh) {
-    if (r.out_tex) s.engine->destroy(r.out_tex), r.out_tex = nullptr;
-    r.out_tex =
-        Texture::Builder()
-            .width(rw)
-            .height(rh)
-            .levels(1)
-            .format(Texture::InternalFormat::RGBA8)
-            .usage(Texture::Usage::SAMPLEABLE | Texture::Usage::UPLOADABLE)
-            .build(*s.engine);
-    r.out_w = rw;
-    r.out_h = rh;
+  // 1. Worker-owned external GPU surface (e.g. Syphon / Metal / Spout2 / vork).
+  if (d.HasMember("gpuOut") && d["gpuOut"].IsObject()) {
+    const auto& go = d["gpuOut"];
+    const std::string kind =
+        (go.HasMember("kind") && go["kind"].IsString()) ? go["kind"].GetString()
+                                                        : "";
+    const uint64_t id = (go.HasMember("id") && go["id"].IsUint64())
+                            ? go["id"].GetUint64()
+                            : 0;
+    const std::string name = (go.HasMember("name") && go["name"].IsString())
+                                 ? go["name"].GetString()
+                                 : "";
+    const bool is_premul =
+        !(go.HasMember("premultiplied") && go["premultiplied"].IsBool() &&
+          !go["premultiplied"].GetBool());
+    if (worker_gpu_import(s.engine, r.gpu_ext, kind, id, name)) {
+      color_tex = r.gpu_ext.texture;
+      needs_premul = !is_premul;
+      r.last_used_gpu = true;
+    }
   }
-  r.out_tex->setImage(
-      *s.engine, 0,
-      backend::PixelBufferDescriptor(
-          upload->data(), upload->size(), backend::PixelDataFormat::RGBA,
-          backend::PixelDataType::UBYTE,
-          [](void*, size_t, void* user) {
-            delete static_cast<std::vector<uint8_t>*>(user);
-          },
-          upload));
-  const bool has_depth = want_depth && d.HasMember("hasDepth") &&
+  // 2. Host-allocated zero-copy GPU surface filled by the worker.
+  if (!color_tex && gpu_out_ptr && d.HasMember("usedGpuOut") &&
+      d["usedGpuOut"].IsBool() && d["usedGpuOut"].GetBool()) {
+    const bool is_premul =
+        !(d.HasMember("premultiplied") && d["premultiplied"].IsBool() &&
+          !d["premultiplied"].GetBool());
+    color_tex = gpu_out_ptr->texture;
+    needs_premul = !is_premul;
+    r.gpu_out_idx = 1 - r.gpu_out_idx;
+    r.last_used_gpu = true;
+  }
+  // 3. SHM fallback when the worker does not use GPU surfaces.
+  if (!color_tex) {
+    if (!need_shm || r.shm.size() < px_bytes * 2) return passthrough();
+    auto* upload = new std::vector<uint8_t>(px_bytes);
+    std::memcpy(upload->data(), r.shm.data() + px_bytes, px_bytes);
+    premultiply_rgba8(upload->data(), upload->size());
+
+    if (!r.out_tex || r.out_w != rw || r.out_h != rh) {
+      if (r.out_tex) s.engine->destroy(r.out_tex), r.out_tex = nullptr;
+      r.out_tex =
+          Texture::Builder()
+              .width(rw)
+              .height(rh)
+              .levels(1)
+              .format(Texture::InternalFormat::RGBA8)
+              .usage(Texture::Usage::SAMPLEABLE | Texture::Usage::UPLOADABLE)
+              .build(*s.engine);
+      r.out_w = rw;
+      r.out_h = rh;
+    }
+    r.out_tex->setImage(
+        *s.engine, 0,
+        backend::PixelBufferDescriptor(
+            upload->data(), upload->size(), backend::PixelDataFormat::RGBA,
+            backend::PixelDataType::UBYTE,
+            [](void*, size_t, void* user) {
+              delete static_cast<std::vector<uint8_t>*>(user);
+            },
+            upload));
+    color_tex = r.out_tex;
+  }
+
+  const bool has_depth = want_depth && need_shm && d.HasMember("hasDepth") &&
                          d["hasDepth"].IsBool() && d["hasDepth"].GetBool();
   const bool zmerge_on =
       has_depth && s.behindDepth != nullptr &&
@@ -900,17 +1011,31 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
         std::fprintf(stderr, "worker zmerge shader failed: %s\n", zwhy.c_str());
     }
     if (r.zmerge) {
-      const float zparams[4] = {(float)cam.near_plane, 0.f, 0.f, 0.f};
+      const float zparams[4] = {(float)cam.near_plane,
+                                needs_premul ? 1.f : 0.f, 0.f, 0.f};
       interop::parameters(s.engine, r.zmerge, zparams, sizeof(zparams));
-      Texture* texs[3] = {r.out_tex, r.out_depth_tex, s.behindDepth};
+      Texture* texs[3] = {color_tex, r.out_depth_tex, s.behindDepth};
       interop::draw(s.engine, r.zmerge, texs, to, w, h);
       return;
     }
   }
+  if (needs_premul) {
+    if (!r.premul) {
+      std::string pwhy;
+      r.premul = interop::screen(s.engine, "worker_premul", kPremulWgsl, 0,
+                                 &pwhy, 1);
+      if (!r.premul)
+        std::fprintf(stderr, "worker premul shader failed: %s\n", pwhy.c_str());
+    }
+    if (r.premul) {
+      interop::draw(s.engine, r.premul, color_tex, to, w, h);
+      return;
+    }
+  }
   if (rw < w || rh < h)
-    screen_upscale(s, r.out_tex, to, w, h);
+    screen_upscale(s, color_tex, to, w, h);
   else
-    screen_place(s, r.out_tex, to, w, h, nullptr);
+    screen_place(s, color_tex, to, w, h, nullptr);
 }
 
 bool worker_fx_analyze(const std::string& file, const std::string& payload_json,

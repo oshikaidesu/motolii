@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "community/quickjs/script.h"
+#include "community/worker/worker_gpu.h"
 #include "community/worker/worker_proc.h"
 #include "community/worker/worker_shm.h"
 #include "stage/effects/screen_fx.h"
@@ -41,6 +42,7 @@ struct WorkerDescribe {
   bool needs_camera = false;
   bool needs_audio = false;
   bool supports_analyze = false;
+  bool supports_gpu_surface = false;
   std::string error;
 };
 
@@ -63,6 +65,15 @@ struct WorkerFxRun {
   filament::Texture* out_depth_tex = nullptr;
   uint32_t out_depth_w = 0, out_depth_h = 0;
   interop::Screen* zmerge = nullptr;
+  interop::Screen* premul = nullptr;
+
+  // Zero-copy cross-process GPU surfaces (IOSurface on macOS, DXGI on Windows).
+  // Double-buffered output avoids tearing against the previous frame in flight.
+  WorkerGpuSurface gpu_in;
+  WorkerGpuSurface gpu_out[2];
+  WorkerGpuSurface gpu_ext;
+  int gpu_out_idx = 0;
+  bool last_used_gpu = false;
 
   std::optional<std::string> stuck;
   bool reported = false;
