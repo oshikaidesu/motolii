@@ -152,6 +152,9 @@ void screen_cache_off(Stage& s) {
     if (cache->backdropProject)
       interop::drop(s.engine, cache->backdropProject),
           cache->backdropProject = nullptr;
+    for (auto& [k, ws] : cache->workerScreens)
+      if (ws) interop::drop(s.engine, ws), ws = nullptr;
+    cache->workerScreens.clear();
     for (utils::Entity e : cache->maskPool) {
       if (cache->maskScene) cache->maskScene->remove(e);
       s.engine->destroy(e);

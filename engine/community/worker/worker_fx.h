@@ -43,10 +43,18 @@ struct WorkerDescribe {
   bool needs_audio = false;
   bool supports_analyze = false;
   bool supports_gpu_surface = false;
+  bool supports_direct_shader = false;
   std::string error;
 };
 
 struct WorkerFxRun {
+  struct DirectShader {
+    interop::Screen* screen = nullptr;
+    uint32_t param_bytes = 0;
+    int tex_count = 1;
+    bool uses_scene_depth = false;
+  };
+
   std::string file, instance_id, trouble;
   WorkerSpec spec;
   WorkerDescribe desc;
@@ -64,8 +72,6 @@ struct WorkerFxRun {
 
   filament::Texture* out_depth_tex = nullptr;
   uint32_t out_depth_w = 0, out_depth_h = 0;
-  interop::Screen* zmerge = nullptr;
-  interop::Screen* premul = nullptr;
 
   // Zero-copy cross-process GPU surfaces (IOSurface on macOS, DXGI on Windows).
   // Double-buffered output avoids tearing against the previous frame in flight.
@@ -74,6 +80,11 @@ struct WorkerFxRun {
   WorkerGpuSurface gpu_ext;
   int gpu_out_idx = 0;
   bool last_used_gpu = false;
+
+  // Metadata for direct WGSL pipelines owned by StageFxCache::workerScreens.
+  std::map<std::string, DirectShader> direct_shaders;
+  uint64_t reload_gen = 0;
+  bool last_used_direct_shader = false;
 
   std::optional<std::string> stuck;
   bool reported = false;

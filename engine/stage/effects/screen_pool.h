@@ -133,6 +133,10 @@ struct StageFxCache {
   // RenderableManager::setGeometryAt() to avoid per-frame Entity churn.
   std::vector<utils::Entity> maskPool;
   size_t maskUsed = 0;
+  // Stage-shared worker shaders (premul, zmerge, direct WGSL passes) kept alive
+  // for the Stage's lifetime so Filament's WebGPUPipelineLayoutCache never hits
+  // pointer-reuse ABA on DescriptorSetLayout handles.
+  std::map<std::string, interop::Screen*> workerScreens;
   // Reusable 4x4 transparent-black probe textures for empirical fillsAlpha detection.
   filament::Texture* probeClearTex = nullptr;
   filament::Texture* probeOutTex = nullptr;

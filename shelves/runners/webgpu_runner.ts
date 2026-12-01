@@ -306,6 +306,74 @@ struct VSOut {
 }
 `;
 
+// Adapts a standard worker WGSL shader (`fs_main`) to Motolii's zero-copy
+// `interop::screen` entry point so it runs directly on Motolii's Dawn GPU
+// without CPU readback or intermediate textures.
+function wrapWgslForDirect(
+  wgsl: string,
+  outputsDepth: boolean,
+  needsInput: boolean,
+): string {
+  // Strip `@fragment` on fs_main and `@location(0)` on its uv parameter / return.
+  let src = wgsl
+    .replace(/@fragment\s+(?=fn\s+fs_main\b)/, "")
+    .replace(
+      /(fn\s+fs_main\s*\([^)]*)@location\(\s*0\s*\)\s*/,
+      "$1",
+    )
+    .replace(/(fn\s+fs_main\s*\([^)]*\)\s*->\s*)@location\(\s*0\s*\)\s*/, "$1");
+
+  if (!outputsDepth) {
+    const outExpr = needsInput ? "_c" : "vec4f(_c.rgb * _c.a, _c.a)";
+    return (
+      src +
+      `\n@fragment\nfn main(@builtin(position) _frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n` +
+      `  let _c = fs_main(uv);\n` +
+      `  return ${outExpr};\n` +
+      `}\n`
+    );
+  }
+
+  // With depth output: binding 2/3 become Motolii's sceneDepth; move uniform to binding 4
+  // and append a 16-byte aligned `_motoliiMeta: vec4f` (x=cameraNear, y=zMergeOn).
+  const uMatch = src.match(
+    /@group\(\s*0\s*\)\s*@binding\(\s*2\s*\)\s*var<uniform>\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([A-Za-z_][A-Za-z0-9_]*)\s*;/,
+  );
+  const uVar = uMatch ? uMatch[1] : "u";
+  const uType = uMatch ? uMatch[2] : "Uniforms";
+  src = src.replace(
+    /(@group\(\s*0\s*\)\s*)@binding\(\s*2\s*\)(\s*var<uniform>)/,
+    "$1@binding(4)$2",
+  );
+  const structRe = new RegExp(`(struct\\s+${uType}\\s*\\{[\\s\\S]*?)(\\};)`);
+  src = src.replace(structRe, "$1  _motoliiMeta: vec4f,\n$2");
+  // Strip @location attributes from struct FSOut members so it is a plain return struct.
+  src = src.replace(/@location\(\s*[0-9]+\s*\)\s*(?=[A-Za-z_][A-Za-z0-9_]*\s*:)/g, "");
+
+  return (
+    src +
+    `\n@group(0) @binding(2) var _motoliiSceneDepth: texture_depth_2d;\n` +
+    `@group(0) @binding(3) var _motoliiSceneDepthSamp: sampler_comparison;\n` +
+    `@fragment\nfn main(@builtin(position) _frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n` +
+    `  let _res = fs_main(uv);\n` +
+    `  let _col = vec4f(_res.color.rgb * _res.color.a, _res.color.a);\n` +
+    `  if (_col.a <= 1e-4) { return vec4f(0.0); }\n` +
+    `  if (${uVar}._motoliiMeta.y > 0.5) {\n` +
+    `    let _wz = _res.depth;\n` +
+    `    if (_wz <= 0.0) { return vec4f(0.0); }\n` +
+    `    let _dims = vec2f(textureDimensions(_motoliiSceneDepth));\n` +
+    `    let _xy = clamp(vec2i(uv * _dims), vec2i(0), vec2i(_dims) - vec2i(1));\n` +
+    `    let _raw = textureLoad(_motoliiSceneDepth, _xy, 0);\n` +
+    `    if (_raw > 1e-6) {\n` +
+    `      let _sceneZ = ${uVar}._motoliiMeta.x / _raw;\n` +
+    `      if (_wz >= _sceneZ) { return vec4f(0.0); }\n` +
+    `    }\n` +
+    `  }\n` +
+    `  return _col;\n` +
+    `}\n`
+  );
+}
+
 class GpuTargetPool {
   device: GPUDevice;
   w = 0;
@@ -560,6 +628,7 @@ async function main(): Promise<void> {
 
   const pool = new GpuTargetPool(device);
   const shm = new ShmFile();
+  const sentDirectKeys = new Set<string>();
   let gui = new MotoliiGui();
   let mod: Record<string, unknown> | null = null;
   let reloadSeq = 0;
@@ -570,7 +639,10 @@ async function main(): Promise<void> {
     (globalThis as Record<string, unknown>).motoliiGui = gui;
     const url = new URL(`file://${scriptPath}`);
     url.searchParams.set("v", String(++reloadSeq));
-    if (isReload) pool.pipelines.clear();
+    if (isReload) {
+      pool.pipelines.clear();
+      sentDirectKeys.clear();
+    }
     const loaded = (await import(url.href)) as Record<string, unknown>;
     if (typeof loaded.setup === "function") {
       await (loaded.setup as (ctx: unknown) => unknown)({ device, gui });
@@ -608,6 +680,8 @@ async function main(): Promise<void> {
       needsCamera: Boolean(loaded.NEEDS_CAMERA),
       needsAudio: Boolean(loaded.NEEDS_AUDIO),
       supportsAnalyze: typeof loaded.analyze === "function",
+      supportsDirectShader:
+        loaded.DIRECT_SHADER !== undefined ? Boolean(loaded.DIRECT_SHADER) : true,
     };
   }
 
@@ -639,21 +713,28 @@ async function main(): Promise<void> {
           }
           const w = Number(req.width);
           const h = Number(req.height);
-          const shmPath = String(req.shmPath);
+          const shmPath = String(req.shmPath ?? "");
           const inOffset = Number(req.inOffset ?? 0);
           const outOffset = Number(req.outOffset ?? 0);
           const depthOutOffset = Number(req.depthOutOffset ?? -1);
           const hasInput = Boolean(req.hasInput);
           const wantDepth = depthOutOffset >= 0;
+          const allowDirect = Boolean(req.supportsDirectShader);
 
-          pool.ensure(w, h, wantDepth);
-          if (hasInput) {
-            shm.readAt(shmPath, inOffset, pool.inBuf);
-            pool.uploadInput(pool.inBuf, w, h);
+          if (!allowDirect) {
+            pool.ensure(w, h, wantDepth);
+            if (hasInput && shmPath) {
+              shm.readAt(shmPath, inOffset, pool.inBuf);
+              pool.uploadInput(pool.inBuf, w, h);
+            }
           }
 
           const params = (req.params ?? {}) as Record<string, number>;
           gui.applyParams(params);
+
+          let directShaderReply: Record<string, unknown> | null = null;
+          const camObj = (req.camera ?? null) as Record<string, unknown> | null;
+          const needsInputFlag = loaded.NEEDS_INPUT !== undefined ? Boolean(loaded.NEEDS_INPUT) : false;
 
           const ctx = {
             device,
@@ -665,11 +746,11 @@ async function main(): Promise<void> {
             frame: Number(req.frame ?? 0),
             fps: Number(req.fps ?? 60),
             params,
-            camera: req.camera ?? null,
+            camera: camObj,
             hasInput,
-            colorTexture: pool.colorTex!,
+            colorTexture: pool.colorTex,
             depthTexture: pool.depthTex,
-            inputTexture: pool.inputTex!,
+            inputTexture: pool.inputTex,
             wroteDepth: false,
             renderShader(opts: {
               key?: string;
@@ -677,19 +758,47 @@ async function main(): Promise<void> {
               uniforms: Float32Array;
               outputsDepth?: boolean;
             }) {
+              const outDepth = opts.outputsDepth ?? wantDepth;
+              if (allowDirect) {
+                const baseKey = opts.key ?? "main";
+                const cacheKey = `${baseKey}|d=${outDepth ? 1 : 0}`;
+                const uList = Array.from(opts.uniforms);
+                if (outDepth) {
+                  while (uList.length % 4 !== 0) uList.push(0);
+                  const camNear = Number(camObj?.near ?? 0.05);
+                  const zMergeOn = params.z_merge === undefined || params.z_merge !== 0 ? 1 : 0;
+                  uList.push(camNear, zMergeOn, 0, 0);
+                }
+                const payload: Record<string, unknown> = {
+                  key: cacheKey,
+                  uniforms: uList,
+                  usesSceneDepth: outDepth,
+                };
+                if (!sentDirectKeys.has(cacheKey)) {
+                  payload.wgsl = wrapWgslForDirect(opts.wgsl, outDepth, needsInputFlag);
+                  sentDirectKeys.add(cacheKey);
+                }
+                directShaderReply = payload;
+                if (outDepth) ctx.wroteDepth = true;
+                return;
+              }
               pool.renderShader({
                 key: opts.key ?? "main",
                 wgsl: opts.wgsl,
                 uniforms: opts.uniforms,
-                outputsDepth: opts.outputsDepth ?? wantDepth,
+                outputsDepth: outDepth,
               });
-              if (opts.outputsDepth ?? wantDepth) ctx.wroteDepth = true;
+              if (outDepth) ctx.wroteDepth = true;
             },
           };
 
           await (renderFn as (c: typeof ctx) => unknown)(ctx);
-          await pool.readback(shm, shmPath, outOffset, depthOutOffset, ctx.wroteDepth);
-          send({ ok: true, hasDepth: ctx.wroteDepth });
+          if (directShaderReply) {
+            send({ ok: true, hasDepth: ctx.wroteDepth, directShader: directShaderReply });
+          } else {
+            await pool.readback(shm, shmPath, outOffset, depthOutOffset, ctx.wroteDepth);
+            send({ ok: true, hasDepth: ctx.wroteDepth });
+          }
         } else if (op === "analyze") {
           const loaded = mod ?? (await loadModule(false));
           if (typeof loaded.analyze !== "function") {

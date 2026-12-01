@@ -30,6 +30,7 @@
 #include "gpu/gpu_interop.h"
 #include "gpu/screen_interop.h"
 #include "shelf/shelf_folders.h"
+#include "stage/effects/screen_pool.h"
 
 namespace motolii {
 
@@ -248,6 +249,8 @@ WorkerDescribe parse_describe_json(const std::string& json_line,
     desc.supports_analyze = d["supportsAnalyze"].GetBool();
   if (d.HasMember("supportsGpuSurface") && d["supportsGpuSurface"].IsBool())
     desc.supports_gpu_surface = d["supportsGpuSurface"].GetBool();
+  if (d.HasMember("supportsDirectShader") && d["supportsDirectShader"].IsBool())
+    desc.supports_direct_shader = d["supportsDirectShader"].GetBool();
 
   if (d.HasMember("params") && d["params"].IsArray()) {
     for (const auto& item : d["params"].GetArray()) {
@@ -414,6 +417,8 @@ bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
     r.seen = fc;
     r.stamp = st;
     r.stuck.reset();
+    ++r.reload_gen;
+    r.direct_shaders.clear();
     if (r.proc.write_line("{\"op\":\"reload\"}", kStartTimeoutMs)) {
       std::string line;
       if (r.proc.read_line(line, kStartTimeoutMs)) {
@@ -581,7 +586,8 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
                                  const WorkerCamera& cam,
                                  const std::map<std::string, double>& params,
                                  const WorkerGpuSurface* gpu_in = nullptr,
-                                 const WorkerGpuSurface* gpu_out = nullptr) {
+                                 const WorkerGpuSurface* gpu_out = nullptr,
+                                 bool supports_direct_shader = false) {
   rapidjson::StringBuffer sb;
   rapidjson::Writer<rapidjson::StringBuffer> wr(sb);
   wr.StartObject();
@@ -598,6 +604,7 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
   wr.Key("outOffset"), wr.Uint64((uint64_t)out_offset);
   wr.Key("depthOutOffset"), wr.Int64(depth_out_offset);
   wr.Key("hasInput"), wr.Bool(has_input);
+  if (supports_direct_shader) wr.Key("supportsDirectShader"), wr.Bool(true);
   if (gpu_in && gpu_in->valid())
     write_gpu_surface_json(wr, "gpuIn", *gpu_in, true);
   if (gpu_out && gpu_out->valid())
@@ -629,6 +636,7 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
 WorkerFxRun::~WorkerFxRun() {
   proc.stop();
   shm.close();
+  direct_shaders.clear();
   if (stage && stage->engine) {
     worker_gpu_destroy(stage->engine, gpu_in);
     worker_gpu_destroy(stage->engine, gpu_out[0]);
@@ -637,8 +645,6 @@ WorkerFxRun::~WorkerFxRun() {
     const bool had_tex =
         read_tex != nullptr || out_tex != nullptr || out_depth_tex != nullptr;
     if (had_tex) interop::invalidate_textures(stage->engine);
-    if (zmerge) interop::drop(stage->engine, zmerge), zmerge = nullptr;
-    if (premul) interop::drop(stage->engine, premul), premul = nullptr;
     if (read_rt) stage->engine->destroy(read_rt);
     if (read_tex) stage->engine->destroy(read_tex);
     if (out_tex) stage->engine->destroy(out_tex);
@@ -815,8 +821,11 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
 
   const size_t px_bytes = (size_t)rw * rh * 4;
   const bool want_depth = r.desc.outputs_depth;
-  const bool want_gpu = r.desc.supports_gpu_surface && worker_gpu_supported() &&
-                        interop::device(s.engine) != nullptr;
+  const bool has_wgpu = interop::device(s.engine) != nullptr;
+  const bool want_direct = r.desc.supports_direct_shader && has_wgpu;
+  const bool want_gpu =
+      !want_direct && r.desc.supports_gpu_surface && worker_gpu_supported() &&
+      has_wgpu;
   const bool has_input = r.desc.needs_input && from != nullptr;
 
   const auto t0 = std::chrono::steady_clock::now();
@@ -839,11 +848,11 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     }
   }
 
-  const bool need_shm = !gpu_out_ptr || want_depth;
+  const bool need_shm = !want_direct && (!gpu_out_ptr || want_depth);
   if (need_shm && !r.shm.ensure(px_bytes * (want_depth ? 3 : 2)))
     return passthrough();
 
-  if (has_input && !gpu_in_ptr &&
+  if (has_input && !want_direct && !gpu_in_ptr &&
       !read_texture_to_shm(s, r, from, rw, rh, r.shm.data(), px_bytes))
     return passthrough();
 
@@ -854,7 +863,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       rw, rh, s.now, 0.0, frame, fps, need_shm ? r.shm.path() : "",
       need_shm ? r.shm.size() : 0, 0, px_bytes,
       want_depth ? (int64_t)(px_bytes * 2) : -1, has_input, cam, params,
-      gpu_in_ptr, gpu_out_ptr);
+      gpu_in_ptr, gpu_out_ptr, want_direct);
   if (!r.proc.write_line(req, timeout_ms)) {
     r.proc.stop();
     r.stuck = cur_sig;
@@ -886,6 +895,64 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   }
   r.stuck.reset();
   r.reported = false;
+
+  r.last_used_direct_shader = false;
+  if (want_direct && d.HasMember("directShader") &&
+      d["directShader"].IsObject()) {
+    const auto& ds = d["directShader"];
+    const std::string skey = (ds.HasMember("key") && ds["key"].IsString())
+                                 ? ds["key"].GetString()
+                                 : "main";
+    std::vector<float> udata;
+    if (ds.HasMember("uniforms") && ds["uniforms"].IsArray()) {
+      const auto arr = ds["uniforms"].GetArray();
+      udata.reserve(arr.Size());
+      for (const auto& v : arr)
+        udata.push_back(v.IsNumber() ? (float)v.GetDouble() : 0.f);
+    }
+    const uint32_t ubytes =
+        (uint32_t)(((udata.size() * sizeof(float)) + 15u) & ~15u);
+    if (ubytes > udata.size() * sizeof(float)) udata.resize(ubytes / 4u, 0.f);
+    const bool uses_scene_depth =
+        ds.HasMember("usesSceneDepth") && ds["usesSceneDepth"].IsBool() &&
+        ds["usesSceneDepth"].GetBool();
+
+    auto& entry = r.direct_shaders[skey];
+    if (ds.HasMember("wgsl") && ds["wgsl"].IsString()) {
+      auto& cache = screen_cache(s).workerScreens;
+      const std::string cache_key =
+          r.file + "#" + std::to_string(r.reload_gen) + "#" + skey;
+      auto [it, inserted] = cache.emplace(cache_key, nullptr);
+      const int tex_count = uses_scene_depth ? 2 : 1;
+      const unsigned depth_mask = uses_scene_depth ? (1u << 1) : 0u;
+      if (!it->second) {
+        std::string why;
+        it->second = interop::screen(s.engine, it->first.c_str(),
+                                     ds["wgsl"].GetString(), ubytes, &why,
+                                     tex_count, 0, false, depth_mask);
+        if (!it->second) {
+          std::fprintf(stderr, "worker direct shader '%s' failed: %s\n",
+                       skey.c_str(), why.c_str());
+          return passthrough();
+        }
+      }
+      entry.screen = it->second;
+      entry.param_bytes = ubytes;
+      entry.tex_count = tex_count;
+      entry.uses_scene_depth = uses_scene_depth;
+    }
+    if (!entry.screen) return passthrough();
+    if (!udata.empty() && entry.param_bytes > 0) {
+      interop::parameters(s.engine, entry.screen, udata.data(),
+                          std::min<uint32_t>(ubytes, entry.param_bytes));
+    }
+    Texture* texs[2] = {from ? from : white_point(s), s.behindDepth};
+    if (entry.uses_scene_depth && !s.behindDepth) return passthrough();
+    interop::draw(s.engine, entry.screen, texs, to, w, h);
+    r.last_used_direct_shader = true;
+    r.last_used_gpu = true;
+    return;
+  }
 
   const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                               std::chrono::steady_clock::now() - t0)
@@ -1003,32 +1070,34 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
               delete static_cast<std::vector<filament::math::half>*>(user);
             },
             half_depth));
-    if (!r.zmerge) {
+    auto& zmerge_slot = screen_cache(s).workerScreens["__worker_zmerge"];
+    if (!zmerge_slot) {
       std::string zwhy;
-      r.zmerge = interop::screen(s.engine, "worker_zmerge", kZMergeWgsl, 16,
-                                 &zwhy, 3, 0, false, (1u << 2));
-      if (!r.zmerge)
+      zmerge_slot = interop::screen(s.engine, "worker_zmerge", kZMergeWgsl, 16,
+                                    &zwhy, 3, 0, false, (1u << 2));
+      if (!zmerge_slot)
         std::fprintf(stderr, "worker zmerge shader failed: %s\n", zwhy.c_str());
     }
-    if (r.zmerge) {
+    if (zmerge_slot) {
       const float zparams[4] = {(float)cam.near_plane,
                                 needs_premul ? 1.f : 0.f, 0.f, 0.f};
-      interop::parameters(s.engine, r.zmerge, zparams, sizeof(zparams));
+      interop::parameters(s.engine, zmerge_slot, zparams, sizeof(zparams));
       Texture* texs[3] = {color_tex, r.out_depth_tex, s.behindDepth};
-      interop::draw(s.engine, r.zmerge, texs, to, w, h);
+      interop::draw(s.engine, zmerge_slot, texs, to, w, h);
       return;
     }
   }
   if (needs_premul) {
-    if (!r.premul) {
+    auto& premul_slot = screen_cache(s).workerScreens["__worker_premul"];
+    if (!premul_slot) {
       std::string pwhy;
-      r.premul = interop::screen(s.engine, "worker_premul", kPremulWgsl, 0,
-                                 &pwhy, 1);
-      if (!r.premul)
+      premul_slot = interop::screen(s.engine, "worker_premul", kPremulWgsl, 0,
+                                    &pwhy, 1);
+      if (!premul_slot)
         std::fprintf(stderr, "worker premul shader failed: %s\n", pwhy.c_str());
     }
-    if (r.premul) {
-      interop::draw(s.engine, r.premul, color_tex, to, w, h);
+    if (premul_slot) {
+      interop::draw(s.engine, premul_slot, color_tex, to, w, h);
       return;
     }
   }
