@@ -15,17 +15,27 @@ Future<int?> runSignInScript({
 }) async {
   final dir = Directory('${Directory.systemTemp.path}/motolii-sign-in')
     ..createSync(recursive: true);
-  final status = File('${dir.path}/$id.status');
+  final rawStem = id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+  final stem = rawStem.isEmpty ? 'sign-in' : rawStem;
+  final status = File('${dir.path}/$stem.status');
   if (status.existsSync()) status.deleteSync();
+  final validEnvKey = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
+  final safeEnv = <String, String>{
+    for (final e in env.entries)
+      if (validEnvKey.hasMatch(e.key)) e.key: e.value,
+  };
   final File script;
   final List<String> open;
   if (Platform.isWindows) {
-    String q(String w) => '"${w.replaceAll('"', '""')}"';
-    script = File('${dir.path}/$id.bat')
+    String cleanWin(String w) => w.replaceAll(RegExp(r'[\r\n]'), '');
+    String q(String w) => '"${cleanWin(w).replaceAll('"', '""')}"';
+    String envVal(String v) =>
+        cleanWin(v).replaceAll('"', '').replaceAll('%', '%%');
+    script = File('${dir.path}/$stem.bat')
       ..writeAsStringSync(
         [
           'cd /d ${q(folder)}',
-          for (final e in env.entries) 'set "${e.key}=${e.value}"',
+          for (final e in safeEnv.entries) 'set "${e.key}=${envVal(e.value)}"',
           words.map(q).join(' '),
           'echo %errorlevel%> ${q(status.path)}',
         ].join('\r\n'),
@@ -34,12 +44,12 @@ Future<int?> runSignInScript({
   } else {
     String q(String w) => "'${w.replaceAll("'", r"'\''")}'";
     final shell = Platform.environment['SHELL'] ?? '/bin/sh';
-    script = File('${dir.path}/$id.command')
+    script = File('${dir.path}/$stem.command')
       ..writeAsStringSync(
         [
           '#!/bin/sh',
           'cd ${q(folder)}',
-          for (final e in env.entries) 'export ${e.key}=${q(e.value)}',
+          for (final e in safeEnv.entries) 'export ${e.key}=${q(e.value)}',
           // The login shell, so npx is found as when the agent was started.
           '${q(shell)} -lc ${q('exec ${words.map(q).join(' ')}')}',
           'echo \$? > ${q(status.path)}',

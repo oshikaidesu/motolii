@@ -23,7 +23,11 @@ import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/agent/agent_files.dart'
-    show fileImageProvider, imageMimeForPath, pruneBundledAgentSkills;
+    show
+        fileImageProvider,
+        imageMimeForPath,
+        pruneBundledAgentSkills,
+        tryFileUriToPath;
 import 'package:motolii/storage/disk.dart' show modifiedOf;
 import 'package:motolii/storage/folder_files.dart';
 import 'package:motolii/storage/open_in_host.dart' show pickFile;
@@ -315,7 +319,8 @@ class _AgentPaneState extends State<AgentPane> {
       if (ws.documentFolder case final df? when df.isNotEmpty) df,
       shelvesFolder(),
     ];
-    final session =
+    late final AcpChatSession session;
+    session =
         AcpChatSession(
             a.name,
             AcpAgentConfig(
@@ -331,12 +336,12 @@ class _AgentPaneState extends State<AgentPane> {
             additionalDirectories: extraDirs,
           )
           ..onSendImagesChanged = (on) {
-            if (_currentTalk() == _lastMcpSession) {
+            if (identical(_currentTalk(), session)) {
               MotoliiMcpBridge.instance.includeImages = on;
             }
           }
           ..onTurnModeChanged = (mode) {
-            if (_currentTalk() == _lastMcpSession) {
+            if (identical(_currentTalk(), session)) {
               MotoliiMcpBridge.instance.readOnlyMode =
                   mode == AgentTurnMode.talk;
             }
@@ -456,13 +461,16 @@ class _AgentPaneState extends State<AgentPane> {
     DateTime? opsSeen = time(opsFile);
     String? opsAppliedRaw;
     final opsOwnedFiles = <String>{};
-    final seen = <String, DateTime?>{
-      for (final b in more)
-        if (b is ResourceLink)
-          Uri.parse(b.uri).toFilePath(): time(Uri.parse(b.uri).toFilePath()),
-    };
+    final seen = <String, DateTime?>{};
+    for (final b in more) {
+      if (b is ResourceLink) {
+        final path = tryFileUriToPath(b.uri);
+        if (path != null) seen[path] = time(path);
+      }
+    }
+    final originDoc = ws.document;
     talk.settled = ({required bool turnEnded}) {
-      if (isTalk) return;
+      if (isTalk || !mounted || ws.document != originDoc) return;
       // Apply ops.json only once at turn end (never mid-turn on incremental edits,
       // which previously duplicated `add` layers across repeated file writes).
       if (turnEnded && time(opsFile) != null && time(opsFile) != opsSeen) {
@@ -561,11 +569,11 @@ class _AgentPaneState extends State<AgentPane> {
     String? stagePreviewPath;
     for (final b in more) {
       if (b is ImageContent && b.uri != null && b.uri!.endsWith('/stage.png')) {
-        stagePreviewPath = Uri.tryParse(b.uri!)?.toFilePath();
+        stagePreviewPath = tryFileUriToPath(b.uri);
         break;
       }
       if (b is ResourceLink && b.name == 'stage.png') {
-        stagePreviewPath = Uri.tryParse(b.uri)?.toFilePath();
+        stagePreviewPath = tryFileUriToPath(b.uri);
         break;
       }
     }

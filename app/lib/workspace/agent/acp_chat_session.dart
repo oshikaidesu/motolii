@@ -8,7 +8,12 @@ import 'package:acpd_io/acpd_io.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
 import 'package:motolii/storage/agent/agent_files.dart'
-    show imageMimeForPath, readAgentTextFile, writeAgentTextFile;
+    show
+        imageMimeForPath,
+        readAgentTextFile,
+        resolveAgentWorkspacePath,
+        tryFileUriToPath,
+        writeAgentTextFile;
 import 'package:motolii/workspace/agent/agent_sign_in.dart';
 
 /// Who said a line of the conversation.
@@ -222,6 +227,7 @@ class AcpChatSession extends ChangeNotifier {
   AcpAgent? _agent;
   ClientConnection? _client;
   String? _session;
+  bool _disposed = false;
   final _toolAt = <String, Entry>{};
   final _pending =
       <
@@ -231,9 +237,15 @@ class AcpChatSession extends ChangeNotifier {
         })
       >[];
 
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   /// Starts the agent and opens a session in [folder]. Auth failures open the
   /// guided sign-in card instead of dumping raw errors.
   Future<void> start({Map<String, String> extraEnv = const {}}) async {
+    if (_disposed) return;
     starting = true;
     notifyListeners();
     try {
@@ -246,10 +258,16 @@ class AcpChatSession extends ChangeNotifier {
               env: mergedEnv,
               workingDirectory: _config.workingDirectory,
             );
-      final agent = _agent = await AcpAgent.start(config);
+      final agent = await AcpAgent.start(config);
+      if (_disposed) {
+        unawaited(agent.close());
+        return;
+      }
+      _agent = agent;
       final client = _client =
           (ClientRole()
                 ..handleNotification('session/update', (p, _) {
+                  if (_disposed) return;
                   final n = SessionUpdateNotification.fromJson(p);
                   if (n.sessionId == _session || _session == null) {
                     _take(n.update);
@@ -262,9 +280,19 @@ class AcpChatSession extends ChangeNotifier {
                   ),
                 )
                 ..onReadTextFile((_, r, _) async {
+                  final safePath = resolveAgentWorkspacePath(
+                    r.path,
+                    folder,
+                    additionalDirectories,
+                  );
+                  if (safePath == null) {
+                    throw StateError(
+                      'Access denied: path is outside the allowed workspace directories.',
+                    );
+                  }
                   return ReadTextFileResponse(
                     content: readAgentTextFile(
-                      r.path,
+                      safePath,
                       line: r.line,
                       limit: r.limit,
                     ),
@@ -276,8 +304,18 @@ class AcpChatSession extends ChangeNotifier {
                       'Talk mode is read-only; switch to Edit mode to write files.',
                     );
                   }
-                  writeAgentTextFile(r.path, r.content);
-                  settled?.call(turnEnded: false);
+                  final safePath = resolveAgentWorkspacePath(
+                    r.path,
+                    folder,
+                    additionalDirectories,
+                  );
+                  if (safePath == null) {
+                    throw StateError(
+                      'Access denied: path is outside the allowed workspace directories.',
+                    );
+                  }
+                  writeAgentTextFile(safePath, r.content);
+                  if (!_disposed) settled?.call(turnEnded: false);
                   return const WriteTextFileResponse();
                 }))
               .connect(agent.transport);
@@ -301,6 +339,7 @@ class AcpChatSession extends ChangeNotifier {
         },
         mapResult: (r) => r is Map ? r : const {},
       );
+      if (_disposed) return;
       if (said['agentCapabilities'] case final Map ac) {
         if (ac['promptCapabilities'] case final Map pc) {
           supportsImage = pc['image'] == true;
@@ -313,6 +352,7 @@ class AcpChatSession extends ChangeNotifier {
       ];
       await _open();
     } catch (e) {
+      if (_disposed) return;
       final tail = _agent?.stderrTail ?? '';
       final full = '$e\n$tail'.trim();
       if (_looksLikeAuthFailure(full)) {
@@ -675,19 +715,20 @@ class AcpChatSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _cancelAllPermissions() {
+  void _cancelAllPermissions({bool notify = true}) {
     if (_pending.isEmpty) return;
     final all = _pending.toList();
     _pending.clear();
     for (final p in all) {
       if (!p.done.isCompleted) p.done.complete(const PermissionCancelled());
     }
-    notifyListeners();
+    if (notify) notifyListeners();
   }
 
   @override
   void dispose() {
-    _cancelAllPermissions();
+    _disposed = true;
+    _cancelAllPermissions(notify: false);
     unawaited(_client?.close());
     unawaited(_agent?.close());
     super.dispose();
@@ -707,9 +748,7 @@ class AcpChatSession extends ChangeNotifier {
       case AgentMessageChunk(
         chunk: ContentChunk(content: ImageContent(:final data, :final uri)),
       ):
-        final path = (uri != null && uri.startsWith('file://'))
-            ? Uri.tryParse(uri)?.toFilePath()
-            : null;
+        final path = tryFileUriToPath(uri);
         final vis = (
           path: path,
           base64: data,
@@ -793,9 +832,7 @@ class AcpChatSession extends ChangeNotifier {
         if (block['type'] == 'image' && block['data'] is String) {
           final data = block['data'] as String;
           final uri = block['uri'] as String?;
-          final path = (uri != null && uri.startsWith('file://'))
-              ? Uri.tryParse(uri)?.toFilePath()
-              : null;
+          final path = tryFileUriToPath(uri);
           final vis = (
             path: path,
             base64: data,
@@ -855,6 +892,7 @@ class AcpChatSession extends ChangeNotifier {
   ) => _ask(r);
 
   Future<RequestPermissionOutcome> _ask(RequestPermissionRequest r) {
+    if (_disposed) return Future.value(const PermissionCancelled());
     if (_autoApproveOption(r) case final optionId?) {
       return Future.value(PermissionSelected(optionId: optionId));
     }

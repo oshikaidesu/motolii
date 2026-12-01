@@ -160,10 +160,106 @@ String resolveAgentFontFile(
   return sys.isNotEmpty ? sys.first : defaults.first;
 }
 
+/// Safely converts a `file://` URI to a local filesystem path, or null on invalid/unsupported URIs.
+String? tryFileUriToPath(String? rawUri) {
+  if (rawUri == null || !rawUri.startsWith('file://')) return null;
+  final uri = Uri.tryParse(rawUri);
+  if (uri == null || uri.scheme != 'file') return null;
+  try {
+    return uri.toFilePath();
+  } catch (_) {
+    return null;
+  }
+}
+
+String _canonicalizeForBoundary(String rawPath) {
+  final entity = File(rawPath).absolute;
+  try {
+    return entity.resolveSymbolicLinksSync();
+  } catch (_) {
+    // Target does not exist yet (e.g. write_text_file): resolve its nearest existing ancestor.
+    var dir = entity.parent;
+    final tail = <String>[
+      entity.uri.pathSegments.lastWhere((s) => s.isNotEmpty, orElse: () => ''),
+    ];
+    while (!dir.existsSync()) {
+      final parent = dir.parent;
+      if (parent.path == dir.path) break;
+      final seg = dir.uri.pathSegments.lastWhere(
+        (s) => s.isNotEmpty,
+        orElse: () => '',
+      );
+      if (seg.isNotEmpty) tail.add(seg);
+      dir = parent;
+    }
+    var base = dir.path;
+    try {
+      if (dir.existsSync()) base = dir.resolveSymbolicLinksSync();
+    } catch (_) {}
+    final normalizedTail = <String>[];
+    for (final seg in tail.reversed) {
+      if (seg.isEmpty || seg == '.') continue;
+      if (seg == '..') {
+        if (normalizedTail.isNotEmpty) normalizedTail.removeLast();
+      } else {
+        normalizedTail.add(seg);
+      }
+    }
+    final sep = Platform.pathSeparator;
+    final cleanBase = base.endsWith(sep)
+        ? base.substring(0, base.length - 1)
+        : base;
+    return normalizedTail.isEmpty
+        ? cleanBase
+        : '$cleanBase$sep${normalizedTail.join(sep)}';
+  }
+}
+
+/// Resolves [rawPath] (absolute or relative to [cwd]) and returns it only if
+/// it resides within [cwd] or one of [additionalRoots]; otherwise returns null.
+String? resolveAgentWorkspacePath(
+  String rawPath,
+  String cwd,
+  Iterable<String> additionalRoots,
+) {
+  final trimmed = rawPath.trim();
+  if (trimmed.isEmpty) return null;
+  final isAbs =
+      trimmed.startsWith('/') ||
+      trimmed.startsWith('\\') ||
+      RegExp(r'^[A-Za-z]:[/\\]').hasMatch(trimmed);
+  final candidate = isAbs ? trimmed : '$cwd${Platform.pathSeparator}$trimmed';
+  final canonical = _canonicalizeForBoundary(candidate);
+  final sep = Platform.pathSeparator;
+  final normCand = hostIsWindows ? canonical.toLowerCase() : canonical;
+  for (final root in [cwd, ...additionalRoots]) {
+    if (root.trim().isEmpty) continue;
+    final rawRoot = _canonicalizeForBoundary(root);
+    final normRoot = hostIsWindows ? rawRoot.toLowerCase() : rawRoot;
+    final prefix = normRoot.endsWith(sep) ? normRoot : '$normRoot$sep';
+    if (normCand == normRoot || normCand.startsWith(prefix)) {
+      return canonical;
+    }
+  }
+  return null;
+}
+
 /// Reads [path] as UTF-8 text, optionally sliced to 1-based [line] and [limit] lines
 /// as required by ACP `fs/read_text_file`.
-String readAgentTextFile(String path, {int? line, int? limit}) {
-  final raw = File(path).readAsStringSync();
+String readAgentTextFile(
+  String path, {
+  int? line,
+  int? limit,
+  int maxBytes = 10 * 1024 * 1024,
+}) {
+  final file = File(path);
+  final len = file.lengthSync();
+  if (len > maxBytes) {
+    throw StateError(
+      'File too large to read as text ($len bytes > $maxBytes).',
+    );
+  }
+  final raw = file.readAsStringSync();
   if (line == null && limit == null) return raw;
   final lines = raw.split('\n');
   final start = ((line ?? 1) - 1).clamp(0, lines.length);
