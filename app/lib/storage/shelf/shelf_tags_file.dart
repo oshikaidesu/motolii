@@ -3,11 +3,11 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:motolii/storage/host_platform.dart' show homeFolder;
+import 'package:motolii/storage/host_platform.dart' show userHomeFolder;
 import 'package:motolii/storage/json_file.dart' show fileJson, fileKeep;
 
-File _tags = File('$homeFolder/.motolii/tags.json');
-File _latched = File('$homeFolder/.motolii/latched.json');
+File _tags = File('$userHomeFolder/.motolii/tags.json');
+File _latched = File('$userHomeFolder/.motolii/latched.json');
 int _ownTagsVersion = 0;
 final _ownTagsListeners = <void Function()>[];
 

@@ -4,7 +4,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
-import 'package:motolii/storage/host_platform.dart' show homeFolder;
+import 'package:motolii/storage/host_platform.dart' show userHomeFolder;
 import 'package:motolii/storage/json_file.dart' show fileKeep;
 
 /// Reads and writes the window settings file, backed by an in-memory cache to avoid per-frame disk I/O.
@@ -17,14 +17,16 @@ abstract final class WindowFile {
 
   static Map<String, String>? _cache;
   static String? _cachedPath;
+  static DateTime? _cachedModified;
 
   static File get _file =>
-      fileForTest ?? File('$homeFolder/.motolii/window.xml');
+      fileForTest ?? File('$userHomeFolder/.motolii/window.xml');
 
   @visibleForTesting
   static void resetCacheForTest() {
     _cache = null;
     _cachedPath = null;
+    _cachedModified = null;
   }
 
   static String _escapeXml(String s) => s
@@ -47,12 +49,24 @@ abstract final class WindowFile {
     },
   );
 
-  static Map<String, String> _all() {
+  static Map<String, String> _all({bool checkDisk = false}) {
     final file = _file;
     final path = file.path;
-    if (_cache != null && _cachedPath == path) return _cache!;
+    DateTime? modified;
+    if (checkDisk) {
+      try {
+        modified = file.statSync().modified;
+      } catch (_) {}
+    }
+    if (_cache != null &&
+        _cachedPath == path &&
+        (!checkDisk || _cachedModified == modified)) {
+      return _cache!;
+    }
     _cachedPath = path;
     try {
+      modified ??= file.statSync().modified;
+      _cachedModified = modified;
       return _cache = {
         for (final m in RegExp(
           r'<(\w+)\s+Value="([^"]*)"\s*/>',
@@ -60,6 +74,7 @@ abstract final class WindowFile {
           m.group(1)!: _unescapeXml(m.group(2)!),
       };
     } catch (_) {
+      _cachedModified = null;
       return _cache = {};
     }
   }
@@ -86,12 +101,16 @@ abstract final class WindowFile {
 
   /// Saves [value] for [name] and leaves the other settings as they were. A null [value] removes the setting.
   static void set(String name, String? value) {
-    final all = _all();
+    final all = _all(checkDisk: true);
     value == null ? all.remove(name) : all[name] = value;
+    final file = _file;
     fileKeep(
-      _file,
+      file,
       '<?xml version="1.0" encoding="UTF-8"?>\n<Motolii>\n\t<Window>\n${[for (final e in all.entries) '\t\t<${e.key} Value="${_escapeXml(e.value)}"/>'].join('\n')}\n\t</Window>\n</Motolii>\n',
     );
+    try {
+      _cachedModified = file.statSync().modified;
+    } catch (_) {}
     revision.value++;
   }
 }

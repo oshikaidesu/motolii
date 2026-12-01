@@ -116,7 +116,16 @@ VismPackInfo? readVismPack(String path) {
   final folderStem = folder.endsWith('.vism')
       ? folder.substring(0, folder.length - 5)
       : folder;
-  String resolve(String rel) => rel.startsWith('/') ? rel : '$dir/$rel';
+  String? resolve(String rel) {
+    final norm = rel.replaceAll(r'\', '/');
+    if (norm.isEmpty ||
+        norm.startsWith('/') ||
+        RegExp(r'^[A-Za-z]:').hasMatch(norm) ||
+        norm.split('/').contains('..')) {
+      return null;
+    }
+    return '$dir/$norm';
+  }
 
   var name = folderStem;
   String? uiFile;
@@ -133,13 +142,13 @@ VismPackInfo? readVismPack(String path) {
       if (decoded['ui'] is String &&
           (decoded['ui'] as String).trim().isNotEmpty) {
         final cand = resolve((decoded['ui'] as String).trim());
-        if (existsFile(cand)) uiFile = cand;
+        if (cand != null && existsFile(cand)) uiFile = cand;
       }
       if (decoded['steps'] is List) {
         for (final s in decoded['steps'] as List) {
           if (s is String && s.trim().isNotEmpty) {
             final cand = resolve(s.trim());
-            if (existsFile(cand)) steps.add(cand);
+            if (cand != null && existsFile(cand)) steps.add(cand);
           }
         }
       }

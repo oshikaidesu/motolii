@@ -4,7 +4,7 @@ import 'dart:convert' show jsonDecode, utf8;
 import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
-import 'package:motolii/storage/host_platform.dart' show homeFolder;
+import 'package:motolii/storage/host_platform.dart' show userHomeFolder;
 import 'package:motolii/storage/window_settings.dart' show WindowFile;
 
 /// Result of attempting to translate a Markdown guide.
@@ -123,11 +123,12 @@ class GuideTranslator {
   }
 
   /// Root directory for cached translated Markdown files.
-  static String cacheDir() => '$homeFolder/Library/Caches/Motolii/translations';
+  static String cacheDir() =>
+      '$userHomeFolder/Library/Caches/Motolii/translations';
 
   /// Root directory for offline Bergamot language-pair models (`<from>-<to>/`).
   static String modelsDir() =>
-      '$homeFolder/Library/Caches/Motolii/models/bergamot';
+      '$userHomeFolder/Library/Caches/Motolii/models/bergamot';
 
   /// Directory for a specific pair (e.g. `en-ja`).
   static String pairModelDir(String fromLang, String toLang) =>
@@ -227,11 +228,17 @@ class GuideTranslator {
         '--model-config-paths',
         config.path,
       ]);
+      // Drain stdout and stderr concurrently while writing stdin so a verbose
+      // stderr or large payload can never deadlock pipe buffers.
+      final stdoutFuture = utf8.decodeStream(proc.stdout);
+      final stderrFuture = utf8.decodeStream(proc.stderr);
       final payload = [for (final i in nonEmptyIdx) bodies[i]].join('\n');
       proc.stdin.writeln(payload);
       await proc.stdin.close();
-      final stdoutText = await utf8.decodeStream(proc.stdout);
-      final stderrText = await utf8.decodeStream(proc.stderr);
+      final [stdoutText, stderrText] = await Future.wait([
+        stdoutFuture,
+        stderrFuture,
+      ]);
       final code = await proc.exitCode;
       if (code != 0) {
         return (

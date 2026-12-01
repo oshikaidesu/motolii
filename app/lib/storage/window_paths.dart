@@ -2,7 +2,7 @@
 // the clipboard between windows and the untitled names beside a project. Panels import this instead of dart:io.
 import 'dart:io';
 
-import 'package:motolii/storage/host_platform.dart' show homeFolder;
+import 'package:motolii/storage/host_platform.dart' show userHomeFolder;
 
 /// A new untitled project in a new temporary folder, for a window opened without a project.
 String untitledProjectPath() =>
@@ -14,7 +14,7 @@ String posterPath() => '${Directory.systemTemp.path}/motolii_poster_$pid.png';
 /// The file where a copied layer or preset ([what]: `thing`, `style` or `card`) is kept between windows (the engine's own
 /// format: document/edit/presets.h). Its folder is made if it is not there.
 String clipboardFile(String what) {
-  final dir = Directory('$homeFolder/Library/Caches/Motolii')
+  final dir = Directory('$userHomeFolder/Library/Caches/Motolii')
     ..createSync(recursive: true);
   return '${dir.path}/clipboard_$what.motolii';
 }

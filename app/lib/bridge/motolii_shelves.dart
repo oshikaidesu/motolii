@@ -13,17 +13,29 @@ extension MotoliiShelves on Motolii {
     () => [for (final l in _createScriptLines) (l[0], l[1])],
   );
 
-  List<List<String>> get _createScriptLines => [
-    for (final line
-        in bindings.motolii_create_scripts(handle).toDartString().split('\n'))
-      if (line.split('\t') case final l when l.length > 1 && l[0].isNotEmpty) l,
-  ];
+  List<List<String>> get _createScriptLines => isClosed
+      ? const []
+      : [
+          for (final line
+              in bindings
+                  .motolii_create_scripts(handle)
+                  .toDartString()
+                  .split('\n'))
+            if (line.split('\t') case final l
+                when l.length > 1 && l[0].isNotEmpty)
+              l,
+        ];
 
   /// The whole-screen effects on the shelf, each a name and file. The stage's script is made from the files of the effects that are on.
-  List<(String, String)> get effects => folders.putIfAbsent(
-    'effects',
-    () => _labelled(bindings.motolii_effects(handle).toDartString(), 'screen'),
-  );
+  List<(String, String)> get effects => isClosed
+      ? const []
+      : folders.putIfAbsent(
+          'effects',
+          () => _labelled(
+            bindings.motolii_effects(handle).toDartString(),
+            'screen',
+          ),
+        );
 
   /// The effects a layer can be given, as (name, value that turns it on), for the Effects shelf.
   /// The effect's card shows while it is on (see [cards]).
@@ -41,26 +53,37 @@ extension MotoliiShelves on Motolii {
     for (final l in _presetLines)
       if (shelfItems[l.$2]?.label == 'Element') l,
   ];
-  List<(String, String)> get _presetLines => folders.putIfAbsent(
-    'looks',
-    () => _labelled(bindings.motolii_presets(handle).toDartString(), 'look'),
-  );
+  List<(String, String)> get _presetLines => isClosed
+      ? const []
+      : folders.putIfAbsent(
+          'looks',
+          () => _labelled(
+            bindings.motolii_presets(handle).toDartString(),
+            'look',
+          ),
+        );
 
   /// The motions a layer can be given, each a name and file. A layer's script is the file of the motion it uses.
-  List<(String, String)> get animators => folders.putIfAbsent(
-    'animators',
-    () =>
-        _labelled(bindings.motolii_animators(handle).toDartString(), 'motion'),
-  );
+  List<(String, String)> get animators => isClosed
+      ? const []
+      : folders.putIfAbsent(
+          'animators',
+          () => _labelled(
+            bindings.motolii_animators(handle).toDartString(),
+            'motion',
+          ),
+        );
 
   /// The relations stored as files, each a name and file. A relation's script is its file.
-  List<(String, String)> get relations => folders.putIfAbsent(
-    'relations',
-    () => _labelled(
-      bindings.motolii_relations(handle).toDartString(),
-      'relation',
-    ),
-  );
+  List<(String, String)> get relations => isClosed
+      ? const []
+      : folders.putIfAbsent(
+          'relations',
+          () => _labelled(
+            bindings.motolii_relations(handle).toDartString(),
+            'relation',
+          ),
+        );
 
   /// The tile image of an effect or motion: a sample of what it does. Empty if none.
   /// Look it up by name or by file. A file-based effect can share a name with a built-in one, such as Datamosh and datamosh.wgsl.
@@ -211,7 +234,7 @@ extension MotoliiShelves on Motolii {
   /// Live log-spaced 20Hz..12kHz FFT spectrum (`bands` floats in 0..1) at project time [at].
   /// Non-blocking: returns an empty list when no audio is active or still decoding.
   List<double> soundSpectrum(double at, {int layer = 0, int bands = 24}) {
-    if (bands <= 0) return const [];
+    if (isClosed || bands <= 0) return const [];
     final buf = calloc<Float>(bands);
     try {
       final got = bindings.motolii_sound_spectrum(
@@ -236,7 +259,7 @@ extension MotoliiShelves on Motolii {
     double span = 2.0,
     int samples = 64,
   }) {
-    if (samples <= 0) return const [];
+    if (isClosed || samples <= 0) return const [];
     final half = span * 0.5;
     final from = (at - half).clamp(0.0, double.infinity);
     final to = from + span;
@@ -290,6 +313,7 @@ extension MotoliiShelves on Motolii {
     double least = 0,
     int limit = 24,
   }) {
+    if (isClosed) return const [];
     final lines = [
       for (final (id, name, about) in items)
         [

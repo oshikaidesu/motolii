@@ -1,15 +1,34 @@
-// Small files the app keeps: write text or bytes to a file, read JSON or a list back. Errors are ignored, so nothing is saved.
+// Small files the app keeps: atomic write (temp + rename) and JSON reads.
 import 'dart:convert';
 import 'dart:io';
 
-/// Writes text or bytes to [f], creating its folder first. Any error is ignored, so nothing is saved.
-void fileKeep(File f, Object data) {
+int _atomicWriteSeq = 0;
+
+/// Writes text or bytes to [f] atomically (same-dir temp file + rename), creating
+/// parent folders first. When [ownerOnly] is true on POSIX, restricts mode to
+/// 0600 before moving into place so secrets are never world-readable.
+/// Any error is ignored so callers keep best-effort persistence semantics.
+void fileKeep(File f, Object data, {bool ownerOnly = false}) {
+  File? tmp;
   try {
     f.parent.createSync(recursive: true);
-    data is String
-        ? f.writeAsStringSync(data)
-        : f.writeAsBytesSync(data as List<int>);
-  } catch (_) {}
+    final seq = _atomicWriteSeq++;
+    tmp = File('${f.path}.tmp.$pid.$seq');
+    if (data is String) {
+      tmp.writeAsStringSync(data, flush: true);
+    } else {
+      tmp.writeAsBytesSync(data as List<int>, flush: true);
+    }
+    if (ownerOnly && !Platform.isWindows) {
+      Process.runSync('chmod', ['600', tmp.path]);
+    }
+    tmp.renameSync(f.path);
+    tmp = null;
+  } catch (_) {
+    try {
+      if (tmp != null && tmp.existsSync()) tmp.deleteSync();
+    } catch (_) {}
+  }
 }
 
 /// The JSON decoded from [f], or null if the file is missing or is not JSON.

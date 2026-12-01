@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:yaml/yaml.dart';
 
+import 'package:motolii/storage/host_platform.dart' show slashed;
 import 'package:motolii/storage/text_file.dart' show readText;
 
 /// What a shelf's meta.yaml says about one item: who made it, under what licence, where it came from, and an optional Markdown guide.
@@ -55,10 +56,11 @@ ShelfMeta? shelfMetaOf(String folder, String name) {
 
 /// The metadata of the item whose file is [path] (an effect's .fs, .js or .wgsl), looked up by filename stem.
 ShelfMeta? shelfMetaOfFile(String path) {
-  final sep = path.lastIndexOf('/');
+  final norm = slashed(path);
+  final sep = norm.lastIndexOf('/');
   if (sep < 0) return null;
-  final folder = path.substring(0, sep);
-  final file = path.substring(sep + 1);
+  final folder = norm.substring(0, sep);
+  final file = norm.substring(sep + 1);
   final dot = file.lastIndexOf('.');
   final stem = dot > 0 ? file.substring(0, dot) : file;
   final hit = shelfMetaOf(folder, stem);
@@ -119,8 +121,8 @@ void loadAllShelfMeta(String shelvesDir) {
   _allLoaded = true;
   try {
     for (final d in Directory(shelvesDir).listSync(recursive: true)) {
-      if (d is! File || !d.path.endsWith('/meta.yaml')) continue;
-      final folder = d.parent.path;
+      if (d is! File || !slashed(d.path).endsWith('/meta.yaml')) continue;
+      final folder = slashed(d.parent.path);
       final map = _cache.putIfAbsent(folder, () => _read(folder));
       _byName.addAll(map);
     }

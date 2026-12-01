@@ -24,8 +24,11 @@ String get loginShell => Platform.environment['SHELL'] ?? '/bin/sh';
 String? get homeFolder {
   final home =
       Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
-  return home == null ? null : slashed(home);
+  return home == null || home.isEmpty ? null : slashed(home);
 }
+
+/// Non-null home folder fallback (falls back to system temp when HOME/USERPROFILE is unset).
+String get userHomeFolder => homeFolder ?? slashed(Directory.systemTemp.path);
 
 /// [path] with forward slashes, as the engine writes every path (generic_string) and as Windows takes them too. Paths
 /// the system gives (environment variables, the temp folder, a folder's listing) come through this, so the rest of the
@@ -41,10 +44,12 @@ bool isRooted(String path) =>
 /// The folders Windows keeps fonts in: the system's, and the user's own. None elsewhere.
 List<String> get windowsFontFolders => Platform.isWindows
     ? [
-        slashed('${Platform.environment['WINDIR']}/Fonts'),
-        slashed(
-          '${Platform.environment['LOCALAPPDATA']}/Microsoft/Windows/Fonts',
-        ),
+        if (Platform.environment['WINDIR'] case final windir?
+            when windir.isNotEmpty)
+          slashed('$windir/Fonts'),
+        if (Platform.environment['LOCALAPPDATA'] case final local?
+            when local.isNotEmpty)
+          slashed('$local/Microsoft/Windows/Fonts'),
       ]
     : const [];
 

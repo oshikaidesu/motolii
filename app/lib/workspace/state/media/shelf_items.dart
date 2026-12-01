@@ -61,8 +61,11 @@ bool shelfAdded(String file) =>
     file.startsWith('$_ownEffects/') || file.startsWith('$_ownExpressions/');
 
 /// The .name sidecar path beside [file].
-String shelfSidecarPath(String file) =>
-    '${file.substring(0, file.lastIndexOf('.'))}.name';
+String shelfSidecarPath(String file) {
+  final dot = file.lastIndexOf('.');
+  final slash = file.lastIndexOf('/');
+  return '${dot > slash ? file.substring(0, dot) : file}.name';
+}
 
 /// The name kept beside [file], or null when there is none.
 String? shelfSidecarText(String file) {
@@ -148,8 +151,10 @@ String shelfAdd(
 ) {
   name = name.trim();
   if (_whyNot(name, taken) case final why when why.isNotEmpty) return why;
-  final ext = from.substring(from.lastIndexOf('.')),
-      expression = shelfIsExpression(from);
+  final dot = from.lastIndexOf('.');
+  final slash = from.lastIndexOf('/');
+  final ext = dot > slash ? from.substring(dot) : '';
+  final expression = shelfIsExpression(from);
   final dir = expression ? _ownExpressions : _ownEffects,
       file = '$dir/$name$ext';
   // Neither the user's folder nor the library is overwritten. Library is searched recursively.
@@ -202,7 +207,9 @@ String shelfPromoteTemporary(
   final code = existsFile(sourceFile) ? readTextNow(sourceFile) : '';
   if (code.isEmpty) return 'File could not be read';
   final bucket = shelfBucketForCode(sourceFile, code);
-  final ext = sourceFile.substring(sourceFile.lastIndexOf('.'));
+  final srcDot = sourceFile.lastIndexOf('.');
+  final srcSlash = sourceFile.lastIndexOf('/');
+  final ext = srcDot > srcSlash ? sourceFile.substring(srcDot) : '';
   String destFile;
   if (bucket == 'code') {
     if (_whyNot(name, taken) case final why when why.isNotEmpty) return why;
@@ -240,11 +247,15 @@ String shelfPromoteTemporary(
 
 /// Copies `--image@name:path` files from beside [from] to [dir].
 void shelfCopyImages(String from, String dir, {bool overwrite = true}) {
-  final home = from.substring(0, from.lastIndexOf('/'));
+  final slash = from.lastIndexOf('/');
+  if (slash < 0) return;
+  final home = from.substring(0, slash);
   for (final l in linesOf(from)) {
     final image = RegExp(r'^//.*--image@[^:]*:(.+)$').firstMatch(l)?[1]?.trim();
     if (image == null ||
+        image.isEmpty ||
         isRooted(image) ||
+        image.replaceAll(r'\', '/').split('/').contains('..') ||
         !existsFile('$home/$image') ||
         (!overwrite && existsFile('$dir/$image'))) {
       continue;
@@ -256,12 +267,15 @@ void shelfCopyImages(String from, String dir, {bool overwrite = true}) {
 
 /// Copies the sidecar files the engine reads beside an effect: .vs, first.tsv lines, header images.
 void _beside(String from, String to, String dir) {
-  final home = from.substring(0, from.lastIndexOf('/')),
+  final slash = from.lastIndexOf('/');
+  if (slash < 0) return;
+  final home = from.substring(0, slash),
       name = from
           .split('/')
           .last
           .replaceFirst(RegExp(r'~[0-9]+(?=\.[^.]+$)'), '');
-  final stem = to.substring(0, to.lastIndexOf('.'));
+  final toDot = to.lastIndexOf('.');
+  final stem = toDot > 0 ? to.substring(0, toDot) : to;
   if (from.endsWith('.fs')) {
     final vs = from.replaceFirst(RegExp(r'\.fs$'), '.vs');
     if (existsFile(vs) && !existsFile('$dir/$stem.vs')) {

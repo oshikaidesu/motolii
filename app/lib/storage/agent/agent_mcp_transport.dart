@@ -5,6 +5,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:motolii/storage/json_file.dart' show fileKeep;
+
+const _maxMcpRequestBytes = 16 * 1024 * 1024;
 
 typedef McpToolHandler = FutureOr<Map<String, Object?>> Function(
   String name,
@@ -36,16 +41,11 @@ class AgentMcpTransport {
     final url = 'http://127.0.0.1:${server.port}/mcp';
     final transport = AgentMcpTransport._(server, url, token);
     if (discoveryPath != null && discoveryPath.isNotEmpty) {
-      try {
-        final file = File(discoveryPath);
-        file.parent.createSync(recursive: true);
-        file.writeAsStringSync(
-          jsonEncode({'url': url, 'token': token, 'pid': pid}),
-        );
-        if (!Platform.isWindows) {
-          Process.runSync('chmod', ['600', discoveryPath]);
-        }
-      } catch (_) {}
+      fileKeep(
+        File(discoveryPath),
+        jsonEncode({'url': url, 'token': token, 'pid': pid}),
+        ownerOnly: true,
+      );
     }
     unawaited(
       transport._serve(
@@ -110,7 +110,24 @@ class AgentMcpTransport {
         await req.response.close();
         return;
       }
-      final body = await utf8.decoder.bind(req).join();
+      final bytes = BytesBuilder(copy: false);
+      var tooLarge = false;
+      await for (final chunk in req) {
+        if (bytes.length + chunk.length > _maxMcpRequestBytes) {
+          tooLarge = true;
+          break;
+        }
+        bytes.add(chunk);
+      }
+      if (tooLarge) {
+        req.response
+          ..statusCode = HttpStatus.requestEntityTooLarge
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({'error': 'payload too large'}));
+        await req.response.close();
+        return;
+      }
+      final body = utf8.decode(bytes.takeBytes());
       final decoded = jsonDecode(body);
       if (decoded is! Map) {
         await _writeJson(req.response, {

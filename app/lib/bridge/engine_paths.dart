@@ -1,7 +1,8 @@
 // Where the engine, the shelves, the user's own folder and the project to open are on disk.
 import 'dart:io';
 
-import 'package:motolii/storage/host_platform.dart' show homeFolder, slashed;
+import 'package:motolii/storage/host_platform.dart'
+    show slashed, userHomeFolder;
 
 /// The engine folder: --dart-define=MOTOLII_DIR=/path/to/motolii/engine, then a bundled app's Resources/engine
 /// (macOS .app) or adjacent engine/ (Windows release), or else the nearest engine/ found by walking up from cwd/exe.
@@ -59,8 +60,8 @@ final String motoliiShelves =
 String get motoliiOwn =>
     Platform.environment['MOTOLII_OWN'] ??
     (Platform.isWindows
-        ? '${slashed(Platform.environment['APPDATA']!)}/Motolii'
-        : '$homeFolder/Library/Application Support/Motolii');
+        ? '${slashed(Platform.environment['APPDATA'] ?? userHomeFolder)}/Motolii'
+        : '$userHomeFolder/Library/Application Support/Motolii');
 
 /// The project the app opens: --dart-define=MOTOLII_DOC=/path/to.motolii, or the MOTOLII_DOC environment variable of
 /// the launch (so a built app opens any project without being built again), or engine/out/skin.motolii in dev checkouts,

@@ -31,6 +31,25 @@ Future<void> stopStageTextures(int handleAddress) async {
 
 /// Cached video thumbnail, keyed by path + mtime.
 final _thumbnails = <String, Future<String?>>{};
+const _maxThumbnailsCache = 512;
+Future<String?> _cachedThumbnail(
+  String key,
+  Future<String?> Function() create,
+) {
+  final existing = _thumbnails[key];
+  if (existing != null) return existing;
+  if (_thumbnails.length >= _maxThumbnailsCache) {
+    _thumbnails.remove(_thumbnails.keys.first);
+  }
+  final future = create();
+  _thumbnails[key] = future;
+  future.catchError((Object _) {
+    _thumbnails.remove(key);
+    return null;
+  });
+  return future;
+}
+
 Future<String?> _thumbnail(
   String lib,
   String video, [
@@ -63,8 +82,9 @@ Future<String?> _thumbnail(
 extension MotoliiQuestions on Motolii {
   /// Stage as a Flutter texture (-1 if unavailable). The render thread opens it.
   Future<int> texture() async {
+    if (isClosed) return -1;
     final (a, _) = await answered(later('live'));
-    if (a == 0) return -1;
+    if (isClosed || a == 0) return -1;
     return await _channel.invokeMethod<int>('start', {
           'lib': libPath,
           'handle': handle.address,
@@ -105,23 +125,27 @@ extension MotoliiQuestions on Motolii {
   }
 
   /// Each property as the stage shows it at the given time (after relations). Null if none. Isolate.
-  Future<List<double?>> shownAt(List<(int, String, double)> asks) => _ask((
-    l,
-    m,
-  ) {
-    final shows = c.MotoliiBindings(l).motolii_shows;
-    final out = malloc<Double>();
-    final all = [
-      for (final (t, n, moment) in asks)
-        () {
-          final name = n.toNativeUtf8(), got = shows(m, t, name, moment, out);
-          malloc.free(name);
-          return got == 0 ? null : out.value;
-        }(),
-    ];
-    malloc.free(out);
-    return all;
-  });
+  Future<List<double?>> shownAt(List<(int, String, double)> asks) =>
+      _ask((l, m) {
+        final shows = c.MotoliiBindings(l).motolii_shows;
+        final out = malloc<Double>();
+        try {
+          return [
+            for (final (t, n, moment) in asks)
+              () {
+                final name = n.toNativeUtf8();
+                try {
+                  final got = shows(m, t, name, moment, out);
+                  return got == 0 ? null : out.value;
+                } finally {
+                  malloc.free(name);
+                }
+              }(),
+          ];
+        } finally {
+          malloc.free(out);
+        }
+      });
 
   /// For each font, the index of the first of [words] it can render, or -1. Isolate.
   Future<List<int>> settingFirst(List<String> fonts, List<String> words) {
@@ -129,14 +153,20 @@ extension MotoliiQuestions on Motolii {
     return Isolate.run(() {
       final ask = c.MotoliiBindings(DynamicLibrary.open(lib)).motolii_sets;
       final said = [for (final w in words) w.toNativeUtf8()], out = <int>[];
-      for (final f in fonts) {
-        final file = f.toNativeUtf8();
-        // cmap check: faster than ThorVG's full file read (type_sets).
-        out.add(said.indexWhere((w) => ask(file, w) != 0));
-        malloc.free(file);
+      try {
+        for (final f in fonts) {
+          final file = f.toNativeUtf8();
+          try {
+            // cmap check: faster than ThorVG's full file read (type_sets).
+            out.add(said.indexWhere((w) => ask(file, w) != 0));
+          } finally {
+            malloc.free(file);
+          }
+        }
+        return out;
+      } finally {
+        said.forEach(malloc.free);
       }
-      said.forEach(malloc.free);
-      return out;
     });
   }
 
@@ -148,6 +178,7 @@ extension MotoliiQuestions on Motolii {
     int h, {
     double most = 0,
   }) {
+    if (w <= 0 || h <= 0) return Future.value(const []);
     final lib = libPath;
     return Isolate.run(() {
       final ask = c.MotoliiBindings(DynamicLibrary.open(lib))
@@ -155,18 +186,24 @@ extension MotoliiQuestions on Motolii {
       final said = words.toNativeUtf8(),
           out = malloc<UnsignedChar>(w * h),
           all = <Uint8List?>[];
-      for (final f in fonts) {
-        final file = f.toNativeUtf8();
-        all.add(
-          ask(file, said, w, h, most, out) != 0
-              ? Uint8List.fromList(out.cast<Uint8>().asTypedList(w * h))
-              : null,
-        );
-        malloc.free(file);
+      try {
+        for (final f in fonts) {
+          final file = f.toNativeUtf8();
+          try {
+            all.add(
+              ask(file, said, w, h, most, out) != 0
+                  ? Uint8List.fromList(out.cast<Uint8>().asTypedList(w * h))
+                  : null,
+            );
+          } finally {
+            malloc.free(file);
+          }
+        }
+        return all;
+      } finally {
+        malloc.free(said);
+        malloc.free(out);
       }
-      malloc.free(said);
-      malloc.free(out);
-      return all;
     });
   }
 
@@ -175,33 +212,33 @@ extension MotoliiQuestions on Motolii {
     final lib = libPath;
     return Isolate.run(() {
       const side = 224 * 224 * 4, dims = 512;
-      final n = pictures.length,
-          file = model.toNativeUtf8(),
+      final n = pictures.length;
+      if (n == 0 || pictures.any((p) => p.length < side)) return null;
+      final file = model.toNativeUtf8(),
           into = malloc<UnsignedChar>(n * side + 1),
           out = malloc<Float>(n * dims + 1);
-      for (final (i, p) in pictures.indexed) {
-        into
-            .cast<Uint8>()
-            .asTypedList(n * side)
-            .setRange(i * side, (i + 1) * side, p);
+      try {
+        final dst = into.cast<Uint8>().asTypedList(n * side);
+        for (final (i, p) in pictures.indexed) {
+          dst.setRange(i * side, (i + 1) * side, p);
+        }
+        final encoded =
+            c.MotoliiBindings(DynamicLibrary.open(lib))
+                .motolii_likeness(file.cast(), into, n, dims, out) !=
+            0;
+        return encoded
+            ? [
+                for (var i = 0; i < n; i++)
+                  Float32List.fromList(
+                    out.asTypedList(n * dims).sublist(i * dims, (i + 1) * dims),
+                  ),
+              ]
+            : null;
+      } finally {
+        malloc.free(file);
+        malloc.free(into);
+        malloc.free(out);
       }
-      final encoded =
-          n > 0 &&
-          c.MotoliiBindings(DynamicLibrary.open(lib))
-                  .motolii_likeness(file.cast(), into, n, dims, out) !=
-              0;
-      final all = encoded
-          ? [
-              for (var i = 0; i < n; i++)
-                Float32List.fromList(
-                  out.asTypedList(n * dims).sublist(i * dims, (i + 1) * dims),
-                ),
-            ]
-          : null;
-      malloc.free(file);
-      malloc.free(into);
-      malloc.free(out);
-      return all;
     });
   }
 
@@ -254,18 +291,22 @@ extension MotoliiQuestions on Motolii {
     final lib = libPath;
     return Isolate.run(() {
       final n = points.length, dims = n == 0 ? 0 : points.first.length;
+      if (n < 4 || dims == 0 || points.any((p) => p.length < dims)) return null;
       final at = malloc<Float>(n * dims + 1), xy = malloc<Double>(2 * n + 1);
-      for (var i = 0; i < n; i++) {
-        at.asTypedList(n * dims).setRange(i * dims, (i + 1) * dims, points[i]);
+      try {
+        final dst = at.asTypedList(n * dims);
+        for (var i = 0; i < n; i++) {
+          dst.setRange(i * dims, (i + 1) * dims, points[i]);
+        }
+        final got = c.MotoliiBindings(DynamicLibrary.open(lib))
+            .motolii_map(at, n, dims, xy);
+        return got == 0
+            ? null
+            : [for (var i = 0; i < n; i++) (xy[2 * i], xy[2 * i + 1])];
+      } finally {
+        malloc.free(at);
+        malloc.free(xy);
       }
-      final got = c.MotoliiBindings(DynamicLibrary.open(lib))
-          .motolii_map(at, n, dims, xy);
-      final laid = got == 0
-          ? null
-          : [for (var i = 0; i < n; i++) (xy[2 * i], xy[2 * i + 1])];
-      malloc.free(at);
-      malloc.free(xy);
-      return laid;
     });
   }
 
@@ -275,14 +316,18 @@ extension MotoliiQuestions on Motolii {
     double from = 0,
     required double to,
     int n = 60,
-  }) => _ask((l, m) {
-    final out = malloc<Double>(4 * n);
-    final got = c.MotoliiBindings(l)
-        .motolii_path(m, layer, 0, from, to, n, out);
-    final p = [for (var i = 0; i < 4 * got; i++) out[i]];
-    malloc.free(out);
-    return got > 0 ? p : null;
-  });
+  }) => n <= 0
+      ? Future.value(null)
+      : _ask((l, m) {
+          final out = malloc<Double>(4 * n);
+          try {
+            final got = c.MotoliiBindings(l)
+                .motolii_path(m, layer, 0, from, to, n, out);
+            return got > 0 ? [for (var i = 0; i < 4 * got; i++) out[i]] : null;
+          } finally {
+            malloc.free(out);
+          }
+        });
 
   /// Run a query on another isolate, tracked so [close] waits before freeing [handle].
   Future<T> _ask<T>(T Function(DynamicLibrary lib, EngineHandle m) ask) {
@@ -301,22 +346,26 @@ extension MotoliiQuestions on Motolii {
     required double to,
     int n = 24,
   }) {
-    if (isClosed) return null;
+    if (isClosed || n <= 0) return null;
     final out = malloc<Double>(4 * n);
-    final got = bindings.motolii_path3(handle, layer, copy, 0, to, n, out),
-        p = [for (var i = 0; i < 4 * got; i++) out[i]];
-    malloc.free(out);
-    return got > 0 ? p : null;
+    try {
+      final got = bindings.motolii_path3(handle, layer, copy, 0, to, n, out);
+      return got > 0 ? [for (var i = 0; i < 4 * got; i++) out[i]] : null;
+    } finally {
+      malloc.free(out);
+    }
   }
 
   /// Loudness in dB (0 = full scale), 100 samples/s. Decoded once. Isolate.
   Future<List<double>> loudness(int layer) => _ask((l, m) {
     final ask = c.MotoliiBindings(l).motolii_loudness;
     final n = ask(m, layer, nullptr, 0), out = malloc<Float>(n < 1 ? 1 : n);
-    final got = ask(m, layer, out, n),
-        all = [for (var i = 0; i < got && i < n; i++) out[i].toDouble()];
-    malloc.free(out);
-    return all;
+    try {
+      final got = ask(m, layer, out, n);
+      return [for (var i = 0; i < got && i < n; i++) out[i].toDouble()];
+    } finally {
+      malloc.free(out);
+    }
   });
 
   /// Loudness over [n] project times. -100 = silent. Null if not yet read ([loudness]).
@@ -327,13 +376,13 @@ extension MotoliiQuestions on Motolii {
     int n,
   ) => _ask((l, m) {
     final out = malloc<Float>(n < 1 ? 1 : n);
-    final got = c.MotoliiBindings(l)
-        .motolii_loudness_over(m, layer, from, to, n, out);
-    final all = got < 0
-        ? null
-        : [for (var i = 0; i < got; i++) out[i].toDouble()];
-    malloc.free(out);
-    return all;
+    try {
+      final got = c.MotoliiBindings(l)
+          .motolii_loudness_over(m, layer, from, to, n, out);
+      return got < 0 ? null : [for (var i = 0; i < got; i++) out[i].toDouble()];
+    } finally {
+      malloc.free(out);
+    }
   });
 
   /// Times where the sound jumps by [rise] dB. Call after [loudness].
@@ -341,42 +390,47 @@ extension MotoliiQuestions on Motolii {
     final ask = c.MotoliiBindings(l).motolii_strikes;
     final n = ask(m, layer, rise, 0, nullptr, 0),
         out = malloc<Double>(n < 1 ? 1 : n);
-    final got = ask(m, layer, rise, 0, out, n),
-        all = [for (var i = 0; i < got && i < n; i++) out[i]];
-    malloc.free(out);
-    return all;
+    try {
+      final got = ask(m, layer, rise, 0, out, n);
+      return [for (var i = 0; i < got && i < n; i++) out[i]];
+    } finally {
+      malloc.free(out);
+    }
   });
 
   /// Video frame thumbnail at [seconds] (rounded to 0.1 s).
-  Future<String?> videoFrame(String video, double seconds) =>
-      _thumbnails['$video@${(seconds * 10).round()}'] ??= _thumbnail(
-        libPath,
-        video,
-        0,
-        1,
-        (seconds * 10).round() / 10,
-      );
+  Future<String?> videoFrame(String video, double seconds) => _cachedThumbnail(
+    '$video@${(seconds * 10).round()}',
+    () => _thumbnail(libPath, video, 0, 1, (seconds * 10).round() / 10),
+  );
 
   /// Video thumbnail at step [step]/[steps]. Made once, isolate.
   Future<String?> thumbnailAt(String video, int step, int steps) => step == 0
-      ? _thumbnails[video] ??= _thumbnail(libPath, video)
-      : _thumbnails['$video#$step/$steps'] ??= _thumbnail(
-          libPath,
-          video,
-          step,
-          steps,
+      ? _cachedThumbnail(video, () => _thumbnail(libPath, video))
+      : _cachedThumbnail(
+          '$video#$step/$steps',
+          () => _thumbnail(libPath, video, step, steps),
         );
 
-  /// Waits for a ticket's answer: (status, reason or script reply). One Completer per ticket, no polling.
+  /// Waits for a ticket's answer: (status, reason or script reply). Safe to call multiple times for the same ticket.
   Future<(int, String)> answered(int ticket) {
     if (isClosed) return Future.value((0, 'closed'));
+    if (resolvedAnswerOf(this, ticket) case final done?) {
+      return Future.value(done);
+    }
     final a = bindings.motolii_answer(handle, ticket);
     if (a >= 0) {
       // Read reason before takeSnapshots(3) so listeners cannot overwrite it.
-      final why = answerWhy;
+      final result = (a, answerWhy);
+      recordResolvedAnswer(this, ticket, result);
+      if (takePendingTicket(this, ticket)) {
+        final pending = waiting.remove(ticket);
+        if (pending != null && !pending.isCompleted) pending.complete(result);
+      }
       takeSnapshots(3);
-      return Future.value((a, why));
+      return Future.value(result);
     }
+    markPendingTicket(this, ticket);
     return (waiting[ticket] ??= Completer<(int, String)>()).future;
   }
 

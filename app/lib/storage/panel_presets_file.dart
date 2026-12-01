@@ -2,11 +2,12 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:motolii/storage/host_platform.dart' show homeFolder;
+import 'package:motolii/storage/host_platform.dart' show userHomeFolder;
+import 'package:motolii/storage/json_file.dart' show fileKeep;
 
 File _presetFile(String panelName) {
   final safe = panelName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-  return File('$homeFolder/.motolii/panel_presets/$safe.json');
+  return File('$userHomeFolder/.motolii/panel_presets/$safe.json');
 }
 
 final _panelPresetsCache = <String, Map<String, Object?>>{};
@@ -39,9 +40,8 @@ void mergePanelPresets(String panelName, Map<String, Object?> incoming) {
 /// Writes [presets] for [panelName] atomically to ~/.motolii/panel_presets/.
 void writePanelPresets(String panelName, Map<String, Object?> presets) {
   _panelPresetsCache[panelName] = Map<String, Object?>.unmodifiable(presets);
-  try {
-    final f = _presetFile(panelName);
-    f.parent.createSync(recursive: true);
-    f.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(presets));
-  } catch (_) {}
+  fileKeep(
+    _presetFile(panelName),
+    const JsonEncoder.withIndent('  ').convert(presets),
+  );
 }

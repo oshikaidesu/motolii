@@ -4,6 +4,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:motolii/storage/json_file.dart' show fileKeep;
+
 /// The environment variable [name], or null when it is not set.
 String? envVar(String name) => Platform.environment[name];
 
@@ -77,13 +79,8 @@ List readJsonList(String path) => switch (readJsonFile(path)) {
   _ => const [],
 };
 
-/// Writes [text] to [path], making its folder first. Any error is ignored, so nothing is saved.
-void keepText(String path, String text) {
-  try {
-    makeFolderOf(path);
-    writeText(path, text);
-  } catch (_) {}
-}
+/// Writes [text] atomically to [path], making its folder first. Any error is ignored, so nothing is saved.
+void keepText(String path, String text) => fileKeep(File(path), text);
 
 /// Every change under [folder], down into its subfolders, as the path it happened to. Listening starts the watch.
 Stream<String> watchFolder(String folder) =>

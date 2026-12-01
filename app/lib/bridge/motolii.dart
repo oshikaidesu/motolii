@@ -1,5 +1,6 @@
 // The app's side of the engine's C API (engine/motolii.h), via dart:ffi.
-import 'package:motolii/storage/host_platform.dart' show homeFolder, slashed;
+import 'package:motolii/storage/host_platform.dart'
+    show slashed, userHomeFolder;
 
 import 'dart:async';
 import 'dart:convert' show jsonDecode;
@@ -22,6 +23,36 @@ import 'package:motolii/bridge/snapshot_watch.dart';
 
 typedef EngineHandle = Pointer<c.Motolii>;
 
+// Bounded per-engine cache of recently resolved ticket answers so multiple
+// waiters on the same single-use C++ ticket never hang, without expanding the
+// Motolii interface implemented by test fakes.
+final _resolvedAnswersByEngine = Expando<Map<int, (int, String)>>('answers');
+final _pendingTicketsByEngine = Expando<Set<int>>('pendingTickets');
+const _maxResolvedAnswers = 256;
+
+(int, String)? resolvedAnswerOf(Motolii m, int ticket) =>
+    _resolvedAnswersByEngine[m]?[ticket];
+
+void markPendingTicket(Motolii m, int ticket) {
+  (_pendingTicketsByEngine[m] ??= <int>{}).add(ticket);
+}
+
+bool takePendingTicket(Motolii m, int ticket) =>
+    _pendingTicketsByEngine[m]?.remove(ticket) ?? false;
+
+void recordResolvedAnswer(Motolii m, int ticket, (int, String) result) {
+  final map = _resolvedAnswersByEngine[m] ??= <int, (int, String)>{};
+  if (map.length >= _maxResolvedAnswers) {
+    map.remove(map.keys.first);
+  }
+  map[ticket] = result;
+}
+
+void clearResolvedAnswers(Motolii m) {
+  _resolvedAnswersByEngine[m]?.clear();
+  _pendingTicketsByEngine[m]?.clear();
+}
+
 /// Runs one engine call on another isolate.
 Future<T> askEngine<T>(
   String lib,
@@ -35,12 +66,27 @@ Future<T> askEngine<T>(
   ),
 );
 
-// Media info cache (GStreamer discoverer, on another isolate).
+// Media info cache (GStreamer discoverer, on another isolate), keyed by path + mtime.
 final _mediaInfos = <String, Future<List<String>>>{};
-Future<List<String>> _mediaSaid(String lib, String file) =>
-    _mediaInfos[file] ??= askEngine(lib, [
-      file,
-    ], (b, w) => b.motolii_media_info(w[0]).toDartString().split(' '));
+const _maxMediaInfoCache = 512;
+Future<List<String>> _mediaSaid(String lib, String file) {
+  final stamp = File(file).statSync().modified.millisecondsSinceEpoch;
+  final key = '$file@$stamp';
+  final existing = _mediaInfos[key];
+  if (existing != null) return existing;
+  if (_mediaInfos.length >= _maxMediaInfoCache) {
+    _mediaInfos.remove(_mediaInfos.keys.first);
+  }
+  final future = askEngine(lib, [
+    file,
+  ], (b, w) => b.motolii_media_info(w[0]).toDartString().split(' '));
+  _mediaInfos[key] = future;
+  future.catchError((Object _) {
+    _mediaInfos.remove(key);
+    return const <String>[];
+  });
+  return future;
+}
 
 /// Duration in seconds. 0 for images or unreadable files.
 Future<double> mediaSecondsOf(String lib, String file) async =>
@@ -112,7 +158,7 @@ Future<String> mediaInfoOf(String lib, String file) async {
 /// IRIS photosensitivity check (motolii_flashes, another isolate).
 /// Returns failing stretches as (from, to) in seconds. Empty = passes. Null = unreadable.
 Future<List<(double, double)>?> flashesOf(String lib, String video) async {
-  final folder = '$homeFolder/Library/Caches/Motolii/flashes';
+  final folder = '$userHomeFolder/Library/Caches/Motolii/flashes';
   final written = await askEngine(lib, [
     video,
     folder,
@@ -382,7 +428,7 @@ class Motolii {
     ),
   );
 
-  String get answerWhy => _answerWhy(handle).toDartString();
+  String get answerWhy => isClosed ? '' : _answerWhy(handle).toDartString();
 
   /// Resolves a relative project path to absolute, with forward slashes ([slashed]: Windows' toFilePath gives backslashes).
   String whole(String file) =>
@@ -520,7 +566,12 @@ class Motolii {
     if (which & 8 != 0) {
       for (final t in [...waiting.keys]) {
         final a = _answer(handle, t);
-        if (a >= 0) waiting.remove(t)!.complete((a, answerWhy));
+        if (a >= 0) {
+          final result = (a, answerWhy);
+          recordResolvedAnswer(this, t, result);
+          takePendingTicket(this, t);
+          waiting.remove(t)!.complete(result);
+        }
       }
     }
     if (which & 7 != 0) {
@@ -601,6 +652,7 @@ class Motolii {
     // Complete all pending ticket waiters so ProjectReader._afters never leaks across closes.
     final pending = waiting.values.toList();
     waiting.clear();
+    clearResolvedAnswers(this);
     for (final c in pending) {
       if (!c.isCompleted) c.complete((0, 'closed'));
     }

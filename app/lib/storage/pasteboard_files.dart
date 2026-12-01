@@ -35,11 +35,15 @@ void clearDropInterceptor(DropInterceptor handler) {
 /// written to a temp file first and that path is returned. Empty if the
 /// clipboard holds neither files nor an image.
 Future<List<String>> clipboardFilePaths() async {
-  final raw = await _read.invokeMethod<List<Object?>>('read');
-  return [
-    for (final e in raw ?? const [])
-      if (e is String) e,
-  ];
+  try {
+    final raw = await _read.invokeMethod<List<Object?>>('read');
+    return [
+      for (final e in raw ?? const [])
+        if (e is String) e,
+    ];
+  } catch (_) {
+    return const [];
+  }
 }
 
 /// Drains file paths opened via Finder double-click (`.motolii` / `.vism`)
@@ -58,7 +62,11 @@ Future<List<String>> drainOpenedFiles() async {
 
 /// Calls [onPayload] with each drop's files, web URLs, and window coordinates.
 /// If a registered [DropInterceptor] claims the drop, [onPayload] is skipped.
-void onDroppedPayload(void Function(DroppedPayload payload) onPayload) {
+void onDroppedPayload(void Function(DroppedPayload payload)? onPayload) {
+  if (onPayload == null) {
+    _drops.setMethodCallHandler(null);
+    return;
+  }
   _drops.setMethodCallHandler((call) async {
     if (call.method != 'paths') return;
     final args = call.arguments;

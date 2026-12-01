@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:motolii/storage/host_platform.dart' show hostIsWindows, slashed;
+import 'package:motolii/storage/json_file.dart' show fileKeep;
 import 'package:motolii/storage/panel_presets_file.dart'
     show mergePanelPresets, readPanelPresets;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
@@ -371,10 +372,21 @@ PackImportResult _importFolderBundle(
   final manifestFile = File('${stage.path}/motoliipack.json');
   if (!manifestFile.existsSync()) {
     // Plain 1-folder VST drop: infer kind and copy all bundled code + assets together.
-    final entries = [
-      for (final e in stage.listSync(recursive: true).whereType<File>())
-        if (!slashed(e.path).split('/').last.startsWith('.')) e,
-    ];
+    // Never follow symlinks so untrusted bundles cannot read arbitrary host files.
+    final stageRoot = slashed(stage.resolveSymbolicLinksSync());
+    final entries = <File>[];
+    for (final e in stage.listSync(recursive: true, followLinks: false)) {
+      if (e is Link) {
+        throw FormatException('Symlinks are not allowed in bundle: ${e.path}');
+      }
+      if (e is! File) continue;
+      if (slashed(e.path).split('/').last.startsWith('.')) continue;
+      final real = slashed(e.resolveSymbolicLinksSync());
+      if (!real.startsWith('$stageRoot/')) {
+        throw FormatException('Unsafe path escaping bundle root: ${e.path}');
+      }
+      entries.add(e);
+    }
     if (entries.isEmpty) {
       throw const FormatException('Invalid bundle folder: empty');
     }
@@ -391,11 +403,16 @@ PackImportResult _importFolderBundle(
     final kind = hasShader ? 'effect' : (hasUiCard ? 'expression' : 'panel');
     final root = _rootForKind(kind);
     final bundleName = slashed(fallbackName ?? stage.path).split('/').last;
-    final prefix = slashed(stage.path);
     final installed = <String>[];
     for (final f in entries) {
-      final rel = slashed(f.path).substring(prefix.length + 1);
-      if (rel.contains('..')) continue;
+      final real = slashed(f.resolveSymbolicLinksSync());
+      final rel = real.substring(stageRoot.length + 1);
+      if (rel.isEmpty ||
+          rel.startsWith('/') ||
+          rel.contains('..') ||
+          rel.contains(':')) {
+        continue;
+      }
       final dest = File('$ownFolder/$root/$rel');
       dest.parent.createSync(recursive: true);
       f.copySync(dest.path);
@@ -403,6 +420,7 @@ PackImportResult _importFolderBundle(
     }
     return (name: bundleName, kind: kind, installedPaths: installed);
   }
+  final stageRoot = slashed(stage.resolveSymbolicLinksSync());
   final decoded = jsonDecode(manifestFile.readAsStringSync());
   if (decoded is! Map<String, dynamic>) {
     throw const FormatException('Invalid pack: manifest is not an object');
@@ -425,8 +443,15 @@ PackImportResult _importFolderBundle(
       throw FormatException('Unsafe path in pack: $rel');
     }
     final src = File('${stage.path}/$rel');
+    if (FileSystemEntity.isLinkSync(src.path)) {
+      throw FormatException('Symlinks are not allowed in pack: $rel');
+    }
     if (!src.existsSync()) {
       throw FormatException('Missing file in pack: $rel');
+    }
+    final realSrc = slashed(src.resolveSymbolicLinksSync());
+    if (!realSrc.startsWith('$stageRoot/')) {
+      throw FormatException('Unsafe path escaping pack root: $rel');
     }
     final dest = File('$ownFolder/$rel');
     dest.parent.createSync(recursive: true);
@@ -483,8 +508,7 @@ void _appendMetaCredit(
   if (license.isNotEmpty) buf.writeln('  license: ${_yamlQuote(license)}');
   if (source.isNotEmpty) buf.writeln('  source: ${_yamlQuote(source)}');
   buf.writeln('  origin: community');
-  file.parent.createSync(recursive: true);
-  file.writeAsStringSync(buf.toString());
+  fileKeep(file, buf.toString());
 }
 
 String _yamlQuote(String s) =>
@@ -495,7 +519,7 @@ void _zipDirectory(String sourceDir, String zipPath) {
       ? Process.runSync('powershell', [
           '-NoProfile',
           '-Command',
-          "Compress-Archive -Path '${sourceDir.replaceAll("'", "''")}\\*' -DestinationPath '${zipPath.replaceAll("'", "''")}' -Force",
+          "Compress-Archive -LiteralPath (Get-ChildItem -LiteralPath '${sourceDir.replaceAll("'", "''")}').FullName -DestinationPath '${zipPath.replaceAll("'", "''")}' -Force",
         ])
       : Process.runSync('zip', [
           '-rq',
@@ -512,12 +536,45 @@ void _zipDirectory(String sourceDir, String zipPath) {
   }
 }
 
+void _validateZipEntries(String zipPath) {
+  if (hostIsWindows) return;
+  final list = Process.runSync('unzip', ['-Z1', zipPath]);
+  if (list.exitCode != 0) {
+    throw ProcessException(
+      'unzip',
+      ['-Z1', zipPath],
+      '${list.stderr}'.trim(),
+      list.exitCode,
+    );
+  }
+  for (final raw in '${list.stdout}'.split('\n')) {
+    final entry = raw.trim();
+    if (entry.isEmpty) continue;
+    final norm = entry.replaceAll(r'\', '/');
+    if (norm.startsWith('/') ||
+        norm.split('/').contains('..') ||
+        RegExp(r'^[A-Za-z]:').hasMatch(norm)) {
+      throw FormatException('Unsafe zip entry: $entry');
+    }
+  }
+  // Reject symlinks stored inside the archive before extracting them.
+  final info = Process.runSync('unzip', ['-Z', zipPath]);
+  if (info.exitCode == 0) {
+    for (final line in '${info.stdout}'.split('\n')) {
+      if (line.startsWith('l')) {
+        throw FormatException('Symlinks are not allowed in pack: $line');
+      }
+    }
+  }
+}
+
 void _unzipArchive(String zipPath, String destDir) {
+  _validateZipEntries(zipPath);
   final res = hostIsWindows
       ? Process.runSync('powershell', [
           '-NoProfile',
           '-Command',
-          "Expand-Archive -Path '${zipPath.replaceAll("'", "''")}' -DestinationPath '${destDir.replaceAll("'", "''")}' -Force",
+          "Expand-Archive -LiteralPath '${zipPath.replaceAll("'", "''")}' -DestinationPath '${destDir.replaceAll("'", "''")}' -Force",
         ])
       : Process.runSync('unzip', ['-qo', zipPath, '-d', destDir]);
   if (res.exitCode != 0) {
