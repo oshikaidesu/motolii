@@ -1,6 +1,8 @@
 // Cavalry dialect: bare-object wrapping and whole-file PointCloud execution.
 #include "community/script_runner/run_cavalry.h"
 
+#include <algorithm>
+#include <cctype>
 #include <string>
 #include <string_view>
 
@@ -93,13 +95,14 @@ void run_cavalry_whole(JSContext* cx, JSRuntime* rt, const std::string& src,
     JS_FreeValue(cx, out);
     return;
   }
+  const int64_t limit = std::min<int64_t>(std::max(0, n), (int64_t)all.size());
   const auto list =
       [&](const char* name,
           auto put) {  // (a cloud's points or sizes, each an {x, y} or number)
         JSValue a = JS_GetPropertyStr(cx, out, name);
         int64_t len = 0;
         if (JS_IsArray(a)) JS_GetLength(cx, a, &len);
-        for (int64_t i = 0; i < len && i < n; ++i) {
+        for (int64_t i = 0; i < len && i < limit; ++i) {
           JSValue p = JS_GetPropertyUint32(cx, a, (uint32_t)i);
           double px = 0, py = 0;
           if (JS_IsNumber(p)) {
@@ -121,7 +124,7 @@ void run_cavalry_whole(JSContext* cx, JSRuntime* rt, const std::string& src,
     c.x = x * unit, c.y = y * unit;
   });
   list("sizes", [](ScriptCopy& c, double x, double) { c.size = x; });
-  for (int64_t i = built; i < n; ++i)
+  for (int64_t i = std::max<int64_t>(0, built); i < limit; ++i)
     all[(size_t)i].size = 0;  // (copies past the cloud's last point: not seen)
   JS_FreeValue(cx, out);
 }

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <condition_variable>
+#include <cstring>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -54,7 +55,8 @@ Script::Script(const std::string& file, const std::string& p5,
   if (const size_t pos = code.find("--memory_limit_mb:");
       pos != std::string::npos) {
     const long long mb = std::atoll(code.c_str() + pos + 18);
-    memLimitBytes = mb <= 0 ? (size_t)-1 : (uint64_t)mb << 20;
+    constexpr long long kMaxMb = 1ll << 40;
+    memLimitBytes = (mb <= 0 || mb > kMaxMb) ? (size_t)-1 : (uint64_t)mb << 20;
   }
   if (memLimitBytes != (size_t)-1) JS_SetMemoryLimit(own->rt, memLimitBytes);
   if (const size_t pos = code.find("--timeout_ms:"); pos != std::string::npos)
@@ -176,7 +178,8 @@ Script::Script(const std::string& file, const std::string& p5,
     // Finish pending async setup() / ES module jobs and capture any rejected job exception.
     JSContext* job = nullptr;
     int jr = 0;
-    while ((jr = JS_ExecutePendingJob(own->rt, &job)) > 0) {
+    for (int step = 0; step < 10000 && (jr = JS_ExecutePendingJob(own->rt, &job)) > 0;
+         ++step) {
     }
     if (jr < 0 && job) record_exception(job);
   }
@@ -251,7 +254,7 @@ std::vector<ScriptCopy> Script::copies(
     const std::map<std::string, std::string>& words, double unit,
     const std::vector<ScriptCopy>& before) {
   std::vector<ScriptCopy> all((size_t)std::max(n, 0));
-  if (!ok()) return all;
+  if (!ok() || n <= 0) return all;
   if (own->relates) {  // (a relation's relate(): the copies laid so far are
                        // its things, told at once; what it says of each goes
                        // on top of that copy, as each() does)
@@ -280,19 +283,26 @@ std::vector<ScriptCopy> Script::copies(
     if (!JS_IsException(out)) {
       size_t at = 0, bytes = 0, unit = 0, size = 0;
       JSValue buffer = JS_GetTypedArrayBuffer(cx, out, &at, &bytes, &unit);
-      if (const uint8_t* data = JS_IsException(buffer)
-                                    ? nullptr
-                                    : JS_GetArrayBuffer(cx, &size, buffer)) {
-        const double* from = (const double*)(data + at);
-        said.assign(from, from + bytes / sizeof(double));
+      if (JS_IsException(buffer)) {
+        JS_FreeValue(cx, JS_GetException(cx));
+      } else {
+        if (const uint8_t* data = JS_GetArrayBuffer(cx, &size, buffer);
+            data && unit == sizeof(double) && at <= size && bytes <= size - at) {
+          said.resize(bytes / sizeof(double));
+          if (!said.empty())
+            std::memcpy(said.data(), data + at, said.size() * sizeof(double));
+        }
+        JS_FreeValue(cx, buffer);
       }
-      JS_FreeValue(cx, buffer);
-    } else if (own->trouble.empty()) {
+    } else {
       JSValue e = JS_GetException(cx);
-      const char* s = JS_ToCString(cx, e);
-      own->trouble =
-          std::string("the sketch ") + own->file + ": " + (s ? s : "?");
-      JS_FreeCString(cx, s), JS_FreeValue(cx, e);
+      if (own->trouble.empty()) {
+        const char* s = JS_ToCString(cx, e);
+        own->trouble =
+            std::string("the sketch ") + own->file + ": " + (s ? s : "?");
+        JS_FreeCString(cx, s);
+      }
+      JS_FreeValue(cx, e);
     }
     JS_FreeValue(cx, out);
     if (said.size() != (size_t)n * 8) return all;
@@ -432,6 +442,7 @@ std::vector<ScriptCopy> Script::copies(
 
 void Script::parameters(const std::map<std::string, double>& numbers,
                         const std::map<std::string, std::string>& words) {
+  if (!own->cx) return;
   JSContext* cx = own->cx;
   for (const auto& [name, v] : numbers)
     JS_SetPropertyStr(cx, own->parameters, name.c_str(), JS_NewFloat64(cx, v));

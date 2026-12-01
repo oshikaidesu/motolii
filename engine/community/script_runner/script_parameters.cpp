@@ -3,15 +3,18 @@
 // and for the rest the header lines, which leva's object form is turned into.
 #include "community/script_runner/script_parameters.h"
 
+#include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <istream>
-#include <cstdlib>
-#include <string_view>
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "community/after_effects_plugin/ae_plugin.h"
@@ -92,6 +95,7 @@ void append_css_variable_params(const std::string& css,
       }
     }
     i = p;
+    if (!std::isfinite(value)) continue;
     if (!seen.insert(cssName).second) continue;
     const double unitScale = unit == "ms" ? 0.001 : 1.0;
     const double seed = value * unitScale;

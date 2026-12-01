@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <sstream>
 #include <string>
 
@@ -107,9 +109,15 @@ void setup_p5_sketch(JSContext* cx, const std::string& src,
   for (const std::string& needs :
        adapter_needs(code)) {  // (a library from the net: fetched by the
                                // adapter, it stands beside the sketch)
+    const std::filesystem::path rel =
+        std::filesystem::path(needs).relative_path().lexically_normal();
+    bool escapes = rel.empty();
+    for (const auto& part : rel)
+      if (part == "..") escapes = true;
+    if (escapes) continue;
     const std::string lib =
         read_text(std::filesystem::path(file).parent_path() /
-                  std::filesystem::path(file).stem() / needs);
+                  std::filesystem::path(file).stem() / rel);
     JS_FreeValue(cx, JS_Eval(cx, lib.c_str(), lib.size(), needs.c_str(),
                              JS_EVAL_TYPE_GLOBAL));
   }
@@ -241,37 +249,47 @@ std::vector<uint8_t> Script::bytes(const std::string& js) {
           a = JS_GetPropertyStr(own->cx, g, "__bytes");
   size_t from = 0, bytes = 0, each = 0, size = 0;
   JSValue buffer = JS_GetTypedArrayBuffer(own->cx, a, &from, &bytes, &each);
-  if (const uint8_t* p = JS_IsException(buffer)
-                             ? nullptr
-                             : JS_GetArrayBuffer(own->cx, &size, buffer))
-    out.assign(p + from, p + from + bytes);
-  JS_FreeValue(own->cx, buffer), JS_FreeValue(own->cx, a),
-      JS_FreeValue(own->cx, g);
+  if (JS_IsException(buffer)) {
+    JS_FreeValue(own->cx, JS_GetException(own->cx));
+  } else {
+    if (const uint8_t* p = JS_GetArrayBuffer(own->cx, &size, buffer);
+        p && from <= size && bytes <= size - from)
+      out.assign(p + from, p + from + bytes);
+    JS_FreeValue(own->cx, buffer);
+  }
+  JS_FreeValue(own->cx, a), JS_FreeValue(own->cx, g);
   return out;
 }
 namespace {
 std::vector<double> extract_f64_result(JSContext* cx, JSValue out,
                                        std::string& trouble,
                                        const std::string& file) {
-  if (JS_IsException(out) && trouble.empty()) {
+  if (JS_IsException(out)) {
     JSValue e = JS_GetException(cx);
-    const char* s = JS_ToCString(cx, e);
-    trouble = std::string("the sketch ") + file + ": " + (s ? s : "?");
-    std::fprintf(stderr, "%s\n", trouble.c_str());
-    JS_FreeCString(cx, s), JS_FreeValue(cx, e);
+    if (trouble.empty()) {
+      const char* s = JS_ToCString(cx, e);
+      trouble = std::string("the sketch ") + file + ": " + (s ? s : "?");
+      std::fprintf(stderr, "%s\n", trouble.c_str());
+      JS_FreeCString(cx, s);
+    }
+    JS_FreeValue(cx, e);
+    return {};
   }
   size_t at = 0, bytes = 0, unit = 0, size = 0;
-  JSValue buffer = JS_IsException(out)
-                       ? JS_EXCEPTION
-                       : JS_GetTypedArrayBuffer(cx, out, &at, &bytes, &unit);
+  JSValue buffer = JS_GetTypedArrayBuffer(cx, out, &at, &bytes, &unit);
   std::vector<double> all;
-  if (const uint8_t* data = JS_IsException(buffer)
-                                ? nullptr
-                                : JS_GetArrayBuffer(cx, &size, buffer)) {
-    const double* from = (const double*)(data + at);
-    all.assign(from, from + bytes / sizeof(double));
+  if (JS_IsException(buffer)) {
+    JS_FreeValue(cx, JS_GetException(cx));
+  } else {
+    if (const uint8_t* data = JS_GetArrayBuffer(cx, &size, buffer);
+        data && unit == sizeof(double) && at <= size && bytes <= size - at) {
+      all.resize(bytes / sizeof(double));
+      if (!all.empty())
+        std::memcpy(all.data(), data + at, all.size() * sizeof(double));
+    }
+    JS_FreeValue(cx, buffer);
   }
-  JS_FreeValue(cx, buffer), JS_FreeValue(cx, out);
+  JS_FreeValue(cx, out);
   return all;
 }
 
@@ -326,7 +344,10 @@ int Script::most() {
   JSValue v = JS_IsFunction(own->cx, fn) ? JS_Call(own->cx, fn, g, 0, nullptr)
                                          : JS_UNDEFINED;
   int32_t out = 0;
-  if (!JS_IsException(v)) JS_ToInt32(own->cx, &out, v);
+  if (JS_IsException(v))
+    JS_FreeValue(own->cx, JS_GetException(own->cx));
+  else
+    JS_ToInt32(own->cx, &out, v);
   JS_FreeValue(own->cx, v), JS_FreeValue(own->cx, fn), JS_FreeValue(own->cx, g);
   return (int)out;
 }
@@ -338,7 +359,9 @@ std::string Script::shape() {
   JSValue v = JS_IsFunction(own->cx, fn) ? JS_Call(own->cx, fn, g, 0, nullptr)
                                          : JS_UNDEFINED;
   std::string out;
-  if (!JS_IsException(v) && !JS_IsUndefined(v)) {
+  if (JS_IsException(v)) {
+    JS_FreeValue(own->cx, JS_GetException(own->cx));
+  } else if (!JS_IsUndefined(v)) {
     if (const char* s = JS_ToCString(own->cx, v))
       out = s, JS_FreeCString(own->cx, s);
   }
@@ -350,7 +373,11 @@ bool Script::flat() {
   JS_UpdateStackTop(own->rt);
   JSValue g = JS_GetGlobalObject(own->cx);
   JSValue v = JS_GetPropertyStr(own->cx, g, "__2d");
-  const bool out = !JS_IsException(v) && JS_ToBool(own->cx, v) > 0;
+  bool out = false;
+  if (JS_IsException(v))
+    JS_FreeValue(own->cx, JS_GetException(own->cx));
+  else
+    out = JS_ToBool(own->cx, v) > 0;
   JS_FreeValue(own->cx, v), JS_FreeValue(own->cx, g);
   return out;
 }
@@ -362,9 +389,12 @@ float Script::density() {
   JSValue v = JS_IsFunction(own->cx, fn) ? JS_Call(own->cx, fn, g, 0, nullptr)
                                          : JS_UNDEFINED;
   double out = 1.0;
-  if (!JS_IsException(v)) JS_ToFloat64(own->cx, &out, v);
+  if (JS_IsException(v))
+    JS_FreeValue(own->cx, JS_GetException(own->cx));
+  else
+    JS_ToFloat64(own->cx, &out, v);
   JS_FreeValue(own->cx, v), JS_FreeValue(own->cx, fn), JS_FreeValue(own->cx, g);
-  return (float)out;
+  return std::isfinite(out) && out > 0.0 ? (float)out : 1.f;
 }
 int Script::width() {
   if (!own->sketch || !ok()) return 0;
@@ -372,7 +402,10 @@ int Script::width() {
   JSValue g = JS_GetGlobalObject(own->cx);
   JSValue v = JS_GetPropertyStr(own->cx, g, "width");
   int32_t out = 0;
-  if (!JS_IsException(v)) JS_ToInt32(own->cx, &out, v);
+  if (JS_IsException(v))
+    JS_FreeValue(own->cx, JS_GetException(own->cx));
+  else
+    JS_ToInt32(own->cx, &out, v);
   JS_FreeValue(own->cx, v), JS_FreeValue(own->cx, g);
   return (int)out;
 }
@@ -382,7 +415,10 @@ int Script::height() {
   JSValue g = JS_GetGlobalObject(own->cx);
   JSValue v = JS_GetPropertyStr(own->cx, g, "height");
   int32_t out = 0;
-  if (!JS_IsException(v)) JS_ToInt32(own->cx, &out, v);
+  if (JS_IsException(v))
+    JS_FreeValue(own->cx, JS_GetException(own->cx));
+  else
+    JS_ToInt32(own->cx, &out, v);
   JS_FreeValue(own->cx, v), JS_FreeValue(own->cx, g);
   return (int)out;
 }
@@ -455,9 +491,14 @@ int Script::relate_arity() {
   JSValue rel = JS_IsFunction(own->cx, fn) ? JS_Call(own->cx, fn, g, 0, nullptr)
                                            : JS_UNDEFINED;
   int32_t len = 0;
-  if (!JS_IsException(rel) && !JS_IsUndefined(rel)) {
+  if (JS_IsException(rel)) {
+    JS_FreeValue(own->cx, JS_GetException(own->cx));
+  } else if (!JS_IsUndefined(rel) && !JS_IsNull(rel)) {
     JSValue l = JS_GetPropertyStr(own->cx, rel, "length");
-    if (!JS_IsException(l)) JS_ToInt32(own->cx, &len, l);
+    if (JS_IsException(l))
+      JS_FreeValue(own->cx, JS_GetException(own->cx));
+    else
+      JS_ToInt32(own->cx, &len, l);
     JS_FreeValue(own->cx, l);
   }
   JS_FreeValue(own->cx, rel), JS_FreeValue(own->cx, fn),
@@ -556,6 +597,10 @@ ScriptCopy Script::ask(
     JS_FreeCString(cx, s), JS_FreeValue(cx, e);
     return c;
   }
+  if (!JS_IsObject(out)) {
+    JS_FreeValue(cx, out);
+    return c;
+  }
   double* const to[16] = {
       &c.x,        &c.y,        &c.z,      &c.size,           &c.rotate,
       &c.rotate_x, &c.rotate_y, &c.colour, &c.opacity,        &c.scale_x,
@@ -622,16 +667,19 @@ ScriptCopy Script::ask(
   JSValue sy = JS_GetProperty(cx, out, own->said[19]);
   if (JS_IsNumber(sy)) JS_ToFloat64(cx, &skewY, sy);
   JS_FreeValue(cx, sy);
-  if (skewX != 0.0 || skewY != 0.0) {
+  if ((skewX != 0.0 || skewY != 0.0) && std::isfinite(skewX) &&
+      std::isfinite(skewY)) {
     constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
     const double tx = std::tan(skewX * kDegToRad),
                  ty = std::tan(skewY * kDegToRad);
-    // Multiply c.matrix by 2D shear S(tx, ty) in column-major order.
-    double m[16];
-    std::copy(c.matrix, c.matrix + 16, m);
-    for (int row = 0; row < 4; ++row) {
-      c.matrix[0 * 4 + row] = m[0 * 4 + row] + m[1 * 4 + row] * ty;
-      c.matrix[1 * 4 + row] = m[0 * 4 + row] * tx + m[1 * 4 + row];
+    if (std::isfinite(tx) && std::isfinite(ty)) {
+      // Multiply c.matrix by 2D shear S(tx, ty) in column-major order.
+      double m[16];
+      std::copy(c.matrix, c.matrix + 16, m);
+      for (int row = 0; row < 4; ++row) {
+        c.matrix[0 * 4 + row] = m[0 * 4 + row] + m[1 * 4 + row] * ty;
+        c.matrix[1 * 4 + row] = m[0 * 4 + row] * tx + m[1 * 4 + row];
+      }
     }
   }
   JS_FreeValue(cx, out);

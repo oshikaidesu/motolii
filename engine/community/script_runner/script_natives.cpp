@@ -47,7 +47,7 @@ JSValue film_next(JSContext* cx, JSValueConst, int,
                   JSValueConst*) {  // (the film's next picture, 1/60 s
                                     // on: its size and its bytes)
   FilmRead* f = (FilmRead*)JS_GetContextOpaque(cx);
-  if (!f->reader || !f->next()) return JS_NULL;
+  if (!f || !f->reader || !f->next()) return JS_NULL;
   JSValue o = JS_NewObject(cx);
   JS_SetPropertyStr(cx, o, "w", JS_NewInt32(cx, f->w)),
       JS_SetPropertyStr(cx, o, "h", JS_NewInt32(cx, f->h));
@@ -59,7 +59,8 @@ JSValue film_at(JSContext* cx, JSValueConst, int argc, JSValueConst* argv) {
   FilmRead* f = (FilmRead*)JS_GetContextOpaque(cx);
   double sec = 0.0;
   if (argc >= 1) JS_ToFloat64(cx, &sec, argv[0]);
-  if (!f->reader || !f->at(sec)) return JS_NULL;
+  if (!std::isfinite(sec)) sec = 0.0;
+  if (!f || !f->reader || !f->at(sec)) return JS_NULL;
   JSValue o = JS_NewObject(cx);
   JS_SetPropertyStr(cx, o, "w", JS_NewInt32(cx, f->w)),
       JS_SetPropertyStr(cx, o, "h", JS_NewInt32(cx, f->h));
@@ -88,8 +89,10 @@ std::filesystem::path resolve_beside(const std::string& root,
 JSValue jobs_run(
     JSContext* cx, JSValueConst, int,
     JSValueConst*) {  // (what a promise was waiting on came: it goes on)
-  for (JSContext* job = nullptr;
-       JS_ExecutePendingJob(JS_GetRuntime(cx), &job) > 0;) {
+  JSContext* job = nullptr;
+  for (int step = 0;
+       step < 10000 && JS_ExecutePendingJob(JS_GetRuntime(cx), &job) > 0;
+       ++step) {
   }
   return JS_UNDEFINED;
 }
@@ -134,6 +137,8 @@ JSValue subtitles_frame(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   if (!at) return JS_NULL;
   JS_ToFloat64(cx, &ms, a[0]);
   if (argc >= 2) JS_ToFloat64(cx, &scale, a[1]);
+  if (!std::isfinite(ms) || ms < -1e15 || ms > 1e15) return JS_NULL;
+  if (!std::isfinite(scale) || scale <= 0.0) scale = 1.0;
   const Subtitles::Frame f = ((const Subtitles*)at)->at((long long)ms, scale);
   if (f.rgba.empty()) return JS_NULL;
   JSValue o = JS_NewObject(cx);
@@ -157,8 +162,12 @@ void* numbers_in(JSContext* cx, JSValueConst v, int kind, size_t* count) {
     return JS_FreeValue(cx, JS_GetException(cx)), nullptr;
   uint8_t* at = JS_GetArrayBuffer(cx, &all, held);
   JS_FreeValue(cx, held);
+  if (!at || from > all || bytes > all - from) {
+    *count = 0;
+    return nullptr;
+  }
   *count = each ? bytes / each : 0;
-  return at ? at + from : nullptr;
+  return at + from;
 }
 const SoundRead* film_sound(JSContext* cx, JSValueConst* data) {
   const char* s = JS_ToCString(cx, data[0]);
@@ -231,11 +240,13 @@ std::string sketch_hears(JSContext* cx, const std::string& src,
   std::string wrong;
   const auto run = [&](const char* text, size_t size, const char* name) {
     JSValue ran = JS_Eval(cx, text, size, name, JS_EVAL_TYPE_GLOBAL);
-    if (JS_IsException(ran) && wrong.empty()) {
+    if (JS_IsException(ran)) {
       JSValue e = JS_GetException(cx);
-      const char* said = JS_ToCString(cx, e);
-      wrong = std::string(name) + " did not start: " + (said ? said : "?");
-      if (said) JS_FreeCString(cx, said);
+      if (wrong.empty()) {
+        const char* said = JS_ToCString(cx, e);
+        wrong = std::string(name) + " did not start: " + (said ? said : "?");
+        if (said) JS_FreeCString(cx, said);
+      }
       JS_FreeValue(cx, e);
     }
     JS_FreeValue(cx, ran);

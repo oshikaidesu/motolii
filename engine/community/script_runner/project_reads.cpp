@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -13,6 +14,12 @@
 namespace motolii {
 
 namespace {
+
+int safe_int(double v, int fallback = 0) {
+  return std::isfinite(v) && v >= (double)INT_MIN && v <= (double)INT_MAX
+             ? (int)v
+             : fallback;
+}
 
 // Each native is handed, in `data`, the address of what answers it.
 JSValue layer_value(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
@@ -25,8 +32,9 @@ JSValue layer_value(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
   if (argc >= 3) JS_ToFloat64(cx, &layer, a[0]), JS_ToFloat64(cx, &t, a[2]);
   if (argc >= 4) JS_ToFloat64(cx, &otherwise, a[3]);
   if (argc >= 5) JS_ToFloat64(cx, &copy, a[4]);
-  const double v = name && *reads
-                       ? (*reads)((int)layer, name, t, otherwise, (int)copy)
+  const double v = reads && name && *reads
+                       ? (*reads)(safe_int(layer), name, t, otherwise,
+                                  safe_int(copy, -1))
                        : std::nan("");
   if (name) JS_FreeCString(cx, name);
   return JS_NewFloat64(cx, v);
@@ -41,7 +49,8 @@ JSValue layer_keys(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
   const char* name = argc >= 2 ? JS_ToCString(cx, a[1]) : nullptr;
   if (argc >= 2) JS_ToFloat64(cx, &layer, a[0]);
   const std::vector<double> keys =
-      name && *reads ? (*reads)((int)layer, name) : std::vector<double>{};
+      reads && name && *reads ? (*reads)(safe_int(layer), name)
+                              : std::vector<double>{};
   if (name) JS_FreeCString(cx, name);
   JSValue out = JS_NewArray(cx);
   for (size_t i = 0; i < keys.size(); ++i)
@@ -55,7 +64,7 @@ JSValue layer_named(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
   JS_ToInt64(cx, &at, data[0]);
   const auto* finds = (const Script::LayerFinder*)at;
   const char* name = argc >= 1 ? JS_ToCString(cx, a[0]) : nullptr;
-  const int layer = name && *finds ? (*finds)(name) : 0;
+  const int layer = finds && name && *finds ? (*finds)(name) : 0;
   if (name) JS_FreeCString(cx, name);
   return JS_NewInt32(cx, layer);
 }
@@ -95,9 +104,10 @@ JSValue sample_image(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   if (argc >= 3) numbers_of(cx, a[2], radius, 2);
   if (argc >= 4 && !JS_IsUndefined(a[3])) post_effect = JS_ToBool(cx, a[3]) > 0;
   if (argc >= 5) JS_ToFloat64(cx, &t, a[4]);
-  return array_of(cx, *sample ? (*sample)((int)layer, point[0], point[1],
-                                          radius[0], radius[1], post_effect, t)
-                              : std::array<double, 4>{0, 0, 0, 0});
+  return array_of(cx, sample && *sample
+                          ? (*sample)(safe_int(layer), point[0], point[1],
+                                      radius[0], radius[1], post_effect, t)
+                          : std::array<double, 4>{0, 0, 0, 0});
 }
 JSValue from_world(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
                    JSValueConst* data) {
@@ -108,8 +118,8 @@ JSValue from_world(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
   if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
   if (argc >= 2) numbers_of(cx, a[1], p, 3);
   if (argc >= 3) JS_ToFloat64(cx, &t, a[2]);
-  return array_of(cx, *point
-                          ? (*point)((int)layer, p[0], p[1], p[2], t)
+  return array_of(cx, point && *point
+                          ? (*point)(safe_int(layer), p[0], p[1], p[2], t)
                           : std::array<double, 2>{std::nan(""), std::nan("")});
 }
 
@@ -133,23 +143,27 @@ JSValue sound_data(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
                      : JS_ThrowTypeError(cx, "an array is needed");
   if (JS_IsException(held)) return held;
   uint8_t* to = JS_GetArrayBuffer(cx, &all, held);
-  JS_FreeValue(cx, held);
   const int kind = JS_GetTypedArrayType(a[1]);
-  if (!to || kind != (what ? JS_TYPED_ARRAY_FLOAT32 : JS_TYPED_ARRAY_UINT8))
+  if (!to || each == 0 || from > all || bytes > all - from ||
+      kind != (what ? JS_TYPED_ARRAY_FLOAT32 : JS_TYPED_ARRAY_UINT8)) {
+    JS_FreeValue(cx, held);
     return JS_ThrowTypeError(
         cx, what ? "a Float32Array is needed" : "a Uint8Array is needed");
-  const std::vector<float> v =
-      *sound ? (*sound)((int)layer, what != 1, t) : std::vector<float>();
+  }
+  const std::vector<float> v = sound && *sound
+                                   ? (*sound)(safe_int(layer), what != 1, t)
+                                   : std::vector<float>();
   const size_t n = std::min(bytes / each, v.size());
-  if (what)
-    std::memcpy(to + from, v.data(), n * sizeof(float));
-  else
+  if (what) {
+    if (n > 0) std::memcpy(to + from, v.data(), n * sizeof(float));
+  } else {
     // 1.8.6: the byte is 255 / (maxDecibels - minDecibels) x (dB - minDecibels)
     // cut to 0..255, with the -100 and -30 an AnalyserNode starts with.
     for (size_t i = 0; i < n; ++i) {
       const double byte = std::floor(255.0 / 70.0 * ((double)v[i] + 100.0));
       to[from + i] = (uint8_t)(byte > 0.0 ? std::min(byte, 255.0) : 0.0);
     }
+  }
   // No sound: silence, as an AnalyserNode nothing is connected to gives it:
   // no samples, bytes of 0, and minus infinity decibels.
   if (v.empty()) {
@@ -160,6 +174,7 @@ JSValue sound_data(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
         std::memcpy(to + from + i * sizeof(float), &none, sizeof(float));
       }
   }
+  JS_FreeValue(cx, held);
   return JS_UNDEFINED;
 }
 
@@ -172,7 +187,8 @@ JSValue layer_word(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
   const char* name = argc >= 2 ? JS_ToCString(cx, a[1]) : nullptr;
   if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
   const std::string s =
-      name && host->word ? host->word((int)layer, name) : std::string{};
+      host && name && host->word ? host->word(safe_int(layer), name)
+                                 : std::string{};
   if (name) JS_FreeCString(cx, name);
   return JS_NewStringLen(cx, s.data(), s.size());
 }
@@ -185,8 +201,8 @@ JSValue layer_bounds(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   double layer = 0, t = 0;
   if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
   if (argc >= 2) JS_ToFloat64(cx, &t, a[1]);
-  if (!host->bounds) return JS_NULL;
-  const std::array<double, 8> b = host->bounds((int)layer, t);
+  if (!host || !host->bounds) return JS_NULL;
+  const std::array<double, 8> b = host->bounds(safe_int(layer), t);
   if (std::isnan(b[2]) || std::isnan(b[3])) return JS_NULL;
   JSValue out = JS_NewObject(cx);
   JS_SetPropertyStr(cx, out, "x", JS_NewFloat64(cx, b[0]));
@@ -211,8 +227,8 @@ JSValue to_world(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
   if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
   if (argc >= 2) numbers_of(cx, a[1], p, 3);
   if (argc >= 3) JS_ToFloat64(cx, &t, a[2]);
-  return array_of(cx, host->to_world
-                          ? host->to_world((int)layer, p[0], p[1], p[2], t)
+  return array_of(cx, host && host->to_world
+                          ? host->to_world(safe_int(layer), p[0], p[1], p[2], t)
                           : std::array<double, 3>{std::nan(""), std::nan(""),
                                                   std::nan("")});
 }
@@ -225,7 +241,7 @@ JSValue to_screen(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
   double p[3] = {0, 0, 0}, t = 0;
   if (argc >= 1) numbers_of(cx, a[0], p, 3);
   if (argc >= 2) JS_ToFloat64(cx, &t, a[1]);
-  return array_of(cx, host->to_screen
+  return array_of(cx, host && host->to_screen
                           ? host->to_screen(p[0], p[1], p[2], t)
                           : std::array<double, 2>{std::nan(""), std::nan("")});
 }
@@ -242,7 +258,8 @@ JSValue all_layers(JSContext* cx, JSValueConst, int, JSValueConst*, int,
   int64_t at = 0;
   JS_ToInt64(cx, &at, data[0]);
   const auto* host = (const Script::HostReads*)at;
-  return int_array(cx, host->layers ? host->layers() : std::vector<int>{});
+  return int_array(cx,
+                   host && host->layers ? host->layers() : std::vector<int>{});
 }
 
 JSValue layer_children(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
@@ -252,8 +269,9 @@ JSValue layer_children(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   const auto* host = (const Script::HostReads*)at;
   double parent = 0;
   if (argc >= 1) JS_ToFloat64(cx, &parent, a[0]);
-  return int_array(
-      cx, host->children ? host->children((int)parent) : std::vector<int>{});
+  return int_array(cx, host && host->children
+                           ? host->children(safe_int(parent))
+                           : std::vector<int>{});
 }
 
 JSValue camera_info(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
@@ -264,7 +282,7 @@ JSValue camera_info(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
   double t = 0;
   if (argc >= 1) JS_ToFloat64(cx, &t, a[0]);
   const std::array<double, 12> c =
-      host->camera
+      host && host->camera
           ? host->camera(t)
           : std::array<double, 12>{0, 0, 6, 0, 0, 0, 0, 1, 0, 30, 1, 0};
   JSValue out = JS_NewObject(cx);
@@ -273,7 +291,7 @@ JSValue camera_info(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
   JS_SetPropertyStr(cx, out, "up", array_of<3>(cx, {c[6], c[7], c[8]}));
   JS_SetPropertyStr(cx, out, "fov", JS_NewFloat64(cx, c[9]));
   JS_SetPropertyStr(cx, out, "distance", JS_NewFloat64(cx, c[10]));
-  JS_SetPropertyStr(cx, out, "id", JS_NewInt32(cx, (int)c[11]));
+  JS_SetPropertyStr(cx, out, "id", JS_NewInt32(cx, safe_int(c[11])));
   return out;
 }
 
@@ -285,8 +303,8 @@ JSValue audio_bands(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
   double layer = 0, t = 0;
   if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
   if (argc >= 2) JS_ToFloat64(cx, &t, a[1]);
-  return array_of<5>(cx, host->audio_bands
-                             ? host->audio_bands((int)layer, t)
+  return array_of<5>(cx, host && host->audio_bands
+                             ? host->audio_bands(safe_int(layer), t)
                              : std::array<double, 5>{0, 0, 0, 0, 0});
 }
 
@@ -299,17 +317,22 @@ JSValue audio_channel(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
   if (argc >= 2) JS_ToFloat64(cx, &ch, a[1]);
   if (argc >= 4) JS_ToFloat64(cx, &t, a[3]);
+  if (argc < 3) return JS_UNDEFINED;
   size_t from = 0, bytes = 0, each = 0, size = 0;
-  JSValue buf = argc >= 3 ? JS_GetTypedArrayBuffer(cx, a[2], &from, &bytes, &each)
-                          : JS_EXCEPTION;
-  uint8_t* to = JS_IsException(buf) ? nullptr : JS_GetArrayBuffer(cx, &size, buf);
-  if (!to || each != sizeof(float)) {
+  JSValue buf = JS_GetTypedArrayBuffer(cx, a[2], &from, &bytes, &each);
+  if (JS_IsException(buf)) {
+    JS_FreeValue(cx, JS_GetException(cx));
+    return JS_UNDEFINED;
+  }
+  uint8_t* to = JS_GetArrayBuffer(cx, &size, buf);
+  if (!to || each != sizeof(float) || from > size || bytes > size - from) {
     JS_FreeValue(cx, buf);
     return JS_UNDEFINED;
   }
   const std::vector<float> v =
-      host->audio_channel ? host->audio_channel((int)layer, (int)ch, t)
-                          : std::vector<float>{};
+      host && host->audio_channel
+          ? host->audio_channel(safe_int(layer), safe_int(ch), t)
+          : std::vector<float>{};
   const size_t n = std::min(bytes / sizeof(float), v.size());
   if (n > 0) std::memcpy(to + from, v.data(), n * sizeof(float));
   if (n * sizeof(float) < bytes)
@@ -333,11 +356,13 @@ JSValue midi_info(JSContext* cx, JSValueConst, int argc, JSValueConst* a, int,
   const std::string srcStr = src ? src : "";
   if (src) JS_FreeCString(cx, src);
   const std::array<double, 4> m =
-      host->midi ? host->midi((int)current_layer, srcStr, (int)channel, t)
-                 : std::array<double, 4>{0, 0, 0, 120};
+      host && host->midi
+          ? host->midi(safe_int(current_layer), srcStr, safe_int(channel, -1), t)
+          : std::array<double, 4>{0, 0, 0, 120};
   const Script::HostReads::MidiState st =
-      host->midi_state
-          ? host->midi_state((int)current_layer, srcStr, (int)channel, t)
+      host && host->midi_state
+          ? host->midi_state(safe_int(current_layer), srcStr,
+                             safe_int(channel, -1), t)
           : Script::HostReads::MidiState{};
   JSValue out = JS_NewObject(cx);
   JS_SetPropertyStr(cx, out, "vel", JS_NewFloat64(cx, m[0]));
@@ -370,8 +395,8 @@ JSValue layer_effect(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   const char* effect = argc >= 2 ? JS_ToCString(cx, a[1]) : nullptr;
   const char* param = argc >= 3 ? JS_ToCString(cx, a[2]) : nullptr;
   if (argc >= 4) JS_ToFloat64(cx, &t, a[3]);
-  const double v = effect && param && host->effect_param
-                       ? host->effect_param((int)layer, effect, param, t)
+  const double v = host && effect && param && host->effect_param
+                       ? host->effect_param(safe_int(layer), effect, param, t)
                        : std::nan("");
   if (effect) JS_FreeCString(cx, effect);
   if (param) JS_FreeCString(cx, param);
@@ -388,8 +413,8 @@ JSValue layer_detect(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   const char* task = argc >= 2 ? JS_ToCString(cx, a[1]) : nullptr;
   if (argc >= 3) JS_ToFloat64(cx, &t, a[2]);
   const Script::HostReads::DetectResult res =
-      host->vision_detect
-          ? host->vision_detect((int)layer, task ? task : "face", t)
+      host && host->vision_detect
+          ? host->vision_detect(safe_int(layer), task ? task : "face", t)
           : Script::HostReads::DetectResult{};
   if (task) JS_FreeCString(cx, task);
   JSValue out = JS_NewObject(cx);
@@ -438,9 +463,10 @@ JSValue layer_path_sample(JSContext* cx, JSValueConst, int argc,
   if (argc >= 2) JS_ToFloat64(cx, &count, a[1]);
   if (argc >= 3) JS_ToFloat64(cx, &offset, a[2]);
   if (argc >= 4) JS_ToFloat64(cx, &t, a[3]);
-  const auto pts = host->path_sample
-                       ? host->path_sample((int)layer, (int)count, offset, t)
-                       : std::vector<std::array<double, 4>>{};
+  const auto pts =
+      host && host->path_sample
+          ? host->path_sample(safe_int(layer), safe_int(count, 32), offset, t)
+          : std::vector<std::array<double, 4>>{};
   JSValue out = JS_NewArray(cx);
   for (size_t i = 0; i < pts.size(); ++i) {
     JSValue o = JS_NewObject(cx);
@@ -462,8 +488,8 @@ JSValue layer_path_distance(JSContext* cx, JSValueConst, int argc,
   if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
   if (argc >= 2) numbers_of(cx, a[1], pt, 2);
   if (argc >= 3) JS_ToFloat64(cx, &t, a[2]);
-  const auto res = host->path_distance
-                       ? host->path_distance((int)layer, pt[0], pt[1], t)
+  const auto res = host && host->path_distance
+                       ? host->path_distance(safe_int(layer), pt[0], pt[1], t)
                        : std::array<double, 2>{std::nan(""), 0.0};
   JSValue out = JS_NewObject(cx);
   JS_SetPropertyStr(cx, out, "distance", JS_NewFloat64(cx, res[0]));
@@ -478,8 +504,8 @@ JSValue layer_gltf_nodes(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   const auto* host = (const Script::HostReads*)at;
   double layer = 0;
   if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
-  const auto names = host->gltf_nodes ? host->gltf_nodes((int)layer)
-                                      : std::vector<std::string>{};
+  const auto names = host && host->gltf_nodes ? host->gltf_nodes(safe_int(layer))
+                                              : std::vector<std::string>{};
   JSValue out = JS_NewArray(cx);
   for (size_t i = 0; i < names.size(); ++i)
     JS_SetPropertyUint32(cx, out, (uint32_t)i,
@@ -496,8 +522,8 @@ JSValue layer_cv_track(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
   if (argc >= 2) JS_ToFloat64(cx, &t, a[1]);
   if (argc >= 3) JS_ToFloat64(cx, &refT, a[2]);
-  const auto r = host->cv_track
-                     ? host->cv_track((int)layer, t, refT)
+  const auto r = host && host->cv_track
+                     ? host->cv_track(safe_int(layer), t, refT)
                      : std::array<double, 6>{0, 0, 1, 0, 0, 0};
   JSValue out = JS_NewObject(cx);
   JS_SetPropertyStr(cx, out, "dx", JS_NewFloat64(cx, r[0]));
@@ -505,7 +531,7 @@ JSValue layer_cv_track(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   JS_SetPropertyStr(cx, out, "scale", JS_NewFloat64(cx, r[2]));
   JS_SetPropertyStr(cx, out, "rotation", JS_NewFloat64(cx, r[3]));
   JS_SetPropertyStr(cx, out, "confidence", JS_NewFloat64(cx, r[4]));
-  JS_SetPropertyStr(cx, out, "matches", JS_NewInt32(cx, (int)r[5]));
+  JS_SetPropertyStr(cx, out, "matches", JS_NewInt32(cx, safe_int(r[5])));
   return out;
 }
 
@@ -519,8 +545,8 @@ JSValue layer_cv_trace(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   if (argc >= 2) JS_ToFloat64(cx, &thresh, a[1]);
   if (argc >= 3) JS_ToFloat64(cx, &eps, a[2]);
   if (argc >= 4) JS_ToFloat64(cx, &t, a[3]);
-  const auto res = host->cv_trace
-                       ? host->cv_trace((int)layer, thresh, eps, t)
+  const auto res = host && host->cv_trace
+                       ? host->cv_trace(safe_int(layer), thresh, eps, t)
                        : Script::HostReads::TraceResult{};
   JSValue out = JS_NewObject(cx);
   JSValue contours = JS_NewArray(cx);
@@ -551,9 +577,11 @@ JSValue layer_cv_flow(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   if (argc >= 2) JS_ToFloat64(cx, &cols, a[1]);
   if (argc >= 3) JS_ToFloat64(cx, &rows, a[2]);
   if (argc >= 4) JS_ToFloat64(cx, &t, a[3]);
-  const auto vecs = host->cv_flow
-                        ? host->cv_flow((int)layer, (int)cols, (int)rows, t)
-                        : std::vector<std::pair<double, double>>{};
+  const auto vecs =
+      host && host->cv_flow
+          ? host->cv_flow(safe_int(layer), safe_int(cols, 8), safe_int(rows, 6),
+                          t)
+          : std::vector<std::pair<double, double>>{};
   JSValue out = JS_NewArray(cx);
   for (size_t i = 0; i < vecs.size(); ++i) {
     JSValue v = JS_NewArray(cx);
@@ -577,8 +605,9 @@ JSValue layer_transcribe(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   const std::string locale = loc ? loc : "";
   if (loc) JS_FreeCString(cx, loc);
   const auto words =
-      host->speech_transcribe ? host->speech_transcribe((int)layer, locale)
-                              : std::vector<Script::HostReads::SpeechWord>{};
+      host && host->speech_transcribe
+          ? host->speech_transcribe(safe_int(layer), locale)
+          : std::vector<Script::HostReads::SpeechWord>{};
   JSValue out = JS_NewArray(cx);
   for (size_t i = 0; i < words.size(); ++i) {
     JSValue o = JS_NewObject(cx);
@@ -602,8 +631,8 @@ JSValue layer_lipsync(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   double layer = 0, t = 0;
   if (argc >= 1) JS_ToFloat64(cx, &layer, a[0]);
   if (argc >= 2) JS_ToFloat64(cx, &t, a[1]);
-  const auto v = host->lip_sync
-                     ? host->lip_sync((int)layer, t)
+  const auto v = host && host->lip_sync
+                     ? host->lip_sync(safe_int(layer), t)
                      : std::array<double, 7>{0, 0, 0, 0, 0, 0, 0};
   JSValue out = JS_NewObject(cx);
   JS_SetPropertyStr(cx, out, "open", JS_NewFloat64(cx, v[0]));
@@ -672,7 +701,7 @@ JSValue midi_live_js(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
   double ch = -1;
   if (argc >= 1 && !JS_IsUndefined(a[0]) && !JS_IsNull(a[0]))
     JS_ToFloat64(cx, &ch, a[0]);
-  const LiveMidiSnapshot st = live_midi_read((int)ch);
+  const LiveMidiSnapshot st = live_midi_read(safe_int(ch, -1));
   JSValue out = JS_NewObject(cx);
   JS_SetPropertyStr(cx, out, "vel", JS_NewFloat64(cx, st.velocity));
   JS_SetPropertyStr(cx, out, "velocity", JS_NewFloat64(cx, st.velocity));
@@ -710,8 +739,9 @@ JSValue layer_data_js(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
     JS_ToFloat64(cx, &rowOverride, a[2]);
   if (argc >= 4 && !JS_IsUndefined(a[3])) JS_ToFloat64(cx, &t, a[3]);
   const std::string json =
-      host->data_json
-          ? host->data_json((int)layer, fileStr, (int)rowOverride, t)
+      host && host->data_json
+          ? host->data_json(safe_int(layer), fileStr, safe_int(rowOverride, -1),
+                            t)
           : std::string("{\"rows\":[],\"headers\":[],\"row\":null,"
                         "\"index\":0,\"count\":0,\"file\":\"\"}");
   JSValue parsed = JS_ParseJSON(cx, json.c_str(), json.size(), "data_bind");

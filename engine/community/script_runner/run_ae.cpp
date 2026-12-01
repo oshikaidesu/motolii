@@ -127,7 +127,9 @@ void setup_ae_expressions(JSRuntime* rt, JSContext* cx, std::string& trouble) {
   // each) and runs every reached module's top-level code in dependency
   // order.
   JSValue ran = JS_EvalFunction(cx, m);
-  for (JSContext* job; JS_ExecutePendingJob(rt, &job) > 0;) {
+  JSContext* job = nullptr;
+  for (int step = 0; step < 10000 && JS_ExecutePendingJob(rt, &job) > 0;
+       ++step) {
   }
   if (JS_IsException(ran)) {
     trouble = std::string("lottie_shim threw at load: ") + describe(ran);
