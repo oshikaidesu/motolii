@@ -25,6 +25,7 @@
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/material.h"
+#include "document/evaluate/sketch.h"
 #include "document/evaluate/value_at.h"
 #include "document/match/rebuild.h"
 #include "shelf/shelf_folders.h"
@@ -218,12 +219,27 @@ void built_in_model(LayerBuild& build, const ModelSurface& wear) {
     destroy_mesh_gpu(s, made.shape);
     delete made.shape;
     made.shape = nullptr;
-  } else if (!glass && !(own && !made.sketch))
-    plain(look,
-          coloured      ? colour
-          : made.sketch ? float3{1.f}
-                        : float3{0xd9, 0xd2, 0xc3} / 255.f,
-          surface);
+  } else if (!glass && !(own && !made.sketch)) {
+    const float3 tone = coloured      ? colour
+                        : made.sketch ? float3{1.f}
+                                      : float3{0xd9, 0xd2, 0xc3} / 255.f;
+    plain(look, tone, surface);
+    if (made.sketch) {
+      for (const char* file : doc_sketch_blend_files) {
+        Material* mat = material(s, file);
+        MaterialInstance* mi = mat ? mat->createInstance() : nullptr;
+        if (mi) {
+          for (int i = 0; i < 9; ++i)
+            mi->setParameter(("picture" + std::to_string(i)).c_str(),
+                             white_point(s), TextureSampler());
+          if (mat->hasParameter("toneKeep"))
+            mi->setParameter("toneKeep", 0.f);   // (a blend-mode piece is always in the sketch's own offscreen pass)
+          plain(mi, tone, surface);
+        }
+        made.sketchBlendLooks.push_back(mi);
+      }
+    }
+  }
 }
 
 // A point cloud: its grains are drawn from one buffer (point_cloud.h).

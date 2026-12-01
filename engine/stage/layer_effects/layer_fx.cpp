@@ -199,9 +199,12 @@ void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
   // read 4B/px back.
   const bool wantHdr = st.aviutl.empty() && st.aePlugins.empty() &&
                        st.visionFx.empty() && st.workers.empty();
+  const bool shotHdr = wantHdr && !st.shotSrgb;
   const bool shotOk =
-      !wantShot || (st.shot && st.shotSlot && st.shotSlot->hdr == wantHdr &&
-                    st.shot->getWidth() == w && st.shot->getHeight() == h);
+      !wantShot ||
+      (st.shot && st.shotSlot && st.shotSlot->hdr == shotHdr &&
+       st.shotSlot->srgb == st.shotSrgb && st.shot->getWidth() == w &&
+       st.shot->getHeight() == h);
   const bool outOk =
       !needOut || (st.between[0] && st.outSlot && st.outSlot->hdr == wantHdr &&
                    st.between[0]->getWidth() == w &&
@@ -219,7 +222,8 @@ void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
       st.target = nullptr;
     }
     if (wantShot) {
-      st.shotSlot = screen_pool_acquire_layer(s, w, h, true, wantHdr);
+      st.shotSlot =
+          screen_pool_acquire_layer(s, w, h, true, shotHdr, st.shotSrgb);
       st.shot = st.shotSlot ? st.shotSlot->tex : nullptr;
       st.target = st.shotSlot ? st.shotSlot->depthTarget : nullptr;
     }

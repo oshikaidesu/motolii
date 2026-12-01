@@ -182,6 +182,7 @@ bool p5_build_filament_material(const std::string& vertSrc,
     params += ", name : " + u.name + " }";
   }
   params += ",\n        { type : float, name : toneKeep }";
+  params += ",\n        { type : float, name : encoded }";
 
   std::string varsList;
   for (size_t i = 0; i < vary.size(); ++i) {
@@ -254,8 +255,8 @@ bool p5_build_filament_material(const std::string& vertSrc,
       "        prepareMaterial(material);\n"
       "        s_stage();\n"
       "        vec3 c = clamp(s_out.rgb, 0.0, 1.0);\n"
-      "        vec3 linearRgb = mix(c / 12.92, pow((c + 0.055) / 1.055, "
-      "vec3(2.4)), step(0.04045, c));\n"
+      "        vec3 linearRgb = materialParams.encoded > 0.5 ? c : mix(c / 12.92, "
+      "pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));\n"
       "        material.baseColor = toneKeepPremul(vec4(linearRgb * s_out.a, "
       "s_out.a), materialParams.toneKeep);\n"
       "    }\n" +

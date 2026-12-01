@@ -117,10 +117,12 @@ void take_layer_off(Doc& d, Stage& s,
   // The sorting of a point cloud is dropped with it.
   points_fx_free(it->second.pointsFx);
   if (it->second.shape) {
-    // Restore `look` on primitives holding `splatPlain` or `sketchPaints`
-    // instances so `take_off` destroys only `look` once without double-freeing.
+    // Restore `look` on primitives holding `splatPlain`, blend-mode or
+    // `sketchPaints` instances so `take_off` destroys only `look` once without
+    // double-freeing.
     if (it->second.look &&
-        (it->second.splatDone || !it->second.sketchPaints.empty())) {
+        (it->second.splatDone || !it->second.sketchPaints.empty() ||
+         !it->second.sketchBlendLooks.empty())) {
       auto& rm = s.engine->getRenderableManager();
       for (const Stage::Renderable& r : s.renderables) {
         if (r.of != it->second.shape) continue;
@@ -128,7 +130,7 @@ void take_layer_off(Doc& d, Stage& s,
           const size_t prims = rm.getPrimitiveCount(ri);
           if (it->second.splatDone && prims > 0)
             rm.setMaterialInstanceAt(ri, 0, it->second.look);
-          if (!it->second.sketchPaints.empty()) {
+          if (!it->second.sketchPaints.empty() || !it->second.sketchBlendLooks.empty()) {
             for (size_t k = 1; k < prims; ++k)
               rm.setMaterialInstanceAt(ri, k, it->second.look);
           }
@@ -141,6 +143,12 @@ void take_layer_off(Doc& d, Stage& s,
     it->second.shape = nullptr;
     it->second.look = nullptr;
   }
+  // A sketch's blend-mode instances go only after take_off has destroyed the
+  // renderables: primitives that once drew a blend-mode piece still point at
+  // them, and Filament refuses to destroy an instance that is still in use.
+  for (filament::MaterialInstance* mi : it->second.sketchBlendLooks)
+    if (mi) s.engine->destroy(mi);
+  it->second.sketchBlendLooks.clear();
   for (Canvas2D* pic : it->second.sketchPics)
     if (pic) canvas_off(s, pic);
   it->second.sketchPics.clear();

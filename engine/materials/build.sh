@@ -14,13 +14,17 @@ mkdir -p out/filament_webgpu/out
 for d in lightroom small_studio graffiti_shelter_2k studio_small_02_2k venetian_crossroads_2k parking_garage_2k pillars_2k; do [ -d out/$d ] && ln -sfn ../../$d out/filament_webgpu/out/$d 2> /dev/null; done; true
 for f in effected effected_world effected_solid thick_glass far_side far_look bubble own_glass flat backdrop blade matte floor_lit solid_cloth solid_subsurface shape points solid_image sketch; do
     [ -f materials/$f.mat ] || continue
-    [ out/filament_webgpu/$f.filamat -nt materials/$f.mat ] && [ out/filament_webgpu/$f.filamat -nt materials/studio.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/spectrum.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/matte.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/blend_way.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/deep.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/deep_vertex.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/tone_keep.glsl ] && continue
+    [ out/filament_webgpu/$f.filamat -nt materials/$f.mat ] && [ out/filament_webgpu/$f.filamat -nt materials/studio.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/spectrum.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/matte.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/blend_way.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/deep.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/deep_vertex.glsl ] && [ out/filament_webgpu/$f.filamat -nt materials/tone_keep.glsl ] && { [ $f != sketch ] || [ out/filament_webgpu/sketch_remove.filamat -nt materials/sketch.mat ]; } && continue
     shade=lit; { [ $f = flat ] || [ $f = backdrop ]; } && shade=unlit
     refl=default; [ $shade = lit ] && refl=screenspace
     blend=transparent; [ $f = backdrop ] && blend=opaque
-    $MATC -a webgpu -a metal -p desktop -TBLENDING=$blend -TCUT=opaque -TSHADE=$shade -TREFL=$refl -o out/filament_webgpu/$f.filamat materials/$f.mat > out/filament_webgpu/$f.log 2>&1 ||
-        $MATC -g -a webgpu -a metal -p desktop -TBLENDING=$blend -TCUT=opaque -TSHADE=$shade -TREFL=$refl -o out/filament_webgpu/$f.filamat materials/$f.mat > out/filament_webgpu/$f.log 2>&1 ||
+    $MATC -a webgpu -a metal -p desktop -TBLENDING=$blend -TCUT=opaque -TSHADE=$shade -TREFL=$refl -TSRCRGB=one -TSRCA=one -TDSTRGB=oneMinusSrcAlpha -TDSTA=oneMinusSrcAlpha -o out/filament_webgpu/$f.filamat materials/$f.mat > out/filament_webgpu/$f.log 2>&1 ||
+        $MATC -g -a webgpu -a metal -p desktop -TBLENDING=$blend -TCUT=opaque -TSHADE=$shade -TREFL=$refl -TSRCRGB=one -TSRCA=one -TDSTRGB=oneMinusSrcAlpha -TDSTA=oneMinusSrcAlpha -o out/filament_webgpu/$f.filamat materials/$f.mat > out/filament_webgpu/$f.log 2>&1 ||
         echo "no WebGPU material: $f (out/filament_webgpu/$f.log)"
+    [ $f = sketch ] && for wear in add:one:one:one:one multiply:dstColor:dstColor:oneMinusSrcAlpha:oneMinusSrcAlpha screen:one:one:oneMinusSrcColor:oneMinusSrcColor exclusion:oneMinusDstColor:one:oneMinusSrcColor:one replace:one:one:zero:zero remove:zero:zero:oneMinusSrcAlpha:oneMinusSrcAlpha; do   # (p5's WEBGL blendFunc state, in doc_sketch_blend_files' order)
+        parts=(${(s.:.)wear})
+        $MATC -a webgpu -a metal -p desktop -TSRCRGB=$parts[2] -TSRCA=$parts[3] -TDSTRGB=$parts[4] -TDSTA=$parts[5] -o out/filament_webgpu/sketch_$parts[1].filamat materials/sketch.mat > out/filament_webgpu/sketch_$parts[1].log 2>&1 || echo "no WebGPU material: sketch_$parts[1] (out/filament_webgpu/sketch_$parts[1].log)"
+    done
     [ $f = floor_lit ] && { $MATC -a webgpu -a metal -p desktop -TBLENDING=transparent -TCUT=masked -o out/filament_webgpu/floor_lit_matte.filamat materials/floor_lit.mat > out/filament_webgpu/floor_lit_matte.log 2>&1 ||
         echo "no WebGPU material: floor_lit_matte"; }   # (the same, cut by a matte: what the matte leaves out is not rendered, materials/matte.glsl)
     [ $f = solid_image ] && { $MATC -a webgpu -a metal -p desktop -TSHADE=unlit -TREFL=default -DFLAT -o out/filament_webgpu/solid_image_flat.filamat materials/solid_image.mat > out/filament_webgpu/solid_image_flat.log 2>&1 ||

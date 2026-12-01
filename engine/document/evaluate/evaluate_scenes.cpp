@@ -20,6 +20,7 @@
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/material.h"
 #include "document/evaluate/moment_fx.h"
+#include "document/evaluate/sketch.h"
 #include "document/evaluate/value_at.h"
 #include "stage/layer_effects/layer_fx.h"
 #include "stage/render/render_stage.h"
@@ -101,8 +102,9 @@ void layer_ordered(Stage& s, DocShownLayer& t, int run, size_t i, bool solid,
               faces.setGlobalBlendOrderEnabledAt(one, part, false);
           });
     t.wasSolid = solid;
+    if (t.sketch) t.sketchFrame = -1;
   }
-  if ((t.lies != (int)i || t.run < 0 || t.blendStride != stride) && !solid)
+  if ((t.lies != (int)i || t.run < 0 || t.blendStride != stride) && !solid) {
     doc_parts(
         s, t, [&](RenderableManager& faces, RenderableManager::Instance one) {
           const uint16_t order =
@@ -111,6 +113,8 @@ void layer_ordered(Stage& s, DocShownLayer& t, int run, size_t i, bool solid,
             faces.setBlendOrderAt(one, part, order),
                 faces.setGlobalBlendOrderEnabledAt(one, part, true);
         });
+    if (t.sketch) t.sketchFrame = -1;
+  }
   t.run = run, t.lies = (int)i, t.blendStride = stride;
 }
 
@@ -273,6 +277,11 @@ void evaluate_scenes(const Evaluation& evaluation) {
   evaluation.s.hasOverlay = false;
   evaluation.d.on_stage.blendStride = (uint16_t)std::max<size_t>(
       1, std::min<size_t>(128, 32767 / std::max<size_t>(1, lies.size())));
+  // A sketch is probed before scene placement so a blendMode() or erase() in
+  // this same frame can put it in its own composited pass.
+  for (const EvaluatedLayer& one : lies)
+    if (one.on && one.shown->sketch)
+      doc_sketch_probe(evaluation.d, one.layer, *one.shown, evaluation.now);
   for (size_t i = 0; i < lies.size(); ++i) {
     if (runOf[i] < 0) continue;
     layer_into_scene(evaluation, i);

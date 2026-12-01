@@ -51,11 +51,13 @@ struct FusedScreen {
   std::vector<std::filesystem::file_time_type> stamps;
 };
 
-// A transient BGRA8 or RGBA16F HDR + WGPUTexture slot for layer shot / scratch.
+// A transient BGRA8/RGBA8-sRGB or RGBA16F HDR + WGPUTexture slot for layer
+// shot / scratch.
 struct PooledLayerSlot {
   uint32_t w = 0, h = 0;
   bool withDepth = false;
   bool hdr = false;
+  bool srgb = false;
   bool inUse = false;
   uint64_t lastUsedFrame = 0;
   void* device = nullptr;
@@ -159,10 +161,11 @@ interop::Screen* screen_shared_copy(Stage& s);
 
 // Borrows a shared DEPTH24 texture of size `w` x `h`. Owned by StageFxCache.
 filament::Texture* screen_pool_depth(Stage& s, uint32_t w, uint32_t h);
-// Borrows a transient BGRA8 or RGBA16F HDR layer slot. Return with
-// `screen_pool_release_layer`.
+// Borrows a transient BGRA8/RGBA8-sRGB or RGBA16F HDR layer slot. Return
+// with `screen_pool_release_layer`.
 PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
-                                           bool withDepth, bool hdr = false);
+                                           bool withDepth, bool hdr = false,
+                                           bool srgb = false);
 void screen_pool_release_layer(Stage& s, PooledLayerSlot* slot);
 
 // Borrows a transient ISF pass target (RGBA8 or RGBA16F). Return with

@@ -135,6 +135,7 @@ struct DocShownLayer {
   // sketch: a p5.js sketch's mesh and what it was last made from (see
   // sketch.h).
   bool sketch = false;
+  bool sketchAlone = false;
   int sketchFrame = -1;
   int sketchMade = -1;
   filament::math::float3 sketchEye{};
@@ -142,6 +143,7 @@ struct DocShownLayer {
   std::vector<SketchShape> sketchShapes;
   std::vector<Canvas2D*> sketchPics;
   std::vector<SketchPaint> sketchPaints;
+  std::vector<filament::MaterialInstance*> sketchBlendLooks;
   size_t sketchParts = 1;
   // The layer's Filament light, if it is a light. It is in every scene of the
   // stage while the light is on.

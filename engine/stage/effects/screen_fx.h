@@ -313,6 +313,9 @@ struct ScreenStack {
   filament::RenderTarget* target = nullptr;
   filament::Texture* between[2] = {nullptr, nullptr};
   filament::RenderTarget* betweenTarget[2] = {nullptr, nullptr};
+  // True when `shot` is a p5 canvas: plain 8-bit holding sRGB numbers, as a
+  // browser canvas does, so each blended draw adds and clamps those numbers.
+  bool shotSrgb = false;
   // StageFxCache pool slots backing `shot` and `between[0]` on per-layer
   // stacks, returned to the pool on resize or cut exit to avoid reallocation
   // and descriptor-set invalidation spikes.

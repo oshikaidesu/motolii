@@ -7,6 +7,7 @@ material {
         { type : sampler2d, name : image },
         { type : float4, name : box },   // (where its picture lies on the stage, in shares: left, top, width, height)
         { type : float, name : glowing },
+        { type : float, name : toneKeep }, { type : float, name : decode },
         { type : sampler2d, name : matte0 }, { type : sampler2d, name : matte1 }, { type : sampler2d, name : matte2 }, { type : sampler2d, name : matte3 },
         { type : mat4, name : matteEye0 }, { type : mat4, name : matteEye1 }, { type : mat4, name : matteEye2 }, { type : mat4, name : matteEye3 },
         { type : float4, name : matteUse }, { type : float4, name : matteSoft }
@@ -19,12 +20,17 @@ material {
 
 fragment {
 #include "matte.glsl"
+#include "tone_keep.glsl"
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         highp vec2 at = getNormalizedViewportCoord().xy;
         highp vec2 uv = (vec2(at.x, 1.0 - at.y) - materialParams.box.xy) / materialParams.box.zw;
         material.baseColor = max(texture(materialParams_image, uv), 0.0);
+        if (materialParams.decode > 0.5)   // (a p5 canvas holds sRGB numbers: back to light once, layer_fx.h shotSrgb)
+            material.baseColor.rgb = mix(material.baseColor.rgb / 12.92, pow((material.baseColor.rgb + 0.055) / 1.055, vec3(2.4)), step(0.04045, material.baseColor.rgb));
         material.baseColor.rgb *= 1.0 + materialParams.glowing;
+        if (materialParams.toneKeep > 0.5)
+            material.baseColor.rgb = toneKeepLinear(material.baseColor.rgb);
         material.baseColor.a *= matteLeft();
     }
 }

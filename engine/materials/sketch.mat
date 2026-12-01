@@ -18,7 +18,13 @@ material {
     ],
     shadingModel : lit,
     variantFilter : [ skinning ],
-    blending : transparent,
+    blending : custom,
+    blendFunction : {
+        srcRGB : ${SRCRGB},
+        srcA : ${SRCA},
+        dstRGB : ${DSTRGB},
+        dstA : ${DSTA}
+    },
     culling : none,
     postLightingBlending : opaque,
     flipUV : false,
@@ -28,6 +34,7 @@ material {
         { type : sampler2d, name : picture3 }, { type : sampler2d, name : picture4 }, { type : sampler2d, name : picture5 },
         { type : sampler2d, name : picture6 }, { type : sampler2d, name : picture7 }, { type : sampler2d, name : picture8 },
         { type : float4, name : color },
+        { type : float, name : encoded },   // (1: drawn into the sketch's own 8-bit canvas, its sRGB numbers kept as a browser canvas keeps them; moment_fx.cpp)
         { type : float, name : roughness },
         { type : float, name : metalOff },
         { type : float4[720], name : told },
@@ -97,9 +104,10 @@ fragment {
             if (c.a < 0.004) discard;   // (what a picture leaves clear hides nothing behind it)
         }
         if (getUV0().x > 1.5) c.rgb = clamp(lit((int(round(getUV0().x)) - 2) * 4, c.rgb), 0.0, 1.0);
-        vec3 light = mix(c.rgb / 12.92, pow((c.rgb + 0.055) / 1.055, vec3(2.4)), step(0.04045, c.rgb)) * materialParams.color.rgb;
+        vec3 light = (materialParams.encoded > 0.5 ? c.rgb : mix(c.rgb / 12.92, pow((c.rgb + 0.055) / 1.055, vec3(2.4)), step(0.04045, c.rgb))) * materialParams.color.rgb;
         material.baseColor = vec4(light * c.a, c.a);
-        material.postLightingColor = toneKeepPremul(material.baseColor, materialParams.toneKeep);
+        vec4 post = toneKeepPremul(material.baseColor, materialParams.toneKeep);
+        material.postLightingColor = post;
         material.postLightingMixFactor = clamp(getUV0().x, 0.0, 1.0);
         material.roughness = materialParams.roughness;
         material.metallic = max(materialParams.metalOff + 0.08, 0.0);

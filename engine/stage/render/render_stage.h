@@ -47,6 +47,7 @@ inline constexpr float TAU = 6.2831853f;
 struct SketchShape {
   std::vector<filament::math::float3> pos, nrm;
   std::vector<filament::math::float2> uv;
+  std::vector<filament::math::float4> color;
   std::vector<uint32_t> idx, edges;
 };
 // A value that the sketch passes to its shader(), identified by name.

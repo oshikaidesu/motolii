@@ -9,6 +9,23 @@ function __any(name) {
     apply() { return __any(name + '()'); }, construct() { return __any('new ' + name); },
   });
 }
+// WebGL's blend numbers, by the WebGL 1.0 specification's table of enums; the names are Filament's blendFunction names where it has them.
+const __gl_factors = { zero: 0, one: 1, srcColor: 0x0300, oneMinusSrcColor: 0x0301, srcAlpha: 0x0302, oneMinusSrcAlpha: 0x0303, dstAlpha: 0x0304, oneMinusDstAlpha: 0x0305, dstColor: 0x0306, oneMinusDstColor: 0x0307, srcAlphaSaturate: 0x0308 };
+const __gl_equations = { add: 0x8006, min: 0x8007, max: 0x8008, subtract: 0x800a, reverseSubtract: 0x800b };
+function __webgl() {
+  const state = { on: false, srcRGB: 1, dstRGB: 0, srcA: 1, dstA: 0, eqRGB: 0x8006, eqA: 0x8006 }, c = __any('context');
+  const enums = { BLEND: 0x0be2, ZERO: __gl_factors.zero, ONE: __gl_factors.one, SRC_COLOR: __gl_factors.srcColor, ONE_MINUS_SRC_COLOR: __gl_factors.oneMinusSrcColor, SRC_ALPHA: __gl_factors.srcAlpha, ONE_MINUS_SRC_ALPHA: __gl_factors.oneMinusSrcAlpha, DST_ALPHA: __gl_factors.dstAlpha, ONE_MINUS_DST_ALPHA: __gl_factors.oneMinusDstAlpha, DST_COLOR: __gl_factors.dstColor, ONE_MINUS_DST_COLOR: __gl_factors.oneMinusDstColor, SRC_ALPHA_SATURATE: __gl_factors.srcAlphaSaturate, CONSTANT_COLOR: 0x8001, ONE_MINUS_CONSTANT_COLOR: 0x8002, CONSTANT_ALPHA: 0x8003, ONE_MINUS_CONSTANT_ALPHA: 0x8004, FUNC_ADD: __gl_equations.add, MIN: __gl_equations.min, MAX: __gl_equations.max, MIN_EXT: __gl_equations.min, MAX_EXT: __gl_equations.max, BLEND_EQUATION: 0x8009, BLEND_EQUATION_RGB: 0x8009, FUNC_SUBTRACT: __gl_equations.subtract, FUNC_REVERSE_SUBTRACT: __gl_equations.reverseSubtract, BLEND_EQUATION_ALPHA: 0x883d, BLEND_DST_RGB: 0x80c8, BLEND_SRC_RGB: 0x80c9, BLEND_DST_ALPHA: 0x80ca, BLEND_SRC_ALPHA: 0x80cb };
+  Object.assign(c, enums, {
+    __blend: state,
+    enable(x) { if (x === enums.BLEND) state.on = true; }, disable(x) { if (x === enums.BLEND) state.on = false; },
+    blendFunc(src, dst) { state.srcRGB = state.srcA = src, state.dstRGB = state.dstA = dst; },
+    blendFuncSeparate(srcRGB, dstRGB, srcA, dstA) { state.srcRGB = srcRGB, state.dstRGB = dstRGB, state.srcA = srcA, state.dstA = dstA; },
+    blendEquation(eq) { state.eqRGB = state.eqA = eq; }, blendEquationSeparate(eqRGB, eqA) { state.eqRGB = eqRGB, state.eqA = eqA; },
+    getExtension(name) { return name === 'EXT_blend_minmax' ? { MIN: enums.MIN, MAX: enums.MAX, MIN_EXT: enums.MIN_EXT, MAX_EXT: enums.MAX_EXT } : __any('context.' + name); },
+    getParameter(x) { return x === enums.BLEND_SRC_RGB ? state.srcRGB : x === enums.BLEND_DST_RGB ? state.dstRGB : x === enums.BLEND_SRC_ALPHA ? state.srcA : x === enums.BLEND_DST_ALPHA ? state.dstA : x === enums.BLEND_EQUATION_RGB ? state.eqRGB : x === enums.BLEND_EQUATION_ALPHA ? state.eqA : x === enums.BLEND ? state.on : 16384; }
+  });
+  return c;
+}
 // A canvas with no pixels, as a 2D sketch paints on it: what the WHATWG canvas context is told, cached as numbers for ThorVG
 // (canvas_sketch.h), each paint its kind (1 fill, 2 stroke, 3 words), colour, blend, line, how many numbers follow of its path
 // (0 move, 1 line, 2 curve, 3 close) and of its gradient and the sketch's line that drew it, its points turned by the matrix as they are told, as the spec says. svgcanvas, which writes the same calls as SVG, took
@@ -355,7 +372,7 @@ function __element(tag) {
     insertBefore(c, before) { const at = kids.indexOf(before); if (at < 0) return e.appendChild(c); if (c.parentNode && c.parentNode.removeChild) c.parentNode.removeChild(c); kids.splice(at, 0, c); c.parentNode = e; return c; },
     insertAdjacentHTML() {}, insertAdjacentElement() {}, after() {}, before() {},
     closest() { return null; }, matches() { return false; }, contains(c) { for (let n = c; n; n = n.parentNode) if (n === e) return true; return false; }, click() {}, cloneNode() { return __element(tag); }, removeAttribute() {}, toggleAttribute() {}, scrollIntoView() {}, dispatchEvent() {}, setPointerCapture() {}, releasePointerCapture() {},
-    getContext(kind) { if (kind === '2d') return e.flat = e.flat || __flat(e); const c = __any('context'); c.getParameter = () => 16384; return c; } };   // (how large a texture may be: p5 clamps the canvas to it)
+    getContext(kind) { if (kind === '2d') return e.flat = e.flat || __flat(e); return e.gl = e.gl || __webgl(); } };   // (one context per canvas, as a browser has it)
   Object.defineProperties(e, {
     offsetWidth: { get: () => Math.round(__width(e)) }, offsetHeight: { get: () => Math.round(__height(e)) },
     offsetLeft: { get: () => Math.round(__point(e).x) }, offsetTop: { get: () => Math.round(__point(e).y) },

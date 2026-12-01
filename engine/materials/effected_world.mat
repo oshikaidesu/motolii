@@ -11,7 +11,8 @@ material {
         { type : mat4, name : matteEye0 }, { type : mat4, name : matteEye1 }, { type : mat4, name : matteEye2 }, { type : mat4, name : matteEye3 },
         { type : float4, name : matteUse }, { type : float4, name : matteSoft },   // (matte.glsl, as flat.mat's: the thing cut after its effects)
         { type : sampler2d, name : backdrop }, { type : float, name : blendWay },   // (what lies under it, as flat.mat's, when its way of lying reads it)
-        { type : float, name : toneKeep }
+        { type : float, name : toneKeep },
+        { type : float, name : decode }
     ],
     requires : [ uv0 ],
     depthWrite : true,   // (as flat.mat: a 2D thing's sheet is told otherwise, document/evaluate/evaluate.h)
@@ -29,6 +30,8 @@ fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         material.baseColor = max(texture(materialParams_image, saturate(getUV0())), 0.0);   // (getUV0 is already flipped as a texture reads: flipUV, Filament's own default)
+        if (materialParams.decode > 0.5)   // (a p5 canvas holds sRGB numbers: back to light once, layer_fx.h shotSrgb)
+            material.baseColor.rgb = mix(material.baseColor.rgb / 12.92, pow((material.baseColor.rgb + 0.055) / 1.055, vec3(2.4)), step(0.04045, material.baseColor.rgb));
         if (material.baseColor.a < 0.004) discard;   // (where nothing of it is left it is not there at all: it hides nothing behind it, as flat.mat)
         material.baseColor.rgb *= material.baseColor.a;   // (effects give straight colour; Filament's transparent wants it times alpha, as effected.mat)
         material.baseColor.rgb *= 1.0 + materialParams.glowing;

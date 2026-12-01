@@ -67,10 +67,10 @@ bool valid_count(float v, size_t max_val, size_t& out) {
 
 // Returns shape number `i` of the sketch, fetching shapes from the script up to
 // that number the first time they are needed. Fetched shapes are kept in
-// `shapes`. The script returns a float array: the point, face and edge counts,
-// then the positions, normals and texture coordinates of the points, then the
-// face indices and the edge indices. A shape whose array is too short is left
-// empty.
+// `shapes`. The script returns a float array: the point, face and edge counts
+// and whether the points have colors, then the positions, normals, texture
+// coordinates and colors of the points, then the face indices and the edge
+// indices. A shape whose array is too short is left empty.
 const SketchShape* doc_sketch_shape(std::vector<SketchShape>& shapes,
                                     Script& run, size_t i) {
   constexpr size_t kMaxShapes = 65536;
@@ -80,20 +80,22 @@ const SketchShape* doc_sketch_shape(std::vector<SketchShape>& shapes,
         run.bytes("__mesh_shape(" + std::to_string(shapes.size()) + ")");
     SketchShape one;
     const size_t totalFloats = raw.size() / sizeof(float);
-    if (totalFloats >= 3) {
+    if (totalFloats >= 4) {
       const float* f = (const float*)raw.data();
       size_t points = 0, faces = 0, edges = 0;
       const bool okCounts = valid_count(f[0], totalFloats, points) &&
                             valid_count(f[1], totalFloats, faces) &&
                             valid_count(f[2], totalFloats, edges);
-      if (okCounts && points <= (totalFloats - 3) / 8 &&
-          faces <= (totalFloats - 3 - points * 8) / 3 &&
-          edges <= (totalFloats - 3 - points * 8 - faces * 3) / 2) {
-        const float *p = f + 3, *n = p + points * 3, *u = n + points * 3,
-                    *a = u + points * 2, *e = a + faces * 3;
+      if (okCounts && points <= (totalFloats - 4) / 12 &&
+          faces <= (totalFloats - 4 - points * 12) / 3 &&
+          edges <= (totalFloats - 4 - points * 12 - faces * 3) / 2) {
+        const float *p = f + 4, *n = p + points * 3, *u = n + points * 3,
+                    *c = u + points * 2, *a = c + points * 4,
+                    *e = a + faces * 3;
         one.pos.assign((const float3*)p, (const float3*)n),
             one.nrm.assign((const float3*)n, (const float3*)u),
-            one.uv.assign((const float2*)u, (const float2*)a);
+            one.uv.assign((const float2*)u, (const float2*)c);
+        if (f[3] > 0.5f) one.color.assign((const float4*)c, (const float4*)a);
         for (size_t k = 0; k + 2 < faces * 3; k += 3) {
           size_t i0 = 0, i1 = 0, i2 = 0;
           if (valid_count(a[k], points ? points - 1 : 0, i0) &&
@@ -208,8 +210,22 @@ void doc_sketch_told(MaterialInstance* look, const SketchTold& one,
 
 }  // namespace
 
+void doc_sketch_probe(Doc& d, int layer, DocShownLayer& t, double now) {
+  if (t.sketchAlone) return;
+  DocScript* sc = doc_script_of(d, doc_literal_word(d, layer, "script"));
+  if (!sc || !sc->run || !sc->run->ok()) return;
+  const double raw_fps = doc_number(d, 0, "frame_rate", 0, 60.0),
+               fps = raw_fps > 0.0 ? raw_fps : 60.0;
+  const double gone = doc_literal(d, layer, "begin", 0, 0),
+               begins = doc_literal(d, layer, "start", 0, 0) - gone;
+  const int frame =
+      (int)std::lround(doc_own_time(d, layer, now, now - begins) * fps);
+  t.sketchAlone = sc->run->said("__mesh_blended(" + std::to_string(frame) +
+                                ")") == "1";
+}
+
 void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
-  // Layout of the float array returned by __mesh_at(frame) in p5_mesh.h:
+  // Layout of the float array returned by __mesh_at(frame) in p5_mesh.js:
   // - Header, HEAD floats: the number of draws, of triangle corners and of line
   // segments; the
   //   scale U from sketch units to world units; the sketch's width and height;
@@ -219,12 +235,13 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   // - Draws, RET floats each: the shape number; a 4x4 matrix (16 floats); the
   // fill color (4); the
   //   fill mode, where -1 means no fill and 1000 or more selects a shader use;
-  //   a line number; the stroke color (4); the stroke weight; the image number.
+  //   a line number; the stroke color (4); the stroke weight; the image number;
+  //   the blend mode; the submission order.
   // - Triangle corners, TRI floats each: position (3); normal (3); color (4);
-  // fill mode; line
-  //   number; image coordinates (2); image number.
+  //   fill mode; line number; image coordinates (2); image number; the blend
+  //   mode; the submission order.
   // - Line segments, SEG floats each: the two end points (6); color (4);
-  // weight; line number.
+  //   weight; line number; the blend mode; the submission order.
   // - The light table, 4 floats per row, passed to sketch.mat as the parameter
   // `told`.
   // - The shader uses: the shader number, 4 floats for s_scale, then the values
@@ -233,7 +250,7 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   // Limits: past MOST vertices the rest are dropped. Past PICTURES images the
   // rest draw as white. Past WAYS shader uses the rest are drawn flat. Record
   // sizes in floats, and the limits named above.
-  constexpr size_t HEAD = 15, RET = 29, TRI = 15, SEG = 12, TOLD = 720,
+  constexpr size_t HEAD = 15, RET = 31, TRI = 17, SEG = 14, TOLD = 720,
                    MOST = 3000000, PICTURES = 9, WAYS = 4096;
   Stage& s = *d.stage;
   DocScript* sc = doc_script_of(d, doc_literal_word(d, layer, "script"));
@@ -252,8 +269,15 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
       inverse(shown) * math::double4{s.camera->getPosition(), 1.0};
   const float3 eye = float3{(float)(from.x / from.w), (float)(from.y / from.w),
                             (float)(from.z / from.w)};
-  t.look->setParameter("eye", eye),
-      t.look->setParameter("fromSketch", math::mat3f(shown.upperLeft()));
+  const auto everyLook = [&](const std::function<void(MaterialInstance*)>& put) {
+    put(t.look);
+    for (MaterialInstance* mi : t.sketchBlendLooks)
+      if (mi) put(mi);
+  };
+  everyLook([&](MaterialInstance* look) {
+    look->setParameter("eye", eye),
+        look->setParameter("fromSketch", math::mat3f(shown.upperLeft()));
+  });
   // Strength of each line group, from the parameters named line_N, where N is
   // the line number. A group without a parameter has strength 1.
   std::map<int, float> strong;
@@ -316,8 +340,20 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   const float *back = f + 6, *all = f + HEAD,
               *table = all + draws * RET + tris * TRI + segs * SEG,
               *way = table + told * 4, *const wayEnd = way + said;
+  // p5's blend modes are inside the sketch's canvas, not ways of laying the
+  // layer itself on what is under it. Once one is used the sketch is drawn in
+  // its own pass (doc_own_fx); there is no way back because the pass is
+  // equivalent for BLEND and removing it would only cost another scene move.
+  for (size_t i = 0; i < draws && !t.sketchAlone; ++i)
+    t.sketchAlone = all[i * RET + 29] > 0.5f;
+  for (size_t i = 0; i < tris && !t.sketchAlone; ++i)
+    t.sketchAlone = all[draws * RET + i * TRI + 15] > 0.5f;
+  for (size_t i = 0; i < segs && !t.sketchAlone; ++i)
+    t.sketchAlone = all[draws * RET + tris * TRI + i * SEG + 12] > 0.5f;
   if (told)
-    t.look->setParameter("told", (const float4*)table, std::min(told, TOLD));
+    everyLook([&](MaterialInstance* look) {
+      look->setParameter("told", (const float4*)table, std::min(told, TOLD));
+    });
   // Compile the shaders that the sketch has added since the last frame.
   for (size_t i = t.sketchPaints.size(); i < shaders; ++i)
     t.sketchPaints.push_back(doc_sketch_paint(
@@ -347,8 +383,10 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
                         TextureSampler::MagFilter::LINEAR);
     const int ws = std::clamp((int)p[2], 0, 2), wt = std::clamp((int)p[3], 0, 2);
     read.setWrapModeS(wraps[ws]), read.setWrapModeT(wraps[wt]);
-    t.look->setParameter(("picture" + std::to_string(i)).c_str(), pic->texture,
+    everyLook([&](MaterialInstance* look) {
+      look->setParameter(("picture" + std::to_string(i)).c_str(), pic->texture,
                          read);
+    });
   }
   // Draw each image for this frame's time.
   for (Canvas2D* pic : t.sketchPics)
@@ -424,18 +462,30 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   Mesh& m = *t.shape;
   m.pos.clear(), m.nrm.clear(), m.uv.clear(), m.uv1.clear(), m.color.clear(),
       m.idx.clear();
-  // Index lists, one per material. Part 0 uses sketch.mat's material. Part i +
-  // 1 uses the instance of shader use i, so that each use draws with its own
-  // uniform values.
-  std::vector<std::vector<uint32_t>> parts(worn.size() + 1);
-  // Returns the index list for a fill mode. Modes of 1000 or more name a shader
-  // use. A use without a material falls back to part 0.
-  const auto part = [&](float flatly) -> std::vector<uint32_t>& {
-    size_t i = worn.size();
-    if (std::isfinite(flatly) && flatly >= 1000.f &&
-        (double)(flatly - 1000.f) < (double)worn.size())
-      i = (size_t)(flatly - 1000.f);
-    return parts[i < worn.size() && worn[i] ? i + 1 : 0];
+  // One index list for each uninterrupted run drawn with the same material and
+  // blend mode. Piece 0 is always the base material, even when it stays empty,
+  // because the layer owns that instance.
+  struct Piece {
+    std::vector<uint32_t> idx;
+    int blend = 0, shader = -1;
+  };
+  std::vector<Piece> pieces(1);
+  // Returns the shader use of a fill mode, or -1 for sketch.mat. A use without
+  // a material falls back to sketch.mat.
+  const auto shaderOf = [&](float flatly) {
+    if (!std::isfinite(flatly) || flatly < 1000.f ||
+        (double)(flatly - 1000.f) >= (double)worn.size())
+      return -1;
+    const size_t i = (size_t)(flatly - 1000.f);
+    return i < worn.size() && worn[i] ? (int)i : -1;
+  };
+  const auto pieceFor = [&](float flatly, float blendf) -> std::vector<uint32_t>& {
+    const int shader = shaderOf(flatly);
+    const int blend = std::isfinite(blendf) ? std::clamp((int)blendf, 0, 6) : 0;
+    if (pieces.back().shader != shader || pieces.back().blend != blend)
+      pieces.push_back({});
+    pieces.back().shader = shader, pieces.back().blend = blend;
+    return pieces.back().idx;
   };
   // Strength of a line group, 1 if none was set.
   const auto power = [&](int line) {
@@ -452,7 +502,8 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   // Appends a line from `a` to `b` of width `w` as a band made of two triangles
   // that faces the camera. If the two ends coincide the band is a small square,
   // which is how a point is drawn.
-  const auto band = [&](float3 a, float3 b, float4 c, float w) {
+  const auto band = [&](std::vector<uint32_t>& into, float3 a, float3 b,
+                        float4 c, float w) {
     if (m.pos.size() + 4 > MOST) return;
     const float3 way = b - a, look = eye - a;
     float3 side = cross(way, look);
@@ -465,7 +516,7 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
     const float3 n = normalize(look);
     point(a - side - along, n, c, 1.f), point(a + side - along, n, c, 1.f),
         point(b + side + along, n, c, 1.f), point(b - side + along, n, c, 1.f);
-    parts[0].insert(parts[0].end(), {o, o + 1, o + 2, o, o + 2, o + 3});
+    into.insert(into.end(), {o, o + 1, o + 2, o, o + 2, o + 3});
   };
   // If the sketch clears with a background color, draw it as a wall at z = -40,
   // near the far end of what the world's camera sees. The camera is 6 units
@@ -479,101 +530,146 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
     const float3 n{0.f, 0.f, 1.f};
     point(float3{-x, -y, z}, n, c, 1.f), point(float3{x, -y, z}, n, c, 1.f),
         point(float3{x, y, z}, n, c, 1.f), point(float3{-x, y, z}, n, c, 1.f);
-    parts[0].insert(parts[0].end(), {o, o + 1, o + 2, o, o + 2, o + 3});
+    pieces[0].idx.insert(pieces[0].idx.end(),
+                         {o, o + 1, o + 2, o, o + 2, o + 3});
   }
+  // Draws, free triangles and free lines are in three sections of the array.
+  // Their order numbers put them back into the sketch's submission order.
+  struct Op {
+    float order;
+    size_t at;
+    int type;
+  };
+  std::vector<Op> ops;
+  for (size_t i = 0; i < draws; ++i)
+    ops.push_back({std::isfinite(all[i * RET + 30]) ? all[i * RET + 30] : 0.f, i, 0});
+  for (size_t i = 0; i + 2 < tris; i += 3)
+    ops.push_back({std::isfinite(all[draws * RET + i * TRI + 16]) ? all[draws * RET + i * TRI + 16] : 0.f, i, 1});
+  for (size_t i = 0; i < segs; ++i)
+    ops.push_back({std::isfinite(all[draws * RET + tris * TRI + i * SEG + 13]) ? all[draws * RET + tris * TRI + i * SEG + 13] : 0.f, i, 2});
+  std::stable_sort(ops.begin(), ops.end(), [](const Op& a, const Op& b) {
+    return a.order < b.order;
+  });
   // p5's y axis points down and the world's points up. The triangle order is
   // reversed too, so that each face keeps facing the same way.
   const float3 flip{U, -U, U};
-  for (size_t i = 0; i < draws; ++i) {
-    const float* r = all + i * RET;
-    size_t shapeIdx = 0;
-    if (!valid_count(r[0], 65535, shapeIdx)) continue;
-    const SketchShape* shape =
-        doc_sketch_shape(t.sketchShapes, *sc->run, shapeIdx);
-    if (!shape || shape->pos.empty()) continue;
-    const float k = power((int)r[22]);
-    if (k < 1e-4f) continue;
-    mat4f e;
-    std::memcpy(&e, r + 1, 16 * sizeof(float));
-    e = e * mat4f::scaling(float3{k});
-    const mat3f turn = transpose(inverse(e.upperLeft()));
-    // Maps a point of the shape to the world by the draw's matrix, as __w in
-    // p5_mesh.h does after its __view step.
-    const auto seen = [&](float3 p) {
-      const float4 q = e * float4{p, 1.f};
-      return q.xyz / std::max(q.w, 0.1f) * flip;
-    };
-    // Fill the shape's faces unless it has no fill or the mesh is full.
-    if (r[21] >= 0.f && m.pos.size() + shape->pos.size() <= MOST) {
-      const uint32_t o = (uint32_t)m.pos.size();
-      std::vector<uint32_t>& into = part(r[21]);
-      const float4 c{r[17], r[18], r[19], r[20]};
-      for (size_t v = 0; v < shape->pos.size(); ++v) {
-        const float3 n = v < shape->nrm.size() ? turn * shape->nrm[v]
-                                               : float3{0.f, 0.f, 1.f};
-        point(seen(shape->pos[v]),
-              length(n) > 1e-6f ? normalize(n * float3{1.f, -1.f, 1.f})
-                                : float3{0.f, 0.f, 1.f},
-              c, r[21] >= 1000.f ? 1.f : r[21],
-              v < shape->uv.size() ? shape->uv[v] : float2{}, r[28]);
+  for (const Op& op : ops) {
+    if (op.type == 0) {
+      const float* r = all + op.at * RET;
+      size_t shapeIdx = 0;
+      if (!valid_count(r[0], 65535, shapeIdx)) continue;
+      const SketchShape* shape =
+          doc_sketch_shape(t.sketchShapes, *sc->run, shapeIdx);
+      if (!shape || shape->pos.empty()) continue;
+      const float k = power((int)r[22]);
+      if (k < 1e-4f) continue;
+      mat4f e;
+      std::memcpy(&e, r + 1, 16 * sizeof(float));
+      e = e * mat4f::scaling(float3{k});
+      const mat3f turn = transpose(inverse(e.upperLeft()));
+      // Maps a point of the shape to the world by the draw's matrix, as __w in
+      // p5_mesh.h does after its __view step.
+      const auto seen = [&](float3 p) {
+        const float4 q = e * float4{p, 1.f};
+        return q.xyz / std::max(q.w, 0.1f) * flip;
+      };
+      // Fill the shape's faces unless it has no fill or the mesh is full.
+      if (r[21] >= 0.f && m.pos.size() + shape->pos.size() <= MOST) {
+        const uint32_t o = (uint32_t)m.pos.size();
+        std::vector<uint32_t>& into = pieceFor(r[21], r[29]);
+        const float4 c{r[17], r[18], r[19], r[20]};
+        const bool painted = r[28] < 0.5f && shape->color.size() == shape->pos.size();
+        for (size_t v = 0; v < shape->pos.size(); ++v) {
+          const float3 n = v < shape->nrm.size() ? turn * shape->nrm[v]
+                                                 : float3{0.f, 0.f, 1.f};
+          point(seen(shape->pos[v]),
+                length(n) > 1e-6f ? normalize(n * float3{1.f, -1.f, 1.f})
+                                  : float3{0.f, 0.f, 1.f},
+                painted ? shape->color[v] : c, r[21] >= 1000.f ? 1.f : r[21],
+                v < shape->uv.size() ? shape->uv[v] : float2{}, r[28]);
+        }
+        for (size_t v = 0; v + 2 < shape->idx.size(); v += 3)
+          into.insert(into.end(), {o + shape->idx[v], o + shape->idx[v + 2],
+                                   o + shape->idx[v + 1]});
       }
-      for (size_t v = 0; v + 2 < shape->idx.size(); v += 3)
-        into.insert(into.end(), {o + shape->idx[v], o + shape->idx[v + 2],
-                                 o + shape->idx[v + 1]});
+      // Stroke the shape's edges as bands.
+      if (r[27] > 0.f) {
+        std::vector<uint32_t>& into = pieceFor(1.f, r[29]);
+        for (size_t v = 0; v + 1 < shape->edges.size(); v += 2)
+          band(into, seen(shape->pos[shape->edges[v]]),
+               seen(shape->pos[shape->edges[v + 1]]),
+               float4{r[23], r[24], r[25], r[26]}, r[27] * U);
+      }
+    } else if (op.type == 1) {
+      // Free triangles. The corners are taken in the order i, i + 2, i + 1 to
+      // reverse the winding after the flip.
+      const size_t i = op.at;
+      if (m.pos.size() + 3 > MOST) continue;
+      const float* first = all + draws * RET + i * TRI;
+      const uint32_t o = (uint32_t)m.pos.size();
+      for (const size_t v : {i, i + 2, i + 1}) {
+        const float* r = all + draws * RET + v * TRI;
+        const float3 n =
+            normalize(float3{r[3], -r[4], r[5]} + float3{0.f, 0.f, 1e-6f});
+        point(float3{r[0], r[1], r[2]} * flip, n,
+              float4{r[6], r[7], r[8], r[9] * power((int)r[11])},
+              r[10] >= 1000.f ? 1.f : r[10], float2{r[12], r[13]}, r[14]);
+      }
+      std::vector<uint32_t>& into = pieceFor(first[10], first[15]);
+      into.insert(into.end(), {o, o + 1, o + 2});
+    } else {
+      // Free line segments.
+      const float* r = all + draws * RET + tris * TRI + op.at * SEG;
+      std::vector<uint32_t>& into = pieceFor(1.f, r[12]);
+      band(into, float3{r[0], r[1], r[2]} * flip,
+           float3{r[3], r[4], r[5]} * flip,
+           float4{r[6], r[7], r[8], r[9] * power((int)r[11])}, r[10] * U);
     }
-    // Stroke the shape's edges as bands.
-    if (r[27] > 0.f)
-      for (size_t v = 0; v + 1 < shape->edges.size(); v += 2)
-        band(seen(shape->pos[shape->edges[v]]),
-             seen(shape->pos[shape->edges[v + 1]]),
-             float4{r[23], r[24], r[25], r[26]}, r[27] * U);
-  }
-  // Free triangles. The corners are taken in the order i, i + 2, i + 1 to
-  // reverse the winding after the flip.
-  for (size_t i = 0; i + 2 < tris && m.pos.size() + 3 <= MOST; i += 3) {
-    const uint32_t o = (uint32_t)m.pos.size();
-    for (const size_t v : {i, i + 2, i + 1}) {
-      const float* r = all + draws * RET + v * TRI;
-      const float3 n =
-          normalize(float3{r[3], -r[4], r[5]} + float3{0.f, 0.f, 1e-6f});
-      point(float3{r[0], r[1], r[2]} * flip, n,
-            float4{r[6], r[7], r[8], r[9] * power((int)r[11])},
-            r[10] >= 1000.f ? 1.f : r[10], float2{r[12], r[13]}, r[14]);
-    }
-    std::vector<uint32_t>& into = part(all[draws * RET + i * TRI + 10]);
-    into.insert(into.end(), {o, o + 1, o + 2});
-  }
-  // Free line segments.
-  for (size_t i = 0; i < segs; ++i) {
-    const float* r = all + draws * RET + tris * TRI + i * SEG;
-    band(float3{r[0], r[1], r[2]} * flip, float3{r[3], r[4], r[5]} * flip,
-         float4{r[6], r[7], r[8], r[9] * power((int)r[11])}, r[10] * U);
   }
   // A mesh cannot be empty, so draw one invisible degenerate triangle.
   if (m.pos.empty())
     point(float3{0.f}, float3{0.f, 0.f, 1.f}, float4{0.f}, 1.f),
         point(float3{0.f}, float3{0.f, 0.f, 1.f}, float4{0.f}, 1.f),
         point(float3{0.f}, float3{0.f, 0.f, 1.f}, float4{0.f}, 1.f),
-        parts[0] = {0, 1, 2};
-  // Join the index lists. `ends` holds where each part ends.
+        pieces[0].idx = {0, 1, 2};
+  // Join the index lists. `ends` holds where each piece ends.
   std::vector<uint32_t> ends;
-  for (const std::vector<uint32_t>& one : parts)
-    m.idx.insert(m.idx.end(), one.begin(), one.end()),
+  for (const Piece& one : pieces)
+    m.idx.insert(m.idx.end(), one.idx.begin(), one.idx.end()),
         ends.push_back((uint32_t)m.idx.size());
-  // If there are more parts than the renderable has primitives, add primitives,
+  // If there are more pieces than the renderable has primitives, add primitives,
   // with half as many again to spare.
   if (ends.size() > t.sketchParts)
     more_parts(s, &m, t.sketchParts = ends.size() + ends.size() / 2, t.look);
   // Upload the new geometry.
   reshape(s, &m, ends);
-  // Give each renderable of this mesh the material instances for parts 1 and
-  // up, and empty the primitives it no longer uses.
+  // The material instance of a blend mode.
+  const auto blendLook = [&](int blend) -> MaterialInstance* {
+    if (blend < 1 || blend > 6) return t.look;
+    const size_t i = (size_t)blend - 1;
+    return i < t.sketchBlendLooks.size() && t.sketchBlendLooks[i]
+               ? t.sketchBlendLooks[i]
+               : t.look;
+  };
+  // Give each renderable of this mesh the material instance and submission
+  // order of its pieces, and empty the primitives it no longer uses.
   auto& faces = s.engine->getRenderableManager();
   for (const Stage::Renderable& made : s.renderables) {
     if (made.of != &m) continue;
     const auto at = faces.getInstance(made.thing);
-    for (size_t i = 0; i < worn.size(); ++i)
-      if (worn[i]) faces.setMaterialInstanceAt(at, i + 1, worn[i]);
+    const bool global = faces.isGlobalBlendOrderEnabledAt(at, 0);
+    const size_t stride = std::max<uint16_t>(1, t.blendStride);
+    const size_t base = global ? (size_t)t.lies * stride : 0;
+    for (size_t i = 0; i < pieces.size(); ++i) {
+      MaterialInstance* look = pieces[i].shader >= 0
+                                   ? worn[(size_t)pieces[i].shader]
+                                   : blendLook(pieces[i].blend);
+      if (look) faces.setMaterialInstanceAt(at, i, look);
+      const size_t sub = global ? std::min(i, stride - 1) : i;
+      faces.setBlendOrderAt(
+          at, i,
+          (uint16_t)std::min<size_t>(32767, base + sub));
+    }
     for (size_t k = ends.size(); k < t.sketchParts; ++k)
       faces.setGeometryAt(at, k, RenderableManager::PrimitiveType::TRIANGLES,
                           m.vb, m.ib, 0, 0);

@@ -291,6 +291,7 @@ bool doc_own_fx(Doc& d, int layer) {
     if (doc_layer_grade_spec(d, layer, tmWord, told)) return true;
   }
   const auto shown = d.on_stage.shown.find(layer);
+  if (shown != d.on_stage.shown.end() && shown->second.sketchAlone) return true;
   const bool has_direct_mesh =
       shown != d.on_stage.shown.end() && shown->second.shape &&
       shown->second.shape->objects;
@@ -942,16 +943,26 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
     e.look->setParameter("glowing", (float)doc_number(d, layer, "emissive",
                                                       d.stage->now, 0));
     const auto shIt = d.on_stage.shown.find(layer);
+    // A p5 sketch drawn into its own canvas (sketchAlone) keeps its sRGB
+    // numbers there, as a browser canvas does, so its blends add and clamp
+    // those numbers (layer_fx.h shotSrgb); the sheet turns them to light once.
+    const bool canvas =
+        shIt != d.on_stage.shown.end() && shIt->second.sketchAlone;
     if (shIt != d.on_stage.shown.end()) {
-      doc_material_instances(s, shIt->second, [](MaterialInstance* mi) {
+      doc_material_instances(s, shIt->second, [&](MaterialInstance* mi) {
         if (mi && mi->getMaterial()->hasParameter("toneKeep"))
           mi->setParameter("toneKeep", 0.f);
+        if (mi && mi->getMaterial()->hasParameter("encoded"))
+          mi->setParameter("encoded", canvas ? 1.f : 0.f);
       });
     }
+    if (e.look->getMaterial()->hasParameter("decode"))
+      e.look->setParameter("decode", canvas ? 1.f : 0.f);
     if (e.look->getMaterial()->hasParameter("toneKeep")) {
       const bool lit3d =
           shIt != d.on_stage.shown.end() &&
-          (shIt->second.solid || shIt->second.shape ||
+          (shIt->second.solid ||
+           (shIt->second.shape && !shIt->second.sketch) ||
            (shIt->second.drawn && shIt->second.drawn->inLight));
       const double defPost =
           (shIt != d.on_stage.shown.end() && shIt->second.space == 2) ? 0.0
@@ -1289,6 +1300,8 @@ void doc_layers_fx(Doc& d) {
   s.before.clear(), s.aim.clear(), s.after.clear(), d.effects.beforeOf.clear();
   for (const auto& [deep, layer] : sort_layer_fx_order(d)) {
     ThingFx& e = d.effects.layerFx.at(layer);
+    const auto shown = d.on_stage.shown.find(layer);
+    e.st.shotSrgb = shown != d.on_stage.shown.end() && shown->second.sketchAlone;
     thing_effects(s, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
     sync_layer_fx_grading(d, s, layer, e);
     sync_layer_fx_solid(d, s, layer, e);

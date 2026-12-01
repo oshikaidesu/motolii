@@ -26,7 +26,8 @@ material {
         { type : mat4, name : matteEye0 }, { type : mat4, name : matteEye1 }, { type : mat4, name : matteEye2 }, { type : mat4, name : matteEye3 },
         { type : float4, name : matteUse }, { type : float4, name : matteSoft },   // (matte.glsl, as flat.mat's: the thing cut after its effects)
         { type : sampler2d, name : backdrop }, { type : float, name : blendWay },   // (what lies under it, as flat.mat's, when its way of lying reads it)
-        { type : float, name : toneKeep }
+        { type : float, name : toneKeep },
+        { type : float, name : decode }
     ],
     variables : [
         imageUV,
@@ -62,6 +63,8 @@ fragment {
         highp vec2 uv = saturate(variable_imageUV.st);
         uv.t = 1.0 - uv.t;
         material.baseColor = max(texture(materialParams_image, uv.st), 0.0);
+        if (materialParams.decode > 0.5)   // (a p5 canvas holds sRGB numbers: back to light once, layer_fx.h shotSrgb)
+            material.baseColor.rgb = mix(material.baseColor.rgb / 12.92, pow((material.baseColor.rgb + 0.055) / 1.055, vec3(2.4)), step(0.04045, material.baseColor.rgb));
         material.baseColor.rgb *= material.baseColor.a;   // (effects give straight colour, as OBS keeps its filters; Filament's transparent wants it times alpha: BlendingMode.TRANSPARENT)
         material.baseColor.rgb *= 1.0 + materialParams.glowing;   // (its glow after its effects: brighter than white, the stage's bloom takes it up, as flat.mat's)
         material.baseColor *= matteLeftAt(variable_worldAt.xyz / variable_worldAt.w) * materialParams.opacity;   // (cut where what clips it is not, its effects' picture and all; and how clear it is, after its effects as After Effects renders a layer: masks, effects, transform)

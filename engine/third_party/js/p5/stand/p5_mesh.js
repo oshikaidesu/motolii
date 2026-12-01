@@ -2,7 +2,7 @@
 // what it clears with. document/evaluate/sketch.h stands them in the world, one mesh each frame. p5 makes a line's corners in triangles
 // for its line shader here too, 0.8 s a frame in the heaviest; nothing here reads them.
 const __mesh_new = (back, wiped) => ({ draws: [], tris: [], lines: [], back, wiped, rows: new Map(), sets: new Map(), groups: new Map() });
-var __mesh = __mesh_new(null, false), __meshes = [], __mesh_held = 0, __mesh_gone = 0, __shapes = [], __shape_of = new Map(), __lined = false;
+var __mesh = __mesh_new(null, false), __meshes = [], __mesh_held = 0, __mesh_gone = 0, __shapes = [], __shape_of = new Map(), __lined = false, __mesh_order = 0;
 const __own = r => p5.instance && r === p5.instance._renderer;
 function __view(r) {   // (how what its camera has lands on the stage. What is at z 0 stays as it is; what is not is carried from its eye to the world's by the one homography that keeps that plane and takes the one eye to the other, so that from the world's first camera it looks as its own camera has it, ortho or any perspective(), and is still a thing in depth from anywhere else. ortho: as wide as its own box says, and it stands as a mesh, the world's solids knowing none of that)
   const c = r._curCamera, P = c.projMatrix.mat4, far = 6 / __U;
@@ -20,6 +20,41 @@ function __seen(r, x, y, z) {   // (what its camera sees, what it draws at z 0 s
 }
 const __w = (e, x, y, z) => Math.max(e[3] * x + e[7] * y + e[11] * z + e[15], 0.1);   // (document/evaluate/sketch.h too: what is past the world's eye's far end stays this side of it)
 const __fill_of = r => r._tex ? r._tint.map(v => v / 255) : r._useNormalMaterial ? [1, 1, 1, 1] : r.curFillColor;
+// The blend tuples materials/build.sh compiles, 0 first for sketch.filamat then doc_sketch_blend_files' order, their factors
+// named as Filament's blendFunction names them. An uncompiled tuple uses the nearest compiled one, the fewest different factors first.
+const __blend_variants = [
+  { way: 0, srcRGB: 'one', srcA: 'one', dstRGB: 'oneMinusSrcAlpha', dstA: 'oneMinusSrcAlpha' },
+  { way: 1, srcRGB: 'one', srcA: 'one', dstRGB: 'one', dstA: 'one' },
+  { way: 2, srcRGB: 'dstColor', srcA: 'dstColor', dstRGB: 'oneMinusSrcAlpha', dstA: 'oneMinusSrcAlpha' },
+  { way: 3, srcRGB: 'one', srcA: 'one', dstRGB: 'oneMinusSrcColor', dstA: 'oneMinusSrcColor' },
+  { way: 4, srcRGB: 'oneMinusDstColor', srcA: 'one', dstRGB: 'oneMinusSrcColor', dstA: 'one' },
+  { way: 5, srcRGB: 'one', srcA: 'one', dstRGB: 'zero', dstA: 'zero' },
+  { way: 6, srcRGB: 'zero', srcA: 'zero', dstRGB: 'oneMinusSrcAlpha', dstA: 'oneMinusSrcAlpha' },
+];
+function __blend_of(r, colors, clear) {
+  const g = r.GL && r.GL.__blend;
+  if (!g) return 0;
+  r._applyColorBlend(colors, clear);   // (what p5's own draw body calls before drawing, the part intercepted here: it also turns GL blending on or off)
+  if (!g.on) return 0;   // (blending off: the fragment is written as it is, an opaque one as BLEND writes it; the factors left by an erase() do not apply)
+  const b = { on: g.on, srcRGB: g.srcRGB, srcA: g.srcA, dstRGB: g.dstRGB, dstA: g.dstA, eqRGB: g.eqRGB, eqA: g.eqA };
+  if (b.eqRGB !== __gl_equations.add || b.eqA !== __gl_equations.add) return 0;   // (Filament materials blend only with ADD: SUBTRACT, DARKEST and LIGHTEST are plain BLEND)
+  let best = 0, nearest = Infinity;
+  for (const v of __blend_variants) {
+    let d = 0;
+    for (const k of ['srcRGB', 'srcA', 'dstRGB', 'dstA']) d += b[k] === __gl_factors[v[k]] ? 0 : 1;
+    if (!d) return v.way;
+    if (d < nearest) nearest = d, best = v.way;
+  }
+  return best;
+}
+function __normal_matrix(r) {   // (the eye-space normal matrix p5's shader is given, model then view as p5 multiplies them)
+  const mv = r.uModelMatrix.copy().mult(r.uViewMatrix);
+  return r.uNMatrix.inverseTranspose(mv).mat3.slice();
+}
+function __normal_color(N, q) {
+  const x = N[0] * q.x + N[3] * q.y + N[6] * q.z, y = N[1] * q.x + N[4] * q.y + N[7] * q.z, z = N[2] * q.x + N[5] * q.y + N[8] * q.z, far = Math.hypot(x, y, z) || 1;
+  return [x / far * 0.5 + 0.5, y / far * 0.5 + 0.5, z / far * 0.5 + 0.5, 1];
+}
 // What _setFillUniforms tells p5's lit shader, as it stands where this is drawn, in sketch.mat's table: a row of four for each way
 // of being lit (ambient material, specular material and shininess, emissive and metalness, how many lights and where), and
 // its lights after them, where the sketch's camera has them. 1: it takes no light. 2 and on: its row, in this frame's table.
@@ -102,7 +137,8 @@ p5.RendererGL.prototype._renderText = function (p, line, x, y, maxY, minY) {
   if (!__own(this) || !this._doFill || !line || y > maxY || y < minY) return p;
   const q = __sheet_word(this, line), w = q.W / q.fine, h = q.H / q.fine, left = x - (this._textAlign === 'center' ? w / 2 : this._textAlign === 'right' ? w : 0), down = { top: 0.8, center: 0.35, bottom: -0.2 }[this._textBaseline] || 0, top = y + down * this._textSize - q.base / q.fine;
   const e = __seen(this, 1, 1, 1), f = this.curFillColor, tex = __tex_on(__sheet, 'clamp', 'clamp'), S = 1 / __SHEET;
-  const put = (a, b) => { const X = left + a * w, Y = top + b * h, W = __w(e, X, Y, 0); __mesh.tris.push((e[0] * X + e[4] * Y + e[12]) / W, (e[1] * X + e[5] * Y + e[13]) / W, (e[2] * X + e[6] * Y + e[14]) / W, 0, 0, 1, f[0], f[1], f[2], f[3], 1, __L, (q.x + a * q.W) * S, (q.y + b * q.H) * S, tex); };
+  const blend = __blend_of(this, this.curFillColor), order = ++__mesh_order;
+  const put = (a, b) => { const X = left + a * w, Y = top + b * h, W = __w(e, X, Y, 0); __mesh.tris.push((e[0] * X + e[4] * Y + e[12]) / W, (e[1] * X + e[5] * Y + e[13]) / W, (e[2] * X + e[6] * Y + e[14]) / W, 0, 0, 1, f[0], f[1], f[2], f[3], 1, __L, (q.x + a * q.W) * S, (q.y + b * q.H) * S, tex, blend, order); };
   put(0, 0), put(1, 0), put(1, 1), put(0, 0), put(1, 1), put(0, 1);
   return p;
 };
@@ -116,43 +152,52 @@ function __tex_done(f) {
 function __stand(r, gId, x, y, z) {
   const g = r.retainedMode.geometry[gId], m = g && g.model;
   if (!__own(r) || !m || !m.vertices.length) return;
+  const of = String(gId).split('|')[0], f = __fill_of(r), s = r.curStrokeColor, e = __seen(r, x, y, z), blend = __blend_of(r, r.curFillColor, m.hasFillTransparency()), order = ++__mesh_order;
+  __kinds[of] = (__kinds[of] || 0) + 1, __lined = __lined || r._doStroke;
   let i = __shape_of.get(m);
   if (i === undefined) __shape_of.set(m, i = __shapes.length), __shapes.push(m);
-  const of = String(gId).split('|')[0], f = __fill_of(r), s = r.curStrokeColor, e = __seen(r, x, y, z);
-  __kinds[of] = (__kinds[of] || 0) + 1, __lined = __lined || r._doStroke;
-  __mesh.draws.push(i, ...e, f[0], f[1], f[2], f[3], r._doFill ? __paint(r) : -1, __L, s[0], s[1], s[2], s[3], r._doStroke ? r.curStrokeWeight : 0, __tex_at(r));
+  if (r._useNormalMaterial && r._doFill) {   // (the colour is of the eye-space normal, so the shape cannot be cached already turned)
+    const v = m.vertices, n = m.vertexNormals || [], N = __normal_matrix(r), out = __mesh.tris;
+    for (const face of m.faces) for (const at of face) {
+      const p = v[at], q = n[at] || { x: 0, y: 0, z: 1 }, c = __normal_color(N, q), w = __w(e, p.x, p.y, p.z);
+      out.push((e[0] * p.x + e[4] * p.y + e[8] * p.z + e[12]) / w, (e[1] * p.x + e[5] * p.y + e[9] * p.z + e[13]) / w, (e[2] * p.x + e[6] * p.y + e[10] * p.z + e[14]) / w, e[0] * q.x + e[4] * q.y + e[8] * q.z, e[1] * q.x + e[5] * q.y + e[9] * q.z, e[2] * q.x + e[6] * q.y + e[10] * q.z, c[0], c[1], c[2], c[3], 1, __L, 0, 0, 0, blend, order);
+    }
+    __mesh.draws.push(i, ...e, f[0], f[1], f[2], f[3], -1, __L, s[0], s[1], s[2], s[3], r._doStroke ? r.curStrokeWeight : 0, __tex_at(r), blend, order + 0.5);
+    return;
+  }
+  __mesh.draws.push(i, ...e, f[0], f[1], f[2], f[3], r._doFill ? __paint(r) : -1, __L, s[0], s[1], s[2], s[3], r._doStroke ? r.curStrokeWeight : 0, __tex_at(r), blend, order);
 }
 p5.RendererGL.prototype.drawBuffers = function (gId) { __stand(this, gId, 1, 1, 1); return this; };
 p5.RendererGL.prototype._drawImmediateFill = function () {
   if (!__own(this)) return;
-  const g = this.immediateMode.geometry, v = g.vertices, n = g.vertexNormals, c = g.vertexColors, at = g.uvs, e = __seen(this, 1, 1, 1), mode = this.immediateMode.shapeMode, out = __mesh.tris, own = __fill_of(this), flat = __paint(this), painted = !this._tex && c.length >= v.length * 4, tex = __tex_at(this);
+  const g = this.immediateMode.geometry, v = g.vertices, n = g.vertexNormals, c = g.vertexColors, at = g.uvs, e = __seen(this, 1, 1, 1), mode = this.immediateMode.shapeMode, out = __mesh.tris, own = __fill_of(this), flat = __paint(this), painted = !this._tex && c.length >= v.length * 4, tex = __tex_at(this), blend = __blend_of(this, this.curFillColor, g.hasFillTransparency()), order = ++__mesh_order, N = this._useNormalMaterial ? __normal_matrix(this) : null;
   const put = i => {
-    const p = v[i], q = n[i] || { x: 0, y: 0, z: 1 }, a = painted ? i * 4 : -1, w = __w(e, p.x, p.y, p.z);
+    const p = v[i], q = n[i] || { x: 0, y: 0, z: 1 }, a = painted ? i * 4 : -1, w = __w(e, p.x, p.y, p.z), nc = N ? __normal_color(N, q) : null;
     out.push((e[0] * p.x + e[4] * p.y + e[8] * p.z + e[12]) / w, (e[1] * p.x + e[5] * p.y + e[9] * p.z + e[13]) / w, (e[2] * p.x + e[6] * p.y + e[10] * p.z + e[14]) / w, e[0] * q.x + e[4] * q.y + e[8] * q.z, e[1] * q.x + e[5] * q.y + e[9] * q.z, e[2] * q.x + e[6] * q.y + e[10] * q.z,
-      a < 0 ? own[0] : c[a], a < 0 ? own[1] : c[a + 1], a < 0 ? own[2] : c[a + 2], a < 0 ? own[3] : c[a + 3], flat, __L, at[i * 2] || 0, at[i * 2 + 1] || 0, tex);
+      nc ? nc[0] : a < 0 ? own[0] : c[a], nc ? nc[1] : a < 0 ? own[1] : c[a + 1], nc ? nc[2] : a < 0 ? own[2] : c[a + 2], nc ? nc[3] : a < 0 ? own[3] : c[a + 3], N ? 1 : flat, __L, at[i * 2] || 0, at[i * 2 + 1] || 0, tex, blend, order);
   };
   if (mode === 5) for (let i = 0; i + 2 < v.length; ++i) { if (i & 1) put(i + 1), put(i), put(i + 2); else put(i), put(i + 1), put(i + 2); }   // (TRIANGLE_STRIP)
   else if (mode === 6) for (let i = 1; i + 1 < v.length; ++i) put(0), put(i), put(i + 1);   // (TRIANGLE_FAN)
   else for (let i = 0; i + 2 < v.length; i += 3) put(i), put(i + 1), put(i + 2);
 };
-function __line(r, e, a, b, c, at) {
+function __line(r, e, a, b, c, at, blend, order) {
   const w = __w(e, a.x, a.y, a.z), W = __w(e, b.x, b.y, b.z);
   __mesh.lines.push((e[0] * a.x + e[4] * a.y + e[8] * a.z + e[12]) / w, (e[1] * a.x + e[5] * a.y + e[9] * a.z + e[13]) / w, (e[2] * a.x + e[6] * a.y + e[10] * a.z + e[14]) / w, (e[0] * b.x + e[4] * b.y + e[8] * b.z + e[12]) / W, (e[1] * b.x + e[5] * b.y + e[9] * b.z + e[13]) / W, (e[2] * b.x + e[6] * b.y + e[10] * b.z + e[14]) / W,
-    c[at], c[at + 1], c[at + 2], c[at + 3], r.curStrokeWeight, __L);
+    c[at], c[at + 1], c[at + 2], c[at + 3], r.curStrokeWeight, __L, blend, order);
 }
 p5.Geometry.prototype._edgesToVertices = function () {
   const r = p5.instance && p5.instance._renderer;
   if (!r || !r.isP3D || this !== r.immediateMode.geometry || r.geometryBuilder || !__own(r)) return this;
-  const e = __seen(r, 1, 1, 1), v = this.vertices, c = this.vertexStrokeColors, own = c.length >= v.length * 4;
+  const e = __seen(r, 1, 1, 1), v = this.vertices, c = this.vertexStrokeColors, own = c.length >= v.length * 4, blend = __blend_of(r, r.curStrokeColor, this.hasFillTransparency()), order = ++__mesh_order;
   __lined = true;
-  for (const [a, b] of this.edges) __line(r, e, v[a], v[b], own ? c : r.curStrokeColor, own ? a * 4 : 0);
+  for (const [a, b] of this.edges) __line(r, e, v[a], v[b], own ? c : r.curStrokeColor, own ? a * 4 : 0, blend, order);
   return this;
 };
 p5.RendererGL.prototype._drawPoints = function (v) {
   if (!__own(this)) return this;
-  const e = __seen(this, 1, 1, 1);
+  const e = __seen(this, 1, 1, 1), blend = __blend_of(this, this.curStrokeColor), order = ++__mesh_order;
   __lined = true;
-  for (const p of v) __line(this, e, p, p, this.curStrokeColor, 0);
+  for (const p of v) __line(this, e, p, p, this.curStrokeColor, 0, blend, order);
   return this;
 };
 const __clear = p5.RendererGL.prototype.clear;
@@ -172,6 +217,18 @@ function __mesh_done() {
     g.draws = g.tris = g.lines = new Float32Array(0), g.rows = g.sets = g.groups = [];
     for (const q of __tex) if (q.frames[__mesh_gone]) __mesh_held -= q.frames[__mesh_gone].byteLength, q.frames[__mesh_gone] = new Float64Array(0);
   }
+}
+function __mesh_blended(f) {   // (whether what is on the sketch now uses anything but BLEND, without serializing it)
+  __to(f);
+  let from = f;
+  while (from > 0 && !__meshes[from].wiped) --from;
+  for (let i = from; i <= f; ++i) {
+    const q = __meshes[i];
+    for (let at = 29; at < q.draws.length; at += 31) if (q.draws[at]) return 1;
+    for (let at = 15; at < q.tris.length; at += 17) if (q.tris[at]) return 1;
+    for (let at = 12; at < q.lines.length; at += 14) if (q.lines[at]) return 1;
+  }
+  return 0;
 }
 function __mesh_at(f) {   // (all it has drawn since it last cleared, for document/evaluate/sketch.h)
   __to(f);
@@ -197,10 +254,10 @@ function __mesh_at(f) {   // (all it has drawn since it last cleared, for docume
   let told = 0;
   for (let i = from; i <= f; ++i) { __meshes[i].told = told, told += __meshes[i].groups.length; for (const q of __meshes[i].groups) groups.push(...q); }
   const o = new Float32Array(15 + d + t + l + rows.length + sets.length + groups.length), b = __meshes[from].back || [0, 0, 0, 0];
-  o.set([d / 29, t / 15, l / 12, __U, globalThis.width, globalThis.height, b[0], b[1], b[2], b[3], __tex.length, (rows.length + sets.length) / 4, told, groups.length, __shaders.length]);
+  o.set([d / 31, t / 17, l / 14, __U, globalThis.width, globalThis.height, b[0], b[1], b[2], b[3], __tex.length, (rows.length + sets.length) / 4, told, groups.length, __shaders.length]);
   let at = 15;
   for (const k of ['draws', 'tris', 'lines']) for (let i = from; i <= f; ++i) {
-    const q = __meshes[i][k], step = k === 'draws' ? 29 : 15, of = k === 'draws' ? 21 : 10, base = __meshes[i].base, more = __meshes[i].told;
+    const q = __meshes[i][k], step = k === 'draws' ? 31 : 17, of = k === 'draws' ? 21 : 10, base = __meshes[i].base, more = __meshes[i].told;
     o.set(q, at);
     if (k !== 'lines' && (base || more)) for (let v = at + of; v < at + q.length; v += step) if (o[v] >= 1000) o[v] += more; else if (o[v] >= 2) o[v] = o[v] + base < 2 + shown ? o[v] + base : 1;
     at += q.length;
@@ -211,12 +268,13 @@ function __mesh_at(f) {   // (all it has drawn since it last cleared, for docume
 function __mesh_shader(i) { return __shaders[i].text; }
 function __mesh_shader_names(i) { return __shaders[i].names.map(u => [u.name, u.type, u.count, u.size].join(' ')).join('\n'); }
 function __mesh_shape(i) {   // (a shape as p5 built it, once)
-  const g = __shapes[i], v = g.vertices, n = g.vertexNormals || [], u = g.uvs || [], f = g.faces, e = g.edges || [], o = new Float32Array(3 + v.length * 8 + f.length * 3 + e.length * 2);
-  o.set([v.length, f.length, e.length]);
-  let at = 3;
+  const g = __shapes[i], v = g.vertices, n = g.vertexNormals || [], u = g.uvs || [], c = g.vertexColors || [], f = g.faces, e = g.edges || [], own = c.length >= v.length * 4, o = new Float32Array(4 + v.length * 12 + f.length * 3 + e.length * 2);
+  o.set([v.length, f.length, e.length, own ? 1 : 0]);
+  let at = 4;
   for (const p of v) o[at++] = p.x, o[at++] = p.y, o[at++] = p.z;
   for (let k = 0; k < v.length; ++k) { const p = n[k] || { x: 0, y: 0, z: 1 }; o[at++] = p.x, o[at++] = p.y, o[at++] = p.z; }
   for (let k = 0; k < v.length * 2; ++k) o[at++] = u[k] || 0;
+  for (let k = 0; k < v.length; ++k) { const q = own ? k * 4 : -1; o[at++] = q < 0 ? 1 : c[q], o[at++] = q < 0 ? 1 : c[q + 1], o[at++] = q < 0 ? 1 : c[q + 2], o[at++] = q < 0 ? 1 : c[q + 3]; }
   for (const q of f) o[at++] = q[0], o[at++] = q[1], o[at++] = q[2];
   for (const q of e) o[at++] = q[0], o[at++] = q[1];
   globalThis.__bytes = o;

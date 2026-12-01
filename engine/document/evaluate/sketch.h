@@ -14,6 +14,16 @@
 
 namespace motolii {
 
+// Material variants for p5's WEBGL blendMode(), in the order of the blend
+// numbers written by p5_mesh.js (1 add through 6 remove). BLEND itself uses
+// sketch.filamat, as do the GL states whose equations Filament materials
+// cannot express.
+inline constexpr const char* const doc_sketch_blend_files[] = {
+    "sketch_add.filamat",       "sketch_multiply.filamat",
+    "sketch_screen.filamat",    "sketch_exclusion.filamat",
+    "sketch_replace.filamat",   "sketch_remove.filamat",
+};
+
 struct Doc;
 struct DocShownLayer;
 
@@ -23,6 +33,7 @@ struct DocShownLayer;
 // rebuilt when the sketch frame, the scripts, the camera position or a line
 // strength has changed since the last call.
 void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now);
+void doc_sketch_probe(Doc& d, int layer, DocShownLayer& t, double now);
 
 }  // namespace motolii
 
