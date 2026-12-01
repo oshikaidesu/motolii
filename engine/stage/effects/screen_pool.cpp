@@ -204,6 +204,22 @@ void screen_frame_begin(Stage& s) {
         ++it;
       }
     }
+    // Evict cached DEPTH24 attachments whose size is no longer referenced by any
+    // pooled layer slot so window resizes do not leak VRAM indefinitely.
+    for (auto it = cache.depths.begin(); it != cache.depths.end();) {
+      const uint64_t k = it->first;
+      const bool referenced = std::any_of(
+          cache.layerSlots.begin(), cache.layerSlots.end(),
+          [k](const PooledLayerSlot& slot) {
+            return slot.withDepth && size_key(slot.w, slot.h) == k;
+          });
+      if (!referenced) {
+        if (it->second) s.engine->destroy(it->second);
+        it = cache.depths.erase(it);
+      } else {
+        ++it;
+      }
+    }
   }
 }
 
@@ -282,6 +298,7 @@ Texture* screen_pool_depth(Stage& s, uint32_t w, uint32_t h) {
 
 PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
                                            bool withDepth, bool hdr) {
+  if (!s.engine || w == 0 || h == 0) return nullptr;
   StageFxCache& cache = screen_cache(s);
   for (PooledLayerSlot& slot : cache.layerSlots) {
     if (!slot.inUse && slot.w == w && slot.h == h && slot.hdr == hdr) {
@@ -299,6 +316,8 @@ PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
       return &slot;
     }
   }
+  auto* wgpuDev = (WGPUDevice)interop::device(s.engine);
+  if (!wgpuDev) return nullptr;
   WGPUTextureDescriptor like{};
   like.size = {w, h, 1};
   like.format =
@@ -309,8 +328,8 @@ PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
   like.dimension = WGPUTextureDimension_2D;
   like.mipLevelCount = 1, like.sampleCount = 1;
   like.label = {hdr ? "fx pooled layer 16f" : "fx pooled layer", WGPU_STRLEN};
-  void* dev =
-      wgpuDeviceCreateTexture((WGPUDevice)interop::device(s.engine), &like);
+  void* dev = wgpuDeviceCreateTexture(wgpuDev, &like);
+  if (!dev) return nullptr;
   Texture* tex =
       Texture::Builder()
           .width(w)
