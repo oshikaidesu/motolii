@@ -1,4 +1,5 @@
 // Each row's switches as the project stores them: hidden, solo and locked.
+import 'package:motolii/workspace/state/engine_access.dart' show projectSession;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -24,7 +25,17 @@ class RowFlags {
     return l != null && (l.hidden || l.ancestors(byId).any((p) => p.hidden));
   }
 
+  static Object? _unmutedSession;
   static final _unmutedVolume = <int, double>{};
+
+  Map<int, double> _sessionVolumeMap() {
+    final session = projectSession(workspace);
+    if (!identical(_unmutedSession, session)) {
+      _unmutedVolume.clear();
+      _unmutedSession = session;
+    }
+    return _unmutedVolume;
+  }
 
   /// Whether an audio layer is muted (volume near 0).
   bool isAudioMuted(int id) {
@@ -44,11 +55,12 @@ class RowFlags {
     if (!timeline_service.isConnected(workspace)) return;
     final at = workspace.frame / WorkspaceController.fps;
     final cur = timeline_service.layerValue(workspace, id, 'volume', at) ?? 1.0;
+    final saved = _sessionVolumeMap();
     if (cur >= 0.001) {
-      _unmutedVolume[id] = cur;
+      saved[id] = cur;
       workspace.after(timeline_service.setLayerVolume(workspace, id, 0));
     } else {
-      final restore = _unmutedVolume[id] ?? 1.0;
+      final restore = saved[id] ?? 1.0;
       workspace.after(timeline_service.setLayerVolume(workspace, id, restore));
     }
   }
@@ -85,7 +97,7 @@ class RowFlags {
   }
 
   /// Whether any layer is solo.
-  bool get anySolo => workspace.layers.any((l) => isSolo(l.id));
+  bool get anySolo => workspace.layers.any((l) => l.solo);
 
   /// Turns the switch [name] of the layer [id] on or off. [name] is `solo` or `lock`, as the project spells it.
   void toggle(String name, int id) {

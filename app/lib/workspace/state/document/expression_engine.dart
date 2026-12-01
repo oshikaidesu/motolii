@@ -9,6 +9,7 @@ import 'package:motolii/workspace/code/expression_reference.dart'
     show expressionReference, runsHere, runtimeAdds;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
+const _maxAskedEntries = 128;
 final _asked = <String, Future<Map<String, String>?>>{};
 
 /// What the running expression of the code file [file] has of the reference (`Layer.wiggle` to `bare` or `member`),
@@ -16,24 +17,40 @@ final _asked = <String, Future<Map<String, String>?>>{};
 /// list and the editor's completion both read it, so they cannot disagree.
 Future<Map<String, String>?> supportedIn(WorkspaceController ws, String file) {
   final m = ws.inside;
-  if (m == null) return Future.value(null);
+  if (m == null || m.isClosed) return Future.value(null);
   final key = '$file ${modifiedOf(file)?.microsecondsSinceEpoch ?? 0}';
-  return _asked[key] ??= m.askScript(file, runsHere(expressionReference)).then((
-    said,
-  ) {
-    if (said.isEmpty) return null;
-    try {
-      final decoded = jsonDecode(said);
-      if (decoded is! Map) return null;
-      return {
-        for (final e in decoded.entries)
-          if (e.key is String && e.value is String)
-            e.key as String: e.value as String,
-      };
-    } catch (_) {
-      return null;
-    }
-  });
+  if (_asked[key] case final existing?) return existing;
+  if (_asked.length >= _maxAskedEntries) {
+    _asked.remove(_asked.keys.first);
+  }
+  final future = m
+      .askScript(file, runsHere(expressionReference))
+      .then<Map<String, String>?>((said) {
+        if (said.isEmpty) {
+          _asked.remove(key);
+          return null;
+        }
+        try {
+          final decoded = jsonDecode(said);
+          if (decoded is! Map) {
+            _asked.remove(key);
+            return null;
+          }
+          return {
+            for (final e in decoded.entries)
+              if (e.key is String && e.value is String)
+                e.key as String: e.value as String,
+          };
+        } catch (_) {
+          _asked.remove(key);
+          return null;
+        }
+      })
+      .catchError((Object _) {
+        _asked.remove(key);
+        return null;
+      });
+  return _asked[key] = future;
 }
 
 /// What [supportedIn] and the runtime's own functions say of [file], asked together: the reference's names that run,

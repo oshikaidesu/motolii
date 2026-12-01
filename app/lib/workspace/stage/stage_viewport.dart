@@ -33,17 +33,20 @@ class StageViewport {
     required double margin,
   }) {
     final area = Rect.fromLTRB(ruler, ruler, size.width, size.height);
+    final compW = composition.width > 0 ? composition.width : 1.0;
+    final compH = composition.height > 0 ? composition.height : 1.0;
     final fit = math.max(
       .02,
       math.min(
-        (area.width - margin * 2) / composition.width,
-        (area.height - margin * 2) / composition.height,
+        (area.width - margin * 2) / compW,
+        (area.height - margin * 2) / compH,
       ),
     );
-    final s = customScale != null
+    final z = zoom.clamp(0, _fixedScales.length - 1);
+    final s = (customScale != null && customScale.isFinite)
         ? customScale.clamp(.05, 16.0)
-        : (zoom == 0 ? fit : _fixedScales[zoom]);
-    final half = Offset(composition.width * s, composition.height * s) / 2;
+        : (z == 0 ? fit : _fixedScales[z]);
+    final half = Offset(compW * s, compH * s) / 2;
     return StageViewport(area.center - half + pan, s, area, composition);
   }
 
@@ -79,13 +82,17 @@ class StageViewport {
   /// The [pan] nearest to the one asked for that keeps the composition in reach.
   /// The composition may be moved off the middle of [area] until 60 screen pixels of it are left inside, on each axis.
   Offset clampPan(Offset pan) {
-    final limit = Offset(
+    final limitX = math.max(
+      0.0,
       composition.width * scale / 2 + area.width / 2 - 60,
+    );
+    final limitY = math.max(
+      0.0,
       composition.height * scale / 2 + area.height / 2 - 60,
     );
     return Offset(
-      pan.dx.clamp(-limit.dx, limit.dx),
-      pan.dy.clamp(-limit.dy, limit.dy),
+      pan.dx.isFinite ? pan.dx.clamp(-limitX, limitX) : 0.0,
+      pan.dy.isFinite ? pan.dy.clamp(-limitY, limitY) : 0.0,
     );
   }
 

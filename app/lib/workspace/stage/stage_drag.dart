@@ -575,7 +575,7 @@ class StageDrag extends ChangeNotifier {
           cropSides[hIdx],
           (crop[hIdx] + (leftSide ? overW : -overW)).clamp(
             0.0,
-            .95 - crop[(hIdx + 2) % 4],
+            math.max(0.0, .95 - crop[(hIdx + 2) % 4]),
           ),
         );
         stageUpdateDrag(
@@ -583,7 +583,7 @@ class StageDrag extends ChangeNotifier {
           cropSides[vIdx],
           (crop[vIdx] + (topSide ? overH : -overH)).clamp(
             0.0,
-            .95 - crop[(vIdx + 2) % 4],
+            math.max(0.0, .95 - crop[(vIdx + 2) % 4]),
           ),
         );
       }
@@ -604,7 +604,10 @@ class StageDrag extends ChangeNotifier {
         stageUpdateDrag(
           ws,
           cropSides[side],
-          (crop[side] + inBy).clamp(0.0, .95 - crop[(side + 2) % 4]),
+          (crop[side] + inBy).clamp(
+            0.0,
+            math.max(0.0, .95 - crop[(side + 2) % 4]),
+          ),
         );
       }
       held = (from: h.from, moved: true, by: way);
@@ -690,7 +693,9 @@ class StageDrag extends ChangeNotifier {
   String? heldSays(String? by) {
     final ws = _stage.workspace, t = _stage.selected;
     final f = t == null ? null : stageBounds(ws, t);
-    if (f == null) return null;
+    if (f == null || f.length < 7 || !f.take(7).every((v) => v.isFinite)) {
+      return null;
+    }
     return switch (by) {
       null => '${f[0].round()}, ${f[1].round()}',
       'scale' => '${f[2].round()} × ${f[3].round()}',

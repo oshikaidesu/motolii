@@ -93,17 +93,22 @@ abstract final class TileReview {
       entry(dir, file).containsKey('_why');
 
   static Map<String, dynamic> entry(String dir, String file) {
-    final all = _weights ??= switch (readJsonFile(
-      '${folderAbove(motoliiDir)}/app/assets/effect_parameter_weights.json',
+    final effectiveDir = dir.isNotEmpty ? dir : motoliiDir;
+    final repoRoot = folderAbove(effectiveDir);
+    final shelves = '$repoRoot/shelves';
+    final all = (_weightsByRoot[repoRoot] ??= switch (readJsonFile(
+      '$repoRoot/app/assets/effect_parameter_weights.json',
     )) {
       final Map<String, dynamic> weights => weights,
       _ => const <String, dynamic>{},
-    };
-    return (all[file.startsWith('$motoliiShelves/')
-                ? file.substring(motoliiShelves.length + 1)
-                : file]
-            as Map<String, dynamic>?) ??
-        const {};
+    });
+    final key = file.startsWith('$shelves/')
+        ? file.substring(shelves.length + 1)
+        : (file.startsWith('$motoliiShelves/')
+              ? file.substring(motoliiShelves.length + 1)
+              : file);
+    final hit = all[key];
+    return hit is Map<String, dynamic> ? hit : const {};
   }
 
   /// A file's stem as parameter names spell it (`js_<stem>_<knob>`, see doc_screen_knob).
@@ -122,7 +127,7 @@ abstract final class TileReview {
           : 95,
   ]);
 
-  static Map<String, dynamic>? _weights;
+  static final Map<String, Map<String, dynamic>> _weightsByRoot = {};
 
   /// What a tile is told when it is drawn (saved beside it as .tells): the weights it goes by, what it moves and what it
   /// lacks. A tile whose entry was weighed or reviewed again since is drawn again.

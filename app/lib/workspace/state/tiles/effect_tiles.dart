@@ -229,10 +229,13 @@ abstract final class EffectTiles {
   static List<String> draw(String dir, List<(String, String)> files) {
     final studio = TileStudio.open(dir), drawn = <String>[];
     if (studio == null) return drawn;
-    for (final (f, home) in files) {
-      if (studio.tile(f, home)) drawn.add(home);
+    try {
+      for (final (f, home) in files) {
+        if (studio.tile(f, home)) drawn.add(home);
+      }
+    } finally {
+      studio.close();
     }
-    studio.close();
     return drawn;
   }
 }

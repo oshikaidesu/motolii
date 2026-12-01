@@ -4,6 +4,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:motolii/storage/host_platform.dart' show slashed;
 import 'package:motolii/storage/json_file.dart' show fileKeep;
 
 /// The environment variable [name], or null when it is not set.
@@ -11,7 +12,7 @@ String? envVar(String name) => Platform.environment[name];
 
 /// Makes a new folder in the system's temporary folder, named from [prefix]. Returns its path.
 String makeTempFolder(String prefix) =>
-    Directory.systemTemp.createTempSync(prefix).path;
+    slashed(Directory.systemTemp.createTempSync(prefix).path);
 
 /// Creates the folder [path] and any folder above it. Throws if that fails.
 void makeFolder(String path) => Directory(path).createSync(recursive: true);
@@ -21,7 +22,8 @@ void makeFolderOf(String filePath) =>
     Directory(File(filePath).parent.path).createSync(recursive: true);
 
 /// The folder above [folder], as an absolute path.
-String folderAbove(String folder) => Directory(folder).absolute.parent.path;
+String folderAbove(String folder) =>
+    slashed(Directory(folder).absolute.parent.path);
 
 /// Removes the folder [path] and everything in it.
 void removeFolder(String path) => Directory(path).deleteSync(recursive: true);
@@ -88,7 +90,7 @@ void keepText(String path, String text) => fileKeep(File(path), text);
 
 /// Every change under [folder], down into its subfolders, as the path it happened to. Listening starts the watch.
 Stream<String> watchFolder(String folder) =>
-    Directory(folder).watch(recursive: true).map((e) => e.path);
+    Directory(folder).watch(recursive: true).map((e) => slashed(e.path));
 
 /// Sorted direct file paths inside [folder], or empty when missing.
 List<String> listFilesIn(String folder) {

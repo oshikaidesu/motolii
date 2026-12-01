@@ -20,6 +20,7 @@ class StageDesk {
 
   /// The texture id of the whole pane as the engine draws it, once it has been made.
   int? id;
+  int _epoch = 0;
   StageViewport? _toldDesk;
   double? _toldDpr;
   void follow(
@@ -30,6 +31,7 @@ class StageDesk {
   }) {
     if (_link.changedFor(ws)) {
       // A different project was opened: forget the old engine view and send it again.
+      _epoch++;
       id = null;
       _toldDesk = null;
       _toldPick = null;
@@ -41,8 +43,15 @@ class StageDesk {
     _toldDpr = dpr;
     _link.adopt(ws);
     if (!_link.attached) return;
+    final epoch = _epoch;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!alive() || _toldDesk != v || _toldDpr != dpr) return;
+      if (!alive() ||
+          epoch != _epoch ||
+          !_link.attached ||
+          _toldDesk != v ||
+          _toldDpr != dpr) {
+        return;
+      }
       final ticket = _link.draw(
         (v.area.width * dpr).round(),
         (v.area.height * dpr).round(),
@@ -53,15 +62,25 @@ class StageDesk {
       );
       // Event-driven ticket completion instead of per-frame scheduleFrameCallback polling.
       unawaited(
-        _link.answered(ticket).then((ans) {
-          if (!alive() || ans.$1 == 0) return;
-          _toldPick = null;
-          if (id == null) {
-            _link.texture().then(
-              (got) => alive() && got >= 0 ? rebuild(() => id = got) : null,
-            );
-          }
-        }),
+        _link
+            .answered(ticket)
+            .then((ans) {
+              if (!alive() || epoch != _epoch || ans.$1 == 0) return;
+              _toldPick = null;
+              if (id == null) {
+                unawaited(
+                  _link
+                      .texture()
+                      .then(
+                        (got) => alive() && epoch == _epoch && got >= 0
+                            ? rebuild(() => id = got)
+                            : null,
+                      )
+                      .catchError((Object _) {}),
+                );
+              }
+            })
+            .catchError((Object _) {}),
       );
     });
   }
@@ -77,5 +96,11 @@ class StageDesk {
   }
 
   /// Back to the engine's own stage view.
-  void release() => _link.release();
+  void release() {
+    _epoch++;
+    _toldDesk = null;
+    _toldPick = null;
+    id = null;
+    _link.release();
+  }
 }

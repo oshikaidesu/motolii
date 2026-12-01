@@ -78,9 +78,9 @@ class _ExpressionResultState extends State<ExpressionResult> {
     super.dispose();
   }
 
-  /// The frame, how many times the document was read and the cached file timestamp:
-  /// avoids calling statSync on every playback frame.
-  String _key(int frame) => '$frame $_reads $_fileStamp';
+  /// The file, frame, how many times the document was read and the cached file timestamp:
+  /// avoids calling statSync on every playback frame and drops stale replies on file switches.
+  String _key(int frame) => '${widget.file} $frame $_reads $_fileStamp';
 
   int _reads = 0;
 
@@ -157,9 +157,11 @@ class _ExpressionResultState extends State<ExpressionResult> {
     final error = last['error'];
     if (error != null) return _error('$error');
     final name = on.isEmpty ? 'Value' : on[0].toUpperCase() + on.substring(1);
-    final at = ws.timecode(
-      ((last['time'] as num? ?? 0) * WorkspaceController.fps).round(),
-    );
+    final rawTime = last['time'];
+    final timeSec = (rawTime is num && rawTime.isFinite)
+        ? rawTime.toDouble()
+        : 0.0;
+    final at = ws.timecode((timeSec * WorkspaceController.fps).round());
     return Padding(
       padding: EdgeInsets.only(top: Shape.s(4)),
       child: Text(

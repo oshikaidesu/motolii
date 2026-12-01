@@ -56,8 +56,8 @@ class TimelineViewport extends ChangeNotifier {
 
   /// Minimum timeline span in frames (e.g. 10 s), grown dynamically while dragging past the right edge.
   int get span => math.max(
-    math.max(duration, minSpan?.call() ?? 0),
-    dragExtent?.call() ?? 0,
+    1,
+    math.max(math.max(duration, minSpan?.call() ?? 0), dragExtent?.call() ?? 0),
   );
 
   /// Locks the current pixels-per-frame scale so extending or shortening layers never shrinks or jumps the ruler.
@@ -139,6 +139,7 @@ class TimelineViewport extends ChangeNotifier {
   /// Zooms to [z] relative to [fit], keeping frame [anchor] where it is on screen.
   /// Allows zooming out below 1 so users can see past the current project length without snapping to Fit.
   void setZoom(double z, {required int anchor}) {
+    if (!z.isFinite) return;
     final nz = z.clamp(TimelineMetrics.minZoom, TimelineMetrics.maxZoom);
     final a = anchor, ax = view.x(a);
     final nextPpf = fit * nz;
@@ -150,6 +151,7 @@ class TimelineViewport extends ChangeNotifier {
 
   /// Sets both relative zoom [z] and scroll position [scroll] in one step (for animated zoom-to-selection / zoom-back).
   void setZoomAndScroll(double z, double scroll) {
+    if (!z.isFinite || !scroll.isFinite) return;
     final nz = z.clamp(TimelineMetrics.minZoom, TimelineMetrics.maxZoom);
     _pixelsPerFrame = fit * nz;
     _scroll = clampScroll(scroll);
@@ -168,6 +170,7 @@ class TimelineViewport extends ChangeNotifier {
   /// Keeps frame [f] in view: jumps when it leaves, nudges in the outer 8 %.
   void follow(int f) {
     if (_pixelsPerFrame == null && _scroll <= 0) return;
+    if (_trackWidth <= 0) return;
     final v = view, x = v.x(f);
     final right = _trackWidth - TimelineMetrics.padR;
     final was = _scroll;
@@ -175,14 +178,16 @@ class TimelineViewport extends ChangeNotifier {
       _scroll = clampScroll(f - visible * .1);
     } else {
       final margin = _trackWidth * .08;
-      if (x < margin) {
-        _scroll = clampScroll(
-          _scroll - visible * .04 * ((margin - x) / margin),
-        );
-      } else if (x > right - margin) {
-        _scroll = clampScroll(
-          _scroll + visible * .04 * ((x - (right - margin)) / margin),
-        );
+      if (margin > 0) {
+        if (x < margin) {
+          _scroll = clampScroll(
+            _scroll - visible * .04 * ((margin - x) / margin),
+          );
+        } else if (x > right - margin) {
+          _scroll = clampScroll(
+            _scroll + visible * .04 * ((x - (right - margin)) / margin),
+          );
+        }
       }
     }
     if (_scroll != was) notifyListeners();
@@ -190,11 +195,13 @@ class TimelineViewport extends ChangeNotifier {
 
   /// Scrolls so that frame [s] is at the left end.
   void scrollTo(double s) {
+    if (!s.isFinite) return;
     _scroll = clampScroll(s);
     notifyListeners();
   }
 
   void scrollBy(double pixels) {
+    if (!pixels.isFinite) return;
     _scroll = clampScroll(_scroll + pixels / view.pixelsPerFrame);
     notifyListeners();
   }
@@ -206,6 +213,7 @@ class TimelineViewport extends ChangeNotifier {
 
   /// Scrolls the rows down by [pixels].
   void scrollRowsBy(double pixels) {
+    if (!pixels.isFinite) return;
     final next = (_verticalScroll + pixels)
         .clamp(0.0, maxVerticalScroll)
         .toDouble();
@@ -217,6 +225,7 @@ class TimelineViewport extends ChangeNotifier {
 
   /// Jumps the vertical row scroll directly to [offset] (used by the vertical scrollbar).
   void scrollRowsTo(double offset) {
+    if (!offset.isFinite) return;
     final next = offset.clamp(0.0, maxVerticalScroll).toDouble();
     if (next == _verticalScroll) return;
     _verticalScroll = next;

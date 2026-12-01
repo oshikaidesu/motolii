@@ -1,6 +1,7 @@
 // Runs ffmpeg for the effect tiles, and measures how far an effect changed its picture
 // does, so that a tile which shows nothing is told so.
-import 'package:motolii/bridge/engine_paths.dart' show findProgram, motoliiDir;
+import 'package:motolii/bridge/engine_paths.dart'
+    show findProgram, motoliiDir, pathSeparator;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 
 /// Whether two pictures (or `_%d` runs of them) look the same: every frame differs by less than 2.0, the threshold
@@ -16,7 +17,7 @@ bool looksSame(String a, String b) {
 ToolRun? ffmpeg(List<String> also, {bool raw = false}) => runToolIfThere(
   findProgram(
     'ffmpeg',
-    '$motoliiDir/third_party/ffmpeg_lgpl/bin:${envVar('PATH') ?? ''}',
+    '$motoliiDir/third_party/ffmpeg_lgpl/bin$pathSeparator${envVar('PATH') ?? ''}',
   ),
   ['-hide_banner', '-loglevel', 'error', '-y', ...also],
   raw: raw,
@@ -28,9 +29,10 @@ ToolRun? ffmpeg(List<String> also, {bool raw = false}) => runToolIfThere(
 List<double> _differ(String a, String b) {
   // The PNG header holds the width and height.
   final wh = readBytesAt(a.replaceFirst('%d', '0'), 16, 8);
-  if (wh == null) return const [];
+  if (wh == null || wh.length < 8) return const [];
   final w = wh[0] << 24 | wh[1] << 16 | wh[2] << 8 | wh[3],
       h = wh[4] << 24 | wh[5] << 16 | wh[6] << 8 | wh[7];
+  if (w <= 0 || h <= 0) return const [];
   final r = ffmpeg([
     '-i',
     a,

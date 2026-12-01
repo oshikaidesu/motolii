@@ -332,8 +332,11 @@ String codeTitleOf(String w) {
   final file = codeSource(w),
       stem = w.split('/').last.replaceFirst(RegExp(r'\.[^.]*$'), '');
   if (isVismPackPath(file)) {
-    return readVismPack(file)?.name ??
-        file.substring(0, file.lastIndexOf('/')).split('/').last;
+    final slash = file.lastIndexOf('/');
+    final fallback = slash > 0
+        ? file.substring(0, slash).split('/').last
+        : file;
+    return readVismPack(file)?.name ?? fallback;
   }
   if (file != w) {
     return '${codeTitleOf(file)} ${stem.substring(stem.lastIndexOf('~') + 1)}';
@@ -378,7 +381,11 @@ bool codeAlone(WorkspaceController ws, int thing, String word, String slot) {
   String word,
   String slot,
 ) {
-  final m = ws.inside!, file = codeSource(word);
+  final m = ws.inside;
+  if (m == null) {
+    throw StateError('Cannot copy effect file without an open project');
+  }
+  final file = codeSource(word);
   final dir =
       '$motoliiOwn/programs/$slot/${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
   late final String to, said;
@@ -469,7 +476,9 @@ void codeRename(
 
 /// Copies companion files (ISF .vs, Vism pack ui & steps, first.tsv, images) to [dir].
 void codeBeside(String from, String word, String dir) {
-  final home = from.substring(0, from.lastIndexOf('/'));
+  final slash = from.lastIndexOf('/');
+  if (slash < 0) return;
+  final home = from.substring(0, slash);
   if (isVismPackPath(from)) {
     final pack = readVismPack(from);
     if (pack != null) {

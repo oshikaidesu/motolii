@@ -16,6 +16,7 @@ import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
+import 'package:motolii/workspace/state/tiles/tile_queue.dart' show TileQueue;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// The moving parts of a recipe.
@@ -53,11 +54,14 @@ abstract final class RecipeMotions {
     final halt = _halt, ended = _ended;
     if (halt == null || ended == null) return;
     halt.raise();
+    // Only clear active handles once the worker has actually exited; freeing
+    // HaltFlag before isolate exit would cause a native heap use-after-free.
     await ended.future.timeout(const Duration(seconds: 30), onTimeout: () {});
-    halt.dispose();
-    _halt = null;
-    _ended = null;
-    _asked = false;
+    if (ended.isCompleted) {
+      if (identical(_halt, halt)) _halt = null;
+      if (identical(_ended, ended)) _ended = null;
+      _asked = false;
+    }
   }
 
   /// Notifies each time another recipe's motion has been read.
@@ -75,94 +79,119 @@ abstract final class RecipeMotions {
     if (_asked || m == null) return;
     _asked = true;
     final libDir = parentFolderOf(parentFolderOf(m.libPath));
-    final port = ReceivePort(),
-        halt = _halt = HaltFlag.create(),
-        ended = _ended = Completer<void>();
-    port.listen((got) {
-      if (got case (final String r, final RecipeMotion motion)) {
-        _all[r] = motion;
-        ready.value++;
-      } else {
-        port.close();
-        if (!ended.isCompleted) ended.complete();
-      }
-    });
-    Isolate.spawn(_reckon, (
-      libDir,
-      recipes,
-      port.sendPort,
-      halt.address,
-    ), onExit: port.sendPort);
+    final halt = _halt = HaltFlag.create();
+    final ended = _ended = Completer<void>();
+    unawaited(
+      TileQueue.runSerialized(() async {
+        final port = ReceivePort();
+        var freed = false;
+        void finish() {
+          if (freed) return;
+          freed = true;
+          port.close();
+          halt.dispose();
+          if (identical(_halt, halt)) _halt = null;
+          if (!ended.isCompleted) ended.complete();
+        }
+
+        port.listen((got) {
+          if (got case (final String r, final RecipeMotion motion)) {
+            _all[r] = motion;
+            ready.value++;
+          } else {
+            finish();
+          }
+        });
+        try {
+          await Isolate.spawn(_reckon, (
+            libDir,
+            recipes,
+            port.sendPort,
+            halt.address,
+          ), onExit: port.sendPort);
+          await ended.future;
+        } catch (_) {
+          finish();
+          if (identical(_ended, ended)) _ended = null;
+          _asked = false;
+        }
+      }),
+    );
   }
 
   static void _reckon((String, List<String>, SendPort, int) asked) {
     final (dir, recipes, tell, at) = asked;
     final halt = HaltFlag.at(at);
     final folder = makeTempFolder('motolii_previews');
-    final m = Motolii.open(
-      '$folder/previews.motolii',
-      wide: 1080,
-      high: 1080,
-      dir: dir,
-    );
-    if (m == null) return tell.send(null);
-    for (final r in recipes) {
-      // After a stop request the project is still closed below, as when every recipe is done.
-      if (halt.raised) break;
-      final before = m.layers.toSet();
-      if (m.create(r) == 0) continue;
-      final parts =
-          <
-            ({
-              int colour,
-              List<Float32List> copies,
-              String outline,
-              bool evenOdd,
-              bool edge,
-            })
-          >[];
-      final created = [
-        for (final t in m.layers)
-          if (!before.contains(t)) t,
-      ];
-      for (final t in created) {
-        if (const {
-          'behaviour',
-          'camera',
-          'light',
-        }.contains(m.word(t, 'kind'))) {
-          continue;
-        }
-        final n = math.max(1, (m.value(t, 'copies', 0) ?? 1).round());
-        final step = math.max(1, (n / _mostCopies).ceil());
-        final copies = <Float32List>[];
-        for (var c = 0; c < n; c += step) {
-          final p = m.path3(t, copy: c, to: _seconds, n: recipeMoments);
-          if (p != null) copies.add(Float32List.fromList(p));
-        }
-        final fill = m.word(t, 'fill').split(' ').first, edge = fill == 'none';
-        final outline = m.word(t, 'shape') == 'path' ? m.word(t, 'path') : '';
-        parts.add((
-          colour:
-              0xFF000000 |
-              (int.tryParse(edge ? m.word(t, 'stroke') : fill, radix: 16) ??
-                  0xD9D2C3),
-          copies: copies,
-          outline: outline,
-          evenOdd: m.word(t, 'fill_rule') == 'evenodd',
-          edge: edge,
-        ));
-      }
-      // Clear each recipe's layers so later recipes do not evaluate stale layers.
-      for (final t in created) {
-        m.remove(t);
-      }
-      tell.send((r, parts));
-    }
-    m.close();
+    Motolii? m;
     try {
-      removeFolder(folder);
-    } catch (_) {}
-    tell.send(null);
+      m = Motolii.open(
+        '$folder/previews.motolii',
+        wide: 1080,
+        high: 1080,
+        dir: dir,
+      );
+      if (m == null) return;
+      for (final r in recipes) {
+        // After a stop request the project is still closed below, as when every recipe is done.
+        if (halt.raised) break;
+        final before = m.layers.toSet();
+        if (m.create(r) == 0) continue;
+        final parts =
+            <
+              ({
+                int colour,
+                List<Float32List> copies,
+                String outline,
+                bool evenOdd,
+                bool edge,
+              })
+            >[];
+        final created = [
+          for (final t in m.layers)
+            if (!before.contains(t)) t,
+        ];
+        for (final t in created) {
+          if (const {
+            'behaviour',
+            'camera',
+            'light',
+          }.contains(m.word(t, 'kind'))) {
+            continue;
+          }
+          final n = math.max(1, (m.value(t, 'copies', 0) ?? 1).round());
+          final step = math.max(1, (n / _mostCopies).ceil());
+          final copies = <Float32List>[];
+          for (var c = 0; c < n; c += step) {
+            final p = m.path3(t, copy: c, to: _seconds, n: recipeMoments);
+            if (p != null) copies.add(Float32List.fromList(p));
+          }
+          final fill = m.word(t, 'fill').split(' ').first,
+              edge = fill == 'none';
+          final outline = m.word(t, 'shape') == 'path' ? m.word(t, 'path') : '';
+          parts.add((
+            colour:
+                0xFF000000 |
+                (int.tryParse(edge ? m.word(t, 'stroke') : fill, radix: 16) ??
+                    0xD9D2C3),
+            copies: copies,
+            outline: outline,
+            evenOdd: m.word(t, 'fill_rule') == 'evenodd',
+            edge: edge,
+          ));
+        }
+        // Clear each recipe's layers so later recipes do not evaluate stale layers.
+        for (final t in created) {
+          m.remove(t);
+        }
+        tell.send((r, parts));
+      }
+    } finally {
+      m?.close();
+      try {
+        removeFolder(folder);
+      } catch (_) {}
+      tell.send(null);
+    }
   }
 }

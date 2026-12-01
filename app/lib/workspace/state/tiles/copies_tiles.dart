@@ -2,11 +2,12 @@
 // Drawn in another isolate via TileQueue, cached in ~/Library/Caches/Motolii/tiles/,
 // and played on loop by TileMoving. Static expressions/relations automatically sweep
 // their most representative parameter via tellingKnob (same mechanism as Effects shelf).
+import 'package:motolii/bridge/engine_paths.dart' show motoliiShelves;
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
-import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
+import 'package:motolii/storage/host_platform.dart' show hostIsMacOS, slashed;
 import 'package:motolii/storage/script_files.dart' show linesOf, writtenAt;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/easing/ease.dart';
@@ -206,6 +207,12 @@ abstract final class CopiesTiles {
     return t;
   }
 
+  static String _shelvesRootOf(String f) {
+    final norm = slashed(f);
+    final idx = norm.lastIndexOf('/expressions/');
+    return idx >= 0 ? norm.substring(0, idx) : motoliiShelves;
+  }
+
   static int _putWave(Motolii m, String f) {
     final t = m.add('shape', 'circle');
     m
@@ -213,7 +220,7 @@ abstract final class CopiesTiles {
       ..say(t, 'copy_fill', 'ff5a5f ffd166 4ecdc4 5b8cff')
       ..set(t, 'size', 0.26)
       ..set(t, 'copies', 7);
-    final dir = f.substring(0, f.lastIndexOf('/expressions/'));
+    final dir = _shelvesRootOf(f);
     if (!_answered(
       m,
       m.later('fx_file', layer: t, word: '$dir/create/repeats/repeater.js'),
@@ -238,7 +245,7 @@ abstract final class CopiesTiles {
       ..say(t, 'copy_fill', '5b8cff 4ecdc4 ffd166 ff5a5f')
       ..set(t, 'size', 0.16)
       ..set(t, 'copies', 25);
-    final dir = f.substring(0, f.lastIndexOf('/expressions/'));
+    final dir = _shelvesRootOf(f);
     if (!_answered(
       m,
       m.later('fx_file', layer: t, word: '$dir/create/repeats/repeater.js'),
@@ -277,7 +284,7 @@ abstract final class CopiesTiles {
       ..set(boxes, 'round', 0.12)
       ..set(boxes, 'y', 0.55)
       ..set(boxes, 'copies', 4);
-    final dir = f.substring(0, f.lastIndexOf('/expressions/'));
+    final dir = _shelvesRootOf(f);
     if (!_answered(
       m,
       m.later('fx_file', layer: boxes, word: '$dir/create/repeats/repeater.js'),
@@ -296,7 +303,7 @@ abstract final class CopiesTiles {
   }
 
   static int _putWind(Motolii m, String f) {
-    final dir = f.substring(0, f.lastIndexOf('/expressions/'));
+    final dir = _shelvesRootOf(f);
     final rigid = '$dir/expressions/rigid_body.js';
     final floor = m.add('shape', 'rect');
     m
@@ -356,7 +363,7 @@ abstract final class CopiesTiles {
       ..say(dots, 'copy_fill', 'ff5a5f 5b8cff 0ea5e9')
       ..set(dots, 'size', 0.17)
       ..set(dots, 'copies', 25);
-    final dir = f.substring(0, f.lastIndexOf('/expressions/'));
+    final dir = _shelvesRootOf(f);
     if (!_answered(
       m,
       m.later('fx_file', layer: dots, word: '$dir/create/repeats/repeater.js'),
@@ -395,7 +402,7 @@ abstract final class CopiesTiles {
       ..set(bars, 'wide', 0.7)
       ..set(bars, 'y', -0.45)
       ..set(bars, 'copies', 8);
-    final dir = f.substring(0, f.lastIndexOf('/expressions/'));
+    final dir = _shelvesRootOf(f);
     if (!_answered(
       m,
       m.later('fx_file', layer: bars, word: '$dir/create/repeats/repeater.js'),
