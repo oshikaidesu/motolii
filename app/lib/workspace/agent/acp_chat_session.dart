@@ -453,6 +453,7 @@ class AcpChatSession extends ChangeNotifier {
   /// then retries the ACP session once the terminal exits.
   Future<void> signInWithTerminalFallback() async {
     if (_disposed || signingIn || line.isEmpty) return;
+    final signGen = ++_signInGen;
     signingIn = true;
     notifyListeners();
     try {
@@ -461,19 +462,27 @@ class AcpChatSession extends ChangeNotifier {
         env,
         SignInWay({'id': 'cli-login', 'name': 'Terminal', 'type': 'terminal'}),
         folder,
-        () => signingIn && !_disposed,
+        () => signingIn && !_disposed && signGen == _signInGen,
       );
-      if (_disposed) return;
+      if (_disposed || signGen != _signInGen) return;
       if (status == 0) {
         await retry();
+        if (_disposed || signGen != _signInGen) return;
+        final again = _again;
+        if (!needsSignIn && again != null) {
+          _again = null;
+          unawaited(again());
+        }
       } else {
         signInWhy = status == null
             ? 'The terminal window was closed or could not be opened.'
             : 'Terminal sign-in exited with status $status. Try again or retry after signing in.';
       }
     } finally {
-      signingIn = false;
-      notifyListeners();
+      if (!_disposed && signGen == _signInGen) {
+        signingIn = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -568,6 +577,12 @@ class AcpChatSession extends ChangeNotifier {
           if (_disposed || signGen != _signInGen) return;
           if (status == 0) {
             await retry();
+            if (_disposed || signGen != _signInGen) return;
+            final again = _again;
+            if (!needsSignIn && again != null) {
+              _again = null;
+              unawaited(again());
+            }
           } else {
             signInWhy = status == null
                 ? 'The sign-in window was closed or did not open.'
@@ -745,9 +760,14 @@ class AcpChatSession extends ChangeNotifier {
       }
     }
     if (_disposed || !identical(_client, client)) return;
-    settled?.call(turnEnded: true);
-    sending = false;
-    notifyListeners();
+    try {
+      settled?.call(turnEnded: true);
+    } finally {
+      if (!_disposed && identical(_client, client)) {
+        sending = false;
+        notifyListeners();
+      }
+    }
   }
 
   /// Sets the agent's select setting [id] to [value]; the agent answers with all its settings as they now are.

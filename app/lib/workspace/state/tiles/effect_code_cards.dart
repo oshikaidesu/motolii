@@ -444,10 +444,27 @@ bool codeAlone(WorkspaceController ws, int thing, String word, String slot) {
   return (said, to, m.later('code', word: to));
 }
 
+const _slashTitleExts = {
+  '.wgsl',
+  '.js',
+  '.mjs',
+  '.ts',
+  '.glsl',
+  '.frag',
+  '.vert',
+};
+
+/// Whether [file] uses `//` line comments and can store a first-line `// Name:` title.
+bool codeHasSlashTitle(String file) {
+  final lower = codeSource(file).toLowerCase();
+  final dot = lower.lastIndexOf('.');
+  return dot >= 0 && _slashTitleExts.contains(lower.substring(dot));
+}
+
 /// Whether the card's title comes from the code's first line (and can therefore be renamed).
 bool codeNamedInText(String word, String slot) =>
     slot == 'fx' &&
-    !word.endsWith('.fs') &&
+    codeHasSlashTitle(word) &&
     !isVismPackPath(word) &&
     codeSource(word) == word;
 
@@ -480,13 +497,21 @@ void codeRename(
   String name,
   void Function(bool done, String why) told,
 ) {
+  if (ws.inside == null) {
+    told(false, 'No project open');
+    return;
+  }
   final file = codeSource(word), text = codeRenamed(textOf(file), name.trim());
   if (codeAlone(ws, thing, word, slot)) {
     writeText(file, text);
     return codeWritten(ws, file, told);
   }
   final (_, to, read) = codeCopyOwn(ws, thing, word, slot);
-  ws.after(read, (_, _) {
+  ws.after(read, (done, why) {
+    if (!done) {
+      told(false, why);
+      return;
+    }
     writeText(to, text);
     codeWritten(ws, to, told);
   });

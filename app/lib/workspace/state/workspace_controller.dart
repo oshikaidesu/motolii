@@ -133,7 +133,14 @@ class WorkspaceController extends ChangeNotifier {
     _recentActivity.clear();
     layout.view.remove('stage.isolate');
     live.reset();
+    selection.reset();
+    folds.reset();
+    notices.reset();
     project.detach();
+    _tell(WorkspaceAspect.layers);
+    _tell(WorkspaceAspect.structure);
+    _tell(WorkspaceAspect.document);
+    _tell(WorkspaceAspect.view);
   }
 
   /// Connects the window to the engine [inside], resetting session-scoped state from any prior project.

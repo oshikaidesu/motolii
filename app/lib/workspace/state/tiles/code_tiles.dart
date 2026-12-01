@@ -28,7 +28,7 @@ abstract final class CodeTiles {
     final to = home(file);
     bool since(String p) {
       final mt = modifiedOf(p);
-      return mt != null && mt.isAfter(written);
+      return mt != null && !mt.isBefore(written);
     }
 
     if (since(to) || since('$to.none')) return false;
@@ -36,7 +36,7 @@ abstract final class CodeTiles {
     final tryingAt = modifiedOf('$to.trying');
     final busy =
         tryingAt != null &&
-        tryingAt.isAfter(written) &&
+        !tryingAt.isBefore(written) &&
         DateTime.now().difference(tryingAt) < const Duration(minutes: 2);
     return _tiles.isPendingKey(key) || busy;
   }
@@ -52,7 +52,7 @@ abstract final class CodeTiles {
       final to = home(f);
       bool since(String p) {
         final mt = modifiedOf(p);
-        return mt != null && mt.isAfter(written);
+        return mt != null && !mt.isBefore(written);
       }
 
       // Treat a leftover .trying marker older than 2 minutes as stale so a prior crash can retry.
@@ -60,7 +60,7 @@ abstract final class CodeTiles {
       final tryingAt = modifiedOf(trying);
       final busy =
           tryingAt != null &&
-          tryingAt.isAfter(written) &&
+          !tryingAt.isBefore(written) &&
           DateTime.now().difference(tryingAt) < const Duration(minutes: 2);
       if (!since(to) && !since('$to.none') && !busy) {
         _tiles.ask('$f $written', (f, to));
@@ -82,7 +82,7 @@ abstract final class CodeTiles {
       try {
         removeFolder(folder);
       } catch (_) {}
-      return made;
+      throw StateError('Could not open engine for code tiles');
     }
     try {
       for (final (f, to) in files) {

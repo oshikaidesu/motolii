@@ -12,7 +12,8 @@ import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/card_actions.dart' show CardCustomUi;
 import 'package:motolii/storage/agent/agent_files.dart'
     show fileExistsOnDisk, resolveAgentFontFile, resolveAgentWorkspacePath;
-import 'package:motolii/storage/host_platform.dart' show tempFolder;
+import 'package:motolii/storage/host_platform.dart'
+    show homeFolder, tempFolder, windowsFontFolders;
 import 'package:motolii/storage/panel_presets_file.dart';
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show makeFolder, readBytesAt, readTextIfThere, writeText;
@@ -734,21 +735,7 @@ bool _dispatchCommonDocOp(
 /// [WorkspaceController.live] so panel authors get zero-SQLite live scrubbing,
 /// Validates every filesystem path and raw `later` command in [ops] against
 /// workspace read/write boundaries using a strict allowlist.
-List<String> _validatePanelOpPaths(
-  WorkspaceController ws,
-  List<PanelOp> ops, {
-  Map<int, String>? existingKinds,
-}) {
-  final m = ws.inside;
-  final kinds =
-      existingKinds ??
-      <int, String>{
-        for (final l in ws.layers)
-          l.id: () {
-            final k = m?.word(l.id, 'kind') ?? '';
-            return k.isNotEmpty ? k : l.kind.name;
-          }(),
-      };
+List<String> _validatePanelOpPaths(WorkspaceController ws, List<PanelOp> ops) {
   final workspaceCwd =
       (ws.documentFolder != null && ws.documentFolder!.isNotEmpty)
       ? ws.documentFolder!
@@ -806,12 +793,45 @@ List<String> _validatePanelOpPaths(
   };
   const fileSayKeys = {
     'data_file',
-    'script',
     'hdr_file',
     'environment',
     'room',
     'background_media',
+    'fill_media',
+    'element',
   };
+  const multiFileSayKeys = {'fx', 'audio_fx', 'script'};
+  const fontExts = ['.ttf', '.otf', '.ttc', '.woff2'];
+  final fontRoots = <String>[
+    ...allowedReadRoots,
+    ...windowsFontFolders,
+    '/System/Library/Fonts',
+    '/Library/Fonts',
+    '/usr/share/fonts',
+    '/usr/local/share/fonts',
+    if (homeFolder case final h?) ...[
+      '$h/Library/Fonts',
+      '$h/.local/share/fonts',
+      '$h/.fonts',
+    ],
+  ];
+  void checkFileProp(String label, String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty || trimmed == 'none') return;
+    final expanded = expandPlaceholder(trimmed);
+    if (!expanded.contains('/') && !expanded.contains(r'\')) return;
+    if (resolveAgentWorkspacePath(expanded, workspaceCwd, allowedReadRoots) !=
+        null) {
+      return;
+    }
+    final lower = expanded.toLowerCase();
+    if (fontExts.any(lower.endsWith) &&
+        resolveAgentWorkspacePath(expanded, workspaceCwd, fontRoots) != null) {
+      return;
+    }
+    pathErrors.add('$label: path "$raw" is outside allowed workspace folders');
+  }
+
   const safeNoPathLaters = {
     'set',
     'undo',
@@ -880,24 +900,15 @@ List<String> _validatePanelOpPaths(
   const readPathLikeLaters = {'create', 'fx_file', 'adapter', 'code'};
   const writePathLaters = {'copy', 'copy_style'};
 
-  String? lastCreatedKind;
-
   void checkOp(PanelOp o, String prefix) {
-    if (o.op == 'add') {
-      lastCreatedKind = o.kind.toLowerCase();
-    } else if (o.op == 'group') {
-      lastCreatedKind = 'shape';
-    }
-    final effectiveKind = (o.op == 'add' || o.op == 'group')
-        ? o.kind.toLowerCase()
-        : (o.layer < 0
-              ? (lastCreatedKind ?? '')
-              : (kinds[o.layer] ?? '').toLowerCase());
+    final effectiveKind = o.kind.toLowerCase();
     if (o.op == 'psd' && o.file.trim().isNotEmpty) {
       checkPath('$prefix psd', o.file);
     }
     if (o.op == 'add' && o.file.trim().isNotEmpty) {
-      if (effectiveKind.isEmpty ||
+      if (effectiveKind == 'text') {
+        checkFileProp('$prefix add(text)', o.file);
+      } else if (effectiveKind.isEmpty ||
           (fileAddKinds.contains(effectiveKind) &&
               effectiveKind != 'behaviour')) {
         checkPath('$prefix add($effectiveKind)', o.file);
@@ -923,11 +934,12 @@ List<String> _validatePanelOpPaths(
     }
     void checkSayEntry(String key, String value) {
       final k = key.toLowerCase();
-      if (k == 'fx' || k == 'audio_fx') {
+      if (multiFileSayKeys.contains(k)) {
         checkFxList('$prefix say($k)', value);
-      } else if (fileSayKeys.contains(k) ||
-          (k == 'file' && effectiveKind != 'text')) {
+      } else if (fileSayKeys.contains(k)) {
         checkPath('$prefix say($k)', value, requirePathLike: true);
+      } else if (k == 'file') {
+        checkFileProp('$prefix say(file)', value);
       }
     }
 
@@ -950,24 +962,25 @@ List<String> _validatePanelOpPaths(
         checkPath('$prefix later($call)', payload, requirePathLike: true);
       } else if (call == 'add') {
         final addKind = o.mode.trim().toLowerCase();
-        if (payload.trim().isNotEmpty &&
-            (addKind.isEmpty || fileAddKinds.contains(addKind))) {
-          checkPath(
-            '$prefix later(add:$addKind)',
-            payload,
-            requirePathLike: addKind == 'behaviour',
-          );
+        if (payload.trim().isNotEmpty) {
+          if (addKind == 'text') {
+            checkFileProp('$prefix later(add:text)', payload);
+          } else if (addKind.isEmpty || fileAddKinds.contains(addKind)) {
+            checkPath(
+              '$prefix later(add:$addKind)',
+              payload,
+              requirePathLike: addKind == 'behaviour',
+            );
+          }
         }
       } else if (call == 'say') {
         checkSayEntry(o.mode, payload);
       } else if (call == 'drag_update') {
         final mode = o.mode.trim().toLowerCase();
-        if (mode == 'effect' || mode.startsWith('say:')) {
-          checkPath(
-            '$prefix later(drag_update:$mode)',
-            payload,
-            requirePathLike: true,
-          );
+        if (mode == 'effect') {
+          checkFxList('$prefix later(drag_update:effect)', payload);
+        } else if (mode.startsWith('say:')) {
+          checkSayEntry(mode.substring(4), payload);
         }
       } else {
         pathErrors.add(
@@ -1485,11 +1498,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     fileExists: fileExistsOnDisk,
   );
   // Enforce workspace path boundary and strict `later` allowlist AFTER normalization.
-  final pathErrors = _validatePanelOpPaths(
-    ws,
-    checked.ops,
-    existingKinds: existingKinds,
-  );
+  final pathErrors = _validatePanelOpPaths(ws, checked.ops);
   final allErrors = [...checked.errors, ...pathErrors];
   if (allErrors.isNotEmpty) {
     return (

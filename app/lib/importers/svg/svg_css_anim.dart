@@ -475,17 +475,26 @@ void _emitScalarTrack({
     final shift = ((-delay) % period + period) % period;
     // Phase near 0 (exact integer multiples of period or float remainder ~period): emit unrotated.
     if (shift <= 1e-5 || shift >= period - 1e-5) {
+      final cyclesBefore = accumulateSum && !alternate
+          ? ((-delay) / period).round()
+          : 0;
+      final cycleDelta = accumulateSum && !alternate
+          ? (fullPeriod.last.value - fullPeriod.first.value)
+          : 0.0;
+      final baseShift = cyclesBefore * cycleDelta;
       for (var i = 0; i < fullPeriod.length; i++) {
         outKeys.add(
           PanelKeySpec(
             name: prop,
             at: _r3(fullPeriod[i].t),
-            value: _r3(fullPeriod[i].value),
+            value: _r3(fullPeriod[i].value + baseShift),
             ease: i + 1 < fullPeriod.length ? fullPeriod[i].ease : '',
           ),
         );
       }
-      outLoops['${prop}_loop'] = accumulateSum ? 'offset' : 'cycle';
+      outLoops['${prop}_loop'] = accumulateSum && !alternate
+          ? 'offset'
+          : 'cycle';
       return;
     }
     final startVal = _sampleScalarTrack(fullPeriod, shift);
@@ -497,19 +506,36 @@ void _emitScalarTrack({
         break;
       }
     }
+    final deltaPerCycle = (accumulateSum && !alternate)
+        ? (fullPeriod.last.value - fullPeriod.first.value)
+        : 0.0;
+    final cyclesBefore = (accumulateSum && !alternate)
+        ? ((-delay) / period).floor()
+        : 0;
+    final baseOffset = cyclesBefore * deltaPerCycle;
+    final hasWrapJump =
+        !accumulateSum &&
+        (fullPeriod.last.value - fullPeriod.first.value).abs() > 1e-6 &&
+        period - shift > 0.002;
     final rotated = <_ScalarStop>[
-      _ScalarStop(t: 0.0, value: startVal, ease: startEase),
+      _ScalarStop(t: 0.0, value: startVal + baseOffset, ease: startEase),
     ];
+    final firstHalfCeiling = hasWrapJump ? period - 0.001 : period - 1e-5;
     for (var i = 0; i < fullPeriod.length; i++) {
       final s = fullPeriod[i];
-      if (s.t > shift + 1e-5 && s.t < period - 1e-5) {
-        rotated.add(_ScalarStop(t: s.t - shift, value: s.value, ease: s.ease));
+      if (s.t > shift + 1e-5 && s.t < firstHalfCeiling) {
+        rotated.add(
+          _ScalarStop(
+            t: s.t - shift,
+            value: s.value + baseOffset,
+            ease: s.ease,
+          ),
+        );
       }
     }
-    // Wrap seam at period - shift (the original 0% point); preserve non-matching 100%->0% jump with Hold.
+    // Wrap seam at period - shift (the original 0% point).
     if (shift > 1e-5 && shift < period - 1e-5) {
-      if ((fullPeriod.last.value - fullPeriod.first.value).abs() > 1e-6 &&
-          period - shift > 0.002) {
+      if (hasWrapJump) {
         rotated.add(
           _ScalarStop(
             t: period - shift - 0.001,
@@ -521,7 +547,9 @@ void _emitScalarTrack({
       rotated.add(
         _ScalarStop(
           t: period - shift,
-          value: fullPeriod.first.value,
+          value: accumulateSum && !alternate
+              ? fullPeriod.last.value + baseOffset
+              : fullPeriod.first.value,
           ease: fullPeriod.first.ease,
         ),
       );
@@ -530,11 +558,21 @@ void _emitScalarTrack({
       final s = fullPeriod[i];
       if (s.t > 1e-5 && s.t < shift - 1e-5) {
         rotated.add(
-          _ScalarStop(t: period - shift + s.t, value: s.value, ease: s.ease),
+          _ScalarStop(
+            t: period - shift + s.t,
+            value: s.value + baseOffset + deltaPerCycle,
+            ease: s.ease,
+          ),
         );
       }
     }
-    rotated.add(_ScalarStop(t: period, value: startVal, ease: ''));
+    rotated.add(
+      _ScalarStop(
+        t: period,
+        value: startVal + baseOffset + deltaPerCycle,
+        ease: '',
+      ),
+    );
     // Deduplicate near-coincident timestamps.
     final clean = <_ScalarStop>[];
     for (final s in rotated) {
@@ -554,7 +592,7 @@ void _emitScalarTrack({
         ),
       );
     }
-    outLoops['${prop}_loop'] = accumulateSum ? 'offset' : 'cycle';
+    outLoops['${prop}_loop'] = accumulateSum && !alternate ? 'offset' : 'cycle';
     return;
   }
 
@@ -775,11 +813,7 @@ _CompiledAnim _compileNodeAnimations(
       if (opStr != null) {
         final v = double.tryParse(opStr.trim());
         if (v != null) {
-          opPts.add((
-            stop.fraction,
-            (v * baseOpacity).clamp(0.0, 1.0),
-            stopEase,
-          ));
+          opPts.add((stop.fraction, v.clamp(0.0, 1.0), stopEase));
         }
       }
 

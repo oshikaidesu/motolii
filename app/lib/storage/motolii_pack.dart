@@ -581,6 +581,7 @@ class _BoundedZipOutput extends OutputFileStream {
 
   final int Function() _totalOut;
   final void Function(int delta) _onBytes;
+  int crc32 = 0;
 
   void _account(int n) {
     if (n <= 0) return;
@@ -593,30 +594,56 @@ class _BoundedZipOutput extends OutputFileStream {
   @override
   void writeByte(int value) {
     _account(1);
+    crc32 = getCrc32([value], crc32);
     super.writeByte(value);
   }
 
   @override
   void writeRange(Uint8List bytes, int start, int end) {
-    _account(end - start);
+    final len = end - start;
+    _account(len);
+    if (len > 0) {
+      crc32 = getCrc32(Uint8List.sublistView(bytes, start, end), crc32);
+    }
     super.writeRange(bytes, start, end);
   }
 
   @override
   void writeBytes(List<int> bytes, {int? length}) {
-    _account(length ?? bytes.length);
-    super.writeBytes(bytes, length: length);
+    final len = length ?? bytes.length;
+    _account(len);
+    if (len > 0) {
+      final slice = (len == bytes.length)
+          ? bytes
+          : (bytes is Uint8List
+                ? Uint8List.sublistView(bytes, 0, len)
+                : bytes.sublist(0, len));
+      crc32 = getCrc32(slice, crc32);
+    }
+    super.writeBytes(bytes, length: len);
   }
 
   @override
   void writeZeros(int count) {
     _account(count);
+    if (count > 0) {
+      final zeros = Uint8List(count < 65536 ? count : 65536);
+      var rem = count;
+      while (rem > 0) {
+        final step = rem < zeros.length ? rem : zeros.length;
+        crc32 = getCrc32(
+          step == zeros.length ? zeros : Uint8List.sublistView(zeros, 0, step),
+          crc32,
+        );
+        rem -= step;
+      }
+    }
     super.writeZeros(count);
   }
 }
 
 /// Extracts [zipPath] into [destDir] using `package:archive`, enforcing entry-count,
-/// symlink, Zip-Slip, and streaming real decompressed byte limits identically across OSes.
+/// symlink, Zip-Slip, streaming CRC32, and streaming real decompressed byte limits identically across OSes.
 void _unzipArchive(String zipPath, String destDir) {
   final file = File(zipPath).absolute;
   if (file.lengthSync() > _maxPackUncompressedBytes) {
@@ -630,7 +657,9 @@ void _unzipArchive(String zipPath, String destDir) {
   try {
     final Archive archive;
     try {
-      archive = ZipDecoder().decodeStream(input, verify: true);
+      // verify: false avoids full-archive RAM decompression before our entry-count
+      // and streaming byte caps run; CRC32 is verified per-entry while streaming below.
+      archive = ZipDecoder().decodeStream(input, verify: false);
     } on ArchiveException catch (e) {
       throw FormatException('Invalid zip pack: $e');
     }
@@ -674,6 +703,9 @@ void _unzipArchive(String zipPath, String destDir) {
       );
       try {
         entry.writeContent(out);
+        if (entry.crc32 != null && out.crc32 != entry.crc32) {
+          throw FormatException('Corrupt zip entry "$rawName": CRC32 mismatch');
+        }
       } on ArchiveException catch (e) {
         throw FormatException('Corrupt zip entry "$rawName": $e');
       } finally {

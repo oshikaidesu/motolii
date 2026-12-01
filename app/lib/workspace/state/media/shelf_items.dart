@@ -20,7 +20,7 @@ import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
-    show codeHeadTitleOf, codeRenamed;
+    show codeHasSlashTitle, codeHeadTitleOf, codeRenamed;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 String get _ownEffects => '$motoliiOwn/effects';
@@ -182,8 +182,8 @@ String shelfAdd(
     return '"$name$ext" is already there';
   }
   makeFolder(dir);
-  // ISF uses filename; other formats use first-line title.
-  if (ext != '.fs') {
+  // Only `//`-comment formats store a first-line title; others (.fs, .css, .lua, .json, ...) use filename.
+  if (codeHasSlashTitle(from)) {
     code = codeRenamed(code, name);
   }
   writeText(file, code);

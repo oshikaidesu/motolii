@@ -313,7 +313,10 @@ String _unescapeHtml(String s) => s
 
 /// Extracts the best high-resolution image URL from an HTML page (e.g. a
 /// Pinterest pin page's `og:image`, `twitter:image`, or `i.pinimg.com` URL).
-String? extractImageUrlFromHtml(String html) {
+String? extractImageUrlFromHtml(String html) =>
+    _extractImageUrlFromHtml(html, null);
+
+String? _extractImageUrlFromHtml(String html, dynamic parsedDoc) {
   // Prefer original / 1200x / 736x Pinterest CDN assets embedded in pin markup.
   final pinMatches = RegExp(
     r'https://i\.pinimg\.com/(originals|1200x|736x)/[^\s"<>\\]+?\.(?:jpg|jpeg|png|webp)',
@@ -332,7 +335,7 @@ String? extractImageUrlFromHtml(String html) {
   if (bestPin != null) return bestPin;
 
   // Fallback: standard OpenGraph / Twitter card image meta tags via HTML5 DOM parser.
-  final doc = html_parser.parse(html);
+  final doc = parsedDoc ?? html_parser.parse(html);
   for (final want in const ['og:image', 'twitter:image', 'twitter:image:src']) {
     final candidate = _extractMetaFromDoc(doc, want);
     if (candidate != null) {
@@ -360,9 +363,6 @@ String? _extractMetaFromDoc(dynamic doc, String prop) {
   }
   return null;
 }
-
-String? _extractMetaTag(String html, String prop) =>
-    _extractMetaFromDoc(html_parser.parse(html), prop);
 
 /// Copies a local (possibly temporary pasted) image into [cacheDir] so it
 /// outlives OS temp cleanups. Returns the cached path or [sourcePath] on error.
@@ -448,11 +448,12 @@ Future<ReferenceIntakeResult> fetchReferenceFromUrl(
 
     if (!mime.startsWith('image/')) {
       final html = utf8.decode(bytes, allowMalformed: true);
-      final title = _extractMetaTag(html, 'og:title');
+      final doc = html_parser.parse(html);
+      final title = _extractMetaFromDoc(doc, 'og:title');
       final desc =
-          _extractMetaTag(html, 'og:description') ??
-          _extractMetaTag(html, 'description');
-      final imgUrl = extractImageUrlFromHtml(html);
+          _extractMetaFromDoc(doc, 'og:description') ??
+          _extractMetaFromDoc(doc, 'description');
+      final imgUrl = _extractImageUrlFromHtml(html, doc);
 
       if (_creativeHostPattern.hasMatch(finalUri.host.toLowerCase()) ||
           title != null ||
