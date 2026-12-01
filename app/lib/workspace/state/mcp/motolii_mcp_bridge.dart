@@ -38,9 +38,9 @@ import 'package:motolii/storage/agent/agent_files.dart'
         writeAgentBytes;
 import 'package:motolii/storage/agent/agent_mcp_transport.dart';
 import 'package:motolii/storage/agent/reference_intake.dart'
-    show ReferenceIntakeResult, fetchReferenceFromUrl;
+    show fetchReferenceFromUrl;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
-    show listFilesIn, makeFolder, pruneOldestFiles, readTextIfThere;
+    show listFilesIn, makeFolder, pruneOldestFiles;
 import 'package:motolii/storage/shelf/shelf_tags_file.dart'
     show ownTagsOf, updateOwnTags;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
@@ -529,9 +529,9 @@ class MotoliiMcpBridge {
     },
     {
       'name': 'analyze_reference',
-      'title': 'Analyze Reference (Image / X / URL)',
+      'title': 'Analyze Reference Image',
       'annotations': _readOnlyAnnotations,
-      'description': 'Resolve X/Twitter, GitHub, Shadertoy, Pinterest URL or local path: palette, linked code, and Motolii target (.tgpu.js/.wgsl/.fs/TSL/p5).',
+      'description': 'Analyze a local reference image or direct image/og:image URL for exact HEX palette, contrast, margins, and focus zone.',
       'inputSchema': {
         'type': 'object',
         'properties': {

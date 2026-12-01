@@ -274,15 +274,9 @@ class _AgentPaneState extends State<AgentPane> {
             addedAny = true;
           }
         }
-        if (fetched.notePath case final np? when !_attachments.contains(np)) {
-          setState(() => _attachments.add(np));
-          addedAny = true;
-        }
-        if (addedAny) addedTotal = true;
-        if (addedAny && fetched.detectedKind != null) {
-          WorkspaceScope.read(context).notice =
-              'Imported reference → ${fetched.detectedKind}';
-        } else if (!addedAny && fetched.error != null) {
+        if (addedAny) {
+          addedTotal = true;
+        } else if (fetched.error != null) {
           WorkspaceScope.read(context).notice =
               'Reference URL: ${fetched.error}';
         }

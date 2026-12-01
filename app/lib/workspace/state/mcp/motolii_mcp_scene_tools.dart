@@ -301,70 +301,56 @@ extension _McpSceneTools on MotoliiMcpBridge {
       refPath = safePath;
     }
     String? resolvedUrl;
-    ReferenceIntakeResult? intake;
     if (refPath.isEmpty && refUrl.isNotEmpty) {
-      intake = await fetchReferenceFromUrl(refUrl, '${ownFolder()}/references');
-      if (intake.imagePaths.isEmpty && intake.notePath == null) {
+      final intake = await fetchReferenceFromUrl(
+        refUrl,
+        '${ownFolder()}/references',
+      );
+      if (intake.imagePaths.isEmpty) {
         return MotoliiMcpBridge._text(
           intake.error ?? 'Failed to fetch reference from $refUrl.',
           isError: true,
         );
       }
-      if (intake.imagePaths.isNotEmpty) refPath = intake.imagePaths.first;
+      refPath = intake.imagePaths.first;
       resolvedUrl = intake.resolvedUrl ?? refUrl;
     }
-    if (refPath.isEmpty && intake?.notePath == null) {
+    if (refPath.isEmpty) {
       return MotoliiMcpBridge._text(
         'Provide either "path" or "url".',
         isError: true,
       );
     }
-    final analysis = refPath.isNotEmpty
-        ? await analyzeReferenceImage(
-            refPath,
-            sourceUrl: resolvedUrl ?? (refUrl.isNotEmpty ? refUrl : null),
-          )
-        : null;
-    final noteText = intake?.notePath != null
-        ? readTextIfThere(intake!.notePath!)
-        : null;
-    if (analysis == null && (noteText == null || noteText.isEmpty)) {
+    final analysis = await analyzeReferenceImage(
+      refPath,
+      sourceUrl: resolvedUrl ?? (refUrl.isNotEmpty ? refUrl : null),
+    );
+    if (analysis == null) {
       return MotoliiMcpBridge._text(
         'Could not decode reference image at "$refPath".',
         isError: true,
       );
     }
-    final preview = (analysis != null && includeImages)
+    final preview = includeImages
         ? (await downscalePngForVision(refPath, maxWidth: 800) ??
               readBase64Image(refPath))
         : null;
-    if (analysis != null) {
-      _emitVisual(
-        tool: 'analyze_reference',
-        title:
-            '${refPath.split('/').last} · ${analysis.theme} · ${analysis.focusZone}',
-        badge: 'REF',
-        path: refPath,
-        swatches: [for (final s in analysis.palette.take(6)) s.argb],
-      );
-    }
+    _emitVisual(
+      tool: 'analyze_reference',
+      title:
+          '${refPath.split('/').last} · ${analysis.theme} · ${analysis.focusZone}',
+      badge: 'REF',
+      path: refPath,
+      swatches: [for (final s in analysis.palette.take(6)) s.argb],
+    );
     return {
       'content': [
         {
           'type': 'text',
           'text': const JsonEncoder.withIndent('  ').convert({
             'ok': true,
-            if (analysis != null) ...analysis.toJson(),
-            if (analysis != null) 'summary': analysis.toPromptSummary(),
-            if (intake?.detectedKind != null)
-              'detectedKind': intake!.detectedKind,
-            if (intake?.notePath != null) 'notePath': intake!.notePath,
-            if (intake != null && intake.imagePaths.length > 1)
-              'allImagePaths': intake.imagePaths,
-            if (intake != null && intake.linkedUrls.isNotEmpty)
-              'linkedUrls': intake.linkedUrls,
-            if (noteText != null && noteText.isNotEmpty)
-              'referenceNote': noteText,
+            ...analysis.toJson(),
+            'summary': analysis.toPromptSummary(),
           }),
         },
         if (preview != null)

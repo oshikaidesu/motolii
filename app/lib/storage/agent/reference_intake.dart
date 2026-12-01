@@ -1,7 +1,6 @@
-// Reference & expression intake for the Agent pane and MCP: resolves direct
-// image URLs, Pinterest pins, X/Twitter posts (via FxTwitter JSON / oEmbed),
-// GitHub/Gist shader/code links, and creative-coding pages into cached local
-// images + structured Markdown context notes for Vision and ACP agents.
+// Reference image intake for the Agent pane and MCP: downloads direct image
+// URLs (or generic OpenGraph `og:image` pages via `package:html`) into a local
+// cache folder with magic-byte verification, and persists pasted local images.
 import 'dart:convert';
 import 'dart:io';
 
@@ -9,149 +8,35 @@ import 'package:crypto/crypto.dart' show sha1;
 import 'package:html/parser.dart' as html_parser;
 import 'package:motolii/storage/safe_http.dart' show fetchBoundedBytes;
 
-/// Matches common HTTP(S) URLs in free text.
 final _urlPattern = RegExp(r'https?://[^\s<>"\)\]]+', caseSensitive: false);
 final _imageExtPattern = RegExp(
   r'\.(png|jpe?g|webp|gif)(\?.*)?$',
   caseSensitive: false,
 );
-final _codeExtPattern = RegExp(
-  r'\.(tgpu\.js|wgsl|glsl|frag|vert|fs|vs|js|mjs|ts|css|svg)(\?.*)?$',
-  caseSensitive: false,
-);
-final _pinterestHostPattern = RegExp(
-  r'(^|\.)((pinterest\.[a-z.]+)|(pinimg\.com)|(pin\.it))$',
-  caseSensitive: false,
-);
-final _twitterHostPattern = RegExp(
-  r'(^|\.)((x\.com)|(twitter\.com)|(fxtwitter\.com)|(vxtwitter\.com)|(fixupx\.com))$',
-  caseSensitive: false,
-);
-final _twitterStatusPathPattern = RegExp(
-  r'^/([A-Za-z0-9_]{1,32})/status(?:es)?/(\d+)',
-  caseSensitive: false,
-);
-final _creativeHostPattern = RegExp(
-  r'(^|\.)((shadertoy\.com)|(codepen\.io)|(openprocessing\.org)|(typegpu\.com)|(editor\.p5js\.org)|(glslsandbox\.com))$',
-  caseSensitive: false,
-);
-final _githubHostPattern = RegExp(
-  r'(^|\.)((github\.com)|(gist\.github\.com)|(raw\.githubusercontent\.com))$',
-  caseSensitive: false,
-);
 
-/// Result of resolving an external reference / expression URL into local files.
+/// Result of resolving a reference image URL into a cached local file.
 typedef ReferenceIntakeResult = ({
   List<String> imagePaths,
-  String? notePath,
-  String? summary,
-  String? detectedKind,
-  List<String> linkedUrls,
   String? resolvedUrl,
   String? error,
 });
 
 ReferenceIntakeResult _refResult({
   List<String> imagePaths = const <String>[],
-  String? notePath,
-  String? summary,
-  String? detectedKind,
-  List<String> linkedUrls = const <String>[],
   String? resolvedUrl,
   String? error,
-}) => (
-  imagePaths: imagePaths,
-  notePath: notePath,
-  summary: summary,
-  detectedKind: detectedKind,
-  linkedUrls: linkedUrls,
-  resolvedUrl: resolvedUrl,
-  error: error,
-);
+}) => (imagePaths: imagePaths, resolvedUrl: resolvedUrl, error: error);
 
-/// Parses an X/Twitter status URL into `(user, id)`, or null if not a post URL.
-({String user, String id})? parseTwitterStatusUrl(String raw) {
-  final uri = Uri.tryParse(raw.trim());
-  if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
-    return null;
-  }
-  if (!_twitterHostPattern.hasMatch(uri.host.toLowerCase())) return null;
-  final m = _twitterStatusPathPattern.firstMatch(uri.path);
-  if (m == null) return null;
-  return (user: m.group(1)!, id: m.group(2)!);
-}
-
-/// Converts a GitHub `/blob/<ref>/<path>` URL into its direct raw content URL.
-String? githubBlobToRawUrl(String raw) {
-  final uri = Uri.tryParse(raw.trim());
-  if (uri == null || uri.host.toLowerCase() != 'github.com') return null;
-  final seg = uri.pathSegments;
-  if (seg.length >= 5 && seg[2] == 'blob') {
-    final owner = seg[0], repo = seg[1], ref = seg[3];
-    final rest = seg.sublist(4);
-    return Uri(
-      scheme: 'https',
-      host: 'raw.githubusercontent.com',
-      pathSegments: [owner, repo, ref, ...rest],
-    ).toString();
-  }
-  return null;
-}
-
-/// Extracts `(owner, repo)` from a GitHub repository URL, or null.
-({String owner, String repo})? _parseGitHubRepoUrl(String raw) {
-  final uri = Uri.tryParse(raw.trim());
-  if (uri == null || uri.host.toLowerCase() != 'github.com') return null;
-  final seg = uri.pathSegments.where((s) => s.isNotEmpty).toList();
-  if (seg.length < 2) return null;
-  const reserved = {
-    'orgs',
-    'topics',
-    'search',
-    'explore',
-    'settings',
-    'notifications',
-    'marketplace',
-    'features',
-  };
-  if (reserved.contains(seg[0].toLowerCase())) return null;
-  if (seg.length >= 3 && seg[2] == 'blob') return null;
-  return (owner: seg[0], repo: seg[1].replaceFirst(RegExp(r'\.git$'), ''));
-}
-
-/// Extracts a GitHub Gist ID from a `gist.github.com` URL, or null.
-String? _parseGistId(String raw) {
-  final uri = Uri.tryParse(raw.trim());
-  if (uri == null || uri.host.toLowerCase() != 'gist.github.com') return null;
-  final seg = uri.pathSegments.where((s) => s.isNotEmpty).toList();
-  if (seg.isEmpty) return null;
-  final cand = seg.last;
-  return RegExp(r'^[0-9a-fA-F]{16,}$').hasMatch(cand) ? cand : null;
-}
-
-/// True when [raw] is a supported reference image, X/Twitter post, GitHub/Gist
-/// code/repo, Pinterest pin, or creative-coding URL.
+/// True when [raw] is a direct HTTP(S) image URL.
 bool isReferenceImageUrl(String raw) {
   final uri = Uri.tryParse(raw.trim());
   if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
     return false;
   }
-  final host = uri.host.toLowerCase();
-  if (_pinterestHostPattern.hasMatch(host)) return true;
-  if (parseTwitterStatusUrl(raw) != null) return true;
-  if (_githubHostPattern.hasMatch(host)) {
-    if (host == 'raw.githubusercontent.com') return true;
-    if (githubBlobToRawUrl(raw) != null) return true;
-    if (_parseGistId(raw) != null) return true;
-    if (_parseGitHubRepoUrl(raw) != null) return true;
-  }
-  if (_creativeHostPattern.hasMatch(host)) return true;
-  if (_imageExtPattern.hasMatch(uri.path)) return true;
-  if (host.contains('unsplash.com') && uri.path.contains('photo')) return true;
-  return false;
+  return _imageExtPattern.hasMatch(uri.path);
 }
 
-/// Extracts unique candidate reference / expression URLs from free text.
+/// Extracts unique direct image URLs from free text.
 List<String> extractReferenceUrls(String text) {
   final out = <String>[];
   final seen = <String>{};
@@ -164,219 +49,21 @@ List<String> extractReferenceUrls(String text) {
   return out;
 }
 
-/// Classifies scraped post/code text into the cleanest native Motolii target.
-String detectMotoliiTarget(String text) {
-  final lower = text.toLowerCase();
-  if (lower.contains('typegpu') ||
-      lower.contains("'use gpu'") ||
-      lower.contains('"use gpu"') ||
-      lower.contains('tgpu.computefn') ||
-      lower.contains('tgpu.fn(')) {
-    return 'TypeGPU (.tgpu.js)';
-  }
-  if (lower.contains('@compute') ||
-      lower.contains('@fragment') ||
-      lower.contains('texture_storage_2d') ||
-      RegExp(r'\bwgsl\b').hasMatch(lower)) {
-    return 'WGSL (.wgsl)';
-  }
-  if (lower.contains('three/tsl') ||
-      lower.contains('three.webgpu') ||
-      lower.contains('meshstandardnodematerial') ||
-      RegExp(r'\btsl\b').hasMatch(lower)) {
-    return 'Three.js TSL (.js)';
-  }
-  if (lower.contains('isfvsn') ||
-      lower.contains('mainimage(') ||
-      lower.contains('shadertoy') ||
-      lower.contains('gl_fragcolor') ||
-      lower.contains('.frag') ||
-      lower.contains('.glsl') ||
-      RegExp(r'\bglsl\b').hasMatch(lower)) {
-    return 'ISF / Shadertoy (.fs)';
-  }
-  if (lower.contains('createcanvas(') ||
-      lower.contains('p5.js') ||
-      lower.contains('p5js') ||
-      lower.contains('openprocessing')) {
-    return 'p5.js 2D Sketch (.js)';
-  }
-  if (lower.contains('@keyframes') ||
-      lower.contains('display: flex') ||
-      lower.contains('display: grid')) {
-    return 'CSS Layout / Animation (.css)';
-  }
-  return 'Visual / Motion Reference';
-}
-
-/// Parsed fields from an FxTwitter API JSON response.
-typedef ParsedTwitterPost = ({
-  String authorName,
-  String authorHandle,
-  String url,
-  String text,
-  List<String> photoUrls,
-  List<String> videoThumbUrls,
-  List<String> videoUrls,
-  List<String> linkedUrls,
-  String? quoteSummary,
-});
-
-/// Parses an FxTwitter `/status/<id>` JSON payload deterministically.
-ParsedTwitterPost? parseFxTwitterResponse(Map<String, dynamic> root) {
-  final tweet = root['tweet'];
-  if (tweet is! Map<String, dynamic>) return null;
-  final photos = <String>[];
-  final videoThumbs = <String>[];
-  final videoUrls = <String>[];
-  final linked = <String>[];
-  final seenLinks = <String>{};
-
-  void addLink(String? raw) {
-    if (raw == null) return;
-    final clean = raw.trim().replaceFirst(RegExp(r'[.,;:!?]+$'), '');
-    if (!clean.startsWith('http')) return;
-    final u = Uri.tryParse(clean);
-    if (u == null) return;
-    final h = u.host.toLowerCase();
-    if (h == 't.co' || h == 'x.com' || h == 'twitter.com') return;
-    if (seenLinks.add(clean)) linked.add(clean);
-  }
-
-  void collectTweet(Map<String, dynamic> t) {
-    final text = '${t['text'] ?? ''}';
-    for (final m in _urlPattern.allMatches(text)) {
-      addLink(m.group(0));
-    }
-    final rawText = t['raw_text'];
-    if (rawText is Map<String, dynamic> && rawText['facets'] is List) {
-      for (final f in rawText['facets'] as List) {
-        if (f is Map<String, dynamic>) {
-          if (f['replacement'] case final String rep) addLink(rep);
-          if (f['original'] case final String orig) addLink(orig);
-        }
-      }
-    }
-    final media = t['media'];
-    if (media is Map<String, dynamic>) {
-      if (media['photos'] is List) {
-        for (final p in media['photos'] as List) {
-          if (p is Map<String, dynamic> && p['url'] is String) {
-            final u = p['url'] as String;
-            if (!photos.contains(u)) photos.add(u);
-          }
-        }
-      }
-      if (media['videos'] is List) {
-        for (final v in media['videos'] as List) {
-          if (v is Map<String, dynamic>) {
-            final thumb = v['thumbnail_url'];
-            if (thumb is String &&
-                thumb.isNotEmpty &&
-                !videoThumbs.contains(thumb)) {
-              videoThumbs.add(thumb);
-            }
-            final vu = v['url'];
-            if (vu is String && vu.isNotEmpty && !videoUrls.contains(vu)) {
-              videoUrls.add(vu);
-            }
-          }
-        }
-      }
-    }
-  }
-
-  collectTweet(tweet);
-  String? quoteSummary;
-  final quote = tweet['quote'];
-  if (quote is Map<String, dynamic>) {
-    collectTweet(quote);
-    final qa = quote['author'] is Map<String, dynamic>
-        ? quote['author'] as Map<String, dynamic>
-        : null;
-    final qHandle = qa?['screen_name'] ?? '';
-    final qText = '${quote['text'] ?? ''}'.trim();
-    if (qText.isNotEmpty) {
-      quoteSummary = qHandle.toString().isNotEmpty
-          ? '@$qHandle: $qText'
-          : qText;
-    }
-  }
-
-  final author = tweet['author'] is Map<String, dynamic>
-      ? tweet['author'] as Map<String, dynamic>
-      : null;
-  return (
-    authorName: '${author?['name'] ?? ''}'.trim(),
-    authorHandle: '${author?['screen_name'] ?? ''}'.trim(),
-    url: '${tweet['url'] ?? ''}'.trim(),
-    text: '${tweet['text'] ?? ''}'.trim(),
-    photoUrls: photos,
-    videoThumbUrls: videoThumbs,
-    videoUrls: videoUrls,
-    linkedUrls: linked,
-    quoteSummary: quoteSummary,
-  );
-}
-
-String _unescapeHtml(String s) => s
-    .replaceAll('&amp;', '&')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll(r'\u002F', '/')
-    .replaceAll(r'\/', '/')
-    .trim();
-
-/// Extracts the best high-resolution image URL from an HTML page (e.g. a
-/// Pinterest pin page's `og:image`, `twitter:image`, or `i.pinimg.com` URL).
-String? extractImageUrlFromHtml(String html) =>
-    _extractImageUrlFromHtml(html, null);
-
-String? _extractImageUrlFromHtml(String html, dynamic parsedDoc) {
-  // Prefer original / 1200x / 736x Pinterest CDN assets embedded in pin markup.
-  final pinMatches = RegExp(
-    r'https://i\.pinimg\.com/(originals|1200x|736x)/[^\s"<>\\]+?\.(?:jpg|jpeg|png|webp)',
-    caseSensitive: false,
-  ).allMatches(html);
-  String? bestPin;
-  var bestRank = -1;
-  for (final m in pinMatches) {
-    final tier = m.group(1)!.toLowerCase();
-    final rank = tier == 'originals' ? 3 : (tier == '1200x' ? 2 : 1);
-    if (rank > bestRank) {
-      bestRank = rank;
-      bestPin = _unescapeHtml(m.group(0)!);
-    }
-  }
-  if (bestPin != null) return bestPin;
-
-  // Fallback: standard OpenGraph / Twitter card image meta tags via HTML5 DOM parser.
-  final doc = parsedDoc ?? html_parser.parse(html);
+/// Extracts the primary OpenGraph / Twitter card image URL from an HTML page.
+String? extractImageUrlFromHtml(String html) {
+  final doc = html_parser.parse(html);
   for (final want in const ['og:image', 'twitter:image', 'twitter:image:src']) {
-    final candidate = _extractMetaFromDoc(doc, want);
-    if (candidate != null) {
+    for (final el in doc.querySelectorAll('meta')) {
+      final p = (el.attributes['property'] ?? el.attributes['name'] ?? '')
+          .trim()
+          .toLowerCase();
+      if (p != want) continue;
+      final candidate = (el.attributes['content'] ?? '').trim();
       final parsed = Uri.tryParse(candidate);
       if (parsed != null &&
           (parsed.scheme == 'http' || parsed.scheme == 'https')) {
         return candidate;
       }
-    }
-  }
-  return null;
-}
-
-String? _extractMetaFromDoc(dynamic doc, String prop) {
-  final want = prop.toLowerCase();
-  for (final el in doc.querySelectorAll('meta')) {
-    final p = (el.attributes['property'] ?? el.attributes['name'] ?? '')
-        .toString()
-        .trim()
-        .toLowerCase();
-    if (p == want) {
-      final content = (el.attributes['content'] ?? '').toString().trim();
-      if (content.isNotEmpty) return content;
     }
   }
   return null;
@@ -403,9 +90,7 @@ String keepReferenceImageCopy(String sourcePath, String cacheDir) {
   }
 }
 
-/// Resolves [url] (X/Twitter post, GitHub/Gist code/repo, Pinterest pin,
-/// Shadertoy/CodePen/TypeGPU page, or direct image) into cached local image(s)
-/// and/or a structured Markdown context note with auto-detected Motolii target.
+/// Downloads a direct image URL (or an HTML page's `og:image`) into [cacheDir].
 Future<ReferenceIntakeResult> fetchReferenceFromUrl(
   String url,
   String cacheDir, {
@@ -418,642 +103,59 @@ Future<ReferenceIntakeResult> fetchReferenceFromUrl(
     return _refResult(error: 'Invalid URL: $url');
   }
   try {
-    // 1. X / Twitter post URL -> FxTwitter JSON API (fallback: Twitter oEmbed)
-    if (parseTwitterStatusUrl(trimmed) case final tw?) {
-      return await _fetchTwitterPost(
-        tw.user,
-        tw.id,
-        trimmed,
-        cacheDir,
-        maxBytes,
-        timeout,
-      );
-    }
-
-    // 2. GitHub / Gist / raw code URL -> fetch source + detect Motolii target
-    if (_githubHostPattern.hasMatch(uri.host.toLowerCase())) {
-      final codeRes = await _fetchCodeSource(trimmed, cacheDir, timeout);
-      if (codeRes != null) return codeRes;
-    }
-
-    // 3. Direct image or HTML page (Pinterest, Shadertoy, CodePen, etc.)
     final first = await _getBytes(uri, maxBytes, timeout);
     if (first.error != null) return _refResult(error: first.error);
     var bytes = first.bytes!;
     var mime = first.contentType;
     var finalUri = first.finalUri;
-    String? notePath;
-    String? summary;
-    String? detectedKind;
 
     if (!mime.startsWith('image/')) {
       final html = utf8.decode(bytes, allowMalformed: true);
-      final doc = html_parser.parse(html);
-      final title = _extractMetaFromDoc(doc, 'og:title');
-      final desc =
-          _extractMetaFromDoc(doc, 'og:description') ??
-          _extractMetaFromDoc(doc, 'description');
-      final imgUrl = _extractImageUrlFromHtml(html, doc);
-
-      if (_creativeHostPattern.hasMatch(finalUri.host.toLowerCase()) ||
-          title != null ||
-          desc != null) {
-        final combined = '$trimmed\n${title ?? ''}\n${desc ?? ''}';
-        detectedKind = detectMotoliiTarget(combined);
-        final md = StringBuffer()
-          ..writeln('# Web Expression Reference')
-          ..writeln('- URL: $finalUri')
-          ..writeln('- Detected Motolii target: $detectedKind');
-        if (title != null && title.isNotEmpty) md.writeln('- Title: $title');
-        if (desc != null && desc.isNotEmpty) {
-          md.writeln('\n## Description\n$desc');
-        }
-        notePath = await _writeNote(cacheDir, 'web', trimmed, md.toString());
-        summary = '${title ?? finalUri.host} -> $detectedKind';
-      }
-
+      final imgUrl = extractImageUrlFromHtml(html);
       if (imgUrl == null) {
-        return notePath != null
-            ? _refResult(
-                notePath: notePath,
-                summary: summary,
-                detectedKind: detectedKind,
-                resolvedUrl: finalUri.toString(),
-              )
-            : _refResult(
-                resolvedUrl: finalUri.toString(),
-                error:
-                    'No image found at URL (expected image or og:image page).',
-              );
+        return _refResult(
+          resolvedUrl: finalUri.toString(),
+          error: 'No image found at URL (expected image or og:image page).',
+        );
       }
       final imgUri = Uri.tryParse(imgUrl);
       if (imgUri == null) {
-        return _refResult(
-          notePath: notePath,
-          summary: summary,
-          detectedKind: detectedKind,
-          resolvedUrl: imgUrl,
-          error: 'Invalid image URL.',
-        );
+        return _refResult(resolvedUrl: imgUrl, error: 'Invalid image URL.');
       }
       final second = await _getBytes(imgUri, maxBytes, timeout);
       if (second.error != null) {
-        return _refResult(
-          notePath: notePath,
-          summary: summary,
-          detectedKind: detectedKind,
-          resolvedUrl: imgUrl,
-          error: second.error,
-        );
+        return _refResult(resolvedUrl: imgUrl, error: second.error);
       }
       bytes = second.bytes!;
       mime = second.contentType;
       finalUri = second.finalUri;
     }
 
-    final saved = await _saveImageBytes(
-      cacheDir,
-      trimmed,
-      bytes,
-      mime,
-      finalUri.path,
-    );
+    final saved = await _saveImageBytes(cacheDir, trimmed, bytes);
     if (saved == null) {
       return _refResult(
-        notePath: notePath,
-        summary: summary,
-        detectedKind: detectedKind,
         resolvedUrl: finalUri.toString(),
         error: 'Downloaded resource is not a supported image ($mime).',
       );
     }
-    return _refResult(
-      imagePaths: [saved],
-      notePath: notePath,
-      summary: summary,
-      detectedKind: detectedKind,
-      resolvedUrl: finalUri.toString(),
-    );
+    return _refResult(imagePaths: [saved], resolvedUrl: finalUri.toString());
   } catch (e) {
     return _refResult(error: 'Fetch failed: $e');
   }
-}
-
-Future<ReferenceIntakeResult> _fetchTwitterPost(
-  String user,
-  String id,
-  String originalUrl,
-  String cacheDir,
-  int maxBytes,
-  Duration timeout,
-) async {
-  ParsedTwitterPost? parsed;
-  final fxDecoded = await _getJson(
-    Uri.parse('https://api.fxtwitter.com/$user/status/$id'),
-    2 * 1024 * 1024,
-    timeout,
-  );
-  if (fxDecoded is Map<String, dynamic>) {
-    parsed = parseFxTwitterResponse(fxDecoded);
-  }
-
-  // Fallback to official public Twitter oEmbed API if FxTwitter is unreachable.
-  if (parsed == null) {
-    final oembedUri = Uri.https('publish.twitter.com', '/oembed', {
-      'url': 'https://twitter.com/$user/status/$id',
-      'omit_script': '1',
-    });
-    final j = await _getJson(oembedUri, 512 * 1024, timeout);
-    if (j is Map<String, dynamic>) {
-      final html = '${j['html'] ?? ''}';
-      final frag = html_parser.parseFragment(html);
-      final plain = (frag.text ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
-      final links =
-          <String>{
-                for (final a in frag.querySelectorAll('a[href]'))
-                  if ((a.attributes['href'] ?? '').startsWith('http'))
-                    a.attributes['href']!,
-                for (final m in _urlPattern.allMatches(html))
-                  m.group(0)!.replaceFirst(RegExp(r'[.,;:!?"]+$'), ''),
-              }
-              .where((u) => !u.contains('twitter.com/') && !u.contains('t.co/'))
-              .toList();
-      parsed = (
-        authorName: '${j['author_name'] ?? user}',
-        authorHandle: user,
-        url: originalUrl,
-        text: plain,
-        photoUrls: const [],
-        videoThumbUrls: const [],
-        videoUrls: const [],
-        linkedUrls: links,
-        quoteSummary: null,
-      );
-    }
-  }
-
-  if (parsed == null) {
-    return _refResult(
-      resolvedUrl: originalUrl,
-      error: 'Could not resolve X/Twitter post @$user/$id.',
-    );
-  }
-
-  // Download attached photos (up to 4) or video thumbnails so Vision + palette
-  // analysis sees the exact visual immediately.
-  final mediaCandidates = parsed.photoUrls.isNotEmpty
-      ? parsed.photoUrls.take(4).toList()
-      : parsed.videoThumbUrls.take(2).toList();
-  final imagePaths = <String>[];
-  for (var i = 0; i < mediaCandidates.length; i++) {
-    final mu = Uri.tryParse(mediaCandidates[i]);
-    if (mu == null) continue;
-    final imgRes = await _getBytes(mu, maxBytes, timeout);
-    if (imgRes.error == null && imgRes.bytes != null) {
-      final saved = await _saveImageBytes(
-        cacheDir,
-        'x_${id}_$i',
-        imgRes.bytes!,
-        imgRes.contentType,
-        imgRes.finalUri.path,
-      );
-      if (saved != null) imagePaths.add(saved);
-    }
-  }
-
-  // Follow linked GitHub / Gist / raw code URLs mentioned in the post (max 2).
-  // Many X creators put "link in thread" instead of a URL in tweet #1; when no
-  // code link is present, check the author's recent public GitHub repos for a
-  // strong name match against the post text.
-  final allLinkedUrls = [...parsed.linkedUrls];
-  final hasCodeLink = allLinkedUrls.any((u) {
-    final lu = Uri.tryParse(u);
-    return lu != null &&
-        (_githubHostPattern.hasMatch(lu.host.toLowerCase()) ||
-            _codeExtPattern.hasMatch(lu.path));
-  });
-  if (!hasCodeLink && parsed.authorHandle.isNotEmpty) {
-    final discovered = await _discoverAuthorGitHubRepo(
-      parsed.authorHandle,
-      '${parsed.text}\n${parsed.quoteSummary ?? ''}',
-      timeout,
-    );
-    if (discovered != null && !allLinkedUrls.contains(discovered)) {
-      allLinkedUrls.add(discovered);
-    }
-  }
-
-  final codeSnippets = <String>[];
-  for (final link in allLinkedUrls.take(2)) {
-    final lu = Uri.tryParse(link);
-    if (lu == null) continue;
-    final host = lu.host.toLowerCase();
-    if (_githubHostPattern.hasMatch(host) ||
-        _codeExtPattern.hasMatch(lu.path)) {
-      final snippet = await _fetchCodeSnippetText(link, timeout);
-      if (snippet != null && snippet.isNotEmpty) {
-        codeSnippets.add('### Linked Source: $link\n$snippet');
-      }
-    }
-  }
-
-  final corpus = [
-    parsed.text,
-    ?parsed.quoteSummary,
-    ...allLinkedUrls,
-    ...codeSnippets,
-  ].join('\n');
-  final detectedKind = detectMotoliiTarget(corpus);
-
-  final md = StringBuffer()
-    ..writeln('# X/Twitter Reference (@${parsed.authorHandle})')
-    ..writeln('- URL: ${parsed.url.isNotEmpty ? parsed.url : originalUrl}')
-    ..writeln('- Author: ${parsed.authorName} (@${parsed.authorHandle})')
-    ..writeln('- Detected Motolii target: $detectedKind');
-  if (parsed.videoUrls.isNotEmpty) {
-    md.writeln('- Video URL: ${parsed.videoUrls.first}');
-  }
-  if (allLinkedUrls.isNotEmpty) {
-    md.writeln('- Linked URLs:');
-    for (final l in allLinkedUrls) {
-      md.writeln('  - $l');
-    }
-  }
-  md.writeln('\n## Post Text\n${parsed.text}');
-  if (parsed.quoteSummary != null) {
-    md.writeln('\n## Quoted Post\n${parsed.quoteSummary}');
-  }
-  if (codeSnippets.isNotEmpty) {
-    md.writeln('\n## Fetched Linked Code / Repo\n${codeSnippets.join('\n\n')}');
-  }
-  md.writeln(
-    '\n## Motolii Import Hint\n'
-    'Translate or bring this expression directly into Motolii using the detected target ($detectedKind): '
-    'TypeGPU `.tgpu.js` (`\'use gpu\'` compute/fragment shaders), `.wgsl`, `.fs` (ISF/Shadertoy), '
-    'Three.js TSL `.js`, 2D p5.js `.js`, `.css`, or native layers/keyframes.',
-  );
-
-  final notePath = await _writeNote(
-    cacheDir,
-    'x_$id',
-    originalUrl,
-    md.toString(),
-  );
-  final shortText = parsed.text.replaceAll('\n', ' ');
-  final preview = shortText.length > 80
-      ? '${shortText.substring(0, 80)}…'
-      : shortText;
-  return _refResult(
-    imagePaths: imagePaths,
-    notePath: notePath,
-    summary: '@${parsed.authorHandle} ($detectedKind): $preview',
-    detectedKind: detectedKind,
-    linkedUrls: allLinkedUrls,
-    resolvedUrl: parsed.url.isNotEmpty ? parsed.url : originalUrl,
-  );
-}
-
-Future<ReferenceIntakeResult?> _fetchCodeSource(
-  String url,
-  String cacheDir,
-  Duration timeout,
-) async {
-  final snippet = await _fetchCodeSnippetText(url, timeout);
-  if (snippet == null || snippet.isEmpty) return null;
-  final detectedKind = detectMotoliiTarget('$url\n$snippet');
-  final md = StringBuffer()
-    ..writeln('# Code / Shader Reference')
-    ..writeln('- URL: $url')
-    ..writeln('- Detected Motolii target: $detectedKind')
-    ..writeln('\n$snippet');
-  final notePath = await _writeNote(cacheDir, 'code', url, md.toString());
-  return _refResult(
-    notePath: notePath,
-    summary: '${Uri.parse(url).pathSegments.take(2).join('/')} ($detectedKind)',
-    detectedKind: detectedKind,
-    linkedUrls: [url],
-    resolvedUrl: url,
-  );
-}
-
-Future<String?> _fetchCodeSnippetText(String url, Duration timeout) async {
-  // 1. Direct GitHub blob or raw content URL
-  final rawUrl =
-      githubBlobToRawUrl(url) ??
-      (Uri.tryParse(url)?.host.toLowerCase() == 'raw.githubusercontent.com'
-          ? url
-          : null);
-  if (rawUrl != null) {
-    final res = await _getBytes(Uri.parse(rawUrl), 512 * 1024, timeout);
-    if (res.error == null && res.bytes != null) {
-      final text = utf8.decode(res.bytes!, allowMalformed: true);
-      final trimmed = text.length > 16000
-          ? '${text.substring(0, 16000)}\n// ...(truncated)'
-          : text;
-      return '```\n$trimmed\n```';
-    }
-  }
-
-  // 2. GitHub Gist API
-  if (_parseGistId(url) case final gistId?) {
-    final j = await _getJson(
-      Uri.parse('https://api.github.com/gists/$gistId'),
-      512 * 1024,
-      timeout,
-    );
-    if (j is Map<String, dynamic> && j['files'] is Map<String, dynamic>) {
-      final files = j['files'] as Map<String, dynamic>;
-      if (files.isNotEmpty) {
-        final buf = StringBuffer();
-        if ('${j['description'] ?? ''}'.isNotEmpty) {
-          buf.writeln('Description: ${j['description']}\n');
-        }
-        var total = 0;
-        for (final entry in files.entries) {
-          if (entry.value is! Map<String, dynamic>) continue;
-          final content =
-              '${(entry.value as Map<String, dynamic>)['content'] ?? ''}';
-          if (content.isEmpty) continue;
-          final slice = content.length > 8000
-              ? '${content.substring(0, 8000)}\n// ...(truncated)'
-              : content;
-          buf.writeln('#### ${entry.key}\n```\n$slice\n```\n');
-          total += slice.length;
-          if (total > 16000) break;
-        }
-        return buf.toString();
-      }
-    }
-  }
-
-  // 3. GitHub Repository URL -> metadata + top-level shader/code files
-  if (_parseGitHubRepoUrl(url) case final repo?) {
-    final m = await _getJson(
-      Uri(
-        scheme: 'https',
-        host: 'api.github.com',
-        pathSegments: ['repos', repo.owner, repo.repo],
-      ),
-      256 * 1024,
-      timeout,
-    );
-    if (m is Map<String, dynamic>) {
-      final buf = StringBuffer()
-        ..writeln('Repo: ${m['full_name'] ?? '${repo.owner}/${repo.repo}'}')
-        ..writeln('Description: ${m['description'] ?? ''}')
-        ..writeln('Language: ${m['language'] ?? ''}');
-      final branch = '${m['default_branch'] ?? 'main'}';
-      final t = await _getJson(
-        Uri(
-          scheme: 'https',
-          host: 'api.github.com',
-          pathSegments: [
-            'repos',
-            repo.owner,
-            repo.repo,
-            'git',
-            'trees',
-            branch,
-          ],
-          queryParameters: const {'recursive': '1'},
-        ),
-        512 * 1024,
-        timeout,
-      );
-      if (t is Map<String, dynamic>) {
-        final items = (t['tree'] as List? ?? const []);
-        final shaderFiles = <String>[];
-        final otherCodeFiles = <String>[];
-        String? docFile;
-        final shaderPriority = RegExp(
-          r'\.(tgpu\.js|wgsl|glsl|frag|vert|fs|tsl)$',
-          caseSensitive: false,
-        );
-        for (final it in items) {
-          if (it is Map<String, dynamic> && it['type'] == 'blob') {
-            final p = '${it['path'] ?? ''}';
-            if (p == 'AGENTS.md' || p == 'README.md') {
-              if (docFile == null || p == 'README.md') docFile = p;
-            }
-            if (_codeExtPattern.hasMatch(p) &&
-                !p.contains('node_modules/') &&
-                !p.contains('dist/')) {
-              (shaderPriority.hasMatch(p) ? shaderFiles : otherCodeFiles).add(
-                p,
-              );
-            }
-          }
-        }
-        final prioritized = [...shaderFiles, ...otherCodeFiles];
-        if (prioritized.isNotEmpty) {
-          buf.writeln('\nCandidate shader/code files:');
-          for (final f in prioritized.take(25)) {
-            final rawFileUri = Uri(
-              scheme: 'https',
-              host: 'raw.githubusercontent.com',
-              pathSegments: [repo.owner, repo.repo, branch, ...f.split('/')],
-            );
-            buf.writeln('- $rawFileUri');
-          }
-        }
-        if (docFile != null) {
-          final docRes = await _getBytes(
-            Uri(
-              scheme: 'https',
-              host: 'raw.githubusercontent.com',
-              pathSegments: [repo.owner, repo.repo, branch, docFile],
-            ),
-            128 * 1024,
-            timeout,
-          );
-          if (docRes.error == null && docRes.bytes != null) {
-            final txt = utf8.decode(docRes.bytes!, allowMalformed: true).trim();
-            if (txt.isNotEmpty) {
-              final slice = txt.length > 3500
-                  ? '${txt.substring(0, 3500)}\n...(truncated)'
-                  : txt;
-              buf.writeln('\n#### $docFile\n$slice');
-            }
-          }
-        }
-      }
-      return buf.toString();
-    }
-  }
-  return null;
-}
-
-/// Matches a tweet's text against an author's public GitHub repositories
-/// (used when a tweet says "link in thread" without embedding the repo URL).
-String? matchAuthorGitHubRepo(
-  String postText,
-  List<Map<String, dynamic>> repos,
-) {
-  final lowerText = postText.toLowerCase();
-  final textTokens = RegExp(r'[a-z0-9][a-z0-9_-]{2,}')
-      .allMatches(lowerText)
-      .map((m) => m.group(0)!)
-      .toSet();
-  String? bestUrl;
-  var bestScore = 0;
-  for (final r in repos) {
-    final name = '${r['name'] ?? ''}'.toLowerCase();
-    final url = '${r['html_url'] ?? ''}';
-    if (name.length < 3 || url.isEmpty) continue;
-    var score = 0;
-    if (textTokens.contains(name)) {
-      score += 100 + name.length;
-    } else if (lowerText.contains(name) && name.length >= 5) {
-      score += 80 + name.length;
-    } else {
-      final parts = name.split(RegExp(r'[-_.]')).where((p) => p.length >= 4);
-      for (final p in parts) {
-        if (textTokens.contains(p)) score += 30;
-      }
-    }
-    if (score > bestScore) {
-      bestScore = score;
-      bestUrl = url;
-    }
-  }
-  return bestScore >= 60 ? bestUrl : null;
-}
-
-/// Extracts likely OSS project/repository name candidates from a post
-/// (e.g. hyphenated names like `VFX-JS` or specific project hashtags).
-List<String> extractProjectNameCandidates(String postText) {
-  const genericTags = {
-    'webgl',
-    'webgpu',
-    'glsl',
-    'wgsl',
-    'shader',
-    'shaders',
-    'threejs',
-    'creativecoding',
-    'generativeart',
-    'vfx',
-    'design',
-    'motion',
-    'opensource',
-    'javascript',
-    'typescript',
-    'css',
-    'html',
-    'ai',
-  };
-  final out = <String>[];
-  final seen = <String>{};
-  void add(String raw) {
-    final clean = raw.trim().toLowerCase();
-    if (clean.length < 3 || genericTags.contains(clean)) return;
-    if (seen.add(clean)) out.add(clean);
-  }
-
-  // 1. Hyphenated project names like "VFX-JS", "p5-easing", "shader-park"
-  for (final m in RegExp(
-    r'\b([A-Za-z][A-Za-z0-9]{1,}(?:-[A-Za-z0-9]+)+)\b',
-  ).allMatches(postText)) {
-    add(m.group(1)!);
-  }
-  // 2. Non-generic hashtags like #VFXJS or #TypeGPU
-  for (final m in RegExp(
-    r'#([A-Za-z][A-Za-z0-9_-]{3,})\b',
-  ).allMatches(postText)) {
-    add(m.group(1)!);
-  }
-  return out;
-}
-
-Future<String?> _discoverAuthorGitHubRepo(
-  String authorHandle,
-  String postText,
-  Duration timeout,
-) async {
-  // 1. First check the author's own GitHub account (matches X handle == GH user).
-  final decoded = await _getJson(
-    Uri(
-      scheme: 'https',
-      host: 'api.github.com',
-      pathSegments: ['users', authorHandle, 'repos'],
-      queryParameters: const {'sort': 'updated', 'per_page': '15'},
-    ),
-    256 * 1024,
-    timeout,
-  );
-  if (decoded is List) {
-    final matched = matchAuthorGitHubRepo(postText, [
-      for (final item in decoded)
-        if (item is Map<String, dynamic>) item,
-    ]);
-    if (matched != null) return matched;
-  }
-
-  // 2. Fallback: GitHub handle often differs from X handle (e.g. @amagitakayosi -> fand/vfx-js).
-  // Search public repos by strong project-name candidates from the post text.
-  String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[-_.\s]'), '');
-  for (final candidate in extractProjectNameCandidates(postText).take(2)) {
-    final j = await _getJson(
-      Uri.https('api.github.com', '/search/repositories', {
-        'q': '$candidate in:name',
-        'sort': 'stars',
-        'per_page': '5',
-      }),
-      256 * 1024,
-      timeout,
-    );
-    if (j is! Map<String, dynamic> || j['items'] is! List) continue;
-    final wantNorm = norm(candidate);
-    for (final it in j['items'] as List) {
-      if (it is! Map<String, dynamic>) continue;
-      final name = '${it['name'] ?? ''}';
-      final url = '${it['html_url'] ?? ''}';
-      final stars = (it['stargazers_count'] as num?)?.toInt() ?? 0;
-      if (url.isNotEmpty && stars >= 20 && norm(name) == wantNorm) {
-        return url;
-      }
-    }
-  }
-  return null;
-}
-
-Future<String> _writeNote(
-  String cacheDir,
-  String prefix,
-  String key,
-  String content,
-) async {
-  final dir = Directory(cacheDir)..createSync(recursive: true);
-  final digest = sha1.convert(utf8.encode(key)).toString().substring(0, 10);
-  final dst = '${dir.path}/${prefix}_$digest.md';
-  await File(dst).writeAsString(content, flush: true);
-  return dst;
 }
 
 Future<String?> _saveImageBytes(
   String cacheDir,
   String key,
   List<int> bytes,
-  String mime,
-  String path,
 ) async {
-  final ext = _extForMimeOrBytes(mime, bytes, path);
+  final ext = _extForImageBytes(bytes);
   if (ext == null) return null;
   final dir = Directory(cacheDir)..createSync(recursive: true);
   final digest = sha1.convert(utf8.encode(key)).toString().substring(0, 12);
   final dst = '${dir.path}/url_$digest.$ext';
   await File(dst).writeAsBytes(bytes, flush: true);
   return dst;
-}
-
-Future<Object?> _getJson(Uri uri, int maxBytes, Duration timeout) async {
-  final res = await _getBytes(uri, maxBytes, timeout);
-  if (res.error != null || res.bytes == null) return null;
-  try {
-    return jsonDecode(utf8.decode(res.bytes!));
-  } catch (_) {
-    return null;
-  }
 }
 
 Future<({List<int>? bytes, String contentType, Uri finalUri, String? error})>
@@ -1063,8 +165,7 @@ _getBytes(Uri uri, int maxBytes, Duration timeout) async {
     maxBytes: maxBytes,
     timeout: timeout,
     headers: const {
-      HttpHeaders.userAgentHeader: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-      HttpHeaders.acceptHeader: 'application/json,image/avif,image/webp,image/png,image/jpeg,text/html;q=0.9,*/*;q=0.8',
+      HttpHeaders.acceptHeader: 'image/avif,image/webp,image/png,image/jpeg,text/html;q=0.9,*/*;q=0.8',
     },
   );
   return (
@@ -1084,7 +185,7 @@ String _safeExt(String path) {
 }
 
 /// Requires valid image magic bytes so HTML/error payloads are never saved as images.
-String? _extForMimeOrBytes(String mime, List<int> bytes, String path) {
+String? _extForImageBytes(List<int> bytes) {
   if (bytes.length >= 4) {
     if (bytes[0] == 0x89 &&
         bytes[1] == 0x50 &&
