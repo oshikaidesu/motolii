@@ -175,6 +175,41 @@ function __three_pixels(map) {
   }
   return { rgba, w, h };
 }
+function __three_same_pixels(a, b) {
+  if (a === b) return true;
+  if (!a || !b || a.w !== b.w || a.h !== b.h || a.rgba.length !== b.rgba.length) return false;
+  for (let i = 0; i < a.rgba.length; ++i) if (a.rgba[i] !== b.rgba[i]) return false;
+  return true;
+}
+function __three_map_pixels(map, cache) {
+  const im = map && map.image;
+  if (!im || (typeof im !== 'object' && typeof im !== 'function')) return __three_pixels(map);
+  const flip = map.flipY === false ? 1 : 0;
+  let by = cache.get(im);
+  if (!by) cache.set(im, by = [null, null]);
+  if (by[flip] === null) by[flip] = __three_pixels(map);
+  return by[flip];
+}
+function __three_pack_metallic_roughness(roughness, metalness) {
+  const w = Math.max(roughness ? roughness.w : 0, metalness ? metalness.w : 0), h = Math.max(roughness ? roughness.h : 0, metalness ? metalness.h : 0);
+  if (!w || !h) return null;
+  const rgba = new Uint8Array(w * h * 4), at = (p, x, y, c) => {
+    const sx = Math.min(p.w - 1, Math.floor((x + 0.5) * p.w / w)), sy = Math.min(p.h - 1, Math.floor((y + 0.5) * p.h / h));
+    return p.rgba[(sy * p.w + sx) * 4 + c];
+  };
+  for (let y = 0; y < h; ++y) for (let x = 0; x < w; ++x) {
+    const i = (y * w + x) * 4;
+    rgba[i] = 255, rgba[i + 1] = roughness ? at(roughness, x, y, 1) : 255, rgba[i + 2] = metalness ? at(metalness, x, y, 2) : 255, rgba[i + 3] = 255;
+  }
+  return { rgba, w, h };
+}
+function __three_metallic_roughness_pixels(m, pixels) {
+  if (!m.roughnessMap && !m.metalnessMap) return null;
+  const r = pixels(m.roughnessMap), b = pixels(m.metalnessMap), R = m.roughnessMap, B = m.metalnessMap;
+  if (!r && !b) return null;
+  if (R && B && r && (R === B || (R.image === B.image && (R.flipY === false) === (B.flipY === false)))) return r;   // (three.js and glTF both read roughness from G and metalness from B)
+  return __three_pack_metallic_roughness(r, b);
+}
 function __three_crc32(bytes, from, to) {
   if (!__three_crc32.table) __three_crc32.table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; ++k) c = c & 1 ? 0xEDB88320 ^ c >>> 1 : c >>> 1; return c >>> 0; });
   let c = 0xFFFFFFFF;
@@ -209,22 +244,70 @@ function __three_png(pixels) {
   for (let at = 0, i = 0; i < chunks.length; ++i) png.set(chunks[i], at), at += chunks[i].length;
   return png;
 }
+function __three_texture_book(put) {
+  const cache = new Map(), crcs = new Map(), used = [], book = { images: [], textures: [] };
+  const crc = p => {
+    let c = crcs.get(p);
+    if (c === undefined) crcs.set(p, c = __three_crc32(p.rgba, 0, p.rgba.length));
+    return c;
+  };
+  const use = p => {
+    if (!p) return -1;
+    const sum = crc(p);
+    for (const u of used) if (u.sum === sum && __three_same_pixels(u.p, p)) return u.texture;
+    const view = put(__three_png(p)), image = book.images.length, texture = book.textures.length;
+    book.images.push({ bufferView: view, mimeType: 'image/png' }), book.textures.push({ source: image }), used.push({ p, sum, texture });
+    return texture;
+  };
+  book.pixels = map => __three_map_pixels(map, cache), book.use = use, book.useMap = map => use(book.pixels(map));
+  return book;
+}
 function __three_part_pixels(q) {
   if (!('pixels' in q)) q.pixels = __three_pixels(q.material && q.material.map);
   return q.pixels;
 }
-function __three_material(m, texture) {
+function __three_material(m, textures, uv1) {
   const c = m.color || new THREE.Color(1, 1, 1), opacity = m.opacity === undefined ? 1 : m.opacity, pbr = {
     baseColorFactor: [c.r, c.g, c.b, opacity],
     metallicFactor: m.metalness === undefined ? 0 : m.metalness,
     roughnessFactor: m.roughness === undefined ? 1 : m.roughness,
   };
-  if (texture) pbr.baseColorTexture = { index: 0 };
-  const out = { pbrMetallicRoughness: pbr };
-  if (m.emissive) {
-    const power = m.emissiveIntensity === undefined ? 1 : m.emissiveIntensity, clamp = v => Math.max(0, Math.min(1, v * power));
-    out.emissiveFactor = [clamp(m.emissive.r), clamp(m.emissive.g), clamp(m.emissive.b)];
+  const base = textures.useMap(m.map);
+  if (base >= 0) pbr.baseColorTexture = { index: base };
+  const out = { pbrMetallicRoughness: pbr }, extensions = {};
+  const normal = textures.useMap(m.normalMap);
+  if (normal >= 0) {
+    out.normalTexture = { index: normal };
+    if (m.normalScale && m.normalScale.x !== undefined && m.normalScale.x !== 1) out.normalTexture.scale = m.normalScale.x;
   }
+  const metallicRoughness = textures.use(__three_metallic_roughness_pixels(m, textures.pixels));
+  if (metallicRoughness >= 0) pbr.metallicRoughnessTexture = { index: metallicRoughness };
+  const occlusion = textures.useMap(m.aoMap);
+  if (occlusion >= 0) {
+    out.occlusionTexture = { index: occlusion, texCoord: uv1 ? 1 : 0 };
+    if (m.aoMapIntensity !== undefined && m.aoMapIntensity !== 1) out.occlusionTexture.strength = m.aoMapIntensity;
+  }
+  const emissiveMap = textures.useMap(m.emissiveMap);
+  if (emissiveMap >= 0) out.emissiveTexture = { index: emissiveMap };
+  if (m.emissive) {
+    const power = m.emissiveIntensity === undefined ? 1 : m.emissiveIntensity, clamp = v => Math.max(0, Math.min(1, v));
+    if (power > 1 && (m.emissive.r || m.emissive.g || m.emissive.b)) {
+      out.emissiveFactor = [clamp(m.emissive.r), clamp(m.emissive.g), clamp(m.emissive.b)];
+      extensions.KHR_materials_emissive_strength = { emissiveStrength: power };
+    } else out.emissiveFactor = [clamp(m.emissive.r * power), clamp(m.emissive.g * power), clamp(m.emissive.b * power)];
+  }
+  if (m.ior !== undefined && m.ior !== 1.5) extensions.KHR_materials_ior = { ior: m.ior };
+  if (m.clearcoat > 0) {
+    extensions.KHR_materials_clearcoat = { clearcoatFactor: m.clearcoat };
+    if (m.clearcoatRoughness !== undefined) extensions.KHR_materials_clearcoat.clearcoatRoughnessFactor = m.clearcoatRoughness;
+  }
+  if (m.transmission > 0) extensions.KHR_materials_transmission = { transmissionFactor: m.transmission };
+  if (m.sheen > 0) {
+    const s = m.sheenColor || new THREE.Color(1, 1, 1), clamp = v => Math.max(0, Math.min(1, v));
+    extensions.KHR_materials_sheen = { sheenColorFactor: [clamp(s.r * m.sheen), clamp(s.g * m.sheen), clamp(s.b * m.sheen)], sheenRoughnessFactor: m.sheenRoughness === undefined ? 1 : m.sheenRoughness };
+  }
+  if (m.isMeshBasicMaterial) extensions.KHR_materials_unlit = {};
+  if (Object.keys(extensions).length) out.extensions = extensions;
   if (m.alphaTest > 0) out.alphaMode = 'MASK', out.alphaCutoff = m.alphaTest;
   else if (m.transparent || opacity < 1) out.alphaMode = 'BLEND';
   if (m.side === 2) out.doubleSided = true;
@@ -232,28 +315,37 @@ function __three_material(m, texture) {
 }
 function __three_own(q) {
   const m = q.material;
-  return !!(__three_part_pixels(q) || __three_has_colour(q.geometry) || m.transparent || m.alphaTest > 0 || (m.opacity !== undefined && m.opacity < 1) || m.side === 2 || (m.emissive && (m.emissive.r || m.emissive.g || m.emissive.b)));
+  return !!(__three_part_pixels(q) || __three_has_colour(q.geometry) || m.transparent || m.alphaTest > 0 || (m.opacity !== undefined && m.opacity < 1) || m.side === 2 || (m.emissive && (m.emissive.r || m.emissive.g || m.emissive.b)) ||
+    m.normalMap || m.roughnessMap || m.metalnessMap || m.aoMap || m.emissiveMap || m.isMeshBasicMaterial || m.flatShading || m.clearcoat > 0 || m.transmission > 0 || m.sheen > 0 || (m.ior !== undefined && m.ior !== 1.5) || (m.emissiveIntensity !== undefined && m.emissiveIntensity > 1));
 }
 function __three_glb(w) {   // (a part's shape as a .glb, what a solid is read from: the glTF 2.0 container's chunks, written out)
   const q = __parts[__three_whole().first[w]], g = q.geometry, m = q.material;
-  let pos, nrm, uv = null, col = null, idx, colourSize = 3;
+  let pos, nrm = null, uv = null, uv1 = null, col = null, idx, colourSize = 3;
   if (q.made) {
-    pos = Float32Array.from(q.made.pos), nrm = Float32Array.from(q.made.nrm), idx = Uint32Array.from(q.made.idx);
+    pos = Float32Array.from(q.made.pos), idx = Uint32Array.from(q.made.idx);
+    if (!m.flatShading) nrm = Float32Array.from(q.made.nrm);
     if (q.made.col) col = Float32Array.from(q.made.col), colourSize = q.made.colourSize;
   } else {
     const n = g.attributes.position.count;
-    if (!g.attributes.normal) g.computeVertexNormals();
-    pos = __three_attr(g.attributes.position, n, 3), nrm = __three_attr(g.attributes.normal, n, 3);
+    pos = __three_attr(g.attributes.position, n, 3);
+    if (!m.flatShading) {
+      if (!g.attributes.normal) g.computeVertexNormals();
+      nrm = __three_attr(g.attributes.normal, n, 3);
+    }
     const order = __three_order(g), triangles = order.length - order.length % 3;
     idx = Uint32Array.from(order.slice(0, triangles));
     if (g.attributes.uv && g.attributes.uv.count >= n) {
       uv = __three_attr(g.attributes.uv, n, 2);
       for (let i = 1; i < uv.length; i += 2) uv[i] = 1 - uv[i];   // (glTF UV origin is top-left; three.js is bottom-left)
     }
+    if (g.attributes.uv1 && g.attributes.uv1.count >= n) {
+      uv1 = __three_attr(g.attributes.uv1, n, 2);
+      for (let i = 1; i < uv1.length; i += 2) uv1[i] = 1 - uv1[i];
+    }
     if (g.attributes.color && g.attributes.color.count >= n) colourSize = g.attributes.color.itemSize > 3 ? 4 : 3, col = __three_attr(g.attributes.color, n, colourSize);
   }
   const n = pos.length / 3, low = [0, 1, 2].map(k => { let v = Infinity; for (let i = k; i < pos.length; i += 3) v = Math.min(v, pos[i]); return v; }), high = [0, 1, 2].map(k => { let v = -Infinity; for (let i = k; i < pos.length; i += 3) v = Math.max(v, pos[i]); return v; });
-  const pixels = __three_part_pixels(q), png = pixels && __three_png(pixels), pieces = [], views = [];
+  const pieces = [], views = [];
   let size = 0;
   const bytes = a => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
   const put = a => {
@@ -262,19 +354,21 @@ function __three_glb(w) {   // (a part's shape as a .glb, what a solid is read f
     views.push({ buffer: 0, byteOffset: size, byteLength: a.byteLength }), pieces.push({ at: size, bytes: bytes(a) }), size += a.byteLength;
     return views.length - 1;
   };
-  const vp = put(pos), vn = put(nrm), vt = uv && put(uv), vc = col && put(col), vi = put(idx), tp = png && put(png);
+  const vp = put(pos), vn = nrm && put(nrm), vt = uv && put(uv), vt1 = uv1 && put(uv1), vc = col && put(col), vi = put(idx);
+  const textures = __three_texture_book(put), material = __three_material(m, textures, !!uv1);
   const tail = (4 - size % 4) % 4;
   if (tail) pieces.push({ at: size, bytes: new Uint8Array(tail) }), size += tail;
-  const attributes = { POSITION: 0, NORMAL: 1 }, accessors = [
-    { bufferView: vp, componentType: 5126, count: n, type: 'VEC3', min: low, max: high },
-    { bufferView: vn, componentType: 5126, count: n, type: 'VEC3' }];
+  const attributes = { POSITION: 0 }, accessors = [{ bufferView: vp, componentType: 5126, count: n, type: 'VEC3', min: low, max: high }];
+  if (nrm) attributes.NORMAL = accessors.length, accessors.push({ bufferView: vn, componentType: 5126, count: n, type: 'VEC3' });
   if (uv) attributes.TEXCOORD_0 = accessors.length, accessors.push({ bufferView: vt, componentType: 5126, count: n, type: 'VEC2' });
+  if (uv1) attributes.TEXCOORD_1 = accessors.length, accessors.push({ bufferView: vt1, componentType: 5126, count: n, type: 'VEC2' });
   if (col) attributes.COLOR_0 = accessors.length, accessors.push({ bufferView: vc, componentType: 5126, count: n, type: colourSize === 4 ? 'VEC4' : 'VEC3' });
   const ii = accessors.length;
   accessors.push({ bufferView: vi, componentType: 5125, count: idx.length, type: 'SCALAR' });
-  const gltf = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes, indices: ii, material: 0 }] }], materials: [__three_material(m, png)],
+  const gltf = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes, indices: ii, material: 0 }] }], materials: [material],
     buffers: [{ byteLength: size }], bufferViews: views, accessors };
-  if (png) gltf.images = [{ bufferView: tp, mimeType: 'image/png' }], gltf.textures = [{ source: 0 }];
+  if (textures.images.length) gltf.images = textures.images, gltf.textures = textures.textures;
+  if (material.extensions) gltf.extensionsUsed = Object.keys(material.extensions);
   const json = JSON.stringify(gltf), pad = (4 - json.length % 4) % 4, J = json.length + pad, B = size, all = new Uint8Array(12 + 8 + J + 8 + B), d = new DataView(all.buffer);
   d.setUint32(0, 0x46546C67, true), d.setUint32(4, 2, true), d.setUint32(8, all.length, true), d.setUint32(12, J, true), d.setUint32(16, 0x4E4F534A, true);
   for (let i = 0; i < J; ++i) all[20 + i] = i < json.length ? json.charCodeAt(i) : 32;
