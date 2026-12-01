@@ -562,23 +562,40 @@ bool CoreDocument::set_effect_enabled(int layerId, const std::string& effectId,
 bool CoreDocument::translate_layers(const std::vector<int>& layerIds, double dx,
                                     double dy, double dz, double time) {
   if (layerIds.empty()) return false;
-  begin_transaction();
   bool any = false;
   for (int id : layerIds) {
-    if (!has_layer(id)) continue;
-    const double curX = eval_number(id, "x", time, 0.0);
-    const double curY = eval_number(id, "y", time, 0.0);
-    if (dx != 0.0) set_number(id, "x", curX + dx);
-    if (dy != 0.0) set_number(id, "y", curY + dy);
-    if (dz != 0.0) {
-      const double curZ = eval_number(id, "z", time, 0.0);
-      set_number(id, "z", curZ + dz);
+    if (has_layer(id)) {
+      any = true;
+      break;
     }
-    any = true;
   }
-  if (!any) {
-    rollback_transaction();
-    return false;
+  if (!any) return false;
+  auto shiftAxis = [&](int id, const char* axis, double delta) {
+    if (delta == 0.0 || !std::isfinite(delta)) return;
+    auto lit = layers_.find(id);
+    if (lit == layers_.end()) return;
+    auto pit = lit->second.properties.find(axis);
+    if (pit != lit->second.properties.end() && !pit->second.isWord &&
+        !pit->second.keyframes.empty()) {
+      before_mutation();
+      Property& p = layers_.at(id).properties.at(axis);
+      for (Keyframe& kf : p.keyframes) kf.value += delta;
+      p.number += delta;
+      p.version = ++versionClock_;
+      layers_.at(id).version = ++versionClock_;
+      touch_document();
+      after_auto_mutation();
+      return;
+    }
+    const double cur = eval_number(id, axis, time, 0.0);
+    set_number(id, axis, cur + delta);
+  };
+  begin_transaction();
+  for (int id : layerIds) {
+    if (!has_layer(id)) continue;
+    shiftAxis(id, "x", dx);
+    shiftAxis(id, "y", dy);
+    shiftAxis(id, "z", dz);
   }
   commit_transaction();
   return true;

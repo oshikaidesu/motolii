@@ -160,17 +160,24 @@ bool video_show_copied(Stage& s, Video* v) {
   if (!gst_video_frame_map(&frame, &info, gst_sample_get_buffer(v->held),
                            GST_MAP_READ))
     return false;
-  const int w = v->w, h = v->h, cw = (w + 1) / 2, ch = (h + 1) / 2;
+  const int w = GST_VIDEO_INFO_WIDTH(&info), h = GST_VIDEO_INFO_HEIGHT(&info);
+  if (w <= 0 || h <= 0) {
+    gst_video_frame_unmap(&frame);
+    return false;
+  }
+  const int cw = (w + 1) / 2, ch = (h + 1) / 2;
   const TextureSampler smooth(TextureSampler::MinFilter::LINEAR,
                               TextureSampler::MagFilter::LINEAR,
                               TextureSampler::WrapMode::CLAMP_TO_EDGE);
   // Uploads one plane, packed without the decoder's row padding.
   const auto up = [&](Texture* t, int plane, int pw, int ph, int bytes,
-                      Texture::Format as, bool premulRgba = false) {
-    auto* copy = (uint8_t*)std::malloc((size_t)pw * ph * bytes);
+                      Texture::Format as, bool premulRgba = false) -> bool {
     const uint8_t* from =
         (const uint8_t*)GST_VIDEO_FRAME_PLANE_DATA(&frame, plane);
     const int stride = GST_VIDEO_FRAME_PLANE_STRIDE(&frame, plane);
+    if (!from || stride < pw * bytes) return false;
+    auto* copy = (uint8_t*)std::malloc((size_t)pw * ph * bytes);
+    if (!copy) return false;
     for (int y = 0; y < ph; ++y) {
       uint8_t* dst = copy + (size_t)y * pw * bytes;
       const uint8_t* src = from + (size_t)y * stride;
@@ -192,8 +199,15 @@ bool video_show_copied(Stage& s, Video* v) {
         Texture::PixelBufferDescriptor(
             copy, (size_t)pw * ph * bytes, as, Texture::Type::UBYTE, 1, 0, 0, 0,
             [](void* buffer, size_t, void*) { std::free(buffer); }));
+    return true;
   };
   if (fmt == GST_VIDEO_FORMAT_RGBA) {
+    if (v->cpuLight &&
+        (v->cpuLight->getWidth() != (uint32_t)w ||
+         v->cpuLight->getHeight() != (uint32_t)h)) {
+      s.engine->destroy(v->cpuLight);
+      v->cpuLight = nullptr;
+    }
     if (!v->cpuLight) {
       v->cpuLight = Texture::Builder()
                         .width((uint32_t)w)
@@ -202,7 +216,11 @@ bool video_show_copied(Stage& s, Video* v) {
                         .format(Texture::InternalFormat::RGBA8)
                         .build(*s.engine);
     }
-    up(v->cpuLight, 0, w, h, 4, Texture::Format::RGBA, /*premulRgba=*/true);
+    if (!up(v->cpuLight, 0, w, h, 4, Texture::Format::RGBA,
+            /*premulRgba=*/true)) {
+      gst_video_frame_unmap(&frame);
+      return false;
+    }
     gst_video_frame_unmap(&frame);
     v->look->setParameter("filmed", 0.f);
     v->look->setParameter("picture", v->cpuLight, smooth);
@@ -211,6 +229,13 @@ bool video_show_copied(Stage& s, Video* v) {
       v->look->setParameter("keySoft", v->keySoft);
     }
   } else {
+    if (v->cpuLight &&
+        (v->cpuLight->getWidth() != (uint32_t)w ||
+         v->cpuLight->getHeight() != (uint32_t)h)) {
+      s.engine->destroy(v->cpuLight);
+      v->cpuLight = nullptr;
+      if (v->cpuColour) s.engine->destroy(v->cpuColour), v->cpuColour = nullptr;
+    }
     if (!v->cpuLight) {
       v->cpuLight = Texture::Builder()
                         .width((uint32_t)w)
@@ -225,8 +250,11 @@ bool video_show_copied(Stage& s, Video* v) {
                          .format(Texture::InternalFormat::RG8)
                          .build(*s.engine);
     }
-    up(v->cpuLight, 0, w, h, 1, Texture::Format::R);
-    up(v->cpuColour, 1, cw, ch, 2, Texture::Format::RG);
+    if (!up(v->cpuLight, 0, w, h, 1, Texture::Format::R) ||
+        !up(v->cpuColour, 1, cw, ch, 2, Texture::Format::RG)) {
+      gst_video_frame_unmap(&frame);
+      return false;
+    }
     gst_video_frame_unmap(&frame);
     v->look->setParameter("picture", v->cpuLight, smooth);
     v->look->setParameter("colours", v->cpuColour, smooth);
@@ -336,8 +364,11 @@ bool video_show(Stage& s, Video* v) {
           .import((intptr_t)shared)
           .build(*s.engine);
     };
-    planes.light = plane(Texture::InternalFormat::R8, v->w, v->h);
-    planes.colour = plane(Texture::InternalFormat::RG8, v->w / 2, v->h / 2);
+    planes.light = plane(Texture::InternalFormat::R8, std::max(1, v->w),
+                         std::max(1, v->h));
+    planes.colour = plane(Texture::InternalFormat::RG8,
+                          std::max(1, (v->w + 1) / 2),
+                          std::max(1, (v->h + 1) / 2));
   }
   const TextureSampler smooth(TextureSampler::MinFilter::LINEAR,
                               TextureSampler::MagFilter::LINEAR,

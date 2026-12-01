@@ -324,6 +324,7 @@ bool doc_upgrade(sqlite3* file, const std::string& schema, std::string& why) {
   return false;
 }
 void doc_settle(Doc& d) {
+  if (!d.file) return;
   const int changes = sqlite3_total_changes(d.file);
   if (!d.act.write_ahead || d.act.depth || changes == d.act.settled) return;
   d.act.settled = changes;

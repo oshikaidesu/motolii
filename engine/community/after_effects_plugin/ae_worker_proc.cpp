@@ -159,7 +159,12 @@ bool AeWorkerProc::start(const std::string& exe, const std::string& mode,
                          const std::string& arg) {
   stop();
   std::error_code ec;
+#ifdef _WIN32
+  if (!std::filesystem::exists(std::filesystem::path(utf8_to_wide(exe)), ec))
+    return false;
+#else
   if (!std::filesystem::exists(exe, ec)) return false;
+#endif
 
 #ifdef _WIN32
   HANDLE p_in = nullptr, c_in = nullptr;
@@ -177,20 +182,51 @@ bool AeWorkerProc::start(const std::string& exe, const std::string& mode,
                              FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 
-  STARTUPINFOW si{};
-  si.cb = sizeof(si);
-  si.dwFlags = STARTF_USESTDHANDLES;
-  si.hStdInput = c_in;
-  si.hStdOutput = c_out;
-  si.hStdError = c_err != INVALID_HANDLE_VALUE ? c_err : c_out;
+  HANDLE inheritHandles[3] = {c_in, c_out, c_err};
+  const DWORD inheritCount = (c_err != INVALID_HANDLE_VALUE) ? 3u : 2u;
+
+  STARTUPINFOEXW siex{};
+  siex.StartupInfo.cb = sizeof(siex);
+  siex.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+  siex.StartupInfo.hStdInput = c_in;
+  siex.StartupInfo.hStdOutput = c_out;
+  siex.StartupInfo.hStdError = c_err != INVALID_HANDLE_VALUE ? c_err : c_out;
+
+  SIZE_T attrBytes = 0;
+  InitializeProcThreadAttributeList(nullptr, 1, 0, &attrBytes);
+  std::vector<uint8_t> attrBuf(attrBytes);
+  bool hasAttrList = false;
+  if (attrBytes > 0) {
+    siex.lpAttributeList =
+        reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attrBuf.data());
+    if (InitializeProcThreadAttributeList(siex.lpAttributeList, 1, 0,
+                                          &attrBytes)) {
+      hasAttrList = true;
+      if (!UpdateProcThreadAttribute(
+              siex.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+              inheritHandles, inheritCount * sizeof(HANDLE), nullptr,
+              nullptr)) {
+        DeleteProcThreadAttributeList(siex.lpAttributeList);
+        siex.lpAttributeList = nullptr;
+        hasAttrList = false;
+      }
+    } else {
+      siex.lpAttributeList = nullptr;
+    }
+  }
 
   std::wstring cmd = quote_win_arg(utf8_to_wide(exe)) + L" " +
                      quote_win_arg(utf8_to_wide(mode)) + L" " +
                      quote_win_arg(utf8_to_wide(arg));
   PROCESS_INFORMATION pi{};
-  const BOOL ok =
-      CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE,
-                     CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+  const DWORD flags =
+      CREATE_NO_WINDOW | (hasAttrList ? EXTENDED_STARTUPINFO_PRESENT : 0);
+  const BOOL ok = CreateProcessW(
+      nullptr, cmd.data(), nullptr, nullptr, TRUE, flags, nullptr, nullptr,
+      hasAttrList ? &siex.StartupInfo
+                  : reinterpret_cast<STARTUPINFOW*>(&siex.StartupInfo),
+      &pi);
+  if (hasAttrList) DeleteProcThreadAttributeList(siex.lpAttributeList);
   CloseHandle(c_in);
   CloseHandle(c_out);
   if (c_err != INVALID_HANDLE_VALUE) CloseHandle(c_err);

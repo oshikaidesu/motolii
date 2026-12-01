@@ -49,19 +49,22 @@ double video_due(GstSample* sample) {
 // segment it posts a segment-done message on the bus instead of ending the
 // stream. Played backwards, the segment runs from its end down to its start.
 // With `afresh` the pipeline is flushed and the seek is accurate.
-void video_from(Video* v, float seconds, bool afresh) {
+bool video_from(Video* v, float seconds, bool afresh) {
   // How far into the cut, in seconds of the file. speed == 0 freezes at v->from.
   const double rate = v->speed == 0.f ? 1.0 : (double)v->speed;
-  const double at = (double)seconds * std::fabs((double)v->speed);
+  const double clamped = std::max(0.0, (double)seconds);
+  const double at = clamped * std::fabs((double)v->speed);
   const double start = rate > 0.0 ? (double)v->from + at : (double)v->from,
                stop = rate > 0.0 ? (double)v->to : (double)v->to - at;
-  gst_element_seek(
-      v->reader, rate, GST_FORMAT_TIME,
-      (GstSeekFlags)((afresh ? GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE
-                             : 0) |
-                     GST_SEEK_FLAG_SEGMENT),
-      GST_SEEK_TYPE_SET, (gint64)(start * (double)GST_SECOND),
-      GST_SEEK_TYPE_SET, (gint64)(stop * (double)GST_SECOND));
+  if (start < 0.0 || stop < start) return false;
+  return gst_element_seek(
+             v->reader, rate, GST_FORMAT_TIME,
+             (GstSeekFlags)((afresh
+                                 ? GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE
+                                 : 0) |
+                            GST_SEEK_FLAG_SEGMENT),
+             GST_SEEK_TYPE_SET, (gint64)(start * (double)GST_SECOND),
+             GST_SEEK_TYPE_SET, (gint64)(stop * (double)GST_SECOND)) != FALSE;
 }
 
 // Pad probe that records the end of the cut. The segment-done event arrives
@@ -573,10 +576,15 @@ void video_at(Stage& s, Video* v, float seconds) {
   // was tried from another thread, it dropped as many frames and the videos
   // took longer to settle.
   const auto back = [v](float to) {
-    video_from(v, std::fmod(to, v->seconds), true);
+    float wrapped = 0.f;
+    if (v->seconds > 0.f) {
+      wrapped = std::fmod(to, v->seconds);
+      if (wrapped < 0.f) wrapped += v->seconds;
+    }
+    const bool ok = video_from(v, wrapped, true);
     v->origin = to;
     v->ended = false;
-    v->seeking = true;
+    v->seeking = ok;
     if (v->next) {
       gst_sample_unref(v->next);
       v->next = nullptr;

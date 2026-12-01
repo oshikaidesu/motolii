@@ -21,11 +21,13 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <mutex>
-#include <cctype>
 #include <sstream>
 
 #include "base/cache_folder.h"
@@ -205,6 +207,31 @@ std::string isf_file(const std::string& asked) {
   const std::string out = (dir / name).generic_string();
   std::error_code e;
   if (std::filesystem::exists(out, e)) return built[key] = isf_built(file, out);
+  static std::atomic<uint64_t> partSeq{0};
+  const auto writeCached = [&](const std::string& wgsl) -> bool {
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const std::string part =
+        out + "." +
+        std::to_string(
+            (uint64_t)std::chrono::steady_clock::now().time_since_epoch().count()) +
+        "." + std::to_string(++partSeq) + ".part";
+    {
+      std::ofstream f(part, std::ios::binary | std::ios::trunc);
+      f.write(wgsl.data(), (std::streamsize)wgsl.size());
+      f.flush();
+      if (!f.good()) {
+        std::filesystem::remove(part, ec);
+        return false;
+      }
+    }
+    std::filesystem::rename(part, out, ec);
+    if (ec) {
+      std::filesystem::remove(part, ec);
+      if (!std::filesystem::exists(out, ec)) return false;
+    }
+    return true;
+  };
   std::string why;
   if (isTgpu) {
     const std::string wgsl = tgpu_compile_wgsl(file, why);
@@ -213,9 +240,8 @@ std::string isf_file(const std::string& asked) {
                    file.c_str(), why.substr(0, 600).c_str());
       return built[key] = isf_fallback(file, why);
     }
-    std::filesystem::create_directories(dir, e);
-    std::ofstream(out + ".part") << wgsl;
-    std::filesystem::rename(out + ".part", out, e);
+    if (!writeCached(wgsl))
+      return isf_fallback(file, "could not write shader cache");
     return built[key] = isf_built(file, out);
   }
   std::string text = read_text(file);
@@ -239,9 +265,8 @@ std::string isf_file(const std::string& asked) {
                  why.substr(0, 600).c_str());
     return built[key] = isf_fallback(file, why);
   }
-  std::filesystem::create_directories(dir, e);
-  std::ofstream(out + ".part") << wgsl;
-  std::filesystem::rename(out + ".part", out, e);
+  if (!writeCached(wgsl))
+    return isf_fallback(file, "could not write shader cache");
   return built[key] = isf_built(file, out);
 }
 

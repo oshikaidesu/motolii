@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "base/hash.h"
+#include "community/isf/isf.h"
 #include "gpu/screen_interop.h"
 #include "shelf/shelf_folders.h"
 
@@ -27,13 +28,7 @@ namespace backend = filament::backend;
 namespace {
 
 std::string vision_path(const std::string& entry) {
-  std::string p = fx_entry_path(entry);
-  const size_t tilde = p.rfind('~'), slash = p.rfind('/');
-  if (tilde != std::string::npos && (slash == std::string::npos || tilde > slash)) {
-    const size_t dot = p.find('.', tilde);
-    if (dot != std::string::npos) p.erase(tilde, dot - tilde);
-  }
-  return p;
+  return fx_source(fx_entry_path(entry));
 }
 
 }  // namespace

@@ -89,7 +89,9 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
                                               : nullptr;
       scripts.push_back(found != st.aviutl.end()
                             ? *found
-                            : aviutl_open(s, path, first ? first->L : nullptr)),
+                            : aviutl_open(s, path,
+                                          first ? first->ownedLua
+                                                : std::shared_ptr<lua_State>{})),
           st.steps.push_back('a');
       st.stepIds.push_back(id);
       // A script that reads its frame needs what is behind the layer: the stage

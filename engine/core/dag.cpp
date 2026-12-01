@@ -51,20 +51,30 @@ DagNode& DagGraph::ensure_node(const std::string& key, DagNodeKind kind,
   const auto it = byKey_.find(key);
   if (it != byKey_.end()) {
     DagNode& n = nodes_[it->second];
+    n.alive = true;
     n.kind = kind;
     n.layerId = layerId;
     n.effectId = effectId;
     return n;
   }
   DagNode n;
-  n.id = (uint32_t)nodes_.size();
   n.key = key;
   n.kind = kind;
   n.layerId = layerId;
   n.effectId = effectId;
-  nodes_.push_back(std::move(n));
-  byKey_[key] = nodes_.back().id;
-  return nodes_.back();
+  uint32_t slot = 0;
+  if (!freeSlots_.empty()) {
+    slot = freeSlots_.back();
+    freeSlots_.pop_back();
+    n.id = slot;
+    nodes_[slot] = std::move(n);
+  } else {
+    slot = (uint32_t)nodes_.size();
+    n.id = slot;
+    nodes_.push_back(std::move(n));
+  }
+  byKey_[key] = slot;
+  return nodes_[slot];
 }
 
 DagNode* DagGraph::find(const std::string& key) {
@@ -226,6 +236,7 @@ void DagGraph::prune_unused(const std::set<std::string>& liveKeys) {
       dead.releaseTransient = nullptr;
       dead.inputs.clear();
       dead.lastInputVersions.clear();
+      freeSlots_.push_back(it->second);
       it = byKey_.erase(it);
     } else {
       ++it;
@@ -361,10 +372,12 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
   std::vector<DagLayerCache> nextLayers;
   nextLayers.reserve(doc.layer_order().size());
 
-  // Pass 1: create all per-layer nodes and external input hashes.
+  // Pass 1: create all per-layer nodes and external input hashes. Include
+  // invisible layers so parent/mask/picture_ref dependencies stay wired; only
+  // visible layers emit Board nodes into `boardNodes`.
   for (int lid : doc.layer_order()) {
     const Layer* l = doc.layer(lid);
-    if (!l || !l->visible) continue;
+    if (!l) continue;
     const std::string pfx = "L" + std::to_string(lid) + ":";
 
     const std::string tInKey = pfx + "transform_in";
@@ -421,14 +434,16 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
     lc.finalImgId = curImgId;
     finalImageNodes[lid] = curImgId;
 
-    const std::string bKey = pfx + "board";
-    liveKeys.insert(bKey);
-    DagNode& bNode = graph.ensure_node(bKey, DagNodeKind::Board, lid);
-    lc.boardId = bNode.id;
-    bNode.retainOutput = true;
-    bNode.compute = nullptr;
-    graph.set_inputs(lc.boardId, {tId, curImgId});
-    boardNodes.push_back(lc.boardId);
+    if (l->visible) {
+      const std::string bKey = pfx + "board";
+      liveKeys.insert(bKey);
+      DagNode& bNode = graph.ensure_node(bKey, DagNodeKind::Board, lid);
+      lc.boardId = bNode.id;
+      bNode.retainOutput = true;
+      bNode.compute = nullptr;
+      graph.set_inputs(lc.boardId, {tId, curImgId});
+      boardNodes.push_back(lc.boardId);
+    }
 
     hash_layer_externals(graph, *l, timeKey, lc);
     nextLayers.push_back(std::move(lc));
@@ -439,7 +454,7 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
   for (const DagLayerCache& lc : nextLayers) {
     const int lid = lc.lid;
     const Layer* l = doc.layer(lid);
-    if (!l || !l->visible) continue;
+    if (!l) continue;
     const std::string pfx = "L" + std::to_string(lid) + ":";
 
     const uint32_t tId = transformNodes[lid];

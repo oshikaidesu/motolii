@@ -89,7 +89,8 @@ void compile_shared(Stage& s, SharedScreen& sh) {
     if (!prog) {
       std::fprintf(stderr, "the compute effect %s is not taken: %s\n",
                    sh.file.c_str(), next.trouble.c_str());
-      if (!sh.computeProg) sh.proto = std::move(next);
+      if (!sh.interop && !sh.computeProg) sh.proto = std::move(next);
+      else sh.proto.trouble = std::move(next.trouble);
       return;
     }
     if (sh.interop) interop::drop(s.engine, sh.interop), sh.interop = nullptr;
@@ -106,7 +107,8 @@ void compile_shared(Stage& s, SharedScreen& sh) {
   if (!built) {
     std::fprintf(stderr, "the effect %s is not taken: %s\n", sh.file.c_str(),
                  next.trouble.c_str());
-    if (!sh.interop) sh.proto = std::move(next);
+    if (!sh.interop && !sh.computeProg) sh.proto = std::move(next);
+    else sh.proto.trouble = std::move(next.trouble);
     return;
   }
   if (sh.interop) interop::drop(s.engine, sh.interop);
@@ -170,6 +172,13 @@ void screen_cache_off(Stage& s) {
     for (auto& [k, snd] : cache->sounds)
       if (snd.tex) s.engine->destroy(snd.tex);
     if (cache->audioLink.tex) s.engine->destroy(cache->audioLink.tex);
+    if (s.place_copy) interop::drop(s.engine, s.place_copy), s.place_copy = nullptr;
+    for (int k = 0; k < 2; ++k) {
+      if (s.place_tone[k])
+        interop::drop(s.engine, s.place_tone[k]), s.place_tone[k] = nullptr;
+      if (s.place_fsr[k])
+        interop::drop(s.engine, s.place_fsr[k]), s.place_fsr[k] = nullptr;
+    }
   }
   delete cache;
 }
@@ -244,6 +253,7 @@ SharedScreen& screen_shared(Stage& s, const std::string& file) {
 
 interop::Screen* screen_shared_copy(Stage& s) {
   if (!s.place_copy) {
+    screen_cache(s);
     // Adaptive box-filter downsample when minifying (e.g. 2560x1440 -> 39% desk)
     // so mipmap-less stage targets never alias or produce moire; 1:1 stays 1 tap.
     static const char* const same = R"(

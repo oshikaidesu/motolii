@@ -302,6 +302,7 @@ struct Stage {
   // render-target pool (stage/effects/screen_pool.h).
   struct StageFxCache* fxCache = nullptr;
   void (*fxCacheDrop)(Stage&) = nullptr;
+  void (*edgeDrop)(Stage&) = nullptr;
   // True when the Stage viewport shows transparency (checkerboard underneath).
   bool transparentStage = false;
   // 1.f when the stage runs PBR Neutral tone mapping, so unlit display-referred

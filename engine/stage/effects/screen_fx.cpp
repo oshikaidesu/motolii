@@ -68,6 +68,7 @@ void screen_tone(Stage& s, Texture* from, RenderTarget* to, uint32_t w,
                  uint32_t h, bool toSrgb) {
   interop::Screen*& one = s.place_tone[toSrgb ? 1 : 0];
   if (!one) {
+    screen_cache(s);
     const std::string code =
         std::string(
             "@group(0) @binding(0) var source: texture_2d<f32>;\n@group(0) "
@@ -117,6 +118,7 @@ void screen_draw(Stage& s, ScreenStack& st, ScreenFx& fx, Texture* from,
     screen_compute_draw(s, st, fx, from, to, numbers, w, h, over);
     return;
   }
+  if (!fx.interop) return;
   const bool useOwn =
       fx.source ||
       std::find(fx.others.begin(), fx.others.end(), "endImage") !=

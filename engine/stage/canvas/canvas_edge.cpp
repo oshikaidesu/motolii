@@ -62,9 +62,24 @@ void edge_off(Stage& s, Canvas2D* d) {
     }
   }
 }
+void edge_cache_off(Stage& s) {
+  if (!s.engine) return;
+  interop::invalidate_textures(s.engine);
+  for (interop::Screen*& sc : s.edge_screens)
+    if (sc) interop::drop(s.engine, sc), sc = nullptr;
+  for (int k = 0; k < 3; ++k) {
+    if (s.edge_scratch.rt[k])
+      s.engine->destroy(s.edge_scratch.rt[k]), s.edge_scratch.rt[k] = nullptr;
+    if (s.edge_scratch.tex[k])
+      s.engine->destroy(s.edge_scratch.tex[k]), s.edge_scratch.tex[k] = nullptr;
+  }
+  s.edge_scratch.w = s.edge_scratch.h = 0;
+}
+
 void edge_prepare(Stage& s) {
   auto& built = s.edge_screens;
-  if (!built[0])
+  if (!built[0]) {
+    s.edgeDrop = edge_cache_off;
     built = {
         interop::screen(s.engine, "edge seeds",
                         edge_wgsl("canvas_edge_seeds.wgsl").c_str(), 0),
@@ -72,6 +87,7 @@ void edge_prepare(Stage& s) {
                         edge_wgsl("canvas_edge_flood.wgsl").c_str(), 16),
         interop::screen(s.engine, "edge length",
                         edge_wgsl("canvas_edge_length.wgsl").c_str(), 0)};
+  }
 }
 
 void edge_run_jfa(Stage& s, Texture* src, Texture* const tex[3],

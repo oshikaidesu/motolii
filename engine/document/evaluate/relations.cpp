@@ -96,6 +96,7 @@ struct BehaviourRun {
       cx = JS_NewContext(rt);
       JS_SetModuleLoaderFunc(rt, norm_mod, load_mod, nullptr);
     }
+    JS_UpdateStackTop(rt);
     const std::filesystem::path p = std::filesystem::absolute(
         doc_engine("..") / "shelves" / "behaviours" / (type + ".js"));
     std::error_code ec;
@@ -150,16 +151,15 @@ struct BehaviourRun {
                                     double apart, uint32_t seed) {
     auto fin = [](double v) { return std::isfinite(v) ? v : 0.0; };
     const Key k{by, fin(t), n, fin(offset), fin(frequency), fin(apart), seed};
-    if (const auto it = cache.find(k); it != cache.end()) return it->second;
-    // Resolve/reload JS function BEFORE taking a reference into `cache`, since
-    // fn_of() clears `cache` on hot-reload.
+    // Resolve/reload JS function BEFORE cache lookup so paused hot-reloads
+    // invalidate stale cached results immediately and never dangle references.
     const JSValue fn = fn_of(type);
+    if (const auto it = cache.find(k); it != cache.end()) return it->second;
     // Keep multiple staggered timestamps cached within a frame; only prune when
     // the cache grows large across frames.
     if (cache.size() >= 4096) cache.clear();
     std::vector<double>& out = cache[k];
     if (!JS_IsFunction(cx, fn) || n <= 0) return out;
-    JS_UpdateStackTop(rt);
     JSValue kObj = JS_NewObject(cx);
     JS_SetPropertyStr(cx, kObj, "offset", JS_NewFloat64(cx, offset));
     JS_SetPropertyStr(cx, kObj, "frequency", JS_NewFloat64(cx, frequency));
@@ -515,7 +515,7 @@ const std::vector<AbsentCopy>& doc_absent_copies(Doc& d, int layer,
     return k.copies;
   k.at = now, k.changes = changes, k.seen = files_changed();
   k.copies.clear();
-  if (doc_word(d, layer, "fx").find(".am") == std::string::npos)
+  if (!d.stage || doc_word(d, layer, "fx").find(".am") == std::string::npos)
     return k.copies;
   const double begins = doc_literal(d, layer, "start", 0, 0);
   // `k2` converts points of the preview to pixels of the document.

@@ -76,11 +76,15 @@ backend::BufferDescriptor copied(const void* from, size_t bytes) {
 Stage open_stage(int w, int h) {
   Stage s{w, h};
   const char* backend = getenv("BACKEND");
-  s.engine = Engine::Builder()
-                 .backend(backend && !strcmp(backend, "webgpu")
-                              ? Engine::Backend::WEBGPU
-                              : Engine::Backend::METAL)
-                 .build();
+#ifdef __APPLE__
+  const Engine::Backend chosen = (backend && !strcmp(backend, "metal"))
+                                     ? Engine::Backend::METAL
+                                     : Engine::Backend::WEBGPU;
+#else
+  (void)backend;
+  const Engine::Backend chosen = Engine::Backend::WEBGPU;
+#endif
+  s.engine = Engine::Builder().backend(chosen).build();
   // An image that does nothing to its colours gets them through exactly.
   // Filament may then use its one-dimensional lookup table instead of a coarse
   // block of values. With the block a white of 255 comes out as 249.
@@ -175,6 +179,7 @@ void close_stage(Stage& s) {
   if (!s.engine) return;
   if (s.fxCacheDrop) s.fxCacheDrop(s), s.fxCacheDrop = nullptr;
   s.fxCache = nullptr;
+  if (s.edgeDrop) s.edgeDrop(s), s.edgeDrop = nullptr;
   if (s.pointsDrop) s.pointsDrop(s), s.pointsDrop = nullptr;
   if (s.solidsDrop) s.solidsDrop(s), s.solidsDrop = nullptr;
   if (s.iblPrefilter) {
@@ -250,7 +255,9 @@ void apply_scissor(Stage& s, MaterialInstance* look, const double* box,
 void desk_lay(Stage& s, bool on) {
   const Viewport at = on ? Viewport{0, 0, s.desk.w, s.desk.h}
                          : Viewport{0, 0, (uint32_t)s.w, (uint32_t)s.h};
-  for (View* v : {s.view, s.view_behind, s.view_through, s.view_overlay})
+  // Only the swapchain-facing views resize to the desk panel; view_behind and
+  // view_through render into fixed s.w x s.h offscreen attachments.
+  for (View* v : {s.view, s.view_overlay})
     if (v) v->setViewport(at);
   for (const Stage::Scissor& sc : s.scissors)
     apply_scissor(s, sc.look, sc.box, on);
@@ -775,11 +782,16 @@ void reshape(Stage& s, Mesh* m, const std::vector<uint32_t>& ends) {
   for (const Stage::Renderable& built : s.renderables) {
     if (built.of != m) continue;
     const auto at = faces.getInstance(built.thing);
-    for (size_t k = 0; k < ends.size() && k < faces.getPrimitiveCount(at);
-         ++k) {
-      const uint32_t from = k ? ends[k - 1] : 0;
-      faces.setGeometryAt(at, k, RenderableManager::PrimitiveType::TRIANGLES,
-                          m->vb, m->ib, from, ends[k] - from);
+    const size_t primCount = faces.getPrimitiveCount(at);
+    for (size_t k = 0; k < primCount; ++k) {
+      if (k < ends.size()) {
+        const uint32_t from = k ? ends[k - 1] : 0;
+        faces.setGeometryAt(at, k, RenderableManager::PrimitiveType::TRIANGLES,
+                            m->vb, m->ib, from, ends[k] - from);
+      } else {
+        faces.setGeometryAt(at, k, RenderableManager::PrimitiveType::TRIANGLES,
+                            m->vb, m->ib, 0, 0);
+      }
     }
   }
   if (oldVb) s.engine->destroy(oldVb);

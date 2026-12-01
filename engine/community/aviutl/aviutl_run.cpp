@@ -66,8 +66,46 @@ const std::string& aviutl_wgsl(const char* name) {
 
 }  // namespace
 
-std::shared_ptr<AviutlRun> aviutl_open(Stage& s, const std::string& file,
-                                       lua_State* with) {
+AviutlRun::~AviutlRun() {
+  if (s && s->engine) {
+    interop::invalidate_textures(s->engine);
+    for (auto& [k, fx] : isf)
+      if (fx) isfStack.built[k] = fx;
+    isf.clear();
+    screen_stack_off(*s, isfStack);
+    auto dropBuf = [&](AviutlBuf& b) {
+      if (b.rt) s->engine->destroy(b.rt), b.rt = nullptr;
+      if (b.t) s->engine->destroy(b.t), b.t = nullptr;
+    };
+    for (auto& [k, b] : bufs) dropBuf(b);
+    for (auto& [k, b] : loaded) dropBuf(b);
+    for (auto& [k, b] : spare) dropBuf(b);
+    bufs.clear();
+    loaded.clear();
+    spare.clear();
+    for (auto& [k, sc] : interops)
+      if (sc) interop::drop(s->engine, sc);
+    interops.clear();
+    if (place) interop::drop(s->engine, place), place = nullptr;
+    if (poly) interop::drop(s->engine, poly), poly = nullptr;
+    if (blur) interop::drop(s->engine, blur), blur = nullptr;
+    if (none) s->engine->destroy(none), none = nullptr;
+    if (random) s->engine->destroy(random), random = nullptr;
+  }
+  if (L) {
+    if (chunk != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, chunk);
+    if (obj != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, obj);
+    for (auto& [k, c] : called)
+      if (c.chunk != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, c.chunk);
+    chunk = obj = LUA_NOREF;
+    L = nullptr;
+  }
+  ownedLua.reset();
+}
+
+std::shared_ptr<AviutlRun> aviutl_open(
+    Stage& s, const std::string& file,
+    const std::shared_ptr<lua_State>& with) {
   auto r = std::make_shared<AviutlRun>();
   r->file = file, r->s = &s;
   if (!aviutl_text(file, r->own, r->all, r->trouble))
@@ -116,10 +154,16 @@ std::shared_ptr<AviutlRun> aviutl_open(Stage& s, const std::string& file,
        aviutl_shared(std::filesystem::path(file).parent_path()))
     path += (path.empty() ? "" : ";") + dir.generic_string() + "/?.lua;" +
             dir.generic_string() + "/?/init.lua";
-  lua_State* L = r->L = with ? with : luaL_newstate();
+  r->ownedLua = with ? with
+                     : std::shared_ptr<lua_State>(
+                           luaL_newstate(),
+                           [](lua_State* st) {
+                             if (st) lua_close(st);
+                           });
+  lua_State* L = r->L = r->ownedLua.get();
   // The first script on a layer creates the Lua state with the libraries that
   // lua.txt allows. Scripts after it on the same layer run in that state.
-  if (!with) {
+  if (!with && L) {
     luaL_openlibs(L);
     lua_pushcfunction(L, aviutl_ticks), lua_setglobal(L, "__motolii_ticks");
     const std::string sandbox =

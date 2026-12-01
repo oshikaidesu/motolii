@@ -96,14 +96,19 @@ bool film(Stage& s, const char* path, int frameCount,
     each += how.data();
     all += "[a" + std::to_string(++n) + "]";
   }
-  const std::string ending =
+  std::string ending =
       std::filesystem::path(path).extension().generic_string();
-  const std::string h264 = ending == ".mp4" ? h264_encoder_here() : "",
+  for (char& c : ending) c = (char)std::tolower((unsigned char)c);
+  const bool usesH264 =
+      ending != ".gif" && ending != ".apng" && ending != ".webp" &&
+      ending != ".webm" && ending != ".png" && ending != ".jpg" &&
+      ending != ".mov";
+  const std::string h264 = usesH264 ? h264_encoder_here() : "",
                     webm = ending == ".webm" ? webm_encoder_here() : "",
                     webp = ending == ".webp" ? webp_encoder_here() : "",
                     hevc = ending == ".mov" && !said.alpha ? hevc_encoder_here()
                                                            : "";
-  if (ending == ".mp4" && h264.empty()) {
+  if (usesH264 && h264.empty()) {
     std::fprintf(stderr, "film: this ffmpeg lists no H.264 encoder\n");
     return false;
   }

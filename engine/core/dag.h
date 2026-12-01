@@ -125,6 +125,7 @@ class DagGraph {
 
  private:
   std::vector<DagNode> nodes_;
+  std::vector<uint32_t> freeSlots_;
   std::unordered_map<std::string, uint32_t> byKey_;
   LayerDagHooks hooks_;
   DagSyncCache syncCache_;

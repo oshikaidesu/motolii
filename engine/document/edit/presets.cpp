@@ -26,35 +26,10 @@ const char* const doc_preset_links =
     "'parent','mosh_with','copy_on','connect','connect_to','boolean_with','"
     "trail','morph_to'";
 
-// Path of the upgraded temporary copy while it is attached. doc_preset_detach
-// removes it.
-thread_local std::string doc_preset_copy;
-
-// Attaches the preset file at `path` as the database `preset`. With `read_only`
-// the file is opened as it is and not written. A file in the old schema,
-// recognised by its table `fact`, is read through a temporary copy that
-// doc_upgrade brings up to date; a new file is created at version 1. Returns
-// false and sets d.error on failure.
+// Attaches a preset file as schema `preset`. Returns false and sets d.error
+// on failure.
 bool doc_preset_attach(Doc& d, const char* path, bool read_only) {
   std::string at = path, why;
-  sqlite3* old = nullptr;
-  if (read_only &&
-      sqlite3_open_v2(path, &old, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK &&
-      sqlite3_exec(old, "select 1 from fact limit 0", nullptr, nullptr,
-                   nullptr) == SQLITE_OK) {
-    std::error_code wrong;
-    at = doc_preset_copy =
-        (std::filesystem::temp_directory_path(wrong) /
-         ("motolii_preset_" +
-          std::to_string(
-              std::chrono::steady_clock::now().time_since_epoch().count()) +
-          ".motolii"))
-            .generic_string();
-    std::filesystem::copy_file(
-        path, at, std::filesystem::copy_options::overwrite_existing, wrong);
-    read_only = false;
-  }
-  sqlite3_close(old);
   auto uri_escape = [](const std::string& raw) {
     std::string out;
     out.reserve(raw.size() + 1);
@@ -83,12 +58,9 @@ bool doc_preset_attach(Doc& d, const char* path, bool read_only) {
   return true;
 }
 
-// Detaches the preset file and deletes the temporary copy, if there is one.
+// Detaches the preset file.
 void doc_preset_detach(Doc& d) {
   sqlite3_exec(d.file, "detach database preset", nullptr, nullptr, nullptr);
-  std::error_code wrong;
-  if (!doc_preset_copy.empty())
-    std::filesystem::remove(doc_preset_copy, wrong), doc_preset_copy.clear();
 }
 
 }  // namespace

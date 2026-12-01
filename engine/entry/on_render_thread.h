@@ -34,32 +34,33 @@ template <class Does>
 auto asked(Motolii* m, Does does, bool changes, const char* who)
     -> decltype(does()) {
   if (!m) return decltype(does()){};
-  std::string why;
-  // Copy the error text before the result becomes ready. After that the caller
-  // may continue and this stack frame may be gone. See C++ [futures.state].
-  std::packaged_task<decltype(does())()> task([&why, m, does] {
-    try {
-      auto out = does();
-      why = motolii_why(m);
-      return out;
-    } catch (const std::exception& e) {
-      if (m->d) m->d->error = e.what();
-      why = e.what();
-      return decltype(does()){};
-    } catch (...) {
-      if (m->d) m->d->error = "internal error";
-      why = "internal error";
-      return decltype(does()){};
-    }
-  });
-  auto done = task.get_future();
+  auto why = std::make_shared<std::string>();
+  // Heap-own packaged_task and error text so the render thread finishing
+  // packaged_task::operator() can never race with stack unwinding after get().
+  auto task = std::make_shared<std::packaged_task<decltype(does())()>>(
+      [why, m, does] {
+        try {
+          auto out = does();
+          *why = motolii_why(m);
+          return out;
+        } catch (const std::exception& e) {
+          if (m->d) m->d->error = e.what();
+          *why = e.what();
+          return decltype(does()){};
+        } catch (...) {
+          if (m->d) m->d->error = "internal error";
+          *why = "internal error";
+          return decltype(does()){};
+        }
+      });
+  auto done = task->get_future();
   {
     std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
     if (m->render_thread.closing) return decltype(does()){};
     m->render_thread.lastPosted.clear();
-    m->render_thread.asked.push_back([&task, m, changes, who] {
+    m->render_thread.asked.push_back([task, m, changes, who] {
       const auto t0 = std::chrono::steady_clock::now();
-      task();
+      (*task)();
       if (changes) m->render_thread.changed = true;
       const double took =
           std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
@@ -77,11 +78,11 @@ auto asked(Motolii* m, Does does, bool changes, const char* who)
   try {
     out = done.get();
   } catch (const std::exception& e) {
-    why = e.what();
+    *why = e.what();
   } catch (...) {
-    why = "internal error";
+    *why = "internal error";
   }
-  why_asked = why;
+  why_asked = *why;
   // How long the caller waited for the render thread, in the queue and at work.
   const double round =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - sent)

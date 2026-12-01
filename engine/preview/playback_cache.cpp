@@ -96,9 +96,11 @@ uint64_t stage_cache_key(Doc& d, int w, int h) {
                    ? std::vector<std::string>{(const char*)sqlite3_column_text(
                          row, 3)}
                    : script_files((const char*)sqlite3_column_text(row, 3))) {
+            const std::string path =
+                !strcmp(name, "file") ? one : fx_entry_path(one);
             std::error_code ec;
-            const auto mtime = std::filesystem::last_write_time(one, ec);
-            const auto fsize = std::filesystem::file_size(one, ec);
+            const auto mtime = std::filesystem::last_write_time(path, ec);
+            const auto fsize = std::filesystem::file_size(path, ec);
             if (!ec) {
               add(std::to_string((long long)mtime.time_since_epoch().count()) +
                   "." + std::to_string(fsize));
