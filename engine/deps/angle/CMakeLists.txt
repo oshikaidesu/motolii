@@ -59,6 +59,7 @@ angle_gni_list(preprocessor_list "${ANGLE_ROOT}/src/compiler.gni" angle_preproce
 angle_gni_list(translator_list "${ANGLE_ROOT}/src/compiler.gni" angle_translator_sources)
 angle_gni_list(essl_symbols_list "${ANGLE_ROOT}/src/compiler.gni" angle_translator_essl_symbol_table_sources)
 angle_gni_list(glsl_base_list "${ANGLE_ROOT}/src/compiler.gni" angle_translator_glsl_base_sources)
+angle_gni_list(glsl_text_list "${ANGLE_ROOT}/src/compiler.gni" angle_translator_glsl_sources)
 angle_gni_list(vulkan_base_list "${ANGLE_ROOT}/src/compiler.gni" angle_translator_glsl_and_vulkan_base_sources)
 angle_gni_list(spirv_list "${ANGLE_ROOT}/src/compiler.gni" angle_translator_lib_spirv_sources)
 
@@ -79,6 +80,7 @@ angle_existing_compilables(preprocessor_sources ${preprocessor_list})
 angle_existing_compilables(translator_sources ${translator_list})
 angle_existing_compilables(essl_symbols_sources ${essl_symbols_list})
 angle_existing_compilables(glsl_base_sources ${glsl_base_list})
+angle_existing_compilables(glsl_text_sources ${glsl_text_list})
 angle_existing_compilables(vulkan_base_sources ${vulkan_base_list})
 angle_existing_compilables(spirv_sources ${spirv_list})
 
@@ -99,6 +101,7 @@ add_library(angle_translator STATIC
   ${translator_sources}
   ${essl_symbols_sources}
   ${glsl_base_sources}
+  ${glsl_text_sources}
   ${vulkan_base_sources}
   ${spirv_sources})
 set_target_properties(angle_translator PROPERTIES PREFIX "")
@@ -114,6 +117,7 @@ target_include_directories(angle_translator PUBLIC
 target_compile_definitions(angle_translator PUBLIC
   ANGLE_STANDALONE_BUILD
   ANGLE_ENABLE_VULKAN
+  ANGLE_ENABLE_GLSL
   ANGLE_STATIC=1
   ANGLE_EXPORT=
   GL_GLES_PROTOTYPES=0

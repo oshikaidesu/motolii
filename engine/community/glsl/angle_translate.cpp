@@ -43,6 +43,7 @@ AngleVariable convert_variable(const sh::ShaderVariable& var, bool opaque) {
   out.type = var.type;
   out.arraySizes = var.arraySizes;
   out.active = var.active;
+  out.builtIn = var.isBuiltIn();
   out.opaque = opaque;
   for (const sh::ShaderVariable& field : var.fields) {
     out.fields.push_back(convert_variable(field, gl::IsOpaqueType(field.type)));
@@ -335,6 +336,100 @@ bool angle_translate(const std::string& source, AngleStage stage, AngleSpec spec
 
   out.wgsl = spirv_to_wgsl(out.spirv, samplerMappings, why);
   return !out.wgsl.empty();
+}
+
+const char* angle_glsl_type_name(uint32_t type) {
+  switch (type) {
+    case GL_FLOAT: return "float";
+    case GL_FLOAT_VEC2: return "vec2";
+    case GL_FLOAT_VEC3: return "vec3";
+    case GL_FLOAT_VEC4: return "vec4";
+    case GL_INT: return "int";
+    case GL_INT_VEC2: return "ivec2";
+    case GL_INT_VEC3: return "ivec3";
+    case GL_INT_VEC4: return "ivec4";
+    case GL_UNSIGNED_INT: return "uint";
+    case GL_UNSIGNED_INT_VEC2: return "uvec2";
+    case GL_UNSIGNED_INT_VEC3: return "uvec3";
+    case GL_UNSIGNED_INT_VEC4: return "uvec4";
+    case GL_BOOL: return "bool";
+    case GL_BOOL_VEC2: return "bvec2";
+    case GL_BOOL_VEC3: return "bvec3";
+    case GL_BOOL_VEC4: return "bvec4";
+    case GL_FLOAT_MAT2: return "mat2";
+    case GL_FLOAT_MAT3: return "mat3";
+    case GL_FLOAT_MAT4: return "mat4";
+    case GL_SAMPLER_2D: return "sampler2D";
+    case GL_SAMPLER_CUBE: return "samplerCube";
+    case GL_SAMPLER_3D: return "sampler3D";
+    case GL_SAMPLER_2D_ARRAY: return "sampler2DArray";
+    case GL_SAMPLER_2D_SHADOW: return "sampler2DShadow";
+    case GL_SAMPLER_CUBE_SHADOW: return "samplerCubeShadow";
+    case GL_INT_SAMPLER_2D: return "isampler2D";
+    case GL_INT_SAMPLER_3D: return "isampler3D";
+    case GL_INT_SAMPLER_CUBE: return "isamplerCube";
+    case GL_UNSIGNED_INT_SAMPLER_2D: return "usampler2D";
+    case GL_UNSIGNED_INT_SAMPLER_3D: return "usampler3D";
+    case GL_UNSIGNED_INT_SAMPLER_CUBE: return "usamplerCube";
+    default: return nullptr;
+  }
+}
+
+bool angle_translate_glsl(const std::string& source, AngleStage stage, AngleSpec spec,
+                          AngleGlslTranslation& out, std::string& why) {
+  angle_init();
+  out = AngleGlslTranslation{};
+
+  ShBuiltInResources resources;
+  sh::InitBuiltInResources(&resources);
+  resources.OES_standard_derivatives = 1;
+  if (spec == AngleSpec::WebGL1) {
+    resources.EXT_shader_texture_lod = 1;
+    resources.EXT_frag_depth = 1;
+    resources.EXT_draw_buffers = 1;
+    resources.MaxDrawBuffers = 4;
+  }
+
+  const sh::GLenum shaderType =
+      stage == AngleStage::Vertex ? GL_VERTEX_SHADER : GL_FRAGMENT_SHADER;
+  const ShShaderSpec shaderSpec = spec == AngleSpec::WebGL1 ? SH_WEBGL_SPEC : SH_WEBGL2_SPEC;
+  ShHandle compiler = sh::ConstructCompiler(shaderType, shaderSpec,
+                                            SH_GLSL_330_CORE_OUTPUT, &resources);
+  if (!compiler) {
+    why = "ANGLE: ConstructCompiler failed";
+    return false;
+  }
+
+  std::string input;
+  // A shader with an explicit #version must keep it on the first line.
+  if (spec == AngleSpec::WebGL1 && source.rfind("#version", 0) != 0) {
+    input += "#extension GL_OES_standard_derivatives : enable\n";
+    input += "#extension GL_EXT_shader_texture_lod : enable\n";
+    input += "#extension GL_EXT_frag_depth : enable\n";
+  }
+  input += source;
+  const char* text = input.c_str();
+
+  ShCompileOptions options;
+  options.objectCode = true;
+  options.outputDebugInfo = true;
+  options.explicitFragmentLocations = true;
+  const bool compiled = sh::Compile(compiler, &text, 1, options);
+  if (!compiled) {
+    why = "ANGLE: " + sh::GetInfoLog(compiler);
+    sh::Destruct(compiler);
+    return false;
+  }
+
+  out.glsl = sh::GetObjectCode(compiler);
+  out.reflection.uniforms = convert_variables(sh::GetUniforms(compiler));
+  out.reflection.attributes = convert_variables(sh::GetAttributes(compiler));
+  out.reflection.inputVaryings = convert_variables(sh::GetInputVaryings(compiler));
+  out.reflection.outputVaryings = convert_variables(sh::GetOutputVaryings(compiler));
+  out.reflection.outputVariables = convert_variables(sh::GetOutputVariables(compiler));
+  sh::Destruct(compiler);
+  if (out.glsl.empty()) why = "ANGLE: no GLSL object code";
+  return !out.glsl.empty();
 }
 
 }  // namespace motolii

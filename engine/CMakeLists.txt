@@ -417,7 +417,7 @@ target_link_libraries(motolii_community_hydra PUBLIC motolii_flags motolii_base 
 add_library(motolii_community_p5js STATIC
   community/p5js/adapter_p5_shader.cpp
   community/p5js/p5_material.cpp)
-target_link_libraries(motolii_community_p5js PUBLIC motolii_flags motolii_base motolii_community_glsl motolii_community_sites motolii_community_hydra)
+target_link_libraries(motolii_community_p5js PUBLIC motolii_flags motolii_base motolii_angle_translate motolii_community_glsl motolii_community_sites motolii_community_hydra)
 
 # Video, sound and MIDI, on GStreamer.
 add_library(motolii_media STATIC

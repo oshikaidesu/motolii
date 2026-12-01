@@ -1,8 +1,8 @@
 #ifndef MOTOLII_COMMUNITY_P5JS_P5_MATERIAL_H_
 #define MOTOLII_COMMUNITY_P5JS_P5_MATERIAL_H_
 
-// Builds a Filament material source from a p5.js WEBGL shader pair via glslang
-// AST reflection (zero regex).
+// Builds a Filament material source from a p5.js WEBGL shader pair through
+// ANGLE's normalized GLSL and reflection.
 #include <string>
 #include <vector>
 
