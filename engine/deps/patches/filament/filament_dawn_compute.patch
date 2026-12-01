@@ -163,7 +163,7 @@ index ad409d397..0db6e07f3 100644
  }
  
  void WebGPUDriver::readTexture(Handle<HwTexture> src, uint8_t level, uint16_t layer, uint32_t x,
-@@ -2145,8 +2188,49 @@ void WebGPUDriver::draw(PipelineState pipelineState,
+@@ -2145,8 +2188,52 @@ void WebGPUDriver::draw(PipelineState pipelineState,
      draw2(indexOffset, indexCount, instanceCount);
  }
  
@@ -179,26 +179,29 @@ index ad409d397..0db6e07f3 100644
 +    const auto program{ handleCast<WebGPUProgram>(programHandle) };
 +    FILAMENT_CHECK_PRECONDITION(program->computeShaderModule)
 +            << "dispatchCompute called with a program that has no compute shader";
-+    if (!program->computePipeline) {
-+        std::array<wgpu::BindGroupLayout, MAX_DESCRIPTOR_SET_COUNT> bindGroupLayouts{};
-+        size_t bindGroupLayoutCount{ 0 };
-+        for (size_t i{ 0 }; i < MAX_DESCRIPTOR_SET_COUNT; i++) {
-+            if (mCurrentDescriptorSets[i].bindGroup) {
-+                bindGroupLayouts[i] = mCurrentDescriptorSets[i].layout;
-+                bindGroupLayoutCount = i + 1;
-+            }
++    std::array<wgpu::BindGroupLayout, MAX_DESCRIPTOR_SET_COUNT> bindGroupLayouts{};
++    size_t bindGroupLayoutCount{ 0 };
++    for (size_t i{ 0 }; i < MAX_DESCRIPTOR_SET_COUNT; i++) {
++        if (mCurrentDescriptorSets[i].bindGroup) {
++            bindGroupLayouts[i] = mCurrentDescriptorSets[i].layout;
++            bindGroupLayoutCount = i + 1;
 +        }
-+        const WebGPUPipelineLayoutCache::PipelineLayoutRequest pipelineLayoutRequest{
-+            .label = program->name,
-+            .bindGroupLayouts = bindGroupLayouts,
-+            .bindGroupLayoutCount = bindGroupLayoutCount,
-+        };
++    }
++    const WebGPUPipelineLayoutCache::PipelineLayoutRequest pipelineLayoutRequest{
++        .label = program->name,
++        .bindGroupLayouts = bindGroupLayouts,
++        .bindGroupLayoutCount = bindGroupLayoutCount,
++    };
++    const wgpu::PipelineLayout pipelineLayout =
++            mPipelineLayoutCache.getOrCreatePipelineLayout(pipelineLayoutRequest);
++    if (!program->computePipeline || program->computePipelineLayout.Get() != pipelineLayout.Get()) {
 +        const wgpu::ComputePipelineDescriptor descriptor{
 +            .label = wgpu::StringView(program->name.c_str_safe()),
-+            .layout = mPipelineLayoutCache.getOrCreatePipelineLayout(pipelineLayoutRequest),
++            .layout = pipelineLayout,
 +            .compute = { .module = program->computeShaderModule },
 +        };
 +        program->computePipeline = mDevice.CreateComputePipeline(&descriptor);
++        program->computePipelineLayout = pipelineLayout;
 +        FILAMENT_CHECK_POSTCONDITION(program->computePipeline)
 +                << "Failed to create compute pipeline for " << descriptor.label;
 +    }
@@ -215,7 +218,7 @@ index ad409d397..0db6e07f3 100644
  }
  
  void WebGPUDriver::scissor(Viewport scissor) {
-@@ -2251,10 +2335,12 @@ void WebGPUDriver::bindDescriptorSet(Handle<HwDescriptorSet> descriptorSetHandle
+@@ -2251,10 +2338,12 @@ void WebGPUDriver::bindDescriptorSet(Handle<HwDescriptorSet> descriptorSetHandle
          return;
      }
      const auto bindGroup = handleCast<WebGPUDescriptorSet>(descriptorSetHandle);
@@ -244,11 +247,12 @@ diff --git a/filament/backend/src/webgpu/WebGPUProgram.h b/filament/backend/src/
 index 675a6cc4d..f8fd0c27c 100644
 --- a/filament/backend/src/webgpu/WebGPUProgram.h
 +++ b/filament/backend/src/webgpu/WebGPUProgram.h
-@@ -39,6 +39,7 @@ public:
+@@ -39,6 +39,8 @@ public:
      wgpu::ShaderModule vertexShaderModule = nullptr;
      wgpu::ShaderModule fragmentShaderModule = nullptr;
      wgpu::ShaderModule computeShaderModule = nullptr;
-+    wgpu::ComputePipeline computePipeline = nullptr; // made at the first dispatchCompute
++    wgpu::ComputePipeline computePipeline = nullptr; // made on dispatchCompute
++    wgpu::PipelineLayout computePipelineLayout = nullptr; // layout key for computePipeline
  };
  
  } // namespace filament::backend
@@ -362,7 +366,7 @@ index 04c92ae74..98a3e8eff 100644
      toggles.push_back("enable_immediate_error_handling");
  #endif
 +    // FILAMENT_DAWN_TOGGLES=a,b,...: more Dawn toggles to turn on (experiments: disable_robustness, ...)
-+    static std::vector<std::string> extraToggles;
++    std::vector<std::string> extraToggles;
 +    if (const char* extra = std::getenv("FILAMENT_DAWN_TOGGLES")) {
 +        std::stringstream stream{ extra };
 +        for (std::string name; std::getline(stream, name, ',');) {

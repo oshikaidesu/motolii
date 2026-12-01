@@ -5,6 +5,7 @@
 
 #include <quickjs.h>
 
+#include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <sstream>
@@ -98,7 +99,10 @@ JSModuleDef* tgpu_module_loader(JSContext* cx, const char* module_name,
   } else {
     const auto* baseDir = static_cast<const std::filesystem::path*>(opaque);
     std::filesystem::path p(name);
-    if (p.is_relative() && baseDir) p = *baseDir / p;
+    std::error_code ec;
+    if (p.is_relative() && baseDir && !std::filesystem::exists(p, ec)) {
+      p = *baseDir / p;
+    }
     src = read_text(p);
     isUserModule = true;
   }
@@ -156,7 +160,22 @@ std::string tgpu_compile_wgsl(const std::string& file, std::string& why) {
     return "";
   }
   JS_SetMemoryLimit(rt, 128ull << 20);
-  const std::filesystem::path baseDir = std::filesystem::path(file).parent_path();
+  auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  JS_SetInterruptHandler(
+      rt,
+      [](JSRuntime*, void* opaque) -> int {
+        return std::chrono::steady_clock::now() >
+                       *static_cast<std::chrono::steady_clock::time_point*>(
+                           opaque)
+                   ? 1
+                   : 0;
+      },
+      &deadline);
+  std::error_code absEc;
+  const std::filesystem::path absPath = std::filesystem::absolute(file, absEc);
+  const std::string modFile = absEc ? file : absPath.generic_string();
+  const std::filesystem::path baseDir = std::filesystem::path(modFile).parent_path();
   JS_SetModuleLoaderFunc(rt, nullptr, tgpu_module_loader,
                          const_cast<std::filesystem::path*>(&baseDir));
 
@@ -204,7 +223,7 @@ std::string tgpu_compile_wgsl(const std::string& file, std::string& why) {
 
   if (isModule) {
     JSValue modVal = JS_Eval(cx, transformed.c_str(), transformed.size(),
-                             file.c_str(),
+                             modFile.c_str(),
                              JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     if (JS_IsException(modVal)) return fail(js_exception_text(cx));
     auto* mod = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(modVal));
@@ -228,6 +247,10 @@ std::string tgpu_compile_wgsl(const std::string& file, std::string& why) {
     if (!JS_IsException(ns)) {
       for (const char* prop : {"default", "wgsl", "shader"}) {
         JSValue cand = JS_GetPropertyStr(cx, ns, prop);
+        if (JS_IsException(cand)) {
+          JS_FreeValue(cx, JS_GetException(cx));
+          continue;
+        }
         if (!JS_IsUndefined(cand) && !JS_IsNull(cand)) {
           outVal = cand;
           break;
@@ -248,6 +271,15 @@ std::string tgpu_compile_wgsl(const std::string& file, std::string& why) {
     if (JS_IsException(pre)) {
       JS_FreeValue(cx, pre);
       return fail(js_exception_text(cx));
+    }
+    if (JS_PromiseState(cx, pre) == JS_PROMISE_REJECTED) {
+      JSValue errVal = JS_PromiseResult(cx, pre);
+      const char* es = JS_ToCString(cx, errVal);
+      std::string msg = es ? es : "TypeGPU prelude rejected";
+      if (es) JS_FreeCString(cx, es);
+      JS_FreeValue(cx, errVal);
+      JS_FreeValue(cx, pre);
+      return fail(msg);
     }
     JS_FreeValue(cx, pre);
     res = JS_Eval(cx, transformed.c_str(), transformed.size(), file.c_str(),

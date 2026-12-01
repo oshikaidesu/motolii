@@ -44,11 +44,17 @@ export function pointsText(mesh, head, tracks, of) {
             return "vec3f(shape_normals[3u * i], shape_normals[3u * i + 1u], shape_normals[3u * i + 2u])";
         throw new Error(`reads the shape's ${name} (${type}), which a points file is not given yet`);
     });
-    body = body.replace(entry[0], `fn point_moved( ${entry[1].replace(/@location\( \d+ \) /g, "")} ) -> vec3<f32> {`).replace(/return varyings;/, "return positionLocal;");
+    const normals = body.includes("varyings.v_shape_normal"); // (the material's own normals after the move, as a varying of that name)
+    if (normals) {
+        body = `struct PointMoved { pos: vec3<f32>, nrm: vec3<f32>, };\n` +
+            body.replace(entry[0], `fn point_moved( ${entry[1].replace(/@location\( \d+ \) /g, "")} ) -> PointMoved {`)
+                .replace(/return varyings;/, "return PointMoved(positionLocal, varyings.v_shape_normal);");
+    } else {
+        body = body.replace(entry[0], `fn point_moved( ${entry[1].replace(/@location\( \d+ \) /g, "")} ) -> vec3<f32> {`).replace(/return varyings;/, "return positionLocal;");
+    }
     const fns = [...body.matchAll(/^fn (\w+)/gm)].map(m => m[1]), twice = fns.find((n, i) => fns.indexOf(n) !== i);
     if (twice)
         throw new Error(`two functions named ${twice}: GLSL takes that, WGSL does not`);
-    const normals = body.includes("varyings.v_shape_normal"); // (the material's own normals after the move, as a varying of that name)
     const names = tracks.map(l => /@(\w+):/.exec(l)[1]);
     return [...head, ...tracks, `struct Knobs {\n  time: f32,\n${names.map(n => `  ${n}: f32,\n`).join("")}};
 @group(0) @binding(0) var<uniform> knobs: Knobs;
@@ -61,8 +67,12 @@ ${normals ? "@group(0) @binding(10) var<storage, read_write> normals: array<f32>
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (3u * i + 2u >= arrayLength(&points) || 3u * i + 2u >= arrayLength(&shape_points) || 2u * i + 1u >= arrayLength(&shape_uvs) || 3u * i + 2u >= arrayLength(&shape_normals) || 4u * i + 3u >= arrayLength(&shape_tangents)) { return; }
-  let p = point_moved(${given.join(", ")});
+${normals ? `  let res = point_moved(${given.join(", ")});
+  let p = res.pos;
   points[3u * i] = p.x; points[3u * i + 1u] = p.y; points[3u * i + 2u] = p.z;
-${normals ? "  let n = varyings.v_shape_normal;\n  normals[3u * i] = n.x; normals[3u * i + 1u] = n.y; normals[3u * i + 2u] = n.z;\n" : ""}}
+  let n = res.nrm;
+  normals[3u * i] = n.x; normals[3u * i + 1u] = n.y; normals[3u * i + 2u] = n.z;` : `  let p = point_moved(${given.join(", ")});
+  points[3u * i] = p.x; points[3u * i + 1u] = p.y; points[3u * i + 2u] = p.z;`}
+}
 `].join("\n");
 }

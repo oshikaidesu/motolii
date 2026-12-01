@@ -484,10 +484,13 @@ class PanelKeySpec {
     final at = raw['at'] ?? raw['t'] ?? raw['time'];
     final value = raw['value'] ?? raw['val'];
     if (name.isEmpty || at is! num || value is! num) return null;
+    final atD = at.toDouble();
+    final valD = value.toDouble();
+    if (!atD.isFinite || !valD.isFinite) return null;
     return PanelKeySpec(
       name: name,
-      at: at.toDouble(),
-      value: value.toDouble(),
+      at: atD,
+      value: valD,
       ease: raw['ease']?.toString() ?? '',
     );
   }
@@ -546,6 +549,59 @@ class PanelOp {
   final int? aboveLayer;
   final double stagger;
   final List<PanelOp> children;
+
+  PanelOp copyWith({
+    String? op,
+    int? layer,
+    String? name,
+    String? word,
+    String? svg,
+    String? kind,
+    String? file,
+    String? ease,
+    String? mode,
+    double? value,
+    bool clearValue = false,
+    double? at,
+    double? x,
+    double? y,
+    List<int>? layers,
+    Map<String, double>? setMap,
+    Map<String, String>? sayMap,
+    List<String>? fxFiles,
+    List<PanelKeySpec>? keys,
+    double? raiseBy,
+    String? place,
+    int? behindLayer,
+    int? aboveLayer,
+    double? stagger,
+    List<PanelOp>? children,
+  }) => PanelOp(
+    op: op ?? this.op,
+    layer: layer ?? this.layer,
+    name: name ?? this.name,
+    word: word ?? this.word,
+    svg: svg ?? this.svg,
+    kind: kind ?? this.kind,
+    file: file ?? this.file,
+    ease: ease ?? this.ease,
+    mode: mode ?? this.mode,
+    value: clearValue ? null : (value ?? this.value),
+    at: at ?? this.at,
+    x: x ?? this.x,
+    y: y ?? this.y,
+    layers: layers ?? this.layers,
+    setMap: setMap ?? this.setMap,
+    sayMap: sayMap ?? this.sayMap,
+    fxFiles: fxFiles ?? this.fxFiles,
+    keys: keys ?? this.keys,
+    raiseBy: raiseBy ?? this.raiseBy,
+    place: place ?? this.place,
+    behindLayer: behindLayer ?? this.behindLayer,
+    aboveLayer: aboveLayer ?? this.aboveLayer,
+    stagger: stagger ?? this.stagger,
+    children: children ?? this.children,
+  );
 
   static const _reservedOpKeys = {
     'op',

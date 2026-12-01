@@ -2,6 +2,7 @@
 
 #include <sqlite3.h>
 
+#include <cmath>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -77,12 +78,15 @@ const DocEffect doc_effects[] = {
 std::string doc_effect_names() {
   std::string all;
   std::error_code wrong;
+  const auto folders = doc_folders("effects");
   for (const DocEffect& e : doc_effects) {
     if (!*e.label) continue;
     const std::filesystem::path picture =
-        script_shelf_file((doc_folders("effects").front() /
-                           ("thing_" + std::string(e.value) + ".png"))
-                              .generic_string());
+        folders.empty()
+            ? std::string()
+            : script_shelf_file((folders.front() /
+                                 ("thing_" + std::string(e.value) + ".png"))
+                                    .generic_string());
     all += (all.empty() ? "" : "\n") + std::string(e.name) + "\t" + e.value +
            "\t" + e.label + "\t" +
            (std::filesystem::exists(picture, wrong) ? picture.generic_string()
@@ -149,7 +153,9 @@ bool doc_fx_file(Doc& d, int layer, const char* file, double now) {
   // within half a frame of the document's frame rate (B07): at 24fps a frame
   // is 1/24 s, and the tolerance was 0.5/60 s before, so landing on the head
   // edge at 24fps missed by 2.5 times the frame width.
-  const double rate = doc_number(d, 0, "frame_rate", 0, 60);
+  const double raw_rate = doc_number(d, 0, "frame_rate", 0, 60);
+  const double rate =
+      (std::isfinite(raw_rate) && raw_rate > 0.0) ? raw_rate : 60.0;
   const bool in =
       !std::isnan(now) &&
       std::fabs(now - doc_number(d, layer, "start", 0, 0)) < 0.5 / rate;
@@ -308,7 +314,7 @@ bool doc_fx_out(Doc& d, int layer, const char* name) {
           d.act.ok = false;
       }
   };
-  if (const VismPack* pack = doc_vism_pack(file)) {
+  if (const auto pack = doc_vism_pack(file)) {
     for (const std::string& step : pack->steps)
       drop_keys(step, !doc_expression(d, step));
   } else {

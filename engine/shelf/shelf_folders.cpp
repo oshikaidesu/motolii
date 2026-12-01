@@ -67,8 +67,12 @@ std::string resolve_shelf_path(const std::string& raw) {
     rel = raw.substr(pos + 9);
   }
   if (!rel.empty()) {
-    const auto local = (doc_engine("..") / "shelves" / rel).lexically_normal();
-    if (std::filesystem::exists(local, wrong)) return local.generic_string();
+    const auto root = (doc_engine("..") / "shelves").lexically_normal();
+    const auto local = (root / rel).lexically_normal();
+    const auto back = local.lexically_relative(root);
+    if (!back.empty() && *back.begin() != ".." &&
+        std::filesystem::exists(local, wrong))
+      return local.generic_string();
   }
   return raw;
 }
@@ -90,10 +94,16 @@ std::vector<std::filesystem::path> doc_folders(const char* folder) {
                // engine_paths.dart)
   else if (const char* app = std::getenv("APPDATA"))
     own = std::filesystem::path(app) / "Motolii";
-#endif
+#elif defined(__linux__)
+  else if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg)
+    own = std::filesystem::path(xdg) / "motolii";
+  else if (const char* home = std::getenv("HOME"); home && *home)
+    own = std::filesystem::path(home) / ".local" / "share" / "motolii";
+#else
   else if (const char* home = std::getenv("HOME"))
     own = std::filesystem::path(home) / "Library" / "Application Support" /
           "Motolii";
+#endif
   if (own.empty()) return at;
   if (const auto old = before.find(folder); old != before.end())
     at.push_back(own / old->second);

@@ -3,7 +3,6 @@
 
 #include <cctype>
 #include <cstdlib>
-#include <regex>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -171,12 +170,52 @@ std::string wgsl_strip_ui_attributes(const std::string& code) {
 
 std::vector<ScriptParameter> wgsl_attribute_parameters(
     const std::string& code) {
-  static const std::regex kUniformRe(
-      R"(var\s*<\s*uniform\s*>\s+\w+\s*:\s*(\w+))");
   std::vector<ScriptParameter> out;
-  std::smatch um;
   std::string struct_name = "Knobs";
-  if (std::regex_search(code, um, kUniformRe)) struct_name = um[1].str();
+  // Locate `var < uniform > <ident> : <StructName>` without regex.
+  for (size_t i = 0; i < code.size();) {
+    if (code[i] == '/' && i + 1 < code.size() && code[i + 1] == '/') {
+      while (i < code.size() && code[i] != '\n') ++i;
+      continue;
+    }
+    if (code.compare(i, 3, "var") == 0 &&
+        (i == 0 || !is_ident(code[i - 1])) &&
+        (i + 3 == code.size() || !is_ident(code[i + 3]))) {
+      size_t p = i + 3;
+      auto ws = [&] {
+        while (p < code.size() && std::isspace((unsigned char)code[p])) ++p;
+      };
+      ws();
+      if (p < code.size() && code[p] == '<') {
+        ++p;
+        ws();
+        if (code.compare(p, 7, "uniform") == 0 &&
+            (p + 7 == code.size() || !is_ident(code[p + 7]))) {
+          p += 7;
+          ws();
+          if (p < code.size() && code[p] == '>') {
+            ++p;
+            ws();
+            while (p < code.size() && is_ident(code[p])) ++p;
+            ws();
+            if (p < code.size() && code[p] == ':') {
+              ++p;
+              ws();
+              const size_t tStart = p;
+              while (p < code.size() && is_ident(code[p])) ++p;
+              if (p > tStart) {
+                struct_name = code.substr(tStart, p - tStart);
+                break;
+              }
+            }
+          }
+        }
+      }
+      i = p;
+      continue;
+    }
+    ++i;
+  }
   const std::string body = find_struct_body(code, struct_name);
   if (body.empty()) return out;
 
@@ -335,6 +374,9 @@ std::vector<ScriptParameter> wgsl_attribute_parameters(
       }
       pending_kind.clear();
       pending_args.clear();
+      pending_label.clear();
+    } else {
+      // Never leak a standalone @label onto a later field.
       pending_label.clear();
     }
   }

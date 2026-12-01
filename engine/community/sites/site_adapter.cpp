@@ -1,13 +1,16 @@
+// Site format detection and lightweight JS/GLSL wrappers (zero regex).
 #include "community/sites/site_adapter.h"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <map>
-#include <regex>
+#include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -20,8 +23,21 @@ namespace motolii {
 
 namespace {
 
-// Returns `t` as a double-quoted JavaScript string literal. Carriage returns
-// are dropped.
+bool is_ident_start(char c) {
+  return std::isalpha((unsigned char)c) || c == '_';
+}
+bool is_ident_char(char c) {
+  return std::isalnum((unsigned char)c) || c == '_';
+}
+size_t skip_ws(std::string_view s, size_t i) {
+  while (i < s.size() && std::isspace((unsigned char)s[i])) ++i;
+  return i;
+}
+size_t skip_hws(std::string_view s, size_t i) {
+  while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
+  return i;
+}
+
 std::string adapter_quoted(const std::string& t) {
   std::string out = "\"";
   for (const char c : t)
@@ -33,59 +49,260 @@ std::string adapter_quoted(const std::string& t) {
   return out + "\"";
 }
 
-// Rewrites the import statements of a three.js program, which a script cannot
-// run. Imports of three become variables taken from THREE. Imports from any
-// other module become stand-ins taken from
-// __any_names.
-std::string adapter_three_imports(std::string src) {
-  src = std::regex_replace(
-      src,
-      std::regex(R"re(import\s+\*\s+as\s+(\w+)\s+from\s+['"]three['"]\s*;?)re"),
-      "var $1=globalThis.THREE;");
-  src = std::regex_replace(
-      src, std::regex(R"re(import\s+(\w+)\s+from\s+['"]three['"]\s*;?)re"),
-      "var $1=globalThis.THREE;");
-  src = std::regex_replace(
-      src,
-      std::regex(
-          R"re(import\s+(?:\*\s+as\s+)?(\w+)\s+from\s+['"][^'"]+['"]\s*;?)re"),
-      "var $1=__any_names.$1;");
-  std::string out;
-  static const std::regex named(
-      R"re(import\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]\s*;?)re");
-  auto from = std::sregex_iterator(src.begin(), src.end(), named);
-  size_t at = 0;
-  for (auto m = from; m != std::sregex_iterator(); ++m) {
-    out += src.substr(at, (size_t)m->position() - at),
-        at = (size_t)(m->position() + m->length());
-    const std::string names = std::regex_replace(
-        (*m)[1].str(), std::regex(R"((\w+)\s+as\s+(\w+))"), "$1:$2");
-    if ((*m)[2].str() == "three")
-      out += "var {" + names + "}=THREE;";
-    else
-      out += "var {" + names + "}=__any_names;";
-  }
-  return out + src.substr(at);
+// Reads a JS single/double/backtick quoted string literal starting at `p`.
+bool read_quoted(std::string_view s, size_t& p, std::string& out,
+                 bool allowBacktick = false) {
+  if (p >= s.size()) return false;
+  const char q = s[p];
+  if (q != '\'' && q != '"' && !(allowBacktick && q == '`')) return false;
+  const size_t start = p + 1;
+  const size_t end = s.find(q, start);
+  if (end == std::string_view::npos) return false;
+  out = std::string(s.substr(start, end - start));
+  p = end + 1;
+  return true;
 }
 
-// Wraps a shader body that has its own main, or a bare body such as twigl's
-// geekest mode, so that ISF's main calls it. `name` is the effect's
-// description. `before` is placed at the top of the shader, `start` runs at the
-// start of each call, and `done` runs after the shader. If the shader reads its
-// previous frame, `last` is a regex alternation of the names that texture goes
-// by, and the result is a persistent pass kept from frame to frame (PERSISTENT
-// in the ISF spec).
+// Rewrites `a as b` inside `{ ... }` into `a:b` (or `b: a` when `swap` is true).
+std::string rewrite_as_pairs(std::string_view list, bool swap) {
+  std::string out;
+  for (size_t i = 0; i < list.size();) {
+    if (is_ident_start(list[i])) {
+      const size_t aStart = i;
+      while (i < list.size() && is_ident_char(list[i])) ++i;
+      const std::string_view a = list.substr(aStart, i - aStart);
+      size_t p = skip_ws(list, i);
+      if (list.substr(p, 2) == "as" && p + 2 < list.size() &&
+          std::isspace((unsigned char)list[p + 2])) {
+        p = skip_ws(list, p + 2);
+        const size_t bStart = p;
+        while (p < list.size() && is_ident_char(list[p])) ++p;
+        if (p > bStart) {
+          const std::string_view b = list.substr(bStart, p - bStart);
+          if (swap) {
+            out.append(b.data(), b.size());
+            out += ": ";
+            out.append(a.data(), a.size());
+          } else {
+            out.append(a.data(), a.size());
+            out += ":";
+            out.append(b.data(), b.size());
+          }
+          i = p;
+          continue;
+        }
+      }
+      out.append(a.data(), a.size());
+    } else {
+      out.push_back(list[i++]);
+    }
+  }
+  return out;
+}
+
+// Rewrites ES `import` statements of a three.js program to `var` bindings from
+// `globalThis.THREE` or `__any_names` without regex.
+std::string adapter_three_imports(const std::string& src) {
+  std::string out;
+  out.reserve(src.size() + 64);
+  for (size_t i = 0; i < src.size();) {
+    if (src.compare(i, 6, "import") == 0 &&
+        (i == 0 || !is_ident_char(src[i - 1])) &&
+        (i + 6 < src.size() &&
+         (std::isspace((unsigned char)src[i + 6]) || src[i + 6] == '{'))) {
+      size_t p = skip_ws(src, i + 6);
+      auto finish_from = [&](std::string& mod) -> bool {
+        p = skip_ws(src, p);
+        if (src.compare(p, 4, "from") != 0 ||
+            (p + 4 < src.size() && is_ident_char(src[p + 4])))
+          return false;
+        p = skip_ws(src, p + 4);
+        if (!read_quoted(src, p, mod)) return false;
+        size_t q = skip_ws(src, p);
+        if (q < src.size() && src[q] == ';') p = q + 1;
+        return true;
+      };
+      if (p < src.size() && src[p] == '*') {
+        p = skip_ws(src, p + 1);
+        if (src.compare(p, 2, "as") == 0 &&
+            (p + 2 < src.size() && std::isspace((unsigned char)src[p + 2]))) {
+          p = skip_ws(src, p + 2);
+          const size_t nStart = p;
+          while (p < src.size() && is_ident_char(src[p])) ++p;
+          const std::string name = src.substr(nStart, p - nStart);
+          std::string mod;
+          if (!name.empty() && finish_from(mod)) {
+            out += mod == "three" ? ("var " + name + "=globalThis.THREE;")
+                                  : ("var " + name + "=__any_names." + name + ";");
+            i = p;
+            continue;
+          }
+        }
+      } else if (p < src.size() && src[p] == '{') {
+        const size_t close = src.find('}', p + 1);
+        if (close != std::string::npos) {
+          const std::string_view list(src.data() + p + 1, close - p - 1);
+          p = close + 1;
+          std::string mod;
+          if (finish_from(mod)) {
+            out += "var {" + rewrite_as_pairs(list, false) + "}=" +
+                   (mod == "three" ? "THREE;" : "__any_names;");
+            i = p;
+            continue;
+          }
+        }
+      } else if (p < src.size() && is_ident_start(src[p])) {
+        const size_t nStart = p;
+        while (p < src.size() && is_ident_char(src[p])) ++p;
+        const std::string name = src.substr(nStart, p - nStart);
+        std::string mod;
+        if (finish_from(mod)) {
+          out += mod == "three" ? ("var " + name + "=globalThis.THREE;")
+                                : ("var " + name + "=__any_names." + name + ";");
+          i = p;
+          continue;
+        }
+      }
+    }
+    out.push_back(src[i++]);
+  }
+  return out;
+}
+
+bool has_word(std::string_view s, const std::set<std::string_view>& words) {
+  for (size_t i = 0; i < s.size();) {
+    if (is_ident_start(s[i])) {
+      const size_t start = i;
+      while (i < s.size() && is_ident_char(s[i])) ++i;
+      if (words.count(s.substr(start, i - start))) return true;
+    } else {
+      ++i;
+    }
+  }
+  return false;
+}
+
+bool has_call_of(std::string_view s, const std::set<std::string_view>& fns) {
+  for (size_t i = 0; i < s.size();) {
+    if (is_ident_start(s[i])) {
+      const size_t start = i;
+      while (i < s.size() && is_ident_char(s[i])) ++i;
+      if (fns.count(s.substr(start, i - start))) {
+        const size_t p = skip_ws(s, i);
+        if (p < s.size() && s[p] == '(') return true;
+      }
+    } else {
+      ++i;
+    }
+  }
+  return false;
+}
+
+bool has_void_main(std::string_view s) {
+  for (size_t i = 0; i < s.size();) {
+    if (is_ident_start(s[i])) {
+      const size_t start = i;
+      while (i < s.size() && is_ident_char(s[i])) ++i;
+      if (s.substr(start, i - start) == "void") {
+        size_t p = skip_ws(s, i);
+        if (s.substr(p, 4) == "main" &&
+            (p + 4 == s.size() || !is_ident_char(s[p + 4]))) {
+          p = skip_ws(s, p + 4);
+          if (p < s.size() && s[p] == '(') return true;
+        }
+      }
+    } else {
+      ++i;
+    }
+  }
+  return false;
+}
+
+// Replaces `void main([void])` with `replacement`. Returns true if any replaced.
+bool replace_void_main_sig(std::string& s, const std::string& replacement) {
+  bool found = false;
+  std::string out;
+  out.reserve(s.size() + 16);
+  for (size_t i = 0; i < s.size();) {
+    if (is_ident_start(s[i])) {
+      const size_t start = i;
+      while (i < s.size() && is_ident_char(s[i])) ++i;
+      if (std::string_view(s.data() + start, i - start) == "void") {
+        size_t p = skip_ws(s, i);
+        if (std::string_view(s).substr(p, 4) == "main" &&
+            (p + 4 == s.size() || !is_ident_char(s[p + 4]))) {
+          p = skip_ws(s, p + 4);
+          if (p < s.size() && s[p] == '(') {
+            size_t q = skip_ws(s, p + 1);
+            if (std::string_view(s).substr(q, 4) == "void" &&
+                (q + 4 == s.size() || !is_ident_char(s[q + 4])))
+              q = skip_ws(s, q + 4);
+            if (q < s.size() && s[q] == ')') {
+              out += replacement;
+              i = q + 1;
+              found = true;
+              continue;
+            }
+          }
+        }
+      }
+      out.append(s.data() + start, i - start);
+    } else {
+      out.push_back(s[i++]);
+    }
+  }
+  if (found) s = std::move(out);
+  return found;
+}
+
+// Rewrites calls matching `fn(arg, ...)` where `fn` is in `fns` and `arg`
+// satisfies `argMatches` to `replacement` (which ends with `(` or `,`).
+bool rewrite_texture_first_arg(
+    std::string& s, const std::set<std::string_view>& fns,
+    const std::function<bool(std::string_view)>& argMatches,
+    const std::string& replacement) {
+  bool hit = false;
+  std::string out;
+  out.reserve(s.size() + 32);
+  for (size_t i = 0; i < s.size();) {
+    if (is_ident_start(s[i])) {
+      const size_t start = i;
+      while (i < s.size() && is_ident_char(s[i])) ++i;
+      const std::string_view fn(s.data() + start, i - start);
+      if (fns.count(fn)) {
+        size_t p = skip_ws(s, i);
+        if (p < s.size() && s[p] == '(') {
+          size_t a = skip_ws(s, p + 1), aEnd = a;
+          while (aEnd < s.size() && is_ident_char(s[aEnd])) ++aEnd;
+          size_t comma = skip_ws(s, aEnd);
+          if (aEnd > a && argMatches(std::string_view(s.data() + a, aEnd - a)) &&
+              comma < s.size() && s[comma] == ',') {
+            out += replacement;
+            i = comma + 1;
+            hit = true;
+            continue;
+          }
+        }
+      }
+      out.append(fn.data(), fn.size());
+    } else {
+      out.push_back(s[i++]);
+    }
+  }
+  if (hit) s = std::move(out);
+  return hit;
+}
+
 std::string adapter_called(const std::string& name, std::string body,
-                           const std::string& last, const std::string& before,
-                           const std::string& start, const std::string& done) {
-  static const std::regex hasMain(R"(\bvoid\s+main\s*\(\s*(void)?\s*\))");
-  const std::regex past(R"(\b(?:texture|texture2D)\s*\(\s*(?:)" + last +
-                        R"()\s*,)");
-  const bool persistent = std::regex_search(body, past);
-  body = std::regex_replace(body, past, "texture(isf_img_adapter_last,");
-  body = std::regex_search(body, hasMain)
-             ? std::regex_replace(body, hasMain, "void adapter_main()")
-             : "void adapter_main(){\n" + body + "\n}";
+                           const std::set<std::string_view>& pastNames,
+                           const std::string& before, const std::string& start,
+                           const std::string& done) {
+  const bool persistent = rewrite_texture_first_arg(
+      body, {"texture", "texture2D"},
+      [&](std::string_view a) { return pastNames.count(a) > 0; },
+      "texture(isf_img_adapter_last,");
+  if (!replace_void_main_sig(body, "void adapter_main()"))
+    body = "void adapter_main(){\n" + body + "\n}";
   return "/*{\"ISFVSN\":\"2\",\"DESCRIPTION\":\"" + name +
          "\",\"CATEGORIES\":[\"Shadertoy\"],\"INPUTS\":[]" +
          (persistent ? ",\"PASSES\":[{\"TARGET\":\"adapter_last\","
@@ -96,6 +313,189 @@ std::string adapter_called(const std::string& name, std::string body,
                        "last,gl_FragCoord.xy/RENDERSIZE);return;}"
                      : "") +
          start + "adapter_main();" + done + "}\n";
+}
+
+// Strips `#version` / `#extension` lines and matching top-level declarations
+// (`precision`, `uniform`, `varying`, `out`, `layout(...) out`).
+std::string strip_glsl_lines(
+    const std::string& src, bool stripVersion, bool stripExtension,
+    bool stripPrecision,
+    const std::function<bool(std::string_view, std::string_view,
+                             std::string_view)>& dropDecl) {
+  // First strip #version / #extension lines.
+  std::string step1;
+  step1.reserve(src.size());
+  for (size_t i = 0; i < src.size();) {
+    const size_t end = src.find('\n', i);
+    const size_t next = end == std::string::npos ? src.size() : end + 1;
+    const std::string_view line(src.data() + i, next - i);
+    const size_t p = skip_hws(line, 0);
+    bool drop = false;
+    if (p < line.size() && line[p] == '#') {
+      if (stripVersion && line.substr(p + 1, 7) == "version") drop = true;
+      if (stripExtension && line.substr(p + 1, 9) == "extension") drop = true;
+    }
+    if (!drop)
+      step1.append(line.data(), line.size());
+    else if (end != std::string::npos)
+      step1.push_back('\n');
+    i = next;
+  }
+
+  // Next strip matching declarations (`[layout(...)] kw type name ;`).
+  std::string out;
+  out.reserve(step1.size());
+  for (size_t i = 0; i < step1.size();) {
+    if (is_ident_start(step1[i])) {
+      const size_t start = i;
+      size_t p = i;
+      while (p < step1.size() && is_ident_char(step1[p])) ++p;
+      std::string_view kw(step1.data() + start, p - start);
+      if (kw == "layout") {
+        size_t q = skip_ws(step1, p);
+        if (q < step1.size() && step1[q] == '(') {
+          const size_t rp = step1.find(')', q + 1);
+          if (rp != std::string::npos) {
+            size_t kStart = skip_ws(step1, rp + 1), kEnd = kStart;
+            while (kEnd < step1.size() && is_ident_char(step1[kEnd])) ++kEnd;
+            const std::string_view k2(step1.data() + kStart, kEnd - kStart);
+            if (k2 == "out") {
+              size_t tStart = skip_ws(step1, kEnd), tEnd = tStart;
+              while (tEnd < step1.size() && is_ident_char(step1[tEnd])) ++tEnd;
+              size_t nStart = skip_ws(step1, tEnd), nEnd = nStart;
+              while (nEnd < step1.size() && is_ident_char(step1[nEnd])) ++nEnd;
+              size_t semi = skip_ws(step1, nEnd);
+              if (semi < step1.size() && step1[semi] == ';' &&
+                  dropDecl("layout_out",
+                           std::string_view(step1.data() + tStart, tEnd - tStart),
+                           std::string_view(step1.data() + nStart,
+                                            nEnd - nStart))) {
+                i = semi + 1;
+                continue;
+              }
+            }
+          }
+        }
+      }
+      if (stripPrecision && kw == "precision") {
+        size_t tStart = skip_ws(step1, p), tEnd = tStart;
+        while (tEnd < step1.size() && is_ident_char(step1[tEnd])) ++tEnd;
+        size_t nStart = skip_ws(step1, tEnd), nEnd = nStart;
+        while (nEnd < step1.size() && is_ident_char(step1[nEnd])) ++nEnd;
+        size_t semi = skip_ws(step1, nEnd);
+        if (tEnd > tStart && nEnd > nStart && semi < step1.size() &&
+            step1[semi] == ';') {
+          i = semi + 1;
+          continue;
+        }
+      }
+      if (kw == "uniform" || kw == "varying" || kw == "out") {
+        size_t tStart = skip_ws(step1, p), tEnd = tStart;
+        while (tEnd < step1.size() && is_ident_char(step1[tEnd])) ++tEnd;
+        size_t nStart = skip_ws(step1, tEnd), nEnd = nStart;
+        while (nEnd < step1.size() && is_ident_char(step1[nEnd])) ++nEnd;
+        size_t semi = skip_ws(step1, nEnd);
+        if (tStart > p && tEnd > tStart && nStart > tEnd && nEnd > nStart &&
+            semi < step1.size() && step1[semi] == ';' &&
+            dropDecl(kw,
+                     std::string_view(step1.data() + tStart, tEnd - tStart),
+                     std::string_view(step1.data() + nStart, nEnd - nStart))) {
+          i = semi + 1;
+          continue;
+        }
+      }
+      out.append(kw.data(), kw.size());
+      i = p;
+    } else {
+      out.push_back(step1[i++]);
+    }
+  }
+  return out;
+}
+
+bool is_bundled_library_name(std::string_view base) {
+  static const std::set<std::string_view> kOurs = {
+      "p5.js",           "p5.min.js",       "p5.sound.js",     "p5.sound.min.js",
+      "p5.dom.js",       "p5.dom.min.js",   "three.js",        "three.min.js",
+      "three.module.js", "three.module.min.js", "three.core.js", "three.core.min.js"};
+  return kOurs.count(base) > 0;
+}
+
+bool has_uniform_matching(
+    std::string_view s,
+    const std::function<bool(std::string_view, std::string_view)>& pred) {
+  for (size_t i = 0; i < s.size();) {
+    if (is_ident_start(s[i])) {
+      const size_t start = i;
+      while (i < s.size() && is_ident_char(s[i])) ++i;
+      if (s.substr(start, i - start) == "uniform") {
+        size_t tStart = skip_ws(s, i), tEnd = tStart;
+        while (tEnd < s.size() && is_ident_char(s[tEnd])) ++tEnd;
+        size_t nStart = skip_ws(s, tEnd), nEnd = nStart;
+        while (nEnd < s.size() && is_ident_char(s[nEnd])) ++nEnd;
+        if (tStart > i && tEnd > tStart && nStart > tEnd && nEnd > nStart &&
+            pred(s.substr(tStart, tEnd - tStart),
+                 s.substr(nStart, nEnd - nStart)))
+          return true;
+      }
+    } else {
+      ++i;
+    }
+  }
+  return false;
+}
+
+bool has_dweet_member(std::string_view s) {
+  for (size_t i = 0; i < s.size();) {
+    if (is_ident_start(s[i])) {
+      const size_t start = i;
+      while (i < s.size() && is_ident_char(s[i])) ++i;
+      const std::string_view tok = s.substr(start, i - start);
+      if ((tok == "x" || tok == "c") && i + 1 < s.size() && s[i] == '.' &&
+          is_ident_char(s[i + 1]))
+        return true;
+      if (tok == "with") {
+        size_t p = skip_ws(s, i);
+        if (p < s.size() && s[p] == '(') {
+          p = skip_ws(s, p + 1);
+          if (p < s.size() && s[p] == 'x') {
+            p = skip_ws(s, p + 1);
+            if (p < s.size() && s[p] == ')') return true;
+          }
+        }
+      }
+    } else {
+      ++i;
+    }
+  }
+  return false;
+}
+
+bool has_paper_markers(std::string_view s) {
+  static const std::set<std::string_view> kPaperClasses = {
+      "Path", "Point", "Group", "Raster", "PointText", "Layer", "Size"};
+  for (size_t i = 0; i < s.size();) {
+    if (is_ident_start(s[i])) {
+      const size_t start = i;
+      while (i < s.size() && is_ident_char(s[i])) ++i;
+      const std::string_view tok = s.substr(start, i - start);
+      if (tok == "new") {
+        size_t p = skip_ws(s, i), pEnd = p;
+        while (pEnd < s.size() && is_ident_char(s[pEnd])) ++pEnd;
+        if (p > i && kPaperClasses.count(s.substr(p, pEnd - p))) return true;
+      } else if (tok == "function") {
+        size_t p = skip_ws(s, i), pEnd = p;
+        while (pEnd < s.size() && is_ident_char(s[pEnd])) ++pEnd;
+        if (p > i && s.substr(p, pEnd - p) == "onFrame") return true;
+      } else if ((tok == "view" || tok == "project") && i < s.size() &&
+                 s[i] == '.') {
+        return true;
+      }
+    } else {
+      ++i;
+    }
+  }
+  return false;
 }
 
 }  // namespace
@@ -125,54 +525,43 @@ std::string adapter_name(const std::string& form) {
 }
 
 std::string adapter_form(const std::string& t) {
-  static const std::regex twigl(R"(\bFC\b|\buniform\s+vec2\s+r\s*;)"),
-      sandbox(R"(\buniform\s+\w+\s+(u_)?(time|resolution)\b)"),
-      hydra(R"(\b(osc|noise|voronoi|shape|gradient|solid|src)\s*\()"),
-      member(R"(\b[xc]\.\w|\bwith\s*\(\s*x\s*\))"), tixy(R"(\b[tixy]\b)"),
-      paper(
-          R"(\bnew\s+(Path|Point|Group|Raster|PointText|Layer|Size)\b|\bview\.|\bfunction\s+onFrame\b|\bproject\.)");
-  // Subtitles and lyrics, as FFmpeg's own probe tells them
-  // (community/subtitles).
   if (!subtitles_format(t).empty()) return "subtitles";
-  // An SVG file's text, as copied from a page's source or an icon site: it
-  // begins with its root element, or an XML declaration before it. Its own
-  // CSS may have keyframes (community/css plays them).
   const size_t first = t.find_first_not_of(" \t\r\n\xEF\xBB\xBF");
   if (first != std::string::npos &&
       (t.compare(first, 4, "<svg") == 0 || t.compare(first, 5, "<?xml") == 0) &&
       adapter_has(t, "</svg>"))
     return "svg";
-  // CSS animations, as a CodePen pen's CSS is copied: keyframes, and no
-  // JavaScript around them (community/css moves a text's letters with it).
   if (adapter_has(t, "@keyframes") && !adapter_has(t, "function") &&
       !adapter_has(t, "=>"))
     return "css";
   if (adapter_has(t, "\"ISFVSN\"") || adapter_has(t, "\"INPUTS\"") ||
       adapter_has(t, "\"CATEGORIES\"") || adapter_has(t, "function each"))
     return "";
-  // An After Effects expression as it is posted: a few lines that end in a
-  // value, with names only After Effects has
-  // (ae-expressions.docsforadobe.dev), or a head that says which property it
-  // is on (`// --property:rotation`). A file of ours that holds one says
-  // AE.compile itself and is run as it is.
-  static const std::regex after_effects(
-      R"(\b(wiggle|loopOut|loopIn|valueAtTime|seedRandom|posterizeTime)\s*\(|\bthisComp\b|\bthisLayer\b)");
-  if ((std::regex_search(t, after_effects) || adapter_has(t, "--property:")) &&
-      !adapter_has(t, "AE.compile") && !adapter_has(t, "function relate") &&
-      !adapter_has(t, "function force") && !adapter_has(t, "function draw") &&
-      !adapter_has(t, "function setup"))
+  const bool isAe =
+      has_call_of(t, {"wiggle", "loopOut", "loopIn", "valueAtTime",
+                      "seedRandom", "posterizeTime"}) ||
+      has_word(t, {"thisComp", "thisLayer"}) || adapter_has(t, "--property:");
+  if (isAe && !adapter_has(t, "AE.compile") &&
+      !adapter_has(t, "function relate") && !adapter_has(t, "function force") &&
+      !adapter_has(t, "function draw") && !adapter_has(t, "function setup"))
     return "after_effects";
-  // three.js Shading Language: a page's script whose material is made of
-  // nodes (community/three/tsl_shelf.h writes it as shelf files). Before
-  // "three", which is a scene of plain materials.
   if (adapter_has(t, "three/tsl") || adapter_has(t, "NodeMaterial") ||
       adapter_has(t, "colorNode") || adapter_has(t, "positionNode"))
     return "tsl";
-  if (adapter_has(t, "mainImage")) return "shadertoy";
+  if (adapter_has(t, "void mainImage") &&
+      !adapter_has(t, "function draw") && !adapter_has(t, "function setup") &&
+      !adapter_has(t, "createCanvas"))
+    return "shadertoy";
   if (adapter_has(t, "gl_FragColor") && adapter_has(t, "void main") &&
-      std::regex_search(t, sandbox))
+      has_uniform_matching(t, [](std::string_view, std::string_view n) {
+        return n == "time" || n == "u_time" || n == "resolution" ||
+               n == "u_resolution";
+      }))
     return "sandbox";
-  if (adapter_has(t, ".out(") && std::regex_search(t, hydra)) return "hydra";
+  if (adapter_has(t, ".out(") &&
+      has_call_of(t, {"osc", "noise", "voronoi", "shape", "gradient", "solid",
+                      "src"}))
+    return "hydra";
   if (adapter_has(t, "THREE.") || adapter_has(t, "from 'three'") ||
       adapter_has(t, "from \"three\""))
     return "three";
@@ -180,27 +569,31 @@ std::string adapter_form(const std::string& t) {
   if (adapter_has(t, "new Turtle(") || adapter_has(t, "extends Turtle") ||
       adapter_has(t, "Canvas.setpenopacity("))
     return "turtle";
-  const bool sketch = adapter_has(t, "function draw") ||
-                      adapter_has(t, "function setup") ||
-                      adapter_has(t, "createCanvas");
-  if (sketch) return "";
+  if (adapter_has(t, "function draw") || adapter_has(t, "function setup") ||
+      adapter_has(t, "createCanvas"))
+    return "";
   if (adapter_has(t, "fGlobalTime") || adapter_has(t, "v2Resolution"))
     return "bonzomatic";
+  const bool isTwigl =
+      has_word(t, {"FC"}) ||
+      has_uniform_matching(t, [](std::string_view ty, std::string_view n) {
+        return ty == "vec2" && n == "r";
+      });
   if (adapter_has(t, "vec") && !adapter_has(t, "=>") &&
       !adapter_has(t, "function") &&
-      (std::regex_search(t, twigl) || adapter_has(t, "gl_FragCoord") ||
+      (isTwigl || adapter_has(t, "gl_FragCoord") ||
        adapter_has(t, "gl_FragColor")))
     return "twigl";
-  if (std::regex_search(t, paper)) return "paper";
+  if (has_paper_markers(t)) return "paper";
   if (adapter_has(t, "getContext")) return "canvas";
-  // A dweet packed into wide characters. Dwitter's own players unpack it by
-  // running it.
   if (t.size() <= 900 &&
-      (adapter_has(t, "unescape(escape`") || std::regex_search(t, member)))
+      (adapter_has(t, "unescape(escape`") || has_dweet_member(t)))
     return "dweet";
+  const size_t firstNonWs = t.find_first_not_of(" \t\r\n");
   if (t.size() <= 120 && t.find('\n') == t.rfind('\n') &&
+      (firstNonWs == std::string::npos || t[firstNonWs] != '{') &&
       !adapter_has(t, ";") && !adapter_has(t, "function") &&
-      std::regex_search(t, tixy))
+      has_word(t, {"t", "i", "x", "y"}))
     return "tixy";
   return "";
 }
@@ -216,32 +609,52 @@ std::string adapter_library(const std::string& form) {
 std::string adapter_page(
     const std::string& t, const std::filesystem::path& beside,
     const std::function<std::string(const std::string&)>& fetched) {
-  static const std::regex named(R"re(\bsrc\s*=\s*['"]([^'"]+)['"])re"),
-      ours(R"re(^(p5(\.sound|\.dom)?|three(\.module|\.core)?)(\.min)?\.js$)re");
   std::string out, needs;
   for (size_t at = t.find("<script"); at != std::string::npos;
        at = t.find("<script", at)) {
-    const size_t head = t.find('>', at), end = head == std::string::npos
-                                                   ? head
-                                                   : t.find("</script>", head);
+    const size_t head = t.find('>', at),
+                 end = head == std::string::npos ? head
+                                                 : t.find("</script>", head);
     if (end == std::string::npos) break;
     const std::string tag = t.substr(at, head - at);
-    std::smatch name;
-    const bool told = std::regex_search(tag, name, named);
-    const std::string src = told ? name[1].str() : "",
-                      base = std::filesystem::path(src.substr(0, src.find('?')))
-                                 .filename()
-                                 .generic_string();
+    std::string src;
+    bool told = false;
+    for (size_t i = 0; i < tag.size();) {
+      if (is_ident_start(tag[i])) {
+        const size_t start = i;
+        while (i < tag.size() && is_ident_char(tag[i])) ++i;
+        if (std::string_view(tag.data() + start, i - start) == "src") {
+          size_t p = skip_ws(tag, i);
+          if (p < tag.size() && tag[p] == '=') {
+            p = skip_ws(tag, p + 1);
+            if (read_quoted(tag, p, src)) {
+              told = true;
+              break;
+            }
+          }
+        }
+      } else {
+        ++i;
+      }
+    }
+    const std::string base =
+        std::filesystem::path(src.substr(0, src.find('?')))
+            .filename()
+            .generic_string();
     if (std::error_code wrong; told && adapter_has(src, "://")) {
       if (const std::string got = fetched && !adapter_has(tag, "module") &&
-                                          !std::regex_match(base, ours)
+                                          !is_bundled_library_name(base)
                                       ? fetched(src)
                                       : "";
           !got.empty())
         needs += "//! needs " + got + "\n";
-    } else if (told && !beside.empty() && !std::regex_match(base, ours) &&
-               std::filesystem::is_regular_file(beside / src, wrong)) {
-      out += read_text(beside / src) + "\n";
+    } else if (told && !beside.empty() && !is_bundled_library_name(base)) {
+      const std::filesystem::path rel(src);
+      bool escapes = rel.is_absolute();
+      for (const auto& part : rel.lexically_normal())
+        if (part == "..") escapes = true;
+      if (!escapes && std::filesystem::is_regular_file(beside / rel, wrong))
+        out += read_text(beside / rel) + "\n";
     } else if (!told &&
                (!adapter_has(tag, "type=") || adapter_has(tag, "module") ||
                 adapter_has(tag, "javascript")))
@@ -253,50 +666,113 @@ std::string adapter_page(
 
 std::vector<std::string> adapter_needs(const std::string& text) {
   std::vector<std::string> out;
-  for (size_t at = 0; text.compare(at, 9, "//! needs") == 0;) {
+  for (size_t at = 0; text.compare(at, 10, "//! needs ") == 0;) {
     const size_t end = text.find('\n', at);
     if (end == std::string::npos) break;
-    out.push_back(text.substr(at + 10, end - at - 10)), at = end + 1;
+    std::string item = text.substr(at + 10, end - at - 10);
+    while (!item.empty() && (item.back() == '\r' || item.back() == ' '))
+      item.pop_back();
+    if (!item.empty()) out.push_back(std::move(item));
+    at = end + 1;
   }
   return out;
 }
 
 std::string adapter_shader_files(const std::string& text,
                                  const std::filesystem::path& beside) {
-  static const std::regex load(
-      R"re(\bloadShader\s*\(\s*['"`]([^'"`]+)['"`]\s*,\s*['"`]([^'"`]+)['"`]\s*(?:,[^)]*)?\))re");
-  const auto file = [&](const std::string& name) {
-    return read_text(beside / name);
+  const auto file = [&](const std::string& name) -> std::string {
+    const std::filesystem::path rel(name);
+    if (rel.is_absolute()) return "";
+    for (const auto& part : rel.lexically_normal())
+      if (part == "..") return "";
+    return read_text(beside / rel);
   };
   std::string out;
-  size_t at = 0;
-  for (std::sregex_iterator m(text.begin(), text.end(), load), end; m != end;
-       ++m) {
-    const std::string vert = file((*m)[1]), frag = file((*m)[2]);
-    out +=
-        text.substr(at, (size_t)m->position() - at) +
-        (vert.empty() || frag.empty() ? m->str()
-                                      : "createShader(" + adapter_quoted(vert) +
-                                            "," + adapter_quoted(frag) + ")");
-    at = (size_t)(m->position() + m->length());
+  out.reserve(text.size());
+  for (size_t i = 0; i < text.size();) {
+    if (is_ident_start(text[i])) {
+      const size_t start = i;
+      while (i < text.size() && is_ident_char(text[i])) ++i;
+      if (std::string_view(text.data() + start, i - start) == "loadShader") {
+        size_t p = skip_ws(text, i);
+        if (p < text.size() && text[p] == '(') {
+          p = skip_ws(text, p + 1);
+          std::string vPath, fPath;
+          if (read_quoted(text, p, vPath, true)) {
+            p = skip_ws(text, p);
+            if (p < text.size() && text[p] == ',') {
+              p = skip_ws(text, p + 1);
+              if (read_quoted(text, p, fPath, true)) {
+                const size_t rp = text.find(')', p);
+                if (rp != std::string::npos) {
+                  const std::string vert = file(vPath), frag = file(fPath);
+                  if (!vert.empty() && !frag.empty()) {
+                    out += "createShader(" + adapter_quoted(vert) + "," +
+                           adapter_quoted(frag) + ")";
+                    i = rp + 1;
+                    continue;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      out.append(text.data() + start, i - start);
+    } else {
+      out.push_back(text[i++]);
+    }
   }
-  return out + text.substr(at);
+  return out;
 }
 
 void adapter_files(const std::string& text, const std::filesystem::path& beside,
                    const std::filesystem::path& saved) {
-  static const std::regex load(
-      R"re(\b(?:load(?:Image|Table|JSON|Strings|XML|Bytes)|fetch|d3\.(?:csv|tsv|json|text))\s*\(\s*['"`]([^'"`]+)['"`])re");
+  static const std::set<std::string_view> kLoadFns = {
+      "loadImage", "loadTable", "loadJSON", "loadStrings",
+      "loadXML",   "loadBytes", "fetch"};
+  static const std::set<std::string_view> kD3Fns = {"csv", "tsv", "json",
+                                                    "text"};
   std::error_code wrong;
-  for (std::sregex_iterator m(text.begin(), text.end(), load), end; m != end;
-       ++m) {
-    const std::filesystem::path from = beside / (*m)[1].str(),
-                                to = saved.parent_path() / saved.stem();
-    if (!std::filesystem::is_regular_file(from, wrong)) continue;
-    std::filesystem::create_directories(to, wrong);
-    std::filesystem::copy_file(
-        from, to / from.filename(),
-        std::filesystem::copy_options::overwrite_existing, wrong);
+  for (size_t i = 0; i < text.size();) {
+    if (is_ident_start(text[i])) {
+      const size_t start = i;
+      while (i < text.size() && is_ident_char(text[i])) ++i;
+      const std::string_view tok(text.data() + start, i - start);
+      bool matched = kLoadFns.count(tok) > 0;
+      size_t p = i;
+      if (!matched && tok == "d3" && p < text.size() && text[p] == '.') {
+        ++p;
+        const size_t mStart = p;
+        while (p < text.size() && is_ident_char(text[p])) ++p;
+        matched = kD3Fns.count(std::string_view(text.data() + mStart, p - mStart)) > 0;
+      }
+      if (matched) {
+        p = skip_ws(text, p);
+        if (p < text.size() && text[p] == '(') {
+          p = skip_ws(text, p + 1);
+          std::string rel;
+          if (read_quoted(text, p, rel, true)) {
+            const std::filesystem::path relPath(rel);
+            bool escapes = relPath.is_absolute();
+            for (const auto& part : relPath.lexically_normal())
+              if (part == "..") escapes = true;
+            const std::filesystem::path from = escapes ? std::filesystem::path{} : (beside / relPath),
+                                        to = saved.parent_path() / saved.stem();
+            if (!from.empty() && std::filesystem::is_regular_file(from, wrong)) {
+              std::filesystem::create_directories(to, wrong);
+              std::filesystem::copy_file(
+                  from, to / from.filename(),
+                  std::filesystem::copy_options::overwrite_existing, wrong);
+            }
+            i = p;
+            continue;
+          }
+        }
+      }
+    } else {
+      ++i;
+    }
   }
 }
 
@@ -304,21 +780,16 @@ std::string adapter_library_text(const std::string& form, std::string text) {
   if (form != "three") return text;
   const size_t at = text.rfind("export {");
   if (at == std::string::npos) return text;
-  const std::string names = text.substr(at + 8, text.rfind('}') - at - 8);
+  const size_t close = text.rfind('}');
+  if (close == std::string::npos || close <= at + 8) return text;
+  const std::string_view names(text.data() + at + 8, close - at - 8);
   return text.substr(0, at) + "globalThis.THREE = {" +
-         std::regex_replace(names, std::regex(R"((\w+) as (\w+))"), "$2: $1") +
-         "};\n";
+         rewrite_as_pairs(names, true) + "};\n";
 }
 
 std::string adapter_js(const std::string& src, const std::string& form) {
   const std::string body = "function __adapter_body(){" + src +
                            "\n;return typeof walk=='function'?walk:null}\n";
-  // Subtitles: libass draws any moment on its own, so __paints asks it for
-  // frame f alone and keeps no frames (community/subtitles; p5_stand.h's
-  // __paints draws every frame up to f). Set in setup(), which runs after
-  // p5_stand.h is read. Drawn so that the canvas's long side
-  // is 1920, a new project's (app/lib/bridge/motolii.dart, entry/edit.cpp):
-  // pixelDensity() lets the stage place it at its size (canvas_sketch.cpp).
   if (form == "subtitles")
     return "function setup(){const "
            "w=__subtitles_size[0],h=__subtitles_size[1];createCanvas(w,h);"
@@ -330,14 +801,6 @@ std::string adapter_js(const std::string& src, const std::string& form) {
            "p=__canvas.take()[1],a=new "
            "Float64Array(p.length+1);a[0]=1;a.set(p,1);return a}}function "
            "draw(){}\n";
-  // An After Effects expression: compiled once as it was posted (ae_expr.h) and
-  // called for each copy, on the property its head names
-  // (`// --property:position`, rotation, scale or opacity) or, with none named,
-  // on position when it gives a pair and rotation when it gives one number.
-  // After Effects counts in the composition's pixels from its top left corner,
-  // y down, turns clockwise, scale and opacity in percent: the copy's own
-  // values are handed over so, and what comes back is said as what `each`
-  // returns. A slider of the head is effect("Label")("Slider").
   if (form == "after_effects") {
     std::string text = "\"";
     for (const char c : src) {
@@ -348,18 +811,18 @@ std::string adapter_js(const std::string& src, const std::string& form) {
         text += c;
     }
     text += '"';
-    static const std::regex named(R"(//\s*--property:\s*(\w+))");
-    std::smatch on;
-    const std::string property =
-        std::regex_search(src, on, named) ? on[1].str() : "";
-    // After Effects runs an expression once for its layer; one letter at a time
-    // only where it counts them (index, textIndex, textTotal). So an expression
-    // that names none of those moves the layer whole: it is given the layer's
-    // own place, and every copy is moved by what it adds: a turn or a scale
-    // carries each copy round the layer's own point (ox, oy: how far the copy
-    // stands from it; 0 for an expression that counts).
-    static const std::regex counts(R"(\b(index|textIndex|textTotal)\b)");
-    const std::string each = std::regex_search(src, counts) ? "i" : "-1";
+    std::string property;
+    for (size_t p = 0; (p = src.find("--property:", p)) != std::string::npos;
+         p += 11) {
+      size_t q = skip_hws(src, p + 11), qEnd = q;
+      while (qEnd < src.size() && is_ident_char(src[qEnd])) ++qEnd;
+      if (qEnd > q) {
+        property = src.substr(q, qEnd - q);
+        break;
+      }
+    }
+    const std::string each =
+        has_word(src, {"index", "textIndex", "textTotal"}) ? "i" : "-1";
     return "const __ae=AE.compile(" + text + "),__ae_on='" + property +
            "';\n"
            "function each(i,n,t,k){const px=k.px||1,W=k.wide||1920,"
@@ -372,7 +835,6 @@ std::string adapter_js(const std::string& src, const std::string& form) {
            "count:k.numLayers||n,textIndex:i+1,textTotal:n,time:k.time,k,"
            "effect:name=>param=>{const v=k[AE.name(name).toLowerCase()];"
            "return v!==undefined?v:undefined}};\n"
-           // Keep latest evaluation for the Code tab inspector.
            "const keep=v=>{globalThis.__ae_last=v;const a=globalThis.__ae_at||"
            "(globalThis.__ae_at=new Map());a.set(Math.round(v.time*1000),v);"
            "if(a.size>3600)a.delete(a.keys().next().value)};\n"
@@ -458,8 +920,6 @@ std::string adapter_js(const std::string& src, const std::string& form) {
 std::string adapter_isf(const std::string& text) {
   const std::string form = adapter_form(text);
   if (form == "shadertoy") {
-    // A single tab, as copied. Every iChannel reads the image the effect is
-    // applied to.
     AdapterTab tab;
     tab.name = "Image", tab.code = adapter_toy_clean(text);
     const bool reads = adapter_has(text, "iChannel");
@@ -467,37 +927,33 @@ std::string adapter_isf(const std::string& text) {
     return adapter_tabs_isf("", {tab}, reads);
   }
   if (form == "bonzomatic") {
-    static const std::regex output(
-        R"(\blayout\s*\([^)]*\)\s*out\s+vec4\s+(\w+)\s*;)");
-    std::smatch said;
-    const std::string out =
-        std::regex_search(text, said, output) ? said[1].str() : "out_color";
-    static const std::regex samplerUniform(
-        R"(\buniform\s+sampler[12]D\s+(\w+)\s*;)");
-    // Names of its sound and image inputs, whatever they are called. Reads of
-    // them return nothing here.
-    std::string none = "texFFT\\w*";
-    for (std::sregex_iterator at(text.begin(), text.end(), samplerUniform), end;
-         at != end; ++at)
-      if ((*at)[1] != "texPreviousFrame") none += "|" + (*at)[1].str();
-    std::string body = std::regex_replace(
-        text,
-        std::regex(
-            R"(#version[^\n]*|\buniform\s+\w+\s+(?:fGlobalTime|fFrameTime|v2Resolution)\s*;)"),
-        "");
-    body = std::regex_replace(std::regex_replace(body, output, ""),
-                              samplerUniform, "");
-    body = std::regex_replace(
-        body,
-        std::regex(
-            R"(\b(?:texture|texture2D|texture1D|textureLod|texelFetch)\s*\(\s*(?:)" +
-            none + R"()\s*,)"),
+    std::string out = "out_color";
+    std::set<std::string> noneSamplers;
+    std::string body = strip_glsl_lines(
+        text, true, false, false,
+        [&](std::string_view kw, std::string_view ty, std::string_view n) {
+          if (kw == "layout_out" && ty == "vec4") {
+            out = std::string(n);
+            return true;
+          }
+          if (kw == "uniform" && (ty == "sampler1D" || ty == "sampler2D")) {
+            if (n != "texPreviousFrame") noneSamplers.insert(std::string(n));
+            return true;
+          }
+          if (kw == "uniform" &&
+              (n == "fGlobalTime" || n == "fFrameTime" || n == "v2Resolution"))
+            return true;
+          return false;
+        });
+    rewrite_texture_first_arg(
+        body, {"texture", "texture2D", "texture1D", "textureLod", "texelFetch"},
+        [&](std::string_view a) {
+          return a.rfind("texFFT", 0) == 0 ||
+                 noneSamplers.count(std::string(a)) > 0;
+        },
         "adapter_none(");
-    // The globals are variables assigned at the start rather than macros,
-    // because a Bonzomatic shader usually begins with `#define time
-    // fGlobalTime`.
     return adapter_called(
-        "Bonzomatic", body, "texPreviousFrame",
+        "Bonzomatic", body, {"texPreviousFrame"},
         "float fGlobalTime,fFrameTime;vec2 v2Resolution;float "
         "adapter_now(){return TIME;}vec2 adapter_size(){return "
         "RENDERSIZE;}\nvec4 " +
@@ -511,20 +967,20 @@ std::string adapter_isf(const std::string& text) {
         "gl_FragColor=vec4(" + out + ".rgb,1.);");
   }
   if (form == "twigl") {
-    static const std::regex own(R"(\bvoid\s+main\s*\()"), frag(R"(\bFC\b)");
-    std::string body = std::regex_replace(
-        text,
-        std::regex(
-            R"(#version[^\n]*|\bprecision\s+\w+\s+\w+\s*;|\buniform\s+\w+\s+(?:r|m|t|f|s|b|resolution|mouse|time|backbuffer)\s*;|\bout\s+vec4\s+(?:o|outColor)\s*;)"),
-        "");
-    // The helper functions belong to twigl's geekest mode only. A shader with
-    // its own main that does not use FC does not get them.
+    static const std::set<std::string_view> kTwiglUniforms = {
+        "r", "m", "t", "f", "s", "b", "resolution", "mouse", "time", "backbuffer"};
+    std::string body = strip_glsl_lines(
+        text, true, false, true,
+        [&](std::string_view kw, std::string_view ty, std::string_view n) {
+          if (kw == "uniform" && kTwiglUniforms.count(n)) return true;
+          if (kw == "out" && ty == "vec4" && (n == "o" || n == "outColor"))
+            return true;
+          return false;
+        });
     const std::string given =
-        std::regex_search(text, own) && !std::regex_search(text, frag)
-            ? ""
-            : twigl_noise;
+        has_void_main(text) && !has_word(text, {"FC"}) ? "" : twigl_noise;
     return adapter_called(
-        "twigl", body, "b|backbuffer",
+        "twigl", body, {"b", "backbuffer"},
         "#define FC gl_FragCoord\nvec2 r,m,mouse;float t,f,s;vec4 "
         "o,outColor;\n" +
             given + "\n",
@@ -536,26 +992,29 @@ std::string adapter_isf(const std::string& text) {
                   ".rgb,1.);");
   }
   if (form == "sandbox") {
-    std::string body = std::regex_replace(
-        text,
-        std::regex(
-            R"(\buniform\s+\w+\s+(u_)?(time|resolution|mouse)\s*;|\bvarying\s+vec2\s+surface\w*\s*;|#extension[^\n]*)"),
-        "");
-    body = std::regex_replace(
-        body, std::regex(R"(\bvoid\s+main\s*\(\s*void\s*\))"), "void main()");
+    static const std::set<std::string_view> kSandboxUniforms = {
+        "time", "u_time", "resolution", "u_resolution", "mouse", "u_mouse"};
+    std::string body = strip_glsl_lines(
+        text, false, true, false,
+        [&](std::string_view kw, std::string_view ty, std::string_view n) {
+          if (kw == "uniform" && kSandboxUniforms.count(n)) return true;
+          if (kw == "varying" && ty == "vec2" && n.rfind("surface", 0) == 0)
+            return true;
+          return false;
+        });
+    replace_void_main_sig(body, "void main()");
     if (adapter_has(body, "backbuffer")) {
-      // backbuffer is the previous frame's output. GLSL Sandbox has it, and so
-      // does twigl's classic mode.
-      body = std::regex_replace(
-          body, std::regex(R"(\buniform\s+sampler2D\s+backbuffer\s*;)"), "");
+      body = strip_glsl_lines(
+          body, false, false, false,
+          [](std::string_view kw, std::string_view ty, std::string_view n) {
+            return kw == "uniform" && ty == "sampler2D" && n == "backbuffer";
+          });
       return adapter_called(
-          "GLSL Sandbox", body, "backbuffer",
+          "GLSL Sandbox", body, {"backbuffer"},
           "#define u_time TIME\n#define u_resolution RENDERSIZE\n#define mouse "
           "vec2(.5)\n#define u_mouse vec2(.5)\n",
           "", "");
     }
-    // The site's time and resolution uniforms are ISF's TIME and RENDERSIZE
-    // (see community/isf/isf.cpp).
     return "/*{\"ISFVSN\":\"2\",\"DESCRIPTION\":\"GLSL "
            "Sandbox\",\"CATEGORIES\":[\"Shadertoy\"],\"INPUTS\":[]}*/\n#define "
            "u_time TIME\n#define u_resolution RENDERSIZE\n#define mouse "

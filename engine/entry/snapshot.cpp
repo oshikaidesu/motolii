@@ -286,7 +286,7 @@ void snapshot_tables(Motolii* m, rapidjson::StringBuffer& out) {
   // doc_knows.
   t.Key("knows"), t.StartObject();
   for (const char* kind : {"video", "image", "text", "solid", "shape", "camera",
-                           "light", "behaviour", "stage"}) {
+                           "light", "environment", "behaviour", "stage"}) {
     std::string all;
     for (const DocValue& v : doc_values)
       // The "_by" variant is the property as driven by a behaviour. The stage
@@ -508,7 +508,8 @@ void snapshot_time(Motolii* m) {
       w.Key("points"), w.StartArray();
       for (int k = 0; k < 2 * p; ++k) w.Double(xy[(size_t)k]);
       w.EndArray();
-      int h = doc_points(d, t, at, xy.data(), (int)(xy.size() / 2), true,
+      int h = doc_points(d, t, at, xy.data(),
+                         (int)(std::min(xy.size(), of.size()) / 2), true,
                          of.data());
       if (h > (int)(xy.size() / 2) || h > (int)(of.size() / 2)) {
         xy.resize((size_t)h * 2);
@@ -540,31 +541,39 @@ void snapshot_time(Motolii* m) {
 
 void snapshot_notify(Motolii* m) {
   int pending;
+  bool (*post)(int64_t, void*) = nullptr;
+  int64_t port = 0;
   {
     std::lock_guard<std::mutex> hold(m->snapshots.lock);
     pending = m->snapshots.pending, m->snapshots.pending = 0;
+    post = m->snapshots.post;
+    port = m->snapshots.port;
   }
   // The set of stage frames cached on disk changed.
   if (const long k = m->playback.cache.told.load();
       k != m->snapshots.cacheNotified)
     pending |= 4, m->snapshots.cacheNotified = k;
-  if (!m->snapshots.post) return;
+  if (!post) return;
   // With nothing new, a null is posted once a second all the same: only a post
   // tells whether the port is still open.
   const auto now = std::chrono::steady_clock::now();
   if (!pending && now - m->snapshots.posted_at < std::chrono::seconds(1))
     return;
   m->snapshots.posted_at = now;
-  // A Dart_CObject (dart_native_api.h): its type, Dart_CObject_kInt64 (3) or
-  // Dart_CObject_kNull (0), then the value at the union's 8-byte alignment.
+  // Full Dart_CObject layout (dart_native_api.h: 48 bytes with union padding).
   struct {
     int32_t type;
     int64_t as_int64;
-  } said{pending ? 3 : 0, pending};
-  if (m->snapshots.post(m->snapshots.port, &said)) return;
+    int64_t pad[4];
+  } said{pending ? 3 : 0, pending, {0, 0, 0, 0}};
+  if (post(port, &said)) return;
   // The port is closed: whoever listened is gone and will never close this
   // engine, so it ends as motolii_close would have it end.
-  m->snapshots.post = nullptr;
+  {
+    std::lock_guard<std::mutex> hold(m->snapshots.lock);
+    if (m->snapshots.post == post && m->snapshots.port == port)
+      m->snapshots.post = nullptr;
+  }
   std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
   m->render_thread.closing = true;
 }

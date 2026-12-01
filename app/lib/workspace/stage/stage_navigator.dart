@@ -36,7 +36,9 @@ class StageNavigator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final w = StageTokens.mapW;
-    final h = w * ArtGeometry.comp.height / ArtGeometry.comp.width;
+    final compW = ArtGeometry.comp.width > 0 ? ArtGeometry.comp.width : 1.0;
+    final compH = ArtGeometry.comp.height > 0 ? ArtGeometry.comp.height : 1.0;
+    final h = w * compH / compW;
     final map = Stack(
       fit: StackFit.expand,
       children: [
@@ -81,7 +83,8 @@ class _MapPainter extends CustomPainter {
   final Rect shown;
   @override
   void paint(Canvas c, Size s) {
-    final k = s.width / ArtGeometry.comp.width;
+    final compW = ArtGeometry.comp.width > 0 ? ArtGeometry.comp.width : 1.0;
+    final k = s.width / compW;
     c.save();
     c.clipRect(Offset.zero & s);
     c.scale(k);

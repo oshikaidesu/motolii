@@ -486,24 +486,17 @@ bool mosh_build(const std::string& film, double at, const std::string& with,
 
 std::string mosh_file(const std::string& film, double at,
                       const std::string& with) {
-  static std::mutex lock;
-  // State by output path: 1 is being made, 2 is made, 3 could not be made.
-  static std::map<std::string, int> asked;
+  // Heap-allocated so detached worker threads cannot UAF during static teardown.
+  static auto* lock = new std::mutex();
+  static auto* asked = new std::map<std::string, int>();
   std::string key = film + "|" + with + "|" + std::to_string(at);
   for (const std::string& f : {film, with}) {
-#ifdef _WIN32  // (no st_mtimespec: the file's time in 100 ns steps)
     std::error_code e;
     const auto when = std::filesystem::last_write_time(f, e);
     const auto size = std::filesystem::file_size(f, e);
     if (!e)
       key += "|" + std::to_string((long long)when.time_since_epoch().count()) +
              "." + std::to_string(size);
-#else
-    struct stat st{};
-    if (stat(f.c_str(), &st) == 0)
-      key += "|" + std::to_string(st.st_mtimespec.tv_sec) + "." +
-             std::to_string(st.st_size);
-#endif
   }
   const uint64_t hash = fnv1a64(key);
   const std::filesystem::path dir = cache_folder("mosh");
@@ -512,15 +505,15 @@ std::string mosh_file(const std::string& film, double at,
   const std::string out = (dir / name).generic_string();
   std::error_code e;
   if (std::filesystem::exists(out, e)) return out;
-  std::lock_guard<std::mutex> hold(lock);
-  if (asked[out]) return "";
-  asked[out] = 1;
+  std::lock_guard<std::mutex> hold(*lock);
+  if ((*asked)[out]) return "";
+  (*asked)[out] = 1;
   std::filesystem::create_directories(dir, e);
   std::thread([film, with, at, out] {
     const bool ok = mosh_build(film, at, with, out);
     {
-      std::lock_guard<std::mutex> g(lock);
-      asked[out] = ok ? 2 : 3;
+      std::lock_guard<std::mutex> g(*lock);
+      (*asked)[out] = ok ? 2 : 3;
     }
     if (!ok)
       std::fprintf(stderr, "the datamosh of %s could not be built\n",

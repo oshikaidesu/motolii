@@ -20,7 +20,7 @@ class MathExprParser {
  public:
   MathExprParser(const char* s,
                  const std::function<bool(const std::string&, double&)>& var)
-      : p_(s), var_(var) {}
+      : p_(s ? s : ""), var_(var) {}
 
   bool eval(double& out) {
     out = parse_add();
@@ -31,11 +31,17 @@ class MathExprParser {
   bool used_var() const { return used_var_; }
 
  private:
+  static constexpr int kMaxDepth = 64;
   void skip_ws() {
     while (*p_ && std::isspace((unsigned char)*p_)) ++p_;
   }
 
   double parse_add() {
+    if (++depth_ > kMaxDepth) {
+      ok_ = false;
+      --depth_;
+      return 0.0;
+    }
     double v = parse_mul();
     while (ok_) {
       skip_ws();
@@ -46,6 +52,7 @@ class MathExprParser {
       else
         break;
     }
+    --depth_;
     return v;
   }
 
@@ -71,10 +78,21 @@ class MathExprParser {
   }
 
   double parse_unary() {
+    if (++depth_ > kMaxDepth) {
+      ok_ = false;
+      --depth_;
+      return 0.0;
+    }
     skip_ws();
-    if (*p_ == '+') return ++p_, parse_unary();
-    if (*p_ == '-') return ++p_, -parse_unary();
-    return parse_primary();
+    double out = 0.0;
+    if (*p_ == '+')
+      ++p_, out = parse_unary();
+    else if (*p_ == '-')
+      ++p_, out = -parse_unary();
+    else
+      out = parse_primary();
+    --depth_;
+    return out;
   }
 
   double parse_primary() {
@@ -101,6 +119,56 @@ class MathExprParser {
       used_var_ = true;
       return v;
     }
+    if (std::isalpha((unsigned char)*p_) || *p_ == '_') {
+      const char* start = p_++;
+      while (*p_ && (std::isalnum((unsigned char)*p_) || *p_ == '_')) ++p_;
+      std::string fn(start, p_);
+      for (char& c : fn) c = (char)std::tolower((unsigned char)c);
+      skip_ws();
+      if (*p_ != '(') {
+        ok_ = false;
+        return 0.0;
+      }
+      ++p_;
+      double a = parse_add();
+      skip_ws();
+      if (*p_ == ')') {
+        ++p_;
+        if (fn == "floor") return std::floor(a);
+        if (fn == "ceil") return std::ceil(a);
+        if (fn == "round") return std::round(a);
+        if (fn == "abs") return std::fabs(a);
+        if (fn == "sqrt") return a >= 0.0 ? std::sqrt(a) : (ok_ = false, 0.0);
+        ok_ = false;
+        return 0.0;
+      }
+      if (*p_ == ',') {
+        ++p_;
+        double b = parse_add();
+        skip_ws();
+        if (*p_ == ')') {
+          ++p_;
+          if (fn == "min") return a < b ? a : b;
+          if (fn == "max") return a > b ? a : b;
+          if (fn == "pow") return std::pow(a, b);
+          if (fn == "mod" || fn == "fmod")
+            return b != 0.0 ? std::fmod(a, b) : (ok_ = false, 0.0);
+          ok_ = false;
+          return 0.0;
+        }
+        if (*p_ == ',') {
+          ++p_;
+          double c = parse_add();
+          skip_ws();
+          if (*p_ == ')') {
+            ++p_;
+            if (fn == "clamp") return a < b ? b : (a > c ? c : a);
+          }
+        }
+      }
+      ok_ = false;
+      return 0.0;
+    }
     char* end = nullptr;
     const double v = std::strtod(p_, &end);
     if (end == p_) {
@@ -115,6 +183,7 @@ class MathExprParser {
   const std::function<bool(const std::string&, double&)>& var_;
   bool ok_ = true;
   bool used_var_ = false;
+  int depth_ = 0;
 };
 
 }  // namespace detail

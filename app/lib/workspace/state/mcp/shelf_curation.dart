@@ -248,6 +248,9 @@ browseFontsForAgent(
   if (sample.isEmpty) sample = 'Motolii あいう 123';
 
   final read = await readFontFiles(ws, 'Hamburgefonstiv');
+  if (!identical(ws.inside, m) || m.isClosed) {
+    return (items: const <AgentFontEntry>[], total: 0, sample: sample);
+  }
   final ownMap = readOwnTagsMap();
   final entries = <AgentFontEntry>[];
   for (final f in read.fonts) {
@@ -387,10 +390,18 @@ Future<String?> composeFontSheetPng(
     }
 
     final pic = recorder.endRecording();
-    final outImg = await pic.toImage(totalW.round(), totalH.round());
-    final data = await outImg.toByteData(format: ui.ImageByteFormat.png);
-    outImg.dispose();
-    pic.dispose();
+    final ui.Image outImg;
+    try {
+      outImg = await pic.toImage(totalW.round(), totalH.round());
+    } finally {
+      pic.dispose();
+    }
+    final ByteData? data;
+    try {
+      data = await outImg.toByteData(format: ui.ImageByteFormat.png);
+    } finally {
+      outImg.dispose();
+    }
     if (data == null) return null;
     await writeAgentBytes(outputPath, data.buffer.asUint8List());
     return outputPath;

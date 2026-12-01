@@ -45,7 +45,8 @@ double interp_bounce(const double* p, double u) {
   for (int i = 0; i < 10000 && height >= lowest && start + length <= 1; ++i)
     start += length, length *= p[1], height *= p[1];
   const double room = 1 - start;
-  if (!(p[0] > 0) || height < lowest || room <= 0.05 || u < start)
+  if (!(p[0] > 0) || !(length > 1e-12) || height < lowest || room <= 0.05 ||
+      u < start)
     return absent_ease("bounce", p, 2, u);
   const double high =
       height * room / length * interp_smoothstep(0.05, 0.15, room);
@@ -62,7 +63,7 @@ double interp_sample(double p1, double p2, double s) {
 }  // namespace
 
 double interp_bezier(double x1, double y1, double x2, double y2, double x) {
-  if (x <= 0.0) return 0.0;
+  if (std::isnan(x) || x <= 0.0) return 0.0;
   if (x >= 1.0) return 1.0;
   double s = x;
   for (int i = 0; i < 8; ++i) {
@@ -112,7 +113,9 @@ double interp_ease(const Interp& i, double u) {
 }
 
 std::string interp_words(const Interp& is) {
-  const auto& kind = interp_kinds[(size_t)is.kind];
+  const size_t idx = (size_t)is.kind;
+  if (idx >= sizeof interp_kinds / sizeof *interp_kinds) return "linear";
+  const auto& kind = interp_kinds[idx];
   std::string said = kind.name;
   char one[40];
   for (int j = 0; j < kind.numbers; ++j)
@@ -167,7 +170,7 @@ int interp_said(const std::string& text, Interp* is, std::string* why) {
                (*rule ? std::string(": ") + rule : "");
       return 1;
     }
-    *is = built;
+    if (is) *is = built;
     return 0;
   }
   return -1;

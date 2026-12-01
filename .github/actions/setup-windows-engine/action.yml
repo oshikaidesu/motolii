@@ -103,6 +103,7 @@ runs:
 
         @(
           "GSTREAMER_1_0_ROOT_MSVC_X86_64=$gstRoot"
+          "PKG_CONFIG=$($pkgCfg.FullName)"
           "MOTOLII_LIBRARIES=$vcpkgLibs"
           "MOTOLII_CORROSION=$corrosionDir"
           "MSYS2_PATH_TYPE=inherit"

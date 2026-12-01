@@ -12,6 +12,7 @@
 #include <math/vec4.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -39,6 +40,7 @@
 #include "document/scripts/scripts.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_cache.h"
+#include "stage/canvas/canvas_flat.h"
 #include "stage/canvas/canvas_sketch.h"
 #include "stage/render/render_stage.h"
 
@@ -57,6 +59,12 @@ using filament::math::mat4f;
 
 namespace {
 
+bool valid_count(float v, size_t max_val, size_t& out) {
+  if (!std::isfinite(v) || v < 0.f || (double)v > (double)max_val) return false;
+  out = (size_t)v;
+  return true;
+}
+
 // Returns shape number `i` of the sketch, fetching shapes from the script up to
 // that number the first time they are needed. Fetched shapes are kept in
 // `shapes`. The script returns a float array: the point, face and edge counts,
@@ -65,25 +73,45 @@ namespace {
 // empty.
 const SketchShape* doc_sketch_shape(std::vector<SketchShape>& shapes,
                                     Script& run, size_t i) {
+  constexpr size_t kMaxShapes = 65536;
+  if (i >= kMaxShapes) return nullptr;
   while (shapes.size() <= i) {
     const std::vector<uint8_t> raw =
         run.bytes("__mesh_shape(" + std::to_string(shapes.size()) + ")");
     SketchShape one;
-    if (raw.size() >= 3 * sizeof(float)) {
+    const size_t totalFloats = raw.size() / sizeof(float);
+    if (totalFloats >= 3) {
       const float* f = (const float*)raw.data();
-      const size_t points = (size_t)f[0], faces = (size_t)f[1],
-                   edges = (size_t)f[2];
-      if (raw.size() >=
-          (3 + points * 8 + faces * 3 + edges * 2) * sizeof(float)) {
+      size_t points = 0, faces = 0, edges = 0;
+      const bool okCounts = valid_count(f[0], totalFloats, points) &&
+                            valid_count(f[1], totalFloats, faces) &&
+                            valid_count(f[2], totalFloats, edges);
+      if (okCounts && points <= (totalFloats - 3) / 8 &&
+          faces <= (totalFloats - 3 - points * 8) / 3 &&
+          edges <= (totalFloats - 3 - points * 8 - faces * 3) / 2) {
         const float *p = f + 3, *n = p + points * 3, *u = n + points * 3,
                     *a = u + points * 2, *e = a + faces * 3;
         one.pos.assign((const float3*)p, (const float3*)n),
             one.nrm.assign((const float3*)n, (const float3*)u),
             one.uv.assign((const float2*)u, (const float2*)a);
-        for (size_t k = 0; k < faces * 3; ++k)
-          one.idx.push_back((uint32_t)a[k]);
-        for (size_t k = 0; k < edges * 2; ++k)
-          one.edges.push_back((uint32_t)e[k]);
+        for (size_t k = 0; k + 2 < faces * 3; k += 3) {
+          size_t i0 = 0, i1 = 0, i2 = 0;
+          if (valid_count(a[k], points ? points - 1 : 0, i0) &&
+              valid_count(a[k + 1], points ? points - 1 : 0, i1) &&
+              valid_count(a[k + 2], points ? points - 1 : 0, i2) && points > 0) {
+            one.idx.push_back((uint32_t)i0);
+            one.idx.push_back((uint32_t)i1);
+            one.idx.push_back((uint32_t)i2);
+          }
+        }
+        for (size_t k = 0; k + 1 < edges * 2; k += 2) {
+          size_t e0 = 0, e1 = 0;
+          if (valid_count(e[k], points ? points - 1 : 0, e0) &&
+              valid_count(e[k + 1], points ? points - 1 : 0, e1) && points > 0) {
+            one.edges.push_back((uint32_t)e0);
+            one.edges.push_back((uint32_t)e1);
+          }
+        }
       }
     }
     shapes.push_back(std::move(one));
@@ -102,28 +130,42 @@ SketchPaint doc_sketch_paint(Stage& s, const std::string& text,
                              const std::string& names) {
   SketchPaint paint;
   std::istringstream lines(names);
-  for (SketchTold one; lines >> one.name >> one.type >> one.count >> one.size;)
+  for (SketchTold one; lines >> one.name >> one.type >> one.count >> one.size;) {
+    if (one.count <= 0 || one.size <= 0 || one.count > 1024 || one.size > 16)
+      continue;
     paint.told.push_back(one), paint.size += one.count * one.size;
+  }
   const std::filesystem::path made =
       std::filesystem::temp_directory_path() / "motolii_paints";
-  std::filesystem::create_directories(made);
+  std::error_code ec;
+  std::filesystem::create_directories(made, ec);
   const std::string stem =
       (made / std::to_string(std::hash<std::string>{}(text))).generic_string();
-  if (!std::filesystem::exists(stem + ".filamat")) {
-    std::ofstream(stem + ".mat") << text;
+  if (!std::filesystem::exists(stem + ".filamat", ec)) {
+    static std::atomic<uint64_t> serial{0};
+    const std::string tmp =
+        stem + ".tmp." + std::to_string(serial.fetch_add(1));
+    std::ofstream(tmp + ".mat") << text;
     const std::string matc =
         (doc_engine("third_party/filament_src/out/wgpu_install/bin") / "matc")
             .generic_string();
-    if (shell(shell_quoted(matc) + " -a webgpu -a metal -p desktop -o " +
-              shell_quoted(stem + ".filamat") + " " +
-              shell_quoted(stem + ".mat") + " > " +
-              shell_quoted(stem + ".log") + " 2>&1") != 0) {
-      std::ifstream log(stem + ".log");
+    const int rc = shell(shell_quoted(matc) + " -a webgpu -a metal -p desktop -o " +
+                         shell_quoted(tmp + ".filamat") + " " +
+                         shell_quoted(tmp + ".mat") + " > " +
+                         shell_quoted(tmp + ".log") + " 2>&1");
+    std::filesystem::remove(tmp + ".mat", ec);
+    if (rc != 0) {
+      std::ifstream log(tmp + ".log");
       std::fprintf(
           stderr, "a sketch's shader did not compile: %s\n",
           std::string(std::istreambuf_iterator<char>(log), {}).c_str());
+      std::filesystem::remove(tmp + ".log", ec);
+      std::filesystem::remove(tmp + ".filamat", ec);
       return paint;
     }
+    std::filesystem::remove(tmp + ".log", ec);
+    std::filesystem::rename(tmp + ".filamat", stem + ".filamat", ec);
+    if (ec) std::filesystem::remove(tmp + ".filamat", ec);
   }
   const std::vector<uint8_t> bytes = read_bytes(stem + ".filamat");
   if (!bytes.empty())
@@ -137,6 +179,7 @@ SketchPaint doc_sketch_paint(Stage& s, const std::string& text,
 // here.
 void doc_sketch_told(MaterialInstance* look, const SketchTold& one,
                      const float* v) {
+  if (one.count <= 0) return;
   const char* name = one.name.c_str();
   if (one.type == "int" || one.type == "bool") {
     std::vector<int32_t> whole(v, v + one.count);
@@ -152,11 +195,11 @@ void doc_sketch_told(MaterialInstance* look, const SketchTold& one,
     look->setParameter(name, (const float3*)v, (size_t)one.count);
   else if (one.type == "vec4")
     look->setParameter(name, (const float4*)v, (size_t)one.count);
-  else if (one.type == "mat3")
+  else if (one.type == "mat3" && one.size >= 9)
     look->setParameter(name,
                        mat3f{float3{v[0], v[1], v[2]}, float3{v[3], v[4], v[5]},
                              float3{v[6], v[7], v[8]}});
-  else if (one.type == "mat4") {
+  else if (one.type == "mat4" && one.size >= 16) {
     mat4f m;
     std::memcpy(&m, v, sizeof m);
     look->setParameter(name, m);
@@ -223,29 +266,56 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   if (t.sketchFrame == frame && t.sketchMade == doc_scripts_made(d) &&
       length(t.sketchEye - eye) < 1e-4f && t.sketchStrong == strong)
     return;
-  // If the scripts were reloaded, drop everything cached from the old ones.
-  if (t.sketchMade != doc_scripts_made(d))
-    t.sketchShapes.clear(), t.sketchPics.clear(), t.sketchPaints.clear();
+  // If the scripts were reloaded, destroy and drop everything cached from old ones.
+  if (t.sketchMade != doc_scripts_made(d)) {
+    t.sketchShapes.clear();
+    for (Canvas2D* pic : t.sketchPics)
+      if (pic) canvas_off(s, pic);
+    t.sketchPics.clear();
+    for (SketchPaint& paint : t.sketchPaints) {
+      for (MaterialInstance* mi : paint.looks)
+        if (mi) s.engine->destroy(mi);
+      paint.looks.clear();
+      if (paint.material)
+        s.engine->destroy(paint.material), paint.material = nullptr;
+    }
+    t.sketchPaints.clear();
+  }
   t.sketchFrame = frame, t.sketchMade = doc_scripts_made(d), t.sketchEye = eye,
   t.sketchStrong = strong;
   const std::vector<uint8_t> raw =
       sc->run->bytes("__mesh_at(" + std::to_string(frame) + ")");
-  if (raw.size() < HEAD * sizeof(float)) return;
+  const size_t totalFloats = raw.size() / sizeof(float);
+  if (totalFloats < HEAD) return;
   const float* f = (const float*)raw.data();
-  const size_t draws = (size_t)f[0], tris = (size_t)f[1], segs = (size_t)f[2];
-  const float U = f[3], wide = f[4], high = f[5];
-  const size_t told = (size_t)f[11], ways = (size_t)f[12], said = (size_t)f[13],
-               shaders = (size_t)f[14];
-  // Give up if the array is shorter than its own counts say.
-  if (raw.size() <
-      (HEAD + draws * RET + tris * TRI + segs * SEG + told * 4 + said) *
-          sizeof(float))
+  size_t draws = 0, tris = 0, segs = 0, picCount = 0, told = 0, ways = 0,
+         said = 0, shaders = 0;
+  if (!valid_count(f[0], totalFloats, draws) ||
+      !valid_count(f[1], totalFloats, tris) ||
+      !valid_count(f[2], totalFloats, segs) ||
+      !valid_count(f[10], PICTURES * 64, picCount) ||
+      !valid_count(f[11], totalFloats, told) ||
+      !valid_count(f[12], totalFloats, ways) ||
+      !valid_count(f[13], totalFloats, said) ||
+      !valid_count(f[14], WAYS, shaders))
     return;
+  const float U = f[3], wide = f[4], high = f[5];
+  // Give up if the array is shorter than its own counts say (overflow-safe).
+  size_t rem = totalFloats - HEAD;
+  if (draws > rem / RET) return;
+  rem -= draws * RET;
+  if (tris > rem / TRI) return;
+  rem -= tris * TRI;
+  if (segs > rem / SEG) return;
+  rem -= segs * SEG;
+  if (told > rem / 4) return;
+  rem -= told * 4;
+  if (said > rem) return;
   // Pointers to the sections of the array: background color, draws, light table
   // and shader uses.
   const float *back = f + 6, *all = f + HEAD,
               *table = all + draws * RET + tris * TRI + segs * SEG,
-              *way = table + told * 4;
+              *way = table + told * 4, *const wayEnd = way + said;
   if (told)
     t.look->setParameter("told", (const float4*)table, std::min(told, TOLD));
   // Compile the shaders that the sketch has added since the last frame.
@@ -260,8 +330,7 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   constexpr TextureSampler::WrapMode wraps[] = {
       TextureSampler::WrapMode::CLAMP_TO_EDGE, TextureSampler::WrapMode::REPEAT,
       TextureSampler::WrapMode::MIRRORED_REPEAT};
-  for (size_t i = t.sketchPics.size(); i < std::min((size_t)f[10], PICTURES);
-       ++i) {
+  for (size_t i = t.sketchPics.size(); i < std::min(picCount, PICTURES); ++i) {
     const std::vector<uint8_t> said =
         sc->run->bytes("__mesh_pic(" + std::to_string(i) + ")");
     if (said.size() < 4 * sizeof(float)) break;
@@ -276,7 +345,8 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
     if (!pic) continue;
     TextureSampler read(TextureSampler::MinFilter::LINEAR,
                         TextureSampler::MagFilter::LINEAR);
-    read.setWrapModeS(wraps[(int)p[2]]), read.setWrapModeT(wraps[(int)p[3]]);
+    const int ws = std::clamp((int)p[2], 0, 2), wt = std::clamp((int)p[3], 0, 2);
+    read.setWrapModeS(wraps[ws]), read.setWrapModeT(wraps[wt]);
     t.look->setParameter(("picture" + std::to_string(i)).c_str(), pic->texture,
                          read);
   }
@@ -306,12 +376,19 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   // s_scale and the uniform values. The cursor `way` then moves on to the next
   // use.
   for (size_t i = 0; i < ways; ++i) {
-    SketchPaint& paint = t.sketchPaints[(size_t)way[0]];
+    if (wayEnd - way < 5) break;
+    size_t paintIdx = 0;
+    if (!valid_count(way[0], t.sketchPaints.size() ? t.sketchPaints.size() - 1 : 0,
+                     paintIdx) ||
+        t.sketchPaints.empty())
+      break;
+    SketchPaint& paint = t.sketchPaints[paintIdx];
+    if (paint.size < 0 || (size_t)(wayEnd - way) < 5 + (size_t)paint.size) break;
     if (i < WAYS && paint.material) {
       // `n` is the number of uses of this shader so far this frame. Each use
       // gets its own material instance because the uniform values differ.
       // Instances are kept and reused across frames.
-      size_t& n = used[(size_t)way[0]];
+      size_t& n = used[paintIdx];
       if (paint.looks.size() <= n) {
         paint.looks.push_back(paint.material->createInstance());
         // Image uniforms start as a white texture.
@@ -354,7 +431,10 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   // Returns the index list for a fill mode. Modes of 1000 or more name a shader
   // use. A use without a material falls back to part 0.
   const auto part = [&](float flatly) -> std::vector<uint32_t>& {
-    const size_t i = flatly >= 1000.f ? (size_t)flatly - 1000 : worn.size();
+    size_t i = worn.size();
+    if (std::isfinite(flatly) && flatly >= 1000.f &&
+        (double)(flatly - 1000.f) < (double)worn.size())
+      i = (size_t)(flatly - 1000.f);
     return parts[i < worn.size() && worn[i] ? i + 1 : 0];
   };
   // Strength of a line group, 1 if none was set.
@@ -406,8 +486,11 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   const float3 flip{U, -U, U};
   for (size_t i = 0; i < draws; ++i) {
     const float* r = all + i * RET;
+    size_t shapeIdx = 0;
+    if (!valid_count(r[0], 65535, shapeIdx)) continue;
     const SketchShape* shape =
-        doc_sketch_shape(t.sketchShapes, *sc->run, (size_t)r[0]);
+        doc_sketch_shape(t.sketchShapes, *sc->run, shapeIdx);
+    if (!shape || shape->pos.empty()) continue;
     const float k = power((int)r[22]);
     if (k < 1e-4f) continue;
     mat4f e;

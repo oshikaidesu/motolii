@@ -31,7 +31,12 @@ am::Layer absent_layer(const std::vector<AbsentEffect>& effects, int64_t thing,
                        double startMs, double endMs) {
   am::Layer l;
   l.id = l.noiseId = thing;
-  l.startTime = (int)startMs, l.endTime = (int)endMs;
+  const auto safeMs = [](double v) {
+    if (!std::isfinite(v)) return 0;
+    return (int)std::clamp(std::llround(v), (long long)INT_MIN,
+                           (long long)INT_MAX);
+  };
+  l.startTime = safeMs(startMs), l.endTime = safeMs(endMs);
   for (const AbsentEffect& e : effects) {
     am::LayerEffect one;
     one.id = "absent." + e.id;
@@ -42,6 +47,7 @@ am::Layer absent_layer(const std::vector<AbsentEffect>& effects, int64_t thing,
     }
     l.effects.push_back(one);
   }
+  am::ParseSteps(&l);
   return l;
 }
 
@@ -245,9 +251,11 @@ double absent_ease(const char* type, const double* p, int n, double u) {
                {"step", am::Easing::kStep},
                {"elasticStep", am::Easing::kElasticStep}};
   am::Easing e;
-  for (const auto& k : kinds)
-    if (!std::strcmp(k.name, type)) e.type = k.type;
-  for (int i = 0; i < n && i < 8; ++i) e.p[e.count++] = (float)p[i];
+  if (type)
+    for (const auto& k : kinds)
+      if (!std::strcmp(k.name, type)) e.type = k.type;
+  if (p)
+    for (int i = 0; i < n && i < 8; ++i) e.p[e.count++] = (float)p[i];
   return am::Ease(e, (float)u);
 }
 

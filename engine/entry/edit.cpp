@@ -3,6 +3,7 @@
 // compiled again for a scene. Usage: ./edit.sh out/first.motolii, then type one
 // call per line. `help` lists the calls. A call that fails prints the reason
 // and leaves the project unchanged.
+#include <cctype>
 #include <algorithm>
 #include <chrono>
 #include <cmath>

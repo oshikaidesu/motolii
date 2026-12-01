@@ -46,16 +46,20 @@
 namespace motolii {
 
 static SkPath sk_of(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-                    const tvg::Point* pts) {
+                    const tvg::Point* pts, uint32_t ptsCnt) {
   SkPathBuilder b;
+  if (!cmds || !pts || cmdsCnt == 0 || ptsCnt == 0) return b.detach();
   for (uint32_t c = 0, p = 0; c < cmdsCnt; ++c) switch (cmds[c]) {
       case tvg::PathCommand::MoveTo:
+        if (p >= ptsCnt) return b.detach();
         b.moveTo(pts[p].x, pts[p].y), ++p;
         break;
       case tvg::PathCommand::LineTo:
+        if (p >= ptsCnt) return b.detach();
         b.lineTo(pts[p].x, pts[p].y), ++p;
         break;
       case tvg::PathCommand::CubicTo:
+        if (p + 3 > ptsCnt) return b.detach();
         b.cubicTo(pts[p].x, pts[p].y, pts[p + 1].x, pts[p + 1].y, pts[p + 2].x,
                   pts[p + 2].y),
             p += 3;
@@ -120,15 +124,16 @@ static bool tvg_of(const SkPath& built, std::vector<tvg::PathCommand>& cmds,
 // 2 is the union and 3 is the exclusion (either path but not both). Returns
 // false if the result is empty.
 bool sk_op(int op, const tvg::PathCommand* ac, uint32_t acn,
-           const tvg::Point* ap, const tvg::PathCommand* bc, uint32_t bcn,
-           const tvg::Point* bp, std::vector<tvg::PathCommand>& cmds,
-           std::vector<tvg::Point>& pts) {
+           const tvg::Point* ap, uint32_t apn, const tvg::PathCommand* bc,
+           uint32_t bcn, const tvg::Point* bp, uint32_t bpn,
+           std::vector<tvg::PathCommand>& cmds, std::vector<tvg::Point>& pts) {
   cmds.clear(), pts.clear();
-  const SkPath b = sk_of(bc, bcn, bp);
+  if (op < 0 || op > (int)kReverseDifference_SkPathOp) return false;
+  const SkPath b = sk_of(bc, bcn, bp, bpn);
   // Simplify B first so that overlapping pieces of B become one shape.
   const std::optional<SkPath> one = Simplify(b);
   std::optional<SkPath> built =
-      Op(sk_of(ac, acn, ap), one ? *one : b, (SkPathOp)op);
+      Op(sk_of(ac, acn, ap, apn), one ? *one : b, (SkPathOp)op);
   // Shapes are filled by winding rule, so convert a result that uses another
   // fill type.
   if (built && built->getFillType() != SkPathFillType::kWinding)
@@ -141,6 +146,7 @@ bool sk_op(int op, const tvg::PathCommand* ac, uint32_t acn,
 bool sk_svg(const char* data, std::vector<tvg::PathCommand>& cmds,
             std::vector<tvg::Point>& pts) {
   cmds.clear(), pts.clear();
+  if (!data || !*data) return false;
   const std::optional<SkPath> built = SkParsePath::FromSVGString(data);
   return built && !built->isEmpty() && tvg_of(*built, cmds, pts);
 }
@@ -150,14 +156,17 @@ bool sk_svg(const char* data, std::vector<tvg::PathCommand>& cmds,
 // `seed` makes the result repeatable. Returns false if the effect fails or the
 // result is empty.
 bool sk_rough(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-              const tvg::Point* pts, float apart, float far, uint32_t seed,
-              std::vector<tvg::PathCommand>& outCmds,
+              const tvg::Point* pts, uint32_t ptsCnt, float apart, float far,
+              uint32_t seed, std::vector<tvg::PathCommand>& outCmds,
               std::vector<tvg::Point>& outPts) {
   outCmds.clear(), outPts.clear();
+  if (!std::isfinite(apart) || !std::isfinite(far) || apart <= 0.f || far < 0.f)
+    return false;
+  auto effect = SkDiscretePathEffect::Make(apart, far, seed);
+  if (!effect) return false;
   SkPathBuilder built;
   SkStrokeRec fill(SkStrokeRec::kFill_InitStyle);
-  return SkDiscretePathEffect::Make(apart, far, seed)
-             ->filterPath(&built, sk_of(cmds, cmdsCnt, pts), &fill) &&
+  return effect->filterPath(&built, sk_of(cmds, cmdsCnt, pts, ptsCnt), &fill) &&
          tvg_of(built.detach(), outCmds, outPts);
 }
 
@@ -168,11 +177,13 @@ bool sk_rough(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
 // A. The points are then interpolated pairwise. An outline that exists in only
 // one path is shown until t reaches 0.5. Returns false if the result is empty.
 bool sk_morph(const tvg::PathCommand* ac, uint32_t acn, const tvg::Point* ap,
-              const tvg::PathCommand* bc, uint32_t bcn, const tvg::Point* bp,
-              float t, std::vector<tvg::PathCommand>& cmds,
+              uint32_t apn, const tvg::PathCommand* bc, uint32_t bcn,
+              const tvg::Point* bp, uint32_t bpn, float t,
+              std::vector<tvg::PathCommand>& cmds,
               std::vector<tvg::Point>& pts) {
   constexpr int N = 256;
   cmds.clear(), pts.clear();
+  if (!std::isfinite(t)) return false;
   const auto walk = [](const SkPath& path) {
     std::vector<std::pair<std::vector<SkPoint>, bool>> all;
     SkContourMeasureIter it(path, false);
@@ -186,7 +197,8 @@ bool sk_morph(const tvg::PathCommand* ac, uint32_t acn, const tvg::Point* ap,
     }
     return all;
   };
-  const auto a = walk(sk_of(ac, acn, ap)), b = walk(sk_of(bc, bcn, bp));
+  const auto a = walk(sk_of(ac, acn, ap, apn)),
+             b = walk(sk_of(bc, bcn, bp, bpn));
   const auto put = [&](const std::vector<SkPoint>& p, bool closed) {
     for (int i = 0; i < N; ++i)
       cmds.push_back(i ? tvg::PathCommand::LineTo : tvg::PathCommand::MoveTo),
@@ -240,12 +252,13 @@ bool sk_morph(const tvg::PathCommand* ac, uint32_t acn, const tvg::Point* ap,
 // outlines trimmed to nothing are skipped. Returns the number of outlines
 // written.
 int sk_ends(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-            const tvg::Point* pts, float from, float to,
+            const tvg::Point* pts, uint32_t ptsCnt, float from, float to,
             std::vector<float>& out) {
   out.clear();
+  if (!std::isfinite(from) || !std::isfinite(to)) return 0;
   if (to < from) std::swap(from, to);
   from = std::clamp(from, 0.f, 1.f), to = std::clamp(to, 0.f, 1.f);
-  SkContourMeasureIter it(sk_of(cmds, cmdsCnt, pts), false);
+  SkContourMeasureIter it(sk_of(cmds, cmdsCnt, pts, ptsCnt), false);
   while (const sk_sp<SkContourMeasure> c = it.next()) {
     if (c->isClosed() || to - from < 1e-4f) continue;
     SkPoint e, s;
@@ -264,11 +277,12 @@ int sk_ends(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
 // curves become polygons and every outline has the same number of points.
 // Returns false if the result is empty.
 bool sk_resample(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-                 const tvg::Point* pts, int n,
+                 const tvg::Point* pts, uint32_t ptsCnt, int n,
                  std::vector<tvg::PathCommand>& outCmds,
                  std::vector<tvg::Point>& outPts) {
   outCmds.clear(), outPts.clear();
-  SkContourMeasureIter it(sk_of(cmds, cmdsCnt, pts), false);
+  if (n < 2) return false;
+  SkContourMeasureIter it(sk_of(cmds, cmdsCnt, pts, ptsCnt), false);
   while (const sk_sp<SkContourMeasure> c = it.next()) {
     const int steps = c->isClosed() ? n : n - 1;
     for (int i = 0; i <= steps; ++i) {
@@ -287,17 +301,17 @@ bool sk_resample(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
 }
 
 // Smooths each contour by sampling it evenly and applying iterative Laplacian
-// relaxation weighted by `amount` (0..1), then converting back to smooth
-// quadratic curves through midpoints so hand-drawn paths can be softened
+// relaxation weighted by `amount` (0..1) so hand-drawn paths can be softened
 // non-destructively from the Inspector.
 bool sk_smooth(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-               const tvg::Point* pts, float amount,
+               const tvg::Point* pts, uint32_t ptsCnt, float amount,
                std::vector<tvg::PathCommand>& outCmds,
                std::vector<tvg::Point>& outPts) {
   outCmds.clear(), outPts.clear();
+  if (!std::isfinite(amount)) return false;
   const float a = std::clamp(amount, 0.f, 1.f);
   if (a <= 0.f) return false;
-  SkContourMeasureIter it(sk_of(cmds, cmdsCnt, pts), false);
+  SkContourMeasureIter it(sk_of(cmds, cmdsCnt, pts, ptsCnt), false);
   while (const sk_sp<SkContourMeasure> c = it.next()) {
     const bool closed = c->isClosed();
     const float len = c->length();
@@ -352,32 +366,34 @@ bool sk_smooth(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
 // Effects' Trim Paths and Skottie trim a fill. Returns false if the result is
 // empty.
 bool sk_trim(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-             const tvg::Point* pts, float from, float to,
+             const tvg::Point* pts, uint32_t ptsCnt, float from, float to,
              std::vector<tvg::PathCommand>& outCmds,
              std::vector<tvg::Point>& outPts) {
   outCmds.clear(), outPts.clear();
-  if (to <= from) return false;
-  SkContourMeasureIter it(sk_of(cmds, cmdsCnt, pts), false);
+  if (!std::isfinite(from) || !std::isfinite(to) || to <= from) return false;
+  SkContourMeasureIter it(sk_of(cmds, cmdsCnt, pts, ptsCnt), false);
   while (const sk_sp<SkContourMeasure> c = it.next()) {
     const float len = c->length();
     if (len <= 0.f) continue;
     SkPathBuilder seg;
+    bool got = false;
     if (c->isClosed()) {
       const float span = std::min(1.f, to - from);
       const float a = from - std::floor(from);
       const float b = a + span;
       if (b <= 1.f) {
-        c->getSegment(a * len, b * len, &seg, true);
+        got = c->getSegment(a * len, b * len, &seg, true);
       } else {
-        c->getSegment(a * len, len, &seg, true);
-        c->getSegment(0.f, (b - 1.f) * len, &seg, false);
+        got = c->getSegment(a * len, len, &seg, true);
+        got = c->getSegment(0.f, (b - 1.f) * len, &seg, false) || got;
       }
     } else {
       const float a = std::clamp(from, 0.f, 1.f);
       const float b = std::clamp(to, 0.f, 1.f);
       if (b <= a) continue;
-      c->getSegment(a * len, b * len, &seg, true);
+      got = c->getSegment(a * len, b * len, &seg, true);
     }
+    if (!got) continue;
     seg.close();
     tvg_of(seg.detach(), outCmds, outPts);
   }
@@ -392,13 +408,14 @@ bool sk_trim(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
 // place to `out`: x, y and the direction of the path there in radians. Returns
 // the number of places.
 int sk_along(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-             const tvg::Point* pts, int n, float from,
+             const tvg::Point* pts, uint32_t ptsCnt, int n, float from,
              std::vector<float>& out) {
   out.clear();
+  if (!std::isfinite(from) || n < 1) return 0;
   std::vector<sk_sp<SkContourMeasure>> all;
   float total = 0.f;
   bool closed = true;
-  SkContourMeasureIter it(sk_of(cmds, cmdsCnt, pts), false);
+  SkContourMeasureIter it(sk_of(cmds, cmdsCnt, pts, ptsCnt), false);
   while (sk_sp<SkContourMeasure> c = it.next())
     total += c->length(), closed = closed && c->isClosed(),
                           all.push_back(std::move(c));
@@ -428,13 +445,14 @@ int sk_along(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
 // if its center is. The grid has at most 256 cells on a side, so `cell` is
 // raised if needed. Returns false if the path or `cell` is empty.
 bool sk_voxel(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-              const tvg::Point* pts, float cell,
+              const tvg::Point* pts, uint32_t ptsCnt, float cell,
               std::vector<tvg::PathCommand>& outCmds,
               std::vector<tvg::Point>& outPts) {
   outCmds.clear(), outPts.clear();
-  const SkPath path = sk_of(cmds, cmdsCnt, pts);
+  if (!std::isfinite(cell) || cell <= 0.f) return false;
+  const SkPath path = sk_of(cmds, cmdsCnt, pts, ptsCnt);
   const SkRect box = path.getBounds();
-  if (box.isEmpty() || cell <= 0.f) return false;
+  if (box.isEmpty()) return false;
   cell = std::max(cell, std::max(box.width(), box.height()) / 256.f);
   const float x0 = std::floor(box.fLeft / cell) * cell,
               y0 = std::floor(box.fTop / cell) * cell;
@@ -466,8 +484,15 @@ bool sk_voxel(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
 // the point to the outline in the path's own units. Curves are approximated by
 // 16 straight pieces for this distance.
 bool sk_inside(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-               const tvg::Point* pts, float x, float y, float* far) {
-  const SkPath path = sk_of(cmds, cmdsCnt, pts);
+               const tvg::Point* pts, uint32_t ptsCnt, float x, float y,
+               float* far) {
+  if (!std::isfinite(x) || !std::isfinite(y)) {
+    if (far) *far = 1e30f;
+    return false;
+  }
+  const SkPath path = sk_of(cmds, cmdsCnt, pts, ptsCnt);
+  const bool hit = path.contains(x, y);
+  if (!far) return hit;
   const SkPoint at{x, y};
   float best = 1e30f;
   const auto seg = [&](SkPoint a, SkPoint b) {
@@ -489,11 +514,19 @@ bool sk_inside(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
       case SkPathVerb::kQuad:
       case SkPathVerb::kConic:
       case SkPathVerb::kCubic: {
+        const float w = r->fVerb == SkPathVerb::kConic ? r->conicWeight() : 1.f;
         const auto on = [&](float t) {
           const float u = 1.f - t;
           if (p.size() == 4)
             return p[0] * (u * u * u) + p[1] * (3.f * u * u * t) +
                    p[2] * (3.f * u * t * t) + p[3] * (t * t * t);
+          if (r->fVerb == SkPathVerb::kConic) {
+            const float denom = u * u + 2.f * w * u * t + t * t;
+            const float inv = denom > 1e-12f ? 1.f / denom : 1.f;
+            return (p[0] * (u * u) + p[1] * (2.f * w * u * t) +
+                    p[2] * (t * t)) *
+                   inv;
+          }
           return p[0] * (u * u) + p[1] * (2.f * u * t) + p[2] * (t * t);
         };
         for (int i = 0; i < 16; ++i)
@@ -504,17 +537,17 @@ bool sk_inside(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
         break;
     }
   }
-  if (far) *far = best;
-  return path.contains(x, y);
+  *far = best;
+  return hit;
 }
 
 void sk_inside_batch(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-                     const tvg::Point* pts, const std::vector<float>& xy,
-                     std::vector<uint8_t>& out) {
+                     const tvg::Point* pts, uint32_t ptsCnt,
+                     const std::vector<float>& xy, std::vector<uint8_t>& out) {
   const size_t n = xy.size() / 2;
   out.assign(n, 0);
-  if (!n || !cmds || !cmdsCnt) return;
-  const SkPath path = sk_of(cmds, cmdsCnt, pts);
+  if (!n || !cmds || !cmdsCnt || !pts || !ptsCnt) return;
+  const SkPath path = sk_of(cmds, cmdsCnt, pts, ptsCnt);
   for (size_t i = 0; i < n; ++i)
     out[i] = path.contains(xy[2 * i], xy[2 * i + 1]) ? 1 : 0;
 }
@@ -524,24 +557,27 @@ void sk_inside_batch(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
 // (align 1, outside). `cap` and `join` are ThorVG's StrokeCap/StrokeJoin
 // values (-1 uses butt/miter). Returns false if the result is empty.
 bool sk_stroke_align(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-                     const tvg::Point* pts, float width, int cap, int join,
-                     int align, std::vector<tvg::PathCommand>& outCmds,
+                     const tvg::Point* pts, uint32_t ptsCnt, float width,
+                     int cap, int join, int align,
+                     std::vector<tvg::PathCommand>& outCmds,
                      std::vector<tvg::Point>& outPts) {
   outCmds.clear(), outPts.clear();
-  if (width <= 0.f || align == 0) return false;
-  const SkPath fill = sk_of(cmds, cmdsCnt, pts);
+  if (!std::isfinite(width) || width <= 0.f || align == 0) return false;
+  const SkPath fill = sk_of(cmds, cmdsCnt, pts, ptsCnt);
   SkPaint paint;
   paint.setStyle(SkPaint::kStroke_Style);
   paint.setStrokeWidth(width);
-  if (cap >= 0) paint.setStrokeCap((SkPaint::Cap)cap);
-  if (join >= 0) paint.setStrokeJoin((SkPaint::Join)join);
+  if (cap >= 0) paint.setStrokeCap((SkPaint::Cap)std::clamp(cap, 0, 2));
+  if (join >= 0) paint.setStrokeJoin((SkPaint::Join)std::clamp(join, 0, 2));
   SkStrokeRec rec(paint);
   SkPathBuilder strokedBuilder;
   if (!rec.applyToPath(&strokedBuilder, fill)) return false;
   const SkPath stroked = strokedBuilder.detach();
   if (stroked.isEmpty()) return false;
+  const std::optional<SkPath> simpleFill = Simplify(fill);
   const SkPathOp op = align == -1 ? kIntersect_SkPathOp : kDifference_SkPathOp;
-  std::optional<SkPath> result = Op(stroked, fill, op);
+  std::optional<SkPath> result =
+      Op(stroked, simpleFill ? *simpleFill : fill, op);
   if (!result || result->isEmpty()) return false;
   if (result->getFillType() != SkPathFillType::kWinding)
     result = AsWinding(*result);
@@ -549,17 +585,18 @@ bool sk_stroke_align(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
 }
 
 bool sk_stroke_outline(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-                       const tvg::Point* pts, float width, int cap, int join,
+                       const tvg::Point* pts, uint32_t ptsCnt, float width,
+                       int cap, int join,
                        std::vector<tvg::PathCommand>& outCmds,
                        std::vector<tvg::Point>& outPts) {
   outCmds.clear(), outPts.clear();
-  if (width <= 0.f) return false;
-  const SkPath fill = sk_of(cmds, cmdsCnt, pts);
+  if (!std::isfinite(width) || width <= 0.f) return false;
+  const SkPath fill = sk_of(cmds, cmdsCnt, pts, ptsCnt);
   SkPaint paint;
   paint.setStyle(SkPaint::kStroke_Style);
   paint.setStrokeWidth(width);
-  if (cap >= 0) paint.setStrokeCap((SkPaint::Cap)cap);
-  if (join >= 0) paint.setStrokeJoin((SkPaint::Join)join);
+  if (cap >= 0) paint.setStrokeCap((SkPaint::Cap)std::clamp(cap, 0, 2));
+  if (join >= 0) paint.setStrokeJoin((SkPaint::Join)std::clamp(join, 0, 2));
   SkStrokeRec rec(paint);
   SkPathBuilder strokedBuilder;
   if (!rec.applyToPath(&strokedBuilder, fill)) return false;

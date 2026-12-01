@@ -2,11 +2,15 @@
 // 詳細: docs/design/motoliipack.md
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:archive/archive_io.dart';
 import 'package:motolii/storage/host_platform.dart' show hostIsWindows, slashed;
+import 'package:motolii/storage/json_file.dart' show fileKeep;
 import 'package:motolii/storage/panel_presets_file.dart'
     show mergePanelPresets, readPanelPresets;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
+import 'package:path/path.dart' as p;
 
 const _packVersion = 1;
 const _packExtension = '.motoliipack';
@@ -319,6 +323,12 @@ PackExportResult exportMotoliiPack({
     ).writeAsStringSync(const JsonEncoder.withIndent('  ').convert(manifest));
 
     final destFile = File(destPath);
+    if (FileSystemEntity.isDirectorySync(destPath)) {
+      throw FileSystemException(
+        'Export destination is an existing directory',
+        destPath,
+      );
+    }
     destFile.parent.createSync(recursive: true);
     if (destFile.existsSync()) destFile.deleteSync();
     _zipDirectory(stage.path, destFile.path);
@@ -363,18 +373,47 @@ PackImportResult importMotoliiPack(
   }
 }
 
+bool _isInsideStageRoot(String realPath, String stageRoot) {
+  final rootPrefix = stageRoot.endsWith('/') ? stageRoot : '$stageRoot/';
+  final normReal = hostIsWindows ? realPath.toLowerCase() : realPath;
+  final normPrefix = hostIsWindows ? rootPrefix.toLowerCase() : rootPrefix;
+  return normReal.startsWith(normPrefix);
+}
+
+String _sanitizePackBucketName(String raw) {
+  final clean = raw
+      .replaceAll(RegExp(r'[/\\:*?"<>|\r\n]+'), '_')
+      .replaceAll('..', '_')
+      .trim();
+  return clean.isEmpty ? 'Pack' : clean;
+}
+
 PackImportResult _importFolderBundle(
   Directory stage, {
   required String ownFolder,
   String? fallbackName,
 }) {
+  final stageRoot = slashed(stage.resolveSymbolicLinksSync());
+  final stagePrefixLen = stageRoot.endsWith('/')
+      ? stageRoot.length
+      : stageRoot.length + 1;
   final manifestFile = File('${stage.path}/motoliipack.json');
   if (!manifestFile.existsSync()) {
     // Plain 1-folder VST drop: infer kind and copy all bundled code + assets together.
-    final entries = [
-      for (final e in stage.listSync(recursive: true).whereType<File>())
-        if (!slashed(e.path).split('/').last.startsWith('.')) e,
-    ];
+    // Never follow symlinks so untrusted bundles cannot read arbitrary host files.
+    final entries = <File>[];
+    for (final e in stage.listSync(recursive: true, followLinks: false)) {
+      if (e is Link) {
+        throw FormatException('Symlinks are not allowed in bundle: ${e.path}');
+      }
+      if (e is! File) continue;
+      if (slashed(e.path).split('/').last.startsWith('.')) continue;
+      final real = slashed(e.resolveSymbolicLinksSync());
+      if (!_isInsideStageRoot(real, stageRoot)) {
+        throw FormatException('Unsafe path escaping bundle root: ${e.path}');
+      }
+      entries.add(e);
+    }
     if (entries.isEmpty) {
       throw const FormatException('Invalid bundle folder: empty');
     }
@@ -391,17 +430,31 @@ PackImportResult _importFolderBundle(
     final kind = hasShader ? 'effect' : (hasUiCard ? 'expression' : 'panel');
     final root = _rootForKind(kind);
     final bundleName = slashed(fallbackName ?? stage.path).split('/').last;
-    final prefix = slashed(stage.path);
     final installed = <String>[];
     for (final f in entries) {
-      final rel = slashed(f.path).substring(prefix.length + 1);
-      if (rel.contains('..')) continue;
+      final real = slashed(f.resolveSymbolicLinksSync());
+      final rel = real.substring(stagePrefixLen);
+      if (rel.isEmpty ||
+          rel.startsWith('/') ||
+          rel.contains('..') ||
+          rel.contains(':')) {
+        continue;
+      }
       final dest = File('$ownFolder/$root/$rel');
       dest.parent.createSync(recursive: true);
       f.copySync(dest.path);
       installed.add(slashed(dest.path));
     }
     return (name: bundleName, kind: kind, installedPaths: installed);
+  }
+  if (FileSystemEntity.isLinkSync(manifestFile.path) ||
+      !_isInsideStageRoot(
+        slashed(manifestFile.resolveSymbolicLinksSync()),
+        stageRoot,
+      )) {
+    throw const FormatException(
+      'Symlinks are not allowed for motoliipack.json',
+    );
   }
   final decoded = jsonDecode(manifestFile.readAsStringSync());
   if (decoded is! Map<String, dynamic>) {
@@ -425,8 +478,15 @@ PackImportResult _importFolderBundle(
       throw FormatException('Unsafe path in pack: $rel');
     }
     final src = File('${stage.path}/$rel');
+    if (FileSystemEntity.isLinkSync(src.path)) {
+      throw FormatException('Symlinks are not allowed in pack: $rel');
+    }
     if (!src.existsSync()) {
       throw FormatException('Missing file in pack: $rel');
+    }
+    final realSrc = slashed(src.resolveSymbolicLinksSync());
+    if (!_isInsideStageRoot(realSrc, stageRoot)) {
+      throw FormatException('Unsafe path escaping pack root: $rel');
     }
     final dest = File('$ownFolder/$rel');
     dest.parent.createSync(recursive: true);
@@ -449,10 +509,17 @@ PackImportResult _importFolderBundle(
     );
   }
   final presetsFile = File('${stage.path}/presets.json');
-  final resolvedName = name.isEmpty
-      ? slashed(fallbackName ?? stage.path).split('/').last
-      : name;
+  final resolvedName = _sanitizePackBucketName(
+    name.isEmpty ? slashed(fallbackName ?? stage.path).split('/').last : name,
+  );
   if (presetsFile.existsSync()) {
+    if (FileSystemEntity.isLinkSync(presetsFile.path) ||
+        !_isInsideStageRoot(
+          slashed(presetsFile.resolveSymbolicLinksSync()),
+          stageRoot,
+        )) {
+      throw const FormatException('Symlinks are not allowed for presets.json');
+    }
     try {
       final rawPresets = jsonDecode(presetsFile.readAsStringSync());
       if (rawPresets is Map) {
@@ -483,49 +550,169 @@ void _appendMetaCredit(
   if (license.isNotEmpty) buf.writeln('  license: ${_yamlQuote(license)}');
   if (source.isNotEmpty) buf.writeln('  source: ${_yamlQuote(source)}');
   buf.writeln('  origin: community');
-  file.parent.createSync(recursive: true);
-  file.writeAsStringSync(buf.toString());
+  fileKeep(file, buf.toString());
 }
 
-String _yamlQuote(String s) =>
-    '"${s.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
+String _yamlQuote(String s) => jsonEncode(s);
+
+const _maxPackZipEntries = 2000;
+const _maxPackUncompressedBytes = 256 * 1024 * 1024;
 
 void _zipDirectory(String sourceDir, String zipPath) {
-  final res = hostIsWindows
-      ? Process.runSync('powershell', [
-          '-NoProfile',
-          '-Command',
-          "Compress-Archive -Path '${sourceDir.replaceAll("'", "''")}\\*' -DestinationPath '${zipPath.replaceAll("'", "''")}' -Force",
-        ])
-      : Process.runSync('zip', [
-          '-rq',
-          zipPath,
-          '.',
-        ], workingDirectory: sourceDir);
-  if (res.exitCode != 0) {
-    throw ProcessException(
-      hostIsWindows ? 'powershell' : 'zip',
-      [zipPath],
-      '${res.stderr}'.trim(),
-      res.exitCode,
-    );
+  final srcDir = Directory(sourceDir).absolute;
+  final absZip = File(zipPath).absolute.path;
+  final archive = Archive();
+  for (final entity in srcDir.listSync(recursive: true, followLinks: false)) {
+    if (entity is! File) continue;
+    final rel = slashed(p.relative(entity.path, from: srcDir.path));
+    archive.addFile(ArchiveFile.bytes(rel, entity.readAsBytesSync()));
+  }
+  final out = OutputFileStream(absZip);
+  try {
+    ZipEncoder().encodeStream(archive, out);
+  } finally {
+    out.closeSync();
   }
 }
 
+class _BoundedZipOutput extends OutputFileStream {
+  _BoundedZipOutput(String path, this._totalOut, this._onBytes)
+    : super.withFileHandle(FileHandle(path, mode: FileAccess.write));
+
+  final int Function() _totalOut;
+  final void Function(int delta) _onBytes;
+  int crc32 = 0;
+
+  void _account(int n) {
+    if (n <= 0) return;
+    if (_totalOut() + n > _maxPackUncompressedBytes) {
+      throw const FormatException('Zip pack uncompressed size exceeds limit');
+    }
+    _onBytes(n);
+  }
+
+  @override
+  void writeByte(int value) {
+    _account(1);
+    crc32 = getCrc32([value], crc32);
+    super.writeByte(value);
+  }
+
+  @override
+  void writeRange(Uint8List bytes, int start, int end) {
+    final len = end - start;
+    _account(len);
+    if (len > 0) {
+      crc32 = getCrc32(Uint8List.sublistView(bytes, start, end), crc32);
+    }
+    super.writeRange(bytes, start, end);
+  }
+
+  @override
+  void writeBytes(List<int> bytes, {int? length}) {
+    final len = length ?? bytes.length;
+    _account(len);
+    if (len > 0) {
+      final slice = (len == bytes.length)
+          ? bytes
+          : (bytes is Uint8List
+                ? Uint8List.sublistView(bytes, 0, len)
+                : bytes.sublist(0, len));
+      crc32 = getCrc32(slice, crc32);
+    }
+    super.writeBytes(bytes, length: len);
+  }
+
+  @override
+  void writeZeros(int count) {
+    _account(count);
+    if (count > 0) {
+      final zeros = Uint8List(count < 65536 ? count : 65536);
+      var rem = count;
+      while (rem > 0) {
+        final step = rem < zeros.length ? rem : zeros.length;
+        crc32 = getCrc32(
+          step == zeros.length ? zeros : Uint8List.sublistView(zeros, 0, step),
+          crc32,
+        );
+        rem -= step;
+      }
+    }
+    super.writeZeros(count);
+  }
+}
+
+/// Extracts [zipPath] into [destDir] using `package:archive`, enforcing entry-count,
+/// symlink, Zip-Slip, streaming CRC32, and streaming real decompressed byte limits identically across OSes.
 void _unzipArchive(String zipPath, String destDir) {
-  final res = hostIsWindows
-      ? Process.runSync('powershell', [
-          '-NoProfile',
-          '-Command',
-          "Expand-Archive -Path '${zipPath.replaceAll("'", "''")}' -DestinationPath '${destDir.replaceAll("'", "''")}' -Force",
-        ])
-      : Process.runSync('unzip', ['-qo', zipPath, '-d', destDir]);
-  if (res.exitCode != 0) {
-    throw ProcessException(
-      hostIsWindows ? 'powershell' : 'unzip',
-      [zipPath],
-      '${res.stderr}'.trim(),
-      res.exitCode,
-    );
+  final file = File(zipPath).absolute;
+  if (file.lengthSync() > _maxPackUncompressedBytes) {
+    throw const FormatException('Zip pack exceeds maximum allowed size');
+  }
+  final absDest = Directory(destDir).absolute;
+  absDest.createSync(recursive: true);
+  final destRoot = p.normalize(absDest.path);
+
+  final input = InputFileStream(file.path);
+  try {
+    final Archive archive;
+    try {
+      // verify: false avoids full-archive RAM decompression before our entry-count
+      // and streaming byte caps run; CRC32 is verified per-entry while streaming below.
+      archive = ZipDecoder().decodeStream(input, verify: false);
+    } on ArchiveException catch (e) {
+      throw FormatException('Invalid zip pack: $e');
+    }
+    if (archive.length > _maxPackZipEntries) {
+      throw const FormatException('Too many entries in zip pack');
+    }
+    var totalOut = 0;
+    for (final entry in archive) {
+      final rawName = entry.name;
+      if (entry.isSymbolicLink || ((entry.mode & 0xF000) == 0xA000)) {
+        throw FormatException('Symlinks are not allowed in pack: $rawName');
+      }
+      final norm = rawName.replaceAll(r'\', '/');
+      if (norm.contains('\x00') ||
+          norm.startsWith('/') ||
+          RegExp(r'^[A-Za-z]:').hasMatch(norm)) {
+        throw FormatException('Unsafe zip entry: $rawName');
+      }
+      final segments = <String>[];
+      for (final seg in norm.split('/')) {
+        if (seg.isEmpty || seg == '.') continue;
+        if (seg == '..') {
+          throw FormatException('Unsafe zip entry: $rawName');
+        }
+        segments.add(seg);
+      }
+      if (segments.isEmpty) continue;
+      final targetPath = p.normalize(p.joinAll([destRoot, ...segments]));
+      if (!p.isWithin(destRoot, targetPath)) {
+        throw FormatException('Unsafe zip entry: $rawName');
+      }
+      if (entry.isDirectory || norm.endsWith('/')) {
+        Directory(targetPath).createSync(recursive: true);
+        continue;
+      }
+      File(targetPath).parent.createSync(recursive: true);
+      final out = _BoundedZipOutput(
+        targetPath,
+        () => totalOut,
+        (delta) => totalOut += delta,
+      );
+      try {
+        entry.writeContent(out);
+        if (entry.crc32 != null && out.crc32 != entry.crc32) {
+          throw FormatException('Corrupt zip entry "$rawName": CRC32 mismatch');
+        }
+      } on ArchiveException catch (e) {
+        throw FormatException('Corrupt zip entry "$rawName": $e');
+      } finally {
+        out.closeSync();
+      }
+    }
+  } finally {
+    input.closeSync();
   }
 }

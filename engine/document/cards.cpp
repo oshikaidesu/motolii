@@ -2,6 +2,7 @@
 
 #include <sqlite3.h>
 
+#include <sstream>
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -9,11 +10,13 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <utility>
 #include <vector>
 
 #include "community/after_effects_plugin/ae_plugin.h"
 #include "community/vision/vision_fx.h"
+#include "community/worker/worker_fx.h"
 #include "community/isf/isf.h"
 #include "community/quickjs/script.h"
 #include "community/script_runner/script_runner.h"
@@ -161,27 +164,38 @@ std::string doc_fx_title(const std::string& name) {
   if (path != name) return doc_fx_title(path);
   if (ae_plugin_is(path)) return ae_plugin_title(path);
   if (vision_fx_is(path)) return vision_fx_title(path);
-  if (const VismPack* pack = doc_vism_pack(path)) return pack->name;
+  if (worker_fx_is(path)) return worker_fx_title(path);
+  if (const auto pack = doc_vism_pack(path)) return pack->name;
   if (const std::string source = fx_source(name); source != name) {
-    // An effect duplicated from another: the title of its source plus its
-    // number, such as "Glow 2". It has its own card.
+    // An effect duplicated from another (`Glow~2.fs`): title of source + number.
+    // A relocated path without `~N` keeps the source's own title.
     const std::string stem =
         std::filesystem::path(name).stem().generic_string();
-    return doc_fx_title(source) + " " + stem.substr(stem.rfind('~') + 1);
+    const size_t tilde = stem.rfind('~');
+    if (tilde == std::string::npos) return doc_fx_title(source);
+    return doc_fx_title(source) + " " + stem.substr(tilde + 1);
   }
   // Title as the shelf names it: the name in the file's first comment line,
   // written by the file's author (see doc_folder_names). Cached per effect and
   // read again when files change.
+  static std::mutex namedLock;
   static std::map<std::string, std::pair<int, std::string>> named;
-  if (auto& one = named[name];
-      one.first == files_changed() && !one.second.empty())
-    return one.second;
-  else if (std::ifstream in(isf_file(name)); in) {
+  {
+    std::lock_guard<std::mutex> hold(namedLock);
+    if (const auto it = named.find(name);
+        it != named.end() && it->second.first == files_changed() &&
+        !it->second.second.empty())
+      return it->second.second;
+  }
+  if (std::ifstream in(isf_file(name)); in) {
     std::string first;
     if (std::getline(in, first) && first.rfind("// ", 0) == 0 &&
-        first.find(':') != std::string::npos)
-      return (one = {files_changed(), first.substr(3, first.find(':') - 3)})
-          .second;
+        first.find(':') != std::string::npos) {
+      std::string title = first.substr(3, first.find(':') - 3);
+      std::lock_guard<std::mutex> hold(namedLock);
+      named[name] = {files_changed(), title};
+      return title;
+    }
   }
   std::string t = std::filesystem::path(name).stem().generic_string();
   for (char& c : t)
@@ -234,6 +248,7 @@ std::string doc_fx_duplicate(Doc& d, int layer, const std::string& title) {
                    (own.empty() ? script->names[i]
                                 : own + ":" + script->names[i])
                        .c_str()));
+  if (!ok) d.act.ok = false;
   return doc_acted(d) && ok ? made : "";
 }
 
@@ -404,7 +419,7 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
       const std::string id = doc_fx_values_id(d, entry);
       const std::string w = fx_entry_path(entry);
       std::string card;
-      if (const VismPack* pack = doc_vism_pack(w)) {
+      if (const auto pack = doc_vism_pack(w)) {
         bool hasExpr = false;
         for (const std::string& step : pack->steps) {
           const bool expr = doc_expression(d, step);

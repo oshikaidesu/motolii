@@ -4,6 +4,7 @@
 // calls answer with, and the live side of the window, which is the stage's
 // frame, the preview, selection, playback and the timing report.
 #include <atomic>
+#include <mutex>
 #include <set>
 #include <string>
 
@@ -27,9 +28,10 @@ struct WindowState {
   // waiting for the document.
   std::atomic<bool> keying{false};
   // Set by motolii_finished. Called when a frame is finished so that Flutter
-  // can be notified.
-  std::atomic<void (*)(void*)> shown{nullptr};
-  std::atomic<void*> shown_with{nullptr};
+  // can be notified. Mutex protects the listener/with pair against tearing.
+  std::mutex shown_lock;
+  void (*shown)(void*) = nullptr;
+  void* shown_with = nullptr;
 };
 
 // A string a call answers with. It is kept until the same thread asks again, so

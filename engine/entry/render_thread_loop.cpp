@@ -15,6 +15,7 @@
 #include <sys/qos.h>
 #endif
 
+#include <cmath>
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -82,8 +83,9 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
   m->s->view->setScreenSpaceRefractionEnabled(false);
   // Linear tone map: video/photo/text keeps its original colors.
   static filament::LinearToneMapper as_it_is;
-  m->s->view->setColorGrading(
-      ColorGrading::Builder().toneMapper(&as_it_is).build(*m->s->engine));
+  m->s->view_grading =
+      ColorGrading::Builder().toneMapper(&as_it_is).build(*m->s->engine);
+  m->s->view->setColorGrading(m->s->view_grading);
   // Load IBL, then open the document.
   const bool ok =
       room(*m->s, "out/lightroom/lightroom_ibl.ktx", 60000.f) &&
@@ -96,7 +98,12 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
     m->snapshots.easings = doc_own_easings_made();
   }
   opened->set_value(ok);
-  if (!ok) return;
+  if (!ok) {
+    if (m->s && m->s->engine) close_stage(*m->s);
+    delete m->s;
+    m->s = nullptr;
+    return;
+  }
   auto last = std::chrono::steady_clock::now();
   // Draw once more when a bend changes the outline after the snapshot, so the
   // window's box catches up without waiting for the drag to end.
@@ -223,8 +230,8 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       }
       // Path operator dragged past sheet edge. Grow once; place_canvas headroom
       // prevents this from firing every frame.
-      if (m->s->bentOverflow) {
-        m->s->bentOverflow = false;
+      if (m->s->bent &&
+          m->s->bent->overflow.exchange(false, std::memory_order_acq_rel)) {
         std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
         doc_forget(*m->d), doc_match(*m->d);
         m->render_thread.changed = true;
@@ -245,9 +252,16 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       const auto had = finished();
       const bool ready = !m->live || live_ready(*m->s, m->live);
       // Tell Flutter that a frame is available.
-      if (finished() != had)
-        if (auto listener = m->window.shown.load())
-          listener(m->window.shown_with.load());
+      if (finished() != had) {
+        void (*listener)(void*) = nullptr;
+        void* with = nullptr;
+        {
+          std::lock_guard<std::mutex> hold(m->window.shown_lock);
+          listener = m->window.shown;
+          with = m->window.shown_with;
+        }
+        if (listener) listener(with);
+      }
       lap(3);
       m->render_thread.status = "keeping pictures ahead";
       breadcrumb("cache");
@@ -374,9 +388,16 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         m->render_thread.evaluating = true;
         m->d->solver.live = true,
         m->d->solver.slice = std::chrono::steady_clock::now();
+        struct LaterGuard {
+          Stage* s;
+          ~LaterGuard() {
+            if (s) s->later = nullptr;
+          }
+        } laterGuard{m->s};
         m->s->later = &videos;
         time_is(*m->s, m->playback.now);
         m->s->later = nullptr;
+        m->playback.cache.dirty_scene = false;
         if (m->s->desk.w) {
           auto& k = m->s->desk;
           k.picked = m->window.pick > 0 &&
@@ -388,7 +409,9 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
           doc_desk_cameras(*m->d, m->playback.now, m->window.pick, *m->s);
         }
         snapshot_time(m);
-        bent_seen = m->s->bentChanges;
+        bent_seen = m->s->bent
+                        ? m->s->bent->changes.load(std::memory_order_acquire)
+                        : 0;
         m->render_thread.evaluating = false;
         behind = std::exchange(m->d->solver.behind, false);
         sounds = heard_told(*m->s);
@@ -479,11 +502,17 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         broke_one(m, why);
       }
       // Redraw if a bend changed the outline after this frame's snapshot.
-      m->render_thread.changed = again || m->s->bentChanges != bent_seen;
+      m->render_thread.changed =
+          again || (m->s->bent &&
+                    m->s->bent->changes.load(std::memory_order_acquire) !=
+                        bent_seen);
     } catch (const std::exception& e) {
       std::fprintf(stderr, "motolii: the hand's round threw while %s: %s\n",
                    m->render_thread.status.load(), e.what());
-      m->error = std::string("the hand's round threw: ") + e.what();
+      if (m->d) {
+        std::lock_guard<std::recursive_timed_mutex> hold(m->d->lock);
+        m->error = std::string("the hand's round threw: ") + e.what();
+      }
       ++m->timing.rounds_threw;
       m->render_thread.evaluating = false;
       m->render_thread.changed = false;
@@ -492,7 +521,10 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       std::fprintf(stderr,
                    "motolii: the hand's round threw (unknown) while %s\n",
                    m->render_thread.status.load());
-      m->error = "the hand's round threw (unknown)";
+      if (m->d) {
+        std::lock_guard<std::recursive_timed_mutex> hold(m->d->lock);
+        m->error = "the hand's round threw (unknown)";
+      }
       ++m->timing.rounds_threw;
       m->render_thread.evaluating = false;
       m->render_thread.changed = false;
@@ -502,12 +534,29 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
   for (auto& [who, h] : m->playback.heard) heard_off(h);
   if (m->display.beat) m->display.beat->stop();
   if (m->playback.cache.next.valid()) delete m->playback.cache.next.get();
+  if (m->d) {
+    // Drain synchronous tasks queued right before closing while Doc and Stage
+    // are still alive so callers blocked on future::get() never deadlock or UAF.
+    std::deque<std::function<void()>> pending;
+    {
+      std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
+      pending.swap(m->render_thread.asked);
+    }
+    if (!pending.empty()) {
+      std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
+      for (auto& does : pending) does();
+    }
+  }
   // Release every Live, StageCache, Doc layer/effect, and interop resource
   // while the Engine is still alive so zero MaterialInstances remain when
   // FEngine::shutdown runs (it frees mMaterials before leftover instances).
   if (m->s && m->s->engine) {
     m->s->engine->flushAndWait();
-    m->window.shown = nullptr;
+    {
+      std::lock_guard<std::mutex> hold(m->window.shown_lock);
+      m->window.shown = nullptr;
+      m->window.shown_with = nullptr;
+    }
     Live* live = nullptr;
     Live* desk = nullptr;
     {
@@ -531,26 +580,16 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
     if (m->s->fxCacheDrop)
       m->s->fxCacheDrop(*m->s), m->s->fxCacheDrop = nullptr,
                                 m->s->fxCache = nullptr;
+    if (m->s->edgeDrop) m->s->edgeDrop(*m->s), m->s->edgeDrop = nullptr;
     points_programs_drop(m->s->engine);
-    for (interop::Screen* sc : m->s->edge_screens)
-      if (sc) interop::drop(m->s->engine, sc);
-    for (int k = 0; k < 3; ++k) {
-      if (m->s->edge_scratch.rt[k])
-        m->s->engine->destroy(m->s->edge_scratch.rt[k]),
-            m->s->edge_scratch.rt[k] = nullptr;
-      if (m->s->edge_scratch.tex[k])
-        m->s->engine->destroy(m->s->edge_scratch.tex[k]),
-            m->s->edge_scratch.tex[k] = nullptr;
-    }
-    if (m->s->place_copy) interop::drop(m->s->engine, m->s->place_copy);
-    for (int k = 0; k < 2; ++k) {
-      if (m->s->place_tone[k]) interop::drop(m->s->engine, m->s->place_tone[k]);
-      if (m->s->place_fsr[k]) interop::drop(m->s->engine, m->s->place_fsr[k]);
-    }
     m->s->engine->flushAndWait();
   }
   if (m->d) doc_close_file(*m->d);
+  delete m->d;
+  m->d = nullptr;
   if (m->s && m->s->engine) close_stage(*m->s);
+  delete m->s;
+  m->s = nullptr;
 }
 
 }  // namespace motolii

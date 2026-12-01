@@ -64,20 +64,29 @@ class ProjectReader {
 
   Motolii? get inside => _inside;
 
-  /// Clears the open engine reference before closing it so no widget reads freed native buffers.
+  /// Clears the open engine reference and cached document state before closing it so no widget reads stale/freed buffers.
   void detach() {
     _inside?.listener = null;
     _inside = null;
     _afters = 0;
     stageTexture = null;
+    layers.clear();
+    _lastSnap.clear();
+    _place.clear();
+    _byId.clear();
+    _holding = const {};
+    _listed = null;
+    lastChange = null;
+    if (!_gone) kept.value = const [];
   }
 
   void join(Motolii inside) {
+    detach();
     _inside = inside;
     inside.shaping; // Read once at opening: it decides how cards are built.
     inside.listener = ({required document, required moment, required cache}) {
       // The engine has a new snapshot, see docs/app/BRIDGE.md.
-      if (_gone) return;
+      if (_gone || !identical(_inside, inside)) return;
       if (cache) kept.value = inside.cache;
       if (document) reread();
       if (moment) seen.value++;
@@ -121,6 +130,8 @@ class ProjectReader {
 
   void dispose() {
     _gone = true;
+    _inside?.listener = null;
+    _inside = null;
     seen.dispose();
     kept.dispose();
   }
@@ -532,17 +543,28 @@ class ProjectReader {
     void Function(int answer)? got,
   ]) {
     final m = _inside;
-    if (m == null) return;
+    if (m == null) {
+      then?.call(false, 'closed');
+      return;
+    }
     _afters++;
     m.answered(ticket).then((r) {
-      if (_gone || !identical(_inside, m)) {
+      if (_gone) {
         _afters = math.max(0, _afters - 1);
         return;
       }
+      if (!identical(_inside, m)) {
+        // detach() already zeroed _afters for the previous engine; do not decrement the new engine's count.
+        then?.call(false, 'detached');
+        return;
+      }
       final (a, why) = r;
-      then?.call(a >= 1, why);
-      if (a >= 1) got?.call(a);
-      _afters = math.max(0, _afters - 1);
+      try {
+        then?.call(a >= 1, why);
+        if (a >= 1) got?.call(a);
+      } finally {
+        _afters = math.max(0, _afters - 1);
+      }
     });
   }
 }

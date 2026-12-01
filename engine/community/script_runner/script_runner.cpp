@@ -5,8 +5,11 @@
 // sketch query methods live in run_p5.cpp.
 #include "community/script_runner/script_runner.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <algorithm>
 #include <condition_variable>
+#include <cstring>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -49,10 +52,17 @@ Script::Script(const std::string& file, const std::string& p5,
           code,
           form);  // (a form from the net told as a sketch: adapter.h)
   own->rt = JS_NewRuntime();
-  JS_SetMemoryLimit(own->rt,
-                    2ull << 30);  // (a sketch keeps its frames: 100,000
-                                  // rectangles a frame are 1.5 GB a second. It
-                                  // stops with an error, not with the machine)
+  // Default 2 GiB safety limit; scripts may override via `// --memory_limit_mb:N` (0 = unlimited).
+  uint64_t memLimitBytes = 2ull << 30;
+  if (const size_t pos = code.find("--memory_limit_mb:");
+      pos != std::string::npos) {
+    const long long mb = std::atoll(code.c_str() + pos + 18);
+    constexpr long long kMaxMb = 1ll << 40;
+    memLimitBytes = (mb <= 0 || mb > kMaxMb) ? (size_t)-1 : (uint64_t)mb << 20;
+  }
+  if (memLimitBytes != (size_t)-1) JS_SetMemoryLimit(own->rt, memLimitBytes);
+  if (const size_t pos = code.find("--timeout_ms:"); pos != std::string::npos)
+    own->timeoutMs = std::max(0, std::atoi(code.c_str() + pos + 13));
   own->cx = JS_NewContext(own->rt);
   // What JavaScript itself has is noted before anything of ours is added, so
   // that a script can be asked what its runtime adds (Script::answers).
@@ -97,8 +107,8 @@ Script::Script(const std::string& file, const std::string& p5,
   const bool sketch = own->sketch = !p5.empty() && script_is_sketch(src);
   // p5.js sketch (run_p5.cpp).
   if (sketch)
-    setup_p5_sketch(own->cx, src, code, form, file, p5, film, own->film,
-                    own->subtitles, own->trouble);
+    setup_p5_sketch(own->cx, src, code, form, file, p5, own->made_film,
+                    own->film, own->subtitles, own->trouble);
   // What any script may read of the project (project_reads.h).
   own->asks = project_reads_give(own->cx, src, &own->project);
   // Seed default values of --track@ / --check@ / --select@ headers for p5.js
@@ -152,22 +162,37 @@ Script::Script(const std::string& file, const std::string& p5,
           : body;
   JSValue ran = JS_Eval(own->cx, run.c_str(), run.size(), file.c_str(),
                         isModule ? JS_EVAL_TYPE_MODULE : JS_EVAL_TYPE_GLOBAL);
-  if (sketch || isModule)
-    for (JSContext* job = nullptr; JS_ExecutePendingJob(own->rt, &job) > 0;) {
-    }  // (an async setup() or ES module finishes pending jobs)
-  if (JS_IsException(ran)) {
-    JSValue e = JS_GetException(own->cx);
-    JSValue stack = JS_GetPropertyStr(own->cx, e, "stack");
-    const char* s = JS_ToCString(own->cx, e);
+  auto record_exception = [&](JSContext* ecx) {
+    JSValue e = JS_GetException(ecx);
+    JSValue stack = JS_GetPropertyStr(ecx, e, "stack");
+    const char* s = JS_ToCString(ecx, e);
     const char* where =
-        JS_IsString(stack) ? JS_ToCString(own->cx, stack) : nullptr;
+        JS_IsString(stack) ? JS_ToCString(ecx, stack) : nullptr;
     own->trouble = std::string("the script ") + file + ": " + (s ? s : "?") +
                    (where ? std::string(" ") + where : "");
-    JS_FreeCString(own->cx, s), JS_FreeValue(own->cx, e);
-    if (where) JS_FreeCString(own->cx, where);
-    JS_FreeValue(own->cx, stack);
+    JS_FreeCString(ecx, s), JS_FreeValue(ecx, e);
+    if (where) JS_FreeCString(ecx, where);
+    JS_FreeValue(ecx, stack);
+  };
+  if (JS_IsException(ran)) {
+    record_exception(own->cx);
+  } else if (sketch || isModule) {
+    // Finish pending async setup() / ES module jobs and capture any rejected job exception.
+    JSContext* job = nullptr;
+    int jr = 0;
+    for (int step = 0; step < 10000 && (jr = JS_ExecutePendingJob(own->rt, &job)) > 0;
+         ++step) {
+    }
+    if (jr < 0 && job) record_exception(job);
   }
   JS_FreeValue(own->cx, ran);
+  // Tweet-sized p5 sketches (#つぶやきProcessing) omit setup() and call
+  // createCanvas() in the first draw(); step frame 0 under SketchTimeout so
+  // width()/height() are final before sketch_canvas allocates.
+  if (sketch && ok())
+    said(
+        "if (typeof globalThis.setup !== 'function' && "
+        "typeof globalThis.draw === 'function') __to(0);");
   JSValue g = JS_GetGlobalObject(own->cx);
   own->each = JS_GetPropertyStr(own->cx, g, "each");
   own->text = JS_GetPropertyStr(own->cx, g, "sourceText");
@@ -238,7 +263,7 @@ std::vector<ScriptCopy> Script::copies(
     const std::map<std::string, std::string>& words, double unit,
     const std::vector<ScriptCopy>& before) {
   std::vector<ScriptCopy> all((size_t)std::max(n, 0));
-  if (!ok()) return all;
+  if (!ok() || n <= 0) return all;
   if (own->relates) {  // (a relation's relate(): the copies laid so far are
                        // its things, told at once; what it says of each goes
                        // on top of that copy, as each() does)
@@ -267,19 +292,26 @@ std::vector<ScriptCopy> Script::copies(
     if (!JS_IsException(out)) {
       size_t at = 0, bytes = 0, unit = 0, size = 0;
       JSValue buffer = JS_GetTypedArrayBuffer(cx, out, &at, &bytes, &unit);
-      if (const uint8_t* data = JS_IsException(buffer)
-                                    ? nullptr
-                                    : JS_GetArrayBuffer(cx, &size, buffer)) {
-        const double* from = (const double*)(data + at);
-        said.assign(from, from + bytes / sizeof(double));
+      if (JS_IsException(buffer)) {
+        JS_FreeValue(cx, JS_GetException(cx));
+      } else {
+        if (const uint8_t* data = JS_GetArrayBuffer(cx, &size, buffer);
+            data && unit == sizeof(double) && at <= size && bytes <= size - at) {
+          said.resize(bytes / sizeof(double));
+          if (!said.empty())
+            std::memcpy(said.data(), data + at, said.size() * sizeof(double));
+        }
+        JS_FreeValue(cx, buffer);
       }
-      JS_FreeValue(cx, buffer);
-    } else if (own->trouble.empty()) {
+    } else {
       JSValue e = JS_GetException(cx);
-      const char* s = JS_ToCString(cx, e);
-      own->trouble =
-          std::string("the sketch ") + own->file + ": " + (s ? s : "?");
-      JS_FreeCString(cx, s), JS_FreeValue(cx, e);
+      if (own->trouble.empty()) {
+        const char* s = JS_ToCString(cx, e);
+        own->trouble =
+            std::string("the sketch ") + own->file + ": " + (s ? s : "?");
+        JS_FreeCString(cx, s);
+      }
+      JS_FreeValue(cx, e);
     }
     JS_FreeValue(cx, out);
     if (said.size() != (size_t)n * 8) return all;
@@ -419,6 +451,7 @@ std::vector<ScriptCopy> Script::copies(
 
 void Script::parameters(const std::map<std::string, double>& numbers,
                         const std::map<std::string, std::string>& words) {
+  if (!own->cx) return;
   JSContext* cx = own->cx;
   for (const auto& [name, v] : numbers)
     JS_SetPropertyStr(cx, own->parameters, name.c_str(), JS_NewFloat64(cx, v));

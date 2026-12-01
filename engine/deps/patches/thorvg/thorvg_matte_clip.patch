@@ -40,7 +40,7 @@ index 94f93f1..54a7261 100644
 -        layer->scene->mask(target->scene, layer->matteType);
 +        //Cheaper. Replace the alpha matte of one opaque shape with a clipper, as a single mask is (updateMasks);
 +        //not on a precomp, whose one clipper is its own viewport (updatePrecomp)
-+        if (auto clipper = (layer->matteType == MaskMethod::Alpha && layer->type != LottieLayer::Precomp) ? _matteClipper(target) : nullptr) {
++        if (auto clipper = (layer->matteType == MaskMethod::Alpha && layer->type != LottieLayer::Precomp && !PAINT(layer->scene)->clipper && layer->effects.empty()) ? _matteClipper(target) : nullptr) {
 +            layer->scene->clip(clipper);
 +            Paint::rel(target->scene);
 +            target->scene = nullptr;

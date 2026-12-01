@@ -2,6 +2,8 @@
 
 #include <filament/RenderableManager.h>
 
+#include <cmath>
+#include <sstream>
 #include <algorithm>
 #include <set>
 
@@ -52,7 +54,14 @@ double doc_scale_z(Doc& d, int layer, double now) {
 }
 // The layers whose copies are being laid right now (doc_laid,
 // doc_copies_laid).
-std::set<int> doc_laying;
+thread_local std::set<int> doc_laying;
+
+struct LayingGuard {
+  std::set<int>& set;
+  int layer;
+  LayingGuard(std::set<int>& s, int l) : set(s), layer(l) { set.insert(layer); }
+  ~LayingGuard() { set.erase(layer); }
+};
 // Where a script, or the notes of a MIDI file, put one copy of a layer: its
 // position, rotation and size. `by` says what produced it: 0 for neither, 1 for
 // a MIDI file's note, 2 for a script's each().
@@ -118,7 +127,10 @@ DocLaid doc_laid(Doc& d, int layer, int copy, int n, double said) {
           (said - doc_literal(d, layer, "start", 0, 0)) * speed,
           doc_comp_high(d) / 1080.0 * doc_stage_pixel(d, layer, said), h);
     }
-    const ScriptCopy c = copy < n ? kept.copies[(size_t)copy] : ScriptCopy{};
+    const ScriptCopy c =
+        copy >= 0 && (size_t)copy < kept.copies.size()
+            ? kept.copies[(size_t)copy]
+            : ScriptCopy{};
     out.c = c, out.by = 1;
   } else if (const std::vector<DocScript*> scs = doc_placing_scs(d, layer);
              !scs.empty()) {
@@ -143,11 +155,13 @@ DocLaid doc_laid(Doc& d, int layer, int copy, int n, double said) {
         kept.from != from) {
       kept.at = said, kept.own = clock, kept.made = doc_scripts_made(d),
       kept.from = from;
-      laying.insert(layer);
+      LayingGuard guard(laying, layer);
       kept.copies = doc_expressions_lay(d, layer, scs, n, said, clock, gone);
-      laying.erase(layer);
     }
-    const ScriptCopy c = copy < n ? kept.copies[(size_t)copy] : ScriptCopy{};
+    const ScriptCopy c =
+        copy >= 0 && (size_t)copy < kept.copies.size()
+            ? kept.copies[(size_t)copy]
+            : ScriptCopy{};
     out.c = c, out.by = 2;
     // A copy with a mass is a rigid body: it lies where Jolt has it (bodies.h).
     if (out.c.mass >= 0) doc_body_over(d, layer, copy, said, out.c);
@@ -408,7 +422,7 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
             n * 1e3 + from;
         if (kept.at != said || kept.key != key || kept.of != b)
           kept.at = said, kept.key = key, kept.of = b,
-          sk_along(cmds, cmdsCnt, pts, n, (float)from, kept.each);
+          sk_along(cmds, cmdsCnt, pts, ptsCnt, n, (float)from, kept.each);
         if ((size_t)copy * 3 + 2 < kept.each.size()) {
           const float* e = &kept.each[(size_t)copy * 3];
           // The placement of the outline's layer on the stage, as shape_cut

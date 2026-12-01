@@ -39,9 +39,12 @@ bool FlutterWindow::OnCreate() {
   recent.SetMethodCallHandler([](const auto& call, auto result) {
     const auto* path = std::get_if<std::string>(call.arguments());
     if (call.method_name() != "note" || !path) return result->NotImplemented();
-    std::wstring wide(MultiByteToWideChar(CP_UTF8, 0, path->c_str(), -1, nullptr, 0), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, path->c_str(), -1, wide.data(), (int)wide.size());
-    SHAddToRecentDocs(SHARD_PATHW, wide.c_str());
+    int len = MultiByteToWideChar(CP_UTF8, 0, path->c_str(), -1, nullptr, 0);
+    if (len > 0) {
+      std::wstring wide((size_t)len, L'\0');
+      MultiByteToWideChar(CP_UTF8, 0, path->c_str(), -1, wide.data(), len);
+      SHAddToRecentDocs(SHARD_PATHW, wide.c_str());
+    }
     result->Success();
   });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
@@ -59,6 +62,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  DetachLiveTextures();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -82,7 +86,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
   switch (message) {
     case WM_FONTCHANGE:
-      flutter_controller_->engine()->ReloadSystemFonts();
+      if (flutter_controller_ && flutter_controller_->engine()) {
+        flutter_controller_->engine()->ReloadSystemFonts();
+      }
       break;
   }
 

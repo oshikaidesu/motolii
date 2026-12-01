@@ -8,7 +8,13 @@ import 'package:acpd_io/acpd_io.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
 import 'package:motolii/storage/agent/agent_files.dart'
-    show imageMimeForPath, readAgentTextFile, writeAgentTextFile;
+    show
+        imageMimeForPath,
+        readAgentTextFile,
+        resolveAgentWorkspacePath,
+        tryFileUriToPath,
+        writeAgentTextFile;
+import 'package:motolii/storage/host_platform.dart' show isRooted, slashed;
 import 'package:motolii/workspace/agent/agent_sign_in.dart';
 
 /// Who said a line of the conversation.
@@ -222,6 +228,9 @@ class AcpChatSession extends ChangeNotifier {
   AcpAgent? _agent;
   ClientConnection? _client;
   String? _session;
+  bool _disposed = false;
+  int _startGen = 0;
+  int _signInGen = 0;
   final _toolAt = <String, Entry>{};
   final _pending =
       <
@@ -231,11 +240,40 @@ class AcpChatSession extends ChangeNotifier {
         })
       >[];
 
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   /// Starts the agent and opens a session in [folder]. Auth failures open the
   /// guided sign-in card instead of dumping raw errors.
   Future<void> start({Map<String, String> extraEnv = const {}}) async {
+    if (_disposed) return;
+    final gen = ++_startGen;
+    await _startWithGen(gen, extraEnv: extraEnv);
+  }
+
+  Future<void> _startWithGen(
+    int gen, {
+    Map<String, String> extraEnv = const {},
+  }) async {
     starting = true;
     notifyListeners();
+    AcpAgent? localAgent;
+    ClientConnection? localClient;
+    void closeLocal() {
+      final c = localClient;
+      final a = localAgent;
+      if (c != null) {
+        if (identical(_client, c)) _client = null;
+        unawaited(c.close().catchError((_) {}));
+      }
+      if (a != null) {
+        if (identical(_agent, a)) _agent = null;
+        unawaited(a.close().catchError((_) => 0));
+      }
+    }
+
     try {
       final mergedEnv = {..._config.env, ...extraEnv};
       final config = extraEnv.isEmpty
@@ -246,41 +284,87 @@ class AcpChatSession extends ChangeNotifier {
               env: mergedEnv,
               workingDirectory: _config.workingDirectory,
             );
-      final agent = _agent = await AcpAgent.start(config);
-      final client = _client =
+      final agent = await AcpAgent.start(config);
+      localAgent = agent;
+      if (_disposed || gen != _startGen) {
+        closeLocal();
+        return;
+      }
+      final prevClient = _client;
+      final prevAgent = _agent;
+      _agent = agent;
+      final client = localClient = _client =
           (ClientRole()
                 ..handleNotification('session/update', (p, _) {
+                  if (_disposed || gen != _startGen) return;
                   final n = SessionUpdateNotification.fromJson(p);
                   if (n.sessionId == _session || _session == null) {
                     _take(n.update);
                   }
                 })
-                ..handleRequest(
-                  RequestPermissionRequest.methodName,
-                  (p, _) async => encodePermissionResponse(
+                ..handleRequest(RequestPermissionRequest.methodName, (
+                  p,
+                  _,
+                ) async {
+                  if (_disposed || gen != _startGen) {
+                    return encodePermissionResponse(
+                      const PermissionCancelled(),
+                    );
+                  }
+                  return encodePermissionResponse(
                     await _ask(RequestPermissionRequest.fromJson(p)),
-                  ),
-                )
+                  );
+                })
                 ..onReadTextFile((_, r, _) async {
+                  if (_disposed || gen != _startGen) {
+                    throw StateError('ACP session is no longer active.');
+                  }
+                  final safePath = resolveAgentWorkspacePath(
+                    r.path,
+                    folder,
+                    additionalDirectories,
+                  );
+                  if (safePath == null) {
+                    throw StateError(
+                      'Access denied: path is outside the allowed workspace directories.',
+                    );
+                  }
                   return ReadTextFileResponse(
                     content: readAgentTextFile(
-                      r.path,
+                      safePath,
                       line: r.line,
                       limit: r.limit,
                     ),
                   );
                 })
                 ..onWriteTextFile((_, r, _) async {
+                  if (_disposed || gen != _startGen) {
+                    throw StateError('ACP session is no longer active.');
+                  }
                   if (turnMode == AgentTurnMode.talk) {
                     throw StateError(
                       'Talk mode is read-only; switch to Edit mode to write files.',
                     );
                   }
-                  writeAgentTextFile(r.path, r.content);
-                  settled?.call(turnEnded: false);
+                  final safePath = resolveAgentWorkspacePath(
+                    r.path,
+                    folder,
+                    additionalDirectories,
+                  );
+                  if (safePath == null) {
+                    throw StateError(
+                      'Access denied: path is outside the allowed workspace directories.',
+                    );
+                  }
+                  writeAgentTextFile(safePath, r.content);
+                  if (!_disposed && gen == _startGen) {
+                    settled?.call(turnEnded: false);
+                  }
                   return const WriteTextFileResponse();
                 }))
               .connect(agent.transport);
+      if (prevClient != null) unawaited(prevClient.close().catchError((_) {}));
+      if (prevAgent != null) unawaited(prevAgent.close().catchError((_) => 0));
       // Sent as JSON so authMethods keep their type/args and Motolii advertises
       // full FS + terminal-auth capabilities to any ACP agent.
       final hello = const InitializeRequest(
@@ -301,6 +385,10 @@ class AcpChatSession extends ChangeNotifier {
         },
         mapResult: (r) => r is Map ? r : const {},
       );
+      if (_disposed || gen != _startGen) {
+        closeLocal();
+        return;
+      }
       if (said['agentCapabilities'] case final Map ac) {
         if (ac['promptCapabilities'] case final Map pc) {
           supportsImage = pc['image'] == true;
@@ -312,7 +400,15 @@ class AcpChatSession extends ChangeNotifier {
           if (m is Map) SignInWay(m),
       ];
       await _open();
+      if (_disposed || gen != _startGen) {
+        closeLocal();
+        return;
+      }
     } catch (e) {
+      if (_disposed || gen != _startGen) {
+        closeLocal();
+        return;
+      }
       final tail = _agent?.stderrTail ?? '';
       final full = '$e\n$tail'.trim();
       if (_looksLikeAuthFailure(full)) {
@@ -322,26 +418,42 @@ class AcpChatSession extends ChangeNotifier {
         entries.add(Entry(Said.error, '$agentName did not start: $full'));
       }
     }
+    if (_disposed || gen != _startGen) return;
     starting = false;
     notifyListeners();
   }
 
   /// Restarts the agent process (optionally with session-only [extraEnv], e.g. an API key).
   Future<void> retry({Map<String, String> extraEnv = const {}}) async {
+    if (_disposed) return;
+    final gen = ++_startGen;
+    starting = true;
+    sending = false;
+    _cancelAllPermissions(notify: false);
+    _toolAt.clear();
+    _pendingVisuals.clear();
+    final oldClient = _client;
+    final oldAgent = _agent;
     _session = null;
     _client = null;
-    try {
-      await _agent?.close();
-    } catch (_) {}
     _agent = null;
+    notifyListeners();
+    try {
+      await oldClient?.close();
+    } catch (_) {}
+    try {
+      await oldAgent?.close();
+    } catch (_) {}
+    if (_disposed || gen != _startGen) return;
     entries.removeWhere((e) => e.who == Said.error);
-    await start(extraEnv: extraEnv);
+    await _startWithGen(gen, extraEnv: extraEnv);
   }
 
   /// Opens a terminal running the agent's CLI command so the user can authenticate interactively,
   /// then retries the ACP session once the terminal exits.
   Future<void> signInWithTerminalFallback() async {
-    if (signingIn || line.isEmpty) return;
+    if (_disposed || signingIn || line.isEmpty) return;
+    final signGen = ++_signInGen;
     signingIn = true;
     notifyListeners();
     try {
@@ -350,18 +462,27 @@ class AcpChatSession extends ChangeNotifier {
         env,
         SignInWay({'id': 'cli-login', 'name': 'Terminal', 'type': 'terminal'}),
         folder,
-        () => signingIn,
+        () => signingIn && !_disposed && signGen == _signInGen,
       );
+      if (_disposed || signGen != _signInGen) return;
       if (status == 0) {
         await retry();
+        if (_disposed || signGen != _signInGen) return;
+        final again = _again;
+        if (!needsSignIn && again != null) {
+          _again = null;
+          unawaited(again());
+        }
       } else {
         signInWhy = status == null
             ? 'The terminal window was closed or could not be opened.'
             : 'Terminal sign-in exited with status $status. Try again or retry after signing in.';
       }
     } finally {
-      signingIn = false;
-      notifyListeners();
+      if (!_disposed && signGen == _signInGen) {
+        signingIn = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -401,11 +522,13 @@ class AcpChatSession extends ChangeNotifier {
           mcpServers: mcpServers,
         ),
       );
+      if (_disposed || !identical(_client, client)) return;
       _session = session.sessionId;
       options = session.configOptions;
       modes = session.modes;
       needsSignIn = false;
     } on RpcError catch (e) {
+      if (_disposed || !identical(_client, client)) return;
       if (e.code != ErrorCode.authRequired.code &&
           !_looksLikeAuthFailure(e.message)) {
         rethrow;
@@ -417,20 +540,24 @@ class AcpChatSession extends ChangeNotifier {
 
   /// Signs in by [way], then opens the session (or carries on with the open one).
   Future<void> signIn(SignInWay way, {Map<String, String>? envValues}) async {
-    if (signingIn) return;
+    if (_disposed || signingIn) return;
+    final signGen = ++_signInGen;
     if (way.envVars.isNotEmpty && envValues != null && envValues.isNotEmpty) {
       signingIn = true;
       notifyListeners();
       try {
         await retry(extraEnv: envValues);
+        if (_disposed || signGen != _signInGen) return;
         final again = _again;
         if (!needsSignIn && again != null) {
           _again = null;
           unawaited(again());
         }
       } finally {
-        signingIn = false;
-        notifyListeners();
+        if (!_disposed && signGen == _signInGen) {
+          signingIn = false;
+          notifyListeners();
+        }
       }
       return;
     }
@@ -445,18 +572,27 @@ class AcpChatSession extends ChangeNotifier {
             env,
             way,
             folder,
-            () => signingIn,
+            () => signingIn && !_disposed && signGen == _signInGen,
           );
+          if (_disposed || signGen != _signInGen) return;
           if (status == 0) {
             await retry();
+            if (_disposed || signGen != _signInGen) return;
+            final again = _again;
+            if (!needsSignIn && again != null) {
+              _again = null;
+              unawaited(again());
+            }
           } else {
             signInWhy = status == null
                 ? 'The sign-in window was closed or did not open.'
                 : 'Sign-in ended without signing in (exit status $status).';
           }
         } finally {
-          signingIn = false;
-          notifyListeners();
+          if (!_disposed && signGen == _signInGen) {
+            signingIn = false;
+            notifyListeners();
+          }
         }
       }
       return;
@@ -470,8 +606,11 @@ class AcpChatSession extends ChangeNotifier {
           env,
           way,
           folder,
-          () => signingIn,
+          () => signingIn && !_disposed && signGen == _signInGen,
         );
+        if (_disposed || signGen != _signInGen || !identical(_client, client)) {
+          return;
+        }
         if (status != 0) {
           signInWhy = status == null
               ? 'The sign-in window was closed or did not open.'
@@ -480,11 +619,17 @@ class AcpChatSession extends ChangeNotifier {
         }
       } else {
         await client.client.authenticate(AuthenticateRequest(methodId: way.id));
+        if (_disposed || signGen != _signInGen || !identical(_client, client)) {
+          return;
+        }
       }
       if (_session == null) {
         await _open();
       } else {
         needsSignIn = false;
+      }
+      if (_disposed || signGen != _signInGen || !identical(_client, client)) {
+        return;
       }
       final again = _again;
       if (!needsSignIn && again != null) {
@@ -492,16 +637,22 @@ class AcpChatSession extends ChangeNotifier {
         unawaited(again());
       }
     } catch (e) {
+      if (_disposed || signGen != _signInGen || !identical(_client, client)) {
+        return;
+      }
       final msg = e is RpcError ? e.message : '$e';
       signInWhy = _cleanAuthReason(msg);
     } finally {
-      signingIn = false;
-      notifyListeners();
+      if (!_disposed && signGen == _signInGen) {
+        signingIn = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Stops waiting for a sign-in in a terminal, as when its window was closed before it ended.
   void stopSignIn() {
+    _signInGen++;
     signingIn = false;
     notifyListeners();
   }
@@ -560,7 +711,9 @@ class AcpChatSession extends ChangeNotifier {
           prompt: buildBlocks(allowImages: _sendImages),
         ),
       );
+      if (_disposed || !identical(_client, client)) return;
     } on RpcError catch (e) {
+      if (_disposed || !identical(_client, client)) return;
       // Not signed in, or the sign-in ran out: the pane offers the ways, and the request goes again after.
       if (e.code == ErrorCode.authRequired.code ||
           _looksLikeAuthFailure(e.message)) {
@@ -578,7 +731,9 @@ class AcpChatSession extends ChangeNotifier {
               prompt: buildBlocks(allowImages: false),
             ),
           );
+          if (_disposed || !identical(_client, client)) return;
         } on RpcError catch (e2) {
+          if (_disposed || !identical(_client, client)) return;
           if (e2.code == ErrorCode.authRequired.code ||
               _looksLikeAuthFailure(e2.message)) {
             needsSignIn = true;
@@ -588,12 +743,14 @@ class AcpChatSession extends ChangeNotifier {
             entries.add(Entry(Said.error, e2.message));
           }
         } catch (e2) {
+          if (_disposed || !identical(_client, client)) return;
           entries.add(Entry(Said.error, '$e2'));
         }
       } else {
         entries.add(Entry(Said.error, e.message));
       }
     } catch (e) {
+      if (_disposed || !identical(_client, client)) return;
       if (_looksLikeAuthFailure('$e')) {
         needsSignIn = true;
         signInWhy = _cleanAuthReason('$e');
@@ -602,9 +759,15 @@ class AcpChatSession extends ChangeNotifier {
         entries.add(Entry(Said.error, '$e'));
       }
     }
-    settled?.call(turnEnded: true);
-    sending = false;
-    notifyListeners();
+    if (_disposed || !identical(_client, client)) return;
+    try {
+      settled?.call(turnEnded: true);
+    } finally {
+      if (!_disposed && identical(_client, client)) {
+        sending = false;
+        notifyListeners();
+      }
+    }
   }
 
   /// Sets the agent's select setting [id] to [value]; the agent answers with all its settings as they now are.
@@ -612,10 +775,13 @@ class AcpChatSession extends ChangeNotifier {
     final client = _client, session = _session;
     if (client == null || session == null) return;
     try {
-      options = (await client.client.setSessionConfigOption(
+      final res = await client.client.setSessionConfigOption(
         SetValueIdConfigOption(sessionId: session, configId: id, value: value),
-      )).configOptions;
+      );
+      if (_disposed || !identical(_client, client)) return;
+      options = res.configOptions;
     } catch (e) {
+      if (_disposed || !identical(_client, client)) return;
       entries.add(Entry(Said.error, '$e'));
     }
     notifyListeners();
@@ -626,10 +792,13 @@ class AcpChatSession extends ChangeNotifier {
     final client = _client, session = _session;
     if (client == null || session == null) return;
     try {
-      options = (await client.client.setSessionConfigOption(
+      final res = await client.client.setSessionConfigOption(
         SetBooleanConfigOption(sessionId: session, configId: id, value: value),
-      )).configOptions;
+      );
+      if (_disposed || !identical(_client, client)) return;
+      options = res.configOptions;
     } catch (e) {
+      if (_disposed || !identical(_client, client)) return;
       entries.add(Entry(Said.error, '$e'));
     }
     notifyListeners();
@@ -643,6 +812,7 @@ class AcpChatSession extends ChangeNotifier {
       await client.client.setSessionMode(
         SetSessionModeRequest(sessionId: session, modeId: modeId),
       );
+      if (_disposed || !identical(_client, client)) return;
       if (modes case final cur?) {
         modes = SessionModeState(
           currentModeId: modeId,
@@ -651,6 +821,7 @@ class AcpChatSession extends ChangeNotifier {
         );
       }
     } catch (e) {
+      if (_disposed || !identical(_client, client)) return;
       entries.add(Entry(Said.error, '$e'));
     }
     notifyListeners();
@@ -675,21 +846,28 @@ class AcpChatSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _cancelAllPermissions() {
+  void _cancelAllPermissions({bool notify = true}) {
     if (_pending.isEmpty) return;
     final all = _pending.toList();
     _pending.clear();
     for (final p in all) {
       if (!p.done.isCompleted) p.done.complete(const PermissionCancelled());
     }
-    notifyListeners();
+    if (notify) notifyListeners();
   }
 
   @override
   void dispose() {
-    _cancelAllPermissions();
-    unawaited(_client?.close());
-    unawaited(_agent?.close());
+    _disposed = true;
+    _startGen++;
+    _signInGen++;
+    _cancelAllPermissions(notify: false);
+    final c = _client;
+    final a = _agent;
+    _client = null;
+    _agent = null;
+    if (c != null) unawaited(c.close().catchError((_) {}));
+    if (a != null) unawaited(a.close().catchError((_) => 0));
     super.dispose();
   }
 
@@ -707,9 +885,7 @@ class AcpChatSession extends ChangeNotifier {
       case AgentMessageChunk(
         chunk: ContentChunk(content: ImageContent(:final data, :final uri)),
       ):
-        final path = (uri != null && uri.startsWith('file://'))
-            ? Uri.tryParse(uri)?.toFilePath()
-            : null;
+        final path = tryFileUriToPath(uri);
         final vis = (
           path: path,
           base64: data,
@@ -793,9 +969,7 @@ class AcpChatSession extends ChangeNotifier {
         if (block['type'] == 'image' && block['data'] is String) {
           final data = block['data'] as String;
           final uri = block['uri'] as String?;
-          final path = (uri != null && uri.startsWith('file://'))
-              ? Uri.tryParse(uri)?.toFilePath()
-              : null;
+          final path = tryFileUriToPath(uri);
           final vis = (
             path: path,
             base64: data,
@@ -821,7 +995,9 @@ class AcpChatSession extends ChangeNotifier {
         if (loc is! Map) continue;
         final rawPath = '${loc['path'] ?? ''}'.trim();
         if (rawPath.isEmpty || imageMimeForPath(rawPath) == null) continue;
-        final resolved = rawPath.startsWith('/') ? rawPath : '$folder/$rawPath';
+        final resolved = slashed(
+          isRooted(rawPath) ? rawPath : '$folder/$rawPath',
+        );
         final target = _toolAt[id]!;
         final dup = target.visuals.any((v) => v.path == resolved);
         if (!dup) {
@@ -855,6 +1031,7 @@ class AcpChatSession extends ChangeNotifier {
   ) => _ask(r);
 
   Future<RequestPermissionOutcome> _ask(RequestPermissionRequest r) {
+    if (_disposed) return Future.value(const PermissionCancelled());
     if (_autoApproveOption(r) case final optionId?) {
       return Future.value(PermissionSelected(optionId: optionId));
     }
@@ -881,12 +1058,47 @@ class AcpChatSession extends ChangeNotifier {
     return null;
   }
 
+  static const _builtInMotoliiMcpTools = {
+    'get_scene',
+    'render_frame',
+    'apply_ops',
+    'read_layer_cards',
+    'list_shelves',
+    'tag_shelf_item',
+    'reload_file',
+    'open_panel',
+    'export_media',
+    'get_host_reference',
+    'analyze_reference',
+  };
+
   bool _isBuiltInMotoliiMcp(RequestPermissionRequest r) {
     if (!mcpServers.any((s) => s.name == 'motolii')) return false;
+    final kind = r.toolCall.kind;
+    if (kind == ToolKind.execute ||
+        kind == ToolKind.edit ||
+        kind == ToolKind.delete ||
+        kind == ToolKind.move) {
+      return false;
+    }
+    final locs = r.toolCall.locations;
+    if (locs != null && locs.isNotEmpty) return false;
     final title = (r.toolCall.title ?? '').trim().toLowerCase();
-    return title.startsWith('motolii-') ||
-        title.startsWith('motolii:') ||
-        title.startsWith('mcp__motolii__');
+    if (title.startsWith('mcp__motolii__')) {
+      return _builtInMotoliiMcpTools.contains(title.substring(14));
+    }
+    if (title.startsWith('motolii:')) {
+      return _builtInMotoliiMcpTools.contains(title.substring(8).trim());
+    }
+    if (title.startsWith('motolii-')) {
+      final rest = title.substring(8).trim();
+      final colon = rest.indexOf(':');
+      if (colon < 0) return _builtInMotoliiMcpTools.contains(rest);
+      final left = rest.substring(0, colon).trim();
+      final right = rest.substring(colon + 1).trim();
+      return left == right && _builtInMotoliiMcpTools.contains(left);
+    }
+    return false;
   }
 }
 

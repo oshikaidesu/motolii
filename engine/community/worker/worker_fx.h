@@ -1,0 +1,134 @@
+#ifndef MOTOLII_COMMUNITY_WORKER_WORKER_FX_H_
+#define MOTOLII_COMMUNITY_WORKER_WORKER_FX_H_
+// Runs external expression/effect workers (Python, Deno WebGPU, vork, etc.)
+// declared in shelves/runners/runners.json as one step of a layer's effect
+// stack, using a persistent subprocess and memory-mapped RGBA(+Depth) buffers.
+
+#include <filament/RenderTarget.h>
+#include <filament/Texture.h>
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "community/quickjs/script.h"
+#include "community/worker/worker_gpu.h"
+#include "community/worker/worker_proc.h"
+#include "community/worker/worker_shm.h"
+#include "stage/effects/screen_fx.h"
+#include "stage/render/render_stage.h"
+
+namespace motolii {
+
+struct WorkerSpec {
+  std::string id;
+  std::string script;  // Absolute path to runner script (e.g. python_runner.py)
+  std::string env_var;
+  std::vector<std::string> extensions;
+  std::vector<std::string> commands;
+  std::vector<std::string> args;  // Optional runner args before script path
+};
+
+struct WorkerDescribe {
+  bool ok = false;
+  std::string title;
+  std::vector<ScriptParameter> params;
+  bool needs_input = true;
+  bool needs_depth = false;
+  bool outputs_depth = false;
+  bool needs_camera = false;
+  bool needs_audio = false;
+  bool supports_analyze = false;
+  bool supports_gpu_surface = false;
+  bool supports_direct_shader = false;
+  std::string error;
+};
+
+struct WorkerFxRun {
+  struct DirectShader {
+    interop::Screen* screen = nullptr;
+    uint32_t param_bytes = 0;
+    int tex_count = 1;
+    bool uses_scene_depth = false;
+  };
+
+  std::string file, instance_id, trouble;
+  WorkerSpec spec;
+  WorkerDescribe desc;
+
+  WorkerProc proc;
+  WorkerShm shm;
+
+  Stage* stage = nullptr;
+  filament::Texture* read_tex = nullptr;
+  filament::RenderTarget* read_rt = nullptr;
+  uint32_t read_w = 0, read_h = 0;
+
+  filament::Texture* out_tex = nullptr;
+  uint32_t out_w = 0, out_h = 0;
+
+  filament::Texture* out_depth_tex = nullptr;
+  uint32_t out_depth_w = 0, out_depth_h = 0;
+
+  // Zero-copy cross-process GPU surfaces (IOSurface on macOS, DXGI on Windows).
+  // Double-buffered output avoids tearing against the previous frame in flight.
+  WorkerGpuSurface gpu_in;
+  WorkerGpuSurface gpu_out[2];
+  WorkerGpuSurface gpu_ext;
+  int gpu_out_idx = 0;
+  bool last_used_gpu = false;
+
+  // Metadata for direct WGSL pipelines owned by StageFxCache::workerScreens.
+  std::map<std::string, DirectShader> direct_shaders;
+  uint64_t reload_gen = 0;
+  bool last_used_direct_shader = false;
+
+  std::optional<std::string> stuck;
+  bool reported = false;
+  bool use_half_preview = false;
+  int slow_preview_frames = 0;
+  long long stamp = -1;
+  int seen = -1;
+
+  std::string numbers_key() const {
+    return instance_id.empty() ? file : instance_id + ":" + file;
+  }
+
+  ~WorkerFxRun();
+};
+
+// Returns true if `file` matches a runner extension in shelves/runners/runners.json.
+bool worker_fx_is(const std::string& file);
+std::string worker_fx_title(const std::string& file);
+std::vector<ScriptParameter> worker_fx_parameters(const std::string& file);
+
+// Queries the runner's `describe` metadata (cached by file mtime).
+WorkerDescribe worker_fx_describe(const std::string& file);
+
+std::shared_ptr<WorkerFxRun> worker_fx_open(Stage& s, const std::string& entry);
+
+void worker_fx_draw_step(Stage& s, WorkerFxRun& r, filament::Texture* from,
+                         filament::RenderTarget* to,
+                         const ScreenNumbers& numbers, uint32_t w, uint32_t h);
+
+// Headless CPU buffer render (straight RGBA8 in -> straight RGBA8 out + optional
+// linear float32 depth) using a persistent WorkerFxRun.
+bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba,
+                             uint32_t w, uint32_t h, double time_sec,
+                             double duration_sec, int frame, double fps,
+                             const std::map<std::string, double>& params,
+                             std::vector<uint8_t>& out_rgba,
+                             std::string& error, int timeout_ms = 5000,
+                             std::vector<float>* out_depth = nullptr);
+
+// Runs a one-shot `analyze` op on a worker script and returns its JSON result.
+bool worker_fx_analyze(const std::string& file, const std::string& payload_json,
+                       std::string& result_json, std::string& error,
+                       int timeout_ms = 120000);
+
+}  // namespace motolii
+
+#endif  // MOTOLII_COMMUNITY_WORKER_WORKER_FX_H_

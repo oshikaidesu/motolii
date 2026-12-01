@@ -75,6 +75,8 @@ class _Engine implements Motolii {
   @override
   EngineHandle get handle => nullptr;
   @override
+  bool get isClosed => false;
+  @override
   List<int> get layers =>
       ((documentSnapshot['layers'] as List<dynamic>?) ?? const []).cast<int>();
   @override

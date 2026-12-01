@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <deque>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -69,10 +70,20 @@ struct StageCache {
   // rather than the playhead; cleared by restoring playhead before live draw.
   bool dirty_scene = false;
   // Index of the frame being read from disk ahead of time on its own thread, or
-  // -1.
+  // -1, along with the cache key and frame dimensions it was launched for.
   int ahead = -1;
+  uint64_t ahead_key = 0;
+  int ahead_w = 0, ahead_h = 0;
   // The read-ahead result for frame ahead.
   std::future<std::vector<uint8_t>*> next;
+  // Shared live key observed by detached eviction threads so Undo/Redo
+  // reactivating an evicted key does not race with file deletion.
+  std::shared_ptr<std::atomic<uint64_t>> live_key =
+      std::make_shared<std::atomic<uint64_t>>(0);
+
+  ~StageCache() {
+    if (next.valid()) delete next.get();
+  }
 };
 
 // Recomputes the key if the document, its files, or the stage size changed, and

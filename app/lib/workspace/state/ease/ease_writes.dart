@@ -96,7 +96,7 @@ void keyEasePropertyOn(
 
 /// Opens the undo step that an end drag writes its keys into.
 void openEaseStep(WorkspaceController ws) {
-  ws.inside!.later('together', number: 1);
+  ws.inside?.later('together', number: 1);
 }
 
 /// Keys [name] of [layer] with the value [number] at the time [word] (seconds), as one drag step.
@@ -107,7 +107,7 @@ void keyEaseProperty(
   String word,
   double number,
 ) {
-  ws.inside!.later('key', layer: layer, name: name, word: word, number: number);
+  ws.inside?.later('key', layer: layer, name: name, word: word, number: number);
 }
 
 /// Closes the undo step an end drag wrote into. [then] hears whether the engine kept it.
@@ -115,7 +115,12 @@ void closeEaseStep(
   WorkspaceController ws,
   void Function(bool done, String why) then,
 ) {
-  ws.after(ws.inside!.later('together'), then);
+  final m = ws.inside;
+  if (m == null) {
+    then(false, '');
+    return;
+  }
+  ws.after(m.later('together'), then);
 }
 
 /// Waits until the engine shows [layer] again, then calls [then].
@@ -124,5 +129,10 @@ void showEaseLayer(
   int layer,
   void Function(bool done, String why) then,
 ) {
-  ws.after(ws.inside!.later('show', layer: layer), then);
+  final m = ws.inside;
+  if (m == null) {
+    then(false, '');
+    return;
+  }
+  ws.after(m.later('show', layer: layer), then);
 }

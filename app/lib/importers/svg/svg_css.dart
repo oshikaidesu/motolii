@@ -26,7 +26,8 @@ void _parseCssBlockInto(
       }
       j++;
     }
-    final body = css.substring(open + 1, j - 1);
+    final bodyEnd = depth == 0 ? j - 1 : j;
+    final body = bodyEnd > open + 1 ? css.substring(open + 1, bodyEnd) : '';
     i = j;
 
     final kfMatch = RegExp(
@@ -48,7 +49,9 @@ void _parseCssBlockInto(
             frac = 1.0;
           } else if (k.endsWith('%')) {
             final pct = double.tryParse(k.substring(0, k.length - 1).trim());
-            if (pct != null) frac = (pct / 100.0).clamp(0.0, 1.0);
+            if (pct != null && pct.isFinite) {
+              frac = (pct / 100.0).clamp(0.0, 1.0);
+            }
           }
           if (frac != null) {
             byFrac[frac] = {...?byFrac[frac], ...decls};

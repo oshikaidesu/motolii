@@ -19,23 +19,40 @@ import 'package:motolii/storage/text_file.dart' show readTextNow;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+    show codeHasSlashTitle, codeHeadTitleOf, codeRenamed;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 String get _ownEffects => '$motoliiOwn/effects';
 String get _ownExpressions => '$motoliiOwn/expressions';
 String get _ownPrograms => '$motoliiOwn/programs';
 
-/// A .js with each(), or a pen's CSS.
-bool shelfIsExpression(String file) =>
-    file.endsWith('.js') || file.endsWith('.css');
+/// Returns the file's extension, preserving compound suffixes like `.tgpu.js`.
+String _shelfFileExt(String file) {
+  final slash = file.lastIndexOf('/');
+  final name = slash >= 0 ? file.substring(slash + 1) : file;
+  final lower = name.toLowerCase();
+  if (lower.endsWith('.tgpu.js')) return name.substring(name.length - 8);
+  final dot = name.lastIndexOf('.');
+  return dot > 0 ? name.substring(dot) : '';
+}
+
+/// A .js with each(), or a pen's CSS. TypeGPU shaders (`.tgpu.js`) are effects, not expressions.
+bool shelfIsExpression(String file) {
+  final lower = file.toLowerCase();
+  if (lower.endsWith('.tgpu.js')) return false;
+  return lower.endsWith('.js') || lower.endsWith('.css');
+}
 
 /// Destination shelf bucket for a temporary code file:
-/// - `'effects'` for shaders (`.fs`, `.wgsl`)
+/// - `'effects'` for shaders (`.fs`, `.wgsl`, `.tgpu.js`)
 /// - `'expressions'` for `.css` or `.js` with `function each(...)`
 /// - `'code'` for standalone `.js` sketches (e.g. 2D p5.js HUDs)
 String shelfBucketForCode(String file, String code) {
-  if (file.endsWith('.css')) return 'expressions';
-  if (file.endsWith('.js')) {
+  final lower = file.toLowerCase();
+  if (lower.endsWith('.tgpu.js')) return 'effects';
+  if (lower.endsWith('.css')) return 'expressions';
+  if (lower.endsWith('.js')) {
     return RegExp(r'\bfunction\s+each\b').hasMatch(code)
         ? 'expressions'
         : 'code';
@@ -61,8 +78,11 @@ bool shelfAdded(String file) =>
     file.startsWith('$_ownEffects/') || file.startsWith('$_ownExpressions/');
 
 /// The .name sidecar path beside [file].
-String shelfSidecarPath(String file) =>
-    '${file.substring(0, file.lastIndexOf('.'))}.name';
+String shelfSidecarPath(String file) {
+  final dot = file.lastIndexOf('.');
+  final slash = file.lastIndexOf('/');
+  return '${dot > slash ? file.substring(0, dot) : file}.name';
+}
 
 /// The name kept beside [file], or null when there is none.
 String? shelfSidecarText(String file) {
@@ -107,9 +127,7 @@ List<(String, String)> shelfExpressions() {
 String? _headName(String file) {
   try {
     final first = linesOf(file).firstOrNull ?? '';
-    return first.startsWith('// ') && first.contains(':')
-        ? first.substring(3, first.indexOf(':'))
-        : null;
+    return codeHeadTitleOf(first);
   } catch (_) {
     return null;
   }
@@ -148,8 +166,8 @@ String shelfAdd(
 ) {
   name = name.trim();
   if (_whyNot(name, taken) case final why when why.isNotEmpty) return why;
-  final ext = from.substring(from.lastIndexOf('.')),
-      expression = shelfIsExpression(from);
+  final ext = _shelfFileExt(from);
+  final expression = shelfIsExpression(from);
   final dir = expression ? _ownExpressions : _ownEffects,
       file = '$dir/$name$ext';
   // Neither the user's folder nor the library is overwritten. Library is searched recursively.
@@ -164,19 +182,9 @@ String shelfAdd(
     return '"$name$ext" is already there';
   }
   makeFolder(dir);
-  // ISF uses filename; other formats use first-line title.
-  if (ext != '.fs') {
-    final lines = code.split('\n'), first = lines.first;
-    final head =
-        first.startsWith('// ') &&
-        first.contains(':') &&
-        !first.startsWith('// --');
-    code = head
-        ? [
-            '// $name${first.substring(first.indexOf(':'))}',
-            ...lines.skip(1),
-          ].join('\n')
-        : '// $name:\n$code';
+  // Only `//`-comment formats store a first-line title; others (.fs, .css, .lua, .json, ...) use filename.
+  if (codeHasSlashTitle(from)) {
+    code = codeRenamed(code, name);
   }
   writeText(file, code);
   _beside(from, name + ext, dir);
@@ -202,7 +210,7 @@ String shelfPromoteTemporary(
   final code = existsFile(sourceFile) ? readTextNow(sourceFile) : '';
   if (code.isEmpty) return 'File could not be read';
   final bucket = shelfBucketForCode(sourceFile, code);
-  final ext = sourceFile.substring(sourceFile.lastIndexOf('.'));
+  final ext = _shelfFileExt(sourceFile);
   String destFile;
   if (bucket == 'code') {
     if (_whyNot(name, taken) case final why when why.isNotEmpty) return why;
@@ -219,32 +227,39 @@ String shelfPromoteTemporary(
         '${bucket == 'expressions' ? _ownExpressions : _ownEffects}/$name$ext';
   }
   final m = ws.inside;
+  ws.notice = 'Saved "$name" to ${shelfLabelForBucket(bucket)}';
   if (m != null) {
-    if (slot == 'fx') {
-      final updated = [
-        for (final e in WorkspaceController.fxEntries(m.word(layer, 'fx')))
-          WorkspaceController.fxFile(e) == word
-              ? '${e.substring(0, e.length - word.length)}$destFile'
-              : e,
-      ].join(' ');
-      m.later('say', layer: layer, name: 'fx', word: updated);
+    final int ticket;
+    if (slot == 'file') {
+      ticket = m.later('say', layer: layer, name: slot, word: destFile);
     } else {
-      m.later('say', layer: layer, name: slot, word: destFile);
+      final updated = WorkspaceController.replaceSlotEntry(
+        m.word(layer, slot),
+        word,
+        destFile,
+      );
+      ticket = m.later('say', layer: layer, name: slot, word: updated);
     }
     m.forgetFolders();
+    ws.after(ticket, (_, _) => ws.reread());
+  } else {
+    ws.reread();
   }
-  ws.notice = 'Saved "$name" to ${shelfLabelForBucket(bucket)}';
-  ws.reread();
   return '';
 }
 
 /// Copies `--image@name:path` files from beside [from] to [dir].
 void shelfCopyImages(String from, String dir, {bool overwrite = true}) {
-  final home = from.substring(0, from.lastIndexOf('/'));
+  if (!existsFile(from)) return;
+  final slash = from.lastIndexOf('/');
+  if (slash < 0) return;
+  final home = from.substring(0, slash);
   for (final l in linesOf(from)) {
     final image = RegExp(r'^//.*--image@[^:]*:(.+)$').firstMatch(l)?[1]?.trim();
     if (image == null ||
+        image.isEmpty ||
         isRooted(image) ||
+        image.replaceAll(r'\', '/').split('/').contains('..') ||
         !existsFile('$home/$image') ||
         (!overwrite && existsFile('$dir/$image'))) {
       continue;
@@ -256,12 +271,15 @@ void shelfCopyImages(String from, String dir, {bool overwrite = true}) {
 
 /// Copies the sidecar files the engine reads beside an effect: .vs, first.tsv lines, header images.
 void _beside(String from, String to, String dir) {
-  final home = from.substring(0, from.lastIndexOf('/')),
+  final slash = from.lastIndexOf('/');
+  if (slash < 0) return;
+  final home = from.substring(0, slash),
       name = from
           .split('/')
           .last
           .replaceFirst(RegExp(r'~[0-9]+(?=\.[^.]+$)'), '');
-  final stem = to.substring(0, to.lastIndexOf('.'));
+  final toDot = to.lastIndexOf('.');
+  final stem = toDot > 0 ? to.substring(0, toDot) : to;
   if (from.endsWith('.fs')) {
     final vs = from.replaceFirst(RegExp(r'\.fs$'), '.vs');
     if (existsFile(vs) && !existsFile('$dir/$stem.vs')) {

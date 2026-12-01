@@ -79,6 +79,7 @@ bool doc_key_many(Doc& d, int layer, const char* name, int n, const double* at,
   sqlite3_finalize(put);
   // The stage is rebuilt once, when the act ends.
   d.act.unmatched = true;
+  if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;
 }
 int doc_keys(Doc& d, int layer, const char* name, double at) {

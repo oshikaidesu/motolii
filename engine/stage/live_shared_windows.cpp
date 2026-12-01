@@ -58,14 +58,24 @@ void live_unshare(Live* l) {
   // ANGLE holds its own reference to a texture it opened, so the app keeps a
   // frame it still shows.
   for (int i = 0; i < Live::N; ++i) {
-    if (l->handle[i]) CloseHandle(l->handle[i]);
-    if (l->buffer[i]) static_cast<ID3D12Resource*>(l->buffer[i])->Release();
+    if (l->handle[i]) CloseHandle(l->handle[i]), l->handle[i] = nullptr;
+    if (l->buffer[i])
+      static_cast<ID3D12Resource*>(l->buffer[i])->Release(),
+          l->buffer[i] = nullptr;
   }
 }
 
 void* live_front(Live* l) {
+  if (!l) return nullptr;
   const int i = l->front;
-  return i < 0 ? nullptr : l->handle[i];
+  if (i < 0 || i >= Live::N || !l->handle[i]) return nullptr;
+  // Duplicate the NT handle so the consumer's copy stays valid if desk_is or
+  // live_close closes l->handle[i] before ANGLE opens it.
+  HANDLE dup = nullptr;
+  if (!DuplicateHandle(GetCurrentProcess(), l->handle[i], GetCurrentProcess(),
+                       &dup, 0, FALSE, DUPLICATE_SAME_ACCESS))
+    return nullptr;
+  return dup;
 }
 
 }  // namespace motolii

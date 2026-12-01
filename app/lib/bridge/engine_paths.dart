@@ -1,7 +1,8 @@
 // Where the engine, the shelves, the user's own folder and the project to open are on disk.
 import 'dart:io';
 
-import 'package:motolii/storage/host_platform.dart' show homeFolder, slashed;
+import 'package:motolii/storage/host_platform.dart'
+    show resolveProgramPath, slashed, userHomeFolder;
 
 /// The engine folder: --dart-define=MOTOLII_DIR=/path/to/motolii/engine, then a bundled app's Resources/engine
 /// (macOS .app) or adjacent engine/ (Windows release), or else the nearest engine/ found by walking up from cwd/exe.
@@ -31,7 +32,11 @@ final String motoliiDir = () {
 }();
 
 /// The extension of the engine library the build writes to `engine/out/libmotolii.<extension>`.
-final String libraryExtension = Platform.isWindows ? 'dll' : 'dylib';
+final String libraryExtension = Platform.isWindows
+    ? 'dll'
+    : Platform.isMacOS
+    ? 'dylib'
+    : 'so';
 
 /// Path to the bundled engine library inside a standalone release package, or null in dev repo builds.
 final String? bundledEngineLibrary = () {
@@ -43,7 +48,11 @@ final String? bundledEngineLibrary = () {
           '${exeDir.path}/libmotolii.dll',
           '${exeDir.path}/engine/out/libmotolii.dll',
         ]
-      : const <String>[];
+      : [
+          '${exeDir.path}/lib/libmotolii.so',
+          '${exeDir.path}/libmotolii.so',
+          '${exeDir.path}/engine/out/libmotolii.so',
+        ];
   for (final c in candidates) {
     if (File(c).existsSync()) return slashed(c);
   }
@@ -51,16 +60,29 @@ final String? bundledEngineLibrary = () {
 }();
 
 /// The shelves that ship with Motolii (effects, create, skins…): shelves/, next to engine/.
-final String motoliiShelves =
-    '${Directory(motoliiDir).absolute.parent.path}/shelves';
+final String motoliiShelves = slashed(
+  '${Directory(motoliiDir).absolute.parent.path}/shelves',
+);
 
-/// The user's own shelf folder, with one subfolder per shelf: MOTOLII_OWN, or %APPDATA%/Motolii on Windows, or
-/// ~/Library/Application Support/Motolii (the same rule as the engine's doc_folders).
-String get motoliiOwn =>
-    Platform.environment['MOTOLII_OWN'] ??
-    (Platform.isWindows
-        ? '${slashed(Platform.environment['APPDATA']!)}/Motolii'
-        : '$homeFolder/Library/Application Support/Motolii');
+/// The user's own shelf folder, with one subfolder per shelf: MOTOLII_OWN, %APPDATA%/Motolii on Windows,
+/// $XDG_DATA_HOME/motolii (or ~/.local/share/motolii) on Linux, or ~/Library/Application Support/Motolii on macOS
+/// (matching engine/core/shelf_folders.cpp).
+String get motoliiOwn {
+  if (Platform.environment['MOTOLII_OWN'] case final env? when env.isNotEmpty) {
+    return slashed(env);
+  }
+  if (Platform.isWindows) {
+    return '${slashed(Platform.environment['APPDATA'] ?? userHomeFolder)}/Motolii';
+  }
+  if (Platform.isLinux) {
+    final xdg = Platform.environment['XDG_DATA_HOME'];
+    final base = (xdg != null && xdg.isNotEmpty)
+        ? slashed(xdg)
+        : '$userHomeFolder/.local/share';
+    return '$base/motolii';
+  }
+  return '$userHomeFolder/Library/Application Support/Motolii';
+}
 
 /// The project the app opens: --dart-define=MOTOLII_DOC=/path/to.motolii, or the MOTOLII_DOC environment variable of
 /// the launch (so a built app opens any project without being built again), or engine/out/skin.motolii in dev checkouts,
@@ -92,16 +114,11 @@ String findProgram(
   String path, {
   List<String> fallbacks = const ['/opt/homebrew/bin', '/usr/local/bin'],
 }) {
-  if (name.contains('/')) return name;
-  final named = Platform.isWindows ? '$name.exe' : name;
-  for (final folder in [...path.split(pathSeparator), ...fallbacks]) {
-    if (folder.isEmpty) continue;
-    final file = folder.endsWith('/') ? '$folder$named' : '$folder/$named';
-    final stat = FileStat.statSync(file);
-    if (stat.type == FileSystemEntityType.file &&
-        (Platform.isWindows || stat.mode & 0x49 != 0)) {
-      return file;
-    }
-  }
-  return name;
+  if (name.contains('/') || name.contains(r'\')) return name;
+  return resolveProgramPath(
+        name,
+        pathEnv: path,
+        fallbacks: Platform.isWindows ? const [] : fallbacks,
+      ) ??
+      name;
 }

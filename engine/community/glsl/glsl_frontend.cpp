@@ -95,16 +95,42 @@ std::string strip_directives(const std::string& src, bool stripLineOnly) {
   return out;
 }
 
-// Detects whether source uses GLSL ES 300 syntax (`#version 300` or `out vec4`).
+// Detects whether source uses GLSL ES 300+ syntax (`#version 300`/`310`/`320`),
+// skipping `/* ... */` block comments.
 bool wants_es300(const std::string& src) {
+  bool inBlock = false;
   for (size_t i = 0; i < src.size();) {
     size_t end = src.find('\n', i);
     const size_t next = end == std::string::npos ? src.size() : end + 1;
     std::string_view line(src.data() + i, next - i);
     size_t p = 0;
-    while (p < line.size() && (line[p] == ' ' || line[p] == '\t')) ++p;
-    if (line.substr(p, 8) == "#version") {
-      if (line.find("300", p) != std::string_view::npos) return true;
+    while (p < line.size()) {
+      if (inBlock) {
+        const size_t cl = line.find("*/", p);
+        if (cl == std::string_view::npos) {
+          p = line.size();
+          break;
+        }
+        inBlock = false;
+        p = cl + 2;
+        continue;
+      }
+      if (line[p] == ' ' || line[p] == '\t') {
+        ++p;
+        continue;
+      }
+      if (p + 1 < line.size() && line[p] == '/' && line[p + 1] == '*') {
+        inBlock = true;
+        p += 2;
+        continue;
+      }
+      break;
+    }
+    if (!inBlock && line.substr(p, 8) == "#version") {
+      if (line.find("300", p) != std::string_view::npos ||
+          line.find("310", p) != std::string_view::npos ||
+          line.find("320", p) != std::string_view::npos)
+        return true;
     }
     i = next;
   }
@@ -115,17 +141,22 @@ bool wants_es300(const std::string& src) {
 std::string glsl_type_name(const glslang::TType& t) {
   if (t.getBasicType() == glslang::EbtSampler) {
     const auto& s = t.getSampler();
+    const char* pfx = s.type == glslang::EbtInt    ? "i"
+                      : s.type == glslang::EbtUint ? "u"
+                                                   : "";
     if (s.dim == glslang::Esd2D && !s.isShadow() && !s.isArrayed())
-      return "sampler2D";
+      return std::string(pfx) + "sampler2D";
     if (s.dim == glslang::EsdCube && !s.isShadow() && !s.isArrayed())
-      return "samplerCube";
-    if (s.dim == glslang::Esd3D) return "sampler3D";
+      return std::string(pfx) + "samplerCube";
+    if (s.dim == glslang::Esd3D) return std::string(pfx) + "sampler3D";
     return t.getCompleteString(true, false, false, false).c_str();
   }
   if (t.isMatrix()) {
     const int c = t.getMatrixCols(), r = t.getMatrixRows();
-    if (c == r) return "mat" + std::to_string(c);
-    return "mat" + std::to_string(c) + "x" + std::to_string(r);
+    const char* pfx = t.getBasicType() == glslang::EbtDouble ? "d" : "";
+    if (c == r) return std::string(pfx) + "mat" + std::to_string(c);
+    return std::string(pfx) + "mat" + std::to_string(c) + "x" +
+           std::to_string(r);
   }
   if (t.isVector()) {
     const char* prefix = "";
@@ -138,6 +169,9 @@ std::string glsl_type_name(const glslang::TType& t) {
         break;
       case glslang::EbtBool:
         prefix = "b";
+        break;
+      case glslang::EbtDouble:
+        prefix = "d";
         break;
       default:
         break;
@@ -378,27 +412,40 @@ std::string glsl_strip_decls(const std::string& preprocessed,
   std::string out;
   out.reserve(preprocessed.size());
   int depth = 0;
+  bool skippingBlock = false;
   size_t stmtStart = 0;
   for (size_t i = 0; i < preprocessed.size(); ++i) {
     const char c = preprocessed[i];
     if (c == '{') {
       if (depth == 0) {
-        out.append(preprocessed, stmtStart, i - stmtStart + 1);
-        stmtStart = i + 1;
+        const std::string_view head(preprocessed.data() + stmtStart,
+                                    i - stmtStart);
+        if (statement_matches_strip(head, stripUniforms, stripVaryings,
+                                    stripOutputs)) {
+          // Interface block (e.g. `uniform Block { ... } inst;`): skip until trailing `;`.
+          skippingBlock = true;
+        } else {
+          out.append(preprocessed, stmtStart, i - stmtStart + 1);
+          stmtStart = i + 1;
+        }
       }
       ++depth;
     } else if (c == '}') {
       if (depth > 0) --depth;
-      if (depth == 0) {
+      if (depth == 0 && !skippingBlock) {
         out.append(preprocessed, stmtStart, i - stmtStart + 1);
         stmtStart = i + 1;
       }
     } else if (c == ';' && depth == 0) {
-      const std::string_view stmt(preprocessed.data() + stmtStart,
-                                  i - stmtStart + 1);
-      if (!statement_matches_strip(stmt, stripUniforms, stripVaryings,
-                                   stripOutputs))
-        out.append(stmt.data(), stmt.size());
+      if (skippingBlock) {
+        skippingBlock = false;
+      } else {
+        const std::string_view stmt(preprocessed.data() + stmtStart,
+                                    i - stmtStart + 1);
+        if (!statement_matches_strip(stmt, stripUniforms, stripVaryings,
+                                     stripOutputs))
+          out.append(stmt.data(), stmt.size());
+      }
       stmtStart = i + 1;
     }
   }

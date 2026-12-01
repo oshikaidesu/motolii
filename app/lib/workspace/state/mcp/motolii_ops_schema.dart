@@ -66,8 +66,18 @@ const motoliiValidOps = {
   'preset_delete',
 };
 
-/// Valid `kind` values for `add`.
-const motoliiValidKinds = {
+const motoliiValidBehaviours = {
+  'oscillator',
+  'noise',
+  'random',
+  'stagger',
+  'relate',
+};
+
+/// Valid built-in light subtypes for `add(kind: "light", file: ...)`.
+const motoliiValidLights = {'sun', 'point', 'spot'};
+
+const _fallbackValidKinds = {
   'shape',
   'text',
   'image',
@@ -80,16 +90,7 @@ const motoliiValidKinds = {
   'behaviour',
 };
 
-const motoliiValidBehaviours = {
-  'oscillator',
-  'noise',
-  'random',
-  'stagger',
-  'relate',
-};
-
-/// Valid built-in shape subtypes for `add(kind: "shape", file: ...)`.
-const motoliiValidShapes = {
+const _fallbackValidShapes = {
   'rect',
   'circle',
   'polygon',
@@ -107,11 +108,7 @@ const motoliiValidShapes = {
   'wave',
 };
 
-/// Valid built-in solid subtypes for `add(kind: "solid", file: ...)`.
-const motoliiValidSolids = {'ring', 'gem', 'cube', 'ball', 'sketch'};
-
-/// Valid built-in light subtypes for `add(kind: "light", file: ...)`.
-const motoliiValidLights = {'sun', 'point', 'spot'};
+const _fallbackValidSolids = {'ring', 'gem', 'cube', 'ball', 'sketch'};
 
 const _colorWordProps = {
   'fill',
@@ -130,77 +127,133 @@ const _propNotes = <String, String>{
   'line_spacing': 'line-height multiplier (default 1.2)',
 };
 
-String? _loadedSchemaSource;
-Map<String, MotoliiPropSpec>? _cachedPropSpecs;
+typedef _ParsedEngineSchema = ({
+  Map<String, MotoliiPropSpec> props,
+  Set<String> kinds,
+  Set<String> shapes,
+  Set<String> solids,
+});
 
-Map<String, MotoliiPropSpec> _parseEngineSchemaJson(String raw) {
-  final root = jsonDecode(raw) as Map<String, dynamic>;
-  final entries = root['props'] as List<dynamic>;
-  final out = <String, MotoliiPropSpec>{};
-  for (final item in entries) {
-    final m = item as Map<String, dynamic>;
-    final name = m['name'] as String;
-    final kinds = (m['kinds'] as String)
-        .split(' ')
-        .where((s) => s.isNotEmpty)
-        .toSet();
-    final isWord = m['word'] as bool;
-    final wordsStr = m['words'] as String?;
-    final words = (wordsStr != null && wordsStr.isNotEmpty)
-        ? wordsStr.split(' ').where((s) => s.isNotEmpty).toSet()
-        : null;
-    final low = (m['low'] as num?)?.toDouble();
-    final high = (m['high'] as num?)?.toDouble();
-    final moves = (m['moves'] as bool?) ?? false;
-    final prev = out[name];
-    if (prev == null) {
-      out[name] = MotoliiPropSpec(
-        name,
-        isWord: isWord,
-        kinds: kinds,
-        low: low,
-        high: high,
-        keyframeable: moves,
-        enumWords: name == 'shape' ? null : words,
-        note: _propNotes[name] ?? '',
-      );
-    } else {
-      // Merge multi-kind entries from kinds.h (shape, offset, stagger).
-      final mergedWords =
-          (name == 'shape' || prev.enumWords == null || words == null)
-          ? null
-          : {...prev.enumWords!, ...words};
-      out[name] = MotoliiPropSpec(
-        name,
-        isWord: prev.isWord && isWord,
-        kinds: {...prev.kinds, ...kinds},
-        low: prev.low == null
-            ? low
-            : (low == null ? prev.low : (low < prev.low! ? low : prev.low)),
-        high: prev.high == null
-            ? high
-            : (high == null
-                  ? prev.high
-                  : (high > prev.high! ? high : prev.high)),
-        keyframeable: prev.keyframeable || moves,
-        enumWords: mergedWords,
-        note: prev.note,
-      );
+String? _loadedSchemaSource;
+_ParsedEngineSchema? _cachedSchema;
+
+Set<String> _splitWords(Object? raw) => raw is String
+    ? raw.split(' ').where((s) => s.isNotEmpty).toSet()
+    : const <String>{};
+
+_ParsedEngineSchema? _tryParseEngineSchemaJson(String raw) {
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return null;
+    final entries = decoded['props'];
+    if (entries is! List) return null;
+    final out = <String, MotoliiPropSpec>{};
+    Set<String> shapes = const {};
+    for (final item in entries) {
+      if (item is! Map) continue;
+      final name = item['name'];
+      final kindsRaw = item['kinds'];
+      final isWord = item['word'];
+      if (name is! String ||
+          name.isEmpty ||
+          kindsRaw is! String ||
+          isWord is! bool) {
+        continue;
+      }
+      final kinds = _splitWords(kindsRaw);
+      final wordsRaw = _splitWords(item['words']);
+      final words = wordsRaw.isNotEmpty ? wordsRaw : null;
+      if (name == 'shape' && kinds.contains('shape') && words != null) {
+        shapes = words;
+      }
+      final lowRaw = item['low'];
+      final highRaw = item['high'];
+      final low = lowRaw is num && lowRaw.isFinite ? lowRaw.toDouble() : null;
+      final high = highRaw is num && highRaw.isFinite
+          ? highRaw.toDouble()
+          : null;
+      final moves = item['moves'] == true;
+      final prev = out[name];
+      if (prev == null) {
+        out[name] = MotoliiPropSpec(
+          name,
+          isWord: isWord,
+          kinds: kinds,
+          low: low,
+          high: high,
+          keyframeable: moves,
+          enumWords: name == 'shape' ? null : words,
+          note: _propNotes[name] ?? '',
+        );
+      } else {
+        // Merge multi-kind entries from kinds.h (shape, offset, stagger).
+        final mergedWords =
+            (name == 'shape' || prev.enumWords == null || words == null)
+            ? null
+            : {...prev.enumWords!, ...words};
+        out[name] = MotoliiPropSpec(
+          name,
+          isWord: prev.isWord && isWord,
+          kinds: {...prev.kinds, ...kinds},
+          low: prev.low == null
+              ? low
+              : (low == null ? prev.low : (low < prev.low! ? low : prev.low)),
+          high: prev.high == null
+              ? high
+              : (high == null
+                    ? prev.high
+                    : (high > prev.high! ? high : prev.high)),
+          keyframeable: prev.keyframeable || moves,
+          enumWords: mergedWords,
+          note: prev.note,
+        );
+      }
     }
+    if (out.isEmpty) return null;
+    final parsedKinds = _splitWords(decoded['kinds']);
+    final parsedSolids = _splitWords(decoded['solids']);
+    return (
+      props: out,
+      kinds: parsedKinds.isNotEmpty
+          ? {...parsedKinds, 'sound', 'behaviour'}
+          : _fallbackValidKinds,
+      shapes: shapes.isNotEmpty ? shapes : _fallbackValidShapes,
+      solids: parsedSolids.isNotEmpty ? parsedSolids : _fallbackValidSolids,
+    );
+  } catch (_) {
+    return null;
   }
-  return out;
 }
+
+_ParsedEngineSchema _loadEngineSchema() {
+  final src = Motolii.liveSchemaJson ?? motoliiEngineSchemaJson;
+  if (_cachedSchema == null || _loadedSchemaSource != src) {
+    _cachedSchema =
+        _tryParseEngineSchemaJson(src) ??
+        _tryParseEngineSchemaJson(motoliiEngineSchemaJson) ??
+        (
+          props: const <String, MotoliiPropSpec>{},
+          kinds: _fallbackValidKinds,
+          shapes: _fallbackValidShapes,
+          solids: _fallbackValidSolids,
+        );
+    _loadedSchemaSource = src;
+  }
+  return _cachedSchema!;
+}
+
+/// Valid `kind` values for `add`, derived directly from C++ `kinds.h`.
+Set<String> get motoliiValidKinds => _loadEngineSchema().kinds;
+
+/// Valid built-in shape subtypes for `add(kind: "shape", file: ...)`, derived from C++ `kinds.h`.
+Set<String> get motoliiValidShapes => _loadEngineSchema().shapes;
+
+/// Valid built-in solid subtypes for `add(kind: "solid", file: ...)`, derived from C++ `kinds.h`.
+Set<String> get motoliiValidSolids => _loadEngineSchema().solids;
 
 /// Canonical engine properties loaded directly from C++ `kinds.h`
 /// (`motolii_schema_json()` at runtime, generated snapshot for headless tests).
-Map<String, MotoliiPropSpec> get motoliiPropSpecs {
-  final src = Motolii.liveSchemaJson ?? motoliiEngineSchemaJson;
-  if (_cachedPropSpecs == null || _loadedSchemaSource != src) {
-    _cachedPropSpecs = _parseEngineSchemaJson(src);
-    _loadedSchemaSource = src;
-  }
-  return _cachedPropSpecs!;
-}
+Map<String, MotoliiPropSpec> get motoliiPropSpecs => _loadEngineSchema().props;
 
 /// Common CSS / Figma / After Effects / camelCase aliases normalized cleanly.
 const _propAliases = <String, String>{
@@ -532,13 +585,19 @@ OpsValidationResult validateAndNormalizeOps(
       if (spec.enumWords != null &&
           word.isNotEmpty &&
           !spec.enumWords!.contains(word)) {
-        final hint = _closestMatch(word, spec.enumWords!);
-        final suggest = hint != null ? ' Did you mean "$hint"?' : '';
-        errors.add(
-          '$path.$prop: invalid value "$word".$suggest '
-          'Valid values: ${(spec.enumWords!.toList()..sort()).join(", ")}.',
-        );
-        return;
+        // Mirror C++ doc_knows compatibility exceptions (layer_edit.cpp).
+        final behindRoomCompat = prop == 'behind' && word == 'room';
+        final roomHdrFile =
+            prop == 'room' && word.toLowerCase().endsWith('.hdr');
+        if (!behindRoomCompat && !roomHdrFile) {
+          final hint = _closestMatch(word, spec.enumWords!);
+          final suggest = hint != null ? ' Did you mean "$hint"?' : '';
+          errors.add(
+            '$path.$prop: invalid value "$word".$suggest '
+            'Valid values: ${(spec.enumWords!.toList()..sort()).join(", ")}.',
+          );
+          return;
+        }
       }
       outSay[prop] = word;
     } else {
@@ -927,66 +986,92 @@ OpsValidationResult validateAndNormalizeOps(
       }
     }
 
-    // Normalize inline `keys`.
-    final nextKeys = <PanelKeySpec>[];
-    for (var i = 0; i < o.keys.length; i++) {
-      final k = o.keys[i];
-      final prop = canonicalPropName(k.name, layerKind: opLayerKind);
-      if (prop != k.name) normalized.add('${k.name}->$prop');
-      var keyVal = k.value;
+    ({String prop, double? value})? validateKey(
+      String keyPath,
+      String rawName,
+      double? at,
+      double? rawVal,
+      String? layerKind,
+    ) {
+      if ((at != null && !at.isFinite) ||
+          (rawVal != null && !rawVal.isFinite)) {
+        errors.add('$keyPath: keyframe time and value must be finite.');
+        return null;
+      }
+      final prop = canonicalPropName(rawName, layerKind: layerKind);
+      if (prop != rawName) normalized.add('$rawName->$prop');
+      var keyVal = rawVal;
       if (!isDynamicEngineProp(prop)) {
         final spec = motoliiPropSpecs[prop];
         if (spec == null) {
           final hint = _closestMatch(prop, motoliiPropSpecs.keys);
           errors.add(
-            '$path.keys[$i]: unknown property "${k.name}".'
+            '$keyPath: unknown property "$rawName".'
             '${hint != null ? ' Did you mean "$hint"?' : ''}',
           );
-          continue;
+          return null;
         }
-        if (spec.isWord) {
+        if (spec.isWord || !spec.keyframeable) {
           errors.add(
-            '$path.keys[$i]: string property "$prop" cannot be keyframed (set it in props instead).',
+            '$keyPath: property "$prop" is not keyframeable (set it in props instead).',
           );
-          continue;
+          return null;
         }
-        if (!spec.keyframeable) {
+        if (layerKind != null && !spec.kinds.contains(layerKind)) {
           errors.add(
-            '$path.keys[$i]: property "$prop" is not keyframeable (set it in props instead).',
+            '$keyPath: property "$prop" is not valid on kind "$layerKind".',
           );
-          continue;
+          return null;
         }
-        if (opLayerKind != null && !spec.kinds.contains(opLayerKind)) {
-          errors.add(
-            '$path.keys[$i]: property "$prop" is not valid on kind "$opLayerKind".',
-          );
-          continue;
-        }
-        if ((prop == 'opacity' || prop == 'copy_opacity_end') &&
-            keyVal > 1.0 &&
-            keyVal <= 100.0) {
-          keyVal = double.parse((keyVal / 100.0).toStringAsFixed(4));
-          normalized.add('$prop:${k.value}->$keyVal');
-        }
-        if ((spec.low != null && keyVal < spec.low!) ||
-            (spec.high != null && keyVal > spec.high!)) {
-          final msg =
-              '$path.keys[$i]: value $keyVal for "$prop" is outside usual range [${spec.low}..${spec.high}].';
-          if (prop == 'opacity' || prop == 'copy_opacity_end') {
-            errors.add(msg);
-            continue;
+        if (keyVal != null) {
+          if ((prop == 'opacity' || prop == 'copy_opacity_end') &&
+              keyVal > 1.0 &&
+              keyVal <= 100.0) {
+            keyVal = double.parse((keyVal / 100.0).toStringAsFixed(4));
+            normalized.add('$prop:$rawVal->$keyVal');
           }
-          warnings.add(msg);
+          if ((spec.low != null && keyVal < spec.low!) ||
+              (spec.high != null && keyVal > spec.high!)) {
+            final msg =
+                '$keyPath: value $keyVal for "$prop" is outside usual range [${spec.low}..${spec.high}].';
+            if (prop == 'opacity' || prop == 'copy_opacity_end') {
+              errors.add(msg);
+              return null;
+            }
+            warnings.add(msg);
+          }
         }
       }
-      nextKeys.add(
-        PanelKeySpec(name: prop, at: k.at, value: keyVal, ease: k.ease),
+      return (prop: prop, value: keyVal);
+    }
+
+    // Normalize inline `keys`.
+    final nextKeys = <PanelKeySpec>[];
+    for (var i = 0; i < o.keys.length; i++) {
+      final k = o.keys[i];
+      final checkedKey = validateKey(
+        '$path.keys[$i]',
+        k.name,
+        k.at,
+        k.value,
+        opLayerKind,
       );
+      if (checkedKey != null) {
+        nextKeys.add(
+          PanelKeySpec(
+            name: checkedKey.prop,
+            at: k.at,
+            value: checkedKey.value!,
+            ease: k.ease,
+          ),
+        );
+      }
     }
 
     // Normalize flat `set` / `say` / `key` ops.
     var nextWord = o.word;
     var nextValue = o.value;
+    var clearValue = false;
     if ((nextOp == 'set' || nextOp == 'say') && o.name.isNotEmpty) {
       final flatSet = <String, double>{};
       final flatSay = <String, String>{};
@@ -1009,34 +1094,13 @@ OpsValidationResult validateAndNormalizeOps(
         nextName = flatSay.keys.first;
         nextWord = flatSay.values.first;
         nextValue = null;
+        clearValue = true;
       }
     } else if (nextOp == 'key' && o.name.isNotEmpty) {
-      final prop = canonicalPropName(o.name, layerKind: opLayerKind);
-      if (prop != o.name) normalized.add('${o.name}->$prop');
-      nextName = prop;
-      if (!isDynamicEngineProp(prop)) {
-        final spec = motoliiPropSpecs[prop];
-        if (spec == null) {
-          final hint = _closestMatch(prop, motoliiPropSpecs.keys);
-          errors.add(
-            '$path: unknown keyframe property "${o.name}".'
-            '${hint != null ? ' Did you mean "$hint"?' : ''}',
-          );
-        } else if (spec.isWord || !spec.keyframeable) {
-          errors.add(
-            '$path: property "$prop" is not keyframeable (use set/props instead).',
-          );
-        } else if (o.value != null &&
-            ((spec.low != null && o.value! < spec.low!) ||
-                (spec.high != null && o.value! > spec.high!))) {
-          final msg =
-              '$path: value ${o.value} for "$prop" is outside usual range [${spec.low}..${spec.high}].';
-          if (prop == 'opacity' || prop == 'copy_opacity_end') {
-            errors.add(msg);
-          } else {
-            warnings.add(msg);
-          }
-        }
+      final checkedKey = validateKey(path, o.name, o.at, o.value, opLayerKind);
+      if (checkedKey != null) {
+        nextName = checkedKey.prop;
+        nextValue = checkedKey.value;
       }
     }
 
@@ -1045,28 +1109,17 @@ OpsValidationResult validateAndNormalizeOps(
         normalizeOp(o.children[i], '$path.children[$i]'),
     ];
 
-    return PanelOp(
+    return o.copyWith(
       op: nextOp,
-      layer: o.layer,
       name: nextName,
       word: nextWord,
       kind: nextKind,
       file: nextFile,
-      ease: o.ease,
-      mode: o.mode,
       value: nextValue,
-      at: o.at,
-      x: o.x,
-      y: o.y,
-      layers: o.layers,
+      clearValue: clearValue,
       setMap: nextSet,
       sayMap: nextSay,
-      fxFiles: o.fxFiles,
       keys: nextKeys,
-      raiseBy: o.raiseBy,
-      place: o.place,
-      behindLayer: o.behindLayer,
-      aboveLayer: o.aboveLayer,
       children: nextChildren,
     );
   }
@@ -1076,45 +1129,31 @@ OpsValidationResult validateAndNormalizeOps(
   for (var i = 0; i < ops.length; i++) {
     final o = ops[i];
     if (o.op == 'update' && o.layers.isNotEmpty) {
+      final stagger = o.stagger.isFinite ? o.stagger : 0.0;
       for (var j = 0; j < o.layers.length; j++) {
         final targetId = o.layers[j];
-        final dt = o.stagger * j;
+        final dt = stagger * j;
         final shiftedKeys = dt == 0
             ? o.keys
             : [
                 for (final k in o.keys)
                   PanelKeySpec(
                     name: k.name,
-                    at:
-                        ((k.at + dt) < 0 ? 0.0 : (k.at + dt) * 1000).round() /
-                        1000.0,
+                    at: (k.at.isFinite && (k.at + dt).isFinite)
+                        ? (((k.at + dt) < 0 ? 0.0 : (k.at + dt) * 1000)
+                                  .round() /
+                              1000.0)
+                        : k.at,
                     value: k.value,
                     ease: k.ease,
                   ),
               ];
-        final single = PanelOp(
+        final single = o.copyWith(
           op: 'update',
           layer: targetId,
-          name: o.name,
-          word: o.word,
-          svg: o.svg,
-          kind: o.kind,
-          file: o.file,
-          ease: o.ease,
-          mode: o.mode,
-          value: o.value,
-          at: o.at,
-          x: o.x,
-          y: o.y,
-          setMap: o.setMap,
-          sayMap: o.sayMap,
-          fxFiles: o.fxFiles,
+          layers: const [],
+          stagger: 0,
           keys: shiftedKeys,
-          raiseBy: o.raiseBy,
-          place: o.place,
-          behindLayer: o.behindLayer,
-          aboveLayer: o.aboveLayer,
-          children: o.children,
         );
         out.add(
           normalizeOp(
@@ -1184,10 +1223,8 @@ int _levenshtein(String a, String b) {
 /// Session-level MCP `initialize.instructions` (loaded once by compliant MCP clients).
 const motoliiMcpInstructions = '''
 Motolii live motion-graphics MCP server.
-- PRESERVE & VERIFY: Keep existing layout, colors, and structure unless asked to change them. Prefer real vector/kinetic craft over lazy `opacity: 0->1` fades: `text` layers are vector paths (`trim`/`trim_begin`/`trim_offset` `1->0`, `split: "letters"|"words"|"lines"` + `stagger`, `writing: "vertical"`, `group_mask: "mask"` track mattes, `path_ops`, `<prop>_loop` `cycle`|`pingpong`|`offset`). Keep static additions visible at the current playhead (`0.00s`) and delete any failed retry layers.
-- TOOLS FIRST: `get_scene` and the scene outline provide BOTH stage units (`rect`) and exact comp pixels (`pxRect`, matching `<svg viewBox="0 0 compW compH">`). Use `analyze_reference(path|url)` when given a reference image or X/Twitter, GitHub/Gist, Shadertoy, or Pinterest URL to extract exact HEX palette, post text, linked shader code, and detected Motolii target (`.tgpu.js` `'use gpu'` / `.wgsl` / `.fs` / TSL / p5.js). Use `list_shelves(kind:"fonts"|"effects", similarTo:..., preview:true)` for live Font Specimen View & similar-item discovery, and `tag_shelf_item` when the user likes an effect/font and wants to tag it.
-- CREATION & BATCHING: For procedural/reactive HUDs, concentric ticks, callout lines tracking existing objects, grids, waveforms, or particles, write ONE 2D p5.js sketch `.js` (`createCanvas(1920,1080)`, `clear()`, `layer("Name").bounds`, `stage.time`, `audio.bass`, `drawingContext.setLineDash([6,4])`) and attach via `{"op":"add","kind":"image","file":"<abs>.js","props":{"name":"HUD","space":"2d","size":3.2154}}` (hot-reload with `reload_file`). Use `op:"import_svg"` (`<svg viewBox="0 0 1920 1080">...`) for bespoke static/editorial vector marks & SMIL/CSS graphics, or native `op:"group"` with UNIFIED `props`. Use `op:"update"` with `layers:[...]` + `stagger:<sec>` for multi-layer edits. Animated edits auto-return a 2x2 sheet + 5f ONION-SKIN + `motionMetrics`.
-- UNITS (ENFORCED): `x`/`y`/`size`/`width`/`height` = stage units (origin `(0,0)` center, `+x` right, `+y` up); `stroke_width`/`dash`/`dash_gap` = **PIXELS** (`1..4`; `< 0.25` is rejected!); `letter_spacing` = **1/1000 em** (`-20` tight, `80..120` wide); `path` SVG `d` uses **`+y` DOWN**. `rotate` CCW deg, `fill:"none"` = hollow (requires `stroke` + `stroke_width >= 0.5`), `trim` 0=full / 1=hidden (shape & text).
+- TOOLS: `get_scene` returns live JSON with stage rects (`rect`) and comp pixels (`pxRect`). `apply_ops` validates and applies ops atomically in one undo step. `render_frame` renders PNGs at `at` or `times`. `list_shelves` searches effects/fonts/recipes/relations, `reload_file` hot-reloads code files, and `analyze_reference` extracts exact HEX palettes from reference images.
+- UNITS: `x`/`y`/`size`/`width`/`height` = stage units (origin `(0,0)` center, `+x` right, `+y` up); `stroke_width`/`dash`/`dash_gap` = PIXELS (`1..4`); `letter_spacing` = 1/1000 em; `path` SVG `d` uses `+y` DOWN; `rotate` CCW deg; `fill:"none"` = hollow; `trim` 0=full / 1=hidden; `<prop>_loop` (`none`|`cycle`|`pingpong`|`offset`).
 ''';
 
 /// Generates a compact property catalog grouped by layer kind for `get_host_reference(topic:"props")`.

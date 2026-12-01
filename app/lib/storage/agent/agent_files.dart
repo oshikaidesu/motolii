@@ -7,7 +7,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/painting.dart' show FileImage, ImageProvider;
 
-import 'package:motolii/storage/host_platform.dart' show hostIsWindows;
+import 'package:motolii/storage/host_platform.dart'
+    show hostIsLinux, hostIsWindows, slashed, systemFontFolders;
 
 /// Returns a Flutter [ImageProvider] for a local image file if it exists, or
 /// null so UI panes never import `dart:io` directly.
@@ -50,37 +51,11 @@ bool fileExistsOnDisk(String path) {
   }
 }
 
-/// Default on-disk path for the free MIT multilingual-e5-small INT8 ONNX model
-/// exported by `engine/deps/router_model.py` (matches `likeness_models.py`).
-String defaultRouterModelPath() {
-  final override = Platform.environment['MOTOLII_ROUTER_MODEL']?.trim();
-  if (override != null && override.isNotEmpty) return override;
-  final home = Platform.environment['HOME'] ?? '';
-  if (Platform.isMacOS && home.isNotEmpty) {
-    return '$home/Library/Caches/Motolii/models/multilingual_e5_small_int8.onnx';
-  }
-  if (Platform.isWindows) {
-    final local = Platform.environment['LOCALAPPDATA'] ?? home;
-    return '$local/Motolii/models/multilingual_e5_small_int8.onnx';
-  }
-  final xdg = Platform.environment['XDG_CACHE_HOME'] ?? '$home/.cache';
-  return '$xdg/motolii/models/multilingual_e5_small_int8.onnx';
-}
-
 List<String>? _cachedSystemFonts;
 
 List<String> _listSystemFonts() {
   if (_cachedSystemFonts case final cached?) return cached;
-  final dirs = hostIsWindows
-      ? ['C:/Windows/Fonts']
-      : [
-          '/System/Library/Fonts',
-          '/System/Library/Fonts/Supplemental',
-          '/Library/Fonts',
-          if (Platform.environment['HOME'] case final home?
-              when home.isNotEmpty)
-            '$home/Library/Fonts',
-        ];
+  final dirs = systemFontFolders;
   // Engine supports .ttf, .otf, and .ttc collections (thorvg_ttc.patch).
   const exts = ['.ttf', '.otf', '.ttc'];
   final out = <String>[];
@@ -88,10 +63,13 @@ List<String> _listSystemFonts() {
     final dir = Directory(d);
     if (!dir.existsSync()) continue;
     try {
-      for (final e in dir.listSync()) {
+      for (final e in dir.listSync(
+        recursive: hostIsLinux,
+        followLinks: false,
+      )) {
         if (e is! File) continue;
         final lower = e.path.toLowerCase();
-        if (exts.any(lower.endsWith)) out.add(e.path);
+        if (exts.any(lower.endsWith)) out.add(slashed(e.path));
       }
     } catch (_) {}
   }
@@ -148,6 +126,12 @@ String resolveAgentFontFile(
 
   final defaults = hostIsWindows
       ? const ['C:/Windows/Fonts/arial.ttf', 'C:/Windows/Fonts/segoeui.ttf']
+      : hostIsLinux
+      ? const [
+          '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+          '/usr/share/fonts/TTF/DejaVuSans.ttf',
+          '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+        ]
       : const [
           '/System/Library/Fonts/Supplemental/Arial Unicode.ttf',
           '/System/Library/Fonts/SFNS.ttf',
@@ -160,10 +144,138 @@ String resolveAgentFontFile(
   return sys.isNotEmpty ? sys.first : defaults.first;
 }
 
+/// Safely converts a `file://` URI to a local filesystem path, or null on invalid/unsupported URIs.
+String? tryFileUriToPath(String? rawUri) {
+  if (rawUri == null || !rawUri.startsWith('file://')) return null;
+  final uri = Uri.tryParse(rawUri);
+  if (uri == null || uri.scheme != 'file') return null;
+  try {
+    return slashed(uri.toFilePath());
+  } catch (_) {
+    return null;
+  }
+}
+
+String? _canonicalizeForBoundary(String rawPath, {int depth = 0}) {
+  if (depth > 16) return null;
+  final rawAbs = File(rawPath).absolute.path.replaceAll(r'\', '/');
+  // Fast path: when the full path already exists, let the OS resolve every symlink + `..` in true order.
+  try {
+    return slashed(File(rawAbs).resolveSymbolicLinksSync());
+  } catch (_) {}
+  // Walk left-to-right resolving symlinks BEFORE collapsing `..` (matching POSIX realpath),
+  // so `<root>/symlink/../outside` cannot be lexically collapsed to `<root>/outside`.
+  var prefix = '';
+  var rest = rawAbs;
+  if (RegExp(r'^[A-Za-z]:/').hasMatch(rawAbs)) {
+    prefix = rawAbs.substring(0, 3);
+    rest = rawAbs.substring(3);
+  } else if (rawAbs.startsWith('//')) {
+    prefix = '//';
+    rest = rawAbs.substring(2);
+  } else if (rawAbs.startsWith('/')) {
+    prefix = '/';
+    rest = rawAbs.substring(1);
+  }
+  final segments = rest.split('/');
+  var cur = prefix.isEmpty ? '/' : prefix;
+  for (var i = 0; i < segments.length; i++) {
+    final seg = segments[i];
+    if (seg.isEmpty || seg == '.') continue;
+    if (seg == '..') {
+      if (FileSystemEntity.isLinkSync(cur) ||
+          FileSystemEntity.isDirectorySync(cur)) {
+        try {
+          cur = slashed(Directory(cur).resolveSymbolicLinksSync());
+        } catch (_) {}
+      }
+      final slash = cur.lastIndexOf('/');
+      if (slash > 0) {
+        cur = (slash == 2 && cur.length >= 3 && cur[1] == ':')
+            ? cur.substring(0, 3)
+            : cur.substring(0, slash);
+      } else if (slash == 0) {
+        cur = '/';
+      }
+      continue;
+    }
+    final next = cur.endsWith('/') ? '$cur$seg' : '$cur/$seg';
+    if (FileSystemEntity.isLinkSync(next)) {
+      try {
+        final target = Link(next).targetSync().replaceAll(r'\', '/');
+        final isAbsTarget =
+            target.startsWith('/') || RegExp(r'^[A-Za-z]:/').hasMatch(target);
+        final resolvedTarget = isAbsTarget
+            ? target
+            : (cur.endsWith('/') ? '$cur$target' : '$cur/$target');
+        final remaining = segments.skip(i + 1).join('/');
+        final combined = remaining.isEmpty
+            ? resolvedTarget
+            : '$resolvedTarget/$remaining';
+        return _canonicalizeForBoundary(combined, depth: depth + 1);
+      } catch (_) {
+        return null;
+      }
+    }
+    cur = next;
+  }
+  try {
+    if (FileSystemEntity.isDirectorySync(cur)) {
+      return slashed(Directory(cur).resolveSymbolicLinksSync());
+    }
+    if (FileSystemEntity.isFileSync(cur)) {
+      return slashed(File(cur).resolveSymbolicLinksSync());
+    }
+  } catch (_) {}
+  return cur;
+}
+
+/// Resolves [rawPath] (absolute or relative to [cwd]) and returns it (forward-slashed)
+/// only if it resides within [cwd] or one of [additionalRoots]; otherwise returns null.
+String? resolveAgentWorkspacePath(
+  String rawPath,
+  String cwd,
+  Iterable<String> additionalRoots,
+) {
+  final trimmed = rawPath.trim();
+  if (trimmed.isEmpty) return null;
+  final isAbs =
+      trimmed.startsWith('/') ||
+      trimmed.startsWith(r'\') ||
+      RegExp(r'^[A-Za-z]:[/\\]').hasMatch(trimmed);
+  final candidate = isAbs ? trimmed : '$cwd${Platform.pathSeparator}$trimmed';
+  final canonical = _canonicalizeForBoundary(candidate);
+  if (canonical == null) return null;
+  final normCand = hostIsWindows ? canonical.toLowerCase() : canonical;
+  for (final root in [cwd, ...additionalRoots]) {
+    if (root.trim().isEmpty) continue;
+    final rawRoot = _canonicalizeForBoundary(root);
+    if (rawRoot == null) continue;
+    final normRoot = hostIsWindows ? rawRoot.toLowerCase() : rawRoot;
+    final prefix = normRoot.endsWith('/') ? normRoot : '$normRoot/';
+    if (normCand == normRoot || normCand.startsWith(prefix)) {
+      return canonical;
+    }
+  }
+  return null;
+}
+
 /// Reads [path] as UTF-8 text, optionally sliced to 1-based [line] and [limit] lines
 /// as required by ACP `fs/read_text_file`.
-String readAgentTextFile(String path, {int? line, int? limit}) {
-  final raw = File(path).readAsStringSync();
+String readAgentTextFile(
+  String path, {
+  int? line,
+  int? limit,
+  int maxBytes = 10 * 1024 * 1024,
+}) {
+  final file = File(path);
+  final len = file.lengthSync();
+  if (len > maxBytes) {
+    throw StateError(
+      'File too large to read as text ($len bytes > $maxBytes).',
+    );
+  }
+  final raw = file.readAsStringSync();
   if (line == null && limit == null) return raw;
   final lines = raw.split('\n');
   final start = ((line ?? 1) - 1).clamp(0, lines.length);
@@ -256,6 +368,13 @@ List<String> listProjectFonts(String? documentFolder) {
   return found;
 }
 
+bool _isSafeSkillDirName(String name) =>
+    name.isNotEmpty &&
+    name != '.' &&
+    name != '..' &&
+    !name.contains('/') &&
+    !name.contains(r'\');
+
 /// Copies bundled skills from `<shelvesDir>/skills/` into the standard
 /// discovery directories inside [ownDir] (`.agents/skills`, `.claude/skills`,
 /// `.cursor/skills`) so any ACP agent sees them automatically. Previously
@@ -278,7 +397,7 @@ void syncAgentSkills(String shelvesDir, String ownDir) {
     if (manifest.existsSync()) {
       for (final old in manifest.readAsLinesSync()) {
         final name = old.trim();
-        if (name.isEmpty || current.contains(name)) continue;
+        if (!_isSafeSkillDirName(name) || current.contains(name)) continue;
         final stale = Directory('$root/$name');
         if (stale.existsSync()) stale.deleteSync(recursive: true);
       }
@@ -319,7 +438,7 @@ void pruneBundledAgentSkills(String ownDir) {
     try {
       for (final old in manifest.readAsLinesSync()) {
         final name = old.trim();
-        if (name.isEmpty) continue;
+        if (!_isSafeSkillDirName(name)) continue;
         final stale = Directory('$root/$name');
         if (stale.existsSync()) stale.deleteSync(recursive: true);
       }

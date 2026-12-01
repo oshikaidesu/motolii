@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "runners": [
+    {
+      "id": "python",
+      "extensions": [".py"],
+      "script": "python_runner.py",
+      "env": "MOTOLII_PYTHON",
+      "commands": ["python3", "python"]
+    },
+    {
+      "id": "webgpu",
+      "extensions": [".ts", ".webgpu.js", ".tsl.js"],
+      "script": "webgpu_runner.ts",
+      "env": "MOTOLII_DENO",
+      "commands": ["deno"],
+      "args": ["run", "--allow-all", "--no-prompt"]
+    }
+  ]
+}

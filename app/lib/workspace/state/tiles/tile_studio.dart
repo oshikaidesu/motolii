@@ -35,7 +35,14 @@ class TileStudio extends TileStage {
       } catch (_) {}
       return null;
     }
-    return TileStudio._(dir, folder, m)..setUp();
+    final studio = TileStudio._(dir, folder, m);
+    try {
+      studio.setUp();
+    } catch (_) {
+      studio.close();
+      return null;
+    }
+    return studio;
   }
 
   /// Takes one effect's tile, [f] being the effect's file and [home] where its still goes; false when nothing could be written.

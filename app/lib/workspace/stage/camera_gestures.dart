@@ -162,21 +162,24 @@ class CameraGestures extends ChangeNotifier {
   /// Moves the camera nearer to or further from its frame centre by a multiplicative
   /// pinch [ratio] (> 1 zooms in / decreases distance, < 1 zooms out).
   void dollyPinch(double ratio) {
-    if (ratio <= 0 || (ratio - 1).abs() < 1e-4) return;
+    if (!ratio.isFinite || ratio <= 0 || (ratio - 1).abs() < 1e-4) return;
     dolly(-math.log(ratio) / .002);
   }
 
   /// Moves the camera nearer to or further from its frame centre (Boxcam zoom / dolly).
   /// All wheel turns until the wheel rests for 300 ms form one undo step.
   void dolly(double by) {
+    if (!by.isFinite) return;
     final ws = _stage.workspace, cam = _cameraOf(ws);
     if (cam == null) return;
     if (ws.freeEye) {
       // In overview mode, the wheel dollies the overview eye, not the camera layer.
+      final next = ws.eye[2] * math.exp(by * .002);
+      if (!next.isFinite) return;
       return ws.setView('stage.eye', [
         ws.eye[0],
         ws.eye[1],
-        (ws.eye[2] * math.exp(by * .002)).clamp(.05, 100.0),
+        next.clamp(.05, 100.0),
       ]);
     }
     if (_dollyAt == null || ws.live.carryToken != _dollyToken) {
@@ -187,7 +190,9 @@ class CameraGestures extends ChangeNotifier {
           stageValue(ws, cam, 'distance', ws.frame / WorkspaceController.fps) ??
           1;
     }
-    _dollyAt = (_dollyAt! * math.exp(by * .002)).clamp(.05, 100.0);
+    final nextDist = _dollyAt! * math.exp(by * .002);
+    if (!nextDist.isFinite) return;
+    _dollyAt = nextDist.clamp(.05, 100.0);
     stageUpdateDrag(ws, 'distance', _dollyAt!);
     final token = _dollyToken;
     _dollyRest?.cancel();
@@ -195,7 +200,9 @@ class CameraGestures extends ChangeNotifier {
       _dollyAt = null;
       _dollyWs = null;
       _dollyToken = null;
-      ws.live.letGo(keep: true, token: token);
+      if (stageConnected(ws)) {
+        ws.live.letGo(keep: true, token: token);
+      }
     });
   }
 
@@ -403,16 +410,7 @@ class CameraGestures extends ChangeNotifier {
 
   @override
   void dispose() {
-    _dollyRest?.cancel();
-    _dollyRest = null;
-    if (_dollyAt != null) {
-      _dollyAt = null;
-      final ws = _dollyWs;
-      final token = _dollyToken;
-      _dollyWs = null;
-      _dollyToken = null;
-      ws?.live.letGo(keep: true, token: token);
-    }
+    flushDolly(keep: true);
     super.dispose();
   }
 }

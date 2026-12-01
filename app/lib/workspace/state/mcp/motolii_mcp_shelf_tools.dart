@@ -12,8 +12,9 @@ extension _McpShelfTools on MotoliiMcpBridge {
     final similarTo = '${args['similarTo'] ?? ''}'.trim();
     final sampleText = '${args['sampleText'] ?? ''}'.trim();
     final wantPreview = args['preview'] == true;
-    final limit = (args['limit'] is num)
-        ? (args['limit'] as num).toInt().clamp(1, 200)
+    final rawLimit = args['limit'];
+    final limit = (rawLimit is num && rawLimit.isFinite)
+        ? rawLimit.toInt().clamp(1, 200)
         : 40;
     if (kind == 'fonts') {
       final fontRes = await browseFontsForAgent(
@@ -37,6 +38,9 @@ extension _McpShelfTools on MotoliiMcpBridge {
           dst,
         );
         if (sheetPath != null) {
+          try {
+            pruneOldestFiles(dir, extension: '.png', keep: 40);
+          } catch (_) {}
           _emitVisual(
             tool: 'list_shelves',
             title:
@@ -203,6 +207,12 @@ extension _McpShelfTools on MotoliiMcpBridge {
     Motolii m,
     Map<String, Object?> args,
   ) async {
+    if (readOnlyMode) {
+      return MotoliiMcpBridge._text(
+        'Blocked in Talk mode (read-only). Switch to Edit mode to edit shelf tags.',
+        isError: true,
+      );
+    }
     final shelf = '${args['shelf'] ?? 'Effects'}'.trim();
     final item = '${args['item'] ?? ''}'.trim();
     if (item.isEmpty || (shelf != 'Effects' && shelf != 'Fonts')) {
@@ -211,10 +221,17 @@ extension _McpShelfTools on MotoliiMcpBridge {
         isError: true,
       );
     }
-    final add = [for (final t in (args['add'] as List? ?? const [])) '$t'];
-    final remove = [
-      for (final t in (args['remove'] as List? ?? const [])) '$t',
-    ];
+    final rawAdd = args['add'];
+    final rawRemove = args['remove'];
+    if ((rawAdd != null && rawAdd is! List) ||
+        (rawRemove != null && rawRemove is! List)) {
+      return MotoliiMcpBridge._text(
+        '"add" and "remove" must be arrays of tag strings.',
+        isError: true,
+      );
+    }
+    final add = [for (final t in (rawAdd as List? ?? const [])) '$t'];
+    final remove = [for (final t in (rawRemove as List? ?? const [])) '$t'];
     final resultTags = updateOwnTags(shelf, item, add: add, remove: remove);
     ws.reread();
     return MotoliiMcpBridge._text(

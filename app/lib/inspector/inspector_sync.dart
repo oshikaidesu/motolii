@@ -74,6 +74,11 @@ class InspectorSync {
   // The owner took the step told as [telling]: its numbers follow the owner again, starting from what it last showed.
   // A number told again since waits for that later telling.
   void _taken(InspectorValues doc, int telling) {
+    if (doc.isDisposed) {
+      _untaken.clear();
+      _ownerSaid.clear();
+      return;
+    }
     final back = <String, double>{};
     _untaken.removeWhere((id, last) {
       if (last > telling) return false;
@@ -84,6 +89,12 @@ class InspectorSync {
     if (back.isEmpty || doc.inGesture) return;
     _seen.addAll(back);
     if (doc.showAt(back, const {})) onUnwatched?.call();
+  }
+
+  /// Drops pending in-flight edit tracking when the host replaces or disposes its document.
+  void clearPending() {
+    _untaken.clear();
+    _ownerSaid.clear();
   }
 
   // [said] without the numbers the owner has not taken yet; what it says of those is kept for [_taken].

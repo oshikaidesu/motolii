@@ -15,7 +15,8 @@ void queueRelation(
   List<int> who,
   bool ordered,
 ) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null || who.isEmpty) return;
   groupBegin(ws); // One undo step, queued without waiting; the behaviour is the layer that add creates.
   int? made;
   // Selected as soon as it exists, which shows its card and its row.
@@ -43,7 +44,8 @@ void queueRelation(
     final b = made;
     if (ordered &&
         b != null &&
-        ws.inside?.values(b).contains('js_leader') == true) {
+        identical(ws.inside, m) &&
+        m.values(b).contains('js_leader')) {
       ws.after(
         m.later('lead', layer: b, number: who.first.toDouble()),
         (_, _) => ws.reread(),
@@ -53,8 +55,11 @@ void queueRelation(
 }
 
 /// Takes layer [layer] out of the relation [relation], as one undo step.
-void freeFromRelation(WorkspaceController ws, int layer, int relation) =>
-    ws.after(
-      ws.inside!.later('free', layer: layer, number: relation.toDouble()),
-      (_, _) => ws.reread(),
-    );
+void freeFromRelation(WorkspaceController ws, int layer, int relation) {
+  final m = ws.inside;
+  if (m == null) return;
+  ws.after(
+    m.later('free', layer: layer, number: relation.toDouble()),
+    (_, _) => ws.reread(),
+  );
+}

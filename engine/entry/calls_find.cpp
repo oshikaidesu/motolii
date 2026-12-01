@@ -71,22 +71,27 @@ std::string find_utf8(const std::u32string& s) {
 // Returns one list of English words for each Japanese word found. The result is
 // empty if the query is not Japanese or no word of it is known.
 std::vector<std::vector<std::string>> find_english(const std::string& query) {
-  static std::unordered_map<std::string, std::string> words;
-  static size_t longest = 0;
-  static bool read = false;
-  if (!read) {
-    read = true;
+  struct Dict {
+    std::unordered_map<std::string, std::string> words;
+    size_t longest = 0;
+  };
+  // Thread-safe C++11 magic-static initialization.
+  static const Dict dict = [] {
+    Dict d;
     for (const auto& dir : doc_folders("words")) {
       std::ifstream in(dir / "ja_en.tsv");
       for (std::string line; std::getline(in, line);)
         if (const size_t tab = line.find('\t'); tab != std::string::npos) {
           const std::string ja = line.substr(0, tab);
-          std::string& en = words[ja];
+          std::string& en = d.words[ja];
           en += (en.empty() ? "" : ",") + line.substr(tab + 1);
-          longest = std::max(longest, find_letters(ja).size());
+          d.longest = std::max(d.longest, find_letters(ja).size());
         }
     }
-  }
+    return d;
+  }();
+  const auto& words = dict.words;
+  const size_t longest = dict.longest;
   std::u32string q = find_letters(query);
   for (char32_t& c : q)
     if (c >= 0x30A1 && c <= 0x30F6) c -= 0x60;
@@ -142,13 +147,23 @@ const char* motolii_find(Motolii*, const char* query, const char* items,
                          int limit) {
   static thread_local std::string said;
   said.clear();
-  const size_t most = limit > 0 ? (size_t)limit : 5;
+  if (!query || !items) return said.c_str();
+  try {
+    const size_t most = limit > 0 ? (size_t)limit : 5;
   if (const std::vector<std::vector<std::string>> english = find_english(query);
       !english.empty()) {
-    static thread_local sqlite3* db = nullptr;
+    struct MemDb {
+      sqlite3* db = nullptr;
+      ~MemDb() {
+        if (db) sqlite3_close(db);
+      }
+    };
+    static thread_local MemDb mem;
     static thread_local size_t built = 0;
     const size_t these = std::hash<std::string>{}(items);
-    if (!db) sqlite3_open(":memory:", &db);
+    if (!mem.db) sqlite3_open(":memory:", &mem.db);
+    sqlite3* db = mem.db;
+    if (!db) return said.c_str();
     // Index the items once while they stay the same.
     if (built != these) {
       sqlite3_exec(
@@ -244,4 +259,8 @@ const char* motolii_find(Motolii*, const char* query, const char* items,
   for (const auto& [at, id] : found)
     std::snprintf(score, sizeof score, "\t%.1f\n", at), said += id + score;
   return said.c_str();
+  } catch (...) {
+    said.clear();
+    return said.c_str();
+  }
 }

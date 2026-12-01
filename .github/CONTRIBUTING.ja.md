@@ -12,7 +12,7 @@
 
 ## 開発環境のセットアップ
 
-ビルド手順は [`README.ja.md`](../README.ja.md#ビルドと実行) を参照してください（詳細なトラブルシューティングは[ビルドガイド](../docs/archive/using/guide.ja.md)にあります）。クローン後に一度だけ pre-commit フック（Dart のフォーマットチェック）を有効にしてください：
+ビルド手順は [`README.ja.md`](../README.ja.md#ビルドと実行) を参照してください（使い方は [`docs/GUIDE.md`](../docs/GUIDE.md) を参照）。クローン後に一度だけ pre-commit フック（Dart のフォーマットチェック）を有効にしてください：
 
 ```bash
 git config core.hooksPath .githooks
@@ -70,8 +70,8 @@ C++ エンジン側のチェック：
 | タスク | 着手箇所 | 難易度 |
 |---|---|---|
 | 配布可能な macOS `.app` バンドル作成：Homebrew 動的ライブラリ（GStreamer・GLib・SQLite・LuaJIT・QuickJS・FFmpeg）を [dylibbundler](https://github.com/auriamg/macdylibbundler) 等で `.app` 内に同梱 | `engine/edit.sh`、`app/macos/` | 中 |
-| AviUtl2 スクリプトの未実装 API（`obj.computeshader` や標準エフェクト等）を AviUtl2 の lua.txt / `sashimono-edit` 準拠で実装 | `docs/archive/design/aviutl2_converter_plan.md`、`engine/community/aviutl/aviutl.cpp` | 中〜難 |
-| TSL エフェクトの Effects 棚への拡充 | `engine/community/three_shading_language_to_shelf/`、`docs/archive/design/tsl_collection.md` | 中 |
+| AviUtl2 スクリプトの未実装 API（`obj.computeshader` や標準エフェクト等）を AviUtl2 の lua.txt / `sashimono-edit` 準拠で実装 | `engine/community/aviutl/aviutl.cpp` | 中〜難 |
+| TSL エフェクトの Effects 棚への拡充 | `engine/community/three_shading_language_to_shelf/` | 中 |
 
 ## 既知の制限事項
 

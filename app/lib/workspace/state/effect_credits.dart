@@ -53,8 +53,10 @@ void writeCreditsFile(WorkspaceController ws, String videoPath) {
   if (m == null) return;
   final credits = projectCredits(m);
   if (credits.isEmpty) return;
-  final txt =
-      '${videoPath.substring(0, videoPath.lastIndexOf('.'))}_credits.txt';
+  final dot = videoPath.lastIndexOf('.');
+  final slash = videoPath.lastIndexOf('/');
+  final base = dot > slash ? videoPath.substring(0, dot) : videoPath;
+  final txt = '${base}_credits.txt';
   keepText(txt, creditsText(credits));
 }
 

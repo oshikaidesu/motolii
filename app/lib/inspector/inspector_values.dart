@@ -59,8 +59,15 @@ class InspectorValues extends ChangeNotifier {
   /// Macro slot (1..8) currently being dragged from its plug or click-armed to connect to a field.
   final ValueNotifier<int?> macroDrag = ValueNotifier<int?>(null);
 
+  bool _disposed = false;
+
+  /// True after [dispose] has run so late async callbacks never touch disposed notifiers.
+  bool get isDisposed => _disposed;
+
   @override
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     macroDrag.dispose();
     for (final w in _watched.values) {
       w.dispose();
@@ -118,6 +125,7 @@ class InspectorValues extends ChangeNotifier {
   /// Only the fields whose value or key mark changed are notified, since each watches its own; the inspector does not rebuild.
   /// Returns true when a changed value has no watching field, such as a choice or a switch, so the caller must rebuild the panel.
   bool showAt(Map<String, double> values, Map<String, KeyframeState> marks) {
+    if (_disposed) return false;
     var unwatched = false;
     for (final e in values.entries) {
       if (numbers[e.key] == e.value) continue;
@@ -155,12 +163,17 @@ class InspectorValues extends ChangeNotifier {
 
   /// Reset writes the default value. On an animated row it also writes a key at the playhead (so the arrow drops: value == default).
   void resetIds(Iterable<String> ids) {
+    if (_disposed) return;
     for (final i in ids) {
       final dv = numberDefaults[i] ?? 0;
+      final changed = numbers[i] != dv;
       numbers[i] = dv;
+      if (changed) _watched[i]?.value++;
       final p = propOf(i);
       if (animateAll || (keys[p] ?? KeyframeState.off) != KeyframeState.off) {
+        final keyChanged = keys[p] != KeyframeState.at;
         keys[p] = KeyframeState.at;
+        if (keyChanged) _watched['key:$p']?.value++;
       }
     }
     notifyListeners();

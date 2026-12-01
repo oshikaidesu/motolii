@@ -55,9 +55,16 @@ bool film(Stage& s, const char* path, int frameCount,
   };
   std::string files, each, all;
   int n = 0;
-  for (const auto& [who, tells] : s.sounding) {
-    const Stage::Sound a = tells();
+  std::vector<Stage::Sound> soundList;
+  if (said.hasSounds) {
+    soundList = said.sounds;
+  } else {
+    for (const auto& [who, tells] : s.sounding) soundList.push_back(tells());
+  }
+  for (const Stage::Sound& a : soundList) {
     const double fast = std::fabs(a.speed);
+    // Freeze-frame (speed == 0) produces silence; avoid infinite atempo loop & div-by-0.
+    if (fast < 1e-4) continue;
     // Volume automation as ffmpeg asendcmd commands, one every 1/30 s, counted
     // from when the sound starts.
     std::string loud;
@@ -89,19 +96,19 @@ bool film(Stage& s, const char* path, int frameCount,
     each += how.data();
     all += "[a" + std::to_string(++n) + "]";
   }
-  const std::string ending =
+  std::string ending =
       std::filesystem::path(path).extension().generic_string();
-  const std::string h264 = ending == ".mp4" ? h264_encoder_here() : "",
+  for (char& c : ending) c = (char)std::tolower((unsigned char)c);
+  const bool usesH264 =
+      ending != ".gif" && ending != ".apng" && ending != ".webp" &&
+      ending != ".webm" && ending != ".png" && ending != ".jpg" &&
+      ending != ".mov";
+  const std::string h264 = usesH264 ? h264_encoder_here() : "",
                     webm = ending == ".webm" ? webm_encoder_here() : "",
                     webp = ending == ".webp" ? webp_encoder_here() : "",
-#ifdef _WIN32  // (the system's own HEVC encoder, as for H.264:
-               // MediaFoundation's here)
                     hevc = ending == ".mov" && !said.alpha ? hevc_encoder_here()
                                                            : "";
-#else
-                    hevc = "hevc_videotoolbox";
-#endif
-  if (ending == ".mp4" && h264.empty()) {
+  if (usesH264 && h264.empty()) {
     std::fprintf(stderr, "film: this ffmpeg lists no H.264 encoder\n");
     return false;
   }
@@ -142,6 +149,12 @@ bool film(Stage& s, const char* path, int frameCount,
                     mbps = std::to_string(said.mbps) + "M";
   const std::string sized = scale.empty() || ending == ".gif" ? ""
                                                               : " -vf " + scale,
+                    sized709 =
+                        " -vf " +
+                        (scale.empty()
+                             ? std::string("scale=trunc(iw/2)*2:trunc(ih/2)*2:"
+                                           "out_color_matrix=bt709:out_range=tv")
+                             : (scale + ":out_color_matrix=bt709:out_range=tv")),
                     rate = said.rate > 0 && ending != ".gif"
                                ? " -r " + std::to_string(said.rate)
                                : "";
@@ -200,15 +213,16 @@ bool film(Stage& s, const char* path, int frameCount,
                 // missing one and fails. The card takes its frames as NV12
                 // only, the same 4:2:0 as yuv420p with the two colours
                 // interleaved.
-                ? sized + rate + " -c:v " + hevc +
+                ? sized709 + rate + " -c:v " + hevc +
                       (hevc == "hevc_mf" ? " -hw_encoding 1 " : " ") +
                       (said.mbps > 0.0               ? "-b:v " + mbps
                        : hevc == "hevc_videotoolbox" ? std::string("-q:v 65")
                                                      : std::string("-b:v 8M")) +
                       (hevc == "hevc_mf" ? " -pix_fmt nv12"
                                          : " -pix_fmt yuv420p") +
-                      " -tag:v hvc1 -colorspace bt709 -color_primaries bt709 "
-                      "-color_trc bt709 -movflags +faststart " +
+                      " -tag:v hvc1 -color_range tv -colorspace bt709 "
+                      "-color_primaries bt709 -color_trc bt709 -movflags "
+                      "+faststart " +
                       quoted(path)
                 // H.264 by whichever encoder the LGPL-only ffmpeg has
                 // (base/video_encoder.h). On a Mac that is VideoToolbox, whose
@@ -217,10 +231,10 @@ bool film(Stage& s, const char* path, int frameCount,
                 // against 96.7 on one standing still; 2 points are not told
                 // apart, ottverse.com's study of VMAF 95), in a file 0.7 to 2.8
                 // times as large.
-                : sized + rate + " -c:v " + h264 +
+                : sized709 + rate + " -c:v " + h264 +
                       h264_quality(h264, said.mbps) +
                       "-g " + std::to_string(inputRate) +
-                      " -pix_fmt yuv420p -colorspace bt709 "
+                      " -pix_fmt yuv420p -color_range tv -colorspace bt709 "
                       "-color_primaries bt709 -color_trc bt709 -movflags "
                       "+faststart " +
                       quoted(path);
@@ -235,11 +249,22 @@ bool film(Stage& s, const char* path, int frameCount,
 #endif
   FILE* to = popen(cmd.c_str(), "w");
   if (!to) return false;
+  // Filament keeps the alpha channel through post-processing only in
+  // translucent mode (see View.h); restore and close pipe even if pose() throws.
+  if (said.alpha) s.view->setBlendMode(View::BlendMode::TRANSLUCENT);
+  struct FilmGuard {
+    Stage& s;
+    bool alpha;
+    FILE*& pipe;
+    ~FilmGuard() {
+      if (alpha)
+        s.view->setBlendMode(s.transparentStage ? View::BlendMode::TRANSLUCENT
+                                                : View::BlendMode::OPAQUE);
+      if (pipe) pclose(pipe), pipe = nullptr;
+    }
+  } filmGuard{s, said.alpha, to};
   std::vector<uint8_t> pic((size_t)s.w * s.h * 4);
   s.by_clock = false;
-  // Filament keeps the alpha channel through post-processing only in
-  // translucent mode (see View.h).
-  if (said.alpha) s.view->setBlendMode(View::BlendMode::TRANSLUCENT);
   const int samples = std::max(1, said.blur);
   std::vector<uint32_t> sum(samples > 1 ? pic.size() : 0);
   bool cancelled = false;
@@ -251,10 +276,13 @@ bool film(Stage& s, const char* path, int frameCount,
       const double at =
           samples > 1 ? std::max(0.0, i + 0.5 * ((k + 0.5) / samples - 0.5))
                       : (double)i;
-      time_is(s, at / (double)inputRate);
-      if (pose(at / frameCount)) {
-        cancelled = true;
-        break;
+      if (pose) {
+        if (pose(at / frameCount)) {
+          cancelled = true;
+          break;
+        }
+      } else {
+        time_is(s, at / (double)inputRate);
       }
       draw(s, &pic);
       if (samples > 1)
@@ -273,10 +301,9 @@ bool film(Stage& s, const char* path, int frameCount,
             pic[j + c] = (uint8_t)std::min(255, (pic[j + c] * 255 + a / 2) / a);
     if (std::fwrite(pic.data(), 1, pic.size(), to) != pic.size()) break;
   }
-  if (said.alpha)
-    s.view->setBlendMode(s.transparentStage ? View::BlendMode::TRANSLUCENT
-                                            : View::BlendMode::OPAQUE);
-  const bool ok = pclose(to) == 0 && !cancelled;
+  FILE* closePipe = to;
+  to = nullptr;
+  const bool ok = pclose(closePipe) == 0 && !cancelled;
   // Cancellation: the partial file on disk is not useful, so it is removed.
   if (cancelled) std::remove(path);
   return ok;

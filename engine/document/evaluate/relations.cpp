@@ -3,6 +3,9 @@
 #include <filament/RenderableManager.h>
 #include <quickjs.h>
 
+#include <algorithm>
+#include <cmath>
+#include <sstream>
 #include <filesystem>
 #include <map>
 #include <mutex>
@@ -48,12 +51,14 @@ struct BehaviourRun {
     JSValue fn = JS_UNDEFINED;
     std::filesystem::file_time_type stamp{};
     int ver = 0;
+    bool missing = false;
   };
   std::map<std::string, Entry> fns;  // type name -> `all` function + mtime
-  // Cached array per (behaviour layer, t, n, offset, frequency, apart, seed).
+  // Cached array per (type, behaviour layer, t, n, offset, frequency, apart, seed).
   // The tuple catches every parameter the JS sees, so a changed parameter
   // (e.g. the user dragged the frequency slider) misses and recomputes.
-  using Key = std::tuple<int, double, int, double, double, double, uint32_t>;
+  using Key =
+      std::tuple<std::string, int, double, int, double, double, double, uint32_t>;
   std::map<Key, std::vector<double>> cache;
   std::mutex lock;
 
@@ -93,21 +98,33 @@ struct BehaviourRun {
       cx = JS_NewContext(rt);
       JS_SetModuleLoaderFunc(rt, norm_mod, load_mod, nullptr);
     }
+    JS_UpdateStackTop(rt);
     const std::filesystem::path p = std::filesystem::absolute(
         doc_engine("..") / "shelves" / "behaviours" / (type + ".js"));
     std::error_code ec;
     const auto stamp = std::filesystem::last_write_time(p, ec);
+    const bool isMissing = (bool)ec;
     auto& entry = fns[type];
-    if (entry.ver > 0 && !ec && entry.stamp == stamp) return entry.fn;
+    if (entry.ver > 0 &&
+        ((isMissing && entry.missing) ||
+         (!isMissing && !entry.missing && entry.stamp == stamp)))
+      return entry.fn;
     if (entry.ver > 0) {
       JS_FreeValue(cx, entry.fn);
       entry.fn = JS_UNDEFINED;
       cache.clear();
     }
+    entry.missing = isMissing;
     entry.stamp = stamp;
     const int ver = ++entry.ver;
+    if (isMissing) return entry.fn = JS_UNDEFINED;
     const std::string key = "__all_" + type + "_" + std::to_string(ver);
-    const std::string wrap = "import { all } from '" + p.generic_string() +
+    std::string escaped;
+    for (const char c : p.generic_string()) {
+      if (c == '\\' || c == '\'') escaped.push_back('\\');
+      escaped.push_back(c);
+    }
+    const std::string wrap = "import { all } from '" + escaped +
                              "?v=" + std::to_string(ver) + "';\nglobalThis['" +
                              key + "'] = all;\n";
     JSValue ran = JS_Eval(
@@ -120,6 +137,9 @@ struct BehaviourRun {
       }
       JSValue g = JS_GetGlobalObject(cx);
       fn = JS_GetPropertyStr(cx, g, key.c_str());
+      const JSAtom keyAtom = JS_NewAtom(cx, key.c_str());
+      JS_DeleteProperty(cx, g, keyAtom, 0);
+      JS_FreeAtom(cx, keyAtom);
       JS_FreeValue(cx, g);
       if (!JS_IsFunction(cx, fn)) JS_FreeValue(cx, fn), fn = JS_UNDEFINED;
     } else {
@@ -137,13 +157,17 @@ struct BehaviourRun {
   const std::vector<double>& all_of(const std::string& type, int by, int n,
                                     double t, double offset, double frequency,
                                     double apart, uint32_t seed) {
-    const Key k{by, t, n, offset, frequency, apart, seed};
+    auto fin = [](double v) { return std::isfinite(v) ? v : 0.0; };
+    const Key k{type, by, fin(t), n, fin(offset), fin(frequency), fin(apart),
+                seed};
+    // Resolve/reload JS function BEFORE cache lookup so paused hot-reloads
+    // invalidate stale cached results immediately and never dangle references.
+    const JSValue fn = fn_of(type);
     if (const auto it = cache.find(k); it != cache.end()) return it->second;
     // Keep multiple staggered timestamps cached within a frame; only prune when
     // the cache grows large across frames.
     if (cache.size() >= 4096) cache.clear();
     std::vector<double>& out = cache[k];
-    const JSValue fn = fn_of(type);
     if (!JS_IsFunction(cx, fn) || n <= 0) return out;
     JSValue kObj = JS_NewObject(cx);
     JS_SetPropertyStr(cx, kObj, "offset", JS_NewFloat64(cx, offset));
@@ -154,16 +178,23 @@ struct BehaviourRun {
     JSValue result = JS_Call(cx, fn, JS_UNDEFINED, 3, args);
     for (int i = 0; i < 3; ++i) JS_FreeValue(cx, args[i]);
     // The JS returns a Float64Array. Pull the bytes out in one copy.
-    if (!JS_IsException(result)) {
+    if (JS_IsException(result)) {
+      JS_FreeValue(cx, JS_GetException(cx));
+    } else {
       size_t from = 0, bytes = 0, each = 0, size = 0;
       JSValue buffer = JS_GetTypedArrayBuffer(cx, result, &from, &bytes, &each);
-      if (const uint8_t* p = JS_IsException(buffer)
-                                 ? nullptr
-                                 : JS_GetArrayBuffer(cx, &size, buffer)) {
-        const double* ds = (const double*)(p + from);
-        out.assign(ds, ds + bytes / sizeof(double));
+      if (JS_IsException(buffer)) {
+        JS_FreeValue(cx, JS_GetException(cx));
+      } else {
+        if (const uint8_t* p = JS_GetArrayBuffer(cx, &size, buffer);
+            p && each == sizeof(double) && from <= size &&
+            bytes <= size - from) {
+          const size_t count = bytes / sizeof(double);
+          out.resize(count);
+          if (count > 0) std::memcpy(out.data(), p + from, count * sizeof(double));
+        }
+        JS_FreeValue(cx, buffer);
       }
-      JS_FreeValue(cx, buffer);
     }
     JS_FreeValue(cx, result);
     return out;
@@ -179,7 +210,7 @@ BehaviourRun& behaviour_run() {
 double doc_behaviour_at(Doc& d, int by, int copy, int n, double t) {
   // Limits how deeply behaviours can drive each other, so that a cycle of them
   // terminates.
-  static int depth = 0;
+  thread_local int depth = 0;
   struct Deeper {
     Deeper() { ++depth; }
     ~Deeper() { --depth; }
@@ -198,17 +229,20 @@ double doc_behaviour_at(Doc& d, int by, int copy, int n, double t) {
                offset = parameter("offset", 0);
   const double frequency = parameter("frequency", 1),
                apart = parameter("stagger", 0) / 360.0;
+  const double step = parameter("step", 0);
   const uint32_t seed = (uint32_t)doc_number(d, by, "seed", 0, 0);
   // One JS call per behaviour layer per frame: the array for every copy is
   // computed in that call and cached. Out-of-range copy indices read 0.
-  BehaviourRun& run = behaviour_run();
-  std::lock_guard<std::mutex> hold(run.lock);
-  const std::vector<double>& all =
-      run.all_of(type, by, n, t, offset, frequency, apart, seed);
-  const double u =
-      copy >= 0 && copy < (int)all.size() ? all[(size_t)copy] : 0.0;
+  double u = 0.0;
+  {
+    BehaviourRun& run = behaviour_run();
+    std::lock_guard<std::mutex> hold(run.lock);
+    const std::vector<double>& all =
+        run.all_of(type, by, n, t, offset, frequency, apart, seed);
+    if (copy >= 0 && copy < (int)all.size()) u = all[(size_t)copy];
+  }
   // Round to a multiple of `step` when it is positive.
-  const double step = parameter("step", 0), v = lo + (hi - lo) * u;
+  const double v = lo + (hi - lo) * u;
   return step > 0.0 ? std::round(v / step) * step : v;
 }
 
@@ -264,7 +298,7 @@ double doc_falloff_at(Doc& d, int by, math::double3 at, double t) {
   // Convert to the units of the outline, which is plainHigh high with its
   // origin at the top left.
   const bool inside = sk_inside(
-      cmds, cmdsCnt, pts,
+      cmds, cmdsCnt, pts, ptsCnt,
       (float)(on.x / b->sheetHigh * b->plainHigh + 0.5 * b->cutW),
       (float)(0.5 * b->plainHigh - on.y / b->sheetHigh * b->plainHigh), &far);
   // The softness is measured on the stage, so it does not grow with the shape.
@@ -319,7 +353,7 @@ const DocRelation& doc_relation_of(Doc& d, int by) {
     return known->second;
   // Limits how deeply relations can build on relations, so that a cycle of them
   // terminates.
-  static int depth = 0;
+  thread_local int depth = 0;
   struct Deeper {
     Deeper() { ++depth; }
     ~Deeper() { --depth; }
@@ -399,7 +433,7 @@ double doc_related(Doc& d, int by, int layer, const char* name, double t,
                    double own) {
   // Limits recursion when a leader is itself in a relation that leads back to
   // this one.
-  static int depth = 0;
+  thread_local int depth = 0;
   struct Deeper {
     Deeper() { ++depth; }
     ~Deeper() { --depth; }
@@ -490,7 +524,7 @@ const std::vector<AbsentCopy>& doc_absent_copies(Doc& d, int layer,
     return k.copies;
   k.at = now, k.changes = changes, k.seen = files_changed();
   k.copies.clear();
-  if (doc_word(d, layer, "fx").find(".am") == std::string::npos)
+  if (!d.stage || doc_word(d, layer, "fx").find(".am") == std::string::npos)
     return k.copies;
   const double begins = doc_literal(d, layer, "start", 0, 0);
   // `k2` converts points of the preview to pixels of the document.

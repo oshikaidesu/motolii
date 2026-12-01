@@ -12,15 +12,17 @@ Future<List<Uint8List?>> typePicturesOf(
   int w,
   int h, {
   double most = 0,
-}) => ws.inside!.typePictures(fonts, words, w, h, most: most);
+}) =>
+    ws.inside?.typePictures(fonts, words, w, h, most: most) ??
+    Future.value(List<Uint8List?>.filled(fonts.length, null));
 
 Future<List<Float32List>?> likenessOf(
   WorkspaceController ws,
   String model,
   List<Uint8List> pictures,
-) => ws.inside!.likeness(model, pictures);
+) => ws.inside?.likeness(model, pictures) ?? Future.value(null);
 
 Future<List<(double, double)>?> layOutMap(
   WorkspaceController ws,
   List<Float32List> points,
-) => ws.inside!.map(points);
+) => ws.inside?.map(points) ?? Future.value(null);

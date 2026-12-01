@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/workspace/commands/command_layers.dart'
     show sanitizeElementName;
 import 'package:motolii/workspace/commands/keymap.dart' show commandTitle;

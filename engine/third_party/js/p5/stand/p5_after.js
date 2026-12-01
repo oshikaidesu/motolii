@@ -19,7 +19,7 @@ function __film_show() {   // (at the size it was asked for, each its nearest of
   const from = new Uint8ClampedArray(s.data);
   if (w === s.w && h === s.h) { __film.drawingContext.bytes_are(from); return; }
   const out = new Uint8ClampedArray(4 * w * h);
-  for (let y = 0, o = 0; y < h; ++y) { const r = Math.floor(y * s.h / h) * s.w; for (let x = 0; x < w; ++x, o += 4) { const p = 4 * (r + Math.floor(x * s.w / w)); out[o] = from[p], out[o + 1] = from[p + 1], out[o + 2] = from[p + 2], out[o + 3] = 255; } }
+  for (let y = 0, o = 0; y < h; ++y) { const r = Math.floor(y * s.h / h) * s.w; for (let x = 0; x < w; ++x, o += 4) { const p = 4 * (r + Math.floor(x * s.w / w)); out[o] = from[p], out[o + 1] = from[p + 1], out[o + 2] = from[p + 2], out[o + 3] = from[p + 3]; } }
   __film.drawingContext.bytes_are(out);
 }
 function __film_step() { const next = __film_next(); if (next) __film.source = next, __film_show(); }

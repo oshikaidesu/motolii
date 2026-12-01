@@ -18,6 +18,7 @@ String relationLabel(String kind) {
   final name = kind.endsWith('Group.js')
       ? 'Move in'
       : kind.split('/').last.replaceAll('.js', '');
+  if (name.isEmpty) return 'Relation';
   return name[0].toUpperCase() + name.substring(1);
 }
 

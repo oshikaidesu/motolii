@@ -16,7 +16,7 @@
      // unnecessary. skip operators (0: Copyright, 7: FontMatrix, etc)
      } else if (b == 12) {
          ptr += 2;
-@@ -284,7 +293,7 @@
+@@ -284,13 +293,15 @@
  
  bool OtfReader::subRoutine(float operand, uint32_t subrs, uint32_t& p, uint32_t& end, SubRoutine* subRoutines, int& srp)
  {
@@ -25,16 +25,24 @@
  
      auto count = u16(subrs);
      if (count == 0) return false;  // no available subroutines
-@@ -303,7 +312,7 @@
+ 
+     auto size = u8(subrs + 2);              // offset size in bytes
++    if (size < 1 || size > 4) return false;
+     auto base = subrs + 3;                  // start of offset array
++    if (!validate(base, (uint32_t)(count + 1) * size)) return false;
+     auto data = base + (count + 1) * size;  // start of subroutine data
+ 
+     // compute subroutine bias (CFF specification)
+@@ -303,7 +314,7 @@
      // read subroutine byte range from offset array
      auto off1 = offset(base + subrIdx * size, size);
      auto off2 = offset(base + (subrIdx + 1) * size, size);
 -    if (off2 <= off1) return false;
-+    if (off2 <= off1 || !validate(data + (off1 - 1), off2 - off1)) return false;
++    if (off1 < 1 || off2 <= off1 || !validate(data + (off1 - 1), off2 - off1)) return false;
  
      subRoutines[srp++] = {p, end};  // save current execution state
  
-@@ -391,6 +400,7 @@
+@@ -391,6 +402,7 @@
  
  bool OtfReader::operand(Array<float>& v, uint8_t b, uint32_t& p)
  {
@@ -42,7 +50,7 @@
      if (b >= 32) {
          if (b <= 246) {
              v.push(float(b - 139));
-@@ -418,6 +428,7 @@
+@@ -418,19 +430,23 @@
  bool OtfReader::charStrings(RenderPath& path, uint32_t glyph)
  {
      // get the glyph data offset
@@ -50,21 +58,24 @@
      auto count = u16(toCharStrings);
      if (glyph >= count) return false;
  
-@@ -426,11 +437,12 @@
+     if (fdSelect && fdArray) subrs = fdSubrs(glyph);
+ 
      auto size = u8(toCharStrings + 2);
++    if (size < 1 || size > 4) return false;
      auto base = toCharStrings + 3;
++    if (!validate(base, (uint32_t)(count + 1) * size)) return false;
      auto data = base + (count + 1) * size;
-+    if (!validate(base, (count + 1) * size)) return false;
      auto offset1 = offset(base + glyph * size, size);
      auto offset2 = offset(base + (glyph + 1) * size, size);
  
++    if (offset1 < 1 || offset2 <= offset1) return false;
      auto len = offset2 - offset1;
 -    if (len <= 0) return false;
-+    if (len <= 0 || !validate(data + (offset1 - 1), len)) return false;
++    if (!validate(data + (offset1 - 1), len)) return false;
      auto p = data + (offset1 - 1);
      auto end = (p + len);
  
-@@ -442,6 +454,7 @@
+@@ -442,6 +458,7 @@
      auto nStems = 0;          // running hint count, needed to size the hintmask/cntrmask operands
  
      while (p < end) {
@@ -72,7 +83,7 @@
          auto b = u8(p);
          switch (b) {
              case 1:    // TODO: hstem
-@@ -450,6 +463,7 @@
+@@ -450,6 +467,7 @@
                  break;
              }
              case 4: {  // vmoveto
@@ -80,7 +91,7 @@
                  pos.y -= values.pick();
                  path.moveTo(pos);
                  break;
-@@ -483,6 +497,7 @@
+@@ -483,6 +501,7 @@
                  break;
              }
              case 10: {  // callsubr
@@ -88,7 +99,7 @@
                  if (this->subRoutine(values.pick(), subrs, p, end, subRoutines, srp)) continue;
                  return false;
              }
-@@ -515,12 +530,14 @@
+@@ -515,12 +534,14 @@
                  continue;
              }
              case 21: {  // rmoveto
@@ -103,7 +114,7 @@
                  pos.x += values.pick();
                  path.moveTo(pos);
                  break;
-@@ -546,6 +563,7 @@
+@@ -546,6 +567,7 @@
                  break;
              }
              case 29: {  // callgsubr

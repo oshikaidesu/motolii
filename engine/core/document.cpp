@@ -85,31 +85,49 @@ void CoreDocument::restore_with_bumped_versions(const Snapshot& target) {
   nextLayerId_ = target.nextLayerId;
   nextEffectId_ = target.nextEffectId;
 
+  bool structChanged = orderChanged || prevLayers.size() != layers_.size();
+
   // Bump versions for any layer/property/effect that differs from the previous
   // state so downstream Reactive DAG nodes strictly re-evaluate on rollback/undo.
   for (auto& [id, layer] : layers_) {
     const auto prevIt = prevLayers.find(id);
     if (prevIt == prevLayers.end()) {
+      structChanged = true;
       layer.version = ++versionClock_;
       for (auto& [k, prop] : layer.properties) prop.version = ++versionClock_;
       for (auto& fx : layer.effects) fx.version = ++versionClock_;
       continue;
     }
     const Layer& prev = prevIt->second;
+    if (layer.parent != prev.parent || layer.visible != prev.visible ||
+        layer.effects.size() != prev.effects.size()) {
+      structChanged = true;
+    }
     const bool metaChanged =
         layer.parent != prev.parent || layer.kind != prev.kind ||
         layer.name != prev.name || layer.space != prev.space ||
         layer.postProcess != prev.postProcess || layer.start != prev.start ||
         layer.duration != prev.duration || layer.visible != prev.visible ||
         layer.effects.size() != prev.effects.size();
-    bool anyChanged = metaChanged;
+    bool anyChanged =
+        metaChanged || prev.properties.size() != layer.properties.size();
     for (auto& [k, prop] : layer.properties) {
       const auto pIt = prev.properties.find(k);
       if (pIt == prev.properties.end() || !properties_equal(prop, pIt->second)) {
         prop.version = ++versionClock_;
         anyChanged = true;
+        if (is_dag_edge_prop(k)) structChanged = true;
       } else {
         prop.version = pIt->second.version;
+      }
+    }
+    if (!structChanged) {
+      for (const auto& [k, _] : prev.properties) {
+        if (is_dag_edge_prop(k) &&
+            layer.properties.find(k) == layer.properties.end()) {
+          structChanged = true;
+          break;
+        }
       }
     }
     for (size_t i = 0; i < layer.effects.size(); ++i) {
@@ -119,13 +137,14 @@ void CoreDocument::restore_with_bumped_versions(const Snapshot& target) {
           layer.effects[i].enabled != prev.effects[i].enabled) {
         layer.effects[i].version = ++versionClock_;
         anyChanged = true;
+        structChanged = true;
       } else {
         layer.effects[i].version = prev.effects[i].version;
       }
     }
     layer.version = anyChanged ? ++versionClock_ : prev.version;
   }
-  if (orderChanged || prevLayers.size() != layers_.size()) touch_structure();
+  if (structChanged) touch_structure();
   else touch_document();
 }
 
@@ -220,10 +239,10 @@ bool CoreDocument::sync_layer(
   }
 
   bool propsChanged = (properties.size() != l.properties.size());
-  if (propsChanged) {
-    for (const auto& [k, _] : l.properties) {
-      if (properties.find(k) == properties.end() && is_dag_edge_prop(k))
-        structChanged = true;
+  for (const auto& [k, _] : l.properties) {
+    if (properties.find(k) == properties.end()) {
+      propsChanged = true;
+      if (is_dag_edge_prop(k)) structChanged = true;
     }
   }
   std::map<std::string, Property> nextProps = properties;
@@ -366,9 +385,11 @@ bool CoreDocument::set_visible(int layerId, bool visible) {
 bool CoreDocument::set_number(int layerId, const std::string& name,
                               double value) {
   auto it = layers_.find(layerId);
-  if (it == layers_.end() || name.empty()) return false;
-  Property& prop = it->second.properties[name];
-  if (!prop.isWord && prop.keyframes.empty() && prop.number == value)
+  if (it == layers_.end() || name.empty() || !std::isfinite(value))
+    return false;
+  if (const auto pit = it->second.properties.find(name);
+      pit != it->second.properties.end() && !pit->second.isWord &&
+      pit->second.keyframes.empty() && pit->second.number == value)
     return true;
   before_mutation();
   Property& p = layers_.at(layerId).properties[name];
@@ -389,8 +410,10 @@ bool CoreDocument::set_word(int layerId, const std::string& name,
                             const std::string& value) {
   auto it = layers_.find(layerId);
   if (it == layers_.end() || name.empty()) return false;
-  Property& prop = it->second.properties[name];
-  if (prop.isWord && prop.word == value) return true;
+  if (const auto pit = it->second.properties.find(name);
+      pit != it->second.properties.end() && pit->second.isWord &&
+      pit->second.word == value)
+    return true;
   before_mutation();
   Property& p = layers_.at(layerId).properties[name];
   p.isWord = true;
@@ -409,7 +432,9 @@ bool CoreDocument::set_keyframe(int layerId, const std::string& name,
                                 double time, double value,
                                 const std::string& easing) {
   auto it = layers_.find(layerId);
-  if (it == layers_.end() || name.empty()) return false;
+  if (it == layers_.end() || name.empty() || !std::isfinite(time) ||
+      !std::isfinite(value))
+    return false;
   before_mutation();
   Property& p = layers_.at(layerId).properties[name];
   p.isWord = false;
@@ -537,23 +562,40 @@ bool CoreDocument::set_effect_enabled(int layerId, const std::string& effectId,
 bool CoreDocument::translate_layers(const std::vector<int>& layerIds, double dx,
                                     double dy, double dz, double time) {
   if (layerIds.empty()) return false;
-  begin_transaction();
   bool any = false;
   for (int id : layerIds) {
-    if (!has_layer(id)) continue;
-    const double curX = eval_number(id, "x", time, 0.0);
-    const double curY = eval_number(id, "y", time, 0.0);
-    if (dx != 0.0) set_number(id, "x", curX + dx);
-    if (dy != 0.0) set_number(id, "y", curY + dy);
-    if (dz != 0.0) {
-      const double curZ = eval_number(id, "z", time, 0.0);
-      set_number(id, "z", curZ + dz);
+    if (has_layer(id)) {
+      any = true;
+      break;
     }
-    any = true;
   }
-  if (!any) {
-    rollback_transaction();
-    return false;
+  if (!any) return false;
+  auto shiftAxis = [&](int id, const char* axis, double delta) {
+    if (delta == 0.0 || !std::isfinite(delta)) return;
+    auto lit = layers_.find(id);
+    if (lit == layers_.end()) return;
+    auto pit = lit->second.properties.find(axis);
+    if (pit != lit->second.properties.end() && !pit->second.isWord &&
+        !pit->second.keyframes.empty()) {
+      before_mutation();
+      Property& p = layers_.at(id).properties.at(axis);
+      for (Keyframe& kf : p.keyframes) kf.value += delta;
+      p.number += delta;
+      p.version = ++versionClock_;
+      layers_.at(id).version = ++versionClock_;
+      touch_document();
+      after_auto_mutation();
+      return;
+    }
+    const double cur = eval_number(id, axis, time, 0.0);
+    set_number(id, axis, cur + delta);
+  };
+  begin_transaction();
+  for (int id : layerIds) {
+    if (!has_layer(id)) continue;
+    shiftAxis(id, "x", dx);
+    shiftAxis(id, "y", dy);
+    shiftAxis(id, "z", dz);
   }
   commit_transaction();
   return true;

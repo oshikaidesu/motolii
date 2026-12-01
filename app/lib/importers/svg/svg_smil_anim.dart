@@ -11,7 +11,9 @@ part of 'svg_compiler.dart';
   var count = 1;
   if (!infinite && rep.isNotEmpty) {
     final parsed = double.tryParse(rep);
-    if (parsed != null && parsed > 0) count = parsed.ceil().clamp(1, 12);
+    if (parsed != null && parsed.isFinite && parsed > 0) {
+      count = parsed.ceil().clamp(1, 12);
+    }
   }
   final acc = (anim.attrs['accumulate'] ?? '').trim().toLowerCase() == 'sum';
   return (infinite: infinite, count: count, accumulateSum: acc);
@@ -40,7 +42,9 @@ List<String> _smilSegmentEasings(_XmlNode anim, int sampleCount) {
 String _smilSplineToBezier(String raw) {
   final nums = _parseNumList(raw);
   if (nums.length >= 4) {
-    return 'Bezier ${nums[0]} ${nums[1]} ${nums[2]} ${nums[3]}';
+    final x1 = nums[0].clamp(0.0, 1.0);
+    final x2 = nums[2].clamp(0.0, 1.0);
+    return 'Bezier $x1 ${nums[1]} $x2 ${nums[3]}';
   }
   return 'Linear';
 }
@@ -91,6 +95,7 @@ List<(double localT, String rawVal)> _smilValueSamples(
             .split(';')
             .map((s) => double.tryParse(s.trim()))
             .whereType<double>()
+            .where((v) => v.isFinite)
             .toList()
       : <double>[];
 
@@ -480,6 +485,7 @@ void _appendSmilMotionKeys(
             .split(';')
             .map((s) => double.tryParse(s.trim()))
             .whereType<double>()
+            .where((v) => v.isFinite)
             .toList()
       : <double>[0.0, 1.0];
   if (keyPoints.length < 2) return;
@@ -489,6 +495,7 @@ void _appendSmilMotionKeys(
             .split(';')
             .map((s) => double.tryParse(s.trim()))
             .whereType<double>()
+            .where((v) => v.isFinite)
             .toList()
       : [for (var i = 0; i < keyPoints.length; i++) i / (keyPoints.length - 1)];
   final easings = _smilSegmentEasings(anim, keyPoints.length);

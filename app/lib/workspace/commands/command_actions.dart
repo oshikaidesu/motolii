@@ -10,7 +10,8 @@ import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/edits/keyframe_edits.dart';
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraAlignToView;
-import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
+import 'package:motolii/workspace/state/engine_access.dart'
+    show projectOpen, projectSession;
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
@@ -22,9 +23,10 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show stepTimelineLayer;
 
-/// The frame where playback started.
+/// The frame where playback started, paired with the engine session it belongs to.
 /// Live 42.20: Space plays from the start marker and stops back there. Shift+Space continues from where playback stopped.
 int? _playFrom;
+Object? _playFromEngine;
 
 Map<String, void Function()> abletonCommands(WorkspaceController ws) {
   void step(int by) {
@@ -79,17 +81,21 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
     'play.fromStart': () {
       if (ws.playing) {
         ws.playing = false;
-        if (_playFrom case final f?) {
+        if (_playFrom case final f?
+            when identical(_playFromEngine, projectSession(ws))) {
           ws.frame = f;
-          _playFrom = null;
         }
+        _playFrom = null;
+        _playFromEngine = null;
       } else {
         ws.playing = true;
         _playFrom = ws.frame;
+        _playFromEngine = projectSession(ws);
       }
     },
     'play.continue': () {
       _playFrom = null;
+      _playFromEngine = null;
       ws.playing = !ws.playing;
     },
     'nudge.left': () => nudge(-1),

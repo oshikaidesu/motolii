@@ -23,12 +23,23 @@ bool motion_open(Motion& m, const char* lottie) {
   static const bool started = tvg::Initializer::init(0) == tvg::Result::Success;
   if (!started) return false;
   m.film = tvg::LottieAnimation::gen();
-  m.image = m.film->picture();
-  if (m.image->load(lottie) != tvg::Result::Success) return false;
+  m.image = m.film ? m.film->picture() : nullptr;
+  if (!m.image || m.image->load(lottie) != tvg::Result::Success) {
+    delete m.film;
+    m.film = nullptr;
+    m.image = nullptr;
+    return false;
+  }
   m.image->size(&m.w, &m.h);
   m.frames = m.film->totalFrame();
   m.seconds = m.film->duration();
-  return m.frames > 0.f;
+  if (m.frames <= 0.f) {
+    delete m.film;
+    m.film = nullptr;
+    m.image = nullptr;
+    return false;
+  }
+  return true;
 }
 
 bool motion_flat(Motion& m, uint32_t id, tvg::Matrix* place, float* opacity) {
@@ -57,8 +68,11 @@ bool motion_flat(Motion& m, uint32_t id, tvg::Matrix* place, float* opacity) {
   return true;
 }
 
-filament::math::mat4f motion_built(Motion& m, uint32_t id, float* zoom) {
+namespace {
+filament::math::mat4f motion_built_impl(Motion& m, uint32_t id, float* zoom,
+                                        int depth) {
   using namespace filament::math;
+  if (depth >= 64) return mat4f{};
   float n[19] = {};
   uint32_t above = 0;
   int kind = 0;
@@ -93,14 +107,23 @@ filament::math::mat4f motion_built(Motion& m, uint32_t id, float* zoom) {
     // is first turned to face it, with no roll.
     mat4f towards;
     if (kind == 2 && length(a - p) > 1e-4f) {
-      const float3 z = normalize(a - p),
-                   x = normalize(cross(float3{0, 1, 0}, z)), y = cross(z, x);
+      const float3 z = normalize(a - p);
+      // Avoid zero cross product when camera looks straight up or down.
+      const float3 refUp =
+          std::fabs(dot(float3{0, 1, 0}, z)) > 0.999f ? float3{0, 0, 1}
+                                                      : float3{0, 1, 0};
+      const float3 x = normalize(cross(refUp, z)), y = cross(z, x);
       towards = mat4f(float4{x, 0.f}, float4{y, 0.f}, float4{z, 0.f},
                       float4{0.f, 0.f, 0.f, 1.f});
     }
     own = mat4f::translation(p) * towards * turns(o) * turns(r);
   }
-  return above ? motion_built(m, above) * own : own;
+  return above ? motion_built_impl(m, above, nullptr, depth + 1) * own : own;
+}
+}  // namespace
+
+filament::math::mat4f motion_built(Motion& m, uint32_t id, float* zoom) {
+  return motion_built_impl(m, id, zoom, 0);
 }
 
 filament::math::mat4f motion_in_scene(const filament::math::mat4f& place,
@@ -109,7 +132,9 @@ filament::math::mat4f motion_in_scene(const filament::math::mat4f& place,
                                       filament::math::float3 down) {
   using namespace filament::math;
   const float pixel = length(right);
-  const float3 x = right / pixel, y = normalize(down), z = cross(x, y);
+  const float downLen = length(down);
+  if (pixel <= 1e-6f || downLen <= 1e-6f) return mat4f{};
+  const float3 x = right / pixel, y = down / downLen, z = cross(x, y);
   return mat4f(float4{x * pixel, 0.f}, float4{y * pixel, 0.f},
                float4{z * pixel, 0.f}, float4{corner, 1.f}) *
          place * mat4f::scaling(1.f / pixel);

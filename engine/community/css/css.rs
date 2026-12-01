@@ -47,7 +47,9 @@ impl Played {
         // half a CSS pixel a letter on average: so the page is shown at 32 device pixels to the CSS pixel (FINE). A power
         // of two, so that Blitz's own multiplying and dividing by it are exact; no more than Stylo's 60 app units to
         // the pixel, or Stylo divides by none of them (values/specified/border.rs, app_units_per_device_pixel).
-        let config = DocumentConfig { viewport: Some(Viewport::new(w * FINE as u32, h * FINE as u32, FINE, ColorScheme::Light)), ..Default::default() };
+        let vw = w.max(1).saturating_mul(FINE as u32);
+        let vh = h.max(1).saturating_mul(FINE as u32);
+        let config = DocumentConfig { viewport: Some(Viewport::new(vw, vh, FINE, ColorScheme::Light)), ..Default::default() };
         let mut doc = HtmlDocument::from_html(page, config);
         doc.resolve(0.0);
         doc
@@ -57,6 +59,8 @@ impl Played {
     /// servo/animation.rs), as Servo updates once a frame: so the page goes forward a frame (1/60 s) at a time, and back
     /// by starting again.
     pub fn to(&mut self, t: f64) {
+        if !t.is_finite() { return; }
+        let t = t.clamp(0.0, 3600.0);
         if t < self.now { self.doc = Played::open(&self.page, self.size); self.now = 0.0; }
         while self.now + 1.0 / 60.0 < t { self.now += 1.0 / 60.0; self.doc.resolve(self.now); }
         if t != self.now { self.now = t; self.doc.resolve(t); }
@@ -130,9 +134,75 @@ fn split(text: &str, boxes: &[[f32; 4]], by_words: bool, no_spaces: bool) -> (St
     (out, words.len(), chars)
 }
 
+/// Extracts and removes a quoted attribute (`name="..."` or `name='...'`) from a tag's raw attribute string.
+fn take_attr(attrs: &mut String, attr_name: &str) -> String {
+    let bytes = attrs.as_bytes();
+    let needle = attr_name.as_bytes();
+    let mut i = 0;
+    while i + needle.len() < bytes.len() {
+        let boundary = i == 0 || bytes[i - 1].is_ascii_whitespace();
+        if boundary && bytes[i..i + needle.len()].eq_ignore_ascii_case(needle) {
+            let mut p = i + needle.len();
+            while p < bytes.len() && bytes[p].is_ascii_whitespace() { p += 1; }
+            if p < bytes.len() && bytes[p] == b'=' {
+                p += 1;
+                while p < bytes.len() && bytes[p].is_ascii_whitespace() { p += 1; }
+                if p < bytes.len() && (bytes[p] == b'"' || bytes[p] == b'\'') {
+                    let quote = bytes[p];
+                    let val_start = p + 1;
+                    let val_end = attrs[val_start..].find(quote as char).map_or(attrs.len(), |e| val_start + e);
+                    let val = attrs[val_start..val_end].to_string();
+                    let rm_end = (val_end + 1).min(attrs.len());
+                    attrs.replace_range(i..rm_end, "");
+                    return val;
+                }
+            }
+        }
+        i += 1;
+    }
+    String::new()
+}
+
+/// Finds the matching `</name>` offset for an element opened at `open_end`, tracking nested `<name ...>` tags.
+fn find_matching_close(html: &str, open_end: usize, name: &str) -> usize {
+    let bytes = html.as_bytes();
+    let nlen = name.len();
+    let mut depth = 1usize;
+    let mut i = open_end;
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            let is_close = i + 1 < bytes.len() && bytes[i + 1] == b'/';
+            let tstart = i + if is_close { 2 } else { 1 };
+            if tstart + nlen <= bytes.len()
+                && bytes[tstart..tstart + nlen].eq_ignore_ascii_case(name.as_bytes())
+            {
+                let after = tstart + nlen;
+                let term = after >= bytes.len()
+                    || bytes[after].is_ascii_whitespace()
+                    || bytes[after] == b'>'
+                    || bytes[after] == b'/';
+                if term {
+                    if is_close {
+                        depth -= 1;
+                        if depth == 0 { return i; }
+                    } else {
+                        let tag_end = html[after..].find('>').map_or(bytes.len(), |e| after + e);
+                        let self_closing = tag_end > after && bytes[tag_end - 1] == b'/';
+                        if !self_closing { depth += 1; }
+                        i = (tag_end + 1).min(bytes.len());
+                        continue;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    html.len()
+}
+
 /// The pen's HTML with the `nth` [data-splitting] element holding `text`, as Splitting.js leaves it: classes
 /// "words chars splitting" and the totals as custom properties (core/splitting.js, utils/css-vars.js). A page with no
-/// such element gets one, a div at the end. Only double-quoted class attributes are merged.
+/// such element gets one, a div at the end. Merges existing class/style attributes (single or double quoted).
 fn markup(html: &str, text: &str, nth: usize, font: f32, boxes: &[[f32; 4]], by_words: bool, no_spaces: bool) -> String {
     let in_tag = |at: usize| html[..at].rfind('<').map_or(false, |lt| html[..at].rfind('>').map_or(true, |gt| gt < lt));
     let Some(at) = html.match_indices("data-splitting").map(|(i, _)| i).filter(|&i| in_tag(i)).nth(nth) else {
@@ -141,21 +211,27 @@ fn markup(html: &str, text: &str, nth: usize, font: f32, boxes: &[[f32; 4]], by_
     let start = html[..at].rfind('<').unwrap();
     let name: String = html[start + 1..].chars().take_while(|c| c.is_alphanumeric() || *c == '-').collect();
     let open = start + html[start..].find('>').unwrap_or(html.len() - start);
-    let close = html[open..].find(&format!("</{name}")).map_or(html.len(), |c| open + c);
-    let mut attrs = html[start + 1 + name.len()..open].trim_end_matches('/').to_string();
-    let mut classes = String::new();
-    if let Some(c) = attrs.find("class=\"") {
-        let end = attrs[c + 7..].find('"').map_or(attrs.len(), |e| c + 7 + e);
-        classes = format!("{} ", &attrs[c + 7..end]);
-        attrs.replace_range(c..(end + 1).min(attrs.len()), "");
-    }
+    let raw_attrs = &html[start + 1 + name.len()..open];
+    let self_closing = raw_attrs.trim_end().ends_with('/');
+    let close = if self_closing {
+        (open + 1).min(html.len())
+    } else {
+        find_matching_close(html, (open + 1).min(html.len()), &name)
+    };
+    let mut attrs = raw_attrs.trim_end().trim_end_matches('/').to_string();
+    let existing_class = take_attr(&mut attrs, "class");
+    let classes = if existing_class.trim().is_empty() { String::new() } else { format!("{} ", existing_class.trim()) };
+    let existing_style = take_attr(&mut attrs, "style");
+    let existing_style = existing_style.trim().trim_end_matches(';');
+    let style_prefix = if existing_style.is_empty() { String::new() } else { format!("{existing_style}; ") };
     let (body, words, chars) = split(text, boxes, by_words, no_spaces);
     // The letters are drawn at the layer's size, so that is their font-size, and an em in the pen is as many pixels
     // as the drawn letters' em (css-values-4 §6.1.1: em is the element's computed font-size).
     let font = if font > 0.0 { format!(" font-size: {font}px;") } else { String::new() };
+    let tail = if self_closing { format!("</{name}>{}", &html[close..]) } else { html[close..].to_string() };
     format!(
-        r#"{}<{name}{attrs} data-motolii class="{classes}words chars splitting" style="--word-total: {words}; --char-total: {chars};{font}">{body}{}"#,
-        &html[..start], &html[close..])
+        r#"{}<{name}{attrs} data-motolii class="{classes}words chars splitting" style="{style_prefix}--word-total: {words}; --char-total: {chars};{font}">{body}{tail}"#,
+        &html[..start])
 }
 
 /// Splitting.js 1.1.0's stylesheet, as released (engine/third_party/splitting/).
@@ -183,7 +259,7 @@ impl Source {
         // Motolii's letters are every character of the line, spaces too; its words are what lies between spaces
         // (stage/canvas/canvas_type.cpp).
         let letters: Vec<Option<NodeId>> = if self.by_words {
-            self.text.split(' ').filter(|w| !w.is_empty()).enumerate().map(|(k, _)| words.get(k).copied()).collect()
+            self.text.split_whitespace().enumerate().map(|(k, _)| words.get(k).copied()).collect()
         } else {
             let mut k = 0;
             self.text.chars().map(|c| if c.is_whitespace() { None } else { k += 1; chars.get(k - 1).copied() }).collect()
@@ -307,7 +383,11 @@ impl Page {
             while let Some(id) = node {
                 let Some(n) = doc.get_node(id) else { break };
                 if let (Some(styles), Some(r)) = (n.primary_styles(), around.get(&id)) {
-                    opacity *= styles.get_effects().opacity as f64;
+                    if styles.get_box().display.is_none() || styles.get_inherited_box().visibility != style::computed_values::visibility::T::Visible {
+                        opacity = 0.0;
+                    } else {
+                        opacity *= styles.get_effects().opacity as f64;
+                    }
                     // A plain inline box is not a transformable element (drafts.csswg.org/css-transforms-1/
                     // #transformable-element): letters left inline, with no display set, do not move in a browser either.
                     if !styles.get_box().display.is_inline_flow() { total = total.then(&placed(&styles, r)); }
@@ -364,6 +444,10 @@ fn resolved(list: &Transform, size: &Rect<Length>) -> Vec<TransformOperation> {
             let (a, b) = (matrix(from_list), matrix(to_list));
             TransformOperation::Matrix3D(a.animate(&b, Procedure::Interpolate { progress: progress.0 as f64 }).unwrap_or(a))
         }
+        TransformOperation::AccumulateMatrix { from_list, to_list, count } => {
+            let (a, b) = (matrix(from_list), matrix(to_list));
+            TransformOperation::Matrix3D(a.animate(&b, Procedure::Accumulate { count: (*count).max(0) as u64 }).unwrap_or(b))
+        }
         other => other.clone(),
     }).collect()
 }
@@ -384,23 +468,30 @@ pub unsafe extern "C" fn motolii_css_new(css: *const c_char, html: *const c_char
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_css_letters(page: *const Page) -> i32 {
-    unsafe { page.as_ref() }.map_or(0, |p| p.letters() as i32)
+    let Some(p) = (unsafe { page.as_ref() }) else { return 0 };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.letters() as i32)).unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_css_at(page: *mut Page, t: f64, boxes: *const f32, n: i32, out: *mut f64) -> i32 {
     let Some(p) = (unsafe { page.as_mut() }) else { return 0 };
-    let n = n.max(0) as usize;
-    let boxes: Vec<[f32; 4]> = unsafe { std::slice::from_raw_parts(boxes, n * 4) }.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
+    if n <= 0 || boxes.is_null() || out.is_null() { return 0; }
+    let n = n as usize;
+    let (Some(in_len), Some(out_len)) = (n.checked_mul(4), n.checked_mul(17)) else { return 0 };
+    let boxes: Vec<[f32; 4]> = unsafe { std::slice::from_raw_parts(boxes, in_len) }.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
     let Ok(all) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.at(t, &boxes))) else { return 0 };
-    let out = unsafe { std::slice::from_raw_parts_mut(out, n * 17) };
+    let out = unsafe { std::slice::from_raw_parts_mut(out, out_len) };
     for (i, one) in all.iter().take(n).enumerate() { out[i * 17..i * 17 + 17].copy_from_slice(one); }
     all.len().min(n) as i32
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_css_free(page: *mut Page) {
-    if !page.is_null() { drop(unsafe { Box::from_raw(page) }); }
+    if !page.is_null() {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            drop(unsafe { Box::from_raw(page) });
+        }));
+    }
 }
 
 // ── Group Flexbox / Grid Layout (Blitz + Stylo + Taffy) ──────────────────────
@@ -587,7 +678,11 @@ impl GroupLayout {
                 while let Some(nid) = cur {
                     let Some(n) = doc.get_node(nid) else { break };
                     if let (Some(styles), Some(nb)) = (n.primary_styles(), node_page_box(doc, nid)) {
-                        opacity *= styles.get_effects().opacity as f64;
+                        if styles.get_box().display.is_none() || styles.get_inherited_box().visibility != style::computed_values::visibility::T::Visible {
+                            opacity = 0.0;
+                        } else {
+                            opacity *= styles.get_effects().opacity as f64;
+                        }
                         if !styles.get_box().display.is_inline_flow() {
                             total = total.then(&placed(&styles, &nb));
                         }
@@ -639,7 +734,10 @@ pub unsafe extern "C" fn motolii_css_group_at(
     if n == 0 || sizes.is_null() || out.is_null() {
         return 0;
     }
-    let sizes: Vec<[f32; 2]> = unsafe { std::slice::from_raw_parts(sizes, n * 2) }
+    let (Some(in_len), Some(out_len)) = (n.checked_mul(2), n.checked_mul(19)) else {
+        return 0;
+    };
+    let sizes: Vec<[f32; 2]> = unsafe { std::slice::from_raw_parts(sizes, in_len) }
         .chunks(2)
         .map(|c| [c[0], c[1]])
         .collect();
@@ -655,7 +753,7 @@ pub unsafe extern "C" fn motolii_css_group_at(
     else {
         return 0;
     };
-    let out = unsafe { std::slice::from_raw_parts_mut(out, n * 19) };
+    let out = unsafe { std::slice::from_raw_parts_mut(out, out_len) };
     for (i, one) in all.iter().take(n).enumerate() {
         out[i * 19..i * 19 + 19].copy_from_slice(one);
     }
@@ -762,5 +860,15 @@ mod tests {
         assert!((g[1][2] - 2.4).abs() < 0.05, "tr sy={}", g[1][2]);
         assert!((g[1][15] - 310.0).abs() < 0.5, "tr x={}", g[1][15]);
         assert!((g[1][16] - (-130.0)).abs() < 0.5, "tr y={}", g[1][16]);
+    }
+
+    #[test]
+    fn markup_merges_single_quoted_class_and_existing_style_and_nested_tags() {
+        let html = "<div class='hero' style='color: red' data-splitting><div>nested</div></div><p>after</p>";
+        let out = super::markup(html, "hi", 0, 24.0, &[], false, false);
+        assert!(out.contains("class=\"hero words chars splitting\""), "{out}");
+        assert!(out.contains("style=\"color: red; --word-total: 1; --char-total: 2; font-size: 24px;\""), "{out}");
+        assert_eq!(out.matches("style=").count(), 4); // outer + 1 word + 2 chars, never duplicated on outer
+        assert!(out.ends_with("</div><p>after</p>"), "{out}");
     }
 }

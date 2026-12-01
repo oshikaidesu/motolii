@@ -1,5 +1,6 @@
 #include "document/scripts/recipes.h"
 
+#include <cstring>
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -7,7 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
-#include <regex>
+#include <cctype>
 #include <sstream>
 #include <system_error>
 #include <utility>
@@ -92,13 +93,23 @@ std::string doc_wgsl_tags(const std::filesystem::path& file) {
   int passes = 0;
   bool feedback = false, image = false, clock = false;
   std::string said;
-  // Matches a read such as knobs.time. A field that is only declared is not use
-  // of the clock.
-  static const std::regex ticks(R"(\.\s*(time|frame)\b)");
+  // Matches a member read such as `knobs.time` or `knobs.frame` without regex.
+  auto hasClockField = [](const std::string& line) {
+    for (size_t p = 0; (p = line.find('.', p)) != std::string::npos; ++p) {
+      size_t q = p + 1;
+      while (q < line.size() && std::isspace((unsigned char)line[q])) ++q;
+      for (const char* w : {"time", "frame"}) {
+        const size_t len = std::strlen(w);
+        if (line.compare(q, len, w) == 0 &&
+            (q + len >= line.size() ||
+             !(std::isalnum((unsigned char)line[q + len]) ||
+               line[q + len] == '_')))
+          return true;
+      }
+    }
+    return false;
+  };
   for (std::string line; std::getline(in, line);) {
-    // On lines that are not comments, run the regex only if they contain the
-    // words, like a literal prefilter in ripgrep. That is 1,024 of 82,592
-    // lines, and std::regex was most of the time spent listing the shelf.
     if (line.rfind("//", 0) == 0) {
       if (const size_t at = line.find("--pass@"); at != std::string::npos) {
         ++passes;
@@ -110,10 +121,7 @@ std::string doc_wgsl_tags(const std::filesystem::path& file) {
       image = image || line.find("--picture@") != std::string::npos;
       if (line.rfind("// --tag:", 0) == 0)
         said += (said.empty() ? "" : " ") + line.substr(9);
-    } else if (!clock &&
-               (line.find("time") != std::string::npos ||
-                line.find("frame") != std::string::npos) &&
-               std::regex_search(line, ticks))
+    } else if (!clock && hasClockField(line))
       clock = true;
   }
   std::string tags;
@@ -195,7 +203,10 @@ std::vector<DocRecipe> doc_recipes_read() {
       // for example
       // "--label:Cavalry" at the top of a whole Cavalry script.
       if (line.rfind("--label:", 0) == 0) {
-        r.program = line.substr(8, line.find_last_not_of(" \r") - 7);
+        const size_t last = line.find_last_not_of(" \r");
+        r.program = (last != std::string::npos && last >= 8)
+                        ? line.substr(8, last - 7)
+                        : "";
         continue;
       }
       // Other "--" lines declare parameters and are read elsewhere.
@@ -205,9 +216,10 @@ std::vector<DocRecipe> doc_recipes_read() {
       if (r.name.empty()) {
         const size_t colon = line.find(':');
         r.name = line.substr(0, colon);
-        r.what = colon == std::string::npos
-                     ? ""
-                     : line.substr(line.find_first_not_of(' ', colon + 1));
+        const size_t whatStart = colon == std::string::npos
+                                     ? std::string::npos
+                                     : line.find_first_not_of(' ', colon + 1);
+        r.what = whatStart == std::string::npos ? "" : line.substr(whatStart);
       } else if (!line.empty())
         r.lines.push_back(line);
     }
@@ -254,7 +266,9 @@ std::string doc_folder_names(const char* folder, const char* extension) {
   };
   static std::map<std::string, Seen> seen;
   static std::map<std::string, ParsedFile> parsed;
-  Seen& one = seen[folder];
+  const std::string cacheKey =
+      std::string(folder ? folder : "") + "\x1f" + (extension ? extension : "");
+  Seen& one = seen[cacheKey];
   std::string& all = one.all;
   if (!doc_folder_moved(one.seen)) return all;
   all.clear();
@@ -275,7 +289,7 @@ std::string doc_folder_names(const char* folder, const char* extension) {
       fresh.when = stamp;
       // A `.vism` bundle or `vism.json` pack resolves through `doc_vism_pack`.
       if (vism_pack_is(path)) {
-        if (const VismPack* pack = doc_vism_pack(path);
+        if (const auto pack = doc_vism_pack(path);
             pack && !pack->steps.empty()) {
           fresh.ok = true;
           fresh.name = pack->name;
@@ -607,6 +621,7 @@ int doc_make(Doc& d, const char* name) {
       doc_key(d, layer, value.c_str(), from + at, is);
     }
   }
+  if (!now) d.act.ok = false;
   return doc_acted(d) && now ? first : 0;
 }
 

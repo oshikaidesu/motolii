@@ -15,7 +15,8 @@ String? groupRelationFile(WorkspaceController ws) => ws.inside?.relations
 
 /// The layers that a move already holds: a layer in one goes out through the next move rather than in.
 Set<int> layersHeldByGroups(WorkspaceController ws) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return const {};
   return {
     for (final l in ws.layers)
       if (m.word(l.id, 'kind') == 'behaviour' &&
@@ -35,7 +36,8 @@ int queueGroupMove(
   double start,
   String name,
 ) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return 0;
   groupBegin(ws);
   ws.after(
     m.later('add', name: 'behaviour', word: 'relate'),

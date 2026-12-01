@@ -5,12 +5,9 @@
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
-import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
-import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/storage/script_files.dart' show writtenAt;
-import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/tiles/tile_knob.dart';
@@ -50,6 +47,41 @@ abstract final class CreateTiles {
     'Line',
     'Text',
   };
+
+  static const _solidStyles =
+      <
+        String,
+        ({String fill, String shading, double rough, double metal, double rx})
+      >{
+        'Ring': (
+          fill: 'e8705a',
+          shading: 'lit',
+          rough: 0.18,
+          metal: 0.78,
+          rx: 32,
+        ),
+        'Gem': (
+          fill: '6cd4f0',
+          shading: 'glass',
+          rough: 0.18,
+          metal: 0.15,
+          rx: -22,
+        ),
+        'Cube': (
+          fill: 'e6dfd1',
+          shading: 'lit',
+          rough: 0.32,
+          metal: 0.15,
+          rx: -22,
+        ),
+        'Ball': (
+          fill: 'f0a64b',
+          shading: 'lit',
+          rough: 0.18,
+          metal: 0.15,
+          rx: -22,
+        ),
+      };
 
   static bool hasBuiltIn(String name) => builtInNames.contains(name);
 
@@ -97,77 +129,32 @@ abstract final class CreateTiles {
   static bool isPendingElement(String name, String file) =>
       _tiles.isPending(homeElement(name, file));
 
-  static List<String> _drawBatch(String dir, List<_CreateJob> jobs) {
-    final folder = makeTempFolder('motolii_create_tiles');
-    final made = <String>[];
-    // 1080 square matches CopiesTiles so pixel-calibrated Cavalry distributions
-    // (±300 px) stay framed instead of clipping at the edges of a 512 canvas.
-    final m = Motolii.open(
-      '$folder/studio.motolii',
-      wide: 1080,
-      high: 1080,
-      dir: dir,
-    );
-    if (m == null) {
-      try {
-        removeFolder(folder);
-      } catch (_) {}
-      return made;
-    }
-    try {
-      for (final job in jobs) {
-        try {
-          makeFolderOf(job.home);
-          _resetStage(m);
-          final ok = switch (job.kind) {
-            'builtin' => _drawBuiltIn(m, job.name, job.home),
-            'recipe' => _drawRecipe(
-              m,
-              job.name,
-              job.file,
-              job.home,
-              folder,
-              dir,
-            ),
-            'element' => _drawElement(m, job.file, job.home),
+  static List<String> _drawBatch(String dir, List<_CreateJob> jobs) =>
+      // 1080 square matches CopiesTiles so pixel-calibrated Cavalry distributions
+      // (±300 px) stay framed instead of clipping at the edges of a 512 canvas.
+      drawTiles(
+        dir,
+        'motolii_create_tiles',
+        jobs,
+        (j) => j.home,
+        (m, job, home, folder) {
+          m
+            ..say(0, 'behind', 'colour')
+            ..say(0, 'background', '181c24')
+            ..set(0, 'environment', 1.0)
+            ..at(0);
+          return switch (job.kind) {
+            'builtin' => _drawBuiltIn(m, job.name, home),
+            'recipe' => _drawRecipe(m, job.name, job.file, home, folder, dir),
+            'element' => _drawElement(m, job.file, home),
             _ => false,
           };
-          if (ok) {
-            made.add(job.home);
-          } else {
-            writeText('${job.home}.none', '');
-          }
-        } catch (_) {
-          try {
-            writeText('${job.home}.none', '');
-          } catch (_) {}
-        } finally {
-          for (final id in m.layers.toList()) {
-            m.remove(id);
-          }
-        }
-      }
-    } finally {
-      m.close();
-      try {
-        removeFolder(folder);
-      } catch (_) {}
-    }
-    return made;
-  }
+        },
+        shared: true,
+        throwOnOpenFailure: true,
+      );
 
-  static void _resetStage(Motolii m) {
-    for (final id in m.layers.toList()) {
-      m.remove(id);
-    }
-    m
-      ..say(0, 'behind', 'colour')
-      ..say(0, 'background', '181c24')
-      ..set(0, 'environment', 1.0)
-      ..at(0);
-  }
-
-  static void _addStudioBackdrop(Motolii m, String colors) {
+  static void _addBackdrop(Motolii m, String colors) {
     final bg = m.add('shape', 'rect');
     m
       ..say(bg, 'fill', colors)
@@ -177,92 +164,37 @@ abstract final class CreateTiles {
       ..set(bg, 'z', -2.5);
   }
 
-  static bool _captureStill(Motolii m, double at, String home) {
-    final raw = '${home.substring(0, home.length - 4)}_still.png';
-    if (!m.at(at) || !m.still(raw)) return false;
-    if (hostIsMacOS) runTool('sips', ['-Z', '192', raw]);
-    moveFile(raw, home);
-    return true;
-  }
-
-  static bool _captureAnimated(
-    Motolii m,
-    String home, {
-    List<double>? moments,
-    int stillIndex = tileStill,
-    void Function(double u)? onFrame,
-  }) {
-    final times = moments ?? tileMoments;
-    final base = home.substring(0, home.length - 4);
-    final pics = <String>[];
-    for (final (k, at) in times.indexed) {
-      if (onFrame != null) {
-        final u = times.length > 1 ? k / (times.length - 1) : 0.0;
-        onFrame(u * u * (3 - 2 * u));
-      }
-      if (m.at(at) && m.still('${base}_$k.png')) {
-        pics.add('${base}_$k.png');
-      }
-    }
-    if (pics.length < times.length) {
-      for (final p in pics) {
-        deleteFile(p);
-      }
-      return false;
-    }
-    if (hostIsMacOS) runTool('sips', ['-Z', '192', ...pics]);
-    copyFile(pics[stillIndex.clamp(0, pics.length - 1)], home);
-    ffmpeg([
-      '-i',
-      '${base}_%d.png',
-      '-q:v',
-      '6',
-      '-start_number',
-      '0',
-      '${base}_%d.jpg',
-    ]);
-    for (final p in pics) {
-      deleteFile(p);
-    }
-    return true;
-  }
+  static void _setUniformScale(Motolii m, int id, double s) => m
+    ..set(id, 'scale_x', s)
+    ..set(id, 'scale_y', s)
+    ..set(id, 'scale_z', s);
 
   static bool _drawBuiltIn(Motolii m, String name, String home) {
     final t0 = tileMoments.first, t1 = tileMoments.last;
-    switch (name) {
-      case 'Ring':
-      case 'Gem':
-      case 'Cube':
-      case 'Ball':
-        _addStudioBackdrop(m, '222836 11141c');
-        final shape = name.toLowerCase();
-        final s = m.add('solid', shape);
-        m
-          ..say(s, 'shading', name == 'Gem' ? 'glass' : 'lit')
-          ..say(s, 'fill', switch (name) {
-            'Ring' => 'e8705a',
-            'Gem' => '6cd4f0',
-            'Cube' => 'e6dfd1',
-            _ => 'f0a64b',
-          })
-          ..set(s, 'roughness', name == 'Cube' ? 0.32 : 0.18)
-          ..set(s, 'metallic', name == 'Ring' ? 0.78 : 0.15)
-          ..set(s, 'scale_x', 1.38)
-          ..set(s, 'scale_y', 1.38)
-          ..set(s, 'scale_z', 1.38)
-          ..set(s, 'rotate_x', name == 'Ring' ? 32 : -22)
-          ..key(s, 'rotate_y', t0, -35)
-          ..key(s, 'rotate_y', t1, 95);
-        final key = m.add('light', 'sun');
-        m
-          ..set(key, 'rotate_x', -38)
-          ..key(key, 'rotate_y', t0, 10)
-          ..key(key, 'rotate_y', t1, 100)
-          ..set(key, 'intensity', 2.4);
-        return _captureAnimated(m, home);
+    if (_solidStyles[name] case final st?) {
+      _addBackdrop(m, '222836 11141c');
+      final s = m.add('solid', name.toLowerCase());
+      m
+        ..say(s, 'shading', st.shading)
+        ..say(s, 'fill', st.fill)
+        ..set(s, 'roughness', st.rough)
+        ..set(s, 'metallic', st.metal)
+        ..set(s, 'rotate_x', st.rx)
+        ..key(s, 'rotate_y', t0, -35)
+        ..key(s, 'rotate_y', t1, 95);
+      _setUniformScale(m, s, 1.38);
+      final key = m.add('light', 'sun');
+      m
+        ..set(key, 'rotate_x', -38)
+        ..key(key, 'rotate_y', t0, 10)
+        ..key(key, 'rotate_y', t1, 100)
+        ..set(key, 'intensity', 2.4);
+      return captureTileFrames(m, home);
+    }
 
+    switch (name) {
       case 'Floor':
-        _addStudioBackdrop(m, '1f2532 10131a');
+        _addBackdrop(m, '1f2532 10131a');
         final floor = m.add('solid', 'cube');
         m
           ..say(floor, 'shading', 'lit')
@@ -279,18 +211,16 @@ abstract final class CreateTiles {
           ..say(orb, 'shading', 'lit')
           ..say(orb, 'fill', 'ff6b4a')
           ..set(orb, 'roughness', 0.22)
-          ..set(orb, 'scale_x', 0.78)
-          ..set(orb, 'scale_y', 0.78)
-          ..set(orb, 'scale_z', 0.78)
           ..key(orb, 'y', t0, 0.56)
           ..key(orb, 'y', (t0 + t1) * 0.5, 0.02)
           ..key(orb, 'y', t1, 0.44);
+        _setUniformScale(m, orb, 0.78);
         final sun = m.add('light', 'sun');
         m
           ..set(sun, 'rotate_x', -52)
           ..set(sun, 'rotate_y', 35)
           ..set(sun, 'intensity', 2.8);
-        return _captureAnimated(m, home);
+        return captureTileFrames(m, home);
 
       case 'Sun':
       case 'Point':
@@ -302,10 +232,8 @@ abstract final class CreateTiles {
         m
           ..say(ball, 'shading', 'lit')
           ..say(ball, 'fill', 'dde3ec')
-          ..set(ball, 'roughness', 0.5)
-          ..set(ball, 'scale_x', 1.3)
-          ..set(ball, 'scale_y', 1.3)
-          ..set(ball, 'scale_z', 1.3);
+          ..set(ball, 'roughness', 0.5);
+        _setUniformScale(m, ball, 1.3);
         final light = m.add('light', name.toLowerCase());
         if (name == 'Sun') {
           m
@@ -336,7 +264,7 @@ abstract final class CreateTiles {
             ..key(light, 'rotate_y', t1, 35)
             ..set(light, 'intensity', 9.0);
         }
-        return _captureAnimated(m, home);
+        return captureTileFrames(m, home);
 
       case 'Environment':
         m
@@ -349,56 +277,56 @@ abstract final class CreateTiles {
           ..say(chrome, 'shading', 'lit')
           ..say(chrome, 'fill', 'f5f7fa')
           ..set(chrome, 'metallic', 0.96)
-          ..set(chrome, 'roughness', 0.06)
-          ..set(chrome, 'scale_x', 1.4)
-          ..set(chrome, 'scale_y', 1.4)
-          ..set(chrome, 'scale_z', 1.4);
-        return _captureAnimated(m, home);
+          ..set(chrome, 'roughness', 0.06);
+        _setUniformScale(m, chrome, 1.4);
+        return captureTileFrames(m, home);
 
       case 'Rectangle':
-        _addStudioBackdrop(m, '1d212b 12151c');
-        final r = m.add('shape', 'rect');
-        m
-          ..say(r, 'fill', '5b8cff 8b6dff')
-          ..say(r, 'stroke', 'ffffff')
-          ..set(r, 'stroke_width', 4)
-          ..set(r, 'size', 1.35)
-          ..set(r, 'wide', 1.25)
-          ..set(r, 'round', 0.14);
-        return _captureStill(m, 0, home);
-
       case 'Ellipse':
-        _addStudioBackdrop(m, '1d212b 12151c');
-        final c = m.add('shape', 'circle');
-        m
-          ..say(c, 'fill', 'ff6b8b ff9f43')
-          ..say(c, 'stroke', 'ffffff')
-          ..set(c, 'stroke_width', 4)
-          ..set(c, 'size', 1.55);
-        return _captureStill(m, 0, home);
-
       case 'Line':
-        _addStudioBackdrop(m, '1d212b 12151c');
-        final l = m.add('shape', 'line');
-        m
-          ..say(l, 'fill', 'none')
-          ..say(l, 'stroke', '5eead4')
-          ..set(l, 'stroke_width', 14)
-          ..say(l, 'cap', 'round')
-          ..say(l, 'heads', 'end')
-          ..set(l, 'size', 1.8)
-          ..set(l, 'rotate', 32);
-        return _captureStill(m, 0, home);
-
       case 'Text':
-        _addStudioBackdrop(m, '1d212b 12151c');
-        final t = m.add('text', defaultTextFont);
-        m
-          ..say(t, 'text', 'Aa')
-          ..say(t, 'fill', 'f3f5f8')
-          ..set(t, 'size', 1.45)
-          ..set(t, 'align', 0.5);
-        return _captureStill(m, 0, home);
+        _addBackdrop(m, '1d212b 12151c');
+        if (name == 'Text') {
+          final t = m.add('text', defaultTextFont);
+          m
+            ..say(t, 'text', 'Aa')
+            ..say(t, 'fill', 'f3f5f8')
+            ..set(t, 'size', 1.45)
+            ..set(t, 'align', 0.5);
+        } else {
+          final shape = switch (name) {
+            'Rectangle' => 'rect',
+            'Ellipse' => 'circle',
+            _ => 'line',
+          };
+          final s = m.add('shape', shape);
+          if (name == 'Line') {
+            m
+              ..say(s, 'fill', 'none')
+              ..say(s, 'stroke', '5eead4')
+              ..set(s, 'stroke_width', 14)
+              ..say(s, 'cap', 'round')
+              ..say(s, 'heads', 'end')
+              ..set(s, 'size', 1.8)
+              ..set(s, 'rotate', 32);
+          } else {
+            m
+              ..say(
+                s,
+                'fill',
+                name == 'Rectangle' ? '5b8cff 8b6dff' : 'ff6b8b ff9f43',
+              )
+              ..say(s, 'stroke', 'ffffff')
+              ..set(s, 'stroke_width', 4)
+              ..set(s, 'size', name == 'Rectangle' ? 1.35 : 1.55);
+            if (name == 'Rectangle') {
+              m
+                ..set(s, 'wide', 1.25)
+                ..set(s, 'round', 0.14);
+            }
+          }
+        }
+        return captureTileStill(m, 0, home);
 
       default:
         return false;
@@ -413,23 +341,27 @@ abstract final class CreateTiles {
     String folder,
     String dir,
   ) {
-    // Over-footage recipes need a vivid moving subject behind them so the effect reads clearly.
-    if (name == 'White Flash') {
-      _addStudioBackdrop(m, '2b3a67 ff5a7e');
-      final badge = m.add('shape', 'circle');
-      m
-        ..say(badge, 'fill', 'ffd166')
-        ..set(badge, 'size', 0.9);
-      if (m.create(name) == 0) return false;
-      final times = [for (var k = 0; k < 16; k++) k * 0.04];
-      return _captureAnimated(m, home, moments: times, stillIndex: 4);
-    }
-    if (name == 'Blob Track') {
-      _addStudioBackdrop(m, '151a24 0e1118');
+    if (name == 'White Flash' || name == 'Blob Track') {
+      _addBackdrop(
+        m,
+        name == 'White Flash' ? '2b3a67 ff5a7e' : '151a24 0e1118',
+      );
+      if (name == 'White Flash') {
+        final badge = m.add('shape', 'circle');
+        m
+          ..say(badge, 'fill', 'ffd166')
+          ..set(badge, 'size', 0.9);
+        if (m.create(name) == 0) return false;
+        return captureTileFrames(
+          m,
+          home,
+          moments: [for (var k = 0; k < 16; k++) k * 0.04],
+          stillIndex: 4,
+        );
+      }
       for (final (i, col) in const ['ff5a36', '4ecdc4', 'ffd166'].indexed) {
         final dot = m.add('shape', 'circle');
-        final sx = -0.8 + i * 0.8;
-        final sy = i.isEven ? -0.45 : 0.45;
+        final sx = -0.8 + i * 0.8, sy = i.isEven ? -0.45 : 0.45;
         m
           ..say(dot, 'fill', col)
           ..set(dot, 'size', 0.34)
@@ -438,8 +370,7 @@ abstract final class CreateTiles {
           ..key(dot, 'y', 0.0, sy)
           ..key(dot, 'y', 1.5, -sy);
       }
-      if (m.create(name) == 0) return false;
-      return _captureAnimated(m, home);
+      return m.create(name) != 0 && captureTileFrames(m, home);
     }
 
     if (m.create(name) == 0) return false;
@@ -452,9 +383,8 @@ abstract final class CreateTiles {
       final script = m.word(id, 'script');
       if (script.isNotEmpty) scriptLayer ??= id;
       if (script.contains('/cavalry/')) {
-        // Thicken tiny 0.012-0.03 point-cloud dots so they survive 192px downscaling cleanly.
-        final sz = m.value(id, 'size', 0) ?? 0.03;
-        if (sz < 0.06) m.set(id, 'size', 0.065);
+        // Thicken tiny point-cloud dots so they survive 192px downscaling cleanly.
+        if ((m.value(id, 'size', 0) ?? 0.03) < 0.06) m.set(id, 'size', 0.065);
         if (name == 'Platonic Solids') {
           m
             ..set(id, 'js_n2', 2)
@@ -464,26 +394,26 @@ abstract final class CreateTiles {
       }
     }
 
-    // Fast path: static single-shape recipes (e.g. am_* icons) need 1 still frame
-    // instead of 16, keeping first-launch baking under ~1s.
-    final hasMotionOrScript = layers.any((id) {
-      if (m.word(id, 'script').isNotEmpty) return true;
-      if (m.word(id, 'fx').isNotEmpty) return true;
-      if (m.word(id, 'kind') == 'behaviour') return true;
-      if ((m.value(id, 'copies', 0) ?? 1) > 1) return true;
-      if (m.layerKeyTimes(id).length > 1) return true;
-      return false;
-    });
-    if (!hasMotionOrScript) return _captureStill(m, 0.5, home);
+    // Fast path: static single-shape recipes need only 1 still frame.
+    final hasMotionOrScript = layers.any(
+      (id) =>
+          m.word(id, 'script').isNotEmpty ||
+          m.word(id, 'fx').isNotEmpty ||
+          m.word(id, 'kind') == 'behaviour' ||
+          (m.value(id, 'copies', 0) ?? 1) > 1 ||
+          m.layerKeyTimes(id).length > 1,
+    );
+    if (!hasMotionOrScript) return captureTileStill(m, 0.5, home);
 
-    // 3D Cavalry distributions spin 360° over 8s; sample 0..2.6s so a ~120° turn reads clearly.
     if (isCavalry3d) {
-      final times = [for (var k = 0; k < 16; k++) 0.1 + k * (2.5 / 15)];
-      return _captureAnimated(m, home, moments: times, stillIndex: 6);
+      return captureTileFrames(
+        m,
+        home,
+        moments: [for (var k = 0; k < 16; k++) 0.1 + k * (2.5 / 15)],
+        stillIndex: 6,
+      );
     }
 
-    // Any recipe whose frames don't move on their own automatically sweeps its most
-    // representative parameter via tellingKnob (same mechanism as Effects shelf).
     final target = scriptLayer ?? layers.last;
     final sweep = autoSweepKnob(
       m,
@@ -492,25 +422,17 @@ abstract final class CreateTiles {
       file: file.isEmpty ? null : file,
       dir: dir,
     );
-    if (sweep case (final knob, final from, final to)) {
-      return _captureAnimated(
-        m,
-        home,
-        onFrame: (u) => m.set(target, knob, easeAlong([from, to], u)),
-      );
-    }
-    return _captureAnimated(m, home);
+    return captureTileFrames(
+      m,
+      home,
+      onFrame: sweep == null
+          ? null
+          : (u) => m.set(target, sweep.$1, easeAlong([sweep.$2, sweep.$3], u)),
+    );
   }
 
-  static bool _drawElement(Motolii m, String file, String home) {
-    if (!existsFile(file)) return false;
-    final ticket = m.later('element', word: file, number: 0.0);
-    var said = -1;
-    for (var n = 0; said < 0 && n < 2000; n++) {
-      pauseFor(const Duration(milliseconds: 5));
-      said = m.answer(ticket);
-    }
-    if (said <= 0) return false;
-    return _captureStill(m, 0.5, home);
-  }
+  static bool _drawElement(Motolii m, String file, String home) =>
+      existsFile(file) &&
+      waitTicketAnswer(m, m.later('element', word: file, number: 0.0)) > 0 &&
+      captureTileStill(m, 0.5, home);
 }

@@ -5,6 +5,7 @@
 material {
     name : flat,
     shadingModel : ${SHADE},
+    variantFilter : [ skinning ],
     specularAntiAliasing : true,
     reflections : ${REFL},
     requires : [ uv0, tangents ],

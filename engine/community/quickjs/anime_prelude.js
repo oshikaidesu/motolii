@@ -4,7 +4,7 @@
 // irregular() draws its points with Math.random: while an ease is made,
 // anime.js's own seeded one stands in, its seed from the words, so the same
 // words give the same curve every time.
-var __eases = {};
+var __eases = Object.create(null);
 function __ease(said) {
   var built = __eases[said];
   if (built) return built;

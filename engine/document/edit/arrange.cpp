@@ -6,6 +6,7 @@
 #include <math/vec4.h>
 #include <sqlite3.h>
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -58,7 +59,8 @@ bool doc_move_seen(Doc& d, int layer, double dx, double dy, double now) {
 
 bool doc_seen_box(Doc& d, int layer, double now, double* box) {
   double around[128], cover[4];
-  if (!d.on_stage.shown[layer].in) return false;
+  const auto it = d.on_stage.shown.find(layer);
+  if (it == d.on_stage.shown.end() || !it->second.in) return false;
   const int n = doc_outline(d, layer, now, around);
   if (n > 2) {
     box[0] = box[2] = around[0], box[1] = box[3] = around[1];
@@ -247,11 +249,10 @@ int doc_outline(Doc& d, int layer, double now, double* xy) {
     for (size_t i = 0; i < mesh->pos.size(); i += step)
       p.push_back(doc_seen(
           d, (place * math::double4{math::double3(mesh->pos[i]), 1.0}).xyz));
-  } else if (shown.drawn && shown.drawn->bentSeen && shown.drawn->sheet &&
-             !shown.drawn->sheet->pos.empty()) {
+  } else if (math::float4 b; shown.drawn && shown.drawn->read_bent(b) &&
+                       shown.drawn->sheet && !shown.drawn->sheet->pos.empty()) {
     float3 quad{0.f};
     for (const float3& v : shown.drawn->sheet->pos) quad = max(quad, abs(v));
-    const auto b = shown.drawn->bentBox;
     const float x0 = quad.x * (2.f * b.x - 1.f),
                 x1 = quad.x * (2.f * b.z - 1.f),
                 y0 = quad.y * (1.f - 2.f * b.w),
@@ -269,6 +270,10 @@ int doc_outline(Doc& d, int layer, double now, double* xy) {
                                              corner & 2 ? half.y : -half.y,
                                              corner & 4 ? deep : -deep, 1.0})
                           .xyz));
+  std::erase_if(p, [](const math::double2& pt) {
+    return !std::isfinite(pt.x) || !std::isfinite(pt.y);
+  });
+  if (p.empty()) return 0;
   std::sort(p.begin(), p.end(),
             [](const math::double2& a, const math::double2& b) {
               return a.x < b.x || (a.x == b.x && a.y < b.y);

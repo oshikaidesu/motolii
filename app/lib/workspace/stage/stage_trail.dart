@@ -3,6 +3,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/engine_access.dart' show projectSession;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -31,27 +32,37 @@ class StageTrail {
             stageWord(ws, t, 'fx').isNotEmpty)) {
       return null;
     }
-    final key = (ws.rev, t);
+    final session = projectSession(ws);
+    final key = (session, ws.rev, t);
     if (_trail.$1 != key) {
       _trail = (key, null);
       final start = stageValue(ws, t, 'start', 0) ?? 0,
           lasts = stageLasts(ws, t),
           end = lasts > 0 ? start + lasts : stageSeconds(ws);
       if (end > start) {
-        stageMotionPath(ws, t, from: start, to: end, n: 90).then((p) {
-          if (!alive() || _trail.$1 != key || p == null) return;
-          final c = ArtGeometry.centre,
-              pts = [
-                for (var i = 0; i + 1 < p.length; i += 4)
-                  c + Offset(p[i], -p[i + 1]) * stagePointsPerUnit(ws),
-              ];
-          rebuild(
-            () => _trail = (
-              key,
-              pts.any((q) => (q - pts.first).distance > 1) ? pts : null,
-            ),
-          );
-        });
+        stageMotionPath(ws, t, from: start, to: end, n: 90)
+            .then((p) {
+              if (!alive() ||
+                  _trail.$1 != key ||
+                  !identical(projectSession(ws), session) ||
+                  p == null) {
+                return;
+              }
+              final c = ArtGeometry.centre,
+                  pts = [
+                    for (var i = 0; i + 1 < p.length; i += 4)
+                      c + Offset(p[i], -p[i + 1]) * stagePointsPerUnit(ws),
+                  ];
+              rebuild(
+                () => _trail = (
+                  key,
+                  pts.any((q) => (q - pts.first).distance > 1) ? pts : null,
+                ),
+              );
+            })
+            .catchError((Object _) {
+              if (_trail.$1 == key) _trail = (null, null);
+            });
       }
     }
     return _trail.$2;

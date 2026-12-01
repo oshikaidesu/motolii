@@ -33,6 +33,11 @@ struct DocLook {
   // The stage's grade as last applied by doc_look. It is applied again only
   // when the grade changes.
   std::string graded;
+  bool stageIsPbrNeutral = false;
+  // Last viewer-settings JSON set applied to s.view so unchanged frames skip
+  // resetting View options and re-parsing JSON.
+  std::vector<std::string> viewApplied;
+  bool viewInit = false;
   // The room's own light, as it was when the stage was opened.
   float roomLight = 0.f;
   // Which room lights the stage now (see doc_look).

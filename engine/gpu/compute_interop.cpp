@@ -5,12 +5,14 @@
 #include <filament/BufferObject.h>
 #include <filament/Engine.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
 
 #include "details/BufferObject.h"
 #include "details/Engine.h"
+#include "gpu_interop.h"
 
 namespace interop {
 using namespace filament;
@@ -38,9 +40,11 @@ static DriverApi& driver(Engine* engine) {
 }
 
 // Creates the program and its layout; one descriptor per slot, all visible to
-// compute.
+// compute. Returns nullptr if Dawn rejects the WGSL source.
 Program* program(Engine* engine, const char* name, const char* wgsl,
                  const Kind* slots, int count) {
+  if (!engine || !wgsl || count < 0 || (count > 0 && !slots)) return nullptr;
+  if (!validate_wgsl(engine, wgsl)) return nullptr;
   backend::Program p;
   p.shaderLanguage(ShaderLanguage::WGSL);
   p.diagnostics(
@@ -75,7 +79,7 @@ Program* program(Engine* engine, const char* name, const char* wgsl,
 
 // Creates a buffer. The size is rounded up to a multiple of 16 bytes.
 Buffer* buffer(Engine* engine, Kind kind, uint32_t bytes) {
-  bytes = (bytes + 15u) & ~15u;
+  bytes = std::max((bytes + 15u) & ~15u, 16u);
   return new Buffer{
       driver(engine).createBufferObject(
           bytes,
@@ -95,7 +99,9 @@ Buffer* buffer(Engine*, BufferObject* vertices) {
 // Copies `data` so the caller may free it at once, then queues the upload.
 void write(Engine* engine, Buffer* b, const void* data, uint32_t bytes,
            uint32_t at) {
+  if (!engine || !b || !data || !bytes) return;
   void* copy = std::malloc(bytes);
+  if (!copy) return;
   std::memcpy(copy, data, bytes);
   driver(engine).updateBufferObject(
       b->handle,
@@ -126,6 +132,7 @@ void run(Engine* engine, Program* p, Set* s, uint32_t groupsX, uint32_t groupsY,
 
 // Reads back buffer contents and blocks until the GPU has finished.
 void read(Engine* engine, Buffer* b, uint32_t at, uint32_t bytes, void* into) {
+  if (!engine || !b || !into || !bytes) return;
   driver(engine).readBufferSubData(b->handle, at, bytes,
                                    BufferDescriptor(into, bytes));
   engine->flushAndWait();

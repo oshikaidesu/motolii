@@ -22,7 +22,17 @@ fi
 [ -d $T ] || { git init -q $T && git -C $T -c core.hooksPath=/dev/null fetch -q --depth 1 https://github.com/thorvg/thorvg 920324543b0377d14f34ebcd561f27590ddb55de && git -C $T checkout -q FETCH_HEAD; }
 git -C $T diff --quiet && git -C $T apply --ignore-whitespace $PWD/deps/patches/thorvg/thorvg_z.patch $PWD/deps/patches/thorvg/thorvg_wg_upload.patch $PWD/deps/patches/thorvg/thorvg_length.patch $PWD/deps/patches/thorvg/thorvg_over.patch $PWD/deps/patches/thorvg/thorvg_matte_clip.patch $PWD/deps/patches/thorvg/thorvg_texture.patch $PWD/deps/patches/thorvg/thorvg_ttc.patch $PWD/deps/patches/thorvg/thorvg_otf_guard.patch $PWD/deps/patches/thorvg/thorvg_wg_bounds_empty.patch
 mkdir -p $T/dawn_pc
-if [[ $OSTYPE == (msys|cygwin)* ]]; then F_PC=$(cygpath -m "$F"); else F_PC=$F; fi
+if [[ $OSTYPE == (msys|cygwin)* ]]; then
+    F_PC=$(cygpath -m "$F")
+    # Native Windows meson hands Windows paths (D:/...) in PKG_CONFIG_PATH,
+    # which MSYS2's POSIX /usr/bin/pkg-config splits on ':'. Prefer a native
+    # Windows pkg-config (e.g. from GStreamer MSVC) when available.
+    if [[ -z "${PKG_CONFIG:-}" && -n "${GSTREAMER_1_0_ROOT_MSVC_X86_64:-}" && -f "$GSTREAMER_1_0_ROOT_MSVC_X86_64/bin/pkg-config.exe" ]]; then
+        export PKG_CONFIG=$(cygpath -w "$GSTREAMER_1_0_ROOT_MSVC_X86_64/bin/pkg-config.exe")
+    fi
+else
+    F_PC=$F
+fi
 cat > $T/dawn_pc/wgpu_native.pc <<PC
 Name: wgpu_native
 Description: Dawn (from Filament's WebGPU build), under wgpu-native's name

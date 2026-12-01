@@ -110,6 +110,7 @@ class ReferenceAnalysis {
   }
 }
 
+const _maxAnalysisCacheEntries = 64;
 final _analysisCache = <String, ReferenceAnalysis>{};
 
 /// Returns a cached [ReferenceAnalysis] synchronously if already computed.
@@ -123,29 +124,33 @@ Future<ReferenceAnalysis?> analyzeReferenceImage(
   bool force = false,
 }) async {
   if (!force) {
-    if (_analysisCache[path] case final hit?) return hit;
+    if (_analysisCache.remove(path) case final hit?) {
+      _analysisCache[path] = hit;
+      return hit;
+    }
   }
   final raw = await readAgentBytes(path);
   if (raw == null || raw.isEmpty) return null;
+  ui.ImmutableBuffer? buf;
+  ui.ImageDescriptor? desc;
+  ui.Codec? codec;
+  ui.Image? img;
   try {
     // Read natural dimensions via ImageDescriptor header without decoding full pixels.
-    final buf = await ui.ImmutableBuffer.fromUint8List(raw);
-    final desc = await ui.ImageDescriptor.encoded(buf);
+    buf = await ui.ImmutableBuffer.fromUint8List(raw);
+    desc = await ui.ImageDescriptor.encoded(buf);
     final natW = desc.width;
     final natH = desc.height;
+    if (natW <= 0 || natH <= 0) return null;
     const sampleW = 128;
-    final codec = await desc.instantiateCodec(
+    codec = await desc.instantiateCodec(
       targetWidth: natW > sampleW ? sampleW : natW,
     );
-    desc.dispose();
-    buf.dispose();
     final frame = await codec.getNextFrame();
-    codec.dispose();
-    final img = frame.image;
+    img = frame.image;
     final w = img.width;
     final h = img.height;
     final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
-    img.dispose();
     if (bd == null || w <= 0 || h <= 0) return null;
 
     final res = await analyzeReferenceRgba(
@@ -157,10 +162,21 @@ Future<ReferenceAnalysis?> analyzeReferenceImage(
       path: path,
       sourceUrl: sourceUrl,
     );
-    if (res != null) _analysisCache[path] = res;
+    if (res != null) {
+      _analysisCache.remove(path);
+      if (_analysisCache.length >= _maxAnalysisCacheEntries) {
+        _analysisCache.remove(_analysisCache.keys.first);
+      }
+      _analysisCache[path] = res;
+    }
     return res;
   } catch (_) {
     return null;
+  } finally {
+    img?.dispose();
+    codec?.dispose();
+    desc?.dispose();
+    buf?.dispose();
   }
 }
 

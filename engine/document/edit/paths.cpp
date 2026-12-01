@@ -150,6 +150,7 @@ int doc_extract_sound(Doc& d, int layer) {
       made && doc_set(d, made, "visible", 0) &&
       doc_say(d, made, "name", (doc_name(d, layer) + " (sound)").c_str()) &&
       doc_set(d, layer, "volume", 0);
+  if (!ok) d.act.ok = false;
   return doc_acted(d) && ok ? made : 0;
 }
 
@@ -790,11 +791,15 @@ int doc_text_explode(Doc& d, int layer, const char* mode) {
     }
 
     // Order parts left-to-right, top-to-bottom so stagger flows naturally.
+    // Quantize X into 8-px columns so the comparator is strictly transitive.
     std::sort(parts.begin(), parts.end(), [](const GgPart& a, const GgPart& b) {
       const float ax = 0.5f * (a.minX + a.maxX), bx = 0.5f * (b.minX + b.maxX);
       const float ay = 0.5f * (a.minY + a.maxY), by = 0.5f * (b.minY + b.maxY);
-      if (std::fabs(ax - bx) > 8.f) return ax < bx;
-      return ay < by;
+      const int colA = (int)std::floor(ax / 8.f);
+      const int colB = (int)std::floor(bx / 8.f);
+      if (colA != colB) return colA < colB;
+      if (ay != by) return ay < by;
+      return ax < bx;
     });
 
     std::vector<int> letterCounts(cps.size(), 0);
@@ -811,16 +816,18 @@ int doc_text_explode(Doc& d, int layer, const char* mode) {
       // and character-class rules in panels/expressions.
       int bestChar = -1;
       float bestDist = 1e30f;
-      for (size_t li = 0; li < lay.letters.size() && li < cps.size(); ++li) {
-        const auto& lt = lay.letters[li];
-        const int lidx = std::clamp((int)std::lround(lt[4]), 0,
-                                    (int)lay.lines.size() - 1);
-        const auto& ln = lay.lines[(size_t)lidx];
-        const float lcx =
-            lt[3] > lt[2] ? 0.5f * (lt[2] + lt[3]) : lt[0] + 0.5f * lt[1];
-        const float lcy = ln[0] - 0.5f * (ln[1] - ln[2]);
-        const float dist = std::hypot(pcx - lcx, pcy - lcy);
-        if (dist < bestDist) bestDist = dist, bestChar = (int)li;
+      if (!lay.lines.empty()) {
+        for (size_t li = 0; li < lay.letters.size() && li < cps.size(); ++li) {
+          const auto& lt = lay.letters[li];
+          const int lidx = std::clamp((int)std::lround(lt[4]), 0,
+                                      (int)lay.lines.size() - 1);
+          const auto& ln = lay.lines[(size_t)lidx];
+          const float lcx =
+              lt[3] > lt[2] ? 0.5f * (lt[2] + lt[3]) : lt[0] + 0.5f * lt[1];
+          const float lcy = ln[0] - 0.5f * (ln[1] - ln[2]);
+          const float dist = std::hypot(pcx - lcx, pcy - lcy);
+          if (dist < bestDist) bestDist = dist, bestChar = (int)li;
+        }
       }
       std::string partName = "Part " + std::to_string(pi + 1);
       if (bestChar >= 0) {

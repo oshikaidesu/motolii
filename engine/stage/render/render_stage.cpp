@@ -28,6 +28,16 @@
 
 namespace motolii {
 
+struct StageIblPrefilter {
+  IBLPrefilterContext ctx;
+  IBLPrefilterContext::EquirectangularToCubemap eqToCube;
+  IBLPrefilterContext::SpecularFilter specFilter;
+  IBLPrefilterContext::IrradianceFilter irrFilter;
+
+  explicit StageIblPrefilter(filament::Engine& engine)
+      : ctx(engine), eqToCube(ctx), specFilter(ctx), irrFilter(ctx) {}
+};
+
 using filament::Box;
 using filament::BufferObject;
 using filament::ColorGrading;
@@ -66,18 +76,15 @@ backend::BufferDescriptor copied(const void* from, size_t bytes) {
 Stage open_stage(int w, int h) {
   Stage s{w, h};
   const char* backend = getenv("BACKEND");
-  // A Filament panic ends the app; Filament's own hook (utils/Panic.h) writes
-  // why before it does, from any thread.
-  utils::Panic::setPanicHandler(
-      [](void*, utils::Panic const& p) {
-        fprintf(stderr, "Filament panic: %s\n", p.what());
-      },
-      nullptr);
-  s.engine = Engine::Builder()
-                 .backend(backend && !strcmp(backend, "webgpu")
-                              ? Engine::Backend::WEBGPU
-                              : Engine::Backend::METAL)
-                 .build();
+#ifdef __APPLE__
+  const Engine::Backend chosen = (backend && !strcmp(backend, "metal"))
+                                     ? Engine::Backend::METAL
+                                     : Engine::Backend::WEBGPU;
+#else
+  (void)backend;
+  const Engine::Backend chosen = Engine::Backend::WEBGPU;
+#endif
+  s.engine = Engine::Builder().backend(chosen).build();
   // An image that does nothing to its colours gets them through exactly.
   // Filament may then use its one-dimensional lookup table instead of a coarse
   // block of values. With the block a white of 255 comes out as 249.
@@ -120,13 +127,14 @@ Stage open_stage(int w, int h) {
           .usage(Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE)
           .format(Texture::InternalFormat::RGBA16F)
           .build(*s.engine);
-  Texture* depth = s.behindDepth = Texture::Builder()
-                                       .width(w)
-                                       .height(h)
-                                       .levels(1)
-                                       .usage(Texture::Usage::DEPTH_ATTACHMENT)
-                                       .format(Texture::InternalFormat::DEPTH24)
-                                       .build(*s.engine);
+  Texture* depth = s.behindDepth =
+      Texture::Builder()
+          .width(w)
+          .height(h)
+          .levels(1)
+          .usage(Texture::Usage::DEPTH_ATTACHMENT | Texture::Usage::SAMPLEABLE)
+          .format(Texture::InternalFormat::DEPTH32F)
+          .build(*s.engine);
   s.view_behind = s.engine->createView();
   s.view_behind->setScene(s.scene);
   // view_behind captures the scene through the project camera, not the orbital
@@ -172,6 +180,23 @@ void close_stage(Stage& s) {
   if (!s.engine) return;
   if (s.fxCacheDrop) s.fxCacheDrop(s), s.fxCacheDrop = nullptr;
   s.fxCache = nullptr;
+  if (s.edgeDrop) s.edgeDrop(s), s.edgeDrop = nullptr;
+  if (s.pointsDrop) s.pointsDrop(s), s.pointsDrop = nullptr;
+  if (s.solidsDrop) s.solidsDrop(s), s.solidsDrop = nullptr;
+  if (s.iblPrefilter) {
+    delete s.iblPrefilter;
+    s.iblPrefilter = nullptr;
+  }
+  if (!s.filmEntity.isNull()) {
+    s.engine->destroyCameraComponent(s.filmEntity);
+    utils::EntityManager::get().destroy(s.filmEntity);
+    s.filmEntity = {};
+  }
+  if (!s.godEntity.isNull()) {
+    s.engine->destroyCameraComponent(s.godEntity);
+    utils::EntityManager::get().destroy(s.godEntity);
+    s.godEntity = {};
+  }
   Engine* e = s.engine;
   e->flushAndWait();
   // Engine::destroy releases every Filament object owned by this dedicated
@@ -182,18 +207,22 @@ void close_stage(Stage& s) {
   s.renderables.clear();
   s.cuts.clear();
   s.mattes.clear();
+  s.rooms.clear();
   s.materials.clear();
   s.white = nullptr;
   s.fsr_mid_rt = nullptr;
   s.fsr_mid_tex = nullptr;
   s.fsr_mid_w = s.fsr_mid_h = 0;
   s.god = nullptr;
+  s.film = nullptr;
+  s.camera = nullptr;
   s.view_through = nullptr;
   s.through = nullptr;
   s.through_depth = nullptr;
   s.view_behind = nullptr;
   s.view_overlay = nullptr;
   s.overlay_grading = nullptr;
+  s.view_grading = nullptr;
   s.hasOverlay = false;
   s.behind = nullptr;
   s.behindDepth = nullptr;
@@ -227,7 +256,9 @@ void apply_scissor(Stage& s, MaterialInstance* look, const double* box,
 void desk_lay(Stage& s, bool on) {
   const Viewport at = on ? Viewport{0, 0, s.desk.w, s.desk.h}
                          : Viewport{0, 0, (uint32_t)s.w, (uint32_t)s.h};
-  for (View* v : {s.view, s.view_behind, s.view_through, s.view_overlay})
+  // Only the swapchain-facing views resize to the desk panel; view_behind and
+  // view_through render into fixed s.w x s.h offscreen attachments.
+  for (View* v : {s.view, s.view_overlay})
     if (v) v->setViewport(at);
   for (const Stage::Scissor& sc : s.scissors)
     apply_scissor(s, sc.look, sc.box, on);
@@ -247,7 +278,14 @@ void desk_lay(Stage& s, bool on) {
                                 further * s.desk.wasCulled, near, far);
 }
 
-bool room(Stage& s, const char* ktx, float intensity) {
+IndirectLight* room_light(Stage& s, const char* ktx, float intensity,
+                          const char* cacheKey) {
+  if (!ktx || !*ktx) return nullptr;
+  const std::string key = (cacheKey && *cacheKey) ? cacheKey : ktx;
+  if (auto it = s.rooms.find(key); it != s.rooms.end() && it->second.first) {
+    it->second.first->setIntensity(intensity);
+    return it->second.first;
+  }
   static std::mutex ktx_lock;
   static std::map<std::string, std::vector<uint8_t>> ktxs;
   const std::vector<uint8_t>* bytes = nullptr;
@@ -255,25 +293,38 @@ bool room(Stage& s, const char* ktx, float intensity) {
     std::lock_guard<std::mutex> hold(ktx_lock);
     auto& buf = ktxs[ktx];
     if (buf.empty()) buf = read_bytes(ktx);
-    if (buf.empty()) return false;
+    if (buf.empty()) return nullptr;
     bytes = &buf;
   }
   auto* bundle = new image::Ktx1Bundle(bytes->data(), (uint32_t)bytes->size());
   float3 sh[9];
   if (!bundle->getSphericalHarmonics(sh)) {
     delete bundle;
-    return false;
+    return nullptr;
   }
   Texture* tex = ktxreader::Ktx1Reader::createTexture(s.engine, bundle, false);
-  s.scene->setIndirectLight(IndirectLight::Builder()
-                                .reflections(tex)
-                                .irradiance(3, sh)
-                                .intensity(intensity)
-                                .build(*s.engine));
+  if (!tex) {
+    delete bundle;
+    return nullptr;
+  }
+  IndirectLight* ibl = IndirectLight::Builder()
+                           .reflections(tex)
+                           .irradiance(3, sh)
+                           .intensity(intensity)
+                           .build(*s.engine);
+  s.rooms[key] = {ibl, tex};
+  return ibl;
+}
+
+bool room(Stage& s, const char* ktx, float intensity) {
+  IndirectLight* ibl = room_light(s, ktx, intensity);
+  if (!ibl) return false;
+  s.scene->setIndirectLight(ibl);
   return true;
 }
 
-bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out) {
+bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out,
+              HdrRoomOptions opts) {
   if (!out || !hdrPath || !*hdrPath) return false;
   int srcW = 0, srcH = 0, comp = 0;
   float* pixels = stbi_loadf(hdrPath, &srcW, &srcH, &comp, 4);
@@ -281,27 +332,30 @@ bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out) {
     if (pixels) stbi_image_free(pixels);
     return false;
   }
-  // Normalize raw HDR luminance to match Filament's built-in cmgen studio
-  // exposure (roomLight = 60000 lux at EV100 ~15) so arbitrary user .hdr files
-  // never blow out to solid white or crush to black.
-  double logSum = 0.0;
-  size_t lumCount = 0;
-  const size_t srcPixels = (size_t)srcW * srcH;
-  const size_t stride = std::max<size_t>(1, srcPixels / 16384);
-  for (size_t i = 0; i < srcPixels; i += stride) {
-    const float* p = pixels + i * 4;
-    const float l = 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2];
-    if (std::isfinite(l) && l > 1e-4f) {
-      logSum += std::log((double)l);
-      ++lumCount;
+  float normScale = 1.0f;
+  if (opts.autoExpose) {
+    // Optionally normalize raw HDR luminance to Filament's studio exposure;
+    // users can disable autoExpose to keep raw physical HDR radiance intact.
+    double logSum = 0.0;
+    size_t lumCount = 0;
+    const size_t srcPixels = (size_t)srcW * srcH;
+    const size_t stride = std::max<size_t>(1, srcPixels / 16384);
+    for (size_t i = 0; i < srcPixels; i += stride) {
+      const float* p = pixels + i * 4;
+      const float l = 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2];
+      if (std::isfinite(l) && l > 1e-4f) {
+        logSum += std::log((double)l);
+        ++lumCount;
+      }
     }
+    const float avgLum =
+        lumCount > 0 ? (float)std::exp(logSum / (double)lumCount) : 1.0f;
+    normScale = std::clamp(0.25f / std::max(avgLum, 1e-4f), 0.0005f, 20.0f);
   }
-  const float avgLum =
-      lumCount > 0 ? (float)std::exp(logSum / (double)lumCount) : 1.0f;
-  const float normScale = std::clamp(0.25f / std::max(avgLum, 1e-4f), 0.0005f, 20.0f);
 
   // EquirectangularToCubemap requires width == 2 * height and full mip chain.
-  uint32_t dstH = (uint32_t)std::clamp(srcH, 64, 1024);
+  const uint32_t heightCap = opts.maxHeight > 0 ? opts.maxHeight : 4096u;
+  uint32_t dstH = (uint32_t)std::clamp<uint32_t>((uint32_t)srcH, 64u, heightCap);
   uint32_t dstW = dstH * 2;
   const size_t total = (size_t)dstW * dstH * 4;
   auto* halfBuf = static_cast<math::half*>(malloc(total * sizeof(math::half)));
@@ -353,14 +407,11 @@ bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out) {
           [](void* buf, size_t, void*) { free(buf); }));
   equirect->generateMipmaps(*s.engine);
 
-  IBLPrefilterContext ctx(*s.engine);
-  IBLPrefilterContext::EquirectangularToCubemap eqToCube(ctx);
-  IBLPrefilterContext::SpecularFilter specFilter(ctx);
-  IBLPrefilterContext::IrradianceFilter irrFilter(ctx);
+  if (!s.iblPrefilter) s.iblPrefilter = new StageIblPrefilter(*s.engine);
 
-  Texture* skyCube = eqToCube(equirect);
-  Texture* reflections = specFilter(skyCube);
-  Texture* irradiance = irrFilter(skyCube);
+  Texture* skyCube = s.iblPrefilter->eqToCube(equirect);
+  Texture* reflections = s.iblPrefilter->specFilter(skyCube);
+  Texture* irradiance = s.iblPrefilter->irrFilter(skyCube);
   s.engine->destroy(equirect);
 
   out->skyCube = skyCube;
@@ -374,7 +425,7 @@ bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out) {
   out->sky = filament::Skybox::Builder()
                  .environment(skyCube)
                  .intensity(intensity)
-                 .showSun(true)
+                 .showSun(opts.showSun)
                  .build(*s.engine);
   return true;
 }
@@ -504,6 +555,19 @@ void sheet_deep(Mesh* m, float deep) {
             5, 6, 2, 5, 2, 1, 6, 7, 3, 6, 3, 2, 7, 4, 0, 7, 0, 3};
 }
 
+void destroy_mesh_gpu(Stage& s, Mesh* m) {
+  if (!m || !s.engine) return;
+  if (m->vb) s.engine->destroy(m->vb), m->vb = nullptr;
+  if (m->ib) s.engine->destroy(m->ib), m->ib = nullptr;
+  m->vbRoom = 0;
+  m->ibRoom = 0;
+  for (int i = 0; i < 3; ++i)
+    if (m->object[i]) s.engine->destroy(m->object[i]), m->object[i] = nullptr;
+  for (Texture* tex : m->ownedTextures)
+    if (tex) s.engine->destroy(tex);
+  m->ownedTextures.clear();
+}
+
 std::vector<MaterialInstance*> add_parts(Stage& s, Mesh* m, const char* filamat,
                                          std::vector<mat4f> places,
                                          std::vector<uint32_t> ends,
@@ -512,26 +576,31 @@ std::vector<MaterialInstance*> add_parts(Stage& s, Mesh* m, const char* filamat,
   Material* mat = material(s, filamat);
   if (!mat) return {};
   if (ends.empty()) ends = {(uint32_t)m->idx.size()};
-  const size_t n = m->pos.size();
-  auto* frames = geometry::SurfaceOrientation::Builder()
-                     .vertexCount(n)
-                     .normals(m->nrm.data())
-                     .build();
-  m->quat.resize(n);
-  frames->getQuats(m->quat.data(), n);
-  delete frames;
-  VertexBuffer* vb = mesh_buffers(s, *m, (uint32_t)n);
-  mesh_points(s, *m, vb, n);
-  IndexBuffer* ib =
-      IndexBuffer::Builder()
-          .indexCount((uint32_t)std::max<size_t>(1, m->idx.size()))
-          .bufferType(IndexBuffer::IndexType::UINT)
-          .build(*s.engine);
-  if (!m->idx.empty())
-    ib->setBuffer(*s.engine,
-                  copied(m->idx.data(), m->idx.size() * sizeof(uint32_t)));
-  m->vb = vb, m->ib = ib, m->vbRoom = (uint32_t)n,
-  m->ibRoom = (uint32_t)std::max<size_t>(1, m->idx.size());
+  VertexBuffer* vb = m->vb;
+  IndexBuffer* ib = m->ib;
+  if (!vb || !ib) {
+    // Release any half-built buffer state before allocating fresh buffers.
+    destroy_mesh_gpu(s, m);
+    const size_t n = m->pos.size();
+    auto* frames = geometry::SurfaceOrientation::Builder()
+                       .vertexCount(n)
+                       .normals(m->nrm.data())
+                       .build();
+    m->quat.resize(n);
+    frames->getQuats(m->quat.data(), n);
+    delete frames;
+    vb = mesh_buffers(s, *m, (uint32_t)n);
+    mesh_points(s, *m, vb, n);
+    ib = IndexBuffer::Builder()
+             .indexCount((uint32_t)std::max<size_t>(1, m->idx.size()))
+             .bufferType(IndexBuffer::IndexType::UINT)
+             .build(*s.engine);
+    if (!m->idx.empty())
+      ib->setBuffer(*s.engine,
+                    copied(m->idx.data(), m->idx.size() * sizeof(uint32_t)));
+    m->vb = vb, m->ib = ib, m->vbRoom = (uint32_t)n,
+    m->ibRoom = (uint32_t)std::max<size_t>(1, m->idx.size());
+  }
   std::vector<MaterialInstance*> looks;
   for (size_t k = 0; k < ends.size(); ++k) {
     MaterialInstance* mi = mat->createInstance();
@@ -714,11 +783,16 @@ void reshape(Stage& s, Mesh* m, const std::vector<uint32_t>& ends) {
   for (const Stage::Renderable& built : s.renderables) {
     if (built.of != m) continue;
     const auto at = faces.getInstance(built.thing);
-    for (size_t k = 0; k < ends.size() && k < faces.getPrimitiveCount(at);
-         ++k) {
-      const uint32_t from = k ? ends[k - 1] : 0;
-      faces.setGeometryAt(at, k, RenderableManager::PrimitiveType::TRIANGLES,
-                          m->vb, m->ib, from, ends[k] - from);
+    const size_t primCount = faces.getPrimitiveCount(at);
+    for (size_t k = 0; k < primCount; ++k) {
+      if (k < ends.size()) {
+        const uint32_t from = k ? ends[k - 1] : 0;
+        faces.setGeometryAt(at, k, RenderableManager::PrimitiveType::TRIANGLES,
+                            m->vb, m->ib, from, ends[k] - from);
+      } else {
+        faces.setGeometryAt(at, k, RenderableManager::PrimitiveType::TRIANGLES,
+                            m->vb, m->ib, 0, 0);
+      }
     }
   }
   if (oldVb) s.engine->destroy(oldVb);

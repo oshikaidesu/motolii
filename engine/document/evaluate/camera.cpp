@@ -21,6 +21,7 @@
 #include <sqlite3.h>
 #include <viewer/Settings.h>
 
+#include <cctype>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -98,15 +99,20 @@ math::double3 camera_target_anchor(Doc& d, int camera, double now) {
   const DocKeys& k = doc_keys_of(d, camera, "target");
   if (k.at.empty()) return math::double3{0.0};
   const double at = doc_stepped(d, camera, k, now);
-  if (k.at.size() == 1 || at <= k.at.front())
+  if (!std::isfinite(at) || k.at.size() == 1 || at <= k.at.front())
     return target_layer_center(d, camera, (int)std::llround(k.value.front()),
                                now);
   if (at >= k.at.back())
     return target_layer_center(d, camera, (int)std::llround(k.value.back()),
                                now);
-  const size_t i =
-      (size_t)(std::upper_bound(k.at.begin(), k.at.end(), at) - k.at.begin()) -
-      1;
+  const auto upper = std::upper_bound(k.at.begin(), k.at.end(), at);
+  if (upper == k.at.begin() || upper == k.at.end())
+    return target_layer_center(
+        d, camera,
+        (int)std::llround(upper == k.at.begin() ? k.value.front()
+                                                : k.value.back()),
+        now);
+  const size_t i = (size_t)(upper - k.at.begin()) - 1;
   const int a_id = (int)std::llround(k.value[i]);
   const int b_id = (int)std::llround(k.value[i + 1]);
   const math::double3 pa = target_layer_center(d, camera, a_id, now);
@@ -236,22 +242,18 @@ void doc_look(Doc& d) {
     key = "json:";
     for (const std::string& t : told) key += t;
   }
-  bool stageIsPbrNeutral = !theirs && tmWord == "pbr_neutral";
-  filament::viewer::Settings parsedGrade;
-  if (theirs) {
-    filament::viewer::JsonSerializer read;
-    for (const std::string& t : told)
-      read.readJson(t.c_str(), t.size(), &parsedGrade);
-    stageIsPbrNeutral =
-        parsedGrade.view.colorGrading.toneMapping ==
-        filament::viewer::ToneMapping::PBR_NEUTRAL;
-  }
   if (d.look.graded != key) {
-    // Only destroy a ColorGrading created by doc_look; a fresh View points at
-    // Filament's engine-owned default ColorGrading.
-    ColorGrading* was = d.look.graded.empty()
-                            ? nullptr
-                            : const_cast<ColorGrading*>(s.view->getColorGrading());
+    bool stageIsPbrNeutral = !theirs && tmWord == "pbr_neutral";
+    filament::viewer::Settings parsedGrade;
+    if (theirs) {
+      filament::viewer::JsonSerializer read;
+      for (const std::string& t : told)
+        read.readJson(t.c_str(), t.size(), &parsedGrade);
+      stageIsPbrNeutral =
+          parsedGrade.view.colorGrading.toneMapping ==
+          filament::viewer::ToneMapping::PBR_NEUTRAL;
+    }
+    ColorGrading* was = s.view_grading;
     ColorGrading* now = nullptr;
     if (theirs) {
       now = filament::viewer::createColorGrading(parsedGrade.view.colorGrading,
@@ -265,39 +267,45 @@ void doc_look(Doc& d) {
                 .build(*s.engine);
     }
     s.view->setColorGrading(now);
+    s.view_grading = now;
     if (was) s.engine->destroy(was);
     d.look.graded = key;
+    d.look.stageIsPbrNeutral = stageIsPbrNeutral;
   }
-  stage_set_tone_keep(s, stageIsPbrNeutral ? 1.f : 0.f);
-  // Default view options: GTAO with bent normals and high low-pass smoothing
-  // for crisp 3D contact shading and specular occlusion. SSR stays off by
-  // default (single-frame SSR without TAA introduces grazing-plane stipple) and
-  // can be enabled via a Filament viewer .json file.
-  View::AmbientOcclusionOptions defaultAo{};
-  defaultAo.enabled = true;
-  defaultAo.aoType = View::AmbientOcclusionOptions::AmbientOcclusionType::GTAO;
-  defaultAo.quality = View::QualityLevel::MEDIUM;
-  defaultAo.lowPassFilter = View::QualityLevel::HIGH;
-  defaultAo.bentNormals = true;
-  defaultAo.radius = 0.35f;
-  defaultAo.intensity = 0.85f;
-  defaultAo.power = 1.1f;
-  s.view->setBloomOptions({}), s.view->setVignetteOptions({}),
-      s.view->setFogOptions({}), s.view->setAmbientOcclusionOptions(defaultAo),
-      s.view->setScreenSpaceReflectionsOptions({}),
-      s.view->setTemporalAntiAliasingOptions({}),
-      s.view->setGuardBandOptions({});
-  s.view->setAntiAliasing(View::AntiAliasing::NONE);
-  s.view->setDithering(View::Dithering::TEMPORAL);
-  View::MultiSampleAntiAliasingOptions many =
-      s.view->getMultiSampleAntiAliasingOptions();
-  many.enabled = true;
-  many.sampleCount = 4;
-  s.view->setMultiSampleAntiAliasingOptions(many);
-  s.viewerShadowOverride = false;
-  s.viewerDofOverride = false;
-  viewer_apply_view(s.view, told, &s.viewerShadowOverride,
-                    &s.viewerDofOverride);
+  stage_set_tone_keep(s, d.look.stageIsPbrNeutral ? 1.f : 0.f);
+  if (!d.look.viewInit || d.look.viewApplied != told) {
+    // Default view options: GTAO with bent normals and high low-pass smoothing
+    // for crisp 3D contact shading and specular occlusion. SSR stays off by
+    // default (single-frame SSR without TAA introduces grazing-plane stipple)
+    // and can be enabled via a Filament viewer .json file.
+    View::AmbientOcclusionOptions defaultAo{};
+    defaultAo.enabled = true;
+    defaultAo.aoType = View::AmbientOcclusionOptions::AmbientOcclusionType::GTAO;
+    defaultAo.quality = View::QualityLevel::MEDIUM;
+    defaultAo.lowPassFilter = View::QualityLevel::HIGH;
+    defaultAo.bentNormals = true;
+    defaultAo.radius = 0.35f;
+    defaultAo.intensity = 0.85f;
+    defaultAo.power = 1.1f;
+    s.view->setBloomOptions({}), s.view->setVignetteOptions({}),
+        s.view->setFogOptions({}), s.view->setAmbientOcclusionOptions(defaultAo),
+        s.view->setScreenSpaceReflectionsOptions({}),
+        s.view->setTemporalAntiAliasingOptions({}),
+        s.view->setGuardBandOptions({});
+    s.view->setAntiAliasing(View::AntiAliasing::NONE);
+    s.view->setDithering(View::Dithering::TEMPORAL);
+    View::MultiSampleAntiAliasingOptions many =
+        s.view->getMultiSampleAntiAliasingOptions();
+    many.enabled = true;
+    many.sampleCount = 4;
+    s.view->setMultiSampleAntiAliasingOptions(many);
+    s.viewerShadowOverride = false;
+    s.viewerDofOverride = false;
+    viewer_apply_view(s.view, told, &s.viewerShadowOverride,
+                      &s.viewerDofOverride);
+    d.look.viewApplied = told;
+    d.look.viewInit = true;
+  }
   // Remember the intensity of the light that the canvas was opened with.
   if (d.look.roomLight <= 0.f && s.scene->getIndirectLight())
     d.look.roomLight = s.scene->getIndirectLight()->getIntensity();
@@ -321,12 +329,22 @@ void doc_look(Doc& d) {
   if (hdrFile.empty() && isHdrExt(which)) hdrFile = resolveFile(which);
   if (which.empty()) which = "lightroom";
 
+  const bool hdrAutoExpose =
+      doc_number(d, envLayer, "hdr_auto_expose", s.now, 1.0) >= 0.5;
+  const uint32_t hdrMaxHeight = (uint32_t)std::max(
+      0.0, doc_number(d, envLayer, "hdr_max_height", s.now, 0.0));
+  const bool hdrShowSun =
+      doc_number(d, envLayer, "hdr_show_sun", s.now, 0.0) >= 0.5;
+
   std::string roomKey = which;
   if (!hdrFile.empty()) {
     std::error_code ec;
     const auto stamp = std::filesystem::last_write_time(hdrFile, ec);
     roomKey = "hdr:" + hdrFile + "@" +
-              std::to_string(ec ? 0LL : (long long)stamp.time_since_epoch().count());
+              std::to_string(ec ? 0LL : (long long)stamp.time_since_epoch().count()) +
+              "|ae=" + (hdrAutoExpose ? "1" : "0") +
+              "|mh=" + std::to_string(hdrMaxHeight) +
+              "|sun=" + (hdrShowSun ? "1" : "0");
   }
   // Another room or custom .hdr file: built once (GPU-prefiltered for .hdr)
   // and cached. Every lit layer and glass reflection uses it.
@@ -339,7 +357,8 @@ void doc_look(Doc& d) {
       auto it = d.look.hdrRooms.find(roomKey);
       if (it == d.look.hdrRooms.end()) {
         HdrRoom hr;
-        if (hdr_room(s, hdrFile.c_str(), d.look.roomLight, &hr)) {
+        const HdrRoomOptions opts{hdrAutoExpose, hdrMaxHeight, hdrShowSun};
+        if (hdr_room(s, hdrFile.c_str(), d.look.roomLight, &hr, opts)) {
           it = d.look.hdrRooms.emplace(roomKey, hr).first;
           made[roomKey] = hr.light;
           d.look.skies[roomKey] = hr.sky;
@@ -436,17 +455,19 @@ void doc_look(Doc& d) {
     if (!sky && hdrFile.empty()) {
       auto& kept = d.look.skyBytes;
       kept.push_back(read_bytes("out/" + which + "/" + which + "_skybox.ktx"));
-      if (!kept.back().empty())
-        if (Texture* tex = ktxreader::Ktx1Reader::createTexture(
-                s.engine,
-                new image::Ktx1Bundle(kept.back().data(),
-                                      (uint32_t)kept.back().size()),
-                false))
+      if (!kept.back().empty()) {
+        auto* bundle = new image::Ktx1Bundle(kept.back().data(),
+                                             (uint32_t)kept.back().size());
+        if (Texture* tex =
+                ktxreader::Ktx1Reader::createTexture(s.engine, bundle, false))
           sky = Skybox::Builder()
                     .environment(tex)
                     .intensity(d.look.roomLight)
                     .showSun(true)
                     .build(*s.engine);
+        else
+          delete bundle;
+      }
     }
     if (sky) sky->setLayerMask(0xFF, 0x01);
     s.scene->setSkybox(sky);

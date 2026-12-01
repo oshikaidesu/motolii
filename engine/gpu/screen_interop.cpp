@@ -132,7 +132,7 @@ struct SetKeyHash {
 static std::atomic<uint64_t> gTextureGen{1};
 // Tracks destroyed descriptor sets to prevent HandleAllocator overflow during
 // heavy script bursts (e.g. 30,000 uncached draws/frame).
-static uint32_t gDestroyedSince = 0;
+static std::atomic<uint32_t> gDestroyedSince{0};
 
 // A compiled shader with the buffers its passes share.
 struct Screen {
@@ -181,7 +181,10 @@ static DriverApi& driver(Engine* engine) {
 static void destroySet(Engine* engine, DriverApi& d,
                        DescriptorSetHandle&& set) {
   d.destroyDescriptorSet(std::move(set));
-  if (++gDestroyedSince >= 4096) gDestroyedSince = 0, engine->flushAndWait();
+  if (gDestroyedSince.fetch_add(1, std::memory_order_relaxed) + 1 >= 4096) {
+    gDestroyedSince.store(0, std::memory_order_relaxed);
+    engine->flushAndWait();
+  }
 }
 
 static void clearSetCache(Engine* engine, Screen* s) {
@@ -192,57 +195,12 @@ static void clearSetCache(Engine* engine, Screen* s) {
   s->setCache.clear();
 }
 
-// Returns whether Dawn accepts the fragment shader. The shader module is
-// created once on Filament's own device, on its driver thread, inside an error
-// scope. On failure the message is stored in `why` if it is not null. Returns
-// true when there is no WebGPU device.
-static bool takes(Engine* engine, const char* fragment, std::string* why) {
-  WGPUDevice device = (WGPUDevice)interop::device(engine);
-  WGPUInstance instance = (WGPUInstance)interop::instance(engine);
-  if (!device || !instance) return true;
-  struct Said {
-    bool done = false, ok = true;
-    std::string message;
-  } said;
-  interop::on_driver(engine, [&] {
-    wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
-    WGPUShaderSourceWGSL code{};
-    code.chain.sType = WGPUSType_ShaderSourceWGSL;
-    code.code = {fragment, WGPU_STRLEN};
-    WGPUShaderModuleDescriptor built{};
-    built.nextInChain = &code.chain;
-    WGPUShaderModule module = wgpuDeviceCreateShaderModule(device, &built);
-    WGPUPopErrorScopeCallbackInfo told{};
-    told.mode = WGPUCallbackMode_AllowProcessEvents;
-    told.callback = [](WGPUPopErrorScopeStatus, WGPUErrorType type,
-                       WGPUStringView message, void* to, void*) {
-      Said& s = *(Said*)to;
-      s.done = true, s.ok = type == WGPUErrorType_NoError;
-      if (!s.ok && message.data)
-        s.message.assign(message.data, message.length == WGPU_STRLEN
-                                           ? std::strlen(message.data)
-                                           : message.length);
-    };
-    told.userdata1 = &said;
-    wgpuDevicePopErrorScope(device, told);
-    // Dawn normally reports within a moment; wait two seconds at most.
-    for (int i = 0; i < 2000 && !said.done; ++i) {
-      wgpuInstanceProcessEvents(instance);
-      if (!said.done) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    if (module) wgpuShaderModuleRelease(module);
-  });
-  engine->flushAndWait();
-  if (!said.ok && why) *why = said.message;
-  return said.ok;
-}
-
 // Creates the program and descriptor layout for the shader. Returns nullptr if
 // Dawn rejects it. Parameter size is rounded up to a multiple of 16 bytes.
 Screen* screen(Engine* engine, const char* name, const char* fragment,
                uint32_t parameterBytes, std::string* why, int textureCount,
                unsigned layered, bool mesh, unsigned depthMask) {
-  if (!takes(engine, fragment, why)) return nullptr;
+  if (!interop::validate_wgsl(engine, fragment, why)) return nullptr;
   DriverApi& d = driver(engine);
   auto* s = new Screen;
   s->parameterBytes = (parameterBytes + 15u) & ~15u;
@@ -302,14 +260,16 @@ static BufferObjectHandle parametersOf(Engine* engine, Screen* s, int pass) {
         (uint32_t)std::max<size_t>(d.getUniformBufferOffsetAlignment(), 4);
     s->parameterStride = (s->parameterBytes + align - 1) / align * align;
   }
-  if ((uint32_t)pass >= s->parameterRoom) {
+  const uint32_t uPass =
+      pass < 0 ? 0u : std::min<uint32_t>((uint32_t)pass, 0x3fffffffu);
+  if (uPass >= s->parameterRoom) {
     // Grow by doubling. Clear cached descriptor sets referencing the old buffer
     // before releasing it; the old buffer is freed in command order after draws
     // already queued that read it.
     clearSetCache(engine, s);
     if (s->parameterRoom) d.destroyBufferObject(s->parameters);
     uint32_t room = std::max(s->parameterRoom, 16u);
-    while (room <= (uint32_t)pass) room *= 2;
+    while (room <= uPass) room *= 2;
     s->parameterRoom = room;
     s->parameters = d.createBufferObject(
         room * s->parameterStride, BufferObjectBinding::UNIFORM,
@@ -322,7 +282,7 @@ static BufferObjectHandle parametersOf(Engine* engine, Screen* s, int pass) {
 // parameter size.
 void parameters(Engine* engine, Screen* s, const void* data, uint32_t bytes,
                 int pass) {
-  if (!s->parameterBytes || !bytes) return;
+  if (!s || !s->parameterBytes || !bytes || !data || pass < 0) return;
   const BufferObjectHandle to = parametersOf(engine, s, pass);
   bytes = bytes < s->parameterBytes ? bytes : s->parameterBytes;
   void* copy = s->paramPool->acquire();
@@ -480,8 +440,9 @@ void draw(Engine* engine, Screen* s, Texture* const* from, RenderTarget* to,
   // When laying over, keep what is already in the target.
   params.flags.discardStart =
       over ? TargetBufferFlags::NONE : TargetBufferFlags::ALL;
-  // Drawing only inside a rectangle: clear everything else to transparent.
-  if (at)
+  // Drawing only inside a rectangle (not compositing over existing contents):
+  // clear everything else to transparent.
+  if (at && !over)
     params.flags.clear = TargetBufferFlags::COLOR,
     params.clearColor = {0.f, 0.f, 0.f, 0.f};
   PipelineState pipeline{};

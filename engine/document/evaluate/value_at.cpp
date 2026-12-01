@@ -2,6 +2,8 @@
 
 #include <sqlite3.h>
 
+#include <cstdio>
+#include <cstdlib>
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -152,7 +154,15 @@ std::string lower_ascii(std::string_view s) {
 struct EasingParser {
   const std::string& src;
   size_t pos = 0;
+  int depth = 0;
+  static constexpr int kMaxDepth = 64;
   std::string error;
+
+  struct DepthGuard {
+    int& d;
+    explicit DepthGuard(int& depth) : d(depth) { ++d; }
+    ~DepthGuard() { --d; }
+  };
 
   void skip_ws() {
     while (pos < src.size() && std::isspace((unsigned char)src[pos])) ++pos;
@@ -187,7 +197,11 @@ struct EasingParser {
     return false;
   }
 
-  bool parse_expr(EasingExpr& out) { return parse_ternary(out); }
+  bool parse_expr(EasingExpr& out) {
+    if (depth >= kMaxDepth) return fail("easing expression nesting too deep");
+    DepthGuard guard(depth);
+    return parse_ternary(out);
+  }
 
   bool parse_ternary(EasingExpr& out) {
     if (!parse_or(out)) return false;
@@ -292,6 +306,8 @@ struct EasingParser {
   }
 
   bool parse_unary(EasingExpr& out) {
+    if (depth >= kMaxDepth) return fail("easing expression nesting too deep");
+    DepthGuard guard(depth);
     if (match_op("+")) return parse_unary(out);
     if (match_op("-")) {
       EasingExpr sub;
@@ -573,36 +589,42 @@ struct EasingEvalCtx {
                               args[0]);
           return true;
         }
+        auto finite_out = [&](double v) {
+          out = std::isfinite(v) ? v : 0.0;
+          return true;
+        };
         if (args.size() == 1) {
           const double x = args[0];
-          if (fn == "sin") return out = std::sin(x), true;
-          if (fn == "cos") return out = std::cos(x), true;
-          if (fn == "tan") return out = std::tan(x), true;
-          if (fn == "asin") return out = std::asin(x), true;
-          if (fn == "acos") return out = std::acos(x), true;
-          if (fn == "atan") return out = std::atan(x), true;
-          if (fn == "sinh") return out = std::sinh(x), true;
-          if (fn == "cosh") return out = std::cosh(x), true;
-          if (fn == "tanh") return out = std::tanh(x), true;
-          if (fn == "exp") return out = std::exp(x), true;
-          if (fn == "log" || fn == "ln") return out = std::log(x), true;
-          if (fn == "log10") return out = std::log10(x), true;
-          if (fn == "log2") return out = std::log2(x), true;
-          if (fn == "sqrt") return out = std::sqrt(x), true;
-          if (fn == "abs") return out = std::fabs(x), true;
-          if (fn == "floor") return out = std::floor(x), true;
-          if (fn == "ceil" || fn == "ceiling") return out = std::ceil(x), true;
-          if (fn == "round") return out = std::round(x), true;
+          if (fn == "sin") return finite_out(std::sin(x));
+          if (fn == "cos") return finite_out(std::cos(x));
+          if (fn == "tan") return finite_out(std::tan(x));
+          if (fn == "asin") return finite_out(std::asin(std::clamp(x, -1.0, 1.0)));
+          if (fn == "acos") return finite_out(std::acos(std::clamp(x, -1.0, 1.0)));
+          if (fn == "atan") return finite_out(std::atan(x));
+          if (fn == "sinh") return finite_out(std::sinh(x));
+          if (fn == "cosh") return finite_out(std::cosh(x));
+          if (fn == "tanh") return finite_out(std::tanh(x));
+          if (fn == "exp") return finite_out(std::exp(x));
+          if (fn == "log" || fn == "ln") return finite_out(x > 0.0 ? std::log(x) : 0.0);
+          if (fn == "log10") return finite_out(x > 0.0 ? std::log10(x) : 0.0);
+          if (fn == "log2") return finite_out(x > 0.0 ? std::log2(x) : 0.0);
+          if (fn == "sqrt") return finite_out(x >= 0.0 ? std::sqrt(x) : 0.0);
+          if (fn == "abs") return finite_out(std::fabs(x));
+          if (fn == "floor") return finite_out(std::floor(x));
+          if (fn == "ceil" || fn == "ceiling") return finite_out(std::ceil(x));
+          if (fn == "round") return finite_out(std::round(x));
         } else if (args.size() == 2) {
           if (fn == "pow" || fn == "power")
-            return out = std::pow(args[0], args[1]), true;
-          if (fn == "atan2") return out = std::atan2(args[0], args[1]), true;
+            return finite_out(std::pow(args[0], args[1]));
+          if (fn == "atan2") return finite_out(std::atan2(args[0], args[1]));
           if (fn == "mod")
-            return out = (args[1] == 0.0 ? 0.0 : std::fmod(args[0], args[1])),
-                   true;
+            return finite_out(args[1] == 0.0 ? 0.0 : std::fmod(args[0], args[1]));
           if (fn == "round") {
             const double scale = std::pow(10.0, args[1]);
-            return out = std::round(args[0] * scale) / scale, true;
+            return finite_out(
+                scale > 0.0 && std::isfinite(scale)
+                    ? std::round(args[0] * scale) / scale
+                    : args[0]);
           }
         }
         if (fn == "min" && !args.empty()) {
@@ -614,7 +636,9 @@ struct EasingEvalCtx {
           return true;
         }
         if (fn == "clamp" && args.size() == 3) {
-          out = std::clamp(args[0], args[1], args[2]);
+          const double lo = std::min(args[1], args[2]);
+          const double hi = std::max(args[1], args[2]);
+          out = std::isfinite(args[0]) ? std::clamp(args[0], lo, hi) : lo;
           return true;
         }
         return fail("unknown easing function: " + fn);
@@ -1218,7 +1242,8 @@ const DocKeys& doc_keys_of(Doc& d, int layer, const char* name) {
 
 double doc_keys_at(Doc& d, const DocKeys& k, double at, double otherwise) {
   if (k.at.empty()) return otherwise;
-  if (k.at.size() == 1 || at <= k.at.front()) return k.value.front();
+  if (!std::isfinite(at) || k.at.size() == 1 || at <= k.at.front())
+    return k.value.front();
   // Past the last keyframe the keys can repeat
   // "cycle", "pingpong" or "offset", applied to all keys. With "offset" each
   // repeat starts where the previous one ended.
@@ -1235,13 +1260,15 @@ double doc_keys_at(Doc& d, const DocKeys& k, double at, double otherwise) {
       if (k.loop == "offset") on = rounds * (k.value.back() - k.value.front());
     }
   }
-  if (at <= k.at.front()) return k.value.front() + on;
+  if (!std::isfinite(at) || at <= k.at.front()) return k.value.front() + on;
   if (at >= k.at.back()) return k.value.back() + on;
   // The segment containing `at` begins at keyframe i.
-  const size_t i =
-      (size_t)(std::upper_bound(k.at.begin(), k.at.end(), at) - k.at.begin()) -
-      1;
-  const double u = (at - k.at[i]) / (k.at[i + 1] - k.at[i]);
+  const auto upper = std::upper_bound(k.at.begin(), k.at.end(), at);
+  if (upper == k.at.begin()) return k.value.front() + on;
+  if (upper == k.at.end()) return k.value.back() + on;
+  const size_t i = (size_t)(upper - k.at.begin()) - 1;
+  const double span = k.at[i + 1] - k.at[i];
+  const double u = span > 0.0 ? (at - k.at[i]) / span : 0.0;
   if (k.own[i].empty())
     return k.value[i] +
            (k.value[i + 1] - k.value[i]) * interp_ease(k.interp[i], u) + on;

@@ -235,19 +235,28 @@ PanelOp _wrapWithClipOrMask(
       : (clipId != null ? defs.clipPaths[clipId] : null);
   if (defNode == null) return built;
 
+  final refKey = isMask ? 'mask:$maskId' : 'clip:$clipId';
+  if (defs.activeMasks.length >= 8 || !defs.activeMasks.add(refKey)) {
+    return built;
+  }
   final attachInsideGroup =
       built.op == 'group' && !built.sayMap.containsKey('group_mask');
-  final maskLayer = _compileClipOrMaskLayer(
-    defNode,
-    isMask: isMask,
-    defs: defs,
-    ownerMat: ownerMat,
-    cx: attachInsideGroup ? (innerCx ?? cx) : cx,
-    cy: attachInsideGroup ? (innerCy ?? cy) : cy,
-    fitScale: fitScale,
-    strokeScale: strokeScale,
-    warnings: warnings,
-  );
+  final PanelOp? maskLayer;
+  try {
+    maskLayer = _compileClipOrMaskLayer(
+      defNode,
+      isMask: isMask,
+      defs: defs,
+      ownerMat: ownerMat,
+      cx: attachInsideGroup ? (innerCx ?? cx) : cx,
+      cy: attachInsideGroup ? (innerCy ?? cy) : cy,
+      fitScale: fitScale,
+      strokeScale: strokeScale,
+      warnings: warnings,
+    );
+  } finally {
+    defs.activeMasks.remove(refKey);
+  }
   if (maskLayer == null) return built;
 
   final extraSay = <String, String>{

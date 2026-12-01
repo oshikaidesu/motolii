@@ -47,7 +47,7 @@ JSValue film_next(JSContext* cx, JSValueConst, int,
                   JSValueConst*) {  // (the film's next picture, 1/60 s
                                     // on: its size and its bytes)
   FilmRead* f = (FilmRead*)JS_GetContextOpaque(cx);
-  if (!f->reader || !f->next()) return JS_NULL;
+  if (!f || !f->reader || !f->next()) return JS_NULL;
   JSValue o = JS_NewObject(cx);
   JS_SetPropertyStr(cx, o, "w", JS_NewInt32(cx, f->w)),
       JS_SetPropertyStr(cx, o, "h", JS_NewInt32(cx, f->h));
@@ -59,7 +59,8 @@ JSValue film_at(JSContext* cx, JSValueConst, int argc, JSValueConst* argv) {
   FilmRead* f = (FilmRead*)JS_GetContextOpaque(cx);
   double sec = 0.0;
   if (argc >= 1) JS_ToFloat64(cx, &sec, argv[0]);
-  if (!f->reader || !f->at(sec)) return JS_NULL;
+  if (!std::isfinite(sec)) sec = 0.0;
+  if (!f || !f->reader || !f->at(sec)) return JS_NULL;
   JSValue o = JS_NewObject(cx);
   JS_SetPropertyStr(cx, o, "w", JS_NewInt32(cx, f->w)),
       JS_SetPropertyStr(cx, o, "h", JS_NewInt32(cx, f->h));
@@ -88,15 +89,19 @@ std::filesystem::path resolve_beside(const std::string& root,
 JSValue jobs_run(
     JSContext* cx, JSValueConst, int,
     JSValueConst*) {  // (what a promise was waiting on came: it goes on)
-  for (JSContext* job = nullptr;
-       JS_ExecutePendingJob(JS_GetRuntime(cx), &job) > 0;) {
+  JSContext* job = nullptr;
+  for (int step = 0;
+       step < 10000 && JS_ExecutePendingJob(JS_GetRuntime(cx), &job) > 0;
+       ++step) {
   }
   return JS_UNDEFINED;
 }
-JSValue image_read(JSContext* cx, JSValueConst, int, JSValueConst* a) {
+JSValue image_read(JSContext* cx, JSValueConst, int argc, JSValueConst* a) {
+  auto* fr = (FilmRead*)JS_GetContextOpaque(cx);
+  if (!fr || argc < 1) return JS_NULL;
   const char* name = JS_ToCString(cx, a[0]);
-  const std::filesystem::path file =
-      resolve_beside(((FilmRead*)JS_GetContextOpaque(cx))->beside, name);
+  if (!name) return JS_EXCEPTION;
+  const std::filesystem::path file = resolve_beside(fr->beside, name);
   JS_FreeCString(cx, name);
   std::error_code wrong;
   FilmRead f;
@@ -110,10 +115,12 @@ JSValue image_read(JSContext* cx, JSValueConst, int, JSValueConst* a) {
                     JS_NewArrayBufferCopy(cx, f.last.data(), f.last.size()));
   return o;
 }
-JSValue text_read(JSContext* cx, JSValueConst, int, JSValueConst* a) {
+JSValue text_read(JSContext* cx, JSValueConst, int argc, JSValueConst* a) {
+  auto* fr = (FilmRead*)JS_GetContextOpaque(cx);
+  if (!fr || argc < 1) return JS_NULL;
   const char* name = JS_ToCString(cx, a[0]);
-  const std::filesystem::path file =
-      resolve_beside(((FilmRead*)JS_GetContextOpaque(cx))->beside, name);
+  if (!name) return JS_EXCEPTION;
+  const std::filesystem::path file = resolve_beside(fr->beside, name);
   JS_FreeCString(cx, name);
   std::error_code wrong;
   if (file.empty() || !std::filesystem::is_regular_file(file, wrong))
@@ -121,12 +128,17 @@ JSValue text_read(JSContext* cx, JSValueConst, int, JSValueConst* a) {
   const std::string text = read_text(file);
   return JS_NewStringLen(cx, text.data(), text.size());
 }
-JSValue subtitles_frame(JSContext* cx, JSValueConst, int, JSValueConst* a, int,
-                        JSValueConst* data) {
+JSValue subtitles_frame(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
+                        int, JSValueConst* data) {
   int64_t at = 0;
   double ms = 0, scale = 1;
-  JS_ToInt64(cx, &at, data[0]), JS_ToFloat64(cx, &ms, a[0]),
-      JS_ToFloat64(cx, &scale, a[1]);
+  if (argc < 1) return JS_NULL;
+  JS_ToInt64(cx, &at, data[0]);
+  if (!at) return JS_NULL;
+  JS_ToFloat64(cx, &ms, a[0]);
+  if (argc >= 2) JS_ToFloat64(cx, &scale, a[1]);
+  if (!std::isfinite(ms) || ms < -1e15 || ms > 1e15) return JS_NULL;
+  if (!std::isfinite(scale) || scale <= 0.0) scale = 1.0;
   const Subtitles::Frame f = ((const Subtitles*)at)->at((long long)ms, scale);
   if (f.rgba.empty()) return JS_NULL;
   JSValue o = JS_NewObject(cx);
@@ -150,14 +162,19 @@ void* numbers_in(JSContext* cx, JSValueConst v, int kind, size_t* count) {
     return JS_FreeValue(cx, JS_GetException(cx)), nullptr;
   uint8_t* at = JS_GetArrayBuffer(cx, &all, held);
   JS_FreeValue(cx, held);
+  if (!at || from > all || bytes > all - from) {
+    *count = 0;
+    return nullptr;
+  }
   *count = each ? bytes / each : 0;
-  return at ? at + from : nullptr;
+  return at + from;
 }
 const SoundRead* film_sound(JSContext* cx, JSValueConst* data) {
-  int64_t at = 0;
-  JS_ToInt64(cx, &at, data[0]);
-  const auto* file = (const std::string*)at;
-  return file->empty() ? nullptr : sound_of(*file, true);
+  const char* s = JS_ToCString(cx, data[0]);
+  if (!s) return nullptr;
+  const std::string file(s);
+  JS_FreeCString(cx, s);
+  return file.empty() ? nullptr : sound_of(file, true);
 }
 
 // What web_audio_stand.h asks for of the sound a sketch is given (the address
@@ -212,7 +229,7 @@ std::string sketch_hears(JSContext* cx, const std::string& src,
       read_text(p5Dir / "stand" / "web_audio_stand.js");
   if (!names || sound.empty() || webAudio.empty()) return "";
   JSValue g = JS_GetGlobalObject(cx),
-          of = JS_NewInt64(cx, (int64_t)(intptr_t)film);
+          of = JS_NewString(cx, film ? film->c_str() : "");
   JS_SetPropertyStr(cx, g, "__sound_wave",
                     JS_NewCFunctionData(cx, film_sound_wave, 2, 0, 1, &of));
   JS_SetPropertyStr(cx, g, "__sound_seconds",
@@ -223,11 +240,13 @@ std::string sketch_hears(JSContext* cx, const std::string& src,
   std::string wrong;
   const auto run = [&](const char* text, size_t size, const char* name) {
     JSValue ran = JS_Eval(cx, text, size, name, JS_EVAL_TYPE_GLOBAL);
-    if (JS_IsException(ran) && wrong.empty()) {
+    if (JS_IsException(ran)) {
       JSValue e = JS_GetException(cx);
-      const char* said = JS_ToCString(cx, e);
-      wrong = std::string(name) + " did not start: " + (said ? said : "?");
-      if (said) JS_FreeCString(cx, said);
+      if (wrong.empty()) {
+        const char* said = JS_ToCString(cx, e);
+        wrong = std::string(name) + " did not start: " + (said ? said : "?");
+        if (said) JS_FreeCString(cx, said);
+      }
       JS_FreeValue(cx, e);
     }
     JS_FreeValue(cx, ran);

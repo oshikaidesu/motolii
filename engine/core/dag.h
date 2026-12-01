@@ -36,6 +36,7 @@ struct DagNode {
   bool dirty = true;
   bool visiting = false;
   bool retainOutput = true;
+  bool alive = true;
   uint64_t computeCount = 0;
   std::function<void()> compute;
   std::function<void()> releaseTransient;
@@ -124,6 +125,7 @@ class DagGraph {
 
  private:
   std::vector<DagNode> nodes_;
+  std::vector<uint32_t> freeSlots_;
   std::unordered_map<std::string, uint32_t> byKey_;
   LayerDagHooks hooks_;
   DagSyncCache syncCache_;

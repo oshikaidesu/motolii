@@ -8,6 +8,7 @@ on:
     paths:
       - 'engine/build.sh'
       - 'engine/deps/**'
+      - '!engine/deps/patches/lottie-web/**'
       - 'engine/gpu/**'
       - 'engine/materials/**'
       - 'Brewfile'

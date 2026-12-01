@@ -4,6 +4,10 @@
 #include <filament/TextureSampler.h>
 #include <filament/Viewport.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <filesystem>
 
 #include "community/three/solid_three.h"
@@ -157,11 +161,20 @@ void thing_fx_stand(Stage& s, ThingFx& e, const math::mat4& place, float2 half,
 void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
   std::error_code ec;
   const auto st = std::filesystem::last_write_time(e.solidFile, ec);
+  int coverTimes = 0, coverW = 0, coverH = 0;
+  std::vector<uint8_t> coverAlpha;
+  {
+    std::lock_guard<std::mutex> hold(e.cover->mtx);
+    coverTimes = e.cover->times;
+    coverW = e.cover->w;
+    coverH = e.cover->h;
+    coverAlpha = e.cover->a;
+  }
   const long long mtime = ec ? 0ll : (long long)st.time_since_epoch().count();
   std::string said = e.solidFile + "@" + std::to_string(mtime) + " " +
                      std::to_string(e.size.x) + " " +
                      std::to_string(e.size.y) + " " +
-                     std::to_string(e.cover->times) + " " +
+                     std::to_string(coverTimes) + " " +
                      std::to_string(e.contoursKey);
   for (const auto& [n, v] : e.parameters)
     if (n != "roughness" && n != "metallic")
@@ -189,7 +202,7 @@ void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
   SolidMesh built;
   std::string why;
   if (!solid_three(e.solidFile, e.parameters, e.words, e.size.x, e.size.y,
-                   e.cover->a, e.cover->w, e.cover->h, built, why,
+                   coverAlpha, coverW, coverH, built, why,
                    e.contours.empty() ? nullptr : &e.contours))
     std::fprintf(stderr, "the solid %s is not built: %s\n", e.solidFile.c_str(),
                  why.substr(0, 600).c_str());
@@ -276,9 +289,12 @@ void thing_fx_cover(Stage& s, ThingFx& e, int cells) {
           [pixels, cover = e.cover, cw, ch](void const*, size_t) {
             std::vector<uint8_t> a((size_t)cw * ch);
             for (int i = 0; i < cw * ch; ++i) a[(size_t)i] = (*pixels)[4 * i + 3];
-            if (a != cover->a || cw != cover->w)
-              cover->a = std::move(a), cover->w = cw, cover->h = ch,
-              cover->times++;
+            {
+              std::lock_guard<std::mutex> hold(cover->mtx);
+              if (a != cover->a || cw != cover->w)
+                cover->a = std::move(a), cover->w = cw, cover->h = ch,
+                cover->times++;
+            }
             delete pixels;
           }));
 }

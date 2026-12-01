@@ -7,6 +7,7 @@
 material {
     name : points,
     shadingModel : unlit,
+    variantFilter : [ skinning, shadowReceiver, vsm ],
     variables : [ corner, tint ],
     culling : none,
     blending : transparent,

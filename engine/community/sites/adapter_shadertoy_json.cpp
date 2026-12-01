@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <map>
-#include <regex>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -38,7 +38,9 @@ std::string adapter_shadertoy(const std::string& json, std::string& why) {
   const auto id = [](const rapidjson::Value& v) {
     return !v.IsObject() || !v.HasMember("id") ? std::string()
            : v["id"].IsString() ? std::string(v["id"].GetString())
-           : v["id"].IsNumber() ? std::to_string(v["id"].GetInt64())
+           : v["id"].IsInt64()  ? std::to_string(v["id"].GetInt64())
+           : v["id"].IsUint64() ? std::to_string(v["id"].GetUint64())
+           : v["id"].IsNumber() ? std::to_string((long long)v["id"].GetDouble())
                                 : std::string();
   };
   std::vector<const rapidjson::Value*> passes;
@@ -68,10 +70,19 @@ std::string adapter_shadertoy(const std::string& json, std::string& why) {
   // format, such as /media/previz/buffer00.png.
   std::map<std::string, int> bufferIndex;
   for (size_t k = 0; k < passes.size(); ++k) {
-    const rapidjson::Value& out = (*passes[k])["outputs"];
-    if (out.IsArray())
-      for (const auto& o : out.GetArray()) bufferIndex[id(o)] = (int)k + 1;
-    bufferIndex["buffer0" + std::to_string(k)] = (int)k + 1;
+    if (passes[k]->HasMember("outputs") && (*passes[k])["outputs"].IsArray()) {
+      for (const auto& o : (*passes[k])["outputs"].GetArray())
+        bufferIndex[id(o)] = (int)k + 1;
+    }
+    // Map legacy /media/previz/buffer0X.png by actual Buffer A..D letter when present.
+    const std::string nm = text(*passes[k], "name");
+    int letterIdx = (int)k;
+    if (!nm.empty()) {
+      const char last = nm.back();
+      if (last >= 'A' && last <= 'D') letterIdx = last - 'A';
+      else if (last >= 'a' && last <= 'd') letterIdx = last - 'a';
+    }
+    bufferIndex["buffer0" + std::to_string(letterIdx)] = (int)k + 1;
   }
   passes.push_back(image);
   bool film = false;
@@ -112,9 +123,13 @@ std::string adapter_shadertoy(const std::string& json, std::string& why) {
   // Returns the shader's info field `k`, with characters that are unsafe in an
   // ISF header replaced by spaces. Used for the name and the author.
   const auto word = [&](const char* k) {
-    const std::string said =
+    std::string said =
         root->HasMember("info") ? text((*root)["info"], k) : "";
-    return std::regex_replace(said, std::regex(R"(["\\\n\r\t])"), " ");
+    for (char& c : said)
+      if (c == '"' || c == '\\' || c == '\n' || c == '\r' || c == '\t') c = ' ';
+    for (size_t p = 0; (p = said.find("*/", p)) != std::string::npos;)
+      said.replace(p, 2, "* /");
+    return said;
   };
   return adapter_tabs_isf(common, tabs, film,
                           word("name").empty() ? "Shadertoy" : word("name"),

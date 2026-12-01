@@ -1,6 +1,10 @@
 #include "stage/canvas/canvas_flat.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
 
 #include <filament/TextureSampler.h>
+#include <webgpu/webgpu.h>
 
 #include "base/hash.h"
 #include "gpu/gpu_interop.h"
@@ -112,21 +116,21 @@ bool apply_path_steps(tvg::Shape* outShape,
       case 4:  // rough
         if (st.a > 0.f)
           ok = sk_rough(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                        std::max(st.b, 0.005f) * high,
+                        (uint32_t)pathAt.size(), std::max(st.b, 0.005f) * high,
                         std::min(st.a, 0.5f) * high,
                         (uint32_t)std::max(0, (int)std::floor(st.c)), nextBy,
                         nextAt);
         break;
       case 5:  // resample
         if (st.a >= 2.f)
-          ok =
-              sk_resample(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                          std::min((int)st.a, 2048), nextBy, nextAt);
+          ok = sk_resample(pathBy.data(), (uint32_t)pathBy.size(),
+                           pathAt.data(), (uint32_t)pathAt.size(),
+                           std::min((int)st.a, 2048), nextBy, nextAt);
         break;
       case 6:  // voxel
         if (st.a > 0.f) {
           sk_voxel(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                   st.a * high, nextBy, nextAt);
+                   (uint32_t)pathAt.size(), st.a * high, nextBy, nextAt);
           pathBy = std::move(nextBy), pathAt = std::move(nextAt);
           lastVoxel = !pathBy.empty();
           continue;
@@ -135,7 +139,7 @@ bool apply_path_steps(tvg::Shape* outShape,
       case 7:  // smooth
         if (st.a > 0.f)
           ok = sk_smooth(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                         st.a, nextBy, nextAt);
+                         (uint32_t)pathAt.size(), st.a, nextBy, nextAt);
         break;
     }
     if (ok) {
@@ -283,14 +287,15 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
         std::vector<tvg::PathCommand> c;
         std::vector<tvg::Point> p;
         if (sk_smooth(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                      bend[10], c, p))
+                      (uint32_t)pathAt.size(), bend[10], c, p))
           pathBy = std::move(c), pathAt = std::move(p);
       }
       if (bend[8] >= 2.f) {
         std::vector<tvg::PathCommand> c;
         std::vector<tvg::Point> p;
         if (sk_resample(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                        std::min((int)bend[8], 2048), c, p))
+                        (uint32_t)pathAt.size(), std::min((int)bend[8], 2048),
+                        c, p))
           pathBy = std::move(c), pathAt = std::move(p);
       }
       tvg_bend(d->outline, pathBy.data(), (uint32_t)pathBy.size(),
@@ -303,7 +308,8 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
         const auto [cmds, pts, cmdsCnt, ptsCnt] = outline_path(d->outline);
         std::vector<tvg::PathCommand> c;
         std::vector<tvg::Point> p;
-        if (sk_rough(cmds, cmdsCnt, pts, std::max(bend[7], 0.005f) * high,
+        if (sk_rough(cmds, cmdsCnt, pts, ptsCnt,
+                     std::max(bend[7], 0.005f) * high,
                      std::min(bend[6], 0.5f) * high,
                      (uint32_t)std::max(0, (int)std::floor(bend[11])), c, p))
           outline_put(d->outline, c, p);
@@ -321,15 +327,17 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
         std::vector<tvg::PathCommand> all;
         std::vector<tvg::Point> at;
         for (int k = 0; k < morph.how; ++k)
-          if (sk_morph(cmds, cmdsCnt, pts, morph.by.data(),
+          if (sk_morph(cmds, cmdsCnt, pts, ptsCnt, morph.by.data(),
                        (uint32_t)morph.by.size(), morph.at.data(),
+                       (uint32_t)morph.at.size(),
                        (float)k / (float)(morph.how - 1), c, p))
             all.insert(all.end(), c.begin(), c.end()),
                 at.insert(at.end(), p.begin(), p.end());
         if (!all.empty()) outline_put(d->outline, all, at);
-      } else if (sk_morph(cmds, cmdsCnt, pts, morph.by.data(),
+      } else if (sk_morph(cmds, cmdsCnt, pts, ptsCnt, morph.by.data(),
                           (uint32_t)morph.by.size(), morph.at.data(),
-                          std::min(morph.much, 1.f), c, p))
+                          (uint32_t)morph.at.size(), std::min(morph.much, 1.f),
+                          c, p))
         outline_put(d->outline, c, p);
       d->bentVoxel = false;
     }
@@ -337,8 +345,9 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
       const auto [cmds, pts, cmdsCnt, ptsCnt] = outline_path(d->outline);
       std::vector<tvg::PathCommand> c;
       std::vector<tvg::Point> p;
-      sk_op(join.how, cmds, cmdsCnt, pts, join.by.data(),
-            (uint32_t)join.by.size(), join.at.data(), c, p);
+      sk_op(join.how, cmds, cmdsCnt, pts, ptsCnt, join.by.data(),
+            (uint32_t)join.by.size(), join.at.data(), (uint32_t)join.at.size(),
+            c, p);
       if (c.empty())
         d->outline->reset();
       else
@@ -349,7 +358,7 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
       const auto [cmds, pts, cmdsCnt, ptsCnt] = outline_path(d->outline);
       std::vector<tvg::PathCommand> c;
       std::vector<tvg::Point> p;
-      sk_voxel(cmds, cmdsCnt, pts, bend[9] * high, c, p);
+      sk_voxel(cmds, cmdsCnt, pts, ptsCnt, bend[9] * high, c, p);
       if (c.empty())
         d->outline->reset();
       else
@@ -473,30 +482,34 @@ void layer_at(Stage& s, Canvas2D* d, float frame) {
 void canvas_off(Stage& s, Canvas2D* d) {
   s.playing.erase(d);
   edge_off(s, d);
-  // take_off destroys the sheet's first material with its entities. The edge's
-  // is the second, and goes here: left alive, Filament still hands it the
-  // pictures it was last given (the edge's, what is behind the layer) at the
-  // next frame, after those are destroyed.
-  filament::MaterialInstance* const edge = d->edgeLook;
+  // take_off destroys all material instances on `d->sheet` (both fill `look`
+  // and stroke `edgeLook`), clears their scissors/cuts, and frees GPU buffers.
   take_off(s, d->sheet);
-  if (edge) {
-    std::erase_if(s.scissors,
-                  [edge](const Stage::Scissor& sc) { return sc.look == edge; });
-    s.engine->destroy(edge);
-  }
+  delete d->sheet;
+  d->sheet = nullptr;
   d->look = nullptr, d->edgeLook = nullptr;
   cache_drop(s, d);
-  // ThorVG releases its texture before Filament destroys it.
+  // ThorVG releases its canvas/pictures before Filament destroys the texture.
   interop::on_driver(s.engine, [d] {
     delete d->canvas;
+    delete d->source;
     delete d->film;
-    d->canvas = nullptr, d->film = nullptr;
+    if (d->outline) tvg::Paint::rel(d->outline);
+    d->canvas = nullptr, d->source = nullptr, d->film = nullptr,
+    d->outline = nullptr;
   });
   if (d->texture) {
     interop::invalidate_textures(s.engine);
     s.engine->destroy(d->texture);
+    d->texture = nullptr;
   }
-  interop::on_driver(s.engine, [d] { delete d; });
+  // Release `d->target` on the driver thread in FIFO order so queued cache_draw
+  // / cache_put work finishes before the texture is nulled and released.
+  interop::on_driver(s.engine, [d] {
+    if (d->target) wgpuTextureRelease((WGPUTexture)d->target);
+    d->target = nullptr;
+    delete d;
+  });
 }
 
 }  // namespace motolii

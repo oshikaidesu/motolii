@@ -2,10 +2,12 @@
 // Tint converts that to WGSL. Both are already part of the Filament build.
 
 #include "SPIRV/GlslangToSpv.h"
+#include <algorithm>
 #include "community/isf/isf.h"
 #include "community/isf/isf_translate.h"
 #include "sca/builtinResource.h"
 #include "src/tint/lang/core/ir/module.h"
+#include "src/tint/lang/core/type/array.h"
 #include "src/tint/lang/core/type/f32.h"
 #include "src/tint/lang/core/type/i32.h"
 #include "src/tint/lang/core/type/sampled_texture.h"
@@ -84,16 +86,21 @@ bool wgsl_reflect(const std::string& wgsl, WgslReflection& out,
     return false;
   }
   tint::inspector::Inspector inspector(program);
+  bool foundMainEntry = false;
   for (const auto& ep : inspector.GetEntryPoints()) {
     if (ep.stage != tint::inspector::PipelineStage::kCompute) continue;
     out.isCompute = true;
-    if (ep.name == "main" && ep.workgroup_size.has_value()) {
-      out.wgX = std::max(1u, ep.workgroup_size->x);
-      out.wgY = std::max(1u, ep.workgroup_size->y);
-    } else if (ep.name == "step") {
+    if (ep.name == "step") {
       out.hasStepEntry = true;
       if (ep.workgroup_size.has_value())
         out.stepWgX = std::max(1u, ep.workgroup_size->x);
+    } else if (!foundMainEntry || ep.name == "main") {
+      foundMainEntry = true;
+      out.computeMainEntry = ep.name;
+      if (ep.workgroup_size.has_value()) {
+        out.wgX = std::max(1u, ep.workgroup_size->x);
+        out.wgY = std::max(1u, ep.workgroup_size->y);
+      }
     }
   }
   for (const auto* var : program.AST().GlobalVariables()) {
@@ -102,8 +109,26 @@ bool wgsl_reflect(const std::string& wgsl, WgslReflection& out,
     const auto bp = gv->Attributes().binding_point;
     const int binding = bp.has_value() ? (int)bp->binding : -1;
     const auto* unwrapped = gv->Type()->UnwrapRef();
-    if (unwrapped->Is<tint::core::type::StorageTexture>()) {
-      if (out.computeOutBinding < 0) out.computeOutBinding = binding;
+    if (const auto* stex = unwrapped->As<tint::core::type::StorageTexture>()) {
+      if (out.computeOutBinding < 0) {
+        out.computeOutBinding = binding;
+        out.computeOutAccess =
+            stex->Access() == tint::core::Access::kReadWrite ? 1 : 0;
+        switch (stex->TexelFormat()) {
+          case tint::core::TexelFormat::kRgba16Float:
+            out.computeOutFormat = 1;
+            break;
+          case tint::core::TexelFormat::kRgba32Float:
+            out.computeOutFormat = 2;
+            break;
+          case tint::core::TexelFormat::kBgra8Unorm:
+            out.computeOutFormat = 3;
+            break;
+          default:
+            out.computeOutFormat = 0;
+            break;
+        }
+      }
     } else if (unwrapped->Is<tint::core::type::SampledTexture>()) {
       if (out.computeInTexBinding < 0) out.computeInTexBinding = binding;
     } else if (unwrapped->Is<tint::core::type::Sampler>()) {
@@ -111,7 +136,16 @@ bool wgsl_reflect(const std::string& wgsl, WgslReflection& out,
         out.computeInSamplerBinding = binding;
     } else if (gv->AddressSpace() == tint::core::AddressSpace::kStorage) {
       out.hasStorage = true;
-      if (out.computeStateBinding < 0) out.computeStateBinding = binding;
+      if (out.computeStateBinding < 0) {
+        out.computeStateBinding = binding;
+        out.computeStateReadOnly = gv->Access() == tint::core::Access::kRead;
+        if (const auto* arr = unwrapped->As<tint::core::type::Array>()) {
+          if (arr->ImplicitStride() > 0)
+            out.computeStateStride = arr->ImplicitStride();
+        } else if (const auto* st = unwrapped->As<tint::core::type::Struct>()) {
+          if (st->Size() > 0) out.computeStateStride = st->Size();
+        }
+      }
     } else if (gv->AddressSpace() == tint::core::AddressSpace::kUniform &&
                out.uniformStruct.empty()) {
       const auto* st = type_as<tint::core::type::Struct>(unwrapped);
@@ -140,9 +174,9 @@ bool wgsl_reflect(const std::string& wgsl, WgslReflection& out,
           }
         }
         if (count == 0) {
-          why = "a parameter of a kind an effect cannot be given: " +
-                ty->FriendlyName();
-          return false;
+          // Non-scalar/vector fields (mat4x4, array, nested struct) are valid
+          // in Dawn/WGSL; skip UI slider inference while keeping uniformBytes.
+          continue;
         }
         out.fields.push_back({m->Name().Name(), m->Offset(), count, isInt});
       }

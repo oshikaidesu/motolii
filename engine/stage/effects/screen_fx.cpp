@@ -68,6 +68,7 @@ void screen_tone(Stage& s, Texture* from, RenderTarget* to, uint32_t w,
                  uint32_t h, bool toSrgb) {
   interop::Screen*& one = s.place_tone[toSrgb ? 1 : 0];
   if (!one) {
+    screen_cache(s);
     const std::string code =
         std::string(
             "@group(0) @binding(0) var source: texture_2d<f32>;\n@group(0) "
@@ -117,6 +118,7 @@ void screen_draw(Stage& s, ScreenStack& st, ScreenFx& fx, Texture* from,
     screen_compute_draw(s, st, fx, from, to, numbers, w, h, over);
     return;
   }
+  if (!fx.interop) return;
   const bool useOwn =
       fx.source ||
       std::find(fx.others.begin(), fx.others.end(), "endImage") !=
@@ -491,8 +493,9 @@ void screen_effects(Stage& s, ScreenStack& st, const std::string& files,
     for (size_t r = 0; r < runs.size(); ++r) {
       const auto [fromIdx, toIdx] = runs[r];
       const bool last = r + 1 == runs.size();
-      RenderTarget* dest = last ? s.out : st.betweenTarget[r % 2];
-      Texture* destTex = last ? nullptr : st.between[r % 2];
+      const int runSlot = cur == st.between[0] ? 1 : 0;
+      RenderTarget* dest = last ? s.out : st.betweenTarget[runSlot];
+      Texture* destTex = last ? nullptr : st.between[runSlot];
       const size_t n = toIdx - fromIdx;
       if (n >= 2 &&
           screen_draw_fused(s, st, st.fx.data() + fromIdx, n, false, false, cur,
@@ -503,10 +506,9 @@ void screen_effects(Stage& s, ScreenStack& st, const std::string& files,
       // Single effect (or fallback if fusion declined).
       for (size_t k = fromIdx; k < toIdx; ++k) {
         const bool lastOfAll = last && k + 1 == toIdx;
-        RenderTarget* stepTo =
-            lastOfAll ? s.out : st.betweenTarget[(r + (k - fromIdx)) % 2];
-        Texture* stepTex =
-            lastOfAll ? nullptr : st.between[(r + (k - fromIdx)) % 2];
+        const int stepSlot = cur == st.between[0] ? 1 : 0;
+        RenderTarget* stepTo = lastOfAll ? s.out : st.betweenTarget[stepSlot];
+        Texture* stepTex = lastOfAll ? nullptr : st.between[stepSlot];
         ScreenFx& one = *st.fx[k];
         one.othersNow.clear();
         for (const std::string& nm : one.others) {
@@ -553,6 +555,8 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
   st.steps.clear();
   st.aviutl.clear();
   st.aePlugins.clear();
+  st.visionFx.clear();
+  st.workers.clear();
   if (st.copy) interop::drop(s.engine, st.copy), st.copy = nullptr;
   // Return pooled per-layer textures to StageFxCache without destroying them,
   // avoiding GPU reallocations and descriptor-set invalidation across cuts.

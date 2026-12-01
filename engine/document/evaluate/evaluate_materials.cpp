@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <limits>
 #include <string>
 
 #include "community/playcanvas/splatfx.h"
@@ -79,7 +80,9 @@ void evaluate_bevel(Doc& d, int layer, DocShownLayer& t, double now) {
     // The Step bevel on text with strokes has one stair per stroke band, each
     // as wide as the band. Bevel Depth is the height.
     const bool banded = doc_bevel(d, layer) == 5 && drawn.bands.w > 0.f;
-    const float most = banded ? drawn.bands[(int)drawn.bands.w - 1] : 1.f;
+    const int bandIdx = std::clamp((int)drawn.bands.w - 1, 0, 2);
+    const float rawMost = banded ? drawn.bands[bandIdx] : 1.f;
+    const float most = rawMost > 1e-6f ? rawMost : 1.f;
     const float across =
         banded ? most * 2.f * drawn.boxed.x / (float)drawn.edgeW : told;
     const float4 cut{across, std::min(through, drawn.boxed.z),
@@ -119,22 +122,41 @@ void evaluate_lit_surface(Doc& d, int layer, DocShownLayer& t, double now) {
         own->second->setParameter("surface", surface);
   }
   if (!t.drawn && !t.video && (t.look || t.solid)) {
+    // Preserve native glTF ubershader parameters (e.g. per-primitive IOR /
+    // reflectance) unless the user explicitly sets or keys that property.
+    const bool preserveGltf = t.solid != nullptr && t.look == nullptr;
     const auto at = [&](const char* name, double usual) {
       return (float)doc_number(d, layer, name, now, usual);
     };
     const auto apply = [&](MaterialInstance* look) {
       const auto* mat = look->getMaterial();
       const auto set_if = [&](const char* param, const char* prop, double def) {
-        if (mat->hasParameter(param)) look->setParameter(param, at(prop, def));
+        if (!mat->hasParameter(param)) return;
+        if (preserveGltf) {
+          const double v = doc_number(d, layer, prop, now,
+                                      std::numeric_limits<double>::quiet_NaN());
+          if (!std::isfinite(v)) return;
+          look->setParameter(param, (float)v);
+          return;
+        }
+        look->setParameter(param, at(prop, def));
       };
       set_if("metallic", "metallic", 0.0);
       set_if("metal", "metallic", 0.0);
-      if (mat->hasParameter("metalOff"))
-        look->setParameter("metalOff", at("metallic", 0.0) - 0.08f);
+      if (mat->hasParameter("metalOff")) {
+        if (!preserveGltf ||
+            std::isfinite(doc_number(d, layer, "metallic", now,
+                                     std::numeric_limits<double>::quiet_NaN())))
+          look->setParameter("metalOff", at("metallic", 0.0) - 0.08f);
+      }
       set_if("roughness", "roughness", 0.35);
       set_if("reflectance", "reflectance", 0.5);
-      if (mat->hasParameter("reflectanceOff"))
-        look->setParameter("reflectanceOff", at("reflectance", 0.5) - 0.5f);
+      if (mat->hasParameter("reflectanceOff")) {
+        if (!preserveGltf ||
+            std::isfinite(doc_number(d, layer, "reflectance", now,
+                                     std::numeric_limits<double>::quiet_NaN())))
+          look->setParameter("reflectanceOff", at("reflectance", 0.5) - 0.5f);
+      }
       set_if("clearCoat", "clear_coat", 0.0);
       set_if("clearCoatRoughness", "clear_coat_roughness", 0.0);
       set_if("sheen", "sheen", 0.0);

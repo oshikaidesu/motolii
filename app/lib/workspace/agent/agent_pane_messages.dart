@@ -286,7 +286,7 @@ extension _AgentPaneMessages on _AgentPaneState {
 
   Widget _markdownImage(Uri uri, String? title, String? alt) {
     final path = uri.scheme == 'file'
-        ? uri.toFilePath()
+        ? tryFileUriToPath(uri.toString())
         : (uri.scheme.isEmpty ? uri.path : null);
     if (path != null && path.isNotEmpty) {
       final item = AgentMediaItem(
@@ -322,11 +322,11 @@ extension _AgentPaneMessages on _AgentPaneState {
     };
     final files = {
       for (final l in (call['locations'] as List?) ?? const [])
-        '${(l as Map)['path']}'.split('/').last,
+        if (l is Map && l['path'] != null) '${l['path']}'.split('/').last,
     }.toList();
     final diffs = [
       for (final c in (call['content'] as List?) ?? const [])
-        if ((c as Map)['type'] == 'diff') c,
+        if (c is Map && c['type'] == 'diff') c,
     ];
     final visuals = [
       for (final v in e.visuals)

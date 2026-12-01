@@ -90,17 +90,21 @@ class TimelineMediaCache extends ChangeNotifier {
       }
     }
     final reads = _beatsAsked = ws.reads;
-    Future.wait(asks).then(
-      (all) => _set(
-        () => _beats = (
-          reads,
-          ws.strikes = [
-            for (final s in all)
-              for (final at in s) (at * WorkspaceController.fps).round(),
-          ],
-        ),
-      ),
-    );
+    Future.wait(asks)
+        .then(
+          (all) => _set(
+            () => _beats = (
+              reads,
+              ws.strikes = [
+                for (final s in all)
+                  for (final at in s) (at * WorkspaceController.fps).round(),
+              ],
+            ),
+          ),
+        )
+        .catchError((Object _) {
+          if (_beatsAsked == reads) _beatsAsked = null;
+        });
     return _beats?.$2 ?? const [];
   }
 
@@ -125,30 +129,41 @@ class TimelineMediaCache extends ChangeNotifier {
                   speed.abs(),
       ];
       Future.wait([
-        for (final s in seconds) timeline_service.videoFrame(ws, file, s),
-      ]).then((pngs) async {
-        // No frames could be read: the file has sound only.
-        if (pngs.any((p) => p == null)) {
-          return _putFrames(l.id, (key, null));
-        }
-        try {
-          final read = <ui.Image>[];
-          for (final p in pngs) {
-            final bytes = await readImage(p!);
-            if (_disposed) {
+            for (final s in seconds) timeline_service.videoFrame(ws, file, s),
+          ])
+          .then((pngs) async {
+            // No frames could be read: the file has sound only.
+            if (pngs.any((p) => p == null)) {
+              return _putFrames(l.id, (key, null));
+            }
+            final read = <ui.Image>[];
+            try {
+              for (final p in pngs) {
+                final bytes = await readImage(p!);
+                if (_disposed) {
+                  for (final img in read) {
+                    img.dispose();
+                  }
+                  return;
+                }
+                final codec = await ui.instantiateImageCodec(bytes);
+                try {
+                  read.add((await codec.getNextFrame()).image);
+                } finally {
+                  codec.dispose();
+                }
+              }
+              _putFrames(l.id, (key, read));
+            } catch (_) {
               for (final img in read) {
                 img.dispose();
               }
-              return;
+              _putFrames(l.id, (key, null));
             }
-            final codec = await ui.instantiateImageCodec(bytes);
-            read.add((await codec.getNextFrame()).image);
-          }
-          _putFrames(l.id, (key, read));
-        } catch (_) {
-          _putFrames(l.id, (key, null));
-        }
-      });
+          })
+          .catchError((Object _) {
+            if (_framesAsked[l.id] == key) _framesAsked.remove(l.id);
+          });
     }
     return _frames[l.id]?.$2;
   }
@@ -160,14 +175,18 @@ class TimelineMediaCache extends ChangeNotifier {
     if (_framesAsked[id] != file) {
       _framesAsked[id] = file;
       () async {
+        ui.Codec? codec;
         try {
-          final read = (await (await ui.instantiateImageCodec(
+          codec = await ui.instantiateImageCodec(
             await readImage(file),
             targetHeight: 48,
-          )).getNextFrame()).image;
+          );
+          final read = (await codec.getNextFrame()).image;
           _putFrames(id, (file, [read]));
         } catch (_) {
           _putFrames(id, (file, null));
+        } finally {
+          codec?.dispose();
         }
       }();
     }
@@ -211,7 +230,11 @@ class TimelineMediaCache extends ChangeNotifier {
                           _beatsAsked = null,
                         ),
                       ),
-                    );
+                    )
+                    .catchError((Object _) {
+                      _asked.remove((l.id, media.file));
+                      _waveAsked.remove(l.id);
+                    });
               }
               return;
             }
@@ -222,6 +245,9 @@ class TimelineMediaCache extends ChangeNotifier {
                 _beatsAsked = null,
               ),
             ); // The sound has now been read, so the beats are requested again.
+          })
+          .catchError((Object _) {
+            if (_waveAsked[l.id] == key) _waveAsked.remove(l.id);
           });
     }
     return had?.$4;
@@ -234,7 +260,10 @@ class TimelineMediaCache extends ChangeNotifier {
       _filmSeconds[file] = 0;
       timeline_service
           .filmSeconds(ws, file)
-          .then((s) => _set(() => _filmSeconds[file] = s));
+          .then((s) => _set(() => _filmSeconds[file] = s))
+          .catchError((Object _) {
+            _filmSeconds.remove(file);
+          });
     }
     return seconds;
   }

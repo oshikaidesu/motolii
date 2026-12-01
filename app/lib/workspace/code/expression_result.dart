@@ -53,6 +53,7 @@ class _ExpressionResultState extends State<ExpressionResult> {
   String? _askedFor;
   Timer? _again;
   int _fileStamp = 0;
+  int _lastDocReads = -1;
 
   @override
   void initState() {
@@ -64,7 +65,13 @@ class _ExpressionResultState extends State<ExpressionResult> {
   void didUpdateWidget(ExpressionResult oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.file != widget.file) {
+      _again?.cancel();
+      _last = null;
+      _askedFor = '';
       _refreshFileStamp();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _markMissing();
+      });
     }
   }
 
@@ -78,30 +85,38 @@ class _ExpressionResultState extends State<ExpressionResult> {
     super.dispose();
   }
 
-  /// The frame, how many times the document was read and the cached file timestamp:
-  /// avoids calling statSync on every playback frame.
-  String _key(int frame) => '$frame $_reads $_fileStamp';
-
-  int _reads = 0;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _reads++;
-    _refreshFileStamp();
-  }
+  /// The file, frame, document read counter and cached file timestamp:
+  /// avoids calling statSync on every 60fps playback frame and drops stale replies on file/doc changes.
+  String _key(int frame, int docReads) =>
+      '${widget.file} $frame $docReads $_fileStamp';
 
   void _ask(WorkspaceController ws, int frame, [int tries = 0]) {
-    final key = _key(frame);
+    final docReads = ws.reads;
+    if (docReads != _lastDocReads) {
+      _lastDocReads = docReads;
+      _refreshFileStamp();
+    }
+    final key = _key(frame, docReads);
     if (!projectOpen(ws) || _asking || (_askedFor == key && tries == 0)) return;
     _asking = true;
     _askedFor = key;
     // What the expression gave at the playhead's time (the engine keeps it per time, in milliseconds); an error is
     // shown whenever it came, since a failed expression is not run again.
+    final askedFile = widget.file;
+    final askedStamp = _fileStamp;
+    final askedDocReads = docReads;
     final ms = (frame / WorkspaceController.fps * 1000).round();
-    expressionAt(ws, widget.file, ms).then((said) {
+    expressionAt(ws, askedFile, ms).catchError((Object _) => '').then((said) {
       _asking = false;
       if (!mounted) return;
+      // Drop stale replies if file/stamp/document reads changed while the query was in flight
+      // (playhead advancement alone keeps displaying the latest settled result without starving).
+      if (widget.file != askedFile ||
+          _fileStamp != askedStamp ||
+          ws.reads != askedDocReads) {
+        _ask(ws, ws.frame);
+        return;
+      }
       Object? last;
       if (said.isNotEmpty) {
         try {
@@ -118,7 +133,7 @@ class _ExpressionResultState extends State<ExpressionResult> {
         // The engine has not run that time yet: what was shown stays, and it is asked again.
         _again?.cancel();
         _again = Timer(const Duration(milliseconds: 100), () {
-          if (mounted && _askedFor == key) _ask(ws, frame, tries + 1);
+          if (mounted && _askedFor == key) _ask(ws, ws.frame, tries + 1);
         });
         return;
       } else {
@@ -126,7 +141,9 @@ class _ExpressionResultState extends State<ExpressionResult> {
         _markMissing();
       }
       // The playhead moved, or the code was written, while the question was out.
-      if (!widget.onlyError && _key(ws.frame) != key) _ask(ws, ws.frame);
+      if (!widget.onlyError && _key(ws.frame, ws.reads) != key) {
+        _ask(ws, ws.frame);
+      }
     });
   }
 
@@ -157,9 +174,11 @@ class _ExpressionResultState extends State<ExpressionResult> {
     final error = last['error'];
     if (error != null) return _error('$error');
     final name = on.isEmpty ? 'Value' : on[0].toUpperCase() + on.substring(1);
-    final at = ws.timecode(
-      ((last['time'] as num? ?? 0) * WorkspaceController.fps).round(),
-    );
+    final rawTime = last['time'];
+    final timeSec = (rawTime is num && rawTime.isFinite)
+        ? rawTime.toDouble()
+        : 0.0;
+    final at = ws.timecode((timeSec * WorkspaceController.fps).round());
     return Padding(
       padding: EdgeInsets.only(top: Shape.s(4)),
       child: Text(

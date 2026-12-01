@@ -41,8 +41,10 @@ globalThis.$op = (op, a, b) => {
   if (cmp[op] && (!plain(a) || !plain(b))) return js[op](a, b);
   if (bits[op]) return U(asUint(a)[bits[op]](asUint(b)));
   if (cmp[op]) return B(asFloat(a)[cmp[op]](asFloat(b)));
-  const intish = v => isNode(v) ? v.__u : Number.isInteger(v);
-  if (op !== "/" && op !== "%" && intish(a) && intish(b)) return U(asUint(a)[arith[op]](asUint(b)));
+  // Only keep unsigned integer arithmetic for non-negative addition/multiplication;
+  // subtraction can produce negative values and would underflow in uint.
+  const nonNegInt = v => isNode(v) ? !!v.__u : (Number.isInteger(v) && v >= 0);
+  if ((op === "+" || op === "*") && nonNegInt(a) && nonNegInt(b)) return U(asUint(a)[arith[op]](asUint(b)));
   return asFloat(a)[arith[op]](asFloat(b));
 };
 globalThis.$un = (op, a) => {
@@ -167,11 +169,16 @@ export function buildEach(src, cavalryJs, easeJs) {
       globalThis.Math = realMath;
     }
 
+    for (const unsupported of ["colour", "matrix", "skewX", "skewY", "mass"]) {
+      if (o[unsupported] !== undefined) throw new Reason(`unsupported GPU property: ${unsupported}`);
+    }
     const v = key => o[key] === undefined ? T.float(DEFAULT[key]) : asFloat(o[key]);
     const material = new THREE.MeshBasicNodeMaterial({ transparent: true });
+    const rad = Math.PI / 180;
+    const scaleVec = T.vec3(v("scale_x"), v("scale_y"), v("scale_z")).mul(v("size"));
     material.positionNode = T.rotate(
-      T.positionLocal.mul(v("size")),
-      T.vec3(v("rotate_x"), v("rotate_y"), v("rotate").mul(Math.PI / 180)),
+      T.positionLocal.mul(scaleVec),
+      T.vec3(v("rotate_x").mul(rad), v("rotate_y").mul(rad), v("rotate").mul(rad)),
     ).add(T.vec3(v("x"), v("y"), v("z")));
     material.opacityNode = v("opacity");
     const mesh = new THREE.InstancedMesh(plane, material, n);

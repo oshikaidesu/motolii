@@ -3,6 +3,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:motolii/storage/host_platform.dart' show hostIsWindows, slashed;
+
 /// Watches a single script file on disk and invokes [onChanged] (debounced) when
 /// it is saved or atomically replaced by an editor. Safe no-op when [path] does
 /// not exist or directory watching is unavailable.
@@ -10,27 +12,42 @@ class ScriptFileWatcher {
   StreamSubscription<FileSystemEvent>? _sub;
   Timer? _debounce;
   String _watchedPath = '';
+  void Function()? _onChanged;
+
+  static String _baseName(String path) {
+    final norm = slashed(path);
+    final slash = norm.lastIndexOf('/');
+    final base = slash >= 0 ? norm.substring(slash + 1) : norm;
+    return hostIsWindows ? base.toLowerCase() : base;
+  }
 
   void watch(String path, void Function() onChanged) {
-    if (path == _watchedPath) return;
+    _onChanged = onChanged;
+    if (path == _watchedPath && _sub != null) return;
     dispose();
-    _watchedPath = path;
+    _onChanged = onChanged;
     if (path.isEmpty) return;
     final file = File(path);
     if (!file.existsSync()) return;
     final dir = file.parent;
     if (!dir.existsSync()) return;
-    final baseName = file.uri.pathSegments.isEmpty
-        ? ''
-        : file.uri.pathSegments.last;
+    final baseName = _baseName(file.path);
     if (baseName.isEmpty) return;
 
     try {
       _sub = dir.watch().listen((event) {
-        if (!event.path.endsWith(baseName)) return;
+        final hitPath = _baseName(event.path) == baseName;
+        final hitDest =
+            event is FileSystemMoveEvent &&
+            event.destination != null &&
+            _baseName(event.destination!) == baseName;
+        if (!hitPath && !hitDest) return;
         _debounce?.cancel();
-        _debounce = Timer(const Duration(milliseconds: 80), onChanged);
+        _debounce = Timer(const Duration(milliseconds: 80), () {
+          _onChanged?.call();
+        });
       }, onError: (_) {});
+      _watchedPath = path;
     } on FileSystemException {
       // Headless / sandboxed environments may disallow directory watches.
     }
@@ -42,5 +59,6 @@ class ScriptFileWatcher {
     _sub?.cancel();
     _sub = null;
     _watchedPath = '';
+    _onChanged = null;
   }
 }

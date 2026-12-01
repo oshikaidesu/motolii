@@ -31,9 +31,11 @@ struct AePluginRun {
   filament::Texture* read_tex = nullptr;
   filament::RenderTarget* read_rt = nullptr;
   uint32_t read_w = 0, read_h = 0;
+  bool read_f32 = false;
 
   filament::Texture* out_tex = nullptr;
   uint32_t out_w = 0, out_h = 0;
+  bool out_f32 = false;
 
   // Last parameter signature that timed out or crashed; skipped until changed.
   std::optional<std::string> stuck;

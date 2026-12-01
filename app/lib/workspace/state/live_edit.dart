@@ -23,6 +23,7 @@ class LiveEdit {
   int? _carriedLayer;
   List<int> _carriedPeers = const [];
   int _carryToken = 0;
+  int _moveGen = 0;
   LiveWrites? _waiting;
 
   /// Starting values recorded at the beginning of a carry drag (for multi-select deltas).
@@ -69,7 +70,9 @@ class LiveEdit {
     }
     if (_carry) letGo(keep: true);
     if (_open) done();
-    ws.inside!.take(layer, peers: cleanPeers);
+    final m = ws.inside;
+    if (m == null) return;
+    m.take(layer, peers: cleanPeers);
     _open = true;
     _carry = true;
     _carriedLayer = layer;
@@ -85,7 +88,9 @@ class LiveEdit {
     if (ws.playing) ws.playing = false;
     if (_carry) letGo(keep: true);
     if (_open) done();
-    ws.inside!.takeBars(layers);
+    final m = ws.inside;
+    if (m == null) return;
+    m.takeBars(layers);
     _open = true;
     _carry = true;
     _carriedLayer = null;
@@ -186,17 +191,28 @@ class LiveEdit {
     }
     _going = true;
     var shown = 0;
-    final layers = {...writes(m)};
-    if (layers.length > 1) {
-      final show = keysOnly ? 'show_keys_layers' : 'show_layers';
-      shown = m.later(show, word: layers.join(' '));
-    } else {
-      final show = keysOnly ? 'show_keys' : 'show';
-      for (final t in layers.ifEmpty(0)) {
-        shown = m.later(show, layer: t);
+    try {
+      final layers = {...writes(m)};
+      if (layers.length > 1) {
+        final show = keysOnly ? 'show_keys_layers' : 'show_layers';
+        shown = m.later(show, word: layers.join(' '));
+      } else {
+        final show = keysOnly ? 'show_keys' : 'show';
+        for (final t in layers.ifEmpty(0)) {
+          shown = m.later(show, layer: t);
+        }
       }
+    } catch (_) {
+      _going = false;
+      rethrow;
     }
+    if (shown <= 0) {
+      _going = false;
+      return;
+    }
+    final gen = _moveGen;
     ws.after(shown, (_, _) {
+      if (gen != _moveGen) return;
       _going = false;
       final next = _waiting;
       _waiting = null;
@@ -210,6 +226,8 @@ class LiveEdit {
     if (_carry) letGo(keep: true);
     final m = ws.inside;
     if (m == null) return;
+    _moveGen++;
+    _going = false;
     _waiting = null;
     if (!_open && last == null) return;
     if (!_open) m.later('together', number: 1);
@@ -223,6 +241,7 @@ class LiveEdit {
 
   /// Resets local gesture state without sending commands to the engine (used on project switch).
   void reset() {
+    _moveGen++;
     _open = false;
     _going = false;
     _carry = false;
@@ -234,9 +253,14 @@ class LiveEdit {
     scrubbing.value = false;
   }
 
+  /// Releases the scrubbing notifier when the workspace controller disposes.
+  void dispose() => scrubbing.dispose();
+
   /// Takes the whole gesture back — carry or live writes — and returns whether there was one.
   bool cancel() {
     final m = ws.inside;
+    _moveGen++;
+    _going = false;
     _waiting = null;
     if (!_open || m == null) return false;
     if (_carry) {

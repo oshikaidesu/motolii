@@ -11,6 +11,9 @@
 #include <ctime>
 #include <exception>
 #include <filesystem>
+#include <string>
+
+#include "base/cache_folder.h"
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -30,22 +33,16 @@ namespace motolii {
 
 static char report_path[512] = {};
 static char crumb_path[512] = {};
-static bool installed = false;
+static std::atomic<bool> installed{false};
 
 static void make_dir() {
-  const char* home = getenv("HOME");
-#ifdef _WIN32
-  if (!home) home = getenv("USERPROFILE");
-  if (!home) home = ".";
-#else
-  if (!home) home = "/tmp";
-#endif
-  char dir[480];
-  snprintf(dir, sizeof dir, "%s/Library/Caches/Motolii", home);
+  const std::filesystem::path dir = cache_folder(".").lexically_normal();
   std::error_code ec;
   std::filesystem::create_directories(dir, ec);
-  snprintf(report_path, sizeof report_path, "%s/crash_report.txt", dir);
-  snprintf(crumb_path, sizeof crumb_path, "%s/breadcrumb.txt", dir);
+  const std::string dirStr = dir.string();
+  snprintf(report_path, sizeof report_path, "%s/crash_report.txt",
+           dirStr.c_str());
+  snprintf(crumb_path, sizeof crumb_path, "%s/breadcrumb.txt", dirStr.c_str());
 }
 
 static void format_local_time(time_t now, char* buf, size_t len) {
@@ -107,7 +104,12 @@ static void write_signal_report(int sig) {
   int n = snprintf(header, sizeof header,
                    "signal: %s (%d)\ntime: %ld\nbreadcrumb: %s\n\n",
                    name, sig, (long)now, last_breadcrumb());
-  write(fd, header, (size_t)n);
+  if (n > 0) {
+    const size_t len =
+        (size_t)n < sizeof(header) ? (size_t)n : sizeof(header) - 1;
+    const ssize_t ignored = write(fd, header, len);
+    (void)ignored;
+  }
 
   void* frames[64];
   int count = backtrace(frames, 64);
@@ -168,8 +170,7 @@ static char crumb_buf[2][256] = {};
 static std::atomic<int> crumb_idx{0};
 
 void install_crash_handlers() {
-  if (installed) return;
-  installed = true;
+  if (installed.exchange(true, std::memory_order_acq_rel)) return;
   make_dir();
   utils::Panic::setPanicHandler(panic_handler, nullptr);
   std::set_terminate(terminate_handler);

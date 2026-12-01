@@ -9,6 +9,7 @@ import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/workspace/state/beats.dart';
 import 'package:motolii/workspace/state/composition_settings.dart';
 import 'package:motolii/workspace/state/drawing_inks.dart';
+import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/live_edit.dart';
 import 'package:motolii/workspace/state/notices.dart';
@@ -27,11 +28,17 @@ bool isSoundLayer(Motolii m, int t) => ProjectReader.isSound(m, t);
 /// The window's state. Every panel listens to this and nothing else, and never keeps a copy.
 /// Nothing ticks while idle; the playhead advances only while [playing].
 class WorkspaceController extends ChangeNotifier {
+  bool _disposed = false;
+
+  /// True after [dispose] has run; async tasks check this before mutating controller state.
+  bool get isDisposed => _disposed;
+
   /// One counter per aspect, so a listener of one aspect never hears the others.
   late final on = {
     for (final a in WorkspaceAspect.values) a: ValueNotifier<int>(0),
   };
   void _tell(WorkspaceAspect a) {
+    if (_disposed) return;
     // What is watched follows the selection and which layers there are, not their numbers.
     if (a == WorkspaceAspect.picked || a == WorkspaceAspect.structure) _watch();
     on[a]!.value++;
@@ -119,16 +126,31 @@ class WorkspaceController extends ChangeNotifier {
 
   /// Detaches the current engine before closing it so widgets stop reading it across async project switches.
   void detach() {
+    cancelTryOn();
     playhead.playing = false;
+    playhead.strikes = const [];
     trying = false;
+    _recentActivity.clear();
+    layout.view.remove('stage.isolate');
     live.reset();
+    selection.reset();
+    folds.reset();
+    notices.reset();
     project.detach();
+    _tell(WorkspaceAspect.layers);
+    _tell(WorkspaceAspect.structure);
+    _tell(WorkspaceAspect.document);
+    _tell(WorkspaceAspect.view);
   }
 
   /// Connects the window to the engine [inside], resetting session-scoped state from any prior project.
   void join(Motolii inside) {
+    cancelTryOn();
     playhead.playing = false;
+    playhead.strikes = const [];
     trying = false;
+    _recentActivity.clear();
+    layout.view.remove('stage.isolate');
     live.reset();
     selection.reset();
     folds.reset();
@@ -171,6 +193,7 @@ class WorkspaceController extends ChangeNotifier {
   late final notices = Notices(onChanged: () => _tell(WorkspaceAspect.notice));
   String? get notice => notices.notice;
   set notice(String? said) {
+    if (_disposed) return;
     notices.notice = said;
     if (said != null && said.trim().isNotEmpty) {
       recordActivity('notice: ${said.trim()}');
@@ -178,16 +201,27 @@ class WorkspaceController extends ChangeNotifier {
   }
 
   void Function()? get noticeGo => notices.noticeGo;
-  set noticeGo(void Function()? go) => notices.noticeGo = go;
+  set noticeGo(void Function()? go) {
+    if (_disposed) return;
+    notices.noticeGo = go;
+  }
+
   double? get noticeProgress => notices.progress;
-  set noticeProgress(double? f) => notices.progress = f;
+  set noticeProgress(double? f) {
+    if (_disposed) return;
+    notices.progress = f;
+  }
 
   static T timed<T>(String name, T Function() does) =>
       Timeline.timeSync(name, does);
 
   @override
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    cancelTryOn();
     live.cancel();
+    live.dispose();
     project.dispose();
     notices.dispose();
     playhead.dispose();
@@ -398,9 +432,10 @@ class WorkspaceController extends ChangeNotifier {
 
   Map<int, int> get foldedAway => folds.foldedAway;
 
-  // Splits an effect list entry into (id, path). Format: "a1b2c3:/…/blur.wgsl".
+  // Splits an effect list entry into (id, path). Format: "a1b2c3:/…/blur.wgsl" or "a1b2c3:C:/…/blur.wgsl".
   static final _files = RegExp(
-    r'(?:[0-9a-f]{6}:)?/.*?\.(?:(?:wgsl|fs|js|mjs|json|am)(?= |$)|(?:anm2|obj2)[^ ]*)|[^ ]+',
+    r'(?:[0-9a-f]{6}:)?(?:[A-Za-z]:)?[/\\][^\t\n\r\x0B\x0C]*?\.(?:(?:wgsl|fs|js|mjs|json|am|css|vism|lua|scn2|tra2|mat|vision|onnx|af|plugin|aex)(?=\s|$)|(?:anm2|obj2)[^\s]*)|[^\s]+',
+    caseSensitive: false,
   );
   static final _useId = RegExp(r'^[0-9a-f]{6}:(?=.)');
 
@@ -417,6 +452,19 @@ class WorkspaceController extends ChangeNotifier {
   static List<String> fxFiles(String fx) => [
     for (final e in fxEntries(fx)) fxFile(e),
   ];
+
+  /// Replaces [oldWord] with [newWord] inside a multi-entry slot (`fx`, `script`, `audio_fx`),
+  /// preserving sibling entries and any 6-hex instance ID prefix.
+  static String replaceSlotEntry(
+    String currentSlot,
+    String oldWord,
+    String newWord,
+  ) => [
+    for (final e in fxEntries(currentSlot))
+      fxFile(e) == oldWord
+          ? '${e.substring(0, e.length - oldWord.length)}$newWord'
+          : e,
+  ].join(' ');
 
   // Whether an effect is being previewed on the selected layer while hovering its tile.
   // Not part of the document; ends when the pointer leaves or before any apply.

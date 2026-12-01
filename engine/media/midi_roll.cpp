@@ -19,6 +19,8 @@
 #include <quickjs.h>
 #include <thorvg.h>
 
+#include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -45,10 +47,12 @@ std::string midi_roll(const std::string& file, double bpm, std::string& why,
   std::ostringstream song;
   song << "{\"timeDivision\":1000,\"formatType\":0,\"track\":[{\"event\":[";
   double was = 0, end = 0;
+  size_t emitted = 0;
   for (size_t i = 0; i < events.size(); ++i) {
     const MidiEvent& e = events[i];
+    if (e.type != 0) continue;
     const double at = std::round(e.at * by * 1000.0);
-    song << (i ? "," : "") << "{\"deltaTime\":" << (at - was)
+    song << (emitted++ ? "," : "") << "{\"deltaTime\":" << (at - was)
          << ",\"type\":" << (e.on ? 9 : 8) << ",\"channel\":" << e.channel
          << ",\"data\":[" << e.pitch << "," << (e.on ? e.velocity : 0) << "]}";
     was = at, end = std::max(end, at);
@@ -60,9 +64,11 @@ std::string midi_roll(const std::string& file, double bpm, std::string& why,
   // the background color.
   const double spacing = midi_spacing(events),
                inset = std::max(0.0, spacing - 18.0);
-  const std::string source =
-      read_text(std::filesystem::path(__FILE__).parent_path() /
+  std::string source =
+      read_text(std::filesystem::path(__FILE__).parent_path().parent_path() /
                 "third_party/midi_roll/PianoRollSvg.js");
+  if (source.empty())
+    source = read_text("third_party/midi_roll/PianoRollSvg.js");
   if (source.empty()) return why = "PianoRollSvg.js is not there", "";
   const std::string run =
       "var module = { exports: {} };\nvar MidiParser = { parse: () => (" +

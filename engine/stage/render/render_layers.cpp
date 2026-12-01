@@ -60,6 +60,7 @@ float usual_depth(const Mesh* m) {
     volume += dot(a, cross(b, c)) / 6.0;
     surface += length(cross(b - a, c - a)) / 2.0;
   }
+  if (surface <= 1e-6) return 0.f;
   return (float)(4.0 * std::fabs(volume) / surface);
 }
 
@@ -76,8 +77,9 @@ MaterialInstance* own_glass(Stage& s, Mesh* m, std::vector<mat4f> places,
   MaterialInstance* mi = add(s, m, "own_glass.filamat", places, 2);
   if (!mi) return nullptr;
   // The depth is exaggerated eight times so that what is behind the glass swims
-  // in it.
-  const float deep = 8.f * usual_depth(m) * length(places[0][0].xyz);
+  // in it; clamp positive so open sheets never divide by zero.
+  const float scale = places.empty() ? 1.f : length(places[0][0].xyz);
+  const float deep = std::max(1e-4f, 8.f * usual_depth(m) * scale);
   mi->setParameter("thickness", deep);
   mi->setParameter("absorb", float3{-std::log(std::max(colour.x, 1e-3f)),
                                     -std::log(std::max(colour.y, 1e-3f)),
@@ -149,7 +151,10 @@ MaterialInstance* thick_glass(Stage& s, Mesh* m, std::vector<mat4f> places) {
   // Layer 16 is drawn only in the image of the scene without the glass.
   MaterialInstance* look = add(s, m, "far_look.filamat", places, 16);
   MaterialInstance* front = add(s, m, "thick_glass.filamat", places, 2);
-  if (!back || !look || !front) return nullptr;
+  if (!back || !look || !front) {
+    take_off(s, m);
+    return nullptr;
+  }
   back->setCullingMode(backend::CullingMode::FRONT);
   look->setCullingMode(backend::CullingMode::FRONT);
   s.view_behind->setVisibleLayers(0x10, 0x10);
@@ -210,9 +215,13 @@ void release_matte(Stage& s, int slot) {
   if (slot < 0 || slot >= (int)s.mattes.size()) return;
   Stage::Matte& m = s.mattes[(size_t)slot];
   if (!m.scene) return;  // already free
-  // RenderTarget attached to the view: setRenderTarget(nullptr) destroys the
-  // previous one, and destroyView then frees the view itself.
-  if (m.view) m.view->setRenderTarget(nullptr), s.engine->destroy(m.view);
+  // View::setRenderTarget only replaces its pointer without destroying the old target.
+  if (m.view) {
+    filament::RenderTarget* rt = m.view->getRenderTarget();
+    m.view->setRenderTarget(nullptr);
+    if (rt) s.engine->destroy(rt);
+    s.engine->destroy(m.view);
+  }
   if (m.frameTexture) s.engine->destroy(m.frameTexture);
   if (m.scene) s.engine->destroy(m.scene);
   // The camera this matte made for itself (one riding on a mesh). The project
@@ -246,7 +255,8 @@ void matte_picture(Stage& s, int slot, Texture* frameTexture) {
 int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
           bool byLight, float strength, int into, const Mesh* on) {
   auto& tm = s.engine->getTransformManager();
-  if (into < 0) {
+  const bool createdSlot = into < 0;
+  if (createdSlot) {
     Stage::Matte built{};
     // A matte in the project camera's image has twice the resolution of the
     // screen.
@@ -315,7 +325,10 @@ int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
   }
   Stage::Matte& to = s.mattes[(size_t)into];
   MaterialInstance* shape = add(s, m, "matte.filamat", places);
-  if (!shape) return -1;
+  if (!shape) {
+    if (createdSlot) release_matte(s, into);
+    return -1;
+  }
   // Move the shape into the matte's own scene so that it appears in no other
   // image.
   for (size_t i = s.renderables.size() - places.size();
@@ -367,7 +380,8 @@ bool matted(Stage& s, MaterialInstance* look, int matte, bool inside,
 
 Camera* god_view(Stage& s, bool on) {
   if (on && !s.god) {
-    s.god = s.engine->createCamera(utils::EntityManager::get().create());
+    s.godEntity = utils::EntityManager::get().create();
+    s.god = s.engine->createCamera(s.godEntity);
     s.god->setExposure(16.0f, 1.0f / 125.0f, 100.0f);
   }
   if (Camera* eye = on ? s.god : s.film; eye != s.camera) {
@@ -409,8 +423,10 @@ bool begins(Stage& s) {
     c.look->setParameter(
         eyes[c.slot], mat4f(eye->getProjectionMatrix() * eye->getViewMatrix()));
   }
-  while (!s.renderer->beginFrame(s.swap))
+  for (int tries = 0; !s.renderer->beginFrame(s.swap); ++tries) {
+    if (tries >= 400) return false;
     std::this_thread::sleep_for(std::chrono::microseconds(250));
+  }
   return true;
 }
 
@@ -455,7 +471,7 @@ void textures_of(Stage& s) {
 }
 
 void draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
-  begins(s);
+  if (!begins(s)) return;
   textures_of(s);
   if (pic)
     s.renderer->readPixels(
@@ -467,26 +483,39 @@ void draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
   if (wait) s.engine->flushAndWait();
 }
 
-void take_off(Stage& s, const Mesh* m) {
+void take_off(Stage& s, Mesh* m) {
+  if (!m) return;
   auto& looks = s.engine->getRenderableManager();
-  MaterialInstance* look = nullptr;
+  std::vector<MaterialInstance*> owned;
   for (size_t i = s.renderables.size(); i-- > 0;) {
     if (s.renderables[i].of != m) continue;
-    look = looks.getMaterialInstanceAt(
-        looks.getInstance(s.renderables[i].thing), 0);
-    s.scene->remove(s.renderables[i].thing);
-    s.engine->destroy(s.renderables[i].thing);
+    const utils::Entity thing = s.renderables[i].thing;
+    if (const auto ri = looks.getInstance(thing)) {
+      const size_t prims = looks.getPrimitiveCount(ri);
+      for (size_t k = 0; k < prims; ++k) {
+        MaterialInstance* mi = looks.getMaterialInstanceAt(ri, k);
+        if (mi && mi != mi->getMaterial()->getDefaultInstance() &&
+            std::find(owned.begin(), owned.end(), mi) == owned.end()) {
+          owned.push_back(mi);
+        }
+      }
+    }
+    s.scene->remove(thing);
+    s.engine->destroy(thing);
+    utils::EntityManager::get().destroy(thing);
     // The instance buffer is destroyed after the entity that draws with it.
     if (s.renderables[i].many) s.engine->destroy(s.renderables[i].many);
     s.renderables.erase(s.renderables.begin() + (long)i);
   }
-  if (!look) return;
-  // No matte camera matrix or scissor is set on it any more.
-  std::erase_if(s.cuts, [look](const Stage::Cut& c) { return c.look == look; });
-  std::erase_if(s.scissors,
-                [look](const Stage::Scissor& sc) { return sc.look == look; });
-  // The material instance goes with its entities.
-  s.engine->destroy(look);
+  for (MaterialInstance* look : owned) {
+    // No matte camera matrix or scissor is set on it any more.
+    std::erase_if(s.cuts, [look](const Stage::Cut& c) { return c.look == look; });
+    std::erase_if(s.scissors,
+                  [look](const Stage::Scissor& sc) { return sc.look == look; });
+    // The material instance goes with its entities.
+    s.engine->destroy(look);
+  }
+  destroy_mesh_gpu(s, m);
 }
 
 }  // namespace motolii

@@ -101,6 +101,7 @@ bool doc_parent(Doc& d, int layer, double to) {
   if (ok && doc_knows(d, layer, "size") && !doc_keys(d, layer, "size"))
     ok = doc_set(d, layer, "size",
                  std::clamp(size * sizeWas / sizeTo, 1e-3, 1e4));
+  if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;
 }
 bool doc_key_here(Doc& d, int layer, const char* name, double at) {

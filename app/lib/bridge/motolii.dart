@@ -1,11 +1,13 @@
 // The app's side of the engine's C API (engine/motolii.h), via dart:ffi.
-import 'package:motolii/storage/host_platform.dart' show homeFolder, slashed;
+import 'package:motolii/storage/host_platform.dart'
+    show slashed, userCacheFolder;
 
 import 'dart:async';
 import 'dart:convert' show jsonDecode;
 import 'dart:developer' show log;
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:isolate';
 
@@ -22,6 +24,36 @@ import 'package:motolii/bridge/snapshot_watch.dart';
 
 typedef EngineHandle = Pointer<c.Motolii>;
 
+// Bounded per-engine cache of recently resolved ticket answers so multiple
+// waiters on the same single-use C++ ticket never hang, without expanding the
+// Motolii interface implemented by test fakes.
+final _resolvedAnswersByEngine = Expando<Map<int, (int, String)>>('answers');
+final _pendingTicketsByEngine = Expando<Set<int>>('pendingTickets');
+const _maxResolvedAnswers = 256;
+
+(int, String)? resolvedAnswerOf(Motolii m, int ticket) =>
+    _resolvedAnswersByEngine[m]?[ticket];
+
+void markPendingTicket(Motolii m, int ticket) {
+  (_pendingTicketsByEngine[m] ??= <int>{}).add(ticket);
+}
+
+bool takePendingTicket(Motolii m, int ticket) =>
+    _pendingTicketsByEngine[m]?.remove(ticket) ?? false;
+
+void recordResolvedAnswer(Motolii m, int ticket, (int, String) result) {
+  final map = _resolvedAnswersByEngine[m] ??= <int, (int, String)>{};
+  if (map.length >= _maxResolvedAnswers) {
+    map.remove(map.keys.first);
+  }
+  map[ticket] = result;
+}
+
+void clearResolvedAnswers(Motolii m) {
+  _resolvedAnswersByEngine[m]?.clear();
+  _pendingTicketsByEngine[m]?.clear();
+}
+
 /// Runs one engine call on another isolate.
 Future<T> askEngine<T>(
   String lib,
@@ -35,19 +67,48 @@ Future<T> askEngine<T>(
   ),
 );
 
-// Media info cache (GStreamer discoverer, on another isolate).
+// Media info cache (GStreamer discoverer, on another isolate), keyed by path + mtime.
 final _mediaInfos = <String, Future<List<String>>>{};
-Future<List<String>> _mediaSaid(String lib, String file) =>
-    _mediaInfos[file] ??= askEngine(lib, [
-      file,
-    ], (b, w) => b.motolii_media_info(w[0]).toDartString().split(' '));
+const _maxMediaInfoCache = 512;
+Future<List<String>> _mediaSaid(String lib, String file) {
+  final stamp = File(file).statSync().modified.millisecondsSinceEpoch;
+  final key = '$file@$stamp';
+  final existing = _mediaInfos[key];
+  if (existing != null) return existing;
+  if (_mediaInfos.length >= _maxMediaInfoCache) {
+    _mediaInfos.remove(_mediaInfos.keys.first);
+  }
+  final future = askEngine(lib, [
+    file,
+  ], (b, w) => b.motolii_media_info(w[0]).toDartString().split(' '));
+  _mediaInfos[key] = future;
+  future.catchError((Object _) {
+    _mediaInfos.remove(key);
+    return const <String>[];
+  });
+  return future;
+}
 
 /// Duration in seconds. 0 for images or unreadable files.
 Future<double> mediaSecondsOf(String lib, String file) async =>
     switch (await _mediaSaid(lib, file)) {
-      final s when s.length >= 5 => double.parse(s[3]),
+      final s when s.length >= 5 => double.tryParse(s[3]) ?? 0,
       _ => 0,
     };
+
+({int wide, int high, double seconds, double rate})? _parseDocFacts(
+  List<String> said,
+) {
+  if (said.length < 4) return null;
+  final wide = int.tryParse(said[0]),
+      high = int.tryParse(said[1]),
+      seconds = double.tryParse(said[2]),
+      rate = double.tryParse(said[3]);
+  if (wide == null || high == null || seconds == null || rate == null) {
+    return null;
+  }
+  return (wide: wide, high: high, seconds: seconds, rate: rate);
+}
 
 /// Reads a project's properties without opening it. Writes its preview to [png].
 Future<({int wide, int high, double seconds, double rate})?> docFactsOf(
@@ -56,14 +117,7 @@ Future<({int wide, int high, double seconds, double rate})?> docFactsOf(
   String png,
 ) => askEngine(lib, [doc, png], (b, w) {
   final said = b.motolii_doc_properties(w[0], w[1]).toDartString().split(' ');
-  return said.length < 4
-      ? null
-      : (
-          wide: int.parse(said[0]),
-          high: int.parse(said[1]),
-          seconds: double.parse(said[2]),
-          rate: double.parse(said[3]),
-        );
+  return _parseDocFacts(said);
 });
 
 /// Reads properties for many projects in a single isolate so the native library
@@ -83,14 +137,7 @@ docFactsBatch(String lib, List<({String doc, String png})> items) {
               )
               .toDartString()
               .split(' ');
-          return said.length < 4
-              ? null
-              : (
-                  wide: int.parse(said[0]),
-                  high: int.parse(said[1]),
-                  seconds: double.parse(said[2]),
-                  rate: double.parse(said[3]),
-                );
+          return _parseDocFacts(said);
         }),
     ];
   });
@@ -99,7 +146,8 @@ docFactsBatch(String lib, List<({String doc, String png})> items) {
 Future<String> mediaInfoOf(String lib, String file) async {
   final said = await _mediaSaid(lib, file);
   if (said.length < 5) return '';
-  final rate = double.parse(said[2]), seconds = double.parse(said[3]);
+  final rate = double.tryParse(said[2]) ?? 0,
+      seconds = double.tryParse(said[3]) ?? 0;
   return [
     if (said[0] != '0') '${said[0]} × ${said[1]}',
     if (rate > 0)
@@ -112,7 +160,7 @@ Future<String> mediaInfoOf(String lib, String file) async {
 /// IRIS photosensitivity check (motolii_flashes, another isolate).
 /// Returns failing stretches as (from, to) in seconds. Empty = passes. Null = unreadable.
 Future<List<(double, double)>?> flashesOf(String lib, String video) async {
-  final folder = '$homeFolder/Library/Caches/Motolii/flashes';
+  final folder = '$userCacheFolder/flashes';
   final written = await askEngine(lib, [
     video,
     folder,
@@ -133,10 +181,19 @@ Future<List<(double, double)>?> flashesOf(String lib, String video) async {
     final at = [
       for (final s
           in (frames['TimeStampString'] as List? ?? const []).cast<String>())
-        s.split(':').fold<double>(0, (a, p) => a * 60 + double.parse(p)),
+        s
+            .split(':')
+            .fold<double>(0, (a, p) => a * 60 + (double.tryParse(p) ?? 0)),
     ];
+    final count = [
+      n.length,
+      luminance.length,
+      red.length,
+      pattern.length,
+      at.length,
+    ].reduce(math.min);
     final fails = <(double, double)>[];
-    for (var i = 0; i < n.length; i++) {
+    for (var i = 0; i < count; i++) {
       if (luminance[i] < 2 && red[i] < 2 && pattern[i] < 1) continue;
       if (fails.isNotEmpty &&
           i > 0 &&
@@ -184,6 +241,13 @@ class Motolii {
           Void Function(Pointer<Double>, Pointer<Double>, Pointer<Double>),
           void Function(Pointer<Double>, Pointer<Double>, Pointer<Double>)
         >('motolii_sys_load')
+      : null;
+  late final void Function(Pointer<Void>)? _engineFree =
+      _lib?.providesSymbol('motolii_free') == true
+      ? _lib!.lookupFunction<
+          Void Function(Pointer<Void>),
+          void Function(Pointer<Void>)
+        >('motolii_free')
       : null;
 
   /// Samples process CPU %, busiest-core CPU %, and system RAM % via Rust `sysinfo`.
@@ -245,13 +309,13 @@ class Motolii {
         liveSchemaJson = ptr.toDartString();
       }
     }
-    final home = '$dir/out/filament_webgpu'.toNativeUtf8(),
-        doc = document.toNativeUtf8();
-    c.MotoliiBindings(lib).motolii_home(home);
-    final m = c.MotoliiBindings(lib).motolii_open(doc, wide, high);
-    malloc
-      ..free(home)
-      ..free(doc);
+    final m = using((a) {
+      final home = '$dir/out/filament_webgpu'.toNativeUtf8(allocator: a);
+      final doc = document.toNativeUtf8(allocator: a);
+      final b = c.MotoliiBindings(lib);
+      b.motolii_home(home);
+      return b.motolii_open(doc, wide, high);
+    });
     if (m == nullptr) return null;
     return Motolii._(lib, m, path, '$dir/out/filament_webgpu').._listen();
   }
@@ -375,7 +439,7 @@ class Motolii {
     ),
   );
 
-  String get answerWhy => _answerWhy(handle).toDartString();
+  String get answerWhy => isClosed ? '' : _answerWhy(handle).toDartString();
 
   /// Resolves a relative project path to absolute, with forward slashes ([slashed]: Windows' toFilePath gives backslashes).
   String whole(String file) =>
@@ -476,7 +540,10 @@ class Motolii {
         if (layoutSize >= 2) timeLayout = _timeBuf!.asTypedList(layoutSize);
       }
       if (_hasTimeNumbers || _hasTimeLayout) {
-        if (layoutSize >= 2) {
+        if (layoutSize < 2) {
+          timeLayout = Float64List(0);
+          timeIndex = const {};
+        } else {
           final n = timeLayout[1].toInt();
           final base = 2 + n;
           // Where each layer's numbers lie depends on the layers and their order alone: the index is made
@@ -510,7 +577,12 @@ class Motolii {
     if (which & 8 != 0) {
       for (final t in [...waiting.keys]) {
         final a = _answer(handle, t);
-        if (a >= 0) waiting.remove(t)!.complete((a, answerWhy));
+        if (a >= 0) {
+          final result = (a, answerWhy);
+          recordResolvedAnswer(this, t, result);
+          takePendingTicket(this, t);
+          waiting.remove(t)!.complete(result);
+        }
       }
     }
     if (which & 7 != 0) {
@@ -534,6 +606,7 @@ class Motolii {
   /// JSON (logged).
   Map<String, dynamic>? _read(int which, int since, {int? unlessAt}) {
     final p = _snapshot(handle, which, since, _version);
+    if (p == nullptr) return null;
     try {
       final length = p.length;
       return length == 0 || _version.value == unlessAt
@@ -548,7 +621,13 @@ class Motolii {
       );
       return null;
     } finally {
-      malloc.free(p);
+      // C++ allocates snapshots with strdup() (CRT malloc); free via engine CRT
+      // so Windows never passes a CRT pointer to CoTaskMemFree (malloc.free).
+      if (_engineFree case final freeFn?) {
+        freeFn(p.cast<Void>());
+      } else {
+        malloc.free(p);
+      }
     }
   }
 
@@ -584,6 +663,7 @@ class Motolii {
     // Complete all pending ticket waiters so ProjectReader._afters never leaks across closes.
     final pending = waiting.values.toList();
     waiting.clear();
+    clearResolvedAnswers(this);
     for (final c in pending) {
       if (!c.isCompleted) c.complete((0, 'closed'));
     }

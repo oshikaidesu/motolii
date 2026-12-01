@@ -9,7 +9,7 @@ import 'package:motolii/storage/disk.dart' show existsFile, modifiedOf;
 import 'package:motolii/storage/folder_entries.dart' show folderThere;
 import 'package:motolii/storage/script_files.dart' show linesOf, textOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
-    show copyFile, makeFolder, writeText;
+    show copyFile, makeFolder, makeFolderOf, writeText;
 import 'package:motolii/workspace/state/document/expression_engine.dart'
     show supportedIn;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
@@ -55,8 +55,16 @@ String vismPackDir(String path) {
 
 typedef _FileMeta = ({String firstLine, List<String> head, bool isThree});
 
+const _maxCodeCardsCache = 256;
 final _vismPackCache = <String, ((int, int), VismPackInfo?)>{};
 final _fileMetaCache = <String, (int, _FileMeta)>{};
+
+void _putBounded<K, V>(Map<K, V> cache, K key, V value) {
+  if (!cache.containsKey(key) && cache.length >= _maxCodeCardsCache) {
+    cache.remove(cache.keys.first);
+  }
+  cache[key] = value;
+}
 
 /// Clears mtime-backed caches for Vism packs and card code file headers.
 void clearEffectCodeCardsCache() {
@@ -90,7 +98,7 @@ _FileMeta _fileMetaOf(String file) {
       head: head,
       isThree: text.contains('fragmentShader'),
     );
-    _fileMetaCache[file] = (stamp, meta);
+    _putBounded(_fileMetaCache, file, (stamp, meta));
     return meta;
   } catch (_) {
     return const (firstLine: '', head: [], isThree: false);
@@ -109,14 +117,23 @@ VismPackInfo? readVismPack(String path) {
   if (cached != null && cached.$1 == stamp) return cached.$2;
   final hasManifest = stamp.$2 >= 0;
   if (!hasManifest && !folderThere(dir)) {
-    _vismPackCache[dir] = (stamp, null);
+    _putBounded(_vismPackCache, dir, (stamp, null));
     return null;
   }
   final folder = dir.split('/').last;
   final folderStem = folder.endsWith('.vism')
       ? folder.substring(0, folder.length - 5)
       : folder;
-  String resolve(String rel) => rel.startsWith('/') ? rel : '$dir/$rel';
+  String? resolve(String rel) {
+    final norm = rel.replaceAll(r'\', '/');
+    if (norm.isEmpty ||
+        norm.startsWith('/') ||
+        RegExp(r'^[A-Za-z]:').hasMatch(norm) ||
+        norm.split('/').contains('..')) {
+      return null;
+    }
+    return '$dir/$norm';
+  }
 
   var name = folderStem;
   String? uiFile;
@@ -133,13 +150,13 @@ VismPackInfo? readVismPack(String path) {
       if (decoded['ui'] is String &&
           (decoded['ui'] as String).trim().isNotEmpty) {
         final cand = resolve((decoded['ui'] as String).trim());
-        if (existsFile(cand)) uiFile = cand;
+        if (cand != null && existsFile(cand)) uiFile = cand;
       }
       if (decoded['steps'] is List) {
         for (final s in decoded['steps'] as List) {
           if (s is String && s.trim().isNotEmpty) {
             final cand = resolve(s.trim());
-            if (existsFile(cand)) steps.add(cand);
+            if (cand != null && existsFile(cand)) steps.add(cand);
           }
         }
       }
@@ -185,7 +202,7 @@ VismPackInfo? readVismPack(String path) {
     readmeFile: readmeFile,
     exampleFile: exampleFile,
   );
-  _vismPackCache[dir] = (stamp, info);
+  _putBounded(_vismPackCache, dir, (stamp, info));
   return info;
 }
 
@@ -230,10 +247,13 @@ bool isTemporaryCodeFile(String file) {
   String title,
   List<String> names,
 ) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return null;
   if (title == 'Script') {
     final script = m.word(thing, 'script');
-    if (_code.hasMatch(script)) return (word: script, slot: 'script');
+    if (_code.hasMatch(script) && existsFile(codeSource(script))) {
+      return (word: script, slot: 'script');
+    }
     // Stage script can list several space-separated shader/JSON files.
     for (final w in WorkspaceController.fxFiles(script)) {
       if (_code.hasMatch(w)) return (word: w, slot: 'script');
@@ -316,23 +336,33 @@ String? codeFileOf(String fx, String title, List<String> names) {
   return best?.$1;
 }
 
+/// Extracts the card/shelf title from a code file's first line (`// Title: …`),
+/// ignoring parameter directives (`// --...`). Returns null when absent.
+String? codeHeadTitleOf(String firstLine) {
+  if (firstLine.startsWith('// ') &&
+      !firstLine.startsWith('// --') &&
+      firstLine.contains(':')) {
+    return firstLine.substring(3, firstLine.indexOf(':'));
+  }
+  return null;
+}
+
 /// The card title for an effect file (matches doc_fx_title).
 /// First-line name ("// Repeater: …"), else filename with _ → space.
 String codeTitleOf(String w) {
   final file = codeSource(w),
       stem = w.split('/').last.replaceFirst(RegExp(r'\.[^.]*$'), '');
   if (isVismPackPath(file)) {
-    return readVismPack(file)?.name ??
-        file.substring(0, file.lastIndexOf('/')).split('/').last;
+    final packRoot = vismPackDir(file);
+    final fallback = packRoot.split('/').last;
+    return readVismPack(file)?.name ?? fallback;
   }
   if (file != w) {
     return '${codeTitleOf(file)} ${stem.substring(stem.lastIndexOf('~') + 1)}';
   }
   if (w.endsWith('.fs')) return stem;
-  final first = _fileMetaOf(file).firstLine;
-  if (first.startsWith('// ') && first.contains(':')) {
-    return first.substring(3, first.indexOf(':'));
-  }
+  final head = codeHeadTitleOf(_fileMetaOf(file).firstLine);
+  if (head != null) return head;
   final t = stem.replaceAll('_', ' ');
   return t.isEmpty ? t : t[0].toUpperCase() + t.substring(1);
 }
@@ -348,7 +378,9 @@ String codeSource(String w) {
 
 /// Whether [word] is the user's own copy, used by no other card on any layer.
 bool codeAlone(WorkspaceController ws, int thing, String word, String slot) {
-  final m = ws.inside!, file = codeSource(word);
+  final m = ws.inside;
+  if (m == null) return false;
+  final file = codeSource(word);
   if (!file.startsWith('$motoliiOwn/programs/$slot/')) return false;
   for (final t in m.layers) {
     for (final w in WorkspaceController.fxFiles(m.word(t, slot))) {
@@ -366,7 +398,11 @@ bool codeAlone(WorkspaceController ws, int thing, String word, String slot) {
   String word,
   String slot,
 ) {
-  final m = ws.inside!, file = codeSource(word);
+  final m = ws.inside;
+  if (m == null) {
+    throw StateError('Cannot copy effect file without an open project');
+  }
+  final file = codeSource(word);
   final dir =
       '$motoliiOwn/programs/$slot/${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
   late final String to, said;
@@ -375,7 +411,7 @@ bool codeAlone(WorkspaceController ws, int thing, String word, String slot) {
     final packName = packRoot.split('/').last;
     final destPack = packRoot.endsWith('.vism') ? '$dir/$packName' : dir;
     makeFolder(destPack);
-    codeBeside(packRoot, word, destPack);
+    codeBeside(file, word, destPack);
     if (existsFile('$packRoot/vism.json')) {
       copyFile('$packRoot/vism.json', '$destPack/vism.json');
     }
@@ -394,21 +430,43 @@ bool codeAlone(WorkspaceController ws, int thing, String word, String slot) {
     codeBeside(file, word, dir);
     copyFile(file, to);
   }
-  // Joined the way doc_fx_join does. An entry keeps the ID in front of its file, which its values are kept under.
-  final fx = [
-    for (final e in WorkspaceController.fxEntries(m.word(thing, slot)))
-      WorkspaceController.fxFile(e) == word
-          ? '${e.substring(0, e.length - word.length)}$said'
-          : e,
-  ].join(' ');
-  m.later('say', layer: thing, name: slot, word: fx);
+  // Single-file slots (`file`, e.g. Behaviour stem like "wiggle" -> full path)
+  // replace the slot directly; multi-entry slots (`fx`, `script`, `audio_fx`)
+  // preserve sibling entries and any 6-hex instance ID prefix.
+  if (slot == 'file') {
+    m.later('say', layer: thing, name: slot, word: said);
+  } else {
+    final fx = WorkspaceController.replaceSlotEntry(
+      m.word(thing, slot),
+      word,
+      said,
+    );
+    m.later('say', layer: thing, name: slot, word: fx);
+  }
   return (said, to, m.later('code', word: to));
+}
+
+const _slashTitleExts = {
+  '.wgsl',
+  '.js',
+  '.mjs',
+  '.ts',
+  '.glsl',
+  '.frag',
+  '.vert',
+};
+
+/// Whether [file] uses `//` line comments and can store a first-line `// Name:` title.
+bool codeHasSlashTitle(String file) {
+  final lower = codeSource(file).toLowerCase();
+  final dot = lower.lastIndexOf('.');
+  return dot >= 0 && _slashTitleExts.contains(lower.substring(dot));
 }
 
 /// Whether the card's title comes from the code's first line (and can therefore be renamed).
 bool codeNamedInText(String word, String slot) =>
     slot == 'fx' &&
-    !word.endsWith('.fs') &&
+    codeHasSlashTitle(word) &&
     !isVismPackPath(word) &&
     codeSource(word) == word;
 
@@ -416,9 +474,7 @@ bool codeNamedInText(String word, String slot) =>
 String codeRenamed(String text, String name) {
   final end = text.indexOf('\n'),
       first = end < 0 ? text : text.substring(0, end);
-  if (first.startsWith('// ') &&
-      !first.startsWith('// --') &&
-      first.contains(':')) {
+  if (codeHeadTitleOf(first) != null) {
     return '// $name${text.substring(first.indexOf(':'))}';
   }
   return '// $name:\n$text';
@@ -443,13 +499,21 @@ void codeRename(
   String name,
   void Function(bool done, String why) told,
 ) {
+  if (ws.inside == null) {
+    told(false, 'No project open');
+    return;
+  }
   final file = codeSource(word), text = codeRenamed(textOf(file), name.trim());
   if (codeAlone(ws, thing, word, slot)) {
     writeText(file, text);
     return codeWritten(ws, file, told);
   }
   final (_, to, read) = codeCopyOwn(ws, thing, word, slot);
-  ws.after(read, (_, _) {
+  ws.after(read, (done, why) {
+    if (!done) {
+      told(false, why);
+      return;
+    }
     writeText(to, text);
     codeWritten(ws, to, told);
   });
@@ -457,25 +521,39 @@ void codeRename(
 
 /// Copies companion files (ISF .vs, Vism pack ui & steps, first.tsv, images) to [dir].
 void codeBeside(String from, String word, String dir) {
-  final home = from.substring(0, from.lastIndexOf('/'));
-  if (isVismPackPath(from)) {
+  final slash = from.lastIndexOf('/');
+  if (slash < 0) return;
+  final isPack = isVismPackPath(from);
+  final home = isPack ? vismPackDir(from) : from.substring(0, slash);
+  if (isPack) {
     final pack = readVismPack(from);
     if (pack != null) {
+      final rootPrefix = home.endsWith('/') ? home : '$home/';
+      void copyRelative(String src) {
+        final rel = src.startsWith(rootPrefix)
+            ? src.substring(rootPrefix.length)
+            : src.split('/').last;
+        final dest = '$dir/$rel';
+        makeFolderOf(dest);
+        copyFile(src, dest);
+      }
+
       if (pack.uiFile case final ui?) {
-        copyFile(ui, '$dir/${ui.split('/').last}');
+        copyRelative(ui);
       }
       if (pack.readmeFile case final md?) {
-        copyFile(md, '$dir/${md.split('/').last}');
+        copyRelative(md);
       }
       if (pack.exampleFile case final ex?) {
-        copyFile(ex, '$dir/${ex.split('/').last}');
+        copyRelative(ex);
       }
       for (final step in pack.steps) {
-        copyFile(step, '$dir/${step.split('/').last}');
+        copyRelative(step);
         if (step.endsWith('.fs')) {
           final vs = step.replaceFirst(RegExp(r'\.fs$'), '.vs');
-          if (existsFile(vs)) copyFile(vs, '$dir/${vs.split('/').last}');
+          if (existsFile(vs)) copyRelative(vs);
         }
+        shelfCopyImages(step, dir);
       }
     }
   }
@@ -493,7 +571,7 @@ void codeBeside(String from, String word, String dir) {
       writeText('$dir/first.tsv', '${lines.join('\n')}\n');
     }
   }
-  shelfCopyImages(from, dir);
+  if (!isPack) shelfCopyImages(from, dir);
 }
 
 /// View state for the Code tab: folded cell titles, active sub-tabs, and the last-requested card.
@@ -530,10 +608,17 @@ void codeWritten(
   WorkspaceController ws,
   String file,
   void Function(bool done, String why) told,
-) => ws.after(ws.inside!.later('code', word: file), (done, why) {
-  told(done, why);
-  ws.reread();
-});
+) {
+  final m = ws.inside;
+  if (m == null) {
+    told(false, 'No project open');
+    return;
+  }
+  ws.after(m.later('code', word: file), (done, why) {
+    told(done, why);
+    ws.reread();
+  });
+}
 
 List<String> _head(String file) => _fileMetaOf(file).head;
 

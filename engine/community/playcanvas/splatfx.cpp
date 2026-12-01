@@ -6,6 +6,7 @@
 #include <quickjs.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -14,13 +15,13 @@
 #include <fstream>
 #include <iterator>
 #include <mutex>
-#include <regex>
 #include <sstream>
 #include <system_error>
 
 #include "base/cache_folder.h"
 #include "base/file_read.h"
 #include "base/hash.h"
+#include "community/glsl/glsl_frontend.h"
 #include "shelf/shelf_folders.h"
 
 namespace motolii {
@@ -32,10 +33,22 @@ namespace {
 // and splatfx_base.js beside this file. Read once each; the text never
 // changes at runtime.
 const std::string& splatfx_stub(const char* name) {
+  static std::mutex lock;
   static std::map<std::string, std::string> cache;
+  std::lock_guard<std::mutex> hold(lock);
   if (auto it = cache.find(name); it != cache.end()) return it->second;
   return cache[name] = read_text(
              doc_engine((std::string("community/playcanvas/") + name).c_str()));
+}
+
+std::string js_escape_single(const std::string& s) {
+  std::string out;
+  out.reserve(s.size());
+  for (char c : s) {
+    if (c == '\\' || c == '\'') out.push_back('\\');
+    out.push_back(c);
+  }
+  return out;
 }
 
 }  // namespace
@@ -97,7 +110,7 @@ SplatEffect::SplatEffect(const std::string& file) : own(new Own) {
   // creates a script.
   const std::string wrap =
       "import * as m from '" +
-      std::filesystem::absolute(file).generic_string() +
+      js_escape_single(std::filesystem::absolute(file).generic_string()) +
       "';\n"
       "const C = Object.values(m).find(v => typeof v === 'function' && "
       "v.prototype && v.prototype.getShaderGLSL);\n"
@@ -109,7 +122,9 @@ SplatEffect::SplatEffect(const std::string& file) : own(new Own) {
     return;
   }
   JS_FreeValue(cx, ran);
-  for (JSContext* job; JS_ExecutePendingJob(own->rt, &job) > 0;) {
+  JSContext* job = nullptr;
+  for (int guard = 0; guard < 10000 && JS_ExecutePendingJob(own->rt, &job) > 0;
+       ++guard) {
   }
   JSValue g = JS_GetGlobalObject(cx);
   own->effect = JS_GetPropertyStr(cx, g, "__effect");
@@ -130,8 +145,11 @@ SplatEffect::SplatEffect(const std::string& file) : own(new Own) {
   const std::string text = read_text(file);
   JSPropertyEnum* props = nullptr;
   uint32_t count = 0;
-  JS_GetOwnPropertyNames(cx, &props, &count, own->effect,
-                         JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY);
+  if (JS_GetOwnPropertyNames(cx, &props, &count, own->effect,
+                             JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
+    props = nullptr;
+    count = 0;
+  }
   for (uint32_t i = 0; i < count; ++i) {
     const char* key = JS_AtomToCString(cx, props[i].atom);
     const std::string name = key ? key : "";
@@ -140,14 +158,40 @@ SplatEffect::SplatEffect(const std::string& file) : own(new Own) {
         name == "enabled")
       continue;
     double low = 0, high = 1;
-    // Matches a doc comment of the form /** ... @range [a, b] ... */ followed
-    // by name = ...
-    std::smatch r;
-    if (std::regex_search(text, r,
-                          std::regex("@range\\s*\\[\\s*(-?[\\d.]+)\\s*,\\s*(-?["
-                                     "\\d.]+)\\s*\\][^/]*\\*/\\s*" +
-                                     name + "\\s*=")))
-      low = std::stod(r[1]), high = std::stod(r[2]);
+    // Matches `/** ... @range [a, b] ... */ name =` without regex.
+    for (size_t pos = 0; (pos = text.find("@range", pos)) != std::string::npos;
+         pos += 6) {
+      size_t p = pos + 6;
+      auto ws = [&] {
+        while (p < text.size() && std::isspace((unsigned char)text[p])) ++p;
+      };
+      ws();
+      if (p >= text.size() || text[p] != '[') continue;
+      char* e1 = nullptr;
+      const double a = std::strtod(text.c_str() + p + 1, &e1);
+      if (!e1 || e1 == text.c_str() + p + 1) continue;
+      p = (size_t)(e1 - text.c_str());
+      ws();
+      if (p >= text.size() || text[p] != ',') continue;
+      char* e2 = nullptr;
+      const double b = std::strtod(text.c_str() + p + 1, &e2);
+      if (!e2 || e2 == text.c_str() + p + 1) continue;
+      p = (size_t)(e2 - text.c_str());
+      ws();
+      if (p >= text.size() || text[p] != ']') continue;
+      const size_t close = text.find("*/", p + 1);
+      if (close == std::string::npos) continue;
+      if (text.find('/', p + 1) < close) continue;
+      p = close + 2;
+      ws();
+      if (text.compare(p, name.size(), name) != 0) continue;
+      p += name.size();
+      ws();
+      if (p < text.size() && text[p] == '=') {
+        low = a, high = b;
+        break;
+      }
+    }
     JSValue v = JS_GetPropertyStr(cx, own->effect, name.c_str());
     const auto parameter = [&](const std::string& n, const std::string& label,
                                const std::string& group, double usual,
@@ -179,6 +223,7 @@ SplatEffect::SplatEffect(const std::string& file) : own(new Own) {
     }
     JS_FreeValue(cx, v);
   }
+  for (uint32_t i = 0; i < count; ++i) JS_FreeAtom(cx, props[i].atom);
   js_free(cx, props);
 }
 
@@ -238,25 +283,32 @@ std::vector<std::pair<std::string, std::vector<float>>> SplatEffect::uniforms(
   JSValue said = JS_GetPropertyStr(cx, own->effect, "__uniforms");
   JSPropertyEnum* props = nullptr;
   uint32_t count = 0;
-  JS_GetOwnPropertyNames(cx, &props, &count, said,
-                         JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY);
-  for (uint32_t i = 0; i < count; ++i) {
-    const char* key = JS_AtomToCString(cx, props[i].atom);
-    JSValue a = JS_GetProperty(cx, said, props[i].atom);
-    int64_t len = 0;
-    JS_GetLength(cx, a, &len);
-    std::vector<float> floats;
-    for (int64_t j = 0; j < len; ++j) {
-      JSValue x = JS_GetPropertyUint32(cx, a, (uint32_t)j);
-      double d = 0;
-      JS_ToFloat64(cx, &d, x);
-      floats.push_back((float)d);
-      JS_FreeValue(cx, x);
+  if (JS_GetOwnPropertyNames(cx, &props, &count, said,
+                             JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) == 0) {
+    for (uint32_t i = 0; i < count; ++i) {
+      const char* key = JS_AtomToCString(cx, props[i].atom);
+      JSValue a = JS_GetProperty(cx, said, props[i].atom);
+      int64_t len = 0;
+      if (JS_GetLength(cx, a, &len) == 0 && len > 0) {
+        len = std::min<int64_t>(len, 1024);
+        std::vector<float> floats;
+        floats.reserve((size_t)len);
+        for (int64_t j = 0; j < len; ++j) {
+          JSValue x = JS_GetPropertyUint32(cx, a, (uint32_t)j);
+          double d = 0;
+          JS_ToFloat64(cx, &d, x);
+          floats.push_back((float)d);
+          JS_FreeValue(cx, x);
+        }
+        out.push_back({key ? key : "", std::move(floats)});
+      } else {
+        out.push_back({key ? key : "", {}});
+      }
+      JS_FreeCString(cx, key), JS_FreeValue(cx, a);
     }
-    out.push_back({key ? key : "", floats});
-    JS_FreeCString(cx, key), JS_FreeValue(cx, a);
+    for (uint32_t i = 0; i < count; ++i) JS_FreeAtom(cx, props[i].atom);
+    js_free(cx, props);
   }
-  js_free(cx, props);
   JS_FreeValue(cx, said);
   return out;
 }
@@ -308,9 +360,31 @@ std::vector<uint8_t> compile_filamat_cached(const std::string& text,
       (const uint8_t*)package.getData() + package.getSize());
   std::error_code e;
   std::filesystem::create_directories(dir, e);
-  std::ofstream(cached, std::ios::binary)
-      .write((const char*)bytes.data(), (std::streamsize)bytes.size());
+  const std::filesystem::path tmp = cached.string() + ".tmp";
+  {
+    std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+    f.write((const char*)bytes.data(), (std::streamsize)bytes.size());
+    f.flush();
+    if (f.good()) std::filesystem::rename(tmp, cached, e);
+    if (e) std::filesystem::remove(tmp, e);
+  }
   return bytes;
+}
+// Maps a glslang-reflected GLSL type to a Filament .mat parameter type.
+std::string filament_param_type(const std::string& glslType) {
+  if (glslType == "vec2") return "float2";
+  if (glslType == "vec3") return "float3";
+  if (glslType == "vec4") return "float4";
+  if (glslType == "ivec2") return "int2";
+  if (glslType == "ivec3") return "int3";
+  if (glslType == "ivec4") return "int4";
+  if (glslType == "uvec2") return "uint2";
+  if (glslType == "uvec3") return "uint3";
+  if (glslType == "uvec4") return "uint4";
+  if (glslType == "bvec2") return "bool2";
+  if (glslType == "bvec3") return "bool3";
+  if (glslType == "bvec4") return "bool4";
+  return glslType;
 }
 }  // namespace
 
@@ -320,41 +394,41 @@ std::vector<uint8_t> splat_effect_look(const std::string& mat,
                                        utils::JobSystem& jobs,
                                        std::string& why) {
   // FNV-1a hash of both texts names the cache file.
-  const uint64_t hash = fnv1a64(mat + "\x01" + glsl);
+  const uint64_t hash = fnv1a64("splatfx 2\x01" + mat + "\x01" + glsl);
   const std::filesystem::path dir = cache_folder("splatfx");
   char name[40];
   std::snprintf(name, sizeof name, "%016llx.filamat", (unsigned long long)hash);
   const std::filesystem::path cached = dir / name;
   if (std::error_code wrong; std::filesystem::exists(cached, wrong))
     return read_bytes(cached);
-  // Turn each uniform declaration in the GLSL into a material parameter, and
-  // define a macro so that the GLSL still refers to it by its own name. All
-  // other lines are kept as they are.
-  std::string params, names, code;
-  std::istringstream lines(glsl);
-  const std::regex uniform(
-      R"(^\s*uniform\s+(?:highp\s+|mediump\s+|lowp\s+)?(float|vec2|vec3|vec4|int|mat3|mat4)\s+(\w+)\s*;)");
-  for (std::string line; std::getline(lines, line);) {
-    std::smatch u;
-    if (!std::regex_search(line, u, uniform)) {
-      code += line + "\n";
-      continue;
-    }
-    const std::string t = u[1], n = u[2];
-    const std::string type = t == "vec2"   ? "float2"
-                             : t == "vec3" ? "float3"
-                             : t == "vec4" ? "float4"
-                                           : t;
-    params += "        { type : " + type + ", name : " + n + " },\n";
-    names += "#define " + n + " materialParams." + n + "\n";
+  // Reflect uniform declarations via real glslang (handles precision, arrays,
+  // multi-declarators, #ifdef, and comments) and rewrite uniform references to
+  // Filament's materialParams without leaking #define macros into points.mat.
+  static const std::string kSplatBuiltins =
+      "void gsplatMakeSpherical(inout vec3 scale, float size);\n"
+      "float gsplatGetSizeFromScale(vec3 scale);\n";
+  GlslReflection refl;
+  if (!glsl_reflect(glsl, /*isVertex=*/true, "", kSplatBuiltins, nullptr, refl,
+                    why))
+    return {};
+  std::string params;
+  std::map<std::string, std::string> renames;
+  for (const auto& u : refl.uniforms) {
+    std::string type = filament_param_type(u.type);
+    if (u.arraySize > 1) type += "[" + std::to_string(u.arraySize) + "]";
+    params += "        { type : " + type + ", name : " + u.name + " },\n";
+    renames[u.name] = "materialParams." + u.name;
   }
+  const std::string stripped = glsl_strip_decls(
+      refl.preprocessed, /*stripUniforms=*/true, /*stripVaryings=*/false);
+  const std::string code = glsl_rename_idents(stripped, renames);
   std::string text = mat;
   const size_t list = text.find("parameters : [");
   const size_t at = text.find("//@effect");
   if (list == std::string::npos || at == std::string::npos)
     return why = "points.mat has no place for an effect",
            std::vector<uint8_t>{};
-  text.insert(at, "#define SPLAT_EFFECT\n" + names + code + "\n");
+  text.insert(at, "#define SPLAT_EFFECT\n" + code + "\n");
   text.insert(list + 14, "\n" + params);
   return compile_filamat_cached(
       text, dir, cached, jobs, "the effect's look: ",

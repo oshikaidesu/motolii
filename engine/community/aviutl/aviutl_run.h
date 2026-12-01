@@ -24,8 +24,9 @@ namespace motolii {
 // the same layer stack. Failures are printed to stderr and stored in
 // AviutlRun::trouble. A shader that cannot be built is reported as "not yet"
 // when the script uses it.
-std::shared_ptr<AviutlRun> aviutl_open(Stage& s, const std::string& file,
-                                       lua_State* with = nullptr);
+std::shared_ptr<AviutlRun> aviutl_open(
+    Stage& s, const std::string& file,
+    const std::shared_ptr<lua_State>& with = {});
 
 // Runs one frame of the script. `from` (w x h) becomes the script's object, the
 // parameter values and the obj fields are set, and the script is executed. The

@@ -1,15 +1,15 @@
-// Automatic single-pass WGSL fusion and static spill/bypass analysis.
+// Automatic single-pass WGSL fusion and static spill/bypass analysis powered by
+// Dawn's Tint WGSL AST/Sem frontend (zero regex).
 // 詳細: docs/design/effect_pipeline.md
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
-#include <regex>
-#include <set>
 #include <string>
 #include <vector>
 
+#include "community/isf/wgsl_frontend.h"
 #include "gpu/screen_interop.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/effects/screen_pool.h"
@@ -17,182 +17,6 @@
 namespace motolii {
 
 namespace {
-
-bool is_ident(char c) { return std::isalnum((unsigned char)c) || c == '_'; }
-
-// Replaces whole-word occurrences of `from` with `to`, skipping member names
-// after `.` so struct field names are never renamed.
-std::string replace_ident(const std::string& src, const std::string& from,
-                          const std::string& to) {
-  if (from.empty() || from == to) return src;
-  std::string out;
-  out.reserve(src.size() + 64);
-  size_t pos = 0;
-  while (true) {
-    const size_t hit = src.find(from, pos);
-    if (hit == std::string::npos) {
-      out.append(src, pos, std::string::npos);
-      break;
-    }
-    const bool leftOk =
-        hit == 0 || (!is_ident(src[hit - 1]) && src[hit - 1] != '.');
-    const size_t after = hit + from.size();
-    const bool rightOk = after >= src.size() || !is_ident(src[after]);
-    if (leftOk && rightOk) {
-      out.append(src, pos, hit - pos);
-      out.append(to);
-    } else {
-      out.append(src, pos, after - pos);
-    }
-    pos = after;
-  }
-  return out;
-}
-
-// Strips `@builtin(...)` and `@location(...)` attributes from a struct block
-// so SkSL's FSIn/FSOut can be used as plain structs inside a fused module.
-std::string strip_io_attrs(const std::string& s) {
-  static const std::regex kAttr(R"(@(?:builtin|location)\s*\([^)]*\)\s*)");
-  return std::regex_replace(s, kAttr, "");
-}
-
-// Removes all `diagnostic(...);` lines, `@group(...) @binding(...) var...;`
-// declarations, and synthetic `frame_level`/`frame_sample` helpers before
-// embedding a WGSL module into a fused shader.
-std::string strip_module_header(const std::string& wgsl) {
-  static const std::regex kDiag(R"(diagnostic\s*\([^)]*\)\s*;)");
-  static const std::regex kBind(
-      R"(@group\(\s*\d+u?\s*\)\s*@binding\(\s*\d+u?\s*\)\s*var(?:<\s*uniform\s*>)?[^;]*;)");
-  static const std::regex kFrameHelper(
-      R"(fn\s+frame_(?:level|sample)\s*\([^)]*\)\s*->\s*vec4(?:f|<f32>)\s*\{[^}]*\})");
-  std::string out = std::regex_replace(wgsl, kDiag, "");
-  out = std::regex_replace(out, kBind, "");
-  return std::regex_replace(out, kFrameHelper, "");
-}
-
-// Finds the matching `}` for the `{` at `openPos`, or npos if unbalanced.
-size_t find_matching_brace(const std::string& s, size_t openPos) {
-  int depth = 0;
-  for (size_t i = openPos; i < s.size(); ++i) {
-    if (s[i] == '{')
-      ++depth;
-    else if (s[i] == '}' && --depth == 0)
-      return i;
-  }
-  return std::string::npos;
-}
-
-// Collects top-level struct, fn, const, and var names declared at brace depth 0
-// (excluding `main`).
-std::vector<std::string> collect_top_decls(const std::string& src) {
-  std::vector<std::string> names;
-  std::set<std::string> seen;
-  int depth = 0;
-  const auto push = [&](const std::string& n) {
-    if (!n.empty() && n != "main" && seen.insert(n).second) names.push_back(n);
-  };
-  for (size_t i = 0; i < src.size(); ++i) {
-    if (src[i] == '/' && i + 1 < src.size() && src[i + 1] == '/') {
-      while (i < src.size() && src[i] != '\n') ++i;
-      continue;
-    }
-    if (src[i] == '{') {
-      ++depth;
-      continue;
-    }
-    if (src[i] == '}') {
-      if (depth > 0) --depth;
-      continue;
-    }
-    if (depth != 0) continue;
-    for (const char* kw : {"struct", "fn", "const", "var"}) {
-      const size_t klen = std::strlen(kw);
-      if (i + klen < src.size() && src.compare(i, klen, kw) == 0 &&
-          (i == 0 || !is_ident(src[i - 1])) && !is_ident(src[i + klen])) {
-        size_t j = i + klen;
-        // Skip optional address space on `var<private>`.
-        if (kw[0] == 'v' && j < src.size() && src[j] == '<') {
-          const size_t close = src.find('>', j);
-          if (close != std::string::npos) j = close + 1;
-        }
-        while (j < src.size() && std::isspace((unsigned char)src[j])) ++j;
-        const size_t start = j;
-        while (j < src.size() && is_ident(src[j])) ++j;
-        if (j > start) push(src.substr(start, j - start));
-        i = j;
-        break;
-      }
-    }
-  }
-  return names;
-}
-
-// Rewrites a single pointwise node `k` into helper definitions plus a callable
-// `fn _n{k}_run(_frag: vec4<f32>, _uv: vec2<f32>) -> vec4<f32>`.
-bool emit_node_wgsl(const ScreenFx& fx, size_t k, std::string& outBody,
-                    std::string& outStructType) {
-  std::string body = strip_module_header(fx.wgsl);
-  const size_t samplePos = body.find(fx.sampleExpr);
-  if (samplePos == std::string::npos) return false;
-  body.replace(samplePos, fx.sampleExpr.size(), "_m_in");
-
-  // Remove `@fragment fn main(...) { ... }` from SkSL nodes (we call
-  // `_n{k}_skslMain` directly) or convert generic `@fragment fn main(...)`
-  // into a plain function.
-  const std::string pfx = "_n" + std::to_string(k) + "_";
-  const std::regex kFragMain(R"(@fragment\s+fn\s+main\s*\()");
-  std::smatch m;
-  if (!std::regex_search(body, m, kFragMain)) return false;
-  const size_t mStart = (size_t)m.position();
-  const size_t mBrace = body.find('{', mStart);
-  if (mBrace == std::string::npos) return false;
-  const size_t mEnd = find_matching_brace(body, mBrace);
-  if (mEnd == std::string::npos) return false;
-
-  std::string mainWrapper;
-  if (fx.pointwiseSksl) {
-    body.erase(mStart, mEnd - mStart + 1);
-    body = strip_io_attrs(body);
-    mainWrapper = "fn " + pfx +
-                  "run(_frag: vec4<f32>, _uv: vec2<f32>) -> vec4<f32> {\n"
-                  "  var _in: " +
-                  pfx +
-                  "FSIn;\n  _in.sk_FragCoord = _frag;\n  var _out: " + pfx +
-                  "FSOut;\n  " + pfx +
-                  "_skslMain(_in, &_out);\n  return _out.sk_FragColor;\n}\n";
-  } else {
-    // Parse parameter names from `@fragment fn main(...) -> ... {`
-    const std::string head = body.substr(mStart, mBrace - mStart);
-    const std::string fnBody = body.substr(mBrace, mEnd - mBrace + 1);
-    body.erase(mStart, mEnd - mStart + 1);
-    std::smatch pf, pu;
-    const std::regex kPosParam(R"(@builtin\(\s*position\s*\)\s*(\w+)\s*:)");
-    const std::regex kUvParam(R"(@location\(\s*0u?\s*\)\s*(\w+)\s*:)");
-    std::string fragName = "_unused_frag", uvName = "_unused_uv";
-    if (std::regex_search(head, pf, kPosParam)) fragName = pf[1];
-    if (std::regex_search(head, pu, kUvParam)) uvName = pu[1];
-    mainWrapper = "fn " + pfx + "run(" + fragName + ": vec4<f32>, " + uvName +
-                  ": vec2<f32>) -> vec4<f32> " + fnBody + "\n";
-  }
-
-  // Prefix all top-level declarations (structs, fns, consts, vars) so fused
-  // nodes never collide on names like `Knobs`, `effect__h4f2`, `hash`, etc.
-  const std::vector<std::string> decls = collect_top_decls(body);
-  for (const std::string& d : decls) {
-    body = replace_ident(body, d, pfx + d);
-    if (!fx.pointwiseSksl) mainWrapper = replace_ident(mainWrapper, d, pfx + d);
-  }
-  if (!fx.uniformVar.empty() && fx.bytes > 0) {
-    const std::string fieldRef = "_m_u._n" + std::to_string(k);
-    body = replace_ident(body, fx.uniformVar, fieldRef);
-    mainWrapper = replace_ident(mainWrapper, fx.uniformVar, fieldRef);
-    outStructType = pfx + fx.uniformStruct;
-  } else {
-    outStructType.clear();
-  }
-  outBody = body + "\n" + mainWrapper;
-  return true;
-}
 
 FusedScreen* get_or_build_fused(Stage& s, ScreenFx* const* nodes, size_t count,
                                 bool foldToSrgb, bool foldToLinear,
@@ -246,19 +70,22 @@ FusedScreen* get_or_build_fused(Stage& s, ScreenFx* const* nodes, size_t count,
   }
 
   for (size_t k = 0; k < count; ++k) {
+    const ScreenFx& node = *nodes[k];
     std::string nodeBody, structType;
-    if (!emit_node_wgsl(*nodes[k], k, nodeBody, structType)) {
+    if (!wgsl_emit_fused_node(node.wgsl, k, node.pointwiseSksl, node.sampleExpr,
+                              node.uniformVar, node.uniformStruct, node.bytes,
+                              nodeBody, structType)) {
       entry.failed = true;
       return nullptr;
     }
     bodies += nodeBody;
-    entry.files.push_back(nodes[k]->file);
-    if (!structType.empty() && nodes[k]->bytes > 0) {
+    entry.files.push_back(node.file);
+    if (!structType.empty() && node.bytes > 0) {
       offset = (offset + 15u) & ~15u;
       entry.offsets[k] = offset;
       uniformFields +=
           "  @align(16) _n" + std::to_string(k) + ": " + structType + ",\n";
-      offset += nodes[k]->bytes;
+      offset += node.bytes;
     }
   }
   entry.totalBytes = (offset + 15u) & ~15u;
@@ -272,8 +99,6 @@ FusedScreen* get_or_build_fused(Stage& s, ScreenFx* const* nodes, size_t count,
       "@fragment fn main(@builtin(position) _frag: vec4<f32>, @location(0) "
       "_uv: vec2<f32>) -> @location(0) vec4<f32> {\n";
   if (foldFlat) {
-    // Directly read straight-sRGB Canvas2D pixels inside the layer's sheet
-    // rectangle, skipping Renderer::render(v) and linear->sRGB round-trip.
     wgsl +=
         "  let _luv = (_uv - _m_u._flat_rect.xy) * _m_u._flat_rect.zw;\n"
         "  var _c: vec4<f32> = vec4<f32>(0.0);\n"
@@ -316,60 +141,19 @@ FusedScreen* get_or_build_fused(Stage& s, ScreenFx* const* nodes, size_t count,
   return &entry;
 }
 
-// Detects shaders that paint opaque alpha across transparent areas (generators
-// or filters writing a constant 1.0 alpha to their final fragment output),
-// excluding transitions (`endImage`) and backdrop-reading shaders.
-bool detect_fills_alpha(const ScreenFx& fx, const std::string& wgsl) {
-  if (fx.source) return true;
-  if (fx.spill || fx.alpha || fx.preservesZeroAlpha || fx.preservesAlpha)
-    return false;
-  for (const std::string& other : fx.others)
-    if (other == "endImage" || other == "backdrop") return false;
-  // Match Tint-emitted ISF final output (`isf_FragColor = vec4<f32>(..., 1.0f);`
-  // or `isf_FragColor.w = 1.0f;`) and plain WGSL `return vec4...(..., 1.0f);`
-  // inside `@fragment fn main`.
-  static const std::regex kIsfVecOne(
-      R"(\bisf_FragColor\s*=\s*vec4(?:f|<f32>)\s*\([^;]*,\s*1(?:\.0*)?f?\s*\)\s*;)");
-  static const std::regex kIsfAlphaOne(
-      R"(\bisf_FragColor\.[wa]\s*=\s*1(?:\.0*)?f?\s*;)");
-  static const std::regex kIsfAlphaWrite(R"(\bisf_FragColor\.[wa]\s*=\s*)");
-  if (std::regex_search(wgsl, kIsfAlphaOne)) return true;
-  if (std::regex_search(wgsl, kIsfVecOne) &&
-      !std::regex_search(wgsl, kIsfAlphaWrite))
-    return true;
-  const size_t fragPos = wgsl.find("@fragment");
-  if (fragPos != std::string::npos) {
-    const size_t open = wgsl.find('{', fragPos);
-    const size_t close =
-        open != std::string::npos ? find_matching_brace(wgsl, open) : std::string::npos;
-    if (close != std::string::npos) {
-      const std::string mainBody = wgsl.substr(open, close - open + 1);
-      static const std::regex kRetOne(
-          R"(\breturn\s+vec4(?:f|<f32>)\s*\([^;]*,\s*1(?:\.0*)?f?\s*\)\s*;)");
-      if (std::regex_search(mainBody, kRetOne)) return true;
-    }
-  }
-  // Filters that mix opaque color values (`vec4(..., 1.0)`) into the output
-  // pixel variable (e.g. `Broken LCD.fs`) paint alpha > 0 over transparent areas.
-  static const std::regex kMixOpaque(R"(\bmix\s*\()");
-  static const std::regex kAnyVecOne(
-      R"(\bvec4(?:f|<f32>)\s*\([^;()]*,\s*1(?:\.0*)?f?\s*\))");
-  if (fx.passes.size() <= 1 && std::regex_search(wgsl, kMixOpaque) &&
-      std::regex_search(wgsl, kAnyVecOne) &&
-      wgsl.find("isf_FragColor") != std::string::npos) {
-    return true;
-  }
-  return false;
-}
-
 }  // namespace
 
 void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl) {
   fx.fillsAlpha = false;
+  WgslAnalysis info;
+  const bool parsed = wgsl_analyze_shader(
+      wgsl, fx.source, fx.spill, fx.alpha, (int)fx.passes.size(), fx.others,
+      info);
   if (fx.sampler != 0) {
-    fx.fillsAlpha = detect_fills_alpha(fx, wgsl);
+    fx.fillsAlpha = parsed ? info.fillsAlpha : fx.source;
     return;
   }
+
   fx.pointwise = false;
   fx.pointwiseSksl = false;
   fx.preservesZeroAlpha = false;
@@ -384,38 +168,11 @@ void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl) {
   fx.bypassBelow = 0.f;
   fx.sampleExpr.clear();
 
-  // Determine whether the shader body outside struct declarations actually
-  // reads any time/frame uniform member (many shaders declare `@auto time` in
-  // their uniform struct without referencing it).
-  {
-    static const std::regex kStructBlock(R"(struct\s+\w+\s*\{[^}]*\})");
-    const std::string body = std::regex_replace(wgsl, kStructBlock, "");
-    for (const ScreenFx::Field& f : fx.fields) {
-      if (f.kind == ScreenFx::FieldKind::Time ||
-          f.kind == ScreenFx::FieldKind::ClipTime ||
-          f.kind == ScreenFx::FieldKind::Frame) {
-        const std::string needle = "." + f.name;
-        size_t pos = 0;
-        while ((pos = body.find(needle, pos)) != std::string::npos) {
-          const size_t after = pos + needle.size();
-          if (after >= body.size() || !is_ident(body[after])) {
-            fx.usesTime = true;
-            break;
-          }
-          pos = after;
-        }
-        if (fx.usesTime) break;
-      }
-    }
-    // Clear `hasFrameRect` when the uniform struct merely declares
-    // `frameRect`/`passRect` (e.g. single-pass ISF color filters) without the
-    // shader body ever reading them.
-    if (fx.hasFrameRect && body.find(".frameRect") == std::string::npos &&
-        body.find(".passRect") == std::string::npos)
-      fx.hasFrameRect = false;
+  if (parsed) {
+    fx.usesTime = info.usesTime;
+    if (fx.hasFrameRect && !info.usesFrameRect) fx.hasFrameRect = false;
   }
 
-  // Classify bounded spill behavior and zero-strength bypass.
   // Explicit author directives (`// --pad:...`, `// --bypass:<param>`) take
   // priority so any custom WGSL/ISF/TSL shader can opt in with one line.
   const auto find_param_field = [&](const char* name) -> int {
@@ -469,196 +226,44 @@ void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl) {
       }
     }
   }
+
+  if (!parsed) {
+    fx.fillsAlpha = fx.source;
+    return;
+  }
+
   if (!fx.spill && !fx.alpha && !fx.source && fx.historyFrames == 0 &&
-      fx.others.empty() && fx.layered == 0) {
-    // Non-pointwise filters that strictly early-return 0 on alpha == 0 and
-    // premultiply output by center alpha (e.g. denoise) have zero spill.
-    if (fx.spillKind == ScreenFx::SpillKind::Unbounded && !fx.hasFrameRect &&
-        fx.passes.empty() && fx.textureCount == 1) {
-      static const std::regex kEarlyZeroFilter(
-          R"(if\s*\(?[\w\.]+\s*<=?\s*(?:0\.0|0\.001|1e-0?[456])(?:\s*\)\s*\|\|\s*\([^)]*\))?\s*\)?\s*\{\s*(?:\{\s*)?return\s+vec4(?:f|<f32>)\(0(?:\.0)?\))");
-      static const std::regex kPremulReturn(
-          R"(return\s+vec4(?:f|<f32>)\([^;]*\*\s*(\w+\.[wa])\s*,\s*\1\s*\))");
-      if (std::regex_search(wgsl, kEarlyZeroFilter) &&
-          std::regex_search(wgsl, kPremulReturn)) {
-        fx.preservesZeroAlpha = true;
-        fx.spillKind = ScreenFx::SpillKind::Zero;
-      }
+      fx.others.empty() && fx.layered == 0 &&
+      fx.spillKind == ScreenFx::SpillKind::Unbounded && !fx.hasFrameRect &&
+      fx.passes.empty() && fx.textureCount == 1) {
+    if (info.earlyZeroFilter && info.premulReturn) {
+      fx.preservesZeroAlpha = true;
+      fx.spillKind = ScreenFx::SpillKind::Zero;
     }
   }
 
   if (!fx.passes.empty() || fx.historyFrames != 0 || !fx.others.empty() ||
-      fx.textureCount != 1 || fx.source || fx.layered != 0) {
-    fx.fillsAlpha = detect_fills_alpha(fx, wgsl);
-    return;
-  }
-  // Disallow any non-pointwise texture intrinsic.
-  static const std::regex kForbidden(
-      R"(\btexture(?:Load|Gather|Dimensions)\s*\()");
-  if (std::regex_search(wgsl, kForbidden)) {
-    fx.fillsAlpha = detect_fills_alpha(fx, wgsl);
+      fx.textureCount != 1 || fx.source || fx.layered != 0 ||
+      info.hasForbiddenTextureOp) {
+    fx.fillsAlpha = info.fillsAlpha;
     return;
   }
 
-  // Count texture sample calls outside synthetic `frame_level`/`frame_sample`
-  // helpers so normal user-written WGSL & TSL shaders fuse automatically too.
-  const std::string scanBody = strip_module_header(wgsl);
-  static const std::regex kAnySample(
-      R"(\b(?:textureSample(?:Level)?|frame_(?:sample|level))\s*\()");
-  int sampleCalls = 0;
-  for (std::sregex_iterator it(scanBody.begin(), scanBody.end(), kAnySample),
-       end;
-       it != end; ++it)
-    ++sampleCalls;
-
-  static const char* const kSksl1 =
-      "textureSample(image_Texture, image_Sampler, (coord + "
-      "(select(vec2<f32>(0.0), _uniform0.layerRect.xy, "
-      "vec2<bool>(_uniform0.layerRect.z > 0.0)))) / _uniform0.resolution)";
-  static const char* const kSksl2 =
-      "textureSample(image_Texture, image_Sampler, ((_stageIn.sk_FragCoord.xy "
-      "- (select(vec2<f32>(0.0), _uniform0.layerRect.xy, "
-      "vec2<bool>(_uniform0.layerRect.z > 0.0)))) + (select(vec2<f32>(0.0), "
-      "_uniform0.layerRect.xy, vec2<bool>(_uniform0.layerRect.z > 0.0)))) / "
-      "_uniform0.resolution)";
-
-  const auto not_in_loop = [&](const std::string& src, size_t pos) {
-    const size_t fnStart = src.rfind("fn ", pos);
-    if (fnStart == std::string::npos) return false;
-    static const std::regex kLoop(R"(\b(?:for|while|loop)\b)");
-    return !std::regex_search(src.begin() + (long)fnStart,
-                              src.begin() + (long)pos, kLoop);
-  };
-
-  if (sampleCalls == 1) {
-    if (const size_t p1 = scanBody.find(kSksl1);
-        p1 != std::string::npos && not_in_loop(scanBody, p1)) {
-      fx.pointwise = true;
-      fx.pointwiseSksl = true;
-      fx.sampleExpr = kSksl1;
-    } else if (const size_t p2 = scanBody.find(kSksl2);
-               p2 != std::string::npos && not_in_loop(scanBody, p2)) {
-      fx.pointwise = true;
-      fx.pointwiseSksl = true;
-      fx.sampleExpr = kSksl2;
-    } else {
-      // Match any user-written WGSL or TSL shader that samples its single
-      // texture at its own UV coordinate (whether raw or rewritten by
-      // screen_framed to frame_sample/frame_level).
-      std::string uvName = "uv";
-      {
-        static const std::regex kUvDecl(
-            R"(@location\(\s*0u?\s*\)\s*(\w+)\s*:\s*vec2(?:f|<f32>))");
-        std::smatch umv;
-        if (std::regex_search(scanBody, umv, kUvDecl)) {
-          uvName = umv[1];
-          // screen_framed renames `foo` -> `foo_on` and defines `let foo =
-          // ...`.
-          if (uvName.size() > 3 && uvName.ends_with("_on"))
-            uvName.resize(uvName.size() - 3);
-        }
-      }
-      const std::regex kDirectUv(
-          R"(\b(?:textureSampleLevel|textureSample|frame_level|frame_sample)\s*\(\s*\w+\s*,\s*\w+\s*,\s*)" +
-          uvName + R"(\s*(?:,\s*0(?:\.0)?f?\s*)?\))");
-      std::smatch dm;
-      if (std::regex_search(scanBody, dm, kDirectUv) &&
-          not_in_loop(scanBody, (size_t)dm.position())) {
-        fx.pointwise = true;
-        fx.pointwiseSksl = false;
-        fx.sampleExpr = dm[0];
-      }
-    }
-  }
-
-  // A pointwise shader that cannot emit non-zero pixels where input alpha is
-  // zero (and never inverts/replaces alpha) can safely render into a tight
-  // bounding texture around the layer without full-screen expansion.
-  if (fx.pointwise && !fx.spill && !fx.alpha && !fx.source) {
-    if (fx.spillKind == ScreenFx::SpillKind::Unbounded) {
-      static const std::regex kEarlyZero(
-          R"(if\s*\(?[\w\.]+\s*<=?\s*(?:0\.0f?|0\.001f?|1e-0?[456]f?)\s*\)?\s*\{\s*(?:\{\s*)?(?:return\s+(?:vec4(?:f|<f32>)\(0(?:\.0)?f?\)|\w+)|[\w_]+\s*=\s*vec4(?:f|<f32>)\(0(?:\.0)?f?\)))");
-      static const std::regex kPremulOut(
-          R"((?:sk_FragColor|isf_FragColor\s*=|return)\s*=?\s*vec4(?:f|<f32>)\([^;]*\*\s*(_\d+_\w+\.[wa]|\w+\.[wa])\s*,\s*\1\s*\))");
-      if (std::regex_search(scanBody, kEarlyZero) ||
-          std::regex_search(scanBody, kPremulOut)) {
+  if (info.pointwise) {
+    fx.pointwise = true;
+    fx.pointwiseSksl = info.pointwiseSksl;
+    fx.sampleExpr = info.sampleExpr;
+    if (!fx.spill && !fx.alpha && !fx.source) {
+      if (info.preservesAlpha) fx.preservesAlpha = true;
+      if (info.preservesZeroAlpha &&
+          fx.spillKind == ScreenFx::SpillKind::Unbounded) {
         fx.preservesZeroAlpha = true;
-        fx.preservesAlpha = true;
         fx.spillKind = ScreenFx::SpillKind::Zero;
       }
     }
-    // Detect ISF/WGSL pointwise shaders that pass input alpha through
-    // unchanged (e.g. `isf_FragColor = vec4<f32>(..., color.w)` or
-    // `tmp.w = src.w; isf_FragColor = tmp;`). Pure pointwise stacks ending in
-    // `toLinear` zero all `a <= 0` pixels, so alpha preservation alone permits
-    // tight bounds when no spatial effect follows.
-    if (!fx.preservesAlpha && !fx.sampleExpr.empty()) {
-      const size_t sp = scanBody.find(fx.sampleExpr);
-      if (sp != std::string::npos) {
-        const size_t lineStart = scanBody.rfind('\n', sp);
-        const std::string lhs = scanBody.substr(
-            lineStart == std::string::npos ? 0 : lineStart + 1,
-            sp - (lineStart == std::string::npos ? 0 : lineStart + 1));
-        static const std::regex kSampleVar(
-            R"(\b(?:let\s+|var\s+)?(\w+)\s*(?::\s*vec4(?:f|<f32>)\s*)?=\s*$)");
-        std::smatch vm;
-        if (std::regex_search(lhs, vm, kSampleVar)) {
-          const std::string inVar = vm[1];
-          const bool writesAlpha = std::regex_search(
-              scanBody, std::regex(R"(\b)" + inVar + R"(\.[wa]\s*[-+*/]?=)"));
-          if (!writesAlpha) {
-            const bool directOut = std::regex_search(
-                scanBody, std::regex(R"(\b(?:isf_FragColor\s*=|return)\s+)" +
-                                     inVar + R"(\s*;)"));
-            const bool vecOut = std::regex_search(
-                scanBody,
-                std::regex(
-                    R"(\b(?:isf_FragColor\s*=|return)\s+vec4(?:f|<f32>)\([^;]*,\s*)" +
-                    inVar + R"(\.[wa]\s*\)\s*;)"));
-            const bool copyAlphaOut = std::regex_search(
-                scanBody,
-                std::regex(
-                    R"(\b(\w+)\.[wa]\s*=\s*)" + inVar +
-                    R"(\.[wa]\s*;[\s\S]{0,160}\b(?:isf_FragColor\s*=|return)\s+\1\s*;)"));
-            if (directOut || vecOut || copyAlphaOut) {
-              fx.preservesAlpha = true;
-              // Pure multiplicative/power RGB transforms on `inVar.xyz`
-              // (Exposure Adjust, Gamma Correction, Exposure Sashimono) also
-              // strictly map vec4(0) -> vec4(0), safe even before spatial blur.
-              if (fx.spillKind == ScreenFx::SpillKind::Unbounded) {
-                std::string rgbExpr = inVar + R"(\.(?:xyz|rgb))";
-                std::smatch am;
-                if (std::regex_search(
-                        scanBody, am,
-                        std::regex(R"(\blet\s+(\w+)\s*=\s*)" + inVar +
-                                   R"(\.(?:xyz|rgb)\s*;)")))
-                  rgbExpr = "(?:" + rgbExpr + "|" + am[1].str() + ")";
-                const bool pureMulOrPow =
-                    std::regex_search(
-                        scanBody, std::regex(R"(\b)" + rgbExpr + R"(\s*\*)")) ||
-                    std::regex_search(
-                        scanBody,
-                        std::regex(R"(\bpow\s*\(\s*)" + rgbExpr + R"(\s*,)"));
-                const bool hasAddOrMix =
-                    std::regex_search(
-                        scanBody,
-                        std::regex(
-                            R"(\b(?:mix|encode_srgb|decode_srgb|to_linear|apply_curve)\s*\()")) ||
-                    std::regex_search(scanBody,
-                                      std::regex(R"(\b(?:)" + inVar + "|" +
-                                                 rgbExpr + R"()\s*[+-]\s*)"));
-                if (pureMulOrPow && !hasAddOrMix) {
-                  fx.preservesZeroAlpha = true;
-                  fx.spillKind = ScreenFx::SpillKind::Zero;
-                }
-              }
-            }
-          }
-        }
-      }
-    }
   }
-  fx.fillsAlpha = detect_fills_alpha(fx, wgsl);
+  fx.fillsAlpha = info.fillsAlpha && !fx.preservesZeroAlpha &&
+                  !fx.preservesAlpha;
 }
 
 bool screen_draw_fused(Stage& s, ScreenStack& st, ScreenFx* const* nodes,
@@ -674,7 +279,6 @@ bool screen_draw_fused(Stage& s, ScreenStack& st, ScreenFx* const* nodes,
       get_or_build_fused(s, nodes, count, foldToSrgb, foldToLinear, foldFlat);
   if (!fused || !fused->interop) return false;
 
-  // Pack all fused nodes' uniforms into one contiguous buffer and upload once.
   int slot = 0;
   if (fused->totalBytes > 0) {
     std::vector<float> packed(fused->totalBytes / 4, 0.f);

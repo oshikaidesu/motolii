@@ -17,28 +17,29 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// The titles of the effect cards of layer [t], in effect order.
 List<String> effectTitles(WorkspaceController ws, int t) =>
-    ws.inside!.fxTitles(t);
+    ws.inside?.fxTitles(t) ?? const [];
 
 /// The titles of the cards layer [t] can have but is not showing (the More shelf).
 List<String> moreCardTitles(WorkspaceController ws, int t) =>
-    ws.inside!.moreCards(t);
+    ws.inside?.moreCards(t) ?? const [];
 
 /// The effects of layer [t] that are switched off.
 List<String> effectsOff(WorkspaceController ws, int t) => [
-  for (final e in ws.inside!.word(t, 'fx_off').split(';'))
+  for (final e in (ws.inside?.word(t, 'fx_off') ?? '').split(';'))
     if (e.isNotEmpty) e,
 ];
 
 /// What an effect does, in its maker's words. Empty if none.
 String aboutEffect(WorkspaceController ws, String title) =>
-    ws.inside!.about(title);
+    ws.inside?.about(title) ?? '';
 
 /// Evaluates a number typed into a number field (see Motolii.workOut), or null when it is not a valid expression.
 double? workOutSum(WorkspaceController ws, String sum) =>
-    ws.inside!.workOut(sum);
+    ws.inside?.workOut(sum);
 
 /// The SVG path of layer [t]'s outline, for the Paths preview (see Motolii.shapeSvg).
-String shapeSvgOf(WorkspaceController ws, int t) => ws.inside!.shapeSvg(t);
+String shapeSvgOf(WorkspaceController ws, int t) =>
+    ws.inside?.shapeSvg(t) ?? '';
 
 /// OpenType features and variable-font axes of [path] (see Motolii.fontMeta).
 String fontMetaOf(WorkspaceController ws, String path) =>
@@ -53,14 +54,17 @@ String textClassesOf(WorkspaceController ws, String words) =>
     ws.inside?.reading(t, prop) ?? (1.0, 0.0);
 
 /// Moves the effect card [title] of layer [t] by [by] places in its stack, as one undo step.
-void moveEffect(WorkspaceController ws, int t, String title, int by) =>
-    ws.after(
-      ws.inside!.later('fx_move', layer: t, word: title, number: by.toDouble()),
-    );
+void moveEffect(WorkspaceController ws, int t, String title, int by) {
+  final m = ws.inside;
+  if (m == null) return;
+  ws.after(m.later('fx_move', layer: t, word: title, number: by.toDouble()));
+}
 
 /// Puts the More card [title] of layer [t] on, and rebuilds the inspector.
 void askMoreCard(WorkspaceController ws, int t, String title) {
-  ws.inside!.asked.putIfAbsent(t, () => {}).add(title);
+  final m = ws.inside;
+  if (m == null) return;
+  m.asked.putIfAbsent(t, () => {}).add(title);
   ws.reread();
 }
 
@@ -72,7 +76,8 @@ void removeCard(
   String title,
   List<String> names,
 ) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return;
   // A Stroke card's parameter ids read as "<6-hex>:stroke" and
   // "<6-hex>:stroke_width"; the id in front of the colon is the
   // instance's handle. The bin takes that one slot out.
@@ -95,20 +100,28 @@ void removeCard(
 }
 
 /// Adds a stroke to layer [t] (a text, a shape or an image).
-void addStroke(WorkspaceController ws, int t) =>
-    ws.after(ws.inside!.later('stroke_add', layer: t), (_, _) => ws.reread());
+void addStroke(WorkspaceController ws, int t) {
+  final m = ws.inside;
+  if (m == null) return;
+  ws.after(m.later('stroke_add', layer: t), (_, _) => ws.reread());
+}
 
 /// Switches the effect card [title] of layer [t] on or off, which the document keeps as bypass.
-void toggleEffect(WorkspaceController ws, int t, String title) => ws.after(
-  ws.inside!.later('fx_visible', layer: t, word: title),
-  (_, _) => ws.reread(),
-);
+void toggleEffect(WorkspaceController ws, int t, String title) {
+  final m = ws.inside;
+  if (m == null) return;
+  ws.after(m.later('fx_visible', layer: t, word: title), (_, _) => ws.reread());
+}
 
 /// Puts the effect [title] of layer [t] on again after itself, with its values.
-void duplicateEffect(WorkspaceController ws, int t, String title) => ws.after(
-  ws.inside!.later('fx_duplicate', layer: t, word: title),
-  (done, why) => done ? ws.reread() : ws.notice = why,
-);
+void duplicateEffect(WorkspaceController ws, int t, String title) {
+  final m = ws.inside;
+  if (m == null) return;
+  ws.after(
+    m.later('fx_duplicate', layer: t, word: title),
+    (done, why) => done ? ws.reread() : ws.notice = why,
+  );
+}
 
 /// Keeps the values and keys of card [title] of layer [t], whose parameters are [names], as a look on the Effects shelf.
 void keepCardPreset(
@@ -117,7 +130,8 @@ void keepCardPreset(
   String title,
   List<String> names,
 ) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return;
   ws.after(
     m.later('keep_preset', layer: t, name: names.join(' '), word: title),
     (done, why) {
@@ -130,11 +144,14 @@ void keepCardPreset(
 }
 
 /// Sets the values of the cards [names] of layer [t] back to their defaults.
-void resetCardValues(WorkspaceController ws, int t, List<String> names) =>
-    ws.after(
-      ws.inside!.later('reset', layer: t, word: names.join(' ')),
-      (_, _) => ws.reread(),
-    );
+void resetCardValues(WorkspaceController ws, int t, List<String> names) {
+  final m = ws.inside;
+  if (m == null) return;
+  ws.after(
+    m.later('reset', layer: t, word: names.join(' ')),
+    (_, _) => ws.reread(),
+  );
+}
 
 /// Copies the values of the cards [names] of layer [t] to the clipboard file [file]. Returns the ticket.
 int copyCardValues(
@@ -143,22 +160,27 @@ int copyCardValues(
   List<String> names,
   String file,
 ) =>
-    ws.inside!.later('copy_style', layer: t, name: names.join(' '), word: file);
+    ws.inside?.later(
+      'copy_style',
+      layer: t,
+      name: names.join(' '),
+      word: file,
+    ) ??
+    0;
 
 /// Pastes the card values in the clipboard file [file] onto layer [t], when that file is there.
 void pasteCardValues(WorkspaceController ws, int t, String file) {
-  if (!existsFile(file)) return;
-  ws.after(
-    ws.inside!.later('paste_style', layer: t, word: file),
-    (_, _) => ws.reread(),
-  );
+  final m = ws.inside;
+  if (m == null || !existsFile(file)) return;
+  ws.after(m.later('paste_style', layer: t, word: file), (_, _) => ws.reread());
 }
 
 /// Puts down a value the user has dragged, unchanged, without waiting for the engine.
 void putDownValue(WorkspaceController ws) {
   if (!ws.live.cancel()) {
     ws.live.scrubbing.value = false;
-    ws.after(ws.inside!.later('drag_end'));
+    final m = ws.inside;
+    if (m != null) ws.after(m.later('drag_end'));
   }
 }
 
@@ -169,7 +191,9 @@ void applyKeyframeMark(
   String prop,
   KeyframeState mark,
 ) {
-  final m = ws.inside!, t = id ?? 0;
+  final m = ws.inside;
+  if (m == null) return;
+  final t = id ?? 0;
   if (ws.playing) ws.playing = false;
   final at = ws.frame / WorkspaceController.fps;
   final targets = ws.many.contains(t) ? ws.many.toList() : [t];
@@ -254,10 +278,11 @@ void drivePropByBehaviour(
   final m = ws.inside;
   if (m == null) return;
   ws.after(m.later('add', name: 'behaviour', word: behaviour), null, (made) {
-    if (made <= 0) return;
+    if (made <= 0 || !identical(ws.inside, m) || m.isClosed) return;
     ws.after(
       m.later('set', layer: t, name: '${prop}_by', number: made.toDouble()),
       (_, _) {
+        if (!identical(ws.inside, m) || m.isClosed) return;
         ws.select(made);
         ws.reread();
       },

@@ -48,8 +48,10 @@ abstract final class EffectTiles {
   );
 
   /// Draws [file]'s tile again ahead of the queue or, without [file], every tile on the shelf (the reload mark).
-  static void again(WorkspaceController ws, {String? file}) =>
-      _again(ws.inside!, file: file);
+  static void again(WorkspaceController ws, {String? file}) {
+    final m = ws.inside;
+    if (m != null) _again(m, file: file);
+  }
 
   /// True while [file]'s thumbnail is queued or being rendered by the background tile isolate.
   static bool isLoading(WorkspaceController ws, String file) {
@@ -124,11 +126,12 @@ abstract final class EffectTiles {
     void Function() changed, {
     void Function(String file)? codeFile,
   }) {
-    final m = ws.inside!;
+    final m = ws.inside;
+    if (m == null) return null;
     var active = true;
     // Defer the initial ~700-effect tile check past project-open frame paint.
     Timer.run(() {
-      if (active) _ask(m, changed);
+      if (active && !m.isClosed) _ask(m, changed);
     });
     try {
       makeFolder(
@@ -140,7 +143,9 @@ abstract final class EffectTiles {
       return null;
     }
     Timer? soon;
+    final told = <String, Timer>{};
     void again() {
+      if (!active || m.isClosed) return;
       m.forgetFolders();
       changed();
       _ask(m, changed);
@@ -151,19 +156,37 @@ abstract final class EffectTiles {
       onCancel: () async {
         active = false;
         soon?.cancel();
+        for (final t in told.values) {
+          t.cancel();
+        }
+        told.clear();
+        if (identical(_told, changed)) {
+          _told = null;
+          _tiles.onDrawn = null;
+        }
         await Future.wait([for (final w in inner) w.cancel()]);
       },
     );
-    inner.addAll([
-      for (final p in [own, ...library.where((p) => folderThere(p))])
-        watchFolder(p).listen(merged.add),
-    ]);
-    final told = <String, Timer>{};
+    try {
+      for (final p in [own, ...library.where((p) => folderThere(p))]) {
+        inner.add(watchFolder(p).listen(merged.add, onError: (Object _) {}));
+      }
+    } catch (_) {
+      active = false;
+      for (final w in inner) {
+        unawaited(w.cancel());
+      }
+      unawaited(merged.close());
+      return null;
+    }
     return merged.stream.listen((e) {
       if (codeFile != null && e.startsWith('$own/programs/')) {
         // A code file: what is made from it follows, and no shelf is read again.
         told[e]?.cancel();
-        told[e] = Timer(const Duration(milliseconds: 300), () => codeFile(e));
+        told[e] = Timer(const Duration(milliseconds: 300), () {
+          told.remove(e);
+          if (active) codeFile(e);
+        });
         return;
       }
       soon?.cancel();
@@ -176,13 +199,17 @@ abstract final class EffectTiles {
 
   /// Draws the tiles of effects on the shelf that are not drawn yet. One drawn before (in this run or another) is shown at once. The rest are queued,
   /// the user's own at the head (they were just put in), drawn a few at a time and shown as each batch finishes.
-  static void ask(WorkspaceController ws, void Function() changed) =>
-      _ask(ws.inside!, changed);
+  static void ask(WorkspaceController ws, void Function() changed) {
+    final m = ws.inside;
+    if (m != null) _ask(m, changed);
+  }
 
   static void _ask(Motolii m, void Function() changed) {
+    if (m.isClosed) return;
     var shown = false, head = 0;
     _told = changed;
     _tiles.onDrawn = (homes) {
+      if (m.isClosed) return;
       for (final h in homes) {
         _toldCache.remove(h);
         onInvalidate?.call(h);
@@ -214,10 +241,13 @@ abstract final class EffectTiles {
   static List<String> draw(String dir, List<(String, String)> files) {
     final studio = TileStudio.open(dir), drawn = <String>[];
     if (studio == null) return drawn;
-    for (final (f, home) in files) {
-      if (studio.tile(f, home)) drawn.add(home);
+    try {
+      for (final (f, home) in files) {
+        if (studio.tile(f, home)) drawn.add(home);
+      }
+    } finally {
+      studio.close();
     }
-    studio.close();
     return drawn;
   }
 }

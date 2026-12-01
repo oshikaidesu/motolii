@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <exception>
 #include <future>
 #include <mutex>
 #include <string>
@@ -32,21 +33,34 @@ namespace motolii {
 template <class Does>
 auto asked(Motolii* m, Does does, bool changes, const char* who)
     -> decltype(does()) {
-  std::string why;
-  // Copy the error text before the result becomes ready. After that the caller
-  // may continue and this stack frame may be gone. See C++ [futures.state].
-  std::packaged_task<decltype(does())()> task([&why, m, does] {
-    auto out = does();
-    why = motolii_why(m);
-    return out;
-  });
-  auto done = task.get_future();
+  if (!m) return decltype(does()){};
+  auto why = std::make_shared<std::string>();
+  // Heap-own packaged_task and error text so the render thread finishing
+  // packaged_task::operator() can never race with stack unwinding after get().
+  auto task = std::make_shared<std::packaged_task<decltype(does())()>>(
+      [why, m, does] {
+        try {
+          auto out = does();
+          *why = motolii_why(m);
+          return out;
+        } catch (const std::exception& e) {
+          if (m->d) m->d->error = e.what();
+          *why = e.what();
+          return decltype(does()){};
+        } catch (...) {
+          if (m->d) m->d->error = "internal error";
+          *why = "internal error";
+          return decltype(does()){};
+        }
+      });
+  auto done = task->get_future();
   {
     std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
+    if (m->render_thread.closing) return decltype(does()){};
     m->render_thread.lastPosted.clear();
-    m->render_thread.asked.push_back([&task, m, changes, who] {
+    m->render_thread.asked.push_back([task, m, changes, who] {
       const auto t0 = std::chrono::steady_clock::now();
-      task();
+      (*task)();
       if (changes) m->render_thread.changed = true;
       const double took =
           std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
@@ -60,8 +74,15 @@ auto asked(Motolii* m, Does does, bool changes, const char* who)
   }
   m->render_thread.asked_now.notify_one();
   const auto sent = std::chrono::steady_clock::now();
-  auto out = done.get();
-  why_asked = why;
+  decltype(does()) out{};
+  try {
+    out = done.get();
+  } catch (const std::exception& e) {
+    *why = e.what();
+  } catch (...) {
+    *why = "internal error";
+  }
+  why_asked = *why;
   // How long the caller waited for the render thread, in the queue and at work.
   const double round =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - sent)
@@ -132,6 +153,7 @@ auto on_render_thread(Motolii* m, Does does,
 template <class Does>
 auto by_look(Motolii* m, Does does, const char* who = __builtin_FUNCTION())
     -> decltype(does()) {
+  if (!m || !m->d) return decltype(does()){};
   const auto asked = std::chrono::steady_clock::now();
   std::unique_lock<std::recursive_timed_mutex> hold(m->d->lock);
   const auto t0 = std::chrono::steady_clock::now();
@@ -141,7 +163,14 @@ auto by_look(Motolii* m, Does does, const char* who = __builtin_FUNCTION())
   m->timing.read_waited += waited,
       m->timing.read_waited_most = std::max(m->timing.read_waited_most, waited),
       m->timing.read_waits += waited > 0.002;
-  auto out = does();
+  decltype(does()) out{};
+  try {
+    out = does();
+  } catch (const std::exception& e) {
+    if (m->d) m->d->error = e.what();
+  } catch (...) {
+    if (m->d) m->d->error = "internal error";
+  }
   why_asked = motolii_why(m);
   const double took =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
@@ -151,15 +180,15 @@ auto by_look(Motolii* m, Does does, const char* who = __builtin_FUNCTION())
   call.first++, call.second += took,
       m->timing.worst[who] = std::max(m->timing.worst[who], took);
   if (pthread_main_np()) {
+    std::lock_guard<std::mutex> h(m->render_thread.asked_lock);
     auto& w = m->timing.window[who];
     w[0]++, w[1] += waited, w[2] = std::max(w[2], waited), w[3] += took;
-  }
-  if (pthread_main_np() && m->watch.watching && waited > 0.002) {
-    char why[160];
-    std::snprintf(why, sizeof why, "%s waited %.1f ms for the document", who,
-                  1e3 * waited);
-    std::lock_guard<std::mutex> h(m->render_thread.asked_lock);
-    broke_one(m, why);
+    if (m->watch.watching && waited > 0.002) {
+      char why[160];
+      std::snprintf(why, sizeof why, "%s waited %.1f ms for the document", who,
+                    1e3 * waited);
+      broke_one(m, why);
+    }
   }
   return out;
 }

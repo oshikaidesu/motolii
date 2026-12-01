@@ -26,7 +26,8 @@ var __bitmaps = [null], __bitmaps_owned = [], __bitmaps_held = 0;
 function __bitmap_new(bytes, stays) {
   __bitmaps.push(bytes);
   if (!stays) __bitmaps_owned.push(__bitmaps.length - 1), __bitmaps_held += bytes.length;
-  while (__bitmaps_held > 3e8 && __bitmaps_owned.length > 1) { const i = __bitmaps_owned.shift(); __bitmaps_held -= __bitmaps[i].length, __bitmaps[i] = null; }
+  const maxBmp = globalThis.__motolii_limits ? globalThis.__motolii_limits.maxBitmapBytes : 3e8;
+  if (maxBmp > 0) while (__bitmaps_held > maxBmp && __bitmaps_owned.length > 1) { const i = __bitmaps_owned.shift(); __bitmaps_held -= __bitmaps[i].length, __bitmaps[i] = null; }
   return __bitmaps.length - 1;
 }
 function __bitmap(i) { globalThis.__bytes = __bitmaps[i] || new Uint8Array(0); }
@@ -110,7 +111,7 @@ function __flat(e) {
     clearRect(x, y, w, h) { if (!clips.length && whole(x, y, w, h)) ops = [], clear = true; },
     createLinearGradient(x0, y0, x1, y1) { const g = { kind: 1, x0, y0, r0: 0, x1, y1, r1: 0, stops: [], addColorStop(at, k) { g.stops.push([at, k]); } }; return g; },
     createRadialGradient(x0, y0, r0, x1, y1, r1) { return Object.assign(c.createLinearGradient(x0, y0, x1, y1), { kind: 2, r0, r1 }); }, createConicGradient(a, x, y) { return Object.assign(c.createLinearGradient(x, y, x, y), { kind: 3, a }); }, createPattern() { return { kind: 0, stops: [] }; },
-    measureText(t) { return { width: String(t).length * parseFloat(c.font) * 0.5, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 0 }; },
+    measureText(t) { const m = /([\d.]+)px/.exec(String(c.font)); const sz = m ? +m[1] : (parseFloat(c.font) || 12); return { width: String(t).length * sz * 0.5, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 0 }; },
     getImageData(x, y, w, h) {   // (no pixels but a film's: see __film_step)
       const data = new Uint8ClampedArray(4 * w * h), b = e.bytes;
       if (w === 1 && h === 1 && !b && typeof c.fillStyle === 'string') { const k = __rgba(c.fillStyle); data[0] = k[0], data[1] = k[1], data[2] = k[2], data[3] = k[3]; return { width: 1, height: 1, data }; }   // (a dot just painted read back: how Paper.js and others read a colour's CSS name)

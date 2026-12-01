@@ -11,6 +11,7 @@
 material {
     name : thick_glass,
     shadingModel : unlit,
+    variantFilter : [ skinning, shadowReceiver, vsm ],
     blending : transparent,   // (only so that a matte can cut it softly: matte.glsl; uncut it covers all it is on)
     depthWrite : true,
     requires : [ tangents ],

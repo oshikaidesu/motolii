@@ -2,6 +2,7 @@
 
 #include <filament/Engine.h>
 #include <filament/LightManager.h>
+#include <filament/Material.h>
 #include <filament/MaterialInstance.h>
 #include <filament/RenderableManager.h>
 #include <filament/Scene.h>
@@ -85,7 +86,13 @@ void layer_ordered(Stage& s, DocShownLayer& t, int run, size_t i, bool solid,
   // layer starts or switches between 2D (timeline order only) and 2.5D/3D.
   if (t.run < 0 || t.wasSolid != solid) {
     doc_material_instances(s, t, [solid](MaterialInstance* look) {
-      look->setDepthCulling(solid), look->setDepthWrite(solid);
+      look->setDepthCulling(solid);
+      // Preserve depthWrite=false on transparent/fade glTF primitives (glTF 2.0 alphaMode BLEND).
+      const auto bm = look->getMaterial()->getBlendingMode();
+      const bool keepNoWrite =
+          bm == filament::BlendingMode::TRANSPARENT ||
+          bm == filament::BlendingMode::FADE;
+      look->setDepthWrite(solid && !keepNoWrite);
     });
     if (solid)
       doc_parts(

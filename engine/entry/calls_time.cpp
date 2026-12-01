@@ -63,12 +63,15 @@ int motolii_at(Motolii* m, double seconds) {
 namespace motolii {
 
 bool ends(const char* name, const char* with) {
+  if (!name || !with) return false;
   return strlen(name) > strlen(with) &&
          !strcmp(name + strlen(name) - strlen(with), with);
 }
 bool placed(const char* name) {
+  if (!name || !*name) return false;
+  std::error_code ec;
   return std::filesystem::is_directory(
-      std::filesystem::absolute(name).parent_path());
+      std::filesystem::absolute(name, ec).parent_path(), ec);
 }
 void broke_one(Motolii* m, const char* why) {
   const auto now = std::chrono::system_clock::now();
@@ -169,10 +172,13 @@ const char* motolii_doc_properties(const char* path, const char* png) {
                     sqlite3_column_double(read, 3),
                     sqlite3_column_double(read, 4));
       out = line;
-      if (png)
-        std::ofstream(png, std::ios::binary)
-            .write((const char*)sqlite3_column_blob(read, 0),
-                   sqlite3_column_bytes(read, 0));
+      if (png) {
+        const auto* blob =
+            static_cast<const char*>(sqlite3_column_blob(read, 0));
+        const int blobBytes = sqlite3_column_bytes(read, 0);
+        if (blob && blobBytes > 0)
+          std::ofstream(png, std::ios::binary).write(blob, blobBytes);
+      }
     }
     sqlite3_finalize(read);
   }
@@ -210,9 +216,11 @@ long motolii_broken_count(Motolii* m) { return m->watch.broken.load(); }
 // Returns the records made while watching, one per line, or "" if none. Valid
 // until the next call.
 const char* motolii_broken(Motolii* m) {
+  if (!m) return "";
   std::lock_guard<std::mutex> h(m->render_thread.asked_lock);
-  m->listed.clear();
+  std::string& out = said_word();
+  out.clear();
   for (const std::string& one : m->watch.broke)
-    m->listed += (m->listed.empty() ? "" : "\n") + one;
-  return m->listed.c_str();
+    out += (out.empty() ? "" : "\n") + one;
+  return out.c_str();
 }

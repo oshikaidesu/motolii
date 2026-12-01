@@ -2,6 +2,7 @@
 // edge with ThorVG's stroker, for the range of the path that is shown.
 #include <tesselator.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -63,7 +64,7 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
   std::vector<tvg::Point> strokeAt;
   const bool splitOk =
       flushStroke &&
-      sk_stroke_outline(cmds, cmdsCnt, pts, d->edgeWide,
+      sk_stroke_outline(cmds, cmdsCnt, pts, ptsCnt, d->edgeWide,
                         d->fx.cap < 0 ? (int)tvg::StrokeCap::Square : d->fx.cap,
                         d->fx.join < 0 ? (int)tvg::StrokeJoin::Miter
                                        : d->fx.join,
@@ -78,7 +79,8 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
     // nothing needs cutting.
     if (!d->hollow && d->bentVoxel) {
       for (uint32_t c = 0, p = 0; c < cmdsCnt; ++c)
-        if (cmds[c] == tvg::PathCommand::MoveTo && c + 3 < cmdsCnt) {
+        if (cmds[c] == tvg::PathCommand::MoveTo && c + 3 < cmdsCnt &&
+            p + 3 < ptsCnt) {
           const uint32_t k = (uint32_t)m.pos.size();
           for (uint32_t i = 0; i < 4; ++i) point(pts[p + i].x, pts[p + i].y);
           m.idx.insert(m.idx.end(), {k, k + 1, k + 2, k, k + 2, k + 3});
@@ -93,22 +95,25 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
       std::vector<tvg::PathCommand> partBy;
       std::vector<tvg::Point> partAt;
       const bool part = trimFrom > 0.f || trimTo < 1.f;
-      if (part) sk_trim(cmds, cmdsCnt, pts, trimFrom, trimTo, partBy, partAt);
+      if (part)
+        sk_trim(cmds, cmdsCnt, pts, ptsCnt, trimFrom, trimTo, partBy, partAt);
       const tvg::PathCommand* fillBy = part ? partBy.data() : cmds;
       const tvg::Point* fillAt = part ? partAt.data() : pts;
       uint32_t fillCnt = part ? (uint32_t)partBy.size() : cmdsCnt;
+      uint32_t fillPtsCnt = part ? (uint32_t)partAt.size() : ptsCnt;
       std::vector<tvg::PathCommand> innerBy;
       std::vector<tvg::Point> innerAt;
       bool hasFill = true;
       if (splitOk) {
-        hasFill = sk_op(0, fillBy, fillCnt, fillAt, strokeBy.data(),
-                        (uint32_t)strokeBy.size(), strokeAt.data(), innerBy,
-                        innerAt);
+        hasFill = sk_op(0, fillBy, fillCnt, fillAt, fillPtsCnt, strokeBy.data(),
+                        (uint32_t)strokeBy.size(), strokeAt.data(),
+                        (uint32_t)strokeAt.size(), innerBy, innerAt);
         fillBy = innerBy.data(), fillAt = innerAt.data(),
         fillCnt = (uint32_t)innerBy.size();
+        fillPtsCnt = (uint32_t)innerAt.size();
       }
       if (hasFill) {
-        path_to_rings(fillBy, fillCnt, fillAt, rings);
+        path_to_rings(fillBy, fillCnt, fillAt, rings, fillPtsCnt);
         tess_fill_rings(rings,
                         (splitOk || !d->fx.evenOdd) ? TESS_WINDING_NONZERO
                                                     : TESS_WINDING_ODD,
@@ -130,7 +135,8 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
             probe[2 * i + 1] = q.y - nrms[i].y * 0.5f;
           }
           sk_inside_batch(strokeBy.data(), (uint32_t)strokeBy.size(),
-                          strokeAt.data(), probe, skip);
+                          strokeAt.data(), (uint32_t)strokeAt.size(), probe,
+                          skip);
         };
       }
       extrude_2d_part(m, 0, 0, 0.1f * d->sheetHigh, d->zSlices, skipFillSide);
@@ -146,7 +152,7 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
   if (splitOk) {
     std::vector<std::vector<float2>> rings;
     path_to_rings(strokeBy.data(), (uint32_t)strokeBy.size(), strokeAt.data(),
-                  rings);
+                  rings, (uint32_t)strokeAt.size());
     tess_fill_rings(rings, TESS_WINDING_NONZERO, (uint32_t)m.pos.size(), point,
                     m.idx);
     if (m.idx.size() == edgeIStart) {
@@ -161,7 +167,7 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
               probe[2 * i] = q.x + nrms[i].x * 0.5f;
               probe[2 * i + 1] = q.y - nrms[i].y * 0.5f;
             }
-            sk_inside_batch(cmds, cmdsCnt, pts, probe, skip);
+            sk_inside_batch(cmds, cmdsCnt, pts, ptsCnt, probe, skip);
           };
       extrude_2d_part(m, edgeVStart, edgeIStart, 0.1f * d->sheetHigh,
                       d->zSlices, skipStrokeInner);
@@ -209,15 +215,18 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
         std::vector<std::vector<float2>> rings(1);
         for (size_t i = 0, q = 0; i < c.size(); ++i) switch (c[i]) {
             case tvg::PathCommand::MoveTo:
+              if (q >= p.size()) break;
               rings.emplace_back();
               rings.back().push_back({p[q].x, p[q].y});
               ++q;
               break;
             case tvg::PathCommand::LineTo:
+              if (q >= p.size()) break;
               rings.back().push_back({p[q].x, p[q].y});
               ++q;
               break;
             case tvg::PathCommand::CubicTo: {
+              if (q + 2 >= p.size()) break;
               const float2 a = rings.back().empty() ? float2{p[q].x, p[q].y}
                                                     : rings.back().back(),
                            b{p[q].x, p[q].y}, e{p[q + 1].x, p[q + 1].y},
@@ -288,7 +297,8 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
       }
     };
     std::vector<float> ends;
-    for (int k = 0, n = sk_ends(cmds, cmdsCnt, pts, trimFrom, trimTo, ends);
+    for (int k = 0,
+             n = sk_ends(cmds, cmdsCnt, pts, ptsCnt, trimFrom, trimTo, ends);
          k < n; ++k) {
       const float* e = &ends[8 * (size_t)k];
       if (d->fx.heads & 1)

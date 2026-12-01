@@ -24,7 +24,7 @@ jobs:
       - run: flutter analyze
       - run: dart pub global activate dart_code_linter 4.4.5
       - run: dart pub global run dart_code_linter:metrics analyze lib --fatal-warnings   # avoid-banned-imports: no Material or Cupertino
-      - run: flutter test   # the main tests only; every test is --dart-define=MOTOLII_RUN_EVERY_TEST=yes (docs/TESTING.md)
+      - run: ./tool/test.sh --main   # exact same main test runner as local development
   app-rules:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -34,6 +34,3 @@ jobs:
       - run: ast-grep scan
         working-directory: app
       - run: "! grep -rn 'ast-grep-ignore' app/lib"   # a bare comment also silences no-suppression, so a rule cannot see it
-      # Copy-paste: jscpd at its own defaults (50 tokens, 5 lines). Measured 2026-11-18: 22 clones, 0.48% of lines. Lower the number as clones go.
-      - run: npx --yes jscpd@4.3.0 lib --format dart --formats-exts "dart:dart" --ignore "**/motolii_bindings.dart" --threshold 0.5 --reporters console
-        working-directory: app

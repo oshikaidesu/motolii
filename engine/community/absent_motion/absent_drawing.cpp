@@ -9,7 +9,9 @@
 // merged into one outline with Skia's union (SkPathOps), or put side by side to
 // be filled as one (libtess2 nonzero, canvas_flat.h).
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <locale>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -38,13 +40,17 @@ std::string absent_drawing(const std::string& strokes,
   // strokes.
   for (std::string said; std::getline(all_said, said, ';');) {
     std::istringstream in(said);
+    in.imbue(std::locale::classic());
     int tool = 1;
     float width = 0.f;
-    if (!(in >> tool >> width)) continue;
+    if (!(in >> tool >> width) || !std::isfinite(width) || width < 0.f)
+      continue;
     std::vector<SkPoint> pts;
     std::vector<float> pressure;
-    for (float x, y, p; in >> x >> y >> p;)
+    for (float x, y, p; in >> x >> y >> p;) {
+      if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(p)) continue;
       pts.push_back({k * x, k * y}), pressure.push_back(std::max(0.0f, p));
+    }
     if (pts.empty()) continue;
     am::FreehandStroke s;
     s.tool = tool == 0   ? am::kPen

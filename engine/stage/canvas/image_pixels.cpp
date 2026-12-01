@@ -2,6 +2,7 @@
 
 #include <thorvg.h>
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -27,12 +28,16 @@ struct Kept {
 std::shared_ptr<const ImagePixels> decode(const std::string& file) {
   constexpr int kMostPixels = 4096;
   float w = 0, h = 0;
-  // ThorVG reads no file until it is started (tvgTaskScheduler.cpp).
-  tvg::Initializer::init(0);
+  static std::once_flag tvgOnce;
+  std::call_once(tvgOnce, [] { tvg::Initializer::init(0); });
   tvg::Picture* p = tvg::Picture::gen();
+  if (!p) return nullptr;
   if (p->load(file.c_str()) != tvg::Result::Success ||
-      p->size(&w, &h) != tvg::Result::Success || w < 1 || h < 1)
-    return delete p, nullptr;
+      p->size(&w, &h) != tvg::Result::Success || !std::isfinite(w) ||
+      !std::isfinite(h) || w < 1 || h < 1) {
+    tvg::Paint::rel(p);
+    return nullptr;
+  }
   auto image = std::make_shared<ImagePixels>();
   image->w = (int)w, image->h = (int)h;
   const double fit = std::min(
@@ -42,13 +47,22 @@ std::shared_ptr<const ImagePixels> decode(const std::string& file) {
   if (fit < 1.0) p->size((float)image->bufW, (float)image->bufH);
   std::vector<uint32_t> pixels((size_t)image->bufW * (size_t)image->bufH, 0);
   tvg::SwCanvas* canvas = tvg::SwCanvas::gen();
-  const bool drew =
-      canvas->target(pixels.data(), (uint32_t)image->bufW,
+  if (!canvas) {
+    tvg::Paint::rel(p);
+    return nullptr;
+  }
+  bool added = false;
+  bool drew = false;
+  if (canvas->target(pixels.data(), (uint32_t)image->bufW,
                      (uint32_t)image->bufW, (uint32_t)image->bufH,
-                     tvg::ColorSpace::ABGR8888S) == tvg::Result::Success &&
-      canvas->add(p) == tvg::Result::Success &&
-      canvas->draw(true) == tvg::Result::Success &&
-      canvas->sync() == tvg::Result::Success;
+                     tvg::ColorSpace::ABGR8888S) == tvg::Result::Success) {
+    added = (canvas->add(p) == tvg::Result::Success);
+    if (added) {
+      drew = canvas->draw(true) == tvg::Result::Success &&
+             canvas->sync() == tvg::Result::Success;
+    }
+  }
+  if (!added) tvg::Paint::rel(p);
   delete canvas;
   if (!drew) return nullptr;
   image->rgba.resize(pixels.size() * 4);
@@ -74,6 +88,7 @@ std::shared_ptr<const ImagePixels> image_pixels(const std::string& file) {
   if (const auto had = kept.find(file);
       had != kept.end() && had->second.changed == changed)
     return had->second.image;
+  if (kept.size() >= 64) kept.clear();
   return (kept[file] = Kept{changed, decode(file)}).image;
 }
 
@@ -81,7 +96,8 @@ std::array<double, 4> image_sample(const ImagePixels& image, double x, double y,
                                    double rx, double ry) {
   if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(rx) ||
       !std::isfinite(ry) || image.w < 1 || image.h < 1 || image.bufW < 1 ||
-      image.bufH < 1)
+      image.bufH < 1 ||
+      image.rgba.size() < (size_t)image.bufW * (size_t)image.bufH * 4u)
     return {0, 0, 0, 0};
   rx = std::max(std::fabs(rx), 1e-9), ry = std::max(std::fabs(ry), 1e-9);
   // Convert from (w, h) picture space to (bufW, bufH) buffer space so a

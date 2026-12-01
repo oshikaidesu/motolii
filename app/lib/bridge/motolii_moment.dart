@@ -2,7 +2,6 @@
 // Hot-path data (bounds, seen, shows) comes from the binary time layout; detail
 // data (gizmo, value, points, handles) from the JSON detail snapshot.
 import 'dart:ffi';
-import 'dart:typed_data' show Float64List;
 import 'dart:ui' show Offset, Rect;
 
 import 'package:ffi/ffi.dart';
@@ -167,9 +166,10 @@ extension MotoliiMoment on Motolii {
   /// the rotation anchor (x, y) and depth (0 is flat).
   List<double>? bounds(int layer) {
     final base = timeIndex[layer];
-    if (base != null) {
+    if (base != null && base + 8 <= timeLayout.length) {
       if (timeLayout[base].isNaN) return null;
-      return Float64List.sublistView(timeLayout, base, base + 8);
+      // Copy 8 doubles so callers cannot hold a dangling view into C++ TripleBuffer memory.
+      return timeLayout.sublist(base, base + 8);
     }
     return switch (_momentOf(layer)?['bounds']) {
       final List<dynamic> f => numbers(f),

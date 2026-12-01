@@ -7,6 +7,8 @@ import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_watch.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/workspace/state/layers/layer_reads.dart'
+    show layerBounds, layerKeyTimes, layerValue, layerWord;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 // ---- reads ---------------------------------------------------------------------------------------------------------------
@@ -16,15 +18,15 @@ bool stageConnected(WorkspaceController ws) => ws.inside != null;
 
 /// A layer's string property. Empty if none or not connected.
 String stageWord(WorkspaceController ws, int layer, String name) =>
-    ws.inside?.word(layer, name) ?? '';
+    layerWord(ws, layer, name);
 
 /// A layer's numeric value at [at], or null.
 double? stageValue(WorkspaceController ws, int layer, String name, double at) =>
-    ws.inside?.value(layer, name, at);
+    layerValue(ws, layer, name, at);
 
 /// The times of a property's keyframes, or empty when none or not connected.
 List<double> stageKeyTimes(WorkspaceController ws, int layer, String name) =>
-    ws.inside?.keyTimes(layer, name) ?? const [];
+    layerKeyTimes(ws, layer, name);
 
 /// Layer duration in seconds. Negative = infinite.
 double stageLasts(WorkspaceController ws, int layer) =>
@@ -56,7 +58,7 @@ List<(String, double)> stageGuides(WorkspaceController ws) =>
 
 /// Layer box: [cx, cy, w, h, rotation, ax, ay, depth].
 List<double>? stageBounds(WorkspaceController ws, int layer) =>
-    ws.inside?.bounds(layer);
+    layerBounds(ws, layer);
 
 /// Synchronous camera-projected exact hit test at composition coordinates ([x], [y]).
 /// Returns layers front-to-back (empty on vacuum), or null when disconnected/busy.
@@ -121,28 +123,29 @@ Future<List<double>?> stageMotionPath(
   required double from,
   required double to,
   required int n,
-}) => ws.inside!.path(layer, from: from, to: to, n: n);
+}) => ws.inside?.path(layer, from: from, to: to, n: n) ?? Future.value(null);
 
 // ---- writes: each is one engine call, queued without waiting (see Motolii.later) -----------------------------------------
 
 void stageStartDrag(WorkspaceController ws, int layer) =>
-    ws.inside!.take(layer);
+    ws.inside?.take(layer);
 
 void stageUpdateDrag(
   WorkspaceController ws,
   String by,
   double a, [
   double b = 0,
-]) => ws.inside!.dragUpdate(by, a, b);
+]) => ws.inside?.dragUpdate(by, a, b);
 
 /// [keep] false discards the drag.
 int stageEndDrag(WorkspaceController ws, {required bool keep}) =>
-    ws.inside!.later('drag_end', number: keep ? 1 : 0);
+    ws.inside?.later('drag_end', number: keep ? 1 : 0) ?? 0;
 
 void stageBeginUndoStep(WorkspaceController ws) =>
-    ws.inside!.later('together', number: 1);
+    ws.inside?.later('together', number: 1);
 
-int stageEndUndoStep(WorkspaceController ws) => ws.inside!.later('together');
+int stageEndUndoStep(WorkspaceController ws) =>
+    ws.inside?.later('together') ?? 0;
 
 /// Layer -1 = the one just added.
 int stageSetValue(
@@ -150,7 +153,7 @@ int stageSetValue(
   required int layer,
   required String name,
   required double number,
-}) => ws.inside!.later('set', layer: layer, name: name, number: number);
+}) => ws.inside?.later('set', layer: layer, name: name, number: number) ?? 0;
 
 /// Writes a keyframe for [name] on [layer] at [seconds] regardless of Animate All.
 int stageKeyValue(
@@ -159,32 +162,34 @@ int stageKeyValue(
   required String name,
   required double seconds,
   required double number,
-}) => ws.inside!.later(
-  'key',
-  layer: layer,
-  name: name,
-  word: '$seconds',
-  number: number,
-);
+}) =>
+    ws.inside?.later(
+      'key',
+      layer: layer,
+      name: name,
+      word: '$seconds',
+      number: number,
+    ) ??
+    0;
 
 int stageSetWord(
   WorkspaceController ws, {
   required int layer,
   required String name,
   required String word,
-}) => ws.inside!.later('say', layer: layer, name: name, word: word);
+}) => ws.inside?.later('say', layer: layer, name: name, word: word) ?? 0;
 
 int stageAddLayer(
   WorkspaceController ws, {
   required String name,
   required String word,
-}) => ws.inside!.later('add', name: name, word: word);
+}) => ws.inside?.later('add', name: name, word: word) ?? 0;
 
 int stageRaiseLayer(
   WorkspaceController ws, {
   required int layer,
   required double number,
-}) => ws.inside!.later('raise', layer: layer, number: number);
+}) => ws.inside?.later('raise', layer: layer, number: number) ?? 0;
 
 /// [word] 'off' removes the guide.
 int stageGuide(
@@ -192,26 +197,26 @@ int stageGuide(
   required String axis,
   required double number,
   String word = '',
-}) => ws.inside!.later('guide', name: axis, number: number, word: word);
+}) => ws.inside?.later('guide', name: axis, number: number, word: word) ?? 0;
 
 int stageFitCurve(WorkspaceController ws, String word) =>
-    ws.inside!.later('curve', word: word);
+    ws.inside?.later('curve', word: word) ?? 0;
 
 /// First point: [layer] = selected. Later: [layer] = -1.
 int stagePenPoint(
   WorkspaceController ws, {
   required int layer,
   required String word,
-}) => ws.inside!.later('pen', layer: layer, word: word);
+}) => ws.inside?.later('pen', layer: layer, word: word) ?? 0;
 
 int stageBrushStroke(
   WorkspaceController ws, {
   int layer = 0,
   required String word,
-}) => ws.inside!.later('brush', layer: layer, word: word);
+}) => ws.inside?.later('brush', layer: layer, word: word) ?? 0;
 
 bool stageTakeStill(WorkspaceController ws, String png) =>
-    ws.inside!.still(png);
+    ws.inside?.still(png) ?? false;
 
 // ---- the pane the engine draws ------------------------------------------------------------------------------------------
 

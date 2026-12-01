@@ -24,6 +24,7 @@
 #include <functional>
 #include <lua.hpp>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -61,7 +62,10 @@ struct AviutlRun {
   std::vector<AviutlVar> vars;
   // The current value of each parameter, by variable name.
   std::map<std::string, double> usual;
-  // The Lua state shared by the layer's scripts. Created by aviutl_open.
+  // The Lua state shared by the layer's scripts. Created by aviutl_open and
+  // jointly owned via ownedLua so removing the first script never closes L
+  // while sibling scripts on the same layer still reference it.
+  std::shared_ptr<lua_State> ownedLua;
   lua_State* L = nullptr;
   // Registry references in L to the script's compiled function and to its obj
   // table.
@@ -155,6 +159,7 @@ struct AviutlRun {
   // The other scripts of the same file that this script has run by name
   // (obj.effect).
   std::map<std::string, AviutlCalled> called;
+  ~AviutlRun();
 };
 
 // The placing shader. It draws an image onto the target so that the image's

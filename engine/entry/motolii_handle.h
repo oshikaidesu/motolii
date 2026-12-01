@@ -37,9 +37,8 @@ struct Motolii {
   motolii::Live* live = nullptr;
   // Serializes motolii_front/frames reads (raster thread) against live_close.
   std::mutex live_lock;
-  // Why the engine refused the last call, and the text the last listing call
-  // answered with.
-  std::string error, listed;
+  // Why the engine refused the last call.
+  std::string error;
   // The number of times the document has changed. Can be read from any thread
   // without the document lock.
   std::atomic<long> revision{0};

@@ -26,7 +26,39 @@ try {
   (0, eval)(g.__code);
   const built = names.filter(n => outs[n]);
   if (!built.length) throw new Error('nothing was sent to an output');
-  let head = '', bodies = {}, inputs = [], reads = false;
+  // Depth-aware `src(uvExpr, samplerName)` rewriter so commas inside nested GLSL calls like `vec2(st.x, st.y)` do not break.
+  const rewriteSrc = (code, samplerName, targetName) => {
+    const isId = c => /[A-Za-z0-9_]/.test(c);
+    let out = '', i = 0;
+    while (i < code.length) {
+      const hit = code.indexOf('src', i);
+      if (hit < 0) { out += code.slice(i); break; }
+      const leftOk = hit === 0 || !isId(code[hit - 1]);
+      let p = hit + 3;
+      while (p < code.length && /\s/.test(code[p])) p++;
+      if (!leftOk || code[p] !== '(') { out += code.slice(i, hit + 3); i = hit + 3; continue; }
+      let depth = 1, comma = -1, q = p + 1;
+      for (; q < code.length && depth > 0; q++) {
+        if (code[q] === '(') depth++;
+        else if (code[q] === ')') depth--;
+        else if (code[q] === ',' && depth === 1 && comma < 0) comma = q;
+      }
+      if (depth === 0 && comma > 0) {
+        const arg1 = code.slice(p + 1, comma).trim();
+        const arg2 = code.slice(comma + 1, q - 1).trim();
+        if (arg2 === samplerName) {
+          out += code.slice(i, hit) + 'IMG_NORM_PIXEL(' + targetName + ',fract(' + arg1 + '))';
+          i = q;
+          continue;
+        }
+      }
+      out += code.slice(i, hit + 3);
+      i = hit + 3;
+    }
+    return out;
+  };
+  let head = '', bodies = {}, inputs = [], extraImages = [];
+  let reads = false;
   const sampled = f => { const all = []; for (let t = 0; t <= g.__seconds + 1e-9; t += g.__step) { g.time = t * g.speed; let v = 0; try { v = f(null, { time: g.time, bpm: g.bpm }, 0); } catch (e) {} all.push(typeof v === 'number' && isFinite(v) ? v : 0); } return all; };
   const fns = new Set();
   for (const n of built) {
@@ -40,9 +72,11 @@ try {
       if (typeof value === 'function') {
         const first = value(null, { time: 0, bpm: g.bpm }, 0);
         if (first && first.getTexture) {
-          const t = first.name[0] === 's' ? (reads = true, 'inputImage') : first.name;
-          body = body.replace(new RegExp('\\bsrc\\(\\s*([^,]+?),\\s*' + name + '\\s*\\)', 'g'), 'IMG_NORM_PIXEL(' + t + ',fract($1))');   // (a sampler is not passed in ISF: read where it is named)
-          if (t !== 'inputImage' && !cached.includes(t)) cached.push(t);
+          let t = first.name;
+          if (t === 's0') { reads = true; t = 'inputImage'; }
+          else if (t[0] === 's') { if (!extraImages.includes(t)) extraImages.push(t); }
+          body = rewriteSrc(body, name, t);
+          if (t !== 'inputImage' && !extraImages.includes(t) && !cached.includes(t)) cached.push(t);
           continue;
         }
         const all = sampled(value), low = Math.min(...all), high = Math.max(...all);
@@ -56,7 +90,8 @@ try {
   fns.delete('src');
   head = Object.values(utility).map(t => t.glsl).join('\n') + [...fns].map(k => synth.glslTransforms[k].glsl).join('\n');
   const passes = built.length > 1 || cached.length ? built.map(n => n).concat(cached.filter(n => !built.includes(n))) : [];
-  const isf = { ISFVSN: '2', DESCRIPTION: 'Hydra', CATEGORIES: ['Hydra'], INPUTS: (reads ? [{ NAME: 'inputImage', TYPE: 'image' }] : []).concat(inputs) };
+  const imageInputs = (reads ? [{ NAME: 'inputImage', TYPE: 'image' }] : []).concat(extraImages.map(n => ({ NAME: n, TYPE: 'image' })));
+  const isf = { ISFVSN: '2', DESCRIPTION: 'Hydra', CATEGORIES: ['Hydra'], INPUTS: imageInputs.concat(inputs) };
   if (passes.length) isf.PASSES = passes.map(n => ({ TARGET: n, PERSISTENT: true })).concat([{}]);
   let main = '';
   for (const n of Object.keys(bodies)) main += 'void adapter_' + n + '(){' + bodies[n] + '}\n';

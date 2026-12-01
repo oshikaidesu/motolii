@@ -4,39 +4,24 @@
 // export/pack, and host TypeScript API references.
 import 'dart:async';
 import 'dart:convert';
-import 'dart:isolate' show Isolate;
-import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:acpd/acpd.dart' show HttpHeader, McpServer, McpServerHttp;
-import 'package:flutter/painting.dart'
-    show
-        FontWeight,
-        Offset,
-        Paint,
-        RRect,
-        Radius,
-        Rect,
-        TextDirection,
-        TextPainter,
-        TextSpan,
-        TextStyle;
 
 import 'package:motolii/bridge/motolii.dart' show Motolii;
-import 'package:motolii/bridge/motolii_document.dart';
-import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/skin/tokens.dart' show DarkGrey;
 import 'package:motolii/storage/agent/agent_files.dart'
-    show readAgentBytes, readBase64Image, readOptionalTextFile, writeAgentBytes;
+    show
+        readAgentBytes,
+        readBase64Image,
+        readOptionalTextFile,
+        resolveAgentWorkspacePath;
 import 'package:motolii/storage/agent/agent_mcp_transport.dart';
 import 'package:motolii/storage/agent/reference_intake.dart'
-    show ReferenceIntakeResult, fetchReferenceFromUrl;
+    show fetchReferenceFromUrl;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
-    show listFilesIn, makeFolder, readTextIfThere;
-import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
+    show listFilesIn, makeFolder, pruneOldestFiles;
 import 'package:motolii/storage/shelf/shelf_tags_file.dart'
     show ownTagsOf, updateOwnTags;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
@@ -46,7 +31,7 @@ import 'package:motolii/workspace/agent/reference_analysis.dart'
 import 'package:motolii/workspace/inspector_feed/cards.dart' show valueCards;
 import 'package:motolii/workspace/shelf/effect_code.dart' show EffectCode;
 import 'package:motolii/workspace/state/mcp/agent_context.dart'
-    show cardValueLines, sceneSpatialGrid;
+    show cardValueLines;
 import 'package:motolii/workspace/state/mcp/shelf_curation.dart'
     show
         AgentEffectEntry,
@@ -56,9 +41,9 @@ import 'package:motolii/workspace/state/mcp/shelf_curation.dart'
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show
         applyPanelOpsAsync,
-        clearCustomCardUiCache,
         customPanelCtxJson,
         customPanelListRaw,
+        invalidateShelfCaches,
         layerPxRect,
         layerStageRect,
         openVismPanelInDock;
@@ -70,7 +55,9 @@ import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
     show
         motoliiMcpInstructions,
         motoliiOpsReference,
-        motoliiPropsReferenceByKind;
+        motoliiPropsReferenceByKind,
+        motoliiValidKinds,
+        motoliiValidOps;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 part 'motolii_mcp_edit_tools.dart';
@@ -95,6 +82,7 @@ class MotoliiMcpBridge {
 
   AgentMcpTransport? _transport;
   Future<AgentMcpTransport?>? _starting;
+  int _closeGen = 0;
   WorkspaceController? _ws;
   Future<void> _mutationChain = Future<void>.value();
 
@@ -141,6 +129,37 @@ class MotoliiMcpBridge {
     }
   }
 
+  /// Releases the reference to a disposing [WorkspaceController] so it can be garbage-collected.
+  void detach(WorkspaceController ws) {
+    if (identical(_ws, ws)) _ws = null;
+  }
+
+  /// Shuts down the loopback MCP HTTP server and removes its discovery file.
+  Future<void> close() async {
+    _closeGen++;
+    final t = _transport;
+    final pending = _starting;
+    _transport = null;
+    _starting = null;
+    if (t != null) await t.close();
+    if (pending != null) {
+      final late = await pending;
+      if (late != null && !identical(late, t)) {
+        await late.close();
+      }
+    }
+  }
+
+  Motolii? _liveEngine(WorkspaceController ws) {
+    final cur = ws.inside;
+    return (cur != null && !cur.isClosed) ? cur : null;
+  }
+
+  String _workspaceCwd(WorkspaceController ws) =>
+      (ws.documentFolder != null && ws.documentFolder!.isNotEmpty)
+      ? ws.documentFolder!
+      : ownFolder();
+
   /// Ensures the local HTTP MCP server is running and returns the ACP
   /// [McpServerHttp] descriptor to inject into `session/new`.
   Future<McpServer?> ensureServer(WorkspaceController ws) async {
@@ -155,15 +174,21 @@ class MotoliiMcpBridge {
   }
 
   Future<AgentMcpTransport?> _start() async {
+    final gen = _closeGen;
     try {
-      return _transport = await AgentMcpTransport.start(
+      final started = await AgentMcpTransport.start(
         listTools: _toolSchemas,
         callTool: _callTool,
         instructions: motoliiMcpInstructions,
         discoveryPath: '${ownFolder()}/mcp_live.json',
       );
+      if (gen != _closeGen) {
+        await started.close();
+        return null;
+      }
+      return _transport = started;
     } catch (_) {
-      _starting = null;
+      if (gen == _closeGen) _starting = null;
       return null;
     }
   }
@@ -213,7 +238,14 @@ class MotoliiMcpBridge {
     'additionalProperties': true,
   };
 
-  static const _childSchema = <String, Object?>{
+  static List<String> get _mcpOpEnum => [
+    for (final op in motoliiValidOps)
+      if (op != 'preset_save' && op != 'preset_delete') op,
+  ];
+
+  static List<String> get _mcpKindEnum => motoliiValidKinds.toList();
+
+  static Map<String, Object?> _childSchema() => {
     'type': 'object',
     'properties': {
       'op': {
@@ -221,20 +253,7 @@ class MotoliiMcpBridge {
         'enum': ['add', 'group'],
       },
       'name': {'type': 'string'},
-      'kind': {
-        'type': 'string',
-        'enum': [
-          'shape',
-          'text',
-          'image',
-          'solid',
-          'video',
-          'sound',
-          'camera',
-          'light',
-          'environment',
-        ],
-      },
+      'kind': {'type': 'string', 'enum': _mcpKindEnum},
       'file': {'type': 'string'},
       'props': {
         'type': 'object',
@@ -253,7 +272,7 @@ class MotoliiMcpBridge {
   /// Exposed for unit tests.
   static List<Map<String, Object?>> toolSchemas() => _toolSchemas();
 
-  static List<Map<String, Object?>> _toolSchemas() => const [
+  static List<Map<String, Object?>> _toolSchemas() => [
     {
       'name': 'get_scene',
       'title': 'Read Live Scene + Preview PNG',
@@ -271,7 +290,8 @@ class MotoliiMcpBridge {
       'name': 'render_frame',
       'title': 'Render Stage Frame(s)',
       'annotations': _readOnlyAnnotations,
-      'description': 'Render stage at `at`, `times` (up to 4, optional `filmstrip:true`), or `onion:true` (`from`..`to`, `steps` 3..8).',
+      'description':
+          'Render stage PNG(s) at `at` or `times` (up to 4 timestamps).',
       'inputSchema': {
         'type': 'object',
         'properties': {
@@ -280,11 +300,6 @@ class MotoliiMcpBridge {
             'type': 'array',
             'items': {'type': 'number'},
           },
-          'filmstrip': {'type': 'boolean'},
-          'onion': {'type': 'boolean'},
-          'from': {'type': 'number'},
-          'to': {'type': 'number'},
-          'steps': {'type': 'integer'},
         },
       },
     },
@@ -292,7 +307,7 @@ class MotoliiMcpBridge {
       'name': 'apply_ops',
       'title': 'Apply Scene Ops',
       'annotations': _writeAnnotations,
-      'description': 'Validate & apply ops atomically (1 undo); auto-returns 2x2+onion PNG on animated edits.',
+      'description': 'Validate & apply ops atomically in a single undo step and capture preview PNG(s).',
       'inputSchema': {
         'type': 'object',
         'required': ['ops'],
@@ -303,39 +318,7 @@ class MotoliiMcpBridge {
               'type': 'object',
               'required': ['op'],
               'properties': {
-                'op': {
-                  'type': 'string',
-                  'enum': [
-                    'group',
-                    'import_svg',
-                    'add',
-                    'update',
-                    'set',
-                    'say',
-                    'raise',
-                    'key',
-                    'unkey',
-                    'duplicate',
-                    'mark',
-                    'unmark',
-                    'fx',
-                    'pivot',
-                    'explode',
-                    'outline',
-                    'remove',
-                    'create',
-                    'relate',
-                    'psd',
-                    'select',
-                    'time',
-                    'play',
-                    'undo',
-                    'redo',
-                    'reload_shelves',
-                    'open_panel',
-                    'later',
-                  ],
-                },
+                'op': {'type': 'string', 'enum': _mcpOpEnum},
                 'layer': {
                   'type': 'integer',
                   'description': 'Target layer ID (0=stage, -1=last added).',
@@ -356,21 +339,7 @@ class MotoliiMcpBridge {
                   'type': 'string',
                   'description': 'Inline `<svg viewBox="0 0 1920 1080">...</svg>` for `import_svg`.',
                 },
-                'kind': {
-                  'type': 'string',
-                  'enum': [
-                    'shape',
-                    'text',
-                    'image',
-                    'solid',
-                    'video',
-                    'sound',
-                    'camera',
-                    'light',
-                    'environment',
-                    'behaviour',
-                  ],
-                },
+                'kind': {'type': 'string', 'enum': _mcpKindEnum},
                 'file': {
                   'type': 'string',
                   'description': 'Shape/solid/light subtype or file path (omit for default text font).',
@@ -385,7 +354,7 @@ class MotoliiMcpBridge {
                 },
                 'behind': {'type': 'integer'},
                 'above': {'type': 'integer'},
-                'children': {'type': 'array', 'items': _childSchema},
+                'children': {'type': 'array', 'items': _childSchema()},
                 'at': {'type': 'number'},
                 'ease': {'type': 'string'},
                 'x': {'type': 'number'},
@@ -402,7 +371,6 @@ class MotoliiMcpBridge {
             'type': 'array',
             'items': {'type': 'number'},
           },
-          'filmstrip': {'type': 'boolean'},
         },
       },
     },
@@ -452,7 +420,7 @@ class MotoliiMcpBridge {
     {
       'name': 'tag_shelf_item',
       'title': 'Tag Effect or Font',
-      'annotations': _readOnlyAnnotations,
+      'annotations': _writeAnnotations,
       'description': 'Add/remove user tags in `~/.motolii/tags.json` for an effect or font.',
       'inputSchema': {
         'type': 'object',
@@ -537,9 +505,9 @@ class MotoliiMcpBridge {
     },
     {
       'name': 'analyze_reference',
-      'title': 'Analyze Reference (Image / X / URL)',
+      'title': 'Analyze Reference Image',
       'annotations': _readOnlyAnnotations,
-      'description': 'Resolve X/Twitter, GitHub, Shadertoy, Pinterest URL or local path: palette, linked code, and Motolii target (.tgpu.js/.wgsl/.fs/TSL/p5).',
+      'description': 'Analyze a local reference image or direct image/og:image URL for exact HEX palette, contrast, margins, and focus zone.',
       'inputSchema': {
         'type': 'object',
         'properties': {
@@ -557,86 +525,76 @@ class MotoliiMcpBridge {
     ],
   };
 
-  Future<List<({double at, String path, String data, String mimeType})>>
+  /// Returns a list aligned 1:1 with [timestamps]; failed frames are `null`.
+  Future<List<({double at, String path, String data, String mimeType})?>>
   _captureFrames(
     WorkspaceController ws,
     List<double?> timestamps,
     String prefix, {
     bool restorePlayhead = false,
     bool encodeBase64 = true,
-    Set<int> trackCenters = const {},
-    Map<int, List<(double, double)>>? outCenters,
   }) async {
-    final m = ws.inside!;
+    final m = _liveEngine(ws);
+    if (m == null) {
+      return List<
+        ({double at, String path, String data, String mimeType})?
+      >.filled(timestamps.length, null);
+    }
     final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
     final origFrame = ws.frame;
     final origSec = origFrame / fps;
     final dir = '${ownFolder()}/programs/agent/_mcp';
     makeFolder(dir);
-    final out = <({double at, String path, String data, String mimeType})>[];
+    final out =
+        List<({double at, String path, String data, String mimeType})?>.filled(
+          timestamps.length,
+          null,
+        );
     var moved = false;
-    for (var i = 0; i < timestamps.length; i++) {
-      final sec = timestamps[i];
-      if (sec != null) {
-        moved = true;
-        if (!restorePlayhead) ws.frame = (sec * fps).round();
-        m.at(sec);
-      }
-      final file =
-          '$dir/${prefix}_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_$i.png';
-      // motolii_still executes synchronously on the render thread after
-      // motolii_at, so no blind sleep is needed before capturing.
-      if (!m.still(file)) continue;
-      // Sample visual centers on start + midpoint + end (at most 3 frames) via
-      // lightweight m.changes() to catch orbit drift without full UI rebuilds.
-      final checkCenter =
-          outCenters != null &&
-          trackCenters.isNotEmpty &&
-          (i == 0 || i == timestamps.length ~/ 2 || i == timestamps.length - 1);
-      if (checkCenter) {
-        m.changes();
+    try {
+      for (var i = 0; i < timestamps.length; i++) {
+        if (!identical(ws.inside, m) || m.isClosed) break;
+        final rawSec = timestamps[i];
+        final sec = (rawSec != null && rawSec.isFinite) ? rawSec : null;
         if (sec != null) {
-          for (
-            var retry = 0;
-            retry < 3 && (m.now - sec).abs() > 0.5 / fps;
-            retry++
-          ) {
-            await Future<void>.delayed(const Duration(milliseconds: 16));
-            m.changes();
-          }
+          moved = true;
+          if (!restorePlayhead) ws.frame = (sec * fps).round();
+          m.at(sec);
         }
-        for (final id in trackCenters) {
-          final r = layerStageRect(ws, id);
-          if (r != null) {
-            final cx = (r['left']! + r['right']!) * 0.5;
-            final cy = (r['bottom']! + r['top']!) * 0.5;
-            (outCenters[id] ??= []).add((cx, cy));
+        final file =
+            '$dir/${prefix}_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_$i.png';
+        // motolii_still executes synchronously on the render thread after
+        // motolii_at, so no blind sleep is needed before capturing.
+        if (!m.still(file)) continue;
+        if (encodeBase64) {
+          final img = await downscalePngForVision(file);
+          if (img != null) {
+            out[i] = (
+              at: sec ?? (ws.frame / fps),
+              path: file,
+              data: img.data,
+              mimeType: img.mimeType,
+            );
           }
-        }
-      }
-      if (encodeBase64) {
-        final img = await downscalePngForVision(file);
-        if (img != null) {
-          out.add((
+        } else {
+          out[i] = (
             at: sec ?? (ws.frame / fps),
             path: file,
-            data: img.data,
-            mimeType: img.mimeType,
-          ));
+            data: '',
+            mimeType: 'image/png',
+          );
         }
-      } else {
-        out.add((
-          at: sec ?? (ws.frame / fps),
-          path: file,
-          data: '',
-          mimeType: 'image/png',
-        ));
       }
-    }
-    if (restorePlayhead && moved) {
-      ws.frame = origFrame;
-      m.at(origSec);
-      ws.reread();
+    } finally {
+      if (restorePlayhead && moved && identical(ws.inside, m) && !m.isClosed) {
+        ws.frame = origFrame;
+        m.at(origSec);
+        ws.reread();
+      }
+      // Keep the most recent 40 temporary MCP captures by mtime so disk usage stays bounded.
+      try {
+        pruneOldestFiles(dir, extension: '.png', keep: 40);
+      } catch (_) {}
     }
     return out;
   }
@@ -646,10 +604,10 @@ class MotoliiMcpBridge {
     Map<String, Object?> args,
   ) async {
     final ws = _ws;
-    if (ws == null || ws.inside == null) {
+    final m = ws == null ? null : _liveEngine(ws);
+    if (ws == null || m == null) {
       return _text('No open Motolii project.', isError: true);
     }
-    final m = ws.inside!;
     return switch (name) {
       'get_scene' => _toolGetScene(ws, m, args),
       'render_frame' => _toolRenderFrame(ws, m, args),

@@ -4,6 +4,7 @@
 #include <filament/View.h>
 #include <viewer/Settings.h>
 
+#include <sstream>
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -137,21 +138,36 @@ std::vector<ScriptParameter> viewer_parameters(const std::string& file) {
 std::string viewer_said(const std::string& file,
                         const std::vector<ScriptParameter>& parameters,
                         const std::function<double(size_t)>& now) {
-  rapidjson::Document doc;
-  if (!viewer_read(viewer_text(file), doc)) return "";
+  struct CachedDoc {
+    int seen = -1;
+    bool ok = false;
+    rapidjson::Document doc;
+  };
+  static std::mutex cacheLock;
+  static std::map<std::string, CachedDoc> docCache;
+  std::lock_guard<std::mutex> hold(cacheLock);
+  CachedDoc& entry = docCache[file];
+  if (entry.seen != files_changed()) {
+    entry.seen = files_changed();
+    rapidjson::Document().Swap(entry.doc);
+    entry.ok = viewer_read(viewer_text(file), entry.doc);
+  }
+  if (!entry.ok) return "";
   for (size_t k = 0; k < parameters.size(); ++k) {
     std::istringstream words(parameters[k].words);
     std::string viewer, at;
     int i = -1;
     words >> viewer >> at >> i;
-    rapidjson::Value* v = rapidjson::Pointer(at.c_str()).Get(doc);
+    rapidjson::Value* v = rapidjson::Pointer(at.c_str()).Get(entry.doc);
     if (!v) continue;
+    const double val = now(k);
+    if (!std::isfinite(val)) continue;
     if (v->IsBool())
-      v->SetBool(now(k) > 0.5);
+      v->SetBool(val > 0.5);
     else if (v->IsNumber() && i < 0)
-      v->SetDouble(now(k));
+      v->SetDouble(val);
     else if (v->IsArray() && i >= 0 && i < (int)v->Size())
-      (*v)[i].SetDouble(now(k));
+      (*v)[i].SetDouble(val);
   }
   rapidjson::StringBuffer out;
   // Infinity is written as such, because strtof reads it.
@@ -159,7 +175,7 @@ std::string viewer_said(const std::string& file,
                     rapidjson::UTF8<>, rapidjson::CrtAllocator,
                     rapidjson::kWriteNanAndInfFlag>
       write(out);
-  doc.Accept(write);
+  entry.doc.Accept(write);
   return out.GetString();
 }
 

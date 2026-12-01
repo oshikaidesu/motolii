@@ -20,13 +20,15 @@ void setDocumentNumber(
   double number, [
   void Function(bool done, String why)? then,
 ]) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return;
   ws.after(m.later('set', layer: 0, name: name, number: number), then);
 }
 
 /// Sets the stage's background to [hex] (empty for transparent, which is exported clear), as one undo step.
 void setBackground(WorkspaceController ws, String hex) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return;
   m.later('together', number: 1);
   m.later('say', layer: 0, name: 'background', word: hex);
   m.later('set', layer: 0, name: 'render_alpha', number: hex.isEmpty ? 1 : 0);

@@ -6,16 +6,18 @@
 #include <filament/Texture.h>
 #include <math/half.h>
 
+#include <cstring>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <cctype>
 #include <lua.hpp>
 #include <memory>
+#include <mutex>
 #include <random>
-#include <regex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -54,7 +56,9 @@ std::filesystem::path aviutl_globals_path() {
 // placing, drawpoly and blur shaders live as .wgsl files so they are easier to
 // change, swap or step through than a C++ string literal.
 const std::string& aviutl_wgsl(const char* name) {
+  static std::mutex lock;
   static std::map<std::string, std::string> cache;
+  std::lock_guard<std::mutex> hold(lock);
   if (auto it = cache.find(name); it != cache.end()) return it->second;
   return cache[name] = read_text(
              doc_engine((std::string("community/aviutl/") + name).c_str()));
@@ -62,8 +66,46 @@ const std::string& aviutl_wgsl(const char* name) {
 
 }  // namespace
 
-std::shared_ptr<AviutlRun> aviutl_open(Stage& s, const std::string& file,
-                                       lua_State* with) {
+AviutlRun::~AviutlRun() {
+  if (s && s->engine) {
+    interop::invalidate_textures(s->engine);
+    for (auto& [k, fx] : isf)
+      if (fx) isfStack.built[k] = fx;
+    isf.clear();
+    screen_stack_off(*s, isfStack);
+    auto dropBuf = [&](AviutlBuf& b) {
+      if (b.rt) s->engine->destroy(b.rt), b.rt = nullptr;
+      if (b.t) s->engine->destroy(b.t), b.t = nullptr;
+    };
+    for (auto& [k, b] : bufs) dropBuf(b);
+    for (auto& [k, b] : loaded) dropBuf(b);
+    for (auto& [k, b] : spare) dropBuf(b);
+    bufs.clear();
+    loaded.clear();
+    spare.clear();
+    for (auto& [k, sc] : interops)
+      if (sc) interop::drop(s->engine, sc);
+    interops.clear();
+    if (place) interop::drop(s->engine, place), place = nullptr;
+    if (poly) interop::drop(s->engine, poly), poly = nullptr;
+    if (blur) interop::drop(s->engine, blur), blur = nullptr;
+    if (none) s->engine->destroy(none), none = nullptr;
+    if (random) s->engine->destroy(random), random = nullptr;
+  }
+  if (L) {
+    if (chunk != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, chunk);
+    if (obj != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, obj);
+    for (auto& [k, c] : called)
+      if (c.chunk != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, c.chunk);
+    chunk = obj = LUA_NOREF;
+    L = nullptr;
+  }
+  ownedLua.reset();
+}
+
+std::shared_ptr<AviutlRun> aviutl_open(
+    Stage& s, const std::string& file,
+    const std::shared_ptr<lua_State>& with) {
   auto r = std::make_shared<AviutlRun>();
   r->file = file, r->s = &s;
   if (!aviutl_text(file, r->own, r->all, r->trouble))
@@ -71,15 +113,43 @@ std::shared_ptr<AviutlRun> aviutl_open(Stage& s, const std::string& file,
                         file.c_str(), r->trouble.c_str()),
            r;
   r->vars = aviutl_vars(r->own);
-  // The script reads the frame buffer. Its content is then what the stage shows
-  // behind the layer.
-  r->behind = std::regex_search(
-      r->all,
-      std::regex(
-          R"re(copybuffer\s*\([^)]*"(framebuffer|frm)"|getoption\s*\(\s*"drawtarget"\s*\)|load\s*\(\s*"framebuffer"|pixeloption\s*\(\s*"get"\s*,\s*"(framebuffer|frm)")re"));
-  // The script draws the object itself, so it decides where the object appears
-  // on the screen.
-  r->wide = std::regex_search(r->all, std::regex(R"(obj\.draw(poly)?\s*\()"));
+  // Detect framebuffer reads and explicit draw calls without regex.
+  auto hasCallWithArg = [&](const char* fn, const char* arg1,
+                            const char* arg2) {
+    auto matchQuoted = [](std::string_view inside, const char* word) {
+      if (!word) return false;
+      const std::string dq = std::string("\"") + word + "\"";
+      const std::string sq = std::string("'") + word + "'";
+      return inside.find(dq) != std::string_view::npos ||
+             inside.find(sq) != std::string_view::npos;
+    };
+    for (size_t p = 0; (p = r->all.find(fn, p)) != std::string::npos;
+         p += std::strlen(fn)) {
+      size_t i = p + std::strlen(fn);
+      while (i < r->all.size() && std::isspace((unsigned char)r->all[i])) ++i;
+      if (i >= r->all.size() || r->all[i] != '(') continue;
+      const size_t close = r->all.find(')', i + 1);
+      if (close == std::string::npos) continue;
+      const std::string_view inside(r->all.data() + i + 1, close - i - 1);
+      if (matchQuoted(inside, arg1) || matchQuoted(inside, arg2)) return true;
+    }
+    return false;
+  };
+  auto hasCall = [&](const char* fn) {
+    for (size_t p = 0; (p = r->all.find(fn, p)) != std::string::npos;
+         p += std::strlen(fn)) {
+      size_t i = p + std::strlen(fn);
+      while (i < r->all.size() && std::isspace((unsigned char)r->all[i])) ++i;
+      if (i < r->all.size() && r->all[i] == '(') return true;
+    }
+    return false;
+  };
+  r->behind = hasCallWithArg("copybuffer", "framebuffer", "frm") ||
+              hasCallWithArg("getoption", "drawtarget", nullptr) ||
+              hasCallWithArg("load", "framebuffer", nullptr) ||
+              (hasCallWithArg("pixeloption", "get", nullptr) &&
+               (hasCallWithArg("pixeloption", "framebuffer", "frm")));
+  r->wide = hasCall("obj.draw") || hasCall("obj.drawpoly");
   for (const ScriptParameter& k : aviutl_parameters(file))
     r->usual[k.name] = k.usual;
   // Search path for require: the script's own folder first, then the other
@@ -89,10 +159,16 @@ std::shared_ptr<AviutlRun> aviutl_open(Stage& s, const std::string& file,
        aviutl_shared(std::filesystem::path(file).parent_path()))
     path += (path.empty() ? "" : ";") + dir.generic_string() + "/?.lua;" +
             dir.generic_string() + "/?/init.lua";
-  lua_State* L = r->L = with ? with : luaL_newstate();
+  r->ownedLua = with ? with
+                     : std::shared_ptr<lua_State>(
+                           luaL_newstate(),
+                           [](lua_State* st) {
+                             if (st) lua_close(st);
+                           });
+  lua_State* L = r->L = r->ownedLua.get();
   // The first script on a layer creates the Lua state with the libraries that
   // lua.txt allows. Scripts after it on the same layer run in that state.
-  if (!with) {
+  if (!with && L) {
     luaL_openlibs(L);
     lua_pushcfunction(L, aviutl_ticks), lua_setglobal(L, "__motolii_ticks");
     const std::string sandbox =
@@ -109,11 +185,18 @@ std::shared_ptr<AviutlRun> aviutl_open(Stage& s, const std::string& file,
         "ffi.load = function(name) if (tostring(name):lower():gsub('%.dll$', "
         "'')) == 'kernel32' then return clock end error('needs Windows: ' .. "
         "tostring(name) .. '.dll, a Windows library', 2) end\n"
-        "package.loadlib, package.cpath = nil, ''\npackage.path = [==[" +
-        path + "]==]\n";
+        "package.loadlib, package.cpath = nil, ''\n";
     if (luaL_dostring(L, sandbox.c_str()) ||
-        luaL_dofile(L, aviutl_globals_path().generic_string().c_str()))
+        luaL_dofile(L, aviutl_globals_path().generic_string().c_str())) {
       r->trouble = lua_tostring(L, -1);
+      lua_pop(L, 1);
+    }
+    lua_getglobal(L, "package");
+    if (lua_istable(L, -1)) {
+      lua_pushlstring(L, path.data(), path.size());
+      lua_setfield(L, -2, "path");
+    }
+    lua_pop(L, 1);
   }
   lua_newtable(L);
   const std::pair<const char*, lua_CFunction> calls[] = {
@@ -174,10 +257,12 @@ std::shared_ptr<AviutlRun> aviutl_open(Stage& s, const std::string& file,
   if (luaL_loadbuffer(
           L, text.data(), text.size(),
           ("@" + std::filesystem::path(file).filename().generic_string())
-              .c_str()))
+              .c_str())) {
     r->trouble = lua_tostring(L, -1);
-  else
+    lua_pop(L, 1);
+  } else {
     r->chunk = luaL_ref(L, LUA_REGISTRYINDEX);
+  }
   std::string why;
   if (!(r->place = interop::screen(s.engine, "aviutl place",
                                    aviutl_wgsl("aviutl_placing.wgsl").c_str(),
@@ -223,18 +308,24 @@ std::shared_ptr<AviutlRun> aviutl_open(Stage& s, const std::string& file,
           [](void*, size_t, void* u) { delete (std::vector<math::half>*)u; },
           noise));
   int built = 0, all = 0;
-  const std::regex shader(R"(--\[\[pixelshader@(\w+):)");
-  for (std::sregex_iterator m(r->all.begin(), r->all.end(), shader), end;
-       m != end; ++m, ++all) {
+  constexpr std::string_view kShaderPrefix = "--[[pixelshader@";
+  for (size_t p = 0;
+       (p = r->all.find(kShaderPrefix, p)) != std::string::npos;) {
+    p += kShaderPrefix.size();
+    const size_t nStart = p;
+    while (p < r->all.size() &&
+           (std::isalnum((unsigned char)r->all[p]) || r->all[p] == '_'))
+      ++p;
+    if (p == nStart || p >= r->all.size() || r->all[p] != ':') continue;
+    const std::string shaderName = r->all.substr(nStart, p - nStart);
+    ++all;
     std::string why;
-    // Also builds the variant that samples "clip" now, so that no shader is
-    // built while a frame is running.
-    if (aviutl_interop(*r, (*m)[1], false, why) &&
-        (aviutl_interop(*r, (*m)[1], true, why) || true))
+    if (aviutl_interop(*r, shaderName, false, why) &&
+        (aviutl_interop(*r, shaderName, true, why) || true))
       ++built;
     else
       std::fprintf(stderr, "the AviUtl2 shader %s of %s is not built: %s\n",
-                   (*m)[1].str().c_str(), file.c_str(),
+                   shaderName.c_str(), file.c_str(),
                    why.substr(0, 400).c_str());
   }
   std::fprintf(stderr, "AviUtl2 script %s: %d of %d shaders built%s%s\n",
@@ -281,9 +372,10 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
                             : h;
   const double atX = left + ow / 2.0 - w / 2.0, atY = top + oh / 2.0 - h / 2.0;
   const AviutlBuf& object = aviutl_buf(r, "object", ow, oh);
-  // The object is premultiplied, as AviUtl2's images are.
+  // Layer effect chain input is already premultiplied sRGB (screen_tone);
+  // copy directly without double-premultiplying.
   aviutl_lay(r, in, object.rt, ow, oh, -atX, -atY, 1, 1, 0, 1, 0, 0, -1, 1, 0,
-             1);
+             0);
   const AviutlBuf& frame = aviutl_buf(r, "framebuffer", w, h);
   const bool behind =
       r.behind && s.behind && r.box[2] > r.box[0] && r.box[3] > r.box[1];
@@ -398,9 +490,13 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
   const AviutlBuf& out = aviutl_buf(r, "~out", w, h);
   aviutl_lay(r, r.bufs["framebuffer"], out.rt, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1,
              1);
-  lua_getglobal(L, "obj");
+  // Read from the registry-pinned obj table via rawget so user scripts setting
+  // `obj = nil` or `obj.alpha = nil` never invoke __index outside lua_pcall.
+  lua_rawgeti(L, LUA_REGISTRYINDEX, r.obj);
   const auto f = [&](const char* k, double otherwise) {
-    lua_getfield(L, -1, k);
+    if (!lua_istable(L, -1)) return otherwise;
+    lua_pushstring(L, k);
+    lua_rawget(L, -2);
     const double v = aviutl_num(L, -1, otherwise);
     lua_pop(L, 1);
     return v;
@@ -423,7 +519,8 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
                zoom * f("sy", 1) * (aspect < 0 ? 1 + aspect : 1), f("rz", 0),
                f("alpha", 1), f("cx", 0), f("cy", 0), 0, 0);
   lua_pop(L, 1);
-  aviutl_lay(r, out, to, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1, 0, 2);
+  // Output stays premultiplied sRGB so downstream ToLinear does not unpremultiply twice.
+  aviutl_lay(r, out, to, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1, 0, 0);
 }
 
 }  // namespace motolii

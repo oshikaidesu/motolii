@@ -28,16 +28,32 @@ PanelOp? _compileImage(
   var filePath = rawHref;
   if (filePath.startsWith('file://')) {
     final uri = Uri.tryParse(filePath);
-    if (uri != null && uri.scheme == 'file') {
-      filePath = uri.toFilePath();
+    if (uri == null || uri.scheme != 'file') {
+      warnings.add('import_svg: skipped invalid file URI <image> "$rawHref"');
+      return null;
     }
-  } else if (!filePath.startsWith('/') &&
-      baseDir != null &&
-      baseDir.isNotEmpty) {
-    final cleanBase = baseDir.endsWith('/')
-        ? baseDir.substring(0, baseDir.length - 1)
-        : baseDir;
-    filePath = '$cleanBase/$filePath';
+    try {
+      filePath = uri.toFilePath().replaceAll('\\', '/');
+    } catch (_) {
+      warnings.add('import_svg: skipped invalid file URI <image> "$rawHref"');
+      return null;
+    }
+  }
+  if (baseDir != null && baseDir.isNotEmpty) {
+    final isWin = RegExp(r'^[A-Za-z]:[/\\]').hasMatch(baseDir);
+    final ctx = isWin ? p.windows : p.posix;
+    final normBase = ctx.normalize(baseDir);
+    final candidate = ctx.normalize(
+      ctx.isAbsolute(filePath)
+          ? filePath
+          : ctx.join(normBase, filePath.replaceAll('\\', '/')),
+    );
+    if (!ctx.equals(candidate, normBase) &&
+        !ctx.isWithin(normBase, candidate)) {
+      warnings.add('import_svg: skipped <image> outside baseDir "$rawHref"');
+      return null;
+    }
+    filePath = candidate.replaceAll('\\', '/');
   }
 
   final x = _numAttr(node, 'x') ?? 0.0;

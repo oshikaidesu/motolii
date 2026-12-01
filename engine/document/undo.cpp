@@ -56,7 +56,9 @@ void doc_note(Doc& d, int size, void* changeset) {
     (op == SQLITE_INSERT ? sqlite3changeset_new : sqlite3changeset_old)(it, 1,
                                                                         &name);
     if (!layer || !name) continue;
-    const std::string n = (const char*)sqlite3_value_text(name);
+    const char* nameTxt = (const char*)sqlite3_value_text(name);
+    if (!nameTxt) continue;
+    const std::string n = nameTxt;
     d.changes.changed.insert({sqlite3_value_int(layer), n});
     // Column 3 is the value; it is in the new row only when it changed.
     sqlite3_value* value = nullptr;
@@ -72,12 +74,13 @@ void doc_note(Doc& d, int size, void* changeset) {
   sqlite3changeset_finalize(it);
 }
 
-// Structural properties that alter scene hierarchy, depth/bevel mode, or
-// mattes even if not read as a simple scalar in build_layer.
+// Structural properties that alter scene hierarchy, depth/bevel mode,
+// mattes, or behaviour/relation links (`*_by`).
 bool is_structural_property(std::string_view name) {
   return name == "kind" || name == "scale_z" || name == "clip" ||
          name == "parent" || name == "cel" || name == "order" ||
-         name == "duration";
+         name == "duration" ||
+         (name.size() >= 3 && name.substr(name.size() - 3) == "_by");
 }
 
 // Returns true when every row in `changeset` is a numeric keyframe edit on
@@ -252,7 +255,8 @@ void build_history_record(int size, void* changeset, std::string& summary,
       row << "{\"op\":" << json_escape(opName)
           << ",\"table\":\"keyframe\",\"layer\":" << layer
           << ",\"name\":" << json_escape(name)
-          << ",\"at\":" << std::setprecision(9) << at
+          << ",\"at\":" << std::setprecision(9)
+          << (std::isfinite(at) ? at : 0.0)
           << ",\"old\":" << json_sqlite_val(ov)
           << ",\"new\":" << json_sqlite_val(vv) << "}";
       json += row.str();
@@ -320,6 +324,7 @@ bool doc_upgrade(sqlite3* file, const std::string& schema, std::string& why) {
   return false;
 }
 void doc_settle(Doc& d) {
+  if (!d.file) return;
   const int changes = sqlite3_total_changes(d.file);
   if (!d.act.write_ahead || d.act.depth || changes == d.act.settled) return;
   d.act.settled = changes;
@@ -338,7 +343,18 @@ void doc_close_file(Doc& d) {
 
 Doc* doc_open(Stage& s, const char* path) {
   Doc* d = new Doc;
-  if (sqlite3_open(path, &d->file) != SQLITE_OK) return nullptr;
+  auto fail = [&]() -> Doc* {
+    if (d->file) sqlite3_close(d->file), d->file = nullptr;
+    delete d;
+    return nullptr;
+  };
+  // Enable URI filenames so read-only preset ATTACH (`file:...?mode=ro`) works
+  // on SQLite builds without -DSQLITE_USE_URI=1 (e.g. Windows vcpkg / Linux).
+  if (sqlite3_open_v2(
+          path, &d->file,
+          SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI,
+          nullptr) != SQLITE_OK)
+    return fail();
   // Keep temporary sorts, a 16 MiB page cache, and 64 MiB mmap in RAM so
   // project reads avoid disk syscalls.
   sqlite3_exec(d->file,
@@ -348,8 +364,10 @@ Doc* doc_open(Stage& s, const char* path) {
                nullptr, nullptr, nullptr);
   // Wait up to 2 seconds if another program has the project file locked.
   sqlite3_busy_timeout(d->file, 2000);
-  if (std::string why; !doc_upgrade(d->file, "main", why))
-    return std::fprintf(stderr, "%s: %s\n", path, why.c_str()), nullptr;
+  if (std::string why; !doc_upgrade(d->file, "main", why)) {
+    std::fprintf(stderr, "%s: %s\n", path, why.c_str());
+    return fail();
+  }
   // In the keyframe table, `easing` is the easing used from that keyframe to
   // the next. The easing table holds the easings defined in this project. The
   // layer table only hands out layer numbers. Because it is autoincrement, a
@@ -374,7 +392,7 @@ Doc* doc_open(Stage& s, const char* path) {
           "insert into layer(id) select max(layer) from keyframe where (select "
           "count(*) from layer) = 0 having max(layer) is not null",
           nullptr, nullptr, nullptr) != SQLITE_OK)
-    return nullptr;
+    return fail();
   d->stage = &s;
   // Evaluate the project on every frame while it plays.
   s.playing[d] = [d](double now) { doc_evaluate(*d, now); };
@@ -392,9 +410,10 @@ void doc_act(Doc& d) {
     sqlite3_stmt* mode = nullptr;
     if (sqlite3_prepare_v2(d.file, "pragma main.journal_mode = wal", -1, &mode,
                            nullptr) == SQLITE_OK &&
-        sqlite3_step(mode) == SQLITE_ROW)
-      d.act.write_ahead =
-          !strcmp((const char*)sqlite3_column_text(mode, 0), "wal");
+        sqlite3_step(mode) == SQLITE_ROW) {
+      const char* jm = (const char*)sqlite3_column_text(mode, 0);
+      d.act.write_ahead = jm && !strcmp(jm, "wal");
+    }
     sqlite3_finalize(mode);
     // NORMAL cannot corrupt a file that has the log
     // (sqlite.org/pragma.html#pragma_synchronous): a power cut may lose the
@@ -403,22 +422,36 @@ void doc_act(Doc& d) {
       sqlite3_exec(d.file, "pragma main.synchronous = normal", nullptr, nullptr,
                    nullptr);
   }
-  sqlite3_exec(d.file, "begin", nullptr, nullptr, nullptr);
-  sqlite3session_create(d.file, "main", &d.act.session);
-  sqlite3session_attach(d.act.session, "keyframe");
-  sqlite3session_attach(d.act.session, "easing");
-  d.act.ok = true;
+  d.act.ok =
+      sqlite3_exec(d.file, "begin", nullptr, nullptr, nullptr) == SQLITE_OK;
+  if (d.act.ok &&
+      sqlite3session_create(d.file, "main", &d.act.session) == SQLITE_OK &&
+      d.act.session) {
+    if (sqlite3session_attach(d.act.session, "keyframe") != SQLITE_OK ||
+        sqlite3session_attach(d.act.session, "easing") != SQLITE_OK) {
+      d.act.ok = false;
+    }
+  } else {
+    d.act.ok = false;
+  }
 }
 bool doc_acted(Doc& d) {
+  if (d.act.depth <= 0) return false;
   if (d.act.depth > 1) {
     --d.act.depth;
     return d.act.ok;
   }
   int size = 0;
   void* changed = nullptr;
-  sqlite3session_changeset(d.act.session, &size, &changed);
-  sqlite3session_delete(d.act.session);
-  d.act.session = nullptr;
+  if (d.act.session) {
+    if (sqlite3session_changeset(d.act.session, &size, &changed) != SQLITE_OK) {
+      d.act.ok = false;
+      size = 0;
+      changed = nullptr;
+    }
+    sqlite3session_delete(d.act.session);
+    d.act.session = nullptr;
+  }
   // Record the touched properties before evaluation so solver caches see them
   // immediately, and even on rollback so the app refreshes restored state.
   if (size) doc_note(d, size, changed);
@@ -454,33 +487,48 @@ bool doc_acted(Doc& d) {
     sqlite3_stmt* keep = nullptr;
     // Store the step with the time it was made, in seconds since 1970.
     // doc_edited reads it.
-    sqlite3_prepare_v2(d.file,
-                       "insert into undo_step(change, made) values(?, "
-                       "(julianday('now') - 2440587.5) * 86400.0)",
-                       -1, &keep, nullptr);
-    sqlite3_bind_blob(keep, 1, changed, size, SQLITE_TRANSIENT);
-    sqlite3_step(keep);
+    const bool kept =
+        sqlite3_prepare_v2(d.file,
+                           "insert into undo_step(change, made) values(?, "
+                           "(julianday('now') - 2440587.5) * 86400.0)",
+                           -1, &keep, nullptr) == SQLITE_OK &&
+        sqlite3_bind_blob(keep, 1, changed, size, SQLITE_TRANSIENT) ==
+            SQLITE_OK &&
+        sqlite3_step(keep) == SQLITE_DONE;
     sqlite3_finalize(keep);
-    const sqlite3_int64 stepN = sqlite3_last_insert_rowid(d.file);
-    std::string summary, changesJson;
-    build_history_record(size, changed, summary, changesJson);
-    sqlite3_stmt* hst = nullptr;
-    if (sqlite3_prepare_v2(
-            d.file,
-            "insert or replace into history_step(n, made, summary, changes) "
-            "values(?, (select made from undo_step where n = ?), ?, ?)",
-            -1, &hst, nullptr) == SQLITE_OK) {
-      sqlite3_bind_int64(hst, 1, stepN);
-      sqlite3_bind_int64(hst, 2, stepN);
-      sqlite3_bind_text(hst, 3, summary.c_str(), -1, SQLITE_TRANSIENT);
-      sqlite3_bind_text(hst, 4, changesJson.c_str(), -1, SQLITE_TRANSIENT);
-      sqlite3_step(hst);
+    if (!kept) {
+      d.act.ok = false;
+      if (d.error.empty()) d.error = sqlite3_errmsg(d.file);
+    } else {
+      const sqlite3_int64 stepN = sqlite3_last_insert_rowid(d.file);
+      std::string summary, changesJson;
+      build_history_record(size, changed, summary, changesJson);
+      sqlite3_stmt* hst = nullptr;
+      if (sqlite3_prepare_v2(
+              d.file,
+              "insert or replace into history_step(n, made, summary, changes) "
+              "values(?, (select made from undo_step where n = ?), ?, ?)",
+              -1, &hst, nullptr) == SQLITE_OK) {
+        sqlite3_bind_int64(hst, 1, stepN);
+        sqlite3_bind_int64(hst, 2, stepN);
+        sqlite3_bind_text(hst, 3, summary.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(hst, 4, changesJson.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_step(hst);
+      }
+      sqlite3_finalize(hst);
     }
-    sqlite3_finalize(hst);
   }
   sqlite3_free(changed);
-  sqlite3_exec(d.file, d.act.ok ? "commit" : "rollback", nullptr, nullptr,
-               nullptr);
+  if (d.act.ok) {
+    if (sqlite3_exec(d.file, "commit", nullptr, nullptr, nullptr) !=
+        SQLITE_OK) {
+      d.act.ok = false;
+      if (d.error.empty()) d.error = sqlite3_errmsg(d.file);
+      sqlite3_exec(d.file, "rollback", nullptr, nullptr, nullptr);
+    }
+  } else {
+    sqlite3_exec(d.file, "rollback", nullptr, nullptr, nullptr);
+  }
   // Keep DocMemStore's generation in sync past undo_step/history_step inserts so
   // fast per-layer commits never trigger a redundant full keyframe scan.
   if (fast_eval && d.act.ok && d.dag_state.store.sqlite_changes >= 0)
@@ -535,6 +583,11 @@ double doc_edited(Doc& d) {
   return all;
 }
 bool doc_undo_step(Doc& d, bool back) {
+  if (d.video_export.writing)
+    return d.error =
+               "the document is being written as a film: it is not changed "
+               "until that is done",
+           false;
   int n = 0;
   std::vector<uint8_t> change;
   doc_rows(
@@ -545,9 +598,9 @@ bool doc_undo_step(Doc& d, bool back) {
                              "order by n limit 1"),
       [&](sqlite3_stmt* row) {
         n = sqlite3_column_int(row, 0);
-        change.assign((const uint8_t*)sqlite3_column_blob(row, 1),
-                      (const uint8_t*)sqlite3_column_blob(row, 1) +
-                          sqlite3_column_bytes(row, 1));
+        const auto* blob = (const uint8_t*)sqlite3_column_blob(row, 1);
+        const int blobBytes = sqlite3_column_bytes(row, 1);
+        if (blob && blobBytes > 0) change.assign(blob, blob + blobBytes);
       });
   // Steps whose changeset doc_upgrade cleared are skipped by the query, so undo
   // stops at the upgrade.
@@ -555,25 +608,48 @@ bool doc_undo_step(Doc& d, bool back) {
     return d.error = back ? "nothing to undo" : "nothing to do again", false;
   int size = (int)change.size();
   void* apply = change.data();
+  void* inverted = nullptr;
   // Undo applies the inverse of the changeset. Redo applies it as stored.
-  if (back)
-    sqlite3changeset_invert((int)change.size(), change.data(), &size, &apply);
-  // Any conflict aborts the whole apply.
-  const bool ok = sqlite3changeset_apply(
-                      d.file, size, apply, nullptr,
-                      [](void*, int, sqlite3_changeset_iter*) {
-                        return (int)SQLITE_CHANGESET_ABORT;
-                      },
-                      nullptr) == SQLITE_OK;
+  if (back) {
+    if (sqlite3changeset_invert((int)change.size(), change.data(), &size,
+                                &inverted) != SQLITE_OK) {
+      if (inverted) sqlite3_free(inverted);
+      return d.error = "the step could not be inverted", false;
+    }
+    apply = inverted;
+  }
+  // Apply the changeset and mark the undo_step row atomically in one
+  // transaction so a crash or failure never leaves history desynced.
+  bool ok =
+      sqlite3_exec(d.file, "begin", nullptr, nullptr, nullptr) == SQLITE_OK;
+  if (ok) {
+    ok = sqlite3changeset_apply(
+             d.file, size, apply, nullptr,
+             [](void*, int, sqlite3_changeset_iter*) {
+               return (int)SQLITE_CHANGESET_ABORT;
+             },
+             nullptr) == SQLITE_OK;
+  }
+  if (ok) {
+    char* mark = sqlite3_mprintf("update undo_step set undone = %d where n = %d",
+                                 back ? 1 : 0, n);
+    ok = mark && sqlite3_exec(d.file, mark, nullptr, nullptr, nullptr) ==
+                     SQLITE_OK;
+    sqlite3_free(mark);
+  }
+  if (ok) {
+    ok = sqlite3_exec(d.file, "commit", nullptr, nullptr, nullptr) == SQLITE_OK;
+  }
+  if (!ok) {
+    sqlite3_exec(d.file, "rollback", nullptr, nullptr, nullptr);
+  }
   std::vector<int> fast_layers;
   const bool fast =
       ok && changeset_is_eval_only(d, size, apply, fast_layers);
   if (ok) doc_note(d, size, apply);
-  if (back) sqlite3_free(apply);
+  if (inverted) sqlite3_free(inverted);
   if (!ok)
     return d.error = "the step does not fit the document as it is", false;
-  doc_rows(d, sqlite3_mprintf("update undo_step set undone = %d where n = %d",
-                              back ? 1 : 0, n));
   if (fast) {
     for (const int t : fast_layers) doc_forget_keys(d, t);
     doc_evaluate(d, d.stage->now);
@@ -607,7 +683,8 @@ std::string doc_history_json(Doc& d) {
         if (!first) out << ',';
         first = false;
         out << "{\"n\":" << n << ",\"undone\":" << (undone ? "true" : "false")
-            << ",\"made\":" << std::setprecision(13) << made
+            << ",\"made\":" << std::setprecision(13)
+            << (std::isfinite(made) ? made : 0.0)
             << ",\"summary\":" << json_escape(sc ? sc : "")
             << ",\"changes\":" << (cc && *cc ? cc : "[]") << "}";
       });
@@ -654,7 +731,8 @@ std::string doc_easing_of(Doc& d, int layer, const char* name, double at) {
                       "layer = %d and name = %Q and at = %!.17g and " DOC_KEYED,
                       layer, name, at, layer, name),
       [&](sqlite3_stmt* row) {
-        said = (const char*)sqlite3_column_text(row, 0);
+        const char* txt = (const char*)sqlite3_column_text(row, 0);
+        if (txt) said = txt;
       });
   Interp kind;
   return !said.empty() && interp_said(said, &kind) == 0 ? interp_words(kind)

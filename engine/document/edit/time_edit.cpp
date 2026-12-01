@@ -64,6 +64,7 @@ int doc_copy_above(Doc& d, int layer) {
   doc_act(d);
   const int made = doc_duplicate(d, layer);
   const bool ok = made && doc_lay_above(d, made, layer);
+  if (!ok) d.act.ok = false;
   return doc_acted(d) && ok ? made : 0;
 }
 
@@ -87,6 +88,7 @@ int doc_split(Doc& d, int layer, double at) {
   // Place the later part directly above the earlier part
   // Split Layer places the new layer.
   ok = ok && doc_lay_above(d, made, layer);
+  if (!ok) d.act.ok = false;
   return doc_acted(d) && ok ? made : 0;
 }
 
@@ -280,7 +282,8 @@ bool doc_sequence(Doc& d, double overlap, double rate) {
                "two layers that have a length are needed to follow one another",
            false;
   // Rounds a time to the nearest frame.
-  const auto frame = [&](double s) { return std::round(s * rate) / rate; };
+  const double fps = (std::isfinite(rate) && rate > 0.0) ? rate : 60.0;
+  const auto frame = [&](double s) { return std::round(s * fps) / fps; };
   double at = frame(doc_number(d, order[0], "start", 0, 0));
   doc_act(d);
   bool ok = true;

@@ -138,10 +138,13 @@ extension WorkspaceEffects on WorkspaceController {
 
   static final _tryTimers = Expando<Timer>('tryOnDebounce');
 
-  void _cancelTry() {
+  /// Cancels any pending hover-preview debounce timer (called on detach/dispose).
+  void cancelTryOn() {
     _tryTimers[this]?.cancel();
     _tryTimers[this] = null;
   }
+
+  void _cancelTry() => cancelTryOn();
 
   /// Previews effect [file] on the selected layer without changing the document.
   /// Debounced so sweeping across the shelf does not trigger shader compiles per tile.

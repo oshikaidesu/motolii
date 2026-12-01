@@ -5,6 +5,7 @@
 // VideoToolbox on a Mac, MediaFoundation on Windows, VAAPI on Linux, NVENC /
 // QSV / AMF on a graphics card, OpenH264 in software anywhere. So the choice is
 // made from what that ffmpeg lists, not from the OS.
+#include <cmath>
 #include <cstdio>
 #include <sstream>
 #include <string>
@@ -54,11 +55,12 @@ inline std::string hevc_encoder(const std::string& listing) {
 // against libx264 -crf 17 with VMAF, stage/render/render_draw.cpp) and libx264 are tuned: the others get a bit rate,
 // `mbps` or 8 Mbit/s, and still have to be measured the same way on their own OS.
 inline std::string h264_quality(const std::string& encoder, double mbps) {
-  const std::string m = std::to_string(mbps > 0.0 ? mbps : 8.0) + "M";
+  const bool custom = std::isfinite(mbps) && mbps > 0.0;
+  const std::string m = std::to_string(custom ? mbps : 8.0) + "M";
   if (encoder == "h264_videotoolbox")
-    return mbps > 0.0 ? " -b:v " + m + " -maxrate " + m + " " : " -q:v 68 ";
+    return custom ? " -b:v " + m + " -maxrate " + m + " " : " -q:v 68 ";
   if (encoder == "libx264")
-    return mbps > 0.0 ? " -b:v " + m + " -maxrate " + m + " " : " -crf 17 ";
+    return custom ? " -b:v " + m + " -maxrate " + m + " " : " -crf 17 ";
   return " -b:v " + m + " ";
 }
 

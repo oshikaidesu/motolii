@@ -3,9 +3,13 @@
 // ground colour and key are read from it.
 
 #include <filament/TextureSampler.h>
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <gst/video/video.h>
 
 #include "gpu/gpu_interop.h"
+#include "gpu/screen_interop.h"
 #include "media/video_layer.h"
 
 namespace motolii {
@@ -19,22 +23,32 @@ using filament::math::float4;
 using filament::math::mat4f;
 
 // Number of decoder surfaces that are currently shared with Filament.
-long video_shared = 0;
+std::atomic<long> video_shared{0};
 
 // Releases a surface that was shared. Filament's two texture views are
 // destroyed first, then Dawn's end of the shared access is closed.
 void video_give_back(Stage& s, Video::Planes& planes) {
-  --video_shared;
-  if (planes.light) s.engine->destroy(planes.light);
-  if (planes.colour) s.engine->destroy(planes.colour);
-  interop::on_driver(s.engine,
-                     [lent = planes.lent, shared = planes.shared.load()] {
-                       WGPUSharedTextureMemoryEndAccessState ended{};
-                       wgpuSharedTextureMemoryEndAccess(lent, shared, &ended);
-                       wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
-                       wgpuTextureRelease(shared);
-                       wgpuSharedTextureMemoryRelease(lent);
-                     });
+  WGPUTexture shared = planes.shared.exchange(nullptr);
+  WGPUSharedTextureMemory lent = planes.lent;
+  planes.lent = nullptr;
+  if (shared || lent) --video_shared;
+  if (planes.light || planes.colour) {
+    if (planes.light) s.engine->destroy(planes.light), planes.light = nullptr;
+    if (planes.colour)
+      s.engine->destroy(planes.colour), planes.colour = nullptr;
+    interop::invalidate_textures(s.engine);
+  }
+  if (lent || shared) {
+    interop::on_driver(s.engine, [lent, shared] {
+      if (lent && shared) {
+        WGPUSharedTextureMemoryEndAccessState ended{};
+        wgpuSharedTextureMemoryEndAccess(lent, shared, &ended);
+        wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
+      }
+      if (shared) wgpuTextureRelease(shared);
+      if (lent) wgpuSharedTextureMemoryRelease(lent);
+    });
+  }
 }
 
 #ifdef __APPLE__
@@ -146,27 +160,54 @@ bool video_show_copied(Stage& s, Video* v) {
   if (!gst_video_frame_map(&frame, &info, gst_sample_get_buffer(v->held),
                            GST_MAP_READ))
     return false;
-  const int w = v->w, h = v->h, cw = (w + 1) / 2, ch = (h + 1) / 2;
+  const int w = GST_VIDEO_INFO_WIDTH(&info), h = GST_VIDEO_INFO_HEIGHT(&info);
+  if (w <= 0 || h <= 0) {
+    gst_video_frame_unmap(&frame);
+    return false;
+  }
+  const int cw = (w + 1) / 2, ch = (h + 1) / 2;
   const TextureSampler smooth(TextureSampler::MinFilter::LINEAR,
                               TextureSampler::MagFilter::LINEAR,
                               TextureSampler::WrapMode::CLAMP_TO_EDGE);
   // Uploads one plane, packed without the decoder's row padding.
   const auto up = [&](Texture* t, int plane, int pw, int ph, int bytes,
-                      Texture::Format as) {
-    auto* copy = (uint8_t*)std::malloc((size_t)pw * ph * bytes);
+                      Texture::Format as, bool premulRgba = false) -> bool {
     const uint8_t* from =
         (const uint8_t*)GST_VIDEO_FRAME_PLANE_DATA(&frame, plane);
     const int stride = GST_VIDEO_FRAME_PLANE_STRIDE(&frame, plane);
-    for (int y = 0; y < ph; ++y)
-      std::memcpy(copy + (size_t)y * pw * bytes, from + (size_t)y * stride,
-                  (size_t)pw * bytes);
+    if (!from || stride < pw * bytes) return false;
+    auto* copy = (uint8_t*)std::malloc((size_t)pw * ph * bytes);
+    if (!copy) return false;
+    for (int y = 0; y < ph; ++y) {
+      uint8_t* dst = copy + (size_t)y * pw * bytes;
+      const uint8_t* src = from + (size_t)y * stride;
+      if (premulRgba && bytes == 4) {
+        // flat.mat expects premultiplied sRGB when filmed == 0.
+        for (int x = 0; x < pw; ++x) {
+          const uint32_t a = src[4 * x + 3];
+          dst[4 * x + 0] = (uint8_t)((src[4 * x + 0] * a + 127u) / 255u);
+          dst[4 * x + 1] = (uint8_t)((src[4 * x + 1] * a + 127u) / 255u);
+          dst[4 * x + 2] = (uint8_t)((src[4 * x + 2] * a + 127u) / 255u);
+          dst[4 * x + 3] = (uint8_t)a;
+        }
+      } else {
+        std::memcpy(dst, src, (size_t)pw * bytes);
+      }
+    }
     t->setImage(
         *s.engine, 0,
         Texture::PixelBufferDescriptor(
             copy, (size_t)pw * ph * bytes, as, Texture::Type::UBYTE, 1, 0, 0, 0,
             [](void* buffer, size_t, void*) { std::free(buffer); }));
+    return true;
   };
   if (fmt == GST_VIDEO_FORMAT_RGBA) {
+    if (v->cpuLight &&
+        (v->cpuLight->getWidth() != (uint32_t)w ||
+         v->cpuLight->getHeight() != (uint32_t)h)) {
+      s.engine->destroy(v->cpuLight);
+      v->cpuLight = nullptr;
+    }
     if (!v->cpuLight) {
       v->cpuLight = Texture::Builder()
                         .width((uint32_t)w)
@@ -175,7 +216,11 @@ bool video_show_copied(Stage& s, Video* v) {
                         .format(Texture::InternalFormat::RGBA8)
                         .build(*s.engine);
     }
-    up(v->cpuLight, 0, w, h, 4, Texture::Format::RGBA);
+    if (!up(v->cpuLight, 0, w, h, 4, Texture::Format::RGBA,
+            /*premulRgba=*/true)) {
+      gst_video_frame_unmap(&frame);
+      return false;
+    }
     gst_video_frame_unmap(&frame);
     v->look->setParameter("filmed", 0.f);
     v->look->setParameter("picture", v->cpuLight, smooth);
@@ -184,6 +229,13 @@ bool video_show_copied(Stage& s, Video* v) {
       v->look->setParameter("keySoft", v->keySoft);
     }
   } else {
+    if (v->cpuLight &&
+        (v->cpuLight->getWidth() != (uint32_t)w ||
+         v->cpuLight->getHeight() != (uint32_t)h)) {
+      s.engine->destroy(v->cpuLight);
+      v->cpuLight = nullptr;
+      if (v->cpuColour) s.engine->destroy(v->cpuColour), v->cpuColour = nullptr;
+    }
     if (!v->cpuLight) {
       v->cpuLight = Texture::Builder()
                         .width((uint32_t)w)
@@ -198,8 +250,11 @@ bool video_show_copied(Stage& s, Video* v) {
                          .format(Texture::InternalFormat::RG8)
                          .build(*s.engine);
     }
-    up(v->cpuLight, 0, w, h, 1, Texture::Format::R);
-    up(v->cpuColour, 1, cw, ch, 2, Texture::Format::RG);
+    if (!up(v->cpuLight, 0, w, h, 1, Texture::Format::R) ||
+        !up(v->cpuColour, 1, cw, ch, 2, Texture::Format::RG)) {
+      gst_video_frame_unmap(&frame);
+      return false;
+    }
     gst_video_frame_unmap(&frame);
     v->look->setParameter("picture", v->cpuLight, smooth);
     v->look->setParameter("colours", v->cpuColour, smooth);
@@ -255,6 +310,12 @@ bool video_show(Stage& s, Video* v) {
       what.nextInChain = &from.chain;
       WGPUSharedTextureMemory memory = wgpuDeviceImportSharedTextureMemory(
           (WGPUDevice)interop::device(engine), &what);
+      if (!memory) {
+        CFRelease(surface);
+        --video_shared;
+        planes->failed.store(true, std::memory_order_release);
+        return;
+      }
       WGPUTextureDescriptor like{};
       like.size = {w, h, 1};
       // Luma plus chroma at half the size, which is what the decoder produces.
@@ -264,6 +325,13 @@ bool video_show(Stage& s, Video* v) {
       like.mipLevelCount = 1;
       like.sampleCount = 1;
       WGPUTexture shared = wgpuSharedTextureMemoryCreateTexture(memory, &like);
+      if (!shared) {
+        wgpuSharedTextureMemoryRelease(memory);
+        CFRelease(surface);
+        --video_shared;
+        planes->failed.store(true, std::memory_order_release);
+        return;
+      }
       // Access is never ended while the surface is shared. The decoder writes a
       // surface only while nobody holds its frame, and the frame being shown is
       // held.
@@ -277,6 +345,8 @@ bool video_show(Stage& s, Video* v) {
     return false;
   }
   Video::Planes& planes = found->second;
+  if (planes.failed.load(std::memory_order_acquire))
+    return video_show_copied(s, v);
   WGPUTexture shared = planes.shared;
   planes.used = g_get_monotonic_time();
   // The surface is still being shared on the driver thread.
@@ -294,8 +364,11 @@ bool video_show(Stage& s, Video* v) {
           .import((intptr_t)shared)
           .build(*s.engine);
     };
-    planes.light = plane(Texture::InternalFormat::R8, v->w, v->h);
-    planes.colour = plane(Texture::InternalFormat::RG8, v->w / 2, v->h / 2);
+    planes.light = plane(Texture::InternalFormat::R8, std::max(1, v->w),
+                         std::max(1, v->h));
+    planes.colour = plane(Texture::InternalFormat::RG8,
+                          std::max(1, (v->w + 1) / 2),
+                          std::max(1, (v->h + 1) / 2));
   }
   const TextureSampler smooth(TextureSampler::MinFilter::LINEAR,
                               TextureSampler::MagFilter::LINEAR,

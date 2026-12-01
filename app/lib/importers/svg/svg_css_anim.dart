@@ -37,14 +37,16 @@ double? _parseCssTime(String? raw) {
   if (raw == null) return null;
   final t = raw.trim().toLowerCase();
   if (t.isEmpty) return null;
+  double? parsed;
   if (t.endsWith('ms')) {
     final v = double.tryParse(t.substring(0, t.length - 2).trim());
-    return v == null ? null : v / 1000.0;
+    parsed = v == null ? null : v / 1000.0;
+  } else if (t.endsWith('s')) {
+    parsed = double.tryParse(t.substring(0, t.length - 1).trim());
+  } else {
+    parsed = double.tryParse(t);
   }
-  if (t.endsWith('s')) {
-    return double.tryParse(t.substring(0, t.length - 1).trim());
-  }
-  return double.tryParse(t);
+  return (parsed != null && parsed.isFinite) ? parsed : null;
 }
 
 String _cssEaseToMotolii(String? raw) {
@@ -66,7 +68,9 @@ String _cssEaseToMotolii(String? raw) {
   if (cb != null) {
     final nums = _parseNumList(cb.group(1)!);
     if (nums.length >= 4) {
-      return 'Bezier ${nums[0]} ${nums[1]} ${nums[2]} ${nums[3]}';
+      final x1 = nums[0].clamp(0.0, 1.0);
+      final x2 = nums[2].clamp(0.0, 1.0);
+      return 'Bezier $x1 ${nums[1]} $x2 ${nums[3]}';
     }
   }
   return 'Bezier 0.25 0.1 0.25 1';
@@ -124,9 +128,10 @@ double _evalMotoliiEase(String ease, double u) {
 }
 
 double _evalCubicBezier(double x1, double y1, double x2, double y2, double x) {
-  if (x <= 0.0) return 0.0;
+  if (!x.isFinite || x <= 0.0) return 0.0;
   if (x >= 1.0) return 1.0;
-  return Cubic(x1, y1, x2, y2).transform(x);
+  if (!x1.isFinite || !y1.isFinite || !x2.isFinite || !y2.isFinite) return x;
+  return Cubic(x1.clamp(0.0, 1.0), y1, x2.clamp(0.0, 1.0), y2).transform(x);
 }
 
 List<_ParsedCssAnim> _extractCssAnimations(_XmlNode node, _SvgDefs defs) {
@@ -144,17 +149,16 @@ List<_ParsedCssAnim> _extractCssAnimations(_XmlNode node, _SvgDefs defs) {
     final nameList = merged['animation-name']?.trim() ?? '';
     if (nameList.isNotEmpty && nameList.toLowerCase() != 'none') {
       final names = _splitTopLevelCommas(nameList);
-      final durs = _splitTopLevelCommas(merged['animation-duration'] ?? '1s');
-      final delays = _splitTopLevelCommas(merged['animation-delay'] ?? '0s');
-      final eases = _splitTopLevelCommas(
-        merged['animation-timing-function'] ?? 'ease',
-      );
-      final dirs = _splitTopLevelCommas(
-        merged['animation-direction'] ?? 'normal',
-      );
-      final iters = _splitTopLevelCommas(
-        merged['animation-iteration-count'] ?? '1',
-      );
+      List<String> nonEmpty(String? raw, String fallback) {
+        final list = _splitTopLevelCommas(raw ?? fallback);
+        return list.isEmpty ? [fallback] : list;
+      }
+
+      final durs = nonEmpty(merged['animation-duration'], '1s');
+      final delays = nonEmpty(merged['animation-delay'], '0s');
+      final eases = nonEmpty(merged['animation-timing-function'], 'ease');
+      final dirs = nonEmpty(merged['animation-direction'], 'normal');
+      final iters = nonEmpty(merged['animation-iteration-count'], '1');
       for (var i = 0; i < names.length; i++) {
         final name = names[i].trim();
         if (name.isEmpty || name.toLowerCase() == 'none') continue;
@@ -406,7 +410,12 @@ void _emitScalarTrack({
   required List<PanelKeySpec> outKeys,
   required Map<String, String> outLoops,
 }) {
-  if (oneCycle.length < 2 || duration <= 0) return;
+  if (oneCycle.length < 2 ||
+      !duration.isFinite ||
+      duration <= 0 ||
+      !delay.isFinite) {
+    return;
+  }
   final expanded = _expandStepStops(oneCycle);
 
   List<_ScalarStop> orient(List<_ScalarStop> src, bool rev) {
@@ -446,6 +455,13 @@ void _emitScalarTrack({
     final fullPeriod = <_ScalarStop>[...baseCycle];
     if (alternate) {
       final back = orient(expanded, !reverse);
+      if (back.isNotEmpty && fullPeriod.isNotEmpty) {
+        fullPeriod[fullPeriod.length - 1] = _ScalarStop(
+          t: duration,
+          value: fullPeriod.last.value,
+          ease: back.first.ease,
+        );
+      }
       for (var i = 1; i < back.length; i++) {
         fullPeriod.add(
           _ScalarStop(
@@ -457,6 +473,30 @@ void _emitScalarTrack({
       }
     }
     final shift = ((-delay) % period + period) % period;
+    // Phase near 0 (exact integer multiples of period or float remainder ~period): emit unrotated.
+    if (shift <= 1e-5 || shift >= period - 1e-5) {
+      final cyclesBefore = accumulateSum && !alternate
+          ? ((-delay) / period).round()
+          : 0;
+      final cycleDelta = accumulateSum && !alternate
+          ? (fullPeriod.last.value - fullPeriod.first.value)
+          : 0.0;
+      final baseShift = cyclesBefore * cycleDelta;
+      for (var i = 0; i < fullPeriod.length; i++) {
+        outKeys.add(
+          PanelKeySpec(
+            name: prop,
+            at: _r3(fullPeriod[i].t),
+            value: _r3(fullPeriod[i].value + baseShift),
+            ease: i + 1 < fullPeriod.length ? fullPeriod[i].ease : '',
+          ),
+        );
+      }
+      outLoops['${prop}_loop'] = accumulateSum && !alternate
+          ? 'offset'
+          : 'cycle';
+      return;
+    }
     final startVal = _sampleScalarTrack(fullPeriod, shift);
     // Find easing of segment containing `shift`.
     var startEase = 'Linear';
@@ -466,21 +506,50 @@ void _emitScalarTrack({
         break;
       }
     }
+    final deltaPerCycle = (accumulateSum && !alternate)
+        ? (fullPeriod.last.value - fullPeriod.first.value)
+        : 0.0;
+    final cyclesBefore = (accumulateSum && !alternate)
+        ? ((-delay) / period).floor()
+        : 0;
+    final baseOffset = cyclesBefore * deltaPerCycle;
+    final hasWrapJump =
+        !accumulateSum &&
+        (fullPeriod.last.value - fullPeriod.first.value).abs() > 1e-6 &&
+        period - shift > 0.002;
     final rotated = <_ScalarStop>[
-      _ScalarStop(t: 0.0, value: startVal, ease: startEase),
+      _ScalarStop(t: 0.0, value: startVal + baseOffset, ease: startEase),
     ];
+    final firstHalfCeiling = hasWrapJump ? period - 0.001 : period - 1e-5;
     for (var i = 0; i < fullPeriod.length; i++) {
       final s = fullPeriod[i];
-      if (s.t > shift + 1e-5 && s.t < period - 1e-5) {
-        rotated.add(_ScalarStop(t: s.t - shift, value: s.value, ease: s.ease));
+      if (s.t > shift + 1e-5 && s.t < firstHalfCeiling) {
+        rotated.add(
+          _ScalarStop(
+            t: s.t - shift,
+            value: s.value + baseOffset,
+            ease: s.ease,
+          ),
+        );
       }
     }
-    // Wrap seam at period - shift (the original 0% point)
+    // Wrap seam at period - shift (the original 0% point).
     if (shift > 1e-5 && shift < period - 1e-5) {
+      if (hasWrapJump) {
+        rotated.add(
+          _ScalarStop(
+            t: period - shift - 0.001,
+            value: fullPeriod.last.value,
+            ease: 'Hold',
+          ),
+        );
+      }
       rotated.add(
         _ScalarStop(
           t: period - shift,
-          value: fullPeriod.first.value,
+          value: accumulateSum && !alternate
+              ? fullPeriod.last.value + baseOffset
+              : fullPeriod.first.value,
           ease: fullPeriod.first.ease,
         ),
       );
@@ -489,11 +558,21 @@ void _emitScalarTrack({
       final s = fullPeriod[i];
       if (s.t > 1e-5 && s.t < shift - 1e-5) {
         rotated.add(
-          _ScalarStop(t: period - shift + s.t, value: s.value, ease: s.ease),
+          _ScalarStop(
+            t: period - shift + s.t,
+            value: s.value + baseOffset + deltaPerCycle,
+            ease: s.ease,
+          ),
         );
       }
     }
-    rotated.add(_ScalarStop(t: period, value: startVal, ease: ''));
+    rotated.add(
+      _ScalarStop(
+        t: period,
+        value: startVal + baseOffset + deltaPerCycle,
+        ease: '',
+      ),
+    );
     // Deduplicate near-coincident timestamps.
     final clean = <_ScalarStop>[];
     for (final s in rotated) {
@@ -513,7 +592,7 @@ void _emitScalarTrack({
         ),
       );
     }
-    outLoops['${prop}_loop'] = accumulateSum ? 'offset' : 'cycle';
+    outLoops['${prop}_loop'] = accumulateSum && !alternate ? 'offset' : 'cycle';
     return;
   }
 
@@ -523,7 +602,7 @@ void _emitScalarTrack({
       ? (expanded.last.value - expanded.first.value)
       : 0.0;
   for (var cyc = 0; cyc < finiteIterations; cyc++) {
-    final isRev = (reverse && cyc.isEven) || (alternate && cyc.isOdd);
+    final isRev = reverse != (alternate && cyc.isOdd);
     final ordered = orient(expanded, isRev);
     final offsetVal = cyc * deltaPerCycle;
     for (var i = 0; i < ordered.length; i++) {
@@ -531,7 +610,17 @@ void _emitScalarTrack({
       final v = ordered[i].value + offsetVal;
       final ease = (i + 1 < ordered.length) ? ordered[i].ease : '';
       if (all.isNotEmpty && (t - all.last.t).abs() < 1e-4) {
-        all[all.length - 1] = _ScalarStop(t: t, value: v, ease: ease);
+        if ((v - all.last.value).abs() > 1e-6 &&
+            (all.length < 2 || t - 0.001 > all[all.length - 2].t + 1e-4)) {
+          all[all.length - 1] = _ScalarStop(
+            t: t - 0.001,
+            value: all.last.value,
+            ease: 'Hold',
+          );
+          all.add(_ScalarStop(t: t, value: v, ease: ease));
+        } else {
+          all[all.length - 1] = _ScalarStop(t: t, value: v, ease: ease);
+        }
       } else {
         all.add(_ScalarStop(t: t, value: v, ease: ease));
       }
@@ -621,7 +710,7 @@ _parseCssTransformChannels(
     return double.tryParse(t) ?? 0.0;
   }
 
-  final re = RegExp(r'([a-zA-Z]+)\s*\(([^)]*)\)');
+  final re = RegExp(r'([a-zA-Z0-9]+)\s*\(([^)]*)\)');
   for (final m in re.allMatches(rawTransform)) {
     final fn = m.group(1)!.toLowerCase();
     final argStr = m.group(2)!.trim();
@@ -734,11 +823,7 @@ _CompiledAnim _compileNodeAnimations(
       if (opStr != null) {
         final v = double.tryParse(opStr.trim());
         if (v != null) {
-          opPts.add((
-            stop.fraction,
-            (v * baseOpacity).clamp(0.0, 1.0),
-            stopEase,
-          ));
+          opPts.add((stop.fraction, v.clamp(0.0, 1.0), stopEase));
         }
       }
 

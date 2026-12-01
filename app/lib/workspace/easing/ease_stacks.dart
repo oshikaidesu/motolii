@@ -19,6 +19,7 @@ EaseBy easeBy(String word) =>
 
 // The expression for the value of the stacked cards at progress u, as the document evaluates it.
 String _goes(List<String> cards) {
+  if (cards.isEmpty) return 'u';
   var went = "way('${_quoted(cards.first)}', u)";
   for (final c in cards.skip(1)) {
     final way = _quoted(c);
@@ -44,7 +45,7 @@ List<(String, String)> easeDefines(String word) => [
     if (easeIsPoints(c))
       (
         c,
-        "a + (b - a) * anime('${c.replaceAllMapped(RegExp('[^(,)]*$easeSpaceMark[^(,)]*'), (stop) => '"${stop[0]!.replaceAll(easeSpaceMark, ' ')}"')}', u)",
+        "a + (b - a) * anime('${_quoted(c.replaceAllMapped(RegExp('[^(,)]*$easeSpaceMark[^(,)]*'), (stop) => '"${stop[0]!.replaceAll(easeSpaceMark, ' ')}"'))}', u)",
       ),
     // A stop with a position is passed to anime.js linear() as a string.
   ],
@@ -57,7 +58,9 @@ const easeSteps = 192;
 /// The cards stacked as one easing. A single card is returned as it is.
 /// The stack carries both the even samples (to fit the view) and an exact evaluator, so the curve is drawn as steeply as it
 /// really is — a stack of steep beziers is near vertical, and reading it from the samples alone would show it as steps.
-Ease easeLaid(List<Ease> cards) => cards.length == 1
+Ease easeLaid(List<Ease> cards) => cards.isEmpty
+    ? easingPreset('Linear')
+    : cards.length == 1
     ? cards.single
     : Ease(
         EaseKind.bezier,
@@ -71,6 +74,7 @@ Ease easeLaid(List<Ease> cards) => cards.length == 1
 
 // The same as _goes, but evaluated directly so the app can draw it.
 double _went(List<Ease> cards, double u) {
+  if (cards.isEmpty) return u;
   var went = cards.first.at(u);
   for (final c in cards.skip(1)) {
     went = switch (easeBy(said(c))) {

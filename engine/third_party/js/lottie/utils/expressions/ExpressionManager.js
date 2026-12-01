@@ -224,7 +224,7 @@ const ExpressionManager = (function () {
   function degreesToRadians(val) {
     return val * degToRads;
   }
-  var degrees_to_radians = radiansToDegrees;
+  var degrees_to_radians = degreesToRadians;
 
   var helperLengthArray = [0, 0, 0, 0, 0, 0];
 
@@ -447,7 +447,7 @@ const ExpressionManager = (function () {
       var j;
       var lenWiggle = this.pv.length ? this.pv.length : 1;
       var addedAmps = createTypedArray('float32', lenWiggle);
-      freq = 5;
+      freq = (typeof freq === 'number' && isFinite(freq)) ? freq : 5;
       var iterations = Math.floor(time * freq);
       iWiggle = 0;
       j = 0;

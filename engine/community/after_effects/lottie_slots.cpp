@@ -47,14 +47,21 @@ std::vector<ScriptParameter> lottie_parameters(const std::string& file) {
     // A multi-component slot (position xy, colour rgb/rgba) folds the sliders
     // under the slot's own name so they stay together on the card.
     const bool folded = v.size() >= 2;
+    const bool looksLikeColor =
+        v.size() >= 3 &&
+        std::all_of(v.begin(), v.end(),
+                    [](double c) { return c >= 0.0 && c <= 1.0; });
+    static const char* const xyz[] = {"x", "y", "z", "w"};
     for (size_t i = 0; i < v.size(); ++i) {
       ScriptParameter one;
       one.kind = "track";
-      one.name =
-          v.size() == 1 ? sid : sid + "_" + (v.size() == 2 ? xy[i] : rgba[i]);
-      one.label = v.size() == 1 ? sid : (v.size() == 2 ? xy[i] : rgba[i]);
+      const char* comp = v.size() == 2    ? xy[i]
+                         : looksLikeColor ? rgba[i]
+                                          : xyz[i];
+      one.name = v.size() == 1 ? sid : sid + "_" + comp;
+      one.label = v.size() == 1 ? sid : comp;
       one.usual = v[i];
-      if (v.size() >= 3)
+      if (looksLikeColor)
         one.low = 0, one.high = 1;
       else
         one.low = v[i] < 0 ? 4 * v[i] : 0,

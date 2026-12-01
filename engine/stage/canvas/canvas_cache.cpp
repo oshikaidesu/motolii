@@ -3,6 +3,10 @@
 #include <filament/TextureSampler.h>
 #include <zstd.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <thread>
 
 #include "base/cache_folder.h"
@@ -41,12 +45,17 @@ std::filesystem::path cache_file(const Canvas2D* d, int at) {
   return cache_dir() / name;
 }
 
-// The queue of frames waiting to be compressed and written, with its lock and
-// the condition that wakes the writer thread.
-std::mutex cache_writing_lock;
-std::condition_variable cache_writing_wake;
-std::deque<std::pair<std::filesystem::path, std::vector<uint8_t>>>
-    cache_writing;
+// Heap-allocated writer state so the detached background compressor thread
+// never touches destroyed mutex/cv/deque objects during process shutdown.
+struct CacheWriterState {
+  std::mutex lock;
+  std::condition_variable wake;
+  std::deque<std::pair<std::filesystem::path, std::vector<uint8_t>>> queue;
+};
+CacheWriterState& cache_writer() {
+  static auto* s = new CacheWriterState;
+  return *s;
+}
 // A pending readback of a cached frame's texture: the buffer, the size, the row
 // length in bytes and the file to write to.
 struct CacheReadBack {
@@ -169,13 +178,15 @@ void cache_put(Stage& s, Canvas2D* d, int at,
       keep ? wgpuDeviceCreateTexture(device, &like) : nullptr;
   WGPUTexelCopyBufferLayout rows{};
   rows.bytesPerRow = 4 * w, rows.rowsPerImage = h;
+  WGPUQueue queue = wgpuDeviceGetQueue(device);
   for (WGPUTexture t : {shown ? d->target : nullptr, copy}) {
     if (!t) continue;
     WGPUTexelCopyTextureInfo to{};
     to.texture = t;
-    wgpuQueueWriteTexture(wgpuDeviceGetQueue(device), &to, pixels.data(),
-                          pixels.size(), &rows, &like.size);
+    wgpuQueueWriteTexture(queue, &to, pixels.data(), pixels.size(), &rows,
+                          &like.size);
   }
+  wgpuQueueRelease(queue);
   if (shown) d->targetAt = at;
   if (!copy) return;
   std::lock_guard<std::mutex> hold(d->keepingLock);
@@ -190,7 +201,7 @@ void cache_put(Stage& s, Canvas2D* d, int at,
 // that caches it. If `file` does not exist yet, also writes the frame to disk.
 // If `paints` is not null, draws the sketch from them instead of the animation.
 // `age` is as in cache_put.
-void cache_draw(Stage& s, Canvas2D* d, int at, bool keep,
+void cache_draw(Stage& s, Canvas2D* d, int at, bool keep, bool hasLook,
                 const std::filesystem::path& file, int age,
                 const std::vector<double>* paints = nullptr) {
   if (paints)
@@ -198,8 +209,9 @@ void cache_draw(Stage& s, Canvas2D* d, int at, bool keep,
   else if (d->redraw)
     d->redraw(at), d->canvas->update(), d->canvas->draw(true),
         d->stale = true, d->canvas->sync(), d->targetAt = at;
-  else if (d->film->frame(d->fromFrame + (float)at) == tvg::Result::Success ||
-           d->targetAt != at) {
+  else if (d->film &&
+           (d->film->frame(d->fromFrame + (float)at) == tvg::Result::Success ||
+            d->targetAt != at)) {
     // The 3D layers have sheets of their own and are not drawn flat here.
     for (uint32_t id : d->deep)
       if (const tvg::Paint* one = d->film->picture()->paint(id))
@@ -211,7 +223,7 @@ void cache_draw(Stage& s, Canvas2D* d, int at, bool keep,
   }
   std::error_code e;
   const bool toDisk =
-      d->look && !file.empty() && !std::filesystem::exists(file, e);
+      hasLook && !file.empty() && !std::filesystem::exists(file, e);
   if (!keep && !toDisk) return;
   const WGPUDevice device = (WGPUDevice)interop::device(s.engine);
   WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device, nullptr);
@@ -237,7 +249,9 @@ void cache_draw(Stage& s, Canvas2D* d, int at, bool keep,
       toDisk ? cache_read_back(device, encoder, copy ? copy : d->target, file)
              : nullptr;
   WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
-  wgpuQueueSubmit(wgpuDeviceGetQueue(device), 1, &commands);
+  WGPUQueue queue = wgpuDeviceGetQueue(device);
+  wgpuQueueSubmit(queue, 1, &commands);
+  wgpuQueueRelease(queue);
   wgpuCommandBufferRelease(commands);
   wgpuCommandEncoderRelease(encoder);
   if (back) cache_map(back);
@@ -281,12 +295,13 @@ const std::filesystem::path& cache_dir() {
 void cache_write(std::filesystem::path file, std::vector<uint8_t> pixels) {
   static std::once_flag started;
   std::call_once(started, [] {
-    std::thread([] {
+    CacheWriterState* w = &cache_writer();
+    std::thread([w] {
       for (;;) {
-        std::unique_lock<std::mutex> hold(cache_writing_lock);
-        cache_writing_wake.wait(hold, [] { return !cache_writing.empty(); });
-        auto job = std::move(cache_writing.front());
-        cache_writing.pop_front();
+        std::unique_lock<std::mutex> hold(w->lock);
+        w->wake.wait(hold, [w] { return !w->queue.empty(); });
+        auto job = std::move(w->queue.front());
+        w->queue.pop_front();
         hold.unlock();
         std::vector<uint8_t> packed(ZSTD_compressBound(job.second.size()));
         const size_t n = ZSTD_compress(packed.data(), packed.size(),
@@ -316,11 +331,18 @@ void cache_write(std::filesystem::path file, std::vector<uint8_t> pixels) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     });
   });
+  CacheWriterState& w = cache_writer();
   {
-    std::lock_guard<std::mutex> hold(cache_writing_lock);
-    cache_writing.push_back({std::move(file), std::move(pixels)});
+    std::lock_guard<std::mutex> hold(w.lock);
+    // Bound queued uncompressed frames so rapid 4K scrubbing cannot OOM.
+    constexpr size_t kMaxQueuedFrames = 32;
+    while (w.queue.size() >= kMaxQueuedFrames) {
+      w.queue.pop_front();
+      --cache_unwritten;
+    }
+    w.queue.push_back({std::move(file), std::move(pixels)});
   }
-  cache_writing_wake.notify_one();
+  w.wake.notify_one();
 }
 
 bool cache_read(const std::filesystem::path& file, std::vector<uint8_t>& pixels,
@@ -354,7 +376,7 @@ void cache_drop(Stage& s, Canvas2D* d) {
   if (!d->cached.empty()) interop::invalidate_textures(s.engine);
   for (auto& [at, texture] : d->cached) {
     if (texture) s.engine->destroy(texture);
-    cache_bytes -= one;
+    cache_bytes = cache_bytes > one ? cache_bytes - one : 0;
   }
   d->cached.clear();
   d->ahead.clear();
@@ -407,10 +429,11 @@ void canvas_at(Stage& s, Canvas2D* d, float seconds) {
           std::make_shared<std::vector<double>>(d->sketch(at, d->sketchAt)),
       d->sketchAt = at;
     ++films_rendered,
-        interop::on_driver(
-            s.engine, [&s, d, at, keep, file, paints, age = d->keepAge.load()] {
-              cache_draw(s, d, at, keep, file, age, paints.get());
-            });
+        interop::on_driver(s.engine, [&s, d, at, keep,
+                                      hasLook = d->look != nullptr, file,
+                                      paints, age = d->keepAge.load()] {
+          cache_draw(s, d, at, keep, hasLook, file, age, paints.get());
+        });
     canvas_refresh_mips(s, d);
   }
 }
@@ -449,7 +472,7 @@ int frames_ahead(Stage& s, Canvas2D* d, int many) {
     else
       interop::on_driver(s.engine,
                          [&s, d, at, keep, file, age = d->keepAge.load()] {
-                           cache_draw(s, d, at, keep, file, age);
+                           cache_draw(s, d, at, keep, true, file, age);
                          });
     ++begun;
   }

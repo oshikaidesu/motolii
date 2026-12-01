@@ -25,10 +25,12 @@
 #include <utils/Entity.h>
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -82,6 +84,9 @@ struct Mesh {
   // points on the GPU; see layer_points.cpp. Such a mesh has no colours.
   bool objects = false;
   filament::BufferObject* object[3] = {nullptr, nullptr, nullptr};
+  // GPU textures owned exclusively by this mesh (e.g. point cloud splat/order
+  // tables) and destroyed with its GPU buffers in destroy_mesh_gpu().
+  std::vector<filament::Texture*> ownedTextures;
   // Incremented on reshape() so GPU deformers re-upload source attributes only
   // when the base mesh actually changes.
   uint64_t revision = 0;
@@ -108,6 +113,8 @@ struct Stage {
   // `view` for foreground 2D layers with `post_process == 0`.
   filament::View* view_overlay = nullptr;
   filament::ColorGrading* overlay_grading = nullptr;
+  // Owned ColorGrading currently attached to `view` (destroyed when replaced).
+  filament::ColorGrading* view_grading = nullptr;
   bool hasOverlay = false;
   filament::SwapChain* swap;
   filament::Camera* camera;
@@ -118,6 +125,7 @@ struct Stage {
   utils::Entity filmEntity;
   // The free camera, once it has been requested.
   filament::Camera* god = nullptr;
+  utils::Entity godEntity;
   // Scene without glass (layer 2), drawn into `behind` for glass refraction.
   filament::View* view_behind;
   // Depth of `behind` (see doc_layers_read).
@@ -203,6 +211,9 @@ struct Stage {
   std::vector<Cut> cuts;
   // A white point: the matte of a layer that nothing cuts.
   filament::Texture* white = nullptr;
+  // Per-stage cached KTX room IBL resources keyed by ktx path (owned by Engine).
+  std::map<std::string, std::pair<filament::IndirectLight*, filament::Texture*>>
+      rooms;
   // Materials made once per stage engine.
   std::map<std::string, filament::Material*> materials;
   // screen_place's copy shader. One per stage; not Filament-owned.
@@ -225,10 +236,16 @@ struct Stage {
     filament::Texture* tex[3] = {nullptr, nullptr, nullptr};
     filament::RenderTarget* rt[3] = {nullptr, nullptr, nullptr};
   } edge_scratch;
-  // glTF asset/texture loaders (gltf_model.h).
+  // glTF asset/material/texture loaders (gltf_model.h).
   void* solids = nullptr;
+  void* solidMaterials = nullptr;
   void* solidTextures = nullptr;
   void* solidKtx2 = nullptr;
+  void (*solidsDrop)(Stage&) = nullptr;
+  // Drops per-Engine points compute programs cached in layer_points.cpp.
+  void (*pointsDrop)(Stage&) = nullptr;
+  // Cached per-Engine IBL prefilter context + filters (destroyed in close_stage).
+  struct StageIblPrefilter* iblPrefilter = nullptr;
   // All entities on stage. `move` repositions them.
   std::vector<Renderable> renderables;
   // Active scissor rects (in composition pixels from top-left) per material so
@@ -271,13 +288,13 @@ struct Stage {
   filament::Texture* drawTarget = nullptr;
   // Final output. Null = screen.
   filament::RenderTarget* out = nullptr;
-  // Incremented when a bent outline moves. The render loop re-snapshots on
-  // change so the selection box follows path operator drags live.
-  // Driver→render thread; a stale read just delays by one frame.
-  uint64_t bentChanges = 0;
-  // Set when a bend overflows its texture. The render loop rebuilds once to
-  // grow the sheet.
-  bool bentOverflow = false;
+  // Incremented when a bent outline moves and flagged on texture overflow.
+  // Shared atomics keep Stage movable while eliminating driver↔render races.
+  struct BentSync {
+    std::atomic<uint64_t> changes{0};
+    std::atomic<bool> overflow{false};
+  };
+  std::shared_ptr<BentSync> bent = std::make_shared<BentSync>();
   // Incremented each time `begins(s)` starts a rendered frame; used by shared
   // GPU effect caches and transient render-target pools.
   uint64_t frameCount = 0;
@@ -285,6 +302,7 @@ struct Stage {
   // render-target pool (stage/effects/screen_pool.h).
   struct StageFxCache* fxCache = nullptr;
   void (*fxCacheDrop)(Stage&) = nullptr;
+  void (*edgeDrop)(Stage&) = nullptr;
   // True when the Stage viewport shows transparency (checkerboard underneath).
   bool transparentStage = false;
   // 1.f when the stage runs PBR Neutral tone mapping, so unlit display-referred
@@ -316,6 +334,11 @@ void desk_lay(Stage& s, bool on);
 void apply_scissor(Stage& s, filament::MaterialInstance* look,
                    const double* box, bool desk);
 
+// Loads or fetches a cached KTX studio IndirectLight without mutating s.scene.
+// Pass a distinct `cacheKey` (e.g. per-layer) when independent rotation or
+// intensity is needed alongside the main stage.
+filament::IndirectLight* room_light(Stage& s, const char* ktx, float intensity,
+                                    const char* cacheKey = nullptr);
 // Sets the environment light that the glass mirrors and is lit by: one of the
 // studios that come with Filament, converted to a .ktx by cmgen. Returns false
 // if the file is missing or has no spherical harmonics.
@@ -330,7 +353,16 @@ struct HdrRoom {
   filament::IndirectLight* light = nullptr;
   filament::Skybox* sky = nullptr;
 };
-bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out);
+struct HdrRoomOptions {
+  // Normalize log-average luminance to Filament's studio exposure; set false
+  // to preserve raw physical HDR luminance unmodified.
+  bool autoExpose = true;
+  // Equirectangular height cap (0 = preserve source resolution up to 4096).
+  uint32_t maxHeight = 0;
+  bool showSun = false;
+};
+bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out,
+              HdrRoomOptions opts = {});
 void hdr_room_off(Stage& s, HdrRoom& r);
 
 // Returns a 1x1 white image, created on first use.
@@ -370,6 +402,10 @@ void more_parts(Stage& s, Mesh* m, size_t parts,
 // otherwise allocates 25% larger ones. Old buffers are kept until no frame uses
 // them.
 void reshape(Stage& s, Mesh* m, const std::vector<uint32_t>& ends);
+
+// Destroys GPU buffers (`vb`, `ib`, `object[0..2]`) and `ownedTextures` held
+// by mesh `m` and nulls their pointers. Safe to call repeatedly.
+void destroy_mesh_gpu(Stage& s, Mesh* m);
 
 // AABB of `pos`. Empty → {zero, zero} (Filament requires a bounding box).
 std::pair<filament::math::float3, filament::math::float3> pos_bounds(

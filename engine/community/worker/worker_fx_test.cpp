@@ -1,0 +1,592 @@
+// Unit and integration tests for external expression workers (SHM, subprocess,
+// Python runner describe/render/reload/analyze, and 1080p round-trip timing).
+#include "community/worker/worker_fx.h"
+
+#include <backend/PixelBufferDescriptor.h>
+#include <filament/Engine.h>
+#include <filament/RenderTarget.h>
+#include <filament/Renderer.h>
+#include <filament/Texture.h>
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "gpu/gpu_interop.h"
+#include "shelf/shelf_folders.h"
+
+namespace motolii {
+namespace {
+
+struct TempPy {
+  std::filesystem::path dir;
+  std::filesystem::path file;
+
+  explicit TempPy(const std::string& name, const std::string& body) {
+    static int seq = 0;
+    dir = std::filesystem::temp_directory_path() /
+          ("motolii_worker_test_" + std::to_string(++seq) + "_" +
+           std::to_string(
+               std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(dir);
+    file = dir / name;
+    write(body);
+  }
+
+  void write(const std::string& body) {
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << body;
+    out.close();
+  }
+
+  ~TempPy() {
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+  }
+};
+
+TEST(WorkerFx, ShmEnsureResizeAndCleanup) {
+  WorkerShm shm;
+  ASSERT_TRUE(shm.ensure(4096));
+  const std::string p1 = shm.path();
+  ASSERT_FALSE(p1.empty());
+  EXPECT_TRUE(std::filesystem::exists(p1));
+  shm.data()[0] = 0xAB;
+  shm.data()[4095] = 0xCD;
+
+  // Smaller request reuses the existing mapping.
+  ASSERT_TRUE(shm.ensure(1024));
+  EXPECT_EQ(shm.path(), p1);
+  EXPECT_EQ(shm.data()[0], 0xAB);
+
+  // Larger request remaps and cleans up the old backing file.
+  ASSERT_TRUE(shm.ensure(65536));
+  EXPECT_NE(shm.path(), p1);
+  EXPECT_FALSE(std::filesystem::exists(p1));
+  const std::string p2 = shm.path();
+  shm.close();
+  EXPECT_FALSE(std::filesystem::exists(p2));
+}
+
+TEST(WorkerFx, ExtensionRecognitionFromRunnersJson) {
+  EXPECT_TRUE(worker_fx_is("/tmp/demo.py"));
+  EXPECT_TRUE(worker_fx_is("a1b2c3:/tmp/wave_ripple.PY"));
+  EXPECT_TRUE(worker_fx_is("/tmp/raymarch.ts"));
+  EXPECT_TRUE(worker_fx_is("/tmp/demo.tsl.js"));
+  EXPECT_TRUE(worker_fx_is("/tmp/demo.webgpu.js"));
+  EXPECT_FALSE(worker_fx_is("/tmp/blur.wgsl"));
+  EXPECT_FALSE(worker_fx_is("/tmp/glow.fs"));
+  EXPECT_FALSE(worker_fx_is("/tmp/script.anm2"));
+}
+
+TEST(WorkerFx, PythonDescribeRenderFilterReloadAndAnalyze) {
+  TempPy script(
+      "invert_tint.py",
+      "# Invert Tint: Flips input RGB and scales by gain\n"
+      "# --track@gain:Gain,0,2,1,0.01\n"
+      "# --check@invert:Invert,1\n"
+      "PARAMS = {'bias': {'kind': 'track', 'label': 'Bias', 'min': 0, 'max': "
+      "50, 'default': 10}}\n"
+      "NEEDS_INPUT = True\n"
+      "def render(ctx):\n"
+      "  gain = float(ctx.params.get('gain', 1.0))\n"
+      "  inv = float(ctx.params.get('invert', 1.0)) != 0.0\n"
+      "  bias = int(round(float(ctx.params.get('bias', 0.0))))\n"
+      "  src, dst = ctx.input, ctx.output\n"
+      "  for i in range(0, len(src), 4):\n"
+      "    r, g, b, a = src[i], src[i+1], src[i+2], src[i+3]\n"
+      "    if inv:\n"
+      "      r, g, b = 255 - r, 255 - g, 255 - b\n"
+      "    dst[i] = max(0, min(255, int(r * gain) + bias))\n"
+      "    dst[i+1] = max(0, min(255, int(g * gain) + bias))\n"
+      "    dst[i+2] = max(0, min(255, int(b * gain) + bias))\n"
+      "    dst[i+3] = a\n"
+      "def analyze(payload):\n"
+      "  return {'ops': [{'op': 'add', 'kind': 'text', 'text': "
+      "payload.get('tag', 'ok')}]}\n");
+
+  const WorkerDescribe desc = worker_fx_describe(script.file.generic_string());
+  ASSERT_TRUE(desc.ok) << desc.error;
+  EXPECT_EQ(desc.title, "Invert Tint");
+  EXPECT_TRUE(desc.needs_input);
+  EXPECT_TRUE(desc.supports_analyze);
+  ASSERT_EQ(desc.params.size(), 3u);
+  EXPECT_EQ(desc.params[0].name, "gain");
+  EXPECT_EQ(desc.params[1].name, "invert");
+  EXPECT_EQ(desc.params[2].name, "bias");
+
+  // Persistent worker render with real RGBA input -> output.
+  WorkerFxRun run;
+  run.file = script.file.generic_string();
+  const uint32_t w = 8, h = 4;
+  std::vector<uint8_t> in_px(w * h * 4);
+  for (size_t i = 0; i < in_px.size(); i += 4) {
+    in_px[i] = 100;
+    in_px[i + 1] = 150;
+    in_px[i + 2] = 200;
+    in_px[i + 3] = 255;
+  }
+  std::vector<uint8_t> out_px;
+  std::string err;
+  ASSERT_TRUE(worker_fx_render_buffer(
+      run, in_px.data(), w, h, 0.5, 2.0, 30, 60.0,
+      {{"gain", 1.0}, {"invert", 1.0}, {"bias", 5.0}}, out_px, err))
+      << err;
+  ASSERT_EQ(out_px.size(), in_px.size());
+  EXPECT_EQ(out_px[0], 160);  // (255 - 100) + 5
+  EXPECT_EQ(out_px[1], 110);  // (255 - 150) + 5
+  EXPECT_EQ(out_px[2], 60);   // (255 - 200) + 5
+  EXPECT_EQ(out_px[3], 255);
+
+  // Hot-reload: modify the script file, bump files_changed(), re-render.
+  script.write(
+      "# Hot Reloaded: Constant color\n"
+      "NEEDS_INPUT = False\n"
+      "def render(ctx):\n"
+      "  ctx.output[:] = bytes([12, 34, 56, 255]) * (ctx.width * ctx.height)\n");
+  // Ensure mtime differs even on coarse filesystems.
+  std::filesystem::last_write_time(
+      script.file,
+      std::filesystem::last_write_time(script.file) + std::chrono::seconds(2));
+  files_changed().fetch_add(1);
+
+  ASSERT_TRUE(worker_fx_render_buffer(run, nullptr, w, h, 1.0, 2.0, 60, 60.0,
+                                      {}, out_px, err))
+      << err;
+  EXPECT_EQ(out_px[0], 12);
+  EXPECT_EQ(out_px[1], 34);
+  EXPECT_EQ(out_px[2], 56);
+  EXPECT_EQ(out_px[3], 255);
+
+  // One-shot analyze returns JSON result.
+  TempPy analyzer(
+      "lyric_probe.py",
+      "def analyze(payload):\n"
+      "  return {'lines': [{'at': 0.0, 'text': payload.get('word', '')}]}\n");
+  std::string res_json;
+  ASSERT_TRUE(worker_fx_analyze(analyzer.file.generic_string(),
+                                "{\"word\":\"hello\"}", res_json, err))
+      << err;
+  EXPECT_NE(res_json.find("\"hello\""), std::string::npos);
+}
+
+TEST(WorkerFx, Benchmark1080pSharedMemoryRoundTrip) {
+  TempPy passthrough(
+      "copy_1080p.py",
+      "# Fast Copy: Zero-copy SHM benchmark\n"
+      "NEEDS_INPUT = True\n"
+      "def render(ctx):\n"
+      "  ctx.output[:] = ctx.input\n");
+  WorkerFxRun run;
+  run.file = passthrough.file.generic_string();
+  const uint32_t w = 1920, h = 1080;
+  std::vector<uint8_t> in_px((size_t)w * h * 4, 0x7F);
+  std::vector<uint8_t> out_px;
+  std::string err;
+
+  // Warmup (process startup + mmap).
+  ASSERT_TRUE(worker_fx_render_buffer(run, in_px.data(), w, h, 0.0, 1.0, 0,
+                                      60.0, {}, out_px, err))
+      << err;
+
+  constexpr int kFrames = 10;
+  const auto t0 = std::chrono::steady_clock::now();
+  for (int i = 0; i < kFrames; ++i) {
+    ASSERT_TRUE(worker_fx_render_buffer(run, in_px.data(), w, h, i / 60.0, 1.0,
+                                        i, 60.0, {}, out_px, err))
+        << err;
+  }
+  const double avg_ms =
+      std::chrono::duration<double, std::milli>(
+          std::chrono::steady_clock::now() - t0)
+          .count() /
+      kFrames;
+  std::fprintf(stderr,
+               "[WorkerFx Bench] 1080p RGBA SHM in+out round-trip: %.2f ms/frame\n",
+               avg_ms);
+  EXPECT_EQ(out_px.front(), 0x7F);
+  EXPECT_EQ(out_px.back(), 0x7F);
+  EXPECT_LT(avg_ms, 50.0);
+}
+
+TEST(WorkerFx, DenoWebGpuGuiHookRaymarchDepthAnd1080pBench) {
+  const auto runners = doc_folders("runners");
+  ASSERT_FALSE(runners.empty());
+  const auto raymarch =
+      (runners.front() / "examples" / "webgpu_raymarch.ts").generic_string();
+  const auto ripple =
+      (runners.front() / "examples" / "webgpu_ripple.ts").generic_string();
+  ASSERT_TRUE(std::filesystem::is_regular_file(raymarch));
+  ASSERT_TRUE(std::filesystem::is_regular_file(ripple));
+
+  // 1. Verify lil-gui hook + auto z_merge parameter exposure via describe.
+  const WorkerDescribe desc = worker_fx_describe(raymarch);
+  if (!desc.ok && desc.error.find("runtime not found") != std::string::npos) {
+    GTEST_SKIP() << "deno not installed on this machine";
+  }
+  ASSERT_TRUE(desc.ok) << desc.error;
+  EXPECT_EQ(desc.title, "WebGPU Raymarch 3D");
+  EXPECT_FALSE(desc.needs_input);
+  EXPECT_TRUE(desc.outputs_depth);
+  EXPECT_TRUE(desc.needs_camera);
+  // speed, radius, thickness, zOffset, tint_r/g/b, z_merge => 8 params.
+  EXPECT_GE(desc.params.size(), 8u);
+  bool saw_speed = false, saw_zmerge = false;
+  for (const auto& p : desc.params) {
+    if (p.name == "speed") saw_speed = true;
+    if (p.name == "z_merge") saw_zmerge = true;
+  }
+  EXPECT_TRUE(saw_speed);
+  EXPECT_TRUE(saw_zmerge);
+
+  // 2. Render 3D SDF raymarcher on GPU and confirm RGBA + linear depth output.
+  WorkerFxRun rm;
+  rm.file = raymarch;
+  std::vector<uint8_t> out_px;
+  std::vector<float> out_depth;
+  std::string err;
+  ASSERT_TRUE(worker_fx_render_buffer(rm, nullptr, 160, 90, 0.4, 2.0, 24, 60.0,
+                                      {{"speed", 1.2}, {"radius", 0.72}},
+                                      out_px, err, 15000, &out_depth))
+      << err;
+  ASSERT_EQ(out_px.size(), 160u * 90u * 4u);
+  ASSERT_EQ(out_depth.size(), 160u * 90u);
+  int lit_pixels = 0, depth_pixels = 0;
+  for (size_t i = 0; i < 160u * 90u; ++i) {
+    if (out_px[i * 4 + 3] > 200) ++lit_pixels;
+    if (out_depth[i] > 0.5f && out_depth[i] < 15.0f) ++depth_pixels;
+  }
+  EXPECT_GT(lit_pixels, 400);
+  EXPECT_GT(depth_pixels, 400);
+
+  // 3. Chain into WebGPU input-texture filter (webgpu_ripple.ts).
+  WorkerFxRun rp;
+  rp.file = ripple;
+  std::vector<uint8_t> filtered;
+  ASSERT_TRUE(worker_fx_render_buffer(rp, out_px.data(), 160, 90, 0.4, 2.0, 24,
+                                      60.0, {{"amount", 0.04}, {"chroma", 0.02}},
+                                      filtered, err, 15000))
+      << err;
+  ASSERT_EQ(filtered.size(), out_px.size());
+  int diff_px = 0;
+  for (size_t i = 0; i < out_px.size(); i += 4)
+    if (filtered[i] != out_px[i]) ++diff_px;
+  EXPECT_GT(diff_px, 100);
+
+  // 4. 1080p WebGPU GPU shader + readback benchmark.
+  const uint32_t bw = 1920, bh = 1080;
+  ASSERT_TRUE(worker_fx_render_buffer(rm, nullptr, bw, bh, 0.0, 2.0, 0, 60.0,
+                                      {}, out_px, err, 15000, &out_depth))
+      << err;
+  constexpr int kFrames = 5;
+  const auto t0 = std::chrono::steady_clock::now();
+  for (int i = 0; i < kFrames; ++i) {
+    ASSERT_TRUE(worker_fx_render_buffer(rm, nullptr, bw, bh, i / 60.0, 2.0, i,
+                                        60.0, {}, out_px, err, 15000,
+                                        &out_depth))
+        << err;
+  }
+  const double avg_ms =
+      std::chrono::duration<double, std::milli>(
+          std::chrono::steady_clock::now() - t0)
+          .count() /
+      kFrames;
+  std::fprintf(
+      stderr,
+      "[WorkerFx Bench] 1080p Deno WebGPU 3D raymarch (RGBA+Depth): %.2f ms/frame\n",
+      avg_ms);
+  EXPECT_LT(avg_ms, 100.0);
+}
+
+TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
+  if (!worker_gpu_supported()) {
+    GTEST_SKIP() << "GPU surface sharing not supported on this platform";
+  }
+  const auto runners = doc_folders("runners");
+  ASSERT_FALSE(runners.empty());
+  const auto bars_py =
+      (runners.front() / "examples" / "gpu_rgb_bars.py").generic_string();
+  const auto wave_py =
+      (runners.front() / "examples" / "gpu_mirror_filter.py").generic_string();
+  ASSERT_TRUE(std::filesystem::is_regular_file(bars_py));
+  ASSERT_TRUE(std::filesystem::is_regular_file(wave_py));
+
+  const WorkerDescribe d_bars = worker_fx_describe(bars_py);
+  ASSERT_TRUE(d_bars.ok) << d_bars.error;
+  EXPECT_TRUE(d_bars.supports_gpu_surface);
+  EXPECT_FALSE(d_bars.needs_input);
+
+  Stage s = open_stage(300, 120);
+  if (!s.engine || !interop::device(s.engine)) {
+    close_stage(s);
+    GTEST_SKIP() << "WebGPU device unavailable";
+  }
+
+  auto make_target = [&](uint32_t w, uint32_t h, filament::Texture*& tex,
+                         filament::RenderTarget*& rt) {
+    tex = filament::Texture::Builder()
+              .width(w)
+              .height(h)
+              .levels(1)
+              .format(filament::Texture::InternalFormat::RGBA8)
+              .usage(filament::Texture::Usage::COLOR_ATTACHMENT |
+                     filament::Texture::Usage::SAMPLEABLE |
+                     filament::Texture::Usage::BLIT_SRC)
+              .build(*s.engine);
+    rt = filament::RenderTarget::Builder()
+             .texture(filament::RenderTarget::AttachmentPoint::COLOR, tex)
+             .build(*s.engine);
+  };
+
+  auto read_rt = [&](filament::RenderTarget* rt, uint32_t w, uint32_t h) {
+    std::vector<uint8_t> px((size_t)w * h * 4, 0);
+    s.renderer->readPixels(
+        rt, 0, 0, w, h,
+        filament::backend::PixelBufferDescriptor::make(
+            px.data(), px.size(), filament::backend::PixelDataFormat::RGBA,
+            filament::backend::PixelDataType::UBYTE, [](void const*, size_t) {}));
+    s.engine->flushAndWait();
+    return px;
+  };
+
+  // 1. Generator -> Motolii GPU zero-copy (verify RGB channel order, zero SHM).
+  filament::Texture* mid_tex = nullptr;
+  filament::RenderTarget* mid_rt = nullptr;
+  filament::Texture* out_tex = nullptr;
+  filament::RenderTarget* out_rt = nullptr;
+  make_target(300, 120, mid_tex, mid_rt);
+  make_target(300, 120, out_tex, out_rt);
+
+  {
+    auto run_bars = worker_fx_open(s, bars_py);
+    auto run_wave = worker_fx_open(s, wave_py);
+    s.now = 0.0;
+    worker_fx_draw_step(s, *run_bars, nullptr, mid_rt, {}, 300, 120);
+    EXPECT_TRUE(run_bars->last_used_gpu);
+    EXPECT_TRUE(run_bars->shm.path().empty());
+
+    const auto mid_px = read_rt(mid_rt, 300, 120);
+    auto px_at = [&](const std::vector<uint8_t>& buf, uint32_t x, uint32_t y) {
+      const size_t o = ((size_t)y * 300u + x) * 4u;
+      return std::array<int, 4>{buf[o], buf[o + 1], buf[o + 2], buf[o + 3]};
+    };
+    const auto left = px_at(mid_px, 40, 60);
+    const auto center = px_at(mid_px, 150, 60);
+    const auto right = px_at(mid_px, 260, 60);
+    // Left = Red, Center = Green, Right = Blue (catches any BGRA/RGBA swap!).
+    EXPECT_GT(left[0], 200);
+    EXPECT_LT(left[2], 120);
+    EXPECT_GT(center[1], 200);
+    EXPECT_LT(center[0], 120);
+    EXPECT_GT(right[2], 200);
+    EXPECT_LT(right[0], 120);
+
+    // 2. Motolii GPU -> gpuIn IOSurface -> Python -> gpuOut IOSurface -> Motolii GPU.
+    worker_fx_draw_step(s, *run_wave, mid_tex, out_rt, {}, 300, 120);
+    EXPECT_TRUE(run_wave->last_used_gpu);
+    EXPECT_TRUE(run_wave->shm.path().empty());
+    const auto out_px = read_rt(out_rt, 300, 120);
+    const auto out_left = px_at(out_px, 40, 60);
+    const auto out_right = px_at(out_px, 260, 60);
+    EXPECT_GT(out_left[0], 200);
+    EXPECT_GT(out_right[2], 200);
+
+    // 2b. External worker-returned GPU surface handle (Syphon/Metal/vork path)
+    //     plus straight-alpha GPU premultiply shader (`kPremulWgsl`).
+    TempPy ext_py(
+        "gpu_ext_return.py",
+        "TITLE = 'GPU Ext Return'\n"
+        "NEEDS_INPUT = True\n"
+        "GPU_SURFACE = True\n"
+        "def render(ctx):\n"
+        "  if ctx.gpu_in and ctx.gpu_in.get('kind') == 'iosurface':\n"
+        "    ctx.external_gpu_out = {'kind': 'iosurface', 'id': ctx.gpu_in['id'], 'premultiplied': False}\n");
+    auto run_ext = worker_fx_open(s, ext_py.file.generic_string());
+    worker_fx_draw_step(s, *run_ext, mid_tex, out_rt, {}, 300, 120);
+    EXPECT_TRUE(run_ext->last_used_gpu);
+    EXPECT_TRUE(run_ext->gpu_ext.valid());
+    const auto ext_px = read_rt(out_rt, 300, 120);
+    EXPECT_GT(px_at(ext_px, 40, 60)[0], 200);
+    EXPECT_GT(px_at(ext_px, 150, 60)[1], 200);
+    EXPECT_GT(px_at(ext_px, 260, 60)[2], 200);
+  }
+
+  s.engine->destroy(mid_rt);
+  s.engine->destroy(mid_tex);
+  s.engine->destroy(out_rt);
+  s.engine->destroy(out_tex);
+
+  // 3. 1080p & 4K GPU zero-copy round-trip benchmark (IPC + IOSurface lock + GPU draw).
+  TempPy bench_py(
+      "gpu_zero_copy_bench.py",
+      "TITLE = 'GPU Zero-Copy Bench'\n"
+      "NEEDS_INPUT = False\n"
+      "GPU_SURFACE = True\n"
+      "def render(ctx):\n"
+      "  if ctx.gpu_out and ctx.gpu_out.get('kind') == 'iosurface':\n"
+      "    with ctx.lock_gpu_out(premultiplied=True) as surf:\n"
+      "      surf.view[0] = ctx.frame & 255\n"
+      "      surf.view[3] = 255\n");
+
+  for (auto [bw, bh, label] : std::vector<std::tuple<uint32_t, uint32_t, const char*>>{
+           {1920u, 1080u, "1080p"}, {3840u, 2160u, "4K"}}) {
+    filament::Texture* btex = nullptr;
+    filament::RenderTarget* brt = nullptr;
+    make_target(bw, bh, btex, brt);
+    {
+      auto run = worker_fx_open(s, bench_py.file.generic_string());
+      // Warmup (process startup + IOSurface allocation + Dawn import).
+      s.now = 0.0;
+      worker_fx_draw_step(s, *run, nullptr, brt, {}, bw, bh);
+      ASSERT_TRUE(run->last_used_gpu);
+      s.engine->flushAndWait();
+
+      constexpr int kFrames = 20;
+      const auto t0 = std::chrono::steady_clock::now();
+      for (int i = 1; i <= kFrames; ++i) {
+        s.now = i / 120.0;
+        worker_fx_draw_step(s, *run, nullptr, brt, {}, bw, bh);
+      }
+      s.engine->flushAndWait();
+      const double avg_ms =
+          std::chrono::duration<double, std::milli>(
+              std::chrono::steady_clock::now() - t0)
+              .count() /
+          kFrames;
+      std::fprintf(
+          stderr,
+          "[WorkerFx GPU Zero-Copy Bench] %s (%ux%u) IOSurface->Dawn draw: "
+          "%.2f ms/frame (%.0f FPS)\n",
+          label, bw, bh, avg_ms, avg_ms > 0.0 ? 1000.0 / avg_ms : 0.0);
+      // 120fps budget is 8.33 ms/frame!
+      EXPECT_LT(avg_ms, 8.33);
+    }
+    s.engine->destroy(brt);
+    s.engine->destroy(btex);
+  }
+
+  // 4. Real full-screen 1080p & 4K Deno WebGPU 72-step 3D Raymarch &
+  //    Chromatic Wave input filter via direct zero-copy shader path -> 120fps+!
+  const auto raymarch_ts =
+      (runners.front() / "examples" / "webgpu_raymarch.ts").generic_string();
+  const auto ripple_ts =
+      (runners.front() / "examples" / "webgpu_ripple.ts").generic_string();
+  const WorkerDescribe d_rm = worker_fx_describe(raymarch_ts);
+  if (d_rm.ok && d_rm.supports_direct_shader) {
+    // Configure a real 16:9 camera and disable Z-merge against unrendered depth
+    // so every pixel runs the full 72-step raymarcher with zero culling shortcuts.
+    s.film->setProjection(45.0, 16.0 / 9.0, 0.05, 100.0,
+                          filament::Camera::Fov::VERTICAL);
+    s.film->lookAt({0.0, 0.0, 3.2}, {0.0, 0.0, 0.0}, {0.0, 1.0, 0.0});
+    const ScreenNumbers no_zmerge = [](const std::string&,
+                                       const std::string& param, double usual) {
+      return param == "z_merge" ? 0.0 : usual;
+    };
+
+    filament::Texture* rm_tex = nullptr;
+    filament::RenderTarget* rm_rt = nullptr;
+    filament::Texture* rp_tex = nullptr;
+    filament::RenderTarget* rp_rt = nullptr;
+    make_target(1920, 1080, rm_tex, rm_rt);
+    make_target(1920, 1080, rp_tex, rp_rt);
+    {
+      auto run_rm = worker_fx_open(s, raymarch_ts);
+      auto run_rp = worker_fx_open(s, ripple_ts);
+      // Warmup (Deno startup + WGSL compile on Motolii Dawn GPU).
+      s.now = 0.25;
+      worker_fx_draw_step(s, *run_rm, nullptr, rm_rt, no_zmerge, 1920, 1080);
+      ASSERT_TRUE(run_rm->last_used_direct_shader);
+      ASSERT_TRUE(run_rm->shm.path().empty());
+      worker_fx_draw_step(s, *run_rp, rm_tex, rp_rt, {}, 1920, 1080);
+      ASSERT_TRUE(run_rp->last_used_direct_shader);
+      ASSERT_TRUE(run_rp->shm.path().empty());
+      s.engine->flushAndWait();
+
+      // Verify real rendered pixels (non-black lit 3D torus/orb across full 1080p).
+      const auto check_px = read_rt(rm_rt, 1920, 1080);
+      int lit = 0;
+      for (size_t i = 0; i < check_px.size(); i += 64) {
+        if (check_px[i + 3] > 200) ++lit;
+      }
+      EXPECT_GT(lit, 2000);
+
+      constexpr int kFrames = 30;
+      const auto t_rm0 = std::chrono::steady_clock::now();
+      for (int i = 1; i <= kFrames; ++i) {
+        s.now = i / 120.0;
+        worker_fx_draw_step(s, *run_rm, nullptr, rm_rt, no_zmerge, 1920, 1080);
+      }
+      s.engine->flushAndWait();
+      const double rm_ms =
+          std::chrono::duration<double, std::milli>(
+              std::chrono::steady_clock::now() - t_rm0)
+              .count() /
+          kFrames;
+      std::fprintf(
+          stderr,
+          "[WorkerFx 120fps Bench] 1080p Deno WebGPU 72-step 3D Raymarch "
+          "(full-screen zero-copy): %.2f ms/frame (%.0f FPS)\n",
+          rm_ms, rm_ms > 0.0 ? 1000.0 / rm_ms : 0.0);
+      EXPECT_LT(rm_ms, 8.33);
+
+      const auto t_rp0 = std::chrono::steady_clock::now();
+      for (int i = 1; i <= kFrames; ++i) {
+        s.now = i / 120.0;
+        worker_fx_draw_step(s, *run_rp, rm_tex, rp_rt, {}, 1920, 1080);
+      }
+      s.engine->flushAndWait();
+      const double rp_ms =
+          std::chrono::duration<double, std::milli>(
+              std::chrono::steady_clock::now() - t_rp0)
+              .count() /
+          kFrames;
+      std::fprintf(
+          stderr,
+          "[WorkerFx 120fps Bench] 1080p Deno WebGPU Chromatic Wave Filter "
+          "(input->output zero-copy): %.2f ms/frame (%.0f FPS)\n",
+          rp_ms, rp_ms > 0.0 ? 1000.0 / rp_ms : 0.0);
+      EXPECT_LT(rp_ms, 8.33);
+
+      // Bonus: 4K (3840x2160) 72-step 3D Raymarch full-screen zero-copy!
+      filament::Texture* rm4k_tex = nullptr;
+      filament::RenderTarget* rm4k_rt = nullptr;
+      make_target(3840, 2160, rm4k_tex, rm4k_rt);
+      worker_fx_draw_step(s, *run_rm, nullptr, rm4k_rt, no_zmerge, 3840, 2160);
+      s.engine->flushAndWait();
+      constexpr int kFrames4k = 15;
+      const auto t_4k0 = std::chrono::steady_clock::now();
+      for (int i = 1; i <= kFrames4k; ++i) {
+        s.now = i / 120.0;
+        worker_fx_draw_step(s, *run_rm, nullptr, rm4k_rt, no_zmerge, 3840, 2160);
+      }
+      s.engine->flushAndWait();
+      const double rm4k_ms =
+          std::chrono::duration<double, std::milli>(
+              std::chrono::steady_clock::now() - t_4k0)
+              .count() /
+          kFrames4k;
+      std::fprintf(
+          stderr,
+          "[WorkerFx 120fps Bench] 4K (3840x2160) Deno WebGPU 72-step 3D "
+          "Raymarch (full-screen zero-copy): %.2f ms/frame (%.0f FPS)\n",
+          rm4k_ms, rm4k_ms > 0.0 ? 1000.0 / rm4k_ms : 0.0);
+      s.engine->destroy(rm4k_rt);
+      s.engine->destroy(rm4k_tex);
+    }
+    s.engine->destroy(rm_rt);
+    s.engine->destroy(rm_tex);
+    s.engine->destroy(rp_rt);
+    s.engine->destroy(rp_tex);
+  }
+
+  close_stage(s);
+}
+
+}  // namespace
+}  // namespace motolii

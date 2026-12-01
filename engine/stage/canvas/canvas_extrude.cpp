@@ -40,20 +40,25 @@ uint64_t point_key(float3 p) {
 }  // namespace
 
 void path_to_rings(const tvg::PathCommand* by, uint32_t cnt,
-                   const tvg::Point* at, std::vector<std::vector<float2>>& rings) {
+                   const tvg::Point* at, std::vector<std::vector<float2>>& rings,
+                   uint32_t ptsCnt) {
   rings.clear();
+  if (!by || !at || cnt == 0 || ptsCnt == 0) return;
   rings.emplace_back();
   for (uint32_t c = 0, p = 0; c < cnt; ++c) switch (by[c]) {
       case tvg::PathCommand::MoveTo:
+        if (p >= ptsCnt) return;
         rings.emplace_back();
         rings.back().push_back({at[p].x, at[p].y});
         ++p;
         break;
       case tvg::PathCommand::LineTo:
+        if (p >= ptsCnt) return;
         rings.back().push_back({at[p].x, at[p].y});
         ++p;
         break;
       case tvg::PathCommand::CubicTo: {
+        if (p + 2 >= ptsCnt) return;
         const float2 a = rings.back().empty() ? float2{at[p].x, at[p].y}
                                               : rings.back().back(),
                      b{at[p].x, at[p].y}, e{at[p + 1].x, at[p + 1].y},
@@ -248,7 +253,7 @@ bool canvas_vector_contours(const Canvas2D* d,
   src->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
   if (!cmds || !pts || cmdsCnt == 0) return false;
   std::vector<std::vector<float2>> rings;
-  path_to_rings(cmds, cmdsCnt, pts, rings);
+  path_to_rings(cmds, cmdsCnt, pts, rings, ptsCnt);
 
   // Convert path-space coordinates (y down) to centered stage-space (y up).
   const float ph = d->plainHigh > 0.f ? d->plainHigh : d->canvasHigh;

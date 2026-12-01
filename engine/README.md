@@ -28,12 +28,8 @@ Builds if needed, opens the project and reads one command per line from standard
 
 - `./check_syntax.sh [path-fragment]` runs `clang++ -fsyntax-only` on every source of ours with CMake's flags. It builds
   nothing, writes nothing and takes no lock. It prints clang's errors, or `ok: <count> sources`.
-- `./build.sh test` builds, then runs the C++ tests with ctest. A test is a `<name>_test.cpp` file beside the code it
-  tests, written with GoogleTest; CMake finds it by name. Today there are four: the easing curves and the Godot easing
-  (`motion/`), the script header parser (`community/quickjs/`) and the files shelf recipes name (`document/scripts/`).
-  Each module has its own test program, `motolii_<module>_test`, linked with that module and the modules it declares,
-  so one module is judged without building the rest:
-  `cmake --build out/cmake --target motolii_motion_test && ctest --test-dir out/cmake -R '^Easing'`.
+- `./build.sh test` builds, then runs the C++ tests with ctest (300+ GoogleTest cases across engine modules). A test is a `<name>_test.cpp` file beside the code it tests; CMake discovers it automatically. Each module has its own test program, `motolii_<module>_test`, linked only with that module and its declared dependencies:
+  `./build.sh test stage_effects` or `cmake --build out/cmake --target motolii_motion_test && ctest --test-dir out/cmake -R '^Easing'`.
 - `./drawings_unchanged.sh <old-commit>` draws every shelf recipe and motion with the engine at that commit and with this
   one, and compares the pictures byte by byte. How tests are run, and what counts as passing, is in
   [`../docs/TESTING.md`](../docs/TESTING.md).
@@ -80,15 +76,16 @@ Each folder under `community/` runs code from one outside tool or site, as it is
 | `after_effects/` | After Effects expressions and the slots of Lottie files exported from After Effects (`lottie_slots.h`). |
 | `after_effects_plugin/` | Native After Effects plugins (`.plugin` / `.aex`) placed by the user in `ae_plugins/`, probed and rendered through an isolated `motolii_ae_worker` process backed by `aexlo` (`ae_plugin.h`, `ae_plugin_fx.h`, `ae_worker_proc.h`). |
 | `jolt/` | Rigid bodies moved by Jolt Physics as it is: boxes in one plane, told a mass and a force before each step of 1/60 s, with Jolt's own saved state to go on from any frame (`rigid_bodies.h`). |
-| `p5js/` | p5.js sketches in p5.js itself (`p5_stand.h`), the Web Audio that p5.sound and a page that listens run on (`web_audio_stand.h`), and sketches that paint with `shader()` as ISF (`adapter_p5_shader.h`). |
-| `three/` | three.js: solid shapes (`solid_three.h`), screen effects turned into ISF (`three_isf.h`), and pasted three.js Shading Language written as shelf files (`tsl_shelf.h`). |
-| `isf/` | ISF effects (`.fs`), translated to WGSL with glslang and Tint. Every shader entry ends here. |
+| `glsl/` | Shared real GLSL preprocessor (`#include`, `#if/#ifdef`) and AST reflector backed by Filament's bundled `glslang` (`glsl_frontend.h`). |
+| `p5js/` | p5.js shader compilation to ISF (`adapter_p5_shader.h`) and Filament `.mat` (`p5_material.h`) using `glsl_frontend`. The JS runtime shims live beside `p5.min.js` in `third_party/js/p5/stand/`. |
+| `three/` | three.js: solid shapes (`solid_three.h`), screen effects turned into ISF via `glsl_frontend` (`three_isf.h`), and pasted three.js Shading Language written as shelf files (`tsl_shelf.h`). |
+| `isf/` | ISF effects (`.fs`) compiled via `glslang` → SPIR-V → Dawn `Tint` → WGSL, plus the shared Dawn `Tint` WGSL AST/Sem frontend (`wgsl_frontend.h`) used for binding normalization, `frameRect` wrapping, fusion, and static analysis. |
 | `hydra/` | Hydra code, turned into GLSL by Hydra itself, then run as an ISF effect. |
 | `playcanvas/` | PlayCanvas Gaussian-splat effects (`splatfx.h`). |
 | `sites/` | Code in the form it was posted on Dwitter, tixy.land, Turtletoy, Shadertoy, GLSL Sandbox or OpenProcessing, and subtitle files (ASS, SRT, LRC, WebVTT): recognised and handed to one of the above (`adapter_net.h`). |
 | `aviutl/` | AviUtl2 scripts, Lua and HLSL (`aviutl.h`). |
 | `subtitles/` | Subtitles and timed lyrics as they are written: FFmpeg tells them and writes SRT, LRC, WebVTT and the rest as ASS; libass draws ASS, karaoke and override tags included (`subtitles.h`). The sites adapter wraps a pasted file into a sketch that draws the moment asked. |
-| `css/` | CSS animations as posted, run by Blitz and Stylo, in Rust. A CodePen pen moving a text layer's letters (`css.h`, `css.rs`): Motolii gives each letter's box and gets back how the CSS moves it. An SVG moved by its own CSS (`svg.h`, `svg.rs`): written again for each frame with the values in its attributes, for ThorVG to draw. |
+| `css/` | The **only** Rust crate linked into `libmotolii.dylib` (built as a locked `staticlib` via Corrosion). Exposes 22 `extern "C"` functions across 4 C headers — `css.h` (Blitz/Stylo letter & Flexbox/Grid animations), `svg.h` (CSS-animated SVG for ThorVG), `text.h` (Parley/HarfRust/skrifa text layout & font metadata), and `sys_load.h` (`sysinfo` CPU/RAM load) — with zero callbacks into C++ and zero GPU/SQLite state. See [`../docs/ARCHITECTURE.md#language--ffi-boundaries`](../docs/ARCHITECTURE.md#language--ffi-boundaries). |
 | `absent_motion/` | AbsentMotion motion and text effects (`absent_motion.h`). |
 | `three_shading_language_to_shelf/` | Not C++: Node tools that fetch three.js Shading Language works, convert them to WGSL with three.js and write them as files under `../shelves/effects/`. Not part of the build. Its plain `.js` files (`three_builder.js`, `write_shelf_file.js`, `write_shelf_points.js`, `from_page.js`) are also read as they are by `three/tsl_shelf.cpp` when TSL is pasted in the app. |
 
@@ -98,9 +95,9 @@ A module may include only the modules it links to, and theirs (see Conventions).
 
 | Layer | Modules | What they are |
 |---|---|---|
-| 0 | `base`, `gpu`, `shelf`, `community/quickjs`, `community/absent_motion`, `community/hydra`, `community/subtitles`, `community/css` | Link to no other module. |
-| 1 | `community/after_effects`, `community/playcanvas`, `community/sites`, `community/three`, `motion` | Adapters and motion built on one layer-0 module. |
-| 2 | `community/isf`, `community/p5`, `stage/render` | The ISF and p5.js adapters; drawing with Filament. |
+| 0 | `base`, `gpu`, `shelf`, `community/glsl`, `community/quickjs`, `community/absent_motion`, `community/hydra`, `community/subtitles`, `community/css` | Link to no other module. |
+| 1 | `community/after_effects`, `community/playcanvas`, `community/sites`, `community/three`, `motion` | Adapters and motion built on layer-0 modules. |
+| 2 | `community/isf`, `community/p5js`, `stage/render` | The ISF/WGSL and p5.js adapters; drawing with Filament. |
 | 3 | `media`, `stage/effects` | Video, sound and MIDI; effects over the whole screen. |
 | 4 | `community/aviutl`, `community/after_effects_plugin`, `stage` | The AviUtl2 and After Effects plugin adapters; the frame handed to the app. |
 | 5 | `community/script_runner` | The shelves' JavaScript, above every adapter it hands code to. |
@@ -138,5 +135,6 @@ runs code from the net unchanged: only `community/sites/adapter*.h`, `community/
   a folder of links to exactly those headers (`out/cmake/views/<module>/`), so an include of a module it did not declare
   stops with "file not found" (`./check_syntax.sh` shows it at once). To use another module, add it to the module's
   `target_link_libraries`.
+- Production C++ sources do not use `<regex>` (`std::regex`) to parse or rewrite shader/script code — use `glslang` (`community/glsl/`), Dawn `Tint` (`community/isf/wgsl_frontend.h`), or deterministic token scanners.
 - Functions of the document module start with `doc_`; the file names do not repeat it.
 - Tests are `<name>_test.cpp` beside the code, written with GoogleTest.

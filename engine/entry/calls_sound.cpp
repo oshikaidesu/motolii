@@ -37,25 +37,30 @@ const std::vector<float>* loudness_of(const std::string& file,
                                       bool read_it = true) {
   static std::map<std::string, std::vector<float>> read;
   static std::mutex one;
-  std::lock_guard<std::mutex> hold(one);
-  auto found = read.find(file);
-  if (found == read.end()) {
+  {
+    std::lock_guard<std::mutex> hold(one);
+    auto found = read.find(file);
+    if (found != read.end()) return &found->second;
     if (!read_it) return nullptr;
-    found = read.emplace(file, sound_loudness(file.c_str(), 100.0)).first;
   }
-  return &found->second;
+  // Decode outside `one` so render thread / non-blocking callers never stall.
+  std::vector<float> decoded = sound_loudness(file.c_str(), 100.0);
+  std::lock_guard<std::mutex> hold(one);
+  auto [it, _] = read.emplace(file, std::move(decoded));
+  return &it->second;
 }
 
 }  // namespace
 
 }  // namespace motolii
 
-// The file of a video layer, or "" when the layer is not a video.
+// The file of a video or audio layer, or "" otherwise.
 static std::string video_file(Motolii* m, int layer) {
   return by_look(m, [=] {
-    return doc_knows(doc(m), layer) && doc_word(*m->d, layer, "kind") == "video"
-               ? doc_word(*m->d, layer, "file")
-               : std::string();
+    if (!doc_knows(doc(m), layer)) return std::string();
+    const std::string kind = doc_word(*m->d, layer, "kind");
+    return (kind == "video" || kind == "audio") ? doc_word(*m->d, layer, "file")
+                                                : std::string();
   });
 }
 
@@ -89,17 +94,34 @@ int motolii_loudness(Motolii* m, int layer, float* db, int room) {
 // been read yet (motolii_loudness reads it), or 0 if the layer has no sound.
 int motolii_loudness_over(Motolii* m, int layer, double from, double to, int n,
                           float* db) {
-  const std::string file = video_file(m, layer);
+  if (!m || !db || n <= 0) return 0;
+  int target = layer;
+  std::string file;
+  by_look(m, [&] {
+    Doc& d = *m->d;
+    if (target <= 0) {
+      for (const int id : doc_layers(d)) {
+        const std::string kind = doc_word(d, id, "kind");
+        if ((kind == "video" || kind == "audio") &&
+            !doc_word(d, id, "file").empty()) {
+          target = id;
+          break;
+        }
+      }
+    }
+    if (target > 0 && doc_knows(d, target)) {
+      const std::string kind = doc_word(d, target, "kind");
+      if (kind == "video" || kind == "audio") file = doc_word(d, target, "file");
+    }
+    return 0;
+  });
   if (file.empty()) return 0;
   const std::vector<float>* all = loudness_of(file, false);
   if (!all) return -1;
   if (all->empty()) return 0;
-  // Project time s maps to the video's own time as begin + (s - start) * speed,
-  // where start is when the layer comes on and begin is where in the video it
-  // starts playing.
   return by_look(m, [&] {
     Doc& d = *m->d;
-    const auto [start, begin, speed, lasts] = video_clock(d, layer);
+    const auto [start, begin, speed, lasts] = video_clock(d, target);
     for (int i = 0; i < n; ++i) {
       const double s = from + (to - from) * i / n,
                    own = begin + (s - start) * speed;
@@ -169,7 +191,9 @@ namespace motolii {
 
 bool duck(Motolii* m, int layer) {
   Doc& d = *m->d;
-  if (!doc_knows(d, layer) || doc_word(d, layer, "kind") != "video")
+  const std::string targetKind =
+      doc_knows(d, layer) ? doc_word(d, layer, "kind") : std::string();
+  if (targetKind != "video" && targetKind != "audio")
     return d.error = "a film or a sound is ducked", false;
   if (doc_keys(d, layer, "volume"))
     return d.error = "its volume has keys already", false;
@@ -180,8 +204,12 @@ bool duck(Motolii* m, int layer) {
                          0);
   bool any = false;
   for (const int t : doc_layers(d)) {
-    if (t == layer || doc_word(d, t, "kind") != "video") continue;
-    const std::vector<float>* all = loudness_of(doc_word(d, t, "file"), false);
+    if (t == layer) continue;
+    const std::string kind = doc_word(d, t, "kind");
+    if (kind != "video" && kind != "audio") continue;
+    const std::string file = doc_word(d, t, "file");
+    if (file.empty()) continue;
+    const std::vector<float>* all = loudness_of(file, false);
     if (!all) return d.error = "the other sounds are not read yet", false;
     const auto [start, begin, speed, its] = video_clock(d, t);
     // Map project time to the video's own time as in motolii_loudness_over.

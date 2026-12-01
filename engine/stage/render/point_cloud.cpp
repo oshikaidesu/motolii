@@ -26,6 +26,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -141,9 +142,25 @@ Mesh* points(Stage& s, const char* file, std::string& why,
       return v;
     }
     if (p->type == "uchar" || p->type == "uint8") return *at;
+    if (p->type == "char" || p->type == "int8") return (int8_t)*at;
     if (p->type == "ushort" || p->type == "uint16") {
       uint16_t v;
       memcpy(&v, at, 2);
+      return v;
+    }
+    if (p->type == "short" || p->type == "int16") {
+      int16_t v;
+      memcpy(&v, at, 2);
+      return v;
+    }
+    if (p->type == "int" || p->type == "int32") {
+      int32_t v;
+      memcpy(&v, at, 4);
+      return v;
+    }
+    if (p->type == "uint" || p->type == "uint32") {
+      uint32_t v;
+      memcpy(&v, at, 4);
       return v;
     }
     return 0;
@@ -314,6 +331,7 @@ Mesh* points(Stage& s, const char* file, std::string& why,
   if (mat->hasParameter("toneKeep")) look->setParameter("toneKeep", s.toneKeep);
   Mesh* name = new Mesh;
   name->vb = vb, name->ib = ib;
+  name->ownedTextures = {splats, order};
   utils::Entity e = utils::EntityManager::get().create();
   const float3 box = 0.5f * (hi - lo) / tall + float3{0.05f};
   RenderableManager::Builder(1)
@@ -377,19 +395,27 @@ Mesh* points(Stage& s, const char* file, std::string& why,
         row = sort->asked, sort->fresh = false;
       }
       if (depth.empty()) continue;
-      int32_t least = INT32_MAX, most = INT32_MIN;
+      std::vector<double> zvals(depth.size());
+      double least = std::numeric_limits<double>::infinity();
+      double most = -std::numeric_limits<double>::infinity();
       for (size_t i = 0; i < depth.size(); ++i) {
         const float3& p = sort->middles[i];
-        // Camera-space z scaled by 4096 and truncated to an integer.
-        // Farther splats get smaller values.
-        depth[i] = (int32_t)((row.x * p.x + row.y * p.y + row.z * p.z + row.w) *
-                             4096.f);
-        least = std::min(least, depth[i]), most = std::max(most, depth[i]);
+        // Compute camera-space z in double to avoid int32 overflow on extreme coordinates.
+        const double z = (double)row.x * p.x + (double)row.y * p.y +
+                         (double)row.z * p.z + (double)row.w;
+        zvals[i] = std::isfinite(z) ? z : 0.0;
+        least = std::min(least, zvals[i]);
+        most = std::max(most, zvals[i]);
       }
-      const float inv = 65535.f / (float)std::max(1, most - least);
+      const double span = most - least;
+      const double inv = span > 1e-12 ? 65535.0 / span : 0.0;
       std::fill(counts.begin(), counts.end(), 0u);
-      for (int32_t& d : depth)
-        d = (int32_t)((float)(d - least) * inv), ++counts[(size_t)d];
+      for (size_t i = 0; i < depth.size(); ++i) {
+        const int32_t bucket = std::clamp(
+            (int32_t)((zvals[i] - least) * inv), (int32_t)0, (int32_t)65535);
+        depth[i] = bucket;
+        ++counts[(size_t)bucket];
+      }
       starts[0] = 0;
       for (size_t k = 1; k < 65536; ++k)
         starts[k] = starts[k - 1] + counts[k - 1];

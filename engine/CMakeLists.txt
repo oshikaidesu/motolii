@@ -74,6 +74,7 @@ else()
   set(QUICKJS_LIBRARY ${LIBRARIES}/lib/qjs.lib)
   set(ASS_INCLUDE ${GSTREAMER}/include)
   set(ASS_LIBRARY ${GSTREAMER}/lib/ass.lib)
+  set(ZLIB_LIBRARY ${GSTREAMER}/lib/z.lib)
   set(GTEST_DIR ${LIBRARIES})
 endif()
 
@@ -126,7 +127,7 @@ target_include_directories(video_cv PRIVATE ${IRIS}/opencv_out/include/opencv4)
 # Shaders turned into WGSL by Filament's glslang and Dawn's Tint (ISF's GLSL, AviUtl2's HLSL).
 add_library(angle_translation OBJECT community/glsl/angle_translate.cpp)
 add_library(glsl_frontend OBJECT community/glsl/glsl_frontend.cpp)
-add_library(isf_translation OBJECT community/isf/isf.cpp community/isf/isf_compile.cpp community/isf/isf_head.cpp community/isf/isf_translate.cpp)
+add_library(isf_translation OBJECT community/isf/isf.cpp community/isf/isf_compile.cpp community/isf/isf_head.cpp community/isf/isf_translate.cpp community/isf/wgsl_frontend.cpp)
 add_library(aviutl_translation OBJECT community/aviutl/aviutl.cpp)
 target_compile_definitions(aviutl_translation PRIVATE ENABLE_HLSL)
 foreach(translation angle_translation glsl_frontend isf_translation aviutl_translation)
@@ -322,13 +323,17 @@ add_library(motolii_shelf STATIC
   shelf/shelf_folders.cpp)
 target_link_libraries(motolii_shelf PUBLIC motolii_flags)
 
+# Shared glslang preprocessor and AST reflection frontend (zero-regex GLSL analysis).
+add_library(motolii_community_glsl STATIC $<TARGET_OBJECTS:glsl_frontend>)
+target_link_libraries(motolii_community_glsl PUBLIC motolii_flags filament_libraries)
+
 # Adapter: sites code run as it is.
 add_library(motolii_community_sites STATIC
   community/sites/site_adapter.cpp
   community/sites/adapter_net.cpp
   community/sites/adapter_shadertoy.cpp
   community/sites/adapter_shadertoy_json.cpp)
-target_link_libraries(motolii_community_sites PUBLIC motolii_flags motolii_base motolii_community_subtitles)
+target_link_libraries(motolii_community_sites PUBLIC motolii_flags motolii_base motolii_community_glsl motolii_community_subtitles)
 target_link_libraries(motolii_community_sites PUBLIC PkgConfig::GSTREAMER)   # adapter_net.cpp fetches with GLib
 
 # ANGLE's WebGL shader translator, kept separate from the ISF glslang frontend.
@@ -336,10 +341,6 @@ add_library(motolii_angle_translate STATIC $<TARGET_OBJECTS:angle_translation>)
 target_link_libraries(motolii_angle_translate PUBLIC motolii_flags filament_libraries
   ${ANGLE_TRANSLATOR_LIBRARY}
   ${SPIRV_TOOLS_LIBRARY} ${SPIRV_TOOLS_OPT_LIBRARY})
-
-# Shared glslang preprocessor and AST reflection frontend (zero-regex GLSL analysis).
-add_library(motolii_community_glsl STATIC $<TARGET_OBJECTS:glsl_frontend>)
-target_link_libraries(motolii_community_glsl PUBLIC motolii_flags filament_libraries motolii_angle_translate)
 
 # Adapter: three code run as it is.
 add_library(motolii_community_three STATIC
@@ -356,7 +357,7 @@ target_link_libraries(motolii_community_isf PUBLIC filament_libraries motolii_ba
 # Adapter: playcanvas code run as it is.
 add_library(motolii_community_playcanvas STATIC
   community/playcanvas/splatfx.cpp)
-target_link_libraries(motolii_community_playcanvas PUBLIC motolii_flags motolii_base motolii_community_quickjs)
+target_link_libraries(motolii_community_playcanvas PUBLIC motolii_flags motolii_base motolii_community_glsl motolii_community_quickjs)
 
 # Filament: the scene, cameras, lights, 3D files.
 add_library(motolii_stage_render STATIC
@@ -444,8 +445,8 @@ else()
   # OpenCV names its Windows libraries with its version (opencv_core4130.lib): found by their names' start.
   file(GLOB OPENCV_LIBRARIES ${IRIS}/opencv_out/lib/opencv_features2d*.lib ${IRIS}/opencv_out/lib/opencv_videoio*.lib
     ${IRIS}/opencv_out/lib/opencv_imgcodecs*.lib ${IRIS}/opencv_out/lib/opencv_imgproc*.lib ${IRIS}/opencv_out/lib/opencv_core*.lib)
-  # (its own zlib: Windows has none; and Media Foundation, which OpenCV reads a film with, deps/iris.sh)
-  target_link_libraries(motolii_media PUBLIC PkgConfig::GSTREAMER PkgConfig::FFMPEG ${IRIS}/lib/libiris.a ${OPENCV_LIBRARIES} zlib
+  # OpenCV uses -DBUILD_ZLIB=OFF (deps/iris.sh); reuse GStreamer's z.lib alongside Media Foundation.
+  target_link_libraries(motolii_media PUBLIC PkgConfig::GSTREAMER PkgConfig::FFMPEG ${IRIS}/lib/libiris.a ${OPENCV_LIBRARIES} ${ZLIB_LIBRARY}
     mfplat mf mfuuid mfreadwrite wmcodecdspuuid d3d11 dxgi shlwapi)
 endif()
 
@@ -472,6 +473,14 @@ add_library(motolii_community_jolt STATIC
 target_link_libraries(motolii_community_jolt PUBLIC motolii_flags)
 target_link_libraries(motolii_community_jolt PRIVATE Jolt::Jolt)
 
+# Adapter: external expression workers (Python, Deno WebGPU, vork, etc.).
+add_library(motolii_community_worker STATIC
+  community/worker/worker_shm.cpp
+  community/worker/worker_proc.cpp
+  $<IF:$<BOOL:${APPLE}>,community/worker/worker_gpu_mac.mm,$<IF:$<BOOL:${WIN32}>,community/worker/worker_gpu_win.cpp,community/worker/worker_gpu_stub.cpp>>
+  community/worker/worker_fx.cpp)
+target_link_libraries(motolii_community_worker PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs motolii_gpu motolii_stage_effects)
+
 # Adapter: script runner code run as it is.
 add_library(motolii_community_script_runner STATIC
   community/script_runner/script_parameters.cpp
@@ -481,7 +490,7 @@ add_library(motolii_community_script_runner STATIC
   community/script_runner/run_cavalry.cpp
   community/script_runner/run_p5.cpp
   community/script_runner/script_runner.cpp)
-target_link_libraries(motolii_community_script_runner PUBLIC motolii_flags motolii_community_quickjs motolii_community_after_effects motolii_community_after_effects_plugin motolii_community_sites motolii_community_three motolii_community_aviutl motolii_community_p5js motolii_community_subtitles motolii_media motolii_motion)
+target_link_libraries(motolii_community_script_runner PUBLIC motolii_flags motolii_community_quickjs motolii_community_after_effects motolii_community_after_effects_plugin motolii_community_worker motolii_community_sites motolii_community_three motolii_community_aviutl motolii_community_p5js motolii_community_subtitles motolii_media motolii_motion)
 
 
 # ThorVG: 2D drawings placed in the scene.
@@ -523,7 +532,7 @@ add_library(motolii_stage_layer_effects STATIC
   stage/layer_effects/layer_fx.cpp
   stage/layer_effects/layer_fx_place.cpp
   stage/layer_effects/layer_points.cpp)
-target_link_libraries(motolii_stage_layer_effects PUBLIC motolii_flags motolii_community_quickjs motolii_gpu motolii_community_three motolii_stage_render motolii_stage_effects motolii_community_aviutl motolii_community_after_effects_plugin motolii_community_vision motolii_stage_canvas)
+target_link_libraries(motolii_stage_layer_effects PUBLIC motolii_flags motolii_community_quickjs motolii_gpu motolii_community_three motolii_stage_render motolii_stage_effects motolii_community_aviutl motolii_community_after_effects_plugin motolii_community_vision motolii_community_worker motolii_stage_canvas)
 
 # The project (SQLite): its values, edits, evaluation at a time.
 add_library(motolii_document STATIC
@@ -621,7 +630,9 @@ target_link_libraries(motolii_entry PUBLIC motolii_flags motolii_base motolii_sh
 if(EXISTS ${THIRD_PARTY}/onnxruntime/lib)
   target_link_directories(motolii_entry PUBLIC ${THIRD_PARTY}/onnxruntime/lib)
   target_link_libraries(motolii_entry PUBLIC onnxruntime)
-  target_link_options(motolii_entry PUBLIC -Wl,-rpath,${THIRD_PARTY}/onnxruntime/lib)
+  if(APPLE)
+    target_link_options(motolii_entry PUBLIC -Wl,-rpath,${THIRD_PARTY}/onnxruntime/lib)
+  endif()
 else()
   message(WARNING "third_party/onnxruntime is not fetched (engine/deps/onnxruntime.sh): built without the shelf maps' image likeness")
 endif()
@@ -780,7 +791,7 @@ if(BUILD_TESTING)
   foreach(folder base core shelf motion media preview stage entry)
     motolii_module_tests(motolii_${folder} ${folder}/*_test.cpp)
   endforeach()
-  foreach(folder absent_motion after_effects after_effects_plugin aviutl glsl hydra isf jolt p5js playcanvas quickjs script_runner sites three)
+  foreach(folder absent_motion after_effects after_effects_plugin aviutl glsl hydra isf jolt p5js playcanvas quickjs script_runner sites three worker)
     motolii_module_tests(motolii_community_${folder} community/${folder}/*_test.cpp)
   endforeach()
   foreach(folder render canvas effects layer_effects)

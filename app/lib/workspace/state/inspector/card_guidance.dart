@@ -85,10 +85,18 @@ typedef _ExampleSpec = ({
   Map<String, Object?>? values,
 });
 
+const _maxGuidanceCache = 256;
 final _analysisCache = <String, (String, CardSourceAnalysis)>{};
 final _readmePathCache = <String, (int, String?)>{};
 final _readmeTextCache = <String, (int, String)>{};
 final _exampleCache = <String, (int, _ExampleSpec?)>{};
+
+void _putBounded<K, V>(Map<K, V> cache, K key, V value) {
+  if (!cache.containsKey(key) && cache.length >= _maxGuidanceCache) {
+    cache.remove(cache.keys.first);
+  }
+  cache[key] = value;
+}
 
 /// Clears cached source analysis, README paths/texts, and example JSON specs.
 void clearCardGuidanceCache() {
@@ -106,7 +114,7 @@ String _cachedTextOf(String path) {
   final hit = _readmeTextCache[path];
   if (hit != null && hit.$1 == stamp) return hit.$2;
   final text = textOf(path);
-  _readmeTextCache[path] = (stamp, text);
+  _putBounded(_readmeTextCache, path, (stamp, text));
   return text;
 }
 
@@ -130,7 +138,7 @@ CardSourceAnalysis analyzeCardSource(String word) {
       ? textOf(files.first)
       : [for (final f in files) textOf(f)].join('\n');
   if (text.isEmpty) {
-    _analysisCache[word] = (stamp, CardSourceAnalysis.empty);
+    _putBounded(_analysisCache, word, (stamp, CardSourceAnalysis.empty));
     return CardSourceAnalysis.empty;
   }
 
@@ -159,7 +167,7 @@ CardSourceAnalysis analyzeCardSource(String word) {
         if (e.value.hasMatch(text)) e.key,
     ],
   );
-  _analysisCache[word] = (stamp, analysis);
+  _putBounded(_analysisCache, word, (stamp, analysis));
   return analysis;
 }
 
@@ -200,7 +208,7 @@ String? _packageReadmeOf(String src, {String? preferredLang}) {
       }
     }
   }
-  _readmePathCache[cacheKey] = (dirStamp, found);
+  _putBounded(_readmePathCache, cacheKey, (dirStamp, found));
   return found;
 }
 
@@ -248,7 +256,7 @@ _ExampleSpec? _readExampleSpec(String exampleFile) {
   } catch (_) {
     spec = null;
   }
-  _exampleCache[exampleFile] = (stamp, spec);
+  _putBounded(_exampleCache, exampleFile, (stamp, spec));
   return spec;
 }
 
@@ -446,22 +454,25 @@ CardHint? cardHintOf(
           if (isText)
             (
               label: 'Split letters',
-              run: () => ws.after(
-                ws.inside!.later(
-                  'say',
-                  layer: thing,
-                  name: 'split',
-                  word: 'letters',
-                ),
-                (_, _) => ws.reread(),
-              ),
+              run: () {
+                final m = ws.inside;
+                if (m == null) return;
+                ws.after(
+                  m.later('say', layer: thing, name: 'split', word: 'letters'),
+                  (_, _) => ws.reread(),
+                );
+              },
             ),
           (
             label: 'Set copies: 8',
-            run: () => ws.after(
-              ws.inside!.later('put', layer: thing, name: 'copies', number: 8),
-              (_, _) => ws.reread(),
-            ),
+            run: () {
+              final m = ws.inside;
+              if (m == null) return;
+              ws.after(
+                m.later('put', layer: thing, name: 'copies', number: 8),
+                (_, _) => ws.reread(),
+              );
+            },
           ),
         ],
       );

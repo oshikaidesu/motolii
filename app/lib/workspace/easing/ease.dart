@@ -18,19 +18,23 @@ class Ease {
   /// really is and not frozen into [drawn]'s even samples. When set it is used over [drawn]; [drawn] is kept only to fit the view.
   final double Function(double)? live;
 
-  double at(double x) => live != null
-      ? live!(x)
-      : drawn != null
-      ? easeAlong(drawn!, x)
-      : switch (kind) {
-          EaseKind.bezier => Cubic(
-            p1.dx,
-            p1.dy,
-            p2.dx,
-            p2.dy,
-          ).transform(x.clamp(0.0, 1.0)),
-          EaseKind.hold => x < 1 ? 0 : 1,
-        };
+  double at(double x) {
+    if (!x.isFinite) return 0.0;
+    if (live != null) return live!(x);
+    if (drawn != null) return easeAlong(drawn!, x);
+    return switch (kind) {
+      EaseKind.bezier =>
+        !p1.dx.isFinite || !p1.dy.isFinite || !p2.dx.isFinite || !p2.dy.isFinite
+            ? x.clamp(0.0, 1.0)
+            : Cubic(
+                p1.dx.clamp(0.0, 1.0),
+                p1.dy,
+                p2.dx.clamp(0.0, 1.0),
+                p2.dy,
+              ).transform(x.clamp(0.0, 1.0)),
+      EaseKind.hold => x < 1 ? 0 : 1,
+    };
+  }
 
   Ease withHandles(Offset a, Offset b) => Ease(EaseKind.bezier, a, b);
   Ease reversed() => Ease(
@@ -46,13 +50,16 @@ class Ease {
       other.kind == kind &&
       other.p1 == p1 &&
       other.p2 == p2 &&
-      identical(other.drawn, drawn);
+      identical(other.drawn, drawn) &&
+      ((easeOther(this) || easeOther(other)) ? other.name == name : true);
   @override
-  int get hashCode => Object.hash(kind, p1, p2);
+  int get hashCode => Object.hash(kind, p1, p2, easeOther(this) ? name : null);
 }
 
 /// Interpolates the evenly spaced samples [ys] at [x], which is clamped to 0 to 1.
 double easeAlong(List<double> ys, double x) {
+  if (ys.isEmpty) return 0.0;
+  if (ys.length == 1 || !x.isFinite) return ys.first;
   final at = x.clamp(0.0, 1.0) * (ys.length - 1),
       i = at.floor().clamp(0, ys.length - 2);
   return ys[i] + (ys[i + 1] - ys[i]) * (at - i);

@@ -80,17 +80,22 @@ Mesh* built_in_mesh(const std::string& shape) {
                  why.substr(0, 400).c_str());
     return nullptr;
   }
+  const size_t verts = built.pos.size() / 3;
+  if (verts == 0) return nullptr;
   Mesh* m = new Mesh;
   // Separate buffer objects let GPU points modifiers deform built-in 3D solids
   // directly in-place without an offscreen Plane.js detour.
   m->objects = true;
-  m->pos.resize(built.pos.size() / 3), m->nrm.resize(built.pos.size() / 3),
-      m->uv.resize(built.uv.size() / 2);
-  std::memcpy(m->pos.data(), built.pos.data(),
-              built.pos.size() * sizeof(float));
-  std::memcpy(m->nrm.data(), built.nrm.data(),
-              built.nrm.size() * sizeof(float));
-  std::memcpy(m->uv.data(), built.uv.data(), built.uv.size() * sizeof(float));
+  m->pos.resize(verts);
+  m->nrm.resize(verts, float3{0.f, 0.f, 1.f});
+  m->uv.resize(built.uv.size() / 2);
+  std::memcpy(m->pos.data(), built.pos.data(), verts * 3 * sizeof(float));
+  const size_t nrmVerts = std::min(verts, built.nrm.size() / 3);
+  if (nrmVerts > 0)
+    std::memcpy(m->nrm.data(), built.nrm.data(), nrmVerts * 3 * sizeof(float));
+  if (!m->uv.empty())
+    std::memcpy(m->uv.data(), built.uv.data(),
+                m->uv.size() * 2 * sizeof(float));
   m->idx = std::move(built.idx);
   return m;
 }
@@ -209,9 +214,11 @@ void built_in_model(LayerBuild& build, const ModelSurface& wear) {
     for (int i = 0; i < 9; ++i)
       look->setParameter(("picture" + std::to_string(i)).c_str(),
                          white_point(s), TextureSampler());
-  if (!look)
+  if (!look) {
+    destroy_mesh_gpu(s, made.shape);
+    delete made.shape;
     made.shape = nullptr;
-  else if (!glass && !(own && !made.sketch))
+  } else if (!glass && !(own && !made.sketch))
     plain(look,
           coloured      ? colour
           : made.sketch ? float3{1.f}
@@ -266,9 +273,13 @@ void file_model_with_material(LayerBuild& build, const ModelSurface& wear) {
                   : add(s, made.shape, wear.model,
                         std::vector<mat4f>((size_t)copies, mat4f{}));
   made.look = look;
-  if (!look)
-    made.shape = nullptr;
-  else if (glass)
+  if (!look) {
+    if (made.shape) {
+      destroy_mesh_gpu(s, made.shape);
+      delete made.shape;
+      made.shape = nullptr;
+    }
+  } else if (glass)
     glassy(d, layer, look);
   else if (!own)
     plain(look, wear.tone, wear.surface);

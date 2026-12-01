@@ -41,14 +41,30 @@ inline int pthread_main_np() { return std::this_thread::get_id() == loaded_on; }
 // The separator of PATH's entries, and where a shell sends what it throws away.
 constexpr char path_separator = ';';
 constexpr const char* null_device = "NUL";
-// A file name as one word of cmd's line: Windows names cannot hold a double
-// quote.
+// A file name as one word of cmd's line: strip quotes/newlines so untrusted
+// filenames cannot break out of double quotes on Windows.
 inline std::string shell_quoted(const std::string& name) {
-  return "\"" + name + "\"";
+  std::string safe;
+  safe.reserve(name.size());
+  for (const char c : name)
+    if (c != '"' && c != '\r' && c != '\n') safe.push_back(c);
+  return "\"" + safe + "\"";
 }
 #else
 #include <pthread.h>
 #include <unistd.h>
+#if !defined(__APPLE__)
+#if defined(__linux__)
+#include <sys/syscall.h>
+inline int pthread_main_np() {
+  return (long)getpid() == syscall(SYS_gettid) ? 1 : 0;
+}
+#else
+#include <thread>
+inline const std::thread::id loaded_on = std::this_thread::get_id();
+inline int pthread_main_np() { return std::this_thread::get_id() == loaded_on; }
+#endif
+#endif
 inline std::string shell_line(const std::string& line) { return line; }
 constexpr char path_separator = ':';
 constexpr const char* null_device = "/dev/null";

@@ -1,6 +1,11 @@
 // Reading the JSON head of an ISF file: its strings and numbers, the size of a
 // pass, and the shelf an effect goes on.
-#include <regex>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <optional>
+#include <cctype>
+#include <cstdlib>
 
 #include "base/math_expr.h"
 #include "community/isf/isf_translate.h"
@@ -36,34 +41,43 @@ bool isf_pass_size(const rapidjson::Value& p, const char* k, const char* side,
                                         : std::to_string((int)isf_num(p[k], 0)))
                      : std::string("$") + side;
   e.erase(std::remove(e.begin(), e.end(), ' '), e.end());
-  std::smatch m;
   char out[32];
-  if (std::regex_match(e, m,
-                       std::regex(std::string(R"((?:floor\()?\$)") + side +
-                                  R"((?:/([\d.]+))?(?:\*([\d.]+))?\)?)")))
-    return std::snprintf(out, sizeof out, "s%g",
-                         (m[1].matched ? 1 / std::stod(m[1]) : 1) *
-                             (m[2].matched ? std::stod(m[2]) : 1)),
-           said = out, true;
-  if (std::regex_match(e, std::regex(R"([\d.]+)")))
-    return said = "a" + std::to_string((int)std::stod(e)), true;
-  // Evaluate $WIDTH / $HEIGHT expressions directly without opening SQLite.
-  double v = -1.0;
+  // Pure numeric absolute size (e.g. `512` or `512.0`).
+  if (!e.empty() &&
+      std::all_of(e.begin(), e.end(),
+                  [](unsigned char c) { return std::isdigit(c) || c == '.'; }))
+    return said = "a" + std::to_string((int)std::strtod(e.c_str(), nullptr)),
+           true;
+  // Evaluate $WIDTH / $HEIGHT expressions with distinct probes for each axis
+  // so linear scale along `side` is separated from constant/cross-axis expressions.
+  const std::string ownVar = std::string("$") + side;
+  double v1 = -1.0, v2 = -1.0;
   bool usedVar = false;
-  const bool ok = eval_math_expr(
-      e.c_str(), v,
-      [](const std::string& name, double& val) {
-        if (name == "$WIDTH" || name == "$HEIGHT") {
-          val = 1000.0;
-          return true;
-        }
-        return false;
-      },
-      &usedVar);
-  if (!ok || v <= 0) return false;
-  if (usedVar)
-    return std::snprintf(out, sizeof out, "s%g", v / 1000.0), said = out, true;
-  return said = "a" + std::to_string((int)v), true;
+  auto probe = [&](double ownVal, double otherVal, double& res) {
+    return eval_math_expr(
+        e.c_str(), res,
+        [&](const std::string& name, double& val) {
+          if (name == ownVar) {
+            val = ownVal;
+            return true;
+          }
+          if (name == "$WIDTH" || name == "$HEIGHT") {
+            val = otherVal;
+            return true;
+          }
+          return false;
+        },
+        &usedVar);
+  };
+  if (!probe(1000.0, 1000.0, v1) || v1 <= 0) return false;
+  if (!usedVar) return said = "a" + std::to_string((int)v1), true;
+  if (probe(2000.0, 1000.0, v2) && std::abs(v2 - 2.0 * v1) < 1e-3)
+    return std::snprintf(out, sizeof out, "s%g", v1 / 1000.0), said = out, true;
+  // Cross-axis or affine expression (e.g. `min($WIDTH, 512)`): if doubling `ownVar`
+  // did not change the result, treat as absolute pixel size; otherwise scale ratio.
+  if (v2 > 0 && std::abs(v2 - v1) < 1e-3)
+    return said = "a" + std::to_string((int)v1), true;
+  return std::snprintf(out, sizeof out, "s%g", v1 / 1000.0), said = out, true;
 }
 
 bool isf_read_head(const std::string& text, IsfHead& h) {

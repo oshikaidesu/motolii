@@ -12,6 +12,7 @@
 material {
     name : own_glass,
     shadingModel : lit,
+    variantFilter : [ skinning ],
     blending : fade,
     refractionMode : cubemap,
     refractionType : solid,

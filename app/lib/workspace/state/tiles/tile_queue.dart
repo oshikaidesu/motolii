@@ -6,7 +6,9 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 
 import 'package:motolii/bridge/engine_paths.dart' show motoliiDir;
 import 'package:motolii/bridge/motolii.dart';
+import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile, imageFile;
+import 'package:motolii/storage/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
 
@@ -16,7 +18,7 @@ String tileHome(String kind, String key) {
   for (final c in key.codeUnits) {
     hash = (hash ^ c) * 1099511628211;
   }
-  return '${envVar('HOME')}/Library/Caches/Motolii/tiles/${kind}_${(hash & 0x7fffffffffffffff).toRadixString(16)}.png';
+  return '$userCacheFolder/tiles/${kind}_${(hash & 0x7fffffffffffffff).toRadixString(16)}.png';
 }
 
 /// A queue that draws the tiles of one kind, each requested once, in another isolate.
@@ -33,7 +35,7 @@ class TileQueue<T> {
   final bool moving;
   final int batch;
   final ValueNotifier<(int, int)?>? progress;
-  final _asked = <String>{}, _queue = <T>[];
+  final _asked = <String>{}, _queue = <(String, T)>[];
   var _drawing = false;
 
   /// Notifies after a batch is drawn, so the tiles redraw.
@@ -59,7 +61,7 @@ class TileQueue<T> {
     if (envVar('FLUTTER_TEST') == 'true' || !_asked.add(key)) {
       return false;
     }
-    _queue.insert(at ?? _queue.length, job);
+    _queue.insert(at ?? _queue.length, (key, job));
     return true;
   }
 
@@ -71,15 +73,29 @@ class TileQueue<T> {
   bool isPendingKey(String key) => _asked.contains(key);
 
   void forget(String key) => _asked.remove(key);
-  void drop(bool Function(T job) where) => _queue.removeWhere(where);
+  void drop(bool Function(T job) where) =>
+      _queue.removeWhere((e) => where(e.$2));
   void start() {
     if (!_drawing && _queue.isNotEmpty) unawaited(_work());
   }
 
   // Serialize tile isolates across all TileQueue instances (Effects, Materials,
-  // Copies, Code) so Dawn WebGPU never spins up overlapping background engines.
+  // Copies, Code, Recipes) so Dawn WebGPU never spins up overlapping background engines.
   static Future<void> _serial = Future<void>.value();
   static var _pruned = false;
+
+  /// Runs [action] inside the shared background-engine serialization queue.
+  static Future<R> runSerialized<R>(Future<R> Function() action) async {
+    final prev = _serial;
+    final doneSlot = Completer<void>();
+    _serial = doneSlot.future;
+    await prev;
+    try {
+      return await action();
+    } finally {
+      doneSlot.complete();
+    }
+  }
 
   static const _legacyPrefixes = [
     'copies_',
@@ -92,9 +108,7 @@ class TileQueue<T> {
   static void _pruneLegacyOnce() {
     if (_pruned || envVar('FLUTTER_TEST') == 'true') return;
     _pruned = true;
-    final home = envVar('HOME');
-    if (home == null || home.isEmpty) return;
-    final cacheDir = '$home/Library/Caches/Motolii/tiles';
+    final cacheDir = '$userCacheFolder/tiles';
     unawaited(
       Isolate.run(
         () => pruneTileCache(cacheDir, legacyPrefixes: _legacyPrefixes),
@@ -110,18 +124,19 @@ class TileQueue<T> {
     try {
       while (_queue.isNotEmpty) {
         progress?.value = (done, done + _queue.length);
-        final some = _queue.take(batch).toList();
-        _queue.removeRange(0, some.length);
-        done += some.length;
-        final prev = _serial;
-        final doneSlot = Completer<void>();
-        _serial = doneSlot.future;
-        await prev;
+        final batchItems = _queue.take(batch).toList();
+        _queue.removeRange(0, batchItems.length);
+        done += batchItems.length;
+        final some = [for (final (_, job) in batchItems) job];
         List<String> homes;
         try {
-          homes = await Isolate.run(() => draw(dir, some));
-        } finally {
-          doneSlot.complete();
+          homes = await runSerialized(() => Isolate.run(() => draw(dir, some)));
+        } catch (_) {
+          // Release failed keys so they do not stay permanently pending, and continue remaining batches.
+          for (final (key, _) in batchItems) {
+            _asked.remove(key);
+          }
+          continue;
         }
         for (final h in homes) {
           for (final p in [
@@ -135,7 +150,6 @@ class TileQueue<T> {
         onDrawn?.call(homes);
         drawn.value++;
       }
-    } catch (_) {
     } finally {
       _drawing = false;
       progress?.value = null;
@@ -143,43 +157,72 @@ class TileQueue<T> {
   }
 }
 
-/// Draws each job's tile on a project of its own (1080 square, in a temp folder named from [prefix]) at [homeOf].
-/// [one] draws a single tile. If it returns false or throws, a `.none` file marks that the engine could not draw it.
-/// Returns the paths of the tiles made.
+/// Draws each job's tile in a temporary folder named from [prefix] at [homeOf].
+/// When [shared] is true, reuses a single [Motolii] instance across all jobs in the batch
+/// and clears layers between jobs; otherwise opens a fresh project per job.
+/// If [one] returns false or throws, writes a `.none` marker (unless [writeNone] is false).
 List<String> drawTiles<T>(
   String dir,
   String prefix,
   List<T> jobs,
   String Function(T) homeOf,
-  bool Function(Motolii m, T job, String home) one,
-) {
+  bool Function(Motolii m, T job, String home, String folder) one, {
+  int size = 1080,
+  bool shared = false,
+  bool writeNone = true,
+  bool throwOnOpenFailure = false,
+}) {
   final folder = makeTempFolder(prefix), made = <String>[];
-  for (final (i, job) in jobs.indexed) {
-    final home = homeOf(job),
-        m = Motolii.open(
-          '$folder/$i.motolii',
-          wide: 1080,
-          high: 1080,
-          dir: dir,
-        );
-    if (m == null) continue;
-    try {
-      makeFolderOf(home);
-      if (one(m, job, home)) {
-        made.add(home);
-      } else {
-        writeText('$home.none', '');
-      }
-    } catch (_) {
-      try {
-        writeText('$home.none', '');
-      } catch (_) {}
-    } finally {
-      m.close();
-    }
-  }
+  Motolii? sharedEngine;
   try {
-    removeFolder(folder);
-  } catch (_) {}
+    if (shared) {
+      sharedEngine = Motolii.open(
+        '$folder/studio.motolii',
+        wide: size,
+        high: size,
+        dir: dir,
+      );
+      if (sharedEngine == null) {
+        if (throwOnOpenFailure) {
+          throw StateError('Could not open engine for $prefix');
+        }
+        return made;
+      }
+    }
+    for (final (i, job) in jobs.indexed) {
+      final home = homeOf(job);
+      final m =
+          sharedEngine ??
+          Motolii.open('$folder/$i.motolii', wide: size, high: size, dir: dir);
+      if (m == null) continue;
+      try {
+        makeFolderOf(home);
+        if (one(m, job, home, folder)) {
+          made.add(home);
+        } else if (writeNone) {
+          writeText('$home.none', '');
+        }
+      } catch (_) {
+        if (writeNone) {
+          try {
+            writeText('$home.none', '');
+          } catch (_) {}
+        }
+      } finally {
+        if (shared) {
+          for (final id in m.layers.toList()) {
+            m.remove(id);
+          }
+        } else {
+          m.close();
+        }
+      }
+    }
+  } finally {
+    sharedEngine?.close();
+    try {
+      removeFolder(folder);
+    } catch (_) {}
+  }
   return made;
 }

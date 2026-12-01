@@ -5,6 +5,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/workspace/state/document/command_writes.dart';
+import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     show reorderLayer, trimOrExtendEndToPlayhead, trimOrExtendStartToPlayhead;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -40,7 +41,7 @@ extension ArrangeCommands on WorkspaceState {
         'arrange.$how': () {
           // One selected layer aligns to the canvas, several align to their combined box.
           final all = pickedLayers();
-          if (all.isNotEmpty) {
+          if (projectOpen(ws) && all.isNotEmpty) {
             ws.after(alignPicked(ws, how, all));
           }
         },
@@ -54,7 +55,7 @@ extension ArrangeCommands on WorkspaceState {
         'time.$how': () {
           // Acts on the selected layers in the order they were selected.
           final all = pickedLayers();
-          if (all.isEmpty) return;
+          if (!projectOpen(ws) || all.isEmpty) return;
           final now = ws.frame / WorkspaceController.fps;
           if (how == 'extend' || how == 'trim_end') {
             final byId = {for (final l in ws.layers) l.id: l};

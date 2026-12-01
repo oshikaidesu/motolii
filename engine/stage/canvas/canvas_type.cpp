@@ -112,7 +112,8 @@ std::string type_fallback(const std::string& fontFile, const std::string& words,
 }
 
 bool type_sets(const char* fontFile, const char* words) {
-  if (!std::filesystem::is_regular_file(fontFile) ||
+  std::error_code ec;
+  if (!fontFile || !words || !std::filesystem::is_regular_file(fontFile, ec) ||
       !type_lacks(fontFile, words).empty())
     return false;
   const Set set(motolii_text_new(words, nullptr, fontFile, 100.f, 1.2f, 0.f,
@@ -129,7 +130,9 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
                const char* styles, const mat4f& place, float high,
                float3 colour, const char* lay, float4 edge, float align,
                const Canvas2DFx& fx) {
-  if (!std::filesystem::is_regular_file(fontFile)) return nullptr;
+  std::error_code ec;
+  if (!fontFile || !words || !std::filesystem::is_regular_file(fontFile, ec))
+    return nullptr;
   // Letters the font lacks are set in the fallback font, letter by letter. The
   // inspector reports them (motolii_font_lacks).
   std::string fonts = fontFile;

@@ -80,7 +80,8 @@ void compile_shared(Stage& s, SharedScreen& sh) {
   std::string code;
   if (!screen_read(next, code)) {
     std::fprintf(stderr, "%s\n", next.trouble.c_str());
-    sh.proto = std::move(next);
+    if (!sh.interop && !sh.computeProg) sh.proto = std::move(next);
+    else sh.proto.trouble = std::move(next.trouble);
     return;
   }
   if (next.isCompute) {
@@ -88,7 +89,8 @@ void compile_shared(Stage& s, SharedScreen& sh) {
     if (!prog) {
       std::fprintf(stderr, "the compute effect %s is not taken: %s\n",
                    sh.file.c_str(), next.trouble.c_str());
-      if (!sh.computeProg) sh.proto = std::move(next);
+      if (!sh.interop && !sh.computeProg) sh.proto = std::move(next);
+      else sh.proto.trouble = std::move(next.trouble);
       return;
     }
     if (sh.interop) interop::drop(s.engine, sh.interop), sh.interop = nullptr;
@@ -105,7 +107,8 @@ void compile_shared(Stage& s, SharedScreen& sh) {
   if (!built) {
     std::fprintf(stderr, "the effect %s is not taken: %s\n", sh.file.c_str(),
                  next.trouble.c_str());
-    if (!sh.interop) sh.proto = std::move(next);
+    if (!sh.interop && !sh.computeProg) sh.proto = std::move(next);
+    else sh.proto.trouble = std::move(next.trouble);
     return;
   }
   if (sh.interop) interop::drop(s.engine, sh.interop);
@@ -149,12 +152,16 @@ void screen_cache_off(Stage& s) {
     if (cache->backdropProject)
       interop::drop(s.engine, cache->backdropProject),
           cache->backdropProject = nullptr;
-    for (utils::Entity e : cache->maskPending) {
+    for (auto& [k, ws] : cache->workerScreens)
+      if (ws) interop::drop(s.engine, ws), ws = nullptr;
+    cache->workerScreens.clear();
+    for (utils::Entity e : cache->maskPool) {
       if (cache->maskScene) cache->maskScene->remove(e);
       s.engine->destroy(e);
       utils::EntityManager::get().destroy(e);
     }
-    cache->maskPending.clear();
+    cache->maskPool.clear();
+    cache->maskUsed = 0;
     if (cache->maskView) s.engine->destroy(cache->maskView);
     if (cache->maskScene) s.engine->destroy(cache->maskScene);
     if (cache->maskMat) s.engine->destroy(cache->maskMat);
@@ -168,6 +175,13 @@ void screen_cache_off(Stage& s) {
     for (auto& [k, snd] : cache->sounds)
       if (snd.tex) s.engine->destroy(snd.tex);
     if (cache->audioLink.tex) s.engine->destroy(cache->audioLink.tex);
+    if (s.place_copy) interop::drop(s.engine, s.place_copy), s.place_copy = nullptr;
+    for (int k = 0; k < 2; ++k) {
+      if (s.place_tone[k])
+        interop::drop(s.engine, s.place_tone[k]), s.place_tone[k] = nullptr;
+      if (s.place_fsr[k])
+        interop::drop(s.engine, s.place_fsr[k]), s.place_fsr[k] = nullptr;
+    }
   }
   delete cache;
 }
@@ -176,14 +190,7 @@ void screen_frame_begin(Stage& s) {
   StageFxCache& cache = screen_cache(s);
   if (cache.lastFrame == s.frameCount && s.frameCount != 0) return;
   cache.lastFrame = s.frameCount;
-  if (s.engine && !cache.maskPending.empty()) {
-    for (utils::Entity e : cache.maskPending) {
-      if (cache.maskScene) cache.maskScene->remove(e);
-      s.engine->destroy(e);
-      utils::EntityManager::get().destroy(e);
-    }
-    cache.maskPending.clear();
-  }
+  cache.maskUsed = 0;
   // Evict pooled textures that have not been touched for 180 frames (e.g. after
   // resizing the stage panel).
   if (s.frameCount > 180 && (s.frameCount % 60) == 0) {
@@ -200,6 +207,22 @@ void screen_frame_begin(Stage& s) {
       if (!it->inUse && it->lastUsedFrame < cutoff) {
         destroy_target(s, *it);
         it = cache.targets.erase(it);
+      } else {
+        ++it;
+      }
+    }
+    // Evict cached DEPTH24 attachments whose size is no longer referenced by any
+    // pooled layer slot so window resizes do not leak VRAM indefinitely.
+    for (auto it = cache.depths.begin(); it != cache.depths.end();) {
+      const uint64_t k = it->first;
+      const bool referenced = std::any_of(
+          cache.layerSlots.begin(), cache.layerSlots.end(),
+          [k](const PooledLayerSlot& slot) {
+            return slot.withDepth && size_key(slot.w, slot.h) == k;
+          });
+      if (!referenced) {
+        if (it->second) s.engine->destroy(it->second);
+        it = cache.depths.erase(it);
       } else {
         ++it;
       }
@@ -233,6 +256,7 @@ SharedScreen& screen_shared(Stage& s, const std::string& file) {
 
 interop::Screen* screen_shared_copy(Stage& s) {
   if (!s.place_copy) {
+    screen_cache(s);
     // Adaptive box-filter downsample when minifying (e.g. 2560x1440 -> 39% desk)
     // so mipmap-less stage targets never alias or produce moire; 1:1 stays 1 tap.
     static const char* const same = R"(
@@ -282,6 +306,7 @@ Texture* screen_pool_depth(Stage& s, uint32_t w, uint32_t h) {
 
 PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
                                            bool withDepth, bool hdr) {
+  if (!s.engine || w == 0 || h == 0) return nullptr;
   StageFxCache& cache = screen_cache(s);
   for (PooledLayerSlot& slot : cache.layerSlots) {
     if (!slot.inUse && slot.w == w && slot.h == h && slot.hdr == hdr) {
@@ -299,6 +324,8 @@ PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
       return &slot;
     }
   }
+  auto* wgpuDev = (WGPUDevice)interop::device(s.engine);
+  if (!wgpuDev) return nullptr;
   WGPUTextureDescriptor like{};
   like.size = {w, h, 1};
   like.format =
@@ -309,8 +336,8 @@ PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
   like.dimension = WGPUTextureDimension_2D;
   like.mipLevelCount = 1, like.sampleCount = 1;
   like.label = {hdr ? "fx pooled layer 16f" : "fx pooled layer", WGPU_STRLEN};
-  void* dev =
-      wgpuDeviceCreateTexture((WGPUDevice)interop::device(s.engine), &like);
+  void* dev = wgpuDeviceCreateTexture(wgpuDev, &like);
+  if (!dev) return nullptr;
   Texture* tex =
       Texture::Builder()
           .width(w)
@@ -949,19 +976,30 @@ bool screen_render_mesh_mask(Stage& s, const Mesh* mesh,
     cache.maskView->setPostProcessingEnabled(false);
     cache.maskView->setBlendMode(filament::View::BlendMode::TRANSLUCENT);
   }
-  const utils::Entity ent = utils::EntityManager::get().create();
-  filament::RenderableManager::Builder(1)
-      .geometry(0, filament::RenderableManager::PrimitiveType::TRIANGLES,
-                mesh->vb, mesh->ib, 0, mesh->idx.size())
-      .material(0, cache.maskMat)
-      .culling(false)
-      .castShadows(false)
-      .receiveShadows(false)
-      .build(*s.engine, ent);
+  auto& rm = s.engine->getRenderableManager();
   auto& tm = s.engine->getTransformManager();
-  tm.create(ent, {}, place);
+  utils::Entity ent;
+  if (cache.maskUsed < cache.maskPool.size()) {
+    ent = cache.maskPool[cache.maskUsed++];
+    rm.setGeometryAt(rm.getInstance(ent), 0,
+                     filament::RenderableManager::PrimitiveType::TRIANGLES,
+                     mesh->vb, mesh->ib, 0, mesh->idx.size());
+    tm.setTransform(tm.getInstance(ent), place);
+  } else {
+    ent = utils::EntityManager::get().create();
+    filament::RenderableManager::Builder(1)
+        .geometry(0, filament::RenderableManager::PrimitiveType::TRIANGLES,
+                  mesh->vb, mesh->ib, 0, mesh->idx.size())
+        .material(0, cache.maskMat)
+        .culling(false)
+        .castShadows(false)
+        .receiveShadows(false)
+        .build(*s.engine, ent);
+    tm.create(ent, {}, place);
+    cache.maskPool.push_back(ent);
+    ++cache.maskUsed;
+  }
   cache.maskScene->addEntity(ent);
-  cache.maskPending.push_back(ent);
 
   const auto clearWas = s.renderer->getClearOptions();
   auto clear = clearWas;

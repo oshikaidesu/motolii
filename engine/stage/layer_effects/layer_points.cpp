@@ -2,9 +2,11 @@
 // GPU each frame (Blender-style modifier stack). See layer_fx.h.
 #include <filament/BufferObject.h>
 
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -34,9 +36,16 @@ const std::string& kFrames() {
 struct CompiledPoints {
   std::filesystem::file_time_type stamp;
   interop::Program* program = nullptr;
+  uint64_t generation = 0;
+  bool compiled = false;
   bool writesNormals = false;
   bool stateful = false;
 };
+
+std::mutex& points_cache_lock() {
+  static std::mutex lock;
+  return lock;
+}
 
 std::map<std::pair<filament::Engine*, std::string>, CompiledPoints>&
 points_program_cache() {
@@ -49,14 +58,24 @@ std::map<filament::Engine*, interop::Program*>& frames_program_cache() {
   return c;
 }
 
+void points_programs_drop_stage(Stage& s) {
+  points_programs_drop(s.engine);
+}
+
 // Compiles and caches each points compute shader per (engine, file, mtime).
-const CompiledPoints& points_program(Stage& s, const std::string& file) {
+CompiledPoints points_program(Stage& s, const std::string& file) {
+  s.pointsDrop = points_programs_drop_stage;
+  std::lock_guard<std::mutex> hold(points_cache_lock());
   auto& cache = points_program_cache();
   std::error_code wrong;
   const auto stamp = std::filesystem::last_write_time(file, wrong);
   auto& entry = cache[{s.engine, file}];
-  if (!entry.program || entry.stamp != stamp) {
+  if (!entry.compiled || entry.stamp != stamp) {
     if (entry.program) interop::free_program(s.engine, entry.program);
+    entry.program = nullptr;
+    entry.compiled = true;
+    static uint64_t nextGen = 1;
+    entry.generation = nextGen++;
     entry.stamp = stamp;
     const std::string text = points_text(file);
     entry.stateful = text.find("--stateful") != std::string::npos ||
@@ -73,6 +92,8 @@ const CompiledPoints& points_program(Stage& s, const std::string& file) {
 }
 
 interop::Program* frames_program(Stage& s) {
+  s.pointsDrop = points_programs_drop_stage;
+  std::lock_guard<std::mutex> hold(points_cache_lock());
   auto& cache = frames_program_cache();
   auto& prog = cache[s.engine];
   if (!prog) {
@@ -85,6 +106,7 @@ interop::Program* frames_program(Stage& s) {
 
 struct PointsSlot {
   interop::Program* program = nullptr;
+  uint64_t programGen = 0;
   interop::Buffer* knobs = nullptr;
   uint32_t knobBytes = 0;
   interop::Buffer* inPos = nullptr;
@@ -99,6 +121,9 @@ struct PointsSlot {
 // GPU ping-pong buffers and bound descriptor sets for one deformed mesh.
 struct PointsFx {
   filament::Engine* engine = nullptr;
+  // Read-only undeformed source buffers; never written by compute passes so
+  // multi-pass ping-pong never corrupts base geometry across frames.
+  interop::Buffer *srcPos = nullptr, *srcNrm = nullptr;
   interop::Buffer *posA = nullptr, *posB = nullptr;
   interop::Buffer *nrmA = nullptr, *nrmB = nullptr;
   interop::Buffer* tangents = nullptr;
@@ -123,6 +148,8 @@ struct PointsFx {
     slots.clear();
     interop::free_set(engine, framesA), framesA = nullptr;
     interop::free_set(engine, framesB), framesB = nullptr;
+    interop::free_buffer(engine, srcPos, true), srcPos = nullptr;
+    interop::free_buffer(engine, srcNrm, true), srcNrm = nullptr;
     interop::free_buffer(engine, posA, true), posA = nullptr;
     interop::free_buffer(engine, posB, true), posB = nullptr;
     interop::free_buffer(engine, nrmA, true), nrmA = nullptr;
@@ -138,8 +165,10 @@ struct PointsFx {
 bool points_is(const std::string& file) {
   if (std::filesystem::path(file).extension() != ".wgsl") return false;
   // Asked for every file of every layer each frame: read once per change.
+  static std::mutex lock;
   static std::map<std::string, std::pair<std::filesystem::file_time_type, bool>>
       known;
+  std::lock_guard<std::mutex> hold(lock);
   std::error_code wrong;
   const auto stamp = std::filesystem::last_write_time(file, wrong);
   auto at = known.find(file);
@@ -207,15 +236,15 @@ void mesh_points_deform(Stage& s, Mesh* m,
   // Collect valid compiled steps first so the last active step writes directly
   // into the mesh's GPU position buffer (m->object[0]).
   struct ActiveStep {
-    const CompiledPoints* compiled;
+    CompiledPoints compiled;
     const PointsStep* step;
   };
   std::vector<ActiveStep> active;
   active.reserve(steps.size());
   for (const PointsStep& st : steps) {
     if (st.file.empty()) continue;
-    const CompiledPoints& cp = points_program(s, st.file);
-    if (cp.program) active.push_back({&cp, &st});
+    CompiledPoints cp = points_program(s, st.file);
+    if (cp.program) active.push_back({cp, &st});
   }
   if (active.empty()) {
     mesh_points_restore(s, m, state);
@@ -223,21 +252,25 @@ void mesh_points_deform(Stage& s, Mesh* m,
   }
   using interop::Kind;
   const uint32_t n = (uint32_t)m->pos.size();
+  const uint32_t cap = std::max(m->vbRoom, n);
+  if (cap == 0) return;
   p.engine = s.engine;
-  const bool vbChanged = p.vb != m->vb;
+  const bool vbChanged = p.vb != m->vb || n > m->vbRoom;
   if (vbChanged) {
     p.releaseGpu();
     p.meshPos = interop::buffer(s.engine, m->object[0]);
     p.meshFrames = interop::buffer(s.engine, m->object[1]);
     p.meshUvs = interop::buffer(s.engine, m->object[2]);
-    const uint32_t three = m->vbRoom * 3 * (uint32_t)sizeof(float);
+    const uint32_t three = cap * 3 * (uint32_t)sizeof(float);
+    p.srcPos = interop::buffer(s.engine, Kind::STORAGE, three);
+    p.srcNrm = interop::buffer(s.engine, Kind::STORAGE, three);
     p.posA = interop::buffer(s.engine, Kind::STORAGE, three);
     p.posB = interop::buffer(s.engine, Kind::STORAGE, three);
     p.nrmA = interop::buffer(s.engine, Kind::STORAGE, three);
     p.nrmB = interop::buffer(s.engine, Kind::STORAGE, three);
-    p.tangents = interop::buffer(s.engine, Kind::STORAGE, three / 3 * 4);
+    p.tangents = interop::buffer(s.engine, Kind::STORAGE, cap * 4 * (uint32_t)sizeof(float));
     p.stateBuf = interop::buffer(s.engine, Kind::STORAGE,
-                                 m->vbRoom * 4 * (uint32_t)sizeof(float));
+                                 cap * 4 * (uint32_t)sizeof(float));
     if (interop::Program* fp = frames_program(s)) {
       interop::Buffer* const twoA[2] = {p.nrmA, p.meshFrames};
       interop::Buffer* const twoB[2] = {p.nrmB, p.meshFrames};
@@ -255,7 +288,7 @@ void mesh_points_deform(Stage& s, Mesh* m,
 
   const bool anyStateful = std::any_of(
       active.begin(), active.end(),
-      [](const ActiveStep& a) { return a.compiled->stateful; });
+      [](const ActiveStep& a) { return a.compiled.stateful; });
   const bool resetState =
       !p.stateInit || p.lastTime < 0.0 || s.now <= 0.001 || s.now < p.lastTime - 0.001;
   const float dt =
@@ -273,27 +306,34 @@ void mesh_points_deform(Stage& s, Mesh* m,
   // Upload undeformed source positions, normals, and tangent frames only when
   // the base mesh buffers were created or reshaped.
   if (vbChanged || p.meshRev != m->revision) {
-    std::vector<float> tangents(n * 4);
+    std::vector<float> tangents((size_t)n * 4);
     for (uint32_t i = 0; i < n; ++i) {
-      const filament::math::quatf& q = m->quat[i];
+      const filament::math::quatf q =
+          i < m->quat.size() ? m->quat[i] : filament::math::quatf{1.f, 0.f, 0.f, 0.f};
       tangents[4 * i] = 1 - 2 * (q.y * q.y + q.z * q.z);
       tangents[4 * i + 1] = 2 * (q.x * q.y + q.w * q.z);
       tangents[4 * i + 2] = 2 * (q.x * q.z - q.w * q.y);
       tangents[4 * i + 3] = q.w < 0 ? -1.f : 1.f;
     }
-    interop::write(s.engine, p.posA, m->pos.data(), n * 3 * sizeof(float));
-    interop::write(s.engine, p.nrmA, m->nrm.data(), n * 3 * sizeof(float));
+    interop::write(s.engine, p.srcPos, m->pos.data(), n * 3 * sizeof(float));
+    if (m->nrm.size() >= n) {
+      interop::write(s.engine, p.srcNrm, m->nrm.data(), n * 3 * sizeof(float));
+    } else {
+      std::vector<filament::math::float3> padded(n, {0.f, 0.f, 1.f});
+      std::copy(m->nrm.begin(), m->nrm.end(), padded.begin());
+      interop::write(s.engine, p.srcNrm, padded.data(), n * 3 * sizeof(float));
+    }
     interop::write(s.engine, p.tangents, tangents.data(), n * 4 * sizeof(float));
     p.meshRev = m->revision;
   }
 
-  interop::Buffer* curPos = p.posA;
-  interop::Buffer* curNrm = p.nrmA;
+  interop::Buffer* curPos = p.srcPos;
+  interop::Buffer* curNrm = p.srcNrm;
   bool wroteNormals = false;
   std::vector<float> none;
 
   for (size_t k = 0; k < active.size(); ++k) {
-    const CompiledPoints& cp = *active[k].compiled;
+    const CompiledPoints& cp = active[k].compiled;
     const PointsStep& st = *active[k].step;
     PointsSlot& slot = p.slots[k];
 
@@ -318,7 +358,8 @@ void mesh_points_deform(Stage& s, Mesh* m,
                                  : (curPos == p.posA ? p.posB : p.posA);
     interop::Buffer* const outNrm = (curNrm == p.nrmA ? p.nrmB : p.nrmA);
 
-    if (!slot.set || slot.program != cp.program || slot.inPos != curPos ||
+    if (!slot.set || slot.program != cp.program ||
+        slot.programGen != cp.generation || slot.inPos != curPos ||
         slot.outPos != outPos || slot.inNrm != curNrm ||
         slot.outNrm != outNrm) {
       interop::free_set(s.engine, slot.set);
@@ -327,6 +368,7 @@ void mesh_points_deform(Stage& s, Mesh* m,
                                        p.tangents, p.stateBuf};
       slot.set = interop::set(s.engine, cp.program, all);
       slot.program = cp.program;
+      slot.programGen = cp.generation;
       slot.inPos = curPos;
       slot.outPos = outPos;
       slot.inNrm = curNrm;
@@ -358,6 +400,7 @@ void mesh_points_deform(Stage& s, Mesh* m,
 
 void points_programs_drop(filament::Engine* engine) {
   if (!engine) return;
+  std::lock_guard<std::mutex> hold(points_cache_lock());
   auto& pc = points_program_cache();
   for (auto it = pc.begin(); it != pc.end();) {
     if (it->first.first == engine) {

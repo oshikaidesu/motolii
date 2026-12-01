@@ -33,6 +33,8 @@ struct Solid {
   // Renderable entities of every instance. gltfio's getRenderableEntities
   // returns only one instance's worth.
   std::vector<utils::Entity> parts;
+  // Owned material instances created by solid_fill() so solid_off() can destroy them.
+  std::vector<filament::MaterialInstance*> fillLooks;
 };
 
 // Poses instance `nth` of the model at `seconds`, looping the animation. Plays

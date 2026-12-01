@@ -10,10 +10,15 @@ import 'package:motolii/storage/window_settings.dart';
 import 'package:motolii/workspace/edits/keyframe_edits.dart' show slideWrites;
 import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
     show SlideEntry, cacheSlide;
+import 'package:motolii/workspace/state/layers/layer_reads.dart'
+    show layerKeyTimes, layerValue;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/audio_fade.dart'
     show buildAudioFadeKeys;
+
+export 'package:motolii/workspace/state/layers/layer_reads.dart'
+    show layerValue;
 
 /// Whether the window is connected to the engine's document.
 bool isConnected(WorkspaceController ws) => ws.inside != null;
@@ -38,11 +43,8 @@ void toggleLooping(WorkspaceController ws) {
   WindowFile.set('PlaybackLoop', '${m.looping}');
 }
 
-double? layerValue(WorkspaceController ws, int layer, String name, double at) =>
-    ws.inside!.value(layer, name, at);
-
 List<double> keyframeTimes(WorkspaceController ws, int layer, String name) =>
-    ws.inside!.keyTimes(layer, name);
+    layerKeyTimes(ws, layer, name);
 
 /// Returns the ticket of the change.
 int addKeyframe(
@@ -50,7 +52,9 @@ int addKeyframe(
   int layer,
   String name,
   double seconds,
-) => ws.inside!.later('key_here', layer: layer, name: name, number: seconds);
+) =>
+    ws.inside?.later('key_here', layer: layer, name: name, number: seconds) ??
+    0;
 
 /// Returns the ticket of the change.
 int removeKeyframe(
@@ -58,24 +62,34 @@ int removeKeyframe(
   int layer,
   String name,
   double seconds,
-) => ws.inside!.later('unkey', layer: layer, name: name, number: seconds);
+) => ws.inside?.later('unkey', layer: layer, name: name, number: seconds) ?? 0;
 
 /// Sets visible to 0 (hidden) or 1.
-int setLayerVisible(WorkspaceController ws, int layer, bool visible) => ws
-    .inside!
-    .later('set', layer: layer, name: 'visible', number: visible ? 1 : 0);
+int setLayerVisible(WorkspaceController ws, int layer, bool visible) =>
+    ws.inside?.later(
+      'set',
+      layer: layer,
+      name: 'visible',
+      number: visible ? 1 : 0,
+    ) ??
+    0;
 
 /// Sets an audio layer's `volume` (used for audio mute toggle without altering `visible`).
 int setLayerVolume(WorkspaceController ws, int layer, double volume) =>
-    ws.inside!.later('set', layer: layer, name: 'volume', number: volume);
+    ws.inside?.later('set', layer: layer, name: 'volume', number: volume) ?? 0;
 
-int setLayerClipped(WorkspaceController ws, int layer, bool clipped) => ws
-    .inside!
-    .later('set', layer: layer, name: 'clip', number: clipped ? 1 : 0);
+int setLayerClipped(WorkspaceController ws, int layer, bool clipped) =>
+    ws.inside?.later(
+      'set',
+      layer: layer,
+      name: 'clip',
+      number: clipped ? 1 : 0,
+    ) ??
+    0;
 
 /// Turns the switch [name] (`solo` or `lock`) on or off.
 int setLayerSwitch(WorkspaceController ws, int layer, String name, bool on) =>
-    ws.inside!.later('set', layer: layer, name: name, number: on ? 1 : 0);
+    ws.inside?.later('set', layer: layer, name: name, number: on ? 1 : 0) ?? 0;
 
 int reorderLayer(
   WorkspaceController ws,
@@ -83,7 +97,8 @@ int reorderLayer(
   double places, {
   int? newParent,
 }) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return 0;
   if (newParent == null) {
     return m.later('raise', layer: layer, number: places);
   }
@@ -94,30 +109,31 @@ int reorderLayer(
 }
 
 int renameLayer(WorkspaceController ws, int layer, String name) =>
-    ws.inside!.later('say', layer: layer, name: 'name', word: name);
+    ws.inside?.later('say', layer: layer, name: 'name', word: name) ?? 0;
 
 int setTempo(WorkspaceController ws, double bpm) =>
-    ws.inside!.later('set', layer: 0, name: 'bpm', number: bpm);
+    ws.inside?.later('set', layer: 0, name: 'bpm', number: bpm) ?? 0;
 
 int setBeatGridStart(WorkspaceController ws, double seconds) =>
-    ws.inside!.later('set', layer: 0, name: 'bpm_from', number: seconds);
+    ws.inside?.later('set', layer: 0, name: 'bpm_from', number: seconds) ?? 0;
 
 int addMarker(WorkspaceController ws, double seconds, String name) =>
-    ws.inside!.later('mark', number: seconds, word: name);
+    ws.inside?.later('mark', number: seconds, word: name) ?? 0;
 
 int renameMarker(WorkspaceController ws, double seconds, String name) =>
-    ws.inside!.later('mark', number: seconds, word: name);
+    ws.inside?.later('mark', number: seconds, word: name) ?? 0;
 
 int removeMarker(WorkspaceController ws, double seconds) =>
-    ws.inside!.later('mark', number: seconds);
+    ws.inside?.later('mark', number: seconds) ?? 0;
 
 /// [colour] is counted from 1.
 int recolourMarker(WorkspaceController ws, double seconds, int colour) =>
-    ws.inside!.later('mark_colour', number: seconds, word: '$colour');
+    ws.inside?.later('mark_colour', number: seconds, word: '$colour') ?? 0;
 
 /// Moves the marker from [from] to [to] as one undo step.
 int moveMarker(WorkspaceController ws, double from, double to, String name) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return 0;
   m.later('together', number: 1);
   m.later('mark', number: from);
   m.later('mark', number: to, word: name);
@@ -128,11 +144,11 @@ int moveMarker(WorkspaceController ws, double from, double to, String name) {
 }
 
 int setWorkArea(WorkspaceController ws, double from, double to) =>
-    ws.inside!.later('work', number: from, word: '$to');
+    ws.inside?.later('work', number: from, word: '$to') ?? 0;
 
 /// Drags part [part] of a bar (`head`, `tail`, `bar`, `begin`) by [seconds].
 void dragBarPart(WorkspaceController ws, String part, double seconds) {
-  ws.inside!.dragUpdate(part, seconds);
+  ws.inside?.dragUpdate(part, seconds);
 }
 
 /// Sets the held bar's absolute `(start, duration)` in seconds during head/tail trims.
@@ -141,7 +157,7 @@ void dragBarSpan(
   double startSeconds,
   double durationSeconds,
 ) {
-  ws.inside!.dragUpdate('span', startSeconds, durationSeconds);
+  ws.inside?.dragUpdate('span', startSeconds, durationSeconds);
 }
 
 /// Updates the coalesced in-memory keyframe remap overlay (empty clears it).
@@ -156,7 +172,7 @@ void clearKeyOverlayInBatch(Motolii m) {
 
 /// Ends a bar drag. [kept] = false reverts.
 int endBarDrag(WorkspaceController ws, bool kept) =>
-    ws.inside!.later('drag_end', number: kept ? 1 : 0);
+    ws.inside?.later('drag_end', number: kept ? 1 : 0) ?? 0;
 
 /// Commits an Option+drag group bulk trim in one undo step: keeps the held lead group trim,
 /// updates `element_length` on affected groups so extended children play instead of freezing,
@@ -170,7 +186,8 @@ int commitGroupBulkTrim(
   required Map<int, ({int inF, int outF})> nextChildSpans,
   required Set<int> groupIds,
 }) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return 0;
   final fps = WorkspaceController.fps;
   m.later('together', number: 1);
   m.later('drag_end', number: 1);
@@ -212,7 +229,8 @@ int commitMultiBarTrim(
   required Map<int, ({int inF, int outF})> origPeerSpans,
   required Map<int, ({int inF, int outF})> nextPeerSpans,
 }) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return 0;
   final fps = WorkspaceController.fps;
   m.later('together', number: 1);
   m.later('drag_end', number: 1);
@@ -260,7 +278,8 @@ int shiftLayersBy(
   List<int> layers,
   double deltaSeconds,
 ) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return 0;
   m.later('together', number: 1);
   for (final id in layers) {
     m.later('drag_start', layer: id);
@@ -278,7 +297,8 @@ int reorderLayers(
   int? insertBeforeLayerId, {
   Map<int, int> reparent = const {},
 }) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return 0;
   final cur = [for (final l in ws.layers) l.id];
   final moving = [
     for (final id in cur)
@@ -313,7 +333,8 @@ int trimOrExtendStartToPlayhead(
   List<Layer> layers,
   double seconds,
 ) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return 0;
   final fps = WorkspaceController.fps;
   m.later('together', number: 1);
   for (final l in layers) {
@@ -330,7 +351,8 @@ int trimOrExtendEndToPlayhead(
   List<Layer> layers,
   double seconds,
 ) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return 0;
   final fps = WorkspaceController.fps;
   m.later('together', number: 1);
   for (final l in layers) {
@@ -349,14 +371,17 @@ int trimOrExtendEndToPlayhead(
   return m.later('together');
 }
 
-void grabLayer(WorkspaceController ws, int layer) => ws.inside!.take(layer);
+void grabLayer(WorkspaceController ws, int layer) => ws.inside?.take(layer);
 
 /// The writes that slide [keys] by [by] frames.
 Iterable<int> slideKeyframeWrites(
   WorkspaceController ws,
   Iterable<SelectedKeyframe> keys,
   int by,
-) => slideWrites(ws.inside!, keys, by);
+) {
+  final m = ws.inside;
+  return m == null ? const [] : slideWrites(m, keys, by);
+}
 
 /// Snapshots which properties each selected keyframe carries. Called once at drag start.
 /// With [property], only that property is cached (lane stretch drag).
@@ -364,25 +389,30 @@ List<SlideEntry> cacheSelectedSlide(
   WorkspaceController ws,
   List<SelectedKeyframe> keys, {
   String? property,
-}) => cacheSlide(ws.inside!, keys, property: property);
+}) {
+  final m = ws.inside;
+  return m == null ? const [] : cacheSlide(m, keys, property: property);
+}
 
 /// Length of [file] in seconds (0 for images or unreadable files).
-Future<double> filmSeconds(WorkspaceController ws, String file) =>
-    mediaSecondsOf(ws.inside!.libPath, file);
+Future<double> filmSeconds(WorkspaceController ws, String file) {
+  final m = ws.inside;
+  return m == null ? Future.value(0.0) : mediaSecondsOf(m.libPath, file);
+}
 
 /// The PNG path of the video frame at [seconds], or null.
 Future<String?> videoFrame(
   WorkspaceController ws,
   String file,
   double seconds,
-) => ws.inside!.videoFrame(file, seconds);
+) => ws.inside?.videoFrame(file, seconds) ?? Future.value(null);
 
 /// Beat times in seconds at [rise] threshold.
 Future<List<double>> strikesOf(
   WorkspaceController ws,
   int layer,
   double rise,
-) => ws.inside!.strikes(layer, rise);
+) => ws.inside?.strikes(layer, rise) ?? Future.value(const []);
 
 /// Loudness of [layer] from [from] to [to] in [n] steps, or null if not yet computed.
 Future<List<double>?> loudnessOver(
@@ -391,25 +421,25 @@ Future<List<double>?> loudnessOver(
   double from,
   double to,
   int n,
-) => ws.inside!.loudnessOver(layer, from, to, n);
+) => ws.inside?.loudnessOver(layer, from, to, n) ?? Future.value(null);
 
 /// Loudness of every frame of [layer].
 Future<List<double>> loudnessOf(WorkspaceController ws, int layer) =>
-    ws.inside!.loudness(layer);
+    ws.inside?.loudness(layer) ?? Future.value(const []);
 
 /// Current playback speed of [layer] (1.0 when unset).
 double layerSpeed(WorkspaceController ws, int layer) =>
-    ws.inside!.value(layer, 'speed', 0) ?? 1.0;
+    layerValue(ws, layer, 'speed', 0) ?? 1.0;
 
 /// Current time-stretch hold anchor of [layer] (`start`, `now`, or `end`).
 String layerSpeedHold(WorkspaceController ws, int layer) {
-  final w = ws.inside!.word(layer, 'speed_hold');
+  final w = ws.inside?.word(layer, 'speed_hold') ?? '';
   return w.isEmpty ? 'start' : w;
 }
 
 /// Persists the time-stretch hold anchor (`start`, `now`, or `end`) of [layer].
 int setSpeedHold(WorkspaceController ws, int layer, String hold) =>
-    ws.inside!.later('say', layer: layer, name: 'speed_hold', word: hold);
+    ws.inside?.later('say', layer: layer, name: 'speed_hold', word: hold) ?? 0;
 
 /// Stretches [layer] to [speed] about [hold] (`start`, `now`, or `end`) at [now] seconds.
 int stretchLayerSpeed(
@@ -418,12 +448,14 @@ int stretchLayerSpeed(
   double speed,
   String hold,
   double now,
-) => ws.inside!.later(
-  'time_stretch',
-  layer: layer,
-  number: speed,
-  word: '$hold $now',
-);
+) =>
+    ws.inside?.later(
+      'time_stretch',
+      layer: layer,
+      number: speed,
+      word: '$hold $now',
+    ) ??
+    0;
 
 /// Writes fade-in and fade-out durations onto [layer]'s `volume` keyframes in one undo step,
 /// preserving any interior volume automation keyframes outside the fade ramps.
@@ -436,7 +468,8 @@ int applyAudioFade(
   required int fadeOutF,
   required double peak,
 }) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return 0;
   final fps = WorkspaceController.fps;
   final level = peak > 0.01 ? peak : 1.0;
   final fadeInEnd = (inF + fadeInF) / fps;

@@ -21,12 +21,17 @@ struct WgslReflection {
   bool isCompute = false;
   bool hasStepEntry = false;
   bool hasStorage = false;
+  bool computeStateReadOnly = false;
   uint32_t wgX = 8, wgY = 8, stepWgX = 64;
+  uint32_t computeStateStride = 16;
   int computeOutBinding = -1;
+  int computeOutAccess = 0;  // 0 = WriteOnly, 1 = ReadWrite
+  int computeOutFormat = 0;  // 0 = RGBA8Unorm, 1 = RGBA16Float, 2 = RGBA32Float, 3 = BGRA8Unorm
   int computeUniformBinding = -1;
   int computeStateBinding = -1;
   int computeInTexBinding = -1;
   int computeInSamplerBinding = -1;
+  std::string computeMainEntry = "main";
   std::string uniformVar;
   std::string uniformStruct;
   uint32_t uniformBytes = 0;

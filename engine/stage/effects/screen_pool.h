@@ -8,8 +8,8 @@
 
 #include <atomic>
 #include <cstdint>
-#include <deque>
 #include <filesystem>
+#include <list>
 #include <map>
 #include <memory>
 #include <string>
@@ -104,9 +104,10 @@ struct StageFxCache {
   std::map<std::string, FusedScreen> fused;
   // Shared DEPTH24 textures keyed by (w << 32) | h.
   std::map<uint64_t, filament::Texture*> depths;
-  // Deques preserve pointer stability across push_back while slots are lent.
-  std::deque<PooledLayerSlot> layerSlots;
-  std::deque<PooledTarget> targets;
+  // Lists preserve pointer stability across push_back and middle erase while
+  // slots are lent to active layers.
+  std::list<PooledLayerSlot> layerSlots;
+  std::list<PooledTarget> targets;
   std::map<std::string, SharedSoundTex> sounds;
   SharedAudioLink audioLink;
   // Stage-shared flat 2D Canvas2D blit shaders ([0] = sRGB out, [1] = linear
@@ -128,7 +129,14 @@ struct StageFxCache {
   filament::Scene* maskScene = nullptr;
   filament::View* maskView = nullptr;
   filament::MaterialInstance* maskMat = nullptr;
-  std::vector<utils::Entity> maskPending;
+  // Persistent pool of renderable entities reused across frames via
+  // RenderableManager::setGeometryAt() to avoid per-frame Entity churn.
+  std::vector<utils::Entity> maskPool;
+  size_t maskUsed = 0;
+  // Stage-shared worker shaders (premul, zmerge, direct WGSL passes) kept alive
+  // for the Stage's lifetime so Filament's WebGPUPipelineLayoutCache never hits
+  // pointer-reuse ABA on DescriptorSetLayout handles.
+  std::map<std::string, interop::Screen*> workerScreens;
   // Reusable 4x4 transparent-black probe textures for empirical fillsAlpha detection.
   filament::Texture* probeClearTex = nullptr;
   filament::Texture* probeOutTex = nullptr;

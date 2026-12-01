@@ -5,6 +5,7 @@
 material {
     name : matte,
     shadingModel : unlit,
+    variantFilter : [ skinning, shadowReceiver, vsm, fog ],
     blending : transparent,
     requires : [ uv0 ],
     culling : none,

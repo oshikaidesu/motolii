@@ -10,8 +10,6 @@ import 'package:motolii/storage/agent/agent_files.dart'
 import 'package:motolii/storage/shelf/shelf_disk.dart' show readTextIfThere;
 import 'package:motolii/workspace/agent/reference_analysis.dart'
     show analyzeReferenceImage;
-import 'package:motolii/workspace/state/mcp/system1_router.dart'
-    show System1Router;
 import 'package:motolii/workspace/inspector_feed/cards.dart';
 import 'package:motolii/workspace/shelf/effect_code.dart';
 import 'package:motolii/workspace/state/mcp/agent_context.dart';
@@ -161,7 +159,7 @@ String _weaponMapLines(String fresh) => [
   '- Texture/optical/GPU FX: `fx` (`effects`, incl. TypeGPU `.tgpu.js` with pure-JS `\'use gpu\'` compute/fragment shaders, `.wgsl`, ISF/Shadertoy `.fs`, Three.js TSL `.js`, AviUtl2). Bespoke static mark: ONE `op:"import_svg"` (`viewBox="0 0 1920 1080"`).',
 ].join('\n');
 
-/// Concise, restraint-first Motolii harness guide injected into ACP context.
+/// Concise Motolii technical reference injected into ACP context.
 String buildMotoliiGuide({
   required bool hasMcp,
   required String fresh,
@@ -174,60 +172,35 @@ String buildMotoliiGuide({
   required String shelvesPath,
   MotoliiGuideMode mode = MotoliiGuideMode.full,
 }) {
-  if (mode == MotoliiGuideMode.editExisting) {
-    return [
-      if (hasMcp) 'Live MCP "motolii" connected. Scene tree (with both `px=[x,y WxH]` and stage `box`) + stage preview are below; call `apply_ops` directly (returns 2x2 sheet + 5f ONION-SKIN + `motionMetrics`: `movingAreaPct`, `orbitDrift`, `warnings`). Inspect the returned sheet and fix any visual or metric defect (`op:"update"`/`"remove"`, never leave dead invisible layers). Use `analyze_reference(path|url)` for any external reference/Pinterest URL.',
-      '=== Tools & Craft ===',
-      '- Preserve layout, colors, and structure unless asked. Never add unrequested backgrounds/cards or generic HUD filler (`VOL.04`/`FIG.01`).',
-      '- Avoid lazy `opacity: 0->1` fades: `text` layers are real vector paths (`trim` `1->0`, `trim_begin`/`trim_offset`, `split: "letters"|"words"|"lines"` + `stagger`, `writing: "vertical"`, `group_mask: "mask"` track mattes — note `clip: 1` keeps the base shape visible — `path_ops`, Bezier easing, `<prop>_loop` `cycle`|`pingpong`|`offset`).',
-      _weaponMapLines(fresh),
-      '- Batch pattern: {"ops":[{"op":"update","layers":[3,4,5],"stagger":0.12,"props":{"trim_loop":"cycle"},"keys":[{"name":"trim","at":0,"value":0.06,"ease":"Bezier 0.65 0 0.35 1"},{"name":"trim","at":0.4,"value":0},{"name":"trim","at":0.8,"value":0.06}]}],"notice":"Done"}',
-      '- Units (enforced): `x`/`y`/`size`/`width`/`height` = stage units (center `(0,0)`, `+x` right, `+y` up); `stroke_width`/`dash`/`dash_gap` = **PIXELS** (`1..3`; `<0.25` is rejected); `letter_spacing` = **1/1000 em** (`-20` tight, `80..120` wide); `path` uses `+y` DOWN; `width`/`height` on shapes auto-map to uniform-stroke `size:H, wide:W/H`. `rotate` CCW deg, `fill:"none"` = hollow, `trim` 0=full/1=hidden (shape & text).',
-      if (!hasMcp)
-        'Fallback ops file: write JSON to $opsPath (applied ONCE when turn ends; status in $opsResultPath).',
-    ].join('\n');
-  }
-
   if (mode == MotoliiGuideMode.codeWorkspace) {
     return [
       'Motolii CODE workspace: own=$ownPath, shelves=$shelvesPath.',
       if (hasMcp)
-        'Live MCP "motolii" connected. Edit the selected layer\'s code copy directly (hot-reloads live) or write new `.js`/`.fs`/`.wgsl`/`.css` into $fresh, then verify with `render_frame(onion:true)` or `apply_ops`. Do NOT create Vism `.ui.js`/`vism.json` unless explicitly asked.',
-      '- Expressions: `.js` `each(i, n, t, k, at)` on groups animates children `[0..n-1]`; attach via `say` `name: "script"` (up to 8 `--track@` params -> `js_<param>` after commit). Shaders: `.fs`/`.wgsl` via `fx`. CSS Flexbox/Grid on groups: `.css` via `fx`.',
+        'Live MCP "motolii" connected. Edit the selected layer\'s code copy directly or write `.js`/`.fs`/`.wgsl`/`.css` into $fresh, then reload with `reload_file` and inspect with `render_frame`.',
+      '- Expressions: `.js` `each(i, n, t, k, at)` via `say` `name: "script"` (header `// --track@name:Label,min,max,def` -> `js_<name>`). Shaders: `.fs`/`.wgsl`/`.tgpu.js` via `fx`. CSS layout/animation: `.css` via `fx`.',
       'Types: Host=$hostTypes | UI=$uiTypes | AE=$aeReference.',
     ].join('\n');
   }
-
-  if (mode == MotoliiGuideMode.emptyCreate) {
+  final common = [
+    if (hasMcp) 'Live MCP "motolii" connected. Scene tree (with `px=[x,y WxH]` and stage `box`) + preview are below; call `apply_ops` directly, `render_frame` for timestamps, `list_shelves` for effects/fonts/recipes/relations, and `analyze_reference` for reference images.',
+    _weaponMapLines(fresh),
+    '- Units: `x`/`y`/`size`/`width`/`height` = stage units (center `(0,0)`, `+x` right, `+y` up); `stroke_width`/`dash`/`dash_gap` = PIXELS (`1..4`); `letter_spacing` = 1/1000 em; `path` SVG `d` uses `+y` DOWN; `rotate` CCW deg; `fill:"none"` = hollow; `trim` 0=full/1=hidden (shape & text); `group_mask: "mask"` for track mattes; `<prop>_loop` (`none`|`cycle`|`pingpong`|`offset`).',
+    if (!hasMcp)
+      'Fallback ops file: write JSON to $opsPath (applied once at turn end; status in $opsResultPath).',
+  ];
+  if (mode == MotoliiGuideMode.editExisting ||
+      mode == MotoliiGuideMode.emptyCreate) {
     return [
-      if (hasMcp) 'Live MCP "motolii" connected. Build directly with `apply_ops` (`op:"import_svg"` or native `group`); match contrast against stage `bg` or any attached reference palette. Animated edits auto-return a 2x2 sheet + 5f ONION-SKIN + `motionMetrics`. Use `analyze_reference(path|url)` for external reference/Pinterest URLs.',
-      '- Weapon Routing Map (search live shelves via `list_shelves`): multi-ring/dashed outlines -> native `strokes` (`strokes:"r1"`, `r1:stroke`/`r1:stroke_width`/`r1:dash`); repeated ticks/rings/plexus -> `copies`+`each()` or `op:"create"` (`list_shelves(kind:"recipes")`: Cavalry `concentric_rings`/`wave_grid`, `plexus`, `ae_ring`); inter-layer orbit/follow/spring -> `op:"relate"` (`list_shelves(kind:"relations")`) or `kind:"behaviour"` (`oscillator`/`noise`/`stagger` + `<prop>_by`); auto layout -> `.css` (`flex_row.css`, `bento_grid.css`); cross-layer dynamic HUD/leader lines/waveforms/generative -> ONE 2D p5.js sketch (`$fresh/hud.js` via `{"op":"add","kind":"image","file":"<abs>.js","props":{"name":"HUD","space":"2d","size":3.2154}}` with `clear()`, `layer("Name").bounds`, `stage.time`, `drawingContext.setLineDash`, and `// --track@name:Label,min,max,default` Inspector sliders); texture/optical FX -> `fx` from `list_shelves(kind:"effects")` (ISF/WGSL/AviUtl2 `Halftone`/`Dither`/`Canny`); bespoke static vectors -> ONE `op:"import_svg"` (`<svg viewBox="0 0 1920 1080">...`) or native `op:"group"`.',
-      '- Craft & Units (enforced): avoid lazy `opacity: 0->1` fades — `text` layers are real vector paths (`trim` `1->0`, `trim_begin`/`trim_offset`, `split: "letters"|"words"|"lines"` + `stagger`, `writing: "vertical"`, `group_mask: "mask"` track mattes, `path_ops`). `x`/`y`/`size`/`width`/`height` = stage units (center `(0,0)`, `+x` RIGHT, `+y` UP), **`stroke_width`/`dash`/`dash_gap` = PIXELS** (`1..4`; `<0.25` rejected), **`letter_spacing` = 1/1000 em** (`-20` tight, `80` wide), `path` uses **`+y` DOWN**. `rotate` CCW deg, `fill:"none"` = hollow, `<prop>_loop` (`cycle`|`pingpong`|`offset`). Omit `file` on text for default font.',
-      if (!hasMcp)
-        'Fallback ops file: write JSON to $opsPath (applied ONCE when turn ends; status in $opsResultPath).',
+      ...common,
+      if (mode == MotoliiGuideMode.emptyCreate) '- Use `op:"import_svg"` (`viewBox="0 0 1920 1080"`) or native `op:"group"` with flat `props`; omit `file` on text for default font.',
     ].join('\n');
   }
-
   return [
     'Motolii folders: own=$ownPath, shelves=$shelvesPath (panels: $ownPath/panels/<Name>.js).',
-    if (hasMcp) 'Live MCP "motolii" connected. ZERO-WASTE VISUAL LOOP: the scene tree, selected subtree, fonts, and stage.png are ALREADY above — do NOT shell out to python/grep or read multiple SKILL files first. Send ONE compact `apply_ops` call; animated edits automatically return a labeled 2x2 contact sheet (3 key moments + 6-frame ONION-SKIN trajectory in the bottom-right tile) + `motionMetrics` (`movingAreaPct`, `orbitDrift`). Finish in 1 turn when clean; fix once only if warnings or defects appear.',
-    '=== Role & Surgical Restraint (CRITICAL) ===',
-    '- Be a quiet craftsman, NOT an ego-driven generator: preserve the user\'s existing layout, colors, and structure. When editing an existing scene or selected mark ("適当に良くして", "自然に動かして"), do NOT add unrequested backgrounds, cards, frames, or extra decorations.',
-    '- Touch ONLY the minimal semantically meaningful parts — keep printed structure (frames, corners, barcodes, body text) rock-solid, and excel at what is tedious to keyframe by hand: semantic micro-motion (e.g. recycle arrows cycling smoothly along their triangle path, a dial hand ticking on its pivot, wave lines gliding inside an icon), staggered phase offsets, chasing `trim`/`trim_begin`/`trim_offset`, crisp Bezier easing, and seamless native `<prop>_loop` (`cycle` | `pingpong` | `offset`). Leave clean, human-editable native keyframes.',
-    '- Implicit & creative partner mode: users often speak tersely ("ここ寂しい", "ちょっと強い", "適当に良くして") relying on `Recent user activity`, selection, playhead, keyframes, and `stage.png`. Infer intent directly. When asked for critique/brainstorming, inspect without mutating and offer 2–3 concrete options.',
-    '=== Fast `apply_ops` Patterns ===',
-    '- Edit existing layer(s) in-place (minimal, editable, native infinite loop):',
-    '  {"ops":[{"op":"update","layer":2,"props":{"rotate_loop":"cycle"},"keys":[{"name":"rotate","at":0,"value":0,"ease":"Bezier 0.42 0 0.58 1"},{"name":"rotate","at":2.4,"value":-360}]}],"notice":"Smooth cycle"}',
-    '- Weapon Routing Map (inspect via `list_shelves`): extra rings/outlines -> native `strokes` (`strokes:"r1"`, `r1:stroke`/`r1:stroke_width`/`r1:dash`); repeats/plexus/Cavalry -> `copies`+`each()` or `op:"create"` (`recipes`); inter-layer orbit/follow/spring -> `op:"relate"` (`relations`) or `kind:"behaviour"` (`oscillator`/`noise`/`stagger` + `<prop>_by`); auto layout -> `.css` (`expressions`); cross-layer dynamic HUDs/leader lines/waveforms/generative -> ONE 2D p5.js `.js` (`createCanvas(1920,1080)` + `clear()` + `layer("Name").bounds` + `stage.time` + `drawingContext.setLineDash([6,4])` + `// --track@name:Label,min,max,default` Inspector sliders, attached via `{"op":"add","kind":"image","file":"<abs>.js","props":{"name":"HUD","space":"2d","size":3.2154}}`); texture/optical FX -> `fx` (`effects`, incl. AviUtl2); bespoke static marks -> ONE `op:"import_svg"`.',
-    '- Direct SVG import (only for bespoke static/editorial vector marks): {"op":"import_svg","svg":"<svg viewBox=\\"0 0 1920 1080\\">...</svg>","place":"front"|"back"} — natively compiles `<g>` pivots, `<use>`, gradients, `<clipPath>`/`<mask>`, CSS `@keyframes` (`infinite`/`alternate`/`steps()`/negative delay/selectors), and SMIL (`keySplines`, `<animateMotion>` with `<mpath>` + `rotate="auto"`).',
-    '- Native `group` + `add`: wrap new multi-element parts in 1–2 named `op:"group"` layers with `place:"back"|"front"` or `behind:<id>`/`above:<id>` (put all fields in one flat `props` map; omit `file` on text for default font). Attach `.css` (`flex_row.css`, `bento_grid.css`) on a group for live Flexbox/Grid layout.',
-    '=== Exact Engine Rules (refused op rolls back the undo group) ===',
-    '- Coordinates: origin (0,0) center, +x RIGHT, +y UP. `anchor_x`/`anchor_y` -1..1. Use `pivot` to move a joint without shifting visible position. `rotate` is CCW degrees (negative = clockwise).',
-    '- `add` kinds & files: shape = rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer (NO "ellipse" — use circle + scale_x/scale_y); solid = ring|gem|cube|ball|sketch or .glb/.gltf; image = .png/.jpg/.webp/.svg/.js (2D p5.js sketch); text = "" or .ttf/.otf; video/sound; camera; light = sun|point|spot; environment.',
-    '- Key props: x, y, z, rotate, scale_x, scale_y, opacity (0..1), space ("2d"|"2.5d"|"3d"), blend | Shape: fill (6-hex or "none"), stroke, stroke_width, round (0..0.5), path (SVG d), trim (0=full, 1=hidden — draw-on is 1->0!), trim_begin, trim_offset, dash, dash_gap, heads | Looping: `<prop>_loop` ("none"|"cycle"|"pingpong"|"offset") on any keyframed numeric prop | Stage (`layer:0`): bpm, bpm_from, frame_rate, layer_length, behind, background, room, hdr_file.',
-    '- Expressions vs shaders: attach `.js` expressions via `say` `name: "script"` (or `fx`; up to 8 `--track@` params, exposed as `js_<param>` after commit); attach `.fs`/`.wgsl` via `fx`. Group array motion: `.js` `each(i, n, t, k, at)` on a group animates its children `[0..n-1]`. Never `set` newly created `js_*` params in the same undo group as attaching the script.',
-    '- Vism on demand only: never create `.ui.js`, `vism.json`, or `panels/*.js` unless the user explicitly asks to package a reusable Vism card/tool. Call `get_host_reference(topic:"props"|"ops")` only if unsure about a property.',
-    'Fallback ops file (only when MCP is unavailable): write JSON to $opsPath (Motolii applies $opsPath ONCE when your turn ends and writes status to $opsResultPath). Types: Host=$hostTypes | UI=$uiTypes | AE=$aeReference.',
+    ...common,
+    '- `add` kinds & files: shape = rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer; solid = ring|gem|cube|ball|sketch or .glb/.gltf; image = .png/.jpg/.webp/.svg/.js (2D p5.js); text = "" or .ttf/.otf; video/sound; camera; light = sun|point|spot; environment; behaviour.',
+    '- Stage (`layer:0`): bpm, bpm_from, frame_rate, layer_length, behind, background, room, hdr_file. Call `get_host_reference(topic:"props"|"ops")` for full property tables.',
+    'Fallback ops file (only when MCP is unavailable): write JSON to $opsPath (status in $opsResultPath). Types: Host=$hostTypes | UI=$uiTypes | AE=$aeReference.',
   ].join('\n');
 }
 
@@ -278,8 +251,7 @@ extension ReferenceModeX on ReferenceMode {
 
 /// Builds ACP context blocks for the current scene.
 /// In [talkMode] (fast chatbot mode), skips disk snapshots and heavy guides,
-/// sending only a lean spatial ASCII grid + layer outline + measured reference
-/// tokens so responses start in 1–2s without base64 bloat.
+/// sending only a lean layer outline + measured reference tokens.
 Future<List<ContentBlock>> ownedFor(
   WorkspaceController ws,
   LayerCode? code,
@@ -291,20 +263,7 @@ Future<List<ContentBlock>> ownedFor(
   bool talkMode = false,
   List<String> attachments = const [],
   Map<String, ReferenceMode> referenceModes = const {},
-  String userPrompt = '',
 }) async {
-  var routeBlock = '';
-  if (userPrompt.trim().isNotEmpty) {
-    final route = await System1Router.instance.route(ws, userPrompt);
-    final lowConfidenceChat =
-        route.backend == 'heuristic' &&
-        route.visual.score < 0.5 &&
-        route.motion.score < 0.5 &&
-        route.shelfMatches.isEmpty;
-    if (!lowConfidenceChat) {
-      routeBlock = route.toPromptBlock();
-    }
-  }
   final hasExistingLayers = ws.layers.isNotEmpty;
   final extraBlocks = <ContentBlock>[];
   final refSummaries = <String>[];
@@ -367,25 +326,20 @@ Future<List<ContentBlock>> ownedFor(
     );
   }
 
-  final spatialGrid = sceneSpatialGrid(ws);
   if (talkMode) {
     final outline = sceneOutlineLines(ws, maxLayers: 20);
     final sit = _describeSituation(ws, code, const [], compact: true);
     return [
       TextContentBlock(
         text: [
-          'MODE: TALK (fast read-only creative & technical director mode). Reply concisely in 2–5 sentences. Do NOT call scene-editing tools (apply_ops is disabled in Talk mode; read-only `list_shelves`/`get_scene`/`tag_shelf_item` are fine).',
-          'Think boldly with Motolii\'s REAL procedural & dynamic engines below — NEVER settle for lazy busywork like merely renaming/regrouping 50 static SVG layers when they can be collapsed into live native weapons (e.g. ONE 2D p5.js HUD reading `layer().bounds` with `--track@` Inspector sliders, `copies`+`each()` / Cavalry recipes, `strokes`, `op:"relate"`, `behaviour`, `.css`, or AviUtl2/ISF `fx`). Name the exact Motolii weapons and layer reduction you recommend so the user can switch to Edit to build it cleanly.',
-          'Proactive curation: when the user praises or likes an effect or font on the selected layer ("このエフェクト/フォントいいよねー"), warmly offer to (1) add user tags via `tag_shelf_item` (suggesting 2–3 fitting tags) and/or (2) scout similar alternatives via `list_shelves(kind:"effects"|"fonts", similarTo:..., preview:true)` (which renders a live Font Specimen View).',
+          'MODE: TALK (read-only). Reply concisely; do not mutate the scene (`apply_ops` is disabled; read-only `list_shelves`/`get_scene`/`tag_shelf_item` are available).',
           _weaponMapLines(fresh),
-          if (routeBlock.isNotEmpty) routeBlock,
           ...sit,
           if (outline.isNotEmpty) ...[
             'Scene layers (#1 front -> back):',
             ...outline,
           ] else
             'Scene is currently empty (0 layers).',
-          if (spatialGrid.isNotEmpty) spatialGrid,
         ].join('\n'),
       ),
       ...extraBlocks,
@@ -458,14 +412,12 @@ Future<List<ContentBlock>> ownedFor(
     if (guideBlock != null) TextContentBlock(text: guideBlock),
     TextContentBlock(
       text: [
-        if (routeBlock.isNotEmpty) routeBlock,
         ...situationLines,
         if (outline.isNotEmpty) ...[
           'Current scene layers (TOP #1 = front-most / foreground, BOTTOM = back-most / background; * = selected):',
           ...outline,
         ] else
           'Scene is currently empty (0 layers).',
-        if (spatialGrid.isNotEmpty) spatialGrid,
         if (includeGuide && ws.document != null)
           'Open project: ${ws.document} (folder: ${ws.documentFolder ?? ''}).',
         if (fonts.isNotEmpty)

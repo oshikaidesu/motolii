@@ -2,6 +2,7 @@
 // animators, relations and cards, the layer kind a file makes, and whether a
 // font sets a text.
 #include "base/json.h"
+#include <cstdio>
 #include "community/quickjs/panel_script.h"
 #include "document/cards.h"
 #include "document/edit/fx_put.h"
@@ -18,7 +19,7 @@ using namespace motolii;
 
 // Returns the names of the effects that can be added, separated by spaces.
 const char* motolii_effect_names(Motolii* m) {
-  return by_look(m, [m] { return (m->listed = doc_effect_names()).c_str(); });
+  return by_look(m, [=] { return (said_word() = doc_effect_names()).c_str(); });
 }
 // Returns one line per create script: name, a tab, and its description.
 const char* motolii_create_scripts(Motolii* m) {

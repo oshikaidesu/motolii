@@ -92,6 +92,8 @@ const char* motolii_find(Motolii* m, const char* query, const char* items,
 const char* motolii_guides(Motolii* m);
 /* Closes the project and frees the handle. */
 void motolii_close(Motolii* m);
+/* Frees memory allocated by the engine's C runtime (e.g. motolii_snapshot). */
+void motolii_free(void* p);
 /* Evaluates an arithmetic expression typed in a number field (+ - * / and
    parentheses), as After Effects, Figma and Blender do. SQLite evaluates it, as
    it does easings. Writes the result to *is and returns 1, or returns 0 if the

@@ -38,8 +38,25 @@ bool is_effect_prop_for(const std::string& propName,
 
 int layer_below_in_order(const CoreDocument& doc, int layerId) {
   const auto& ord = doc.layer_order();
+  size_t pos = ord.size();
   for (size_t i = 0; i < ord.size(); ++i) {
-    if (ord[i] == layerId) return i > 0 ? ord[i - 1] : 0;
+    if (ord[i] == layerId) {
+      pos = i;
+      break;
+    }
+  }
+  if (pos == 0 || pos >= ord.size()) return 0;
+  for (size_t i = pos; i > 0; --i) {
+    const int cand = ord[i - 1];
+    const Layer* l = doc.layer(cand);
+    if (!l || !l->visible) continue;
+    const std::string k = l->kind;
+    if (k == "camera" || k == "light" || k == "sound" || k == "environment" ||
+        k == "behaviour") {
+      continue;
+    }
+    if (k == "shape" && doc.eval_word(cand, "shape", "") == "null") continue;
+    return cand;
   }
   return 0;
 }
@@ -51,20 +68,30 @@ DagNode& DagGraph::ensure_node(const std::string& key, DagNodeKind kind,
   const auto it = byKey_.find(key);
   if (it != byKey_.end()) {
     DagNode& n = nodes_[it->second];
+    n.alive = true;
     n.kind = kind;
     n.layerId = layerId;
     n.effectId = effectId;
     return n;
   }
   DagNode n;
-  n.id = (uint32_t)nodes_.size();
   n.key = key;
   n.kind = kind;
   n.layerId = layerId;
   n.effectId = effectId;
-  nodes_.push_back(std::move(n));
-  byKey_[key] = nodes_.back().id;
-  return nodes_.back();
+  uint32_t slot = 0;
+  if (!freeSlots_.empty()) {
+    slot = freeSlots_.back();
+    freeSlots_.pop_back();
+    n.id = slot;
+    nodes_[slot] = std::move(n);
+  } else {
+    slot = (uint32_t)nodes_.size();
+    n.id = slot;
+    nodes_.push_back(std::move(n));
+  }
+  byKey_[key] = slot;
+  return nodes_[slot];
 }
 
 DagNode* DagGraph::find(const std::string& key) {
@@ -100,7 +127,8 @@ bool DagGraph::set_external_version(uint32_t id, uint64_t version) {
   DagNode& n = nodes_[id];
   if (n.externalVersion != version || n.version == 0) {
     n.externalVersion = version;
-    n.version = version == 0 ? 1 : version;
+    ++n.version;
+    if (n.version == 0) n.version = 1;
     n.dirty = false;
     return true;
   }
@@ -116,6 +144,10 @@ bool DagGraph::eval(uint32_t id) {
     return false;
   }
   n.visiting = true;
+  struct VisitingGuard {
+    bool& flag;
+    ~VisitingGuard() { flag = false; }
+  } guard{n.visiting};
   bool needsCompute =
       n.dirty || n.lastInputVersions.size() != n.inputs.size();
   for (size_t i = 0; i < n.inputs.size(); ++i) {
@@ -155,7 +187,6 @@ bool DagGraph::eval(uint32_t id) {
     ++n.computeCount;
     ++n.version;
   }
-  n.visiting = false;
   return needsCompute;
 }
 
@@ -167,6 +198,10 @@ std::vector<int> DagGraph::topological_layers(
   std::vector<uint32_t> finalImgs;
   std::unordered_map<uint32_t, bool> isFinalImg;
   finalImgs.reserve(boardNodes.size());
+  for (const auto& [lid, imgId] : syncCache_.finalImgByLayer) {
+    (void)lid;
+    if (imgId < nodes_.size()) isFinalImg[imgId] = true;
+  }
   for (uint32_t b : boardNodes) {
     if (b < nodes_.size() && nodes_[b].inputs.size() >= 2) {
       const uint32_t imgId = nodes_[b].inputs[1];
@@ -198,7 +233,7 @@ std::vector<int> DagGraph::topological_layers(
 
 void DagGraph::release_transients() {
   for (DagNode& n : nodes_) {
-    if (n.retainOutput) continue;
+    if (!n.alive || n.retainOutput) continue;
     if (n.releaseTransient)
       n.releaseTransient();
     else if (n.kind == DagNodeKind::Effect && hooks_.onReleaseEffect)
@@ -210,14 +245,20 @@ void DagGraph::prune_unused(const std::set<std::string>& liveKeys) {
   for (auto it = byKey_.begin(); it != byKey_.end();) {
     if (liveKeys.find(it->first) == liveKeys.end()) {
       DagNode& dead = nodes_[it->second];
-      if (dead.releaseTransient)
-        dead.releaseTransient();
-      else if (dead.kind == DagNodeKind::Effect && hooks_.onReleaseEffect)
-        hooks_.onReleaseEffect(dead.layerId, dead.effectId);
+      if (dead.alive) {
+        if (dead.releaseTransient)
+          dead.releaseTransient();
+        else if (dead.kind == DagNodeKind::Effect && hooks_.onReleaseEffect)
+          hooks_.onReleaseEffect(dead.layerId, dead.effectId);
+      }
+      dead.alive = false;
+      dead.kind = DagNodeKind::External;
+      dead.retainOutput = true;
       dead.compute = nullptr;
       dead.releaseTransient = nullptr;
       dead.inputs.clear();
       dead.lastInputVersions.clear();
+      freeSlots_.push_back(it->second);
       it = byKey_.erase(it);
     } else {
       ++it;
@@ -226,6 +267,12 @@ void DagGraph::prune_unused(const std::set<std::string>& liveKeys) {
 }
 
 namespace {
+
+uint64_t double_bits(double v) {
+  uint64_t bits = 0;
+  std::memcpy(&bits, &v, sizeof(bits));
+  return bits;
+}
 
 bool hash_layer_externals(DagGraph& graph, const Layer& l, uint64_t timeKey,
                           DagLayerCache& lc) {
@@ -236,6 +283,10 @@ bool hash_layer_externals(DagGraph& graph, const Layer& l, uint64_t timeKey,
   mix_u64(transformHash, (uint64_t)l.space);
   mix_u64(transformHash, l.postProcess ? 1ull : 0ull);
   mix_u64(transformHash, (uint64_t)l.parent);
+  mix_u64(transformHash, double_bits(l.start));
+  mix_u64(transformHash, double_bits(l.duration));
+  mix_u64(sourceHash, double_bits(l.start));
+  mix_u64(sourceHash, double_bits(l.duration));
 
   bool animTransform = false;
   bool animSource = false;
@@ -343,10 +394,12 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
   std::vector<DagLayerCache> nextLayers;
   nextLayers.reserve(doc.layer_order().size());
 
-  // Pass 1: create all per-layer nodes and external input hashes.
+  // Pass 1: create all per-layer nodes and external input hashes. Include
+  // invisible layers so parent/mask/picture_ref dependencies stay wired; only
+  // visible layers emit Board nodes into `boardNodes`.
   for (int lid : doc.layer_order()) {
     const Layer* l = doc.layer(lid);
-    if (!l || !l->visible) continue;
+    if (!l) continue;
     const std::string pfx = "L" + std::to_string(lid) + ":";
 
     const std::string tInKey = pfx + "transform_in";
@@ -403,25 +456,37 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
     lc.finalImgId = curImgId;
     finalImageNodes[lid] = curImgId;
 
-    const std::string bKey = pfx + "board";
-    liveKeys.insert(bKey);
-    DagNode& bNode = graph.ensure_node(bKey, DagNodeKind::Board, lid);
-    lc.boardId = bNode.id;
-    bNode.retainOutput = true;
-    bNode.compute = nullptr;
-    graph.set_inputs(lc.boardId, {tId, curImgId});
-    boardNodes.push_back(lc.boardId);
+    if (l->visible) {
+      const std::string bKey = pfx + "board";
+      liveKeys.insert(bKey);
+      DagNode& bNode = graph.ensure_node(bKey, DagNodeKind::Board, lid);
+      lc.boardId = bNode.id;
+      bNode.retainOutput = true;
+      bNode.compute = nullptr;
+      graph.set_inputs(lc.boardId, {tId, curImgId});
+      boardNodes.push_back(lc.boardId);
+    }
 
     hash_layer_externals(graph, *l, timeKey, lc);
     nextLayers.push_back(std::move(lc));
   }
 
-  // Pass 2: wire cross-layer edges (parent transforms & external effect masks).
+  // Pass 2: wire cross-layer edges (parent transforms, group->child image
+  // composition, and external effect masks).
+  std::unordered_map<int, std::vector<uint32_t>> groupChildImgs;
+  for (const DagLayerCache& lc : nextLayers) {
+    const Layer* l = doc.layer(lc.lid);
+    if (!l || l->parent <= 0 || l->parent == lc.lid) continue;
+    const Layer* p = doc.layer(l->parent);
+    if (p && p->kind == "shape" && doc.eval_word(l->parent, "shape", "") == "null") {
+      groupChildImgs[l->parent].push_back(lc.finalImgId);
+    }
+  }
   bool anyAnimEdgeRef = false;
   for (const DagLayerCache& lc : nextLayers) {
     const int lid = lc.lid;
     const Layer* l = doc.layer(lid);
-    if (!l || !l->visible) continue;
+    if (!l) continue;
     const std::string pfx = "L" + std::to_string(lid) + ":";
 
     const uint32_t tId = transformNodes[lid];
@@ -432,7 +497,17 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
     }
     graph.set_inputs(tId, std::move(tInputs));
 
-    uint32_t prevImgId = graph.find(pfx + "source")->id;
+    const uint32_t sId = graph.find(pfx + "source")->id;
+    if (const auto gcIt = groupChildImgs.find(lid);
+        gcIt != groupChildImgs.end() && !gcIt->second.empty()) {
+      std::vector<uint32_t> sInputs;
+      sInputs.reserve(1 + gcIt->second.size());
+      sInputs.push_back(lc.sInId);
+      sInputs.insert(sInputs.end(), gcIt->second.begin(), gcIt->second.end());
+      graph.set_inputs(sId, std::move(sInputs));
+    }
+
+    uint32_t prevImgId = sId;
     size_t fxIdx = 0;
     for (const EffectStep& step : l->effects) {
       if (!step.enabled) continue;

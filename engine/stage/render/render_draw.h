@@ -43,6 +43,8 @@ struct FilmWay {
   double mbps = 0.0;
   int blur = 0;
   bool alpha = false;
+  bool hasSounds = false;
+  std::vector<Stage::Sound> sounds;
 };
 // Renders `frameCount` frames of the stage at 60 frames per second and writes
 // them to `path` with ffmpeg. Returns true if ffmpeg succeeded. The format

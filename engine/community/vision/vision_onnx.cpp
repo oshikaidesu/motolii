@@ -71,7 +71,12 @@ bool vision_spec_load(const std::string& file, VisionSpec& out) {
 bool vision_mask_onnx(const VisionSpec& spec, const uint8_t* rgba, int w, int h,
                       std::vector<float>& outData, int& outChannels,
                       std::string& why) {
-  if (spec.model.empty() || !std::filesystem::is_regular_file(spec.model)) {
+  std::error_code ec;
+  if (!rgba || w <= 0 || h <= 0) {
+    why = "invalid input frame for ONNX vision";
+    return false;
+  }
+  if (spec.model.empty() || !std::filesystem::is_regular_file(spec.model, ec)) {
     why = "ONNX model not found: " + spec.model;
     return false;
   }
@@ -80,9 +85,11 @@ bool vision_mask_onnx(const VisionSpec& spec, const uint8_t* rgba, int w, int h,
   return false;
 #else
   static std::mutex lock;
-  static std::map<std::string, std::unique_ptr<Ort::Session>> sessions;
   try {
+    // Declare Ort::Env before `sessions` so reverse-order static teardown
+    // destroys every Ort::Session while Ort::Env is still alive.
     static Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "motolii_vision");
+    static std::map<std::string, std::unique_ptr<Ort::Session>> sessions;
     Ort::Session* session = nullptr;
     {
       std::lock_guard<std::mutex> guard(lock);
@@ -162,12 +169,22 @@ bool vision_mask_onnx(const VisionSpec& spec, const uint8_t* rgba, int w, int h,
     const char* outs[] = {outName.get()};
     auto results = session->Run(Ort::RunOptions{nullptr}, ins, &inTensor, 1,
                                 outs, 1);
-    const auto outShape = results[0].GetTensorTypeAndShapeInfo().GetShape();
+    if (results.empty() || !results[0].IsTensor()) {
+      why = "ONNX model returned no tensor output";
+      return false;
+    }
+    const auto info = results[0].GetTensorTypeAndShapeInfo();
+    if (info.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT) {
+      why = "unsupported non-float32 ONNX output tensor type";
+      return false;
+    }
+    const auto outShape = info.GetShape();
     const float* raw = results[0].GetTensorData<float>();
     int oh = 0, ow = 0, oc = 1;
     bool outNhwc = false;
     if (outShape.size() == 4) {
-      if (outShape[3] == 1 || outShape[3] == 3) {
+      if (outShape[3] >= 1 && outShape[3] <= 4 && outShape[1] > 4 &&
+          outShape[2] > 4) {
         outNhwc = true;
         oh = (int)outShape[1], ow = (int)outShape[2], oc = (int)outShape[3];
       } else {
@@ -178,14 +195,18 @@ bool vision_mask_onnx(const VisionSpec& spec, const uint8_t* rgba, int w, int h,
     } else if (outShape.size() == 2) {
       oh = (int)outShape[0], ow = (int)outShape[1], oc = 1;
     }
-    if (oh <= 0 || ow <= 0) {
+    if (oh <= 0 || ow <= 0 || oc <= 0) {
       why = "unsupported ONNX output shape";
+      return false;
+    }
+    const size_t total = (size_t)oh * (size_t)ow * (size_t)oc;
+    if (info.GetElementCount() < total) {
+      why = "ONNX output tensor element count smaller than shape";
       return false;
     }
     outChannels = (oc >= 3 && spec.outputKind == "rgb") ? 3 : 1;
     // Normalize unbounded logits/depth maps cleanly to 0..1 when needed.
     float lo = 1e30f, hi = -1e30f;
-    const size_t total = (size_t)oh * ow * (size_t)oc;
     for (size_t i = 0; i < total; ++i)
       lo = std::min(lo, raw[i]), hi = std::max(hi, raw[i]);
     const bool needNorm = (spec.outputKind == "depth") || lo < -0.05f || hi > 1.05f;
@@ -231,16 +252,28 @@ void vision_mask_compose(const uint8_t* srcRgba, int w, int h,
                          const std::vector<float>& data, int channels,
                          float threshold, float feather, bool invert,
                          int outputMode, std::vector<uint8_t>& outRgba) {
+  if (!srcRgba || w <= 0 || h <= 0 || channels <= 0 ||
+      data.size() < (size_t)w * (size_t)h * (size_t)channels) {
+    outRgba.clear();
+    return;
+  }
   outRgba.resize((size_t)w * h * 4);
-  if (channels == 3 && outputMode == 2) {
+  if (outputMode == 2) {
     for (size_t i = 0; i < (size_t)w * h; ++i) {
-      outRgba[4 * i + 0] =
-          (uint8_t)std::clamp((int)std::lround(data[3 * i + 0] * 255.f), 0, 255);
-      outRgba[4 * i + 1] =
-          (uint8_t)std::clamp((int)std::lround(data[3 * i + 1] * 255.f), 0, 255);
-      outRgba[4 * i + 2] =
-          (uint8_t)std::clamp((int)std::lround(data[3 * i + 2] * 255.f), 0, 255);
-      outRgba[4 * i + 3] = srcRgba[4 * i + 3];
+      if (channels >= 3) {
+        outRgba[4 * i + 0] =
+            (uint8_t)std::clamp((int)std::lround(data[channels * i + 0] * 255.f), 0, 255);
+        outRgba[4 * i + 1] =
+            (uint8_t)std::clamp((int)std::lround(data[channels * i + 1] * 255.f), 0, 255);
+        outRgba[4 * i + 2] =
+            (uint8_t)std::clamp((int)std::lround(data[channels * i + 2] * 255.f), 0, 255);
+        outRgba[4 * i + 3] = srcRgba[4 * i + 3];
+      } else {
+        const uint8_t g =
+            (uint8_t)std::clamp((int)std::lround(data[i] * 255.f), 0, 255);
+        outRgba[4 * i + 0] = outRgba[4 * i + 1] = outRgba[4 * i + 2] = g;
+        outRgba[4 * i + 3] = 255;
+      }
     }
     return;
   }

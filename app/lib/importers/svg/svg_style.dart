@@ -189,16 +189,19 @@ double? _parseSvgLength(String? raw, double emBasis) {
   if (raw == null) return null;
   final t = raw.trim().toLowerCase();
   if (t.isEmpty) return null;
-  if (t.endsWith('px')) return double.tryParse(t.substring(0, t.length - 2));
-  if (t.endsWith('pt')) {
+  double? out;
+  if (t.endsWith('px')) {
+    out = double.tryParse(t.substring(0, t.length - 2));
+  } else if (t.endsWith('pt')) {
     final v = double.tryParse(t.substring(0, t.length - 2));
-    return v == null ? null : v * (96.0 / 72.0);
-  }
-  if (t.endsWith('em')) {
+    out = v == null ? null : v * (96.0 / 72.0);
+  } else if (t.endsWith('em')) {
     final v = double.tryParse(t.substring(0, t.length - 2));
-    return v == null ? null : v * emBasis;
+    out = v == null ? null : v * emBasis;
+  } else {
+    out = double.tryParse(t);
   }
-  return double.tryParse(t);
+  return (out != null && out.isFinite) ? out : null;
 }
 
 List<double> _parseNumList(String raw) {
@@ -206,7 +209,7 @@ List<double> _parseNumList(String raw) {
   final re = RegExp(r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?');
   for (final m in re.allMatches(raw)) {
     final v = double.tryParse(m.group(0)!);
-    if (v != null) out.add(v);
+    if (v != null && v.isFinite) out.add(v);
   }
   return out;
 }
@@ -219,7 +222,12 @@ String _cleanSvgText(String raw) => raw
     .where((line) => line.isNotEmpty)
     .join('\n');
 
-double _r3(double v) => (v * 1000).round() / 1000.0;
+double _r3(double v) {
+  if (!v.isFinite) return 0.0;
+  final scaled = v * 1000.0;
+  if (!scaled.isFinite) return 0.0;
+  return scaled.round() / 1000.0;
+}
 
 // ── XML/SVG DOM Adapter backed by package:xml ────────────────────────────────
 
@@ -310,7 +318,7 @@ class _CssKeyframeStop {
 }
 
 class _SvgDefs {
-  const _SvgDefs({
+  _SvgDefs({
     required this.nodesById,
     required this.gradients,
     required this.clipPaths,
@@ -327,6 +335,7 @@ class _SvgDefs {
   final List<_CssRule> cssRules;
   final Map<String, String> cssVars;
   final Map<String, List<_CssKeyframeStop>> keyframes;
+  final Set<String> activeMasks = <String>{};
 }
 
 typedef _CompiledAnim = ({
@@ -421,7 +430,11 @@ _SvgGradient? _resolveGradient(
     final hex = _toSixHex(rawCol);
     if (hex == null) continue;
     final opRaw = inline['stop-opacity'] ?? st.attrs['stop-opacity'];
-    final op = (double.tryParse(opRaw?.trim() ?? '') ?? 1.0).clamp(0.0, 1.0);
+    final opParsed = double.tryParse(opRaw?.trim() ?? '');
+    final op = (opParsed != null && opParsed.isFinite ? opParsed : 1.0).clamp(
+      0.0,
+      1.0,
+    );
     final off = _parseFraction(
       st.attrs['offset'],
       fallback: i / (effectiveStops.length - 1),
@@ -551,8 +564,11 @@ String? _toSixHex(String raw) {
   if (rgb != null) {
     final nums = _parseNumList(rgb.group(1)!);
     if (nums.length >= 3) {
-      String ch(double v) =>
-          v.round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
+      String ch(double v) => (v.isFinite ? v : 0.0)
+          .clamp(0.0, 255.0)
+          .round()
+          .toRadixString(16)
+          .padLeft(2, '0');
       return '${ch(nums[0])}${ch(nums[1])}${ch(nums[2])}';
     }
   }

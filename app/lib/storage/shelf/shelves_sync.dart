@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart' show sha256;
-import 'package:motolii/storage/host_platform.dart' show slashed;
+import 'package:motolii/storage/host_platform.dart' show hostIsWindows, slashed;
+import 'package:motolii/storage/safe_http.dart'
+    show fetchBoundedBytes, fetchBoundedText;
 
 /// One file entry in a shelves manifest.
 typedef ShelfManifestEntry = ({String sha256, int size});
@@ -31,12 +33,15 @@ bool isSafeShelfRelPath(String rel) {
 Map<String, ShelfManifestEntry> computeShelvesManifest(String rootDir) {
   final root = Directory(rootDir);
   if (!root.existsSync()) return const {};
-  final prefix = '${slashed(root.absolute.path)}/';
+  final rawRoot = slashed(root.absolute.path);
+  final prefix = rawRoot.endsWith('/') ? rawRoot : '$rawRoot/';
+  final normPrefix = hostIsWindows ? prefix.toLowerCase() : prefix;
   final result = <String, ShelfManifestEntry>{};
   for (final entity in root.listSync(recursive: true, followLinks: false)) {
     if (entity is! File) continue;
     final abs = slashed(entity.absolute.path);
-    if (!abs.startsWith(prefix)) continue;
+    final normAbs = hostIsWindows ? abs.toLowerCase() : abs;
+    if (!normAbs.startsWith(normPrefix)) continue;
     final rel = abs.substring(prefix.length);
     if (rel.startsWith('.') || rel.contains('/.')) continue;
     final bytes = entity.readAsBytesSync();
@@ -58,6 +63,7 @@ Map<String, ShelfManifestEntry> parseShelvesManifestJson(String rawJson) {
   if (files is! Map<String, dynamic>) {
     throw const FormatException('Manifest missing "files" map');
   }
+  final hex64 = RegExp(r'^[0-9a-f]{64}$');
   final out = <String, ShelfManifestEntry>{};
   for (final entry in files.entries) {
     if (!isSafeShelfRelPath(entry.key)) {
@@ -65,9 +71,9 @@ Map<String, ShelfManifestEntry> parseShelvesManifestJson(String rawJson) {
     }
     final v = entry.value;
     if (v is! Map<String, dynamic>) continue;
-    final hash = '${v['sha256'] ?? ''}';
+    final hash = '${v['sha256'] ?? ''}'.trim().toLowerCase();
     final size = v['size'];
-    if (hash.length != 64 || size is! int || size < 0) continue;
+    if (!hex64.hasMatch(hash) || size is! int || size < 0) continue;
     out[entry.key] = (sha256: hash, size: size);
   }
   return out;
@@ -130,10 +136,21 @@ Future<int> applyShelvesDelta({
       );
     }
     final dest = File('$targetDir/$rel');
+    if (FileSystemEntity.isLinkSync(dest.path)) {
+      throw FormatException('Refusing to overwrite symlink: $rel');
+    }
     dest.parent.createSync(recursive: true);
     final tmp = File('${dest.path}.part');
-    tmp.writeAsBytesSync(bytes, flush: true);
-    tmp.renameSync(dest.path);
+    try {
+      tmp.writeAsBytesSync(bytes, flush: true);
+      tmp.renameSync(dest.path);
+    } finally {
+      if (tmp.existsSync()) {
+        try {
+          tmp.deleteSync();
+        } catch (_) {}
+      }
+    }
     applied++;
   }
   return applied;
@@ -145,25 +162,37 @@ Future<({ShelvesDelta delta, int applied})> syncShelvesFromUrl({
   required String localBaselineDir,
   required String targetDir,
 }) async {
-  final base = baseUrl.endsWith('/')
-      ? baseUrl.substring(0, baseUrl.length - 1)
-      : baseUrl;
+  final baseUri = Uri.tryParse(baseUrl.trim());
+  if (baseUri == null || baseUri.scheme.toLowerCase() != 'https') {
+    throw FormatException('Shelves sync URL must use https: $baseUrl');
+  }
+  final baseSegs = [
+    for (final s in baseUri.pathSegments)
+      if (s.isNotEmpty) s,
+  ];
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
   try {
-    Future<List<int>> getBytes(String url) async {
-      final req = await client.getUrl(Uri.parse(url));
-      final res = await req.close();
-      if (res.statusCode != 200) {
-        throw HttpException('HTTP ${res.statusCode} for $url');
+    Future<List<int>> getBytes(Uri uri, {required int maxBytes}) async {
+      final res = await fetchBoundedBytes(
+        uri,
+        client: client,
+        maxBytes: maxBytes,
+        timeout: const Duration(seconds: 30),
+        httpsOnly: true,
+      );
+      if (res.error != null || res.bytes == null) {
+        throw HttpException(res.error ?? 'HTTP ${res.statusCode} for $uri');
       }
-      final chunks = <int>[];
-      await for (final c in res) {
-        chunks.addAll(c);
-      }
-      return chunks;
+      return res.bytes!;
     }
 
-    final manifestBytes = await getBytes('$base/shelves-manifest.json');
+    final manifestUri = baseUri.replace(
+      pathSegments: [...baseSegs, 'shelves-manifest.json'],
+    );
+    final manifestBytes = await getBytes(
+      manifestUri,
+      maxBytes: 4 * 1024 * 1024,
+    );
     final remote = parseShelvesManifestJson(utf8.decode(manifestBytes));
     final local = {
       ...computeShelvesManifest(localBaselineDir),
@@ -174,7 +203,16 @@ Future<({ShelvesDelta delta, int applied})> syncShelvesFromUrl({
       targetDir: targetDir,
       local: local,
       remote: remote,
-      fetchFile: (rel) => getBytes('$base/shelves/$rel'),
+      fetchFile: (rel) {
+        final expectedSize = remote[rel]?.size ?? 0;
+        final cap = expectedSize > 0
+            ? (expectedSize + 64 * 1024).clamp(64 * 1024, 64 * 1024 * 1024)
+            : 32 * 1024 * 1024;
+        final fileUri = baseUri.replace(
+          pathSegments: [...baseSegs, 'shelves', ...slashed(rel).split('/')],
+        );
+        return getBytes(fileUri, maxBytes: cap);
+      },
     );
     return (delta: delta, applied: applied);
   } finally {
@@ -188,13 +226,12 @@ String updateFeedBaseUrl() =>
 
 /// Fetches UTF-8 text from [url], or returns null on non-200 HTTP status.
 Future<String?> fetchTextUrl(String url) async {
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-  try {
-    final req = await client.getUrl(Uri.parse(url));
-    final res = await req.close();
-    if (res.statusCode != 200) return null;
-    return await utf8.decodeStream(res);
-  } finally {
-    client.close(force: true);
-  }
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null) return null;
+  return fetchBoundedText(
+    uri,
+    maxBytes: 2 * 1024 * 1024,
+    timeout: const Duration(seconds: 8),
+    httpsOnly: true,
+  );
 }

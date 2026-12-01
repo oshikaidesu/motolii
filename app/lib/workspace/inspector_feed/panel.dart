@@ -14,6 +14,7 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/values_card.dart';
+import 'package:motolii/storage/disk.dart' show modifiedOf;
 import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/inspector_feed/cards.dart';
 import 'package:motolii/workspace/inspector_feed/keyframe_marks.dart';
@@ -97,7 +98,8 @@ class _InspectorPanelState extends State<InspectorPane> {
       ));
   int? _frame;
   String? _cards; // (the picked thing's cards, titles and values, as last read)
-  Object _now(WorkspaceController ws) => (ws.rev, _id(ws), ws.animating);
+  Object _now(WorkspaceController ws) =>
+      (ws.rev, _id(ws), ws.animating, ws.on[WorkspaceAspect.view]!.value);
 
   // (the reading of the document changed only numbers of what is picked, none that changes its cards: they are told
   //  to the fields that show them, as a moment's are; anything else, or not known: the inspector built again)
@@ -146,10 +148,11 @@ class _InspectorPanelState extends State<InspectorPane> {
     if (now != _seen) {
       _seen = now;
       _frame = ws.frame;
-      if (was is (int, int?, bool) && was.$2 != _id(ws)) _cards = null;
-      if (was is (int, int?, bool) &&
+      if (was is (int, int?, bool, int) && was.$2 != _id(ws)) _cards = null;
+      if (was is (int, int?, bool, int) &&
           was.$2 == _id(ws) &&
           was.$3 == ws.animating &&
+          was.$4 == ws.on[WorkspaceAspect.view]!.value &&
           _onlyNumbers(ws)) {
         _tellLive(ws);
         return;
@@ -247,7 +250,9 @@ class _InspectorPanelState extends State<InspectorPane> {
         l = _layerOf(ws),
         k = _kindOf(l),
         own = widget.only == null;
-    requireProject(ws);
+    if (!projectOpen(ws)) {
+      return const SizedBox.shrink();
+    }
     if (!own && l == null) {
       return const SizedBox.shrink(); // (never the stage's cards)
     }
@@ -458,8 +463,11 @@ class _InspectorPanelState extends State<InspectorPane> {
         together: (tells) {
           // (one step, asked without waiting: begun and ended in the engine's queue around what is told)
           groupBegin(ws);
-          tells();
-          ws.after(_stepEnd = groupEnd(ws));
+          try {
+            tells();
+          } finally {
+            ws.after(_stepEnd = groupEnd(ws));
+          }
         },
         // (the engine answers the step's end once it has taken it, its snapshots read first)
         whenTaken: (taken) =>
@@ -537,14 +545,18 @@ Kind _kindOf(Layer? l) => switch (l?.kind) {
   _ => Kind.shape,
 };
 
-final _tempBucketCache = <String, String>{};
+final _tempBucketCache = <String, (int, String)>{};
 
-/// Caches shelf-bucket classification for temporary effect files to avoid reading disk on every card build.
+/// Caches shelf-bucket classification for temporary effect files by (path, mtime)
+/// so edited temporary `.js` files reclassify cleanly without disk reads on every build.
 String _cachedShelfBucket(String src) {
-  if (_tempBucketCache[src] case final bucket?) return bucket;
+  final stamp = modifiedOf(src)?.microsecondsSinceEpoch ?? 0;
+  final hit = _tempBucketCache[src];
+  if (hit != null && hit.$1 == stamp) return hit.$2;
   final bucket = shelfBucketForCode(src, readTextIfThere(src) ?? '');
   if (_tempBucketCache.length >= 64) {
     _tempBucketCache.remove(_tempBucketCache.keys.first);
   }
-  return _tempBucketCache[src] = bucket;
+  _tempBucketCache[src] = (stamp, bucket);
+  return bucket;
 }

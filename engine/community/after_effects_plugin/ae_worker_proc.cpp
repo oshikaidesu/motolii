@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <filesystem>
+#include <mutex>
 #include <system_error>
+#include <thread>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -156,7 +159,12 @@ bool AeWorkerProc::start(const std::string& exe, const std::string& mode,
                          const std::string& arg) {
   stop();
   std::error_code ec;
+#ifdef _WIN32
+  if (!std::filesystem::exists(std::filesystem::path(utf8_to_wide(exe)), ec))
+    return false;
+#else
   if (!std::filesystem::exists(exe, ec)) return false;
+#endif
 
 #ifdef _WIN32
   HANDLE p_in = nullptr, c_in = nullptr;
@@ -174,20 +182,51 @@ bool AeWorkerProc::start(const std::string& exe, const std::string& mode,
                              FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 
-  STARTUPINFOW si{};
-  si.cb = sizeof(si);
-  si.dwFlags = STARTF_USESTDHANDLES;
-  si.hStdInput = c_in;
-  si.hStdOutput = c_out;
-  si.hStdError = c_err != INVALID_HANDLE_VALUE ? c_err : c_out;
+  HANDLE inheritHandles[3] = {c_in, c_out, c_err};
+  const DWORD inheritCount = (c_err != INVALID_HANDLE_VALUE) ? 3u : 2u;
+
+  STARTUPINFOEXW siex{};
+  siex.StartupInfo.cb = sizeof(siex);
+  siex.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+  siex.StartupInfo.hStdInput = c_in;
+  siex.StartupInfo.hStdOutput = c_out;
+  siex.StartupInfo.hStdError = c_err != INVALID_HANDLE_VALUE ? c_err : c_out;
+
+  SIZE_T attrBytes = 0;
+  InitializeProcThreadAttributeList(nullptr, 1, 0, &attrBytes);
+  std::vector<uint8_t> attrBuf(attrBytes);
+  bool hasAttrList = false;
+  if (attrBytes > 0) {
+    siex.lpAttributeList =
+        reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attrBuf.data());
+    if (InitializeProcThreadAttributeList(siex.lpAttributeList, 1, 0,
+                                          &attrBytes)) {
+      hasAttrList = true;
+      if (!UpdateProcThreadAttribute(
+              siex.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+              inheritHandles, inheritCount * sizeof(HANDLE), nullptr,
+              nullptr)) {
+        DeleteProcThreadAttributeList(siex.lpAttributeList);
+        siex.lpAttributeList = nullptr;
+        hasAttrList = false;
+      }
+    } else {
+      siex.lpAttributeList = nullptr;
+    }
+  }
 
   std::wstring cmd = quote_win_arg(utf8_to_wide(exe)) + L" " +
                      quote_win_arg(utf8_to_wide(mode)) + L" " +
                      quote_win_arg(utf8_to_wide(arg));
   PROCESS_INFORMATION pi{};
-  const BOOL ok =
-      CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE,
-                     CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+  const DWORD flags =
+      CREATE_NO_WINDOW | (hasAttrList ? EXTENDED_STARTUPINFO_PRESENT : 0);
+  const BOOL ok = CreateProcessW(
+      nullptr, cmd.data(), nullptr, nullptr, TRUE, flags, nullptr, nullptr,
+      hasAttrList ? &siex.StartupInfo
+                  : reinterpret_cast<STARTUPINFOW*>(&siex.StartupInfo),
+      &pi);
+  if (hasAttrList) DeleteProcThreadAttributeList(siex.lpAttributeList);
   CloseHandle(c_in);
   CloseHandle(c_out);
   if (c_err != INVALID_HANDLE_VALUE) CloseHandle(c_err);
@@ -202,12 +241,16 @@ bool AeWorkerProc::start(const std::string& exe, const std::string& mode,
   from_child_ = p_out;
   return true;
 #else
+  static std::once_flag sigpipeOnce;
+  std::call_once(sigpipeOnce, [] { std::signal(SIGPIPE, SIG_IGN); });
   int in_pipe[2], out_pipe[2];
   if (pipe(in_pipe) != 0) return false;
   if (pipe(out_pipe) != 0) {
     close(in_pipe[0]), close(in_pipe[1]);
     return false;
   }
+  for (int fd : {in_pipe[0], in_pipe[1], out_pipe[0], out_pipe[1]})
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
   pid_t pid = fork();
   if (pid < 0) {
     close(in_pipe[0]), close(in_pipe[1]), close(out_pipe[0]),
@@ -260,6 +303,7 @@ bool AeWorkerProc::write_all(const uint8_t* data, size_t len, int timeout_ms) {
 #else
     struct pollfd pfd{to_child_, POLLOUT, 0};
     const int pr = poll(&pfd, 1, rem);
+    if (pr < 0 && errno == EINTR) continue;
     if (pr <= 0) return false;
     const ssize_t n = write(to_child_, data + off, len - off);
     if (n > 0)
@@ -292,6 +336,7 @@ bool AeWorkerProc::read_all(uint8_t* data, size_t len, int timeout_ms) {
 #else
     struct pollfd pfd{from_child_, POLLIN, 0};
     const int pr = poll(&pfd, 1, rem);
+    if (pr < 0 && errno == EINTR) continue;
     if (pr <= 0) return false;
     const ssize_t n = read(from_child_, data + off, len - off);
     if (n > 0)
@@ -355,6 +400,7 @@ bool AeWorkerProc::read_until_eof(std::string& out, int timeout_ms,
     }
     struct pollfd pfd{from_child_, POLLIN, 0};
     const int pr = poll(&pfd, 1, rem);
+    if (pr < 0 && errno == EINTR) continue;
     if (pr > 0) {
       const ssize_t n = read(from_child_, buf, sizeof buf);
       if (n > 0) {
@@ -371,10 +417,23 @@ bool AeWorkerProc::read_until_eof(std::string& out, int timeout_ms,
   }
   close(from_child_), from_child_ = -1;
   int status = 0;
-  waitpid((pid_t)pid_, &status, 0);
-  pid_ = -1;
-  exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-  return true;
+  while (true) {
+    const pid_t w = waitpid((pid_t)pid_, &status, WNOHANG);
+    if (w == (pid_t)pid_) {
+      pid_ = -1;
+      exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+      return true;
+    }
+    if (w < 0 && errno != EINTR) {
+      pid_ = -1;
+      return false;
+    }
+    if (remaining_ms(deadline) <= 0) {
+      stop();
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
 #endif
 }
 

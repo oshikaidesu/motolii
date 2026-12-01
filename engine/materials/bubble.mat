@@ -3,6 +3,7 @@
 material {
     name : bubble,
     shadingModel : lit,
+    variantFilter : [ skinning ],
     blending : fade,
     parameters : [ { type : float, name : strength } ]
 }

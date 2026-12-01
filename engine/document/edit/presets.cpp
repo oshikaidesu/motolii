@@ -26,38 +26,26 @@ const char* const doc_preset_links =
     "'parent','mosh_with','copy_on','connect','connect_to','boolean_with','"
     "trail','morph_to'";
 
-// Path of the upgraded temporary copy while it is attached. doc_preset_detach
-// removes it.
-std::string doc_preset_copy;
-
-// Attaches the preset file at `path` as the database `preset`. With `read_only`
-// the file is opened as it is and not written. A file in the old schema,
-// recognised by its table `fact`, is read through a temporary copy that
-// doc_upgrade brings up to date; a new file is created at version 1. Returns
-// false and sets d.error on failure.
+// Attaches a preset file as schema `preset`. Returns false and sets d.error
+// on failure.
 bool doc_preset_attach(Doc& d, const char* path, bool read_only) {
   std::string at = path, why;
-  sqlite3* old = nullptr;
-  if (read_only &&
-      sqlite3_open_v2(path, &old, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK &&
-      sqlite3_exec(old, "select 1 from fact limit 0", nullptr, nullptr,
-                   nullptr) == SQLITE_OK) {
-    std::error_code wrong;
-    at = doc_preset_copy =
-        (std::filesystem::temp_directory_path(wrong) /
-         ("motolii_preset_" +
-          std::to_string(
-              std::chrono::steady_clock::now().time_since_epoch().count()) +
-          ".motolii"))
-            .generic_string();
-    std::filesystem::copy_file(
-        path, at, std::filesystem::copy_options::overwrite_existing, wrong);
-    read_only = false;
-  }
-  sqlite3_close(old);
+  auto uri_escape = [](const std::string& raw) {
+    std::string out;
+    out.reserve(raw.size() + 1);
+    if (raw.size() >= 2 && raw[1] == ':') out.push_back('/');
+    for (const char rawC : raw) {
+      const char c = (rawC == '\\') ? '/' : rawC;
+      if (c == '%') out += "%25";
+      else if (c == '?') out += "%3F";
+      else if (c == '#') out += "%23";
+      else out.push_back(c);
+    }
+    return out;
+  };
   char* attach =
       read_only ? sqlite3_mprintf("attach database 'file:%q?mode=ro' as preset",
-                                  at.c_str())
+                                  uri_escape(at).c_str())
                 : sqlite3_mprintf("attach database %Q as preset", at.c_str());
   const bool ok =
       sqlite3_exec(d.file, attach, nullptr, nullptr, nullptr) == SQLITE_OK;
@@ -70,12 +58,9 @@ bool doc_preset_attach(Doc& d, const char* path, bool read_only) {
   return true;
 }
 
-// Detaches the preset file and deletes the temporary copy, if there is one.
+// Detaches the preset file.
 void doc_preset_detach(Doc& d) {
   sqlite3_exec(d.file, "detach database preset", nullptr, nullptr, nullptr);
-  std::error_code wrong;
-  if (!doc_preset_copy.empty())
-    std::filesystem::remove(doc_preset_copy, wrong), doc_preset_copy.clear();
 }
 
 }  // namespace
@@ -86,6 +71,7 @@ void doc_preset_detach(Doc& d) {
 // matches no path.
 std::pair<std::string, std::string> doc_preset_roots() {
   const auto at = doc_folders("looks");
+  if (at.empty()) return {"\x01", "\x01"};
   return {at[0].parent_path().generic_string() + "/",
           at.size() > 1 ? at[1].parent_path().generic_string() + "/"
                         : std::string("\x01")};
@@ -159,7 +145,7 @@ bool doc_preset_save(Doc& d, int layer, const char* path, bool whole,
       const bool carried =
           b && doc_word(d, b, "kind") == "behaviour" &&
           doc_among("stagger oscillator noise random", doc_word(d, b, "file"));
-      if (carried && !here.count(b)) carry(b);
+      if (carried && !here.count(b)) carry(b), walk.push_back(b);
       char* gone = carried
                        ? nullptr
                        : sqlite3_mprintf(
@@ -211,27 +197,54 @@ bool doc_preset_put(Doc& d, int layer, const char* path) {
            false;
   const auto roots = doc_preset_roots();
   if (!doc_preset_attach(d, path, true)) return false;
-  // SQL that creates a new layer for each behaviour in the preset and points
-  // the layer's _by links at it.
-  std::string carried;
+  // SQL that creates a new layer for each behaviour in the preset and remaps
+  // `_by` links on both the target layer and chained behaviours.
+  std::string carried, remap;
+  std::vector<int> carriedIds;
   sqlite3_stmt* q = nullptr;
   sqlite3_prepare_v2(
-      d.file, "select distinct layer from preset.keyframe where layer != 1", -1,
-      &q, nullptr);
+      d.file,
+      "select distinct layer from preset.keyframe where layer != 1 order by layer",
+      -1, &q, nullptr);
   while (q && sqlite3_step(q) == SQLITE_ROW) {
-    const int k = sqlite3_column_int(q, 0);
-    char* one = sqlite3_mprintf(
-        "insert into layer default values; insert into keyframe select "
-        "last_insert_rowid(), name, at, value, easing from preset.keyframe "
-        "where layer = %d;"
-        "update keyframe set value = (select max(id) from layer) where layer = "
-        "%d and name in (select name from preset.keyframe where layer = 1 and "
-        "name like '%%\\_by' escape '\\' and value = %d);",
-        k, layer, k);
-    carried += one;
-    sqlite3_free(one);
+    carriedIds.push_back(sqlite3_column_int(q, 0));
   }
   sqlite3_finalize(q);
+  if (!carriedIds.empty()) {
+    carried += "create temp table if not exists _motolii_preset_map(old_id integer primary key, new_id integer);"
+               "delete from _motolii_preset_map;";
+    char* selfMap = sqlite3_mprintf(
+        "insert into _motolii_preset_map values(1, %d);", layer);
+    carried += selfMap;
+    sqlite3_free(selfMap);
+    for (const int k : carriedIds) {
+      char* one = sqlite3_mprintf(
+          "insert into layer default values;"
+          "insert into _motolii_preset_map values(%d, last_insert_rowid());"
+          "insert into keyframe select "
+          "(select new_id from _motolii_preset_map where old_id = %d), "
+          "name, at, case "
+          "typeof(value) when 'text' then replace(replace(value, '{motolii}/', "
+          "%Q), '{own}/', %Q) else value end, easing from preset.keyframe where "
+          "layer = %d;",
+          k, k, roots.first.c_str(), roots.second.c_str(), k);
+      carried += one;
+      sqlite3_free(one);
+    }
+    char* remapSql = sqlite3_mprintf(
+        "update keyframe set value = (select m.new_id from _motolii_preset_map m "
+        "where m.old_id = cast(keyframe.value as integer)) "
+        "where layer in (select new_id from _motolii_preset_map) and "
+        "(layer != %d or name in (select name from preset.keyframe where "
+        "layer = 1 and name like '%%\\_by' escape '\\')) and "
+        "name like '%%\\_by' escape '\\' and "
+        "exists (select 1 from _motolii_preset_map m where m.old_id = "
+        "cast(keyframe.value as integer));"
+        "drop table _motolii_preset_map;",
+        layer);
+    carried += remapSql;
+    sqlite3_free(remapSql);
+  }
   const bool ok = doc_change(
       d, sqlite3_mprintf(
              "delete from keyframe where layer = %d and name in (select name "
@@ -262,9 +275,10 @@ int doc_preset_paste(Doc& d, const char* path, double now, const char* also,
                      "and name in ('start', 'kind') and at = 0",
                      -1, &q, nullptr);
   while (q && sqlite3_step(q) == SQLITE_ROW) {
-    if (std::string((const char*)sqlite3_column_text(q, 0)) == "start")
+    const char* col = (const char*)sqlite3_column_text(q, 0);
+    if (col && std::string(col) == "start")
       was = sqlite3_column_double(q, 1);
-    else
+    else if (col)
       kind = true;
   }
   sqlite3_finalize(q);
@@ -336,7 +350,9 @@ bool doc_preset_keep(Doc& d, int layer, const std::string& name,
   if (name.empty() || name.find_first_of("/\\:") != std::string::npos)
     return d.error = "a preset's name is a file's name", false;
   std::error_code wrong;
-  const std::filesystem::path dir = doc_folders("looks").back();
+  const auto folders = doc_folders("looks");
+  if (folders.empty()) return d.error = "no looks folder available", false;
+  const std::filesystem::path dir = folders.back();
   std::filesystem::create_directories(dir, wrong);
   // For an effect's card, append the first number that makes the name unused,
   // so that each save is another preset.
@@ -367,7 +383,8 @@ int doc_pack(Doc& d, const std::string& folder, const std::string& name) {
            sqlite3_mprintf("select distinct value from keyframe where name = "
                            "'file' and typeof(value) = 'text'"),
            [&](sqlite3_stmt* q) {
-             files.push_back((const char*)sqlite3_column_text(q, 0));
+             if (const char* txt = (const char*)sqlite3_column_text(q, 0))
+               files.push_back(txt);
            });
   const auto roots = doc_preset_roots();
   sqlite3* pack = nullptr;

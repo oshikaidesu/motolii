@@ -4,12 +4,65 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 
 import 'package:motolii/storage/host_platform.dart'
-    show homeFolder, hostHasProgram, hostIsMacOS, hostIsWindows, slashed;
+    show
+        homeFolder,
+        hostIsLinux,
+        hostIsMacOS,
+        hostIsWindows,
+        resolveProgramPath,
+        slashed;
 
-/// Opens [path] in the app that owns it.
-Future<ProcessResult> openInHost(String path) => hostIsWindows
-    ? Process.run('explorer', [path.replaceAll('/', r'\')])
-    : Process.run('open', [path]);
+String _normalizeLocalPath(String path) {
+  final trimmed = path.trim();
+  if (trimmed.isEmpty) return trimmed;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  return File(trimmed).absolute.path;
+}
+
+/// Opens [path] in the app that owns it across macOS, Windows, and Linux.
+Future<ProcessResult> openInHost(String path) {
+  final resolved = _normalizeLocalPath(path);
+  if (hostIsWindows) {
+    final isWeb =
+        resolved.startsWith('http://') || resolved.startsWith('https://');
+    return Process.run('explorer', [
+      isWeb ? resolved : resolved.replaceAll('/', r'\'),
+    ]);
+  }
+  if (hostIsLinux) {
+    return Process.run('xdg-open', [resolved]);
+  }
+  return Process.run('open', [resolved]);
+}
+
+List<String> _splitCommandWords(String raw) {
+  final out = <String>[];
+  final buf = StringBuffer();
+  String? quote;
+  for (var i = 0; i < raw.length; i++) {
+    final ch = raw[i];
+    if (quote != null) {
+      if (ch == quote) {
+        quote = null;
+      } else {
+        buf.write(ch);
+      }
+    } else if (ch == '"' || ch == "'") {
+      quote = ch;
+    } else if (ch.trim().isEmpty) {
+      if (buf.isNotEmpty) {
+        out.add(buf.toString());
+        buf.clear();
+      }
+    } else {
+      buf.write(ch);
+    }
+  }
+  if (buf.isNotEmpty) out.add(buf.toString());
+  return out;
+}
 
 bool _editorChecked = false;
 ({String name, List<String> command})? _cachedEditor;
@@ -19,10 +72,13 @@ bool _editorChecked = false;
       (Platform.environment['VISUAL'] ?? Platform.environment['EDITOR'] ?? '')
           .trim();
   if (env.isNotEmpty) {
-    final parts = env.split(RegExp(r'\s+'));
-    if (parts.isNotEmpty && hostHasProgram(parts.first)) {
-      final base = slashed(parts.first).split('/').last;
-      return (name: base, command: parts);
+    final parts = _splitCommandWords(env);
+    if (parts.isNotEmpty) {
+      final exe = resolveProgramPath(parts.first);
+      if (exe != null) {
+        final base = slashed(parts.first).split('/').last;
+        return (name: base, command: [exe, ...parts.skip(1)]);
+      }
     }
   }
   if (hostIsMacOS) {
@@ -52,7 +108,9 @@ bool _editorChecked = false;
     ('Windsurf', 'windsurf'),
   ];
   for (final (name, bin) in clis) {
-    if (hostHasProgram(bin)) return (name: name, command: [bin]);
+    if (resolveProgramPath(bin) case final exe?) {
+      return (name: name, command: [exe]);
+    }
   }
   return null;
 }
@@ -69,15 +127,86 @@ bool _editorChecked = false;
 String externalEditorName() => _detectedEditor()?.name ?? 'Editor';
 
 /// Opens [path] in the detected external IDE, falling back to the OS default app.
-Future<ProcessResult> openInEditor(String path) {
+Future<ProcessResult> openInEditor(String path) async {
   final ed = _detectedEditor();
   if (ed == null) return openInHost(path);
-  return Process.run(ed.command.first, [...ed.command.skip(1), path]);
+  final resolved = File(path).absolute.path;
+  final args = [...ed.command.skip(1), resolved];
+  if (hostIsWindows) {
+    var exe = resolveProgramPath(ed.command.first) ?? ed.command.first;
+    var lower = exe.toLowerCase();
+    // Prefer the real native `.exe` beside VS Code / Cursor `.cmd` shims so
+    // `cmd.exe` never touches arguments at all.
+    if (lower.endsWith('.cmd') || lower.endsWith('.bat')) {
+      final normalized = exe.replaceAll(r'\', '/');
+      final binIdx = normalized.toLowerCase().lastIndexOf('/bin/');
+      if (binIdx > 0) {
+        final stem = normalized
+            .substring(binIdx + 5)
+            .replaceFirst(RegExp(r'\.(cmd|bat)$', caseSensitive: false), '');
+        final parent = normalized.substring(0, binIdx);
+        for (final cand in [
+          '$parent/$stem.exe',
+          '$parent/${stem[0].toUpperCase()}${stem.substring(1)}.exe',
+        ]) {
+          if (File(cand).existsSync()) {
+            exe = cand;
+            lower = exe.toLowerCase();
+            break;
+          }
+        }
+      }
+    }
+    if (lower.endsWith('.cmd') || lower.endsWith('.bat')) {
+      // Reject characters that cmd.exe interprets even inside double quotes (`%`, `"`, CR/LF, NUL),
+      // and wrap every argument in quotes so `&`, `|`, `^`, `<`, `>` cannot split commands.
+      for (final arg in args) {
+        if (arg.contains('"') ||
+            arg.contains('%') ||
+            arg.contains('\r') ||
+            arg.contains('\n') ||
+            arg.contains('\x00')) {
+          return openInHost(path);
+        }
+      }
+      final env = <String, String>{
+        'MOTOLII_ED_BIN': exe,
+        for (var i = 0; i < args.length; i++)
+          'MOTOLII_ED_ARG_$i': '"${args[i]}"',
+      };
+      final argExpr = [
+        for (var i = 0; i < args.length; i++) '\$env:MOTOLII_ED_ARG_$i',
+      ].join(', ');
+      final proc = await Process.start(
+        'powershell',
+        [
+          '-NoProfile',
+          '-Command',
+          '& \$env:MOTOLII_ED_BIN${argExpr.isEmpty ? '' : ' @($argExpr)'}',
+        ],
+        environment: env,
+        mode: ProcessStartMode.detached,
+      );
+      return ProcessResult(proc.pid, 0, '', '');
+    }
+    final proc = await Process.start(
+      exe,
+      args,
+      mode: ProcessStartMode.detached,
+    );
+    return ProcessResult(proc.pid, 0, '', '');
+  }
+  final proc = await Process.start(
+    ed.command.first,
+    args,
+    mode: ProcessStartMode.detached,
+  );
+  return ProcessResult(proc.pid, 0, '', '');
 }
 
 /// Opens the folder [path] in the Finder (Explorer on Windows), making it, and any folder above it, first if it is not
 /// there.
-Future<ProcessResult> openFolderInHost(String path) {
+Future<ProcessResult> openFolderInHost(String path) async {
   final folder = Directory(path)..createSync(recursive: true);
   return openInHost(folder.path);
 }
@@ -87,7 +216,9 @@ Future<String?> pickFolder({String prompt = 'Choose a folder'}) async {
   final raw = await getDirectoryPath(confirmButtonText: prompt);
   if (raw == null) return null;
   final path = slashed(raw.trim());
-  return path.isEmpty ? null : path.replaceFirst(RegExp(r'/$'), '');
+  if (path.isEmpty) return null;
+  if (path == '/' || RegExp(r'^[A-Za-z]:/$').hasMatch(path)) return path;
+  return path.replaceFirst(RegExp(r'/$'), '');
 }
 
 /// Asks the user to pick an existing file with the system dialog. Returns the path, or null if cancelled.

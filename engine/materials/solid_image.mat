@@ -9,6 +9,7 @@ material {
         uv0
     ],
     shadingModel : ${SHADE},
+    variantFilter : [ skinning ],
     specularAntiAliasing : true,
     reflections : ${REFL},
     blending : masked,

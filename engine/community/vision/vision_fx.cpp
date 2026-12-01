@@ -15,6 +15,8 @@
 #include <vector>
 
 #include "base/hash.h"
+#include "community/isf/isf.h"
+#include "gpu/screen_interop.h"
 #include "shelf/shelf_folders.h"
 
 namespace motolii {
@@ -26,13 +28,7 @@ namespace backend = filament::backend;
 namespace {
 
 std::string vision_path(const std::string& entry) {
-  std::string p = fx_entry_path(entry);
-  const size_t tilde = p.rfind('~'), slash = p.rfind('/');
-  if (tilde != std::string::npos && (slash == std::string::npos || tilde > slash)) {
-    const size_t dot = p.find('.', tilde);
-    if (dot != std::string::npos) p.erase(tilde, dot - tilde);
-  }
-  return p;
+  return fx_source(fx_entry_path(entry));
 }
 
 }  // namespace
@@ -108,6 +104,8 @@ void premultiply(std::vector<uint8_t>& px) {
 
 VisionFxRun::~VisionFxRun() {
   if (stage && stage->engine) {
+    const bool hadTex = read_tex != nullptr || out_tex != nullptr;
+    if (hadTex) interop::invalidate_textures(stage->engine);
     if (read_rt) stage->engine->destroy(read_rt);
     if (read_tex) stage->engine->destroy(read_tex);
     if (out_tex) stage->engine->destroy(out_tex);
@@ -139,10 +137,11 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
       r.lastHash = 0;
     }
   }
-  if (!r.valid || !from || !w || !h)
-    return screen_place(s, from, to, w, h, nullptr);
+  if (!from || !w || !h) return;
+  if (!r.valid) return screen_place(s, from, to, w, h, nullptr);
 
   if (!r.read_tex || r.read_w != w || r.read_h != h) {
+    if (r.read_tex) interop::invalidate_textures(s.engine);
     if (r.read_rt) s.engine->destroy(r.read_rt), r.read_rt = nullptr;
     if (r.read_tex) s.engine->destroy(r.read_tex), r.read_tex = nullptr;
     r.read_tex =
@@ -174,8 +173,9 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
       (float)(numbers ? numbers(key, "threshold", 0.35) : 0.35);
   const float feather = (float)(numbers ? numbers(key, "feather", 2.0) : 2.0);
   const bool invert = (numbers ? numbers(key, "invert", 0.0) : 0.0) > 0.5;
+  const double defOutput = (r.spec.outputKind == "rgb") ? 2.0 : 0.0;
   const int outputMode =
-      (int)std::lround(numbers ? numbers(key, "output", 0.0) : 0.0);
+      (int)std::lround(numbers ? numbers(key, "output", defOutput) : defOutput);
 
   uint64_t hKey = fnv1a64(inPixels.data(), inPixels.size());
   hKey = fnv1a64(&threshold, sizeof threshold, hKey);
@@ -244,7 +244,10 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
 
   const bool needTex = !r.out_tex || r.out_w != w || r.out_h != h;
   if (needTex) {
-    if (r.out_tex) s.engine->destroy(r.out_tex), r.out_tex = nullptr;
+    if (r.out_tex) {
+      interop::invalidate_textures(s.engine);
+      s.engine->destroy(r.out_tex), r.out_tex = nullptr;
+    }
     r.out_tex =
         Texture::Builder()
             .width(w)

@@ -33,6 +33,8 @@ final class LiveTexture: NSObject, FlutterTexture {
   private let front: () -> UnsafeMutableRawPointer?
   private let frames: () -> UInt64
   private let textures: FlutterTextureRegistry
+  private let callLock = NSLock()
+  private var stopped = false
   private(set) var id: Int64 = -1
   private var seen: UInt64 = 0
 
@@ -45,18 +47,32 @@ final class LiveTexture: NSObject, FlutterTexture {
   }
 
   func check() {
-    let now = frames()
-    if now != seen {
-      seen = now
-      textures.textureFrameAvailable(id)
-    }
+    let notify: Bool = {
+      callLock.lock()
+      defer { callLock.unlock() }
+      if stopped { return false }
+      let now = frames()
+      if now != seen {
+        seen = now
+        return true
+      }
+      return false
+    }()
+    if notify { textures.textureFrameAvailable(id) }
   }
 
   func stop() {
+    // Serialize with any in-flight copyPixelBuffer()/check() before caller closes the engine.
+    callLock.lock()
+    stopped = true
+    callLock.unlock()
     textures.unregisterTexture(id)
   }
 
   func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
+    callLock.lock()
+    defer { callLock.unlock() }
+    if stopped { return nil }
     guard let p = front() else { return nil }
     return Unmanaged<CVPixelBuffer>.fromOpaque(p)
   }
@@ -128,17 +144,19 @@ enum StageTexture {
     let channel = FlutterMethodChannel(name: "motolii/stage", binaryMessenger: registrar.messenger)
     channel.setMethodCallHandler { call, result in
       if call.method == "stop" {
-        stopAllTextures()
-        if let a = call.arguments as? [String: Any], let handle = a["handle"] as? Int,
-           let inside = UnsafeMutableRawPointer(bitPattern: handle)
-        {
-          if let lib = activeLib, activeHandle == inside, let t = dlsym(lib, "motolii_finished") {
-            unsafeBitCast(t, to: FinishedFn.self)(inside, { _ in }, nil)
+        let target: UnsafeMutableRawPointer? = {
+          if let a = call.arguments as? [String: Any], let handle = a["handle"] as? Int {
+            return UnsafeMutableRawPointer(bitPattern: handle)
           }
-          if activeHandle == inside {
-            activeHandle = nil
-            activeLib = nil
+          return nil
+        }()
+        if target == nil || activeHandle == target {
+          stopAllTextures()
+          if let lib = activeLib, let cur = activeHandle, let t = dlsym(lib, "motolii_finished") {
+            unsafeBitCast(t, to: FinishedFn.self)(cur, { _ in }, nil)
           }
+          activeHandle = nil
+          activeLib = nil
         }
         result(nil)
         return
@@ -170,10 +188,20 @@ enum StageTexture {
         return
       }
       let frontName = a["front"] as? String ?? "motolii_front", framesName = a["frames"] as? String ?? "motolii_frames"
-      shared[frontName]?.stop()
-      shared[frontName] = nil
-      if let h = dlopen(lib, RTLD_NOW), let f = dlsym(h, frontName), let n = dlsym(h, framesName) {
-        let front = unsafeBitCast(f, to: FrontFn.self), frames = unsafeBitCast(n, to: FramesFn.self), inside = UnsafeMutableRawPointer(bitPattern: handle)
+      let inside = UnsafeMutableRawPointer(bitPattern: handle)
+      if let prevHandle = activeHandle, prevHandle != inside {
+        stopAllTextures()
+        if let prevLib = activeLib, let t = dlsym(prevLib, "motolii_finished") {
+          unsafeBitCast(t, to: FinishedFn.self)(prevHandle, { _ in }, nil)
+        }
+        activeHandle = nil
+        activeLib = nil
+      } else {
+        shared[frontName]?.stop()
+        shared[frontName] = nil
+      }
+      if let h = dlopen(lib, RTLD_NOLOAD | RTLD_NOW) ?? dlopen(lib, RTLD_NOW), let f = dlsym(h, frontName), let n = dlsym(h, framesName) {
+        let front = unsafeBitCast(f, to: FrontFn.self), frames = unsafeBitCast(n, to: FramesFn.self)
         activeLib = h
         activeHandle = inside
         shared[frontName] = LiveTexture(textures: registrar.textures, front: { front(inside) }, frames: { frames(inside) })

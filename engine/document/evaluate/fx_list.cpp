@@ -6,6 +6,8 @@
 #include <cmath>
 #include <filesystem>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <sstream>
 
 #include "base/file_read.h"
@@ -16,6 +18,7 @@
 #include "community/quickjs/script.h"
 #include "community/three/solid_three.h"
 #include "community/vision/vision_fx.h"
+#include "community/worker/worker_fx.h"
 #include "document/cards.h"
 #include "document/document.h"
 #include "document/edit/keys_put.h"
@@ -56,12 +59,15 @@ static std::string vism_first_about(const std::string& stepPath) {
   return "";
 }
 
-const VismPack* doc_vism_pack(const std::string& file) {
+std::shared_ptr<const VismPack> doc_vism_pack(const std::string& file) {
   if (!vism_pack_is(file)) return nullptr;
   const std::string path = fx_source(fx_entry_path(file));
-  static std::map<std::string, VismPack> cache;
-  VismPack& p = cache[path];
-  if (p.stamp >= 0 && p.seen == files_changed()) return &p;
+  static std::mutex cacheLock;
+  static std::map<std::string, std::shared_ptr<VismPack>> cache;
+  std::lock_guard<std::mutex> guard(cacheLock);
+  auto& slot = cache[path];
+  const int curSeen = files_changed();
+  if (slot && slot->stamp >= 0 && slot->seen == curSeen) return slot;
   std::error_code ec;
   const std::filesystem::path raw(path);
   const bool isManifest = raw.filename() == "vism.json";
@@ -70,40 +76,44 @@ const VismPack* doc_vism_pack(const std::string& file) {
   const bool hasManifest = std::filesystem::is_regular_file(manifest, ec);
   ec.clear();
   if (!hasManifest && !std::filesystem::is_directory(dir, ec))
-    return p.stamp >= 0 ? &p : nullptr;
+    return (slot && slot->stamp >= 0) ? slot : nullptr;
   const std::filesystem::path stampTarget = hasManifest ? manifest : dir;
   const long long stamp =
       (long long)std::filesystem::last_write_time(stampTarget, ec)
           .time_since_epoch()
           .count();
-  p.seen = files_changed();
-  if (ec) return p.stamp >= 0 ? &p : nullptr;
-  if (p.stamp == stamp) return &p;
+  if (ec) return (slot && slot->stamp >= 0) ? slot : nullptr;
+  if (slot && slot->stamp == stamp) {
+    auto updated = std::make_shared<VismPack>(*slot);
+    updated->seen = curSeen;
+    slot = updated;
+    return slot;
+  }
 
   const std::string folderStem = dir.extension() == ".vism"
                                      ? dir.stem().generic_string()
                                      : dir.filename().generic_string();
-  VismPack fresh;
-  fresh.stamp = stamp;
-  fresh.seen = files_changed();
-  fresh.name = folderStem;
+  auto fresh = std::make_shared<VismPack>();
+  fresh->stamp = stamp;
+  fresh->seen = curSeen;
+  fresh->name = folderStem;
 
   if (hasManifest) {
     const std::string text = read_text(manifest);
     rapidjson::Document doc;
     if (doc.Parse(text.c_str()).HasParseError() || !doc.IsObject())
-      return p.stamp >= 0 ? &p : nullptr;
+      return (slot && slot->stamp >= 0) ? slot : nullptr;
     if (doc.HasMember("name") && doc["name"].IsString() &&
         doc["name"].GetStringLength() > 0)
-      fresh.name = doc["name"].GetString();
+      fresh->name = doc["name"].GetString();
     if (doc.HasMember("about") && doc["about"].IsString() &&
         doc["about"].GetStringLength() > 0)
-      fresh.about = doc["about"].GetString();
+      fresh->about = doc["about"].GetString();
     if (doc.HasMember("ui") && doc["ui"].IsString() &&
         doc["ui"].GetStringLength() > 0) {
       const std::filesystem::path uiPath = dir / doc["ui"].GetString();
       if (std::filesystem::is_regular_file(uiPath, ec))
-        fresh.ui = uiPath.generic_string();
+        fresh->ui = uiPath.generic_string();
     }
     if (doc.HasMember("steps") && doc["steps"].IsArray()) {
       for (const auto& item : doc["steps"].GetArray()) {
@@ -112,43 +122,43 @@ const VismPack* doc_vism_pack(const std::string& file) {
         const std::filesystem::path resolved =
             rel.is_absolute() ? rel : (dir / rel);
         if (std::filesystem::is_regular_file(resolved, ec))
-          fresh.steps.push_back(resolved.generic_string());
+          fresh->steps.push_back(resolved.generic_string());
       }
     }
   }
-  if (fresh.ui.empty()) {
+  if (fresh->ui.empty()) {
     for (const std::filesystem::path& cand :
          {dir / "ui.js", dir / (folderStem + ".ui.js"), dir / "card.ui.js"}) {
       if (std::filesystem::is_regular_file(cand, ec)) {
-        fresh.ui = cand.generic_string();
+        fresh->ui = cand.generic_string();
         break;
       }
     }
   }
   // Convention-based entry lookup for `.vism` bundles without an explicit
   // `vism.json` steps list.
-  if (fresh.steps.empty()) {
+  if (fresh->steps.empty()) {
     for (const std::string& candName : std::initializer_list<std::string>{
              "main.js", "main.fs", "main.wgsl", "main.css", folderStem + ".js",
              folderStem + ".fs", folderStem + ".wgsl", folderStem + ".css"}) {
       const std::filesystem::path cand = dir / candName;
       if (std::filesystem::is_regular_file(cand, ec)) {
-        fresh.steps.push_back(cand.generic_string());
+        fresh->steps.push_back(cand.generic_string());
         break;
       }
     }
   }
-  if (fresh.about.empty() && !fresh.steps.empty())
-    fresh.about = vism_first_about(fresh.steps.front());
-  p = std::move(fresh);
-  return &p;
+  if (fresh->about.empty() && !fresh->steps.empty())
+    fresh->about = vism_first_about(fresh->steps.front());
+  slot = std::move(fresh);
+  return slot;
 }
 
 std::vector<std::string> doc_fx_expand(const std::vector<std::string>& list) {
   std::vector<std::string> out;
   out.reserve(list.size());
   for (const std::string& w : list) {
-    if (const VismPack* pack = doc_vism_pack(w)) {
+    if (const auto pack = doc_vism_pack(w)) {
       for (const std::string& step : pack->steps) out.push_back(step);
     } else {
       out.push_back(w);
@@ -207,7 +217,7 @@ bool doc_fx_files(const std::vector<std::string>& list) {
   // engine/community/absent_motion/absent_motion.h.
   // Filament's own settings belong to the stage.
   return std::any_of(list.begin(), list.end(), [](const std::string& w) {
-    if (const VismPack* pack = doc_vism_pack(w))
+    if (const auto pack = doc_vism_pack(w))
       return doc_fx_files(pack->steps);
     const std::string ext =
         std::filesystem::path(w).extension().generic_string();
@@ -230,7 +240,7 @@ std::vector<std::string> doc_fx_steps_with_ids(Doc& d, int layer) {
   for (const std::string& w : doc_fx_entries(d, layer)) {
     const std::string id = doc_fx_values_id(d, w);
     const std::string path = fx_entry_path(w);
-    if (const VismPack* pack = doc_vism_pack(path)) {
+    if (const auto pack = doc_vism_pack(path)) {
       for (const std::string& step : pack->steps) push_step(id, step);
     } else {
       push_step(id, path);
@@ -291,7 +301,7 @@ bool doc_fx(Doc& d, int layer, double at, bool most, Canvas2DFx& fx,
                               aviutl_is(w) ? aviutl_path(w) : fx_source(w)))
       ok = false, why = "there is no such file: " + w;
     // The ISF effect is converted to WGSL once and cached; see isf.cpp.
-    else if (!ae_plugin_is(w) && !vision_fx_is(w) &&
+    else if (!ae_plugin_is(w) && !vision_fx_is(w) && !worker_fx_is(w) &&
              std::filesystem::path(fx_source(w)).extension() != ".mat" &&
              isf_file(w).empty())
       ok = false, why = "the ISF effect could not be made WGSL: " + w;

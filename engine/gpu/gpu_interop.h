@@ -7,6 +7,7 @@
 // it needs the engine's private headers. It is part of libmotolii_door.a.
 #pragma once
 #include <functional>
+#include <string>
 
 namespace filament {
 class Engine;
@@ -26,4 +27,8 @@ void on_driver(filament::Engine*, std::function<void()> work);
 // (ThorVG submits at once) then sees that work as finished, not still waiting
 // in Filament's encoder.
 void submit(filament::Engine*);
+// Validates a WGSL shader module on Filament's WebGPU device inside a Dawn
+// validation error scope so bad shaders never hit Filament's panic postcondition.
+bool validate_wgsl(filament::Engine*, const char* wgsl,
+                   std::string* why = nullptr);
 }  // namespace interop

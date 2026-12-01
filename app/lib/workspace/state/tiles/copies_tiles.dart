@@ -2,13 +2,12 @@
 // Drawn in another isolate via TileQueue, cached in ~/Library/Caches/Motolii/tiles/,
 // and played on loop by TileMoving. Static expressions/relations automatically sweep
 // their most representative parameter via tellingKnob (same mechanism as Effects shelf).
+import 'package:motolii/bridge/engine_paths.dart' show motoliiShelves;
 import 'package:motolii/bridge/motolii.dart';
-import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
-import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
+import 'package:motolii/storage/host_platform.dart' show slashed;
 import 'package:motolii/storage/script_files.dart' show linesOf, writtenAt;
-import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/tiles/tile_knob.dart';
@@ -39,108 +38,106 @@ abstract final class CopiesTiles {
   static bool isPending(String file) => _tiles.isPending(home(file));
 
   /// Draws each file's tile at its cache path and returns the paths drawn.
-  static List<String> draw(String dir, List<(String, String)> files) {
-    final extras = <String>[];
-    final probe = makeTempFolder('motolii_copies_probe');
-    extras.add(probe);
-    try {
-      return drawTiles(dir, 'motolii_copies', files, (j) => j.$2, (
+  static List<String> draw(String dir, List<(String, String)> files) =>
+      drawTiles(dir, 'motolii_copies', files, (j) => j.$2, (
         m,
         job,
         home,
+        folder,
       ) {
         final (f, _) = job;
-        final target = _put(m, f, extras);
+        final target = _put(m, f, folder);
         if (target <= 0) return false;
-        // If the expression/relation stands still over tileMoments, automatically
-        // discover and sweep its most telling parameter via tellingKnob.
-        final sweep = autoSweepKnob(m, target, probe, file: f, dir: dir);
-        final base = home.substring(0, home.length - 4);
-        final pictures = <String>[];
-        for (final (k, at) in tileMoments.indexed) {
-          if (sweep case (final knob, final from, final to)) {
-            final u = k / (tileMoments.length - 1);
-            m.set(target, knob, easeAlong([from, to], u * u * (3 - 2 * u)));
-          }
-          if (m.at(at) && m.still('${base}_$k.png')) {
-            pictures.add('${base}_$k.png');
-          }
-        }
-        if (pictures.length >= tileMoments.length) {
-          if (hostIsMacOS) runTool('sips', ['-Z', '192', ...pictures]);
-          copyFile(pictures[tileStill], home);
-          ffmpeg([
-            '-i',
-            '${base}_%d.png',
-            '-q:v',
-            '6',
-            '-start_number',
-            '0',
-            '${base}_%d.jpg',
-          ]);
-        }
-        for (final p in pictures) {
-          deleteFile(p);
-        }
-        return pictures.length >= tileMoments.length;
+        final sweep = autoSweepKnob(m, target, folder, file: f, dir: dir);
+        return captureTileFrames(
+          m,
+          home,
+          onFrame: sweep == null
+              ? null
+              : (u) =>
+                    m.set(target, sweep.$1, easeAlong([sweep.$2, sweep.$3], u)),
+        );
       });
-    } finally {
-      for (final d in extras) {
-        try {
-          removeFolder(d);
-        } catch (_) {}
-      }
-    }
-  }
 
   static const _palette = ['ff5a5f', 'ffd166', '4ecdc4', '5b8cff', 'c084fc'];
+  static const _copyFill = 'ff5a5f ffd166 4ecdc4 5b8cff c084fc';
+
+  static const _relationProps = <String, Map<String, double>>{
+    'group.js': {
+      'js_y': 0.75,
+      'js_spread': 0.25,
+      'js_rotate': 35,
+      'js_lag': 0.12,
+    },
+    'follow.js': {'js_lag': 0.14},
+    'push.js': {'js_radius': 0.78},
+    'gravity.js': {'js_floor': -0.82, 'js_bounce': 0.72, 'js_gravity': 12.0},
+    'collide.js': {'js_room': 1.25},
+    'flock.js': {'js_face': 1, 'js_speed': 2.4},
+    'spring.js': {'js_mass': 0.45, 'js_damping': 2.2},
+  };
 
   /// Builds the tile's scene for expression/relation/CSS file [f].
   /// Returns the target layer ID (> 0) on success, or 0 if the engine rejected [f].
-  static int _put(Motolii m, String f, List<String> extras) {
+  static int _put(Motolii m, String f, String folder) {
     m
       ..say(0, 'behind', 'colour')
       ..say(0, 'background', '181c24');
 
-    final stem = f.split('/').last.toLowerCase();
+    final sf = slashed(f);
+    final stem = sf.split('/').last.toLowerCase();
+    if (sf.contains('/relations/')) return _putRelation(m, sf, stem);
+    if (sf.endsWith('.css')) return _putCss(m, sf, stem);
 
-    // 1. Relations (shelves/relations/*.js).
-    if (f.contains('/relations/')) {
-      return _putRelation(m, f, stem);
+    final dir = _shelvesRootOf(sf);
+    switch (stem) {
+      case 'wave.js':
+        return _addRepeated(
+          m,
+          dir,
+          sf,
+          size: 0.26,
+          copies: 7,
+          repeat: const {'js_StepX': 0.36},
+          props: const {
+            'js_wave_y': 0.45,
+            'js_wave_phase': 1.2,
+            'js_wave_speed': 1.4,
+            'js_wave_size': 0.3,
+          },
+        );
+      case 'rigid_body.js':
+      case 'wind.js':
+        return _putPhysics(m, dir, sf, isWind: stem == 'wind.js');
+      case 'away_from_dark.js':
+        return _putAwayFromDark(m, dir, sf);
+      case 'rise_to_sound.js':
+        return _putRiseToSound(m, dir, sf, folder);
     }
 
-    // 2. CSS layout / text animations (.css).
-    if (f.endsWith('.css')) {
-      return _putCss(m, f, stem);
-    }
+    final header = linesOf(f).take(14).join('\n');
+    final isTextFx =
+        stem.endsWith('_in.js') ||
+        stem.endsWith('_out.js') ||
+        stem.startsWith('print_') ||
+        stem == 'lyric.js' ||
+        stem == 'texflow.js' ||
+        header.contains('sourceText(') ||
+        header.contains('per-letter');
+    if (isTextFx) return _putTextExpression(m, sf, stem, header);
 
-    // 3. Special expressions whose defaults are all 0 or require companion layers (floor/audio/backdrop).
-    if (stem == 'wave.js') return _putWave(m, f);
-    if (stem == 'field.js') return _putField(m, f);
-    if (stem == 'rigid_body.js') return _putRigidBody(m, f);
-    if (stem == 'wind.js') return _putWind(m, f);
-    if (stem == 'away_from_dark.js') return _putAwayFromDark(m, f);
-    if (stem == 'rise_to_sound.js') return _putRiseToSound(m, f, extras);
-
-    // 4. Letter / text animators (fade/slide/bounce/spring/swing/print/lyric/texflow).
-    if (_isLetterAnimator(stem)) {
-      return _putLetterAnimator(m, f, stem);
-    }
-
-    // 5. Generic expression / distribution (Repeater, AE Grid/Ring/Stagger, Scale Assist,
-    //    Maze, Sunflower, Wave rows, Poster, and any user-added expression).
-    //    If static over time, autoSweepKnob picks and sweeps its telling parameter automatically.
-    final explicitCopies = _head(f, 'copies');
+    // Generic expression / distribution driven by file headers + autoSweepKnob.
+    final explicitCopies = _head(sf, 'copies');
     final single =
         explicitCopies == null &&
-        f.contains('/expressions/') &&
+        sf.contains('/expressions/') &&
         stem != 'repeater.js';
     final shape = _said(f, 'make shape') ?? (single ? 'rect' : 'circle');
     final t = m.add('shape', shape);
     final rawSize = _head(f, 'size') ?? 0.1;
     m
       ..say(t, 'fill', single ? 'ff6b8b ffd166' : 'ff5a5f')
-      ..say(t, 'copy_fill', 'ff5a5f ffd166 4ecdc4 5b8cff c084fc')
+      ..say(t, 'copy_fill', _copyFill)
       ..set(t, 'size', single ? 0.85 : (rawSize * 2.5).clamp(0.14, 0.6))
       ..set(t, 'copies', single ? 1 : (explicitCopies ?? 7));
     if (single) m.set(t, 'round', 0.18);
@@ -161,186 +158,74 @@ abstract final class CopiesTiles {
     return ok ? t : 0;
   }
 
-  static bool _isLetterAnimator(String stem) => const {
-    'bounce_in.js',
-    'fade_in.js',
-    'fade_out.js',
-    'fall_out.js',
-    'lyric.js',
-    'print_off.js',
-    'print_on.js',
-    'random_fade_in.js',
-    'random_fade_out.js',
-    'slide_in.js',
-    'slide_out.js',
-    'spring_in.js',
-    'swing_3d_in.js',
-    'swing_3d_out.js',
-    'texflow.js',
-  }.contains(stem);
-
-  static int _putLetterAnimator(Motolii m, String f, String stem) {
+  static int _putTextExpression(
+    Motolii m,
+    String f,
+    String stem,
+    String header,
+  ) {
     final t = m.add('text', defaultTextFont);
     final isOut = stem.endsWith('_out.js') || stem == 'print_off.js';
     m
       ..say(t, 'text', 'ABCDE')
       ..say(t, 'fill', 'ffffff')
-      ..say(t, 'copy_fill', 'ff5a5f ffd166 4ecdc4 5b8cff c084fc')
+      ..say(t, 'copy_fill', _copyFill)
       ..say(t, 'split', 'letters')
       ..set(t, 'size', 0.62)
       ..set(t, 'align', 0.5)
       ..set(t, 'duration', isOut ? 1.45 : 2.2);
     if (!_answered(m, m.later('fx_file', layer: t, word: f))) return 0;
-    if (stem.startsWith('slide_') ||
-        stem == 'bounce_in.js' ||
-        stem == 'spring_in.js' ||
-        stem == 'fall_out.js') {
-      m.set(t, 'js_far', 1.6);
-    }
+    if (header.contains('--track@far:')) m.set(t, 'js_far', 1.6);
     if (stem == 'lyric.js' || stem == 'texflow.js') {
-      m
-        ..set(t, 'js_distance', 1.2)
-        ..set(t, 'js_length', 0.5)
-        ..set(t, 'js_delay', 0.08);
+      _setProps(m, t, const {
+        'js_distance': 1.2,
+        'js_length': 0.5,
+        'js_delay': 0.08,
+      });
     }
     return t;
   }
 
-  static int _putWave(Motolii m, String f) {
-    final t = m.add('shape', 'circle');
-    m
-      ..say(t, 'fill', '4ecdc4')
-      ..say(t, 'copy_fill', 'ff5a5f ffd166 4ecdc4 5b8cff')
-      ..set(t, 'size', 0.26)
-      ..set(t, 'copies', 7);
-    final dir = f.substring(0, f.lastIndexOf('/expressions/'));
-    if (!_answered(
-      m,
-      m.later('fx_file', layer: t, word: '$dir/create/repeats/repeater.js'),
-    )) {
-      return 0;
-    }
-    m.set(t, 'js_StepX', 0.36);
-    if (!_answered(m, m.later('fx_file', layer: t, word: f))) return 0;
-    m
-      ..set(t, 'js_wave_y', 0.45)
-      ..set(t, 'js_wave_phase', 1.2)
-      ..set(t, 'js_wave_speed', 1.4)
-      ..set(t, 'js_wave_size', 0.3);
-    return t;
-  }
-
-  static int _putField(Motolii m, String f) {
-    final t0 = tileMoments.first, t1 = tileMoments.last;
-    final t = m.add('shape', 'circle');
-    m
-      ..say(t, 'fill', 'ffd166')
-      ..say(t, 'copy_fill', '5b8cff 4ecdc4 ffd166 ff5a5f')
-      ..set(t, 'size', 0.16)
-      ..set(t, 'copies', 25);
-    final dir = f.substring(0, f.lastIndexOf('/expressions/'));
-    if (!_answered(
-      m,
-      m.later('fx_file', layer: t, word: '$dir/create/repeats/repeater.js'),
-    )) {
-      return 0;
-    }
-    m
-      ..set(t, 'js_Columns', 5)
-      ..set(t, 'js_StepX', 0.44)
-      ..set(t, 'js_StepY', -0.44);
-    if (!_answered(m, m.later('fx_file', layer: t, word: f))) return 0;
-    m
-      ..set(t, 'js_field_radius', 0.85)
-      ..set(t, 'js_field_size', 1.6)
-      ..set(t, 'js_field_push', 0.32)
-      ..key(t, 'js_field_x', t0, -1.25)
-      ..key(t, 'js_field_x', t1, 1.25);
-    return t;
-  }
-
-  static int _putRigidBody(Motolii m, String f) {
+  static int _putPhysics(
+    Motolii m,
+    String dir,
+    String f, {
+    required bool isWind,
+  }) {
+    final rigid = isWind ? '$dir/expressions/rigid_body.js' : f;
     final floor = m.add('shape', 'rect');
     m
       ..say(floor, 'fill', '475569')
-      ..set(floor, 'size', 0.16)
+      ..set(floor, 'size', 0.15)
       ..set(floor, 'wide', 16)
-      ..set(floor, 'y', -0.82);
-    if (!_answered(m, m.later('fx_file', layer: floor, word: f))) return 0;
+      ..set(floor, 'y', -0.84);
+    if (!_answered(m, m.later('fx_file', layer: floor, word: rigid))) return 0;
     m.set(floor, 'js_mass', 0);
 
-    final boxes = m.add('shape', 'rect');
-    m
-      ..say(boxes, 'fill', 'ff5a5f')
-      ..say(boxes, 'copy_fill', 'ff5a5f ffd166 4ecdc4 5b8cff')
-      ..set(boxes, 'size', 0.34)
-      ..set(boxes, 'round', 0.12)
-      ..set(boxes, 'y', 0.55)
-      ..set(boxes, 'copies', 4);
-    final dir = f.substring(0, f.lastIndexOf('/expressions/'));
-    if (!_answered(
+    final boxes = _addRepeated(
       m,
-      m.later('fx_file', layer: boxes, word: '$dir/create/repeats/repeater.js'),
-    )) {
-      return 0;
-    }
-    m
-      ..set(boxes, 'js_StepX', 0.48)
-      ..set(boxes, 'js_StepY', 0.14)
-      ..set(boxes, 'js_Rotate', 14);
+      dir,
+      rigid,
+      shape: 'rect',
+      size: isWind ? 0.3 : 0.34,
+      copies: 4,
+      round: 0.12,
+      x: isWind ? -0.55 : null,
+      y: isWind ? -0.3 : 0.55,
+      repeat: isWind
+          ? const {'js_StepX': 0.34, 'js_StepY': 0.32}
+          : const {'js_StepX': 0.48, 'js_StepY': 0.14, 'js_Rotate': 14},
+      props: isWind
+          ? const {'js_gravity': 0.35, 'js_bounce': 0.4}
+          : const {'js_bounce': 0.65, 'js_gravity': 1.6},
+    );
+    if (boxes <= 0 || !isWind) return boxes;
     if (!_answered(m, m.later('fx_file', layer: boxes, word: f))) return 0;
-    m
-      ..set(boxes, 'js_bounce', 0.65)
-      ..set(boxes, 'js_gravity', 1.6);
+    _setProps(m, boxes, const {'js_wind': 24, 'js_lift': 7});
     return boxes;
   }
 
-  static int _putWind(Motolii m, String f) {
-    final dir = f.substring(0, f.lastIndexOf('/expressions/'));
-    final rigid = '$dir/expressions/rigid_body.js';
-    final floor = m.add('shape', 'rect');
-    m
-      ..say(floor, 'fill', '475569')
-      ..set(floor, 'size', 0.14)
-      ..set(floor, 'wide', 16)
-      ..set(floor, 'y', -0.85);
-    if (!_answered(m, m.later('fx_file', layer: floor, word: rigid))) {
-      return 0;
-    }
-    m.set(floor, 'js_mass', 0);
-
-    final boxes = m.add('shape', 'rect');
-    m
-      ..say(boxes, 'fill', '4ecdc4')
-      ..say(boxes, 'copy_fill', '4ecdc4 5b8cff c084fc ffd166')
-      ..set(boxes, 'size', 0.3)
-      ..set(boxes, 'round', 0.12)
-      ..set(boxes, 'x', -0.55)
-      ..set(boxes, 'y', -0.3)
-      ..set(boxes, 'copies', 4);
-    if (!_answered(
-      m,
-      m.later('fx_file', layer: boxes, word: '$dir/create/repeats/repeater.js'),
-    )) {
-      return 0;
-    }
-    m
-      ..set(boxes, 'js_StepX', 0.34)
-      ..set(boxes, 'js_StepY', 0.32);
-    if (!_answered(m, m.later('fx_file', layer: boxes, word: rigid))) {
-      return 0;
-    }
-    m
-      ..set(boxes, 'js_gravity', 0.35)
-      ..set(boxes, 'js_bounce', 0.4);
-    if (!_answered(m, m.later('fx_file', layer: boxes, word: f))) return 0;
-    m
-      ..set(boxes, 'js_wind', 24)
-      ..set(boxes, 'js_lift', 7);
-    return boxes;
-  }
-
-  static int _putAwayFromDark(Motolii m, String f) {
+  static int _putAwayFromDark(Motolii m, String dir, String f) {
     final t0 = tileMoments.first, t1 = tileMoments.last;
     m.say(0, 'background', 'e2e8f0');
     final dark = m.add('shape', 'circle');
@@ -349,37 +234,19 @@ abstract final class CopiesTiles {
       ..set(dark, 'size', 1.05)
       ..key(dark, 'x', t0, -1.1)
       ..key(dark, 'x', t1, 1.1);
-
-    final dots = m.add('shape', 'circle');
-    m
-      ..say(dots, 'fill', 'ff5a5f')
-      ..say(dots, 'copy_fill', 'ff5a5f 5b8cff 0ea5e9')
-      ..set(dots, 'size', 0.17)
-      ..set(dots, 'copies', 25);
-    final dir = f.substring(0, f.lastIndexOf('/expressions/'));
-    if (!_answered(
+    return _addRepeated(
       m,
-      m.later('fx_file', layer: dots, word: '$dir/create/repeats/repeater.js'),
-    )) {
-      return 0;
-    }
-    m
-      ..set(dots, 'js_Columns', 5)
-      ..set(dots, 'js_StepX', 0.45)
-      ..set(dots, 'js_StepY', -0.45);
-    if (!_answered(m, m.later('fx_file', layer: dots, word: f))) return 0;
-    m
-      ..set(dots, 'js_video', dark.toDouble())
-      ..set(dots, 'js_reach', 0.35)
-      ..set(dots, 'js_push', 0.85);
-    return dots;
+      dir,
+      f,
+      size: 0.17,
+      copies: 25,
+      repeat: const {'js_Columns': 5, 'js_StepX': 0.45, 'js_StepY': -0.45},
+      props: {'js_video': dark.toDouble(), 'js_reach': 0.35, 'js_push': 0.85},
+    );
   }
 
-  static int _putRiseToSound(Motolii m, String f, List<String> extras) {
-    final tmp = makeTempFolder('motolii_sound_tile');
-    extras.add(tmp);
-    final wav = '$tmp/pulse.wav';
-    // Generate a 2s frequency-sweeping pulsed tone so real FFT bars dance cleanly.
+  static int _putRiseToSound(Motolii m, String dir, String f, String folder) {
+    final wav = '$folder/pulse.wav';
     final made = ffmpeg([
       '-f',
       'lavfi',
@@ -387,43 +254,36 @@ abstract final class CopiesTiles {
       'aevalsrc=0.7*(0.5+0.5*sin(2*PI*2.2*t))*sin(2*PI*(180+700*t)*t):d=2:s=48000',
       wav,
     ]);
-    final bars = m.add('shape', 'rect');
-    m
-      ..say(bars, 'fill', '4ecdc4')
-      ..say(bars, 'copy_fill', '5b8cff 4ecdc4 ffd166 ff5a5f')
-      ..set(bars, 'size', 0.24)
-      ..set(bars, 'wide', 0.7)
-      ..set(bars, 'y', -0.45)
-      ..set(bars, 'copies', 8);
-    final dir = f.substring(0, f.lastIndexOf('/expressions/'));
-    if (!_answered(
+    final bars = _addRepeated(
       m,
-      m.later('fx_file', layer: bars, word: '$dir/create/repeats/repeater.js'),
-    )) {
-      return 0;
-    }
-    m.set(bars, 'js_StepX', 0.32);
-    if (!_answered(m, m.later('fx_file', layer: bars, word: f))) return 0;
-    if (made != null && made.exitCode == 0 && existsFile(wav)) {
+      dir,
+      f,
+      shape: 'rect',
+      size: 0.24,
+      copies: 8,
+      wide: 0.7,
+      y: -0.45,
+      repeat: const {'js_StepX': 0.32},
+    );
+    if (bars > 0 && made != null && made.exitCode == 0 && existsFile(wav)) {
       final audio = m.add('video', wav);
-      m
-        ..set(bars, 'js_sound', audio.toDouble())
-        ..set(bars, 'js_start', 100)
-        ..set(bars, 'js_end', 1800)
-        ..set(bars, 'js_height', 520);
+      _setProps(m, bars, {
+        'js_sound': audio.toDouble(),
+        'js_start': 100,
+        'js_end': 1800,
+        'js_height': 520,
+      });
     }
     return bars;
   }
 
   static int _putCss(Motolii m, String f, String stem) {
     final t0 = tileMoments.first, t1 = tileMoments.last;
-    final isGroupCss =
-        stem.contains('flex') ||
+    if (stem.contains('flex') ||
         stem.contains('grid') ||
-        stem.contains('bento');
-    if (isGroupCss) {
+        stem.contains('bento')) {
       final grp = m.add('shape', 'null');
-      final cards = <int>[];
+      int? firstCard;
       for (final hex in const ['ff5a5f', '4ecdc4', 'ffd166', '7c83fd']) {
         final card = m.add('shape', 'rect');
         m
@@ -431,19 +291,19 @@ abstract final class CopiesTiles {
           ..say(card, 'fill', hex)
           ..set(card, 'size', 0.46)
           ..set(card, 'round', 0.14);
-        cards.add(card);
+        firstCard ??= card;
       }
       // Animate one item's scale so live Flexbox/Grid reflow is clearly visible.
       m
-        ..key(cards.first, 'scale_x', t0, 0.7)
-        ..key(cards.first, 'scale_x', t1, 1.85);
+        ..key(firstCard!, 'scale_x', t0, 0.7)
+        ..key(firstCard, 'scale_x', t1, 1.85);
       return _answered(m, m.later('fx_file', layer: grp, word: f)) ? grp : 0;
     }
     final t = m.add('text', defaultTextFont);
     m
       ..say(t, 'text', 'HOP!')
       ..say(t, 'fill', 'f3f5f8')
-      ..say(t, 'copy_fill', 'ff5a5f ffd166 4ecdc4 5b8cff')
+      ..say(t, 'copy_fill', _copyFill)
       ..say(t, 'split', 'letters')
       ..set(t, 'size', 0.72)
       ..set(t, 'align', 0.5);
@@ -455,242 +315,208 @@ abstract final class CopiesTiles {
     final members = <int>[];
     int? leader;
 
-    List<int> addRow(
-      int count, {
-      String shape = 'circle',
-      double size = 0.28,
-      double gap = 0.42,
-      double y = 0,
-    }) {
-      final out = <int>[];
+    if (stem == 'letter.js') {
+      final txt = m.add('text', defaultTextFont);
+      final dir = _shelvesRootOf(f);
+      m
+        ..say(txt, 'text', 'WAVE')
+        ..say(txt, 'fill', '475569')
+        ..say(txt, 'split', 'letters')
+        ..set(txt, 'size', 0.66)
+        ..set(txt, 'align', 0.5);
+      _answered(
+        m,
+        m.later(
+          'fx_file',
+          layer: txt,
+          word: '$dir/expressions/hop_valhead.css',
+        ),
+      );
+      leader = txt;
+      members.addAll(_addRow(m, 4, size: 0.24, gap: 0.3));
+    } else if (stem == 'follow.js' || stem == 'push.js' || stem == 'look.js') {
+      final lead = m.add('shape', 'circle');
+      m
+        ..say(lead, 'fill', 'ff5a36')
+        ..set(lead, 'size', 0.34)
+        ..key(lead, 'x', 0.0, -0.85)
+        ..key(lead, 'x', 0.7, 0.35)
+        ..key(lead, 'x', 1.4, 0.85)
+        ..key(lead, 'y', 0.0, 0.52)
+        ..key(lead, 'y', 0.7, -0.52)
+        ..key(lead, 'y', 1.4, 0.45);
+      if (stem == 'look.js') {
+        members
+          ..add(lead)
+          ..addAll(
+            _addRow(m, 4, shape: 'polygon', size: 0.3, gap: 0.48, y: -0.5),
+          );
+      } else {
+        leader = lead;
+        members.addAll(_addRow(m, 5, size: 0.24, gap: 0.34));
+      }
+    } else if (stem == 'orient.js' ||
+        stem == 'spring.js' ||
+        stem == 'collide.js') {
+      final shape = stem == 'orient.js' ? 'polygon' : 'circle';
+      final count = stem == 'collide.js' ? 6 : 3;
       for (var i = 0; i < count; i++) {
         final id = m.add('shape', shape);
         m
           ..say(id, 'fill', _palette[i % _palette.length])
-          ..set(id, 'size', size)
-          ..set(id, 'x', (i - (count - 1) / 2) * gap)
-          ..set(id, 'y', y);
+          ..set(id, 'size', 0.34);
         if (shape == 'polygon') m.set(id, 'points', 3);
-        if (shape == 'rect') m.set(id, 'round', 0.16);
-        out.add(id);
-      }
-      return out;
-    }
-
-    switch (stem) {
-      case 'follow.js':
-        leader = m.add('shape', 'circle');
-        m
-          ..say(leader, 'fill', 'ff5a36')
-          ..set(leader, 'size', 0.34)
-          ..key(leader, 'x', 0.0, -0.85)
-          ..key(leader, 'x', 1.4, 0.85)
-          ..key(leader, 'y', 0.0, 0.55)
-          ..key(leader, 'y', 0.7, -0.55)
-          ..key(leader, 'y', 1.4, 0.55);
-        for (var i = 0; i < 4; i++) {
-          final id = m.add('shape', 'circle');
-          m
-            ..say(id, 'fill', _palette[(i + 1) % _palette.length])
-            ..set(id, 'size', 0.24);
-          members.add(id);
-        }
-      case 'push.js':
-        leader = m.add('shape', 'circle');
-        m
-          ..say(leader, 'fill', 'ff5a36')
-          ..set(leader, 'size', 0.36)
-          ..key(leader, 'x', 0.0, -0.95)
-          ..key(leader, 'x', 1.4, 0.95)
-          ..key(leader, 'y', 0.0, -0.45)
-          ..key(leader, 'y', 1.4, 0.45);
-        const pts = [
-          (-0.4, 0.28),
-          (0.0, 0.34),
-          (0.4, 0.24),
-          (-0.36, -0.26),
-          (0.05, -0.3),
-          (0.42, -0.22),
-        ];
-        for (final (i, (px, py)) in pts.indexed) {
-          final id = m.add('shape', 'circle');
-          m
-            ..say(id, 'fill', _palette[(i + 1) % _palette.length])
-            ..set(id, 'size', 0.24)
-            ..set(id, 'x', px)
-            ..set(id, 'y', py);
-          members.add(id);
-        }
-      case 'orient.js':
-        for (var i = 0; i < 3; i++) {
-          final id = m.add('shape', 'polygon');
-          final oy = (i - 1) * 0.52;
-          m
-            ..say(id, 'fill', _palette[i % _palette.length])
-            ..set(id, 'points', 3)
-            ..set(id, 'size', 0.34)
-            ..key(id, 'x', 0.0, -0.85)
-            ..key(id, 'x', 0.7, 0.0)
-            ..key(id, 'x', 1.4, 0.85)
-            ..key(id, 'y', 0.0, oy - 0.32)
-            ..key(id, 'y', 0.7, oy + 0.38)
-            ..key(id, 'y', 1.4, oy - 0.32);
-          members.add(id);
-        }
-      case 'look.js':
-        final lead = m.add('shape', 'circle');
-        m
-          ..say(lead, 'fill', 'ff5a36')
-          ..set(lead, 'size', 0.34)
-          ..key(lead, 'x', 0.0, -0.65)
-          ..key(lead, 'x', 0.7, 0.65)
-          ..key(lead, 'x', 1.4, -0.35)
-          ..key(lead, 'y', 0.0, 0.55)
-          ..key(lead, 'y', 0.7, -0.55)
-          ..key(lead, 'y', 1.4, 0.45);
-        members.add(lead);
-        for (final (i, (px, py)) in const [
-          (-0.72, -0.62),
-          (0.72, -0.62),
-          (-0.72, 0.62),
-          (0.72, 0.62),
-        ].indexed) {
-          final id = m.add('shape', 'polygon');
-          m
-            ..say(id, 'fill', _palette[(i + 1) % _palette.length])
-            ..set(id, 'points', 3)
-            ..set(id, 'size', 0.32)
-            ..set(id, 'x', px)
-            ..set(id, 'y', py);
-          members.add(id);
-        }
-      case 'gravity.js':
-        members.addAll(addRow(5, size: 0.28, gap: 0.38, y: 0.65));
-      case 'collide.js':
-        for (var i = 0; i < 6; i++) {
-          final id = m.add('shape', 'circle');
+        if (stem == 'collide.js') {
           final sx = (i.isEven ? -0.8 : 0.8) * (0.7 + (i % 3) * 0.15);
-          final sy = (i < 3 ? 0.55 : -0.55);
+          final sy = i < 3 ? 0.55 : -0.55;
           m
-            ..say(id, 'fill', _palette[i % _palette.length])
-            ..set(id, 'size', 0.36)
             ..key(id, 'x', t0, sx)
             ..key(id, 'x', t1, 0.0)
             ..key(id, 'y', t0, sy)
             ..key(id, 'y', t1, 0.0);
-          members.add(id);
-        }
-      case 'flock.js':
-        for (var i = 0; i < 8; i++) {
-          final id = m.add('shape', 'polygon');
+        } else {
+          final oy = (i - 1) * 0.52;
           m
-            ..say(id, 'fill', _palette[i % _palette.length])
-            ..set(id, 'points', 3)
-            ..set(id, 'size', 0.24)
-            ..set(id, 'x', ((i % 4) - 1.5) * 0.45)
-            ..set(id, 'y', (i < 4 ? 0.35 : -0.35));
-          members.add(id);
+            ..key(id, 'x', 0.0, -0.8)
+            ..key(id, 'x', stem == 'spring.js' ? 0.25 + i * 0.08 : 1.4, 0.75);
+          if (stem == 'orient.js') {
+            m
+              ..key(id, 'y', 0.0, oy - 0.32)
+              ..key(id, 'y', 0.7, oy + 0.38)
+              ..key(id, 'y', 1.4, oy - 0.32);
+          } else {
+            m.set(id, 'y', oy);
+          }
         }
-      case 'spring.js':
-        for (var i = 0; i < 3; i++) {
-          final id = m.add('shape', 'circle');
-          final sy = (i - 1) * 0.52;
-          m
-            ..say(id, 'fill', _palette[i % _palette.length])
-            ..set(id, 'size', 0.34)
-            ..set(id, 'y', sy)
-            ..key(id, 'x', 0.0, -0.75)
-            ..key(id, 'x', 0.25 + i * 0.08, 0.65);
-          members.add(id);
-        }
-      case 'letter.js':
-        final txt = m.add('text', defaultTextFont);
-        final dir = f.substring(0, f.lastIndexOf('/relations/'));
-        m
-          ..say(txt, 'text', 'WAVE')
-          ..say(txt, 'fill', '475569')
-          ..say(txt, 'split', 'letters')
-          ..set(txt, 'size', 0.66)
-          ..set(txt, 'align', 0.5);
-        _answered(
+        members.add(id);
+      }
+    } else {
+      final isRect = const {
+        'group.js',
+        'row.js',
+        'shove.js',
+        'turns.js',
+      }.contains(stem);
+      final shape = stem == 'flock.js'
+          ? 'polygon'
+          : (isRect ? 'rect' : 'circle');
+      members.addAll(
+        _addRow(
           m,
-          m.later(
-            'fx_file',
-            layer: txt,
-            word: '$dir/expressions/hop_valhead.css',
-          ),
-        );
-        leader = txt;
-        members.addAll(addRow(4, size: 0.24, gap: 0.3));
-      case 'group.js':
-      case 'row.js':
-      case 'shove.js':
-      case 'turns.js':
-        members.addAll(addRow(5, shape: 'rect', size: 0.28, gap: 0.36));
-      default:
-        // Covers Around, Swell, Wave, Stay, and any newly added user relation;
-        // if static, autoSweepKnob finds and sweeps the most telling parameter.
-        members.addAll(addRow(6, size: 0.26, gap: 0.34));
+          stem == 'flock.js' ? 6 : 5,
+          shape: shape,
+          size: 0.27,
+          gap: 0.36,
+          y: stem == 'gravity.js' ? 0.65 : 0,
+        ),
+      );
     }
 
     final rel = m.add('behaviour', 'relate');
     m
       ..say(rel, 'script', f)
       ..set(rel, 'strength', 1.0);
-    final okRel = _answered(
-      m,
-      m.later('relate', layer: rel, word: members.join(' ')),
-    );
-    if (!okRel) return 0;
+    if (!_answered(m, m.later('relate', layer: rel, word: members.join(' ')))) {
+      return 0;
+    }
     if (leader != null) {
       _answered(m, m.later('lead', layer: rel, number: leader.toDouble()));
       m.set(rel, 'js_leader', leader.toDouble());
     }
-
-    // Minimal stage setup only where default 0 / companion falloff is required.
-    switch (stem) {
-      case 'group.js':
-        m
-          ..set(rel, 'js_y', 0.75)
-          ..set(rel, 'js_spread', 0.25)
-          ..set(rel, 'js_rotate', 35)
-          ..set(rel, 'js_lag', 0.12)
-          ..key(rel, 'strength', t0, 1.0)
-          ..key(rel, 'strength', t1, 0.0);
-      case 'follow.js':
-        m.set(rel, 'js_lag', 0.14);
-      case 'push.js':
-        m.set(rel, 'js_radius', 0.78);
-      case 'gravity.js':
-        m
-          ..set(rel, 'js_floor', -0.82)
-          ..set(rel, 'js_bounce', 0.72)
-          ..set(rel, 'js_gravity', 12.0);
-      case 'collide.js':
-        m.set(rel, 'js_room', 1.25);
-      case 'flock.js':
-        m
-          ..set(rel, 'js_face', 1)
-          ..set(rel, 'js_speed', 2.4);
-      case 'spring.js':
-        m
-          ..set(rel, 'js_mass', 0.45)
-          ..set(rel, 'js_damping', 2.2);
-      case 'stay.js':
-        final falloff = m.add('shape', 'circle');
-        m
-          ..say(falloff, 'fill', 'none')
-          ..say(falloff, 'stroke', '4ecdc4')
-          ..set(falloff, 'stroke_width', 4)
-          ..set(falloff, 'size', 0.75)
-          ..key(falloff, 'x', t0, -1.15)
-          ..key(falloff, 'x', t1, 1.15);
-        m
-          ..set(rel, 'falloff', falloff.toDouble())
-          ..set(rel, 'js_grow', 1.9)
-          ..set(rel, 'js_lift', 0.35);
+    if (_relationProps[stem] case final props?) _setProps(m, rel, props);
+    if (stem == 'group.js') {
+      m
+        ..key(rel, 'strength', t0, 1.0)
+        ..key(rel, 'strength', t1, 0.0);
+    } else if (stem == 'stay.js') {
+      final falloff = m.add('shape', 'circle');
+      m
+        ..say(falloff, 'fill', 'none')
+        ..say(falloff, 'stroke', '4ecdc4')
+        ..set(falloff, 'stroke_width', 4)
+        ..set(falloff, 'size', 0.75)
+        ..key(falloff, 'x', t0, -1.15)
+        ..key(falloff, 'x', t1, 1.15);
+      _setProps(m, rel, {
+        'falloff': falloff.toDouble(),
+        'js_grow': 1.9,
+        'js_lift': 0.35,
+      });
     }
     return rel;
+  }
+
+  static int _addRepeated(
+    Motolii m,
+    String dir,
+    String f, {
+    String shape = 'circle',
+    required double size,
+    required int copies,
+    double? wide,
+    double? round,
+    double? x,
+    double? y,
+    Map<String, double> repeat = const {},
+    Map<String, double> props = const {},
+  }) {
+    final t = m.add('shape', shape);
+    m
+      ..say(t, 'fill', '4ecdc4')
+      ..say(t, 'copy_fill', _copyFill)
+      ..set(t, 'size', size)
+      ..set(t, 'copies', copies.toDouble());
+    if (wide != null) m.set(t, 'wide', wide);
+    if (round != null) m.set(t, 'round', round);
+    if (x != null) m.set(t, 'x', x);
+    if (y != null) m.set(t, 'y', y);
+    if (!_answered(
+      m,
+      m.later('fx_file', layer: t, word: '$dir/create/repeats/repeater.js'),
+    )) {
+      return 0;
+    }
+    _setProps(m, t, repeat);
+    if (!_answered(m, m.later('fx_file', layer: t, word: f))) return 0;
+    _setProps(m, t, props);
+    return t;
+  }
+
+  static List<int> _addRow(
+    Motolii m,
+    int count, {
+    String shape = 'circle',
+    double size = 0.28,
+    double gap = 0.42,
+    double y = 0,
+  }) {
+    final out = <int>[];
+    for (var i = 0; i < count; i++) {
+      final id = m.add('shape', shape);
+      m
+        ..say(id, 'fill', _palette[i % _palette.length])
+        ..set(id, 'size', size)
+        ..set(id, 'x', (i - (count - 1) / 2) * gap)
+        ..set(id, 'y', y);
+      if (shape == 'polygon') m.set(id, 'points', 3);
+      if (shape == 'rect') m.set(id, 'round', 0.16);
+      out.add(id);
+    }
+    return out;
+  }
+
+  static void _setProps(Motolii m, int id, Map<String, double> props) {
+    for (final e in props.entries) {
+      m.set(id, e.key, e.value);
+    }
+  }
+
+  static String _shelvesRootOf(String f) {
+    for (final marker in const ['/expressions/', '/relations/']) {
+      final idx = f.lastIndexOf(marker);
+      if (idx >= 0) return f.substring(0, idx);
+    }
+    return motoliiShelves;
   }
 
   /// The number a header line sets, such as "// set size 0.03", or null when the header has none.
@@ -713,14 +539,6 @@ abstract final class CopiesTiles {
     return null;
   }
 
-  static bool _answered(Motolii m, int ticket) => _answer(m, ticket) == 1;
-
-  /// Waits for the engine's answer to request [ticket].
-  static int _answer(Motolii m, int ticket) {
-    var a = -1;
-    for (var n = 0; n < 2000 && (a = m.answer(ticket)) == -1; n++) {
-      pauseFor(const Duration(milliseconds: 5));
-    }
-    return a;
-  }
+  static bool _answered(Motolii m, int ticket) =>
+      waitTicketAnswer(m, ticket) == 1;
 }

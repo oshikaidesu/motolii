@@ -54,23 +54,30 @@ Future<List<AgentEntry>> agentRegistry(String ownFolder) async {
   final seenIds = {for (final a in custom) a.id};
   final text = await registryText(_registry, '$ownFolder/agents/registry.json');
   if (text == null) return custom;
-  final agents = (jsonDecode(text) as Map)['agents'] as List;
-  return [
-    ...custom,
-    for (final a in agents.cast<Map>())
-      if (_command(a['distribution'] as Map)
-          case (final line, final env, final method)
-          when !seenIds.contains('${a['id']}'))
-        AgentEntry(
-          '${a['id']}',
-          '${a['name']}',
-          line,
-          env,
-          description: '${a['description'] ?? ''}'.trim(),
-          method: method,
-          installed: method == 'binary' && hostHasProgram(line.first),
-        ),
-  ];
+  try {
+    final decoded = jsonDecode(text);
+    if (decoded is! Map || decoded['agents'] is! List) return custom;
+    final agents = decoded['agents'] as List;
+    return [
+      ...custom,
+      for (final a in agents)
+        if (a is Map && a['distribution'] is Map)
+          if (_command(a['distribution'] as Map)
+              case (final line, final env, final method)
+              when !seenIds.contains('${a['id']}'))
+            AgentEntry(
+              '${a['id']}',
+              '${a['name'] ?? a['id']}',
+              line,
+              env,
+              description: '${a['description'] ?? ''}'.trim(),
+              method: method,
+              installed: method == 'binary' && hostHasProgram(line.first),
+            ),
+    ];
+  } catch (_) {
+    return custom;
+  }
 }
 
 List<AgentEntry> _customAgents(String ownFolder) {
@@ -101,43 +108,48 @@ List<AgentEntry> _customAgents(String ownFolder) {
 }
 
 (List<String>, Map<String, String>, String)? _command(Map d) {
-  Map<String, String> envOf(Map? env) => {
-    for (final e in (env ?? const {}).entries) '${e.key}': '${e.value}',
+  Map<String, String> envOf(Object? env) => {
+    if (env is Map)
+      for (final e in env.entries) '${e.key}': '${e.value}',
   };
   if (d case {'binary': final Map b} when b[_platform] is Map) {
     final p = b[_platform] as Map;
-    final line = ['${p['cmd']}'.split('/').last, ..._words(p['args'])];
-    if (line.isNotEmpty && hostHasProgram(line.first)) {
-      return (line, envOf(p['env'] as Map?), 'binary');
+    final cmd = '${p['cmd'] ?? ''}'.split('/').last.trim();
+    if (cmd.isNotEmpty) {
+      final line = [cmd, ..._words(p['args'])];
+      if (hostHasProgram(line.first)) {
+        return (line, envOf(p['env']), 'binary');
+      }
     }
   }
-  final (List<String> line, Map? env, String method) = switch (d) {
-    {'npx': final Map n} => (
+  final (List<String> line, Object? env, String method) = switch (d) {
+    {'npx': final Map n} when n['package'] is String => (
       ['npx', '-y', '${n['package']}', ..._words(n['args'])],
-      n['env'] as Map?,
+      n['env'],
       'npx',
     ),
-    {'uvx': final Map u} => (
+    {'uvx': final Map u} when u['package'] is String => (
       ['uvx', '${u['package']}', ..._words(u['args'])],
-      u['env'] as Map?,
+      u['env'],
       'uvx',
     ),
     {'binary': final Map b} when b[_platform] is Map => (
       [
-        '${(b[_platform] as Map)['cmd']}'.split('/').last,
+        '${(b[_platform] as Map)['cmd'] ?? ''}'.split('/').last.trim(),
         ..._words((b[_platform] as Map)['args']),
       ],
-      (b[_platform] as Map)['env'] as Map?,
+      (b[_platform] as Map)['env'],
       'binary',
     ),
     _ => (const <String>[], null, ''),
   };
-  if (line.isEmpty) return null;
+  if (line.isEmpty || line.first.isEmpty) return null;
   return (line, envOf(env), method);
 }
 
 List<String> _words(Object? args) => [
-  for (final a in (args as List?) ?? const []) '$a',
+  if (args is List)
+    for (final a in args) '$a',
 ];
 
 /// The registry's name for this machine, as `darwin-aarch64`.

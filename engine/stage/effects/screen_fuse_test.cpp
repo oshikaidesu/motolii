@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <string>
 
+#include "community/isf/isf.h"
+#include "community/isf/wgsl_frontend.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/effects/screen_pool.h"
@@ -216,6 +218,40 @@ TEST(ScreenFuse, StepCompositeDefaultsToInactiveUnlessAutoSelfOrEdited) {
 
   c.outputMode = StepComposite::OutputLumaMask;
   EXPECT_TRUE(c.active(/*autoSelf=*/false));
+}
+
+TEST(ScreenFuse, TintFusedNodeOutputParsesCleanly) {
+  ScreenFx a = analyze_effect("color/am_brightnesscontrast.wgsl");
+  ScreenFx b = analyze_effect("color/Exposure Adjust.fs");
+  std::string codeA, codeB;
+  ASSERT_TRUE(screen_read(a, codeA));
+  ASSERT_TRUE(screen_read(b, codeB));
+  std::string bodyA, structA, bodyB, structB;
+  ASSERT_TRUE(wgsl_emit_fused_node(codeA, 0, a.pointwiseSksl, a.sampleExpr,
+                                   a.uniformVar, a.uniformStruct, a.bytes,
+                                   bodyA, structA));
+  ASSERT_TRUE(wgsl_emit_fused_node(codeB, 1, b.pointwiseSksl, b.sampleExpr,
+                                   b.uniformVar, b.uniformStruct, b.bytes,
+                                   bodyB, structB));
+  const std::string fused =
+      "@group(0) @binding(0) var _m_tex: texture_2d<f32>;\n"
+      "@group(0) @binding(1) var _m_samp: sampler;\n"
+      "var<private> _m_in: vec4<f32>;\n" +
+      bodyA + "\n" + bodyB + "\nstruct _M_U {\n  @align(16) _n0: " + structA +
+      ",\n  @align(16) _n1: " + structB +
+      ",\n};\n@group(0) @binding(2) var<uniform> _m_u: _M_U;\n"
+      "@fragment fn main(@builtin(position) _frag: vec4<f32>, @location(0) "
+      "_uv: vec2<f32>) -> @location(0) vec4<f32> {\n"
+      "  var _c = textureSampleLevel(_m_tex, _m_samp, _uv, 0.0);\n"
+      "  _m_in = _c; _c = _n0_run(_frag, _uv);\n"
+      "  _m_in = _c; _c = _n1_run(_frag, _uv);\n"
+      "  return _c;\n}\n";
+  WgslAnalysis fusedAnalysis;
+  EXPECT_TRUE(wgsl_analyze_shader(fused, false, false, false, 0, {},
+                                  fusedAnalysis))
+      << "Tint rejected fused WGSL:\n"
+      << fused;
+  EXPECT_EQ(fusedAnalysis.sampleCalls, 1);
 }
 
 }  // namespace

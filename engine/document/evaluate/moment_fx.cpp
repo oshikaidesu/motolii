@@ -7,8 +7,13 @@
 #include <filament/Viewport.h>
 #include <viewer/Settings.h>
 
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
 #include <filesystem>
-#include <regex>
+#include <sstream>
+#include <tuple>
 
 #include "base/hash.h"
 #include "community/three/solid_three.h"
@@ -21,6 +26,7 @@
 #include "document/kinds.h"
 #include "document/marks.h"
 #include "document/scripts/scripts.h"
+#include "gpu/screen_interop.h"
 #include "media/video_layer.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_edge.h"
@@ -341,7 +347,7 @@ bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
   }
   thing_effects(*d.stage, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
   if (e.st.readsBackdropDirect || e.st.wide || !e.st.aviutl.empty() ||
-      !e.st.aePlugins.empty() || doc_holds_fx(d, layer))
+      !e.st.aePlugins.empty() || !e.st.workers.empty() || doc_holds_fx(d, layer))
     return false;
   for (const std::string& w : doc_fx_list(d, layer))
     if (solid_is(w) || points_is(w)) return false;
@@ -366,7 +372,7 @@ bool doc_layer_shows(Doc& d, int layer, ThingFx& e) {
   float deep = 0.f;
   return shown != d.on_stage.shown.end() && shown->second.space != 2 &&
          !e.st.readsBehind && !e.st.wide && e.st.aviutl.empty() &&
-         e.st.aePlugins.empty() &&
+         e.st.aePlugins.empty() && e.st.workers.empty() &&
          (shown->second.solid ||
           (doc_half(d, layer, &half, &deep) && deep > 0.f));
 }
@@ -390,14 +396,16 @@ std::vector<std::pair<int, int>> sort_layer_fx_order(Doc& d) {
   std::map<int, size_t> dagRank;
   for (size_t i = 0; i < d.dag_state.layer_fx_order.size(); ++i)
     dagRank[d.dag_state.layer_fx_order[i]] = i;
-  std::stable_sort(
-      order.begin(), order.end(), [&](const auto& a, const auto& b) {
-        const auto ra = dagRank.find(a.second);
-        const auto rb = dagRank.find(b.second);
-        const bool ha = ra != dagRank.end(), hb = rb != dagRank.end();
-        if (ha && hb && ra->second != rb->second) return ra->second < rb->second;
-        return a.first < b.first;
-      });
+  const auto sortKey = [&](const std::pair<int, int>& p) {
+    const auto it = dagRank.find(p.second);
+    return std::tuple<int, size_t, int>(
+        it != dagRank.end() ? 1 : 0, it != dagRank.end() ? it->second : 0,
+        p.first);
+  };
+  std::stable_sort(order.begin(), order.end(),
+                   [&](const auto& a, const auto& b) {
+                     return sortKey(a) < sortKey(b);
+                   });
   return order;
 }
 
@@ -607,11 +615,29 @@ ScreenNumbers make_layer_fx_numbers(Doc& d, int layer, ThingFx& e) {
   // `file` is the numbers_key() — either "id:path" or just "path".
   // Extract the instance ID so the parameter is looked up under the
   // instance-keyed name ("a1b2c3:js_blur_intensity") when present.
-  return doc_number(
-      d, layer,
-      doc_screen_parameter(fx_entry_path(file), name, fx_entry_id(file))
-          .c_str(),
-      d.stage->now, usual);
+  const std::string srcPath = fx_entry_path(file);
+  const std::string paramKey =
+      doc_screen_parameter(srcPath, name, fx_entry_id(file));
+  // Select parameters are stored as words via doc_say (store.words), not as
+  // numeric keyframes (store.keys); map the chosen word back to its index.
+  if (const std::string chosen = doc_word(d, layer, paramKey.c_str());
+      !chosen.empty()) {
+    if (const DocScript* sc = doc_script_of(d, srcPath)) {
+      for (const ScriptParameter& sp : sc->parameters) {
+        if (sp.name != name || sp.kind != "select" || sp.words.empty())
+          continue;
+        std::istringstream ws(sp.words);
+        std::string tok;
+        int idx = 0;
+        while (ws >> tok) {
+          if (tok == chosen) return (double)idx;
+          ++idx;
+        }
+        break;
+      }
+    }
+  }
+  return doc_number(d, layer, paramKey.c_str(), d.stage->now, usual);
 };
 }
 
@@ -798,7 +824,8 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
     const auto found = d.on_stage.shown.find(layer);
     const bool fxCacheable =
         !e.st.steps.empty() && e.st.aviutl.empty() &&
-        e.st.aePlugins.empty() && !e.st.readsBehind &&
+        e.st.aePlugins.empty() && e.st.visionFx.empty() &&
+        e.st.workers.empty() && !e.st.readsBehind &&
         std::all_of(e.st.fx.begin(), e.st.fx.end(), [](const ScreenFx* f) {
           if (!f || f->historyFrames != 0 || !f->others.empty())
             return false;
@@ -811,8 +838,9 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
     const bool dagFxClean = !d.dag_state.dirty_sources.count(layer) &&
                             !d.dag_state.dirty_fx.count(layer);
     bool layerCacheable =
-        fxCacheable && !hasExternalEffectMask && e.solidFile.empty() &&
-        !e.shell && (!d.held.touches(layer) || (e.world && dagFxClean)) &&
+        fxCacheable && !hasExternalEffectMask && !doc_holds_fx(d, layer) &&
+        e.solidFile.empty() && !e.shell &&
+        (!d.held.touches(layer) || (e.world && dagFxClean)) &&
         found != d.on_stage.shown.end() && doc_members(d, layer) == 1 &&
         doc_sheet_material(d, layer).empty();
     if (layerCacheable) {
@@ -860,7 +888,9 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
         mix(&mn, sizeof(mn));
         mix(&c.traced.how, sizeof(c.traced.how));
         mix(&tn, sizeof(tn));
-        mix(&s.bentChanges, sizeof(s.bentChanges));
+        const uint64_t bc =
+            s.bent ? s.bent->changes.load(std::memory_order_acquire) : 0;
+        mix(&bc, sizeof(bc));
       }
       const uint64_t dagVer = doc_dag_fx_version(d, layer);
       mix(&dagVer, sizeof(dagVer));
@@ -994,11 +1024,18 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e) {
             s.engine->getRenderableManager().getInstance(made.thing), 0xFF,
             0x02);
   }
-  // -1 when transparent.
-  e.st.ground =
-      d.look.backdropIs.size() == 6
-          ? (int)std::strtol(d.look.backdropIs.c_str(), nullptr, 16)
-          : -1;
+  // -1 when transparent; parse solid hex from either "RRGGBB" or "col:RRGGBB|...".
+  e.st.ground = -1;
+  if (d.look.backdropIs.size() == 6) {
+    e.st.ground = (int)std::strtol(d.look.backdropIs.c_str(), nullptr, 16);
+  } else if (d.look.backdropIs.rfind("col:", 0) == 0) {
+    const size_t sep = d.look.backdropIs.find('|', 4);
+    const std::string hex =
+        d.look.backdropIs.substr(4, sep == std::string::npos ? std::string::npos
+                                                             : sep - 4);
+    if (hex.size() == 6)
+      e.st.ground = (int)std::strtol(hex.c_str(), nullptr, 16);
+  }
   // Batch-evaluate all GPU effect user parameters under one `d.lock` using
   // precomputed keys (avoiding per-parameter mutex + path stem parsing) and
   // compute the stack's exact bounded spill margin before aiming the view.
@@ -1008,7 +1045,7 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e) {
     const double now = d.stage->now;
     const bool baseBounded = !e.st.steps.empty() && e.st.aviutl.empty() &&
                              e.st.aePlugins.empty() &&
-                             e.st.visionFx.empty() &&
+                             e.st.visionFx.empty() && e.st.workers.empty() &&
                              !e.st.readsBackdropDirect && !e.st.wide;
     bool bounded = baseBounded;
     bool anyFrame = false;
@@ -1303,6 +1340,7 @@ void doc_layers_read(Doc& d,
         t != d.on_stage.shown.end())
       doc_reading(s, t->second, 0.f, 0.f, white_point(s));
     doc_sheet_reads(d, r->first, 0.f, white_point(s));
+    if (r->second.seen) interop::invalidate_textures(s.engine);
     s.engine->destroy(r->second.into), s.engine->destroy(r->second.seen),
         s.engine->destroy(r->second.deep), r = d.effects.reads.erase(r);
   }
@@ -1331,6 +1369,7 @@ void doc_layers_read(Doc& d,
       const uint32_t rw = s.desk.w ? s.desk.w : (uint32_t)s.w,
                      rh = s.desk.w ? s.desk.h : (uint32_t)s.h;
       if (!r.seen || r.w != rw || r.h != rh) {
+        if (r.seen) interop::invalidate_textures(s.engine);
         if (r.into) s.engine->destroy(r.into);
         if (r.seen) s.engine->destroy(r.seen);
         if (r.deep) s.engine->destroy(r.deep);
@@ -1538,26 +1577,48 @@ double doc_aviutl_asked(Doc& d, int layer, const double* box,
     return std::isnan(layerOf(layer)) ? usual : layerOf(layer);
   if (name == "aviutl.layer_max")
     return (double)std::max<size_t>(1, laid.size());
-  std::smatch m;
-  static const std::regex kGroupRe(R"(aviutl\.group(\d+))");
-  if (std::regex_match(name, m, kGroupRe)) {
+  if (name.rfind("aviutl.group", 0) == 0 && name.size() > 12 &&
+      std::all_of(name.begin() + 12, name.end(),
+                  [](unsigned char c) { return std::isdigit(c); })) {
     int in = layer;
-    for (int n = std::stoi(m[1]); in && n >= 0; --n)
+    const int steps = std::min(std::atoi(name.c_str() + 12), 64);
+    for (int n = steps; in && n >= 0; --n)
       in = (int)doc_number(d, in, "parent", d.stage->now, 0);
     return in ? layerOf(in) : NAN;
   }
-  static const std::regex kLayerRe(
-      R"(aviutl\.layer(\d+)(?:\.(\w+))?(?:@(.+))?)");
-  if (!std::regex_match(name, m, kLayerRe))
+  if (name.rfind("aviutl.layer", 0) != 0) return NAN;
+  size_t p = 12;
+  while (p < name.size() && std::isdigit((unsigned char)name[p])) ++p;
+  if (p == 12) return NAN;
+  const std::string digits = name.substr(12, p - 12);
+  char* endp = nullptr;
+  errno = 0;
+  const unsigned long long parsed =
+      std::strtoull(digits.c_str(), &endp, 10);
+  if (errno == ERANGE || endp != digits.c_str() + digits.size() ||
+      parsed < 1 || parsed > laid.size())
     return NAN;
-  const size_t n = std::stoul(m[1]);
-  if (n < 1 || n > laid.size()) return NAN;
+  const size_t n = (size_t)parsed;
   const int other = laid[n - 1];
-  if (!m[2].matched) return 1;
+  std::string what, atSpec;
+  if (p < name.size() && name[p] == '.') {
+    const size_t wStart = ++p;
+    while (p < name.size() &&
+           (std::isalnum((unsigned char)name[p]) || name[p] == '_'))
+      ++p;
+    if (p == wStart) return NAN;
+    what = name.substr(wStart, p - wStart);
+  }
+  if (p < name.size() && name[p] == '@') {
+    if (p + 1 >= name.size()) return NAN;
+    atSpec = name.substr(p + 1);
+    p = name.size();
+  }
+  if (p != name.size()) return NAN;
+  if (what.empty()) return 1;
   const double start = doc_number(d, other, "start", 0, 0),
-               now = m[3].matched ? start + std::atof(m[3].str().c_str())
-                                  : d.stage->now;
-  const std::string what = m[2];
+               now = !atSpec.empty() ? start + std::atof(atSpec.c_str())
+                                     : d.stage->now;
   if (what == "time") return now - start;
   double frame[8];
   if (!doc_frame(d, other, now, frame)) return NAN;

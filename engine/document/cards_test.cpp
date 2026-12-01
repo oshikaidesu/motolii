@@ -395,7 +395,7 @@ TEST(Cards, VismBundleFolderResolvesMainAndUiWithoutManifest) {
 
   const std::string bundlePath = dir.generic_string();
   EXPECT_TRUE(vism_pack_is(bundlePath));
-  const VismPack* pack = doc_vism_pack(bundlePath);
+  const auto pack = doc_vism_pack(bundlePath);
   ASSERT_NE(pack, nullptr);
   EXPECT_EQ(pack->name, "RadialField");
   EXPECT_EQ(pack->about, "scales copies inside a radius");

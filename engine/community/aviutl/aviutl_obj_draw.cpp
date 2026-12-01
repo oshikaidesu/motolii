@@ -162,31 +162,31 @@ int aviutl_draw(lua_State* L) {
   const AviutlBuf& to = r.bufs[r.target];
   if (!to.t)
     return aviutl_no(L, "obj.draw into a temporary buffer never created");
-  const double z = aviutl_num(L, 3) + f("oz", 0),
+  const double z = aviutl_num(L, 3) + (own ? f("z", 0) : 0) + f("oz", 0),
                rx = aviutl_num(L, 6) + f("rx", 0),
-               ry = aviutl_num(L, 7) + f("ry", 0);
+               ry = aviutl_num(L, 7) + f("ry", 0),
+               sx = zoom * f("sx", 1) * (aspect > 0 ? 1 - aspect : 1),
+               sy = zoom * f("sy", 1) * (aspect < 0 ? 1 + aspect : 1);
   if (z != 0 || rx != 0 || ry != 0) {
     if (!r.poly) return aviutl_no(L, "obj.draw in depth: " + r.trouble);
     aviutl_placed(r, r.bufs["object"], to,
                   aviutl_num(L, 1) + (own ? f("x", 0) : 0) + f("ox", 0),
-                  aviutl_num(L, 2) + (own ? f("y", 0) : 0) + f("oy", 0), z,
-                  zoom * (aspect > 0 ? 1 - aspect : 1),
-                  zoom * (aspect < 0 ? 1 + aspect : 1), rx, ry,
-                  aviutl_num(L, 8) + f("rz", 0), f("cx", 0), f("cy", 0),
-                  aviutl_num(L, 5, 1) * f("alpha", 1), way, aviutl_sampling(r));
+                  aviutl_num(L, 2) + (own ? f("y", 0) : 0) + f("oy", 0), z, sx,
+                  sy, rx, ry, aviutl_num(L, 8) + f("rz", 0), f("cx", 0),
+                  f("cy", 0), aviutl_num(L, 5, 1) * f("alpha", 1), way,
+                  aviutl_sampling(r));
   } else
     aviutl_lay(
         r, r.bufs["object"], to.rt, to.w, to.h,
         aviutl_num(L, 1) + (own ? f("x", 0) : 0) + f("ox", 0),
-        aviutl_num(L, 2) + (own ? f("y", 0) : 0) + f("oy", 0),
-        zoom * (aspect > 0 ? 1 - aspect : 1),
-        zoom * (aspect < 0 ? 1 + aspect : 1), aviutl_num(L, 8) + f("rz", 0),
-        aviutl_num(L, 5, 1) * f("alpha", 1), f("cx", 0), f("cy", 0), way,
-        aviutl_sampling(r),
+        aviutl_num(L, 2) + (own ? f("y", 0) : 0) + f("oy", 0), sx, sy,
+        aviutl_num(L, 8) + f("rz", 0), aviutl_num(L, 5, 1) * f("alpha", 1),
+        f("cx", 0), f("cy", 0), way, aviutl_sampling(r),
         r.sampler == "clamp" || r.sampler == "loop" || r.sampler == "mirror"
             ? 2.f
             : 0.f);
   lua_pop(L, 1);
+  r.pixelRead = false;
   if (own) r.drew = true;
   return 0;
 }

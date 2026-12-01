@@ -127,7 +127,7 @@ Three rules apply everywhere: do not use `part`; write `export` only in `panel.d
 
 Example skins are in [`../shelves/skins/`](../shelves/skins/), with how to make one. In the app, `lib/skin/theme.dart` reads colors and sizes from `theme.xml`, `lib/skin/skin_parts.dart` reads `<Parts>` pictures, and `lib/widgets/forms/` builds controls for `<Forms>`.
 
-Longer documents are in [`../docs/app/`](../docs/app/): `BRIDGE.md` (calls into the engine), `DESIGN.md` (the sources of the values in `tokens.dart`) and `GESTURES.md` (what presses, drags and keys mean; read it before making a panel).
+Longer documents are in [`../docs/app/`](../docs/app/): `BRIDGE.md` (calls into the engine) and `GESTURES.md` (what presses, drags and keys mean; read it before making a panel).
 
 ## Bindings
 
