@@ -57,8 +57,10 @@ bool doc_preset_attach(Doc& d, const char* path, bool read_only) {
   sqlite3_close(old);
   auto uri_escape = [](const std::string& raw) {
     std::string out;
-    out.reserve(raw.size());
-    for (const char c : raw) {
+    out.reserve(raw.size() + 1);
+    if (raw.size() >= 2 && raw[1] == ':') out.push_back('/');
+    for (const char rawC : raw) {
+      const char c = (rawC == '\\') ? '/' : rawC;
       if (c == '%') out += "%25";
       else if (c == '?') out += "%3F";
       else if (c == '#') out += "%23";

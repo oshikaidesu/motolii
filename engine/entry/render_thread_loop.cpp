@@ -502,7 +502,10 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
     } catch (const std::exception& e) {
       std::fprintf(stderr, "motolii: the hand's round threw while %s: %s\n",
                    m->render_thread.status.load(), e.what());
-      m->error = std::string("the hand's round threw: ") + e.what();
+      if (m->d) {
+        std::lock_guard<std::recursive_timed_mutex> hold(m->d->lock);
+        m->error = std::string("the hand's round threw: ") + e.what();
+      }
       ++m->timing.rounds_threw;
       m->render_thread.evaluating = false;
       m->render_thread.changed = false;
@@ -511,7 +514,10 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       std::fprintf(stderr,
                    "motolii: the hand's round threw (unknown) while %s\n",
                    m->render_thread.status.load());
-      m->error = "the hand's round threw (unknown)";
+      if (m->d) {
+        std::lock_guard<std::recursive_timed_mutex> hold(m->d->lock);
+        m->error = "the hand's round threw (unknown)";
+      }
       ++m->timing.rounds_threw;
       m->render_thread.evaluating = false;
       m->render_thread.changed = false;

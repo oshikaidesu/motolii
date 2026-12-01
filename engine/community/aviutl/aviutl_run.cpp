@@ -441,9 +441,13 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
   const AviutlBuf& out = aviutl_buf(r, "~out", w, h);
   aviutl_lay(r, r.bufs["framebuffer"], out.rt, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1,
              1);
-  lua_getglobal(L, "obj");
+  // Read from the registry-pinned obj table via rawget so user scripts setting
+  // `obj = nil` or `obj.alpha = nil` never invoke __index outside lua_pcall.
+  lua_rawgeti(L, LUA_REGISTRYINDEX, r.obj);
   const auto f = [&](const char* k, double otherwise) {
-    lua_getfield(L, -1, k);
+    if (!lua_istable(L, -1)) return otherwise;
+    lua_pushstring(L, k);
+    lua_rawget(L, -2);
     const double v = aviutl_num(L, -1, otherwise);
     lua_pop(L, 1);
     return v;

@@ -28,6 +28,7 @@
 
 #include "base/hash.h"
 #include "community/quickjs/script.h"
+#include "gpu/screen_interop.h"
 #include "document/document.h"
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
@@ -169,6 +170,8 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
   // Reset each pointer as it is destroyed. `shown` is created during playback
   // rather than with the target, so a stale pointer would be destroyed twice,
   // and a stale `target` would be drawn into after it was destroyed.
+  const bool hadTex = k.target != nullptr || k.shown != nullptr;
+  if (hadTex) interop::invalidate_textures(s.engine);
   if (k.target)
     s.engine->destroy(k.target), k.target = nullptr, s.engine->destroy(k.into),
                                  k.into = nullptr;

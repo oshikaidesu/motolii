@@ -347,7 +347,13 @@ Doc* doc_open(Stage& s, const char* path) {
     delete d;
     return nullptr;
   };
-  if (sqlite3_open(path, &d->file) != SQLITE_OK) return fail();
+  // Enable URI filenames so read-only preset ATTACH (`file:...?mode=ro`) works
+  // on SQLite builds without -DSQLITE_USE_URI=1 (e.g. Windows vcpkg / Linux).
+  if (sqlite3_open_v2(
+          path, &d->file,
+          SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI,
+          nullptr) != SQLITE_OK)
+    return fail();
   // Keep temporary sorts, a 16 MiB page cache, and 64 MiB mmap in RAM so
   // project reads avoid disk syscalls.
   sqlite3_exec(d->file,

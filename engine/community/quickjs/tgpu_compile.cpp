@@ -99,7 +99,10 @@ JSModuleDef* tgpu_module_loader(JSContext* cx, const char* module_name,
   } else {
     const auto* baseDir = static_cast<const std::filesystem::path*>(opaque);
     std::filesystem::path p(name);
-    if (p.is_relative() && baseDir) p = *baseDir / p;
+    std::error_code ec;
+    if (p.is_relative() && baseDir && !std::filesystem::exists(p, ec)) {
+      p = *baseDir / p;
+    }
     src = read_text(p);
     isUserModule = true;
   }
@@ -169,7 +172,10 @@ std::string tgpu_compile_wgsl(const std::string& file, std::string& why) {
                    : 0;
       },
       &deadline);
-  const std::filesystem::path baseDir = std::filesystem::path(file).parent_path();
+  std::error_code absEc;
+  const std::filesystem::path absPath = std::filesystem::absolute(file, absEc);
+  const std::string modFile = absEc ? file : absPath.generic_string();
+  const std::filesystem::path baseDir = std::filesystem::path(modFile).parent_path();
   JS_SetModuleLoaderFunc(rt, nullptr, tgpu_module_loader,
                          const_cast<std::filesystem::path*>(&baseDir));
 
@@ -217,7 +223,7 @@ std::string tgpu_compile_wgsl(const std::string& file, std::string& why) {
 
   if (isModule) {
     JSValue modVal = JS_Eval(cx, transformed.c_str(), transformed.size(),
-                             file.c_str(),
+                             modFile.c_str(),
                              JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     if (JS_IsException(modVal)) return fail(js_exception_text(cx));
     auto* mod = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(modVal));

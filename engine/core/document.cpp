@@ -239,10 +239,10 @@ bool CoreDocument::sync_layer(
   }
 
   bool propsChanged = (properties.size() != l.properties.size());
-  if (propsChanged) {
-    for (const auto& [k, _] : l.properties) {
-      if (properties.find(k) == properties.end() && is_dag_edge_prop(k))
-        structChanged = true;
+  for (const auto& [k, _] : l.properties) {
+    if (properties.find(k) == properties.end()) {
+      propsChanged = true;
+      if (is_dag_edge_prop(k)) structChanged = true;
     }
   }
   std::map<std::string, Property> nextProps = properties;

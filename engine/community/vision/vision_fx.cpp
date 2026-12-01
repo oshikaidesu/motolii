@@ -142,8 +142,8 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
       r.lastHash = 0;
     }
   }
-  if (!r.valid || !from || !w || !h)
-    return screen_place(s, from, to, w, h, nullptr);
+  if (!from || !w || !h) return;
+  if (!r.valid) return screen_place(s, from, to, w, h, nullptr);
 
   if (!r.read_tex || r.read_w != w || r.read_h != h) {
     if (r.read_tex) interop::invalidate_textures(s.engine);

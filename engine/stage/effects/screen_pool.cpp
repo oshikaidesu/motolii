@@ -80,7 +80,8 @@ void compile_shared(Stage& s, SharedScreen& sh) {
   std::string code;
   if (!screen_read(next, code)) {
     std::fprintf(stderr, "%s\n", next.trouble.c_str());
-    sh.proto = std::move(next);
+    if (!sh.interop && !sh.computeProg) sh.proto = std::move(next);
+    else sh.proto.trouble = std::move(next.trouble);
     return;
   }
   if (next.isCompute) {
