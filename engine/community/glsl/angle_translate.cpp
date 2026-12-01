@@ -9,6 +9,7 @@
 #include "GLSLANG/ShaderLang.h"
 #include "angle_gl.h"
 #include "common/utilities.h"
+#include "spirv-tools/optimizer.hpp"
 #include "src/tint/lang/core/ir/module.h"
 #include "src/tint/lang/spirv/reader/reader.h"
 #include "src/tint/lang/wgsl/program/program.h"
@@ -17,9 +18,6 @@
 namespace motolii {
 namespace {
 
-constexpr int kDriverUniformsBinding = 0;
-constexpr int kDefaultUniformsBinding = 1;
-constexpr int kFirstResourceBinding = 2;
 constexpr uint32_t kOpTypePointer = 32;
 constexpr uint32_t kOpVariable = 59;
 constexpr uint32_t kOpDecorate = 71;
@@ -69,24 +67,25 @@ bool is_only_opaque_type(const sh::ShaderVariable& var) {
 }
 
 void assign_reflection_bindings(AngleVariable& var, int defaultBinding,
-                                int& nextResourceBinding) {
+                                int& nextOpaque) {
+  if (!var.active) return;
   if (var.opaque) {
     var.descriptorSet = 0;
-    var.textureBinding = nextResourceBinding++;
+    var.textureBinding = 2 * nextOpaque++;
     var.binding = var.textureBinding;
-    if (gl::IsSamplerType(var.type)) var.samplerBinding = nextResourceBinding++;
+    if (gl::IsSamplerType(var.type)) var.samplerBinding = var.textureBinding + 1;
   } else {
     var.descriptorSet = 0;
     var.binding = defaultBinding;
   }
   for (AngleVariable& field : var.fields) {
-    assign_reflection_bindings(field, defaultBinding, nextResourceBinding);
+    assign_reflection_bindings(field, defaultBinding, nextOpaque);
   }
 }
 
 void collect_opaque_resources(const sh::ShaderVariable& var,
                               std::vector<OpaqueResource>& resources) {
-  if (gl::IsOpaqueType(var.type) && var.id != 0) {
+  if (var.active && gl::IsOpaqueType(var.type) && var.id != 0) {
     resources.push_back({var.id, gl::IsSamplerType(var.type)});
   }
   for (const sh::ShaderVariable& field : var.fields) {
@@ -167,6 +166,21 @@ bool rewrite_bindings(std::vector<uint32_t>& spirv,
   return true;
 }
 
+// Removes interface variables ANGLE declares but the shader never reads. In
+// particular ANGLEUniforms is declared for every shader, while only shaders
+// using gl_FragCoord, derivatives or instanced drawing read it.
+bool eliminate_dead_variables(std::vector<uint32_t>& spirv, std::string& why) {
+  spvtools::Optimizer optimizer(SPV_ENV_VULKAN_1_1);
+  optimizer.RegisterPass(spvtools::CreateDeadVariableEliminationPass());
+  std::vector<uint32_t> out;
+  if (!optimizer.Run(spirv.data(), spirv.size(), &out)) {
+    why = "SPIR-V: dead interface elimination failed";
+    return false;
+  }
+  spirv = std::move(out);
+  return true;
+}
+
 std::string spirv_to_wgsl(
     const std::vector<uint32_t>& spirv,
     const std::unordered_map<tint::BindingPoint, tint::BindingPoint>& samplerMappings,
@@ -206,8 +220,6 @@ bool angle_translate(const std::string& source, AngleStage stage, AngleSpec spec
   if (spec == AngleSpec::WebGL1) {
     resources.EXT_shader_texture_lod = 1;
     resources.EXT_frag_depth = 1;
-    resources.EXT_draw_buffers = 1;
-    resources.MaxDrawBuffers = 4;
   }
 
   const sh::GLenum shaderType =
@@ -224,13 +236,13 @@ bool angle_translate(const std::string& source, AngleStage stage, AngleSpec spec
     input += "#extension GL_OES_standard_derivatives : enable\n";
     input += "#extension GL_EXT_shader_texture_lod : enable\n";
     input += "#extension GL_EXT_frag_depth : enable\n";
-    input += "#extension GL_EXT_draw_buffers : enable\n";
   }
   input += source;
   const char* text = input.c_str();
 
   ShCompileOptions options;
   options.objectCode = true;
+  options.outputDebugInfo = true;
   options.explicitFragmentLocations = true;
   options.preferPrecomputedVertexTransform = true;
   options.addVulkanDepthCorrection = true;
@@ -264,6 +276,10 @@ bool angle_translate(const std::string& source, AngleStage stage, AngleSpec spec
     }
   }
 
+  const int opaqueCount = (int)opaqueResources.size();
+  const int defaultBinding = 2 * opaqueCount;
+  const int driverBinding = defaultBinding + 2;
+
   std::unordered_map<uint32_t, int> bindings;
   uint32_t driverVariable = 0;
   uint32_t driverStorage = 0;
@@ -272,8 +288,7 @@ bool angle_translate(const std::string& source, AngleStage stage, AngleSpec spec
     if (driverStorage == kStorageClassPushConstant) {
       out.reflection.driverUniformsImmediate = true;
     } else if (driverStorage == kStorageClassUniform) {
-      bindings[driverVariable] = kDriverUniformsBinding;
-      out.reflection.driverUniformsBinding = kDriverUniformsBinding;
+      bindings[driverVariable] = driverBinding;
     } else {
       why = "ANGLE: driver uniforms have unexpected storage";
       sh::Destruct(compiler);
@@ -286,29 +301,37 @@ bool angle_translate(const std::string& source, AngleStage stage, AngleSpec spec
     uint32_t defaultStorage = 0;
     if (find_block_variable(out.spirv, (uint32_t)sh::vk::spirv::kIdDefaultUniformsBlock,
                             defaultVariable, defaultStorage)) {
-      bindings[defaultVariable] = kDefaultUniformsBinding;
-      out.reflection.defaultUniformsBinding = kDefaultUniformsBinding;
+      bindings[defaultVariable] = defaultBinding;
+      out.reflection.defaultUniformsBinding = defaultBinding;
     }
   }
 
-  int nextResource = kFirstResourceBinding;
   std::unordered_map<tint::BindingPoint, tint::BindingPoint> samplerMappings;
-  for (const OpaqueResource& resource : opaqueResources) {
-    const int textureBinding = nextResource++;
+  for (int i = 0; i < opaqueCount; ++i) {
+    const OpaqueResource& resource = opaqueResources[(size_t)i];
+    const int textureBinding = 2 * i;
     bindings[resource.id] = textureBinding;
     if (resource.sampler) {
-      const int samplerBinding = nextResource++;
-      samplerMappings[{0, (uint32_t)textureBinding}] = {0, (uint32_t)samplerBinding};
+      samplerMappings[{0, (uint32_t)textureBinding}] = {0, (uint32_t)textureBinding + 1};
     }
   }
-  nextResource = kFirstResourceBinding;
+  int nextOpaque = 0;
   for (AngleVariable& var : out.reflection.uniforms) {
-    assign_reflection_bindings(var, out.reflection.defaultUniformsBinding, nextResource);
+    assign_reflection_bindings(var, out.reflection.defaultUniformsBinding, nextOpaque);
   }
 
   const bool rewritten = rewrite_bindings(out.spirv, bindings, why);
   sh::Destruct(compiler);
   if (!rewritten) return false;
+  if (!eliminate_dead_variables(out.spirv, why)) return false;
+
+  uint32_t remainingDriver = 0;
+  uint32_t remainingDriverStorage = 0;
+  if (find_block_variable(out.spirv, (uint32_t)sh::vk::spirv::kIdDriverUniformsBlock,
+                          remainingDriver, remainingDriverStorage)) {
+    out.reflection.driverUniformsBinding = driverBinding;
+    out.reflection.driverUniformsActive = true;
+  }
 
   out.wgsl = spirv_to_wgsl(out.spirv, samplerMappings, why);
   return !out.wgsl.empty();

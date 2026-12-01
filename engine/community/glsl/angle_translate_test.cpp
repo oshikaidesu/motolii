@@ -77,7 +77,7 @@ void main() {
   ASSERT_NE(map, nullptr);
   EXPECT_EQ(map->type, (uint32_t)GL_SAMPLER_2D);
   EXPECT_TRUE(map->opaque);
-  EXPECT_EQ(map->binding, 2);
+  EXPECT_EQ(map->binding, 0);
 }
 
 TEST(AngleTranslate, P5ShaderEssl100) {
@@ -154,7 +154,7 @@ void main() {
   ASSERT_NE(channel, nullptr);
   EXPECT_EQ(channel->type, (uint32_t)GL_SAMPLER_2D);
   EXPECT_TRUE(channel->opaque);
-  EXPECT_GE(channel->binding, 2);
+  EXPECT_EQ(channel->binding, 0);
 }
 
 }  // namespace

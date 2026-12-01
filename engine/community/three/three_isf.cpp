@@ -1,20 +1,23 @@
-// Converts a three.js screen effect into ISF effect text via glslang's real
-// preprocessor (#include <...> via shader_chunks.json) and AST reflection.
+// Converts a three.js screen effect directly into WGSL through ANGLE and Tint.
 #include "community/three/three_isf.h"
 
 #include <quickjs.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <map>
 #include <set>
+#include <sstream>
 #include <string>
+#include <vector>
 
+#include "angle_gl.h"
 #include "base/file_read.h"
 #include "base/json.h"
-#include "community/glsl/glsl_frontend.h"
+#include "community/glsl/angle_translate.h"
 #include "shelf/shelf_folders.h"
 
 namespace motolii {
@@ -55,6 +58,12 @@ std::string define_number(double v) {
     return std::to_string((long long)v);
   char out[64];
   std::snprintf(out, sizeof out, "%.15g", v);
+  return out;
+}
+
+std::string number_text(double v) {
+  char out[64];
+  std::snprintf(out, sizeof out, "%.12g", v);
   return out;
 }
 
@@ -122,19 +131,83 @@ std::string three_said(const std::string& file, std::string& why) {
   return out;
 }
 
-}  // namespace
+// Expands three.js's #include <chunk> lines. Chunks can include other chunks;
+// WebGLProgram.js resolves them recursively and circular includes do not occur
+// in the published chunk set, so depth 16 is an error rather than recursion.
+bool expand_three_includes(const std::string& source, int depth,
+                           std::string& out, std::string& why) {
+  if (depth > 16) {
+    why = "three.js shader chunks include each other too deeply";
+    return false;
+  }
+  std::istringstream lines(source);
+  std::string line;
+  out.clear();
+  while (std::getline(lines, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    const size_t at = line.find_first_not_of(" \t");
+    if (at != std::string::npos && line.compare(at, 8, "#include") == 0) {
+      size_t word = at + 8;
+      while (word < line.size() && std::isspace((unsigned char)line[word]))
+        ++word;
+      if (word < line.size() && line[word] == '<') {
+        const size_t end = line.find('>', word + 1);
+        if (end != std::string::npos) {
+          const std::string name = line.substr(word + 1, end - word - 1);
+          const auto found = three_chunks().find(name);
+          if (found == three_chunks().end()) {
+            why = "three.js shader chunk is unknown: " + name;
+            return false;
+          }
+          std::string nested;
+          if (!expand_three_includes(found->second, depth + 1, nested, why))
+            return false;
+          out += nested;
+          if (out.empty() || out.back() != '\n') out += '\n';
+          continue;
+        }
+      }
+    }
+    out += line;
+    out += '\n';
+  }
+  return true;
+}
 
-// See three_isf.h. The result is a JSON header comment (CREDIT, ISFVSN,
-// INPUTS), followed by #define lines and the adapted shader body.
-std::string three_isf(const std::string& file, std::string& why) {
-  const std::string said = three_said(file, why);
-  rapidjson::Document d;
-  if (said.empty() || d.Parse(said.c_str()).HasParseError() ||
-      !d.HasMember("frag") || !d["frag"].IsString())
-    return why.empty() ? why = "its export does not read" : why, "";
+struct VersionedShader {
+  std::string version;
+  std::string body;
+};
 
-  // Module defines are passed straight into glslang's real preprocessor.
-  std::string moduleDefines;
+// A #version must remain the first directive. Only the first nonblank line is
+// considered: a later #version is left for ANGLE to diagnose as GLSL does.
+VersionedShader split_version(const std::string& source) {
+  VersionedShader out;
+  std::istringstream lines(source);
+  std::string line;
+  bool first = true;
+  bool tookVersion = false;
+  while (std::getline(lines, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (first) {
+      const size_t at = line.find_first_not_of(" \t");
+      if (at == std::string::npos) continue;
+      first = false;
+      if (line.compare(at, 8, "#version") == 0) {
+        out.version = line.substr(at);
+        tookVersion = true;
+        continue;
+      }
+    }
+    out.body += line;
+    out.body += '\n';
+  }
+  if (!tookVersion) out.body = source;
+  return out;
+}
+
+std::string module_defines(const rapidjson::Document& d) {
+  std::string out;
   if (d.HasMember("d") && d["d"].IsObject())
     for (auto& one : d["d"].GetObject()) {
       const std::string name = one.name.GetString();
@@ -143,162 +216,259 @@ std::string three_isf(const std::string& file, std::string& why) {
           : one.value.IsNumber() ? define_number(one.value.GetDouble())
           : one.value.IsBool()   ? std::string(one.value.GetBool() ? "1" : "0")
                                  : std::string();
-      moduleDefines += "#define " + name + " " + text + "\n";
+      out += "#define " + name + " " + text + "\n";
     }
+  return out;
+}
 
-  // Forward declarations for helpers three.js WebGLProgram prepends so real
-  // glslang parsing succeeds even when the shader relies on them implicitly.
-  static const std::string kThreeBuiltins =
-      "vec4 linearToOutputTexel(vec4 value);\n"
-      "float luminance(vec3 rgb);\n"
-      "vec3 toneMapping(vec3 color);\n";
+// Small stand-ins for the helpers WebGLProgram.js prepends. They are added only
+// after ANGLE reports them missing, so a shader's own definition always wins.
+std::string helper_definition(const std::string& name) {
+  if (name == "linearToOutputTexel")
+    return "vec4 linearToOutputTexel(vec4 value) {\n"
+           "  vec3 corrected = pow(max(value.rgb, vec3(0.0)), vec3(0.41666)) * 1.055 - vec3(0.055);\n"
+           "  return vec4(mix(value.rgb * 12.92, corrected, step(vec3(0.0031308), value.rgb)), value.a);\n"
+           "}\n";
+  if (name == "luminance")
+    return "float luminance(vec3 rgb) { return dot(vec3(0.2126, 0.7152, 0.0722), rgb); }\n";
+  if (name == "toneMapping")
+    return "vec3 toneMapping(vec3 color) { return color; }\n";
+  return "";
+}
 
-  GlslReflection refl;
-  if (!glsl_reflect(d["frag"].GetString(), /*isVertex=*/false, moduleDefines,
-                    kThreeBuiltins, &three_chunks(), refl, why))
+std::string clean_label(std::string label) {
+  if (label.empty()) return label;
+  std::replace(label.begin(), label.end(), ',', ' ');
+  std::replace(label.begin(), label.end(), '\n', ' ');
+  std::replace(label.begin(), label.end(), '\r', ' ');
+  return label;
+}
+
+std::string track_line(const std::string& name, const std::string& label,
+                       double low, double high, double usual, double step) {
+  return "// --track@" + name + ":" + clean_label(label) + "," +
+         number_text(low) + "," + number_text(high) + "," +
+         number_text(usual) + "," + number_text(step) + "\n";
+}
+
+void scalar_range(double v, double& low, double& high) {
+  low = v < 0 ? 4 * v : 0;
+  high = std::max(1.0, 4 * std::fabs(v));
+}
+
+double uniform_component(const rapidjson::Value& uniforms, const std::string& n,
+                         int component) {
+  static const char* const xyzw = "xyzw";
+  static const char* const rgba = "rgba";
+  if (!uniforms.IsObject() || !uniforms.HasMember(n.c_str())) return 0;
+  const rapidjson::Value& v = uniforms[n.c_str()];
+  if (v.IsNumber()) return component == 0 ? v.GetDouble() : 0;
+  if (v.IsBool()) return component == 0 ? (double)v.GetBool() : 0;
+  if (v.IsArray()) {
+    if (component < (int)v.Size() && v[(rapidjson::SizeType)component].IsNumber())
+      return v[(rapidjson::SizeType)component].GetDouble();
+    return 0;
+  }
+  if (v.IsObject()) {
+    const char* fields = xyzw;
+    if (!v.HasMember("x") && v.HasMember("r")) fields = rgba;
+    const char key[2] = {fields[component], 0};
+    if (v.HasMember(key) && v[key].IsNumber()) return v[key].GetDouble();
+  }
+  return 0;
+}
+
+bool colour_value(const rapidjson::Value& uniforms, const std::string& n) {
+  return uniforms.IsObject() && uniforms.HasMember(n.c_str()) &&
+         uniforms[n.c_str()].IsObject() && uniforms[n.c_str()].HasMember("r");
+}
+
+bool runtime_builtin(const std::string& name, uint32_t type,
+                     bool hasResolution) {
+  if (name == "time" && type == GL_FLOAT) return true;
+  if (name == "resolution" &&
+      (type == GL_FLOAT_VEC2 || type == GL_FLOAT_VEC3 || type == GL_FLOAT_VEC4))
+    return true;
+  if ((name == "width" || name == "height") && type == GL_FLOAT &&
+      !hasResolution)
+    return true;
+  if (name == "frame" &&
+      (type == GL_FLOAT || type == GL_INT || type == GL_UNSIGNED_INT))
+    return true;
+  return false;
+}
+
+int vector_width(uint32_t type) {
+  if (type == GL_FLOAT_VEC2 || type == GL_INT_VEC2 || type == GL_UNSIGNED_INT_VEC2)
+    return 2;
+  if (type == GL_FLOAT_VEC3 || type == GL_INT_VEC3 || type == GL_UNSIGNED_INT_VEC3)
+    return 3;
+  if (type == GL_FLOAT_VEC4 || type == GL_INT_VEC4 || type == GL_UNSIGNED_INT_VEC4)
+    return 4;
+  return 0;
+}
+
+bool supported_float_vector(uint32_t type) {
+  return type == GL_FLOAT_VEC2 || type == GL_FLOAT_VEC3 || type == GL_FLOAT_VEC4;
+}
+
+bool supported_int_vector(uint32_t type) {
+  return type == GL_INT_VEC2 || type == GL_INT_VEC3 || type == GL_INT_VEC4 ||
+         type == GL_UNSIGNED_INT_VEC2 || type == GL_UNSIGNED_INT_VEC3 ||
+         type == GL_UNSIGNED_INT_VEC4;
+}
+
+}  // namespace
+
+// See three_isf.h.
+std::string three_wgsl(const std::string& file, std::string& why) {
+  const std::string said = three_said(file, why);
+  rapidjson::Document d;
+  if (said.empty() || d.Parse(said.c_str()).HasParseError() ||
+      !d.HasMember("frag") || !d["frag"].IsString())
+    return why.empty() ? why = "its export does not read" : why, "";
+
+  std::string expanded;
+  if (!expand_three_includes(d["frag"].GetString(), 0, expanded, why))
     return "";
 
-  const rapidjson::Value none(rapidjson::kObjectType);
-  const rapidjson::Value& u =
-      d.HasMember("u") && d["u"].IsObject() ? d["u"] : none;
-  const auto value = [&](const std::string& n, const char* field, int i,
-                         double otherwise) {
-    const std::string k =
-        n.size() > 6 && n.compare(n.size() - 6, 6, "_three") == 0
-            ? n.substr(0, n.size() - 6)
-            : n;
-    if (!u.HasMember(k.c_str())) return otherwise;
-    const rapidjson::Value& v = u[k.c_str()];
-    if (v.IsNumber()) return i == 0 ? v.GetDouble() : otherwise;
-    if (v.IsBool()) return (double)v.GetBool();
-    if (v.IsObject() && v.HasMember(field) && v[field].IsNumber())
-      return v[field].GetDouble();
-    return otherwise;
+  const VersionedShader versioned = split_version(expanded);
+  const bool webgl2 = versioned.version.find("300") != std::string::npos &&
+                      versioned.version.find("es") != std::string::npos;
+  const AngleSpec spec = webgl2 ? AngleSpec::WebGL2 : AngleSpec::WebGL1;
+
+  const std::string defines = module_defines(d);
+  const auto source = [&](const std::string& helpers, bool legacyOut) {
+    std::string out;
+    if (webgl2) out += versioned.version + "\n";
+    out += "precision highp float;\n" + defines;
+    if (webgl2) {
+      out +=
+          "#define varying in\n"
+          "#define gl_FragDepthEXT gl_FragDepth\n"
+          "#define texture2D texture\n"
+          "#define textureCube texture\n"
+          "#define texture2DProj textureProj\n"
+          "#define texture2DLodEXT textureLod\n"
+          "#define texture2DProjLodEXT textureProjLod\n"
+          "#define textureCubeLodEXT textureLod\n"
+          "#define texture2DGradEXT textureGrad\n"
+          "#define texture2DProjGradEXT textureProjGrad\n"
+          "#define textureCubeGradEXT textureGrad\n";
+      if (legacyOut)
+        out += "layout(location = 0) out highp vec4 pc_fragColor;\n"
+               "#define gl_FragColor pc_fragColor\n";
+    }
+    out += helpers;
+    out += versioned.body;
+    return out;
   };
 
-  rapidjson::StringBuffer head;
-  rapidjson::Writer<rapidjson::StringBuffer> w(head);
-  w.StartObject();
-  w.Key("CREDIT"),
-      w.String(("three.js (MIT, github.com/mrdoob/three.js): " +
-                std::filesystem::path(file).filename().generic_string())
-                   .c_str());
-  w.Key("ISFVSN"), w.String("2");
-  w.Key("INPUTS"), w.StartArray();
-
-  std::string defines;
-  bool first = true;
-  for (const GlslVar& var : refl.uniforms) {
-    const std::string& type = var.type;
-    const std::string& own = var.name;
-    // Rename uniforms that collide with built-in ISF parameter names.
-    const bool taken =
-        own == "resolution" || own == "frame" || own == "passindex";
-    const std::string n = taken ? own + "_three" : own;
-    if (taken) defines += "#define " + own + " " + n + "\n";
-    const auto range = [&](double v) {
-      w.Key("MIN"), w.Double(v < 0 ? 4 * v : 0), w.Key("MAX"),
-          w.Double(std::max(1.0, 4 * std::fabs(v)));
-    };
-    if (n == "time" && type == "float") {
-      defines += "#define time TIME\n";
-      continue;
-    }
-    if ((n == "width" || n == "height") && type == "float") {
-      defines +=
-          "#define " + n + " RENDERSIZE." + (n == "width" ? "x" : "y") + "\n";
-      continue;
-    }
-    if (type != "vec3") w.StartObject();
-    if (type == "sampler2D") {
-      const std::string as = first ? "inputImage" : n;
-      if (as != n) defines += "#define " + n + " " + as + "\n";
-      w.Key("NAME"), w.String(as.c_str()), w.Key("TYPE"), w.String("image");
-      first = false;
-    } else if (type == "float" || type == "int") {
-      const double v = value(n, "", 0, 0);
-      w.Key("NAME"), w.String(n.c_str()), w.Key("TYPE"),
-          w.String(type == "int" ? "long" : "float"), w.Key("DEFAULT"),
-          w.Double(v), range(v);
-    } else if (type == "bool") {
-      w.Key("NAME"), w.String(n.c_str()), w.Key("TYPE"), w.String("bool"),
-          w.Key("DEFAULT"), w.Bool(value(n, "", 0, 0) != 0);
-    } else if (type == "vec2") {
-      const double x = value(n, "x", 0, 0), y = value(n, "y", 1, 0);
-      w.Key("NAME"), w.String(n.c_str()), w.Key("TYPE"), w.String("point2D"),
-          w.Key("DEFAULT"), w.StartArray(), w.Double(x), w.Double(y),
-          w.EndArray();
-      w.Key("MIN"), w.StartArray(), w.Double(std::min(0.0, 4 * x)),
-          w.Double(std::min(0.0, 4 * y)), w.EndArray();
-      w.Key("MAX"), w.StartArray(), w.Double(std::max(1.0, 4 * std::fabs(x))),
-          w.Double(std::max(1.0, 4 * std::fabs(y))), w.EndArray();
-    } else if (type == "vec4") {
-      w.Key("NAME"), w.String(n.c_str()), w.Key("TYPE"), w.String("color"),
-          w.Key("DEFAULT"), w.StartArray();
-      for (const char* f : {"x", "y", "z", "w"}) w.Double(value(n, f, 1, 0));
-      w.EndArray();
-    } else if (type == "vec3") {
-      const bool colour = u.HasMember(n.c_str()) && u[n.c_str()].IsObject() &&
-                          u[n.c_str()].HasMember("r");
-      const char* const fields[] = {colour ? "r" : "x", colour ? "g" : "y",
-                                    colour ? "b" : "z"};
-      for (int i = 0; i < 3; ++i) {
-        const double v = value(n, fields[i], i, 0);
-        w.StartObject(), w.Key("NAME"), w.String((n + "_" + fields[i]).c_str()),
-            w.Key("TYPE"), w.String("float"), w.Key("DEFAULT"), w.Double(v);
-        if (colour)
-          w.Key("MIN"), w.Double(0), w.Key("MAX"), w.Double(1);
-        else
-          range(v);
-        if (i < 2) w.EndObject();
+  // Compile first with no helper definitions. If ANGLE names a missing helper,
+  // prepend only that helper and compile again. A shader that defines its own
+  // helper compiles on the first pass and never sees a duplicate.
+  static const char* const helperNames[] = {"linearToOutputTexel", "luminance",
+                                            "toneMapping"};
+  std::set<std::string> helpers;
+  bool legacyOut = false;
+  AngleTranslation tr;
+  std::string compileWhy;
+  bool compiled = false;
+  for (int attempt = 0; attempt < 5 && !compiled; ++attempt) {
+    std::string helperSource;
+    for (const std::string& name : helpers) helperSource += helper_definition(name);
+    compileWhy.clear();
+    compiled = angle_translate(source(helperSource, legacyOut),
+                               AngleStage::Fragment, spec, tr, compileWhy);
+    if (compiled) break;
+    bool added = false;
+    for (const char* name : helperNames) {
+      if (!helpers.count(name) && compileWhy.find(name) != std::string::npos) {
+        helpers.insert(name);
+        added = true;
       }
-      defines += "#define " + n + " vec3(" + n + "_" + fields[0] + ", " + n +
-                 "_" + fields[1] + ", " + n + "_" + fields[2] + ")\n";
+    }
+    if (webgl2 && !legacyOut &&
+        compileWhy.find("gl_FragColor") != std::string::npos) {
+      legacyOut = true;
+      added = true;
+    }
+    if (!added) break;
+  }
+  if (!compiled) {
+    why = compileWhy;
+    return "";
+  }
+
+  if (tr.reflection.driverUniformsActive) {
+    why = "gl_FragCoord or a derivative makes ANGLE require its driver uniforms; an effect has only one uniform struct";
+    return "";
+  }
+
+  const rapidjson::Value none(rapidjson::kObjectType);
+  const rapidjson::Value& uniforms =
+      d.HasMember("u") && d["u"].IsObject() ? d["u"] : none;
+
+  bool hasResolution = false;
+  for (const AngleVariable& var : tr.reflection.uniforms)
+    if (var.active && var.name == "resolution") hasResolution = true;
+
+  std::string head = "// " + std::filesystem::path(file).stem().generic_string() +
+                     ": three.js shader, made WGSL in Motolii (ANGLE, Tint)\n";
+  bool firstImage = true;
+  int imageCount = 0;
+  for (const AngleVariable& var : tr.reflection.uniforms) {
+    if (!var.active) continue;
+    const std::string& n = var.name;
+    if (!var.arraySizes.empty())
+      return why = "a uniform array is not an effect parameter: " + n, "";
+    if (var.opaque) {
+      if (var.type != GL_SAMPLER_2D)
+        return why = "a texture of a kind an effect cannot be given: " + n, "";
+      ++imageCount;
+      if (firstImage) {
+        firstImage = false;
+      } else {
+        head += "// --picture@" + n + ":" + clean_label(n) + "\n";
+      }
+      continue;
+    }
+    if (runtime_builtin(n, var.type, hasResolution)) continue;
+    if (var.type == GL_FLOAT || var.type == GL_INT || var.type == GL_UNSIGNED_INT) {
+      double v = uniform_component(uniforms, n, 0);
+      if (n == "toneMappingExposure" && !uniforms.HasMember(n.c_str())) v = 1.0;
+      double low, high;
+      scalar_range(v, low, high);
+      head += track_line(n, n, low, high, v,
+                         var.type == GL_FLOAT ? 0.001 : 1.0);
+    } else if (var.type == GL_BOOL) {
+      head += "// --check@" + n + ":" + clean_label(n) + "," +
+              (uniform_component(uniforms, n, 0) != 0 ? "1" : "0") + "\n";
+    } else if (supported_float_vector(var.type) || supported_int_vector(var.type)) {
+      const int width = vector_width(var.type);
+      const bool colour = colour_value(uniforms, n);
+      static const char* const names = "xyzw";
+      static const char* const colourNames = "rgba";
+      for (int i = 0; i < width; ++i) {
+        const double v = uniform_component(uniforms, n, i);
+        double low, high;
+        if (colour) {
+          low = 0, high = 1;
+        } else {
+          scalar_range(v, low, high);
+        }
+        head += track_line(n + "_" + names[i],
+                           n + " " + (colour ? std::string(1, colourNames[i])
+                                             : std::string(1, names[i])),
+                           low, high, v,
+                           supported_int_vector(var.type) ? 1.0 : 0.001);
+      }
     } else {
-      w.EndObject(), w.EndArray(), w.EndObject();
-      return why = "a uniform of a kind ISF has no parameter for: " + type +
-                   " " + n,
-             "";
-    }
-    w.EndObject();
-  }
-  if (first) return why = "it reads no image: not an effect", "";
-  w.EndArray(), w.EndObject();
-
-  // Map the first reflected vec2 varying/in (e.g. vUv) to isf_FragNormCoord.
-  for (const GlslVar& in : refl.inputs) {
-    if (in.type == "vec2") {
-      defines += "#define " + in.name + " isf_FragNormCoord\n";
-      break;
+      return why = "a uniform of a kind an effect cannot be given: " + n, "";
     }
   }
-  // Map a GLSL ES 300 fragment output variable (if any) to gl_FragColor.
-  if (!refl.outputs.empty()) {
-    defines += "#define " + refl.outputs[0].name + " gl_FragColor\n";
-  }
-
-  const std::string body = glsl_strip_decls(
-      refl.preprocessed, /*stripUniforms=*/true, /*stripVaryings=*/true,
-      /*stripOutputs=*/!refl.outputs.empty());
-
-  const std::set<std::string> definedFns(refl.userDecls.begin(),
-                                         refl.userDecls.end());
-  if (body.find("linearToOutputTexel(") != std::string::npos &&
-      !definedFns.count("linearToOutputTexel"))
-    defines +=
-        "vec4 linearToOutputTexel(vec4 value) { return vec4(mix(pow("
-        "value.rgb, vec3(0.41666)) * 1.055 - vec3(0.055), value.rgb * 12.92, "
-        "vec3(lessThanEqual(value.rgb, vec3(0.0031308)))), value.a); }\n";
-  if (body.find("luminance(") != std::string::npos &&
-      !definedFns.count("luminance"))
-    defines +=
-        "float luminance(vec3 rgb) { return dot(vec3(0.2126, 0.7152, 0.0722), "
-        "rgb); }\n";
-  if (body.find("toneMapping(") != std::string::npos &&
-      !definedFns.count("toneMapping"))
-    defines += "vec3 toneMapping(vec3 color) { return color; }\n";
-
-  return "/*" + std::string(head.GetString()) + "*/\n" + defines + body;
+  if (!imageCount) return why = "it reads no image: not an effect", "";
+  return head + tr.wgsl;
 }
 
 }  // namespace motolii

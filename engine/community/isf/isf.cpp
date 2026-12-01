@@ -21,6 +21,7 @@
 #include <sys/stat.h>
 
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <regex>
 #include <sstream>
@@ -150,9 +151,10 @@ std::string isf_file(const std::string& asked) {
   // (engine/community/quickjs/ script.h).
   const std::string file = fx_source(asked);
   const bool isTgpu = tgpu_is(file);
-  // A three.js effect is converted to ISF first (three_isf.cpp); a TypeGPU
-  // `.tgpu.js` module compiles directly to WGSL via QuickJS (tgpu_compile.cpp).
-  if (std::filesystem::path(file).extension() != ".fs" && !three_is(file) &&
+  const bool isThree = three_is(file);
+  // Three.js and TypeGPU effects compile directly to WGSL; ISF stays on its
+  // own glslang lane below.
+  if (std::filesystem::path(file).extension() != ".fs" && !isThree &&
       !isTgpu)
     return file;
 #ifdef _WIN32  // (no st_mtimespec: the file's time in 100 ns steps)
@@ -161,13 +163,13 @@ std::string isf_file(const std::string& asked) {
   const auto size = std::filesystem::file_size(file, missing);
   if (missing) return "";
   const std::string key =
-      "isf 18|" + file + "|" +
+      "isf 19|" + file + "|" +
       std::to_string((long long)when.time_since_epoch().count()) + "|" +
       std::to_string(size);
 #else
   struct stat st{};
   if (stat(file.c_str(), &st) != 0) return "";
-  const std::string key = "isf 18|" + file + "|" +
+  const std::string key = "isf 19|" + file + "|" +
                           std::to_string(st.st_mtimespec.tv_sec) + "." +
                           std::to_string(st.st_mtimespec.tv_nsec) + "|" +
                           std::to_string(st.st_size);
@@ -185,11 +187,13 @@ std::string isf_file(const std::string& asked) {
   std::error_code e;
   if (std::filesystem::exists(out, e)) return built[key] = isf_built(file, out);
   std::string why;
-  if (isTgpu) {
-    const std::string wgsl = tgpu_compile_wgsl(file, why);
+  if (isTgpu || isThree) {
+    const std::string wgsl =
+        isTgpu ? tgpu_compile_wgsl(file, why) : three_wgsl(file, why);
     if (wgsl.empty()) {
-      std::fprintf(stderr, "the TypeGPU effect %s is not taken: %s\n",
-                   file.c_str(), why.substr(0, 600).c_str());
+      std::fprintf(stderr, "the %s effect %s is not taken: %s\n",
+                   isTgpu ? "TypeGPU" : "three.js", file.c_str(),
+                   why.substr(0, 600).c_str());
       return built[key] = isf_fallback(file, why);
     }
     std::filesystem::create_directories(dir, e);
@@ -197,16 +201,7 @@ std::string isf_file(const std::string& asked) {
     std::filesystem::rename(out + ".part", out, e);
     return built[key] = isf_built(file, out);
   }
-  std::string text = read_text(file);
-  if (std::filesystem::path(file).extension() == ".js") {
-    const std::string isf = three_isf(file, why);
-    if (isf.empty()) {
-      std::fprintf(stderr, "the three.js effect %s is not taken: %s\n",
-                   file.c_str(), why.substr(0, 600).c_str());
-      return built[key] = isf_fallback(file, why);
-    }
-    text = isf;
-  }
+  const std::string text = read_text(file);
   const std::string stem = std::filesystem::path(file).stem().generic_string();
   // The file's own vertex shader, if there is one beside it.
   const std::string vertex =

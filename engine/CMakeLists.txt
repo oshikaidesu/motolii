@@ -124,11 +124,12 @@ add_library(video_cv OBJECT media/video_cv.cpp)
 target_include_directories(video_cv PRIVATE ${IRIS}/opencv_out/include/opencv4)
 
 # Shaders turned into WGSL by Filament's glslang and Dawn's Tint (ISF's GLSL, AviUtl2's HLSL).
-add_library(glsl_frontend OBJECT community/glsl/glsl_frontend.cpp community/glsl/angle_translate.cpp)
+add_library(angle_translation OBJECT community/glsl/angle_translate.cpp)
+add_library(glsl_frontend OBJECT community/glsl/glsl_frontend.cpp)
 add_library(isf_translation OBJECT community/isf/isf.cpp community/isf/isf_compile.cpp community/isf/isf_head.cpp community/isf/isf_translate.cpp)
 add_library(aviutl_translation OBJECT community/aviutl/aviutl.cpp)
 target_compile_definitions(aviutl_translation PRIVATE ENABLE_HLSL)
-foreach(translation glsl_frontend isf_translation aviutl_translation)
+foreach(translation angle_translation glsl_frontend isf_translation aviutl_translation)
   target_compile_definitions(${translation} PRIVATE TINT_BUILD_SPV_READER=1 TINT_BUILD_WGSL_WRITER=1 TINT_BUILD_WGSL_READER=1)
   target_include_directories(${translation} PRIVATE
   ${FILAMENT}/third_party/libassimp/contrib/rapidjson/include ${SQLITE_INCLUDE}
@@ -330,11 +331,15 @@ add_library(motolii_community_sites STATIC
 target_link_libraries(motolii_community_sites PUBLIC motolii_flags motolii_base motolii_community_subtitles)
 target_link_libraries(motolii_community_sites PUBLIC PkgConfig::GSTREAMER)   # adapter_net.cpp fetches with GLib
 
-# Shared glslang preprocessor and AST reflection frontend (zero-regex GLSL analysis).
-add_library(motolii_community_glsl STATIC $<TARGET_OBJECTS:glsl_frontend>)
-target_link_libraries(motolii_community_glsl PUBLIC motolii_flags filament_libraries
+# ANGLE's WebGL shader translator, kept separate from the ISF glslang frontend.
+add_library(motolii_angle_translate STATIC $<TARGET_OBJECTS:angle_translation>)
+target_link_libraries(motolii_angle_translate PUBLIC motolii_flags filament_libraries
   ${ANGLE_TRANSLATOR_LIBRARY}
   ${SPIRV_TOOLS_LIBRARY} ${SPIRV_TOOLS_OPT_LIBRARY})
+
+# Shared glslang preprocessor and AST reflection frontend (zero-regex GLSL analysis).
+add_library(motolii_community_glsl STATIC $<TARGET_OBJECTS:glsl_frontend>)
+target_link_libraries(motolii_community_glsl PUBLIC motolii_flags filament_libraries motolii_angle_translate)
 
 # Adapter: three code run as it is.
 add_library(motolii_community_three STATIC
@@ -342,7 +347,7 @@ add_library(motolii_community_three STATIC
   community/three/three_isf.cpp
   community/three/tsl_each.cpp
   community/three/tsl_shelf.cpp)
-target_link_libraries(motolii_community_three PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_glsl motolii_community_quickjs)
+target_link_libraries(motolii_community_three PUBLIC motolii_flags motolii_base motolii_shelf motolii_angle_translate motolii_community_quickjs)
 
 # Adapter: isf code run as it is.
 add_library(motolii_community_isf STATIC $<TARGET_OBJECTS:isf_translation>)
@@ -656,6 +661,11 @@ foreach(module IN LISTS modules)
   set(headers_of_${module} ${headers})
 endforeach()
 
+# angle_translate.h stays in community/glsl while its target is separate; give
+# it to the ANGLE target so that target's view need not include the frontend.
+list(REMOVE_ITEM headers_of_motolii_community_glsl community/glsl/angle_translate.h)
+list(APPEND headers_of_motolii_angle_translate community/glsl/angle_translate.h)
+
 foreach(module IN LISTS modules)
   set(todo ${module})
   set(reach "")
@@ -723,7 +733,7 @@ endforeach()
 # The sources that carry flags of their own are compiled for the module that links their objects.
 foreach(pair thorvg_path_operators:motolii_stage_canvas skia_path_operations:motolii_stage_canvas
     absent_motion:motolii_community_absent_motion video_flash_check:motolii_media video_cv:motolii_media
-    glsl_frontend:motolii_community_glsl isf_translation:motolii_community_isf aviutl_translation:motolii_community_aviutl)
+    angle_translation:motolii_angle_translate glsl_frontend:motolii_community_glsl isf_translation:motolii_community_isf aviutl_translation:motolii_community_aviutl)
   string(REPLACE ":" ";" pair ${pair})
   list(GET pair 0 objects)
   list(GET pair 1 owner)

@@ -25,6 +25,20 @@
 
 namespace motolii {
 
+namespace {
+
+// Walk TypeInfo pointers directly: Tint's bloom-filtered RTTI hashes
+// compiler-specific type names, and Windows compiles Tint and the engine differently.
+template <typename T>
+const T* type_as(const tint::core::type::Type* ty) {
+  const tint::TypeInfo* want = &tint::TypeInfo::Of<T>();
+  for (const tint::TypeInfo* at = &ty->TypeInfo(); at; at = at->base)
+    if (at == want) return static_cast<const T*>(ty);
+  return nullptr;
+}
+
+}  // namespace
+
 std::string isf_compile(const std::string& glsl, std::string& why) {
   static std::once_flag once;
   std::call_once(once, [] { glslang::InitializeProcess(); });
@@ -100,7 +114,7 @@ bool wgsl_reflect(const std::string& wgsl, WgslReflection& out,
       if (out.computeStateBinding < 0) out.computeStateBinding = binding;
     } else if (gv->AddressSpace() == tint::core::AddressSpace::kUniform &&
                out.uniformStruct.empty()) {
-      const auto* st = unwrapped->As<tint::core::type::Struct>();
+      const auto* st = type_as<tint::core::type::Struct>(unwrapped);
       if (!st) continue;
       out.computeUniformBinding = binding;
       out.uniformVar = var->name->symbol.Name();
@@ -112,15 +126,15 @@ bool wgsl_reflect(const std::string& wgsl, WgslReflection& out,
         bool isInt = false;
         if (ty->Is<tint::core::type::F32>()) {
           count = 1;
-        } else if (ty->IsAnyOf<tint::core::type::I32, tint::core::type::U32>()) {
+        } else if (ty->Is<tint::core::type::I32>() ||
+                   ty->Is<tint::core::type::U32>()) {
           count = 1;
           isInt = true;
-        } else if (const auto* vec = ty->As<tint::core::type::Vector>()) {
+        } else if (const auto* vec = type_as<tint::core::type::Vector>(ty)) {
           if (vec->Type()->Is<tint::core::type::F32>()) {
             count = vec->Width();
-          } else if (vec->Type()
-                         ->IsAnyOf<tint::core::type::I32,
-                                   tint::core::type::U32>()) {
+          } else if (vec->Type()->Is<tint::core::type::I32>() ||
+                     vec->Type()->Is<tint::core::type::U32>()) {
             count = vec->Width();
             isInt = true;
           }
