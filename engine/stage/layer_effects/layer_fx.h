@@ -115,6 +115,9 @@ struct ThingFx {
   // Stacked points files (.wgsl compute shaders) and their current parameters.
   std::vector<PointsStep> pointsSteps;
   struct PointsFx* points = nullptr;
+  // Live 3D mesh + world transform forwarded to `needsMesh` external workers.
+  Mesh* workerMesh = nullptr;
+  filament::math::mat4 workerMeshModel{};
   // Continuous vector contours for solid scripts (e.g. Balloon.js) when the
   // layer is a vector shape, avoiding coarse alpha-grid staircases.
   std::vector<std::vector<float>> contours;

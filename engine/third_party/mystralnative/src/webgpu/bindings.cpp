@@ -5179,5 +5179,57 @@ void endDawnFrame() {
     }
 }
 
+js::JSValueHandle wrapExternalTexture(void* wgpuTexture, uint32_t width,
+                                      uint32_t height, uint32_t format) {
+    if (!g_engine || !wgpuTexture) {
+        return g_engine ? g_engine->newNull() : js::JSValueHandle{};
+    }
+    WGPUTexture texture = static_cast<WGPUTexture>(wgpuTexture);
+    WGPUTextureFormat fmt = static_cast<WGPUTextureFormat>(format);
+
+    auto jsTexture = g_engine->newObject();
+    g_engine->setPrivateData(jsTexture, texture);
+    g_engine->setProperty(jsTexture, "width", g_engine->newNumber(width));
+    g_engine->setProperty(jsTexture, "height", g_engine->newNumber(height));
+    g_engine->setProperty(jsTexture, "depthOrArrayLayers", g_engine->newNumber(1));
+    g_engine->setProperty(jsTexture, "format", g_engine->newString(formatToString(fmt)));
+    g_engine->setProperty(jsTexture, "mipLevelCount", g_engine->newNumber(1));
+    g_engine->setProperty(jsTexture, "sampleCount", g_engine->newNumber(1));
+
+    uint64_t textureId = g_nextTextureId++;
+    g_textureRegistry[textureId] = {texture, fmt, width, height, 1, 1, WGPUTextureDimension_2D};
+    g_engine->setProperty(jsTexture, "_textureId", g_engine->newNumber((double)textureId));
+    g_engine->setProperty(jsTexture, "_createViewTextureId", g_engine->newNumber((double)textureId));
+    g_engine->setProperty(jsTexture, "createView",
+        g_engine->newFunction("createView", [textureId](void*, const std::vector<js::JSValueHandle>& args) {
+            auto it = g_textureRegistry.find(textureId);
+            if (it == g_textureRegistry.end() || !it->second.texture) return g_engine->newUndefined();
+            WGPUTextureViewDescriptor viewDesc = {};
+            viewDesc.format = it->second.format;
+            viewDesc.dimension = WGPUTextureViewDimension_2D;
+            viewDesc.mipLevelCount = 1;
+            viewDesc.arrayLayerCount = 1;
+            viewDesc.aspect = WGPUTextureAspect_All;
+            if (!args.empty() && !g_engine->isUndefined(args[0])) {
+                auto formatProp = g_engine->getProperty(args[0], "format");
+                if (!g_engine->isUndefined(formatProp)) {
+                    viewDesc.format = stringToFormat(g_engine->toString(formatProp));
+                }
+            }
+            WGPUTextureView view = wgpuTextureCreateView(it->second.texture, &viewDesc);
+            if (!view) return g_engine->newUndefined();
+            auto jsView = g_engine->newObject();
+            g_engine->setPrivateData(jsView, view);
+            g_engine->setProperty(jsView, "_type", g_engine->newString("textureView"));
+            g_engine->registerRelease(jsView, [view]() { wgpuTextureViewRelease(view); });
+            return jsView;
+        }));
+    g_engine->setProperty(jsTexture, "destroy",
+        g_engine->newFunction("destroy", [](void*, const std::vector<js::JSValueHandle>&) {
+            return g_engine->newUndefined();
+        }));
+    return jsTexture;
+}
+
 }  // namespace webgpu
 }  // namespace mystral

@@ -718,8 +718,41 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
           vision_fx_draw_step(s, *st.visionFx[step.subIdx], cur, stepDest,
                               numbers, w, h);
         } else {
-          worker_fx_draw_step(s, *st.workers[step.subIdx], cur, stepDest,
-                              numbers, w, h);
+          auto& wr = *st.workers[step.subIdx];
+          Texture* depthIn = nullptr;
+          if (wr.desc.needs_depth) {
+            if (!useFlat && !headIsOpaqueGenerator && st.shotSlot &&
+                st.shotSlot->withDepth) {
+              depthIn = screen_pool_depth(s, w, h);
+            } else {
+              depthIn = s.behindDepth;
+            }
+          }
+          WorkerMeshInput meshIn;
+          const WorkerMeshInput* meshPtr = nullptr;
+          if (wr.desc.needs_mesh && owner && owner->workerMesh &&
+              !owner->workerMesh->pos.empty()) {
+            const Mesh& m = *owner->workerMesh;
+            meshIn.pos = &m.pos;
+            meshIn.nrm = &m.nrm;
+            meshIn.uv = &m.uv;
+            meshIn.idx = &m.idx;
+            for (int c = 0; c < 4; ++c)
+              for (int r = 0; r < 4; ++r)
+                meshIn.model[c * 4 + r] = (float)owner->workerMeshModel[c][r];
+            uint64_t mh = 14695981039346656037ull;
+            const size_t np = m.pos.size(), ni = m.idx.size();
+            fnv_mix(mh, &np, sizeof(np));
+            fnv_mix(mh, &ni, sizeof(ni));
+            fnv_mix(mh, &m.pos.front(), sizeof(float3));
+            fnv_mix(mh, &m.pos[np / 2], sizeof(float3));
+            fnv_mix(mh, &m.pos.back(), sizeof(float3));
+            if (ni > 0) fnv_mix(mh, &m.idx.back(), sizeof(uint32_t));
+            meshIn.version = mh ? mh : 1ull;
+            meshPtr = &meshIn;
+          }
+          worker_fx_draw_step(s, wr, cur, stepDest, numbers, w, h, depthIn,
+                              meshPtr);
         }
         if (compSlot) {
           static const StepComposite kDefaultComp;

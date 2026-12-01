@@ -55,6 +55,8 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice,
 void setOffscreenTexture(void* texture, void* textureView);
 void beginDawnFrame();
 void endDawnFrame();
+js::JSValueHandle wrapExternalTexture(void* wgpuTexture, uint32_t width,
+                                      uint32_t height, uint32_t format);
 }  // namespace webgpu
 namespace canvas {
 struct Canvas2DContext::Impl {};
@@ -432,6 +434,23 @@ globalThis.MotoliiGui = class MotoliiGui {
   }
 };
 globalThis.motoliiGui = new globalThis.MotoliiGui();
+globalThis.__motolii_tex_cache = {};
+globalThis.__motolii_mesh = null;
+globalThis.__motolii_set_mesh_buf = function(buf, vcount, icount, version) {
+  const posBytes = vcount * 12;
+  const nrmBytes = vcount * 12;
+  const uvBytes = vcount * 8;
+  globalThis.__motolii_mesh = {
+    version,
+    vertexCount: vcount,
+    indexCount: icount,
+    position: new Float32Array(buf, 0, vcount * 3),
+    normal: new Float32Array(buf, posBytes, vcount * 3),
+    uv: new Float32Array(buf, posBytes + nrmBytes, vcount * 2),
+    index: icount > 0 ? new Uint32Array(buf, posBytes + nrmBytes + uvBytes, icount) : null,
+    modelMatrix: new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]),
+  };
+};
 
 globalThis.__motolii_set_size = function(w, h) {
   if (globalThis.canvas.width !== w || globalThis.canvas.height !== h) {
@@ -468,6 +487,7 @@ globalThis.__motolii_describe_json = function(mod) {
     needsDepth: Boolean(mod && mod.NEEDS_DEPTH),
     outputsDepth: Boolean(mod && mod.OUTPUTS_DEPTH),
     needsCamera: Boolean(mod && mod.NEEDS_CAMERA),
+    needsMesh: Boolean(mod && mod.NEEDS_MESH),
     needsAudio: Boolean(mod && mod.NEEDS_AUDIO),
     supportsAnalyze: Boolean(mod && typeof mod.analyze === 'function'),
   });
@@ -478,14 +498,17 @@ struct SharedOutSlot {
   uint64_t id = 0;
   uint32_t width = 0;
   uint32_t height = 0;
+  bool as_input = false;
 #ifdef __APPLE__
   IOSurfaceRef iosurf = nullptr;
 #endif
   WGPUSharedTextureMemory mem = nullptr;
   WGPUTexture tex = nullptr;
   WGPUTextureView view = nullptr;
+  bool js_cached = false;
 
   void release() {
+    js_cached = false;
     if (view) wgpuTextureViewRelease(view), view = nullptr;
     if (tex) wgpuTextureRelease(tex), tex = nullptr;
     if (mem) wgpuSharedTextureMemoryRelease(mem), mem = nullptr;
@@ -495,6 +518,7 @@ struct SharedOutSlot {
     id = 0;
     width = 0;
     height = 0;
+    as_input = false;
   }
 };
 
@@ -523,6 +547,8 @@ class NativeWebGpuWorker {
 
   bool init_js(std::string& err) {
     free_module_ref();
+    for (auto& [_, slot] : shared_slots_) slot.js_cached = false;
+    cached_mesh_version_ = 0;
     js_ = mystral::js::createQuickJSEngine();
     if (!js_) {
       err = "createQuickJSEngine failed";
@@ -732,6 +758,7 @@ class NativeWebGpuWorker {
     wr.Key("needsDepth"), wr.Bool(bool_field("needsDepth"));
     wr.Key("outputsDepth"), wr.Bool(bool_field("outputsDepth"));
     wr.Key("needsCamera"), wr.Bool(bool_field("needsCamera"));
+    wr.Key("needsMesh"), wr.Bool(bool_field("needsMesh"));
     wr.Key("needsAudio"), wr.Bool(bool_field("needsAudio"));
     wr.Key("supportsAnalyze"), wr.Bool(bool_field("supportsAnalyze"));
 #ifdef __APPLE__
@@ -765,31 +792,110 @@ class NativeWebGpuWorker {
     const bool has_input =
         req.HasMember("hasInput") && req["hasInput"].IsBool() && req["hasInput"].GetBool();
 
-    // Bind zero-copy GPU output surface if provided by host.
+    // Bind zero-copy GPU output & optional input/depth surfaces if provided.
     SharedOutSlot* active_shared = nullptr;
+    SharedOutSlot* active_in = nullptr;
+    SharedOutSlot* active_depth_in = nullptr;
     WGPUTexture target_tex = nullptr;
     WGPUTextureView target_view = nullptr;
 
 #ifdef __APPLE__
-    if (req.HasMember("gpuOut") && req["gpuOut"].IsObject()) {
-      const auto& go = req["gpuOut"];
+    auto bind_iosurf = [&](const char* key, bool as_input) -> SharedOutSlot* {
+      if (!req.HasMember(key) || !req[key].IsObject()) return nullptr;
+      const auto& obj = req[key];
       const std::string kind =
-          (go.HasMember("kind") && go["kind"].IsString()) ? go["kind"].GetString() : "";
+          (obj.HasMember("kind") && obj["kind"].IsString()) ? obj["kind"].GetString() : "";
       const uint64_t id =
-          (go.HasMember("id") && go["id"].IsUint64()) ? go["id"].GetUint64() : 0;
-      if (kind == "iosurface" && id != 0) {
-        active_shared = acquire_iosurface_slot(id, w, h);
-        if (active_shared) {
-          WGPUSharedTextureMemoryBeginAccessDescriptor begin{};
-          begin.initialized = false;
-          wgpuSharedTextureMemoryBeginAccess(active_shared->mem,
-                                             active_shared->tex, &begin);
-          target_tex = active_shared->tex;
-          target_view = active_shared->view;
+          (obj.HasMember("id") && obj["id"].IsUint64()) ? obj["id"].GetUint64() : 0;
+      const uint32_t sw =
+          (obj.HasMember("width") && obj["width"].IsUint()) ? obj["width"].GetUint() : w;
+      const uint32_t sh =
+          (obj.HasMember("height") && obj["height"].IsUint()) ? obj["height"].GetUint() : h;
+      if (kind != "iosurface" || id == 0) return nullptr;
+      SharedOutSlot* slot = acquire_iosurface_slot(id, sw, sh, as_input);
+      if (!slot) return nullptr;
+      WGPUSharedTextureMemoryBeginAccessDescriptor begin{};
+      begin.initialized = as_input;
+      wgpuSharedTextureMemoryBeginAccess(slot->mem, slot->tex, &begin);
+      return slot;
+    };
+    active_shared = bind_iosurf("gpuOut", false);
+    if (active_shared) {
+      target_tex = active_shared->tex;
+      target_view = active_shared->view;
+    }
+    active_in = bind_iosurf("gpuIn", true);
+    active_depth_in = bind_iosurf("gpuDepthIn", true);
+#endif
+
+    auto ensure_js_tex = [&](SharedOutSlot* slot) {
+      if (!slot || slot->js_cached) return;
+      auto h = mystral::webgpu::wrapExternalTexture(
+          slot->tex, slot->width, slot->height, WGPUTextureFormat_BGRA8Unorm);
+      js_->setGlobalProperty("__motolii_tmp_tex", h);
+      char reg_js[160];
+      std::snprintf(
+          reg_js, sizeof(reg_js),
+          "globalThis.__motolii_tex_cache['%llu'] = globalThis.__motolii_tmp_tex; "
+          "globalThis.__motolii_tmp_tex = null;",
+          (unsigned long long)slot->id);
+      JS_FreeValue(qcx_, JS_Eval(qcx_, reg_js, std::strlen(reg_js), "reg_tex",
+                                 JS_EVAL_TYPE_GLOBAL));
+      slot->js_cached = true;
+    };
+    ensure_js_tex(active_in);
+    ensure_js_tex(active_depth_in);
+
+    // Load live 3D mesh geometry from shared memory when mesh version changes.
+    bool has_mesh = false;
+    std::string mesh_model_json = "null";
+    if (req.HasMember("mesh") && req["mesh"].IsObject()) {
+      const auto& mo = req["mesh"];
+      const std::string mpath =
+          (mo.HasMember("shmPath") && mo["shmPath"].IsString()) ? mo["shmPath"].GetString() : "";
+      const uint64_t mver =
+          (mo.HasMember("version") && mo["version"].IsUint64()) ? mo["version"].GetUint64() : 0;
+      const uint32_t vcount =
+          (mo.HasMember("vertexCount") && mo["vertexCount"].IsUint()) ? mo["vertexCount"].GetUint() : 0;
+      const uint32_t icount =
+          (mo.HasMember("indexCount") && mo["indexCount"].IsUint()) ? mo["indexCount"].GetUint() : 0;
+      if (!mpath.empty() && vcount > 0) {
+        if (mver != cached_mesh_version_) {
+          const size_t need =
+              (size_t)vcount * (3 + 3 + 2) * sizeof(float) +
+              (size_t)icount * sizeof(uint32_t);
+          std::ifstream mfs(mpath, std::ios::binary);
+          if (mfs) {
+            std::vector<uint8_t> raw(need);
+            mfs.read(reinterpret_cast<char*>(raw.data()), (std::streamsize)need);
+            if ((size_t)mfs.gcount() == need) {
+              JSValue ab = JS_NewArrayBufferCopy(qcx_, raw.data(), raw.size());
+              JSValue g = JS_GetGlobalObject(qcx_);
+              JS_SetPropertyStr(qcx_, g, "__motolii_tmp_mesh_buf", ab);
+              JS_FreeValue(qcx_, g);
+              char mjs[192];
+              std::snprintf(
+                  mjs, sizeof(mjs),
+                  "globalThis.__motolii_set_mesh_buf(globalThis.__motolii_tmp_mesh_buf, %u, %u, %llu); "
+                  "globalThis.__motolii_tmp_mesh_buf = null;",
+                  vcount, icount, (unsigned long long)mver);
+              JS_FreeValue(qcx_, JS_Eval(qcx_, mjs, std::strlen(mjs), "set_mesh",
+                                         JS_EVAL_TYPE_GLOBAL));
+              cached_mesh_version_ = mver;
+            }
+          }
+        }
+        if (cached_mesh_version_ != 0) {
+          has_mesh = true;
+          if (mo.HasMember("model") && mo["model"].IsArray()) {
+            rapidjson::StringBuffer msb;
+            rapidjson::Writer<rapidjson::StringBuffer> mwr(msb);
+            mo["model"].Accept(mwr);
+            mesh_model_json = msb.GetString();
+          }
         }
       }
     }
-#endif
 
     if (!active_shared) {
       if (!ensure_fallback_target(w, h)) {
@@ -831,6 +937,17 @@ class NativeWebGpuWorker {
     call_js << "(function(){\n"
             << "  const params = " << params_json << ";\n"
             << "  const camera = " << cam_json << ";\n"
+            << "  const inputTexture = "
+            << (active_in ? ("globalThis.__motolii_tex_cache['" + std::to_string(active_in->id) + "'] || null") : "null")
+            << ";\n"
+            << "  const depthTexture = "
+            << (active_depth_in ? ("globalThis.__motolii_tex_cache['" + std::to_string(active_depth_in->id) + "'] || null") : "null")
+            << ";\n"
+            << "  let mesh = " << (has_mesh ? "globalThis.__motolii_mesh" : "null") << ";\n"
+            << "  const meshModel = " << mesh_model_json << ";\n"
+            << "  if (mesh && Array.isArray(meshModel) && meshModel.length === 16) {\n"
+            << "    mesh.modelMatrix.set(meshModel);\n"
+            << "  }\n"
             << "  globalThis.motoliiGui.applyParams(params);\n"
             << "  const mod = globalThis.__motolii_mod;\n"
             << "  if (mod && typeof mod.render === 'function') {\n"
@@ -847,6 +964,9 @@ class NativeWebGpuWorker {
             << "      params,\n"
             << "      camera,\n"
             << "      hasInput: " << (has_input ? "true" : "false") << ",\n"
+            << "      inputTexture,\n"
+            << "      depthTexture,\n"
+            << "      mesh,\n"
             << "    });\n"
             << "  }\n"
             << "  globalThis.__motolii_step_raf(" << (time_sec * 1000.0) << ");\n"
@@ -869,12 +989,15 @@ class NativeWebGpuWorker {
     mystral::webgpu::endDawnFrame();
     wait_gpu_done();
 
-    if (active_shared) {
+    auto end_iosurf = [](SharedOutSlot* slot) {
+      if (!slot) return;
       WGPUSharedTextureMemoryEndAccessState ended{};
-      wgpuSharedTextureMemoryEndAccess(active_shared->mem, active_shared->tex,
-                                       &ended);
+      wgpuSharedTextureMemoryEndAccess(slot->mem, slot->tex, &ended);
       wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
-    }
+    };
+    end_iosurf(active_shared);
+    end_iosurf(active_in);
+    end_iosurf(active_depth_in);
 
     if (!ok) return false;
 
@@ -1016,15 +1139,18 @@ class NativeWebGpuWorker {
   }
 
 #ifdef __APPLE__
-  SharedOutSlot* acquire_iosurface_slot(uint64_t id, uint32_t w, uint32_t h) {
+  SharedOutSlot* acquire_iosurface_slot(uint64_t id, uint32_t w, uint32_t h,
+                                        bool as_input) {
     auto it = shared_slots_.find(id);
     if (it != shared_slots_.end()) {
-      if (it->second.width == w && it->second.height == h) return &it->second;
+      if (it->second.width == w && it->second.height == h &&
+          it->second.as_input == as_input)
+        return &it->second;
       it->second.release();
       shared_slots_.erase(it);
     }
-    // Keep cache bounded to recent double/triple-buffered host surfaces.
-    if (shared_slots_.size() >= 4) {
+    // Keep cache bounded to recent host input/depth/double-buffered output surfaces.
+    if (shared_slots_.size() >= 8) {
       clear_shared_slots();
     }
     IOSurfaceRef iosurf = IOSurfaceLookup((IOSurfaceID)id);
@@ -1045,8 +1171,10 @@ class NativeWebGpuWorker {
     WGPUTextureDescriptor td{};
     td.size = {w, h, 1};
     td.format = WGPUTextureFormat_BGRA8Unorm;
-    td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc |
-               WGPUTextureUsage_TextureBinding;
+    td.usage = as_input ? (WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc)
+                        : (WGPUTextureUsage_RenderAttachment |
+                           WGPUTextureUsage_CopySrc |
+                           WGPUTextureUsage_TextureBinding);
     td.dimension = WGPUTextureDimension_2D;
     td.mipLevelCount = 1;
     td.sampleCount = 1;
@@ -1077,6 +1205,7 @@ class NativeWebGpuWorker {
     slot.id = id;
     slot.width = w;
     slot.height = h;
+    slot.as_input = as_input;
     slot.iosurf = iosurf;
     slot.mem = mem;
     slot.tex = tex;
@@ -1089,6 +1218,11 @@ class NativeWebGpuWorker {
   void clear_shared_slots() {
     for (auto& [_, slot] : shared_slots_) slot.release();
     shared_slots_.clear();
+    if (qcx_) {
+      const char* clr = "globalThis.__motolii_tex_cache = {};";
+      JS_FreeValue(qcx_, JS_Eval(qcx_, clr, std::strlen(clr), "clr_tex",
+                                 JS_EVAL_TYPE_GLOBAL));
+    }
   }
 
   bool ensure_fallback_target(uint32_t w, uint32_t h) {
@@ -1220,6 +1354,7 @@ class NativeWebGpuWorker {
   bool loaded_ = false;
 
   std::unordered_map<uint64_t, SharedOutSlot> shared_slots_;
+  uint64_t cached_mesh_version_ = 0;
   WGPUTexture fb_tex_ = nullptr;
   WGPUTextureView fb_view_ = nullptr;
   WGPUBuffer fb_readbuf_ = nullptr;

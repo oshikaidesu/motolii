@@ -40,11 +40,21 @@ struct WorkerDescribe {
   bool needs_depth = false;
   bool outputs_depth = false;
   bool needs_camera = false;
+  bool needs_mesh = false;
   bool needs_audio = false;
   bool supports_analyze = false;
   bool supports_gpu_surface = false;
   bool supports_direct_shader = false;
   std::string error;
+};
+
+struct WorkerMeshInput {
+  const std::vector<filament::math::float3>* pos = nullptr;
+  const std::vector<filament::math::float3>* nrm = nullptr;
+  const std::vector<filament::math::float2>* uv = nullptr;
+  const std::vector<uint32_t>* idx = nullptr;
+  float model[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+  uint64_t version = 0;
 };
 
 struct WorkerFxRun {
@@ -76,10 +86,15 @@ struct WorkerFxRun {
   // Zero-copy cross-process GPU surfaces (IOSurface on macOS, DXGI on Windows).
   // Double-buffered output avoids tearing against the previous frame in flight.
   WorkerGpuSurface gpu_in;
+  WorkerGpuSurface gpu_depth_in;
   WorkerGpuSurface gpu_out[2];
   WorkerGpuSurface gpu_ext;
   int gpu_out_idx = 0;
   bool last_used_gpu = false;
+
+  // Binary shared memory for live 3D mesh geometry passed to `needsMesh` workers.
+  WorkerShm mesh_shm;
+  uint64_t last_mesh_version = 0;
 
   // Metadata for direct WGSL pipelines owned by StageFxCache::workerScreens.
   std::map<std::string, DirectShader> direct_shaders;
@@ -123,7 +138,9 @@ std::shared_ptr<WorkerFxRun> worker_fx_open(Stage& s, const std::string& entry);
 
 void worker_fx_draw_step(Stage& s, WorkerFxRun& r, filament::Texture* from,
                          filament::RenderTarget* to,
-                         const ScreenNumbers& numbers, uint32_t w, uint32_t h);
+                         const ScreenNumbers& numbers, uint32_t w, uint32_t h,
+                         filament::Texture* depth_in = nullptr,
+                         const WorkerMeshInput* mesh_in = nullptr);
 
 // Headless CPU buffer render (straight RGBA8 in -> straight RGBA8 out + optional
 // linear float32 depth) using a persistent WorkerFxRun.

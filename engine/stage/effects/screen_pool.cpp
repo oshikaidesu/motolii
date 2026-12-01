@@ -297,8 +297,9 @@ Texture* screen_pool_depth(Stage& s, uint32_t w, uint32_t h) {
                 .width(w)
                 .height(h)
                 .levels(1)
-                .usage(Texture::Usage::DEPTH_ATTACHMENT)
-                .format(Texture::InternalFormat::DEPTH24)
+                .usage(Texture::Usage::DEPTH_ATTACHMENT |
+                       Texture::Usage::SAMPLEABLE)
+                .format(Texture::InternalFormat::DEPTH32F)
                 .build(*s.engine);
   }
   return depth;

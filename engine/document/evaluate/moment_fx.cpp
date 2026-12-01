@@ -859,6 +859,34 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
           layerCacheable = false;
       }
     }
+    e.workerMesh = nullptr;
+    if (!e.st.workers.empty()) {
+      int meshLayer = 0;
+      if (e.solid) {
+        e.workerMesh = e.solid;
+        meshLayer = layer;
+      } else if (e.view && e.view->getScene()) {
+        filament::Scene* ownScene = e.view->getScene();
+        for (const auto& [cid, cfx] : d.effects.layerFx) {
+          if (cfx.in == ownScene && cfx.solid) {
+            e.workerMesh = cfx.solid;
+            meshLayer = cid;
+            break;
+          }
+        }
+        if (!e.workerMesh) {
+          for (const auto& [cid, csh] : d.on_stage.shown) {
+            if (csh.scene == ownScene && csh.shape && !csh.shape->pos.empty()) {
+              e.workerMesh = csh.shape;
+              meshLayer = cid;
+              break;
+            }
+          }
+        }
+      }
+      if (e.workerMesh && meshLayer > 0)
+        e.workerMeshModel = doc_place(d, meshLayer, d.stage->now);
+    }
     e.cacheEligible = layerCacheable;
     e.cacheNeedsGeneratorHead = layerCacheable && needsGeneratorHead;
     if (layerCacheable) {

@@ -421,6 +421,8 @@ void doc_teardown(Doc& d) {
     it = d.on_stage.shown.erase(it);
   }
   d.on_stage.cuts.clear();
+  // Detach nested layerFx sheets/solids from group views before any view's Scene is destroyed.
+  for (auto& [id, e] : d.effects.layerFx) thing_fx_into(s, e, s.scene);
   for (auto& [id, e] : d.effects.layerFx) thing_fx_off(s, e);
   d.effects.layerFx.clear();
   d.effects.beforeOf.clear();

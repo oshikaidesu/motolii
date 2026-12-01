@@ -255,6 +255,8 @@ WorkerDescribe parse_describe_json(const std::string& json_line,
     desc.outputs_depth = d["outputsDepth"].GetBool();
   if (d.HasMember("needsCamera") && d["needsCamera"].IsBool())
     desc.needs_camera = d["needsCamera"].GetBool();
+  if (d.HasMember("needsMesh") && d["needsMesh"].IsBool())
+    desc.needs_mesh = d["needsMesh"].GetBool();
   if (d.HasMember("needsAudio") && d["needsAudio"].IsBool())
     desc.needs_audio = d["needsAudio"].GetBool();
   if (d.HasMember("supportsAnalyze") && d["supportsAnalyze"].IsBool())
@@ -555,12 +557,41 @@ fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) 
 }
 )";
 
+// Packs Filament reversed-Z depth (`near / viewZ`) into a BGRA8 GPU surface:
+// R = linear view depth (0..10m), G/B = 16-bit reversed-Z, A = 1 on geometry.
+constexpr const char* kDepthPackWgsl = R"(
+struct DepthPackParams {
+  cameraNear: f32,
+  maxDepth: f32,
+  pad0: f32,
+  pad1: f32,
+};
+@group(0) @binding(0) var srcDepth: texture_depth_2d;
+@group(0) @binding(1) var srcDepthSamp: sampler_comparison;
+@group(0) @binding(2) var<uniform> p: DepthPackParams;
+
+@fragment
+fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  let dims = vec2f(textureDimensions(srcDepth));
+  let xy = clamp(vec2i(uv * dims), vec2i(0), vec2i(dims) - vec2i(1));
+  let raw = textureLoad(srcDepth, xy, 0);
+  if (raw <= 1e-6) { return vec4f(1.0, 0.0, 0.0, 0.0); }
+  let viewZ = p.cameraNear / raw;
+  let lin = clamp(viewZ / max(p.maxDepth, 0.01), 0.0, 1.0);
+  let hi = clamp(raw, 0.0, 1.0);
+  let lo = fract(hi * 255.0);
+  return vec4f(lin, hi, lo, 1.0);
+}
+)";
+
 struct WorkerCamera {
   bool valid = false;
   double view[16] = {};
   double proj[16] = {};
   double near_plane = 0.05;
   double far_plane = 100.0;
+  double fov_deg = 45.0;
+  double aspect = 1.0;
 };
 
 WorkerCamera camera_of(Stage& s) {
@@ -577,9 +608,23 @@ WorkerCamera camera_of(Stage& s) {
   }
   out.near_plane = (double)cam->getNear();
   out.far_plane = (double)cam->getCullingFar();
+  const double fy = std::fabs(proj[1][1]);
+  const double fx = std::fabs(proj[0][0]);
+  if (fy > 1e-6) {
+    out.fov_deg = 2.0 * std::atan(1.0 / fy) * (180.0 / 3.14159265358979323846);
+    if (fx > 1e-6) out.aspect = fy / fx;
+  }
   out.valid = true;
   return out;
 }
+
+struct WorkerMeshWire {
+  std::string shm_path;
+  uint64_t version = 0;
+  uint32_t vertex_count = 0;
+  uint32_t index_count = 0;
+  float model[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+};
 
 void write_gpu_surface_json(rapidjson::Writer<rapidjson::StringBuffer>& wr,
                             const char* key, const WorkerGpuSurface& s,
@@ -605,7 +650,9 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
                                  const std::map<std::string, double>& params,
                                  const WorkerGpuSurface* gpu_in = nullptr,
                                  const WorkerGpuSurface* gpu_out = nullptr,
-                                 bool supports_direct_shader = false) {
+                                 bool supports_direct_shader = false,
+                                 const WorkerGpuSurface* gpu_depth_in = nullptr,
+                                 const WorkerMeshWire* mesh = nullptr) {
   rapidjson::StringBuffer sb;
   rapidjson::Writer<rapidjson::StringBuffer> wr(sb);
   wr.StartObject();
@@ -625,12 +672,27 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
   if (supports_direct_shader) wr.Key("supportsDirectShader"), wr.Bool(true);
   if (gpu_in && gpu_in->valid())
     write_gpu_surface_json(wr, "gpuIn", *gpu_in, true);
+  if (gpu_depth_in && gpu_depth_in->valid())
+    write_gpu_surface_json(wr, "gpuDepthIn", *gpu_depth_in, false);
   if (gpu_out && gpu_out->valid())
     write_gpu_surface_json(wr, "gpuOut", *gpu_out, true);
+  if (mesh && mesh->vertex_count > 0 && !mesh->shm_path.empty()) {
+    wr.Key("mesh"), wr.StartObject();
+    wr.Key("shmPath"), wr.String(mesh->shm_path.c_str());
+    wr.Key("version"), wr.Uint64(mesh->version);
+    wr.Key("vertexCount"), wr.Uint(mesh->vertex_count);
+    wr.Key("indexCount"), wr.Uint(mesh->index_count);
+    wr.Key("model"), wr.StartArray();
+    for (float mv : mesh->model) wr.Double(std::isfinite(mv) ? mv : 0.0);
+    wr.EndArray();
+    wr.EndObject();
+  }
   if (cam.valid) {
     wr.Key("camera"), wr.StartObject();
     wr.Key("near"), wr.Double(cam.near_plane);
     wr.Key("far"), wr.Double(cam.far_plane);
+    wr.Key("fov"), wr.Double(cam.fov_deg);
+    wr.Key("aspect"), wr.Double(cam.aspect);
     wr.Key("view"), wr.StartArray();
     for (double v : cam.view) wr.Double(std::isfinite(v) ? v : 0.0);
     wr.EndArray();
@@ -654,9 +716,11 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
 WorkerFxRun::~WorkerFxRun() {
   proc.stop();
   shm.close();
+  mesh_shm.close();
   direct_shaders.clear();
   if (stage && stage->engine) {
     worker_gpu_destroy(stage->engine, gpu_in);
+    worker_gpu_destroy(stage->engine, gpu_depth_in);
     worker_gpu_destroy(stage->engine, gpu_out[0]);
     worker_gpu_destroy(stage->engine, gpu_out[1]);
     worker_gpu_destroy(stage->engine, gpu_ext);
@@ -804,7 +868,8 @@ bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba,
 
 void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
                          RenderTarget* to, const ScreenNumbers& numbers,
-                         uint32_t w, uint32_t h) {
+                         uint32_t w, uint32_t h, Texture* depth_in,
+                         const WorkerMeshInput* mesh_in) {
   auto passthrough = [&]() {
     if (from) screen_place(s, from, to, w, h, nullptr);
   };
@@ -900,7 +965,9 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
 
   // Differential node cache hit: skip worker IPC & GPU re-render completely
   // when a generator's inputs (resolution, time, params, camera) are unchanged.
-  if (!has_input && !r.cached_sig.empty() && r.cached_sig == cur_sig) {
+  const bool cacheable_generator =
+      !has_input && !r.desc.needs_depth && !r.desc.needs_mesh;
+  if (cacheable_generator && !r.cached_sig.empty() && r.cached_sig == cur_sig) {
     if (r.cached_direct && want_direct) {
       auto dit = r.direct_shaders.find(r.cached_direct_key);
       if (dit != r.direct_shaders.end() && dit->second.screen &&
@@ -931,20 +998,92 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   r.cached_direct = false;
 
   WorkerGpuSurface* gpu_in_ptr = nullptr;
+  WorkerGpuSurface* gpu_depth_in_ptr = nullptr;
   WorkerGpuSurface* gpu_out_ptr = nullptr;
   if (want_gpu) {
     WorkerGpuSurface& slot = r.gpu_out[r.gpu_out_idx];
     if (worker_gpu_allocate(s.engine, slot, rw, rh, false)) {
       gpu_out_ptr = &slot;
+      bool need_flush = false;
       if (has_input) {
         if (worker_gpu_allocate(s.engine, r.gpu_in, rw, rh, true)) {
           screen_place(s, from, r.gpu_in.render_target, rw, rh, nullptr);
-          s.engine->flushAndWait();
           gpu_in_ptr = &r.gpu_in;
+          need_flush = true;
         } else {
           gpu_out_ptr = nullptr;
         }
       }
+      if (gpu_out_ptr && r.desc.needs_depth && depth_in) {
+        if (worker_gpu_allocate(s.engine, r.gpu_depth_in, rw, rh, true)) {
+          auto& pack_slot = screen_cache(s).workerScreens["__worker_depth_pack"];
+          if (!pack_slot) {
+            std::string pwhy;
+            pack_slot = interop::screen(s.engine, "worker_depth_pack",
+                                        kDepthPackWgsl, 16, &pwhy, 1, 0, false,
+                                        (1u << 0));
+            if (!pack_slot)
+              std::fprintf(stderr, "worker depth pack shader failed: %s\n",
+                           pwhy.c_str());
+          }
+          if (pack_slot) {
+            const float dparams[4] = {(float)cam.near_plane, 10.f, 0.f, 0.f};
+            interop::parameters(s.engine, pack_slot, dparams, sizeof(dparams));
+            Texture* dtex[1] = {depth_in};
+            interop::draw(s.engine, pack_slot, dtex,
+                          r.gpu_depth_in.render_target, rw, rh);
+            gpu_depth_in_ptr = &r.gpu_depth_in;
+            need_flush = true;
+          }
+        }
+      }
+      if (need_flush) s.engine->flushAndWait();
+    }
+  }
+
+  WorkerMeshWire mesh_wire;
+  const WorkerMeshWire* mesh_wire_ptr = nullptr;
+  if (r.desc.needs_mesh && mesh_in && mesh_in->pos && !mesh_in->pos->empty()) {
+    const uint32_t vcount = (uint32_t)mesh_in->pos->size();
+    const uint32_t icount =
+        mesh_in->idx ? (uint32_t)mesh_in->idx->size() : 0u;
+    const size_t pos_bytes = (size_t)vcount * 3 * sizeof(float);
+    const size_t nrm_bytes = (size_t)vcount * 3 * sizeof(float);
+    const size_t uv_bytes = (size_t)vcount * 2 * sizeof(float);
+    const size_t idx_bytes = (size_t)icount * sizeof(uint32_t);
+    const size_t total_bytes = pos_bytes + nrm_bytes + uv_bytes + idx_bytes;
+    if (r.mesh_shm.ensure(total_bytes)) {
+      const uint64_t ver = mesh_in->version ? mesh_in->version : 1ull;
+      if (r.last_mesh_version != ver) {
+        uint8_t* dst = r.mesh_shm.data();
+        std::memcpy(dst, mesh_in->pos->data(), pos_bytes);
+        dst += pos_bytes;
+        if (mesh_in->nrm && mesh_in->nrm->size() == vcount) {
+          std::memcpy(dst, mesh_in->nrm->data(), nrm_bytes);
+        } else {
+          auto* n = reinterpret_cast<float*>(dst);
+          for (uint32_t i = 0; i < vcount; ++i) {
+            n[i * 3 + 0] = 0.f;
+            n[i * 3 + 1] = 0.f;
+            n[i * 3 + 2] = 1.f;
+          }
+        }
+        dst += nrm_bytes;
+        if (mesh_in->uv && mesh_in->uv->size() == vcount) {
+          std::memcpy(dst, mesh_in->uv->data(), uv_bytes);
+        } else {
+          std::memset(dst, 0, uv_bytes);
+        }
+        dst += uv_bytes;
+        if (icount > 0) std::memcpy(dst, mesh_in->idx->data(), idx_bytes);
+        r.last_mesh_version = ver;
+      }
+      mesh_wire.shm_path = r.mesh_shm.path();
+      mesh_wire.version = ver;
+      mesh_wire.vertex_count = vcount;
+      mesh_wire.index_count = icount;
+      std::copy(mesh_in->model, mesh_in->model + 16, mesh_wire.model);
+      mesh_wire_ptr = &mesh_wire;
     }
   }
 
@@ -962,7 +1101,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       rw, rh, s.now, 0.0, frame, fps, need_shm ? r.shm.path() : "",
       need_shm ? r.shm.size() : 0, 0, px_bytes,
       want_depth ? (int64_t)(px_bytes * 2) : -1, has_input, cam, params,
-      gpu_in_ptr, gpu_out_ptr, want_direct);
+      gpu_in_ptr, gpu_out_ptr, want_direct, gpu_depth_in_ptr, mesh_wire_ptr);
   if (!r.proc.write_line(req, timeout_ms)) {
     r.proc.stop();
     r.stuck = cur_sig;
@@ -1050,7 +1189,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     interop::draw(s.engine, entry.screen, texs, to, w, h);
     r.last_used_direct_shader = true;
     r.last_used_gpu = true;
-    if (!has_input) {
+    if (cacheable_generator) {
       r.cached_sig = cur_sig;
       r.cached_direct = true;
       r.cached_direct_key = skey;
@@ -1165,7 +1304,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
             },
             half_depth));
   }
-  if (!has_input && color_tex) {
+  if (cacheable_generator && color_tex) {
     r.cached_sig = cur_sig;
     r.cached_color_tex = color_tex;
     r.cached_rw = rw;
