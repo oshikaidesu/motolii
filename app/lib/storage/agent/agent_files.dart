@@ -9,12 +9,11 @@ import 'package:flutter/painting.dart' show FileImage, ImageProvider;
 
 import 'package:motolii/storage/host_platform.dart'
     show
-        homeFolder,
         hostIsLinux,
         hostIsWindows,
         slashed,
-        userCacheFolder,
-        windowsFontFolders;
+        systemFontFolders,
+        userCacheFolder;
 
 /// Returns a Flutter [ImageProvider] for a local image file if it exists, or
 /// null so UI panes never import `dart:io` directly.
@@ -69,23 +68,7 @@ List<String>? _cachedSystemFonts;
 
 List<String> _listSystemFonts() {
   if (_cachedSystemFonts case final cached?) return cached;
-  final home = homeFolder;
-  final dirs = hostIsWindows
-      ? (windowsFontFolders.isNotEmpty
-            ? windowsFontFolders
-            : const ['C:/Windows/Fonts'])
-      : hostIsLinux
-      ? [
-          '/usr/share/fonts',
-          '/usr/local/share/fonts',
-          if (home != null) ...['$home/.local/share/fonts', '$home/.fonts'],
-        ]
-      : [
-          '/System/Library/Fonts',
-          '/System/Library/Fonts/Supplemental',
-          '/Library/Fonts',
-          if (home != null) '$home/Library/Fonts',
-        ];
+  final dirs = systemFontFolders;
   // Engine supports .ttf, .otf, and .ttc collections (thorvg_ttc.patch).
   const exts = ['.ttf', '.otf', '.ttc'];
   final out = <String>[];

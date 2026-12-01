@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/animation.dart' show Cubic;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show PanelKeySpec, PanelOp;
+import 'package:path/path.dart' as p;
 import 'package:path_parsing/path_parsing.dart'
     show PathProxy, writeSvgPathDataToPath;
 import 'package:xml/xml.dart' show XmlCDATA, XmlDocument, XmlElement, XmlText;

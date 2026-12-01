@@ -71,6 +71,29 @@ List<String> get windowsFontFolders => Platform.isWindows
       ]
     : const [];
 
+/// Standard OS system and per-user font directories (forward-slashed).
+List<String> get systemFontFolders {
+  final home = homeFolder;
+  if (Platform.isWindows) {
+    return windowsFontFolders.isNotEmpty
+        ? windowsFontFolders
+        : const ['C:/Windows/Fonts'];
+  }
+  if (Platform.isLinux) {
+    return [
+      '/usr/share/fonts',
+      '/usr/local/share/fonts',
+      if (home != null) ...['$home/.local/share/fonts', '$home/.fonts'],
+    ];
+  }
+  return [
+    '/System/Library/Fonts',
+    '/System/Library/Fonts/Supplemental',
+    '/Library/Fonts',
+    if (home != null) '$home/Library/Fonts',
+  ];
+}
+
 /// The system's temporary folder.
 String get tempFolder => Directory.systemTemp.path;
 

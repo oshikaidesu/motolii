@@ -13,7 +13,7 @@ import 'package:motolii/inspector/card_actions.dart' show CardCustomUi;
 import 'package:motolii/storage/agent/agent_files.dart'
     show fileExistsOnDisk, resolveAgentFontFile, resolveAgentWorkspacePath;
 import 'package:motolii/storage/host_platform.dart'
-    show homeFolder, tempFolder, windowsFontFolders;
+    show systemFontFolders, tempFolder;
 import 'package:motolii/storage/panel_presets_file.dart';
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show makeFolder, readBytesAt, readTextIfThere, writeText;
@@ -802,19 +802,7 @@ List<String> _validatePanelOpPaths(WorkspaceController ws, List<PanelOp> ops) {
   };
   const multiFileSayKeys = {'fx', 'audio_fx', 'script'};
   const fontExts = ['.ttf', '.otf', '.ttc', '.woff2'];
-  final fontRoots = <String>[
-    ...allowedReadRoots,
-    ...windowsFontFolders,
-    '/System/Library/Fonts',
-    '/Library/Fonts',
-    '/usr/share/fonts',
-    '/usr/local/share/fonts',
-    if (homeFolder case final h?) ...[
-      '$h/Library/Fonts',
-      '$h/.local/share/fonts',
-      '$h/.fonts',
-    ],
-  ];
+  final fontRoots = <String>[...allowedReadRoots, ...systemFontFolders];
   void checkFileProp(String label, String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty || trimmed == 'none') return;

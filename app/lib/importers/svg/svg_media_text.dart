@@ -25,32 +25,6 @@ PanelOp? _compileImage(
     return null;
   }
 
-  String normalizeLexical(String raw) {
-    final s = raw.replaceAll('\\', '/');
-    var prefix = '';
-    var rest = s;
-    if (RegExp(r'^[A-Za-z]:/').hasMatch(s)) {
-      prefix = s.substring(0, 3);
-      rest = s.substring(3);
-    } else if (s.startsWith('/')) {
-      prefix = '/';
-      rest = s.substring(1);
-    }
-    final segs = <String>[];
-    for (final part in rest.split('/')) {
-      if (part.isEmpty || part == '.') continue;
-      if (part == '..') {
-        if (segs.isNotEmpty) segs.removeLast();
-      } else {
-        segs.add(part);
-      }
-    }
-    return '$prefix${segs.join('/')}';
-  }
-
-  bool isAbsolutePath(String p) =>
-      p.startsWith('/') || RegExp(r'^[A-Za-z]:[/\\]').hasMatch(p);
-
   var filePath = rawHref;
   if (filePath.startsWith('file://')) {
     final uri = Uri.tryParse(filePath);
@@ -66,37 +40,20 @@ PanelOp? _compileImage(
     }
   }
   if (baseDir != null && baseDir.isNotEmpty) {
-    final normBase = normalizeLexical(baseDir);
-    final basePrefix = normBase.endsWith('/') ? normBase : '$normBase/';
-    if (isAbsolutePath(filePath)) {
-      final normFile = normalizeLexical(filePath);
-      final caseInsensitive = RegExp(r'^[A-Za-z]:/').hasMatch(normBase);
-      final cmpFile = caseInsensitive ? normFile.toLowerCase() : normFile;
-      final cmpBase = caseInsensitive ? normBase.toLowerCase() : normBase;
-      final cmpPrefix = caseInsensitive ? basePrefix.toLowerCase() : basePrefix;
-      if (cmpFile != cmpBase && !cmpFile.startsWith(cmpPrefix)) {
-        warnings.add('import_svg: skipped <image> outside baseDir "$rawHref"');
-        return null;
-      }
-      filePath = normFile;
-    } else {
-      final segs = <String>[];
-      for (final part in filePath.replaceAll('\\', '/').split('/')) {
-        if (part.isEmpty || part == '.') continue;
-        if (part == '..') {
-          if (segs.isEmpty) {
-            warnings.add(
-              'import_svg: skipped <image> escaping baseDir "$rawHref"',
-            );
-            return null;
-          }
-          segs.removeLast();
-        } else {
-          segs.add(part);
-        }
-      }
-      filePath = '$basePrefix${segs.join('/')}';
+    final isWin = RegExp(r'^[A-Za-z]:[/\\]').hasMatch(baseDir);
+    final ctx = isWin ? p.windows : p.posix;
+    final normBase = ctx.normalize(baseDir);
+    final candidate = ctx.normalize(
+      ctx.isAbsolute(filePath)
+          ? filePath
+          : ctx.join(normBase, filePath.replaceAll('\\', '/')),
+    );
+    if (!ctx.equals(candidate, normBase) &&
+        !ctx.isWithin(normBase, candidate)) {
+      warnings.add('import_svg: skipped <image> outside baseDir "$rawHref"');
+      return null;
     }
+    filePath = candidate.replaceAll('\\', '/');
   }
 
   final x = _numAttr(node, 'x') ?? 0.0;
