@@ -186,6 +186,13 @@ Script::Script(const std::string& file, const std::string& p5,
     if (jr < 0 && job) record_exception(job);
   }
   JS_FreeValue(own->cx, ran);
+  // Tweet-sized p5 sketches (#つぶやきProcessing) omit setup() and call
+  // createCanvas() in the first draw(); step frame 0 under SketchTimeout so
+  // width()/height() are final before sketch_canvas allocates.
+  if (sketch && ok())
+    said(
+        "if (typeof globalThis.setup !== 'function' && "
+        "typeof globalThis.draw === 'function') __to(0);");
   JSValue g = JS_GetGlobalObject(own->cx);
   own->each = JS_GetPropertyStr(own->cx, g, "each");
   own->text = JS_GetPropertyStr(own->cx, g, "sourceText");

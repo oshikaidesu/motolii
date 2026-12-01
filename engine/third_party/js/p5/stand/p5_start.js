@@ -4,8 +4,6 @@ if (!globalThis.frameCount && (p5.instance._preloadCount || globalThis._preloadC
 var __frames = [], __from = [];
 Object.defineProperty(globalThis, '__2d', { get: () => !p5.instance._renderer.isP3D });   // (asked late: an async setup() makes its canvas after new p5())
 Object.defineProperty(globalThis, '__canvas', { get: () => p5.instance._renderer.drawingContext });
-// Tweet-sized sketches (#つぶやきProcessing) omit setup() and call createCanvas() inside the first draw(); step frame 0 once so width/height are final before sketch_canvas allocates.
-if (typeof globalThis.setup !== 'function' && typeof globalThis.draw === 'function') __to(0);
 function __to(f) {
   if (!__frames.length) __U = 3.2154 / (globalThis.height || 400), p5.instance._lastTargetFrameTime = -Infinity;   // (here, not after new p5(): an async setup() has its size only by now. p5's _draw waits a frame's time after setup, and at frameRate(30) that is a first frame with nothing on it)
   while (__frames.length <= f) {

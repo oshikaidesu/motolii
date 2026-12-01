@@ -503,10 +503,11 @@ void canvas_off(Stage& s, Canvas2D* d) {
     s.engine->destroy(d->texture);
     d->texture = nullptr;
   }
-  WGPUTexture target = (WGPUTexture)d->target;
-  d->target = nullptr;
-  interop::on_driver(s.engine, [d, target] {
-    if (target) wgpuTextureRelease(target);
+  // Release `d->target` on the driver thread in FIFO order so queued cache_draw
+  // / cache_put work finishes before the texture is nulled and released.
+  interop::on_driver(s.engine, [d] {
+    if (d->target) wgpuTextureRelease((WGPUTexture)d->target);
+    d->target = nullptr;
     delete d;
   });
 }

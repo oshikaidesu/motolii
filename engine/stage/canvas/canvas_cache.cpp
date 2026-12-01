@@ -201,7 +201,7 @@ void cache_put(Stage& s, Canvas2D* d, int at,
 // that caches it. If `file` does not exist yet, also writes the frame to disk.
 // If `paints` is not null, draws the sketch from them instead of the animation.
 // `age` is as in cache_put.
-void cache_draw(Stage& s, Canvas2D* d, int at, bool keep,
+void cache_draw(Stage& s, Canvas2D* d, int at, bool keep, bool hasLook,
                 const std::filesystem::path& file, int age,
                 const std::vector<double>* paints = nullptr) {
   if (paints)
@@ -223,8 +223,8 @@ void cache_draw(Stage& s, Canvas2D* d, int at, bool keep,
   }
   std::error_code e;
   const bool toDisk =
-      d->look && !file.empty() && !std::filesystem::exists(file, e);
-  if ((!keep && !toDisk) || !d->target) return;
+      hasLook && !file.empty() && !std::filesystem::exists(file, e);
+  if (!keep && !toDisk) return;
   const WGPUDevice device = (WGPUDevice)interop::device(s.engine);
   WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device, nullptr);
   WGPUTexture copy = nullptr;
@@ -429,10 +429,11 @@ void canvas_at(Stage& s, Canvas2D* d, float seconds) {
           std::make_shared<std::vector<double>>(d->sketch(at, d->sketchAt)),
       d->sketchAt = at;
     ++films_rendered,
-        interop::on_driver(
-            s.engine, [&s, d, at, keep, file, paints, age = d->keepAge.load()] {
-              cache_draw(s, d, at, keep, file, age, paints.get());
-            });
+        interop::on_driver(s.engine, [&s, d, at, keep,
+                                      hasLook = d->look != nullptr, file,
+                                      paints, age = d->keepAge.load()] {
+          cache_draw(s, d, at, keep, hasLook, file, age, paints.get());
+        });
     canvas_refresh_mips(s, d);
   }
 }
@@ -471,7 +472,7 @@ int frames_ahead(Stage& s, Canvas2D* d, int many) {
     else
       interop::on_driver(s.engine,
                          [&s, d, at, keep, file, age = d->keepAge.load()] {
-                           cache_draw(s, d, at, keep, file, age);
+                           cache_draw(s, d, at, keep, true, file, age);
                          });
     ++begun;
   }
