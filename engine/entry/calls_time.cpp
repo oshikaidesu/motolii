@@ -198,8 +198,14 @@ int motolii_still(Motolii* m, const char* png) {
     return checked(m, shoot(*m->s, png), "the file could not be written");
   });
 }
-// Returns the frame rate of the exported video, in frames per second.
-int motolii_rate(Motolii*) { return RATE; }
+// Returns the project's output frame rate (falls back to RATE when unset).
+int motolii_rate(Motolii* m) {
+  if (!m) return RATE;
+  return by_look(m, [m] {
+    const double r = doc_number(*m->d, 0, "frame_rate", 0, (double)RATE);
+    return r > 0.5 ? (int)std::lround(r) : RATE;
+  });
+}
 // Watches the app's main thread, in the manner of Chromium's ThreadRestrictions
 // and its DisallowBlocking. While on, any change the main thread waits for and
 // any read that waits on the project for more than 2 ms is recorded with its

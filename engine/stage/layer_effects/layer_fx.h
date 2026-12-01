@@ -91,6 +91,7 @@ struct ThingFx {
   // Static-layer output cache & off-screen culling state.
   bool culled = false;
   bool cacheEligible = false;
+  bool cacheNeedsGeneratorHead = false;
   bool cacheValid = false;
   uint64_t cacheBaseKey = 0;
   uint64_t cacheLastKey = 0;

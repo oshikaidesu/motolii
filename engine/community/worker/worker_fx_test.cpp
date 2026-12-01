@@ -610,6 +610,13 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
       ASSERT_TRUE(run_tsl->shm.path().empty());
       s.engine->flushAndWait();
 
+      // Differential node cache: repeated draw at identical time/params must
+      // reuse the cached GPU texture without hitting the worker subprocess.
+      const uint64_t hits_before = run_tsl->cache_hits;
+      worker_fx_draw_step(s, *run_tsl, nullptr, tsl_rt, {}, 1920, 1080);
+      EXPECT_EQ(run_tsl->cache_hits, hits_before + 1);
+      s.engine->flushAndWait();
+
       const auto tsl_px = read_rt(tsl_rt, 1920, 1080);
       int lit = 0;
       int transparent_bg = 0;

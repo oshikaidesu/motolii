@@ -422,6 +422,9 @@ bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
     r.seen = fc;
     r.stamp = st;
     r.stuck.reset();
+    r.cached_sig.clear();
+    r.cached_color_tex = nullptr;
+    r.cached_direct = false;
     return true;
   }
 
@@ -431,6 +434,9 @@ bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
     r.stuck.reset();
     ++r.reload_gen;
     r.direct_shaders.clear();
+    r.cached_sig.clear();
+    r.cached_color_tex = nullptr;
+    r.cached_direct = false;
     if (r.proc.write_line("{\"op\":\"reload\"}", kStartTimeoutMs)) {
       std::string line;
       if (r.proc.read_line(line, kStartTimeoutMs)) {
@@ -819,14 +825,21 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     return passthrough();
   }
 
+  const WorkerCamera cam = camera_of(s);
   const std::string key = r.numbers_key();
   std::map<std::string, double> params;
   std::ostringstream sig;
-  sig << rw << 'x' << rh << '@' << s.now << ':';
+  sig << rw << 'x' << rh << '@' << s.now << '#' << r.reload_gen << ':';
   for (const auto& p : r.desc.params) {
     const double v = numbers ? numbers(key, p.name, p.usual) : p.usual;
     params[p.name] = v;
     sig << p.name << '=' << v << ',';
+  }
+  if ((r.desc.needs_camera || r.desc.outputs_depth) && cam.valid) {
+    sig << "|cam:";
+    for (int i = 0; i < 16; ++i) sig << cam.view[i] << ',';
+    for (int i = 0; i < 16; ++i) sig << cam.proj[i] << ',';
+    sig << cam.near_plane;
   }
   const std::string cur_sig = sig.str();
   if (r.stuck && *r.stuck == cur_sig) return passthrough();
@@ -840,7 +853,82 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       has_wgpu;
   const bool has_input = r.desc.needs_input && from != nullptr;
 
-  const auto t0 = std::chrono::steady_clock::now();
+  auto composite_output = [&](Texture* color_tex, bool needs_premul,
+                              bool has_depth, uint32_t crw, uint32_t crh) {
+    const bool zmerge_on =
+        has_depth && r.out_depth_tex != nullptr && s.behindDepth != nullptr &&
+        (!params.count("z_merge") || params["z_merge"] != 0.0);
+    if (zmerge_on) {
+      auto& zmerge_slot = screen_cache(s).workerScreens["__worker_zmerge"];
+      if (!zmerge_slot) {
+        std::string zwhy;
+        zmerge_slot = interop::screen(s.engine, "worker_zmerge", kZMergeWgsl,
+                                      16, &zwhy, 3, 0, false, (1u << 2));
+        if (!zmerge_slot)
+          std::fprintf(stderr, "worker zmerge shader failed: %s\n",
+                       zwhy.c_str());
+      }
+      if (zmerge_slot) {
+        const float zparams[4] = {(float)cam.near_plane,
+                                  needs_premul ? 1.f : 0.f, 0.f, 0.f};
+        interop::parameters(s.engine, zmerge_slot, zparams, sizeof(zparams));
+        Texture* texs[3] = {color_tex, r.out_depth_tex, s.behindDepth};
+        interop::draw(s.engine, zmerge_slot, texs, to, w, h);
+        return;
+      }
+    }
+    if (needs_premul) {
+      auto& premul_slot = screen_cache(s).workerScreens["__worker_premul"];
+      if (!premul_slot) {
+        std::string pwhy;
+        premul_slot = interop::screen(s.engine, "worker_premul", kPremulWgsl, 0,
+                                      &pwhy, 1);
+        if (!premul_slot)
+          std::fprintf(stderr, "worker premul shader failed: %s\n",
+                       pwhy.c_str());
+      }
+      if (premul_slot) {
+        interop::draw(s.engine, premul_slot, color_tex, to, w, h);
+        return;
+      }
+    }
+    if (crw < w || crh < h)
+      screen_upscale(s, color_tex, to, w, h);
+    else
+      screen_place(s, color_tex, to, w, h, nullptr);
+  };
+
+  // Differential node cache hit: skip worker IPC & GPU re-render completely
+  // when a generator's inputs (resolution, time, params, camera) are unchanged.
+  if (!has_input && !r.cached_sig.empty() && r.cached_sig == cur_sig) {
+    if (r.cached_direct && want_direct) {
+      auto dit = r.direct_shaders.find(r.cached_direct_key);
+      if (dit != r.direct_shaders.end() && dit->second.screen &&
+          (!dit->second.uses_scene_depth || s.behindDepth)) {
+        if (!r.cached_direct_uniforms.empty() && dit->second.param_bytes > 0) {
+          interop::parameters(
+              s.engine, dit->second.screen, r.cached_direct_uniforms.data(),
+              std::min<uint32_t>(
+                  (uint32_t)(r.cached_direct_uniforms.size() * sizeof(float)),
+                  dit->second.param_bytes));
+        }
+        Texture* texs[2] = {from ? from : white_point(s), s.behindDepth};
+        interop::draw(s.engine, dit->second.screen, texs, to, w, h);
+        r.last_used_direct_shader = true;
+        r.last_used_gpu = true;
+        ++r.cache_hits;
+        return;
+      }
+    } else if (!r.cached_direct && r.cached_color_tex) {
+      composite_output(r.cached_color_tex, r.cached_premul, r.cached_has_depth,
+                       r.cached_rw, r.cached_rh);
+      ++r.cache_hits;
+      return;
+    }
+  }
+  r.cached_sig.clear();
+  r.cached_color_tex = nullptr;
+  r.cached_direct = false;
 
   WorkerGpuSurface* gpu_in_ptr = nullptr;
   WorkerGpuSurface* gpu_out_ptr = nullptr;
@@ -870,7 +958,6 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
 
   const double fps = screen_rate(s);
   const int frame = (int)std::llround(s.now * fps);
-  const WorkerCamera cam = camera_of(s);
   const std::string req = build_render_request(
       rw, rh, s.now, 0.0, frame, fps, need_shm ? r.shm.path() : "",
       need_shm ? r.shm.size() : 0, 0, px_bytes,
@@ -963,18 +1050,13 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     interop::draw(s.engine, entry.screen, texs, to, w, h);
     r.last_used_direct_shader = true;
     r.last_used_gpu = true;
-    return;
-  }
-
-  const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                              std::chrono::steady_clock::now() - t0)
-                              .count();
-  if (!exporting && !r.use_half_preview) {
-    if (elapsed_ms > 16) {
-      if (++r.slow_preview_frames >= 3) r.use_half_preview = true;
-    } else {
-      r.slow_preview_frames = 0;
+    if (!has_input) {
+      r.cached_sig = cur_sig;
+      r.cached_direct = true;
+      r.cached_direct_key = skey;
+      r.cached_direct_uniforms = std::move(udata);
     }
+    return;
   }
 
   Texture* color_tex = nullptr;
@@ -1082,41 +1164,17 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
               delete static_cast<std::vector<filament::math::half>*>(user);
             },
             half_depth));
-    auto& zmerge_slot = screen_cache(s).workerScreens["__worker_zmerge"];
-    if (!zmerge_slot) {
-      std::string zwhy;
-      zmerge_slot = interop::screen(s.engine, "worker_zmerge", kZMergeWgsl, 16,
-                                    &zwhy, 3, 0, false, (1u << 2));
-      if (!zmerge_slot)
-        std::fprintf(stderr, "worker zmerge shader failed: %s\n", zwhy.c_str());
-    }
-    if (zmerge_slot) {
-      const float zparams[4] = {(float)cam.near_plane,
-                                needs_premul ? 1.f : 0.f, 0.f, 0.f};
-      interop::parameters(s.engine, zmerge_slot, zparams, sizeof(zparams));
-      Texture* texs[3] = {color_tex, r.out_depth_tex, s.behindDepth};
-      interop::draw(s.engine, zmerge_slot, texs, to, w, h);
-      return;
-    }
   }
-  if (needs_premul) {
-    auto& premul_slot = screen_cache(s).workerScreens["__worker_premul"];
-    if (!premul_slot) {
-      std::string pwhy;
-      premul_slot = interop::screen(s.engine, "worker_premul", kPremulWgsl, 0,
-                                    &pwhy, 1);
-      if (!premul_slot)
-        std::fprintf(stderr, "worker premul shader failed: %s\n", pwhy.c_str());
-    }
-    if (premul_slot) {
-      interop::draw(s.engine, premul_slot, color_tex, to, w, h);
-      return;
-    }
+  if (!has_input && color_tex) {
+    r.cached_sig = cur_sig;
+    r.cached_color_tex = color_tex;
+    r.cached_rw = rw;
+    r.cached_rh = rh;
+    r.cached_premul = needs_premul;
+    r.cached_has_depth = has_depth;
+    r.cached_direct = false;
   }
-  if (rw < w || rh < h)
-    screen_upscale(s, color_tex, to, w, h);
-  else
-    screen_place(s, color_tex, to, w, h, nullptr);
+  composite_output(color_tex, needs_premul, has_depth, rw, rh);
 }
 
 bool worker_fx_analyze(const std::string& file, const std::string& payload_json,

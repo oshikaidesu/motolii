@@ -86,10 +86,21 @@ struct WorkerFxRun {
   uint64_t reload_gen = 0;
   bool last_used_direct_shader = false;
 
+  // Differential node output cache: skips worker IPC & GPU re-render when
+  // inputs (dimensions, time, params, camera, reload_gen) are unchanged.
+  std::string cached_sig;
+  filament::Texture* cached_color_tex = nullptr;
+  uint32_t cached_rw = 0, cached_rh = 0;
+  bool cached_premul = false;
+  bool cached_has_depth = false;
+  bool cached_direct = false;
+  std::string cached_direct_key;
+  std::vector<float> cached_direct_uniforms;
+  uint64_t cache_hits = 0;
+
   std::optional<std::string> stuck;
   bool reported = false;
   bool use_half_preview = false;
-  int slow_preview_frames = 0;
   long long stamp = -1;
   int seen = -1;
 

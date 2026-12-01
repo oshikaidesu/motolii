@@ -293,17 +293,65 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
 
   // Skip re-rendering static unchanged layers whose cached output in
   // `st.between[0]` still matches every transform, material, camera, and
-  // evaluated effect parameter.
+  // evaluated effect parameter (including generator workers when time & params
+  // are unchanged).
+  const auto step_comp = [&](size_t stepIdx) -> const StepComposite* {
+    return stepIdx < st.stepComposites.size() ? &st.stepComposites[stepIdx]
+                                              : nullptr;
+  };
+  const auto step_auto_self = [&](size_t stepIdx, char kind,
+                                  size_t subIdx) -> bool {
+    if (st.isAdjustmentLayer) return false;
+    if (const StepComposite* comp = step_comp(stepIdx);
+        comp && comp->bgOpacity > 1e-4f)
+      return true;
+    return kind == 0 && subIdx < st.fx.size() && st.fx[subIdx] &&
+           st.fx[subIdx]->fillsAlpha;
+  };
+  const bool step0OpaqueWorker = [&]() {
+    if (st.steps.empty() || st.steps[0] != 'w' || st.workers.empty() ||
+        !st.workers[0] || st.workers[0]->desc.needs_input)
+      return false;
+    const StepComposite* comp = step_comp(0);
+    if (comp && comp->opacity <= 1e-4f) return false;
+    const bool autoSelf = step_auto_self(0, 'w', 0);
+    return !(comp ? comp->active(autoSelf) : autoSelf);
+  }();
   uint64_t fullKey = 0;
-  const bool canCache = owner && owner->cacheEligible && st.visionFx.empty() &&
-                        st.aviutl.empty() && st.aePlugins.empty() &&
-                        st.workers.empty() &&
-                        st.between[0] && st.between[0]->getWidth() == w &&
-                        st.between[0]->getHeight() == h;
+  const bool workersCacheable = std::all_of(
+      st.workers.begin(), st.workers.end(),
+      [](const std::shared_ptr<WorkerFxRun>& wr) {
+        return wr && !wr->desc.outputs_depth && !wr->desc.needs_input;
+      });
+  const bool canCache =
+      owner && owner->cacheEligible && workersCacheable &&
+      (!owner->cacheNeedsGeneratorHead || step0OpaqueWorker) &&
+      st.visionFx.empty() && st.aviutl.empty() && st.aePlugins.empty() &&
+      st.between[0] && st.between[0]->getWidth() == w &&
+      st.between[0]->getHeight() == h;
   if (canCache) {
     fullKey = owner->cacheBaseKey;
     fnv_mix(fullKey, &w, sizeof(w));
     fnv_mix(fullKey, &h, sizeof(h));
+    if (!st.workers.empty()) {
+      fnv_mix(fullKey, &s.now, sizeof(s.now));
+      if (s.camera) {
+        const math::mat4 camModel = s.camera->getModelMatrix();
+        const math::mat4 camProj = s.camera->getProjectionMatrix();
+        fnv_mix(fullKey, &camModel, sizeof(camModel));
+        fnv_mix(fullKey, &camProj, sizeof(camProj));
+      }
+      for (const auto& wr : st.workers) {
+        if (!wr) continue;
+        fnv_mix(fullKey, &wr->stamp, sizeof(wr->stamp));
+        fnv_mix(fullKey, &wr->reload_gen, sizeof(wr->reload_gen));
+        const std::string wkey = wr->numbers_key();
+        for (const auto& p : wr->desc.params) {
+          const double v = numbers ? numbers(wkey, p.name, p.usual) : p.usual;
+          fnv_mix(fullKey, &v, sizeof(v));
+        }
+      }
+    }
     for (ScreenFx* fx : st.fx) {
       const auto stampTicks = fx->stamp.time_since_epoch().count();
       fnv_mix(fullKey, &stampTicks, sizeof(stampTicks));
@@ -377,19 +425,6 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
             ? f.paramVal[0]
             : (float)numbers(fx.numbers_key(), f.paramNames[0], f.usual[0]);
     return val <= fx.bypassBelow;
-  };
-  const auto step_comp = [&](size_t stepIdx) -> const StepComposite* {
-    return stepIdx < st.stepComposites.size() ? &st.stepComposites[stepIdx]
-                                              : nullptr;
-  };
-  const auto step_auto_self = [&](size_t stepIdx, char kind,
-                                  size_t subIdx) -> bool {
-    if (st.isAdjustmentLayer) return false;
-    if (const StepComposite* comp = step_comp(stepIdx);
-        comp && comp->bgOpacity > 1e-4f)
-      return true;
-    return kind == 0 && subIdx < st.fx.size() && st.fx[subIdx] &&
-           st.fx[subIdx]->fillsAlpha;
   };
   struct ActiveStep {
     char kind = 0;
@@ -529,12 +564,16 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
                       active[i].autoSelf});
     ++i;
   }
-  if (!srgbFolded)
+  const bool headIsOpaqueGenerator =
+      !active.empty() && active[0].kind == 'w' && !active[0].compActive &&
+      active[0].idx < st.workers.size() && st.workers[active[0].idx] &&
+      !st.workers[active[0].idx]->desc.needs_input;
+  if (!srgbFolded && !headIsOpaqueGenerator)
     plan.insert(plan.begin(),
                 {useFlat ? PlanStep::FlatBlit : PlanStep::ToSrgb});
   if (!linearFolded) plan.push_back({PlanStep::ToLinear});
 
-  if (!useFlat) renderLayer(st.target);
+  if (!useFlat && !headIsOpaqueGenerator) renderLayer(st.target);
   const bool wantHdr = st.aviutl.empty() && st.aePlugins.empty() &&
                        st.visionFx.empty() && st.workers.empty();
   PooledLayerSlot* scratchSlot =
@@ -566,7 +605,8 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     }
   }
 
-  Texture* cur = useFlat ? owner->flatTex : st.shot;
+  Texture* cur =
+      headIsOpaqueGenerator ? nullptr : (useFlat ? owner->flatTex : st.shot);
   // Choose the first output target by parity so the final pass always lands
   // directly in `st.between[0]` (the layer's single owned output texture).
   const size_t total = plan.size();

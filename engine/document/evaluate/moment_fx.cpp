@@ -825,7 +825,7 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
     const bool fxCacheable =
         !e.st.steps.empty() && e.st.aviutl.empty() &&
         e.st.aePlugins.empty() && e.st.visionFx.empty() &&
-        e.st.workers.empty() && !e.st.readsBehind &&
+        !e.st.readsBehind &&
         std::all_of(e.st.fx.begin(), e.st.fx.end(), [](const ScreenFx* f) {
           if (!f || f->historyFrames != 0 || !f->others.empty())
             return false;
@@ -843,11 +843,15 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
         (!d.held.touches(layer) || (e.world && dagFxClean)) &&
         found != d.on_stage.shown.end() && doc_members(d, layer) == 1 &&
         doc_sheet_material(d, layer).empty();
+    bool needsGeneratorHead = false;
     if (layerCacheable) {
       const DocShownLayer& sh = found->second;
-      if (sh.video || sh.sketch || sh.solid || sh.grains ||
+      const bool workerCarrier = !e.st.workers.empty() && !e.st.steps.empty() &&
+                                 e.st.steps[0] == 'w';
+      if (sh.video || sh.sketch || (sh.solid && !workerCarrier) || sh.grains ||
           !sh.deep.empty() || sh.wordsMove || sh.textMove || sh.celMove)
         layerCacheable = false;
+      if (layerCacheable && sh.solid) needsGeneratorHead = true;
       if (layerCacheable && sh.drawn) {
         const Canvas2D& c = *sh.drawn;
         if (c.seconds > 0.f || c.lottie || c.sketchLines || c.redraw ||
@@ -856,6 +860,7 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
       }
     }
     e.cacheEligible = layerCacheable;
+    e.cacheNeedsGeneratorHead = layerCacheable && needsGeneratorHead;
     if (layerCacheable) {
       uint64_t h = 14695981039346656037ull;
       const auto mix = [&](const void* p, size_t n) {

@@ -117,8 +117,10 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
                std::chrono::seconds(2) &&
            (m->playback.playing || (drew_before && beat - drew_before <= 2));
   };
-  m->display.beat.reset(thermion::FrameScheduler::create(RATE));
-  m->display.beat->setTargetFps(RATE);
+  // Drive live preview at the display's native VSync (0 = uncapped); project
+  // frame_rate only governs final export and timeline frame numbering.
+  m->display.beat.reset(thermion::FrameScheduler::create(0));
+  m->display.beat->setTargetFps(0);
   m->display.beat->start(
       [](uint64_t, void* p) {
         auto* m = static_cast<Motolii*>(p);
@@ -283,10 +285,12 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         // After 5 s idle, write work-area frames that would be late to disk.
         if (t - m->render_thread.stirred > std::chrono::seconds(5) &&
             !std::getenv("MOTOLII_KEEP_NONE")) {
+          const double cacheRate =
+              std::max(1.0, doc_number(*m->d, 0, "frame_rate", 0, (double)RATE));
           stage_cache_fresh(m->playback.cache, *m->d, *m->s, m->revision.load(),
-                            RATE);
+                            cacheRate);
           m->render_thread.ahead =
-              stage_cache_one(m->playback.cache, *m->d, *m->s, RATE,
+              stage_cache_one(m->playback.cache, *m->d, *m->s, cacheRate,
                               m->resolution.budget) ||
               m->render_thread.ahead;
         }
@@ -438,10 +442,13 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       breadcrumb("sounds");
       heard(sounds, m->playback.heard, m->playback.now, m->playback.playing);
       const auto evaluated = std::chrono::steady_clock::now();
+      double cacheRate = (double)RATE;
       {
         std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
+        cacheRate =
+            std::max(1.0, doc_number(*m->d, 0, "frame_rate", 0, (double)RATE));
         stage_cache_fresh(m->playback.cache, *m->d, *m->s, m->revision.load(),
-                          RATE);
+                          cacheRate);
       }
       m->render_thread.status = "drawing";
       breadcrumb("draw");
@@ -449,7 +456,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       if (!m->playback.playing || m->d->working_camera.asked ||
           m->window.second || m->s->transparentStage ||
           !stage_cache_show(m->playback.cache, *m->s, m->live, m->playback.now,
-                            RATE)) {
+                            cacheRate)) {
         if (m->playback.cache.dirty_scene) {
           std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
           time_is(*m->s, m->playback.now);
