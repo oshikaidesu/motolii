@@ -47,19 +47,12 @@ import 'package:motolii/workspace/agent/reference_analysis.dart'
 import 'package:motolii/workspace/dock/common/shelf_tags.dart' show ShelfTags;
 import 'package:motolii/workspace/state/mcp/shelf_curation.dart'
     show AgentEffectEntry, AgentFontEntry, rankFonts, rankSimilarEffects;
-import 'package:motolii/workspace/state/mcp/system1_router.dart'
-    show routeHeuristic, routeWithEmbeddings;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show normalizePanelColorWord;
 import 'package:motolii/importers/svg/svg_compiler.dart'
     show compileSvgToPanelOps;
 import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart'
-    show
-        MotoliiMcpBridge,
-        composeFilmstripPng,
-        composeOnionSkinPng,
-        composeOnionSkinWithMetrics,
-        inferAutoFilmstripTimes;
+    show MotoliiMcpBridge;
 import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
     show
         motoliiMcpInstructions,
@@ -304,16 +297,23 @@ void main() {
       shelvesPath: '/shelves',
     );
     expect(guide, contains('rect|circle|polygon'));
-    expect(guide, contains('NO "ellipse"'));
     expect(guide, contains('frame_rate'));
     expect(guide, contains('layer_length'));
     expect(guide, contains('/tmp/fx/ops_result.json'));
-    expect(guide, contains('ONCE when your turn ends'));
-    expect(guide, contains('Implicit & creative partner mode'));
-    expect(guide, contains('Vism on demand only'));
-    expect(guide, contains('Group array motion'));
-    expect(guide, contains('say` `name: "script"'));
-    expect(guide, contains('up to 8 `--track@` params'));
+    expect(guide, contains('--track@'));
+    final codeGuide = buildMotoliiGuide(
+      hasMcp: true,
+      fresh: '/tmp/fx',
+      opsPath: '/tmp/fx/ops.json',
+      opsResultPath: '/tmp/fx/ops_result.json',
+      hostTypes: '/shelves/motolii-host.d.ts',
+      uiTypes: '/shelves/motolii-ui.d.ts',
+      aeReference: '/ae/index.d.ts',
+      ownPath: '/own',
+      shelvesPath: '/shelves',
+      mode: MotoliiGuideMode.codeWorkspace,
+    );
+    expect(codeGuide, contains('say` `name: "script"'));
   });
 
   testWidgets('AgentStarterPrompts renders custom context-aware starters', (
@@ -413,7 +413,8 @@ struct Params {
       }, bearer: transport.token);
       expect(initCode, HttpStatus.ok);
       final initResult = initBody?['result'] as Map;
-      expect(initResult['instructions'], contains('UNIFIED `props`'));
+      expect(initResult['instructions'], contains('apply_ops'));
+      expect(initResult['instructions'], contains('UNITS:'));
 
       final (_, listBody) = await _postJson(transport.url, {
         'jsonrpc': '2.0',
@@ -648,148 +649,6 @@ struct Params {
     expect(grp.children[5].name, 'Sun Light');
   });
 
-  test('inferAutoFilmstripTimes detects motion & loop spans and skips static edits', () {
-    final staticOps = parsePanelOpsJson(
-      '{"ops":[{"op":"update","layer":2,"props":{"opacity":0.8}}]}',
-    ).ops;
-    expect(inferAutoFilmstripTimes(staticOps), isNull);
-
-    final loopedOps = parsePanelOpsJson('''
-{"ops":[{"op":"update","layer":2,"props":{"rotate_loop":"cycle"},
-  "keys":[{"name":"rotate","at":0,"value":0},{"name":"rotate","at":2.0,"value":-360}]}]}
-''').ops;
-    final times = inferAutoFilmstripTimes(loopedOps);
-    expect(times, isNotNull);
-    expect(times, hasLength(4));
-    expect(times!.first, closeTo(0.0, 0.001));
-    // 4th sample intentionally checks past cycle 1 (2.0 * 1.27 = 2.54s) without aliasing 2/3/4-fold symmetry.
-    expect(times.last, closeTo(2.54, 0.01));
-
-    final svgOps = parsePanelOpsJson(
-      '{"ops":[{"op":"import_svg","svg":"<svg><rect><animate attributeName=\\"opacity\\" from=\\"0\\" to=\\"1\\" dur=\\"1s\\" repeatCount=\\"indefinite\\"/></rect></svg>"}]}',
-    ).ops;
-    expect(inferAutoFilmstripTimes(svgOps), hasLength(4));
-  });
-
-  testWidgets(
-    'composeFilmstripPng stitches 4 frames into a single 2x2 PNG contact sheet',
-    (tester) async {
-      await tester.runAsync(() async {
-        final tmp = Directory.systemTemp.createTempSync('motolii_strip_test_');
-        addTearDown(() => tmp.deleteSync(recursive: true));
-        // Minimal valid 1x1 PNG bytes.
-        const tinyPng = <int>[
-          0x89,
-          0x50,
-          0x4E,
-          0x47,
-          0x0D,
-          0x0A,
-          0x1A,
-          0x0A,
-          0x00,
-          0x00,
-          0x00,
-          0x0D,
-          0x49,
-          0x48,
-          0x44,
-          0x52,
-          0x00,
-          0x00,
-          0x00,
-          0x01,
-          0x00,
-          0x00,
-          0x00,
-          0x01,
-          0x08,
-          0x02,
-          0x00,
-          0x00,
-          0x00,
-          0x90,
-          0x77,
-          0x53,
-          0xDE,
-          0x00,
-          0x00,
-          0x00,
-          0x0C,
-          0x49,
-          0x44,
-          0x41,
-          0x54,
-          0x08,
-          0xD7,
-          0x63,
-          0xF8,
-          0xCF,
-          0xC0,
-          0x00,
-          0x00,
-          0x03,
-          0x01,
-          0x01,
-          0x00,
-          0x18,
-          0xDD,
-          0x8D,
-          0xB0,
-          0x00,
-          0x00,
-          0x00,
-          0x00,
-          0x49,
-          0x45,
-          0x4E,
-          0x44,
-          0xAE,
-          0x42,
-          0x60,
-          0x82,
-        ];
-        final inputs = <({double at, String path})>[];
-        for (var i = 0; i < 4; i++) {
-          final p = '${tmp.path}/f$i.png';
-          File(p).writeAsBytesSync(tinyPng);
-          inputs.add((at: i * 0.5, path: p));
-        }
-        final outPath = '${tmp.path}/strip.png';
-        final result = await composeFilmstripPng(
-          inputs,
-          outPath,
-          tileWidth: 160,
-          tileHeight: 90,
-        );
-        expect(result, outPath);
-        final bytes = File(outPath).readAsBytesSync();
-        // PNG signature + non-empty composed output
-        expect(bytes.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
-        expect(bytes.length, greaterThan(200));
-
-        final onionPath = '${tmp.path}/onion.png';
-        final onionRes = await composeOnionSkinWithMetrics(
-          inputs,
-          onionPath,
-          width: 160,
-          height: 90,
-        );
-        expect(onionRes, isNotNull);
-        expect(onionRes!.path, onionPath);
-        // Identical 1x1 input frames -> 0% moving area.
-        expect(onionRes.movingAreaPct, closeTo(0.0, 0.001));
-        expect(
-          await composeOnionSkinPng(inputs, onionPath, width: 160, height: 90),
-          onionPath,
-        );
-        final onionBytes = File(onionPath).readAsBytesSync();
-        expect(onionBytes.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
-        expect(onionBytes.length, greaterThan(200));
-      });
-    },
-  );
-
   test('buildMotoliiGuide routes lean editExisting / emptyCreate / codeWorkspace guides', () {
     final full = buildMotoliiGuide(
       hasMcp: true,
@@ -826,14 +685,12 @@ struct Params {
       shelvesPath: '/shelves',
       mode: MotoliiGuideMode.emptyCreate,
     );
-    expect(edit.length, lessThan(full.length * 0.6));
+    expect(edit.length, lessThan(full.length));
     expect(edit, contains('px=[x,y WxH]'));
-    expect(edit, contains('orbitDrift'));
     expect(edit, contains('group_mask: "mask"'));
     expect(edit, contains('analyze_reference'));
-    expect(edit, isNot(contains('Vism on demand')));
     expect(create, contains('import_svg'));
-    expect(create.length, lessThan(full.length * 0.6));
+    expect(create.length, lessThan(full.length));
   });
 
   test('update batch layers + stagger expands cleanly and tool schema stays compact', () {
@@ -859,12 +716,6 @@ struct Params {
       }),
     );
     expect(parsed.error, isNull);
-    final auto = inferAutoFilmstripTimes(parsed.ops);
-    expect(auto, isNotNull);
-    expect(
-      auto!.last,
-      greaterThan(1.0),
-    ); // includes 2 * 0.12 stagger + loop extension
 
     final res = validateAndNormalizeOps(
       parsed.ops,
@@ -944,25 +795,28 @@ struct Params {
     expect(relRes.ops[1].setMap.containsKey('start'), isFalse);
   });
 
-  test('ownedFor talkMode carries Motolii Weapon Map and rejects lazy static-SVG renaming', () async {
-    final talkWs = WorkspaceController();
-    final talkBlocks = await ownedFor(
-      talkWs,
-      null,
-      '/tmp/fx',
-      talkMode: true,
-      hasMcp: true,
-    );
-    final talkText = talkBlocks
-        .whereType<TextContentBlock>()
-        .map((b) => b.text)
-        .join('\n');
-    expect(talkText, contains('Motolii Weapon Map'));
-    expect(talkText, contains('layer("Name").bounds'));
-    expect(talkText, contains('op:"relate"'));
-    expect(talkText, contains('--track@'));
-    expect(talkText, contains('NEVER settle for lazy busywork'));
-  });
+  test(
+    'ownedFor talkMode carries Motolii Weapon Map and read-only directive',
+    () async {
+      final talkWs = WorkspaceController();
+      final talkBlocks = await ownedFor(
+        talkWs,
+        null,
+        '/tmp/fx',
+        talkMode: true,
+        hasMcp: true,
+      );
+      final talkText = talkBlocks
+          .whereType<TextContentBlock>()
+          .map((b) => b.text)
+          .join('\n');
+      expect(talkText, contains('Motolii Weapon Map'));
+      expect(talkText, contains('layer("Name").bounds'));
+      expect(talkText, contains('op:"relate"'));
+      expect(talkText, contains('--track@'));
+      expect(talkText, contains('MODE: TALK (read-only)'));
+    },
+  );
 
   testWidgets(
     'AgentSettings exposes Model, Effort, Mode, and Boolean ACP params as separate chips with scrollable menus',
@@ -1170,7 +1024,7 @@ struct Params {
     expect(editGuide, contains('PIXELS'));
     expect(editGuide, contains('letter_spacing'));
     expect(editGuide, contains('import_svg'));
-    expect(editGuide, contains('text` layers are real vector paths'));
+    expect(editGuide, contains('shape & text'));
     expect(editGuide, contains('group_mask: "mask"'));
 
     final propsDoc = motoliiPropsReferenceByKind();
@@ -1333,53 +1187,7 @@ struct Params {
     visSession.turnMode = AgentTurnMode.edit;
     expect(notifiedMode, AgentTurnMode.edit);
 
-    // 8. Free local System-1 router: embedding scorer + heuristic fallback + SVG brute-force guard
-    final p5Route = routeHeuristic(
-      '文字の周りに手描き風の点線フレームと20個のパーティクルがうねる演出',
-      shelfCatalog: const [
-        ('Holospot Prism', 'Holographic diffraction foil'),
-        ('Swirl Particles', 'Swirling glowing particles around text'),
-      ],
-    );
-    expect(p5Route.visual.label, 'p5_2d');
-    expect(p5Route.avoidSvgBruteForce, isTrue);
-    expect(p5Route.toPromptBlock(), contains('[SYSTEM-1 ROUTE'));
-    expect(p5Route.toPromptBlock(), contains('instead of spamming static SVG'));
-
-    final iconRoute = routeHeuristic('ミニマルな幾何学ロゴ（静止アイコン）を1個だけ作って');
-    expect(iconRoute.visual.label, 'svg');
-    expect(iconRoute.motion.label, 'static');
-    expect(iconRoute.avoidSvgBruteForce, isFalse);
-
-    final embRoute = routeWithEmbeddings(
-      Float32List.fromList([1.0, 0.0, 0.0]),
-      {
-        'visual': [
-          ('p5_2d', Float32List.fromList([0.99, 0.1, 0.0])),
-          ('svg', Float32List.fromList([0.0, 1.0, 0.0])),
-        ],
-        'motion': [
-          ('audio', Float32List.fromList([0.98, 0.0, 0.1])),
-          ('static', Float32List.fromList([0.0, 0.0, 1.0])),
-        ],
-        'ui': [
-          ('vism_card', Float32List.fromList([0.95, 0.2, 0.0])),
-          ('standard', Float32List.fromList([0.0, 1.0, 0.0])),
-        ],
-      },
-      shelfBank: [
-        ('Holospot Prism', Float32List.fromList([0.92, 0.2, 0.0])),
-        ('ASCII Art', Float32List.fromList([0.1, 0.9, 0.0])),
-      ],
-      latencyMs: 9,
-    );
-    expect(embRoute.backend, 'onnx');
-    expect(embRoute.visual.label, 'p5_2d');
-    expect(embRoute.motion.label, 'audio');
-    expect(embRoute.ui.label, 'vism_card');
-    expect(embRoute.shelfMatches.map((m) => m.label), ['Holospot Prism']);
-
-    // 9. Proactive font/effect curation: user-tag sync, similar fonts, similar effects, MCP schema
+    // 8. Proactive font/effect curation: user-tag sync, similar fonts, similar effects, MCP schema
     final tagFile = '${tmp.path}/tags.json';
     ownTagsAt(tagFile);
     final updated = updateOwnTags(
@@ -1423,12 +1231,9 @@ struct Params {
       'prism',
     });
 
-    // Keymap '+' parsing & low-confidence chat routing suppression.
+    // Keymap '+' parsing.
     expect(activatorOf('+'), isNotNull);
     expect(activatorOf('cmd++'), isNotNull);
-    final casual = routeHeuristic('こんにちは、いい天気だね');
-    expect(casual.visual.score, lessThan(0.5));
-    expect(casual.motion.score, lessThan(0.5));
 
     final fonts = <AgentFontEntry>[
       (

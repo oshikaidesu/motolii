@@ -444,7 +444,6 @@ class _AgentPaneState extends State<AgentPane> {
             talkMode: isTalk,
             attachments: attachments,
             referenceModes: modesSnap,
-            userPrompt: text,
           )
         : const <ContentBlock>[];
     DateTime? time(String f) => modifiedOf(f);

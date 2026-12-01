@@ -8,12 +8,7 @@ import 'dart:typed_data';
 import 'package:flutter/painting.dart' show FileImage, ImageProvider;
 
 import 'package:motolii/storage/host_platform.dart'
-    show
-        hostIsLinux,
-        hostIsWindows,
-        slashed,
-        systemFontFolders,
-        userCacheFolder;
+    show hostIsLinux, hostIsWindows, slashed, systemFontFolders;
 
 /// Returns a Flutter [ImageProvider] for a local image file if it exists, or
 /// null so UI panes never import `dart:io` directly.
@@ -54,14 +49,6 @@ bool fileExistsOnDisk(String path) {
   } catch (_) {
     return false;
   }
-}
-
-/// Default on-disk path for the free MIT multilingual-e5-small INT8 ONNX model
-/// exported by `engine/deps/router_model.py` (matches `likeness_models.py`).
-String defaultRouterModelPath() {
-  final override = Platform.environment['MOTOLII_ROUTER_MODEL']?.trim();
-  if (override != null && override.isNotEmpty) return override;
-  return '$userCacheFolder/models/multilingual_e5_small_int8.onnx';
 }
 
 List<String>? _cachedSystemFonts;

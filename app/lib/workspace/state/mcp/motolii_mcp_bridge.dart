@@ -4,38 +4,19 @@
 // export/pack, and host TypeScript API references.
 import 'dart:async';
 import 'dart:convert';
-import 'dart:isolate' show Isolate;
-import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:acpd/acpd.dart' show HttpHeader, McpServer, McpServerHttp;
-import 'package:flutter/painting.dart'
-    show
-        FontWeight,
-        Offset,
-        Paint,
-        RRect,
-        Radius,
-        Rect,
-        TextDirection,
-        TextPainter,
-        TextSpan,
-        TextStyle;
 
 import 'package:motolii/bridge/motolii.dart' show Motolii;
-import 'package:motolii/bridge/motolii_document.dart';
-import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/skin/tokens.dart' show DarkGrey;
 import 'package:motolii/storage/agent/agent_files.dart'
     show
         readAgentBytes,
         readBase64Image,
         readOptionalTextFile,
-        resolveAgentWorkspacePath,
-        writeAgentBytes;
+        resolveAgentWorkspacePath;
 import 'package:motolii/storage/agent/agent_mcp_transport.dart';
 import 'package:motolii/storage/agent/reference_intake.dart'
     show fetchReferenceFromUrl;
@@ -50,7 +31,7 @@ import 'package:motolii/workspace/agent/reference_analysis.dart'
 import 'package:motolii/workspace/inspector_feed/cards.dart' show valueCards;
 import 'package:motolii/workspace/shelf/effect_code.dart' show EffectCode;
 import 'package:motolii/workspace/state/mcp/agent_context.dart'
-    show cardValueLines, sceneSpatialGrid;
+    show cardValueLines;
 import 'package:motolii/workspace/state/mcp/shelf_curation.dart'
     show
         AgentEffectEntry,
@@ -309,7 +290,8 @@ class MotoliiMcpBridge {
       'name': 'render_frame',
       'title': 'Render Stage Frame(s)',
       'annotations': _readOnlyAnnotations,
-      'description': 'Render stage at `at`, `times` (up to 4, optional `filmstrip:true`), or `onion:true` (`from`..`to`, `steps` 3..8).',
+      'description':
+          'Render stage PNG(s) at `at` or `times` (up to 4 timestamps).',
       'inputSchema': {
         'type': 'object',
         'properties': {
@@ -318,11 +300,6 @@ class MotoliiMcpBridge {
             'type': 'array',
             'items': {'type': 'number'},
           },
-          'filmstrip': {'type': 'boolean'},
-          'onion': {'type': 'boolean'},
-          'from': {'type': 'number'},
-          'to': {'type': 'number'},
-          'steps': {'type': 'integer'},
         },
       },
     },
@@ -330,7 +307,7 @@ class MotoliiMcpBridge {
       'name': 'apply_ops',
       'title': 'Apply Scene Ops',
       'annotations': _writeAnnotations,
-      'description': 'Validate & apply ops atomically (1 undo); auto-returns 2x2+onion PNG on animated edits.',
+      'description': 'Validate & apply ops atomically in a single undo step and capture preview PNG(s).',
       'inputSchema': {
         'type': 'object',
         'required': ['ops'],
@@ -394,7 +371,6 @@ class MotoliiMcpBridge {
             'type': 'array',
             'items': {'type': 'number'},
           },
-          'filmstrip': {'type': 'boolean'},
         },
       },
     },
@@ -557,8 +533,6 @@ class MotoliiMcpBridge {
     String prefix, {
     bool restorePlayhead = false,
     bool encodeBase64 = true,
-    Set<int> trackCenters = const {},
-    Map<int, List<(double, double)>>? outCenters,
   }) async {
     final m = _liveEngine(ws);
     if (m == null) {
@@ -592,37 +566,6 @@ class MotoliiMcpBridge {
         // motolii_still executes synchronously on the render thread after
         // motolii_at, so no blind sleep is needed before capturing.
         if (!m.still(file)) continue;
-        // Sample visual centers on start + midpoint + end (at most 3 frames) via
-        // lightweight m.changes() to catch orbit drift without full UI rebuilds.
-        final checkCenter =
-            outCenters != null &&
-            trackCenters.isNotEmpty &&
-            (i == 0 ||
-                i == timestamps.length ~/ 2 ||
-                i == timestamps.length - 1);
-        if (checkCenter) {
-          m.takeSnapshots(2);
-          if (sec != null) {
-            for (
-              var retry = 0;
-              retry < 3 && (m.now - sec).abs() > 0.5 / fps;
-              retry++
-            ) {
-              await Future<void>.delayed(const Duration(milliseconds: 16));
-              if (!identical(ws.inside, m) || m.isClosed) break;
-              m.takeSnapshots(2);
-            }
-          }
-          if (!identical(ws.inside, m) || m.isClosed) break;
-          for (final id in trackCenters) {
-            final r = layerStageRect(ws, id);
-            if (r != null) {
-              final cx = (r['left']! + r['right']!) * 0.5;
-              final cy = (r['bottom']! + r['top']!) * 0.5;
-              (outCenters[id] ??= []).add((cx, cy));
-            }
-          }
-        }
         if (encodeBase64) {
           final img = await downscalePngForVision(file);
           if (img != null) {

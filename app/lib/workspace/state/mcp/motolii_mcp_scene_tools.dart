@@ -7,18 +7,15 @@ extension _McpSceneTools on MotoliiMcpBridge {
     Motolii m,
     Map<String, Object?> args,
   ) async {
-    // Fast by default: return live JSON + spatial ASCII grid in 0ms; capture
-    // a stage PNG only when `preview: true` is explicitly requested.
     final wantPreview = args['preview'] == true;
     final rawAt = args['at'];
     final atArg = (rawAt is num && rawAt.isFinite) ? rawAt.toDouble() : null;
-    final (frames, scene, spatial, liveNow) = await _serialized(() async {
+    final (frames, scene, liveNow) = await _serialized(() async {
       final cur = _liveEngine(ws);
       if (cur == null) {
         return (
           <({double at, String path, String data, String mimeType})>[],
           <Object?, Object?>{},
-          '',
           null,
         );
       }
@@ -32,13 +29,11 @@ extension _McpSceneTools on MotoliiMcpBridge {
             )).nonNulls.toList()
           : <({double at, String path, String data, String mimeType})>[];
       final decoded = jsonDecode(customPanelCtxJson(ws, const {})) as Map;
-      final grid = sceneSpatialGrid(ws);
-      return (captured, decoded, grid, _liveEngine(ws));
+      return (captured, decoded, _liveEngine(ws));
     });
     if (liveNow == null) {
       return MotoliiMcpBridge._text('No open Motolii project.', isError: true);
     }
-    if (spatial.isNotEmpty) scene['spatialGrid'] = spatial;
     final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
     final (workFrom, workTo) = ws.work;
     scene['stackOrder'] = 'layers[0] is FRONT-MOST (top of timeline / foreground); last layer is BACK-MOST (bottom of timeline / behind hero).';
@@ -113,116 +108,41 @@ extension _McpSceneTools on MotoliiMcpBridge {
           isError: true,
         );
       }
-      final wantOnion = args['onion'] == true;
       final times = <double?>[];
       if (args['times'] is List) {
-        final maxN = wantOnion ? 8 : 4;
-        for (final t in (args['times'] as List).take(maxN)) {
+        for (final t in (args['times'] as List).take(4)) {
           if (t is num && t.isFinite) times.add(t.toDouble());
-        }
-      }
-      if (times.isEmpty && wantOnion) {
-        final tFrom = (args['from'] is num && (args['from'] as num).isFinite)
-            ? (args['from'] as num).toDouble()
-            : 0.0;
-        final tTo = (args['to'] is num && (args['to'] as num).isFinite)
-            ? (args['to'] as num).toDouble()
-            : tFrom + 1.0;
-        final rawSteps = args['steps'];
-        final steps =
-            (rawSteps is num && rawSteps.isFinite ? rawSteps.toInt() : 6).clamp(
-              3,
-              8,
-            );
-        final span = math.max(0.05, tTo - tFrom);
-        for (var i = 0; i < steps; i++) {
-          times.add(tFrom + span * (i / (steps - 1)));
         }
       }
       if (times.isEmpty) {
         final rawAt = args['at'];
         times.add((rawAt is num && rawAt.isFinite) ? rawAt.toDouble() : null);
       }
-      final willCompose =
-          (wantOnion && times.length >= 2) ||
-          (!wantOnion && args['filmstrip'] == true && times.length >= 2);
-      final captured = (await _captureFrames(
+      final frames = (await _captureFrames(
         ws,
         times,
         'frame',
         restorePlayhead: true,
-        encodeBase64: includeImages && !willCompose,
+        encodeBase64: includeImages,
       )).nonNulls.toList();
-      if (captured.isEmpty) {
+      if (frames.isEmpty) {
         return MotoliiMcpBridge._text(
           'Failed to render stage frame.',
           isError: true,
         );
       }
-      final frames = captured;
-      final wantStripResolved =
-          !wantOnion && args['filmstrip'] == true && frames.length >= 2;
-      ({String path, String data, String mimeType})? composedImg;
-      String? composedKey;
-      if (wantOnion && frames.length >= 2) {
-        final dir = '${ownFolder()}/programs/agent/_mcp';
-        final onionPath =
-            '$dir/onion_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.png';
-        final made = await composeOnionSkinPng(
-          [for (final f in frames) (at: f.at, path: f.path)],
-          onionPath,
-          width: 640,
-          height: 360,
-        );
-        if (made != null) {
-          final img = includeImages ? readBase64Image(made) : null;
-          composedImg = (
-            path: made,
-            data: img?.data ?? '',
-            mimeType: img?.mimeType ?? 'image/png',
-          );
-          composedKey = 'onionSkinPath';
-        }
-      } else if (wantStripResolved) {
-        final dir = '${ownFolder()}/programs/agent/_mcp';
-        final stripPath =
-            '$dir/strip_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}.png';
-        final made = await composeFilmstripPng([
-          for (final f in frames) (at: f.at, path: f.path),
-        ], stripPath);
-        if (made != null) {
-          final img = includeImages ? readBase64Image(made) : null;
-          composedImg = (
-            path: made,
-            data: img?.data ?? '',
-            mimeType: img?.mimeType ?? 'image/png',
-          );
-          composedKey = 'filmstripPath';
-        }
-      }
-      if (composedImg != null) {
-        _emitVisual(
-          tool: 'render_frame',
-          title: wantOnion ? 'Onion-skin trajectory' : 'Frame filmstrip',
-          badge: wantOnion ? 'ONION' : 'STRIP',
-          path: composedImg.path,
-        );
-      } else if (frames.isNotEmpty) {
-        _emitVisual(
-          tool: 'render_frame',
-          title: 'Stage @ ${frames.first.at.toStringAsFixed(2)}s',
-          badge: 'FRAME',
-          path: frames.first.path,
-        );
-      }
+      _emitVisual(
+        tool: 'render_frame',
+        title: 'Stage @ ${frames.first.at.toStringAsFixed(2)}s',
+        badge: 'FRAME',
+        path: frames.first.path,
+      );
       return {
         'content': [
           {
             'type': 'text',
             'text': jsonEncode({
               'ok': true,
-              if (composedImg != null && composedKey != null)
-                composedKey: composedImg.path,
               'frames': [
                 for (final f in frames)
                   {
@@ -233,15 +153,7 @@ extension _McpSceneTools on MotoliiMcpBridge {
               'frame': ws.frame,
             }),
           },
-          if (includeImages &&
-              composedImg != null &&
-              composedImg.data.isNotEmpty)
-            {
-              'type': 'image',
-              'data': composedImg.data,
-              'mimeType': composedImg.mimeType,
-            }
-          else if (includeImages)
+          if (includeImages)
             for (final f in frames)
               if (f.data.isNotEmpty)
                 {'type': 'image', 'data': f.data, 'mimeType': f.mimeType},
