@@ -211,6 +211,14 @@ std::vector<std::string> build_argv(const WorkerSpec& spec,
   std::vector<std::string> argv;
   argv.push_back(exe);
   for (const auto& a : spec.args) argv.push_back(a);
+  if (spec.id == "webgpu") {
+    const auto cfg =
+        std::filesystem::path(spec.script).parent_path() / "deno.json";
+    if (is_executable_file(cfg)) {
+      argv.push_back("--config");
+      argv.push_back(cfg.generic_string());
+    }
+  }
   argv.push_back(spec.script);
   argv.push_back(script_path);
   return argv;

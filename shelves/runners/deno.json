@@ -1,0 +1,7 @@
+{
+  "imports": {
+    "three": "npm:three@0.175.0/webgpu",
+    "three/webgpu": "npm:three@0.175.0/webgpu",
+    "three/tsl": "npm:three@0.175.0/tsl"
+  }
+}

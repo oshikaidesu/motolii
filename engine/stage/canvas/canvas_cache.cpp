@@ -209,8 +209,9 @@ void cache_draw(Stage& s, Canvas2D* d, int at, bool keep,
   else if (d->redraw)
     d->redraw(at), d->canvas->update(), d->canvas->draw(true),
         d->stale = true, d->canvas->sync(), d->targetAt = at;
-  else if (d->film->frame(d->fromFrame + (float)at) == tvg::Result::Success ||
-           d->targetAt != at) {
+  else if (d->film &&
+           (d->film->frame(d->fromFrame + (float)at) == tvg::Result::Success ||
+            d->targetAt != at)) {
     // The 3D layers have sheets of their own and are not drawn flat here.
     for (uint32_t id : d->deep)
       if (const tvg::Paint* one = d->film->picture()->paint(id))
@@ -223,7 +224,7 @@ void cache_draw(Stage& s, Canvas2D* d, int at, bool keep,
   std::error_code e;
   const bool toDisk =
       d->look && !file.empty() && !std::filesystem::exists(file, e);
-  if (!keep && !toDisk) return;
+  if ((!keep && !toDisk) || !d->target) return;
   const WGPUDevice device = (WGPUDevice)interop::device(s.engine);
   WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device, nullptr);
   WGPUTexture copy = nullptr;

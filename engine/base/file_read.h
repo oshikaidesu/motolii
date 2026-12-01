@@ -25,7 +25,13 @@ inline std::string read_text(const std::filesystem::path& path) {
   if (!in) return {};
   std::stringstream text;
   text << in.rdbuf();
-  return text.str();
+  std::string out = text.str();
+  // Strip UTF-8 BOM so web/Windows-authored shaders and scripts parse cleanly.
+  if (out.size() >= 3 && (unsigned char)out[0] == 0xEF &&
+      (unsigned char)out[1] == 0xBB && (unsigned char)out[2] == 0xBF) {
+    out.erase(0, 3);
+  }
+  return out;
 }
 
 inline std::string read_text(const std::string& path) {

@@ -374,6 +374,165 @@ function wrapWgslForDirect(
   );
 }
 
+interface CompiledTsl {
+  wgsl: string;
+  fields: Array<"f32" | "vec2" | "vec3" | "vec4">;
+}
+
+// Compiles a real Three.js TSL node graph via official `three/webgpu` WebGPURenderer
+// and adapts its emitted WGSL directly to Motolii's zero-copy Dawn shader path.
+class TslDirectCompiler {
+  device: GPUDevice;
+  cache = new Map<string, CompiledTsl>();
+  // deno-lint-ignore no-explicit-any
+  threeMod: any = null;
+  // deno-lint-ignore no-explicit-any
+  tslMod: any = null;
+
+  constructor(device: GPUDevice) {
+    this.device = device;
+  }
+
+  async compile(
+    key: string,
+    // deno-lint-ignore no-explicit-any
+    build: (THREE: any, TSL: any) => { colorNode: any; opacityNode?: any },
+  ): Promise<CompiledTsl> {
+    const hit = this.cache.get(key);
+    if (hit) return hit;
+
+    const g = globalThis as Record<string, unknown>;
+    if (!g.requestAnimationFrame) g.requestAnimationFrame = () => 0;
+    if (!g.cancelAnimationFrame) g.cancelAnimationFrame = () => {};
+
+    if (!this.threeMod) {
+      this.threeMod = await import("three/webgpu");
+      this.tslMod = await import("three/tsl");
+    }
+    const THREE = this.threeMod;
+    const TSL = this.tslMod;
+
+    let capturedFrag = "";
+    const origCreate = this.device.createShaderModule.bind(this.device);
+    // Temporarily intercept the WGSL emitted by Three.js's official WGSLNodeBuilder.
+    (this.device as unknown as { createShaderModule: typeof origCreate }).createShaderModule = (
+      desc: GPUShaderModuleDescriptor,
+    ) => {
+      if (typeof desc.code === "string" && desc.code.includes("@fragment")) {
+        capturedFrag = desc.code;
+      }
+      return origCreate(desc);
+    };
+
+    try {
+      const built = build(THREE, TSL);
+      const mat = new THREE.MeshBasicNodeMaterial();
+      mat.colorNode = built.colorNode;
+      if (built.opacityNode) {
+        mat.opacityNode = built.opacityNode;
+        mat.transparent = true;
+      }
+      const dev = this.device;
+      const fakeCanvas = {
+        width: 64,
+        height: 64,
+        style: {},
+        getContext: () => ({
+          configure() {},
+          getCurrentTexture() {
+            return dev.createTexture({
+              size: [64, 64, 1],
+              format: "bgra8unorm",
+              usage: GPUTextureUsage.RENDER_ATTACHMENT,
+            });
+          },
+        }),
+        addEventListener() {},
+        removeEventListener() {},
+      };
+      const renderer = new THREE.WebGPURenderer({ canvas: fakeCanvas, device: dev });
+      await renderer.init();
+      const scene = new THREE.Scene();
+      const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+      await renderer.compileAsync(scene, cam);
+    } finally {
+      (this.device as unknown as { createShaderModule: typeof origCreate }).createShaderModule =
+        origCreate;
+    }
+
+    if (!capturedFrag) {
+      throw new Error(`Three.js WebGPURenderer produced no fragment WGSL for '${key}'`);
+    }
+
+    // Parse Three.js's generated `struct objectStruct { ... };` field types for std140 packing.
+    const fields: Array<"f32" | "vec2" | "vec3" | "vec4"> = [];
+    const sm = capturedFrag.match(/struct\s+objectStruct\s*\{([\s\S]*?)\};/);
+    if (sm) {
+      for (const line of sm[1].split("\n")) {
+        const fm = line.match(/:\s*(vec[234]<f32>|f32)/);
+        if (!fm) continue;
+        if (fm[1] === "f32") fields.push("f32");
+        else if (fm[1] === "vec2<f32>") fields.push("vec2");
+        else if (fm[1] === "vec3<f32>") fields.push("vec3");
+        else fields.push("vec4");
+      }
+    }
+
+    // Rebind Three.js's `@binding(0) @group(1) var<uniform> object` to Motolii's `@group(0) @binding(2)`.
+    let wgsl = capturedFrag.replace(
+      /@binding\(\s*0\s*\)\s*@group\(\s*1\s*\)\s*(var<uniform>\s+object\s*:\s*objectStruct\s*;)/,
+      "@group(0) @binding(2) $1",
+    );
+    // Rename Three.js `@fragment fn main(@location(N) v : vec2<f32>)` -> helper `fn _tsl_main(v : vec2<f32>)`.
+    wgsl = wgsl.replace(
+      /@fragment\s+fn\s+main\s*\(\s*@location\(\s*[0-9]+\s*\)\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*vec2<f32>\s*\)\s*->\s*OutputStruct/,
+      "fn _tsl_main($1 : vec2<f32>) -> OutputStruct",
+    );
+    wgsl +=
+      `\n@group(0) @binding(0) var _motoliiInTex: texture_2d<f32>;\n` +
+      `@group(0) @binding(1) var _motoliiInSamp: sampler;\n` +
+      `@fragment\nfn main(@builtin(position) _frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n` +
+      `  let _o = _tsl_main(vec2f(uv.x, 1.0 - uv.y)).color;\n` +
+      `  return vec4f(_o.rgb * _o.a, _o.a);\n` +
+      `}\n`;
+
+    const entry: CompiledTsl = { wgsl, fields };
+    this.cache.set(key, entry);
+    return entry;
+  }
+
+  packUniforms(
+    fields: Array<"f32" | "vec2" | "vec3" | "vec4">,
+    values: Array<number | number[]>,
+  ): number[] {
+    const out: number[] = [];
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i];
+      // Trailing implicit Three.js material opacity uniform defaults to 1.0.
+      const v = i < values.length ? values[i] : 1.0;
+      if (f === "f32") {
+        out.push(typeof v === "number" ? v : Number(v[0] ?? 0));
+      } else if (f === "vec2") {
+        while (out.length % 2 !== 0) out.push(0);
+        const a = Array.isArray(v) ? v : [v, 0];
+        out.push(Number(a[0] ?? 0), Number(a[1] ?? 0));
+      } else if (f === "vec3") {
+        while (out.length % 4 !== 0) out.push(0);
+        const a = Array.isArray(v) ? v : [v, v, v];
+        // WGSL vec3<f32> has align 16, size 12; a following f32 packs into the 4th lane.
+        out.push(Number(a[0] ?? 0), Number(a[1] ?? 0), Number(a[2] ?? 0));
+      } else {
+        while (out.length % 4 !== 0) out.push(0);
+        const a = Array.isArray(v) ? v : [v, v, v, 1];
+        out.push(Number(a[0] ?? 0), Number(a[1] ?? 0), Number(a[2] ?? 0), Number(a[3] ?? 1));
+      }
+    }
+    while (out.length % 4 !== 0) out.push(0);
+    return out;
+  }
+}
+
 class GpuTargetPool {
   device: GPUDevice;
   w = 0;
@@ -627,6 +786,7 @@ async function main(): Promise<void> {
   }
 
   const pool = new GpuTargetPool(device);
+  const tslCompiler = new TslDirectCompiler(device);
   const shm = new ShmFile();
   const sentDirectKeys = new Set<string>();
   let gui = new MotoliiGui();
@@ -641,6 +801,7 @@ async function main(): Promise<void> {
     url.searchParams.set("v", String(++reloadSeq));
     if (isReload) {
       pool.pipelines.clear();
+      tslCompiler.cache.clear();
       sentDirectKeys.clear();
     }
     const loaded = (await import(url.href)) as Record<string, unknown>;
@@ -789,6 +950,26 @@ async function main(): Promise<void> {
                 outputsDepth: outDepth,
               });
               if (outDepth) ctx.wroteDepth = true;
+            },
+            async renderTsl(opts: {
+              key?: string;
+              // deno-lint-ignore no-explicit-any
+              build: (THREE: any, TSL: any) => { colorNode: any; opacityNode?: any };
+              values: Array<number | number[]>;
+            }) {
+              const cacheKey = `tsl:${opts.key ?? "main"}`;
+              const compiled = await tslCompiler.compile(cacheKey, opts.build);
+              const packed = tslCompiler.packUniforms(compiled.fields, opts.values);
+              const payload: Record<string, unknown> = {
+                key: cacheKey,
+                uniforms: packed,
+                usesSceneDepth: false,
+              };
+              if (!sentDirectKeys.has(cacheKey)) {
+                payload.wgsl = compiled.wgsl;
+                sentDirectKeys.add(cacheKey);
+              }
+              directShaderReply = payload;
             },
           };
 
