@@ -2,7 +2,78 @@
 // does, so that a tile which shows nothing is told so.
 import 'package:motolii/bridge/engine_paths.dart'
     show findProgram, motoliiDir, pathSeparator;
+import 'package:motolii/bridge/motolii.dart';
+import 'package:motolii/bridge/motolii_questions.dart';
+import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
+import 'package:motolii/workspace/state/tiles/tile_frames.dart' show tileStill;
+
+/// Shrinks tile PNG(s) in place to at most 192 px on the longer edge (sips on macOS, ffmpeg elsewhere).
+void shrinkTilePictures(List<String> pngPaths) {
+  if (pngPaths.isEmpty) return;
+  if (hostIsMacOS) {
+    runTool('sips', ['-Z', '192', ...pngPaths]);
+    return;
+  }
+  for (final p in pngPaths) {
+    final tmp = '$p.small.png';
+    final res = ffmpeg([
+      '-i',
+      p,
+      '-vf',
+      'scale=192:192:force_original_aspect_ratio=decrease',
+      tmp,
+    ]);
+    if (res != null && res.exitCode == 0) {
+      try {
+        moveFile(tmp, p);
+      } catch (_) {}
+    } else {
+      try {
+        deleteFile(tmp);
+      } catch (_) {}
+    }
+  }
+}
+
+/// Shrinks rendered frame PNGs, copies the still frame to [home], encodes JPEG loop frames,
+/// and deletes the temporary PNGs.
+void encodeTileFrames(
+  String base,
+  List<String> pictures,
+  String home, {
+  int stillIndex = tileStill,
+}) {
+  if (pictures.isEmpty) return;
+  shrinkTilePictures(pictures);
+  copyFile(pictures[stillIndex.clamp(0, pictures.length - 1)], home);
+  ffmpeg([
+    '-i',
+    '${base}_%d.png',
+    '-q:v',
+    '6',
+    '-start_number',
+    '0',
+    '${base}_%d.jpg',
+  ]);
+  for (final p in pictures) {
+    deleteFile(p);
+  }
+}
+
+/// Synchronously polls a background-isolate engine [ticket] and returns its status code.
+int waitTicketAnswer(
+  Motolii m,
+  int ticket, {
+  int maxPolls = 2000,
+  Duration interval = const Duration(milliseconds: 5),
+}) {
+  var a = -1;
+  for (var n = 0; n < maxPolls && (a = m.answer(ticket)) == -1; n++) {
+    pauseFor(interval);
+  }
+  return a;
+}
 
 /// Whether two pictures (or `_%d` runs of them) look the same: every frame differs by less than 2.0, the threshold
 /// AbsentMotion's effect_thumbs.py uses. False when nothing could be measured because ffmpeg is missing.

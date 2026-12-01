@@ -185,7 +185,10 @@ class _SignInCardState extends State<_SignInCard> {
               children: [
                 Forms.worn.action(
                   context,
-                  ActionSpec('Retry', () => talk.retry()),
+                  ActionSpec(
+                    'Retry',
+                    talk.starting ? null : () => talk.retry(),
+                  ),
                 ),
                 if (widget.onSwitchAgent != null) ...[
                   SizedBox(width: Shape.s(6)),

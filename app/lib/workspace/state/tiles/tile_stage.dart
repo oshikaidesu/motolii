@@ -12,7 +12,6 @@ import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/tiles/tile_media.dart';
 import 'package:motolii/workspace/state/tiles/tile_showcase.dart';
-import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/workspace/state/workspace_controller.dart'
     show defaultTextFont;
 
@@ -237,8 +236,7 @@ class TileStage {
           if (one(at, tileDrawnFrame(home, k))) tileDrawnFrame(home, k),
       ]);
     }
-    // (see copies_tiles.dart)
-    if (made.isNotEmpty && hostIsMacOS) runTool('sips', ['-Z', '192', ...made]);
+    shrinkTilePictures(made);
     return made;
   }
 

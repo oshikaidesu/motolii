@@ -5,7 +5,6 @@
 import 'package:motolii/bridge/engine_paths.dart' show motoliiDir;
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
-import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/storage/script_files.dart' show writtenAt;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
@@ -114,20 +113,7 @@ abstract final class MaterialTiles {
           }
           return false;
         }
-        if (hostIsMacOS) runTool('sips', ['-Z', '192', ...pics]);
-        copyFile(pics[tileStill], home);
-        ffmpeg([
-          '-i',
-          '${base}_%d.png',
-          '-q:v',
-          '6',
-          '-start_number',
-          '0',
-          '${base}_%d.jpg',
-        ]);
-        for (final p in pics) {
-          deleteFile(p);
-        }
+        encodeTileFrames(base, pics, home);
         return true;
       });
 }

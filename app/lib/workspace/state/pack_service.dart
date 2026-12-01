@@ -4,11 +4,10 @@
 import 'package:motolii/storage/motolii_pack.dart';
 import 'package:motolii/storage/open_in_host.dart'
     show openInEditor, pickFile, saveFile;
-import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show panelToneColor, parsePanelList;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
-    show clearCustomCardUiCache, customPanelListRaw;
+    show customPanelListRaw, invalidateShelfCaches;
 import 'package:motolii/workspace/state/engine_access.dart'
     show ownFolder, shelvesFolder;
 import 'package:motolii/workspace/state/pane.dart';
@@ -31,7 +30,7 @@ Future<PackExportResult?> exportPackFromWorkspace(
   final dest =
       outPath ??
       await saveFile(prompt: 'Export Vism Pack', defaultName: suggested);
-  if (dest == null || dest.isEmpty) return null;
+  if (dest == null || dest.isEmpty || ws.isDisposed) return null;
   try {
     final res = exportMotoliiPack(
       sourceFile: sourceFile,
@@ -39,11 +38,13 @@ Future<PackExportResult?> exportPackFromWorkspace(
       outPath: dest,
       name: name,
     );
-    ws.notice =
-        'Exported ${res.name}.vism (${res.fileCount} ${res.fileCount == 1 ? 'file' : 'files'})';
+    if (!ws.isDisposed) {
+      ws.notice =
+          'Exported ${res.name}.vism (${res.fileCount} ${res.fileCount == 1 ? 'file' : 'files'})';
+    }
     return res;
   } catch (e) {
-    ws.notice = 'Not exported: $e';
+    if (!ws.isDisposed) ws.notice = 'Not exported: $e';
     return null;
   }
 }
@@ -55,9 +56,7 @@ void createNewVismPanel(WorkspaceController ws, {bool launchEditor = true}) {
     ownFolder: ownFolder(),
     shelvesFolder: shelvesFolder(),
   );
-  clearShelfMetaCache();
-  clearCustomCardUiCache();
-  ws.inside?.forgetFolders();
+  invalidateShelfCaches(ws.inside);
   ws.reread();
   final desc = (
     name: made.name,
@@ -96,9 +95,7 @@ List<PackImportResult> importPacksIntoWorkspace(
     }
   }
   if (results.isNotEmpty) {
-    clearShelfMetaCache();
-    clearCustomCardUiCache();
-    ws.inside?.forgetFolders();
+    invalidateShelfCaches(ws.inside);
     ws.reread();
     for (final r in results) {
       _activateInstalledBundle(ws, r);

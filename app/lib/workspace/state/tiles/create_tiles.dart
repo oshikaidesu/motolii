@@ -5,10 +5,8 @@
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
-import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
-import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/storage/script_files.dart' show writtenAt;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/easing/ease.dart';
@@ -180,7 +178,7 @@ abstract final class CreateTiles {
   static bool _captureStill(Motolii m, double at, String home) {
     final raw = '${home.substring(0, home.length - 4)}_still.png';
     if (!m.at(at) || !m.still(raw)) return false;
-    if (hostIsMacOS) runTool('sips', ['-Z', '192', raw]);
+    shrinkTilePictures([raw]);
     moveFile(raw, home);
     return true;
   }
@@ -210,20 +208,7 @@ abstract final class CreateTiles {
       }
       return false;
     }
-    if (hostIsMacOS) runTool('sips', ['-Z', '192', ...pics]);
-    copyFile(pics[stillIndex.clamp(0, pics.length - 1)], home);
-    ffmpeg([
-      '-i',
-      '${base}_%d.png',
-      '-q:v',
-      '6',
-      '-start_number',
-      '0',
-      '${base}_%d.jpg',
-    ]);
-    for (final p in pics) {
-      deleteFile(p);
-    }
+    encodeTileFrames(base, pics, home, stillIndex: stillIndex);
     return true;
   }
 
@@ -505,12 +490,7 @@ abstract final class CreateTiles {
   static bool _drawElement(Motolii m, String file, String home) {
     if (!existsFile(file)) return false;
     final ticket = m.later('element', word: file, number: 0.0);
-    var said = -1;
-    for (var n = 0; said < 0 && n < 2000; n++) {
-      pauseFor(const Duration(milliseconds: 5));
-      said = m.answer(ticket);
-    }
-    if (said <= 0) return false;
+    if (waitTicketAnswer(m, ticket) <= 0) return false;
     return _captureStill(m, 0.5, home);
   }
 }

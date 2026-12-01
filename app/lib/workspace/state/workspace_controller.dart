@@ -28,11 +28,17 @@ bool isSoundLayer(Motolii m, int t) => ProjectReader.isSound(m, t);
 /// The window's state. Every panel listens to this and nothing else, and never keeps a copy.
 /// Nothing ticks while idle; the playhead advances only while [playing].
 class WorkspaceController extends ChangeNotifier {
+  bool _disposed = false;
+
+  /// True after [dispose] has run; async tasks check this before mutating controller state.
+  bool get isDisposed => _disposed;
+
   /// One counter per aspect, so a listener of one aspect never hears the others.
   late final on = {
     for (final a in WorkspaceAspect.values) a: ValueNotifier<int>(0),
   };
   void _tell(WorkspaceAspect a) {
+    if (_disposed) return;
     // What is watched follows the selection and which layers there are, not their numbers.
     if (a == WorkspaceAspect.picked || a == WorkspaceAspect.structure) _watch();
     on[a]!.value++;
@@ -180,6 +186,7 @@ class WorkspaceController extends ChangeNotifier {
   late final notices = Notices(onChanged: () => _tell(WorkspaceAspect.notice));
   String? get notice => notices.notice;
   set notice(String? said) {
+    if (_disposed) return;
     notices.notice = said;
     if (said != null && said.trim().isNotEmpty) {
       recordActivity('notice: ${said.trim()}');
@@ -187,15 +194,24 @@ class WorkspaceController extends ChangeNotifier {
   }
 
   void Function()? get noticeGo => notices.noticeGo;
-  set noticeGo(void Function()? go) => notices.noticeGo = go;
+  set noticeGo(void Function()? go) {
+    if (_disposed) return;
+    notices.noticeGo = go;
+  }
+
   double? get noticeProgress => notices.progress;
-  set noticeProgress(double? f) => notices.progress = f;
+  set noticeProgress(double? f) {
+    if (_disposed) return;
+    notices.progress = f;
+  }
 
   static T timed<T>(String name, T Function() does) =>
       Timeline.timeSync(name, does);
 
   @override
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     cancelTryOn();
     live.cancel();
     live.dispose();
@@ -409,9 +425,9 @@ class WorkspaceController extends ChangeNotifier {
 
   Map<int, int> get foldedAway => folds.foldedAway;
 
-  // Splits an effect list entry into (id, path). Format: "a1b2c3:/…/blur.wgsl".
+  // Splits an effect list entry into (id, path). Format: "a1b2c3:/…/blur.wgsl" or "a1b2c3:C:/…/blur.wgsl".
   static final _files = RegExp(
-    r'(?:[0-9a-f]{6}:)?/.*?\.(?:(?:wgsl|fs|js|mjs|json|am)(?= |$)|(?:anm2|obj2)[^ ]*)|[^ ]+',
+    r'(?:[0-9a-f]{6}:)?(?:[A-Za-z]:)?/.*?\.(?:(?:wgsl|fs|js|mjs|json|am|css|vism|lua|scn2|tra2|mat|vision|plugin|aex)(?= |$)|(?:anm2|obj2)[^ ]*)|[^ ]+',
   );
   static final _useId = RegExp(r'^[0-9a-f]{6}:(?=.)');
 

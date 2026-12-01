@@ -55,8 +55,16 @@ String vismPackDir(String path) {
 
 typedef _FileMeta = ({String firstLine, List<String> head, bool isThree});
 
+const _maxCodeCardsCache = 256;
 final _vismPackCache = <String, ((int, int), VismPackInfo?)>{};
 final _fileMetaCache = <String, (int, _FileMeta)>{};
+
+void _putBounded<K, V>(Map<K, V> cache, K key, V value) {
+  if (!cache.containsKey(key) && cache.length >= _maxCodeCardsCache) {
+    cache.remove(cache.keys.first);
+  }
+  cache[key] = value;
+}
 
 /// Clears mtime-backed caches for Vism packs and card code file headers.
 void clearEffectCodeCardsCache() {
@@ -90,7 +98,7 @@ _FileMeta _fileMetaOf(String file) {
       head: head,
       isThree: text.contains('fragmentShader'),
     );
-    _fileMetaCache[file] = (stamp, meta);
+    _putBounded(_fileMetaCache, file, (stamp, meta));
     return meta;
   } catch (_) {
     return const (firstLine: '', head: [], isThree: false);
@@ -109,7 +117,7 @@ VismPackInfo? readVismPack(String path) {
   if (cached != null && cached.$1 == stamp) return cached.$2;
   final hasManifest = stamp.$2 >= 0;
   if (!hasManifest && !folderThere(dir)) {
-    _vismPackCache[dir] = (stamp, null);
+    _putBounded(_vismPackCache, dir, (stamp, null));
     return null;
   }
   final folder = dir.split('/').last;
@@ -194,7 +202,7 @@ VismPackInfo? readVismPack(String path) {
     readmeFile: readmeFile,
     exampleFile: exampleFile,
   );
-  _vismPackCache[dir] = (stamp, info);
+  _putBounded(_vismPackCache, dir, (stamp, info));
   return info;
 }
 

@@ -119,7 +119,9 @@ void writeNumbers(
   Map<String, double> changed, {
   required bool live,
 }) {
-  final m = ws.inside!, t = id ?? 0;
+  final m = ws.inside;
+  if (m == null) return;
+  final t = id ?? 0;
   ws.live.scrubbing.value = live;
   // A word chosen on one of the engine's own cards is written as that word.
   final said = {
@@ -376,8 +378,8 @@ Map<String, String> _cardColors(
               : m
                     .word(t, n)
                     .split(' ')
-                    .where((c) => c.isNotEmpty)
                     .map((w) => w.split('@').first)
+                    .where((c) => c.isNotEmpty)
                     .map(
                       (c) =>
                           int.tryParse(c, radix: 16) != null &&

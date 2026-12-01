@@ -7,7 +7,8 @@ import 'package:motolii/storage/host_platform.dart'
 import 'package:motolii/storage/open_in_host.dart' show openInHost;
 import 'package:motolii/storage/shelf/shelves_sync.dart'
     show fetchTextUrl, syncShelvesFromUrl, updateFeedBaseUrl;
-import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
+import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+    show invalidateShelfCaches;
 import 'package:motolii/workspace/state/engine_access.dart'
     show ownFolder, shelvesFolder;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -94,6 +95,7 @@ Future<void> checkForUpdates(WorkspaceController ws) async {
     final body = await fetchTextUrl(
       '$cleanBase/releases.${updateChannel()}.json',
     );
+    if (ws.isDisposed) return;
     if (body != null) {
       final latest = parseVelopackFeed(body);
       if (latest != null && isNewerVersion(latest.version, currentAppVersion)) {
@@ -109,9 +111,9 @@ Future<void> checkForUpdates(WorkspaceController ws) async {
         localBaselineDir: shelvesFolder(),
         targetDir: ownFolder(),
       );
+      if (ws.isDisposed) return;
       if (sync.applied > 0) {
-        clearShelfMetaCache();
-        ws.inside?.forgetFolders();
+        invalidateShelfCaches(ws.inside);
         ws.reread();
         ws.notice = 'Updated ${sync.applied} shelf files (delta sync)';
         return;
@@ -119,8 +121,9 @@ Future<void> checkForUpdates(WorkspaceController ws) async {
     } catch (_) {
       // Optional shelves-manifest.json may not be hosted on every update server.
     }
+    if (ws.isDisposed) return;
     ws.notice = 'Motolii v$currentAppVersion is up to date';
   } catch (e) {
-    ws.notice = 'Update check unavailable: $e';
+    if (!ws.isDisposed) ws.notice = 'Update check unavailable: $e';
   }
 }

@@ -2,10 +2,8 @@
 // Uses the same 16-frame JPEG + still PNG pipeline and shared 24 fps TileMoving
 // beat as Effects, Create, Expression, and Material tiles.
 import 'package:motolii/bridge/motolii.dart';
-import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
-import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/storage/script_files.dart' show writtenAt;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
@@ -74,12 +72,12 @@ abstract final class CodeTiles {
         makeFile('$to.trying');
         try {
           m.at(0);
-          final ticket = m.later('adapter', word: f);
-          var said = -1;
-          for (var n = 0; said < 0 && n < 6000; n++) {
-            pauseFor(const Duration(milliseconds: 10));
-            said = m.answer(ticket);
-          }
+          final said = waitTicketAnswer(
+            m,
+            m.later('adapter', word: f),
+            maxPolls: 6000,
+            interval: const Duration(milliseconds: 10),
+          );
           if (said >= 1) {
             final base = to.substring(0, to.length - 4);
             final pics = <String>[
@@ -88,21 +86,12 @@ abstract final class CodeTiles {
                   '${base}_$k.png',
             ];
             if (pics.length >= tileMoments.length) {
-              if (hostIsMacOS) runTool('sips', ['-Z', '192', ...pics]);
-              copyFile(pics[tileStill], to);
-              ffmpeg([
-                '-i',
-                '${base}_%d.png',
-                '-q:v',
-                '6',
-                '-start_number',
-                '0',
-                '${base}_%d.jpg',
-              ]);
+              encodeTileFrames(base, pics, to);
               made.add(to);
-            }
-            for (final p in pics) {
-              deleteFile(p);
+            } else {
+              for (final p in pics) {
+                deleteFile(p);
+              }
             }
           }
         } finally {

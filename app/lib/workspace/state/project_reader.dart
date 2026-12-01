@@ -546,7 +546,11 @@ class ProjectReader {
     }
     _afters++;
     m.answered(ticket).then((r) {
-      if (_gone || !identical(_inside, m)) {
+      if (_gone) {
+        _afters = math.max(0, _afters - 1);
+        return;
+      }
+      if (!identical(_inside, m)) {
         _afters = math.max(0, _afters - 1);
         then?.call(false, 'detached');
         return;

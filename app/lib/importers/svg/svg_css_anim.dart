@@ -532,7 +532,7 @@ void _emitScalarTrack({
       ? (expanded.last.value - expanded.first.value)
       : 0.0;
   for (var cyc = 0; cyc < finiteIterations; cyc++) {
-    final isRev = (reverse && cyc.isEven) || (alternate && cyc.isOdd);
+    final isRev = reverse != (alternate && cyc.isOdd);
     final ordered = orient(expanded, isRev);
     final offsetVal = cyc * deltaPerCycle;
     for (var i = 0; i < ordered.length; i++) {

@@ -22,6 +22,8 @@ import 'package:motolii/widgets/custom_ui/panel_node.dart'
 import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/engine_access.dart'
     show ownFolder, shelvesFolder;
+import 'package:motolii/workspace/state/inspector/card_guidance.dart'
+    show clearCardGuidanceCache;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
@@ -30,7 +32,7 @@ import 'package:motolii/importers/svg/svg_compiler.dart'
     show compileSvgToPanelOps, probeImageSizeFromBytes;
 import 'package:motolii/workspace/state/pane.dart';
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
-    show codeOfCard, codeSource;
+    show clearEffectCodeCardsCache, codeOfCard, codeSource;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/tool_panel/custom_panel/js_panel_tool.dart'
     show JsPanelTool;
@@ -461,6 +463,8 @@ CardCustomUi? cardCustomUiOf(
 void invalidateShelfCaches(Motolii? m) {
   clearShelfMetaCache();
   clearCustomCardUiCache();
+  clearCardGuidanceCache();
+  clearEffectCodeCardsCache();
   if (m != null && !m.isClosed) m.forgetFolders();
 }
 

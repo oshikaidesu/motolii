@@ -25,17 +25,32 @@ String get _ownEffects => '$motoliiOwn/effects';
 String get _ownExpressions => '$motoliiOwn/expressions';
 String get _ownPrograms => '$motoliiOwn/programs';
 
-/// A .js with each(), or a pen's CSS.
-bool shelfIsExpression(String file) =>
-    file.endsWith('.js') || file.endsWith('.css');
+/// Returns the file's extension, preserving compound suffixes like `.tgpu.js`.
+String _shelfFileExt(String file) {
+  final slash = file.lastIndexOf('/');
+  final name = slash >= 0 ? file.substring(slash + 1) : file;
+  final lower = name.toLowerCase();
+  if (lower.endsWith('.tgpu.js')) return name.substring(name.length - 8);
+  final dot = name.lastIndexOf('.');
+  return dot > 0 ? name.substring(dot) : '';
+}
+
+/// A .js with each(), or a pen's CSS. TypeGPU shaders (`.tgpu.js`) are effects, not expressions.
+bool shelfIsExpression(String file) {
+  final lower = file.toLowerCase();
+  if (lower.endsWith('.tgpu.js')) return false;
+  return lower.endsWith('.js') || lower.endsWith('.css');
+}
 
 /// Destination shelf bucket for a temporary code file:
-/// - `'effects'` for shaders (`.fs`, `.wgsl`)
+/// - `'effects'` for shaders (`.fs`, `.wgsl`, `.tgpu.js`)
 /// - `'expressions'` for `.css` or `.js` with `function each(...)`
 /// - `'code'` for standalone `.js` sketches (e.g. 2D p5.js HUDs)
 String shelfBucketForCode(String file, String code) {
-  if (file.endsWith('.css')) return 'expressions';
-  if (file.endsWith('.js')) {
+  final lower = file.toLowerCase();
+  if (lower.endsWith('.tgpu.js')) return 'effects';
+  if (lower.endsWith('.css')) return 'expressions';
+  if (lower.endsWith('.js')) {
     return RegExp(r'\bfunction\s+each\b').hasMatch(code)
         ? 'expressions'
         : 'code';
@@ -151,9 +166,7 @@ String shelfAdd(
 ) {
   name = name.trim();
   if (_whyNot(name, taken) case final why when why.isNotEmpty) return why;
-  final dot = from.lastIndexOf('.');
-  final slash = from.lastIndexOf('/');
-  final ext = dot > slash ? from.substring(dot) : '';
+  final ext = _shelfFileExt(from);
   final expression = shelfIsExpression(from);
   final dir = expression ? _ownExpressions : _ownEffects,
       file = '$dir/$name$ext';
@@ -207,9 +220,7 @@ String shelfPromoteTemporary(
   final code = existsFile(sourceFile) ? readTextNow(sourceFile) : '';
   if (code.isEmpty) return 'File could not be read';
   final bucket = shelfBucketForCode(sourceFile, code);
-  final srcDot = sourceFile.lastIndexOf('.');
-  final srcSlash = sourceFile.lastIndexOf('/');
-  final ext = srcDot > srcSlash ? sourceFile.substring(srcDot) : '';
+  final ext = _shelfFileExt(sourceFile);
   String destFile;
   if (bucket == 'code') {
     if (_whyNot(name, taken) case final why when why.isNotEmpty) return why;

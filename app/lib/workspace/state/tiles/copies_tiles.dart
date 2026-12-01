@@ -4,10 +4,9 @@
 // their most representative parameter via tellingKnob (same mechanism as Effects shelf).
 import 'package:motolii/bridge/engine_paths.dart' show motoliiShelves;
 import 'package:motolii/bridge/motolii.dart';
-import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
-import 'package:motolii/storage/host_platform.dart' show hostIsMacOS, slashed;
+import 'package:motolii/storage/host_platform.dart' show slashed;
 import 'package:motolii/storage/script_files.dart' show linesOf, writtenAt;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/easing/ease.dart';
@@ -68,20 +67,11 @@ abstract final class CopiesTiles {
           }
         }
         if (pictures.length >= tileMoments.length) {
-          if (hostIsMacOS) runTool('sips', ['-Z', '192', ...pictures]);
-          copyFile(pictures[tileStill], home);
-          ffmpeg([
-            '-i',
-            '${base}_%d.png',
-            '-q:v',
-            '6',
-            '-start_number',
-            '0',
-            '${base}_%d.jpg',
-          ]);
-        }
-        for (final p in pictures) {
-          deleteFile(p);
+          encodeTileFrames(base, pictures, home);
+        } else {
+          for (final p in pictures) {
+            deleteFile(p);
+          }
         }
         return pictures.length >= tileMoments.length;
       });
@@ -103,38 +93,39 @@ abstract final class CopiesTiles {
       ..say(0, 'behind', 'colour')
       ..say(0, 'background', '181c24');
 
-    final stem = f.split('/').last.toLowerCase();
+    final sf = slashed(f);
+    final stem = sf.split('/').last.toLowerCase();
 
     // 1. Relations (shelves/relations/*.js).
-    if (f.contains('/relations/')) {
-      return _putRelation(m, f, stem);
+    if (sf.contains('/relations/')) {
+      return _putRelation(m, sf, stem);
     }
 
     // 2. CSS layout / text animations (.css).
-    if (f.endsWith('.css')) {
-      return _putCss(m, f, stem);
+    if (sf.endsWith('.css')) {
+      return _putCss(m, sf, stem);
     }
 
     // 3. Special expressions whose defaults are all 0 or require companion layers (floor/audio/backdrop).
-    if (stem == 'wave.js') return _putWave(m, f);
-    if (stem == 'field.js') return _putField(m, f);
-    if (stem == 'rigid_body.js') return _putRigidBody(m, f);
-    if (stem == 'wind.js') return _putWind(m, f);
-    if (stem == 'away_from_dark.js') return _putAwayFromDark(m, f);
-    if (stem == 'rise_to_sound.js') return _putRiseToSound(m, f, extras);
+    if (stem == 'wave.js') return _putWave(m, sf);
+    if (stem == 'field.js') return _putField(m, sf);
+    if (stem == 'rigid_body.js') return _putRigidBody(m, sf);
+    if (stem == 'wind.js') return _putWind(m, sf);
+    if (stem == 'away_from_dark.js') return _putAwayFromDark(m, sf);
+    if (stem == 'rise_to_sound.js') return _putRiseToSound(m, sf, extras);
 
     // 4. Letter / text animators (fade/slide/bounce/spring/swing/print/lyric/texflow).
     if (_isLetterAnimator(stem)) {
-      return _putLetterAnimator(m, f, stem);
+      return _putLetterAnimator(m, sf, stem);
     }
 
     // 5. Generic expression / distribution (Repeater, AE Grid/Ring/Stagger, Scale Assist,
     //    Maze, Sunflower, Wave rows, Poster, and any user-added expression).
     //    If static over time, autoSweepKnob picks and sweeps its telling parameter automatically.
-    final explicitCopies = _head(f, 'copies');
+    final explicitCopies = _head(sf, 'copies');
     final single =
         explicitCopies == null &&
-        f.contains('/expressions/') &&
+        sf.contains('/expressions/') &&
         stem != 'repeater.js';
     final shape = _said(f, 'make shape') ?? (single ? 'rect' : 'circle');
     final t = m.add('shape', shape);
@@ -612,7 +603,8 @@ abstract final class CopiesTiles {
         }
       case 'letter.js':
         final txt = m.add('text', defaultTextFont);
-        final dir = f.substring(0, f.lastIndexOf('/relations/'));
+        final relIdx = f.lastIndexOf('/relations/');
+        final dir = relIdx >= 0 ? f.substring(0, relIdx) : motoliiShelves;
         m
           ..say(txt, 'text', 'WAVE')
           ..say(txt, 'fill', '475569')
@@ -720,14 +712,6 @@ abstract final class CopiesTiles {
     return null;
   }
 
-  static bool _answered(Motolii m, int ticket) => _answer(m, ticket) == 1;
-
-  /// Waits for the engine's answer to request [ticket].
-  static int _answer(Motolii m, int ticket) {
-    var a = -1;
-    for (var n = 0; n < 2000 && (a = m.answer(ticket)) == -1; n++) {
-      pauseFor(const Duration(milliseconds: 5));
-    }
-    return a;
-  }
+  static bool _answered(Motolii m, int ticket) =>
+      waitTicketAnswer(m, ticket) == 1;
 }

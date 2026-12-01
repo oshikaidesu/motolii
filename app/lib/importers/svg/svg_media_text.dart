@@ -25,39 +25,74 @@ PanelOp? _compileImage(
     return null;
   }
 
-  var filePath = rawHref;
-  if (filePath.startsWith('file://')) {
-    final uri = Uri.tryParse(filePath);
-    if (uri != null && uri.scheme == 'file') {
-      try {
-        filePath = uri.toFilePath();
-      } catch (_) {
-        warnings.add('import_svg: skipped invalid file URI <image> "$rawHref"');
-        return null;
-      }
+  String normalizeLexical(String raw) {
+    final s = raw.replaceAll('\\', '/');
+    var prefix = '';
+    var rest = s;
+    if (RegExp(r'^[A-Za-z]:/').hasMatch(s)) {
+      prefix = s.substring(0, 3);
+      rest = s.substring(3);
+    } else if (s.startsWith('/')) {
+      prefix = '/';
+      rest = s.substring(1);
     }
-  } else if (!filePath.startsWith('/') &&
-      baseDir != null &&
-      baseDir.isNotEmpty) {
     final segs = <String>[];
-    for (final part in filePath.replaceAll('\\', '/').split('/')) {
+    for (final part in rest.split('/')) {
       if (part.isEmpty || part == '.') continue;
       if (part == '..') {
-        if (segs.isEmpty) {
-          warnings.add(
-            'import_svg: skipped <image> escaping baseDir "$rawHref"',
-          );
-          return null;
-        }
-        segs.removeLast();
+        if (segs.isNotEmpty) segs.removeLast();
       } else {
         segs.add(part);
       }
     }
-    final cleanBase = baseDir.endsWith('/')
-        ? baseDir.substring(0, baseDir.length - 1)
-        : baseDir;
-    filePath = '$cleanBase/${segs.join('/')}';
+    return '$prefix${segs.join('/')}';
+  }
+
+  bool isAbsolutePath(String p) =>
+      p.startsWith('/') || RegExp(r'^[A-Za-z]:[/\\]').hasMatch(p);
+
+  var filePath = rawHref;
+  if (filePath.startsWith('file://')) {
+    final uri = Uri.tryParse(filePath);
+    if (uri == null || uri.scheme != 'file') {
+      warnings.add('import_svg: skipped invalid file URI <image> "$rawHref"');
+      return null;
+    }
+    try {
+      filePath = uri.toFilePath().replaceAll('\\', '/');
+    } catch (_) {
+      warnings.add('import_svg: skipped invalid file URI <image> "$rawHref"');
+      return null;
+    }
+  }
+  if (baseDir != null && baseDir.isNotEmpty) {
+    final normBase = normalizeLexical(baseDir);
+    final basePrefix = normBase.endsWith('/') ? normBase : '$normBase/';
+    if (isAbsolutePath(filePath)) {
+      final normFile = normalizeLexical(filePath);
+      if (normFile != normBase && !normFile.startsWith(basePrefix)) {
+        warnings.add('import_svg: skipped <image> outside baseDir "$rawHref"');
+        return null;
+      }
+      filePath = normFile;
+    } else {
+      final segs = <String>[];
+      for (final part in filePath.replaceAll('\\', '/').split('/')) {
+        if (part.isEmpty || part == '.') continue;
+        if (part == '..') {
+          if (segs.isEmpty) {
+            warnings.add(
+              'import_svg: skipped <image> escaping baseDir "$rawHref"',
+            );
+            return null;
+          }
+          segs.removeLast();
+        } else {
+          segs.add(part);
+        }
+      }
+      filePath = '$basePrefix${segs.join('/')}';
+    }
   }
 
   final x = _numAttr(node, 'x') ?? 0.0;

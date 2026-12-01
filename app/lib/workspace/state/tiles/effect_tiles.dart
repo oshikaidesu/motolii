@@ -160,13 +160,25 @@ abstract final class EffectTiles {
           t.cancel();
         }
         told.clear();
+        if (identical(_told, changed)) {
+          _told = null;
+          _tiles.onDrawn = null;
+        }
         await Future.wait([for (final w in inner) w.cancel()]);
       },
     );
-    inner.addAll([
-      for (final p in [own, ...library.where((p) => folderThere(p))])
-        watchFolder(p).listen(merged.add),
-    ]);
+    try {
+      for (final p in [own, ...library.where((p) => folderThere(p))]) {
+        inner.add(watchFolder(p).listen(merged.add, onError: (Object _) {}));
+      }
+    } catch (_) {
+      active = false;
+      for (final w in inner) {
+        unawaited(w.cancel());
+      }
+      unawaited(merged.close());
+      return null;
+    }
     return merged.stream.listen((e) {
       if (codeFile != null && e.startsWith('$own/programs/')) {
         // A code file: what is made from it follows, and no shelf is read again.
