@@ -240,6 +240,21 @@ JSValue text_read(JSContext* cx, JSValueConst, int argc, JSValueConst* a) {
   const std::string text = read_text(file);
   return JS_NewStringLen(cx, text.data(), text.size());
 }
+JSValue byte_read(JSContext* cx, JSValueConst, int argc, JSValueConst* a) {
+  auto* fr = (FilmRead*)JS_GetContextOpaque(cx);
+  if (!fr || argc < 1) return JS_NULL;
+  const char* name = JS_ToCString(cx, a[0]);
+  if (!name) return JS_EXCEPTION;
+  const std::filesystem::path file = resolve_beside(fr->beside, name);
+  JS_FreeCString(cx, name);
+  std::error_code wrong;
+  if (file.empty() || !std::filesystem::is_regular_file(file, wrong))
+    return JS_NULL;
+  const std::vector<uint8_t> bytes = read_bytes(file);
+  const uint8_t empty = 0;
+  return JS_NewArrayBufferCopy(cx, bytes.empty() ? &empty : bytes.data(),
+                               bytes.size());
+}
 JSValue subtitles_frame(JSContext* cx, JSValueConst, int argc, JSValueConst* a,
                         int, JSValueConst* data) {
   int64_t at = 0;

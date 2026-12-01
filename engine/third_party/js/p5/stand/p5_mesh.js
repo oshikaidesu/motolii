@@ -268,13 +268,23 @@ function __mesh_at(f) {   // (all it has drawn since it last cleared, for docume
 function __mesh_shader(i) { return __shaders[i].text; }
 function __mesh_shader_names(i) { return __shaders[i].names.map(u => [u.name, u.type, u.count, u.size].join(' ')).join('\n'); }
 function __mesh_shape(i) {   // (a shape as p5 built it, once)
-  const g = __shapes[i], v = g.vertices, n = g.vertexNormals || [], u = g.uvs || [], c = g.vertexColors || [], f = g.faces, e = g.edges || [], own = c.length >= v.length * 4, o = new Float32Array(4 + v.length * 12 + f.length * 3 + e.length * 2);
+  const g = __shapes[i], v = g.vertices, n = g.vertexNormals || [], u = g.uvs || [], c = g.vertexColors || [], f = g.faces, e = g.edges || [];
+  // loadModel's OBJ reader keeps a face corner's RGB triples; immediate-mode colors are a vertex's RGBA.
+  let rgba = c, own = c.length >= v.length * 4;
+  if (c.length && c.length === f.length * 9) {
+    rgba = new Array(v.length * 4).fill(1), own = true;
+    for (let face = 0; face < f.length; ++face) for (let corner = 0; corner < 3; ++corner) {
+      const at = f[face][corner] * 4, from = face * 9 + corner * 3;
+      rgba[at] = c[from], rgba[at + 1] = c[from + 1], rgba[at + 2] = c[from + 2];
+    }
+  }
+  const o = new Float32Array(4 + v.length * 12 + f.length * 3 + e.length * 2);
   o.set([v.length, f.length, e.length, own ? 1 : 0]);
   let at = 4;
   for (const p of v) o[at++] = p.x, o[at++] = p.y, o[at++] = p.z;
   for (let k = 0; k < v.length; ++k) { const p = n[k] || { x: 0, y: 0, z: 1 }; o[at++] = p.x, o[at++] = p.y, o[at++] = p.z; }
-  for (let k = 0; k < v.length * 2; ++k) o[at++] = u[k] || 0;
-  for (let k = 0; k < v.length; ++k) { const q = own ? k * 4 : -1; o[at++] = q < 0 ? 1 : c[q], o[at++] = q < 0 ? 1 : c[q + 1], o[at++] = q < 0 ? 1 : c[q + 2], o[at++] = q < 0 ? 1 : c[q + 3]; }
+  for (let k = 0; k < v.length; ++k) { const q = Array.isArray(u[k]) ? u[k] : [u[k * 2], u[k * 2 + 1]]; o[at++] = q[0] || 0, o[at++] = q[1] || 0; }
+  for (let k = 0; k < v.length; ++k) { const q = own ? k * 4 : -1; o[at++] = q < 0 ? 1 : rgba[q], o[at++] = q < 0 ? 1 : rgba[q + 1], o[at++] = q < 0 ? 1 : rgba[q + 2], o[at++] = q < 0 ? 1 : rgba[q + 3]; }
   for (const q of f) o[at++] = q[0], o[at++] = q[1], o[at++] = q[2];
   for (const q of e) o[at++] = q[0], o[at++] = q[1];
   globalThis.__bytes = o;

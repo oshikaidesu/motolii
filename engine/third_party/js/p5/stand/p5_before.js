@@ -395,6 +395,110 @@ function __timers_due() {
     if (typeof t.f === 'function') t.f(...t.args);
   }
 }
+// UTF-8 as the web's TextEncoder/TextDecoder have it; QuickJS itself has neither, and p5's ASCII STL reader asks for TextDecoder.
+function __utf8_encode(text) {
+  const out = [], s = String(text);
+  for (let i = 0; i < s.length; ++i) {
+    let cp = s.charCodeAt(i);
+    if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < s.length) {
+      const low = s.charCodeAt(i + 1);
+      if (low >= 0xdc00 && low <= 0xdfff) cp = 0x10000 + ((cp - 0xd800) << 10) + low - 0xdc00, ++i;
+    }
+    if (cp >= 0xd800 && cp <= 0xdfff) cp = 0xfffd;
+    if (cp < 0x80) out.push(cp);
+    else if (cp < 0x800) out.push(0xc0 | cp >> 6, 0x80 | cp & 0x3f);
+    else if (cp < 0x10000) out.push(0xe0 | cp >> 12, 0x80 | cp >> 6 & 0x3f, 0x80 | cp & 0x3f);
+    else out.push(0xf0 | cp >> 18, 0x80 | cp >> 12 & 0x3f, 0x80 | cp >> 6 & 0x3f, 0x80 | cp & 0x3f);
+  }
+  return Uint8Array.from(out);
+}
+function __utf8_decode(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length;) {
+    const a = bytes[i++];
+    if (a < 0x80) { out += String.fromCharCode(a); continue; }
+    let need = 0, cp = 0, min = 0;
+    if (a >= 0xc2 && a <= 0xdf) need = 1, cp = a & 0x1f, min = 0x80;
+    else if (a >= 0xe0 && a <= 0xef) need = 2, cp = a & 0x0f, min = 0x800;
+    else if (a >= 0xf0 && a <= 0xf4) need = 3, cp = a & 0x07, min = 0x10000;
+    else { out += '\ufffd'; continue; }
+    let bad = false;
+    for (let j = 0; j < need; ++j) {
+      const b = bytes[i];
+      if (b < 0x80 || b > 0xbf) { bad = true; break; }
+      cp = (cp << 6) | (b & 0x3f), ++i;
+    }
+    out += bad || cp < min || cp >= 0xd800 && cp <= 0xdfff || cp > 0x10ffff ? '\ufffd' : String.fromCodePoint(cp);
+  }
+  return out;
+}
+class __TextEncoder {
+  encode(text) { return __utf8_encode(text ?? ''); }
+  encodeInto(text, into) {
+    const s = String(text ?? '');
+    let read = 0, written = 0;
+    while (read < s.length) {
+      let cp = s.charCodeAt(read), units = 1;
+      if (cp >= 0xd800 && cp <= 0xdbff && read + 1 < s.length) {
+        const low = s.charCodeAt(read + 1);
+        if (low >= 0xdc00 && low <= 0xdfff) cp = 0x10000 + ((cp - 0xd800) << 10) + low - 0xdc00, units = 2;
+      }
+      if (cp >= 0xd800 && cp <= 0xdfff) cp = 0xfffd;
+      const bytes = __utf8_encode(String.fromCodePoint(cp));
+      if (written + bytes.length > into.length) break;
+      into.set(bytes, written), written += bytes.length, read += units;
+    }
+    return { read, written };
+  }
+}
+class __TextDecoder {
+  constructor(label, options) { const which = String(label || 'utf-8').toLowerCase(); if (!['utf-8', 'utf8', 'unicode-1-1-utf-8'].includes(which)) throw new RangeError('unsupported encoding: ' + which); this.encoding = 'utf-8', this.fatal = !!(options && options.fatal), this.ignoreBOM = !!(options && options.ignoreBOM); }
+  decode(input) { let view = input instanceof ArrayBuffer ? new Uint8Array(input) : ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) : new Uint8Array(0); if (!this.ignoreBOM && view[0] === 0xef && view[1] === 0xbb && view[2] === 0xbf) view = view.subarray(3); return __utf8_decode(view); }
+}
+function __bytes_view(one) {
+  if (one instanceof ArrayBuffer) return new Uint8Array(one);
+  if (ArrayBuffer.isView(one)) return new Uint8Array(one.buffer, one.byteOffset, one.byteLength);
+  if (one instanceof __Blob) return one._bytes;
+  if (typeof one === 'string') return __utf8_encode(one);
+  return new Uint8Array(0);
+}
+class __Blob {
+  constructor(parts = [], options = {}) {
+    const views = Array.from(parts, __bytes_view), size = views.reduce((n, one) => n + one.length, 0), all = new Uint8Array(size);
+    let at = 0;
+    for (const one of views) all.set(one, at), at += one.length;
+    this._bytes = all, this.size = size, this.type = options.type || '';
+  }
+  async arrayBuffer() { return this._bytes.slice().buffer; }
+  async text() { return __utf8_decode(this._bytes); }
+  slice(from = 0, to = this.size, type = '') { return new __Blob([this._bytes.slice(Math.max(0, from), Math.max(0, to))], { type }); }
+}
+class __XMLHttpRequest {
+  constructor() { this.readyState = 0, this.status = 0, this.statusText = '', this.response = null, this.responseText = '', this.responseType = '', this.upload = {}; }
+  open(method, url, async = true) { this._method = method, this._url = url, this._async = async !== false, this.readyState = 1; }
+  setRequestHeader() {}
+  send() {
+    const finish = () => {
+      const bytes = typeof this._url === 'string' ? __bytes_read(this._url) : null, head = String(this._method).toUpperCase() === 'HEAD';
+      this.status = bytes === null ? 404 : 200, this.statusText = bytes === null ? 'Not Found' : 'OK', this.readyState = 4;
+      const body = bytes === null || head ? new ArrayBuffer(0) : bytes;
+      if (this.responseType === 'arraybuffer') this.response = body;
+      else if (this.responseType === 'blob') this.response = new __Blob([body]);
+      else {
+        const text = bytes === null || head ? '' : __text_read(this._url) ?? __utf8_decode(new Uint8Array(body));
+        this.responseText = this.responseType === '' || this.responseType === 'text' ? text : '';
+        if (this.responseType === 'json') { try { this.response = JSON.parse(text); } catch { this.response = null; } }
+        else if (!this.responseType || this.responseType === 'text') this.response = this.responseText;
+      }
+      if (typeof this.onreadystatechange === 'function') this.onreadystatechange();
+      if (typeof this.onload === 'function') this.onload();
+    };
+    if (this._async === false) finish(); else Promise.resolve().then(finish);
+  }
+  abort() { this.readyState = 0; }
+  getResponseHeader() { return null; }
+  getAllResponseHeaders() { return ''; }
+}
 var __main = __element('main'), __ids = {};   // (a page's parts it asks for by name: there, and nothing comes of them. p5 counts up its own canvases' names until one is not there)
 var __page = { window: globalThis, self: globalThis, document: Object.assign(__element('document'), { readyState: 'complete', body: __element('body'), documentElement: __element('html'), head: __element('head'), createElement: __element, createElementNS: (_, t) => __element(t), createTextNode: () => __element('text'), getElementById: id => /^(defaultCanvas|p5_loading)/.test(id) ? null : __ids[id] = __ids[id] || Object.assign(__element('div'), { id, parentNode: __main }), getElementsByTagName: t => t === 'main' ? [__main] : [], hasFocus: () => true, fonts: __any('fonts'), hidden: false }),
   location: { href: '', search: '', pathname: '/', hostname: 'localhost', protocol: 'file:', origin: 'file://' }, screen: { width: 1920, height: 1080 }, navigator: { userAgent: '', platform: '', language: 'en' },
@@ -403,13 +507,15 @@ var __page = { window: globalThis, self: globalThis, document: Object.assign(__e
   addEventListener() {}, removeEventListener() {}, dispatchEvent() {}, getComputedStyle: () => ({ getPropertyValue: () => '' }), matchMedia: () => ({ matches: false, addListener() {}, addEventListener() {} }),
   requestAnimationFrame: f => (__Q.push(f), __Q.length), cancelAnimationFrame() {}, setTimeout: (f, ms, ...a) => __later(f, ms, false, a), clearTimeout: __unlater, setInterval: (f, ms, ...a) => __later(f, ms, true, a), clearInterval: __unlater,
   performance: { now: () => __T, mark() {}, measure() {} }, console: { log() {}, warn() {}, error() {}, info() {}, debug() {}, trace() {}, table() {}, group() {}, groupCollapsed() {}, groupEnd() {}, time() {}, timeEnd() {}, timeLog() {}, assert() {}, count() {}, countReset() {}, dir() {}, clear() {} }, URL: { createObjectURL: () => '' },
-  fetch: r => {   // (a file that came with it, by the last part of its name, as loadImage's: p5's loadTable, loadJSON and loadStrings, d3.csv and the like. No net)
-    const u = typeof r === 'string' ? r : r && r.url, t = typeof u === 'string' ? __text_read(u) : null;
-    if (t === null) return Promise.reject(new Error('no net: ' + u));
-    const bytes = () => Uint8Array.from(unescape(encodeURIComponent(t)), c => c.charCodeAt(0)).buffer;
-    return Promise.resolve({ ok: true, status: 200, url: u, body: t, headers: { get: () => null }, text: async () => t, json: async () => JSON.parse(t), arrayBuffer: async () => bytes(), clone() { return this; } });
+  fetch: (r, o) => {   // (a file that came with it, by the last part of its name, as loadImage's: p5's loadTable, loadJSON and loadStrings, d3.csv and the like. No net)
+    const u = typeof r === 'string' ? r : r && r.url, method = String(o && o.method || r && r.method || 'GET').toUpperCase(), head = method === 'HEAD';
+    const bytes = typeof u === 'string' ? __bytes_read(u) : null;
+    if (bytes === null) return Promise.resolve({ ok: false, status: 404, statusText: 'Not Found', url: u, body: null, headers: { get: () => null }, text: async () => '', json: async () => { throw new Error('not found: ' + u); }, arrayBuffer: async () => new ArrayBuffer(0), blob: async () => new __Blob(), clone() { return this; } });
+    const t = head ? '' : __text_read(u) ?? '', body = head ? new ArrayBuffer(0) : bytes;
+    return Promise.resolve({ ok: true, status: 200, statusText: 'OK', url: u, body: t, headers: { get: () => null }, text: async () => t, json: async () => JSON.parse(t), arrayBuffer: async () => body.slice(0), blob: async () => new __Blob([body]), clone() { return this; } });
   },
   Request: function (u, o) { this.url = u, Object.assign(this, o); },
+  Blob: __Blob, XMLHttpRequest: __XMLHttpRequest, TextEncoder: __TextEncoder, TextDecoder: __TextDecoder,
   Image: function () { return __element('img'); } };
-for (const k of ['Headers', 'Response', 'HTMLElement', 'HTMLCanvasElement', 'Element', 'Node', 'ImageData', 'FileReader', 'Blob', 'XMLHttpRequest', 'DOMMatrix', 'Path2D', 'WebGL2RenderingContext', 'WebGLRenderingContext', 'Event', 'MouseEvent', 'TouchEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'FontFace']) __page[k] = function () {};
+for (const k of ['Headers', 'Response', 'HTMLElement', 'HTMLCanvasElement', 'Element', 'Node', 'ImageData', 'FileReader', 'DOMMatrix', 'Path2D', 'WebGL2RenderingContext', 'WebGLRenderingContext', 'Event', 'MouseEvent', 'TouchEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'FontFace']) __page[k] = function () {};
 for (const k in __page) Object.defineProperty(globalThis, k, { value: __page[k], writable: true, configurable: true });

@@ -35,6 +35,8 @@ JSValue image_read(JSContext* cx, JSValueConst, int, JSValueConst* a);
 // the name it gives (as image_read reads its pictures), or null. What fetch()
 // reads in p5_stand.h, and so p5.js's loadTable, loadJSON and loadStrings.
 JSValue text_read(JSContext* cx, JSValueConst, int, JSValueConst* a);
+// __bytes_read(name): the same file as __text_read, as its raw bytes.
+JSValue byte_read(JSContext* cx, JSValueConst, int, JSValueConst* a);
 // The font file 2D p5 canvas text is rendered and measured with.
 std::string sketch_font_file();
 // Registers __measure_text(text, font, size), the canvas measurement native.

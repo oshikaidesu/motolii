@@ -100,6 +100,8 @@ Script::Script(const std::string& file, const std::string& p5,
     JSValue g = JS_GetGlobalObject(own->cx);
     JS_SetPropertyStr(own->cx, g, "__text_read",
                       JS_NewCFunction(own->cx, text_read, "__text_read", 1));
+    JS_SetPropertyStr(own->cx, g, "__bytes_read",
+                      JS_NewCFunction(own->cx, byte_read, "__bytes_read", 1));
     JS_FreeValue(own->cx, g);
   }
   // AE expressions (run_ae.cpp).
