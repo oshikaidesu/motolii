@@ -732,6 +732,260 @@ bool _dispatchCommonDocOp(
 
 /// Dispatches ops returned by an interactive Vism dock panel (`JsPanelTool`) through
 /// [WorkspaceController.live] so panel authors get zero-SQLite live scrubbing,
+/// Validates every filesystem path and raw `later` command in [ops] against
+/// workspace read/write boundaries using a strict allowlist.
+List<String> _validatePanelOpPaths(
+  WorkspaceController ws,
+  List<PanelOp> ops, {
+  Map<int, String>? existingKinds,
+}) {
+  final m = ws.inside;
+  final kinds =
+      existingKinds ??
+      <int, String>{
+        for (final l in ws.layers)
+          l.id: () {
+            final k = m?.word(l.id, 'kind') ?? '';
+            return k.isNotEmpty ? k : l.kind.name;
+          }(),
+      };
+  final workspaceCwd =
+      (ws.documentFolder != null && ws.documentFolder!.isNotEmpty)
+      ? ws.documentFolder!
+      : ownFolder();
+  final allowedReadRoots = <String>[ownFolder(), shelvesFolder(), tempFolder];
+  final allowedWriteRoots = <String>[ownFolder()];
+  final pathErrors = <String>[];
+
+  String expandPlaceholder(String p) {
+    if (p.startsWith('{own}/')) return '${ownFolder()}/${p.substring(6)}';
+    if (p.startsWith('{motolii}/')) {
+      return '${shelvesFolder()}/${p.substring(10)}';
+    }
+    return p;
+  }
+
+  void checkPath(
+    String label,
+    String raw, {
+    bool requirePathLike = false,
+    bool write = false,
+  }) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty || trimmed == 'none') return;
+    final expanded = expandPlaceholder(trimmed);
+    if (requirePathLike &&
+        !expanded.contains('/') &&
+        !expanded.contains(r'\')) {
+      return;
+    }
+    final roots = write ? allowedWriteRoots : allowedReadRoots;
+    if (resolveAgentWorkspacePath(expanded, workspaceCwd, roots) == null) {
+      pathErrors.add(
+        '$label: path "$raw" is outside allowed ${write ? 'writable ' : ''}workspace folders',
+      );
+    }
+  }
+
+  void checkFxList(String label, String raw) {
+    for (final entry in WorkspaceController.fxFiles(raw)) {
+      checkPath(label, entry, requirePathLike: true);
+    }
+  }
+
+  const fileAddKinds = {
+    'image',
+    'video',
+    'sound',
+    'environment',
+    'model',
+    'gltf',
+    'svg',
+    'solid',
+    'behaviour',
+  };
+  const fileSayKeys = {
+    'data_file',
+    'script',
+    'hdr_file',
+    'environment',
+    'room',
+    'background_media',
+  };
+  const safeNoPathLaters = {
+    'set',
+    'undo',
+    'redo',
+    'jump_history',
+    'duplicate',
+    'split',
+    'extract',
+    'align',
+    'flip',
+    'time_stretch',
+    'time_align',
+    'reset',
+    'fit',
+    'extract_sound',
+    'freehand',
+    'outline',
+    'text_explode',
+    'pivot',
+    'isolate',
+    'curve',
+    'fx_duplicate',
+    'follow_elements',
+    'remove',
+    'relate',
+    'fx_out',
+    'fx_visible',
+    'fx_move',
+    'stroke_add',
+    'stroke_out',
+    'lead',
+    'free',
+    'release',
+    'mark',
+    'mark_colour',
+    'guide',
+    'work',
+    'setting',
+    'size',
+    'raise',
+    'sequence',
+    'key_here',
+    'key',
+    'unkey',
+    'stay',
+    'easing',
+    'slide_keys',
+    'unkey_batch',
+    'paste_keys',
+    'set_easings',
+    'define',
+    'effect',
+    'pen',
+    'duck',
+    'drag_start',
+    'drag_end',
+  };
+  const readPathLaters = {
+    'psd',
+    'element',
+    'vector',
+    'paste',
+    'paste_style',
+    'brush',
+  };
+  const readPathLikeLaters = {'create', 'fx_file', 'adapter', 'code'};
+  const writePathLaters = {'copy', 'copy_style'};
+
+  String? lastCreatedKind;
+
+  void checkOp(PanelOp o, String prefix) {
+    if (o.op == 'add') {
+      lastCreatedKind = o.kind.toLowerCase();
+    } else if (o.op == 'group') {
+      lastCreatedKind = 'shape';
+    }
+    final effectiveKind = (o.op == 'add' || o.op == 'group')
+        ? o.kind.toLowerCase()
+        : (o.layer < 0
+              ? (lastCreatedKind ?? '')
+              : (kinds[o.layer] ?? '').toLowerCase());
+    if (o.op == 'psd' && o.file.trim().isNotEmpty) {
+      checkPath('$prefix psd', o.file);
+    }
+    if (o.op == 'add' && o.file.trim().isNotEmpty) {
+      if (effectiveKind.isEmpty ||
+          (fileAddKinds.contains(effectiveKind) &&
+              effectiveKind != 'behaviour')) {
+        checkPath('$prefix add($effectiveKind)', o.file);
+      } else if (effectiveKind == 'behaviour') {
+        checkPath('$prefix add(behaviour)', o.file, requirePathLike: true);
+      }
+    }
+    if (o.op == 'create') {
+      final recipe = o.word.isNotEmpty ? o.word : o.name;
+      checkPath('$prefix create', recipe, requirePathLike: true);
+    }
+    if (o.op == 'relate') {
+      final rawScript = o.file.isNotEmpty
+          ? o.file
+          : (o.word.isNotEmpty ? o.word : (o.sayMap['script'] ?? ''));
+      checkPath('$prefix relate', rawScript, requirePathLike: true);
+    }
+    if (o.op == 'fx' && o.file.trim().isNotEmpty) {
+      checkFxList('$prefix fx', o.file);
+    }
+    for (final fx in o.fxFiles) {
+      checkFxList('$prefix fx', fx);
+    }
+    void checkSayEntry(String key, String value) {
+      final k = key.toLowerCase();
+      if (k == 'fx' || k == 'audio_fx') {
+        checkFxList('$prefix say($k)', value);
+      } else if (fileSayKeys.contains(k) ||
+          (k == 'file' && effectiveKind != 'text')) {
+        checkPath('$prefix say($k)', value, requirePathLike: true);
+      }
+    }
+
+    if ((o.op == 'say' || o.op == 'set') && o.name.isNotEmpty) {
+      checkSayEntry(o.name, o.word);
+    }
+    for (final e in o.sayMap.entries) {
+      checkSayEntry(e.key, e.value);
+    }
+    if (o.op == 'later') {
+      final call = o.name.toLowerCase();
+      final payload = o.word.isNotEmpty ? o.word : o.file;
+      if (safeNoPathLaters.contains(call)) {
+        // Safe document-only edit; no host filesystem access.
+      } else if (writePathLaters.contains(call)) {
+        checkPath('$prefix later($call)', payload, write: true);
+      } else if (readPathLaters.contains(call)) {
+        checkPath('$prefix later($call)', payload);
+      } else if (readPathLikeLaters.contains(call)) {
+        checkPath('$prefix later($call)', payload, requirePathLike: true);
+      } else if (call == 'add') {
+        final addKind = o.mode.trim().toLowerCase();
+        if (payload.trim().isNotEmpty &&
+            (addKind.isEmpty || fileAddKinds.contains(addKind))) {
+          checkPath(
+            '$prefix later(add:$addKind)',
+            payload,
+            requirePathLike: addKind == 'behaviour',
+          );
+        }
+      } else if (call == 'say') {
+        checkSayEntry(o.mode, payload);
+      } else if (call == 'drag_update') {
+        final mode = o.mode.trim().toLowerCase();
+        if (mode == 'effect' || mode.startsWith('say:')) {
+          checkPath(
+            '$prefix later(drag_update:$mode)',
+            payload,
+            requirePathLike: true,
+          );
+        }
+      } else {
+        pathErrors.add(
+          '$prefix later($call): command is not permitted in panel/MCP ops',
+        );
+      }
+    }
+    for (var ci = 0; ci < o.children.length; ci++) {
+      checkOp(o.children[ci], '$prefix.children[$ci]');
+    }
+  }
+
+  for (var i = 0; i < ops.length; i++) {
+    checkOp(ops[i], 'ops[$i]');
+  }
+  return pathErrors;
+}
+
 /// automatic multi-selection propagation, single-step undo, and Escape cancel for free.
 void applyCustomPanelLiveAction(
   WorkspaceController ws,
@@ -740,6 +994,7 @@ void applyCustomPanelLiveAction(
 }) {
   final m = ws.inside;
   if (m == null) return;
+  if (_validatePanelOpPaths(ws, ops).isNotEmpty) return;
   const nonDocOps = {
     'select',
     'time',
@@ -898,6 +1153,14 @@ void applyCustomPanelOps(
   final m = ws.inside;
   if (m == null) {
     onDone?.call(false, 'No open project');
+    return;
+  }
+  final pathErrors = _validatePanelOpPaths(ws, ops);
+  if (pathErrors.isNotEmpty) {
+    onDone?.call(
+      false,
+      'Blocked unsafe panel op:\n- ${pathErrors.join('\n- ')}',
+    );
     return;
   }
   const nonDocOps = {
@@ -1221,145 +1484,12 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     ),
     fileExists: fileExistsOnDisk,
   );
-  // Enforce workspace path boundary AFTER normalization so inferred kinds,
-  // set->say rewrites, and `{own}/`/`{motolii}/` traversals cannot bypass checks.
-  final pathErrors = <String>[];
-  String expandPlaceholder(String p) {
-    if (p.startsWith('{own}/')) return '${ownFolder()}/${p.substring(6)}';
-    if (p.startsWith('{motolii}/')) {
-      return '${shelvesFolder()}/${p.substring(10)}';
-    }
-    return p;
-  }
-
-  void checkPath(String label, String raw, {bool requirePathLike = false}) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty || trimmed == 'none') return;
-    final expanded = expandPlaceholder(trimmed);
-    if (requirePathLike &&
-        !expanded.contains('/') &&
-        !expanded.contains(r'\')) {
-      return;
-    }
-    if (resolveAgentWorkspacePath(expanded, workspaceCwd, allowedReadRoots) ==
-        null) {
-      pathErrors.add(
-        '$label: path "$raw" is outside allowed workspace folders',
-      );
-    }
-  }
-
-  void checkFxList(String label, String raw) {
-    for (final entry in WorkspaceController.fxFiles(raw)) {
-      checkPath(label, entry, requirePathLike: true);
-    }
-  }
-
-  const fileAddKinds = {
-    'image',
-    'video',
-    'sound',
-    'environment',
-    'model',
-    'gltf',
-    'svg',
-    'solid',
-  };
-  const fileSayKeys = {
-    'data_file',
-    'script',
-    'hdr_file',
-    'environment',
-    'room',
-    'background_media',
-  };
-
-  String? lastCreatedKind;
-
-  void checkOpPaths(PanelOp o, String prefix) {
-    if (o.op == 'add') {
-      lastCreatedKind = o.kind.toLowerCase();
-    } else if (o.op == 'group') {
-      lastCreatedKind = 'shape';
-    }
-    // Derive effective layer kind strictly from created/existing layer state, never
-    // trusting a caller-forged `kind: "text"` on update/say/set against layer -1 or an existing non-text layer.
-    final effectiveKind = (o.op == 'add' || o.op == 'group')
-        ? o.kind.toLowerCase()
-        : (o.layer < 0
-              ? (lastCreatedKind ?? '')
-              : (existingKinds[o.layer] ?? '').toLowerCase());
-    if (o.op == 'psd' && o.file.trim().isNotEmpty) {
-      checkPath('$prefix psd', o.file);
-    }
-    if (o.op == 'add' &&
-        fileAddKinds.contains(effectiveKind) &&
-        o.file.trim().isNotEmpty) {
-      checkPath('$prefix add($effectiveKind)', o.file);
-    }
-    if (o.op == 'create') {
-      final recipe = o.word.isNotEmpty ? o.word : o.name;
-      checkPath('$prefix create', recipe, requirePathLike: true);
-    }
-    if (o.op == 'relate') {
-      final rawScript = o.file.isNotEmpty
-          ? o.file
-          : (o.word.isNotEmpty ? o.word : (o.sayMap['script'] ?? ''));
-      checkPath('$prefix relate', rawScript, requirePathLike: true);
-    }
-    if (o.op == 'fx' && o.file.trim().isNotEmpty) {
-      checkFxList('$prefix fx', o.file);
-    }
-    for (final fx in o.fxFiles) {
-      checkFxList('$prefix fx', fx);
-    }
-    void checkSayEntry(String key, String value) {
-      final k = key.toLowerCase();
-      if (k == 'fx' || k == 'audio_fx') {
-        checkFxList('$prefix say($k)', value);
-      } else if (fileSayKeys.contains(k) ||
-          (k == 'file' && effectiveKind != 'text')) {
-        checkPath('$prefix say($k)', value, requirePathLike: true);
-      }
-    }
-
-    if ((o.op == 'say' || o.op == 'set') && o.name.isNotEmpty) {
-      checkSayEntry(o.name, o.word);
-    }
-    for (final e in o.sayMap.entries) {
-      checkSayEntry(e.key, e.value);
-    }
-    if (o.op == 'later') {
-      final call = o.name.toLowerCase();
-      final payload = o.word.isNotEmpty ? o.word : o.file;
-      if (call == 'psd' ||
-          call == 'export' ||
-          call == 'still' ||
-          call == 'pack' ||
-          call == 'poster' ||
-          call == 'element') {
-        checkPath('$prefix later($call)', payload);
-      } else if (call == 'create' ||
-          call == 'fx_file' ||
-          call == 'adapter' ||
-          call == 'code') {
-        checkPath('$prefix later($call)', payload, requirePathLike: true);
-      } else if (call == 'add' &&
-          fileAddKinds.contains(o.mode.toLowerCase()) &&
-          payload.trim().isNotEmpty) {
-        checkPath('$prefix later(add:${o.mode})', payload);
-      } else if (call == 'say') {
-        checkSayEntry(o.mode, payload);
-      }
-    }
-    for (var ci = 0; ci < o.children.length; ci++) {
-      checkOpPaths(o.children[ci], '$prefix.children[$ci]');
-    }
-  }
-
-  for (var i = 0; i < checked.ops.length; i++) {
-    checkOpPaths(checked.ops[i], 'ops[$i]');
-  }
+  // Enforce workspace path boundary and strict `later` allowlist AFTER normalization.
+  final pathErrors = _validatePanelOpPaths(
+    ws,
+    checked.ops,
+    existingKinds: existingKinds,
+  );
   final allErrors = [...checked.errors, ...pathErrors];
   if (allErrors.isNotEmpty) {
     return (

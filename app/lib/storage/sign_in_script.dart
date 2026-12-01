@@ -4,6 +4,26 @@ import 'dart:async';
 import 'dart:convert' show utf8;
 import 'dart:io';
 
+import 'package:motolii/storage/host_platform.dart' show resolveProgramPath;
+
+List<String> _linuxTerminalCommand(String scriptPath) {
+  const candidates = <(String, List<String>)>[
+    ('x-terminal-emulator', ['-e']),
+    ('gnome-terminal', ['--']),
+    ('konsole', ['-e']),
+    ('xfce4-terminal', ['-x']),
+    ('alacritty', ['-e']),
+    ('kitty', ['-e']),
+    ('xterm', ['-e']),
+  ];
+  for (final (bin, args) in candidates) {
+    if (resolveProgramPath(bin) case final full?) {
+      return [full, ...args, scriptPath];
+    }
+  }
+  return const [];
+}
+
 /// Runs [words] (the agent's command and the way's args), with [env] set, in [folder], in the system's terminal, and
 /// gives its exit status once it ends: null if the terminal could not be opened, or once [waiting] says no one waits
 /// any more (the window was closed before it ended).
@@ -65,9 +85,12 @@ Future<int?> runSignInScript({
           ].join('\n'),
         );
       await Process.run('chmod', ['700', script.path]);
-      open = Platform.isMacOS
-          ? ['open', '-a', 'Terminal', script.path]
-          : ['x-terminal-emulator', '-e', script.path];
+      if (Platform.isMacOS) {
+        open = ['open', '-a', 'Terminal', script.path];
+      } else {
+        open = _linuxTerminalCommand(script.path);
+        if (open.isEmpty) return null;
+      }
     }
     try {
       final r = await Process.run(

@@ -14,13 +14,15 @@ void fileKeep(File f, Object data, {bool ownerOnly = false}) {
     f.parent.createSync(recursive: true);
     final seq = _atomicWriteSeq++;
     tmp = File('${f.path}.tmp.$pid.$seq');
+    if (ownerOnly && !Platform.isWindows) {
+      // Create empty file and restrict mode to 0600 BEFORE writing secrets.
+      tmp.createSync(exclusive: true);
+      Process.runSync('chmod', ['600', tmp.path]);
+    }
     if (data is String) {
       tmp.writeAsStringSync(data, flush: true);
     } else {
       tmp.writeAsBytesSync(data as List<int>, flush: true);
-    }
-    if (ownerOnly && !Platform.isWindows) {
-      Process.runSync('chmod', ['600', tmp.path]);
     }
     tmp.renameSync(f.path);
     tmp = null;

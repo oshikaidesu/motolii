@@ -230,6 +230,7 @@ class AcpChatSession extends ChangeNotifier {
   String? _session;
   bool _disposed = false;
   int _startGen = 0;
+  int _signInGen = 0;
   final _toolAt = <String, Entry>{};
   final _pending =
       <
@@ -301,13 +302,23 @@ class AcpChatSession extends ChangeNotifier {
                     _take(n.update);
                   }
                 })
-                ..handleRequest(
-                  RequestPermissionRequest.methodName,
-                  (p, _) async => encodePermissionResponse(
+                ..handleRequest(RequestPermissionRequest.methodName, (
+                  p,
+                  _,
+                ) async {
+                  if (_disposed || gen != _startGen) {
+                    return encodePermissionResponse(
+                      const PermissionCancelled(),
+                    );
+                  }
+                  return encodePermissionResponse(
                     await _ask(RequestPermissionRequest.fromJson(p)),
-                  ),
-                )
+                  );
+                })
                 ..onReadTextFile((_, r, _) async {
+                  if (_disposed || gen != _startGen) {
+                    throw StateError('ACP session is no longer active.');
+                  }
                   final safePath = resolveAgentWorkspacePath(
                     r.path,
                     folder,
@@ -327,6 +338,9 @@ class AcpChatSession extends ChangeNotifier {
                   );
                 })
                 ..onWriteTextFile((_, r, _) async {
+                  if (_disposed || gen != _startGen) {
+                    throw StateError('ACP session is no longer active.');
+                  }
                   if (turnMode == AgentTurnMode.talk) {
                     throw StateError(
                       'Talk mode is read-only; switch to Edit mode to write files.',
@@ -343,7 +357,9 @@ class AcpChatSession extends ChangeNotifier {
                     );
                   }
                   writeAgentTextFile(safePath, r.content);
-                  if (!_disposed) settled?.call(turnEnded: false);
+                  if (!_disposed && gen == _startGen) {
+                    settled?.call(turnEnded: false);
+                  }
                   return const WriteTextFileResponse();
                 }))
               .connect(agent.transport);
@@ -515,21 +531,24 @@ class AcpChatSession extends ChangeNotifier {
 
   /// Signs in by [way], then opens the session (or carries on with the open one).
   Future<void> signIn(SignInWay way, {Map<String, String>? envValues}) async {
-    if (signingIn) return;
+    if (_disposed || signingIn) return;
+    final signGen = ++_signInGen;
     if (way.envVars.isNotEmpty && envValues != null && envValues.isNotEmpty) {
       signingIn = true;
       notifyListeners();
       try {
         await retry(extraEnv: envValues);
-        if (_disposed) return;
+        if (_disposed || signGen != _signInGen) return;
         final again = _again;
         if (!needsSignIn && again != null) {
           _again = null;
           unawaited(again());
         }
       } finally {
-        signingIn = false;
-        notifyListeners();
+        if (!_disposed && signGen == _signInGen) {
+          signingIn = false;
+          notifyListeners();
+        }
       }
       return;
     }
@@ -544,9 +563,9 @@ class AcpChatSession extends ChangeNotifier {
             env,
             way,
             folder,
-            () => signingIn && !_disposed,
+            () => signingIn && !_disposed && signGen == _signInGen,
           );
-          if (_disposed) return;
+          if (_disposed || signGen != _signInGen) return;
           if (status == 0) {
             await retry();
           } else {
@@ -555,8 +574,10 @@ class AcpChatSession extends ChangeNotifier {
                 : 'Sign-in ended without signing in (exit status $status).';
           }
         } finally {
-          signingIn = false;
-          notifyListeners();
+          if (!_disposed && signGen == _signInGen) {
+            signingIn = false;
+            notifyListeners();
+          }
         }
       }
       return;
@@ -570,9 +591,11 @@ class AcpChatSession extends ChangeNotifier {
           env,
           way,
           folder,
-          () => signingIn && !_disposed,
+          () => signingIn && !_disposed && signGen == _signInGen,
         );
-        if (_disposed) return;
+        if (_disposed || signGen != _signInGen || !identical(_client, client)) {
+          return;
+        }
         if (status != 0) {
           signInWhy = status == null
               ? 'The sign-in window was closed or did not open.'
@@ -581,30 +604,40 @@ class AcpChatSession extends ChangeNotifier {
         }
       } else {
         await client.client.authenticate(AuthenticateRequest(methodId: way.id));
-        if (_disposed) return;
+        if (_disposed || signGen != _signInGen || !identical(_client, client)) {
+          return;
+        }
       }
       if (_session == null) {
         await _open();
       } else {
         needsSignIn = false;
       }
-      if (_disposed) return;
+      if (_disposed || signGen != _signInGen || !identical(_client, client)) {
+        return;
+      }
       final again = _again;
       if (!needsSignIn && again != null) {
         _again = null;
         unawaited(again());
       }
     } catch (e) {
+      if (_disposed || signGen != _signInGen || !identical(_client, client)) {
+        return;
+      }
       final msg = e is RpcError ? e.message : '$e';
       signInWhy = _cleanAuthReason(msg);
     } finally {
-      signingIn = false;
-      notifyListeners();
+      if (!_disposed && signGen == _signInGen) {
+        signingIn = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Stops waiting for a sign-in in a terminal, as when its window was closed before it ended.
   void stopSignIn() {
+    _signInGen++;
     signingIn = false;
     notifyListeners();
   }
@@ -806,9 +839,15 @@ class AcpChatSession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _startGen++;
+    _signInGen++;
     _cancelAllPermissions(notify: false);
-    unawaited(_client?.close());
-    unawaited(_agent?.close());
+    final c = _client;
+    final a = _agent;
+    _client = null;
+    _agent = null;
+    if (c != null) unawaited(c.close().catchError((_) {}));
+    if (a != null) unawaited(a.close().catchError((_) => 0));
     super.dispose();
   }
 

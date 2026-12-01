@@ -77,7 +77,8 @@ HMODULE activeLib = nullptr;
 void* activeHandle = nullptr;
 FlutterDesktopTextureRegistrarRef textures = nullptr;
 
-void UnregisterAsync(std::unique_ptr<LiveTexture> tex) {
+void UnregisterAsync(std::unique_ptr<LiveTexture> tex,
+                     FlutterDesktopTextureRegistrarRef reg) {
   if (!tex) return;
   {
     // Wait for any in-flight Picture() call to finish before caller closes `inside`.
@@ -86,23 +87,25 @@ void UnregisterAsync(std::unique_ptr<LiveTexture> tex) {
     tex->inside = nullptr;
     tex->front = nullptr;
   }
-  if (textures && tex->id >= 0) {
+  if (reg && tex->id >= 0) {
     LiveTexture* raw = tex.release();
     FlutterDesktopTextureRegistrarUnregisterExternalTexture(
-        textures, raw->id,
+        reg, raw->id,
         +[](void* p) { delete static_cast<LiveTexture*>(p); }, raw);
   }
 }
 
 void StopAllTextures() {
   std::vector<std::unique_ptr<LiveTexture>> old;
+  FlutterDesktopTextureRegistrarRef reg = nullptr;
   {
     std::lock_guard<std::mutex> lock(sharedMu);
+    reg = textures;
     old.reserve(shared.size());
     for (auto& [_, t] : shared) old.push_back(std::move(t));
     shared.clear();
   }
-  for (auto& t : old) UnregisterAsync(std::move(t));
+  for (auto& t : old) UnregisterAsync(std::move(t), reg);
 }
 
 void DetachFinished(HMODULE lib, void* inside) {
@@ -114,17 +117,14 @@ void DetachFinished(HMODULE lib, void* inside) {
 
 // The engine says a picture is finished, on its own thread: each texture is marked new (any thread may).
 void Finished(void*) {
-  std::vector<int64_t> ids;
-  FlutterDesktopTextureRegistrarRef reg = nullptr;
-  {
-    std::lock_guard<std::mutex> lock(sharedMu);
-    reg = textures;
-    ids.reserve(shared.size());
-    for (const auto& [_, t] : shared)
-      if (t && !t->stopped.load(std::memory_order_acquire) && t->id >= 0) ids.push_back(t->id);
+  std::lock_guard<std::mutex> lock(sharedMu);
+  if (!textures) return;
+  for (const auto& [_, t] : shared) {
+    if (t && !t->stopped.load(std::memory_order_acquire) && t->id >= 0) {
+      FlutterDesktopTextureRegistrarMarkExternalTextureFrameAvailable(textures,
+                                                                      t->id);
+    }
   }
-  if (!reg) return;
-  for (int64_t id : ids) FlutterDesktopTextureRegistrarMarkExternalTextureFrameAvailable(reg, id);
 }
 
 std::wstring Wide(const std::string& utf8) {
@@ -149,14 +149,19 @@ void DetachLiveTextures() {
   void* handle = nullptr;
   {
     std::lock_guard<std::mutex> lock(sharedMu);
-    textures = nullptr;
     lib = activeLib;
     handle = activeHandle;
     activeLib = nullptr;
     activeHandle = nullptr;
   }
-  StopAllTextures();
+  // Detach engine callback first, then unregister all textures while `textures`
+  // registrar is still valid, and only then clear the registrar pointer.
   DetachFinished(lib, handle);
+  StopAllTextures();
+  {
+    std::lock_guard<std::mutex> lock(sharedMu);
+    textures = nullptr;
+  }
 }
 
 void AttachLiveTextures(flutter::FlutterEngine* engine) {
@@ -239,14 +244,16 @@ void AttachLiveTextures(flutter::FlutterEngine* engine) {
       DetachFinished(staleLib, staleHandle);
     } else {
       std::unique_ptr<LiveTexture> prev;
+      FlutterDesktopTextureRegistrarRef reg = nullptr;
       {
         std::lock_guard<std::mutex> lock(sharedMu);
+        reg = textures;
         if (auto old = shared.find(frontName); old != shared.end()) {
           prev = std::move(old->second);
           shared.erase(old);
         }
       }
-      UnregisterAsync(std::move(prev));
+      UnregisterAsync(std::move(prev), reg);
     }
     // The library Dart opened (dart:ffi): reuse the already-loaded module when present.
     const std::wstring wlib = Wide(*lib);

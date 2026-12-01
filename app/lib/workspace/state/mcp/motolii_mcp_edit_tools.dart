@@ -577,8 +577,18 @@ extension _McpEditTools on MotoliiMcpBridge {
         }
       }
       if (mode == 'pack') {
-        final packName = '${args['name'] ?? 'project'}'.trim();
-        final count = cur.pack(path, packName.isEmpty ? 'project' : packName);
+        final rawName = '${args['name'] ?? 'project'}'.trim();
+        final packName = rawName.isEmpty ? 'project' : rawName;
+        if (packName == '.' ||
+            packName == '..' ||
+            packName.contains('..') ||
+            RegExp(r'[/\\:\x00]').hasMatch(packName)) {
+          return MotoliiMcpBridge._text(
+            'Invalid pack name "$rawName": must be a plain filename without path separators.',
+            isError: true,
+          );
+        }
+        final count = cur.pack(path, packName);
         return MotoliiMcpBridge._text(
           jsonEncode({'ok': count >= 0, 'folder': path, 'files': count}),
           isError: count < 0,

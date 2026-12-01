@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart' show sha1;
+import 'package:html/parser.dart' as html_parser;
 import 'package:motolii/storage/safe_http.dart' show fetchBoundedBytes;
 
 /// Matches common HTTP(S) URLs in free text.
@@ -330,25 +331,11 @@ String? extractImageUrlFromHtml(String html) {
   }
   if (bestPin != null) return bestPin;
 
-  // Fallback: standard OpenGraph / Twitter card image meta tags.
-  final metaPatterns = [
-    RegExp(
-      r'''<meta[^>]+(?:property|name)=["']og:image["'][^>]+content=["']([^"']+)["']''',
-      caseSensitive: false,
-    ),
-    RegExp(
-      r'''<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:image["']''',
-      caseSensitive: false,
-    ),
-    RegExp(
-      r'''<meta[^>]+(?:property|name)=["']twitter:image(?::src)?["'][^>]+content=["']([^"']+)["']''',
-      caseSensitive: false,
-    ),
-  ];
-  for (final p in metaPatterns) {
-    final m = p.firstMatch(html);
-    if (m != null) {
-      final candidate = _unescapeHtml(m.group(1)!);
+  // Fallback: standard OpenGraph / Twitter card image meta tags via HTML5 DOM parser.
+  final doc = html_parser.parse(html);
+  for (final want in const ['og:image', 'twitter:image', 'twitter:image:src']) {
+    final candidate = _extractMetaFromDoc(doc, want);
+    if (candidate != null) {
       final parsed = Uri.tryParse(candidate);
       if (parsed != null &&
           (parsed.scheme == 'http' || parsed.scheme == 'https')) {
@@ -359,24 +346,23 @@ String? extractImageUrlFromHtml(String html) {
   return null;
 }
 
-String? _extractMetaTag(String html, String prop) {
-  for (final p in [
-    RegExp(
-      '''<meta[^>]+(?:property|name)=["']$prop["'][^>]+content=["']([^"']+)["']''',
-      caseSensitive: false,
-    ),
-    RegExp(
-      '''<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']$prop["']''',
-      caseSensitive: false,
-    ),
-  ]) {
-    final m = p.firstMatch(html);
-    if (m != null) {
-      return _unescapeHtml(m.group(1)!);
+String? _extractMetaFromDoc(dynamic doc, String prop) {
+  final want = prop.toLowerCase();
+  for (final el in doc.querySelectorAll('meta')) {
+    final p = (el.attributes['property'] ?? el.attributes['name'] ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    if (p == want) {
+      final content = (el.attributes['content'] ?? '').toString().trim();
+      if (content.isNotEmpty) return content;
     }
   }
   return null;
 }
+
+String? _extractMetaTag(String html, String prop) =>
+    _extractMetaFromDoc(html_parser.parse(html), prop);
 
 /// Copies a local (possibly temporary pasted) image into [cacheDir] so it
 /// outlives OS temp cleanups. Returns the cached path or [sourcePath] on error.
@@ -421,12 +407,10 @@ Future<ReferenceIntakeResult> fetchReferenceFromUrl(
       error: 'Invalid URL: $url',
     );
   }
-  final client = HttpClient()..connectionTimeout = timeout;
   try {
     // 1. X / Twitter post URL -> FxTwitter JSON API (fallback: Twitter oEmbed)
     if (parseTwitterStatusUrl(trimmed) case final tw?) {
       return await _fetchTwitterPost(
-        client,
         tw.user,
         tw.id,
         trimmed,
@@ -438,17 +422,12 @@ Future<ReferenceIntakeResult> fetchReferenceFromUrl(
 
     // 2. GitHub / Gist / raw code URL -> fetch source + detect Motolii target
     if (_githubHostPattern.hasMatch(uri.host.toLowerCase())) {
-      final codeRes = await _fetchCodeSource(
-        client,
-        trimmed,
-        cacheDir,
-        timeout,
-      );
+      final codeRes = await _fetchCodeSource(trimmed, cacheDir, timeout);
       if (codeRes != null) return codeRes;
     }
 
     // 3. Direct image or HTML page (Pinterest, Shadertoy, CodePen, etc.)
-    final first = await _getBytes(client, uri, maxBytes, timeout);
+    final first = await _getBytes(uri, maxBytes, timeout);
     if (first.error != null) {
       return (
         imagePaths: const <String>[],
@@ -526,7 +505,7 @@ Future<ReferenceIntakeResult> fetchReferenceFromUrl(
           error: 'Invalid image URL.',
         );
       }
-      final second = await _getBytes(client, imgUri, maxBytes, timeout);
+      final second = await _getBytes(imgUri, maxBytes, timeout);
       if (second.error != null) {
         return (
           imagePaths: const <String>[],
@@ -580,13 +559,10 @@ Future<ReferenceIntakeResult> fetchReferenceFromUrl(
       resolvedUrl: null,
       error: 'Fetch failed: $e',
     );
-  } finally {
-    client.close(force: true);
   }
 }
 
 Future<ReferenceIntakeResult> _fetchTwitterPost(
-  HttpClient client,
   String user,
   String id,
   String originalUrl,
@@ -596,7 +572,7 @@ Future<ReferenceIntakeResult> _fetchTwitterPost(
 ) async {
   ParsedTwitterPost? parsed;
   final fxUri = Uri.parse('https://api.fxtwitter.com/$user/status/$id');
-  final fxRes = await _getBytes(client, fxUri, 2 * 1024 * 1024, timeout);
+  final fxRes = await _getBytes(fxUri, 2 * 1024 * 1024, timeout);
   if (fxRes.error == null && fxRes.bytes != null) {
     try {
       final decoded = jsonDecode(utf8.decode(fxRes.bytes!));
@@ -612,29 +588,24 @@ Future<ReferenceIntakeResult> _fetchTwitterPost(
       'url': 'https://twitter.com/$user/status/$id',
       'omit_script': '1',
     });
-    final oeRes = await _getBytes(client, oembedUri, 512 * 1024, timeout);
+    final oeRes = await _getBytes(oembedUri, 512 * 1024, timeout);
     if (oeRes.error == null && oeRes.bytes != null) {
       try {
         final j = jsonDecode(utf8.decode(oeRes.bytes!)) as Map<String, dynamic>;
         final html = '${j['html'] ?? ''}';
-        final plain = html
-            .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
-            .replaceAll(RegExp(r'<[^>]+>'), ' ')
-            .replaceAll('&amp;', '&')
-            .replaceAll('&quot;', '"')
-            .replaceAll('&lt;', '<')
-            .replaceAll('&gt;', '>')
-            .replaceAll(RegExp(r'\s+'), ' ')
-            .trim();
+        final frag = html_parser.parseFragment(html);
+        final plain = (frag.text ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
         final links =
-            [
+            <String>{
+                  for (final a in frag.querySelectorAll('a[href]'))
+                    if ((a.attributes['href'] ?? '').startsWith('http'))
+                      a.attributes['href']!,
                   for (final m in _urlPattern.allMatches(html))
                     m.group(0)!.replaceFirst(RegExp(r'[.,;:!?"]+$'), ''),
-                ]
+                }
                 .where(
                   (u) => !u.contains('twitter.com/') && !u.contains('t.co/'),
                 )
-                .toSet()
                 .toList();
         parsed = (
           authorName: '${j['author_name'] ?? user}',
@@ -672,7 +643,7 @@ Future<ReferenceIntakeResult> _fetchTwitterPost(
   for (var i = 0; i < mediaCandidates.length; i++) {
     final mu = Uri.tryParse(mediaCandidates[i]);
     if (mu == null) continue;
-    final imgRes = await _getBytes(client, mu, maxBytes, timeout);
+    final imgRes = await _getBytes(mu, maxBytes, timeout);
     if (imgRes.error == null && imgRes.bytes != null) {
       final saved = await _saveImageBytes(
         cacheDir,
@@ -698,7 +669,6 @@ Future<ReferenceIntakeResult> _fetchTwitterPost(
   });
   if (!hasCodeLink && parsed.authorHandle.isNotEmpty) {
     final discovered = await _discoverAuthorGitHubRepo(
-      client,
       parsed.authorHandle,
       '${parsed.text}\n${parsed.quoteSummary ?? ''}',
       timeout,
@@ -715,7 +685,7 @@ Future<ReferenceIntakeResult> _fetchTwitterPost(
     final host = lu.host.toLowerCase();
     if (_githubHostPattern.hasMatch(host) ||
         _codeExtPattern.hasMatch(lu.path)) {
-      final snippet = await _fetchCodeSnippetText(client, link, timeout);
+      final snippet = await _fetchCodeSnippetText(link, timeout);
       if (snippet != null && snippet.isNotEmpty) {
         codeSnippets.add('### Linked Source: $link\n$snippet');
       }
@@ -780,12 +750,11 @@ Future<ReferenceIntakeResult> _fetchTwitterPost(
 }
 
 Future<ReferenceIntakeResult?> _fetchCodeSource(
-  HttpClient client,
   String url,
   String cacheDir,
   Duration timeout,
 ) async {
-  final snippet = await _fetchCodeSnippetText(client, url, timeout);
+  final snippet = await _fetchCodeSnippetText(url, timeout);
   if (snippet == null || snippet.isEmpty) return null;
   final detectedKind = detectMotoliiTarget('$url\n$snippet');
   final md = StringBuffer()
@@ -805,11 +774,7 @@ Future<ReferenceIntakeResult?> _fetchCodeSource(
   );
 }
 
-Future<String?> _fetchCodeSnippetText(
-  HttpClient client,
-  String url,
-  Duration timeout,
-) async {
+Future<String?> _fetchCodeSnippetText(String url, Duration timeout) async {
   // 1. Direct GitHub blob or raw content URL
   final rawUrl =
       githubBlobToRawUrl(url) ??
@@ -817,7 +782,7 @@ Future<String?> _fetchCodeSnippetText(
           ? url
           : null);
   if (rawUrl != null) {
-    final res = await _getBytes(client, Uri.parse(rawUrl), 512 * 1024, timeout);
+    final res = await _getBytes(Uri.parse(rawUrl), 512 * 1024, timeout);
     if (res.error == null && res.bytes != null) {
       final text = utf8.decode(res.bytes!, allowMalformed: true);
       final trimmed = text.length > 16000
@@ -830,7 +795,6 @@ Future<String?> _fetchCodeSnippetText(
   // 2. GitHub Gist API
   if (_parseGistId(url) case final gistId?) {
     final res = await _getBytes(
-      client,
       Uri.parse('https://api.github.com/gists/$gistId'),
       512 * 1024,
       timeout,
@@ -865,7 +829,6 @@ Future<String?> _fetchCodeSnippetText(
   // 3. GitHub Repository URL -> metadata + top-level shader/code files
   if (_parseGitHubRepoUrl(url) case final repo?) {
     final metaRes = await _getBytes(
-      client,
       Uri(
         scheme: 'https',
         host: 'api.github.com',
@@ -884,7 +847,6 @@ Future<String?> _fetchCodeSnippetText(
           ..writeln('Language: ${m['language'] ?? ''}');
         final branch = '${m['default_branch'] ?? 'main'}';
         final treeRes = await _getBytes(
-          client,
           Uri(
             scheme: 'https',
             host: 'api.github.com',
@@ -943,7 +905,6 @@ Future<String?> _fetchCodeSnippetText(
           }
           if (docFile != null) {
             final docRes = await _getBytes(
-              client,
               Uri(
                 scheme: 'https',
                 host: 'raw.githubusercontent.com',
@@ -1055,14 +1016,12 @@ List<String> extractProjectNameCandidates(String postText) {
 }
 
 Future<String?> _discoverAuthorGitHubRepo(
-  HttpClient client,
   String authorHandle,
   String postText,
   Duration timeout,
 ) async {
   // 1. First check the author's own GitHub account (matches X handle == GH user).
   final res = await _getBytes(
-    client,
     Uri(
       scheme: 'https',
       host: 'api.github.com',
@@ -1095,7 +1054,7 @@ Future<String?> _discoverAuthorGitHubRepo(
       'sort': 'stars',
       'per_page': '5',
     });
-    final sRes = await _getBytes(client, searchUri, 256 * 1024, timeout);
+    final sRes = await _getBytes(searchUri, 256 * 1024, timeout);
     if (sRes.error != null || sRes.bytes == null) continue;
     try {
       final j = jsonDecode(utf8.decode(sRes.bytes!)) as Map<String, dynamic>;
@@ -1167,10 +1126,9 @@ fetchReferenceImageFromUrl(
 }
 
 Future<({List<int>? bytes, String contentType, Uri finalUri, String? error})>
-_getBytes(HttpClient client, Uri uri, int maxBytes, Duration timeout) async {
+_getBytes(Uri uri, int maxBytes, Duration timeout) async {
   final res = await fetchBoundedBytes(
     uri,
-    client: client,
     maxBytes: maxBytes,
     timeout: timeout,
     headers: const {

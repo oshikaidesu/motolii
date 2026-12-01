@@ -427,7 +427,8 @@ class WorkspaceController extends ChangeNotifier {
 
   // Splits an effect list entry into (id, path). Format: "a1b2c3:/…/blur.wgsl" or "a1b2c3:C:/…/blur.wgsl".
   static final _files = RegExp(
-    r'(?:[0-9a-f]{6}:)?(?:[A-Za-z]:)?/.*?\.(?:(?:wgsl|fs|js|mjs|json|am|css|vism|lua|scn2|tra2|mat|vision|onnx|af|plugin|aex)(?= |$)|(?:anm2|obj2)[^ ]*)|[^ ]+',
+    r'(?:[0-9a-f]{6}:)?(?:[A-Za-z]:)?[/\\].*?\.(?:(?:wgsl|fs|js|mjs|json|am|css|vism|lua|scn2|tra2|mat|vision|onnx|af|plugin|aex)(?= |$)|(?:anm2|obj2)[^ ]*)|[^ ]+',
+    caseSensitive: false,
   );
   static final _useId = RegExp(r'^[0-9a-f]{6}:(?=.)');
 
@@ -444,6 +445,19 @@ class WorkspaceController extends ChangeNotifier {
   static List<String> fxFiles(String fx) => [
     for (final e in fxEntries(fx)) fxFile(e),
   ];
+
+  /// Replaces [oldWord] with [newWord] inside a multi-entry slot (`fx`, `script`, `audio_fx`),
+  /// preserving sibling entries and any 6-hex instance ID prefix.
+  static String replaceSlotEntry(
+    String currentSlot,
+    String oldWord,
+    String newWord,
+  ) => [
+    for (final e in fxEntries(currentSlot))
+      fxFile(e) == oldWord
+          ? '${e.substring(0, e.length - oldWord.length)}$newWord'
+          : e,
+  ].join(' ');
 
   // Whether an effect is being previewed on the selected layer while hovering its tile.
   // Not part of the document; ends when the pointer leaves or before any apply.

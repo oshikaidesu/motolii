@@ -23,12 +23,22 @@ abstract final class CodeTiles {
 
   /// True while [file]'s code thumbnail is queued or rendering.
   static bool isPending(String file) {
-    final to = home(file);
-    if (existsFile(to) || existsFile('$to.none')) return false;
     final written = modifiedOf(file);
     if (written == null) return false;
+    final to = home(file);
+    bool since(String p) {
+      final mt = modifiedOf(p);
+      return mt != null && mt.isAfter(written);
+    }
+
+    if (since(to) || since('$to.none')) return false;
     final key = '$file $written';
-    return _tiles.isPendingKey(key) || existsFile('$to.trying');
+    final tryingAt = modifiedOf('$to.trying');
+    final busy =
+        tryingAt != null &&
+        tryingAt.isAfter(written) &&
+        DateTime.now().difference(tryingAt) < const Duration(minutes: 2);
+    return _tiles.isPendingKey(key) || busy;
   }
 
   /// Queues the code files whose tile has not been drawn since the file last changed.
@@ -106,6 +116,12 @@ abstract final class CodeTiles {
             }
           }
           if (!drew) {
+            if (existsFile(to)) deleteFile(to);
+            final base = to.substring(0, to.length - 4);
+            for (var k = 0; k < tileMoments.length; k++) {
+              final jpg = '${base}_$k.jpg';
+              if (existsFile(jpg)) deleteFile(jpg);
+            }
             writeText('$to.none', '');
           }
         } finally {

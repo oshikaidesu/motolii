@@ -334,26 +334,33 @@ String? codeFileOf(String fx, String title, List<String> names) {
   return best?.$1;
 }
 
+/// Extracts the card/shelf title from a code file's first line (`// Title: …`),
+/// ignoring parameter directives (`// --...`). Returns null when absent.
+String? codeHeadTitleOf(String firstLine) {
+  if (firstLine.startsWith('// ') &&
+      !firstLine.startsWith('// --') &&
+      firstLine.contains(':')) {
+    return firstLine.substring(3, firstLine.indexOf(':'));
+  }
+  return null;
+}
+
 /// The card title for an effect file (matches doc_fx_title).
 /// First-line name ("// Repeater: …"), else filename with _ → space.
 String codeTitleOf(String w) {
   final file = codeSource(w),
       stem = w.split('/').last.replaceFirst(RegExp(r'\.[^.]*$'), '');
   if (isVismPackPath(file)) {
-    final slash = file.lastIndexOf('/');
-    final fallback = slash > 0
-        ? file.substring(0, slash).split('/').last
-        : file;
+    final packRoot = vismPackDir(file);
+    final fallback = packRoot.split('/').last;
     return readVismPack(file)?.name ?? fallback;
   }
   if (file != w) {
     return '${codeTitleOf(file)} ${stem.substring(stem.lastIndexOf('~') + 1)}';
   }
   if (w.endsWith('.fs')) return stem;
-  final first = _fileMetaOf(file).firstLine;
-  if (first.startsWith('// ') && first.contains(':')) {
-    return first.substring(3, first.indexOf(':'));
-  }
+  final head = codeHeadTitleOf(_fileMetaOf(file).firstLine);
+  if (head != null) return head;
   final t = stem.replaceAll('_', ' ');
   return t.isEmpty ? t : t[0].toUpperCase() + t.substring(1);
 }
@@ -427,12 +434,11 @@ bool codeAlone(WorkspaceController ws, int thing, String word, String slot) {
   if (slot == 'file') {
     m.later('say', layer: thing, name: slot, word: said);
   } else {
-    final fx = [
-      for (final e in WorkspaceController.fxEntries(m.word(thing, slot)))
-        WorkspaceController.fxFile(e) == word
-            ? '${e.substring(0, e.length - word.length)}$said'
-            : e,
-    ].join(' ');
+    final fx = WorkspaceController.replaceSlotEntry(
+      m.word(thing, slot),
+      word,
+      said,
+    );
     m.later('say', layer: thing, name: slot, word: fx);
   }
   return (said, to, m.later('code', word: to));
@@ -449,9 +455,7 @@ bool codeNamedInText(String word, String slot) =>
 String codeRenamed(String text, String name) {
   final end = text.indexOf('\n'),
       first = end < 0 ? text : text.substring(0, end);
-  if (first.startsWith('// ') &&
-      !first.startsWith('// --') &&
-      first.contains(':')) {
+  if (codeHeadTitleOf(first) != null) {
     return '// $name${text.substring(first.indexOf(':'))}';
   }
   return '// $name:\n$text';

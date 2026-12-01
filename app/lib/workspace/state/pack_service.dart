@@ -137,8 +137,9 @@ void _activateInstalledBundle(WorkspaceController ws, PackImportResult res) {
   if (ws.inside == null) return;
   if (res.kind == 'effect' || res.kind == 'expression') {
     final mainFile = res.installedPaths.where((p) {
-      final low = p.toLowerCase();
-      if (low.endsWith('.ui.js')) return false;
+      final low = p.replaceAll(r'\', '/').toLowerCase();
+      final base = low.split('/').last;
+      if (base == 'ui.js' || low.endsWith('.ui.js')) return false;
       return low.endsWith('.fs') ||
           low.endsWith('.wgsl') ||
           low.endsWith('.js') ||

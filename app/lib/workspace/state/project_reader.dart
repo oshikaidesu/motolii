@@ -81,11 +81,12 @@ class ProjectReader {
   }
 
   void join(Motolii inside) {
+    detach();
     _inside = inside;
     inside.shaping; // Read once at opening: it decides how cards are built.
     inside.listener = ({required document, required moment, required cache}) {
       // The engine has a new snapshot, see docs/app/BRIDGE.md.
-      if (_gone) return;
+      if (_gone || !identical(_inside, inside)) return;
       if (cache) kept.value = inside.cache;
       if (document) reread();
       if (moment) seen.value++;
@@ -129,6 +130,8 @@ class ProjectReader {
 
   void dispose() {
     _gone = true;
+    _inside?.listener = null;
+    _inside = null;
     seen.dispose();
     kept.dispose();
   }

@@ -133,13 +133,46 @@ Future<ProcessResult> openInEditor(String path) async {
   final resolved = File(path).absolute.path;
   final args = [...ed.command.skip(1), resolved];
   if (hostIsWindows) {
-    final exe = resolveProgramPath(ed.command.first) ?? ed.command.first;
-    final lower = exe.toLowerCase();
-    // Avoid cmd.exe runInShell metacharacter injection (`&`, `|`, `%`) for `.cmd`/`.bat` shims.
+    var exe = resolveProgramPath(ed.command.first) ?? ed.command.first;
+    var lower = exe.toLowerCase();
+    // Prefer the real native `.exe` beside VS Code / Cursor `.cmd` shims so
+    // `cmd.exe` never touches arguments at all.
     if (lower.endsWith('.cmd') || lower.endsWith('.bat')) {
+      final normalized = exe.replaceAll(r'\', '/');
+      final binIdx = normalized.toLowerCase().lastIndexOf('/bin/');
+      if (binIdx > 0) {
+        final stem = normalized
+            .substring(binIdx + 5)
+            .replaceFirst(RegExp(r'\.(cmd|bat)$', caseSensitive: false), '');
+        final parent = normalized.substring(0, binIdx);
+        for (final cand in [
+          '$parent/$stem.exe',
+          '$parent/${stem[0].toUpperCase()}${stem.substring(1)}.exe',
+        ]) {
+          if (File(cand).existsSync()) {
+            exe = cand;
+            lower = exe.toLowerCase();
+            break;
+          }
+        }
+      }
+    }
+    if (lower.endsWith('.cmd') || lower.endsWith('.bat')) {
+      // Reject characters that cmd.exe interprets even inside double quotes (`%`, `"`, CR/LF, NUL),
+      // and wrap every argument in quotes so `&`, `|`, `^`, `<`, `>` cannot split commands.
+      for (final arg in args) {
+        if (arg.contains('"') ||
+            arg.contains('%') ||
+            arg.contains('\r') ||
+            arg.contains('\n') ||
+            arg.contains('\x00')) {
+          return openInHost(path);
+        }
+      }
       final env = <String, String>{
         'MOTOLII_ED_BIN': exe,
-        for (var i = 0; i < args.length; i++) 'MOTOLII_ED_ARG_$i': args[i],
+        for (var i = 0; i < args.length; i++)
+          'MOTOLII_ED_ARG_$i': '"${args[i]}"',
       };
       final argExpr = [
         for (var i = 0; i < args.length; i++) '\$env:MOTOLII_ED_ARG_$i',

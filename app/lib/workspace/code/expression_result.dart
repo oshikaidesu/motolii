@@ -53,6 +53,7 @@ class _ExpressionResultState extends State<ExpressionResult> {
   String? _askedFor;
   Timer? _again;
   int _fileStamp = 0;
+  int _lastDocReads = -1;
 
   @override
   void initState() {
@@ -64,7 +65,13 @@ class _ExpressionResultState extends State<ExpressionResult> {
   void didUpdateWidget(ExpressionResult oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.file != widget.file) {
+      _again?.cancel();
+      _last = null;
+      _askedFor = '';
       _refreshFileStamp();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _markMissing();
+      });
     }
   }
 
@@ -78,21 +85,18 @@ class _ExpressionResultState extends State<ExpressionResult> {
     super.dispose();
   }
 
-  /// The file, frame, how many times the document was read and the cached file timestamp:
-  /// avoids calling statSync on every playback frame and drops stale replies on file switches.
-  String _key(int frame) => '${widget.file} $frame $_reads $_fileStamp';
-
-  int _reads = 0;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _reads++;
-    _refreshFileStamp();
-  }
+  /// The file, frame, document read counter and cached file timestamp:
+  /// avoids calling statSync on every 60fps playback frame and drops stale replies on file/doc changes.
+  String _key(int frame, int docReads) =>
+      '${widget.file} $frame $docReads $_fileStamp';
 
   void _ask(WorkspaceController ws, int frame, [int tries = 0]) {
-    final key = _key(frame);
+    final docReads = ws.reads;
+    if (docReads != _lastDocReads) {
+      _lastDocReads = docReads;
+      _refreshFileStamp();
+    }
+    final key = _key(frame, docReads);
     if (!projectOpen(ws) || _asking || (_askedFor == key && tries == 0)) return;
     _asking = true;
     _askedFor = key;
@@ -100,15 +104,16 @@ class _ExpressionResultState extends State<ExpressionResult> {
     // shown whenever it came, since a failed expression is not run again.
     final askedFile = widget.file;
     final askedStamp = _fileStamp;
-    final askedReads = _reads;
+    final askedDocReads = docReads;
     final ms = (frame / WorkspaceController.fps * 1000).round();
     expressionAt(ws, askedFile, ms).catchError((Object _) => '').then((said) {
       _asking = false;
       if (!mounted) return;
-      // Drop stale replies if file/stamp/reads changed while the query was in flight.
+      // Drop stale replies if file/stamp/document reads changed while the query was in flight
+      // (playhead advancement alone keeps displaying the latest settled result without starving).
       if (widget.file != askedFile ||
           _fileStamp != askedStamp ||
-          _reads != askedReads) {
+          ws.reads != askedDocReads) {
         _ask(ws, ws.frame);
         return;
       }
@@ -136,7 +141,9 @@ class _ExpressionResultState extends State<ExpressionResult> {
         _markMissing();
       }
       // The playhead moved, or the code was written, while the question was out.
-      if (!widget.onlyError && _key(ws.frame) != key) _ask(ws, ws.frame);
+      if (!widget.onlyError && _key(ws.frame, ws.reads) != key) {
+        _ask(ws, ws.frame);
+      }
     });
   }
 

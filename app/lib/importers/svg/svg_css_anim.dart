@@ -473,6 +473,21 @@ void _emitScalarTrack({
       }
     }
     final shift = ((-delay) % period + period) % period;
+    // Phase near 0 (exact integer multiples of period or float remainder ~period): emit unrotated.
+    if (shift <= 1e-5 || shift >= period - 1e-5) {
+      for (var i = 0; i < fullPeriod.length; i++) {
+        outKeys.add(
+          PanelKeySpec(
+            name: prop,
+            at: _r3(fullPeriod[i].t),
+            value: _r3(fullPeriod[i].value),
+            ease: i + 1 < fullPeriod.length ? fullPeriod[i].ease : '',
+          ),
+        );
+      }
+      outLoops['${prop}_loop'] = accumulateSum ? 'offset' : 'cycle';
+      return;
+    }
     final startVal = _sampleScalarTrack(fullPeriod, shift);
     // Find easing of segment containing `shift`.
     var startEase = 'Linear';
@@ -647,7 +662,7 @@ _parseCssTransformChannels(
     return double.tryParse(t) ?? 0.0;
   }
 
-  final re = RegExp(r'([a-zA-Z]+)\s*\(([^)]*)\)');
+  final re = RegExp(r'([a-zA-Z0-9]+)\s*\(([^)]*)\)');
   for (final m in re.allMatches(rawTransform)) {
     final fn = m.group(1)!.toLowerCase();
     final argStr = m.group(2)!.trim();

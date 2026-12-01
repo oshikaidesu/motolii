@@ -4,11 +4,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive_io.dart';
 import 'package:motolii/storage/host_platform.dart' show hostIsWindows, slashed;
 import 'package:motolii/storage/json_file.dart' show fileKeep;
 import 'package:motolii/storage/panel_presets_file.dart'
     show mergePanelPresets, readPanelPresets;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
+import 'package:path/path.dart' as p;
 
 const _packVersion = 1;
 const _packExtension = '.motoliipack';
@@ -555,230 +557,130 @@ String _yamlQuote(String s) => jsonEncode(s);
 
 const _maxPackZipEntries = 2000;
 const _maxPackUncompressedBytes = 256 * 1024 * 1024;
-const _zipUint32Max = (1 << 32) - 1;
-const _zipCdSignature = (0x0201 << 16) | 0x4B50;
-const _zipLfhSignature = (0x0403 << 16) | 0x4B50;
 
 void _zipDirectory(String sourceDir, String zipPath) {
-  final absSrc = Directory(sourceDir).absolute.path;
+  final srcDir = Directory(sourceDir).absolute;
   final absZip = File(zipPath).absolute.path;
-  final res = hostIsWindows
-      ? Process.runSync(
-          'powershell',
-          [
-            '-NoProfile',
-            '-Command',
-            // ZipFile works with non-.zip extensions (.motoliipack, .vism, .motolii-card).
-            r'''
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-if (Test-Path -LiteralPath $env:MOTOLII_ZIP) { Remove-Item -LiteralPath $env:MOTOLII_ZIP -Force }
-[System.IO.Compression.ZipFile]::CreateFromDirectory($env:MOTOLII_SRC, $env:MOTOLII_ZIP)
-''',
-          ],
-          environment: {'MOTOLII_SRC': absSrc, 'MOTOLII_ZIP': absZip},
-        )
-      : Process.runSync('zip', ['-rq', absZip, '.'], workingDirectory: absSrc);
-  if (res.exitCode != 0) {
-    throw ProcessException(
-      hostIsWindows ? 'powershell' : 'zip',
-      [absZip],
-      '${res.stderr}'.trim(),
-      res.exitCode,
-    );
+  final archive = Archive();
+  for (final entity in srcDir.listSync(recursive: true, followLinks: false)) {
+    if (entity is! File) continue;
+    final rel = slashed(p.relative(entity.path, from: srcDir.path));
+    archive.addFile(ArchiveFile.bytes(rel, entity.readAsBytesSync()));
+  }
+  final out = OutputFileStream(absZip);
+  try {
+    ZipEncoder().encodeStream(archive, out);
+  } finally {
+    out.closeSync();
   }
 }
 
-class _BoundedZipFileSink extends ByteConversionSinkBase {
-  _BoundedZipFileSink(this._raf, this._totalOut, this._onBytes);
+class _BoundedZipOutput extends OutputFileStream {
+  _BoundedZipOutput(String path, this._totalOut, this._onBytes)
+    : super.withFileHandle(FileHandle(path, mode: FileAccess.write));
 
-  final RandomAccessFile _raf;
   final int Function() _totalOut;
   final void Function(int delta) _onBytes;
 
-  @override
-  void add(List<int> chunk) {
-    if (chunk.isEmpty) return;
-    if (_totalOut() + chunk.length > _maxPackUncompressedBytes) {
+  void _account(int n) {
+    if (n <= 0) return;
+    if (_totalOut() + n > _maxPackUncompressedBytes) {
       throw const FormatException('Zip pack uncompressed size exceeds limit');
     }
-    _onBytes(chunk.length);
-    _raf.writeFromSync(chunk);
+    _onBytes(n);
   }
 
   @override
-  void close() {}
-}
-
-int _findZipEocd(Uint8List bytes) {
-  final minOffset = bytes.length > 22 + 65535 ? bytes.length - 22 - 65535 : 0;
-  for (var i = bytes.length - 22; i >= minOffset; i--) {
-    if (bytes[i] == 0x50 &&
-        bytes[i + 1] == 0x4B &&
-        bytes[i + 2] == 0x05 &&
-        bytes[i + 3] == 0x06) {
-      final commentLen = bytes[i + 20] | (bytes[i + 21] << 8);
-      if (i + 22 + commentLen == bytes.length) return i;
-    }
+  void writeByte(int value) {
+    _account(1);
+    super.writeByte(value);
   }
-  throw const FormatException(
-    'Invalid zip pack: missing end of central directory',
-  );
+
+  @override
+  void writeRange(Uint8List bytes, int start, int end) {
+    _account(end - start);
+    super.writeRange(bytes, start, end);
+  }
+
+  @override
+  void writeBytes(List<int> bytes, {int? length}) {
+    _account(length ?? bytes.length);
+    super.writeBytes(bytes, length: length);
+  }
+
+  @override
+  void writeZeros(int count) {
+    _account(count);
+    super.writeZeros(count);
+  }
 }
 
-/// Pure-Dart streaming-bounded ZIP extractor shared across all platforms.
-/// Enforces entry-count, symlink, Zip-Slip, and actual decompressed byte caps mid-stream
-/// rather than trusting forged central-directory headers.
+/// Extracts [zipPath] into [destDir] using `package:archive`, enforcing entry-count,
+/// symlink, Zip-Slip, and streaming real decompressed byte limits identically across OSes.
 void _unzipArchive(String zipPath, String destDir) {
   final file = File(zipPath).absolute;
-  final compressedLen = file.lengthSync();
-  if (compressedLen > _maxPackUncompressedBytes) {
+  if (file.lengthSync() > _maxPackUncompressedBytes) {
     throw const FormatException('Zip pack exceeds maximum allowed size');
   }
-  final bytes = file.readAsBytesSync();
-  if (bytes.length < 22) {
-    throw const FormatException('Invalid zip pack: truncated archive');
-  }
-  final bd = ByteData.sublistView(bytes);
-  final eocd = _findZipEocd(bytes);
-  final diskNum = bd.getUint16(eocd + 4, Endian.little);
-  final cdDisk = bd.getUint16(eocd + 6, Endian.little);
-  if (diskNum != 0 || cdDisk != 0) {
-    throw const FormatException('Multi-disk zip packs are not supported');
-  }
-  final totalEntries = bd.getUint16(eocd + 10, Endian.little);
-  final cdSize = bd.getUint32(eocd + 12, Endian.little);
-  final cdOffset = bd.getUint32(eocd + 16, Endian.little);
-  if (totalEntries == 0xFFFF ||
-      cdSize == _zipUint32Max ||
-      cdOffset == _zipUint32Max) {
-    throw const FormatException('Zip64 packs are not supported');
-  }
-  if (totalEntries > _maxPackZipEntries) {
-    throw const FormatException('Too many entries in zip pack');
-  }
-  final cdEnd = cdOffset + cdSize;
-  if (cdEnd > eocd) {
-    throw const FormatException('Invalid zip pack: corrupt central directory');
-  }
-
   final absDest = Directory(destDir).absolute;
   absDest.createSync(recursive: true);
-  final rootSlashed = slashed(absDest.path).replaceAll(RegExp(r'/+$'), '');
-  final rootPrefix = '$rootSlashed/';
+  final destRoot = p.normalize(absDest.path);
 
-  var pos = cdOffset;
-  var totalOut = 0;
-  for (var idx = 0; idx < totalEntries; idx++) {
-    if (pos + 46 > cdEnd ||
-        bd.getUint32(pos, Endian.little) != _zipCdSignature) {
-      throw const FormatException(
-        'Invalid zip pack: corrupt central directory entry',
-      );
+  final input = InputFileStream(file.path);
+  try {
+    final Archive archive;
+    try {
+      archive = ZipDecoder().decodeStream(input, verify: true);
+    } on ArchiveException catch (e) {
+      throw FormatException('Invalid zip pack: $e');
     }
-    final flags = bd.getUint16(pos + 8, Endian.little);
-    if ((flags & 0x1) != 0) {
-      throw const FormatException('Encrypted zip packs are not supported');
+    if (archive.length > _maxPackZipEntries) {
+      throw const FormatException('Too many entries in zip pack');
     }
-    final method = bd.getUint16(pos + 10, Endian.little);
-    if (method != 0 && method != 8) {
-      throw FormatException('Unsupported zip compression method: $method');
-    }
-    final compSize = bd.getUint32(pos + 20, Endian.little);
-    final uncompSize = bd.getUint32(pos + 24, Endian.little);
-    final nameLen = bd.getUint16(pos + 28, Endian.little);
-    final extraLen = bd.getUint16(pos + 30, Endian.little);
-    final commentLen = bd.getUint16(pos + 32, Endian.little);
-    final externalAttrs = bd.getUint32(pos + 38, Endian.little);
-    final lfhOffset = bd.getUint32(pos + 42, Endian.little);
-    if (compSize == _zipUint32Max ||
-        uncompSize == _zipUint32Max ||
-        lfhOffset == _zipUint32Max) {
-      throw const FormatException('Zip64 entries are not supported');
-    }
-    final nameStart = pos + 46;
-    final nextPos = nameStart + nameLen + extraLen + commentLen;
-    if (nextPos > cdEnd) {
-      throw const FormatException(
-        'Invalid zip pack: entry header out of bounds',
-      );
-    }
-    final rawName = utf8.decode(bytes.sublist(nameStart, nameStart + nameLen));
-    pos = nextPos;
-
-    if (((externalAttrs >> 16) & 0xF000) == 0xA000) {
-      throw FormatException('Symlinks are not allowed in pack: $rawName');
-    }
-    final norm = rawName.replaceAll(r'\', '/');
-    if (norm.contains('\x00') ||
-        norm.startsWith('/') ||
-        RegExp(r'^[A-Za-z]:').hasMatch(norm)) {
-      throw FormatException('Unsafe zip entry: $rawName');
-    }
-    final parts = <String>[];
-    for (final seg in norm.split('/')) {
-      if (seg.isEmpty || seg == '.') continue;
-      if (seg == '..') {
+    var totalOut = 0;
+    for (final entry in archive) {
+      final rawName = entry.name;
+      if (entry.isSymbolicLink || ((entry.mode & 0xF000) == 0xA000)) {
+        throw FormatException('Symlinks are not allowed in pack: $rawName');
+      }
+      final norm = rawName.replaceAll(r'\', '/');
+      if (norm.contains('\x00') ||
+          norm.startsWith('/') ||
+          RegExp(r'^[A-Za-z]:').hasMatch(norm)) {
         throw FormatException('Unsafe zip entry: $rawName');
       }
-      parts.add(seg);
-    }
-    if (parts.isEmpty) continue;
-    final targetPath = '$rootSlashed/${parts.join('/')}';
-    if (!targetPath.startsWith(rootPrefix)) {
-      throw FormatException('Unsafe zip entry: $rawName');
-    }
-
-    if (norm.endsWith('/')) {
-      Directory(targetPath).createSync(recursive: true);
-      continue;
-    }
-
-    if (lfhOffset + 30 > bytes.length ||
-        bd.getUint32(lfhOffset, Endian.little) != _zipLfhSignature) {
-      throw const FormatException(
-        'Invalid zip pack: corrupt local file header',
-      );
-    }
-    final lfhNameLen = bd.getUint16(lfhOffset + 26, Endian.little);
-    final lfhExtraLen = bd.getUint16(lfhOffset + 28, Endian.little);
-    final dataStart = lfhOffset + 30 + lfhNameLen + lfhExtraLen;
-    final dataEnd = dataStart + compSize;
-    if (dataEnd > bytes.length) {
-      throw const FormatException(
-        'Invalid zip pack: entry payload out of bounds',
-      );
-    }
-
-    final outFile = File(targetPath);
-    outFile.parent.createSync(recursive: true);
-    final raf = outFile.openSync(mode: FileMode.write);
-    try {
-      if (method == 0) {
-        if (totalOut + compSize > _maxPackUncompressedBytes) {
-          throw const FormatException(
-            'Zip pack uncompressed size exceeds limit',
-          );
+      final segments = <String>[];
+      for (final seg in norm.split('/')) {
+        if (seg.isEmpty || seg == '.') continue;
+        if (seg == '..') {
+          throw FormatException('Unsafe zip entry: $rawName');
         }
-        totalOut += compSize;
-        if (compSize > 0) {
-          raf.writeFromSync(bytes, dataStart, dataEnd);
-        }
-      } else {
-        final sink = _BoundedZipFileSink(
-          raf,
-          () => totalOut,
-          (delta) => totalOut += delta,
-        );
-        final inflater = ZLibDecoder(raw: true).startChunkedConversion(sink);
-        const chunkSize = 65536;
-        for (var off = dataStart; off < dataEnd; off += chunkSize) {
-          final end = (off + chunkSize < dataEnd) ? off + chunkSize : dataEnd;
-          inflater.add(Uint8List.sublistView(bytes, off, end));
-        }
-        inflater.close();
+        segments.add(seg);
       }
-    } finally {
-      raf.closeSync();
+      if (segments.isEmpty) continue;
+      final targetPath = p.normalize(p.joinAll([destRoot, ...segments]));
+      if (!p.isWithin(destRoot, targetPath)) {
+        throw FormatException('Unsafe zip entry: $rawName');
+      }
+      if (entry.isDirectory || norm.endsWith('/')) {
+        Directory(targetPath).createSync(recursive: true);
+        continue;
+      }
+      File(targetPath).parent.createSync(recursive: true);
+      final out = _BoundedZipOutput(
+        targetPath,
+        () => totalOut,
+        (delta) => totalOut += delta,
+      );
+      try {
+        entry.writeContent(out);
+      } on ArchiveException catch (e) {
+        throw FormatException('Corrupt zip entry "$rawName": $e');
+      } finally {
+        out.closeSync();
+      }
     }
+  } finally {
+    input.closeSync();
   }
 }

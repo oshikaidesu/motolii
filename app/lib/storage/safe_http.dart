@@ -129,8 +129,9 @@ Future<ConnectionTask<Socket>> _connectPinned(
     Object? lastError;
     for (final addr in addresses) {
       if (cancelled) throw const SocketException('Connection cancelled');
+      ConnectionTask<Socket>? task;
       try {
-        final task = await Socket.startConnect(addr, port);
+        task = await Socket.startConnect(addr, port);
         activeTask = task;
         final raw = await task.socket.timeout(remaining());
         if (cancelled) {
@@ -147,7 +148,11 @@ Future<ConnectionTask<Socket>> _connectPinned(
           raw.destroy();
           rethrow;
         }
+      } on TimeoutException {
+        task?.cancel();
+        rethrow;
       } catch (e) {
+        task?.cancel();
         lastError = e;
       }
     }
@@ -207,6 +212,11 @@ Future<BoundedHttpResult> fetchBoundedBytes(
   }
 
   var current = uri;
+  final originScheme = uri.scheme.toLowerCase();
+  final originHost = uri.host.toLowerCase();
+  final originPort = uri.hasPort
+      ? uri.port
+      : (originScheme == 'https' ? 443 : 80);
   try {
     for (var hop = 0; hop <= maxRedirects; hop++) {
       final check = await _validateOutboundUri(
@@ -227,7 +237,23 @@ Future<BoundedHttpResult> fetchBoundedBytes(
 
       final req = await http.getUrl(current).timeout(remaining());
       req.followRedirects = false;
+      final curScheme = current.scheme.toLowerCase();
+      final curPort = current.hasPort
+          ? current.port
+          : (curScheme == 'https' ? 443 : 80);
+      final sameOrigin =
+          curScheme == originScheme &&
+          current.host.toLowerCase() == originHost &&
+          curPort == originPort;
       for (final e in headers.entries) {
+        if (!sameOrigin) {
+          final k = e.key.toLowerCase();
+          if (k == 'authorization' ||
+              k == 'cookie' ||
+              k == 'proxy-authorization') {
+            continue;
+          }
+        }
         req.headers.set(e.key, e.value);
       }
       final res = await req.close().timeout(remaining());
@@ -278,19 +304,23 @@ Future<BoundedHttpResult> fetchBoundedBytes(
       }
 
       final builder = BytesBuilder(copy: false);
-      await for (final chunk in res.timeout(remaining())) {
-        // Re-check overall deadline per chunk so slow-drip responses cannot exceed [timeout].
-        remaining();
-        if (builder.length + chunk.length > maxBytes) {
-          return (
-            bytes: null,
-            contentType: '',
-            finalUri: current,
-            statusCode: status,
-            error: 'Resource exceeds $maxBytes byte limit',
-          );
+      final it = StreamIterator<List<int>>(res);
+      try {
+        while (await it.moveNext().timeout(remaining())) {
+          final chunk = it.current;
+          if (builder.length + chunk.length > maxBytes) {
+            return (
+              bytes: null,
+              contentType: '',
+              finalUri: current,
+              statusCode: status,
+              error: 'Resource exceeds $maxBytes byte limit',
+            );
+          }
+          builder.add(chunk);
         }
-        builder.add(chunk);
+      } finally {
+        await it.cancel();
       }
       final ct = (res.headers.contentType?.mimeType ?? '').toLowerCase();
       return (

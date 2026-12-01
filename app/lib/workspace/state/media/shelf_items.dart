@@ -19,6 +19,8 @@ import 'package:motolii/storage/text_file.dart' show readTextNow;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+    show codeHeadTitleOf, codeRenamed;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 String get _ownEffects => '$motoliiOwn/effects';
@@ -125,9 +127,7 @@ List<(String, String)> shelfExpressions() {
 String? _headName(String file) {
   try {
     final first = linesOf(file).firstOrNull ?? '';
-    return first.startsWith('// ') && first.contains(':')
-        ? first.substring(3, first.indexOf(':'))
-        : null;
+    return codeHeadTitleOf(first);
   } catch (_) {
     return null;
   }
@@ -184,17 +184,7 @@ String shelfAdd(
   makeFolder(dir);
   // ISF uses filename; other formats use first-line title.
   if (ext != '.fs') {
-    final lines = code.split('\n'), first = lines.first;
-    final head =
-        first.startsWith('// ') &&
-        first.contains(':') &&
-        !first.startsWith('// --');
-    code = head
-        ? [
-            '// $name${first.substring(first.indexOf(':'))}',
-            ...lines.skip(1),
-          ].join('\n')
-        : '// $name:\n$code';
+    code = codeRenamed(code, name);
   }
   writeText(file, code);
   _beside(from, name + ext, dir);
@@ -237,22 +227,24 @@ String shelfPromoteTemporary(
         '${bucket == 'expressions' ? _ownExpressions : _ownEffects}/$name$ext';
   }
   final m = ws.inside;
+  ws.notice = 'Saved "$name" to ${shelfLabelForBucket(bucket)}';
   if (m != null) {
-    if (slot == 'fx') {
-      final updated = [
-        for (final e in WorkspaceController.fxEntries(m.word(layer, 'fx')))
-          WorkspaceController.fxFile(e) == word
-              ? '${e.substring(0, e.length - word.length)}$destFile'
-              : e,
-      ].join(' ');
-      m.later('say', layer: layer, name: 'fx', word: updated);
+    final int ticket;
+    if (slot == 'file') {
+      ticket = m.later('say', layer: layer, name: slot, word: destFile);
     } else {
-      m.later('say', layer: layer, name: slot, word: destFile);
+      final updated = WorkspaceController.replaceSlotEntry(
+        m.word(layer, slot),
+        word,
+        destFile,
+      );
+      ticket = m.later('say', layer: layer, name: slot, word: updated);
     }
     m.forgetFolders();
+    ws.after(ticket, (_, _) => ws.reread());
+  } else {
+    ws.reread();
   }
-  ws.notice = 'Saved "$name" to ${shelfLabelForBucket(bucket)}';
-  ws.reread();
   return '';
 }
 

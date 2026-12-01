@@ -46,7 +46,7 @@ if ($p.NaturalDuration.HasTimeSpan) {
 $p.Close()
 ''',
         ],
-        environment: {'MOTOLII_SOUND': absPath},
+        environment: {'MOTOLII_SOUND': Uri.file(absPath).toString()},
       ),
     );
   }

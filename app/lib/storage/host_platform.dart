@@ -124,7 +124,14 @@ String? resolveProgramPath(
               ])),
   ];
   final names = Platform.isWindows ? winCandidates(name) : [name];
-  for (final d in dirs) {
+  for (final rawDir in dirs) {
+    var d = rawDir.trim();
+    if (Platform.isWindows &&
+        d.length >= 2 &&
+        d.startsWith('"') &&
+        d.endsWith('"')) {
+      d = d.substring(1, d.length - 1);
+    }
     if (d.isEmpty) continue;
     final cleanDir = d.endsWith('/') || d.endsWith(r'\')
         ? d.substring(0, d.length - 1)
