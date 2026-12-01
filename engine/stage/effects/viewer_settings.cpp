@@ -149,7 +149,7 @@ std::string viewer_said(const std::string& file,
   CachedDoc& entry = docCache[file];
   if (entry.seen != files_changed()) {
     entry.seen = files_changed();
-    entry.doc = rapidjson::Document();
+    rapidjson::Document().Swap(entry.doc);
     entry.ok = viewer_read(viewer_text(file), entry.doc);
   }
   if (!entry.ok) return "";
