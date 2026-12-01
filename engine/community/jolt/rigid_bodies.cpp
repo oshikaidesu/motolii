@@ -35,35 +35,46 @@ namespace {
 constexpr JPH::ObjectLayer kOn = 0, kOff = 1;
 constexpr float kStep = 1.f / 60.f;
 
+float finite_or(double v, float fallback = 0.f) {
+  return std::isfinite(v) ? (float)v : fallback;
+}
 JPH::Quat turned(const RigidBodyTold& t) {
   if (!t.allow_3d)
-    return JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), (float)t.turn);
-  return JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), (float)t.turn) *
-         JPH::Quat::sRotation(JPH::Vec3::sAxisY(), (float)t.rot_y) *
-         JPH::Quat::sRotation(JPH::Vec3::sAxisX(), (float)t.rot_x);
+    return JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), finite_or(t.turn));
+  return JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), finite_or(t.turn)) *
+         JPH::Quat::sRotation(JPH::Vec3::sAxisY(), finite_or(t.rot_y)) *
+         JPH::Quat::sRotation(JPH::Vec3::sAxisX(), finite_or(t.rot_x));
 }
 JPH::RVec3 at(const RigidBodyTold& t) {
-  return JPH::RVec3((float)t.x, (float)t.y, t.allow_3d ? (float)t.z : 0.f);
+  return JPH::RVec3(finite_or(t.x), finite_or(t.y),
+                    t.allow_3d ? finite_or(t.z) : 0.f);
 }
 JPH::ShapeRefC make_shape(const RigidBodyTold& t) {
-  const float hw = (float)std::max(t.half_wide, 1e-3);
-  const float hh = (float)std::max(t.half_high, 1e-3);
+  const float hw = std::max(finite_or(t.half_wide, 1e-3f), 1e-3f);
+  const float hh = std::max(finite_or(t.half_high, 1e-3f), 1e-3f);
+  const float hdRaw = finite_or(t.half_deep, 0.f);
   const float hd =
-      t.allow_3d ? (float)std::max(t.half_deep > 0 ? t.half_deep : std::min(hw, hh), 1e-3)
+      t.allow_3d ? std::max(hdRaw > 0.f ? hdRaw : std::min(hw, hh), 1e-3f)
                  : 1.f;
   JPH::Shape* base = nullptr;
+  JPH::Quat rot = JPH::Quat::sIdentity();
   if (t.shape == 1) {
     base = new JPH::SphereShape(std::max({hw, hh, 1e-3f}));
   } else if (t.shape == 2) {
     const float r = std::max(std::min(hw, hh), 1e-3f);
-    const float cyl = std::max(hh - r, 1e-3f);
-    base = new JPH::CapsuleShape(cyl, r);
+    if (hw > hh) {
+      const float cyl = std::max(hw - r, 1e-3f);
+      base = new JPH::CapsuleShape(cyl, r);
+      rot = JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), 0.5f * JPH::JPH_PI);
+    } else {
+      const float cyl = std::max(hh - r, 1e-3f);
+      base = new JPH::CapsuleShape(cyl, r);
+    }
   } else {
     base = new JPH::BoxShape(JPH::Vec3(hw, hh, hd));
   }
   return new JPH::RotatedTranslatedShape(
-      JPH::Vec3((float)t.middle_x, (float)t.middle_y, 0.f),
-      JPH::Quat::sIdentity(), base);
+      JPH::Vec3(finite_or(t.middle_x), finite_or(t.middle_y), 0.f), rot, base);
 }
 }  // namespace
 
@@ -176,29 +187,44 @@ void RigidBodies::step(const std::vector<RigidBodyTold>& told) {
     if (bodies.GetMotionType(id) != type)
       bodies.SetMotionType(id, type, JPH::EActivation::Activate);
     if (!t.present) continue;
-    if (!std::isnan(t.gravity_factor))
-      bodies.SetGravityFactor(id, (float)t.gravity_factor);
-    if (!std::isnan(t.restitution))
-      bodies.SetRestitution(id, (float)t.restitution);
-    if (!std::isnan(t.friction)) bodies.SetFriction(id, (float)t.friction);
-    if (t.mass <= 0) {
+    if (std::isfinite(t.gravity_factor)) {
+      const float gf = (float)t.gravity_factor;
+      if (std::fabs(bodies.GetGravityFactor(id) - gf) > 1e-6f) {
+        bodies.SetGravityFactor(id, gf);
+        if (type == JPH::EMotionType::Dynamic) bodies.ActivateBody(id);
+      }
+    }
+    if (std::isfinite(t.restitution))
+      bodies.SetRestitution(id, std::max(0.f, (float)t.restitution));
+    if (std::isfinite(t.friction))
+      bodies.SetFriction(id, std::max(0.f, (float)t.friction));
+    if (!std::isfinite(t.mass) || t.mass <= 0) {
       bodies.MoveKinematic(id, at(t), turned(t), kStep);
       continue;
     }
+    const float safeMass = (float)std::clamp(t.mass, 1e-6, 1e20);
+    bool massChanged = false;
     {
       JPH::BodyLockWrite lock(own->system->GetBodyLockInterface(), id);
       if (lock.Succeeded()) {
         JPH::MotionProperties* moves = lock.GetBody().GetMotionProperties();
         const float inverse = moves->GetInverseMassUnchecked();
-        if (inverse <= 0 ||
-            std::fabs(1.f / inverse - (float)t.mass) > 1e-6f * (float)t.mass)
-          moves->ScaleToMass((float)t.mass);
-        if (!std::isnan(t.linear_damping))
-          moves->SetLinearDamping((float)t.linear_damping);
-        if (!std::isnan(t.angular_damping))
-          moves->SetAngularDamping((float)t.angular_damping);
+        if (inverse <= 0.f) {
+          JPH::MassProperties mp = lock.GetBody().GetShape()->GetMassProperties();
+          mp.ScaleToMass(safeMass);
+          moves->SetMassProperties(moves->GetAllowedDOFs(), mp);
+          massChanged = true;
+        } else if (std::fabs(1.f / inverse - safeMass) > 1e-6f * safeMass) {
+          moves->ScaleToMass(safeMass);
+          massChanged = true;
+        }
+        if (std::isfinite(t.linear_damping))
+          moves->SetLinearDamping(std::max(0.f, (float)t.linear_damping));
+        if (std::isfinite(t.angular_damping))
+          moves->SetAngularDamping(std::max(0.f, (float)t.angular_damping));
       }
     }
+    if (massChanged) bodies.ActivateBody(id);
     if (t.force_x != 0 || t.force_y != 0 || (t.allow_3d && t.force_z != 0))
       bodies.AddForce(
           id, JPH::Vec3((float)t.force_x, (float)t.force_y,

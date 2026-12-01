@@ -22,6 +22,7 @@
 #include "Psd/PsdDocument.h"
 #include "Psd/PsdLayer.h"
 #include "Psd/PsdLayerMask.h"
+#include "Psd/PsdVectorMask.h"
 #include "Psd/PsdLayerMaskSection.h"
 #include "Psd/PsdLayerType.h"
 #include "Psd/PsdMallocAllocator.h"
@@ -85,9 +86,14 @@ std::string safe_filename_part(const std::string& s) {
 uint8_t sample_u8(const void* data, unsigned int bits, size_t idx) {
   if (!data) return 0;
   if (bits == 8) return static_cast<const uint8_t*>(data)[idx];
-  if (bits == 16) return (uint8_t)(static_cast<const uint16_t*>(data)[idx] >> 8);
+  if (bits == 16)
+    return (uint8_t)(((unsigned)static_cast<const uint16_t*>(data)[idx] * 255u +
+                      32767u) /
+                     65535u);
   if (bits == 32) {
     float v = static_cast<const float*>(data)[idx];
+    if (std::isnan(v)) return 0;
+    if (!std::isfinite(v)) return v > 0.0f ? 255 : 0;
     v = std::clamp(v, 0.0f, 1.0f);
     return (uint8_t)std::lround(v * 255.0f);
   }
@@ -177,11 +183,30 @@ bool psd_extract_layers(const std::string& psd_path, const std::string& out_dir,
   for (unsigned int i = 0; i < lms->layerCount; ++i) {
     psd::Layer* lay = &lms->layers[i];
     if (lay->type != psd::layerType::ANY) continue;
-    const int w = lay->right - lay->left;
-    const int h = lay->bottom - lay->top;
-    if (w <= 0 || h <= 0) continue;
+    const int64_t w64 = (int64_t)lay->right - (int64_t)lay->left;
+    const int64_t h64 = (int64_t)lay->bottom - (int64_t)lay->top;
+    if (w64 <= 0 || h64 <= 0 || w64 > 65536 || h64 > 65536 ||
+        w64 * h64 > 256LL * 1024 * 1024)
+      continue;
+    const int w = (int)w64;
+    const int h = (int)h64;
 
     psd::ExtractLayer(doc, &file, &alloc, lay);
+    // Free per-layer channel/mask allocations immediately when done so large
+    // multi-layer PSDs do not retain every layer's pixels in RAM at once.
+    struct LayerCleanup {
+      psd::MallocAllocator* a;
+      psd::Layer* l;
+      ~LayerCleanup() {
+        for (unsigned int j = 0; j < l->channelCount; ++j)
+          if (l->channels[j].data)
+            a->Free(l->channels[j].data), l->channels[j].data = nullptr;
+        if (l->layerMask && l->layerMask->data)
+          a->Free(l->layerMask->data), l->layerMask->data = nullptr;
+        if (l->vectorMask && l->vectorMask->data)
+          a->Free(l->vectorMask->data), l->vectorMask->data = nullptr;
+      }
+    } cleanup{&alloc, lay};
     const psd::Channel* chR = find_channel(lay, psd::channelType::R);
     const psd::Channel* chG = find_channel(lay, psd::channelType::G);
     const psd::Channel* chB = find_channel(lay, psd::channelType::B);
@@ -204,11 +229,14 @@ bool psd_extract_layers(const std::string& psd_path, const std::string& out_dir,
       rgba[p * 4 + 3] = a;
     }
 
-    // Apply user layer mask alpha if present.
-    if (lay->layerMask && lay->layerMask->data) {
+    // Apply user layer mask alpha if present (including empty masks whose
+    // defaultColor == 0, and guarding 32-bit psd_sdk memset(0xFF) NaN masks).
+    if (lay->layerMask) {
       const auto* mask = lay->layerMask;
-      const int mw = mask->right - mask->left;
-      const int mh = mask->bottom - mask->top;
+      const int64_t mw64 = (int64_t)mask->right - (int64_t)mask->left;
+      const int64_t mh64 = (int64_t)mask->bottom - (int64_t)mask->top;
+      const bool validMask = mask->data != nullptr && mw64 > 0 && mh64 > 0 &&
+                             mw64 <= 65536 && mh64 <= 65536;
       const uint8_t defVal = mask->defaultColor;
       anyOpaque = false;
       for (int y = 0; y < h; ++y) {
@@ -216,14 +244,20 @@ bool psd_extract_layers(const std::string& psd_path, const std::string& out_dir,
         for (int x = 0; x < w; ++x) {
           const int cx = lay->left + x;
           uint8_t mv = defVal;
-          if (mw > 0 && mh > 0 && cx >= mask->left && cx < mask->right &&
+          if (validMask && cx >= mask->left && cx < mask->right &&
               cy >= mask->top && cy < mask->bottom) {
-            const size_t mi = (size_t)(cy - mask->top) * (size_t)mw +
+            const size_t mi = (size_t)(cy - mask->top) * (size_t)mw64 +
                               (size_t)(cx - mask->left);
-            mv = sample_u8(mask->data, bits, mi);
+            if (bits == 32 &&
+                std::isnan(static_cast<const float*>(mask->data)[mi])) {
+              mv = defVal;
+            } else {
+              mv = sample_u8(mask->data, bits, mi);
+            }
           }
           const size_t idx = ((size_t)y * (size_t)w + (size_t)x) * 4 + 3;
-          rgba[idx] = (uint8_t)(((unsigned)rgba[idx] * (unsigned)mv) / 255u);
+          rgba[idx] =
+              (uint8_t)(((unsigned)rgba[idx] * (unsigned)mv + 127u) / 255u);
           if (rgba[idx] > 0) anyOpaque = true;
         }
       }

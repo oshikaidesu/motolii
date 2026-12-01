@@ -108,12 +108,14 @@ std::string subtitles_as_ass(const std::string& text) {
     goto done;
   {
     AVStream* to = avformat_new_stream(out, nullptr);
-    avcodec_parameters_from_context(to->codecpar, enc);
+    if (!to || avcodec_parameters_from_context(to->codecpar, enc) < 0)
+      goto done;
     to->time_base = AV_TIME_BASE_Q;
     if (avio_open_dyn_buf(&out->pb) < 0 ||
         avformat_write_header(out, nullptr) < 0)
       goto done;
     AVPacket* pkt = av_packet_alloc();
+    if (!pkt) goto done;
     std::vector<uint8_t> said(1 << 16);
     while (av_read_frame(o.in, pkt) >= 0) {
       AVSubtitle sub{};
@@ -122,21 +124,25 @@ std::string subtitles_as_ass(const std::string& text) {
           avcodec_decode_subtitle2(dec, &sub, &got, pkt) >= 0 && got &&
           sub.pts != AV_NOPTS_VALUE) {
         // start_display_time is required to be 0 (do_subtitle_out).
-        const int64_t pts = sub.pts;
         sub.pts +=
             av_rescale_q(sub.start_display_time, {1, 1000}, AV_TIME_BASE_Q);
-        sub.end_display_time -= sub.start_display_time,
-            sub.start_display_time = 0;
+        sub.end_display_time = sub.end_display_time > sub.start_display_time
+                                   ? sub.end_display_time - sub.start_display_time
+                                   : 0;
+        sub.start_display_time = 0;
         const int n =
             avcodec_encode_subtitle(enc, said.data(), (int)said.size(), &sub);
         if (n > 0) {
           AVPacket* one = av_packet_alloc();
-          av_new_packet(one, n), std::memcpy(one->data, said.data(), n);
-          one->pts = one->dts =
-              av_rescale_q(pts, AV_TIME_BASE_Q, to->time_base);
-          one->duration =
-              av_rescale_q(sub.end_display_time, {1, 1000}, to->time_base);
-          av_interleaved_write_frame(out, one), av_packet_free(&one);
+          if (one && av_new_packet(one, n) >= 0) {
+            std::memcpy(one->data, said.data(), (size_t)n);
+            one->pts = one->dts =
+                av_rescale_q(sub.pts, AV_TIME_BASE_Q, to->time_base);
+            one->duration =
+                av_rescale_q(sub.end_display_time, {1, 1000}, to->time_base);
+            av_interleaved_write_frame(out, one);
+          }
+          av_packet_free(&one);
         }
       }
       if (got) avsubtitle_free(&sub);
@@ -146,10 +152,19 @@ std::string subtitles_as_ass(const std::string& text) {
     av_write_trailer(out);
     const int size = avio_close_dyn_buf(out->pb, &written);
     out->pb = nullptr;
-    ass.assign((const char*)written, size), av_free(written);
+    if (size > 0 && written) ass.assign((const char*)written, (size_t)size);
+    if (written) av_free(written);
   }
 done:
-  if (out) avformat_free_context(out);
+  if (out) {
+    if (out->pb) {
+      uint8_t* leaked = nullptr;
+      avio_close_dyn_buf(out->pb, &leaked);
+      if (leaked) av_free(leaked);
+      out->pb = nullptr;
+    }
+    avformat_free_context(out);
+  }
   avcodec_free_context(&enc), avcodec_free_context(&dec);
   return ass;
 }

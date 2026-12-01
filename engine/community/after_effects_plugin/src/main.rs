@@ -6,17 +6,24 @@ use std::path::PathBuf;
 
 // Duplicate stdout to a private FD and point stdout to stderr so plugin printf() calls cannot corrupt IPC.
 #[cfg(unix)]
-fn detach_protocol_stdout() -> File {
+fn detach_protocol_stdout() -> io::Result<File> {
     use std::os::unix::io::FromRawFd;
     unsafe {
-        let proto_fd = libc::dup(1);
-        libc::dup2(2, 1);
-        File::from_raw_fd(proto_fd)
+        let proto_fd = libc::fcntl(1, libc::F_DUPFD_CLOEXEC, 3);
+        if proto_fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if libc::dup2(2, 1) < 0 {
+            let err = io::Error::last_os_error();
+            libc::close(proto_fd);
+            return Err(err);
+        }
+        Ok(File::from_raw_fd(proto_fd))
     }
 }
 
 #[cfg(windows)]
-fn detach_protocol_stdout() -> File {
+fn detach_protocol_stdout() -> io::Result<File> {
     use std::os::windows::io::{FromRawHandle, RawHandle};
     unsafe extern "system" {
         fn GetCurrentProcess() -> RawHandle;
@@ -38,16 +45,27 @@ fn detach_protocol_stdout() -> File {
     const STD_OUTPUT_HANDLE: u32 = (-11i32) as u32;
     const STD_ERROR_HANDLE: u32 = (-12i32) as u32;
     const DUPLICATE_SAME_ACCESS: u32 = 2;
+    const INVALID_HANDLE: RawHandle = (-1isize) as RawHandle;
     unsafe {
         let cur = GetCurrentProcess();
         let orig_out = GetStdHandle(STD_OUTPUT_HANDLE);
+        if orig_out.is_null() || orig_out == INVALID_HANDLE {
+            return Err(io::Error::last_os_error());
+        }
         let mut proto: RawHandle = std::ptr::null_mut();
-        DuplicateHandle(cur, orig_out, cur, &mut proto, 0, 0, DUPLICATE_SAME_ACCESS);
+        if DuplicateHandle(cur, orig_out, cur, &mut proto, 0, 0, DUPLICATE_SAME_ACCESS) == 0
+            || proto.is_null()
+            || proto == INVALID_HANDLE
+        {
+            return Err(io::Error::last_os_error());
+        }
         let err = GetStdHandle(STD_ERROR_HANDLE);
-        SetStdHandle(STD_OUTPUT_HANDLE, err);
+        if !err.is_null() && err != INVALID_HANDLE {
+            SetStdHandle(STD_OUTPUT_HANDLE, err);
+        }
         // Also redirect CRT fd 1 so C/C++ plugin printf() cannot corrupt IPC.
-        _dup2(2, 1);
-        File::from_raw_handle(if proto.is_null() { orig_out } else { proto })
+        let _ = _dup2(2, 1);
+        Ok(File::from_raw_handle(proto))
     }
 }
 
@@ -250,96 +268,148 @@ fn run_serve(path: &PathBuf, out_file: File) -> Result<(), Box<dyn std::error::E
         let fps = read_f64(&mut inp)?;
         let param_count = read_u32(&mut inp)?;
 
+        const MAX_DIM: u32 = 16384;
+        if w == 0 || h == 0 || w > MAX_DIM || h > MAX_DIM {
+            return Err(format!("invalid frame dimensions {w}x{h}").into());
+        }
+        let in_bytes = (w as usize)
+            .checked_mul(h as usize)
+            .and_then(|p| p.checked_mul(4))
+            .ok_or("frame byte size overflow")?;
+
+        enum PendingParam {
+            Val(ParamValue),
+            ClearLayer,
+            Layer(Vec<u8>, u32, u32),
+        }
+        let mut pending: Vec<(usize, PendingParam)> = Vec::with_capacity(param_count.min(4096) as usize);
+
         for _ in 0..param_count {
             let idx = read_u32(&mut inp)? as usize;
             let tag = read_u8(&mut inp)?;
             match tag {
                 TAG_FLOAT => {
                     let v = read_f64(&mut inp)?;
-                    let _ = fx.set_param(idx, ParamValue::Float(v));
+                    pending.push((idx, PendingParam::Val(ParamValue::Float(v))));
                 }
                 TAG_FIXED => {
                     let v = read_f64(&mut inp)?;
-                    let _ = fx.set_param(idx, ParamValue::Fixed(v as f32));
+                    pending.push((idx, PendingParam::Val(ParamValue::Fixed(v as f32))));
                 }
                 TAG_SLIDER => {
                     let v = read_i32(&mut inp)?;
-                    let _ = fx.set_param(idx, ParamValue::Slider(v));
+                    pending.push((idx, PendingParam::Val(ParamValue::Slider(v))));
                 }
                 TAG_ANGLE => {
                     let v = read_f64(&mut inp)?;
-                    let _ = fx.set_param(idx, ParamValue::Angle(v as f32));
+                    pending.push((idx, PendingParam::Val(ParamValue::Angle(v as f32))));
                 }
                 TAG_CHECK => {
                     let v = read_u8(&mut inp)?;
-                    let _ = fx.set_param(idx, ParamValue::Checkbox(v != 0));
+                    pending.push((idx, PendingParam::Val(ParamValue::Checkbox(v != 0))));
                 }
                 TAG_POPUP => {
                     let v = read_i32(&mut inp)?;
-                    let _ = fx.set_param(idx, ParamValue::Popup(v));
+                    pending.push((idx, PendingParam::Val(ParamValue::Popup(v))));
                 }
                 TAG_POINT => {
                     let x = read_f64(&mut inp)?;
                     let y = read_f64(&mut inp)?;
-                    let _ = fx.set_param(idx, ParamValue::Point { x: x as f32, y: y as f32 });
+                    pending.push((idx, PendingParam::Val(ParamValue::Point { x: x as f32, y: y as f32 })));
                 }
                 TAG_POINT3D => {
                     let x = read_f64(&mut inp)?;
                     let y = read_f64(&mut inp)?;
                     let z = read_f64(&mut inp)?;
-                    let _ = fx.set_param(idx, ParamValue::Point3D { x, y, z });
+                    pending.push((idx, PendingParam::Val(ParamValue::Point3D { x, y, z })));
                 }
                 TAG_COLOR => {
                     let r = read_u8(&mut inp)?;
                     let g = read_u8(&mut inp)?;
                     let b = read_u8(&mut inp)?;
                     let a = read_u8(&mut inp)?;
-                    let _ = fx.set_param(
+                    pending.push((
                         idx,
-                        ParamValue::Color {
+                        PendingParam::Val(ParamValue::Color {
                             red: r,
                             green: g,
                             blue: b,
                             alpha: a,
-                        },
-                    );
+                        }),
+                    ));
                 }
                 TAG_LAYER => {
                     let lw = read_u32(&mut inp)?;
                     let lh = read_u32(&mut inp)?;
                     if lw == 0 || lh == 0 {
-                        let _ = fx.clear_layer_param(idx);
+                        pending.push((idx, PendingParam::ClearLayer));
                     } else {
-                        let n = (lw as usize) * (lh as usize) * 4;
+                        if lw > MAX_DIM || lh > MAX_DIM {
+                            return Err(format!("invalid layer param dimensions {lw}x{lh}").into());
+                        }
+                        let n = (lw as usize)
+                            .checked_mul(lh as usize)
+                            .and_then(|p| p.checked_mul(4))
+                            .ok_or("layer param byte size overflow")?;
                         let mut layer_buf = vec![0u8; n];
                         inp.read_exact(&mut layer_buf)?;
-                        if let Ok(layer) = Layer::<Depth8>::from_rgba8(layer_buf, lw, lh) {
-                            let _ = fx.set_layer_param(idx, Some(layer));
-                        }
+                        pending.push((idx, PendingParam::Layer(layer_buf, lw, lh)));
                     }
                 }
-                _ => {}
+                _ => {
+                    return Err(format!("unknown param tag {tag}").into());
+                }
             }
         }
 
-        let in_bytes = (w as usize) * (h as usize) * 4;
         let mut in_buf = vec![0u8; in_bytes];
         inp.read_exact(&mut in_buf)?;
 
-        let rate = if fps.is_finite() && fps > 0.0 {
-            fps.round().clamp(1.0, 240.0) as u32
+        let eff_fps = if fps.is_finite() && fps > 0.0 { fps } else { 60.0 };
+        let ae_time = if (eff_fps - 23.976).abs() < 0.01 {
+            let step: i32 = 1001;
+            let scale: u32 = 24000;
+            let frame = (time_sec * 24000.0 / 1001.0).round().clamp(i32::MIN as f64 / 2000.0, i32::MAX as f64 / 2000.0) as i32;
+            Time::new(frame * step, step, scale).unwrap_or_else(|| Time::frame(frame, 24))
+        } else if (eff_fps - 29.97).abs() < 0.01 {
+            let step: i32 = 1001;
+            let scale: u32 = 30000;
+            let frame = (time_sec * 30000.0 / 1001.0).round().clamp(i32::MIN as f64 / 2000.0, i32::MAX as f64 / 2000.0) as i32;
+            Time::new(frame * step, step, scale).unwrap_or_else(|| Time::frame(frame, 30))
+        } else if (eff_fps - 59.94).abs() < 0.02 {
+            let step: i32 = 1001;
+            let scale: u32 = 60000;
+            let frame = (time_sec * 60000.0 / 1001.0).round().clamp(i32::MIN as f64 / 2000.0, i32::MAX as f64 / 2000.0) as i32;
+            Time::new(frame * step, step, scale).unwrap_or_else(|| Time::frame(frame, 60))
         } else {
-            60
+            let rate = eff_fps.round().clamp(1.0, 10000.0) as u32;
+            let frame = (time_sec * rate as f64).round().clamp(i32::MIN as f64, i32::MAX as f64) as i32;
+            Time::frame(frame, rate)
         };
-        let frame = (time_sec.max(0.0) * rate as f64).round().clamp(0.0, i32::MAX as f64) as i32;
         fx.set_downsample(1, ds_den);
         fx.set_render_size(w, h);
-        fx.set_time(Time::frame(frame, rate));
+        fx.set_time(ae_time);
 
         let render_res = Layer::<Depth8>::from_rgba8(in_buf, w, h)
             .map_err(|e| e.to_string())
             .and_then(|layer| {
+                // Apply input layer BEFORE set_param so resolution changes do not reset Point params.
                 fx.set_input_layer(layer);
+                for (idx, p) in pending {
+                    match p {
+                        PendingParam::Val(v) => {
+                            let _ = fx.set_param(idx, v);
+                        }
+                        PendingParam::ClearLayer => {
+                            let _ = fx.clear_layer_param(idx);
+                        }
+                        PendingParam::Layer(buf, lw, lh) => {
+                            if let Ok(l) = Layer::<Depth8>::from_rgba8(buf, lw, lh) {
+                                let _ = fx.set_layer_param(idx, Some(l));
+                            }
+                        }
+                    }
+                }
                 fx.render_frame().map_err(|e| e.to_string())
             });
 
@@ -377,7 +447,13 @@ fn main() {
         eprintln!("Usage: motolii_ae_worker (--probe|--serve) <plugin>");
         std::process::exit(2);
     }
-    let proto_out = detach_protocol_stdout();
+    let proto_out = match detach_protocol_stdout() {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("motolii_ae_worker failed to detach protocol stdout: {e}");
+            std::process::exit(1);
+        }
+    };
     let path = PathBuf::from(&args[1]);
     let res = match args[0].as_str() {
         "--probe" => {
