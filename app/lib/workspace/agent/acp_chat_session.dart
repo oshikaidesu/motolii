@@ -249,8 +249,30 @@ class AcpChatSession extends ChangeNotifier {
   Future<void> start({Map<String, String> extraEnv = const {}}) async {
     if (_disposed) return;
     final gen = ++_startGen;
+    await _startWithGen(gen, extraEnv: extraEnv);
+  }
+
+  Future<void> _startWithGen(
+    int gen, {
+    Map<String, String> extraEnv = const {},
+  }) async {
     starting = true;
     notifyListeners();
+    AcpAgent? localAgent;
+    ClientConnection? localClient;
+    void closeLocal() {
+      final c = localClient;
+      final a = localAgent;
+      if (c != null) {
+        if (identical(_client, c)) _client = null;
+        unawaited(c.close().catchError((_) {}));
+      }
+      if (a != null) {
+        if (identical(_agent, a)) _agent = null;
+        unawaited(a.close().catchError((_) => 0));
+      }
+    }
+
     try {
       final mergedEnv = {..._config.env, ...extraEnv};
       final config = extraEnv.isEmpty
@@ -262,15 +284,18 @@ class AcpChatSession extends ChangeNotifier {
               workingDirectory: _config.workingDirectory,
             );
       final agent = await AcpAgent.start(config);
+      localAgent = agent;
       if (_disposed || gen != _startGen) {
-        unawaited(agent.close());
+        closeLocal();
         return;
       }
+      final prevClient = _client;
+      final prevAgent = _agent;
       _agent = agent;
-      final client = _client =
+      final client = localClient = _client =
           (ClientRole()
                 ..handleNotification('session/update', (p, _) {
-                  if (_disposed) return;
+                  if (_disposed || gen != _startGen) return;
                   final n = SessionUpdateNotification.fromJson(p);
                   if (n.sessionId == _session || _session == null) {
                     _take(n.update);
@@ -322,6 +347,8 @@ class AcpChatSession extends ChangeNotifier {
                   return const WriteTextFileResponse();
                 }))
               .connect(agent.transport);
+      if (prevClient != null) unawaited(prevClient.close().catchError((_) {}));
+      if (prevAgent != null) unawaited(prevAgent.close().catchError((_) => 0));
       // Sent as JSON so authMethods keep their type/args and Motolii advertises
       // full FS + terminal-auth capabilities to any ACP agent.
       final hello = const InitializeRequest(
@@ -342,7 +369,10 @@ class AcpChatSession extends ChangeNotifier {
         },
         mapResult: (r) => r is Map ? r : const {},
       );
-      if (_disposed || gen != _startGen) return;
+      if (_disposed || gen != _startGen) {
+        closeLocal();
+        return;
+      }
       if (said['agentCapabilities'] case final Map ac) {
         if (ac['promptCapabilities'] case final Map pc) {
           supportsImage = pc['image'] == true;
@@ -354,9 +384,15 @@ class AcpChatSession extends ChangeNotifier {
           if (m is Map) SignInWay(m),
       ];
       await _open();
-      if (_disposed || gen != _startGen) return;
+      if (_disposed || gen != _startGen) {
+        closeLocal();
+        return;
+      }
     } catch (e) {
-      if (_disposed || gen != _startGen) return;
+      if (_disposed || gen != _startGen) {
+        closeLocal();
+        return;
+      }
       final tail = _agent?.stderrTail ?? '';
       final full = '$e\n$tail'.trim();
       if (_looksLikeAuthFailure(full)) {
@@ -366,7 +402,7 @@ class AcpChatSession extends ChangeNotifier {
         entries.add(Entry(Said.error, '$agentName did not start: $full'));
       }
     }
-    if (gen != _startGen) return;
+    if (_disposed || gen != _startGen) return;
     starting = false;
     notifyListeners();
   }
@@ -374,7 +410,8 @@ class AcpChatSession extends ChangeNotifier {
   /// Restarts the agent process (optionally with session-only [extraEnv], e.g. an API key).
   Future<void> retry({Map<String, String> extraEnv = const {}}) async {
     if (_disposed) return;
-    _startGen++;
+    final gen = ++_startGen;
+    starting = true;
     sending = false;
     _cancelAllPermissions(notify: false);
     _toolAt.clear();
@@ -384,15 +421,16 @@ class AcpChatSession extends ChangeNotifier {
     _session = null;
     _client = null;
     _agent = null;
+    notifyListeners();
     try {
       await oldClient?.close();
     } catch (_) {}
     try {
       await oldAgent?.close();
     } catch (_) {}
-    if (_disposed) return;
+    if (_disposed || gen != _startGen) return;
     entries.removeWhere((e) => e.who == Said.error);
-    await start(extraEnv: extraEnv);
+    await _startWithGen(gen, extraEnv: extraEnv);
   }
 
   /// Opens a terminal running the agent's CLI command so the user can authenticate interactively,
@@ -459,11 +497,13 @@ class AcpChatSession extends ChangeNotifier {
           mcpServers: mcpServers,
         ),
       );
+      if (_disposed || !identical(_client, client)) return;
       _session = session.sessionId;
       options = session.configOptions;
       modes = session.modes;
       needsSignIn = false;
     } on RpcError catch (e) {
+      if (_disposed || !identical(_client, client)) return;
       if (e.code != ErrorCode.authRequired.code &&
           !_looksLikeAuthFailure(e.message)) {
         rethrow;

@@ -3,7 +3,7 @@
 import 'dart:async' show unawaited;
 import 'dart:io';
 
-import 'package:motolii/storage/host_platform.dart' show hostHasProgram;
+import 'package:motolii/storage/host_platform.dart' show resolveProgramPath;
 
 class SoundPlay {
   SoundPlay._(this._process) {
@@ -52,14 +52,14 @@ $p.Close()
   }
   // Linux: prefer non-pipeline players so filenames containing `!` or `=` can
   // never inject GStreamer pipeline elements into gst-launch-1.0.
-  if (hostHasProgram('gst-play-1.0')) {
+  if (resolveProgramPath('gst-play-1.0') case final gstPlay?) {
     return SoundPlay._(
-      await Process.start('gst-play-1.0', ['--no-interactive', '--', absPath]),
+      await Process.start(gstPlay, ['--no-interactive', '--', absPath]),
     );
   }
-  if (hostHasProgram('ffplay')) {
+  if (resolveProgramPath('ffplay') case final ffplay?) {
     return SoundPlay._(
-      await Process.start('ffplay', [
+      await Process.start(ffplay, [
         '-nodisp',
         '-autoexit',
         '-loglevel',
@@ -69,5 +69,6 @@ $p.Close()
       ]),
     );
   }
-  return SoundPlay._(await Process.start('paplay', ['--', absPath]));
+  final paplay = resolveProgramPath('paplay') ?? 'paplay';
+  return SoundPlay._(await Process.start(paplay, ['--', absPath]));
 }

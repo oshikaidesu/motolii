@@ -144,6 +144,21 @@ const T* Said(const flutter::EncodableMap& a, const char* name) {
 
 }  // namespace
 
+void DetachLiveTextures() {
+  HMODULE lib = nullptr;
+  void* handle = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(sharedMu);
+    textures = nullptr;
+    lib = activeLib;
+    handle = activeHandle;
+    activeLib = nullptr;
+    activeHandle = nullptr;
+  }
+  StopAllTextures();
+  DetachFinished(lib, handle);
+}
+
 void AttachLiveTextures(flutter::FlutterEngine* engine) {
   textures = FlutterDesktopRegistrarGetTextureRegistrar(engine->GetRegistrarForPlugin("MotoliiStage"));
   static flutter::MethodChannel<flutter::EncodableValue> stage(engine->messenger(), "motolii/stage",

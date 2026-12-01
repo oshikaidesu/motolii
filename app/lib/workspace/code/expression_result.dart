@@ -98,15 +98,18 @@ class _ExpressionResultState extends State<ExpressionResult> {
     _askedFor = key;
     // What the expression gave at the playhead's time (the engine keeps it per time, in milliseconds); an error is
     // shown whenever it came, since a failed expression is not run again.
+    final askedFile = widget.file;
+    final askedStamp = _fileStamp;
+    final askedReads = _reads;
     final ms = (frame / WorkspaceController.fps * 1000).round();
-    expressionAt(ws, widget.file, ms).catchError((Object _) => '').then((said) {
+    expressionAt(ws, askedFile, ms).catchError((Object _) => '').then((said) {
       _asking = false;
       if (!mounted) return;
-      // Drop stale replies if file/frame/stamp changed while the query was in flight.
-      if (_askedFor != key) {
-        if (!widget.onlyError && _key(ws.frame) != _askedFor) {
-          _ask(ws, ws.frame);
-        }
+      // Drop stale replies if file/stamp/reads changed while the query was in flight.
+      if (widget.file != askedFile ||
+          _fileStamp != askedStamp ||
+          _reads != askedReads) {
+        _ask(ws, ws.frame);
         return;
       }
       Object? last;
@@ -125,7 +128,7 @@ class _ExpressionResultState extends State<ExpressionResult> {
         // The engine has not run that time yet: what was shown stays, and it is asked again.
         _again?.cancel();
         _again = Timer(const Duration(milliseconds: 100), () {
-          if (mounted && _askedFor == key) _ask(ws, frame, tries + 1);
+          if (mounted && _askedFor == key) _ask(ws, ws.frame, tries + 1);
         });
         return;
       } else {

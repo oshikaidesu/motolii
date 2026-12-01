@@ -6,7 +6,6 @@ import 'package:file_selector/file_selector.dart';
 import 'package:motolii/storage/host_platform.dart'
     show
         homeFolder,
-        hostHasProgram,
         hostIsLinux,
         hostIsMacOS,
         hostIsWindows,
@@ -74,9 +73,12 @@ bool _editorChecked = false;
           .trim();
   if (env.isNotEmpty) {
     final parts = _splitCommandWords(env);
-    if (parts.isNotEmpty && hostHasProgram(parts.first)) {
-      final base = slashed(parts.first).split('/').last;
-      return (name: base, command: parts);
+    if (parts.isNotEmpty) {
+      final exe = resolveProgramPath(parts.first);
+      if (exe != null) {
+        final base = slashed(parts.first).split('/').last;
+        return (name: base, command: [exe, ...parts.skip(1)]);
+      }
     }
   }
   if (hostIsMacOS) {
@@ -106,7 +108,9 @@ bool _editorChecked = false;
     ('Windsurf', 'windsurf'),
   ];
   for (final (name, bin) in clis) {
-    if (hostHasProgram(bin)) return (name: name, command: [bin]);
+    if (resolveProgramPath(bin) case final exe?) {
+      return (name: name, command: [exe]);
+    }
   }
   return null;
 }

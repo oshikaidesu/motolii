@@ -9,7 +9,7 @@ import 'package:motolii/storage/disk.dart' show existsFile, modifiedOf;
 import 'package:motolii/storage/folder_entries.dart' show folderThere;
 import 'package:motolii/storage/script_files.dart' show linesOf, textOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
-    show copyFile, makeFolder, writeText;
+    show copyFile, makeFolder, makeFolderOf, writeText;
 import 'package:motolii/workspace/state/document/expression_engine.dart'
     show supportedIn;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
@@ -421,14 +421,20 @@ bool codeAlone(WorkspaceController ws, int thing, String word, String slot) {
     codeBeside(file, word, dir);
     copyFile(file, to);
   }
-  // Joined the way doc_fx_join does. An entry keeps the ID in front of its file, which its values are kept under.
-  final fx = [
-    for (final e in WorkspaceController.fxEntries(m.word(thing, slot)))
-      WorkspaceController.fxFile(e) == word
-          ? '${e.substring(0, e.length - word.length)}$said'
-          : e,
-  ].join(' ');
-  m.later('say', layer: thing, name: slot, word: fx);
+  // Single-file slots (`file`, e.g. Behaviour stem like "wiggle" -> full path)
+  // replace the slot directly; multi-entry slots (`fx`, `script`, `audio_fx`)
+  // preserve sibling entries and any 6-hex instance ID prefix.
+  if (slot == 'file') {
+    m.later('say', layer: thing, name: slot, word: said);
+  } else {
+    final fx = [
+      for (final e in WorkspaceController.fxEntries(m.word(thing, slot)))
+        WorkspaceController.fxFile(e) == word
+            ? '${e.substring(0, e.length - word.length)}$said'
+            : e,
+    ].join(' ');
+    m.later('say', layer: thing, name: slot, word: fx);
+  }
   return (said, to, m.later('code', word: to));
 }
 
@@ -491,20 +497,30 @@ void codeBeside(String from, String word, String dir) {
   if (isPack) {
     final pack = readVismPack(from);
     if (pack != null) {
+      final rootPrefix = home.endsWith('/') ? home : '$home/';
+      void copyRelative(String src) {
+        final rel = src.startsWith(rootPrefix)
+            ? src.substring(rootPrefix.length)
+            : src.split('/').last;
+        final dest = '$dir/$rel';
+        makeFolderOf(dest);
+        copyFile(src, dest);
+      }
+
       if (pack.uiFile case final ui?) {
-        copyFile(ui, '$dir/${ui.split('/').last}');
+        copyRelative(ui);
       }
       if (pack.readmeFile case final md?) {
-        copyFile(md, '$dir/${md.split('/').last}');
+        copyRelative(md);
       }
       if (pack.exampleFile case final ex?) {
-        copyFile(ex, '$dir/${ex.split('/').last}');
+        copyRelative(ex);
       }
       for (final step in pack.steps) {
-        copyFile(step, '$dir/${step.split('/').last}');
+        copyRelative(step);
         if (step.endsWith('.fs')) {
           final vs = step.replaceFirst(RegExp(r'\.fs$'), '.vs');
-          if (existsFile(vs)) copyFile(vs, '$dir/${vs.split('/').last}');
+          if (existsFile(vs)) copyRelative(vs);
         }
         shelfCopyImages(step, dir);
       }

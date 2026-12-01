@@ -186,98 +186,78 @@ String? tryFileUriToPath(String? rawUri) {
   }
 }
 
-/// Lexically collapses `.` and `..` segments in an absolute path before ancestor walking.
-String _lexicalNormalizeAbsolute(String absPath) {
-  final s = absPath.replaceAll(r'\', '/');
-  var prefix = '';
-  var rest = s;
-  if (RegExp(r'^[A-Za-z]:/').hasMatch(s)) {
-    prefix = s.substring(0, 3);
-    rest = s.substring(3);
-  } else if (s.startsWith('//')) {
-    prefix = '//';
-    rest = s.substring(2);
-  } else if (s.startsWith('/')) {
-    prefix = '/';
-    rest = s.substring(1);
-  }
-  final parts = <String>[];
-  for (final seg in rest.split('/')) {
-    if (seg.isEmpty || seg == '.') continue;
-    if (seg == '..') {
-      if (parts.isNotEmpty) parts.removeLast();
-    } else {
-      parts.add(seg);
-    }
-  }
-  return '$prefix${parts.join('/')}';
-}
-
 String? _canonicalizeForBoundary(String rawPath, {int depth = 0}) {
   if (depth > 16) return null;
-  final abs = _lexicalNormalizeAbsolute(File(rawPath).absolute.path);
+  final rawAbs = File(rawPath).absolute.path.replaceAll(r'\', '/');
+  // Fast path: when the full path already exists, let the OS resolve every symlink + `..` in true order.
   try {
-    return slashed(File(abs).resolveSymbolicLinksSync());
-  } catch (_) {
-    // Target does not exist yet (e.g. write_text_file): resolve its nearest existing ancestor.
-    var cur = abs;
-    final tail = <String>[];
-    while (!FileSystemEntity.isDirectorySync(cur) &&
-        !FileSystemEntity.isFileSync(cur)) {
-      // Follow dangling symlinks so a link pointing outside the workspace cannot bypass the boundary.
-      if (FileSystemEntity.isLinkSync(cur)) {
+    return slashed(File(rawAbs).resolveSymbolicLinksSync());
+  } catch (_) {}
+  // Walk left-to-right resolving symlinks BEFORE collapsing `..` (matching POSIX realpath),
+  // so `<root>/symlink/../outside` cannot be lexically collapsed to `<root>/outside`.
+  var prefix = '';
+  var rest = rawAbs;
+  if (RegExp(r'^[A-Za-z]:/').hasMatch(rawAbs)) {
+    prefix = rawAbs.substring(0, 3);
+    rest = rawAbs.substring(3);
+  } else if (rawAbs.startsWith('//')) {
+    prefix = '//';
+    rest = rawAbs.substring(2);
+  } else if (rawAbs.startsWith('/')) {
+    prefix = '/';
+    rest = rawAbs.substring(1);
+  }
+  final segments = rest.split('/');
+  var cur = prefix.isEmpty ? '/' : prefix;
+  for (var i = 0; i < segments.length; i++) {
+    final seg = segments[i];
+    if (seg.isEmpty || seg == '.') continue;
+    if (seg == '..') {
+      if (FileSystemEntity.isLinkSync(cur) ||
+          FileSystemEntity.isDirectorySync(cur)) {
         try {
-          final target = Link(cur).targetSync();
-          final isAbsTarget =
-              target.startsWith('/') ||
-              target.startsWith(r'\') ||
-              RegExp(r'^[A-Za-z]:[/\\]').hasMatch(target);
-          final slash = cur.lastIndexOf('/');
-          final parent = slash <= 0
-              ? '/'
-              : (slash == 2 && cur.length >= 3 && cur[1] == ':'
-                    ? cur.substring(0, 3)
-                    : cur.substring(0, slash));
-          final nextBase = isAbsTarget ? target : '$parent/$target';
-          final fullTarget = tail.isEmpty
-              ? nextBase
-              : '$nextBase/${tail.reversed.join('/')}';
-          return _canonicalizeForBoundary(fullTarget, depth: depth + 1);
-        } catch (_) {
-          return null;
-        }
+          cur = slashed(Directory(cur).resolveSymbolicLinksSync());
+        } catch (_) {}
       }
       final slash = cur.lastIndexOf('/');
-      if (slash < 0) break;
-      final seg = cur.substring(slash + 1);
-      final parent = slash == 0
-          ? '/'
-          : (slash == 2 && cur.length >= 3 && cur[1] == ':'
-                ? cur.substring(0, 3)
-                : cur.substring(0, slash));
-      if (parent == cur) break;
-      if (seg.isNotEmpty) tail.add(seg);
-      cur = parent;
-    }
-    var base = cur;
-    try {
-      if (Directory(cur).existsSync()) {
-        base = slashed(Directory(cur).resolveSymbolicLinksSync());
-      } else if (File(cur).existsSync()) {
-        base = slashed(File(cur).resolveSymbolicLinksSync());
+      if (slash > 0) {
+        cur = (slash == 2 && cur.length >= 3 && cur[1] == ':')
+            ? cur.substring(0, 3)
+            : cur.substring(0, slash);
+      } else if (slash == 0) {
+        cur = '/';
       }
-    } catch (_) {}
-    final cleanBase = base.endsWith('/') && base.length > 1
-        ? (RegExp(r'^[A-Za-z]:/$').hasMatch(base)
-              ? base
-              : base.substring(0, base.length - 1))
-        : base;
-    if (tail.isEmpty) return cleanBase;
-    final joinedTail = tail.reversed.join('/');
-    return cleanBase.endsWith('/')
-        ? '$cleanBase$joinedTail'
-        : '$cleanBase/$joinedTail';
+      continue;
+    }
+    final next = cur.endsWith('/') ? '$cur$seg' : '$cur/$seg';
+    if (FileSystemEntity.isLinkSync(next)) {
+      try {
+        final target = Link(next).targetSync().replaceAll(r'\', '/');
+        final isAbsTarget =
+            target.startsWith('/') || RegExp(r'^[A-Za-z]:/').hasMatch(target);
+        final resolvedTarget = isAbsTarget
+            ? target
+            : (cur.endsWith('/') ? '$cur$target' : '$cur/$target');
+        final remaining = segments.skip(i + 1).join('/');
+        final combined = remaining.isEmpty
+            ? resolvedTarget
+            : '$resolvedTarget/$remaining';
+        return _canonicalizeForBoundary(combined, depth: depth + 1);
+      } catch (_) {
+        return null;
+      }
+    }
+    cur = next;
   }
+  try {
+    if (FileSystemEntity.isDirectorySync(cur)) {
+      return slashed(Directory(cur).resolveSymbolicLinksSync());
+    }
+    if (FileSystemEntity.isFileSync(cur)) {
+      return slashed(File(cur).resolveSymbolicLinksSync());
+    }
+  } catch (_) {}
+  return cur;
 }
 
 /// Resolves [rawPath] (absolute or relative to [cwd]) and returns it (forward-slashed)

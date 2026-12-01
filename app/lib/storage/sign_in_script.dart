@@ -1,6 +1,7 @@
 // Signing in to an agent in a terminal: a script that runs the agent's own command with the way's args and env, and
 // writes its exit status to a file, which is read until it appears.
 import 'dart:async';
+import 'dart:convert' show utf8;
 import 'dart:io';
 
 /// Runs [words] (the agent's command and the way's args), with [env] set, in [folder], in the system's terminal, and
@@ -27,22 +28,21 @@ Future<int?> runSignInScript({
     final File script;
     final List<String> open;
     if (Platform.isWindows) {
-      // PowerShell single-quoted strings never expand %VAR% or $var, avoiding cmd.exe injection.
+      // PowerShell treats ASCII `'` and Unicode single-quote variants as string delimiters.
       String psQuote(String s) =>
-          "'${s.replaceAll(RegExp(r'[\r\n]'), '').replaceAll("'", "''")}'";
+          "'${s.replaceAll(RegExp(r'[\r\n]'), '').replaceAllMapped(RegExp("['\u2018\u2019\u201A\u201B]"), (m) => '${m[0]}${m[0]}')}'";
       final cmdArgs = words.skip(1).map(psQuote).join(', ');
+      final psBody = [
+        'Set-Location -LiteralPath ${psQuote(folder)}',
+        for (final e in safeEnv.entries) '\$env:${e.key} = ${psQuote(e.value)}',
+        if (words.isNotEmpty)
+          '& ${psQuote(words.first)}${cmdArgs.isEmpty ? '' : ' @($cmdArgs)'}',
+        '\$code = if (\$null -eq \$LASTEXITCODE) { if (\$?) { 0 } else { 1 } } else { \$LASTEXITCODE }',
+        'Set-Content -LiteralPath ${psQuote(status.path)} -Value "\$code" -NoNewline',
+      ].join('\r\n');
+      // Write UTF-8 with BOM so Windows PowerShell 5.1 does not misread non-ASCII paths as ANSI.
       script = File('${dir.path}/$stem.ps1')
-        ..writeAsStringSync(
-          [
-            'Set-Location -LiteralPath ${psQuote(folder)}',
-            for (final e in safeEnv.entries)
-              '\$env:${e.key} = ${psQuote(e.value)}',
-            if (words.isNotEmpty)
-              '& ${psQuote(words.first)}${cmdArgs.isEmpty ? '' : ' @($cmdArgs)'}',
-            '\$code = if (\$null -eq \$LASTEXITCODE) { if (\$?) { 0 } else { 1 } } else { \$LASTEXITCODE }',
-            'Set-Content -LiteralPath ${psQuote(status.path)} -Value "\$code" -NoNewline',
-          ].join('\r\n'),
-        );
+        ..writeAsBytesSync(<int>[0xEF, 0xBB, 0xBF, ...utf8.encode(psBody)]);
       // Quote $env:MOTOLII_SCRIPT explicitly because Start-Process -ArgumentList joins elements without quoting spaces.
       open = [
         'powershell',

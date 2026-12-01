@@ -455,6 +455,13 @@ void _emitScalarTrack({
     final fullPeriod = <_ScalarStop>[...baseCycle];
     if (alternate) {
       final back = orient(expanded, !reverse);
+      if (back.isNotEmpty && fullPeriod.isNotEmpty) {
+        fullPeriod[fullPeriod.length - 1] = _ScalarStop(
+          t: duration,
+          value: fullPeriod.last.value,
+          ease: back.first.ease,
+        );
+      }
       for (var i = 1; i < back.length; i++) {
         fullPeriod.add(
           _ScalarStop(

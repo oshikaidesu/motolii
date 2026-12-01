@@ -427,7 +427,7 @@ class WorkspaceController extends ChangeNotifier {
 
   // Splits an effect list entry into (id, path). Format: "a1b2c3:/…/blur.wgsl" or "a1b2c3:C:/…/blur.wgsl".
   static final _files = RegExp(
-    r'(?:[0-9a-f]{6}:)?(?:[A-Za-z]:)?/.*?\.(?:(?:wgsl|fs|js|mjs|json|am|css|vism|lua|scn2|tra2|mat|vision|plugin|aex)(?= |$)|(?:anm2|obj2)[^ ]*)|[^ ]+',
+    r'(?:[0-9a-f]{6}:)?(?:[A-Za-z]:)?/.*?\.(?:(?:wgsl|fs|js|mjs|json|am|css|vism|lua|scn2|tra2|mat|vision|onnx|af|plugin|aex)(?= |$)|(?:anm2|obj2)[^ ]*)|[^ ]+',
   );
   static final _useId = RegExp(r'^[0-9a-f]{6}:(?=.)');
 

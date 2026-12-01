@@ -250,7 +250,9 @@ class _InspectorPanelState extends State<InspectorPane> {
         l = _layerOf(ws),
         k = _kindOf(l),
         own = widget.only == null;
-    requireProject(ws);
+    if (!projectOpen(ws)) {
+      return const SizedBox.shrink();
+    }
     if (!own && l == null) {
       return const SizedBox.shrink(); // (never the stage's cards)
     }

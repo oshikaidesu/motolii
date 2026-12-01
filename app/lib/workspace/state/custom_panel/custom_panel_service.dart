@@ -1271,12 +1271,24 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     'hdr_file',
     'environment',
     'room',
+    'background_media',
   };
 
+  String? lastCreatedKind;
+
   void checkOpPaths(PanelOp o, String prefix) {
+    if (o.op == 'add') {
+      lastCreatedKind = o.kind.toLowerCase();
+    } else if (o.op == 'group') {
+      lastCreatedKind = 'shape';
+    }
+    // Derive effective layer kind strictly from created/existing layer state, never
+    // trusting a caller-forged `kind: "text"` on update/say/set against layer -1 or an existing non-text layer.
     final effectiveKind = (o.op == 'add' || o.op == 'group')
         ? o.kind.toLowerCase()
-        : (existingKinds[o.layer] ?? o.kind).toLowerCase();
+        : (o.layer < 0
+              ? (lastCreatedKind ?? '')
+              : (existingKinds[o.layer] ?? '').toLowerCase());
     if (o.op == 'psd' && o.file.trim().isNotEmpty) {
       checkPath('$prefix psd', o.file);
     }
@@ -1327,7 +1339,10 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
           call == 'poster' ||
           call == 'element') {
         checkPath('$prefix later($call)', payload);
-      } else if (call == 'create' || call == 'fx_file' || call == 'adapter') {
+      } else if (call == 'create' ||
+          call == 'fx_file' ||
+          call == 'adapter' ||
+          call == 'code') {
         checkPath('$prefix later($call)', payload, requirePathLike: true);
       } else if (call == 'add' &&
           fileAddKinds.contains(o.mode.toLowerCase()) &&
