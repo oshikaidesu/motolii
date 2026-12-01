@@ -67,11 +67,11 @@ class ProjectSession {
 }
 
 /// The folder of the open project's engine library, the `libmotolii` the project was opened with.
-String engineLibPath(WorkspaceController ws) => ws.inside!.libPath;
+String engineLibPath(WorkspaceController ws) => ws.inside?.libPath ?? '';
 
 /// Exports the project as a video file at [mp4]. False if the engine did not write it.
 Future<bool> exportVideoTo(WorkspaceController ws, String mp4) =>
-    ws.inside!.exportVideo(mp4);
+    ws.inside?.exportVideo(mp4) ?? Future.value(false);
 
 /// How far the current export has come, from 0 at the start to 1 at the last frame. Returns 0 when no export is
 /// running. Safe to call from the UI thread while [exportVideoTo] runs; the engine updates it per frame.
@@ -84,19 +84,19 @@ void cancelExportOf(WorkspaceController ws) => ws.inside?.cancelExport();
 
 /// Checks the video [film] for flashes that may cause seizures: each flash's start and end in seconds, or null if the
 /// check could not run.
-Future<List<(double, double)>?> flashesIn(
-  WorkspaceController ws,
-  String film,
-) => flashesOf(ws.inside!.libPath, film);
+Future<List<(double, double)>?> flashesIn(WorkspaceController ws, String film) {
+  final m = ws.inside;
+  return m == null ? Future.value(null) : flashesOf(m.libPath, film);
+}
 
 /// Gathers the project and its media into [folder], under the name [name]. Returns how many files were gathered, or
 /// a negative number when it failed.
 int packProject(WorkspaceController ws, String folder, String name) =>
-    ws.inside!.pack(folder, name);
+    ws.inside?.pack(folder, name) ?? -1;
 
 /// Tells the engine the project's size is now [wide] by [high] pixels. The project is reopened when it does not fit.
 int resizeProject(WorkspaceController ws, int wide, int high) =>
-    ws.inside!.later('size', word: '$wide $high');
+    ws.inside?.later('size', word: '$wide $high') ?? 0;
 
 /// Sets the frame the project picture is drawn at to [seconds]. False if the engine refused it.
 bool setProjectPoster(WorkspaceController ws, double seconds) =>
@@ -104,8 +104,8 @@ bool setProjectPoster(WorkspaceController ws, double seconds) =>
 
 /// Asks the engine to follow the elements again, after an element file was written over.
 int followElements(WorkspaceController ws) =>
-    ws.inside!.later('follow_elements');
+    ws.inside?.later('follow_elements') ?? 0;
 
 /// Asks the engine to read the code file [file] again, after it was changed.
 int codeChanged(WorkspaceController ws, String file) =>
-    ws.inside!.later('code', word: file);
+    ws.inside?.later('code', word: file) ?? 0;

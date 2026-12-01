@@ -253,7 +253,8 @@ Iterable<int> duplicateCachedKeyMoves(
 /// ended by the caller (see [groupBegin] and [groupEnd]).
 /// Removes the keyframes at both ends of each stretch, for that property only.
 void unkeyStretches(WorkspaceController ws, Iterable<StretchPicked> stretches) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return;
   final buf = StringBuffer();
   final fps = WorkspaceController.fps;
   for (final s in stretches) {
@@ -264,7 +265,8 @@ void unkeyStretches(WorkspaceController ws, Iterable<StretchPicked> stretches) {
 }
 
 void unkeyAtKeyframes(WorkspaceController ws, Iterable<SelectedKeyframe> keys) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return;
   final buf = StringBuffer();
   final fps = WorkspaceController.fps;
   final halfFrame = 0.5 / fps;
@@ -295,7 +297,8 @@ List<(String, int, double, String)> keyframeCopies(
   WorkspaceController ws,
   Iterable<SelectedKeyframe> keys,
 ) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null || keys.isEmpty) return const [];
   final fps = WorkspaceController.fps;
   final halfFrame = 0.5 / fps;
   final first = keys.map((k) => k.frame).reduce((a, b) => a < b ? a : b);
@@ -332,7 +335,8 @@ int pasteKeyframeCopies(
   int t,
   List<(String, int, double, String)> copies,
 ) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return 0;
   groupBegin(ws);
   final buf = StringBuffer();
   final fps = WorkspaceController.fps;

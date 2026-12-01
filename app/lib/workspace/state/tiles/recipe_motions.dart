@@ -71,9 +71,10 @@ abstract final class RecipeMotions {
   /// Each recipe's tile can show as soon as its motion is read. A recipe with many copies takes seconds, and the ones
   /// after it do not wait for all of them.
   static void ask(WorkspaceController ws, List<String> recipes) {
-    if (_asked) return;
+    final m = ws.inside;
+    if (_asked || m == null) return;
     _asked = true;
-    final libDir = parentFolderOf(parentFolderOf(ws.inside!.libPath));
+    final libDir = parentFolderOf(parentFolderOf(m.libPath));
     final port = ReceivePort(),
         halt = _halt = HaltFlag.create(),
         ended = _ended = Completer<void>();

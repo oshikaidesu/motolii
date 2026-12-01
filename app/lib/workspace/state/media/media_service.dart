@@ -16,20 +16,24 @@ typedef SheetColumn = ({
 });
 
 String mediaKindOf(WorkspaceController ws, String file) =>
-    ws.inside!.kindOf(file);
+    ws.inside?.kindOf(file) ?? '';
 
 Future<String?> mediaThumbnail(
   WorkspaceController ws,
   String film,
   int step,
   int steps,
-) => ws.inside!.thumbnailAt(film, step, steps);
+) => ws.inside?.thumbnailAt(film, step, steps) ?? Future.value(null);
 
-Future<String> mediaInfoFor(WorkspaceController ws, String file) =>
-    mediaInfoOf(ws.inside!.libPath, file);
+Future<String> mediaInfoFor(WorkspaceController ws, String file) {
+  final m = ws.inside;
+  return m == null ? Future.value('') : mediaInfoOf(m.libPath, file);
+}
 
-Future<double> mediaLengthOf(WorkspaceController ws, String file) =>
-    mediaSecondsOf(ws.inside!.libPath, file);
+Future<double> mediaLengthOf(WorkspaceController ws, String file) {
+  final m = ws.inside;
+  return m == null ? Future.value(0.0) : mediaSecondsOf(m.libPath, file);
+}
 
 Future<List<double>> mediaLengthsOf(
   WorkspaceController ws,
@@ -37,7 +41,8 @@ Future<List<double>> mediaLengthsOf(
 ) => Future.wait([for (final f in files) mediaLengthOf(ws, f)]);
 
 Map<String, int> filesOfLayers(WorkspaceController ws) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return const {};
   return {
     for (final l in ws.layers.reversed)
       if (m.word(l.id, 'file') case final f
@@ -52,7 +57,9 @@ Map<String, int> filesOfLayers(WorkspaceController ws) {
 }
 
 List<(int, String)> layersShowingFileOf(WorkspaceController ws, int shape) {
-  final m = ws.inside!, file = m.whole(m.word(shape, 'file'));
+  final m = ws.inside;
+  if (m == null) return const [];
+  final file = m.whole(m.word(shape, 'file'));
   return [
     for (final t in m.layers)
       for (final w in const ['file', 'fill_media'])
@@ -69,7 +76,8 @@ void layFilesInOrder(
   required void Function(String file, String why) refused,
   required void Function(List<int> placed) placed,
 }) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null || files.isEmpty) return;
   m.later('together', number: 1);
   final made = <Future<int>>[];
   for (final (i, f) in files.indexed) {
@@ -113,7 +121,9 @@ void placeLevel(
   double from, {
   required void Function(String file, String why) refused,
 }) {
-  final m = ws.inside!, first = drawings.first.$1;
+  final m = ws.inside;
+  if (m == null || drawings.isEmpty) return;
+  final first = drawings.first.$1;
   m.later('together', number: 1);
   ws.after(m.later('add', word: drawings.first.$2), (done, why) {
     if (!done) refused(drawings.first.$2, why);
@@ -197,10 +207,12 @@ Future<List<int>> layOutSheet(
   required int frames,
   required List<SheetColumn> columns,
 }) async {
-  final m = ws.inside!, made = <Future<int>>[];
+  final m = ws.inside;
+  if (m == null) return const [];
+  final made = <Future<int>>[];
   m.later('together', number: 1);
   for (final column in columns) {
-    if (column.drawings case final drawings?) {
+    if (column.drawings case final drawings? when drawings.isNotEmpty) {
       final asked = Completer<int>();
       ws.after(m.later('add', word: drawings.first.$2), (done, why) {
         if (!done) asked.complete(0);
@@ -235,7 +247,8 @@ void replaceSourcesIn(
   String file, {
   required void Function(String why) refused,
 }) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return;
   m.later('together', number: 1);
   for (final (t, w) in all) {
     ws.after(m.later('say', layer: t, name: w, word: file), (done, why) {
@@ -245,9 +258,11 @@ void replaceSourcesIn(
   ws.after(m.later('together'), (_, _) => ws.reread());
 }
 
-void fillShapeWith(WorkspaceController ws, int shape, String file) => ws.after(
-  ws.inside!.later('say', layer: shape, name: 'fill_media', word: file),
-);
+void fillShapeWith(WorkspaceController ws, int shape, String file) {
+  final m = ws.inside;
+  if (m == null) return;
+  ws.after(m.later('say', layer: shape, name: 'fill_media', word: file));
+}
 
 /// Applies a media file to an aimed stage/environment file parameter
 /// (`hdr_file` or `background_media`), auto-selecting the matching `behind` mode.
@@ -257,7 +272,8 @@ void applyAimedMedia(
   String prop,
   String file,
 ) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return;
   m.later('together', number: 1);
   m.later('say', layer: targetLayer, name: prop, word: file);
   if (prop == 'background_media') {
@@ -276,13 +292,14 @@ void replaceLayerSource(
   int layer,
   String file, {
   required void Function(String why) refused,
-}) => ws.after(
-  ws.inside!.later('say', layer: layer, name: 'file', word: file),
-  (done, why) {
+}) {
+  final m = ws.inside;
+  if (m == null) return;
+  ws.after(m.later('say', layer: layer, name: 'file', word: file), (done, why) {
     if (done) {
       ws.reread();
     } else {
       refused(why);
     }
-  },
-);
+  });
+}

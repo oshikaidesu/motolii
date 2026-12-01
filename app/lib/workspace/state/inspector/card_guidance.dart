@@ -446,22 +446,25 @@ CardHint? cardHintOf(
           if (isText)
             (
               label: 'Split letters',
-              run: () => ws.after(
-                ws.inside!.later(
-                  'say',
-                  layer: thing,
-                  name: 'split',
-                  word: 'letters',
-                ),
-                (_, _) => ws.reread(),
-              ),
+              run: () {
+                final m = ws.inside;
+                if (m == null) return;
+                ws.after(
+                  m.later('say', layer: thing, name: 'split', word: 'letters'),
+                  (_, _) => ws.reread(),
+                );
+              },
             ),
           (
             label: 'Set copies: 8',
-            run: () => ws.after(
-              ws.inside!.later('put', layer: thing, name: 'copies', number: 8),
-              (_, _) => ws.reread(),
-            ),
+            run: () {
+              final m = ws.inside;
+              if (m == null) return;
+              ws.after(
+                m.later('put', layer: thing, name: 'copies', number: 8),
+                (_, _) => ws.reread(),
+              );
+            },
           ),
         ],
       );

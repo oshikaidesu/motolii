@@ -69,7 +69,9 @@ class LiveEdit {
     }
     if (_carry) letGo(keep: true);
     if (_open) done();
-    ws.inside!.take(layer, peers: cleanPeers);
+    final m = ws.inside;
+    if (m == null) return;
+    m.take(layer, peers: cleanPeers);
     _open = true;
     _carry = true;
     _carriedLayer = layer;
@@ -85,7 +87,9 @@ class LiveEdit {
     if (ws.playing) ws.playing = false;
     if (_carry) letGo(keep: true);
     if (_open) done();
-    ws.inside!.takeBars(layers);
+    final m = ws.inside;
+    if (m == null) return;
+    m.takeBars(layers);
     _open = true;
     _carry = true;
     _carriedLayer = null;

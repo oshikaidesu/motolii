@@ -70,18 +70,39 @@ Future<FontsRead> readFontFiles(
   } catch (_) {
     // Without samples.json only fonts with Latin letters are offered.
   }
-  final first = await ws.inside!.settingFirst(files, [
+  final m = ws.inside;
+  if (m == null) {
+    return (
+      fonts:
+          const <
+            ({String path, String family, String? script, String? sample})
+          >[],
+      unoffered: 0,
+      samples: const <String, String>{},
+    );
+  }
+  final first = await m.settingFirst(files, [
     sampleLine,
     for (final (_, w) in scripts) w,
   ]);
+  String familyOf(String f) {
+    final base = f.split(RegExp(r'[/\\]')).last;
+    final dot = base.lastIndexOf('.');
+    return dot > 0 ? base.substring(0, dot) : base;
+  }
+
   final fonts = [
     for (final (i, f) in files.indexed)
-      if (first[i] >= 0)
+      if (i < first.length && first[i] >= 0)
         (
           path: f,
-          family: f.split('/').last.substring(0, f.split('/').last.length - 4),
-          script: first[i] == 0 ? null : scripts[first[i] - 1].$1,
-          sample: first[i] == 0 ? null : scripts[first[i] - 1].$2,
+          family: familyOf(f),
+          script: first[i] == 0 || first[i] - 1 >= scripts.length
+              ? null
+              : scripts[first[i] - 1].$1,
+          sample: first[i] == 0 || first[i] - 1 >= scripts.length
+              ? null
+              : scripts[first[i] - 1].$2,
         ),
   ]..sort((a, b) => a.family.toLowerCase().compareTo(b.family.toLowerCase()));
   return (
@@ -98,7 +119,8 @@ Set<String> fontFileTags(WorkspaceController ws, String path) =>
     ws.inside?.fontTags(path) ?? const <String>{};
 
 Map<String, Layer> textLayersByFile(WorkspaceController ws) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return const {};
   return {
     for (final l in ws.layers)
       if (m.word(l.id, 'kind') == 'text') m.whole(m.word(l.id, 'file')): l,
@@ -122,7 +144,9 @@ void setFontOnSelection(
   required ({String text, int start, int end})? picked,
   required void Function(bool done, String why) told,
 }) {
-  final m = ws.inside!, t = ws.selected;
+  final m = ws.inside;
+  if (m == null) return;
+  final t = ws.selected;
   if (t != null && m.word(t, 'kind') == 'text') {
     // Letters selected in the text take the font as a range of their own, as a word processor's font menu sets
     // the selection's font; the range names the file as its font-family (inspector/text/text_ranges.dart).
@@ -153,7 +177,8 @@ void addTextIn(
   String font,
   void Function(bool done, String why) told,
 ) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return;
   // The new text layer and its colors form one undo step.
   m.later('together', number: 1);
   ws.after(
@@ -166,11 +191,14 @@ void addTextIn(
 }
 
 /// Sets the font file of the text layer [layer] to [face], the font of a role.
-void setLayerFace(WorkspaceController ws, int layer, String face) =>
-    ws.after(ws.inside!.later('say', layer: layer, name: 'file', word: face));
+void setLayerFace(WorkspaceController ws, int layer, String face) {
+  final m = ws.inside;
+  if (m == null) return;
+  ws.after(m.later('say', layer: layer, name: 'file', word: face));
+}
 
 String fontKindOf(WorkspaceController ws, String path) {
-  final t = ws.inside!.fontTags(path);
+  final t = ws.inside?.fontTags(path) ?? const <String>{};
   return t.contains('mono')
       ? 'mono'
       : const [

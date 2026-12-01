@@ -239,7 +239,8 @@ bool isTemporaryCodeFile(String file) {
   String title,
   List<String> names,
 ) {
-  final m = ws.inside!;
+  final m = ws.inside;
+  if (m == null) return null;
   if (title == 'Script') {
     final script = m.word(thing, 'script');
     if (_code.hasMatch(script)) return (word: script, slot: 'script');
@@ -357,7 +358,9 @@ String codeSource(String w) {
 
 /// Whether [word] is the user's own copy, used by no other card on any layer.
 bool codeAlone(WorkspaceController ws, int thing, String word, String slot) {
-  final m = ws.inside!, file = codeSource(word);
+  final m = ws.inside;
+  if (m == null) return false;
+  final file = codeSource(word);
   if (!file.startsWith('$motoliiOwn/programs/$slot/')) return false;
   for (final t in m.layers) {
     for (final w in WorkspaceController.fxFiles(m.word(t, slot))) {
@@ -539,10 +542,17 @@ void codeWritten(
   WorkspaceController ws,
   String file,
   void Function(bool done, String why) told,
-) => ws.after(ws.inside!.later('code', word: file), (done, why) {
-  told(done, why);
-  ws.reread();
-});
+) {
+  final m = ws.inside;
+  if (m == null) {
+    told(false, 'No project open');
+    return;
+  }
+  ws.after(m.later('code', word: file), (done, why) {
+    told(done, why);
+    ws.reread();
+  });
+}
 
 List<String> _head(String file) => _fileMetaOf(file).head;
 
