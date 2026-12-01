@@ -83,7 +83,7 @@ extension EditCommands on WorkspaceState {
         )) {
           return;
         }
-        if (isTextInputFocused()) return;
+        if (isTextInputFocused() || !projectOpen(ws)) return;
         // Cut stretches: copy easing and reset selected stretches to linear without deleting keyframes.
         if (ws.stretches.isNotEmpty) {
           final s = ws.stretch!;
@@ -91,7 +91,7 @@ extension EditCommands on WorkspaceState {
           if (easing.isNotEmpty) easeCopied = heard(easing);
           final all = easeStretches(ws);
           if (all.isNotEmpty) {
-            settleEase(ws, 'linear', all, (_) {});
+            settleEase(ws, 'Linear', all, (_) {});
           }
           return;
         }
@@ -103,9 +103,7 @@ extension EditCommands on WorkspaceState {
           removeKeyframes(ws, ws.keys);
           return;
         }
-        final picked = ws.many.isNotEmpty
-            ? ws.many.toList()
-            : [if (ws.selected != null) ws.selected!];
+        final picked = pickedLayers();
         if (picked.isEmpty) return;
         // Layer clipboard holds a single layer; refuse multi-layer Cut rather than silently losing layers.
         if (picked.length > 1) {
@@ -155,15 +153,19 @@ extension EditCommands on WorkspaceState {
         }
         // Pastes the app's own clipboard: the copied keyframes, else the copied layer at the playhead.
         // The pasted layer is selected.
-        void own() => copiedKeyframes.isNotEmpty
-            ? pasteKeyframes(ws)
-            : clipboardFileThere('thing')
-            ? ws.after(
-                pasteLayer(ws, ws.frame / WorkspaceController.fps),
-                null,
-                (made) => ws.select(made),
-              )
-            : null;
+        void own() {
+          if (!mounted || !projectOpen(ws)) return;
+          if (copiedKeyframes.isNotEmpty) {
+            pasteKeyframes(ws);
+          } else if (clipboardFileThere('thing')) {
+            ws.after(
+              pasteLayer(ws, ws.frame / WorkspaceController.fps),
+              null,
+              (made) => ws.select(made),
+            );
+          }
+        }
+
         bool hasOwn() =>
             copiedKeyframes.isNotEmpty || clipboardFileThere('thing');
         bool sameFiles(List<String> a, List<String>? b) =>
@@ -199,13 +201,14 @@ extension EditCommands on WorkspaceState {
         // Code copied from the web is run by the engine's adapter (adapter.h), whatever it is written for.
         // Whatever was copied last wins.
         Clipboard.getData(Clipboard.kTextPlain).then((said) async {
+          if (!mounted || !projectOpen(ws)) return;
           final code = said?.text ?? '';
           if (code.trim().isEmpty || code == textWhenCopied) {
             if (await pasteFiles()) return;
             return own();
           }
           ws.after(adaptCode(ws, ws.selected ?? 0, code), (done, why) async {
-            if (done) return;
+            if (done || !mounted || !projectOpen(ws)) return;
             if (why.contains('not code')) {
               if (await pasteFiles()) return;
               own();
@@ -241,15 +244,19 @@ extension EditCommands on WorkspaceState {
           ..select(null);
       },
       // Removes the work area and closes the gap.
-      'edit.extractWork': () => ws.after(
-        extractWorkArea(ws),
-        (done, why) => done || why.isEmpty
-            ? null
-            : ws.notice = 'Not taken: ${why.split(':').first}',
-      ),
+      'edit.extractWork': () {
+        if (!projectOpen(ws)) return;
+        ws.after(
+          extractWorkArea(ws),
+          (done, why) => done || why.isEmpty
+              ? null
+              : ws.notice = 'Not taken: ${why.split(':').first}',
+        );
+      },
       // After Effects' Cmd+Opt+B: "set work area to duration of selected layers or, if no layers are selected, set
       // work area to composition duration". It brings back the whole project after Extract Work Area, which otherwise takes two drags.
       'edit.workToPicked': () {
+        if (!projectOpen(ws)) return;
         final picked = pickedLayers().toSet(),
             bars = [
               for (final l in ws.layers)

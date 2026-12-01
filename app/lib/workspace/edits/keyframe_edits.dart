@@ -51,9 +51,8 @@ void pasteKeyframes(WorkspaceController ws) {
     for (final k in copiedKeyframes)
       (layer: t, frame: ws.frame + k.$2, property: k.$1),
   }.toList();
-  ws.after(closed, (_, _) {
-    ws
-      ..reread()
-      ..pickKeys(pasted);
+  ws.after(closed, (done, _) {
+    ws.reread();
+    if (done) ws.pickKeys(pasted);
   });
 }

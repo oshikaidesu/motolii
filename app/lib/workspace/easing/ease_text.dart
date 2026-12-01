@@ -19,7 +19,13 @@ String said(Ease e) => easeOther(e)
 Ease heard(String said) {
   // The engine returns an easing as the kind's name followed by all its numbers.
   final w = said.split(' '),
-      n = [for (final x in w.skip(1)) double.tryParse(x) ?? 0];
+      n = [
+        for (final x in w.skip(1))
+          switch (double.tryParse(x)) {
+            final v? when v.isFinite => v,
+            _ => 0.0,
+          },
+      ];
   return switch (w.first) {
     'Hold' => easingPreset('Hold'),
     'Linear' => easingPreset('Linear'),

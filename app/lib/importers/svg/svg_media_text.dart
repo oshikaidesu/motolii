@@ -29,15 +29,35 @@ PanelOp? _compileImage(
   if (filePath.startsWith('file://')) {
     final uri = Uri.tryParse(filePath);
     if (uri != null && uri.scheme == 'file') {
-      filePath = uri.toFilePath();
+      try {
+        filePath = uri.toFilePath();
+      } catch (_) {
+        warnings.add('import_svg: skipped invalid file URI <image> "$rawHref"');
+        return null;
+      }
     }
   } else if (!filePath.startsWith('/') &&
       baseDir != null &&
       baseDir.isNotEmpty) {
+    final segs = <String>[];
+    for (final part in filePath.replaceAll('\\', '/').split('/')) {
+      if (part.isEmpty || part == '.') continue;
+      if (part == '..') {
+        if (segs.isEmpty) {
+          warnings.add(
+            'import_svg: skipped <image> escaping baseDir "$rawHref"',
+          );
+          return null;
+        }
+        segs.removeLast();
+      } else {
+        segs.add(part);
+      }
+    }
     final cleanBase = baseDir.endsWith('/')
         ? baseDir.substring(0, baseDir.length - 1)
         : baseDir;
-    filePath = '$cleanBase/$filePath';
+    filePath = '$cleanBase/${segs.join('/')}';
   }
 
   final x = _numAttr(node, 'x') ?? 0.0;

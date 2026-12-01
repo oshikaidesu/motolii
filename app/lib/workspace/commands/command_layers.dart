@@ -14,7 +14,8 @@ import 'package:motolii/workspace/state/effects.dart' show WorkspaceEffects;
 import 'package:motolii/workspace/state/media/create_service.dart'
     show addElement, addLayer, elementFile, hasElement;
 import 'package:motolii/workspace/state/ease/ease_writes.dart' show settleEase;
-import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
+import 'package:motolii/workspace/state/engine_access.dart'
+    show projectOpen, projectSession;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd, sayWord, setNumber, valueOf, wordOf;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
@@ -54,6 +55,9 @@ extension LayerCommands on WorkspaceState {
         frames.map((f) => f[1]).reduce((a, b) => a + b) / frames.length,
       );
       final order = stageLayers(ws), top = order.lastIndexWhere(all.contains);
+      if (top < 0) return;
+      final rawPpu = stagePointsPerUnit(ws);
+      final ppu = rawPpu.isFinite && rawPpu > 0 ? rawPpu : 1.0;
       groupBegin(ws);
       // The group's row takes the place of the top layer and the rest gather under it.
       for (final (i, t) in order.indexed.toList().reversed) {
@@ -91,18 +95,8 @@ extension LayerCommands on WorkspaceState {
       if (mask.isNotEmpty) {
         sayWord(ws, -1, 'group_mask', mask);
       }
-      setNumber(
-        ws,
-        -1,
-        'x',
-        (c.dx - ArtGeometry.centre.dx) / stagePointsPerUnit(ws),
-      );
-      setNumber(
-        ws,
-        -1,
-        'y',
-        (ArtGeometry.centre.dy - c.dy) / stagePointsPerUnit(ws),
-      );
+      setNumber(ws, -1, 'x', (c.dx - ArtGeometry.centre.dx) / ppu);
+      setNumber(ws, -1, 'y', (ArtGeometry.centre.dy - c.dy) / ppu);
       for (final t in all) {
         // Each layer follows the group and stays where it is.
         followLastAdded(ws, t);
@@ -141,6 +135,7 @@ extension LayerCommands on WorkspaceState {
         eachPicked((t) => setLayerVisible(ws, t, hidden));
       },
       'thing.remove': () {
+        if (!projectOpen(ws)) return;
         if (selectedMarker.value case (final at, _)?) {
           // A selected marker is deleted first
           selectedMarker.value = null;
@@ -150,16 +145,14 @@ extension LayerCommands on WorkspaceState {
           // Deleting a selected stretch resets its easing to Linear without removing keyframes.
           final all = easeStretches(ws);
           if (all.isNotEmpty) {
-            settleEase(ws, 'linear', all, (_) {});
+            settleEase(ws, 'Linear', all, (_) {});
           }
           return;
         }
         // Selected keyframes are removed instead of the layer.
         if (ws.keys.isNotEmpty) return removeKeyframes(ws, ws.keys.toList());
         // All selected layers are removed in one undo step.
-        final all = ws.many.isNotEmpty
-            ? ws.many.toList()
-            : [if (ws.selected != null) ws.selected!];
+        final all = pickedLayers();
         // A group is removed together with the layers it holds, as copying does.
         final ts = [
           for (final id in {for (final id in all) ...ws.under(id), ...all}) id,
@@ -179,7 +172,7 @@ extension LayerCommands on WorkspaceState {
       },
       'thing.duplicate': () {
         final all = pickedLayers(), made = <int>[];
-        if (all.isEmpty) return;
+        if (!projectOpen(ws) || all.isEmpty) return;
         groupBegin(ws);
         for (final t in all) {
           ws.after(duplicateLayer(ws, t), null, (one) {
@@ -248,7 +241,8 @@ extension LayerCommands on WorkspaceState {
       'thing.outline': () {
         // Alight Motion's Convert to Outline: turns a shape into a path of the outline it shows, whose points then belong to the Pen tool (doc_to_path).
         final t = ws.selected;
-        if (t == null ||
+        if (!projectOpen(ws) ||
+            t == null ||
             wordOf(ws, t, 'kind') != 'shape' ||
             const ['path', 'null', 'solid'].contains(wordOf(ws, t, 'shape'))) {
           return;
@@ -258,8 +252,9 @@ extension LayerCommands on WorkspaceState {
       'thing.extractSound': () {
         // Moves a video's sound to a layer of its own and mutes the video.
         final t = ws.selected;
-        final kind = t == null ? '' : wordOf(ws, t, 'kind');
-        if (t == null || (kind != 'video' && kind != 'film')) return;
+        if (!projectOpen(ws) || t == null) return;
+        final kind = wordOf(ws, t, 'kind');
+        if (kind != 'video' && kind != 'film') return;
         ws.after(extractSoundOf(ws, t), null, (made) => ws.select(made));
       },
       'thing.group': () => group(''),
@@ -330,19 +325,31 @@ extension LayerCommands on WorkspaceState {
         }
         ws.after(groupEnd(ws));
       },
-      'layers.sequence': () => ws.after(sequenceLayers(ws)),
+      'layers.sequence': () {
+        if (!projectOpen(ws)) return;
+        ws.after(sequenceLayers(ws));
+      },
       'sound.duck': () async {
         // Audacity's Auto Duck: lowers each selected video under the sound of all the other layers, whose loudness is read first.
         final all = pickedLayers();
         final doc = ws.document;
+        final session = projectSession(ws);
         if (!projectOpen(ws) || all.isEmpty) return;
         for (final t in stageLayers(ws)) {
           if (!all.contains(t)) {
-            if (!projectOpen(ws) || ws.document != doc) return;
+            if (!projectOpen(ws) ||
+                ws.document != doc ||
+                !identical(projectSession(ws), session)) {
+              return;
+            }
             await loudnessOf(ws, t);
           }
         }
-        if (!projectOpen(ws) || ws.document != doc) return;
+        if (!projectOpen(ws) ||
+            ws.document != doc ||
+            !identical(projectSession(ws), session)) {
+          return;
+        }
         groupBegin(ws);
         for (final t in all) {
           ws.after(

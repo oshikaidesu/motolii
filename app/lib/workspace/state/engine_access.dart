@@ -9,6 +9,9 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 /// Whether a project is open in the engine.
 bool projectOpen(WorkspaceController ws) => ws.inside != null;
 
+/// Opaque identity token for the currently open engine session, or null when closed.
+Object? projectSession(WorkspaceController ws) => ws.inside;
+
 /// The user's own folder: its shelves, its agents and its programs.
 String ownFolder() => motoliiOwn;
 

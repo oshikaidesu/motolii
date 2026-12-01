@@ -37,14 +37,16 @@ double? _parseCssTime(String? raw) {
   if (raw == null) return null;
   final t = raw.trim().toLowerCase();
   if (t.isEmpty) return null;
+  double? parsed;
   if (t.endsWith('ms')) {
     final v = double.tryParse(t.substring(0, t.length - 2).trim());
-    return v == null ? null : v / 1000.0;
+    parsed = v == null ? null : v / 1000.0;
+  } else if (t.endsWith('s')) {
+    parsed = double.tryParse(t.substring(0, t.length - 1).trim());
+  } else {
+    parsed = double.tryParse(t);
   }
-  if (t.endsWith('s')) {
-    return double.tryParse(t.substring(0, t.length - 1).trim());
-  }
-  return double.tryParse(t);
+  return (parsed != null && parsed.isFinite) ? parsed : null;
 }
 
 String _cssEaseToMotolii(String? raw) {
@@ -66,7 +68,9 @@ String _cssEaseToMotolii(String? raw) {
   if (cb != null) {
     final nums = _parseNumList(cb.group(1)!);
     if (nums.length >= 4) {
-      return 'Bezier ${nums[0]} ${nums[1]} ${nums[2]} ${nums[3]}';
+      final x1 = nums[0].clamp(0.0, 1.0);
+      final x2 = nums[2].clamp(0.0, 1.0);
+      return 'Bezier $x1 ${nums[1]} $x2 ${nums[3]}';
     }
   }
   return 'Bezier 0.25 0.1 0.25 1';
@@ -124,9 +128,10 @@ double _evalMotoliiEase(String ease, double u) {
 }
 
 double _evalCubicBezier(double x1, double y1, double x2, double y2, double x) {
-  if (x <= 0.0) return 0.0;
+  if (!x.isFinite || x <= 0.0) return 0.0;
   if (x >= 1.0) return 1.0;
-  return Cubic(x1, y1, x2, y2).transform(x);
+  if (!x1.isFinite || !y1.isFinite || !x2.isFinite || !y2.isFinite) return x;
+  return Cubic(x1.clamp(0.0, 1.0), y1, x2.clamp(0.0, 1.0), y2).transform(x);
 }
 
 List<_ParsedCssAnim> _extractCssAnimations(_XmlNode node, _SvgDefs defs) {
@@ -144,17 +149,16 @@ List<_ParsedCssAnim> _extractCssAnimations(_XmlNode node, _SvgDefs defs) {
     final nameList = merged['animation-name']?.trim() ?? '';
     if (nameList.isNotEmpty && nameList.toLowerCase() != 'none') {
       final names = _splitTopLevelCommas(nameList);
-      final durs = _splitTopLevelCommas(merged['animation-duration'] ?? '1s');
-      final delays = _splitTopLevelCommas(merged['animation-delay'] ?? '0s');
-      final eases = _splitTopLevelCommas(
-        merged['animation-timing-function'] ?? 'ease',
-      );
-      final dirs = _splitTopLevelCommas(
-        merged['animation-direction'] ?? 'normal',
-      );
-      final iters = _splitTopLevelCommas(
-        merged['animation-iteration-count'] ?? '1',
-      );
+      List<String> nonEmpty(String? raw, String fallback) {
+        final list = _splitTopLevelCommas(raw ?? fallback);
+        return list.isEmpty ? [fallback] : list;
+      }
+
+      final durs = nonEmpty(merged['animation-duration'], '1s');
+      final delays = nonEmpty(merged['animation-delay'], '0s');
+      final eases = nonEmpty(merged['animation-timing-function'], 'ease');
+      final dirs = nonEmpty(merged['animation-direction'], 'normal');
+      final iters = nonEmpty(merged['animation-iteration-count'], '1');
       for (var i = 0; i < names.length; i++) {
         final name = names[i].trim();
         if (name.isEmpty || name.toLowerCase() == 'none') continue;
@@ -406,7 +410,12 @@ void _emitScalarTrack({
   required List<PanelKeySpec> outKeys,
   required Map<String, String> outLoops,
 }) {
-  if (oneCycle.length < 2 || duration <= 0) return;
+  if (oneCycle.length < 2 ||
+      !duration.isFinite ||
+      duration <= 0 ||
+      !delay.isFinite) {
+    return;
+  }
   final expanded = _expandStepStops(oneCycle);
 
   List<_ScalarStop> orient(List<_ScalarStop> src, bool rev) {
