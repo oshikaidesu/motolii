@@ -338,8 +338,8 @@ std::string adapter_tabs_isf(std::string common, std::vector<AdapterTab> tabs,
          "adapter_given(){iResolution=vec3(RENDERSIZE,1.);iChannelResolution="
          "vec3[4](iResolution,iResolution,iResolution,iResolution);iTime="
          "iGlobalTime=TIME;iChannelTime=float[4](TIME,TIME,TIME,TIME);"
-         "iTimeDelta=TIMEDELTA;iFrameRate=1./"
-         "TIMEDELTA;iSampleRate=44100.;iFrame=FRAMEINDEX;iDate=DATE;" +
+         "iTimeDelta=TIMEDELTA;iFrameRate=TIMEDELTA>0.?1./"
+         "TIMEDELTA:60.;iSampleRate=44100.;iFrame=FRAMEINDEX;iDate=DATE;" +
          (mouse ? "vec2 "
                   "m=adapter_mouse*RENDERSIZE;iMouse=m==vec2(0.)?vec4(0.):vec4("
                   "m,m.x,-m.y);"

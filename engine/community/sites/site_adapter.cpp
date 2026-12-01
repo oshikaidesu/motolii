@@ -548,7 +548,10 @@ std::string adapter_form(const std::string& t) {
   if (adapter_has(t, "three/tsl") || adapter_has(t, "NodeMaterial") ||
       adapter_has(t, "colorNode") || adapter_has(t, "positionNode"))
     return "tsl";
-  if (adapter_has(t, "mainImage")) return "shadertoy";
+  if (adapter_has(t, "void mainImage") &&
+      !adapter_has(t, "function draw") && !adapter_has(t, "function setup") &&
+      !adapter_has(t, "createCanvas"))
+    return "shadertoy";
   if (adapter_has(t, "gl_FragColor") && adapter_has(t, "void main") &&
       has_uniform_matching(t, [](std::string_view, std::string_view n) {
         return n == "time" || n == "u_time" || n == "resolution" ||
@@ -586,7 +589,9 @@ std::string adapter_form(const std::string& t) {
   if (t.size() <= 900 &&
       (adapter_has(t, "unescape(escape`") || has_dweet_member(t)))
     return "dweet";
+  const size_t firstNonWs = t.find_first_not_of(" \t\r\n");
   if (t.size() <= 120 && t.find('\n') == t.rfind('\n') &&
+      (firstNonWs == std::string::npos || t[firstNonWs] != '{') &&
       !adapter_has(t, ";") && !adapter_has(t, "function") &&
       has_word(t, {"t", "i", "x", "y"}))
     return "tixy";
@@ -643,9 +648,13 @@ std::string adapter_page(
                                       : "";
           !got.empty())
         needs += "//! needs " + got + "\n";
-    } else if (told && !beside.empty() && !is_bundled_library_name(base) &&
-               std::filesystem::is_regular_file(beside / src, wrong)) {
-      out += read_text(beside / src) + "\n";
+    } else if (told && !beside.empty() && !is_bundled_library_name(base)) {
+      const std::filesystem::path rel(src);
+      bool escapes = rel.is_absolute();
+      for (const auto& part : rel.lexically_normal())
+        if (part == "..") escapes = true;
+      if (!escapes && std::filesystem::is_regular_file(beside / rel, wrong))
+        out += read_text(beside / rel) + "\n";
     } else if (!told &&
                (!adapter_has(tag, "type=") || adapter_has(tag, "module") ||
                 adapter_has(tag, "javascript")))
@@ -657,18 +666,26 @@ std::string adapter_page(
 
 std::vector<std::string> adapter_needs(const std::string& text) {
   std::vector<std::string> out;
-  for (size_t at = 0; text.compare(at, 9, "//! needs") == 0;) {
+  for (size_t at = 0; text.compare(at, 10, "//! needs ") == 0;) {
     const size_t end = text.find('\n', at);
     if (end == std::string::npos) break;
-    out.push_back(text.substr(at + 10, end - at - 10)), at = end + 1;
+    std::string item = text.substr(at + 10, end - at - 10);
+    while (!item.empty() && (item.back() == '\r' || item.back() == ' '))
+      item.pop_back();
+    if (!item.empty()) out.push_back(std::move(item));
+    at = end + 1;
   }
   return out;
 }
 
 std::string adapter_shader_files(const std::string& text,
                                  const std::filesystem::path& beside) {
-  const auto file = [&](const std::string& name) {
-    return read_text(beside / name);
+  const auto file = [&](const std::string& name) -> std::string {
+    const std::filesystem::path rel(name);
+    if (rel.is_absolute()) return "";
+    for (const auto& part : rel.lexically_normal())
+      if (part == "..") return "";
+    return read_text(beside / rel);
   };
   std::string out;
   out.reserve(text.size());
@@ -736,9 +753,13 @@ void adapter_files(const std::string& text, const std::filesystem::path& beside,
           p = skip_ws(text, p + 1);
           std::string rel;
           if (read_quoted(text, p, rel, true)) {
-            const std::filesystem::path from = beside / rel,
+            const std::filesystem::path relPath(rel);
+            bool escapes = relPath.is_absolute();
+            for (const auto& part : relPath.lexically_normal())
+              if (part == "..") escapes = true;
+            const std::filesystem::path from = escapes ? std::filesystem::path{} : (beside / relPath),
                                         to = saved.parent_path() / saved.stem();
-            if (std::filesystem::is_regular_file(from, wrong)) {
+            if (!from.empty() && std::filesystem::is_regular_file(from, wrong)) {
               std::filesystem::create_directories(to, wrong);
               std::filesystem::copy_file(
                   from, to / from.filename(),

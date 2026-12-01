@@ -43,8 +43,13 @@ std::string wrap_cavalry_expression(JSContext* cx, const std::string& src,
   if (head.empty() || head.front() != '{' ||
       src.find("function each") != std::string::npos)
     return src;
+  std::string body = src;
+  while (!body.empty() &&
+         (std::isspace((unsigned char)body.back()) || body.back() == ';'))
+    body.pop_back();
   const std::string wrapped =
-      "function each(index, count, time, value) { return (" + src + "\n); }";
+      "function each(index, count, time, k, value) { return (" + body +
+      "\n); }";
   JSValue told = JS_Eval(cx, wrapped.c_str(), wrapped.size(), file.c_str(),
                          JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
   if (JS_IsException(told)) {
@@ -84,20 +89,30 @@ void run_cavalry_whole(JSContext* cx, JSRuntime* rt, const std::string& src,
     JS_FreeCString(cx, s), JS_FreeValue(cx, e);
     return;
   }
+  if (!JS_IsObject(out)) {
+    JS_FreeValue(cx, out);
+    return;
+  }
   const auto list =
       [&](const char* name,
-          auto put) {  // (a cloud's points or sizes, each an {x, y})
+          auto put) {  // (a cloud's points or sizes, each an {x, y} or number)
         JSValue a = JS_GetPropertyStr(cx, out, name);
         int64_t len = 0;
         if (JS_IsArray(a)) JS_GetLength(cx, a, &len);
         for (int64_t i = 0; i < len && i < n; ++i) {
-          JSValue p = JS_GetPropertyUint32(cx, a, (uint32_t)i),
-                  x = JS_GetPropertyStr(cx, p, "x"),
-                  y = JS_GetPropertyStr(cx, p, "y");
+          JSValue p = JS_GetPropertyUint32(cx, a, (uint32_t)i);
           double px = 0, py = 0;
-          JS_ToFloat64(cx, &px, x), JS_ToFloat64(cx, &py, y);
+          if (JS_IsNumber(p)) {
+            JS_ToFloat64(cx, &px, p);
+            py = px;
+          } else if (JS_IsObject(p)) {
+            JSValue x = JS_GetPropertyStr(cx, p, "x"),
+                    y = JS_GetPropertyStr(cx, p, "y");
+            JS_ToFloat64(cx, &px, x), JS_ToFloat64(cx, &py, y);
+            JS_FreeValue(cx, x), JS_FreeValue(cx, y);
+          }
           put(all[(size_t)i], px, py);
-          JS_FreeValue(cx, x), JS_FreeValue(cx, y), JS_FreeValue(cx, p);
+          JS_FreeValue(cx, p);
         }
         JS_FreeValue(cx, a);
         return len;

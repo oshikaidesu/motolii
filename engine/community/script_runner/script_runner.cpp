@@ -103,8 +103,8 @@ Script::Script(const std::string& file, const std::string& p5,
   const bool sketch = own->sketch = !p5.empty() && script_is_sketch(src);
   // p5.js sketch (run_p5.cpp).
   if (sketch)
-    setup_p5_sketch(own->cx, src, code, form, file, p5, film, own->film,
-                    own->subtitles, own->trouble);
+    setup_p5_sketch(own->cx, src, code, form, file, p5, own->made_film,
+                    own->film, own->subtitles, own->trouble);
   // What any script may read of the project (project_reads.h).
   own->asks = project_reads_give(own->cx, src, &own->project);
   // Seed default values of --track@ / --check@ / --select@ headers for p5.js

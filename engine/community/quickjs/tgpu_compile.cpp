@@ -228,6 +228,10 @@ std::string tgpu_compile_wgsl(const std::string& file, std::string& why) {
     if (!JS_IsException(ns)) {
       for (const char* prop : {"default", "wgsl", "shader"}) {
         JSValue cand = JS_GetPropertyStr(cx, ns, prop);
+        if (JS_IsException(cand)) {
+          JS_FreeValue(cx, JS_GetException(cx));
+          continue;
+        }
         if (!JS_IsUndefined(cand) && !JS_IsNull(cand)) {
           outVal = cand;
           break;
@@ -248,6 +252,15 @@ std::string tgpu_compile_wgsl(const std::string& file, std::string& why) {
     if (JS_IsException(pre)) {
       JS_FreeValue(cx, pre);
       return fail(js_exception_text(cx));
+    }
+    if (JS_PromiseState(cx, pre) == JS_PROMISE_REJECTED) {
+      JSValue errVal = JS_PromiseResult(cx, pre);
+      const char* es = JS_ToCString(cx, errVal);
+      std::string msg = es ? es : "TypeGPU prelude rejected";
+      if (es) JS_FreeCString(cx, es);
+      JS_FreeValue(cx, errVal);
+      JS_FreeValue(cx, pre);
+      return fail(msg);
     }
     JS_FreeValue(cx, pre);
     res = JS_Eval(cx, transformed.c_str(), transformed.size(), file.c_str(),

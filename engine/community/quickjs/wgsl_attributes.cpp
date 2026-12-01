@@ -375,6 +375,9 @@ std::vector<ScriptParameter> wgsl_attribute_parameters(
       pending_kind.clear();
       pending_args.clear();
       pending_label.clear();
+    } else {
+      // Never leak a standalone @label onto a later field.
+      pending_label.clear();
     }
   }
   return out;

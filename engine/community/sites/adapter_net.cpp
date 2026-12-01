@@ -79,6 +79,8 @@ std::filesystem::path adapter_openprocessing(const std::string& id,
     for (char& c : name)
       if (!(std::isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-'))
         c = '_';
+    while (!name.empty() && name.front() == '.') name.erase(name.begin());
+    if (name == "." || name == "..") name.clear();
     return name;
   };
   std::vector<std::string> scripts;

@@ -127,11 +127,18 @@ void setup_ae_expressions(JSRuntime* rt, JSContext* cx, std::string& trouble) {
   // each) and runs every reached module's top-level code in dependency
   // order.
   JSValue ran = JS_EvalFunction(cx, m);
-  if (JS_IsException(ran))
-    trouble = std::string("lottie_shim threw at load: ") + describe(ran);
-  JS_FreeValue(cx, ran);
   for (JSContext* job; JS_ExecutePendingJob(rt, &job) > 0;) {
   }
+  if (JS_IsException(ran)) {
+    trouble = std::string("lottie_shim threw at load: ") + describe(ran);
+  } else if (JS_PromiseState(cx, ran) == JS_PROMISE_REJECTED) {
+    JSValue err = JS_PromiseResult(cx, ran);
+    const char* s = JS_ToCString(cx, err);
+    trouble = std::string("lottie_shim rejected at load: ") + (s ? s : "?");
+    if (s) JS_FreeCString(cx, s);
+    JS_FreeValue(cx, err);
+  }
+  JS_FreeValue(cx, ran);
 }
 
 // ---------------------------------------------------------------------------
