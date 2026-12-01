@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <thread>
 
@@ -154,15 +155,17 @@ void RigidBodies::begin(const std::vector<RigidBodyTold>& told) {
     own->is3d.push_back(t.allow_3d ? 1 : 0);
     own->present.push_back(t.present ? 1 : 0);
   }
+  own->system->OptimizeBroadPhase();
 }
 
 void RigidBodies::step(const std::vector<RigidBodyTold>& told) {
   if (!own->system) return;
   JPH::BodyInterface& bodies = own->system->GetBodyInterface();
-  const size_t n = std::min(told.size(), own->ids.size());
+  const size_t n = std::min({told.size(), own->ids.size(), own->present.size()});
   for (size_t i = 0; i < n; ++i) {
     const RigidBodyTold& t = told[i];
     const JPH::BodyID id = own->ids[i];
+    if (id.IsInvalid()) continue;
     const bool was = own->present[i] != 0;
     own->present[i] = t.present ? 1 : 0;
     if (bodies.GetObjectLayer(id) != (t.present ? kOn : kOff))
@@ -250,6 +253,10 @@ std::vector<RigidBodyPlace> RigidBodies::places() const {
   if (!own->system) return all;
   const JPH::BodyInterface& bodies = own->system->GetBodyInterface();
   for (size_t i = 0; i < own->ids.size(); ++i) {
+    if (own->ids[i].IsInvalid()) {
+      all.push_back({0.0, 0.0, 0.0, 0.0, 0.0, 0.0});
+      continue;
+    }
     JPH::RVec3 p;
     JPH::Quat q;
     bodies.GetPositionAndRotation(own->ids[i], p, q);
@@ -266,16 +273,99 @@ std::vector<RigidBodyPlace> RigidBodies::places() const {
   return all;
 }
 
+namespace {
+struct SavedBodyMeta {
+  uint8_t present = 0;
+  uint8_t motionType = 0;
+  uint8_t objectLayer = 0;
+  uint8_t reserved = 0;
+  float mass = 1.f;
+  float gravityFactor = 1.f;
+  float linearDamping = 0.05f;
+  float angularDamping = 0.05f;
+};
+constexpr char kStateMagic[4] = {'M', 'J', 'S', '2'};
+}  // namespace
+
 std::string RigidBodies::state() const {
   if (!own->system) return "";
   JPH::StateRecorderImpl kept;
   own->system->SaveState(kept);
-  return own->present + kept.GetData();
+  const std::string joltData = kept.GetData();
+  const size_t n = own->ids.size();
+  const JPH::BodyInterface& bodies = own->system->GetBodyInterface();
+  std::vector<SavedBodyMeta> meta(n);
+  for (size_t i = 0; i < n; ++i) {
+    SavedBodyMeta& m = meta[i];
+    m.present = i < own->present.size() ? (uint8_t)own->present[i] : 0;
+    const JPH::BodyID id = own->ids[i];
+    if (id.IsInvalid()) continue;
+    m.motionType = (uint8_t)bodies.GetMotionType(id);
+    m.objectLayer = (uint8_t)bodies.GetObjectLayer(id);
+    m.gravityFactor = bodies.GetGravityFactor(id);
+    JPH::BodyLockRead lock(own->system->GetBodyLockInterface(), id);
+    if (lock.Succeeded() && lock.GetBody().GetMotionPropertiesUnchecked()) {
+      const JPH::MotionProperties* mp = lock.GetBody().GetMotionPropertiesUnchecked();
+      const float inv = mp->GetInverseMassUnchecked();
+      m.mass = inv > 0.f ? (1.f / inv) : 0.f;
+      m.linearDamping = mp->GetLinearDamping();
+      m.angularDamping = mp->GetAngularDamping();
+    }
+  }
+  std::string out;
+  out.reserve(sizeof(kStateMagic) + n * sizeof(SavedBodyMeta) + joltData.size());
+  out.append(kStateMagic, sizeof(kStateMagic));
+  if (n > 0)
+    out.append(reinterpret_cast<const char*>(meta.data()),
+               n * sizeof(SavedBodyMeta));
+  out.append(joltData);
+  return out;
 }
 
 void RigidBodies::restore(const std::string& state) {
   const size_t n = own->ids.size();
-  if (!own->system || state.size() < n) return;
+  if (!own->system) return;
+  const size_t headerBytes = sizeof(kStateMagic) + n * sizeof(SavedBodyMeta);
+  if (state.size() >= headerBytes &&
+      std::memcmp(state.data(), kStateMagic, sizeof(kStateMagic)) == 0) {
+    JPH::BodyInterface& bodies = own->system->GetBodyInterface();
+    own->present.resize(n);
+    const auto* meta = reinterpret_cast<const SavedBodyMeta*>(
+        state.data() + sizeof(kStateMagic));
+    for (size_t i = 0; i < n; ++i) {
+      own->present[i] = (char)meta[i].present;
+      const JPH::BodyID id = own->ids[i];
+      if (id.IsInvalid()) continue;
+      const auto layer = (JPH::ObjectLayer)(meta[i].objectLayer == kOff ? kOff : kOn);
+      if (bodies.GetObjectLayer(id) != layer) bodies.SetObjectLayer(id, layer);
+      const auto mt = (JPH::EMotionType)meta[i].motionType;
+      if (bodies.GetMotionType(id) != mt)
+        bodies.SetMotionType(id, mt, JPH::EActivation::DontActivate);
+      bodies.SetGravityFactor(id, meta[i].gravityFactor);
+      JPH::BodyLockWrite lock(own->system->GetBodyLockInterface(), id);
+      if (lock.Succeeded() && lock.GetBody().GetMotionPropertiesUnchecked()) {
+        JPH::MotionProperties* mp = lock.GetBody().GetMotionPropertiesUnchecked();
+        if (meta[i].mass > 0.f) {
+          const float inv = mp->GetInverseMassUnchecked();
+          if (inv <= 0.f) {
+            JPH::MassProperties props =
+                lock.GetBody().GetShape()->GetMassProperties();
+            props.ScaleToMass(meta[i].mass);
+            mp->SetMassProperties(mp->GetAllowedDOFs(), props);
+          } else {
+            mp->ScaleToMass(meta[i].mass);
+          }
+        }
+        mp->SetLinearDamping(meta[i].linearDamping);
+        mp->SetAngularDamping(meta[i].angularDamping);
+      }
+    }
+    JPH::StateRecorderImpl kept;
+    kept.WriteBytes(state.data() + headerBytes, state.size() - headerBytes);
+    own->system->RestoreState(kept);
+    return;
+  }
+  if (state.size() < n) return;
   own->present = state.substr(0, n);
   JPH::StateRecorderImpl kept;
   kept.WriteBytes(state.data() + n, state.size() - n);

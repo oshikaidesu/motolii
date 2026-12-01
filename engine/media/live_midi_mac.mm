@@ -15,7 +15,7 @@ namespace {
 std::atomic<bool> g_midi_started{false};
 std::atomic<bool> g_midi_ok{false};
 MIDIClientRef g_client = 0;
-MIDIPortRef g_inPort = 0;
+std::atomic<MIDIPortRef> g_inPort{0};
 
 void handle_midi_packet(const MIDIPacket* pkt) {
   if (!pkt || pkt->length == 0) return;
@@ -24,14 +24,31 @@ void handle_midi_packet(const MIDIPacket* pkt) {
   size_t i = 0;
   uint8_t running = 0;
   while (i < n) {
-    uint8_t b = p[i];
+    const uint8_t b = p[i];
     if (b >= 0xF8) {
-      ++i;  // real-time clock/active sensing
+      ++i;  // real-time status never alters running status
       continue;
     }
     if (b == 0xF0) {
-      while (i < n && p[i] != 0xF7) ++i;
-      if (i < n) ++i;
+      running = 0;
+      ++i;
+      while (i < n && p[i] != 0xF7) {
+        // Real-time messages may be interleaved inside SysEx.
+        if (p[i] >= 0xF8) {
+          ++i;
+          continue;
+        }
+        if (p[i] & 0x80) break;  // terminated by another non-RT status
+        ++i;
+      }
+      if (i < n && p[i] == 0xF7) ++i;
+      continue;
+    }
+    if (b >= 0xF1 && b <= 0xF7) {
+      // System Common messages clear running status and carry fixed data bytes.
+      running = 0;
+      const size_t skip = (b == 0xF2) ? 3 : ((b == 0xF1 || b == 0xF3) ? 2 : 1);
+      i += std::min(skip, n - i);
       continue;
     }
     if (b & 0x80) {
@@ -45,6 +62,10 @@ void handle_midi_packet(const MIDIPacket* pkt) {
     const uint8_t kind = running & 0xF0;
     const size_t need = (kind == 0xC0 || kind == 0xD0) ? 1 : 2;
     if (i + need > n) break;
+    if ((p[i] & 0x80) || (need == 2 && (p[i + 1] & 0x80))) {
+      // Unexpected status byte in data position; resync on next iteration.
+      continue;
+    }
     const uint8_t d1 = p[i];
     const uint8_t d2 = need == 2 ? p[i + 1] : 0;
     i += need;
@@ -53,11 +74,12 @@ void handle_midi_packet(const MIDIPacket* pkt) {
 }
 
 void connect_all_sources() {
-  if (!g_inPort) return;
+  const MIDIPortRef port = g_inPort.load(std::memory_order_acquire);
+  if (!port) return;
   const ItemCount count = MIDIGetNumberOfSources();
   for (ItemCount i = 0; i < count; ++i) {
     MIDIEndpointRef src = MIDIGetSource(i);
-    if (src) MIDIPortConnectSource(g_inPort, src, nullptr);
+    if (src) MIDIPortConnectSource(port, src, nullptr);
   }
 }
 
@@ -75,8 +97,9 @@ bool live_midi_ensure_started() {
           }
         });
     if (st != noErr) return false;
+    MIDIPortRef port = 0;
     st = MIDIInputPortCreateWithBlock(
-        g_client, CFSTR("MotoliiIn"), &g_inPort,
+        g_client, CFSTR("MotoliiIn"), &port,
         ^(const MIDIPacketList* list, void*) {
           if (!list) return;
           const MIDIPacket* pkt = &list->packet[0];
@@ -86,6 +109,7 @@ bool live_midi_ensure_started() {
           }
         });
     if (st != noErr) return false;
+    g_inPort.store(port, std::memory_order_release);
     connect_all_sources();
     g_midi_ok.store(true);
     return true;

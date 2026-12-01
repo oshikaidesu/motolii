@@ -139,12 +139,29 @@ bool parse_osc_impl(const uint8_t* data, size_t len, int depth) {
         if (pos + 4 > len) return false;
         const uint32_t blen = read_be32(data + pos);
         pos += 4;
-        const size_t padded = (blen + 3u) & ~(size_t)3;
+        const size_t padded = ((size_t)blen + 3u) & ~(size_t)3;
         if (pos + padded > len) return false;
         pos += padded;
         break;
       }
+      case 't': {
+        if (pos + 8 > len) return false;
+        pos += 8;
+        break;
+      }
+      case 'c':
+      case 'r':
+      case 'm': {
+        if (pos + 4 > len) return false;
+        pos += 4;
+        break;
+      }
+      case '[':
+      case ']':
+        break;
       default:
+        // Unknown argument width; stop decoding so subsequent offsets never misalign.
+        i = tags.size();
         break;
     }
   }

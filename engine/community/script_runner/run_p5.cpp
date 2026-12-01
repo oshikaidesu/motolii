@@ -181,7 +181,8 @@ void setup_p5_sketch(JSContext* cx, const std::string& src,
 struct SketchTimeout {
   JSRuntime* rt = nullptr;
   std::chrono::steady_clock::time_point deadline;
-  static int check(JSRuntime*, void* opaque) {
+  template <typename Target>
+  static int check(Target*, void* opaque) {
     auto* self = static_cast<SketchTimeout*>(opaque);
     return std::chrono::steady_clock::now() >= self->deadline ? 1 : 0;
   }
@@ -190,7 +191,8 @@ struct SketchTimeout {
       rt = r;
       deadline = std::chrono::steady_clock::now() +
                  std::chrono::milliseconds(limitMs);
-      JS_SetInterruptHandler(rt, &SketchTimeout::check, this);
+      JS_SetInterruptHandler(
+          rt, static_cast<JSInterruptHandler*>(&SketchTimeout::check), this);
     }
   }
   ~SketchTimeout() {
