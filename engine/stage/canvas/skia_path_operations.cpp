@@ -48,6 +48,7 @@ namespace motolii {
 static SkPath sk_of(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
                     const tvg::Point* pts) {
   SkPathBuilder b;
+  if (!cmds || !pts || cmdsCnt == 0) return b.detach();
   for (uint32_t c = 0, p = 0; c < cmdsCnt; ++c) switch (cmds[c]) {
       case tvg::PathCommand::MoveTo:
         b.moveTo(pts[p].x, pts[p].y), ++p;

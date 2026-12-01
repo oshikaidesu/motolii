@@ -36,7 +36,8 @@ namespace motolii {
 // negative `fine` cuts only the curves and keeps straight lines whole, because
 // nothing bends them and a curve only needs to look round.
 static void curves(RenderPath& into, const PathCommand* cmds, uint32_t cmdsCnt,
-                   const Point* pts, bool sharp, float fine) {
+                   const Point* pts, uint32_t ptsCnt, bool sharp, float fine) {
+  if (!cmds || !pts || cmdsCnt == 0 || ptsCnt == 0) return;
   Point start{}, at{};
   const bool linesWhole = fine < 0.f;
   fine = std::fabs(fine);
@@ -95,12 +96,15 @@ static void curves(RenderPath& into, const PathCommand* cmds, uint32_t cmdsCnt,
   };
   for (uint32_t c = 0, p = 0; c < cmdsCnt; ++c) switch (cmds[c]) {
       case PathCommand::MoveTo:
+        if (p >= ptsCnt) return;
         into.moveTo(start = at = pts[p++]);
         break;
       case PathCommand::LineTo:
+        if (p >= ptsCnt) return;
         line(pts[p]), at = pts[p++];
         break;
       case PathCommand::CubicTo:
+        if (p + 2 >= ptsCnt) return;
         curve(pts[p], pts[p + 1], pts[p + 2]), at = pts[p + 2], p += 3;
         break;
       case PathCommand::Close:
@@ -153,7 +157,7 @@ bool tvg_bend_one(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
       return false;
   }
   RenderPath in, out;
-  curves(in, cmds, cmdsCnt, pts, sharp, 0.f);
+  curves(in, cmds, cmdsCnt, pts, ptsCnt, sharp, 0.f);
   mod->path(in, out, nullptr);
   delete mod;
   if (!out.cmds.count || !numbers(out.pts.data, out.pts.count)) return false;
@@ -174,7 +178,7 @@ void tvg_finalize_path(tvg::Shape* shape, const tvg::PathCommand* cmds,
   float along = 0.f;
   for (uint32_t i = 1; i < ptsCnt; ++i) along += length(pts[i] - pts[i - 1]);
   RenderPath cut;
-  curves(cut, cmds, cmdsCnt, pts, false,
+  curves(cut, cmds, cmdsCnt, pts, ptsCnt, false,
          std::copysign(std::max(std::fabs(fine), along / 20000.f), fine));
   if (numbers(cut.pts.data, cut.pts.count))
     shape->appendPath(cut.cmds.data, cut.cmds.count, cut.pts.data,
@@ -207,7 +211,7 @@ void tvg_bend(tvg::Shape* shape, const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   if (bloat != 0.f) on(new LottiePuckerBloatModifier(bloat));
   if (round > 0.f) on(new LottieRoundnessModifier(round));
   RenderPath in, out, cut;
-  curves(in, cmds, cmdsCnt, pts, round > 0.f || bloat != 0.f, 0.f);
+  curves(in, cmds, cmdsCnt, pts, ptsCnt, round > 0.f || bloat != 0.f, 0.f);
   const bool any = chain;
   if (chain) chain->path(in, out, nullptr);
   delete chain;
@@ -220,7 +224,8 @@ void tvg_bend(tvg::Shape* shape, const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   for (uint32_t i = 1; i < bent.pts.count; ++i)
     along += length(bent.pts[i] - bent.pts[i - 1]);
   if (fine != 0.f)
-    curves(cut, bent.cmds.data, bent.cmds.count, bent.pts.data, false,
+    curves(cut, bent.cmds.data, bent.cmds.count, bent.pts.data, bent.pts.count,
+           false,
            std::copysign(std::max(std::fabs(fine), along / 20000.f), fine));
   const RenderPath& to = fine != 0.f ? cut : bent;
   shape->appendPath(to.cmds.data, to.cmds.count, to.pts.data, to.pts.count);

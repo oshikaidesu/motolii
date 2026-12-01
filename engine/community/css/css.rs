@@ -47,7 +47,9 @@ impl Played {
         // half a CSS pixel a letter on average: so the page is shown at 32 device pixels to the CSS pixel (FINE). A power
         // of two, so that Blitz's own multiplying and dividing by it are exact; no more than Stylo's 60 app units to
         // the pixel, or Stylo divides by none of them (values/specified/border.rs, app_units_per_device_pixel).
-        let config = DocumentConfig { viewport: Some(Viewport::new(w * FINE as u32, h * FINE as u32, FINE, ColorScheme::Light)), ..Default::default() };
+        let vw = w.max(1).saturating_mul(FINE as u32);
+        let vh = h.max(1).saturating_mul(FINE as u32);
+        let config = DocumentConfig { viewport: Some(Viewport::new(vw, vh, FINE, ColorScheme::Light)), ..Default::default() };
         let mut doc = HtmlDocument::from_html(page, config);
         doc.resolve(0.0);
         doc
@@ -132,9 +134,75 @@ fn split(text: &str, boxes: &[[f32; 4]], by_words: bool, no_spaces: bool) -> (St
     (out, words.len(), chars)
 }
 
+/// Extracts and removes a quoted attribute (`name="..."` or `name='...'`) from a tag's raw attribute string.
+fn take_attr(attrs: &mut String, attr_name: &str) -> String {
+    let bytes = attrs.as_bytes();
+    let needle = attr_name.as_bytes();
+    let mut i = 0;
+    while i + needle.len() < bytes.len() {
+        let boundary = i == 0 || bytes[i - 1].is_ascii_whitespace();
+        if boundary && bytes[i..i + needle.len()].eq_ignore_ascii_case(needle) {
+            let mut p = i + needle.len();
+            while p < bytes.len() && bytes[p].is_ascii_whitespace() { p += 1; }
+            if p < bytes.len() && bytes[p] == b'=' {
+                p += 1;
+                while p < bytes.len() && bytes[p].is_ascii_whitespace() { p += 1; }
+                if p < bytes.len() && (bytes[p] == b'"' || bytes[p] == b'\'') {
+                    let quote = bytes[p];
+                    let val_start = p + 1;
+                    let val_end = attrs[val_start..].find(quote as char).map_or(attrs.len(), |e| val_start + e);
+                    let val = attrs[val_start..val_end].to_string();
+                    let rm_end = (val_end + 1).min(attrs.len());
+                    attrs.replace_range(i..rm_end, "");
+                    return val;
+                }
+            }
+        }
+        i += 1;
+    }
+    String::new()
+}
+
+/// Finds the matching `</name>` offset for an element opened at `open_end`, tracking nested `<name ...>` tags.
+fn find_matching_close(html: &str, open_end: usize, name: &str) -> usize {
+    let bytes = html.as_bytes();
+    let nlen = name.len();
+    let mut depth = 1usize;
+    let mut i = open_end;
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            let is_close = i + 1 < bytes.len() && bytes[i + 1] == b'/';
+            let tstart = i + if is_close { 2 } else { 1 };
+            if tstart + nlen <= bytes.len()
+                && bytes[tstart..tstart + nlen].eq_ignore_ascii_case(name.as_bytes())
+            {
+                let after = tstart + nlen;
+                let term = after >= bytes.len()
+                    || bytes[after].is_ascii_whitespace()
+                    || bytes[after] == b'>'
+                    || bytes[after] == b'/';
+                if term {
+                    if is_close {
+                        depth -= 1;
+                        if depth == 0 { return i; }
+                    } else {
+                        let tag_end = html[after..].find('>').map_or(bytes.len(), |e| after + e);
+                        let self_closing = tag_end > after && bytes[tag_end - 1] == b'/';
+                        if !self_closing { depth += 1; }
+                        i = (tag_end + 1).min(bytes.len());
+                        continue;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    html.len()
+}
+
 /// The pen's HTML with the `nth` [data-splitting] element holding `text`, as Splitting.js leaves it: classes
 /// "words chars splitting" and the totals as custom properties (core/splitting.js, utils/css-vars.js). A page with no
-/// such element gets one, a div at the end. Only double-quoted class attributes are merged.
+/// such element gets one, a div at the end. Merges existing class/style attributes (single or double quoted).
 fn markup(html: &str, text: &str, nth: usize, font: f32, boxes: &[[f32; 4]], by_words: bool, no_spaces: bool) -> String {
     let in_tag = |at: usize| html[..at].rfind('<').map_or(false, |lt| html[..at].rfind('>').map_or(true, |gt| gt < lt));
     let Some(at) = html.match_indices("data-splitting").map(|(i, _)| i).filter(|&i| in_tag(i)).nth(nth) else {
@@ -143,21 +211,27 @@ fn markup(html: &str, text: &str, nth: usize, font: f32, boxes: &[[f32; 4]], by_
     let start = html[..at].rfind('<').unwrap();
     let name: String = html[start + 1..].chars().take_while(|c| c.is_alphanumeric() || *c == '-').collect();
     let open = start + html[start..].find('>').unwrap_or(html.len() - start);
-    let close = html[open..].find(&format!("</{name}")).map_or(html.len(), |c| open + c);
-    let mut attrs = html[start + 1 + name.len()..open].trim_end_matches('/').to_string();
-    let mut classes = String::new();
-    if let Some(c) = attrs.find("class=\"") {
-        let end = attrs[c + 7..].find('"').map_or(attrs.len(), |e| c + 7 + e);
-        classes = format!("{} ", &attrs[c + 7..end]);
-        attrs.replace_range(c..(end + 1).min(attrs.len()), "");
-    }
+    let raw_attrs = &html[start + 1 + name.len()..open];
+    let self_closing = raw_attrs.trim_end().ends_with('/');
+    let close = if self_closing {
+        (open + 1).min(html.len())
+    } else {
+        find_matching_close(html, (open + 1).min(html.len()), &name)
+    };
+    let mut attrs = raw_attrs.trim_end().trim_end_matches('/').to_string();
+    let existing_class = take_attr(&mut attrs, "class");
+    let classes = if existing_class.trim().is_empty() { String::new() } else { format!("{} ", existing_class.trim()) };
+    let existing_style = take_attr(&mut attrs, "style");
+    let existing_style = existing_style.trim().trim_end_matches(';');
+    let style_prefix = if existing_style.is_empty() { String::new() } else { format!("{existing_style}; ") };
     let (body, words, chars) = split(text, boxes, by_words, no_spaces);
     // The letters are drawn at the layer's size, so that is their font-size, and an em in the pen is as many pixels
     // as the drawn letters' em (css-values-4 §6.1.1: em is the element's computed font-size).
     let font = if font > 0.0 { format!(" font-size: {font}px;") } else { String::new() };
+    let tail = if self_closing { format!("</{name}>{}", &html[close..]) } else { html[close..].to_string() };
     format!(
-        r#"{}<{name}{attrs} data-motolii class="{classes}words chars splitting" style="--word-total: {words}; --char-total: {chars};{font}">{body}{}"#,
-        &html[..start], &html[close..])
+        r#"{}<{name}{attrs} data-motolii class="{classes}words chars splitting" style="{style_prefix}--word-total: {words}; --char-total: {chars};{font}">{body}{tail}"#,
+        &html[..start])
 }
 
 /// Splitting.js 1.1.0's stylesheet, as released (engine/third_party/splitting/).
@@ -786,5 +860,15 @@ mod tests {
         assert!((g[1][2] - 2.4).abs() < 0.05, "tr sy={}", g[1][2]);
         assert!((g[1][15] - 310.0).abs() < 0.5, "tr x={}", g[1][15]);
         assert!((g[1][16] - (-130.0)).abs() < 0.5, "tr y={}", g[1][16]);
+    }
+
+    #[test]
+    fn markup_merges_single_quoted_class_and_existing_style_and_nested_tags() {
+        let html = "<div class='hero' style='color: red' data-splitting><div>nested</div></div><p>after</p>";
+        let out = super::markup(html, "hi", 0, 24.0, &[], false, false);
+        assert!(out.contains("class=\"hero words chars splitting\""), "{out}");
+        assert!(out.contains("style=\"color: red; --word-total: 1; --char-total: 2; font-size: 24px;\""), "{out}");
+        assert_eq!(out.matches("style=").count(), 4); // outer + 1 word + 2 chars, never duplicated on outer
+        assert!(out.ends_with("</div><p>after</p>"), "{out}");
     }
 }

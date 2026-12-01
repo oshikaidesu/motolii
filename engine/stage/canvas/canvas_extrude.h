@@ -22,7 +22,8 @@ struct Canvas2D;
 // segments stay exact; curved segments are subdivided adaptively.
 void path_to_rings(const tvg::PathCommand* by, uint32_t cnt,
                    const tvg::Point* at,
-                   std::vector<std::vector<filament::math::float2>>& rings);
+                   std::vector<std::vector<filament::math::float2>>& rings,
+                   uint32_t ptsCnt = UINT32_MAX);
 
 // Tessellates closed 2D rings with libtess2 (`winding` is TESS_WINDING_ODD or
 // TESS_WINDING_NONZERO), calling `point(x, y)` for each vertex and appending
