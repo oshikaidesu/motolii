@@ -113,21 +113,21 @@ bool apply_path_steps(tvg::Shape* outShape,
       case 4:  // rough
         if (st.a > 0.f)
           ok = sk_rough(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                        std::max(st.b, 0.005f) * high,
+                        (uint32_t)pathAt.size(), std::max(st.b, 0.005f) * high,
                         std::min(st.a, 0.5f) * high,
                         (uint32_t)std::max(0, (int)std::floor(st.c)), nextBy,
                         nextAt);
         break;
       case 5:  // resample
         if (st.a >= 2.f)
-          ok =
-              sk_resample(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                          std::min((int)st.a, 2048), nextBy, nextAt);
+          ok = sk_resample(pathBy.data(), (uint32_t)pathBy.size(),
+                           pathAt.data(), (uint32_t)pathAt.size(),
+                           std::min((int)st.a, 2048), nextBy, nextAt);
         break;
       case 6:  // voxel
         if (st.a > 0.f) {
           sk_voxel(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                   st.a * high, nextBy, nextAt);
+                   (uint32_t)pathAt.size(), st.a * high, nextBy, nextAt);
           pathBy = std::move(nextBy), pathAt = std::move(nextAt);
           lastVoxel = !pathBy.empty();
           continue;
@@ -136,7 +136,7 @@ bool apply_path_steps(tvg::Shape* outShape,
       case 7:  // smooth
         if (st.a > 0.f)
           ok = sk_smooth(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                         st.a, nextBy, nextAt);
+                         (uint32_t)pathAt.size(), st.a, nextBy, nextAt);
         break;
     }
     if (ok) {
@@ -284,14 +284,15 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
         std::vector<tvg::PathCommand> c;
         std::vector<tvg::Point> p;
         if (sk_smooth(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                      bend[10], c, p))
+                      (uint32_t)pathAt.size(), bend[10], c, p))
           pathBy = std::move(c), pathAt = std::move(p);
       }
       if (bend[8] >= 2.f) {
         std::vector<tvg::PathCommand> c;
         std::vector<tvg::Point> p;
         if (sk_resample(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                        std::min((int)bend[8], 2048), c, p))
+                        (uint32_t)pathAt.size(), std::min((int)bend[8], 2048),
+                        c, p))
           pathBy = std::move(c), pathAt = std::move(p);
       }
       tvg_bend(d->outline, pathBy.data(), (uint32_t)pathBy.size(),
@@ -304,7 +305,8 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
         const auto [cmds, pts, cmdsCnt, ptsCnt] = outline_path(d->outline);
         std::vector<tvg::PathCommand> c;
         std::vector<tvg::Point> p;
-        if (sk_rough(cmds, cmdsCnt, pts, std::max(bend[7], 0.005f) * high,
+        if (sk_rough(cmds, cmdsCnt, pts, ptsCnt,
+                     std::max(bend[7], 0.005f) * high,
                      std::min(bend[6], 0.5f) * high,
                      (uint32_t)std::max(0, (int)std::floor(bend[11])), c, p))
           outline_put(d->outline, c, p);
@@ -322,15 +324,17 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
         std::vector<tvg::PathCommand> all;
         std::vector<tvg::Point> at;
         for (int k = 0; k < morph.how; ++k)
-          if (sk_morph(cmds, cmdsCnt, pts, morph.by.data(),
+          if (sk_morph(cmds, cmdsCnt, pts, ptsCnt, morph.by.data(),
                        (uint32_t)morph.by.size(), morph.at.data(),
+                       (uint32_t)morph.at.size(),
                        (float)k / (float)(morph.how - 1), c, p))
             all.insert(all.end(), c.begin(), c.end()),
                 at.insert(at.end(), p.begin(), p.end());
         if (!all.empty()) outline_put(d->outline, all, at);
-      } else if (sk_morph(cmds, cmdsCnt, pts, morph.by.data(),
+      } else if (sk_morph(cmds, cmdsCnt, pts, ptsCnt, morph.by.data(),
                           (uint32_t)morph.by.size(), morph.at.data(),
-                          std::min(morph.much, 1.f), c, p))
+                          (uint32_t)morph.at.size(), std::min(morph.much, 1.f),
+                          c, p))
         outline_put(d->outline, c, p);
       d->bentVoxel = false;
     }
@@ -338,8 +342,9 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
       const auto [cmds, pts, cmdsCnt, ptsCnt] = outline_path(d->outline);
       std::vector<tvg::PathCommand> c;
       std::vector<tvg::Point> p;
-      sk_op(join.how, cmds, cmdsCnt, pts, join.by.data(),
-            (uint32_t)join.by.size(), join.at.data(), c, p);
+      sk_op(join.how, cmds, cmdsCnt, pts, ptsCnt, join.by.data(),
+            (uint32_t)join.by.size(), join.at.data(), (uint32_t)join.at.size(),
+            c, p);
       if (c.empty())
         d->outline->reset();
       else
@@ -350,7 +355,7 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
       const auto [cmds, pts, cmdsCnt, ptsCnt] = outline_path(d->outline);
       std::vector<tvg::PathCommand> c;
       std::vector<tvg::Point> p;
-      sk_voxel(cmds, cmdsCnt, pts, bend[9] * high, c, p);
+      sk_voxel(cmds, cmdsCnt, pts, ptsCnt, bend[9] * high, c, p);
       if (c.empty())
         d->outline->reset();
       else

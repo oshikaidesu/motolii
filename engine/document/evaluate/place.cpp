@@ -420,7 +420,7 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
             n * 1e3 + from;
         if (kept.at != said || kept.key != key || kept.of != b)
           kept.at = said, kept.key = key, kept.of = b,
-          sk_along(cmds, cmdsCnt, pts, n, (float)from, kept.each);
+          sk_along(cmds, cmdsCnt, pts, ptsCnt, n, (float)from, kept.each);
         if ((size_t)copy * 3 + 2 < kept.each.size()) {
           const float* e = &kept.each[(size_t)copy * 3];
           // The placement of the outline's layer on the stage, as shape_cut

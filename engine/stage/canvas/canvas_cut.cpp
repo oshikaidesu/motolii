@@ -63,7 +63,7 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
   std::vector<tvg::Point> strokeAt;
   const bool splitOk =
       flushStroke &&
-      sk_stroke_outline(cmds, cmdsCnt, pts, d->edgeWide,
+      sk_stroke_outline(cmds, cmdsCnt, pts, ptsCnt, d->edgeWide,
                         d->fx.cap < 0 ? (int)tvg::StrokeCap::Square : d->fx.cap,
                         d->fx.join < 0 ? (int)tvg::StrokeJoin::Miter
                                        : d->fx.join,
@@ -94,7 +94,8 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
       std::vector<tvg::PathCommand> partBy;
       std::vector<tvg::Point> partAt;
       const bool part = trimFrom > 0.f || trimTo < 1.f;
-      if (part) sk_trim(cmds, cmdsCnt, pts, trimFrom, trimTo, partBy, partAt);
+      if (part)
+        sk_trim(cmds, cmdsCnt, pts, ptsCnt, trimFrom, trimTo, partBy, partAt);
       const tvg::PathCommand* fillBy = part ? partBy.data() : cmds;
       const tvg::Point* fillAt = part ? partAt.data() : pts;
       uint32_t fillCnt = part ? (uint32_t)partBy.size() : cmdsCnt;
@@ -103,9 +104,9 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
       std::vector<tvg::Point> innerAt;
       bool hasFill = true;
       if (splitOk) {
-        hasFill = sk_op(0, fillBy, fillCnt, fillAt, strokeBy.data(),
-                        (uint32_t)strokeBy.size(), strokeAt.data(), innerBy,
-                        innerAt);
+        hasFill = sk_op(0, fillBy, fillCnt, fillAt, fillPtsCnt, strokeBy.data(),
+                        (uint32_t)strokeBy.size(), strokeAt.data(),
+                        (uint32_t)strokeAt.size(), innerBy, innerAt);
         fillBy = innerBy.data(), fillAt = innerAt.data(),
         fillCnt = (uint32_t)innerBy.size();
         fillPtsCnt = (uint32_t)innerAt.size();
@@ -133,7 +134,8 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
             probe[2 * i + 1] = q.y - nrms[i].y * 0.5f;
           }
           sk_inside_batch(strokeBy.data(), (uint32_t)strokeBy.size(),
-                          strokeAt.data(), probe, skip);
+                          strokeAt.data(), (uint32_t)strokeAt.size(), probe,
+                          skip);
         };
       }
       extrude_2d_part(m, 0, 0, 0.1f * d->sheetHigh, d->zSlices, skipFillSide);
@@ -164,7 +166,7 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
               probe[2 * i] = q.x + nrms[i].x * 0.5f;
               probe[2 * i + 1] = q.y - nrms[i].y * 0.5f;
             }
-            sk_inside_batch(cmds, cmdsCnt, pts, probe, skip);
+            sk_inside_batch(cmds, cmdsCnt, pts, ptsCnt, probe, skip);
           };
       extrude_2d_part(m, edgeVStart, edgeIStart, 0.1f * d->sheetHigh,
                       d->zSlices, skipStrokeInner);
@@ -294,7 +296,8 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
       }
     };
     std::vector<float> ends;
-    for (int k = 0, n = sk_ends(cmds, cmdsCnt, pts, trimFrom, trimTo, ends);
+    for (int k = 0,
+             n = sk_ends(cmds, cmdsCnt, pts, ptsCnt, trimFrom, trimTo, ends);
          k < n; ++k) {
       const float* e = &ends[8 * (size_t)k];
       if (d->fx.heads & 1)

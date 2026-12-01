@@ -24,6 +24,7 @@ namespace motolii {
 // the number of anchors.
 int sk_svg_anchors(const char* data, std::vector<float>& xy) {
   xy.clear();
+  if (!data || !*data) return 0;
   const std::optional<SkPath> built = SkParsePath::FromSVGString(data);
   if (!built) return 0;
   SkPathIter it = built->iter();
@@ -40,6 +41,7 @@ int sk_svg_anchors(const char* data, std::vector<float>& xy) {
 // if it is closed.
 int sk_svg_ends(const char* data, float& fx, float& fy, int& stretches) {
   fx = fy = 0.f, stretches = 0;
+  if (!data || !*data) return 0;
   const std::optional<SkPath> built = SkParsePath::FromSVGString(data);
   if (!built || built->isEmpty()) return 0;
   const SkPoint first = built->getPoint(0);
@@ -62,6 +64,9 @@ int sk_svg_ends(const char* data, float& fx, float& fy, int& stretches) {
 // anchor move too, as in a pen tool. Returns false if `nth` is out of range.
 bool sk_svg_move(const char* data, int nth, float dx, float dy,
                  std::string& out, float falloff) {
+  if (!data || !*data || !std::isfinite(dx) || !std::isfinite(dy) ||
+      !std::isfinite(falloff))
+    return false;
   const std::optional<SkPath> parsed = SkParsePath::FromSVGString(data);
   if (!parsed) return false;
   struct Seg {
@@ -230,6 +235,7 @@ int sk_svg_handles(const char* data, std::vector<float>& xy,
                    std::vector<float>* of) {
   xy.clear();
   if (of) of->clear();
+  if (!data || !*data) return 0;
   const std::optional<SkPath> built = SkParsePath::FromSVGString(data);
   if (!built) return 0;
   SkPathIter it = built->iter();
@@ -254,6 +260,7 @@ int sk_svg_handles(const char* data, std::vector<float>& xy,
 // range.
 bool sk_svg_move_handle(const char* data, int nth, float dx, float dy,
                         std::string& out) {
+  if (!data || !*data || !std::isfinite(dx) || !std::isfinite(dy)) return false;
   std::vector<float> xy;
   if (nth < 0 || nth >= sk_svg_handles(data, xy)) return false;
   // The iterator reads from this path, so it must stay alive while iterating.
@@ -436,6 +443,9 @@ static SkPath sk_path(const SkNodes& all) {
 // added and 0 if nothing changed.
 int sk_svg_edit(const char* data, float x, float y, float reach,
                 std::string& out) {
+  if (!data || !*data || !std::isfinite(x) || !std::isfinite(y) ||
+      !std::isfinite(reach) || reach <= 0.f)
+    return 0;
   const std::optional<SkPath> built = SkParsePath::FromSVGString(data);
   if (!built) return 0;
   SkNodes all = sk_nodes(*built);

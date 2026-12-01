@@ -693,7 +693,7 @@ void doc_script_reads(Doc& d, Script& run) {
       return {};
     const int n = std::clamp(count, 1, 4096);
     std::vector<float> raw;
-    sk_along(cmds, cmdsCnt, pts, n, (float)offset, raw);
+    sk_along(cmds, cmdsCnt, pts, ptsCnt, n, (float)offset, raw);
     const math::mat4 place = doc_place(d, layer, t, 1);
     std::vector<std::array<double, 4>> out;
     out.reserve(raw.size() / 3);
@@ -724,7 +724,7 @@ void doc_script_reads(Doc& d, Script& run) {
     const math::double4 on = inverse(place) * math::double4{x, y, 0.0, 1.0};
     float far = 0.f;
     const bool inside =
-        sk_inside(cmds, cmdsCnt, pts,
+        sk_inside(cmds, cmdsCnt, pts, ptsCnt,
                   (float)(on.x / sheetH * pathH + 0.5 * pathW),
                   (float)(0.5 * pathH - on.y / sheetH * pathH), &far);
     const double scale =

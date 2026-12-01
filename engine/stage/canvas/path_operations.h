@@ -28,43 +28,44 @@ bool sk_svg(const char* data, std::vector<tvg::PathCommand>& cmds,
 // an SkPathOp value: 0 is A minus B, 1 the intersection, 2 the union and 3 the
 // exclusion. Returns false if the result is empty.
 bool sk_op(int op, const tvg::PathCommand* ac, uint32_t acn,
-           const tvg::Point* ap, const tvg::PathCommand* bc, uint32_t bcn,
-           const tvg::Point* bp, std::vector<tvg::PathCommand>& cmds,
-           std::vector<tvg::Point>& pts);
+           const tvg::Point* ap, uint32_t apn, const tvg::PathCommand* bc,
+           uint32_t bcn, const tvg::Point* bp, uint32_t bpn,
+           std::vector<tvg::PathCommand>& cmds, std::vector<tvg::Point>& pts);
 
 // Morphs path A into path B by `t`, from 0 for A to 1 for B. Returns false if
 // the result is empty.
 bool sk_morph(const tvg::PathCommand* ac, uint32_t acn, const tvg::Point* ap,
-              const tvg::PathCommand* bc, uint32_t bcn, const tvg::Point* bp,
-              float t, std::vector<tvg::PathCommand>& cmds,
+              uint32_t apn, const tvg::PathCommand* bc, uint32_t bcn,
+              const tvg::Point* bp, uint32_t bpn, float t,
+              std::vector<tvg::PathCommand>& cmds,
               std::vector<tvg::Point>& pts);
 
 // Roughens a path: it is cut into pieces about `apart` long and each end is
 // moved by up to `far`. `seed` makes the result repeatable. Returns false if
 // the result is empty.
 bool sk_rough(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-              const tvg::Point* pts, float apart, float far, uint32_t seed,
-              std::vector<tvg::PathCommand>& outCmds,
+              const tvg::Point* pts, uint32_t ptsCnt, float apart, float far,
+              uint32_t seed, std::vector<tvg::PathCommand>& outCmds,
               std::vector<tvg::Point>& outPts);
 
 // Replaces a path by `n` straight-line points per outline. Returns false if the
 // result is empty.
 bool sk_resample(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-                 const tvg::Point* pts, int n,
+                 const tvg::Point* pts, uint32_t ptsCnt, int n,
                  std::vector<tvg::PathCommand>& outCmds,
                  std::vector<tvg::Point>& outPts);
 
 // Keeps the part of a path between the fractions `from` and `to` of its length,
 // as a filled area. Returns false if the result is empty.
 bool sk_trim(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-             const tvg::Point* pts, float from, float to,
+             const tvg::Point* pts, uint32_t ptsCnt, float from, float to,
              std::vector<tvg::PathCommand>& outCmds,
              std::vector<tvg::Point>& outPts);
 
 // Replaces a path by squares of side `cell`. Returns false if the path or
 // `cell` is empty.
 bool sk_voxel(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-              const tvg::Point* pts, float cell,
+              const tvg::Point* pts, uint32_t ptsCnt, float cell,
               std::vector<tvg::PathCommand>& outCmds,
               std::vector<tvg::Point>& outPts);
 
@@ -72,39 +73,43 @@ bool sk_voxel(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
 // `from` and `to`. Writes 8 numbers per outline to `out` (end and start, each
 // as x, y, dx, dy) and returns how many outlines were written.
 int sk_ends(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-            const tvg::Point* pts, float from, float to,
+            const tvg::Point* pts, uint32_t ptsCnt, float from, float to,
             std::vector<float>& out);
 
 // Finds `n` places along a path, evenly spaced by length and shifted by the
 // fraction `from`. Writes x, y and the direction in radians per place to `out`
 // and returns the number of places.
 int sk_along(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-             const tvg::Point* pts, int n, float from, std::vector<float>& out);
+             const tvg::Point* pts, uint32_t ptsCnt, int n, float from,
+             std::vector<float>& out);
 
 // Returns whether the point x, y lies inside the path. If `far` is not null, it
 // receives the distance from the point to the outline.
 bool sk_inside(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-               const tvg::Point* pts, float x, float y, float* far);
+               const tvg::Point* pts, uint32_t ptsCnt, float x, float y,
+               float* far);
 
 // Batch containment test: builds the SkPath once and writes 1/0 into `out` for
 // each `(xy[2*i], xy[2*i+1])` point.
 void sk_inside_batch(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-                     const tvg::Point* pts, const std::vector<float>& xy,
-                     std::vector<uint8_t>& out);
+                     const tvg::Point* pts, uint32_t ptsCnt,
+                     const std::vector<float>& xy, std::vector<uint8_t>& out);
 
 // Converts a filled path to its stroke outline at center alignment (align 0),
 // clips it to the fill interior (align -1, inside) or the fill exterior
 // (align 1, outside). `cap` and `join` are ThorVG's StrokeCap/StrokeJoin
 // values (-1 uses butt/miter). Returns false if the result is empty.
 bool sk_stroke_align(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-                     const tvg::Point* pts, float width, int cap, int join,
-                     int align, std::vector<tvg::PathCommand>& outCmds,
+                     const tvg::Point* pts, uint32_t ptsCnt, float width,
+                     int cap, int join, int align,
+                     std::vector<tvg::PathCommand>& outCmds,
                      std::vector<tvg::Point>& outPts);
 
 // Builds a simplified, winding-normalized filled outline of the stroked path
 // (center-aligned) for watertight non-overlapping 3D extrusion with fill.
 bool sk_stroke_outline(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-                       const tvg::Point* pts, float width, int cap, int join,
+                       const tvg::Point* pts, uint32_t ptsCnt, float width,
+                       int cap, int join,
                        std::vector<tvg::PathCommand>& outCmds,
                        std::vector<tvg::Point>& outPts);
 
@@ -112,7 +117,7 @@ bool sk_stroke_outline(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
 // (Chaikin/Laplacian blend controlled by `amount` in 0..1). Returns false if
 // the result is empty.
 bool sk_smooth(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-               const tvg::Point* pts, float amount,
+               const tvg::Point* pts, uint32_t ptsCnt, float amount,
                std::vector<tvg::PathCommand>& outCmds,
                std::vector<tvg::Point>& outPts);
 

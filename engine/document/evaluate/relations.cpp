@@ -273,7 +273,7 @@ double doc_falloff_at(Doc& d, int by, math::double3 at, double t) {
   // Convert to the units of the outline, which is plainHigh high with its
   // origin at the top left.
   const bool inside = sk_inside(
-      cmds, cmdsCnt, pts,
+      cmds, cmdsCnt, pts, ptsCnt,
       (float)(on.x / b->sheetHigh * b->plainHigh + 0.5 * b->cutW),
       (float)(0.5 * b->plainHigh - on.y / b->sheetHigh * b->plainHigh), &far);
   // The softness is measured on the stage, so it does not grow with the shape.
