@@ -508,7 +508,8 @@ void snapshot_time(Motolii* m) {
       w.Key("points"), w.StartArray();
       for (int k = 0; k < 2 * p; ++k) w.Double(xy[(size_t)k]);
       w.EndArray();
-      int h = doc_points(d, t, at, xy.data(), (int)(xy.size() / 2), true,
+      int h = doc_points(d, t, at, xy.data(),
+                         (int)(std::min(xy.size(), of.size()) / 2), true,
                          of.data());
       if (h > (int)(xy.size() / 2) || h > (int)(of.size() / 2)) {
         xy.resize((size_t)h * 2);

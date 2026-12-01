@@ -226,16 +226,20 @@ Mesh* solid_mesh(const char* file) {
       }
       const cgltf_size corners =
           part.indices ? part.indices->count : places->count;
-      for (cgltf_size i = 0; i < corners; ++i)
-        m->idx.push_back(
-            first + (uint32_t)(part.indices
-                                   ? cgltf_accessor_read_index(part.indices, i)
-                                   : i));
+      const size_t idxStart = m->idx.size();
+      for (cgltf_size i = 0; i < corners; ++i) {
+        const cgltf_size local =
+            part.indices ? cgltf_accessor_read_index(part.indices, i) : i;
+        if (local >= places->count) continue;
+        m->idx.push_back(first + (uint32_t)local);
+      }
+      // Trim trailing incomplete triangle if any out-of-range indices were skipped.
+      const size_t added = m->idx.size() - idxStart;
+      if (added % 3 != 0) m->idx.resize(idxStart + (added / 3) * 3);
       // The file has no normals, so each corner gets the flat normal of its
       // triangle.
       if (!ways)
-        for (size_t i = m->idx.size() - corners; i + 2 < m->idx.size();
-             i += 3) {
+        for (size_t i = idxStart; i + 2 < m->idx.size(); i += 3) {
           const float3 flat =
               normalize(cross(m->pos[m->idx[i + 1]] - m->pos[m->idx[i]],
                               m->pos[m->idx[i + 2]] - m->pos[m->idx[i]]));

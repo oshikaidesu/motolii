@@ -1,7 +1,7 @@
 // The calls about easings: putting one on a keyframe, defining one in the
 // project, listing the project's easings and the numbers each kind takes, and
 // drawing one.
-#include <strings.h>
+#include <cctype>
 #include <cstdio>
 #include <sstream>
 
@@ -81,11 +81,22 @@ const char* motolii_easings(Motolii* m) {
 // for each one its name, its lowest and its highest value, such as "seed 1 999
 // grain 0 0.5". Returns "" for a kind with none. The kinds are built into the
 // engine, so this does not wait for the render thread.
+static bool ascii_ieq(const char* a, const char* b) {
+  if (!a || !b) return false;
+  while (*a && *b) {
+    if (std::tolower((unsigned char)*a) != std::tolower((unsigned char)*b))
+      return false;
+    ++a, ++b;
+  }
+  return *a == '\0' && *b == '\0';
+}
+
 const char* motolii_easing_numbers(Motolii*, const char* kind) {
   static thread_local std::string said;
   said.clear();
+  if (!kind || !*kind) return said.c_str();
   for (const auto& k : interp_kinds) {
-    if (strcasecmp(k.name, kind)) continue;
+    if (!ascii_ieq(k.name, kind)) continue;
     std::istringstream names(k.names);
     std::string name;
     char one[96];

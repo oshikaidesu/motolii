@@ -55,8 +55,12 @@ void desk_marks(Stage& s, Live* l, int i) {
       // (thorvg_over.patch).
       if (!canvas ||
           canvas->target(device, instance, l->shared[i], k.w, k.h,
-                         tvg::ColorSpace::ABGR8888S, 2) != tvg::Result::Success)
+                         tvg::ColorSpace::ABGR8888S, 2) !=
+              tvg::Result::Success) {
+        delete canvas;
+        canvas = nullptr;
         return;
+      }
     }
     canvas->remove();
     const float pt = (float)k.point;

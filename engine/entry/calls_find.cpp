@@ -148,7 +148,8 @@ const char* motolii_find(Motolii*, const char* query, const char* items,
   static thread_local std::string said;
   said.clear();
   if (!query || !items) return said.c_str();
-  const size_t most = limit > 0 ? (size_t)limit : 5;
+  try {
+    const size_t most = limit > 0 ? (size_t)limit : 5;
   if (const std::vector<std::vector<std::string>> english = find_english(query);
       !english.empty()) {
     struct MemDb {
@@ -258,4 +259,8 @@ const char* motolii_find(Motolii*, const char* query, const char* items,
   for (const auto& [at, id] : found)
     std::snprintf(score, sizeof score, "\t%.1f\n", at), said += id + score;
   return said.c_str();
+  } catch (...) {
+    said.clear();
+    return said.c_str();
+  }
 }

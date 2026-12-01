@@ -53,6 +53,7 @@ using namespace motolii;
 // layer -1 = the layer that the last add/create made.
 int motolii_later(Motolii* m, const char* call, int layer, const char* name,
                   const char* word, double number) {
+  if (!m) return 0;
   const std::string c = call ? call : "", n = name ? name : "",
                     w = word ? word : "";
   int ticket = 0;

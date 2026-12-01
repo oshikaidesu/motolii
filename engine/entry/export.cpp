@@ -56,12 +56,15 @@ int motolii_export(Motolii* m, const char* mp4) {
     m->d->video_export.written_from = from;
     m->d->video_export.written_fraction.store(0.0, std::memory_order_relaxed);
     m->d->video_export.cancelled.store(false, std::memory_order_relaxed);
-    // Read render settings while still holding the project lock.
-    const FilmWay way{(int)doc_number(*m->d, 0, "render_height", 0, 0),
-                      wantedRate,
-                      doc_number(*m->d, 0, "render_mbps", 0, 0),
-                      (int)doc_number(*m->d, 0, "render_blur", 0, 0),
-                      doc_number(*m->d, 0, "render_alpha", 0, 0) > 0.5};
+    // Read render settings and sound descriptors while holding the project lock.
+    FilmWay way{(int)doc_number(*m->d, 0, "render_height", 0, 0),
+                wantedRate,
+                doc_number(*m->d, 0, "render_mbps", 0, 0),
+                (int)doc_number(*m->d, 0, "render_blur", 0, 0),
+                doc_number(*m->d, 0, "render_alpha", 0, 0) > 0.5};
+    way.hasSounds = true;
+    for (const auto& [who, tells] : m->s->sounding)
+      way.sounds.push_back(tells());
     // RAII unlock guard guarantees the lock is re-acquired even if film() throws.
     struct UnlockGuard {
       std::recursive_timed_mutex& mtx;

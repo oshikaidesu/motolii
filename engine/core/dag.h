@@ -36,6 +36,7 @@ struct DagNode {
   bool dirty = true;
   bool visiting = false;
   bool retainOutput = true;
+  bool alive = true;
   uint64_t computeCount = 0;
   std::function<void()> compute;
   std::function<void()> releaseTransient;

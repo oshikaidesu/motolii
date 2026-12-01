@@ -68,7 +68,14 @@ void live_unshare(Live* l) {
 void* live_front(Live* l) {
   if (!l) return nullptr;
   const int i = l->front;
-  return (i < 0 || i >= Live::N) ? nullptr : l->handle[i];
+  if (i < 0 || i >= Live::N || !l->handle[i]) return nullptr;
+  // Duplicate the NT handle so the consumer's copy stays valid if desk_is or
+  // live_close closes l->handle[i] before ANGLE opens it.
+  HANDLE dup = nullptr;
+  if (!DuplicateHandle(GetCurrentProcess(), l->handle[i], GetCurrentProcess(),
+                       &dup, 0, FALSE, DUPLICATE_SAME_ACCESS))
+    return nullptr;
+  return dup;
 }
 
 }  // namespace motolii

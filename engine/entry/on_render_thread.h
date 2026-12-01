@@ -33,6 +33,7 @@ namespace motolii {
 template <class Does>
 auto asked(Motolii* m, Does does, bool changes, const char* who)
     -> decltype(does()) {
+  if (!m) return decltype(does()){};
   std::string why;
   // Copy the error text before the result becomes ready. After that the caller
   // may continue and this stack frame may be gone. See C++ [futures.state].

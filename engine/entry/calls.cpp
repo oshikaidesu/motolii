@@ -135,6 +135,7 @@ int motolii_hits_at(Motolii* m, double x, double y, double slop, int* out,
 }
 // String valid until the same thread calls again.
 const char* motolii_word(Motolii* m, int layer, const char* name) {
+  if (!name) return "";
   return by_look(m, [=] {
     return (said_word() = !strcmp(name, "name") ? doc_name(*m->d, layer)
                                                 : doc_word(*m->d, layer, name))
@@ -189,6 +190,7 @@ int motolii_path3(Motolii* m, int layer, int copy, double from, double to,
 }
 // on < 0: read only (not queued). Otherwise sets and returns the new state.
 int motolii_keying(Motolii* m, int on) {
+  if (!m) return 0;
   if (on < 0) return (int)m->window.keying.load();
   m->window.keying = on != 0;
   return posted(m, "keying",
@@ -315,12 +317,25 @@ int motolii_range(Motolii* m, int layer, const char* name, double* low,
 // made once when it ends.
 int motolii_together(Motolii* m, int on) {
   return on_render_thread(m, [=] {
+    if (on < 0) {
+      if (!m->d->act.depth) return 0;
+      m->d->act.ok = false;
+      (void)doc_acted(*m->d);
+      if (!m->d->act.depth) m->d->act.together = false;
+      m->revision.fetch_add(1, std::memory_order_release);
+      try {
+        snapshot_update(m), snapshot_time(m);
+      } catch (...) {}
+      return 1;
+    }
     if (on) return doc_act(*m->d), m->d->act.together = true, 1;
     const int done = m->d->act.depth ? (int)doc_acted(*m->d) : 0;
-    if (!m->d->act.depth) m->d->act.together = false;
-    try {
-      snapshot_update(m), snapshot_time(m);
-    } catch (...) {}
+    if (!m->d->act.depth) {
+      m->d->act.together = false;
+      try {
+        snapshot_update(m), snapshot_time(m);
+      } catch (...) {}
+    }
     return done;
   });
 }
@@ -371,6 +386,7 @@ double motolii_point(Motolii* m) {
 // Returns "times from" for converting a property's engine value to the display
 // value the app shows: display = engine × times + from.
 const char* motolii_reading(Motolii* m, int layer, const char* name) {
+  if (!name) return "1 0";
   return by_look(m, [=] {
     const double p = point_of(m), w = m->s->w, h = m->s->h;
     const bool camera = doc_word(*m->d, layer, "kind") == "camera";

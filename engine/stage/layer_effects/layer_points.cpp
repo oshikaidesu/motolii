@@ -42,6 +42,11 @@ struct CompiledPoints {
   bool stateful = false;
 };
 
+std::mutex& points_cache_lock() {
+  static std::mutex lock;
+  return lock;
+}
+
 std::map<std::pair<filament::Engine*, std::string>, CompiledPoints>&
 points_program_cache() {
   static std::map<std::pair<filament::Engine*, std::string>, CompiledPoints> c;
@@ -58,8 +63,9 @@ void points_programs_drop_stage(Stage& s) {
 }
 
 // Compiles and caches each points compute shader per (engine, file, mtime).
-const CompiledPoints& points_program(Stage& s, const std::string& file) {
+CompiledPoints points_program(Stage& s, const std::string& file) {
   s.pointsDrop = points_programs_drop_stage;
+  std::lock_guard<std::mutex> hold(points_cache_lock());
   auto& cache = points_program_cache();
   std::error_code wrong;
   const auto stamp = std::filesystem::last_write_time(file, wrong);
@@ -87,6 +93,7 @@ const CompiledPoints& points_program(Stage& s, const std::string& file) {
 
 interop::Program* frames_program(Stage& s) {
   s.pointsDrop = points_programs_drop_stage;
+  std::lock_guard<std::mutex> hold(points_cache_lock());
   auto& cache = frames_program_cache();
   auto& prog = cache[s.engine];
   if (!prog) {
@@ -224,15 +231,15 @@ void mesh_points_deform(Stage& s, Mesh* m,
   // Collect valid compiled steps first so the last active step writes directly
   // into the mesh's GPU position buffer (m->object[0]).
   struct ActiveStep {
-    const CompiledPoints* compiled;
+    CompiledPoints compiled;
     const PointsStep* step;
   };
   std::vector<ActiveStep> active;
   active.reserve(steps.size());
   for (const PointsStep& st : steps) {
     if (st.file.empty()) continue;
-    const CompiledPoints& cp = points_program(s, st.file);
-    if (cp.program) active.push_back({&cp, &st});
+    CompiledPoints cp = points_program(s, st.file);
+    if (cp.program) active.push_back({cp, &st});
   }
   if (active.empty()) {
     mesh_points_restore(s, m, state);
@@ -274,7 +281,7 @@ void mesh_points_deform(Stage& s, Mesh* m,
 
   const bool anyStateful = std::any_of(
       active.begin(), active.end(),
-      [](const ActiveStep& a) { return a.compiled->stateful; });
+      [](const ActiveStep& a) { return a.compiled.stateful; });
   const bool resetState =
       !p.stateInit || p.lastTime < 0.0 || s.now <= 0.001 || s.now < p.lastTime - 0.001;
   const float dt =
@@ -319,7 +326,7 @@ void mesh_points_deform(Stage& s, Mesh* m,
   std::vector<float> none;
 
   for (size_t k = 0; k < active.size(); ++k) {
-    const CompiledPoints& cp = *active[k].compiled;
+    const CompiledPoints& cp = active[k].compiled;
     const PointsStep& st = *active[k].step;
     PointsSlot& slot = p.slots[k];
 
@@ -386,6 +393,7 @@ void mesh_points_deform(Stage& s, Mesh* m,
 
 void points_programs_drop(filament::Engine* engine) {
   if (!engine) return;
+  std::lock_guard<std::mutex> hold(points_cache_lock());
   auto& pc = points_program_cache();
   for (auto it = pc.begin(); it != pc.end();) {
     if (it->first.first == engine) {

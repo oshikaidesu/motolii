@@ -55,8 +55,13 @@ bool film(Stage& s, const char* path, int frameCount,
   };
   std::string files, each, all;
   int n = 0;
-  for (const auto& [who, tells] : s.sounding) {
-    const Stage::Sound a = tells();
+  std::vector<Stage::Sound> soundList;
+  if (said.hasSounds) {
+    soundList = said.sounds;
+  } else {
+    for (const auto& [who, tells] : s.sounding) soundList.push_back(tells());
+  }
+  for (const Stage::Sound& a : soundList) {
     const double fast = std::fabs(a.speed);
     // Freeze-frame (speed == 0) produces silence; avoid infinite atempo loop & div-by-0.
     if (fast < 1e-4) continue;
@@ -96,13 +101,8 @@ bool film(Stage& s, const char* path, int frameCount,
   const std::string h264 = ending == ".mp4" ? h264_encoder_here() : "",
                     webm = ending == ".webm" ? webm_encoder_here() : "",
                     webp = ending == ".webp" ? webp_encoder_here() : "",
-#ifdef _WIN32  // (the system's own HEVC encoder, as for H.264:
-               // MediaFoundation's here)
                     hevc = ending == ".mov" && !said.alpha ? hevc_encoder_here()
                                                            : "";
-#else
-                    hevc = "hevc_videotoolbox";
-#endif
   if (ending == ".mp4" && h264.empty()) {
     std::fprintf(stderr, "film: this ffmpeg lists no H.264 encoder\n");
     return false;
@@ -260,10 +260,13 @@ bool film(Stage& s, const char* path, int frameCount,
       const double at =
           samples > 1 ? std::max(0.0, i + 0.5 * ((k + 0.5) / samples - 0.5))
                       : (double)i;
-      time_is(s, at / (double)inputRate);
-      if (pose(at / frameCount)) {
-        cancelled = true;
-        break;
+      if (pose) {
+        if (pose(at / frameCount)) {
+          cancelled = true;
+          break;
+        }
+      } else {
+        time_is(s, at / (double)inputRate);
       }
       draw(s, &pic);
       if (samples > 1)

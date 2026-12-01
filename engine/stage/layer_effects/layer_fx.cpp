@@ -197,8 +197,8 @@ void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
     }
     if (wantShot) {
       st.shotSlot = screen_pool_acquire_layer(s, w, h, true, wantHdr);
-      st.shot = st.shotSlot->tex;
-      st.target = st.shotSlot->depthTarget;
+      st.shot = st.shotSlot ? st.shotSlot->tex : nullptr;
+      st.target = st.shotSlot ? st.shotSlot->depthTarget : nullptr;
     }
   }
   if (!outOk) {
@@ -211,8 +211,8 @@ void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
     }
     if (needOut) {
       st.outSlot = screen_pool_acquire_layer(s, w, h, false, wantHdr);
-      st.between[0] = st.outSlot->tex;
-      st.betweenTarget[0] = st.outSlot->colorTarget;
+      st.between[0] = st.outSlot ? st.outSlot->tex : nullptr;
+      st.betweenTarget[0] = st.outSlot ? st.outSlot->colorTarget : nullptr;
     }
   }
 }
@@ -519,12 +519,15 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
         });
     if (needsEndBackdrop) {
       backdropSlot = screen_pool_acquire_layer(s, w, h, false, wantHdr);
-      static const float kIdentityH[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-      screen_project_backdrop(
-          s, st.backdropTex, backdropSlot->colorTarget, w, h,
-          st.hasBackdropHomography ? st.backdropHomography : kIdentityH,
-          s.toneKeep);
-      st.backdropSrgb = backdropSlot->tex;
+      if (backdropSlot) {
+        static const float kIdentityH[12] = {1, 0, 0, 0, 0, 1,
+                                             0, 0, 0, 0, 1, 0};
+        screen_project_backdrop(
+            s, st.backdropTex, backdropSlot->colorTarget, w, h,
+            st.hasBackdropHomography ? st.backdropHomography : kIdentityH,
+            s.toneKeep);
+        st.backdropSrgb = backdropSlot->tex;
+      }
     }
   }
 
@@ -532,6 +535,12 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   // Choose the first output target by parity so the final pass always lands
   // directly in `st.between[0]` (the layer's single owned output texture).
   const size_t total = plan.size();
+  if (!st.between[0] || !st.betweenTarget[0] || (total > 1 && !scratchSlot)) {
+    st.backdropSrgb = nullptr;
+    if (backdropSlot) screen_pool_release_layer(s, backdropSlot);
+    if (scratchSlot) screen_pool_release_layer(s, scratchSlot);
+    return;
+  }
   for (size_t k = 0; k < total; ++k) {
     const bool toOut = ((total - k) % 2) == 1;
     RenderTarget* destRt =
@@ -644,7 +653,8 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
                   StepComposite::MaskExternal &&
               v) {
             maskSlot = screen_pool_acquire_layer(s, w, h, false, false);
-            if (screen_render_mesh_mask(s, comp.externalMaskMesh,
+            if (maskSlot &&
+                screen_render_mesh_mask(s, comp.externalMaskMesh,
                                         comp.externalMaskPlace, &v->getCamera(),
                                         maskSlot->colorTarget, w, h)) {
               maskTex = maskSlot->tex;

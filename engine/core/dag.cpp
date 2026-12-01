@@ -116,6 +116,10 @@ bool DagGraph::eval(uint32_t id) {
     return false;
   }
   n.visiting = true;
+  struct VisitingGuard {
+    bool& flag;
+    ~VisitingGuard() { flag = false; }
+  } guard{n.visiting};
   bool needsCompute =
       n.dirty || n.lastInputVersions.size() != n.inputs.size();
   for (size_t i = 0; i < n.inputs.size(); ++i) {
@@ -155,7 +159,6 @@ bool DagGraph::eval(uint32_t id) {
     ++n.computeCount;
     ++n.version;
   }
-  n.visiting = false;
   return needsCompute;
 }
 
@@ -198,7 +201,7 @@ std::vector<int> DagGraph::topological_layers(
 
 void DagGraph::release_transients() {
   for (DagNode& n : nodes_) {
-    if (n.retainOutput) continue;
+    if (!n.alive || n.retainOutput) continue;
     if (n.releaseTransient)
       n.releaseTransient();
     else if (n.kind == DagNodeKind::Effect && hooks_.onReleaseEffect)
@@ -210,10 +213,15 @@ void DagGraph::prune_unused(const std::set<std::string>& liveKeys) {
   for (auto it = byKey_.begin(); it != byKey_.end();) {
     if (liveKeys.find(it->first) == liveKeys.end()) {
       DagNode& dead = nodes_[it->second];
-      if (dead.releaseTransient)
-        dead.releaseTransient();
-      else if (dead.kind == DagNodeKind::Effect && hooks_.onReleaseEffect)
-        hooks_.onReleaseEffect(dead.layerId, dead.effectId);
+      if (dead.alive) {
+        if (dead.releaseTransient)
+          dead.releaseTransient();
+        else if (dead.kind == DagNodeKind::Effect && hooks_.onReleaseEffect)
+          hooks_.onReleaseEffect(dead.layerId, dead.effectId);
+      }
+      dead.alive = false;
+      dead.kind = DagNodeKind::External;
+      dead.retainOutput = true;
       dead.compute = nullptr;
       dead.releaseTransient = nullptr;
       dead.inputs.clear();
@@ -227,6 +235,12 @@ void DagGraph::prune_unused(const std::set<std::string>& liveKeys) {
 
 namespace {
 
+uint64_t double_bits(double v) {
+  uint64_t bits = 0;
+  std::memcpy(&bits, &v, sizeof(bits));
+  return bits;
+}
+
 bool hash_layer_externals(DagGraph& graph, const Layer& l, uint64_t timeKey,
                           DagLayerCache& lc) {
   bool anyChanged = false;
@@ -236,6 +250,10 @@ bool hash_layer_externals(DagGraph& graph, const Layer& l, uint64_t timeKey,
   mix_u64(transformHash, (uint64_t)l.space);
   mix_u64(transformHash, l.postProcess ? 1ull : 0ull);
   mix_u64(transformHash, (uint64_t)l.parent);
+  mix_u64(transformHash, double_bits(l.start));
+  mix_u64(transformHash, double_bits(l.duration));
+  mix_u64(sourceHash, double_bits(l.start));
+  mix_u64(sourceHash, double_bits(l.duration));
 
   bool animTransform = false;
   bool animSource = false;

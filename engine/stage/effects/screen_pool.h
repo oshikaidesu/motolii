@@ -8,8 +8,8 @@
 
 #include <atomic>
 #include <cstdint>
-#include <deque>
 #include <filesystem>
+#include <list>
 #include <map>
 #include <memory>
 #include <string>
@@ -104,9 +104,10 @@ struct StageFxCache {
   std::map<std::string, FusedScreen> fused;
   // Shared DEPTH24 textures keyed by (w << 32) | h.
   std::map<uint64_t, filament::Texture*> depths;
-  // Deques preserve pointer stability across push_back while slots are lent.
-  std::deque<PooledLayerSlot> layerSlots;
-  std::deque<PooledTarget> targets;
+  // Lists preserve pointer stability across push_back and middle erase while
+  // slots are lent to active layers.
+  std::list<PooledLayerSlot> layerSlots;
+  std::list<PooledTarget> targets;
   std::map<std::string, SharedSoundTex> sounds;
   SharedAudioLink audioLink;
   // Stage-shared flat 2D Canvas2D blit shaders ([0] = sRGB out, [1] = linear
