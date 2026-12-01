@@ -121,6 +121,9 @@ struct PointsSlot {
 // GPU ping-pong buffers and bound descriptor sets for one deformed mesh.
 struct PointsFx {
   filament::Engine* engine = nullptr;
+  // Read-only undeformed source buffers; never written by compute passes so
+  // multi-pass ping-pong never corrupts base geometry across frames.
+  interop::Buffer *srcPos = nullptr, *srcNrm = nullptr;
   interop::Buffer *posA = nullptr, *posB = nullptr;
   interop::Buffer *nrmA = nullptr, *nrmB = nullptr;
   interop::Buffer* tangents = nullptr;
@@ -145,6 +148,8 @@ struct PointsFx {
     slots.clear();
     interop::free_set(engine, framesA), framesA = nullptr;
     interop::free_set(engine, framesB), framesB = nullptr;
+    interop::free_buffer(engine, srcPos, true), srcPos = nullptr;
+    interop::free_buffer(engine, srcNrm, true), srcNrm = nullptr;
     interop::free_buffer(engine, posA, true), posA = nullptr;
     interop::free_buffer(engine, posB, true), posB = nullptr;
     interop::free_buffer(engine, nrmA, true), nrmA = nullptr;
@@ -257,6 +262,8 @@ void mesh_points_deform(Stage& s, Mesh* m,
     p.meshFrames = interop::buffer(s.engine, m->object[1]);
     p.meshUvs = interop::buffer(s.engine, m->object[2]);
     const uint32_t three = cap * 3 * (uint32_t)sizeof(float);
+    p.srcPos = interop::buffer(s.engine, Kind::STORAGE, three);
+    p.srcNrm = interop::buffer(s.engine, Kind::STORAGE, three);
     p.posA = interop::buffer(s.engine, Kind::STORAGE, three);
     p.posB = interop::buffer(s.engine, Kind::STORAGE, three);
     p.nrmA = interop::buffer(s.engine, Kind::STORAGE, three);
@@ -308,20 +315,20 @@ void mesh_points_deform(Stage& s, Mesh* m,
       tangents[4 * i + 2] = 2 * (q.x * q.z - q.w * q.y);
       tangents[4 * i + 3] = q.w < 0 ? -1.f : 1.f;
     }
-    interop::write(s.engine, p.posA, m->pos.data(), n * 3 * sizeof(float));
+    interop::write(s.engine, p.srcPos, m->pos.data(), n * 3 * sizeof(float));
     if (m->nrm.size() >= n) {
-      interop::write(s.engine, p.nrmA, m->nrm.data(), n * 3 * sizeof(float));
+      interop::write(s.engine, p.srcNrm, m->nrm.data(), n * 3 * sizeof(float));
     } else {
       std::vector<filament::math::float3> padded(n, {0.f, 0.f, 1.f});
       std::copy(m->nrm.begin(), m->nrm.end(), padded.begin());
-      interop::write(s.engine, p.nrmA, padded.data(), n * 3 * sizeof(float));
+      interop::write(s.engine, p.srcNrm, padded.data(), n * 3 * sizeof(float));
     }
     interop::write(s.engine, p.tangents, tangents.data(), n * 4 * sizeof(float));
     p.meshRev = m->revision;
   }
 
-  interop::Buffer* curPos = p.posA;
-  interop::Buffer* curNrm = p.nrmA;
+  interop::Buffer* curPos = p.srcPos;
+  interop::Buffer* curNrm = p.srcNrm;
   bool wroteNormals = false;
   std::vector<float> none;
 

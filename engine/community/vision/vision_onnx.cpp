@@ -85,9 +85,11 @@ bool vision_mask_onnx(const VisionSpec& spec, const uint8_t* rgba, int w, int h,
   return false;
 #else
   static std::mutex lock;
-  static std::map<std::string, std::unique_ptr<Ort::Session>> sessions;
   try {
+    // Declare Ort::Env before `sessions` so reverse-order static teardown
+    // destroys every Ort::Session while Ort::Env is still alive.
     static Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "motolii_vision");
+    static std::map<std::string, std::unique_ptr<Ort::Session>> sessions;
     Ort::Session* session = nullptr;
     {
       std::lock_guard<std::mutex> guard(lock);

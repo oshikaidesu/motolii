@@ -85,17 +85,24 @@ void CoreDocument::restore_with_bumped_versions(const Snapshot& target) {
   nextLayerId_ = target.nextLayerId;
   nextEffectId_ = target.nextEffectId;
 
+  bool structChanged = orderChanged || prevLayers.size() != layers_.size();
+
   // Bump versions for any layer/property/effect that differs from the previous
   // state so downstream Reactive DAG nodes strictly re-evaluate on rollback/undo.
   for (auto& [id, layer] : layers_) {
     const auto prevIt = prevLayers.find(id);
     if (prevIt == prevLayers.end()) {
+      structChanged = true;
       layer.version = ++versionClock_;
       for (auto& [k, prop] : layer.properties) prop.version = ++versionClock_;
       for (auto& fx : layer.effects) fx.version = ++versionClock_;
       continue;
     }
     const Layer& prev = prevIt->second;
+    if (layer.parent != prev.parent || layer.visible != prev.visible ||
+        layer.effects.size() != prev.effects.size()) {
+      structChanged = true;
+    }
     const bool metaChanged =
         layer.parent != prev.parent || layer.kind != prev.kind ||
         layer.name != prev.name || layer.space != prev.space ||
@@ -109,8 +116,18 @@ void CoreDocument::restore_with_bumped_versions(const Snapshot& target) {
       if (pIt == prev.properties.end() || !properties_equal(prop, pIt->second)) {
         prop.version = ++versionClock_;
         anyChanged = true;
+        if (is_dag_edge_prop(k)) structChanged = true;
       } else {
         prop.version = pIt->second.version;
+      }
+    }
+    if (!structChanged) {
+      for (const auto& [k, _] : prev.properties) {
+        if (is_dag_edge_prop(k) &&
+            layer.properties.find(k) == layer.properties.end()) {
+          structChanged = true;
+          break;
+        }
       }
     }
     for (size_t i = 0; i < layer.effects.size(); ++i) {
@@ -120,13 +137,14 @@ void CoreDocument::restore_with_bumped_versions(const Snapshot& target) {
           layer.effects[i].enabled != prev.effects[i].enabled) {
         layer.effects[i].version = ++versionClock_;
         anyChanged = true;
+        structChanged = true;
       } else {
         layer.effects[i].version = prev.effects[i].version;
       }
     }
     layer.version = anyChanged ? ++versionClock_ : prev.version;
   }
-  if (orderChanged || prevLayers.size() != layers_.size()) touch_structure();
+  if (structChanged) touch_structure();
   else touch_document();
 }
 

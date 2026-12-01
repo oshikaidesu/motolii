@@ -151,11 +151,13 @@ struct BehaviourRun {
     auto fin = [](double v) { return std::isfinite(v) ? v : 0.0; };
     const Key k{by, fin(t), n, fin(offset), fin(frequency), fin(apart), seed};
     if (const auto it = cache.find(k); it != cache.end()) return it->second;
+    // Resolve/reload JS function BEFORE taking a reference into `cache`, since
+    // fn_of() clears `cache` on hot-reload.
+    const JSValue fn = fn_of(type);
     // Keep multiple staggered timestamps cached within a frame; only prune when
     // the cache grows large across frames.
     if (cache.size() >= 4096) cache.clear();
     std::vector<double>& out = cache[k];
-    const JSValue fn = fn_of(type);
     if (!JS_IsFunction(cx, fn) || n <= 0) return out;
     JS_UpdateStackTop(rt);
     JSValue kObj = JS_NewObject(cx);

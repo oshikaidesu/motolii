@@ -76,13 +76,6 @@ backend::BufferDescriptor copied(const void* from, size_t bytes) {
 Stage open_stage(int w, int h) {
   Stage s{w, h};
   const char* backend = getenv("BACKEND");
-  // A Filament panic ends the app; Filament's own hook (utils/Panic.h) writes
-  // why before it does, from any thread.
-  utils::Panic::setPanicHandler(
-      [](void*, utils::Panic const& p) {
-        fprintf(stderr, "Filament panic: %s\n", p.what());
-      },
-      nullptr);
   s.engine = Engine::Builder()
                  .backend(backend && !strcmp(backend, "webgpu")
                               ? Engine::Backend::WEBGPU

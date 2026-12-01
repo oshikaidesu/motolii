@@ -244,11 +244,22 @@ bool film(Stage& s, const char* path, int frameCount,
 #endif
   FILE* to = popen(cmd.c_str(), "w");
   if (!to) return false;
+  // Filament keeps the alpha channel through post-processing only in
+  // translucent mode (see View.h); restore and close pipe even if pose() throws.
+  if (said.alpha) s.view->setBlendMode(View::BlendMode::TRANSLUCENT);
+  struct FilmGuard {
+    Stage& s;
+    bool alpha;
+    FILE*& pipe;
+    ~FilmGuard() {
+      if (alpha)
+        s.view->setBlendMode(s.transparentStage ? View::BlendMode::TRANSLUCENT
+                                                : View::BlendMode::OPAQUE);
+      if (pipe) pclose(pipe), pipe = nullptr;
+    }
+  } filmGuard{s, said.alpha, to};
   std::vector<uint8_t> pic((size_t)s.w * s.h * 4);
   s.by_clock = false;
-  // Filament keeps the alpha channel through post-processing only in
-  // translucent mode (see View.h).
-  if (said.alpha) s.view->setBlendMode(View::BlendMode::TRANSLUCENT);
   const int samples = std::max(1, said.blur);
   std::vector<uint32_t> sum(samples > 1 ? pic.size() : 0);
   bool cancelled = false;
@@ -285,10 +296,9 @@ bool film(Stage& s, const char* path, int frameCount,
             pic[j + c] = (uint8_t)std::min(255, (pic[j + c] * 255 + a / 2) / a);
     if (std::fwrite(pic.data(), 1, pic.size(), to) != pic.size()) break;
   }
-  if (said.alpha)
-    s.view->setBlendMode(s.transparentStage ? View::BlendMode::TRANSLUCENT
-                                            : View::BlendMode::OPAQUE);
-  const bool ok = pclose(to) == 0 && !cancelled;
+  FILE* closePipe = to;
+  to = nullptr;
+  const bool ok = pclose(closePipe) == 0 && !cancelled;
   // Cancellation: the partial file on disk is not useful, so it is removed.
   if (cancelled) std::remove(path);
   return ok;

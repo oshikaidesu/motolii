@@ -56,57 +56,67 @@ int motolii_export(Motolii* m, const char* mp4) {
     m->d->video_export.written_from = from;
     m->d->video_export.written_fraction.store(0.0, std::memory_order_relaxed);
     m->d->video_export.cancelled.store(false, std::memory_order_relaxed);
-    // Read render settings and sound descriptors while holding the project lock.
-    FilmWay way{(int)doc_number(*m->d, 0, "render_height", 0, 0),
-                wantedRate,
-                doc_number(*m->d, 0, "render_mbps", 0, 0),
-                (int)doc_number(*m->d, 0, "render_blur", 0, 0),
-                doc_number(*m->d, 0, "render_alpha", 0, 0) > 0.5};
-    way.hasSounds = true;
-    for (const auto& [who, tells] : m->s->sounding)
-      way.sounds.push_back(tells());
-    // RAII unlock guard guarantees the lock is re-acquired even if film() throws.
-    struct UnlockGuard {
-      std::recursive_timed_mutex& mtx;
-      explicit UnlockGuard(std::recursive_timed_mutex& l) : mtx(l) {
-        mtx.unlock();
+    // RAII guard ensures video_export state resets even if film() throws.
+    struct ExportStateGuard {
+      Motolii* m;
+      bool* wasCancelled;
+      ~ExportStateGuard() {
+        *wasCancelled =
+            m->d->video_export.cancelled.load(std::memory_order_relaxed);
+        m->d->video_export.writing = false;
+        m->d->video_export.written_from = 0.0;
+        m->d->video_export.written_fraction.store(0.0,
+                                                  std::memory_order_relaxed);
+        m->d->video_export.cancelled.store(false, std::memory_order_relaxed);
       }
-      ~UnlockGuard() { mtx.lock(); }
     };
-    int ok = 0;
+    bool was_cancelled = false;
+    bool wrote = false;
     {
-      UnlockGuard unlocked(m->d->lock);
-      ok = checked(
-          m,
-          film(
-              *m->s, mp4, frames,
-              [m, frames, from, exportRate](double done) {
-                std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
-                std::deque<std::function<void()>> todo;
-                {
-                  std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
-                  todo.swap(m->render_thread.asked);
-                }
-                for (auto& does : todo) does();
-                const double at = done * frames;
-                time_is(*m->s, from + (std::fabs(at - std::round(at)) < 1e-6
-                                           ? std::round(at)
-                                           : at) /
-                                          exportRate);
-                m->d->video_export.written_fraction.store(
-                    done, std::memory_order_relaxed);
-                return m->d->video_export.cancelled.load(
-                    std::memory_order_relaxed);
-              },
-              way),
-          "the file could not be written");
+      ExportStateGuard stateGuard{m, &was_cancelled};
+      // Read render settings and sound descriptors while holding the project lock.
+      FilmWay way{(int)doc_number(*m->d, 0, "render_height", 0, 0),
+                  wantedRate,
+                  doc_number(*m->d, 0, "render_mbps", 0, 0),
+                  (int)doc_number(*m->d, 0, "render_blur", 0, 0),
+                  doc_number(*m->d, 0, "render_alpha", 0, 0) > 0.5};
+      way.hasSounds = true;
+      for (const auto& [who, tells] : m->s->sounding)
+        way.sounds.push_back(tells());
+      // RAII unlock guard guarantees the lock is re-acquired even if film() throws.
+      struct UnlockGuard {
+        std::recursive_timed_mutex& mtx;
+        explicit UnlockGuard(std::recursive_timed_mutex& l) : mtx(l) {
+          mtx.unlock();
+        }
+        ~UnlockGuard() { mtx.lock(); }
+      };
+      {
+        UnlockGuard unlocked(m->d->lock);
+        wrote = film(
+            *m->s, mp4, frames,
+            [m, frames, from, exportRate](double done) {
+              std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
+              std::deque<std::function<void()>> todo;
+              {
+                std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
+                todo.swap(m->render_thread.asked);
+              }
+              for (auto& does : todo) does();
+              const double at = done * frames;
+              time_is(*m->s, from + (std::fabs(at - std::round(at)) < 1e-6
+                                         ? std::round(at)
+                                         : at) /
+                                        exportRate);
+              m->d->video_export.written_fraction.store(
+                  done, std::memory_order_relaxed);
+              return m->d->video_export.cancelled.load(
+                  std::memory_order_relaxed);
+            },
+            way);
+      }
     }
-    const bool was_cancelled =
-        m->d->video_export.cancelled.load(std::memory_order_relaxed);
-    m->d->video_export.writing = false;
-    m->d->video_export.written_from = 0.0;
-    m->d->video_export.written_fraction.store(0.0, std::memory_order_relaxed);
-    m->d->video_export.cancelled.store(false, std::memory_order_relaxed);
+    const int ok = checked(m, wrote, "the file could not be written");
     // Restore the time the preview was at before the export.
     time_is(*m->s, m->playback.now);
     // Set the message the app reads when the export returns 0, so that it can

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "base/hash.h"
+#include "gpu/screen_interop.h"
 #include "shelf/shelf_folders.h"
 
 namespace motolii {
@@ -108,6 +109,8 @@ void premultiply(std::vector<uint8_t>& px) {
 
 VisionFxRun::~VisionFxRun() {
   if (stage && stage->engine) {
+    const bool hadTex = read_tex != nullptr || out_tex != nullptr;
+    if (hadTex) interop::invalidate_textures(stage->engine);
     if (read_rt) stage->engine->destroy(read_rt);
     if (read_tex) stage->engine->destroy(read_tex);
     if (out_tex) stage->engine->destroy(out_tex);
@@ -143,6 +146,7 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
     return screen_place(s, from, to, w, h, nullptr);
 
   if (!r.read_tex || r.read_w != w || r.read_h != h) {
+    if (r.read_tex) interop::invalidate_textures(s.engine);
     if (r.read_rt) s.engine->destroy(r.read_rt), r.read_rt = nullptr;
     if (r.read_tex) s.engine->destroy(r.read_tex), r.read_tex = nullptr;
     r.read_tex =
@@ -244,7 +248,10 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
 
   const bool needTex = !r.out_tex || r.out_w != w || r.out_h != h;
   if (needTex) {
-    if (r.out_tex) s.engine->destroy(r.out_tex), r.out_tex = nullptr;
+    if (r.out_tex) {
+      interop::invalidate_textures(s.engine);
+      s.engine->destroy(r.out_tex), r.out_tex = nullptr;
+    }
     r.out_tex =
         Texture::Builder()
             .width(w)

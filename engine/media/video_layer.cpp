@@ -103,6 +103,7 @@ void video_found(GstElement*, GstPad* stream, gpointer film) {
 
 struct VideoProbe {
   bool heard = false;
+  bool hasSound = false;
   bool hasAlpha = false;
   gint64 duration = 0;
 };
@@ -187,6 +188,7 @@ VideoProbe video_probe(const char* file) {
       }
     }
     result.heard = sounds && !moving;
+    result.hasSound = sounds != nullptr;
     result.hasAlpha = hasAlpha;
     result.duration = (gint64)gst_discoverer_info_get_duration(info);
     gst_discoverer_stream_info_list_free(videoStreams);
@@ -252,6 +254,7 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
   // Detect audio-only and alpha-channel video files via the cached probe.
   const VideoProbe probed = video_probe(file);
   v->heard = probed.heard;
+  v->sound = probed.hasSound;
   v->hasAlpha = probed.hasAlpha;
   // Try hardware NV12 first for opaque video; use CPU RGBA path for alpha
   // video (ProRes 4444, WebM alpha, PNG/RLE MOV) or when hardware is full.

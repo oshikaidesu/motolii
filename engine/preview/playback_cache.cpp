@@ -242,7 +242,13 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
     s.view->setRenderTarget(k.target);
   }
   auto* pixels = new std::vector<uint8_t>((size_t)s.w * s.h * 4);
-  begins(s);
+  if (!begins(s)) {
+    if (!s.over) s.view->setRenderTarget(nullptr);
+    s.out = wasOut, s.drawTarget = wasInto;
+    s.now = playhead;
+    delete pixels;
+    return false;
+  }
   textures_of(s);
   s.renderer->readPixels(
       k.target, 0, 0, (uint32_t)s.w, (uint32_t)s.h,
