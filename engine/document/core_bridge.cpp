@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "document/cards.h"
 #include "document/document.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/value_at.h"
@@ -103,7 +104,7 @@ void rebuild_laid_order(DocMemStore& store) {
       if (const auto oit = kit->second.find("order"); oit != kit->second.end()) {
         for (size_t i = 0; i < oit->second.at.size(); ++i) {
           if (oit->second.at[i] == 0.0) {
-            ord = oit->second.value[i];
+            if (std::isfinite(oit->second.value[i])) ord = oit->second.value[i];
             break;
           }
         }
@@ -246,8 +247,10 @@ void sync_one_layer_from_store(Doc& d, int lid) {
     std::string eid = fx_entry_id(entry);
     if (eid.empty()) eid = "step_" + std::to_string(fxIdx);
     const std::string path = fx_entry_path(entry);
+    const std::string title = doc_fx_title(entry);
     const bool enabled = offSet.find(entry) == offSet.end() &&
-                         offSet.find(path) == offSet.end();
+                         offSet.find(path) == offSet.end() &&
+                         offSet.find(title) == offSet.end();
     effects.push_back({eid, path, enabled, 1});
     ++fxIdx;
   }

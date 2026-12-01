@@ -996,11 +996,18 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e) {
             s.engine->getRenderableManager().getInstance(made.thing), 0xFF,
             0x02);
   }
-  // -1 when transparent.
-  e.st.ground =
-      d.look.backdropIs.size() == 6
-          ? (int)std::strtol(d.look.backdropIs.c_str(), nullptr, 16)
-          : -1;
+  // -1 when transparent; parse solid hex from either "RRGGBB" or "col:RRGGBB|...".
+  e.st.ground = -1;
+  if (d.look.backdropIs.size() == 6) {
+    e.st.ground = (int)std::strtol(d.look.backdropIs.c_str(), nullptr, 16);
+  } else if (d.look.backdropIs.rfind("col:", 0) == 0) {
+    const size_t sep = d.look.backdropIs.find('|', 4);
+    const std::string hex =
+        d.look.backdropIs.substr(4, sep == std::string::npos ? std::string::npos
+                                                             : sep - 4);
+    if (hex.size() == 6)
+      e.st.ground = (int)std::strtol(hex.c_str(), nullptr, 16);
+  }
   // Batch-evaluate all GPU effect user parameters under one `d.lock` using
   // precomputed keys (avoiding per-parameter mutex + path stem parsing) and
   // compute the stack's exact bounded spill margin before aiming the view.

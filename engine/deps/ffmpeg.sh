@@ -37,8 +37,8 @@ case "$(uname -s)" in
         CONFIGURE=(--prefix=$OUT ${CONFIGURE[2,-1]} --toolchain=msvc --arch=x86_64 --enable-mediafoundation --enable-d3d11va
                    --extra-cflags=-I$(cygpath -m $GSTREAMER_SHORT/include) --extra-ldflags=-LIBPATH:$(cygpath -m $SRC/zlib))
         unset CFLAGS CC CXX AR   # (build.sh's are clang's, for deps/ built by hand: FFmpeg picks MSVC's itself)
-        # MSYS2 GNU make + awk strips a backslash inside FFmpeg's -showIncludes DEPCMD; clean builds need no .d files.
-        MAKE_EXTRA=(DEPCMD= CC_DEPFLAGS=)
+        # MSYS2 GNU make + awk strips a backslash inside FFmpeg's -showIncludes CCDEP; clean builds need no .d files.
+        MAKE_EXTRA=(CCDEP= CXXDEP= ASDEP= CC_DEPFLAGS= CXX_DEPFLAGS=)
         cpus=$NUMBER_OF_PROCESSORS ;;
     *) echo "ffmpeg: this script does not build on $(uname -s): see docs/engine/PACKAGING.md"; exit 1 ;;
 esac

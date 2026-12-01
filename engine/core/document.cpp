@@ -102,7 +102,8 @@ void CoreDocument::restore_with_bumped_versions(const Snapshot& target) {
         layer.postProcess != prev.postProcess || layer.start != prev.start ||
         layer.duration != prev.duration || layer.visible != prev.visible ||
         layer.effects.size() != prev.effects.size();
-    bool anyChanged = metaChanged;
+    bool anyChanged =
+        metaChanged || prev.properties.size() != layer.properties.size();
     for (auto& [k, prop] : layer.properties) {
       const auto pIt = prev.properties.find(k);
       if (pIt == prev.properties.end() || !properties_equal(prop, pIt->second)) {
@@ -366,9 +367,11 @@ bool CoreDocument::set_visible(int layerId, bool visible) {
 bool CoreDocument::set_number(int layerId, const std::string& name,
                               double value) {
   auto it = layers_.find(layerId);
-  if (it == layers_.end() || name.empty()) return false;
-  Property& prop = it->second.properties[name];
-  if (!prop.isWord && prop.keyframes.empty() && prop.number == value)
+  if (it == layers_.end() || name.empty() || !std::isfinite(value))
+    return false;
+  if (const auto pit = it->second.properties.find(name);
+      pit != it->second.properties.end() && !pit->second.isWord &&
+      pit->second.keyframes.empty() && pit->second.number == value)
     return true;
   before_mutation();
   Property& p = layers_.at(layerId).properties[name];
@@ -389,8 +392,10 @@ bool CoreDocument::set_word(int layerId, const std::string& name,
                             const std::string& value) {
   auto it = layers_.find(layerId);
   if (it == layers_.end() || name.empty()) return false;
-  Property& prop = it->second.properties[name];
-  if (prop.isWord && prop.word == value) return true;
+  if (const auto pit = it->second.properties.find(name);
+      pit != it->second.properties.end() && pit->second.isWord &&
+      pit->second.word == value)
+    return true;
   before_mutation();
   Property& p = layers_.at(layerId).properties[name];
   p.isWord = true;
@@ -409,7 +414,9 @@ bool CoreDocument::set_keyframe(int layerId, const std::string& name,
                                 double time, double value,
                                 const std::string& easing) {
   auto it = layers_.find(layerId);
-  if (it == layers_.end() || name.empty()) return false;
+  if (it == layers_.end() || name.empty() || !std::isfinite(time) ||
+      !std::isfinite(value))
+    return false;
   before_mutation();
   Property& p = layers_.at(layerId).properties[name];
   p.isWord = false;

@@ -80,7 +80,9 @@ void evaluate_bevel(Doc& d, int layer, DocShownLayer& t, double now) {
     // The Step bevel on text with strokes has one stair per stroke band, each
     // as wide as the band. Bevel Depth is the height.
     const bool banded = doc_bevel(d, layer) == 5 && drawn.bands.w > 0.f;
-    const float most = banded ? drawn.bands[(int)drawn.bands.w - 1] : 1.f;
+    const int bandIdx = std::clamp((int)drawn.bands.w - 1, 0, 2);
+    const float rawMost = banded ? drawn.bands[bandIdx] : 1.f;
+    const float most = rawMost > 1e-6f ? rawMost : 1.f;
     const float across =
         banded ? most * 2.f * drawn.boxed.x / (float)drawn.edgeW : told;
     const float4 cut{across, std::min(through, drawn.boxed.z),

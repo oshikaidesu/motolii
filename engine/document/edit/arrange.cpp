@@ -58,7 +58,8 @@ bool doc_move_seen(Doc& d, int layer, double dx, double dy, double now) {
 
 bool doc_seen_box(Doc& d, int layer, double now, double* box) {
   double around[128], cover[4];
-  if (!d.on_stage.shown[layer].in) return false;
+  const auto it = d.on_stage.shown.find(layer);
+  if (it == d.on_stage.shown.end() || !it->second.in) return false;
   const int n = doc_outline(d, layer, now, around);
   if (n > 2) {
     box[0] = box[2] = around[0], box[1] = box[3] = around[1];
@@ -268,6 +269,10 @@ int doc_outline(Doc& d, int layer, double now, double* xy) {
                                              corner & 2 ? half.y : -half.y,
                                              corner & 4 ? deep : -deep, 1.0})
                           .xyz));
+  std::erase_if(p, [](const math::double2& pt) {
+    return !std::isfinite(pt.x) || !std::isfinite(pt.y);
+  });
+  if (p.empty()) return 0;
   std::sort(p.begin(), p.end(),
             [](const math::double2& a, const math::double2& b) {
               return a.x < b.x || (a.x == b.x && a.y < b.y);

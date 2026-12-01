@@ -452,17 +452,19 @@ void doc_look(Doc& d) {
     if (!sky && hdrFile.empty()) {
       auto& kept = d.look.skyBytes;
       kept.push_back(read_bytes("out/" + which + "/" + which + "_skybox.ktx"));
-      if (!kept.back().empty())
-        if (Texture* tex = ktxreader::Ktx1Reader::createTexture(
-                s.engine,
-                new image::Ktx1Bundle(kept.back().data(),
-                                      (uint32_t)kept.back().size()),
-                false))
+      if (!kept.back().empty()) {
+        auto* bundle = new image::Ktx1Bundle(kept.back().data(),
+                                             (uint32_t)kept.back().size());
+        if (Texture* tex =
+                ktxreader::Ktx1Reader::createTexture(s.engine, bundle, false))
           sky = Skybox::Builder()
                     .environment(tex)
                     .intensity(d.look.roomLight)
                     .showSun(true)
                     .build(*s.engine);
+        else
+          delete bundle;
+      }
     }
     if (sky) sky->setLayerMask(0xFF, 0x01);
     s.scene->setSkybox(sky);
