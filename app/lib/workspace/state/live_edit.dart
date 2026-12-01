@@ -186,15 +186,24 @@ class LiveEdit {
     }
     _going = true;
     var shown = 0;
-    final layers = {...writes(m)};
-    if (layers.length > 1) {
-      final show = keysOnly ? 'show_keys_layers' : 'show_layers';
-      shown = m.later(show, word: layers.join(' '));
-    } else {
-      final show = keysOnly ? 'show_keys' : 'show';
-      for (final t in layers.ifEmpty(0)) {
-        shown = m.later(show, layer: t);
+    try {
+      final layers = {...writes(m)};
+      if (layers.length > 1) {
+        final show = keysOnly ? 'show_keys_layers' : 'show_layers';
+        shown = m.later(show, word: layers.join(' '));
+      } else {
+        final show = keysOnly ? 'show_keys' : 'show';
+        for (final t in layers.ifEmpty(0)) {
+          shown = m.later(show, layer: t);
+        }
       }
+    } catch (_) {
+      _going = false;
+      rethrow;
+    }
+    if (shown <= 0) {
+      _going = false;
+      return;
     }
     ws.after(shown, (_, _) {
       _going = false;
@@ -233,6 +242,9 @@ class LiveEdit {
     carryStart.clear();
     scrubbing.value = false;
   }
+
+  /// Releases the scrubbing notifier when the workspace controller disposes.
+  void dispose() => scrubbing.dispose();
 
   /// Takes the whole gesture back — carry or live writes — and returns whether there was one.
   bool cancel() {

@@ -298,32 +298,43 @@ CardCustomUi? cardCustomUiOf(
   final uiFile = m.cardUiFile(codeSource(code.word));
   if (uiFile.isEmpty) return null;
   final presetBucket = 'card_$title';
-  Map<String, Object?> layerMap(int id) {
+  Map<String, Object?> layerMap(Motolii cur, int id) {
     final fps = WorkspaceController.fps.toDouble();
-    final at = m.now;
+    final at = cur.now;
     final selSet = ws.many.isNotEmpty ? ws.many.toSet() : {?ws.selected};
     final hasMomentNow =
-        m.timeLayout.isNotEmpty || m.momentSnapshot['now'] != null;
+        cur.timeLayout.isNotEmpty || cur.momentSnapshot['now'] != null;
     return _panelLayerMap(
       ws,
-      m,
+      cur,
       id,
       at,
       selSet: selSet,
       fps: fps,
-      pt: m.point,
+      pt: cur.point,
       compW: ArtGeometry.comp.width,
       compH: ArtGeometry.comp.height,
       hasMomentNow: hasMomentNow,
     );
   }
 
+  Motolii? liveEngine() {
+    final cur = ws.inside;
+    return (cur != null && !cur.isClosed) ? cur : null;
+  }
+
   return (
     uiFile: uiFile,
-    render: (ctxJson) => m.cardUiRender(uiFile, ctxJson),
-    action: (actionJson, ctxJson) =>
-        m.cardUiAction(uiFile, actionJson, ctxJson),
+    render: (ctxJson) {
+      final cur = liveEngine();
+      return cur == null ? '' : cur.cardUiRender(uiFile, ctxJson);
+    },
+    action: (actionJson, ctxJson) {
+      final cur = liveEngine();
+      return cur == null ? '' : cur.cardUiAction(uiFile, actionJson, ctxJson);
+    },
     liveSignal: () {
+      final cur = liveEngine();
       final fps = WorkspaceController.fps > 0
           ? WorkspaceController.fps.toDouble()
           : 60.0;
@@ -331,25 +342,29 @@ CardCustomUi? cardCustomUiOf(
       return (
         time: at,
         fps: fps,
-        audio: m.soundSpectrum(at),
-        waveform: _waveformFor(ws, at),
+        audio: cur == null ? const <double>[] : cur.soundSpectrum(at),
+        waveform: cur == null ? const <double>[] : _waveformFor(ws, at),
         strikes: [for (final f in ws.strikes) f / fps],
       );
     },
-    contextExtra: () => {
-      'layer': layerMap(thing),
-      'layers': [for (final l in ws.layers) layerMap(l.id)],
-      'duration': WorkspaceController.duration,
-      'bpm': m.value(0, 'bpm', 0) ?? 0.0,
-      'marks': [
-        for (final (at, name) in m.marks) {'time': at, 'name': name},
-      ],
-      'presets': readPanelPresets(presetBucket),
-      'comp': {
-        'width': ArtGeometry.comp.width,
-        'height': ArtGeometry.comp.height,
-        'point': m.point,
-      },
+    contextExtra: () {
+      final cur = liveEngine();
+      if (cur == null) return const <String, Object?>{};
+      return {
+        'layer': layerMap(cur, thing),
+        'layers': [for (final l in ws.layers) layerMap(cur, l.id)],
+        'duration': WorkspaceController.duration,
+        'bpm': cur.value(0, 'bpm', 0) ?? 0.0,
+        'marks': [
+          for (final (at, name) in cur.marks) {'time': at, 'name': name},
+        ],
+        'presets': readPanelPresets(presetBucket),
+        'comp': {
+          'width': ArtGeometry.comp.width,
+          'height': ArtGeometry.comp.height,
+          'point': cur.point,
+        },
+      };
     },
     applyOps: (List<PanelOp> ops, String? notice) {
       if (notice != null && notice.isNotEmpty) ws.notice = notice;

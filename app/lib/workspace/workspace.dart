@@ -15,7 +15,7 @@ import 'package:motolii/storage/flutter_reload.dart'
 import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
 import 'package:motolii/storage/motolii_pack.dart' show isMotoliiPackPath;
 import 'package:motolii/storage/pasteboard_files.dart'
-    show clipboardFilePaths, drainOpenedFiles, onDroppedFiles;
+    show clipboardFilePaths, drainOpenedFiles, onDroppedFiles, onDroppedPayload;
 import 'package:motolii/workspace/state/pack_service.dart'
     show importPacksIntoWorkspace;
 import 'package:motolii/storage/project_files.dart' show projectFilesIn;
@@ -70,6 +70,9 @@ class WorkspaceState extends State<Workspace> {
   final _session = ProjectSession();
   // Watches the user's own effects folder.
   StreamSubscription<String>? _own;
+
+  // Monotonic navigation epoch: supersedes overlapping open()/_join() calls across awaits.
+  int _openEpoch = 0;
 
   String? documentPath;
 
@@ -159,13 +162,15 @@ class WorkspaceState extends State<Workspace> {
       // Do not silently destroy the engine while a video export is writing to disk.
       return;
     }
+    final epoch = ++_openEpoch;
     _own?.cancel();
     _own = null;
     ws.detach();
     await _session.closeAsync();
+    if (!mounted || epoch != _openEpoch) return;
     _overlayGen++;
     _entry = _newEntry();
-    return _join(doc);
+    return _join(doc, epoch: epoch);
   }
 
   /// Triggers Flutter's cross-platform Hot Reload (default) or Hot Restart (`restart: true`) via VM Service.
@@ -251,7 +256,10 @@ class WorkspaceState extends State<Workspace> {
   Future<bool> _render() async {
     final doc = documentPath;
     if (!projectOpen(ws) || doc == null) return false;
-    final mp4 = ws.renderTo ?? '${doc.substring(0, doc.lastIndexOf('.'))}.mp4';
+    final dot = doc.lastIndexOf('.');
+    final slash = doc.lastIndexOf('/');
+    final base = dot > slash ? doc.substring(0, dot) : doc;
+    final mp4 = ws.renderTo ?? '$base.mp4';
     ws.renderTo = null;
     final name = mp4.split('/').last;
     ws.playing = false;
@@ -271,8 +279,12 @@ class WorkspaceState extends State<Workspace> {
         );
       }
     });
-    final done = await exportVideoTo(ws, mp4);
-    poll.cancel();
+    late final bool done;
+    try {
+      done = await exportVideoTo(ws, mp4);
+    } finally {
+      poll.cancel();
+    }
     if (mounted) {
       final cancelled = !done && stageError(ws) == 'cancelled';
       ws.notices.finishProgress(
@@ -351,7 +363,10 @@ class WorkspaceState extends State<Workspace> {
   void exportFrame() {
     final doc = documentPath;
     if (!projectOpen(ws) || doc == null) return;
-    final png = '${doc.substring(0, doc.lastIndexOf('.'))}_${ws.frame}.png';
+    final dot = doc.lastIndexOf('.');
+    final slash = doc.lastIndexOf('/');
+    final base = dot > slash ? doc.substring(0, dot) : doc;
+    final png = '${base}_${ws.frame}.png';
     ws.notice = stageTakeStill(ws, png)
         ? 'Written: ${png.split('/').last}'
         : 'Not written: ${stageErrorWithHint(ws)}';
@@ -379,13 +394,14 @@ class WorkspaceState extends State<Workspace> {
   }
 
   late final keymap = Keymap.load();
-  Future<void> _join(String doc) async {
+  Future<void> _join(String doc, {int? epoch}) async {
+    final myEpoch = epoch ?? ++_openEpoch;
     // Ensure any native engine left running across an external hot restart is shut down before opening a new one.
     await ProjectSession.releaseLeaked();
-    if (!mounted) return;
+    if (!mounted || myEpoch != _openEpoch) return;
     if (!_session.open(doc)) {
       // Never strand the user on a dead blank canvas if opening a project fails.
-      if (mounted) {
+      if (mounted && myEpoch == _openEpoch) {
         ws.notice = 'Could not open ${doc.split('/').last}';
         setState(() {
           _openFailed = true;
@@ -402,7 +418,10 @@ class WorkspaceState extends State<Workspace> {
         .invokeMethod<void>('note', doc)
         .catchError((_) {});
     final id = await _session.texture();
-    if (!mounted) return;
+    if (!mounted || myEpoch != _openEpoch) {
+      if (!mounted) _session.close();
+      return;
+    }
     if (id >= 0) ws.stageTexture = id;
     ws
       ..document = doc.split('/').last
@@ -421,6 +440,7 @@ class WorkspaceState extends State<Workspace> {
       };
     _session.joinInto(ws);
     // Live-reload when the user's effects folder or an element file changes.
+    _own?.cancel();
     _own = EffectTiles.watch(
       ws,
       () {
@@ -443,7 +463,10 @@ class WorkspaceState extends State<Workspace> {
 
   @override
   void dispose() {
+    _openEpoch++;
     keepPoster();
+    onDroppedPayload(null);
+    MotoliiMcpBridge.instance.detach(ws);
     FocusManager.instance.removeListener(_keepKeys);
     ws.on[WorkspaceAspect.document]!.removeListener(_rebuildMenus);
     _windowFocus.dispose();

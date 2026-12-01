@@ -254,10 +254,11 @@ void drivePropByBehaviour(
   final m = ws.inside;
   if (m == null) return;
   ws.after(m.later('add', name: 'behaviour', word: behaviour), null, (made) {
-    if (made <= 0) return;
+    if (made <= 0 || !identical(ws.inside, m) || m.isClosed) return;
     ws.after(
       m.later('set', layer: t, name: '${prop}_by', number: made.toDouble()),
       (_, _) {
+        if (!identical(ws.inside, m) || m.isClosed) return;
         ws.select(made);
         ws.reread();
       },

@@ -9,6 +9,7 @@ import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/workspace/state/beats.dart';
 import 'package:motolii/workspace/state/composition_settings.dart';
 import 'package:motolii/workspace/state/drawing_inks.dart';
+import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/live_edit.dart';
 import 'package:motolii/workspace/state/notices.dart';
@@ -119,16 +120,24 @@ class WorkspaceController extends ChangeNotifier {
 
   /// Detaches the current engine before closing it so widgets stop reading it across async project switches.
   void detach() {
+    cancelTryOn();
     playhead.playing = false;
+    playhead.strikes = const [];
     trying = false;
+    _recentActivity.clear();
+    layout.view.remove('stage.isolate');
     live.reset();
     project.detach();
   }
 
   /// Connects the window to the engine [inside], resetting session-scoped state from any prior project.
   void join(Motolii inside) {
+    cancelTryOn();
     playhead.playing = false;
+    playhead.strikes = const [];
     trying = false;
+    _recentActivity.clear();
+    layout.view.remove('stage.isolate');
     live.reset();
     selection.reset();
     folds.reset();
@@ -187,7 +196,9 @@ class WorkspaceController extends ChangeNotifier {
 
   @override
   void dispose() {
+    cancelTryOn();
     live.cancel();
+    live.dispose();
     project.dispose();
     notices.dispose();
     playhead.dispose();

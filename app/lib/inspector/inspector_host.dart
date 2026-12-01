@@ -98,6 +98,7 @@ class _InspectorHostState extends State<InspectorHost> {
     final was = oldWidget.layer, now = widget.layer;
     if (was.kind != now.kind ||
         !listEquals(_shapeOf(was.cards), _shapeOf(now.cards))) {
+      _sync.clearPending();
       doc.dispose();
       doc = _make();
       _tick++;
@@ -139,6 +140,8 @@ class _InspectorHostState extends State<InspectorHost> {
   @override
   void dispose() {
     widget.live.removeListener(_atMoment);
+    _sync.onUnwatched = null;
+    _sync.clearPending();
     doc.dispose();
     super.dispose();
   }

@@ -10,21 +10,21 @@ extension _McpSceneTools on MotoliiMcpBridge {
     // Fast by default: return live JSON + spatial ASCII grid in 0ms; capture
     // a stage PNG only when `preview: true` is explicitly requested.
     final wantPreview = args['preview'] == true;
-    var frames = <({double at, String path, String data, String mimeType})>[];
-    if (wantPreview) {
-      final atArg = args['at'] is num ? (args['at'] as num).toDouble() : null;
-      frames = await _serialized(
-        () => _captureFrames(
-          ws,
-          [atArg],
-          'scene',
-          restorePlayhead: true,
-          encodeBase64: includeImages,
-        ),
-      );
-    }
-    final scene = jsonDecode(customPanelCtxJson(ws, const {})) as Map;
-    final spatial = sceneSpatialGrid(ws);
+    final atArg = args['at'] is num ? (args['at'] as num).toDouble() : null;
+    final (frames, scene, spatial) = await _serialized(() async {
+      final captured = wantPreview
+          ? await _captureFrames(
+              ws,
+              [atArg],
+              'scene',
+              restorePlayhead: true,
+              encodeBase64: includeImages,
+            )
+          : <({double at, String path, String data, String mimeType})>[];
+      final decoded = jsonDecode(customPanelCtxJson(ws, const {})) as Map;
+      final grid = sceneSpatialGrid(ws);
+      return (captured, decoded, grid);
+    });
     if (spatial.isNotEmpty) scene['spatialGrid'] = spatial;
     final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
     final (workFrom, workTo) = ws.work;

@@ -21,6 +21,7 @@ class ProjectSession {
 
   /// Opens [doc] in the engine, creating it if it does not exist. False when the engine cannot open it.
   bool open(String doc) {
+    if (_engine != null) close();
     _engine = Motolii.open(doc);
     if (_engine case final m?) {
       final saved = WindowFile.get('PlaybackLoop');

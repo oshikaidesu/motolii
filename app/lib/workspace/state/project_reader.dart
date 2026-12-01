@@ -64,12 +64,20 @@ class ProjectReader {
 
   Motolii? get inside => _inside;
 
-  /// Clears the open engine reference before closing it so no widget reads freed native buffers.
+  /// Clears the open engine reference and cached document state before closing it so no widget reads stale/freed buffers.
   void detach() {
     _inside?.listener = null;
     _inside = null;
     _afters = 0;
     stageTexture = null;
+    layers.clear();
+    _lastSnap.clear();
+    _place.clear();
+    _byId.clear();
+    _holding = const {};
+    _listed = null;
+    lastChange = null;
+    if (!_gone) kept.value = const [];
   }
 
   void join(Motolii inside) {
@@ -532,11 +540,15 @@ class ProjectReader {
     void Function(int answer)? got,
   ]) {
     final m = _inside;
-    if (m == null) return;
+    if (m == null) {
+      then?.call(false, 'closed');
+      return;
+    }
     _afters++;
     m.answered(ticket).then((r) {
       if (_gone || !identical(_inside, m)) {
         _afters = math.max(0, _afters - 1);
+        then?.call(false, 'detached');
         return;
       }
       final (a, why) = r;

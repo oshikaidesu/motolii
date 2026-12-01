@@ -92,6 +92,7 @@ void layFilesInOrder(
   }
   ws.after(m.later('together'));
   Future.wait(made).then((ids) {
+    if (!identical(ws.inside, m) || m.isClosed) return;
     final all = [
       for (final i in ids)
         if (i > 0) i,

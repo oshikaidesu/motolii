@@ -35,7 +35,7 @@ import 'package:motolii/storage/agent/agent_mcp_transport.dart';
 import 'package:motolii/storage/agent/reference_intake.dart'
     show ReferenceIntakeResult, fetchReferenceFromUrl;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
-    show listFilesIn, makeFolder, readTextIfThere;
+    show deleteFile, listFilesIn, makeFolder, readTextIfThere;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/storage/shelf/shelf_tags_file.dart'
     show ownTagsOf, updateOwnTags;
@@ -139,6 +139,11 @@ class MotoliiMcpBridge {
     if (ws.inside != null && _transport == null && _starting == null) {
       unawaited(ensureServer(ws));
     }
+  }
+
+  /// Releases the reference to a disposing [WorkspaceController] so it can be garbage-collected.
+  void detach(WorkspaceController ws) {
+    if (identical(_ws, ws)) _ws = null;
   }
 
   /// Ensures the local HTTP MCP server is running and returns the ACP
@@ -567,7 +572,8 @@ class MotoliiMcpBridge {
     Set<int> trackCenters = const {},
     Map<int, List<(double, double)>>? outCenters,
   }) async {
-    final m = ws.inside!;
+    final m = ws.inside;
+    if (m == null || m.isClosed) return const [];
     final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
     final origFrame = ws.frame;
     final origSec = origFrame / fps;
@@ -575,68 +581,87 @@ class MotoliiMcpBridge {
     makeFolder(dir);
     final out = <({double at, String path, String data, String mimeType})>[];
     var moved = false;
-    for (var i = 0; i < timestamps.length; i++) {
-      final sec = timestamps[i];
-      if (sec != null) {
-        moved = true;
-        if (!restorePlayhead) ws.frame = (sec * fps).round();
-        m.at(sec);
-      }
-      final file =
-          '$dir/${prefix}_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_$i.png';
-      // motolii_still executes synchronously on the render thread after
-      // motolii_at, so no blind sleep is needed before capturing.
-      if (!m.still(file)) continue;
-      // Sample visual centers on start + midpoint + end (at most 3 frames) via
-      // lightweight m.changes() to catch orbit drift without full UI rebuilds.
-      final checkCenter =
-          outCenters != null &&
-          trackCenters.isNotEmpty &&
-          (i == 0 || i == timestamps.length ~/ 2 || i == timestamps.length - 1);
-      if (checkCenter) {
-        m.changes();
+    try {
+      for (var i = 0; i < timestamps.length; i++) {
+        if (!identical(ws.inside, m) || m.isClosed) break;
+        final sec = timestamps[i];
         if (sec != null) {
-          for (
-            var retry = 0;
-            retry < 3 && (m.now - sec).abs() > 0.5 / fps;
-            retry++
-          ) {
-            await Future<void>.delayed(const Duration(milliseconds: 16));
-            m.changes();
+          moved = true;
+          if (!restorePlayhead) ws.frame = (sec * fps).round();
+          m.at(sec);
+        }
+        final file =
+            '$dir/${prefix}_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_$i.png';
+        // motolii_still executes synchronously on the render thread after
+        // motolii_at, so no blind sleep is needed before capturing.
+        if (!m.still(file)) continue;
+        // Sample visual centers on start + midpoint + end (at most 3 frames) via
+        // lightweight m.changes() to catch orbit drift without full UI rebuilds.
+        final checkCenter =
+            outCenters != null &&
+            trackCenters.isNotEmpty &&
+            (i == 0 ||
+                i == timestamps.length ~/ 2 ||
+                i == timestamps.length - 1);
+        if (checkCenter) {
+          m.changes();
+          if (sec != null) {
+            for (
+              var retry = 0;
+              retry < 3 && (m.now - sec).abs() > 0.5 / fps;
+              retry++
+            ) {
+              await Future<void>.delayed(const Duration(milliseconds: 16));
+              if (!identical(ws.inside, m) || m.isClosed) break;
+              m.changes();
+            }
+          }
+          if (!identical(ws.inside, m) || m.isClosed) break;
+          for (final id in trackCenters) {
+            final r = layerStageRect(ws, id);
+            if (r != null) {
+              final cx = (r['left']! + r['right']!) * 0.5;
+              final cy = (r['bottom']! + r['top']!) * 0.5;
+              (outCenters[id] ??= []).add((cx, cy));
+            }
           }
         }
-        for (final id in trackCenters) {
-          final r = layerStageRect(ws, id);
-          if (r != null) {
-            final cx = (r['left']! + r['right']!) * 0.5;
-            final cy = (r['bottom']! + r['top']!) * 0.5;
-            (outCenters[id] ??= []).add((cx, cy));
+        if (encodeBase64) {
+          final img = await downscalePngForVision(file);
+          if (img != null) {
+            out.add((
+              at: sec ?? (ws.frame / fps),
+              path: file,
+              data: img.data,
+              mimeType: img.mimeType,
+            ));
           }
-        }
-      }
-      if (encodeBase64) {
-        final img = await downscalePngForVision(file);
-        if (img != null) {
+        } else {
           out.add((
             at: sec ?? (ws.frame / fps),
             path: file,
-            data: img.data,
-            mimeType: img.mimeType,
+            data: '',
+            mimeType: 'image/png',
           ));
         }
-      } else {
-        out.add((
-          at: sec ?? (ws.frame / fps),
-          path: file,
-          data: '',
-          mimeType: 'image/png',
-        ));
       }
-    }
-    if (restorePlayhead && moved) {
-      ws.frame = origFrame;
-      m.at(origSec);
-      ws.reread();
+    } finally {
+      if (restorePlayhead && moved && identical(ws.inside, m) && !m.isClosed) {
+        ws.frame = origFrame;
+        m.at(origSec);
+        ws.reread();
+      }
+      // Keep the most recent 40 temporary MCP captures so disk usage stays bounded.
+      try {
+        final existing = listFilesIn(dir)
+            .where((p) => p.endsWith('.png'))
+            .toList();
+        if (existing.length > 40) {
+          for (final old in existing.take(existing.length - 40)) {
+            deleteFile(old);
+          }
+        }
+      } catch (_) {}
     }
     return out;
   }
