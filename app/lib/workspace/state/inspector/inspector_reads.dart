@@ -68,7 +68,7 @@ bool isColourPartOf(WorkspaceController ws, String n) =>
 
 /// The keyframe state of value [name] of layer [t] at [at], as an index into the inspector's KeyframeState (Motolii.keyed).
 int keyedStateAt(WorkspaceController ws, int t, String name, double at) =>
-    ws.inside!.keyed(t, name, at);
+    ws.inside?.keyed(t, name, at) ?? 0;
 
 /// The values on the cards of layer [t] that can take keyframes, mapping the inspector's id to the document's name.
 Map<String, String> keyableValuesOf(WorkspaceController ws, int t) {

@@ -17,21 +17,24 @@ String? elementFile(WorkspaceController ws, String name) =>
     elementsOf(ws).where((e) => e.$1 == name).firstOrNull?.$2;
 
 /// The folder that holds the engine's recipes, where the motion previews of the scripts are made.
-String recipeHome(WorkspaceController ws) => folderTwoUp(ws.inside!.libPath);
+String recipeHome(WorkspaceController ws) {
+  final m = ws.inside;
+  return m == null ? '' : folderTwoUp(m.libPath);
+}
 
 /// Runs create script [name] at the playhead, as one undo step. Returns its ticket.
 int makeRecipe(WorkspaceController ws, String name) =>
-    ws.inside!.later('create', word: name);
+    ws.inside?.later('create', word: name) ?? 0;
 
 /// Adds a layer named [name] from [word] (its kind or file). Returns its ticket.
 int addLayer(WorkspaceController ws, String name, String word) =>
-    ws.inside!.later('add', name: name, word: word);
+    ws.inside?.later('add', name: name, word: word) ?? 0;
 
 /// Adds the saved element in [file] at [at] seconds. Returns its ticket.
 int addElement(WorkspaceController ws, String file, double at) =>
-    ws.inside!.later('element', word: file, number: at);
+    ws.inside?.later('element', word: file, number: at) ?? 0;
 
 /// Makes a layer from the code in [file] through the adapter of what it was written for, with [layer] (the picked layer,
 /// or 0 for none) as the layer it is made from. Returns its ticket.
 int adaptCode(WorkspaceController ws, int layer, String file) =>
-    ws.inside!.later('adapter', layer: layer, word: file);
+    ws.inside?.later('adapter', layer: layer, word: file) ?? 0;
