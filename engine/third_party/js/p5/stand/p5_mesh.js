@@ -106,7 +106,7 @@ p5.RendererGL.prototype._renderText = function (p, line, x, y, maxY, minY) {
   put(0, 0), put(1, 0), put(1, 1), put(0, 0), put(1, 1), put(0, 1);
   return p;
 };
-p5.RendererGL.prototype.textWidth = function (s) { return String(s).length * this._textSize * 0.5; };   // (as measureText has it above)
+p5.RendererGL.prototype.textWidth = function (s) { const measured = globalThis.__measure_text && globalThis.__measure_text(String(s), String(this._textFont || ''), this._textSize || 10); return measured ? measured.width : String(s).length * this._textSize * 0.5; };   // (the same native measure as the 2D canvas)
 function __tex_done(f) {
   for (const q of __tex) {
     const [wiped, o] = q.flat.fresh();

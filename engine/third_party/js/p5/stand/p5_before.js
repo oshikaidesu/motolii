@@ -33,6 +33,7 @@ function __bitmap_new(bytes, stays) {
 function __bitmap(i) { globalThis.__bytes = __bitmaps[i] || new Uint8Array(0); }
 function __flat(e) {
   const keep = ['fillStyle', 'strokeStyle', 'lineWidth', 'lineCap', 'lineJoin', 'miterLimit', 'globalAlpha', 'globalCompositeOperation', 'font', 'textAlign', 'textBaseline', 'shadowBlur', 'shadowColor', 'shadowOffsetX', 'shadowOffsetY', 'filter', 'imageSmoothingEnabled', 'lineDashOffset'], saved = [];
+  const HDR = 13;   // (one more than the paint header's first twelve: a stroke's miterLimit)
   let m = [1, 0, 0, 1, 0, 0], path = [], ux = 0, uy = 0, sx = 0, sy = 0, ops = [], clear = false, seen = 0, dash = [], clips = [];
   const X = (x, y) => m[0] * x + m[2] * y + m[4], Y = (x, y) => m[1] * x + m[3] * y + m[5];
   const M = (x, y) => { path.push(0, X(x, y), Y(x, y)), ux = sx = x, uy = sy = y; };
@@ -51,24 +52,52 @@ function __flat(e) {
     let more = g && g.kind ? ramp(g) : [];
     if (kind === 2 && dash.length && !more.length) { const sc = large(); more = [4, c.lineDashOffset * sc, dash.length, ...dash.map(v => v * sc)]; }
     if (!path.length || a <= 0) return;
-    ops.push(kind, k[0], k[1], k[2], a, __blends[c.globalCompositeOperation] || 0, kind === 2 ? c.lineWidth * large() : 0, { round: 1, square: 2 }[c.lineCap] || 0, { round: 1, bevel: 2 }[c.lineJoin] || 0, path.length, more.length, __L);
-    for (let i = 0; i < path.length; ++i) ops.push(path[i]);
-    for (let i = 0; i < more.length; ++i) ops.push(more[i]);
+    affected(() => {
+      const h = head(kind, path.length, more.length);
+      h[1] = k[0], h[2] = k[1], h[3] = k[2], h[4] = a, h[5] = __blends[c.globalCompositeOperation] || 0, h[6] = kind === 2 ? c.lineWidth * large() : 0, h[7] = { round: 1, square: 2 }[c.lineCap] || 0, h[8] = { round: 1, bevel: 2 }[c.lineJoin] || 0, h[12] = c.miterLimit;
+      ops.push(...h, ...path, ...more);
+    });
   };
   const words = (t, x, y, style) => {   // (its matrix and its letters as numbers; a gradient's words white, for now)
     const k = typeof style === 'string' ? __rgba(style) : [255, 255, 255, 255], a = k[3] * c.globalAlpha, codes = Array.from(String(t), h => h.codePointAt(0));
     if (!codes.length || a <= 0) return;
-    ops.push(3, k[0], k[1], k[2], a, __blends[c.globalCompositeOperation] || 0, parseFloat((/([\d.]+)px/.exec(c.font) || [0, 10])[1]), { center: 1, right: 2, end: 2 }[c.textAlign] || 0, { top: 1, hanging: 1, middle: 2, bottom: 3, ideographic: 3 }[c.textBaseline] || 0, 6 + codes.length, 0, __L, m[0], m[1], m[2], m[3], X(x, y), Y(x, y));
-    for (let i = 0; i < codes.length; ++i) ops.push(codes[i]);
+    affected(() => {
+      const h = head(3, 6 + codes.length);
+      h[1] = k[0], h[2] = k[1], h[3] = k[2], h[4] = a, h[5] = __blends[c.globalCompositeOperation] || 0, h[6] = parseFloat((/([\d.]+)px/.exec(c.font) || [0, 10])[1]), h[7] = { center: 1, right: 2, end: 2 }[c.textAlign] || 0, h[8] = { top: 1, hanging: 1, middle: 2, bottom: 3, ideographic: 3 }[c.textBaseline] || 0;
+      ops.push(...h, m[0], m[1], m[2], m[3], X(x, y), Y(x, y), ...codes);
+    });
   };
-  const bitmap = (id, w, h, x, y, ax = 0, ay = 0, aw = w, ah = h) => ops.push(4, 255, 255, 255, 255 * c.globalAlpha, __blends[c.globalCompositeOperation] || 0, 0, 0, 0, 14, 0, __L, m[0], m[1], m[2], m[3], X(x, y), Y(x, y), id, w, h, ax, ay, aw, ah, c.imageSmoothingEnabled ? 0 : 1);
+  const bitmap = (id, w, h, x, y, ax = 0, ay = 0, aw = w, ah = h) => {
+    const h0 = head(4, 14);
+    h0[1] = h0[2] = h0[3] = 255, h0[4] = 255 * c.globalAlpha, h0[5] = __blends[c.globalCompositeOperation] || 0;
+    ops.push(...h0, m[0], m[1], m[2], m[3], X(x, y), Y(x, y), id, w, h, ax, ay, aw, ah, c.imageSmoothingEnabled ? 0 : 1);
+  };
   const whole_ink = k => typeof k === 'string' ? __rgba(k)[3] === 255 : k.kind && k.stops.every(q => __rgba(q[1])[3] === 255);
   const whole = (x, y, w, h) => X(x, y) <= 0 && Y(x, y) <= 0 && X(x + w, y + h) >= e.width && Y(x + w, y + h) >= e.height && !m[1] && !m[2];   // (a background(): what was painted before is gone)
   const masked = a => {
-    for (let i = 0; i + 12 <= a.length; i += 12 + a[i + 9] + a[i + 10]) if (a[i + 5] === 17 || a[i + 5] === 18) return true;
+    for (let i = 0; i + HDR <= a.length; i += HDR + a[i + 9] + a[i + 10]) if (a[i + 5] === 17 || a[i + 5] === 18) return true;
     return false;
   };
-  const head = (kind, n = 0) => [kind, 0, 0, 0, 0, 0, 0, 0, 0, n, 0, __L];
+  const head = (kind, n = 0, more = 0) => { const h = Array(HDR).fill(0); h[0] = kind, h[9] = n, h[10] = more, h[11] = __L; return h; };
+  const effect_push = (type, params) => { const h = head(9, params.length); h[6] = type; ops.push(...h, ...params); };
+  const effect_pop = () => ops.push(...head(10));
+  const blur_now = () => {
+    const at = /(?:^|\s)blur\(\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))px\s*\)/.exec(String(c.filter || ''));
+    return at ? Math.max(0, parseFloat(at[1])) : 0;
+  };
+  const shadow_now = () => {
+    if (typeof c.shadowColor !== 'string' || !c.shadowColor || !(c.shadowBlur > 0 || c.shadowOffsetX !== 0 || c.shadowOffsetY !== 0)) return null;
+    const k = __rgba(c.shadowColor), a = k[3] * c.globalAlpha;
+    return a > 0 ? [k[0], k[1], k[2], a, c.shadowOffsetX, c.shadowOffsetY, Math.max(0, c.shadowBlur)] : null;
+  };
+  const affected = (draw) => {   // (the filter first, then the shadow, both around only this paint: canvas_sketch.h closes them inside out)
+    let depth = 0;
+    const blur = blur_now(), shadow = shadow_now();
+    if (blur > 0) effect_push(2, [blur]), ++depth;
+    if (shadow) effect_push(1, shadow), ++depth;
+    draw();
+    while (depth-- > 0) effect_pop();
+  };
   const box = (x, y, w, h) => { M(x, y), L(x + w, y), L(x + w, y + h), L(x, y + h), path.push(3), ux = sx, uy = sy; };
   const wipe = () => {   // (the spec's: a canvas told its size again is new; a page's own colour behind it, __adapter_canvas's sheet, is what it then shows)
     ops = [], clear = true, path = [], m = [1, 0, 0, 1, 0, 0], dash = [], clips = [];
@@ -111,7 +140,11 @@ function __flat(e) {
     clearRect(x, y, w, h) { if (!clips.length && whole(x, y, w, h)) ops = [], clear = true; },
     createLinearGradient(x0, y0, x1, y1) { const g = { kind: 1, x0, y0, r0: 0, x1, y1, r1: 0, stops: [], addColorStop(at, k) { g.stops.push([at, k]); } }; return g; },
     createRadialGradient(x0, y0, r0, x1, y1, r1) { return Object.assign(c.createLinearGradient(x0, y0, x1, y1), { kind: 2, r0, r1 }); }, createConicGradient(a, x, y) { return Object.assign(c.createLinearGradient(x, y, x, y), { kind: 3, a }); }, createPattern() { return { kind: 0, stops: [] }; },
-    measureText(t) { const m = /([\d.]+)px/.exec(String(c.font)); const sz = m ? +m[1] : (parseFloat(c.font) || 12); return { width: String(t).length * sz * 0.5, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 0 }; },
+    measureText(t) {   // (the size as the page reads the font, 12px when it names none)
+      const m = /([\d.]+)px/.exec(String(c.font)), size = m ? +m[1] : (parseFloat(c.font) || 12), empty = { width: String(t).length * size * 0.5, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 0, fontBoundingBoxAscent: 0, fontBoundingBoxDescent: 0 };
+      if (typeof __measure_text !== 'function') return empty;
+      return __measure_text(String(t), c.font, size) || empty;
+    },
     getImageData(x, y, w, h) {   // (no pixels but a film's: see __film_step)
       const data = new Uint8ClampedArray(4 * w * h), b = e.bytes;
       if (w === 1 && h === 1 && !b && typeof c.fillStyle === 'string') { const k = __rgba(c.fillStyle); data[0] = k[0], data[1] = k[1], data[2] = k[2], data[3] = k[3]; return { width: 1, height: 1, data }; }   // (a dot just painted read back: how Paper.js and others read a colour's CSS name)
@@ -130,15 +163,17 @@ function __flat(e) {
       const from = im && im.flat;
       if (!from) return;
       if (dx === undefined) dx = a, dy = b, dw = w === undefined ? im.width : w, dh = h === undefined ? im.height : h, a = b = 0, w = im.width, h = im.height;
-      const o = from === c ? ops.slice() : from.held(), sx = dw / w, sy = dh / h, U = x => dx + (x - a) * sx, V = y => dy + (y - b) * sy, grow = large() * Math.sqrt(Math.abs(sx * sy)), P = (x, y) => { const u = U(x), v = V(y); ops.push(X(u, v), Y(u, v)); };
+      const o = from === c ? ops.slice() : from.held();
+      affected(() => {
+      const sx = dw / w, sy = dh / h, U = x => dx + (x - a) * sx, V = y => dy + (y - b) * sy, grow = large() * Math.sqrt(Math.abs(sx * sy)), P = (x, y) => { const u = U(x), v = V(y); ops.push(X(u, v), Y(u, v)); };
       const callerBlend = __blends[c.globalCompositeOperation] || 0, apart = masked(o) || callerBlend === 17 || callerBlend === 18;
       if (apart) ops.push(...head(7));
       let depth = 0;
       const copyHead = (kind, i) => {   // (what another canvas holds shows where image() says it does; isolated groups apply caller alpha/blend once on end)
-        for (let j = 0; j < 12; ++j) ops.push(j === 6 && kind === 2 ? o[i + 6] * grow : j === 11 ? __L : !apart && j === 4 && kind < 5 ? o[i + 4] * c.globalAlpha : !apart && j === 5 && kind < 5 ? (callerBlend || o[i + 5]) : o[i + j]);
+        for (let j = 0; j < HDR; ++j) ops.push(j === 6 && kind === 2 ? o[i + 6] * grow : j === 11 ? __L : !apart && j === 4 && kind < 5 ? o[i + 4] * c.globalAlpha : !apart && j === 5 && kind < 5 ? (callerBlend || o[i + 5]) : o[i + j]);
       };
       for (let i = 0; i < o.length;) {
-        const kind = o[i], n = o[i + 9], more = o[i + 10], end = i + 12 + n;
+        const kind = o[i], n = o[i + 9], more = o[i + 10], end = i + HDR + n;
         if (kind === 6) {
           if (depth > 0) copyHead(kind, i), --depth;
           i = end + more;
@@ -146,13 +181,14 @@ function __flat(e) {
         }
         copyHead(kind, i);
         if (kind === 5) ++depth;
-        let q = i + 12;
+        let q = i + HDR;
         if (kind === 3 || kind === 4) {
           const part = kind === 4 ? [Math.max(o[q + 9], (a - o[q + 4]) / o[q]), Math.max(o[q + 10], (b - o[q + 5]) / o[q + 3]), Math.min(o[q + 9] + o[q + 11], (a + w - o[q + 4]) / o[q]), Math.min(o[q + 10] + o[q + 12], (b + h - o[q + 5]) / o[q + 3])] : null;   // (the part of a picture asked for: as it stands, not turned)
           ops.push(m[0] * sx * o[q] + m[2] * sy * o[q + 1], m[1] * sx * o[q] + m[3] * sy * o[q + 1], m[0] * sx * o[q + 2] + m[2] * sy * o[q + 3], m[1] * sx * o[q + 2] + m[3] * sy * o[q + 3]), P(o[q + 4], o[q + 5]), q += 6;
           if (part) ops.push(o[q], o[q + 1], o[q + 2], part[0], part[1], part[2] - part[0], part[3] - part[1], c.imageSmoothingEnabled ? 0 : 1), q = end;
           while (q < end) ops.push(o[q++]);
-        } else while (q < end) { const t = o[q++]; ops.push(t); for (let p = t === 2 ? 3 : t === 3 ? 0 : 1; p > 0; --p, q += 2) P(o[q], o[q + 1]); }
+        } else if (kind === 9 || kind === 10) { while (q < end) ops.push(o[q++]); }
+        else while (q < end) { const t = o[q++]; ops.push(t); for (let p = t === 2 ? 3 : t === 3 ? 0 : 1; p > 0; --p, q += 2) P(o[q], o[q + 1]); }
         if (more && o[q] === 3) { const L = [m[0] * sx, m[1] * sx, m[2] * sy, m[3] * sy]; ops.push(3, L[0] * o[q + 1] + L[2] * o[q + 2], L[1] * o[q + 1] + L[3] * o[q + 2], L[0] * o[q + 3] + L[2] * o[q + 4], L[1] * o[q + 3] + L[3] * o[q + 4]), P(o[q + 5], o[q + 6]); for (let j = q + 7; j < q + more; ++j) ops.push(o[j]); }
         else if (more && o[q] === 4) { ops.push(4, o[q + 1] * grow, o[q + 2]); for (let j = q + 3; j < q + more; ++j) ops.push(o[j] * grow); }
         else if (more) { ops.push(o[q]), P(o[q + 1], o[q + 2]), ops.push(o[q + 3] * grow), P(o[q + 4], o[q + 5]), ops.push(o[q + 6] * grow); for (let j = q + 7; j < q + more; ++j) ops.push(o[j]); }
@@ -160,6 +196,7 @@ function __flat(e) {
       }
       while (depth > 0) ops.push(...head(6)), --depth;
       if (apart) { const end = head(8); end[4] = 255 * c.globalAlpha, end[5] = __blends[c.globalCompositeOperation] || 0; ops.push(...end); }
+      });
     },
     clip(fillRule) {   // (the path stays, as the spec's clip() leaves it)
       if (!path.length) return;
@@ -189,17 +226,145 @@ function __flat(e) {
     } };   // (what came since it was last asked, what it holds staying: another canvas's own picture)
   return c;
 }
+function __px(v) {
+  if (v === undefined || v === null || v === '') return undefined;
+  const n = parseFloat(v);
+  return isFinite(n) ? n : undefined;
+}
+function __font_at(e) {
+  let size, family;
+  for (let n = e; n; n = n.parentNode) {
+    const s = n.style || {};
+    if (size === undefined) {
+      size = __px(s.fontSize);
+      if (size === undefined && s.font) {
+        const at = /(\d+(?:\.\d*)?|\.\d+)px/i.exec(String(s.font));
+        if (at) size = parseFloat(at[0]);
+      }
+    }
+    if (family === undefined) {
+      if (s.fontFamily) family = String(s.fontFamily);
+      else if (s.font) {
+        const at = /(\d+(?:\.\d*)?|\.\d+)px(?:\/\S+)?\s*/.exec(String(s.font));
+        if (at) family = String(s.font).slice(at.index + at[0].length).trim();
+      }
+    }
+  }
+  size = size || 16, family = (family || 'sans-serif').replace(/^["']|["']$/g, '');
+  return { size, family, css: size + 'px ' + family };
+}
+function __measured(words, font, size) {
+  // Inline boxes stand by their font metrics; glyph ink would make them depend on the word measured.
+  const m = typeof __measure_text === 'function' ? __measure_text(words, font, size) : null;
+  const n = (v, d) => typeof v === 'number' && isFinite(v) ? v : d;
+  return {
+    width: m ? n(m.width, 0) : words.length * size * 0.5,
+    ascent: m ? n(m.fontBoundingBoxAscent, n(m.actualBoundingBoxAscent, size * 0.8)) : size * 0.8,
+    descent: m ? n(m.fontBoundingBoxDescent, n(m.actualBoundingBoxDescent, size * 0.2)) : size * 0.2
+  };
+}
+function __words(e) {
+  if (typeof e.textContent === 'string' && e.textContent) return e.textContent;
+  if (typeof e.innerHTML === 'string') return e.innerHTML.replace(/<[^>]*>/g, '');
+  return (e.childNodes || []).map(__words).join('');
+}
+function __text_box(e) {
+  const f = __font_at(e), m = __measured(__words(e), f.css, f.size);
+  return { width: m.width, height: m.ascent + m.descent, ascent: m.ascent, descent: m.descent };
+}
+function __font_box(e) {
+  const f = __font_at(e), m = __measured('', f.css, f.size);
+  return { width: 0, height: m.ascent + m.descent, ascent: m.ascent, descent: m.descent };
+}
+function __width(e) {
+  const fixed = __px(e.style && e.style.width);
+  if (fixed !== undefined) return fixed;
+  if (__words(e)) return __text_box(e).width;
+  return e.width || 0;
+}
+function __height(e) {
+  const fixed = __px(e.style && e.style.height);
+  if (fixed !== undefined) return fixed;
+  if (__words(e)) return __text_box(e).height;
+  return e.height || 0;
+}
+function __inline_level(e) {
+  const d = e.style && e.style.display;
+  return d === 'inline' || d === 'inline-block' || (!d && !['DIV', 'BODY', 'MAIN', 'HTML', 'DOCUMENT', 'HEAD'].includes(e.tagName));
+}
+function __inline_box(e) {
+  if (__words(e)) return __text_box(e);
+  const height = __height(e);
+  return { width: __width(e), height, ascent: height, descent: 0 };   // (an empty inline-block's baseline is its bottom edge)
+}
+function __line_box(line, run) {
+  // CSS inline lines start with a zero-width strut in the block's own font.
+  const strut = __font_box(line);
+  let ascent = strut.ascent, descent = strut.descent;
+  for (const e of run) {
+    if ((e.style && e.style.verticalAlign || 'baseline') !== 'baseline') continue;
+    const box = __inline_box(e);
+    ascent = Math.max(ascent, box.ascent), descent = Math.max(descent, box.descent);
+  }
+  return { ascent, descent };
+}
+function __layout(line) {
+  const at = new Map();
+  let y = 0, run = [];
+  const flush = () => {
+    if (!run.length) return;
+    const box = __line_box(line, run);
+    let x = 0;
+    for (const e of run) {
+      const one = __inline_box(e), align = e.style && e.style.verticalAlign || 'baseline';
+      let top = box.ascent - one.ascent - (__px(align) || 0);
+      if (align === 'top') top = 0;
+      else if (align === 'middle') top = (box.ascent + box.descent - one.height) / 2;
+      else if (align === 'bottom') top = box.ascent + box.descent - one.height;
+      at.set(e, { x, y: y + top });
+      x += one.width;
+    }
+    y += box.ascent + box.descent, run = [];
+  };
+  for (const e of line.childNodes || []) {
+    if (__inline_level(e)) run.push(e);
+    else {
+      flush();
+      at.set(e, { x: 0, y });
+      y += __height(e);
+    }
+  }
+  flush();
+  return at;
+}
+function __point(e) {
+  if (!e.parentNode || ['BODY', 'HTML', 'DOCUMENT'].includes(e.tagName)) return { x: 0, y: 0 };
+  const parent = e.parentNode, at = __point(parent), own = __layout(parent).get(e) || { x: 0, y: 0 };
+  return { x: at.x + own.x, y: at.y + own.y };
+}
 function __element(tag) {
   const kids = [], name = String(tag).toUpperCase();
   const e = { tagName: name, nodeName: name, style: {}, width: 100, height: 100, id: '', className: '', dataset: {}, childNodes: kids, children: kids, classList: { add() {}, remove() {}, contains() { return false; } },
-    appendChild(c) { kids.push(c); c.parentNode = e; return c; }, removeChild() {}, remove() {}, setAttribute() {}, getAttribute() { return null; }, hasAttribute() { return false; }, addEventListener() {}, removeEventListener() {}, getBoundingClientRect() { return { left: 0, top: 0, width: e.width, height: e.height }; },
+    appendChild(c) { if (c.parentNode && c.parentNode.childNodes) { const at = c.parentNode.childNodes.indexOf(c); if (at >= 0) c.parentNode.childNodes.splice(at, 1); } kids.push(c); c.parentNode = e; return c; },
+    removeChild(c) { const at = kids.indexOf(c); if (at >= 0) kids.splice(at, 1), c.parentNode = null; return c; },
+    remove() { if (e.parentNode && e.parentNode.removeChild) e.parentNode.removeChild(e); },
+    setAttribute() {}, getAttribute() { return null; }, hasAttribute() { return false; }, addEventListener() {}, removeEventListener() {},
+    getBoundingClientRect() { const at = __point(e), width = __width(e), height = __height(e); return { left: at.x, top: at.y, width, height, right: at.x + width, bottom: at.y + height }; },
     querySelector() { return __element('div'); }, querySelectorAll() { return []; }, getElementsByTagName() { return []; }, focus() {}, blur() {},
-    append(...c) { c.forEach(k => typeof k === 'object' && e.appendChild(k)); }, prepend() {}, replaceChildren() { kids.length = 0; }, replaceWith() {}, insertBefore(c) { return e.appendChild(c); }, insertAdjacentHTML() {}, insertAdjacentElement() {}, after() {}, before() {},
-    closest() { return null; }, matches() { return false; }, contains() { return false; }, click() {}, cloneNode() { return __element(tag); }, removeAttribute() {}, toggleAttribute() {}, scrollIntoView() {}, dispatchEvent() {}, setPointerCapture() {}, releasePointerCapture() {},
+    append(...c) { c.forEach(k => typeof k === 'object' && e.appendChild(k)); }, prepend() {}, replaceChildren(...c) { while (kids.length) e.removeChild(kids[0]); c.forEach(k => typeof k === 'object' && e.appendChild(k)); }, replaceWith() {},
+    insertBefore(c, before) { const at = kids.indexOf(before); if (at < 0) return e.appendChild(c); if (c.parentNode && c.parentNode.removeChild) c.parentNode.removeChild(c); kids.splice(at, 0, c); c.parentNode = e; return c; },
+    insertAdjacentHTML() {}, insertAdjacentElement() {}, after() {}, before() {},
+    closest() { return null; }, matches() { return false; }, contains(c) { for (let n = c; n; n = n.parentNode) if (n === e) return true; return false; }, click() {}, cloneNode() { return __element(tag); }, removeAttribute() {}, toggleAttribute() {}, scrollIntoView() {}, dispatchEvent() {}, setPointerCapture() {}, releasePointerCapture() {},
     getContext(kind) { if (kind === '2d') return e.flat = e.flat || __flat(e); const c = __any('context'); c.getParameter = () => 16384; return c; } };   // (how large a texture may be: p5 clamps the canvas to it)
+  Object.defineProperties(e, {
+    offsetWidth: { get: () => Math.round(__width(e)) }, offsetHeight: { get: () => Math.round(__height(e)) },
+    offsetLeft: { get: () => Math.round(__point(e).x) }, offsetTop: { get: () => Math.round(__point(e).y) },
+    offsetParent: { get: () => { const body = globalThis.document && globalThis.document.body; if (!body || e === body) return null; for (let n = e.parentNode; n; n = n.parentNode) if (n === body) return body; return null; } }
+  });
   e.scrollWidth = e.clientWidth = 100, e.parentNode = globalThis.__main || null;
   return e;
 }
+
 // The clock is the sketch's, not the wall's: Date, setTimeout and setInterval as timesnap has them (lib/overwrite-time.js), its
 // frames stepped by hand; what waits on them comes when the frames reach them. The wall's is cached for how long to wait for a sketch.
 const __wall = Date.now, __began = __wall(), __WallDate = Date;

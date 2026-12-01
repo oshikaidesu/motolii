@@ -3,16 +3,21 @@
 // run waiting jobs, read a picture and read another layer's value.
 #include "community/script_runner/script_natives.h"
 
+#include <thorvg.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <mutex>
 #include <sstream>
 #include <string>
 
 #include "base/file_read.h"
+#include "community/css/type_fallback.h"
 #include "community/p5js/web_audio_stand.h"
 #include "community/script_runner/script_runner.h"
 #include "community/sites/site_adapter.h"
@@ -21,6 +26,8 @@
 #include "media/video_frames_for_scripts.h"
 #include "motion/easing_curves.h"
 #include "motion/easing_names.h"
+#include "shelf/shelf_folders.h"
+
 namespace motolii {
 
 // cavalry_prelude.js and rows_prelude.js sit beside this file and are read by
@@ -30,6 +37,111 @@ namespace motolii {
 
 // ease(name, u): a way by its name (easing_names.h), the same expression as a
 // key's stretch; not one of them: as it is.
+
+std::string sketch_font_file() {
+  return (doc_engine("third_party/filament_src/assets/fonts") /
+          "Roboto-Medium.ttf")
+      .generic_string();
+}
+
+namespace {
+struct MeasuredText {
+  double width = 0, ascent = 0, descent = 0, fontAscent = 0, fontDescent = 0;
+};
+
+// ThorVG font loading and glyph lookup are process-global, so measuring is
+// serialized; the map keeps repeated per-frame strings out of that work.
+MeasuredText measure_text_native(const std::string& words,
+                                 const std::string& cssFont, double size) {
+  static std::mutex lock;
+  static std::map<std::string, MeasuredText> cache;
+  static std::map<std::string, std::string> loaded;
+  const std::string key = cssFont + "\x1f" + std::to_string(size) + "\x1f" + words;
+  std::lock_guard<std::mutex> hold(lock);
+  if (const auto found = cache.find(key); found != cache.end()) return found->second;
+
+  std::string file = sketch_font_file();
+  bool nonAscii = false;
+  for (unsigned char ch : words)
+    if (ch >= 0x80) {
+      nonAscii = true;
+      break;
+    }
+  if (nonAscii)
+    if (const std::string fallback = type_fallback(file, words, false);
+        !fallback.empty())
+      file = fallback;
+  std::string name = loaded[file];
+  if (name.empty()) {
+    if (tvg::Text::load(file.c_str()) != tvg::Result::Success) return {};
+    name = std::filesystem::path(file).stem().generic_string();
+    loaded[file] = name;
+  }
+
+  tvg::Text* text = tvg::Text::gen();
+  text->font(name.c_str());
+  text->size((float)size);
+  text->text(words.c_str());
+  MeasuredText out;
+  const char* at = words.c_str();
+  const char* const end = at + words.size();
+  while (at < end && *at) {
+    tvg::GlyphMetrics glyph{};
+    const char* next = nullptr;
+    if (text->metrics(at, glyph, &next) != tvg::Result::Success || !next || next <= at)
+      break;
+    out.width += glyph.advance;
+    at = next;
+  }
+  tvg::TextMetrics font{};
+  text->metrics(font);
+  float x = 0.f, y = 0.f, w = 0.f, h = 0.f;
+  text->bounds(&x, &y, &w, &h);
+  // ThorVG's local baseline is font.ascent below the text object's top.
+  out.ascent = std::max(0.0, (double)font.ascent - y);
+  out.descent = std::max(0.0, (double)y + h - font.ascent);
+  out.fontAscent = font.ascent;
+  out.fontDescent = std::max(0.0, -(double)font.descent);
+  if (out.width <= 0.0) out.width = w;
+  tvg::Paint::rel(text);
+  if (cache.size() >= 1024) cache.clear();
+  cache[key] = out;
+  return out;
+}
+
+JSValue text_measure(JSContext* cx, JSValueConst, int argc, JSValueConst* a) {
+  if (argc < 3) return JS_NULL;
+  const char* words = JS_ToCString(cx, a[0]);
+  const char* font = JS_ToCString(cx, a[1]);
+  double size = 0;
+  JS_ToFloat64(cx, &size, a[2]);
+  if (!words || size <= 0) {
+    if (words) JS_FreeCString(cx, words);
+    if (font) JS_FreeCString(cx, font);
+    return JS_NULL;
+  }
+  const MeasuredText got =
+      measure_text_native(words, font ? font : "", size);
+  JS_FreeCString(cx, words);
+  if (font) JS_FreeCString(cx, font);
+  if (got.width <= 0 && got.fontAscent <= 0) return JS_NULL;
+  JSValue o = JS_NewObject(cx);
+  JS_SetPropertyStr(cx, o, "width", JS_NewFloat64(cx, got.width));
+  JS_SetPropertyStr(cx, o, "actualBoundingBoxAscent", JS_NewFloat64(cx, got.ascent));
+  JS_SetPropertyStr(cx, o, "actualBoundingBoxDescent", JS_NewFloat64(cx, got.descent));
+  JS_SetPropertyStr(cx, o, "fontBoundingBoxAscent", JS_NewFloat64(cx, got.fontAscent));
+  JS_SetPropertyStr(cx, o, "fontBoundingBoxDescent", JS_NewFloat64(cx, got.fontDescent));
+  return o;
+}
+}  // namespace
+
+void sketch_text_measure_give(JSContext* cx) {
+  JSValue g = JS_GetGlobalObject(cx);
+  JS_SetPropertyStr(cx, g, "__measure_text",
+                    JS_NewCFunction(cx, text_measure, "__measure_text", 3));
+  JS_FreeValue(cx, g);
+}
+
 std::string ways_prelude() {
   std::string js =
       "var ease = (function () { var pow = Math.pow, exp = Math.exp, cos = "

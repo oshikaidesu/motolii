@@ -30,6 +30,9 @@ using filament::math::mat4f;
 
 namespace {
 
+// The numbers before one command's payload in the flat array p5_before.js writes.
+constexpr size_t kSketchHead = 13;
+
 // Creates a ThorVG gradient from the `many` numbers at `g`, which p5_stand.h
 // writes for a canvas gradient. g[0] is 1 for a linear gradient and anything
 // else for a radial one. g[1..6] hold the geometry. The color stops follow from
@@ -113,8 +116,8 @@ tvg::Paint* sketch_clipped(tvg::Paint* out,
 // True when the commands use destination-out or destination-in, which must be
 // able to mask everything drawn before them in the same canvas repaint.
 bool sketch_masked(const std::vector<double>& o) {
-  for (size_t i = 1; i + 12 <= o.size();
-       i += 12 + (size_t)o[i + 9] + (size_t)o[i + 10])
+  for (size_t i = 1; i + kSketchHead <= o.size();
+       i += kSketchHead + (size_t)o[i + 9] + (size_t)o[i + 10])
     if (o[i + 5] == 17.0 || o[i + 5] == 18.0) return true;
   return false;
 }
@@ -254,8 +257,8 @@ tvg::Paint* sketch_conic(
 // are not cached yet. At most 64 bitmaps are cached, and the oldest is dropped
 // first. This runs while the script can still be asked for bitmap data.
 void sketch_bitmaps(Canvas2D* d, Script* run, const std::vector<double>& o) {
-  for (size_t i = 1; i + 12 <= o.size();
-       i += 12 + (size_t)o[i + 9] + (size_t)o[i + 10]) {
+  for (size_t i = 1; i + kSketchHead <= o.size();
+       i += kSketchHead + (size_t)o[i + 9] + (size_t)o[i + 10]) {
     if (o[i] != 4.0) continue;
     const int id = (int)o[i + 18];
     std::lock_guard<std::mutex> hold(d->sketchPicsLock);
@@ -278,8 +281,37 @@ void sketch_draw(Canvas2D* d, const std::vector<double>& o) {
   std::vector<std::shared_ptr<std::vector<uint8_t>>> pics;
   std::vector<ClipEntry> activeClips;
   std::vector<tvg::Scene*> isolation;
+  struct OpenEffect {
+    tvg::Scene* outside;
+    double type;
+    std::vector<double> params;
+  };
+  std::vector<OpenEffect> effects;
   tvg::Scene* layer = tvg::Scene::gen();
   const bool cutting = sketch_masked(o);
+  const auto close_effect = [&] {
+    if (effects.empty()) return;
+    OpenEffect one = std::move(effects.back());
+    effects.pop_back();
+    if (one.type == 1.0 && one.params.size() >= 7) {
+      const double x = one.params[4], y = one.params[5];
+      const double distance = std::hypot(x, y);
+      double angle = distance ? std::atan2(x, -y) * 180.0 / 3.14159265358979323846 : 0.0;
+      if (angle < 0.0) angle += 360.0;
+      // ThorVG's angle is clockwise from straight up in its own y-up
+      // calculation; this x/y pair is the canvas's device-space offset.
+      layer->add(tvg::SceneEffect::DropShadow,
+                 (int)std::clamp((int)std::lround(one.params[0]), 0, 255),
+                 (int)std::clamp((int)std::lround(one.params[1]), 0, 255),
+                 (int)std::clamp((int)std::lround(one.params[2]), 0, 255),
+                 (int)std::clamp((int)std::lround(one.params[3]), 0, 255),
+                 angle, distance, std::max(0.0, one.params[6] * 0.5), 100);
+    } else if (one.type == 2.0 && !one.params.empty()) {
+      layer->add(tvg::SceneEffect::GaussianBlur,
+                 std::max(0.0, one.params[0]), 0, 0, 100);
+    }
+    one.outside->add(layer), layer = one.outside;
+  };
   const auto close_isolation = [&](double alpha, double blend) {
     if (isolation.empty()) return;
     tvg::Scene* outside = isolation.back();
@@ -303,6 +335,7 @@ void sketch_draw(Canvas2D* d, const std::vector<double>& o) {
   // submitted in batches. A mask must see everything before it, so a frame
   // using destination-out or destination-in is not split.
   const auto out_now = [&] {
+    while (!effects.empty()) close_effect();
     while (!isolation.empty()) close_isolation(255.0, 0.0);
     d->sketchScene->add(layer);
     d->canvas->update();
@@ -313,10 +346,10 @@ void sketch_draw(Canvas2D* d, const std::vector<double>& o) {
     layer = nullptr;
   };
   int held = 0;
-  for (size_t i = 1; i + 12 <= o.size();) {
+  for (size_t i = 1; i + kSketchHead <= o.size();) {
     const double* p = &o[i];
     const size_t n = (size_t)p[9], more = (size_t)p[10];
-    const double *q = p + 12, *end = q + n;
+    const double *q = p + kSketchHead, *end = q + n;
     if (p[0] == 5.0) {
       activeClips.push_back({(int)p[6], std::vector<double>(q, end)});
     } else if (p[0] == 6.0) {
@@ -328,6 +361,13 @@ void sketch_draw(Canvas2D* d, const std::vector<double>& o) {
       layer = tvg::Scene::gen();
     } else if (p[0] == 8.0) {
       close_isolation(p[4], p[5]);
+    } else if (p[0] == 9.0) {
+      tvg::Scene* outside = tvg::Scene::gen();
+      outside->add(layer);
+      effects.push_back({outside, p[6], std::vector<double>(q, end)});
+      layer = tvg::Scene::gen();
+    } else if (p[0] == 10.0) {
+      close_effect();
     } else {
       tvg::Paint* out = nullptr;
       if (p[0] == 3.0)
@@ -350,7 +390,8 @@ void sketch_draw(Canvas2D* d, const std::vector<double>& o) {
         } else {
           one->strokeWidth((float)p[6]),
               one->strokeCap((tvg::StrokeCap)(int)p[7]),
-              one->strokeJoin((tvg::StrokeJoin)(int)p[8]);
+              one->strokeJoin((tvg::StrokeJoin)(int)p[8]),
+              one->strokeMiterlimit((float)p[12]);
           if (dashed) {
             const size_t cnt = std::min((size_t)end[2], more - 3);
             std::vector<float> segs(cnt);
@@ -387,8 +428,8 @@ void sketch_draw(Canvas2D* d, const std::vector<double>& o) {
         if (out) layer->add(out);
       }
     }
-    i += 12 + n + more;
-    if (!cutting && (++held == 4000 || pics.size() >= 256)) {
+    i += kSketchHead + n + more;
+    if (!cutting && effects.empty() && (++held == 4000 || pics.size() >= 256)) {
       out_now();
       layer = tvg::Scene::gen(), held = 0;
     }
@@ -429,7 +470,7 @@ Canvas2D* sketch_canvas(Stage& s, std::shared_ptr<Script> run,
           std::vector<double> o = d->sketchLive
                                       ? run->paints_live(at, d->sketchNow)
                                       : run->paints(at, had);
-          for (size_t i = 1; i + 12 <= o.size();) {
+          for (size_t i = 1; i + kSketchHead <= o.size();) {
             double* p = &o[i];
             const size_t n = (size_t)p[9], more = (size_t)p[10];
             if (p[0] <= 4.0)
@@ -437,9 +478,9 @@ Canvas2D* sketch_canvas(Stage& s, std::shared_ptr<Script> run,
                   k != lines->end() && k->second < 1.0) {
                 p[4] *= k->second;
                 for (size_t stop = 7; stop + 5 <= more; stop += 5)
-                  p[12 + n + stop + 4] *= k->second;
+                  p[kSketchHead + n + stop + 4] *= k->second;
               }
-            i += 12 + n + more;
+            i += kSketchHead + n + more;
           }
           sketch_bitmaps(d, run.get(), o);
           return o;

@@ -16,6 +16,7 @@
 #include <system_error>
 #include <utility>
 
+#include "community/script_runner/script_natives.h"
 #include "community/script_runner/script_runner.h"
 #include "document/card_table.h"
 #include "document/document.h"
@@ -142,9 +143,7 @@ void sketch_picture(LayerBuild& build) {
     doc_script_reads(d, *run);
     if (fxOk && (made.drawn = sketch_canvas(
                      s, run,
-                     (doc_engine("third_party/filament_src/assets/fonts") /
-                      "Roboto-Medium.ttf")
-                         .generic_string(),
+                     sketch_font_file(),
                      1.f, lay, fx)))
       s.playing.erase(made.drawn);
   }

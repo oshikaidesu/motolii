@@ -79,6 +79,7 @@ void setup_p5_sketch(JSContext* cx, const std::string& src,
     JS_FreeValue(cx,
                  JS_Eval(cx, js.c_str(), js.size(), name, JS_EVAL_TYPE_GLOBAL));
   };
+  sketch_text_measure_give(cx);
   eval("p5_before");
   JS_FreeValue(cx, JS_Eval(cx, p5js.c_str(), p5js.size(), "p5.min.js",
                            JS_EVAL_TYPE_GLOBAL));

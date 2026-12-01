@@ -4,6 +4,8 @@
 // Draws ThorVG content (images, animations, text and flat shapes) into textures
 // and places each one in the stage as a flat sheet.
 
+#include "community/css/type_fallback.h"
+
 #include <filament/Texture.h>
 #include <filament/TextureSampler.h>
 #include <math/mat4.h>
@@ -122,14 +124,6 @@ tvg::Shape* stroke_layer(tvg::Shape* base, float strokeW, int align,
 tvg::Paint* stroke_with_rims(tvg::Paint* top, tvg::Shape* base, float baseOut,
                              float baseIn, float rimScale, float w, float h,
                              const Canvas2DFx& fx, Canvas2D* owner = nullptr);
-
-// Characters of `words` missing from the font (cmap via skrifa). Cached.
-std::string type_lacks(const std::string& fontFile, const std::string& words);
-// Returns a fallback font that has every character, or "" if none found.
-// Searches bundled fonts then user's own fonts/ folder. Set `allowTtc = false`
-// for callers (like ThorVG text) that only load standalone TTF/OTF files.
-std::string type_fallback(const std::string& fontFile, const std::string& words,
-                          bool allowTtc = true);
 
 // Whether ThorVG can set `words` in the font file. Thread-safe after ThorVG
 // init.

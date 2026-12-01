@@ -8,11 +8,14 @@
 // is already there. This matches a p5.js canvas: a sketch that never clears the
 // canvas accumulates its painting, and a frame costs only what it adds.
 // The paint commands arrive as a flat array of doubles, which is built by
-// p5_stand.h. Each command has a header of 12 numbers followed by `n` path or
+// p5_before.js. Each command has a header of 13 numbers followed by `n` path or
 // text numbers and `more` gradient numbers. The header is laid out as follows:
 //   p[0]: kind, 1 fill, 2 stroke, 3 text, 4 bitmap, 5 push clip, 6 pop
 //   clip, 7 begin an offscreen canvas's isolated paints, 8 end them (p[4]
-//   carries group opacity and p[5] group blend/mask).
+//   carries group opacity and p[5] group blend/mask), 9 push a post effect and
+//   10 pop it. For kind 9, p[6] is 1 for a canvas shadow or 2 for a blur, and
+//   the payload is red, green, blue, alpha, x offset, y offset and blur for a
+//   shadow, or the blur sigma.
 //   p[1..4]: red, green, blue and alpha, each 0 to 255.
 //   p[5]: ThorVG blend method, 0 for none. 17 is destination-out and 18
 //   destination-in, which are masks rather than ThorVG blend methods.
@@ -24,6 +27,7 @@
 //   p[10]: more, the number of gradient numbers after those.
 //   p[11]: the source line of the call in the sketch, which is used to look up
 //   a fade amount.
+//   p[12]: the stroke miter limit.
 // The first number of the whole array is nonzero when the canvas is cleared
 // before drawing.
 

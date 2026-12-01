@@ -1,7 +1,5 @@
-// Text on the stage: finding which characters a font lacks, choosing a
-// fallback font, and setting the words into a canvas: Blitz and Parley lay the
-// letters out, with CSS on ranges of them (community/css/text.h), and ThorVG
-// draws their outlines.
+// Text on the stage: Blitz and Parley lay the letters out, with CSS on
+// ranges of them (community/css/text.h), and ThorVG draws their outlines.
 
 #include <filament/Color.h>
 #include <filament/TextureSampler.h>
@@ -26,6 +24,7 @@
 #include <vector>
 
 #include "community/css/text.h"
+#include "community/css/type_fallback.h"
 #include "stage/canvas/canvas_flat.h"
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/canvas/path_operations.h"
@@ -78,38 +77,6 @@ void draw_letters(const MotoliiText* t, tvg::Shape* shape) {
                     (uint32_t)pointCount);
 }
 }  // namespace
-
-std::string type_lacks(const std::string& fontFile, const std::string& words) {
-  if (fontFile.empty() || words.empty()) return "";
-  const int32_t need =
-      motolii_font_lacks_read(fontFile.c_str(), words.c_str(), nullptr, 0);
-  if (need <= 0) return "";
-  std::string lacks((size_t)need, '\0');
-  motolii_font_lacks_read(fontFile.c_str(), words.c_str(), lacks.data(),
-                          need + 1);
-  return lacks;
-}
-
-std::string type_fallback(const std::string& fontFile, const std::string& words,
-                          bool allowTtc) {
-  if (type_lacks(fontFile, words).empty()) return "";
-  for (const std::filesystem::path& dir : doc_folders("fonts")) {
-    // Per-folder listing errors are ignored.
-    std::error_code wrong;
-    std::vector<std::filesystem::path> fonts;
-    for (const auto& e : std::filesystem::directory_iterator(dir, wrong))
-      if (const std::string x = e.path().extension().generic_string();
-          x == ".otf" || x == ".ttf" || x == ".OTF" || x == ".TTF" ||
-          (allowTtc && (x == ".ttc" || x == ".TTC")))
-        fonts.push_back(e.path());
-    std::sort(fonts.begin(), fonts.end());
-    for (const auto& f : fonts)
-      if (f != std::filesystem::path(fontFile) &&
-          type_lacks(f.generic_string(), words).empty())
-        return f.generic_string();
-  }
-  return "";
-}
 
 bool type_sets(const char* fontFile, const char* words) {
   std::error_code ec;

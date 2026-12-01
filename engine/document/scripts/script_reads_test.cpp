@@ -232,15 +232,15 @@ TEST(ScriptReadsDoc, Sketch2DReadsLiveLayersAndEncodesLineDash) {
 
   auto find_stroke = [](const std::vector<double>& o, double* x0,
                         std::vector<double>* more_out) -> bool {
-    for (size_t i = 1; i + 12 <= o.size();) {
+    for (size_t i = 1; i + 13 <= o.size();) {
       const double* p = &o[i];
       const size_t n = (size_t)p[9], more = (size_t)p[10];
-      if (p[0] == 2.0 && n >= 3 && p[12] == 0.0) {
-        *x0 = p[13];
-        more_out->assign(p + 12 + n, p + 12 + n + more);
+      if (p[0] == 2.0 && n >= 3 && p[13] == 0.0) {
+        *x0 = p[14];
+        more_out->assign(p + 13 + n, p + 13 + n + more);
         return true;
       }
-      i += 12 + n + more;
+      i += 13 + n + more;
     }
     return false;
   };
@@ -308,17 +308,17 @@ TEST(ScriptReadsDoc, Sketch2DExposesTrackParamsToCardsAndDraw) {
 
   const auto o = run.paints_live(0, 0.0);
   bool found = false;
-  for (size_t i = 1; i + 12 <= o.size();) {
+  for (size_t i = 1; i + 13 <= o.size();) {
     const double* p = &o[i];
     const size_t n = (size_t)p[9], more = (size_t)p[10];
-    if (p[0] == 2.0 && n >= 3 && p[12] == 0.0) {
-      EXPECT_NEAR(p[13], 260.0, 1e-4);
+    if (p[0] == 2.0 && n >= 3 && p[13] == 0.0) {
+      EXPECT_NEAR(p[14], 260.0, 1e-4);
       ASSERT_GE(more, 5u);
-      EXPECT_DOUBLE_EQ(p[12 + n], 4.0);
+      EXPECT_DOUBLE_EQ(p[13 + n], 4.0);
       found = true;
       break;
     }
-    i += 12 + n + more;
+    i += 13 + n + more;
   }
   EXPECT_TRUE(found);
 }

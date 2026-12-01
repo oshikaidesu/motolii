@@ -35,6 +35,10 @@ JSValue image_read(JSContext* cx, JSValueConst, int, JSValueConst* a);
 // the name it gives (as image_read reads its pictures), or null. What fetch()
 // reads in p5_stand.h, and so p5.js's loadTable, loadJSON and loadStrings.
 JSValue text_read(JSContext* cx, JSValueConst, int, JSValueConst* a);
+// The font file 2D p5 canvas text is rendered and measured with.
+std::string sketch_font_file();
+// Registers __measure_text(text, font, size), the canvas measurement native.
+void sketch_text_measure_give(JSContext* cx);
 // __subtitles_frame(ms, scale): the frame of the subtitles `data` points at
 // (community/subtitles), drawn `scale` times as large as the file is written
 // for, as {x, y, w, h, data: RGBA}, or null when nothing is shown then.

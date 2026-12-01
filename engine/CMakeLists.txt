@@ -464,6 +464,7 @@ target_link_libraries(motolii_community_worker PUBLIC motolii_flags motolii_base
 
 # Adapter: script runner code run as it is.
 add_library(motolii_community_script_runner STATIC
+  community/css/type_fallback.cpp
   community/script_runner/script_parameters.cpp
   community/script_runner/project_reads.cpp
   community/script_runner/script_natives.cpp
@@ -471,7 +472,7 @@ add_library(motolii_community_script_runner STATIC
   community/script_runner/run_cavalry.cpp
   community/script_runner/run_p5.cpp
   community/script_runner/script_runner.cpp)
-target_link_libraries(motolii_community_script_runner PUBLIC motolii_flags motolii_community_quickjs motolii_community_after_effects motolii_community_after_effects_plugin motolii_community_worker motolii_community_sites motolii_community_three motolii_community_aviutl motolii_community_p5js motolii_community_subtitles motolii_media motolii_motion)
+target_link_libraries(motolii_community_script_runner PUBLIC motolii_flags motolii_community_css motolii_shelf ${THORVG}/build_dawn/src/libthorvg-1.a motolii_community_quickjs motolii_community_after_effects motolii_community_after_effects_plugin motolii_community_worker motolii_community_sites motolii_community_three motolii_community_aviutl motolii_community_p5js motolii_community_subtitles motolii_media motolii_motion)
 
 
 # ThorVG: 2D drawings placed in the scene.
