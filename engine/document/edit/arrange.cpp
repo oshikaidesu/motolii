@@ -6,6 +6,7 @@
 #include <math/vec4.h>
 #include <sqlite3.h>
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstring>

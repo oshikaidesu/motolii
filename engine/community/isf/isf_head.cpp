@@ -1,5 +1,9 @@
 // Reading the JSON head of an ISF file: its strings and numbers, the size of a
 // pass, and the shelf an effect goes on.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <optional>
 #include <cctype>
 #include <cstdlib>
 

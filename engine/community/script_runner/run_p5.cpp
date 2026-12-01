@@ -2,6 +2,7 @@
 // AGENTS.md principle 2: p5.js itself runs the sketch; the engine loads it.
 #include "community/script_runner/run_p5.h"
 
+#include <array>
 #include <algorithm>
 #include <chrono>
 #include <cmath>

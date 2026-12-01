@@ -3,6 +3,7 @@
 // stored like presets (presets.cpp); this file is the keeping, the adding and
 // the following.
 #include "document/edit/elements.h"
+#include <algorithm>
 
 #include <sqlite3.h>
 

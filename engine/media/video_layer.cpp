@@ -3,6 +3,8 @@
 #include <filament/TextureSampler.h>
 #include <gst/pbutils/pbutils.h>
 
+#include <cmath>
+#include <cstdio>
 #include <algorithm>
 #include <filesystem>
 #include <future>

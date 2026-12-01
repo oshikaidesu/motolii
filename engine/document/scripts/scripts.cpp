@@ -1,5 +1,6 @@
 #include "document/scripts/scripts.h"
 
+#include <cctype>
 #include <cstring>
 #include <filesystem>
 #include <fstream>

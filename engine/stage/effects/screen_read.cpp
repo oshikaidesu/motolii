@@ -2,6 +2,8 @@
 // Filament's driver takes, and the layout of its parameters, passes and
 // targets is filled into the ScreenFx.
 
+#include <cctype>
+#include <sstream>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

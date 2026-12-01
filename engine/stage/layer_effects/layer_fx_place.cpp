@@ -4,6 +4,10 @@
 #include <filament/TextureSampler.h>
 #include <filament/Viewport.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <filesystem>
 
 #include "community/three/solid_three.h"

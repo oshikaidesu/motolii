@@ -2,6 +2,7 @@
 // edge with ThorVG's stroker, for the range of the path that is shown.
 #include <tesselator.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <vector>

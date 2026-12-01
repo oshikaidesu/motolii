@@ -6,6 +6,7 @@
 #include <filament/Texture.h>
 #include <math/half.h>
 
+#include <cstring>
 #include <algorithm>
 #include <chrono>
 #include <cmath>

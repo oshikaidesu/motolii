@@ -1,5 +1,6 @@
 #include "document/scripts/recipes.h"
 
+#include <cstring>
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>

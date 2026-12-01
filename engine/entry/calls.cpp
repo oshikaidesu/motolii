@@ -4,6 +4,7 @@
 #include <rapidjson/writer.h>
 #include <thorvg.h>
 
+#include <cmath>
 #include <algorithm>
 #include <cstdio>
 #include <string>

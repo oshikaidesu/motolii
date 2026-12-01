@@ -3,6 +3,10 @@
 #include <filament/TextureSampler.h>
 #include <zstd.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <thread>
 
 #include "base/cache_folder.h"

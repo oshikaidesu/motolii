@@ -1,4 +1,5 @@
 #include "stage/layer_effects/layer_fx.h"
+#include <algorithm>
 
 #include <filament/TextureSampler.h>
 #include <filament/Viewport.h>

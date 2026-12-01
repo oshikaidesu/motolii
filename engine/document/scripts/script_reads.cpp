@@ -4,6 +4,8 @@
 #include <math/vec2.h>
 #include <math/vec4.h>
 
+#include <cstring>
+#include <tuple>
 #include <algorithm>
 #include <array>
 #include <cctype>

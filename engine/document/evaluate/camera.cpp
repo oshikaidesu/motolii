@@ -21,6 +21,7 @@
 #include <sqlite3.h>
 #include <viewer/Settings.h>
 
+#include <cctype>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

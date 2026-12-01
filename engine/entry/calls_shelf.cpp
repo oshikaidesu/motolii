@@ -2,6 +2,7 @@
 // animators, relations and cards, the layer kind a file makes, and whether a
 // font sets a text.
 #include "base/json.h"
+#include <cstdio>
 #include "community/quickjs/panel_script.h"
 #include "document/cards.h"
 #include "document/edit/fx_put.h"

@@ -10,6 +10,7 @@
 #include <utils/Entity.h>
 #include <utils/EntityManager.h>
 
+#include <cmath>
 #include <algorithm>
 #include <filesystem>
 #include <map>

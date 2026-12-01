@@ -7,6 +7,9 @@
 #include <filament/Viewport.h>
 #include <viewer/Settings.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <cctype>
 

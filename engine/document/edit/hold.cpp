@@ -5,6 +5,7 @@
 #include <math/vec3.h>
 #include <math/vec4.h>
 
+#include <cstdlib>
 #include <algorithm>
 #include <cmath>
 #include <cstring>

@@ -19,6 +19,8 @@
 #include <quickjs.h>
 #include <thorvg.h>
 
+#include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <cstring>
 #include <filesystem>

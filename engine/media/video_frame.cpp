@@ -3,6 +3,9 @@
 // ground colour and key are read from it.
 
 #include <filament/TextureSampler.h>
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <gst/video/video.h>
 
 #include "gpu/gpu_interop.h"

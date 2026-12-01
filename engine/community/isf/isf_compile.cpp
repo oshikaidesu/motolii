@@ -2,6 +2,7 @@
 // Tint converts that to WGSL. Both are already part of the Filament build.
 
 #include "SPIRV/GlslangToSpv.h"
+#include <algorithm>
 #include "community/isf/isf.h"
 #include "community/isf/isf_translate.h"
 #include "sca/builtinResource.h"

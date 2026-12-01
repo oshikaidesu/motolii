@@ -3,6 +3,9 @@
 #include <filament/RenderableManager.h>
 #include <quickjs.h>
 
+#include <algorithm>
+#include <cmath>
+#include <sstream>
 #include <filesystem>
 #include <map>
 #include <mutex>

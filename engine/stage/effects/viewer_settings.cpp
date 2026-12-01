@@ -4,6 +4,7 @@
 #include <filament/View.h>
 #include <viewer/Settings.h>
 
+#include <sstream>
 #include <algorithm>
 #include <cmath>
 #include <functional>

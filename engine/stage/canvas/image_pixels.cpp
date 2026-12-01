@@ -2,6 +2,7 @@
 
 #include <thorvg.h>
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstring>

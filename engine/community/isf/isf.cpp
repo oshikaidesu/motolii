@@ -20,6 +20,9 @@
 
 #include <sys/stat.h>
 
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <mutex>
 #include <cctype>

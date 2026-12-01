@@ -2,6 +2,8 @@
 
 #include <filament/RenderableManager.h>
 
+#include <cmath>
+#include <sstream>
 #include <algorithm>
 #include <set>
 

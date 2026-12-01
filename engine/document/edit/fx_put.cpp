@@ -2,6 +2,7 @@
 
 #include <sqlite3.h>
 
+#include <cmath>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>

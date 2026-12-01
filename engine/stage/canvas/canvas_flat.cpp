@@ -1,4 +1,7 @@
 #include "stage/canvas/canvas_flat.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
 
 #include <filament/TextureSampler.h>
 #include <webgpu/webgpu.h>

@@ -2,6 +2,8 @@
 // project, listing the project's easings and the numbers each kind takes, and
 // drawing one.
 #include <strings.h>
+#include <cstdio>
+#include <sstream>
 
 #include "document/edit/easings_put.h"
 #include "document/scripts/recipes.h"

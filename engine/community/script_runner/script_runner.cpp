@@ -5,6 +5,8 @@
 // sketch query methods live in run_p5.cpp.
 #include "community/script_runner/script_runner.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <algorithm>
 #include <condition_variable>
 #include <cstring>

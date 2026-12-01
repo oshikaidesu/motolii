@@ -1,6 +1,7 @@
 // Implements export, packing, listing and the snapshot calls of motolii.h.
 #include <sqlite3.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <deque>

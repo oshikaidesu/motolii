@@ -15,6 +15,7 @@
 #include <sys/qos.h>
 #endif
 
+#include <cmath>
 #include <algorithm>
 #include <chrono>
 #include <cstdint>

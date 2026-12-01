@@ -2,6 +2,7 @@
 // GPU each frame (Blender-style modifier stack). See layer_fx.h.
 #include <filament/BufferObject.h>
 
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <map>
