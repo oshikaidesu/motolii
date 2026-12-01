@@ -33,12 +33,23 @@ inline std::string read_text(const std::string& path) {
 }
 
 inline std::string read_text(const char* path) {
+  if (!path) return {};
   return read_text(std::filesystem::path(path));
 }
 
 inline std::vector<uint8_t> read_bytes(const std::filesystem::path& path) {
-  std::ifstream in(path, std::ios::binary);
+  std::ifstream in(path, std::ios::binary | std::ios::ate);
   if (!in) return {};
+  const std::streampos end = in.tellg();
+  if (end > 0) {
+    std::vector<uint8_t> buf(static_cast<size_t>(end));
+    in.seekg(0, std::ios::beg);
+    if (in.read(reinterpret_cast<char*>(buf.data()), end)) return buf;
+    return {};
+  }
+  if (end == 0) return {};
+  in.clear();
+  in.seekg(0, std::ios::beg);
   return std::vector<uint8_t>(std::istreambuf_iterator<char>(in),
                               std::istreambuf_iterator<char>());
 }
@@ -48,6 +59,7 @@ inline std::vector<uint8_t> read_bytes(const std::string& path) {
 }
 
 inline std::vector<uint8_t> read_bytes(const char* path) {
+  if (!path) return {};
   return read_bytes(std::filesystem::path(path));
 }
 
