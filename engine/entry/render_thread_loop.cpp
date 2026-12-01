@@ -82,8 +82,9 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
   m->s->view->setScreenSpaceRefractionEnabled(false);
   // Linear tone map: video/photo/text keeps its original colors.
   static filament::LinearToneMapper as_it_is;
-  m->s->view->setColorGrading(
-      ColorGrading::Builder().toneMapper(&as_it_is).build(*m->s->engine));
+  m->s->view_grading =
+      ColorGrading::Builder().toneMapper(&as_it_is).build(*m->s->engine);
+  m->s->view->setColorGrading(m->s->view_grading);
   // Load IBL, then open the document.
   const bool ok =
       room(*m->s, "out/lightroom/lightroom_ibl.ktx", 60000.f) &&

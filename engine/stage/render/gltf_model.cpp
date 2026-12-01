@@ -62,14 +62,38 @@ void solid_at(Solid* d, const std::string& name, double seconds, size_t nth) {
 }
 
 namespace {
+void solids_close(Stage& s) {
+  if (s.solidMaterials) {
+    auto* mats = static_cast<gltfio::MaterialProvider*>(s.solidMaterials);
+    mats->destroyMaterials();
+    delete mats;
+    s.solidMaterials = nullptr;
+  }
+  if (s.solidTextures) {
+    delete static_cast<gltfio::TextureProvider*>(s.solidTextures);
+    s.solidTextures = nullptr;
+  }
+  if (s.solidKtx2) {
+    delete static_cast<gltfio::TextureProvider*>(s.solidKtx2);
+    s.solidKtx2 = nullptr;
+  }
+  if (s.solids) {
+    auto* loader = static_cast<gltfio::AssetLoader*>(s.solids);
+    gltfio::AssetLoader::destroy(&loader);
+    s.solids = nullptr;
+  }
+}
+
 // Returns the stage's gltfio AssetLoader, creating it with the default
 // ubershader provider on first use.
 gltfio::AssetLoader* solid_loader(Stage& s) {
-  if (!s.solids)
-    s.solids = gltfio::AssetLoader::create(
-        {s.engine,
-         gltfio::createUbershaderProvider(s.engine, UBERARCHIVE_DEFAULT_DATA,
-                                          UBERARCHIVE_DEFAULT_SIZE)});
+  if (!s.solids) {
+    gltfio::MaterialProvider* mats = gltfio::createUbershaderProvider(
+        s.engine, UBERARCHIVE_DEFAULT_DATA, UBERARCHIVE_DEFAULT_SIZE);
+    s.solidMaterials = mats;
+    s.solids = gltfio::AssetLoader::create({s.engine, mats});
+    s.solidsDrop = solids_close;
+  }
   return (gltfio::AssetLoader*)s.solids;
 }
 }  // namespace

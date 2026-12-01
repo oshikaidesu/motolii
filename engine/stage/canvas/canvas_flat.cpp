@@ -474,25 +474,11 @@ void layer_at(Stage& s, Canvas2D* d, float frame) {
 void canvas_off(Stage& s, Canvas2D* d) {
   s.playing.erase(d);
   edge_off(s, d);
-  // take_off destroys the sheet's first material with its entities. The edge's
-  // is the second, and goes here: left alive, Filament still hands it the
-  // pictures it was last given (the edge's, what is behind the layer) at the
-  // next frame, after those are destroyed.
-  filament::MaterialInstance* const edge = d->edgeLook;
+  // take_off destroys all material instances on `d->sheet` (both fill `look`
+  // and stroke `edgeLook`), clears their scissors/cuts, and frees GPU buffers.
   take_off(s, d->sheet);
-  if (d->sheet) {
-    if (d->sheet->vb) s.engine->destroy(d->sheet->vb);
-    if (d->sheet->ib) s.engine->destroy(d->sheet->ib);
-    for (int i = 0; i < 3; ++i)
-      if (d->sheet->object[i]) s.engine->destroy(d->sheet->object[i]);
-    delete d->sheet;
-    d->sheet = nullptr;
-  }
-  if (edge) {
-    std::erase_if(s.scissors,
-                  [edge](const Stage::Scissor& sc) { return sc.look == edge; });
-    s.engine->destroy(edge);
-  }
+  delete d->sheet;
+  d->sheet = nullptr;
   d->look = nullptr, d->edgeLook = nullptr;
   cache_drop(s, d);
   // ThorVG releases its canvas/pictures before Filament destroys the texture.

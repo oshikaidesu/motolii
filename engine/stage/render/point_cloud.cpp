@@ -331,6 +331,7 @@ Mesh* points(Stage& s, const char* file, std::string& why,
   if (mat->hasParameter("toneKeep")) look->setParameter("toneKeep", s.toneKeep);
   Mesh* name = new Mesh;
   name->vb = vb, name->ib = ib;
+  name->ownedTextures = {splats, order};
   utils::Entity e = utils::EntityManager::get().create();
   const float3 box = 0.5f * (hi - lo) / tall + float3{0.05f};
   RenderableManager::Builder(1)

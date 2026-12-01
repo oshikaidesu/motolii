@@ -84,6 +84,9 @@ struct Mesh {
   // points on the GPU; see layer_points.cpp. Such a mesh has no colours.
   bool objects = false;
   filament::BufferObject* object[3] = {nullptr, nullptr, nullptr};
+  // GPU textures owned exclusively by this mesh (e.g. point cloud splat/order
+  // tables) and destroyed with its GPU buffers in destroy_mesh_gpu().
+  std::vector<filament::Texture*> ownedTextures;
   // Incremented on reshape() so GPU deformers re-upload source attributes only
   // when the base mesh actually changes.
   uint64_t revision = 0;
@@ -110,6 +113,8 @@ struct Stage {
   // `view` for foreground 2D layers with `post_process == 0`.
   filament::View* view_overlay = nullptr;
   filament::ColorGrading* overlay_grading = nullptr;
+  // Owned ColorGrading currently attached to `view` (destroyed when replaced).
+  filament::ColorGrading* view_grading = nullptr;
   bool hasOverlay = false;
   filament::SwapChain* swap;
   filament::Camera* camera;
@@ -120,6 +125,7 @@ struct Stage {
   utils::Entity filmEntity;
   // The free camera, once it has been requested.
   filament::Camera* god = nullptr;
+  utils::Entity godEntity;
   // Scene without glass (layer 2), drawn into `behind` for glass refraction.
   filament::View* view_behind;
   // Depth of `behind` (see doc_layers_read).
@@ -230,10 +236,14 @@ struct Stage {
     filament::Texture* tex[3] = {nullptr, nullptr, nullptr};
     filament::RenderTarget* rt[3] = {nullptr, nullptr, nullptr};
   } edge_scratch;
-  // glTF asset/texture loaders (gltf_model.h).
+  // glTF asset/material/texture loaders (gltf_model.h).
   void* solids = nullptr;
+  void* solidMaterials = nullptr;
   void* solidTextures = nullptr;
   void* solidKtx2 = nullptr;
+  void (*solidsDrop)(Stage&) = nullptr;
+  // Cached per-Engine IBL prefilter context + filters (destroyed in close_stage).
+  struct StageIblPrefilter* iblPrefilter = nullptr;
   // All entities on stage. `move` repositions them.
   std::vector<Renderable> renderables;
   // Active scissor rects (in composition pixels from top-left) per material so
@@ -389,6 +399,10 @@ void more_parts(Stage& s, Mesh* m, size_t parts,
 // otherwise allocates 25% larger ones. Old buffers are kept until no frame uses
 // them.
 void reshape(Stage& s, Mesh* m, const std::vector<uint32_t>& ends);
+
+// Destroys GPU buffers (`vb`, `ib`, `object[0..2]`) and `ownedTextures` held
+// by mesh `m` and nulls their pointers. Safe to call repeatedly.
+void destroy_mesh_gpu(Stage& s, Mesh* m);
 
 // AABB of `pos`. Empty → {zero, zero} (Filament requires a bounding box).
 std::pair<filament::math::float3, filament::math::float3> pos_bounds(

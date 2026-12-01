@@ -149,12 +149,13 @@ void screen_cache_off(Stage& s) {
     if (cache->backdropProject)
       interop::drop(s.engine, cache->backdropProject),
           cache->backdropProject = nullptr;
-    for (utils::Entity e : cache->maskPending) {
+    for (utils::Entity e : cache->maskPool) {
       if (cache->maskScene) cache->maskScene->remove(e);
       s.engine->destroy(e);
       utils::EntityManager::get().destroy(e);
     }
-    cache->maskPending.clear();
+    cache->maskPool.clear();
+    cache->maskUsed = 0;
     if (cache->maskView) s.engine->destroy(cache->maskView);
     if (cache->maskScene) s.engine->destroy(cache->maskScene);
     if (cache->maskMat) s.engine->destroy(cache->maskMat);
@@ -176,14 +177,7 @@ void screen_frame_begin(Stage& s) {
   StageFxCache& cache = screen_cache(s);
   if (cache.lastFrame == s.frameCount && s.frameCount != 0) return;
   cache.lastFrame = s.frameCount;
-  if (s.engine && !cache.maskPending.empty()) {
-    for (utils::Entity e : cache.maskPending) {
-      if (cache.maskScene) cache.maskScene->remove(e);
-      s.engine->destroy(e);
-      utils::EntityManager::get().destroy(e);
-    }
-    cache.maskPending.clear();
-  }
+  cache.maskUsed = 0;
   // Evict pooled textures that have not been touched for 180 frames (e.g. after
   // resizing the stage panel).
   if (s.frameCount > 180 && (s.frameCount % 60) == 0) {
@@ -968,19 +962,30 @@ bool screen_render_mesh_mask(Stage& s, const Mesh* mesh,
     cache.maskView->setPostProcessingEnabled(false);
     cache.maskView->setBlendMode(filament::View::BlendMode::TRANSLUCENT);
   }
-  const utils::Entity ent = utils::EntityManager::get().create();
-  filament::RenderableManager::Builder(1)
-      .geometry(0, filament::RenderableManager::PrimitiveType::TRIANGLES,
-                mesh->vb, mesh->ib, 0, mesh->idx.size())
-      .material(0, cache.maskMat)
-      .culling(false)
-      .castShadows(false)
-      .receiveShadows(false)
-      .build(*s.engine, ent);
+  auto& rm = s.engine->getRenderableManager();
   auto& tm = s.engine->getTransformManager();
-  tm.create(ent, {}, place);
+  utils::Entity ent;
+  if (cache.maskUsed < cache.maskPool.size()) {
+    ent = cache.maskPool[cache.maskUsed++];
+    rm.setGeometryAt(rm.getInstance(ent), 0,
+                     filament::RenderableManager::PrimitiveType::TRIANGLES,
+                     mesh->vb, mesh->ib, 0, mesh->idx.size());
+    tm.setTransform(tm.getInstance(ent), place);
+  } else {
+    ent = utils::EntityManager::get().create();
+    filament::RenderableManager::Builder(1)
+        .geometry(0, filament::RenderableManager::PrimitiveType::TRIANGLES,
+                  mesh->vb, mesh->ib, 0, mesh->idx.size())
+        .material(0, cache.maskMat)
+        .culling(false)
+        .castShadows(false)
+        .receiveShadows(false)
+        .build(*s.engine, ent);
+    tm.create(ent, {}, place);
+    cache.maskPool.push_back(ent);
+    ++cache.maskUsed;
+  }
   cache.maskScene->addEntity(ent);
-  cache.maskPending.push_back(ent);
 
   const auto clearWas = s.renderer->getClearOptions();
   auto clear = clearWas;

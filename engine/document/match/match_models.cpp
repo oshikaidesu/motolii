@@ -215,8 +215,7 @@ void built_in_model(LayerBuild& build, const ModelSurface& wear) {
       look->setParameter(("picture" + std::to_string(i)).c_str(),
                          white_point(s), TextureSampler());
   if (!look) {
-    if (made.shape->vb) s.engine->destroy(made.shape->vb);
-    if (made.shape->ib) s.engine->destroy(made.shape->ib);
+    destroy_mesh_gpu(s, made.shape);
     delete made.shape;
     made.shape = nullptr;
   } else if (!glass && !(own && !made.sketch))
@@ -276,8 +275,7 @@ void file_model_with_material(LayerBuild& build, const ModelSurface& wear) {
   made.look = look;
   if (!look) {
     if (made.shape) {
-      if (made.shape->vb) s.engine->destroy(made.shape->vb);
-      if (made.shape->ib) s.engine->destroy(made.shape->ib);
+      destroy_mesh_gpu(s, made.shape);
       delete made.shape;
       made.shape = nullptr;
     }

@@ -116,8 +116,9 @@ void textures_of(Stage& s);
 // after the GPU has finished.
 void draw(Stage& s, std::vector<uint8_t>* pic = nullptr, bool wait = true);
 
-// Removes from the stage for good every entity made from mesh `m`.
-void take_off(Stage& s, const Mesh* m);
+// Removes from the stage for good every entity made from mesh `m` and
+// destroys its GPU buffers and owned textures.
+void take_off(Stage& s, Mesh* m);
 
 }  // namespace motolii
 

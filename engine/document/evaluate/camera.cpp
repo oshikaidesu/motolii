@@ -241,22 +241,18 @@ void doc_look(Doc& d) {
     key = "json:";
     for (const std::string& t : told) key += t;
   }
-  bool stageIsPbrNeutral = !theirs && tmWord == "pbr_neutral";
-  filament::viewer::Settings parsedGrade;
-  if (theirs) {
-    filament::viewer::JsonSerializer read;
-    for (const std::string& t : told)
-      read.readJson(t.c_str(), t.size(), &parsedGrade);
-    stageIsPbrNeutral =
-        parsedGrade.view.colorGrading.toneMapping ==
-        filament::viewer::ToneMapping::PBR_NEUTRAL;
-  }
   if (d.look.graded != key) {
-    // Only destroy a ColorGrading created by doc_look; a fresh View points at
-    // Filament's engine-owned default ColorGrading.
-    ColorGrading* was = d.look.graded.empty()
-                            ? nullptr
-                            : const_cast<ColorGrading*>(s.view->getColorGrading());
+    bool stageIsPbrNeutral = !theirs && tmWord == "pbr_neutral";
+    filament::viewer::Settings parsedGrade;
+    if (theirs) {
+      filament::viewer::JsonSerializer read;
+      for (const std::string& t : told)
+        read.readJson(t.c_str(), t.size(), &parsedGrade);
+      stageIsPbrNeutral =
+          parsedGrade.view.colorGrading.toneMapping ==
+          filament::viewer::ToneMapping::PBR_NEUTRAL;
+    }
+    ColorGrading* was = s.view_grading;
     ColorGrading* now = nullptr;
     if (theirs) {
       now = filament::viewer::createColorGrading(parsedGrade.view.colorGrading,
@@ -270,39 +266,45 @@ void doc_look(Doc& d) {
                 .build(*s.engine);
     }
     s.view->setColorGrading(now);
+    s.view_grading = now;
     if (was) s.engine->destroy(was);
     d.look.graded = key;
+    d.look.stageIsPbrNeutral = stageIsPbrNeutral;
   }
-  stage_set_tone_keep(s, stageIsPbrNeutral ? 1.f : 0.f);
-  // Default view options: GTAO with bent normals and high low-pass smoothing
-  // for crisp 3D contact shading and specular occlusion. SSR stays off by
-  // default (single-frame SSR without TAA introduces grazing-plane stipple) and
-  // can be enabled via a Filament viewer .json file.
-  View::AmbientOcclusionOptions defaultAo{};
-  defaultAo.enabled = true;
-  defaultAo.aoType = View::AmbientOcclusionOptions::AmbientOcclusionType::GTAO;
-  defaultAo.quality = View::QualityLevel::MEDIUM;
-  defaultAo.lowPassFilter = View::QualityLevel::HIGH;
-  defaultAo.bentNormals = true;
-  defaultAo.radius = 0.35f;
-  defaultAo.intensity = 0.85f;
-  defaultAo.power = 1.1f;
-  s.view->setBloomOptions({}), s.view->setVignetteOptions({}),
-      s.view->setFogOptions({}), s.view->setAmbientOcclusionOptions(defaultAo),
-      s.view->setScreenSpaceReflectionsOptions({}),
-      s.view->setTemporalAntiAliasingOptions({}),
-      s.view->setGuardBandOptions({});
-  s.view->setAntiAliasing(View::AntiAliasing::NONE);
-  s.view->setDithering(View::Dithering::TEMPORAL);
-  View::MultiSampleAntiAliasingOptions many =
-      s.view->getMultiSampleAntiAliasingOptions();
-  many.enabled = true;
-  many.sampleCount = 4;
-  s.view->setMultiSampleAntiAliasingOptions(many);
-  s.viewerShadowOverride = false;
-  s.viewerDofOverride = false;
-  viewer_apply_view(s.view, told, &s.viewerShadowOverride,
-                    &s.viewerDofOverride);
+  stage_set_tone_keep(s, d.look.stageIsPbrNeutral ? 1.f : 0.f);
+  if (!d.look.viewInit || d.look.viewApplied != told) {
+    // Default view options: GTAO with bent normals and high low-pass smoothing
+    // for crisp 3D contact shading and specular occlusion. SSR stays off by
+    // default (single-frame SSR without TAA introduces grazing-plane stipple)
+    // and can be enabled via a Filament viewer .json file.
+    View::AmbientOcclusionOptions defaultAo{};
+    defaultAo.enabled = true;
+    defaultAo.aoType = View::AmbientOcclusionOptions::AmbientOcclusionType::GTAO;
+    defaultAo.quality = View::QualityLevel::MEDIUM;
+    defaultAo.lowPassFilter = View::QualityLevel::HIGH;
+    defaultAo.bentNormals = true;
+    defaultAo.radius = 0.35f;
+    defaultAo.intensity = 0.85f;
+    defaultAo.power = 1.1f;
+    s.view->setBloomOptions({}), s.view->setVignetteOptions({}),
+        s.view->setFogOptions({}), s.view->setAmbientOcclusionOptions(defaultAo),
+        s.view->setScreenSpaceReflectionsOptions({}),
+        s.view->setTemporalAntiAliasingOptions({}),
+        s.view->setGuardBandOptions({});
+    s.view->setAntiAliasing(View::AntiAliasing::NONE);
+    s.view->setDithering(View::Dithering::TEMPORAL);
+    View::MultiSampleAntiAliasingOptions many =
+        s.view->getMultiSampleAntiAliasingOptions();
+    many.enabled = true;
+    many.sampleCount = 4;
+    s.view->setMultiSampleAntiAliasingOptions(many);
+    s.viewerShadowOverride = false;
+    s.viewerDofOverride = false;
+    viewer_apply_view(s.view, told, &s.viewerShadowOverride,
+                      &s.viewerDofOverride);
+    d.look.viewApplied = told;
+    d.look.viewInit = true;
+  }
   // Remember the intensity of the light that the canvas was opened with.
   if (d.look.roomLight <= 0.f && s.scene->getIndirectLight())
     d.look.roomLight = s.scene->getIndirectLight()->getIntensity();

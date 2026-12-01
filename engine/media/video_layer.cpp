@@ -497,14 +497,8 @@ void video_off(Stage& s, Video* v) {
   s.playing.erase(v);
   s.sounding.erase(v);
   take_off(s, v->sheet);
-  if (v->sheet) {
-    if (v->sheet->vb) s.engine->destroy(v->sheet->vb);
-    if (v->sheet->ib) s.engine->destroy(v->sheet->ib);
-    for (int i = 0; i < 3; ++i)
-      if (v->sheet->object[i]) s.engine->destroy(v->sheet->object[i]);
-    delete v->sheet;
-    v->sheet = nullptr;
-  }
+  delete v->sheet;
+  v->sheet = nullptr;
   if (v->cpuLight || v->cpuColour) {
     if (v->cpuLight) s.engine->destroy(v->cpuLight), v->cpuLight = nullptr;
     if (v->cpuColour) s.engine->destroy(v->cpuColour), v->cpuColour = nullptr;

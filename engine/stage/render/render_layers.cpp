@@ -151,7 +151,10 @@ MaterialInstance* thick_glass(Stage& s, Mesh* m, std::vector<mat4f> places) {
   // Layer 16 is drawn only in the image of the scene without the glass.
   MaterialInstance* look = add(s, m, "far_look.filamat", places, 16);
   MaterialInstance* front = add(s, m, "thick_glass.filamat", places, 2);
-  if (!back || !look || !front) return nullptr;
+  if (!back || !look || !front) {
+    take_off(s, m);
+    return nullptr;
+  }
   back->setCullingMode(backend::CullingMode::FRONT);
   look->setCullingMode(backend::CullingMode::FRONT);
   s.view_behind->setVisibleLayers(0x10, 0x10);
@@ -377,7 +380,8 @@ bool matted(Stage& s, MaterialInstance* look, int matte, bool inside,
 
 Camera* god_view(Stage& s, bool on) {
   if (on && !s.god) {
-    s.god = s.engine->createCamera(utils::EntityManager::get().create());
+    s.godEntity = utils::EntityManager::get().create();
+    s.god = s.engine->createCamera(s.godEntity);
     s.god->setExposure(16.0f, 1.0f / 125.0f, 100.0f);
   }
   if (Camera* eye = on ? s.god : s.film; eye != s.camera) {
@@ -479,7 +483,8 @@ void draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
   if (wait) s.engine->flushAndWait();
 }
 
-void take_off(Stage& s, const Mesh* m) {
+void take_off(Stage& s, Mesh* m) {
+  if (!m) return;
   auto& looks = s.engine->getRenderableManager();
   std::vector<MaterialInstance*> owned;
   for (size_t i = s.renderables.size(); i-- > 0;) {
@@ -510,6 +515,7 @@ void take_off(Stage& s, const Mesh* m) {
     // The material instance goes with its entities.
     s.engine->destroy(look);
   }
+  destroy_mesh_gpu(s, m);
 }
 
 }  // namespace motolii

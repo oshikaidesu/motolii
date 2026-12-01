@@ -28,6 +28,16 @@
 
 namespace motolii {
 
+struct StageIblPrefilter {
+  IBLPrefilterContext ctx;
+  IBLPrefilterContext::EquirectangularToCubemap eqToCube;
+  IBLPrefilterContext::SpecularFilter specFilter;
+  IBLPrefilterContext::IrradianceFilter irrFilter;
+
+  explicit StageIblPrefilter(filament::Engine& engine)
+      : ctx(engine), eqToCube(ctx), specFilter(ctx), irrFilter(ctx) {}
+};
+
 using filament::Box;
 using filament::BufferObject;
 using filament::ColorGrading;
@@ -172,6 +182,21 @@ void close_stage(Stage& s) {
   if (!s.engine) return;
   if (s.fxCacheDrop) s.fxCacheDrop(s), s.fxCacheDrop = nullptr;
   s.fxCache = nullptr;
+  if (s.solidsDrop) s.solidsDrop(s), s.solidsDrop = nullptr;
+  if (s.iblPrefilter) {
+    delete s.iblPrefilter;
+    s.iblPrefilter = nullptr;
+  }
+  if (!s.filmEntity.isNull()) {
+    s.engine->destroyCameraComponent(s.filmEntity);
+    utils::EntityManager::get().destroy(s.filmEntity);
+    s.filmEntity = {};
+  }
+  if (!s.godEntity.isNull()) {
+    s.engine->destroyCameraComponent(s.godEntity);
+    utils::EntityManager::get().destroy(s.godEntity);
+    s.godEntity = {};
+  }
   Engine* e = s.engine;
   e->flushAndWait();
   // Engine::destroy releases every Filament object owned by this dedicated
@@ -189,12 +214,15 @@ void close_stage(Stage& s) {
   s.fsr_mid_tex = nullptr;
   s.fsr_mid_w = s.fsr_mid_h = 0;
   s.god = nullptr;
+  s.film = nullptr;
+  s.camera = nullptr;
   s.view_through = nullptr;
   s.through = nullptr;
   s.through_depth = nullptr;
   s.view_behind = nullptr;
   s.view_overlay = nullptr;
   s.overlay_grading = nullptr;
+  s.view_grading = nullptr;
   s.hasOverlay = false;
   s.behind = nullptr;
   s.behindDepth = nullptr;
@@ -377,14 +405,11 @@ bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out,
           [](void* buf, size_t, void*) { free(buf); }));
   equirect->generateMipmaps(*s.engine);
 
-  IBLPrefilterContext ctx(*s.engine);
-  IBLPrefilterContext::EquirectangularToCubemap eqToCube(ctx);
-  IBLPrefilterContext::SpecularFilter specFilter(ctx);
-  IBLPrefilterContext::IrradianceFilter irrFilter(ctx);
+  if (!s.iblPrefilter) s.iblPrefilter = new StageIblPrefilter(*s.engine);
 
-  Texture* skyCube = eqToCube(equirect);
-  Texture* reflections = specFilter(skyCube);
-  Texture* irradiance = irrFilter(skyCube);
+  Texture* skyCube = s.iblPrefilter->eqToCube(equirect);
+  Texture* reflections = s.iblPrefilter->specFilter(skyCube);
+  Texture* irradiance = s.iblPrefilter->irrFilter(skyCube);
   s.engine->destroy(equirect);
 
   out->skyCube = skyCube;
@@ -528,6 +553,19 @@ void sheet_deep(Mesh* m, float deep) {
             5, 6, 2, 5, 2, 1, 6, 7, 3, 6, 3, 2, 7, 4, 0, 7, 0, 3};
 }
 
+void destroy_mesh_gpu(Stage& s, Mesh* m) {
+  if (!m || !s.engine) return;
+  if (m->vb) s.engine->destroy(m->vb), m->vb = nullptr;
+  if (m->ib) s.engine->destroy(m->ib), m->ib = nullptr;
+  m->vbRoom = 0;
+  m->ibRoom = 0;
+  for (int i = 0; i < 3; ++i)
+    if (m->object[i]) s.engine->destroy(m->object[i]), m->object[i] = nullptr;
+  for (Texture* tex : m->ownedTextures)
+    if (tex) s.engine->destroy(tex);
+  m->ownedTextures.clear();
+}
+
 std::vector<MaterialInstance*> add_parts(Stage& s, Mesh* m, const char* filamat,
                                          std::vector<mat4f> places,
                                          std::vector<uint32_t> ends,
@@ -536,26 +574,31 @@ std::vector<MaterialInstance*> add_parts(Stage& s, Mesh* m, const char* filamat,
   Material* mat = material(s, filamat);
   if (!mat) return {};
   if (ends.empty()) ends = {(uint32_t)m->idx.size()};
-  const size_t n = m->pos.size();
-  auto* frames = geometry::SurfaceOrientation::Builder()
-                     .vertexCount(n)
-                     .normals(m->nrm.data())
-                     .build();
-  m->quat.resize(n);
-  frames->getQuats(m->quat.data(), n);
-  delete frames;
-  VertexBuffer* vb = mesh_buffers(s, *m, (uint32_t)n);
-  mesh_points(s, *m, vb, n);
-  IndexBuffer* ib =
-      IndexBuffer::Builder()
-          .indexCount((uint32_t)std::max<size_t>(1, m->idx.size()))
-          .bufferType(IndexBuffer::IndexType::UINT)
-          .build(*s.engine);
-  if (!m->idx.empty())
-    ib->setBuffer(*s.engine,
-                  copied(m->idx.data(), m->idx.size() * sizeof(uint32_t)));
-  m->vb = vb, m->ib = ib, m->vbRoom = (uint32_t)n,
-  m->ibRoom = (uint32_t)std::max<size_t>(1, m->idx.size());
+  VertexBuffer* vb = m->vb;
+  IndexBuffer* ib = m->ib;
+  if (!vb || !ib) {
+    // Release any half-built buffer state before allocating fresh buffers.
+    destroy_mesh_gpu(s, m);
+    const size_t n = m->pos.size();
+    auto* frames = geometry::SurfaceOrientation::Builder()
+                       .vertexCount(n)
+                       .normals(m->nrm.data())
+                       .build();
+    m->quat.resize(n);
+    frames->getQuats(m->quat.data(), n);
+    delete frames;
+    vb = mesh_buffers(s, *m, (uint32_t)n);
+    mesh_points(s, *m, vb, n);
+    ib = IndexBuffer::Builder()
+             .indexCount((uint32_t)std::max<size_t>(1, m->idx.size()))
+             .bufferType(IndexBuffer::IndexType::UINT)
+             .build(*s.engine);
+    if (!m->idx.empty())
+      ib->setBuffer(*s.engine,
+                    copied(m->idx.data(), m->idx.size() * sizeof(uint32_t)));
+    m->vb = vb, m->ib = ib, m->vbRoom = (uint32_t)n,
+    m->ibRoom = (uint32_t)std::max<size_t>(1, m->idx.size());
+  }
   std::vector<MaterialInstance*> looks;
   for (size_t k = 0; k < ends.size(); ++k) {
     MaterialInstance* mi = mat->createInstance();

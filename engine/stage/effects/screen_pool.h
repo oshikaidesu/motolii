@@ -128,7 +128,10 @@ struct StageFxCache {
   filament::Scene* maskScene = nullptr;
   filament::View* maskView = nullptr;
   filament::MaterialInstance* maskMat = nullptr;
-  std::vector<utils::Entity> maskPending;
+  // Persistent pool of renderable entities reused across frames via
+  // RenderableManager::setGeometryAt() to avoid per-frame Entity churn.
+  std::vector<utils::Entity> maskPool;
+  size_t maskUsed = 0;
   // Reusable 4x4 transparent-black probe textures for empirical fillsAlpha detection.
   filament::Texture* probeClearTex = nullptr;
   filament::Texture* probeOutTex = nullptr;

@@ -98,21 +98,6 @@ void take_layer_off(Doc& d, Stage& s,
                       : it->second.drawn ? it->second.drawn->sheet
                                          : it->second.shape)
     doc_unshape(s, [m](const Stage::Renderable& made) { return made.of == m; });
-  for (Canvas2D* pic : it->second.sketchPics)
-    if (pic) canvas_off(s, pic);
-  it->second.sketchPics.clear();
-  for (SketchPaint& paint : it->second.sketchPaints) {
-    for (filament::MaterialInstance* mi : paint.looks)
-      if (mi) s.engine->destroy(mi);
-    paint.looks.clear();
-    if (paint.material)
-      s.engine->destroy(paint.material), paint.material = nullptr;
-  }
-  it->second.sketchPaints.clear();
-  if (it->second.splatPlain) {
-    s.engine->destroy(it->second.splatPlain);
-    it->second.splatPlain = nullptr;
-  }
   if (it->second.video) video_off(s, it->second.video);
   if (it->second.drawn) canvas_off(s, it->second.drawn);
   for (const auto& deep : it->second.deep) canvas_off(s, deep.sheet);
@@ -130,8 +115,46 @@ void take_layer_off(Doc& d, Stage& s,
   }
   // The sorting of a point cloud is dropped with it.
   points_fx_free(it->second.pointsFx);
-  if (it->second.shape)
-    s.playing.erase(it->second.shape), take_off(s, it->second.shape);
+  if (it->second.shape) {
+    // Restore `look` on primitives holding `splatPlain` or `sketchPaints`
+    // instances so `take_off` destroys only `look` once without double-freeing.
+    if (it->second.look &&
+        (it->second.splatDone || !it->second.sketchPaints.empty())) {
+      auto& rm = s.engine->getRenderableManager();
+      for (const Stage::Renderable& r : s.renderables) {
+        if (r.of != it->second.shape) continue;
+        if (const auto ri = rm.getInstance(r.thing)) {
+          const size_t prims = rm.getPrimitiveCount(ri);
+          if (it->second.splatDone && prims > 0)
+            rm.setMaterialInstanceAt(ri, 0, it->second.look);
+          if (!it->second.sketchPaints.empty()) {
+            for (size_t k = 1; k < prims; ++k)
+              rm.setMaterialInstanceAt(ri, k, it->second.look);
+          }
+        }
+      }
+    }
+    s.playing.erase(it->second.shape);
+    take_off(s, it->second.shape);
+    delete it->second.shape;
+    it->second.shape = nullptr;
+    it->second.look = nullptr;
+  }
+  for (Canvas2D* pic : it->second.sketchPics)
+    if (pic) canvas_off(s, pic);
+  it->second.sketchPics.clear();
+  for (SketchPaint& paint : it->second.sketchPaints) {
+    for (filament::MaterialInstance* mi : paint.looks)
+      if (mi) s.engine->destroy(mi);
+    paint.looks.clear();
+    if (paint.material)
+      s.engine->destroy(paint.material), paint.material = nullptr;
+  }
+  it->second.sketchPaints.clear();
+  if (it->second.splatPlain) {
+    s.engine->destroy(it->second.splatPlain);
+    it->second.splatPlain = nullptr;
+  }
 }
 
 // Reads what the layer is: its kind, file, blend mode and built-in shape, and
