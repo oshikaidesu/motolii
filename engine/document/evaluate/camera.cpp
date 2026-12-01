@@ -98,15 +98,20 @@ math::double3 camera_target_anchor(Doc& d, int camera, double now) {
   const DocKeys& k = doc_keys_of(d, camera, "target");
   if (k.at.empty()) return math::double3{0.0};
   const double at = doc_stepped(d, camera, k, now);
-  if (k.at.size() == 1 || at <= k.at.front())
+  if (!std::isfinite(at) || k.at.size() == 1 || at <= k.at.front())
     return target_layer_center(d, camera, (int)std::llround(k.value.front()),
                                now);
   if (at >= k.at.back())
     return target_layer_center(d, camera, (int)std::llround(k.value.back()),
                                now);
-  const size_t i =
-      (size_t)(std::upper_bound(k.at.begin(), k.at.end(), at) - k.at.begin()) -
-      1;
+  const auto upper = std::upper_bound(k.at.begin(), k.at.end(), at);
+  if (upper == k.at.begin() || upper == k.at.end())
+    return target_layer_center(
+        d, camera,
+        (int)std::llround(upper == k.at.begin() ? k.value.front()
+                                                : k.value.back()),
+        now);
+  const size_t i = (size_t)(upper - k.at.begin()) - 1;
   const int a_id = (int)std::llround(k.value[i]);
   const int b_id = (int)std::llround(k.value[i + 1]);
   const math::double3 pa = target_layer_center(d, camera, a_id, now);

@@ -50,12 +50,33 @@ namespace {
 // its matte shape, and whatever was made for its kind.
 void take_layer_off(Doc& d, Stage& s,
                     std::map<int, DocShownLayer>::iterator it) {
-  // If this layer was cut by a matte, free that matte's slot too so the
-  // engine's s.mattes vector does not grow by one each time a cut layer
-  // is deleted. The cut record itself is removed from d.on_stage.cuts.
+  // Purge any matte/scissor references to material instances owned by this
+  // layer before those instances are destroyed below.
+  doc_material_instances(s, it->second, [&](filament::MaterialInstance* look) {
+    if (!look) return;
+    std::erase_if(s.cuts, [look](const Stage::Cut& c) { return c.look == look; });
+    std::erase_if(s.scissors,
+                  [look](const Stage::Scissor& sc) { return sc.look == look; });
+  });
+  // If this layer was cut by a matte, drop its matte shapes and free that
+  // matte's slot so s.mattes does not grow and s.cuts keeps no dangling look.
   if (const auto cut = d.on_stage.cuts.find(it->first);
       cut != d.on_stage.cuts.end()) {
-    if (cut->second.matte >= 0) release_matte(s, cut->second.matte);
+    if (cut->second.look) {
+      std::erase_if(s.cuts, [look = cut->second.look](const Stage::Cut& c) {
+        return c.look == look;
+      });
+    }
+    if (cut->second.matte >= 0) {
+      if ((size_t)cut->second.matte < s.mattes.size()) {
+        if (filament::Scene* sc = s.mattes[(size_t)cut->second.matte].scene) {
+          doc_unshape(s, [sc](const Stage::Renderable& made) {
+            return sc->hasEntity(made.thing);
+          });
+        }
+      }
+      release_matte(s, cut->second.matte);
+    }
     d.on_stage.cuts.erase(cut);
   }
   // Remove it from the scene of its run first, because the removal code below
@@ -77,13 +98,33 @@ void take_layer_off(Doc& d, Stage& s,
                       : it->second.drawn ? it->second.drawn->sheet
                                          : it->second.shape)
     doc_unshape(s, [m](const Stage::Renderable& made) { return made.of == m; });
+  for (Canvas2D* pic : it->second.sketchPics)
+    if (pic) canvas_off(s, pic);
+  it->second.sketchPics.clear();
+  for (SketchPaint& paint : it->second.sketchPaints) {
+    for (filament::MaterialInstance* mi : paint.looks)
+      if (mi) s.engine->destroy(mi);
+    paint.looks.clear();
+    if (paint.material)
+      s.engine->destroy(paint.material), paint.material = nullptr;
+  }
+  it->second.sketchPaints.clear();
+  if (it->second.splatPlain) {
+    s.engine->destroy(it->second.splatPlain);
+    it->second.splatPlain = nullptr;
+  }
   if (it->second.video) video_off(s, it->second.video);
   if (it->second.drawn) canvas_off(s, it->second.drawn);
   for (const auto& deep : it->second.deep) canvas_off(s, deep.sheet);
   if (it->second.solid) solid_off(s, it->second.solid);
-  // Remove the light from every scene and destroy it.
+  // Remove the light from the main scene and every offscreen effect scene
+  // before destroying its component and entity.
   if (!it->second.light.isNull()) {
     s.scene->remove(it->second.light);
+    for (const auto& [fxLayer, fx] : d.effects.layerFx) {
+      if (fx.view && fx.view->getScene())
+        fx.view->getScene()->remove(it->second.light);
+    }
     s.engine->getLightManager().destroy(it->second.light),
         utils::EntityManager::get().destroy(it->second.light);
   }
@@ -352,21 +393,6 @@ void doc_teardown(Doc& d) {
   // Remove layers while their effect scenes (d.effects.layerFx) are still
   // alive, since take_layer_off detaches entities from it->second.scene.
   for (auto it = d.on_stage.shown.begin(); it != d.on_stage.shown.end();) {
-    for (Canvas2D* pic : it->second.sketchPics)
-      if (pic) canvas_off(s, pic);
-    it->second.sketchPics.clear();
-    for (SketchPaint& paint : it->second.sketchPaints) {
-      for (filament::MaterialInstance* mi : paint.looks)
-        if (mi) s.engine->destroy(mi);
-      paint.looks.clear();
-      if (paint.material)
-        s.engine->destroy(paint.material), paint.material = nullptr;
-    }
-    it->second.sketchPaints.clear();
-    if (it->second.splatPlain) {
-      s.engine->destroy(it->second.splatPlain);
-      it->second.splatPlain = nullptr;
-    }
     take_layer_off(d, s, it);
     it = d.on_stage.shown.erase(it);
   }

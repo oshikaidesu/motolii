@@ -540,7 +540,8 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     if (!h.from.count(" seconds")) h.from[" seconds"] = doc_seconds(d);
     const double base_end =
         lasts >= 0.0 ? start + lasts : std::max(start + 1e-3, h.from[" seconds"]);
-    const double to = std::clamp(start + a, 0.0, base_end - 1e-3);
+    const double max_start = std::max(0.0, base_end - 1e-3);
+    const double to = std::clamp(start + a, 0.0, max_start);
     ok = tries("start", to) &&
          (lasts < 0.0 || tries("duration", start + lasts - to));
     if (const double on = doc_own_clock(d, h.layer, to - start);

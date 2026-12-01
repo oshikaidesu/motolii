@@ -194,8 +194,11 @@ bool layer_matted(Doc& d, int layer, DocShownLayer& t, int by, bool clipped,
     if (t.solid) {
       doc_material_instances(
           s, t, [&](MaterialInstance* look) { unmatte(s, look, true); });
-      cut.look = nullptr, cut.from = 0, cut.by = nullptr;
-      if (cut.matte >= 0) drop_matte_shapes(s, cut.matte);
+      if (cut.matte >= 0) {
+        drop_matte_shapes(s, cut.matte);
+        release_matte(s, cut.matte);
+      }
+      cut.look = nullptr, cut.from = 0, cut.by = nullptr, cut.matte = -1;
     } else {
       matte_released(s, cut, own);
     }

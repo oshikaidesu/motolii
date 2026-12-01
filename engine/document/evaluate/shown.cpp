@@ -7,6 +7,7 @@
 #include <sqlite3.h>
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 
 #include "document/document.h"
@@ -527,9 +528,18 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
 
   std::sort(hits.begin(), hits.end(), [](const LayerHit& a, const LayerHit& b) {
     if (a.exact != b.exact) return a.exact;
-    if (!a.exact && std::fabs(a.dist2 - b.dist2) > 1e-6)
-      return a.dist2 < b.dist2;
-    if (std::fabs(a.vz - b.vz) > 1e-3) return a.vz > b.vz;
+    if (!a.exact) {
+      const long long da =
+          std::isfinite(a.dist2) ? std::llround(a.dist2 * 1e6) : LLONG_MAX;
+      const long long db =
+          std::isfinite(b.dist2) ? std::llround(b.dist2 * 1e6) : LLONG_MAX;
+      if (da != db) return da < db;
+    }
+    const long long za =
+        std::isfinite(a.vz) ? std::llround(a.vz * 1e3) : LLONG_MIN;
+    const long long zb =
+        std::isfinite(b.vz) ? std::llround(b.vz * 1e3) : LLONG_MIN;
+    if (za != zb) return za > zb;
     return a.order > b.order;
   });
 
