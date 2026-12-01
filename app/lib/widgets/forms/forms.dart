@@ -8,7 +8,6 @@ import 'package:motolii/widgets/forms/base_controls.dart';
 import 'package:motolii/widgets/forms/lighttable_forms.dart';
 import 'package:motolii/widgets/forms/own_forms.dart';
 import 'package:motolii/widgets/forms/poster_forms.dart';
-import 'package:motolii/widgets/forms/punk_forms.dart';
 import 'package:motolii/widgets/forms/sheet_forms.dart';
 import 'package:motolii/widgets/number_field_look.dart';
 
@@ -16,7 +15,6 @@ import 'package:motolii/widgets/number_field_look.dart';
 const forms = <String, Forms>{
   'own': OwnForms(),
   'poster': PosterForms(),
-  'punk': PunkForms(),
   'lighttable': LightTableForms(),
   'sheet': SheetForms(),
 };
