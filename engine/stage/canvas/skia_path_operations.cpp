@@ -141,6 +141,7 @@ bool sk_op(int op, const tvg::PathCommand* ac, uint32_t acn,
 bool sk_svg(const char* data, std::vector<tvg::PathCommand>& cmds,
             std::vector<tvg::Point>& pts) {
   cmds.clear(), pts.clear();
+  if (!data || !*data) return false;
   const std::optional<SkPath> built = SkParsePath::FromSVGString(data);
   return built && !built->isEmpty() && tvg_of(*built, cmds, pts);
 }
@@ -154,10 +155,13 @@ bool sk_rough(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
               std::vector<tvg::PathCommand>& outCmds,
               std::vector<tvg::Point>& outPts) {
   outCmds.clear(), outPts.clear();
+  if (!std::isfinite(apart) || !std::isfinite(far) || apart <= 0.f || far < 0.f)
+    return false;
+  auto effect = SkDiscretePathEffect::Make(apart, far, seed);
+  if (!effect) return false;
   SkPathBuilder built;
   SkStrokeRec fill(SkStrokeRec::kFill_InitStyle);
-  return SkDiscretePathEffect::Make(apart, far, seed)
-             ->filterPath(&built, sk_of(cmds, cmdsCnt, pts), &fill) &&
+  return effect->filterPath(&built, sk_of(cmds, cmdsCnt, pts), &fill) &&
          tvg_of(built.detach(), outCmds, outPts);
 }
 

@@ -42,12 +42,20 @@ bool adapter_p5_shader(const std::string& json, std::string& fs,
                "with them",
            false;
 
+  if (!all.HasMember("told") || !all["told"].IsObject() ||
+      !all.HasMember("width") || !all["width"].IsNumber() ||
+      !all.HasMember("height") || !all["height"].IsNumber() ||
+      !all.HasMember("density") || !all["density"].IsNumber() ||
+      !all.HasMember("kind") || !all["kind"].IsString())
+    return why = "p5 shader probe JSON is incomplete", false;
   const std::string rawVert = all["vert"].GetString();
   const std::string rawFrag = all["frag"].GetString();
   const rapidjson::Value& told = all["told"];
   const double width = all["width"].GetDouble(),
                height = all["height"].GetDouble(),
                density = all["density"].GetDouble();
+  if (!(width > 0.0) || !(height > 0.0) || !(density > 0.0))
+    return why = "p5 shader probe has non-positive dimensions", false;
   const std::string kind = all["kind"].GetString();
 
   // Reflect both stages with real glslang (handles GLSL ES 100 & 300,
@@ -195,7 +203,7 @@ bool adapter_p5_shader(const std::string& json, std::string& fs,
           ";";
       continue;
     }
-    if ((type == "vec3" || type == "vec4") && still &&
+    if ((type == "vec3" || type == "vec4") && still && first.size() >= 3 &&
         std::all_of(first.begin(), first.end(),
                     [](double v) { return v >= 0.0 && v <= 1.0; })) {
       inputs += ",{\"NAME\":\"door_" + name + "\",\"LABEL\":\"" + name +

@@ -380,12 +380,24 @@ static SkNodes sk_nodes(const SkPath& path) {
       case SkPathVerb::kLine:
         n.push_back({p[1], p[1], p[1]});
         break;
-      // A quad or conic is converted to the cubic with the same shape.
+      // A quad is converted directly to cubic; a conic (SVG arc) is first
+      // subdivided into weight-accurate quads so editing a node never warps arcs.
       case SkPathVerb::kQuad:
-      case SkPathVerb::kConic:
         n.back().out = p[0] + (p[1] - p[0]) * (2.f / 3.f),
         n.push_back({p[2] + (p[1] - p[2]) * (2.f / 3.f), p[2], p[2]});
         break;
+      case SkPathVerb::kConic: {
+        SkPoint quads[5];
+        const int count =
+            SkPath::ConvertConicToQuads(p[0], p[1], p[2], r->conicWeight(), quads, 1);
+        for (int q = 0; q < count; ++q) {
+          const SkPoint q0 = quads[q * 2], q1 = quads[q * 2 + 1],
+                        q2 = quads[q * 2 + 2];
+          n.back().out = q0 + (q1 - q0) * (2.f / 3.f);
+          n.push_back({q2 + (q1 - q2) * (2.f / 3.f), q2, q2});
+        }
+        break;
+      }
       case SkPathVerb::kCubic:
         n.back().out = p[1], n.push_back({p[2], p[3], p[3]});
         break;

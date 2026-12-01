@@ -61,6 +61,8 @@ TEST(TripleBuffer, TheWriterNeverFillsWhatTheReaderReads) {
   });
   long last = 0;
   bool whole = true, forward = true;
+  // Wait for the writer to publish at least once so parallel load never drains the loop empty.
+  while (b.front().empty()) std::this_thread::yield();
   for (int round = 0; round < 200000; ++round) {
     const std::vector<long>& read = b.front();
     if (read.empty()) continue;

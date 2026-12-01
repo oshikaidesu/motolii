@@ -1,6 +1,7 @@
 #include "stage/canvas/canvas_flat.h"
 
 #include <filament/TextureSampler.h>
+#include <webgpu/webgpu.h>
 
 #include "base/hash.h"
 #include "gpu/gpu_interop.h"
@@ -479,6 +480,14 @@ void canvas_off(Stage& s, Canvas2D* d) {
   // next frame, after those are destroyed.
   filament::MaterialInstance* const edge = d->edgeLook;
   take_off(s, d->sheet);
+  if (d->sheet) {
+    if (d->sheet->vb) s.engine->destroy(d->sheet->vb);
+    if (d->sheet->ib) s.engine->destroy(d->sheet->ib);
+    for (int i = 0; i < 3; ++i)
+      if (d->sheet->object[i]) s.engine->destroy(d->sheet->object[i]);
+    delete d->sheet;
+    d->sheet = nullptr;
+  }
   if (edge) {
     std::erase_if(s.scissors,
                   [edge](const Stage::Scissor& sc) { return sc.look == edge; });
@@ -486,17 +495,26 @@ void canvas_off(Stage& s, Canvas2D* d) {
   }
   d->look = nullptr, d->edgeLook = nullptr;
   cache_drop(s, d);
-  // ThorVG releases its texture before Filament destroys it.
+  // ThorVG releases its canvas/pictures before Filament destroys the texture.
   interop::on_driver(s.engine, [d] {
     delete d->canvas;
+    delete d->source;
     delete d->film;
-    d->canvas = nullptr, d->film = nullptr;
+    if (d->outline) tvg::Paint::rel(d->outline);
+    d->canvas = nullptr, d->source = nullptr, d->film = nullptr,
+    d->outline = nullptr;
   });
   if (d->texture) {
     interop::invalidate_textures(s.engine);
     s.engine->destroy(d->texture);
+    d->texture = nullptr;
   }
-  interop::on_driver(s.engine, [d] { delete d; });
+  WGPUTexture target = (WGPUTexture)d->target;
+  d->target = nullptr;
+  interop::on_driver(s.engine, [d, target] {
+    if (target) wgpuTextureRelease(target);
+    delete d;
+  });
 }
 
 }  // namespace motolii

@@ -23,8 +23,12 @@
 
 namespace motolii {
 
-// A colour component in 0..1 as the byte ThorVG takes.
-inline uint8_t byte_of(float c) { return (uint8_t)std::lround(255.f * c); }
+// A colour component in 0..1 as the byte ThorVG takes (clamped against wraparound).
+inline uint8_t byte_of(float c) {
+  return std::isfinite(c)
+             ? (uint8_t)std::lround(255.f * std::clamp(c, 0.f, 1.f))
+             : 0;
+}
 
 // Full mip chain count so minified text/shapes/images filter cleanly without aliasing.
 inline uint8_t canvas_mip_levels(uint32_t w, uint32_t h) {

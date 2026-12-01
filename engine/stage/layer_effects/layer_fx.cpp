@@ -255,12 +255,13 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
 
   // Refresh compiled GPU steps and sync empirical transparent-input alpha probes.
   for (ScreenFx* fx : st.fx) {
+    if (!fx) continue;
     screen_fresh(s, *fx);
-    if (fx) screen_probe_fills_alpha(s, *fx);
+    screen_probe_fills_alpha(s, *fx);
   }
   st.allPointwiseTight =
-      st.aviutl.empty() && st.aePlugins.empty() && !st.readsBehind &&
-      !st.wide &&
+      st.aviutl.empty() && st.aePlugins.empty() && st.visionFx.empty() &&
+      !st.readsBehind && !st.wide &&
       std::all_of(st.fx.begin(), st.fx.end(), [](const ScreenFx* f) {
         return f && f->pointwise &&
                (f->preservesZeroAlpha || f->preservesAlpha);
@@ -554,10 +555,10 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
                                false, step.foldFlat ? owner->flatRect : nullptr,
                                step.foldFlat ? owner->flatWash : nullptr)) {
           // Rare fallback if Dawn rejects the fused shader: run nodes cleanly
-          // through ping-pong scratch and land in `destRt`.
+          // through ping-pong scratch and land in `destRt` without ever binding
+          // `fCur` as both source texture and render target.
           PooledLayerSlot* tmp =
-              scratchSlot ? nullptr : screen_pool_acquire_layer(s, w, h, false);
-          PooledLayerSlot* alt = scratchSlot ? scratchSlot : tmp;
+              screen_pool_acquire_layer(s, w, h, false, wantHdr);
           Texture* fCur = cur;
           const size_t subTotal = n +
                                   ((step.foldSrgb || step.foldFlat) ? 1 : 0) +
@@ -566,10 +567,11 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
           const auto subDest = [&]() -> std::pair<RenderTarget*, Texture*> {
             const bool landOnDest = ((subTotal - subIdx) % 2) == 1;
             ++subIdx;
-            if (landOnDest) return {destRt, destTex};
-            return destTex == st.between[0]
-                       ? std::make_pair(alt->colorTarget, alt->tex)
-                       : std::make_pair(st.betweenTarget[0], st.between[0]);
+            if (landOnDest && fCur != destTex) return {destRt, destTex};
+            if (tmp && fCur != tmp->tex) return {tmp->colorTarget, tmp->tex};
+            if (scratchSlot && fCur != scratchSlot->tex)
+              return {scratchSlot->colorTarget, scratchSlot->tex};
+            return {st.betweenTarget[0], st.between[0]};
           };
           if (step.foldFlat) {
             auto [rt, tx] = subDest();

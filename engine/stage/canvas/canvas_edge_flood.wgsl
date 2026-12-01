@@ -22,12 +22,16 @@ struct Parameters { step_length: f32, a: f32, b: f32, c: f32 };
             let neighbour_coord = pos + offset;
             if (any(neighbour_coord < vec2i(0)) || any(neighbour_coord >= dims)) { continue; }
             let seen = textureLoad(screen_texture, neighbour_coord, 0);
-            let delta = seen.xy + vec2f(offset);
-            let dist = length(delta);
-            if (dist < closest_dist) { closest_dist = dist; result = delta; }
-            let out_delta = seen.zw + vec2f(offset);
-            let out_dist = length(out_delta);
-            if (out_dist < closest_out) { closest_out = out_dist; outer = out_delta; }
+            if (seen.x < 4000.0) {
+                let delta = seen.xy + vec2f(offset);
+                let dist = length(delta);
+                if (dist < closest_dist) { closest_dist = dist; result = delta; }
+            }
+            if (seen.z < 4000.0) {
+                let out_delta = seen.zw + vec2f(offset);
+                let out_dist = length(out_delta);
+                if (out_dist < closest_out) { closest_out = out_dist; outer = out_delta; }
+            }
         }
     }
     return vec4f(result, outer);

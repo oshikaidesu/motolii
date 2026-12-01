@@ -244,7 +244,7 @@ Canvas2D* flat(Stage& s, const char* form, float wide, const mat4f& place,
         }
         shape->fill(byte_of(colour.x), byte_of(colour.y), byte_of(colour.z),
                     strcmp(form, "null") && !fx.hollow ? 255 : 0);
-        if (fx.ramp.size() > 1 && strcmp(form, "null"))
+        if (fx.ramp.size() > 1 && strcmp(form, "null") && !fx.hollow)
           shape->fill(ramp_of(fx.ramp, gw, gh, fx.radial, fx.rampAngle,
                               fx.rampScale, fx.spread, fx.rampAt, fx.rampBlend,
                               gx, gy));

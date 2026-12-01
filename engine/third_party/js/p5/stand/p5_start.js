@@ -35,6 +35,7 @@ function __shaded_take(seconds) {   // (the shader that paints its stage and wha
       row.push(now[n]);
     }
   }
+  if (!__shaded) return '';
   return JSON.stringify({ vert: __shaded._vertSrc, frag: __shaded._fragSrc, kind: __shaded_kind, width: globalThis.width, height: globalThis.height, density: pixelDensity(), told });
 }
 function __paints(f, had, pic) {   // (what makes frame f on a canvas holding frame `had`: all since it was last wiped, or if `had` is on that way only what came after it; first a 1 if it is to be wiped)

@@ -17,6 +17,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -122,7 +123,9 @@ struct ThingFx {
   filament::ColorGrading* grading = nullptr;
   bool ownGrading = false;
   // Alpha sampled from the layer's image: w×h grid, times = readback count.
+  // Mutex synchronizes Filament driver-thread readPixels callback with main thread.
   struct Cover {
+    std::mutex mtx;
     std::vector<uint8_t> a;
     int w = 0, h = 0, times = 0;
   };

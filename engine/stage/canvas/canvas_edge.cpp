@@ -53,10 +53,14 @@ void edge_make(Stage& s, Canvas2D* d, uint32_t w, uint32_t h) {
 }
 void edge_off(Stage& s, Canvas2D* d) {
   s.once.erase(d);
-  for (int k = 0; k < 3; k++)
-    if (d->edge[k])
-      s.engine->destroy(d->edgeInto[k]), s.engine->destroy(d->edge[k]),
-          d->edge[k] = nullptr;
+  for (int k = 0; k < 3; k++) {
+    if (d->edgeInto[k])
+      s.engine->destroy(d->edgeInto[k]), d->edgeInto[k] = nullptr;
+    if (d->edge[k]) {
+      interop::invalidate_textures(s.engine);
+      s.engine->destroy(d->edge[k]), d->edge[k] = nullptr;
+    }
+  }
 }
 void edge_prepare(Stage& s) {
   auto& built = s.edge_screens;
@@ -101,6 +105,7 @@ void edge_ask(Stage& s, Canvas2D* d, int reach) {
 Texture* edge_compute(Stage& s, Texture* src, uint32_t w, uint32_t h,
                       int reach) {
   if (!src || w == 0 || h == 0) return nullptr;
+  edge_prepare(s);
   auto& built = s.edge_screens;
   if (!built[0] || !built[1] || !built[2]) return nullptr;
   Stage::EdgeScratch& sc = s.edge_scratch;
