@@ -127,13 +127,14 @@ Stage open_stage(int w, int h) {
           .usage(Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE)
           .format(Texture::InternalFormat::RGBA16F)
           .build(*s.engine);
-  Texture* depth = s.behindDepth = Texture::Builder()
-                                       .width(w)
-                                       .height(h)
-                                       .levels(1)
-                                       .usage(Texture::Usage::DEPTH_ATTACHMENT)
-                                       .format(Texture::InternalFormat::DEPTH24)
-                                       .build(*s.engine);
+  Texture* depth = s.behindDepth =
+      Texture::Builder()
+          .width(w)
+          .height(h)
+          .levels(1)
+          .usage(Texture::Usage::DEPTH_ATTACHMENT | Texture::Usage::SAMPLEABLE)
+          .format(Texture::InternalFormat::DEPTH32F)
+          .build(*s.engine);
   s.view_behind = s.engine->createView();
   s.view_behind->setScene(s.scene);
   // view_behind captures the scene through the project camera, not the orbital

@@ -71,6 +71,9 @@ TEST(WorkerFx, ShmEnsureResizeAndCleanup) {
 TEST(WorkerFx, ExtensionRecognitionFromRunnersJson) {
   EXPECT_TRUE(worker_fx_is("/tmp/demo.py"));
   EXPECT_TRUE(worker_fx_is("a1b2c3:/tmp/wave_ripple.PY"));
+  EXPECT_TRUE(worker_fx_is("/tmp/raymarch.ts"));
+  EXPECT_TRUE(worker_fx_is("/tmp/demo.tsl.js"));
+  EXPECT_TRUE(worker_fx_is("/tmp/demo.webgpu.js"));
   EXPECT_FALSE(worker_fx_is("/tmp/blur.wgsl"));
   EXPECT_FALSE(worker_fx_is("/tmp/glow.fs"));
   EXPECT_FALSE(worker_fx_is("/tmp/script.anm2"));
@@ -204,6 +207,95 @@ TEST(WorkerFx, Benchmark1080pSharedMemoryRoundTrip) {
   EXPECT_EQ(out_px.front(), 0x7F);
   EXPECT_EQ(out_px.back(), 0x7F);
   EXPECT_LT(avg_ms, 50.0);
+}
+
+TEST(WorkerFx, DenoWebGpuGuiHookRaymarchDepthAnd1080pBench) {
+  const auto runners = doc_folders("runners");
+  ASSERT_FALSE(runners.empty());
+  const auto raymarch =
+      (runners.front() / "examples" / "webgpu_raymarch.ts").generic_string();
+  const auto ripple =
+      (runners.front() / "examples" / "webgpu_ripple.ts").generic_string();
+  ASSERT_TRUE(std::filesystem::is_regular_file(raymarch));
+  ASSERT_TRUE(std::filesystem::is_regular_file(ripple));
+
+  // 1. Verify lil-gui hook + auto z_merge parameter exposure via describe.
+  const WorkerDescribe desc = worker_fx_describe(raymarch);
+  if (!desc.ok && desc.error.find("runtime not found") != std::string::npos) {
+    GTEST_SKIP() << "deno not installed on this machine";
+  }
+  ASSERT_TRUE(desc.ok) << desc.error;
+  EXPECT_EQ(desc.title, "WebGPU Raymarch 3D");
+  EXPECT_FALSE(desc.needs_input);
+  EXPECT_TRUE(desc.outputs_depth);
+  EXPECT_TRUE(desc.needs_camera);
+  // speed, radius, thickness, zOffset, tint_r/g/b, z_merge => 8 params.
+  EXPECT_GE(desc.params.size(), 8u);
+  bool saw_speed = false, saw_zmerge = false;
+  for (const auto& p : desc.params) {
+    if (p.name == "speed") saw_speed = true;
+    if (p.name == "z_merge") saw_zmerge = true;
+  }
+  EXPECT_TRUE(saw_speed);
+  EXPECT_TRUE(saw_zmerge);
+
+  // 2. Render 3D SDF raymarcher on GPU and confirm RGBA + linear depth output.
+  WorkerFxRun rm;
+  rm.file = raymarch;
+  std::vector<uint8_t> out_px;
+  std::vector<float> out_depth;
+  std::string err;
+  ASSERT_TRUE(worker_fx_render_buffer(rm, nullptr, 160, 90, 0.4, 2.0, 24, 60.0,
+                                      {{"speed", 1.2}, {"radius", 0.72}},
+                                      out_px, err, 15000, &out_depth))
+      << err;
+  ASSERT_EQ(out_px.size(), 160u * 90u * 4u);
+  ASSERT_EQ(out_depth.size(), 160u * 90u);
+  int lit_pixels = 0, depth_pixels = 0;
+  for (size_t i = 0; i < 160u * 90u; ++i) {
+    if (out_px[i * 4 + 3] > 200) ++lit_pixels;
+    if (out_depth[i] > 0.5f && out_depth[i] < 15.0f) ++depth_pixels;
+  }
+  EXPECT_GT(lit_pixels, 400);
+  EXPECT_GT(depth_pixels, 400);
+
+  // 3. Chain into WebGPU input-texture filter (webgpu_ripple.ts).
+  WorkerFxRun rp;
+  rp.file = ripple;
+  std::vector<uint8_t> filtered;
+  ASSERT_TRUE(worker_fx_render_buffer(rp, out_px.data(), 160, 90, 0.4, 2.0, 24,
+                                      60.0, {{"amount", 0.04}, {"chroma", 0.02}},
+                                      filtered, err, 15000))
+      << err;
+  ASSERT_EQ(filtered.size(), out_px.size());
+  int diff_px = 0;
+  for (size_t i = 0; i < out_px.size(); i += 4)
+    if (filtered[i] != out_px[i]) ++diff_px;
+  EXPECT_GT(diff_px, 100);
+
+  // 4. 1080p WebGPU GPU shader + readback benchmark.
+  const uint32_t bw = 1920, bh = 1080;
+  ASSERT_TRUE(worker_fx_render_buffer(rm, nullptr, bw, bh, 0.0, 2.0, 0, 60.0,
+                                      {}, out_px, err, 15000, &out_depth))
+      << err;
+  constexpr int kFrames = 5;
+  const auto t0 = std::chrono::steady_clock::now();
+  for (int i = 0; i < kFrames; ++i) {
+    ASSERT_TRUE(worker_fx_render_buffer(rm, nullptr, bw, bh, i / 60.0, 2.0, i,
+                                        60.0, {}, out_px, err, 15000,
+                                        &out_depth))
+        << err;
+  }
+  const double avg_ms =
+      std::chrono::duration<double, std::milli>(
+          std::chrono::steady_clock::now() - t0)
+          .count() /
+      kFrames;
+  std::fprintf(
+      stderr,
+      "[WorkerFx Bench] 1080p Deno WebGPU 3D raymarch (RGBA+Depth): %.2f ms/frame\n",
+      avg_ms);
+  EXPECT_LT(avg_ms, 100.0);
 }
 
 }  // namespace

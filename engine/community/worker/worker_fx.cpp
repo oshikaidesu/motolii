@@ -4,10 +4,13 @@
 #include "community/worker/worker_fx.h"
 
 #include <backend/PixelBufferDescriptor.h>
+#include <filament/Camera.h>
 #include <filament/Engine.h>
 #include <filament/RenderTarget.h>
 #include <filament/Renderer.h>
 #include <filament/Texture.h>
+#include <math/half.h>
+#include <math/mat4.h>
 
 #include <algorithm>
 #include <cctype>
@@ -98,6 +101,10 @@ const std::vector<WorkerSpec>& load_runners() {
       if (item.HasMember("commands") && item["commands"].IsArray()) {
         for (const auto& c : item["commands"].GetArray())
           if (c.IsString()) sp.commands.push_back(c.GetString());
+      }
+      if (item.HasMember("args") && item["args"].IsArray()) {
+        for (const auto& a : item["args"].GetArray())
+          if (a.IsString()) sp.args.push_back(a.GetString());
       }
       if (!sp.id.empty() && !sp.script.empty() && !sp.extensions.empty())
         by_id[sp.id] = std::move(sp);
@@ -199,7 +206,12 @@ std::vector<std::string> build_argv(const WorkerSpec& spec,
                                     const std::string& script_path) {
   const std::string exe = resolve_runtime_exe(spec, script_path);
   if (exe.empty()) return {};
-  return {exe, spec.script, script_path};
+  std::vector<std::string> argv;
+  argv.push_back(exe);
+  for (const auto& a : spec.args) argv.push_back(a);
+  argv.push_back(spec.script);
+  argv.push_back(script_path);
+  return argv;
 }
 
 WorkerDescribe parse_describe_json(const std::string& json_line,
@@ -317,6 +329,21 @@ WorkerDescribe parse_describe_json(const std::string& json_line,
         p.words = std::move(words);
       }
       desc.params.push_back(std::move(p));
+    }
+  }
+  if (desc.outputs_depth) {
+    const bool has_zmerge = std::any_of(
+        desc.params.begin(), desc.params.end(),
+        [](const ScriptParameter& p) { return p.name == "z_merge"; });
+    if (!has_zmerge) {
+      ScriptParameter zm;
+      zm.kind = "check";
+      zm.name = "z_merge";
+      zm.label = "Z-Merge Depth";
+      zm.low = 0.0;
+      zm.high = 1.0;
+      zm.usual = 1.0;
+      desc.params.push_back(std::move(zm));
     }
   }
   return desc;
@@ -458,11 +485,70 @@ bool read_texture_to_shm(Stage& s, WorkerFxRun& r, Texture* src, uint32_t w,
   return true;
 }
 
+constexpr const char* kZMergeWgsl = R"(
+struct Params {
+  cameraNear: f32,
+  pad0: f32,
+  pad1: f32,
+  pad2: f32,
+};
+@group(0) @binding(0) var srcColor: texture_2d<f32>;
+@group(0) @binding(1) var srcSamp: sampler;
+@group(0) @binding(2) var srcDepth: texture_2d<f32>;
+@group(0) @binding(3) var depthDataSamp: sampler;
+@group(0) @binding(4) var sceneDepth: texture_depth_2d;
+@group(0) @binding(5) var sceneDepthSamp: sampler_comparison;
+@group(0) @binding(6) var<uniform> p: Params;
+
+@fragment
+fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  let col = textureSampleLevel(srcColor, srcSamp, uv, 0.0);
+  if (col.a <= 1e-4) { return vec4f(0.0); }
+  let wz = textureSampleLevel(srcDepth, depthDataSamp, uv, 0.0).r;
+  if (wz <= 0.0) { return vec4f(0.0); }
+  let dims = vec2f(textureDimensions(sceneDepth));
+  let xy = clamp(vec2i(uv * dims), vec2i(0), vec2i(dims) - vec2i(1));
+  let raw = textureLoad(sceneDepth, xy, 0);
+  if (raw > 1e-6) {
+    let sceneZ = p.cameraNear / raw;
+    if (wz >= sceneZ) { return vec4f(0.0); }
+  }
+  return col;
+}
+)";
+
+struct WorkerCamera {
+  bool valid = false;
+  double view[16] = {};
+  double proj[16] = {};
+  double near_plane = 0.05;
+  double far_plane = 100.0;
+};
+
+WorkerCamera camera_of(Stage& s) {
+  WorkerCamera out;
+  filament::Camera* cam = s.film ? s.film : s.camera;
+  if (!cam) return out;
+  const filament::math::mat4 view = cam->getViewMatrix();
+  const filament::math::mat4 proj = cam->getProjectionMatrix();
+  for (int c = 0; c < 4; ++c) {
+    for (int r = 0; r < 4; ++r) {
+      out.view[c * 4 + r] = view[c][r];
+      out.proj[c * 4 + r] = proj[c][r];
+    }
+  }
+  out.near_plane = (double)cam->getNear();
+  out.far_plane = (double)cam->getCullingFar();
+  out.valid = true;
+  return out;
+}
+
 std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
                                  double duration_sec, int frame, double fps,
                                  const std::string& shm_path, size_t shm_size,
                                  size_t in_offset, size_t out_offset,
-                                 bool has_input,
+                                 int64_t depth_out_offset, bool has_input,
+                                 const WorkerCamera& cam,
                                  const std::map<std::string, double>& params) {
   rapidjson::StringBuffer sb;
   rapidjson::Writer<rapidjson::StringBuffer> wr(sb);
@@ -478,7 +564,20 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
   wr.Key("shmSize"), wr.Uint64((uint64_t)shm_size);
   wr.Key("inOffset"), wr.Uint64((uint64_t)in_offset);
   wr.Key("outOffset"), wr.Uint64((uint64_t)out_offset);
+  wr.Key("depthOutOffset"), wr.Int64(depth_out_offset);
   wr.Key("hasInput"), wr.Bool(has_input);
+  if (cam.valid) {
+    wr.Key("camera"), wr.StartObject();
+    wr.Key("near"), wr.Double(cam.near_plane);
+    wr.Key("far"), wr.Double(cam.far_plane);
+    wr.Key("view"), wr.StartArray();
+    for (double v : cam.view) wr.Double(std::isfinite(v) ? v : 0.0);
+    wr.EndArray();
+    wr.Key("proj"), wr.StartArray();
+    for (double v : cam.proj) wr.Double(std::isfinite(v) ? v : 0.0);
+    wr.EndArray();
+    wr.EndObject();
+  }
   wr.Key("params"), wr.StartObject();
   for (const auto& [k, v] : params) {
     wr.Key(k.c_str());
@@ -495,11 +594,14 @@ WorkerFxRun::~WorkerFxRun() {
   proc.stop();
   shm.close();
   if (stage && stage->engine) {
-    const bool had_tex = read_tex != nullptr || out_tex != nullptr;
+    const bool had_tex =
+        read_tex != nullptr || out_tex != nullptr || out_depth_tex != nullptr;
     if (had_tex) interop::invalidate_textures(stage->engine);
+    if (zmerge) interop::drop(stage->engine, zmerge), zmerge = nullptr;
     if (read_rt) stage->engine->destroy(read_rt);
     if (read_tex) stage->engine->destroy(read_tex);
     if (out_tex) stage->engine->destroy(out_tex);
+    if (out_depth_tex) stage->engine->destroy(out_depth_tex);
   }
 }
 
@@ -580,23 +682,27 @@ bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba,
                              double duration_sec, int frame, double fps,
                              const std::map<std::string, double>& params,
                              std::vector<uint8_t>& out_rgba,
-                             std::string& error, int timeout_ms) {
+                             std::string& error, int timeout_ms,
+                             std::vector<float>* out_depth) {
   if (!w || !h) return error = "invalid dimensions", false;
   if (r.spec.id.empty() && !find_spec_for(r.file, r.spec))
     return error = "no runner for file: " + r.file, false;
   if (!ensure_worker_ready(r, error)) return false;
 
   const size_t px_bytes = (size_t)w * h * 4;
-  const size_t total_shm = px_bytes * 2;
+  const bool want_depth = r.desc.outputs_depth || out_depth != nullptr;
+  const size_t total_shm = px_bytes * (want_depth ? 3 : 2);
   if (!r.shm.ensure(total_shm))
     return error = "failed to map shared memory", false;
 
   const bool has_input = r.desc.needs_input && in_rgba != nullptr;
   if (has_input) std::memcpy(r.shm.data(), in_rgba, px_bytes);
 
+  const WorkerCamera cam;
   const std::string req = build_render_request(
       w, h, time_sec, duration_sec, frame, fps, r.shm.path(), r.shm.size(), 0,
-      px_bytes, has_input, params);
+      px_bytes, want_depth ? (int64_t)(px_bytes * 2) : -1, has_input, cam,
+      params);
   if (!r.proc.write_line(req, timeout_ms)) {
     error = "failed writing render request";
     r.proc.stop();
@@ -618,6 +724,16 @@ bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba,
   }
   out_rgba.resize(px_bytes);
   std::memcpy(out_rgba.data(), r.shm.data() + px_bytes, px_bytes);
+  if (out_depth) {
+    const bool has_depth =
+        d.HasMember("hasDepth") && d["hasDepth"].IsBool() && d["hasDepth"].GetBool();
+    if (has_depth && want_depth) {
+      out_depth->resize((size_t)w * h);
+      std::memcpy(out_depth->data(), r.shm.data() + px_bytes * 2, px_bytes);
+    } else {
+      out_depth->clear();
+    }
+  }
   return true;
 }
 
@@ -655,7 +771,8 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   if (r.stuck && *r.stuck == cur_sig) return passthrough();
 
   const size_t px_bytes = (size_t)rw * rh * 4;
-  if (!r.shm.ensure(px_bytes * 2)) return passthrough();
+  const bool want_depth = r.desc.outputs_depth;
+  if (!r.shm.ensure(px_bytes * (want_depth ? 3 : 2))) return passthrough();
 
   const auto t0 = std::chrono::steady_clock::now();
   const bool has_input = r.desc.needs_input && from != nullptr;
@@ -665,9 +782,10 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
 
   const double fps = screen_rate(s);
   const int frame = (int)std::llround(s.now * fps);
+  const WorkerCamera cam = camera_of(s);
   const std::string req = build_render_request(
       rw, rh, s.now, 0.0, frame, fps, r.shm.path(), r.shm.size(), 0, px_bytes,
-      has_input, params);
+      want_depth ? (int64_t)(px_bytes * 2) : -1, has_input, cam, params);
   if (!r.proc.write_line(req, timeout_ms)) {
     r.proc.stop();
     r.stuck = cur_sig;
@@ -737,6 +855,58 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
             delete static_cast<std::vector<uint8_t>*>(user);
           },
           upload));
+  const bool has_depth = want_depth && d.HasMember("hasDepth") &&
+                         d["hasDepth"].IsBool() && d["hasDepth"].GetBool();
+  const bool zmerge_on =
+      has_depth && s.behindDepth != nullptr &&
+      (!params.count("z_merge") || params["z_merge"] != 0.0);
+  if (zmerge_on) {
+    const size_t count = (size_t)rw * rh;
+    auto* half_depth = new std::vector<filament::math::half>(count);
+    const auto* src_f =
+        reinterpret_cast<const float*>(r.shm.data() + px_bytes * 2);
+    for (size_t i = 0; i < count; ++i) {
+      const float v = std::isfinite(src_f[i]) ? std::max(0.f, src_f[i]) : 0.f;
+      (*half_depth)[i] = filament::math::half(v);
+    }
+    if (!r.out_depth_tex || r.out_depth_w != rw || r.out_depth_h != rh) {
+      if (r.out_depth_tex)
+        s.engine->destroy(r.out_depth_tex), r.out_depth_tex = nullptr;
+      r.out_depth_tex =
+          Texture::Builder()
+              .width(rw)
+              .height(rh)
+              .levels(1)
+              .format(Texture::InternalFormat::R16F)
+              .usage(Texture::Usage::SAMPLEABLE | Texture::Usage::UPLOADABLE)
+              .build(*s.engine);
+      r.out_depth_w = rw;
+      r.out_depth_h = rh;
+    }
+    r.out_depth_tex->setImage(
+        *s.engine, 0,
+        backend::PixelBufferDescriptor(
+            half_depth->data(), half_depth->size() * sizeof(filament::math::half),
+            backend::PixelDataFormat::R, backend::PixelDataType::HALF,
+            [](void*, size_t, void* user) {
+              delete static_cast<std::vector<filament::math::half>*>(user);
+            },
+            half_depth));
+    if (!r.zmerge) {
+      std::string zwhy;
+      r.zmerge = interop::screen(s.engine, "worker_zmerge", kZMergeWgsl, 16,
+                                 &zwhy, 3, 0, false, (1u << 2));
+      if (!r.zmerge)
+        std::fprintf(stderr, "worker zmerge shader failed: %s\n", zwhy.c_str());
+    }
+    if (r.zmerge) {
+      const float zparams[4] = {(float)cam.near_plane, 0.f, 0.f, 0.f};
+      interop::parameters(s.engine, r.zmerge, zparams, sizeof(zparams));
+      Texture* texs[3] = {r.out_tex, r.out_depth_tex, s.behindDepth};
+      interop::draw(s.engine, r.zmerge, texs, to, w, h);
+      return;
+    }
+  }
   if (rw < w || rh < h)
     screen_upscale(s, r.out_tex, to, w, h);
   else

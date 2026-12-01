@@ -63,6 +63,11 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
                                                   : worker_fx_open(s, entry));
       st.steps.push_back('w');
       st.stepIds.push_back(id);
+      if (worker_fx_describe(path).outputs_depth) {
+        st.readsBehind = true;
+        st.readsBackdropDirect = true;
+        st.wide = true;
+      }
       continue;
     }
     // Vision / ONNX recognition mask or image-to-texture step (.vision / .onnx).

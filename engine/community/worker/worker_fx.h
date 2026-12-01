@@ -28,6 +28,7 @@ struct WorkerSpec {
   std::string env_var;
   std::vector<std::string> extensions;
   std::vector<std::string> commands;
+  std::vector<std::string> args;  // Optional runner args before script path
 };
 
 struct WorkerDescribe {
@@ -59,6 +60,10 @@ struct WorkerFxRun {
   filament::Texture* out_tex = nullptr;
   uint32_t out_w = 0, out_h = 0;
 
+  filament::Texture* out_depth_tex = nullptr;
+  uint32_t out_depth_w = 0, out_depth_h = 0;
+  interop::Screen* zmerge = nullptr;
+
   std::optional<std::string> stuck;
   bool reported = false;
   bool use_half_preview = false;
@@ -87,14 +92,15 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, filament::Texture* from,
                          filament::RenderTarget* to,
                          const ScreenNumbers& numbers, uint32_t w, uint32_t h);
 
-// Headless CPU buffer render (straight RGBA8 in -> straight RGBA8 out) using a
-// persistent WorkerFxRun (used by tests, benchmarks, and non-GPU callers).
+// Headless CPU buffer render (straight RGBA8 in -> straight RGBA8 out + optional
+// linear float32 depth) using a persistent WorkerFxRun.
 bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba,
                              uint32_t w, uint32_t h, double time_sec,
                              double duration_sec, int frame, double fps,
                              const std::map<std::string, double>& params,
                              std::vector<uint8_t>& out_rgba,
-                             std::string& error, int timeout_ms = 5000);
+                             std::string& error, int timeout_ms = 5000,
+                             std::vector<float>* out_depth = nullptr);
 
 // Runs a one-shot `analyze` op on a worker script and returns its JSON result.
 bool worker_fx_analyze(const std::string& file, const std::string& payload_json,
