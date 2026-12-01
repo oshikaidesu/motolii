@@ -55,10 +55,10 @@ bool ensure_worker(AePluginRun& r) {
     r.trouble = "motolii_ae_worker failed to start";
     return false;
   }
-  // Wait for the worker's 4-byte readiness banner ("AEW2").
+  // Wait for the worker's 4-byte readiness banner ("AEW3").
   uint8_t magic[4] = {};
   if (!r.proc.read_all(magic, 4, kRenderTimeoutMs) ||
-      std::memcmp(magic, "AEW2", 4) != 0) {
+      std::memcmp(magic, "AEW3", 4) != 0) {
     r.trouble = "worker failed to load plugin";
     r.proc.stop();
     return false;
@@ -75,6 +75,18 @@ void push_le(std::vector<uint8_t>& buf, T val) {
 
 void push_tag(std::vector<uint8_t>& buf, ParamTag tag) {
   push_le<uint8_t>(buf, static_cast<uint8_t>(tag));
+}
+
+bool use_float_pipeline(const AePluginRun& r, Texture* from) {
+  if (!r.info.d32) return false;
+  if (const char* env = std::getenv("MOTOLII_AE_DEPTH"); env && *env) {
+    if (std::strcmp(env, "8") == 0) return false;
+    if (std::strcmp(env, "32") == 0) return true;
+  }
+  if (!from) return false;
+  const auto fmt = from->getFormat();
+  return fmt == Texture::InternalFormat::RGBA16F ||
+         fmt == Texture::InternalFormat::RGBA32F;
 }
 
 void unpremultiply_rgba8(std::vector<uint8_t>& p) {
@@ -103,10 +115,37 @@ void premultiply_rgba8(std::vector<uint8_t>& p) {
   }
 }
 
+void unpremultiply_rgba32f(std::vector<uint8_t>& bytes) {
+  auto* f = reinterpret_cast<float*>(bytes.data());
+  const size_t n = bytes.size() / sizeof(float);
+  for (size_t i = 0; i + 3 < n; i += 4) {
+    const float a = std::isfinite(f[i + 3]) ? std::clamp(f[i + 3], 0.f, 1.f) : 0.f;
+    f[i + 3] = a;
+    if (a <= 1e-6f) {
+      f[i] = f[i + 1] = f[i + 2] = 0.f;
+    } else if (a < 1.f) {
+      const float inv = 1.f / a;
+      for (int c = 0; c < 3; ++c)
+        f[i + c] = std::isfinite(f[i + c]) ? f[i + c] * inv : 0.f;
+    }
+  }
+}
+
+void premultiply_rgba32f(std::vector<uint8_t>& bytes) {
+  auto* f = reinterpret_cast<float*>(bytes.data());
+  const size_t n = bytes.size() / sizeof(float);
+  for (size_t i = 0; i + 3 < n; i += 4) {
+    const float a = std::isfinite(f[i + 3]) ? std::clamp(f[i + 3], 0.f, 1.f) : 0.f;
+    f[i + 3] = a;
+    for (int c = 0; c < 3; ++c)
+      f[i + c] = std::isfinite(f[i + c]) ? f[i + c] * a : 0.f;
+  }
+}
+
 bool read_texture_straight(Stage& s, AePluginRun& r, Texture* src, uint32_t w,
-                           uint32_t h, std::vector<uint8_t>& out) {
+                           uint32_t h, bool f32, std::vector<uint8_t>& out) {
   if (!src || !w || !h) return false;
-  if (!r.read_tex || r.read_w != w || r.read_h != h) {
+  if (!r.read_tex || r.read_w != w || r.read_h != h || r.read_f32 != f32) {
     if (r.read_rt) s.engine->destroy(r.read_rt), r.read_rt = nullptr;
     if (r.read_tex) s.engine->destroy(r.read_tex), r.read_tex = nullptr;
     r.read_tex =
@@ -114,24 +153,30 @@ bool read_texture_straight(Stage& s, AePluginRun& r, Texture* src, uint32_t w,
             .width(w)
             .height(h)
             .levels(1)
-            .format(Texture::InternalFormat::RGBA8)
+            .format(f32 ? Texture::InternalFormat::RGBA16F
+                        : Texture::InternalFormat::RGBA8)
             .usage(Texture::Usage::COLOR_ATTACHMENT |
                    Texture::Usage::SAMPLEABLE | Texture::Usage::BLIT_SRC)
             .build(*s.engine);
     r.read_rt = RenderTarget::Builder()
                     .texture(RenderTarget::AttachmentPoint::COLOR, r.read_tex)
                     .build(*s.engine);
-    r.read_w = w, r.read_h = h;
+    r.read_w = w, r.read_h = h, r.read_f32 = f32;
   }
   screen_place(s, src, r.read_rt, w, h, nullptr);
-  out.assign((size_t)w * h * 4, 0);
+  const size_t bpp = f32 ? 16u : 4u;
+  out.assign((size_t)w * h * bpp, 0);
   s.renderer->readPixels(
       r.read_rt, 0, 0, w, h,
       backend::PixelBufferDescriptor::make(
           out.data(), out.size(), backend::PixelDataFormat::RGBA,
-          backend::PixelDataType::UBYTE, [](void const*, size_t) {}));
+          f32 ? backend::PixelDataType::FLOAT : backend::PixelDataType::UBYTE,
+          [](void const*, size_t) {}));
   s.engine->flushAndWait();
-  unpremultiply_rgba8(out);
+  if (f32)
+    unpremultiply_rgba32f(out);
+  else
+    unpremultiply_rgba8(out);
   return true;
 }
 
@@ -220,7 +265,7 @@ std::string build_param_signature(const AePluginRun& r,
 uint32_t serialize_params(Stage& s, AePluginRun& r,
                           const ScreenNumbers& numbers,
                           const ScreenTextures& textures, uint32_t w,
-                          uint32_t h, uint32_t rw, uint32_t rh,
+                          uint32_t h, uint32_t rw, uint32_t rh, bool f32,
                           std::vector<uint8_t>& out) {
   const std::string key = r.numbers_key();
   uint32_t sent = 0;
@@ -294,7 +339,7 @@ uint32_t serialize_params(Stage& s, AePluginRun& r,
       push_le<uint32_t>(out, p.index);
       push_tag(out, ParamTag::Layer);
       std::vector<uint8_t> lp;
-      if (other && read_texture_straight(s, r, other, rw, rh, lp)) {
+      if (other && read_texture_straight(s, r, other, rw, rh, f32, lp)) {
         push_le<uint32_t>(out, rw);
         push_le<uint32_t>(out, rh);
         out.insert(out.end(), lp.begin(), lp.end());
@@ -309,26 +354,30 @@ uint32_t serialize_params(Stage& s, AePluginRun& r,
 }
 
 void upload_and_draw(Stage& s, AePluginRun& r, RenderTarget* to, uint32_t w,
-                     uint32_t h, uint32_t ow, uint32_t oh,
+                     uint32_t h, uint32_t ow, uint32_t oh, bool f32,
                      std::vector<uint8_t>* out_pixels) {
-  premultiply_rgba8(*out_pixels);
-  if (!r.out_tex || r.out_w != ow || r.out_h != oh) {
+  if (f32)
+    premultiply_rgba32f(*out_pixels);
+  else
+    premultiply_rgba8(*out_pixels);
+  if (!r.out_tex || r.out_w != ow || r.out_h != oh || r.out_f32 != f32) {
     if (r.out_tex) s.engine->destroy(r.out_tex), r.out_tex = nullptr;
     r.out_tex =
         Texture::Builder()
             .width(ow)
             .height(oh)
             .levels(1)
-            .format(Texture::InternalFormat::RGBA8)
+            .format(f32 ? Texture::InternalFormat::RGBA16F
+                        : Texture::InternalFormat::RGBA8)
             .usage(Texture::Usage::SAMPLEABLE | Texture::Usage::UPLOADABLE)
             .build(*s.engine);
-    r.out_w = ow, r.out_h = oh;
+    r.out_w = ow, r.out_h = oh, r.out_f32 = f32;
   }
   r.out_tex->setImage(
       *s.engine, 0,
       backend::PixelBufferDescriptor(
           out_pixels->data(), out_pixels->size(), backend::PixelDataFormat::RGBA,
-          backend::PixelDataType::UBYTE,
+          f32 ? backend::PixelDataType::FLOAT : backend::PixelDataType::UBYTE,
           [](void*, size_t, void* user) {
             delete static_cast<std::vector<uint8_t>*>(user);
           },
@@ -397,19 +446,21 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, Texture* from,
   if (!ensure_worker(r)) return fail(r.trouble);
 
   const auto t_start = std::chrono::steady_clock::now();
+  const bool f32 = use_float_pipeline(r, from);
   std::vector<uint8_t> param_bytes;
   const uint32_t sent_params =
-      serialize_params(s, r, numbers, textures, w, h, rw, rh, param_bytes);
+      serialize_params(s, r, numbers, textures, w, h, rw, rh, f32, param_bytes);
 
   std::vector<uint8_t> in_pixels;
-  if (!read_texture_straight(s, r, from, rw, rh, in_pixels))
+  if (!read_texture_straight(s, r, from, rw, rh, f32, in_pixels))
     return screen_place(s, from, to, w, h, nullptr);
 
   std::vector<uint8_t> req;
-  req.reserve(32 + param_bytes.size() + in_pixels.size());
+  req.reserve(33 + param_bytes.size() + in_pixels.size());
   push_le<uint32_t>(req, rw);
   push_le<uint32_t>(req, rh);
   push_le<uint32_t>(req, ds_den);
+  push_le<uint8_t>(req, f32 ? 1u : 0u);
   push_le<double>(req, s.now);
   push_le<double>(req, screen_rate(s));
   push_le<uint32_t>(req, sent_params);
@@ -450,12 +501,13 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, Texture* from,
   if (!ow || !oh || ow > 16384 || oh > 16384)
     return fail("invalid output dimensions");
 
-  auto* out_pixels = new std::vector<uint8_t>((size_t)ow * oh * 4, 0);
+  const size_t bpp = f32 ? 16u : 4u;
+  auto* out_pixels = new std::vector<uint8_t>((size_t)ow * oh * bpp, 0);
   if (!r.proc.read_all(out_pixels->data(), out_pixels->size(), timeoutMs)) {
     delete out_pixels;
     return fail("reading output pixels failed");
   }
-  upload_and_draw(s, r, to, w, h, ow, oh, out_pixels);
+  upload_and_draw(s, r, to, w, h, ow, oh, f32, out_pixels);
 
   if (!half && s.desk.w > 0 && s.aePreviewMode == 0 && !r.use_half_preview) {
     const double elapsed_ms =
