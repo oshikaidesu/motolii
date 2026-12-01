@@ -269,11 +269,15 @@ Live* live_open(Stage& s, uint32_t w, uint32_t h) {
   Live* l = new Live;
   if (!w) w = (uint32_t)s.w, h = (uint32_t)s.h;
   l->w = w, l->h = h;
-  if (!live_buffers(l)) return nullptr;
+  if (!live_buffers(l)) {
+    delete l;
+    return nullptr;
+  }
   Engine* engine = s.engine;
   interop::on_driver(engine, [l, engine, w, h] {
     for (int i = 0; i < Live::N; ++i) {
       l->lent[i] = live_share(l, i, interop::device(engine));
+      if (!l->lent[i]) continue;
       WGPUTextureDescriptor as{};
       as.size = {w, h, 1};
       as.format = WGPUTextureFormat_BGRA8Unorm;
@@ -283,6 +287,7 @@ Live* live_open(Stage& s, uint32_t w, uint32_t h) {
       as.mipLevelCount = 1;
       as.sampleCount = 1;
       l->shared[i] = wgpuSharedTextureMemoryCreateTexture(l->lent[i], &as);
+      if (!l->shared[i]) continue;
       // Access stays open while the stage is live. On macOS this locks nothing.
       WGPUSharedTextureMemoryBeginAccessDescriptor lend{};
       lend.initialized = false;
@@ -291,7 +296,10 @@ Live* live_open(Stage& s, uint32_t w, uint32_t h) {
   });
   s.engine->flushAndWait();
   for (int i = 0; i < Live::N; ++i) {
-    if (!l->shared[i]) return nullptr;
+    if (!l->shared[i]) {
+      live_close(s, l);
+      return nullptr;
+    }
     l->seen[i] = Texture::Builder()
                      .width(w)
                      .height(h)
@@ -323,6 +331,11 @@ void live_close(Stage& s, Live* l) {
   s.engine->flushAndWait();
   interop::on_driver(s.engine, [l] {
     for (int i = 0; i < Live::N; ++i) {
+      if (l->lent[i] && l->shared[i]) {
+        WGPUSharedTextureMemoryEndAccessState ended{};
+        wgpuSharedTextureMemoryEndAccess(l->lent[i], l->shared[i], &ended);
+        wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
+      }
       if (l->shared[i]) wgpuTextureRelease(l->shared[i]);
       if (l->lent[i]) wgpuSharedTextureMemoryRelease(l->lent[i]);
     }
@@ -393,6 +406,19 @@ void live_draw(Stage& s, Live* l) {
   if (mainSlot >= 0) l->next = (l->next + 1) % Live::N;
   // Queue a fence for this slot; live_ready drains completed entries in FIFO
   // order while up to N - 1 frames overlap on CPU/GPU.
+  if (l->flightCount >= Live::MAX_FLIGHT) {
+    auto& oldest = l->flight[l->flightHead];
+    if (oldest.fence) {
+      oldest.fence->wait(Fence::Mode::FLUSH);
+      s.engine->destroy(oldest.fence);
+      oldest.fence = nullptr;
+    }
+    if (oldest.mainSlot >= 0) l->front = oldest.mainSlot, ++l->frames;
+    if (Live* d = l->desk; d && oldest.deskSlot >= 0)
+      d->front = oldest.deskSlot, ++d->frames;
+    l->flightHead = (l->flightHead + 1) % Live::MAX_FLIGHT;
+    --l->flightCount;
+  }
   auto& slot = l->flight[(l->flightHead + l->flightCount) % Live::MAX_FLIGHT];
   slot = {s.engine->createFence(), mainSlot, deskSlot};
   ++l->flightCount;
@@ -406,7 +432,7 @@ void live_draw(Stage& s, Live* l) {
 void live_show(Stage& s, Live* l, Texture* frameTexture) {
   interop::begin_frame();
   Live* desk = l->desk && s.desk.w ? l->desk : nullptr;
-  begins(s);
+  if (!begins(s)) return;
   if (desk) {
     const int at[4] = {
         (int)std::lround(s.desk.x),
@@ -427,6 +453,19 @@ void live_show(Stage& s, Live* l, Texture* frameTexture) {
   }
   const int mainSlot = desk ? -1 : l->next;
   if (mainSlot >= 0) l->next = (l->next + 1) % Live::N;
+  if (l->flightCount >= Live::MAX_FLIGHT) {
+    auto& oldest = l->flight[l->flightHead];
+    if (oldest.fence) {
+      oldest.fence->wait(Fence::Mode::FLUSH);
+      s.engine->destroy(oldest.fence);
+      oldest.fence = nullptr;
+    }
+    if (oldest.mainSlot >= 0) l->front = oldest.mainSlot, ++l->frames;
+    if (Live* d = l->desk; d && oldest.deskSlot >= 0)
+      d->front = oldest.deskSlot, ++d->frames;
+    l->flightHead = (l->flightHead + 1) % Live::MAX_FLIGHT;
+    --l->flightCount;
+  }
   auto& slot = l->flight[(l->flightHead + l->flightCount) % Live::MAX_FLIGHT];
   slot = {s.engine->createFence(), mainSlot, deskSlot};
   ++l->flightCount;

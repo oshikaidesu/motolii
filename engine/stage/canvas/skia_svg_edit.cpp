@@ -257,7 +257,9 @@ bool sk_svg_move_handle(const char* data, int nth, float dx, float dy,
   std::vector<float> xy;
   if (nth < 0 || nth >= sk_svg_handles(data, xy)) return false;
   // The iterator reads from this path, so it must stay alive while iterating.
-  const SkPath path = *SkParsePath::FromSVGString(data);
+  const auto parsed = SkParsePath::FromSVGString(data);
+  if (!parsed) return false;
+  const SkPath& path = *parsed;
   struct Rec {
     SkPathVerb verb;
     std::vector<SkPoint> p;

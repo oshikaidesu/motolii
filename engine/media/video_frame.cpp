@@ -6,6 +6,7 @@
 #include <gst/video/video.h>
 
 #include "gpu/gpu_interop.h"
+#include "gpu/screen_interop.h"
 #include "media/video_layer.h"
 
 namespace motolii {
@@ -19,22 +20,32 @@ using filament::math::float4;
 using filament::math::mat4f;
 
 // Number of decoder surfaces that are currently shared with Filament.
-long video_shared = 0;
+std::atomic<long> video_shared{0};
 
 // Releases a surface that was shared. Filament's two texture views are
 // destroyed first, then Dawn's end of the shared access is closed.
 void video_give_back(Stage& s, Video::Planes& planes) {
-  --video_shared;
-  if (planes.light) s.engine->destroy(planes.light);
-  if (planes.colour) s.engine->destroy(planes.colour);
-  interop::on_driver(s.engine,
-                     [lent = planes.lent, shared = planes.shared.load()] {
-                       WGPUSharedTextureMemoryEndAccessState ended{};
-                       wgpuSharedTextureMemoryEndAccess(lent, shared, &ended);
-                       wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
-                       wgpuTextureRelease(shared);
-                       wgpuSharedTextureMemoryRelease(lent);
-                     });
+  WGPUTexture shared = planes.shared.exchange(nullptr);
+  WGPUSharedTextureMemory lent = planes.lent;
+  planes.lent = nullptr;
+  if (shared || lent) --video_shared;
+  if (planes.light || planes.colour) {
+    if (planes.light) s.engine->destroy(planes.light), planes.light = nullptr;
+    if (planes.colour)
+      s.engine->destroy(planes.colour), planes.colour = nullptr;
+    interop::invalidate_textures(s.engine);
+  }
+  if (lent || shared) {
+    interop::on_driver(s.engine, [lent, shared] {
+      if (lent && shared) {
+        WGPUSharedTextureMemoryEndAccessState ended{};
+        wgpuSharedTextureMemoryEndAccess(lent, shared, &ended);
+        wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
+      }
+      if (shared) wgpuTextureRelease(shared);
+      if (lent) wgpuSharedTextureMemoryRelease(lent);
+    });
+  }
 }
 
 #ifdef __APPLE__

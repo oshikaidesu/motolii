@@ -273,6 +273,10 @@ IndirectLight* room_light(Stage& s, const char* ktx, float intensity,
     return nullptr;
   }
   Texture* tex = ktxreader::Ktx1Reader::createTexture(s.engine, bundle, false);
+  if (!tex) {
+    delete bundle;
+    return nullptr;
+  }
   IndirectLight* ibl = IndirectLight::Builder()
                            .reflections(tex)
                            .irradiance(3, sh)

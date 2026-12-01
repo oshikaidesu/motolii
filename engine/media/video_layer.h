@@ -181,7 +181,7 @@ void video_at(Stage& s, Video* v, float seconds);
 // The frame-showing part of the layer, used by video_layer.cpp and defined in
 // video_frame.cpp.
 // Number of decoder surfaces that are currently shared with Filament.
-extern long video_shared;
+extern std::atomic<long> video_shared;
 // Releases a surface that was shared: Filament's two texture views are
 // destroyed first, then Dawn's end of the shared access is closed.
 void video_give_back(Stage& s, Video::Planes& planes);

@@ -444,7 +444,19 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx, Texture* from,
       inst->bindGroup = wgpuDeviceCreateBindGroup(device, &bgd);
     });
     s.engine->flushAndWait();
-    if (!inst->outWgpu || !inst->bindGroup) return;
+    if (!inst->outWgpu || !inst->bindGroup) {
+      interop::on_driver(s.engine, [inst] {
+        if (inst->bindGroup) wgpuBindGroupRelease(inst->bindGroup);
+        if (inst->outView) wgpuTextureViewRelease(inst->outView);
+        if (inst->outWgpu) wgpuTextureRelease(inst->outWgpu);
+        if (inst->inView) wgpuTextureViewRelease(inst->inView);
+        if (inst->inWgpu) wgpuTextureRelease(inst->inWgpu);
+        if (inst->inSampler) wgpuSamplerRelease(inst->inSampler);
+        if (inst->uniformBuf) wgpuBufferRelease(inst->uniformBuf);
+        if (inst->stateBuf) wgpuBufferRelease(inst->stateBuf);
+      });
+      return;
+    }
 
     inst->outTex =
         Texture::Builder()
@@ -531,6 +543,7 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx, Texture* from,
     wgpuQueueSubmit(queue, 1, &cmd);
     wgpuCommandBufferRelease(cmd);
     wgpuCommandEncoderRelease(enc);
+    wgpuQueueRelease(queue);
   });
 
   interop::Screen* copy = screen_shared_copy(s);

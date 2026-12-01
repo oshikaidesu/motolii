@@ -252,7 +252,8 @@ void matte_picture(Stage& s, int slot, Texture* frameTexture) {
 int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
           bool byLight, float strength, int into, const Mesh* on) {
   auto& tm = s.engine->getTransformManager();
-  if (into < 0) {
+  const bool createdSlot = into < 0;
+  if (createdSlot) {
     Stage::Matte built{};
     // A matte in the project camera's image has twice the resolution of the
     // screen.
@@ -321,7 +322,10 @@ int matte(Stage& s, Mesh* m, std::vector<mat4f> places, Texture* frameTexture,
   }
   Stage::Matte& to = s.mattes[(size_t)into];
   MaterialInstance* shape = add(s, m, "matte.filamat", places);
-  if (!shape) return -1;
+  if (!shape) {
+    if (createdSlot) release_matte(s, into);
+    return -1;
+  }
   // Move the shape into the matte's own scene so that it appears in no other
   // image.
   for (size_t i = s.renderables.size() - places.size();
@@ -463,7 +467,7 @@ void textures_of(Stage& s) {
 }
 
 void draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
-  begins(s);
+  if (!begins(s)) return;
   textures_of(s);
   if (pic)
     s.renderer->readPixels(
@@ -477,24 +481,35 @@ void draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
 
 void take_off(Stage& s, const Mesh* m) {
   auto& looks = s.engine->getRenderableManager();
-  MaterialInstance* look = nullptr;
+  std::vector<MaterialInstance*> owned;
   for (size_t i = s.renderables.size(); i-- > 0;) {
     if (s.renderables[i].of != m) continue;
-    look = looks.getMaterialInstanceAt(
-        looks.getInstance(s.renderables[i].thing), 0);
-    s.scene->remove(s.renderables[i].thing);
-    s.engine->destroy(s.renderables[i].thing);
+    const utils::Entity thing = s.renderables[i].thing;
+    if (const auto ri = looks.getInstance(thing)) {
+      const size_t prims = looks.getPrimitiveCount(ri);
+      for (size_t k = 0; k < prims; ++k) {
+        MaterialInstance* mi = looks.getMaterialInstanceAt(ri, k);
+        if (mi && mi != mi->getMaterial()->getDefaultInstance() &&
+            std::find(owned.begin(), owned.end(), mi) == owned.end()) {
+          owned.push_back(mi);
+        }
+      }
+    }
+    s.scene->remove(thing);
+    s.engine->destroy(thing);
+    utils::EntityManager::get().destroy(thing);
     // The instance buffer is destroyed after the entity that draws with it.
     if (s.renderables[i].many) s.engine->destroy(s.renderables[i].many);
     s.renderables.erase(s.renderables.begin() + (long)i);
   }
-  if (!look) return;
-  // No matte camera matrix or scissor is set on it any more.
-  std::erase_if(s.cuts, [look](const Stage::Cut& c) { return c.look == look; });
-  std::erase_if(s.scissors,
-                [look](const Stage::Scissor& sc) { return sc.look == look; });
-  // The material instance goes with its entities.
-  s.engine->destroy(look);
+  for (MaterialInstance* look : owned) {
+    // No matte camera matrix or scissor is set on it any more.
+    std::erase_if(s.cuts, [look](const Stage::Cut& c) { return c.look == look; });
+    std::erase_if(s.scissors,
+                  [look](const Stage::Scissor& sc) { return sc.look == look; });
+    // The material instance goes with its entities.
+    s.engine->destroy(look);
+  }
 }
 
 }  // namespace motolii

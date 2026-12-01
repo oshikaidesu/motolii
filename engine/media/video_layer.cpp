@@ -11,6 +11,7 @@
 #include <unordered_map>
 
 #include "gpu/gpu_interop.h"
+#include "gpu/screen_interop.h"
 #include "stage/render/render_layers.h"
 
 namespace motolii {
@@ -485,7 +486,7 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
           "now %ld\n",
           video_late, video_asked,
           video_asked ? 100.0 * (double)video_late / (double)video_asked : 0.0,
-          video_shared);
+          video_shared.load());
       video_asked = video_late = 0;
     });
   }
@@ -504,8 +505,11 @@ void video_off(Stage& s, Video* v) {
     delete v->sheet;
     v->sheet = nullptr;
   }
-  if (v->cpuLight) s.engine->destroy(v->cpuLight), v->cpuLight = nullptr;
-  if (v->cpuColour) s.engine->destroy(v->cpuColour), v->cpuColour = nullptr;
+  if (v->cpuLight || v->cpuColour) {
+    if (v->cpuLight) s.engine->destroy(v->cpuLight), v->cpuLight = nullptr;
+    if (v->cpuColour) s.engine->destroy(v->cpuColour), v->cpuColour = nullptr;
+    interop::invalidate_textures(s.engine);
+  }
   // A surface may still be in the middle of being shared.
   s.engine->flushAndWait();
   gst_element_set_state(v->reader, GST_STATE_NULL);

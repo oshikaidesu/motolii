@@ -473,6 +473,8 @@ bool sk_voxel(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
 bool sk_inside(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
                const tvg::Point* pts, float x, float y, float* far) {
   const SkPath path = sk_of(cmds, cmdsCnt, pts);
+  const bool hit = path.contains(x, y);
+  if (!far) return hit;
   const SkPoint at{x, y};
   float best = 1e30f;
   const auto seg = [&](SkPoint a, SkPoint b) {
@@ -494,11 +496,19 @@ bool sk_inside(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
       case SkPathVerb::kQuad:
       case SkPathVerb::kConic:
       case SkPathVerb::kCubic: {
+        const float w = r->fVerb == SkPathVerb::kConic ? r->conicWeight() : 1.f;
         const auto on = [&](float t) {
           const float u = 1.f - t;
           if (p.size() == 4)
             return p[0] * (u * u * u) + p[1] * (3.f * u * u * t) +
                    p[2] * (3.f * u * t * t) + p[3] * (t * t * t);
+          if (r->fVerb == SkPathVerb::kConic) {
+            const float denom = u * u + 2.f * w * u * t + t * t;
+            const float inv = denom > 1e-12f ? 1.f / denom : 1.f;
+            return (p[0] * (u * u) + p[1] * (2.f * w * u * t) +
+                    p[2] * (t * t)) *
+                   inv;
+          }
           return p[0] * (u * u) + p[1] * (2.f * u * t) + p[2] * (t * t);
         };
         for (int i = 0; i < 16; ++i)
@@ -509,8 +519,8 @@ bool sk_inside(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
         break;
     }
   }
-  if (far) *far = best;
-  return path.contains(x, y);
+  *far = best;
+  return hit;
 }
 
 void sk_inside_batch(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
@@ -538,8 +548,8 @@ bool sk_stroke_align(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   SkPaint paint;
   paint.setStyle(SkPaint::kStroke_Style);
   paint.setStrokeWidth(width);
-  if (cap >= 0) paint.setStrokeCap((SkPaint::Cap)cap);
-  if (join >= 0) paint.setStrokeJoin((SkPaint::Join)join);
+  if (cap >= 0) paint.setStrokeCap((SkPaint::Cap)std::clamp(cap, 0, 2));
+  if (join >= 0) paint.setStrokeJoin((SkPaint::Join)std::clamp(join, 0, 2));
   SkStrokeRec rec(paint);
   SkPathBuilder strokedBuilder;
   if (!rec.applyToPath(&strokedBuilder, fill)) return false;
@@ -563,8 +573,8 @@ bool sk_stroke_outline(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   SkPaint paint;
   paint.setStyle(SkPaint::kStroke_Style);
   paint.setStrokeWidth(width);
-  if (cap >= 0) paint.setStrokeCap((SkPaint::Cap)cap);
-  if (join >= 0) paint.setStrokeJoin((SkPaint::Join)join);
+  if (cap >= 0) paint.setStrokeCap((SkPaint::Cap)std::clamp(cap, 0, 2));
+  if (join >= 0) paint.setStrokeJoin((SkPaint::Join)std::clamp(join, 0, 2));
   SkStrokeRec rec(paint);
   SkPathBuilder strokedBuilder;
   if (!rec.applyToPath(&strokedBuilder, fill)) return false;

@@ -174,13 +174,15 @@ void cache_put(Stage& s, Canvas2D* d, int at,
       keep ? wgpuDeviceCreateTexture(device, &like) : nullptr;
   WGPUTexelCopyBufferLayout rows{};
   rows.bytesPerRow = 4 * w, rows.rowsPerImage = h;
+  WGPUQueue queue = wgpuDeviceGetQueue(device);
   for (WGPUTexture t : {shown ? d->target : nullptr, copy}) {
     if (!t) continue;
     WGPUTexelCopyTextureInfo to{};
     to.texture = t;
-    wgpuQueueWriteTexture(wgpuDeviceGetQueue(device), &to, pixels.data(),
-                          pixels.size(), &rows, &like.size);
+    wgpuQueueWriteTexture(queue, &to, pixels.data(), pixels.size(), &rows,
+                          &like.size);
   }
+  wgpuQueueRelease(queue);
   if (shown) d->targetAt = at;
   if (!copy) return;
   std::lock_guard<std::mutex> hold(d->keepingLock);
@@ -242,7 +244,9 @@ void cache_draw(Stage& s, Canvas2D* d, int at, bool keep,
       toDisk ? cache_read_back(device, encoder, copy ? copy : d->target, file)
              : nullptr;
   WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
-  wgpuQueueSubmit(wgpuDeviceGetQueue(device), 1, &commands);
+  WGPUQueue queue = wgpuDeviceGetQueue(device);
+  wgpuQueueSubmit(queue, 1, &commands);
+  wgpuQueueRelease(queue);
   wgpuCommandBufferRelease(commands);
   wgpuCommandEncoderRelease(encoder);
   if (back) cache_map(back);
