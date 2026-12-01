@@ -182,6 +182,7 @@ void close_stage(Stage& s) {
   if (!s.engine) return;
   if (s.fxCacheDrop) s.fxCacheDrop(s), s.fxCacheDrop = nullptr;
   s.fxCache = nullptr;
+  if (s.pointsDrop) s.pointsDrop(s), s.pointsDrop = nullptr;
   if (s.solidsDrop) s.solidsDrop(s), s.solidsDrop = nullptr;
   if (s.iblPrefilter) {
     delete s.iblPrefilter;

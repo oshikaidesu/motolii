@@ -5,6 +5,7 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -50,8 +51,13 @@ std::map<filament::Engine*, interop::Program*>& frames_program_cache() {
   return c;
 }
 
+void points_programs_drop_stage(Stage& s) {
+  points_programs_drop(s.engine);
+}
+
 // Compiles and caches each points compute shader per (engine, file, mtime).
 const CompiledPoints& points_program(Stage& s, const std::string& file) {
+  s.pointsDrop = points_programs_drop_stage;
   auto& cache = points_program_cache();
   std::error_code wrong;
   const auto stamp = std::filesystem::last_write_time(file, wrong);
@@ -76,6 +82,7 @@ const CompiledPoints& points_program(Stage& s, const std::string& file) {
 }
 
 interop::Program* frames_program(Stage& s) {
+  s.pointsDrop = points_programs_drop_stage;
   auto& cache = frames_program_cache();
   auto& prog = cache[s.engine];
   if (!prog) {
@@ -142,8 +149,10 @@ struct PointsFx {
 bool points_is(const std::string& file) {
   if (std::filesystem::path(file).extension() != ".wgsl") return false;
   // Asked for every file of every layer each frame: read once per change.
+  static std::mutex lock;
   static std::map<std::string, std::pair<std::filesystem::file_time_type, bool>>
       known;
+  std::lock_guard<std::mutex> hold(lock);
   std::error_code wrong;
   const auto stamp = std::filesystem::last_write_time(file, wrong);
   auto at = known.find(file);

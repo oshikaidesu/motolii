@@ -250,11 +250,11 @@ std::shared_ptr<ComputeProgram> screen_compute_compile(Stage& s,
     };
     cb.userdata1 = cb_holder;
     wgpuDevicePopErrorScope(device, cb);
-    for (int i = 0; i < 2000 && !val->done.load(std::memory_order_acquire);
+    for (int i = 0; i < 40000 && !val->done.load(std::memory_order_acquire);
          ++i) {
       wgpuInstanceProcessEvents(instance);
       if (!val->done.load(std::memory_order_acquire))
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        std::this_thread::sleep_for(std::chrono::microseconds(50));
     }
   });
   s.engine->flushAndWait();

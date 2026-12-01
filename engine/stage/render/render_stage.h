@@ -242,6 +242,8 @@ struct Stage {
   void* solidTextures = nullptr;
   void* solidKtx2 = nullptr;
   void (*solidsDrop)(Stage&) = nullptr;
+  // Drops per-Engine points compute programs cached in layer_points.cpp.
+  void (*pointsDrop)(Stage&) = nullptr;
   // Cached per-Engine IBL prefilter context + filters (destroyed in close_stage).
   struct StageIblPrefilter* iblPrefilter = nullptr;
   // All entities on stage. `move` repositions them.

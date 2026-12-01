@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -37,13 +38,13 @@ namespace {
 // larger than 4096 in either direction.
 Texture* screen_image(Stage& s, const std::string& file) {
   float w = 0, h = 0;
-  // Start ThorVG before loading: it skips reading a file when it is not started
-  // (see TaskScheduler::request in tvgTaskScheduler.cpp).
-  tvg::Initializer::init(0);
+  // Start ThorVG once before loading: it skips reading a file when not started.
+  static std::once_flag tvgOnce;
+  std::call_once(tvgOnce, [] { tvg::Initializer::init(0); });
   tvg::Picture* p = tvg::Picture::gen();
   if (p->load(file.c_str()) != tvg::Result::Success ||
       p->size(&w, &h) != tvg::Result::Success || w < 1 || h < 1)
-    return delete p, nullptr;
+    return tvg::Paint::rel(p), nullptr;
   // Scale down oversized images to fit the GPU texture limit instead of failing.
   constexpr float kMaxDim = 8192.f;
   if (w > kMaxDim || h > kMaxDim) {
@@ -54,12 +55,14 @@ Texture* screen_image(Stage& s, const std::string& file) {
   }
   auto* pixels = new std::vector<uint32_t>((size_t)w * (size_t)h, 0);
   tvg::SwCanvas* canvas = tvg::SwCanvas::gen();
+  bool added = false;
   const bool drew =
       canvas->target(pixels->data(), (uint32_t)w, (uint32_t)w, (uint32_t)h,
                      tvg::ColorSpace::ABGR8888) == tvg::Result::Success &&
-      canvas->add(p) == tvg::Result::Success &&
+      (added = (canvas->add(p) == tvg::Result::Success)) &&
       canvas->draw(true) == tvg::Result::Success &&
       canvas->sync() == tvg::Result::Success;
+  if (!added) tvg::Paint::rel(p);
   delete canvas;
   if (!drew) return delete pixels, nullptr;
   Texture* t = Texture::Builder()
@@ -218,12 +221,15 @@ void screen_fill_parameters(Stage& s, ScreenFx& fx,
         }
         break;
     }
-    for (uint32_t i = 0; i < f.floats; ++i) {
+    const uint32_t maxFloats = fx.bytes / 4;
+    for (uint32_t i = 0; i < f.floats && i < 4; ++i) {
+      const uint32_t dst = f.at / 4 + i;
+      if (dst >= maxFloats) break;
       if (f.whole) {
         const int32_t iv = (int32_t)std::lround(v[i]);
-        std::memcpy(&out[f.at / 4 + i], &iv, 4);
+        std::memcpy(&out[dst], &iv, 4);
       } else {
-        out[f.at / 4 + i] = v[i];
+        out[dst] = v[i];
       }
     }
   }

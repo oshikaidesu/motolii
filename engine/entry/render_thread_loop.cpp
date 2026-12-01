@@ -553,8 +553,8 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       m->s->fxCacheDrop(*m->s), m->s->fxCacheDrop = nullptr,
                                 m->s->fxCache = nullptr;
     points_programs_drop(m->s->engine);
-    for (interop::Screen* sc : m->s->edge_screens)
-      if (sc) interop::drop(m->s->engine, sc);
+    for (interop::Screen*& sc : m->s->edge_screens)
+      if (sc) interop::drop(m->s->engine, sc), sc = nullptr;
     for (int k = 0; k < 3; ++k) {
       if (m->s->edge_scratch.rt[k])
         m->s->engine->destroy(m->s->edge_scratch.rt[k]),
@@ -563,10 +563,15 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         m->s->engine->destroy(m->s->edge_scratch.tex[k]),
             m->s->edge_scratch.tex[k] = nullptr;
     }
-    if (m->s->place_copy) interop::drop(m->s->engine, m->s->place_copy);
+    if (m->s->place_copy)
+      interop::drop(m->s->engine, m->s->place_copy), m->s->place_copy = nullptr;
     for (int k = 0; k < 2; ++k) {
-      if (m->s->place_tone[k]) interop::drop(m->s->engine, m->s->place_tone[k]);
-      if (m->s->place_fsr[k]) interop::drop(m->s->engine, m->s->place_fsr[k]);
+      if (m->s->place_tone[k])
+        interop::drop(m->s->engine, m->s->place_tone[k]),
+            m->s->place_tone[k] = nullptr;
+      if (m->s->place_fsr[k])
+        interop::drop(m->s->engine, m->s->place_fsr[k]),
+            m->s->place_fsr[k] = nullptr;
     }
     m->s->engine->flushAndWait();
   }
