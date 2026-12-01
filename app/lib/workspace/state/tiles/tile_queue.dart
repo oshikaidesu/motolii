@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 
 import 'package:motolii/bridge/engine_paths.dart' show motoliiDir;
 import 'package:motolii/bridge/motolii.dart';
+import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile, imageFile;
 import 'package:motolii/storage/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
@@ -156,43 +157,69 @@ class TileQueue<T> {
   }
 }
 
-/// Draws each job's tile on a project of its own (1080 square, in a temp folder named from [prefix]) at [homeOf].
-/// [one] draws a single tile. If it returns false or throws, a `.none` file marks that the engine could not draw it.
-/// Returns the paths of the tiles made.
+/// Draws each job's tile in a temporary folder named from [prefix] at [homeOf].
+/// When [shared] is true, reuses a single [Motolii] instance across all jobs in the batch
+/// and clears layers between jobs; otherwise opens a fresh project per job.
+/// If [one] returns false or throws, writes a `.none` marker (unless [writeNone] is false).
 List<String> drawTiles<T>(
   String dir,
   String prefix,
   List<T> jobs,
   String Function(T) homeOf,
-  bool Function(Motolii m, T job, String home) one,
-) {
+  bool Function(Motolii m, T job, String home, String folder) one, {
+  int size = 1080,
+  bool shared = false,
+  bool writeNone = true,
+  bool throwOnOpenFailure = false,
+}) {
   final folder = makeTempFolder(prefix), made = <String>[];
+  Motolii? sharedEngine;
   try {
+    if (shared) {
+      sharedEngine = Motolii.open(
+        '$folder/studio.motolii',
+        wide: size,
+        high: size,
+        dir: dir,
+      );
+      if (sharedEngine == null) {
+        if (throwOnOpenFailure) {
+          throw StateError('Could not open engine for $prefix');
+        }
+        return made;
+      }
+    }
     for (final (i, job) in jobs.indexed) {
-      final home = homeOf(job),
-          m = Motolii.open(
-            '$folder/$i.motolii',
-            wide: 1080,
-            high: 1080,
-            dir: dir,
-          );
+      final home = homeOf(job);
+      final m =
+          sharedEngine ??
+          Motolii.open('$folder/$i.motolii', wide: size, high: size, dir: dir);
       if (m == null) continue;
       try {
         makeFolderOf(home);
-        if (one(m, job, home)) {
+        if (one(m, job, home, folder)) {
           made.add(home);
-        } else {
+        } else if (writeNone) {
           writeText('$home.none', '');
         }
       } catch (_) {
-        try {
-          writeText('$home.none', '');
-        } catch (_) {}
+        if (writeNone) {
+          try {
+            writeText('$home.none', '');
+          } catch (_) {}
+        }
       } finally {
-        m.close();
+        if (shared) {
+          for (final id in m.layers.toList()) {
+            m.remove(id);
+          }
+        } else {
+          m.close();
+        }
       }
     }
   } finally {
+    sharedEngine?.close();
     try {
       removeFolder(folder);
     } catch (_) {}

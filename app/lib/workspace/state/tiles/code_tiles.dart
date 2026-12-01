@@ -1,7 +1,6 @@
 // Tiles for pasted/saved code files on the Create shelf (group Code).
 // Uses the same 16-frame JPEG + still PNG pipeline and shared 24 fps TileMoving
 // beat as Effects, Create, Expression, and Material tiles.
-import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile, modifiedOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
@@ -69,74 +68,42 @@ abstract final class CodeTiles {
     _tiles.start();
   }
 
-  static List<String> _draw(String dir, List<(String, String)> files) {
-    final folder = makeTempFolder('motolii_programs');
-    final made = <String>[];
-    final m = Motolii.open(
-      '$folder/tiles.motolii',
-      wide: _render,
-      high: _render,
-      dir: dir,
-    );
-    if (m == null) {
-      try {
-        removeFolder(folder);
-      } catch (_) {}
-      throw StateError('Could not open engine for code tiles');
-    }
-    try {
-      for (final (f, to) in files) {
-        makeFolderOf(to);
-        makeFile('$to.trying');
-        try {
-          m.at(0);
-          final said = waitTicketAnswer(
-            m,
-            m.later('adapter', word: f),
-            maxPolls: 6000,
-            interval: const Duration(milliseconds: 10),
-          );
-          var drew = false;
-          if (said >= 1) {
-            final base = to.substring(0, to.length - 4);
-            final pics = <String>[
-              for (final (k, at) in tileMoments.indexed)
-                if (m.at(_from + at) && m.still('${base}_$k.png'))
-                  '${base}_$k.png',
-            ];
-            if (pics.length >= tileMoments.length) {
-              encodeTileFrames(base, pics, to);
+  static List<String> _draw(String dir, List<(String, String)> files) =>
+      drawTiles(
+        dir,
+        'motolii_programs',
+        files,
+        (j) => j.$2,
+        (m, job, to, _) {
+          final (f, _) = job;
+          makeFile('$to.trying');
+          try {
+            m.at(0);
+            final said = waitTicketAnswer(
+              m,
+              m.later('adapter', word: f),
+              maxPolls: 6000,
+              interval: const Duration(milliseconds: 10),
+            );
+            final drew =
+                said >= 1 && captureTileFrames(m, to, timeOffset: _from);
+            if (drew) {
               if (existsFile('$to.none')) deleteFile('$to.none');
-              made.add(to);
-              drew = true;
-            } else {
-              for (final p in pics) {
-                deleteFile(p);
-              }
+              return true;
             }
-          }
-          if (!drew) {
             if (existsFile(to)) deleteFile(to);
             final base = to.substring(0, to.length - 4);
             for (var k = 0; k < tileMoments.length; k++) {
               final jpg = '${base}_$k.jpg';
               if (existsFile(jpg)) deleteFile(jpg);
             }
-            writeText('$to.none', '');
+            return false;
+          } finally {
+            if (existsFile('$to.trying')) deleteFile('$to.trying');
           }
-        } finally {
-          for (final t in m.layers.toList()) {
-            m.remove(t);
-          }
-          if (existsFile('$to.trying')) deleteFile('$to.trying');
-        }
-      }
-    } finally {
-      m.close();
-      try {
-        removeFolder(folder);
-      } catch (_) {}
-    }
-    return made;
-  }
+        },
+        size: _render,
+        shared: true,
+        throwOnOpenFailure: true,
+      );
 }

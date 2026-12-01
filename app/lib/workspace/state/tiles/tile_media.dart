@@ -4,9 +4,11 @@ import 'package:motolii/bridge/engine_paths.dart'
     show findProgram, motoliiDir, pathSeparator;
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
+import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
-import 'package:motolii/workspace/state/tiles/tile_frames.dart' show tileStill;
+import 'package:motolii/workspace/state/tiles/tile_frames.dart'
+    show tileMoments, tileStill;
 
 /// Shrinks tile PNG(s) in place to at most 192 px on the longer edge (sips on macOS, ffmpeg elsewhere).
 void shrinkTilePictures(List<String> pngPaths) {
@@ -59,6 +61,47 @@ void encodeTileFrames(
   for (final p in pictures) {
     deleteFile(p);
   }
+}
+
+/// Captures a single shrunk still frame at [at] into [home].
+bool captureTileStill(Motolii m, double at, String home) {
+  final raw = '${home.substring(0, home.length - 4)}_still.png';
+  if (!m.at(at) || !m.still(raw)) return false;
+  shrinkTilePictures([raw]);
+  moveFile(raw, home);
+  return true;
+}
+
+/// Captures a full sequence of frames into [home] + `_0.jpg`..`_N.jpg`, cleaning up
+/// partial PNGs on failure. Optional [onFrame] receives smoothstep progress `0..1`.
+bool captureTileFrames(
+  Motolii m,
+  String home, {
+  List<double>? moments,
+  double timeOffset = 0.0,
+  int stillIndex = tileStill,
+  void Function(double u)? onFrame,
+}) {
+  final times = moments ?? tileMoments;
+  final base = home.substring(0, home.length - 4);
+  final pics = <String>[];
+  for (final (k, at) in times.indexed) {
+    if (onFrame != null) {
+      final u = times.length > 1 ? k / (times.length - 1) : 0.0;
+      onFrame(u * u * (3 - 2 * u));
+    }
+    if (m.at(timeOffset + at) && m.still('${base}_$k.png')) {
+      pics.add('${base}_$k.png');
+    }
+  }
+  if (pics.length < times.length) {
+    for (final p in pics) {
+      deleteFile(p);
+    }
+    return false;
+  }
+  encodeTileFrames(base, pics, home, stillIndex: stillIndex);
+  return true;
 }
 
 /// Synchronously polls a background-isolate engine [ticket] and returns its status code.

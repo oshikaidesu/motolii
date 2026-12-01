@@ -5,7 +5,6 @@ import 'dart:math' as math;
 
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
-import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
@@ -166,11 +165,7 @@ class TileStage {
         word:
             '0 $wide ${[for (final (x, y) in line) '${x.toStringAsFixed(1)} ${y.toStringAsFixed(1)} 1'].join(' ')}',
       );
-      var made1 = -1;
-      for (var n = 0; n < 2000 && (made1 = m.answer(ticket)) == -1; n++) {
-        pauseFor(const Duration(milliseconds: 5));
-      }
-      made.add(made1); // The layer the brush made.
+      made.add(waitTicketAnswer(m, ticket)); // The layer the brush made.
     }
     if (made.any((t) => t <= 0)) return drawing = -1;
     m

@@ -8,7 +8,6 @@ import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/host_platform.dart' show slashed;
 import 'package:motolii/storage/script_files.dart' show linesOf, writtenAt;
-import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/tiles/tile_knob.dart';
@@ -39,56 +38,35 @@ abstract final class CopiesTiles {
   static bool isPending(String file) => _tiles.isPending(home(file));
 
   /// Draws each file's tile at its cache path and returns the paths drawn.
-  static List<String> draw(String dir, List<(String, String)> files) {
-    final extras = <String>[];
-    final probe = makeTempFolder('motolii_copies_probe');
-    extras.add(probe);
-    try {
-      return drawTiles(dir, 'motolii_copies', files, (j) => j.$2, (
-        m,
-        job,
-        home,
-      ) {
-        final (f, _) = job;
-        final target = _put(m, f, extras);
-        if (target <= 0) return false;
-        // If the expression/relation stands still over tileMoments, automatically
-        // discover and sweep its most telling parameter via tellingKnob.
-        final sweep = autoSweepKnob(m, target, probe, file: f, dir: dir);
-        final base = home.substring(0, home.length - 4);
-        final pictures = <String>[];
-        for (final (k, at) in tileMoments.indexed) {
-          if (sweep case (final knob, final from, final to)) {
-            final u = k / (tileMoments.length - 1);
-            m.set(target, knob, easeAlong([from, to], u * u * (3 - 2 * u)));
-          }
-          if (m.at(at) && m.still('${base}_$k.png')) {
-            pictures.add('${base}_$k.png');
-          }
-        }
-        if (pictures.length >= tileMoments.length) {
-          encodeTileFrames(base, pictures, home);
-        } else {
-          for (final p in pictures) {
-            deleteFile(p);
-          }
-        }
-        return pictures.length >= tileMoments.length;
-      });
-    } finally {
-      for (final d in extras) {
-        try {
-          removeFolder(d);
-        } catch (_) {}
-      }
-    }
-  }
+  static List<String> draw(
+    String dir,
+    List<(String, String)> files,
+  ) => drawTiles(dir, 'motolii_copies', files, (j) => j.$2, (
+    m,
+    job,
+    home,
+    folder,
+  ) {
+    final (f, _) = job;
+    final target = _put(m, f, folder);
+    if (target <= 0) return false;
+    // If the expression/relation stands still over tileMoments, automatically
+    // discover and sweep its most telling parameter via tellingKnob.
+    final sweep = autoSweepKnob(m, target, folder, file: f, dir: dir);
+    return captureTileFrames(
+      m,
+      home,
+      onFrame: sweep == null
+          ? null
+          : (u) => m.set(target, sweep.$1, easeAlong([sweep.$2, sweep.$3], u)),
+    );
+  });
 
   static const _palette = ['ff5a5f', 'ffd166', '4ecdc4', '5b8cff', 'c084fc'];
 
   /// Builds the tile's scene for expression/relation/CSS file [f].
   /// Returns the target layer ID (> 0) on success, or 0 if the engine rejected [f].
-  static int _put(Motolii m, String f, List<String> extras) {
+  static int _put(Motolii m, String f, String folder) {
     m
       ..say(0, 'behind', 'colour')
       ..say(0, 'background', '181c24');
@@ -112,7 +90,7 @@ abstract final class CopiesTiles {
     if (stem == 'rigid_body.js') return _putRigidBody(m, sf);
     if (stem == 'wind.js') return _putWind(m, sf);
     if (stem == 'away_from_dark.js') return _putAwayFromDark(m, sf);
-    if (stem == 'rise_to_sound.js') return _putRiseToSound(m, sf, extras);
+    if (stem == 'rise_to_sound.js') return _putRiseToSound(m, sf, folder);
 
     // 4. Letter / text animators (fade/slide/bounce/spring/swing/print/lyric/texflow).
     if (_isLetterAnimator(stem)) {
@@ -373,10 +351,8 @@ abstract final class CopiesTiles {
     return dots;
   }
 
-  static int _putRiseToSound(Motolii m, String f, List<String> extras) {
-    final tmp = makeTempFolder('motolii_sound_tile');
-    extras.add(tmp);
-    final wav = '$tmp/pulse.wav';
+  static int _putRiseToSound(Motolii m, String f, String folder) {
+    final wav = '$folder/pulse.wav';
     // Generate a 2s frequency-sweeping pulsed tone so real FFT bars dance cleanly.
     final made = ffmpeg([
       '-f',

@@ -6,7 +6,6 @@ import 'package:motolii/bridge/engine_paths.dart' show motoliiDir;
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/script_files.dart' show writtenAt;
-import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/tiles/tile_media.dart';
 import 'package:motolii/workspace/state/tiles/tile_queue.dart';
@@ -64,6 +63,7 @@ abstract final class MaterialTiles {
         m,
         job,
         home,
+        _,
       ) {
         final t0 = tileMoments.first, t1 = tileMoments.last;
         final wears = job.$1;
@@ -102,18 +102,6 @@ abstract final class MaterialTiles {
               ..set(rim, 'intensity', sun.$2);
           }
         }
-        final base = home.substring(0, home.length - 4);
-        final pics = [
-          for (final (k, at) in tileMoments.indexed)
-            if (m.at(at) && m.still('${base}_$k.png')) '${base}_$k.png',
-        ];
-        if (pics.length < tileMoments.length) {
-          for (final p in pics) {
-            deleteFile(p);
-          }
-          return false;
-        }
-        encodeTileFrames(base, pics, home);
-        return true;
+        return captureTileFrames(m, home);
       });
 }

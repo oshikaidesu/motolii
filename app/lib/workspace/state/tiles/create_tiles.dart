@@ -8,7 +8,6 @@ import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/script_files.dart' show writtenAt;
-import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/tiles/tile_knob.dart';
@@ -95,69 +94,28 @@ abstract final class CreateTiles {
   static bool isPendingElement(String name, String file) =>
       _tiles.isPending(homeElement(name, file));
 
-  static List<String> _drawBatch(String dir, List<_CreateJob> jobs) {
-    final folder = makeTempFolder('motolii_create_tiles');
-    final made = <String>[];
-    // 1080 square matches CopiesTiles so pixel-calibrated Cavalry distributions
-    // (±300 px) stay framed instead of clipping at the edges of a 512 canvas.
-    final m = Motolii.open(
-      '$folder/studio.motolii',
-      wide: 1080,
-      high: 1080,
-      dir: dir,
-    );
-    if (m == null) {
-      try {
-        removeFolder(folder);
-      } catch (_) {}
-      return made;
-    }
-    try {
-      for (final job in jobs) {
-        try {
-          makeFolderOf(job.home);
+  static List<String> _drawBatch(String dir, List<_CreateJob> jobs) =>
+      // 1080 square matches CopiesTiles so pixel-calibrated Cavalry distributions
+      // (±300 px) stay framed instead of clipping at the edges of a 512 canvas.
+      drawTiles(
+        dir,
+        'motolii_create_tiles',
+        jobs,
+        (j) => j.home,
+        (m, job, home, folder) {
           _resetStage(m);
-          final ok = switch (job.kind) {
-            'builtin' => _drawBuiltIn(m, job.name, job.home),
-            'recipe' => _drawRecipe(
-              m,
-              job.name,
-              job.file,
-              job.home,
-              folder,
-              dir,
-            ),
-            'element' => _drawElement(m, job.file, job.home),
+          return switch (job.kind) {
+            'builtin' => _drawBuiltIn(m, job.name, home),
+            'recipe' => _drawRecipe(m, job.name, job.file, home, folder, dir),
+            'element' => _drawElement(m, job.file, home),
             _ => false,
           };
-          if (ok) {
-            made.add(job.home);
-          } else {
-            writeText('${job.home}.none', '');
-          }
-        } catch (_) {
-          try {
-            writeText('${job.home}.none', '');
-          } catch (_) {}
-        } finally {
-          for (final id in m.layers.toList()) {
-            m.remove(id);
-          }
-        }
-      }
-    } finally {
-      m.close();
-      try {
-        removeFolder(folder);
-      } catch (_) {}
-    }
-    return made;
-  }
+        },
+        shared: true,
+        throwOnOpenFailure: true,
+      );
 
   static void _resetStage(Motolii m) {
-    for (final id in m.layers.toList()) {
-      m.remove(id);
-    }
     m
       ..say(0, 'behind', 'colour')
       ..say(0, 'background', '181c24')
@@ -173,43 +131,6 @@ abstract final class CreateTiles {
       ..set(bg, 'scale_x', 5)
       ..set(bg, 'scale_y', 5)
       ..set(bg, 'z', -2.5);
-  }
-
-  static bool _captureStill(Motolii m, double at, String home) {
-    final raw = '${home.substring(0, home.length - 4)}_still.png';
-    if (!m.at(at) || !m.still(raw)) return false;
-    shrinkTilePictures([raw]);
-    moveFile(raw, home);
-    return true;
-  }
-
-  static bool _captureAnimated(
-    Motolii m,
-    String home, {
-    List<double>? moments,
-    int stillIndex = tileStill,
-    void Function(double u)? onFrame,
-  }) {
-    final times = moments ?? tileMoments;
-    final base = home.substring(0, home.length - 4);
-    final pics = <String>[];
-    for (final (k, at) in times.indexed) {
-      if (onFrame != null) {
-        final u = times.length > 1 ? k / (times.length - 1) : 0.0;
-        onFrame(u * u * (3 - 2 * u));
-      }
-      if (m.at(at) && m.still('${base}_$k.png')) {
-        pics.add('${base}_$k.png');
-      }
-    }
-    if (pics.length < times.length) {
-      for (final p in pics) {
-        deleteFile(p);
-      }
-      return false;
-    }
-    encodeTileFrames(base, pics, home, stillIndex: stillIndex);
-    return true;
   }
 
   static bool _drawBuiltIn(Motolii m, String name, String home) {
@@ -244,7 +165,7 @@ abstract final class CreateTiles {
           ..key(key, 'rotate_y', t0, 10)
           ..key(key, 'rotate_y', t1, 100)
           ..set(key, 'intensity', 2.4);
-        return _captureAnimated(m, home);
+        return captureTileFrames(m, home);
 
       case 'Floor':
         _addStudioBackdrop(m, '1f2532 10131a');
@@ -275,7 +196,7 @@ abstract final class CreateTiles {
           ..set(sun, 'rotate_x', -52)
           ..set(sun, 'rotate_y', 35)
           ..set(sun, 'intensity', 2.8);
-        return _captureAnimated(m, home);
+        return captureTileFrames(m, home);
 
       case 'Sun':
       case 'Point':
@@ -321,7 +242,7 @@ abstract final class CreateTiles {
             ..key(light, 'rotate_y', t1, 35)
             ..set(light, 'intensity', 9.0);
         }
-        return _captureAnimated(m, home);
+        return captureTileFrames(m, home);
 
       case 'Environment':
         m
@@ -338,7 +259,7 @@ abstract final class CreateTiles {
           ..set(chrome, 'scale_x', 1.4)
           ..set(chrome, 'scale_y', 1.4)
           ..set(chrome, 'scale_z', 1.4);
-        return _captureAnimated(m, home);
+        return captureTileFrames(m, home);
 
       case 'Rectangle':
         _addStudioBackdrop(m, '1d212b 12151c');
@@ -350,7 +271,7 @@ abstract final class CreateTiles {
           ..set(r, 'size', 1.35)
           ..set(r, 'wide', 1.25)
           ..set(r, 'round', 0.14);
-        return _captureStill(m, 0, home);
+        return captureTileStill(m, 0, home);
 
       case 'Ellipse':
         _addStudioBackdrop(m, '1d212b 12151c');
@@ -360,7 +281,7 @@ abstract final class CreateTiles {
           ..say(c, 'stroke', 'ffffff')
           ..set(c, 'stroke_width', 4)
           ..set(c, 'size', 1.55);
-        return _captureStill(m, 0, home);
+        return captureTileStill(m, 0, home);
 
       case 'Line':
         _addStudioBackdrop(m, '1d212b 12151c');
@@ -373,7 +294,7 @@ abstract final class CreateTiles {
           ..say(l, 'heads', 'end')
           ..set(l, 'size', 1.8)
           ..set(l, 'rotate', 32);
-        return _captureStill(m, 0, home);
+        return captureTileStill(m, 0, home);
 
       case 'Text':
         _addStudioBackdrop(m, '1d212b 12151c');
@@ -383,7 +304,7 @@ abstract final class CreateTiles {
           ..say(t, 'fill', 'f3f5f8')
           ..set(t, 'size', 1.45)
           ..set(t, 'align', 0.5);
-        return _captureStill(m, 0, home);
+        return captureTileStill(m, 0, home);
 
       default:
         return false;
@@ -407,7 +328,7 @@ abstract final class CreateTiles {
         ..set(badge, 'size', 0.9);
       if (m.create(name) == 0) return false;
       final times = [for (var k = 0; k < 16; k++) k * 0.04];
-      return _captureAnimated(m, home, moments: times, stillIndex: 4);
+      return captureTileFrames(m, home, moments: times, stillIndex: 4);
     }
     if (name == 'Blob Track') {
       _addStudioBackdrop(m, '151a24 0e1118');
@@ -424,7 +345,7 @@ abstract final class CreateTiles {
           ..key(dot, 'y', 1.5, -sy);
       }
       if (m.create(name) == 0) return false;
-      return _captureAnimated(m, home);
+      return captureTileFrames(m, home);
     }
 
     if (m.create(name) == 0) return false;
@@ -459,12 +380,12 @@ abstract final class CreateTiles {
       if (m.layerKeyTimes(id).length > 1) return true;
       return false;
     });
-    if (!hasMotionOrScript) return _captureStill(m, 0.5, home);
+    if (!hasMotionOrScript) return captureTileStill(m, 0.5, home);
 
     // 3D Cavalry distributions spin 360° over 8s; sample 0..2.6s so a ~120° turn reads clearly.
     if (isCavalry3d) {
       final times = [for (var k = 0; k < 16; k++) 0.1 + k * (2.5 / 15)];
-      return _captureAnimated(m, home, moments: times, stillIndex: 6);
+      return captureTileFrames(m, home, moments: times, stillIndex: 6);
     }
 
     // Any recipe whose frames don't move on their own automatically sweeps its most
@@ -478,19 +399,19 @@ abstract final class CreateTiles {
       dir: dir,
     );
     if (sweep case (final knob, final from, final to)) {
-      return _captureAnimated(
+      return captureTileFrames(
         m,
         home,
         onFrame: (u) => m.set(target, knob, easeAlong([from, to], u)),
       );
     }
-    return _captureAnimated(m, home);
+    return captureTileFrames(m, home);
   }
 
   static bool _drawElement(Motolii m, String file, String home) {
     if (!existsFile(file)) return false;
     final ticket = m.later('element', word: file, number: 0.0);
     if (waitTicketAnswer(m, ticket) <= 0) return false;
-    return _captureStill(m, 0.5, home);
+    return captureTileStill(m, 0.5, home);
   }
 }
