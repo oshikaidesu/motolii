@@ -471,7 +471,17 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
     nextLayers.push_back(std::move(lc));
   }
 
-  // Pass 2: wire cross-layer edges (parent transforms & external effect masks).
+  // Pass 2: wire cross-layer edges (parent transforms, group->child image
+  // composition, and external effect masks).
+  std::unordered_map<int, std::vector<uint32_t>> groupChildImgs;
+  for (const DagLayerCache& lc : nextLayers) {
+    const Layer* l = doc.layer(lc.lid);
+    if (!l || l->parent <= 0 || l->parent == lc.lid) continue;
+    const Layer* p = doc.layer(l->parent);
+    if (p && p->kind == "shape" && doc.eval_word(l->parent, "shape", "") == "null") {
+      groupChildImgs[l->parent].push_back(lc.finalImgId);
+    }
+  }
   bool anyAnimEdgeRef = false;
   for (const DagLayerCache& lc : nextLayers) {
     const int lid = lc.lid;
@@ -487,7 +497,17 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
     }
     graph.set_inputs(tId, std::move(tInputs));
 
-    uint32_t prevImgId = graph.find(pfx + "source")->id;
+    const uint32_t sId = graph.find(pfx + "source")->id;
+    if (const auto gcIt = groupChildImgs.find(lid);
+        gcIt != groupChildImgs.end() && !gcIt->second.empty()) {
+      std::vector<uint32_t> sInputs;
+      sInputs.reserve(1 + gcIt->second.size());
+      sInputs.push_back(lc.sInId);
+      sInputs.insert(sInputs.end(), gcIt->second.begin(), gcIt->second.end());
+      graph.set_inputs(sId, std::move(sInputs));
+    }
+
+    uint32_t prevImgId = sId;
     size_t fxIdx = 0;
     for (const EffectStep& step : l->effects) {
       if (!step.enabled) continue;

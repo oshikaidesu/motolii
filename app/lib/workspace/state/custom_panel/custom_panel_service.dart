@@ -775,6 +775,12 @@ List<String> _validatePanelOpPaths(WorkspaceController ws, List<PanelOp> ops) {
   }
 
   void checkFxList(String label, String raw) {
+    if (RegExp(r'[\t\n\r\x0B\x0C]').hasMatch(raw)) {
+      pathErrors.add(
+        '$label: control whitespace is not permitted in effect/script lists',
+      );
+      return;
+    }
     for (final entry in WorkspaceController.fxFiles(raw)) {
       checkPath(label, entry, requirePathLike: true);
     }
@@ -782,7 +788,9 @@ List<String> _validatePanelOpPaths(WorkspaceController ws, List<PanelOp> ops) {
 
   const fileAddKinds = {
     'image',
+    'picture',
     'video',
+    'film',
     'sound',
     'environment',
     'model',
@@ -900,8 +908,8 @@ List<String> _validatePanelOpPaths(WorkspaceController ws, List<PanelOp> ops) {
           (fileAddKinds.contains(effectiveKind) &&
               effectiveKind != 'behaviour')) {
         checkPath('$prefix add($effectiveKind)', o.file);
-      } else if (effectiveKind == 'behaviour') {
-        checkPath('$prefix add(behaviour)', o.file, requirePathLike: true);
+      } else {
+        checkPath('$prefix add($effectiveKind)', o.file, requirePathLike: true);
       }
     }
     if (o.op == 'create') {
@@ -953,11 +961,14 @@ List<String> _validatePanelOpPaths(WorkspaceController ws, List<PanelOp> ops) {
         if (payload.trim().isNotEmpty) {
           if (addKind == 'text') {
             checkFileProp('$prefix later(add:text)', payload);
-          } else if (addKind.isEmpty || fileAddKinds.contains(addKind)) {
+          } else if (addKind.isEmpty ||
+              (fileAddKinds.contains(addKind) && addKind != 'behaviour')) {
+            checkPath('$prefix later(add:$addKind)', payload);
+          } else {
             checkPath(
               '$prefix later(add:$addKind)',
               payload,
-              requirePathLike: addKind == 'behaviour',
+              requirePathLike: true,
             );
           }
         }

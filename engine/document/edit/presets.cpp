@@ -221,11 +221,13 @@ bool doc_preset_put(Doc& d, int layer, const char* path) {
       char* one = sqlite3_mprintf(
           "insert into layer default values;"
           "insert into _motolii_preset_map values(%d, last_insert_rowid());"
-          "insert into keyframe select last_insert_rowid(), name, at, case "
+          "insert into keyframe select "
+          "(select new_id from _motolii_preset_map where old_id = %d), "
+          "name, at, case "
           "typeof(value) when 'text' then replace(replace(value, '{motolii}/', "
           "%Q), '{own}/', %Q) else value end, easing from preset.keyframe where "
           "layer = %d;",
-          k, roots.first.c_str(), roots.second.c_str(), k);
+          k, k, roots.first.c_str(), roots.second.c_str(), k);
       carried += one;
       sqlite3_free(one);
     }

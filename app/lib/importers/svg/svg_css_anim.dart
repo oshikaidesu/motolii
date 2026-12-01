@@ -610,7 +610,17 @@ void _emitScalarTrack({
       final v = ordered[i].value + offsetVal;
       final ease = (i + 1 < ordered.length) ? ordered[i].ease : '';
       if (all.isNotEmpty && (t - all.last.t).abs() < 1e-4) {
-        all[all.length - 1] = _ScalarStop(t: t, value: v, ease: ease);
+        if ((v - all.last.value).abs() > 1e-6 &&
+            (all.length < 2 || t - 0.001 > all[all.length - 2].t + 1e-4)) {
+          all[all.length - 1] = _ScalarStop(
+            t: t - 0.001,
+            value: all.last.value,
+            ease: 'Hold',
+          );
+          all.add(_ScalarStop(t: t, value: v, ease: ease));
+        } else {
+          all[all.length - 1] = _ScalarStop(t: t, value: v, ease: ease);
+        }
       } else {
         all.add(_ScalarStop(t: t, value: v, ease: ease));
       }

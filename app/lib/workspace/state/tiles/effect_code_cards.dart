@@ -251,7 +251,9 @@ bool isTemporaryCodeFile(String file) {
   if (m == null) return null;
   if (title == 'Script') {
     final script = m.word(thing, 'script');
-    if (_code.hasMatch(script)) return (word: script, slot: 'script');
+    if (_code.hasMatch(script) && existsFile(codeSource(script))) {
+      return (word: script, slot: 'script');
+    }
     // Stage script can list several space-separated shader/JSON files.
     for (final w in WorkspaceController.fxFiles(script)) {
       if (_code.hasMatch(w)) return (word: w, slot: 'script');

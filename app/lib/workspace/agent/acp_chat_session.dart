@@ -1058,12 +1058,47 @@ class AcpChatSession extends ChangeNotifier {
     return null;
   }
 
+  static const _builtInMotoliiMcpTools = {
+    'get_scene',
+    'render_frame',
+    'apply_ops',
+    'read_layer_cards',
+    'list_shelves',
+    'tag_shelf_item',
+    'reload_file',
+    'open_panel',
+    'export_media',
+    'get_host_reference',
+    'analyze_reference',
+  };
+
   bool _isBuiltInMotoliiMcp(RequestPermissionRequest r) {
     if (!mcpServers.any((s) => s.name == 'motolii')) return false;
+    final kind = r.toolCall.kind;
+    if (kind == ToolKind.execute ||
+        kind == ToolKind.edit ||
+        kind == ToolKind.delete ||
+        kind == ToolKind.move) {
+      return false;
+    }
+    final locs = r.toolCall.locations;
+    if (locs != null && locs.isNotEmpty) return false;
     final title = (r.toolCall.title ?? '').trim().toLowerCase();
-    return title.startsWith('motolii-') ||
-        title.startsWith('motolii:') ||
-        title.startsWith('mcp__motolii__');
+    if (title.startsWith('mcp__motolii__')) {
+      return _builtInMotoliiMcpTools.contains(title.substring(14));
+    }
+    if (title.startsWith('motolii:')) {
+      return _builtInMotoliiMcpTools.contains(title.substring(8).trim());
+    }
+    if (title.startsWith('motolii-')) {
+      final rest = title.substring(8).trim();
+      final colon = rest.indexOf(':');
+      if (colon < 0) return _builtInMotoliiMcpTools.contains(rest);
+      final left = rest.substring(0, colon).trim();
+      final right = rest.substring(colon + 1).trim();
+      return left == right && _builtInMotoliiMcpTools.contains(left);
+    }
+    return false;
   }
 }
 
