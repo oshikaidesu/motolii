@@ -16,6 +16,7 @@
 
 #include <quickjs.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -37,13 +38,17 @@ namespace {
 // be read.
 std::string hydra_text(const std::string& file) { return read_text(file); }
 // QuickJS module-name normalizer. Resolves `name` relative to the directory of
-// the importing module `base` and returns the result as a newly allocated
-// string.
-char* hydra_name(JSContext* cx, const char* base, const char* name, void*) {
-  return js_strdup(cx, (std::filesystem::path(base).parent_path() / name)
-                           .lexically_normal()
-                           .generic_string()
-                           .c_str());
+// the importing module `base` and rejects escapes outside the Hydra folder.
+char* hydra_name(JSContext* cx, const char* base, const char* name,
+                 void* opaque) {
+  if (!base || !name) return js_strdup(cx, "");
+  const auto resolved =
+      (std::filesystem::path(base).parent_path() / name).lexically_normal();
+  if (const auto* root = static_cast<const std::filesystem::path*>(opaque)) {
+    const auto rel = resolved.lexically_relative(*root);
+    if (rel.empty() || *rel.begin() == "..") return js_strdup(cx, "");
+  }
+  return js_strdup(cx, resolved.generic_string().c_str());
 }
 // QuickJS module loader. Reads the file `name` from disk and compiles it as a
 // module without running it. Returns nullptr if compilation fails.
@@ -82,9 +87,12 @@ bool hydra_isf(const std::string& folder, const std::string& code,
                "Hydra is a part of its own and is not there: run "
                "shelves/extensions/hydra/get.sh",
            false;
+  const std::filesystem::path root =
+      std::filesystem::path(folder).lexically_normal();
   JSRuntime* rt = JS_NewRuntime();
   JSContext* cx = JS_NewContext(rt);
-  JS_SetModuleLoaderFunc(rt, hydra_name, hydra_load, nullptr);
+  JS_SetModuleLoaderFunc(rt, hydra_name, hydra_load,
+                         const_cast<std::filesystem::path*>(&root));
   JSValue g = JS_GetGlobalObject(cx);
   JS_SetPropertyStr(cx, g, "__code",
                     JS_NewStringLen(cx, code.c_str(), code.size()));
@@ -101,7 +109,9 @@ bool hydra_isf(const std::string& folder, const std::string& code,
     JS_FreeCString(cx, s), JS_FreeValue(cx, e);
   }
   JS_FreeValue(cx, ran);
-  for (JSContext* job; JS_ExecutePendingJob(rt, &job) > 0;) {
+  JSContext* job = nullptr;
+  for (int guard = 0; guard < 10000 && JS_ExecutePendingJob(rt, &job) > 0;
+       ++guard) {
   }
   // Returns the string value of the global `n`, or an empty string if it is not
   // a string.
@@ -123,25 +133,30 @@ bool hydra_isf(const std::string& folder, const std::string& code,
   JSValue moving = JS_GetPropertyStr(cx, g, "__moving");
   if (JS_IsArray(moving)) {
     int64_t n = 0;
-    JS_GetLength(cx, moving, &n);
-    for (int64_t i = 0; i < n; ++i) {
-      JSValue one = JS_GetPropertyInt64(cx, moving, i),
-              word = JS_GetPropertyStr(cx, one, "name"),
-              keys = JS_GetPropertyStr(cx, one, "keys");
-      HydraParameter k;
-      if (const char* s = JS_ToCString(cx, word))
-        k.name = s, JS_FreeCString(cx, s);
-      int64_t m = 0;
-      JS_GetLength(cx, keys, &m);
-      for (int64_t j = 0; j < m; ++j) {
-        double v = 0;
-        JSValue at = JS_GetPropertyInt64(cx, keys, j);
-        JS_ToFloat64(cx, &v, at);
-        JS_FreeValue(cx, at);
-        k.keys.push_back(v);
+    if (JS_GetLength(cx, moving, &n) == 0 && n > 0) {
+      n = std::min<int64_t>(n, 4096);
+      for (int64_t i = 0; i < n; ++i) {
+        JSValue one = JS_GetPropertyInt64(cx, moving, i),
+                word = JS_GetPropertyStr(cx, one, "name"),
+                keys = JS_GetPropertyStr(cx, one, "keys");
+        HydraParameter k;
+        if (const char* s = JS_ToCString(cx, word))
+          k.name = s, JS_FreeCString(cx, s);
+        int64_t m = 0;
+        if (JS_IsArray(keys) && JS_GetLength(cx, keys, &m) == 0 && m > 0) {
+          m = std::min<int64_t>(m, 65536);
+          k.keys.reserve((size_t)m);
+          for (int64_t j = 0; j < m; ++j) {
+            double v = 0;
+            JSValue at = JS_GetPropertyInt64(cx, keys, j);
+            JS_ToFloat64(cx, &v, at);
+            JS_FreeValue(cx, at);
+            k.keys.push_back(v);
+          }
+        }
+        parameters.push_back(std::move(k));
+        JS_FreeValue(cx, keys), JS_FreeValue(cx, word), JS_FreeValue(cx, one);
       }
-      parameters.push_back(std::move(k));
-      JS_FreeValue(cx, keys), JS_FreeValue(cx, word), JS_FreeValue(cx, one);
     }
   }
   JS_FreeValue(cx, moving), JS_FreeValue(cx, g);

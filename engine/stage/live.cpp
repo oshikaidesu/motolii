@@ -270,6 +270,7 @@ Live* live_open(Stage& s, uint32_t w, uint32_t h) {
   if (!w) w = (uint32_t)s.w, h = (uint32_t)s.h;
   l->w = w, l->h = h;
   if (!live_buffers(l)) {
+    live_unshare(l);
     delete l;
     return nullptr;
   }

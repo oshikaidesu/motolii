@@ -15,8 +15,9 @@
 namespace motolii {
 
 bool shoot(Stage& s, const char* path) {
+  if (s.w <= 0 || s.h <= 0 || !path || !*path) return false;
   // This buffer belongs to the call, as in render_draw.mm.
-  std::vector<uint8_t> pic((size_t)s.w * s.h * 4);
+  std::vector<uint8_t> pic((size_t)s.w * (size_t)s.h * 4);
   for (int i = 0; i < 3; ++i) draw(s, i == 2 ? &pic : nullptr);
   return stbi_write_png(path, s.w, s.h, 4, pic.data(), s.w * 4) != 0;
 }

@@ -33,10 +33,22 @@ namespace {
 // and splatfx_base.js beside this file. Read once each; the text never
 // changes at runtime.
 const std::string& splatfx_stub(const char* name) {
+  static std::mutex lock;
   static std::map<std::string, std::string> cache;
+  std::lock_guard<std::mutex> hold(lock);
   if (auto it = cache.find(name); it != cache.end()) return it->second;
   return cache[name] = read_text(
              doc_engine((std::string("community/playcanvas/") + name).c_str()));
+}
+
+std::string js_escape_single(const std::string& s) {
+  std::string out;
+  out.reserve(s.size());
+  for (char c : s) {
+    if (c == '\\' || c == '\'') out.push_back('\\');
+    out.push_back(c);
+  }
+  return out;
 }
 
 }  // namespace
@@ -98,7 +110,7 @@ SplatEffect::SplatEffect(const std::string& file) : own(new Own) {
   // creates a script.
   const std::string wrap =
       "import * as m from '" +
-      std::filesystem::absolute(file).generic_string() +
+      js_escape_single(std::filesystem::absolute(file).generic_string()) +
       "';\n"
       "const C = Object.values(m).find(v => typeof v === 'function' && "
       "v.prototype && v.prototype.getShaderGLSL);\n"
@@ -110,7 +122,9 @@ SplatEffect::SplatEffect(const std::string& file) : own(new Own) {
     return;
   }
   JS_FreeValue(cx, ran);
-  for (JSContext* job; JS_ExecutePendingJob(own->rt, &job) > 0;) {
+  JSContext* job = nullptr;
+  for (int guard = 0; guard < 10000 && JS_ExecutePendingJob(own->rt, &job) > 0;
+       ++guard) {
   }
   JSValue g = JS_GetGlobalObject(cx);
   own->effect = JS_GetPropertyStr(cx, g, "__effect");
@@ -131,8 +145,11 @@ SplatEffect::SplatEffect(const std::string& file) : own(new Own) {
   const std::string text = read_text(file);
   JSPropertyEnum* props = nullptr;
   uint32_t count = 0;
-  JS_GetOwnPropertyNames(cx, &props, &count, own->effect,
-                         JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY);
+  if (JS_GetOwnPropertyNames(cx, &props, &count, own->effect,
+                             JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
+    props = nullptr;
+    count = 0;
+  }
   for (uint32_t i = 0; i < count; ++i) {
     const char* key = JS_AtomToCString(cx, props[i].atom);
     const std::string name = key ? key : "";
@@ -206,6 +223,7 @@ SplatEffect::SplatEffect(const std::string& file) : own(new Own) {
     }
     JS_FreeValue(cx, v);
   }
+  for (uint32_t i = 0; i < count; ++i) JS_FreeAtom(cx, props[i].atom);
   js_free(cx, props);
 }
 
@@ -265,25 +283,32 @@ std::vector<std::pair<std::string, std::vector<float>>> SplatEffect::uniforms(
   JSValue said = JS_GetPropertyStr(cx, own->effect, "__uniforms");
   JSPropertyEnum* props = nullptr;
   uint32_t count = 0;
-  JS_GetOwnPropertyNames(cx, &props, &count, said,
-                         JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY);
-  for (uint32_t i = 0; i < count; ++i) {
-    const char* key = JS_AtomToCString(cx, props[i].atom);
-    JSValue a = JS_GetProperty(cx, said, props[i].atom);
-    int64_t len = 0;
-    JS_GetLength(cx, a, &len);
-    std::vector<float> floats;
-    for (int64_t j = 0; j < len; ++j) {
-      JSValue x = JS_GetPropertyUint32(cx, a, (uint32_t)j);
-      double d = 0;
-      JS_ToFloat64(cx, &d, x);
-      floats.push_back((float)d);
-      JS_FreeValue(cx, x);
+  if (JS_GetOwnPropertyNames(cx, &props, &count, said,
+                             JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) == 0) {
+    for (uint32_t i = 0; i < count; ++i) {
+      const char* key = JS_AtomToCString(cx, props[i].atom);
+      JSValue a = JS_GetProperty(cx, said, props[i].atom);
+      int64_t len = 0;
+      if (JS_GetLength(cx, a, &len) == 0 && len > 0) {
+        len = std::min<int64_t>(len, 1024);
+        std::vector<float> floats;
+        floats.reserve((size_t)len);
+        for (int64_t j = 0; j < len; ++j) {
+          JSValue x = JS_GetPropertyUint32(cx, a, (uint32_t)j);
+          double d = 0;
+          JS_ToFloat64(cx, &d, x);
+          floats.push_back((float)d);
+          JS_FreeValue(cx, x);
+        }
+        out.push_back({key ? key : "", std::move(floats)});
+      } else {
+        out.push_back({key ? key : "", {}});
+      }
+      JS_FreeCString(cx, key), JS_FreeValue(cx, a);
     }
-    out.push_back({key ? key : "", floats});
-    JS_FreeCString(cx, key), JS_FreeValue(cx, a);
+    for (uint32_t i = 0; i < count; ++i) JS_FreeAtom(cx, props[i].atom);
+    js_free(cx, props);
   }
-  js_free(cx, props);
   JS_FreeValue(cx, said);
   return out;
 }
@@ -335,8 +360,14 @@ std::vector<uint8_t> compile_filamat_cached(const std::string& text,
       (const uint8_t*)package.getData() + package.getSize());
   std::error_code e;
   std::filesystem::create_directories(dir, e);
-  std::ofstream(cached, std::ios::binary)
-      .write((const char*)bytes.data(), (std::streamsize)bytes.size());
+  const std::filesystem::path tmp = cached.string() + ".tmp";
+  {
+    std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+    f.write((const char*)bytes.data(), (std::streamsize)bytes.size());
+    f.flush();
+    if (f.good()) std::filesystem::rename(tmp, cached, e);
+    if (e) std::filesystem::remove(tmp, e);
+  }
   return bytes;
 }
 // Maps a glslang-reflected GLSL type to a Filament .mat parameter type.

@@ -53,9 +53,17 @@ struct Opened {
   Opened(const std::string& text) : reading{text} {
     const AVInputFormat* f = probed(text);
     if (!f) return;
-    io = avio_alloc_context((uint8_t*)av_malloc(4096), 4096, 0, &reading,
-                            read_more, nullptr, nullptr);
-    in = avformat_alloc_context(), in->pb = io;
+    auto* buf = static_cast<uint8_t*>(av_malloc(4096));
+    if (!buf) return;
+    io = avio_alloc_context(buf, 4096, 0, &reading, read_more, nullptr,
+                            nullptr);
+    if (!io) {
+      av_free(buf);
+      return;
+    }
+    in = avformat_alloc_context();
+    if (!in) return;
+    in->pb = io;
     if (avformat_open_input(&in, "", f, nullptr) < 0) return;
     for (unsigned i = 0; i < in->nb_streams; ++i)
       if (in->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE) {
@@ -96,10 +104,12 @@ std::string subtitles_as_ass(const std::string& text) {
     goto done;
   // The decoder's [Script Info] and [V4+ Styles] become the encoder's
   // (enc_open), and subtitles are encoded in AV_TIME_BASE units.
-  if (dec->subtitle_header) {
-    enc->subtitle_header = (uint8_t*)av_mallocz(dec->subtitle_header_size + 1);
+  if (dec->subtitle_header && dec->subtitle_header_size > 0) {
+    enc->subtitle_header =
+        (uint8_t*)av_mallocz((size_t)dec->subtitle_header_size + 1);
+    if (!enc->subtitle_header) goto done;
     std::memcpy(enc->subtitle_header, dec->subtitle_header,
-                dec->subtitle_header_size);
+                (size_t)dec->subtitle_header_size);
     enc->subtitle_header_size = dec->subtitle_header_size;
   }
   enc->time_base = AV_TIME_BASE_Q;

@@ -67,8 +67,12 @@ std::string resolve_shelf_path(const std::string& raw) {
     rel = raw.substr(pos + 9);
   }
   if (!rel.empty()) {
-    const auto local = (doc_engine("..") / "shelves" / rel).lexically_normal();
-    if (std::filesystem::exists(local, wrong)) return local.generic_string();
+    const auto root = (doc_engine("..") / "shelves").lexically_normal();
+    const auto local = (root / rel).lexically_normal();
+    const auto back = local.lexically_relative(root);
+    if (!back.empty() && *back.begin() != ".." &&
+        std::filesystem::exists(local, wrong))
+      return local.generic_string();
   }
   return raw;
 }
