@@ -65,6 +65,7 @@ else()
   set(QUICKJS_LIBRARY ${LIBRARIES}/lib/qjs.lib)
   set(ASS_INCLUDE ${GSTREAMER}/include)
   set(ASS_LIBRARY ${GSTREAMER}/lib/ass.lib)
+  set(ZLIB_LIBRARY ${GSTREAMER}/lib/z.lib)
   set(GTEST_DIR ${LIBRARIES})
 endif()
 
@@ -425,8 +426,8 @@ else()
   # OpenCV names its Windows libraries with its version (opencv_core4130.lib): found by their names' start.
   file(GLOB OPENCV_LIBRARIES ${IRIS}/opencv_out/lib/opencv_features2d*.lib ${IRIS}/opencv_out/lib/opencv_videoio*.lib
     ${IRIS}/opencv_out/lib/opencv_imgcodecs*.lib ${IRIS}/opencv_out/lib/opencv_imgproc*.lib ${IRIS}/opencv_out/lib/opencv_core*.lib)
-  # (its own zlib: Windows has none; and Media Foundation, which OpenCV reads a film with, deps/iris.sh)
-  target_link_libraries(motolii_media PUBLIC PkgConfig::GSTREAMER PkgConfig::FFMPEG ${IRIS}/lib/libiris.a ${OPENCV_LIBRARIES} zlib
+  # OpenCV uses -DBUILD_ZLIB=OFF (deps/iris.sh); reuse GStreamer's z.lib alongside Media Foundation.
+  target_link_libraries(motolii_media PUBLIC PkgConfig::GSTREAMER PkgConfig::FFMPEG ${IRIS}/lib/libiris.a ${OPENCV_LIBRARIES} ${ZLIB_LIBRARY}
     mfplat mf mfuuid mfreadwrite wmcodecdspuuid d3d11 dxgi shlwapi)
 endif()
 
@@ -602,7 +603,9 @@ target_link_libraries(motolii_entry PUBLIC motolii_flags motolii_base motolii_sh
 if(EXISTS ${THIRD_PARTY}/onnxruntime/lib)
   target_link_directories(motolii_entry PUBLIC ${THIRD_PARTY}/onnxruntime/lib)
   target_link_libraries(motolii_entry PUBLIC onnxruntime)
-  target_link_options(motolii_entry PUBLIC -Wl,-rpath,${THIRD_PARTY}/onnxruntime/lib)
+  if(APPLE)
+    target_link_options(motolii_entry PUBLIC -Wl,-rpath,${THIRD_PARTY}/onnxruntime/lib)
+  endif()
 else()
   message(WARNING "third_party/onnxruntime is not fetched (engine/deps/onnxruntime.sh): built without the shelf maps' image likeness")
 endif()
