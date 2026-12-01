@@ -2,7 +2,7 @@
 // mesh by mesh, each pair of a shape and a material one part, a solid of its own in the world, its meshes that solid's copies
 // (document/scripts/adapter.h). Seen as its camera sees it: the eye's view brought to the world's, so the sketch's camera moves its solids
 // and the world's own camera stays free.
-var __parts = [], __part_of = new Map(), __three = null;
+var __parts = [], __part_of = new Map(), __three = null, __lights = new Map(), __lights_at = -1;
 function __orbit(camera) {   // (what OrbitControls does to a camera it is given: it looks at the target, three.js's examples/jsm/controls; the hand on it is the world's camera here)
   const c = __any('controls');
   c.target = new THREE.Vector3(), c.update = () => { camera.lookAt(c.target); return true; };
@@ -108,6 +108,26 @@ function __three_part(mesh, material) {
   }
   return p;
 }
+function __three_light(o, V) {
+  const deg = 180 / Math.PI, s = __three.s, pos = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).applyMatrix4(V);
+  let way = new THREE.Vector3(0, 0, -1).transformDirection(o.matrixWorld);
+  if ((o.isDirectionalLight || o.isSpotLight) && o.target) {
+    o.target.updateMatrixWorld();
+    const from = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld), to = new THREE.Vector3().setFromMatrixPosition(o.target.matrixWorld);
+    if (from.distanceToSquared(to) > 1e-12) way = to.sub(from).normalize();
+  }
+  way.transformDirection(V);
+  // Motolii turns local -Z by rotate(z) * rotate_y(y) * rotate_x(x); with z = 0, y = atan2(-x, -z) and x = asin(y).
+  const aimed = o.isDirectionalLight || o.isSpotLight;
+  const rx = aimed ? Math.asin(Math.max(-1, Math.min(1, way.y))) * deg : 0, ry = aimed ? Math.atan2(-way.x, -way.z) * deg : 0;
+  const type = o.isDirectionalLight ? 'sun' : o.isSpotLight ? 'spot' : 'point', out = {
+    type, color: o.color.getHexString(), intensity: Math.max(0, Math.min(100, o.intensity || 0)),
+    x: pos.x * s, y: pos.y * s, z: (pos.z + __three.d) * s, rx, ry, rz: 0, shadows: o.castShadow ? 1 : 0
+  };
+  if (type !== 'sun') out.falloff = o.distance > 0 ? Math.max(0.01, Math.min(1000, o.distance * s)) : 10;
+  if (type === 'spot') out.cone = Math.max(1, Math.min(89, (o.angle !== undefined ? o.angle : Math.PI / 3) * deg));
+  return out;
+}
 function __three_render(scene, camera) {
   scene.updateMatrixWorld();
   if (!camera.parent) camera.updateMatrixWorld();
@@ -129,7 +149,9 @@ function __three_render(scene, camera) {
     __placed.push(e[12] * s, e[13] * s, (e[14] + __three.d) * s, sx * s, sy * s, sz * s, Math.atan2(e[1] / sx, e[0] / sx) * deg, Math.asin(Math.max(-1, Math.min(1, -e[2] / sx))) * deg, Math.atan2(e[6] / sy, e[10] / sz) * deg, p, -1);
   };
   const skipShaderMat = globalThis.__motolii_limits && globalThis.__motolii_limits.shaderMaterial === 'skip';
+  if (__lights_at !== __T) __lights.clear(), __lights_at = __T;
   scene.traverseVisible(o => {
+    if (o.isDirectionalLight || o.isPointLight || o.isSpotLight) return void __lights.set(o.uuid, __three_light(o, V));
     if (!(o.isMesh || o.isLine || o.isPoints) || !o.geometry || !o.geometry.attributes.position || !o.geometry.attributes.position.count) return;
     const m = Array.isArray(o.material) ? o.material[0] : o.material;
     if (!m || (skipShaderMat && m.isShaderMaterial)) return;
@@ -150,6 +172,10 @@ function __three_whole() {
   }
   __whole.of.forEach((w, i) => { if (__whole.first[w] === undefined) __whole.first[w] = i; __whole.most[w] = (__whole.most[w] || 0) + __parts[i].most; });
   return __whole;
+}
+function __three_lights() {
+  __three_whole();
+  return JSON.stringify([...__lights.values()]);
 }
 function __three_attr(a, n, size) {
   const o = new Float32Array(n * size);
@@ -398,4 +424,45 @@ function __three_glb(w) {   // (a part's shape as a .glb, what a solid is read f
 function __three_says(w) {   // (what a part is, for document/scripts/adapter.h)
   const q = __parts[__three_whole().first[w]], m = q.material, c = __three_color_of(m) || new THREE.Color(1, 1, 1);
   return [__whole.most[w], c.getHexString(), m.metalness === undefined ? 0 : m.metalness, m.roughness === undefined ? 1 : m.roughness, __three_own(q) ? 1 : 0].join(' ');
+}
+function __three_plain(v, seen) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'boolean' || typeof v === 'string' || v === null) return v;
+  if (typeof v !== 'object') return null;
+  if (seen.has(v) || v.isTexture || typeof v.nodeType === 'number') return null;
+  if (v.isColor) return { r: v.r, g: v.g, b: v.b };
+  if (typeof v.x === 'number' && typeof v.y === 'number') {
+    const out = { x: v.x, y: v.y };
+    if (typeof v.z === 'number') out.z = v.z;
+    if (typeof v.w === 'number') out.w = v.w;
+    return out;
+  }
+  if (Array.isArray(v) || ArrayBuffer.isView(v)) {
+    seen.add(v);
+    const out = [], n = typeof v.length === 'number' ? v.length : 0;
+    for (let i = 0; i < n; ++i) out.push(__three_plain(v[i], seen));
+    seen.delete(v);
+    return out;
+  }
+  const proto = Object.getPrototypeOf(v);
+  if (proto !== Object.prototype && proto !== null) return null;
+  seen.add(v);
+  const out = {};
+  for (const k of Object.keys(v)) out[k] = __three_plain(v[k], seen);
+  seen.delete(v);
+  return out;
+}
+function __three_uniforms(uniforms) {
+  const out = {};
+  for (const k of Object.keys(uniforms || {})) {
+    const u = uniforms[k], v = u && typeof u === 'object' && 'value' in u ? u.value : u;
+    out[k] = __three_plain(v, new WeakSet());
+  }
+  return out;
+}
+function __three_shader(w) {
+  const q = __parts[__three_whole().first[w]], m = q && q.material;
+  if (!m || !m.isShaderMaterial || typeof m.vertexShader !== 'string' || typeof m.fragmentShader !== 'string') return '';
+  const defines = __three_plain(m.defines || {}, new WeakSet()) || {};
+  return JSON.stringify({ vert: m.vertexShader, frag: m.fragmentShader, defines, uniforms: __three_uniforms(m.uniforms), transparent: !!m.transparent, side: m.side | 0, raw: !!m.isRawShaderMaterial });
 }

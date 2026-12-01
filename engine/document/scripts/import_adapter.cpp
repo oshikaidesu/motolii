@@ -1,5 +1,8 @@
 #include "document/scripts/import_adapter.h"
 
+#include <rapidjson/document.h>
+#include <sqlite3.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -25,6 +28,7 @@
 #include "community/sites/adapter_shadertoy_json.h"
 #include "community/sites/site_adapter.h"
 #include "community/three/tsl_shelf.h"
+#include "document/card_table.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
 #include "document/edit/fx_put.h"
@@ -116,30 +120,135 @@ int doc_three_part(Doc& d, Script& run, const std::filesystem::path& file,
   }
   doc_say(d, solid, "fill", ownLook ? "" : colour.c_str());
   doc_set(d, solid, "metallic", metal), doc_set(d, solid, "roughness", rough),
-      doc_set(d, solid, "copies", maxCopies > 0 ? std::min(most, maxCopies) : most);
+      doc_set(d, solid, "copies",
+              maxCopies > 0 ? std::min(most, maxCopies) : most);
   doc_say(d, solid, "script", file.generic_string().c_str()),
       doc_set(d, solid, "js_part", p);
   return solid;
 }
 
-// Called when the code of a three.js scene is saved. Rebuilds its parts so that
-// there is one solid layer for each mesh in the scene as it is now. Existing
-// layers stay in their groups, new parts are added, and layers whose part no
-// longer exists are removed. Returns the reason the code cannot run, or an
-// empty string.
+double doc_json_number(const rapidjson::Value& of, const char* name,
+                       double otherwise) {
+  const auto it = of.FindMember(name);
+  return it != of.MemberEnd() && it->value.IsNumber() ? it->value.GetDouble()
+                                                      : otherwise;
+}
+
+std::string doc_json_word(const rapidjson::Value& of, const char* name,
+                          const char* otherwise) {
+  const auto it = of.FindMember(name);
+  return it != of.MemberEnd() && it->value.IsString() ? it->value.GetString()
+                                                      : otherwise;
+}
+
+int doc_three_light_count(const std::string& said) {
+  rapidjson::Document json;
+  json.Parse(said.c_str());
+  return json.HasParseError() || !json.IsArray() ? 0 : (int)json.Size();
+}
+
+// A light's type is its file keyframe and js_light is bookkeeping; neither is
+// an editable light value, so both are written directly.
+bool doc_light_index(Doc& d, int light, int k) {
+  return doc_change(
+      d,
+      sqlite3_mprintf("insert into keyframe(layer, name, at, value) values(%d, "
+                      "'js_light', 0.0, %d) on conflict do update set value = "
+                      "excluded.value, easing = null",
+                      light, k));
+}
+
+bool doc_light_type(Doc& d, int light, const std::string& type) {
+  return doc_change(
+      d, sqlite3_mprintf(
+             "insert into keyframe(layer, name, at, value) values(%d, 'file', "
+             "0.0, %Q) on conflict do update set value = excluded.value, "
+             "easing = null",
+             light, type.c_str()));
+}
+
+// Creates or updates the light layers of one imported three.js scene group.
+// Lights whose index no longer exists in the scene are removed; lights without
+// the scene's js_light bookkeeping are left alone. Returns how many lights the
+// scene reported.
+int doc_three_lights(Doc& d, Script& run, const std::filesystem::path& file,
+                     int group) {
+  rapidjson::Document json;
+  json.Parse(run.said("__three_lights()").c_str());
+  if (json.HasParseError() || !json.IsArray()) return 0;
+  const std::string script = file.generic_string();
+  std::map<int, int> had;
+  for (const int t : doc_layers(d))
+    if (doc_word(d, t, "kind") == "light" &&
+        doc_word(d, t, "script") == script &&
+        (int)doc_number(d, t, "parent", 0, 0) == group) {
+      const int k = (int)doc_number(d, t, "js_light", 0, -1);
+      if (k >= 0) had[k] = t;
+    }
+  for (rapidjson::SizeType i = 0; i < json.Size(); ++i) {
+    if (!json[i].IsObject()) continue;
+    const rapidjson::Value& one = json[i];
+    const int k = (int)i;
+    const std::string type = doc_json_word(one, "type", "point");
+    if (!doc_among("sun point spot", type.c_str())) continue;
+    int light = had.count(k) ? had[k] : 0;
+    if (light && doc_word(d, light, "file") != type)
+      doc_light_type(d, light, type);
+    if (!light && !(light = doc_add(d, "light", type.c_str()))) continue;
+    // doc_parent keeps a layer where it stood; the scene's own coordinates are
+    // written after it instead.
+    if (group && (int)doc_number(d, light, "parent", 0, 0) != group)
+      doc_set(d, light, "parent", group);
+    const std::string name =
+        file.stem().generic_string() + " Light " + std::to_string(k + 1);
+    const std::string fill = doc_json_word(one, "color", "ffffff");
+    doc_say(d, light, "name", name.c_str());
+    doc_say(d, light, "fill", fill.c_str());
+    doc_set(d, light, "x", doc_json_number(one, "x", 0));
+    doc_set(d, light, "y", doc_json_number(one, "y", 0));
+    doc_set(d, light, "z", doc_json_number(one, "z", 0));
+    doc_set(d, light, "rotate_x", doc_json_number(one, "rx", 0));
+    doc_set(d, light, "rotate_y", doc_json_number(one, "ry", 0));
+    doc_set(d, light, "rotate", doc_json_number(one, "rz", 0));
+    doc_set(d, light, "intensity", doc_json_number(one, "intensity", 1));
+    if (type != "sun")
+      doc_set(d, light, "falloff", doc_json_number(one, "falloff", 10));
+    if (type == "spot")
+      doc_set(d, light, "cone", doc_json_number(one, "cone", 30));
+    doc_set(d, light, "shadows", doc_json_number(one, "shadows", 0));
+    doc_say(d, light, "script", script.c_str());
+    doc_light_index(d, light, k);
+    had.erase(k);
+  }
+  for (const auto& [_, light] : had) doc_remove(d, light);
+  return (int)json.Size();
+}
+
+// Called when the code of a three.js scene is saved. Rebuilds its parts and
+// lights so that they match the scene as it is now. Existing layers stay in
+// their groups, new ones are added, and layers whose part or light no longer
+// exists are removed. Returns the reason the code cannot run, or an empty
+// string.
 std::string doc_three_saved(Doc& d, const std::filesystem::path& file) {
   Script run(file.generic_string(),
              (doc_engine("third_party/js/p5") / "p5.min.js").generic_string());
   const int parts = std::atoi(run.said("__three_parts()").c_str());
   if (!run.ok()) return run.trouble();
   if (!parts) return "this three.js scene drew no meshes";
-  // The layers made from this script, grouped by their parent layer; 0 means no
-  // parent.
+  // The solids made from this script, grouped by their parent layer; 0 means no
+  // parent. A group key is also kept where one of the script's light layers is.
   std::map<int, std::vector<int>> stood;
+  std::map<int, bool> groups;
   std::vector<int> gone;
   for (const int t : doc_layers(d))
-    if (doc_word(d, t, "script") == file.generic_string())
-      stood[(int)doc_number(d, t, "parent", 0, 0)].push_back(t);
+    if (doc_word(d, t, "script") == file.generic_string()) {
+      const int group = (int)doc_number(d, t, "parent", 0, 0);
+      if (doc_word(d, t, "kind") == "solid")
+        stood[group].push_back(t), groups[group] = true;
+      else if (doc_word(d, t, "kind") == "light" &&
+               doc_number(d, t, "js_light", 0, -1) >= 0)
+        groups[group] = true;
+    }
   doc_act(d);
   const bool together = d.act.together;
   d.act.together = true;
@@ -154,6 +263,7 @@ std::string doc_three_saved(Doc& d, const std::filesystem::path& file) {
     }
     for (const auto& [_, t] : part) gone.push_back(t);
   }
+  for (const auto& [group, _] : groups) doc_three_lights(d, run, file, group);
   for (const int t : gone) doc_remove(d, t);
   d.act.together = together;
   doc_acted(d);
@@ -429,9 +539,9 @@ int doc_door(Doc& d, const std::string& said, int picked) {
         doc_say(d, layer, "name", name.c_str()) &&
         doc_fx_file(d, layer, fx.c_str(), d.stage->now))
       doc_fit(d, layer, "stretch");
-    // Each pair of a mesh and a material becomes a solid layer of its own,
-    // under a group layer when there is more than one. The layers are placed in
-    // the 3D world and are not a picture of it.
+    // Each pair of a mesh and a material becomes a solid layer of its own, and
+    // each light a light layer, under a group when there is more than one
+    // layer. They are placed in the 3D world and are not a picture of it.
   } else if (form == "three") {
     Script run(
         file.generic_string(),
@@ -442,19 +552,22 @@ int doc_door(Doc& d, const std::string& said, int picked) {
     if (!parts)
       return d.error = "this three.js scene drew no meshes", d.act.ok = false,
              doc_acted(d), 0;
+    const int lights = doc_three_light_count(run.said("__three_lights()"));
     const bool together = d.act.together;
     // Rebuild the canvas (doc_match) once at the end. Otherwise each part is an
     // undo step of its own and each one rebuilds all the parts.
     d.act.together = true;
-    if (parts > 1 && (layer = doc_add(d, "shape", "null")))
-      doc_say(d, layer, "name", name.c_str());
+    int group = 0;
+    if ((parts > 1 || lights > 0) && (group = doc_add(d, "shape", "null")))
+      layer = group, doc_say(d, group, "name", name.c_str());
     for (int p = 0; p < parts; ++p) {
       const int solid = doc_three_part(d, run, file, p, 0);
       if (!solid) break;
       if (!layer) layer = solid;
       doc_say(d, solid, "name", (name + " " + std::to_string(p + 1)).c_str());
-      if (parts > 1) doc_set(d, solid, "parent", layer);
+      if (group) doc_set(d, solid, "parent", group);
     }
+    if (lights) doc_three_lights(d, run, file, group);
     d.act.together = together;
     // A p5.js sketch in WEBGL mode becomes a cube solid that runs the script.
   } else if (told.find("WEBGL") != std::string::npos) {
