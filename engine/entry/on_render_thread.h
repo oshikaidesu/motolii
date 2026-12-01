@@ -43,6 +43,7 @@ auto asked(Motolii* m, Does does, bool changes, const char* who)
   auto done = task.get_future();
   {
     std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
+    if (m->render_thread.closing) return decltype(does()){};
     m->render_thread.lastPosted.clear();
     m->render_thread.asked.push_back([&task, m, changes, who] {
       const auto t0 = std::chrono::steady_clock::now();

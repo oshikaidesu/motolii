@@ -185,6 +185,13 @@ class Motolii {
           void Function(Pointer<Double>, Pointer<Double>, Pointer<Double>)
         >('motolii_sys_load')
       : null;
+  late final void Function(Pointer<Void>)? _engineFree =
+      _lib?.providesSymbol('motolii_free') == true
+      ? _lib!.lookupFunction<
+          Void Function(Pointer<Void>),
+          void Function(Pointer<Void>)
+        >('motolii_free')
+      : null;
 
   /// Samples process CPU %, busiest-core CPU %, and system RAM % via Rust `sysinfo`.
   ({int cpu, int peak, int ram})? systemLoad() {
@@ -245,13 +252,13 @@ class Motolii {
         liveSchemaJson = ptr.toDartString();
       }
     }
-    final home = '$dir/out/filament_webgpu'.toNativeUtf8(),
-        doc = document.toNativeUtf8();
-    c.MotoliiBindings(lib).motolii_home(home);
-    final m = c.MotoliiBindings(lib).motolii_open(doc, wide, high);
-    malloc
-      ..free(home)
-      ..free(doc);
+    final m = using((a) {
+      final home = '$dir/out/filament_webgpu'.toNativeUtf8(allocator: a);
+      final doc = document.toNativeUtf8(allocator: a);
+      final b = c.MotoliiBindings(lib);
+      b.motolii_home(home);
+      return b.motolii_open(doc, wide, high);
+    });
     if (m == nullptr) return null;
     return Motolii._(lib, m, path, '$dir/out/filament_webgpu').._listen();
   }
@@ -476,7 +483,10 @@ class Motolii {
         if (layoutSize >= 2) timeLayout = _timeBuf!.asTypedList(layoutSize);
       }
       if (_hasTimeNumbers || _hasTimeLayout) {
-        if (layoutSize >= 2) {
+        if (layoutSize < 2) {
+          timeLayout = Float64List(0);
+          timeIndex = const {};
+        } else {
           final n = timeLayout[1].toInt();
           final base = 2 + n;
           // Where each layer's numbers lie depends on the layers and their order alone: the index is made
@@ -534,6 +544,7 @@ class Motolii {
   /// JSON (logged).
   Map<String, dynamic>? _read(int which, int since, {int? unlessAt}) {
     final p = _snapshot(handle, which, since, _version);
+    if (p == nullptr) return null;
     try {
       final length = p.length;
       return length == 0 || _version.value == unlessAt
@@ -548,7 +559,13 @@ class Motolii {
       );
       return null;
     } finally {
-      malloc.free(p);
+      // C++ allocates snapshots with strdup() (CRT malloc); free via engine CRT
+      // so Windows never passes a CRT pointer to CoTaskMemFree (malloc.free).
+      if (_engineFree case final freeFn?) {
+        freeFn(p.cast<Void>());
+      } else {
+        malloc.free(p);
+      }
     }
   }
 

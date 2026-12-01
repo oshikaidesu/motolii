@@ -270,14 +270,18 @@ extension MotoliiDocument on Motolii {
       return (c[i] as num).toDouble() * (1 - f) +
           (c[i + 1] as num).toDouble() * f;
     }
+    if (isClosed) return u;
     return withStrings([
       easing,
     ], (s) => bindings.motolii_easing_at(handle, s[0], u));
   }
 
   /// An easing evaluated exactly by the engine, not interpolated from the snapshot's few samples. Use it for large curves.
-  double easingExact(String easing, double u) =>
-      withStrings([easing], (s) => bindings.motolii_easing_at(handle, s[0], u));
+  double easingExact(String easing, double u) => isClosed
+      ? u
+      : withStrings([
+          easing,
+        ], (s) => bindings.motolii_easing_at(handle, s[0], u));
 
   /// Every keyframed span of a layer as (from, to, easing), with times in seconds, so the timeline can draw each easing.
   List<(double, double, String)> layerStretches(int layer) => _layerOnce(

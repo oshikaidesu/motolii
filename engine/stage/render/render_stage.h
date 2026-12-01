@@ -203,9 +203,9 @@ struct Stage {
   std::vector<Cut> cuts;
   // A white point: the matte of a layer that nothing cuts.
   filament::Texture* white = nullptr;
-  // Owned KTX room IBL resources created by room() so subsequent calls free previous ones.
-  filament::IndirectLight* roomIbl = nullptr;
-  filament::Texture* roomTex = nullptr;
+  // Per-stage cached KTX room IBL resources keyed by ktx path (owned by Engine).
+  std::map<std::string, std::pair<filament::IndirectLight*, filament::Texture*>>
+      rooms;
   // Materials made once per stage engine.
   std::map<std::string, filament::Material*> materials;
   // screen_place's copy shader. One per stage; not Filament-owned.
@@ -333,7 +333,16 @@ struct HdrRoom {
   filament::IndirectLight* light = nullptr;
   filament::Skybox* sky = nullptr;
 };
-bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out);
+struct HdrRoomOptions {
+  // Normalize log-average luminance to Filament's studio exposure; set false
+  // to preserve raw physical HDR luminance unmodified.
+  bool autoExpose = true;
+  // Equirectangular height cap (0 = preserve source resolution up to 4096).
+  uint32_t maxHeight = 0;
+  bool showSun = false;
+};
+bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out,
+              HdrRoomOptions opts = {});
 void hdr_room_off(Stage& s, HdrRoom& r);
 
 // Returns a 1x1 white image, created on first use.

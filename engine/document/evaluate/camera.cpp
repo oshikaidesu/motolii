@@ -321,12 +321,22 @@ void doc_look(Doc& d) {
   if (hdrFile.empty() && isHdrExt(which)) hdrFile = resolveFile(which);
   if (which.empty()) which = "lightroom";
 
+  const bool hdrAutoExpose =
+      doc_number(d, envLayer, "hdr_auto_expose", s.now, 1.0) >= 0.5;
+  const uint32_t hdrMaxHeight = (uint32_t)std::max(
+      0.0, doc_number(d, envLayer, "hdr_max_height", s.now, 0.0));
+  const bool hdrShowSun =
+      doc_number(d, envLayer, "hdr_show_sun", s.now, 0.0) >= 0.5;
+
   std::string roomKey = which;
   if (!hdrFile.empty()) {
     std::error_code ec;
     const auto stamp = std::filesystem::last_write_time(hdrFile, ec);
     roomKey = "hdr:" + hdrFile + "@" +
-              std::to_string(ec ? 0LL : (long long)stamp.time_since_epoch().count());
+              std::to_string(ec ? 0LL : (long long)stamp.time_since_epoch().count()) +
+              "|ae=" + (hdrAutoExpose ? "1" : "0") +
+              "|mh=" + std::to_string(hdrMaxHeight) +
+              "|sun=" + (hdrShowSun ? "1" : "0");
   }
   // Another room or custom .hdr file: built once (GPU-prefiltered for .hdr)
   // and cached. Every lit layer and glass reflection uses it.
@@ -339,7 +349,8 @@ void doc_look(Doc& d) {
       auto it = d.look.hdrRooms.find(roomKey);
       if (it == d.look.hdrRooms.end()) {
         HdrRoom hr;
-        if (hdr_room(s, hdrFile.c_str(), d.look.roomLight, &hr)) {
+        const HdrRoomOptions opts{hdrAutoExpose, hdrMaxHeight, hdrShowSun};
+        if (hdr_room(s, hdrFile.c_str(), d.look.roomLight, &hr, opts)) {
           it = d.look.hdrRooms.emplace(roomKey, hr).first;
           made[roomKey] = hr.light;
           d.look.skies[roomKey] = hr.sky;

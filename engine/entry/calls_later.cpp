@@ -118,6 +118,14 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
                      : isWord
                          ? doc_carry_word(doc(m), n.c_str() + 4, w.c_str())
                          : doc_carry(doc(m), n.c_str(), number, b));
+          if (ok) {
+            Doc& d = *m->d;
+            d.changes.changed.insert({d.held.layer, ""});
+            for (const auto& p : d.held.peers)
+              d.changes.changed.insert({p.layer, ""});
+            m->revision.fetch_add(1, std::memory_order_release);
+            snapshot_update(m), snapshot_time(m);
+          }
         }
         else if (c == "undo")
           ok = (int)doc_undo(doc(m));
@@ -138,7 +146,12 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
                          : 0)
               : number != 0.0 ? (doc_act(*m->d), m->d->act.together = true, 1)
                               : (m->d->act.depth ? (int)doc_acted(*m->d) : 0);
-          if (!m->d->act.depth) m->d->act.together = false;
+          if (!m->d->act.depth) {
+            m->d->act.together = false;
+            if (number == 0.0 && ok)
+              m->revision.fetch_add(1, std::memory_order_release),
+                  snapshot_update(m), snapshot_time(m);
+          }
         }
         // Result is the new layer. .psd/.psb files expand into layered image groups.
         else if (c == "add") {
@@ -595,7 +608,7 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
       }
       // Rebuild previews before answering so the app sees the new state.
       try {
-        if (sqlite3_total_changes(m->d->file) != rows)
+        if (!m->d->act.depth && sqlite3_total_changes(m->d->file) != rows)
           m->revision.fetch_add(1, std::memory_order_release),
               snapshot_update(m), snapshot_time(m);
       } catch (const std::exception& e) {
@@ -610,6 +623,10 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
         std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
         m->later.answers[ticket] = {ok,
                                     ok ? said : std::string(motolii_why(m))};
+        // Bound uncollected fire-and-forget answers (pick, desk, hover) so the
+        // map cannot grow without limit over long sessions.
+        while (m->later.answers.size() > 512)
+          m->later.answers.erase(m->later.answers.begin());
       }
       // Notify the app that an answer is ready (motolii_add_listener).
       {
@@ -621,20 +638,22 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
   m->render_thread.asked_now.notify_one();
   return ticket;
 }
+namespace {
+thread_local std::string g_answered_why;
+}  // namespace
 // 1 = done, 0 = refused (call motolii_answer_why), -1 = pending.
 int motolii_answer(Motolii* m, int ticket) {
+  if (!m) return -1;
   std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
   const auto found = m->later.answers.find(ticket);
   if (found == m->later.answers.end()) return -1;
   const int ok = found->second.first;
-  m->later.answered_why = found->second.second;
+  g_answered_why = found->second.second;
   m->later.answers.erase(found);
   return ok;
 }
-// Reason for the last refusal.
-const char* motolii_answer_why(Motolii* m) {
-  return m->later.answered_why.c_str();
-}
+// Reason for the last refusal on this thread.
+const char* motolii_answer_why(Motolii*) { return g_answered_why.c_str(); }
 // Returns nonzero on success.
 int motolii_undo(Motolii* m) {
   return on_render_thread(m, [=] { return (int)(doc_undo(doc(m))); });

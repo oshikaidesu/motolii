@@ -210,9 +210,11 @@ long motolii_broken_count(Motolii* m) { return m->watch.broken.load(); }
 // Returns the records made while watching, one per line, or "" if none. Valid
 // until the next call.
 const char* motolii_broken(Motolii* m) {
+  if (!m) return "";
   std::lock_guard<std::mutex> h(m->render_thread.asked_lock);
-  m->listed.clear();
+  std::string& out = said_word();
+  out.clear();
   for (const std::string& one : m->watch.broke)
-    m->listed += (m->listed.empty() ? "" : "\n") + one;
-  return m->listed.c_str();
+    out += (out.empty() ? "" : "\n") + one;
+  return out.c_str();
 }

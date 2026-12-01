@@ -96,7 +96,12 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
     m->snapshots.easings = doc_own_easings_made();
   }
   opened->set_value(ok);
-  if (!ok) return;
+  if (!ok) {
+    if (m->s && m->s->engine) close_stage(*m->s);
+    delete m->s;
+    m->s = nullptr;
+    return;
+  }
   auto last = std::chrono::steady_clock::now();
   // Draw once more when a bend changes the outline after the snapshot, so the
   // window's box catches up without waiting for the drag to end.
@@ -167,7 +172,10 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
                         (m->playback.playing || m->render_thread.changed));
               });
         }
-        if (m->render_thread.closing) break;
+        if (m->render_thread.closing) {
+          todo.swap(m->render_thread.asked);
+          break;
+        }
         todo.swap(m->render_thread.asked);
         beat = m->display.beats;
         if (m->display.seen_beat && beat > m->display.seen_beat + 1)
@@ -245,9 +253,16 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       const auto had = finished();
       const bool ready = !m->live || live_ready(*m->s, m->live);
       // Tell Flutter that a frame is available.
-      if (finished() != had)
-        if (auto listener = m->window.shown.load())
-          listener(m->window.shown_with.load());
+      if (finished() != had) {
+        void (*listener)(void*) = nullptr;
+        void* with = nullptr;
+        {
+          std::lock_guard<std::mutex> hold(m->window.shown_lock);
+          listener = m->window.shown;
+          with = m->window.shown_with;
+        }
+        if (listener) listener(with);
+      }
       lap(3);
       m->render_thread.status = "keeping pictures ahead";
       breadcrumb("cache");
@@ -549,8 +564,25 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
     }
     m->s->engine->flushAndWait();
   }
+  if (m->d) {
+    // Drain any synchronous tasks queued right before closing so callers
+    // waiting on future::get() never deadlock or terminate.
+    std::deque<std::function<void()>> pending;
+    {
+      std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
+      pending.swap(m->render_thread.asked);
+    }
+    if (!pending.empty()) {
+      std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
+      for (auto& does : pending) does();
+    }
+  }
   if (m->d) doc_close_file(*m->d);
+  delete m->d;
+  m->d = nullptr;
   if (m->s && m->s->engine) close_stage(*m->s);
+  delete m->s;
+  m->s = nullptr;
 }
 
 }  // namespace motolii

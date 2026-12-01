@@ -73,7 +73,7 @@ int motolii_easing(Motolii* m, int layer, const char* name, double at,
 }
 // Returns the names of the easings that the project has, as text.
 const char* motolii_easings(Motolii* m) {
-  return by_look(m, [m] { return (m->listed = doc_easings(*m->d)).c_str(); });
+  return by_look(m, [m] { return (said_word() = doc_easings(*m->d)).c_str(); });
 }
 // Returns the numbers that easing kind `kind` takes, as the app presents them:
 // for each one its name, its lowest and its highest value, such as "seed 1 999

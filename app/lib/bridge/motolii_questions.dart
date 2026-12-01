@@ -73,22 +73,27 @@ extension MotoliiQuestions on Motolii {
   }
 
   /// Tool panel texture (-1 if unavailable).
-  Future<int> deskTexture() async => deskId ??=
-      await _channel.invokeMethod<int>('start', {
-        'lib': libPath,
-        'handle': handle.address,
-        'front': 'motolii_desk_front',
-        'frames': 'motolii_desk_frames',
-      }) ??
-      -1;
+  Future<int> deskTexture() async {
+    if (isClosed) return -1;
+    return deskId ??=
+        await _channel.invokeMethod<int>('start', {
+          'lib': libPath,
+          'handle': handle.address,
+          'front': 'motolii_desk_front',
+          'frames': 'motolii_desk_frames',
+        }) ??
+        -1;
+  }
 
   /// Exports the project as .mp4 on another isolate.
-  Future<bool> exportVideo(String mp4) => _ask((l, m) {
-    final to = mp4.toNativeUtf8();
-    final done = c.MotoliiBindings(l).motolii_export(m, to) != 0;
-    malloc.free(to);
-    return done;
-  });
+  Future<bool> exportVideo(String mp4) => _ask(
+    (l, m) => using(
+      (a) =>
+          c.MotoliiBindings(l)
+              .motolii_export(m, mp4.toNativeUtf8(allocator: a)) !=
+          0,
+    ),
+  );
 
   /// Export progress 0→1. Safe to call on UI thread (atomically updated per frame).
   double exportFraction() =>
@@ -365,8 +370,13 @@ extension MotoliiQuestions on Motolii {
   /// Waits for a ticket's answer: (status, reason or script reply). One Completer per ticket, no polling.
   Future<(int, String)> answered(int ticket) {
     if (isClosed) return Future.value((0, 'closed'));
-    final a = answer(ticket);
-    if (a >= 0) return Future.value((a, answerWhy));
+    final a = bindings.motolii_answer(handle, ticket);
+    if (a >= 0) {
+      // Read reason before takeSnapshots(3) so listeners cannot overwrite it.
+      final why = answerWhy;
+      takeSnapshots(3);
+      return Future.value((a, why));
+    }
     return (waiting[ticket] ??= Completer<(int, String)>()).future;
   }
 

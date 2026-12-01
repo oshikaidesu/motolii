@@ -18,7 +18,7 @@ using namespace motolii;
 
 // Returns the names of the effects that can be added, separated by spaces.
 const char* motolii_effect_names(Motolii* m) {
-  return by_look(m, [m] { return (m->listed = doc_effect_names()).c_str(); });
+  return by_look(m, [=] { return (said_word() = doc_effect_names()).c_str(); });
 }
 // Returns one line per create script: name, a tab, and its description.
 const char* motolii_create_scripts(Motolii* m) {

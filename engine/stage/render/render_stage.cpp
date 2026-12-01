@@ -182,6 +182,7 @@ void close_stage(Stage& s) {
   s.renderables.clear();
   s.cuts.clear();
   s.mattes.clear();
+  s.rooms.clear();
   s.materials.clear();
   s.white = nullptr;
   s.fsr_mid_rt = nullptr;
@@ -248,6 +249,12 @@ void desk_lay(Stage& s, bool on) {
 }
 
 bool room(Stage& s, const char* ktx, float intensity) {
+  if (!ktx || !*ktx) return false;
+  if (auto it = s.rooms.find(ktx); it != s.rooms.end() && it->second.first) {
+    it->second.first->setIntensity(intensity);
+    s.scene->setIndirectLight(it->second.first);
+    return true;
+  }
   static std::mutex ktx_lock;
   static std::map<std::string, std::vector<uint8_t>> ktxs;
   const std::vector<uint8_t>* bytes = nullptr;
@@ -270,15 +277,13 @@ bool room(Stage& s, const char* ktx, float intensity) {
                            .irradiance(3, sh)
                            .intensity(intensity)
                            .build(*s.engine);
+  s.rooms[ktx] = {ibl, tex};
   s.scene->setIndirectLight(ibl);
-  if (s.roomIbl) s.engine->destroy(s.roomIbl);
-  if (s.roomTex) s.engine->destroy(s.roomTex);
-  s.roomIbl = ibl;
-  s.roomTex = tex;
   return true;
 }
 
-bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out) {
+bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out,
+              HdrRoomOptions opts) {
   if (!out || !hdrPath || !*hdrPath) return false;
   int srcW = 0, srcH = 0, comp = 0;
   float* pixels = stbi_loadf(hdrPath, &srcW, &srcH, &comp, 4);
@@ -286,27 +291,30 @@ bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out) {
     if (pixels) stbi_image_free(pixels);
     return false;
   }
-  // Normalize raw HDR luminance to match Filament's built-in cmgen studio
-  // exposure (roomLight = 60000 lux at EV100 ~15) so arbitrary user .hdr files
-  // never blow out to solid white or crush to black.
-  double logSum = 0.0;
-  size_t lumCount = 0;
-  const size_t srcPixels = (size_t)srcW * srcH;
-  const size_t stride = std::max<size_t>(1, srcPixels / 16384);
-  for (size_t i = 0; i < srcPixels; i += stride) {
-    const float* p = pixels + i * 4;
-    const float l = 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2];
-    if (std::isfinite(l) && l > 1e-4f) {
-      logSum += std::log((double)l);
-      ++lumCount;
+  float normScale = 1.0f;
+  if (opts.autoExpose) {
+    // Optionally normalize raw HDR luminance to Filament's studio exposure;
+    // users can disable autoExpose to keep raw physical HDR radiance intact.
+    double logSum = 0.0;
+    size_t lumCount = 0;
+    const size_t srcPixels = (size_t)srcW * srcH;
+    const size_t stride = std::max<size_t>(1, srcPixels / 16384);
+    for (size_t i = 0; i < srcPixels; i += stride) {
+      const float* p = pixels + i * 4;
+      const float l = 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2];
+      if (std::isfinite(l) && l > 1e-4f) {
+        logSum += std::log((double)l);
+        ++lumCount;
+      }
     }
+    const float avgLum =
+        lumCount > 0 ? (float)std::exp(logSum / (double)lumCount) : 1.0f;
+    normScale = std::clamp(0.25f / std::max(avgLum, 1e-4f), 0.0005f, 20.0f);
   }
-  const float avgLum =
-      lumCount > 0 ? (float)std::exp(logSum / (double)lumCount) : 1.0f;
-  const float normScale = std::clamp(0.25f / std::max(avgLum, 1e-4f), 0.0005f, 20.0f);
 
   // EquirectangularToCubemap requires width == 2 * height and full mip chain.
-  uint32_t dstH = (uint32_t)std::clamp(srcH, 64, 1024);
+  const uint32_t heightCap = opts.maxHeight > 0 ? opts.maxHeight : 4096u;
+  uint32_t dstH = (uint32_t)std::clamp<uint32_t>((uint32_t)srcH, 64u, heightCap);
   uint32_t dstW = dstH * 2;
   const size_t total = (size_t)dstW * dstH * 4;
   auto* halfBuf = static_cast<math::half*>(malloc(total * sizeof(math::half)));
@@ -379,7 +387,7 @@ bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out) {
   out->sky = filament::Skybox::Builder()
                  .environment(skyCube)
                  .intensity(intensity)
-                 .showSun(true)
+                 .showSun(opts.showSun)
                  .build(*s.engine);
   return true;
 }

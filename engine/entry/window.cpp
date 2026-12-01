@@ -38,12 +38,14 @@ using namespace motolii;
 
 // Changes the working directory to folder.
 void motolii_home(const char* folder) {
-  if (chdir(folder)) std::printf("motolii_home: %s is not a folder\n", folder);
+  if (!folder || chdir(folder))
+    std::printf("motolii_home: %s is not a folder\n", folder ? folder : "(null)");
 }
 // Opens the document on a new render thread and returns the engine, or nullptr
 // if it could not be opened. wide and high are the frame size for a new
 // document. A document that stores its own size keeps it.
 Motolii* motolii_open(const char* document, int wide, int high) {
+  if (!document || !*document) return nullptr;
   install_crash_handlers();
   // The engine uses Filament's WebGPU backend, wherever it is opened from.
   setenv("BACKEND", "webgpu", 0);
@@ -65,6 +67,7 @@ Motolii* motolii_open(const char* document, int wide, int high) {
       render_thread_run, m, std::string(document), wide, high, &opened);
   if (ok.get()) return m;
   m->render_thread.thread.join();
+  delete m;
   return nullptr;
 }
 // Stops the render thread and closes the document.
@@ -75,8 +78,10 @@ void motolii_close(Motolii* m) {
     m->render_thread.closing = true;
   }
   m->render_thread.asked_now.notify_one();
-  m->render_thread.thread.join();
+  if (m->render_thread.thread.joinable()) m->render_thread.thread.join();
+  delete m;
 }
+void motolii_free(void* p) { std::free(p); }
 
 namespace motolii {
 
@@ -151,8 +156,10 @@ unsigned long long motolii_frames(Motolii* m) {
 // Sets the listener called, with the argument with, whenever a frame is
 // finished.
 void motolii_finished(Motolii* m, void (*listener)(void*), void* with) {
-  m->window.shown_with = with;
+  if (!m) return;
+  std::lock_guard<std::mutex> hold(m->window.shown_lock);
   m->window.shown = listener;
+  m->window.shown_with = with;
 }
 // Returns text describing the runs of frames cached on disk.
 const char* motolii_cache(Motolii* m) {

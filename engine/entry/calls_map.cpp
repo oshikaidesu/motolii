@@ -363,8 +363,11 @@ int motolii_type_frame(const char* font, const char* words, int w, int h,
   if (!font || !words || !grey || w < 3 || h < 3 || w > 1024 || h > 1024 ||
       !std::filesystem::is_regular_file(font))
     return 0;
-  // ThorVG creates no canvas unless it has been initialized.
-  tvg::Initializer::init(0);
+  // Serialize ThorVG global init and font load/unload across caller threads.
+  static std::once_flag initOnce;
+  std::call_once(initOnce, [] { tvg::Initializer::init(0); });
+  static std::mutex fontLock;
+  std::lock_guard<std::mutex> hold(fontLock);
   if (tvg::Text::load(font) != tvg::Result::Success) return 0;
   std::vector<uint32_t> px((size_t)w * (size_t)h, 0);
   tvg::SwCanvas* canvas = tvg::SwCanvas::gen();
@@ -375,6 +378,7 @@ int motolii_type_frame(const char* font, const char* words, int w, int h,
   t->text(words);
   t->fill(255, 255, 255);
   float x = 0.f, y = 0.f, wide = 0.f, tall = 0.f;
+  bool added = false;
   bool drew = t->bounds(&x, &y, &wide, &tall) == tvg::Result::Success &&
               wide > 0.f && tall > 0.f;
   if (drew) {
@@ -384,13 +388,17 @@ int motolii_type_frame(const char* font, const char* words, int w, int h,
                 by = most > 0.f ? std::min(k, most / 100.f) : k;
     t->scale(by);
     t->translate((w - wide * by) / 2 - x * by, (h - tall * by) / 2 - y * by);
-    drew = canvas->target(px.data(), w, w, h, tvg::ColorSpace::ABGR8888) ==
-               tvg::Result::Success &&
-           canvas->add(t) == tvg::Result::Success &&
-           canvas->draw(true) == tvg::Result::Success &&
-           canvas->sync() == tvg::Result::Success;
-  } else
-    tvg::Paint::rel(t);
+    if (canvas->target(px.data(), w, w, h, tvg::ColorSpace::ABGR8888) ==
+            tvg::Result::Success &&
+        canvas->add(t) == tvg::Result::Success) {
+      added = true;
+      drew = canvas->draw(true) == tvg::Result::Success &&
+             canvas->sync() == tvg::Result::Success;
+    } else {
+      drew = false;
+    }
+  }
+  if (!added) tvg::Paint::rel(t);
   delete canvas;
   tvg::Text::unload(font);
   if (!drew) return 0;
