@@ -338,6 +338,7 @@ target_link_libraries(motolii_community_sites PUBLIC PkgConfig::GSTREAMER)   # a
 
 # ANGLE's WebGL shader translator, kept separate from the ISF glslang frontend.
 add_library(motolii_angle_translate STATIC $<TARGET_OBJECTS:angle_translation>)
+target_include_directories(motolii_angle_translate PUBLIC ${THIRD_PARTY}/angle_src/include)
 target_link_libraries(motolii_angle_translate PUBLIC motolii_flags filament_libraries
   ${ANGLE_TRANSLATOR_LIBRARY}
   ${SPIRV_TOOLS_LIBRARY} ${SPIRV_TOOLS_OPT_LIBRARY})
@@ -792,9 +793,13 @@ if(BUILD_TESTING)
   foreach(folder base core shelf motion media preview stage entry)
     motolii_module_tests(motolii_${folder} ${folder}/*_test.cpp)
   endforeach()
-  foreach(folder absent_motion after_effects after_effects_plugin aviutl glsl hydra isf jolt p5js playcanvas quickjs script_runner sites three worker)
+  foreach(folder absent_motion after_effects after_effects_plugin aviutl hydra isf jolt p5js playcanvas quickjs script_runner sites three worker)
     motolii_module_tests(motolii_community_${folder} community/${folder}/*_test.cpp)
   endforeach()
+  motolii_module_tests(motolii_angle_translate community/glsl/angle_translate_test.cpp)
+  target_include_directories(motolii_angle_translate_test PRIVATE
+    ${FILAMENT}/third_party/dawn ${FILAMENT}/third_party/dawn/include ${FILAMENT}/out/wgpu/third_party/dawn/gen)
+  target_compile_definitions(motolii_angle_translate_test PRIVATE TINT_BUILD_WGSL_READER=1)
   foreach(folder render canvas effects layer_effects)
     motolii_module_tests(motolii_stage_${folder} stage/${folder}/*_test.cpp)
   endforeach()
