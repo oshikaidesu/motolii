@@ -38,8 +38,25 @@ bool is_effect_prop_for(const std::string& propName,
 
 int layer_below_in_order(const CoreDocument& doc, int layerId) {
   const auto& ord = doc.layer_order();
+  size_t pos = ord.size();
   for (size_t i = 0; i < ord.size(); ++i) {
-    if (ord[i] == layerId) return i > 0 ? ord[i - 1] : 0;
+    if (ord[i] == layerId) {
+      pos = i;
+      break;
+    }
+  }
+  if (pos == 0 || pos >= ord.size()) return 0;
+  for (size_t i = pos; i > 0; --i) {
+    const int cand = ord[i - 1];
+    const Layer* l = doc.layer(cand);
+    if (!l || !l->visible) continue;
+    const std::string k = l->kind;
+    if (k == "camera" || k == "light" || k == "sound" || k == "environment" ||
+        k == "behaviour") {
+      continue;
+    }
+    if (k == "shape" && doc.eval_word(cand, "shape", "") == "null") continue;
+    return cand;
   }
   return 0;
 }
@@ -110,7 +127,8 @@ bool DagGraph::set_external_version(uint32_t id, uint64_t version) {
   DagNode& n = nodes_[id];
   if (n.externalVersion != version || n.version == 0) {
     n.externalVersion = version;
-    n.version = version == 0 ? 1 : version;
+    ++n.version;
+    if (n.version == 0) n.version = 1;
     n.dirty = false;
     return true;
   }
@@ -180,6 +198,10 @@ std::vector<int> DagGraph::topological_layers(
   std::vector<uint32_t> finalImgs;
   std::unordered_map<uint32_t, bool> isFinalImg;
   finalImgs.reserve(boardNodes.size());
+  for (const auto& [lid, imgId] : syncCache_.finalImgByLayer) {
+    (void)lid;
+    if (imgId < nodes_.size()) isFinalImg[imgId] = true;
+  }
   for (uint32_t b : boardNodes) {
     if (b < nodes_.size() && nodes_[b].inputs.size() >= 2) {
       const uint32_t imgId = nodes_[b].inputs[1];

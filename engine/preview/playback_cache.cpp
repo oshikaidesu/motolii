@@ -230,6 +230,16 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
   // The time the app shows. A new layer starts here, as with AbsentMotion's
   // addAudio and addText, whose startTime is frameStart(frame).
   const double playhead = s.now;
+  // Render composition-resolution cache frames with desk preview disabled so
+  // editor pan/zoom culling, desk scale, and desk backdrop sizing never leak
+  // into cached .zst frames.
+  const uint32_t wasDeskW = s.desk.w;
+  struct DeskCacheGuard {
+    Stage& s;
+    uint32_t w;
+    ~DeskCacheGuard() { s.desk.w = w; }
+  } deskGuard{s, wasDeskW};
+  s.desk.w = 0;
   {
     const DocExact exact(d);
     time_is(s, (double)at / rate);

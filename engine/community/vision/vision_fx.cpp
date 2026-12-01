@@ -173,8 +173,9 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
       (float)(numbers ? numbers(key, "threshold", 0.35) : 0.35);
   const float feather = (float)(numbers ? numbers(key, "feather", 2.0) : 2.0);
   const bool invert = (numbers ? numbers(key, "invert", 0.0) : 0.0) > 0.5;
+  const double defOutput = (r.spec.outputKind == "rgb") ? 2.0 : 0.0;
   const int outputMode =
-      (int)std::lround(numbers ? numbers(key, "output", 0.0) : 0.0);
+      (int)std::lround(numbers ? numbers(key, "output", defOutput) : defOutput);
 
   uint64_t hKey = fnv1a64(inPixels.data(), inPixels.size());
   hKey = fnv1a64(&threshold, sizeof threshold, hKey);

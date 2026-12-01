@@ -51,12 +51,14 @@ struct BehaviourRun {
     JSValue fn = JS_UNDEFINED;
     std::filesystem::file_time_type stamp{};
     int ver = 0;
+    bool missing = false;
   };
   std::map<std::string, Entry> fns;  // type name -> `all` function + mtime
-  // Cached array per (behaviour layer, t, n, offset, frequency, apart, seed).
+  // Cached array per (type, behaviour layer, t, n, offset, frequency, apart, seed).
   // The tuple catches every parameter the JS sees, so a changed parameter
   // (e.g. the user dragged the frequency slider) misses and recomputes.
-  using Key = std::tuple<int, double, int, double, double, double, uint32_t>;
+  using Key =
+      std::tuple<std::string, int, double, int, double, double, double, uint32_t>;
   std::map<Key, std::vector<double>> cache;
   std::mutex lock;
 
@@ -101,15 +103,21 @@ struct BehaviourRun {
         doc_engine("..") / "shelves" / "behaviours" / (type + ".js"));
     std::error_code ec;
     const auto stamp = std::filesystem::last_write_time(p, ec);
+    const bool isMissing = (bool)ec;
     auto& entry = fns[type];
-    if (entry.ver > 0 && !ec && entry.stamp == stamp) return entry.fn;
+    if (entry.ver > 0 &&
+        ((isMissing && entry.missing) ||
+         (!isMissing && !entry.missing && entry.stamp == stamp)))
+      return entry.fn;
     if (entry.ver > 0) {
       JS_FreeValue(cx, entry.fn);
       entry.fn = JS_UNDEFINED;
       cache.clear();
     }
+    entry.missing = isMissing;
     entry.stamp = stamp;
     const int ver = ++entry.ver;
+    if (isMissing) return entry.fn = JS_UNDEFINED;
     const std::string key = "__all_" + type + "_" + std::to_string(ver);
     std::string escaped;
     for (const char c : p.generic_string()) {
@@ -150,7 +158,8 @@ struct BehaviourRun {
                                     double t, double offset, double frequency,
                                     double apart, uint32_t seed) {
     auto fin = [](double v) { return std::isfinite(v) ? v : 0.0; };
-    const Key k{by, fin(t), n, fin(offset), fin(frequency), fin(apart), seed};
+    const Key k{type, by, fin(t), n, fin(offset), fin(frequency), fin(apart),
+                seed};
     // Resolve/reload JS function BEFORE cache lookup so paused hot-reloads
     // invalidate stale cached results immediately and never dangle references.
     const JSValue fn = fn_of(type);

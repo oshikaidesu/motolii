@@ -145,7 +145,7 @@ bool doc_preset_save(Doc& d, int layer, const char* path, bool whole,
       const bool carried =
           b && doc_word(d, b, "kind") == "behaviour" &&
           doc_among("stagger oscillator noise random", doc_word(d, b, "file"));
-      if (carried && !here.count(b)) carry(b);
+      if (carried && !here.count(b)) carry(b), walk.push_back(b);
       char* gone = carried
                        ? nullptr
                        : sqlite3_mprintf(
@@ -197,28 +197,52 @@ bool doc_preset_put(Doc& d, int layer, const char* path) {
            false;
   const auto roots = doc_preset_roots();
   if (!doc_preset_attach(d, path, true)) return false;
-  // SQL that creates a new layer for each behaviour in the preset and points
-  // the layer's _by links at it.
-  std::string carried;
+  // SQL that creates a new layer for each behaviour in the preset and remaps
+  // `_by` links on both the target layer and chained behaviours.
+  std::string carried, remap;
+  std::vector<int> carriedIds;
   sqlite3_stmt* q = nullptr;
   sqlite3_prepare_v2(
-      d.file, "select distinct layer from preset.keyframe where layer != 1", -1,
-      &q, nullptr);
+      d.file,
+      "select distinct layer from preset.keyframe where layer != 1 order by layer",
+      -1, &q, nullptr);
   while (q && sqlite3_step(q) == SQLITE_ROW) {
-    const int k = sqlite3_column_int(q, 0);
-    char* one = sqlite3_mprintf(
-        "insert into layer default values; insert into keyframe select "
-        "last_insert_rowid(), name, at, case typeof(value) when 'text' then "
-        "replace(replace(value, '{motolii}/', %Q), '{own}/', %Q) else value "
-        "end, easing from preset.keyframe where layer = %d;"
-        "update keyframe set value = (select max(id) from layer) where layer = "
-        "%d and name in (select name from preset.keyframe where layer = 1 and "
-        "name like '%%\\_by' escape '\\' and value = %d);",
-        roots.first.c_str(), roots.second.c_str(), k, layer, k);
-    carried += one;
-    sqlite3_free(one);
+    carriedIds.push_back(sqlite3_column_int(q, 0));
   }
   sqlite3_finalize(q);
+  if (!carriedIds.empty()) {
+    carried += "create temp table if not exists _motolii_preset_map(old_id integer primary key, new_id integer);"
+               "delete from _motolii_preset_map;";
+    char* selfMap = sqlite3_mprintf(
+        "insert into _motolii_preset_map values(1, %d);", layer);
+    carried += selfMap;
+    sqlite3_free(selfMap);
+    for (const int k : carriedIds) {
+      char* one = sqlite3_mprintf(
+          "insert into layer default values;"
+          "insert into _motolii_preset_map values(%d, last_insert_rowid());"
+          "insert into keyframe select last_insert_rowid(), name, at, case "
+          "typeof(value) when 'text' then replace(replace(value, '{motolii}/', "
+          "%Q), '{own}/', %Q) else value end, easing from preset.keyframe where "
+          "layer = %d;",
+          k, roots.first.c_str(), roots.second.c_str(), k);
+      carried += one;
+      sqlite3_free(one);
+    }
+    char* remapSql = sqlite3_mprintf(
+        "update keyframe set value = (select m.new_id from _motolii_preset_map m "
+        "where m.old_id = cast(keyframe.value as integer)) "
+        "where layer in (select new_id from _motolii_preset_map) and "
+        "(layer != %d or name in (select name from preset.keyframe where "
+        "layer = 1 and name like '%%\\_by' escape '\\')) and "
+        "name like '%%\\_by' escape '\\' and "
+        "exists (select 1 from _motolii_preset_map m where m.old_id = "
+        "cast(keyframe.value as integer));"
+        "drop table _motolii_preset_map;",
+        layer);
+    carried += remapSql;
+    sqlite3_free(remapSql);
+  }
   const bool ok = doc_change(
       d, sqlite3_mprintf(
              "delete from keyframe where layer = %d and name in (select name "

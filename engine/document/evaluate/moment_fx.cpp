@@ -8,10 +8,11 @@
 #include <viewer/Settings.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
-#include <cctype>
+#include <sstream>
 
 #include "base/hash.h"
 #include "community/three/solid_three.h"
@@ -610,11 +611,29 @@ ScreenNumbers make_layer_fx_numbers(Doc& d, int layer, ThingFx& e) {
   // `file` is the numbers_key() — either "id:path" or just "path".
   // Extract the instance ID so the parameter is looked up under the
   // instance-keyed name ("a1b2c3:js_blur_intensity") when present.
-  return doc_number(
-      d, layer,
-      doc_screen_parameter(fx_entry_path(file), name, fx_entry_id(file))
-          .c_str(),
-      d.stage->now, usual);
+  const std::string srcPath = fx_entry_path(file);
+  const std::string paramKey =
+      doc_screen_parameter(srcPath, name, fx_entry_id(file));
+  // Select parameters are stored as words via doc_say (store.words), not as
+  // numeric keyframes (store.keys); map the chosen word back to its index.
+  if (const std::string chosen = doc_word(d, layer, paramKey.c_str());
+      !chosen.empty()) {
+    if (const DocScript* sc = doc_script_of(d, srcPath)) {
+      for (const ScriptParameter& sp : sc->parameters) {
+        if (sp.name != name || sp.kind != "select" || sp.words.empty())
+          continue;
+        std::istringstream ws(sp.words);
+        std::string tok;
+        int idx = 0;
+        while (ws >> tok) {
+          if (tok == chosen) return (double)idx;
+          ++idx;
+        }
+        break;
+      }
+    }
+  }
+  return doc_number(d, layer, paramKey.c_str(), d.stage->now, usual);
 };
 }
 
@@ -801,7 +820,7 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
     const auto found = d.on_stage.shown.find(layer);
     const bool fxCacheable =
         !e.st.steps.empty() && e.st.aviutl.empty() &&
-        e.st.aePlugins.empty() && !e.st.readsBehind &&
+        e.st.aePlugins.empty() && e.st.visionFx.empty() && !e.st.readsBehind &&
         std::all_of(e.st.fx.begin(), e.st.fx.end(), [](const ScreenFx* f) {
           if (!f || f->historyFrames != 0 || !f->others.empty())
             return false;

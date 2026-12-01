@@ -4,6 +4,7 @@
 // calls answer with, and the live side of the window, which is the stage's
 // frame, the preview, selection, playback and the timing report.
 #include <atomic>
+#include <mutex>
 #include <set>
 #include <string>
 

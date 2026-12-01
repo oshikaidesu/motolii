@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <mutex>
 
 #include "base/file_read.h"
 #include "gpu/screen_interop.h"
@@ -26,7 +27,9 @@ namespace {
 // distance field live beside this file as canvas_edge_{seeds,flood,length}
 // .wgsl. Read once; the shader text never changes at runtime.
 const std::string& edge_wgsl(const char* name) {
+  static std::mutex lock;
   static std::map<std::string, std::string> cache;
+  std::lock_guard<std::mutex> hold(lock);
   if (auto it = cache.find(name); it != cache.end()) return it->second;
   return cache[name] = read_text(
              doc_engine((std::string("stage/canvas/") + name).c_str()));

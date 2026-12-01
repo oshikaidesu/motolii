@@ -116,6 +116,13 @@ std::shared_ptr<AviutlRun> aviutl_open(
   // Detect framebuffer reads and explicit draw calls without regex.
   auto hasCallWithArg = [&](const char* fn, const char* arg1,
                             const char* arg2) {
+    auto matchQuoted = [](std::string_view inside, const char* word) {
+      if (!word) return false;
+      const std::string dq = std::string("\"") + word + "\"";
+      const std::string sq = std::string("'") + word + "'";
+      return inside.find(dq) != std::string_view::npos ||
+             inside.find(sq) != std::string_view::npos;
+    };
     for (size_t p = 0; (p = r->all.find(fn, p)) != std::string::npos;
          p += std::strlen(fn)) {
       size_t i = p + std::strlen(fn);
@@ -124,9 +131,7 @@ std::shared_ptr<AviutlRun> aviutl_open(
       const size_t close = r->all.find(')', i + 1);
       if (close == std::string::npos) continue;
       const std::string_view inside(r->all.data() + i + 1, close - i - 1);
-      if ((arg1 && inside.find(arg1) != std::string_view::npos) ||
-          (arg2 && inside.find(arg2) != std::string_view::npos))
-        return true;
+      if (matchQuoted(inside, arg1) || matchQuoted(inside, arg2)) return true;
     }
     return false;
   };
@@ -139,11 +144,11 @@ std::shared_ptr<AviutlRun> aviutl_open(
     }
     return false;
   };
-  r->behind = hasCallWithArg("copybuffer", "\"framebuffer\"", "\"frm\"") ||
-              hasCallWithArg("getoption", "\"drawtarget\"", nullptr) ||
-              hasCallWithArg("load", "\"framebuffer\"", nullptr) ||
-              (hasCallWithArg("pixeloption", "\"get\"", nullptr) &&
-               (hasCallWithArg("pixeloption", "\"framebuffer\"", "\"frm\"")));
+  r->behind = hasCallWithArg("copybuffer", "framebuffer", "frm") ||
+              hasCallWithArg("getoption", "drawtarget", nullptr) ||
+              hasCallWithArg("load", "framebuffer", nullptr) ||
+              (hasCallWithArg("pixeloption", "get", nullptr) &&
+               (hasCallWithArg("pixeloption", "framebuffer", "frm")));
   r->wide = hasCall("obj.draw") || hasCall("obj.drawpoly");
   for (const ScriptParameter& k : aviutl_parameters(file))
     r->usual[k.name] = k.usual;

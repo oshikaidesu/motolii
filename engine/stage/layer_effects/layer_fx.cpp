@@ -274,8 +274,9 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   // `st.between[0]` still matches every transform, material, camera, and
   // evaluated effect parameter.
   uint64_t fullKey = 0;
-  const bool canCache = owner && owner->cacheEligible && st.between[0] &&
-                        st.between[0]->getWidth() == w &&
+  const bool canCache = owner && owner->cacheEligible && st.visionFx.empty() &&
+                        st.aviutl.empty() && st.aePlugins.empty() &&
+                        st.between[0] && st.between[0]->getWidth() == w &&
                         st.between[0]->getHeight() == h;
   if (canCache) {
     fullKey = owner->cacheBaseKey;
@@ -485,15 +486,15 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     else if (active[i].kind == 'a')
       plan.push_back({PlanStep::Aviutl, {}, 0, false, false, false,
                       active[i].idx, active[i].stepIdx, active[i].compActive,
-                      false});
+                      active[i].autoSelf});
     else if (active[i].kind == 'p')
       plan.push_back({PlanStep::AePlugin, {}, 0, false, false, false,
                       active[i].idx, active[i].stepIdx, active[i].compActive,
-                      false});
+                      active[i].autoSelf});
     else if (active[i].kind == 'v')
       plan.push_back({PlanStep::Vision, {}, 0, false, false, false,
                       active[i].idx, active[i].stepIdx, active[i].compActive,
-                      false});
+                      active[i].autoSelf});
     ++i;
   }
   if (!srgbFolded)

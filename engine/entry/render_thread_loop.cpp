@@ -388,6 +388,12 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         m->render_thread.evaluating = true;
         m->d->solver.live = true,
         m->d->solver.slice = std::chrono::steady_clock::now();
+        struct LaterGuard {
+          Stage* s;
+          ~LaterGuard() {
+            if (s) s->later = nullptr;
+          }
+        } laterGuard{m->s};
         m->s->later = &videos;
         time_is(*m->s, m->playback.now);
         m->s->later = nullptr;
