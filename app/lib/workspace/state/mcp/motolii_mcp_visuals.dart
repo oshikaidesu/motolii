@@ -111,8 +111,12 @@ Future<String?> composeFilmstripPng(
         bytes,
         targetWidth: tileWidth,
       );
-      final frame = await codec.getNextFrame();
-      codec.dispose();
+      final ui.FrameInfo frame;
+      try {
+        frame = await codec.getNextFrame();
+      } finally {
+        codec.dispose();
+      }
       decoded.add((
         label: 't=${frames[i].at.toStringAsFixed(2)}s',
         image: frame.image,
@@ -126,8 +130,12 @@ Future<String?> composeFilmstripPng(
           bytes,
           targetWidth: tileWidth,
         );
-        final frame = await codec.getNextFrame();
-        codec.dispose();
+        final ui.FrameInfo frame;
+        try {
+          frame = await codec.getNextFrame();
+        } finally {
+          codec.dispose();
+        }
         decoded.add((
           label: extraTile.label,
           image: frame.image,
@@ -203,10 +211,18 @@ Future<String?> composeFilmstripPng(
     }
 
     final picture = recorder.endRecording();
-    final outImg = await picture.toImage(totalW, totalH);
-    picture.dispose();
-    final byteData = await outImg.toByteData(format: ui.ImageByteFormat.png);
-    outImg.dispose();
+    final ui.Image outImg;
+    try {
+      outImg = await picture.toImage(totalW, totalH);
+    } finally {
+      picture.dispose();
+    }
+    final ByteData? byteData;
+    try {
+      byteData = await outImg.toByteData(format: ui.ImageByteFormat.png);
+    } finally {
+      outImg.dispose();
+    }
     if (byteData == null) return null;
 
     await writeAgentBytes(outputPath, byteData.buffer.asUint8List());
@@ -228,13 +244,13 @@ Future<({String data, String mimeType})?> downscalePngForVision(
 }) async {
   final raw = await readAgentBytes(path);
   if (raw == null) return null;
+  ui.Codec? codec;
+  ui.Image? img;
   try {
-    final codec = await ui.instantiateImageCodec(raw, targetWidth: maxWidth);
+    codec = await ui.instantiateImageCodec(raw, targetWidth: maxWidth);
     final frame = await codec.getNextFrame();
-    codec.dispose();
-    final img = frame.image;
+    img = frame.image;
     final pngData = await img.toByteData(format: ui.ImageByteFormat.png);
-    img.dispose();
     if (pngData == null) return readBase64Image(path);
     return (
       data: base64Encode(pngData.buffer.asUint8List()),
@@ -242,6 +258,9 @@ Future<({String data, String mimeType})?> downscalePngForVision(
     );
   } catch (_) {
     return readBase64Image(path);
+  } finally {
+    img?.dispose();
+    codec?.dispose();
   }
 }
 
@@ -309,18 +328,22 @@ Future<({String path, double movingAreaPct})?> composeOnionSkinWithMetrics(
         targetWidth: width,
         targetHeight: height,
       );
-      final frame = await codec.getNextFrame();
-      codec.dispose();
-      final img = frame.image;
-      final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
-      if (imgW == 0) {
-        imgW = img.width;
-        imgH = img.height;
-      }
-      final sameSize = img.width == imgW && img.height == imgH;
-      img.dispose();
-      if (bd != null && sameSize) {
-        rawList.add(bd.buffer.asUint8List());
+      ui.Image? img;
+      try {
+        final frame = await codec.getNextFrame();
+        img = frame.image;
+        final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+        if (imgW == 0) {
+          imgW = img.width;
+          imgH = img.height;
+        }
+        final sameSize = img.width == imgW && img.height == imgH;
+        if (bd != null && sameSize) {
+          rawList.add(bd.buffer.asUint8List());
+        }
+      } finally {
+        img?.dispose();
+        codec.dispose();
       }
     }
     final n = rawList.length;
@@ -437,8 +460,11 @@ Future<({String path, double movingAreaPct})?> composeOnionSkinWithMetrics(
       recorder,
       Rect.fromLTWH(0, 0, imgW.toDouble(), imgH.toDouble()),
     );
-    canvas.drawImage(rawImg, Offset.zero, Paint());
-    rawImg.dispose();
+    try {
+      canvas.drawImage(rawImg, Offset.zero, Paint());
+    } finally {
+      rawImg.dispose();
+    }
 
     final badgeBg = Paint()..color = DarkGrey.g07.withValues(alpha: 0.82);
     final badgeBorder = Paint()
@@ -467,10 +493,18 @@ Future<({String path, double movingAreaPct})?> composeOnionSkinWithMetrics(
     tp.paint(canvas, const Offset(18, 14));
 
     final picture = recorder.endRecording();
-    final finalImg = await picture.toImage(imgW, imgH);
-    picture.dispose();
-    final pngData = await finalImg.toByteData(format: ui.ImageByteFormat.png);
-    finalImg.dispose();
+    final ui.Image finalImg;
+    try {
+      finalImg = await picture.toImage(imgW, imgH);
+    } finally {
+      picture.dispose();
+    }
+    final ByteData? pngData;
+    try {
+      pngData = await finalImg.toByteData(format: ui.ImageByteFormat.png);
+    } finally {
+      finalImg.dispose();
+    }
     if (pngData == null) return null;
 
     await writeAgentBytes(outputPath, pngData.buffer.asUint8List());

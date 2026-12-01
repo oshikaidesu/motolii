@@ -10,21 +10,34 @@ extension _McpSceneTools on MotoliiMcpBridge {
     // Fast by default: return live JSON + spatial ASCII grid in 0ms; capture
     // a stage PNG only when `preview: true` is explicitly requested.
     final wantPreview = args['preview'] == true;
-    final atArg = args['at'] is num ? (args['at'] as num).toDouble() : null;
-    final (frames, scene, spatial) = await _serialized(() async {
+    final rawAt = args['at'];
+    final atArg = (rawAt is num && rawAt.isFinite) ? rawAt.toDouble() : null;
+    final (frames, scene, spatial, liveNow) = await _serialized(() async {
+      final cur = _liveEngine(ws);
+      if (cur == null) {
+        return (
+          <({double at, String path, String data, String mimeType})>[],
+          <Object?, Object?>{},
+          '',
+          null,
+        );
+      }
       final captured = wantPreview
-          ? await _captureFrames(
+          ? (await _captureFrames(
               ws,
               [atArg],
               'scene',
               restorePlayhead: true,
               encodeBase64: includeImages,
-            )
+            )).nonNulls.toList()
           : <({double at, String path, String data, String mimeType})>[];
       final decoded = jsonDecode(customPanelCtxJson(ws, const {})) as Map;
       final grid = sceneSpatialGrid(ws);
-      return (captured, decoded, grid);
+      return (captured, decoded, grid, _liveEngine(ws));
     });
+    if (liveNow == null) {
+      return MotoliiMcpBridge._text('No open Motolii project.', isError: true);
+    }
     if (spatial.isNotEmpty) scene['spatialGrid'] = spatial;
     final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
     final (workFrom, workTo) = ws.work;
@@ -53,7 +66,7 @@ extension _McpSceneTools on MotoliiMcpBridge {
       ],
       'isolatedGroup': ws.isolatedGroup,
       'hasAudio': ws.layers.any(
-        (l) => l.kind.name == 'audio' || isSoundLayer(m, l.id),
+        (l) => l.kind.name == 'audio' || isSoundLayer(liveNow, l.id),
       ),
       'hasCamera': ws.layers.any((l) => l.kind.name == 'camera'),
     };
@@ -80,8 +93,10 @@ extension _McpSceneTools on MotoliiMcpBridge {
           'type': 'text',
           'text': const JsonEncoder.withIndent('  ').convert(scene),
         },
-        for (final f in frames)
-          {'type': 'image', 'data': f.data, 'mimeType': f.mimeType},
+        if (includeImages)
+          for (final f in frames)
+            if (f.data.isNotEmpty)
+              {'type': 'image', 'data': f.data, 'mimeType': f.mimeType},
       ],
     };
   }
@@ -92,23 +107,30 @@ extension _McpSceneTools on MotoliiMcpBridge {
     Map<String, Object?> args,
   ) async {
     return _serialized(() async {
+      if (_liveEngine(ws) == null) {
+        return MotoliiMcpBridge._text(
+          'No open Motolii project.',
+          isError: true,
+        );
+      }
       final wantOnion = args['onion'] == true;
       final times = <double?>[];
       if (args['times'] is List) {
         final maxN = wantOnion ? 8 : 4;
         for (final t in (args['times'] as List).take(maxN)) {
-          if (t is num) times.add(t.toDouble());
+          if (t is num && t.isFinite) times.add(t.toDouble());
         }
       }
       if (times.isEmpty && wantOnion) {
-        final tFrom = args['from'] is num
+        final tFrom = (args['from'] is num && (args['from'] as num).isFinite)
             ? (args['from'] as num).toDouble()
             : 0.0;
-        final tTo = args['to'] is num
+        final tTo = (args['to'] is num && (args['to'] as num).isFinite)
             ? (args['to'] as num).toDouble()
             : tFrom + 1.0;
+        final rawSteps = args['steps'];
         final steps =
-            (args['steps'] is num ? (args['steps'] as num).toInt() : 6).clamp(
+            (rawSteps is num && rawSteps.isFinite ? rawSteps.toInt() : 6).clamp(
               3,
               8,
             );
@@ -118,18 +140,19 @@ extension _McpSceneTools on MotoliiMcpBridge {
         }
       }
       if (times.isEmpty) {
-        times.add(args['at'] is num ? (args['at'] as num).toDouble() : null);
+        final rawAt = args['at'];
+        times.add((rawAt is num && rawAt.isFinite) ? rawAt.toDouble() : null);
       }
       final willCompose =
           (wantOnion && times.length >= 2) ||
           (!wantOnion && args['filmstrip'] == true && times.length >= 2);
-      final captured = await _captureFrames(
+      final captured = (await _captureFrames(
         ws,
         times,
         'frame',
         restorePlayhead: true,
         encodeBase64: includeImages && !willCompose,
-      );
+      )).nonNulls.toList();
       if (captured.isEmpty) {
         return MotoliiMcpBridge._text(
           'Failed to render stage frame.',
@@ -264,6 +287,19 @@ extension _McpSceneTools on MotoliiMcpBridge {
   ) async {
     var refPath = '${args['path'] ?? ''}'.trim();
     final refUrl = '${args['url'] ?? ''}'.trim();
+    if (refPath.isNotEmpty) {
+      final safePath = resolveAgentWorkspacePath(refPath, _workspaceCwd(ws), [
+        ownFolder(),
+        shelvesFolder(),
+      ]);
+      if (safePath == null) {
+        return MotoliiMcpBridge._text(
+          'Reference path "$refPath" is outside allowed workspace folders.',
+          isError: true,
+        );
+      }
+      refPath = safePath;
+    }
     String? resolvedUrl;
     ReferenceIntakeResult? intake;
     if (refPath.isEmpty && refUrl.isNotEmpty) {

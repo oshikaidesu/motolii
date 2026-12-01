@@ -14,6 +14,13 @@ extension _McpEditTools on MotoliiMcpBridge {
       );
     }
     return _serialized(() async {
+      final cur = _liveEngine(ws);
+      if (cur == null) {
+        return MotoliiMcpBridge._text(
+          'No open Motolii project.',
+          isError: true,
+        );
+      }
       final rawOps = args['ops'];
       if (rawOps is! List) {
         return MotoliiMcpBridge._text(
@@ -22,9 +29,15 @@ extension _McpEditTools on MotoliiMcpBridge {
         );
       }
       final parsed = <PanelOp>[];
-      for (final item in rawOps) {
-        final op = PanelOp.fromJson(item);
-        if (op != null) parsed.add(op);
+      for (var i = 0; i < rawOps.length; i++) {
+        final op = PanelOp.fromJson(rawOps[i]);
+        if (op == null) {
+          return MotoliiMcpBridge._text(
+            'Invalid op at ops[$i]: each entry must be an object with a valid "op" or shorthand fields.',
+            isError: true,
+          );
+        }
+        parsed.add(op);
       }
       if (parsed.isEmpty) {
         return MotoliiMcpBridge._text(
@@ -103,11 +116,12 @@ extension _McpEditTools on MotoliiMcpBridge {
         List<double>? autoOnionTimes;
         if (args['previewTimes'] is List) {
           for (final t in (args['previewTimes'] as List).take(4)) {
-            if (t is num) times.add(t.toDouble());
+            if (t is num && t.isFinite) times.add(t.toDouble());
           }
         }
         if (times.isEmpty && args['previewAt'] is num) {
-          times.add((args['previewAt'] as num).toDouble());
+          final at = (args['previewAt'] as num).toDouble();
+          if (at.isFinite) times.add(at);
         }
         if (times.isEmpty) {
           // Fast default: capture only the current frame as a local PNG for
@@ -163,11 +177,11 @@ extension _McpEditTools on MotoliiMcpBridge {
         );
         frames = [
           for (final idx in mainIdx)
-            if (idx < captured.length) captured[idx],
+            if (idx < captured.length && captured[idx] != null) captured[idx]!,
         ];
         final onionFrames = [
           for (final idx in onionIdx)
-            if (idx < captured.length) captured[idx],
+            if (idx < captured.length && captured[idx] != null) captured[idx]!,
         ];
 
         final stitch =
@@ -207,12 +221,18 @@ extension _McpEditTools on MotoliiMcpBridge {
             }
           }
         }
-      } else if (ok) {
-        m.changes();
+      } else if (ok && identical(ws.inside, cur) && !cur.isClosed) {
+        cur.changes();
+      }
+      if (!identical(ws.inside, cur) || cur.isClosed) {
+        return MotoliiMcpBridge._text(
+          'Project closed while applying ops.',
+          isError: true,
+        );
       }
       // Enrich newly created layers with their live rendered stage-unit `rect`s
       // and run deterministic motion/bounds verification warnings.
-      final pt = m.point;
+      final pt = cur.point;
       final halfW = pt > 0 ? WorkspaceController.comp.width / (2 * pt) : 0.0;
       final halfH = pt > 0 ? WorkspaceController.comp.height / (2 * pt) : 0.0;
       final allWarnings = [
@@ -281,9 +301,9 @@ extension _McpEditTools on MotoliiMcpBridge {
       final existingHeroBoxes = <({int id, String name, Map<String, int> px})>[
         for (final l in ws.layers)
           if (!createdIds.contains(l.id) &&
-              (m.word(l.id, 'kind') == 'text' ||
-                  (m.word(l.id, 'kind') == 'shape' &&
-                      m.word(l.id, 'shape') != 'null')))
+              (cur.word(l.id, 'kind') == 'text' ||
+                  (cur.word(l.id, 'kind') == 'shape' &&
+                      cur.word(l.id, 'shape') != 'null')))
             if (layerPxRect(ws, l.id) case final px?)
               if (px['w']! < WorkspaceController.comp.width * 0.85 ||
                   px['h']! < WorkspaceController.comp.height * 0.85)
@@ -315,7 +335,7 @@ extension _McpEditTools on MotoliiMcpBridge {
           }
           // Flag opaque newly added layers that cover >=35% of an existing text/hero layer.
           if (pxRect != null &&
-              m.word(id, 'fill').trim() != 'none' &&
+              cur.word(id, 'fill').trim() != 'none' &&
               (pxRect['w']! < WorkspaceController.comp.width * 0.85 ||
                   pxRect['h']! < WorkspaceController.comp.height * 0.85)) {
             final newIdx = ws.layers.indexWhere((l) => l.id == id);
@@ -416,13 +436,25 @@ extension _McpEditTools on MotoliiMcpBridge {
         isError: true,
       );
     }
-    final path = '${args['path'] ?? ''}'.trim();
-    if (path.isEmpty) {
+    final rawPath = '${args['path'] ?? ''}'.trim();
+    if (rawPath.isEmpty) {
       return MotoliiMcpBridge._text('Missing "path".', isError: true);
     }
-    clearShelfMetaCache();
-    clearCustomCardUiCache();
-    m.forgetFolders();
+    final path = resolveAgentWorkspacePath(rawPath, _workspaceCwd(ws), [
+      ownFolder(),
+      shelvesFolder(),
+    ]);
+    if (path == null) {
+      return MotoliiMcpBridge._text(
+        'Path "$rawPath" is outside allowed workspace folders.',
+        isError: true,
+      );
+    }
+    final cur = _liveEngine(ws);
+    if (cur == null) {
+      return MotoliiMcpBridge._text('No open Motolii project.', isError: true);
+    }
+    invalidateShelfCaches(cur);
     final isPanel =
         path.contains('/panels/') &&
         path.endsWith('.js') &&
@@ -491,31 +523,55 @@ extension _McpEditTools on MotoliiMcpBridge {
       );
     }
     return _serialized(() async {
+      final cur = _liveEngine(ws);
+      if (cur == null) {
+        return MotoliiMcpBridge._text(
+          'No open Motolii project.',
+          isError: true,
+        );
+      }
       final mode = '${args['mode'] ?? ''}';
-      final path = '${args['path'] ?? ''}'.trim();
-      if (path.isEmpty) {
+      final rawPath = '${args['path'] ?? ''}'.trim();
+      if (rawPath.isEmpty) {
         return MotoliiMcpBridge._text('Missing "path".', isError: true);
+      }
+      final path = resolveAgentWorkspacePath(rawPath, _workspaceCwd(ws), [
+        ownFolder(),
+      ]);
+      if (path == null) {
+        return MotoliiMcpBridge._text(
+          'Export path "$rawPath" is outside allowed workspace folders.',
+          isError: true,
+        );
       }
       if (mode == 'still') {
         final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
         final wasSec = ws.frame / fps;
-        final moved = args['at'] is num;
-        if (args['at'] case final num sec) {
-          m.at(sec.toDouble());
+        final rawAt = args['at'];
+        final sec = rawAt is num ? rawAt.toDouble() : null;
+        if (sec != null && !sec.isFinite) {
+          return MotoliiMcpBridge._text(
+            'Export timestamp "at" must be finite.',
+            isError: true,
+          );
         }
+        final moved = sec != null;
+        if (sec != null) cur.at(sec);
         try {
-          final ok = m.still(path);
+          final ok = cur.still(path);
           return MotoliiMcpBridge._text(
             jsonEncode({'ok': ok, 'path': path}),
             isError: !ok,
           );
         } finally {
-          if (moved) m.at(wasSec);
+          if (moved && identical(ws.inside, cur) && !cur.isClosed) {
+            cur.at(wasSec);
+          }
         }
       }
       if (mode == 'pack') {
         final packName = '${args['name'] ?? 'project'}'.trim();
-        final count = m.pack(path, packName.isEmpty ? 'project' : packName);
+        final count = cur.pack(path, packName.isEmpty ? 'project' : packName);
         return MotoliiMcpBridge._text(
           jsonEncode({'ok': count >= 0, 'folder': path, 'files': count}),
           isError: count < 0,

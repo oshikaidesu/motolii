@@ -278,7 +278,7 @@ class System1Router {
     }
 
     final modelPath = defaultRouterModelPath();
-    if (m == null || !fileExistsOnDisk(modelPath)) {
+    if (m == null || m.isClosed || !fileExistsOnDisk(modelPath)) {
       return routeHeuristic(userPrompt, shelfCatalog: catalog);
     }
 
@@ -291,6 +291,9 @@ class System1Router {
             flatLabels.add((entry.key, kv.key));
             flatTexts.add(kv.value);
           }
+        }
+        if (!identical(ws.inside, m) || m.isClosed) {
+          return routeHeuristic(userPrompt, shelfCatalog: catalog);
         }
         final vecs = await m.embedTexts(modelPath, flatTexts);
         if (vecs == null || vecs.length != flatTexts.length) {
@@ -312,6 +315,9 @@ class System1Router {
         catalog.isEmpty ? '' : catalog.last.$1,
       );
       if (catalog.isNotEmpty && sig != _shelfSignature) {
+        if (!identical(ws.inside, m) || m.isClosed) {
+          return routeHeuristic(userPrompt, shelfCatalog: catalog);
+        }
         final shelfTexts = [
           for (final (name, about) in catalog)
             'passage: $name${about.isNotEmpty ? ' — $about' : ''}',
@@ -325,6 +331,9 @@ class System1Router {
         }
       }
 
+      if (!identical(ws.inside, m) || m.isClosed) {
+        return routeHeuristic(userPrompt, shelfCatalog: catalog);
+      }
       final qVecs = await m.embedTexts(modelPath, ['query: $userPrompt']);
       if (qVecs == null || qVecs.isEmpty) {
         return routeHeuristic(userPrompt, shelfCatalog: catalog);

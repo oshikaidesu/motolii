@@ -54,13 +54,17 @@ List<int> readBytes(String path) => File(path).readAsBytesSync();
 
 /// [count] bytes of the file [path], from byte [at]. Null when the file cannot be opened.
 List<int>? readBytesAt(String path, int at, int count) {
+  RandomAccessFile? f;
   try {
-    final f = File(path).openSync()..setPositionSync(at);
-    final got = f.readSync(count);
-    f.closeSync();
-    return got;
+    f = File(path).openSync();
+    f.setPositionSync(at);
+    return f.readSync(count);
   } on FileSystemException {
     return null;
+  } finally {
+    try {
+      f?.closeSync();
+    } catch (_) {}
   }
 }
 
@@ -97,6 +101,30 @@ List<String> listFilesIn(String folder) {
   return out;
 }
 
+/// Deletes oldest files in [folder] matching [extension] (by mtime) when more than [keep] exist.
+void pruneOldestFiles(
+  String folder, {
+  String extension = '.png',
+  int keep = 40,
+}) {
+  final dir = Directory(folder);
+  if (!dir.existsSync()) return;
+  final files = <(File, DateTime)>[];
+  for (final e in dir.listSync(followLinks: false)) {
+    if (e is! File || !e.path.endsWith(extension)) continue;
+    try {
+      files.add((e, e.statSync().modified));
+    } catch (_) {}
+  }
+  if (files.length <= keep) return;
+  files.sort((a, b) => a.$2.compareTo(b.$2));
+  for (final (f, _) in files.take(files.length - keep)) {
+    try {
+      f.deleteSync();
+    } catch (_) {}
+  }
+}
+
 /// Removes obsolete tile cache files under [cacheDir] matching [legacyPrefixes]
 /// or older than [maxAge]. Safe to run in a background isolate; ignores races.
 int pruneTileCache(
@@ -108,7 +136,7 @@ int pruneTileCache(
   if (!dir.existsSync()) return 0;
   final cutoff = DateTime.now().subtract(maxAge);
   var removed = 0;
-  for (final e in dir.listSync()) {
+  for (final e in dir.listSync(followLinks: false)) {
     if (e is! File) continue;
     final name = e.uri.pathSegments.last;
     final legacy = legacyPrefixes.any(name.startsWith);

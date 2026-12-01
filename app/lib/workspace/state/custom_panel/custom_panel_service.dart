@@ -11,7 +11,7 @@ import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/card_actions.dart' show CardCustomUi;
 import 'package:motolii/storage/agent/agent_files.dart'
-    show fileExistsOnDisk, resolveAgentFontFile;
+    show fileExistsOnDisk, resolveAgentFontFile, resolveAgentWorkspacePath;
 import 'package:motolii/storage/panel_presets_file.dart';
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show makeFolder, readBytesAt, readTextIfThere, writeText;
@@ -19,10 +19,12 @@ import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show PanelOp, panelThemeHexMap, panelToneColor, parsePanelList;
 import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
+import 'package:motolii/workspace/state/engine_access.dart'
+    show ownFolder, shelvesFolder;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
-    show validateAndNormalizeOps;
+    show normalizePropWord, validateAndNormalizeOps;
 import 'package:motolii/importers/svg/svg_compiler.dart'
     show compileSvgToPanelOps, probeImageSizeFromBytes;
 import 'package:motolii/workspace/state/pane.dart';
@@ -69,7 +71,75 @@ bool customPanelsReady(WorkspaceController ws) => ws.inside != null;
 String customPanelListRaw(WorkspaceController ws) =>
     ws.inside?.panelListRaw() ?? '';
 
-double _round3(double v) => double.parse(v.toStringAsFixed(3));
+double _round3(double v) =>
+    v.isFinite ? double.parse(v.toStringAsFixed(3)) : 0.0;
+
+/// Single canonical bounding-box readout for one measured non-null layer in
+/// both stage units (`+y` up) and composition pixels (`+y` down).
+typedef LayerBoundsBox = ({
+  double wStage,
+  double hStage,
+  double cxStage,
+  double cyStage,
+  Map<String, double> stageRect,
+  Map<String, int> pxRect,
+});
+
+/// Measures [layerId] once from [m] into both stage units and composition pixels,
+/// or returns null when unmeasured / null group / non-finite bounds.
+LayerBoundsBox? layerBoundsOf(
+  Motolii m,
+  int layerId, {
+  double? pt,
+  double? compW,
+  double? compH,
+  String? shapeWord,
+}) {
+  final shape = shapeWord ?? m.word(layerId, 'shape');
+  if (shape == 'null') return null;
+  final scale = pt ?? m.point;
+  final b = m.bounds(layerId);
+  if (b == null ||
+      b.length < 4 ||
+      !scale.isFinite ||
+      scale <= 0 ||
+      !b[0].isFinite ||
+      !b[1].isFinite ||
+      !b[2].isFinite ||
+      !b[3].isFinite) {
+    return null;
+  }
+  final cw = compW ?? ArtGeometry.comp.width;
+  final ch = compH ?? ArtGeometry.comp.height;
+  final wStage = b[2] / scale;
+  final hStage = b[3] / scale;
+  final cxStage = (b[0] - cw / 2) / scale;
+  final cyStage = (ch / 2 - b[1]) / scale;
+  final pxX = (b[0] - b[2] / 2).round();
+  final pxY = (b[1] - b[3] / 2).round();
+  final pxW = b[2].round();
+  final pxH = b[3].round();
+  return (
+    wStage: wStage,
+    hStage: hStage,
+    cxStage: cxStage,
+    cyStage: cyStage,
+    stageRect: {
+      'left': _round3(cxStage - wStage / 2),
+      'right': _round3(cxStage + wStage / 2),
+      'bottom': _round3(cyStage - hStage / 2),
+      'top': _round3(cyStage + hStage / 2),
+    },
+    pxRect: {
+      'x': pxX,
+      'y': pxY,
+      'w': pxW,
+      'h': pxH,
+      'right': pxX + pxW,
+      'bottom': pxY + pxH,
+    },
+  );
+}
 
 /// Single canonical layer JSON builder shared by Vism dock panels (`customPanelCtxJson`)
 /// and custom Inspector cards (`cardCustomUiOf`), including live drag readouts and bounds.
@@ -94,17 +164,17 @@ Map<String, Object?> _panelLayerMap(
   }
 
   final l = ws.layers.where((e) => e.id == id).firstOrNull;
-  final b = m?.bounds(id);
   final shapeWord = m?.word(id, 'shape') ?? '';
-  final hasBox = b != null && b.length >= 4 && pt > 0 && shapeWord != 'null';
-  final wStage = hasBox ? b[2] / pt : 0.0;
-  final hStage = hasBox ? b[3] / pt : 0.0;
-  final cxStage = hasBox ? (b[0] - compW / 2) / pt : 0.0;
-  final cyStage = hasBox ? (compH / 2 - b[1]) / pt : 0.0;
-  final pxX = hasBox ? (b[0] - b[2] / 2).round() : 0;
-  final pxY = hasBox ? (b[1] - b[3] / 2).round() : 0;
-  final pxW = hasBox ? b[2].round() : 0;
-  final pxH = hasBox ? b[3].round() : 0;
+  final box = m != null
+      ? layerBoundsOf(
+          m,
+          id,
+          pt: pt,
+          compW: compW,
+          compH: compH,
+          shapeWord: shapeWord,
+        )
+      : null;
   final engineKind = m?.word(id, 'kind') ?? '';
   return {
     'id': id,
@@ -150,24 +220,10 @@ Map<String, Object?> _panelLayerMap(
     'space': m?.word(id, 'space') ?? '',
     'font': m?.word(id, 'file') ?? '',
     'size': m?.valueOrShown(id, 'size', at) ?? 1.0,
-    'width': _round3(wStage),
-    'height': _round3(hStage),
-    if (hasBox)
-      'rect': {
-        'left': _round3(cxStage - wStage / 2),
-        'right': _round3(cxStage + wStage / 2),
-        'bottom': _round3(cyStage - hStage / 2),
-        'top': _round3(cyStage + hStage / 2),
-      },
-    if (hasBox)
-      'pxRect': {
-        'x': pxX,
-        'y': pxY,
-        'w': pxW,
-        'h': pxH,
-        'right': pxX + pxW,
-        'bottom': pxY + pxH,
-      },
+    'width': _round3(box?.wStage ?? 0.0),
+    'height': _round3(box?.hStage ?? 0.0),
+    if (box != null) 'rect': box.stageRect,
+    if (box != null) 'pxRect': box.pxRect,
   };
 }
 
@@ -270,16 +326,25 @@ String customPanelAction(
     '{"ok":false,"error":"No open project"}';
 
 final _cardUiCache = <String, bool>{};
+Object? _cardUiCacheOwner;
 
 /// Clears cached `.ui.js` detection results (called when packs are imported or folders reload).
-void clearCustomCardUiCache() => _cardUiCache.clear();
+void clearCustomCardUiCache() {
+  _cardUiCache.clear();
+  _cardUiCacheOwner = null;
+}
 
 /// True when [effectPath] has a sidecar `<stem>.ui.js` or co-located `renderCard(ctx)`.
 bool hasCustomCardUi(WorkspaceController ws, String effectPath) {
-  if (effectPath.isEmpty || ws.inside == null) return false;
+  final m = ws.inside;
+  if (effectPath.isEmpty || m == null || m.isClosed) return false;
+  if (!identical(_cardUiCacheOwner, m)) {
+    _cardUiCache.clear();
+    _cardUiCacheOwner = m;
+  }
   return _cardUiCache.putIfAbsent(
     effectPath,
-    () => ws.inside!.cardUiFile(effectPath).isNotEmpty,
+    () => m.cardUiFile(effectPath).isNotEmpty,
   );
 }
 
@@ -391,12 +456,17 @@ CardCustomUi? cardCustomUiOf(
   );
 }
 
+/// Clears shelf and custom-card caches and notifies the engine that shelf files changed.
+void invalidateShelfCaches(Motolii? m) {
+  clearShelfMetaCache();
+  clearCustomCardUiCache();
+  if (m != null && !m.isClosed) m.forgetFolders();
+}
+
 /// Clears shelf and custom-card caches, notifies the engine that shelf files changed,
 /// and triggers a workspace reread.
 void reloadAgentShelves(WorkspaceController ws) {
-  clearShelfMetaCache();
-  clearCustomCardUiCache();
-  ws.inside?.forgetFolders();
+  invalidateShelfCaches(ws.inside);
   ws.reread();
 }
 
@@ -407,9 +477,7 @@ String? openVismPanelInDock(
   String? path,
   String? name,
 }) {
-  clearShelfMetaCache();
-  clearCustomCardUiCache();
-  ws.inside?.forgetFolders();
+  invalidateShelfCaches(ws.inside);
   final panels = parsePanelList(customPanelListRaw(ws));
   final wantPath = path?.trim() ?? '';
   final wantName = name?.trim().toLowerCase() ?? '';
@@ -434,26 +502,11 @@ String? openVismPanelInDock(
   return hit.name;
 }
 
-const _colorWordProps = {
-  'fill',
-  'stroke',
-  'background',
-  'bevel_color',
-  'side_color',
-  'back_color',
-  'copy_fill',
-};
-
-/// Strips leading `#` from 6-digit hex colors so `#ff3366` from scripts/agents
-/// matches the engine's bare `rrggbb` format without rolling back an undo group.
-String normalizePanelColorWord(String name, String word) {
-  final isColor = _colorWordProps.contains(name) || name.endsWith(':stroke');
-  if (!isColor || !word.contains('#')) return word;
-  return word.replaceAllMapped(
-    RegExp(r'#([0-9a-fA-F]{6})\b'),
-    (m) => m.group(1)!,
-  );
-}
+/// Strips leading `#` (and normalizes CSS color names / 3-digit hex) on color
+/// properties via the canonical schema helper so scripts/agents match the engine's
+/// bare `rrggbb` format without rolling back an undo group.
+String normalizePanelColorWord(String name, String word) =>
+    normalizePropWord(name, word);
 
 String _resolveRelationScript(List<(String, String)> relations, String raw) {
   final wanted = raw.trim();
@@ -507,14 +560,12 @@ void _applyUiOp(
         ws.select(ids.last);
         ws.pickMany(ids, lead: ids.last);
       }
-    case 'time' when at != null:
+    case 'time' when at != null && at.isFinite:
       ws.frame = (at * WorkspaceController.fps).round();
     case 'play':
       ws.playing = (value ?? 1) > 0.5;
     case 'reload_shelves':
-      clearShelfMetaCache();
-      clearCustomCardUiCache();
-      m.forgetFolders();
+      invalidateShelfCaches(m);
       ws.reread();
     case 'open_panel':
       openVismPanelInDock(
@@ -543,7 +594,7 @@ bool _dispatchCommonDocOp(
   required List<String> fxFiles,
   required void Function() ensureGroup,
   required void Function(int ticket, String label) onTicket,
-  required void Function(int layer, String name, String word) sendSay,
+  required void Function(int layer, List<String> files) appendFx,
 }) {
   switch (op) {
     case 'raise':
@@ -651,9 +702,7 @@ bool _dispatchCommonDocOp(
       final files = fxFiles.isNotEmpty ? fxFiles : [if (file.isNotEmpty) file];
       if (files.isNotEmpty) {
         ensureGroup();
-        final cur = layer >= 0 ? m.word(layer, 'fx') : '';
-        final joined = files.join(' ');
-        sendSay(layer, 'fx', cur.isEmpty ? joined : '$cur $joined');
+        appendFx(layer, files);
       }
       return true;
     case 'later':
@@ -675,33 +724,6 @@ bool _dispatchCommonDocOp(
       return false;
   }
 }
-
-PanelOp _opWithLayer(PanelOp o, int layer) => PanelOp(
-  op: o.op,
-  layer: layer,
-  name: o.name,
-  word: o.word,
-  svg: o.svg,
-  kind: o.kind,
-  file: o.file,
-  ease: o.ease,
-  mode: o.mode,
-  value: o.value,
-  at: o.at,
-  x: o.x,
-  y: o.y,
-  layers: o.layers,
-  setMap: o.setMap,
-  sayMap: o.sayMap,
-  fxFiles: o.fxFiles,
-  keys: o.keys,
-  raiseBy: o.raiseBy,
-  place: o.place,
-  behindLayer: o.behindLayer,
-  aboveLayer: o.aboveLayer,
-  stagger: o.stagger,
-  children: o.children,
-);
 
 /// Dispatches ops returned by an interactive Vism dock panel (`JsPanelTool`) through
 /// [WorkspaceController.live] so panel authors get zero-SQLite live scrubbing,
@@ -805,16 +827,18 @@ void applyCustomPanelLiveAction(
       }
       ws.live.letGo(keep: true);
     } else {
+      // If selection switched mid-drag, settle the previous carry before applying.
+      if (ws.live.isCarry) ws.live.letGo(keep: true);
       // One-shot settled click on multi-selection: apply to target + peers in one undo step.
       final expanded = <PanelOp>[
         for (final o in ops)
           if (!nonDocOps.contains(o.op) && o.layer <= 0 && target > 0)
-            _opWithLayer(o, target)
+            o.copyWith(layer: target)
           else
             o,
         if (peers.isNotEmpty)
           for (final peer in peers)
-            for (final o in docOps) _opWithLayer(o, peer),
+            for (final o in docOps) o.copyWith(layer: peer),
       ];
       applyCustomPanelOps(ws, expanded);
       return;
@@ -897,95 +921,115 @@ void applyCustomPanelOps(
     }
   }
 
+  final pendingFx = <int, String>{};
   void sendSay(int layer, String name, String word) {
-    lastTicket = m.later(
-      'say',
-      layer: layer,
-      name: name,
-      word: normalizePanelColorWord(name, word),
-    );
+    final normalized = normalizePanelColorWord(name, word);
+    if (name == 'fx') pendingFx[layer] = normalized;
+    lastTicket = m.later('say', layer: layer, name: name, word: normalized);
   }
 
-  for (final o in docOps) {
-    final isStandaloneUndo =
-        o.op == 'undo' ||
-        o.op == 'redo' ||
-        o.op == 'jump_history' ||
-        (o.op == 'later' &&
-            (o.name == 'undo' || o.name == 'redo' || o.name == 'jump_history'));
-    if (isStandaloneUndo) {
-      // Engine undo/redo/history jumps cannot execute inside an open `together` transaction.
-      closeGroup();
-      final call = o.op == 'later' ? o.name : o.op;
-      lastTicket = call == 'jump_history'
-          ? m.later('jump_history', number: o.value ?? o.at ?? 0)
-          : m.later(call);
-      continue;
-    }
-    if (_dispatchCommonDocOp(
-      m,
-      op: o.op,
-      layer: o.layer,
-      name: o.name,
-      word: o.word,
-      file: o.file,
-      ease: o.ease,
-      mode: o.mode,
-      value: o.value,
-      at: o.at,
-      x: o.x,
-      y: o.y,
-      fxFiles: const [],
-      ensureGroup: ensureGroup,
-      onTicket: (t, _) => lastTicket = t,
-      sendSay: sendSay,
-    )) {
-      continue;
-    }
-    switch (o.op) {
-      case 'set':
-        if (o.name.isNotEmpty && (o.value != null || o.word.isNotEmpty)) {
-          ensureGroup();
-          if (o.value == null && o.word.isNotEmpty) {
-            sendSay(o.layer, o.name, o.word);
-          } else {
-            lastTicket = m.later(
-              'set',
-              layer: o.layer,
-              name: o.name,
-              number: o.value ?? 0,
-              word: normalizePanelColorWord(o.name, o.word),
-            );
-          }
-        }
-      case 'say':
-        if (o.name.isNotEmpty) {
-          ensureGroup();
-          sendSay(o.layer, o.name, o.word);
-        }
-      case 'add':
-        if (o.kind.isNotEmpty || o.file.isNotEmpty) {
-          ensureGroup();
-          lastTicket = m.later('add', name: o.kind, word: o.file);
-        }
-      case 'relate':
-        final rawScript = o.file.isNotEmpty ? o.file : o.word;
-        if (rawScript.isNotEmpty && o.layers.isNotEmpty) {
-          ensureGroup();
-          final scriptPath = _resolveRelationScript(m.relations, rawScript);
-          final label = _relationLabel(o.name, scriptPath);
-          m.later('add', name: 'behaviour', word: 'relate');
-          m.later('say', layer: -1, name: 'script', word: scriptPath);
-          m.later('say', layer: -1, name: 'name', word: label);
-          m.later('set', layer: -1, name: 'strength', number: o.value ?? 1.0);
-          lastTicket = m.later('relate', layer: -1, word: o.layers.join(' '));
-          if (o.layer > 0) {
-            lastTicket = m.later('lead', layer: -1, number: o.layer.toDouble());
-          }
-        }
-    }
+  void appendFx(int layer, List<String> files) {
+    final cur =
+        pendingFx[layer] ?? (layer >= 0 ? m.word(layer, 'fx').trim() : '');
+    final joined = files.join(' ');
+    sendSay(layer, 'fx', cur.isEmpty ? joined : '$cur $joined');
   }
-  closeGroup();
+
+  try {
+    for (final o in docOps) {
+      final isStandaloneUndo =
+          o.op == 'undo' ||
+          o.op == 'redo' ||
+          o.op == 'jump_history' ||
+          (o.op == 'later' &&
+              (o.name == 'undo' ||
+                  o.name == 'redo' ||
+                  o.name == 'jump_history'));
+      if (isStandaloneUndo) {
+        // Engine undo/redo/history jumps cannot execute inside an open `together` transaction.
+        closeGroup();
+        final call = o.op == 'later' ? o.name : o.op;
+        lastTicket = call == 'jump_history'
+            ? m.later('jump_history', number: o.value ?? o.at ?? 0)
+            : m.later(call);
+        continue;
+      }
+      if (_dispatchCommonDocOp(
+        m,
+        op: o.op,
+        layer: o.layer,
+        name: o.name,
+        word: o.word,
+        file: o.file,
+        ease: o.ease,
+        mode: o.mode,
+        value: o.value,
+        at: o.at,
+        x: o.x,
+        y: o.y,
+        fxFiles: o.fxFiles,
+        ensureGroup: ensureGroup,
+        onTicket: (t, _) => lastTicket = t,
+        appendFx: appendFx,
+      )) {
+        continue;
+      }
+      switch (o.op) {
+        case 'set':
+          if (o.name.isNotEmpty && (o.value != null || o.word.isNotEmpty)) {
+            ensureGroup();
+            if (o.value == null && o.word.isNotEmpty) {
+              sendSay(o.layer, o.name, o.word);
+            } else {
+              lastTicket = m.later(
+                'set',
+                layer: o.layer,
+                name: o.name,
+                number: o.value ?? 0,
+                word: normalizePanelColorWord(o.name, o.word),
+              );
+            }
+          }
+        case 'say':
+          if (o.name.isNotEmpty) {
+            ensureGroup();
+            sendSay(o.layer, o.name, o.word);
+          }
+        case 'add':
+          if (o.kind.isNotEmpty || o.file.isNotEmpty) {
+            ensureGroup();
+            lastTicket = m.later('add', name: o.kind, word: o.file);
+          }
+        case 'relate':
+          final rawScript = o.file.isNotEmpty ? o.file : o.word;
+          if (rawScript.isNotEmpty && o.layers.isNotEmpty) {
+            ensureGroup();
+            final scriptPath = _resolveRelationScript(m.relations, rawScript);
+            final label = _relationLabel(o.name, scriptPath);
+            m.later('add', name: 'behaviour', word: 'relate');
+            m.later('say', layer: -1, name: 'script', word: scriptPath);
+            m.later('say', layer: -1, name: 'name', word: label);
+            m.later('set', layer: -1, name: 'strength', number: o.value ?? 1.0);
+            lastTicket = m.later('relate', layer: -1, word: o.layers.join(' '));
+            if (o.layer > 0) {
+              lastTicket = m.later(
+                'lead',
+                layer: -1,
+                number: o.layer.toDouble(),
+              );
+            }
+          }
+      }
+    }
+    closeGroup();
+  } catch (e) {
+    if (openedGroup) {
+      openedGroup = false;
+      if (!m.isClosed) m.later('together', number: -1);
+    }
+    onDone?.call(false, '$e');
+    return;
+  }
   if (lastTicket case final ticket?) {
     ws.after(ticket, onDone);
   } else {
@@ -1027,37 +1071,20 @@ int? _bottomFullFrameBackground(WorkspaceController ws) {
 /// or null if the layer has no measurable bounds yet (or is a null group).
 Map<String, double>? layerStageRect(WorkspaceController ws, int layerId) {
   final m = ws.inside;
-  if (m == null || m.word(layerId, 'shape') == 'null') return null;
-  final pt = m.point;
-  final b = m.bounds(layerId);
-  if (b == null || b.length < 4 || pt <= 0) return null;
-  final compW = ArtGeometry.comp.width;
-  final compH = ArtGeometry.comp.height;
-  final wStage = b[2] / pt;
-  final hStage = b[3] / pt;
-  final cxStage = (b[0] - compW / 2) / pt;
-  final cyStage = (compH / 2 - b[1]) / pt;
-  double round3(double v) => double.parse(v.toStringAsFixed(3));
-  return {
-    'left': round3(cxStage - wStage / 2),
-    'right': round3(cxStage + wStage / 2),
-    'bottom': round3(cyStage - hStage / 2),
-    'top': round3(cyStage + hStage / 2),
-  };
+  if (m == null || m.isClosed) return null;
+  return layerBoundsOf(m, layerId)?.stageRect;
 }
 
 /// Returns the live composition-pixel bounding box `{x, y, w, h, right, bottom}`
 /// matching SVG `viewBox="0 0 compW compH"` (+y down), or null for groups/unmeasured layers.
 Map<String, int>? layerPxRect(WorkspaceController ws, int layerId) {
   final m = ws.inside;
-  if (m == null || m.word(layerId, 'shape') == 'null') return null;
-  final b = m.bounds(layerId);
-  if (b == null || b.length < 4 || b[2] <= 0 || b[3] <= 0) return null;
-  final x = (b[0] - b[2] / 2).round();
-  final y = (b[1] - b[3] / 2).round();
-  final w = b[2].round();
-  final h = b[3].round();
-  return {'x': x, 'y': y, 'w': w, 'h': h, 'right': x + w, 'bottom': y + h};
+  if (m == null || m.isClosed) return null;
+  final box = layerBoundsOf(m, layerId);
+  if (box == null || box.pxRect['w']! <= 0 || box.pxRect['h']! <= 0) {
+    return null;
+  }
+  return box.pxRect;
 }
 
 /// Result of [applyPanelOpsAsync]: atomic undo outcome, newly created layer IDs,
@@ -1078,7 +1105,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
   List<PanelOp> rawOps,
 ) async {
   final m = ws.inside;
-  if (m == null || rawOps.isEmpty) {
+  if (m == null || m.isClosed || rawOps.isEmpty) {
     return (
       ok: true,
       error: '',
@@ -1088,8 +1115,14 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     );
   }
   final pt = m.point;
-  final stageW = WorkspaceController.comp.width / pt;
-  final stageH = WorkspaceController.comp.height / pt;
+  final safePt = (pt.isFinite && pt > 0) ? pt : 1.0;
+  final stageW = WorkspaceController.comp.width / safePt;
+  final stageH = WorkspaceController.comp.height / safePt;
+  final workspaceCwd =
+      (ws.documentFolder != null && ws.documentFolder!.isNotEmpty)
+      ? ws.documentFolder!
+      : ownFolder();
+  final allowedReadRoots = <String>[ownFolder(), shelvesFolder()];
   final expandedOps = <PanelOp>[];
   final svgErrors = <String>[];
   final svgWarnings = <String>[];
@@ -1097,8 +1130,22 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     final o = rawOps[i];
     if (o.op == 'import_svg' || o.op == 'svg') {
       var source = o.svg.trim().isNotEmpty ? o.svg : o.word;
-      if (source.trim().isEmpty && o.file.trim().isNotEmpty) {
-        final diskText = readTextIfThere(o.file.trim());
+      String? resolvedSvgPath;
+      if (o.file.trim().isNotEmpty) {
+        resolvedSvgPath = resolveAgentWorkspacePath(
+          o.file.trim(),
+          workspaceCwd,
+          allowedReadRoots,
+        );
+        if (resolvedSvgPath == null) {
+          svgErrors.add(
+            'ops[$i] import_svg: path "${o.file}" is outside allowed workspace folders',
+          );
+          continue;
+        }
+      }
+      if (source.trim().isEmpty && resolvedSvgPath != null) {
+        final diskText = readTextIfThere(resolvedSvgPath);
         if (diskText == null) {
           svgErrors.add('ops[$i] import_svg: file not found "${o.file}"');
           continue;
@@ -1111,8 +1158,8 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         );
         continue;
       }
-      final baseDir = o.file.trim().contains('/')
-          ? o.file.trim().substring(0, o.file.trim().lastIndexOf('/'))
+      final baseDir = resolvedSvgPath != null && resolvedSvgPath.contains('/')
+          ? resolvedSvgPath.substring(0, resolvedSvgPath.lastIndexOf('/'))
           : null;
       final compiled = compileSvgToPanelOps(
         source,
@@ -1125,7 +1172,13 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         raiseBy: o.raiseBy,
         baseDir: baseDir,
         probeImageSize: (path) {
-          final head = readBytesAt(path, 0, 65536);
+          final safeImg = resolveAgentWorkspacePath(
+            path,
+            baseDir ?? workspaceCwd,
+            allowedReadRoots,
+          );
+          if (safeImg == null) return null;
+          final head = readBytesAt(safeImg, 0, 65536);
           return head == null ? null : probeImageSizeFromBytes(head);
         },
       );
@@ -1194,12 +1247,25 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     return fut;
   }
 
+  final pendingFx = <int, String>{};
+  final stackIds = <int>[for (final l in ws.layers) l.id];
+
+  bool engineAlive() => identical(ws.inside, m) && !m.isClosed;
+
   void sendSay(int layer, String name, String rawWord) {
     final word = normalizePanelColorWord(name, rawWord);
+    if (name == 'fx') pendingFx[layer] = word;
     track(
       m.later('say', layer: layer, name: name, word: word),
       'say(layer:$layer, $name="$word")',
     );
+  }
+
+  void appendFx(int layer, List<String> files) {
+    final cur =
+        pendingFx[layer] ?? (layer >= 0 ? m.word(layer, 'fx').trim() : '');
+    final joined = files.join(' ');
+    sendSay(layer, 'fx', cur.isEmpty ? joined : '$cur $joined');
   }
 
   void ensureGroup() {
@@ -1237,11 +1303,17 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
 
   // C++ doc_raise is idempotent at stack ends, so just skip zero deltas.
   void maybeRaise(int layer, double delta) {
-    if (delta == 0) return;
+    if (!delta.isFinite || delta == 0) return;
     track(
       m.later('raise', layer: layer, number: delta),
       'raise(layer:$layer, $delta)',
     );
+    final cur = stackIds.indexOf(layer);
+    if (cur >= 0) {
+      stackIds.removeAt(cur);
+      final target = (cur - delta.round()).clamp(0, stackIds.length);
+      stackIds.insert(target, layer);
+    }
   }
 
   /// Resolves semantic stacking (`place: "back"|"front"`, `behind: <id>`,
@@ -1255,7 +1327,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       // the wallpaper!
       final bgLayer = _bottomFullFrameBackground(ws);
       if (bgLayer != null && bgLayer != layer) {
-        final idx = ws.layers.indexWhere((l) => l.id == bgLayer);
+        final idx = stackIds.indexOf(bgLayer);
         if (idx > 0 && newlyCreated) {
           maybeRaise(layer, -idx.toDouble());
           return;
@@ -1269,12 +1341,14 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       return;
     }
     if (o.behindLayer case final target? when target > 0) {
-      final idx = ws.layers.indexWhere((l) => l.id == target);
+      final idx = stackIds.indexOf(target);
       if (idx >= 0) {
         if (newlyCreated) {
-          maybeRaise(layer, -(idx + 1).toDouble());
+          final cur = stackIds.indexOf(layer);
+          final steps = cur >= 0 ? (idx - cur) : (idx + 1);
+          if (steps > 0) maybeRaise(layer, -steps.toDouble());
         } else {
-          final cur = ws.layers.indexWhere((l) => l.id == layer);
+          final cur = stackIds.indexOf(layer);
           if (cur >= 0 && cur < idx) {
             maybeRaise(layer, -(idx - cur).toDouble());
           } else if (cur > idx + 1) {
@@ -1287,12 +1361,14 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       return;
     }
     if (o.aboveLayer case final target? when target > 0) {
-      final idx = ws.layers.indexWhere((l) => l.id == target);
+      final idx = stackIds.indexOf(target);
       if (idx >= 0) {
         if (newlyCreated) {
-          if (idx > 0) maybeRaise(layer, -idx.toDouble());
+          final cur = stackIds.indexOf(layer);
+          final steps = cur >= 0 ? (idx - 1 - cur) : idx;
+          if (steps > 0) maybeRaise(layer, -steps.toDouble());
         } else {
-          final cur = ws.layers.indexWhere((l) => l.id == layer);
+          final cur = stackIds.indexOf(layer);
           if (cur > idx) {
             maybeRaise(layer, (cur - idx).toDouble());
           } else if (cur >= 0 && cur < idx - 1) {
@@ -1358,10 +1434,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       }
     }
     if (o.fxFiles.isNotEmpty) {
-      final cur = layer > 0 ? m.word(layer, 'fx') : '';
-      final joined = o.fxFiles.join(' ');
-      final next = cur.isEmpty ? joined : '$cur $joined';
-      sendSay(layer, 'fx', next);
+      appendFx(layer, o.fxFiles);
     }
     if (includeRaise && hasStacking(o)) {
       applyStacking(layer, o, newlyCreated: newlyCreated);
@@ -1369,13 +1442,16 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
   }
 
   Future<int?> createLayerOrGroup(PanelOp o, {int? parentId}) async {
+    if (!engineAlive()) throw StateError('Project closed during batch');
     ensureGroup();
     if (o.op == 'group') {
       final (groupId, _) = await track(
         m.later('add', name: 'shape', word: 'null'),
         'add(group "${o.name}")',
       );
+      if (!engineAlive()) throw StateError('Project closed during batch');
       if (groupId <= 0) return null;
+      stackIds.insert(0, groupId);
       final label = o.sayMap['name'] ?? (o.name.isNotEmpty ? o.name : 'Group');
       created.add({'id': groupId, 'name': label, 'kind': 'group'});
       // Attach parent BEFORE applying inline props: C++ doc_parent rewrites
@@ -1435,7 +1511,9 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         hasStacking(o) ||
         o.children.isNotEmpty;
     final (newId, _) = await addFut;
+    if (!engineAlive()) throw StateError('Project closed during batch');
     if (newId <= 0) return null;
+    stackIds.insert(0, newId);
     final label = o.sayMap['name'] ?? (o.name.isNotEmpty ? o.name : o.kind);
     created.add({'id': newId, 'name': label, 'kind': o.kind});
     if (hasExtra) {
@@ -1474,20 +1552,29 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
   var why = '';
   try {
     for (final o in ops) {
+      if (!engineAlive()) throw StateError('Project closed during batch');
       final isStandaloneUndo =
           o.op == 'undo' ||
           o.op == 'redo' ||
-          (o.op == 'later' && (o.name == 'undo' || o.name == 'redo'));
+          o.op == 'jump_history' ||
+          (o.op == 'later' &&
+              (o.name == 'undo' ||
+                  o.name == 'redo' ||
+                  o.name == 'jump_history'));
       if (isStandaloneUndo) {
         final (closedOk, closedWhy) = await closeGroup();
+        if (!engineAlive()) throw StateError('Project closed during batch');
         if (!closedOk) {
           ok = false;
           why = closedWhy;
           break;
         }
+        final call = o.op == 'later' ? o.name : o.op;
         final (code, err) = await track(
-          m.later(o.op == 'later' ? o.name : o.op),
-          o.op,
+          call == 'jump_history'
+              ? m.later('jump_history', number: o.value ?? o.at ?? 0)
+              : m.later(call),
+          call,
         );
         if (code == 0) {
           ok = false;
@@ -1512,7 +1599,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         fxFiles: o.fxFiles,
         ensureGroup: ensureGroup,
         onTicket: track,
-        sendSay: sendSay,
+        appendFx: appendFx,
       )) {
         continue;
       }
@@ -1630,7 +1717,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
   } catch (e) {
     if (grouped) {
       grouped = false;
-      m.later('together', number: -1);
+      if (!m.isClosed) m.later('together', number: -1);
     }
     return (
       ok: false,
@@ -1640,21 +1727,23 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       warnings: checked.warnings,
     );
   }
-  for (final o in ops) {
-    _applyUiOp(
-      ws,
-      m,
-      op: o.op,
-      layers: o.layers,
-      at: o.at,
-      value: o.value,
-      file: o.file,
-      name: o.name,
-      word: o.word,
-    );
+  if (engineAlive()) {
+    for (final o in ops) {
+      _applyUiOp(
+        ws,
+        m,
+        op: o.op,
+        layers: o.layers,
+        at: o.at,
+        value: o.value,
+        file: o.file,
+        name: o.name,
+        word: o.word,
+      );
+    }
+    // Always reread even on rollback so stale pre-rollback layer IDs never linger.
+    ws.reread();
   }
-  // Always reread even on rollback so stale pre-rollback layer IDs never linger.
-  ws.reread();
   return (
     ok: ok,
     error: why,

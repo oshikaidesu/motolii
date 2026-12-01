@@ -2,6 +2,8 @@
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
+import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+    show layerBoundsOf;
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
     show motoliiPropSpecs;
@@ -123,19 +125,20 @@ List<String> sceneOutlineLines(WorkspaceController ws, {int maxLayers = 40}) {
     final x = _shortNum(m.value(l.id, 'x', at) ?? 0);
     final y = _shortNum(m.value(l.id, 'y', at) ?? 0);
     final z = m.value(l.id, 'z', at) ?? 0;
-    final b = m.bounds(l.id);
+    final box = layerBoundsOf(
+      m,
+      l.id,
+      pt: pt,
+      compW: comp.width,
+      compH: comp.height,
+      shapeWord: shape,
+    );
     String boxInfo = '';
-    if (b != null && b.length >= 4 && pt > 0 && shape != 'null') {
-      final cx = (b[0] - comp.width / 2) / pt;
-      final cy = (comp.height / 2 - b[1]) / pt;
-      final hw = b[2] / (2 * pt);
-      final hh = b[3] / (2 * pt);
-      final px = (b[0] - b[2] / 2).round();
-      final py = (b[1] - b[3] / 2).round();
-      final pw = b[2].round();
-      final ph = b[3].round();
+    if (box != null) {
+      final sr = box.stageRect;
+      final pr = box.pxRect;
       boxInfo =
-          'px=[$px,$py ${pw}x$ph] box=[${_shortNum(cx - hw)}..${_shortNum(cx + hw)}, ${_shortNum(cy - hh)}..${_shortNum(cy + hh)}]';
+          'px=[${pr['x']},${pr['y']} ${pr['w']}x${pr['h']}] box=[${_shortNum(sr['left']!)}..${_shortNum(sr['right']!)}, ${_shortNum(sr['bottom']!)}..${_shortNum(sr['top']!)}]';
     }
     final fx = m.word(l.id, 'fx').trim();
     final script = m.word(l.id, 'script').trim();
@@ -237,7 +240,16 @@ String sceneSpatialGrid(
     if ((m.valueOrShown(l.id, 'visible', at) ?? 1.0) <= 0.5) continue;
     if (m.word(l.id, 'shape') == 'null') continue;
     final b = m.bounds(l.id);
-    if (b == null || b.length < 4 || b[2] < 2 || b[3] < 2) continue;
+    if (b == null ||
+        b.length < 4 ||
+        !b[0].isFinite ||
+        !b[1].isFinite ||
+        !b[2].isFinite ||
+        !b[3].isFinite ||
+        b[2] < 2 ||
+        b[3] < 2) {
+      continue;
+    }
     final sym = symbols[symIdx++];
     visible.add((
       sym: sym,
@@ -282,9 +294,12 @@ String sceneSpatialGrid(
   return buf.toString();
 }
 
-String _number(double v) => v == v.roundToDouble()
-    ? '${v.toInt()}'
-    : '${double.parse(v.toStringAsFixed(4))}';
+String _number(double v) => !v.isFinite
+    ? '0'
+    : (v == v.roundToDouble()
+          ? '${v.toInt()}'
+          : '${double.parse(v.toStringAsFixed(4))}');
 
-String _shortNum(double v) =>
-    v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(2);
+String _shortNum(double v) => !v.isFinite
+    ? '0'
+    : (v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(2));
