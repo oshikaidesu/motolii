@@ -66,7 +66,9 @@ bool doc_element_keep(Doc& d, int layer, const std::string& name) {
   if (name.empty() || name.find_first_of("/\\:") != std::string::npos)
     return d.error = "an element's name is a file's name", false;
   std::error_code wrong;
-  const std::filesystem::path dir = doc_folders("elements").back();
+  const auto folders = doc_folders("elements");
+  if (folders.empty()) return d.error = "no elements folder available", false;
+  const std::filesystem::path dir = folders.back();
   std::filesystem::create_directories(dir, wrong);
   return doc_preset_save(
       d, layer, (dir / (name + ".motolii")).generic_string().c_str(), true);

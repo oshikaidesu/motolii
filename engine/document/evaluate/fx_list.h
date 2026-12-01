@@ -3,6 +3,7 @@
 
 // A layer's effect list: the order in which its effects are laid on it and run.
 
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,8 +31,8 @@ struct VismPack {
 // Vism pack manifest (`vism.json`) or a `.vism` bundle folder.
 bool vism_pack_is(const std::string& file);
 // Reads and caches a Vism pack manifest (`vism.json`) or `.vism` bundle folder,
-// or returns nullptr.
-const VismPack* doc_vism_pack(const std::string& file);
+// or returns nullptr. Returns an immutable snapshot safe across reloads.
+std::shared_ptr<const VismPack> doc_vism_pack(const std::string& file);
 // Expands any Vism pack (`vism.json`) entries in `list` into their ordered step
 // file paths; non-pack paths pass through unchanged.
 std::vector<std::string> doc_fx_expand(const std::vector<std::string>& list);

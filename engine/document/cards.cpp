@@ -161,7 +161,7 @@ std::string doc_fx_title(const std::string& name) {
   if (path != name) return doc_fx_title(path);
   if (ae_plugin_is(path)) return ae_plugin_title(path);
   if (vision_fx_is(path)) return vision_fx_title(path);
-  if (const VismPack* pack = doc_vism_pack(path)) return pack->name;
+  if (const auto pack = doc_vism_pack(path)) return pack->name;
   if (const std::string source = fx_source(name); source != name) {
     // An effect duplicated from another: the title of its source plus its
     // number, such as "Glow 2". It has its own card.
@@ -234,6 +234,7 @@ std::string doc_fx_duplicate(Doc& d, int layer, const std::string& title) {
                    (own.empty() ? script->names[i]
                                 : own + ":" + script->names[i])
                        .c_str()));
+  if (!ok) d.act.ok = false;
   return doc_acted(d) && ok ? made : "";
 }
 
@@ -404,7 +405,7 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
       const std::string id = doc_fx_values_id(d, entry);
       const std::string w = fx_entry_path(entry);
       std::string card;
-      if (const VismPack* pack = doc_vism_pack(w)) {
+      if (const auto pack = doc_vism_pack(w)) {
         bool hasExpr = false;
         for (const std::string& step : pack->steps) {
           const bool expr = doc_expression(d, step);

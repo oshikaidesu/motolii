@@ -107,7 +107,12 @@ struct BehaviourRun {
     entry.stamp = stamp;
     const int ver = ++entry.ver;
     const std::string key = "__all_" + type + "_" + std::to_string(ver);
-    const std::string wrap = "import { all } from '" + p.generic_string() +
+    std::string escaped;
+    for (const char c : p.generic_string()) {
+      if (c == '\\' || c == '\'') escaped.push_back('\\');
+      escaped.push_back(c);
+    }
+    const std::string wrap = "import { all } from '" + escaped +
                              "?v=" + std::to_string(ver) + "';\nglobalThis['" +
                              key + "'] = all;\n";
     JSValue ran = JS_Eval(
@@ -120,6 +125,9 @@ struct BehaviourRun {
       }
       JSValue g = JS_GetGlobalObject(cx);
       fn = JS_GetPropertyStr(cx, g, key.c_str());
+      const JSAtom keyAtom = JS_NewAtom(cx, key.c_str());
+      JS_DeleteProperty(cx, g, keyAtom, 0);
+      JS_FreeAtom(cx, keyAtom);
       JS_FreeValue(cx, g);
       if (!JS_IsFunction(cx, fn)) JS_FreeValue(cx, fn), fn = JS_UNDEFINED;
     } else {
@@ -137,7 +145,8 @@ struct BehaviourRun {
   const std::vector<double>& all_of(const std::string& type, int by, int n,
                                     double t, double offset, double frequency,
                                     double apart, uint32_t seed) {
-    const Key k{by, t, n, offset, frequency, apart, seed};
+    auto fin = [](double v) { return std::isfinite(v) ? v : 0.0; };
+    const Key k{by, fin(t), n, fin(offset), fin(frequency), fin(apart), seed};
     if (const auto it = cache.find(k); it != cache.end()) return it->second;
     // Keep multiple staggered timestamps cached within a frame; only prune when
     // the cache grows large across frames.
@@ -179,7 +188,7 @@ BehaviourRun& behaviour_run() {
 double doc_behaviour_at(Doc& d, int by, int copy, int n, double t) {
   // Limits how deeply behaviours can drive each other, so that a cycle of them
   // terminates.
-  static int depth = 0;
+  thread_local int depth = 0;
   struct Deeper {
     Deeper() { ++depth; }
     ~Deeper() { --depth; }
@@ -319,7 +328,7 @@ const DocRelation& doc_relation_of(Doc& d, int by) {
     return known->second;
   // Limits how deeply relations can build on relations, so that a cycle of them
   // terminates.
-  static int depth = 0;
+  thread_local int depth = 0;
   struct Deeper {
     Deeper() { ++depth; }
     ~Deeper() { --depth; }
@@ -399,7 +408,7 @@ double doc_related(Doc& d, int by, int layer, const char* name, double t,
                    double own) {
   // Limits recursion when a leader is itself in a relation that leads back to
   // this one.
-  static int depth = 0;
+  thread_local int depth = 0;
   struct Deeper {
     Deeper() { ++depth; }
     ~Deeper() { --depth; }

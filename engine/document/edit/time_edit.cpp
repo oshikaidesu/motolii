@@ -64,6 +64,7 @@ int doc_copy_above(Doc& d, int layer) {
   doc_act(d);
   const int made = doc_duplicate(d, layer);
   const bool ok = made && doc_lay_above(d, made, layer);
+  if (!ok) d.act.ok = false;
   return doc_acted(d) && ok ? made : 0;
 }
 
@@ -87,6 +88,7 @@ int doc_split(Doc& d, int layer, double at) {
   // Place the later part directly above the earlier part
   // Split Layer places the new layer.
   ok = ok && doc_lay_above(d, made, layer);
+  if (!ok) d.act.ok = false;
   return doc_acted(d) && ok ? made : 0;
 }
 

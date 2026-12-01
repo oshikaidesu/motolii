@@ -1544,7 +1544,8 @@ double doc_aviutl_asked(Doc& d, int layer, const double* box,
       std::all_of(name.begin() + 12, name.end(),
                   [](unsigned char c) { return std::isdigit(c); })) {
     int in = layer;
-    for (int n = std::atoi(name.c_str() + 12); in && n >= 0; --n)
+    const int steps = std::min(std::atoi(name.c_str() + 12), 64);
+    for (int n = steps; in && n >= 0; --n)
       in = (int)doc_number(d, in, "parent", d.stage->now, 0);
     return in ? layerOf(in) : NAN;
   }
@@ -1552,8 +1553,15 @@ double doc_aviutl_asked(Doc& d, int layer, const double* box,
   size_t p = 12;
   while (p < name.size() && std::isdigit((unsigned char)name[p])) ++p;
   if (p == 12) return NAN;
-  const size_t n = std::stoul(name.substr(12, p - 12));
-  if (n < 1 || n > laid.size()) return NAN;
+  const std::string digits = name.substr(12, p - 12);
+  char* endp = nullptr;
+  errno = 0;
+  const unsigned long long parsed =
+      std::strtoull(digits.c_str(), &endp, 10);
+  if (errno == ERANGE || endp != digits.c_str() + digits.size() ||
+      parsed < 1 || parsed > laid.size())
+    return NAN;
+  const size_t n = (size_t)parsed;
   const int other = laid[n - 1];
   std::string what, atSpec;
   if (p < name.size() && name[p] == '.') {

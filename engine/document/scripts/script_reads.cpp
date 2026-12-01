@@ -179,19 +179,21 @@ std::shared_ptr<const ImagePixels> vector_layer_pixels(Doc& d, int layer) {
   const int bh = std::clamp((int)std::round(pathH), 1, 512);
   const float scale =
       std::min((float)bw / (float)pathW, (float)bh / (float)pathH);
-  tvg::Initializer::init(0);
+  static std::once_flag tvgOnce;
+  std::call_once(tvgOnce, [] { tvg::Initializer::init(0); });
   tvg::Shape* sh = tvg::Shape::gen();
   sh->appendPath(cmds, cmdsCnt, pts, ptsCnt);
   sh->fill(r, g, b, 255);
   sh->scale(scale);
   std::vector<uint32_t> pix((size_t)bw * (size_t)bh, 0);
   tvg::SwCanvas* cv = tvg::SwCanvas::gen();
-  const bool ok =
+  const bool added =
       cv->target(pix.data(), (uint32_t)bw, (uint32_t)bw, (uint32_t)bh,
                  tvg::ColorSpace::ABGR8888S) == tvg::Result::Success &&
-      cv->add(sh) == tvg::Result::Success &&
-      cv->draw(true) == tvg::Result::Success &&
-      cv->sync() == tvg::Result::Success;
+      cv->add(sh) == tvg::Result::Success;
+  if (!added) tvg::Paint::rel(sh);
+  const bool ok = added && cv->draw(true) == tvg::Result::Success &&
+                  cv->sync() == tvg::Result::Success;
   delete cv;
   if (!ok) return nullptr;
   auto img = std::make_shared<ImagePixels>();
@@ -219,14 +221,19 @@ const ImagePixels* layer_pixels(Doc& d, int layer, double t,
     return (keeps = vector_layer_pixels(d, layer)).get();
   double second = 0;
   if (!file_second(d, layer, t, &second)) return nullptr;
+  static std::mutex filmsLock;
   static auto& films = *new std::map<std::string, Film>;
+  std::lock_guard<std::mutex> hold(filmsLock);
+  if (films.size() > 16 && !films.count(file)) films.clear();
   Film& f = films[file];
   if (!f.tried) f.tried = true, f.open = f.read.open(file, 0);
   if (!f.open || !f.read.at(second)) return nullptr;
   if (f.held != f.read.frame)
     f.now.w = f.read.w, f.now.h = f.read.h, f.now.rgba = f.read.last,
     f.held = f.read.frame;
-  return &f.now;
+  auto snap = std::make_shared<ImagePixels>(f.now);
+  keeps = snap;
+  return snap.get();
 }
 
 // Pixel dimensions of `layer` for fromWorld/toWorld: image/video dimensions

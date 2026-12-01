@@ -202,7 +202,10 @@ std::vector<DocRecipe> doc_recipes_read() {
       // for example
       // "--label:Cavalry" at the top of a whole Cavalry script.
       if (line.rfind("--label:", 0) == 0) {
-        r.program = line.substr(8, line.find_last_not_of(" \r") - 7);
+        const size_t last = line.find_last_not_of(" \r");
+        r.program = (last != std::string::npos && last >= 8)
+                        ? line.substr(8, last - 7)
+                        : "";
         continue;
       }
       // Other "--" lines declare parameters and are read elsewhere.
@@ -212,9 +215,10 @@ std::vector<DocRecipe> doc_recipes_read() {
       if (r.name.empty()) {
         const size_t colon = line.find(':');
         r.name = line.substr(0, colon);
-        r.what = colon == std::string::npos
-                     ? ""
-                     : line.substr(line.find_first_not_of(' ', colon + 1));
+        const size_t whatStart = colon == std::string::npos
+                                     ? std::string::npos
+                                     : line.find_first_not_of(' ', colon + 1);
+        r.what = whatStart == std::string::npos ? "" : line.substr(whatStart);
       } else if (!line.empty())
         r.lines.push_back(line);
     }
@@ -282,7 +286,7 @@ std::string doc_folder_names(const char* folder, const char* extension) {
       fresh.when = stamp;
       // A `.vism` bundle or `vism.json` pack resolves through `doc_vism_pack`.
       if (vism_pack_is(path)) {
-        if (const VismPack* pack = doc_vism_pack(path);
+        if (const auto pack = doc_vism_pack(path);
             pack && !pack->steps.empty()) {
           fresh.ok = true;
           fresh.name = pack->name;
@@ -614,6 +618,7 @@ int doc_make(Doc& d, const char* name) {
       doc_key(d, layer, value.c_str(), from + at, is);
     }
   }
+  if (!now) d.act.ok = false;
   return doc_acted(d) && now ? first : 0;
 }
 

@@ -137,21 +137,36 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
     return;
   k.revision = revision, k.seen = files_changed(), k.w = s.w, k.h = s.h;
   k.key = stage_cache_key(d, s.w, s.h);
+  if (k.live_key) k.live_key->store(k.key, std::memory_order_release);
+  // Drain and discard any in-flight read-ahead from the previous key/size so
+  // stage_cache_show never uploads a stale or mismatched-size buffer.
+  if (k.next.valid()) delete k.next.get();
+  k.ahead = -1;
+  k.ahead_key = 0;
+  k.ahead_w = 0;
+  k.ahead_h = 0;
   std::erase(k.keys, k.key);
   k.keys.push_back(k.key);
   // Delete the frames of the document as it was three changes ago, on a
-  // separate thread.
+  // separate thread, skipping deletion if Undo/Redo reactivated that key.
   if (k.keys.size() > 3) {
-    char gone[32];
-    std::snprintf(gone, sizeof gone, "stage_%016llx_",
-                  (unsigned long long)k.keys.front());
+    const uint64_t evicted = k.keys.front();
     k.keys.pop_front();
-    std::thread([dir = cache_dir(), prefix = std::string(gone)] {
-      std::error_code e;
-      for (const auto& f : std::filesystem::directory_iterator(dir, e))
-        if (f.path().filename().generic_string().rfind(prefix, 0) == 0)
-          std::filesystem::remove(f.path(), e);
-    }).detach();
+    if (evicted != k.key) {
+      char gone[32];
+      std::snprintf(gone, sizeof gone, "stage_%016llx_",
+                    (unsigned long long)evicted);
+      std::thread([dir = cache_dir(), prefix = std::string(gone), evicted,
+                   live = k.live_key] {
+        if (live && live->load(std::memory_order_acquire) == evicted) return;
+        std::error_code e;
+        for (const auto& f : std::filesystem::directory_iterator(dir, e)) {
+          if (live && live->load(std::memory_order_acquire) == evicted) return;
+          if (f.path().filename().generic_string().rfind(prefix, 0) == 0)
+            std::filesystem::remove(f.path(), e);
+        }
+      }).detach();
+    }
   }
   k.state.assign((size_t)std::max(1.0, std::ceil(doc_seconds(d) * rate)) + 1,
                  0);
@@ -291,16 +306,22 @@ bool stage_cache_show(StageCache& k, Stage& s, Live* l, double now, int rate) {
   std::vector<uint8_t>* pixels = nullptr;
   if (k.next.valid()) {
     std::vector<uint8_t>* got = k.next.get();
-    if (k.ahead == at)
+    if (k.ahead == at && k.ahead_key == k.key && k.ahead_w == s.w &&
+        k.ahead_h == s.h && got && got->size() == size)
       pixels = got;
     else
       delete got;
+    k.ahead = -1;
   }
   // Not read ahead, because playback began here or skipped to here.
   if (!pixels) pixels = read(stage_cache_file(k, at));
-  if (at + 1 < (int)k.state.size() && k.state[at + 1] == 2)
-    k.ahead = at + 1,
+  if (at + 1 < (int)k.state.size() && k.state[at + 1] == 2) {
+    k.ahead = at + 1;
+    k.ahead_key = k.key;
+    k.ahead_w = s.w;
+    k.ahead_h = s.h;
     k.next = std::async(std::launch::async, read, stage_cache_file(k, at + 1));
+  }
   if (!pixels) {
     k.state[at] = 0;
     stage_cache_tell(k);

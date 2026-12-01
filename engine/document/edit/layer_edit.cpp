@@ -434,6 +434,7 @@ bool doc_remove(Doc& d, int layer) {
       ok = ok &&
            doc_change(d, sqlite3_mprintf(
                              "delete from keyframe where layer = %d", layer));
+      if (!ok) d.act.ok = false;
       return doc_acted(d) && ok;
     }
   }
@@ -452,6 +453,7 @@ bool doc_remove(Doc& d, int layer) {
     ok = ok &&
          doc_change(d, sqlite3_mprintf("delete from keyframe where layer = %d",
                                        layer));
+    if (!ok) d.act.ok = false;
     return doc_acted(d) && ok;
   }
   return doc_knows(d, layer) &&
@@ -502,7 +504,8 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
   // the place of the image.
   if (!strcmp(name, "fill") && !doc_word(d, layer, "fill_media").empty()) {
     doc_act(d);
-    doc_say(d, layer, "fill_media", ""), doc_say(d, layer, name, word);
+    if (!doc_say(d, layer, "fill_media", "") || !doc_say(d, layer, name, word))
+      d.act.ok = false;
     return doc_acted(d);
   }
   // Keep on-screen position and apparent size unchanged when switching between

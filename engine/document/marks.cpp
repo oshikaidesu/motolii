@@ -166,8 +166,9 @@ std::string doc_settings(Doc& d) {
   std::string all;
   doc_rows(d, sqlite3_mprintf("select name, value from setting order by name"),
            [&](sqlite3_stmt* row) {
-             all += std::string((const char*)sqlite3_column_text(row, 0)) +
-                    " " + (const char*)sqlite3_column_text(row, 1) + "\n";
+             const char* k = (const char*)sqlite3_column_text(row, 0);
+             const char* v = (const char*)sqlite3_column_text(row, 1);
+             if (k) all += std::string(k) + " " + (v ? v : "") + "\n";
            });
   return all;
 }
@@ -182,8 +183,8 @@ std::string doc_marks(Doc& d) {
         // Printed with all its digits, because a mark is found again by its
         // time, to the last digit.
         std::snprintf(at, sizeof at, "%.17g ", sqlite3_column_double(row, 0));
-        all +=
-            at + std::string((const char*)sqlite3_column_text(row, 1)) + "\n";
+        const char* v = (const char*)sqlite3_column_text(row, 1);
+        all += at + std::string(v ? v : "") + "\n";
       });
   return all;
 }
@@ -205,9 +206,11 @@ bool doc_size(const char* path, int* wide, int* high) {
                           "select name, value from fact where thing = 0 and "
                           "name in ('wide', 'high')",
                           -1, &rows, nullptr) == SQLITE_OK))
-    while (sqlite3_step(rows) == SQLITE_ROW)
-      (strcmp((const char*)sqlite3_column_text(rows, 0), "wide") ? h : w) =
-          sqlite3_column_int(rows, 1);
+    while (sqlite3_step(rows) == SQLITE_ROW) {
+      const char* col = (const char*)sqlite3_column_text(rows, 0);
+      if (!col) continue;
+      (strcmp(col, "wide") ? h : w) = sqlite3_column_int(rows, 1);
+    }
   sqlite3_finalize(rows);
   sqlite3_close(file);
   return w > 0 && h > 0 ? (*wide = w, *high = h, true) : false;

@@ -51,6 +51,7 @@ namespace {
 void doc_door_keys(Doc& d, int layer, const std::string& fx,
                    const std::vector<HydraParameter>& moving) {
   for (const HydraParameter& k : moving) {
+    if (k.keys.empty()) continue;
     const std::string name = doc_screen_parameter(fx, k.name);
     if (adapter_line(k.keys))
       doc_key(d, layer, name.c_str(), 0, k.keys[0]),
@@ -301,6 +302,7 @@ int doc_door(Doc& d, const std::string& said, int picked) {
       return on;
     doc_act(d);
     const int on = doc_add(d, "image", file.generic_string().c_str());
+    if (!on) d.act.ok = false;
     return doc_acted(d) && on ? on : 0;
   }
   // A pen's CSS moves the letters of the text layer picked, or of a new text

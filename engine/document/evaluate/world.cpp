@@ -88,7 +88,7 @@ const std::vector<double>& doc_related_all(Doc& d, int by, double t) {
   // A relation asked for while it is being worked out, because its script read
   // a layer that one of its own layers leads to, gives nothing: those layers
   // show what is under it.
-  static std::set<int> working;
+  thread_local std::set<int> working;
   if (working.count(by)) return k.values;
   struct Working {
     int by;

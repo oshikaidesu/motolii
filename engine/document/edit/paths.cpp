@@ -150,6 +150,7 @@ int doc_extract_sound(Doc& d, int layer) {
       made && doc_set(d, made, "visible", 0) &&
       doc_say(d, made, "name", (doc_name(d, layer) + " (sound)").c_str()) &&
       doc_set(d, layer, "volume", 0);
+  if (!ok) d.act.ok = false;
   return doc_acted(d) && ok ? made : 0;
 }
 

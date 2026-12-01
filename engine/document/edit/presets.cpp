@@ -55,9 +55,20 @@ bool doc_preset_attach(Doc& d, const char* path, bool read_only) {
     read_only = false;
   }
   sqlite3_close(old);
+  auto uri_escape = [](const std::string& raw) {
+    std::string out;
+    out.reserve(raw.size());
+    for (const char c : raw) {
+      if (c == '%') out += "%25";
+      else if (c == '?') out += "%3F";
+      else if (c == '#') out += "%23";
+      else out.push_back(c);
+    }
+    return out;
+  };
   char* attach =
       read_only ? sqlite3_mprintf("attach database 'file:%q?mode=ro' as preset",
-                                  at.c_str())
+                                  uri_escape(at).c_str())
                 : sqlite3_mprintf("attach database %Q as preset", at.c_str());
   const bool ok =
       sqlite3_exec(d.file, attach, nullptr, nullptr, nullptr) == SQLITE_OK;
@@ -86,6 +97,7 @@ void doc_preset_detach(Doc& d) {
 // matches no path.
 std::pair<std::string, std::string> doc_preset_roots() {
   const auto at = doc_folders("looks");
+  if (at.empty()) return {"\x01", "\x01"};
   return {at[0].parent_path().generic_string() + "/",
           at.size() > 1 ? at[1].parent_path().generic_string() + "/"
                         : std::string("\x01")};
@@ -262,9 +274,10 @@ int doc_preset_paste(Doc& d, const char* path, double now, const char* also,
                      "and name in ('start', 'kind') and at = 0",
                      -1, &q, nullptr);
   while (q && sqlite3_step(q) == SQLITE_ROW) {
-    if (std::string((const char*)sqlite3_column_text(q, 0)) == "start")
+    const char* col = (const char*)sqlite3_column_text(q, 0);
+    if (col && std::string(col) == "start")
       was = sqlite3_column_double(q, 1);
-    else
+    else if (col)
       kind = true;
   }
   sqlite3_finalize(q);
@@ -336,7 +349,9 @@ bool doc_preset_keep(Doc& d, int layer, const std::string& name,
   if (name.empty() || name.find_first_of("/\\:") != std::string::npos)
     return d.error = "a preset's name is a file's name", false;
   std::error_code wrong;
-  const std::filesystem::path dir = doc_folders("looks").back();
+  const auto folders = doc_folders("looks");
+  if (folders.empty()) return d.error = "no looks folder available", false;
+  const std::filesystem::path dir = folders.back();
   std::filesystem::create_directories(dir, wrong);
   // For an effect's card, append the first number that makes the name unused,
   // so that each save is another preset.
@@ -367,7 +382,8 @@ int doc_pack(Doc& d, const std::string& folder, const std::string& name) {
            sqlite3_mprintf("select distinct value from keyframe where name = "
                            "'file' and typeof(value) = 'text'"),
            [&](sqlite3_stmt* q) {
-             files.push_back((const char*)sqlite3_column_text(q, 0));
+             if (const char* txt = (const char*)sqlite3_column_text(q, 0))
+               files.push_back(txt);
            });
   const auto roots = doc_preset_roots();
   sqlite3* pack = nullptr;

@@ -57,8 +57,8 @@ void told_properties(Rebuild& rebuild) {
           "layer",
           doc_making),
       [&](sqlite3_stmt* row) {
-        told[sqlite3_column_int(row, 0)] =
-            (const char*)sqlite3_column_text(row, 1);
+        const char* txt = (const char*)sqlite3_column_text(row, 1);
+        told[sqlite3_column_int(row, 0)] = txt ? txt : "";
       });
 }
 

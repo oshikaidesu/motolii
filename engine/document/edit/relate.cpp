@@ -129,6 +129,7 @@ bool doc_free(Doc& d, int layer, int by, double now, bool stay,
                base.c_str()));
     doc_forget(d);
   }
+  if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;
 }
 bool doc_picks(Doc& d, int by, int layer) {
@@ -191,6 +192,7 @@ bool doc_relate(Doc& d, int by, const char* ids, double now) {
       ok = ok && (!doc_knows(d, t, n) ||
                   doc_set(d, t, (std::string(n) + "_by").c_str(), by));
   }
+  if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;
 }
 bool doc_lead(Doc& d, int by, int leader, double now) {
@@ -242,6 +244,7 @@ bool doc_lead(Doc& d, int by, int leader, double now) {
                      off, t, name, t, name, off, t, name));
     doc_forget(d);
   }
+  if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;
 }
 bool doc_release(Doc& d, int by, double now) {
@@ -261,6 +264,7 @@ bool doc_release(Doc& d, int by, double now) {
   for (const int t : all)
     if (ok && t) ok = doc_free(d, t, by, now, true, &shown[t]);
   ok = ok && doc_remove(d, by);
+  if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;
 }
 
