@@ -46,7 +46,7 @@ void screen_framed(std::string& code) {
   if (!std::regex_search(
           code, way,
           std::regex(
-              R"(@fragment\s+fn\s+\w+\s*\([^)]*@location\(0\)\s+(\w+)\s*:\s*vec2(?:f|<f32>)[^)]*\)[^{]*\{)")))
+              R"(@fragment\s+fn\s+\w+\s*\([^)]*@location\(0u?\)\s+(\w+)\s*:\s*vec2(?:f|<f32>)[^)]*\)[^{]*\{)")))
     return;
   const std::string k = parameters[1], built = parameters[2], uv = way[1];
   std::string head = way.str();
