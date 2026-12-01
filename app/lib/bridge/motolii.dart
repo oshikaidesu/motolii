@@ -1,12 +1,13 @@
 // The app's side of the engine's C API (engine/motolii.h), via dart:ffi.
 import 'package:motolii/storage/host_platform.dart'
-    show slashed, userHomeFolder;
+    show slashed, userCacheFolder;
 
 import 'dart:async';
 import 'dart:convert' show jsonDecode;
 import 'dart:developer' show log;
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:isolate';
 
@@ -91,9 +92,23 @@ Future<List<String>> _mediaSaid(String lib, String file) {
 /// Duration in seconds. 0 for images or unreadable files.
 Future<double> mediaSecondsOf(String lib, String file) async =>
     switch (await _mediaSaid(lib, file)) {
-      final s when s.length >= 5 => double.parse(s[3]),
+      final s when s.length >= 5 => double.tryParse(s[3]) ?? 0,
       _ => 0,
     };
+
+({int wide, int high, double seconds, double rate})? _parseDocFacts(
+  List<String> said,
+) {
+  if (said.length < 4) return null;
+  final wide = int.tryParse(said[0]),
+      high = int.tryParse(said[1]),
+      seconds = double.tryParse(said[2]),
+      rate = double.tryParse(said[3]);
+  if (wide == null || high == null || seconds == null || rate == null) {
+    return null;
+  }
+  return (wide: wide, high: high, seconds: seconds, rate: rate);
+}
 
 /// Reads a project's properties without opening it. Writes its preview to [png].
 Future<({int wide, int high, double seconds, double rate})?> docFactsOf(
@@ -102,14 +117,7 @@ Future<({int wide, int high, double seconds, double rate})?> docFactsOf(
   String png,
 ) => askEngine(lib, [doc, png], (b, w) {
   final said = b.motolii_doc_properties(w[0], w[1]).toDartString().split(' ');
-  return said.length < 4
-      ? null
-      : (
-          wide: int.parse(said[0]),
-          high: int.parse(said[1]),
-          seconds: double.parse(said[2]),
-          rate: double.parse(said[3]),
-        );
+  return _parseDocFacts(said);
 });
 
 /// Reads properties for many projects in a single isolate so the native library
@@ -129,14 +137,7 @@ docFactsBatch(String lib, List<({String doc, String png})> items) {
               )
               .toDartString()
               .split(' ');
-          return said.length < 4
-              ? null
-              : (
-                  wide: int.parse(said[0]),
-                  high: int.parse(said[1]),
-                  seconds: double.parse(said[2]),
-                  rate: double.parse(said[3]),
-                );
+          return _parseDocFacts(said);
         }),
     ];
   });
@@ -145,7 +146,8 @@ docFactsBatch(String lib, List<({String doc, String png})> items) {
 Future<String> mediaInfoOf(String lib, String file) async {
   final said = await _mediaSaid(lib, file);
   if (said.length < 5) return '';
-  final rate = double.parse(said[2]), seconds = double.parse(said[3]);
+  final rate = double.tryParse(said[2]) ?? 0,
+      seconds = double.tryParse(said[3]) ?? 0;
   return [
     if (said[0] != '0') '${said[0]} × ${said[1]}',
     if (rate > 0)
@@ -158,7 +160,7 @@ Future<String> mediaInfoOf(String lib, String file) async {
 /// IRIS photosensitivity check (motolii_flashes, another isolate).
 /// Returns failing stretches as (from, to) in seconds. Empty = passes. Null = unreadable.
 Future<List<(double, double)>?> flashesOf(String lib, String video) async {
-  final folder = '$userHomeFolder/Library/Caches/Motolii/flashes';
+  final folder = '$userCacheFolder/flashes';
   final written = await askEngine(lib, [
     video,
     folder,
@@ -179,10 +181,19 @@ Future<List<(double, double)>?> flashesOf(String lib, String video) async {
     final at = [
       for (final s
           in (frames['TimeStampString'] as List? ?? const []).cast<String>())
-        s.split(':').fold<double>(0, (a, p) => a * 60 + double.parse(p)),
+        s
+            .split(':')
+            .fold<double>(0, (a, p) => a * 60 + (double.tryParse(p) ?? 0)),
     ];
+    final count = [
+      n.length,
+      luminance.length,
+      red.length,
+      pattern.length,
+      at.length,
+    ].reduce(math.min);
     final fails = <(double, double)>[];
-    for (var i = 0; i < n.length; i++) {
+    for (var i = 0; i < count; i++) {
       if (luminance[i] < 2 && red[i] < 2 && pattern[i] < 1) continue;
       if (fails.isNotEmpty &&
           i > 0 &&

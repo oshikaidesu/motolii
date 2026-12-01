@@ -14,7 +14,13 @@ Map<String, KeyframeState> keyframeMarks(WorkspaceController ws, int? id) {
   final at = drawnTime(ws);
   final marks = {
     for (final MapEntry(:key, :value) in keyableValuesOf(ws, t).entries)
-      key: KeyframeState.values[keyedStateAt(ws, t, value, at)],
+      key:
+          KeyframeState.values[keyedStateAt(
+            ws,
+            t,
+            value,
+            at,
+          ).clamp(0, KeyframeState.values.length - 1)],
   };
   // A property's mark is the strongest mark among its values: a keyframe on any of them marks the property as animated.
   final props = <String, KeyframeState>{};

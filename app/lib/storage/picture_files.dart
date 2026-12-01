@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:motolii/storage/host_platform.dart' show homeFolder;
+import 'package:motolii/storage/host_platform.dart' show userCacheFolder;
 
 import 'package:crypto/crypto.dart' show sha1;
 
@@ -14,7 +14,7 @@ import 'package:motolii/storage/json_file.dart' show fileKeep;
 /// built (engine/deps/likeness_models.py), otherwise null. Without a model the maps use tiny colours
 /// (ImageFeatures.tiny).
 String? likenessModel(String name) {
-  final f = '$homeFolder/Library/Caches/Motolii/models/$name.onnx';
+  final f = '$userCacheFolder/models/$name.onnx';
   return File(f).existsSync() ? f : null;
 }
 
@@ -23,18 +23,17 @@ int lastChangedMicros(String path) =>
 
 Future<Uint8List> readPictureBytes(String path) => File(path).readAsBytes();
 
-/// The cache file for an image's feature vector, in ~/Library/Caches/Motolii/looks.
+/// The cache file for an image's feature vector, in the per-user Motolii cache's `looks` folder.
 /// [key] combines the model, the image and when it was drawn. [featuresKept] returns null when nothing is cached.
-File _look(String key) => File(
-  '$homeFolder/Library/Caches/Motolii/looks/${sha1.convert(utf8.encode(key))}.f32',
-);
+File _look(String key) =>
+    File('$userCacheFolder/looks/${sha1.convert(utf8.encode(key))}.f32');
 
 Float32List? featuresKept(String key) {
   try {
     final had = _look(key).readAsBytesSync();
     return had.isEmpty || had.length % 4 != 0
         ? null
-        : had.buffer.asFloat32List();
+        : had.buffer.asFloat32List(had.offsetInBytes, had.lengthInBytes ~/ 4);
   } catch (_) {
     return null;
   }

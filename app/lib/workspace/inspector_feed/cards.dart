@@ -30,11 +30,18 @@ List<CardDeclaration>? valueCards(WorkspaceController ws, int? id) {
   final shape =
       '${layerCardsOf(ws, t)}|${ws.layers.map((l) => l.name).join(',')}';
   final project = openProjectToken(ws);
+  if (_cardsMade.isNotEmpty &&
+      !identical(_cardsMade.values.first.$3, project)) {
+    _cardsMade.clear();
+  }
   final made = _cardsMade[t];
   if (made != null && made.$1 == shape && identical(made.$3, project)) {
     return made.$2;
   }
   final cards = _makeCards(ws, t);
+  if (_cardsMade.length >= 64) {
+    _cardsMade.remove(_cardsMade.keys.first);
+  }
   _cardsMade[t] = (shape, cards, project);
   return cards;
 }
@@ -159,7 +166,11 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
     final sh = shownFactOf(ws, n),
         shownLabel = usSpelling(
           sh?.label ??
-              n.replaceAll('_', ' ').replaceRange(0, 1, n[0].toUpperCase()),
+              (n.isEmpty
+                  ? ''
+                  : n
+                        .replaceAll('_', ' ')
+                        .replaceRange(0, 1, n[0].toUpperCase())),
         ),
         weight = weightOf(weights, n);
     if (sh?.look == 'thing') {
@@ -304,10 +315,13 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
 
   // An ISF colour input is stored by the engine as three numbers (_x, _y, _z) plus an alpha.
   Parameter colour(String base, {bool advanced = false, String? fold}) {
-    final xLabel = shownFactOf(ws, '${base}_x')!.label;
+    final xLabel = shownFactOf(ws, '${base}_x')?.label ?? base;
+    final label = xLabel.length >= 2
+        ? xLabel.substring(0, xLabel.length - 2)
+        : xLabel;
     return Parameter(
       id: base,
-      label: xLabel.substring(0, xLabel.length - 2),
+      label: label,
       look: ParameterLook.color,
       unit: 'colours',
       advanced: advanced,

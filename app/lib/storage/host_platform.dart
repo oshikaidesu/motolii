@@ -34,11 +34,12 @@ String get userHomeFolder => homeFolder ?? slashed(Directory.systemTemp.path);
 String get userCacheFolder {
   if (Platform.isMacOS) return '$userHomeFolder/Library/Caches/Motolii';
   if (Platform.isWindows) {
-    final local = Platform.environment['LOCALAPPDATA'];
+    final local =
+        Platform.environment['LOCALAPPDATA'] ?? Platform.environment['APPDATA'];
     final base = (local != null && local.isNotEmpty)
         ? slashed(local)
         : userHomeFolder;
-    return '$base/Motolii';
+    return '$base/Motolii/Cache';
   }
   final xdg = Platform.environment['XDG_CACHE_HOME'];
   final base = (xdg != null && xdg.isNotEmpty)

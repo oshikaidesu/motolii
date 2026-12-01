@@ -1,6 +1,5 @@
 // Help menu targets: README path, crash logs folder, and issue tracker URL.
-import 'package:motolii/storage/host_platform.dart'
-    show homeFolder, hostIsMacOS;
+import 'package:motolii/storage/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
 import 'package:motolii/workspace/state/engine_access.dart' show engineFolder;
 
@@ -8,9 +7,7 @@ import 'package:motolii/workspace/state/engine_access.dart' show engineFolder;
 String helpReadmePath() => '${parentFolderOf(engineFolder())}/README.md';
 
 /// Folder where engine crash reports and diagnostic logs are stored.
-String crashLogsFolder() => hostIsMacOS
-    ? '$homeFolder/Library/Caches/Motolii'
-    : '$homeFolder/.motolii/logs';
+String crashLogsFolder() => userCacheFolder;
 
 /// Public issue tracker URL for beta bug reports.
 const String issueReportUrl =

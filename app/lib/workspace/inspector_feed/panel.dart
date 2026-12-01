@@ -458,8 +458,11 @@ class _InspectorPanelState extends State<InspectorPane> {
         together: (tells) {
           // (one step, asked without waiting: begun and ended in the engine's queue around what is told)
           groupBegin(ws);
-          tells();
-          ws.after(_stepEnd = groupEnd(ws));
+          try {
+            tells();
+          } finally {
+            ws.after(_stepEnd = groupEnd(ws));
+          }
         },
         // (the engine answers the step's end once it has taken it, its snapshots read first)
         whenTaken: (taken) =>

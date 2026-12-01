@@ -7,7 +7,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/painting.dart' show FileImage, ImageProvider;
 
-import 'package:motolii/storage/host_platform.dart' show hostIsWindows;
+import 'package:motolii/storage/host_platform.dart'
+    show hostIsWindows, userCacheFolder;
 
 /// Returns a Flutter [ImageProvider] for a local image file if it exists, or
 /// null so UI panes never import `dart:io` directly.
@@ -55,16 +56,7 @@ bool fileExistsOnDisk(String path) {
 String defaultRouterModelPath() {
   final override = Platform.environment['MOTOLII_ROUTER_MODEL']?.trim();
   if (override != null && override.isNotEmpty) return override;
-  final home = Platform.environment['HOME'] ?? '';
-  if (Platform.isMacOS && home.isNotEmpty) {
-    return '$home/Library/Caches/Motolii/models/multilingual_e5_small_int8.onnx';
-  }
-  if (Platform.isWindows) {
-    final local = Platform.environment['LOCALAPPDATA'] ?? home;
-    return '$local/Motolii/models/multilingual_e5_small_int8.onnx';
-  }
-  final xdg = Platform.environment['XDG_CACHE_HOME'] ?? '$home/.cache';
-  return '$xdg/motolii/models/multilingual_e5_small_int8.onnx';
+  return '$userCacheFolder/models/multilingual_e5_small_int8.onnx';
 }
 
 List<String>? _cachedSystemFonts;
@@ -352,6 +344,13 @@ List<String> listProjectFonts(String? documentFolder) {
   return found;
 }
 
+bool _isSafeSkillDirName(String name) =>
+    name.isNotEmpty &&
+    name != '.' &&
+    name != '..' &&
+    !name.contains('/') &&
+    !name.contains(r'\');
+
 /// Copies bundled skills from `<shelvesDir>/skills/` into the standard
 /// discovery directories inside [ownDir] (`.agents/skills`, `.claude/skills`,
 /// `.cursor/skills`) so any ACP agent sees them automatically. Previously
@@ -374,7 +373,7 @@ void syncAgentSkills(String shelvesDir, String ownDir) {
     if (manifest.existsSync()) {
       for (final old in manifest.readAsLinesSync()) {
         final name = old.trim();
-        if (name.isEmpty || current.contains(name)) continue;
+        if (!_isSafeSkillDirName(name) || current.contains(name)) continue;
         final stale = Directory('$root/$name');
         if (stale.existsSync()) stale.deleteSync(recursive: true);
       }
@@ -415,7 +414,7 @@ void pruneBundledAgentSkills(String ownDir) {
     try {
       for (final old in manifest.readAsLinesSync()) {
         final name = old.trim();
-        if (name.isEmpty) continue;
+        if (!_isSafeSkillDirName(name)) continue;
         final stale = Directory('$root/$name');
         if (stale.existsSync()) stale.deleteSync(recursive: true);
       }
