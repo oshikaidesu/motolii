@@ -41,12 +41,17 @@ std::filesystem::path cache_file(const Canvas2D* d, int at) {
   return cache_dir() / name;
 }
 
-// The queue of frames waiting to be compressed and written, with its lock and
-// the condition that wakes the writer thread.
-std::mutex cache_writing_lock;
-std::condition_variable cache_writing_wake;
-std::deque<std::pair<std::filesystem::path, std::vector<uint8_t>>>
-    cache_writing;
+// Heap-allocated writer state so the detached background compressor thread
+// never touches destroyed mutex/cv/deque objects during process shutdown.
+struct CacheWriterState {
+  std::mutex lock;
+  std::condition_variable wake;
+  std::deque<std::pair<std::filesystem::path, std::vector<uint8_t>>> queue;
+};
+CacheWriterState& cache_writer() {
+  static auto* s = new CacheWriterState;
+  return *s;
+}
 // A pending readback of a cached frame's texture: the buffer, the size, the row
 // length in bytes and the file to write to.
 struct CacheReadBack {
@@ -281,12 +286,13 @@ const std::filesystem::path& cache_dir() {
 void cache_write(std::filesystem::path file, std::vector<uint8_t> pixels) {
   static std::once_flag started;
   std::call_once(started, [] {
-    std::thread([] {
+    CacheWriterState* w = &cache_writer();
+    std::thread([w] {
       for (;;) {
-        std::unique_lock<std::mutex> hold(cache_writing_lock);
-        cache_writing_wake.wait(hold, [] { return !cache_writing.empty(); });
-        auto job = std::move(cache_writing.front());
-        cache_writing.pop_front();
+        std::unique_lock<std::mutex> hold(w->lock);
+        w->wake.wait(hold, [w] { return !w->queue.empty(); });
+        auto job = std::move(w->queue.front());
+        w->queue.pop_front();
         hold.unlock();
         std::vector<uint8_t> packed(ZSTD_compressBound(job.second.size()));
         const size_t n = ZSTD_compress(packed.data(), packed.size(),
@@ -316,11 +322,18 @@ void cache_write(std::filesystem::path file, std::vector<uint8_t> pixels) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     });
   });
+  CacheWriterState& w = cache_writer();
   {
-    std::lock_guard<std::mutex> hold(cache_writing_lock);
-    cache_writing.push_back({std::move(file), std::move(pixels)});
+    std::lock_guard<std::mutex> hold(w.lock);
+    // Bound queued uncompressed frames so rapid 4K scrubbing cannot OOM.
+    constexpr size_t kMaxQueuedFrames = 32;
+    while (w.queue.size() >= kMaxQueuedFrames) {
+      w.queue.pop_front();
+      --cache_unwritten;
+    }
+    w.queue.push_back({std::move(file), std::move(pixels)});
   }
-  cache_writing_wake.notify_one();
+  w.wake.notify_one();
 }
 
 bool cache_read(const std::filesystem::path& file, std::vector<uint8_t>& pixels,
@@ -354,7 +367,7 @@ void cache_drop(Stage& s, Canvas2D* d) {
   if (!d->cached.empty()) interop::invalidate_textures(s.engine);
   for (auto& [at, texture] : d->cached) {
     if (texture) s.engine->destroy(texture);
-    cache_bytes -= one;
+    cache_bytes = cache_bytes > one ? cache_bytes - one : 0;
   }
   d->cached.clear();
   d->ahead.clear();
