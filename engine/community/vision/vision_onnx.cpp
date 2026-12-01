@@ -162,12 +162,22 @@ bool vision_mask_onnx(const VisionSpec& spec, const uint8_t* rgba, int w, int h,
     const char* outs[] = {outName.get()};
     auto results = session->Run(Ort::RunOptions{nullptr}, ins, &inTensor, 1,
                                 outs, 1);
-    const auto outShape = results[0].GetTensorTypeAndShapeInfo().GetShape();
+    if (results.empty() || !results[0].IsTensor()) {
+      why = "ONNX model returned no tensor output";
+      return false;
+    }
+    const auto info = results[0].GetTensorTypeAndShapeInfo();
+    if (info.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT) {
+      why = "unsupported non-float32 ONNX output tensor type";
+      return false;
+    }
+    const auto outShape = info.GetShape();
     const float* raw = results[0].GetTensorData<float>();
     int oh = 0, ow = 0, oc = 1;
     bool outNhwc = false;
     if (outShape.size() == 4) {
-      if (outShape[3] == 1 || outShape[3] == 3) {
+      if (outShape[3] >= 1 && outShape[3] <= 4 && outShape[1] > 4 &&
+          outShape[2] > 4) {
         outNhwc = true;
         oh = (int)outShape[1], ow = (int)outShape[2], oc = (int)outShape[3];
       } else {
@@ -178,7 +188,7 @@ bool vision_mask_onnx(const VisionSpec& spec, const uint8_t* rgba, int w, int h,
     } else if (outShape.size() == 2) {
       oh = (int)outShape[0], ow = (int)outShape[1], oc = 1;
     }
-    if (oh <= 0 || ow <= 0) {
+    if (oh <= 0 || ow <= 0 || oc <= 0) {
       why = "unsupported ONNX output shape";
       return false;
     }
@@ -232,15 +242,22 @@ void vision_mask_compose(const uint8_t* srcRgba, int w, int h,
                          float threshold, float feather, bool invert,
                          int outputMode, std::vector<uint8_t>& outRgba) {
   outRgba.resize((size_t)w * h * 4);
-  if (channels == 3 && outputMode == 2) {
+  if (outputMode == 2) {
     for (size_t i = 0; i < (size_t)w * h; ++i) {
-      outRgba[4 * i + 0] =
-          (uint8_t)std::clamp((int)std::lround(data[3 * i + 0] * 255.f), 0, 255);
-      outRgba[4 * i + 1] =
-          (uint8_t)std::clamp((int)std::lround(data[3 * i + 1] * 255.f), 0, 255);
-      outRgba[4 * i + 2] =
-          (uint8_t)std::clamp((int)std::lround(data[3 * i + 2] * 255.f), 0, 255);
-      outRgba[4 * i + 3] = srcRgba[4 * i + 3];
+      if (channels >= 3) {
+        outRgba[4 * i + 0] =
+            (uint8_t)std::clamp((int)std::lround(data[channels * i + 0] * 255.f), 0, 255);
+        outRgba[4 * i + 1] =
+            (uint8_t)std::clamp((int)std::lround(data[channels * i + 1] * 255.f), 0, 255);
+        outRgba[4 * i + 2] =
+            (uint8_t)std::clamp((int)std::lround(data[channels * i + 2] * 255.f), 0, 255);
+        outRgba[4 * i + 3] = srcRgba[4 * i + 3];
+      } else {
+        const uint8_t g =
+            (uint8_t)std::clamp((int)std::lround(data[i] * 255.f), 0, 255);
+        outRgba[4 * i + 0] = outRgba[4 * i + 1] = outRgba[4 * i + 2] = g;
+        outRgba[4 * i + 3] = 255;
+      }
     }
     return;
   }

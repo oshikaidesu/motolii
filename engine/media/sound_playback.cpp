@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <map>
+#include <mutex>
 #include <string>
 
 #include "media/audio_fx.h"
@@ -21,8 +23,9 @@ namespace {
 bool heard_where(const Stage::Sound& a, double now, double* at) {
   const double t = now - a.on;
   if (t < 0.0 || (a.lasts >= 0.0 && t > a.lasts)) return false;
+  if (std::fabs(a.speed) < 1e-4) return false;
   // Support reverse playback (negative speed) cleanly within the clip range.
-  const double fast = std::max(1e-3, std::fabs(a.speed)),
+  const double fast = std::fabs(a.speed),
                into = (a.into + t) * fast;
   const double cut = a.to - a.from;
   if (a.speed < 0.0) {
@@ -80,11 +83,16 @@ void heard(const std::map<const void*, Stage::Sound>& told,
     // Create the player once per layer. It starts paused and plays only the
     // sound.
     if (!h.bin) {
+      static std::once_flag gstInitOnce;
+      std::call_once(gstInitOnce, [] { gst_init(nullptr, nullptr); });
       h.bin = gst_element_factory_make("playbin", nullptr);
       if (!h.bin) continue;
-      gchar* uri = gst_filename_to_uri(a.file.c_str(), nullptr);
-      g_object_set(h.bin, "uri", uri, "flags",
-                   0x2 /* GST_PLAY_FLAG_AUDIO: no picture */, nullptr);
+      std::error_code absErr;
+      const auto absPath = std::filesystem::absolute(a.file, absErr);
+      const std::string pathStr = absErr ? a.file : absPath.generic_string();
+      gchar* uri = gst_filename_to_uri(pathStr.c_str(), nullptr);
+      // 0x2 = GST_PLAY_FLAG_AUDIO, 0x10 = GST_PLAY_FLAG_SOFT_VOLUME (needed for macOS volume).
+      g_object_set(h.bin, "uri", uri, "flags", 0x2 | 0x10, nullptr);
       if (const std::string desc = audio_fx_gst(a.audio_fx); !desc.empty()) {
         GError* err = nullptr;
         if (GstElement* filter =

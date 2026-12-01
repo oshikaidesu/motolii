@@ -152,14 +152,27 @@ bool video_show_copied(Stage& s, Video* v) {
                               TextureSampler::WrapMode::CLAMP_TO_EDGE);
   // Uploads one plane, packed without the decoder's row padding.
   const auto up = [&](Texture* t, int plane, int pw, int ph, int bytes,
-                      Texture::Format as) {
+                      Texture::Format as, bool premulRgba = false) {
     auto* copy = (uint8_t*)std::malloc((size_t)pw * ph * bytes);
     const uint8_t* from =
         (const uint8_t*)GST_VIDEO_FRAME_PLANE_DATA(&frame, plane);
     const int stride = GST_VIDEO_FRAME_PLANE_STRIDE(&frame, plane);
-    for (int y = 0; y < ph; ++y)
-      std::memcpy(copy + (size_t)y * pw * bytes, from + (size_t)y * stride,
-                  (size_t)pw * bytes);
+    for (int y = 0; y < ph; ++y) {
+      uint8_t* dst = copy + (size_t)y * pw * bytes;
+      const uint8_t* src = from + (size_t)y * stride;
+      if (premulRgba && bytes == 4) {
+        // flat.mat expects premultiplied sRGB when filmed == 0.
+        for (int x = 0; x < pw; ++x) {
+          const uint32_t a = src[4 * x + 3];
+          dst[4 * x + 0] = (uint8_t)((src[4 * x + 0] * a + 127u) / 255u);
+          dst[4 * x + 1] = (uint8_t)((src[4 * x + 1] * a + 127u) / 255u);
+          dst[4 * x + 2] = (uint8_t)((src[4 * x + 2] * a + 127u) / 255u);
+          dst[4 * x + 3] = (uint8_t)a;
+        }
+      } else {
+        std::memcpy(dst, src, (size_t)pw * bytes);
+      }
+    }
     t->setImage(
         *s.engine, 0,
         Texture::PixelBufferDescriptor(
@@ -175,7 +188,7 @@ bool video_show_copied(Stage& s, Video* v) {
                         .format(Texture::InternalFormat::RGBA8)
                         .build(*s.engine);
     }
-    up(v->cpuLight, 0, w, h, 4, Texture::Format::RGBA);
+    up(v->cpuLight, 0, w, h, 4, Texture::Format::RGBA, /*premulRgba=*/true);
     gst_video_frame_unmap(&frame);
     v->look->setParameter("filmed", 0.f);
     v->look->setParameter("picture", v->cpuLight, smooth);
@@ -255,6 +268,11 @@ bool video_show(Stage& s, Video* v) {
       what.nextInChain = &from.chain;
       WGPUSharedTextureMemory memory = wgpuDeviceImportSharedTextureMemory(
           (WGPUDevice)interop::device(engine), &what);
+      if (!memory) {
+        CFRelease(surface);
+        --video_shared;
+        return;
+      }
       WGPUTextureDescriptor like{};
       like.size = {w, h, 1};
       // Luma plus chroma at half the size, which is what the decoder produces.
@@ -264,6 +282,12 @@ bool video_show(Stage& s, Video* v) {
       like.mipLevelCount = 1;
       like.sampleCount = 1;
       WGPUTexture shared = wgpuSharedTextureMemoryCreateTexture(memory, &like);
+      if (!shared) {
+        wgpuSharedTextureMemoryRelease(memory);
+        CFRelease(surface);
+        --video_shared;
+        return;
+      }
       // Access is never ended while the surface is shared. The decoder writes a
       // surface only while nobody holds its frame, and the frame being shown is
       // held.

@@ -127,8 +127,9 @@ std::string audio_fx_gst(const std::string& spec) {
     } else if (key == "comp" || key == "compress") {
       const double thresh = std::clamp(nums.size() > 0 ? nums[0] : 0.4, 0.05, 1.0);
       const double ratio = std::clamp(nums.size() > 1 ? nums[1] : 4.0, 1.0, 20.0);
+      // GStreamer audiodynamic compressor uses slope (1/ratio: 0.25 = 4:1 compression).
       elems.push_back("audiodynamic characteristics=soft-knee mode=compressor "
-                      "threshold=" + fmt(thresh) + " ratio=" + fmt(ratio));
+                      "threshold=" + fmt(thresh) + " ratio=" + fmt(1.0 / ratio));
     } else if (key == "pan") {
       const double p = std::clamp(nums.size() > 0 ? nums[0] : 0.0, -1.0, 1.0);
       elems.push_back("audiopanorama panorama=" + fmt(p));
@@ -146,7 +147,12 @@ std::string audio_fx_gst(const std::string& spec) {
 std::string audio_fx_ffmpeg(const std::string& spec) {
   const std::string raw = expand_preset(spec);
   if (raw.empty()) return "";
-  if (raw.rfind("af:", 0) == 0) return trim(raw.substr(3));
+  if (raw.rfind("af:", 0) == 0) {
+    // Reject shell metacharacters since ffmpeg filter_complex runs in double quotes.
+    std::string pass = trim(raw.substr(3));
+    if (pass.find_first_of("\"`$\n\r\\") != std::string::npos) return "";
+    return pass;
+  }
   if (raw.rfind("gst:", 0) == 0) return "";
 
   std::vector<std::string> filters;

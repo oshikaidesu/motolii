@@ -38,21 +38,23 @@ std::vector<MidiEvent> midi_events(const char* file) {
     GstMapInfo map;
     if (b && GST_BUFFER_PTS_IS_VALID(b) &&
         gst_buffer_map(b, &map, GST_MAP_READ)) {
-      const int status = map.size >= 2 ? map.data[0] & 0xf0 : 0;
-      const double at = (double)GST_BUFFER_PTS(b) / (double)GST_SECOND;
-      const int ch = map.data[0] & 0x0f;
-      if ((status == 0x80 || status == 0x90) && map.size >= 3)
-        events.push_back({at, status == 0x90 && map.data[2] > 0, ch,
-                          map.data[1], map.data[2], 0});
-      else if (status == 0xB0 && map.size >= 3)
-        events.push_back({at, false, ch, map.data[1], map.data[2], 1});
-      else if (status == 0xE0 && map.size >= 3)
-        events.push_back({at, false, ch, 0,
-                          (int)map.data[1] | ((int)map.data[2] << 7), 2});
-      else if (status == 0xD0 && map.size >= 2)
-        events.push_back({at, false, ch, 0, map.data[1], 3});
-      else if (status == 0xC0 && map.size >= 2)
-        events.push_back({at, false, ch, map.data[1], 0, 4});
+      if (map.size >= 2) {
+        const int status = map.data[0] & 0xf0;
+        const double at = (double)GST_BUFFER_PTS(b) / (double)GST_SECOND;
+        const int ch = map.data[0] & 0x0f;
+        if ((status == 0x80 || status == 0x90) && map.size >= 3)
+          events.push_back({at, status == 0x90 && map.data[2] > 0, ch,
+                            map.data[1], map.data[2], 0});
+        else if (status == 0xB0 && map.size >= 3)
+          events.push_back({at, false, ch, map.data[1], map.data[2], 1});
+        else if (status == 0xE0 && map.size >= 3)
+          events.push_back({at, false, ch, 0,
+                            (int)map.data[1] | ((int)map.data[2] << 7), 2});
+        else if (status == 0xD0 && map.size >= 2)
+          events.push_back({at, false, ch, 0, map.data[1], 3});
+        else if (status == 0xC0 && map.size >= 2)
+          events.push_back({at, false, ch, map.data[1], 0, 4});
+      }
       gst_buffer_unmap(b, &map);
     }
     gst_sample_unref(got);

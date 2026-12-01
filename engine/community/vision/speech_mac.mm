@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <tuple>
@@ -81,64 +82,82 @@ bool speech_transcribe_file(const std::string& file, const std::string& locale,
       if (!rec || !rec.isAvailable) {
         result.why = "SFSpeechRecognizer unavailable for locale";
       } else {
-        NSURL* url = [NSURL
-            fileURLWithPath:[NSString stringWithUTF8String:file.c_str()]];
-        SFSpeechURLRecognitionRequest* req =
-            [[SFSpeechURLRecognitionRequest alloc] initWithURL:url];
-        req.shouldReportPartialResults = NO;
-        if (@available(macOS 10.15, *)) {
-          if (rec.supportsOnDeviceRecognition)
-            req.requiresOnDeviceRecognition = YES;
-        }
-        dispatch_semaphore_t done = dispatch_semaphore_create(0);
-        __block BOOL finished = NO;
-        __block std::vector<SpeechWord> collected;
-        __block std::string errStr;
-        SFSpeechRecognitionTask* task = [rec
-            recognitionTaskWithRequest:req
-                         resultHandler:^(SFSpeechRecognitionResult* res,
-                                         NSError* err) {
-                           if (finished) return;
-                           if (res && res.bestTranscription) {
-                             std::vector<SpeechWord> cur;
-                             for (SFTranscriptionSegment* seg in res
-                                      .bestTranscription.segments) {
-                               SpeechWord w;
-                               w.text = seg.substring ? seg.substring.UTF8String
-                                                      : "";
-                               w.start = seg.timestamp;
-                               w.end = seg.timestamp + seg.duration;
-                               w.confidence = seg.confidence;
-                               cur.push_back(std::move(w));
-                             }
-                             collected = std::move(cur);
-                           }
-                           if (err || (res && res.isFinal)) {
-                             if (err)
-                               errStr = err.localizedDescription
-                                            ? err.localizedDescription.UTF8String
-                                            : "speech recognition error";
-                             finished = YES;
-                             dispatch_semaphore_signal(done);
-                           }
-                         }];
-        const long timedOut = dispatch_semaphore_wait(
-            done, dispatch_time(DISPATCH_TIME_NOW, 180LL * NSEC_PER_SEC));
-        if (timedOut != 0) {
-          [task cancel];
-          if (collected.empty()) errStr = "speech recognition timed out";
-        }
-        if (!collected.empty()) {
-          result.ok = true;
-          result.words = std::move(collected);
+        // Use a dedicated background queue so waiting on the main thread never deadlocks.
+        rec.queue = [[NSOperationQueue alloc] init];
+        NSString* nsPath = [NSString stringWithUTF8String:file.c_str()];
+        if (!nsPath) {
+          result.why = "invalid UTF-8 file path";
         } else {
-          result.why = errStr.empty() ? "no speech detected" : errStr;
+          NSURL* url = [NSURL fileURLWithPath:nsPath];
+          SFSpeechURLRecognitionRequest* req =
+              [[SFSpeechURLRecognitionRequest alloc] initWithURL:url];
+          req.shouldReportPartialResults = NO;
+          if (@available(macOS 10.15, *)) {
+            if (rec.supportsOnDeviceRecognition)
+              req.requiresOnDeviceRecognition = YES;
+          }
+          struct SharedState {
+            std::mutex mtx;
+            bool finished = false;
+            std::vector<SpeechWord> collected;
+            std::string errStr;
+          };
+          auto st = std::make_shared<SharedState>();
+          dispatch_semaphore_t done = dispatch_semaphore_create(0);
+          SFSpeechRecognitionTask* task = [rec
+              recognitionTaskWithRequest:req
+                           resultHandler:^(SFSpeechRecognitionResult* res,
+                                           NSError* err) {
+                             bool signal = false;
+                             {
+                               std::lock_guard<std::mutex> g(st->mtx);
+                               if (st->finished) return;
+                               if (res && res.bestTranscription) {
+                                 std::vector<SpeechWord> cur;
+                                 for (SFTranscriptionSegment* seg in res
+                                          .bestTranscription.segments) {
+                                   SpeechWord w;
+                                   w.text = seg.substring ? seg.substring.UTF8String
+                                                          : "";
+                                   w.start = seg.timestamp;
+                                   w.end = seg.timestamp + seg.duration;
+                                   w.confidence = seg.confidence;
+                                   cur.push_back(std::move(w));
+                                 }
+                                 st->collected = std::move(cur);
+                               }
+                               if (err || (res && res.isFinal)) {
+                                 if (err)
+                                   st->errStr = err.localizedDescription
+                                                    ? err.localizedDescription.UTF8String
+                                                    : "speech recognition error";
+                                 st->finished = true;
+                                 signal = true;
+                               }
+                             }
+                             if (signal) dispatch_semaphore_signal(done);
+                           }];
+          const long timedOut = dispatch_semaphore_wait(
+              done, dispatch_time(DISPATCH_TIME_NOW, 180LL * NSEC_PER_SEC));
+          if (timedOut != 0) [task cancel];
+          {
+            std::lock_guard<std::mutex> g(st->mtx);
+            st->finished = true;
+            if (timedOut != 0 && st->collected.empty())
+              st->errStr = "speech recognition timed out";
+            if (!st->collected.empty()) {
+              result.ok = true;
+              result.words = std::move(st->collected);
+            } else {
+              result.why = st->errStr.empty() ? "no speech detected" : st->errStr;
+            }
+          }
         }
       }
     }
   }
 
-  {
+  if (result.ok) {
     std::lock_guard<std::mutex> guard(lock);
     if (cache.size() > 64) cache.clear();
     cache[key] = result;

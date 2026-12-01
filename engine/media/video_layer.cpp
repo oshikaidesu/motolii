@@ -267,11 +267,18 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
                            ? gst_element_factory_make("videoconvert", nullptr)
                            : nullptr;
     v->out = GST_APP_SINK(gst_element_factory_make("appsink", nullptr));
-    if (!opens || !reads || !v->out || (cpu && !turn))
+    if (!opens || !reads || !v->out || (cpu && !v->heard && !turn)) {
+      if (opens) gst_object_unref(opens);
+      if (reads) gst_object_unref(reads);
+      if (turn) gst_object_unref(turn);
+      if (v->out) gst_object_unref(v->out);
+      gst_object_unref(v->reader);
+      delete v;
       return video_trouble =
                  "GStreamer lacks a part (filesrc, decodebin3, decodebin, "
                  "videoconvert or appsink)",
              nullptr;
+    }
     // Preserve native alpha as RGBA8 when the video stream has alpha; otherwise
     // use biplanar NV12 for zero-copy GPU sharing.
     GstCaps* wanted = gst_caps_from_string(
@@ -441,9 +448,16 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
   v->sheet->idx = {0, 1, 2, 0, 2, 3};
   v->look =
       add(s, v->sheet, flat_laid(lay, lit, wear).c_str(), {place}, 1, lit);
+  if (!v->look) {
+    gst_element_set_state(v->reader, GST_STATE_NULL);
+    if (v->held) gst_sample_unref(v->held);
+    gst_object_unref(v->reader);
+    delete v->sheet;
+    delete v;
+    return video_trouble = "flat.filamat", nullptr;
+  }
   // A solid's default surface color.
   if (lit) v->look->setParameter("surface", float3{0.f, 0.35f, 0.5f});
-  if (!v->look) return video_trouble = "flat.filamat", nullptr;
   v->look->setParameter("filmed", v->hasAlpha ? 0.f : 1.f);
   v->look->setParameter("filmRule", rule);
   v->rule = rule;
@@ -482,6 +496,16 @@ void video_off(Stage& s, Video* v) {
   s.playing.erase(v);
   s.sounding.erase(v);
   take_off(s, v->sheet);
+  if (v->sheet) {
+    if (v->sheet->vb) s.engine->destroy(v->sheet->vb);
+    if (v->sheet->ib) s.engine->destroy(v->sheet->ib);
+    for (int i = 0; i < 3; ++i)
+      if (v->sheet->object[i]) s.engine->destroy(v->sheet->object[i]);
+    delete v->sheet;
+    v->sheet = nullptr;
+  }
+  if (v->cpuLight) s.engine->destroy(v->cpuLight), v->cpuLight = nullptr;
+  if (v->cpuColour) s.engine->destroy(v->cpuColour), v->cpuColour = nullptr;
   // A surface may still be in the middle of being shared.
   s.engine->flushAndWait();
   gst_element_set_state(v->reader, GST_STATE_NULL);
@@ -578,12 +602,28 @@ void video_at(Stage& s, Video* v, float seconds) {
       // which is GStreamer's own way. The reader cannot be turned back while it
       // waits to hand a frame on, and this thread is the one that takes the
       // frames.
+      // Pass seek parameters by value so video_off() deleting `v` cannot UAF.
+      struct LoopSeek {
+        double from, to, speed;
+      };
+      auto* req = new LoopSeek{v->from, v->to, v->speed};
       gst_element_call_async(
           v->reader,
-          [](GstElement*, gpointer film) {
-            video_from((Video*)film, 0.f, false);
+          [](GstElement* el, gpointer data) {
+            auto* r = static_cast<LoopSeek*>(data);
+            const gint64 start = (gint64)(r->from * GST_SECOND);
+            const gint64 stop =
+                r->to > r->from ? (gint64)(r->to * GST_SECOND)
+                                : GST_CLOCK_TIME_NONE;
+            gst_element_seek(
+                el, r->speed, GST_FORMAT_TIME,
+                (GstSeekFlags)(GST_SEEK_FLAG_ACCURATE | GST_SEEK_FLAG_SEGMENT),
+                GST_SEEK_TYPE_SET, start,
+                stop == (gint64)GST_CLOCK_TIME_NONE ? GST_SEEK_TYPE_NONE
+                                                    : GST_SEEK_TYPE_SET,
+                stop);
           },
-          v, nullptr);
+          req, [](gpointer data) { delete static_cast<LoopSeek*>(data); });
       continue;
     }
     if (g_get_monotonic_time() >= until) break;
