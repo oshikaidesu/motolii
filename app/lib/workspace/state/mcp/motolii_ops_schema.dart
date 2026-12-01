@@ -986,65 +986,86 @@ OpsValidationResult validateAndNormalizeOps(
       }
     }
 
-    // Normalize inline `keys`.
-    final nextKeys = <PanelKeySpec>[];
-    for (var i = 0; i < o.keys.length; i++) {
-      final k = o.keys[i];
-      if (!k.at.isFinite || !k.value.isFinite) {
-        errors.add('$path.keys[$i]: keyframe time and value must be finite.');
-        continue;
+    ({String prop, double? value})? validateKey(
+      String keyPath,
+      String rawName,
+      double? at,
+      double? rawVal,
+      String? layerKind,
+    ) {
+      if ((at != null && !at.isFinite) ||
+          (rawVal != null && !rawVal.isFinite)) {
+        errors.add('$keyPath: keyframe time and value must be finite.');
+        return null;
       }
-      final prop = canonicalPropName(k.name, layerKind: opLayerKind);
-      if (prop != k.name) normalized.add('${k.name}->$prop');
-      var keyVal = k.value;
+      final prop = canonicalPropName(rawName, layerKind: layerKind);
+      if (prop != rawName) normalized.add('$rawName->$prop');
+      var keyVal = rawVal;
       if (!isDynamicEngineProp(prop)) {
         final spec = motoliiPropSpecs[prop];
         if (spec == null) {
           final hint = _closestMatch(prop, motoliiPropSpecs.keys);
           errors.add(
-            '$path.keys[$i]: unknown property "${k.name}".'
+            '$keyPath: unknown property "$rawName".'
             '${hint != null ? ' Did you mean "$hint"?' : ''}',
           );
-          continue;
+          return null;
         }
-        if (spec.isWord) {
+        if (spec.isWord || !spec.keyframeable) {
           errors.add(
-            '$path.keys[$i]: string property "$prop" cannot be keyframed (set it in props instead).',
+            '$keyPath: property "$prop" is not keyframeable (set it in props instead).',
           );
-          continue;
+          return null;
         }
-        if (!spec.keyframeable) {
+        if (layerKind != null && !spec.kinds.contains(layerKind)) {
           errors.add(
-            '$path.keys[$i]: property "$prop" is not keyframeable (set it in props instead).',
+            '$keyPath: property "$prop" is not valid on kind "$layerKind".',
           );
-          continue;
+          return null;
         }
-        if (opLayerKind != null && !spec.kinds.contains(opLayerKind)) {
-          errors.add(
-            '$path.keys[$i]: property "$prop" is not valid on kind "$opLayerKind".',
-          );
-          continue;
-        }
-        if ((prop == 'opacity' || prop == 'copy_opacity_end') &&
-            keyVal > 1.0 &&
-            keyVal <= 100.0) {
-          keyVal = double.parse((keyVal / 100.0).toStringAsFixed(4));
-          normalized.add('$prop:${k.value}->$keyVal');
-        }
-        if ((spec.low != null && keyVal < spec.low!) ||
-            (spec.high != null && keyVal > spec.high!)) {
-          final msg =
-              '$path.keys[$i]: value $keyVal for "$prop" is outside usual range [${spec.low}..${spec.high}].';
-          if (prop == 'opacity' || prop == 'copy_opacity_end') {
-            errors.add(msg);
-            continue;
+        if (keyVal != null) {
+          if ((prop == 'opacity' || prop == 'copy_opacity_end') &&
+              keyVal > 1.0 &&
+              keyVal <= 100.0) {
+            keyVal = double.parse((keyVal / 100.0).toStringAsFixed(4));
+            normalized.add('$prop:$rawVal->$keyVal');
           }
-          warnings.add(msg);
+          if ((spec.low != null && keyVal < spec.low!) ||
+              (spec.high != null && keyVal > spec.high!)) {
+            final msg =
+                '$keyPath: value $keyVal for "$prop" is outside usual range [${spec.low}..${spec.high}].';
+            if (prop == 'opacity' || prop == 'copy_opacity_end') {
+              errors.add(msg);
+              return null;
+            }
+            warnings.add(msg);
+          }
         }
       }
-      nextKeys.add(
-        PanelKeySpec(name: prop, at: k.at, value: keyVal, ease: k.ease),
+      return (prop: prop, value: keyVal);
+    }
+
+    // Normalize inline `keys`.
+    final nextKeys = <PanelKeySpec>[];
+    for (var i = 0; i < o.keys.length; i++) {
+      final k = o.keys[i];
+      final checkedKey = validateKey(
+        '$path.keys[$i]',
+        k.name,
+        k.at,
+        k.value,
+        opLayerKind,
       );
+      if (checkedKey != null) {
+        nextKeys.add(
+          PanelKeySpec(
+            name: checkedKey.prop,
+            at: k.at,
+            value: checkedKey.value!,
+            ease: k.ease,
+          ),
+        );
+      }
     }
 
     // Normalize flat `set` / `say` / `key` ops.
@@ -1076,35 +1097,10 @@ OpsValidationResult validateAndNormalizeOps(
         clearValue = true;
       }
     } else if (nextOp == 'key' && o.name.isNotEmpty) {
-      final prop = canonicalPropName(o.name, layerKind: opLayerKind);
-      if (prop != o.name) normalized.add('${o.name}->$prop');
-      nextName = prop;
-      if ((o.at != null && !o.at!.isFinite) ||
-          (o.value != null && !o.value!.isFinite)) {
-        errors.add('$path: keyframe time and value must be finite.');
-      } else if (!isDynamicEngineProp(prop)) {
-        final spec = motoliiPropSpecs[prop];
-        if (spec == null) {
-          final hint = _closestMatch(prop, motoliiPropSpecs.keys);
-          errors.add(
-            '$path: unknown keyframe property "${o.name}".'
-            '${hint != null ? ' Did you mean "$hint"?' : ''}',
-          );
-        } else if (spec.isWord || !spec.keyframeable) {
-          errors.add(
-            '$path: property "$prop" is not keyframeable (use set/props instead).',
-          );
-        } else if (o.value != null &&
-            ((spec.low != null && o.value! < spec.low!) ||
-                (spec.high != null && o.value! > spec.high!))) {
-          final msg =
-              '$path: value ${o.value} for "$prop" is outside usual range [${spec.low}..${spec.high}].';
-          if (prop == 'opacity' || prop == 'copy_opacity_end') {
-            errors.add(msg);
-          } else {
-            warnings.add(msg);
-          }
-        }
+      final checkedKey = validateKey(path, o.name, o.at, o.value, opLayerKind);
+      if (checkedKey != null) {
+        nextName = checkedKey.prop;
+        nextValue = checkedKey.value;
       }
     }
 

@@ -1956,29 +1956,21 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
                 m.later('relate', layer: relId, word: o.layers.join(' ')),
                 'relate(layer:$relId, members="${o.layers.join(' ')}")',
               );
-              for (final e in o.sayMap.entries) {
-                if (e.key == 'script' || e.key == 'name') continue;
-                sendSay(relId, e.key, e.value);
-              }
-              for (final e in o.setMap.entries) {
-                if (e.key == 'strength') continue;
-                track(
-                  m.later('set', layer: relId, name: e.key, number: e.value),
-                  'set(layer:$relId, ${e.key}=${e.value})',
-                );
-              }
-              for (final k in o.keys) {
-                track(
-                  m.later(
-                    'key',
-                    layer: relId,
-                    name: k.name,
-                    word: '${k.at}',
-                    number: k.value,
-                  ),
-                  'key(layer:$relId, ${k.name}@${k.at}=${k.value})',
-                );
-              }
+              applyInlineProps(
+                relId,
+                o.copyWith(
+                  name: '',
+                  sayMap: {
+                    for (final e in o.sayMap.entries)
+                      if (e.key != 'script' && e.key != 'name') e.key: e.value,
+                  },
+                  setMap: {
+                    for (final e in o.setMap.entries)
+                      if (e.key != 'strength') e.key: e.value,
+                  },
+                ),
+                includeRaise: false,
+              );
               if (o.layer > 0) {
                 track(
                   m.later('lead', layer: relId, number: o.layer.toDouble()),
