@@ -62,8 +62,8 @@ class TimelineHeader extends StatelessWidget {
               mid = box.maxWidth >= 820,
               slide =
                   box.maxWidth >=
-                  600; // Narrower than this, only the zoom buttons remain.
-          final narrow = box.maxWidth < 580;
+                  700; // Narrower than this, only the zoom buttons remain.
+          final narrow = box.maxWidth < 700;
           final row = Row(
             mainAxisSize: narrow ? MainAxisSize.min : MainAxisSize.max,
             children: [

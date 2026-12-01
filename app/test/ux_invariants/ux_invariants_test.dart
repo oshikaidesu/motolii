@@ -48,6 +48,7 @@ void main() {
           );
           await t.pump();
         }
+        FlutterError.onError = prev;
         expect(errors, isEmpty);
       },
     );
@@ -91,6 +92,7 @@ void main() {
         );
         await t.pump();
       }
+      FlutterError.onError = prev;
       expect(errors, isEmpty);
     });
 

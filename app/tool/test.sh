@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Fast Flutter test runner using `flutter test --no-pub` (skips pub check and unrelated/skipped suites).
 #   ./app/tool/test.sh                   tests affected by changed Dart files (via import graph reverse lookup)
 #   ./app/tool/test.sh --main            all main specification tests (excludes skipUnlessEveryTest & real-engine a11y)
