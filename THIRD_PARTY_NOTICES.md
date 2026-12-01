@@ -73,6 +73,7 @@ Each is fetched from the author's own distribution at a fixed version, and Motol
 | Work | Version | Licence | Script that fetches it | Motolii's patches |
 |---|---|---|---|---|
 | [Filament](https://github.com/google/filament) (includes Dawn and glslang) | v1.77.2 | Apache-2.0 and others | `engine/deps/filament.sh` | `engine/deps/patches/filament/`, `glslang/`, `tint/`, `dawn/` |
+| [ANGLE](https://chromium.googlesource.com/angle/angle) (the shader translator only, not libEGL/libGLESv2) | 07f9e37 (chromium/8194, 2026-11-29) | BSD-3-Clause | `engine/deps/angle.sh` | none |
 | [ThorVG](https://github.com/thorvg/thorvg) | 9203245 | MIT | `engine/deps/thorvg.sh` | `engine/deps/patches/thorvg/` |
 | [Skia](https://skia.org/) (the path part only) | chrome/m149 | BSD-3-Clause | `engine/deps/skia.sh` | none |
 | [libtess2](https://github.com/memononen/libtess2) | 8dbd648 | SGI Free Software License B 2.0 | `engine/deps/libtess2.sh` | none |

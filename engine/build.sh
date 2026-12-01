@@ -66,6 +66,7 @@ mkdir -p out
 if [ ! -f out/deps.stamp ] || [ -n "$(find build.sh deps gpu materials -newer out/deps.stamp -print -quit)" ]; then
     ./deps/filament.sh
     (cd third_party/filament_src/out/wgpu && ninja motolii_interop > /dev/null)   # gpu/CMakeLists.txt, built inside Filament's build
+    [ -f third_party/angle_src/out/translator/angle_translator.lib ] || [ -f third_party/angle_src/out/translator/angle_translator.a ] || ./deps/angle.sh
     THORVG=third_party/thorvg_src
     [ -f $THORVG/build_dawn/src/libthorvg-1.a ] || ./deps/thorvg.sh
     PKG_CONFIG_PATH=$THORVG/dawn_pc meson configure $THORVG/build_dawn -Dengines=cpu,wg -Dextra=lottie_exp   # meson falls back to the CPU engine alone when it reconfigures itself

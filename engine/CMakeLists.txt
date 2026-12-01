@@ -40,6 +40,15 @@ set(THORVG ${THIRD_PARTY}/thorvg_src)
 set(SKIA ${THIRD_PARTY}/skia_src)
 set(ABSENT_MOTION ${THIRD_PARTY}/AbsentMotion/app/src/main/cpp)
 set(IRIS ${THIRD_PARTY}/iris)
+if(WIN32)
+  set(ANGLE_TRANSLATOR_LIBRARY ${THIRD_PARTY}/angle_src/out/translator/angle_translator.lib)
+  set(SPIRV_TOOLS_LIBRARY ${FILAMENT}/out/wgpu/third_party/spirv-tools/source/SPIRV-Tools.lib)
+  set(SPIRV_TOOLS_OPT_LIBRARY ${FILAMENT}/out/wgpu/third_party/spirv-tools/source/opt/SPIRV-Tools-opt.lib)
+else()
+  set(ANGLE_TRANSLATOR_LIBRARY ${THIRD_PARTY}/angle_src/out/translator/angle_translator.a)
+  set(SPIRV_TOOLS_LIBRARY ${FILAMENT}/out/wgpu/third_party/spirv-tools/source/libSPIRV-Tools.a)
+  set(SPIRV_TOOLS_OPT_LIBRARY ${FILAMENT}/out/wgpu/third_party/spirv-tools/source/opt/libSPIRV-Tools-opt.a)
+endif()
 
 # Where the libraries the engine links come from: Homebrew's on a Mac (Brewfile); on Windows GStreamer's official
 # MSVC installer (GSTREAMER, with its pkg-config, libass) and vcpkg's x64-windows (LIBRARIES: SQLite with its session
@@ -115,7 +124,7 @@ add_library(video_cv OBJECT media/video_cv.cpp)
 target_include_directories(video_cv PRIVATE ${IRIS}/opencv_out/include/opencv4)
 
 # Shaders turned into WGSL by Filament's glslang and Dawn's Tint (ISF's GLSL, AviUtl2's HLSL).
-add_library(glsl_frontend OBJECT community/glsl/glsl_frontend.cpp)
+add_library(glsl_frontend OBJECT community/glsl/glsl_frontend.cpp community/glsl/angle_translate.cpp)
 add_library(isf_translation OBJECT community/isf/isf.cpp community/isf/isf_compile.cpp community/isf/isf_head.cpp community/isf/isf_translate.cpp)
 add_library(aviutl_translation OBJECT community/aviutl/aviutl.cpp)
 target_compile_definitions(aviutl_translation PRIVATE ENABLE_HLSL)
@@ -124,7 +133,10 @@ foreach(translation glsl_frontend isf_translation aviutl_translation)
   target_include_directories(${translation} PRIVATE
   ${FILAMENT}/third_party/libassimp/contrib/rapidjson/include ${SQLITE_INCLUDE}
   ${FILAMENT}/third_party/glslang ${FILAMENT}/third_party/spirv-tools/include ${FILAMENT}/libs/filamat/src
-  ${FILAMENT}/third_party/dawn ${FILAMENT}/third_party/dawn/include ${FILAMENT}/out/wgpu/third_party/dawn/gen)
+  ${FILAMENT}/third_party/dawn ${FILAMENT}/third_party/dawn/include ${FILAMENT}/out/wgpu/third_party/dawn/gen
+  ${THIRD_PARTY}/angle_src/include ${THIRD_PARTY}/angle_src/src
+  ${THIRD_PARTY}/angle_src/src/common/base
+  ${THIRD_PARTY}/angle_src/src/common/third_party/xxhash/src)
 endforeach()
 
 # ---- Other projects' libraries, each named once and linked by the module that uses it.
@@ -320,7 +332,9 @@ target_link_libraries(motolii_community_sites PUBLIC PkgConfig::GSTREAMER)   # a
 
 # Shared glslang preprocessor and AST reflection frontend (zero-regex GLSL analysis).
 add_library(motolii_community_glsl STATIC $<TARGET_OBJECTS:glsl_frontend>)
-target_link_libraries(motolii_community_glsl PUBLIC motolii_flags filament_libraries)
+target_link_libraries(motolii_community_glsl PUBLIC motolii_flags filament_libraries
+  ${ANGLE_TRANSLATOR_LIBRARY}
+  ${SPIRV_TOOLS_LIBRARY} ${SPIRV_TOOLS_OPT_LIBRARY})
 
 # Adapter: three code run as it is.
 add_library(motolii_community_three STATIC

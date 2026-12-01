@@ -1,0 +1,13 @@
+diff --git a/src/compiler/translator/tree_util/DriverUniform.cpp b/src/compiler/translator/tree_util/DriverUniform.cpp
+index 565c145..bd9213c 100644
+--- a/src/compiler/translator/tree_util/DriverUniform.cpp
++++ b/src/compiler/translator/tree_util/DriverUniform.cpp
+@@ -181,7 +181,7 @@ void DriverUniform::addGraphicsDriverUniformsToShader(TIntermBlock *root, TSymbo
+         // Define a driver uniform block "ANGLEUniformBlock" with instance name "ANGLEUniforms".
+         TLayoutQualifier layoutQualifier = TLayoutQualifier::Create();
+         layoutQualifier.blockStorage     = EbsStd140;
+-        layoutQualifier.pushConstant     = true;
++        layoutQualifier.pushConstant     = false;
+ 
+         const TInterfaceBlock *interfaceBlock = DeclareInterfaceBlock(
+             symbolTable, driverFieldList, layoutQualifier, kDriverUniformsBlockName);
