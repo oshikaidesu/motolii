@@ -6,13 +6,17 @@
       "extensions": [".py"],
       "script": "python_runner.py",
       "env": "MOTOLII_PYTHON",
-      "commands": ["python3", "python"]
+      "commands": ["python3", "python"],
+      "args": ["-I"]
     },
     {
-      "id": "native_webgpu",
+      "id": "dawn_webgpu",
       "extensions": [".tsl.js", ".webgpu.js"],
-      "env": "MOTOLII_WEBGPU_WORKER",
-      "commands": ["motolii_webgpu_worker"]
+      "script": "dawn_webgpu_runner.mjs",
+      "env": "MOTOLII_NODE",
+      "commands": ["node"],
+      "args": ["--permission", "--allow-addons"],
+      "multiplex": true
     },
     {
       "id": "webgpu",
@@ -20,7 +24,7 @@
       "script": "webgpu_runner.ts",
       "env": "MOTOLII_DENO",
       "commands": ["deno"],
-      "args": ["run", "--allow-all", "--no-prompt"]
+      "args": ["run", "--no-prompt", "--cached-only"]
     }
   ]
 }

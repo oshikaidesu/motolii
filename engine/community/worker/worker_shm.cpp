@@ -16,6 +16,7 @@
 #else
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -23,12 +24,17 @@ namespace motolii {
 
 namespace {
 
-std::string next_shm_path() {
+std::string next_shm_path(const std::string& custom_dir) {
   static std::atomic<uint64_t> seq{0};
   const uint64_t id = ++seq;
   std::error_code ec;
-  std::filesystem::path dir = std::filesystem::temp_directory_path(ec);
-  if (ec || dir.empty()) dir = "/tmp";
+  std::filesystem::path dir;
+  if (!custom_dir.empty()) {
+    dir = custom_dir;
+  } else {
+    dir = std::filesystem::temp_directory_path(ec);
+    if (ec || dir.empty()) dir = "/tmp";
+  }
 #ifdef _WIN32
   const unsigned long pid = GetCurrentProcessId();
 #else
@@ -60,7 +66,7 @@ bool WorkerShm::ensure(size_t bytes) {
   if (data_ && size_ >= bytes) return true;
   close();
 
-  const std::string p = next_shm_path();
+  const std::string p = next_shm_path(dir_);
 #ifdef _WIN32
   const std::wstring wp = utf8_to_wide(p);
   HANDLE f = CreateFileW(
@@ -136,6 +142,34 @@ void WorkerShm::close() {
   }
 #endif
   size_ = 0;
+}
+
+std::string worker_shm_make_dir() {
+  static std::atomic<uint64_t> seq{0};
+  const uint64_t id = ++seq;
+  std::error_code ec;
+  std::filesystem::path base = std::filesystem::temp_directory_path(ec);
+  if (ec || base.empty()) base = "/tmp";
+#ifdef _WIN32
+  const unsigned long pid = GetCurrentProcessId();
+#else
+  const unsigned long pid = (unsigned long)getpid();
+#endif
+  const auto dir = base / ("motolii_wshm_dir_" + std::to_string(pid) + "_" +
+                           std::to_string(id));
+  std::filesystem::create_directories(dir, ec);
+  if (ec) return "";
+#ifndef _WIN32
+  ::chmod(dir.c_str(), 0700);
+#endif
+  const auto canon = std::filesystem::weakly_canonical(dir, ec);
+  return (!ec && !canon.empty()) ? canon.generic_string() : dir.generic_string();
+}
+
+void worker_shm_remove_dir(const std::string& dir) {
+  if (dir.empty()) return;
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
 }
 
 }  // namespace motolii

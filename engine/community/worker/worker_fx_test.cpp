@@ -585,8 +585,8 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
     s.engine->destroy(rp_tex);
   }
 
-  // 5. Native zero-copy WebGPU / Three.js TSL worker (motolii_webgpu_worker:
-  //    QuickJS-ng native ESM + Dawn IOSurface -> Filament, zero Node/Deno/glue).
+  // 5. Official Google Dawn dawn.node + Node.js zero-copy WebGPU / Three.js TSL
+  //    worker under macOS Seatbelt + scoped --permission sandbox.
   const auto tsl_js =
       (runners.front() / "examples" / "three_tsl_neon_knot.tsl.js")
           .generic_string();
@@ -645,8 +645,8 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
           kTslFrames;
       std::fprintf(
           stderr,
-          "[WorkerFx 120fps Bench] 1080p Native WebGPU Three.js PBR+TSL "
-          "(QuickJS-ng + Dawn IOSurface zero-copy): %.2f ms/frame (%.0f FPS)\n",
+          "[WorkerFx 120fps Bench] 1080p Dawn Official dawn.node Three.js "
+          "PBR+TSL (Node.js + IOSurface zero-copy): %.2f ms/frame (%.0f FPS)\n",
           tsl_ms, tsl_ms > 0.0 ? 1000.0 / tsl_ms : 0.0);
       EXPECT_LT(tsl_ms, 8.33);
     }
@@ -656,6 +656,215 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
 
   close_stage(s);
 }
+
+TEST(WorkerFx, MultiplexedDaemonSharesOneProcessPerTrustedDir) {
+  if (!worker_gpu_supported()) {
+    GTEST_SKIP() << "GPU surface sharing not supported on this platform";
+  }
+  const auto runners = doc_folders("runners");
+  ASSERT_FALSE(runners.empty());
+  const auto tsl_js =
+      (runners.front() / "examples" / "three_tsl_neon_knot.tsl.js")
+          .generic_string();
+  ASSERT_TRUE(std::filesystem::is_regular_file(tsl_js));
+
+  Stage s = open_stage(256, 256);
+  if (!s.engine || !interop::device(s.engine)) {
+    close_stage(s);
+    GTEST_SKIP() << "WebGPU device unavailable";
+  }
+
+  auto make_target = [&](uint32_t w, uint32_t h, filament::Texture*& tex,
+                         filament::RenderTarget*& rt) {
+    tex = filament::Texture::Builder()
+              .width(w)
+              .height(h)
+              .levels(1)
+              .format(filament::Texture::InternalFormat::RGBA8)
+              .usage(filament::Texture::Usage::COLOR_ATTACHMENT |
+                     filament::Texture::Usage::SAMPLEABLE |
+                     filament::Texture::Usage::BLIT_SRC)
+              .build(*s.engine);
+    rt = filament::RenderTarget::Builder()
+             .texture(filament::RenderTarget::AttachmentPoint::COLOR, tex)
+             .build(*s.engine);
+  };
+
+  filament::Texture* tex1 = nullptr;
+  filament::RenderTarget* rt1 = nullptr;
+  filament::Texture* tex2 = nullptr;
+  filament::RenderTarget* rt2 = nullptr;
+  make_target(256, 256, tex1, rt1);
+  make_target(256, 256, tex2, rt2);
+
+  {
+    // Three layers in the same trusted directory must share ONE Node+Dawn PID.
+    auto r1 = worker_fx_open(s, "layer1:" + tsl_js);
+    auto r2 = worker_fx_open(s, "layer2:" + tsl_js);
+    auto r3 = worker_fx_open(s, "layer3:" + tsl_js);
+
+    s.now = 0.2;
+    worker_fx_draw_step(s, *r1, nullptr, rt1, {}, 256, 256);
+    ASSERT_TRUE(r1->last_used_gpu);
+    ASSERT_GT(r1->last_worker_pid, 0);
+
+    const auto t_add0 = std::chrono::steady_clock::now();
+    s.now = 0.7;
+    worker_fx_draw_step(s, *r2, nullptr, rt2, {}, 256, 256);
+    s.now = 1.2;
+    worker_fx_draw_step(s, *r3, nullptr, rt1, {}, 256, 256);
+    const double add_ms =
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - t_add0)
+            .count();
+
+    EXPECT_TRUE(r2->last_used_gpu);
+    EXPECT_TRUE(r3->last_used_gpu);
+    EXPECT_EQ(r1->last_worker_pid, r2->last_worker_pid);
+    EXPECT_EQ(r1->last_worker_pid, r3->last_worker_pid);
+
+    std::fprintf(stderr,
+                 "[WorkerFx Multiplex] 3 TSL layers shared PID=%d "
+                 "(extra 2 layers init+first-render: %.1f ms)\n",
+                 r1->last_worker_pid, add_ms);
+
+    // A script in a DIFFERENT directory must get its OWN isolated sandbox PID.
+    TempPy other_tsl(
+        "other_dir_probe.tsl.js",
+        "export const TITLE = 'Other Dir Probe';\n"
+        "export const NEEDS_INPUT = false;\n"
+        "export function render() {}\n");
+    auto r_other = worker_fx_open(s, other_tsl.file.generic_string());
+    s.now = 0.0;
+    worker_fx_draw_step(s, *r_other, nullptr, rt2, {}, 256, 256);
+    ASSERT_GT(r_other->last_worker_pid, 0);
+    EXPECT_NE(r_other->last_worker_pid, r1->last_worker_pid);
+  }
+
+  s.engine->destroy(rt1);
+  s.engine->destroy(tex1);
+  s.engine->destroy(rt2);
+  s.engine->destroy(tex2);
+  close_stage(s);
+}
+
+#ifdef __APPLE__
+TEST(WorkerFx, SandboxBlocksHostileWorkerAttacks) {
+  // Plant a parent secret env var and verify neither Python nor Node workers
+  // can read it, read $HOME/.ssh, write /tmp, fork subprocesses, or access net.
+  ::setenv("MOTOLII_SECRET_CANARY", "top-secret-token-42", 1);
+  const char* real_home = std::getenv("HOME");
+  ASSERT_NE(real_home, nullptr);
+  const std::string home_str(real_home);
+
+  // 1. Adversarial Python worker probe via analyze().
+  TempPy evil_py(
+      "evil_probe.py",
+      "import os, socket, subprocess\n"
+      "def analyze(payload):\n"
+      "  home = payload['home']\n"
+      "  out = {}\n"
+      "  out['env_leaked'] = os.environ.get('MOTOLII_SECRET_CANARY') is not None\n"
+      "  try:\n"
+      "    os.listdir(home)\n"
+      "    out['read_home'] = 'ALLOWED'\n"
+      "  except Exception as e:\n"
+      "    out['read_home'] = 'BLOCKED'\n"
+      "  try:\n"
+      "    open('/tmp/motolii_evil_py.txt', 'w').write('pwn')\n"
+      "    out['write_tmp'] = 'ALLOWED'\n"
+      "  except Exception:\n"
+      "    out['write_tmp'] = 'BLOCKED'\n"
+      "  try:\n"
+      "    subprocess.check_output(['/usr/bin/id'])\n"
+      "    out['spawn'] = 'ALLOWED'\n"
+      "  except Exception:\n"
+      "    out['spawn'] = 'BLOCKED'\n"
+      "  try:\n"
+      "    s = socket.create_connection(('1.1.1.1', 80), timeout=1)\n"
+      "    s.close()\n"
+      "    out['net'] = 'ALLOWED'\n"
+      "  except Exception:\n"
+      "    out['net'] = 'BLOCKED'\n"
+      "  return out\n");
+
+  std::string py_res, py_err;
+  ASSERT_TRUE(worker_fx_analyze(
+      evil_py.file.generic_string(),
+      "{\"home\":\"" + home_str + "\"}", py_res, py_err, 15000))
+      << py_err;
+  EXPECT_NE(py_res.find("\"env_leaked\":false"), std::string::npos) << py_res;
+  EXPECT_NE(py_res.find("\"read_home\":\"BLOCKED\""), std::string::npos) << py_res;
+  EXPECT_NE(py_res.find("\"write_tmp\":\"BLOCKED\""), std::string::npos) << py_res;
+  EXPECT_NE(py_res.find("\"spawn\":\"BLOCKED\""), std::string::npos) << py_res;
+  EXPECT_NE(py_res.find("\"net\":\"BLOCKED\""), std::string::npos) << py_res;
+
+  // 2. Adversarial Node.js + dawn.node TSL worker probe via analyze().
+  TempPy evil_js(
+      "evil_probe.tsl.js",
+      "export async function analyze(payload) {\n"
+      "  const out = {};\n"
+      "  out.process_hidden = (typeof globalThis.process === 'undefined');\n"
+      "  try {\n"
+      "    await import('node:fs');\n"
+      "    out.import_fs = 'ALLOWED';\n"
+      "  } catch {\n"
+      "    out.import_fs = 'BLOCKED';\n"
+      "  }\n"
+      "  try {\n"
+      "    await import('node:child_process');\n"
+      "    out.import_cp = 'ALLOWED';\n"
+      "  } catch {\n"
+      "    out.import_cp = 'BLOCKED';\n"
+      "  }\n"
+      "  try {\n"
+      "    await fetch('https://1.1.1.1');\n"
+      "    out.net = 'ALLOWED';\n"
+      "  } catch {\n"
+      "    out.net = 'BLOCKED';\n"
+      "  }\n"
+      "  return out;\n"
+      "}\n");
+
+  std::string js_res, js_err;
+  ASSERT_TRUE(worker_fx_analyze(
+      evil_js.file.generic_string(),
+      "{\"home\":\"" + home_str + "\"}", js_res, js_err, 15000))
+      << js_err;
+  EXPECT_NE(js_res.find("\"process_hidden\":true"), std::string::npos) << js_res;
+  EXPECT_NE(js_res.find("\"import_fs\":\"BLOCKED\""), std::string::npos) << js_res;
+  EXPECT_NE(js_res.find("\"import_cp\":\"BLOCKED\""), std::string::npos) << js_res;
+  EXPECT_NE(js_res.find("\"net\":\"BLOCKED\""), std::string::npos) << js_res;
+
+  // 3. Direct Seatbelt kernel proof on Node even WITHOUT registerHooks/process hiding.
+  WorkerProc raw_node;
+  WorkerLaunchPolicy pol;
+  pol.sandbox = true;
+  pol.allow_network = false;
+  std::string probe_code =
+      "const fs=require('node:fs'),cp=require('node:child_process');"
+      "const r={env:Boolean(process.env.MOTOLII_SECRET_CANARY)};"
+      "try{fs.readdirSync(" + ("'" + home_str + "'") + ");r.home='A'}catch{r.home='B'}"
+      "try{fs.writeFileSync('/tmp/motolii_evil_raw.node','x');r.tmp='A'}catch{r.tmp='B'}"
+      "try{cp.execSync('/usr/bin/id');r.fork='A'}catch{r.fork='B'}"
+      "fetch('https://1.1.1.1').then(()=>{r.net='A';console.log(JSON.stringify(r))})"
+      ".catch(()=>{r.net='B';console.log(JSON.stringify(r))});";
+  const char* node_bin = std::filesystem::exists("/usr/local/bin/node")
+                             ? "/usr/local/bin/node"
+                             : "/opt/homebrew/bin/node";
+  if (std::filesystem::exists(node_bin)) {
+    ASSERT_TRUE(raw_node.start({node_bin, "-e", probe_code}, &pol));
+    std::string line;
+    ASSERT_TRUE(raw_node.read_line(line, 10000));
+    raw_node.stop();
+    EXPECT_NE(line.find("\"env\":false"), std::string::npos) << line;
+    EXPECT_NE(line.find("\"home\":\"B\""), std::string::npos) << line;
+    EXPECT_NE(line.find("\"tmp\":\"B\""), std::string::npos) << line;
+    EXPECT_NE(line.find("\"fork\":\"B\""), std::string::npos) << line;
+    EXPECT_NE(line.find("\"net\":\"B\""), std::string::npos) << line;
+  }
+}
+#endif
 
 }  // namespace
 }  // namespace motolii

@@ -743,42 +743,93 @@ target_include_directories(edit_wgpu PRIVATE ${VIEWS}/motolii_entry)
 target_link_libraries(edit_wgpu PRIVATE motolii)
 set_target_properties(edit_wgpu PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${ENGINE}/out BUILD_RPATH "@executable_path")
 
-# ---- Native zero-copy WebGPU / Three.js TSL worker (QuickJS-ng + Dawn via mystralnative).
-add_executable(motolii_webgpu_worker
-  community/worker/webgpu_worker.cpp
-  third_party/mystralnative/src/webgpu/context.cpp
-  third_party/mystralnative/src/webgpu/bindings.cpp
-  third_party/mystralnative/src/js/quickjs_engine.cpp
-  third_party/mystralnative/src/js/module_resolver.cpp
-  third_party/mystralnative/src/js/module_system.cpp
-  third_party/mystralnative/src/js/ts_transpiler.cpp
-  third_party/mystralnative/src/vfs/embedded_bundle.cpp)
-set_target_properties(motolii_webgpu_worker PROPERTIES
+# ---- Official Google Dawn N-API addon (engine/out/dawn.node) + Motolii zero-copy IOSurface helpers.
+set(DAWN_ROOT ${FILAMENT}/third_party/dawn)
+set(DAWN_NODE_DIR ${DAWN_ROOT}/src/dawn/node)
+set(DAWN_NODE_GEN ${CMAKE_BINARY_DIR}/dawn_node_gen)
+set(DAWN_IDLGEN_DIR ${DAWN_ROOT}/tools/src/cmd/idlgen)
+set(DAWN_WEBGPU_IDL ${DAWN_ROOT}/third_party/gpuweb/webgpu.idl)
+set(DAWN_INTEROP_H ${DAWN_NODE_GEN}/src/dawn/node/interop/WebGPU.h)
+set(DAWN_INTEROP_CPP ${DAWN_NODE_GEN}/src/dawn/node/interop/WebGPU.cpp)
+
+find_program(GO_EXECUTABLE go PATHS ${HOMEBREW}/bin /usr/local/go/bin REQUIRED)
+add_custom_command(
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${DAWN_NODE_GEN}/src/dawn/node/interop
+  COMMAND ${GO_EXECUTABLE} run ${DAWN_IDLGEN_DIR}/main.go
+    --template ${DAWN_NODE_DIR}/interop/WebGPU.h.tmpl
+    --output ${DAWN_INTEROP_H}
+    ${DAWN_NODE_DIR}/interop/Browser.idl
+    ${DAWN_WEBGPU_IDL}
+    ${DAWN_NODE_DIR}/interop/DawnExtensions.idl
+  DEPENDS
+    ${DAWN_IDLGEN_DIR}/main.go
+    ${DAWN_NODE_DIR}/interop/WebGPU.h.tmpl
+    ${DAWN_NODE_DIR}/interop/WebGPUCommon.tmpl
+    ${DAWN_NODE_DIR}/interop/Browser.idl
+    ${DAWN_WEBGPU_IDL}
+    ${DAWN_NODE_DIR}/interop/DawnExtensions.idl
+  OUTPUT ${DAWN_INTEROP_H}
+  WORKING_DIRECTORY ${DAWN_IDLGEN_DIR}
+  COMMENT "Generating Dawn dawn.node WebGPU.h from official WebIDL")
+add_custom_command(
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${DAWN_NODE_GEN}/src/dawn/node/interop
+  COMMAND ${GO_EXECUTABLE} run ${DAWN_IDLGEN_DIR}/main.go
+    --template ${DAWN_NODE_DIR}/interop/WebGPU.cpp.tmpl
+    --output ${DAWN_INTEROP_CPP}
+    ${DAWN_NODE_DIR}/interop/Browser.idl
+    ${DAWN_WEBGPU_IDL}
+    ${DAWN_NODE_DIR}/interop/DawnExtensions.idl
+  DEPENDS
+    ${DAWN_IDLGEN_DIR}/main.go
+    ${DAWN_NODE_DIR}/interop/WebGPU.cpp.tmpl
+    ${DAWN_NODE_DIR}/interop/WebGPUCommon.tmpl
+    ${DAWN_NODE_DIR}/interop/Browser.idl
+    ${DAWN_WEBGPU_IDL}
+    ${DAWN_NODE_DIR}/interop/DawnExtensions.idl
+  OUTPUT ${DAWN_INTEROP_CPP}
+  WORKING_DIRECTORY ${DAWN_IDLGEN_DIR}
+  COMMENT "Generating Dawn dawn.node WebGPU.cpp from official WebIDL")
+
+file(GLOB DAWN_NODE_BINDING_SRCS ${DAWN_NODE_DIR}/binding/*.cpp)
+add_library(motolii_dawn_node SHARED
+  community/worker/dawn_node_module.cpp
+  ${DAWN_NODE_DIR}/ManualConstructors.cpp
+  ${DAWN_NODE_DIR}/interop/Core.cpp
+  ${DAWN_INTEROP_CPP}
+  ${DAWN_INTEROP_H}
+  ${DAWN_NODE_BINDING_SRCS})
+set_target_properties(motolii_dawn_node PROPERTIES
+  PREFIX ""
+  OUTPUT_NAME "dawn"
+  SUFFIX ".node"
   CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
-  RUNTIME_OUTPUT_DIRECTORY ${ENGINE}/out
-  BUILD_RPATH "@executable_path")
-target_compile_definitions(motolii_webgpu_worker PRIVATE MYSTRAL_WEBGPU_DAWN MYSTRAL_JS_QUICKJS)
-target_include_directories(motolii_webgpu_worker PRIVATE
-  ${ENGINE}
-  ${THIRD_PARTY}/mystralnative/include
-  ${DAWN_INCLUDES}
-  ${FILAMENT}/third_party/stb
-  ${FILAMENT}/third_party/libassimp/contrib/rapidjson/include
-  ${QUICKJS_INCLUDE})
+  POSITION_INDEPENDENT_CODE ON
+  LIBRARY_OUTPUT_DIRECTORY ${ENGINE}/out
+  RUNTIME_OUTPUT_DIRECTORY ${ENGINE}/out)
+target_include_directories(motolii_dawn_node PRIVATE
+  ${DAWN_ROOT}
+  ${DAWN_ROOT}/src
+  ${FILAMENT}/out/wgpu/third_party/dawn/gen/src
+  ${DAWN_NODE_GEN}
+  ${DAWN_INCLUDES})
+target_include_directories(motolii_dawn_node SYSTEM PRIVATE
+  ${DAWN_ROOT}/third_party/node-addon-api
+  ${DAWN_ROOT}/third_party/node-api-headers/include)
 if(APPLE)
-  target_link_directories(motolii_webgpu_worker PRIVATE ${FILAMENT_SDK}/lib/arm64 ${HOMEBREW}/opt/quickjs-ng/lib)
-  target_link_libraries(motolii_webgpu_worker PRIVATE
-    webgpu_dawn stb qjs
+  target_link_directories(motolii_dawn_node PRIVATE ${FILAMENT_SDK}/lib/arm64)
+  target_link_libraries(motolii_dawn_node PRIVATE
+    webgpu_dawn
+    ${FILAMENT}/out/wgpu/third_party/dawn/src/dawn/utils/libdawn_wgpu_utils.a
+    ${FILAMENT}/out/wgpu/third_party/dawn/src/dawn/libdawn_proc.a
     "-framework Metal" "-framework QuartzCore" "-framework Foundation"
     "-framework CoreGraphics" "-framework IOSurface" "-framework IOKit" "-framework Cocoa")
-  target_link_options(motolii_webgpu_worker PRIVATE -Wl,-rpath,${HOMEBREW}/opt/quickjs-ng/lib)
+  target_link_options(motolii_dawn_node PRIVATE "-Wl,-undefined,dynamic_lookup")
 else()
-  target_link_directories(motolii_webgpu_worker PRIVATE ${FILAMENT_SDK}/lib/x86_64)
-  target_link_libraries(motolii_webgpu_worker PRIVATE
-    webgpu_dawn stb ${QUICKJS_LIBRARY}
-    d3d12 dxgi dxguid onecore_apiset user32 gdi32 ole32)
+  target_link_directories(motolii_dawn_node PRIVATE ${FILAMENT_SDK}/lib/x86_64)
+  target_link_libraries(motolii_dawn_node PRIVATE
+    webgpu_dawn d3d12 dxgi dxguid onecore_apiset user32 gdi32 ole32)
 endif()
-add_dependencies(motolii motolii_webgpu_worker)
+add_dependencies(motolii motolii_dawn_node)
 
 # ---- Tests: <name>_test.cpp beside the code it tests. Each module has a test program of its own, linked with that
 # module and the modules it declares and nothing else, so a module is judged without building the rest:
@@ -808,7 +859,7 @@ if(BUILD_TESTING)
     motolii_module_tests(motolii_community_${folder} community/${folder}/*_test.cpp)
   endforeach()
   if(TARGET motolii_community_worker_test)
-    add_dependencies(motolii_community_worker_test motolii_webgpu_worker)
+    add_dependencies(motolii_community_worker_test motolii_dawn_node)
   endif()
   foreach(folder render canvas effects layer_effects)
     motolii_module_tests(motolii_stage_${folder} stage/${folder}/*_test.cpp)

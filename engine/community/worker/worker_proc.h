@@ -3,10 +3,22 @@
 // Cross-platform (POSIX + Windows) persistent subprocess with timed newline
 // JSON pipe I/O and hard-kill teardown for external expression workers.
 
+#include <map>
 #include <string>
 #include <vector>
 
 namespace motolii {
+
+struct WorkerLaunchPolicy {
+  bool sandbox = true;        // Enforce OS-level sandbox (Seatbelt on macOS).
+  bool allow_network = false; // Deny all sockets/DNS when false.
+  std::string cwd;            // Safe working directory for the child process.
+  std::vector<std::string> allow_read;   // Additional readable dirs/files.
+  std::vector<std::string> allow_write;  // Additional writable dirs/files (never executable).
+  std::vector<std::string> allow_exec;   // Additional executable literals/subpaths.
+  std::vector<std::string> allow_dylib;  // Additional dirs for file-map-executable.
+  std::map<std::string, std::string> env; // Explicit clean environment variables.
+};
 
 class WorkerProc {
  public:
@@ -16,9 +28,17 @@ class WorkerProc {
   WorkerProc& operator=(const WorkerProc&) = delete;
 
   // Starts `argv[0]` with `argv` (including argv[0]) and binary stdin/stdout
-  // pipes. Returns false if spawn fails.
-  bool start(const std::vector<std::string>& argv);
+  // pipes, optionally under an OS-level sandbox and sanitized environment.
+  bool start(const std::vector<std::string>& argv,
+             const WorkerLaunchPolicy* policy = nullptr);
   bool alive() const;
+  int pid() const {
+#ifdef _WIN32
+    return proc_ ? 1 : -1;
+#else
+    return pid_;
+#endif
+  }
 
   // Sends `line` + '\n' within `timeout_ms`.
   bool write_line(const std::string& line, int timeout_ms);

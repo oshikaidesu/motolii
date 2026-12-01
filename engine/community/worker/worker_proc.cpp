@@ -6,6 +6,10 @@
 #include <chrono>
 #include <csignal>
 #include <cstdint>
+#include <filesystem>
+#include <set>
+#include <sstream>
+#include <system_error>
 #include <thread>
 
 #ifdef _WIN32
@@ -30,6 +34,116 @@ namespace motolii {
 namespace {
 
 using Clock = std::chrono::steady_clock;
+constexpr size_t kMaxLineBytes = 4u * 1024u * 1024u;
+
+#ifdef __APPLE__
+bool sbpl_escape(const std::string& raw, std::string& out) {
+  out.clear();
+  out.reserve(raw.size() + 8);
+  for (unsigned char c : raw) {
+    if (c < 0x20 || c == 0x7f) return false;
+    if (c == '\\' || c == '"') out.push_back('\\');
+    out.push_back((char)c);
+  }
+  return !out.empty();
+}
+
+void collect_path_variants(const std::string& raw,
+                           std::set<std::string>& out) {
+  if (raw.empty()) return;
+  out.insert(raw);
+  std::error_code ec;
+  const auto canon = std::filesystem::weakly_canonical(raw, ec);
+  if (!ec && !canon.empty()) out.insert(canon.generic_string());
+}
+
+void emit_path_rules(std::ostringstream& sb, const char* op,
+                     const std::set<std::string>& paths, bool is_literal) {
+  if (paths.empty()) return;
+  sb << "(" << op;
+  const char* pred = is_literal ? "literal" : "subpath";
+  std::string esc;
+  for (const auto& p : paths) {
+    if (sbpl_escape(p, esc)) sb << " (" << pred << " \"" << esc << "\")";
+  }
+  sb << ")\n";
+}
+
+// Builds a strict macOS Seatbelt profile: deny-default, no network, no fork,
+// read only system/runtime/Motolii/target-script paths, write only to explicit
+// non-executable SHM directories.
+std::string build_seatbelt_profile(const std::string& exe,
+                                   const WorkerLaunchPolicy& policy) {
+  std::ostringstream sb;
+  sb << "(version 1)\n"
+     << "(deny default)\n"
+     << "(import \"system.sb\")\n";
+  if (!policy.allow_network) sb << "(deny network*)\n";
+  sb << "(deny process-fork)\n";
+
+  std::set<std::string> exec_literals;
+  std::set<std::string> exec_subpaths;
+  collect_path_variants(exe, exec_literals);
+  for (const auto& p : policy.allow_exec) {
+    std::error_code ec;
+    if (std::filesystem::is_directory(p, ec))
+      collect_path_variants(p, exec_subpaths);
+    else
+      collect_path_variants(p, exec_literals);
+  }
+  emit_path_rules(sb, "allow process-exec", exec_literals, true);
+  emit_path_rules(sb, "allow process-exec", exec_subpaths, false);
+
+  // Metal / Dawn / IOSurface GPU access requires IOKit + Mach compiler lookup.
+  sb << "(allow iokit-open)\n"
+     << "(allow mach-lookup)\n"
+     << "(allow ipc-posix-shm*)\n"
+     << "(allow file-read-metadata)\n";
+
+  std::set<std::string> dylib_dirs = {
+      "/System",
+      "/usr",
+      "/Library",
+      "/Applications/Xcode.app",
+      "/opt/homebrew",
+      "/usr/local",
+  };
+  {
+    std::error_code ec;
+    const auto exe_real = std::filesystem::weakly_canonical(exe, ec);
+    const auto parent =
+        (!ec && !exe_real.empty()) ? exe_real.parent_path()
+                                   : std::filesystem::path(exe).parent_path();
+    if (!parent.empty()) collect_path_variants(parent.generic_string(), dylib_dirs);
+  }
+  for (const auto& p : policy.allow_dylib) collect_path_variants(p, dylib_dirs);
+  emit_path_rules(sb, "allow file-map-executable", dylib_dirs, false);
+
+  std::set<std::string> read_paths = {
+      "/System",
+      "/usr",
+      "/Library",
+      "/Applications/Xcode.app",
+      "/opt/homebrew",
+      "/usr/local",
+      "/private/etc",
+      "/private/var/db",
+      "/dev",
+  };
+  for (const auto& p : policy.allow_read) collect_path_variants(p, read_paths);
+  for (const auto& p : policy.allow_write) collect_path_variants(p, read_paths);
+  emit_path_rules(sb, "allow file-read*", read_paths, false);
+
+  std::set<std::string> write_paths;
+  for (const auto& p : policy.allow_write) collect_path_variants(p, write_paths);
+  // Never allow dlopen/mmap-exec from any writable path (blocks drop-and-load).
+  emit_path_rules(sb, "deny file-map-executable", write_paths, false);
+
+  sb << "(allow file-write* (literal \"/dev/null\") (literal \"/dev/dtracehelper\"))\n";
+  emit_path_rules(sb, "allow file-write*", write_paths, false);
+  return sb.str();
+}
+#endif
 
 int remaining_ms(Clock::time_point deadline) {
   const auto now = Clock::now();
@@ -151,7 +265,8 @@ bool WorkerProc::alive() const {
 #endif
 }
 
-bool WorkerProc::start(const std::vector<std::string>& argv) {
+bool WorkerProc::start(const std::vector<std::string>& argv,
+                       const WorkerLaunchPolicy* policy) {
   stop();
   if (argv.empty() || argv[0].empty()) return false;
 
@@ -178,6 +293,13 @@ bool WorkerProc::start(const std::vector<std::string>& argv) {
   std::vector<wchar_t> cmd_buf(cmd.begin(), cmd.end());
   cmd_buf.push_back(L'\0');
 
+  std::wstring cwd_w;
+  const wchar_t* cwd_ptr = nullptr;
+  if (policy && !policy->cwd.empty()) {
+    cwd_w = utf8_to_wide(policy->cwd);
+    cwd_ptr = cwd_w.c_str();
+  }
+
   STARTUPINFOW si{};
   si.cb = sizeof(si);
   si.dwFlags = STARTF_USESTDHANDLES;
@@ -187,7 +309,7 @@ bool WorkerProc::start(const std::vector<std::string>& argv) {
 
   PROCESS_INFORMATION pi{};
   const BOOL ok = CreateProcessW(nullptr, cmd_buf.data(), nullptr, nullptr, TRUE,
-                                 CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+                                 CREATE_NO_WINDOW, nullptr, cwd_ptr, &si, &pi);
   CloseHandle(c_in);
   CloseHandle(c_out);
   if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
@@ -202,6 +324,51 @@ bool WorkerProc::start(const std::vector<std::string>& argv) {
   from_child_ = p_out;
   return true;
 #else
+  // Prepare final argv, clean environment, and Seatbelt profile BEFORE fork()
+  // so the child performs only async-signal-safe syscalls.
+  std::vector<std::string> exec_args;
+#ifdef __APPLE__
+  const bool use_seatbelt = policy && policy->sandbox;
+  if (use_seatbelt) {
+    exec_args.reserve(argv.size() + 4);
+    exec_args.push_back("/usr/bin/sandbox-exec");
+    exec_args.push_back("-p");
+    exec_args.push_back(build_seatbelt_profile(argv[0], *policy));
+    exec_args.push_back("--");
+    for (const auto& a : argv) exec_args.push_back(a);
+  } else {
+    exec_args = argv;
+  }
+#else
+  exec_args = argv;
+#endif
+  std::vector<char*> cargv;
+  cargv.reserve(exec_args.size() + 1);
+  for (const std::string& a : exec_args)
+    cargv.push_back(const_cast<char*>(a.c_str()));
+  cargv.push_back(nullptr);
+
+  std::vector<std::string> env_storage;
+  std::vector<char*> cenvp;
+  const bool use_clean_env = (policy != nullptr);
+  if (use_clean_env) {
+    std::map<std::string, std::string> env_map = {
+        {"PATH", "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin"},
+        {"LANG", "C.UTF-8"},
+        {"LC_ALL", "C.UTF-8"},
+        {"HOME", "/nonexistent"},
+    };
+    for (const auto& [k, v] : policy->env) env_map[k] = v;
+    env_storage.reserve(env_map.size());
+    for (const auto& [k, v] : env_map) env_storage.push_back(k + "=" + v);
+    cenvp.reserve(env_storage.size() + 1);
+    for (const std::string& e : env_storage)
+      cenvp.push_back(const_cast<char*>(e.c_str()));
+    cenvp.push_back(nullptr);
+  }
+  const char* child_cwd =
+      (policy && !policy->cwd.empty()) ? policy->cwd.c_str() : nullptr;
+
   int in_pipe[2] = {-1, -1};
   int out_pipe[2] = {-1, -1};
   if (::pipe(in_pipe) != 0) return false;
@@ -220,22 +387,24 @@ bool WorkerProc::start(const std::vector<std::string>& argv) {
     return false;
   }
   if (pid == 0) {
+    ::setpgid(0, 0);
     ::dup2(in_pipe[0], STDIN_FILENO);
     ::dup2(out_pipe[1], STDOUT_FILENO);
-    ::close(in_pipe[0]), ::close(in_pipe[1]);
-    ::close(out_pipe[0]), ::close(out_pipe[1]);
     const int devnull = ::open("/dev/null", O_WRONLY);
     if (devnull >= 0) {
       ::dup2(devnull, STDERR_FILENO);
-      ::close(devnull);
     }
-    std::vector<char*> cargv;
-    cargv.reserve(argv.size() + 1);
-    for (const std::string& a : argv) cargv.push_back(const_cast<char*>(a.c_str()));
-    cargv.push_back(nullptr);
-    ::execvp(cargv[0], cargv.data());
+    long max_fd = ::sysconf(_SC_OPEN_MAX);
+    if (max_fd < 0 || max_fd > 4096) max_fd = 4096;
+    for (int fd = 3; fd < (int)max_fd; ++fd) ::close(fd);
+    if (child_cwd) (void)::chdir(child_cwd);
+    if (use_clean_env)
+      ::execve(cargv[0], cargv.data(), cenvp.data());
+    else
+      ::execvp(cargv[0], cargv.data());
     ::_exit(127);
   }
+  ::setpgid(pid, pid);
   ::close(in_pipe[0]);
   ::close(out_pipe[1]);
   for (int fd : {in_pipe[1], out_pipe[0]}) {
@@ -327,6 +496,10 @@ bool WorkerProc::read_line(std::string& out, int timeout_ms) {
     if (n == 0) return false;
     read_buf_.append(reinterpret_cast<const char*>(tmp), (size_t)n);
 #endif
+    if (read_buf_.size() > kMaxLineBytes) {
+      read_buf_.clear();
+      return false;
+    }
   }
 }
 
@@ -357,6 +530,7 @@ void WorkerProc::stop() {
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     if (!reaped) {
+      ::kill(-pid_, SIGKILL);
       ::kill(pid_, SIGKILL);
       ::waitpid(pid_, &status, 0);
     }

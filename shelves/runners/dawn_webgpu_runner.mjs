@@ -1,0 +1,629 @@
+// Zero-copy WebGPU / Three.js TSL worker powered directly by Google Dawn's official dawn.node
+// (W3C WebIDL generated) running on Node.js with multi-instance multiplexing over one shared WGPUDevice.
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+import { builtinModules, createRequire, registerHooks } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const _proc = process;
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const selfUrl = pathToFileURL(__filename).href;
+const repoRoot = path.resolve(__dirname, '..', '..');
+
+// Isolate JSON-lines protocol on stdout fd 1 while routing script console output to stderr.
+function sendJson(obj) {
+  fs.writeSync(1, JSON.stringify(obj) + '\n');
+}
+_proc.stdout.write = _proc.stderr.write.bind(_proc.stderr);
+console.log = (...args) => console.error(...args);
+
+// Resolve bare Three.js specifiers directly to Motolii's vendored engine/third_party/js/three/,
+// and block user scripts from importing Node.js built-in modules (fs, child_process, net, etc.).
+const threeDir = _proc.env.MOTOLII_THREE_DIR
+  || path.join(repoRoot, 'engine', 'third_party', 'js', 'three');
+const blockedBuiltins = new Set(builtinModules.flatMap((m) => [m, 'node:' + m]));
+
+// Fail closed if Node does not support synchronous module.registerHooks.
+if (typeof registerHooks !== 'function') {
+  sendJson({ ok: false, error: 'Node.js v22.15+ with module.registerHooks is required' });
+  _proc.exit(1);
+}
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === 'three/webgpu') {
+      return { url: pathToFileURL(path.join(threeDir, 'three.webgpu.js')).href, shortCircuit: true };
+    }
+    if (specifier === 'three/tsl') {
+      return { url: pathToFileURL(path.join(threeDir, 'three.tsl.js')).href, shortCircuit: true };
+    }
+    if (specifier === 'three') {
+      return { url: pathToFileURL(path.join(threeDir, 'three.core.js')).href, shortCircuit: true };
+    }
+    if (context.parentURL && context.parentURL !== selfUrl && blockedBuiltins.has(specifier)) {
+      throw new Error(`Blocked Node built-in module import from effect script: ${specifier}`);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+// Locate Google Dawn's compiled dawn.node addon beside libmotolii.
+function findDawnNode() {
+  const candidates = [
+    _proc.env.MOTOLII_DAWN_NODE,
+    path.join(repoRoot, 'engine', 'out', 'dawn.node'),
+    path.join(__dirname, '..', '..', 'engine', 'out', 'dawn.node'),
+  ].filter(Boolean);
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  throw new Error('dawn.node not found (searched: ' + candidates.join(', ') + ')');
+}
+
+const require = createRequire(import.meta.url);
+const dawn = require(findDawnNode());
+
+// Install official W3C WebGPU globals from dawn.node onto globalThis.
+Object.assign(globalThis, dawn.globals);
+if (!globalThis.GPURenderBundleEncoder) {
+  globalThis.GPURenderBundleEncoder = class GPURenderBundleEncoder {};
+}
+
+const { host: hostHandle, device } = dawn.createHostDevice();
+
+// Shared readback staging buffer across instances (serialized by command queue).
+let readbackBuf = null;
+let readbackBufSize = 0;
+
+// Expose navigator.gpu returning our shared IOSurface-capable Dawn device.
+const adapterProxy = {
+  features: device.features,
+  limits: device.limits,
+  info: device.adapterInfo || {},
+  async requestDevice() { return device; },
+};
+const gpuProxy = {
+  async requestAdapter() { return adapterProxy; },
+  getPreferredCanvasFormat() { return 'bgra8unorm'; },
+};
+Object.defineProperty(globalThis, 'navigator', {
+  value: { gpu: gpuProxy, userAgent: 'MotoliiDawnWorker' },
+  configurable: true,
+});
+
+// Lightweight dat.GUI / lil-gui / Tweakpane collector so unaltered demos expose sliders.
+class MotoliiGui {
+  constructor() { this.controls = []; }
+  add(target, prop, minOrOpts, max, step) {
+    const cur = target[prop];
+    let def;
+    if (Array.isArray(minOrOpts)) {
+      const idx = Math.max(0, minOrOpts.indexOf(String(cur ?? '')));
+      def = { kind: 'select', name: prop, label: prop, choices: minOrOpts.map(String), default: idx };
+    } else if (typeof cur === 'boolean') {
+      def = { kind: 'check', name: prop, label: prop, default: cur ? 1 : 0 };
+    } else {
+      const num = Number(cur ?? 0);
+      const lo = typeof minOrOpts === 'number' ? minOrOpts : 0;
+      const hi = typeof max === 'number' ? max : Math.max(1, num * 2);
+      def = { kind: 'track', name: prop, label: prop, min: lo, max: hi, default: num, step: typeof step === 'number' ? step : 0 };
+    }
+    const bound = { def, target, prop, onChange: [] };
+    this.controls.push(bound);
+    const h = {
+      name(l) { bound.def.label = l; return h; },
+      min(v) { bound.def.min = v; return h; },
+      max(v) { bound.def.max = v; return h; },
+      step(v) { bound.def.step = v; return h; },
+      listen() { return h; },
+      onChange(fn) { bound.onChange.push(fn); return h; },
+      onFinishChange(fn) { bound.onChange.push(fn); return h; },
+    };
+    return h;
+  }
+  addColor(target, prop) {
+    const raw = String(target[prop] ?? '#ffffff').replace(/^#/, '');
+    const bound = {
+      def: { kind: 'color', name: prop, label: prop, default: raw.length === 6 ? raw : 'ffffff' },
+      target, prop, onChange: [],
+    };
+    this.controls.push(bound);
+    const h = {
+      name(l) { bound.def.label = l; return h; },
+      onChange(fn) { bound.onChange.push(fn); return h; },
+    };
+    return h;
+  }
+  addBinding(target, prop, opts) {
+    const choices = opts && opts.options ? Object.keys(opts.options) : undefined;
+    const h = choices ? this.add(target, prop, choices)
+                      : this.add(target, prop, opts?.min, opts?.max, opts?.step);
+    if (opts?.label) h.name(opts.label);
+    return { on(_ev, fn) { h.onChange(v => fn({ value: v })); } };
+  }
+  addFolder() { return this; }
+  applyParams(params) {
+    for (const c of this.controls) {
+      if (c.def.kind === 'color') {
+        const r = Math.round(params[c.def.name + '_r'] ?? 255);
+        const g = Math.round(params[c.def.name + '_g'] ?? 255);
+        const b = Math.round(params[c.def.name + '_b'] ?? 255);
+        const hex = '#' + [r, g, b].map(x => Math.max(0, Math.min(255, x)).toString(16).padStart(2, '0')).join('');
+        if (c.target[c.prop] !== hex) {
+          c.target[c.prop] = hex;
+          for (const fn of c.onChange) fn(hex);
+        }
+        continue;
+      }
+      if (!(c.def.name in params)) continue;
+      const raw = params[c.def.name];
+      let next = raw;
+      if (c.def.kind === 'check') next = raw !== 0;
+      else if (c.def.kind === 'select' && c.def.choices) {
+        const idx = Math.max(0, Math.min(c.def.choices.length - 1, Math.round(raw)));
+        next = c.def.choices[idx];
+      }
+      if (c.target[c.prop] !== next) {
+        c.target[c.prop] = next;
+        for (const fn of c.onChange) fn(next);
+      }
+    }
+  }
+}
+
+// Per-layer isolated runtime context sharing the same V8 isolate and WGPUDevice.
+function createInstance(id, scriptPath) {
+  const inst = {
+    id,
+    scriptPath,
+    userMod: null,
+    reloadSeq: 0,
+    gui: new MotoliiGui(),
+    rafQueue: [],
+    currentOutputTexture: null,
+    fallbackOutputTex: null,
+    fallbackW: 0,
+    fallbackH: 0,
+    cachedMesh: null,
+    canvas: null,
+    webgpuContext: null,
+  };
+  inst.ensureFallbackTarget = (w, h) => {
+    if (inst.fallbackOutputTex && inst.fallbackW === w && inst.fallbackH === h) {
+      return inst.fallbackOutputTex;
+    }
+    if (inst.fallbackOutputTex) inst.fallbackOutputTex.destroy();
+    inst.fallbackOutputTex = device.createTexture({
+      size: [w, h, 1],
+      format: 'bgra8unorm',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    inst.fallbackW = w;
+    inst.fallbackH = h;
+    return inst.fallbackOutputTex;
+  };
+  inst.webgpuContext = {
+    configure() {},
+    unconfigure() {},
+    getCurrentTexture() {
+      return inst.currentOutputTexture || inst.ensureFallbackTarget(inst.canvas.width, inst.canvas.height);
+    },
+  };
+  inst.canvas = {
+    id: 'canvas',
+    tagName: 'CANVAS',
+    width: 512,
+    height: 512,
+    clientWidth: 512,
+    clientHeight: 512,
+    style: {},
+    addEventListener() {},
+    removeEventListener() {},
+    getContext(kind) {
+      return kind === 'webgpu' ? inst.webgpuContext : null;
+    },
+    getBoundingClientRect() {
+      return {
+        x: 0, y: 0,
+        width: this.width, height: this.height,
+        left: 0, top: 0, right: this.width, bottom: this.height,
+      };
+    },
+  };
+  return inst;
+}
+
+let activeInst = createInstance('__boot__', '');
+
+function activateInstance(inst) {
+  activeInst = inst;
+  globalThis.canvas = inst.canvas;
+  globalThis.motoliiGui = inst.gui;
+  globalThis.innerWidth = inst.canvas.width;
+  globalThis.innerHeight = inst.canvas.height;
+}
+
+globalThis.window = globalThis;
+globalThis.self = globalThis;
+globalThis.devicePixelRatio = 1;
+globalThis.innerWidth = 512;
+globalThis.innerHeight = 512;
+globalThis.addEventListener = () => {};
+globalThis.removeEventListener = () => {};
+globalThis.canvas = activeInst.canvas;
+globalThis.MotoliiGui = MotoliiGui;
+globalThis.motoliiGui = activeInst.gui;
+globalThis.document = {
+  getElementById(id) { return id === 'canvas' ? activeInst.canvas : null; },
+  createElement(tag) {
+    if (tag === 'canvas') return activeInst.canvas;
+    return { style: {}, addEventListener() {}, removeEventListener() {} };
+  },
+  createElementNS(_ns, tag) { return this.createElement(tag); },
+  body: { appendChild() {}, removeChild() {}, style: {} },
+  addEventListener() {},
+  removeEventListener() {},
+};
+globalThis.requestAnimationFrame = (cb) => {
+  if (typeof cb === 'function') activeInst.rafQueue.push(cb);
+  return activeInst.rafQueue.length;
+};
+globalThis.cancelAnimationFrame = () => {};
+
+function parseHeaderComments(src) {
+  let title = '';
+  const params = [];
+  const lines = src.split(/\r?\n/).slice(0, 80);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (i === 0 && line.startsWith('// ')) {
+      const colon = line.indexOf(':');
+      if (colon > 3) title = line.slice(3, colon).trim();
+    }
+    const t = line.trim();
+    if (!t.startsWith('//')) continue;
+    const body = t.slice(2).trim();
+    if (!body.startsWith('--')) continue;
+    const rest = body.slice(2);
+    const at = rest.indexOf('@');
+    const colon = rest.indexOf(':');
+    if (at < 0 || colon < at) continue;
+    const kind = rest.slice(0, at).trim();
+    const name = rest.slice(at + 1, colon).trim();
+    if (!name) continue;
+    const parts = rest.slice(colon + 1).split(',').map(s => s.trim());
+    const label = parts[0] || name;
+    if (kind === 'track') {
+      const min = parts[1] ? Number(parts[1]) : 0;
+      const max = parts[2] ? Number(parts[2]) : 1;
+      const def = parts[3] ? Number(parts[3]) : min;
+      const step = parts[4] ? Number(parts[4]) : 0;
+      params.push({ kind, name, label, min, max, default: def, step });
+    } else if (kind === 'check') {
+      const v = (parts[1] || '0').toLowerCase();
+      params.push({ kind, name, label, default: (v === '1' || v === 'true' || v === 'yes' || v === 'on') ? 1 : 0 });
+    } else if (kind === 'color') {
+      const hex = (parts[1] || 'ffffff').replace(/^#/, '');
+      params.push({ kind, name, label, default: hex.length === 6 ? hex : 'ffffff' });
+    } else if (kind === 'select') {
+      params.push({ kind, name, label, choices: parts.slice(1), default: 0 });
+    } else if (kind === 'text') {
+      params.push({ kind, name, label, default: parts[1] || '' });
+    }
+  }
+  return { title, params };
+}
+
+// Zero-copy IOSurface slot cache keyed by host IOSurfaceID (shared across instances).
+const surfaceSlots = new Map();
+function acquireSurfaceSlot(obj, w, h, asInput) {
+  if (!obj || obj.kind !== 'iosurface' || !obj.id) return null;
+  const id = Number(obj.id);
+  const sw = Number(obj.width || w);
+  const sh = Number(obj.height || h);
+  const existing = surfaceSlots.get(id);
+  if (existing && existing.w === sw && existing.h === sh && existing.asInput === asInput) {
+    return existing;
+  }
+  if (existing) {
+    dawn.releaseIOSurface(existing.slot);
+    surfaceSlots.delete(id);
+  }
+  if (surfaceSlots.size >= 32) {
+    const oldestKey = surfaceSlots.keys().next().value;
+    const oldest = surfaceSlots.get(oldestKey);
+    if (oldest) dawn.releaseIOSurface(oldest.slot);
+    surfaceSlots.delete(oldestKey);
+  }
+  const imported = dawn.importIOSurface(hostHandle, id, sw, sh, asInput);
+  if (!imported) return null;
+  const rec = { id, w: sw, h: sh, asInput, texture: imported.texture, slot: imported.slot };
+  surfaceSlots.set(id, rec);
+  return rec;
+}
+
+function loadMesh(inst, meshObj) {
+  if (!meshObj || !meshObj.shmPath || !meshObj.vertexCount) return null;
+  const ver = Number(meshObj.version || 0);
+  if (!inst.cachedMesh || inst.cachedMesh.version !== ver) {
+    const vcount = Number(meshObj.vertexCount);
+    const icount = Number(meshObj.indexCount || 0);
+    const posBytes = vcount * 12;
+    const nrmBytes = vcount * 12;
+    const uvBytes = vcount * 8;
+    const idxBytes = icount * 4;
+    const total = posBytes + nrmBytes + uvBytes + idxBytes;
+    const raw = fs.readFileSync(meshObj.shmPath);
+    if (raw.byteLength < total) return null;
+    const ab = raw.buffer.slice(raw.byteOffset, raw.byteOffset + total);
+    inst.cachedMesh = {
+      version: ver,
+      vertexCount: vcount,
+      indexCount: icount,
+      position: new Float32Array(ab, 0, vcount * 3),
+      normal: new Float32Array(ab, posBytes, vcount * 3),
+      uv: new Float32Array(ab, posBytes + nrmBytes, vcount * 2),
+      index: icount > 0 ? new Uint32Array(ab, posBytes + nrmBytes + uvBytes, icount) : null,
+      modelMatrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+    };
+  }
+  if (Array.isArray(meshObj.model) && meshObj.model.length === 16) {
+    inst.cachedMesh.modelMatrix.set(meshObj.model);
+  }
+  return inst.cachedMesh;
+}
+
+async function readbackToShm(tex, w, h, shmPath, outOffset) {
+  const bpr = (w * 4 + 255) & ~255;
+  const total = bpr * h;
+  if (!readbackBuf || readbackBufSize < total) {
+    if (readbackBuf) readbackBuf.destroy();
+    readbackBuf = device.createBuffer({
+      size: total,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+    readbackBufSize = total;
+  }
+  const enc = device.createCommandEncoder();
+  enc.copyTextureToBuffer({ texture: tex }, { buffer: readbackBuf, bytesPerRow: bpr, rowsPerImage: h }, [w, h, 1]);
+  device.queue.submit([enc.finish()]);
+  await readbackBuf.mapAsync(GPUMapMode.READ, 0, total);
+  const src = new Uint8Array(readbackBuf.getMappedRange(0, total));
+  const rgba = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const rowOff = y * bpr;
+    const dstOff = y * w * 4;
+    for (let x = 0; x < w; x++) {
+      const s = rowOff + x * 4;
+      const d = dstOff + x * 4;
+      rgba[d] = src[s + 2];
+      rgba[d + 1] = src[s + 1];
+      rgba[d + 2] = src[s];
+      rgba[d + 3] = src[s + 3];
+    }
+  }
+  readbackBuf.unmap();
+  const fd = fs.openSync(shmPath, 'r+');
+  try {
+    fs.writeSync(fd, rgba, 0, rgba.byteLength, Number(outOffset || 0));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+const defaultScriptPath = _proc.argv[2] || '';
+
+// Defense-in-depth: hide globalThis.process from user scripts (OS Seatbelt is
+// the real security boundary, this removes casual access to getBuiltinModule/env).
+const isDarwin = _proc.platform === 'darwin';
+Object.defineProperty(globalThis, 'process', {
+  value: undefined,
+  configurable: false,
+  writable: false,
+});
+
+const instances = new Map();
+
+function getOrCreateInstance(req) {
+  const id = (req && typeof req.instance === 'string' && req.instance) ? req.instance : 'default';
+  const scriptPath = (req && typeof req.script === 'string' && req.script) ? req.script : defaultScriptPath;
+  let inst = instances.get(id);
+  if (!inst) {
+    if (!scriptPath) throw new Error('missing script path for instance: ' + id);
+    inst = createInstance(id, scriptPath);
+    instances.set(id, inst);
+  } else if (scriptPath && inst.scriptPath !== scriptPath) {
+    inst.scriptPath = scriptPath;
+    inst.userMod = null;
+    inst.cachedMesh = null;
+  }
+  return inst;
+}
+
+function releaseInstance(id) {
+  const inst = instances.get(id);
+  if (!inst) return;
+  if (inst.fallbackOutputTex) {
+    inst.fallbackOutputTex.destroy();
+    inst.fallbackOutputTex = null;
+  }
+  inst.userMod = null;
+  inst.cachedMesh = null;
+  instances.delete(id);
+}
+
+async function loadScript(inst) {
+  inst.gui = new MotoliiGui();
+  inst.rafQueue = [];
+  activateInstance(inst);
+  const abs = path.resolve(inst.scriptPath);
+  // Unique query per (instance, reloadSeq) isolates top-level script state across
+  // layers while sharing V8's compiled module cache for three/webgpu and three/tsl.
+  const url = pathToFileURL(abs).href + '?inst=' + encodeURIComponent(inst.id) + '&v=' + (++inst.reloadSeq);
+  inst.userMod = await import(url);
+  if (typeof inst.userMod.setup === 'function') {
+    await inst.userMod.setup({
+      device,
+      gui: inst.gui,
+      canvas: inst.canvas,
+      width: inst.canvas.width,
+      height: inst.canvas.height,
+    });
+  }
+}
+
+function buildDescribe(inst) {
+  const src = fs.readFileSync(inst.scriptPath, 'utf8');
+  const header = parseHeaderComments(src);
+  const params = [];
+  const seen = new Set();
+  for (const p of header.params) {
+    seen.add(p.name);
+    params.push(p);
+  }
+  if (inst.userMod && Array.isArray(inst.userMod.PARAMS)) {
+    for (const p of inst.userMod.PARAMS) {
+      if (p && p.name && !seen.has(p.name)) {
+        seen.add(p.name);
+        params.push(p);
+      }
+    }
+  }
+  for (const c of inst.gui.controls) {
+    if (!seen.has(c.def.name)) {
+      seen.add(c.def.name);
+      params.push(c.def);
+    }
+  }
+  return {
+    ok: true,
+    title: (inst.userMod && typeof inst.userMod.TITLE === 'string' && inst.userMod.TITLE) || header.title || '',
+    params,
+    needsInput: inst.userMod && inst.userMod.NEEDS_INPUT !== undefined ? Boolean(inst.userMod.NEEDS_INPUT) : false,
+    needsDepth: Boolean(inst.userMod && inst.userMod.NEEDS_DEPTH),
+    outputsDepth: Boolean(inst.userMod && inst.userMod.OUTPUTS_DEPTH),
+    needsCamera: Boolean(inst.userMod && inst.userMod.NEEDS_CAMERA),
+    needsMesh: Boolean(inst.userMod && inst.userMod.NEEDS_MESH),
+    needsAudio: Boolean(inst.userMod && inst.userMod.NEEDS_AUDIO),
+    supportsAnalyze: Boolean(inst.userMod && typeof inst.userMod.analyze === 'function'),
+    supportsGpuSurface: isDarwin,
+    supportsDirectShader: false,
+  };
+}
+
+async function handleRender(inst, req) {
+  if (!inst.userMod) await loadScript(inst);
+  const w = Number(req.width || 512);
+  const h = Number(req.height || 512);
+  if (inst.canvas.width !== w || inst.canvas.height !== h) {
+    inst.canvas.width = inst.canvas.clientWidth = w;
+    inst.canvas.height = inst.canvas.clientHeight = h;
+  }
+  activateInstance(inst);
+
+  const outSlot = acquireSurfaceSlot(req.gpuOut, w, h, false);
+  const inSlot = acquireSurfaceSlot(req.gpuIn, w, h, true);
+  const depthSlot = acquireSurfaceSlot(req.gpuDepthIn, w, h, true);
+
+  if (outSlot) dawn.beginIOSurface(outSlot.slot, false);
+  if (inSlot) dawn.beginIOSurface(inSlot.slot, true);
+  if (depthSlot) dawn.beginIOSurface(depthSlot.slot, true);
+
+  inst.currentOutputTexture = outSlot ? outSlot.texture : inst.ensureFallbackTarget(w, h);
+  const mesh = loadMesh(inst, req.mesh);
+  const params = req.params || {};
+  inst.gui.applyParams(params);
+
+  let err = null;
+  try {
+    if (typeof inst.userMod.render === 'function') {
+      await inst.userMod.render({
+        device,
+        gui: inst.gui,
+        canvas: inst.canvas,
+        width: w,
+        height: h,
+        time: Number(req.time || 0),
+        duration: Number(req.duration || 0),
+        frame: Number(req.frame || 0),
+        fps: Number(req.fps || 60),
+        params,
+        camera: req.camera || null,
+        hasInput: Boolean(req.hasInput),
+        inputTexture: inSlot ? inSlot.texture : null,
+        depthTexture: depthSlot ? depthSlot.texture : null,
+        mesh,
+      });
+    } else {
+      const q = inst.rafQueue;
+      inst.rafQueue = [];
+      const nowMs = Number(req.time || 0) * 1000;
+      for (const fn of q) fn(nowMs);
+    }
+    dawn.waitQueueDone(hostHandle);
+  } catch (e) {
+    err = e;
+  } finally {
+    if (outSlot) dawn.endIOSurface(outSlot.slot);
+    if (inSlot) dawn.endIOSurface(inSlot.slot);
+    if (depthSlot) dawn.endIOSurface(depthSlot.slot);
+  }
+
+  if (err) throw err;
+
+  if (!outSlot && req.shmPath) {
+    await readbackToShm(inst.currentOutputTexture, w, h, req.shmPath, req.outOffset);
+  }
+
+  return {
+    ok: true,
+    usedGpuOut: Boolean(outSlot),
+    premultiplied: false,
+    hasDepth: false,
+  };
+}
+
+sendJson({ ok: true, ready: true, runner: 'dawn_node', multiplex: true });
+
+const rl = readline.createInterface({ input: _proc.stdin, crlfDelay: Infinity });
+let chain = Promise.resolve();
+rl.on('line', (line) => {
+  const trimmed = line.trim();
+  if (!trimmed) return;
+  chain = chain.then(async () => {
+    try {
+      const req = JSON.parse(trimmed);
+      if (req.op === 'quit') {
+        sendJson({ ok: true });
+        for (const id of Array.from(instances.keys())) releaseInstance(id);
+        for (const s of surfaceSlots.values()) dawn.releaseIOSurface(s.slot);
+        surfaceSlots.clear();
+        _proc.exit(0);
+      } else if (req.op === 'release') {
+        releaseInstance((typeof req.instance === 'string' && req.instance) ? req.instance : 'default');
+        sendJson({ ok: true });
+      } else if (req.op === 'describe') {
+        const inst = getOrCreateInstance(req);
+        if (!inst.userMod) await loadScript(inst);
+        sendJson(buildDescribe(inst));
+      } else if (req.op === 'reload') {
+        const inst = getOrCreateInstance(req);
+        await loadScript(inst);
+        sendJson(buildDescribe(inst));
+      } else if (req.op === 'render') {
+        const inst = getOrCreateInstance(req);
+        sendJson(await handleRender(inst, req));
+      } else if (req.op === 'analyze') {
+        const inst = getOrCreateInstance(req);
+        if (!inst.userMod) await loadScript(inst);
+        const result = await inst.userMod.analyze(req.payload ?? {});
+        sendJson({ ok: true, result });
+      } else {
+        sendJson({ ok: false, error: 'unknown op: ' + req.op });
+      }
+    } catch (e) {
+      sendJson({ ok: false, error: (e && e.stack) ? String(e.stack) : String(e) });
+    }
+  });
+});

@@ -17,6 +17,10 @@ class WorkerShm {
   WorkerShm(const WorkerShm&) = delete;
   WorkerShm& operator=(const WorkerShm&) = delete;
 
+  // Restricts backing files created by ensure() to `dir` (e.g. a per-worker
+  // isolated directory inside temp). Must be set before ensure().
+  void set_directory(const std::string& dir) { dir_ = dir; }
+
   // Ensures at least `bytes` are mapped. Reuses the existing mapping when
   // already large enough, otherwise creates/remaps cleanly.
   bool ensure(size_t bytes);
@@ -29,6 +33,7 @@ class WorkerShm {
  private:
   uint8_t* data_ = nullptr;
   size_t size_ = 0;
+  std::string dir_;
   std::string path_;
 #ifdef _WIN32
   void* file_ = nullptr;
@@ -37,6 +42,11 @@ class WorkerShm {
   int fd_ = -1;
 #endif
 };
+
+// Creates an isolated per-worker temporary directory (mode 0700 on POSIX) for
+// SHM buffers so sandboxes never need write access to shared /tmp.
+std::string worker_shm_make_dir();
+void worker_shm_remove_dir(const std::string& dir);
 
 }  // namespace motolii
 

@@ -30,6 +30,7 @@ struct WorkerSpec {
   std::vector<std::string> extensions;
   std::vector<std::string> commands;
   std::vector<std::string> args;  // Optional runner args before script path
+  bool multiplex = false;  // Share one sandboxed daemon per trusted script dir.
 };
 
 struct WorkerDescribe {
@@ -71,6 +72,11 @@ struct WorkerFxRun {
 
   WorkerProc proc;
   WorkerShm shm;
+  std::string shm_dir;
+  std::shared_ptr<void> daemon;  // Shared WorkerDaemon when spec.multiplex is true.
+  std::string multiplex_inst_id;
+  bool daemon_ready = false;
+  int last_worker_pid = -1;
 
   Stage* stage = nullptr;
   filament::Texture* read_tex = nullptr;

@@ -76,41 +76,49 @@ const std::vector<WorkerSpec>& load_runners() {
   specs.clear();
 
   std::map<std::string, WorkerSpec> by_id;
-  for (const auto& folder : doc_folders("runners")) {
+  // Load runners.json strictly from Motolii's own bundled shelves/runners/
+  // (never user-writable folders) so untrusted projects cannot hijack commands.
+  const auto folders = doc_folders("runners");
+  if (!folders.empty()) {
+    const auto& folder = folders.front();
     const auto cfg = folder / "runners.json";
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(cfg, ec)) continue;
-    const std::string text = read_text(cfg);
-    rapidjson::Document d;
-    if (d.Parse(text.c_str()).HasParseError() || !d.IsObject()) continue;
-    if (!d.HasMember("runners") || !d["runners"].IsArray()) continue;
-    for (const auto& item : d["runners"].GetArray()) {
-      if (!item.IsObject()) continue;
-      WorkerSpec sp;
-      if (item.HasMember("id") && item["id"].IsString())
-        sp.id = item["id"].GetString();
-      if (item.HasMember("script") && item["script"].IsString()) {
-        std::filesystem::path p(item["script"].GetString());
-        if (p.is_relative()) p = folder / p;
-        sp.script = p.generic_string();
+    if (std::filesystem::is_regular_file(cfg, ec)) {
+      const std::string text = read_text(cfg);
+      rapidjson::Document d;
+      if (!d.Parse(text.c_str()).HasParseError() && d.IsObject() &&
+          d.HasMember("runners") && d["runners"].IsArray()) {
+        for (const auto& item : d["runners"].GetArray()) {
+          if (!item.IsObject()) continue;
+          WorkerSpec sp;
+          if (item.HasMember("id") && item["id"].IsString())
+            sp.id = item["id"].GetString();
+          if (item.HasMember("script") && item["script"].IsString()) {
+            std::filesystem::path p(item["script"].GetString());
+            if (p.is_relative()) p = folder / p;
+            sp.script = p.generic_string();
+          }
+          if (item.HasMember("env") && item["env"].IsString())
+            sp.env_var = item["env"].GetString();
+          if (item.HasMember("extensions") && item["extensions"].IsArray()) {
+            for (const auto& e : item["extensions"].GetArray())
+              if (e.IsString()) sp.extensions.push_back(lower_ascii(e.GetString()));
+          }
+          if (item.HasMember("commands") && item["commands"].IsArray()) {
+            for (const auto& c : item["commands"].GetArray())
+              if (c.IsString()) sp.commands.push_back(c.GetString());
+          }
+          if (item.HasMember("args") && item["args"].IsArray()) {
+            for (const auto& a : item["args"].GetArray())
+              if (a.IsString()) sp.args.push_back(a.GetString());
+          }
+          if (item.HasMember("multiplex") && item["multiplex"].IsBool())
+            sp.multiplex = item["multiplex"].GetBool();
+          if (!sp.id.empty() && (!sp.script.empty() || !sp.commands.empty()) &&
+              !sp.extensions.empty())
+            by_id[sp.id] = std::move(sp);
+        }
       }
-      if (item.HasMember("env") && item["env"].IsString())
-        sp.env_var = item["env"].GetString();
-      if (item.HasMember("extensions") && item["extensions"].IsArray()) {
-        for (const auto& e : item["extensions"].GetArray())
-          if (e.IsString()) sp.extensions.push_back(lower_ascii(e.GetString()));
-      }
-      if (item.HasMember("commands") && item["commands"].IsArray()) {
-        for (const auto& c : item["commands"].GetArray())
-          if (c.IsString()) sp.commands.push_back(c.GetString());
-      }
-      if (item.HasMember("args") && item["args"].IsArray()) {
-        for (const auto& a : item["args"].GetArray())
-          if (a.IsString()) sp.args.push_back(a.GetString());
-      }
-      if (!sp.id.empty() && (!sp.script.empty() || !sp.commands.empty()) &&
-          !sp.extensions.empty())
-        by_id[sp.id] = std::move(sp);
     }
   }
   for (auto& [_, sp] : by_id) specs.push_back(std::move(sp));
@@ -174,58 +182,128 @@ std::string find_in_path(const std::string& cmd) {
   return "";
 }
 
-std::string resolve_runtime_exe(const WorkerSpec& spec,
-                                const std::string& script_path) {
-  // 1. Project-local virtualenv (.venv) takes priority for Python so user
-  //    packages (PyTorch, OpenCV, Manim, etc.) work automatically.
-  if (spec.id == "python" && !script_path.empty()) {
-    std::error_code ec;
-    auto dir = std::filesystem::path(script_path).parent_path();
-    for (int depth = 0; depth < 6 && !dir.empty(); ++depth) {
-#ifdef _WIN32
-      const auto venv = dir / ".venv" / "Scripts" / "python.exe";
-#else
-      const auto venv = dir / ".venv" / "bin" / "python";
-#endif
-      if (is_executable_file(venv)) return venv.generic_string();
-      const auto parent = dir.parent_path();
-      if (parent == dir) break;
-      dir = parent;
+std::string resolve_runtime_exe(const WorkerSpec& spec) {
+  auto resolve_mac_python_shim = [&](const std::string& p) -> std::string {
+#ifdef __APPLE__
+    // /usr/bin/python3 is an xcrun shim that tries to spawn xcodebuild and
+    // write an xcrun_db cache; invoke the real framework python3 directly so
+    // it runs cleanly under Seatbelt with process-fork denied.
+    if (spec.id == "python" && p == "/usr/bin/python3") {
+      for (const char* real : {
+               "/Library/Developer/CommandLineTools/usr/bin/python3",
+               "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
+           }) {
+        if (is_executable_file(real)) return real;
+      }
     }
-  }
-  // 2. Explicit environment override (e.g. MOTOLII_PYTHON).
+#endif
+    return p;
+  };
+  // 1. Explicit environment override (e.g. MOTOLII_PYTHON / MOTOLII_NODE).
   if (!spec.env_var.empty()) {
     if (const char* env = std::getenv(spec.env_var.c_str()); env && *env) {
       const std::string found = find_in_path(env);
-      if (!found.empty()) return found;
+      if (!found.empty()) return resolve_mac_python_shim(found);
     }
   }
-  // 3. Configured command list on PATH.
+  // 2. Configured command list on PATH (never auto-exec untrusted .venv).
   for (const auto& cmd : spec.commands) {
     const std::string found = find_in_path(cmd);
-    if (!found.empty()) return found;
+    if (!found.empty()) return resolve_mac_python_shim(found);
   }
   return "";
 }
 
-std::vector<std::string> build_argv(const WorkerSpec& spec,
-                                    const std::string& script_path) {
-  const std::string exe = resolve_runtime_exe(spec, script_path);
-  if (exe.empty()) return {};
-  std::vector<std::string> argv;
+void push_unique_paths(std::vector<std::string>& out,
+                       const std::filesystem::path& p) {
+  if (p.empty()) return;
+  auto add = [&](const std::string& s) {
+    if (!s.empty() && std::find(out.begin(), out.end(), s) == out.end())
+      out.push_back(s);
+  };
+  add(p.generic_string());
+  std::error_code ec;
+  const auto canon = std::filesystem::weakly_canonical(p, ec);
+  if (!ec && !canon.empty()) add(canon.generic_string());
+}
+
+bool build_launch(const WorkerSpec& spec, const std::string& script_path,
+                  const std::string& shm_dir, std::vector<std::string>& argv,
+                  WorkerLaunchPolicy& policy) {
+  argv.clear();
+  policy = WorkerLaunchPolicy{};
+  const std::string exe = resolve_runtime_exe(spec);
+  if (exe.empty()) return false;
+
+  const auto runners_dir = std::filesystem::path(spec.script).parent_path();
+  const auto script_dir = std::filesystem::path(script_path).parent_path();
+
+  policy.sandbox = true;
+  policy.allow_network = false;
+  policy.cwd = runners_dir.generic_string();
+  push_unique_paths(policy.allow_read, runners_dir);
+  push_unique_paths(policy.allow_read, script_dir);
+  if (!shm_dir.empty()) push_unique_paths(policy.allow_write, shm_dir);
+
   argv.push_back(exe);
   for (const auto& a : spec.args) argv.push_back(a);
-  if (spec.id == "webgpu") {
-    const auto cfg =
-        std::filesystem::path(spec.script).parent_path() / "deno.json";
+
+#ifdef __APPLE__
+  if (spec.id == "python") {
+    // macOS Python.framework launchers exec Resources/Python.app/Contents/MacOS/Python.
+    std::error_code ec;
+    const auto canon = std::filesystem::weakly_canonical(exe, ec);
+    const std::string s = (!ec && !canon.empty()) ? canon.generic_string() : exe;
+    const size_t pos = s.find(".framework");
+    if (pos != std::string::npos) {
+      push_unique_paths(policy.allow_exec, s.substr(0, pos + 10));
+    }
+  }
+#endif
+
+  if (spec.id == "dawn_webgpu") {
+    const auto engine_out = doc_engine("out");
+    const auto three_dir = doc_engine("third_party/js/three");
+    push_unique_paths(policy.allow_read, engine_out);
+    push_unique_paths(policy.allow_read, three_dir);
+    push_unique_paths(policy.allow_dylib, engine_out);
+    policy.env["MOTOLII_THREE_DIR"] = three_dir.generic_string();
+    policy.env["MOTOLII_DAWN_NODE"] = (engine_out / "dawn.node").generic_string();
+    for (const auto& r : policy.allow_read)
+      argv.push_back("--allow-fs-read=" + r);
+    for (const auto& w : policy.allow_write) {
+      argv.push_back("--allow-fs-read=" + w);
+      argv.push_back("--allow-fs-write=" + w);
+    }
+  } else if (spec.id == "webgpu") {
+    policy.env["NO_COLOR"] = "1";
+    std::string read_list;
+    auto append_csv = [&](const std::string& p) {
+      if (p.empty()) return;
+      if (!read_list.empty()) read_list.push_back(',');
+      read_list += p;
+    };
+    for (const auto& r : policy.allow_read) append_csv(r);
+    for (const auto& w : policy.allow_write) append_csv(w);
+    if (!read_list.empty()) argv.push_back("--allow-read=" + read_list);
+    if (!policy.allow_write.empty()) {
+      std::string write_list;
+      for (const auto& w : policy.allow_write) {
+        if (!write_list.empty()) write_list.push_back(',');
+        write_list += w;
+      }
+      argv.push_back("--allow-write=" + write_list);
+    }
+    const auto cfg = runners_dir / "deno.json";
     if (is_executable_file(cfg)) {
       argv.push_back("--config");
       argv.push_back(cfg.generic_string());
     }
   }
+
   if (!spec.script.empty()) argv.push_back(spec.script);
   argv.push_back(script_path);
-  return argv;
+  return true;
 }
 
 WorkerDescribe parse_describe_json(const std::string& json_line,
@@ -370,13 +448,15 @@ WorkerDescribe parse_describe_json(const std::string& json_line,
 }
 
 bool start_and_handshake(WorkerProc& proc, const WorkerSpec& spec,
-                         const std::string& script_path, std::string& error) {
-  const auto argv = build_argv(spec, script_path);
-  if (argv.empty()) {
+                         const std::string& script_path,
+                         const std::string& shm_dir, std::string& error) {
+  std::vector<std::string> argv;
+  WorkerLaunchPolicy policy;
+  if (!build_launch(spec, script_path, shm_dir, argv, policy)) {
     error = "runtime not found for worker '" + spec.id + "'";
     return false;
   }
-  if (!proc.start(argv)) {
+  if (!proc.start(argv, &policy)) {
     error = "failed to start worker '" + spec.id + "'";
     return false;
   }
@@ -396,13 +476,202 @@ bool start_and_handshake(WorkerProc& proc, const WorkerSpec& spec,
   return true;
 }
 
+// Per-(runner, canonical script directory) persistent sandboxed daemon so
+// multiple layers in the same folder share one V8/Dawn device (saving ~140 MB
+// RAM & ~150 ms startup per extra layer) without weakening sandbox boundaries.
+struct WorkerDaemon {
+  std::string key;
+  std::string shm_dir;
+  WorkerProc proc;
+  std::mutex io_mu;
+  std::atomic<int> refs{0};
+  std::chrono::steady_clock::time_point last_used =
+      std::chrono::steady_clock::now();
+
+  ~WorkerDaemon() {
+    proc.stop();
+    worker_shm_remove_dir(shm_dir);
+  }
+};
+
+std::string json_simple_op(const char* op, const std::string& instance_id,
+                           const std::string& script_path = "") {
+  rapidjson::StringBuffer sb;
+  rapidjson::Writer<rapidjson::StringBuffer> wr(sb);
+  wr.StartObject();
+  wr.Key("op"), wr.String(op);
+  if (!instance_id.empty()) wr.Key("instance"), wr.String(instance_id.c_str());
+  if (!script_path.empty()) wr.Key("script"), wr.String(script_path.c_str());
+  wr.EndObject();
+  return sb.GetString();
+}
+
+std::string daemon_scope_key(const WorkerSpec& spec,
+                             const std::string& script_path) {
+  std::error_code ec;
+  const auto dir = std::filesystem::path(script_path).parent_path();
+  const auto canon = std::filesystem::weakly_canonical(dir, ec);
+  return spec.id + "|" +
+         ((!ec && !canon.empty()) ? canon.generic_string()
+                                  : dir.generic_string());
+}
+
+struct WorkerDaemonPool {
+  std::mutex mu;
+  std::map<std::string, std::shared_ptr<WorkerDaemon>> daemons;
+
+  ~WorkerDaemonPool() {
+    std::lock_guard<std::mutex> lk(mu);
+    daemons.clear();
+  }
+
+  std::shared_ptr<WorkerDaemon> acquire(const WorkerSpec& spec,
+                                        const std::string& script_path,
+                                        std::string& error) {
+    const std::string key = daemon_scope_key(spec, script_path);
+    std::lock_guard<std::mutex> lk(mu);
+    if (auto it = daemons.find(key); it != daemons.end()) {
+      if (it->second && it->second->proc.alive()) {
+        it->second->last_used = std::chrono::steady_clock::now();
+        return it->second;
+      }
+      daemons.erase(it);
+    }
+    // Evict oldest idle daemon when pool exceeds cap.
+    constexpr size_t kMaxDaemons = 8;
+    while (daemons.size() >= kMaxDaemons) {
+      auto oldest = daemons.end();
+      for (auto it = daemons.begin(); it != daemons.end(); ++it) {
+        if (it->second->refs.load() == 0 &&
+            (oldest == daemons.end() ||
+             it->second->last_used < oldest->second->last_used)) {
+          oldest = it;
+        }
+      }
+      if (oldest == daemons.end()) break;
+      daemons.erase(oldest);
+    }
+    auto d = std::make_shared<WorkerDaemon>();
+    d->key = key;
+    d->shm_dir = worker_shm_make_dir();
+    if (!start_and_handshake(d->proc, spec, script_path, d->shm_dir, error))
+      return nullptr;
+    d->last_used = std::chrono::steady_clock::now();
+    daemons[key] = d;
+    return d;
+  }
+};
+
+WorkerDaemonPool& daemon_pool() {
+  static WorkerDaemonPool pool;
+  return pool;
+}
+
+bool daemon_rpc(const std::shared_ptr<WorkerDaemon>& d, const std::string& req,
+                std::string& resp, int timeout_ms) {
+  if (!d) return false;
+  std::lock_guard<std::mutex> lk(d->io_mu);
+  if (!d->proc.alive()) return false;
+  d->last_used = std::chrono::steady_clock::now();
+  if (!d->proc.write_line(req, timeout_ms) ||
+      !d->proc.read_line(resp, timeout_ms)) {
+    d->proc.stop();
+    return false;
+  }
+  return true;
+}
+
+std::string next_multiplex_id() {
+  static std::atomic<uint64_t> seq{0};
+  return "inst_" + std::to_string(++seq);
+}
+
 bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
   const int fc = files_changed().load();
   const long long st = file_mtime_ns(r.file);
+
+  if (r.spec.multiplex) {
+    auto cur_d = std::static_pointer_cast<WorkerDaemon>(r.daemon);
+    const bool daemon_alive = cur_d && cur_d->proc.alive();
+    const bool need_reload =
+        daemon_alive && r.daemon_ready && (r.seen != fc) && (st != r.stamp);
+
+    if (!daemon_alive || !r.daemon_ready) {
+      if (cur_d) {
+        cur_d->refs.fetch_sub(1);
+        r.daemon.reset();
+        cur_d.reset();
+      }
+      auto next_d = daemon_pool().acquire(r.spec, r.file, error);
+      if (!next_d) return false;
+      next_d->refs.fetch_add(1);
+      r.daemon = next_d;
+      if (r.multiplex_inst_id.empty())
+        r.multiplex_inst_id = next_multiplex_id();
+      r.shm.set_directory(next_d->shm_dir);
+      r.mesh_shm.set_directory(next_d->shm_dir);
+      r.last_worker_pid = next_d->proc.pid();
+
+      std::string line;
+      if (!daemon_rpc(next_d,
+                      json_simple_op("describe", r.multiplex_inst_id, r.file),
+                      line, kStartTimeoutMs)) {
+        error = "worker describe timed out";
+        return false;
+      }
+      const std::string fallback =
+          std::filesystem::path(r.file).stem().generic_string();
+      r.desc = parse_describe_json(line, fallback);
+      if (!r.desc.ok) {
+        error = r.desc.error;
+        return false;
+      }
+      r.daemon_ready = true;
+      r.seen = fc;
+      r.stamp = st;
+      r.stuck.reset();
+      r.cached_sig.clear();
+      r.cached_color_tex = nullptr;
+      r.cached_direct = false;
+      return true;
+    }
+
+    if (need_reload) {
+      r.seen = fc;
+      r.stamp = st;
+      r.stuck.reset();
+      ++r.reload_gen;
+      r.direct_shaders.clear();
+      r.cached_sig.clear();
+      r.cached_color_tex = nullptr;
+      r.cached_direct = false;
+      std::string line;
+      if (daemon_rpc(cur_d,
+                     json_simple_op("reload", r.multiplex_inst_id, r.file),
+                     line, kStartTimeoutMs)) {
+        const std::string fallback =
+            std::filesystem::path(r.file).stem().generic_string();
+        WorkerDescribe next = parse_describe_json(line, fallback);
+        if (next.ok) r.desc = std::move(next);
+      } else {
+        r.daemon_ready = false;
+        return ensure_worker_ready(r, error);
+      }
+    }
+    return true;
+  }
+
   const bool need_reload = r.proc.alive() && (r.seen != fc) && (st != r.stamp);
 
   if (!r.proc.alive()) {
-    if (!start_and_handshake(r.proc, r.spec, r.file, error)) return false;
+    if (r.shm_dir.empty()) {
+      r.shm_dir = worker_shm_make_dir();
+      r.shm.set_directory(r.shm_dir);
+      r.mesh_shm.set_directory(r.shm_dir);
+    }
+    if (!start_and_handshake(r.proc, r.spec, r.file, r.shm_dir, error))
+      return false;
+    r.last_worker_pid = r.proc.pid();
     if (!r.proc.write_line("{\"op\":\"describe\"}", kStartTimeoutMs)) {
       error = "failed to send describe";
       r.proc.stop();
@@ -652,11 +921,15 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
                                  const WorkerGpuSurface* gpu_out = nullptr,
                                  bool supports_direct_shader = false,
                                  const WorkerGpuSurface* gpu_depth_in = nullptr,
-                                 const WorkerMeshWire* mesh = nullptr) {
+                                 const WorkerMeshWire* mesh = nullptr,
+                                 const std::string& instance_id = "",
+                                 const std::string& script_path = "") {
   rapidjson::StringBuffer sb;
   rapidjson::Writer<rapidjson::StringBuffer> wr(sb);
   wr.StartObject();
   wr.Key("op"), wr.String("render");
+  if (!instance_id.empty()) wr.Key("instance"), wr.String(instance_id.c_str());
+  if (!script_path.empty()) wr.Key("script"), wr.String(script_path.c_str());
   wr.Key("width"), wr.Uint(w);
   wr.Key("height"), wr.Uint(h);
   wr.Key("time"), wr.Double(time_sec);
@@ -714,9 +987,19 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
 }  // namespace
 
 WorkerFxRun::~WorkerFxRun() {
+  if (auto d = std::static_pointer_cast<WorkerDaemon>(daemon)) {
+    if (!multiplex_inst_id.empty() && d->proc.alive()) {
+      std::string ignored;
+      daemon_rpc(d, json_simple_op("release", multiplex_inst_id), ignored, 500);
+    }
+    d->refs.fetch_sub(1);
+    daemon.reset();
+  }
   proc.stop();
   shm.close();
   mesh_shm.close();
+  worker_shm_remove_dir(shm_dir);
+  shm_dir.clear();
   direct_shaders.clear();
   if (stage && stage->engine) {
     worker_gpu_destroy(stage->engine, gpu_in);
@@ -764,20 +1047,38 @@ WorkerDescribe worker_fx_describe(const std::string& file) {
   }
 
   WorkerDescribe desc;
-  WorkerProc proc;
   std::string err;
-  if (start_and_handshake(proc, spec, path, err)) {
-    if (proc.write_line("{\"op\":\"describe\"}", kStartTimeoutMs)) {
+  if (spec.multiplex) {
+    if (auto d = daemon_pool().acquire(spec, path, err)) {
+      const std::string probe_id = "__desc_" + next_multiplex_id();
       std::string line;
-      if (proc.read_line(line, kStartTimeoutMs))
+      if (daemon_rpc(d, json_simple_op("describe", probe_id, path), line,
+                     kStartTimeoutMs)) {
         desc = parse_describe_json(line, fallback);
-      else
+      } else {
         desc.error = "describe timed out";
+      }
+      std::string ignored;
+      daemon_rpc(d, json_simple_op("release", probe_id), ignored, 500);
+    } else {
+      desc.error = err;
     }
-    proc.write_line("{\"op\":\"quit\"}", 200);
-    proc.stop();
   } else {
-    desc.error = err;
+    WorkerProc proc;
+    // Describe runs under the strict sandbox with zero writable paths.
+    if (start_and_handshake(proc, spec, path, "", err)) {
+      if (proc.write_line("{\"op\":\"describe\"}", kStartTimeoutMs)) {
+        std::string line;
+        if (proc.read_line(line, kStartTimeoutMs))
+          desc = parse_describe_json(line, fallback);
+        else
+          desc.error = "describe timed out";
+      }
+      proc.write_line("{\"op\":\"quit\"}", 200);
+      proc.stop();
+    } else {
+      desc.error = err;
+    }
   }
   if (desc.title.empty()) desc.title = fallback;
 
@@ -831,17 +1132,28 @@ bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba,
   const std::string req = build_render_request(
       w, h, time_sec, duration_sec, frame, fps, r.shm.path(), r.shm.size(), 0,
       px_bytes, want_depth ? (int64_t)(px_bytes * 2) : -1, has_input, cam,
-      params);
-  if (!r.proc.write_line(req, timeout_ms)) {
-    error = "failed writing render request";
-    r.proc.stop();
-    return false;
-  }
+      params, nullptr, nullptr, false, nullptr, nullptr,
+      r.spec.multiplex ? r.multiplex_inst_id : "",
+      r.spec.multiplex ? r.file : "");
   std::string resp;
-  if (!r.proc.read_line(resp, timeout_ms)) {
-    error = "worker render timed out or exited";
-    r.proc.stop();
-    return false;
+  if (r.spec.multiplex) {
+    auto d = std::static_pointer_cast<WorkerDaemon>(r.daemon);
+    if (!daemon_rpc(d, req, resp, timeout_ms)) {
+      error = "worker render timed out or exited";
+      r.daemon_ready = false;
+      return false;
+    }
+  } else {
+    if (!r.proc.write_line(req, timeout_ms)) {
+      error = "failed writing render request";
+      r.proc.stop();
+      return false;
+    }
+    if (!r.proc.read_line(resp, timeout_ms)) {
+      error = "worker render timed out or exited";
+      r.proc.stop();
+      return false;
+    }
   }
   rapidjson::Document d;
   if (d.Parse(resp.c_str()).HasParseError() || !d.IsObject() ||
@@ -1101,21 +1413,36 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       rw, rh, s.now, 0.0, frame, fps, need_shm ? r.shm.path() : "",
       need_shm ? r.shm.size() : 0, 0, px_bytes,
       want_depth ? (int64_t)(px_bytes * 2) : -1, has_input, cam, params,
-      gpu_in_ptr, gpu_out_ptr, want_direct, gpu_depth_in_ptr, mesh_wire_ptr);
-  if (!r.proc.write_line(req, timeout_ms)) {
-    r.proc.stop();
-    r.stuck = cur_sig;
-    return passthrough();
-  }
+      gpu_in_ptr, gpu_out_ptr, want_direct, gpu_depth_in_ptr, mesh_wire_ptr,
+      r.spec.multiplex ? r.multiplex_inst_id : "",
+      r.spec.multiplex ? r.file : "");
   std::string resp;
-  if (!r.proc.read_line(resp, timeout_ms)) {
-    r.proc.stop();
-    r.stuck = cur_sig;
-    if (!r.reported) {
-      std::fprintf(stderr, "worker fx %s timed out\n", r.file.c_str());
-      r.reported = true;
+  if (r.spec.multiplex) {
+    auto d = std::static_pointer_cast<WorkerDaemon>(r.daemon);
+    if (!daemon_rpc(d, req, resp, timeout_ms)) {
+      r.daemon_ready = false;
+      r.stuck = cur_sig;
+      if (!r.reported) {
+        std::fprintf(stderr, "worker fx %s timed out\n", r.file.c_str());
+        r.reported = true;
+      }
+      return passthrough();
     }
-    return passthrough();
+  } else {
+    if (!r.proc.write_line(req, timeout_ms)) {
+      r.proc.stop();
+      r.stuck = cur_sig;
+      return passthrough();
+    }
+    if (!r.proc.read_line(resp, timeout_ms)) {
+      r.proc.stop();
+      r.stuck = cur_sig;
+      if (!r.reported) {
+        std::fprintf(stderr, "worker fx %s timed out\n", r.file.c_str());
+        r.reported = true;
+      }
+      return passthrough();
+    }
   }
   rapidjson::Document d;
   if (d.Parse(resp.c_str()).HasParseError() || !d.IsObject() ||
@@ -1325,7 +1652,8 @@ bool worker_fx_analyze(const std::string& file, const std::string& payload_json,
     return error = "no runner for file: " + path, false;
 
   WorkerProc proc;
-  if (!start_and_handshake(proc, spec, path, error)) return false;
+  // Analyze runs under the strict sandbox with zero writable paths.
+  if (!start_and_handshake(proc, spec, path, "", error)) return false;
 
   const std::string payload = payload_json.empty() ? "{}" : payload_json;
   const std::string req = "{\"op\":\"analyze\",\"payload\":" + payload + "}";
