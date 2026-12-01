@@ -9,8 +9,14 @@
       "commands": ["python3", "python"]
     },
     {
+      "id": "native_webgpu",
+      "extensions": [".tsl.js", ".webgpu.js"],
+      "env": "MOTOLII_WEBGPU_WORKER",
+      "commands": ["motolii_webgpu_worker"]
+    },
+    {
       "id": "webgpu",
-      "extensions": [".ts", ".webgpu.js", ".tsl.js"],
+      "extensions": [".ts"],
       "script": "webgpu_runner.ts",
       "env": "MOTOLII_DENO",
       "commands": ["deno"],

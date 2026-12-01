@@ -108,7 +108,8 @@ const std::vector<WorkerSpec>& load_runners() {
         for (const auto& a : item["args"].GetArray())
           if (a.IsString()) sp.args.push_back(a.GetString());
       }
-      if (!sp.id.empty() && !sp.script.empty() && !sp.extensions.empty())
+      if (!sp.id.empty() && (!sp.script.empty() || !sp.commands.empty()) &&
+          !sp.extensions.empty())
         by_id[sp.id] = std::move(sp);
     }
   }
@@ -141,6 +142,9 @@ std::string find_in_path(const std::string& cmd) {
   if (cmd.find('/') != std::string::npos || cmd.find('\\') != std::string::npos)
     return is_executable_file(cmd) ? cmd : "";
   std::vector<std::string> dirs;
+  // Prefer binaries bundled in Motolii's own engine/out directory first.
+  if (const auto out_dir = doc_engine("out"); !out_dir.empty())
+    dirs.push_back(out_dir.generic_string());
   if (const char* env_path = std::getenv("PATH"); env_path && *env_path) {
 #ifdef _WIN32
     const char sep = ';';
@@ -219,7 +223,7 @@ std::vector<std::string> build_argv(const WorkerSpec& spec,
       argv.push_back(cfg.generic_string());
     }
   }
-  argv.push_back(spec.script);
+  if (!spec.script.empty()) argv.push_back(spec.script);
   argv.push_back(script_path);
   return argv;
 }

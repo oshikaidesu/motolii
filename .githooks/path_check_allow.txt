@@ -4,6 +4,8 @@
 playcanvas                    # given by engine/community/playcanvas/splatfx.cpp (splatfx_playcanvas), not a file
 typegpu                       # given by engine/community/quickjs/tgpu_compile.cpp (kTgpuPrelude), not a file
 typegpu/*                     # given by engine/community/quickjs/tgpu_compile.cpp (kTgpuPrelude), not a file
+three                         # given by engine/community/worker/webgpu_worker.cpp (engine/third_party/js/three)
+three/*                       # given by engine/community/worker/webgpu_worker.cpp (engine/third_party/js/three)
 */gsplat-shader-effect.mjs     # given by engine/community/playcanvas/splatfx.cpp (splatfx_base), beside the effect that names it
 engine/third_party/tsl/*      # fetched by engine/community/three_shading_language_to_shelf/fetch.sh; engine/.gitignore keeps third_party/* out
 engine/out/*                  # what the builder writes while it runs (AGENTS.md 構成の目標 4)

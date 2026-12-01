@@ -1,0 +1,111 @@
+diff --git a/src/js/quickjs_engine.cpp b/src/js/quickjs_engine.cpp
+index c42e336..6ac15a4 100644
+--- a/src/js/quickjs_engine.cpp
++++ b/src/js/quickjs_engine.cpp
+@@ -330,7 +330,7 @@ public:
+     JSValueHandle newArrayBufferExternal(void* data, size_t length) override {
+         // Create an ArrayBuffer that directly references external memory (no copy)
+         // Pass nullptr for free_func since we don't own this memory (GPU manages it)
+-        JSValue* val = new JSValue(JS_NewArrayBuffer(context_, (uint8_t*)data, length, nullptr, nullptr, false));
++        JSValue* val = new JSValue(JS_NewArrayBuffer(context_, (uint8_t*)data, length, 0, nullptr, nullptr, false));
+         return {val, context_};
+     }
+ 
+@@ -389,7 +389,7 @@ public:
+         // Create ArrayBuffer backed by external memory (no copy)
+         // Pass NULL for free_func since the caller (AudioBuffer) manages lifetime
+         size_t byteLength = count * sizeof(float);
+-        JSValue buffer = JS_NewArrayBuffer(context_, (uint8_t*)data, byteLength, nullptr, nullptr, 0);
++        JSValue buffer = JS_NewArrayBuffer(context_, (uint8_t*)data, byteLength, 0, nullptr, nullptr, false);
+ 
+         JSValue global = JS_GetGlobalObject(context_);
+         JSValue float32ArrayCtor = JS_GetPropertyStr(context_, global, "Float32Array");
+diff --git a/src/webgpu/bindings.cpp b/src/webgpu/bindings.cpp
+index 1c52c54..e22458c 100644
+--- a/src/webgpu/bindings.cpp
++++ b/src/webgpu/bindings.cpp
+@@ -1146,9 +1146,14 @@ bool initBindings(js::Engine* engine, void* wgpuInstance, void* wgpuDevice, void
+                                 return g_engine->newUndefined();
+                             }
+ 
+-                            // Optional dataOffset and size
+-                            size_t dataOffset = args.size() > 3 ? (size_t)g_engine->toNumber(args[3]) : 0;
+-                            size_t writeSize = args.size() > 4 ? (size_t)g_engine->toNumber(args[4]) : (dataSize - dataOffset);
++                            // Optional dataOffset and size (in elements for TypedArrays per W3C WebGPU spec)
++                            auto bpeProp = g_engine->getProperty(args[2], "BYTES_PER_ELEMENT");
++                            size_t elemBytes = g_engine->isNumber(bpeProp) ? (size_t)g_engine->toNumber(bpeProp) : 1;
++                            if (elemBytes == 0) elemBytes = 1;
++                            size_t dataOffset = (args.size() > 3 && !g_engine->isUndefined(args[3]))
++                                ? (size_t)g_engine->toNumber(args[3]) * elemBytes : 0;
++                            size_t writeSize = (args.size() > 4 && !g_engine->isUndefined(args[4]))
++                                ? (size_t)g_engine->toNumber(args[4]) * elemBytes : (dataSize - dataOffset);
+ 
+                             if (buffer && g_queue) {
+                                 wgpuQueueWriteBuffer(g_queue, buffer, offset, (uint8_t*)dataPtr + dataOffset, writeSize);
+@@ -4811,6 +4816,12 @@ void clearScreenshotReady() {
+ void setOffscreenTexture(void* texture, void* textureView) {
+     g_offscreenTexture = (WGPUTexture)texture;
+     g_offscreenTextureView = (WGPUTextureView)textureView;
++#if defined(MYSTRAL_WEBGPU_WGPU) || defined(MYSTRAL_WEBGPU_DAWN)
++    if (g_offscreenTexture) {
++        g_canvasWidth = wgpuTextureGetWidth(g_offscreenTexture);
++        g_canvasHeight = wgpuTextureGetHeight(g_offscreenTexture);
++    }
++#endif
+     if (g_verboseLogging) std::cout << "[WebGPU] Offscreen texture set for headless rendering" << std::endl;
+ }
+ 
+diff --git a/src/webgpu/context.cpp b/src/webgpu/context.cpp
+index 27f8c4b..00f4746 100644
+--- a/src/webgpu/context.cpp
++++ b/src/webgpu/context.cpp
+@@ -349,13 +349,21 @@ bool Context::initializeHeadless() {
+     WGPULimits requiredLimits = adapterLimits;
+     deviceDesc.requiredLimits = &requiredLimits;
+ 
+-    static WGPUFeatureName requiredFeaturesDawn[1];
++    static WGPUFeatureName requiredFeaturesDawn[4];
+     size_t featureCount = 0;
+     if (wgpuAdapterHasFeature(adapter_, WGPUFeatureName_IndirectFirstInstance)) {
+-        requiredFeaturesDawn[0] = WGPUFeatureName_IndirectFirstInstance;
+-        featureCount = 1;
++        requiredFeaturesDawn[featureCount++] = WGPUFeatureName_IndirectFirstInstance;
+         hasIndirectFirstInstance_ = true;
+     }
++#if defined(__APPLE__)
++    if (wgpuAdapterHasFeature(adapter_, WGPUFeatureName_SharedTextureMemoryIOSurface)) {
++        requiredFeaturesDawn[featureCount++] = WGPUFeatureName_SharedTextureMemoryIOSurface;
++    }
++#elif defined(_WIN32)
++    if (wgpuAdapterHasFeature(adapter_, WGPUFeatureName_SharedTextureMemoryDXGISharedHandle)) {
++        requiredFeaturesDawn[featureCount++] = WGPUFeatureName_SharedTextureMemoryDXGISharedHandle;
++    }
++#endif
+     deviceDesc.requiredFeatureCount = featureCount;
+     deviceDesc.requiredFeatures = featureCount > 0 ? requiredFeaturesDawn : nullptr;
+ #elif defined(MYSTRAL_WEBGPU_WGPU)
+@@ -841,13 +849,21 @@ bool Context::createSurfaceWithDescriptor(WGPUSurfaceDescriptor& surfaceDesc) {
+     }
+     deviceDesc.requiredLimits = &requiredLimits;
+ 
+-    static WGPUFeatureName requiredFeaturesDawn[1];
++    static WGPUFeatureName requiredFeaturesDawn[4];
+     size_t featureCount = 0;
+     if (wgpuAdapterHasFeature(adapter_, WGPUFeatureName_IndirectFirstInstance)) {
+-        requiredFeaturesDawn[0] = WGPUFeatureName_IndirectFirstInstance;
+-        featureCount = 1;
++        requiredFeaturesDawn[featureCount++] = WGPUFeatureName_IndirectFirstInstance;
+         hasIndirectFirstInstance_ = true;
+     }
++#if defined(__APPLE__)
++    if (wgpuAdapterHasFeature(adapter_, WGPUFeatureName_SharedTextureMemoryIOSurface)) {
++        requiredFeaturesDawn[featureCount++] = WGPUFeatureName_SharedTextureMemoryIOSurface;
++    }
++#elif defined(_WIN32)
++    if (wgpuAdapterHasFeature(adapter_, WGPUFeatureName_SharedTextureMemoryDXGISharedHandle)) {
++        requiredFeaturesDawn[featureCount++] = WGPUFeatureName_SharedTextureMemoryDXGISharedHandle;
++    }
++#endif
+     deviceDesc.requiredFeatureCount = featureCount;
+     deviceDesc.requiredFeatures = featureCount > 0 ? requiredFeaturesDawn : nullptr;
+ #elif defined(MYSTRAL_WEBGPU_WGPU)

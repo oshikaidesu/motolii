@@ -585,6 +585,68 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
     s.engine->destroy(rp_tex);
   }
 
+  // 5. Native zero-copy WebGPU / Three.js TSL worker (motolii_webgpu_worker:
+  //    QuickJS-ng native ESM + Dawn IOSurface -> Filament, zero Node/Deno/glue).
+  const auto tsl_js =
+      (runners.front() / "examples" / "three_tsl_neon_knot.tsl.js")
+          .generic_string();
+  const WorkerDescribe d_tsl = worker_fx_describe(tsl_js);
+  ASSERT_TRUE(d_tsl.ok) << d_tsl.error;
+  EXPECT_EQ(d_tsl.title, "Three.js TSL Neon Knot");
+  EXPECT_TRUE(d_tsl.supports_gpu_surface);
+  EXPECT_FALSE(d_tsl.supports_direct_shader);
+  EXPECT_GE(d_tsl.params.size(), 4u);
+  {
+    filament::Texture* tsl_tex = nullptr;
+    filament::RenderTarget* tsl_rt = nullptr;
+    make_target(1920, 1080, tsl_tex, tsl_rt);
+    {
+      auto run_tsl = worker_fx_open(s, tsl_js);
+      // Warmup + first frame via IOSurface zero-copy.
+      s.now = 0.5;
+      worker_fx_draw_step(s, *run_tsl, nullptr, tsl_rt, {}, 1920, 1080);
+      ASSERT_TRUE(run_tsl->last_used_gpu);
+      ASSERT_FALSE(run_tsl->last_used_direct_shader);
+      ASSERT_TRUE(run_tsl->shm.path().empty());
+      s.engine->flushAndWait();
+
+      const auto tsl_px = read_rt(tsl_rt, 1920, 1080);
+      int lit = 0;
+      int transparent_bg = 0;
+      for (size_t i = 0; i < tsl_px.size(); i += 64) {
+        if (tsl_px[i + 3] > 200 &&
+            (tsl_px[i] > 80 || tsl_px[i + 1] > 80 || tsl_px[i + 2] > 80)) {
+          ++lit;
+        } else if (tsl_px[i + 3] < 10) {
+          ++transparent_bg;
+        }
+      }
+      EXPECT_GT(lit, 2000);
+      EXPECT_GT(transparent_bg, 2000);
+
+      constexpr int kTslFrames = 30;
+      const auto t_tsl0 = std::chrono::steady_clock::now();
+      for (int i = 1; i <= kTslFrames; ++i) {
+        s.now = i / 120.0;
+        worker_fx_draw_step(s, *run_tsl, nullptr, tsl_rt, {}, 1920, 1080);
+      }
+      s.engine->flushAndWait();
+      const double tsl_ms =
+          std::chrono::duration<double, std::milli>(
+              std::chrono::steady_clock::now() - t_tsl0)
+              .count() /
+          kTslFrames;
+      std::fprintf(
+          stderr,
+          "[WorkerFx 120fps Bench] 1080p Native WebGPU Three.js PBR+TSL "
+          "(QuickJS-ng + Dawn IOSurface zero-copy): %.2f ms/frame (%.0f FPS)\n",
+          tsl_ms, tsl_ms > 0.0 ? 1000.0 / tsl_ms : 0.0);
+      EXPECT_LT(tsl_ms, 8.33);
+    }
+    s.engine->destroy(tsl_rt);
+    s.engine->destroy(tsl_tex);
+  }
+
   close_stage(s);
 }
 

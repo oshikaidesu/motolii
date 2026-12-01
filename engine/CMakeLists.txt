@@ -743,6 +743,43 @@ target_include_directories(edit_wgpu PRIVATE ${VIEWS}/motolii_entry)
 target_link_libraries(edit_wgpu PRIVATE motolii)
 set_target_properties(edit_wgpu PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${ENGINE}/out BUILD_RPATH "@executable_path")
 
+# ---- Native zero-copy WebGPU / Three.js TSL worker (QuickJS-ng + Dawn via mystralnative).
+add_executable(motolii_webgpu_worker
+  community/worker/webgpu_worker.cpp
+  third_party/mystralnative/src/webgpu/context.cpp
+  third_party/mystralnative/src/webgpu/bindings.cpp
+  third_party/mystralnative/src/js/quickjs_engine.cpp
+  third_party/mystralnative/src/js/module_resolver.cpp
+  third_party/mystralnative/src/js/module_system.cpp
+  third_party/mystralnative/src/js/ts_transpiler.cpp
+  third_party/mystralnative/src/vfs/embedded_bundle.cpp)
+set_target_properties(motolii_webgpu_worker PROPERTIES
+  CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
+  RUNTIME_OUTPUT_DIRECTORY ${ENGINE}/out
+  BUILD_RPATH "@executable_path")
+target_compile_definitions(motolii_webgpu_worker PRIVATE MYSTRAL_WEBGPU_DAWN MYSTRAL_JS_QUICKJS)
+target_include_directories(motolii_webgpu_worker PRIVATE
+  ${ENGINE}
+  ${THIRD_PARTY}/mystralnative/include
+  ${DAWN_INCLUDES}
+  ${FILAMENT}/third_party/stb
+  ${FILAMENT}/third_party/libassimp/contrib/rapidjson/include
+  ${QUICKJS_INCLUDE})
+if(APPLE)
+  target_link_directories(motolii_webgpu_worker PRIVATE ${FILAMENT_SDK}/lib/arm64 ${HOMEBREW}/opt/quickjs-ng/lib)
+  target_link_libraries(motolii_webgpu_worker PRIVATE
+    webgpu_dawn stb qjs
+    "-framework Metal" "-framework QuartzCore" "-framework Foundation"
+    "-framework CoreGraphics" "-framework IOSurface" "-framework IOKit" "-framework Cocoa")
+  target_link_options(motolii_webgpu_worker PRIVATE -Wl,-rpath,${HOMEBREW}/opt/quickjs-ng/lib)
+else()
+  target_link_directories(motolii_webgpu_worker PRIVATE ${FILAMENT_SDK}/lib/x86_64)
+  target_link_libraries(motolii_webgpu_worker PRIVATE
+    webgpu_dawn stb ${QUICKJS_LIBRARY}
+    d3d12 dxgi dxguid onecore_apiset user32 gdi32 ole32)
+endif()
+add_dependencies(motolii motolii_webgpu_worker)
+
 # ---- Tests: <name>_test.cpp beside the code it tests. Each module has a test program of its own, linked with that
 # module and the modules it declares and nothing else, so a module is judged without building the rest:
 #   cmake --build out/cmake --target motolii_motion_test && ctest --test-dir out/cmake -R '^Easing'
@@ -770,6 +807,9 @@ if(BUILD_TESTING)
   foreach(folder absent_motion after_effects after_effects_plugin aviutl glsl hydra isf jolt p5js playcanvas quickjs script_runner sites three worker)
     motolii_module_tests(motolii_community_${folder} community/${folder}/*_test.cpp)
   endforeach()
+  if(TARGET motolii_community_worker_test)
+    add_dependencies(motolii_community_worker_test motolii_webgpu_worker)
+  endif()
   foreach(folder render canvas effects layer_effects)
     motolii_module_tests(motolii_stage_${folder} stage/${folder}/*_test.cpp)
   endforeach()
