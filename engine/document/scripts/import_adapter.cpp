@@ -1,6 +1,5 @@
 #include "document/scripts/import_adapter.h"
 
-#include <rapidjson/document.h>
 #include <sqlite3.h>
 
 #include <algorithm>
@@ -19,6 +18,7 @@
 #include "base/default_font.h"
 #include "base/file_read.h"
 #include "base/hash.h"
+#include "base/json.h"
 #include "community/hydra/hydra_isf.h"
 #include "community/isf/isf.h"
 #include "community/p5js/adapter_p5_shader.h"
@@ -27,6 +27,7 @@
 #include "community/sites/adapter_net.h"
 #include "community/sites/adapter_shadertoy_json.h"
 #include "community/sites/site_adapter.h"
+#include "community/three/three_material.h"
 #include "community/three/tsl_shelf.h"
 #include "document/card_table.h"
 #include "document/document.h"
@@ -36,6 +37,7 @@
 #include "document/edit/layer_edit.h"
 #include "document/edit/paths.h"
 #include "document/evaluate/evaluate.h"
+#include "document/evaluate/fx_list.h"
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/match.h"
@@ -85,6 +87,64 @@ std::string doc_p5_shaded(const std::filesystem::path& file,
   return fs;
 }
 
+std::string doc_json_object(const rapidjson::Value& of, const char* name) {
+  const auto it = of.FindMember(name);
+  if (it == of.MemberEnd() || !it->value.IsObject()) return {};
+  rapidjson::StringBuffer buf;
+  rapidjson::Writer<rapidjson::StringBuffer> writer(buf);
+  it->value.Accept(writer);
+  return buf.GetString();
+}
+
+// Writes a Filament .mat beside the GLB and attaches it as custom material fx
+// when part `p` uses a three.js ShaderMaterial or RawShaderMaterial.
+void doc_three_shader(Doc& d, Script& run, const std::filesystem::path& file,
+                      int p, int solid) {
+  const std::string said =
+      run.said("__three_shader(" + std::to_string(p) + ")");
+  if (said.empty()) return;
+  rapidjson::Document json;
+  json.Parse(said.c_str());
+  if (json.HasParseError() || !json.IsObject()) return;
+  const auto vert = json.FindMember("vert");
+  const auto frag = json.FindMember("frag");
+  if (vert == json.MemberEnd() || frag == json.MemberEnd() ||
+      !vert->value.IsString() || !frag->value.IsString())
+    return;
+  ThreeMaterialSpec spec;
+  spec.name = file.stem().generic_string() + "_" + std::to_string(p);
+  spec.vertSrc = vert->value.GetString();
+  spec.fragSrc = frag->value.GetString();
+  spec.definesJson = doc_json_object(json, "defines");
+  spec.uniformsJson = doc_json_object(json, "uniforms");
+  const auto trans = json.FindMember("transparent");
+  spec.transparent = trans != json.MemberEnd() && trans->value.IsBool() &&
+                     trans->value.GetBool();
+  const auto side = json.FindMember("side");
+  spec.side = side != json.MemberEnd() && side->value.IsInt()
+                  ? side->value.GetInt()
+                  : 0;
+  const auto raw = json.FindMember("raw");
+  spec.isRaw =
+      raw != json.MemberEnd() && raw->value.IsBool() && raw->value.GetBool();
+  std::string matText, why;
+  if (!three_build_filament_material(spec, matText, why)) {
+    std::fprintf(stderr, "three.js ShaderMaterial %s part %d: %s\n",
+                 file.generic_string().c_str(), p, why.c_str());
+    return;
+  }
+  const std::filesystem::path matPath =
+      file.parent_path() /
+      (file.stem().generic_string() + "-" + std::to_string(p) + ".mat");
+  std::ofstream out(matPath, std::ios::binary | std::ios::trunc);
+  out.write(matText.data(), (std::streamsize)matText.size());
+  out.close();
+  const std::string matStr = matPath.generic_string();
+  const std::vector<std::string> existing = doc_fx_list(d, solid, true);
+  if (std::find(existing.begin(), existing.end(), matStr) == existing.end())
+    doc_fx_file(d, solid, matStr.c_str(), d.stage ? d.stage->now : 0.0);
+}
+
 // Creates or updates one part of a three.js scene as a solid layer. The mesh is
 // written as a .glb file beside the script, the material comes from the scene,
 // and the layer is placed where the scene places the part. The layer's js_part
@@ -124,6 +184,7 @@ int doc_three_part(Doc& d, Script& run, const std::filesystem::path& file,
               maxCopies > 0 ? std::min(most, maxCopies) : most);
   doc_say(d, solid, "script", file.generic_string().c_str()),
       doc_set(d, solid, "js_part", p);
+  doc_three_shader(d, run, file, p, solid);
   return solid;
 }
 
