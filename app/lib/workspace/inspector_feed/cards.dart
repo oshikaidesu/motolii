@@ -28,7 +28,7 @@ List<CardDeclaration>? valueCards(WorkspaceController ws, int? id) {
   // Ending a drag changes none of these, and the numbers on the cards come from layerTransform.
   // The inspector takes a card's current value (its @default) only when it builds the cards anew.
   final shape =
-      '${layerCardsOf(ws, t)}|${ws.layers.map((l) => l.name).join(',')}';
+      '${layerCardsOf(ws, t)}|${soundLayer(ws, t)}|${(layerValue(ws, t, 'clip', 0) ?? 0) > .5}|${ws.layers.map((l) => l.name).join(',')}';
   final project = openProjectToken(ws);
   if (_cardsMade.isNotEmpty &&
       !identical(_cardsMade.values.first.$3, project)) {

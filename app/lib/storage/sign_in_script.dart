@@ -13,62 +13,62 @@ Future<int?> runSignInScript({
   required String folder,
   required bool Function() waiting,
 }) async {
-  final dir = Directory('${Directory.systemTemp.path}/motolii-sign-in')
-    ..createSync(recursive: true);
+  // createTempSync uses mkdtemp (0700 on POSIX), preventing shared-/tmp symlink races and secret leaks.
+  final dir = Directory.systemTemp.createTempSync('motolii-sign-in-');
   final rawStem = id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
   final stem = rawStem.isEmpty ? 'sign-in' : rawStem;
   final status = File('${dir.path}/$stem.status');
-  if (status.existsSync()) status.deleteSync();
   final validEnvKey = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
   final safeEnv = <String, String>{
     for (final e in env.entries)
       if (validEnvKey.hasMatch(e.key)) e.key: e.value,
   };
-  final File script;
-  final List<String> open;
-  if (Platform.isWindows) {
-    // PowerShell single-quoted strings never expand %VAR% or $var, avoiding cmd.exe injection.
-    String psQuote(String s) =>
-        "'${s.replaceAll(RegExp(r'[\r\n]'), '').replaceAll("'", "''")}'";
-    final cmdArgs = words.skip(1).map(psQuote).join(', ');
-    script = File('${dir.path}/$stem.ps1')
-      ..writeAsStringSync(
-        [
-          'Set-Location -LiteralPath ${psQuote(folder)}',
-          for (final e in safeEnv.entries)
-            '\$env:${e.key} = ${psQuote(e.value)}',
-          if (words.isNotEmpty)
-            '& ${psQuote(words.first)}${cmdArgs.isEmpty ? '' : ' @($cmdArgs)'}',
-          '\$code = if (\$null -eq \$LASTEXITCODE) { if (\$?) { 0 } else { 1 } } else { \$LASTEXITCODE }',
-          'Set-Content -LiteralPath ${psQuote(status.path)} -Value "\$code" -NoNewline',
-        ].join('\r\n'),
-      );
-    open = [
-      'powershell',
-      '-NoProfile',
-      '-Command',
-      r'Start-Process -FilePath powershell -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $env:MOTOLII_SCRIPT)',
-    ];
-  } else {
-    String q(String w) => "'${w.replaceAll("'", r"'\''")}'";
-    final shell = Platform.environment['SHELL'] ?? '/bin/sh';
-    script = File('${dir.path}/$stem.command')
-      ..writeAsStringSync(
-        [
-          '#!/bin/sh',
-          'cd ${q(folder)}',
-          for (final e in safeEnv.entries) 'export ${e.key}=${q(e.value)}',
-          // The login shell, so npx is found as when the agent was started.
-          '${q(shell)} -lc ${q('exec ${words.map(q).join(' ')}')}',
-          'echo \$? > ${q(status.path)}',
-        ].join('\n'),
-      );
-    await Process.run('chmod', ['700', script.path]);
-    open = Platform.isMacOS
-        ? ['open', '-a', 'Terminal', script.path]
-        : ['x-terminal-emulator', '-e', script.path];
-  }
   try {
+    final File script;
+    final List<String> open;
+    if (Platform.isWindows) {
+      // PowerShell single-quoted strings never expand %VAR% or $var, avoiding cmd.exe injection.
+      String psQuote(String s) =>
+          "'${s.replaceAll(RegExp(r'[\r\n]'), '').replaceAll("'", "''")}'";
+      final cmdArgs = words.skip(1).map(psQuote).join(', ');
+      script = File('${dir.path}/$stem.ps1')
+        ..writeAsStringSync(
+          [
+            'Set-Location -LiteralPath ${psQuote(folder)}',
+            for (final e in safeEnv.entries)
+              '\$env:${e.key} = ${psQuote(e.value)}',
+            if (words.isNotEmpty)
+              '& ${psQuote(words.first)}${cmdArgs.isEmpty ? '' : ' @($cmdArgs)'}',
+            '\$code = if (\$null -eq \$LASTEXITCODE) { if (\$?) { 0 } else { 1 } } else { \$LASTEXITCODE }',
+            'Set-Content -LiteralPath ${psQuote(status.path)} -Value "\$code" -NoNewline',
+          ].join('\r\n'),
+        );
+      // Quote $env:MOTOLII_SCRIPT explicitly because Start-Process -ArgumentList joins elements without quoting spaces.
+      open = [
+        'powershell',
+        '-NoProfile',
+        '-Command',
+        r'''$f = '"' + ($env:MOTOLII_SCRIPT -replace '"', '\"') + '"'; Start-Process -FilePath powershell -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $f)''',
+      ];
+    } else {
+      String q(String w) => "'${w.replaceAll("'", r"'\''")}'";
+      final shell = Platform.environment['SHELL'] ?? '/bin/sh';
+      script = File('${dir.path}/$stem.command')
+        ..writeAsStringSync(
+          [
+            '#!/bin/sh',
+            'cd ${q(folder)}',
+            for (final e in safeEnv.entries) 'export ${e.key}=${q(e.value)}',
+            // The login shell, so npx is found as when the agent was started.
+            '${q(shell)} -lc ${q('exec ${words.map(q).join(' ')}')}',
+            'echo \$? > ${q(status.path)}',
+          ].join('\n'),
+        );
+      await Process.run('chmod', ['700', script.path]);
+      open = Platform.isMacOS
+          ? ['open', '-a', 'Terminal', script.path]
+          : ['x-terminal-emulator', '-e', script.path];
+    }
     try {
       final r = await Process.run(
         open.first,
@@ -87,12 +87,8 @@ Future<int?> runSignInScript({
     }
     return int.tryParse(status.readAsStringSync().trim()) ?? 1;
   } finally {
-    // Delete temp script (which may carry env secrets) and status file once finished.
     try {
-      if (script.existsSync()) script.deleteSync();
-    } catch (_) {}
-    try {
-      if (status.existsSync()) status.deleteSync();
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
     } catch (_) {}
   }
 }

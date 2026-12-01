@@ -49,10 +49,11 @@ double _unshown(WorkspaceController ws, int t, String n, double x) {
     // Another layer: None first, then the others by position.
     return (prop, i >= 1 && i <= others.length ? others[i - 1].toDouble() : 0);
   }
-  final m = ws.inside!, n = id.substring(2);
-  final seen = id.startsWith('v_') && (n == 'x' || n == 'y')
-      ? m.shows(t, n, drawnTime(ws))
-      : null;
+  if (!id.startsWith('v_')) return null;
+  final m = ws.inside;
+  if (m == null) return null;
+  final n = id.substring(2);
+  final seen = (n == 'x' || n == 'y') ? m.shows(t, n, drawnTime(ws)) : null;
   if (seen != null && seen.$2) {
     // The value is displayed somewhere other than where it is stored, so the stored value moves by as much as the user moved the display.
     return (
@@ -62,8 +63,7 @@ double _unshown(WorkspaceController ws, int t, String n, double x) {
     );
   }
   // A value on the engine's own cards: the value of that name in the document's units.
-  if (id.startsWith('v_')) return (n, _unshown(ws, t, n, x));
-  return null;
+  return (n, _unshown(ws, t, n, x));
 }
 
 /// Position, scale and rotation only. [layerTransform] reads all cards.

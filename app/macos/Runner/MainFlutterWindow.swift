@@ -144,17 +144,19 @@ enum StageTexture {
     let channel = FlutterMethodChannel(name: "motolii/stage", binaryMessenger: registrar.messenger)
     channel.setMethodCallHandler { call, result in
       if call.method == "stop" {
-        stopAllTextures()
-        if let a = call.arguments as? [String: Any], let handle = a["handle"] as? Int,
-           let inside = UnsafeMutableRawPointer(bitPattern: handle)
-        {
-          if let lib = activeLib, activeHandle == inside, let t = dlsym(lib, "motolii_finished") {
-            unsafeBitCast(t, to: FinishedFn.self)(inside, { _ in }, nil)
+        let target: UnsafeMutableRawPointer? = {
+          if let a = call.arguments as? [String: Any], let handle = a["handle"] as? Int {
+            return UnsafeMutableRawPointer(bitPattern: handle)
           }
-          if activeHandle == inside {
-            activeHandle = nil
-            activeLib = nil
+          return nil
+        }()
+        if target == nil || activeHandle == target {
+          stopAllTextures()
+          if let lib = activeLib, let cur = activeHandle, let t = dlsym(lib, "motolii_finished") {
+            unsafeBitCast(t, to: FinishedFn.self)(cur, { _ in }, nil)
           }
+          activeHandle = nil
+          activeLib = nil
         }
         result(nil)
         return

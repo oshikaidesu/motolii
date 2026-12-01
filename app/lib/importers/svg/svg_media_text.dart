@@ -70,7 +70,11 @@ PanelOp? _compileImage(
     final basePrefix = normBase.endsWith('/') ? normBase : '$normBase/';
     if (isAbsolutePath(filePath)) {
       final normFile = normalizeLexical(filePath);
-      if (normFile != normBase && !normFile.startsWith(basePrefix)) {
+      final caseInsensitive = RegExp(r'^[A-Za-z]:/').hasMatch(normBase);
+      final cmpFile = caseInsensitive ? normFile.toLowerCase() : normFile;
+      final cmpBase = caseInsensitive ? normBase.toLowerCase() : normBase;
+      final cmpPrefix = caseInsensitive ? basePrefix.toLowerCase() : basePrefix;
+      if (cmpFile != cmpBase && !cmpFile.startsWith(cmpPrefix)) {
         warnings.add('import_svg: skipped <image> outside baseDir "$rawHref"');
         return null;
       }

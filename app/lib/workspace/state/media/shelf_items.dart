@@ -258,6 +258,7 @@ String shelfPromoteTemporary(
 
 /// Copies `--image@name:path` files from beside [from] to [dir].
 void shelfCopyImages(String from, String dir, {bool overwrite = true}) {
+  if (!existsFile(from)) return;
   final slash = from.lastIndexOf('/');
   if (slash < 0) return;
   final home = from.substring(0, slash);

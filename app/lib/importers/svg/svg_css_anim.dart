@@ -484,8 +484,18 @@ void _emitScalarTrack({
         rotated.add(_ScalarStop(t: s.t - shift, value: s.value, ease: s.ease));
       }
     }
-    // Wrap seam at period - shift (the original 0% point)
+    // Wrap seam at period - shift (the original 0% point); preserve non-matching 100%->0% jump with Hold.
     if (shift > 1e-5 && shift < period - 1e-5) {
+      if ((fullPeriod.last.value - fullPeriod.first.value).abs() > 1e-6 &&
+          period - shift > 0.002) {
+        rotated.add(
+          _ScalarStop(
+            t: period - shift - 0.001,
+            value: fullPeriod.last.value,
+            ease: 'Hold',
+          ),
+        );
+      }
       rotated.add(
         _ScalarStop(
           t: period - shift,

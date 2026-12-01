@@ -3,8 +3,7 @@
 // beat as Effects, Create, Expression, and Material tiles.
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/disk.dart' show existsFile;
-import 'package:motolii/storage/script_files.dart' show writtenAt;
+import 'package:motolii/storage/disk.dart' show existsFile, modifiedOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/tiles/tile_media.dart';
@@ -26,7 +25,9 @@ abstract final class CodeTiles {
   static bool isPending(String file) {
     final to = home(file);
     if (existsFile(to) || existsFile('$to.none')) return false;
-    final key = '$file ${writtenAt(file)}';
+    final written = modifiedOf(file);
+    if (written == null) return false;
+    final key = '$file $written';
     return _tiles.isPendingKey(key) || existsFile('$to.trying');
   }
 
@@ -36,15 +37,22 @@ abstract final class CodeTiles {
     if (envVar('FLUTTER_TEST') == 'true') return;
     _tiles.onDrawn = (_) => changed();
     for (final f in files) {
-      final to = home(f), written = writtenAt(f);
-      bool since(String p) => existsFile(p) && writtenAt(p).isAfter(written);
+      final written = modifiedOf(f);
+      if (written == null) continue;
+      final to = home(f);
+      bool since(String p) {
+        final mt = modifiedOf(p);
+        return mt != null && mt.isAfter(written);
+      }
+
       // Treat a leftover .trying marker older than 2 minutes as stale so a prior crash can retry.
       final trying = '$to.trying';
+      final tryingAt = modifiedOf(trying);
       final busy =
-          since(trying) &&
-          DateTime.now().difference(writtenAt(trying)) <
-              const Duration(minutes: 2);
-      if (!since(to) && !busy) {
+          tryingAt != null &&
+          tryingAt.isAfter(written) &&
+          DateTime.now().difference(tryingAt) < const Duration(minutes: 2);
+      if (!since(to) && !since('$to.none') && !busy) {
         _tiles.ask('$f $written', (f, to));
       }
     }
@@ -78,6 +86,7 @@ abstract final class CodeTiles {
             maxPolls: 6000,
             interval: const Duration(milliseconds: 10),
           );
+          var drew = false;
           if (said >= 1) {
             final base = to.substring(0, to.length - 4);
             final pics = <String>[
@@ -87,12 +96,17 @@ abstract final class CodeTiles {
             ];
             if (pics.length >= tileMoments.length) {
               encodeTileFrames(base, pics, to);
+              if (existsFile('$to.none')) deleteFile('$to.none');
               made.add(to);
+              drew = true;
             } else {
               for (final p in pics) {
                 deleteFile(p);
               }
             }
+          }
+          if (!drew) {
+            writeText('$to.none', '');
           }
         } finally {
           for (final t in m.layers.toList()) {

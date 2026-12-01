@@ -23,6 +23,7 @@ class LiveEdit {
   int? _carriedLayer;
   List<int> _carriedPeers = const [];
   int _carryToken = 0;
+  int _moveGen = 0;
   LiveWrites? _waiting;
 
   /// Starting values recorded at the beginning of a carry drag (for multi-select deltas).
@@ -209,7 +210,9 @@ class LiveEdit {
       _going = false;
       return;
     }
+    final gen = _moveGen;
     ws.after(shown, (_, _) {
+      if (gen != _moveGen) return;
       _going = false;
       final next = _waiting;
       _waiting = null;
@@ -223,6 +226,8 @@ class LiveEdit {
     if (_carry) letGo(keep: true);
     final m = ws.inside;
     if (m == null) return;
+    _moveGen++;
+    _going = false;
     _waiting = null;
     if (!_open && last == null) return;
     if (!_open) m.later('together', number: 1);
@@ -236,6 +241,7 @@ class LiveEdit {
 
   /// Resets local gesture state without sending commands to the engine (used on project switch).
   void reset() {
+    _moveGen++;
     _open = false;
     _going = false;
     _carry = false;
@@ -253,6 +259,8 @@ class LiveEdit {
   /// Takes the whole gesture back — carry or live writes — and returns whether there was one.
   bool cancel() {
     final m = ws.inside;
+    _moveGen++;
+    _going = false;
     _waiting = null;
     if (!_open || m == null) return false;
     if (_carry) {

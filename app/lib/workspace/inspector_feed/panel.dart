@@ -148,10 +148,11 @@ class _InspectorPanelState extends State<InspectorPane> {
     if (now != _seen) {
       _seen = now;
       _frame = ws.frame;
-      if (was is (int, int?, bool) && was.$2 != _id(ws)) _cards = null;
-      if (was is (int, int?, bool) &&
+      if (was is (int, int?, bool, int) && was.$2 != _id(ws)) _cards = null;
+      if (was is (int, int?, bool, int) &&
           was.$2 == _id(ws) &&
           was.$3 == ws.animating &&
+          was.$4 == ws.on[WorkspaceAspect.view]!.value &&
           _onlyNumbers(ws)) {
         _tellLive(ws);
         return;

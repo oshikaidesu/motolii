@@ -3,13 +3,15 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:motolii/storage/host_platform.dart' show isRooted, slashed;
+
 /// Resolves [target] relative to [baseFile]'s folder (when not absolute) and
 /// returns its raw bytes, or null when missing or unreadable.
 Uint8List? readRelativeBytes(String baseFile, String target) {
   final trimmed = target.trim();
   if (trimmed.isEmpty) return null;
   try {
-    final f = trimmed.startsWith('/')
+    final f = isRooted(trimmed)
         ? File(trimmed)
         : (baseFile.isNotEmpty
               ? File('${File(baseFile).parent.path}/$trimmed')
@@ -26,7 +28,8 @@ List<String> filesUnder(String folder, {bool recursive = false}) {
   final d = Directory(folder);
   if (!d.existsSync()) return const [];
   return [
-    for (final f in d.listSync(recursive: recursive).whereType<File>()) f.path,
+    for (final f in d.listSync(recursive: recursive).whereType<File>())
+      slashed(f.path),
   ];
 }
 

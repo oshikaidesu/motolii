@@ -26,7 +26,11 @@ String _normalizeLocalPath(String path) {
 Future<ProcessResult> openInHost(String path) {
   final resolved = _normalizeLocalPath(path);
   if (hostIsWindows) {
-    return Process.run('explorer', [resolved.replaceAll('/', r'\')]);
+    final isWeb =
+        resolved.startsWith('http://') || resolved.startsWith('https://');
+    return Process.run('explorer', [
+      isWeb ? resolved : resolved.replaceAll('/', r'\'),
+    ]);
   }
   if (hostIsLinux) {
     return Process.run('xdg-open', [resolved]);

@@ -173,8 +173,13 @@ Future<BoundedHttpResult> fetchBoundedBytes(
   Map<String, String> headers = const {},
   int maxRedirects = 6,
 }) async {
-  final ownsClient = client == null;
-  final http = client ?? (HttpClient()..connectionTimeout = timeout);
+  // Always own a pinned HttpClient when SSRF protection is active so callers
+  // passing a shared HttpClient cannot bypass DNS-rebinding IP pinning.
+  final usePinnedClient = !allowPrivateHosts;
+  final ownsClient = client == null || usePinnedClient;
+  final http = ownsClient
+      ? (HttpClient()..connectionTimeout = timeout)
+      : client;
   final deadline = DateTime.now().add(timeout);
   Duration remaining() {
     final left = deadline.difference(DateTime.now());
@@ -186,7 +191,7 @@ Future<BoundedHttpResult> fetchBoundedBytes(
 
   // Pin each hop to its validated IP(s) so DNS rebinding between lookup and connect cannot reach private networks.
   var pinnedAddresses = const <InternetAddress>[];
-  if (ownsClient && !allowPrivateHosts) {
+  if (usePinnedClient) {
     http.connectionFactory =
         (Uri targetUri, String? proxyHost, int? proxyPort) {
           if (proxyHost != null) {

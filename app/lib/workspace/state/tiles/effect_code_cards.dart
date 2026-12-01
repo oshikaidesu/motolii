@@ -402,7 +402,7 @@ bool codeAlone(WorkspaceController ws, int thing, String word, String slot) {
     final packName = packRoot.split('/').last;
     final destPack = packRoot.endsWith('.vism') ? '$dir/$packName' : dir;
     makeFolder(destPack);
-    codeBeside(packRoot, word, destPack);
+    codeBeside(file, word, destPack);
     if (existsFile('$packRoot/vism.json')) {
       copyFile('$packRoot/vism.json', '$destPack/vism.json');
     }
@@ -486,8 +486,9 @@ void codeRename(
 void codeBeside(String from, String word, String dir) {
   final slash = from.lastIndexOf('/');
   if (slash < 0) return;
-  final home = from.substring(0, slash);
-  if (isVismPackPath(from)) {
+  final isPack = isVismPackPath(from);
+  final home = isPack ? vismPackDir(from) : from.substring(0, slash);
+  if (isPack) {
     final pack = readVismPack(from);
     if (pack != null) {
       if (pack.uiFile case final ui?) {
@@ -505,6 +506,7 @@ void codeBeside(String from, String word, String dir) {
           final vs = step.replaceFirst(RegExp(r'\.fs$'), '.vs');
           if (existsFile(vs)) copyFile(vs, '$dir/${vs.split('/').last}');
         }
+        shelfCopyImages(step, dir);
       }
     }
   }
@@ -522,7 +524,7 @@ void codeBeside(String from, String word, String dir) {
       writeText('$dir/first.tsv', '${lines.join('\n')}\n');
     }
   }
-  shelfCopyImages(from, dir);
+  if (!isPack) shelfCopyImages(from, dir);
 }
 
 /// View state for the Code tab: folded cell titles, active sub-tabs, and the last-requested card.

@@ -64,7 +64,7 @@ $p.Close()
         '-autoexit',
         '-loglevel',
         'quiet',
-        '--',
+        '-i',
         absPath,
       ]),
     );

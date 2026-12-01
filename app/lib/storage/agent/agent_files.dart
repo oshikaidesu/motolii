@@ -213,7 +213,8 @@ String _lexicalNormalizeAbsolute(String absPath) {
   return '$prefix${parts.join('/')}';
 }
 
-String _canonicalizeForBoundary(String rawPath) {
+String? _canonicalizeForBoundary(String rawPath, {int depth = 0}) {
+  if (depth > 16) return null;
   final abs = _lexicalNormalizeAbsolute(File(rawPath).absolute.path);
   try {
     return slashed(File(abs).resolveSymbolicLinksSync());
@@ -223,6 +224,29 @@ String _canonicalizeForBoundary(String rawPath) {
     final tail = <String>[];
     while (!FileSystemEntity.isDirectorySync(cur) &&
         !FileSystemEntity.isFileSync(cur)) {
+      // Follow dangling symlinks so a link pointing outside the workspace cannot bypass the boundary.
+      if (FileSystemEntity.isLinkSync(cur)) {
+        try {
+          final target = Link(cur).targetSync();
+          final isAbsTarget =
+              target.startsWith('/') ||
+              target.startsWith(r'\') ||
+              RegExp(r'^[A-Za-z]:[/\\]').hasMatch(target);
+          final slash = cur.lastIndexOf('/');
+          final parent = slash <= 0
+              ? '/'
+              : (slash == 2 && cur.length >= 3 && cur[1] == ':'
+                    ? cur.substring(0, 3)
+                    : cur.substring(0, slash));
+          final nextBase = isAbsTarget ? target : '$parent/$target';
+          final fullTarget = tail.isEmpty
+              ? nextBase
+              : '$nextBase/${tail.reversed.join('/')}';
+          return _canonicalizeForBoundary(fullTarget, depth: depth + 1);
+        } catch (_) {
+          return null;
+        }
+      }
       final slash = cur.lastIndexOf('/');
       if (slash < 0) break;
       final seg = cur.substring(slash + 1);
@@ -271,10 +295,12 @@ String? resolveAgentWorkspacePath(
       RegExp(r'^[A-Za-z]:[/\\]').hasMatch(trimmed);
   final candidate = isAbs ? trimmed : '$cwd${Platform.pathSeparator}$trimmed';
   final canonical = _canonicalizeForBoundary(candidate);
+  if (canonical == null) return null;
   final normCand = hostIsWindows ? canonical.toLowerCase() : canonical;
   for (final root in [cwd, ...additionalRoots]) {
     if (root.trim().isEmpty) continue;
     final rawRoot = _canonicalizeForBoundary(root);
+    if (rawRoot == null) continue;
     final normRoot = hostIsWindows ? rawRoot.toLowerCase() : rawRoot;
     final prefix = normRoot.endsWith('/') ? normRoot : '$normRoot/';
     if (normCand == normRoot || normCand.startsWith(prefix)) {

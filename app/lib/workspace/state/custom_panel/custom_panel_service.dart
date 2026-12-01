@@ -1131,86 +1131,6 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
   final expandedOps = <PanelOp>[];
   final svgErrors = <String>[];
   final svgWarnings = <String>[];
-
-  bool isShelfPlaceholder(String p) =>
-      p.startsWith('{motolii}/') || p.startsWith('{own}/');
-
-  void checkPath(String label, String raw, {bool requirePathLike = false}) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty || isShelfPlaceholder(trimmed)) return;
-    if (requirePathLike && !trimmed.contains('/') && !trimmed.contains(r'\')) {
-      return;
-    }
-    if (resolveAgentWorkspacePath(trimmed, workspaceCwd, allowedReadRoots) ==
-        null) {
-      svgErrors.add('$label: path "$raw" is outside allowed workspace folders');
-    }
-  }
-
-  const fileAddKinds = {
-    'image',
-    'video',
-    'sound',
-    'environment',
-    'model',
-    'gltf',
-    'svg',
-    'solid',
-  };
-  const fileSayKeys = {'data_file', 'script', 'hdr_file', 'environment'};
-
-  void checkOpPaths(PanelOp o, String prefix) {
-    if (o.op == 'psd' && o.file.trim().isNotEmpty) {
-      checkPath('$prefix psd', o.file);
-    }
-    if (o.op == 'add' &&
-        fileAddKinds.contains(o.kind.toLowerCase()) &&
-        o.file.trim().isNotEmpty) {
-      checkPath('$prefix add(${o.kind})', o.file);
-    }
-    if (o.op == 'fx' && o.file.trim().isNotEmpty) {
-      checkPath('$prefix fx', o.file, requirePathLike: true);
-    }
-    for (final fx in o.fxFiles) {
-      checkPath('$prefix fx', fx, requirePathLike: true);
-    }
-    if (o.op == 'say' && o.name.isNotEmpty) {
-      final k = o.name.toLowerCase();
-      if (fileSayKeys.contains(k) || (k == 'file' && o.kind != 'text')) {
-        checkPath('$prefix say($k)', o.word, requirePathLike: true);
-      }
-    }
-    for (final e in o.sayMap.entries) {
-      final k = e.key.toLowerCase();
-      if (fileSayKeys.contains(k) ||
-          (k == 'file' && o.kind.toLowerCase() != 'text')) {
-        checkPath('$prefix say($k)', e.value, requirePathLike: true);
-      }
-    }
-    if (o.op == 'later') {
-      final call = o.name.toLowerCase();
-      final payload = o.word.isNotEmpty ? o.word : o.file;
-      if (call == 'psd' || call == 'export' || call == 'still') {
-        checkPath('$prefix later($call)', payload);
-      } else if (call == 'add' &&
-          fileAddKinds.contains(o.mode.toLowerCase()) &&
-          payload.trim().isNotEmpty) {
-        checkPath('$prefix later(add:${o.mode})', payload);
-      } else if (call == 'say' &&
-          (fileSayKeys.contains(o.mode.toLowerCase()) ||
-              o.mode.toLowerCase() == 'file')) {
-        checkPath(
-          '$prefix later(say:${o.mode})',
-          payload,
-          requirePathLike: true,
-        );
-      }
-    }
-    for (var ci = 0; ci < o.children.length; ci++) {
-      checkOpPaths(o.children[ci], '$prefix.children[$ci]');
-    }
-  }
-
   for (var i = 0; i < rawOps.length; i++) {
     final o = rawOps[i];
     if (o.op == 'import_svg' || o.op == 'svg') {
@@ -1271,7 +1191,6 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       svgWarnings.addAll(compiled.warnings);
       expandedOps.addAll(compiled.ops);
     } else {
-      checkOpPaths(o, 'ops[$i]');
       expandedOps.add(o);
     }
   }
@@ -1279,7 +1198,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     return (
       ok: false,
       error:
-          'Pre-flight path/SVG validation failed (no changes applied):\n- ${svgErrors.join('\n- ')}',
+          'SVG import failed (no changes applied):\n- ${svgErrors.join('\n- ')}',
       created: const <Map<String, Object?>>[],
       normalized: const <String>[],
       warnings: svgWarnings,
@@ -1302,11 +1221,136 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     ),
     fileExists: fileExistsOnDisk,
   );
-  if (checked.errors.isNotEmpty) {
+  // Enforce workspace path boundary AFTER normalization so inferred kinds,
+  // set->say rewrites, and `{own}/`/`{motolii}/` traversals cannot bypass checks.
+  final pathErrors = <String>[];
+  String expandPlaceholder(String p) {
+    if (p.startsWith('{own}/')) return '${ownFolder()}/${p.substring(6)}';
+    if (p.startsWith('{motolii}/')) {
+      return '${shelvesFolder()}/${p.substring(10)}';
+    }
+    return p;
+  }
+
+  void checkPath(String label, String raw, {bool requirePathLike = false}) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty || trimmed == 'none') return;
+    final expanded = expandPlaceholder(trimmed);
+    if (requirePathLike &&
+        !expanded.contains('/') &&
+        !expanded.contains(r'\')) {
+      return;
+    }
+    if (resolveAgentWorkspacePath(expanded, workspaceCwd, allowedReadRoots) ==
+        null) {
+      pathErrors.add(
+        '$label: path "$raw" is outside allowed workspace folders',
+      );
+    }
+  }
+
+  void checkFxList(String label, String raw) {
+    for (final entry in WorkspaceController.fxFiles(raw)) {
+      checkPath(label, entry, requirePathLike: true);
+    }
+  }
+
+  const fileAddKinds = {
+    'image',
+    'video',
+    'sound',
+    'environment',
+    'model',
+    'gltf',
+    'svg',
+    'solid',
+  };
+  const fileSayKeys = {
+    'data_file',
+    'script',
+    'hdr_file',
+    'environment',
+    'room',
+  };
+
+  void checkOpPaths(PanelOp o, String prefix) {
+    final effectiveKind = (o.op == 'add' || o.op == 'group')
+        ? o.kind.toLowerCase()
+        : (existingKinds[o.layer] ?? o.kind).toLowerCase();
+    if (o.op == 'psd' && o.file.trim().isNotEmpty) {
+      checkPath('$prefix psd', o.file);
+    }
+    if (o.op == 'add' &&
+        fileAddKinds.contains(effectiveKind) &&
+        o.file.trim().isNotEmpty) {
+      checkPath('$prefix add($effectiveKind)', o.file);
+    }
+    if (o.op == 'create') {
+      final recipe = o.word.isNotEmpty ? o.word : o.name;
+      checkPath('$prefix create', recipe, requirePathLike: true);
+    }
+    if (o.op == 'relate') {
+      final rawScript = o.file.isNotEmpty
+          ? o.file
+          : (o.word.isNotEmpty ? o.word : (o.sayMap['script'] ?? ''));
+      checkPath('$prefix relate', rawScript, requirePathLike: true);
+    }
+    if (o.op == 'fx' && o.file.trim().isNotEmpty) {
+      checkFxList('$prefix fx', o.file);
+    }
+    for (final fx in o.fxFiles) {
+      checkFxList('$prefix fx', fx);
+    }
+    void checkSayEntry(String key, String value) {
+      final k = key.toLowerCase();
+      if (k == 'fx' || k == 'audio_fx') {
+        checkFxList('$prefix say($k)', value);
+      } else if (fileSayKeys.contains(k) ||
+          (k == 'file' && effectiveKind != 'text')) {
+        checkPath('$prefix say($k)', value, requirePathLike: true);
+      }
+    }
+
+    if ((o.op == 'say' || o.op == 'set') && o.name.isNotEmpty) {
+      checkSayEntry(o.name, o.word);
+    }
+    for (final e in o.sayMap.entries) {
+      checkSayEntry(e.key, e.value);
+    }
+    if (o.op == 'later') {
+      final call = o.name.toLowerCase();
+      final payload = o.word.isNotEmpty ? o.word : o.file;
+      if (call == 'psd' ||
+          call == 'export' ||
+          call == 'still' ||
+          call == 'pack' ||
+          call == 'poster' ||
+          call == 'element') {
+        checkPath('$prefix later($call)', payload);
+      } else if (call == 'create' || call == 'fx_file' || call == 'adapter') {
+        checkPath('$prefix later($call)', payload, requirePathLike: true);
+      } else if (call == 'add' &&
+          fileAddKinds.contains(o.mode.toLowerCase()) &&
+          payload.trim().isNotEmpty) {
+        checkPath('$prefix later(add:${o.mode})', payload);
+      } else if (call == 'say') {
+        checkSayEntry(o.mode, payload);
+      }
+    }
+    for (var ci = 0; ci < o.children.length; ci++) {
+      checkOpPaths(o.children[ci], '$prefix.children[$ci]');
+    }
+  }
+
+  for (var i = 0; i < checked.ops.length; i++) {
+    checkOpPaths(checked.ops[i], 'ops[$i]');
+  }
+  final allErrors = [...checked.errors, ...pathErrors];
+  if (allErrors.isNotEmpty) {
     return (
       ok: false,
       error:
-          'Pre-flight validation failed (no changes applied):\n- ${checked.errors.join('\n- ')}',
+          'Pre-flight validation failed (no changes applied):\n- ${allErrors.join('\n- ')}',
       created: const <Map<String, Object?>>[],
       normalized: checked.normalized,
       warnings: [...svgWarnings, ...checked.warnings],

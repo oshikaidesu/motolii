@@ -551,14 +551,17 @@ class ProjectReader {
         return;
       }
       if (!identical(_inside, m)) {
-        _afters = math.max(0, _afters - 1);
+        // detach() already zeroed _afters for the previous engine; do not decrement the new engine's count.
         then?.call(false, 'detached');
         return;
       }
       final (a, why) = r;
-      then?.call(a >= 1, why);
-      if (a >= 1) got?.call(a);
-      _afters = math.max(0, _afters - 1);
+      try {
+        then?.call(a >= 1, why);
+        if (a >= 1) got?.call(a);
+      } finally {
+        _afters = math.max(0, _afters - 1);
+      }
     });
   }
 }

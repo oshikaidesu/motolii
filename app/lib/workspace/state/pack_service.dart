@@ -162,6 +162,6 @@ Future<void> importPackFromDialog(WorkspaceController ws) async {
     prompt: 'Import Vism Pack (.vism / .motoliipack)',
     extensions: const ['vism', 'motoliipack', 'motolii-card', 'zip'],
   );
-  if (picked == null || picked.isEmpty) return;
+  if (picked == null || picked.isEmpty || ws.isDisposed) return;
   importPacksIntoWorkspace(ws, [picked]);
 }

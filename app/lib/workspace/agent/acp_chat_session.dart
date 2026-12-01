@@ -375,6 +375,7 @@ class AcpChatSession extends ChangeNotifier {
   Future<void> retry({Map<String, String> extraEnv = const {}}) async {
     if (_disposed) return;
     _startGen++;
+    sending = false;
     _cancelAllPermissions(notify: false);
     _toolAt.clear();
     _pendingVisuals.clear();
@@ -622,7 +623,9 @@ class AcpChatSession extends ChangeNotifier {
           prompt: buildBlocks(allowImages: _sendImages),
         ),
       );
+      if (_disposed || !identical(_client, client)) return;
     } on RpcError catch (e) {
+      if (_disposed || !identical(_client, client)) return;
       // Not signed in, or the sign-in ran out: the pane offers the ways, and the request goes again after.
       if (e.code == ErrorCode.authRequired.code ||
           _looksLikeAuthFailure(e.message)) {
@@ -640,7 +643,9 @@ class AcpChatSession extends ChangeNotifier {
               prompt: buildBlocks(allowImages: false),
             ),
           );
+          if (_disposed || !identical(_client, client)) return;
         } on RpcError catch (e2) {
+          if (_disposed || !identical(_client, client)) return;
           if (e2.code == ErrorCode.authRequired.code ||
               _looksLikeAuthFailure(e2.message)) {
             needsSignIn = true;
@@ -650,12 +655,14 @@ class AcpChatSession extends ChangeNotifier {
             entries.add(Entry(Said.error, e2.message));
           }
         } catch (e2) {
+          if (_disposed || !identical(_client, client)) return;
           entries.add(Entry(Said.error, '$e2'));
         }
       } else {
         entries.add(Entry(Said.error, e.message));
       }
     } catch (e) {
+      if (_disposed || !identical(_client, client)) return;
       if (_looksLikeAuthFailure('$e')) {
         needsSignIn = true;
         signInWhy = _cleanAuthReason('$e');
@@ -664,7 +671,8 @@ class AcpChatSession extends ChangeNotifier {
         entries.add(Entry(Said.error, '$e'));
       }
     }
-    if (!_disposed) settled?.call(turnEnded: true);
+    if (_disposed || !identical(_client, client)) return;
+    settled?.call(turnEnded: true);
     sending = false;
     notifyListeners();
   }
@@ -674,10 +682,13 @@ class AcpChatSession extends ChangeNotifier {
     final client = _client, session = _session;
     if (client == null || session == null) return;
     try {
-      options = (await client.client.setSessionConfigOption(
+      final res = await client.client.setSessionConfigOption(
         SetValueIdConfigOption(sessionId: session, configId: id, value: value),
-      )).configOptions;
+      );
+      if (_disposed || !identical(_client, client)) return;
+      options = res.configOptions;
     } catch (e) {
+      if (_disposed || !identical(_client, client)) return;
       entries.add(Entry(Said.error, '$e'));
     }
     notifyListeners();
@@ -688,10 +699,13 @@ class AcpChatSession extends ChangeNotifier {
     final client = _client, session = _session;
     if (client == null || session == null) return;
     try {
-      options = (await client.client.setSessionConfigOption(
+      final res = await client.client.setSessionConfigOption(
         SetBooleanConfigOption(sessionId: session, configId: id, value: value),
-      )).configOptions;
+      );
+      if (_disposed || !identical(_client, client)) return;
+      options = res.configOptions;
     } catch (e) {
+      if (_disposed || !identical(_client, client)) return;
       entries.add(Entry(Said.error, '$e'));
     }
     notifyListeners();
@@ -705,6 +719,7 @@ class AcpChatSession extends ChangeNotifier {
       await client.client.setSessionMode(
         SetSessionModeRequest(sessionId: session, modeId: modeId),
       );
+      if (_disposed || !identical(_client, client)) return;
       if (modes case final cur?) {
         modes = SessionModeState(
           currentModeId: modeId,
@@ -713,6 +728,7 @@ class AcpChatSession extends ChangeNotifier {
         );
       }
     } catch (e) {
+      if (_disposed || !identical(_client, client)) return;
       entries.add(Entry(Said.error, '$e'));
     }
     notifyListeners();

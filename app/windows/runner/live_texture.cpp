@@ -151,7 +151,6 @@ void AttachLiveTextures(flutter::FlutterEngine* engine) {
   stage.SetMethodCallHandler([](const auto& call, auto result) {
     const auto* a = std::get_if<flutter::EncodableMap>(call.arguments());
     if (call.method_name() == "stop") {
-      StopAllTextures();
       void* target = nullptr;
       if (a) {
         auto at = a->find(flutter::EncodableValue("handle"));
@@ -159,6 +158,7 @@ void AttachLiveTextures(flutter::FlutterEngine* engine) {
       }
       HMODULE lib = nullptr;
       void* handle = nullptr;
+      bool shouldStop = false;
       {
         std::lock_guard<std::mutex> lock(sharedMu);
         if (!target || activeHandle == target) {
@@ -166,9 +166,13 @@ void AttachLiveTextures(flutter::FlutterEngine* engine) {
           handle = activeHandle;
           activeLib = nullptr;
           activeHandle = nullptr;
+          shouldStop = true;
         }
       }
-      DetachFinished(lib, handle);
+      if (shouldStop) {
+        StopAllTextures();
+        DetachFinished(lib, handle);
+      }
       return result->Success();
     }
     if (call.method_name() == "releaseLeaked") {
@@ -210,6 +214,8 @@ void AttachLiveTextures(flutter::FlutterEngine* engine) {
       if (activeHandle && activeHandle != inside) {
         staleLib = activeLib;
         staleHandle = activeHandle;
+        activeLib = nullptr;
+        activeHandle = nullptr;
         switchedHandle = true;
       }
     }

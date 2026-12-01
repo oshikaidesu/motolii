@@ -99,39 +99,42 @@ class _ExpressionResultState extends State<ExpressionResult> {
     // What the expression gave at the playhead's time (the engine keeps it per time, in milliseconds); an error is
     // shown whenever it came, since a failed expression is not run again.
     final ms = (frame / WorkspaceController.fps * 1000).round();
-    expressionAt(ws, widget.file, ms)
-        .catchError((Object _) => '')
-        .then((said) {
-          _asking = false;
-          if (!mounted) return;
-          Object? last;
-          if (said.isNotEmpty) {
-            try {
-              last = jsonDecode(said);
-            } catch (_) {
-              last = null;
-            }
-          }
-          if (last is Map<String, dynamic>) {
-            final parsed = last;
-            setState(() => _last = parsed);
-            _markMissing();
-          } else if (tries < 10 &&
-              (_fileStamp > 0 || existsFile(widget.file))) {
-            // The engine has not run that time yet: what was shown stays, and it is asked again.
-            _again?.cancel();
-            _again = Timer(const Duration(milliseconds: 100), () {
-              if (mounted && _askedFor == key) _ask(ws, frame, tries + 1);
-            });
-            return;
-          } else {
-            setState(() => _last = null);
-            _markMissing();
-          }
-          // The playhead moved, or the code was written, while the question was out.
-          if (!widget.onlyError && _key(ws.frame) != key) _ask(ws, ws.frame);
-        })
-        .whenComplete(() => _asking = false);
+    expressionAt(ws, widget.file, ms).catchError((Object _) => '').then((said) {
+      _asking = false;
+      if (!mounted) return;
+      // Drop stale replies if file/frame/stamp changed while the query was in flight.
+      if (_askedFor != key) {
+        if (!widget.onlyError && _key(ws.frame) != _askedFor) {
+          _ask(ws, ws.frame);
+        }
+        return;
+      }
+      Object? last;
+      if (said.isNotEmpty) {
+        try {
+          last = jsonDecode(said);
+        } catch (_) {
+          last = null;
+        }
+      }
+      if (last is Map<String, dynamic>) {
+        final parsed = last;
+        setState(() => _last = parsed);
+        _markMissing();
+      } else if (tries < 10 && (_fileStamp > 0 || existsFile(widget.file))) {
+        // The engine has not run that time yet: what was shown stays, and it is asked again.
+        _again?.cancel();
+        _again = Timer(const Duration(milliseconds: 100), () {
+          if (mounted && _askedFor == key) _ask(ws, frame, tries + 1);
+        });
+        return;
+      } else {
+        setState(() => _last = null);
+        _markMissing();
+      }
+      // The playhead moved, or the code was written, while the question was out.
+      if (!widget.onlyError && _key(ws.frame) != key) _ask(ws, ws.frame);
+    });
   }
 
   @override
