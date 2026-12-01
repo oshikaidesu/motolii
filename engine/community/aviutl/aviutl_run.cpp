@@ -16,6 +16,7 @@
 #include <cctype>
 #include <lua.hpp>
 #include <memory>
+#include <mutex>
 #include <random>
 #include <string>
 #include <utility>
@@ -55,7 +56,9 @@ std::filesystem::path aviutl_globals_path() {
 // placing, drawpoly and blur shaders live as .wgsl files so they are easier to
 // change, swap or step through than a C++ string literal.
 const std::string& aviutl_wgsl(const char* name) {
+  static std::mutex lock;
   static std::map<std::string, std::string> cache;
+  std::lock_guard<std::mutex> hold(lock);
   if (auto it = cache.find(name); it != cache.end()) return it->second;
   return cache[name] = read_text(
              doc_engine((std::string("community/aviutl/") + name).c_str()));
@@ -133,11 +136,18 @@ std::shared_ptr<AviutlRun> aviutl_open(Stage& s, const std::string& file,
         "ffi.load = function(name) if (tostring(name):lower():gsub('%.dll$', "
         "'')) == 'kernel32' then return clock end error('needs Windows: ' .. "
         "tostring(name) .. '.dll, a Windows library', 2) end\n"
-        "package.loadlib, package.cpath = nil, ''\npackage.path = [==[" +
-        path + "]==]\n";
+        "package.loadlib, package.cpath = nil, ''\n";
     if (luaL_dostring(L, sandbox.c_str()) ||
-        luaL_dofile(L, aviutl_globals_path().generic_string().c_str()))
+        luaL_dofile(L, aviutl_globals_path().generic_string().c_str())) {
       r->trouble = lua_tostring(L, -1);
+      lua_pop(L, 1);
+    }
+    lua_getglobal(L, "package");
+    if (lua_istable(L, -1)) {
+      lua_pushlstring(L, path.data(), path.size());
+      lua_setfield(L, -2, "path");
+    }
+    lua_pop(L, 1);
   }
   lua_newtable(L);
   const std::pair<const char*, lua_CFunction> calls[] = {
@@ -198,10 +208,12 @@ std::shared_ptr<AviutlRun> aviutl_open(Stage& s, const std::string& file,
   if (luaL_loadbuffer(
           L, text.data(), text.size(),
           ("@" + std::filesystem::path(file).filename().generic_string())
-              .c_str()))
+              .c_str())) {
     r->trouble = lua_tostring(L, -1);
-  else
+    lua_pop(L, 1);
+  } else {
     r->chunk = luaL_ref(L, LUA_REGISTRYINDEX);
+  }
   std::string why;
   if (!(r->place = interop::screen(s.engine, "aviutl place",
                                    aviutl_wgsl("aviutl_placing.wgsl").c_str(),

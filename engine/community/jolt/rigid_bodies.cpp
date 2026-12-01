@@ -136,20 +136,26 @@ void RigidBodies::begin(const std::vector<RigidBodyTold>& told) {
         t.allow_3d ? JPH::EAllowedDOFs::All : JPH::EAllowedDOFs::Plane2D;
     made.mOverrideMassProperties =
         JPH::EOverrideMassProperties::CalculateInertia;
-    made.mMassPropertiesOverride.mMass = t.mass > 0 ? (float)t.mass : 1.f;
-    if (!std::isnan(t.gravity_factor))
+    made.mMassPropertiesOverride.mMass =
+        std::isfinite(t.mass) && t.mass > 0
+            ? (float)std::clamp(t.mass, 1e-6, 1e20)
+            : 1.f;
+    if (std::isfinite(t.gravity_factor))
       made.mGravityFactor = (float)t.gravity_factor;
-    if (!std::isnan(t.restitution)) made.mRestitution = (float)t.restitution;
-    if (!std::isnan(t.friction)) made.mFriction = (float)t.friction;
-    if (!std::isnan(t.linear_damping))
-      made.mLinearDamping = (float)t.linear_damping;
-    if (!std::isnan(t.angular_damping))
-      made.mAngularDamping = (float)t.angular_damping;
-    if (!std::isnan(t.vel_x) || !std::isnan(t.vel_y) || !std::isnan(t.vel_z))
+    if (std::isfinite(t.restitution))
+      made.mRestitution = std::max(0.f, (float)t.restitution);
+    if (std::isfinite(t.friction))
+      made.mFriction = std::max(0.f, (float)t.friction);
+    if (std::isfinite(t.linear_damping))
+      made.mLinearDamping = std::max(0.f, (float)t.linear_damping);
+    if (std::isfinite(t.angular_damping))
+      made.mAngularDamping = std::max(0.f, (float)t.angular_damping);
+    if (std::isfinite(t.vel_x) || std::isfinite(t.vel_y) ||
+        std::isfinite(t.vel_z))
       made.mLinearVelocity = JPH::Vec3(
-          std::isnan(t.vel_x) ? 0.f : (float)t.vel_x,
-          std::isnan(t.vel_y) ? 0.f : (float)t.vel_y,
-          t.allow_3d && !std::isnan(t.vel_z) ? (float)t.vel_z : 0.f);
+          std::isfinite(t.vel_x) ? (float)t.vel_x : 0.f,
+          std::isfinite(t.vel_y) ? (float)t.vel_y : 0.f,
+          t.allow_3d && std::isfinite(t.vel_z) ? (float)t.vel_z : 0.f);
     own->ids.push_back(
         bodies.CreateAndAddBody(made, JPH::EActivation::Activate));
     own->is3d.push_back(t.allow_3d ? 1 : 0);
@@ -174,12 +180,12 @@ void RigidBodies::step(const std::vector<RigidBodyTold>& told) {
     // told, with its initial velocity if supplied.
     if (!t.present || !was) {
       const JPH::Vec3 v0 =
-          t.present && (!std::isnan(t.vel_x) || !std::isnan(t.vel_y) ||
-                        !std::isnan(t.vel_z))
+          t.present && (std::isfinite(t.vel_x) || std::isfinite(t.vel_y) ||
+                        std::isfinite(t.vel_z))
               ? JPH::Vec3(
-                    std::isnan(t.vel_x) ? 0.f : (float)t.vel_x,
-                    std::isnan(t.vel_y) ? 0.f : (float)t.vel_y,
-                    t.allow_3d && !std::isnan(t.vel_z) ? (float)t.vel_z : 0.f)
+                    std::isfinite(t.vel_x) ? (float)t.vel_x : 0.f,
+                    std::isfinite(t.vel_y) ? (float)t.vel_y : 0.f,
+                    t.allow_3d && std::isfinite(t.vel_z) ? (float)t.vel_z : 0.f)
               : JPH::Vec3::sZero();
       bodies.SetPositionRotationAndVelocity(id, at(t), turned(t), v0,
                                             JPH::Vec3::sZero());
@@ -228,21 +234,22 @@ void RigidBodies::step(const std::vector<RigidBodyTold>& told) {
       }
     }
     if (massChanged) bodies.ActivateBody(id);
-    if (t.force_x != 0 || t.force_y != 0 || (t.allow_3d && t.force_z != 0))
-      bodies.AddForce(
-          id, JPH::Vec3((float)t.force_x, (float)t.force_y,
-                        t.allow_3d ? (float)t.force_z : 0.f));
-    if (t.impulse_x != 0 || t.impulse_y != 0 ||
-        (t.allow_3d && t.impulse_z != 0))
-      bodies.AddImpulse(
-          id, JPH::Vec3((float)t.impulse_x, (float)t.impulse_y,
-                        t.allow_3d ? (float)t.impulse_z : 0.f));
-    if (t.torque_z != 0 ||
-        (t.allow_3d && (t.torque_x != 0 || t.torque_y != 0)))
-      bodies.AddTorque(
-          id, JPH::Vec3(t.allow_3d ? (float)t.torque_x : 0.f,
-                        t.allow_3d ? (float)t.torque_y : 0.f,
-                        (float)t.torque_z));
+    const auto finite_f = [](double v) {
+      return std::isfinite(v) ? (float)v : 0.f;
+    };
+    const float fx = finite_f(t.force_x), fy = finite_f(t.force_y),
+                fz = t.allow_3d ? finite_f(t.force_z) : 0.f;
+    if (fx != 0.f || fy != 0.f || fz != 0.f)
+      bodies.AddForce(id, JPH::Vec3(fx, fy, fz));
+    const float ix = finite_f(t.impulse_x), iy = finite_f(t.impulse_y),
+                iz = t.allow_3d ? finite_f(t.impulse_z) : 0.f;
+    if (ix != 0.f || iy != 0.f || iz != 0.f)
+      bodies.AddImpulse(id, JPH::Vec3(ix, iy, iz));
+    const float tx = t.allow_3d ? finite_f(t.torque_x) : 0.f,
+                ty = t.allow_3d ? finite_f(t.torque_y) : 0.f,
+                tz = finite_f(t.torque_z);
+    if (tx != 0.f || ty != 0.f || tz != 0.f)
+      bodies.AddTorque(id, JPH::Vec3(tx, ty, tz));
   }
   // One collision step in a step of 1/60 s, as HelloWorld.cpp.
   own->system->Update(kStep, 1, own->temp.get(), own->jobs.get());

@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -164,25 +165,35 @@ std::string doc_fx_title(const std::string& name) {
   if (vision_fx_is(path)) return vision_fx_title(path);
   if (const auto pack = doc_vism_pack(path)) return pack->name;
   if (const std::string source = fx_source(name); source != name) {
-    // An effect duplicated from another: the title of its source plus its
-    // number, such as "Glow 2". It has its own card.
+    // An effect duplicated from another (`Glow~2.fs`): title of source + number.
+    // A relocated path without `~N` keeps the source's own title.
     const std::string stem =
         std::filesystem::path(name).stem().generic_string();
-    return doc_fx_title(source) + " " + stem.substr(stem.rfind('~') + 1);
+    const size_t tilde = stem.rfind('~');
+    if (tilde == std::string::npos) return doc_fx_title(source);
+    return doc_fx_title(source) + " " + stem.substr(tilde + 1);
   }
   // Title as the shelf names it: the name in the file's first comment line,
   // written by the file's author (see doc_folder_names). Cached per effect and
   // read again when files change.
+  static std::mutex namedLock;
   static std::map<std::string, std::pair<int, std::string>> named;
-  if (auto& one = named[name];
-      one.first == files_changed() && !one.second.empty())
-    return one.second;
-  else if (std::ifstream in(isf_file(name)); in) {
+  {
+    std::lock_guard<std::mutex> hold(namedLock);
+    if (const auto it = named.find(name);
+        it != named.end() && it->second.first == files_changed() &&
+        !it->second.second.empty())
+      return it->second.second;
+  }
+  if (std::ifstream in(isf_file(name)); in) {
     std::string first;
     if (std::getline(in, first) && first.rfind("// ", 0) == 0 &&
-        first.find(':') != std::string::npos)
-      return (one = {files_changed(), first.substr(3, first.find(':') - 3)})
-          .second;
+        first.find(':') != std::string::npos) {
+      std::string title = first.substr(3, first.find(':') - 3);
+      std::lock_guard<std::mutex> hold(namedLock);
+      named[name] = {files_changed(), title};
+      return title;
+    }
   }
   std::string t = std::filesystem::path(name).stem().generic_string();
   for (char& c : t)

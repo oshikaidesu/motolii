@@ -487,7 +487,7 @@ impl OutlinePen for Pen<'_> {
 
 fn parse_hex_color(s: &str) -> Option<[f32; 4]> {
     let hex = s.trim().strip_prefix('#')?;
-    if hex.len() != 6 && hex.len() != 8 {
+    if (hex.len() != 6 && hex.len() != 8) || !hex.is_ascii() {
         return None;
     }
     let r = u8::from_str_radix(&hex[0..2], 16).ok()? as f32 / 255.0;

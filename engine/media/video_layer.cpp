@@ -14,6 +14,7 @@
 
 #include "gpu/gpu_interop.h"
 #include "gpu/screen_interop.h"
+#include "media/gstreamer_file_source.h"
 #include "stage/render/render_layers.h"
 
 namespace motolii {
@@ -133,10 +134,7 @@ VideoProbeKey video_probe_key(const char* file) {
   return {mtime, size, true};
 }
 
-void video_ensure_gst() {
-  static std::once_flag started;
-  std::call_once(started, [] { gst_init(nullptr, nullptr); });
-}
+void video_ensure_gst() { ensure_gst_init(); }
 
 // Runs GStreamer's discoverer once per (file, mtime, size) to capture both
 // audio-only detection and fallback duration without re-probing repeated clips.
@@ -304,11 +302,19 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
                  *scope = gst_element_factory_make("wavescope", nullptr),
                  *size = gst_element_factory_make("capsfilter", nullptr),
                  *c = gst_element_factory_make("videoconvert", nullptr);
-      if (!a || !scope || !size || !c)
+      if (!a || !scope || !size || !c) {
+        if (a) gst_object_unref(a);
+        if (scope) gst_object_unref(scope);
+        if (size) gst_object_unref(size);
+        if (c) gst_object_unref(c);
+        gst_element_set_state(v->reader, GST_STATE_NULL);
+        gst_object_unref(v->reader);
+        delete v;
         return video_trouble =
                    "GStreamer lacks a part (audioconvert, wavescope, "
                    "capsfilter or videoconvert)",
                nullptr;
+      }
       GstCaps* big = gst_caps_from_string(
           "video/x-raw,width=1280,height=720,framerate=30/1");
       g_object_set(size, "caps", big, nullptr), gst_caps_unref(big);
@@ -349,9 +355,19 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
     if (!gst_element_query_duration(v->reader, GST_FORMAT_TIME, &length) ||
         length <= 0)
       length = video_discovered(file);
+    auto bail = [&](const char* why) -> Video* {
+      if (v->held) gst_sample_unref(v->held), v->held = nullptr;
+      if (v->reader) {
+        gst_element_set_state(v->reader, GST_STATE_NULL);
+        gst_object_unref(v->reader);
+        v->reader = nullptr;
+      }
+      delete v;
+      video_trouble = why;
+      return nullptr;
+    };
     if (length <= 0)
-      return video_trouble = "the file does not open as a film (no length)",
-             nullptr;
+      return bail("the file does not open as a film (no length)");
     v->from = std::max(0.f, from);
     v->to = to < 0.f
                 ? (float)((double)length / (double)GST_SECOND)
@@ -359,7 +375,7 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
     v->speed = speed;
     v->seconds = speed == 0.f ? std::max(0.001f, v->to - v->from)
                               : (v->to - v->from) / std::fabs(v->speed);
-    if (v->seconds <= 0.f) return video_trouble = "the cut is empty", nullptr;
+    if (v->seconds <= 0.f) return bail("the cut is empty");
     video_from(v, 0.f, true);
     gst_element_set_state(v->reader, GST_STATE_PLAYING);
     // The first frame tells how large the video is.
@@ -367,13 +383,26 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
              gst_app_sink_try_pull_sample(v->out, (cpu ? 5 : 2) * GST_SECOND)))
       break;
   }
-  if (!v->held)
+  if (!v->held) {
+    if (v->reader) {
+      gst_element_set_state(v->reader, GST_STATE_NULL);
+      gst_object_unref(v->reader);
+    }
+    delete v;
     return video_trouble = "no frame came within 5 seconds", nullptr;
+  }
   const GstStructure* said =
       gst_caps_get_structure(gst_sample_get_caps(v->held), 0);
   if (!gst_structure_get_int(said, "width", &v->w) ||
-      !gst_structure_get_int(said, "height", &v->h))
+      !gst_structure_get_int(said, "height", &v->h)) {
+    gst_sample_unref(v->held);
+    if (v->reader) {
+      gst_element_set_state(v->reader, GST_STATE_NULL);
+      gst_object_unref(v->reader);
+    }
+    delete v;
     return video_trouble = "the frame does not say its size", nullptr;
+  }
   // Build the video's own color conversion, as GStreamer read it from the file.
   // It consists of the two luma weights (Kr, Kb) of BT.601, BT.709 or BT.2020,
   // and the positions of black, white and zero chroma in its sample values,

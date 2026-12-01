@@ -51,7 +51,7 @@ std::string fx_entry_path(const std::string& entry) {
 
 std::string script_shelf_file(const std::string& file) {
   std::error_code wrong;
-  if (file.find('/') == std::string::npos ||
+  if (file.find_first_of("/\\") == std::string::npos ||
       std::filesystem::exists(file, wrong))
     return file;
   // For each shelf kind, a map from file name to full path. Filled on first
@@ -106,7 +106,7 @@ std::vector<std::string> script_files(const std::string& word) {
     return false;
   };
   for (std::string w; each >> w;) {
-    if (!all.empty() && all.back().find('/') != std::string::npos &&
+    if (!all.empty() && all.back().find_first_of("/\\") != std::string::npos &&
         !ends(all.back()))
       all.back() += " " + w;
     else
@@ -297,7 +297,7 @@ void script_first(const std::string& file,
                   std::pair<long long, std::map<std::string,
                                                 std::map<std::string, double>>>>
       read;  // (each folder's first.tsv, as it was when last written)
-  const size_t slash = file.find_last_of('/');
+  const size_t slash = file.find_last_of("/\\");
   if (slash == std::string::npos) return;
   const std::string table = file.substr(0, slash) + "/first.tsv",
                     name = file.substr(slash + 1);

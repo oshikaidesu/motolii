@@ -266,7 +266,9 @@ std::string doc_folder_names(const char* folder, const char* extension) {
   };
   static std::map<std::string, Seen> seen;
   static std::map<std::string, ParsedFile> parsed;
-  Seen& one = seen[folder];
+  const std::string cacheKey =
+      std::string(folder ? folder : "") + "\x1f" + (extension ? extension : "");
+  Seen& one = seen[cacheKey];
   std::string& all = one.all;
   if (!doc_folder_moved(one.seen)) return all;
   all.clear();

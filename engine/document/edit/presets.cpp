@@ -28,7 +28,7 @@ const char* const doc_preset_links =
 
 // Path of the upgraded temporary copy while it is attached. doc_preset_detach
 // removes it.
-std::string doc_preset_copy;
+thread_local std::string doc_preset_copy;
 
 // Attaches the preset file at `path` as the database `preset`. With `read_only`
 // the file is opened as it is and not written. A file in the old schema,
@@ -234,12 +234,13 @@ bool doc_preset_put(Doc& d, int layer, const char* path) {
     const int k = sqlite3_column_int(q, 0);
     char* one = sqlite3_mprintf(
         "insert into layer default values; insert into keyframe select "
-        "last_insert_rowid(), name, at, value, easing from preset.keyframe "
-        "where layer = %d;"
+        "last_insert_rowid(), name, at, case typeof(value) when 'text' then "
+        "replace(replace(value, '{motolii}/', %Q), '{own}/', %Q) else value "
+        "end, easing from preset.keyframe where layer = %d;"
         "update keyframe set value = (select max(id) from layer) where layer = "
         "%d and name in (select name from preset.keyframe where layer = 1 and "
         "name like '%%\\_by' escape '\\' and value = %d);",
-        k, layer, k);
+        roots.first.c_str(), roots.second.c_str(), k, layer, k);
     carried += one;
     sqlite3_free(one);
   }

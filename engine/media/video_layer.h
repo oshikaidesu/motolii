@@ -106,6 +106,7 @@ struct Video {
   // A decoder surface that has been shared with Filament.
   struct Planes {
     std::atomic<WGPUTexture> shared{nullptr};
+    std::atomic<bool> failed{false};
     WGPUSharedTextureMemory lent = nullptr;
     filament::Texture* light = nullptr;
     filament::Texture* colour = nullptr;

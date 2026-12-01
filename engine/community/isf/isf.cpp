@@ -45,7 +45,7 @@ std::string fx_source(const std::string& f) {
   if (std::filesystem::exists(f, wrong)) return f;
   // Strip duplicate suffix `~<digits>` before extension (e.g. `Glow~2.fs`).
   std::string base = f;
-  const size_t slash = f.rfind('/');
+  const size_t slash = f.find_last_of("/\\");
   const size_t dot = f.rfind('.');
   if (dot != std::string::npos && (slash == std::string::npos || dot > slash)) {
     const size_t tilde = f.rfind('~', dot);
@@ -174,7 +174,6 @@ std::string isf_file(const std::string& asked) {
   if (std::filesystem::path(file).extension() != ".fs" && !three_is(file) &&
       !isTgpu)
     return file;
-#ifdef _WIN32  // (no st_mtimespec: the file's time in 100 ns steps)
   std::error_code missing;
   const auto when = std::filesystem::last_write_time(file, missing);
   const auto size = std::filesystem::file_size(file, missing);
@@ -186,30 +185,14 @@ std::string isf_file(const std::string& asked) {
     const auto vsWhen = std::filesystem::last_write_time(vsPath, vsErr);
     const auto vsSize = std::filesystem::file_size(vsPath, vsErr);
     if (!vsErr)
-      vsStamp = "|vs:" + std::to_string((long long)vsWhen.time_since_epoch().count()) +
+      vsStamp = "|vs:" +
+                std::to_string((long long)vsWhen.time_since_epoch().count()) +
                 ":" + std::to_string(vsSize);
   }
   const std::string key =
       "isf 19|" + file + "|" +
       std::to_string((long long)when.time_since_epoch().count()) + "|" +
       std::to_string(size) + vsStamp;
-#else
-  struct stat st{};
-  if (stat(file.c_str(), &st) != 0) return "";
-  std::string vsStamp;
-  const std::string vsPath =
-      std::filesystem::path(file).replace_extension(".vs").generic_string();
-  struct stat vsSt{};
-  if (stat(vsPath.c_str(), &vsSt) == 0) {
-    vsStamp = "|vs:" + std::to_string(vsSt.st_mtimespec.tv_sec) + "." +
-              std::to_string(vsSt.st_mtimespec.tv_nsec) + ":" +
-              std::to_string(vsSt.st_size);
-  }
-  const std::string key = "isf 19|" + file + "|" +
-                          std::to_string(st.st_mtimespec.tv_sec) + "." +
-                          std::to_string(st.st_mtimespec.tv_nsec) + "|" +
-                          std::to_string(st.st_size) + vsStamp;
-#endif
   // What each file, as it is now, became: its last good output, or "" if it
   // could not be made.
   static std::map<std::string, std::string> built;

@@ -71,7 +71,12 @@ bool vision_spec_load(const std::string& file, VisionSpec& out) {
 bool vision_mask_onnx(const VisionSpec& spec, const uint8_t* rgba, int w, int h,
                       std::vector<float>& outData, int& outChannels,
                       std::string& why) {
-  if (spec.model.empty() || !std::filesystem::is_regular_file(spec.model)) {
+  std::error_code ec;
+  if (!rgba || w <= 0 || h <= 0) {
+    why = "invalid input frame for ONNX vision";
+    return false;
+  }
+  if (spec.model.empty() || !std::filesystem::is_regular_file(spec.model, ec)) {
     why = "ONNX model not found: " + spec.model;
     return false;
   }
@@ -192,10 +197,14 @@ bool vision_mask_onnx(const VisionSpec& spec, const uint8_t* rgba, int w, int h,
       why = "unsupported ONNX output shape";
       return false;
     }
+    const size_t total = (size_t)oh * (size_t)ow * (size_t)oc;
+    if (info.GetElementCount() < total) {
+      why = "ONNX output tensor element count smaller than shape";
+      return false;
+    }
     outChannels = (oc >= 3 && spec.outputKind == "rgb") ? 3 : 1;
     // Normalize unbounded logits/depth maps cleanly to 0..1 when needed.
     float lo = 1e30f, hi = -1e30f;
-    const size_t total = (size_t)oh * ow * (size_t)oc;
     for (size_t i = 0; i < total; ++i)
       lo = std::min(lo, raw[i]), hi = std::max(hi, raw[i]);
     const bool needNorm = (spec.outputKind == "depth") || lo < -0.05f || hi > 1.05f;
@@ -241,6 +250,11 @@ void vision_mask_compose(const uint8_t* srcRgba, int w, int h,
                          const std::vector<float>& data, int channels,
                          float threshold, float feather, bool invert,
                          int outputMode, std::vector<uint8_t>& outRgba) {
+  if (!srcRgba || w <= 0 || h <= 0 || channels <= 0 ||
+      data.size() < (size_t)w * (size_t)h * (size_t)channels) {
+    outRgba.clear();
+    return;
+  }
   outRgba.resize((size_t)w * h * 4);
   if (outputMode == 2) {
     for (size_t i = 0; i < (size_t)w * h; ++i) {

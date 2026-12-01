@@ -157,6 +157,7 @@ struct BehaviourRun {
     std::vector<double>& out = cache[k];
     const JSValue fn = fn_of(type);
     if (!JS_IsFunction(cx, fn) || n <= 0) return out;
+    JS_UpdateStackTop(rt);
     JSValue kObj = JS_NewObject(cx);
     JS_SetPropertyStr(cx, kObj, "offset", JS_NewFloat64(cx, offset));
     JS_SetPropertyStr(cx, kObj, "frequency", JS_NewFloat64(cx, frequency));
@@ -166,16 +167,23 @@ struct BehaviourRun {
     JSValue result = JS_Call(cx, fn, JS_UNDEFINED, 3, args);
     for (int i = 0; i < 3; ++i) JS_FreeValue(cx, args[i]);
     // The JS returns a Float64Array. Pull the bytes out in one copy.
-    if (!JS_IsException(result)) {
+    if (JS_IsException(result)) {
+      JS_FreeValue(cx, JS_GetException(cx));
+    } else {
       size_t from = 0, bytes = 0, each = 0, size = 0;
       JSValue buffer = JS_GetTypedArrayBuffer(cx, result, &from, &bytes, &each);
-      if (const uint8_t* p = JS_IsException(buffer)
-                                 ? nullptr
-                                 : JS_GetArrayBuffer(cx, &size, buffer)) {
-        const double* ds = (const double*)(p + from);
-        out.assign(ds, ds + bytes / sizeof(double));
+      if (JS_IsException(buffer)) {
+        JS_FreeValue(cx, JS_GetException(cx));
+      } else {
+        if (const uint8_t* p = JS_GetArrayBuffer(cx, &size, buffer);
+            p && each == sizeof(double) && from <= size &&
+            bytes <= size - from) {
+          const size_t count = bytes / sizeof(double);
+          out.resize(count);
+          if (count > 0) std::memcpy(out.data(), p + from, count * sizeof(double));
+        }
+        JS_FreeValue(cx, buffer);
       }
-      JS_FreeValue(cx, buffer);
     }
     JS_FreeValue(cx, result);
     return out;
@@ -210,17 +218,20 @@ double doc_behaviour_at(Doc& d, int by, int copy, int n, double t) {
                offset = parameter("offset", 0);
   const double frequency = parameter("frequency", 1),
                apart = parameter("stagger", 0) / 360.0;
+  const double step = parameter("step", 0);
   const uint32_t seed = (uint32_t)doc_number(d, by, "seed", 0, 0);
   // One JS call per behaviour layer per frame: the array for every copy is
   // computed in that call and cached. Out-of-range copy indices read 0.
-  BehaviourRun& run = behaviour_run();
-  std::lock_guard<std::mutex> hold(run.lock);
-  const std::vector<double>& all =
-      run.all_of(type, by, n, t, offset, frequency, apart, seed);
-  const double u =
-      copy >= 0 && copy < (int)all.size() ? all[(size_t)copy] : 0.0;
+  double u = 0.0;
+  {
+    BehaviourRun& run = behaviour_run();
+    std::lock_guard<std::mutex> hold(run.lock);
+    const std::vector<double>& all =
+        run.all_of(type, by, n, t, offset, frequency, apart, seed);
+    if (copy >= 0 && copy < (int)all.size()) u = all[(size_t)copy];
+  }
   // Round to a multiple of `step` when it is positive.
-  const double step = parameter("step", 0), v = lo + (hi - lo) * u;
+  const double v = lo + (hi - lo) * u;
   return step > 0.0 ? std::round(v / step) * step : v;
 }
 

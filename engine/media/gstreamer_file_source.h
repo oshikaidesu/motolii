@@ -5,7 +5,15 @@
 
 #include <gst/gst.h>
 
+#include <mutex>
+
 namespace motolii {
+
+// Thread-safe one-time GStreamer initialization shared across all media modules.
+inline void ensure_gst_init() {
+  static std::once_flag once;
+  std::call_once(once, [] { gst_init(nullptr, nullptr); });
+}
 
 // Sets the "location" property of the filesrc element named "in" in `pipeline`
 // to `file`. The path is set with g_object_set, as in the GStreamer tutorials,

@@ -12,16 +12,12 @@
 #include <string>
 
 #include "entry/motolii.h"
+#include "media/gstreamer_file_source.h"
 #include "media/video_flash_check.h"
 
 using namespace motolii;
 
 namespace motolii {
-
-static void ensure_gst_init() {
-  static std::once_flag once;
-  std::call_once(once, [] { gst_init(nullptr, nullptr); });
-}
 
 int thumbnail_at(const char* video, const char* png, int wide, double fraction,
                  double seconds) {

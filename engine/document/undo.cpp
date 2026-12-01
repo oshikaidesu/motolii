@@ -479,33 +479,48 @@ bool doc_acted(Doc& d) {
     sqlite3_stmt* keep = nullptr;
     // Store the step with the time it was made, in seconds since 1970.
     // doc_edited reads it.
-    sqlite3_prepare_v2(d.file,
-                       "insert into undo_step(change, made) values(?, "
-                       "(julianday('now') - 2440587.5) * 86400.0)",
-                       -1, &keep, nullptr);
-    sqlite3_bind_blob(keep, 1, changed, size, SQLITE_TRANSIENT);
-    sqlite3_step(keep);
+    const bool kept =
+        sqlite3_prepare_v2(d.file,
+                           "insert into undo_step(change, made) values(?, "
+                           "(julianday('now') - 2440587.5) * 86400.0)",
+                           -1, &keep, nullptr) == SQLITE_OK &&
+        sqlite3_bind_blob(keep, 1, changed, size, SQLITE_TRANSIENT) ==
+            SQLITE_OK &&
+        sqlite3_step(keep) == SQLITE_DONE;
     sqlite3_finalize(keep);
-    const sqlite3_int64 stepN = sqlite3_last_insert_rowid(d.file);
-    std::string summary, changesJson;
-    build_history_record(size, changed, summary, changesJson);
-    sqlite3_stmt* hst = nullptr;
-    if (sqlite3_prepare_v2(
-            d.file,
-            "insert or replace into history_step(n, made, summary, changes) "
-            "values(?, (select made from undo_step where n = ?), ?, ?)",
-            -1, &hst, nullptr) == SQLITE_OK) {
-      sqlite3_bind_int64(hst, 1, stepN);
-      sqlite3_bind_int64(hst, 2, stepN);
-      sqlite3_bind_text(hst, 3, summary.c_str(), -1, SQLITE_TRANSIENT);
-      sqlite3_bind_text(hst, 4, changesJson.c_str(), -1, SQLITE_TRANSIENT);
-      sqlite3_step(hst);
+    if (!kept) {
+      d.act.ok = false;
+      if (d.error.empty()) d.error = sqlite3_errmsg(d.file);
+    } else {
+      const sqlite3_int64 stepN = sqlite3_last_insert_rowid(d.file);
+      std::string summary, changesJson;
+      build_history_record(size, changed, summary, changesJson);
+      sqlite3_stmt* hst = nullptr;
+      if (sqlite3_prepare_v2(
+              d.file,
+              "insert or replace into history_step(n, made, summary, changes) "
+              "values(?, (select made from undo_step where n = ?), ?, ?)",
+              -1, &hst, nullptr) == SQLITE_OK) {
+        sqlite3_bind_int64(hst, 1, stepN);
+        sqlite3_bind_int64(hst, 2, stepN);
+        sqlite3_bind_text(hst, 3, summary.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(hst, 4, changesJson.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_step(hst);
+      }
+      sqlite3_finalize(hst);
     }
-    sqlite3_finalize(hst);
   }
   sqlite3_free(changed);
-  sqlite3_exec(d.file, d.act.ok ? "commit" : "rollback", nullptr, nullptr,
-               nullptr);
+  if (d.act.ok) {
+    if (sqlite3_exec(d.file, "commit", nullptr, nullptr, nullptr) !=
+        SQLITE_OK) {
+      d.act.ok = false;
+      if (d.error.empty()) d.error = sqlite3_errmsg(d.file);
+      sqlite3_exec(d.file, "rollback", nullptr, nullptr, nullptr);
+    }
+  } else {
+    sqlite3_exec(d.file, "rollback", nullptr, nullptr, nullptr);
+  }
   // Keep DocMemStore's generation in sync past undo_step/history_step inserts so
   // fast per-layer commits never trigger a redundant full keyframe scan.
   if (fast_eval && d.act.ok && d.dag_state.store.sqlite_changes >= 0)

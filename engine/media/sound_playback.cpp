@@ -11,6 +11,7 @@
 #include <string>
 
 #include "media/audio_fx.h"
+#include "media/gstreamer_file_source.h"
 
 namespace motolii {
 
@@ -83,8 +84,7 @@ void heard(const std::map<const void*, Stage::Sound>& told,
     // Create the player once per layer. It starts paused and plays only the
     // sound.
     if (!h.bin) {
-      static std::once_flag gstInitOnce;
-      std::call_once(gstInitOnce, [] { gst_init(nullptr, nullptr); });
+      ensure_gst_init();
       h.bin = gst_element_factory_make("playbin", nullptr);
       if (!h.bin) continue;
       std::error_code absErr;
@@ -98,9 +98,8 @@ void heard(const std::map<const void*, Stage::Sound>& told,
         if (GstElement* filter =
                 gst_parse_bin_from_description(desc.c_str(), TRUE, &err)) {
           g_object_set(h.bin, "audio-filter", filter, nullptr);
-        } else if (err) {
-          g_error_free(err);
         }
+        if (err) g_error_free(err);
       }
       // When muted, send the sound to a fakesink that is synced to the clock.
       // It runs as fast as with the speakers but nobody hears it. The sink on

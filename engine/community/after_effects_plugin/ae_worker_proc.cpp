@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <filesystem>
+#include <mutex>
 #include <system_error>
+#include <thread>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -202,12 +205,16 @@ bool AeWorkerProc::start(const std::string& exe, const std::string& mode,
   from_child_ = p_out;
   return true;
 #else
+  static std::once_flag sigpipeOnce;
+  std::call_once(sigpipeOnce, [] { std::signal(SIGPIPE, SIG_IGN); });
   int in_pipe[2], out_pipe[2];
   if (pipe(in_pipe) != 0) return false;
   if (pipe(out_pipe) != 0) {
     close(in_pipe[0]), close(in_pipe[1]);
     return false;
   }
+  for (int fd : {in_pipe[0], in_pipe[1], out_pipe[0], out_pipe[1]})
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
   pid_t pid = fork();
   if (pid < 0) {
     close(in_pipe[0]), close(in_pipe[1]), close(out_pipe[0]),
@@ -260,6 +267,7 @@ bool AeWorkerProc::write_all(const uint8_t* data, size_t len, int timeout_ms) {
 #else
     struct pollfd pfd{to_child_, POLLOUT, 0};
     const int pr = poll(&pfd, 1, rem);
+    if (pr < 0 && errno == EINTR) continue;
     if (pr <= 0) return false;
     const ssize_t n = write(to_child_, data + off, len - off);
     if (n > 0)
@@ -292,6 +300,7 @@ bool AeWorkerProc::read_all(uint8_t* data, size_t len, int timeout_ms) {
 #else
     struct pollfd pfd{from_child_, POLLIN, 0};
     const int pr = poll(&pfd, 1, rem);
+    if (pr < 0 && errno == EINTR) continue;
     if (pr <= 0) return false;
     const ssize_t n = read(from_child_, data + off, len - off);
     if (n > 0)
@@ -355,6 +364,7 @@ bool AeWorkerProc::read_until_eof(std::string& out, int timeout_ms,
     }
     struct pollfd pfd{from_child_, POLLIN, 0};
     const int pr = poll(&pfd, 1, rem);
+    if (pr < 0 && errno == EINTR) continue;
     if (pr > 0) {
       const ssize_t n = read(from_child_, buf, sizeof buf);
       if (n > 0) {
@@ -371,10 +381,23 @@ bool AeWorkerProc::read_until_eof(std::string& out, int timeout_ms,
   }
   close(from_child_), from_child_ = -1;
   int status = 0;
-  waitpid((pid_t)pid_, &status, 0);
-  pid_ = -1;
-  exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-  return true;
+  while (true) {
+    const pid_t w = waitpid((pid_t)pid_, &status, WNOHANG);
+    if (w == (pid_t)pid_) {
+      pid_ = -1;
+      exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+      return true;
+    }
+    if (w < 0 && errno != EINTR) {
+      pid_ = -1;
+      return false;
+    }
+    if (remaining_ms(deadline) <= 0) {
+      stop();
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
 #endif
 }
 

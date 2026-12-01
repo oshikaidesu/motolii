@@ -60,7 +60,7 @@ impl Played {
     /// by starting again.
     pub fn to(&mut self, t: f64) {
         if !t.is_finite() { return; }
-        let t = t.max(0.0);
+        let t = t.clamp(0.0, 3600.0);
         if t < self.now { self.doc = Played::open(&self.page, self.size); self.now = 0.0; }
         while self.now + 1.0 / 60.0 < t { self.now += 1.0 / 60.0; self.doc.resolve(self.now); }
         if t != self.now { self.now = t; self.doc.resolve(t); }

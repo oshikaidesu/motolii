@@ -285,6 +285,7 @@ bool video_show(Stage& s, Video* v) {
       if (!memory) {
         CFRelease(surface);
         --video_shared;
+        planes->failed.store(true, std::memory_order_release);
         return;
       }
       WGPUTextureDescriptor like{};
@@ -300,6 +301,7 @@ bool video_show(Stage& s, Video* v) {
         wgpuSharedTextureMemoryRelease(memory);
         CFRelease(surface);
         --video_shared;
+        planes->failed.store(true, std::memory_order_release);
         return;
       }
       // Access is never ended while the surface is shared. The decoder writes a
@@ -315,6 +317,8 @@ bool video_show(Stage& s, Video* v) {
     return false;
   }
   Video::Planes& planes = found->second;
+  if (planes.failed.load(std::memory_order_acquire))
+    return video_show_copied(s, v);
   WGPUTexture shared = planes.shared;
   planes.used = g_get_monotonic_time();
   // The surface is still being shared on the driver thread.

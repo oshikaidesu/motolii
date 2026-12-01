@@ -207,7 +207,9 @@ bool osc_ensure_started(int port) {
   (void)port;
   return false;
 #else
-  if (g_osc_started.exchange(true)) return g_osc_listening.load();
+  static std::mutex startMu;
+  std::lock_guard<std::mutex> guard(startMu);
+  if (g_osc_listening.load(std::memory_order_acquire)) return true;
   const int target = port > 0 ? port : osc_port();
   const int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
   if (fd < 0) return false;
@@ -225,7 +227,8 @@ bool osc_ensure_started(int port) {
     return false;
   }
   g_osc_port.store(target, std::memory_order_relaxed);
-  g_osc_listening.store(true, std::memory_order_relaxed);
+  g_osc_started.store(true, std::memory_order_relaxed);
+  g_osc_listening.store(true, std::memory_order_release);
   std::thread([fd]() {
     uint8_t buf[65536];
     for (;;) {
@@ -249,7 +252,9 @@ void osc_inject(const std::string& address, const std::vector<double>& numbers,
                 const std::string& text) {
   if (address.empty()) return;
   std::lock_guard<std::mutex> guard(osc_mutex());
-  auto& e = osc_store()[address];
+  auto& store = osc_store();
+  if (store.size() >= 4096 && store.find(address) == store.end()) return;
+  auto& e = store[address];
   e.numbers = numbers;
   e.text = text;
 }

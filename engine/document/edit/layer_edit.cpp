@@ -321,7 +321,8 @@ int doc_add(Doc& d, const char* kind, const char* file) {
                       !strcmp(kind, "shape")
                   ? "shape"
                   : "file",
-              file, d.stage->now, d.stage->now > 0.0,
+              file, d.stage ? d.stage->now : 0.0,
+              d.stage && d.stage->now > 0.0,
               // A new text comes with a word to read, at a size that fits
               // a stage, in the gray that AbsentMotion's addText fills one
               // with: TextActions.kt withFill 0xFF7F7F7F.
@@ -628,6 +629,7 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
   // stage's current time by the rule for a changed value, with a keyframe there
   // if the value has keyframes (doc_put). The alpha stays as it was. After
   // Effects' and Alight Motion's effect color is one color.
+  if (!name || !word) return false;
   const std::string base(name), hex(word), why = d.error;
   if (hex.size() != 6 ||
       hex.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos ||

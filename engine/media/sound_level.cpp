@@ -23,8 +23,7 @@ namespace {
 // from appsink, whose gst_app_sink_pull_sample returns NULL at the end of the
 // stream.
 SoundRead sound_read(const std::string& file) {
-  static const bool started = (gst_init(nullptr, nullptr), true);
-  (void)started;
+  ensure_gst_init();
   SoundRead r;
   const std::string from =
       std::string(
@@ -36,12 +35,32 @@ SoundRead sound_read(const std::string& file) {
   if (!reads) return r;
   gst_read_from(reads, file.c_str());
   GstElement* out = gst_bin_get_by_name(GST_BIN(reads), "out");
-  // If the pipeline cannot start, for example because the file does not exist,
-  // no end of stream would ever arrive, so do not pull.
-  const bool pulling = gst_element_set_state(reads, GST_STATE_PLAYING) !=
-                       GST_STATE_CHANGE_FAILURE;
-  while (GstSample* got =
-             pulling ? gst_app_sink_pull_sample(GST_APP_SINK(out)) : nullptr) {
+  GstBus* bus = gst_element_get_bus(reads);
+  const bool pulling =
+      out && gst_element_set_state(reads, GST_STATE_PLAYING) !=
+                 GST_STATE_CHANGE_FAILURE;
+  // Poll with timeout and inspect bus ERROR/EOS so audio-less or corrupt files
+  // never block forever in gst_app_sink_pull_sample.
+  auto idleSince = std::chrono::steady_clock::now();
+  while (pulling) {
+    GstSample* got =
+        gst_app_sink_try_pull_sample(GST_APP_SINK(out), 200 * GST_MSECOND);
+    if (!got) {
+      if (gst_app_sink_is_eos(GST_APP_SINK(out))) break;
+      if (bus) {
+        GstMessage* msg = gst_bus_pop_filtered(
+            bus, (GstMessageType)(GST_MESSAGE_ERROR | GST_MESSAGE_EOS));
+        if (msg) {
+          gst_message_unref(msg);
+          break;
+        }
+      }
+      if (std::chrono::steady_clock::now() - idleSince >
+          std::chrono::seconds(15))
+        break;
+      continue;
+    }
+    idleSince = std::chrono::steady_clock::now();
     GstMapInfo map;
     if (GstBuffer* b = gst_sample_get_buffer(got);
         b && gst_buffer_map(b, &map, GST_MAP_READ)) {
@@ -61,15 +80,16 @@ SoundRead sound_read(const std::string& file) {
     gst_sample_unref(got);
   }
   gst_element_set_state(reads, GST_STATE_NULL);
-  gst_object_unref(out), gst_object_unref(reads);
+  if (bus) gst_object_unref(bus);
+  if (out) gst_object_unref(out);
+  gst_object_unref(reads);
   return r;
 }
 
 }  // namespace
 
 std::vector<float> sound_loudness(const char* file, double rate) {
-  static const bool started = (gst_init(nullptr, nullptr), true);
-  (void)started;
+  ensure_gst_init();
   std::vector<float> db;
   const std::string said =
       std::string(

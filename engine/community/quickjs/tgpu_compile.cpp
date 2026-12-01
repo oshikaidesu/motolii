@@ -5,6 +5,7 @@
 
 #include <quickjs.h>
 
+#include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <sstream>
@@ -156,6 +157,18 @@ std::string tgpu_compile_wgsl(const std::string& file, std::string& why) {
     return "";
   }
   JS_SetMemoryLimit(rt, 128ull << 20);
+  auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  JS_SetInterruptHandler(
+      rt,
+      [](JSRuntime*, void* opaque) -> int {
+        return std::chrono::steady_clock::now() >
+                       *static_cast<std::chrono::steady_clock::time_point*>(
+                           opaque)
+                   ? 1
+                   : 0;
+      },
+      &deadline);
   const std::filesystem::path baseDir = std::filesystem::path(file).parent_path();
   JS_SetModuleLoaderFunc(rt, nullptr, tgpu_module_loader,
                          const_cast<std::filesystem::path*>(&baseDir));
