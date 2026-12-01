@@ -190,6 +190,7 @@ int desk_is(Motolii* m, int w, int h, double x, double y, double scale,
       std::lock_guard<std::mutex> hold(m->live_lock);
       was = m->live->desk;
       m->live->desk = nullptr;
+      for (auto& f : m->live->flight) f.deskSlot = -1;
     }
     live_close(s, was);
     Live* opened = live_open(s, (uint32_t)w, (uint32_t)h);

@@ -195,70 +195,12 @@ static void clearSetCache(Engine* engine, Screen* s) {
   s->setCache.clear();
 }
 
-// Returns whether Dawn accepts the fragment shader. The shader module is
-// created once on Filament's own device, on its driver thread, inside an error
-// scope. On failure the message is stored in `why` if it is not null. Returns
-// true when there is no WebGPU device.
-static bool takes(Engine* engine, const char* fragment, std::string* why) {
-  WGPUDevice device = (WGPUDevice)interop::device(engine);
-  WGPUInstance instance = (WGPUInstance)interop::instance(engine);
-  if (!device || !instance) return true;
-  struct Said {
-    std::atomic<bool> done{false};
-    bool ok = false;
-    std::string message;
-  };
-  auto said = std::make_shared<Said>();
-  // Keep a heap-allocated shared_ptr alive across any delayed Dawn callback to prevent UAF on timeout.
-  auto* cb_holder = new std::shared_ptr<Said>(said);
-  interop::on_driver(engine, [&] {
-    wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
-    WGPUShaderSourceWGSL code{};
-    code.chain.sType = WGPUSType_ShaderSourceWGSL;
-    code.code = {fragment, WGPU_STRLEN};
-    WGPUShaderModuleDescriptor built{};
-    built.nextInChain = &code.chain;
-    WGPUShaderModule module = wgpuDeviceCreateShaderModule(device, &built);
-    WGPUPopErrorScopeCallbackInfo told{};
-    told.mode = WGPUCallbackMode_AllowProcessEvents;
-    told.callback = [](WGPUPopErrorScopeStatus, WGPUErrorType type,
-                       WGPUStringView message, void* to, void*) {
-      auto* holder = static_cast<std::shared_ptr<Said>*>(to);
-      Said& s = **holder;
-      s.ok = type == WGPUErrorType_NoError;
-      if (!s.ok && message.data)
-        s.message.assign(message.data, message.length == WGPU_STRLEN
-                                           ? std::strlen(message.data)
-                                           : message.length);
-      s.done.store(true, std::memory_order_release);
-      delete holder;
-    };
-    told.userdata1 = cb_holder;
-    wgpuDevicePopErrorScope(device, told);
-    // Dawn normally reports within a moment; wait two seconds at most.
-    for (int i = 0; i < 40000 && !said->done.load(std::memory_order_acquire);
-         ++i) {
-      wgpuInstanceProcessEvents(instance);
-      if (!said->done.load(std::memory_order_acquire))
-        std::this_thread::sleep_for(std::chrono::microseconds(50));
-    }
-    if (module) wgpuShaderModuleRelease(module);
-  });
-  engine->flushAndWait();
-  if (!said->done.load(std::memory_order_acquire)) {
-    if (why) *why = "shader validation timed out";
-    return false;
-  }
-  if (!said->ok && why) *why = said->message;
-  return said->ok;
-}
-
 // Creates the program and descriptor layout for the shader. Returns nullptr if
 // Dawn rejects it. Parameter size is rounded up to a multiple of 16 bytes.
 Screen* screen(Engine* engine, const char* name, const char* fragment,
                uint32_t parameterBytes, std::string* why, int textureCount,
                unsigned layered, bool mesh, unsigned depthMask) {
-  if (!takes(engine, fragment, why)) return nullptr;
+  if (!interop::validate_wgsl(engine, fragment, why)) return nullptr;
   DriverApi& d = driver(engine);
   auto* s = new Screen;
   s->parameterBytes = (parameterBytes + 15u) & ~15u;
@@ -318,14 +260,16 @@ static BufferObjectHandle parametersOf(Engine* engine, Screen* s, int pass) {
         (uint32_t)std::max<size_t>(d.getUniformBufferOffsetAlignment(), 4);
     s->parameterStride = (s->parameterBytes + align - 1) / align * align;
   }
-  if ((uint32_t)pass >= s->parameterRoom) {
+  const uint32_t uPass =
+      pass < 0 ? 0u : std::min<uint32_t>((uint32_t)pass, 0x3fffffffu);
+  if (uPass >= s->parameterRoom) {
     // Grow by doubling. Clear cached descriptor sets referencing the old buffer
     // before releasing it; the old buffer is freed in command order after draws
     // already queued that read it.
     clearSetCache(engine, s);
     if (s->parameterRoom) d.destroyBufferObject(s->parameters);
     uint32_t room = std::max(s->parameterRoom, 16u);
-    while (room <= (uint32_t)pass) room *= 2;
+    while (room <= uPass) room *= 2;
     s->parameterRoom = room;
     s->parameters = d.createBufferObject(
         room * s->parameterStride, BufferObjectBinding::UNIFORM,
@@ -338,7 +282,7 @@ static BufferObjectHandle parametersOf(Engine* engine, Screen* s, int pass) {
 // parameter size.
 void parameters(Engine* engine, Screen* s, const void* data, uint32_t bytes,
                 int pass) {
-  if (!s->parameterBytes || !bytes) return;
+  if (!s || !s->parameterBytes || !bytes || !data || pass < 0) return;
   const BufferObjectHandle to = parametersOf(engine, s, pass);
   bytes = bytes < s->parameterBytes ? bytes : s->parameterBytes;
   void* copy = s->paramPool->acquire();

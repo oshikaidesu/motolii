@@ -54,15 +54,16 @@ diff --git a/src/renderer/gpu_engine/wg/tvgWgTextureMgr.cpp b/src/renderer/gpu_e
 index 98df2bf..df62bf1 100644
 --- a/src/renderer/gpu_engine/wg/tvgWgTextureMgr.cpp
 +++ b/src/renderer/gpu_engine/wg/tvgWgTextureMgr.cpp
-@@ -62,6 +62,20 @@ WGPUTextureFormat WgTextureMgr::textureFormat(const RenderSurface* surface)
+@@ -62,6 +62,21 @@ WGPUTextureFormat WgTextureMgr::textureFormat(const RenderSurface* surface)
  
  void WgTextureMgr::upload(WgContext& context, WgTextureEntry& entry, const RenderSurface* surface, FilterMethod filter)
  {
 +    if (surface->gpu) {   // motolii: a texture already on the device: taken as it is
++        auto next = (WGPUTexture)surface->gpu;
++        wgpuTextureAddRef(next);
 +        if (entry.external) wgpuTextureRelease(entry.texture); else context.releaseTexture(entry.texture);
-+        entry.texture = (WGPUTexture)surface->gpu;
++        entry.texture = next;
 +        entry.external = true;
-+        wgpuTextureAddRef(entry.texture);
 +        entry.preprocess = static_cast<WgTexPrep>(entry.preprocess & Queued);
 +        context.releaseTextureView(entry.textureView);
 +        entry.textureView = context.createTextureView(entry.texture);
@@ -75,7 +76,7 @@ index 98df2bf..df62bf1 100644
      uint8_t preprocess = entry.preprocess & Queued;
      if (surface->channelSize == sizeof(uint32_t)) {
          if (!surface->premultiplied) preprocess |= Premultiply;
-@@ -155,7 +169,8 @@ void WgTextureMgr::releaseEntry(WgContext& context, WgTextureEntry& entry)
+@@ -155,7 +170,8 @@ void WgTextureMgr::releaseEntry(WgContext& context, WgTextureEntry& entry)
  {
      context.layouts.releaseBindGroup(entry.bindGroup);
      context.releaseTextureView(entry.textureView);

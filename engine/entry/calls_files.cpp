@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 #include "entry/motolii.h"
@@ -17,9 +18,15 @@ using namespace motolii;
 
 namespace motolii {
 
+static void ensure_gst_init() {
+  static std::once_flag once;
+  std::call_once(once, [] { gst_init(nullptr, nullptr); });
+}
+
 int thumbnail_at(const char* video, const char* png, int wide, double fraction,
                  double seconds) {
-  gst_init(nullptr, nullptr);
+  if (!video || !png || wide <= 0) return 0;
+  ensure_gst_init();
   gchar* uri = gst_filename_to_uri(video, nullptr);
   if (!uri) return 0;
   gchar* line = g_strdup_printf(
@@ -30,6 +37,10 @@ int thumbnail_at(const char* video, const char* png, int wide, double fraction,
   g_free(line), g_free(uri);
   if (!pipeline) return 0;
   GstElement* out = gst_bin_get_by_name(GST_BIN(pipeline), "out");
+  if (!out) {
+    gst_object_unref(pipeline);
+    return 0;
+  }
   gst_element_set_state(pipeline, GST_STATE_PAUSED);
   GstSample* first =
       gst_app_sink_try_pull_preroll(GST_APP_SINK(out), 4 * GST_SECOND);
@@ -54,11 +65,11 @@ int thumbnail_at(const char* video, const char* png, int wide, double fraction,
   }
   bool done = false;
   GstMapInfo bytes;
-  if (first &&
-      gst_buffer_map(gst_sample_get_buffer(first), &bytes, GST_MAP_READ)) {
+  GstBuffer* buf = first ? gst_sample_get_buffer(first) : nullptr;
+  if (buf && gst_buffer_map(buf, &bytes, GST_MAP_READ)) {
     done = g_file_set_contents(png, (const gchar*)bytes.data,
                                (gssize)bytes.size, nullptr);
-    gst_buffer_unmap(gst_sample_get_buffer(first), &bytes);
+    gst_buffer_unmap(buf, &bytes);
   }
   if (first) gst_sample_unref(first);
   gst_element_set_state(pipeline, GST_STATE_NULL);
@@ -89,7 +100,8 @@ int motolii_thumbnail_seconds(const char* video, const char* png, int wide,
 const char* motolii_media_info(const char* file) {
   static thread_local std::string out;
   out.clear();
-  gst_init(nullptr, nullptr);
+  if (!file || !*file) return out.c_str();
+  ensure_gst_init();
   // The timeout is 20 seconds, twice the default of gst-discoverer-1.0, so that
   // a busy machine does not fail.
   GstDiscoverer* discoverer = gst_discoverer_new(20 * GST_SECOND, nullptr);

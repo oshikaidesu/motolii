@@ -54,12 +54,13 @@ const std::vector<float>* loudness_of(const std::string& file,
 
 }  // namespace motolii
 
-// The file of a video layer, or "" when the layer is not a video.
+// The file of a video or audio layer, or "" otherwise.
 static std::string video_file(Motolii* m, int layer) {
   return by_look(m, [=] {
-    return doc_knows(doc(m), layer) && doc_word(*m->d, layer, "kind") == "video"
-               ? doc_word(*m->d, layer, "file")
-               : std::string();
+    if (!doc_knows(doc(m), layer)) return std::string();
+    const std::string kind = doc_word(*m->d, layer, "kind");
+    return (kind == "video" || kind == "audio") ? doc_word(*m->d, layer, "file")
+                                                : std::string();
   });
 }
 
@@ -190,7 +191,9 @@ namespace motolii {
 
 bool duck(Motolii* m, int layer) {
   Doc& d = *m->d;
-  if (!doc_knows(d, layer) || doc_word(d, layer, "kind") != "video")
+  const std::string targetKind =
+      doc_knows(d, layer) ? doc_word(d, layer, "kind") : std::string();
+  if (targetKind != "video" && targetKind != "audio")
     return d.error = "a film or a sound is ducked", false;
   if (doc_keys(d, layer, "volume"))
     return d.error = "its volume has keys already", false;
@@ -201,8 +204,12 @@ bool duck(Motolii* m, int layer) {
                          0);
   bool any = false;
   for (const int t : doc_layers(d)) {
-    if (t == layer || doc_word(d, t, "kind") != "video") continue;
-    const std::vector<float>* all = loudness_of(doc_word(d, t, "file"), false);
+    if (t == layer) continue;
+    const std::string kind = doc_word(d, t, "kind");
+    if (kind != "video" && kind != "audio") continue;
+    const std::string file = doc_word(d, t, "file");
+    if (file.empty()) continue;
+    const std::vector<float>* all = loudness_of(file, false);
     if (!all) return d.error = "the other sounds are not read yet", false;
     const auto [start, begin, speed, its] = video_clock(d, t);
     // Map project time to the video's own time as in motolii_loudness_over.

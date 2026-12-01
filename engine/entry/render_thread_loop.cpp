@@ -173,10 +173,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
                         (m->playback.playing || m->render_thread.changed));
               });
         }
-        if (m->render_thread.closing) {
-          todo.swap(m->render_thread.asked);
-          break;
-        }
+        if (m->render_thread.closing) break;
         todo.swap(m->render_thread.asked);
         beat = m->display.beats;
         if (m->display.seen_beat && beat > m->display.seen_beat + 1)
@@ -523,12 +520,29 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
   for (auto& [who, h] : m->playback.heard) heard_off(h);
   if (m->display.beat) m->display.beat->stop();
   if (m->playback.cache.next.valid()) delete m->playback.cache.next.get();
+  if (m->d) {
+    // Drain synchronous tasks queued right before closing while Doc and Stage
+    // are still alive so callers blocked on future::get() never deadlock or UAF.
+    std::deque<std::function<void()>> pending;
+    {
+      std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
+      pending.swap(m->render_thread.asked);
+    }
+    if (!pending.empty()) {
+      std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
+      for (auto& does : pending) does();
+    }
+  }
   // Release every Live, StageCache, Doc layer/effect, and interop resource
   // while the Engine is still alive so zero MaterialInstances remain when
   // FEngine::shutdown runs (it frees mMaterials before leftover instances).
   if (m->s && m->s->engine) {
     m->s->engine->flushAndWait();
-    m->window.shown = nullptr;
+    {
+      std::lock_guard<std::mutex> hold(m->window.shown_lock);
+      m->window.shown = nullptr;
+      m->window.shown_with = nullptr;
+    }
     Live* live = nullptr;
     Live* desk = nullptr;
     {
@@ -574,19 +588,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
             m->s->place_fsr[k] = nullptr;
     }
     m->s->engine->flushAndWait();
-  }
-  if (m->d) {
-    // Drain any synchronous tasks queued right before closing so callers
-    // waiting on future::get() never deadlock or terminate.
-    std::deque<std::function<void()>> pending;
-    {
-      std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
-      pending.swap(m->render_thread.asked);
-    }
-    if (!pending.empty()) {
-      std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
-      for (auto& does : pending) does();
-    }
   }
   if (m->d) doc_close_file(*m->d);
   delete m->d;

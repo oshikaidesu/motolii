@@ -94,10 +94,16 @@ std::vector<std::filesystem::path> doc_folders(const char* folder) {
                // engine_paths.dart)
   else if (const char* app = std::getenv("APPDATA"))
     own = std::filesystem::path(app) / "Motolii";
-#endif
+#elif defined(__linux__)
+  else if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg)
+    own = std::filesystem::path(xdg) / "motolii";
+  else if (const char* home = std::getenv("HOME"); home && *home)
+    own = std::filesystem::path(home) / ".local" / "share" / "motolii";
+#else
   else if (const char* home = std::getenv("HOME"))
     own = std::filesystem::path(home) / "Library" / "Application Support" /
           "Motolii";
+#endif
   if (own.empty()) return at;
   if (const auto old = before.find(folder); old != before.end())
     at.push_back(own / old->second);

@@ -36,6 +36,7 @@ struct CompiledPoints {
   std::filesystem::file_time_type stamp;
   interop::Program* program = nullptr;
   uint64_t generation = 0;
+  bool compiled = false;
   bool writesNormals = false;
   bool stateful = false;
 };
@@ -62,8 +63,10 @@ const CompiledPoints& points_program(Stage& s, const std::string& file) {
   std::error_code wrong;
   const auto stamp = std::filesystem::last_write_time(file, wrong);
   auto& entry = cache[{s.engine, file}];
-  if (!entry.program || entry.stamp != stamp) {
+  if (!entry.compiled || entry.stamp != stamp) {
     if (entry.program) interop::free_program(s.engine, entry.program);
+    entry.program = nullptr;
+    entry.compiled = true;
     static uint64_t nextGen = 1;
     entry.generation = nextGen++;
     entry.stamp = stamp;

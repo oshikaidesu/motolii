@@ -30,7 +30,7 @@ WORKER_DIR="$PWD/community/after_effects_plugin"
 if [ ! -f "$OUT" ] || [ -n "$(find "$WORKER_DIR/Cargo.toml" "$WORKER_DIR/src" "$SRC/.patches" -newer "$OUT" -print -quit)" ]; then
   TOOLCHAIN=""
   if command -v rustup >/dev/null 2>&1; then
-    rustup toolchain list | grep -q '^1\.99\.0' && TOOLCHAIN="+1.99.0"
+    if rustup toolchain list | grep -q '^1\.99\.0'; then TOOLCHAIN="+1.99.0"; fi
   fi
   (cd "$WORKER_DIR" && cargo ${TOOLCHAIN:+$TOOLCHAIN} build --release --target-dir "$PWD/../../out/aexlo_target" >/dev/null)
   cp "$PWD/out/aexlo_target/release/motolii_ae_worker${EXT}" "$OUT"
