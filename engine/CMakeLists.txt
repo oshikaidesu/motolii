@@ -309,18 +309,18 @@ add_library(motolii_shelf STATIC
   shelf/shelf_folders.cpp)
 target_link_libraries(motolii_shelf PUBLIC motolii_flags)
 
+# Shared glslang preprocessor and AST reflection frontend (zero-regex GLSL analysis).
+add_library(motolii_community_glsl STATIC $<TARGET_OBJECTS:glsl_frontend>)
+target_link_libraries(motolii_community_glsl PUBLIC motolii_flags filament_libraries)
+
 # Adapter: sites code run as it is.
 add_library(motolii_community_sites STATIC
   community/sites/site_adapter.cpp
   community/sites/adapter_net.cpp
   community/sites/adapter_shadertoy.cpp
   community/sites/adapter_shadertoy_json.cpp)
-target_link_libraries(motolii_community_sites PUBLIC motolii_flags motolii_base motolii_community_subtitles)
+target_link_libraries(motolii_community_sites PUBLIC motolii_flags motolii_base motolii_community_glsl motolii_community_subtitles)
 target_link_libraries(motolii_community_sites PUBLIC PkgConfig::GSTREAMER)   # adapter_net.cpp fetches with GLib
-
-# Shared glslang preprocessor and AST reflection frontend (zero-regex GLSL analysis).
-add_library(motolii_community_glsl STATIC $<TARGET_OBJECTS:glsl_frontend>)
-target_link_libraries(motolii_community_glsl PUBLIC motolii_flags filament_libraries)
 
 # Adapter: three code run as it is.
 add_library(motolii_community_three STATIC

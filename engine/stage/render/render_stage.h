@@ -25,10 +25,12 @@
 #include <utils/Entity.h>
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -274,13 +276,13 @@ struct Stage {
   filament::Texture* drawTarget = nullptr;
   // Final output. Null = screen.
   filament::RenderTarget* out = nullptr;
-  // Incremented when a bent outline moves. The render loop re-snapshots on
-  // change so the selection box follows path operator drags live.
-  // Driver→render thread; a stale read just delays by one frame.
-  uint64_t bentChanges = 0;
-  // Set when a bend overflows its texture. The render loop rebuilds once to
-  // grow the sheet.
-  bool bentOverflow = false;
+  // Incremented when a bent outline moves and flagged on texture overflow.
+  // Shared atomics keep Stage movable while eliminating driver↔render races.
+  struct BentSync {
+    std::atomic<uint64_t> changes{0};
+    std::atomic<bool> overflow{false};
+  };
+  std::shared_ptr<BentSync> bent = std::make_shared<BentSync>();
   // Incremented each time `begins(s)` starts a rendered frame; used by shared
   // GPU effect caches and transient render-target pools.
   uint64_t frameCount = 0;
@@ -319,6 +321,11 @@ void desk_lay(Stage& s, bool on);
 void apply_scissor(Stage& s, filament::MaterialInstance* look,
                    const double* box, bool desk);
 
+// Loads or fetches a cached KTX studio IndirectLight without mutating s.scene.
+// Pass a distinct `cacheKey` (e.g. per-layer) when independent rotation or
+// intensity is needed alongside the main stage.
+filament::IndirectLight* room_light(Stage& s, const char* ktx, float intensity,
+                                    const char* cacheKey = nullptr);
 // Sets the environment light that the glass mirrors and is lit by: one of the
 // studios that come with Filament, converted to a .ktx by cmgen. Returns false
 // if the file is missing or has no spherical harmonics.

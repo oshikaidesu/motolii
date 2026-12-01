@@ -86,14 +86,21 @@ void canvas_measure_bent(Stage& s, Canvas2D* d) {
   // is seen.
   const float4 box{x / d->canvasWide, y / d->canvasHigh,
                    (x + w) / d->canvasWide, (y + h) / d->canvasHigh};
-  const float4 was = d->bentBox;
-  const bool first = !d->bentSeen;
-  d->bentBox = box, d->bentSeen = true;
+  float4 was{};
+  bool first = false;
+  {
+    std::lock_guard<std::mutex> hold(d->bentMutex);
+    was = d->bentBox;
+    first = !d->bentSeen;
+    d->bentBox = box;
+    d->bentSeen = true;
+  }
   const float moved =
       std::max({std::fabs(box.x - was.x), std::fabs(box.y - was.y),
                 std::fabs(box.z - was.z), std::fabs(box.w - was.w)});
   // Tell the render loop to snapshot the box again once it has actually moved.
-  if (first || moved > 1e-4f) ++s.bentChanges;
+  if ((first || moved > 1e-4f) && s.bent)
+    s.bent->changes.fetch_add(1, std::memory_order_release);
   // Include outward stroke & miter reach when checking for texture-edge clip.
   const float strokePad =
       d->maxStrokeOut > 0.f
@@ -103,9 +110,10 @@ void canvas_measure_bent(Stage& s, Canvas2D* d) {
   const float padY = strokePad / d->canvasHigh;
   // The outline or its strokes reach past the texture, so the image clips it:
   // ask for one rebuild that grows the sheet.
-  if (box.x - padX < -0.01f || box.y - padY < -0.01f ||
-      box.z + padX > 1.01f || box.w + padY > 1.01f)
-    s.bentOverflow = true;
+  if ((box.x - padX < -0.01f || box.y - padY < -0.01f ||
+       box.z + padX > 1.01f || box.w + padY > 1.01f) &&
+      s.bent)
+    s.bent->overflow.store(true, std::memory_order_release);
 }
 
 void trim_at(Stage& s, Canvas2D* d, float cut, float begin, float offset) {

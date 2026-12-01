@@ -52,8 +52,7 @@ bool doc_half_now(Doc& d, int layer, float2* half, float* deep) {
   // past the sheet when a path operator bends past the texture's edge. The
   // bounds are left, top, right, bottom as 0..1 over the texture; the quad maps
   // 0..1 to -half..+half each way, with the texture's top at +y.
-  if (t.drawn && t.drawn->bentSeen) {
-    const auto b = t.drawn->bentBox;
+  if (math::float4 b; t.drawn && t.drawn->read_bent(b)) {
     most.x *= std::max(std::fabs(2.f * b.x - 1.f), std::fabs(2.f * b.z - 1.f));
     most.y *= std::max(std::fabs(1.f - 2.f * b.y), std::fabs(1.f - 2.f * b.w));
   }
@@ -468,11 +467,10 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
         probe_triangles(pts, exactMesh->idx.data(), exactMesh->idx.size(), x, y,
                         slop, res);
       }
-    } else if (t.drawn && t.drawn->bentSeen && t.drawn->sheet &&
-               !t.drawn->sheet->pos.empty()) {
+    } else if (math::float4 b; t.drawn && t.drawn->read_bent(b) && t.drawn->sheet &&
+                         !t.drawn->sheet->pos.empty()) {
       float3 quad{0.f};
       for (const float3& v : t.drawn->sheet->pos) quad = max(quad, abs(v));
-      const auto b = t.drawn->bentBox;
       const float x0 = quad.x * (2.f * b.x - 1.f),
                   x1 = quad.x * (2.f * b.z - 1.f),
                   y0 = quad.y * (1.f - 2.f * b.w),

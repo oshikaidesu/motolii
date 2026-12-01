@@ -1,6 +1,7 @@
 // Verifies regex-free site_adapter format detection, Three.js import rewriting,
 // and Shadertoy/Bonzomatic/twigl/GLSL Sandbox ISF wrapping.
 #include "community/sites/site_adapter.h"
+#include "community/sites/adapter_shadertoy.h"
 
 #include <gtest/gtest.h>
 
@@ -58,6 +59,29 @@ TEST(SiteAdapter, WrapsBonzomaticTwiglAndSandboxWithoutRegex) {
   EXPECT_NE(sandboxIsf.find("\"PERSISTENT\":true"), std::string::npos);
   EXPECT_NE(sandboxIsf.find("texture(isf_img_adapter_last,"), std::string::npos);
   EXPECT_EQ(sandboxIsf.find("uniform float u_time"), std::string::npos);
+}
+
+TEST(SiteAdapter, ShadertoyMultiTabRenamesCollisionsWithoutCorruptingSwizzles) {
+  std::vector<AdapterTab> tabs = {
+      {"Buffer A",
+       "bufA",
+       "float r = 0.5;\nvoid mainImage(out vec4 o, in vec2 u){ o = vec4(r); o.r = r; }",
+       {-1, -1, -1, -1}},
+      {"Image",
+       "",
+       "float r = 1.0;\nvoid mainImage(out vec4 o, in vec2 u){ o = vec4(r); o.r = r; }",
+       {1, -1, -1, -1}},
+  };
+  const std::string isf = adapter_tabs_isf("", tabs, false, "test", "");
+  EXPECT_EQ(isf.find("#define r r_0"), std::string::npos);
+  EXPECT_EQ(isf.find("o.r_0"), std::string::npos);
+  EXPECT_EQ(isf.find("o.r_1"), std::string::npos);
+  EXPECT_NE(isf.find("float r_0 = 0.5;"), std::string::npos);
+  EXPECT_NE(isf.find("o.r = r_0;"), std::string::npos);
+  EXPECT_NE(isf.find("float r_1 = 1.0;"), std::string::npos);
+  EXPECT_NE(isf.find("o.r = r_1;"), std::string::npos);
+  EXPECT_NE(isf.find("void adapter_tab_0("), std::string::npos);
+  EXPECT_NE(isf.find("void adapter_tab_1("), std::string::npos);
 }
 
 }  // namespace

@@ -1,4 +1,5 @@
 #include "community/sites/adapter_shadertoy.h"
+#include "community/glsl/glsl_frontend.h"
 
 #include <algorithm>
 #include <cctype>
@@ -257,29 +258,30 @@ std::string adapter_tabs_isf(std::string common, std::vector<AdapterTab> tabs,
     names[k].erase("mainImage");
     for (const std::string& n : names[k]) many[n] += taken.count(n) ? 2 : 1;
   }
-  // Names that Common declares and ISF also reserves are renamed to
-  // <name>_common. `first` holds the #define lines placed before the code and
-  // `last` the matching #undef lines placed after it.
-  std::string first, last;
+  // Rename ISF-reserved identifiers declared in Common and colliding per-tab
+  // symbols at the token level (skipping `.member` swizzles/fields) instead of
+  // `#define name name_k`, which corrupts `.r`/`.x` swizzles.
+  std::map<std::string, std::string> commonRenames;
   for (const std::string& n : own)
-    if (taken.count(n))
-      first += "#define " + n + " " + n + "_common\n",
-          last += "#undef " + n + "\n";
-  if (!shared.count("texelFetch"))
-    first = "#define isf_fetch adapter_texelFetch\n" + first;
+    if (taken.count(n)) commonRenames[n] = n + "_common";
+  if (!commonRenames.empty()) {
+    common = glsl_rename_idents(common, commonRenames);
+    for (AdapterTab& t : tabs)
+      t.code = glsl_rename_idents(t.code, commonRenames);
+  }
+  std::string first;
+  if (!shared.count("texelFetch")) first = "#define isf_fetch adapter_texelFetch\n";
   std::string body;
   for (size_t k = 0; k < tabs.size(); ++k) {
-    std::string before =
-                    "#define mainImage adapter_tab_" + std::to_string(k) + "\n",
-                after = "#undef mainImage\n";
+    std::map<std::string, std::string> tabRenames;
+    tabRenames["mainImage"] = "adapter_tab_" + std::to_string(k);
+    for (const std::string& n : names[k])
+      if (many[n] > 1) tabRenames[n] = n + "_" + std::to_string(k);
+    std::string before, after;
     for (int n = 0; n < 4; ++n)
       before += "#define iChannel" + std::to_string(n) + " " +
                 std::to_string(tabs[k].channel[n]) + "\n",
           after += "#undef iChannel" + std::to_string(n) + "\n";
-    for (const std::string& n : names[k])
-      if (many[n] > 1)
-        before += "#define " + n + " " + n + "_" + std::to_string(k) + "\n",
-            after += "#undef " + n + "\n";
     for (const std::string& n : macros[k])
       if (!shared.count(n) && !many.count(n)) after += "#undef " + n + "\n";
     // A tab that defines its own texelFetch, as WebGL1 does, replaces ISF's
@@ -287,8 +289,8 @@ std::string adapter_tabs_isf(std::string common, std::vector<AdapterTab> tabs,
     if (macros[k].count("texelFetch") && !shared.count("texelFetch"))
       before += "#undef isf_fetch\n",
           after += "#undef isf_fetch\n#define isf_fetch adapter_texelFetch\n";
-    body += "\n// ---- " + tabs[k].name + " ----\n" + before + tabs[k].code +
-            "\n" + after;
+    body += "\n// ---- " + tabs[k].name + " ----\n" + before +
+            glsl_rename_idents(tabs[k].code, tabRenames) + "\n" + after;
   }
   // For each buffer: a PASSES entry, and the cases of adapter_read and
   // adapter_pixel that read it.
@@ -387,7 +389,7 @@ std::string adapter_tabs_isf(std::string common, std::vector<AdapterTab> tabs,
          "int\n#define samplerCube int\n#define sampler "
          "adapter_sampler\n#define smoothstep adapter_smoothstep\n" +
          first + (apart ? "" : "\n// ---- Common ----\n" + common) + body +
-         "\n" + last +
+         "\n" +
          "#undef texture\n#undef textureLod\n#undef sampler2D\n#define "
          "texture(i, c) textureLod(i, isf_up(c) * frameRect.zw + frameRect.xy, "
          "0.0)\n"

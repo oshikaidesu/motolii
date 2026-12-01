@@ -248,12 +248,13 @@ void desk_lay(Stage& s, bool on) {
                                 further * s.desk.wasCulled, near, far);
 }
 
-bool room(Stage& s, const char* ktx, float intensity) {
-  if (!ktx || !*ktx) return false;
-  if (auto it = s.rooms.find(ktx); it != s.rooms.end() && it->second.first) {
+IndirectLight* room_light(Stage& s, const char* ktx, float intensity,
+                          const char* cacheKey) {
+  if (!ktx || !*ktx) return nullptr;
+  const std::string key = (cacheKey && *cacheKey) ? cacheKey : ktx;
+  if (auto it = s.rooms.find(key); it != s.rooms.end() && it->second.first) {
     it->second.first->setIntensity(intensity);
-    s.scene->setIndirectLight(it->second.first);
-    return true;
+    return it->second.first;
   }
   static std::mutex ktx_lock;
   static std::map<std::string, std::vector<uint8_t>> ktxs;
@@ -262,14 +263,14 @@ bool room(Stage& s, const char* ktx, float intensity) {
     std::lock_guard<std::mutex> hold(ktx_lock);
     auto& buf = ktxs[ktx];
     if (buf.empty()) buf = read_bytes(ktx);
-    if (buf.empty()) return false;
+    if (buf.empty()) return nullptr;
     bytes = &buf;
   }
   auto* bundle = new image::Ktx1Bundle(bytes->data(), (uint32_t)bytes->size());
   float3 sh[9];
   if (!bundle->getSphericalHarmonics(sh)) {
     delete bundle;
-    return false;
+    return nullptr;
   }
   Texture* tex = ktxreader::Ktx1Reader::createTexture(s.engine, bundle, false);
   IndirectLight* ibl = IndirectLight::Builder()
@@ -277,7 +278,13 @@ bool room(Stage& s, const char* ktx, float intensity) {
                            .irradiance(3, sh)
                            .intensity(intensity)
                            .build(*s.engine);
-  s.rooms[ktx] = {ibl, tex};
+  s.rooms[key] = {ibl, tex};
+  return ibl;
+}
+
+bool room(Stage& s, const char* ktx, float intensity) {
+  IndirectLight* ibl = room_light(s, ktx, intensity);
+  if (!ibl) return false;
   s.scene->setIndirectLight(ibl);
   return true;
 }

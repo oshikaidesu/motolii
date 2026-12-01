@@ -1,14 +1,21 @@
 #include "document/evaluate/evaluate_lights.h"
 
 #include <filament/Engine.h>
+#include <filament/IndirectLight.h>
 #include <filament/LightManager.h>
 #include <filament/Scene.h>
 #include <filament/View.h>
+#include <math/mat3.h>
 #include <math/mat4.h>
 #include <math/vec3.h>
 #include <math/vec4.h>
+#include <sqlite3.h>
 #include <utils/Entity.h>
 
+#include <algorithm>
+#include <cctype>
+#include <filesystem>
+#include <string>
 #include <vector>
 
 #include "document/document.h"
@@ -22,9 +29,79 @@
 namespace motolii {
 
 namespace math = filament::math;
+using filament::IndirectLight;
 using filament::LightManager;
 using filament::Scene;
 using filament::View;
+
+namespace {
+
+// Resolves a per-object environment map for an offscreen layer/group scene.
+// Returns nullptr when the layer chooses to inherit the stage's environment.
+IndirectLight* layer_own_environment(Doc& d, Stage& s, int layer, double now) {
+  std::string rawHdr = doc_word(d, layer, "hdr_file");
+  std::string rawRoom = doc_word(d, layer, "room");
+  if (rawHdr.empty() && rawRoom.empty()) return nullptr;
+
+  auto resolveFile = [&](const std::string& raw) -> std::string {
+    if (raw.empty()) return "";
+    std::filesystem::path p(raw);
+    if (p.is_relative() && d.file) {
+      if (const char* db = sqlite3_db_filename(d.file, "main"); db && *db)
+        p = std::filesystem::path(db).parent_path() / p;
+    }
+    return p.generic_string();
+  };
+  auto isHdrExt = [](const std::string& p) {
+    std::string ext = std::filesystem::path(p).extension().generic_string();
+    for (char& c : ext) c = (char)std::tolower((unsigned char)c);
+    return ext == ".hdr";
+  };
+
+  std::string hdrFile = resolveFile(rawHdr);
+  if (hdrFile.empty() && isHdrExt(rawRoom)) hdrFile = resolveFile(rawRoom);
+
+  const float baseLight = d.look.roomLight > 0.f ? d.look.roomLight : 30000.f;
+  IndirectLight* ibl = nullptr;
+  if (!hdrFile.empty()) {
+    const bool autoExpose =
+        doc_number(d, layer, "hdr_auto_expose", now, 1.0) >= 0.5;
+    const uint32_t maxHeight = (uint32_t)std::max(
+        0.0, doc_number(d, layer, "hdr_max_height", now, 0.0));
+    const bool showSun = doc_number(d, layer, "hdr_show_sun", now, 0.0) >= 0.5;
+    std::error_code ec;
+    const auto stamp = std::filesystem::last_write_time(hdrFile, ec);
+    const std::string key =
+        "layer:" + std::to_string(layer) + ":hdr:" + hdrFile + "@" +
+        std::to_string(ec ? 0LL : (long long)stamp.time_since_epoch().count()) +
+        "|ae=" + (autoExpose ? "1" : "0") +
+        "|mh=" + std::to_string(maxHeight) + "|sun=" + (showSun ? "1" : "0");
+    auto it = d.look.hdrRooms.find(key);
+    if (it == d.look.hdrRooms.end()) {
+      HdrRoom hr;
+      const HdrRoomOptions opts{autoExpose, maxHeight, showSun};
+      if (hdr_room(s, hdrFile.c_str(), baseLight, &hr, opts))
+        it = d.look.hdrRooms.emplace(key, hr).first;
+    }
+    if (it != d.look.hdrRooms.end()) ibl = it->second.light;
+  } else {
+    const std::string ktx = "out/" + rawRoom + "/" + rawRoom + "_ibl.ktx";
+    const std::string cacheKey =
+        "layer:" + std::to_string(layer) + ":room:" + rawRoom;
+    ibl = room_light(s, ktx.c_str(), baseLight, cacheKey.c_str());
+  }
+  if (ibl) {
+    ibl->setIntensity(baseLight * 0.48f *
+                      (float)doc_number(d, layer, "environment", now, 1.0));
+    ibl->setRotation(math::mat3f::rotation(
+        (float)(doc_number(d, layer, "environment_rotate", now, 0.0) *
+                (double)TAU / 360.0),
+        math::float3{0, 1, 0}));
+  }
+  return ibl;
+}
+
+}  // namespace
 
 // Soft shadows, Filament's PCSS, are used on the stage's own view while any
 // light that is on asks for them. Otherwise crisp shadows are used.
@@ -49,22 +126,29 @@ void evaluate_lights(const Evaluation& evaluation) {
   Stage& s = evaluation.s;
   const double now = evaluation.now;
   const std::vector<EvaluatedLayer>& lies = evaluation.lies;
-  // Sync the stage's IBL into every offscreen layer/group scene so 2D-overlay
-  // 3D solids and grouped layers receive the exact same HDR lighting.
-  for (const auto& [layer, fx] : d.effects.layerFx)
-    if (fx.view && fx.view->getScene())
-      fx.view->getScene()->setIndirectLight(s.scene->getIndirectLight());
+  // Each offscreen layer/group scene can either declare its own environment map
+  // (`hdr_file` or `room`) or inherit the stage's IBL.
+  for (const auto& [layer, fx] : d.effects.layerFx) {
+    if (!fx.view || !fx.view->getScene()) continue;
+    IndirectLight* ownIbl = layer_own_environment(d, s, layer, now);
+    fx.view->getScene()->setIndirectLight(
+        ownIbl ? ownIbl : s.scene->getIndirectLight());
+  }
   for (const EvaluatedLayer& one : lies) {
     const utils::Entity e = one.shown->light;
     if (e.isNull()) continue;
-    std::vector<Scene*> all{s.scene};
-    // Also the offscreen scenes of groups and 2D-overlay 3D layers so they are
-    // lit identically to the stage.
-    for (const auto& [layer, fx] : d.effects.layerFx)
-      if (fx.view && (doc_holds_fx(d, layer) || doc_own_fx(d, layer)))
-        all.push_back(fx.view->getScene());
-    for (Scene* sc : all)
-      one.on ? (sc->hasEntity(e) ? void() : sc->addEntity(e)) : sc->remove(e);
+    // Stage always receives active scene lights; offscreen scenes opt in or out
+    // per object via `use_scene_lights` (default 1 = unified with scene).
+    one.on ? (s.scene->hasEntity(e) ? void() : s.scene->addEntity(e))
+           : s.scene->remove(e);
+    for (const auto& [layer, fx] : d.effects.layerFx) {
+      if (!fx.view || !fx.view->getScene()) continue;
+      if (!doc_holds_fx(d, layer) && !doc_own_fx(d, layer)) continue;
+      Scene* sc = fx.view->getScene();
+      const bool share =
+          one.on && doc_number(d, layer, "use_scene_lights", now, 1.0) >= 0.5;
+      share ? (sc->hasEntity(e) ? void() : sc->addEntity(e)) : sc->remove(e);
+    }
     if (!one.on) continue;
     DocBuildTrackScope used_track(d.build_track, one.layer, nullptr,
                                   &one.shown->used);

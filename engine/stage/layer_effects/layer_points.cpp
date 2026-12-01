@@ -34,6 +34,7 @@ const std::string& kFrames() {
 struct CompiledPoints {
   std::filesystem::file_time_type stamp;
   interop::Program* program = nullptr;
+  uint64_t generation = 0;
   bool writesNormals = false;
   bool stateful = false;
 };
@@ -57,6 +58,8 @@ const CompiledPoints& points_program(Stage& s, const std::string& file) {
   auto& entry = cache[{s.engine, file}];
   if (!entry.program || entry.stamp != stamp) {
     if (entry.program) interop::free_program(s.engine, entry.program);
+    static uint64_t nextGen = 1;
+    entry.generation = nextGen++;
     entry.stamp = stamp;
     const std::string text = points_text(file);
     entry.stateful = text.find("--stateful") != std::string::npos ||
@@ -85,6 +88,7 @@ interop::Program* frames_program(Stage& s) {
 
 struct PointsSlot {
   interop::Program* program = nullptr;
+  uint64_t programGen = 0;
   interop::Buffer* knobs = nullptr;
   uint32_t knobBytes = 0;
   interop::Buffer* inPos = nullptr;
@@ -223,21 +227,23 @@ void mesh_points_deform(Stage& s, Mesh* m,
   }
   using interop::Kind;
   const uint32_t n = (uint32_t)m->pos.size();
+  const uint32_t cap = std::max(m->vbRoom, n);
+  if (cap == 0) return;
   p.engine = s.engine;
-  const bool vbChanged = p.vb != m->vb;
+  const bool vbChanged = p.vb != m->vb || n > m->vbRoom;
   if (vbChanged) {
     p.releaseGpu();
     p.meshPos = interop::buffer(s.engine, m->object[0]);
     p.meshFrames = interop::buffer(s.engine, m->object[1]);
     p.meshUvs = interop::buffer(s.engine, m->object[2]);
-    const uint32_t three = m->vbRoom * 3 * (uint32_t)sizeof(float);
+    const uint32_t three = cap * 3 * (uint32_t)sizeof(float);
     p.posA = interop::buffer(s.engine, Kind::STORAGE, three);
     p.posB = interop::buffer(s.engine, Kind::STORAGE, three);
     p.nrmA = interop::buffer(s.engine, Kind::STORAGE, three);
     p.nrmB = interop::buffer(s.engine, Kind::STORAGE, three);
-    p.tangents = interop::buffer(s.engine, Kind::STORAGE, three / 3 * 4);
+    p.tangents = interop::buffer(s.engine, Kind::STORAGE, cap * 4 * (uint32_t)sizeof(float));
     p.stateBuf = interop::buffer(s.engine, Kind::STORAGE,
-                                 m->vbRoom * 4 * (uint32_t)sizeof(float));
+                                 cap * 4 * (uint32_t)sizeof(float));
     if (interop::Program* fp = frames_program(s)) {
       interop::Buffer* const twoA[2] = {p.nrmA, p.meshFrames};
       interop::Buffer* const twoB[2] = {p.nrmB, p.meshFrames};
@@ -273,16 +279,23 @@ void mesh_points_deform(Stage& s, Mesh* m,
   // Upload undeformed source positions, normals, and tangent frames only when
   // the base mesh buffers were created or reshaped.
   if (vbChanged || p.meshRev != m->revision) {
-    std::vector<float> tangents(n * 4);
+    std::vector<float> tangents((size_t)n * 4);
     for (uint32_t i = 0; i < n; ++i) {
-      const filament::math::quatf& q = m->quat[i];
+      const filament::math::quatf q =
+          i < m->quat.size() ? m->quat[i] : filament::math::quatf{1.f, 0.f, 0.f, 0.f};
       tangents[4 * i] = 1 - 2 * (q.y * q.y + q.z * q.z);
       tangents[4 * i + 1] = 2 * (q.x * q.y + q.w * q.z);
       tangents[4 * i + 2] = 2 * (q.x * q.z - q.w * q.y);
       tangents[4 * i + 3] = q.w < 0 ? -1.f : 1.f;
     }
     interop::write(s.engine, p.posA, m->pos.data(), n * 3 * sizeof(float));
-    interop::write(s.engine, p.nrmA, m->nrm.data(), n * 3 * sizeof(float));
+    if (m->nrm.size() >= n) {
+      interop::write(s.engine, p.nrmA, m->nrm.data(), n * 3 * sizeof(float));
+    } else {
+      std::vector<filament::math::float3> padded(n, {0.f, 0.f, 1.f});
+      std::copy(m->nrm.begin(), m->nrm.end(), padded.begin());
+      interop::write(s.engine, p.nrmA, padded.data(), n * 3 * sizeof(float));
+    }
     interop::write(s.engine, p.tangents, tangents.data(), n * 4 * sizeof(float));
     p.meshRev = m->revision;
   }
@@ -318,7 +331,8 @@ void mesh_points_deform(Stage& s, Mesh* m,
                                  : (curPos == p.posA ? p.posB : p.posA);
     interop::Buffer* const outNrm = (curNrm == p.nrmA ? p.nrmB : p.nrmA);
 
-    if (!slot.set || slot.program != cp.program || slot.inPos != curPos ||
+    if (!slot.set || slot.program != cp.program ||
+        slot.programGen != cp.generation || slot.inPos != curPos ||
         slot.outPos != outPos || slot.inNrm != curNrm ||
         slot.outNrm != outNrm) {
       interop::free_set(s.engine, slot.set);
@@ -327,6 +341,7 @@ void mesh_points_deform(Stage& s, Mesh* m,
                                        p.tangents, p.stateBuf};
       slot.set = interop::set(s.engine, cp.program, all);
       slot.program = cp.program;
+      slot.programGen = cp.generation;
       slot.inPos = curPos;
       slot.outPos = outPos;
       slot.inNrm = curNrm;

@@ -274,10 +274,17 @@ struct Canvas2D {
   float plainHigh = 0.f, plainSide = 0.f;
   // Image size in texture pixels, including room for effects.
   float canvasHigh = 0.f, canvasWide = 0.f;
-  // Bent outline bounds in sheet UV (0..1). The selection box tracks this, not
-  // the padded quad. May exceed 0..1 on overflow (canvas_measure_bent).
+  // Bent outline bounds in sheet UV (0..1). Written on the driver thread and
+  // read on the render thread; guarded by bentMutex.
+  mutable std::mutex bentMutex;
   filament::math::float4 bentBox{0.f, 0.f, 1.f, 1.f};
   bool bentSeen = false;
+  bool read_bent(filament::math::float4& out) const {
+    std::lock_guard<std::mutex> hold(bentMutex);
+    if (!bentSeen) return false;
+    out = bentBox;
+    return true;
+  }
   // Unbent logical half-size (excluding overflow room / trim / bend) so
   // non-center anchors stay fixed while path operators deform or trim glyphs.
   filament::math::float2 ownHalf{0.f};

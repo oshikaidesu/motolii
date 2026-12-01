@@ -860,7 +860,9 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
         mix(&mn, sizeof(mn));
         mix(&c.traced.how, sizeof(c.traced.how));
         mix(&tn, sizeof(tn));
-        mix(&s.bentChanges, sizeof(s.bentChanges));
+        const uint64_t bc =
+            s.bent ? s.bent->changes.load(std::memory_order_acquire) : 0;
+        mix(&bc, sizeof(bc));
       }
       const uint64_t dagVer = doc_dag_fx_version(d, layer);
       mix(&dagVer, sizeof(dagVer));

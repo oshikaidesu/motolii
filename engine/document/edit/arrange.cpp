@@ -247,11 +247,10 @@ int doc_outline(Doc& d, int layer, double now, double* xy) {
     for (size_t i = 0; i < mesh->pos.size(); i += step)
       p.push_back(doc_seen(
           d, (place * math::double4{math::double3(mesh->pos[i]), 1.0}).xyz));
-  } else if (shown.drawn && shown.drawn->bentSeen && shown.drawn->sheet &&
-             !shown.drawn->sheet->pos.empty()) {
+  } else if (math::float4 b; shown.drawn && shown.drawn->read_bent(b) &&
+                       shown.drawn->sheet && !shown.drawn->sheet->pos.empty()) {
     float3 quad{0.f};
     for (const float3& v : shown.drawn->sheet->pos) quad = max(quad, abs(v));
-    const auto b = shown.drawn->bentBox;
     const float x0 = quad.x * (2.f * b.x - 1.f),
                 x1 = quad.x * (2.f * b.z - 1.f),
                 y0 = quad.y * (1.f - 2.f * b.w),

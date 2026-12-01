@@ -231,8 +231,8 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       }
       // Path operator dragged past sheet edge. Grow once; place_canvas headroom
       // prevents this from firing every frame.
-      if (m->s->bentOverflow) {
-        m->s->bentOverflow = false;
+      if (m->s->bent &&
+          m->s->bent->overflow.exchange(false, std::memory_order_acq_rel)) {
         std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
         doc_forget(*m->d), doc_match(*m->d);
         m->render_thread.changed = true;
@@ -403,7 +403,9 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
           doc_desk_cameras(*m->d, m->playback.now, m->window.pick, *m->s);
         }
         snapshot_time(m);
-        bent_seen = m->s->bentChanges;
+        bent_seen = m->s->bent
+                        ? m->s->bent->changes.load(std::memory_order_acquire)
+                        : 0;
         m->render_thread.evaluating = false;
         behind = std::exchange(m->d->solver.behind, false);
         sounds = heard_told(*m->s);
@@ -494,7 +496,10 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         broke_one(m, why);
       }
       // Redraw if a bend changed the outline after this frame's snapshot.
-      m->render_thread.changed = again || m->s->bentChanges != bent_seen;
+      m->render_thread.changed =
+          again || (m->s->bent &&
+                    m->s->bent->changes.load(std::memory_order_acquire) !=
+                        bent_seen);
     } catch (const std::exception& e) {
       std::fprintf(stderr, "motolii: the hand's round threw while %s: %s\n",
                    m->render_thread.status.load(), e.what());
