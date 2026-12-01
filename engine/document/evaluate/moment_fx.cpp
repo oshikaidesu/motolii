@@ -347,7 +347,7 @@ bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
   }
   thing_effects(*d.stage, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
   if (e.st.readsBackdropDirect || e.st.wide || !e.st.aviutl.empty() ||
-      !e.st.aePlugins.empty() || doc_holds_fx(d, layer))
+      !e.st.aePlugins.empty() || !e.st.workers.empty() || doc_holds_fx(d, layer))
     return false;
   for (const std::string& w : doc_fx_list(d, layer))
     if (solid_is(w) || points_is(w)) return false;
@@ -372,7 +372,7 @@ bool doc_layer_shows(Doc& d, int layer, ThingFx& e) {
   float deep = 0.f;
   return shown != d.on_stage.shown.end() && shown->second.space != 2 &&
          !e.st.readsBehind && !e.st.wide && e.st.aviutl.empty() &&
-         e.st.aePlugins.empty() &&
+         e.st.aePlugins.empty() && e.st.workers.empty() &&
          (shown->second.solid ||
           (doc_half(d, layer, &half, &deep) && deep > 0.f));
 }
@@ -824,7 +824,8 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
     const auto found = d.on_stage.shown.find(layer);
     const bool fxCacheable =
         !e.st.steps.empty() && e.st.aviutl.empty() &&
-        e.st.aePlugins.empty() && e.st.visionFx.empty() && !e.st.readsBehind &&
+        e.st.aePlugins.empty() && e.st.visionFx.empty() &&
+        e.st.workers.empty() && !e.st.readsBehind &&
         std::all_of(e.st.fx.begin(), e.st.fx.end(), [](const ScreenFx* f) {
           if (!f || f->historyFrames != 0 || !f->others.empty())
             return false;
@@ -1044,7 +1045,7 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e) {
     const double now = d.stage->now;
     const bool baseBounded = !e.st.steps.empty() && e.st.aviutl.empty() &&
                              e.st.aePlugins.empty() &&
-                             e.st.visionFx.empty() &&
+                             e.st.visionFx.empty() && e.st.workers.empty() &&
                              !e.st.readsBackdropDirect && !e.st.wide;
     bool bounded = baseBounded;
     bool anyFrame = false;

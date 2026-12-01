@@ -16,6 +16,7 @@
 
 #include "community/after_effects_plugin/ae_plugin.h"
 #include "community/vision/vision_fx.h"
+#include "community/worker/worker_fx.h"
 #include "community/isf/isf.h"
 #include "community/quickjs/script.h"
 #include "community/script_runner/script_runner.h"
@@ -163,6 +164,7 @@ std::string doc_fx_title(const std::string& name) {
   if (path != name) return doc_fx_title(path);
   if (ae_plugin_is(path)) return ae_plugin_title(path);
   if (vision_fx_is(path)) return vision_fx_title(path);
+  if (worker_fx_is(path)) return worker_fx_title(path);
   if (const auto pack = doc_vism_pack(path)) return pack->name;
   if (const std::string source = fx_source(name); source != name) {
     // An effect duplicated from another (`Glow~2.fs`): title of source + number.

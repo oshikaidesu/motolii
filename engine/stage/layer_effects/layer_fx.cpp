@@ -10,6 +10,7 @@
 #include "community/aviutl/aviutl_run.h"
 #include "community/three/solid_three.h"
 #include "community/vision/vision_fx.h"
+#include "community/worker/worker_fx.h"
 #include "gpu/gpu_interop.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/effects/screen_pool.h"
@@ -45,6 +46,7 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
   std::vector<std::shared_ptr<AviutlRun>> scripts;
   std::vector<std::shared_ptr<AePluginRun>> plugins;
   std::vector<std::shared_ptr<VisionFxRun>> visions;
+  std::vector<std::shared_ptr<WorkerFxRun>> workers;
   for (const std::string& entry : script_files(files)) {
     if (entry == "none") continue;
     // Each entry may carry a per-instance ID prefix ("a1b2c3:blur.wgsl"); the
@@ -52,6 +54,17 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
     // screen_built keyes its cache on the whole entry to keep instances apart.
     const std::string id = fx_entry_id(entry);
     const std::string path = fx_entry_path(entry);
+    // External expression/effect worker (.py, Deno WebGPU, vork, etc.).
+    if (worker_fx_is(path)) {
+      const auto found = std::find_if(
+          st.workers.begin(), st.workers.end(),
+          [&](const auto& r) { return r->numbers_key() == entry; });
+      workers.push_back(found != st.workers.end() ? *found
+                                                  : worker_fx_open(s, entry));
+      st.steps.push_back('w');
+      st.stepIds.push_back(id);
+      continue;
+    }
     // Vision / ONNX recognition mask or image-to-texture step (.vision / .onnx).
     if (vision_fx_is(path)) {
       const auto found = std::find_if(
@@ -159,9 +172,11 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
   st.aviutl = scripts;
   st.aePlugins = plugins;
   st.visionFx = visions;
+  st.workers = workers;
   st.allPointwiseTight =
       !st.steps.empty() && st.aviutl.empty() && st.aePlugins.empty() &&
-      st.visionFx.empty() && !st.readsBehind && !st.wide &&
+      st.visionFx.empty() && st.workers.empty() && !st.readsBehind &&
+      !st.wide &&
       std::all_of(st.fx.begin(), st.fx.end(), [](const ScreenFx* f) {
         return f && f->pointwise &&
                (f->preservesZeroAlpha || f->preservesAlpha);
@@ -175,9 +190,10 @@ void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
   const bool needOut = !st.steps.empty();
   const bool wantShot = needShot || !needOut;
   // Use 16-bit Float HDR textures for pure GPU effect stacks; keep BGRA8 for
-  // CPU plugin steps (AviUtl2, AE Plugins, Vision/ONNX) that read 4B/px back.
-  const bool wantHdr =
-      st.aviutl.empty() && st.aePlugins.empty() && st.visionFx.empty();
+  // CPU plugin steps (AviUtl2, AE Plugins, Vision/ONNX, external workers) that
+  // read 4B/px back.
+  const bool wantHdr = st.aviutl.empty() && st.aePlugins.empty() &&
+                       st.visionFx.empty() && st.workers.empty();
   const bool shotOk =
       !wantShot || (st.shot && st.shotSlot && st.shotSlot->hdr == wantHdr &&
                     st.shot->getWidth() == w && st.shot->getHeight() == h);
@@ -264,7 +280,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   }
   st.allPointwiseTight =
       st.aviutl.empty() && st.aePlugins.empty() && st.visionFx.empty() &&
-      !st.readsBehind && !st.wide &&
+      st.workers.empty() && !st.readsBehind && !st.wide &&
       std::all_of(st.fx.begin(), st.fx.end(), [](const ScreenFx* f) {
         return f && f->pointwise &&
                (f->preservesZeroAlpha || f->preservesAlpha);
@@ -276,6 +292,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   uint64_t fullKey = 0;
   const bool canCache = owner && owner->cacheEligible && st.visionFx.empty() &&
                         st.aviutl.empty() && st.aePlugins.empty() &&
+                        st.workers.empty() &&
                         st.between[0] && st.between[0]->getWidth() == w &&
                         st.between[0]->getHeight() == h;
   if (canCache) {
@@ -379,7 +396,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   std::vector<ActiveStep> active;
   active.reserve(st.steps.size());
   {
-    size_t fi = 0, ai = 0, pi = 0, vi = 0;
+    size_t fi = 0, ai = 0, pi = 0, vi = 0, wi = 0;
     for (size_t si = 0; si < st.steps.size(); ++si) {
       const char stepKind = st.steps[si];
       const StepComposite* comp = step_comp(si);
@@ -388,6 +405,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
         else if (stepKind == 'a') ++ai;
         else if (stepKind == 'p') ++pi;
         else if (stepKind == 'v') ++vi;
+        else if (stepKind == 'w') ++wi;
         continue;
       }
       if (stepKind == 0) {
@@ -411,6 +429,10 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
         const bool autoSelf = step_auto_self(si, 'v', vi);
         const bool compActive = comp ? comp->active(autoSelf) : autoSelf;
         active.push_back({'v', vi++, si, compActive, autoSelf});
+      } else if (stepKind == 'w') {
+        const bool autoSelf = step_auto_self(si, 'w', wi);
+        const bool compActive = comp ? comp->active(autoSelf) : autoSelf;
+        active.push_back({'w', wi++, si, compActive, autoSelf});
       }
     }
   }
@@ -441,6 +463,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       Aviutl,
       AePlugin,
       Vision,
+      Worker,
       ToLinear
     } kind;
     std::vector<ScreenFx*> fusedNodes;
@@ -495,6 +518,10 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       plan.push_back({PlanStep::Vision, {}, 0, false, false, false,
                       active[i].idx, active[i].stepIdx, active[i].compActive,
                       active[i].autoSelf});
+    else if (active[i].kind == 'w')
+      plan.push_back({PlanStep::Worker, {}, 0, false, false, false,
+                      active[i].idx, active[i].stepIdx, active[i].compActive,
+                      active[i].autoSelf});
     ++i;
   }
   if (!srgbFolded)
@@ -503,8 +530,8 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   if (!linearFolded) plan.push_back({PlanStep::ToLinear});
 
   if (!useFlat) renderLayer(st.target);
-  const bool wantHdr =
-      st.aviutl.empty() && st.aePlugins.empty() && st.visionFx.empty();
+  const bool wantHdr = st.aviutl.empty() && st.aePlugins.empty() &&
+                       st.visionFx.empty() && st.workers.empty();
   PooledLayerSlot* scratchSlot =
       plan.size() > 1 ? screen_pool_acquire_layer(s, w, h, false, wantHdr)
                       : nullptr;
@@ -614,7 +641,8 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       case PlanStep::Gpu:
       case PlanStep::Aviutl:
       case PlanStep::AePlugin:
-      case PlanStep::Vision: {
+      case PlanStep::Vision:
+      case PlanStep::Worker: {
         PooledLayerSlot* compSlot =
             step.compActive
                 ? screen_pool_acquire_layer(s, w, h, false, wantHdr)
@@ -641,8 +669,11 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
         } else if (step.kind == PlanStep::AePlugin) {
           ae_plugin_draw_step(s, *st.aePlugins[step.subIdx], cur, stepDest,
                               numbers, textures, w, h);
-        } else {
+        } else if (step.kind == PlanStep::Vision) {
           vision_fx_draw_step(s, *st.visionFx[step.subIdx], cur, stepDest,
+                              numbers, w, h);
+        } else {
+          worker_fx_draw_step(s, *st.workers[step.subIdx], cur, stepDest,
                               numbers, w, h);
         }
         if (compSlot) {

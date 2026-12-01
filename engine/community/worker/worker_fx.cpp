@@ -1,0 +1,792 @@
+// External expression worker host: loads runners.json from shelves/runners/,
+// runs persistent subprocesses with mmap RGBA(+Depth) buffers, and exposes
+// parameters directly as Motolii ScriptParameters.
+#include "community/worker/worker_fx.h"
+
+#include <backend/PixelBufferDescriptor.h>
+#include <filament/Engine.h>
+#include <filament/RenderTarget.h>
+#include <filament/Renderer.h>
+#include <filament/Texture.h>
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <mutex>
+#include <sstream>
+#include <system_error>
+
+#include "base/file_read.h"
+#include "base/json.h"
+#include "community/isf/isf.h"
+#include "gpu/screen_interop.h"
+#include "shelf/shelf_folders.h"
+
+namespace motolii {
+
+using filament::RenderTarget;
+using filament::Texture;
+namespace backend = filament::backend;
+
+namespace {
+
+constexpr int kStartTimeoutMs = 10000;
+constexpr int kRenderTimeoutMs = 5000;
+
+int worker_render_timeout_ms(bool exporting) {
+  if (const char* env = std::getenv("MOTOLII_WORKER_TIMEOUT_MS"); env && *env) {
+    char* end = nullptr;
+    const long v = std::strtol(env, &end, 10);
+    if (end != env && v >= 0) return v == 0 ? 3600000 : (int)v;
+  }
+  return exporting ? 60000 : kRenderTimeoutMs;
+}
+
+std::string lower_ascii(std::string s) {
+  for (char& c : s) c = (char)std::tolower((unsigned char)c);
+  return s;
+}
+
+std::string worker_source_path(const std::string& entry) {
+  return fx_source(fx_entry_path(entry));
+}
+
+long long file_mtime_ns(const std::string& path) {
+  std::error_code ec;
+  const auto st = std::filesystem::last_write_time(path, ec);
+  return ec ? -1ll : (long long)st.time_since_epoch().count();
+}
+
+const std::vector<WorkerSpec>& load_runners() {
+  static std::mutex mu;
+  static int seen = -1;
+  static std::vector<WorkerSpec> specs;
+  std::lock_guard<std::mutex> hold(mu);
+  if (!doc_folder_moved(seen)) return specs;
+  specs.clear();
+
+  std::map<std::string, WorkerSpec> by_id;
+  for (const auto& folder : doc_folders("runners")) {
+    const auto cfg = folder / "runners.json";
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(cfg, ec)) continue;
+    const std::string text = read_text(cfg);
+    rapidjson::Document d;
+    if (d.Parse(text.c_str()).HasParseError() || !d.IsObject()) continue;
+    if (!d.HasMember("runners") || !d["runners"].IsArray()) continue;
+    for (const auto& item : d["runners"].GetArray()) {
+      if (!item.IsObject()) continue;
+      WorkerSpec sp;
+      if (item.HasMember("id") && item["id"].IsString())
+        sp.id = item["id"].GetString();
+      if (item.HasMember("script") && item["script"].IsString()) {
+        std::filesystem::path p(item["script"].GetString());
+        if (p.is_relative()) p = folder / p;
+        sp.script = p.generic_string();
+      }
+      if (item.HasMember("env") && item["env"].IsString())
+        sp.env_var = item["env"].GetString();
+      if (item.HasMember("extensions") && item["extensions"].IsArray()) {
+        for (const auto& e : item["extensions"].GetArray())
+          if (e.IsString()) sp.extensions.push_back(lower_ascii(e.GetString()));
+      }
+      if (item.HasMember("commands") && item["commands"].IsArray()) {
+        for (const auto& c : item["commands"].GetArray())
+          if (c.IsString()) sp.commands.push_back(c.GetString());
+      }
+      if (!sp.id.empty() && !sp.script.empty() && !sp.extensions.empty())
+        by_id[sp.id] = std::move(sp);
+    }
+  }
+  for (auto& [_, sp] : by_id) specs.push_back(std::move(sp));
+  return specs;
+}
+
+bool find_spec_for(const std::string& file, WorkerSpec& out) {
+  const std::string path = worker_source_path(file);
+  const std::string lower = lower_ascii(path);
+  const auto& specs = load_runners();
+  for (const auto& sp : specs) {
+    for (const auto& ext : sp.extensions) {
+      if (lower.size() > ext.size() &&
+          lower.compare(lower.size() - ext.size(), ext.size(), ext) == 0) {
+        out = sp;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+bool is_executable_file(const std::filesystem::path& p) {
+  std::error_code ec;
+  return std::filesystem::is_regular_file(p, ec);
+}
+
+std::string find_in_path(const std::string& cmd) {
+  if (cmd.find('/') != std::string::npos || cmd.find('\\') != std::string::npos)
+    return is_executable_file(cmd) ? cmd : "";
+  std::vector<std::string> dirs;
+  if (const char* env_path = std::getenv("PATH"); env_path && *env_path) {
+#ifdef _WIN32
+    const char sep = ';';
+#else
+    const char sep = ':';
+#endif
+    std::stringstream ss(env_path);
+    std::string dir;
+    while (std::getline(ss, dir, sep))
+      if (!dir.empty()) dirs.push_back(dir);
+  }
+#ifndef _WIN32
+  dirs.push_back("/opt/homebrew/bin");
+  dirs.push_back("/usr/local/bin");
+  dirs.push_back("/usr/bin");
+#endif
+  for (const auto& d : dirs) {
+    std::filesystem::path candidate = std::filesystem::path(d) / cmd;
+    if (is_executable_file(candidate)) return candidate.generic_string();
+#ifdef _WIN32
+    if (candidate.extension().empty()) {
+      candidate.replace_extension(".exe");
+      if (is_executable_file(candidate)) return candidate.generic_string();
+    }
+#endif
+  }
+  return "";
+}
+
+std::string resolve_runtime_exe(const WorkerSpec& spec,
+                                const std::string& script_path) {
+  // 1. Project-local virtualenv (.venv) takes priority for Python so user
+  //    packages (PyTorch, OpenCV, Manim, etc.) work automatically.
+  if (spec.id == "python" && !script_path.empty()) {
+    std::error_code ec;
+    auto dir = std::filesystem::path(script_path).parent_path();
+    for (int depth = 0; depth < 6 && !dir.empty(); ++depth) {
+#ifdef _WIN32
+      const auto venv = dir / ".venv" / "Scripts" / "python.exe";
+#else
+      const auto venv = dir / ".venv" / "bin" / "python";
+#endif
+      if (is_executable_file(venv)) return venv.generic_string();
+      const auto parent = dir.parent_path();
+      if (parent == dir) break;
+      dir = parent;
+    }
+  }
+  // 2. Explicit environment override (e.g. MOTOLII_PYTHON).
+  if (!spec.env_var.empty()) {
+    if (const char* env = std::getenv(spec.env_var.c_str()); env && *env) {
+      const std::string found = find_in_path(env);
+      if (!found.empty()) return found;
+    }
+  }
+  // 3. Configured command list on PATH.
+  for (const auto& cmd : spec.commands) {
+    const std::string found = find_in_path(cmd);
+    if (!found.empty()) return found;
+  }
+  return "";
+}
+
+std::vector<std::string> build_argv(const WorkerSpec& spec,
+                                    const std::string& script_path) {
+  const std::string exe = resolve_runtime_exe(spec, script_path);
+  if (exe.empty()) return {};
+  return {exe, spec.script, script_path};
+}
+
+WorkerDescribe parse_describe_json(const std::string& json_line,
+                                   const std::string& fallback_title) {
+  WorkerDescribe desc;
+  rapidjson::Document d;
+  if (d.Parse(json_line.c_str()).HasParseError() || !d.IsObject()) {
+    desc.error = "invalid describe JSON";
+    return desc;
+  }
+  if (!d.HasMember("ok") || !d["ok"].IsBool() || !d["ok"].GetBool()) {
+    desc.error = (d.HasMember("error") && d["error"].IsString())
+                     ? d["error"].GetString()
+                     : "describe failed";
+    return desc;
+  }
+  desc.ok = true;
+  desc.title = (d.HasMember("title") && d["title"].IsString() &&
+                std::strlen(d["title"].GetString()) > 0)
+                   ? d["title"].GetString()
+                   : fallback_title;
+  if (d.HasMember("needsInput") && d["needsInput"].IsBool())
+    desc.needs_input = d["needsInput"].GetBool();
+  if (d.HasMember("needsDepth") && d["needsDepth"].IsBool())
+    desc.needs_depth = d["needsDepth"].GetBool();
+  if (d.HasMember("outputsDepth") && d["outputsDepth"].IsBool())
+    desc.outputs_depth = d["outputsDepth"].GetBool();
+  if (d.HasMember("needsCamera") && d["needsCamera"].IsBool())
+    desc.needs_camera = d["needsCamera"].GetBool();
+  if (d.HasMember("needsAudio") && d["needsAudio"].IsBool())
+    desc.needs_audio = d["needsAudio"].GetBool();
+  if (d.HasMember("supportsAnalyze") && d["supportsAnalyze"].IsBool())
+    desc.supports_analyze = d["supportsAnalyze"].GetBool();
+
+  if (d.HasMember("params") && d["params"].IsArray()) {
+    for (const auto& item : d["params"].GetArray()) {
+      if (!item.IsObject()) continue;
+      if (!item.HasMember("name") || !item["name"].IsString()) continue;
+      ScriptParameter p;
+      p.kind = (item.HasMember("kind") && item["kind"].IsString())
+                   ? item["kind"].GetString()
+                   : "track";
+      p.name = item["name"].GetString();
+      p.label = (item.HasMember("label") && item["label"].IsString())
+                    ? item["label"].GetString()
+                    : p.name;
+      if (p.kind == "track" || p.kind == "number") {
+        p.kind = "track";
+        p.low = (item.HasMember("min") && item["min"].IsNumber())
+                    ? item["min"].GetDouble()
+                    : 0.0;
+        p.high = (item.HasMember("max") && item["max"].IsNumber())
+                     ? item["max"].GetDouble()
+                     : 1.0;
+        p.usual = (item.HasMember("default") && item["default"].IsNumber())
+                      ? item["default"].GetDouble()
+                      : p.low;
+        p.step = (item.HasMember("step") && item["step"].IsNumber())
+                     ? item["step"].GetDouble()
+                     : 0.0;
+      } else if (p.kind == "check" || p.kind == "bool") {
+        p.kind = "check";
+        p.low = 0.0;
+        p.high = 1.0;
+        if (item.HasMember("default") && item["default"].IsBool())
+          p.usual = item["default"].GetBool() ? 1.0 : 0.0;
+        else if (item.HasMember("default") && item["default"].IsNumber())
+          p.usual = item["default"].GetDouble() != 0.0 ? 1.0 : 0.0;
+        else
+          p.usual = 0.0;
+      } else if (p.kind == "color") {
+        // Expose RGB channels as three 0..255 tracks matching AviUtl/ISF style.
+        std::string hex =
+            (item.HasMember("default") && item["default"].IsString())
+                ? item["default"].GetString()
+                : "ffffff";
+        if (!hex.empty() && hex[0] == '#') hex.erase(0, 1);
+        unsigned rgb = 0xffffffu;
+        if (hex.size() == 6) {
+          char* end = nullptr;
+          rgb = (unsigned)std::strtoul(hex.c_str(), &end, 16);
+        }
+        const int ch[3] = {(int)((rgb >> 16) & 255), (int)((rgb >> 8) & 255),
+                           (int)(rgb & 255)};
+        const char* suffix[3] = {"_r", "_g", "_b"};
+        const char* clabel[3] = {" R", " G", " B"};
+        for (int i = 0; i < 3; ++i) {
+          ScriptParameter c;
+          c.kind = "track";
+          c.name = p.name + suffix[i];
+          c.label = p.label + clabel[i];
+          c.low = 0.0;
+          c.high = 255.0;
+          c.usual = (double)ch[i];
+          c.step = 1.0;
+          desc.params.push_back(std::move(c));
+        }
+        continue;
+      } else if (p.kind == "select") {
+        std::string words;
+        int count = 0;
+        if (item.HasMember("choices") && item["choices"].IsArray()) {
+          for (const auto& ch : item["choices"].GetArray()) {
+            if (!ch.IsString()) continue;
+            if (!words.empty()) words.push_back(' ');
+            words += ch.GetString();
+            ++count;
+          }
+        }
+        p.low = 0.0;
+        p.high = (double)std::max(0, count - 1);
+        p.usual = (item.HasMember("default") && item["default"].IsNumber())
+                      ? item["default"].GetDouble()
+                      : 0.0;
+        p.words = std::move(words);
+      }
+      desc.params.push_back(std::move(p));
+    }
+  }
+  return desc;
+}
+
+bool start_and_handshake(WorkerProc& proc, const WorkerSpec& spec,
+                         const std::string& script_path, std::string& error) {
+  const auto argv = build_argv(spec, script_path);
+  if (argv.empty()) {
+    error = "runtime not found for worker '" + spec.id + "'";
+    return false;
+  }
+  if (!proc.start(argv)) {
+    error = "failed to start worker '" + spec.id + "'";
+    return false;
+  }
+  std::string banner;
+  if (!proc.read_line(banner, kStartTimeoutMs)) {
+    error = "worker '" + spec.id + "' did not send ready banner";
+    proc.stop();
+    return false;
+  }
+  rapidjson::Document d;
+  if (d.Parse(banner.c_str()).HasParseError() || !d.IsObject() ||
+      !d.HasMember("ok") || !d["ok"].IsBool() || !d["ok"].GetBool()) {
+    error = "worker '" + spec.id + "' failed startup: " + banner;
+    proc.stop();
+    return false;
+  }
+  return true;
+}
+
+bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
+  const int fc = files_changed().load();
+  const long long st = file_mtime_ns(r.file);
+  const bool need_reload = r.proc.alive() && (r.seen != fc) && (st != r.stamp);
+
+  if (!r.proc.alive()) {
+    if (!start_and_handshake(r.proc, r.spec, r.file, error)) return false;
+    if (!r.proc.write_line("{\"op\":\"describe\"}", kStartTimeoutMs)) {
+      error = "failed to send describe";
+      r.proc.stop();
+      return false;
+    }
+    std::string line;
+    if (!r.proc.read_line(line, kStartTimeoutMs)) {
+      error = "worker describe timed out";
+      r.proc.stop();
+      return false;
+    }
+    const std::string fallback =
+        std::filesystem::path(r.file).stem().generic_string();
+    r.desc = parse_describe_json(line, fallback);
+    if (!r.desc.ok) {
+      error = r.desc.error;
+      return false;
+    }
+    r.seen = fc;
+    r.stamp = st;
+    r.stuck.reset();
+    return true;
+  }
+
+  if (need_reload) {
+    r.seen = fc;
+    r.stamp = st;
+    r.stuck.reset();
+    if (r.proc.write_line("{\"op\":\"reload\"}", kStartTimeoutMs)) {
+      std::string line;
+      if (r.proc.read_line(line, kStartTimeoutMs)) {
+        const std::string fallback =
+            std::filesystem::path(r.file).stem().generic_string();
+        WorkerDescribe next = parse_describe_json(line, fallback);
+        if (next.ok) r.desc = std::move(next);
+      } else {
+        r.proc.stop();
+        return ensure_worker_ready(r, error);
+      }
+    }
+  }
+  return true;
+}
+
+void unpremultiply_rgba8(uint8_t* p, size_t n) {
+  for (size_t i = 0; i + 3 < n; i += 4) {
+    const uint8_t a = p[i + 3];
+    if (a == 0) {
+      p[i] = p[i + 1] = p[i + 2] = 0;
+    } else if (a < 255) {
+      p[i] = (uint8_t)std::min(255, ((int)p[i] * 255 + a / 2) / a);
+      p[i + 1] = (uint8_t)std::min(255, ((int)p[i + 1] * 255 + a / 2) / a);
+      p[i + 2] = (uint8_t)std::min(255, ((int)p[i + 2] * 255 + a / 2) / a);
+    }
+  }
+}
+
+void premultiply_rgba8(uint8_t* p, size_t n) {
+  for (size_t i = 0; i + 3 < n; i += 4) {
+    const uint8_t a = p[i + 3];
+    if (a == 0) {
+      p[i] = p[i + 1] = p[i + 2] = 0;
+    } else if (a < 255) {
+      p[i] = (uint8_t)(((int)p[i] * a + 127) / 255);
+      p[i + 1] = (uint8_t)(((int)p[i + 1] * a + 127) / 255);
+      p[i + 2] = (uint8_t)(((int)p[i + 2] * a + 127) / 255);
+    }
+  }
+}
+
+bool read_texture_to_shm(Stage& s, WorkerFxRun& r, Texture* src, uint32_t w,
+                         uint32_t h, uint8_t* dst, size_t dst_bytes) {
+  if (!src || !w || !h || dst_bytes < (size_t)w * h * 4) return false;
+  if (!r.read_tex || r.read_w != w || r.read_h != h) {
+    if (r.read_rt) s.engine->destroy(r.read_rt), r.read_rt = nullptr;
+    if (r.read_tex) s.engine->destroy(r.read_tex), r.read_tex = nullptr;
+    r.read_tex =
+        Texture::Builder()
+            .width(w)
+            .height(h)
+            .levels(1)
+            .format(Texture::InternalFormat::RGBA8)
+            .usage(Texture::Usage::COLOR_ATTACHMENT |
+                   Texture::Usage::SAMPLEABLE | Texture::Usage::BLIT_SRC)
+            .build(*s.engine);
+    r.read_rt = RenderTarget::Builder()
+                    .texture(RenderTarget::AttachmentPoint::COLOR, r.read_tex)
+                    .build(*s.engine);
+    r.read_w = w;
+    r.read_h = h;
+  }
+  screen_place(s, src, r.read_rt, w, h, nullptr);
+  s.renderer->readPixels(
+      r.read_rt, 0, 0, w, h,
+      backend::PixelBufferDescriptor::make(
+          dst, (size_t)w * h * 4, backend::PixelDataFormat::RGBA,
+          backend::PixelDataType::UBYTE, [](void const*, size_t) {}));
+  s.engine->flushAndWait();
+  unpremultiply_rgba8(dst, (size_t)w * h * 4);
+  return true;
+}
+
+std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
+                                 double duration_sec, int frame, double fps,
+                                 const std::string& shm_path, size_t shm_size,
+                                 size_t in_offset, size_t out_offset,
+                                 bool has_input,
+                                 const std::map<std::string, double>& params) {
+  rapidjson::StringBuffer sb;
+  rapidjson::Writer<rapidjson::StringBuffer> wr(sb);
+  wr.StartObject();
+  wr.Key("op"), wr.String("render");
+  wr.Key("width"), wr.Uint(w);
+  wr.Key("height"), wr.Uint(h);
+  wr.Key("time"), wr.Double(time_sec);
+  wr.Key("duration"), wr.Double(duration_sec);
+  wr.Key("frame"), wr.Int(frame);
+  wr.Key("fps"), wr.Double(fps);
+  wr.Key("shmPath"), wr.String(shm_path.c_str());
+  wr.Key("shmSize"), wr.Uint64((uint64_t)shm_size);
+  wr.Key("inOffset"), wr.Uint64((uint64_t)in_offset);
+  wr.Key("outOffset"), wr.Uint64((uint64_t)out_offset);
+  wr.Key("hasInput"), wr.Bool(has_input);
+  wr.Key("params"), wr.StartObject();
+  for (const auto& [k, v] : params) {
+    wr.Key(k.c_str());
+    wr.Double(std::isfinite(v) ? v : 0.0);
+  }
+  wr.EndObject();
+  wr.EndObject();
+  return sb.GetString();
+}
+
+}  // namespace
+
+WorkerFxRun::~WorkerFxRun() {
+  proc.stop();
+  shm.close();
+  if (stage && stage->engine) {
+    const bool had_tex = read_tex != nullptr || out_tex != nullptr;
+    if (had_tex) interop::invalidate_textures(stage->engine);
+    if (read_rt) stage->engine->destroy(read_rt);
+    if (read_tex) stage->engine->destroy(read_tex);
+    if (out_tex) stage->engine->destroy(out_tex);
+  }
+}
+
+bool worker_fx_is(const std::string& file) {
+  WorkerSpec sp;
+  return find_spec_for(file, sp);
+}
+
+WorkerDescribe worker_fx_describe(const std::string& file) {
+  const std::string path = worker_source_path(file);
+  const std::string fallback =
+      std::filesystem::path(path).stem().generic_string();
+  WorkerSpec spec;
+  if (!find_spec_for(path, spec)) return {};
+
+  struct Cached {
+    long long mtime = -1;
+    int seen = -1;
+    WorkerDescribe desc;
+  };
+  static std::mutex mu;
+  static std::map<std::string, Cached> cache;
+
+  const long long st = file_mtime_ns(path);
+  const int fc = files_changed().load();
+  {
+    std::lock_guard<std::mutex> hold(mu);
+    if (const auto it = cache.find(path);
+        it != cache.end() && it->second.mtime == st && it->second.seen == fc)
+      return it->second.desc;
+  }
+
+  WorkerDescribe desc;
+  WorkerProc proc;
+  std::string err;
+  if (start_and_handshake(proc, spec, path, err)) {
+    if (proc.write_line("{\"op\":\"describe\"}", kStartTimeoutMs)) {
+      std::string line;
+      if (proc.read_line(line, kStartTimeoutMs))
+        desc = parse_describe_json(line, fallback);
+      else
+        desc.error = "describe timed out";
+    }
+    proc.write_line("{\"op\":\"quit\"}", 200);
+    proc.stop();
+  } else {
+    desc.error = err;
+  }
+  if (desc.title.empty()) desc.title = fallback;
+
+  std::lock_guard<std::mutex> hold(mu);
+  cache[path] = {st, fc, desc};
+  return desc;
+}
+
+std::string worker_fx_title(const std::string& file) {
+  const auto d = worker_fx_describe(file);
+  if (!d.title.empty()) return d.title;
+  return std::filesystem::path(worker_source_path(file)).stem().generic_string();
+}
+
+std::vector<ScriptParameter> worker_fx_parameters(const std::string& file) {
+  return worker_fx_describe(file).params;
+}
+
+std::shared_ptr<WorkerFxRun> worker_fx_open(Stage& s,
+                                            const std::string& entry) {
+  auto r = std::make_shared<WorkerFxRun>();
+  r->stage = &s;
+  r->instance_id = fx_entry_id(entry);
+  r->file = worker_source_path(entry);
+  find_spec_for(r->file, r->spec);
+  return r;
+}
+
+bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba,
+                             uint32_t w, uint32_t h, double time_sec,
+                             double duration_sec, int frame, double fps,
+                             const std::map<std::string, double>& params,
+                             std::vector<uint8_t>& out_rgba,
+                             std::string& error, int timeout_ms) {
+  if (!w || !h) return error = "invalid dimensions", false;
+  if (r.spec.id.empty() && !find_spec_for(r.file, r.spec))
+    return error = "no runner for file: " + r.file, false;
+  if (!ensure_worker_ready(r, error)) return false;
+
+  const size_t px_bytes = (size_t)w * h * 4;
+  const size_t total_shm = px_bytes * 2;
+  if (!r.shm.ensure(total_shm))
+    return error = "failed to map shared memory", false;
+
+  const bool has_input = r.desc.needs_input && in_rgba != nullptr;
+  if (has_input) std::memcpy(r.shm.data(), in_rgba, px_bytes);
+
+  const std::string req = build_render_request(
+      w, h, time_sec, duration_sec, frame, fps, r.shm.path(), r.shm.size(), 0,
+      px_bytes, has_input, params);
+  if (!r.proc.write_line(req, timeout_ms)) {
+    error = "failed writing render request";
+    r.proc.stop();
+    return false;
+  }
+  std::string resp;
+  if (!r.proc.read_line(resp, timeout_ms)) {
+    error = "worker render timed out or exited";
+    r.proc.stop();
+    return false;
+  }
+  rapidjson::Document d;
+  if (d.Parse(resp.c_str()).HasParseError() || !d.IsObject() ||
+      !d.HasMember("ok") || !d["ok"].IsBool() || !d["ok"].GetBool()) {
+    error = (d.IsObject() && d.HasMember("error") && d["error"].IsString())
+                ? d["error"].GetString()
+                : "worker render error: " + resp;
+    return false;
+  }
+  out_rgba.resize(px_bytes);
+  std::memcpy(out_rgba.data(), r.shm.data() + px_bytes, px_bytes);
+  return true;
+}
+
+void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
+                         RenderTarget* to, const ScreenNumbers& numbers,
+                         uint32_t w, uint32_t h) {
+  auto passthrough = [&]() { screen_place(s, from, to, w, h, nullptr); };
+  if (!w || !h) return passthrough();
+
+  const bool exporting = s.desk.w == 0;
+  const uint32_t rw = (!exporting && r.use_half_preview && w >= 64) ? w / 2 : w;
+  const uint32_t rh = (!exporting && r.use_half_preview && h >= 64) ? h / 2 : h;
+  const int timeout_ms = worker_render_timeout_ms(exporting);
+
+  std::string err;
+  if (!ensure_worker_ready(r, err)) {
+    if (!r.reported) {
+      std::fprintf(stderr, "worker fx %s skipped: %s\n", r.file.c_str(),
+                   err.c_str());
+      r.reported = true;
+    }
+    return passthrough();
+  }
+
+  const std::string key = r.numbers_key();
+  std::map<std::string, double> params;
+  std::ostringstream sig;
+  sig << rw << 'x' << rh << '@' << s.now << ':';
+  for (const auto& p : r.desc.params) {
+    const double v = numbers ? numbers(key, p.name, p.usual) : p.usual;
+    params[p.name] = v;
+    sig << p.name << '=' << v << ',';
+  }
+  const std::string cur_sig = sig.str();
+  if (r.stuck && *r.stuck == cur_sig) return passthrough();
+
+  const size_t px_bytes = (size_t)rw * rh * 4;
+  if (!r.shm.ensure(px_bytes * 2)) return passthrough();
+
+  const auto t0 = std::chrono::steady_clock::now();
+  const bool has_input = r.desc.needs_input && from != nullptr;
+  if (has_input &&
+      !read_texture_to_shm(s, r, from, rw, rh, r.shm.data(), px_bytes))
+    return passthrough();
+
+  const double fps = screen_rate(s);
+  const int frame = (int)std::llround(s.now * fps);
+  const std::string req = build_render_request(
+      rw, rh, s.now, 0.0, frame, fps, r.shm.path(), r.shm.size(), 0, px_bytes,
+      has_input, params);
+  if (!r.proc.write_line(req, timeout_ms)) {
+    r.proc.stop();
+    r.stuck = cur_sig;
+    return passthrough();
+  }
+  std::string resp;
+  if (!r.proc.read_line(resp, timeout_ms)) {
+    r.proc.stop();
+    r.stuck = cur_sig;
+    if (!r.reported) {
+      std::fprintf(stderr, "worker fx %s timed out\n", r.file.c_str());
+      r.reported = true;
+    }
+    return passthrough();
+  }
+  rapidjson::Document d;
+  if (d.Parse(resp.c_str()).HasParseError() || !d.IsObject() ||
+      !d.HasMember("ok") || !d["ok"].IsBool() || !d["ok"].GetBool()) {
+    r.stuck = cur_sig;
+    if (!r.reported) {
+      const char* msg =
+          (d.IsObject() && d.HasMember("error") && d["error"].IsString())
+              ? d["error"].GetString()
+              : resp.c_str();
+      std::fprintf(stderr, "worker fx %s error: %s\n", r.file.c_str(), msg);
+      r.reported = true;
+    }
+    return passthrough();
+  }
+  r.stuck.reset();
+  r.reported = false;
+
+  const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                              std::chrono::steady_clock::now() - t0)
+                              .count();
+  if (!exporting && !r.use_half_preview) {
+    if (elapsed_ms > 16) {
+      if (++r.slow_preview_frames >= 3) r.use_half_preview = true;
+    } else {
+      r.slow_preview_frames = 0;
+    }
+  }
+
+  auto* upload = new std::vector<uint8_t>(px_bytes);
+  std::memcpy(upload->data(), r.shm.data() + px_bytes, px_bytes);
+  premultiply_rgba8(upload->data(), upload->size());
+
+  if (!r.out_tex || r.out_w != rw || r.out_h != rh) {
+    if (r.out_tex) s.engine->destroy(r.out_tex), r.out_tex = nullptr;
+    r.out_tex =
+        Texture::Builder()
+            .width(rw)
+            .height(rh)
+            .levels(1)
+            .format(Texture::InternalFormat::RGBA8)
+            .usage(Texture::Usage::SAMPLEABLE | Texture::Usage::UPLOADABLE)
+            .build(*s.engine);
+    r.out_w = rw;
+    r.out_h = rh;
+  }
+  r.out_tex->setImage(
+      *s.engine, 0,
+      backend::PixelBufferDescriptor(
+          upload->data(), upload->size(), backend::PixelDataFormat::RGBA,
+          backend::PixelDataType::UBYTE,
+          [](void*, size_t, void* user) {
+            delete static_cast<std::vector<uint8_t>*>(user);
+          },
+          upload));
+  if (rw < w || rh < h)
+    screen_upscale(s, r.out_tex, to, w, h);
+  else
+    screen_place(s, r.out_tex, to, w, h, nullptr);
+}
+
+bool worker_fx_analyze(const std::string& file, const std::string& payload_json,
+                       std::string& result_json, std::string& error,
+                       int timeout_ms) {
+  const std::string path = worker_source_path(file);
+  WorkerSpec spec;
+  if (!find_spec_for(path, spec))
+    return error = "no runner for file: " + path, false;
+
+  WorkerProc proc;
+  if (!start_and_handshake(proc, spec, path, error)) return false;
+
+  const std::string payload = payload_json.empty() ? "{}" : payload_json;
+  const std::string req = "{\"op\":\"analyze\",\"payload\":" + payload + "}";
+  if (!proc.write_line(req, timeout_ms)) {
+    error = "failed writing analyze request";
+    proc.stop();
+    return false;
+  }
+  std::string resp;
+  if (!proc.read_line(resp, timeout_ms)) {
+    error = "analyze timed out";
+    proc.stop();
+    return false;
+  }
+  proc.write_line("{\"op\":\"quit\"}", 200);
+  proc.stop();
+
+  rapidjson::Document d;
+  if (d.Parse(resp.c_str()).HasParseError() || !d.IsObject() ||
+      !d.HasMember("ok") || !d["ok"].IsBool() || !d["ok"].GetBool()) {
+    error = (d.IsObject() && d.HasMember("error") && d["error"].IsString())
+                ? d["error"].GetString()
+                : "analyze failed: " + resp;
+    return false;
+  }
+  if (d.HasMember("result")) {
+    rapidjson::StringBuffer sb;
+    rapidjson::Writer<rapidjson::StringBuffer> wr(sb);
+    d["result"].Accept(wr);
+    result_json = sb.GetString();
+  } else {
+    result_json = "null";
+  }
+  return true;
+}
+
+}  // namespace motolii
