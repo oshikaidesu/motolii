@@ -30,6 +30,23 @@ String? get homeFolder {
 /// Non-null home folder fallback (falls back to system temp when HOME/USERPROFILE is unset).
 String get userHomeFolder => homeFolder ?? slashed(Directory.systemTemp.path);
 
+/// OS-appropriate per-user cache folder for Motolii (forward-slashed).
+String get userCacheFolder {
+  if (Platform.isMacOS) return '$userHomeFolder/Library/Caches/Motolii';
+  if (Platform.isWindows) {
+    final local = Platform.environment['LOCALAPPDATA'];
+    final base = (local != null && local.isNotEmpty)
+        ? slashed(local)
+        : userHomeFolder;
+    return '$base/Motolii';
+  }
+  final xdg = Platform.environment['XDG_CACHE_HOME'];
+  final base = (xdg != null && xdg.isNotEmpty)
+      ? slashed(xdg)
+      : '$userHomeFolder/.cache';
+  return '$base/motolii';
+}
+
 /// [path] with forward slashes, as the engine writes every path (generic_string) and as Windows takes them too. Paths
 /// the system gives (environment variables, the temp folder, a folder's listing) come through this, so the rest of the
 /// app can cut and join paths at '/' on either system.

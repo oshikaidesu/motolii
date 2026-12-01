@@ -320,6 +320,12 @@ PackExportResult exportMotoliiPack({
     ).writeAsStringSync(const JsonEncoder.withIndent('  ').convert(manifest));
 
     final destFile = File(destPath);
+    if (FileSystemEntity.isDirectorySync(destPath)) {
+      throw FileSystemException(
+        'Export destination is an existing directory',
+        destPath,
+      );
+    }
     destFile.parent.createSync(recursive: true);
     if (destFile.existsSync()) destFile.deleteSync();
     _zipDirectory(stage.path, destFile.path);
@@ -364,16 +370,34 @@ PackImportResult importMotoliiPack(
   }
 }
 
+bool _isInsideStageRoot(String realPath, String stageRoot) {
+  final rootPrefix = stageRoot.endsWith('/') ? stageRoot : '$stageRoot/';
+  final normReal = hostIsWindows ? realPath.toLowerCase() : realPath;
+  final normPrefix = hostIsWindows ? rootPrefix.toLowerCase() : rootPrefix;
+  return normReal.startsWith(normPrefix);
+}
+
+String _sanitizePackBucketName(String raw) {
+  final clean = raw
+      .replaceAll(RegExp(r'[/\\:*?"<>|\r\n]+'), '_')
+      .replaceAll('..', '_')
+      .trim();
+  return clean.isEmpty ? 'Pack' : clean;
+}
+
 PackImportResult _importFolderBundle(
   Directory stage, {
   required String ownFolder,
   String? fallbackName,
 }) {
+  final stageRoot = slashed(stage.resolveSymbolicLinksSync());
+  final stagePrefixLen = stageRoot.endsWith('/')
+      ? stageRoot.length
+      : stageRoot.length + 1;
   final manifestFile = File('${stage.path}/motoliipack.json');
   if (!manifestFile.existsSync()) {
     // Plain 1-folder VST drop: infer kind and copy all bundled code + assets together.
     // Never follow symlinks so untrusted bundles cannot read arbitrary host files.
-    final stageRoot = slashed(stage.resolveSymbolicLinksSync());
     final entries = <File>[];
     for (final e in stage.listSync(recursive: true, followLinks: false)) {
       if (e is Link) {
@@ -382,7 +406,7 @@ PackImportResult _importFolderBundle(
       if (e is! File) continue;
       if (slashed(e.path).split('/').last.startsWith('.')) continue;
       final real = slashed(e.resolveSymbolicLinksSync());
-      if (!real.startsWith('$stageRoot/')) {
+      if (!_isInsideStageRoot(real, stageRoot)) {
         throw FormatException('Unsafe path escaping bundle root: ${e.path}');
       }
       entries.add(e);
@@ -406,7 +430,7 @@ PackImportResult _importFolderBundle(
     final installed = <String>[];
     for (final f in entries) {
       final real = slashed(f.resolveSymbolicLinksSync());
-      final rel = real.substring(stageRoot.length + 1);
+      final rel = real.substring(stagePrefixLen);
       if (rel.isEmpty ||
           rel.startsWith('/') ||
           rel.contains('..') ||
@@ -420,7 +444,15 @@ PackImportResult _importFolderBundle(
     }
     return (name: bundleName, kind: kind, installedPaths: installed);
   }
-  final stageRoot = slashed(stage.resolveSymbolicLinksSync());
+  if (FileSystemEntity.isLinkSync(manifestFile.path) ||
+      !_isInsideStageRoot(
+        slashed(manifestFile.resolveSymbolicLinksSync()),
+        stageRoot,
+      )) {
+    throw const FormatException(
+      'Symlinks are not allowed for motoliipack.json',
+    );
+  }
   final decoded = jsonDecode(manifestFile.readAsStringSync());
   if (decoded is! Map<String, dynamic>) {
     throw const FormatException('Invalid pack: manifest is not an object');
@@ -450,7 +482,7 @@ PackImportResult _importFolderBundle(
       throw FormatException('Missing file in pack: $rel');
     }
     final realSrc = slashed(src.resolveSymbolicLinksSync());
-    if (!realSrc.startsWith('$stageRoot/')) {
+    if (!_isInsideStageRoot(realSrc, stageRoot)) {
       throw FormatException('Unsafe path escaping pack root: $rel');
     }
     final dest = File('$ownFolder/$rel');
@@ -474,10 +506,17 @@ PackImportResult _importFolderBundle(
     );
   }
   final presetsFile = File('${stage.path}/presets.json');
-  final resolvedName = name.isEmpty
-      ? slashed(fallbackName ?? stage.path).split('/').last
-      : name;
+  final resolvedName = _sanitizePackBucketName(
+    name.isEmpty ? slashed(fallbackName ?? stage.path).split('/').last : name,
+  );
   if (presetsFile.existsSync()) {
+    if (FileSystemEntity.isLinkSync(presetsFile.path) ||
+        !_isInsideStageRoot(
+          slashed(presetsFile.resolveSymbolicLinksSync()),
+          stageRoot,
+        )) {
+      throw const FormatException('Symlinks are not allowed for presets.json');
+    }
     try {
       final rawPresets = jsonDecode(presetsFile.readAsStringSync());
       if (rawPresets is Map) {
@@ -511,25 +550,29 @@ void _appendMetaCredit(
   fileKeep(file, buf.toString());
 }
 
-String _yamlQuote(String s) =>
-    '"${s.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
+String _yamlQuote(String s) => jsonEncode(s);
+
+const _maxPackZipEntries = 2000;
+const _maxPackUncompressedBytes = 256 * 1024 * 1024;
 
 void _zipDirectory(String sourceDir, String zipPath) {
+  final absSrc = Directory(sourceDir).absolute.path;
+  final absZip = File(zipPath).absolute.path;
   final res = hostIsWindows
-      ? Process.runSync('powershell', [
-          '-NoProfile',
-          '-Command',
-          "Compress-Archive -LiteralPath (Get-ChildItem -LiteralPath '${sourceDir.replaceAll("'", "''")}').FullName -DestinationPath '${zipPath.replaceAll("'", "''")}' -Force",
-        ])
-      : Process.runSync('zip', [
-          '-rq',
-          zipPath,
-          '.',
-        ], workingDirectory: sourceDir);
+      ? Process.runSync(
+          'powershell',
+          [
+            '-NoProfile',
+            '-Command',
+            r'Compress-Archive -LiteralPath (Get-ChildItem -LiteralPath $env:MOTOLII_SRC).FullName -DestinationPath $env:MOTOLII_ZIP -Force',
+          ],
+          environment: {'MOTOLII_SRC': absSrc, 'MOTOLII_ZIP': absZip},
+        )
+      : Process.runSync('zip', ['-rq', absZip, '.'], workingDirectory: absSrc);
   if (res.exitCode != 0) {
     throw ProcessException(
       hostIsWindows ? 'powershell' : 'zip',
-      [zipPath],
+      [absZip],
       '${res.stderr}'.trim(),
       res.exitCode,
     );
@@ -537,19 +580,60 @@ void _zipDirectory(String sourceDir, String zipPath) {
 }
 
 void _validateZipEntries(String zipPath) {
-  if (hostIsWindows) return;
-  final list = Process.runSync('unzip', ['-Z1', zipPath]);
+  final absZip = File(zipPath).absolute.path;
+  if (hostIsWindows) {
+    final check = Process.runSync(
+      'powershell',
+      [
+        '-NoProfile',
+        '-Command',
+        r'''
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$z = [System.IO.Compression.ZipFile]::OpenRead($env:MOTOLII_ZIP)
+try {
+  $count = 0
+  [int64]$total = 0
+  foreach ($e in $z.Entries) {
+    $count++
+    if ($count -gt 2000) { throw "Too many zip entries" }
+    $total += $e.Length
+    if ($total -gt 268435456) { throw "Zip uncompressed size exceeds limit" }
+    $n = $e.FullName -replace '\\','/'
+    if ($n.StartsWith('/') -or ($n -split '/') -contains '..' -or $n -match '^[A-Za-z]:') {
+      throw "Unsafe zip entry: $($e.FullName)"
+    }
+    if (($e.ExternalAttributes -band 0xA0000000) -eq 0xA0000000) {
+      throw "Symlinks are not allowed in pack: $($e.FullName)"
+    }
+  }
+} finally { $z.Dispose() }
+''',
+      ],
+      environment: {'MOTOLII_ZIP': absZip},
+    );
+    if (check.exitCode != 0) {
+      throw FormatException(
+        'Invalid or unsafe zip pack: ${'${check.stderr}'.trim()}',
+      );
+    }
+    return;
+  }
+  final list = Process.runSync('unzip', ['-Z1', absZip]);
   if (list.exitCode != 0) {
     throw ProcessException(
       'unzip',
-      ['-Z1', zipPath],
+      ['-Z1', absZip],
       '${list.stderr}'.trim(),
       list.exitCode,
     );
   }
+  var entryCount = 0;
   for (final raw in '${list.stdout}'.split('\n')) {
     final entry = raw.trim();
     if (entry.isEmpty) continue;
+    if (++entryCount > _maxPackZipEntries) {
+      throw const FormatException('Too many entries in zip pack');
+    }
     final norm = entry.replaceAll(r'\', '/');
     if (norm.startsWith('/') ||
         norm.split('/').contains('..') ||
@@ -557,30 +641,56 @@ void _validateZipEntries(String zipPath) {
       throw FormatException('Unsafe zip entry: $entry');
     }
   }
-  // Reject symlinks stored inside the archive before extracting them.
-  final info = Process.runSync('unzip', ['-Z', zipPath]);
-  if (info.exitCode == 0) {
-    for (final line in '${info.stdout}'.split('\n')) {
-      if (line.startsWith('l')) {
-        throw FormatException('Symlinks are not allowed in pack: $line');
+  // Reject symlinks and oversized archives before extracting them.
+  final info = Process.runSync('unzip', ['-Z', absZip]);
+  if (info.exitCode != 0) {
+    throw ProcessException(
+      'unzip',
+      ['-Z', absZip],
+      '${info.stderr}'.trim(),
+      info.exitCode,
+    );
+  }
+  var totalUncompressed = 0;
+  for (final line in '${info.stdout}'.split('\n')) {
+    if (line.startsWith('l')) {
+      throw FormatException('Symlinks are not allowed in pack: $line');
+    }
+    final parts = line.trim().split(RegExp(r'\s+'));
+    if (parts.length >= 4 &&
+        (parts[0].startsWith('-') || parts[0].startsWith('d'))) {
+      final sz = int.tryParse(parts[3]);
+      if (sz != null && sz > 0) {
+        totalUncompressed += sz;
+        if (totalUncompressed > _maxPackUncompressedBytes) {
+          throw const FormatException(
+            'Zip pack uncompressed size exceeds limit',
+          );
+        }
       }
     }
   }
 }
 
 void _unzipArchive(String zipPath, String destDir) {
-  _validateZipEntries(zipPath);
+  final absZip = File(zipPath).absolute.path;
+  final absDest = Directory(destDir).absolute.path;
+  _validateZipEntries(absZip);
   final res = hostIsWindows
-      ? Process.runSync('powershell', [
-          '-NoProfile',
-          '-Command',
-          "Expand-Archive -LiteralPath '${zipPath.replaceAll("'", "''")}' -DestinationPath '${destDir.replaceAll("'", "''")}' -Force",
-        ])
-      : Process.runSync('unzip', ['-qo', zipPath, '-d', destDir]);
+      ? Process.runSync(
+          'powershell',
+          [
+            '-NoProfile',
+            '-Command',
+            r'Expand-Archive -LiteralPath $env:MOTOLII_ZIP -DestinationPath $env:MOTOLII_DST -Force',
+          ],
+          environment: {'MOTOLII_ZIP': absZip, 'MOTOLII_DST': absDest},
+        )
+      : Process.runSync('unzip', ['-qo', absZip, '-d', absDest]);
   if (res.exitCode != 0) {
     throw ProcessException(
       hostIsWindows ? 'powershell' : 'unzip',
-      [zipPath],
+      [absZip],
       '${res.stderr}'.trim(),
       res.exitCode,
     );

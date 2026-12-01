@@ -1,9 +1,16 @@
-// Plays a sound file with macOS's afplay (GStreamer's gst-launch elsewhere), for the Media shelf's preview before a file is
-// placed.
+// Plays a sound file with macOS's afplay, Linux's gst-play-1.0/ffplay/paplay,
+// or Windows PowerShell MediaPlayer, for the Media shelf's preview before placement.
+import 'dart:async' show unawaited;
 import 'dart:io';
 
+import 'package:motolii/storage/host_platform.dart' show hostHasProgram;
+
 class SoundPlay {
-  SoundPlay._(this._process);
+  SoundPlay._(this._process) {
+    // Drain stdout/stderr so verbose player output never deadlocks 64 KiB pipe buffers.
+    unawaited(_process.stdout.drain<void>().catchError((_) {}));
+    unawaited(_process.stderr.drain<void>().catchError((_) {}));
+  }
   final Process _process;
 
   /// Stops the sound.
@@ -13,12 +20,51 @@ class SoundPlay {
   Future<int> get exitCode => _process.exitCode;
 }
 
-Future<SoundPlay> playSound(String path) async => SoundPlay._(
-  Platform.isMacOS
-      ? await Process.start('afplay', [path])
-      : await Process.start('gst-launch-1.0', [
-          '-q',
-          'playbin',
-          'uri=${Uri.file(path)}',
-        ]),
-);
+Future<SoundPlay> playSound(String path) async {
+  final absPath = File(path).absolute.path;
+  if (Platform.isMacOS) {
+    return SoundPlay._(await Process.start('afplay', [absPath]));
+  }
+  if (Platform.isWindows) {
+    return SoundPlay._(
+      await Process.start(
+        'powershell',
+        [
+          '-NoProfile',
+          '-STA',
+          '-Command',
+          r'''
+Add-Type -AssemblyName presentationCore
+$p = New-Object System.Windows.Media.MediaPlayer
+$p.Open([Uri]::new($env:MOTOLII_SOUND))
+$p.Play()
+while (-not $p.NaturalDuration.HasTimeSpan) { Start-Sleep -Milliseconds 30 }
+Start-Sleep -Milliseconds ([int]$p.NaturalDuration.TimeSpan.TotalMilliseconds + 50)
+$p.Close()
+''',
+        ],
+        environment: {'MOTOLII_SOUND': absPath},
+      ),
+    );
+  }
+  // Linux: prefer non-pipeline players so filenames containing `!` or `=` can
+  // never inject GStreamer pipeline elements into gst-launch-1.0.
+  if (hostHasProgram('gst-play-1.0')) {
+    return SoundPlay._(
+      await Process.start('gst-play-1.0', ['--no-interactive', '--', absPath]),
+    );
+  }
+  if (hostHasProgram('ffplay')) {
+    return SoundPlay._(
+      await Process.start('ffplay', [
+        '-nodisp',
+        '-autoexit',
+        '-loglevel',
+        'quiet',
+        '--',
+        absPath,
+      ]),
+    );
+  }
+  return SoundPlay._(await Process.start('paplay', ['--', absPath]));
+}

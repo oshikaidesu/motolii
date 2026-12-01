@@ -44,11 +44,13 @@ String revealLabelForOs(String os) => switch (os) {
 
 /// Shows [path] in the system's file manager across macOS, Windows, and Linux.
 Future<ProcessResult> revealFile(String path) async {
-  final isDir = FileSystemEntity.isDirectorySync(path);
+  final absPath = File(path).absolute.path;
+  final isDir = FileSystemEntity.isDirectorySync(absPath);
   if (hostIsLinux && !isDir) {
     // Prefer freedesktop FileManager1 so the file itself is highlighted when supported.
+    // Encode commas because dbus-send splits `array:string:` items on literal `,`.
     try {
-      final uri = Uri.file(path).toString();
+      final uri = Uri.file(absPath).toString().replaceAll(',', '%2C');
       final res = await Process.run('dbus-send', [
         '--session',
         '--dest=org.freedesktop.FileManager1',
@@ -62,7 +64,7 @@ Future<ProcessResult> revealFile(String path) async {
     } catch (_) {}
   }
   final (exe, args) = revealCommandFor(
-    path,
+    absPath,
     os: hostIsWindows
         ? 'windows'
         : hostIsMacOS

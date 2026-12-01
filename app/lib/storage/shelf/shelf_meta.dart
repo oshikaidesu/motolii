@@ -50,7 +50,8 @@ final _cache = <String, Map<String, ShelfMeta>>{};
 /// The metadata of the item [name] in the shelf folder [folder], or null when there is none.
 /// The folder's meta.yaml is read once and cached for the life of the app.
 ShelfMeta? shelfMetaOf(String folder, String name) {
-  final map = _cache.putIfAbsent(folder, () => _read(folder));
+  final key = slashed(folder);
+  final map = _cache.putIfAbsent(key, () => _read(key));
   return map[name];
 }
 
@@ -120,7 +121,9 @@ void loadAllShelfMeta(String shelvesDir) {
   if (_allLoaded) return;
   _allLoaded = true;
   try {
-    for (final d in Directory(shelvesDir).listSync(recursive: true)) {
+    for (final d in Directory(
+      shelvesDir,
+    ).listSync(recursive: true, followLinks: false)) {
       if (d is! File || !slashed(d.path).endsWith('/meta.yaml')) continue;
       final folder = slashed(d.parent.path);
       final map = _cache.putIfAbsent(folder, () => _read(folder));

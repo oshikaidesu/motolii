@@ -18,11 +18,12 @@ typedef McpToolHandler = FutureOr<Map<String, Object?>> Function(
 
 /// Loopback HTTP MCP server authenticated with a per-launch random Bearer token.
 class AgentMcpTransport {
-  AgentMcpTransport._(this._server, this.url, this.token);
+  AgentMcpTransport._(this._server, this.url, this.token, this._discoveryPath);
 
   final HttpServer _server;
   final String url;
   final String token;
+  final String? _discoveryPath;
 
   static Future<AgentMcpTransport> start({
     required List<Map<String, Object?>> Function() listTools,
@@ -39,10 +40,13 @@ class AgentMcpTransport {
     ).join();
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final url = 'http://127.0.0.1:${server.port}/mcp';
-    final transport = AgentMcpTransport._(server, url, token);
-    if (discoveryPath != null && discoveryPath.isNotEmpty) {
+    final cleanDiscovery = (discoveryPath != null && discoveryPath.isNotEmpty)
+        ? discoveryPath
+        : null;
+    final transport = AgentMcpTransport._(server, url, token, cleanDiscovery);
+    if (cleanDiscovery != null) {
       fileKeep(
-        File(discoveryPath),
+        File(cleanDiscovery),
         jsonEncode({'url': url, 'token': token, 'pid': pid}),
         ownerOnly: true,
       );
@@ -90,7 +94,23 @@ class AgentMcpTransport {
     required String serverVersion,
     String? instructions,
   }) async {
+    Object? requestId;
     try {
+      // Block DNS rebinding attacks: only accept loopback Host headers.
+      final hostHeader = (req.headers.value(HttpHeaders.hostHeader) ?? '')
+          .trim()
+          .toLowerCase();
+      final hostOnly = hostHeader.startsWith('[')
+          ? hostHeader.split(']').first.substring(1)
+          : hostHeader.split(':').first;
+      if (hostOnly.isNotEmpty &&
+          hostOnly != '127.0.0.1' &&
+          hostOnly != 'localhost' &&
+          hostOnly != '::1') {
+        req.response.statusCode = HttpStatus.forbidden;
+        await req.response.close();
+        return;
+      }
       final auth = req.headers.value(HttpHeaders.authorizationHeader) ?? '';
       if (auth != 'Bearer $token') {
         req.response
@@ -112,7 +132,11 @@ class AgentMcpTransport {
       }
       final bytes = BytesBuilder(copy: false);
       var tooLarge = false;
-      await for (final chunk in req) {
+      final deadline = DateTime.now().add(const Duration(seconds: 30));
+      await for (final chunk in req.timeout(const Duration(seconds: 30))) {
+        if (DateTime.now().isAfter(deadline)) {
+          throw TimeoutException('MCP request body timed out');
+        }
         if (bytes.length + chunk.length > _maxMcpRequestBytes) {
           tooLarge = true;
           break;
@@ -138,6 +162,7 @@ class AgentMcpTransport {
         return;
       }
       final id = decoded['id'];
+      requestId = id;
       final method = '${decoded['method'] ?? ''}';
       final params = decoded['params'] is Map
           ? {
@@ -165,7 +190,7 @@ class AgentMcpTransport {
       try {
         await _writeJson(req.response, {
           'jsonrpc': '2.0',
-          'id': null,
+          'id': requestId,
           'error': {'code': -32603, 'message': '$e'},
         });
       } catch (_) {}
@@ -240,5 +265,13 @@ class AgentMcpTransport {
     await response.close();
   }
 
-  Future<void> close() => _server.close(force: true);
+  Future<void> close() async {
+    if (_discoveryPath case final path?) {
+      try {
+        final f = File(path);
+        if (f.existsSync()) f.deleteSync();
+      } catch (_) {}
+    }
+    await _server.close(force: true);
+  }
 }

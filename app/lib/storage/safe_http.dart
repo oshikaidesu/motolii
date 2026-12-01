@@ -1,0 +1,251 @@
+// Shared bounded, SSRF-safe HTTP download helpers for Motolii storage modules.
+// Centralizes redirect validation, private/loopback IP blocking, overall deadline
+// enforcement, Content-Length pre-checks, byte caps, and non-2xx response draining.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+/// Result of a bounded HTTP GET fetch.
+typedef BoundedHttpResult = ({
+  Uint8List? bytes,
+  String contentType,
+  Uri finalUri,
+  int statusCode,
+  String? error,
+});
+
+/// True when [addr] is a loopback, private, link-local, CGNAT, ULA, multicast,
+/// or unspecified address that must never be reached by outbound URL fetches.
+bool isBlockedPrivateAddress(InternetAddress addr) {
+  if (addr.isLoopback || addr.isLinkLocal || addr.isMulticast) return true;
+  final raw = addr.rawAddress;
+  if (addr.type == InternetAddressType.IPv4 && raw.length == 4) {
+    final a = raw[0], b = raw[1];
+    if (a == 0) return true; // 0.0.0.0/8 unspecified
+    if (a == 10) return true; // 10.0.0.0/8 RFC1918
+    if (a == 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
+    if (a == 127) return true; // 127.0.0.0/8 loopback
+    if (a == 169 && b == 254) return true; // 169.254.0.0/16 link-local / IMDS
+    if (a == 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 RFC1918
+    if (a == 192 && b == 168) return true; // 192.168.0.0/16 RFC1918
+    if (a >= 224) return true; // multicast / reserved
+    return false;
+  }
+  if (addr.type == InternetAddressType.IPv6 && raw.length == 16) {
+    final allZero = raw.every((x) => x == 0);
+    if (allZero) return true; // ::
+    // IPv4-mapped IPv6 ::ffff:a.b.c.d
+    var isV4Mapped = true;
+    for (var i = 0; i < 10; i++) {
+      if (raw[i] != 0) {
+        isV4Mapped = false;
+        break;
+      }
+    }
+    if (isV4Mapped && raw[10] == 0xFF && raw[11] == 0xFF) {
+      final v4 = InternetAddress.fromRawAddress(
+        Uint8List.sublistView(raw, 12, 16),
+        type: InternetAddressType.IPv4,
+      );
+      return isBlockedPrivateAddress(v4);
+    }
+    if ((raw[0] & 0xFE) == 0xFC) return true; // fc00::/7 ULA
+    if (raw[0] == 0xFE && (raw[1] & 0xC0) == 0x80) return true; // fe80::/10
+    if (raw[0] == 0xFF) return true; // ff00::/8 multicast
+    return false;
+  }
+  return true;
+}
+
+Future<String?> _validateOutboundUri(
+  Uri uri, {
+  required bool httpsOnly,
+  required bool allowPrivateHosts,
+}) async {
+  final scheme = uri.scheme.toLowerCase();
+  if (httpsOnly ? scheme != 'https' : (scheme != 'http' && scheme != 'https')) {
+    return 'Unsupported URL scheme: ${uri.scheme}';
+  }
+  final host = uri.host.trim();
+  if (host.isEmpty) return 'URL missing host';
+  if (allowPrivateHosts) return null;
+  final lower = host.toLowerCase();
+  if (lower == 'localhost' ||
+      lower.endsWith('.localhost') ||
+      lower.endsWith('.local')) {
+    return 'Blocked local host: $host';
+  }
+  final literal = InternetAddress.tryParse(host);
+  if (literal != null) {
+    return isBlockedPrivateAddress(literal)
+        ? 'Blocked private IP address: $host'
+        : null;
+  }
+  final resolved = await InternetAddress.lookup(host);
+  if (resolved.isEmpty) return 'Could not resolve host: $host';
+  for (final addr in resolved) {
+    if (isBlockedPrivateAddress(addr)) {
+      return 'Blocked private IP resolution for $host';
+    }
+  }
+  return null;
+}
+
+/// Downloads up to [maxBytes] from [uri] with manual redirect validation,
+/// SSRF protection, overall [timeout] deadline, and guaranteed draining.
+Future<BoundedHttpResult> fetchBoundedBytes(
+  Uri uri, {
+  HttpClient? client,
+  int maxBytes = 15 * 1024 * 1024,
+  Duration timeout = const Duration(seconds: 15),
+  bool httpsOnly = false,
+  bool allowPrivateHosts = false,
+  Map<String, String> headers = const {},
+  int maxRedirects = 6,
+}) async {
+  final ownsClient = client == null;
+  final http = client ?? (HttpClient()..connectionTimeout = timeout);
+  final deadline = DateTime.now().add(timeout);
+  Duration remaining() {
+    final left = deadline.difference(DateTime.now());
+    if (left <= Duration.zero) {
+      throw TimeoutException('HTTP request timed out', timeout);
+    }
+    return left;
+  }
+
+  var current = uri;
+  try {
+    for (var hop = 0; hop <= maxRedirects; hop++) {
+      final hostErr = await _validateOutboundUri(
+        current,
+        httpsOnly: httpsOnly,
+        allowPrivateHosts: allowPrivateHosts,
+      ).timeout(remaining());
+      if (hostErr != null) {
+        return (
+          bytes: null,
+          contentType: '',
+          finalUri: current,
+          statusCode: 0,
+          error: hostErr,
+        );
+      }
+
+      final req = await http.getUrl(current).timeout(remaining());
+      req.followRedirects = false;
+      for (final e in headers.entries) {
+        req.headers.set(e.key, e.value);
+      }
+      final res = await req.close().timeout(remaining());
+      final status = res.statusCode;
+
+      if (status >= 300 && status < 400) {
+        final loc = res.headers.value(HttpHeaders.locationHeader);
+        try {
+          await res.drain<void>().timeout(remaining());
+        } catch (_) {}
+        if (loc == null || loc.trim().isEmpty) {
+          return (
+            bytes: null,
+            contentType: '',
+            finalUri: current,
+            statusCode: status,
+            error: 'HTTP $status redirect missing Location header',
+          );
+        }
+        current = current.resolve(loc.trim());
+        continue;
+      }
+
+      if (status < 200 || status >= 300) {
+        try {
+          await res.drain<void>().timeout(const Duration(seconds: 2));
+        } catch (_) {}
+        return (
+          bytes: null,
+          contentType: '',
+          finalUri: current,
+          statusCode: status,
+          error: 'HTTP $status',
+        );
+      }
+
+      if (res.contentLength > maxBytes) {
+        try {
+          await res.drain<void>().timeout(const Duration(seconds: 2));
+        } catch (_) {}
+        return (
+          bytes: null,
+          contentType: '',
+          finalUri: current,
+          statusCode: status,
+          error: 'Resource exceeds $maxBytes byte limit',
+        );
+      }
+
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in res.timeout(remaining())) {
+        if (builder.length + chunk.length > maxBytes) {
+          return (
+            bytes: null,
+            contentType: '',
+            finalUri: current,
+            statusCode: status,
+            error: 'Resource exceeds $maxBytes byte limit',
+          );
+        }
+        builder.add(chunk);
+      }
+      final ct = (res.headers.contentType?.mimeType ?? '').toLowerCase();
+      return (
+        bytes: builder.takeBytes(),
+        contentType: ct,
+        finalUri: current,
+        statusCode: status,
+        error: null,
+      );
+    }
+    return (
+      bytes: null,
+      contentType: '',
+      finalUri: current,
+      statusCode: 0,
+      error: 'Too many redirects (>$maxRedirects)',
+    );
+  } catch (e) {
+    return (
+      bytes: null,
+      contentType: '',
+      finalUri: current,
+      statusCode: 0,
+      error: '$e',
+    );
+  } finally {
+    if (ownsClient) http.close(force: true);
+  }
+}
+
+/// Downloads bounded UTF-8 text via [fetchBoundedBytes], returning null on failure.
+Future<String?> fetchBoundedText(
+  Uri uri, {
+  HttpClient? client,
+  int maxBytes = 4 * 1024 * 1024,
+  Duration timeout = const Duration(seconds: 10),
+  bool httpsOnly = false,
+  bool allowPrivateHosts = false,
+  Map<String, String> headers = const {},
+}) async {
+  final res = await fetchBoundedBytes(
+    uri,
+    client: client,
+    maxBytes: maxBytes,
+    timeout: timeout,
+    httpsOnly: httpsOnly,
+    allowPrivateHosts: allowPrivateHosts,
+    headers: headers,
+  );
+  if (res.error != null || res.bytes == null) return null;
+  return utf8.decode(res.bytes!, allowMalformed: true);
+}

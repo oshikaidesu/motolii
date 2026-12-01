@@ -1,10 +1,15 @@
 // Offline-first Markdown guide translation with code-span protection, disk caching,
 // and Bergamot (Firefox Translations) CLI + Mozilla model auto-download.
-import 'dart:convert' show jsonDecode, utf8;
+import 'dart:async' show TimeoutException;
+import 'dart:convert' show ByteConversionSink, jsonDecode, jsonEncode, utf8;
 import 'dart:io';
+import 'dart:typed_data' show BytesBuilder;
 import 'dart:ui' show PlatformDispatcher;
 
-import 'package:motolii/storage/host_platform.dart' show userHomeFolder;
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:motolii/storage/host_platform.dart' show userCacheFolder;
+import 'package:motolii/storage/json_file.dart' show fileKeep;
+import 'package:motolii/storage/safe_http.dart' show fetchBoundedBytes;
 import 'package:motolii/storage/window_settings.dart' show WindowFile;
 
 /// Result of attempting to translate a Markdown guide.
@@ -70,14 +75,34 @@ String detectGuideLanguage(String text) {
   return 'en';
 }
 
-/// 64-bit FNV-1a hex digest for zero-dependency disk cache keys.
-String _fnv1aHex(String s) {
-  var h = 0xcbf29ce484222325;
-  for (final b in utf8.encode(s)) {
-    h ^= b;
-    h = (h * 0x100000001b3) & 0x7fffffffffffffff;
+String _cacheHashHex(String s) =>
+    sha256.convert(utf8.encode(s)).toString().substring(0, 24);
+
+final _langCodePattern = RegExp(r'^[a-z]{2,3}$');
+final _safeModelFilenamePattern = RegExp(r'^[A-Za-z0-9._-]+$');
+
+String _requireLangCode(String raw) {
+  final code = raw.trim().toLowerCase();
+  if (!_langCodePattern.hasMatch(code)) {
+    throw FormatException('Invalid language code: "$raw"');
   }
-  return h.toRadixString(16).padLeft(16, '0');
+  return code;
+}
+
+/// Decodes gzip [compressed] while enforcing an upper bound on expanded bytes
+/// to prevent OOM from gzip bombs.
+List<int> _boundedGunzip(List<int> compressed, {required int maxBytes}) {
+  final builder = BytesBuilder(copy: false);
+  final outSink = ByteConversionSink.withCallback((chunk) {
+    if (builder.length + chunk.length > maxBytes) {
+      throw FormatException('Decompressed file exceeds $maxBytes byte limit');
+    }
+    builder.add(chunk);
+  });
+  final inSink = gzip.decoder.startChunkedConversion(outSink);
+  inSink.add(compressed);
+  inSink.close();
+  return builder.takeBytes();
 }
 
 /// App-wide language options shared by Settings and offline guide translation.
@@ -123,16 +148,14 @@ class GuideTranslator {
   }
 
   /// Root directory for cached translated Markdown files.
-  static String cacheDir() =>
-      '$userHomeFolder/Library/Caches/Motolii/translations';
+  static String cacheDir() => '$userCacheFolder/translations';
 
   /// Root directory for offline Bergamot language-pair models (`<from>-<to>/`).
-  static String modelsDir() =>
-      '$userHomeFolder/Library/Caches/Motolii/models/bergamot';
+  static String modelsDir() => '$userCacheFolder/models/bergamot';
 
   /// Directory for a specific pair (e.g. `en-ja`).
   static String pairModelDir(String fromLang, String toLang) =>
-      '${modelsDir()}/${fromLang.toLowerCase()}-${toLang.toLowerCase()}';
+      '${modelsDir()}/${_requireLangCode(fromLang)}-${_requireLangCode(toLang)}';
 
   /// Optional engine root directory supplied by the app layer (e.g. parent of shelves).
   static String? repoRootOverride;
@@ -194,7 +217,7 @@ class GuideTranslator {
     try {
       // Preserve Markdown structure: headings, bullet/numbered prefixes, and
       // `- **Param Name**: ` parameter labels stay aligned with Inspector slider names.
-      final lines = text.split('\n');
+      final lines = text.replaceAll('\r\n', '\n').split('\n');
       final prefixes = <String>[];
       final bodies = <String>[];
       final paramLine = RegExp(r'^(\s*[-*+]\s+\*\*[^*\n]+\*\*:\s*)');
@@ -233,13 +256,26 @@ class GuideTranslator {
       final stdoutFuture = utf8.decodeStream(proc.stdout);
       final stderrFuture = utf8.decodeStream(proc.stderr);
       final payload = [for (final i in nonEmptyIdx) bodies[i]].join('\n');
-      proc.stdin.writeln(payload);
-      await proc.stdin.close();
-      final [stdoutText, stderrText] = await Future.wait([
-        stdoutFuture,
-        stderrFuture,
-      ]);
-      final code = await proc.exitCode;
+      try {
+        proc.stdin.writeln(payload);
+        await proc.stdin.close();
+      } catch (_) {}
+      const runTimeout = Duration(seconds: 60);
+      final List<String> streams;
+      final int code;
+      try {
+        streams = await Future.wait([stdoutFuture, stderrFuture])
+            .timeout(runTimeout);
+        code = await proc.exitCode.timeout(const Duration(seconds: 5));
+      } on TimeoutException {
+        proc.kill(ProcessSignal.sigkill);
+        return (
+          text: null,
+          error: 'bergamot timed out after ${runTimeout.inSeconds}s',
+          needsModel: false,
+        );
+      }
+      final [stdoutText, stderrText] = streams;
       if (code != 0) {
         return (
           text: null,
@@ -249,7 +285,10 @@ class GuideTranslator {
           needsModel: false,
         );
       }
-      final translatedLines = stdoutText.trimRight().split('\n');
+      final translatedLines = stdoutText
+          .replaceAll('\r\n', '\n')
+          .trimRight()
+          .split('\n');
       final outLines = List<String>.of(lines);
       for (
         var k = 0;
@@ -275,13 +314,25 @@ class GuideTranslator {
     String? fromLang,
     String? toLang,
   }) async {
-    final src = (fromLang ?? detectGuideLanguage(markdown)).toLowerCase();
-    final dst = (toLang ?? targetLanguage()).toLowerCase();
+    final rawSrc = (fromLang ?? detectGuideLanguage(markdown))
+        .trim()
+        .toLowerCase();
+    final rawDst = (toLang ?? targetLanguage()).trim().toLowerCase();
+    if (!_langCodePattern.hasMatch(rawSrc) ||
+        !_langCodePattern.hasMatch(rawDst)) {
+      return (
+        text: null,
+        error: 'Invalid language pair: $rawSrc->$rawDst',
+        needsModel: false,
+      );
+    }
+    final src = rawSrc;
+    final dst = rawDst;
     if (markdown.trim().isEmpty || src == dst) {
       return (text: markdown, error: null, needsModel: false);
     }
 
-    final key = _fnv1aHex('$src->$dst\n$markdown');
+    final key = _cacheHashHex('$src->$dst\n$markdown');
     final cacheFile = File('${cacheDir()}/${src}_$dst/$key.md');
     if (cacheFile.existsSync()) {
       try {
@@ -300,8 +351,7 @@ class GuideTranslator {
 
     final restored = restoreMarkdown(res.text!, protected.slots);
     try {
-      cacheFile.parent.createSync(recursive: true);
-      cacheFile.writeAsStringSync(restored);
+      fileKeep(cacheFile, restored);
     } catch (_) {}
     return (text: restored, error: null, needsModel: false);
   }
@@ -313,47 +363,85 @@ class GuideTranslator {
 
   /// Downloads and gunzips a Mozilla Firefox Translations (Bergamot) model pair and writes `config.yml`.
   static Future<String?> downloadModel(String fromLang, String toLang) async {
-    final pair = '${fromLang.toLowerCase()}-${toLang.toLowerCase()}';
+    final src = fromLang.trim().toLowerCase();
+    final dst = toLang.trim().toLowerCase();
+    if (!_langCodePattern.hasMatch(src) || !_langCodePattern.hasMatch(dst)) {
+      return 'Invalid language pair: $fromLang-$toLang';
+    }
+    final pair = '$src-$dst';
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 20);
     try {
-      final regReq = await client.getUrl(Uri.parse(_mozillaRegistryUrl));
-      final regRes = await regReq.close();
-      if (regRes.statusCode != 200) {
-        return 'Model registry returned HTTP ${regRes.statusCode}';
+      final regRes = await fetchBoundedBytes(
+        Uri.parse(_mozillaRegistryUrl),
+        client: client,
+        maxBytes: 8 * 1024 * 1024,
+        timeout: const Duration(seconds: 30),
+        httpsOnly: true,
+      );
+      if (regRes.error != null || regRes.bytes == null) {
+        return 'Model registry fetch failed: ${regRes.error}';
       }
-      final body = await utf8.decodeStream(regRes);
-      final decoded = jsonDecode(body);
-      final parsed = extractPairModelSpec(decoded, fromLang, toLang);
+      final decoded = jsonDecode(utf8.decode(regRes.bytes!));
+      final parsed = extractPairModelSpec(decoded, src, dst);
       if (parsed == null) {
         return 'No offline Bergamot model found for $pair';
       }
-      final outDir = Directory(pairModelDir(fromLang, toLang))
+      final baseUri = Uri.tryParse(parsed.baseUrl);
+      if (baseUri == null || baseUri.scheme.toLowerCase() != 'https') {
+        return 'Invalid model base URL: ${parsed.baseUrl}';
+      }
+      final outDir = Directory(pairModelDir(src, dst))
         ..createSync(recursive: true);
       final saved = <String, String>{};
       for (final entry in parsed.files.entries) {
         final role = entry.key;
         final relUrl = entry.value;
-        final uri = relUrl.startsWith('http')
-            ? Uri.parse(relUrl)
-            : Uri.parse('${parsed.baseUrl}$relUrl');
-        final req = await client.getUrl(uri);
-        final res = await req.close();
-        if (res.statusCode != 200) {
-          return 'Failed downloading $role (HTTP ${res.statusCode})';
+        final uri =
+            relUrl.startsWith('http://') || relUrl.startsWith('https://')
+            ? Uri.tryParse(relUrl)
+            : baseUri.resolve(relUrl);
+        if (uri == null || uri.scheme.toLowerCase() != 'https') {
+          return 'Invalid download URL for $role';
         }
-        final rawBytes = <int>[];
-        await for (final chunk in res) {
-          rawBytes.addAll(chunk);
+        final res = await fetchBoundedBytes(
+          uri,
+          client: client,
+          maxBytes: 120 * 1024 * 1024,
+          timeout: const Duration(seconds: 120),
+          httpsOnly: true,
+        );
+        if (res.error != null || res.bytes == null) {
+          return 'Failed downloading $role (${res.error})';
         }
-        final rawName = relUrl.split('/').last;
+        final rawName = uri.pathSegments.isNotEmpty
+            ? uri.pathSegments.last
+            : '';
         final isGz = rawName.endsWith('.gz');
         final outName = isGz
             ? rawName.substring(0, rawName.length - 3)
             : rawName;
-        final bytes = isGz ? gzip.decode(rawBytes) : rawBytes;
+        if (outName.isEmpty ||
+            outName == '.' ||
+            outName == '..' ||
+            !_safeModelFilenamePattern.hasMatch(outName)) {
+          return 'Unsafe model filename for $role: "$rawName"';
+        }
+        final bytes = isGz
+            ? _boundedGunzip(res.bytes!, maxBytes: 256 * 1024 * 1024)
+            : res.bytes!;
         final dest = '${outDir.path}/$outName';
-        File(dest).writeAsBytesSync(bytes);
+        final tmp = File('$dest.part');
+        try {
+          tmp.writeAsBytesSync(bytes, flush: true);
+          tmp.renameSync(dest);
+        } finally {
+          if (tmp.existsSync()) {
+            try {
+              tmp.deleteSync();
+            } catch (_) {}
+          }
+        }
         saved[role] = dest;
       }
       final modelPath = saved['model'];
@@ -366,10 +454,10 @@ class GuideTranslator {
       final yml = StringBuffer()
         ..writeln('bergamot-mode: native')
         ..writeln('models:')
-        ..writeln('  - $modelPath')
+        ..writeln('  - ${jsonEncode(modelPath)}')
         ..writeln('vocabs:')
-        ..writeln('  - $srcVocab')
-        ..writeln('  - $trgVocab')
+        ..writeln('  - ${jsonEncode(srcVocab)}')
+        ..writeln('  - ${jsonEncode(trgVocab)}')
         ..writeln('beam-size: 1')
         ..writeln('normalize: 1.0')
         ..writeln('word-penalty: 0')
@@ -386,15 +474,15 @@ class GuideTranslator {
       if (shortlist != null) {
         yml
           ..writeln('shortlist:')
-          ..writeln('  - $shortlist')
+          ..writeln('  - ${jsonEncode(shortlist)}')
           ..writeln('  - false');
       }
-      File('${outDir.path}/config.yml').writeAsStringSync(yml.toString());
+      fileKeep(File('${outDir.path}/config.yml'), yml.toString());
       return null;
     } catch (e) {
       return 'Model download failed: $e';
     } finally {
-      client.close();
+      client.close(force: true);
     }
   }
 

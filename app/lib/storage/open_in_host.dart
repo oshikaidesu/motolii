@@ -4,12 +4,61 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 
 import 'package:motolii/storage/host_platform.dart'
-    show homeFolder, hostHasProgram, hostIsMacOS, hostIsWindows, slashed;
+    show
+        homeFolder,
+        hostHasProgram,
+        hostIsLinux,
+        hostIsMacOS,
+        hostIsWindows,
+        slashed;
 
-/// Opens [path] in the app that owns it.
-Future<ProcessResult> openInHost(String path) => hostIsWindows
-    ? Process.run('explorer', [path.replaceAll('/', r'\')])
-    : Process.run('open', [path]);
+String _normalizeLocalPath(String path) {
+  final trimmed = path.trim();
+  if (trimmed.isEmpty) return trimmed;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  return File(trimmed).absolute.path;
+}
+
+/// Opens [path] in the app that owns it across macOS, Windows, and Linux.
+Future<ProcessResult> openInHost(String path) {
+  final resolved = _normalizeLocalPath(path);
+  if (hostIsWindows) {
+    return Process.run('explorer', [resolved.replaceAll('/', r'\')]);
+  }
+  if (hostIsLinux) {
+    return Process.run('xdg-open', [resolved]);
+  }
+  return Process.run('open', [resolved]);
+}
+
+List<String> _splitCommandWords(String raw) {
+  final out = <String>[];
+  final buf = StringBuffer();
+  String? quote;
+  for (var i = 0; i < raw.length; i++) {
+    final ch = raw[i];
+    if (quote != null) {
+      if (ch == quote) {
+        quote = null;
+      } else {
+        buf.write(ch);
+      }
+    } else if (ch == '"' || ch == "'") {
+      quote = ch;
+    } else if (ch.trim().isEmpty) {
+      if (buf.isNotEmpty) {
+        out.add(buf.toString());
+        buf.clear();
+      }
+    } else {
+      buf.write(ch);
+    }
+  }
+  if (buf.isNotEmpty) out.add(buf.toString());
+  return out;
+}
 
 bool _editorChecked = false;
 ({String name, List<String> command})? _cachedEditor;
@@ -19,7 +68,7 @@ bool _editorChecked = false;
       (Platform.environment['VISUAL'] ?? Platform.environment['EDITOR'] ?? '')
           .trim();
   if (env.isNotEmpty) {
-    final parts = env.split(RegExp(r'\s+'));
+    final parts = _splitCommandWords(env);
     if (parts.isNotEmpty && hostHasProgram(parts.first)) {
       final base = slashed(parts.first).split('/').last;
       return (name: base, command: parts);
@@ -69,15 +118,24 @@ bool _editorChecked = false;
 String externalEditorName() => _detectedEditor()?.name ?? 'Editor';
 
 /// Opens [path] in the detected external IDE, falling back to the OS default app.
-Future<ProcessResult> openInEditor(String path) {
+Future<ProcessResult> openInEditor(String path) async {
   final ed = _detectedEditor();
   if (ed == null) return openInHost(path);
-  return Process.run(ed.command.first, [...ed.command.skip(1), path]);
+  final resolved = File(path).absolute.path;
+  // Launch detached so blocking editors do not stall the caller, and allow
+  // Windows `.cmd` shims (`code.cmd`, `cursor.cmd`) via runInShell.
+  final proc = await Process.start(
+    ed.command.first,
+    [...ed.command.skip(1), resolved],
+    mode: ProcessStartMode.detached,
+    runInShell: hostIsWindows,
+  );
+  return ProcessResult(proc.pid, 0, '', '');
 }
 
 /// Opens the folder [path] in the Finder (Explorer on Windows), making it, and any folder above it, first if it is not
 /// there.
-Future<ProcessResult> openFolderInHost(String path) {
+Future<ProcessResult> openFolderInHost(String path) async {
   final folder = Directory(path)..createSync(recursive: true);
   return openInHost(folder.path);
 }
@@ -87,7 +145,9 @@ Future<String?> pickFolder({String prompt = 'Choose a folder'}) async {
   final raw = await getDirectoryPath(confirmButtonText: prompt);
   if (raw == null) return null;
   final path = slashed(raw.trim());
-  return path.isEmpty ? null : path.replaceFirst(RegExp(r'/$'), '');
+  if (path.isEmpty) return null;
+  if (path == '/' || RegExp(r'^[A-Za-z]:/$').hasMatch(path)) return path;
+  return path.replaceFirst(RegExp(r'/$'), '');
 }
 
 /// Asks the user to pick an existing file with the system dialog. Returns the path, or null if cancelled.

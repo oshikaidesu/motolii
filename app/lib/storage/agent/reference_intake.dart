@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart' show sha1;
+import 'package:motolii/storage/safe_http.dart' show fetchBoundedBytes;
 
 /// Matches common HTTP(S) URLs in free text.
 final _urlPattern = RegExp(r'https?://[^\s<>"\)\]]+', caseSensitive: false);
@@ -68,8 +69,12 @@ String? githubBlobToRawUrl(String raw) {
   final seg = uri.pathSegments;
   if (seg.length >= 5 && seg[2] == 'blob') {
     final owner = seg[0], repo = seg[1], ref = seg[3];
-    final rest = seg.sublist(4).join('/');
-    return 'https://raw.githubusercontent.com/$owner/$repo/$ref/$rest';
+    final rest = seg.sublist(4);
+    return Uri(
+      scheme: 'https',
+      host: 'raw.githubusercontent.com',
+      pathSegments: [owner, repo, ref, ...rest],
+    ).toString();
   }
   return null;
 }
@@ -228,8 +233,8 @@ ParsedTwitterPost? parseFxTwitterResponse(Map<String, dynamic> root) {
     if (rawText is Map<String, dynamic> && rawText['facets'] is List) {
       for (final f in rawText['facets'] as List) {
         if (f is Map<String, dynamic>) {
-          addLink(f['replacement'] as String?);
-          addLink(f['original'] as String?);
+          if (f['replacement'] case final String rep) addLink(rep);
+          if (f['original'] case final String orig) addLink(orig);
         }
       }
     }
@@ -246,14 +251,14 @@ ParsedTwitterPost? parseFxTwitterResponse(Map<String, dynamic> root) {
       if (media['videos'] is List) {
         for (final v in media['videos'] as List) {
           if (v is Map<String, dynamic>) {
-            final thumb = v['thumbnail_url'] as String?;
-            if (thumb != null &&
+            final thumb = v['thumbnail_url'];
+            if (thumb is String &&
                 thumb.isNotEmpty &&
                 !videoThumbs.contains(thumb)) {
               videoThumbs.add(thumb);
             }
-            final vu = v['url'] as String?;
-            if (vu != null && vu.isNotEmpty && !videoUrls.contains(vu)) {
+            final vu = v['url'];
+            if (vu is String && vu.isNotEmpty && !videoUrls.contains(vu)) {
               videoUrls.add(vu);
             }
           }
@@ -267,7 +272,9 @@ ParsedTwitterPost? parseFxTwitterResponse(Map<String, dynamic> root) {
   final quote = tweet['quote'];
   if (quote is Map<String, dynamic>) {
     collectTweet(quote);
-    final qa = quote['author'] as Map<String, dynamic>?;
+    final qa = quote['author'] is Map<String, dynamic>
+        ? quote['author'] as Map<String, dynamic>
+        : null;
     final qHandle = qa?['screen_name'] ?? '';
     final qText = '${quote['text'] ?? ''}'.trim();
     if (qText.isNotEmpty) {
@@ -277,7 +284,9 @@ ParsedTwitterPost? parseFxTwitterResponse(Map<String, dynamic> root) {
     }
   }
 
-  final author = tweet['author'] as Map<String, dynamic>?;
+  final author = tweet['author'] is Map<String, dynamic>
+      ? tweet['author'] as Map<String, dynamic>
+      : null;
   return (
     authorName: '${author?['name'] ?? ''}'.trim(),
     authorHandle: '${author?['screen_name'] ?? ''}'.trim(),
@@ -291,15 +300,19 @@ ParsedTwitterPost? parseFxTwitterResponse(Map<String, dynamic> root) {
   );
 }
 
+String _unescapeHtml(String s) => s
+    .replaceAll('&amp;', '&')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll(r'\u002F', '/')
+    .replaceAll(r'\/', '/')
+    .trim();
+
 /// Extracts the best high-resolution image URL from an HTML page (e.g. a
 /// Pinterest pin page's `og:image`, `twitter:image`, or `i.pinimg.com` URL).
 String? extractImageUrlFromHtml(String html) {
-  String? unescape(String s) => s
-      .replaceAll('&amp;', '&')
-      .replaceAll(r'\u002F', '/')
-      .replaceAll(r'\/', '/')
-      .trim();
-
   // Prefer original / 1200x / 736x Pinterest CDN assets embedded in pin markup.
   final pinMatches = RegExp(
     r'https://i\.pinimg\.com/(originals|1200x|736x)/[^\s"<>\\]+?\.(?:jpg|jpeg|png|webp)',
@@ -312,7 +325,7 @@ String? extractImageUrlFromHtml(String html) {
     final rank = tier == 'originals' ? 3 : (tier == '1200x' ? 2 : 1);
     if (rank > bestRank) {
       bestRank = rank;
-      bestPin = unescape(m.group(0)!);
+      bestPin = _unescapeHtml(m.group(0)!);
     }
   }
   if (bestPin != null) return bestPin;
@@ -335,8 +348,10 @@ String? extractImageUrlFromHtml(String html) {
   for (final p in metaPatterns) {
     final m = p.firstMatch(html);
     if (m != null) {
-      final candidate = unescape(m.group(1)!);
-      if (candidate != null && candidate.startsWith('http')) {
+      final candidate = _unescapeHtml(m.group(1)!);
+      final parsed = Uri.tryParse(candidate);
+      if (parsed != null &&
+          (parsed.scheme == 'http' || parsed.scheme == 'https')) {
         return candidate;
       }
     }
@@ -357,14 +372,7 @@ String? _extractMetaTag(String html, String prop) {
   ]) {
     final m = p.firstMatch(html);
     if (m != null) {
-      return m
-          .group(1)!
-          .replaceAll('&amp;', '&')
-          .replaceAll('&quot;', '"')
-          .replaceAll('&#39;', "'")
-          .replaceAll('&lt;', '<')
-          .replaceAll('&gt;', '>')
-          .trim();
+      return _unescapeHtml(m.group(1)!);
     }
   }
   return null;
@@ -858,7 +866,11 @@ Future<String?> _fetchCodeSnippetText(
   if (_parseGitHubRepoUrl(url) case final repo?) {
     final metaRes = await _getBytes(
       client,
-      Uri.parse('https://api.github.com/repos/${repo.owner}/${repo.repo}'),
+      Uri(
+        scheme: 'https',
+        host: 'api.github.com',
+        pathSegments: ['repos', repo.owner, repo.repo],
+      ),
       256 * 1024,
       timeout,
     );
@@ -873,8 +885,18 @@ Future<String?> _fetchCodeSnippetText(
         final branch = '${m['default_branch'] ?? 'main'}';
         final treeRes = await _getBytes(
           client,
-          Uri.parse(
-            'https://api.github.com/repos/${repo.owner}/${repo.repo}/git/trees/$branch?recursive=1',
+          Uri(
+            scheme: 'https',
+            host: 'api.github.com',
+            pathSegments: [
+              'repos',
+              repo.owner,
+              repo.repo,
+              'git',
+              'trees',
+              branch,
+            ],
+            queryParameters: const {'recursive': '1'},
           ),
           512 * 1024,
           timeout,
@@ -911,16 +933,21 @@ Future<String?> _fetchCodeSnippetText(
           if (prioritized.isNotEmpty) {
             buf.writeln('\nCandidate shader/code files:');
             for (final f in prioritized.take(25)) {
-              buf.writeln(
-                '- https://raw.githubusercontent.com/${repo.owner}/${repo.repo}/$branch/$f',
+              final rawFileUri = Uri(
+                scheme: 'https',
+                host: 'raw.githubusercontent.com',
+                pathSegments: [repo.owner, repo.repo, branch, ...f.split('/')],
               );
+              buf.writeln('- $rawFileUri');
             }
           }
           if (docFile != null) {
             final docRes = await _getBytes(
               client,
-              Uri.parse(
-                'https://raw.githubusercontent.com/${repo.owner}/${repo.repo}/$branch/$docFile',
+              Uri(
+                scheme: 'https',
+                host: 'raw.githubusercontent.com',
+                pathSegments: [repo.owner, repo.repo, branch, docFile],
               ),
               128 * 1024,
               timeout,
@@ -1036,8 +1063,11 @@ Future<String?> _discoverAuthorGitHubRepo(
   // 1. First check the author's own GitHub account (matches X handle == GH user).
   final res = await _getBytes(
     client,
-    Uri.parse(
-      'https://api.github.com/users/$authorHandle/repos?sort=updated&per_page=15',
+    Uri(
+      scheme: 'https',
+      host: 'api.github.com',
+      pathSegments: ['users', authorHandle, 'repos'],
+      queryParameters: const {'sort': 'updated', 'per_page': '15'},
     ),
     256 * 1024,
     timeout,
@@ -1138,47 +1168,22 @@ fetchReferenceImageFromUrl(
 
 Future<({List<int>? bytes, String contentType, Uri finalUri, String? error})>
 _getBytes(HttpClient client, Uri uri, int maxBytes, Duration timeout) async {
-  try {
-    final req = await client.getUrl(uri).timeout(timeout);
-    req.followRedirects = true;
-    req.maxRedirects = 6;
-    req.headers.set(
-      HttpHeaders.userAgentHeader,
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-    );
-    req.headers.set(
-      HttpHeaders.acceptHeader,
-      'application/json,image/avif,image/webp,image/png,image/jpeg,text/html;q=0.9,*/*;q=0.8',
-    );
-    final res = await req.close().timeout(timeout);
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      return (
-        bytes: null,
-        contentType: '',
-        finalUri: uri,
-        error: 'HTTP ${res.statusCode}',
-      );
-    }
-    final buf = <int>[];
-    await for (final chunk in res.timeout(timeout)) {
-      buf.addAll(chunk);
-      if (buf.length > maxBytes) {
-        return (
-          bytes: null,
-          contentType: '',
-          finalUri: uri,
-          error: 'Resource exceeds ${maxBytes ~/ (1024 * 1024)} MiB limit',
-        );
-      }
-    }
-    final ct = (res.headers.contentType?.mimeType ?? '').toLowerCase();
-    final finalUri = res.redirects.isNotEmpty
-        ? uri.resolveUri(res.redirects.last.location)
-        : uri;
-    return (bytes: buf, contentType: ct, finalUri: finalUri, error: null);
-  } catch (e) {
-    return (bytes: null, contentType: '', finalUri: uri, error: '$e');
-  }
+  final res = await fetchBoundedBytes(
+    uri,
+    client: client,
+    maxBytes: maxBytes,
+    timeout: timeout,
+    headers: const {
+      HttpHeaders.userAgentHeader: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      HttpHeaders.acceptHeader: 'application/json,image/avif,image/webp,image/png,image/jpeg,text/html;q=0.9,*/*;q=0.8',
+    },
+  );
+  return (
+    bytes: res.bytes,
+    contentType: res.contentType,
+    finalUri: res.finalUri,
+    error: res.error,
+  );
 }
 
 String _safeExt(String path) {
@@ -1189,6 +1194,7 @@ String _safeExt(String path) {
   return 'png';
 }
 
+/// Requires valid image magic bytes so HTML/error payloads are never saved as images.
 String? _extForMimeOrBytes(String mime, List<int> bytes, String path) {
   if (bytes.length >= 4) {
     if (bytes[0] == 0x89 &&
@@ -1210,15 +1216,6 @@ String? _extForMimeOrBytes(String mime, List<int> bytes, String path) {
         bytes[11] == 0x50) {
       return 'webp';
     }
-  }
-  if (mime.contains('png')) return 'png';
-  if (mime.contains('jpeg') || mime.contains('jpg')) return 'jpg';
-  if (mime.contains('webp')) return 'webp';
-  if (mime.contains('gif')) return 'gif';
-  final m = _imageExtPattern.firstMatch(path);
-  if (m != null) {
-    final e = m.group(1)!.toLowerCase();
-    return e == 'jpeg' ? 'jpg' : e;
   }
   return null;
 }
