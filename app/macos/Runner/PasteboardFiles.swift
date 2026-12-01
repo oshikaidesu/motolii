@@ -92,7 +92,8 @@ enum PasteboardFiles {
 
   fileprivate static func writeTemp(_ data: Data, ext: String) -> String? {
     let stamp = Int(Date().timeIntervalSince1970 * 1000)
-    let dir = (NSTemporaryDirectory() as NSString).appendingPathComponent("motolii_pasted_\(stamp)")
+    let nonce = UUID().uuidString.prefix(8)
+    let dir = (NSTemporaryDirectory() as NSString).appendingPathComponent("motolii_pasted_\(stamp)_\(nonce)")
     do {
       try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     } catch { return nil }

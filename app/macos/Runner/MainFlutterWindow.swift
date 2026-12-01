@@ -170,10 +170,20 @@ enum StageTexture {
         return
       }
       let frontName = a["front"] as? String ?? "motolii_front", framesName = a["frames"] as? String ?? "motolii_frames"
-      shared[frontName]?.stop()
-      shared[frontName] = nil
-      if let h = dlopen(lib, RTLD_NOW), let f = dlsym(h, frontName), let n = dlsym(h, framesName) {
-        let front = unsafeBitCast(f, to: FrontFn.self), frames = unsafeBitCast(n, to: FramesFn.self), inside = UnsafeMutableRawPointer(bitPattern: handle)
+      let inside = UnsafeMutableRawPointer(bitPattern: handle)
+      if let prevHandle = activeHandle, prevHandle != inside {
+        stopAllTextures()
+        if let prevLib = activeLib, let t = dlsym(prevLib, "motolii_finished") {
+          unsafeBitCast(t, to: FinishedFn.self)(prevHandle, { _ in }, nil)
+        }
+        activeHandle = nil
+        activeLib = nil
+      } else {
+        shared[frontName]?.stop()
+        shared[frontName] = nil
+      }
+      if let h = dlopen(lib, RTLD_NOLOAD | RTLD_NOW) ?? dlopen(lib, RTLD_NOW), let f = dlsym(h, frontName), let n = dlsym(h, framesName) {
+        let front = unsafeBitCast(f, to: FrontFn.self), frames = unsafeBitCast(n, to: FramesFn.self)
         activeLib = h
         activeHandle = inside
         shared[frontName] = LiveTexture(textures: registrar.textures, front: { front(inside) }, frames: { frames(inside) })
