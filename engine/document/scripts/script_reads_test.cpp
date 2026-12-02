@@ -20,6 +20,8 @@
 #include "document/evaluate/value_at.h"
 #include "document/scripts/expressions.h"
 #include "document/scripts/scripts.h"
+#include <thorvg.h>
+#include "stage/canvas/canvas_cache.h"
 
 namespace motolii {
 namespace {
@@ -378,6 +380,58 @@ TEST(ScriptReadsDoc, LiveP5SketchSupportsTraceContoursBlobsAndSampleImage) {
   EXPECT_DOUBLE_EQ(c1[0].x, 2.0);
   EXPECT_NEAR(c1[1].x, 0.55, 0.05);      // top blob tracked rightward cleanly!
   EXPECT_LT(c1[3].x, 0.1);               // (50, 60) is now black background
+}
+
+TEST(ScriptReadsDoc, PathDistancePrefersDeformedShapeOverPlainPrimitive) {
+  static std::once_flag tvgOnce;
+  std::call_once(tvgOnce, [] { tvg::Initializer::init(0); });
+
+  MiniDoc doc;
+  doc.Say(1, "kind", "shape");
+  doc.Say(1, "name", "Deformed");
+
+  // `plain` is a small centered square [40..60]x[40..60] inside 100x100, while
+  // `shape` is deformed to fill [5..95]x[5..95] (so stage point (0.35, 0) is
+  // OUTSIDE plain yet INSIDE the deformed shape).
+  Canvas2D canvas{};
+  canvas.plainHigh = 100.f;
+  canvas.wideBy = 1.f;
+  canvas.ownHalf = {0.5f, 0.5f};
+  canvas.plain = {tvg::PathCommand::MoveTo, tvg::PathCommand::LineTo,
+                  tvg::PathCommand::LineTo, tvg::PathCommand::LineTo,
+                  tvg::PathCommand::Close};
+  canvas.plainAt = {{40.f, 40.f}, {60.f, 40.f}, {60.f, 60.f}, {40.f, 60.f}};
+  tvg::Shape* deformed = tvg::Shape::gen();
+  deformed->moveTo(5.f, 5.f);
+  deformed->lineTo(95.f, 5.f);
+  deformed->lineTo(95.f, 95.f);
+  deformed->lineTo(5.f, 95.f);
+  deformed->close();
+  canvas.shape = deformed;
+  doc.d->on_stage.shown[1].drawn = &canvas;
+
+  TempJs reader("deformed_sdf_reader", R"js(
+    function each(i, n, t, k) {
+      const r = layer("Deformed").distanceToPath([0.35, 0.0], t);
+      return { x: r.distance, y: r.inside ? 1 : 0 };
+    }
+  )js");
+  doc.Say(2, "kind", "shape");
+  doc.Say(2, "script", reader.path.generic_string().c_str());
+
+  DocScript* sc = doc_script_of(*doc.d, reader.path.generic_string());
+  ASSERT_NE(sc, nullptr);
+  ASSERT_NE(sc->run, nullptr);
+  ASSERT_TRUE(sc->run->ok()) << sc->run->trouble();
+
+  const auto copies = doc_copies_laid(*doc.d, 2, 1, 0.0);
+  ASSERT_EQ(copies.size(), 1u);
+  // Point (0.35, 0) is inside [5..95] -> negative signed distance (~ -0.10).
+  EXPECT_LT(copies[0].x, -0.05);
+  EXPECT_DOUBLE_EQ(copies[0].y, 1.0);
+
+  doc.d->on_stage.shown.erase(1);
+  tvg::Paint::rel(deformed);
 }
 
 }  // namespace

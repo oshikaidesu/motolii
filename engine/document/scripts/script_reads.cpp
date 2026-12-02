@@ -137,6 +137,20 @@ bool layer_path_data(Doc& d, int layer, const tvg::PathCommand** cmds,
     *sheetH = b->sheetHigh;
     return *cmdsCnt > 0 && *ptsCnt > 0;
   }
+  // Prefer `b->shape` so live path deformations (bloat, zigzag, rough, offset,
+  // round, boolean) are reflected in distanceToPath(), pathPoints(), and
+  // vector_layer_pixels().
+  if (b->shape && b->plainHigh > 0.f) {
+    b->shape->path(cmds, cmdsCnt, pts, ptsCnt);
+    if (*cmds && *pts && *cmdsCnt > 0 && *ptsCnt > 0) {
+      float2 half{0.5f};
+      doc_half(d, layer, &half);
+      *pathW = b->plainHigh * (b->wideBy > 0.f ? b->wideBy : 1.f);
+      *pathH = b->plainHigh;
+      *sheetH = std::max(1e-4, 2.0 * (double)half.y);
+      return true;
+    }
+  }
   if (!b->plain.empty() && !b->plainAt.empty() && b->plainHigh > 0.f) {
     *cmds = b->plain.data(), *cmdsCnt = (uint32_t)b->plain.size();
     *pts = b->plainAt.data(), *ptsCnt = (uint32_t)b->plainAt.size();
@@ -167,10 +181,16 @@ std::shared_ptr<const ImagePixels> vector_layer_pixels(Doc& d, int layer) {
   const uint8_t r = (uint8_t)((hex >> 16) & 255);
   const uint8_t g = (uint8_t)((hex >> 8) & 255);
   const uint8_t b = (uint8_t)(hex & 255);
+  const uint32_t mid = ptsCnt / 2;
   const uint64_t key =
-      ((uint64_t)layer << 32) ^ ((uint64_t)ptsCnt << 16) ^
-      ((uint64_t)cmdsCnt << 8) ^ (uint64_t)(hex & 0xffffff) ^
-      (uint64_t)(ptsCnt ? std::llround(pts[0].x * 100.0) : 0);
+      (uint64_t)reinterpret_cast<uintptr_t>(&d) ^ ((uint64_t)layer << 32) ^
+      ((uint64_t)ptsCnt << 16) ^ ((uint64_t)cmdsCnt << 8) ^
+      (uint64_t)(hex & 0xffffff) ^
+      (ptsCnt ? ((uint64_t)std::llround(pts[0].x * 100.0) * 1315423911ull ^
+                 (uint64_t)std::llround(pts[0].y * 100.0) * 2654435761ull ^
+                 (uint64_t)std::llround(pts[mid].x * 100.0) * 97531ull ^
+                 (uint64_t)std::llround(pts[mid].y * 100.0) * 31337ull)
+              : 0ull);
   static std::mutex lock;
   static std::map<int, std::pair<uint64_t, std::shared_ptr<const ImagePixels>>>
       cache;
