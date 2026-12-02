@@ -228,6 +228,38 @@ std::vector<PathOpStep> doc_path_op_steps(Doc& d, int layer, double now,
   return steps;
 }
 
+PathDeform doc_path_deform(Doc& d, int layer, double at, float3* trimOut) {
+  PathDeform out;
+  float3 trim{};
+  out.steps = doc_path_op_steps(d, layer, at, trim);
+  if (trimOut) *trimOut = trim;
+  out.round = (float)doc_number(d, layer, "round", at, 0);
+  out.bloat = (float)doc_number(d, layer, "bloat", at, 0);
+  out.zigzag = (float)doc_number(d, layer, "zigzag", at, 0);
+  out.ridges = (float)doc_number(d, layer, "zigzag_ridges", at, 5);
+  out.smooth = (float)doc_number(d, layer, "zigzag_smooth", at, 0);
+  out.offset = (float)doc_number(d, layer, "offset", at, 0);
+  const float rgh = (float)doc_number(d, layer, "rough", at, 0);
+  const float rgd = (float)doc_number(d, layer, "rough_detail", at, 0.03);
+  const float rgs = (float)doc_number(d, layer, "rough_seed", at, 0);
+  const float rsp = std::round((float)doc_number(d, layer, "resample", at, 0));
+  const float vox = (float)doc_number(d, layer, "voxel", at, 0);
+  const float psm = (float)doc_number(d, layer, "path_smooth", at, 0);
+  if (out.steps.empty() &&
+      (rgh > 0.f || rsp >= 2.f || vox > 0.f || psm > 0.f)) {
+    if (psm > 0.f) out.steps.push_back({7, psm, 0.f, 0.f});
+    if (rsp >= 2.f) out.steps.push_back({5, rsp, 0.f, 0.f});
+    if (out.round > 0.f) out.steps.push_back({0, out.round, 0.f, 0.f});
+    if (out.bloat != 0.f) out.steps.push_back({1, out.bloat, 0.f, 0.f});
+    if (out.zigzag != 0.f)
+      out.steps.push_back({2, out.zigzag, out.ridges, out.smooth});
+    if (out.offset != 0.f) out.steps.push_back({3, out.offset, 0.f, 0.f});
+    if (rgh > 0.f) out.steps.push_back({4, rgh, rgd, rgs});
+    if (vox > 0.f) out.steps.push_back({6, vox, 0.f, 0.f});
+  }
+  return out;
+}
+
 // A shape cut into triangles is cut again when its path changed.
 void evaluate_cut_shape(Doc& d, int layer, DocShownLayer& t, double now) {
   if (!(t.drawn && t.drawn->cut)) return;

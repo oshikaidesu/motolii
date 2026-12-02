@@ -492,5 +492,60 @@ TEST(ScriptReadsDoc, PathDistanceSlicesIndividualSplitLetterCopies) {
   tvg::Paint::rel(glyphs);
 }
 
+TEST(ScriptReadsDoc, PathDistanceEvaluatesKeyframedDeformationAtArbitraryTime) {
+  static std::once_flag tvgOnce;
+  std::call_once(tvgOnce, [] { tvg::Initializer::init(0); });
+
+  MiniDoc doc;
+  doc.Say(1, "kind", "shape");
+  doc.Say(1, "name", "Morph");
+  // Offset grows the square outward from 0.0 at t=0 to +0.25 at t=1.
+  doc.Put(1, "offset", 0.0, 0.0);
+  doc.Put(1, "offset", 0.25, 1.0);
+
+  // Plain square [30..70]x[30..70] inside 100x100 (stage [-0.2..0.2]).
+  Canvas2D canvas{};
+  canvas.plainHigh = 100.f;
+  canvas.plainSide = 100.f;
+  canvas.wideBy = 1.f;
+  canvas.ownHalf = {0.5f, 0.5f};
+  canvas.plain = {tvg::PathCommand::MoveTo, tvg::PathCommand::LineTo,
+                  tvg::PathCommand::LineTo, tvg::PathCommand::LineTo,
+                  tvg::PathCommand::Close};
+  canvas.plainAt = {{30.f, 30.f}, {70.f, 30.f}, {70.f, 70.f}, {30.f, 70.f}};
+  tvg::Shape* s0 = tvg::Shape::gen();
+  s0->appendPath(canvas.plain.data(), (uint32_t)canvas.plain.size(),
+                 canvas.plainAt.data(), (uint32_t)canvas.plainAt.size());
+  canvas.shape = s0;
+  doc.d->on_stage.shown[1].drawn = &canvas;
+
+  TempJs reader("time_deform_sdf_reader", R"js(
+    function each(i, n, t, k) {
+      const L = layer("Morph");
+      // Point (0.32, 0) is outside at t=0 (half-width 0.20) and inside at t=1
+      // (offset +0.25 -> half-width ~0.45), even though canvas.shape is at t=0.
+      const r = L.distanceToPath([0.32, 0.0], i === 0 ? 0.0 : 1.0);
+      return { x: r.distance, y: r.inside ? 1 : 0 };
+    }
+  )js");
+  doc.Say(2, "kind", "shape");
+  doc.Say(2, "script", reader.path.generic_string().c_str());
+
+  DocScript* sc = doc_script_of(*doc.d, reader.path.generic_string());
+  ASSERT_NE(sc, nullptr);
+  ASSERT_NE(sc->run, nullptr);
+  ASSERT_TRUE(sc->run->ok()) << sc->run->trouble();
+
+  const auto copies = doc_copies_laid(*doc.d, 2, 2, 0.0);
+  ASSERT_EQ(copies.size(), 2u);
+  EXPECT_GT(copies[0].x, 0.05);
+  EXPECT_DOUBLE_EQ(copies[0].y, 0.0);
+  EXPECT_LT(copies[1].x, -0.05);
+  EXPECT_DOUBLE_EQ(copies[1].y, 1.0);
+
+  doc.d->on_stage.shown.erase(1);
+  tvg::Paint::rel(s0);
+}
+
 }  // namespace
 }  // namespace motolii

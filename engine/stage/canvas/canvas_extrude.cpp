@@ -473,31 +473,132 @@ bool canvas_silhouette_polygons(const Canvas2D* d, int copy, float aboutX,
   return silhouette_polygons_from_raw(d, raw, copy, aboutX, aboutY, outPolys);
 }
 
-bool canvas_silhouette_polygons_bent(
-    const Canvas2D* d, int copy, float aboutX, float aboutY, float round,
-    float bloat, float zigzag, float ridges, float smooth, float offset,
-    const std::vector<PathOpStep>& steps,
-    std::vector<std::vector<float2>>& outPolys) {
-  outPolys.clear();
-  if (!d) return false;
-  const std::array<float, 12> is{round,  bloat, zigzag, ridges, smooth, offset,
-                                 0.f,    0.f,   0.f,    0.f,    0.f,    0.f};
-  if (d->cut || d->plain.empty() || d->plainAt.empty() ||
-      (is == d->bent && steps == d->bentSteps))
-    return canvas_silhouette_polygons(d, copy, aboutX, aboutY, outPolys);
-  tvg::Shape* probe = tvg::Shape::gen();
+namespace {
+bool slice_path_commands(const Canvas2D* d, int copy,
+                         const tvg::PathCommand* cmds, uint32_t cmdsCnt,
+                         const tvg::Point* pts, uint32_t ptsCnt, double pathW,
+                         double pathH, std::vector<tvg::PathCommand>& outCmds,
+                         std::vector<tvg::Point>& outPts) {
+  if (!d || copy < 0 || (size_t)copy >= d->letters.size()) return false;
+  const float2 cut = d->letters[(size_t)copy];
+  const bool vertical = d->lettersDown;
+  const double lo = (double)cut.x * (vertical ? pathH : pathW);
+  const double hi = (double)cut.y * (vertical ? pathH : pathW);
+  const double pad = std::max(0.01 * (hi - lo), 1e-3);
+  outCmds.clear();
+  outPts.clear();
+  size_t c = 0, p = 0;
+  while (c < cmdsCnt) {
+    const size_t cStart = c, pStart = p;
+    double minCoord = 1e18, maxCoord = -1e18;
+    bool first = true;
+    while (c < cmdsCnt) {
+      const tvg::PathCommand cmd = cmds[c];
+      if (!first && cmd == tvg::PathCommand::MoveTo) break;
+      first = false;
+      ++c;
+      const size_t need = cmd == tvg::PathCommand::CubicTo ? 3
+                          : (cmd == tvg::PathCommand::MoveTo ||
+                             cmd == tvg::PathCommand::LineTo)
+                              ? 1
+                              : 0;
+      for (size_t k = 0; k < need && p < ptsCnt; ++k, ++p) {
+        const double v = vertical ? (double)pts[p].y : (double)pts[p].x;
+        minCoord = std::min(minCoord, v);
+        maxCoord = std::max(maxCoord, v);
+      }
+      if (cmd == tvg::PathCommand::Close) break;
+    }
+    const double mid = 0.5 * (minCoord + maxCoord);
+    if (p > pStart && mid >= lo - pad && mid <= hi + pad) {
+      outCmds.insert(outCmds.end(), cmds + cStart, cmds + c);
+      outPts.insert(outPts.end(), pts + pStart, pts + p);
+    }
+  }
+  return !outCmds.empty() && !outPts.empty();
+}
+
+void bend_probe_shape(tvg::Shape* probe, const Canvas2D* d,
+                      const PathDeform& deform) {
   const float high = d->plainHigh, side = d->plainSide;
-  if (!steps.empty()) {
-    apply_path_steps(probe, d->plain, d->plainAt, steps, side, high, d->fine);
+  if (!deform.steps.empty()) {
+    apply_path_steps(probe, d->plain, d->plainAt, deform.steps, side, high,
+                     d->fine);
   } else {
     tvg_bend(probe, d->plain.data(), (uint32_t)d->plain.size(),
              d->plainAt.data(), (uint32_t)d->plainAt.size(),
-             std::clamp(is[0], 0.f, 0.5f) * side,
-             100.f * std::clamp(is[1], -4.f, 4.f),
-             std::clamp(is[2], -4.f, 4.f) * high,
-             (int)std::clamp(is[3], 0.f, 100.f), is[4] > 0.5f,
-             std::clamp(is[5], -4.f, 4.f) * high, d->fine);
+             std::clamp(deform.round, 0.f, 0.5f) * side,
+             100.f * std::clamp(deform.bloat, -4.f, 4.f),
+             std::clamp(deform.zigzag, -4.f, 4.f) * high,
+             (int)std::clamp(deform.ridges, 0.f, 100.f), deform.smooth > 0.5f,
+             std::clamp(deform.offset, -4.f, 4.f) * high, d->fine);
   }
+}
+}  // namespace
+
+bool canvas_path_at(const Canvas2D* d, const PathDeform& deform, int copy,
+                    std::vector<tvg::PathCommand>& outCmds,
+                    std::vector<tvg::Point>& outPts, double* pathW,
+                    double* pathH, double* sheetH) {
+  outCmds.clear();
+  outPts.clear();
+  if (!d || d->plainHigh <= 0.f) return false;
+  const tvg::PathCommand* cmds = nullptr;
+  const tvg::Point* pts = nullptr;
+  uint32_t cmdsCnt = 0, ptsCnt = 0;
+  tvg::Shape* probe = nullptr;
+  if (d->cut && d->outline && d->sheetHigh > 0.f) {
+    d->outline->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
+    *pathW = d->cutW;
+    *pathH = d->plainHigh;
+    *sheetH = d->sheetHigh;
+  } else {
+    if (!d->plain.empty() && !d->plainAt.empty() &&
+        !deform.matches(d->bent, d->bentSteps)) {
+      probe = tvg::Shape::gen();
+      bend_probe_shape(probe, d, deform);
+      probe->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
+    } else if (d->shape) {
+      d->shape->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
+    }
+    if ((!cmds || !pts || cmdsCnt == 0 || ptsCnt == 0) && !d->plain.empty() &&
+        !d->plainAt.empty()) {
+      cmds = d->plain.data();
+      cmdsCnt = (uint32_t)d->plain.size();
+      pts = d->plainAt.data();
+      ptsCnt = (uint32_t)d->plainAt.size();
+    }
+    *pathW = d->plainHigh * (d->wideBy > 0.f ? d->wideBy : 1.f);
+    *pathH = d->plainHigh;
+    *sheetH = std::max(1e-4, 2.0 * (double)d->ownHalf.y);
+  }
+  bool ok = false;
+  if (cmds && pts && cmdsCnt > 0 && ptsCnt > 0) {
+    if (copy >= 0 && (size_t)copy < d->letters.size()) {
+      ok = slice_path_commands(d, copy, cmds, cmdsCnt, pts, ptsCnt, *pathW,
+                               *pathH, outCmds, outPts);
+    }
+    if (!ok) {
+      outCmds.assign(cmds, cmds + cmdsCnt);
+      outPts.assign(pts, pts + ptsCnt);
+      ok = true;
+    }
+  }
+  if (probe) tvg::Paint::rel(probe);
+  return ok;
+}
+
+bool canvas_silhouette_polygons_bent(
+    const Canvas2D* d, int copy, float aboutX, float aboutY,
+    const PathDeform& deform,
+    std::vector<std::vector<float2>>& outPolys) {
+  outPolys.clear();
+  if (!d) return false;
+  if (d->cut || d->plain.empty() || d->plainAt.empty() ||
+      deform.matches(d->bent, d->bentSteps))
+    return canvas_silhouette_polygons(d, copy, aboutX, aboutY, outPolys);
+  tvg::Shape* probe = tvg::Shape::gen();
+  bend_probe_shape(probe, d, deform);
   std::vector<std::vector<float>> raw;
   const bool got = contours_from_shape(d, probe, raw);
   tvg::Paint::rel(probe);

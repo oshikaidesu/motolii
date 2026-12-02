@@ -13,6 +13,7 @@
 
 #include <thorvg.h>
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -187,6 +188,37 @@ bool apply_path_steps(tvg::Shape* outShape,
                       std::vector<tvg::Point> pathAt,
                       const std::vector<PathOpStep>& steps, float side,
                       float high, float fine);
+
+// Evaluated vector path deformation state for a layer at one point in time.
+// Shared across rendering (`evaluate_layers`), Jolt physics (`bodies`), and
+// script path queries (`script_reads`) so all three see identical geometry.
+struct PathDeform {
+  float round = 0.f, bloat = 0.f, zigzag = 0.f, ridges = 5.f, smooth = 0.f,
+        offset = 0.f;
+  std::vector<PathOpStep> steps;
+
+  std::array<float, 12> bent_array() const {
+    return {round, bloat, zigzag, ridges, smooth, offset,
+            0.f,   0.f,   0.f,    0.f,    0.f,    0.f};
+  }
+  bool is_identity() const {
+    return round == 0.f && bloat == 0.f && zigzag == 0.f && offset == 0.f &&
+           steps.empty();
+  }
+  bool matches(const std::array<float, 12>& bent,
+               const std::vector<PathOpStep>& bentSteps) const {
+    if (steps != bentSteps) return false;
+    const bool bentIdentity = bent[0] == 0.f && bent[1] == 0.f &&
+                              bent[2] == 0.f && bent[5] == 0.f &&
+                              bentSteps.empty();
+    if (is_identity() && bentIdentity) return true;
+    if (round != bent[0] || bloat != bent[1] || zigzag != bent[2] ||
+        offset != bent[5])
+      return false;
+    if (zigzag != 0.f && (ridges != bent[3] || smooth != bent[4])) return false;
+    return true;
+  }
+};
 
 // Applies After Effects' path operators with ThorVG and replaces the contents
 // of `shape` with the result. `round` rounds the corners, as a fraction of the

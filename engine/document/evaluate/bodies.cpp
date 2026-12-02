@@ -195,44 +195,20 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
       const auto shownIt = d.on_stage.shown.find(layer);
       const Canvas2D* drawn =
           shownIt != d.on_stage.shown.end() ? shownIt->second.drawn : nullptr;
-      float rnd = 0.f, blt = 0.f, zig = 0.f, rdg = 5.f, smz = 0.f, off = 0.f;
-      std::vector<PathOpStep> opSteps;
+      PathDeform deform;
       uint64_t deformHash = 0;
       if (drawn && !drawn->cut && !drawn->plain.empty() &&
           !drawn->plainAt.empty()) {
-        math::float3 trim{};
-        opSteps = doc_path_op_steps(d, layer, at, trim);
-        rnd = (float)doc_number(d, layer, "round", at, 0);
-        blt = (float)doc_number(d, layer, "bloat", at, 0);
-        zig = (float)doc_number(d, layer, "zigzag", at, 0);
-        rdg = (float)doc_number(d, layer, "zigzag_ridges", at, 5);
-        smz = (float)doc_number(d, layer, "zigzag_smooth", at, 0);
-        off = (float)doc_number(d, layer, "offset", at, 0);
-        const float rgh = (float)doc_number(d, layer, "rough", at, 0);
-        const float rgd = (float)doc_number(d, layer, "rough_detail", at, 0.03);
-        const float rgs = (float)doc_number(d, layer, "rough_seed", at, 0);
-        const float rsp =
-            std::round((float)doc_number(d, layer, "resample", at, 0));
-        const float vox = (float)doc_number(d, layer, "voxel", at, 0);
-        const float psm = (float)doc_number(d, layer, "path_smooth", at, 0);
-        if (opSteps.empty() &&
-            (rgh > 0.f || rsp >= 2.f || vox > 0.f || psm > 0.f)) {
-          if (psm > 0.f) opSteps.push_back({7, psm, 0.f, 0.f});
-          if (rsp >= 2.f) opSteps.push_back({5, rsp, 0.f, 0.f});
-          if (rnd > 0.f) opSteps.push_back({0, rnd, 0.f, 0.f});
-          if (blt != 0.f) opSteps.push_back({1, blt, 0.f, 0.f});
-          if (zig != 0.f) opSteps.push_back({2, zig, rdg, smz});
-          if (off != 0.f) opSteps.push_back({3, off, 0.f, 0.f});
-          if (rgh > 0.f) opSteps.push_back({4, rgh, rgd, rgs});
-          if (vox > 0.f) opSteps.push_back({6, vox, 0.f, 0.f});
-        }
+        deform = doc_path_deform(d, layer, at);
         uint64_t dh = kFnv1aOffset;
         const auto mix_f = [&](float v) {
           const int32_t q = (int32_t)std::lround((double)v * 1000.0);
           dh = fnv1a64(&q, sizeof q, dh);
         };
-        for (float v : {rnd, blt, zig, rdg, smz, off}) mix_f(v);
-        for (const PathOpStep& st : opSteps) {
+        for (float v : {deform.round, deform.bloat, deform.zigzag,
+                        deform.ridges, deform.smooth, deform.offset})
+          mix_f(v);
+        for (const PathOpStep& st : deform.steps) {
           dh = fnv1a64(&st.kind, sizeof st.kind, dh);
           mix_f(st.a), mix_f(st.b), mix_f(st.c);
         }
@@ -293,9 +269,8 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
             if (it == silhouetteCache.end()) {
               std::vector<std::vector<math::float2>> polys;
               const int copyIdx = (size_t)i < drawn->letters.size() ? i : -1;
-              canvas_silhouette_polygons_bent(
-                  drawn, copyIdx, (float)box.about_x, (float)box.about_y, rnd,
-                  blt, zig, rdg, smz, off, opSteps, polys);
+              canvas_silhouette_polygons_bent(drawn, copyIdx, (float)box.about_x,
+                                              (float)box.about_y, deform, polys);
               it = silhouetteCache.emplace(key, std::move(polys)).first;
             }
             const double scaleX = sx * plane.size_x * plane.wide / b.metre;

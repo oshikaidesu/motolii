@@ -63,12 +63,20 @@ bool canvas_silhouette_polygons(
     const Canvas2D* d, int copy, float aboutX, float aboutY,
     std::vector<std::vector<filament::math::float2>>& outPolys);
 
+// Extracts the layer's vector path commands and points at an arbitrary
+// `PathDeform` state (reusing `d->outline`/`d->shape` when `deform` matches
+// `d->bent`, otherwise evaluating on a temporary CPU shape without mutating
+// `d`), optionally sliced to split-letter copy `copy >= 0`.
+bool canvas_path_at(const Canvas2D* d, const PathDeform& deform, int copy,
+                    std::vector<tvg::PathCommand>& outCmds,
+                    std::vector<tvg::Point>& outPts, double* pathW,
+                    double* pathH, double* sheetH);
+
 // Same as `canvas_silhouette_polygons`, evaluating the layer's path
 // deformations at an arbitrary solve time without mutating `d->shape`.
 bool canvas_silhouette_polygons_bent(
-    const Canvas2D* d, int copy, float aboutX, float aboutY, float round,
-    float bloat, float zigzag, float ridges, float smooth, float offset,
-    const std::vector<PathOpStep>& steps,
+    const Canvas2D* d, int copy, float aboutX, float aboutY,
+    const PathDeform& deform,
     std::vector<std::vector<filament::math::float2>>& outPolys);
 
 }  // namespace motolii
