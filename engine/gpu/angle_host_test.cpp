@@ -7,9 +7,14 @@
 #include <webgpu/webgpu.h>
 
 #include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
+#include "gpu/angle_prelude.h"
 #include "gpu/dawn_host.h"
 #include "gpu/dawn_pass.h"
 
@@ -154,6 +159,83 @@ void main() {
   EXPECT_NEAR(px[1], 204, 4);
   EXPECT_NEAR(px[2], 102, 4);
   EXPECT_EQ(px[3], 255);
+}
+
+TEST(AngleHost, CompilesRealShelfIsfCorpusWithoutTranslation) {
+  std::string err;
+  auto angle = AngleHost::create(&err);
+  ASSERT_NE(angle, nullptr) << err;
+
+  // Locate shelves/effects relative to repo root.
+  std::filesystem::path effects_dir =
+      std::filesystem::current_path() / "shelves" / "effects";
+  if (!std::filesystem::exists(effects_dir)) {
+    effects_dir =
+        std::filesystem::current_path().parent_path() / "shelves" / "effects";
+  }
+  if (!std::filesystem::exists(effects_dir)) {
+    effects_dir = "/Users/member_ottoto/motolii/shelves/effects";
+  }
+  ASSERT_TRUE(std::filesystem::exists(effects_dir));
+
+  int total = 0, passed = 0, failed = 0, with_vs = 0;
+  std::vector<std::string> sample_errors;
+  for (const auto& entry :
+       std::filesystem::recursive_directory_iterator(effects_dir)) {
+    if (!entry.is_regular_file() || entry.path().extension() != ".fs") continue;
+    std::string raw_vs;
+    auto vs_path = std::filesystem::path(entry.path()).replace_extension(".vs");
+    if (std::filesystem::exists(vs_path)) {
+      std::ifstream vin(vs_path);
+      std::ostringstream vss;
+      vss << vin.rdbuf();
+      raw_vs = vss.str();
+      ++with_vs;
+    }
+    ++total;
+    std::ifstream in(entry.path());
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    const std::string raw_fs = ss.str();
+    AnglePreparedGlsl prep;
+    std::string perr;
+    if (!angle_prepare_glsl(raw_fs, prep, &perr, /*prefer_es300=*/true, raw_vs)) {
+      ++failed;
+      if (sample_errors.size() < 25)
+        sample_errors.push_back(entry.path().filename().string() + " [prep]: " +
+                                perr);
+      continue;
+    }
+    const char* vs_cstr =
+        prep.vertex_source.empty() ? nullptr : prep.vertex_source.c_str();
+    auto prog = angle->compile_program(vs_cstr, prep.source.c_str(), &perr);
+    if (!prog && prep.is_es300) {
+      AnglePreparedGlsl prep100;
+      if (angle_prepare_glsl(raw_fs, prep100, nullptr, /*prefer_es300=*/false,
+                             raw_vs)) {
+        std::string err100;
+        const char* vs100 = prep100.vertex_source.empty()
+                                ? nullptr
+                                : prep100.vertex_source.c_str();
+        prog = angle->compile_program(vs100, prep100.source.c_str(), &err100);
+        // Keep the ES 3.00 error when ES 1.00 also fails, since ES 3.00 is primary.
+      }
+    }
+    if (!prog) {
+      ++failed;
+      if (sample_errors.size() < 25) {
+        std::string first_line = perr.substr(0, perr.find('\n'));
+        sample_errors.push_back(entry.path().filename().string() + ": " +
+                                first_line);
+      }
+    } else {
+      ++passed;
+    }
+  }
+  std::printf("[ANGLE ISF Corpus] passed=%d / total=%d (failed=%d, with_vs=%d)\n",
+              passed, total, failed, with_vs);
+  for (const auto& e : sample_errors) std::printf("  FAIL: %s\n", e.c_str());
+  EXPECT_GE(passed, 405);
 }
 #endif
 

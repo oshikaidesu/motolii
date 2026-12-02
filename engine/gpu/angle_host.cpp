@@ -27,8 +27,13 @@ namespace {
 constexpr const char* kVsEs100 = R"(
 attribute vec2 a_pos;
 varying vec2 v_uv;
+varying vec2 isf_FragNormCoord;
+varying vec2 vv_FragNormCoord;
 void main() {
-  v_uv = a_pos * 0.5 + 0.5;
+  vec2 uv = a_pos * 0.5 + 0.5;
+  v_uv = uv;
+  isf_FragNormCoord = uv;
+  vv_FragNormCoord = uv;
   gl_Position = vec4(a_pos, 0.0, 1.0);
 }
 )";
@@ -36,8 +41,13 @@ void main() {
 constexpr const char* kVsEs300 = R"(#version 300 es
 in vec2 a_pos;
 out vec2 v_uv;
+out vec2 isf_FragNormCoord;
+out vec2 vv_FragNormCoord;
 void main() {
-  v_uv = a_pos * 0.5 + 0.5;
+  vec2 uv = a_pos * 0.5 + 0.5;
+  v_uv = uv;
+  isf_FragNormCoord = uv;
+  vv_FragNormCoord = uv;
   gl_Position = vec4(a_pos, 0.0, 1.0);
 }
 )";
@@ -397,8 +407,8 @@ std::unique_ptr<AngleSharedSurface> AngleHost::create_shared_surface(
       new AngleSharedSurface(std::move(s)));
 }
 
-std::unique_ptr<AngleProgram> AngleHost::compile_fragment(
-    const char* fragment_glsl, std::string* error) {
+std::unique_ptr<AngleProgram> AngleHost::compile_program(
+    const char* vertex_glsl, const char* fragment_glsl, std::string* error) {
   if (!impl_ || !fragment_glsl || !*fragment_glsl) {
     if (error) *error = "empty GLSL source";
     return nullptr;
@@ -409,7 +419,9 @@ std::unique_ptr<AngleProgram> AngleHost::compile_fragment(
   }
 
   const bool es3 = is_es300_source(fragment_glsl);
-  GLuint vs = compile_shader(GL_VERTEX_SHADER, es3 ? kVsEs300 : kVsEs100, error);
+  const char* vs_src =
+      (vertex_glsl && *vertex_glsl) ? vertex_glsl : (es3 ? kVsEs300 : kVsEs100);
+  GLuint vs = compile_shader(GL_VERTEX_SHADER, vs_src, error);
   if (!vs) return nullptr;
   GLuint fs = compile_shader(GL_FRAGMENT_SHADER, fragment_glsl, error);
   if (!fs) {
@@ -462,6 +474,11 @@ std::unique_ptr<AngleProgram> AngleHost::compile_fragment(
   }
 
   return std::unique_ptr<AngleProgram>(new AngleProgram(std::move(p)));
+}
+
+std::unique_ptr<AngleProgram> AngleHost::compile_fragment(
+    const char* fragment_glsl, std::string* error) {
+  return compile_program(nullptr, fragment_glsl, error);
 }
 
 bool AngleHost::draw(
@@ -563,6 +580,12 @@ std::shared_ptr<AngleHost> AngleHost::create(std::string* error) {
 }
 std::unique_ptr<AngleSharedSurface> AngleHost::create_shared_surface(
     const DawnHost&, uint32_t, uint32_t, std::string* error) {
+  if (error) *error = "Google ANGLE is not enabled in this build";
+  return nullptr;
+}
+std::unique_ptr<AngleProgram> AngleHost::compile_program(const char*,
+                                                         const char*,
+                                                         std::string* error) {
   if (error) *error = "Google ANGLE is not enabled in this build";
   return nullptr;
 }

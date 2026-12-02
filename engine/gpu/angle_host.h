@@ -85,8 +85,12 @@ class AngleHost {
       const DawnHost& dawn, uint32_t w, uint32_t h,
       std::string* error = nullptr);
 
-  // Compiles an unmodified GLSL ES 1.00 or 3.00 fragment shader on ANGLE and
-  // reflects its active uniforms via standard glGetActiveUniform.
+  // Compiles unmodified GLSL ES 1.00 or 3.00 shaders on ANGLE and reflects
+  // active uniforms via standard glGetActiveUniform. Pass nullptr for
+  // `vertex_glsl` to use the built-in fullscreen triangle vertex shader.
+  std::unique_ptr<AngleProgram> compile_program(
+      const char* vertex_glsl, const char* fragment_glsl,
+      std::string* error = nullptr);
   std::unique_ptr<AngleProgram> compile_fragment(
       const char* fragment_glsl, std::string* error = nullptr);
 

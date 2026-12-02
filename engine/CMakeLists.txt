@@ -307,6 +307,7 @@ target_link_libraries(motolii_community_after_effects PUBLIC motolii_flags motol
 # Filament interop headers (gpu/CMakeLists.txt builds libmotolii_interop.a).
 add_library(motolii_gpu STATIC
   gpu/angle_host.cpp
+  gpu/angle_prelude.cpp
   gpu/dawn_host.cpp
   gpu/dawn_pass.cpp)
 # Filament's backend libraries are built with -fno-rtti; match it for the
