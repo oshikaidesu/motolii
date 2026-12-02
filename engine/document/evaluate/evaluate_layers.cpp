@@ -173,7 +173,11 @@ void sketch_lines_set(Doc& d, int layer, DocShownLayer& t, double now) {
 // locked at 60fps.
 void sketch_host_sync(Doc& d, int layer, DocShownLayer& t, double now) {
   if (!t.drawn || !t.drawn->sketchRun) return;
-  const double fps = std::max(1.0, doc_number(d, 0, "frame_rate", 0, 60));
+  const double layerFps = doc_number(d, layer, "frame_rate", 0, 0);
+  const double fps = std::max(
+      1.0, layerFps > 0.0 ? layerFps : doc_number(d, 0, "frame_rate", 0, 60));
+  if (t.drawn->sketch && t.drawn->seconds > 0.f)
+    t.drawn->frames = (float)(t.drawn->seconds * fps);
   const double start = doc_number(d, layer, "start", 0, 0);
   t.drawn->sketchNow = now;
   t.drawn->sketchRun->set_host_context(

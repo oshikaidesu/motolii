@@ -248,7 +248,10 @@ std::shared_ptr<const ImagePixels> sketch_layer_pixels(
 
   Canvas2D* drawn = nullptr;
   Script* run = nullptr;
-  double seconds = 600.0, frames = 36000.0;
+  const double layerFps = doc_number(d, layer, "frame_rate", 0, 0);
+  const double fps = std::max(
+      1.0, layerFps > 0.0 ? layerFps : doc_number(d, 0, "frame_rate", 0, 60.0));
+  double seconds = 600.0, frames = seconds * fps;
   bool live = false;
   uint64_t stamp = 0;
   if (const auto found = d.on_stage.shown.find(layer);
