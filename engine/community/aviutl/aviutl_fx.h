@@ -32,17 +32,15 @@
 #include <vector>
 
 #include "community/aviutl/aviutl.h"
-#include "gpu/screen_interop.h"
+#include "gpu/dawn_pass.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
 
-// An image buffer: its texture `t`, the render target `rt` for drawing into it,
-// and its size in pixels.
+// An image buffer on DawnHost: its WGPUTexture `t` and size in pixels.
 struct AviutlBuf {
-  filament::Texture* t = nullptr;
-  filament::RenderTarget* rt = nullptr;
+  WGPUTexture t = nullptr;
   uint32_t w = 0, h = 0;
 };
 // A script of the same file that the running script invoked by name
@@ -79,20 +77,17 @@ struct AviutlRun {
   // a buffer every frame gets the same buffers back.
   std::multimap<std::pair<uint32_t, uint32_t>, AviutlBuf> spare;
   // The shaders already built, by name and sampling mode.
-  std::map<std::string, interop::Screen*> interops;
+  std::map<std::string, std::unique_ptr<DawnPass>> interops;
   // The HLSL text of each shader by its registered name. It is looked up once
   // (aviutl_hlsl) and needed every frame.
   std::map<std::string, std::string> hlsls;
-  // Number of draws made with each shader this frame. Each draw has its own
-  // constants, selected by the interop's pass index.
-  std::map<interop::Screen*, int> draws;
   // The shaders for placing images (aviutl_placing.wgsl), for drawing polygons
   // (aviutl_poly.wgsl) and for blurring (aviutl_blur.wgsl), found with
   // aviutl_wgsl() in aviutl_run.cpp.
-  interop::Screen *place = nullptr, *poly = nullptr, *blur = nullptr;
+  std::unique_ptr<DawnPass> place, poly, blur;
   // An empty texture for draws that read no image, and the noise texture that
   // obj.pixelshader supplies for a resource named "random".
-  filament::Texture *none = nullptr, *random = nullptr;
+  WGPUTexture none = nullptr, random = nullptr;
   // Error messages already reported on stderr, so each is reported once.
   std::set<std::string> said;
   // The deadline for this frame's run; the script is stopped after it
@@ -195,7 +190,7 @@ AviutlBuf& aviutl_buf(AviutlRun& r, const std::string& name, uint32_t w = 0,
 // cy), goes to the target's center moved by (ox, oy). The image is scaled by
 // (sx, sy), rotated by rz degrees and faded by alpha. `way` and `as` are the
 // shader's way and colour.x. See aviutl_put for `blend` and `sampler`.
-void aviutl_lay(AviutlRun& r, const AviutlBuf& from, filament::RenderTarget* to,
+void aviutl_lay(AviutlRun& r, const AviutlBuf& from, WGPUTexture to,
                 uint32_t w, uint32_t h, double ox, double oy, double sx,
                 double sy, double rz, double alpha, double cx, double cy,
                 int blend, int sampler, float way = 0, float as = 0);
@@ -235,9 +230,9 @@ std::vector<std::filesystem::path> aviutl_shared(
 // first use. With `clip`, samples outside the image are transparent. Returns
 // nullptr and sets `why` on failure. If `built` is not null it receives the
 // converted shader.
-interop::Screen* aviutl_interop(AviutlRun& r, const std::string& name,
-                                bool clip, std::string& why,
-                                const AviutlShader** built = nullptr);
+DawnPass* aviutl_interop(AviutlRun& r, const std::string& name, bool clip,
+                         std::string& why,
+                         const AviutlShader** built = nullptr);
 
 }  // namespace motolii
 

@@ -26,52 +26,31 @@ namespace backend = filament::backend;
 
 namespace {
 
-// Creates an 8-bit RGBA image and render target of the given size, for one
-// call. Release it with aviutl_let_go when done. Filament drops it after the
-// draws that used it have finished.
 AviutlBuf aviutl_bytes(AviutlRun& r, uint32_t w, uint32_t h) {
   AviutlBuf b;
   b.w = w, b.h = h;
-  b.t =
-      Texture::Builder()
-          .width(w)
-          .height(h)
-          .levels(1)
-          .format(Texture::InternalFormat::RGBA8)
-          .usage(Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE |
-                 Texture::Usage::BLIT_SRC | Texture::Usage::UPLOADABLE)
-          .build(*r.s->engine);
-  b.rt = RenderTarget::Builder()
-             .texture(RenderTarget::AttachmentPoint::COLOR, b.t)
-             .build(*r.s->engine);
+  b.t = r.s->dawn->create_texture(
+      w, h, WGPUTextureFormat_RGBA8Unorm,
+      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+          WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst,
+      "aviutl_bytes");
   return b;
 }
-// Destroys a buffer made by aviutl_bytes.
-void aviutl_let_go(AviutlRun& r, const AviutlBuf& b) {
-  if (b.t) interop::invalidate_textures(r.s->engine);
-  r.s->engine->destroy(b.rt), r.s->engine->destroy(b.t);
+void aviutl_let_go(AviutlRun&, const AviutlBuf& b) {
+  if (b.t) wgpuTextureRelease(b.t);
 }
-// Swaps the red and blue bytes of every pixel, converting between rgba and
-// bgra.
 void aviutl_swap(std::vector<uint8_t>& p) {
   for (size_t i = 0; i + 3 < p.size(); i += 4) std::swap(p[i], p[i + 2]);
 }
-
-// Reads back the buffer `target` as described above. The pixels go into `p` and
-// the size into `w` and `h`. Returns false if the buffer does not exist.
 bool aviutl_read(AviutlRun& r, const std::string& target,
                  std::vector<uint8_t>& p, uint32_t& w, uint32_t& h) {
-  if (!r.bufs.count(target) || !r.bufs[target].t) return false;
+  if (!r.s || !r.s->dawn || !r.bufs.count(target) || !r.bufs[target].t)
+    return false;
   const AviutlBuf& from = r.bufs[target];
   const AviutlBuf b = aviutl_bytes(r, from.w, from.h);
-  aviutl_lay(r, from, b.rt, b.w, b.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1, 0, 2);
+  aviutl_lay(r, from, b.t, b.w, b.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1, 0, 2);
   p.assign((size_t)b.w * b.h * 4, 0);
-  r.s->renderer->readPixels(
-      b.rt, 0, 0, b.w, b.h,
-      backend::PixelBufferDescriptor::make(
-          p.data(), p.size(), backend::PixelDataFormat::RGBA,
-          backend::PixelDataType::UBYTE, [](void const*, size_t) {}));
-  r.s->engine->flushAndWait();
+  r.s->dawn->readback_rgba8(b.t, b.w, b.h, p.data());
   aviutl_let_go(r, b);
   return w = b.w, h = b.h, true;
 }
@@ -156,17 +135,19 @@ int aviutl_putpixeldata(lua_State* L) {
   const std::string order = lua_isstring(L, 5) ? lua_tostring(L, 5)
                             : data[held]       ? "bgra"
                                                : "rgba";
-  auto* p = new std::vector<uint8_t>(data, data + (size_t)w * h * 4);
-  if (order == "bgra") aviutl_swap(*p);
+  std::vector<uint8_t> p(data, data + (size_t)w * h * 4);
+  if (order == "bgra") aviutl_swap(p);
   const AviutlBuf img = aviutl_bytes(r, w, h);
-  img.t->setImage(
-      *r.s->engine, 0,
-      backend::PixelBufferDescriptor(
-          p->data(), p->size(), backend::PixelDataFormat::RGBA,
-          backend::PixelDataType::UBYTE,
-          [](void*, size_t, void* u) { delete (std::vector<uint8_t>*)u; }, p));
+  WGPUTexelCopyTextureInfo dst{};
+  dst.texture = img.t;
+  WGPUTexelCopyBufferLayout layout{};
+  layout.bytesPerRow = w * 4u;
+  layout.rowsPerImage = h;
+  const WGPUExtent3D ext{w, h, 1};
+  wgpuQueueWriteTexture(r.s->dawn_queue(), &dst, p.data(), p.size(), &layout,
+                        &ext);
   const AviutlBuf& to = aviutl_buf(r, target, w, h);
-  aviutl_lay(r, img, to.rt, to.w, to.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1, 0, 1);
+  aviutl_lay(r, img, to.t, to.w, to.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1, 0, 1);
   aviutl_let_go(r, img);
   return 0;
 }

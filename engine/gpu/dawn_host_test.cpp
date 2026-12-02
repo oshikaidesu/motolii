@@ -3,6 +3,7 @@
 #include "gpu/dawn_host.h"
 
 #include <filament/Engine.h>
+#include <filament/Texture.h>
 #include <gtest/gtest.h>
 #include <webgpu/webgpu.h>
 
@@ -11,7 +12,6 @@
 #include <vector>
 
 #include "gpu/dawn_pass.h"
-#include "gpu/gpu_interop.h"
 
 namespace motolii {
 namespace {
@@ -49,11 +49,26 @@ TEST(DawnHost, FilamentAttachesAsChildOnSameDevice) {
                                  .build();
   ASSERT_NE(engine, nullptr);
 
-  // Filament's WebGPU backend must be running on Motolii's exact Dawn device.
-  EXPECT_EQ(interop::device(engine), static_cast<void*>(host->device()));
-  EXPECT_EQ(interop::instance(engine), static_cast<void*>(host->instance()));
-
+  // Import a texture created on Motolii's DawnHost directly into Filament to
+  // prove Filament attached to the exact same WGPUDevice.
+  WGPUTexture wtex = host->create_texture(
+      4, 4, WGPUTextureFormat_RGBA8Unorm,
+      WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
+      "attach_probe");
+  ASSERT_NE(wtex, nullptr);
+  filament::Texture* ftex = filament::Texture::Builder()
+                                .width(4)
+                                .height(4)
+                                .levels(1)
+                                .format(filament::Texture::InternalFormat::RGBA8)
+                                .usage(filament::Texture::Usage::SAMPLEABLE)
+                                .import((intptr_t)wtex)
+                                .build(*engine);
+  ASSERT_NE(ftex, nullptr);
   engine->flushAndWait();
+  engine->destroy(ftex);
+  engine->flushAndWait();
+  wgpuTextureRelease(wtex);
   filament::Engine::destroy(&engine);
   host->wait_idle();
 }

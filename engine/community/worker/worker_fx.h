@@ -67,7 +67,7 @@ struct WorkerAudioInput {
 
 struct WorkerFxRun {
   struct DirectShader {
-    interop::Screen* screen = nullptr;
+    DawnPass* pass = nullptr;
     uint32_t param_bytes = 0;
     int tex_count = 1;
     bool uses_scene_depth = false;
@@ -86,14 +86,14 @@ struct WorkerFxRun {
   int last_worker_pid = -1;
 
   Stage* stage = nullptr;
-  filament::Texture* read_tex = nullptr;
-  filament::RenderTarget* read_rt = nullptr;
+  WGPUTexture read_wgpu = nullptr;
   uint32_t read_w = 0, read_h = 0;
 
   filament::Texture* out_tex = nullptr;
+  WGPUTexture out_wgpu = nullptr;
   uint32_t out_w = 0, out_h = 0;
 
-  filament::Texture* out_depth_tex = nullptr;
+  WGPUTexture out_depth_wgpu = nullptr;
   uint32_t out_depth_w = 0, out_depth_h = 0;
 
   // Zero-copy cross-process GPU surfaces backed by unified SharedImage.

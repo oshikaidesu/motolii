@@ -11,7 +11,6 @@
 
 #include "base/cache_folder.h"
 #include "base/hash.h"
-#include "gpu/screen_interop.h"
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/canvas/canvas_sketch.h"
 #include "stage/render/render_layers.h"
@@ -148,6 +147,7 @@ void cache_take(Stage& s, Canvas2D* d) {
                                   Texture::Usage::GEN_MIPMAPPABLE)
                            .import((intptr_t)built)
                            .build(*s.engine);
+    stage_register_wgpu(s, d->cached[frame], built);
     if (levels > 1) d->cached[frame]->generateMipmaps(*s.engine);
     d->cachedTextures.push_back(built);
   }
@@ -375,9 +375,11 @@ void cache_drop(Stage& s, Canvas2D* d) {
   const size_t one = d->target ? 4 * (size_t)wgpuTextureGetWidth(d->target) *
                                      wgpuTextureGetHeight(d->target)
                                : 0;
-  if (!d->cached.empty()) interop::invalidate_textures(s.engine);
   for (auto& [at, texture] : d->cached) {
-    if (texture) s.engine->destroy(texture);
+    if (texture) {
+      stage_unregister_wgpu(s, texture);
+      s.engine->destroy(texture);
+    }
     cache_bytes = cache_bytes > one ? cache_bytes - one : 0;
   }
   d->cached.clear();

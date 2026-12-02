@@ -373,7 +373,7 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
                                              angle_plugin_open(s, entry));
     } else if (fx_is_gpu_shader(kind)) {
       ScreenFx* built = screen_built(s, st, entry);
-      if (built->interop || (built->isCompute && built->computeProg)) {
+      if (built->gpuPass || (built->isCompute && built->computeProg)) {
         st.fx.push_back(built);
         slot = std::make_shared<GpuShaderPlugin>(entry, id, built);
       }
@@ -481,6 +481,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     s.renderer->setClearOptions(clear);
     v->setRenderTarget(target);
     filament_render_offscreen(s, v);
+    filament_sync_submit(s);
     v->setRenderTarget(was);
     s.renderer->setClearOptions(clearWas);
   };
@@ -537,7 +538,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     for (ScreenFx* fx : st.fx) {
       const auto stampTicks = fx->stamp.time_since_epoch().count();
       fnv_mix(fullKey, &stampTicks, sizeof(stampTicks));
-      fnv_mix(fullKey, &fx->interop, sizeof(fx->interop));
+      fnv_mix(fullKey, &fx->gpuPass, sizeof(fx->gpuPass));
       fnv_mix(fullKey, &fx->fillsAlpha, sizeof(fx->fillsAlpha));
       if (fx->bytes > 0) {
         std::copy(fx->source ? st.own : st.frame,
@@ -954,11 +955,7 @@ void thing_fx_off(Stage& s, ThingFx& e) {
   screen_stack_off(s, e.st);
   if (e.sheet) take_off(s, e.sheet), delete e.sheet;
   if (e.solid) take_off(s, e.solid), delete e.solid;
-  if (e.coverTarget) s.engine->destroy(e.coverTarget), e.coverTarget = nullptr;
-  if (e.coverTex) {
-    interop::invalidate_textures(s.engine);
-    s.engine->destroy(e.coverTex), e.coverTex = nullptr;
-  }
+  if (e.coverWgpu) wgpuTextureRelease(e.coverWgpu), e.coverWgpu = nullptr;
   points_fx_free(e.points);
   if (e.grading) {
     if (e.view) e.view->setColorGrading(nullptr);
@@ -997,26 +994,11 @@ void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
   if (!st.shot) {
     st.shotSlot =
         screen_pool_acquire_layer(s, (uint32_t)s.w, (uint32_t)s.h, true, false);
-    if (st.shotSlot) {
-      st.shot = st.shotSlot->tex;
-      st.depth = screen_pool_depth(s, (uint32_t)s.w, (uint32_t)s.h);
-      st.target = st.shotSlot->depthTarget ? st.shotSlot->depthTarget
-                                           : st.shotSlot->colorTarget;
-    } else {
-      st.shot = screen_texture(s);
-      st.depth = Texture::Builder()
-                     .width((uint32_t)s.w)
-                     .height((uint32_t)s.h)
-                     .levels(1)
-                     .usage(Texture::Usage::DEPTH_ATTACHMENT |
-                            Texture::Usage::SAMPLEABLE)
-                     .format(Texture::InternalFormat::DEPTH32F)
-                     .build(*s.engine);
-      st.target = RenderTarget::Builder()
-                      .texture(RenderTarget::AttachmentPoint::COLOR, st.shot)
-                      .texture(RenderTarget::AttachmentPoint::DEPTH, st.depth)
-                      .build(*s.engine);
-    }
+    if (!st.shotSlot) return;
+    st.shot = st.shotSlot->tex;
+    st.depth = screen_pool_depth(s, (uint32_t)s.w, (uint32_t)s.h);
+    st.target = st.shotSlot->depthTarget ? st.shotSlot->depthTarget
+                                         : st.shotSlot->colorTarget;
   }
   s.view->setRenderTarget(st.target);
   s.drawTarget = st.shot;

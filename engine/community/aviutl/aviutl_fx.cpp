@@ -19,28 +19,24 @@
 #include <vector>
 
 #include "community/aviutl/aviutl.h"
-#include "gpu/screen_interop.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
-
-using filament::RenderTarget;
-using filament::Texture;
 
 const char* const aviutl_too_long = "takes longer than 5 s a frame";
 
 namespace {
 
-// Draws `from` onto `to` (w x h pixels) with the placing shader. `k` holds the
-// 16 floats of the shader's constants (struct K above). `blend` is -1 to
-// replace the target, 0 to draw over it, 1 to add and 2 to mask. `sampler` is
-// the interop's sampler mode.
-void aviutl_put(AviutlRun& r, Texture* from, RenderTarget* to, uint32_t w,
-                uint32_t h, const float* k, int blend = -1, int sampler = 0) {
-  const int pass = r.draws[r.place]++;
-  interop::parameters(r.s->engine, r.place, k, 64, pass);
-  interop::draw(r.s->engine, r.place, &from, to, w, h, pass, nullptr,
-                blend >= 0, std::max(blend, 0), sampler);
+void aviutl_put(AviutlRun& r, WGPUTexture from, WGPUTexture to, uint32_t,
+                uint32_t, const float* k, int blend = -1, int sampler = 0) {
+  if (!r.place || !r.s || !r.s->dawn || !from || !to) return;
+  DawnDrawOptions opts{};
+  opts.uniform_data = k;
+  opts.uniform_bytes = 64;
+  opts.blend_override = (int)dawn_blend_from_legacy(blend >= 0, std::max(blend, 0));
+  opts.clear_target = blend < 0;
+  opts.sampler_mode = sampler;
+  r.place->draw_ex(*r.s->dawn, &from, 1, to, opts);
 }
 // Returns the HLSL text of the shader registered as `name`, or an empty string
 // if there is none. The shader is looked up in this script's text, then in the
@@ -116,20 +112,14 @@ AviutlBuf& aviutl_buf(AviutlRun& r, const std::string& name, uint32_t w,
   if (const auto cached = r.spare.find({w, h}); cached != r.spare.end())
     return b = cached->second, r.spare.erase(cached), b;
   b.w = w, b.h = h;
-  b.t =
-      Texture::Builder()
-          .width(w)
-          .height(h)
-          .levels(1)
-          .format(Texture::InternalFormat::RGBA16F)
-          .usage(Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE)
-          .build(*r.s->engine);
-  b.rt = RenderTarget::Builder()
-             .texture(RenderTarget::AttachmentPoint::COLOR, b.t)
-             .build(*r.s->engine);
+  b.t = r.s->dawn->create_texture(
+      w, h, WGPUTextureFormat_RGBA16Float,
+      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+          WGPUTextureUsage_CopySrc,
+      "aviutl_buf");
   return b;
 }
-void aviutl_lay(AviutlRun& r, const AviutlBuf& from, RenderTarget* to,
+void aviutl_lay(AviutlRun& r, const AviutlBuf& from, WGPUTexture to,
                 uint32_t w, uint32_t h, double ox, double oy, double sx,
                 double sy, double rz, double alpha, double cx, double cy,
                 int blend, int sampler, float way, float as) {
@@ -155,7 +145,7 @@ void aviutl_lay(AviutlRun& r, const AviutlBuf& from, RenderTarget* to,
 void aviutl_copy(AviutlRun& r, const std::string& to, const std::string& from) {
   const AviutlBuf f = aviutl_buf(r, from);
   const AviutlBuf& t = aviutl_buf(r, to, f.w, f.h);
-  aviutl_lay(r, f, t.rt, t.w, t.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1);
+  aviutl_lay(r, f, t.t, t.w, t.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1);
 }
 void aviutl_clear(AviutlRun& r, const AviutlBuf& b, double colour,
                   bool opaque) {
@@ -176,7 +166,7 @@ void aviutl_clear(AviutlRun& r, const AviutlBuf& b, double colour,
                        opaque ? ((c >> 8) & 255) / 255.f : 0,
                        opaque ? (c & 255) / 255.f : 0,
                        opaque ? 1.f : 0};
-  aviutl_put(r, r.none, b.rt, b.w, b.h, k);
+  aviutl_put(r, r.none, b.t, b.w, b.h, k);
 }
 bool aviutl_old(const AviutlVar& v) {
   return !v.named && v.var.size() == 6 &&
@@ -223,20 +213,19 @@ std::vector<std::filesystem::path> aviutl_shared(
   }
   return dirs;
 }
-interop::Screen* aviutl_interop(AviutlRun& r, const std::string& name,
-                                bool clip, std::string& why,
-                                const AviutlShader** built) {
+DawnPass* aviutl_interop(AviutlRun& r, const std::string& name, bool clip,
+                         std::string& why, const AviutlShader** built) {
   const std::string hlsl = aviutl_hlsl(r, name),
                     entry = name.substr(0, name.find('@'));
   if (hlsl.empty()) return why = "no pixelshader@" + name, nullptr;
   const AviutlShader& sh = aviutl_shader(hlsl, entry, clip);
   if (built) *built = &sh;
-  interop::Screen*& d = r.interops[name + (clip ? "|clip" : "")];
+  std::unique_ptr<DawnPass>& d = r.interops[name + (clip ? "|clip" : "")];
   if (!d && sh.wgsl.empty()) return why = sh.why, nullptr;
-  if (!d)
-    d = interop::screen(r.s->engine, entry.c_str(), sh.wgsl.c_str(), sh.bytes,
-                        &why, sh.textureCount);
-  return d;
+  if (!d && r.s && r.s->dawn)
+    d = DawnPass::create(*r.s->dawn, entry.c_str(), sh.wgsl.c_str(),
+                         sh.textureCount, sh.bytes, {}, &why);
+  return d.get();
 }
 
 }  // namespace motolii

@@ -11,6 +11,7 @@
 #include <filesystem>
 
 #include "community/three/solid_three.h"
+#include "stage/effects/screen_pool.h"
 #include "stage/layer_effects/layer_fx.h"
 #include "stage/render/render_draw.h"
 #include "stage/render/render_layers.h"
@@ -256,47 +257,77 @@ void thing_fx_cover(Stage& s, ThingFx& e, int cells) {
     return;
   // Downsample on the GPU to cw x ch (~100 KB) instead of reading back up to
   // 16 MB of full-resolution pixels every frame.
-  if (!e.coverTarget || e.coverW != (uint32_t)cw || e.coverH != (uint32_t)ch) {
-    if (e.coverTarget) s.engine->destroy(e.coverTarget), e.coverTarget = nullptr;
-    if (e.coverTex) {
-      interop::invalidate_textures(s.engine);
-      s.engine->destroy(e.coverTex), e.coverTex = nullptr;
-    }
-    e.coverTex = Texture::Builder()
-                     .width((uint32_t)cw)
-                     .height((uint32_t)ch)
-                     .levels(1)
-                     .format(Texture::InternalFormat::RGBA8)
-                     .usage(Texture::Usage::COLOR_ATTACHMENT |
-                            Texture::Usage::SAMPLEABLE |
-                            Texture::Usage::BLIT_SRC)
-                     .build(*s.engine);
-    e.coverTarget =
-        RenderTarget::Builder()
-            .texture(RenderTarget::AttachmentPoint::COLOR, e.coverTex)
-            .build(*s.engine);
+  if (!s.dawn) return;
+  WGPUTexture fromW = stage_wgpu_of(s, fromTex);
+  DawnPass* copy = screen_shared_copy(s);
+  if (!fromW || !copy) return;
+  if (!e.coverWgpu || e.coverW != (uint32_t)cw || e.coverH != (uint32_t)ch) {
+    if (e.coverWgpu) wgpuTextureRelease(e.coverWgpu), e.coverWgpu = nullptr;
+    e.coverWgpu = s.dawn->create_texture(
+        (uint32_t)cw, (uint32_t)ch, WGPUTextureFormat_RGBA8Unorm,
+        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc,
+        "layer_cover");
     e.coverW = (uint32_t)cw, e.coverH = (uint32_t)ch;
   }
-  screen_place(s, fromTex, e.coverTarget, (uint32_t)cw, (uint32_t)ch, nullptr);
+  copy->draw(*s.dawn, &fromW, 1, e.coverWgpu);
   e.coverReady = true;
   e.coverLastKey = e.cacheLastKey;
-  auto* pixels = new std::vector<uint8_t>((size_t)cw * ch * 4);
-  s.renderer->readPixels(
-      e.coverTarget, 0, 0, (uint32_t)cw, (uint32_t)ch,
-      backend::PixelBufferDescriptor::make(
-          pixels->data(), pixels->size(), backend::PixelDataFormat::RGBA,
-          backend::PixelDataType::UBYTE,
-          [pixels, cover = e.cover, cw, ch](void const*, size_t) {
-            std::vector<uint8_t> a((size_t)cw * ch);
-            for (int i = 0; i < cw * ch; ++i) a[(size_t)i] = (*pixels)[4 * i + 3];
-            {
-              std::lock_guard<std::mutex> hold(cover->mtx);
-              if (a != cover->a || cw != cover->w)
-                cover->a = std::move(a), cover->w = cw, cover->h = ch,
-                cover->times++;
-            }
-            delete pixels;
-          }));
+
+  const uint32_t bpr = ((uint32_t)cw * 4u + 255u) & ~255u;
+  const uint64_t total = (uint64_t)bpr * (uint32_t)ch;
+  WGPUBufferDescriptor bd{};
+  bd.size = total;
+  bd.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
+  WGPUBuffer staging = wgpuDeviceCreateBuffer(s.dawn_device(), &bd);
+  if (!staging) return;
+  WGPUCommandEncoder enc =
+      wgpuDeviceCreateCommandEncoder(s.dawn_device(), nullptr);
+  WGPUTexelCopyTextureInfo src{};
+  src.texture = e.coverWgpu;
+  WGPUTexelCopyBufferInfo dst{};
+  dst.buffer = staging;
+  dst.layout.bytesPerRow = bpr;
+  dst.layout.rowsPerImage = (uint32_t)ch;
+  const WGPUExtent3D ext{(uint32_t)cw, (uint32_t)ch, 1};
+  wgpuCommandEncoderCopyTextureToBuffer(enc, &src, &dst, &ext);
+  WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
+  wgpuQueueSubmit(s.dawn_queue(), 1, &cmd);
+  wgpuCommandBufferRelease(cmd);
+  wgpuCommandEncoderRelease(enc);
+
+  struct CoverCtx {
+    WGPUBuffer buf;
+    std::shared_ptr<ThingFx::Cover> cover;
+    int cw, ch;
+    uint32_t bpr;
+  };
+  auto* ctx = new CoverCtx{staging, e.cover, cw, ch, bpr};
+  WGPUBufferMapCallbackInfo cb{};
+  cb.mode = WGPUCallbackMode_AllowSpontaneous;
+  cb.userdata1 = ctx;
+  cb.callback = [](WGPUMapAsyncStatus st, WGPUStringView, void* u1, void*) {
+    auto* c = static_cast<CoverCtx*>(u1);
+    if (st == WGPUMapAsyncStatus_Success) {
+      const uint64_t sz = (uint64_t)c->bpr * (uint32_t)c->ch;
+      if (const auto* ptr = static_cast<const uint8_t*>(
+              wgpuBufferGetConstMappedRange(c->buf, 0, sz))) {
+        std::vector<uint8_t> a((size_t)c->cw * c->ch);
+        for (int y = 0; y < c->ch; ++y)
+          for (int x = 0; x < c->cw; ++x)
+            a[(size_t)y * c->cw + x] = ptr[(size_t)y * c->bpr + (size_t)x * 4 + 3];
+        {
+          std::lock_guard<std::mutex> hold(c->cover->mtx);
+          if (a != c->cover->a || c->cw != c->cover->w)
+            c->cover->a = std::move(a), c->cover->w = c->cw,
+            c->cover->h = c->ch, c->cover->times++;
+        }
+      }
+      wgpuBufferUnmap(c->buf);
+    }
+    wgpuBufferRelease(c->buf);
+    delete c;
+  };
+  wgpuBufferMapAsync(staging, WGPUMapMode_Read, 0, total, cb);
 }
 
 }  // namespace motolii

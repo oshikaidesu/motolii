@@ -32,10 +32,9 @@ struct VisionFxRun {
   bool valid = false;
   long long stamp = -1;
   int seen = -1;
-  filament::Texture* read_tex = nullptr;
-  filament::RenderTarget* read_rt = nullptr;
+  WGPUTexture read_wgpu = nullptr;
   uint32_t read_w = 0, read_h = 0;
-  filament::Texture* out_tex = nullptr;
+  WGPUTexture out_wgpu = nullptr;
   uint32_t out_w = 0, out_h = 0;
   uint64_t lastHash = 0;
   std::vector<uint8_t> cachedOut;

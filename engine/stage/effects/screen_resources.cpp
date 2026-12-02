@@ -19,7 +19,6 @@
 #include <string>
 #include <vector>
 
-#include "gpu/screen_interop.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/render/render_stage.h"
@@ -36,16 +35,15 @@ namespace {
 // Loads a picture file with ThorVG, draws it once at its own size, and returns
 // it as a Filament texture. Returns nullptr when the file cannot be read or is
 // larger than 4096 in either direction.
-Texture* screen_image(Stage& s, const std::string& file) {
+WGPUTexture screen_image(Stage& s, const std::string& file) {
+  if (!s.dawn) return nullptr;
   float w = 0, h = 0;
-  // Start ThorVG once before loading: it skips reading a file when not started.
   static std::once_flag tvgOnce;
   std::call_once(tvgOnce, [] { tvg::Initializer::init(0); });
   tvg::Picture* p = tvg::Picture::gen();
   if (p->load(file.c_str()) != tvg::Result::Success ||
       p->size(&w, &h) != tvg::Result::Success || w < 1 || h < 1)
     return tvg::Paint::rel(p), nullptr;
-  // Scale down oversized images to fit the GPU texture limit instead of failing.
   constexpr float kMaxDim = 8192.f;
   if (w > kMaxDim || h > kMaxDim) {
     const float k = kMaxDim / std::max(w, h);
@@ -53,40 +51,37 @@ Texture* screen_image(Stage& s, const std::string& file) {
     h = std::max(1.f, std::floor(h * k));
     p->size(w, h);
   }
-  auto* pixels = new std::vector<uint32_t>((size_t)w * (size_t)h, 0);
+  const uint32_t iw = (uint32_t)w, ih = (uint32_t)h;
+  std::vector<uint32_t> pixels((size_t)iw * ih, 0);
   tvg::SwCanvas* canvas = tvg::SwCanvas::gen();
   bool added = false;
   const bool drew =
-      canvas->target(pixels->data(), (uint32_t)w, (uint32_t)w, (uint32_t)h,
-                     tvg::ColorSpace::ABGR8888) == tvg::Result::Success &&
+      canvas->target(pixels.data(), iw, iw, ih, tvg::ColorSpace::ABGR8888) ==
+          tvg::Result::Success &&
       (added = (canvas->add(p) == tvg::Result::Success)) &&
       canvas->draw(true) == tvg::Result::Success &&
       canvas->sync() == tvg::Result::Success;
   if (!added) tvg::Paint::rel(p);
   delete canvas;
-  if (!drew) return delete pixels, nullptr;
-  Texture* t = Texture::Builder()
-                   .width((uint32_t)w)
-                   .height((uint32_t)h)
-                   .levels(1)
-                   .format(Texture::InternalFormat::RGBA8)
-                   .build(*s.engine);
-  t->setImage(
-      *s.engine, 0,
-      backend::PixelBufferDescriptor(
-          pixels->data(), pixels->size() * 4, backend::PixelDataFormat::RGBA,
-          backend::PixelDataType::UBYTE,
-          [](void*, size_t, void* u) { delete (std::vector<uint32_t>*)u; },
-          pixels));
+  if (!drew) return nullptr;
+  WGPUTexture t = s.dawn->create_texture(
+      iw, ih, WGPUTextureFormat_RGBA8Unorm,
+      WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
+      "screen_image");
+  if (!t) return nullptr;
+  WGPUTexelCopyTextureInfo dst{};
+  dst.texture = t;
+  WGPUTexelCopyBufferLayout layout{};
+  layout.bytesPerRow = iw * 4u;
+  layout.rowsPerImage = ih;
+  const WGPUExtent3D ext{iw, ih, 1};
+  wgpuQueueWriteTexture(s.dawn_queue(), &dst, pixels.data(), pixels.size() * 4,
+                        &layout, &ext);
   return t;
-}  // namespace
+}
 
 }  // namespace
 
-// Builds the input textures of an effect for the current frame. Image files are
-// loaded once. Audio inputs are rebuilt each frame from their current values
-// and uploaded with Filament's setImage; the value buffer is freed by the
-// PixelBufferDescriptor callback once it is sent.
 void screen_sounds(Stage& s, ScreenStack& st, ScreenFx& fx) {
   if (fx.liveParam) {
     const std::vector<float> bands =
@@ -95,6 +90,7 @@ void screen_sounds(Stage& s, ScreenStack& st, ScreenFx& fx) {
       fx.liveFft[i] = (size_t)i < bands.size() ? bands[(size_t)i] : 0.f;
   }
   fx.othersNow.resize(fx.others.size(), nullptr);
+  fx.othersWgpu.assign(fx.others.size(), nullptr);
   fx.imagesBuilt.resize(fx.others.size(), nullptr);
   for (size_t k = 0; k < fx.images.size(); ++k) {
     if (fx.images[k].empty()) continue;
@@ -104,13 +100,13 @@ void screen_sounds(Stage& s, ScreenStack& st, ScreenFx& fx) {
       fx.images[k].clear();
       continue;
     }
-    fx.othersNow[k] = fx.imagesBuilt[k];
+    fx.othersWgpu[k] = fx.imagesBuilt[k];
   }
   for (size_t k = 0; k < fx.sounds.size(); ++k) {
     ScreenFx::Sound& one = fx.sounds[k];
     if (!one.is) continue;
     if (one.audioLink) {
-      fx.othersNow[k] = screen_pool_audiolink(s, [&](bool fft, int wide) {
+      fx.othersWgpu[k] = screen_pool_audiolink(s, [&](bool fft, int wide) {
         return st.sounds ? st.sounds(fx.file, fx.others[k], fft, wide)
                          : std::vector<float>();
       });
@@ -118,7 +114,7 @@ void screen_sounds(Stage& s, ScreenStack& st, ScreenFx& fx) {
     }
     const std::string key =
         fx.others[k] + "|" + (one.fft ? "f|" : "w|") + std::to_string(one.wide);
-    fx.othersNow[k] = screen_pool_sound(s, key, one.fft, one.wide, [&] {
+    fx.othersWgpu[k] = screen_pool_sound(s, key, one.fft, one.wide, [&] {
       return st.sounds ? st.sounds(fx.file, fx.others[k], one.fft, one.wide)
                        : std::vector<float>();
     });
@@ -260,20 +256,9 @@ int screen_parameters(Stage& s, ScreenFx& fx, const ScreenNumbers& numbers,
     fx.paramBufH = rh;
     fx.paramBufPass = pass;
   }
-  int slot = pass;
-  if (fx.shared) {
-    if (fx.shared->slotFrame != s.frameCount)
-      fx.shared->slotFrame = s.frameCount, fx.shared->nextSlot = 0;
-    slot = (int)fx.shared->nextSlot++;
-  }
-  interop::parameters(s.engine, fx.interop, fx.paramBuf.data(),
-                      (uint32_t)(fx.paramBuf.size() * 4), slot);
-  return slot;
+  return pass;
 }
 
-// Creates persistent ISF target textures (double-buffered across frames).
-// Non-persistent intermediate pass targets are borrowed per-draw from
-// StageFxCache's transient pool so layers share hot GPU memory.
 void screen_targets(Stage& s, ScreenFx& fx, bool drop, uint32_t pw,
                     uint32_t ph) {
   const double W = pw ? pw : s.w, H = ph ? ph : s.h;
@@ -285,43 +270,25 @@ void screen_targets(Stage& s, ScreenFx& fx, bool drop, uint32_t pw,
         t.points[1] ? (uint32_t)t.points[1]
                     : (uint32_t)std::max(1L, std::lround(H * t.share[1]));
     if (!t.persistent) {
-      // Always track current dimensions for pooled target borrowing.
       t.w = w, t.h = h;
       if (drop) {
-        for (int k = 0; k < 2; ++k) {
-          if (t.into[k]) s.engine->destroy(t.into[k]), t.into[k] = nullptr;
-          if (t.textures[k]) {
-            interop::invalidate_textures(s.engine);
-            s.engine->destroy(t.textures[k]), t.textures[k] = nullptr;
-          }
-        }
+        for (int k = 0; k < 2; ++k)
+          if (t.wgpu[k]) wgpuTextureRelease(t.wgpu[k]), t.wgpu[k] = nullptr;
       }
       continue;
     }
     for (int k = 0; k < 2; ++k) {
-      if (drop || (t.textures[k] && (t.w != w || t.h != h))) {
-        if (t.into[k]) s.engine->destroy(t.into[k]), t.into[k] = nullptr;
-        if (t.textures[k]) {
-          interop::invalidate_textures(s.engine);
-          s.engine->destroy(t.textures[k]), t.textures[k] = nullptr;
-        }
+      if (drop || (t.wgpu[k] && (t.w != w || t.h != h))) {
+        if (t.wgpu[k]) wgpuTextureRelease(t.wgpu[k]), t.wgpu[k] = nullptr;
         if (drop) continue;
       }
-      if (t.textures[k]) continue;
+      if (t.wgpu[k] || !s.dawn) continue;
       t.w = w, t.h = h;
-      t.textures[k] = Texture::Builder()
-                          .width(t.w)
-                          .height(t.h)
-                          .levels(1)
-                          .format(t.fine ? Texture::InternalFormat::RGBA16F
-                                         : Texture::InternalFormat::RGBA8)
-                          .usage(Texture::Usage::COLOR_ATTACHMENT |
-                                 Texture::Usage::SAMPLEABLE)
-                          .build(*s.engine);
-      t.into[k] =
-          RenderTarget::Builder()
-              .texture(RenderTarget::AttachmentPoint::COLOR, t.textures[k])
-              .build(*s.engine);
+      t.wgpu[k] = s.dawn->create_texture(
+          t.w, t.h,
+          t.fine ? WGPUTextureFormat_RGBA16Float : WGPUTextureFormat_RGBA8Unorm,
+          WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding,
+          "screen_target");
     }
   }
 }

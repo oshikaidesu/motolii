@@ -12,7 +12,6 @@
 #include <set>
 #include <unordered_map>
 
-#include "gpu/screen_interop.h"
 #include "media/gstreamer_file_source.h"
 #include "stage/render/render_layers.h"
 
@@ -536,9 +535,8 @@ void video_off(Stage& s, Video* v) {
   delete v->sheet;
   v->sheet = nullptr;
   if (v->cpuLight || v->cpuColour) {
-    if (v->cpuLight) s.engine->destroy(v->cpuLight), v->cpuLight = nullptr;
-    if (v->cpuColour) s.engine->destroy(v->cpuColour), v->cpuColour = nullptr;
-    interop::invalidate_textures(s.engine);
+    if (v->cpuLight) stage_destroy_texture(s, v->cpuLight);
+    if (v->cpuColour) stage_destroy_texture(s, v->cpuColour);
   }
   // A surface may still be in the middle of being shared.
   s.engine->flushAndWait();

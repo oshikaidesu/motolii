@@ -413,7 +413,8 @@ void doc_teardown(Doc& d) {
   s.after.clear();
   s.once.clear();
   s.over = nullptr;
-  s.lastly = nullptr;
+  s.vizOver = nullptr;
+  s.vizLastly = nullptr;
   // Remove layers while their effect scenes (d.effects.layerFx) are still
   // alive, since take_layer_off detaches entities from it->second.scene.
   for (auto it = d.on_stage.shown.begin(); it != d.on_stage.shown.end();) {
@@ -428,8 +429,9 @@ void doc_teardown(Doc& d) {
   d.effects.beforeOf.clear();
   screen_stack_off(s, d.effects.screen);
   for (auto& [id, r] : d.effects.reads) {
-    if (r.into) s.engine->destroy(r.into);
-    if (r.seen) s.engine->destroy(r.seen);
+    stage_destroy_rt(s, r.into);
+    stage_destroy_texture(s, r.seen);
+    if (r.seenWgpu) wgpuTextureRelease(r.seenWgpu), r.seenWgpu = nullptr;
     if (r.deep) s.engine->destroy(r.deep);
   }
   d.effects.reads.clear();

@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -324,26 +325,54 @@ void DawnHost::wait_idle() const {
 
 WGPUTexture DawnHost::create_texture(uint32_t w, uint32_t h,
                                      WGPUTextureFormat format,
-                                     WGPUTextureUsage usage,
-                                     const char* label) const {
+                                     WGPUTextureUsage usage, const char* label,
+                                     uint32_t depth_or_layers) const {
   if (!impl_ || !impl_->device || !w || !h) return nullptr;
   WGPUTextureDescriptor td{};
   td.label = {label ? label : "motolii_tex", WGPU_STRLEN};
   td.usage = usage;
   td.dimension = WGPUTextureDimension_2D;
-  td.size = {w, h, 1};
+  td.size = {w, h, depth_or_layers > 0 ? depth_or_layers : 1u};
   td.format = format;
   td.mipLevelCount = 1;
   td.sampleCount = 1;
   return wgpuDeviceCreateTexture(impl_->device.Get(), &td);
 }
 
+namespace {
+float half_to_float(uint16_t h) {
+  const uint32_t sign = (uint32_t)(h >> 15) << 31;
+  const uint32_t exp = (h >> 10) & 0x1Fu;
+  const uint32_t mant = h & 0x3FFu;
+  uint32_t f = 0;
+  if (exp == 0) {
+    if (mant == 0) f = sign;
+    else {
+      uint32_t e = 127 - 14;
+      uint32_t m = mant;
+      while ((m & 0x400u) == 0) m <<= 1, --e;
+      f = sign | (e << 23) | ((m & 0x3FFu) << 13);
+    }
+  } else if (exp == 31) {
+    f = sign | 0x7F800000u | (mant << 13);
+  } else {
+    f = sign | ((exp + (127 - 15)) << 23) | (mant << 13);
+  }
+  float out = 0.f;
+  std::memcpy(&out, &f, sizeof(out));
+  return out;
+}
+}  // namespace
+
 bool DawnHost::readback_rgba8(WGPUTexture texture, uint32_t w, uint32_t h,
                               uint8_t* out_rgba, bool flip_y) const {
   if (!impl_ || !impl_->device || !impl_->queue || !texture || !w || !h ||
       !out_rgba)
     return false;
-  const uint32_t bpr = (w * 4u + 255u) & ~255u;
+  const WGPUTextureFormat fmt = wgpuTextureGetFormat(texture);
+  const bool f16 = (fmt == WGPUTextureFormat_RGBA16Float);
+  const uint32_t bpp = f16 ? 8u : 4u;
+  const uint32_t bpr = (w * bpp + 255u) & ~255u;
   const uint64_t total = (uint64_t)bpr * h;
 
   wgpu::BufferDescriptor bd{};
@@ -382,14 +411,19 @@ bool DawnHost::readback_rgba8(WGPUTexture texture, uint32_t w, uint32_t h,
     staging.Unmap();
     return false;
   }
-  const WGPUTextureFormat fmt = wgpuTextureGetFormat(texture);
   const bool bgra = (fmt == WGPUTextureFormat_BGRA8Unorm ||
                      fmt == WGPUTextureFormat_BGRA8UnormSrgb);
   for (uint32_t y = 0; y < h; ++y) {
     const uint32_t src_y = flip_y ? (h - 1u - y) : y;
     const uint8_t* row = ptr + (size_t)src_y * bpr;
     uint8_t* out_row = out_rgba + (size_t)y * w * 4;
-    if (!bgra) {
+    if (f16) {
+      const auto* hrow = reinterpret_cast<const uint16_t*>(row);
+      for (uint32_t i = 0; i < w * 4; ++i) {
+        const float v = std::clamp(half_to_float(hrow[i]), 0.f, 1.f);
+        out_row[i] = (uint8_t)std::lround(v * 255.f);
+      }
+    } else if (!bgra) {
       std::memcpy(out_row, row, (size_t)w * 4);
     } else {
       for (uint32_t x = 0; x < w; ++x) {

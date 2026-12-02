@@ -16,8 +16,8 @@
 
 #include "base/hash.h"
 #include "community/isf/isf.h"
-#include "gpu/screen_interop.h"
 #include "shelf/shelf_folders.h"
+#include "stage/effects/screen_pool.h"
 
 namespace motolii {
 
@@ -103,13 +103,8 @@ void premultiply(std::vector<uint8_t>& px) {
 }  // namespace
 
 VisionFxRun::~VisionFxRun() {
-  if (stage && stage->engine) {
-    const bool hadTex = read_tex != nullptr || out_tex != nullptr;
-    if (hadTex) interop::invalidate_textures(stage->engine);
-    if (read_rt) stage->engine->destroy(read_rt);
-    if (read_tex) stage->engine->destroy(read_tex);
-    if (out_tex) stage->engine->destroy(out_tex);
-  }
+  if (read_wgpu) wgpuTextureRelease(read_wgpu), read_wgpu = nullptr;
+  if (out_wgpu) wgpuTextureRelease(out_wgpu), out_wgpu = nullptr;
 }
 
 std::shared_ptr<VisionFxRun> vision_fx_open(Stage& s,
@@ -140,32 +135,23 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
   if (!from || !w || !h) return;
   if (!r.valid) return screen_place(s, from, to, w, h, nullptr);
 
-  if (!r.read_tex || r.read_w != w || r.read_h != h) {
-    if (r.read_tex) interop::invalidate_textures(s.engine);
-    if (r.read_rt) s.engine->destroy(r.read_rt), r.read_rt = nullptr;
-    if (r.read_tex) s.engine->destroy(r.read_tex), r.read_tex = nullptr;
-    r.read_tex =
-        Texture::Builder()
-            .width(w)
-            .height(h)
-            .levels(1)
-            .format(Texture::InternalFormat::RGBA8)
-            .usage(Texture::Usage::COLOR_ATTACHMENT |
-                   Texture::Usage::SAMPLEABLE | Texture::Usage::BLIT_SRC)
-            .build(*s.engine);
-    r.read_rt = RenderTarget::Builder()
-                    .texture(RenderTarget::AttachmentPoint::COLOR, r.read_tex)
-                    .build(*s.engine);
+  if (!s.dawn) return;
+  WGPUTexture fromWgpu = stage_wgpu_of(s, from);
+  WGPUTexture toWgpu = stage_wgpu_of(s, to);
+  if (!fromWgpu || !toWgpu) return screen_place(s, from, to, w, h, nullptr);
+  if (!r.read_wgpu || r.read_w != w || r.read_h != h) {
+    if (r.read_wgpu) wgpuTextureRelease(r.read_wgpu), r.read_wgpu = nullptr;
+    r.read_wgpu = s.dawn->create_texture(
+        w, h, WGPUTextureFormat_RGBA8Unorm,
+        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+            WGPUTextureUsage_CopySrc,
+        "vision_read");
     r.read_w = w, r.read_h = h;
   }
-  screen_place(s, from, r.read_rt, w, h, nullptr);
+  if (DawnPass* copy = screen_shared_copy(s))
+    copy->draw(*s.dawn, &fromWgpu, 1, r.read_wgpu);
   std::vector<uint8_t> inPixels((size_t)w * h * 4, 0);
-  s.renderer->readPixels(
-      r.read_rt, 0, 0, w, h,
-      backend::PixelBufferDescriptor::make(
-          inPixels.data(), inPixels.size(), backend::PixelDataFormat::RGBA,
-          backend::PixelDataType::UBYTE, [](void const*, size_t) {}));
-  s.engine->flushAndWait();
+  s.dawn->readback_rgba8(r.read_wgpu, w, h, inPixels.data());
   unpremultiply(inPixels);
 
   const std::string key = r.numbers_key();
@@ -242,35 +228,27 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
     }
   }
 
-  const bool needTex = !r.out_tex || r.out_w != w || r.out_h != h;
+  const bool needTex = !r.out_wgpu || r.out_w != w || r.out_h != h;
   if (needTex) {
-    if (r.out_tex) {
-      interop::invalidate_textures(s.engine);
-      s.engine->destroy(r.out_tex), r.out_tex = nullptr;
-    }
-    r.out_tex =
-        Texture::Builder()
-            .width(w)
-            .height(h)
-            .levels(1)
-            .format(Texture::InternalFormat::RGBA8)
-            .usage(Texture::Usage::SAMPLEABLE | Texture::Usage::UPLOADABLE)
-            .build(*s.engine);
+    if (r.out_wgpu) wgpuTextureRelease(r.out_wgpu), r.out_wgpu = nullptr;
+    r.out_wgpu = s.dawn->create_texture(
+        w, h, WGPUTextureFormat_RGBA8Unorm,
+        WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
+        "vision_out");
     r.out_w = w, r.out_h = h;
   }
   if (recomputed || needTex) {
-    auto* upload = new std::vector<uint8_t>(r.cachedOut);
-    r.out_tex->setImage(
-        *s.engine, 0,
-        backend::PixelBufferDescriptor(
-            upload->data(), upload->size(), backend::PixelDataFormat::RGBA,
-            backend::PixelDataType::UBYTE,
-            [](void*, size_t, void* user) {
-              delete static_cast<std::vector<uint8_t>*>(user);
-            },
-            upload));
+    WGPUTexelCopyTextureInfo dst{};
+    dst.texture = r.out_wgpu;
+    WGPUTexelCopyBufferLayout layout{};
+    layout.bytesPerRow = w * 4u;
+    layout.rowsPerImage = h;
+    const WGPUExtent3D ext{w, h, 1};
+    wgpuQueueWriteTexture(s.dawn_queue(), &dst, r.cachedOut.data(),
+                          r.cachedOut.size(), &layout, &ext);
   }
-  screen_place(s, r.out_tex, to, w, h, nullptr);
+  if (DawnPass* copy = screen_shared_copy(s))
+    copy->draw(*s.dawn, &r.out_wgpu, 1, toWgpu);
 }
 
 }  // namespace motolii

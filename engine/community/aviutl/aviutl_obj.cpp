@@ -17,13 +17,10 @@
 #include "community/aviutl/aviutl.h"
 #include "community/aviutl/aviutl_fx.h"
 #include "community/aviutl/aviutl_load.h"
-#include "gpu/screen_interop.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
-
-using filament::Texture;
 
 int aviutl_module(lua_State* L) {
   return luaL_error(L,
@@ -46,7 +43,7 @@ int aviutl_pixelshader(lua_State* L) {
                     sampler = aviutl_str(L, 6);
   const AviutlShader* sh = nullptr;
   std::string why;
-  interop::Screen* d =
+  DawnPass* d =
       aviutl_interop(r, name, sampler == "clip" || sampler == "dot", why, &sh);
   if (!d)
     return aviutl_no(L, "obj.pixelshader " + name + ": " + why.substr(0, 300));
@@ -59,7 +56,7 @@ int aviutl_pixelshader(lua_State* L) {
           lua_pop(L, 1);
   else if (lua_isstring(L, 3))
     res.push_back(aviutl_name(lua_tostring(L, 3)));
-  std::vector<Texture*> read((size_t)sh->textureCount, r.none);
+  std::vector<WGPUTexture> read((size_t)sh->textureCount, r.none);
   for (size_t i = 0; i < res.size() && i < read.size(); ++i) {
     if (res[i] == "random") {
       read[i] = r.random;
@@ -67,16 +64,12 @@ int aviutl_pixelshader(lua_State* L) {
     }
     if ((res[i] == "framebuffer" && !r.behind) || !r.bufs.count(res[i]))
       return aviutl_no(L, "obj.pixelshader reading " + res[i]);
-    // When the target is also a resource, it is read from a copy, as the spec
-    // requires.
     if (res[i] == target)
       aviutl_copy(r, "~" + std::to_string(i), target),
           read[i] = r.bufs["~" + std::to_string(i)].t;
     else
       read[i] = r.bufs[res[i]].t;
   }
-  // lua holds the constants as the script gave them. k holds them at the
-  // offsets where the WGSL layout expects them (see aviutl.cpp).
   std::vector<float> lua, k(sh->bytes / 4, 0.f);
   if (lua_istable(L, 4))
     for (int i = 1; i <= (int)lua_objlen(L, 4); ++i)
@@ -93,15 +86,16 @@ int aviutl_pixelshader(lua_State* L) {
                                     : -2;
   if (way == -2) return aviutl_no(L, "obj.pixelshader blend " + blend);
   const AviutlBuf& t = r.bufs[target];
-  const int pass = r.draws[d]++;
-  if (!k.empty())
-    interop::parameters(r.s->engine, d, k.data(), (uint32_t)k.size() * 4, pass);
-  interop::draw(r.s->engine, d, read.data(), t.rt, t.w, t.h, pass, nullptr,
-                way >= 0, std::max(way, 0),
-                sampler == "dot"      ? 1
-                : sampler == "loop"   ? 2
-                : sampler == "mirror" ? 3
-                                      : 0);
+  DawnDrawOptions opts{};
+  opts.uniform_data = k.empty() ? nullptr : k.data();
+  opts.uniform_bytes = (uint32_t)k.size() * 4u;
+  opts.blend_override = (int)dawn_blend_from_legacy(way >= 0, std::max(way, 0));
+  opts.clear_target = way < 0;
+  opts.sampler_mode = sampler == "dot"      ? 1
+                      : sampler == "loop"   ? 2
+                      : sampler == "mirror" ? 3
+                                            : 0;
+  d->draw_ex(*r.s->dawn, read.data(), (int)read.size(), t.t, opts);
   return 0;
 }
 int aviutl_clearbuffer(lua_State* L) {
@@ -126,7 +120,7 @@ int aviutl_copybuffer(lua_State* L) {
     const AviutlBuf* const img = aviutl_image(r, from.substr(6));
     if (!img) return lua_pushboolean(L, 0), 1;
     const AviutlBuf& t = aviutl_buf(r, to, img->w, img->h);
-    aviutl_lay(r, *img, t.rt, t.w, t.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1);
+    aviutl_lay(r, *img, t.t, t.w, t.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1);
     return lua_pushboolean(L, 1), 1;
   }
   if ((from == "framebuffer" || to == "framebuffer") && !r.behind)

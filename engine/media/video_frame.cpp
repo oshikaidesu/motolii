@@ -8,7 +8,6 @@
 #include <cstring>
 #include <gst/video/video.h>
 
-#include "gpu/screen_interop.h"
 #include "stage/render/render_layers.h"
 #include "media/video_layer.h"
 
@@ -33,10 +32,8 @@ void video_give_back(Stage& s, Video::Planes& planes) {
   planes.lent = nullptr;
   if (shared || lent) --video_shared;
   if (planes.light || planes.colour) {
-    if (planes.light) s.engine->destroy(planes.light), planes.light = nullptr;
-    if (planes.colour)
-      s.engine->destroy(planes.colour), planes.colour = nullptr;
-    interop::invalidate_textures(s.engine);
+    if (planes.light) stage_destroy_texture(s, planes.light);
+    if (planes.colour) stage_destroy_texture(s, planes.colour);
     if (lent || shared) filament_sync_submit(s);
   }
   if (lent && shared) {
@@ -343,15 +340,17 @@ bool video_show(Stage& s, Video* v) {
   v->shown = found->first;
   if (!planes.light) {
     const auto plane = [&](Texture::InternalFormat as, int w, int h) {
-      return Texture::Builder()
-          .width((uint32_t)w)
-          .height((uint32_t)h)
-          .levels(1)
-          .sampler(Texture::Sampler::SAMPLER_2D)
-          .format(as)
-          .usage(Texture::Usage::SAMPLEABLE)
-          .import((intptr_t)shared)
-          .build(*s.engine);
+      Texture* t = Texture::Builder()
+                       .width((uint32_t)w)
+                       .height((uint32_t)h)
+                       .levels(1)
+                       .sampler(Texture::Sampler::SAMPLER_2D)
+                       .format(as)
+                       .usage(Texture::Usage::SAMPLEABLE)
+                       .import((intptr_t)shared)
+                       .build(*s.engine);
+      if (t) stage_register_wgpu(s, t, shared);
+      return t;
     };
     planes.light = plane(Texture::InternalFormat::R8, std::max(1, v->w),
                          std::max(1, v->h));

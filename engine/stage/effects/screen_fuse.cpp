@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "community/isf/wgsl_frontend.h"
-#include "gpu/screen_interop.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/effects/screen_pool.h"
 
@@ -27,7 +26,7 @@ FusedScreen* get_or_build_fused(Stage& s, ScreenFx* const* nodes, size_t count,
   key += foldToLinear ? "|L" : "|0";
 
   FusedScreen& entry = cache.fused[key];
-  if (entry.interop || entry.failed) return entry.interop ? &entry : nullptr;
+  if (entry.pass || entry.failed) return entry.pass ? &entry : nullptr;
 
   std::string wgsl =
       "diagnostic(off, derivative_uniformity);\n"
@@ -130,9 +129,10 @@ FusedScreen* get_or_build_fused(Stage& s, ScreenFx* const* nodes, size_t count,
   wgsl += "  return _c;\n}\n";
 
   std::string why;
-  entry.interop = interop::screen(s.engine, "fused_fx", wgsl.c_str(),
-                                  entry.totalBytes, &why, 1, 0);
-  if (!entry.interop) {
+  if (!s.dawn) return nullptr;
+  entry.pass = DawnPass::create(*s.dawn, "fused_fx", wgsl.c_str(), 1,
+                                entry.totalBytes, {}, &why);
+  if (!entry.pass) {
     std::fprintf(stderr, "fused fx fallback (%zu nodes): %s\n", count,
                  why.c_str());
     entry.failed = true;
@@ -272,16 +272,19 @@ bool screen_draw_fused(Stage& s, ScreenStack& st, ScreenFx* const* nodes,
                        const ScreenNumbers& numbers, uint32_t w, uint32_t h,
                        bool over, const float* flatRect,
                        const float* flatWash) {
-  if (count == 0) return false;
+  if (count == 0 || !s.dawn) return false;
   if (!w) w = (uint32_t)s.w, h = (uint32_t)s.h;
+  WGPUTexture fromW = stage_wgpu_of(s, from);
+  WGPUTexture toW = stage_wgpu_of(s, to);
+  if (!fromW || !toW) return false;
   const bool foldFlat = flatRect != nullptr;
   FusedScreen* fused =
       get_or_build_fused(s, nodes, count, foldToSrgb, foldToLinear, foldFlat);
-  if (!fused || !fused->interop) return false;
+  if (!fused || !fused->pass) return false;
 
-  int slot = 0;
+  std::vector<float> packed;
   if (fused->totalBytes > 0) {
-    std::vector<float> packed(fused->totalBytes / 4, 0.f);
+    packed.assign(fused->totalBytes / 4, 0.f);
     if (foldFlat) {
       std::memcpy(packed.data(), flatRect, 4 * sizeof(float));
       if (flatWash) std::memcpy(packed.data() + 4, flatWash, 4 * sizeof(float));
@@ -303,14 +306,13 @@ bool screen_draw_fused(Stage& s, ScreenStack& st, ScreenFx* const* nodes,
         }
       }
     }
-    if (fused->slotFrame != s.frameCount)
-      fused->slotFrame = s.frameCount, fused->nextSlot = 0;
-    slot = (int)fused->nextSlot++;
-    interop::parameters(s.engine, fused->interop, packed.data(),
-                        fused->totalBytes, slot);
   }
-  interop::draw(s.engine, fused->interop, &from, to, w, h, slot, nullptr, over);
-  return true;
+  DawnDrawOptions opts{};
+  opts.uniform_data = packed.empty() ? nullptr : packed.data();
+  opts.uniform_bytes = fused->totalBytes;
+  opts.blend_override = (int)(over ? DawnBlend::AlphaOver : DawnBlend::Replace);
+  opts.clear_target = !over;
+  return fused->pass->draw_ex(*s.dawn, &fromW, 1, toW, opts);
 }
 
 }  // namespace motolii

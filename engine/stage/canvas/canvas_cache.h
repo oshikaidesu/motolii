@@ -206,7 +206,7 @@ struct Canvas2D {
   filament::Texture* texture = nullptr;
   // Edge distance field for bevel (canvas_edge.h).
   filament::Texture* edge[3] = {};
-  filament::RenderTarget* edgeInto[3] = {};
+  WGPUTexture edgeWgpu[3] = {};
   uint32_t edgeW = 0, edgeH = 0;
   // Stroke end positions for Step bevel stairs (deep.glsl).
   filament::math::float4 bands{0.f};

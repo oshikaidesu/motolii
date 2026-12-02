@@ -18,8 +18,6 @@
 #include <thread>
 #include <vector>
 
-#include "gpu/gpu_interop.h"
-#include "gpu/screen_interop.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/render/render_layers.h"
 
@@ -65,12 +63,9 @@ struct ComputeInstance {
   uint32_t stateBytes = 0;
   WGPUTexture outWgpu = nullptr;
   WGPUTextureView outView = nullptr;
-  Texture* outTex = nullptr;
   WGPUTexture inWgpu = nullptr;
   WGPUTextureView inView = nullptr;
   WGPUSampler inSampler = nullptr;
-  Texture* inTex = nullptr;
-  RenderTarget* inRt = nullptr;
   WGPUBuffer uniformBuf = nullptr;
   WGPUBuffer stateBuf = nullptr;
   WGPUBindGroup bindGroup = nullptr;
@@ -248,42 +243,17 @@ std::shared_ptr<ComputeProgram> screen_compute_compile(Stage& s,
   return prog;
 }
 
-void screen_compute_drop_instance(Stage& s,
+void screen_compute_drop_instance(Stage&,
                                   std::shared_ptr<ComputeInstance>& inst) {
   if (!inst) return;
-  if (s.engine) {
-    if (inst->outTex || inst->inTex) interop::invalidate_textures(s.engine);
-    if (inst->inRt) s.engine->destroy(inst->inRt), inst->inRt = nullptr;
-    if (inst->inTex) s.engine->destroy(inst->inTex), inst->inTex = nullptr;
-    if (inst->outTex) s.engine->destroy(inst->outTex), inst->outTex = nullptr;
-    WGPUBindGroup bg = inst->bindGroup;
-    WGPUBuffer ub = inst->uniformBuf;
-    WGPUBuffer sb = inst->stateBuf;
-    WGPUTextureView tv = inst->outView;
-    WGPUTexture tx = inst->outWgpu;
-    WGPUSampler sp = inst->inSampler;
-    WGPUTextureView iv = inst->inView;
-    WGPUTexture itx = inst->inWgpu;
-    inst->bindGroup = nullptr;
-    inst->uniformBuf = nullptr;
-    inst->stateBuf = nullptr;
-    inst->outView = nullptr;
-    inst->outWgpu = nullptr;
-    inst->inSampler = nullptr;
-    inst->inView = nullptr;
-    inst->inWgpu = nullptr;
-    if (bg || ub || sb || tv || tx || sp || iv || itx) {
-      filament_sync_submit(s);
-      if (bg) wgpuBindGroupRelease(bg);
-      if (ub) wgpuBufferRelease(ub);
-      if (sb) wgpuBufferRelease(sb);
-      if (tv) wgpuTextureViewRelease(tv);
-      if (tx) wgpuTextureRelease(tx);
-      if (sp) wgpuSamplerRelease(sp);
-      if (iv) wgpuTextureViewRelease(iv);
-      if (itx) wgpuTextureRelease(itx);
-    }
-  }
+  if (inst->bindGroup) wgpuBindGroupRelease(inst->bindGroup), inst->bindGroup = nullptr;
+  if (inst->uniformBuf) wgpuBufferRelease(inst->uniformBuf), inst->uniformBuf = nullptr;
+  if (inst->stateBuf) wgpuBufferRelease(inst->stateBuf), inst->stateBuf = nullptr;
+  if (inst->outView) wgpuTextureViewRelease(inst->outView), inst->outView = nullptr;
+  if (inst->outWgpu) wgpuTextureRelease(inst->outWgpu), inst->outWgpu = nullptr;
+  if (inst->inSampler) wgpuSamplerRelease(inst->inSampler), inst->inSampler = nullptr;
+  if (inst->inView) wgpuTextureViewRelease(inst->inView), inst->inView = nullptr;
+  if (inst->inWgpu) wgpuTextureRelease(inst->inWgpu), inst->inWgpu = nullptr;
   inst.reset();
 }
 
@@ -433,48 +403,17 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx, Texture* from,
       return;
     }
 
-    inst->outTex =
-        Texture::Builder()
-            .width(w)
-            .height(h)
-            .levels(1)
-            .format(filament_storage_format(inst->prog->outFormat))
-            .usage(Texture::Usage::SAMPLEABLE | Texture::Usage::BLIT_SRC)
-            .import((intptr_t)inst->outWgpu)
-            .build(*s.engine);
-
-    if (inst->inWgpu) {
-      inst->inTex =
-          Texture::Builder()
-              .width(w)
-              .height(h)
-              .levels(1)
-              .format(Texture::InternalFormat::RGBA8)
-              .usage(Texture::Usage::COLOR_ATTACHMENT |
-                     Texture::Usage::SAMPLEABLE)
-              .import((intptr_t)inst->inWgpu)
-              .build(*s.engine);
-      inst->inRt = RenderTarget::Builder()
-                       .texture(RenderTarget::AttachmentPoint::COLOR,
-                                inst->inTex)
-                       .build(*s.engine);
-    }
-
     fx.computeInst = std::move(inst);
   }
 
   auto inst = fx.computeInst;
-  if (!inst || !inst->bindGroup || !inst->outTex) return;
+  if (!inst || !inst->bindGroup || !inst->outWgpu || !s.dawn) return;
 
-  // Copy the upstream layer texture into our imported WebGPU input texture on
-  // the GPU with zero CPU readback before dispatching compute.
-  if (from && inst->inRt) {
-    interop::Screen* copy = screen_shared_copy(s);
-    if (copy) {
-      interop::draw(s.engine, copy, &from, inst->inRt, w, h, 0);
-      interop::submit(s.engine);
-      filament_sync_submit(s);
-    }
+  WGPUTexture fromWgpu = stage_wgpu_of(s, from);
+  WGPUTexture toWgpu = stage_wgpu_of(s, to);
+  if (fromWgpu && inst->inWgpu) {
+    DawnPass* copy = screen_shared_copy(s);
+    if (copy) copy->draw(*s.dawn, &fromWgpu, 1, inst->inWgpu);
   }
 
   std::vector<float> packed;
@@ -517,9 +456,11 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx, Texture* from,
   wgpuCommandBufferRelease(cmd);
   wgpuCommandEncoderRelease(enc);
 
-  interop::Screen* copy = screen_shared_copy(s);
-  if (copy) {
-    interop::draw(s.engine, copy, &inst->outTex, to, w, h, 0, nullptr, over);
+  if (DawnPass* copy = screen_shared_copy(s); copy && toWgpu) {
+    DawnDrawOptions opts{};
+    opts.blend_override = (int)(over ? DawnBlend::AlphaOver : DawnBlend::Replace);
+    opts.clear_target = !over;
+    copy->draw_ex(*s.dawn, &inst->outWgpu, 1, toWgpu, opts);
   }
 }
 

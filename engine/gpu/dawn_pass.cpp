@@ -1,11 +1,14 @@
-// Implements DawnPass and DawnDepthCompositor directly on Google Dawn.
+// Implements DawnPass (fullscreen & mesh WGSL passes) and DawnDepthCompositor
+// directly on Google Dawn without Filament DriverApi interop.
 #include "gpu/dawn_pass.h"
 
 #include "gpu/shared_image.h"
 
 #include <algorithm>
 #include <cstring>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace motolii {
@@ -34,17 +37,23 @@ struct VsOut {
 }
 )";
 
-// Composites two premultiplied RGBA layers using per-pixel depth ordering so
-// the nearer fragment always composites over the farther fragment, and writes
-// the closer depth to attachment 1 for downstream passes.
-constexpr const char* kDepthCompositeFragmentWgsl = R"(
-struct Config {
-  reverse_z: u32,
-  _pad0: u32,
-  _pad1: u32,
-  _pad2: u32,
+constexpr const char* kMeshVertexWgsl = R"(
+struct VsOut {
+  @builtin(position) pos: vec4f,
+  @location(0) uv: vec2f,
+  @location(1) colour: vec4f,
 };
+@vertex fn vs_main(@location(0) p: vec4f, @location(2) c: vec4f, @location(3) uv: vec2f) -> VsOut {
+  var o: VsOut;
+  o.pos = p;
+  o.uv = uv;
+  o.colour = c;
+  return o;
+}
+)";
 
+constexpr const char* kDepthCompositeFragmentWgsl = R"(
+struct Config { reverse_z: u32, _pad0: u32, _pad1: u32, _pad2: u32 };
 @group(0) @binding(0) var base_color: texture_2d<f32>;
 @group(0) @binding(1) var base_depth: texture_2d<f32>;
 @group(0) @binding(2) var over_color: texture_2d<f32>;
@@ -52,14 +61,8 @@ struct Config {
 @group(0) @binding(4) var samp: sampler;
 @group(0) @binding(5) var<uniform> cfg: Config;
 
-struct Out {
-  @location(0) color: vec4f,
-  @location(1) depth: f32,
-};
-
-fn alpha_over(front: vec4f, back: vec4f) -> vec4f {
-  return front + back * (1.0 - front.a);
-}
+struct Out { @location(0) color: vec4f, @location(1) depth: f32 };
+fn alpha_over(front: vec4f, back: vec4f) -> vec4f { return front + back * (1.0 - front.a); }
 
 @fragment fn main(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> Out {
   let coord = vec2i(pos.xy);
@@ -67,30 +70,14 @@ fn alpha_over(front: vec4f, back: vec4f) -> vec4f {
   let oc = textureLoad(over_color, coord, 0);
   let bd = textureLoad(base_depth, coord, 0).r;
   let od = textureLoad(over_depth, coord, 0).r;
-
   let has_base = bc.a > 0.0001;
   let has_over = oc.a > 0.0001;
-
   var res: Out;
-  if (!has_over) {
-    res.color = bc;
-    res.depth = bd;
-    return res;
-  }
-  if (!has_base) {
-    res.color = oc;
-    res.depth = od;
-    return res;
-  }
-
+  if (!has_over) { res.color = bc; res.depth = bd; return res; }
+  if (!has_base) { res.color = oc; res.depth = od; return res; }
   let over_is_nearer = select(od <= bd, od >= bd, cfg.reverse_z != 0u);
-  if (over_is_nearer) {
-    res.color = alpha_over(oc, bc);
-    res.depth = od;
-  } else {
-    res.color = alpha_over(bc, oc);
-    res.depth = bd;
-  }
+  if (over_is_nearer) { res.color = alpha_over(oc, bc); res.depth = od; }
+  else { res.color = alpha_over(bc, oc); res.depth = bd; }
   return res;
 }
 )";
@@ -110,11 +97,24 @@ WGPUBlendState make_blend_state(DawnBlend mode, bool* enabled) {
       b.color.dstFactor = WGPUBlendFactor_One;
       b.alpha.dstFactor = WGPUBlendFactor_One;
       break;
-    case DawnBlend::Multiply:
-      b.color.srcFactor = WGPUBlendFactor_Dst;
+    case DawnBlend::Mask:
+      b.color.srcFactor = WGPUBlendFactor_Zero;
+      b.alpha.srcFactor = WGPUBlendFactor_Zero;
+      b.color.dstFactor = WGPUBlendFactor_SrcAlpha;
+      b.alpha.dstFactor = WGPUBlendFactor_SrcAlpha;
+      break;
+    case DawnBlend::Erase:
+      b.color.srcFactor = WGPUBlendFactor_Zero;
+      b.alpha.srcFactor = WGPUBlendFactor_Zero;
+      break;
+    case DawnBlend::AlphaAdd:
+      b.alpha.dstFactor = WGPUBlendFactor_One;
       break;
     case DawnBlend::Screen:
       b.color.dstFactor = WGPUBlendFactor_OneMinusSrc;
+      break;
+    case DawnBlend::Multiply:
+      b.color.srcFactor = WGPUBlendFactor_Dst;
       break;
     default:
       break;
@@ -133,24 +133,126 @@ WGPUShaderModule create_wgsl_module(WGPUDevice dev, const char* wgsl,
   return wgpuDeviceCreateShaderModule(dev, &md);
 }
 
+WGPUSampler create_sampler(WGPUDevice dev, int mode, bool comparison) {
+  WGPUSamplerDescriptor sd{};
+  if (comparison) {
+    sd.addressModeU = WGPUAddressMode_ClampToEdge;
+    sd.addressModeV = WGPUAddressMode_ClampToEdge;
+    sd.addressModeW = WGPUAddressMode_ClampToEdge;
+    sd.magFilter = WGPUFilterMode_Nearest;
+    sd.minFilter = WGPUFilterMode_Nearest;
+    sd.mipmapFilter = WGPUMipmapFilterMode_Nearest;
+    sd.compare = WGPUCompareFunction_LessEqual;
+    sd.lodMaxClamp = 32.0f;
+    sd.maxAnisotropy = 1;
+    return wgpuDeviceCreateSampler(dev, &sd);
+  }
+  const WGPUAddressMode addr = mode == 2   ? WGPUAddressMode_Repeat
+                               : mode == 3 ? WGPUAddressMode_MirrorRepeat
+                                           : WGPUAddressMode_ClampToEdge;
+  const WGPUFilterMode filt =
+      mode == 1 ? WGPUFilterMode_Nearest : WGPUFilterMode_Linear;
+  sd.addressModeU = addr;
+  sd.addressModeV = addr;
+  sd.addressModeW = addr;
+  sd.magFilter = filt;
+  sd.minFilter = filt;
+  sd.mipmapFilter =
+      mode == 1 ? WGPUMipmapFilterMode_Nearest : WGPUMipmapFilterMode_Linear;
+  sd.lodMaxClamp = 32.0f;
+  sd.maxAnisotropy = 1;
+  return wgpuDeviceCreateSampler(dev, &sd);
+}
+
 }  // namespace
 
 struct DawnPass::Impl {
+  std::string label;
   WGPUBindGroupLayout bgl = nullptr;
   WGPUPipelineLayout pl = nullptr;
-  WGPURenderPipeline pipe = nullptr;
-  WGPUSampler sampler = nullptr;
+  WGPUShaderModule vs = nullptr;
+  WGPUShaderModule fs = nullptr;
+  WGPUSampler samplers[4] = {};
+  WGPUSampler depth_sampler = nullptr;
   WGPUBuffer uniform_buf = nullptr;
+  WGPUBuffer mesh_vb = nullptr;
+  uint32_t mesh_room = 0;
   uint32_t uniform_bytes = 0;
   int texture_count = 0;
-  DawnBlend blend = DawnBlend::Replace;
+  uint32_t layered_mask = 0;
+  uint32_t depth_mask = 0;
+  bool mesh = false;
+  DawnBlend default_blend = DawnBlend::Replace;
+  std::map<std::pair<WGPUTextureFormat, DawnBlend>, WGPURenderPipeline> pipes;
 
   ~Impl() {
+    for (auto& [k, p] : pipes)
+      if (p) wgpuRenderPipelineRelease(p);
+    if (mesh_vb) wgpuBufferRelease(mesh_vb);
     if (uniform_buf) wgpuBufferRelease(uniform_buf);
-    if (sampler) wgpuSamplerRelease(sampler);
-    if (pipe) wgpuRenderPipelineRelease(pipe);
+    if (depth_sampler) wgpuSamplerRelease(depth_sampler);
+    for (WGPUSampler s : samplers)
+      if (s) wgpuSamplerRelease(s);
+    if (fs) wgpuShaderModuleRelease(fs);
+    if (vs) wgpuShaderModuleRelease(vs);
     if (pl) wgpuPipelineLayoutRelease(pl);
     if (bgl) wgpuBindGroupLayoutRelease(bgl);
+  }
+
+  WGPURenderPipeline pipeline_for(WGPUDevice dev, WGPUTextureFormat fmt,
+                                  DawnBlend blend) {
+    const auto key = std::make_pair(fmt, blend);
+    if (auto it = pipes.find(key); it != pipes.end()) return it->second;
+
+    bool use_blend = false;
+    WGPUBlendState blend_state = make_blend_state(blend, &use_blend);
+    WGPUColorTargetState color_target{};
+    color_target.format = fmt;
+    color_target.blend = use_blend ? &blend_state : nullptr;
+    color_target.writeMask = WGPUColorWriteMask_All;
+
+    WGPUFragmentState frag{};
+    frag.module = fs;
+    frag.entryPoint = {"main", WGPU_STRLEN};
+    frag.targetCount = 1;
+    frag.targets = &color_target;
+
+    WGPUVertexAttribute attrs[3]{};
+    WGPUVertexBufferLayout vbl{};
+    if (mesh) {
+      attrs[0].format = WGPUVertexFormat_Float32x4;
+      attrs[0].offset = 0;
+      attrs[0].shaderLocation = 0;
+      attrs[1].format = WGPUVertexFormat_Float32x4;
+      attrs[1].offset = 4 * sizeof(float);
+      attrs[1].shaderLocation = 2;
+      attrs[2].format = WGPUVertexFormat_Float32x2;
+      attrs[2].offset = 8 * sizeof(float);
+      attrs[2].shaderLocation = 3;
+      vbl.arrayStride = DawnPass::kMeshCornerFloats * sizeof(float);
+      vbl.stepMode = WGPUVertexStepMode_Vertex;
+      vbl.attributeCount = 3;
+      vbl.attributes = attrs;
+    }
+
+    WGPURenderPipelineDescriptor rpd{};
+    rpd.label = {label.c_str(), label.size()};
+    rpd.layout = pl;
+    rpd.vertex.module = vs;
+    rpd.vertex.entryPoint = {"vs_main", WGPU_STRLEN};
+    if (mesh) {
+      rpd.vertex.bufferCount = 1;
+      rpd.vertex.buffers = &vbl;
+    }
+    rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    rpd.primitive.cullMode = WGPUCullMode_None;
+    rpd.multisample.count = 1;
+    rpd.multisample.mask = ~0u;
+    rpd.fragment = &frag;
+
+    WGPURenderPipeline pipe = wgpuDeviceCreateRenderPipeline(dev, &rpd);
+    if (pipe) pipes.emplace(key, pipe);
+    return pipe;
   }
 };
 
@@ -159,8 +261,8 @@ DawnPass::~DawnPass() = default;
 
 std::unique_ptr<DawnPass> DawnPass::create(
     const DawnHost& host, const char* label, const char* fragment_wgsl,
-    WGPUTextureFormat target_format, int texture_count, uint32_t uniform_bytes,
-    DawnBlend blend, std::string* error) {
+    int texture_count, uint32_t uniform_bytes, const DawnPassOptions& opts,
+    std::string* error) {
   if (!host.device() || !fragment_wgsl || !*fragment_wgsl) {
     if (error) *error = "invalid DawnPass arguments";
     return nullptr;
@@ -169,24 +271,34 @@ std::unique_ptr<DawnPass> DawnPass::create(
 
   WGPUDevice dev = host.device();
   auto impl = std::make_unique<Impl>();
+  impl->label = label ? label : "dawn_pass";
   impl->texture_count = texture_count < 0 ? 0 : texture_count;
   impl->uniform_bytes = (uniform_bytes + 15u) & ~15u;
-  impl->blend = blend;
+  impl->layered_mask = opts.layered_mask;
+  impl->depth_mask = opts.depth_mask;
+  impl->mesh = opts.mesh;
+  impl->default_blend = opts.default_blend;
 
   std::vector<WGPUBindGroupLayoutEntry> entries;
   entries.reserve((size_t)impl->texture_count * 2 + 1);
   for (int i = 0; i < impl->texture_count; ++i) {
+    const bool is_depth = ((impl->depth_mask >> i) & 1u) != 0;
+    const bool is_layered = ((impl->layered_mask >> i) & 1u) != 0;
+
     WGPUBindGroupLayoutEntry tex{};
     tex.binding = (uint32_t)(i * 2);
     tex.visibility = WGPUShaderStage_Fragment;
-    tex.texture.sampleType = WGPUTextureSampleType_Float;
-    tex.texture.viewDimension = WGPUTextureViewDimension_2D;
+    tex.texture.sampleType =
+        is_depth ? WGPUTextureSampleType_Depth : WGPUTextureSampleType_Float;
+    tex.texture.viewDimension = is_layered ? WGPUTextureViewDimension_2DArray
+                                           : WGPUTextureViewDimension_2D;
     entries.push_back(tex);
 
     WGPUBindGroupLayoutEntry smp{};
     smp.binding = (uint32_t)(i * 2 + 1);
     smp.visibility = WGPUShaderStage_Fragment;
-    smp.sampler.type = WGPUSamplerBindingType_Filtering;
+    smp.sampler.type = is_depth ? WGPUSamplerBindingType_Comparison
+                                : WGPUSamplerBindingType_Filtering;
     entries.push_back(smp);
   }
   if (impl->uniform_bytes > 0) {
@@ -199,7 +311,7 @@ std::unique_ptr<DawnPass> DawnPass::create(
   }
 
   WGPUBindGroupLayoutDescriptor bgld{};
-  bgld.label = {label ? label : "dawn_pass_bgl", WGPU_STRLEN};
+  bgld.label = {impl->label.c_str(), impl->label.size()};
   bgld.entryCount = entries.size();
   bgld.entries = entries.data();
   impl->bgl = wgpuDeviceCreateBindGroupLayout(dev, &bgld);
@@ -209,51 +321,16 @@ std::unique_ptr<DawnPass> DawnPass::create(
   pld.bindGroupLayouts = &impl->bgl;
   impl->pl = wgpuDeviceCreatePipelineLayout(dev, &pld);
 
-  WGPUShaderModule vs = create_wgsl_module(dev, kFullscreenVertexWgsl, "vs");
-  WGPUShaderModule fs = create_wgsl_module(dev, fragment_wgsl, label);
-
-  bool use_blend = false;
-  WGPUBlendState blend_state = make_blend_state(blend, &use_blend);
-  WGPUColorTargetState color_target{};
-  color_target.format = target_format;
-  color_target.blend = use_blend ? &blend_state : nullptr;
-  color_target.writeMask = WGPUColorWriteMask_All;
-
-  WGPUFragmentState frag{};
-  frag.module = fs;
-  frag.entryPoint = {"main", WGPU_STRLEN};
-  frag.targetCount = 1;
-  frag.targets = &color_target;
-
-  WGPURenderPipelineDescriptor rpd{};
-  rpd.label = {label ? label : "dawn_pass", WGPU_STRLEN};
-  rpd.layout = impl->pl;
-  rpd.vertex.module = vs;
-  rpd.vertex.entryPoint = {"vs_main", WGPU_STRLEN};
-  rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
-  rpd.primitive.cullMode = WGPUCullMode_None;
-  rpd.multisample.count = 1;
-  rpd.multisample.mask = ~0u;
-  rpd.fragment = &frag;
-
-  impl->pipe = wgpuDeviceCreateRenderPipeline(dev, &rpd);
-  wgpuShaderModuleRelease(vs);
-  wgpuShaderModuleRelease(fs);
-  if (!impl->pipe) {
-    if (error) *error = "wgpuDeviceCreateRenderPipeline failed";
+  impl->vs = create_wgsl_module(
+      dev, impl->mesh ? kMeshVertexWgsl : kFullscreenVertexWgsl, "vs");
+  impl->fs = create_wgsl_module(dev, fragment_wgsl, impl->label.c_str());
+  if (!impl->vs || !impl->fs) {
+    if (error) *error = "wgpuDeviceCreateShaderModule failed";
     return nullptr;
   }
 
-  WGPUSamplerDescriptor sd{};
-  sd.addressModeU = WGPUAddressMode_ClampToEdge;
-  sd.addressModeV = WGPUAddressMode_ClampToEdge;
-  sd.addressModeW = WGPUAddressMode_ClampToEdge;
-  sd.magFilter = WGPUFilterMode_Linear;
-  sd.minFilter = WGPUFilterMode_Linear;
-  sd.mipmapFilter = WGPUMipmapFilterMode_Linear;
-  sd.lodMaxClamp = 32.0f;
-  sd.maxAnisotropy = 1;
-  impl->sampler = wgpuDeviceCreateSampler(dev, &sd);
+  for (int m = 0; m < 4; ++m) impl->samplers[m] = create_sampler(dev, m, false);
+  if (impl->depth_mask) impl->depth_sampler = create_sampler(dev, 1, true);
 
   if (impl->uniform_bytes > 0) {
     WGPUBufferDescriptor bd{};
@@ -264,24 +341,63 @@ std::unique_ptr<DawnPass> DawnPass::create(
   return std::unique_ptr<DawnPass>(new DawnPass(std::move(impl)));
 }
 
-bool DawnPass::draw(const DawnHost& host, WGPUTexture const* inputs,
-                    int input_count, WGPUTexture target,
-                    const void* uniform_data, uint32_t uniform_bytes,
-                    bool clear_target, bool flip_y,
-                    const int viewport[4]) const {
-  if (!impl_ || !impl_->pipe || !host.device() || !host.queue() || !target)
-    return false;
+std::unique_ptr<DawnPass> DawnPass::create(
+    const DawnHost& host, const char* label, const char* fragment_wgsl,
+    WGPUTextureFormat target_format, int texture_count, uint32_t uniform_bytes,
+    DawnBlend blend, std::string* error) {
+  DawnPassOptions opts{};
+  opts.default_blend = blend;
+  auto pass = create(host, label, fragment_wgsl, texture_count, uniform_bytes,
+                     opts, error);
+  if (!pass) return nullptr;
+  if (target_format != WGPUTextureFormat_Undefined &&
+      !pass->impl_->pipeline_for(host.device(), target_format, blend)) {
+    if (error) *error = "wgpuDeviceCreateRenderPipeline failed";
+    return nullptr;
+  }
+  return pass;
+}
+
+bool DawnPass::draw_ex(const DawnHost& host, WGPUTexture const* inputs,
+                       int input_count, WGPUTexture target,
+                       const DawnDrawOptions& opts) const {
+  if (!impl_ || !host.device() || !host.queue() || !target) return false;
   if (input_count < impl_->texture_count) return false;
+  if (impl_->mesh && (!opts.mesh_corners || opts.mesh_count < 3)) return true;
 
   WGPUDevice dev = host.device();
-  if (impl_->uniform_buf && uniform_data && uniform_bytes > 0) {
+  const DawnBlend blend = opts.blend_override >= 0
+                              ? static_cast<DawnBlend>(opts.blend_override)
+                              : impl_->default_blend;
+  const WGPUTextureFormat target_fmt = wgpuTextureGetFormat(target);
+  WGPURenderPipeline pipe = impl_->pipeline_for(dev, target_fmt, blend);
+  if (!pipe) return false;
+
+  if (impl_->uniform_buf && opts.uniform_data && opts.uniform_bytes > 0) {
     std::vector<uint8_t> padded(impl_->uniform_bytes, 0);
-    const size_t n = std::min<size_t>(uniform_bytes, impl_->uniform_bytes);
-    std::memcpy(padded.data(), uniform_data, n);
+    const size_t n = std::min<size_t>(opts.uniform_bytes, impl_->uniform_bytes);
+    std::memcpy(padded.data(), opts.uniform_data, n);
     wgpuQueueWriteBuffer(host.queue(), impl_->uniform_buf, 0, padded.data(),
                          padded.size());
   }
 
+  if (impl_->mesh) {
+    const uint32_t need = opts.mesh_count;
+    if (need > impl_->mesh_room) {
+      if (impl_->mesh_vb) wgpuBufferRelease(impl_->mesh_vb);
+      uint32_t room = std::max(impl_->mesh_room, 64u);
+      while (room < need) room *= 2;
+      impl_->mesh_room = room;
+      WGPUBufferDescriptor vbd{};
+      vbd.size = (uint64_t)room * kMeshCornerFloats * sizeof(float);
+      vbd.usage = WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst;
+      impl_->mesh_vb = wgpuDeviceCreateBuffer(dev, &vbd);
+    }
+    wgpuQueueWriteBuffer(host.queue(), impl_->mesh_vb, 0, opts.mesh_corners,
+                         (size_t)need * kMeshCornerFloats * sizeof(float));
+  }
+
+  const int smode = std::clamp(opts.sampler_mode, 0, 3);
   std::vector<WGPUTextureView> input_views;
   input_views.reserve((size_t)impl_->texture_count);
   std::vector<WGPUBindGroupEntry> bg_entries;
@@ -291,7 +407,24 @@ bool DawnPass::draw(const DawnHost& host, WGPUTexture const* inputs,
       for (WGPUTextureView v : input_views) wgpuTextureViewRelease(v);
       return false;
     }
-    WGPUTextureView view = wgpuTextureCreateView(inputs[i], nullptr);
+    const bool is_depth = ((impl_->depth_mask >> i) & 1u) != 0;
+    const bool is_layered = ((impl_->layered_mask >> i) & 1u) != 0;
+    WGPUTextureView view = nullptr;
+    if (is_depth || is_layered) {
+      WGPUTextureViewDescriptor vd{};
+      vd.format = wgpuTextureGetFormat(inputs[i]);
+      vd.dimension = is_layered ? WGPUTextureViewDimension_2DArray
+                                : WGPUTextureViewDimension_2D;
+      vd.baseMipLevel = 0;
+      vd.mipLevelCount = 1;
+      vd.baseArrayLayer = 0;
+      vd.arrayLayerCount =
+          is_layered ? wgpuTextureGetDepthOrArrayLayers(inputs[i]) : 1u;
+      vd.aspect = is_depth ? WGPUTextureAspect_DepthOnly : WGPUTextureAspect_All;
+      view = wgpuTextureCreateView(inputs[i], &vd);
+    } else {
+      view = wgpuTextureCreateView(inputs[i], nullptr);
+    }
     input_views.push_back(view);
 
     WGPUBindGroupEntry te{};
@@ -301,7 +434,7 @@ bool DawnPass::draw(const DawnHost& host, WGPUTexture const* inputs,
 
     WGPUBindGroupEntry se{};
     se.binding = (uint32_t)(i * 2 + 1);
-    se.sampler = impl_->sampler;
+    se.sampler = is_depth ? impl_->depth_sampler : impl_->samplers[smode];
     bg_entries.push_back(se);
   }
   if (impl_->uniform_buf) {
@@ -319,13 +452,27 @@ bool DawnPass::draw(const DawnHost& host, WGPUTexture const* inputs,
   bgd.entries = bg_entries.data();
   WGPUBindGroup bg = wgpuDeviceCreateBindGroup(dev, &bgd);
 
-  WGPUTextureView target_view = wgpuTextureCreateView(target, nullptr);
+  WGPUTextureView target_view = nullptr;
+  if (wgpuTextureGetDepthOrArrayLayers(target) > 1) {
+    WGPUTextureViewDescriptor tvd{};
+    tvd.format = target_fmt;
+    tvd.dimension = WGPUTextureViewDimension_2D;
+    tvd.baseMipLevel = 0;
+    tvd.mipLevelCount = 1;
+    tvd.baseArrayLayer = opts.target_layer;
+    tvd.arrayLayerCount = 1;
+    tvd.aspect = WGPUTextureAspect_All;
+    target_view = wgpuTextureCreateView(target, &tvd);
+  } else {
+    target_view = wgpuTextureCreateView(target, nullptr);
+  }
+
   WGPURenderPassColorAttachment ca{};
   ca.view = target_view;
   ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
   ca.loadOp =
-      clear_target && impl_->blend == DawnBlend::Replace ? WGPULoadOp_Clear
-                                                         : WGPULoadOp_Load;
+      opts.clear_target && blend == DawnBlend::Replace ? WGPULoadOp_Clear
+                                                       : WGPULoadOp_Load;
   ca.storeOp = WGPUStoreOp_Store;
   ca.clearValue = {0.0, 0.0, 0.0, 0.0};
 
@@ -335,20 +482,27 @@ bool DawnPass::draw(const DawnHost& host, WGPUTexture const* inputs,
 
   WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(dev, nullptr);
   WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rpd);
-  wgpuRenderPassEncoderSetPipeline(pass, impl_->pipe);
-  if (viewport && viewport[2] > 0 && viewport[3] > 0) {
+  wgpuRenderPassEncoderSetPipeline(pass, pipe);
+  if (opts.viewport && opts.viewport[2] > 0 && opts.viewport[3] > 0) {
     const float tw = (float)wgpuTextureGetWidth(target);
     const float th = (float)wgpuTextureGetHeight(target);
-    const float vx = std::max(0.f, std::min(tw, (float)viewport[0]));
-    const float vy = std::max(0.f, std::min(th, (float)viewport[1]));
-    const float vw = std::max(0.f, std::min(tw - vx, (float)viewport[2]));
-    const float vh = std::max(0.f, std::min(th - vy, (float)viewport[3]));
+    const float vx = std::max(0.f, std::min(tw, (float)opts.viewport[0]));
+    const float vy = std::max(0.f, std::min(th, (float)opts.viewport[1]));
+    const float vw = std::max(0.f, std::min(tw - vx, (float)opts.viewport[2]));
+    const float vh = std::max(0.f, std::min(th - vy, (float)opts.viewport[3]));
     if (vw > 0.f && vh > 0.f) {
       wgpuRenderPassEncoderSetViewport(pass, vx, vy, vw, vh, 0.f, 1.f);
     }
   }
   wgpuRenderPassEncoderSetBindGroup(pass, 0, bg, 0, nullptr);
-  wgpuRenderPassEncoderDraw(pass, 3, 1, flip_y ? 3u : 0u, 0);
+  if (impl_->mesh) {
+    wgpuRenderPassEncoderSetVertexBuffer(
+        pass, 0, impl_->mesh_vb, 0,
+        (uint64_t)opts.mesh_count * kMeshCornerFloats * sizeof(float));
+    wgpuRenderPassEncoderDraw(pass, opts.mesh_count, 1, 0, 0);
+  } else {
+    wgpuRenderPassEncoderDraw(pass, 3, 1, opts.flip_y ? 3u : 0u, 0);
+  }
   wgpuRenderPassEncoderEnd(pass);
   wgpuRenderPassEncoderRelease(pass);
 
@@ -361,6 +515,20 @@ bool DawnPass::draw(const DawnHost& host, WGPUTexture const* inputs,
   wgpuBindGroupRelease(bg);
   for (WGPUTextureView v : input_views) wgpuTextureViewRelease(v);
   return true;
+}
+
+bool DawnPass::draw(const DawnHost& host, WGPUTexture const* inputs,
+                    int input_count, WGPUTexture target,
+                    const void* uniform_data, uint32_t uniform_bytes,
+                    bool clear_target, bool flip_y,
+                    const int viewport[4]) const {
+  DawnDrawOptions opts{};
+  opts.uniform_data = uniform_data;
+  opts.uniform_bytes = uniform_bytes;
+  opts.clear_target = clear_target;
+  opts.flip_y = flip_y;
+  opts.viewport = viewport;
+  return draw_ex(host, inputs, input_count, target, opts);
 }
 
 bool DawnPass::draw_shared(const DawnHost& host, SharedImage* const* inputs,
@@ -384,9 +552,6 @@ bool DawnPass::draw_shared(const DawnHost& host, SharedImage* const* inputs,
                        uniform_bytes, clear_target, flip_y, viewport);
   target.set_origin(out_origin);
   if (ok) target.set_cleared(true);
-  // Keep Dawn access open lazily: Dawn->Dawn passes pay zero End/Begin overhead,
-  // and SharedImage::begin_angle() automatically calls end_dawn() + exports the
-  // MTLSharedEvent fence when crossing into ANGLE.
   return ok;
 }
 
@@ -434,7 +599,6 @@ std::unique_ptr<DawnDepthCompositor> DawnDepthCompositor::create(
   entries[4].binding = 4;
   entries[4].visibility = WGPUShaderStage_Fragment;
   entries[4].sampler.type = WGPUSamplerBindingType_Filtering;
-
   entries[5].binding = 5;
   entries[5].visibility = WGPUShaderStage_Fragment;
   entries[5].buffer.type = WGPUBufferBindingType_Uniform;
@@ -486,16 +650,7 @@ std::unique_ptr<DawnDepthCompositor> DawnDepthCompositor::create(
     return nullptr;
   }
 
-  WGPUSamplerDescriptor sd{};
-  sd.addressModeU = WGPUAddressMode_ClampToEdge;
-  sd.addressModeV = WGPUAddressMode_ClampToEdge;
-  sd.addressModeW = WGPUAddressMode_ClampToEdge;
-  sd.magFilter = WGPUFilterMode_Linear;
-  sd.minFilter = WGPUFilterMode_Linear;
-  sd.mipmapFilter = WGPUMipmapFilterMode_Linear;
-  sd.lodMaxClamp = 32.0f;
-  sd.maxAnisotropy = 1;
-  impl->sampler = wgpuDeviceCreateSampler(dev, &sd);
+  impl->sampler = create_sampler(dev, 0, false);
 
   WGPUBufferDescriptor bd{};
   bd.size = 16;

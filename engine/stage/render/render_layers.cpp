@@ -432,7 +432,10 @@ void stage_run_pre_passes(Stage& s) {
   // Offscreen per-layer producers & effects run outside beginFrame/endFrame so
   // Filament submits via renderStandaloneView() and Dawn/ANGLE passes consume
   // SharedImages over MTLSharedEvent with zero GPU stalls.
-  if (s.backdropRead) filament_render_offscreen(s, s.view_behind);
+  if (s.backdropRead) {
+    filament_render_offscreen(s, s.view_behind);
+    filament_sync_submit(s);
+  }
   for (const auto& [of, one] : s.once) one();
   s.once.clear();
   for (const auto& one : s.before) one();
@@ -496,7 +499,6 @@ void textures_of(Stage& s) {
   }
   for (const auto& one : s.after) one();
   if (s.over) s.over();
-  if (s.lastly) s.lastly();
 }
 
 void draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {

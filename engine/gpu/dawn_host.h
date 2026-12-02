@@ -41,14 +41,14 @@ class DawnHost {
   // Blocks until all commands submitted to `queue()` have completed.
   void wait_idle() const;
 
-  // Allocates a 2D Dawn texture on this device.
+  // Allocates a 2D (or 2D-array when `depth_or_layers > 1`) Dawn texture.
   WGPUTexture create_texture(uint32_t w, uint32_t h, WGPUTextureFormat format,
                              WGPUTextureUsage usage,
-                             const char* label = nullptr) const;
+                             const char* label = nullptr,
+                             uint32_t depth_or_layers = 1) const;
 
-  // Reads a 2D RGBA8/BGRA8 texture back to CPU memory (tests & export).
-  // When `flip_y` is true, rows are copied bottom-to-top (absorbs BottomLeft
-  // ANGLE/OpenGL origin on readback with zero extra GPU passes).
+  // Reads a 2D RGBA8/BGRA8/RGBA16F texture back to CPU RGBA8 (tests, export,
+  // pixel queries). When `flip_y` is true, rows are copied bottom-to-top.
   bool readback_rgba8(WGPUTexture texture, uint32_t w, uint32_t h,
                       uint8_t* out_rgba, bool flip_y = false) const;
 

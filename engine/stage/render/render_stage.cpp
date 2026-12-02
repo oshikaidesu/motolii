@@ -137,22 +137,21 @@ Stage open_stage(int w, int h) {
   clear.clearColor = {0, 0, 0, 0};
   clear.clear = true;
   s.renderer->setClearOptions(clear);
-  s.behind =
-      Texture::Builder()
-          .width(w)
-          .height(h)
-          .levels(1)
-          .usage(Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE)
-          .format(Texture::InternalFormat::RGBA16F)
-          .build(*s.engine);
-  Texture* depth = s.behindDepth =
-      Texture::Builder()
-          .width(w)
-          .height(h)
-          .levels(1)
-          .usage(Texture::Usage::DEPTH_ATTACHMENT | Texture::Usage::SAMPLEABLE)
-          .format(Texture::InternalFormat::DEPTH32F)
-          .build(*s.engine);
+  s.behindWgpu = s.dawn->create_texture(
+      (uint32_t)w, (uint32_t)h, WGPUTextureFormat_RGBA16Float,
+      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+          WGPUTextureUsage_CopySrc,
+      "stage_behind");
+  s.behind = stage_import_texture(
+      s, s.behindWgpu, Texture::InternalFormat::RGBA16F,
+      Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+  s.behindDepthWgpu = s.dawn->create_texture(
+      (uint32_t)w, (uint32_t)h, WGPUTextureFormat_Depth32Float,
+      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding,
+      "stage_behind_depth");
+  Texture* depth = s.behindDepth = stage_import_texture(
+      s, s.behindDepthWgpu, Texture::InternalFormat::DEPTH32F,
+      Texture::Usage::DEPTH_ATTACHMENT | Texture::Usage::SAMPLEABLE);
   s.view_behind = s.engine->createView();
   s.view_behind->setScene(s.scene);
   // view_behind captures the scene through the project camera, not the orbital
@@ -160,11 +159,7 @@ Stage open_stage(int w, int h) {
   // project's own viewpoint.
   s.view_behind->setCamera(s.film);
   s.view_behind->setViewport({0, 0, (uint32_t)w, (uint32_t)h});
-  s.view_behind->setRenderTarget(
-      RenderTarget::Builder()
-          .texture(RenderTarget::AttachmentPoint::COLOR, s.behind)
-          .texture(RenderTarget::AttachmentPoint::DEPTH, depth)
-          .build(*s.engine));
+  s.view_behind->setRenderTarget(stage_make_rt(s, s.behind, depth));
   s.view_behind->setPostProcessingEnabled(false);
   s.view_behind->setScreenSpaceRefractionEnabled(false);
   s.view_overlay = s.engine->createView();
@@ -228,9 +223,12 @@ void close_stage(Stage& s) {
   s.rooms.clear();
   s.materials.clear();
   s.white = nullptr;
-  s.fsr_mid_rt = nullptr;
-  s.fsr_mid_tex = nullptr;
+  if (s.fsr_mid_wgpu) wgpuTextureRelease(s.fsr_mid_wgpu), s.fsr_mid_wgpu = nullptr;
   s.fsr_mid_w = s.fsr_mid_h = 0;
+  s.place_copy.reset();
+  for (int k = 0; k < 2; ++k) s.place_tone[k].reset(), s.place_fsr[k].reset();
+  for (auto& sc : s.edge_screens) sc.reset();
+  s.wgpuTextures.clear();
   s.god = nullptr;
   s.film = nullptr;
   s.camera = nullptr;
@@ -250,6 +248,10 @@ void close_stage(Stage& s) {
   s.renderer = nullptr;
   s.engine = nullptr;
   Engine::destroy(&e);
+  if (s.whiteWgpu) wgpuTextureRelease(s.whiteWgpu), s.whiteWgpu = nullptr;
+  if (s.behindWgpu) wgpuTextureRelease(s.behindWgpu), s.behindWgpu = nullptr;
+  if (s.behindDepthWgpu)
+    wgpuTextureRelease(s.behindDepthWgpu), s.behindDepthWgpu = nullptr;
   s.angle.reset();
   s.dawn.reset();
 }
@@ -459,19 +461,68 @@ void hdr_room_off(Stage& s, HdrRoom& r) {
   if (r.skyCube) s.engine->destroy(r.skyCube), r.skyCube = nullptr;
 }
 
+Texture* stage_import_texture(Stage& s, WGPUTexture wgpu,
+                              Texture::InternalFormat fmt,
+                              Texture::Usage usage) {
+  if (!s.engine || !wgpu) return nullptr;
+  const uint32_t w = wgpuTextureGetWidth(wgpu);
+  const uint32_t h = wgpuTextureGetHeight(wgpu);
+  const uint8_t levels = (uint8_t)std::max(1u, wgpuTextureGetMipLevelCount(wgpu));
+  Texture* tex = Texture::Builder()
+                     .width(w)
+                     .height(h)
+                     .levels(levels)
+                     .sampler(Texture::Sampler::SAMPLER_2D)
+                     .format(fmt)
+                     .usage(usage)
+                     .import((intptr_t)wgpu)
+                     .build(*s.engine);
+  if (tex) stage_register_wgpu(s, tex, wgpu);
+  return tex;
+}
+
+RenderTarget* stage_make_rt(Stage& s, Texture* color, Texture* depth) {
+  if (!s.engine || !color) return nullptr;
+  RenderTarget::Builder b;
+  b.texture(RenderTarget::AttachmentPoint::COLOR, color);
+  if (depth) b.texture(RenderTarget::AttachmentPoint::DEPTH, depth);
+  RenderTarget* rt = b.build(*s.engine);
+  if (rt) {
+    if (WGPUTexture wgpu = stage_wgpu_of(s, color)) stage_register_wgpu(s, rt, wgpu);
+  }
+  return rt;
+}
+
+void stage_destroy_texture(Stage& s, Texture*& tex) {
+  if (!tex) return;
+  stage_unregister_wgpu(s, tex);
+  if (s.engine) s.engine->destroy(tex);
+  tex = nullptr;
+}
+
+void stage_destroy_rt(Stage& s, RenderTarget*& rt) {
+  if (!rt) return;
+  stage_unregister_wgpu(s, rt);
+  if (s.engine) s.engine->destroy(rt);
+  rt = nullptr;
+}
+
 Texture* white_point(Stage& s) {
   static const uint8_t one[4] = {255, 255, 255, 255};
-  if (!s.white) {
-    s.white = Texture::Builder()
-                  .width(1)
-                  .height(1)
-                  .levels(1)
-                  .format(Texture::InternalFormat::RGBA8)
-                  .build(*s.engine);
-    s.white->setImage(
-        *s.engine, 0,
-        backend::PixelBufferDescriptor(one, 4, backend::PixelDataFormat::RGBA,
-                                       backend::PixelDataType::UBYTE));
+  if (!s.white && s.dawn) {
+    s.whiteWgpu = s.dawn->create_texture(
+        1, 1, WGPUTextureFormat_RGBA8Unorm,
+        WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
+        "white_point");
+    WGPUTexelCopyTextureInfo dst{};
+    dst.texture = s.whiteWgpu;
+    WGPUTexelCopyBufferLayout layout{};
+    layout.bytesPerRow = 4;
+    layout.rowsPerImage = 1;
+    const WGPUExtent3D ext{1, 1, 1};
+    wgpuQueueWriteTexture(s.dawn_queue(), &dst, one, 4, &layout, &ext);
+    s.white = stage_import_texture(s, s.whiteWgpu, Texture::InternalFormat::RGBA8,
+                                   Texture::Usage::SAMPLEABLE);
   }
   return s.white;
 }

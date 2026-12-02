@@ -31,7 +31,6 @@
 #include "community/aviutl/aviutl_obj_effect.h"
 #include "community/aviutl/aviutl_pixels.h"
 #include "community/quickjs/script.h"
-#include "gpu/screen_interop.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"
@@ -68,30 +67,26 @@ const std::string& aviutl_wgsl(const char* name) {
 
 AviutlRun::~AviutlRun() {
   if (s && s->engine) {
-    interop::invalidate_textures(s->engine);
     for (auto& [k, fx] : isf)
       if (fx) isfStack.built[k] = fx;
     isf.clear();
     screen_stack_off(*s, isfStack);
-    auto dropBuf = [&](AviutlBuf& b) {
-      if (b.rt) s->engine->destroy(b.rt), b.rt = nullptr;
-      if (b.t) s->engine->destroy(b.t), b.t = nullptr;
-    };
-    for (auto& [k, b] : bufs) dropBuf(b);
-    for (auto& [k, b] : loaded) dropBuf(b);
-    for (auto& [k, b] : spare) dropBuf(b);
-    bufs.clear();
-    loaded.clear();
-    spare.clear();
-    for (auto& [k, sc] : interops)
-      if (sc) interop::drop(s->engine, sc);
-    interops.clear();
-    if (place) interop::drop(s->engine, place), place = nullptr;
-    if (poly) interop::drop(s->engine, poly), poly = nullptr;
-    if (blur) interop::drop(s->engine, blur), blur = nullptr;
-    if (none) s->engine->destroy(none), none = nullptr;
-    if (random) s->engine->destroy(random), random = nullptr;
   }
+  auto dropBuf = [&](AviutlBuf& b) {
+    if (b.t) wgpuTextureRelease(b.t), b.t = nullptr;
+  };
+  for (auto& [k, b] : bufs) dropBuf(b);
+  for (auto& [k, b] : loaded) dropBuf(b);
+  for (auto& [k, b] : spare) dropBuf(b);
+  bufs.clear();
+  loaded.clear();
+  spare.clear();
+  interops.clear();
+  place.reset();
+  poly.reset();
+  blur.reset();
+  if (none) wgpuTextureRelease(none), none = nullptr;
+  if (random) wgpuTextureRelease(random), random = nullptr;
   if (L) {
     if (chunk != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, chunk);
     if (obj != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, obj);
@@ -264,49 +259,51 @@ std::shared_ptr<AviutlRun> aviutl_open(
     r->chunk = luaL_ref(L, LUA_REGISTRYINDEX);
   }
   std::string why;
-  if (!(r->place = interop::screen(s.engine, "aviutl place",
-                                   aviutl_wgsl("aviutl_placing.wgsl").c_str(),
-                                   64, &why)))
-    r->trouble = "its placing shader: " + why;
-  if (!(r->poly = interop::screen(s.engine, "aviutl drawpoly",
-                                  aviutl_wgsl("aviutl_poly.wgsl").c_str(), 16,
-                                  &why, 1, 0, true)))
-    r->trouble = "its drawpoly shader: " + why;
-  if (!(r->blur =
-            interop::screen(s.engine, "aviutl blur",
-                            aviutl_wgsl("aviutl_blur.wgsl").c_str(), 16, &why)))
-    r->trouble = "its blur shader: " + why;
-  r->none = Texture::Builder()
-                .width(1)
-                .height(1)
-                .levels(1)
-                .format(Texture::InternalFormat::RGBA8)
-                .build(*s.engine);
-  r->none->setImage(*s.engine, 0,
-                    backend::PixelBufferDescriptor(
-                        new uint32_t(0), 4, backend::PixelDataFormat::RGBA,
-                        backend::PixelDataType::UBYTE,
-                        [](void* p, size_t, void*) { delete (uint32_t*)p; }));
-  // The "random" texture: 256 x 256 values from 0 to 1. AviUtl2 stores it as
-  // R32F. Here it is a half float because textures shared through interop are
-  // filtered.
-  auto* noise = new std::vector<math::half>(256 * 256);
-  std::mt19937 rng(1);
-  for (math::half& h : *noise)
-    h = math::half(std::uniform_real_distribution<float>(0.f, 1.f)(rng));
-  r->random = Texture::Builder()
-                  .width(256)
-                  .height(256)
-                  .levels(1)
-                  .format(Texture::InternalFormat::R16F)
-                  .build(*s.engine);
-  r->random->setImage(
-      *s.engine, 0,
-      backend::PixelBufferDescriptor(
-          noise->data(), noise->size() * 2, backend::PixelDataFormat::R,
-          backend::PixelDataType::HALF,
-          [](void*, size_t, void* u) { delete (std::vector<math::half>*)u; },
-          noise));
+  if (s.dawn) {
+    if (!(r->place = DawnPass::create(*s.dawn, "aviutl place",
+                                      aviutl_wgsl("aviutl_placing.wgsl").c_str(),
+                                      1, 64, {}, &why)))
+      r->trouble = "its placing shader: " + why;
+    DawnPassOptions polyOpts{};
+    polyOpts.mesh = true;
+    if (!(r->poly = DawnPass::create(*s.dawn, "aviutl drawpoly",
+                                     aviutl_wgsl("aviutl_poly.wgsl").c_str(), 1,
+                                     16, polyOpts, &why)))
+      r->trouble = "its drawpoly shader: " + why;
+    if (!(r->blur = DawnPass::create(*s.dawn, "aviutl blur",
+                                     aviutl_wgsl("aviutl_blur.wgsl").c_str(), 1,
+                                     16, {}, &why)))
+      r->trouble = "its blur shader: " + why;
+    r->none = s.dawn->create_texture(
+        1, 1, WGPUTextureFormat_RGBA8Unorm,
+        WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
+        "aviutl_none");
+    const uint32_t zero = 0;
+    WGPUTexelCopyTextureInfo dst0{};
+    dst0.texture = r->none;
+    WGPUTexelCopyBufferLayout lay0{};
+    lay0.bytesPerRow = 4;
+    lay0.rowsPerImage = 1;
+    const WGPUExtent3D ext0{1, 1, 1};
+    wgpuQueueWriteTexture(s.dawn_queue(), &dst0, &zero, 4, &lay0, &ext0);
+
+    std::vector<math::half> noise(256 * 256);
+    std::mt19937 rng(1);
+    for (math::half& h : noise)
+      h = math::half(std::uniform_real_distribution<float>(0.f, 1.f)(rng));
+    r->random = s.dawn->create_texture(
+        256, 256, WGPUTextureFormat_R16Float,
+        WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
+        "aviutl_random");
+    WGPUTexelCopyTextureInfo dst1{};
+    dst1.texture = r->random;
+    WGPUTexelCopyBufferLayout lay1{};
+    lay1.bytesPerRow = 256u * 2u;
+    lay1.rowsPerImage = 256;
+    const WGPUExtent3D ext1{256, 256, 1};
+    wgpuQueueWriteTexture(s.dawn_queue(), &dst1, noise.data(), noise.size() * 2,
+                          &lay1, &ext1);
+  }
   int built = 0, all = 0;
   constexpr std::string_view kShaderPrefix = "--[[pixelshader@";
   for (size_t p = 0;
@@ -338,18 +335,19 @@ std::shared_ptr<AviutlRun> aviutl_open(
 void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
                       const ScreenNumbers& numbers, uint32_t w, uint32_t h) {
   r.s = &s, r.target = "framebuffer", r.blend = "none", r.sampler.clear(),
-  r.drew = false, r.draws.clear(), r.font = {}, r.numbers = &numbers,
+  r.drew = false, r.font = {}, r.numbers = &numbers,
   r.pixelFrom = "object", r.pixelType = "col", r.pixelRead = false;
   for (auto at = r.loaded.begin(); at != r.loaded.end();)
-    if (at->first.rfind("text|", 0) == 0 && !r.worded.count(at->first))
-      interop::invalidate_textures(s.engine), s.engine->destroy(at->second.t),
-          at = r.loaded.erase(at);
-    else
+    if (at->first.rfind("text|", 0) == 0 && !r.worded.count(at->first)) {
+      if (at->second.t) wgpuTextureRelease(at->second.t);
+      at = r.loaded.erase(at);
+    } else
       ++at;
   r.worded.clear();
-  // Without the placing shader the layer's image is passed through unchanged.
-  if (!r.place) return screen_place(s, from, to, w, h, nullptr);
-  AviutlBuf in{from, nullptr, w, h};
+  WGPUTexture fromW = stage_wgpu_of(s, from);
+  WGPUTexture toW = stage_wgpu_of(s, to);
+  if (!r.place || !fromW || !toW) return screen_place(s, from, to, w, h, nullptr);
+  AviutlBuf in{fromW, w, h};
   // A script that draws itself gets the layer's image as its object, at the
   // size it is seen. The object sits at obj.x, obj.y measured from the middle
   // of the frame, and the frame is the stage. This matches AviUtl2, where
@@ -372,31 +370,26 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
                             : h;
   const double atX = left + ow / 2.0 - w / 2.0, atY = top + oh / 2.0 - h / 2.0;
   const AviutlBuf& object = aviutl_buf(r, "object", ow, oh);
-  // Layer effect chain input is already premultiplied sRGB (screen_tone);
-  // copy directly without double-premultiplying.
-  aviutl_lay(r, in, object.rt, ow, oh, -atX, -atY, 1, 1, 0, 1, 0, 0, -1, 1, 0,
+  aviutl_lay(r, in, object.t, ow, oh, -atX, -atY, 1, 1, 0, 1, 0, 0, -1, 1, 0,
              0);
   const AviutlBuf& frame = aviutl_buf(r, "framebuffer", w, h);
   const bool behind =
-      r.behind && s.behind && r.box[2] > r.box[0] && r.box[3] > r.box[1];
+      r.behind && s.behindWgpu && r.box[2] > r.box[0] && r.box[3] > r.box[1];
   aviutl_clear(r, frame, behind ? std::max(r.ground, 0) : 0,
                behind && r.ground >= 0);
-  // Fill the frame buffer with what is drawn behind the layer: first the
-  // stage's background color, then the stage's image without this layer (see
-  // render_layers.h) over it. The stage image is converted to sRGB by
-  // screen_tone, like the layer's own image.
   if (behind) {
-    const double bw = s.behind->getWidth(), bh = s.behind->getHeight(),
+    const double bw = wgpuTextureGetWidth(s.behindWgpu),
+                 bh = wgpuTextureGetHeight(s.behindWgpu),
                  kx = bw / std::max(1, s.w), ky = bh / std::max(1, s.h);
-    const AviutlBuf all{s.behind, nullptr, (uint32_t)bw, (uint32_t)bh};
+    const AviutlBuf all{s.behindWgpu, (uint32_t)bw, (uint32_t)bh};
     const AviutlBuf& there = aviutl_buf(r, "~behind", w, h);
-    aviutl_lay(r, all, there.rt, w, h, 0, 0, w / ((r.box[2] - r.box[0]) * kx),
+    aviutl_lay(r, all, there.t, w, h, 0, 0, w / ((r.box[2] - r.box[0]) * kx),
                h / ((r.box[3] - r.box[1]) * ky), 0, 1,
                (r.box[0] + r.box[2]) / 2 * kx - bw / 2,
                (r.box[1] + r.box[3]) / 2 * ky - bh / 2, -1, 1);
     const AviutlBuf& toned = aviutl_buf(r, "~behind_srgb", w, h);
-    screen_tone(s, there.t, toned.rt, w, h, true);
-    aviutl_lay(r, toned, frame.rt, w, h, 0, 0, 1, 1, 0, 1, 0, 0, 0, 1);
+    screen_tone_wgpu(s, there.t, toned.t, true);
+    aviutl_lay(r, toned, frame.t, w, h, 0, 0, 1, 1, 0, 1, 0, 0, 0, 1);
   }
   std::string trouble = r.trouble;
   lua_State* L = r.L;
@@ -482,13 +475,10 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
     if (r.said.insert(trouble).second)
       std::fprintf(stderr, "the AviUtl2 script %s stops: %s\n", r.file.c_str(),
                    trouble.substr(0, 400).c_str());
-    return aviutl_lay(r, in, to, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1);
+    return aviutl_lay(r, in, toW, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1);
   }
-  // "~out" holds what the script drew. The object is laid over it unless the
-  // script drew the object itself. The result is converted back to straight
-  // alpha when written to `to`.
   const AviutlBuf& out = aviutl_buf(r, "~out", w, h);
-  aviutl_lay(r, r.bufs["framebuffer"], out.rt, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1,
+  aviutl_lay(r, r.bufs["framebuffer"], out.t, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1,
              1);
   // Read from the registry-pinned obj table via rawget so user scripts setting
   // `obj = nil` or `obj.alpha = nil` never invoke __index outside lua_pcall.
@@ -513,14 +503,14 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
                   f("ry", 0), f("rz", 0), f("cx", 0), f("cy", 0), f("alpha", 1),
                   0, 0);
   else if (!r.drew)
-    aviutl_lay(r, r.bufs["object"], out.rt, w, h, f("x", 0) + f("ox", 0),
+    aviutl_lay(r, r.bufs["object"], out.t, w, h, f("x", 0) + f("ox", 0),
                f("y", 0) + f("oy", 0),
                zoom * f("sx", 1) * (aspect > 0 ? 1 - aspect : 1),
                zoom * f("sy", 1) * (aspect < 0 ? 1 + aspect : 1), f("rz", 0),
                f("alpha", 1), f("cx", 0), f("cy", 0), 0, 0);
   lua_pop(L, 1);
   // Output stays premultiplied sRGB so downstream ToLinear does not unpremultiply twice.
-  aviutl_lay(r, out, to, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1, 0, 0);
+  aviutl_lay(r, out, toW, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1, 0, 0);
 }
 
 }  // namespace motolii

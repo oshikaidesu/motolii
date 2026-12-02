@@ -17,7 +17,7 @@
 
 #include "community/isf/isf.h"
 #include "community/quickjs/script.h"
-#include "gpu/screen_interop.h"
+#include "gpu/dawn_pass.h"
 #include "stage/effects/fx_plugin.h"
 #include "stage/render/render_stage.h"
 
@@ -116,7 +116,8 @@ struct ScreenFx {
   uint32_t paramBufW = 0, paramBufH = 0;
   int paramBufPass = -1;
   struct SharedScreen* shared = nullptr;
-  interop::Screen* interop = nullptr;
+  DawnPass* gpuPass = nullptr;
+  std::unique_ptr<DawnPass> ownedPass;
   // General-purpose WebGPU compute pass (`@compute` + `texture_storage_2d`).
   bool isCompute = false;
   bool hasStepEntry = false;
@@ -155,8 +156,7 @@ struct ScreenFx {
     bool persistent = false, fine = false;
     double share[2] = {1, 1};
     int points[2] = {0, 0};
-    filament::Texture* textures[2] = {nullptr, nullptr};
-    filament::RenderTarget* into[2] = {nullptr, nullptr};
+    WGPUTexture wgpu[2] = {nullptr, nullptr};
     int front = 0;
     uint32_t w = 0, h = 0;
   };
@@ -170,16 +170,16 @@ struct ScreenFx {
   int historyFrames = 0, head = -1;
   // Share of stage size for kept frames.
   double historyShare = 1;
-  filament::Texture* history = nullptr;
-  std::vector<filament::RenderTarget*> historyInto;
+  WGPUTexture history = nullptr;
   // `// --picture@name` inputs. Read last, after targets and history.
   std::vector<std::string> others;
   // nullptr = effect's own input.
   std::vector<filament::Texture*> othersNow;
+  std::vector<WGPUTexture> othersWgpu;
   std::vector<bool> othersOwn;
   // `// --image@name:file` (ISF IMPORTED). Empty = not an image file.
   std::vector<std::string> images;
-  std::vector<filament::Texture*> imagesBuilt;
+  std::vector<WGPUTexture> imagesBuilt;
   // ISF generator.
   bool source = false;
   // {left, top, width, height} as shares. `pass` for a fixed-size target
@@ -190,7 +190,7 @@ struct ScreenFx {
   struct Sound {
     bool is = false, fft = false, audioLink = false;
     int wide = 0;
-    filament::Texture* texture = nullptr;
+    WGPUTexture texture = nullptr;
   };
   std::vector<Sound> sounds;
   uint32_t hw = 0, hh = 0;
@@ -309,16 +309,14 @@ struct ScreenStack {
   filament::View* depthView = nullptr;
   // A transition's end image when none is chosen: transparent.
   filament::Texture* clear = nullptr;
+  WGPUTexture clearWgpu = nullptr;
   filament::RenderTarget* target = nullptr;
   filament::Texture* between[2] = {nullptr, nullptr};
   filament::RenderTarget* betweenTarget[2] = {nullptr, nullptr};
-  // StageFxCache pool slots backing `shot` and `between[0]` on per-layer
-  // stacks, returned to the pool on resize or cut exit to avoid reallocation
-  // and descriptor-set invalidation spikes.
+  // StageFxCache pool slots backing `shot` and `between[0..1]`.
   struct PooledLayerSlot* shotSlot = nullptr;
   struct PooledLayerSlot* outSlot = nullptr;
-  // Passthrough copy for effects whose last pass draws into their own target.
-  interop::Screen* copy = nullptr;
+  struct PooledLayerSlot* betweenSlot[2] = {nullptr, nullptr};
   // Ordered VST-style plugin rack (GPU shaders + external runtimes in one
   // polymorphic chain). Host code queries `caps()` and calls `process()`.
   std::vector<std::shared_ptr<FxPlugin>> rack;
@@ -355,7 +353,6 @@ struct ScreenStack {
 };
 // Returns the stack's 1x1 transparent texture (creating it on first use).
 filament::Texture* screen_clear_texture(Stage& s, ScreenStack& st);
-filament::Texture* screen_texture(Stage& s);
 // The frame rate effects see: the document's frame_rate, or 60 when none.
 inline double screen_rate(const Stage& s) {
   return s.frames > 0.0 ? s.frames : 60.0;
@@ -368,6 +365,7 @@ void screen_place(Stage& s, filament::Texture* from, filament::RenderTarget* to,
 // premultiplies.
 void screen_tone(Stage& s, filament::Texture* from, filament::RenderTarget* to,
                  uint32_t w, uint32_t h, bool toSrgb);
+void screen_tone_wgpu(Stage& s, WGPUTexture from, WGPUTexture to, bool toSrgb);
 // Upscales `from` into `to` (w x h) using AMD FidelityFX FSR 1.0 (EASU + RCAS,
 // MIT). Falls back to screen_place when `from` is already at target size.
 void screen_upscale(Stage& s, filament::Texture* from,
@@ -379,6 +377,9 @@ void screen_draw(Stage& s, ScreenStack& st, ScreenFx& fx,
                  filament::Texture* from, filament::RenderTarget* to,
                  const ScreenNumbers& numbers, uint32_t w = 0, uint32_t h = 0,
                  bool over = false);
+void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture from,
+                      WGPUTexture to, const ScreenNumbers& numbers,
+                      uint32_t w = 0, uint32_t h = 0, bool over = false);
 // Hot-reloads an effect from its file. Previous version stays on failure.
 void screen_fresh(Stage& s, ScreenFx& fx);
 // True if any effect file changed since it was built (wakes a sleeping stage).

@@ -231,6 +231,7 @@ Canvas2D* place_canvas(
                           Texture::Usage::GEN_MIPMAPPABLE)
                    .import((intptr_t)built)
                    .build(*s.engine);
+  stage_register_wgpu(s, d->texture, built);
   canvas_refresh_mips(s, d);
   // The sheet is a quad centered on the origin whose width follows the
   // texture's aspect ratio.

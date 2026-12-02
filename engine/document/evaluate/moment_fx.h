@@ -28,6 +28,7 @@ struct DocEffects {
   // A layer that reads what is under it.
   struct Read {
     filament::Texture* seen = nullptr;
+    WGPUTexture seenWgpu = nullptr;
     filament::Texture* deep = nullptr;
     filament::RenderTarget* into = nullptr;
     // Built at desk size while editing, comp size on export (doc_layers_read).

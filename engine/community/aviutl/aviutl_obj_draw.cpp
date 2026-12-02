@@ -13,12 +13,9 @@
 #include <vector>
 
 #include "community/aviutl/aviutl_fx.h"
-#include "gpu/screen_interop.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
-
-using filament::Texture;
 
 namespace {
 
@@ -71,14 +68,18 @@ void aviutl_mesh(AviutlRun& r, const AviutlBuf& from, const AviutlBuf& to,
     corner(c[0]), corner(c[1]), corner(c[2]);
     if (c.size() == 4) corner(c[0]), corner(c[2]), corner(c[3]);
   }
-  if (corners.empty()) return;
+  if (corners.empty() || !r.poly || !r.s || !r.s->dawn) return;
   const float k[4] = {(float)fade, 0, 0, 0};
-  const int pass = r.draws[r.poly]++;
-  interop::parameters(r.s->engine, r.poly, k, sizeof k, pass);
-  Texture* texture = from.t ? from.t : r.none;
-  interop::draw(r.s->engine, r.poly, &texture, to.rt, to.w, to.h, pass, nullptr,
-                true, way, sampler, corners.data(),
-                (uint32_t)(corners.size() / interop::MESH_CORNER));
+  WGPUTexture texture = from.t ? from.t : r.none;
+  DawnDrawOptions opts{};
+  opts.uniform_data = k;
+  opts.uniform_bytes = sizeof k;
+  opts.blend_override = (int)dawn_blend_from_legacy(true, way);
+  opts.clear_target = false;
+  opts.sampler_mode = sampler;
+  opts.mesh_corners = corners.data();
+  opts.mesh_count = (uint32_t)(corners.size() / DawnPass::kMeshCornerFloats);
+  r.poly->draw_ex(*r.s->dawn, &texture, 1, to.t, opts);
 }
 // Maps the value of obj.setoption "blend" to the interop's blend number.
 // Returns -1 for a value that is not supported. The names follow lua.txt, as
@@ -177,7 +178,7 @@ int aviutl_draw(lua_State* L) {
                   aviutl_sampling(r));
   } else
     aviutl_lay(
-        r, r.bufs["object"], to.rt, to.w, to.h,
+        r, r.bufs["object"], to.t, to.w, to.h,
         aviutl_num(L, 1) + (own ? f("x", 0) : 0) + f("ox", 0),
         aviutl_num(L, 2) + (own ? f("y", 0) : 0) + f("oy", 0), sx, sy,
         aviutl_num(L, 8) + f("rz", 0), aviutl_num(L, 5, 1) * f("alpha", 1),

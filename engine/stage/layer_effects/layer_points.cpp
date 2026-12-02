@@ -84,8 +84,10 @@ CompiledPoints points_program(Stage& s, const std::string& file) {
     const Kind slots[8] = {Kind::UNIFORM, Kind::STORAGE, Kind::STORAGE,
                            Kind::STORAGE, Kind::STORAGE, Kind::STORAGE,
                            Kind::STORAGE, Kind::STORAGE};
-    entry.program = interop::program(s.engine, "points", text.c_str(), slots,
-                                     entry.stateful ? 8 : 7);
+    if (s.dawn && s.dawn->validate_wgsl(text.c_str())) {
+      entry.program = interop::program(s.engine, "points", text.c_str(), slots,
+                                       entry.stateful ? 8 : 7);
+    }
     entry.writesNormals = text.find("@binding(10)") != std::string::npos;
   }
   return entry;
@@ -96,7 +98,7 @@ interop::Program* frames_program(Stage& s) {
   std::lock_guard<std::mutex> hold(points_cache_lock());
   auto& cache = frames_program_cache();
   auto& prog = cache[s.engine];
-  if (!prog) {
+  if (!prog && s.dawn && s.dawn->validate_wgsl(kFrames().c_str())) {
     const interop::Kind two[2] = {interop::Kind::STORAGE,
                                   interop::Kind::STORAGE};
     prog = interop::program(s.engine, "frames", kFrames().c_str(), two, 2);

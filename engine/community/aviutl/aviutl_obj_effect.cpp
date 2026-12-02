@@ -24,7 +24,6 @@
 #include "community/aviutl/aviutl.h"
 #include "community/aviutl/aviutl_fx.h"
 #include "community/quickjs/script.h"
-#include "gpu/screen_interop.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"
@@ -90,12 +89,17 @@ int aviutl_sashimono(lua_State* L, AviutlRun& r, const std::string& n,
     fx = new ScreenFx;
     fx->file = found->second.file;
     std::string code;
-    if (screen_read(*fx, code))
-      fx->interop = interop::screen(r.s->engine, fx->file.c_str(), code.c_str(),
-                                    fx->bytes, &fx->trouble, fx->textureCount,
-                                    fx->layered);
+    if (screen_read(*fx, code) && r.s && r.s->dawn) {
+      DawnPassOptions opts{};
+      opts.layered_mask = fx->layered;
+      opts.depth_mask = fx->depthMask;
+      fx->ownedPass = DawnPass::create(*r.s->dawn, fx->file.c_str(),
+                                       code.c_str(), fx->textureCount,
+                                       fx->bytes, opts, &fx->trouble);
+      fx->gpuPass = fx->ownedPass.get();
+    }
   }
-  if (!fx->interop)
+  if (!fx->gpuPass)
     return aviutl_no(L, "obj.effect " + n + ": " + fx->trouble.substr(0, 300));
   std::map<std::string, double> v;
   for (const auto& [k, x] : said)
@@ -141,12 +145,13 @@ int aviutl_sashimono(lua_State* L, AviutlRun& r, const std::string& n,
   const AviutlBuf object = r.bufs["object"];
   const AviutlBuf& in = aviutl_buf(r, "~sashimono_in", object.w, object.h);
   // Convert to straight alpha, as a layer's effects receive its image.
-  aviutl_lay(r, object, in.rt, object.w, object.h, 0, 0, 1, 1, 0, 1, 0, 0, -1,
-             1, 0, 2);
+  aviutl_lay(r, object, in.t, object.w, object.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1,
+             0, 2);
   const AviutlBuf& out = aviutl_buf(r, "~sashimono_out", object.w, object.h);
-  screen_draw(*r.s, r.isfStack, *fx, in.t, out.rt, numbers, object.w, object.h);
+  screen_draw_wgpu(*r.s, r.isfStack, *fx, in.t, out.t, numbers, object.w,
+                   object.h);
   // Convert back to premultiplied alpha, as AviUtl2's images are.
-  aviutl_lay(r, out, r.bufs["object"].rt, object.w, object.h, 0, 0, 1, 1, 0, 1,
+  aviutl_lay(r, out, r.bufs["object"].t, object.w, object.h, 0, 0, 1, 1, 0, 1,
              0, 0, -1, 1, 0, 1);
   return 0;
 }
@@ -320,7 +325,7 @@ int aviutl_effect(lua_State* L) {
       const AviutlBuf& to =
           aviutl_buf(r, "object", (uint32_t)std::min(8192.0, from.w + 2 * grow),
                      (uint32_t)std::min(8192.0, from.h + 2 * grow));
-      aviutl_lay(r, from, to.rt, to.w, to.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1);
+      aviutl_lay(r, from, to.t, to.w, to.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1);
     }
     const AviutlBuf object = r.bufs["object"];
     const AviutlBuf& across = aviutl_buf(r, "~blur", object.w, object.h);
@@ -328,10 +333,8 @@ int aviutl_effect(lua_State* L) {
                                       std::tuple{across, object, false}}) {
       const float k[4] = {x ? 1.f / from.w : 0.f, x ? 0.f : 1.f / from.h,
                           (float)radius, 0};
-      const int pass = r.draws[r.blur]++;
-      interop::parameters(r.s->engine, r.blur, k, sizeof k, pass);
-      Texture* texture = from.t;
-      interop::draw(r.s->engine, r.blur, &texture, to.rt, to.w, to.h, pass);
+      WGPUTexture texture = from.t;
+      r.blur->draw(*r.s->dawn, &texture, 1, to.t, k, sizeof k);
     }
     return 0;
   }
@@ -347,7 +350,7 @@ int aviutl_effect(lua_State* L) {
     const AviutlBuf& to =
         aviutl_buf(r, "object", (uint32_t)std::max(1.0, from.w + l + rt),
                    (uint32_t)std::max(1.0, from.h + t + b));
-    aviutl_lay(r, from, to.rt, to.w, to.h, (l - rt) / 2, (t - b) / 2, 1, 1, 0,
+    aviutl_lay(r, from, to.t, to.w, to.h, (l - rt) / 2, (t - b) / 2, 1, 1, 0,
                1, 0, 0, -1, 1);
     return 0;
   }
@@ -370,7 +373,7 @@ int aviutl_effect(lua_State* L) {
     const AviutlBuf& to = aviutl_buf(
         r, "object", (uint32_t)std::clamp(std::round(w), 1.0, 8192.0),
         (uint32_t)std::clamp(std::round(h), 1.0, 8192.0));
-    aviutl_lay(r, from, to.rt, to.w, to.h, 0, 0, (double)to.w / from.w,
+    aviutl_lay(r, from, to.t, to.w, to.h, 0, 0, (double)to.w / from.w,
                (double)to.h / from.h, 0, 1, 0, 0, -1,
                at("補間なし", 0) != 0 ? 1 : 0);
     return 0;
@@ -396,7 +399,7 @@ int aviutl_effect(lua_State* L) {
     if (all)
       aviutl_clear(r, to, 0, false);
     else
-      aviutl_lay(r, from, to.rt, to.w, to.h, 0, 0, 1, 1, 0, 1, (l - rt) / 2,
+      aviutl_lay(r, from, to.t, to.w, to.h, 0, 0, 1, 1, 0, 1, (l - rt) / 2,
                  (t - b) / 2, -1, 1);
     if (at("中心の位置を変更", 0) == 0) {
       lua_getglobal(L, "obj");

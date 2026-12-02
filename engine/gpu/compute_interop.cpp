@@ -12,7 +12,6 @@
 
 #include "details/BufferObject.h"
 #include "details/Engine.h"
-#include "gpu_interop.h"
 
 namespace interop {
 using namespace filament;
@@ -44,7 +43,6 @@ static DriverApi& driver(Engine* engine) {
 Program* program(Engine* engine, const char* name, const char* wgsl,
                  const Kind* slots, int count) {
   if (!engine || !wgsl || count < 0 || (count > 0 && !slots)) return nullptr;
-  if (!validate_wgsl(engine, wgsl)) return nullptr;
   backend::Program p;
   p.shaderLanguage(ShaderLanguage::WGSL);
   p.diagnostics(

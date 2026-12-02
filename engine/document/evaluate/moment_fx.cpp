@@ -26,7 +26,6 @@
 #include "document/kinds.h"
 #include "document/marks.h"
 #include "document/scripts/scripts.h"
-#include "gpu/screen_interop.h"
 #include "media/video_layer.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_edge.h"
@@ -1378,9 +1377,12 @@ void doc_layers_read(Doc& d,
         t != d.on_stage.shown.end())
       doc_reading(s, t->second, 0.f, 0.f, white_point(s));
     doc_sheet_reads(d, r->first, 0.f, white_point(s));
-    if (r->second.seen) interop::invalidate_textures(s.engine);
-    s.engine->destroy(r->second.into), s.engine->destroy(r->second.seen),
-        s.engine->destroy(r->second.deep), r = d.effects.reads.erase(r);
+    stage_destroy_rt(s, r->second.into);
+    stage_destroy_texture(s, r->second.seen);
+    if (r->second.seenWgpu)
+      wgpuTextureRelease(r->second.seenWgpu), r->second.seenWgpu = nullptr;
+    if (r->second.deep) s.engine->destroy(r->second.deep);
+    r = d.effects.reads.erase(r);
   }
   if (std::none_of(laid.begin(), laid.end(),
                    [&](const auto& l) { return reads(l.first); }))
@@ -1407,19 +1409,19 @@ void doc_layers_read(Doc& d,
       const uint32_t rw = s.desk.w ? s.desk.w : (uint32_t)s.w,
                      rh = s.desk.w ? s.desk.h : (uint32_t)s.h;
       if (!r.seen || r.w != rw || r.h != rh) {
-        if (r.seen) interop::invalidate_textures(s.engine);
-        if (r.into) s.engine->destroy(r.into);
-        if (r.seen) s.engine->destroy(r.seen);
-        if (r.deep) s.engine->destroy(r.deep);
+        stage_destroy_rt(s, r.into);
+        stage_destroy_texture(s, r.seen);
+        if (r.seenWgpu) wgpuTextureRelease(r.seenWgpu), r.seenWgpu = nullptr;
+        if (r.deep) s.engine->destroy(r.deep), r.deep = nullptr;
         r.w = rw, r.h = rh;
-        r.seen = Texture::Builder()
-                     .width(rw)
-                     .height(rh)
-                     .levels(1)
-                     .usage(Texture::Usage::COLOR_ATTACHMENT |
-                            Texture::Usage::SAMPLEABLE)
-                     .format(Texture::InternalFormat::RGBA16F)
-                     .build(*s.engine);
+        r.seenWgpu = s.dawn->create_texture(
+            rw, rh, WGPUTextureFormat_RGBA16Float,
+            WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+                WGPUTextureUsage_CopySrc,
+            "layer_backdrop");
+        r.seen = stage_import_texture(
+            s, r.seenWgpu, Texture::InternalFormat::RGBA16F,
+            Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
         r.deep = Texture::Builder()
                      .width(rw)
                      .height(rh)
@@ -1427,10 +1429,7 @@ void doc_layers_read(Doc& d,
                      .usage(Texture::Usage::DEPTH_ATTACHMENT)
                      .format(Texture::InternalFormat::DEPTH24)
                      .build(*s.engine);
-        r.into = RenderTarget::Builder()
-                     .texture(RenderTarget::AttachmentPoint::COLOR, r.seen)
-                     .texture(RenderTarget::AttachmentPoint::DEPTH, r.deep)
-                     .build(*s.engine);
+        r.into = stage_make_rt(s, r.seen, r.deep);
       }
       const float way = (float)doc_blend_way(doc_word(d, layer, "blend"));
       if (const auto fxIt = d.effects.layerFx.find(layer);
@@ -1452,6 +1451,7 @@ void doc_layers_read(Doc& d,
         RenderTarget* const was = s.view_behind->getRenderTarget();
         s.view_behind->setRenderTarget(into);
         filament_render_offscreen(s, s.view_behind);
+        filament_sync_submit(s);
         s.view_behind->setRenderTarget(was);
         for (size_t k = 0; k < over.size(); ++k)
           faces.setLayerMask(faces.getInstance(over[k]), 0xFF, masks[k]);

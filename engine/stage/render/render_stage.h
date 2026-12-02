@@ -32,15 +32,13 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "gpu/angle_host.h"
 #include "gpu/dawn_host.h"
+#include "gpu/dawn_pass.h"
 #include "gpu/shared_image.h"
-
-namespace interop {
-struct Screen;
-}  // namespace interop
 
 namespace motolii {
 
@@ -145,7 +143,13 @@ struct Stage {
   filament::View* view_behind;
   // Depth of `behind` (see doc_layers_read).
   filament::Texture* behindDepth = nullptr;
-  filament::Texture* behind;
+  filament::Texture* behind = nullptr;
+  WGPUTexture behindWgpu = nullptr;
+  WGPUTexture behindDepthWgpu = nullptr;
+  WGPUTexture whiteWgpu = nullptr;
+  // Maps Dawn-backed Filament Texture*/RenderTarget* handles to their
+  // underlying WGPUTexture so DawnPass executes without Filament DriverApi.
+  std::unordered_map<const void*, WGPUTexture> wgpuTextures;
   // Whether anything reads `behind`. Until then it is not drawn.
   bool behindRead = false;
   // Run once per frame after drawing (e.g. restore material instances).
@@ -231,25 +235,24 @@ struct Stage {
       rooms;
   // Materials made once per stage engine.
   std::map<std::string, filament::Material*> materials;
-  // screen_place's copy shader. One per stage; not Filament-owned.
-  interop::Screen* place_copy = nullptr;
+  // screen_place's copy shader. One per stage, pure DawnPass.
+  std::unique_ptr<DawnPass> place_copy;
   // screen_tone's shaders: index 0 = sRGB→linear, 1 = linear→sRGB.
-  interop::Screen* place_tone[2] = {nullptr, nullptr};
+  std::unique_ptr<DawnPass> place_tone[2];
   // screen_upscale's AMD FSR 1.0 shaders (0 = EASU, 1 = RCAS) and mid target.
-  interop::Screen* place_fsr[2] = {nullptr, nullptr};
-  filament::Texture* fsr_mid_tex = nullptr;
-  filament::RenderTarget* fsr_mid_rt = nullptr;
+  std::unique_ptr<DawnPass> place_fsr[2];
+  WGPUTexture fsr_mid_wgpu = nullptr;
   uint32_t fsr_mid_w = 0, fsr_mid_h = 0;
   // Interactive preview resolution policy for native AE plugins (0 = Auto FSR,
   // 1 = Full, 2 = Half FSR). Exports (desk.w == 0) always render full res.
   int aePreviewMode = 0;
-  // canvas_edge's three processing screens: seeds, flood, length, plus the
+  // canvas_edge's three processing passes: seeds, flood, length, plus the
   // scratch ping-pong textures used by live edge_compute().
-  std::array<interop::Screen*, 3> edge_screens = {nullptr, nullptr, nullptr};
+  std::array<std::unique_ptr<DawnPass>, 3> edge_screens;
   struct EdgeScratch {
     uint32_t w = 0, h = 0;
-    filament::Texture* tex[3] = {nullptr, nullptr, nullptr};
-    filament::RenderTarget* rt[3] = {nullptr, nullptr, nullptr};
+    WGPUTexture wgpu[3] = {nullptr, nullptr, nullptr};
+    filament::Texture* outTex = nullptr;
   } edge_scratch;
   // glTF asset/material/texture loaders (gltf_model.h).
   void* solids = nullptr;
@@ -300,8 +303,6 @@ struct Stage {
   // Run before each frame to set effect images and material parameters
   // (must precede FRenderer::beginFrame).
   std::vector<std::function<void()>> aim;
-  // Run last in Filament's frame (legacy blit to preview panel).
-  std::function<void()> lastly;
   // Run last in Viz Compositor phase (Dawn/SharedImage placement to desk).
   std::function<void()> vizLastly;
   // True while inside Filament's beginFrame()..endFrame().
@@ -393,6 +394,28 @@ void hdr_room_off(Stage& s, HdrRoom& r);
 
 // Returns a 1x1 white image, created on first use.
 filament::Texture* white_point(Stage& s);
+
+// Registers/queries the underlying Dawn WGPUTexture for a Filament Texture* or
+// RenderTarget* that was imported from DawnHost or SharedImage.
+inline void stage_register_wgpu(Stage& s, const void* handle,
+                                WGPUTexture wgpu) {
+  if (handle && wgpu) s.wgpuTextures[handle] = wgpu;
+}
+inline void stage_unregister_wgpu(Stage& s, const void* handle) {
+  if (handle) s.wgpuTextures.erase(handle);
+}
+inline WGPUTexture stage_wgpu_of(const Stage& s, const void* handle) {
+  if (!handle) return nullptr;
+  auto it = s.wgpuTextures.find(handle);
+  return it != s.wgpuTextures.end() ? it->second : nullptr;
+}
+filament::Texture* stage_import_texture(
+    Stage& s, WGPUTexture wgpu, filament::Texture::InternalFormat fmt,
+    filament::Texture::Usage usage);
+filament::RenderTarget* stage_make_rt(Stage& s, filament::Texture* color,
+                                      filament::Texture* depth = nullptr);
+void stage_destroy_texture(Stage& s, filament::Texture*& tex);
+void stage_destroy_rt(Stage& s, filament::RenderTarget*& rt);
 
 // Material filename for a blend mode. lay: nullptr=normal, "add"/"multiply"/
 // "screen". lit: lit variant. wear: named material with its own blend.

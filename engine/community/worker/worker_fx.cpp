@@ -27,7 +27,6 @@
 #include "base/file_read.h"
 #include "base/json.h"
 #include "community/isf/isf.h"
-#include "gpu/screen_interop.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/render/render_layers.h"
@@ -756,32 +755,21 @@ void premultiply_rgba8(uint8_t* p, size_t n) {
 
 bool read_texture_to_shm(Stage& s, WorkerFxRun& r, Texture* src, uint32_t w,
                          uint32_t h, uint8_t* dst, size_t dst_bytes) {
-  if (!src || !w || !h || dst_bytes < (size_t)w * h * 4) return false;
-  if (!r.read_tex || r.read_w != w || r.read_h != h) {
-    if (r.read_rt) s.engine->destroy(r.read_rt), r.read_rt = nullptr;
-    if (r.read_tex) s.engine->destroy(r.read_tex), r.read_tex = nullptr;
-    r.read_tex =
-        Texture::Builder()
-            .width(w)
-            .height(h)
-            .levels(1)
-            .format(Texture::InternalFormat::RGBA8)
-            .usage(Texture::Usage::COLOR_ATTACHMENT |
-                   Texture::Usage::SAMPLEABLE | Texture::Usage::BLIT_SRC)
-            .build(*s.engine);
-    r.read_rt = RenderTarget::Builder()
-                    .texture(RenderTarget::AttachmentPoint::COLOR, r.read_tex)
-                    .build(*s.engine);
+  if (!src || !s.dawn || !w || !h || dst_bytes < (size_t)w * h * 4) return false;
+  WGPUTexture srcW = stage_wgpu_of(s, src);
+  DawnPass* copy = screen_shared_copy(s);
+  if (!srcW || !copy) return false;
+  if (!r.read_wgpu || r.read_w != w || r.read_h != h) {
+    if (r.read_wgpu) wgpuTextureRelease(r.read_wgpu), r.read_wgpu = nullptr;
+    r.read_wgpu = s.dawn->create_texture(
+        w, h, WGPUTextureFormat_RGBA8Unorm,
+        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc,
+        "worker_read");
     r.read_w = w;
     r.read_h = h;
   }
-  screen_place(s, src, r.read_rt, w, h, nullptr);
-  s.renderer->readPixels(
-      r.read_rt, 0, 0, w, h,
-      backend::PixelBufferDescriptor::make(
-          dst, (size_t)w * h * 4, backend::PixelDataFormat::RGBA,
-          backend::PixelDataType::UBYTE, [](void const*, size_t) {}));
-  s.engine->flushAndWait();
+  copy->draw(*s.dawn, &srcW, 1, r.read_wgpu);
+  if (!s.dawn->readback_rgba8(r.read_wgpu, w, h, dst)) return false;
   unpremultiply_rgba8(dst, (size_t)w * h * 4);
   return true;
 }
@@ -901,11 +889,8 @@ struct WorkerMeshWire {
 
 void destroy_shared_slot(Stage* stage, WorkerFxRun::SharedSlot& slot) {
   if (stage && stage->engine && (slot.render_target || slot.texture)) {
-    if (slot.render_target) stage->engine->destroy(slot.render_target);
-    if (slot.texture) {
-      interop::invalidate_textures(stage->engine);
-      stage->engine->destroy(slot.texture);
-    }
+    stage_destroy_rt(*stage, slot.render_target);
+    stage_destroy_texture(*stage, slot.texture);
     // Teardown/resize only: ensure Filament finishes any open command encoder
     // referencing this texture before releasing its SharedTextureMemory.
     stage->engine->flushAndWait();
@@ -926,27 +911,17 @@ bool allocate_shared_slot(Stage& s, WorkerFxRun::SharedSlot& slot, uint32_t w,
   destroy_shared_slot(&s, slot);
   auto img = SharedImage::create(*s.dawn, w, h, SharedImageFormat::BGRA8);
   if (!img) return false;
-  // Pass initialized=true so Dawn preserves pixels written externally by the
-  // worker subprocess into the shared IOSurface instead of clearing to 0.
   WGPUTexture wtex = img->begin_dawn(true);
   if (!wtex) return false;
-  Texture* tex =
-      Texture::Builder()
-          .width(w)
-          .height(h)
-          .levels(1)
-          .format(Texture::InternalFormat::RGBA8)
-          .usage(Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE)
-          .import((intptr_t)wtex)
-          .build(*s.engine);
+  Texture* tex = stage_import_texture(
+      s, wtex, Texture::InternalFormat::RGBA8,
+      Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
   if (!tex) return false;
   RenderTarget* rt = nullptr;
   if (as_rt) {
-    rt = RenderTarget::Builder()
-             .texture(RenderTarget::AttachmentPoint::COLOR, tex)
-             .build(*s.engine);
+    rt = stage_make_rt(s, tex);
     if (!rt) {
-      s.engine->destroy(tex);
+      stage_destroy_texture(s, tex);
       return false;
     }
   }
@@ -967,15 +942,9 @@ bool import_shared_slot(Stage& s, WorkerFxRun::SharedSlot& slot,
   if (!img) return false;
   WGPUTexture wtex = img->begin_dawn(true);
   if (!wtex) return false;
-  Texture* tex =
-      Texture::Builder()
-          .width(img->width())
-          .height(img->height())
-          .levels(1)
-          .format(Texture::InternalFormat::RGBA8)
-          .usage(Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE)
-          .import((intptr_t)wtex)
-          .build(*s.engine);
+  Texture* tex = stage_import_texture(
+      s, wtex, Texture::InternalFormat::RGBA8,
+      Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
   if (!tex) return false;
   slot.image = std::move(img);
   slot.texture = tex;
@@ -1110,14 +1079,12 @@ WorkerFxRun::~WorkerFxRun() {
     destroy_shared_slot(stage, gpu_out[0]);
     destroy_shared_slot(stage, gpu_out[1]);
     destroy_shared_slot(stage, gpu_ext);
-    const bool had_tex =
-        read_tex != nullptr || out_tex != nullptr || out_depth_tex != nullptr;
-    if (had_tex) interop::invalidate_textures(stage->engine);
-    if (read_rt) stage->engine->destroy(read_rt);
-    if (read_tex) stage->engine->destroy(read_tex);
-    if (out_tex) stage->engine->destroy(out_tex);
-    if (out_depth_tex) stage->engine->destroy(out_depth_tex);
+    stage_destroy_texture(*stage, out_tex);
   }
+  if (read_wgpu) wgpuTextureRelease(read_wgpu), read_wgpu = nullptr;
+  if (out_wgpu) wgpuTextureRelease(out_wgpu), out_wgpu = nullptr;
+  if (out_depth_wgpu)
+    wgpuTextureRelease(out_depth_wgpu), out_depth_wgpu = nullptr;
 }
 
 bool worker_fx_is(const std::string& file) {
@@ -1341,15 +1308,20 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
 
   auto composite_output = [&](Texture* color_tex, bool needs_premul,
                               bool has_depth, uint32_t crw, uint32_t crh) {
+    WGPUTexture colorW = stage_wgpu_of(s, color_tex);
+    WGPUTexture toW = stage_wgpu_of(s, to);
     const bool zmerge_on =
-        has_depth && r.out_depth_tex != nullptr && s.behindDepth != nullptr &&
+        has_depth && r.out_depth_wgpu != nullptr &&
+        s.behindDepthWgpu != nullptr && s.dawn && colorW && toW &&
         (!params.count("z_merge") || params["z_merge"] != 0.0);
     if (zmerge_on) {
       auto& zmerge_slot = screen_cache(s).workerScreens["__worker_zmerge"];
       if (!zmerge_slot) {
         std::string zwhy;
-        zmerge_slot = interop::screen(s.engine, "worker_zmerge", kZMergeWgsl,
-                                      16, &zwhy, 3, 0, false, (1u << 2));
+        DawnPassOptions opts{};
+        opts.depth_mask = (1u << 2);
+        zmerge_slot = DawnPass::create(*s.dawn, "worker_zmerge", kZMergeWgsl, 3,
+                                       16, opts, &zwhy);
         if (!zmerge_slot)
           std::fprintf(stderr, "worker zmerge shader failed: %s\n",
                        zwhy.c_str());
@@ -1357,24 +1329,23 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       if (zmerge_slot) {
         const float zparams[4] = {(float)cam.near_plane,
                                   needs_premul ? 1.f : 0.f, 0.f, 0.f};
-        interop::parameters(s.engine, zmerge_slot, zparams, sizeof(zparams));
-        Texture* texs[3] = {color_tex, r.out_depth_tex, s.behindDepth};
-        interop::draw(s.engine, zmerge_slot, texs, to, w, h);
+        WGPUTexture texs[3] = {colorW, r.out_depth_wgpu, s.behindDepthWgpu};
+        zmerge_slot->draw(*s.dawn, texs, 3, toW, zparams, sizeof(zparams));
         return;
       }
     }
-    if (needs_premul) {
+    if (needs_premul && s.dawn && colorW && toW) {
       auto& premul_slot = screen_cache(s).workerScreens["__worker_premul"];
       if (!premul_slot) {
         std::string pwhy;
-        premul_slot = interop::screen(s.engine, "worker_premul", kPremulWgsl, 0,
-                                      &pwhy, 1);
+        premul_slot = DawnPass::create(*s.dawn, "worker_premul", kPremulWgsl, 1,
+                                       0, {}, &pwhy);
         if (!premul_slot)
           std::fprintf(stderr, "worker premul shader failed: %s\n",
                        pwhy.c_str());
       }
       if (premul_slot) {
-        interop::draw(s.engine, premul_slot, color_tex, to, w, h);
+        premul_slot->draw(*s.dawn, &colorW, 1, toW);
         return;
       }
     }
@@ -1390,19 +1361,23 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       !has_input && !r.desc.needs_depth && !r.desc.needs_mesh &&
       !r.desc.needs_feedback;
   if (cacheable_generator && !r.cached_sig.empty() && r.cached_sig == cur_sig) {
-    if (r.cached_direct && want_direct) {
+    if (r.cached_direct && want_direct && s.dawn) {
       auto dit = r.direct_shaders.find(r.cached_direct_key);
-      if (dit != r.direct_shaders.end() && dit->second.screen &&
-          (!dit->second.uses_scene_depth || s.behindDepth)) {
-        if (!r.cached_direct_uniforms.empty() && dit->second.param_bytes > 0) {
-          interop::parameters(
-              s.engine, dit->second.screen, r.cached_direct_uniforms.data(),
-              std::min<uint32_t>(
-                  (uint32_t)(r.cached_direct_uniforms.size() * sizeof(float)),
-                  dit->second.param_bytes));
-        }
-        Texture* texs[2] = {from ? from : white_point(s), s.behindDepth};
-        interop::draw(s.engine, dit->second.screen, texs, to, w, h);
+      WGPUTexture toW = stage_wgpu_of(s, to);
+      if (dit != r.direct_shaders.end() && dit->second.pass && toW &&
+          (!dit->second.uses_scene_depth || s.behindDepthWgpu)) {
+        WGPUTexture inW = stage_wgpu_of(s, from ? from : white_point(s));
+        WGPUTexture texs[2] = {inW, s.behindDepthWgpu};
+        const uint32_t ubytes =
+            !r.cached_direct_uniforms.empty() && dit->second.param_bytes > 0
+                ? std::min<uint32_t>(
+                      (uint32_t)(r.cached_direct_uniforms.size() * sizeof(float)),
+                      dit->second.param_bytes)
+                : 0u;
+        dit->second.pass->draw(*s.dawn, texs, dit->second.tex_count, toW,
+                               ubytes ? r.cached_direct_uniforms.data()
+                                      : nullptr,
+                               ubytes);
         r.last_used_direct_shader = true;
         r.last_used_gpu = true;
         ++r.cache_hits;
@@ -1454,30 +1429,31 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
           gpu_out_slot = nullptr;
         }
       }
-      if (gpu_out_slot && r.desc.needs_depth && depth_in) {
+      if (gpu_out_slot && r.desc.needs_depth && depth_in && s.dawn) {
         if (allocate_shared_slot(s, r.gpu_depth_in, rw, rh, true)) {
           auto& pack_slot = screen_cache(s).workerScreens["__worker_depth_pack"];
           if (!pack_slot) {
             std::string pwhy;
-            pack_slot = interop::screen(s.engine, "worker_depth_pack",
-                                        kDepthPackWgsl, 16, &pwhy, 1, 0, false,
-                                        (1u << 0));
+            DawnPassOptions opts{};
+            opts.depth_mask = (1u << 0);
+            pack_slot = DawnPass::create(*s.dawn, "worker_depth_pack",
+                                         kDepthPackWgsl, 1, 16, opts, &pwhy);
             if (!pack_slot)
               std::fprintf(stderr, "worker depth pack shader failed: %s\n",
                            pwhy.c_str());
           }
-          if (pack_slot) {
+          WGPUTexture depthW = stage_wgpu_of(s, depth_in);
+          WGPUTexture dstW = stage_wgpu_of(s, r.gpu_depth_in.render_target);
+          if (pack_slot && depthW && dstW) {
             const float dparams[4] = {(float)cam.near_plane, 10.f, 0.f, 0.f};
-            interop::parameters(s.engine, pack_slot, dparams, sizeof(dparams));
-            Texture* dtex[1] = {depth_in};
-            interop::draw(s.engine, pack_slot, dtex,
-                          r.gpu_depth_in.render_target, rw, rh);
+            pack_slot->draw(*s.dawn, &depthW, 1, dstW, dparams,
+                            sizeof(dparams));
             gpu_depth_in_ptr = r.gpu_depth_in.image.get();
             need_flush = true;
           }
         }
       }
-      if (need_flush) s.engine->flushAndWait();
+      if (need_flush && s.dawn) s.dawn->wait_idle();
     }
   }
 
@@ -1620,30 +1596,35 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       auto [it, inserted] = cache.emplace(cache_key, nullptr);
       const int tex_count = uses_scene_depth ? 2 : 1;
       const unsigned depth_mask = uses_scene_depth ? (1u << 1) : 0u;
-      if (!it->second) {
+      if (!it->second && s.dawn) {
         std::string why;
-        it->second = interop::screen(s.engine, it->first.c_str(),
-                                     ds["wgsl"].GetString(), ubytes, &why,
-                                     tex_count, 0, false, depth_mask);
+        DawnPassOptions opts{};
+        opts.depth_mask = depth_mask;
+        it->second = DawnPass::create(*s.dawn, it->first.c_str(),
+                                      ds["wgsl"].GetString(), tex_count, ubytes,
+                                      opts, &why);
         if (!it->second) {
           std::fprintf(stderr, "worker direct shader '%s' failed: %s\n",
                        skey.c_str(), why.c_str());
           return passthrough();
         }
       }
-      entry.screen = it->second;
+      entry.pass = it->second.get();
       entry.param_bytes = ubytes;
       entry.tex_count = tex_count;
       entry.uses_scene_depth = uses_scene_depth;
     }
-    if (!entry.screen) return passthrough();
-    if (!udata.empty() && entry.param_bytes > 0) {
-      interop::parameters(s.engine, entry.screen, udata.data(),
-                          std::min<uint32_t>(ubytes, entry.param_bytes));
-    }
-    Texture* texs[2] = {from ? from : white_point(s), s.behindDepth};
-    if (entry.uses_scene_depth && !s.behindDepth) return passthrough();
-    interop::draw(s.engine, entry.screen, texs, to, w, h);
+    WGPUTexture toW = stage_wgpu_of(s, to);
+    if (!entry.pass || !s.dawn || !toW) return passthrough();
+    if (entry.uses_scene_depth && !s.behindDepthWgpu) return passthrough();
+    WGPUTexture inW = stage_wgpu_of(s, from ? from : white_point(s));
+    WGPUTexture texs[2] = {inW, s.behindDepthWgpu};
+    const uint32_t ulen =
+        !udata.empty() && entry.param_bytes > 0
+            ? std::min<uint32_t>(ubytes, entry.param_bytes)
+            : 0u;
+    entry.pass->draw(*s.dawn, texs, entry.tex_count, toW,
+                     ulen ? udata.data() : nullptr, ulen);
     r.last_used_direct_shader = true;
     r.last_used_gpu = true;
     if (cacheable_generator) {
@@ -1695,73 +1676,68 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   }
   // 3. SHM fallback when the worker does not use GPU surfaces.
   if (!color_tex) {
-    if (!need_shm || r.shm.size() < px_bytes * 2) return passthrough();
-    auto* upload = new std::vector<uint8_t>(px_bytes);
-    std::memcpy(upload->data(), r.shm.data() + px_bytes, px_bytes);
-    premultiply_rgba8(upload->data(), upload->size());
+    if (!need_shm || !s.dawn || r.shm.size() < px_bytes * 2) return passthrough();
+    std::vector<uint8_t> upload(px_bytes);
+    std::memcpy(upload.data(), r.shm.data() + px_bytes, px_bytes);
+    premultiply_rgba8(upload.data(), upload.size());
 
-    if (!r.out_tex || r.out_w != rw || r.out_h != rh) {
-      if (r.out_tex) s.engine->destroy(r.out_tex), r.out_tex = nullptr;
-      r.out_tex =
-          Texture::Builder()
-              .width(rw)
-              .height(rh)
-              .levels(1)
-              .format(Texture::InternalFormat::RGBA8)
-              .usage(Texture::Usage::SAMPLEABLE | Texture::Usage::UPLOADABLE)
-              .build(*s.engine);
+    if (!r.out_tex || !r.out_wgpu || r.out_w != rw || r.out_h != rh) {
+      stage_destroy_texture(s, r.out_tex);
+      if (r.out_wgpu) wgpuTextureRelease(r.out_wgpu), r.out_wgpu = nullptr;
+      r.out_wgpu = s.dawn->create_texture(
+          rw, rh, WGPUTextureFormat_RGBA8Unorm,
+          WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
+          "worker_out");
+      r.out_tex = stage_import_texture(s, r.out_wgpu,
+                                       Texture::InternalFormat::RGBA8,
+                                       Texture::Usage::SAMPLEABLE);
       r.out_w = rw;
       r.out_h = rh;
     }
-    r.out_tex->setImage(
-        *s.engine, 0,
-        backend::PixelBufferDescriptor(
-            upload->data(), upload->size(), backend::PixelDataFormat::RGBA,
-            backend::PixelDataType::UBYTE,
-            [](void*, size_t, void* user) {
-              delete static_cast<std::vector<uint8_t>*>(user);
-            },
-            upload));
+    WGPUTexelCopyTextureInfo dst{};
+    dst.texture = r.out_wgpu;
+    WGPUTexelCopyBufferLayout layout{};
+    layout.bytesPerRow = rw * 4u;
+    layout.rowsPerImage = rh;
+    const WGPUExtent3D ext{rw, rh, 1};
+    wgpuQueueWriteTexture(s.dawn_queue(), &dst, upload.data(), upload.size(),
+                          &layout, &ext);
     color_tex = r.out_tex;
   }
 
   const bool has_depth = want_depth && need_shm && d.HasMember("hasDepth") &&
                          d["hasDepth"].IsBool() && d["hasDepth"].GetBool();
   const bool zmerge_on =
-      has_depth && s.behindDepth != nullptr &&
+      has_depth && s.behindDepthWgpu != nullptr && s.dawn &&
       (!params.count("z_merge") || params["z_merge"] != 0.0);
   if (zmerge_on) {
     const size_t count = (size_t)rw * rh;
-    auto* half_depth = new std::vector<filament::math::half>(count);
+    std::vector<filament::math::half> half_depth(count);
     const auto* src_f =
         reinterpret_cast<const float*>(r.shm.data() + px_bytes * 2);
     for (size_t i = 0; i < count; ++i) {
       const float v = std::isfinite(src_f[i]) ? std::max(0.f, src_f[i]) : 0.f;
-      (*half_depth)[i] = filament::math::half(v);
+      half_depth[i] = filament::math::half(v);
     }
-    if (!r.out_depth_tex || r.out_depth_w != rw || r.out_depth_h != rh) {
-      if (r.out_depth_tex)
-        s.engine->destroy(r.out_depth_tex), r.out_depth_tex = nullptr;
-      r.out_depth_tex =
-          Texture::Builder()
-              .width(rw)
-              .height(rh)
-              .levels(1)
-              .format(Texture::InternalFormat::R16F)
-              .usage(Texture::Usage::SAMPLEABLE | Texture::Usage::UPLOADABLE)
-              .build(*s.engine);
+    if (!r.out_depth_wgpu || r.out_depth_w != rw || r.out_depth_h != rh) {
+      if (r.out_depth_wgpu)
+        wgpuTextureRelease(r.out_depth_wgpu), r.out_depth_wgpu = nullptr;
+      r.out_depth_wgpu = s.dawn->create_texture(
+          rw, rh, WGPUTextureFormat_R16Float,
+          WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
+          "worker_out_depth");
       r.out_depth_w = rw;
       r.out_depth_h = rh;
     }
-    r.out_depth_tex->setImage(
-        *s.engine, 0,
-        backend::PixelBufferDescriptor(
-            half_depth->data(), half_depth->size() * sizeof(filament::math::half),
-            backend::PixelDataFormat::R, backend::PixelDataType::HALF,
-            [](void*, size_t, void* user) {
-              delete static_cast<std::vector<filament::math::half>*>(user);
-            },
-            half_depth));
+    WGPUTexelCopyTextureInfo dst{};
+    dst.texture = r.out_depth_wgpu;
+    WGPUTexelCopyBufferLayout layout{};
+    layout.bytesPerRow = rw * (uint32_t)sizeof(filament::math::half);
+    layout.rowsPerImage = rh;
+    const WGPUExtent3D ext{rw, rh, 1};
+    wgpuQueueWriteTexture(s.dawn_queue(), &dst, half_depth.data(),
+                          half_depth.size() * sizeof(filament::math::half),
+                          &layout, &ext);
   }
   if (cacheable_generator && color_tex) {
     r.cached_sig = cur_sig;

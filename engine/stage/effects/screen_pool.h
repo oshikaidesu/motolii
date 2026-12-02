@@ -16,7 +16,6 @@
 #include <vector>
 
 #include "gpu/dawn_pass.h"
-#include "gpu/screen_interop.h"
 #include "gpu/shared_image.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"
@@ -29,9 +28,7 @@ struct SharedScreen {
   std::string file;
   std::filesystem::file_time_type stamp{};
   int seen = -1;
-  uint64_t slotFrame = 0;
-  uint32_t nextSlot = 0;
-  interop::Screen* interop = nullptr;
+  std::unique_ptr<DawnPass> pass;
   std::shared_ptr<struct ComputeProgram> computeProg;
   // Async 4x4 transparent-black GPU probe result: -1 unprobed, -2 in flight,
   // 0 preserves transparent input, 1 paints opaque alpha over transparent areas.
@@ -43,10 +40,8 @@ struct SharedScreen {
 // effects (and optionally the leading linear->sRGB / trailing sRGB->linear
 // conversions).
 struct FusedScreen {
-  interop::Screen* interop = nullptr;
+  std::unique_ptr<DawnPass> pass;
   bool failed = false;
-  uint64_t slotFrame = 0;
-  uint32_t nextSlot = 0;
   std::vector<uint32_t> offsets;
   uint32_t totalBytes = 0;
   std::vector<std::string> files;
@@ -72,6 +67,7 @@ struct PooledTarget {
   bool fine = false;
   bool inUse = false;
   uint64_t lastUsedFrame = 0;
+  WGPUTexture wgpu = nullptr;
   filament::Texture* tex = nullptr;
   filament::RenderTarget* rt = nullptr;
 };
@@ -81,7 +77,7 @@ struct PooledTarget {
 struct SharedSoundTex {
   uint64_t frame = 0;
   uint32_t w = 0;
-  filament::Texture* tex = nullptr;
+  WGPUTexture tex = nullptr;
 };
 
 // VRChat AudioLink-style stage-wide 128x8 R16F audio bus texture shared by all
@@ -97,15 +93,15 @@ struct SharedAudioLink {
   float smooth[4] = {0, 0, 0, 0};
   float prevEnergy = 0.f;
   float grid[kRows * kCols] = {};
-  filament::Texture* tex = nullptr;
+  WGPUTexture tex = nullptr;
 };
 
 struct StageFxCache {
   uint64_t lastFrame = 0;
   std::map<std::string, SharedScreen> compiled;
   std::map<std::string, FusedScreen> fused;
-  // Shared DEPTH24 textures keyed by (w << 32) | h.
-  std::map<uint64_t, filament::Texture*> depths;
+  // Shared DEPTH32F textures keyed by (w << 32) | h (Dawn-owned + imported).
+  std::map<uint64_t, std::pair<filament::Texture*, WGPUTexture>> depths;
   // Lists preserve pointer stability across push_back and middle erase while
   // slots are lent to active layers.
   std::list<PooledLayerSlot> layerSlots;
@@ -114,18 +110,12 @@ struct StageFxCache {
   SharedAudioLink audioLink;
   // Stage-shared flat 2D Canvas2D blit shaders ([0] = sRGB out, [1] = linear
   // out) for bypassing Filament's 3D View render on simple flat layers.
-  interop::Screen* flatBlit[2] = {nullptr, nullptr};
-  uint64_t flatBlitFrame[2] = {0, 0};
-  uint32_t flatBlitSlot[2] = {0, 0};
+  std::unique_ptr<DawnPass> flatBlit[2];
   // Stage-shared per-step compositing & masking shader (`screen_composite`).
-  interop::Screen* fxComposite = nullptr;
-  uint64_t fxCompositeFrame = 0;
-  uint32_t fxCompositeSlot = 0;
+  std::unique_ptr<DawnPass> fxComposite;
   // Stage-shared backdrop projection + linear->sRGB shader for standing-layer
   // transitions (`screen_project_backdrop`).
-  interop::Screen* backdropProject = nullptr;
-  uint64_t backdropProjectFrame = 0;
-  uint32_t backdropProjectSlot = 0;
+  std::unique_ptr<DawnPass> backdropProject;
   // Reusable Filament scene/view/material for rasterizing triangulated shape or
   // text meshes used as external effect masks in the consumer's camera space.
   filament::Scene* maskScene = nullptr;
@@ -135,33 +125,29 @@ struct StageFxCache {
   // RenderableManager::setGeometryAt() to avoid per-frame Entity churn.
   std::vector<utils::Entity> maskPool;
   size_t maskUsed = 0;
-  // Stage-shared worker shaders (premul, zmerge, direct WGSL passes) kept alive
-  // for the Stage's lifetime so Filament's WebGPUPipelineLayoutCache never hits
-  // pointer-reuse ABA on DescriptorSetLayout handles.
-  std::map<std::string, interop::Screen*> workerScreens;
+  // Stage-shared worker DawnPasses (premul, zmerge, depth_pack, direct WGSL).
+  std::map<std::string, std::unique_ptr<DawnPass>> workerScreens;
   // Pure Dawn passes for SharedImage->SharedImage tone conversion & copy
   // ([hdr 0..1][toSrgb 0..1]) without Filament interop.
   std::unique_ptr<DawnPass> dawnTone[2][2];
   std::unique_ptr<DawnPass> dawnCopy[2];
   // Reusable 4x4 transparent-black probe textures for empirical fillsAlpha detection.
-  filament::Texture* probeClearTex = nullptr;
-  filament::Texture* probeOutTex = nullptr;
-  filament::RenderTarget* probeOutRt = nullptr;
+  WGPUTexture probeClearTex = nullptr;
+  WGPUTexture probeOutTex = nullptr;
 };
 
 // Returns (creating on first use) the Stage's shared GPU effect cache.
 StageFxCache& screen_cache(Stage& s);
 // Releases every GPU shader, fused program, and pooled texture on `s`.
 void screen_cache_off(Stage& s);
-// Marks frame start for `interop::new_frame` and trims stale pooled textures.
+// Marks frame start and trims stale pooled textures.
 void screen_frame_begin(Stage& s);
 
 // Returns the Stage-wide compiled shader for `file`, compiling once on first
 // use and hot-reloading automatically when the file's mtime changes.
 SharedScreen& screen_shared(Stage& s, const std::string& file);
-// Returns the Stage-wide copy shader (`s.place_copy`), creating once on first
-// use instead of per-layer.
-interop::Screen* screen_shared_copy(Stage& s);
+// Returns the Stage-wide copy pass (`s.place_copy`), creating once on first use.
+DawnPass* screen_shared_copy(Stage& s);
 
 // Borrows a shared DEPTH24 texture of size `w` x `h`. Owned by StageFxCache.
 filament::Texture* screen_pool_depth(Stage& s, uint32_t w, uint32_t h);
@@ -190,12 +176,12 @@ void screen_pool_release_target(Stage& s, PooledTarget* t);
 
 // Returns the Stage-wide 128x8 AudioLink bus texture, updating it at most once
 // per frame from `fft` (128 bins) and `wave` (128 samples).
-filament::Texture* screen_pool_audiolink(
+WGPUTexture screen_pool_audiolink(
     Stage& s,
     const std::function<std::vector<float>(bool fft, int wide)>& read);
 // Returns a Stage-shared 1D R16F sound texture updated at most once per frame
 // for `key`.
-filament::Texture* screen_pool_sound(
+WGPUTexture screen_pool_sound(
     Stage& s, const std::string& key, bool fft, int wide,
     const std::function<std::vector<float>()>& read);
 

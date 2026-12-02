@@ -51,32 +51,31 @@ const AviutlBuf* aviutl_canvas(
   if (const auto cached = r.loaded.find(key); cached != r.loaded.end())
     return &cached->second;
   if (!w || !h || w > 8192 || h > 8192) return nullptr;
-  auto* pixels = new std::vector<uint32_t>((size_t)w * h, 0);
-  // ThorVG creates no canvas and reads no file until it has been initialized.
+  if (!r.s || !r.s->dawn) return nullptr;
+  std::vector<uint32_t> pixels((size_t)w * h, 0);
   tvg::Initializer::init(0);
   tvg::SwCanvas* canvas = tvg::SwCanvas::gen();
   const bool drew =
-      canvas->target(pixels->data(), w, w, h, tvg::ColorSpace::ABGR8888) ==
+      canvas->target(pixels.data(), w, w, h, tvg::ColorSpace::ABGR8888) ==
           tvg::Result::Success &&
       paint(canvas) && canvas->draw(true) == tvg::Result::Success &&
       canvas->sync() == tvg::Result::Success;
   delete canvas;
-  if (!drew) return delete pixels, nullptr;
+  if (!drew) return nullptr;
   AviutlBuf& b = r.loaded[key];
   b.w = w, b.h = h;
-  b.t = Texture::Builder()
-            .width(w)
-            .height(h)
-            .levels(1)
-            .format(Texture::InternalFormat::RGBA8)
-            .build(*r.s->engine);
-  b.t->setImage(
-      *r.s->engine, 0,
-      backend::PixelBufferDescriptor(
-          pixels->data(), pixels->size() * 4, backend::PixelDataFormat::RGBA,
-          backend::PixelDataType::UBYTE,
-          [](void*, size_t, void* u) { delete (std::vector<uint32_t>*)u; },
-          pixels));
+  b.t = r.s->dawn->create_texture(
+      w, h, WGPUTextureFormat_RGBA8Unorm,
+      WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
+      "aviutl_loaded");
+  WGPUTexelCopyTextureInfo dst{};
+  dst.texture = b.t;
+  WGPUTexelCopyBufferLayout layout{};
+  layout.bytesPerRow = w * 4u;
+  layout.rowsPerImage = h;
+  const WGPUExtent3D ext{w, h, 1};
+  wgpuQueueWriteTexture(r.s->dawn_queue(), &dst, pixels.data(),
+                        pixels.size() * 4, &layout, &ext);
   return &b;
 }
 
@@ -287,7 +286,7 @@ int aviutl_load(lua_State* L) {
   const auto lay = [&](const AviutlBuf* from) {
     if (!from) return lua_pushboolean(L, 0), 1;
     const AviutlBuf& to = aviutl_buf(r, "object", from->w, from->h);
-    aviutl_lay(r, *from, to.rt, to.w, to.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1);
+    aviutl_lay(r, *from, to.t, to.w, to.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1);
     return lua_pushboolean(L, 1), 1;
   };
   if (kind == "figure") {
@@ -345,7 +344,7 @@ int aviutl_load(lua_State* L) {
                            : fb.h;
     const AviutlBuf& to = aviutl_buf(r, "object", w, h);
     aviutl_clear(r, to, 0, !lua_toboolean(L, 6));
-    aviutl_lay(r, fb, to.rt, w, h, fb.w / 2.0 - x - w / 2.0,
+    aviutl_lay(r, fb, to.t, w, h, fb.w / 2.0 - x - w / 2.0,
                fb.h / 2.0 - y - h / 2.0, 1, 1, 0, 1, 0, 0, 0, 1);
     return lua_pushboolean(L, 1), 1;
   }

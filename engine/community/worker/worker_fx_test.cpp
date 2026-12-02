@@ -327,30 +327,27 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
     GTEST_SKIP() << "WebGPU device unavailable";
   }
 
+  std::vector<WGPUTexture> owned_wgpu;
   auto make_target = [&](uint32_t w, uint32_t h, filament::Texture*& tex,
                          filament::RenderTarget*& rt) {
-    tex = filament::Texture::Builder()
-              .width(w)
-              .height(h)
-              .levels(1)
-              .format(filament::Texture::InternalFormat::RGBA8)
-              .usage(filament::Texture::Usage::COLOR_ATTACHMENT |
-                     filament::Texture::Usage::SAMPLEABLE |
-                     filament::Texture::Usage::BLIT_SRC)
-              .build(*s.engine);
-    rt = filament::RenderTarget::Builder()
-             .texture(filament::RenderTarget::AttachmentPoint::COLOR, tex)
-             .build(*s.engine);
+    WGPUTexture wtex = s.dawn->create_texture(
+        w, h, WGPUTextureFormat_RGBA8Unorm,
+        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+            WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst,
+        "test_worker_target");
+    owned_wgpu.push_back(wtex);
+    tex = stage_import_texture(
+        s, wtex, filament::Texture::InternalFormat::RGBA8,
+        filament::Texture::Usage::COLOR_ATTACHMENT |
+            filament::Texture::Usage::SAMPLEABLE |
+            filament::Texture::Usage::BLIT_SRC);
+    rt = stage_make_rt(s, tex);
   };
 
   auto read_rt = [&](filament::RenderTarget* rt, uint32_t w, uint32_t h) {
     std::vector<uint8_t> px((size_t)w * h * 4, 0);
-    s.renderer->readPixels(
-        rt, 0, 0, w, h,
-        filament::backend::PixelBufferDescriptor::make(
-            px.data(), px.size(), filament::backend::PixelDataFormat::RGBA,
-            filament::backend::PixelDataType::UBYTE, [](void const*, size_t) {}));
-    s.engine->flushAndWait();
+    if (WGPUTexture wtex = stage_wgpu_of(s, rt))
+      s.dawn->readback_rgba8(wtex, w, h, px.data());
     return px;
   };
 
@@ -673,20 +670,21 @@ TEST(WorkerFx, MultiplexedDaemonSharesOneProcessPerTrustedDir) {
     GTEST_SKIP() << "WebGPU device unavailable";
   }
 
+  std::vector<WGPUTexture> owned_wgpu;
   auto make_target = [&](uint32_t w, uint32_t h, filament::Texture*& tex,
                          filament::RenderTarget*& rt) {
-    tex = filament::Texture::Builder()
-              .width(w)
-              .height(h)
-              .levels(1)
-              .format(filament::Texture::InternalFormat::RGBA8)
-              .usage(filament::Texture::Usage::COLOR_ATTACHMENT |
-                     filament::Texture::Usage::SAMPLEABLE |
-                     filament::Texture::Usage::BLIT_SRC)
-              .build(*s.engine);
-    rt = filament::RenderTarget::Builder()
-             .texture(filament::RenderTarget::AttachmentPoint::COLOR, tex)
-             .build(*s.engine);
+    WGPUTexture wtex = s.dawn->create_texture(
+        w, h, WGPUTextureFormat_RGBA8Unorm,
+        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+            WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst,
+        "test_worker_multi");
+    owned_wgpu.push_back(wtex);
+    tex = stage_import_texture(
+        s, wtex, filament::Texture::InternalFormat::RGBA8,
+        filament::Texture::Usage::COLOR_ATTACHMENT |
+            filament::Texture::Usage::SAMPLEABLE |
+            filament::Texture::Usage::BLIT_SRC);
+    rt = stage_make_rt(s, tex);
   };
 
   filament::Texture* tex1 = nullptr;
@@ -770,73 +768,66 @@ TEST(WorkerFx, ZeroCopyFeedbackPingPong) {
     GTEST_SKIP() << "WebGPU device unavailable";
   }
 
+  std::vector<WGPUTexture> owned_wgpu;
   auto make_target = [&](uint32_t w, uint32_t h, filament::Texture*& tex,
                          filament::RenderTarget*& rt) {
-    tex = filament::Texture::Builder()
-              .width(w)
-              .height(h)
-              .levels(1)
-              .format(filament::Texture::InternalFormat::RGBA8)
-              .usage(filament::Texture::Usage::COLOR_ATTACHMENT |
-                     filament::Texture::Usage::SAMPLEABLE |
-                     filament::Texture::Usage::BLIT_SRC)
-              .build(*s.engine);
-    rt = filament::RenderTarget::Builder()
-             .texture(filament::RenderTarget::AttachmentPoint::COLOR, tex)
-             .build(*s.engine);
+    WGPUTexture wtex = s.dawn->create_texture(
+        w, h, WGPUTextureFormat_RGBA8Unorm,
+        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+            WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst,
+        "test_worker_fb");
+    owned_wgpu.push_back(wtex);
+    tex = stage_import_texture(
+        s, wtex, filament::Texture::InternalFormat::RGBA8,
+        filament::Texture::Usage::COLOR_ATTACHMENT |
+            filament::Texture::Usage::SAMPLEABLE |
+            filament::Texture::Usage::BLIT_SRC);
+    rt = stage_make_rt(s, tex);
   };
   auto read_rt = [&](filament::RenderTarget* rt, uint32_t w, uint32_t h) {
     std::vector<uint8_t> px((size_t)w * h * 4, 0);
-    s.renderer->readPixels(
-        rt, 0, 0, w, h,
-        filament::backend::PixelBufferDescriptor::make(
-            px.data(), px.size(), filament::backend::PixelDataFormat::RGBA,
-            filament::backend::PixelDataType::UBYTE, [](void const*, size_t) {}));
-    s.engine->flushAndWait();
+    if (WGPUTexture wtex = stage_wgpu_of(s, rt))
+      s.dawn->readback_rgba8(wtex, w, h, px.data());
     return px;
   };
 
-  filament::Texture* in_tex =
-      filament::Texture::Builder()
-          .width(kW)
-          .height(kH)
-          .levels(1)
-          .format(filament::Texture::InternalFormat::RGBA8)
-          .usage(filament::Texture::Usage::UPLOADABLE |
-                 filament::Texture::Usage::SAMPLEABLE |
-                 filament::Texture::Usage::BLIT_SRC)
-          .build(*s.engine);
+  WGPUTexture in_wgpu = s.dawn->create_texture(
+      kW, kH, WGPUTextureFormat_RGBA8Unorm,
+      WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
+      "test_worker_fb_in");
+  owned_wgpu.push_back(in_wgpu);
+  filament::Texture* in_tex = stage_import_texture(
+      s, in_wgpu, filament::Texture::InternalFormat::RGBA8,
+      filament::Texture::Usage::SAMPLEABLE);
   filament::Texture* mid_tex = nullptr;
   filament::RenderTarget* mid_rt = nullptr;
   make_target(kW, kH, mid_tex, mid_rt);
 
   auto upload_spots = [&](int cx1, int cy1, int cx2, int cy2) {
-    auto* buf = new std::vector<uint8_t>((size_t)kW * kH * 4, 0);
+    std::vector<uint8_t> buf((size_t)kW * kH * 4, 0);
     for (uint32_t y = 0; y < kH; ++y) {
       for (uint32_t x = 0; x < kW; ++x) {
         const size_t o = ((size_t)y * kW + x) * 4u;
         const int d1 = (int(x) - cx1) * (int(x) - cx1) + (int(y) - cy1) * (int(y) - cy1);
         const int d2 = (int(x) - cx2) * (int(x) - cx2) + (int(y) - cy2) * (int(y) - cy2);
         if (d1 < 20 * 20 || d2 < 18 * 18) {
-          (*buf)[o] = 255;
-          (*buf)[o + 1] = 255;
-          (*buf)[o + 2] = 255;
-          (*buf)[o + 3] = 255;
+          buf[o] = 255;
+          buf[o + 1] = 255;
+          buf[o + 2] = 255;
+          buf[o + 3] = 255;
         } else {
-          (*buf)[o + 3] = 255;
+          buf[o + 3] = 255;
         }
       }
     }
-    in_tex->setImage(
-        *s.engine, 0,
-        filament::Texture::PixelBufferDescriptor(
-            buf->data(), buf->size(), filament::Texture::Format::RGBA,
-            filament::Texture::Type::UBYTE,
-            [](void*, size_t, void* user) {
-              delete static_cast<std::vector<uint8_t>*>(user);
-            },
-            buf));
-    s.engine->flushAndWait();
+    WGPUTexelCopyTextureInfo dst{};
+    dst.texture = in_wgpu;
+    WGPUTexelCopyBufferLayout lay{};
+    lay.bytesPerRow = kW * 4u;
+    lay.rowsPerImage = kH;
+    const WGPUExtent3D ext{kW, kH, 1};
+    wgpuQueueWriteTexture(s.dawn_queue(), &dst, buf.data(), buf.size(), &lay,
+                          &ext);
   };
 
   {

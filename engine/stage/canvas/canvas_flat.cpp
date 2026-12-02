@@ -7,7 +7,6 @@
 #include <webgpu/webgpu.h>
 
 #include "base/hash.h"
-#include "gpu/screen_interop.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/canvas/path_operations.h"
@@ -490,9 +489,7 @@ void canvas_off(Stage& s, Canvas2D* d) {
   d->canvas = nullptr, d->source = nullptr, d->film = nullptr,
   d->outline = nullptr;
   if (d->texture) {
-    interop::invalidate_textures(s.engine);
-    s.engine->destroy(d->texture);
-    d->texture = nullptr;
+    stage_destroy_texture(s, d->texture);
     filament_sync_submit(s);
   }
   if (d->target) wgpuTextureRelease((WGPUTexture)d->target);

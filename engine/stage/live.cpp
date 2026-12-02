@@ -311,20 +311,10 @@ Live* live_open(Stage& s, uint32_t w, uint32_t h) {
       live_close(s, l);
       return nullptr;
     }
-    l->seen[i] = Texture::Builder()
-                     .width(w)
-                     .height(h)
-                     .levels(1)
-                     .sampler(Texture::Sampler::SAMPLER_2D)
-                     .format(Texture::InternalFormat::RGBA8)
-                     .usage(Texture::Usage::COLOR_ATTACHMENT |
-                            Texture::Usage::SAMPLEABLE)
-                     .import((intptr_t)l->shared[i])
-                     .build(*s.engine);
-    l->target[i] =
-        RenderTarget::Builder()
-            .texture(RenderTarget::AttachmentPoint::COLOR, l->seen[i])
-            .build(*s.engine);
+    l->seen[i] = stage_import_texture(
+        s, l->shared[i], Texture::InternalFormat::RGBA8,
+        Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+    l->target[i] = stage_make_rt(s, l->seen[i]);
   }
   return l;
 }
@@ -338,8 +328,8 @@ void live_close(Stage& s, Live* l) {
     c = nullptr;
   }
   for (int i = 0; i < Live::N; ++i) {
-    if (l->target[i]) s.engine->destroy(l->target[i]), l->target[i] = nullptr;
-    if (l->seen[i]) s.engine->destroy(l->seen[i]), l->seen[i] = nullptr;
+    stage_destroy_rt(s, l->target[i]);
+    stage_destroy_texture(s, l->seen[i]);
   }
   if (s.engine) s.engine->flushAndWait();
   for (int i = 0; i < Live::N; ++i) {
@@ -367,29 +357,18 @@ void live_draw(Stage& s, Live* l) {
   Texture* const wasInto = s.drawTarget;
   if (!hasOver)
     s.drawTarget = desk && !placed ? desk->seen[desk->next] : l->seen[l->next];
-  if (placed) {
-    const int i = l->next, j = desk->next;
-    if (s.vizOver) {
-      const int atTopLeft[4] = {(int)std::lround(s.desk.x),
-                                (int)std::lround(s.desk.y),
-                                (int)std::lround(s.w * s.desk.scale),
-                                (int)std::lround(s.h * s.desk.scale)};
-      s.vizLastly = [&s, desk, j, atTopLeft] {
-        if (s.vizOut && desk->sharedImg[j]) {
-          screen_copy_shared(s, *s.vizOut, *desk->sharedImg[j],
-                             SharedImageOrigin::TopLeft, atTopLeft);
-        }
-      };
-    } else {
-      const int at[4] = {
-          (int)std::lround(s.desk.x),
-          (int)std::lround((double)s.desk.h - s.desk.y - s.h * s.desk.scale),
-          (int)std::lround(s.w * s.desk.scale),
-          (int)std::lround(s.h * s.desk.scale)};
-      s.lastly = [&s, l, desk, i, j, at] {
-        screen_place(s, l->seen[i], desk->target[j], s.desk.w, s.desk.h, at);
-      };
-    }
+  if (placed && s.vizOver) {
+    const int j = desk->next;
+    const int atTopLeft[4] = {(int)std::lround(s.desk.x),
+                              (int)std::lround(s.desk.y),
+                              (int)std::lround(s.w * s.desk.scale),
+                              (int)std::lround(s.h * s.desk.scale)};
+    s.vizLastly = [&s, desk, j, atTopLeft] {
+      if (s.vizOut && desk->sharedImg[j]) {
+        screen_copy_shared(s, *s.vizOut, *desk->sharedImg[j],
+                           SharedImageOrigin::TopLeft, atTopLeft);
+      }
+    };
   }
   if (!hasOver) {
     s.view->setRenderTarget(s.out);
@@ -397,7 +376,6 @@ void live_draw(Stage& s, Live* l) {
   s.view->setBlendMode(s.transparentStage ? filament::View::BlendMode::TRANSLUCENT
                                           : filament::View::BlendMode::OPAQUE);
   draw(s, nullptr, false);
-  s.lastly = nullptr;
   s.vizLastly = nullptr;
   s.drawTarget = wasInto;
   if (desk) {
