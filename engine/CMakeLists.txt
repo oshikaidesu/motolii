@@ -302,9 +302,11 @@ add_library(motolii_community_after_effects STATIC
   ${LOTTIE_BYTECODE_CC})
 target_link_libraries(motolii_community_after_effects PUBLIC motolii_flags motolii_base motolii_community_quickjs)
 
-# Primary Google Dawn host, pure Dawn render/compositor passes, and legacy
+# Primary Google Dawn host, Google ANGLE native GLES/WebGL host (zero-copy
+# IOSurface bridge to Dawn), pure Dawn render/compositor passes, and legacy
 # Filament interop headers (gpu/CMakeLists.txt builds libmotolii_interop.a).
 add_library(motolii_gpu STATIC
+  gpu/angle_host.cpp
   gpu/dawn_host.cpp
   gpu/dawn_pass.cpp)
 # Filament's backend libraries are built with -fno-rtti; match it for the
@@ -312,6 +314,13 @@ add_library(motolii_gpu STATIC
 set_source_files_properties(gpu/dawn_host.cpp PROPERTIES
   COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/GR-,-fno-rtti>")
 target_link_libraries(motolii_gpu PUBLIC motolii_flags filament_libraries)
+if(APPLE AND EXISTS ${THIRD_PARTY}/angle/libEGL.dylib AND EXISTS ${THIRD_PARTY}/angle/libGLESv2.dylib)
+  target_compile_definitions(motolii_gpu PRIVATE MOTOLII_HAS_ANGLE=1)
+  target_include_directories(motolii_gpu PRIVATE ${THIRD_PARTY}/angle/include)
+  target_link_directories(motolii_gpu PUBLIC ${THIRD_PARTY}/angle)
+  target_link_libraries(motolii_gpu PUBLIC EGL GLESv2)
+  target_link_options(motolii_gpu PUBLIC -Wl,-rpath,${THIRD_PARTY}/angle)
+endif()
 
 # Where the shelves are on disk.
 add_library(motolii_shelf STATIC
