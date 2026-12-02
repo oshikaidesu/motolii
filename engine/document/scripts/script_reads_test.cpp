@@ -434,5 +434,63 @@ TEST(ScriptReadsDoc, PathDistancePrefersDeformedShapeOverPlainPrimitive) {
   tvg::Paint::rel(deformed);
 }
 
+TEST(ScriptReadsDoc, PathDistanceSlicesIndividualSplitLetterCopies) {
+  static std::once_flag tvgOnce;
+  std::call_once(tvgOnce, [] { tvg::Initializer::init(0); });
+
+  MiniDoc doc;
+  doc.Say(1, "kind", "text");
+  doc.Say(1, "name", "SplitWord");
+
+  // Two split glyphs in a 200x100 path box: letter 0 at x=[10..80], letter 1
+  // at x=[120..190]. Stage sheet is 2.0 wide x 1.0 tall ([-1..1] x [-0.5..0.5]).
+  Canvas2D canvas{};
+  canvas.plainHigh = 100.f;
+  canvas.wideBy = 2.f;
+  canvas.ownHalf = {1.f, 0.5f};
+  canvas.letters = {{0.f, 0.5f}, {0.5f, 1.f}};
+  tvg::Shape* glyphs = tvg::Shape::gen();
+  glyphs->moveTo(10.f, 20.f);
+  glyphs->lineTo(80.f, 20.f);
+  glyphs->lineTo(80.f, 80.f);
+  glyphs->lineTo(10.f, 80.f);
+  glyphs->close();
+  glyphs->moveTo(120.f, 20.f);
+  glyphs->lineTo(190.f, 20.f);
+  glyphs->lineTo(190.f, 80.f);
+  glyphs->lineTo(120.f, 80.f);
+  glyphs->close();
+  canvas.shape = glyphs;
+  doc.d->on_stage.shown[1].drawn = &canvas;
+
+  TempJs reader("split_copy_sdf_reader", R"js(
+    function each(i, n, t, k) {
+      const L = layer("SplitWord");
+      // Point (-0.55, 0) is inside letter 0 and outside letter 1.
+      const r0 = L.distanceToPath([-0.55, 0.0], t, 0);
+      const r1 = L.distanceToPath([-0.55, 0.0], t, 1);
+      return { x: i === 0 ? (r0.inside ? 1 : 0) : (r1.inside ? 1 : 0),
+               y: i === 0 ? r0.distance : r1.distance };
+    }
+  )js");
+  doc.Say(2, "kind", "shape");
+  doc.Say(2, "script", reader.path.generic_string().c_str());
+
+  DocScript* sc = doc_script_of(*doc.d, reader.path.generic_string());
+  ASSERT_NE(sc, nullptr);
+  ASSERT_NE(sc->run, nullptr);
+  ASSERT_TRUE(sc->run->ok()) << sc->run->trouble();
+
+  const auto copies = doc_copies_laid(*doc.d, 2, 2, 0.0);
+  ASSERT_EQ(copies.size(), 2u);
+  EXPECT_DOUBLE_EQ(copies[0].x, 1.0);
+  EXPECT_LT(copies[0].y, -0.05);
+  EXPECT_DOUBLE_EQ(copies[1].x, 0.0);
+  EXPECT_GT(copies[1].y, 0.5);
+
+  doc.d->on_stage.shown.erase(1);
+  tvg::Paint::rel(glyphs);
+}
+
 }  // namespace
 }  // namespace motolii

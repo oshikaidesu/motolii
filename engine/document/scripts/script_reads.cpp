@@ -164,6 +164,52 @@ bool layer_path_data(Doc& d, int layer, const tvg::PathCommand** cmds,
   return false;
 }
 
+// Filters a vector path to only subpaths whose midpoint lies within the
+// `copy`-th split-letter/line slice when `copy >= 0` and `b->letters` is set.
+bool slice_path_for_copy(const Canvas2D* b, int copy,
+                         const tvg::PathCommand* cmds, uint32_t cmdsCnt,
+                         const tvg::Point* pts, uint32_t ptsCnt, double pathW,
+                         double pathH, std::vector<tvg::PathCommand>& outCmds,
+                         std::vector<tvg::Point>& outPts) {
+  if (!b || copy < 0 || (size_t)copy >= b->letters.size()) return false;
+  const float2 cut = b->letters[(size_t)copy];
+  const bool vertical = b->lettersDown;
+  const double lo = (double)cut.x * (vertical ? pathH : pathW);
+  const double hi = (double)cut.y * (vertical ? pathH : pathW);
+  const double pad = std::max(0.01 * (hi - lo), 1e-3);
+  outCmds.clear();
+  outPts.clear();
+  size_t c = 0, p = 0;
+  while (c < cmdsCnt) {
+    const size_t cStart = c, pStart = p;
+    double minCoord = 1e18, maxCoord = -1e18;
+    bool first = true;
+    while (c < cmdsCnt) {
+      const tvg::PathCommand cmd = cmds[c];
+      if (!first && cmd == tvg::PathCommand::MoveTo) break;
+      first = false;
+      ++c;
+      const size_t need = cmd == tvg::PathCommand::CubicTo ? 3
+                          : (cmd == tvg::PathCommand::MoveTo ||
+                             cmd == tvg::PathCommand::LineTo)
+                              ? 1
+                              : 0;
+      for (size_t k = 0; k < need && p < ptsCnt; ++k, ++p) {
+        const double v = vertical ? (double)pts[p].y : (double)pts[p].x;
+        minCoord = std::min(minCoord, v);
+        maxCoord = std::max(maxCoord, v);
+      }
+      if (cmd == tvg::PathCommand::Close) break;
+    }
+    const double mid = 0.5 * (minCoord + maxCoord);
+    if (p > pStart && mid >= lo - pad && mid <= hi + pad) {
+      outCmds.insert(outCmds.end(), cmds + cStart, cmds + c);
+      outPts.insert(outPts.end(), pts + pStart, pts + p);
+    }
+  }
+  return !outCmds.empty() && !outPts.empty();
+}
+
 // Rasterizes a shape or text layer's vector path on CPU with ThorVG SwCanvas
 // so sampleImage() works on shapes and text in addition to images and videos.
 std::shared_ptr<const ImagePixels> vector_layer_pixels(Doc& d, int layer) {
@@ -793,8 +839,8 @@ void doc_script_reads(Doc& d, Script& run) {
     }
     return out;
   };
-  host.path_sample = [&d](int layer, int count, double offset,
-                          double t) -> std::vector<std::array<double, 4>> {
+  host.path_sample = [&d](int layer, int count, double offset, double t,
+                          int copy) -> std::vector<std::array<double, 4>> {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     const tvg::PathCommand* cmds = nullptr;
     const tvg::Point* pts = nullptr;
@@ -803,10 +849,26 @@ void doc_script_reads(Doc& d, Script& run) {
     if (!layer_path_data(d, layer, &cmds, &cmdsCnt, &pts, &ptsCnt, &pathW,
                          &pathH, &sheetH))
       return {};
+    std::vector<tvg::PathCommand> slicedCmds;
+    std::vector<tvg::Point> slicedPts;
+    if (copy >= 0) {
+      const auto found = d.on_stage.shown.find(layer);
+      const Canvas2D* b =
+          found != d.on_stage.shown.end() ? found->second.drawn : nullptr;
+      if (slice_path_for_copy(b, copy, cmds, cmdsCnt, pts, ptsCnt, pathW, pathH,
+                              slicedCmds, slicedPts)) {
+        cmds = slicedCmds.data();
+        cmdsCnt = (uint32_t)slicedCmds.size();
+        pts = slicedPts.data();
+        ptsCnt = (uint32_t)slicedPts.size();
+      }
+    }
     const int n = std::clamp(count, 1, 4096);
     std::vector<float> raw;
     sk_along(cmds, cmdsCnt, pts, ptsCnt, n, (float)offset, raw);
-    const math::mat4 place = doc_place(d, layer, t, 1);
+    const math::mat4 place =
+        copy >= 0 ? doc_place(d, layer, t, 1, copy, true)
+                  : doc_place(d, layer, t, 1);
     std::vector<std::array<double, 4>> out;
     out.reserve(raw.size() / 3);
     for (size_t i = 0; i + 2 < raw.size(); i += 3) {
@@ -822,8 +884,8 @@ void doc_script_reads(Doc& d, Script& run) {
     }
     return out;
   };
-  host.path_distance = [&d](int layer, double x, double y,
-                            double t) -> std::array<double, 2> {
+  host.path_distance = [&d](int layer, double x, double y, double t,
+                            int copy) -> std::array<double, 2> {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     const tvg::PathCommand* cmds = nullptr;
     const tvg::Point* pts = nullptr;
@@ -832,7 +894,23 @@ void doc_script_reads(Doc& d, Script& run) {
     if (!layer_path_data(d, layer, &cmds, &cmdsCnt, &pts, &ptsCnt, &pathW,
                          &pathH, &sheetH))
       return {std::nan(""), 0.0};
-    const math::mat4 place = doc_place(d, layer, t, 1);
+    std::vector<tvg::PathCommand> slicedCmds;
+    std::vector<tvg::Point> slicedPts;
+    if (copy >= 0) {
+      const auto found = d.on_stage.shown.find(layer);
+      const Canvas2D* b =
+          found != d.on_stage.shown.end() ? found->second.drawn : nullptr;
+      if (slice_path_for_copy(b, copy, cmds, cmdsCnt, pts, ptsCnt, pathW, pathH,
+                              slicedCmds, slicedPts)) {
+        cmds = slicedCmds.data();
+        cmdsCnt = (uint32_t)slicedCmds.size();
+        pts = slicedPts.data();
+        ptsCnt = (uint32_t)slicedPts.size();
+      }
+    }
+    const math::mat4 place =
+        copy >= 0 ? doc_place(d, layer, t, 1, copy, true)
+                  : doc_place(d, layer, t, 1);
     const math::double4 on = inverse(place) * math::double4{x, y, 0.0, 1.0};
     float far = 0.f;
     const bool inside =

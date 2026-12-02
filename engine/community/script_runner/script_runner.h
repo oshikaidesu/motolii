@@ -243,13 +243,15 @@ class Script {
     std::function<DetectResult(int layer, const std::string& task, double t)>
         vision_detect;
     // Path queries on shape/text layers (world-space [x, y, z, angleRad]).
+    // Optional `copy >= 0` slices split-text glyphs and uses that copy's pose.
     std::function<std::vector<std::array<double, 4>>(int layer, int count,
-                                                     double offset, double t)>
+                                                     double offset, double t,
+                                                     int copy)>
         path_sample;
     // Signed distance from world point (x, y) to layer's path: [signedDist,
     // inside(0|1)]. Negative inside, positive outside; NaN if no path.
     std::function<std::array<double, 2>(int layer, double x, double y,
-                                        double t)>
+                                        double t, int copy)>
         path_distance;
     // Names of named nodes in a glTF solid layer (empty for non-glTF layers).
     std::function<std::vector<std::string>(int layer)> gltf_nodes;

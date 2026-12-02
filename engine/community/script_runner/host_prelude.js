@@ -68,28 +68,29 @@
           return { width: 0, height: 0, points: [], boxes: [] };
         return g.layerDetect(id, task === undefined ? 'face' : String(task), tOf(t));
       },
-      pathPoints(count, offset, t) {
+      pathPoints(count, offset, t, copy) {
         if (!exists || !g.layerPathSample) return [];
         return g.layerPathSample(
           id,
           count === undefined ? 32 : count | 0,
           offset === undefined ? 0 : Number(offset),
-          tOf(t)
+          tOf(t),
+          copy === undefined ? -1 : copy | 0
         );
       },
-      pointOnPath(u, t) {
+      pointOnPath(u, t, copy) {
         if (!exists || !g.layerPathSample) return [0, 0, 0];
-        const pts = g.layerPathSample(id, 1, Number(u || 0), tOf(t));
+        const pts = g.layerPathSample(id, 1, Number(u || 0), tOf(t), copy === undefined ? -1 : copy | 0);
         return pts.length ? [pts[0].x, pts[0].y, pts[0].z] : [0, 0, 0];
       },
-      tangentOnPath(u, t) {
+      tangentOnPath(u, t, copy) {
         if (!exists || !g.layerPathSample) return [1, 0];
-        const pts = g.layerPathSample(id, 1, Number(u || 0), tOf(t));
+        const pts = g.layerPathSample(id, 1, Number(u || 0), tOf(t), copy === undefined ? -1 : copy | 0);
         return pts.length ? [Math.cos(pts[0].angle), Math.sin(pts[0].angle)] : [1, 0];
       },
-      distanceToPath(point, t) {
+      distanceToPath(point, t, copy) {
         if (!exists || !g.layerPathDistance) return { distance: NaN, inside: false };
-        return g.layerPathDistance(id, point || [0, 0], tOf(t));
+        return g.layerPathDistance(id, point || [0, 0], tOf(t), copy === undefined ? -1 : copy | 0);
       },
       gltfNodes() {
         return exists && g.layerGltfNodes ? g.layerGltfNodes(id) : [];
