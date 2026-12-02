@@ -1153,9 +1153,12 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e) {
           f.useCachedVal = false;
           continue;
         }
-        for (uint32_t i = 0; i < f.floats && i < 4; ++i)
+        for (uint32_t i = 0; i < f.floats && i < 4; ++i) {
+          double fallback = f.usual[i];
+          if (fx->liveParam) fx->liveParam(f.paramNames[i], now, fallback);
           f.paramVal[i] = (float)doc_number(
-              d, layer, f.docParamKeys[i].c_str(), now, f.usual[i]);
+              d, layer, f.docParamKeys[i].c_str(), now, fallback);
+        }
         f.useCachedVal = true;
       }
       fx->paramValsFrame = s.frameCount;

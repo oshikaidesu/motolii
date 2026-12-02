@@ -3,6 +3,7 @@
 
 // Declares the conversion of Hydra code into an ISF effect. Implemented in
 // hydra_isf.cpp.
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,16 @@ inline constexpr double HYDRA_STEP = 0.1;
 bool hydra_isf(const std::string& folder, const std::string& code,
                double seconds, std::string& isf,
                std::vector<HydraParameter>& parameters, std::string& why);
+
+// Live QuickJS evaluator for a Hydra effect's time-varying JS parameters
+// (e.g. `() => Math.sin(time) * 3` or `[1, 2, 3].smooth()`), evaluated per
+// frame without static keyframe or GLSL LUT baking.
+struct HydraLive;
+std::shared_ptr<HydraLive> hydra_live_open(const std::string& folder,
+                                           const std::string& code,
+                                           std::string& why);
+bool hydra_live_eval(HydraLive& live, const std::string& name, double time,
+                     double& out);
 
 }  // namespace motolii
 

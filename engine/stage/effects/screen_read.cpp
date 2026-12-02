@@ -34,12 +34,17 @@ std::filesystem::file_time_type screen_stamp(const std::string& file) {
 bool screen_read(ScreenFx& fx, std::string& code) {
   // An ISF effect is converted to WGSL first.
   const std::string file = isf_file(fx.file);
+  fx.liveParam = isf_live_param(fx.file);
   fx.source =
       isf_tags(fx_source(fx.file)).find("generator") != std::string::npos;
-  if (file.empty())
+  if (file.empty()) {
+    const std::string detail = isf_trouble(fx.file);
     return fx.trouble =
-               "the ISF effect could not be turned into WGSL: " + fx.file,
+               detail.empty()
+                   ? "the ISF effect could not be turned into WGSL: " + fx.file
+                   : detail,
            false;
+  }
   if (!std::filesystem::exists(file))
     return fx.trouble = "there is no such file: " + fx.file, false;
   const std::string raw_code = read_text(file);

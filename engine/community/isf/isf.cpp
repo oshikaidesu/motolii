@@ -165,6 +165,43 @@ std::string isf_trouble(const std::string& asked) {
   const auto why = isf_why.find(fx_source(asked));
   return why == isf_why.end() ? "" : why->second;
 }
+
+LiveParamFn isf_live_param(const std::string& asked) {
+  const std::string file = fx_source(asked);
+  std::string ext = std::filesystem::path(file).extension().generic_string();
+  for (char& c : ext) c = (char)std::tolower((unsigned char)c);
+  if (ext != ".hydra" && ext != ".js") return {};
+  std::error_code missing;
+  const auto when = std::filesystem::last_write_time(file, missing);
+  const auto size = std::filesystem::file_size(file, missing);
+  if (missing) return {};
+  const std::string text = read_text(file);
+  if (ext == ".js" && adapter_form(text) != "hydra") return {};
+  const std::string key =
+      file + "|" +
+      std::to_string((long long)when.time_since_epoch().count()) + "|" +
+      std::to_string(size);
+  static std::mutex liveLock;
+  static std::map<std::string, std::shared_ptr<HydraLive>> liveCache;
+  std::shared_ptr<HydraLive> live;
+  {
+    std::lock_guard<std::mutex> hold(liveLock);
+    if (auto it = liveCache.find(key); it != liveCache.end()) {
+      live = it->second;
+    } else {
+      const auto dirs = doc_folders("extensions/hydra");
+      const std::string hydraDir =
+          dirs.empty() ? "" : dirs.back().generic_string();
+      std::string why;
+      live = hydra_live_open(hydraDir, text, why);
+      liveCache[key] = live;
+    }
+  }
+  if (!live) return {};
+  return [live](const std::string& name, double time, double& out) {
+    return hydra_live_eval(*live, name, time, out);
+  };
+}
 bool isf_is(const std::string& asked) {
   const std::string file = fx_source(asked);
   std::string ext = std::filesystem::path(file).extension().generic_string();

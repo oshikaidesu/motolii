@@ -216,8 +216,11 @@ void screen_fill_parameters(Stage& s, ScreenFx& fx,
         if (fx.paramValsFrame == s.frameCount && f.useCachedVal) {
           for (uint32_t i = 0; i < f.floats && i < 4; ++i) v[i] = f.paramVal[i];
         } else {
-          for (uint32_t i = 0; i < f.floats && i < 4; ++i)
-            v[i] = (float)numbers(key, f.paramNames[i], f.usual[i]);
+          for (uint32_t i = 0; i < f.floats && i < 4; ++i) {
+            double fallback = f.usual[i];
+            if (fx.liveParam) fx.liveParam(f.paramNames[i], s.now, fallback);
+            v[i] = (float)numbers(key, f.paramNames[i], fallback);
+          }
         }
         break;
     }

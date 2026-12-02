@@ -17,13 +17,16 @@
 #include <quickjs.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <system_error>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -163,6 +166,102 @@ bool hydra_isf(const std::string& folder, const std::string& code,
   JS_FreeContext(cx), JS_FreeRuntime(rt);
   if (isf.empty() && why.empty()) why = "Hydra gave nothing";
   return !isf.empty();
+}
+
+struct HydraLive {
+  std::mutex lock;
+  JSRuntime* rt = nullptr;
+  JSContext* cx = nullptr;
+  JSValue evalFn = JS_UNDEFINED;
+  std::unordered_set<std::string> names;
+
+  ~HydraLive() {
+    if (cx) {
+      if (!JS_IsUndefined(evalFn)) JS_FreeValue(cx, evalFn);
+      JS_FreeContext(cx);
+    }
+    if (rt) JS_FreeRuntime(rt);
+  }
+};
+
+std::shared_ptr<HydraLive> hydra_live_open(const std::string& folder,
+                                           const std::string& code,
+                                           std::string& why) {
+  const std::filesystem::path src = std::filesystem::path(folder) / "src";
+  std::error_code wrong;
+  if (!std::filesystem::exists(src / "generator-factory.js", wrong))
+    return why = "Hydra is not installed", nullptr;
+  const std::filesystem::path root =
+      std::filesystem::path(folder).lexically_normal();
+  auto live = std::make_shared<HydraLive>();
+  live->rt = JS_NewRuntime();
+  live->cx = JS_NewContext(live->rt);
+  JS_SetModuleLoaderFunc(live->rt, hydra_name, hydra_load,
+                         const_cast<std::filesystem::path*>(&root));
+  JSValue g = JS_GetGlobalObject(live->cx);
+  JS_SetPropertyStr(live->cx, g, "__code",
+                    JS_NewStringLen(live->cx, code.c_str(), code.size()));
+  JS_SetPropertyStr(live->cx, g, "__seconds", JS_NewFloat64(live->cx, 5.0));
+  JS_SetPropertyStr(live->cx, g, "__step", JS_NewFloat64(live->cx, HYDRA_STEP));
+  const std::string name = (src / "motolii.js").generic_string();
+  const std::string& make = hydra_make();
+  JSValue ran = JS_Eval(live->cx, make.c_str(), make.size(), name.c_str(),
+                        JS_EVAL_TYPE_MODULE);
+  if (JS_IsException(ran)) {
+    JSValue e = JS_GetException(live->cx);
+    const char* s = JS_ToCString(live->cx, e);
+    why = s ? s : "Hydra could not be read";
+    JS_FreeCString(live->cx, s), JS_FreeValue(live->cx, e);
+  }
+  JS_FreeValue(live->cx, ran);
+  JSContext* job = nullptr;
+  for (int guard = 0; guard < 10000 && JS_ExecutePendingJob(live->rt, &job) > 0;
+       ++guard) {
+  }
+  JS_SetModuleLoaderFunc(live->rt, nullptr, nullptr, nullptr);
+  JSValue liveNames = JS_GetPropertyStr(live->cx, g, "__liveNames");
+  if (JS_IsArray(liveNames)) {
+    int64_t n = 0;
+    if (JS_GetLength(live->cx, liveNames, &n) == 0 && n > 0) {
+      for (int64_t i = 0; i < n && i < 4096; ++i) {
+        JSValue item = JS_GetPropertyInt64(live->cx, liveNames, i);
+        if (const char* s = JS_ToCString(live->cx, item)) {
+          live->names.insert(s);
+          JS_FreeCString(live->cx, s);
+        }
+        JS_FreeValue(live->cx, item);
+      }
+    }
+  }
+  JS_FreeValue(live->cx, liveNames);
+  live->evalFn = JS_GetPropertyStr(live->cx, g, "__evalLive");
+  JS_FreeValue(live->cx, g);
+  if (live->names.empty() || !JS_IsFunction(live->cx, live->evalFn))
+    return nullptr;
+  return live;
+}
+
+bool hydra_live_eval(HydraLive& live, const std::string& name, double time,
+                     double& out) {
+  if (!live.names.count(name)) return false;
+  std::lock_guard<std::mutex> hold(live.lock);
+  JSValue args[2] = {JS_NewStringLen(live.cx, name.c_str(), name.size()),
+                     JS_NewFloat64(live.cx, time)};
+  JSValue res =
+      JS_Call(live.cx, live.evalFn, JS_UNDEFINED, 2, args);
+  JS_FreeValue(live.cx, args[0]);
+  JS_FreeValue(live.cx, args[1]);
+  if (JS_IsException(res)) {
+    JSValue ex = JS_GetException(live.cx);
+    JS_FreeValue(live.cx, ex);
+    JS_FreeValue(live.cx, res);
+    return false;
+  }
+  double v = 0.0;
+  const bool ok = JS_ToFloat64(live.cx, &v, res) == 0 && std::isfinite(v);
+  JS_FreeValue(live.cx, res);
+  if (ok) out = v;
+  return ok;
 }
 
 }  // namespace motolii

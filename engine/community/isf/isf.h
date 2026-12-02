@@ -4,6 +4,7 @@
 // Reads ISF effect files (.fs) as .wgsl effect files. The conversion is done in
 // isf.cpp and cached on disk, so each file is converted only once per change.
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -55,6 +56,13 @@ std::string isf_file(const std::string& file);
 // Returns "" if it was converted, or if isf_file has not been called for it
 // yet. Meanwhile isf_file keeps returning the last successful conversion.
 std::string isf_trouble(const std::string& file);
+
+// Plugin-provided live parameter default evaluator for a given time in
+// seconds; returns true and writes `out` when the plugin computes a live
+// default for `name` (automatically overridden if the user automated it).
+using LiveParamFn =
+    std::function<bool(const std::string& name, double time, double& out)>;
+LiveParamFn isf_live_param(const std::string& file);
 
 // Metadata of an ISF (.fs) effect parsed from its JSON header without compiling
 // the shader through glslang/Tint, so shelf listing stays fast on a cold cache.

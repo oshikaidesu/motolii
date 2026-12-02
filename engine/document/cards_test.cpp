@@ -20,7 +20,9 @@
 #include <fstream>
 #include <string>
 
+#include "community/isf/isf.h"
 #include "community/quickjs/panel_script.h"
+#include "shelf/shelf_folders.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
 #include "document/edit/keys_put.h"
@@ -716,6 +718,48 @@ TEST(Cards, FxKindUnifiedContractCoversEveryRuntimeAndPrefix) {
     EXPECT_TRUE(fx_is_screen_entry(k));
   }
   EXPECT_FALSE(fx_is_screen_entry(FxKind::Script));
+}
+
+TEST(Cards, LiveParamEvaluatesHydraClosureAtArbitraryTimeAndReportsTrouble) {
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() / "motolii_vst_live_param_test";
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  std::filesystem::create_directories(dir, ec);
+
+  // Broken ISF shader surfaces real error via unified fx_trouble_message.
+  const std::filesystem::path broken = dir / "broken.fs";
+  {
+    std::ofstream(broken) << "void main() { gl_FragColor = totally_invalid_symbol; }\n";
+  }
+  EXPECT_EQ(isf_file(broken.generic_string()), "");
+  EXPECT_FALSE(fx_trouble_message(broken.generic_string()).empty());
+
+  // Live Hydra JS closure evaluates per frame at any time (even t = 100s)
+  // without static keyframe or GLSL LUT baking.
+  const auto hydraDirs = doc_folders("extensions/hydra");
+  if (!hydraDirs.empty() &&
+      std::filesystem::exists(hydraDirs.back() / "src" / "generator-factory.js",
+                              ec)) {
+    const std::filesystem::path river = dir / "live_osc.hydra";
+    {
+      std::ofstream(river) << "osc(10, 0.1, () => Math.sin(time) * 3).out(o0)\n";
+    }
+    const LiveParamFn live = isf_live_param(river.generic_string());
+    ASSERT_TRUE(static_cast<bool>(live));
+    double v0 = -99.0, vHalfPi = -99.0, v100 = -99.0, vStatic = 42.0;
+    EXPECT_TRUE(live("offset0", 0.0, v0));
+    EXPECT_NEAR(v0, 0.0, 1e-5);
+    EXPECT_TRUE(live("offset0", 1.57079632679, vHalfPi));
+    EXPECT_NEAR(vHalfPi, 3.0, 1e-4);
+    EXPECT_TRUE(live("offset0", 100.0, v100));
+    EXPECT_NEAR(v100, std::sin(100.0) * 3.0, 1e-4);
+    // Static parameters return false so host/default value stays untouched.
+    EXPECT_FALSE(live("frequency0", 1.5, vStatic));
+    EXPECT_DOUBLE_EQ(vStatic, 42.0);
+  }
+
+  std::filesystem::remove_all(dir, ec);
 }
 
 }  // namespace
