@@ -323,7 +323,9 @@ function acquireSurfaceSlot(obj, w, h, asInput) {
   const sw = Number(obj.width || w);
   const sh = Number(obj.height || h);
   const existing = surfaceSlots.get(id);
-  if (existing && existing.w === sw && existing.h === sh && existing.asInput === asInput) {
+  // Output slots already carry TextureBinding|RenderAttachment|CopySrc, so they
+  // can be reused zero-copy as next-frame prevTexture inputs without re-importing.
+  if (existing && existing.w === sw && existing.h === sh && (!existing.asInput || asInput)) {
     return existing;
   }
   if (existing) {
@@ -506,6 +508,7 @@ function buildDescribe(inst) {
     needsCamera: Boolean(inst.userMod && inst.userMod.NEEDS_CAMERA),
     needsMesh: Boolean(inst.userMod && inst.userMod.NEEDS_MESH),
     needsAudio: Boolean(inst.userMod && inst.userMod.NEEDS_AUDIO),
+    needsFeedback: Boolean(inst.userMod && inst.userMod.NEEDS_FEEDBACK),
     supportsAnalyze: Boolean(inst.userMod && typeof inst.userMod.analyze === 'function'),
     supportsGpuSurface: isDarwin,
     supportsDirectShader: false,
@@ -525,10 +528,12 @@ async function handleRender(inst, req) {
   const outSlot = acquireSurfaceSlot(req.gpuOut, w, h, false);
   const inSlot = acquireSurfaceSlot(req.gpuIn, w, h, true);
   const depthSlot = acquireSurfaceSlot(req.gpuDepthIn, w, h, true);
+  const prevSlot = acquireSurfaceSlot(req.gpuPrev, w, h, true);
 
   if (outSlot) dawn.beginIOSurface(outSlot.slot, false);
   if (inSlot) dawn.beginIOSurface(inSlot.slot, true);
   if (depthSlot) dawn.beginIOSurface(depthSlot.slot, true);
+  if (prevSlot) dawn.beginIOSurface(prevSlot.slot, true);
 
   inst.currentOutputTexture = outSlot ? outSlot.texture : inst.ensureFallbackTarget(w, h);
   const mesh = loadMesh(inst, req.mesh);
@@ -553,6 +558,8 @@ async function handleRender(inst, req) {
         hasInput: Boolean(req.hasInput),
         inputTexture: inSlot ? inSlot.texture : null,
         depthTexture: depthSlot ? depthSlot.texture : null,
+        prevTexture: prevSlot ? prevSlot.texture : null,
+        feedbackReset: Boolean(req.feedbackReset),
         mesh,
       });
     } else {
@@ -568,6 +575,7 @@ async function handleRender(inst, req) {
     if (outSlot) dawn.endIOSurface(outSlot.slot);
     if (inSlot) dawn.endIOSurface(inSlot.slot);
     if (depthSlot) dawn.endIOSurface(depthSlot.slot);
+    if (prevSlot) dawn.endIOSurface(prevSlot.slot);
   }
 
   if (err) throw err;

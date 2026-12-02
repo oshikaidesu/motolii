@@ -300,7 +300,9 @@ class RenderContext:
         "has_input",
         "wrote_depth",
         "gpu_in",
+        "gpu_prev",
         "gpu_out",
+        "feedback_reset",
         "used_gpu_out",
         "gpu_out_premultiplied",
         "external_gpu_out",
@@ -327,7 +329,9 @@ class RenderContext:
         self.has_input = False
         self.wrote_depth = False
         self.gpu_in = None
+        self.gpu_prev = None
         self.gpu_out = None
+        self.feedback_reset = False
         self.used_gpu_out = False
         self.gpu_out_premultiplied = True
         self.external_gpu_out = None
@@ -336,6 +340,11 @@ class RenderContext:
     @contextlib.contextmanager
     def lock_gpu_in(self):
         with self._iosurface.lock(self.gpu_in, readonly=True) as surf:
+            yield surf
+
+    @contextlib.contextmanager
+    def lock_gpu_prev(self):
+        with self._iosurface.lock(self.gpu_prev, readonly=True) as surf:
             yield surf
 
     @contextlib.contextmanager
@@ -367,6 +376,7 @@ def _describe_module(script_path, mod):
     outputs_depth = bool(getattr(mod, "OUTPUTS_DEPTH", False))
     needs_camera = bool(getattr(mod, "NEEDS_CAMERA", False))
     needs_audio = bool(getattr(mod, "NEEDS_AUDIO", False))
+    needs_feedback = bool(getattr(mod, "NEEDS_FEEDBACK", False))
     supports_analyze = callable(getattr(mod, "analyze", None))
     supports_gpu_surface = bool(
         getattr(mod, "GPU_SURFACE", getattr(mod, "SUPPORTS_GPU_SURFACE", False))
@@ -380,6 +390,7 @@ def _describe_module(script_path, mod):
         "outputsDepth": outputs_depth,
         "needsCamera": needs_camera,
         "needsAudio": needs_audio,
+        "needsFeedback": needs_feedback,
         "supportsAnalyze": supports_analyze,
         "supportsGpuSurface": supports_gpu_surface,
     }
@@ -487,7 +498,9 @@ def main():
                     ctx.layers = req.get("layers") or []
                     ctx.has_input = bool(req.get("hasInput", False))
                     ctx.gpu_in = req.get("gpuIn")
+                    ctx.gpu_prev = req.get("gpuPrev")
                     ctx.gpu_out = req.get("gpuOut")
+                    ctx.feedback_reset = bool(req.get("feedbackReset", False))
 
                     in_mv = out_mv = d_in_mv = d_out_mv = None
                     if shm_path and shm_size > 0:

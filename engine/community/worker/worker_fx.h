@@ -43,6 +43,7 @@ struct WorkerDescribe {
   bool needs_camera = false;
   bool needs_mesh = false;
   bool needs_audio = false;
+  bool needs_feedback = false;
   bool supports_analyze = false;
   bool supports_gpu_surface = false;
   bool supports_direct_shader = false;
@@ -96,6 +97,8 @@ struct WorkerFxRun {
   WorkerGpuSurface gpu_out[2];
   WorkerGpuSurface gpu_ext;
   int gpu_out_idx = 0;
+  bool gpu_out_ready[2] = {false, false};
+  double last_feedback_time = -1.0;
   bool last_used_gpu = false;
 
   // Binary shared memory for live 3D mesh geometry passed to `needsMesh` workers.

@@ -748,6 +748,142 @@ TEST(WorkerFx, MultiplexedDaemonSharesOneProcessPerTrustedDir) {
   close_stage(s);
 }
 
+TEST(WorkerFx, ZeroCopyFeedbackPingPong) {
+  if (!worker_gpu_supported()) {
+    GTEST_SKIP() << "GPU surface sharing not supported on this platform";
+  }
+  const auto runners = doc_folders("runners");
+  ASSERT_FALSE(runners.empty());
+  const auto fluid_tsl =
+      (runners.front() / "examples" / "tsl_fluid_feedback.tsl.js")
+          .generic_string();
+  ASSERT_TRUE(std::filesystem::is_regular_file(fluid_tsl));
+
+  const WorkerDescribe d_fluid = worker_fx_describe(fluid_tsl);
+  ASSERT_TRUE(d_fluid.ok) << d_fluid.error;
+  EXPECT_TRUE(d_fluid.supports_gpu_surface);
+  EXPECT_TRUE(d_fluid.needs_feedback);
+
+  constexpr uint32_t kW = 256, kH = 256;
+  Stage s = open_stage(kW, kH);
+  if (!s.engine || !interop::device(s.engine)) {
+    close_stage(s);
+    GTEST_SKIP() << "WebGPU device unavailable";
+  }
+
+  auto make_target = [&](uint32_t w, uint32_t h, filament::Texture*& tex,
+                         filament::RenderTarget*& rt) {
+    tex = filament::Texture::Builder()
+              .width(w)
+              .height(h)
+              .levels(1)
+              .format(filament::Texture::InternalFormat::RGBA8)
+              .usage(filament::Texture::Usage::COLOR_ATTACHMENT |
+                     filament::Texture::Usage::SAMPLEABLE |
+                     filament::Texture::Usage::BLIT_SRC)
+              .build(*s.engine);
+    rt = filament::RenderTarget::Builder()
+             .texture(filament::RenderTarget::AttachmentPoint::COLOR, tex)
+             .build(*s.engine);
+  };
+  auto read_rt = [&](filament::RenderTarget* rt, uint32_t w, uint32_t h) {
+    std::vector<uint8_t> px((size_t)w * h * 4, 0);
+    s.renderer->readPixels(
+        rt, 0, 0, w, h,
+        filament::backend::PixelBufferDescriptor::make(
+            px.data(), px.size(), filament::backend::PixelDataFormat::RGBA,
+            filament::backend::PixelDataType::UBYTE, [](void const*, size_t) {}));
+    s.engine->flushAndWait();
+    return px;
+  };
+
+  filament::Texture* in_tex =
+      filament::Texture::Builder()
+          .width(kW)
+          .height(kH)
+          .levels(1)
+          .format(filament::Texture::InternalFormat::RGBA8)
+          .usage(filament::Texture::Usage::UPLOADABLE |
+                 filament::Texture::Usage::SAMPLEABLE |
+                 filament::Texture::Usage::BLIT_SRC)
+          .build(*s.engine);
+  filament::Texture* mid_tex = nullptr;
+  filament::RenderTarget* mid_rt = nullptr;
+  make_target(kW, kH, mid_tex, mid_rt);
+
+  auto upload_spots = [&](int cx1, int cy1, int cx2, int cy2) {
+    auto* buf = new std::vector<uint8_t>((size_t)kW * kH * 4, 0);
+    for (uint32_t y = 0; y < kH; ++y) {
+      for (uint32_t x = 0; x < kW; ++x) {
+        const size_t o = ((size_t)y * kW + x) * 4u;
+        const int d1 = (int(x) - cx1) * (int(x) - cx1) + (int(y) - cy1) * (int(y) - cy1);
+        const int d2 = (int(x) - cx2) * (int(x) - cx2) + (int(y) - cy2) * (int(y) - cy2);
+        if (d1 < 20 * 20 || d2 < 18 * 18) {
+          (*buf)[o] = 255;
+          (*buf)[o + 1] = 255;
+          (*buf)[o + 2] = 255;
+          (*buf)[o + 3] = 255;
+        } else {
+          (*buf)[o + 3] = 255;
+        }
+      }
+    }
+    in_tex->setImage(
+        *s.engine, 0,
+        filament::Texture::PixelBufferDescriptor(
+            buf->data(), buf->size(), filament::Texture::Format::RGBA,
+            filament::Texture::Type::UBYTE,
+            [](void*, size_t, void* user) {
+              delete static_cast<std::vector<uint8_t>*>(user);
+            },
+            buf));
+    s.engine->flushAndWait();
+  };
+
+  {
+    auto run_fluid = worker_fx_open(s, fluid_tsl);
+
+    // Run 4 sequential frames with moving spots, then a black frame:
+    // the zero-copy ping-pong feedback must retain the glowing wake on frame 4!
+    for (int f = 0; f < 4; ++f) {
+      upload_spots(64 + f * 12, 80 + f * 6, 190 - f * 10, 170 - f * 5);
+      s.now = f / 30.0;
+      worker_fx_draw_step(s, *run_fluid, in_tex, mid_rt, {}, kW, kH);
+      ASSERT_TRUE(run_fluid->last_used_gpu);
+      ASSERT_TRUE(run_fluid->shm.path().empty());
+    }
+    EXPECT_EQ(run_fluid->cache_hits, 0u);
+
+    // Feed a completely black input on frame 4: only feedback pixels survive.
+    upload_spots(-100, -100, -100, -100);
+    s.now = 4.0 / 30.0;
+    worker_fx_draw_step(s, *run_fluid, in_tex, mid_rt, {}, kW, kH);
+    ASSERT_TRUE(run_fluid->last_used_gpu);
+    auto count_wake = [&](const std::vector<uint8_t>& px) {
+      int n = 0;
+      for (size_t i = 0; i < px.size(); i += 4) {
+        const int mx = std::max({px[i], px[i + 1], px[i + 2]});
+        if (mx > 35) ++n;
+      }
+      return n;
+    };
+    const int wake_after_black = count_wake(read_rt(mid_rt, kW, kH));
+    EXPECT_GT(wake_after_black, 400);
+
+    // Backward seek with black input must trigger feedbackReset and clear wake.
+    s.now = 0.0;
+    worker_fx_draw_step(s, *run_fluid, in_tex, mid_rt, {}, kW, kH);
+    EXPECT_TRUE(run_fluid->last_used_gpu);
+    const int wake_after_reset = count_wake(read_rt(mid_rt, kW, kH));
+    EXPECT_LT(wake_after_reset, 50);
+  }
+
+  s.engine->destroy(mid_rt);
+  s.engine->destroy(mid_tex);
+  s.engine->destroy(in_tex);
+  close_stage(s);
+}
+
 #ifdef __APPLE__
 TEST(WorkerFx, SandboxBlocksHostileWorkerAttacks) {
   // Plant a parent secret env var and verify neither Python nor Node workers

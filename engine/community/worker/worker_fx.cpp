@@ -337,6 +337,8 @@ WorkerDescribe parse_describe_json(const std::string& json_line,
     desc.needs_mesh = d["needsMesh"].GetBool();
   if (d.HasMember("needsAudio") && d["needsAudio"].IsBool())
     desc.needs_audio = d["needsAudio"].GetBool();
+  if (d.HasMember("needsFeedback") && d["needsFeedback"].IsBool())
+    desc.needs_feedback = d["needsFeedback"].GetBool();
   if (d.HasMember("supportsAnalyze") && d["supportsAnalyze"].IsBool())
     desc.supports_analyze = d["supportsAnalyze"].GetBool();
   if (d.HasMember("supportsGpuSurface") && d["supportsGpuSurface"].IsBool())
@@ -633,6 +635,8 @@ bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
       r.cached_sig.clear();
       r.cached_color_tex = nullptr;
       r.cached_direct = false;
+      r.gpu_out_ready[0] = r.gpu_out_ready[1] = false;
+      r.last_feedback_time = -1.0;
       return true;
     }
 
@@ -923,7 +927,9 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
                                  const WorkerGpuSurface* gpu_depth_in = nullptr,
                                  const WorkerMeshWire* mesh = nullptr,
                                  const std::string& instance_id = "",
-                                 const std::string& script_path = "") {
+                                 const std::string& script_path = "",
+                                 const WorkerGpuSurface* gpu_prev = nullptr,
+                                 bool feedback_reset = false) {
   rapidjson::StringBuffer sb;
   rapidjson::Writer<rapidjson::StringBuffer> wr(sb);
   wr.StartObject();
@@ -947,6 +953,9 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
     write_gpu_surface_json(wr, "gpuIn", *gpu_in, true);
   if (gpu_depth_in && gpu_depth_in->valid())
     write_gpu_surface_json(wr, "gpuDepthIn", *gpu_depth_in, false);
+  if (gpu_prev && gpu_prev->valid())
+    write_gpu_surface_json(wr, "gpuPrev", *gpu_prev, false);
+  if (feedback_reset) wr.Key("feedbackReset"), wr.Bool(true);
   if (gpu_out && gpu_out->valid())
     write_gpu_surface_json(wr, "gpuOut", *gpu_out, true);
   if (mesh && mesh->vertex_count > 0 && !mesh->shm_path.empty()) {
@@ -1278,7 +1287,8 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   // Differential node cache hit: skip worker IPC & GPU re-render completely
   // when a generator's inputs (resolution, time, params, camera) are unchanged.
   const bool cacheable_generator =
-      !has_input && !r.desc.needs_depth && !r.desc.needs_mesh;
+      !has_input && !r.desc.needs_depth && !r.desc.needs_mesh &&
+      !r.desc.needs_feedback;
   if (cacheable_generator && !r.cached_sig.empty() && r.cached_sig == cur_sig) {
     if (r.cached_direct && want_direct) {
       auto dit = r.direct_shaders.find(r.cached_direct_key);
@@ -1311,11 +1321,27 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
 
   WorkerGpuSurface* gpu_in_ptr = nullptr;
   WorkerGpuSurface* gpu_depth_in_ptr = nullptr;
+  WorkerGpuSurface* gpu_prev_ptr = nullptr;
   WorkerGpuSurface* gpu_out_ptr = nullptr;
+  bool feedback_reset = false;
   if (want_gpu) {
     WorkerGpuSurface& slot = r.gpu_out[r.gpu_out_idx];
+    const bool resized = (slot.width != rw || slot.height != rh);
     if (worker_gpu_allocate(s.engine, slot, rw, rh, false)) {
+      if (resized) r.gpu_out_ready[r.gpu_out_idx] = false;
       gpu_out_ptr = &slot;
+      if (r.desc.needs_feedback) {
+        const int prev_idx = 1 - r.gpu_out_idx;
+        const bool seek_back =
+            r.last_feedback_time >= 0.0 && s.now < r.last_feedback_time - 1e-4;
+        if (!seek_back && r.gpu_out_ready[prev_idx] &&
+            r.gpu_out[prev_idx].valid() && r.gpu_out[prev_idx].width == rw &&
+            r.gpu_out[prev_idx].height == rh) {
+          gpu_prev_ptr = &r.gpu_out[prev_idx];
+        } else {
+          feedback_reset = true;
+        }
+      }
       bool need_flush = false;
       if (has_input) {
         if (worker_gpu_allocate(s.engine, r.gpu_in, rw, rh, true)) {
@@ -1415,7 +1441,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       want_depth ? (int64_t)(px_bytes * 2) : -1, has_input, cam, params,
       gpu_in_ptr, gpu_out_ptr, want_direct, gpu_depth_in_ptr, mesh_wire_ptr,
       r.spec.multiplex ? r.multiplex_inst_id : "",
-      r.spec.multiplex ? r.file : "");
+      r.spec.multiplex ? r.file : "", gpu_prev_ptr, feedback_reset);
   std::string resp;
   if (r.spec.multiplex) {
     auto d = std::static_pointer_cast<WorkerDaemon>(r.daemon);
@@ -1558,6 +1584,8 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
           !d["premultiplied"].GetBool());
     color_tex = gpu_out_ptr->texture;
     needs_premul = !is_premul;
+    r.gpu_out_ready[r.gpu_out_idx] = true;
+    r.last_feedback_time = s.now;
     r.gpu_out_idx = 1 - r.gpu_out_idx;
     r.last_used_gpu = true;
   }
