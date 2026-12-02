@@ -1,4 +1,4 @@
-// Grid: tsl-textures by Pavel Boytchev (MIT, github.com/boytchev/tsl-textures), by three.js's own builder (engine/community/three_shading_language_to_shelf/write_shelf_tsl_textures.ts)
+// Grid: tsl-textures by Pavel Boytchev (MIT, github.com/boytchev/tsl-textures), by three.js's own builder
 // --label:Generate
 // --about:This texture draws a spherical grid trying to maintain fixed width of
 diagnostic(off, derivative_uniformity);

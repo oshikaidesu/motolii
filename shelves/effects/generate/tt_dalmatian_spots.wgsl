@@ -1,4 +1,4 @@
-// Dalmatian spots: tsl-textures by Pavel Boytchev (MIT, github.com/boytchev/tsl-textures), by three.js's own builder (engine/community/three_shading_language_to_shelf/write_shelf_tsl_textures.ts)
+// Dalmatian spots: tsl-textures by Pavel Boytchev (MIT, github.com/boytchev/tsl-textures), by three.js's own builder
 // --label:Generate
 // --about:This texture generates dotted image which resenbles the spots of
 diagnostic(off, derivative_uniformity);

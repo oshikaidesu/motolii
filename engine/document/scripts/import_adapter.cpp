@@ -24,7 +24,6 @@
 #include "community/sites/adapter_net.h"
 #include "community/sites/adapter_shadertoy_json.h"
 #include "community/sites/site_adapter.h"
-#include "community/three/tsl_shelf.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
 #include "document/edit/fx_put.h"
@@ -198,25 +197,6 @@ std::string doc_p5_shaded_saved(Doc& d, const std::filesystem::path& file) {
   return "";
 }
 
-// Called when TSL code is saved. Re-runs tsl_shelf and overwrites the WGSL
-// files beside it so that layers using them pick up the change. Returns the
-// reason the code cannot run, or an empty string.
-std::string doc_tsl_saved(Doc& d, const std::filesystem::path& file) {
-  const std::string text = read_text(file);
-  std::string effect, points, why;
-  if (!tsl_shelf(doc_engine("third_party/js/three").generic_string(),
-                 doc_engine("community/three_shading_language_to_shelf")
-                     .generic_string(),
-                 text, file.stem().generic_string(), effect, points, why))
-    return why;
-  const std::string stem = file.stem().generic_string();
-  if (!effect.empty())
-    std::ofstream(file.parent_path() / (stem + ".effect.wgsl")) << effect;
-  if (!points.empty())
-    std::ofstream(file.parent_path() / (stem + ".points.wgsl")) << points;
-  return "";
-}
-
 }  // namespace
 
 int doc_door(Doc& d, const std::string& said, int picked) {
@@ -332,11 +312,12 @@ int doc_door(Doc& d, const std::string& said, int picked) {
     doc_fx_file(d, picked, file.generic_string().c_str(), d.stage->now);
     return doc_acted(d) ? picked : 0;
   }
-  // Native WebGPU / Three.js WebGPU scripts run directly on Google Dawn
-  // (dawn_webgpu_runner.mjs) with zero translation.
-  if (form == "webgpu") {
+  // Native WebGPU / Three.js WebGPU / TSL scripts run directly on Google Dawn
+  // (dawn_webgpu_runner.mjs) with zero static WGSL translation.
+  if (form == "webgpu" || form == "tsl") {
     const char* ext =
-        adapter_has(came, "three/tsl") ? ".tsl.js" : ".webgpu.js";
+        (form == "tsl" || adapter_has(came, "three/tsl")) ? ".tsl.js"
+                                                          : ".webgpu.js";
     const std::filesystem::path file = stored(ext);
     doc_act(d);
     int layer = picked;
@@ -345,42 +326,6 @@ int doc_door(Doc& d, const std::string& said, int picked) {
       doc_fit(d, layer, "stretch");
     if (!layer) return d.act.ok = false, doc_acted(d), 0;
     doc_fx_file(d, layer, file.generic_string().c_str(), d.stage->now);
-    return doc_acted(d) ? layer : 0;
-  }
-  // three.js Shading Language is written as shelf files by three.js's own
-  // builder (community/three/tsl_shelf.h): the colour as an effect, on the
-  // selected layer or on a rectangle over the canvas, and what moves the
-  // mesh's points as a points file on the same layer.
-  if (form == "tsl") {
-    std::string effect, points, why;
-    if (!tsl_shelf(doc_engine("third_party/js/three").generic_string(),
-                   doc_engine("community/three_shading_language_to_shelf")
-                       .generic_string(),
-                   came, adapter_name(form), effect, points, why))
-      return d.error = why, 0;
-    // The original TSL is stored as a .js file so the user can edit and
-    // hot-reload it (doc_tsl_saved). The WGSL files are named after the .js
-    // stem so that doc_tsl_saved can find and overwrite them on save.
-    const std::filesystem::path tsl_file = stored(".js");
-    const std::string stem = tsl_file.stem().generic_string();
-    std::filesystem::path made[2];
-    if (!effect.empty()) {
-      made[0] = tsl_file.parent_path() / (stem + ".effect.wgsl");
-      std::ofstream(made[0]) << effect;
-    }
-    if (!points.empty()) {
-      made[1] = tsl_file.parent_path() / (stem + ".points.wgsl");
-      std::ofstream(made[1]) << points;
-    }
-    doc_act(d);
-    int layer = picked;
-    if (!layer && (layer = doc_add(d, "shape", "rect")) &&
-        doc_say(d, layer, "name", adapter_name(form).c_str()))
-      doc_fit(d, layer, "stretch");
-    if (!layer) return d.act.ok = false, doc_acted(d), 0;
-    for (const std::filesystem::path& file : made)
-      if (!file.empty())
-        doc_fx_file(d, layer, file.generic_string().c_str(), d.stage->now);
     return doc_acted(d) ? layer : 0;
   }
   const bool hydra = form == "hydra",
@@ -509,7 +454,6 @@ std::string doc_code_saved(Doc& d, const std::string& file) {
       ext == ".js" &&
       std::filesystem::exists(
           std::filesystem::path(file).replace_extension(".vs"), wrong);
-  const bool tsl = ext == ".js" && adapter_form(text) == "tsl";
   if (!wrong && stamp != seen) {
     seen = stamp, why.clear();
     if (ext == ".hydra")
@@ -518,12 +462,10 @@ std::string doc_code_saved(Doc& d, const std::string& file) {
       why = doc_three_saved(d, file);
     else if (shaded)
       why = doc_p5_shaded_saved(d, file);
-    else if (tsl)
-      why = doc_tsl_saved(d, file);
   }
   ++files_changed();
   doc_files_moved(d);
-  if (ext == ".js" && !three && !shaded && !tsl) doc_sketch_written(d, file);
+  if (ext == ".js" && !three && !shaded) doc_sketch_written(d, file);
   doc_match(d);
   // An ISF effect that is half typed keeps being drawn as it was last built,
   // and the reason is reported (see community/isf/isf.cpp). The reason is

@@ -331,17 +331,14 @@ add_library(motolii_community_sites STATIC
 target_link_libraries(motolii_community_sites PUBLIC motolii_flags motolii_base motolii_community_glsl motolii_community_subtitles)
 target_link_libraries(motolii_community_sites PUBLIC PkgConfig::GSTREAMER)   # adapter_net.cpp fetches with GLib
 
-# Adapter: three code run as it is.
+# Adapter: three.js 3D solid geometry generation (shaders run natively via Dawn).
 add_library(motolii_community_three STATIC
-  community/three/solid_three.cpp
-  community/three/three_isf.cpp
-  community/three/tsl_each.cpp
-  community/three/tsl_shelf.cpp)
-target_link_libraries(motolii_community_three PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_glsl motolii_community_quickjs)
+  community/three/solid_three.cpp)
+target_link_libraries(motolii_community_three PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs)
 
 # Adapter: isf code run as it is.
 add_library(motolii_community_isf STATIC $<TARGET_OBJECTS:isf_translation>)
-target_link_libraries(motolii_community_isf PUBLIC filament_libraries motolii_base motolii_community_glsl motolii_community_hydra motolii_community_quickjs motolii_community_sites motolii_community_three ${SQLITE_LIBRARY})
+target_link_libraries(motolii_community_isf PUBLIC filament_libraries motolii_base motolii_community_glsl motolii_community_hydra motolii_community_quickjs motolii_community_sites ${SQLITE_LIBRARY})
 
 # Adapter: playcanvas code run as it is.
 add_library(motolii_community_playcanvas STATIC

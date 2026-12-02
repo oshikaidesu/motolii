@@ -1,4 +1,4 @@
-// Karst rock: tsl-textures by Pavel Boytchev (MIT, github.com/boytchev/tsl-textures), by three.js's own builder (engine/community/three_shading_language_to_shelf/write_shelf_tsl_textures.ts)
+// Karst rock: tsl-textures by Pavel Boytchev (MIT, github.com/boytchev/tsl-textures), by three.js's own builder
 // --label:Generate
 // --about:This texture imitates the porous nature of [karst rocks](https://en.wikipedia.org/wiki/Karst)
 diagnostic(off, derivative_uniformity);

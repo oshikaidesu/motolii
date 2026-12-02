@@ -1,4 +1,4 @@
-// Caustics: tsl-textures by Pavel Boytchev (MIT, github.com/boytchev/tsl-textures), by three.js's own builder (engine/community/three_shading_language_to_shelf/write_shelf_tsl_textures.ts)
+// Caustics: tsl-textures by Pavel Boytchev (MIT, github.com/boytchev/tsl-textures), by three.js's own builder
 // --label:Generate
 // --about:This texture recreates an animated caustics-like texture. The light patterns are
 diagnostic(off, derivative_uniformity);

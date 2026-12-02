@@ -1,4 +1,4 @@
-// Perlin Noise: TypeGPU's "Three.js - Simple" example by Software Mansion (MIT, github.com/software-mansion/TypeGPU), by TypeGPU's toTSL and three.js's own builder (engine/community/three_shading_language_to_shelf/write_shelf_typegpu.ts)
+// Perlin Noise: TypeGPU's "Three.js - Simple" example by Software Mansion (MIT, github.com/software-mansion/TypeGPU), by TypeGPU's toTSL and three.js's own builder
 // --label:Generate
 // --about:Uses TypeGPU shader functions and procedural noise inside a minimal Three.js WebGPU material.
 diagnostic(off, derivative_uniformity);

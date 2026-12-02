@@ -1,4 +1,4 @@
-// Fordite: tsl-textures by Pavel Boytchev (MIT, github.com/boytchev/tsl-textures), by three.js's own builder (engine/community/three_shading_language_to_shelf/write_shelf_tsl_textures.ts)
+// Fordite: tsl-textures by Pavel Boytchev (MIT, github.com/boytchev/tsl-textures), by three.js's own builder
 // --label:Generate
 // --about:This texture generates [fordite stones](https://en.wikipedia.org/wiki/Fordite).
 diagnostic(off, derivative_uniformity);

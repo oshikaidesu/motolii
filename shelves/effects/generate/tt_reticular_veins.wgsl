@@ -1,4 +1,4 @@
-// Reticular veins: tsl-textures by Pavel Boytchev (MIT, github.com/boytchev/tsl-textures), by three.js's own builder (engine/community/three_shading_language_to_shelf/write_shelf_tsl_textures.ts)
+// Reticular veins: tsl-textures by Pavel Boytchev (MIT, github.com/boytchev/tsl-textures), by three.js's own builder
 // --label:Generate
 // --about:This texture generates reticular veins of plant leaves. These vains
 diagnostic(off, derivative_uniformity);

@@ -15,7 +15,6 @@ enum class FxKind {
   None,
   Wgsl,          // .wgsl pixel or compute screen shader
   Isf,           // .fs, .glsl, .frag, .fsh, .hydra, Hydra .js
-  Three,         // three.js shader effect
   TypeGpu,       // .tgpu.js
   Worker,        // .tsl.js, .webgpu.js, .ts, .py
   AviUtl,        // .anm2, .obj2, .cam2, .scn2
@@ -35,8 +34,7 @@ FxKind fx_kind(const std::string& entry);
 
 // True for effects that compile to WGSL via `screen_built` / `isf_file`.
 inline bool fx_is_gpu_shader(FxKind k) {
-  return k == FxKind::Wgsl || k == FxKind::Isf || k == FxKind::Three ||
-         k == FxKind::TypeGpu;
+  return k == FxKind::Wgsl || k == FxKind::Isf || k == FxKind::TypeGpu;
 }
 
 // True for effects run by an external runtime step (worker, AviUtl2, Vision,

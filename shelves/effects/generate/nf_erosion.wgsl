@@ -1,4 +1,4 @@
-// Erosion noise: threejs-noise-functions by lumiey (MIT, github.com/bandinopla/threejs-noise-functions), by three.js's own builder (engine/community/three_shading_language_to_shelf/write_shelf_noise_and_tslfx.ts)
+// Erosion noise: threejs-noise-functions by lumiey (MIT, github.com/bandinopla/threejs-noise-functions), by three.js's own builder
 // --label:Generate
 diagnostic(off, derivative_uniformity);
 struct Knobs {

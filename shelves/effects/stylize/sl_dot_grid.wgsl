@@ -1,4 +1,4 @@
-// Dot Grid: Shader Lab's (Apache-2.0, Copyright 2026 basement.studio LLC, github.com/basementstudio/shader-lab), by three.js's own builder (engine/community/three_shading_language_to_shelf/write_shelf_shader_lab.ts)
+// Dot Grid: Shader Lab's (Apache-2.0, Copyright 2026 basement.studio LLC, github.com/basementstudio/shader-lab), by three.js's own builder
 // --label:Stylize
 // --about:A precise grid of dots locked to the artboard, each sized by the tone beneath it.
 diagnostic(off, derivative_uniformity);

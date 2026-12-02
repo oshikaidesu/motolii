@@ -10,7 +10,6 @@
 #include "community/isf/isf.h"
 #include "community/quickjs/tgpu_compile.h"
 #include "community/three/solid_three.h"
-#include "community/three/three_isf.h"
 #include "community/vision/vision_fx.h"
 #include "community/worker/worker_fx.h"
 #include "stage/layer_effects/layer_fx.h"
@@ -35,7 +34,6 @@ FxKind fx_kind(const std::string& entry) {
   if (aviutl_is(path)) return FxKind::AviUtl;
   if (tgpu_is(path)) return FxKind::TypeGpu;
   if (isf_is(path)) return FxKind::Isf;
-  if (three_is(path)) return FxKind::Three;
   if (solid_is(path)) return FxKind::Solid;
   if (points_is(path)) return FxKind::Points;
   const std::string ext = lower_ext(path);

@@ -37,7 +37,6 @@
 #include "community/isf/isf_translate.h"
 #include "community/quickjs/tgpu_compile.h"
 #include "community/sites/site_adapter.h"
-#include "community/three/three_isf.h"
 #include "sca/builtinResource.h"
 #include "shelf/shelf_folders.h"
 
@@ -220,9 +219,8 @@ std::string isf_file(const std::string& asked) {
   // (engine/community/quickjs/ script.h).
   const std::string file = fx_source(asked);
   const bool isTgpu = tgpu_is(file);
-  // A three.js effect is converted to ISF first (three_isf.cpp); a TypeGPU
-  // `.tgpu.js` module compiles directly to WGSL via QuickJS (tgpu_compile.cpp).
-  if (!isf_is(file) && !three_is(file) && !isTgpu) return file;
+  // A TypeGPU `.tgpu.js` module compiles directly to WGSL via QuickJS.
+  if (!isf_is(file) && !isTgpu) return file;
   std::error_code missing;
   const auto when = std::filesystem::last_write_time(file, missing);
   const auto size = std::filesystem::file_size(file, missing);
@@ -308,14 +306,6 @@ std::string isf_file(const std::string& asked) {
       return built[key] = isf_fallback(file, why);
     }
     text = std::move(hydraOut);
-  } else if (lowerExt == ".js") {
-    const std::string isf = three_isf(file, why);
-    if (isf.empty()) {
-      std::fprintf(stderr, "the three.js effect %s is not taken: %s\n",
-                   file.c_str(), why.substr(0, 600).c_str());
-      return built[key] = isf_fallback(file, why);
-    }
-    text = isf;
   }
   const std::string stem = std::filesystem::path(file).stem().generic_string();
   // The file's own vertex shader, if there is one beside it.

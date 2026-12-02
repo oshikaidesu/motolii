@@ -1,4 +1,4 @@
-// Erosion: Shader Lab's (Apache-2.0, Copyright 2026 basement.studio LLC, github.com/basementstudio/shader-lab), by three.js's own builder (engine/community/three_shading_language_to_shelf/write_shelf_shader_lab.ts)
+// Erosion: Shader Lab's (Apache-2.0, Copyright 2026 basement.studio LLC, github.com/basementstudio/shader-lab), by three.js's own builder
 // --label:Distort
 // --about:Crumbles the image into speckle along edges, tones or a cutout's border, throwing fragments outward.
 diagnostic(off, derivative_uniformity);

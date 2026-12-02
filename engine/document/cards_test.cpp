@@ -708,7 +708,7 @@ TEST(Cards, FxKindUnifiedContractCoversEveryRuntimeAndPrefix) {
 
   // Every GPU shader & external step is classified consistently as a screen
   // entry, while external steps route identically on layers and Layer 0 stage.
-  for (FxKind k : {FxKind::Wgsl, FxKind::Isf, FxKind::Three, FxKind::TypeGpu}) {
+  for (FxKind k : {FxKind::Wgsl, FxKind::Isf, FxKind::TypeGpu}) {
     EXPECT_TRUE(fx_is_gpu_shader(k));
     EXPECT_FALSE(fx_is_external_step(k));
     EXPECT_TRUE(fx_is_screen_entry(k));

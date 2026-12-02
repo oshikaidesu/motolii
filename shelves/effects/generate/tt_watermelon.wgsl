@@ -1,4 +1,4 @@
-// Watermelon: tsl-textures by Pavel Boytchev (MIT, github.com/boytchev/tsl-textures), by three.js's own builder (engine/community/three_shading_language_to_shelf/write_shelf_tsl_textures.ts)
+// Watermelon: tsl-textures by Pavel Boytchev (MIT, github.com/boytchev/tsl-textures), by three.js's own builder
 // --label:Generate
 // --about:This texture renderes the surface of a watermelon with two colors - one for the
 diagnostic(off, derivative_uniformity);

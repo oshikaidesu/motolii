@@ -1,4 +1,4 @@
-// Perlin Noise Wobble: the points of a solid moved by noise. TypeGPU's "Three.js - Simple" example by Software Mansion (MIT, github.com/software-mansion/TypeGPU), by TypeGPU's toTSL and three.js's own builder (engine/community/three_shading_language_to_shelf/write_shelf_typegpu.ts)
+// Perlin Noise Wobble: the points of a solid moved by noise. TypeGPU's "Three.js - Simple" example by Software Mansion (MIT, github.com/software-mansion/TypeGPU), by TypeGPU's toTSL and three.js's own builder
 // --label:3d
 struct Knobs {
   time: f32,

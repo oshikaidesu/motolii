@@ -35,9 +35,6 @@ struct Script::Own {
   std::vector<std::unique_ptr<Script>> helpers;
   bool relates = false;  // a relation's relate() and no draw(): it lays copies
                          // too, all at once (__copies_by_relate)
-  std::string ways;  // cached easing prelude for lazy tsl_each()
-  mutable std::string wgsl;  // WGSL vertex shader built lazily by wgsl()
-  mutable bool wgslBuilt = false;
   FilmRead film;  // what its createCapture and createVideo see
   std::unique_ptr<Subtitles> subtitles;  // an .ass file's, drawn by libass
   std::vector<SketchLine> lines;         // its lines that draw

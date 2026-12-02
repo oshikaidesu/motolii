@@ -1,4 +1,4 @@
-// Displacement Map: Shader Lab's (Apache-2.0, Copyright 2026 basement.studio LLC, github.com/basementstudio/shader-lab), by three.js's own builder (engine/community/three_shading_language_to_shelf/write_shelf_shader_lab.ts)
+// Displacement Map: Shader Lab's (Apache-2.0, Copyright 2026 basement.studio LLC, github.com/basementstudio/shader-lab), by three.js's own builder
 // --label:Distort
 // --about:Warps the image by pushing pixels according to brightness.
 diagnostic(off, derivative_uniformity);

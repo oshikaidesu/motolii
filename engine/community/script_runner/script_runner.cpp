@@ -27,7 +27,6 @@
 #include "community/script_runner/script_runner_own.h"
 #include "community/sites/site_adapter.h"
 #include "community/subtitles/subtitles.h"
-#include "community/three/tsl_each.h"
 #include "shelf/shelf_folders.h"
 
 namespace motolii {
@@ -73,9 +72,9 @@ Script::Script(const std::string& file, const std::string& p5,
                                   JS_EVAL_TYPE_GLOBAL));
   }
   own->file = file, own->src = src, own->made_p5 = p5, own->made_film = film;
-  own->ways = ways_prelude();
-  JS_FreeValue(own->cx, JS_Eval(own->cx, own->ways.c_str(), own->ways.size(),
-                                "ways", JS_EVAL_TYPE_GLOBAL));
+  const std::string ways = ways_prelude();
+  JS_FreeValue(own->cx, JS_Eval(own->cx, ways.c_str(), ways.size(), "ways",
+                                JS_EVAL_TYPE_GLOBAL));
   // Motolii's own stand-ins for Cavalry and for a script written as a row of
   // numbers, loaded from the .js beside their call sites so engine does not
   // ship JavaScript as C++ string literals.
@@ -218,23 +217,6 @@ Script::~Script() {
   JS_FreeContext(own->cx), JS_FreeRuntime(own->rt);
 }
 bool Script::ok() const { return own->trouble.empty(); }
-const std::string& Script::wgsl() const {
-  if (!own->wgslBuilt) {
-    own->wgslBuilt = true;
-    if (own->cx && JS_IsFunction(own->cx, own->each)) {
-      const std::string cavalry =
-          read_text(doc_engine("community/script_runner/cavalry_prelude.js"));
-      std::string wgsl_why;
-      tsl_each(doc_engine("third_party/js/three").generic_string(),
-               doc_engine("community/three_shading_language_to_shelf")
-                   .generic_string(),
-               cavalry, own->ways, own->src, own->wgsl, wgsl_why);
-      if (std::getenv("MOTOLII_TSL_WHY") && !wgsl_why.empty())
-        std::fprintf(stderr, "tsl_each: %s\n", wgsl_why.c_str());
-    }
-  }
-  return own->wgsl;
-}
 void Script::reads(LayerReader read) { own->project.value = std::move(read); }
 void Script::reads_pictures(ImageSampler sample, PointMapper point) {
   own->project.sample = std::move(sample),
