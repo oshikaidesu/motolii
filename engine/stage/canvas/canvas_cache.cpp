@@ -11,10 +11,10 @@
 
 #include "base/cache_folder.h"
 #include "base/hash.h"
-#include "gpu/gpu_interop.h"
 #include "gpu/screen_interop.h"
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/canvas/canvas_sketch.h"
+#include "stage/render/render_layers.h"
 
 namespace motolii {
 
@@ -164,7 +164,8 @@ void cache_put(Stage& s, Canvas2D* d, int at,
                int age) {
   const uint32_t w = wgpuTextureGetWidth(d->target),
                  h = wgpuTextureGetHeight(d->target);
-  const WGPUDevice device = (WGPUDevice)interop::device(s.engine);
+  const WGPUDevice device = s.dawn_device();
+  if (!device) return;
   WGPUTextureDescriptor like{};
   like.size = {w, h, 1};
   like.format = wgpuTextureGetFormat(d->target);
@@ -225,7 +226,8 @@ void cache_draw(Stage& s, Canvas2D* d, int at, bool keep, bool hasLook,
   const bool toDisk =
       hasLook && !file.empty() && !std::filesystem::exists(file, e);
   if (!keep && !toDisk) return;
-  const WGPUDevice device = (WGPUDevice)interop::device(s.engine);
+  const WGPUDevice device = s.dawn_device();
+  if (!device) return;
   WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device, nullptr);
   WGPUTexture copy = nullptr;
   if (keep) {
@@ -380,11 +382,13 @@ void cache_drop(Stage& s, Canvas2D* d) {
   }
   d->cached.clear();
   d->ahead.clear();
-  // Released on the driver thread, after Filament has taken and released them.
-  interop::on_driver(s.engine, [built = std::move(d->cachedTextures)] {
-    for (WGPUTexture t : built) wgpuTextureRelease(t);
-  });
-  d->cachedTextures.clear();
+  // Wait for Filament's driver thread to finish destroying wrappers, then
+  // release the underlying Dawn textures directly (0 ms GPU wait).
+  if (!d->cachedTextures.empty()) {
+    filament_sync_submit(s);
+    for (WGPUTexture t : d->cachedTextures) wgpuTextureRelease(t);
+    d->cachedTextures.clear();
+  }
   d->shownAt = -1;
   ++d->keepAge;
   if (d->look) d->look->setParameter("picture", d->texture, canvas_sampler());
@@ -415,25 +419,17 @@ void canvas_at(Stage& s, Canvas2D* d, float seconds) {
   const std::filesystem::path file =
       d->sketchLive ? std::filesystem::path{} : cache_file(d, at);
   auto pixels = std::make_shared<std::vector<uint8_t>>();
-  // Cached on disk: upload it as it is instead of drawing it.
+  // Cached on disk: upload it directly on DawnHost instead of drawing it.
   if (!d->sketchLive && d->look && cache_read(file, *pixels, cache_one(d))) {
-    ++films_disk, interop::on_driver(s.engine, [&s, d, at, pixels, keep,
-                                                age = d->keepAge.load()] {
-      cache_put(s, d, at, *pixels, true, keep, age);
-    });
+    ++films_disk;
+    cache_put(s, d, at, *pixels, true, keep, d->keepAge.load());
     canvas_refresh_mips(s, d);
   } else {
-    std::shared_ptr<std::vector<double>> paints;
-    if (d->sketch)
-      paints =
-          std::make_shared<std::vector<double>>(d->sketch(at, d->sketchAt)),
-      d->sketchAt = at;
-    ++films_rendered,
-        interop::on_driver(s.engine, [&s, d, at, keep,
-                                      hasLook = d->look != nullptr, file,
-                                      paints, age = d->keepAge.load()] {
-          cache_draw(s, d, at, keep, hasLook, file, age, paints.get());
-        });
+    std::vector<double> paints;
+    if (d->sketch) paints = d->sketch(at, d->sketchAt), d->sketchAt = at;
+    ++films_rendered;
+    cache_draw(s, d, at, keep, d->look != nullptr, file, d->keepAge.load(),
+               d->sketch ? &paints : nullptr);
     canvas_refresh_mips(s, d);
   }
 }
@@ -465,15 +461,9 @@ int frames_ahead(Stage& s, Canvas2D* d, int many) {
       d->ahead.insert(at);
     auto pixels = std::make_shared<std::vector<uint8_t>>();
     if (onDisk && cache_read(file, *pixels, cache_one(d)))
-      interop::on_driver(s.engine,
-                         [&s, d, at, pixels, age = d->keepAge.load()] {
-                           cache_put(s, d, at, *pixels, false, true, age);
-                         });
+      cache_put(s, d, at, *pixels, false, true, d->keepAge.load());
     else
-      interop::on_driver(s.engine,
-                         [&s, d, at, keep, file, age = d->keepAge.load()] {
-                           cache_draw(s, d, at, keep, true, file, age);
-                         });
+      cache_draw(s, d, at, keep, true, file, d->keepAge.load());
     ++begun;
   }
   return begun;

@@ -24,7 +24,6 @@
 #include <cstdio>
 #include <cstring>
 
-#include "gpu/gpu_interop.h"
 #include "gpu/screen_interop.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_compute.h"
@@ -47,11 +46,10 @@ void destroy_layer_slot(Stage& s, PooledLayerSlot& slot) {
   if (slot.colorTarget) s.engine->destroy(slot.colorTarget);
   if (slot.tex) s.engine->destroy(slot.tex);
   if (slot.shared) {
-    // Keep SharedImage alive until Filament's driver finishes destroying `tex`.
-    auto held = std::move(slot.shared);
-    interop::on_driver(s.engine, [held = std::move(held)]() mutable {
-      held.reset();
-    });
+    // Wait for FEngine::loop to execute destroyTexture before releasing the
+    // SharedImage (0 ms GPU wait).
+    filament_sync_submit(s);
+    slot.shared.reset();
   }
   slot = PooledLayerSlot{};
 }

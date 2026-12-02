@@ -12,7 +12,6 @@
 #include <set>
 #include <unordered_map>
 
-#include "gpu/gpu_interop.h"
 #include "gpu/screen_interop.h"
 #include "media/gstreamer_file_source.h"
 #include "stage/render/render_layers.h"
@@ -250,7 +249,7 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
              float from, float to, float speed, const char* lay, bool lit,
              const std::string& wear) {
   // Another backend is in use.
-  if (!interop::device(s.engine))
+  if (!s.dawn_device())
     return video_trouble = "not the WebGPU backend", nullptr;
   video_ensure_gst();
   Video* v = new Video;

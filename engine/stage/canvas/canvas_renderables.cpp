@@ -28,7 +28,6 @@
 #include "base/file_read.h"
 #include "base/json.h"
 #include "community/css/svg.h"
-#include "gpu/gpu_interop.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/canvas/canvas_flat.h"
@@ -63,16 +62,15 @@ Canvas2D* place_canvas(
     Stage& s, const std::function<tvg::Paint*(Canvas2D*, int*, int*)>& paints,
     const mat4f& place, float high, float3 ground, bool shown, const char* lay,
     const Canvas2DFx& fx) {
-  // Return nullptr when the engine runs on another backend.
-  if (!interop::device(s.engine)) return nullptr;
+  if (!s.dawn_device()) return nullptr;
   Canvas2D* d = new Canvas2D;
   WGPUTexture built = nullptr;
   tvg::Paint* loose = nullptr;
   bool owned = false;
   int w = 0, h = 0;
   float own = high;
-  // Everything that touches ThorVG or the GPU device runs on the driver thread.
-  interop::on_driver(s.engine, [&] {
+  // ThorVG draws directly on DawnHost (ImplicitDeviceSynchronization enabled).
+  auto build_on_dawn = [&]() {
     tvg::Initializer::init(0);
     tvg::Paint* p = paints(d, &w, &h);
     if (!p || w <= 0 || h <= 0) return;
@@ -181,14 +179,13 @@ Canvas2D* place_canvas(
     like.dimension = WGPUTextureDimension_2D;
     like.mipLevelCount = mipLevels;
     like.sampleCount = 1;
-    built =
-        wgpuDeviceCreateTexture((WGPUDevice)interop::device(s.engine), &like);
+    built = wgpuDeviceCreateTexture(s.dawn_device(), &like);
     d->target = built;
     d->canvas = tvg::WgCanvas::gen();
     if (!d->canvas ||
-        d->canvas->target(interop::device(s.engine),
-                          interop::instance(s.engine), built, (uint32_t)w,
-                          (uint32_t)h, tvg::ColorSpace::ABGR8888S,
+        d->canvas->target((void*)s.dawn_device(), (void*)s.dawn_instance(),
+                          built, (uint32_t)w, (uint32_t)h,
+                          tvg::ColorSpace::ABGR8888S,
                           1) != tvg::Result::Success)
       return;
     if (ground.x >= 0.f) {
@@ -212,18 +209,14 @@ Canvas2D* place_canvas(
     // The outline's own bounds, for the grabbed box. The shape is still plain
     // here (round apart); bend_at measures again once a path operator is on.
     canvas_measure_bent(s, d);
-  });
-  // Wait once at setup, because the code above ran on the driver thread.
-  s.engine->flushAndWait();
+  };
+  build_on_dawn();
   // Setup failed: release whatever was created.
   if (!built || !owned) {
-    interop::on_driver(s.engine, [&] {
-      if (loose) tvg::Paint::rel(loose);
-      delete d->canvas;
-      delete d->film;
-      if (built) wgpuTextureRelease(built);
-    });
-    s.engine->flushAndWait();
+    if (loose) tvg::Paint::rel(loose);
+    delete d->canvas;
+    delete d->film;
+    if (built) wgpuTextureRelease(built);
     delete d;
     return nullptr;
   }

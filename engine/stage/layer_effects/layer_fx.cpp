@@ -11,7 +11,6 @@
 #include "community/three/solid_three.h"
 #include "community/vision/vision_fx.h"
 #include "community/worker/worker_fx.h"
-#include "gpu/gpu_interop.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/effects/angle_plugin.h"
 #include "stage/effects/screen_pool.h"
@@ -944,12 +943,13 @@ ThingFx& thing_fx_built(Stage& s, ThingFx& e, const std::string& lay,
 void thing_fx_off(Stage& s, ThingFx& e) {
   thing_fx_into(s, e, s.scene);
   if (s.engine && (e.st.device[0] || e.st.device[1] || e.st.device[2])) {
-    interop::on_driver(
-        s.engine, [built = std::vector<void*>(e.st.device, e.st.device + 3)] {
-          for (void* t : built)
-            if (t) wgpuTextureRelease((WGPUTexture)t);
-        });
-    e.st.device[0] = e.st.device[1] = e.st.device[2] = nullptr;
+    filament_sync_submit(s);
+    for (int i = 0; i < 3; ++i) {
+      if (e.st.device[i]) {
+        wgpuTextureRelease((WGPUTexture)e.st.device[i]);
+        e.st.device[i] = nullptr;
+      }
+    }
   }
   screen_stack_off(s, e.st);
   if (e.sheet) take_off(s, e.sheet), delete e.sheet;

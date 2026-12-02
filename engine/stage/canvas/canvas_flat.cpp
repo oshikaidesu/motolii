@@ -7,7 +7,6 @@
 #include <webgpu/webgpu.h>
 
 #include "base/hash.h"
-#include "gpu/gpu_interop.h"
 #include "gpu/screen_interop.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/canvas/canvas_renderables.h"
@@ -396,7 +395,7 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
 
 Canvas2D* layer_canvas(Stage& s, const char* file, uint32_t id, float pixel,
                        float4* box) {
-  if (!interop::device(s.engine)) return nullptr;
+  if (!s.dawn_device()) return nullptr;
   float4 found{0.f};
   // Measure the layer alone with ThorVG (CPU-only, no GPU driver stall).
   tvg::Initializer::init(0);
@@ -441,41 +440,36 @@ std::vector<uint32_t> canvas_deep(Stage& s, Canvas2D* d) {
   std::vector<uint32_t> ids;
   tvg::LottieAnimation* film = d ? d->lottie : nullptr;
   if (!film) return ids;
-  interop::on_driver(s.engine, [&] {
-    auto* walk = tvg::Accessor::gen();
-    walk->set(
-        film->picture(),
-        [&](const tvg::Paint* one, void*) {
-          float n[19];
-          uint32_t above = 0;
-          int kind = 0;
-          if (one->id &&
-              film->pose(one->id, n, &above, &kind) == tvg::Result::Success &&
-              kind == 1 &&
-              std::find(ids.begin(), ids.end(), one->id) == ids.end())
-            ids.push_back(one->id);
-          return true;
-        },
-        nullptr);
-    delete walk;
-  });
-  s.engine->flushAndWait();
+  auto* walk = tvg::Accessor::gen();
+  walk->set(
+      film->picture(),
+      [&](const tvg::Paint* one, void*) {
+        float n[19];
+        uint32_t above = 0;
+        int kind = 0;
+        if (one->id &&
+            film->pose(one->id, n, &above, &kind) == tvg::Result::Success &&
+            kind == 1 &&
+            std::find(ids.begin(), ids.end(), one->id) == ids.end())
+          ids.push_back(one->id);
+        return true;
+      },
+      nullptr);
+  delete walk;
   d->deep = ids;
   return ids;
 }
 
 void layer_at(Stage& s, Canvas2D* d, float frame) {
   if (!d || !d->source) return;
-  interop::on_driver(s.engine, [d, frame] {
-    d->source->frame(frame);
-    d->holder->remove();
-    if (const tvg::Paint* one = d->source->picture()->paint(d->layerId)) {
-      tvg::Paint* copy = one->duplicate();
-      copy->transform(d->fit);
-      d->holder->add(copy);
-    }
-    canvas_redraw_now(d);
-  });
+  d->source->frame(frame);
+  d->holder->remove();
+  if (const tvg::Paint* one = d->source->picture()->paint(d->layerId)) {
+    tvg::Paint* copy = one->duplicate();
+    copy->transform(d->fit);
+    d->holder->add(copy);
+  }
+  canvas_redraw_now(d);
   canvas_refresh_mips(s, d);
 }
 
@@ -489,27 +483,21 @@ void canvas_off(Stage& s, Canvas2D* d) {
   d->sheet = nullptr;
   d->look = nullptr, d->edgeLook = nullptr;
   cache_drop(s, d);
-  // ThorVG releases its canvas/pictures before Filament destroys the texture.
-  interop::on_driver(s.engine, [d] {
-    delete d->canvas;
-    delete d->source;
-    delete d->film;
-    if (d->outline) tvg::Paint::rel(d->outline);
-    d->canvas = nullptr, d->source = nullptr, d->film = nullptr,
-    d->outline = nullptr;
-  });
+  delete d->canvas;
+  delete d->source;
+  delete d->film;
+  if (d->outline) tvg::Paint::rel(d->outline);
+  d->canvas = nullptr, d->source = nullptr, d->film = nullptr,
+  d->outline = nullptr;
   if (d->texture) {
     interop::invalidate_textures(s.engine);
     s.engine->destroy(d->texture);
     d->texture = nullptr;
+    filament_sync_submit(s);
   }
-  // Release `d->target` on the driver thread in FIFO order so queued cache_draw
-  // / cache_put work finishes before the texture is nulled and released.
-  interop::on_driver(s.engine, [d] {
-    if (d->target) wgpuTextureRelease((WGPUTexture)d->target);
-    d->target = nullptr;
-    delete d;
-  });
+  if (d->target) wgpuTextureRelease((WGPUTexture)d->target);
+  d->target = nullptr;
+  delete d;
 }
 
 }  // namespace motolii

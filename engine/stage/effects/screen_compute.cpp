@@ -21,6 +21,7 @@
 #include "gpu/gpu_interop.h"
 #include "gpu/screen_interop.h"
 #include "stage/effects/screen_pool.h"
+#include "stage/render/render_layers.h"
 
 namespace motolii {
 
@@ -49,19 +50,11 @@ struct ComputeProgram {
   uint32_t stateStride = 16;
 
   ~ComputeProgram() {
-    if (!engine) return;
-    WGPUComputePipeline mp = mainPipe, sp = stepPipe;
-    WGPUPipelineLayout p = pl;
-    WGPUBindGroupLayout b = bgl;
-    WGPUShaderModule m = module;
-    if (!mp && !sp && !p && !b && !m) return;
-    interop::on_driver(engine, [mp, sp, p, b, m] {
-      if (mp) wgpuComputePipelineRelease(mp);
-      if (sp) wgpuComputePipelineRelease(sp);
-      if (p) wgpuPipelineLayoutRelease(p);
-      if (b) wgpuBindGroupLayoutRelease(b);
-      if (m) wgpuShaderModuleRelease(m);
-    });
+    if (mainPipe) wgpuComputePipelineRelease(mainPipe);
+    if (stepPipe) wgpuComputePipelineRelease(stepPipe);
+    if (pl) wgpuPipelineLayoutRelease(pl);
+    if (bgl) wgpuBindGroupLayoutRelease(bgl);
+    if (module) wgpuShaderModuleRelease(module);
   }
 };
 
@@ -117,11 +110,8 @@ std::shared_ptr<ComputeProgram> screen_compute_compile(Stage& s,
                                                        const std::string& wgsl,
                                                        std::string& why) {
   why.clear();
-  WGPUDevice device =
-      s.dawn_device() ? s.dawn_device() : (WGPUDevice)interop::device(s.engine);
-  WGPUInstance instance = s.dawn_instance()
-                              ? s.dawn_instance()
-                              : (WGPUInstance)interop::instance(s.engine);
+  WGPUDevice device = s.dawn_device();
+  WGPUInstance instance = s.dawn_instance();
   if (!device || !instance) {
     why = "WebGPU device is unavailable for compute effects";
     return nullptr;
@@ -283,16 +273,15 @@ void screen_compute_drop_instance(Stage& s,
     inst->inView = nullptr;
     inst->inWgpu = nullptr;
     if (bg || ub || sb || tv || tx || sp || iv || itx) {
-      interop::on_driver(s.engine, [bg, ub, sb, tv, tx, sp, iv, itx] {
-        if (bg) wgpuBindGroupRelease(bg);
-        if (ub) wgpuBufferRelease(ub);
-        if (sb) wgpuBufferRelease(sb);
-        if (tv) wgpuTextureViewRelease(tv);
-        if (tx) wgpuTextureRelease(tx);
-        if (sp) wgpuSamplerRelease(sp);
-        if (iv) wgpuTextureViewRelease(iv);
-        if (itx) wgpuTextureRelease(itx);
-      });
+      filament_sync_submit(s);
+      if (bg) wgpuBindGroupRelease(bg);
+      if (ub) wgpuBufferRelease(ub);
+      if (sb) wgpuBufferRelease(sb);
+      if (tv) wgpuTextureViewRelease(tv);
+      if (tx) wgpuTextureRelease(tx);
+      if (sp) wgpuSamplerRelease(sp);
+      if (iv) wgpuTextureViewRelease(iv);
+      if (itx) wgpuTextureRelease(itx);
     }
   }
   inst.reset();
@@ -302,7 +291,7 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx, Texture* from,
                          RenderTarget* to, const ScreenNumbers& numbers,
                          uint32_t w, uint32_t h, bool over) {
   if (!fx.computeProg || !w || !h) return;
-  WGPUDevice device = (WGPUDevice)interop::device(s.engine);
+  WGPUDevice device = s.dawn_device();
   if (!device) return;
 
   const uint32_t uBytes =
@@ -329,7 +318,7 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx, Texture* from,
     inst->uniformBytes = uBytes;
     inst->stateBytes = sBytes;
 
-    interop::on_driver(s.engine, [&] {
+    auto build_resources = [&]() {
       WGPUTextureDescriptor td{};
       td.size = {w, h, 1};
       td.format = wgpu_storage_format(inst->prog->outFormat);
@@ -430,27 +419,17 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx, Texture* from,
       bgd.entryCount = bgEntries.size();
       bgd.entries = bgEntries.data();
       inst->bindGroup = wgpuDeviceCreateBindGroup(device, &bgd);
-    });
-    s.engine->flushAndWait();
+    };
+    build_resources();
     if (!inst->outWgpu || !inst->bindGroup) {
-      WGPUBindGroup bg = inst->bindGroup;
-      WGPUTextureView ov = inst->outView;
-      WGPUTexture ow = inst->outWgpu;
-      WGPUTextureView iv = inst->inView;
-      WGPUTexture iw = inst->inWgpu;
-      WGPUSampler sp = inst->inSampler;
-      WGPUBuffer ub = inst->uniformBuf;
-      WGPUBuffer sb = inst->stateBuf;
-      interop::on_driver(s.engine, [bg, ov, ow, iv, iw, sp, ub, sb] {
-        if (bg) wgpuBindGroupRelease(bg);
-        if (ov) wgpuTextureViewRelease(ov);
-        if (ow) wgpuTextureRelease(ow);
-        if (iv) wgpuTextureViewRelease(iv);
-        if (iw) wgpuTextureRelease(iw);
-        if (sp) wgpuSamplerRelease(sp);
-        if (ub) wgpuBufferRelease(ub);
-        if (sb) wgpuBufferRelease(sb);
-      });
+      if (inst->bindGroup) wgpuBindGroupRelease(inst->bindGroup);
+      if (inst->outView) wgpuTextureViewRelease(inst->outView);
+      if (inst->outWgpu) wgpuTextureRelease(inst->outWgpu);
+      if (inst->inView) wgpuTextureViewRelease(inst->inView);
+      if (inst->inWgpu) wgpuTextureRelease(inst->inWgpu);
+      if (inst->inSampler) wgpuSamplerRelease(inst->inSampler);
+      if (inst->uniformBuf) wgpuBufferRelease(inst->uniformBuf);
+      if (inst->stateBuf) wgpuBufferRelease(inst->stateBuf);
       return;
     }
 
@@ -494,6 +473,7 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx, Texture* from,
     if (copy) {
       interop::draw(s.engine, copy, &from, inst->inRt, w, h, 0);
       interop::submit(s.engine);
+      filament_sync_submit(s);
     }
   }
 
@@ -503,52 +483,39 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx, Texture* from,
     screen_fill_parameters(s, fx, numbers, packed.data(), 0, w, h);
   }
 
-  // Capture plain WGPU handles by value so ComputeInstance/ComputeProgram
-  // destructors always run on the render thread and FIFO driver ordering keeps
-  // handles alive until this dispatch completes.
-  WGPUBuffer uBuf = inst->uniformBuf;
-  WGPUBindGroup bg = inst->bindGroup;
-  WGPUComputePipeline stepPipe = inst->prog->stepPipe;
-  WGPUComputePipeline mainPipe = inst->prog->mainPipe;
-  const uint32_t stateCount = inst->prog->stateCount;
-  const uint32_t stepWgX = inst->prog->stepWgX;
-  const uint32_t wgX = inst->prog->wgX, wgY = inst->prog->wgY;
-  interop::on_driver(
-      s.engine, [device, uBuf, bg, stepPipe, mainPipe, stateCount, stepWgX, wgX,
-                 wgY, packed = std::move(packed), w, h] {
-        WGPUQueue queue = wgpuDeviceGetQueue(device);
-        if (uBuf && !packed.empty()) {
-          wgpuQueueWriteBuffer(queue, uBuf, 0, packed.data(),
-                               packed.size() * sizeof(float));
-        }
-        WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(device, nullptr);
-        if (stepPipe && stateCount > 0) {
-          WGPUComputePassEncoder pass =
-              wgpuCommandEncoderBeginComputePass(enc, nullptr);
-          wgpuComputePassEncoderSetPipeline(pass, stepPipe);
-          wgpuComputePassEncoderSetBindGroup(pass, 0, bg, 0, nullptr);
-          const uint32_t groups = (stateCount + stepWgX - 1u) / stepWgX;
-          wgpuComputePassEncoderDispatchWorkgroups(pass, groups, 1, 1);
-          wgpuComputePassEncoderEnd(pass);
-          wgpuComputePassEncoderRelease(pass);
-        }
-        {
-          WGPUComputePassEncoder pass =
-              wgpuCommandEncoderBeginComputePass(enc, nullptr);
-          wgpuComputePassEncoderSetPipeline(pass, mainPipe);
-          wgpuComputePassEncoderSetBindGroup(pass, 0, bg, 0, nullptr);
-          const uint32_t gx = (w + wgX - 1u) / wgX;
-          const uint32_t gy = (h + wgY - 1u) / wgY;
-          wgpuComputePassEncoderDispatchWorkgroups(pass, gx, gy, 1);
-          wgpuComputePassEncoderEnd(pass);
-          wgpuComputePassEncoderRelease(pass);
-        }
-        WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
-        wgpuQueueSubmit(queue, 1, &cmd);
-        wgpuCommandBufferRelease(cmd);
-        wgpuCommandEncoderRelease(enc);
-        wgpuQueueRelease(queue);
-      });
+  WGPUQueue queue = s.dawn_queue();
+  if (inst->uniformBuf && !packed.empty()) {
+    wgpuQueueWriteBuffer(queue, inst->uniformBuf, 0, packed.data(),
+                         packed.size() * sizeof(float));
+  }
+  WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(device, nullptr);
+  if (inst->prog->stepPipe && inst->prog->stateCount > 0) {
+    WGPUComputePassEncoder pass =
+        wgpuCommandEncoderBeginComputePass(enc, nullptr);
+    wgpuComputePassEncoderSetPipeline(pass, inst->prog->stepPipe);
+    wgpuComputePassEncoderSetBindGroup(pass, 0, inst->bindGroup, 0, nullptr);
+    const uint32_t groups =
+        (inst->prog->stateCount + inst->prog->stepWgX - 1u) /
+        inst->prog->stepWgX;
+    wgpuComputePassEncoderDispatchWorkgroups(pass, groups, 1, 1);
+    wgpuComputePassEncoderEnd(pass);
+    wgpuComputePassEncoderRelease(pass);
+  }
+  {
+    WGPUComputePassEncoder pass =
+        wgpuCommandEncoderBeginComputePass(enc, nullptr);
+    wgpuComputePassEncoderSetPipeline(pass, inst->prog->mainPipe);
+    wgpuComputePassEncoderSetBindGroup(pass, 0, inst->bindGroup, 0, nullptr);
+    const uint32_t gx = (w + inst->prog->wgX - 1u) / inst->prog->wgX;
+    const uint32_t gy = (h + inst->prog->wgY - 1u) / inst->prog->wgY;
+    wgpuComputePassEncoderDispatchWorkgroups(pass, gx, gy, 1);
+    wgpuComputePassEncoderEnd(pass);
+    wgpuComputePassEncoderRelease(pass);
+  }
+  WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
+  wgpuQueueSubmit(queue, 1, &cmd);
+  wgpuCommandBufferRelease(cmd);
+  wgpuCommandEncoderRelease(enc);
 
   interop::Screen* copy = screen_shared_copy(s);
   if (copy) {

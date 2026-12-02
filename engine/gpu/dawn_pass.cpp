@@ -383,6 +383,7 @@ bool DawnPass::draw_shared(const DawnHost& host, SharedImage* const* inputs,
   const bool ok = draw(host, in_texs.data(), input_count, out_tex, uniform_data,
                        uniform_bytes, clear_target, flip_y, viewport);
   target.set_origin(out_origin);
+  if (ok) target.set_cleared(true);
   // Keep Dawn access open lazily: Dawn->Dawn passes pay zero End/Begin overhead,
   // and SharedImage::begin_angle() automatically calls end_dawn() + exports the
   // MTLSharedEvent fence when crossing into ANGLE.

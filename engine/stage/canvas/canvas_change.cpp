@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <cmath>
 
-#include "gpu/gpu_interop.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/canvas/path_operations.h"
@@ -123,7 +122,7 @@ void trim_at(Stage& s, Canvas2D* d, float cut, float begin, float offset) {
   if (!d->shape || (is == d->trimmed)) return;
   d->trimmed = is;
   cache_drop(s, d);
-  interop::on_driver(s.engine, [d, cut, begin, offset] {
+  {
     const float from = std::clamp(begin, 0.f, 1.f) + offset;
     const float to = 1.f - std::clamp(cut, 0.f, 1.f) + offset;
     d->shape->trimpath(from, to);
@@ -134,7 +133,7 @@ void trim_at(Stage& s, Canvas2D* d, float cut, float begin, float offset) {
                   d->letterEdge) == d->strokeFollowers.end())
       d->letterEdge->trimpath(from, to);
     canvas_redraw_now(d);
-  });
+  }
   canvas_refresh_mips(s, d);
 }
 
@@ -148,7 +147,7 @@ void bend_at(Stage& s, Canvas2D* d, float round, float bloat, float zigzag,
   d->bent = is;
   d->bentSteps = steps;
   cache_drop(s, d);
-  interop::on_driver(s.engine, [&s, d, is, steps] {
+  {
     const float high = d->plainHigh, side = d->plainSide;
     if (!steps.empty()) {
       apply_path_steps(d->shape, d->plain, d->plainAt, steps, side, high,
@@ -199,7 +198,7 @@ void bend_at(Stage& s, Canvas2D* d, float round, float bloat, float zigzag,
     // Measure after canvas->update() so parent transforms (room translate /
     // 4096 downscale) are applied consistently with place_canvas.
     if (!clipped64x) canvas_measure_bent(s, d);
-  });
+  }
   canvas_refresh_mips(s, d);
 }
 
@@ -210,7 +209,7 @@ void stroke_at(Stage& s, Canvas2D* d, float primaryW,
   d->livePrimaryStroke = primaryW;
   d->liveRimStrokes = rimW;
   cache_drop(s, d);
-  interop::on_driver(s.engine, [&s, d, primaryW, rimW] {
+  {
     const float scale = d->strokeScale;
     const float drawW = std::max(0.f, primaryW * scale);
     if (d->primaryOnShape) {
@@ -269,7 +268,7 @@ void stroke_at(Stage& s, Canvas2D* d, float primaryW,
     d->hasMiterStroke = hasMiter;
     canvas_redraw_now(d);
     canvas_measure_bent(s, d);
-  });
+  }
   canvas_refresh_mips(s, d);
 }
 
@@ -277,13 +276,13 @@ void slots_at(Stage& s, Canvas2D* d, const std::string& slots) {
   if (!d->lottie || slots == d->slots) return;
   d->slots = slots;
   cache_drop(s, d);
-  interop::on_driver(s.engine, [d, slots] {
+  {
     if (d->slotsId) d->lottie->del(d->slotsId), d->slotsId = 0;
     if (!slots.empty() && (d->slotsId = d->lottie->gen(slots.c_str())))
       d->lottie->apply(d->slotsId);
     // Draw the current frame again.
     d->targetAt = -1;
-  });
+  }
 }
 
 void lit_at(Stage& s, Canvas2D* d, const std::vector<float>& lit,
@@ -296,7 +295,7 @@ void lit_at(Stage& s, Canvas2D* d, const std::vector<float>& lit,
     return;
   d->lit = lit, d->moves = moves;
   cache_drop(s, d);
-  interop::on_driver(s.engine, [d, lit, moves, colour] {
+  {
     for (size_t i = 0; i < lit.size(); ++i)
       if (auto* note = const_cast<tvg::Paint*>(d->film->picture()->paint(
               tvg::Accessor::id(("note" + std::to_string(i)).c_str())));
@@ -312,7 +311,7 @@ void lit_at(Stage& s, Canvas2D* d, const std::vector<float>& lit,
     d->film->picture()->opacity(254), d->film->picture()->opacity(255);
     // Draws now even if the picture does not move.
     canvas_redraw_now(d);
-  });
+  }
   canvas_refresh_mips(s, d);
 }
 
@@ -323,10 +322,8 @@ bool words_at(Stage& s, Canvas2D* d, const std::string& words) {
   if (!type_lacks(d->textFont, words).empty()) return false;
   d->words = words;
   cache_drop(s, d);
-  interop::on_driver(s.engine, [d, words] {
-    d->retype(words);
-    canvas_redraw_now(d);
-  });
+  d->retype(words);
+  canvas_redraw_now(d);
   canvas_refresh_mips(s, d);
   return true;
 }

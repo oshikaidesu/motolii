@@ -18,7 +18,6 @@
 #include <string>
 #include <vector>
 
-#include "gpu/gpu_interop.h"
 #include "shelf/shelf_folders.h"
 
 namespace motolii {

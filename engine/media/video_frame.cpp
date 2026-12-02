@@ -8,8 +8,8 @@
 #include <cstring>
 #include <gst/video/video.h>
 
-#include "gpu/gpu_interop.h"
 #include "gpu/screen_interop.h"
+#include "stage/render/render_layers.h"
 #include "media/video_layer.h"
 
 namespace motolii {
@@ -37,18 +37,15 @@ void video_give_back(Stage& s, Video::Planes& planes) {
     if (planes.colour)
       s.engine->destroy(planes.colour), planes.colour = nullptr;
     interop::invalidate_textures(s.engine);
+    if (lent || shared) filament_sync_submit(s);
   }
-  if (lent || shared) {
-    interop::on_driver(s.engine, [lent, shared] {
-      if (lent && shared) {
-        WGPUSharedTextureMemoryEndAccessState ended{};
-        wgpuSharedTextureMemoryEndAccess(lent, shared, &ended);
-        wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
-      }
-      if (shared) wgpuTextureRelease(shared);
-      if (lent) wgpuSharedTextureMemoryRelease(lent);
-    });
+  if (lent && shared) {
+    WGPUSharedTextureMemoryEndAccessState ended{};
+    wgpuSharedTextureMemoryEndAccess(lent, shared, &ended);
+    wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
   }
+  if (shared) wgpuTextureRelease(shared);
+  if (lent) wgpuSharedTextureMemoryRelease(lent);
 }
 
 #ifdef __APPLE__
@@ -299,49 +296,41 @@ bool video_show(Stage& s, Video* v) {
     Video::Planes* planes = &v->seen[IOSurfaceGetID(surface)];
     planes->used = g_get_monotonic_time();
     ++video_shared;
-    CFRetain(surface);
     const uint32_t w = (uint32_t)v->w, h = (uint32_t)v->h;
-    Engine* engine = s.engine;
-    interop::on_driver(engine, [planes, surface, w, h, engine] {
-      WGPUSharedTextureMemoryIOSurfaceDescriptor from{};
-      from.chain.sType = WGPUSType_SharedTextureMemoryIOSurfaceDescriptor;
-      from.ioSurface = surface;
-      WGPUSharedTextureMemoryDescriptor what{};
-      what.nextInChain = &from.chain;
-      WGPUSharedTextureMemory memory = wgpuDeviceImportSharedTextureMemory(
-          (WGPUDevice)interop::device(engine), &what);
-      if (!memory) {
-        CFRelease(surface);
-        --video_shared;
-        planes->failed.store(true, std::memory_order_release);
-        return;
-      }
-      WGPUTextureDescriptor like{};
-      like.size = {w, h, 1};
-      // Luma plus chroma at half the size, which is what the decoder produces.
-      like.format = WGPUTextureFormat_R8BG8Biplanar420Unorm;
-      like.usage = WGPUTextureUsage_TextureBinding;
-      like.dimension = WGPUTextureDimension_2D;
-      like.mipLevelCount = 1;
-      like.sampleCount = 1;
-      WGPUTexture shared = wgpuSharedTextureMemoryCreateTexture(memory, &like);
-      if (!shared) {
-        wgpuSharedTextureMemoryRelease(memory);
-        CFRelease(surface);
-        --video_shared;
-        planes->failed.store(true, std::memory_order_release);
-        return;
-      }
-      // Access is never ended while the surface is shared. The decoder writes a
-      // surface only while nobody holds its frame, and the frame being shown is
-      // held.
-      WGPUSharedTextureMemoryBeginAccessDescriptor lend{};
-      lend.initialized = true;
-      wgpuSharedTextureMemoryBeginAccess(memory, shared, &lend);
-      CFRelease(surface);
-      planes->lent = memory;
-      planes->shared = shared;
-    });
+    WGPUSharedTextureMemoryIOSurfaceDescriptor from{};
+    from.chain.sType = WGPUSType_SharedTextureMemoryIOSurfaceDescriptor;
+    from.ioSurface = surface;
+    WGPUSharedTextureMemoryDescriptor what{};
+    what.nextInChain = &from.chain;
+    WGPUSharedTextureMemory memory =
+        s.dawn_device()
+            ? wgpuDeviceImportSharedTextureMemory(s.dawn_device(), &what)
+            : nullptr;
+    if (!memory) {
+      --video_shared;
+      planes->failed.store(true, std::memory_order_release);
+      return false;
+    }
+    WGPUTextureDescriptor like{};
+    like.size = {w, h, 1};
+    // Luma plus chroma at half the size, which is what the decoder produces.
+    like.format = WGPUTextureFormat_R8BG8Biplanar420Unorm;
+    like.usage = WGPUTextureUsage_TextureBinding;
+    like.dimension = WGPUTextureDimension_2D;
+    like.mipLevelCount = 1;
+    like.sampleCount = 1;
+    WGPUTexture shared = wgpuSharedTextureMemoryCreateTexture(memory, &like);
+    if (!shared) {
+      wgpuSharedTextureMemoryRelease(memory);
+      --video_shared;
+      planes->failed.store(true, std::memory_order_release);
+      return false;
+    }
+    WGPUSharedTextureMemoryBeginAccessDescriptor lend{};
+    lend.initialized = true;
+    wgpuSharedTextureMemoryBeginAccess(memory, shared, &lend);
+    planes->lent = memory;
+    planes->shared = shared;
     return false;
   }
   Video::Planes& planes = found->second;

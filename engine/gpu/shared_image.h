@@ -66,6 +66,11 @@ class SharedImage {
   SharedImageOrigin origin() const;
   void set_origin(SharedImageOrigin origin);
 
+  // Chromium IOSurfaceImageBacking IsCleared() tracking: true once any
+  // producer (Dawn, ANGLE, Filament, external worker) has written valid pixels.
+  bool is_cleared() const;
+  void set_cleared(bool cleared);
+
   // Cross-process handle (IOSurfaceID on macOS) for dawn.node / workers.
   static bool supports_external_sharing();
   const char* external_kind() const;
@@ -75,7 +80,9 @@ class SharedImage {
   // --- Dawn representation ---
   // Acquires Dawn GPU access and imports any pending cross-API SharedFences
   // (MTLSharedEvent) so Dawn waits GPU-side with zero CPU stall.
-  WGPUTexture begin_dawn(bool initialized = true);
+  // When `initialized_override` is omitted (-1), uses `is_cleared()`.
+  WGPUTexture begin_dawn();
+  WGPUTexture begin_dawn(bool initialized);
   // Releases Dawn access and exports Dawn's signaled SharedFences so the next
   // API (e.g. ANGLE) can wait GPU-side without CPU stalls.
   void end_dawn();

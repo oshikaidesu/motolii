@@ -86,6 +86,7 @@ struct SharedImage::Impl {
   WGPUSharedTextureMemory dawn_mem = nullptr;
   WGPUTexture dawn_tex = nullptr;
   bool dawn_in_access = false;
+  bool cleared = false;
 
   // Lazy ANGLE representation bound on first begin_angle().
   bool angle_attached = false;
@@ -193,6 +194,10 @@ SharedImageOrigin SharedImage::origin() const {
 void SharedImage::set_origin(SharedImageOrigin o) {
   if (impl_) impl_->origin = o;
 }
+bool SharedImage::is_cleared() const { return impl_ && impl_->cleared; }
+void SharedImage::set_cleared(bool cleared) {
+  if (impl_) impl_->cleared = cleared;
+}
 bool SharedImage::last_sync_used_shared_fence() const {
   return impl_ && impl_->last_used_shared_fence;
 }
@@ -298,6 +303,7 @@ std::unique_ptr<SharedImage> SharedImage::import_external(
     CFRelease(iosurf);
     return nullptr;
   }
+  impl->cleared = true;
   return std::unique_ptr<SharedImage>(new SharedImage(std::move(impl)));
 #else
   (void)dawn;
@@ -324,6 +330,7 @@ std::unique_ptr<SharedImage> SharedImage::wrap_shared_memory(
   s->format = format;
   s->origin = origin;
   s->dawn_mem = shared_mem;
+  s->cleared = true;
 #if defined(__APPLE__)
   if (native_surface) {
     s->iosurface = static_cast<IOSurfaceRef>(native_surface);
@@ -350,6 +357,10 @@ std::unique_ptr<SharedImage> SharedImage::wrap_shared_memory(
     return nullptr;
   }
   return std::unique_ptr<SharedImage>(new SharedImage(std::move(s)));
+}
+
+WGPUTexture SharedImage::begin_dawn() {
+  return begin_dawn(impl_ ? impl_->cleared : false);
 }
 
 WGPUTexture SharedImage::begin_dawn(bool initialized) {
@@ -399,6 +410,7 @@ WGPUTexture SharedImage::begin_dawn(bool initialized) {
   for (WGPUSharedFence f : imported_fences) wgpuSharedFenceRelease(f);
   if (st != WGPUStatus_Success) return nullptr;
   impl_->dawn_in_access = true;
+  if (initialized) impl_->cleared = true;
   return impl_->dawn_tex;
 }
 
@@ -474,6 +486,7 @@ bool SharedImage::begin_angle(AngleHost& angle, uint32_t* gl_tex_out,
 void SharedImage::end_angle(AngleHost& angle, bool wrote) {
 #if defined(__APPLE__)
   if (!impl_ || !wrote) return;
+  impl_->cleared = true;
   void* ev = nullptr;
   uint64_t val = 0;
   if (angle.signal_mtl_shared_event(&ev, &val) && ev) {
