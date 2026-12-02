@@ -284,9 +284,19 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
           return wide > 0.f && tall > 0.f;
         };
         bool measured = measure();
-        // A line too long for one texture is set smaller.
-        if (measured && wide > 4096.f) {
-          t = std::make_unique<Set>(set(words, sized = fine * 4096.f / wide));
+        // Keep short display glyphs crisp when enlarged on stage while capping
+        // both dimensions to the 4096px texture limit.
+        const float minDisplay =
+            std::clamp(0.45f * (float)std::max(s.w, s.h), 320.f, 768.f);
+        float rescale = 1.f;
+        if (measured && (wide > 4096.f || tall > 4096.f)) {
+          rescale = std::min(4096.f / wide, 4096.f / tall);
+        } else if (measured && std::max(wide, tall) < minDisplay) {
+          rescale = std::min({minDisplay / std::max(wide, tall),
+                              4096.f / wide, 4096.f / tall});
+        }
+        if (measured && std::fabs(rescale - 1.f) > 0.02f) {
+          t = std::make_unique<Set>(set(words, sized = fine * rescale));
           if (!t->t) return tvg::Paint::rel(shape), nullptr;
           shape->reset();
           draw_letters(t->t, shape);
