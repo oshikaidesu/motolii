@@ -431,8 +431,15 @@ std::vector<int> Script::lines() const {
 std::vector<double> Script::paints(int frame, int had, int pic) {
   JSValue argv[3] = {JS_NewInt32(own->cx, frame), JS_NewInt32(own->cx, had),
                      JS_NewInt32(own->cx, pic)};
+  // Scale timeout when seeking multiple frames so dense p5.js/Dwitter loops
+  // don't trip the single-frame infinite-loop guard.
+  const int steps = std::max(1, frame - (had >= 0 ? had : -1));
+  const int budget =
+      own->timeoutMs > 0
+          ? std::min(30000, own->timeoutMs + (steps - 1) * 150)
+          : 0;
   return call_global_numbers(own->rt, own->cx, own->trouble, own->file,
-                             "__paints", 3, argv, own->timeoutMs);
+                             "__paints", 3, argv, budget);
 }
 void Script::set_host_context(int layerId, double timeSec, double startSec,
                               double fps, double wide, double high,
