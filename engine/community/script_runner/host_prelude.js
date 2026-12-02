@@ -98,13 +98,36 @@
       },
       traceContours(threshold, epsilon, t) {
         if (!exists || !g.layerTraceContours)
-          return { contours: [], svgPath: '' };
-        return g.layerTraceContours(
+          return { contours: [], blobs: [], svgPath: '' };
+        const res = g.layerTraceContours(
           id,
           threshold === undefined ? 0.5 : Number(threshold),
           epsilon === undefined ? 0.005 : Number(epsilon),
           tOf(t)
         );
+        const contours = (res && res.contours) ? res.contours : [];
+        const blobs = [];
+        for (let i = 0; i < contours.length; i++) {
+          const poly = contours[i];
+          if (!poly || poly.length < 3) continue;
+          let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+          let area2 = 0, cxNum = 0, cyNum = 0;
+          for (let k = 0; k < poly.length; k++) {
+            const p0 = poly[k], p1 = poly[(k + 1) % poly.length];
+            const x0 = p0[0], y0 = p0[1], x1 = p1[0], y1 = p1[1];
+            if (x0 < minX) minX = x0; if (x0 > maxX) maxX = x0;
+            if (y0 < minY) minY = y0; if (y0 > maxY) maxY = y0;
+            const cross = x0 * y1 - x1 * y0;
+            area2 += cross;
+            cxNum += (x0 + x1) * cross;
+            cyNum += (y0 + y1) * cross;
+          }
+          const area = Math.abs(area2) * 0.5;
+          const cx = Math.abs(area2) > 1e-8 ? cxNum / (3 * area2) : (minX + maxX) * 0.5;
+          const cy = Math.abs(area2) > 1e-8 ? cyNum / (3 * area2) : (minY + maxY) * 0.5;
+          blobs.push({ id: i + 1, x: minX, y: minY, w: maxX - minX, h: maxY - minY, cx, cy, area });
+        }
+        return { contours, blobs, svgPath: (res && res.svgPath) || '' };
       },
       motionFlow(cols, rows, t) {
         if (!exists || !g.layerMotionFlow) return [];
