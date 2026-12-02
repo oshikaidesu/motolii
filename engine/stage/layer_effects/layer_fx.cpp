@@ -14,6 +14,7 @@
 #include "gpu/gpu_interop.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/effects/screen_pool.h"
+#include "stage/layer_effects/fx_kind.h"
 #include "stage/render/render_draw.h"
 #include "stage/render/render_layers.h"
 
@@ -48,14 +49,14 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
   std::vector<std::shared_ptr<VisionFxRun>> visions;
   std::vector<std::shared_ptr<WorkerFxRun>> workers;
   for (const std::string& entry : script_files(files)) {
-    if (entry == "none") continue;
+    const FxKind kind = fx_kind(entry);
+    if (kind == FxKind::None) continue;
     // Each entry may carry a per-instance ID prefix ("a1b2c3:blur.wgsl"); the
     // bare path is what the file-type gates and filesystem look-ups need, while
     // screen_built keyes its cache on the whole entry to keep instances apart.
     const std::string id = fx_entry_id(entry);
     const std::string path = fx_entry_path(entry);
-    // External expression/effect worker (.py, Deno WebGPU, vork, etc.).
-    if (worker_fx_is(path)) {
+    if (kind == FxKind::Worker) {
       const auto found = std::find_if(
           st.workers.begin(), st.workers.end(),
           [&](const auto& r) { return r->numbers_key() == entry; });
@@ -70,8 +71,7 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
       }
       continue;
     }
-    // Vision / ONNX recognition mask or image-to-texture step (.vision / .onnx).
-    if (vision_fx_is(path)) {
+    if (kind == FxKind::Vision) {
       const auto found = std::find_if(
           st.visionFx.begin(), st.visionFx.end(),
           [&](const auto& r) { return r->numbers_key() == entry; });
@@ -81,9 +81,7 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
       st.stepIds.push_back(id);
       continue;
     }
-    // A native After Effects plugin (.plugin / .aex), run in an isolated
-    // worker.
-    if (ae_plugin_is(path)) {
+    if (kind == FxKind::AePlugin) {
       const auto found = std::find_if(
           st.aePlugins.begin(), st.aePlugins.end(),
           [&](const auto& r) { return r->numbers_key() == entry; });
@@ -93,8 +91,7 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
       st.stepIds.push_back(id);
       continue;
     }
-    // An AviUtl2 script. It runs each frame on the layer's image.
-    if (aviutl_is(path)) {
+    if (kind == FxKind::AviUtl) {
       const auto found =
           std::find_if(st.aviutl.begin(), st.aviutl.end(),
                        [&](const auto& r) { return r->file == path; });
@@ -121,20 +118,7 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
       st.wide |= scripts.back()->wide;
       continue;
     }
-    // A splat effect. The point cloud applies it; see render/point_cloud.h.
-    if (std::filesystem::path(path).extension() == ".mjs") continue;
-    // .am is AbsentMotion's own motion that moves the layer; see
-    // absent_motion.h. .json is Filament's settings for the stage; see
-    // viewer_settings.h. .mat is a custom 3D Filament material on solids.
-    if (const std::string ext =
-            std::filesystem::path(path).extension().generic_string();
-        ext == ".am" || ext == ".json" || ext == ".mat")
-      continue;
-    // A solid's shape. The layer's image is laid on the solid, not run through
-    // an effect; see thing_fx_solid.
-    if (solid_is(path)) continue;
-    // A file that moves the solid's points; see thing_fx_points.
-    if (points_is(path)) continue;
+    if (!fx_is_gpu_shader(kind)) continue;
     ScreenFx* built = screen_built(s, st, entry);
     const bool ok = built->interop || (built->isCompute && built->computeProg);
     if (ok) {
@@ -895,10 +879,7 @@ void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
                    ScreenNumbers numbers, ScreenTextures textures) {
   bool hasExternal = false;
   for (const std::string& entry : script_files(files)) {
-    if (entry == "none") continue;
-    const std::string path = fx_entry_path(entry);
-    if (worker_fx_is(path) || aviutl_is(path) || vision_fx_is(path) ||
-        ae_plugin_is(path)) {
+    if (fx_is_external_step(fx_kind(entry))) {
       hasExternal = true;
       break;
     }

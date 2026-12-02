@@ -32,6 +32,7 @@
 #include "document/kinds.h"
 #include "document/values.h"
 #include "shelf/shelf_folders.h"
+#include "stage/layer_effects/fx_kind.h"
 #include "stage/effects/viewer_settings.h"
 
 namespace motolii {
@@ -78,31 +79,14 @@ DocScript* doc_script_of(Doc& d, const std::string& file, bool runs) {
   // Checked already. This must come first, because the code below opens the
   // file.
   if (s.stamp >= 0 && s.seen == files_changed()) return &s;
-  const std::string ext =
-      std::filesystem::path(file).extension().generic_string();
-  // Files that are drawn as effects, or only named by their parameters, and not
-  // run as scripts. These are WGSL and ISF shaders, three.js effects, see
-  // engine/community/three/three_isf.cpp, solid shapes, see
-  // engine/community/three/solid_three.cpp, and AviUtl2 scripts, which AviUtl's
-  // own Lua runs, see engine/community/aviutl/aviutl_fx.h. A .mjs file is a
-  // PlayCanvas splat effect whose parameters are its attributes, see
-  // engine/community/playcanvas/splatfx.h.
-  const bool screen = ext == ".wgsl" || isf_is(file) || ext == ".mjs" ||
-                      ext == ".mat" || three_is(file) || tgpu_is(file) ||
-                      solid_is(file) || aviutl_is(file) || ae_plugin_is(file) ||
-                      vision_fx_is(file) || worker_fx_is(file);
-  // AbsentMotion's own motion. Its parameters are in the head of the file, and
-  // AbsentMotion's C++ code moves the layer, see
-  // engine/community/absent_motion/absent_motion.h.
-  const bool absent = ext == ".am";
-  // An After Effects file. Its slots are its parameters, see
-  // engine/community/after_effects/lottie_slots.h.
-  const bool lottie = ext == ".json" || ext == ".lot";
+  const FxKind kind = fx_kind(file);
+  const bool screen = fx_is_screen_entry(kind);
+  const bool absent = kind == FxKind::AbsentMotion;
+  const bool lottie = kind == FxKind::Json;
   s.seen = files_changed();
   std::error_code wrong;
   const long long stamp =
-      (long long)std::filesystem::last_write_time(
-          aviutl_is(file) ? aviutl_path(file) : fx_source(file), wrong)
+      (long long)std::filesystem::last_write_time(fx_disk_path(file), wrong)
           .time_since_epoch()
           .count();
   // Keep the loaded script when the file can no longer be read.
@@ -113,17 +97,17 @@ DocScript* doc_script_of(Doc& d, const std::string& file, bool runs) {
     s.viewer = lottie && viewer_is(file);
     // A duplicated expression such as "repeater~2.js" reads its parameters from
     // the original file, see doc_fx_duplicate.
-    s.stamp = stamp, s.seen = files_changed(),
-    s.parameters =
-        ext == ".mjs"       ? SplatEffect(file).parameters()
-        : s.viewer          ? viewer_parameters(file)
-        : lottie            ? lottie_parameters(file)
-        : ae_plugin_is(file) ? ae_plugin_parameters(file)
-        : vision_fx_is(file) ? vision_fx_parameters(file)
-        : worker_fx_is(file) ? worker_fx_parameters(file)
-        : ext == ".mat"      ? script_parameters(fx_source(file))
-                             : script_parameters(screen ? isf_file(file)
-                                                        : fx_source(file));
+    s.stamp = stamp, s.seen = files_changed();
+    if (!fx_runtime_parameters(file, s.parameters)) {
+      s.parameters =
+          kind == FxKind::Splat    ? SplatEffect(file).parameters()
+          : s.viewer               ? viewer_parameters(file)
+          : lottie                 ? lottie_parameters(file)
+          : kind == FxKind::Material ? script_parameters(fx_source(file))
+                                   : script_parameters(
+                                         screen ? isf_file(file)
+                                                : fx_source(file));
+    }
     // Apply the values the effect comes with, where its own declarations show
     // none, see shelves/effects/sources/fx_first.sh.
     if (screen) script_first(file, s.parameters);
@@ -181,7 +165,7 @@ DocScript* doc_script_of(Doc& d, const std::string& file, bool runs) {
     // A .css file is read, not run here: community/css plays it on a text's
     // letters (doc_expressions_lay), with the pen's HTML when it is beside it.
     // Its letters may each have their own opacity.
-    if (ext == ".css") {
+    if (std::filesystem::path(file).extension() == ".css") {
       std::filesystem::path html = fx_source(file);
       s.css = read_text(html),
       s.html = read_text(html.replace_extension(".html")), s.clears = true;

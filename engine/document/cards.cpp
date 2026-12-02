@@ -36,6 +36,7 @@
 #include "document/scripts/scripts.h"
 #include "document/undo.h"
 #include "shelf/shelf_folders.h"
+#include "stage/layer_effects/fx_kind.h"
 #include "stage/layer_effects/layer_fx.h"
 #include "stage/render/gltf_model.h"
 
@@ -162,9 +163,7 @@ std::string doc_fx_title(const std::string& name) {
   // Strip instance-ID prefix before any path operations.
   const std::string path = fx_entry_path(name);
   if (path != name) return doc_fx_title(path);
-  if (ae_plugin_is(path)) return ae_plugin_title(path);
-  if (vision_fx_is(path)) return vision_fx_title(path);
-  if (worker_fx_is(path)) return worker_fx_title(path);
+  if (const std::string rt = fx_runtime_title(path); !rt.empty()) return rt;
   if (const auto pack = doc_vism_pack(path)) return pack->name;
   if (const std::string source = fx_source(name); source != name) {
     // An effect duplicated from another (`Glow~2.fs`): title of source + number.

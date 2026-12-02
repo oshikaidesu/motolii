@@ -27,6 +27,7 @@
 #include "document/scripts/expressions.h"
 #include "document/scripts/scripts.h"
 #include "shelf/shelf_folders.h"
+#include "stage/layer_effects/fx_kind.h"
 #include "stage/layer_effects/layer_fx.h"
 
 namespace motolii {
@@ -202,26 +203,21 @@ std::string doc_fx_values_id(Doc& d, const std::string& entry) {
   if (id.empty()) return "";
   if (vism_pack_is(file)) return id;
   if (doc_expression(d, file)) return "";
-  // As thing_effects (layer_fx.cpp) chooses what it builds as a shader.
-  const std::string ext =
-      std::filesystem::path(file).extension().generic_string();
-  return aviutl_is(file) || ext == ".mjs" || ext == ".am" || ext == ".json" ||
-                 solid_is(file)
+  const FxKind k = fx_kind(file);
+  return k == FxKind::AviUtl || k == FxKind::Splat ||
+                 k == FxKind::AbsentMotion || k == FxKind::Json ||
+                 k == FxKind::Solid
              ? ""
              : id;
 }
 
 bool doc_fx_files(const std::vector<std::string>& list) {
-  // These file types are not effect files. A splat effect belongs to the point
-  // cloud's own look. The motion of AbsentMotion moves the layer; see
-  // engine/community/absent_motion/absent_motion.h.
-  // Filament's own settings belong to the stage.
   return std::any_of(list.begin(), list.end(), [](const std::string& w) {
     if (const auto pack = doc_vism_pack(w))
       return doc_fx_files(pack->steps);
-    const std::string ext =
-        std::filesystem::path(w).extension().generic_string();
-    return ext != ".mjs" && ext != ".am" && ext != ".json" && ext != ".mat";
+    const FxKind k = fx_kind(w);
+    return k != FxKind::Splat && k != FxKind::AbsentMotion &&
+           k != FxKind::Json && k != FxKind::Material;
   });
 }
 std::vector<std::string> doc_fx_steps_with_ids(Doc& d, int layer) {
@@ -294,17 +290,15 @@ bool doc_fx(Doc& d, int layer, double at, bool most, Canvas2DFx& fx,
   // Expressions lay copies and are not drawn.
   for (const std::string& w :
        doc_fx_drawn(d, doc_fx_expand(doc_fx_list(d, layer)))) {
-    // The file is resolved as a canvas layer's own file is, see doc_match. An
-    // effect put on again uses its own file, see fx_source.
-    if (ae_plugin_is(w) ? !std::filesystem::exists(w)
-                        : !std::filesystem::is_regular_file(
-                              aviutl_is(w) ? aviutl_path(w) : fx_source(w)))
+    const FxKind k = fx_kind(w);
+    if (!fx_exists(w)) {
       ok = false, why = "there is no such file: " + w;
-    // The ISF effect is converted to WGSL once and cached; see isf.cpp.
-    else if (!ae_plugin_is(w) && !vision_fx_is(w) && !worker_fx_is(w) &&
-             std::filesystem::path(fx_source(w)).extension() != ".mat" &&
-             isf_file(w).empty())
-      ok = false, why = "the ISF effect could not be made WGSL: " + w;
+    } else if (fx_is_gpu_shader(k) && isf_file(w).empty()) {
+      const std::string detail = fx_trouble_message(w);
+      ok = false;
+      why = detail.empty() ? ("the shader effect could not be built: " + w)
+                           : (w + ": " + detail);
+    }
   }
   // Carry the path operators at their extreme magnitudes. place_canvas bends
   // the real path by these and fits the image to where the bent outline

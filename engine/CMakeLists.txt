@@ -510,6 +510,7 @@ endif()
 
 # A layer's own effect stack.
 add_library(motolii_stage_layer_effects STATIC
+  stage/layer_effects/fx_kind.cpp
   stage/layer_effects/layer_fx.cpp
   stage/layer_effects/layer_fx_place.cpp
   stage/layer_effects/layer_points.cpp)

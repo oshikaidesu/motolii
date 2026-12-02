@@ -30,6 +30,7 @@
 #include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"
 #include "document/evaluate/value_at.h"
+#include "stage/layer_effects/fx_kind.h"
 #include "document/scripts/expressions.h"
 
 namespace motolii {
@@ -676,6 +677,45 @@ TEST(Cards, PixelEffectsExposeCompositeFoldAndDefaultOpacityIsOne) {
   const std::string line2 =
       cardsLayer.substr(at2, cardsLayer.find(';', at2) - at2);
   EXPECT_NE(line2.find("a1b2c3:effect_mask_layer"), std::string::npos) << line2;
+}
+
+TEST(Cards, FxKindUnifiedContractCoversEveryRuntimeAndPrefix) {
+  EXPECT_EQ(fx_kind(""), FxKind::None);
+  EXPECT_EQ(fx_kind("none"), FxKind::None);
+  EXPECT_EQ(fx_kind("a1b2c3:blur.wgsl"), FxKind::Wgsl);
+  EXPECT_EQ(fx_kind("glow.fs"), FxKind::Isf);
+  EXPECT_EQ(fx_kind("a1b2c3:toy.glsl"), FxKind::Isf);
+  EXPECT_EQ(fx_kind("toy.frag"), FxKind::Isf);
+  EXPECT_EQ(fx_kind("toy.fsh"), FxKind::Isf);
+  EXPECT_EQ(fx_kind("river.hydra"), FxKind::Isf);
+  EXPECT_EQ(fx_kind("shader.tgpu.js"), FxKind::TypeGpu);
+  EXPECT_EQ(fx_kind("a1b2c3:fluids.tsl.js"), FxKind::Worker);
+  EXPECT_EQ(fx_kind("sim.webgpu.js"), FxKind::Worker);
+  EXPECT_EQ(fx_kind("sim.ts"), FxKind::Worker);
+  EXPECT_EQ(fx_kind("filter.py"), FxKind::Worker);
+  EXPECT_EQ(fx_kind("fx.anm2"), FxKind::AviUtl);
+  EXPECT_EQ(fx_kind("seg.vision"), FxKind::Vision);
+  EXPECT_EQ(fx_kind("Glow.plugin"), FxKind::AePlugin);
+  EXPECT_EQ(fx_kind("splat.mjs"), FxKind::Splat);
+  EXPECT_EQ(fx_kind("move.am"), FxKind::AbsentMotion);
+  EXPECT_EQ(fx_kind("anim.json"), FxKind::Json);
+  EXPECT_EQ(fx_kind("pbr.mat"), FxKind::Material);
+  EXPECT_EQ(fx_kind("sketch.js"), FxKind::Script);
+
+  // Every GPU shader & external step is classified consistently as a screen
+  // entry, while external steps route identically on layers and Layer 0 stage.
+  for (FxKind k : {FxKind::Wgsl, FxKind::Isf, FxKind::Three, FxKind::TypeGpu}) {
+    EXPECT_TRUE(fx_is_gpu_shader(k));
+    EXPECT_FALSE(fx_is_external_step(k));
+    EXPECT_TRUE(fx_is_screen_entry(k));
+  }
+  for (FxKind k :
+       {FxKind::Worker, FxKind::AviUtl, FxKind::Vision, FxKind::AePlugin}) {
+    EXPECT_FALSE(fx_is_gpu_shader(k));
+    EXPECT_TRUE(fx_is_external_step(k));
+    EXPECT_TRUE(fx_is_screen_entry(k));
+  }
+  EXPECT_FALSE(fx_is_screen_entry(FxKind::Script));
 }
 
 }  // namespace
