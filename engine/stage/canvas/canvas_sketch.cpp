@@ -8,7 +8,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -125,6 +127,7 @@ bool sketch_masked(const std::vector<double>& o) {
 // textAlign and textBaseline values in the header.
 tvg::Paint* sketch_words(Canvas2D* d, const double* p, const double* q,
                          const double* end) {
+  if (!d || d->sketchFont.empty()) return nullptr;
   // The text encoded as UTF-8.
   std::string words;
   for (const double* c = q + 6; c < end; ++c) {
@@ -200,6 +203,7 @@ tvg::Paint* sketch_words(Canvas2D* d, const double* p, const double* q,
 tvg::Paint* sketch_bitmap(
     Canvas2D* d, const double* p, const double* q,
     std::vector<std::shared_ptr<std::vector<uint8_t>>>& held) {
+  if (!d) return nullptr;
   std::lock_guard<std::mutex> hold(d->sketchPicsLock);
   const auto pic = d->sketchPics.find((int)q[6]);
   const uint32_t w = (uint32_t)q[7], h = (uint32_t)q[8];
@@ -267,11 +271,15 @@ void sketch_bitmaps(Canvas2D* d, Script* run, const std::vector<double>& o) {
   }
 }
 
-}  // namespace
-
-void sketch_draw(Canvas2D* d, const std::vector<double>& o) {
+// Builds ThorVG paints from `o` and delivers completed scenes to `flush`.
+// When `batch` is true, large frames are split to stay within Metal command
+// buffer limits (unless destination-out/in masks require a single scene).
+void sketch_replay(
+    Canvas2D* d, const std::vector<double>& o, bool batch,
+    const std::function<void(
+        tvg::Scene*, bool,
+        std::vector<std::shared_ptr<std::vector<uint8_t>>>&)>& flush) {
   if (o.empty()) return;
-  d->sketchScene->remove();
   bool wipe = o[0] != 0.0;
   // Bitmap pixels that ThorVG reads in place, so they must stay alive until it
   // has drawn.
@@ -279,7 +287,7 @@ void sketch_draw(Canvas2D* d, const std::vector<double>& o) {
   std::vector<ClipEntry> activeClips;
   std::vector<tvg::Scene*> isolation;
   tvg::Scene* layer = tvg::Scene::gen();
-  const bool cutting = sketch_masked(o);
+  const bool cutting = !batch || sketch_masked(o);
   const auto close_isolation = [&](double alpha, double blend) {
     if (isolation.empty()) return;
     tvg::Scene* outside = isolation.back();
@@ -296,19 +304,10 @@ void sketch_draw(Canvas2D* d, const std::vector<double>& o) {
       outside->add(layer), layer = outside;
     }
   };
-  // Draws what has been collected so far and empties the scene. A sketch can
-  // paint very many shapes in one frame, for example when it replays a whole
-  // painting from the start. Metal's command buffers hold a limited number of
-  // commands and the program stops if that is exceeded, so the work is
-  // submitted in batches. A mask must see everything before it, so a frame
-  // using destination-out or destination-in is not split.
   const auto out_now = [&] {
     while (!isolation.empty()) close_isolation(255.0, 0.0);
-    d->sketchScene->add(layer);
-    d->canvas->update();
-    d->canvas->draw(wipe), d->stale = true, wipe = false;
-    d->canvas->sync();
-    d->sketchScene->remove();
+    flush(layer, wipe, pics);
+    wipe = false;
     pics.clear();
     layer = nullptr;
   };
@@ -394,6 +393,73 @@ void sketch_draw(Canvas2D* d, const std::vector<double>& o) {
     }
   }
   out_now();
+}
+
+}  // namespace
+
+void sketch_draw(Canvas2D* d, const std::vector<double>& o) {
+  if (o.empty()) return;
+  d->sketchScene->remove();
+  sketch_replay(
+      d, o, true,
+      [&](tvg::Scene* layer, bool wipe,
+          std::vector<std::shared_ptr<std::vector<uint8_t>>>&) {
+        d->sketchScene->add(layer);
+        d->canvas->update();
+        d->canvas->draw(wipe), d->stale = true;
+        d->canvas->sync();
+        d->sketchScene->remove();
+      });
+}
+
+std::shared_ptr<const ImagePixels> sketch_rasterize(
+    Canvas2D* d, Script* run, const std::vector<double>& o, int maxSide) {
+  if (!run || o.empty()) return nullptr;
+  const int fw = run->width(), fh = run->height();
+  if (fw <= 0 || fh <= 0) return nullptr;
+  const int limit = std::max(1, maxSide);
+  const float fit = std::min(1.f, (float)limit / (float)std::max(fw, fh));
+  const int bw = std::max(1, (int)std::lround((float)fw * fit));
+  const int bh = std::max(1, (int)std::lround((float)fh * fit));
+  const float density = std::max(0.01f, run->density());
+  const float scale = ((float)bw / (float)fw) / density;
+  static std::once_flag tvgOnce;
+  std::call_once(tvgOnce, [] { tvg::Initializer::init(0); });
+  std::vector<uint32_t> pix((size_t)bw * (size_t)bh, 0);
+  tvg::SwCanvas* cv = tvg::SwCanvas::gen();
+  if (cv->target(pix.data(), (uint32_t)bw, (uint32_t)bw, (uint32_t)bh,
+                 tvg::ColorSpace::ABGR8888S) != tvg::Result::Success) {
+    delete cv;
+    return nullptr;
+  }
+  tvg::Scene* root = tvg::Scene::gen();
+  root->scale(scale);
+  if (cv->add(root) != tvg::Result::Success) {
+    tvg::Paint::rel(root);
+    delete cv;
+    return nullptr;
+  }
+  bool ok = false;
+  sketch_replay(
+      d, o, false,
+      [&](tvg::Scene* layer, bool,
+          std::vector<std::shared_ptr<std::vector<uint8_t>>>&) {
+        root->add(layer);
+        cv->update();
+        ok = cv->draw(true) == tvg::Result::Success &&
+             cv->sync() == tvg::Result::Success;
+        root->remove();
+      });
+  delete cv;
+  if (!ok) return nullptr;
+  auto img = std::make_shared<ImagePixels>();
+  img->w = fw;
+  img->h = fh;
+  img->bufW = bw;
+  img->bufH = bh;
+  img->rgba.resize(pix.size() * 4);
+  std::memcpy(img->rgba.data(), pix.data(), img->rgba.size());
+  return img;
 }
 
 Canvas2D* sketch_canvas(Stage& s, std::shared_ptr<Script> run,

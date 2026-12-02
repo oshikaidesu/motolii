@@ -33,6 +33,7 @@
 
 #include "community/script_runner/script_runner.h"
 #include "stage/canvas/canvas_cache.h"
+#include "stage/canvas/image_pixels.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -40,6 +41,12 @@ namespace motolii {
 // Draws the commands in `o` onto the canvas of `d`. Nothing is drawn if `o` is
 // empty. The canvas is cleared first when o[0] is nonzero.
 void sketch_draw(Canvas2D* d, const std::vector<double>& o);
+// Rasterizes a 2D sketch's paint commands `o` onto a CPU RGBA buffer (longest
+// side capped at `maxSide` px) so script queries can read live sketch layers.
+// `d` may be null for headless rasterization without a stage canvas.
+std::shared_ptr<const ImagePixels> sketch_rasterize(
+    Canvas2D* d, Script* run, const std::vector<double>& o,
+    int maxSide = 512);
 // Creates the canvas for a sketch layer and places it on the stage. `run` is
 // the script that runs the sketch, `fontFile` is the font used for text, `high`
 // is passed on to place_canvas, `lay` is the layer name and `fx` the canvas

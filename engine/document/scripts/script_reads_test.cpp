@@ -323,5 +323,62 @@ TEST(ScriptReadsDoc, Sketch2DExposesTrackParamsToCardsAndDraw) {
   EXPECT_TRUE(found);
 }
 
+TEST(ScriptReadsDoc, LiveP5SketchSupportsTraceContoursBlobsAndSampleImage) {
+  MiniDoc doc;
+  TempJs sketch(
+      "blob_source_2d",
+      "function setup() {\n"
+      "  createCanvas(200, 200);\n"
+      "  pixelDensity(1);\n"
+      "}\n"
+      "function draw() {\n"
+      "  background(0);\n"
+      "  noStroke();\n"
+      "  fill(255);\n"
+      "  const dx = frameCount * 2;\n"
+      "  circle(50 + dx, 60, 40);\n"
+      "  circle(150, 140, 36);\n"
+      "}\n");
+  doc.Say(1, "kind", "image");
+  doc.Say(1, "name", "Blobs");
+  doc.Say(1, "file", sketch.path.generic_string().c_str());
+
+  TempJs reader("blob_reader_expr", R"js(
+    function each(i, n, t, k) {
+      const L = layer("Blobs");
+      const tr = L.traceContours(0.45, 0.01, t);
+      const blobs = tr.blobs.slice().sort((a, b) => a.cy - b.cy);
+      const px = L.sample([50, 60], [1, 1], true, t);
+      const out = [
+        blobs.length,
+        blobs.length > 0 ? blobs[0].cx : -1,
+        blobs.length > 0 ? blobs[0].area : 0,
+        px[0],
+      ];
+      return { x: out[i] };
+    }
+  )js");
+  doc.Say(2, "kind", "shape");
+  doc.Say(2, "script", reader.path.generic_string().c_str());
+
+  DocScript* sc = doc_script_of(*doc.d, reader.path.generic_string());
+  ASSERT_NE(sc, nullptr);
+  ASSERT_NE(sc->run, nullptr);
+  ASSERT_TRUE(sc->run->ok()) << sc->run->trouble();
+
+  const auto c0 = doc_copies_laid(*doc.d, 2, 4, 0.0);
+  ASSERT_EQ(c0.size(), 4u);
+  EXPECT_DOUBLE_EQ(c0[0].x, 2.0);        // 2 circles detected by OpenCV
+  EXPECT_NEAR(c0[1].x, 0.25, 0.03);      // circle at x=50/200 = 0.25
+  EXPECT_GT(c0[2].x, 0.01);              // non-trivial blob area
+  EXPECT_GT(c0[3].x, 0.9);               // white pixel sampled at (50, 60)
+
+  const auto c1 = doc_copies_laid(*doc.d, 2, 4, 0.5);  // frame ~30 -> dx=60 -> x=110/200=0.55
+  ASSERT_EQ(c1.size(), 4u);
+  EXPECT_DOUBLE_EQ(c1[0].x, 2.0);
+  EXPECT_NEAR(c1[1].x, 0.55, 0.05);      // top blob tracked rightward cleanly!
+  EXPECT_LT(c1[3].x, 0.1);               // (50, 60) is now black background
+}
+
 }  // namespace
 }  // namespace motolii

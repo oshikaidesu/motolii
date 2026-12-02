@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -40,8 +41,10 @@
 #include "media/video_cv.h"
 #include "media/video_frames_for_scripts.h"
 #include "media/video_layer.h"
+#include "shelf/shelf_folders.h"
 #include <thorvg.h>
 
+#include "stage/canvas/canvas_sketch.h"
 #include "stage/canvas/image_pixels.h"
 #include "stage/canvas/path_operations.h"
 #include "stage/render/gltf_model.h"
@@ -212,13 +215,97 @@ std::shared_ptr<const ImagePixels> vector_layer_pixels(Doc& d, int layer) {
   return img;
 }
 
+// Rasterizes a 2D p5.js sketch layer at time `t` on CPU so script queries
+// (sampleImage, traceContours, motionFlow, track) work on live sketches.
+std::shared_ptr<const ImagePixels> sketch_layer_pixels(
+    Doc& d, int layer, const std::string& file, double t) {
+  static thread_local std::set<int> active;
+  if (!active.insert(layer).second) return nullptr;
+  struct Guard {
+    int id;
+    ~Guard() { active.erase(id); }
+  } guard{layer};
+
+  Canvas2D* drawn = nullptr;
+  Script* run = nullptr;
+  double seconds = 600.0, frames = 36000.0;
+  bool live = false;
+  uint64_t stamp = 0;
+  if (const auto found = d.on_stage.shown.find(layer);
+      found != d.on_stage.shown.end() && found->second.drawn &&
+      found->second.drawn->sketch && found->second.drawn->sketchRun &&
+      found->second.drawn->seconds > 0.f && found->second.drawn->frames > 0.f) {
+    drawn = found->second.drawn;
+    run = drawn->sketchRun.get();
+    seconds = drawn->seconds;
+    frames = drawn->frames;
+    live = drawn->sketchLive;
+    stamp = drawn->sketchLiveStamp;
+  } else if (file.size() >= 3 && file.compare(file.size() - 3, 3, ".js") == 0) {
+    DocSketch& sk = doc_scripts_kept(d).sketches[file];
+    if (!sk.ready) {
+      auto made = std::make_shared<Script>(
+          file, (doc_engine("third_party/js/p5") / "p5.min.js").generic_string(),
+          "");
+      if (made->flat()) {
+        doc_script_reads(d, *made);
+        sk.ready = std::move(made);
+      }
+    }
+    if (!sk.ready || !sk.ready->flat()) return nullptr;
+    run = sk.ready.get();
+    live = run->asks();
+  } else {
+    return nullptr;
+  }
+
+  const double start = doc_number(d, layer, "start", 0, 0);
+  const double since = t - start;
+  if (since < 0.0) return nullptr;
+  const double ownSec =
+      std::fmod(std::max(0.0, doc_own_time(d, layer, t, since)), seconds);
+  const int at = (int)(std::min((float)(ownSec / seconds * frames),
+                                (float)frames - 1.f) +
+                       1e-3f);
+
+  using Key = std::tuple<uintptr_t, int, uint64_t>;
+  const Key key{reinterpret_cast<uintptr_t>(run), at, live ? stamp : 0ull};
+  static std::mutex lock;
+  static std::map<Key, std::shared_ptr<const ImagePixels>> cache;
+  {
+    std::lock_guard<std::mutex> hold(lock);
+    if (const auto it = cache.find(key); it != cache.end()) return it->second;
+  }
+
+  std::vector<double> paints;
+  if (drawn) {
+    const double prevNow = drawn->sketchNow;
+    drawn->sketchNow = t;
+    paints = drawn->sketch(at, -1);
+    drawn->sketchNow = prevNow;
+  } else {
+    paints = live ? run->paints_live(at, t) : run->paints(at, -1);
+  }
+  auto img = sketch_rasterize(drawn, run, paints, 512);
+  if (!img) return nullptr;
+  {
+    std::lock_guard<std::mutex> hold(lock);
+    if (cache.size() > 32) cache.clear();
+    cache[key] = img;
+  }
+  return img;
+}
+
 // Returns the picture layer `layer` shows at second `t` as pixels, or null when
-// it has none to read (images, videos, and vector shapes/text).
+// it has none to read (images, sketches, videos, and vector shapes/text).
 const ImagePixels* layer_pixels(Doc& d, int layer, double t,
                                 std::shared_ptr<const ImagePixels>& keeps) {
   const std::string kind = doc_word(d, layer, "kind");
   const std::string file = doc_word(d, layer, "file");
-  if (kind == "image") return (keeps = image_pixels(file)).get();
+  if (kind == "image") {
+    if (auto pic = image_pixels(file)) return (keeps = std::move(pic)).get();
+    return (keeps = sketch_layer_pixels(d, layer, file, t)).get();
+  }
   if (kind == "shape" || kind == "text")
     return (keeps = vector_layer_pixels(d, layer)).get();
   double second = 0;
@@ -767,10 +854,11 @@ void doc_script_reads(Doc& d, Script& run) {
     if (!pic || pic->rgba.empty()) return out;
     const int pw = pic->bufW > 0 ? pic->bufW : pic->w;
     const int ph = pic->bufH > 0 ? pic->bufH : pic->h;
-    using Key = std::tuple<int, long long, int, int, int, int>;
+    using Key = std::tuple<uintptr_t, int, long long, int, int, int, int>;
     static std::mutex lock;
     static std::map<Key, Script::HostReads::TraceResult> cache;
-    const Key key{layer,
+    const Key key{reinterpret_cast<uintptr_t>(&d),
+                  layer,
                   std::llround(t * 60.0),
                   (int)std::lround(threshold * 1000.0),
                   (int)std::lround(epsilon * 10000.0),
