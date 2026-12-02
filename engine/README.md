@@ -60,7 +60,7 @@ does. There is no `.clangd` file; point clangd at it with `--compile-commands-di
 | `media/` | Everything read through GStreamer: video (`video_layer.h`, `video_datamosh.h`, `video_flash_check.h`), sound (`sound_level.h`, `sound_playback.h`), MIDI (`midi_notes.h`, `midi_roll.h`) and `gstreamer_file_source.h`. |
 | `motion/` | Motion: easing (`easing_curves.h`, `easing_names.h`, `easing_godot.h`) and Lottie motion solved by ThorVG (`lottie_motion.h`). |
 | `materials/` | Filament materials (`.mat`) and the `.glsl` they include, compiled by `materials/build.sh` with Filament's `matc`. |
-| `gpu/` | Our code inside Filament's WebGPU (Dawn) backend: the interop files, built within Filament's own build by `gpu/CMakeLists.txt`, and `thorvg_on_dawn.cpp`. |
+| `gpu/` | Motolii's primary Google Dawn host (`dawn_host.h`), pure Dawn fullscreen/3D depth compositor passes (`dawn_pass.h`), and legacy Filament WebGPU interop (`*_interop.*`, built inside Filament's build by `gpu/CMakeLists.txt`). |
 | `community/` | Adapters that run code from the net unchanged (table below). |
 | `deps/` | Scripts that fetch third-party code, and `deps/patches/` (see below). |
 | `tools/` | Our own build helpers: `build_lock.sh`, and `bundle_ffmpeg.sh` (the LGPL-only FFmpeg as a folder that runs from anywhere, for the app bundle). |
@@ -77,17 +77,15 @@ Each folder under `community/` runs code from one outside tool or site, as it is
 | `after_effects_plugin/` | Native After Effects plugins (`.plugin` / `.aex`) placed by the user in `ae_plugins/`, probed and rendered through an isolated `motolii_ae_worker` process backed by `aexlo` (`ae_plugin.h`, `ae_plugin_fx.h`, `ae_worker_proc.h`). |
 | `jolt/` | Rigid bodies moved by Jolt Physics as it is: boxes in one plane, told a mass and a force before each step of 1/60 s, with Jolt's own saved state to go on from any frame (`rigid_bodies.h`). |
 | `glsl/` | Shared real GLSL preprocessor (`#include`, `#if/#ifdef`) and AST reflector backed by Filament's bundled `glslang` (`glsl_frontend.h`). |
-| `p5js/` | p5.js shader compilation to ISF (`adapter_p5_shader.h`) and Filament `.mat` (`p5_material.h`) using `glsl_frontend`. The JS runtime shims live beside `p5.min.js` in `third_party/js/p5/stand/`. |
-| `three/` | three.js: solid shapes (`solid_three.h`), screen effects turned into ISF via `glsl_frontend` (`three_isf.h`), and pasted three.js Shading Language written as shelf files (`tsl_shelf.h`). |
-| `isf/` | ISF effects (`.fs`) compiled via `glslang` → SPIR-V → Dawn `Tint` → WGSL, plus the shared Dawn `Tint` WGSL AST/Sem frontend (`wgsl_frontend.h`) used for binding normalization, `frameRect` wrapping, fusion, and static analysis. |
-| `hydra/` | Hydra code, turned into GLSL by Hydra itself, then run as an ISF effect. |
+| `three/` | three.js 3D solid geometry generators (`solid_three.h`). WebGPU / TSL shaders run natively via `community/worker/` (`dawn.node`). |
+| `isf/` | ISF effects (`.fs`) compiled via `glslang` → SPIR-V → Dawn `Tint` → WGSL, plus the shared Dawn `Tint` WGSL AST/Sem frontend (`wgsl_frontend.h`). |
 | `playcanvas/` | PlayCanvas Gaussian-splat effects (`splatfx.h`). |
 | `sites/` | Code in the form it was posted on Dwitter, tixy.land, Turtletoy, Shadertoy, GLSL Sandbox or OpenProcessing, and subtitle files (ASS, SRT, LRC, WebVTT): recognised and handed to one of the above (`adapter_net.h`). |
 | `aviutl/` | AviUtl2 scripts, Lua and HLSL (`aviutl.h`). |
 | `subtitles/` | Subtitles and timed lyrics as they are written: FFmpeg tells them and writes SRT, LRC, WebVTT and the rest as ASS; libass draws ASS, karaoke and override tags included (`subtitles.h`). The sites adapter wraps a pasted file into a sketch that draws the moment asked. |
 | `css/` | The **only** Rust crate linked into `libmotolii.dylib` (built as a locked `staticlib` via Corrosion). Exposes 22 `extern "C"` functions across 4 C headers — `css.h` (Blitz/Stylo letter & Flexbox/Grid animations), `svg.h` (CSS-animated SVG for ThorVG), `text.h` (Parley/HarfRust/skrifa text layout & font metadata), and `sys_load.h` (`sysinfo` CPU/RAM load) — with zero callbacks into C++ and zero GPU/SQLite state. See [`../docs/ARCHITECTURE.md#language--ffi-boundaries`](../docs/ARCHITECTURE.md#language--ffi-boundaries). |
 | `absent_motion/` | AbsentMotion motion and text effects (`absent_motion.h`). |
-| `three_shading_language_to_shelf/` | Not C++: Node tools that fetch three.js Shading Language works, convert them to WGSL with three.js and write them as files under `../shelves/effects/`. Not part of the build. Its plain `.js` files (`three_builder.js`, `write_shelf_file.js`, `write_shelf_points.js`, `from_page.js`) are also read as they are by `three/tsl_shelf.cpp` when TSL is pasted in the app. |
+| `worker/` | Native external expression workers (`worker_fx.h`, `dawn_node_module.cpp`): runs WebGPU / Three.js TSL (`dawn.node` zero-copy `IOSurface`) and Python/AI workers over the shared Dawn intersection bus. |
 
 ## Layer order
 
@@ -95,9 +93,9 @@ A module may include only the modules it links to, and theirs (see Conventions).
 
 | Layer | Modules | What they are |
 |---|---|---|
-| 0 | `base`, `gpu`, `shelf`, `community/glsl`, `community/quickjs`, `community/absent_motion`, `community/hydra`, `community/subtitles`, `community/css` | Link to no other module. |
+| 0 | `base`, `gpu`, `shelf`, `community/glsl`, `community/quickjs`, `community/absent_motion`, `community/subtitles`, `community/css` | Link to no other module. |
 | 1 | `community/after_effects`, `community/playcanvas`, `community/sites`, `community/three`, `motion` | Adapters and motion built on layer-0 modules. |
-| 2 | `community/isf`, `community/p5js`, `stage/render` | The ISF/WGSL and p5.js adapters; drawing with Filament. |
+| 2 | `community/isf`, `stage/render` | The ISF/WGSL compiler; 3D drawing with Filament attached to `DawnHost`. |
 | 3 | `media`, `stage/effects` | Video, sound and MIDI; effects over the whole screen. |
 | 4 | `community/aviutl`, `community/after_effects_plugin`, `stage` | The AviUtl2 and After Effects plugin adapters; the frame handed to the app. |
 | 5 | `community/script_runner` | The shelves' JavaScript, above every adapter it hands code to. |
@@ -122,9 +120,8 @@ The rows come from the `target_link_libraries` lines in `CMakeLists.txt` and cha
 - Licences of everything are listed in [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
 
 Two kinds of boundary with other people's code, each confined to a few files so that a change on the other side is fixed
-in one place. An **interop** reaches into Filament's or Dawn's private internals: only `gpu/*_interop.*`. An **adapter**
-runs code from the net unchanged: only `community/sites/adapter*.h`, `community/p5js/adapter_p5_shader.h` and
-`document/scripts/import_adapter.h`.
+in one place. An **interop** reaches into Filament's private internals: only `gpu/*_interop.*`. An **adapter**
+runs code from the net unchanged: only `community/sites/adapter*.h` and `document/scripts/import_adapter.h`.
 
 ## Conventions
 

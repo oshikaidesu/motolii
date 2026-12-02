@@ -117,8 +117,11 @@ std::shared_ptr<ComputeProgram> screen_compute_compile(Stage& s,
                                                        const std::string& wgsl,
                                                        std::string& why) {
   why.clear();
-  WGPUDevice device = (WGPUDevice)interop::device(s.engine);
-  WGPUInstance instance = (WGPUInstance)interop::instance(s.engine);
+  WGPUDevice device =
+      s.dawn_device() ? s.dawn_device() : (WGPUDevice)interop::device(s.engine);
+  WGPUInstance instance = s.dawn_instance()
+                              ? s.dawn_instance()
+                              : (WGPUInstance)interop::instance(s.engine);
   if (!device || !instance) {
     why = "WebGPU device is unavailable for compute effects";
     return nullptr;
@@ -141,130 +144,115 @@ std::shared_ptr<ComputeProgram> screen_compute_compile(Stage& s,
   prog->stateCount = fx.computeStateCount;
   prog->stateStride = std::max(4u, fx.computeStateStride);
 
-  struct Validation {
-    std::atomic<bool> done{false};
-    bool ok = false;
-    std::string msg;
-  };
-  auto val = std::make_shared<Validation>();
-  auto* cb_holder = new std::shared_ptr<Validation>(val);
-
-  const std::string src = wgsl;
   const std::string mainEntry =
       fx.computeMainEntry.empty() ? "main" : fx.computeMainEntry;
   const bool wantStep = fx.hasStepEntry;
 
-  interop::on_driver(s.engine, [&] {
-    wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
+  wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
 
-    WGPUShaderSourceWGSL wgslDesc{};
-    wgslDesc.chain.sType = WGPUSType_ShaderSourceWGSL;
-    wgslDesc.code = {src.c_str(), WGPU_STRLEN};
-    WGPUShaderModuleDescriptor smDesc{};
-    smDesc.nextInChain = &wgslDesc.chain;
-    prog->module = wgpuDeviceCreateShaderModule(device, &smDesc);
+  WGPUShaderSourceWGSL wgslDesc{};
+  wgslDesc.chain.sType = WGPUSType_ShaderSourceWGSL;
+  wgslDesc.code = {wgsl.c_str(), WGPU_STRLEN};
+  WGPUShaderModuleDescriptor smDesc{};
+  smDesc.nextInChain = &wgslDesc.chain;
+  prog->module = wgpuDeviceCreateShaderModule(device, &smDesc);
 
-    std::vector<WGPUBindGroupLayoutEntry> entries;
-    {
-      WGPUBindGroupLayoutEntry e{};
-      e.binding = (uint32_t)prog->outBinding;
-      e.visibility = WGPUShaderStage_Compute;
-      e.storageTexture.access = prog->outAccess == 1
-                                    ? WGPUStorageTextureAccess_ReadWrite
-                                    : WGPUStorageTextureAccess_WriteOnly;
-      e.storageTexture.format = wgpu_storage_format(prog->outFormat);
-      e.storageTexture.viewDimension = WGPUTextureViewDimension_2D;
-      entries.push_back(e);
+  std::vector<WGPUBindGroupLayoutEntry> entries;
+  {
+    WGPUBindGroupLayoutEntry e{};
+    e.binding = (uint32_t)prog->outBinding;
+    e.visibility = WGPUShaderStage_Compute;
+    e.storageTexture.access = prog->outAccess == 1
+                                  ? WGPUStorageTextureAccess_ReadWrite
+                                  : WGPUStorageTextureAccess_WriteOnly;
+    e.storageTexture.format = wgpu_storage_format(prog->outFormat);
+    e.storageTexture.viewDimension = WGPUTextureViewDimension_2D;
+    entries.push_back(e);
+  }
+  if (prog->uniformBinding >= 0) {
+    WGPUBindGroupLayoutEntry e{};
+    e.binding = (uint32_t)prog->uniformBinding;
+    e.visibility = WGPUShaderStage_Compute;
+    e.buffer.type = WGPUBufferBindingType_Uniform;
+    entries.push_back(e);
+  }
+  if (prog->stateBinding >= 0) {
+    WGPUBindGroupLayoutEntry e{};
+    e.binding = (uint32_t)prog->stateBinding;
+    e.visibility = WGPUShaderStage_Compute;
+    e.buffer.type = prog->stateReadOnly ? WGPUBufferBindingType_ReadOnlyStorage
+                                        : WGPUBufferBindingType_Storage;
+    entries.push_back(e);
+  }
+  if (prog->inTexBinding >= 0) {
+    WGPUBindGroupLayoutEntry e{};
+    e.binding = (uint32_t)prog->inTexBinding;
+    e.visibility = WGPUShaderStage_Compute;
+    e.texture.sampleType = WGPUTextureSampleType_Float;
+    e.texture.viewDimension = WGPUTextureViewDimension_2D;
+    entries.push_back(e);
+  }
+  if (prog->inSamplerBinding >= 0) {
+    WGPUBindGroupLayoutEntry e{};
+    e.binding = (uint32_t)prog->inSamplerBinding;
+    e.visibility = WGPUShaderStage_Compute;
+    e.sampler.type = WGPUSamplerBindingType_Filtering;
+    entries.push_back(e);
+  }
+
+  WGPUBindGroupLayoutDescriptor bglDesc{};
+  bglDesc.entryCount = entries.size();
+  bglDesc.entries = entries.data();
+  prog->bgl = wgpuDeviceCreateBindGroupLayout(device, &bglDesc);
+
+  WGPUPipelineLayoutDescriptor plDesc{};
+  plDesc.bindGroupLayoutCount = 1;
+  plDesc.bindGroupLayouts = &prog->bgl;
+  prog->pl = wgpuDeviceCreatePipelineLayout(device, &plDesc);
+
+  if (prog->module && prog->pl) {
+    WGPUComputePipelineDescriptor cpDesc{};
+    cpDesc.layout = prog->pl;
+    cpDesc.compute.module = prog->module;
+    cpDesc.compute.entryPoint = {mainEntry.c_str(), WGPU_STRLEN};
+    prog->mainPipe = wgpuDeviceCreateComputePipeline(device, &cpDesc);
+
+    if (wantStep) {
+      WGPUComputePipelineDescriptor spDesc{};
+      spDesc.layout = prog->pl;
+      spDesc.compute.module = prog->module;
+      spDesc.compute.entryPoint = {"step", WGPU_STRLEN};
+      prog->stepPipe = wgpuDeviceCreateComputePipeline(device, &spDesc);
     }
-    if (prog->uniformBinding >= 0) {
-      WGPUBindGroupLayoutEntry e{};
-      e.binding = (uint32_t)prog->uniformBinding;
-      e.visibility = WGPUShaderStage_Compute;
-      e.buffer.type = WGPUBufferBindingType_Uniform;
-      entries.push_back(e);
-    }
-    if (prog->stateBinding >= 0) {
-      WGPUBindGroupLayoutEntry e{};
-      e.binding = (uint32_t)prog->stateBinding;
-      e.visibility = WGPUShaderStage_Compute;
-      e.buffer.type = prog->stateReadOnly ? WGPUBufferBindingType_ReadOnlyStorage
-                                          : WGPUBufferBindingType_Storage;
-      entries.push_back(e);
-    }
-    if (prog->inTexBinding >= 0) {
-      WGPUBindGroupLayoutEntry e{};
-      e.binding = (uint32_t)prog->inTexBinding;
-      e.visibility = WGPUShaderStage_Compute;
-      e.texture.sampleType = WGPUTextureSampleType_Float;
-      e.texture.viewDimension = WGPUTextureViewDimension_2D;
-      entries.push_back(e);
-    }
-    if (prog->inSamplerBinding >= 0) {
-      WGPUBindGroupLayoutEntry e{};
-      e.binding = (uint32_t)prog->inSamplerBinding;
-      e.visibility = WGPUShaderStage_Compute;
-      e.sampler.type = WGPUSamplerBindingType_Filtering;
-      entries.push_back(e);
-    }
+  }
 
-    WGPUBindGroupLayoutDescriptor bglDesc{};
-    bglDesc.entryCount = entries.size();
-    bglDesc.entries = entries.data();
-    prog->bgl = wgpuDeviceCreateBindGroupLayout(device, &bglDesc);
-
-    WGPUPipelineLayoutDescriptor plDesc{};
-    plDesc.bindGroupLayoutCount = 1;
-    plDesc.bindGroupLayouts = &prog->bgl;
-    prog->pl = wgpuDeviceCreatePipelineLayout(device, &plDesc);
-
-    if (prog->module && prog->pl) {
-      WGPUComputePipelineDescriptor cpDesc{};
-      cpDesc.layout = prog->pl;
-      cpDesc.compute.module = prog->module;
-      cpDesc.compute.entryPoint = {mainEntry.c_str(), WGPU_STRLEN};
-      prog->mainPipe = wgpuDeviceCreateComputePipeline(device, &cpDesc);
-
-      if (wantStep) {
-        WGPUComputePipelineDescriptor spDesc{};
-        spDesc.layout = prog->pl;
-        spDesc.compute.module = prog->module;
-        spDesc.compute.entryPoint = {"step", WGPU_STRLEN};
-        prog->stepPipe = wgpuDeviceCreateComputePipeline(device, &spDesc);
-      }
+  struct ScopeRes {
+    bool ok = false;
+    std::string msg;
+  } res;
+  WGPUPopErrorScopeCallbackInfo cb{};
+  cb.mode = WGPUCallbackMode_WaitAnyOnly;
+  cb.callback = [](WGPUPopErrorScopeStatus status, WGPUErrorType type,
+                   WGPUStringView message, void* user, void*) {
+    auto* r = static_cast<ScopeRes*>(user);
+    r->ok = (status == WGPUPopErrorScopeStatus_Success &&
+             type == WGPUErrorType_NoError);
+    if (!r->ok && message.data) {
+      r->msg.assign(message.data, message.length == WGPU_STRLEN
+                                      ? std::strlen(message.data)
+                                      : message.length);
     }
+  };
+  cb.userdata1 = &res;
+  WGPUFutureWaitInfo wait_info{};
+  wait_info.future = wgpuDevicePopErrorScope(device, cb);
+  const WGPUWaitStatus ws =
+      wgpuInstanceWaitAny(instance, 1, &wait_info, 5'000'000'000ull);
 
-    WGPUPopErrorScopeCallbackInfo cb{};
-    cb.mode = WGPUCallbackMode_AllowProcessEvents;
-    cb.callback = [](WGPUPopErrorScopeStatus, WGPUErrorType type,
-                     WGPUStringView message, void* user, void*) {
-      auto* holder = static_cast<std::shared_ptr<Validation>*>(user);
-      auto& v = **holder;
-      v.ok = type == WGPUErrorType_NoError;
-      if (!v.ok && message.data) {
-        v.msg.assign(message.data, message.length == WGPU_STRLEN
-                                       ? std::strlen(message.data)
-                                       : message.length);
-      }
-      v.done.store(true, std::memory_order_release);
-      delete holder;
-    };
-    cb.userdata1 = cb_holder;
-    wgpuDevicePopErrorScope(device, cb);
-    for (int i = 0; i < 40000 && !val->done.load(std::memory_order_acquire);
-         ++i) {
-      wgpuInstanceProcessEvents(instance);
-      if (!val->done.load(std::memory_order_acquire))
-        std::this_thread::sleep_for(std::chrono::microseconds(50));
-    }
-  });
-  s.engine->flushAndWait();
-
-  if (!val->done.load(std::memory_order_acquire) || !val->ok ||
-      !prog->mainPipe) {
-    why = !val->done.load(std::memory_order_acquire)
+  if (ws != WGPUWaitStatus_Success || !res.ok || !prog->mainPipe) {
+    why = ws != WGPUWaitStatus_Success
               ? "compute shader validation timed out"
-              : (val->msg.empty() ? "compute pipeline creation failed"
-                                  : val->msg);
+              : (res.msg.empty() ? "compute pipeline creation failed" : res.msg);
     return nullptr;
   }
   return prog;

@@ -691,7 +691,6 @@ TEST(Cards, FxKindUnifiedContractCoversEveryRuntimeAndPrefix) {
   EXPECT_EQ(fx_kind("a1b2c3:toy.glsl"), FxKind::Isf);
   EXPECT_EQ(fx_kind("toy.frag"), FxKind::Isf);
   EXPECT_EQ(fx_kind("toy.fsh"), FxKind::Isf);
-  EXPECT_EQ(fx_kind("river.hydra"), FxKind::Isf);
   EXPECT_EQ(fx_kind("shader.tgpu.js"), FxKind::TypeGpu);
   EXPECT_EQ(fx_kind("a1b2c3:fluids.tsl.js"), FxKind::Worker);
   EXPECT_EQ(fx_kind("sim.webgpu.js"), FxKind::Worker);
@@ -722,7 +721,7 @@ TEST(Cards, FxKindUnifiedContractCoversEveryRuntimeAndPrefix) {
   EXPECT_FALSE(fx_is_screen_entry(FxKind::Script));
 }
 
-TEST(Cards, LiveParamEvaluatesHydraClosureAtArbitraryTimeAndReportsTrouble) {
+TEST(Cards, BrokenIsfShaderReportsUnifiedTroubleMessage) {
   const std::filesystem::path dir =
       std::filesystem::temp_directory_path() / "motolii_vst_live_param_test";
   std::error_code ec;
@@ -736,48 +735,6 @@ TEST(Cards, LiveParamEvaluatesHydraClosureAtArbitraryTimeAndReportsTrouble) {
   }
   EXPECT_EQ(isf_file(broken.generic_string()), "");
   EXPECT_FALSE(fx_trouble_message(broken.generic_string()).empty());
-
-  // Live Hydra JS closure evaluates per frame at any time (even t = 100s)
-  // without static keyframe or GLSL LUT baking.
-  const auto hydraDirs = doc_folders("extensions/hydra");
-  if (!hydraDirs.empty() &&
-      std::filesystem::exists(hydraDirs.back() / "src" / "generator-factory.js",
-                              ec)) {
-    const std::filesystem::path river = dir / "live_osc.hydra";
-    {
-      std::ofstream(river) << "osc(10, 0.1, () => Math.sin(time) * 3).out(o0)\n";
-    }
-    const LiveParamFn live = isf_live_param(river.generic_string());
-    ASSERT_TRUE(static_cast<bool>(live));
-    double v0 = -99.0, vHalfPi = -99.0, v100 = -99.0, vStatic = 42.0;
-    EXPECT_TRUE(live("offset0", LiveParamInput{0.0, nullptr, 0}, v0));
-    EXPECT_NEAR(v0, 0.0, 1e-5);
-    EXPECT_TRUE(
-        live("offset0", LiveParamInput{1.57079632679, nullptr, 0}, vHalfPi));
-    EXPECT_NEAR(vHalfPi, 3.0, 1e-4);
-    EXPECT_TRUE(live("offset0", LiveParamInput{100.0, nullptr, 0}, v100));
-    EXPECT_NEAR(v100, std::sin(100.0) * 3.0, 1e-4);
-    // Static parameters return false so host/default value stays untouched.
-    EXPECT_FALSE(live("frequency0", LiveParamInput{1.5, nullptr, 0}, vStatic));
-    EXPECT_DOUBLE_EQ(vStatic, 42.0);
-
-    // Audio-reactive Hydra closure (`a.fft[0..3]`) receives live FFT sidechain
-    // bands without any static baking or audio-specific shader codegen.
-    const std::filesystem::path audioRiver = dir / "audio_osc.hydra";
-    {
-      std::ofstream(audioRiver)
-          << "osc(10, 0.1, () => 1 + a.fft[0] * 2 + a.fft[1] * 4).out(o0)\n";
-    }
-    const LiveParamFn audioLive = isf_live_param(audioRiver.generic_string());
-    ASSERT_TRUE(static_cast<bool>(audioLive));
-    const float quiet[4] = {0.f, 0.f, 0.f, 0.f};
-    const float beat[4] = {0.5f, 0.25f, 0.f, 0.f};
-    double vQuiet = -1.0, vBeat = -1.0;
-    EXPECT_TRUE(audioLive("offset0", LiveParamInput{0.0, quiet, 4}, vQuiet));
-    EXPECT_NEAR(vQuiet, 1.0, 1e-5);
-    EXPECT_TRUE(audioLive("offset0", LiveParamInput{0.0, beat, 4}, vBeat));
-    EXPECT_NEAR(vBeat, 3.0, 1e-5);
-  }
 
   std::filesystem::remove_all(dir, ec);
 }

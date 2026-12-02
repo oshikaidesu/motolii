@@ -13,7 +13,6 @@
 #include <string>
 
 #include "base/file_read.h"
-#include "community/p5js/p5_material.h"
 #include "community/quickjs/script.h"
 #include "community/script_runner/script_natives.h"
 #include "community/script_runner/script_runner.h"
@@ -22,45 +21,6 @@
 #include "shelf/shelf_folders.h"
 
 namespace motolii {
-namespace {
-
-JSValue compile_p5_shader(JSContext* cx, JSValueConst, int argc,
-                          JSValueConst* argv) {
-  const char* v = argc > 0 ? JS_ToCString(cx, argv[0]) : nullptr;
-  const char* f = argc > 1 ? JS_ToCString(cx, argv[1]) : nullptr;
-  const std::string vert = v ? v : "";
-  const std::string frag = f ? f : "";
-  if (v) JS_FreeCString(cx, v);
-  if (f) JS_FreeCString(cx, f);
-
-  static const std::string kToneKeep =
-      read_text(doc_engine("materials/tone_keep.glsl"));
-  P5MaterialBuild built;
-  std::string why;
-  if (!p5_build_filament_material(vert, frag, kToneKeep, built, why))
-    std::fprintf(stderr, "p5 shader compile failed: %s\n", why.c_str());
-
-  JSValue res = JS_NewObject(cx);
-  JSValue names = JS_NewArray(cx);
-  for (size_t i = 0; i < built.uniforms.size(); ++i) {
-    const auto& u = built.uniforms[i];
-    JSValue item = JS_NewObject(cx);
-    JS_SetPropertyStr(cx, item, "name",
-                      JS_NewStringLen(cx, u.name.data(), u.name.size()));
-    JS_SetPropertyStr(cx, item, "type",
-                      JS_NewStringLen(cx, u.type.data(), u.type.size()));
-    JS_SetPropertyStr(cx, item, "count", JS_NewInt32(cx, u.count));
-    JS_SetPropertyStr(cx, item, "size", JS_NewInt32(cx, u.size));
-    JS_SetPropertyUint32(cx, names, (uint32_t)i, item);
-  }
-  JS_SetPropertyStr(cx, res, "names", names);
-  JS_SetPropertyStr(
-      cx, res, "text",
-      JS_NewStringLen(cx, built.materialText.data(), built.materialText.size()));
-  return res;
-}
-
-}  // namespace
 
 void setup_p5_sketch(JSContext* cx, const std::string& src,
                      const std::string& code, const std::string& form,
@@ -141,9 +101,6 @@ void setup_p5_sketch(JSContext* cx, const std::string& src,
                     JS_NewCFunction(cx, image_read, "__image_read", 1));
   JS_SetPropertyStr(cx, g, "__jobs",
                     JS_NewCFunction(cx, jobs_run, "__jobs", 0));
-  JS_SetPropertyStr(
-      cx, g, "__motolii_compile_p5_shader",
-      JS_NewCFunction(cx, compile_p5_shader, "__motolii_compile_p5_shader", 2));
   {
     // User-configurable limits parsed from script header directives (`0` = unlimited).
     auto readInt = [&](const char* key, int fallback) {

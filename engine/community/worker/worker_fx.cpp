@@ -1248,7 +1248,8 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
 
   const size_t px_bytes = (size_t)rw * rh * 4;
   const bool want_depth = r.desc.outputs_depth;
-  const bool has_wgpu = interop::device(s.engine) != nullptr;
+  const bool has_wgpu =
+      s.dawn_device() != nullptr || interop::device(s.engine) != nullptr;
   const bool want_direct = r.desc.supports_direct_shader && has_wgpu;
   const bool want_gpu =
       !want_direct && r.desc.supports_gpu_surface && worker_gpu_supported() &&

@@ -41,8 +41,10 @@ namespace {
 void desk_marks(Stage& s, Live* l, int i) {
   const auto k = s.desk;
 
-  void *device = interop::device(s.engine),
-       *instance = interop::instance(s.engine);
+  void *device = s.dawn_device() ? (void*)s.dawn_device()
+                                 : interop::device(s.engine),
+       *instance = s.dawn_instance() ? (void*)s.dawn_instance()
+                                     : interop::instance(s.engine);
   const int s_w = s.w, s_h = s.h;
   interop::on_driver(s.engine, [l, i, k, device, instance, s_w, s_h] {
     auto& canvas = reinterpret_cast<tvg::WgCanvas*&>(l->marks[i]);

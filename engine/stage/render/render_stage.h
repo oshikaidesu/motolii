@@ -109,6 +109,11 @@ struct Stage {
   int w, h;
   std::shared_ptr<DawnHost> dawn;
   filament::Engine* engine;
+  WGPUDevice dawn_device() const { return dawn ? dawn->device() : nullptr; }
+  WGPUInstance dawn_instance() const {
+    return dawn ? dawn->instance() : nullptr;
+  }
+  WGPUQueue dawn_queue() const { return dawn ? dawn->queue() : nullptr; }
   filament::Renderer* renderer;
   filament::Scene* scene;
   filament::View* view;

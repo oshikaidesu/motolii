@@ -104,12 +104,12 @@ Each external format runs on its upstream compiler or runtime; specification aut
 |---|---|---|
 | WGSL (`.wgsl`) | Parsed, rebound, analyzed, and fused via Dawn `Tint` AST/Sem, then executed natively on WebGPU. Non-UI uniform types (`mat4x4`, arrays, nested structs) pass straight through to Dawn. | `engine/community/isf/wgsl_frontend.cpp`, `engine/stage/effects/screen_read.cpp`, `engine/stage/effects/screen_fuse.cpp` |
 | ISF (`.fs`) & Web GLSL (Shadertoy, GLSL Sandbox, twigl, Bonzomatic) | Compiled via Filament's bundled `glslang` → SPIR-V → Dawn `Tint` → WGSL. | `engine/community/isf/`, `engine/community/sites/` |
-| p5.js (2D & WEBGL) & Three.js scenes | Executed in QuickJS-ng on upstream `p5.min.js` / `three.core.js`. Custom GLSL (`shader()`, `ShaderMaterial` / Three.js effects) is reflected via `glslang` AST (`glsl_frontend`, `p5_material`, `three_isf`) and compiled by Filament `matc` or Dawn. | `engine/community/glsl/`, `engine/community/p5js/`, `engine/community/three/`, `engine/third_party/js/p5/stand/` |
-| three.js solids & TSL (`shelves/solids/*.js`) | Evaluated in QuickJS-ng (`solid_three.cpp`); TSL converted to WGSL via Three.js `WGSLNodeBuilder`. | `engine/community/three/`, `engine/community/three_shading_language_to_shelf/` |
+| WebGPU / Three.js TSL (`.webgpu.js`, `.tsl.js`) | Executed natively on Google Dawn (`dawn.node`) with zero-copy `IOSurface` textures and shared camera/depth/audio/mesh intersection bus. | `engine/gpu/dawn_host.h`, `engine/community/worker/`, `shelves/runners/dawn_webgpu_runner.mjs` |
+| p5.js (2D & WEBGL) & Three.js solids | Executed in QuickJS-ng on upstream `p5.min.js` / `three.core.js` (`solid_three.cpp` for 3D solid geometry). | `engine/community/three/`, `engine/third_party/js/p5/stand/` |
 | AviUtl2 (`.anm2`, `.obj2`) | Lua runs in LuaJIT with engine-backed `obj` APIs; embedded HLSL compiles via `glslang` (HLSL) → SPIR-V → Dawn `Tint` AST → WGSL. | `engine/community/aviutl/` |
 | After Effects expressions & plugins (`.plugin`, `.aex`) | Expressions run on precompiled `lottie-web` bytecode in QuickJS-ng; native plugins run out-of-process via `motolii_ae_worker` ([aexlo](https://github.com/potistudio/aexlo)). | `engine/community/after_effects/`, `engine/community/after_effects_plugin/` |
 | CSS `@keyframes` & Animated SVG | Evaluated natively by Firefox's **Stylo** engine (via Blitz in Rust) and drawn by **ThorVG** on Dawn. | `engine/community/css/` |
-| PlayCanvas Splat / Hydra / Subtitles | PlayCanvas splat shaders compile via `filamat`; Hydra compiles via Hydra JS → ISF; ASS/SRT/LRC/VTT render via FFmpeg + `libass`. | `engine/community/playcanvas/`, `engine/community/hydra/`, `engine/community/subtitles/` |
+| PlayCanvas Splat / Subtitles | PlayCanvas splat shaders compile via `filamat`; ASS/SRT/LRC/VTT render via FFmpeg + `libass`. | `engine/community/playcanvas/`, `engine/community/subtitles/` |
 | Recipes & Expressions (`shelves/create/`, `expressions/`, `relations/`) | Executed in QuickJS-ng (with `d3-force-3d` and Jolt Physics where referenced). | `engine/community/script_runner/`, `engine/community/jolt/` |
 
 ## Media I/O
@@ -143,7 +143,6 @@ Both bundled (`shelves/`) and user folders are resolved through `doc_folders` (`
 | `skins/` | — | `skin/theme.dart` (`ColorTheme.skinNames`) |
 | `behaviours/` | `document/scripts/recipes.h` | — |
 | `workspaces/` | — | `workspace/workspace.dart` |
-| `extensions/hydra/` | `document/scripts/import_adapter.h`, `community/hydra/hydra_isf.cpp` | — |
 | `engine/third_party/wordnet_ja/` | `entry/calls_find.cpp` (`find_english`) | — |
 | `engine/third_party/noto_sans_jp/` | `stage/canvas/canvas_renderables.h` (`type_fallback`) | `workspace/dock/fonts/fonts_shelf.dart` |
 | `engine/third_party/gflanguages/` | — | `workspace/dock/fonts/fonts_controller.dart` (`samples.json`) |

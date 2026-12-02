@@ -33,7 +33,6 @@
 #include "base/cache_folder.h"
 #include "base/file_read.h"
 #include "base/hash.h"
-#include "community/hydra/hydra_isf.h"
 #include "community/isf/isf_translate.h"
 #include "community/quickjs/tgpu_compile.h"
 #include "community/sites/site_adapter.h"
@@ -165,52 +164,12 @@ std::string isf_trouble(const std::string& asked) {
   return why == isf_why.end() ? "" : why->second;
 }
 
-LiveParamFn isf_live_param(const std::string& asked) {
-  const std::string file = fx_source(asked);
-  std::string ext = std::filesystem::path(file).extension().generic_string();
-  for (char& c : ext) c = (char)std::tolower((unsigned char)c);
-  if (ext != ".hydra" && ext != ".js") return {};
-  std::error_code missing;
-  const auto when = std::filesystem::last_write_time(file, missing);
-  const auto size = std::filesystem::file_size(file, missing);
-  if (missing) return {};
-  const std::string text = read_text(file);
-  if (ext == ".js" && adapter_form(text) != "hydra") return {};
-  const std::string key =
-      file + "|" +
-      std::to_string((long long)when.time_since_epoch().count()) + "|" +
-      std::to_string(size);
-  static std::mutex liveLock;
-  static std::map<std::string, std::shared_ptr<HydraLive>> liveCache;
-  std::shared_ptr<HydraLive> live;
-  {
-    std::lock_guard<std::mutex> hold(liveLock);
-    if (auto it = liveCache.find(key); it != liveCache.end()) {
-      live = it->second;
-    } else {
-      const auto dirs = doc_folders("extensions/hydra");
-      const std::string hydraDir =
-          dirs.empty() ? "" : dirs.back().generic_string();
-      std::string why;
-      live = hydra_live_open(hydraDir, text, why);
-      liveCache[key] = live;
-    }
-  }
-  if (!live) return {};
-  return [live](const std::string& name, const LiveParamInput& in,
-                double& out) {
-    return hydra_live_eval(*live, name, in.time, in.fft, in.fftCount, out);
-  };
-}
+LiveParamFn isf_live_param(const std::string& /*asked*/) { return {}; }
 bool isf_is(const std::string& asked) {
   const std::string file = fx_source(asked);
   std::string ext = std::filesystem::path(file).extension().generic_string();
   for (char& c : ext) c = (char)std::tolower((unsigned char)c);
-  if (ext == ".fs" || ext == ".glsl" || ext == ".frag" || ext == ".fsh" ||
-      ext == ".hydra")
-    return true;
-  if (ext == ".js" && adapter_form(read_text(file)) == "hydra") return true;
-  return false;
+  return ext == ".fs" || ext == ".glsl" || ext == ".frag" || ext == ".fsh";
 }
 // See isf.h. Conversions are cached by the file's path, modification time and
 // size.
@@ -289,24 +248,7 @@ std::string isf_file(const std::string& asked) {
       return isf_fallback(file, "could not write shader cache");
     return built[key] = isf_built(file, out);
   }
-  std::string text = read_text(file);
-  std::string lowerExt =
-      std::filesystem::path(file).extension().generic_string();
-  for (char& c : lowerExt) c = (char)std::tolower((unsigned char)c);
-  if (lowerExt == ".hydra" ||
-      (lowerExt == ".js" && adapter_form(text) == "hydra")) {
-    const auto dirs = doc_folders("extensions/hydra");
-    const std::string hydraDir =
-        dirs.empty() ? "" : dirs.back().generic_string();
-    std::string hydraOut;
-    std::vector<HydraParameter> hydraParams;
-    if (!hydra_isf(hydraDir, text, 10.0, hydraOut, hydraParams, why)) {
-      std::fprintf(stderr, "the Hydra effect %s is not taken: %s\n",
-                   file.c_str(), why.substr(0, 600).c_str());
-      return built[key] = isf_fallback(file, why);
-    }
-    text = std::move(hydraOut);
-  }
+  const std::string text = read_text(file);
   const std::string stem = std::filesystem::path(file).stem().generic_string();
   // The file's own vertex shader, if there is one beside it.
   const std::string vertex =

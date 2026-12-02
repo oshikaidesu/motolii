@@ -16,9 +16,7 @@
 #include "base/default_font.h"
 #include "base/file_read.h"
 #include "base/hash.h"
-#include "community/hydra/hydra_isf.h"
 #include "community/isf/isf.h"
-#include "community/p5js/adapter_p5_shader.h"
 #include "community/quickjs/script.h"
 #include "community/script_runner/script_runner.h"
 #include "community/sites/adapter_net.h"
@@ -42,43 +40,6 @@
 namespace motolii {
 
 namespace {
-
-// Writes the animated parameters of imported code as keyframes on the layer
-// that carries the effect `fx`, so that the user can edit them. A straight line
-// needs only two keyframes; any other motion gets one keyframe per sample,
-// HYDRA_STEP seconds apart.
-void doc_door_keys(Doc& d, int layer, const std::string& fx,
-                   const std::vector<HydraParameter>& moving) {
-  for (const HydraParameter& k : moving) {
-    if (k.keys.empty()) continue;
-    const std::string name = doc_screen_parameter(fx, k.name);
-    if (adapter_line(k.keys))
-      doc_key(d, layer, name.c_str(), 0, k.keys[0]),
-          doc_key(d, layer, name.c_str(), ADAPTER_LINE_ENDS,
-                  adapter_line_end(k.keys));
-    else
-      for (size_t i = 0; i < k.keys.size(); ++i)
-        doc_key(d, layer, name.c_str(), (double)i * HYDRA_STEP, k.keys[i]);
-  }
-}
-
-// Extracts the shader of a p5.js sketch as an effect stored beside the sketch,
-// as a .fs file and a .vs file. Returns the text of the .fs file. Returns an
-// empty string when the sketch has no usable shader; `why` is then set if the
-// sketch has a shader that cannot be used.
-std::string doc_p5_shaded(const std::filesystem::path& file,
-                          std::vector<HydraParameter>& moving,
-                          std::string& why) {
-  Script run(file.generic_string(),
-             (doc_engine("third_party/js/p5") / "p5.min.js").generic_string());
-  const std::string got = run.said("__shaded_take(30)");
-  std::string fs, vs;
-  if (!run.ok()) return why = run.trouble(), "";
-  if (got.empty() || !adapter_p5_shader(got, fs, vs, moving, why)) return "";
-  std::ofstream(std::filesystem::path(file).replace_extension(".fs")) << fs;
-  std::ofstream(std::filesystem::path(file).replace_extension(".vs")) << vs;
-  return fs;
-}
 
 // Creates or updates one part of a three.js scene as a solid layer. The mesh is
 // written as a .glb file beside the script, the material comes from the scene,
@@ -155,44 +116,6 @@ std::string doc_three_saved(Doc& d, const std::filesystem::path& file) {
   }
   for (const int t : gone) doc_remove(d, t);
   d.act.together = together;
-  doc_acted(d);
-  return "";
-}
-
-// Called when Hydra code is saved. Converts it to an ISF effect again and
-// re-creates the keyframes of its animated parameters on every layer that uses
-// the effect. Returns the reason the code cannot run, or an empty string.
-std::string doc_hydra_saved(Doc& d, const std::filesystem::path& file,
-                            const std::string& text) {
-  std::string why, isf;
-  std::vector<HydraParameter> moving;
-  if (!hydra_isf(doc_folders("extensions/hydra").back().generic_string(),
-                 adapter_page(text), 30.0, isf, moving, why))
-    return why;
-  const std::string made =
-      std::filesystem::path(file).replace_extension(".fs").generic_string();
-  std::ofstream(made) << isf;
-  doc_act(d);
-  for (const int t : doc_layers(d))
-    if (doc_word(d, t, "fx").find(made) != std::string::npos)
-      doc_door_keys(d, t, made, moving);
-  doc_acted(d);
-  return "";
-}
-
-// Called when the code of a p5.js sketch whose shader is an effect is saved.
-// Extracts the effect again and re-creates its keyframes on every layer that
-// uses it. Returns the reason the code cannot run, or an empty string.
-std::string doc_p5_shaded_saved(Doc& d, const std::filesystem::path& file) {
-  std::string why;
-  std::vector<HydraParameter> moving;
-  if (doc_p5_shaded(file, moving, why).empty()) return why;
-  const std::string made =
-      std::filesystem::path(file).replace_extension(".fs").generic_string();
-  doc_act(d);
-  for (const int t : doc_layers(d))
-    if (doc_word(d, t, "fx").find(made) != std::string::npos)
-      doc_door_keys(d, t, made, moving);
   doc_acted(d);
   return "";
 }
@@ -328,23 +251,11 @@ int doc_door(Doc& d, const std::string& said, int picked) {
     doc_fx_file(d, layer, file.generic_string().c_str(), d.stage->now);
     return doc_acted(d) ? layer : 0;
   }
-  const bool hydra = form == "hydra",
-             shader = hydra || form == "shadertoy" || form == "sandbox" ||
+  const bool shader = form == "shadertoy" || form == "sandbox" ||
                       form == "twigl" || form == "bonzomatic";
-  std::vector<HydraParameter> moving;
-  // Hydra code is converted to an ISF effect and stored in that form. The
-  // converter is hydra_isf.cpp.
-  if (hydra) {
-    std::string why, isf;
-    if (!hydra_isf(doc_folders("extensions/hydra").back().generic_string(),
-                   text, 30.0, isf, moving, why))
-      return d.error = why, 0;
-    text = isf;
-  }
   if (!shader && !script_is_sketch(told))
     return d.error = "this is not code that Motolii can read", 0;
-  // Hydra code is stored converted, even when it came from the shelf.
-  const std::filesystem::path file = stored(shader ? ".fs" : ".js", !hydra);
+  const std::filesystem::path file = stored(shader ? ".fs" : ".js");
   const std::string name = adapter_name(form);
   // The pictures and data that the code loads are copied from the place it came
   // from to beside the stored file.
@@ -357,30 +268,13 @@ int doc_door(Doc& d, const std::string& said, int picked) {
     std::filesystem::copy_file(
         from, to / name, std::filesystem::copy_options::skip_existing, wrong);
   }
-  // The Hydra code as it was written is kept beside the converted effect. The
-  // Create tab lists this file under Code.
-  if (hydra)
-    std::ofstream(file.parent_path() /
-                  (file.stem().generic_string() + ".hydra"))
-        << came;
-  // A p5.js sketch that paints its canvas with a shader is imported as that
-  // shader, an effect like any other, and not as an image of its output.
-  std::string shaded;
-  if (form.empty() && adapter_has(told, "hader(") &&
-      (shaded = doc_p5_shaded(file, moving, why)).empty() && !why.empty())
-    return d.error = why, 0;
-  const std::string fx = shaded.empty() ? file.generic_string()
-                                        : std::filesystem::path(file)
-                                              .replace_extension(".fs")
-                                              .generic_string();
-  const bool effect = shader || !shaded.empty();
+  const std::string fx = file.generic_string();
+  const bool effect = shader;
   // Begin the undo step.
   doc_act(d);
   int layer = 0;
   // An effect that reads an input image goes on the selected layer.
-  if (effect &&
-      adapter_has(shaded.empty() ? adapter_isf(text) : shaded, "inputImage") &&
-      picked) {
+  if (effect && adapter_has(adapter_isf(text), "inputImage") && picked) {
     if (doc_fx_file(d, picked, fx.c_str(), d.stage->now)) layer = picked;
     // An effect that makes its own pixels becomes a rectangle layer stretched
     // over the canvas.
@@ -430,11 +324,6 @@ int doc_door(Doc& d, const std::string& said, int picked) {
     // Any other p5.js sketch becomes an image layer fitted to the canvas.
   } else if ((layer = doc_add(d, "image", file.generic_string().c_str())))
     doc_say(d, layer, "name", name.c_str()), doc_fit(d, layer, "fit");
-  // What moves in the code becomes keyframes, so that it can be edited.
-  if (layer && !moving.empty()) {
-    doc_evaluate(d, d.stage->now);
-    doc_door_keys(d, layer, fx, moving);
-  }
   return doc_acted(d) ? layer : 0;
 }
 
@@ -450,22 +339,13 @@ std::string doc_code_saved(Doc& d, const std::string& file) {
       std::filesystem::path(file).extension().generic_string();
   const std::string text = read_text(file);
   const bool three = ext == ".js" && adapter_form(text) == "three";
-  const bool shaded =
-      ext == ".js" &&
-      std::filesystem::exists(
-          std::filesystem::path(file).replace_extension(".vs"), wrong);
   if (!wrong && stamp != seen) {
     seen = stamp, why.clear();
-    if (ext == ".hydra")
-      why = doc_hydra_saved(d, file, text);
-    else if (three)
-      why = doc_three_saved(d, file);
-    else if (shaded)
-      why = doc_p5_shaded_saved(d, file);
+    if (three) why = doc_three_saved(d, file);
   }
   ++files_changed();
   doc_files_moved(d);
-  if (ext == ".js" && !three && !shaded) doc_sketch_written(d, file);
+  if (ext == ".js" && !three) doc_sketch_written(d, file);
   doc_match(d);
   // An ISF effect that is half typed keeps being drawn as it was last built,
   // and the reason is reported (see community/isf/isf.cpp). The reason is
