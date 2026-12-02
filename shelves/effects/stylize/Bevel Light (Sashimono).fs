@@ -200,27 +200,26 @@
 #define frag_color gl_FragColor
 #define u_size RENDERSIZE
 #define u_pass PASSINDEX
-#define u_time clip_time
-#define u_frame (clip_time * 60.0)
+#define u_time TIME
+#define u_frame (TIME * 60.0)
 #define u_fps 60.0
-#define u_duration clip_length
+#define u_duration DURATION
 #define u_object vec4(0.0, 0.0, RENDERSIZE)
 #define u_origin (RENDERSIZE * 0.5)
 #define u_content vec4(0.0, 0.0, RENDERSIZE)
 #define u_pixel_scale 1.0
-#define texelFetch(t, p, l) texelFetch(t, ivec2((p).x, textureSize(t, 0).y - 1 - (p).y), l)
 vec4 sm_prev_texture(vec2 uv) {
-    if (PASSINDEX == 1) return texture(isf_img_sm_pass0, uv);
-    if (PASSINDEX == 2) return texture(isf_img_sm_pass1, uv);
-    if (PASSINDEX == 3) return texture(isf_img_sm_pass2, uv);
-    if (PASSINDEX == 4) return texture(isf_img_sm_pass3, uv);
+    if (PASSINDEX == 1) return texture(sm_pass0, uv);
+    if (PASSINDEX == 2) return texture(sm_pass1, uv);
+    if (PASSINDEX == 3) return texture(sm_pass2, uv);
+    if (PASSINDEX == 4) return texture(sm_pass3, uv);
     return texture(inputImage, uv);
 }
 vec4 sm_prev_texelFetch(ivec2 p, int l) {
-    if (PASSINDEX == 1) return texelFetch(isf_img_sm_pass0, p, l);
-    if (PASSINDEX == 2) return texelFetch(isf_img_sm_pass1, p, l);
-    if (PASSINDEX == 3) return texelFetch(isf_img_sm_pass2, p, l);
-    if (PASSINDEX == 4) return texelFetch(isf_img_sm_pass3, p, l);
+    if (PASSINDEX == 1) return texelFetch(sm_pass0, p, l);
+    if (PASSINDEX == 2) return texelFetch(sm_pass1, p, l);
+    if (PASSINDEX == 3) return texelFetch(sm_pass2, p, l);
+    if (PASSINDEX == 4) return texelFetch(sm_pass3, p, l);
     return texelFetch(inputImage, p, l);
 }
 ivec2 sm_prev_textureSize(int l) { return textureSize(inputImage, l); }
@@ -823,13 +822,13 @@ float fine_height(vec2 uv) {
 vec3 fine_lit(vec3 under, vec3 light, float k) {
     int count = fine_count();
     float strength = surface_scale / u_pixel_scale;
-    float heights[10][10];
+    float heights[100];
     for (int y = 0; y < count + 2; ++y) {
         for (int x = 0; x < count + 2; ++x) {
             // 四隅は傾きに使わない
             if ((x == 0 || x == count + 1) && (y == 0 || y == count + 1)) continue;
             vec2 offset = (vec2(float(x - 1), float(y - 1)) + 0.5) / float(count) - 0.5;
-            heights[y][x] = fine_height(v_uv + offset / u_size);
+            heights[y * 10 + x] = fine_height(v_uv + offset / u_size);
         }
     }
     vec3 sum = vec3(0.0);
@@ -839,8 +838,8 @@ vec3 fine_lit(vec3 under, vec3 light, float k) {
             vec2 offset = (vec2(float(x - 1), float(y - 1)) + 0.5) / float(count) - 0.5;
             float weight = clamp(measure_at(v_uv + offset / u_size) + 0.5, 0.0, 1.0);
             if (weight <= 0.0) continue;
-            float gx = (heights[y][x + 1] - heights[y][x - 1]) * 0.5;
-            float gy = (heights[y + 1][x] - heights[y - 1][x]) * 0.5;
+            float gx = (heights[y * 10 + (x + 1)] - heights[y * 10 + (x - 1)]) * 0.5;
+            float gy = (heights[(y + 1) * 10 + x] - heights[(y - 1) * 10 + x]) * 0.5;
             vec3 normal = normalize(vec3(-gx * strength, -gy * strength, 1.0));
             sum += lit_color(under, shade(normal, light, k)) * weight;
             taken += weight;

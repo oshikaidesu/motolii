@@ -171,16 +171,16 @@ float nearestNodeIndex(float x)	{
 	float	rightX = max(startPt.x, endPt.x) * RENDERSIZE.x;
 	
 	if (x < leftX)
-		return 0;
+		return 0.0;
 	else if (x > rightX)
-		return lineCount - 1;
+		return lineCount - 1.0;
 	
 	//	if there are two nodes, the distance between them is the total width
 	//	if there are three nodes, the distance between them is half the total width
 	//	etc, etc
 	float	totalNormLength = abs(startPt.x - endPt.x);
 	
-	float	distanceBetweenNodes = totalNormLength * RENDERSIZE.x / (lineCount - 1);
+	float	distanceBetweenNodes = totalNormLength * RENDERSIZE.x / (lineCount - 1.0);
 	
 	float	nearestNode = (x - leftX) / distanceBetweenNodes;
 	
@@ -203,7 +203,7 @@ float nearestXForNodeIndex(int i)	{
 	//	etc, etc
 	float	totalNormLength = abs(startPt.x - endPt.x);
 	
-	float	distanceBetweenNodes = totalNormLength * RENDERSIZE.x / (lineCount - 1);
+	float	distanceBetweenNodes = totalNormLength * RENDERSIZE.x / (lineCount - 1.0);
 	
 	float	nearestNode = float(i);
 	
@@ -226,7 +226,7 @@ float nearestYForNodeIndex(int i)	{
 	//	etc, etc
 	float	totalNormLength = abs(startPt.y - endPt.y);
 	
-	float	distanceBetweenNodes = totalNormLength * RENDERSIZE.y / (lineCount - 1);
+	float	distanceBetweenNodes = totalNormLength * RENDERSIZE.y / (lineCount - 1.0);
 	
 	float	nearestNode = float(i);
 	

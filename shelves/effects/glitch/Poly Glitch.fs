@@ -51,7 +51,7 @@
 
 
 const float MaxPointCount = 5.0;
-float divisions = 1.0 / sizeSpread;
+float divisions;
 
 
 
@@ -125,7 +125,8 @@ vec4 ColorForPtIndex(vec2 index1, vec2 index2, float sizeAmount, float theSeed, 
 
 
 
-void main() {	
+void main() {
+  divisions = 1.0 / sizeSpread;	
 	vec4		result = vec4(0.0);
 	vec2		thisPoint = vv_FragNormCoord - vec2(0.5);
 	float		inSpread = sizeSpread;

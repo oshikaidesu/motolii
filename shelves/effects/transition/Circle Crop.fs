@@ -50,9 +50,9 @@ vec4 getToColor(vec2 inUV)	{
 // Author: fkuteken
 // ported by gre from https://gist.github.com/fkuteken/f63e3009c1143950dee9063c3b83fb88
 
-float ratio = RENDERSIZE.x/RENDERSIZE.y;
-vec2 ratio2 = vec2(1.0, 1.0 / ratio);
-float s = pow(2.0 * abs(progress - 0.5), 3.0);
+float ratio;
+vec2 ratio2;
+float s;
 
 vec4 transition(vec2 p) {
   float dist = length((vec2(p) - 0.5) * ratio2);
@@ -66,5 +66,8 @@ vec4 transition(vec2 p) {
 
 
 void main()	{
+  ratio = RENDERSIZE.x / RENDERSIZE.y;
+  ratio2 = vec2(1.0, 1.0 / ratio);
+  s = pow(2.0 * abs(progress - 0.5), 3.0);
 	gl_FragColor = transition(isf_FragNormCoord.xy);
 }

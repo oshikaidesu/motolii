@@ -75,16 +75,16 @@ in vec2 texCoord;
 
 const float MIN_AMOUNT = -0.16;
 const float MAX_AMOUNT = 1.5;
-float amount = progress * (MAX_AMOUNT - MIN_AMOUNT) + MIN_AMOUNT;
+float amount;
 
 const float PI = 3.141592653589793;
 
 const float scale = 512.0;
 const float sharpness = 3.0;
 
-float cylinderCenter = amount;
+float cylinderCenter;
 // 360 degrees * amount
-float cylinderAngle = 2.0 * PI * amount;
+float cylinderAngle;
 
 const float cylinderRadius = 1.0 / PI / 2.0;
 
@@ -255,5 +255,8 @@ vec4 transition(vec2 p) {
 
 
 void main()	{
+  amount = progress * (MAX_AMOUNT - MIN_AMOUNT) + MIN_AMOUNT;
+  cylinderCenter = amount;
+  cylinderAngle = 2.0 * PI * amount;
 	gl_FragColor = transition(isf_FragNormCoord.xy);
 }

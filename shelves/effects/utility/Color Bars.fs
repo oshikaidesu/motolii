@@ -17,8 +17,7 @@
 	]
 	
 }*/
-
-
+#version 300 es
 
 const vec4 topColorsArray[9]= vec4[9](
 	vec4(0.412, 0.412, 0.412, 1.0),

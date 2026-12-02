@@ -47,7 +47,7 @@ vec4 getToColor(vec2 inUV)	{
 // Author: 0gust1
 // License: MIT
 
-float nQuick = clamp(zoom_quickness,0.2,1.0);
+float nQuick;
 
 vec2 zoom(vec2 uv, float amount) {
   return 0.5 + ((uv - 0.5) * (1.0-amount));	
@@ -64,5 +64,6 @@ vec4 transition (vec2 uv) {
 
 
 void main()	{
+  nQuick = clamp(zoom_quickness, 0.2, 1.0);
 	gl_FragColor = transition(isf_FragNormCoord.xy);
 }

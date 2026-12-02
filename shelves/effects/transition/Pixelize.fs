@@ -64,9 +64,9 @@ vec4 getToColor(vec2 inUV)	{
 // forked from https://gist.github.com/benraziel/c528607361d90a072e98
 
 
-float d = min(progress, 1.0 - progress);
-float dist = steps>0 ? ceil(d * float(steps)) / float(steps) : d;
-vec2 squareSize = 2.0 * dist / vec2(squaresMin);
+float d;
+float dist;
+vec2 squareSize;
 
 vec4 transition(vec2 uv) {
   vec2 p = dist>0.0 ? (floor(uv / squareSize) + 0.5) * squareSize : uv;
@@ -76,5 +76,8 @@ vec4 transition(vec2 uv) {
 
 
 void main()	{
+  d = min(progress, 1.0 - progress);
+  dist = steps > 0.0 ? ceil(d * float(steps)) / float(steps) : d;
+  squareSize = 2.0 * dist / vec2(squaresMin);
 	gl_FragColor = transition(isf_FragNormCoord.xy);
 }

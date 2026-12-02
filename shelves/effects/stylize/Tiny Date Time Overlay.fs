@@ -246,32 +246,32 @@ ivec4 charsFor4Digit(float val, bool decimals)	{
 
 uint charCodeForDateByIndex(vec3 d, uint tIndex, bool monthFirst)	{
 	//	The first element of the vector is the year, the second element is the month, the third element is the day
-	uint	char_code = 0;
+	uint	char_code = 0u;
 
 	//	do the / marks
-	if (tIndex == 2 || tIndex == 5)	{
-		char_code = 15;
+	if (tIndex == 2u || tIndex == 5u)	{
+		char_code = 15u;
 	}
 	//	month (or day for european)
-	else if (tIndex < 2)	{
+	else if (tIndex < 2u)	{
 		float	tmpVal = (monthFirst) ? d.y : d.z;
 		ivec2	iChars = charsForInt2Digit(int(tmpVal));
 		int		localIndex = int(mod(float(tIndex), 2.0));
-		char_code = iChars[localIndex];
+		char_code = uint(iChars[localIndex]);
 	}
 	//	day (or month for european)
-	else if (tIndex < 5)	{
+	else if (tIndex < 5u)	{
 		float	tmpVal = (monthFirst) ? d.z : d.y;
 		ivec2	iChars = charsForInt2Digit(int(tmpVal));
-		int		localIndex = int(mod(float(tIndex - 3), 2.0));
-		char_code = iChars[localIndex];
+		int		localIndex = int(mod(float(tIndex - 3u), 2.0));
+		char_code = uint(iChars[localIndex]);
 	}
 	//	year (four digits)
-	else if (tIndex < 10)	{
+	else if (tIndex < 10u)	{
 		float	year = d.x;
-		ivec4	iChars = charsFor4Digit(int(year), false);
-		int		localIndex = int(mod(float(tIndex - 6), 4.0));
-		char_code = iChars[localIndex];
+		ivec4	iChars = charsFor4Digit(year, false);
+		int		localIndex = int(mod(float(tIndex - 6u), 4.0));
+		char_code = uint(iChars[localIndex]);
 	}
 	
 	return char_code;	
@@ -279,76 +279,76 @@ uint charCodeForDateByIndex(vec3 d, uint tIndex, bool monthFirst)	{
 
 uint charCodeForTimeInSecondsByIndex(float timeInSec, uint tIndex, bool showAMPM)	{
 	
-	uint	char_code = 0;
+	uint	char_code = 0u;
 
 	//	do the colons
-	if (tIndex == 2 || tIndex == 5)	{
-		char_code = 26;
+	if (tIndex == 2u || tIndex == 5u)	{
+		char_code = 26u;
 	}
 	//	hours
-	else if (tIndex < 2)	{
+	else if (tIndex < 2u)	{
 		float	hours = timeInSec / (60.0 * 60.0);
 		if (showAMPM)	{
 			hours = mod(hours, 12.0);
 		}
 		ivec2	iChars = charsForInt2Digit(int(hours));
 		int		localIndex = int(mod(float(tIndex), 2.0));
-		char_code = iChars[localIndex];
+		char_code = uint(iChars[localIndex]);
 	}
 	//	minutes
-	else if (tIndex < 5)	{
+	else if (tIndex < 5u)	{
 		float	hours = floor(timeInSec / (60.0 * 60.0));
 		float	mins = (timeInSec / 60.0) - hours * 60.0;
 		ivec2	iChars = charsForInt2Digit(int(mins));
-		int		localIndex = int(mod(float(tIndex - 3), 2.0));
-		char_code = iChars[localIndex];
+		int		localIndex = int(mod(float(tIndex - 3u), 2.0));
+		char_code = uint(iChars[localIndex]);
 	}
 	//	seconds
-	else if (tIndex < 8)	{
+	else if (tIndex < 8u)	{
 		float	mins = floor(timeInSec / 60.0);
 		float	secs = (timeInSec - mins * 60.0);
 		ivec2	iChars = charsForInt2Digit(int(secs));
-		int		localIndex = int(mod(float(tIndex - 6), 2.0));
-		char_code = iChars[localIndex];
+		int		localIndex = int(mod(float(tIndex - 6u), 2.0));
+		char_code = uint(iChars[localIndex]);
 	}
-	else if (showAMPM && tIndex < 10)	{
+	else if (showAMPM && tIndex < 10u)	{
 		float	hours = timeInSec / (60.0 * 60.0);
 		bool	isPM = (hours >= 12.0);
 		ivec2	iChars = (isPM) ? ivec2(48,45) : ivec2(33,45);
-		int		localIndex = int(mod(float(tIndex - 6), 2.0));
-		char_code = iChars[localIndex];
+		int		localIndex = int(mod(float(tIndex - 6u), 2.0));
+		char_code = uint(iChars[localIndex]);
 
 	}
 	return char_code;
 }
 
 uint charCodeForTimeStampAtCell(uvec2 cellCoord)	{
-	uint	char_code = 0;
+	uint	char_code = 0u;
 	
 	//	show the date
-	if (cellCoord.y == 0)	{
+	if (cellCoord.y == 0u)	{
 		//	The first element of the vector is the year, the second element is the month, the third element is the day, and the fourth element is the time (in seconds) within the day.
 		char_code = charCodeForDateByIndex(DATE.xyz, cellCoord.x, showMonthFirst);
 	}
 	//	show time from date
-	else if (cellCoord.y == 1)	{
+	else if (cellCoord.y == 1u)	{
 		//	The first element of the vector is the year, the second element is the month, the third element is the day, and the fourth element is the time (in seconds) within the day.
 		//	if we're doing not doing the AM / PM at the end, shift over by 1 so this appears centered
 		//	(the date and time readout are both 10 characters wide
-		uint	startIndex = (!hours24) ? cellCoord.x : cellCoord.x - 1;
+		uint	startIndex = (!hours24) ? cellCoord.x : cellCoord.x - 1u;
 		char_code = charCodeForTimeInSecondsByIndex(DATE.w, startIndex, !hours24);
 	}
 	//	show running time
-	else if (cellCoord.y == 2)	{
+	else if (cellCoord.y == 2u)	{
 		//	do T+ in front
-		if (cellCoord.x < 1)	{
-			char_code = 52;
+		if (cellCoord.x < 1u)	{
+			char_code = 52u;
 		}
-		else if (cellCoord.x < 2)	{
-			char_code = 11;
+		else if (cellCoord.x < 2u)	{
+			char_code = 11u;
 		}
 		else	{
-			char_code = charCodeForTimeInSecondsByIndex(TIME, cellCoord.x - 2, false);
+			char_code = charCodeForTimeInSecondsByIndex(TIME, cellCoord.x - 2u, false);
 		}
 	}
 	
@@ -367,19 +367,19 @@ float fillForCharCodeAtPixel(uint charCode, vec2 inTexCoord)	{
 
 	//	get the local coordinates
 	vec2	uv = inTexCoord.xy;
-	uv = mod(uv, glyphSize);
+	uv = mod(uv, vec2(glyphSize));
 	
 	//	now get our row within fourRowsData 
 	uint	localRow = uint(mod(uv.y - 1.0, 4.0));
 
 	//	flip the y so we start from the top left instead of the bottom left
-	uv.y = glyphSize.y - uv.y + 1.0;
+	uv.y = float(glyphSize.y) - uv.y + 1.0;
 
 	//	figure out which component we need based on the line number
 	//	note that the original frag shader from Tim has a much more elegant & efficient way of doing this
 	//	right now uv.y contains a value from 0-15
 	//	byteData will hold four rows worth of data
-	uint	fourRowsData = 0;
+	uint	fourRowsData = 0u;
 	if (uv.y < 4.0)
 		fourRowsData = char_data.x;
 	else if (uv.y < 8.0)
@@ -392,10 +392,10 @@ float fillForCharCodeAtPixel(uint charCode, vec2 inTexCoord)	{
 	uint	localCol = uint(uv.x);
 	
 	//	NOW get just the data for this row
-	uint	current_line  = fourRowsData >> (8*localRow) & uint(0xff);
+	uint	current_line  = fourRowsData >> (8u*localRow) & uint(0xff);
 	
 	//	NOW get just the data for this column on this row
-	uint 	current_pixel = (current_line >> (7-localCol)) & uint(0x01);
+	uint 	current_pixel = (current_line >> (7u-localCol)) & uint(0x01);
 	
 	return float(current_pixel);
 }
@@ -412,8 +412,8 @@ void main()	{
 	vec2	inTexCoord = gl_FragCoord.xy;
 	
 	//	figure out which cell we are in, starting from the top left corner
-	ivec2	totalCells = ivec2(RENDERSIZE / glyphSize);
-	ivec2	thisCell = ivec2(inTexCoord.xy / glyphSize);
+	ivec2	totalCells = ivec2(RENDERSIZE / vec2(glyphSize));
+	ivec2	thisCell = ivec2(inTexCoord.xy / vec2(glyphSize));
 	
 	//	do this so we get an extra blank space in the lead
 	thisCell.x = thisCell.x;
@@ -433,7 +433,7 @@ void main()	{
 		//uint char_code = charCodeForDigit(thisCell.x);
 	
 		vec2	uv = inTexCoord.xy;
-		uv = mod(uv, glyphSize);
+		uv = mod(uv, vec2(glyphSize));
 		float	current_pixel = fillForCharCodeAtPixel(char_code, uv);
 	
 		vec4	overlay = mix(bgColor, charColor, float(current_pixel));

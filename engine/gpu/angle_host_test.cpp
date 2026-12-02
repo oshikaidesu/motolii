@@ -373,15 +373,20 @@ TEST(AngleHost, CompilesRealShelfIsfCorpusPureStandard) {
     const char* vs_cstr =
         prep.vertex_source.empty() ? nullptr : prep.vertex_source.c_str();
     auto prog = angle->compile_program(vs_cstr, prep.source.c_str(), &perr);
-    if (!prog)
+    if (!prog) {
       ++failed;
-    else
+      std::string first_line = perr.substr(0, perr.find('\n'));
+      std::printf("  FAIL: %s: %s\n", entry.path().string().c_str(),
+                  first_line.c_str());
+    } else {
       ++passed;
+    }
   }
   std::printf(
       "[Pure Standard ISF Corpus (0 hacks, 0 retries)] passed=%d / total=%d (failed=%d, with_vs=%d)\n",
       passed, total, failed, with_vs);
-  EXPECT_GT(passed, 300);
+  EXPECT_EQ(failed, 0);
+  EXPECT_EQ(passed, total);
 }
 #endif
 

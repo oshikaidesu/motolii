@@ -35,7 +35,7 @@ vec4 getToColor(vec2 inUV)	{
 	return IMG_NORM_PIXEL(endImage, inUV);
 }
 
-float ratio = RENDERSIZE.x/RENDERSIZE.y;
+float ratio;
 
 // License: MIT
 // Author: dycm8009
@@ -45,7 +45,7 @@ vec2 zoom(vec2 uv, float amount) {
   return 0.5 + ((uv - 0.5) * amount);	
 }
 
-vec2 ratio2 = vec2(1.0, 1.0 / ratio);
+vec2 ratio2;
 
 vec4 transition(vec2 uv) {
   // TODO: some timing are hardcoded but should be one or many parameters
@@ -79,5 +79,7 @@ vec4 transition(vec2 uv) {
 
 
 void main()	{
+  ratio = RENDERSIZE.x / RENDERSIZE.y;
+  ratio2 = vec2(1.0, 1.0 / ratio);
 	gl_FragColor = transition(isf_FragNormCoord.xy);
 }

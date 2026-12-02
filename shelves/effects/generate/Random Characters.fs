@@ -179,16 +179,16 @@ void main()	{
 	vec2	inTexCoord = gl_FragCoord.xy / blockSize;
 	vec2	scaledSize = RENDERSIZE / blockSize;
 	
-	vec2	totalCells = floor(scaledSize / glyphSize);
-	vec2	thisCell = floor(inTexCoord.xy / glyphSize);
+	vec2	totalCells = floor(scaledSize / vec2(glyphSize));
+	vec2	thisCell = floor(inTexCoord.xy / vec2(glyphSize));
 	vec2	cSeed = charCodeSeed * vec2(5.621,3.872) + vec2(1.42,2.17) + thisCell / totalCells;
 	
 	//	which character to draw?
 	float	rando = rand(cSeed);
 	uint char_code = uint(96.0 * rando);
 	
-	if (char_code > 95)	{
-		char_code = 95;
+	if (char_code > 95u)	{
+		char_code = 95u;
 	}
 
 	//	what data do we draw for this code? the uvec4 contains it!
@@ -201,19 +201,19 @@ void main()	{
 
 	//	get the local coordinates
 	vec2	uv = gl_FragCoord.xy;
-	uv = mod(uv, glyphSize);
+	uv = mod(uv, vec2(glyphSize));
 	
 	//	now get our row within fourRowsData 
 	uint	localRow = uint(mod(uv.y - 1.0, 4.0));
 
 	//	flip the y so we start from the top left instead of the bottom left
-	uv.y = glyphSize.y - uv.y + 1.0;
+	uv.y = float(glyphSize.y) - uv.y + 1.0;
 
 	//	figure out which component we need based on the line number
 	//	note that the original frag shader from Tim has a much more elegant & efficient way of doing this
 	//	right now uv.y contains a value from 0-15
 	//	byteData will hold four rows worth of data
-	uint	fourRowsData = 0;
+	uint	fourRowsData = 0u;
 	if (uv.y < 4.0)
 		fourRowsData = char_data.x;
 	else if (uv.y < 8.0)
@@ -226,10 +226,10 @@ void main()	{
 	uint	localCol = uint(uv.x);
 	
 	//	NOW get just the data for this row
-	uint	current_line  = fourRowsData >> (8*localRow) & uint(0xff);
+	uint	current_line  = fourRowsData >> (8u*localRow) & uint(0xff);
 	
 	//	NOW get just the data for this column on this row
-	uint 	current_pixel = (current_line >> (7-localCol)) & uint(0x01);
+	uint 	current_pixel = (current_line >> (7u-localCol)) & uint(0x01);
 	
 	vec4	out_color = mix(bgColor, charColor, float(current_pixel));
 	

@@ -122,21 +122,20 @@
 #define frag_color gl_FragColor
 #define u_size RENDERSIZE
 #define u_pass PASSINDEX
-#define u_time clip_time
-#define u_frame (clip_time * 60.0)
+#define u_time TIME
+#define u_frame (TIME * 60.0)
 #define u_fps 60.0
-#define u_duration clip_length
+#define u_duration DURATION
 #define u_object vec4(0.0, 0.0, RENDERSIZE)
 #define u_origin (RENDERSIZE * 0.5)
 #define u_content vec4(0.0, 0.0, RENDERSIZE)
 #define u_pixel_scale 1.0
-#define texelFetch(t, p, l) texelFetch(t, ivec2((p).x, textureSize(t, 0).y - 1 - (p).y), l)
 vec4 sm_prev_texture(vec2 uv) {
-    if (PASSINDEX == 1) return texture(isf_img_sm_pass0, uv);
+    if (PASSINDEX == 1) return texture(sm_pass0, uv);
     return texture(inputImage, uv);
 }
 vec4 sm_prev_texelFetch(ivec2 p, int l) {
-    if (PASSINDEX == 1) return texelFetch(isf_img_sm_pass0, p, l);
+    if (PASSINDEX == 1) return texelFetch(sm_pass0, p, l);
     return texelFetch(inputImage, p, l);
 }
 ivec2 sm_prev_textureSize(int l) { return textureSize(inputImage, l); }

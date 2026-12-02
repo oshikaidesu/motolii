@@ -72,15 +72,14 @@
 #define frag_color gl_FragColor
 #define u_size RENDERSIZE
 #define u_pass PASSINDEX
-#define u_time clip_time
-#define u_frame (clip_time * 60.0)
+#define u_time TIME
+#define u_frame (TIME * 60.0)
 #define u_fps 60.0
-#define u_duration clip_length
+#define u_duration DURATION
 #define u_object vec4(0.0, 0.0, RENDERSIZE)
 #define u_origin (RENDERSIZE * 0.5)
 #define u_content vec4(0.0, 0.0, RENDERSIZE)
 #define u_pixel_scale 1.0
-#define texelFetch(t, p, l) texelFetch(t, ivec2((p).x, textureSize(t, 0).y - 1 - (p).y), l)
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);  // Rec.709
 const float PI = 3.14159265358979;
 // 画面からカメラまでの距離 sashimono.engine.gpu.projection.CAMERA_DISTANCE と同じ値

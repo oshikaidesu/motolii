@@ -104,7 +104,7 @@ void main() {
 	vec4	out_color = this_pixel;
 	
 	//	only do this if our scale is greater than 0.0 (otherwise we'd get a divide by 0)
-	if (box_width > 0.0 && box_height > 0)	{
+	if (box_width > 0.0 && box_height > 0.0)	{
 	
 		//	get the image size and multiply it by our scale
 		vec2		img_size = vec2(box_width, box_height);

@@ -31,15 +31,14 @@ words = '''#define u_texture inputImage
 #define frag_color gl_FragColor
 #define u_size RENDERSIZE
 #define u_pass PASSINDEX
-#define u_time clip_time
-#define u_frame (clip_time * 60.0)
+#define u_time TIME
+#define u_frame (TIME * 60.0)
 #define u_fps 60.0
-#define u_duration clip_length
+#define u_duration DURATION
 #define u_object vec4(0.0, 0.0, RENDERSIZE)
 #define u_origin (RENDERSIZE * 0.5)
 #define u_content vec4(0.0, 0.0, RENDERSIZE)
 #define u_pixel_scale 1.0
-#define texelFetch(t, p, l) texelFetch(t, ivec2((p).x, textureSize(t, 0).y - 1 - (p).y), l)
 '''
 
 
@@ -141,7 +140,7 @@ def passes_of(n):   # (more than one pass: each but the last into a picture of i
     if n == 1:
         return '', {}
     targets = [f'sm_pass{k}' for k in range(n - 1)]
-    pick = lambda read: ''.join(f'    if (PASSINDEX == {k + 1}) return {read(f"isf_img_{t}")};\n' for k, t in enumerate(targets))
+    pick = lambda read: ''.join(f'    if (PASSINDEX == {k + 1}) return {read(t)};\n' for k, t in enumerate(targets))
     helpers = ('vec4 sm_prev_texture(vec2 uv) {\n' + pick(lambda t: f'texture({t}, uv)') + '    return texture(inputImage, uv);\n}\n'
                'vec4 sm_prev_texelFetch(ivec2 p, int l) {\n' + pick(lambda t: f'texelFetch({t}, p, l)') + '    return texelFetch(inputImage, p, l);\n}\n'
                'ivec2 sm_prev_textureSize(int l) { return textureSize(inputImage, l); }\n')

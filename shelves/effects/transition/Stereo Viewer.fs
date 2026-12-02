@@ -49,7 +49,7 @@ vec4 getToColor(vec2 inUV)	{
 	return IMG_NORM_PIXEL(endImage, inUV);
 }
 
-float ratio = RENDERSIZE.x/RENDERSIZE.y;
+float ratio;
 
 
 
@@ -265,5 +265,6 @@ vec4 transition(vec2 uv) {
 
 
 void main()	{
+  ratio = RENDERSIZE.x / RENDERSIZE.y;
 	gl_FragColor = transition(isf_FragNormCoord.xy);
 }
