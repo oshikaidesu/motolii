@@ -15,9 +15,9 @@
 #include <vector>
 
 #include "community/quickjs/script.h"
-#include "community/worker/worker_gpu.h"
 #include "community/worker/worker_proc.h"
 #include "community/worker/worker_shm.h"
+#include "gpu/shared_image.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"
 
@@ -96,12 +96,20 @@ struct WorkerFxRun {
   filament::Texture* out_depth_tex = nullptr;
   uint32_t out_depth_w = 0, out_depth_h = 0;
 
-  // Zero-copy cross-process GPU surfaces (IOSurface on macOS, DXGI on Windows).
+  // Zero-copy cross-process GPU surfaces backed by unified SharedImage.
   // Double-buffered output avoids tearing against the previous frame in flight.
-  WorkerGpuSurface gpu_in;
-  WorkerGpuSurface gpu_depth_in;
-  WorkerGpuSurface gpu_out[2];
-  WorkerGpuSurface gpu_ext;
+  struct SharedSlot {
+    std::unique_ptr<SharedImage> image;
+    filament::Texture* texture = nullptr;
+    filament::RenderTarget* render_target = nullptr;
+    bool as_render_target = false;
+    uint64_t ext_id = 0;
+    bool valid() const { return image && texture; }
+  };
+  SharedSlot gpu_in;
+  SharedSlot gpu_depth_in;
+  SharedSlot gpu_out[2];
+  SharedSlot gpu_ext;
   int gpu_out_idx = 0;
   bool gpu_out_ready[2] = {false, false};
   double last_feedback_time = -1.0;

@@ -305,7 +305,7 @@ TEST(WorkerFx, DenoWebGpuGuiHookRaymarchDepthAnd1080pBench) {
 }
 
 TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
-  if (!worker_gpu_supported()) {
+  if (!SharedImage::supports_external_sharing()) {
     GTEST_SKIP() << "GPU surface sharing not supported on this platform";
   }
   const auto runners = doc_folders("runners");
@@ -323,7 +323,7 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
   EXPECT_FALSE(d_bars.needs_input);
 
   Stage s = open_stage(300, 120);
-  if (!s.engine || !interop::device(s.engine)) {
+  if (!s.engine || !s.dawn_device()) {
     close_stage(s);
     GTEST_SKIP() << "WebGPU device unavailable";
   }
@@ -658,7 +658,7 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
 }
 
 TEST(WorkerFx, MultiplexedDaemonSharesOneProcessPerTrustedDir) {
-  if (!worker_gpu_supported()) {
+  if (!SharedImage::supports_external_sharing()) {
     GTEST_SKIP() << "GPU surface sharing not supported on this platform";
   }
   const auto runners = doc_folders("runners");
@@ -669,7 +669,7 @@ TEST(WorkerFx, MultiplexedDaemonSharesOneProcessPerTrustedDir) {
   ASSERT_TRUE(std::filesystem::is_regular_file(tsl_js));
 
   Stage s = open_stage(256, 256);
-  if (!s.engine || !interop::device(s.engine)) {
+  if (!s.engine || !s.dawn_device()) {
     close_stage(s);
     GTEST_SKIP() << "WebGPU device unavailable";
   }
@@ -749,7 +749,7 @@ TEST(WorkerFx, MultiplexedDaemonSharesOneProcessPerTrustedDir) {
 }
 
 TEST(WorkerFx, ZeroCopyFeedbackPingPong) {
-  if (!worker_gpu_supported()) {
+  if (!SharedImage::supports_external_sharing()) {
     GTEST_SKIP() << "GPU surface sharing not supported on this platform";
   }
   const auto runners = doc_folders("runners");
@@ -766,7 +766,7 @@ TEST(WorkerFx, ZeroCopyFeedbackPingPong) {
 
   constexpr uint32_t kW = 256, kH = 256;
   Stage s = open_stage(kW, kH);
-  if (!s.engine || !interop::device(s.engine)) {
+  if (!s.engine || !s.dawn_device()) {
     close_stage(s);
     GTEST_SKIP() << "WebGPU device unavailable";
   }

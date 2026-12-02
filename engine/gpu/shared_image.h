@@ -59,6 +59,7 @@ class SharedImage {
 
   uint32_t width() const;
   uint32_t height() const;
+  uint32_t bytes_per_row() const;
   SharedImageFormat format() const;
   WGPUTextureFormat wgpu_format() const;
 
@@ -66,6 +67,8 @@ class SharedImage {
   void set_origin(SharedImageOrigin origin);
 
   // Cross-process handle (IOSurfaceID on macOS) for dawn.node / workers.
+  static bool supports_external_sharing();
+  const char* external_kind() const;
   uint64_t external_id() const;
   void* native_surface() const;  // IOSurfaceRef on macOS
 

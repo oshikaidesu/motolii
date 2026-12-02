@@ -31,6 +31,7 @@
 #include "gpu/screen_interop.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_pool.h"
+#include "stage/render/render_layers.h"
 
 namespace motolii {
 
@@ -899,17 +900,102 @@ struct WorkerMeshWire {
   float model[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 };
 
+void destroy_shared_slot(Stage* stage, WorkerFxRun::SharedSlot& slot) {
+  if (stage && stage->engine && (slot.render_target || slot.texture)) {
+    if (slot.render_target) stage->engine->destroy(slot.render_target);
+    if (slot.texture) {
+      interop::invalidate_textures(stage->engine);
+      stage->engine->destroy(slot.texture);
+    }
+    // Teardown/resize only: ensure Filament finishes any open command encoder
+    // referencing this texture before releasing its SharedTextureMemory.
+    stage->engine->flushAndWait();
+  }
+  slot.render_target = nullptr;
+  slot.texture = nullptr;
+  slot.image.reset();
+  slot.as_render_target = false;
+  slot.ext_id = 0;
+}
+
+bool allocate_shared_slot(Stage& s, WorkerFxRun::SharedSlot& slot, uint32_t w,
+                          uint32_t h, bool as_rt) {
+  if (!s.dawn || !s.engine || w == 0 || h == 0) return false;
+  if (slot.valid() && slot.image->width() == w && slot.image->height() == h &&
+      slot.as_render_target == as_rt)
+    return true;
+  destroy_shared_slot(&s, slot);
+  auto img = SharedImage::create(*s.dawn, w, h, SharedImageFormat::BGRA8);
+  if (!img) return false;
+  // Pass initialized=true so Dawn preserves pixels written externally by the
+  // worker subprocess into the shared IOSurface instead of clearing to 0.
+  WGPUTexture wtex = img->begin_dawn(true);
+  if (!wtex) return false;
+  Texture* tex =
+      Texture::Builder()
+          .width(w)
+          .height(h)
+          .levels(1)
+          .format(Texture::InternalFormat::RGBA8)
+          .usage(Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE)
+          .import((intptr_t)wtex)
+          .build(*s.engine);
+  if (!tex) return false;
+  RenderTarget* rt = nullptr;
+  if (as_rt) {
+    rt = RenderTarget::Builder()
+             .texture(RenderTarget::AttachmentPoint::COLOR, tex)
+             .build(*s.engine);
+    if (!rt) {
+      s.engine->destroy(tex);
+      return false;
+    }
+  }
+  slot.image = std::move(img);
+  slot.texture = tex;
+  slot.render_target = rt;
+  slot.as_render_target = as_rt;
+  slot.ext_id = slot.image->external_id();
+  return true;
+}
+
+bool import_shared_slot(Stage& s, WorkerFxRun::SharedSlot& slot,
+                        const std::string& kind, uint64_t id) {
+  if (!s.dawn || !s.engine || kind != "iosurface" || id == 0) return false;
+  if (slot.valid() && slot.ext_id == id) return true;
+  destroy_shared_slot(&s, slot);
+  auto img = SharedImage::import_external(*s.dawn, id);
+  if (!img) return false;
+  WGPUTexture wtex = img->begin_dawn(true);
+  if (!wtex) return false;
+  Texture* tex =
+      Texture::Builder()
+          .width(img->width())
+          .height(img->height())
+          .levels(1)
+          .format(Texture::InternalFormat::RGBA8)
+          .usage(Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE)
+          .import((intptr_t)wtex)
+          .build(*s.engine);
+  if (!tex) return false;
+  slot.image = std::move(img);
+  slot.texture = tex;
+  slot.ext_id = id;
+  return true;
+}
+
 void write_gpu_surface_json(rapidjson::Writer<rapidjson::StringBuffer>& wr,
-                            const char* key, const WorkerGpuSurface& s,
+                            const char* key, const SharedImage& img,
                             bool premultiplied) {
   wr.Key(key), wr.StartObject();
-  wr.Key("kind"), wr.String(s.kind.c_str());
-  if (s.handle_id != 0) wr.Key("id"), wr.Uint64(s.handle_id);
-  if (!s.handle_name.empty()) wr.Key("name"), wr.String(s.handle_name.c_str());
-  wr.Key("width"), wr.Uint(s.width);
-  wr.Key("height"), wr.Uint(s.height);
-  wr.Key("bytesPerRow"), wr.Uint(s.bytes_per_row);
-  wr.Key("format"), wr.String(s.format.c_str());
+  wr.Key("kind"), wr.String(img.external_kind());
+  if (img.external_id() != 0) wr.Key("id"), wr.Uint64(img.external_id());
+  wr.Key("width"), wr.Uint(img.width());
+  wr.Key("height"), wr.Uint(img.height());
+  wr.Key("bytesPerRow"), wr.Uint(img.bytes_per_row());
+  wr.Key("format"),
+      wr.String(img.format() == SharedImageFormat::RGBA16F ? "rgba16f"
+                                                           : "bgra8");
   wr.Key("premultiplied"), wr.Bool(premultiplied);
   wr.EndObject();
 }
@@ -921,14 +1007,14 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
                                  int64_t depth_out_offset, bool has_input,
                                  const WorkerCamera& cam,
                                  const std::map<std::string, double>& params,
-                                 const WorkerGpuSurface* gpu_in = nullptr,
-                                 const WorkerGpuSurface* gpu_out = nullptr,
+                                 const SharedImage* gpu_in = nullptr,
+                                 const SharedImage* gpu_out = nullptr,
                                  bool supports_direct_shader = false,
-                                 const WorkerGpuSurface* gpu_depth_in = nullptr,
+                                 const SharedImage* gpu_depth_in = nullptr,
                                  const WorkerMeshWire* mesh = nullptr,
                                  const std::string& instance_id = "",
                                  const std::string& script_path = "",
-                                 const WorkerGpuSurface* gpu_prev = nullptr,
+                                 const SharedImage* gpu_prev = nullptr,
                                  bool feedback_reset = false,
                                  const WorkerAudioInput* audio = nullptr) {
   rapidjson::StringBuffer sb;
@@ -950,14 +1036,14 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
   wr.Key("depthOutOffset"), wr.Int64(depth_out_offset);
   wr.Key("hasInput"), wr.Bool(has_input);
   if (supports_direct_shader) wr.Key("supportsDirectShader"), wr.Bool(true);
-  if (gpu_in && gpu_in->valid())
+  if (gpu_in && gpu_in->external_id() != 0)
     write_gpu_surface_json(wr, "gpuIn", *gpu_in, true);
-  if (gpu_depth_in && gpu_depth_in->valid())
+  if (gpu_depth_in && gpu_depth_in->external_id() != 0)
     write_gpu_surface_json(wr, "gpuDepthIn", *gpu_depth_in, false);
-  if (gpu_prev && gpu_prev->valid())
+  if (gpu_prev && gpu_prev->external_id() != 0)
     write_gpu_surface_json(wr, "gpuPrev", *gpu_prev, false);
   if (feedback_reset) wr.Key("feedbackReset"), wr.Bool(true);
-  if (gpu_out && gpu_out->valid())
+  if (gpu_out && gpu_out->external_id() != 0)
     write_gpu_surface_json(wr, "gpuOut", *gpu_out, true);
   if (mesh && mesh->vertex_count > 0 && !mesh->shm_path.empty()) {
     wr.Key("mesh"), wr.StartObject();
@@ -1020,11 +1106,11 @@ WorkerFxRun::~WorkerFxRun() {
   shm_dir.clear();
   direct_shaders.clear();
   if (stage && stage->engine) {
-    worker_gpu_destroy(stage->engine, gpu_in);
-    worker_gpu_destroy(stage->engine, gpu_depth_in);
-    worker_gpu_destroy(stage->engine, gpu_out[0]);
-    worker_gpu_destroy(stage->engine, gpu_out[1]);
-    worker_gpu_destroy(stage->engine, gpu_ext);
+    destroy_shared_slot(stage, gpu_in);
+    destroy_shared_slot(stage, gpu_depth_in);
+    destroy_shared_slot(stage, gpu_out[0]);
+    destroy_shared_slot(stage, gpu_out[1]);
+    destroy_shared_slot(stage, gpu_ext);
     const bool had_tex =
         read_tex != nullptr || out_tex != nullptr || out_depth_tex != nullptr;
     if (had_tex) interop::invalidate_textures(stage->engine);
@@ -1251,9 +1337,8 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   const bool has_wgpu =
       s.dawn_device() != nullptr || interop::device(s.engine) != nullptr;
   const bool want_direct = r.desc.supports_direct_shader && has_wgpu;
-  const bool want_gpu =
-      !want_direct && r.desc.supports_gpu_surface && worker_gpu_supported() &&
-      has_wgpu;
+  const bool want_gpu = !want_direct && r.desc.supports_gpu_surface &&
+                        SharedImage::supports_external_sharing() && has_wgpu;
   const bool has_input = r.desc.needs_input && from != nullptr;
 
   auto composite_output = [&](Texture* color_tex, bool needs_premul,
@@ -1336,41 +1421,43 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   r.cached_color_tex = nullptr;
   r.cached_direct = false;
 
-  WorkerGpuSurface* gpu_in_ptr = nullptr;
-  WorkerGpuSurface* gpu_depth_in_ptr = nullptr;
-  WorkerGpuSurface* gpu_prev_ptr = nullptr;
-  WorkerGpuSurface* gpu_out_ptr = nullptr;
+  const SharedImage* gpu_in_ptr = nullptr;
+  const SharedImage* gpu_depth_in_ptr = nullptr;
+  const SharedImage* gpu_prev_ptr = nullptr;
+  WorkerFxRun::SharedSlot* gpu_out_slot = nullptr;
   bool feedback_reset = false;
   if (want_gpu) {
-    WorkerGpuSurface& slot = r.gpu_out[r.gpu_out_idx];
-    const bool resized = (slot.width != rw || slot.height != rh);
-    if (worker_gpu_allocate(s.engine, slot, rw, rh, false)) {
+    WorkerFxRun::SharedSlot& slot = r.gpu_out[r.gpu_out_idx];
+    const bool resized =
+        (!slot.valid() || slot.image->width() != rw || slot.image->height() != rh);
+    if (allocate_shared_slot(s, slot, rw, rh, false)) {
       if (resized) r.gpu_out_ready[r.gpu_out_idx] = false;
-      gpu_out_ptr = &slot;
+      gpu_out_slot = &slot;
       if (r.desc.needs_feedback) {
         const int prev_idx = 1 - r.gpu_out_idx;
         const bool seek_back =
             r.last_feedback_time >= 0.0 && s.now < r.last_feedback_time - 1e-4;
         if (!seek_back && r.gpu_out_ready[prev_idx] &&
-            r.gpu_out[prev_idx].valid() && r.gpu_out[prev_idx].width == rw &&
-            r.gpu_out[prev_idx].height == rh) {
-          gpu_prev_ptr = &r.gpu_out[prev_idx];
+            r.gpu_out[prev_idx].valid() &&
+            r.gpu_out[prev_idx].image->width() == rw &&
+            r.gpu_out[prev_idx].image->height() == rh) {
+          gpu_prev_ptr = r.gpu_out[prev_idx].image.get();
         } else {
           feedback_reset = true;
         }
       }
       bool need_flush = false;
       if (has_input) {
-        if (worker_gpu_allocate(s.engine, r.gpu_in, rw, rh, true)) {
+        if (allocate_shared_slot(s, r.gpu_in, rw, rh, true)) {
           screen_place(s, from, r.gpu_in.render_target, rw, rh, nullptr);
-          gpu_in_ptr = &r.gpu_in;
+          gpu_in_ptr = r.gpu_in.image.get();
           need_flush = true;
         } else {
-          gpu_out_ptr = nullptr;
+          gpu_out_slot = nullptr;
         }
       }
-      if (gpu_out_ptr && r.desc.needs_depth && depth_in) {
-        if (worker_gpu_allocate(s.engine, r.gpu_depth_in, rw, rh, true)) {
+      if (gpu_out_slot && r.desc.needs_depth && depth_in) {
+        if (allocate_shared_slot(s, r.gpu_depth_in, rw, rh, true)) {
           auto& pack_slot = screen_cache(s).workerScreens["__worker_depth_pack"];
           if (!pack_slot) {
             std::string pwhy;
@@ -1387,7 +1474,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
             Texture* dtex[1] = {depth_in};
             interop::draw(s.engine, pack_slot, dtex,
                           r.gpu_depth_in.render_target, rw, rh);
-            gpu_depth_in_ptr = &r.gpu_depth_in;
+            gpu_depth_in_ptr = r.gpu_depth_in.image.get();
             need_flush = true;
           }
         }
@@ -1442,7 +1529,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     }
   }
 
-  const bool need_shm = !want_direct && (!gpu_out_ptr || want_depth);
+  const bool need_shm = !want_direct && (!gpu_out_slot || want_depth);
   if (need_shm && !r.shm.ensure(px_bytes * (want_depth ? 3 : 2)))
     return passthrough();
 
@@ -1456,7 +1543,8 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       rw, rh, s.now, 0.0, frame, fps, need_shm ? r.shm.path() : "",
       need_shm ? r.shm.size() : 0, 0, px_bytes,
       want_depth ? (int64_t)(px_bytes * 2) : -1, has_input, cam, params,
-      gpu_in_ptr, gpu_out_ptr, want_direct, gpu_depth_in_ptr, mesh_wire_ptr,
+      gpu_in_ptr, gpu_out_slot ? gpu_out_slot->image.get() : nullptr,
+      want_direct, gpu_depth_in_ptr, mesh_wire_ptr,
       r.spec.multiplex ? r.multiplex_inst_id : "",
       r.spec.multiplex ? r.file : "", gpu_prev_ptr, feedback_reset,
       (r.desc.needs_audio && audio_in && audio_in->valid) ? audio_in : nullptr);
@@ -1588,19 +1676,19 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     const bool is_premul =
         !(go.HasMember("premultiplied") && go["premultiplied"].IsBool() &&
           !go["premultiplied"].GetBool());
-    if (worker_gpu_import(s.engine, r.gpu_ext, kind, id, name)) {
+    if (import_shared_slot(s, r.gpu_ext, kind, id)) {
       color_tex = r.gpu_ext.texture;
       needs_premul = !is_premul;
       r.last_used_gpu = true;
     }
   }
   // 2. Host-allocated zero-copy GPU surface filled by the worker.
-  if (!color_tex && gpu_out_ptr && d.HasMember("usedGpuOut") &&
+  if (!color_tex && gpu_out_slot && d.HasMember("usedGpuOut") &&
       d["usedGpuOut"].IsBool() && d["usedGpuOut"].GetBool()) {
     const bool is_premul =
         !(d.HasMember("premultiplied") && d["premultiplied"].IsBool() &&
           !d["premultiplied"].GetBool());
-    color_tex = gpu_out_ptr->texture;
+    color_tex = gpu_out_slot->texture;
     needs_premul = !is_premul;
     r.gpu_out_ready[r.gpu_out_idx] = true;
     r.last_feedback_time = s.now;

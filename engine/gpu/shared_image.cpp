@@ -39,21 +39,23 @@ IOSurfaceRef create_iosurface(uint32_t w, uint32_t h, SharedImageFormat fmt) {
   const uint32_t cv_fmt =
       f16 ? kCVPixelFormatType_64RGBAHalf : kCVPixelFormatType_32BGRA;
 
-  CFStringRef keys[6] = {
+  CFStringRef keys[7] = {
       kIOSurfaceWidth,           kIOSurfaceHeight,
       kIOSurfaceBytesPerElement, kIOSurfaceBytesPerRow,
       kIOSurfaceAllocSize,       kIOSurfacePixelFormat,
+      kIOSurfaceIsGlobal,
   };
   int32_t vals[6] = {(int32_t)w,   (int32_t)h,     (int32_t)bpp,
                      (int32_t)bpr, (int32_t)alloc, (int32_t)cv_fmt};
-  CFNumberRef nums[6];
+  CFTypeRef cf_vals[7];
   for (int i = 0; i < 6; ++i)
-    nums[i] = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &vals[i]);
+    cf_vals[i] = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &vals[i]);
+  cf_vals[6] = kCFBooleanTrue;
   CFDictionaryRef dict = CFDictionaryCreate(
       kCFAllocatorDefault, reinterpret_cast<const void**>(keys),
-      reinterpret_cast<const void**>(nums), 6, &kCFTypeDictionaryKeyCallBacks,
-      &kCFTypeDictionaryValueCallBacks);
-  for (int i = 0; i < 6; ++i) CFRelease(nums[i]);
+      reinterpret_cast<const void**>(cf_vals), 7,
+      &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+  for (int i = 0; i < 6; ++i) CFRelease(cf_vals[i]);
   IOSurfaceRef surf = IOSurfaceCreate(dict);
   CFRelease(dict);
   return surf;
@@ -171,6 +173,14 @@ SharedImage::~SharedImage() = default;
 
 uint32_t SharedImage::width() const { return impl_ ? impl_->width : 0; }
 uint32_t SharedImage::height() const { return impl_ ? impl_->height : 0; }
+uint32_t SharedImage::bytes_per_row() const {
+  if (!impl_) return 0;
+#if defined(__APPLE__)
+  if (impl_->iosurface) return (uint32_t)IOSurfaceGetBytesPerRow(impl_->iosurface);
+#endif
+  const uint32_t bpp = impl_->format == SharedImageFormat::RGBA16F ? 8u : 4u;
+  return (impl_->width * bpp + 63u) & ~63u;
+}
 SharedImageFormat SharedImage::format() const {
   return impl_ ? impl_->format : SharedImageFormat::BGRA8;
 }
@@ -188,6 +198,24 @@ bool SharedImage::last_sync_used_shared_fence() const {
 }
 WGPUTexture SharedImage::dawn_texture() const {
   return impl_ ? impl_->dawn_tex : nullptr;
+}
+
+bool SharedImage::supports_external_sharing() {
+#if defined(__APPLE__)
+  return true;
+#else
+  return false;
+#endif
+}
+
+const char* SharedImage::external_kind() const {
+#if defined(__APPLE__)
+  return "iosurface";
+#elif defined(_WIN32)
+  return "dxgi";
+#else
+  return "";
+#endif
 }
 
 uint64_t SharedImage::external_id() const {
