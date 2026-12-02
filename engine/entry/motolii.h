@@ -437,6 +437,9 @@ int motolii_poster(Motolii* m, const char* png);
 const char* motolii_doc_properties(const char* path, const char* png);
 /* Writes the preview as it is now to a .png file. */
 int motolii_still(Motolii* m, const char* png);
+/* Benchmarks `frames` consecutive playback frames at 60fps (after warmup)
+   including GPU completion; writes average ms/frame to *avg_ms_out. */
+int motolii_bench(Motolii* m, int frames, double* avg_ms_out);
 /* Writes the whole project as a video (.mp4 H.264, .mov HEVC, .gif, or .png
    with one image per frame; see render_draw.h), with the sound of its videos.
    Other calls are answered meanwhile from another thread, but the project is

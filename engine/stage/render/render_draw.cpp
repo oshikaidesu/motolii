@@ -147,14 +147,17 @@ bool film(Stage& s, const char* path, int frameCount,
                                       ":flags=lanczos"
                                 : "",
                     mbps = std::to_string(said.mbps) + "M";
-  const std::string sized = scale.empty() || ending == ".gif" ? ""
-                                                              : " -vf " + scale,
+  const std::string sized = scale.empty() || ending == ".gif"
+                                ? ""
+                                : " -vf " + quoted(scale),
                     sized709 =
                         " -vf " +
-                        (scale.empty()
-                             ? std::string("scale=trunc(iw/2)*2:trunc(ih/2)*2:"
-                                           "out_color_matrix=bt709:out_range=tv")
-                             : (scale + ":out_color_matrix=bt709:out_range=tv")),
+                        quoted(scale.empty()
+                                   ? std::string(
+                                         "scale=trunc(iw/2)*2:trunc(ih/2)*2:"
+                                         "out_color_matrix=bt709:out_range=tv")
+                                   : (scale +
+                                      ":out_color_matrix=bt709:out_range=tv")),
                     rate = said.rate > 0 && ending != ".gif"
                                ? " -r " + std::to_string(said.rate)
                                : "";

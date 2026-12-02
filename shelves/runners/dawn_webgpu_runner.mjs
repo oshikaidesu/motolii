@@ -758,7 +758,7 @@ async function handleRender(inst, req) {
         const nowMs = Number(req.time || 0) * 1000;
         for (const fn of q) fn(nowMs);
       }
-      if (boundGpuOut) gl.flushToSurface(true);
+      if (boundGpuOut) gl.flushToSurface(false);
     } catch (e) {
       glErr = e;
     } finally {

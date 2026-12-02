@@ -63,7 +63,7 @@ fi
 # Dependencies and materials: run when one of their scripts or sources is newer than the last run (out/deps.stamp).
 # Each deps script fetches one library into third_party/ and builds it with its own build system.
 mkdir -p out
-if [ ! -f out/deps.stamp ] || [ -n "$(find build.sh deps gpu materials -newer out/deps.stamp -print -quit)" ]; then
+if [ ! -f out/deps.stamp ] || [ -n "$(find build.sh deps materials -newer out/deps.stamp -print -quit)" ]; then
     ./deps/filament.sh
     THORVG=third_party/thorvg_src
     [ -f $THORVG/build_dawn/src/libthorvg-1.a ] || ./deps/thorvg.sh

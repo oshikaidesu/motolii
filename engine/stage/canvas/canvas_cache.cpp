@@ -409,20 +409,31 @@ void canvas_at(Stage& s, Canvas2D* d, float seconds) {
     ++films_cached;
     return;
   }
-  if (d->look) d->look->setParameter("picture", d->texture, smooth);
-  // Host-reactive 2D sketches skip GPU/disk frame caching so edits to tracked
-  // layers never replay stale frames.
-  const bool keep = !d->sketchLive && d->look &&
+  // 2D sketches rendered natively via Skia Graphite on Dawn draw directly into
+  // d->target in sub-millisecond GPU time; skip per-frame texture copies, GPU
+  // readbacks, and disk caching (keeping them only for Lottie/film layers).
+  const bool direct_sketch = d->sketch != nullptr && s.dawn != nullptr;
+  if (d->look) {
+    d->look->setParameter(
+        "picture", d->texture,
+        direct_sketch
+            ? TextureSampler(TextureSampler::MinFilter::LINEAR,
+                             TextureSampler::MagFilter::LINEAR)
+            : smooth);
+  }
+  const bool keep = !d->sketchLive && !direct_sketch && d->look &&
                     d->cached.find(at) == d->cached.end() &&
                     cache_bytes < cache_most;
   // Reserves the entry so the frame is cached only once. It is filled when the
   // driver thread is done.
   if (keep) d->cached[at] = nullptr, cache_bytes += cache_one(d);
   const std::filesystem::path file =
-      d->sketchLive ? std::filesystem::path{} : cache_file(d, at);
+      (d->sketchLive || direct_sketch) ? std::filesystem::path{}
+                                       : cache_file(d, at);
   auto pixels = std::make_shared<std::vector<uint8_t>>();
   // Cached on disk: upload it directly on DawnHost instead of drawing it.
-  if (!d->sketchLive && d->look && cache_read(file, *pixels, cache_one(d))) {
+  if (!d->sketchLive && !direct_sketch && d->look &&
+      cache_read(file, *pixels, cache_one(d))) {
     ++films_disk;
     cache_put(s, d, at, *pixels, true, keep, d->keepAge.load());
     canvas_refresh_mips(s, d);
@@ -432,7 +443,7 @@ void canvas_at(Stage& s, Canvas2D* d, float seconds) {
     ++films_rendered;
     cache_draw(s, d, at, keep, d->look != nullptr, file, d->keepAge.load(),
                d->sketch ? &paints : nullptr);
-    canvas_refresh_mips(s, d);
+    if (!direct_sketch) canvas_refresh_mips(s, d);
   }
 }
 

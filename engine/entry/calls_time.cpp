@@ -198,6 +198,47 @@ int motolii_still(Motolii* m, const char* png) {
     return checked(m, shoot(*m->s, png), "the file could not be written");
   });
 }
+int motolii_bench(Motolii* m, int frames, double* avg_ms_out) {
+  return on_render_thread(m, [m, frames, avg_ms_out] {
+    doc(m);
+    const int n = std::max(1, frames);
+    const double dur = std::max(1.0, doc_seconds(*m->d));
+    const double fps = (double)motolii_rate(m);
+    // Warm up caches, pipelines, and worker IPC before timing.
+    for (int i = 0; i < 6; ++i) {
+      const double t = std::fmod((double)i / fps, dur);
+      time_is(*m->s, t);
+      draw(*m->s, nullptr, false);
+    }
+    filament_sync_submit(*m->s);
+    if (m->s->dawn) m->s->dawn->wait_idle();
+    const auto t0 = std::chrono::steady_clock::now();
+    double time_is_ms = 0.0, draw_ms = 0.0;
+    for (int i = 0; i < n; ++i) {
+      const double t = std::fmod((double)(i + 6) / fps, dur);
+      const auto a = std::chrono::steady_clock::now();
+      time_is(*m->s, t);
+      const auto b = std::chrono::steady_clock::now();
+      draw(*m->s, nullptr, false);
+      const auto c = std::chrono::steady_clock::now();
+      time_is_ms += std::chrono::duration<double, std::milli>(b - a).count();
+      draw_ms += std::chrono::duration<double, std::milli>(c - b).count();
+    }
+    filament_sync_submit(*m->s);
+    if (m->s->dawn) m->s->dawn->wait_idle();
+    const double total_ms =
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - t0)
+            .count();
+    const double ms = total_ms / (double)n;
+    std::fprintf(stderr,
+                 "[bench breakdown] total=%.2f ms/f (time_is=%.2f ms, draw=%.2f ms, tail_gpu=%.2f ms)\n",
+                 ms, time_is_ms / n, draw_ms / n,
+                 (total_ms - time_is_ms - draw_ms) / n);
+    if (avg_ms_out) *avg_ms_out = ms;
+    return 1;
+  });
+}
 // Returns the project's output frame rate (falls back to RATE when unset).
 int motolii_rate(Motolii* m) {
   if (!m) return RATE;

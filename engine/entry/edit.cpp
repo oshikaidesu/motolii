@@ -299,6 +299,13 @@ int main(int argc, char** argv) {
         if (numbers) ok = motolii_at(m, at);
       } else if (call == "still" && w.size() >= 2)
         ok = motolii_still(m, rest(1).c_str());
+      else if (call == "bench" && w.size() == 2) {
+        const int frames = (int)number(1);
+        double avg_ms = 0.0;
+        if (numbers && (ok = motolii_bench(m, frames, &avg_ms)))
+          std::printf("  bench %d frames: %.2f ms/frame (%.1f FPS)\n", frames,
+                      avg_ms, avg_ms > 0.0 ? 1000.0 / avg_ms : 0.0);
+      }
       // Stores the project's poster image in the project: motolii_poster.
       else if (call == "poster" && w.size() >= 2)
         ok = motolii_poster(m, rest(1).c_str());
