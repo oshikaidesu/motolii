@@ -562,7 +562,36 @@ std::string adapter_form(const std::string& t) {
       has_call_of(t, {"osc", "noise", "voronoi", "shape", "gradient", "solid",
                       "src"}))
     return "hydra";
-  if (adapter_has(t, "THREE.") || adapter_has(t, "from 'three'") ||
+  // Strip comments and string literals before token heuristics like `THREE.`
+  // so p5.js sketches displaying text such as "THREE.JS" aren't misclassified.
+  auto strip_strings_and_comments = [](std::string_view src) {
+    std::string out;
+    out.reserve(src.size());
+    for (size_t i = 0; i < src.size();) {
+      if (i + 1 < src.size() && src[i] == '/' && src[i + 1] == '/') {
+        while (i < src.size() && src[i] != '\n') ++i;
+        out.push_back(' ');
+      } else if (i + 1 < src.size() && src[i] == '/' && src[i + 1] == '*') {
+        i += 2;
+        while (i + 1 < src.size() && !(src[i] == '*' && src[i + 1] == '/')) ++i;
+        if (i + 1 < src.size()) i += 2;
+        out.push_back(' ');
+      } else if (src[i] == '\'' || src[i] == '"' || src[i] == '`') {
+        const char q = src[i++];
+        while (i < src.size() && src[i] != q) {
+          if (src[i] == '\\' && i + 1 < src.size()) ++i;
+          ++i;
+        }
+        if (i < src.size()) ++i;
+        out.push_back(' ');
+      } else {
+        out.push_back(src[i++]);
+      }
+    }
+    return out;
+  };
+  const std::string codeOnly = strip_strings_and_comments(t);
+  if (adapter_has(codeOnly, "THREE.") || adapter_has(t, "from 'three'") ||
       adapter_has(t, "from \"three\""))
     return "three";
   if (adapter_has(t, "new Two(")) return "two";

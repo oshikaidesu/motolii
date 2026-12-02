@@ -4,6 +4,7 @@
 -- here without re-building the engine.
 
 local bit = require("bit")
+local ffi = require("ffi")
 local function byte(v) return math.max(0, math.min(255, math.floor(v))) end
 function RGB(r, g, b, ...)
   if select("#", ...) > 0 then error("not yet: RGB between two colours") end

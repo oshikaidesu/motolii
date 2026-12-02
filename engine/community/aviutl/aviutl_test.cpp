@@ -3,8 +3,11 @@
 #include "community/aviutl/aviutl.h"
 
 #include <gtest/gtest.h>
+#include <lua.hpp>
 
 #include <string>
+
+#include "shelf/shelf_folders.h"
 
 namespace motolii {
 namespace {
@@ -63,6 +66,29 @@ TEST(Aviutl, CompilesHlslPixelShaderToWgslViaGlslangAndTintAst) {
   ASSERT_TRUE(clipped.why.empty()) << clipped.why;
   EXPECT_NE(clipped.wgsl.find("aviutl_clip("), std::string::npos);
   EXPECT_NE(clipped.wgsl.find("fn aviutl_clip("), std::string::npos);
+}
+
+TEST(Aviutl, GlobalsLuaLoadsCleanlyInsideSandboxedLuaState) {
+  lua_State* L = luaL_newstate();
+  ASSERT_NE(L, nullptr);
+  luaL_openlibs(L);
+  // Mirror aviutl_run.cpp sandbox where ffi is local and ffi.C is stripped.
+  const char* sandbox =
+      "os, io, debug, dofile, loadfile = nil, nil, nil, nil, nil\n"
+      "local ffi = require('ffi'); ffi.C = nil\n"
+      "package.loadlib, package.cpath = nil, ''\n";
+  ASSERT_EQ(luaL_dostring(L, sandbox), 0) << lua_tostring(L, -1);
+  const auto globals = doc_engine("community/aviutl/aviutl_globals.lua");
+  ASSERT_EQ(luaL_dofile(L, globals.generic_string().c_str()), 0)
+      << lua_tostring(L, -1);
+  ASSERT_EQ(
+      luaL_dostring(L,
+                    "assert(RGB(255, 0, 128) == 0xff0080)\n"
+                    "local v = rand(1, 100, 42, 7)\n"
+                    "assert(v >= 1 and v <= 100)\n"),
+      0)
+      << lua_tostring(L, -1);
+  lua_close(L);
 }
 
 }  // namespace
