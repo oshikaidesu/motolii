@@ -333,7 +333,7 @@ target_link_libraries(motolii_community_three PUBLIC motolii_flags motolii_base 
 
 # Adapter: isf code run as it is.
 add_library(motolii_community_isf STATIC $<TARGET_OBJECTS:isf_translation>)
-target_link_libraries(motolii_community_isf PUBLIC filament_libraries motolii_base motolii_community_glsl motolii_community_quickjs motolii_community_sites motolii_community_three ${SQLITE_LIBRARY})
+target_link_libraries(motolii_community_isf PUBLIC filament_libraries motolii_base motolii_community_glsl motolii_community_hydra motolii_community_quickjs motolii_community_sites motolii_community_three ${SQLITE_LIBRARY})
 
 # Adapter: playcanvas code run as it is.
 add_library(motolii_community_playcanvas STATIC

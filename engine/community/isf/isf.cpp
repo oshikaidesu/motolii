@@ -33,6 +33,7 @@
 #include "base/cache_folder.h"
 #include "base/file_read.h"
 #include "base/hash.h"
+#include "community/hydra/hydra_isf.h"
 #include "community/isf/isf_translate.h"
 #include "community/quickjs/tgpu_compile.h"
 #include "community/sites/site_adapter.h"
@@ -165,10 +166,14 @@ std::string isf_trouble(const std::string& asked) {
   return why == isf_why.end() ? "" : why->second;
 }
 bool isf_is(const std::string& asked) {
-  std::string ext =
-      std::filesystem::path(fx_source(asked)).extension().generic_string();
+  const std::string file = fx_source(asked);
+  std::string ext = std::filesystem::path(file).extension().generic_string();
   for (char& c : ext) c = (char)std::tolower((unsigned char)c);
-  return ext == ".fs" || ext == ".glsl" || ext == ".frag" || ext == ".fsh";
+  if (ext == ".fs" || ext == ".glsl" || ext == ".frag" || ext == ".fsh" ||
+      ext == ".hydra")
+    return true;
+  if (ext == ".js" && adapter_form(read_text(file)) == "hydra") return true;
+  return false;
 }
 // See isf.h. Conversions are cached by the file's path, modification time and
 // size.
@@ -249,7 +254,23 @@ std::string isf_file(const std::string& asked) {
     return built[key] = isf_built(file, out);
   }
   std::string text = read_text(file);
-  if (std::filesystem::path(file).extension() == ".js") {
+  std::string lowerExt =
+      std::filesystem::path(file).extension().generic_string();
+  for (char& c : lowerExt) c = (char)std::tolower((unsigned char)c);
+  if (lowerExt == ".hydra" ||
+      (lowerExt == ".js" && adapter_form(text) == "hydra")) {
+    const auto dirs = doc_folders("extensions/hydra");
+    const std::string hydraDir =
+        dirs.empty() ? "" : dirs.back().generic_string();
+    std::string hydraOut;
+    std::vector<HydraParameter> hydraParams;
+    if (!hydra_isf(hydraDir, text, 10.0, hydraOut, hydraParams, why)) {
+      std::fprintf(stderr, "the Hydra effect %s is not taken: %s\n",
+                   file.c_str(), why.substr(0, 600).c_str());
+      return built[key] = isf_fallback(file, why);
+    }
+    text = std::move(hydraOut);
+  } else if (lowerExt == ".js") {
     const std::string isf = three_isf(file, why);
     if (isf.empty()) {
       std::fprintf(stderr, "the three.js effect %s is not taken: %s\n",
