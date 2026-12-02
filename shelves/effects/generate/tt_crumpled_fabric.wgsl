@@ -10,12 +10,12 @@ struct Knobs {
   @auto passRect: vec4<f32>,
   @range(0, 4, 0.04, 2)        scale: f32,
   @range(0, 1, 0.01, 0.5)      pinch: f32,
-  @label("Color r")
-  @range(0, 1, 0.001, 0.434154, 0.871367, 1) color: vec3<f32>,
-  @label("Subcolor r")
-  @range(0, 1, 0.001, 0.0512695, 0.0512695, 0.871367) subcolor: vec3<f32>,
-  @label("Background r")
-  @range(0, 1, 0.001, 0, 0.0295568, 0) background: vec3<f32>,
+  @label("Color")
+  @color(0.434154, 0.871367, 1) color: vec3<f32>,
+  @label("Subcolor")
+  @color(0.0512695, 0.0512695, 0.871367) subcolor: vec3<f32>,
+  @label("Background")
+  @color(0, 0.0295568, 0) background: vec3<f32>,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;

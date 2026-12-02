@@ -21,8 +21,8 @@ struct Knobs {
   @range(0.1, 1, 0.01, 0.7)    bladeWidth: f32,
   @range(0, 0.6, 0.01, 0.12)   hub: f32,
   @range(-180, 180, 1, 0)      rotation: f32,
-  @label("Color r")
-  @range(0, 1, 0.001, 1, 0.0684782, 0.0231534) color: vec3<f32>,
+  @label("Color")
+  @color(1, 0.0684782, 0.0231534) color: vec3<f32>,
   @range(0, 0.3, 0.005, 0)     outline: f32,
   @range(0, 0.2, 0.001, 0)     softness: f32,
 };

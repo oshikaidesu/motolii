@@ -20,8 +20,8 @@ struct Knobs {
   @toggle(0)                   lego: f32,
   @label("Outline")
   @range(0, 4, 0.1, 1)         outlineWidth: f32,
-  @label("Outline Color r")
-  @range(0, 1, 0.001, 0.00303527, 0.00303527, 0.00303527) outlineColor: vec3<f32>,
+  @label("Outline Color")
+  @color(0.00303527, 0.00303527, 0.00303527) outlineColor: vec3<f32>,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;

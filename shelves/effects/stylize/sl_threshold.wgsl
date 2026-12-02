@@ -12,10 +12,10 @@ struct Knobs {
   @range(0, 0.2, 0.001, 0.02)  softness: f32,
   @range(0, 0.3, 0.001, 0.08)  noise: f32,
   @toggle(0)                   invert: f32,
-  @label("Dark Color r")
-  @range(0, 1, 0.001, 0, 0, 0) darkColor: vec3<f32>,
-  @label("Light Color r")
-  @range(0, 1, 0.001, 1, 1, 1) lightColor: vec3<f32>,
+  @label("Dark Color")
+  @color(0, 0, 0) darkColor: vec3<f32>,
+  @label("Light Color")
+  @color(1, 1, 1) lightColor: vec3<f32>,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;

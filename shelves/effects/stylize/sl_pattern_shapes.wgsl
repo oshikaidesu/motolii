@@ -10,8 +10,8 @@ struct Knobs {
   @auto passRect: vec4<f32>,
   @range(4, 48, 1, 12)         cellSize: f32,
   @range(0, 4, 1, 0)           colorMode: f32,
-  @label("Tint r")
-  @range(0, 1, 0.001, 0.913099, 0.913099, 0.871367) monoColor: vec3<f32>,
+  @label("Tint")
+  @color(0.913099, 0.913099, 0.871367) monoColor: vec3<f32>,
   @label("Background")
   @range(0, 1, 0.01, 0)        bgOpacity: f32,
   @toggle(0)                   invert: f32,
@@ -19,16 +19,16 @@ struct Knobs {
   @range(2, 4, 1, 4)           customColorCount: f32,
   @label("Luminance Bias")
   @range(-1, 1, 0.01, 0)       customLuminanceBias: f32,
-  @label("Background r")
-  @range(0, 1, 0.001, 0.913099, 0.913099, 0.871367) customBgColor: vec3<f32>,
-  @label("Shadows r")
-  @range(0, 1, 0.001, 0.00402472, 0.00518152, 0.00699541) customColor1: vec3<f32>,
-  @label("Midtones / Highlights r")
-  @range(0, 1, 0.001, 0.0742136, 0.0802198, 0.0953075) customColor2: vec3<f32>,
-  @label("High Mids r")
-  @range(0, 1, 0.001, 0.304987, 0.323143, 0.361307) customColor3: vec3<f32>,
-  @label("Highlights r")
-  @range(0, 1, 0.001, 0.752942, 0.760525, 0.730461) customColor4: vec3<f32>,
+  @label("Background")
+  @color(0.913099, 0.913099, 0.871367) customBgColor: vec3<f32>,
+  @label("Shadows")
+  @color(0.00402472, 0.00518152, 0.00699541) customColor1: vec3<f32>,
+  @label("Midtones / Highlights")
+  @color(0.0742136, 0.0802198, 0.0953075) customColor2: vec3<f32>,
+  @label("High Mids")
+  @color(0.304987, 0.323143, 0.361307) customColor3: vec3<f32>,
+  @label("Highlights")
+  @color(0.752942, 0.760525, 0.730461) customColor4: vec3<f32>,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;

@@ -11,12 +11,12 @@ struct Knobs {
   @range(0, 4, 0.04, 2)        scale: f32,
   @range(0, 1, 0.01, 0.3)      turbulence: f32,
   @range(0, 1, 0.01, 0.6)      blur: f32,
-  @label("Color A r")
-  @range(0, 1, 0.001, 1, 0.938686, 0.871367) colorA: vec3<f32>,
-  @label("Color B r")
-  @range(0, 1, 0.001, 0.871367, 0.806952, 0.434154) colorB: vec3<f32>,
-  @label("Color C r")
-  @range(0, 1, 0.001, 0.42869, 0.351533, 0.630757) colorC: vec3<f32>,
+  @label("Color A")
+  @color(1, 0.938686, 0.871367) colorA: vec3<f32>,
+  @label("Color B")
+  @color(0.871367, 0.806952, 0.434154) colorB: vec3<f32>,
+  @label("Color C")
+  @color(0.42869, 0.351533, 0.630757) colorC: vec3<f32>,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;

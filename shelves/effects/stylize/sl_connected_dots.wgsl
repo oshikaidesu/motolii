@@ -29,11 +29,11 @@ struct Knobs {
   @range(0.25, 6, 0.05, 0.8)   lineWidth: f32,
   @label("Color")
   @range(0, 2, 1, 0)           colorMode: f32,
-  @label("Ink r")
-  @range(0, 1, 0.001, 0.00560539, 0.00560539, 0.00560539) ink: vec3<f32>,
+  @label("Ink")
+  @color(0.00560539, 0.00560539, 0.00560539) ink: vec3<f32>,
   @range(0, 2, 1, 0)           background: f32,
-  @label("Background Color r")
-  @range(0, 1, 0.001, 0.552011, 0.552011, 0.552011) backgroundColor: vec3<f32>,
+  @label("Background Color")
+  @color(0.552011, 0.552011, 0.552011) backgroundColor: vec3<f32>,
   @range(0, 1, 0.01, 0)        drift: f32,
   @range(0, 999, 1, 0)         seed: f32,
 };

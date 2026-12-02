@@ -24,18 +24,18 @@ struct Knobs {
   @range(0, 90, 1, 75)         magentaAngle: f32,
   @range(0, 90, 1, 0)          yellowAngle: f32,
   @range(0, 90, 1, 45)         keyAngle: f32,
-  @label("Paper Color r")
-  @range(0, 1, 0.001, 0.913099, 0.913099, 0.871367) paperColor: vec3<f32>,
+  @label("Paper Color")
+  @color(0.913099, 0.913099, 0.871367) paperColor: vec3<f32>,
   @range(0, 0.5, 0.01, 0.15)   paperGrain: f32,
   @range(0, 5, 0.1, 0)         registration: f32,
-  @label("Cyan Ink r")
-  @range(0, 1, 0.001, 0, 0.423268, 0.863157) inkCyan: vec3<f32>,
-  @label("Magenta Ink r")
-  @range(0, 1, 0.001, 0.838799, 0, 0.262251) inkMagenta: vec3<f32>,
-  @label("Yellow Ink r")
-  @range(0, 1, 0.001, 1, 0.887923, 0) inkYellow: vec3<f32>,
-  @label("Key Ink r")
-  @range(0, 1, 0.001, 0.0103298, 0.0103298, 0.0103298) inkKey: vec3<f32>,
+  @label("Cyan Ink")
+  @color(0, 0.423268, 0.863157) inkCyan: vec3<f32>,
+  @label("Magenta Ink")
+  @color(0.838799, 0, 0.262251) inkMagenta: vec3<f32>,
+  @label("Yellow Ink")
+  @color(1, 0.887923, 0) inkYellow: vec3<f32>,
+  @label("Key Ink")
+  @color(0.0103298, 0.0103298, 0.0103298) inkKey: vec3<f32>,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;

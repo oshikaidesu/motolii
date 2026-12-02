@@ -17,8 +17,8 @@ struct Knobs {
   @range(0, 1, 0.01, 0.5)      scatter: f32,
   @label("Reveal")
   @toggle(0)                   output: f32,
-  @label("Paper Color r")
-  @range(0, 1, 0.001, 0.887923, 0.863157, 0.806952) paperColor: vec3<f32>,
+  @label("Paper Color")
+  @color(0.887923, 0.863157, 0.806952) paperColor: vec3<f32>,
   @range(0, 999, 1, 0)         seed: f32,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;

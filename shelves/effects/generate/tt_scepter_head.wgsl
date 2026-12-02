@@ -8,12 +8,12 @@ struct Knobs {
   @auto resolution: vec2<f32>,
   @auto frameRect: vec4<f32>,
   @auto passRect: vec4<f32>,
-  @label("Color Rim r")
-  @range(0, 1, 0.001, 1, 1, 1) colorRim: vec3<f32>,
-  @label("Color A r")
-  @range(0, 1, 0.001, 0.162029, 0.745404, 1) colorA: vec3<f32>,
-  @label("Color B r")
-  @range(0, 1, 0.001, 0.0295568, 0, 1) colorB: vec3<f32>,
+  @label("Color Rim")
+  @color(1, 1, 1) colorRim: vec3<f32>,
+  @label("Color A")
+  @color(0.162029, 0.745404, 1) colorA: vec3<f32>,
+  @label("Color B")
+  @color(0.0295568, 0, 1) colorB: vec3<f32>,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;

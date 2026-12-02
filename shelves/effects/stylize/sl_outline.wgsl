@@ -22,11 +22,11 @@ struct Knobs {
   @range(0.01, 1, 0.01, 0.5)   threshold: f32,
   @range(0, 3, 1, 0)           style: f32,
   @range(1, 120, 0.5, 8)       ringGap: f32,
-  @label("Line Color r")
-  @range(0, 1, 0.001, 0.00560539, 0.00560539, 0.00560539) lineColor: vec3<f32>,
+  @label("Line Color")
+  @color(0.00560539, 0.00560539, 0.00560539) lineColor: vec3<f32>,
   @range(0, 1, 0.01, 0)        fill: f32,
-  @label("Fill Color r")
-  @range(0, 1, 0.001, 1, 1, 1) fillColor: vec3<f32>,
+  @label("Fill Color")
+  @color(1, 1, 1) fillColor: vec3<f32>,
   @toggle(1)                   showImage: f32,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;

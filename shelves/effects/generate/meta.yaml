@@ -395,6 +395,20 @@ tt_zebra_lines:
 typegpu_wave:
   guide: |
     Animates concentric rainbow-tinted ripples around a soft center glow for energy fields, HUD rings, or glowing backdrops.
+"Paper Mesh Gradient":
+  author: "@paper-design/shaders"
+  guide: |
+    Generates a flowing multi-color mesh gradient with organic distortion, swirling vortices, and optional film grain from @paper-design/shaders (Apache-2.0).
+
+    - `Distortion` / `Swirl`: Controls organic domain warp and spiral turbulence across the color field.
+    - `Grain Mixer` / `Grain Overlay`: Adds analog print texture to edges or across the entire plate.
+"Paper Neuro Noise":
+  author: "@paper-design/shaders (zozuar)"
+  guide: |
+    Generates luminous neural-filament caustic noise from @paper-design/shaders (Apache-2.0) with front, mid, and back color channels.
+
+    - `Brightness` / `Contrast`: Shapes filament glow intensity and sharpness against the backdrop.
+    - `Speed` / `Scale`: Controls flow speed and spatial frequency of the neural tendrils.
 "Worley Cells":
   author: VIDVOX
   guide: |

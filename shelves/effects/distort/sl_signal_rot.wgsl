@@ -18,8 +18,8 @@ struct Knobs {
   @range(0, 1, 0.01, 0.25)     tear: f32,
   @range(0.01, 0.5, 0.01, 0.14) bandSize: f32,
   @range(0, 1, 0.01, 0.3)      dropout: f32,
-  @label("Dropout Color r")
-  @range(0, 1, 0.001, 1, 1, 1) dropoutColor: vec3<f32>,
+  @label("Dropout Color")
+  @color(1, 1, 1) dropoutColor: vec3<f32>,
   @label("Chroma Shift")
   @range(0, 1, 0.01, 0)        chroma: f32,
   @range(0, 1, 0.01, 0)        crush: f32,

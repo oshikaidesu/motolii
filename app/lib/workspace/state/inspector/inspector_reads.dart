@@ -49,10 +49,12 @@ Map<String, int> otherLayers(WorkspaceController ws, int t) {
   return {for (final l in rows) '${ws.layers.indexOf(l) + 1}. ${l.name}': l.id};
 }
 
-/// The name of the colour whose first number is [n], or null. The engine stores an ISF colour as three numbers
-/// (`base_x`, `base_y`, `base_z`, labelled `… r`, `… g`, `… b` by the shelf); the cards show them as one colour.
+/// The name of the colour whose first number is [n], or null. The engine stores an ISF or WGSL `@color`
+/// colour as three numbers (`base_x`, `base_y`, `base_z`, labelled `… r/R`, `… g/G`, `… b/B`);
+/// the cards show them as one colour.
 String? colourBaseOf(WorkspaceController ws, String n, List<String> names) {
-  if (!n.endsWith('_x') || !(shownFactOf(ws, n)?.label ?? '').endsWith(' r')) {
+  final lbl = shownFactOf(ws, n)?.label ?? '';
+  if (!n.endsWith('_x') || !(lbl.endsWith(' r') || lbl.endsWith(' R'))) {
     return null;
   }
   final base = n.substring(0, n.length - 2);
@@ -64,7 +66,7 @@ String? colourBaseOf(WorkspaceController ws, String n, List<String> names) {
 /// Whether [n] is one of the three numbers of a colour (see [colourBaseOf]).
 bool isColourPartOf(WorkspaceController ws, String n) =>
     RegExp(r'_[xyz]$').hasMatch(n) &&
-    RegExp(r' [rgb]$').hasMatch(shownFactOf(ws, n)?.label ?? '');
+    RegExp(r' [rgbRGB]$').hasMatch(shownFactOf(ws, n)?.label ?? '');
 
 /// The keyframe state of value [name] of layer [t] at [at], as an index into the inspector's KeyframeState (Motolii.keyed).
 int keyedStateAt(WorkspaceController ws, int t, String name, double at) =>

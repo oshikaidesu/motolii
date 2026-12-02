@@ -15,10 +15,10 @@ struct Knobs {
   @range(0, 1, 0.01, 0.5)      height: f32,
   @range(0, 1, 0.01, 0.2)      foamSize: f32,
   foamEdge: f32,
-  @label("Color r")
-  @range(0, 1, 0.001, 1, 1, 1) color: vec3<f32>,
-  @label("Background r")
-  @range(0, 1, 0.001, 0.0144438, 0.116971, 1) background: vec3<f32>,
+  @label("Color")
+  @color(1, 1, 1) color: vec3<f32>,
+  @label("Background")
+  @color(0.0144438, 0.116971, 1) background: vec3<f32>,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;

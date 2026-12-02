@@ -8,24 +8,24 @@ struct Knobs {
   @auto frameRect: vec4<f32>,
   @auto passRect: vec4<f32>,
   @range(2, 5, 1, 5)           activePoints: f32,
-  @label("Point 1 Color r")
-  @range(0, 1, 0.001, 1, 0.194618, 0.0998987) point1Color: vec3<f32>,
+  @label("Point 1 Color")
+  @color(1, 0.194618, 0.0998987) point1Color: vec3<f32>,
   @label("Point 1 Weight")
   @range(0, 3, 0.01, 1.2)      point1Weight: f32,
-  @label("Point 2 Color r")
-  @range(0, 1, 0.001, 1, 0.693872, 0.47932) point2Color: vec3<f32>,
+  @label("Point 2 Color")
+  @color(1, 0.693872, 0.47932) point2Color: vec3<f32>,
   @label("Point 2 Weight")
   @range(0, 3, 0.01, 1)        point2Weight: f32,
-  @label("Point 3 Color r")
-  @range(0, 1, 0.001, 1, 0.450786, 0.571125) point3Color: vec3<f32>,
+  @label("Point 3 Color")
+  @color(1, 0.450786, 0.571125) point3Color: vec3<f32>,
   @label("Point 3 Weight")
   @range(0, 3, 0.01, 0.9)      point3Weight: f32,
-  @label("Point 4 Color r")
-  @range(0, 1, 0.001, 1, 0.57758, 0.0953075) point4Color: vec3<f32>,
+  @label("Point 4 Color")
+  @color(1, 0.57758, 0.0953075) point4Color: vec3<f32>,
   @label("Point 4 Weight")
   @range(0, 3, 0.01, 1)        point4Weight: f32,
-  @label("Point 5 Color r")
-  @range(0, 1, 0.001, 1, 0.879622, 0.768151) point5Color: vec3<f32>,
+  @label("Point 5 Color")
+  @color(1, 0.879622, 0.768151) point5Color: vec3<f32>,
   @label("Point 5 Weight")
   @range(0, 3, 0.01, 1.1)      point5Weight: f32,
   @label("Mode")

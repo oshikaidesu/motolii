@@ -39,15 +39,15 @@ struct Knobs {
   @range(0, 1, 0.01, 0.3)      bleed: f32,
   @label("Color")
   @range(0, 2, 1, 0)           colorMode: f32,
-  @label("Ink Color r")
-  @range(0, 1, 0.001, 0.0103298, 0.0103298, 0.0103298) inkColor: vec3<f32>,
-  @label("Pen 2 r")
-  @range(0, 1, 0.001, 0.686685, 0.0595112, 0.028426) pen2Color: vec3<f32>,
-  @label("Pen 3 r")
-  @range(0, 1, 0.001, 0.028426, 0.114435, 0.686685) pen3Color: vec3<f32>,
+  @label("Ink Color")
+  @color(0.0103298, 0.0103298, 0.0103298) inkColor: vec3<f32>,
+  @label("Pen 2")
+  @color(0.686685, 0.0595112, 0.028426) pen2Color: vec3<f32>,
+  @label("Pen 3")
+  @color(0.028426, 0.114435, 0.686685) pen3Color: vec3<f32>,
   @toggle(0)                   paper: f32,
-  @label("Paper Color r")
-  @range(0, 1, 0.001, 0.913099, 0.871367, 0.806952) paperColor: vec3<f32>,
+  @label("Paper Color")
+  @color(0.913099, 0.871367, 0.806952) paperColor: vec3<f32>,
   @range(0, 1, 0.01, 0.2)      paperGrain: f32,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;

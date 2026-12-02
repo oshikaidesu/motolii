@@ -9,8 +9,8 @@ struct Knobs {
   @auto frameRect: vec4<f32>,
   @auto passRect: vec4<f32>,
   @toggle(0)                   colorMode: f32,
-  @label("Tint r")
-  @range(0, 1, 0.001, 0.921569, 0.960784, 1) monoColor: vec3<f32>,
+  @label("Tint")
+  @color(0.921569, 0.960784, 1) monoColor: vec3<f32>,
   @toggle(0)                   invert: f32,
   @label("Black Point")
   @range(0, 1, 0.01, 0)        signalBlackPoint: f32,

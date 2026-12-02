@@ -18,10 +18,10 @@ struct Knobs {
   @toggle(0)                   invert: f32,
   @label("Ink")
   @toggle(0)                   inkMode: f32,
-  @label("Ink Color r")
-  @range(0, 1, 0.001, 0.00699541, 0.00699541, 0.00699541) inkColor: vec3<f32>,
-  @label("Background r")
-  @range(0, 1, 0.001, 0.693872, 0.806952, 0.863157) backgroundColor: vec3<f32>,
+  @label("Ink Color")
+  @color(0.00699541, 0.00699541, 0.00699541) inkColor: vec3<f32>,
+  @label("Background")
+  @color(0.693872, 0.806952, 0.863157) backgroundColor: vec3<f32>,
   @range(0, 1, 0.01, 0.45)     underlay: f32,
   @range(0, 120, 1, 28)        underlayBlur: f32,
 };

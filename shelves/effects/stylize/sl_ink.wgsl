@@ -42,14 +42,14 @@ struct Knobs {
   @label("Spread")
   @range(0.5, 4, 0.1, 1.6)     blurSpread: f32,
   @toggle(0)                   colorMode: f32,
-  @label("Core Color r")
-  @range(0, 1, 0.001, 1, 0.982251, 0.806952) coreColor: vec3<f32>,
-  @label("Mid Color r")
-  @range(0, 1, 0.001, 1, 0.386429, 0) midColor: vec3<f32>,
-  @label("Edge Color r")
-  @range(0, 1, 0.001, 0.165132, 0.287441, 0.879622) edgeColor: vec3<f32>,
-  @label("Background r")
-  @range(0, 1, 0.001, 0, 0, 0) backgroundColor: vec3<f32>,
+  @label("Core Color")
+  @color(1, 0.982251, 0.806952) coreColor: vec3<f32>,
+  @label("Mid Color")
+  @color(1, 0.386429, 0) midColor: vec3<f32>,
+  @label("Edge Color")
+  @color(0.165132, 0.287441, 0.879622) edgeColor: vec3<f32>,
+  @label("Background")
+  @color(0, 0, 0) backgroundColor: vec3<f32>,
   @label("Enable Grain")
   @toggle(0)                   grainEnabled: f32,
   @range(0, 0.3, 0.005, 0.3)   grainIntensity: f32,

@@ -8,12 +8,12 @@ struct Knobs {
   @auto resolution: vec2<f32>,
   @auto frameRect: vec4<f32>,
   @auto passRect: vec4<f32>,
-  @label("Color Yolk r")
-  @range(0, 1, 0.001, 1, 0.376262, 0) colorYolk: vec3<f32>,
-  @label("Color White r")
-  @range(0, 1, 0.001, 1, 1, 1) colorWhite: vec3<f32>,
-  @label("Color Background r")
-  @range(0, 1, 0.001, 0.651406, 0.651406, 0.651406) colorBackground: vec3<f32>,
+  @label("Color Yolk")
+  @color(1, 0.376262, 0) colorYolk: vec3<f32>,
+  @label("Color White")
+  @color(1, 1, 1) colorWhite: vec3<f32>,
+  @label("Color Background")
+  @color(0.651406, 0.651406, 0.651406) colorBackground: vec3<f32>,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;

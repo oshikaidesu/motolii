@@ -23,8 +23,8 @@ struct Knobs {
   @range(0, 1, 0.01, 0.7)      contrast: f32,
   @range(1, 8, 0.1, 2)         generations: f32,
   @range(0, 1, 0.01, 1)        amount: f32,
-  @label("Toner Color r")
-  @range(0, 1, 0.001, 0.00699541, 0.00699541, 0.00699541) tonerColor: vec3<f32>,
+  @label("Toner Color")
+  @color(0.00699541, 0.00699541, 0.00699541) tonerColor: vec3<f32>,
   @label("Uneven Fill")
   @range(0, 1, 0.01, 0.4)      fill: f32,
   @range(0, 1, 0.01, 0.3)      speckle: f32,
@@ -32,8 +32,8 @@ struct Knobs {
   @label("Misregistration")
   @range(0, 20, 0.1, 1)        shift: f32,
   @toggle(0)                   paper: f32,
-  @label("Paper Color r")
-  @range(0, 1, 0.001, 0.863157, 0.838799, 0.775822) paperColor: vec3<f32>,
+  @label("Paper Color")
+  @color(0.863157, 0.838799, 0.775822) paperColor: vec3<f32>,
   @range(0, 1, 0.01, 0.4)      grain: f32,
   @range(0, 1, 0.01, 0)        creases: f32,
   @range(0, 999, 1, 0)         seed: f32,

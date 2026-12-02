@@ -18,12 +18,12 @@ struct Knobs {
   @range(0, 1, 0.01, 0.5)      noiseSize: f32,
   @range(0, 1, 0.01, 0.2)      noiseStrength: f32,
   @range(0, 1, 0.01, 0.5)      colorShade: f32,
-  @label("Color r")
-  @range(0, 1, 0.001, 1, 0.0512695, 0) color: vec3<f32>,
-  @label("Additional r")
-  @range(0, 1, 0.001, 0.630757, 0.351533, 0.0295568) additional: vec3<f32>,
-  @label("Background r")
-  @range(0, 1, 0.001, 0.401978, 0.401978, 0.401978) background: vec3<f32>,
+  @label("Color")
+  @color(1, 0.0512695, 0) color: vec3<f32>,
+  @label("Additional")
+  @color(0.630757, 0.351533, 0.0295568) additional: vec3<f32>,
+  @label("Background")
+  @color(0.401978, 0.401978, 0.401978) background: vec3<f32>,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;

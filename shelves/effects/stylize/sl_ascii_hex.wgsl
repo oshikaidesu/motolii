@@ -14,8 +14,8 @@ struct Knobs {
   @range(4, 400, 1, 80)        columns: f32,
   @range(-1, 1, 0.01, 0)       boldness: f32,
   @toggle(1)                   colorMode: f32,
-  @label("Tint r")
-  @range(0, 1, 0.001, 0.913099, 0.913099, 0.871367) monoColor: vec3<f32>,
+  @label("Tint")
+  @color(0.913099, 0.913099, 0.871367) monoColor: vec3<f32>,
   @label("Background")
   @range(0, 1, 0.01, 0)        bgOpacity: f32,
   @label("Black Point")

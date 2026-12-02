@@ -60,6 +60,9 @@
           tOf(t)
         );
       },
+      sampleImage(point, radius, postEffect, t) {
+        return handle.sample(point, radius, postEffect, t);
+      },
       detect(task, t) {
         if (!exists || !g.layerDetect)
           return { width: 0, height: 0, points: [], boxes: [] };

@@ -23,12 +23,12 @@ struct Knobs {
   @range(0, 16, 0.1, 1)        thickness: f32,
   @range(0.2, 6, 0.01, 1.5)    falloff: f32,
   @range(0, 999, 1, 0)         seed: f32,
-  @label("Ray Color r")
-  @range(0, 1, 0.001, 1, 0.194618, 0.0466651) color: vec3<f32>,
+  @label("Ray Color")
+  @color(1, 0.194618, 0.0466651) color: vec3<f32>,
   @range(0, 4, 0.01, 1)        coreGlow: f32,
   @range(0, 80, 0.5, 6)        coreSize: f32,
-  @label("Core Color r")
-  @range(0, 1, 0.001, 1, 0.896269, 0.745404) coreColor: vec3<f32>,
+  @label("Core Color")
+  @color(1, 0.896269, 0.745404) coreColor: vec3<f32>,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;

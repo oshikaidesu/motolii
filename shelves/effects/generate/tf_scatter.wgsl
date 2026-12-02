@@ -11,8 +11,8 @@ struct Knobs {
   @range(0, 15, 1, 6)          vesicaCount: f32,
   radiusStart: f32,
   radiusEnd: f32,
-  @label("Vesica Color r")
-  @range(0, 1, 0.001, 1, 0.6, 0) vesicaColor: vec3<f32>,
+  @label("Vesica Color")
+  @color(1, 0.6, 0) vesicaColor: vec3<f32>,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;

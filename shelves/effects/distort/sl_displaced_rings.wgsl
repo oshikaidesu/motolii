@@ -33,8 +33,8 @@ struct Knobs {
   @range(0, 0.1, 0.001, 0)     softness: f32,
   @range(0, 2, 1, 0)           lines: f32,
   @range(0.25, 12, 0.25, 1.5)  lineWidth: f32,
-  @label("Line Color r")
-  @range(0, 1, 0.001, 0.028426, 0.198069, 1) lineColor: vec3<f32>,
+  @label("Line Color")
+  @color(0.028426, 0.198069, 1) lineColor: vec3<f32>,
   @range(0, 1, 0.01, 1)        lineOpacity: f32,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;

@@ -30,8 +30,8 @@ struct Knobs {
   @range(0, 2, 1, 1)           outlineMode: f32,
   @label("Outline Width")
   @range(0, 0.5, 0.005, 0.025) outline: f32,
-  @label("Outline Color r")
-  @range(0, 1, 0.001, 0.462077, 0.0331048, 0.242281) outlineColor: vec3<f32>,
+  @label("Outline Color")
+  @color(0.462077, 0.0331048, 0.242281) outlineColor: vec3<f32>,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;

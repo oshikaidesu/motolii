@@ -9,14 +9,14 @@ struct Knobs {
   @auto frameRect: vec4<f32>,
   @auto passRect: vec4<f32>,
   @range(0, 1, 1, 0)           mode: f32,
-  @label("Color A r")
-  @range(0, 1, 0.001, 1, 0, 0) colorA: vec3<f32>,
-  @label("Color B r")
-  @range(0, 1, 0.001, 0, 1, 0) colorB: vec3<f32>,
-  @label("Color C r")
-  @range(0, 1, 0.001, 0, 0, 1) colorC: vec3<f32>,
-  @label("Background r")
-  @range(0, 1, 0.001, 0, 0, 0) background: vec3<f32>,
+  @label("Color A")
+  @color(1, 0, 0) colorA: vec3<f32>,
+  @label("Color B")
+  @color(0, 1, 0) colorB: vec3<f32>,
+  @label("Color C")
+  @color(0, 0, 1) colorC: vec3<f32>,
+  @label("Background")
+  @color(0, 0, 0) background: vec3<f32>,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;

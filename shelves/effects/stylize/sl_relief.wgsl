@@ -17,8 +17,8 @@ struct Knobs {
   @range(5, 90, 1, 38)         elevation: f32,
   @range(0, 1, 0.01, 0.35)     ambient: f32,
   @toggle(0)                   surface: f32,
-  @label("Color r")
-  @range(0, 1, 0.001, 0.332452, 0.341914, 0.3564) color: vec3<f32>,
+  @label("Color")
+  @color(0.332452, 0.341914, 0.3564) color: vec3<f32>,
   @range(0, 2, 0.01, 0.8)      specular: f32,
   @range(1, 128, 1, 28)        shininess: f32,
   @range(0, 1, 0.01, 0.35)     grain: f32,

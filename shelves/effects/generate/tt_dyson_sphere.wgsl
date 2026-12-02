@@ -10,10 +10,10 @@ struct Knobs {
   @auto passRect: vec4<f32>,
   @range(0, 4, 0.04, 2)        scale: f32,
   @range(1, 6, 1, 2)           complexity: f32,
-  @label("Color r")
-  @range(0, 1, 0.001, 0.527115, 0.630757, 1) color: vec3<f32>,
-  @label("Background r")
-  @range(0, 1, 0.001, 0, 0, 0) background: vec3<f32>,
+  @label("Color")
+  @color(0.527115, 0.630757, 1) color: vec3<f32>,
+  @label("Background")
+  @color(0, 0, 0) background: vec3<f32>,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;

@@ -12,10 +12,10 @@ struct Knobs {
   @range(0, 20, 0.1, 4)        lengths: f32,
   @range(0, 1, 0.01, 0.3)      strength: f32,
   @range(-90, 90, 1.8, 0)      angle: f32,
-  @label("Color r")
-  @range(0, 1, 0.001, 0.162029, 0.0144438, 0.0144438) color: vec3<f32>,
-  @label("Background r")
-  @range(0, 1, 0.001, 0.871367, 0.630757, 0.351533) background: vec3<f32>,
+  @label("Color")
+  @color(0.162029, 0.0144438, 0.0144438) color: vec3<f32>,
+  @label("Background")
+  @color(0.871367, 0.630757, 0.351533) background: vec3<f32>,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;

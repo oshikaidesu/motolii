@@ -33,8 +33,8 @@ struct Knobs {
   @range(0, 360, 1, 135)       lightAngle: f32,
   @range(0, 1, 0.01, 0.35)     edges: f32,
   @range(0, 1, 0.01, 0.15)     dispersion: f32,
-  @label("Tint r")
-  @range(0, 1, 0.001, 1, 1, 1) tint: vec3<f32>,
+  @label("Tint")
+  @color(1, 1, 1) tint: vec3<f32>,
   @range(0, 1, 0.01, 0)        tintAmount: f32,
 };
 @group(0) @binding(0) var picture: texture_2d<f32>;
