@@ -71,6 +71,12 @@ if (!globalThis.GPURenderBundleEncoder) {
 }
 
 const { host: hostHandle, device } = dawn.createHostDevice();
+if (device && typeof device.addEventListener === 'function') {
+  device.addEventListener('uncapturederror', (ev) => {
+    const msg = ev?.error?.message || String(ev?.error || ev);
+    console.error('[dawn_webgpu_runner] WebGPU validation error:', msg);
+  });
+}
 
 // Shared readback staging buffer across instances (serialized by command queue).
 let readbackBuf = null;
