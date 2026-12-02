@@ -12,6 +12,7 @@
 #include <functional>
 #include <vector>
 
+#include "stage/canvas/path_operations.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -60,6 +61,14 @@ bool canvas_vector_contours(const Canvas2D* d,
 // lines, only contours inside that copy's slice are included.
 bool canvas_silhouette_polygons(
     const Canvas2D* d, int copy, float aboutX, float aboutY,
+    std::vector<std::vector<filament::math::float2>>& outPolys);
+
+// Same as `canvas_silhouette_polygons`, evaluating the layer's path
+// deformations at an arbitrary solve time without mutating `d->shape`.
+bool canvas_silhouette_polygons_bent(
+    const Canvas2D* d, int copy, float aboutX, float aboutY, float round,
+    float bloat, float zigzag, float ridges, float smooth, float offset,
+    const std::vector<PathOpStep>& steps,
     std::vector<std::vector<filament::math::float2>>& outPolys);
 
 }  // namespace motolii

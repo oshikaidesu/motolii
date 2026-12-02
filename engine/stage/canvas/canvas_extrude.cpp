@@ -241,12 +241,11 @@ void extrude_2d_part(Mesh& m, size_t vStart, size_t iStart, float halfZ,
   }
 }
 
-bool canvas_vector_contours(const Canvas2D* d,
-                            std::vector<std::vector<float>>& out) {
+namespace {
+bool contours_from_shape(const Canvas2D* d, tvg::Shape* src,
+                         std::vector<std::vector<float>>& out) {
   out.clear();
-  if (!d) return false;
-  tvg::Shape* src = d->outline ? d->outline : d->shape;
-  if (!src) return false;
+  if (!d || !src) return false;
   const tvg::PathCommand* cmds = nullptr;
   const tvg::Point* pts = nullptr;
   uint32_t cmdsCnt = 0, ptsCnt = 0;
@@ -258,7 +257,11 @@ bool canvas_vector_contours(const Canvas2D* d,
   // Convert path-space coordinates (y down) to centered stage-space (y up).
   const float ph = d->plainHigh > 0.f ? d->plainHigh : d->canvasHigh;
   if (ph <= 0.f) return false;
-  const float pw = d->cut ? d->cutW : (d->plainHigh > 0.f ? d->ownHalf.x / std::max(d->ownHalf.y, 1e-6f) * ph : d->canvasWide);
+  const float pw =
+      d->cut ? d->cutW
+             : (d->plainHigh > 0.f
+                    ? d->ownHalf.x / std::max(d->ownHalf.y, 1e-6f) * ph
+                    : d->canvasWide);
   const float scale = d->cut ? d->sheetHigh : (2.f * d->ownHalf.y);
   if (scale <= 0.f) return false;
 
@@ -283,6 +286,14 @@ bool canvas_vector_contours(const Canvas2D* d,
     if (flat.size() >= 6) out.push_back(std::move(flat));
   }
   return !out.empty();
+}
+}  // namespace
+
+bool canvas_vector_contours(const Canvas2D* d,
+                            std::vector<std::vector<float>>& out) {
+  out.clear();
+  if (!d) return false;
+  return contours_from_shape(d, d->outline ? d->outline : d->shape, out);
 }
 
 namespace {
@@ -339,12 +350,12 @@ std::vector<float2> simplify_ring(const std::vector<float2>& ring, float eps) {
 }
 }  // namespace
 
-bool canvas_silhouette_polygons(const Canvas2D* d, int copy, float aboutX,
-                                float aboutY,
-                                std::vector<std::vector<float2>>& outPolys) {
+bool silhouette_polygons_from_raw(const Canvas2D* d,
+                                  const std::vector<std::vector<float>>& raw,
+                                  int copy, float aboutX, float aboutY,
+                                  std::vector<std::vector<float2>>& outPolys) {
   outPolys.clear();
-  std::vector<std::vector<float>> raw;
-  if (!canvas_vector_contours(d, raw)) return false;
+  if (!d || raw.empty()) return false;
 
   const bool splitCopy = copy >= 0 && (size_t)copy < d->letters.size();
   float sliceX0 = -1e9f, sliceX1 = 1e9f, sliceY0 = -1e9f, sliceY1 = 1e9f;
@@ -451,6 +462,47 @@ bool canvas_silhouette_polygons(const Canvas2D* d, int copy, float aboutX,
   outPolys.reserve(pieces.size());
   for (auto& p : pieces) outPolys.push_back(std::move(p.verts));
   return !outPolys.empty();
+}
+
+bool canvas_silhouette_polygons(const Canvas2D* d, int copy, float aboutX,
+                                float aboutY,
+                                std::vector<std::vector<float2>>& outPolys) {
+  outPolys.clear();
+  std::vector<std::vector<float>> raw;
+  if (!canvas_vector_contours(d, raw)) return false;
+  return silhouette_polygons_from_raw(d, raw, copy, aboutX, aboutY, outPolys);
+}
+
+bool canvas_silhouette_polygons_bent(
+    const Canvas2D* d, int copy, float aboutX, float aboutY, float round,
+    float bloat, float zigzag, float ridges, float smooth, float offset,
+    const std::vector<PathOpStep>& steps,
+    std::vector<std::vector<float2>>& outPolys) {
+  outPolys.clear();
+  if (!d) return false;
+  const std::array<float, 12> is{round,  bloat, zigzag, ridges, smooth, offset,
+                                 0.f,    0.f,   0.f,    0.f,    0.f,    0.f};
+  if (d->cut || d->plain.empty() || d->plainAt.empty() ||
+      (is == d->bent && steps == d->bentSteps))
+    return canvas_silhouette_polygons(d, copy, aboutX, aboutY, outPolys);
+  tvg::Shape* probe = tvg::Shape::gen();
+  const float high = d->plainHigh, side = d->plainSide;
+  if (!steps.empty()) {
+    apply_path_steps(probe, d->plain, d->plainAt, steps, side, high, d->fine);
+  } else {
+    tvg_bend(probe, d->plain.data(), (uint32_t)d->plain.size(),
+             d->plainAt.data(), (uint32_t)d->plainAt.size(),
+             std::clamp(is[0], 0.f, 0.5f) * side,
+             100.f * std::clamp(is[1], -4.f, 4.f),
+             std::clamp(is[2], -4.f, 4.f) * high,
+             (int)std::clamp(is[3], 0.f, 100.f), is[4] > 0.5f,
+             std::clamp(is[5], -4.f, 4.f) * high, d->fine);
+  }
+  std::vector<std::vector<float>> raw;
+  const bool got = contours_from_shape(d, probe, raw);
+  tvg::Paint::rel(probe);
+  if (!got) return false;
+  return silhouette_polygons_from_raw(d, raw, copy, aboutX, aboutY, outPolys);
 }
 
 }  // namespace motolii

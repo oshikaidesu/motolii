@@ -13,12 +13,14 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "base/hash.h"
 #include "community/jolt/rigid_bodies.h"
 #include "document/document.h"
+#include "document/evaluate/evaluate_shape.h"
 #include "document/evaluate/kept_frames.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"
@@ -163,8 +165,10 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
   if (!b.jolt) b.jolt = std::make_shared<RigidBodies>(), b.at = -1;
   // A metre in stage units, where the first layer with bodies stands.
   b.metre = kPixelsAMetre * doc_stage_pixel(d, b.layers.front().first, 0);
-  // Cache vector silhouette decompositions once per (layer, copy) for this solve.
-  std::map<std::pair<int, int>, std::vector<std::vector<math::float2>>>
+  // Cache vector silhouette decompositions per (layer, copy, deformation hash)
+  // so static shapes decompose once while keyframed path deformations (bloat,
+  // zigzag, rough, offset, round) update Jolt colliders live at every frame.
+  std::map<std::tuple<int, int, uint64_t>, std::vector<std::vector<math::float2>>>
       silhouetteCache;
   std::vector<RigidBodyTold> told;
   const auto tell = [&](size_t f) {
@@ -187,6 +191,53 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
       const BodyPlane plane = doc_body_plane(d, layer, at);
       const std::vector<ScriptCopy> laid = doc_copies_laid(d, layer, n, at);
       const bool on = doc_body_layer_on(d, layer, at);
+      // Sample path deformation state once per layer at time `at`.
+      const auto shownIt = d.on_stage.shown.find(layer);
+      const Canvas2D* drawn =
+          shownIt != d.on_stage.shown.end() ? shownIt->second.drawn : nullptr;
+      float rnd = 0.f, blt = 0.f, zig = 0.f, rdg = 5.f, smz = 0.f, off = 0.f;
+      std::vector<PathOpStep> opSteps;
+      uint64_t deformHash = 0;
+      if (drawn && !drawn->cut && !drawn->plain.empty() &&
+          !drawn->plainAt.empty()) {
+        math::float3 trim{};
+        opSteps = doc_path_op_steps(d, layer, at, trim);
+        rnd = (float)doc_number(d, layer, "round", at, 0);
+        blt = (float)doc_number(d, layer, "bloat", at, 0);
+        zig = (float)doc_number(d, layer, "zigzag", at, 0);
+        rdg = (float)doc_number(d, layer, "zigzag_ridges", at, 5);
+        smz = (float)doc_number(d, layer, "zigzag_smooth", at, 0);
+        off = (float)doc_number(d, layer, "offset", at, 0);
+        const float rgh = (float)doc_number(d, layer, "rough", at, 0);
+        const float rgd = (float)doc_number(d, layer, "rough_detail", at, 0.03);
+        const float rgs = (float)doc_number(d, layer, "rough_seed", at, 0);
+        const float rsp =
+            std::round((float)doc_number(d, layer, "resample", at, 0));
+        const float vox = (float)doc_number(d, layer, "voxel", at, 0);
+        const float psm = (float)doc_number(d, layer, "path_smooth", at, 0);
+        if (opSteps.empty() &&
+            (rgh > 0.f || rsp >= 2.f || vox > 0.f || psm > 0.f)) {
+          if (psm > 0.f) opSteps.push_back({7, psm, 0.f, 0.f});
+          if (rsp >= 2.f) opSteps.push_back({5, rsp, 0.f, 0.f});
+          if (rnd > 0.f) opSteps.push_back({0, rnd, 0.f, 0.f});
+          if (blt != 0.f) opSteps.push_back({1, blt, 0.f, 0.f});
+          if (zig != 0.f) opSteps.push_back({2, zig, rdg, smz});
+          if (off != 0.f) opSteps.push_back({3, off, 0.f, 0.f});
+          if (rgh > 0.f) opSteps.push_back({4, rgh, rgd, rgs});
+          if (vox > 0.f) opSteps.push_back({6, vox, 0.f, 0.f});
+        }
+        uint64_t dh = kFnv1aOffset;
+        const auto mix_f = [&](float v) {
+          const int32_t q = (int32_t)std::lround((double)v * 1000.0);
+          dh = fnv1a64(&q, sizeof q, dh);
+        };
+        for (float v : {rnd, blt, zig, rdg, smz, off}) mix_f(v);
+        for (const PathOpStep& st : opSteps) {
+          dh = fnv1a64(&st.kind, sizeof st.kind, dh);
+          mix_f(st.a), mix_f(st.b), mix_f(st.c);
+        }
+        deformHash = dh;
+      }
       for (int i = 0; i < n; ++i) {
         const ScriptCopy c =
             (size_t)i < laid.size() ? laid[(size_t)i] : ScriptCopy{};
@@ -236,17 +287,15 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
         // Preserve true concave vector silhouettes for shapes & text glyphs
         // instead of flattening them to bounding boxes (unless user chose box).
         if (body.present && (body.shape == 0 || body.shape == 4)) {
-          const auto shownIt = d.on_stage.shown.find(layer);
-          const Canvas2D* drawn =
-              shownIt != d.on_stage.shown.end() ? shownIt->second.drawn : nullptr;
           if (drawn && (drawn->outline || drawn->shape)) {
-            const auto key = std::make_pair(layer, i);
+            const auto key = std::make_tuple(layer, i, deformHash);
             auto it = silhouetteCache.find(key);
             if (it == silhouetteCache.end()) {
               std::vector<std::vector<math::float2>> polys;
               const int copyIdx = (size_t)i < drawn->letters.size() ? i : -1;
-              canvas_silhouette_polygons(drawn, copyIdx, (float)box.about_x,
-                                         (float)box.about_y, polys);
+              canvas_silhouette_polygons_bent(
+                  drawn, copyIdx, (float)box.about_x, (float)box.about_y, rnd,
+                  blt, zig, rdg, smz, off, opSteps, polys);
               it = silhouetteCache.emplace(key, std::move(polys)).first;
             }
             const double scaleX = sx * plane.size_x * plane.wide / b.metre;

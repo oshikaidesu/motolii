@@ -311,5 +311,48 @@ TEST(RigidBodies, CircularVectorSilhouetteRollsDownRamp) {
   EXPECT_GT(std::fabs(p.turn), 1.0); // spun significantly while rolling
 }
 
+// A kinematic body whose vector silhouette expands live during simulation wakes
+// and pushes a resting dynamic body upward without rebuilding the world.
+TEST(RigidBodies, LiveDeformingSilhouettePushesRestingBall) {
+  auto makePedestal = [](float topY) {
+    RigidBodyTold p;
+    p.present = true;
+    p.half_wide = 2.0;
+    p.half_high = std::max(0.5, (double)topY);
+    p.x = 0.0;
+    p.y = 0.0;
+    p.mass = 0.0;
+    p.shape = 0;
+    p.polygons.push_back(
+        {{-2.f, -0.4f}, {2.f, -0.4f}, {2.f, topY}, {-2.f, topY}});
+    return p;
+  };
+  RigidBodyTold ball;
+  ball.present = true;
+  ball.half_wide = 0.25;
+  ball.half_high = 0.25;
+  ball.x = 0.0;
+  ball.y = 1.0;
+  ball.mass = 1.0;
+  ball.shape = 1;  // sphere
+
+  RigidBodies sim;
+  std::vector<RigidBodyTold> told = {makePedestal(0.4f), ball};
+  sim.begin(told);
+  // Let ball settle to sleep on pedestal top (y = 0.4 + 0.25 = 0.65).
+  Step(&sim, told, 120);
+  const double restingY = Places(sim, 2)[1].y;
+  EXPECT_NEAR(restingY, 0.65, 0.06);
+
+  // Morph the pedestal's silhouette upward over 30 frames (0.4 -> 1.3).
+  for (int f = 1; f <= 30; ++f) {
+    told[0] = makePedestal(0.4f + 0.9f * ((float)f / 30.f));
+    sim.step(told);
+  }
+  Step(&sim, told, 60);
+  const double liftedY = Places(sim, 2)[1].y;
+  EXPECT_GT(liftedY, 1.45);
+}
+
 }  // namespace
 }  // namespace motolii

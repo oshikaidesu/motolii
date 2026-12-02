@@ -277,6 +277,11 @@ void RigidBodies::step(const std::vector<RigidBodyTold>& told) {
       own->shapeHashes[i] = sh;
       bodies.SetShape(id, make_shape(t), type == JPH::EMotionType::Dynamic,
                       JPH::EActivation::Activate);
+      if (type != JPH::EMotionType::Dynamic) {
+        for (size_t j = 0; j < n; ++j)
+          if (own->present[j] && told[j].mass > 0 && !own->ids[j].IsInvalid())
+            bodies.ActivateBody(own->ids[j]);
+      }
     }
     if (std::isfinite(t.gravity_factor)) {
       const float gf = (float)t.gravity_factor;
