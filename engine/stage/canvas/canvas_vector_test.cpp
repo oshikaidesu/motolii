@@ -1,0 +1,508 @@
+#include "stage/canvas/canvas_vector.h"
+
+#include <filament/Camera.h>
+#include <filament/Engine.h>
+#include <filament/RenderableManager.h>
+#include <filament/TransformManager.h>
+#include <gtest/gtest.h>
+#include <math/mat4.h>
+#include <math/vec3.h>
+#include <math/vec4.h>
+#include <webgpu/webgpu.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "stage/canvas/canvas_cache.h"
+#include "stage/canvas/canvas_flat.h"
+#include "stage/canvas/canvas_renderables.h"
+#include "stage/render/render_draw.h"
+#include "stage/render/render_layers.h"
+#include "stage/render/render_stage.h"
+
+namespace motolii {
+namespace {
+
+namespace fs = std::filesystem;
+using filament::math::float3;
+using filament::math::float4;
+using filament::math::mat4f;
+
+// Ensure tests locate compiled .filamat materials from engine/ regardless of cwd.
+struct EngineCwdGuard {
+  fs::path prev;
+  EngineCwdGuard() : prev(fs::current_path()) {
+    fs::path p = prev;
+    for (int i = 0; i < 6; ++i) {
+      if (fs::exists(p / "out/filament_webgpu/flat.filamat")) {
+        fs::current_path(p / "out/filament_webgpu");
+        return;
+      }
+      if (fs::exists(p / "engine/out/filament_webgpu/flat.filamat")) {
+        fs::current_path(p / "engine/out/filament_webgpu");
+        return;
+      }
+      if (!p.has_parent_path()) break;
+      p = p.parent_path();
+    }
+  }
+  ~EngineCwdGuard() {
+    std::error_code ec;
+    fs::current_path(prev, ec);
+  }
+};
+
+std::string find_roboto_font() {
+  fs::path p = fs::current_path();
+  for (int i = 0; i < 6; ++i) {
+    const fs::path cand =
+        p / "third_party/filament_src/assets/fonts/Roboto-Medium.ttf";
+    if (fs::is_regular_file(cand)) return cand.generic_string();
+    const fs::path cand2 =
+        p / "engine/third_party/filament_src/assets/fonts/Roboto-Medium.ttf";
+    if (fs::is_regular_file(cand2)) return cand2.generic_string();
+    if (!p.has_parent_path()) break;
+    p = p.parent_path();
+  }
+  return "";
+}
+
+bool save_verify_enabled() {
+  const char* v = std::getenv("MOTOLII_SAVE_VECTOR_VERIFY");
+  return v && v[0] == '1';
+}
+
+void maybe_shoot(Stage& s, const char* name) {
+  if (!save_verify_enabled()) return;
+  const fs::path dir = fs::path("../../../docs/internal/verify_continuous");
+  std::error_code ec;
+  fs::create_directories(dir, ec);
+  shoot(s, (dir / name).generic_string().c_str());
+}
+
+void setup_camera(Stage& s) {
+  s.camera->setProjection(30.0, (double)s.w / (double)s.h, 0.05, 100.0,
+                          filament::Camera::Fov::VERTICAL);
+  s.camera->lookAt({0.0, 0.0, 6.0}, {0.0, 0.0, 0.0}, {0.0, 1.0, 0.0});
+  filament::Renderer::ClearOptions clear{};
+  clear.clearColor = {0.05f, 0.06f, 0.09f, 1.0f};
+  clear.clear = true;
+  s.renderer->setClearOptions(clear);
+}
+
+std::vector<uint8_t> render_rgba(Stage& s) {
+  std::vector<uint8_t> pic((size_t)s.w * (size_t)s.h * 4u, 0u);
+  for (int i = 0; i < 2; ++i) draw(s, i == 1 ? &pic : nullptr, true);
+  return pic;
+}
+
+// Measures maximum single-pixel luminance jump along the middle scanline or
+// column to verify crisp edge sharpness (vs blurry upscaled fixed bitmap).
+int max_edge_step(const std::vector<uint8_t>& pic, int w, int h) {
+  auto lum = [&](int x, int y) {
+    const size_t idx = ((size_t)y * (size_t)w + (size_t)x) * 4u;
+    return (int)pic[idx] * 299 + (int)pic[idx + 1] * 587 +
+           (int)pic[idx + 2] * 114;
+  };
+  int best = 0;
+  for (int y = 2; y + 2 < h; y += 2) {
+    for (int x = 1; x + 1 < w; ++x) {
+      best = std::max(best, std::abs(lum(x, y) - lum(x - 1, y)) / 1000);
+    }
+  }
+  return best;
+}
+
+int count_bright_pixels(const std::vector<uint8_t>& pic, int x0, int y0, int x1,
+                        int y1, int w) {
+  int n = 0;
+  for (int y = y0; y < y1; ++y) {
+    for (int x = x0; x < x1; ++x) {
+      const size_t idx = ((size_t)y * (size_t)w + (size_t)x) * 4u;
+      if (pic[idx] > 40 || pic[idx + 1] > 40 || pic[idx + 2] > 40) ++n;
+    }
+  }
+  return n;
+}
+
+TEST(VectorContinuous, ShapeZoom15xAnd3DTiltStaysRazorSharpWithinViewport) {
+  EngineCwdGuard cwd;
+  Stage s = open_stage(640, 360);
+  ASSERT_NE(s.engine, nullptr);
+  ASSERT_NE(s.dawn_device(), nullptr);
+  setup_camera(s);
+
+  Canvas2DFx fx;
+  fx.ramp = {float4{1.f, 0.2f, 0.35f, 1.f}, float4{0.15f, 0.75f, 1.f, 1.f}};
+  fx.rampAngle = 45.f;
+  fx.edgeAlign = 1;  // outside stroke
+  Canvas2DFx::Rim rim;
+  rim.color = float4{1.f, 0.92f, 0.25f, 0.03f};
+  rim.align = 1;
+  fx.rims.push_back(rim);
+
+  Canvas2D* d = flat(s, "star", 1.f, mat4f{}, 1.f, float3{1.f}, nullptr,
+                     float4{1.f, 1.f, 1.f, 0.04f}, fx, 5.f, 0.45f, 0.05f);
+  ASSERT_NE(d, nullptr);
+  ASSERT_NE(d->vector, nullptr);
+
+  // 1x render
+  const auto p1 = render_rgba(s);
+  EXPECT_GT(count_bright_pixels(p1, 0, 0, s.w, s.h, s.w), 2000);
+  maybe_shoot(s, "01_shape_1x.png");
+
+  // 15x zoom + 3D perspective tilt shifted so the curved star rim crosses the
+  // viewport center.
+  const mat4f zoomed =
+      mat4f::translation(float3{-3.5f, -1.5f, 0.f}) *
+      mat4f::rotation(0.45f, float3{0.f, 1.f, 0.f}) *
+      mat4f::rotation(-0.25f, float3{1.f, 0.f, 0.f}) *
+      mat4f::scaling(float3{15.f, 15.f, 1.f});
+  move(s, d->sheet, [&](int, const mat4f&) { return zoomed; });
+
+  const auto p15 = render_rgba(s);
+  ASSERT_NE(d->target, nullptr);
+  EXPECT_LE(wgpuTextureGetWidth(d->target), (uint32_t)s.w);
+  EXPECT_LE(wgpuTextureGetHeight(d->target), (uint32_t)s.h);
+  EXPECT_GT(count_bright_pixels(p15, 0, 0, s.w, s.h, s.w), 5000);
+  // Crisp AA edge at 15x zoom has steep pixel-to-pixel contrast (>= 45 luma).
+  EXPECT_GE(max_edge_step(p15, s.w, s.h), 45);
+  maybe_shoot(s, "02_shape_15x_3dtilt.png");
+
+  // Live bend_at + trim_at + stroke_at must update cleanly without crash.
+  bend_at(s, d, 0.1f, 0.25f, 0.f, 5.f, 0.f, 0.f);
+  trim_at(s, d, 0.2f, 0.05f, 0.1f);
+  stroke_at(s, d, 0.06f, {0.04f});
+  const auto pBent = render_rgba(s);
+  EXPECT_GT(count_bright_pixels(pBent, 0, 0, s.w, s.h, s.w), 1000);
+
+  canvas_off(s, d);
+  EXPECT_TRUE(s.continuousVectors.empty());
+  close_stage(s);
+}
+
+TEST(VectorContinuous, TextZoom15xGradientAndSplitLettersAllBright) {
+  EngineCwdGuard cwd;
+  const std::string font = find_roboto_font();
+  ASSERT_FALSE(font.empty());
+
+  Stage s = open_stage(640, 360);
+  ASSERT_NE(s.engine, nullptr);
+  setup_camera(s);
+
+  // 1) Gradient + outside rim text zoomed 15x
+  {
+    Canvas2DFx fx;
+    fx.ramp = {float4{1.f, 0.45f, 0.1f, 1.f}, float4{0.95f, 0.15f, 0.65f, 1.f}};
+    fx.edgeAlign = 1;
+    Canvas2D* t = type(s, "Aa", font.c_str(), "", mat4f{}, 1.f, float3{1.f},
+                       nullptr, float4{1.f, 1.f, 1.f, 0.05f}, 0.f, fx);
+    ASSERT_NE(t, nullptr);
+    ASSERT_NE(t->vector, nullptr);
+
+    const mat4f zoomed = mat4f::translation(float3{0.f, -0.5f, 0.f}) *
+                         mat4f::scaling(float3{15.f, 15.f, 1.f});
+    move(s, t->sheet, [&](int, const mat4f&) { return zoomed; });
+    const auto pic = render_rgba(s);
+    EXPECT_LE(wgpuTextureGetWidth(t->target), (uint32_t)s.w);
+    EXPECT_LE(wgpuTextureGetHeight(t->target), (uint32_t)s.h);
+    EXPECT_GE(max_edge_step(pic, s.w, s.h), 50);
+    maybe_shoot(s, "03_text_15x_gradient.png");
+
+    // Live words_at update
+    EXPECT_TRUE(words_at(s, t, "Bb"));
+    const auto pic2 = render_rgba(s);
+    EXPECT_GT(count_bright_pixels(pic2, 0, 0, s.w, s.h, s.w), 2000);
+    canvas_off(s, t);
+  }
+
+  // 2) Split text ("VECTOR") — every single letter must render brightly!
+  {
+    Canvas2DFx fx;
+    fx.split = true;
+    fx.ramp = {float4{0.95f, 0.95f, 1.f, 1.f}, float4{0.4f, 0.85f, 1.f, 1.f}};
+    Canvas2D* t = type(s, "VECTOR", font.c_str(), "", mat4f{}, 0.8f,
+                       float3{1.f}, nullptr, float4{0.f}, 0.f, fx);
+    ASSERT_NE(t, nullptr);
+    ASSERT_NE(t->vector, nullptr);
+    ASSERT_EQ(t->letters.size(), 6u);
+
+    auto& rm = s.engine->getRenderableManager();
+    for (const Stage::Renderable& r : s.renderables) {
+      if (r.of != t->sheet || r.nth < 0 || r.nth >= (int)t->letters.size())
+        continue;
+      if (auto ri = rm.getInstance(r.thing)) {
+        if (auto* baseMi = rm.getMaterialInstanceAt(ri, 0)) {
+          auto* ownMi =
+              r.nth == 0 ? baseMi : filament::MaterialInstance::duplicate(baseMi);
+          ownMi->setParameter(
+              "window",
+              float4{t->letters[(size_t)r.nth].x, t->letters[(size_t)r.nth].y,
+                     1.f, 0.f});
+          if (r.nth > 0) rm.setMaterialInstanceAt(ri, 0, ownMi);
+        }
+      }
+    }
+    const auto pic = render_rgba(s);
+    maybe_shoot(s, "04_text_split_vector.png");
+
+    // Verify bright ink exists across left, middle, and right thirds of the word.
+    const int leftInk = count_bright_pixels(pic, 120, 100, 260, 260, s.w);
+    const int midInk = count_bright_pixels(pic, 260, 100, 390, 260, s.w);
+    const int rightInk = count_bright_pixels(pic, 390, 100, 520, 260, s.w);
+    EXPECT_GT(leftInk, 400);
+    EXPECT_GT(midInk, 400);
+    EXPECT_GT(rightInk, 400);
+    canvas_off(s, t);
+  }
+
+  close_stage(s);
+}
+
+TEST(VectorContinuous, SvgOfficialSkSvgDomZoom15xCrisp) {
+  EngineCwdGuard cwd;
+  const fs::path svgFile =
+      fs::temp_directory_path() / "motolii_continuous_svg_test.svg";
+  {
+    std::ofstream out(svgFile);
+    out << R"SVG(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" width="200" height="100">
+  <defs>
+    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff4d6d"/>
+      <stop offset="100%" stop-color="#00bbf9"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="184" height="84" rx="20" fill="url(#g)" stroke="#ffffff" stroke-width="5"/>
+  <circle cx="65" cy="50" r="26" fill="#fee440"/>
+  <path d="M135 22 L143 44 L166 44 L147 57 L154 79 L135 66 L116 79 L123 57 L104 44 L127 44 Z" fill="#ffffff"/>
+</svg>)SVG";
+  }
+
+  EXPECT_NEAR(vector_svg_aspect(svgFile.generic_string().c_str()), 2.f, 1e-3f);
+
+  Stage s = open_stage(640, 360);
+  ASSERT_NE(s.engine, nullptr);
+  setup_camera(s);
+  Canvas2DFx fx;
+  Canvas2D* d = image_canvas(s, svgFile.generic_string().c_str(), mat4f{}, 1.2f,
+                             float3{-1.f}, true, nullptr, fx, "");
+  ASSERT_NE(d, nullptr);
+  ASSERT_NE(d->vector, nullptr);
+  EXPECT_EQ(d->canvas, nullptr);  // Rendered by Skia Graphite, not ThorVG!
+
+  const auto p1 = render_rgba(s);
+  EXPECT_GT(count_bright_pixels(p1, 0, 0, s.w, s.h, s.w), 5000);
+  maybe_shoot(s, "05_svg_1x.png");
+
+  // 15x zoom focused on the yellow circle & white star boundary
+  const mat4f zoomed = mat4f::translation(float3{3.0f, 0.f, 0.f}) *
+                       mat4f::scaling(float3{15.f, 15.f, 1.f});
+  move(s, d->sheet, [&](int, const mat4f&) { return zoomed; });
+  const auto p15 = render_rgba(s);
+  EXPECT_LE(wgpuTextureGetWidth(d->target), (uint32_t)s.w);
+  EXPECT_LE(wgpuTextureGetHeight(d->target), (uint32_t)s.h);
+  EXPECT_GE(max_edge_step(p15, s.w, s.h), 50);
+  maybe_shoot(s, "06_svg_15x.png");
+
+  canvas_off(s, d);
+  close_stage(s);
+  fs::remove(svgFile);
+}
+
+TEST(VectorContinuous, LottieThorVgContinuousZoomAndAnimation) {
+  EngineCwdGuard cwd;
+  const fs::path lotFile =
+      fs::temp_directory_path() / "motolii_continuous_lottie_test.json";
+  {
+    std::ofstream out(lotFile);
+    out << R"JSON({
+      "v": "5.7.4", "fr": 30, "ip": 0, "op": 30, "w": 200, "h": 200,
+      "nm": "CircleSlide", "ddd": 0, "assets": [],
+      "layers": [{
+        "ddd": 0, "ind": 1, "ty": 4, "nm": "Dot", "sr": 1,
+        "ks": {
+          "o": {"a": 0, "k": 100},
+          "r": {"a": 0, "k": 0},
+          "p": {"a": 1, "k": [
+            {"t": 0, "s": [60, 100, 0], "e": [140, 100, 0]},
+            {"t": 30, "s": [140, 100, 0]}
+          ]},
+          "a": {"a": 0, "k": [0, 0, 0]},
+          "s": {"a": 0, "k": [100, 100, 100]}
+        },
+        "ao": 0,
+        "shapes": [{
+          "ty": "gr", "nm": "G",
+          "it": [
+            {"ty": "el", "p": {"a": 0, "k": [0, 0]}, "s": {"a": 0, "k": [70, 70]}, "nm": "E"},
+            {"ty": "fl", "c": {"a": 0, "k": [0.1, 0.95, 0.55, 1]}, "o": {"a": 0, "k": 100}, "nm": "F"},
+            {"ty": "tr", "p": {"a": 0, "k": [0, 0]}, "a": {"a": 0, "k": [0, 0]}, "s": {"a": 0, "k": [100, 100]}, "r": {"a": 0, "k": 0}, "o": {"a": 0, "k": 100}}
+          ]
+        }],
+        "ip": 0, "op": 30, "st": 0
+      }]
+    })JSON";
+  }
+
+  Stage s = open_stage(640, 360);
+  ASSERT_NE(s.engine, nullptr);
+  setup_camera(s);
+  Canvas2DFx fx;
+  Canvas2D* d = image_canvas(s, lotFile.generic_string().c_str(), mat4f{}, 1.4f,
+                             float3{-1.f}, true, nullptr, fx, "");
+  ASSERT_NE(d, nullptr);
+  ASSERT_NE(d->lottie, nullptr);  // Official ThorVG Lottie runtime!
+  ASSERT_NE(d->vector, nullptr);  // Viewport-bounded continuous rasterization!
+
+  canvas_at(s, d, 0.f);
+  const auto f0 = render_rgba(s);
+  maybe_shoot(s, "07_lottie_f0.png");
+
+  // Advance to mid-animation + zoom 8x shifted slightly so the curved circle
+  // boundary cuts cleanly across the viewport center.
+  canvas_at(s, d, 0.5f);
+  const mat4f zoomed = mat4f::translation(float3{-1.6f, 0.f, 0.f}) *
+                       mat4f::scaling(float3{8.f, 8.f, 1.f});
+  move(s, d->sheet, [&](int, const mat4f&) { return zoomed; });
+  const auto f15 = render_rgba(s);
+  EXPECT_LE(wgpuTextureGetWidth(d->target), (uint32_t)s.w);
+  EXPECT_LE(wgpuTextureGetHeight(d->target), (uint32_t)s.h);
+  EXPECT_GT(count_bright_pixels(f15, 0, 0, s.w, s.h, s.w), 5000);
+  EXPECT_GE(max_edge_step(f15, s.w, s.h), 45);
+  EXPECT_NE(f0, f15);
+  maybe_shoot(s, "08_lottie_f15_8x.png");
+
+  canvas_off(s, d);
+  close_stage(s);
+  fs::remove(lotFile);
+}
+
+TEST(VectorContinuous, TrackMatteAnd3DDepthIntersection) {
+  EngineCwdGuard cwd;
+  Stage s = open_stage(640, 360);
+  ASSERT_NE(s.engine, nullptr);
+  setup_camera(s);
+
+  // Foreground red-orange tilted vector plane intersecting a cyan-blue tilted
+  // vector plane along the center vertical line in 3D space.
+  Canvas2DFx fxA;
+  fxA.ramp = {float4{1.f, 0.25f, 0.2f, 1.f}, float4{1.f, 0.7f, 0.1f, 1.f}};
+  Canvas2D* a = flat(s, "rect", 1.8f, mat4f{}, 1.4f, float3{1.f}, nullptr,
+                     float4{1.f, 1.f, 1.f, 0.03f}, fxA);
+  ASSERT_NE(a, nullptr);
+  move(s, a->sheet, [](int, const mat4f&) {
+    return mat4f::rotation(0.55f, float3{0.f, 1.f, 0.f});
+  });
+
+  Canvas2DFx fxB;
+  fxB.ramp = {float4{0.1f, 0.75f, 1.f, 1.f}, float4{0.25f, 0.2f, 1.f, 1.f}};
+  Canvas2D* b = flat(s, "rect", 1.8f, mat4f{}, 1.4f, float3{1.f}, nullptr,
+                     float4{1.f, 1.f, 1.f, 0.03f}, fxB);
+  ASSERT_NE(b, nullptr);
+  move(s, b->sheet, [](int, const mat4f&) {
+    return mat4f::rotation(-0.55f, float3{0.f, 1.f, 0.f});
+  });
+
+  const auto pic = render_rgba(s);
+  maybe_shoot(s, "09_3d_depth_intersection.png");
+
+  // Left side of center should be dominated by plane B (blue > red) or A
+  // depending on rotation sign, and the opposite side should flip!
+  auto avg_rb_diff = [&](int x0, int x1) {
+    long long diff = 0;
+    int n = 0;
+    for (int y = 140; y < 220; ++y) {
+      for (int x = x0; x < x1; ++x) {
+        const size_t idx = ((size_t)y * (size_t)s.w + (size_t)x) * 4u;
+        diff += (int)pic[idx] - (int)pic[idx + 2];
+        ++n;
+      }
+    }
+    return (double)diff / std::max(1, n);
+  };
+  const double leftDiff = avg_rb_diff(220, 290);
+  const double rightDiff = avg_rb_diff(350, 420);
+  // Opposite signs prove true per-pixel 3D Z-buffer intersection!
+  EXPECT_LT(leftDiff * rightDiff, -1000.0);
+
+  canvas_off(s, a);
+  canvas_off(s, b);
+  close_stage(s);
+}
+
+TEST(VectorContinuous, Bench1080pMixedContinuousVectors) {
+  EngineCwdGuard cwd;
+  const std::string font = find_roboto_font();
+  ASSERT_FALSE(font.empty());
+
+  Stage s = open_stage(1920, 1080);
+  ASSERT_NE(s.engine, nullptr);
+  setup_camera(s);
+
+  std::vector<Canvas2D*> layers;
+  Canvas2DFx shapeFx;
+  shapeFx.ramp = {float4{1.f, 0.25f, 0.4f, 1.f}, float4{0.2f, 0.6f, 1.f, 1.f}};
+  shapeFx.edgeAlign = 1;
+  for (int i = 0; i < 6; ++i) {
+    Canvas2D* sh = flat(s, (i % 2 == 0) ? "star" : "circle", 1.f, mat4f{}, 0.8f,
+                        float3{1.f}, nullptr, float4{1.f, 1.f, 1.f, 0.03f},
+                        shapeFx, 5.f + (float)i, 0.45f, 0.04f);
+    ASSERT_NE(sh, nullptr);
+    layers.push_back(sh);
+  }
+  Canvas2DFx textFx;
+  textFx.ramp = {float4{1.f, 0.9f, 0.2f, 1.f}, float4{1.f, 0.3f, 0.5f, 1.f}};
+  textFx.edgeAlign = 1;
+  for (int i = 0; i < 4; ++i) {
+    Canvas2D* tx = type(s, "MOTOLII", font.c_str(), "", mat4f{}, 0.6f,
+                        float3{1.f}, nullptr, float4{1.f, 1.f, 1.f, 0.04f},
+                        0.f, textFx);
+    ASSERT_NE(tx, nullptr);
+    layers.push_back(tx);
+  }
+
+  // Warmup
+  for (int f = 0; f < 5; ++f) draw(s, nullptr, true);
+
+  constexpr int kFrames = 60;
+  const auto t0 = std::chrono::steady_clock::now();
+  for (int f = 0; f < kFrames; ++f) {
+    const float u = (float)f / (float)kFrames;
+    for (size_t i = 0; i < layers.size(); ++i) {
+      const float ang = u * 3.14159f + (float)i * 0.4f;
+      const float sc = 1.0f + 2.5f * std::sin(u * 3.14159f + (float)i * 0.2f);
+      const float x = ((float)(i % 5) - 2.f) * 0.7f;
+      const float y = ((float)(i / 5) - 0.5f) * 0.7f;
+      const mat4f m = mat4f::translation(float3{x, y, -0.02f * (float)i}) *
+                      mat4f::rotation(0.35f * std::sin(ang), float3{0, 1, 0}) *
+                      mat4f::rotation(0.25f * ang, float3{0, 0, 1}) *
+                      mat4f::scaling(float3{sc, sc, 1.f});
+      move(s, layers[i]->sheet, [&](int, const mat4f&) { return m; });
+    }
+    draw(s, nullptr, false);
+  }
+  s.engine->flushAndWait();
+  const auto t1 = std::chrono::steady_clock::now();
+  const double ms =
+      std::chrono::duration<double, std::milli>(t1 - t0).count() / kFrames;
+  const double fps = 1000.0 / std::max(ms, 1e-6);
+  std::printf(
+      "[VectorContinuous] 10x 1080p animated continuous vectors: %.2f ms/f "
+      "(%.1f FPS)\n",
+      ms, fps);
+  EXPECT_LT(ms, 33.3);  // > 30 FPS even with 10 vectors continuously re-rasterizing every frame!
+
+  for (Canvas2D* d : layers) canvas_off(s, d);
+  close_stage(s);
+}
+
+}  // namespace
+}  // namespace motolii

@@ -255,11 +255,14 @@ void match_image(LayerBuild& build) {
     sketch_picture(build);
   else if (fxOk && aspect > 0.f)
     edged_photo(build, aspect, cropped, cl, ct, cr, cb);
-  else if (fxOk && !shown.empty() &&
-           (made.drawn =
-                image_canvas(s, shown.c_str(), mat4f{}, rollHigh, float3{-1.f},
-                             true, lay, fx, build.word("marker").c_str())))
-    s.playing.erase(made.drawn);
+  else if (fxOk && !shown.empty()) {
+    Canvas2DFx imgFx = fx;
+    imgFx.midiRoll = (ext == ".mid");
+    if ((made.drawn =
+             image_canvas(s, shown.c_str(), mat4f{}, rollHigh, float3{-1.f},
+                          true, lay, imgFx, build.word("marker").c_str())))
+      s.playing.erase(made.drawn);
+  }
   deep_layers(build);
 }
 

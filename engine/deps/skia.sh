@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Skia (chrome/m149) built with Graphite on Motolii's shared Dawn headers plus
-# pathops and macOS CoreText font host. Out comes third_party/skia_src/out/graphite_dawn/{libskia.a,libpathops.a}.
+# pathops, official modules/svg (SkSVGDOM), and macOS CoreText font host.
+# Out comes third_party/skia_src/out/graphite_dawn/{libskia.a,libpathops.a,libsvg.a,libskshaper.a,libskresources.a}.
 #   ./deps/skia.sh
 set -e
 cd "$(dirname "$0")/.."
@@ -34,7 +35,14 @@ b = b.replace('group("dawn") {\n  public_deps = [ ":dawn_cmake" ]',
               'group("dawn") {\n  if (skia_external_dawn_include_dirs == []) { public_deps = [ ":dawn_cmake" ] }')
 with open(build_p, "w") as f: f.write(b)
 PY
-[ -f $K/out/graphite_dawn/build.ninja ] || (cd $K && bin/gn gen out/graphite_dawn $GN --args="is_official_build=true is_debug=false skia_enable_graphite=true skia_use_dawn=true dawn_enable_metal=true skia_external_dawn_include_dirs=[\"$DAWN_INC\",\"$DAWN_GEN\"] skia_enable_ganesh=false skia_enable_pdf=false skia_enable_discrete_gpu=false skia_enable_skottie=false skia_enable_skshaper=false skia_use_dng_sdk=false skia_use_expat=false skia_use_freetype=false skia_use_fontconfig=false skia_use_fonthost_mac=$MAC_FONT skia_use_gl=false skia_use_harfbuzz=false skia_use_icu=false skia_use_libjpeg_turbo_encode=false skia_use_libjpeg_turbo_decode=false skia_use_libpng_encode=false skia_use_libpng_decode=false skia_use_libwebp_encode=false skia_use_libwebp_decode=false skia_use_piex=false skia_use_xps=false skia_use_zlib=false skia_enable_spirv_validation=false skia_use_lua=false skia_use_wuffs=false skia_use_partition_alloc=false skia_use_perfetto=false skia_enable_fontmgr_empty=true$WINDOWS" > /dev/null)
-ninja -C $K/out/graphite_dawn skia pathops > /dev/null
+ARGS="is_official_build=true is_debug=false skia_enable_graphite=true skia_use_dawn=true dawn_enable_metal=true skia_external_dawn_include_dirs=[\"$DAWN_INC\",\"$DAWN_GEN\"] skia_enable_ganesh=false skia_enable_pdf=false skia_enable_discrete_gpu=false skia_enable_skottie=false skia_enable_svg=true skia_enable_skshaper=true skia_use_dng_sdk=false skia_use_expat=true skia_use_system_expat=false skia_use_freetype=false skia_use_fontconfig=false skia_use_fonthost_mac=$MAC_FONT skia_use_gl=false skia_use_harfbuzz=false skia_use_icu=false skia_use_libjpeg_turbo_encode=false skia_use_libjpeg_turbo_decode=false skia_use_libpng_encode=false skia_use_libpng_decode=false skia_use_libwebp_encode=false skia_use_libwebp_decode=false skia_use_piex=false skia_use_xps=false skia_use_zlib=false skia_enable_spirv_validation=false skia_use_lua=false skia_use_wuffs=false skia_use_partition_alloc=false skia_use_perfetto=false skia_enable_fontmgr_empty=true$WINDOWS"
+if [ ! -f $K/out/graphite_dawn/build.ninja ] || ! grep -q "skia_enable_svg = true" $K/out/graphite_dawn/args.gn 2>/dev/null; then
+    (cd $K && bin/gn gen out/graphite_dawn $GN --args="$ARGS" > /dev/null)
+fi
+ninja -C $K/out/graphite_dawn skia pathops modules/svg:svg modules/skshaper:skshaper modules/skresources:skresources > /dev/null
 [ -f $K/out/graphite_dawn/skia.lib ] && cp $K/out/graphite_dawn/skia.lib $K/out/graphite_dawn/libskia.a
+[ -f $K/out/graphite_dawn/svg.lib ] && cp $K/out/graphite_dawn/svg.lib $K/out/graphite_dawn/libsvg.a
+[ -f $K/out/graphite_dawn/skshaper.lib ] && cp $K/out/graphite_dawn/skshaper.lib $K/out/graphite_dawn/libskshaper.a
+[ -f $K/out/graphite_dawn/skresources.lib ] && cp $K/out/graphite_dawn/skresources.lib $K/out/graphite_dawn/libskresources.a
+[ -f $K/out/graphite_dawn/expat.lib ] && cp $K/out/graphite_dawn/expat.lib $K/out/graphite_dawn/libexpat.a
 $A rcs $K/out/graphite_dawn/libpathops.a $K/out/graphite_dawn/obj/src/pathops/*.$O   # (its path ops, a part of its own: union, difference, intersection, xor; Cavalry's Boolean)

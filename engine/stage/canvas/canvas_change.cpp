@@ -9,6 +9,7 @@
 
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_renderables.h"
+#include "stage/canvas/canvas_vector.h"
 #include "stage/canvas/path_operations.h"
 
 namespace motolii {
@@ -121,6 +122,10 @@ void trim_at(Stage& s, Canvas2D* d, float cut, float begin, float offset) {
   const float3 is{cut, begin, offset};
   if (!d->shape || (is == d->trimmed)) return;
   d->trimmed = is;
+  if (d->vector) {
+    vector_sync_trim(d, is);
+    return;
+  }
   cache_drop(s, d);
   {
     const float from = std::clamp(begin, 0.f, 1.f) + offset;
@@ -194,6 +199,14 @@ void bend_at(Stage& s, Canvas2D* d, float round, float bloat, float zigzag,
                     d->letterEdge) == d->strokeFollowers.end())
         sync_path(d->letterEdge);
     }
+    if (d->vector) {
+      const tvg::PathCommand* cmds = nullptr;
+      const tvg::Point* pts = nullptr;
+      uint32_t cmdsCnt = 0, ptsCnt = 0;
+      if (!clipped64x) d->shape->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
+      vector_sync_path(s, d, cmds, cmdsCnt, pts, ptsCnt);
+      return;
+    }
     canvas_redraw_now(d);
     // Measure after canvas->update() so parent transforms (room translate /
     // 4096 downscale) are applied consistently with place_canvas.
@@ -208,6 +221,10 @@ void stroke_at(Stage& s, Canvas2D* d, float primaryW,
   if (d->livePrimaryStroke == primaryW && d->liveRimStrokes == rimW) return;
   d->livePrimaryStroke = primaryW;
   d->liveRimStrokes = rimW;
+  if (d->vector) {
+    vector_sync_strokes(s, d, primaryW, rimW);
+    return;
+  }
   cache_drop(s, d);
   {
     const float scale = d->strokeScale;
@@ -282,6 +299,7 @@ void slots_at(Stage& s, Canvas2D* d, const std::string& slots) {
       d->lottie->apply(d->slotsId);
     // Draw the current frame again.
     d->targetAt = -1;
+    if (d->vector) vector_mark_dirty(d);
   }
 }
 
@@ -321,6 +339,10 @@ bool words_at(Stage& s, Canvas2D* d, const std::string& words) {
   // The font lacks a letter. The text is made again with the fallback font.
   if (!type_lacks(d->textFont, words).empty()) return false;
   d->words = words;
+  if (d->vector) {
+    d->retype(words);
+    return true;
+  }
   cache_drop(s, d);
   d->retype(words);
   canvas_redraw_now(d);

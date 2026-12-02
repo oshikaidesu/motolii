@@ -28,6 +28,7 @@
 #include "community/css/text.h"
 #include "stage/canvas/canvas_flat.h"
 #include "stage/canvas/canvas_renderables.h"
+#include "stage/canvas/canvas_vector.h"
 #include "stage/canvas/path_operations.h"
 #include "stage/render/render_layers.h"
 #include "shelf/shelf_folders.h"
@@ -253,6 +254,189 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
           return d;
         }
       }
+    }
+  }
+  // Continuous Skia Graphite rasterization for all decorated, multi-color,
+  // rimmed, split, and bevelled text (layout still by Blitz + Parley).
+  if (s.dawn_device() && s.ensure_skia()) {
+    float sized = fine;
+    auto t = std::make_unique<Set>(set(words, sized));
+    if (!t->t) return nullptr;
+    const uint8_t* verbs = nullptr;
+    const float* points = nullptr;
+    int32_t verbCount = 0, pointCount = 0;
+    motolii_text_path(t->t, &verbs, &verbCount, &points, &pointCount);
+    auto lined = t->get<5>(motolii_text_lines);
+    float x = 0.f, y = 0.f, wide = 0.f, tall = 0.f;
+    const auto measure_raw = [&] {
+      if (lined.empty()) return false;
+      float x0 = lined[0][3], x1 = x0;
+      float y0 = lined[0][0] - lined[0][1];
+      float y1 = lined.back()[0] + lined.back()[2];
+      for (const auto& l : lined)
+        x0 = std::min(x0, l[3]), x1 = std::max(x1, l[3] + l[4]);
+      for (int32_t i = 0; i < pointCount; ++i) {
+        const float px = points[2 * i], py = points[2 * i + 1];
+        x0 = std::min(x0, px), x1 = std::max(x1, px);
+        y0 = std::min(y0, py), y1 = std::max(y1, py);
+      }
+      x = x0, y = y0, wide = x1 - x0, tall = y1 - y0;
+      return wide > 0.f && tall > 0.f;
+    };
+    if (measure_raw()) {
+      VectorTextSpec spec;
+      float ascent = 0.f, descent = 0.f;
+      motolii_text_font(t->t, &ascent, &descent);
+      if (ascent + descent > 0.f) spec.tallBy = tall / (ascent + descent);
+      spec.tall = tall;
+      spec.stroke = std::max(0.f, edge.w * tall);
+      float outline = fx.edgeAlign > 0   ? 2.f * spec.stroke
+                      : fx.edgeAlign < 0 ? 0.f
+                                         : spec.stroke;
+      for (const Canvas2DFx::Rim& rim : fx.rims)
+        if (rim.align >= 0) outline += 2.f * std::max(0.f, rim.color.w) * tall;
+      spec.dx = -x + 0.5f * outline;
+      spec.dy = -y + 0.5f * outline;
+      spec.w = std::max(2.f, wide + outline);
+      spec.h = std::max(2.f, tall + outline);
+      static constexpr tvg::PathCommand kinds[] = {
+          tvg::PathCommand::MoveTo, tvg::PathCommand::LineTo,
+          tvg::PathCommand::CubicTo, tvg::PathCommand::Close};
+      spec.cmds.reserve((size_t)verbCount);
+      for (int32_t i = 0; i < verbCount; ++i)
+        spec.cmds.push_back(kinds[verbs[i] & 3]);
+      spec.pts.reserve((size_t)pointCount);
+      for (int32_t i = 0; i < pointCount; ++i)
+        spec.pts.push_back({points[2 * i] + spec.dx, points[2 * i + 1] + spec.dy});
+      spec.em = sized * kPixelsPerPoint / spec.h;
+      spec.fine = -spec.h / 64.f;
+      const float base = lined[0][0] + spec.dy;
+      spec.line = {(base - ascent) / spec.h, (base + descent) / spec.h};
+      spec.colored = t->get<8>(motolii_text_colors);
+
+      if (!fx.split && fx.wrapWidth <= 0.f && align <= 0.f && fx.rims.empty() &&
+          ranges.empty()) {
+        spec.words = words;
+        spec.fontFile = fontFile;
+        spec.textWide = spec.w;
+        spec.textAt = spec.dy;
+        spec.retype = [&s, set, sized](Canvas2D* d, const std::string& now) {
+          const Set again(set(now.c_str(), sized));
+          if (!again.t || !d->shape) return;
+          const uint8_t* rv = nullptr;
+          const float* rp = nullptr;
+          int32_t rvc = 0, rpc = 0;
+          motolii_text_path(again.t, &rv, &rvc, &rp, &rpc);
+          float minX = 1e30f, maxX = -1e30f;
+          for (int32_t i = 0; i < rpc; ++i) {
+            minX = std::min(minX, rp[2 * i]);
+            maxX = std::max(maxX, rp[2 * i]);
+          }
+          const float iw = rpc > 0 ? (maxX - minX) : 0.f;
+          d->outgrown = iw > d->textWide + 0.5f;
+          const float shiftX = rpc > 0 ? (0.5f * (d->textWide - iw) - minX) : 0.f;
+          static constexpr tvg::PathCommand kKinds[] = {
+              tvg::PathCommand::MoveTo, tvg::PathCommand::LineTo,
+              tvg::PathCommand::CubicTo, tvg::PathCommand::Close};
+          std::vector<tvg::PathCommand> c;
+          std::vector<tvg::Point> p;
+          c.reserve((size_t)rvc);
+          for (int32_t i = 0; i < rvc; ++i) c.push_back(kKinds[rv[i] & 3]);
+          p.reserve((size_t)rpc);
+          for (int32_t i = 0; i < rpc; ++i)
+            p.push_back({rp[2 * i] + shiftX, rp[2 * i + 1] + d->textAt});
+          d->shape->reset();
+          if (!c.empty() && !p.empty())
+            d->shape->appendPath(c.data(), (uint32_t)c.size(), p.data(),
+                                 (uint32_t)p.size());
+          vector_sync_path(s, d, c.data(), (uint32_t)c.size(), p.data(),
+                           (uint32_t)p.size());
+        };
+      }
+
+      std::string lineStr(words);
+      while (!lineStr.empty() &&
+             (lineStr.back() == '\n' || lineStr.back() == '\r'))
+        lineStr.pop_back();
+      if (fx.split && fx.splitLines && !lined.empty()) {
+        const size_t many = lined.size();
+        float was = 0.f;
+        for (size_t k = 0; k < many; ++k) {
+          const float cut =
+              k + 1 < many
+                  ? std::clamp((0.5f * (lined[k][0] + lined[k][2] +
+                                        lined[k + 1][0] - lined[k + 1][1]) +
+                                spec.dy) /
+                                   spec.h,
+                               was, 1.f)
+                  : 1.f;
+          spec.letters.push_back(float2{was, cut});
+          spec.boxes.push_back(float2{
+              std::max(0.f, (lined[k][3] + spec.dx - 0.5f * outline) / spec.w),
+              std::min(1.f, (lined[k][4] + outline) / spec.w)});
+          was = cut;
+        }
+        spec.lettersDown = true;
+        spec.linePitch =
+            (lined.size() > 1 ? lined[1][0] - lined[0][0]
+                              : sized * kPixelsPerPoint * fx.lines) /
+            spec.h;
+      }
+      if (fx.split && !fx.splitLines &&
+          lineStr.find('\n') == std::string::npos && fx.wrapWidth <= 0.f) {
+        const auto each = t->get<5>(motolii_text_letters);
+        std::vector<float2> inks;
+        float reach = 0.f;
+        size_t i = 0;
+        for (const char* at = lineStr.c_str(); *at && i < each.size();) {
+          const auto one = [&] {
+            const char* next = at + 1;
+            while (*next && ((unsigned char)*next & 0xC0) == 0x80) ++next;
+            at = next;
+            return each[i++];
+          };
+          const auto first = one();
+          auto last = first;
+          float from = first[2], to = first[3];
+          if (fx.splitWords)
+            while (*at && *at != ' ' && i < each.size())
+              if (last = one(); last[3] > last[2])
+                from = to > from ? std::min(from, last[2]) : last[2],
+                to = std::max(to, last[3]);
+          if (to > from) reach = std::max(reach, to);
+          inks.push_back(
+              float2{(reach + spec.dx + 0.5f * outline) / spec.w,
+                     to > from ? (to - from + outline) / spec.w : 0.f});
+          spec.boxes.push_back(
+              float2{(first[0] + spec.dx) / spec.w,
+                     (last[0] + last[1] - first[0]) / spec.w});
+          if (fx.splitWords)
+            while (*at == ' ') ++at, ++i;
+        }
+        float was = 0.f;
+        for (size_t k = 0; k < inks.size(); ++k) {
+          const float end = std::max(was, inks[k].x);
+          const float cut =
+              k + 1 < inks.size()
+                  ? std::max(end,
+                             0.5f * (end + std::max(end, inks[k + 1].x -
+                                                             inks[k + 1].y)))
+                  : 1.f;
+          spec.letters.push_back(float2{was, cut});
+          was = cut;
+        }
+      }
+      std::vector<float> ends;
+      for (auto rim = fx.rims.rbegin(); rim != fx.rims.rend(); ++rim)
+        ends.push_back((ends.empty() ? 0.f : ends.back()) + rim->color.w * tall);
+      if (spec.stroke > 0.f)
+        ends.push_back((ends.empty() ? 0.f : ends.back()) + spec.stroke);
+      for (size_t k = 0; k < ends.size() && k < 3; ++k) spec.bands[k] = ends[k];
+      spec.bands.w = (float)std::min<size_t>(ends.size(), 3);
+
+      if (Canvas2D* built =
+              vector_text(s, std::move(spec), place, high, colour, lay, edge, fx))
+        return built;
     }
   }
   return place_canvas(

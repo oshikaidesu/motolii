@@ -80,7 +80,7 @@ if [ ! -f out/deps.stamp ] || [ -n "$(find build.sh deps materials -newer out/de
     ./deps/angle.sh || echo "angle: not fetched for this platform; native GLES/WebGL host disabled" >&2
     ./deps/iris.sh
     ./deps/midi_roll.sh
-    [ -f third_party/skia_src/out/graphite_dawn/libpathops.a ] || ./deps/skia.sh
+    [ -f third_party/skia_src/out/graphite_dawn/libpathops.a ] && [ -f third_party/skia_src/out/graphite_dawn/libsvg.a ] || ./deps/skia.sh
     ./deps/absent_motion.sh
     ./deps/stylo.sh
     ./deps/aexlo.sh

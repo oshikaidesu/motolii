@@ -9,6 +9,7 @@
 #include "base/hash.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/canvas/canvas_renderables.h"
+#include "stage/canvas/canvas_vector.h"
 #include "stage/canvas/path_operations.h"
 #include "stage/render/render_layers.h"
 
@@ -474,6 +475,7 @@ void layer_at(Stage& s, Canvas2D* d, float frame) {
 
 void canvas_off(Stage& s, Canvas2D* d) {
   s.playing.erase(d);
+  vector_unregister(s, d);
   edge_off(s, d);
   // take_off destroys all material instances on `d->sheet` (both fill `look`
   // and stroke `edgeLook`), clears their scissors/cuts, and frees GPU buffers.
@@ -482,9 +484,11 @@ void canvas_off(Stage& s, Canvas2D* d) {
   d->sheet = nullptr;
   d->look = nullptr, d->edgeLook = nullptr;
   cache_drop(s, d);
+  const bool hadCanvas = d->canvas != nullptr;
   delete d->canvas;
   delete d->source;
   delete d->film;
+  if (!hadCanvas && d->shape) tvg::Paint::rel(d->shape), d->shape = nullptr;
   if (d->outline) tvg::Paint::rel(d->outline);
   d->canvas = nullptr, d->source = nullptr, d->film = nullptr,
   d->outline = nullptr;

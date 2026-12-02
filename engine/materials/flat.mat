@@ -57,7 +57,12 @@ material {
         { type : float4, name : wear },
         { type : float4, name : wearGlass },
         { type : float, name : wearDark },
-        { type : float, name : toneKeep }
+        { type : float, name : toneKeep },
+        // Screen-space continuous rasterization (canvas_vector.h): when screenBox.z > 0,
+        // sample `picture` in viewport space using screenEye (Projection * View) and
+        // screenBox = (cropX/vpW, cropY/vpH, vpW/cropW, vpH/cropH).
+        { type : float4, name : screenBox },
+        { type : mat4, name : screenEye }
     ]
 }
 
@@ -117,7 +122,15 @@ fragment {
 #endif
     void material(inout MaterialInputs material) {
         highp vec2 uv = getUV0();
+        bool screenClipped = false;
+        if (materialParams.screenBox.z > 0.0) {
+            highp vec4 sc = materialParams.screenEye * vec4(getUserWorldPosition(), 1.0);
+            highp vec2 sUv = sc.xy / max(sc.w, 1e-6) * vec2(0.5, -0.5) + 0.5;
+            uv = (sUv - materialParams.screenBox.xy) * materialParams.screenBox.zw;
+            screenClipped = sc.w <= 1e-6 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0;
+        }
         highp vec2 uvDx = dFdx(uv), uvDy = dFdy(uv);
+        if (screenClipped) discard;
         float deepShade = 1.0, deepShine = 0.0, deepEdge = -1.0;
         int deepPart = 0;
         gl_FragDepth = gl_FragCoord.z;

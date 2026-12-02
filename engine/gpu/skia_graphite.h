@@ -13,6 +13,7 @@
 #include <string>
 
 class SkCanvas;
+class SkFontMgr;
 class SkTypeface;
 template <typename T>
 class sk_sp;
@@ -40,9 +41,17 @@ class SkiaGraphiteHost {
   // Convenience overload for drawing directly into a SharedImage.
   bool draw(SharedImage& target, const std::function<void(SkCanvas&)>& fn);
 
+  // Groups multiple `draw()` calls into one Graphite recording & Dawn queue
+  // submit. Nested scopes are supported; the outermost `end_batch()` submits.
+  void begin_batch();
+  void end_batch();
+
   // Loads and caches a typeface from a font file path, falling back to the
   // system default (macOS CoreText) if empty or unreadable.
   sk_sp<SkTypeface> typeface(const std::string& font_path);
+
+  // Returns the platform FontMgr (CoreText on macOS) for SkSVGDOM text nodes.
+  sk_sp<SkFontMgr> font_mgr() const;
 
  private:
   struct Impl;

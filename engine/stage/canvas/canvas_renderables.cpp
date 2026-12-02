@@ -31,6 +31,7 @@
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/canvas/canvas_flat.h"
+#include "stage/canvas/canvas_vector.h"
 #include "stage/canvas/path_operations.h"
 #include "stage/render/render_stage.h"
 
@@ -288,6 +289,14 @@ Canvas2D* image_canvas(Stage& s, const char* file, const mat4f& place,
   const bool lottie = ext == ".json" || ext == ".lot";
   std::string text;
   if (ext == ".svg") text = read_text(file);
+  // Route SVG layers explicitly to official Skia SkSVGDOM + Graphite continuous
+  // rasterization unless explicitly declared as a MIDI piano roll (`fx.midiRoll`).
+  if (ext == ".svg" && !fx.midiRoll) {
+    if (Canvas2D* built =
+            vector_svg(s, file, text, place, high, ground, shown, lay, fx))
+      return built;
+  }
+  float lottieSrcW = 0.f, lottieSrcH = 0.f;
   Canvas2D* built = place_canvas(
       s,
       [&](Canvas2D* d, int* w, int* h) -> tvg::Paint* {
@@ -333,6 +342,7 @@ Canvas2D* image_canvas(Stage& s, const char* file, const mat4f& place,
         if (p->load(file) != tvg::Result::Success ||
             p->size(&fw, &fh) != tvg::Result::Success || fw <= 0.f || fh <= 0.f)
           return nullptr;
+        if (lottie) lottieSrcW = fw, lottieSrcH = fh;
         const float first = lottie ? lottie_in(file) : 0.f;
         // Where each named range begins. A range of zero length runs to the
         // next start, or to the end.
@@ -372,9 +382,12 @@ Canvas2D* image_canvas(Stage& s, const char* file, const mat4f& place,
         return p;
       },
       place, high, ground, shown, lay, fx);
+  if (built && lottie && lottieSrcW > 0.f && lottieSrcH > 0.f) {
+    vector_attach_lottie(s, built, lottieSrcW, lottieSrcH, high, ground, fx);
+  }
   // Frames cached on disk are identified by the file's path, size and
   // modification time. See cache_file.
-  if (built && built->frames > 1.f) {
+  if (built && built->frames > 1.f && !built->vector) {
     std::error_code e;
     built->keyBase =
         std::filesystem::absolute(file, e).generic_string() + "|" +
@@ -387,6 +400,9 @@ Canvas2D* image_canvas(Stage& s, const char* file, const mat4f& place,
 }
 
 float canvas_aspect(Stage&, const char* file) {
+  if (file && std::filesystem::path(file).extension() == ".svg") {
+    if (const float a = vector_svg_aspect(file); a > 0.f) return a;
+  }
   float pw = 0.f, ph = 0.f;
   tvg::Initializer::init(0);
   tvg::Picture* pic = tvg::Picture::gen();

@@ -152,7 +152,15 @@ else()
     d3d12 d3d11 dxgi dxguid onecore_apiset user32 gdi32 shlwapi ws2_32 winmm ole32 opengl32 dwrite)
 endif()
 add_library(skia_libraries INTERFACE)
+target_include_directories(skia_libraries INTERFACE
+  ${SKIA}/modules/svg/include
+  ${SKIA}/modules/skresources/include
+  ${SKIA}/modules/skshaper/include)
 target_link_libraries(skia_libraries INTERFACE
+  ${SKIA}/out/graphite_dawn/libsvg.a
+  ${SKIA}/out/graphite_dawn/libskshaper.a
+  ${SKIA}/out/graphite_dawn/libskresources.a
+  ${SKIA}/out/graphite_dawn/libexpat.a
   ${SKIA}/out/graphite_dawn/libpathops.a
   ${SKIA}/out/graphite_dawn/libskia.a)
 if(APPLE)
@@ -500,6 +508,7 @@ add_library(motolii_stage_canvas STATIC
   stage/canvas/canvas_sketch.cpp
   stage/canvas/canvas_sketch_graphite.cpp
   stage/canvas/canvas_type.cpp
+  stage/canvas/canvas_vector.cpp
   stage/canvas/image_pixels.cpp)
 target_link_libraries(motolii_stage_canvas PUBLIC motolii_flags motolii_base motolii_community_css motolii_community_absent_motion motolii_gpu motolii_shelf motolii_stage_render motolii_community_script_runner)
 target_sources(motolii_stage_canvas PRIVATE $<TARGET_OBJECTS:thorvg_path_operators> $<TARGET_OBJECTS:skia_path_operations>)

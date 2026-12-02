@@ -1,4 +1,5 @@
 #include "stage/canvas/canvas_cache.h"
+#include "stage/canvas/canvas_vector.h"
 
 #include <filament/TextureSampler.h>
 #include <zstd.h>
@@ -401,6 +402,24 @@ void canvas_at(Stage& s, Canvas2D* d, float seconds) {
       std::min(seconds / d->seconds * d->frames, d->frames - 1.f) + 1e-3f);
   if (at == d->shownAt) return;
   d->shownAt = at;
+  // Continuously rasterized vectors (CSS @keyframes SVG on Skia Graphite, or
+  // Lottie on viewport-bounded ThorVG WgCanvas) advance state here and render
+  // at live viewport resolution in `vector_rasterize_scene()`.
+  if (d->vector) {
+    if (d->redraw) {
+      d->redraw(at);
+    } else if (d->film) {
+      d->film->frame(d->fromFrame + (float)at);
+      for (uint32_t id : d->deep)
+        if (const tvg::Paint* one = d->film->picture()->paint(id))
+          const_cast<tvg::Paint*>(one)->visible(false);
+      vector_mark_dirty(d);
+    }
+    d->targetAt = at;
+    d->stale = true;
+    ++films_rendered;
+    return;
+  }
   const TextureSampler smooth = canvas_sampler();
   cache_take(s, d);
   // Cached on the GPU: show it.
@@ -448,7 +467,8 @@ void canvas_at(Stage& s, Canvas2D* d, float seconds) {
 }
 
 int frames_ahead(Stage& s, Canvas2D* d, int many) {
-  if (!d->look || !d->film || d->frames <= 1.f || d->shownAt < 0 || !d->target)
+  if (!d->look || !d->film || d->vector || d->frames <= 1.f || d->shownAt < 0 ||
+      !d->target)
     return 0;
   cache_take(s, d);
   const auto now = d->cached.find(d->shownAt);

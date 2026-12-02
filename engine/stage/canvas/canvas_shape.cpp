@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "stage/canvas/canvas_renderables.h"
+#include "stage/canvas/canvas_vector.h"
 #include "stage/canvas/path_operations.h"
 
 namespace motolii {
@@ -194,6 +195,9 @@ void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, int w, int h,
 Canvas2D* flat(Stage& s, const char* form, float wide, const mat4f& place,
                float high, float3 colour, const char* lay, float4 edge,
                const Canvas2DFx& fx, float points, float inner, float round) {
+  if (Canvas2D* v = vector_shape(s, form, wide, place, high, colour, lay, edge,
+                                 fx, points, inner, round))
+    return v;
   return place_canvas(
       s,
       [&](Canvas2D* d, int* w, int* h) -> tvg::Paint* {

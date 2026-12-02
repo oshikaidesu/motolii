@@ -17,6 +17,7 @@
 #include <filament/Texture.h>
 #include <filament/VertexBuffer.h>
 #include <filament/View.h>
+#include <filament/Viewport.h>
 #include <math/mat4.h>
 #include <math/quat.h>
 #include <math/vec2.h>
@@ -42,6 +43,8 @@
 #include "gpu/shared_image.h"
 
 namespace motolii {
+
+struct Canvas2D;
 
 inline constexpr float TAU = 6.2831853f;
 
@@ -336,6 +339,11 @@ struct Stage {
   struct StageFxCache* fxCache = nullptr;
   void (*fxCacheDrop)(Stage&) = nullptr;
   void (*edgeDrop)(Stage&) = nullptr;
+  // Continuously rasterized vector layers (stage/canvas/canvas_vector.h),
+  // updated on Dawn before Filament renders each scene/view.
+  std::vector<Canvas2D*> continuousVectors;
+  void (*continuousRasterize)(Stage&, filament::Scene*, const filament::Camera&,
+                              filament::Viewport) = nullptr;
   // True when the Stage viewport shows transparency (checkerboard underneath).
   bool transparentStage = false;
   // 1.f when the stage runs PBR Neutral tone mapping, so unlit display-referred

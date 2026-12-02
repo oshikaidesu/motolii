@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <map>
 #include <mutex>
+#include <vector>
 
 #include "gpu/dawn_host.h"
 #include "gpu/shared_image.h"
@@ -33,6 +34,9 @@ struct SkiaGraphiteHost::Impl {
   std::mutex font_mu;
   std::map<std::string, sk_sp<SkTypeface>> typefaces;
   sk_sp<SkTypeface> default_typeface;
+  int batch_depth = 0;
+  bool batch_dirty = false;
+  std::vector<WGPUTextureView> batch_views;
 };
 
 SkiaGraphiteHost::SkiaGraphiteHost(std::unique_ptr<Impl> impl)
@@ -123,6 +127,12 @@ bool SkiaGraphiteHost::draw(WGPUTexture target,
   fn(*surface->getCanvas());
   surface.reset();
 
+  if (impl_->batch_depth > 0) {
+    impl_->batch_dirty = true;
+    impl_->batch_views.push_back(view);
+    return true;
+  }
+
   auto recording = impl_->recorder->snap();
   if (recording) {
     skgpu::graphite::InsertRecordingInfo insert{};
@@ -132,6 +142,27 @@ bool SkiaGraphiteHost::draw(WGPUTexture target,
   }
   wgpuTextureViewRelease(view);
   return true;
+}
+
+void SkiaGraphiteHost::begin_batch() {
+  if (impl_) ++impl_->batch_depth;
+}
+
+void SkiaGraphiteHost::end_batch() {
+  if (!impl_ || impl_->batch_depth <= 0) return;
+  if (--impl_->batch_depth > 0) return;
+  if (impl_->batch_dirty && impl_->recorder && impl_->context) {
+    auto recording = impl_->recorder->snap();
+    if (recording) {
+      skgpu::graphite::InsertRecordingInfo insert{};
+      insert.fRecording = recording.get();
+      impl_->context->insertRecording(insert);
+      impl_->context->submit(skgpu::graphite::SyncToCpu::kNo);
+    }
+  }
+  impl_->batch_dirty = false;
+  for (WGPUTextureView v : impl_->batch_views) wgpuTextureViewRelease(v);
+  impl_->batch_views.clear();
 }
 
 bool SkiaGraphiteHost::draw(SharedImage& target,
@@ -156,6 +187,10 @@ sk_sp<SkTypeface> SkiaGraphiteHost::typeface(const std::string& font_path) {
   if (impl_->font_mgr) tf = impl_->font_mgr->makeFromFile(font_path.c_str());
   impl_->typefaces[font_path] = tf;
   return tf ? tf : impl_->default_typeface;
+}
+
+sk_sp<SkFontMgr> SkiaGraphiteHost::font_mgr() const {
+  return impl_ ? impl_->font_mgr : nullptr;
 }
 
 }  // namespace motolii

@@ -429,6 +429,16 @@ void filament_sync_submit(Stage& s) {
 }
 
 void stage_run_pre_passes(Stage& s) {
+  // Continuously rasterize vector layers (Skia Graphite / ThorVG Lottie) on
+  // Dawn for the live camera & viewport before backdrop/FX/main Filament draws.
+  if (s.continuousRasterize) {
+    if (s.scene && s.camera && s.view)
+      s.continuousRasterize(s, s.scene, *s.camera, s.view->getViewport());
+    for (const Stage::Matte& m : s.mattes) {
+      if (m.scene && m.view && m.eye)
+        s.continuousRasterize(s, m.scene, *m.eye, m.view->getViewport());
+    }
+  }
   // Offscreen per-layer producers & effects run outside beginFrame/endFrame so
   // Filament submits via renderStandaloneView() and Dawn/ANGLE passes consume
   // SharedImages over MTLSharedEvent with zero GPU stalls.

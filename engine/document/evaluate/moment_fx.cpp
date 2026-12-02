@@ -766,8 +766,8 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e) {
           sh.drawn->sheet->pos.size() >= 4 && !sh.video && !sh.sketch &&
           !sh.solid && !sh.grains && sh.deep.empty() && !sh.clipped) {
         const Canvas2D& c = *sh.drawn;
-        if (!c.cut && !c.inLight && c.boxed.z == 0.f && c.fx.wear.empty() &&
-            !c.edgeLook && c.letters.empty()) {
+        if (!c.cut && !c.vector && !c.inLight && c.boxed.z == 0.f &&
+            c.fx.wear.empty() && !c.edgeLook && c.letters.empty()) {
           const math::mat4 place = doc_shown_at(d, layer, d.stage->now);
           const double sx = length(place[0].xyz), sy = length(place[1].xyz);
           const double across = e.ortho[0] + e.ortho[1],

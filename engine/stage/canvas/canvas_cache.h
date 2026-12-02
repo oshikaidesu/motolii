@@ -36,6 +36,7 @@
 namespace motolii {
 
 class Script;
+struct VectorScene;
 
 // Drawing options of a flat layer drawn by ThorVG. Lengths are fractions of the
 // layer height unless noted; see over().
@@ -129,6 +130,9 @@ struct Canvas2DFx {
   bool radial = false;
   float rampAngle = 0.f, rampScale = 1.f;
   int spread = 0;
+  // Explicitly set by match_image when loading a generated MIDI piano-roll SVG
+  // whose per-note nodes are animated by ThorVG lit_at().
+  bool midiRoll = false;
   // Returns a copy for a layer `high` units tall.
   Canvas2DFx over(float high) const {
     Canvas2DFx f = *this;
@@ -397,6 +401,9 @@ struct Canvas2D {
   float textWide = 0.f, textAt = 0.f;
   // Set when new words outgrew the image; the text must be remade.
   std::atomic<bool> outgrown{false};
+  // Continuous rasterization state (Skia Graphite for Shape/Text/SVG, or
+  // viewport-bounded ThorVG WgCanvas for Lottie). See canvas_vector.h.
+  std::shared_ptr<VectorScene> vector;
 };
 
 // Trims the path via ThorVG's trimpath. Wraps past either end. No-op if

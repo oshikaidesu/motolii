@@ -474,6 +474,8 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   const uint32_t w = (uint32_t)std::max(1, vp.left + (int)vp.width),
                  h = (uint32_t)std::max(1, vp.bottom + (int)vp.height);
   const auto renderLayer = [&](RenderTarget* target) {
+    if (s.continuousRasterize && v && v->getScene())
+      s.continuousRasterize(s, v->getScene(), v->getCamera(), v->getViewport());
     RenderTarget* const was = v->getRenderTarget();
     const Renderer::ClearOptions clearWas = s.renderer->getClearOptions();
     Renderer::ClearOptions clear = clearWas;
