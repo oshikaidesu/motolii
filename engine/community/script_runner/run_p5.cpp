@@ -644,6 +644,10 @@ ScriptCopy Script::ask(
           c.physics_shape = 1;
         else if (std::strcmp(s, "capsule") == 0)
           c.physics_shape = 2;
+        else if (std::strcmp(s, "box") == 0)
+          c.physics_shape = 3;
+        else if (std::strcmp(s, "hull") == 0)
+          c.physics_shape = 4;
         JS_FreeCString(cx, s);
       }
     }

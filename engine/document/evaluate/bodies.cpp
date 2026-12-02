@@ -26,6 +26,7 @@
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/scripts/expressions.h"
+#include "stage/canvas/canvas_extrude.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -162,6 +163,9 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
   if (!b.jolt) b.jolt = std::make_shared<RigidBodies>(), b.at = -1;
   // A metre in stage units, where the first layer with bodies stands.
   b.metre = kPixelsAMetre * doc_stage_pixel(d, b.layers.front().first, 0);
+  // Cache vector silhouette decompositions once per (layer, copy) for this solve.
+  std::map<std::pair<int, int>, std::vector<std::vector<math::float2>>>
+      silhouetteCache;
   std::vector<RigidBodyTold> told;
   const auto tell = [&](size_t f) {
     const double at = (double)f / 60.0;
@@ -229,6 +233,36 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
         body.vel_x = c.vel_x, body.vel_y = c.vel_y, body.vel_z = c.vel_z;
         body.shape = c.physics_shape;
         body.allow_3d = is3d;
+        // Preserve true concave vector silhouettes for shapes & text glyphs
+        // instead of flattening them to bounding boxes (unless user chose box).
+        if (body.present && (body.shape == 0 || body.shape == 4)) {
+          const auto shownIt = d.on_stage.shown.find(layer);
+          const Canvas2D* drawn =
+              shownIt != d.on_stage.shown.end() ? shownIt->second.drawn : nullptr;
+          if (drawn && (drawn->outline || drawn->shape)) {
+            const auto key = std::make_pair(layer, i);
+            auto it = silhouetteCache.find(key);
+            if (it == silhouetteCache.end()) {
+              std::vector<std::vector<math::float2>> polys;
+              const int copyIdx = (size_t)i < drawn->letters.size() ? i : -1;
+              canvas_silhouette_polygons(drawn, copyIdx, (float)box.about_x,
+                                         (float)box.about_y, polys);
+              it = silhouetteCache.emplace(key, std::move(polys)).first;
+            }
+            const double scaleX = sx * plane.size_x * plane.wide / b.metre;
+            const double scaleY =
+                sy * plane.size_y * plane.tall * plane.high / b.metre;
+            body.polygons.reserve(it->second.size());
+            for (const auto& poly : it->second) {
+              std::vector<std::pair<float, float>> scaled;
+              scaled.reserve(poly.size());
+              for (const math::float2& pt : poly)
+                scaled.emplace_back((float)(pt.x * scaleX),
+                                    (float)(pt.y * scaleY));
+              body.polygons.push_back(std::move(scaled));
+            }
+          }
+        }
         told.push_back(body);
         h = fnv1a64_mix(h, (uint8_t)body.present);
         for (double v :
@@ -245,6 +279,10 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
           mix_d(v);
         h = fnv1a64(&body.shape, sizeof body.shape, h);
         h = fnv1a64_mix(h, (uint8_t)body.allow_3d);
+        const size_t pCount = body.polygons.size();
+        h = fnv1a64(&pCount, sizeof pCount, h);
+        for (const auto& poly : body.polygons)
+          for (const auto& [px, py] : poly) mix_d(px), mix_d(py);
       }
     }
     d.solver.reading = outer;

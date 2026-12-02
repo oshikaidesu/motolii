@@ -14,8 +14,10 @@
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterTable.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/StateRecorderImpl.h>
 #include <Jolt/RegisterTypes.h>
@@ -50,6 +52,51 @@ JPH::RVec3 at(const RigidBodyTold& t) {
   return JPH::RVec3(finite_or(t.x), finite_or(t.y),
                     t.allow_3d ? finite_or(t.z) : 0.f);
 }
+JPH::ShapeRefC make_convex_prism(
+    const std::vector<std::pair<float, float>>& poly, float hd) {
+  if (poly.size() < 3) return nullptr;
+  float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
+  JPH::Array<JPH::Vec3> pts;
+  pts.reserve(poly.size() * 2);
+  for (const auto& [x, y] : poly) {
+    if (!std::isfinite(x) || !std::isfinite(y)) continue;
+    minX = std::min(minX, x), maxX = std::max(maxX, x);
+    minY = std::min(minY, y), maxY = std::max(maxY, y);
+    pts.push_back(JPH::Vec3(x, y, -hd));
+    pts.push_back(JPH::Vec3(x, y, hd));
+  }
+  const float span = std::min({maxX - minX, maxY - minY, 2.f * hd});
+  if (pts.size() < 6 || span < 1e-4f) return nullptr;
+  const float radius = std::min(0.008f, span * 0.15f);
+  JPH::ConvexHullShapeSettings settings(pts, radius);
+  auto res = settings.Create();
+  return res.IsValid() ? res.Get() : nullptr;
+}
+
+uint64_t shape_hash(const RigidBodyTold& t) {
+  uint64_t h = 14695981039346656037ull;
+  const auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+  const auto mix_f = [&](float v) {
+    uint32_t bits = 0;
+    const float c = std::isfinite(v) ? (v == 0.f ? 0.f : v) : 0.f;
+    std::memcpy(&bits, &c, sizeof bits);
+    mix(bits);
+  };
+  mix((uint64_t)(uint32_t)t.shape);
+  mix(t.allow_3d ? 1u : 0u);
+  mix_f(finite_or(t.half_wide));
+  mix_f(finite_or(t.half_high));
+  mix_f(finite_or(t.half_deep));
+  mix_f(finite_or(t.middle_x));
+  mix_f(finite_or(t.middle_y));
+  mix((uint64_t)t.polygons.size());
+  for (const auto& poly : t.polygons) {
+    mix((uint64_t)poly.size());
+    for (const auto& [x, y] : poly) mix_f(x), mix_f(y);
+  }
+  return h;
+}
+
 JPH::ShapeRefC make_shape(const RigidBodyTold& t) {
   const float hw = std::max(finite_or(t.half_wide, 1e-3f), 1e-3f);
   const float hh = std::max(finite_or(t.half_high, 1e-3f), 1e-3f);
@@ -57,6 +104,32 @@ JPH::ShapeRefC make_shape(const RigidBodyTold& t) {
   const float hd =
       t.allow_3d ? std::max(hdRaw > 0.f ? hdRaw : std::min(hw, hh), 1e-3f)
                  : 1.f;
+  // Exact concave silhouette (shape==0) or single outer convex hull (shape==4)
+  // directly from vector shape / text glyph contours.
+  if (!t.polygons.empty() && (t.shape == 0 || t.shape == 4)) {
+    if (t.shape == 4) {
+      std::vector<std::pair<float, float>> all;
+      for (const auto& poly : t.polygons)
+        all.insert(all.end(), poly.begin(), poly.end());
+      if (JPH::ShapeRefC hull = make_convex_prism(all, hd)) return hull;
+    } else {
+      JPH::StaticCompoundShapeSettings compound;
+      JPH::ShapeRefC single;
+      int added = 0;
+      for (const auto& poly : t.polygons) {
+        if (JPH::ShapeRefC piece = make_convex_prism(poly, hd)) {
+          single = piece;
+          compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), piece);
+          ++added;
+        }
+      }
+      if (added == 1) return single;
+      if (added > 1) {
+        auto res = compound.Create();
+        if (res.IsValid()) return res.Get();
+      }
+    }
+  }
   JPH::Shape* base = nullptr;
   JPH::Quat rot = JPH::Quat::sIdentity();
   if (t.shape == 1) {
@@ -90,6 +163,7 @@ struct RigidBodies::Own {
   std::vector<uint8_t> is3d;
   // Whether each body's layer was on at the last step. Kept with the state.
   std::string present;
+  std::vector<uint64_t> shapeHashes;
 };
 
 RigidBodies::RigidBodies() : own(new Own) {
@@ -126,7 +200,8 @@ void RigidBodies::begin(const std::vector<RigidBodyTold>& told) {
   own->system->Init(65536, 0, 65536, 65536, *own->broad, *own->object_broad,
                     *own->pairs);
   JPH::BodyInterface& bodies = own->system->GetBodyInterface();
-  own->ids.clear(), own->is3d.clear(), own->present.clear();
+  own->ids.clear(), own->is3d.clear(), own->present.clear(),
+      own->shapeHashes.clear();
   for (const RigidBodyTold& t : told) {
     JPH::BodyCreationSettings made(
         make_shape(t), at(t), turned(t),
@@ -160,6 +235,7 @@ void RigidBodies::begin(const std::vector<RigidBodyTold>& told) {
         bodies.CreateAndAddBody(made, JPH::EActivation::Activate));
     own->is3d.push_back(t.allow_3d ? 1 : 0);
     own->present.push_back(t.present ? 1 : 0);
+    own->shapeHashes.push_back(shape_hash(t));
   }
   own->system->OptimizeBroadPhase();
 }
@@ -196,6 +272,12 @@ void RigidBodies::step(const std::vector<RigidBodyTold>& told) {
     if (bodies.GetMotionType(id) != type)
       bodies.SetMotionType(id, type, JPH::EActivation::Activate);
     if (!t.present) continue;
+    const uint64_t sh = shape_hash(t);
+    if (i < own->shapeHashes.size() && sh != own->shapeHashes[i]) {
+      own->shapeHashes[i] = sh;
+      bodies.SetShape(id, make_shape(t), type == JPH::EMotionType::Dynamic,
+                      JPH::EActivation::Activate);
+    }
     if (std::isfinite(t.gravity_factor)) {
       const float gf = (float)t.gravity_factor;
       if (std::fabs(bodies.GetGravityFactor(id) - gf) > 1e-6f) {

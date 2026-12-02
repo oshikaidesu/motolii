@@ -225,5 +225,91 @@ TEST(RigidBodies, BoxMiddleAwayFromOwnPoint) {
   EXPECT_NEAR(Places(bodies, 2)[1].y, kFloorTop, kTouching);
 }
 
+// Concave vector silhouette (a U-shaped cup made of 3 convex polygons) lets a
+// falling ball drop INSIDE its hollow interior, whereas shape=3 (box) blocks it
+// on top of the bounding box rim.
+TEST(RigidBodies, ConcaveUSilhouetteCatchesBallInsideCupWhileBoxBlocksAtRim) {
+  auto makeCup = [](int shapeMode) {
+    RigidBodyTold cup;
+    cup.present = true;
+    cup.half_wide = 1.0;
+    cup.half_high = 1.0;
+    cup.x = 0.0;
+    cup.y = 0.0;
+    cup.mass = 0.0;
+    cup.shape = shapeMode;
+    // Bottom bar [-1, 1] x [-1, -0.7], left wall [-1, -0.7] x [-0.7, 1],
+    // right wall [0.7, 1] x [-0.7, 1] -> open cavity x in (-0.7, 0.7), y > -0.7.
+    cup.polygons = {
+        {{-1.f, -1.f}, {1.f, -1.f}, {1.f, -0.7f}, {-1.f, -0.7f}},
+        {{-1.f, -0.7f}, {-0.7f, -0.7f}, {-0.7f, 1.f}, {-1.f, 1.f}},
+        {{0.7f, -0.7f}, {1.f, -0.7f}, {1.f, 1.f}, {0.7f, 1.f}},
+    };
+    return cup;
+  };
+  RigidBodyTold ball;
+  ball.present = true;
+  ball.half_wide = 0.25;
+  ball.half_high = 0.25;
+  ball.x = 0.0;
+  ball.y = 2.0;
+  ball.mass = 1.0;
+  ball.shape = 1;  // sphere radius 0.25
+
+  RigidBodies simSil;
+  const std::vector<RigidBodyTold> toldSil = {makeCup(0), ball};
+  simSil.begin(toldSil);
+  Step(&simSil, toldSil, 180);
+  const RigidBodyPlace inCup = Places(simSil, 2)[1];
+  // Rests on the inner floor (-0.7 + radius 0.25 = -0.45), well below rim (1.0).
+  EXPECT_NEAR(inCup.y, -0.45, 0.06);
+
+  RigidBodies simBox;
+  const std::vector<RigidBodyTold> toldBox = {makeCup(3), ball};
+  simBox.begin(toldBox);
+  Step(&simBox, toldBox, 180);
+  const RigidBodyPlace onRim = Places(simBox, 2)[1];
+  // Box collider blocks the ball at rim (1.0 + radius 0.25 = 1.25).
+  EXPECT_NEAR(onRim.y, 1.25, 0.06);
+}
+
+// A circular vector silhouette rolls smoothly down a tilted ramp instead of
+// sitting flat like an axis-aligned box.
+TEST(RigidBodies, CircularVectorSilhouetteRollsDownRamp) {
+  RigidBodyTold ramp;
+  ramp.present = true;
+  ramp.half_wide = 5.0;
+  ramp.half_high = 0.2;
+  ramp.x = 0.0;
+  ramp.y = 0.0;
+  ramp.turn = -0.35;  // tilted downward to the right
+  ramp.mass = 0.0;
+  ramp.friction = 0.8;
+
+  RigidBodyTold disc;
+  disc.present = true;
+  disc.half_wide = 0.4;
+  disc.half_high = 0.4;
+  disc.x = -1.5;
+  disc.y = 1.2;
+  disc.mass = 1.0;
+  disc.friction = 0.8;
+  disc.shape = 0;  // auto silhouette
+  std::vector<std::pair<float, float>> ring;
+  for (int k = 0; k < 16; ++k) {
+    const float a = (float)k * (2.f * 3.14159265f / 16.f);
+    ring.emplace_back(0.4f * std::cos(a), 0.4f * std::sin(a));
+  }
+  disc.polygons.push_back(std::move(ring));
+
+  RigidBodies sim;
+  const std::vector<RigidBodyTold> told = {ramp, disc};
+  sim.begin(told);
+  Step(&sim, told, 90);
+  const RigidBodyPlace p = Places(sim, 2)[1];
+  EXPECT_GT(p.x, -0.5);             // rolled rightward down the ramp
+  EXPECT_GT(std::fabs(p.turn), 1.0); // spun significantly while rolling
+}
+
 }  // namespace
 }  // namespace motolii

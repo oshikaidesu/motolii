@@ -14,6 +14,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace motolii {
@@ -43,8 +44,12 @@ struct RigidBodyTold {
   double vel_x = std::numeric_limits<double>::quiet_NaN(),
          vel_y = std::numeric_limits<double>::quiet_NaN(),
          vel_z = std::numeric_limits<double>::quiet_NaN();
-  int shape = 0;  // 0=box, 1=sphere, 2=capsule
+  int shape = 0;  // 0=auto(silhouette if polygons else box), 1=sphere, 2=capsule, 3=box, 4=hull
   bool allow_3d = false;
+  // Optional convex 2D silhouette polygons (metres, body-local, Y up) from
+  // vector shapes or text glyphs; used when shape==0 (concave compound) or 4
+  // (single outer convex hull).
+  std::vector<std::vector<std::pair<float, float>>> polygons;
 };
 
 // Where a body's own point is, and its Euler XYZ rotation (radians; `turn`=Z).

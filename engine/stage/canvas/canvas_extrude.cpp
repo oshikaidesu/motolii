@@ -285,4 +285,172 @@ bool canvas_vector_contours(const Canvas2D* d,
   return !out.empty();
 }
 
+namespace {
+// Douglas-Peucker simplification for closed 2D rings so curved vector outlines
+// yield crisp, low-polygon convex pieces for Jolt without losing concavity.
+void rdp_range(const std::vector<float2>& pts, size_t a, size_t b, float eps,
+               std::vector<uint8_t>& keep) {
+  if (b <= a + 1) return;
+  const float2 pa = pts[a], pb = pts[b];
+  const float dx = pb.x - pa.x, dy = pb.y - pa.y;
+  const float len = std::hypot(dx, dy);
+  size_t best = a;
+  float bestD = -1.f;
+  for (size_t i = a + 1; i < b; ++i) {
+    const float d = len > 1e-7f
+                        ? std::fabs((pts[i].x - pa.x) * dy -
+                                    (pts[i].y - pa.y) * dx) /
+                              len
+                        : std::hypot(pts[i].x - pa.x, pts[i].y - pa.y);
+    if (d > bestD) bestD = d, best = i;
+  }
+  if (bestD > eps) {
+    keep[best] = 1;
+    rdp_range(pts, a, best, eps, keep);
+    rdp_range(pts, best, b, eps, keep);
+  }
+}
+
+std::vector<float2> simplify_ring(const std::vector<float2>& ring, float eps) {
+  if (ring.size() <= 8 || eps <= 0.f) return ring;
+  // Split at the two farthest vertices to preserve closed-loop symmetry.
+  size_t i0 = 0, i1 = ring.size() / 2;
+  float maxD = -1.f;
+  for (size_t i = 1; i < ring.size(); ++i) {
+    const float d = std::hypot(ring[i].x - ring[0].x, ring[i].y - ring[0].y);
+    if (d > maxD) maxD = d, i1 = i;
+  }
+  std::vector<uint8_t> keep(ring.size(), 0);
+  keep[i0] = keep[i1] = 1;
+  rdp_range(ring, i0, i1, eps, keep);
+  std::vector<float2> second;
+  second.reserve(ring.size() - i1 + 1);
+  for (size_t i = i1; i < ring.size(); ++i) second.push_back(ring[i]);
+  second.push_back(ring[0]);
+  std::vector<uint8_t> keep2(second.size(), 0);
+  keep2.front() = keep2.back() = 1;
+  rdp_range(second, 0, second.size() - 1, eps, keep2);
+  for (size_t k = 1; k + 1 < second.size(); ++k)
+    if (keep2[k]) keep[i1 + k] = 1;
+  std::vector<float2> out;
+  for (size_t i = 0; i < ring.size(); ++i)
+    if (keep[i]) out.push_back(ring[i]);
+  return out.size() >= 3 ? out : ring;
+}
+}  // namespace
+
+bool canvas_silhouette_polygons(const Canvas2D* d, int copy, float aboutX,
+                                float aboutY,
+                                std::vector<std::vector<float2>>& outPolys) {
+  outPolys.clear();
+  std::vector<std::vector<float>> raw;
+  if (!canvas_vector_contours(d, raw)) return false;
+
+  const bool splitCopy = copy >= 0 && (size_t)copy < d->letters.size();
+  float sliceX0 = -1e9f, sliceX1 = 1e9f, sliceY0 = -1e9f, sliceY1 = 1e9f;
+  if (splitCopy) {
+    const float2 cut = d->letters[(size_t)copy];
+    const float hx = d->ownHalf.x, hy = d->ownHalf.y;
+    if (!d->lettersDown) {
+      sliceX0 = (2.f * cut.x - 1.f) * hx;
+      sliceX1 = (2.f * cut.y - 1.f) * hx;
+      const float pad = std::max(0.01f * (sliceX1 - sliceX0), 1e-4f);
+      sliceX0 -= pad;
+      sliceX1 += pad;
+    } else {
+      sliceY1 = (1.f - 2.f * cut.x) * hy;
+      sliceY0 = (1.f - 2.f * cut.y) * hy;
+      const float pad = std::max(0.01f * (sliceY1 - sliceY0), 1e-4f);
+      sliceY0 -= pad;
+      sliceY1 += pad;
+    }
+  }
+
+  std::vector<std::vector<float2>> rings;
+  float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
+  for (const auto& flat : raw) {
+    if (flat.size() < 6) continue;
+    float rMinX = 1e9f, rMaxX = -1e9f, rMinY = 1e9f, rMaxY = -1e9f;
+    for (size_t k = 0; k + 1 < flat.size(); k += 2) {
+      rMinX = std::min(rMinX, flat[k]);
+      rMaxX = std::max(rMaxX, flat[k]);
+      rMinY = std::min(rMinY, flat[k + 1]);
+      rMaxY = std::max(rMaxY, flat[k + 1]);
+    }
+    const float midX = 0.5f * (rMinX + rMaxX);
+    const float midY = 0.5f * (rMinY + rMaxY);
+    if (splitCopy &&
+        (midX < sliceX0 || midX > sliceX1 || midY < sliceY0 || midY > sliceY1))
+      continue;
+    std::vector<float2> ring;
+    ring.reserve(flat.size() / 2);
+    for (size_t k = 0; k + 1 < flat.size(); k += 2) {
+      const float lx = flat[k] - aboutX;
+      const float ly = flat[k + 1] - aboutY;
+      ring.push_back({lx, ly});
+      minX = std::min(minX, lx);
+      maxX = std::max(maxX, lx);
+      minY = std::min(minY, ly);
+      maxY = std::max(maxY, ly);
+    }
+    if (ring.size() >= 3) rings.push_back(std::move(ring));
+  }
+  if (rings.empty()) return false;
+
+  const float span = std::max(maxX - minX, maxY - minY);
+  const float eps = span * 0.008f;
+  TESStesselator* tess = tessNewTess(nullptr);
+  for (auto& ring : rings) {
+    ring = simplify_ring(ring, eps);
+    if (ring.size() >= 3)
+      tessAddContour(tess, 2, ring.data(), sizeof(float2), (int)ring.size());
+  }
+  constexpr int kPolySize = 6;
+  const int winding = d->fx.evenOdd ? TESS_WINDING_ODD : TESS_WINDING_NONZERO;
+  struct PolyArea {
+    float area;
+    std::vector<float2> verts;
+  };
+  std::vector<PolyArea> pieces;
+  if (tessTesselate(tess, winding, TESS_POLYGONS, kPolySize, 2, nullptr)) {
+    const TESSreal* v = tessGetVertices(tess);
+    const TESSindex* elems = tessGetElements(tess);
+    const int nElems = tessGetElementCount(tess);
+    pieces.reserve((size_t)nElems);
+    for (int i = 0; i < nElems; ++i) {
+      const TESSindex* p = &elems[i * kPolySize];
+      std::vector<float2> poly;
+      for (int k = 0; k < kPolySize && p[k] != TESS_UNDEF; ++k) {
+        const float2 pt{(float)v[2 * p[k]], (float)v[2 * p[k] + 1]};
+        if (!poly.empty() &&
+            std::hypot(pt.x - poly.back().x, pt.y - poly.back().y) < 1e-5f)
+          continue;
+        poly.push_back(pt);
+      }
+      if (poly.size() < 3) continue;
+      float area2 = 0.f;
+      for (size_t k = 0; k < poly.size(); ++k) {
+        const float2& a = poly[k];
+        const float2& b = poly[(k + 1) % poly.size()];
+        area2 += a.x * b.y - b.x * a.y;
+      }
+      const float area = 0.5f * std::fabs(area2);
+      if (area < span * span * 1e-5f) continue;
+      pieces.push_back({area, std::move(poly)});
+    }
+  }
+  tessDeleteTess(tess);
+  if (pieces.empty()) return false;
+  if (pieces.size() > 64) {
+    std::nth_element(pieces.begin(), pieces.begin() + 64, pieces.end(),
+                     [](const PolyArea& a, const PolyArea& b) {
+                       return a.area > b.area;
+                     });
+    pieces.resize(64);
+  }
+  outPolys.reserve(pieces.size());
+  for (auto& p : pieces) outPolys.push_back(std::move(p.verts));
+  return !outPolys.empty();
+}
+
 }  // namespace motolii
