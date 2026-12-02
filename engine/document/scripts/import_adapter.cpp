@@ -20,7 +20,6 @@
 #include "community/quickjs/script.h"
 #include "community/script_runner/script_runner.h"
 #include "community/sites/adapter_net.h"
-#include "community/sites/adapter_shadertoy_json.h"
 #include "community/sites/site_adapter.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
@@ -167,16 +166,8 @@ int doc_door(Doc& d, const std::string& said, int picked) {
   if (text != word)
     text =
         adapter_shader_files(text, std::filesystem::path(word).parent_path());
-  const bool tabs = adapter_has(text, "\"renderpass\"");
-  // A Shadertoy file with all its tabs is converted here to one ISF file, as
-  // Hydra code is.
-  if (tabs) {
-    std::string why;
-    if ((text = adapter_shadertoy(text, why)).empty()) return d.error = why, 0;
-  }
-  // `came` keeps the text as it arrived, before Hydra conversion. `told` is its
-  // JavaScript form.
-  const std::string came = text, form = tabs ? "shadertoy" : adapter_form(text),
+  // `came` keeps the text as it arrived. `told` is its JavaScript form.
+  const std::string came = text, form = adapter_form(text),
                     told = adapter_js(text, form);
   // Text kept in programs/ as a file of its own: named by its form and
   // the FNV-1a hash of the text (its last four hex digits), so different code
@@ -255,7 +246,12 @@ int doc_door(Doc& d, const std::string& said, int picked) {
                       form == "twigl" || form == "bonzomatic";
   if (!shader && !script_is_sketch(told))
     return d.error = "this is not code that Motolii can read", 0;
-  const std::filesystem::path file = stored(shader ? ".fs" : ".js");
+  // Shadertoy saves unmodified as .glsl; sandbox/twigl/bonzomatic wrap as
+  // standard ISF 2.0 .fs for native Google ANGLE execution.
+  if (form == "sandbox" || form == "twigl" || form == "bonzomatic")
+    text = adapter_isf(text);
+  const std::filesystem::path file =
+      stored(form == "shadertoy" ? ".glsl" : (shader ? ".fs" : ".js"));
   const std::string name = adapter_name(form);
   // The pictures and data that the code loads are copied from the place it came
   // from to beside the stored file.
@@ -274,7 +270,9 @@ int doc_door(Doc& d, const std::string& said, int picked) {
   doc_act(d);
   int layer = 0;
   // An effect that reads an input image goes on the selected layer.
-  if (effect && adapter_has(adapter_isf(text), "inputImage") && picked) {
+  if (effect &&
+      (adapter_has(text, "inputImage") || adapter_has(text, "iChannel0")) &&
+      picked) {
     if (doc_fx_file(d, picked, fx.c_str(), d.stage->now)) layer = picked;
     // An effect that makes its own pixels becomes a rectangle layer stretched
     // over the canvas.

@@ -93,14 +93,9 @@ bool fx_runtime_parameters(const std::string& entry,
     case FxKind::Worker:
       out = worker_fx_parameters(path);
       return true;
-    case FxKind::Isf: {
-      auto p = angle_plugin_parameters(path);
-      if (!p.empty()) {
-        out = std::move(p);
-        return true;
-      }
-      return false;
-    }
+    case FxKind::Isf:
+      out = angle_plugin_parameters(path);
+      return true;
     default:
       return false;
   }

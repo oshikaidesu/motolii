@@ -76,41 +76,26 @@ TEST(ScreenFuse, DetectsTimeDependentVsStaticShaders) {
   EXPECT_TRUE(grain.pointwise);
   EXPECT_TRUE(grain.usesTime);
 
-  const ScreenFx glow = analyze_effect("blur/Glow (Sashimono).fs");
-  EXPECT_FALSE(glow.pointwise);
-  EXPECT_FALSE(glow.usesTime);
-  EXPECT_EQ(glow.spillKind, ScreenFx::SpillKind::ParamPx);
-  EXPECT_FLOAT_EQ(glow.spillCap, 96.f);
-  const bool hasClipTime = std::any_of(
-      glow.fields.begin(), glow.fields.end(), [](const ScreenFx::Field& f) {
-        return f.kind == ScreenFx::FieldKind::ClipTime;
-      });
-  EXPECT_TRUE(hasClipTime);
+  const ScreenFx bc = analyze_effect("color/am_brightnesscontrast.wgsl");
+  EXPECT_TRUE(bc.pointwise);
+  EXPECT_FALSE(bc.usesTime);
 
-  const ScreenFx gblur = analyze_effect("blur/Multi Pass Gaussian Blur.fs");
-  EXPECT_FALSE(gblur.pointwise);
-  EXPECT_FALSE(gblur.usesTime);
-  EXPECT_EQ(gblur.spillKind, ScreenFx::SpillKind::ParamPx);
-  EXPECT_FLOAT_EQ(gblur.spillCap, 128.f);
-  EXPECT_GE(gblur.bypassField, 0);
+  // Native ANGLE ISF shaders validate directly without WGSL translation.
+  const std::string glowPath = effect_path("blur/Glow (Sashimono).fs");
+  EXPECT_EQ(isf_file(glowPath), glowPath) << isf_trouble(glowPath);
+  const std::string gblurPath = effect_path("blur/Multi Pass Gaussian Blur.fs");
+  EXPECT_EQ(isf_file(gblurPath), gblurPath) << isf_trouble(gblurPath);
+  EXPECT_NE(isf_tags(gblurPath).find("multipass"), std::string::npos);
 }
 
 TEST(ScreenFuse, AuthorDirectivesAndModernShelfShadersWork) {
-  const ScreenFx kawase = analyze_effect("blur/Dual Kawase Blur.fs");
-  EXPECT_EQ(kawase.spillKind, ScreenFx::SpillKind::ParamPx);
-  EXPECT_FLOAT_EQ(kawase.spillScale, 1.5f);
-  EXPECT_FLOAT_EQ(kawase.spillBase, 8.f);
-  EXPECT_FLOAT_EQ(kawase.spillCap, 192.f);
-  EXPECT_GE(kawase.bypassField, 0);
-  EXPECT_FALSE(kawase.usesTime);
+  const std::string kawasePath = effect_path("blur/Dual Kawase Blur.fs");
+  EXPECT_EQ(isf_file(kawasePath), kawasePath) << isf_trouble(kawasePath);
+  EXPECT_NE(isf_tags(kawasePath).find("multipass"), std::string::npos);
 
-  const ScreenFx bloom = analyze_effect("blur/Physical Bloom.fs");
-  EXPECT_EQ(bloom.spillKind, ScreenFx::SpillKind::ParamPx);
-  EXPECT_FLOAT_EQ(bloom.spillScale, 3.f);
-  EXPECT_FLOAT_EQ(bloom.spillBase, 16.f);
-  EXPECT_FLOAT_EQ(bloom.spillCap, 192.f);
-  EXPECT_GE(bloom.bypassField, 0);
-  EXPECT_FALSE(bloom.usesTime);
+  const std::string bloomPath = effect_path("blur/Physical Bloom.fs");
+  EXPECT_EQ(isf_file(bloomPath), bloomPath) << isf_trouble(bloomPath);
+  EXPECT_NE(isf_tags(bloomPath).find("multipass"), std::string::npos);
 
   const ScreenFx al = analyze_effect("stylize/AudioLink Pulse.wgsl");
   EXPECT_EQ(al.spillKind, ScreenFx::SpillKind::Zero);
@@ -149,61 +134,18 @@ TEST(ScreenFuse, AuthorDirectivesAndModernShelfShadersWork) {
   }
 }
 
-TEST(ScreenFuse, ClassifiesSinglePassIsfColorShadersAsPointwise) {
-  const ScreenFx exp = analyze_effect("color/Exposure Adjust.fs");
-  EXPECT_TRUE(exp.pointwise);
-  EXPECT_FALSE(exp.hasFrameRect);
-  EXPECT_TRUE(exp.preservesAlpha);
-  EXPECT_TRUE(exp.preservesZeroAlpha);
-  EXPECT_EQ(exp.spillKind, ScreenFx::SpillKind::Zero);
-
-  const ScreenFx gamma = analyze_effect("color/Gamma Correction.fs");
-  EXPECT_TRUE(gamma.pointwise);
-  EXPECT_FALSE(gamma.hasFrameRect);
-  EXPECT_TRUE(gamma.preservesAlpha);
-  EXPECT_TRUE(gamma.preservesZeroAlpha);
-  EXPECT_EQ(gamma.spillKind, ScreenFx::SpillKind::Zero);
-
-  const ScreenFx sashExp = analyze_effect("color/Exposure (Sashimono).fs");
-  EXPECT_TRUE(sashExp.pointwise);
-  EXPECT_FALSE(sashExp.hasFrameRect);
-  EXPECT_TRUE(sashExp.preservesAlpha);
-  EXPECT_TRUE(sashExp.preservesZeroAlpha);
-  EXPECT_EQ(sashExp.spillKind, ScreenFx::SpillKind::Zero);
-
-  const ScreenFx sashCC = analyze_effect("color/Color Correct (Sashimono).fs");
-  EXPECT_TRUE(sashCC.pointwise);
-  EXPECT_FALSE(sashCC.hasFrameRect);
-  EXPECT_TRUE(sashCC.preservesAlpha);
-
-  // Color Controls modifies alpha via contrast, so it fuses as pointwise while
-  // staying safely unbounded (not alpha-preserving).
-  const ScreenFx ctrl = analyze_effect("color/Color Controls.fs");
-  EXPECT_TRUE(ctrl.pointwise);
-  EXPECT_FALSE(ctrl.preservesAlpha);
-  EXPECT_FALSE(ctrl.preservesZeroAlpha);
-  EXPECT_EQ(ctrl.spillKind, ScreenFx::SpillKind::Unbounded);
-}
-
-TEST(ScreenFuse, DetectsFillsAlphaForGeneratorsAndOpaqueFiltersOnly) {
-  // Generators paint across the full frame -> fillsAlpha=true (auto-clipped to
-  // object shape on regular layers).
-  EXPECT_TRUE(analyze_effect("generate/Noise.fs").fillsAlpha);
-  EXPECT_TRUE(analyze_effect("color/Linear Gradient.fs").fillsAlpha);
-  EXPECT_TRUE(analyze_effect("color/Checkerboard.fs").fillsAlpha);
-  // Filters writing constant alpha=1.0 or mixing opaque noise over transparent
-  // regions (`Broken LCD.fs`) -> fillsAlpha=true.
-  EXPECT_TRUE(analyze_effect("stylize/RGB Halftone-lookaround.fs").fillsAlpha);
-  EXPECT_TRUE(analyze_effect("glitch/Broken LCD.fs").fillsAlpha);
-
-  // Blurs, glows, color filters preserving alpha, and transitions must NOT
-  // auto-clip to the object's shape.
-  EXPECT_FALSE(analyze_effect("blur/Dual Kawase Blur.fs").fillsAlpha);
-  EXPECT_FALSE(analyze_effect("blur/Physical Bloom.fs").fillsAlpha);
+TEST(ScreenFuse, NativeIsfMetadataAndTagsClassifyGeneratorsAndTransitions) {
+  EXPECT_NE(isf_tags(effect_path("generate/Noise.fs")).find("generator"),
+            std::string::npos);
+  EXPECT_NE(isf_tags(effect_path("color/Linear Gradient.fs")).find("generator"),
+            std::string::npos);
+  EXPECT_NE(isf_tags(effect_path("color/Checkerboard.fs")).find("generator"),
+            std::string::npos);
+  EXPECT_NE(isf_tags(effect_path("transition/CrossZoom.fs")).find("transition"),
+            std::string::npos);
+  EXPECT_EQ(isf_tags(effect_path("color/Exposure Adjust.fs")).find("generator"),
+            std::string::npos);
   EXPECT_FALSE(analyze_effect("blur/am_directionalblur.wgsl").fillsAlpha);
-  EXPECT_FALSE(analyze_effect("blur/Glow (Sashimono).fs").fillsAlpha);
-  EXPECT_FALSE(analyze_effect("color/Exposure Adjust.fs").fillsAlpha);
-  EXPECT_FALSE(analyze_effect("transition/CrossZoom.fs").fillsAlpha);
 }
 
 TEST(ScreenFuse, StepCompositeDefaultsToInactiveUnlessAutoSelfOrEdited) {
@@ -223,7 +165,7 @@ TEST(ScreenFuse, StepCompositeDefaultsToInactiveUnlessAutoSelfOrEdited) {
 
 TEST(ScreenFuse, TintFusedNodeOutputParsesCleanly) {
   ScreenFx a = analyze_effect("color/am_brightnesscontrast.wgsl");
-  ScreenFx b = analyze_effect("color/Exposure Adjust.fs");
+  ScreenFx b = analyze_effect("color/am_exposure.wgsl");
   std::string codeA, codeB;
   ASSERT_TRUE(screen_read(a, codeA));
   ASSERT_TRUE(screen_read(b, codeB));
@@ -255,7 +197,7 @@ TEST(ScreenFuse, TintFusedNodeOutputParsesCleanly) {
   EXPECT_EQ(fusedAnalysis.sampleCalls, 1);
 }
 
-TEST(ScreenFuse, RawGlslFragFshShadertoyFilesCompileThroughIsfToWgsl) {
+TEST(ScreenFuse, RawGlslFragFshShadertoyFilesValidateNativelyOnAngle) {
   EXPECT_TRUE(isf_is("a.fs"));
   EXPECT_TRUE(isf_is("a.glsl"));
   EXPECT_TRUE(isf_is("a.frag"));
@@ -280,17 +222,12 @@ TEST(ScreenFuse, RawGlslFragFshShadertoyFilesCompileThroughIsfToWgsl) {
         << "  fragColor = vec4(c * bit, 1.0);\n"
         << "}\n";
   }
-  ScreenFx fx1;
-  fx1.file = glslPath.generic_string();
-  std::string wgsl1;
-  EXPECT_TRUE(screen_read(fx1, wgsl1)) << isf_trouble(fx1.file);
-  EXPECT_NE(wgsl1.find("@fragment"), std::string::npos);
-
-  ScreenFx fx2;
-  fx2.file = fragPath.generic_string();
-  std::string wgsl2;
-  EXPECT_TRUE(screen_read(fx2, wgsl2)) << isf_trouble(fx2.file);
-  EXPECT_NE(wgsl2.find("@fragment"), std::string::npos);
+  // Native Google ANGLE validation returns the original file path directly
+  // without translating to WGSL or writing a disk cache.
+  EXPECT_EQ(isf_file(glslPath.generic_string()), glslPath.generic_string())
+      << isf_trouble(glslPath.generic_string());
+  EXPECT_EQ(isf_file(fragPath.generic_string()), fragPath.generic_string())
+      << isf_trouble(fragPath.generic_string());
 
   std::filesystem::remove(glslPath);
   std::filesystem::remove(fragPath);

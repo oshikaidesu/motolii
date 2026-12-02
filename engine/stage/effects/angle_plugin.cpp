@@ -381,6 +381,20 @@ void angle_plugin_draw(const FxProcessContext& ctx, AnglePluginRun& run) {
                             (float)(lt.tm_mon + 1), (float)lt.tm_mday, sod));
     uniforms.push_back(u_v4("iMouse", 0.f, 0.f, 0.f, 0.f));
     uniforms.push_back(u_f("iSampleRate", 44100.f));
+  } else if (!run.prep.is_isf) {
+    // Raw GLSL ES 1.00 / 3.00 (GLSL Sandbox, Book of Shaders, Bonzomatic, twigl):
+    // bind standard host uniforms via glGetUniformLocation without modifying source.
+    uniforms.push_back(u_f("time", (float)now));
+    uniforms.push_back(u_f("u_time", (float)now));
+    uniforms.push_back(u_f("fGlobalTime", (float)now));
+    uniforms.push_back(u_f("t", (float)now));
+    uniforms.push_back(u_v2("resolution", (float)w, (float)h));
+    uniforms.push_back(u_v2("u_resolution", (float)w, (float)h));
+    uniforms.push_back(u_v2("v2Resolution", (float)w, (float)h));
+    uniforms.push_back(u_v2("r", (float)w, (float)h));
+    uniforms.push_back(u_v2("mouse", 0.5f, 0.5f));
+    uniforms.push_back(u_v2("u_mouse", 0.f, 0.f));
+    uniforms.push_back(u_v2("m", 0.5f, 0.5f));
   }
 
   const auto read_num = [&](const std::string& name, double def) {

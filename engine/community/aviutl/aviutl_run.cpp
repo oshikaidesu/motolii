@@ -67,9 +67,7 @@ const std::string& aviutl_wgsl(const char* name) {
 
 AviutlRun::~AviutlRun() {
   if (s && s->engine) {
-    for (auto& [k, fx] : isf)
-      if (fx) isfStack.built[k] = fx;
-    isf.clear();
+    angleIsf.clear();
     screen_stack_off(*s, isfStack);
   }
   auto dropBuf = [&](AviutlBuf& b) {

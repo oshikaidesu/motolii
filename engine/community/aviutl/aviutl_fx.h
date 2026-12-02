@@ -139,7 +139,7 @@ struct AviutlRun {
   double seen[4] = {0, 0, 0, 0};
   // sashimono-edit's remakes of AviUtl's built-in effects that this script has
   // run, by file; see aviutl_sashimono.
-  std::map<std::string, ScreenFx*> isf;
+  std::map<std::string, std::shared_ptr<struct AnglePluginRun>> angleIsf;
   ScreenStack isfStack;
   // The font set by obj.setfont, used by obj.load "text" (aviutl_load.h).
   struct {

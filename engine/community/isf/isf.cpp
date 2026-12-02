@@ -1,24 +1,7 @@
-// Converts ISF effect files into WGSL effect files. ISF is Vidvox's Interactive
-// Shader Format: a GLSL fragment shader with a JSON header that describes its
-// parameters. A converted file in an effects folder works like a .wgsl file.
-//
-// The GLSL is compiled to SPIR-V with glslang and converted to WGSL with Tint,
-// both already part of the Filament build. The JSON header is read with
-// rapidjson. The shader's own lines are kept. ISF built-ins (IMG_NORM_PIXEL,
-// IMG_THIS_PIXEL, isf_FragNormCoord, TIME, RENDERSIZE, ...) are defined as
-// plain GLSL macros. Each image is split into a texture and a sampler. The
-// parameters are gathered into one uniform struct and declared in the output
-// header as "// --track@..." lines, and the passes as "// --pass@..." lines.
-// engine/community/quickjs/script.h reads them.
-//
-// The result is cached in ~/Library/Caches/Motolii/isf/<hash>.wgsl, named by a
-// hash of the file's path, modification time and size. Extra image inputs are
-// bound to the images of other layers (see engine/stage/effects/screen_fx.h),
-// and audio inputs to the sound of other layers. A custom vertex shader is
-// evaluated at each pixel.
+// Validates and inspects ISF 2.0 / Shadertoy / GLSL ES effect files natively
+// through Google ANGLE (zero WGSL translation or disk cache), while keeping
+// TypeGPU `.tgpu.js` compilation to cached WGSL.
 #include "community/isf/isf.h"
-
-#include <sys/stat.h>
 
 #include <algorithm>
 #include <atomic>
@@ -26,17 +9,20 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
+#include <map>
 #include <mutex>
-#include <sstream>
+#include <string>
+#include <system_error>
 
 #include "base/cache_folder.h"
 #include "base/file_read.h"
 #include "base/hash.h"
-#include "community/isf/isf_translate.h"
 #include "community/quickjs/tgpu_compile.h"
 #include "community/sites/site_adapter.h"
-#include "sca/builtinResource.h"
+#include "gpu/angle_host.h"
+#include "gpu/angle_prelude.h"
 #include "shelf/shelf_folders.h"
 
 namespace motolii {
@@ -62,50 +48,111 @@ std::string fx_source(const std::string& f) {
 
 namespace {
 
-std::string isf_tags_of(const IsfHead& head) {
-  const rapidjson::Value& passes = *head.passes;
-  const bool sound = head.sound, transition = head.transition;
-  const std::vector<std::string>& imageNames = head.images;
-  // A pass kept from frame to frame: PERSISTENT in ISF_Spec, called Feedback by
-  // Vidvox.
-  bool feedback = false;
-  for (const auto& p : passes.GetArray())
-    feedback = feedback || (p.IsObject() && p.HasMember("PERSISTENT") &&
-                            (p["PERSISTENT"].IsBool()
-                                 ? p["PERSISTENT"].GetBool()
-                                 : p["PERSISTENT"].IsNumber() &&
-                                       p["PERSISTENT"].GetDouble() != 0));
-  const std::string& body = head.body;
-  auto hasClockWord = [&] {
-    for (const char* w : {"TIME", "TIMEDELTA", "FRAMEINDEX", "DATE"}) {
-      const size_t len = std::strlen(w);
-      for (size_t p = 0; (p = body.find(w, p)) != std::string::npos; p += len) {
-        const bool leftOk =
-            p == 0 || !(std::isalnum((unsigned char)body[p - 1]) ||
-                        body[p - 1] == '_');
-        const bool rightOk =
-            p + len >= body.size() ||
-            !(std::isalnum((unsigned char)body[p + len]) ||
-              body[p + len] == '_');
-        if (leftOk && rightOk) return true;
-      }
+bool has_ident_word(const std::string& body, const char* w) {
+  const size_t len = std::strlen(w);
+  for (size_t p = 0; (p = body.find(w, p)) != std::string::npos; p += len) {
+    const bool leftOk = p == 0 || !(std::isalnum((unsigned char)body[p - 1]) ||
+                                    body[p - 1] == '_');
+    const bool rightOk =
+        p + len >= body.size() ||
+        !(std::isalnum((unsigned char)body[p + len]) || body[p + len] == '_');
+    if (leftOk && rightOk) return true;
+  }
+  return false;
+}
+
+bool is_transition_prep(const AnglePreparedGlsl& prep) {
+  bool hasStart = false, hasEnd = false, hasProg = false;
+  for (const auto& inp : prep.inputs) {
+    if (inp.type == "image" && inp.name == "startImage") hasStart = true;
+    if (inp.type == "image" && inp.name == "endImage") hasEnd = true;
+    if (inp.name == "progress") hasProg = true;
+  }
+  return hasStart && hasEnd && hasProg;
+}
+
+std::string shelf_label_of(const AnglePreparedGlsl& prep, bool transition) {
+  if (prep.categories.empty()) return "";
+  std::string all, shelf = prep.categories[0];
+  for (const auto& c : prep.categories) all += c + " ";
+  for (const char* own :
+       {"Glitch", "Distort", "Color", "Film", "Light", "Time", "Stylize"}) {
+    if (all.find(own) != std::string::npos) {
+      shelf = own;
+      break;
     }
-    return false;
-  };
+  }
+  const size_t lo = shelf.find_first_not_of(" \t");
+  if (lo == std::string::npos) return transition ? "Transition" : "";
+  shelf.erase(0, lo);
+  shelf.erase(shelf.find_last_not_of(" \t") + 1);
+  for (const std::string tail : {" Effect", " Adjustment"}) {
+    if (shelf.size() > tail.size() &&
+        shelf.compare(shelf.size() - tail.size(), tail.size(), tail) == 0)
+      shelf.resize(shelf.size() - tail.size());
+  }
+  if (transition) shelf = "Transition";
+  return shelf;
+}
+
+std::string tags_of(const AnglePreparedGlsl& prep) {
+  const bool transition = is_transition_prep(prep);
+  int imageCount = 0;
+  bool sound = false;
+  for (const auto& inp : prep.inputs) {
+    if (inp.type == "image") ++imageCount;
+    if (inp.type == "audio" || inp.type == "audioFFT") sound = true;
+  }
+  if (prep.is_shadertoy && has_ident_word(prep.raw_body, "iChannel0"))
+    ++imageCount;
+  bool feedback = false;
+  for (const auto& p : prep.passes)
+    if (p.persistent) feedback = true;
+  bool hasClock = false;
+  for (const char* w :
+       {"TIME", "TIMEDELTA", "FRAMEINDEX", "DATE", "iTime", "iFrame"}) {
+    if (has_ident_word(prep.raw_body, w)) {
+      hasClock = true;
+      break;
+    }
+  }
   std::string tags;
   const auto tag = [&](bool on, const char* word) {
     if (on) tags += (tags.empty() ? "" : " ") + std::string(word);
   };
   tag(transition, "transition");
-  tag(imageNames.empty(), "generator");
+  tag(imageCount == 0, "generator");
   tag(sound, "sound");
-  tag(passes.Size() > 1, "multipass");
+  tag(prep.passes.size() > 1, "multipass");
   tag(feedback, "feedback");
-  tag(hasClockWord(), "time");
-  // Another layer's image as input besides its own, like Shadertoy's Webcam, an
-  // image from outside.
-  tag(!transition && imageNames.size() > 1, "image");
+  tag(hasClock, "time");
+  tag(!transition && imageCount > 1, "image");
   return tags;
+}
+
+AngleHost* validator_angle() {
+  thread_local bool attempted = false;
+  thread_local std::shared_ptr<AngleHost> host;
+  if (!attempted) {
+    attempted = true;
+    host = AngleHost::create();
+  }
+  return host.get();
+}
+
+std::mutex isf_lock;
+std::map<std::string, std::string> isf_good, isf_why;
+
+std::string isf_fallback(const std::string& file, const std::string& why) {
+  isf_why[file] = why.empty() ? std::string("shader compile failed") : why;
+  const auto good = isf_good.find(file);
+  return good == isf_good.end() ? "" : good->second;
+}
+
+std::string isf_built(const std::string& file, const std::string& out) {
+  isf_good[file] = out;
+  isf_why.erase(file);
+  return out;
 }
 
 }  // namespace
@@ -113,51 +160,25 @@ std::string isf_tags_of(const IsfHead& head) {
 IsfMeta isf_meta(const std::string& file) {
   IsfMeta m;
   const std::string text = adapter_isf(read_text(file));
-  IsfHead head;
-  if (!isf_read_head(text, head)) return m;
+  AnglePreparedGlsl prep;
+  if (text.empty() || !angle_prepare_glsl(text, prep) || !prep.is_isf) return m;
   m.ok = true;
-  if (const auto shelf = isf_shelf(head)) m.label = *shelf;
-  m.about = isf_str(head.json, "DESCRIPTION");
+  m.label = shelf_label_of(prep, is_transition_prep(prep));
+  m.about = prep.description;
   std::replace(m.about.begin(), m.about.end(), '\n', ' ');
   std::replace(m.about.begin(), m.about.end(), '\r', ' ');
-  m.tags = isf_tags_of(head);
+  m.tags = tags_of(prep);
   return m;
 }
 
-// Returns the tags of an ISF file, read from its header and body. See isf.h.
 std::string isf_tags(const std::string& file) {
   const std::string text = adapter_isf(read_text(file));
-  IsfHead head;
-  if (!isf_read_head(text, head)) return "";
-  return isf_tags_of(head);
+  AnglePreparedGlsl prep;
+  if (text.empty() || !angle_prepare_glsl(text, prep)) return "";
+  if (!prep.is_isf && !prep.is_shadertoy) return "";
+  return tags_of(prep);
 }
 
-namespace {
-
-// The last WGSL made for each file, and why the file as it is now was not
-// converted. A half-typed effect keeps drawing as it did before, as a
-// half-typed script keeps what last ran in doc_script_of, and the effect card
-// shows the reason through isf_trouble.
-std::mutex isf_lock;
-std::map<std::string, std::string> isf_good, isf_why;
-// Records why the conversion failed and returns the last good output for the
-// file, or "" if there is none.
-std::string isf_fallback(const std::string& file, const std::string& why) {
-  isf_why[file] =
-      why.empty() ? std::string("it could not be turned into WGSL") : why;
-  const auto good = isf_good.find(file);
-  return good == isf_good.end() ? "" : good->second;
-}
-// Records a successful conversion, forgets any earlier failure, and returns
-// `out`.
-std::string isf_built(const std::string& file, const std::string& out) {
-  isf_good[file] = out, isf_why.erase(file);
-  return out;
-}
-
-}  // namespace
-
-// See isf.h.
 std::string isf_trouble(const std::string& asked) {
   std::lock_guard<std::mutex> hold(isf_lock);
   const auto why = isf_why.find(fx_source(asked));
@@ -165,20 +186,17 @@ std::string isf_trouble(const std::string& asked) {
 }
 
 LiveParamFn isf_live_param(const std::string& /*asked*/) { return {}; }
+
 bool isf_is(const std::string& asked) {
   const std::string file = fx_source(asked);
   std::string ext = std::filesystem::path(file).extension().generic_string();
   for (char& c : ext) c = (char)std::tolower((unsigned char)c);
   return ext == ".fs" || ext == ".glsl" || ext == ".frag" || ext == ".fsh";
 }
-// See isf.h. Conversions are cached by the file's path, modification time and
-// size.
+
 std::string isf_file(const std::string& asked) {
-  // A duplicated effect such as Glow~2.fs reads the content of Glow.fs
-  // (engine/community/quickjs/ script.h).
   const std::string file = fx_source(asked);
   const bool isTgpu = tgpu_is(file);
-  // A TypeGPU `.tgpu.js` module compiles directly to WGSL via QuickJS.
   if (!isf_is(file) && !isTgpu) return file;
   std::error_code missing;
   const auto when = std::filesystem::last_write_time(file, missing);
@@ -196,23 +214,36 @@ std::string isf_file(const std::string& asked) {
                 ":" + std::to_string(vsSize);
   }
   const std::string key =
-      "isf 20|" + file + "|" +
+      "angle|" + file + "|" +
       std::to_string((long long)when.time_since_epoch().count()) + "|" +
       std::to_string(size) + vsStamp;
-  // What each file, as it is now, became: its last good output, or "" if it
-  // could not be made.
-  static std::map<std::string, std::string> built;
-  std::lock_guard<std::mutex> hold(isf_lock);
-  if (auto m = built.find(key); m != built.end()) return m->second;
-  const uint64_t hash = fnv1a64(key);
-  const std::filesystem::path dir = cache_folder("isf");
-  char name[40];
-  std::snprintf(name, sizeof name, "%016llx.wgsl", (unsigned long long)hash);
-  const std::string out = (dir / name).generic_string();
-  std::error_code e;
-  if (std::filesystem::exists(out, e)) return built[key] = isf_built(file, out);
-  static std::atomic<uint64_t> partSeq{0};
-  const auto writeCached = [&](const std::string& wgsl) -> bool {
+
+  static std::map<std::string, std::string> validated;
+  {
+    std::lock_guard<std::mutex> hold(isf_lock);
+    if (auto m = validated.find(key); m != validated.end()) return m->second;
+  }
+
+  if (isTgpu) {
+    const uint64_t hash = fnv1a64(key);
+    const std::filesystem::path dir = cache_folder("isf");
+    char name[40];
+    std::snprintf(name, sizeof name, "%016llx.wgsl", (unsigned long long)hash);
+    const std::string out = (dir / name).generic_string();
+    std::error_code e;
+    if (std::filesystem::exists(out, e)) {
+      std::lock_guard<std::mutex> hold(isf_lock);
+      return validated[key] = isf_built(file, out);
+    }
+    std::string why;
+    const std::string wgsl = tgpu_compile_wgsl(file, why);
+    if (wgsl.empty()) {
+      std::fprintf(stderr, "the TypeGPU effect %s is not taken: %s\n",
+                   file.c_str(), why.substr(0, 600).c_str());
+      std::lock_guard<std::mutex> hold(isf_lock);
+      return validated[key] = isf_fallback(file, why);
+    }
+    static std::atomic<uint64_t> partSeq{0};
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     const std::string part =
@@ -226,43 +257,44 @@ std::string isf_file(const std::string& asked) {
       f.flush();
       if (!f.good()) {
         std::filesystem::remove(part, ec);
-        return false;
+        std::lock_guard<std::mutex> hold(isf_lock);
+        return isf_fallback(file, "could not write shader cache");
       }
     }
     std::filesystem::rename(part, out, ec);
     if (ec) {
       std::filesystem::remove(part, ec);
-      if (!std::filesystem::exists(out, ec)) return false;
+      if (!std::filesystem::exists(out, ec)) {
+        std::lock_guard<std::mutex> hold(isf_lock);
+        return isf_fallback(file, "could not write shader cache");
+      }
     }
-    return true;
-  };
+    std::lock_guard<std::mutex> hold(isf_lock);
+    return validated[key] = isf_built(file, out);
+  }
+
+  // Native Google ANGLE validation: zero WGSL translation, zero disk cache.
+  const std::string raw = adapter_isf(read_text(file));
+  const std::string rawVs =
+      std::filesystem::exists(vsPath, vsErr) ? read_text(vsPath) : std::string();
+  AnglePreparedGlsl prep;
   std::string why;
-  if (isTgpu) {
-    const std::string wgsl = tgpu_compile_wgsl(file, why);
-    if (wgsl.empty()) {
-      std::fprintf(stderr, "the TypeGPU effect %s is not taken: %s\n",
+  if (!angle_prepare_glsl(raw, prep, &why, rawVs)) {
+    std::lock_guard<std::mutex> hold(isf_lock);
+    return validated[key] = isf_fallback(file, why);
+  }
+  if (AngleHost* angle = validator_angle()) {
+    const char* vsPtr =
+        prep.vertex_source.empty() ? nullptr : prep.vertex_source.c_str();
+    if (!angle->compile_program(vsPtr, prep.source.c_str(), &why)) {
+      std::fprintf(stderr, "the GLSL/ISF effect %s is not taken: %s\n",
                    file.c_str(), why.substr(0, 600).c_str());
-      return built[key] = isf_fallback(file, why);
+      std::lock_guard<std::mutex> hold(isf_lock);
+      return validated[key] = isf_fallback(file, why);
     }
-    if (!writeCached(wgsl))
-      return isf_fallback(file, "could not write shader cache");
-    return built[key] = isf_built(file, out);
   }
-  const std::string text = read_text(file);
-  const std::string stem = std::filesystem::path(file).stem().generic_string();
-  // The file's own vertex shader, if there is one beside it.
-  const std::string vertex =
-      read_text(std::filesystem::path(file).replace_extension(".vs"));
-  // Shadertoy and GLSL Sandbox shaders are accepted as they come (adapter.h).
-  const std::string wgsl = isf_wgsl(adapter_isf(text), stem, why, vertex);
-  if (wgsl.empty()) {
-    std::fprintf(stderr, "the ISF effect %s is not taken: %s\n", file.c_str(),
-                 why.substr(0, 600).c_str());
-    return built[key] = isf_fallback(file, why);
-  }
-  if (!writeCached(wgsl))
-    return isf_fallback(file, "could not write shader cache");
-  return built[key] = isf_built(file, out);
+  std::lock_guard<std::mutex> hold(isf_lock);
+  return validated[key] = isf_built(file, file);
 }
 
 }  // namespace motolii

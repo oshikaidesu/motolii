@@ -30,8 +30,10 @@ struct AngleIsfPass {
 struct AnglePreparedGlsl {
   std::string source;         // Official prelude + unmodified user fragment GLSL
   std::string vertex_source;  // Non-empty when paired with a custom ISF .vs
+  std::string raw_body;       // User fragment GLSL body without prelude
   std::string description;
   std::string credit;
+  std::vector<std::string> categories;
   std::vector<AngleIsfInput> inputs;
   std::vector<AngleIsfPass> passes;
   bool is_isf = false;

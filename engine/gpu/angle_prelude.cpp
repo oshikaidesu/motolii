@@ -81,10 +81,15 @@ bool angle_prepare_glsl(const std::string& raw_source, AnglePreparedGlsl& out,
       return false;
     }
     out.is_isf = true;
+    out.raw_body = body;
     if (doc.HasMember("DESCRIPTION") && doc["DESCRIPTION"].IsString())
       out.description = doc["DESCRIPTION"].GetString();
     if (doc.HasMember("CREDIT") && doc["CREDIT"].IsString())
       out.credit = doc["CREDIT"].GetString();
+    if (doc.HasMember("CATEGORIES") && doc["CATEGORIES"].IsArray()) {
+      for (const auto& c : doc["CATEGORIES"].GetArray())
+        if (c.IsString()) out.categories.emplace_back(c.GetString());
+    }
 
     auto read_num = [](const rapidjson::Value& v, double fb) -> double {
       if (v.IsNumber()) return v.GetDouble();
@@ -284,9 +289,17 @@ bool angle_prepare_glsl(const std::string& raw_source, AnglePreparedGlsl& out,
   }
 
   // Official Shadertoy format (`void mainImage(out vec4, in vec2)`).
+  // Shadertoy targets WebGL 2 (GLSL ES 3.00) by default.
   if (has_token(raw_source, "mainImage")) {
     out.is_shadertoy = true;
-    out.is_es300 = uses_es300_features(raw_source);
+    size_t body_offset = 0;
+    bool explicit_es300 = true;
+    if (body_starts_with_version(raw_source, &body_offset, &explicit_es300)) {
+      out.is_es300 = explicit_es300;
+    } else {
+      out.is_es300 = !has_token(raw_source, "varying");
+    }
+    out.raw_body = raw_source.substr(body_offset);
     std::ostringstream pre;
     if (out.is_es300) {
       pre << "#version 300 es\n"
@@ -301,6 +314,7 @@ bool angle_prepare_glsl(const std::string& raw_source, AnglePreparedGlsl& out,
     }
     pre << "uniform vec3 iResolution;\n"
         << "uniform float iTime;\n"
+        << "#define iGlobalTime iTime\n"
         << "uniform float iTimeDelta;\n"
         << "uniform float iFrameRate;\n"
         << "uniform int iFrame;\n"
@@ -313,7 +327,7 @@ bool angle_prepare_glsl(const std::string& raw_source, AnglePreparedGlsl& out,
         << "uniform sampler2D iChannel1;\n"
         << "uniform sampler2D iChannel2;\n"
         << "uniform sampler2D iChannel3;\n\n"
-        << raw_source
+        << out.raw_body
         << "\nvoid main() {\n"
         << (out.is_es300 ? "  mainImage(_st_fragColor, gl_FragCoord.xy);\n"
                          : "  mainImage(gl_FragColor, gl_FragCoord.xy);\n")
@@ -325,6 +339,7 @@ bool angle_prepare_glsl(const std::string& raw_source, AnglePreparedGlsl& out,
   // Raw GLSL ES 1.00 / 3.00: pass completely unmodified.
   size_t after_ver = 0;
   body_starts_with_version(raw_source, &after_ver, &out.is_es300);
+  out.raw_body = raw_source;
   out.source = raw_source;
   return true;
 }

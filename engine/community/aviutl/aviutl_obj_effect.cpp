@@ -25,7 +25,9 @@
 #include "community/aviutl/aviutl_fx.h"
 #include "community/quickjs/script.h"
 #include "shelf/shelf_folders.h"
+#include "stage/effects/angle_plugin.h"
 #include "stage/effects/screen_fx.h"
+#include "stage/effects/screen_pool.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -84,23 +86,12 @@ int aviutl_sashimono(lua_State* L, AviutlRun& r, const std::string& n,
                      const std::map<std::string, double>& said) {
   const auto found = aviutl_remakes().find(n);
   if (found == aviutl_remakes().end()) return -1;
-  ScreenFx*& fx = r.isf[found->second.file];
-  if (!fx) {
-    fx = new ScreenFx;
-    fx->file = found->second.file;
-    std::string code;
-    if (screen_read(*fx, code) && r.s && r.s->dawn) {
-      DawnPassOptions opts{};
-      opts.layered_mask = fx->layered;
-      opts.depth_mask = fx->depthMask;
-      fx->ownedPass = DawnPass::create(*r.s->dawn, fx->file.c_str(),
-                                       code.c_str(), fx->textureCount,
-                                       fx->bytes, opts, &fx->trouble);
-      fx->gpuPass = fx->ownedPass.get();
-    }
-  }
-  if (!fx->gpuPass)
-    return aviutl_no(L, "obj.effect " + n + ": " + fx->trouble.substr(0, 300));
+  auto& run = r.angleIsf[found->second.file];
+  if (!run) run = angle_plugin_open(*r.s, found->second.file);
+  if (!run || !run->program)
+    return aviutl_no(L, "obj.effect " + n + ": " +
+                            (run ? run->last_error.substr(0, 300)
+                                 : std::string("ANGLE unavailable")));
   std::map<std::string, double> v;
   for (const auto& [k, x] : said)
     if (const auto p = found->second.params.find(k);
@@ -116,43 +107,60 @@ int aviutl_sashimono(lua_State* L, AviutlRun& r, const std::string& n,
     }
   const ScreenNumbers numbers =
       [&](const std::string&, const std::string& parameter, double usual) {
-        // clip_time is the script's obj.time. clip_length is effectively
-        // infinite, as if the clip never ends.
         if (parameter == "clip_time") return r.s->now;
         if (parameter == "clip_length") return 1.0e9;
         if (const auto it = v.find(parameter); it != v.end()) return it->second;
-        const std::string base = parameter.size() > 2
-                                     ? parameter.substr(0, parameter.size() - 2)
-                                     : std::string();
-        if (parameter.size() > 3 &&
-            parameter.compare(parameter.size() - 3, 3, "_on") == 0 &&
-            v.count(parameter.substr(0, parameter.size() - 3)))
-          return v[parameter.substr(0, parameter.size() - 3)] != 0 ? 1.0 : 0.0;
-        if (const auto it = v.find(base);
-            it != v.end() && parameter[parameter.size() - 2] == '_') {
-          // A colour in AviUtl's 0xRRGGBB form. The last character of the
-          // parameter name picks the component: x is red, y is green, z is
-          // blue, and anything else gives alpha 1.
-          const int c = (int)it->second;
-          const char part = parameter.back();
-          return part == 'x'   ? ((c >> 16) & 255) / 255.0
-                 : part == 'y' ? ((c >> 8) & 255) / 255.0
-                 : part == 'z' ? (c & 255) / 255.0
-                               : 1.0;
+        if (parameter.size() > 2 && parameter[parameter.size() - 2] == '.') {
+          const std::string base = parameter.substr(0, parameter.size() - 2);
+          if (const auto it = v.find(base); it != v.end()) {
+            const int c = (int)it->second;
+            const char part = parameter.back();
+            return part == 'r'   ? ((c >> 16) & 255) / 255.0
+                   : part == 'g' ? ((c >> 8) & 255) / 255.0
+                   : part == 'b' ? (c & 255) / 255.0
+                                 : 1.0;
+          }
         }
         return usual;
       };
   const AviutlBuf object = r.bufs["object"];
-  const AviutlBuf& in = aviutl_buf(r, "~sashimono_in", object.w, object.h);
-  // Convert to straight alpha, as a layer's effects receive its image.
-  aviutl_lay(r, object, in.t, object.w, object.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1,
+  PooledLayerSlot* inSlot =
+      screen_pool_acquire_layer(*r.s, object.w, object.h, false, false);
+  PooledLayerSlot* outSlot =
+      screen_pool_acquire_layer(*r.s, object.w, object.h, false, false);
+  if (!inSlot || !outSlot) {
+    if (inSlot) screen_pool_release_layer(*r.s, inSlot);
+    if (outSlot) screen_pool_release_layer(*r.s, outSlot);
+    return aviutl_no(L, "obj.effect " + n + ": SharedImage pool exhausted");
+  }
+  WGPUTexture inW = inSlot->shared->begin_dawn(false);
+  aviutl_lay(r, object, inW, object.w, object.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1,
              0, 2);
-  const AviutlBuf& out = aviutl_buf(r, "~sashimono_out", object.w, object.h);
-  screen_draw_wgpu(*r.s, r.isfStack, *fx, in.t, out.t, numbers, object.w,
-                   object.h);
-  // Convert back to premultiplied alpha, as AviUtl2's images are.
-  aviutl_lay(r, out, r.bufs["object"].t, object.w, object.h, 0, 0, 1, 1, 0, 1,
-             0, 0, -1, 1, 0, 1);
+  inSlot->shared->set_origin(SharedImageOrigin::TopLeft);
+  inSlot->shared->set_cleared(true);
+  FxProcessContext fctx{*r.s,
+                        r.isfStack,
+                        inSlot->tex,
+                        nullptr,
+                        outSlot->colorTarget,
+                        object.w,
+                        object.h,
+                        numbers,
+                        {},
+                        nullptr,
+                        filament::math::mat4{},
+                        true,
+                        inSlot->shared.get(),
+                        outSlot->shared.get()};
+  angle_plugin_draw(fctx, *run);
+  WGPUTexture outW = outSlot->shared->begin_dawn(true);
+  const double sy =
+      outSlot->shared->origin() == SharedImageOrigin::BottomLeft ? -1.0 : 1.0;
+  AviutlBuf outBuf{outW, object.w, object.h};
+  aviutl_lay(r, outBuf, r.bufs["object"].t, object.w, object.h, 0, 0, 1, sy, 0,
+             1, 0, 0, -1, 1, 0, 1);
+  screen_pool_release_layer(*r.s, inSlot);
+  screen_pool_release_layer(*r.s, outSlot);
   return 0;
 }
 // Calls a script defined in this same file by name (lua.txt, obj.effect). Each

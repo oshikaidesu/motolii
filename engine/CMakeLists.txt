@@ -115,9 +115,9 @@ target_include_directories(video_flash_check PRIVATE ${IRIS}/IRIS/include ${IRIS
 add_library(video_cv OBJECT media/video_cv.cpp)
 target_include_directories(video_cv PRIVATE ${IRIS}/opencv_out/include/opencv4)
 
-# Shaders turned into WGSL by Filament's glslang and Dawn's Tint (ISF's GLSL, AviUtl2's HLSL).
+# Shaders inspected by Tint (WGSL reflection) and Filament's glslang (AviUtl2 HLSL, splatfx).
 add_library(glsl_frontend OBJECT community/glsl/glsl_frontend.cpp)
-add_library(isf_translation OBJECT community/isf/isf.cpp community/isf/isf_compile.cpp community/isf/isf_head.cpp community/isf/isf_translate.cpp community/isf/wgsl_frontend.cpp)
+add_library(isf_translation OBJECT community/isf/isf.cpp community/isf/wgsl_frontend.cpp)
 add_library(aviutl_translation OBJECT community/aviutl/aviutl.cpp)
 target_compile_definitions(aviutl_translation PRIVATE ENABLE_HLSL)
 foreach(translation glsl_frontend isf_translation aviutl_translation)
@@ -337,10 +337,8 @@ target_link_libraries(motolii_community_glsl PUBLIC motolii_flags filament_libra
 # Adapter: sites code run as it is.
 add_library(motolii_community_sites STATIC
   community/sites/site_adapter.cpp
-  community/sites/adapter_net.cpp
-  community/sites/adapter_shadertoy.cpp
-  community/sites/adapter_shadertoy_json.cpp)
-target_link_libraries(motolii_community_sites PUBLIC motolii_flags motolii_base motolii_community_glsl motolii_community_subtitles)
+  community/sites/adapter_net.cpp)
+target_link_libraries(motolii_community_sites PUBLIC motolii_flags motolii_base motolii_community_subtitles)
 target_link_libraries(motolii_community_sites PUBLIC PkgConfig::GSTREAMER)   # adapter_net.cpp fetches with GLib
 
 # Adapter: three.js 3D solid geometry generation (shaders run natively via Dawn).
@@ -348,9 +346,9 @@ add_library(motolii_community_three STATIC
   community/three/solid_three.cpp)
 target_link_libraries(motolii_community_three PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs)
 
-# Adapter: isf code run as it is.
+# Adapter: native ANGLE ISF/GLSL validation + Tint WGSL reflection.
 add_library(motolii_community_isf STATIC $<TARGET_OBJECTS:isf_translation>)
-target_link_libraries(motolii_community_isf PUBLIC filament_libraries motolii_base motolii_community_glsl motolii_community_quickjs motolii_community_sites ${SQLITE_LIBRARY})
+target_link_libraries(motolii_community_isf PUBLIC filament_libraries motolii_base motolii_gpu motolii_community_quickjs motolii_community_sites ${SQLITE_LIBRARY})
 
 # Adapter: playcanvas code run as it is.
 add_library(motolii_community_playcanvas STATIC
@@ -838,6 +836,38 @@ else()
 endif()
 add_dependencies(motolii motolii_dawn_node)
 
+# ---- Google ANGLE WebGL 2.0 / OpenGL ES 3.0 N-API addon (engine/out/angle.node)
+if((APPLE AND EXISTS ${THIRD_PARTY}/angle/libEGL.dylib AND EXISTS ${THIRD_PARTY}/angle/libGLESv2.dylib) OR
+   (WIN32 AND EXISTS ${THIRD_PARTY}/angle/libEGL.dll.lib AND EXISTS ${THIRD_PARTY}/angle/libGLESv2.dll.lib))
+  add_library(motolii_angle_node SHARED
+    community/worker/angle_node_module.cpp)
+  set_target_properties(motolii_angle_node PROPERTIES
+    PREFIX ""
+    OUTPUT_NAME "angle"
+    SUFFIX ".node"
+    CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
+    POSITION_INDEPENDENT_CODE ON
+    LIBRARY_OUTPUT_DIRECTORY ${ENGINE}/out
+    RUNTIME_OUTPUT_DIRECTORY ${ENGINE}/out)
+  target_include_directories(motolii_angle_node PRIVATE
+    ${THIRD_PARTY}/angle/include)
+  target_include_directories(motolii_angle_node SYSTEM PRIVATE
+    ${DAWN_ROOT}/third_party/node-addon-api
+    ${DAWN_ROOT}/third_party/node-api-headers/include)
+  target_link_directories(motolii_angle_node PRIVATE ${THIRD_PARTY}/angle)
+  if(APPLE)
+    target_link_libraries(motolii_angle_node PRIVATE
+      EGL GLESv2 "-framework CoreFoundation" "-framework IOSurface")
+    target_link_options(motolii_angle_node PRIVATE
+      "-Wl,-undefined,dynamic_lookup"
+      "-Wl,-rpath,${THIRD_PARTY}/angle"
+      "-Wl,-rpath,@loader_path")
+  else()
+    target_link_libraries(motolii_angle_node PRIVATE libEGL.dll libGLESv2.dll)
+  endif()
+  add_dependencies(motolii motolii_angle_node)
+endif()
+
 # ---- Tests: <name>_test.cpp beside the code it tests. Each module has a test program of its own, linked with that
 # module and the modules it declares and nothing else, so a module is judged without building the rest:
 #   cmake --build out/cmake --target motolii_motion_test && ctest --test-dir out/cmake -R '^Easing'
@@ -867,6 +897,9 @@ if(BUILD_TESTING)
   endforeach()
   if(TARGET motolii_community_worker_test)
     add_dependencies(motolii_community_worker_test motolii_dawn_node)
+    if(TARGET motolii_angle_node)
+      add_dependencies(motolii_community_worker_test motolii_angle_node)
+    endif()
   endif()
   foreach(folder render canvas effects layer_effects)
     motolii_module_tests(motolii_stage_${folder} stage/${folder}/*_test.cpp)

@@ -1065,15 +1065,9 @@ void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
       plugin->process(FxProcessContext{
           s, st, cur, st.depth, destRt, w, h, numbers, textures, nullptr,
           math::mat4{}, true, curShared, destShared});
-      if (!plugin->caps().wantsBottomLeft && !last) {
-        filament_sync_submit(s);
-      }
       cur = directToOut ? nullptr : (dstSlot ? dstSlot->tex : nullptr);
       curShared = destShared;
     }
-    // Present to Live SharedImage directly when needed (vertex UV absorbs
-    // BottomLeft in 1 pass with zero extra copy). Export & desk placement
-    // consume `s.vizOut` directly with zero extra passes.
     if (curShared && s.outShared && !s.vizLastly && curShared != s.outShared) {
       screen_copy_shared(s, *curShared, *s.outShared,
                          SharedImageOrigin::TopLeft);
