@@ -64,6 +64,28 @@ function findDawnNode() {
 const require = createRequire(import.meta.url);
 const dawn = require(findDawnNode());
 
+// Lazily locate Google ANGLE's compiled angle.node addon for native WebGL 1/2.
+let angleAddon = null;
+function loadAngleAddon() {
+  if (angleAddon) return angleAddon;
+  const candidates = [
+    _proc.env.MOTOLII_ANGLE_NODE,
+    path.join(repoRoot, 'engine', 'out', 'angle.node'),
+    path.join(__dirname, '..', '..', 'engine', 'out', 'angle.node'),
+  ].filter(Boolean);
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      angleAddon = require(p);
+      if (angleAddon.WebGL2RenderingContext) {
+        globalThis.WebGL2RenderingContext = angleAddon.WebGL2RenderingContext;
+        globalThis.WebGLRenderingContext = angleAddon.WebGL2RenderingContext;
+      }
+      return angleAddon;
+    }
+  }
+  throw new Error('angle.node not found (searched: ' + candidates.join(', ') + ')');
+}
+
 // Install official W3C WebGPU globals from dawn.node onto globalThis.
 Object.assign(globalThis, dawn.globals);
 if (!globalThis.GPURenderBundleEncoder) {
@@ -246,6 +268,21 @@ function createInstance(id, scriptPath) {
     cachedMesh: null,
     canvas: null,
     webgpuContext: null,
+    webglContext: null,
+    usesWebGl: false,
+  };
+  inst.ensureWebGlContext = (opts) => {
+    if (!inst.webglContext) {
+      const angle = loadAngleAddon();
+      inst.webglContext = angle.createContext(
+        inst.canvas.width || 512,
+        inst.canvas.height || 512,
+        opts || { alpha: true, depth: true, antialias: false, premultipliedAlpha: false },
+      );
+      inst.webglContext.canvas = inst.canvas;
+    }
+    inst.usesWebGl = true;
+    return inst.webglContext;
   };
   inst.ensureFallbackTarget = (w, h) => {
     if (inst.fallbackOutputTex && inst.fallbackW === w && inst.fallbackH === h) {
@@ -313,8 +350,12 @@ function createInstance(id, scriptPath) {
     style: {},
     addEventListener() {},
     removeEventListener() {},
-    getContext(kind) {
-      return kind === 'webgpu' ? inst.webgpuContext : null;
+    getContext(kind, opts) {
+      if (kind === 'webgpu') return inst.webgpuContext;
+      if (kind === 'webgl2' || kind === 'webgl' || kind === 'experimental-webgl') {
+        return inst.ensureWebGlContext(opts);
+      }
+      return null;
     },
     getBoundingClientRect() {
       return {
@@ -571,7 +612,12 @@ function getOrCreateInstance(req) {
     instances.set(id, inst);
   } else if (scriptPath && inst.scriptPath !== scriptPath) {
     inst.scriptPath = scriptPath;
-    inst.userMod = null;
+    if (inst.webglContext) {
+    try { inst.webglContext.destroy(); } catch {}
+    inst.webglContext = null;
+    inst.usesWebGl = false;
+  }
+  inst.userMod = null;
     inst.cachedMesh = null;
   }
   return inst;
@@ -596,6 +642,11 @@ function releaseInstance(id) {
     if (rec.uBuf) rec.uBuf.destroy();
   }
   inst.shaderPipelines.clear();
+  if (inst.webglContext) {
+    try { inst.webglContext.destroy(); } catch {}
+    inst.webglContext = null;
+    inst.usesWebGl = false;
+  }
   inst.userMod = null;
   inst.cachedMesh = null;
   instances.delete(id);
@@ -668,8 +719,60 @@ async function handleRender(inst, req) {
   if (inst.canvas.width !== w || inst.canvas.height !== h) {
     inst.canvas.width = inst.canvas.clientWidth = w;
     inst.canvas.height = inst.canvas.clientHeight = h;
+    if (inst.webglContext) inst.webglContext.resize(w, h);
   }
   activateInstance(inst);
+  if (!inst.usesWebGl && inst.scriptPath && inst.scriptPath.toLowerCase().endsWith('.webgl.js')) {
+    inst.ensureWebGlContext();
+  }
+
+  // Native WebGL 1/2 path powered by Google ANGLE (angle.node) directly into host IOSurface.
+  if (inst.usesWebGl && inst.webglContext) {
+    const gl = inst.webglContext;
+    const gpuOutId = (req.gpuOut && req.gpuOut.kind === 'iosurface' && req.gpuOut.id)
+      ? Number(req.gpuOut.id) : 0;
+    const boundGpuOut = gpuOutId ? Boolean(gl.bindIOSurface(gpuOutId, w, h)) : false;
+    const params = req.params || {};
+    inst.gui.applyParams(params);
+    let glErr = null;
+    try {
+      if (typeof inst.userMod.render === 'function') {
+        await inst.userMod.render({
+          gl,
+          gui: inst.gui,
+          canvas: inst.canvas,
+          width: w,
+          height: h,
+          time: Number(req.time || 0),
+          duration: Number(req.duration || 0),
+          frame: Number(req.frame || 0),
+          fps: Number(req.fps || 60),
+          params,
+          camera: req.camera || null,
+          audio: req.audio || null,
+          hasInput: Boolean(req.hasInput),
+        });
+      } else {
+        const q = inst.rafQueue;
+        inst.rafQueue = [];
+        const nowMs = Number(req.time || 0) * 1000;
+        for (const fn of q) fn(nowMs);
+      }
+      if (boundGpuOut) gl.flushToSurface(true);
+    } catch (e) {
+      glErr = e;
+    } finally {
+      if (boundGpuOut) gl.unbindIOSurface();
+    }
+    if (glErr) throw glErr;
+    return {
+      ok: true,
+      usedGpuOut: boundGpuOut,
+      premultiplied: false,
+      bottomUp: true,
+      hasDepth: false,
+    };
+  }
 
   const outSlot = acquireSurfaceSlot(req.gpuOut, w, h, false);
   const inSlot = acquireSurfaceSlot(req.gpuIn, w, h, true);

@@ -11,7 +11,7 @@
     },
     {
       "id": "dawn_webgpu",
-      "extensions": [".tsl.js", ".webgpu.js", ".ts"],
+      "extensions": [".tsl.js", ".webgpu.js", ".webgl.js", ".ts"],
       "script": "dawn_webgpu_runner.mjs",
       "env": "MOTOLII_NODE",
       "commands": ["node"],

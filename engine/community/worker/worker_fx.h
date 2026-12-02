@@ -130,6 +130,7 @@ struct WorkerFxRun {
   filament::Texture* cached_color_tex = nullptr;
   uint32_t cached_rw = 0, cached_rh = 0;
   bool cached_premul = false;
+  bool cached_bottom_up = false;
   bool cached_has_depth = false;
   bool cached_direct = false;
   std::string cached_direct_key;

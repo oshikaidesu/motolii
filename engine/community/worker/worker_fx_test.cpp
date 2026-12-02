@@ -79,6 +79,7 @@ TEST(WorkerFx, ExtensionRecognitionFromRunnersJson) {
   EXPECT_TRUE(worker_fx_is("/tmp/raymarch.ts"));
   EXPECT_TRUE(worker_fx_is("/tmp/demo.tsl.js"));
   EXPECT_TRUE(worker_fx_is("/tmp/demo.webgpu.js"));
+  EXPECT_TRUE(worker_fx_is("/tmp/demo.webgl.js"));
   EXPECT_FALSE(worker_fx_is("/tmp/blur.wgsl"));
   EXPECT_FALSE(worker_fx_is("/tmp/glow.fs"));
   EXPECT_FALSE(worker_fx_is("/tmp/script.anm2"));
@@ -1084,6 +1085,134 @@ TEST(WorkerFx, DawnIntersectionBusAudioAndDepthOutput) {
 
   EXPECT_NEAR(depth[8 * 16 + 2], 1.5f, 0.01f);
   EXPECT_NEAR(depth[8 * 16 + 13], 8.5f, 0.01f);
+}
+
+TEST(WorkerFx, AngleNodeWebGl2ZeroCopy1080p) {
+#ifndef __APPLE__
+  GTEST_SKIP() << "Zero-copy IOSurface angle.node test runs on macOS";
+#else
+  const auto angle_addon = doc_engine("out/angle.node");
+  if (!std::filesystem::exists(angle_addon))
+    GTEST_SKIP() << "angle.node not built";
+
+  // Unmodified standard WebGL2 script using canvas.getContext('webgl2'):
+  // Top half (GL y > 0) is crimson red, bottom half (GL y < 0) is ocean blue,
+  // with an animated gold ring so we verify orientation, alpha, and 1080p FPS.
+  TempPy script(
+      "demo_angle_webgl2.webgl.js",
+      "// Native ANGLE WebGL2 Demo: Unmodified WebGL2 shader on IOSurface\n"
+      "let gl = null, prog = null, vao = null, uTime = null;\n"
+      "const VS = `#version 300 es\n"
+      "  in vec2 a_pos;\n"
+      "  out vec2 v_uv;\n"
+      "  void main() {\n"
+      "    v_uv = a_pos * 0.5 + 0.5;\n"
+      "    gl_Position = vec4(a_pos, 0.0, 1.0);\n"
+      "  }`;\n"
+      "const FS = `#version 300 es\n"
+      "  precision highp float;\n"
+      "  in vec2 v_uv;\n"
+      "  uniform float u_time;\n"
+      "  out vec4 fragColor;\n"
+      "  void main() {\n"
+      "    // OpenGL BottomLeft: v_uv.y > 0.5 is TOP of screen.\n"
+      "    vec3 col = v_uv.y > 0.5 ? vec3(0.92, 0.12, 0.16) : vec3(0.08, 0.25, 0.90);\n"
+      "    float d = abs(length(v_uv - vec2(0.5)) - (0.2 + 0.05 * sin(u_time)));\n"
+      "    col = mix(col, vec3(1.0, 0.85, 0.2), smoothstep(0.02, 0.0, d));\n"
+      "    fragColor = vec4(col, 1.0);\n"
+      "  }`;\n"
+      "function compile(gl, type, src) {\n"
+      "  const s = gl.createShader(type);\n"
+      "  gl.shaderSource(s, src); gl.compileShader(s);\n"
+      "  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));\n"
+      "  return s;\n"
+      "}\n"
+      "export function setup({ canvas }) {\n"
+      "  gl = canvas.getContext('webgl2');\n"
+      "  prog = gl.createProgram();\n"
+      "  gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VS));\n"
+      "  gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, FS));\n"
+      "  gl.linkProgram(prog);\n"
+      "  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));\n"
+      "  uTime = gl.getUniformLocation(prog, 'u_time');\n"
+      "  vao = gl.createVertexArray();\n"
+      "  gl.bindVertexArray(vao);\n"
+      "  const buf = gl.createBuffer();\n"
+      "  gl.bindBuffer(gl.ARRAY_BUFFER, buf);\n"
+      "  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);\n"
+      "  const loc = gl.getAttribLocation(prog, 'a_pos');\n"
+      "  gl.enableVertexAttribArray(loc);\n"
+      "  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);\n"
+      "  gl.bindVertexArray(null);\n"
+      "}\n"
+      "export function render({ width, height, time }) {\n"
+      "  gl.viewport(0, 0, width, height);\n"
+      "  gl.useProgram(prog);\n"
+      "  gl.uniform1f(uTime, time);\n"
+      "  gl.bindVertexArray(vao);\n"
+      "  gl.drawArrays(gl.TRIANGLES, 0, 3);\n"
+      "}\n");
+
+  Stage s = open_stage(1920, 1080);
+  if (!s.dawn || !s.dawn_device()) {
+    close_stage(s);
+    GTEST_SKIP() << "WebGPU device unavailable";
+  }
+
+  WGPUTexture wtex = s.dawn->create_texture(
+      1920, 1080, WGPUTextureFormat_RGBA8Unorm,
+      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+          WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst,
+      "angle_node_test_out");
+  auto* out_tex = stage_import_texture(
+      s, wtex, filament::Texture::InternalFormat::RGBA8,
+      filament::Texture::Usage::COLOR_ATTACHMENT |
+          filament::Texture::Usage::SAMPLEABLE |
+          filament::Texture::Usage::BLIT_SRC);
+  auto* out_rt = stage_make_rt(s, out_tex);
+
+  {
+    auto run = worker_fx_open(s, script.file.generic_string());
+    ASSERT_TRUE(run != nullptr);
+    s.now = 0.0;
+    worker_fx_draw_step(s, *run, nullptr, out_rt, {}, 1920, 1080);
+    ASSERT_TRUE(run->desc.ok) << run->desc.error;
+    EXPECT_TRUE(run->last_used_gpu);
+
+    std::vector<uint8_t> px(1920u * 1080u * 4u, 0);
+    s.dawn->readback_rgba8(wtex, 1920, 1080, px.data());
+    // Top-left (row 100, col 100) must be crimson red (proving correct Y orientation!).
+    const size_t top_o = (100u * 1920u + 100u) * 4u;
+    EXPECT_GT(px[top_o + 0], 200);
+    EXPECT_LT(px[top_o + 2], 70);
+    // Bottom-left (row 980, col 100) must be ocean blue.
+    const size_t bot_o = (980u * 1920u + 100u) * 4u;
+    EXPECT_LT(px[bot_o + 0], 60);
+    EXPECT_GT(px[bot_o + 2], 200);
+
+    // Measure 1080p steady-state WebGL2 zero-copy FPS (20 frames).
+    constexpr int kFrames = 20;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int f = 1; f <= kFrames; ++f) {
+      s.now = f / 60.0;
+      worker_fx_draw_step(s, *run, nullptr, out_rt, {}, 1920, 1080);
+    }
+    const double ms =
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - t0)
+            .count() /
+        kFrames;
+    std::fprintf(stderr,
+                 "[angle.node WebGL2 1080p zero-copy IOSurface] %.2f ms/frame (%.0f FPS)\n",
+                 ms, 1000.0 / ms);
+    EXPECT_LT(ms, 16.67);
+  }
+
+  stage_destroy_rt(s, out_rt);
+  stage_destroy_texture(s, out_tex);
+  wgpuTextureRelease(wtex);
+  close_stage(s);
+#endif
 }
 
 }  // namespace

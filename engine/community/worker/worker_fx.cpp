@@ -263,11 +263,15 @@ bool build_launch(const WorkerSpec& spec, const std::string& script_path,
   if (spec.id == "dawn_webgpu") {
     const auto engine_out = doc_engine("out");
     const auto three_dir = doc_engine("third_party/js/three");
+    const auto angle_dir = doc_engine("third_party/angle");
     push_unique_paths(policy.allow_read, engine_out);
     push_unique_paths(policy.allow_read, three_dir);
+    push_unique_paths(policy.allow_read, angle_dir);
     push_unique_paths(policy.allow_dylib, engine_out);
+    push_unique_paths(policy.allow_dylib, angle_dir);
     policy.env["MOTOLII_THREE_DIR"] = three_dir.generic_string();
     policy.env["MOTOLII_DAWN_NODE"] = (engine_out / "dawn.node").generic_string();
+    policy.env["MOTOLII_ANGLE_NODE"] = (engine_out / "angle.node").generic_string();
     for (const auto& r : policy.allow_read)
       argv.push_back("--allow-fs-read=" + r);
     for (const auto& w : policy.allow_write) {
@@ -778,7 +782,7 @@ constexpr const char* kZMergeWgsl = R"(
 struct Params {
   cameraNear: f32,
   premul: f32,
-  pad1: f32,
+  flipY: f32,
   pad2: f32,
 };
 @group(0) @binding(0) var srcColor: texture_2d<f32>;
@@ -791,10 +795,11 @@ struct Params {
 
 @fragment
 fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
-  var col = textureSampleLevel(srcColor, srcSamp, uv, 0.0);
+  let suv = select(uv, vec2f(uv.x, 1.0 - uv.y), p.flipY > 0.5);
+  var col = textureSampleLevel(srcColor, srcSamp, suv, 0.0);
   if (col.a <= 1e-4) { return vec4f(0.0); }
   if (p.premul > 0.5) { col = vec4f(col.rgb * col.a, col.a); }
-  let wz = textureSampleLevel(srcDepth, depthDataSamp, uv, 0.0).r;
+  let wz = textureSampleLevel(srcDepth, depthDataSamp, suv, 0.0).r;
   if (wz <= 0.0) { return vec4f(0.0); }
   let dims = vec2f(textureDimensions(sceneDepth));
   let xy = clamp(vec2i(uv * dims), vec2i(0), vec2i(dims) - vec2i(1));
@@ -808,13 +813,22 @@ fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) 
 )";
 
 constexpr const char* kPremulWgsl = R"(
+struct PremulParams {
+  premul: f32,
+  flipY: f32,
+  pad0: f32,
+  pad1: f32,
+};
 @group(0) @binding(0) var srcColor: texture_2d<f32>;
 @group(0) @binding(1) var srcSamp: sampler;
+@group(0) @binding(2) var<uniform> p: PremulParams;
 
 @fragment
 fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
-  let col = textureSampleLevel(srcColor, srcSamp, uv, 0.0);
-  return vec4f(col.rgb * col.a, col.a);
+  let suv = select(uv, vec2f(uv.x, 1.0 - uv.y), p.flipY > 0.5);
+  let col = textureSampleLevel(srcColor, srcSamp, suv, 0.0);
+  if (p.premul > 0.5) { return vec4f(col.rgb * col.a, col.a); }
+  return col;
 }
 )";
 
@@ -1307,7 +1321,8 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   const bool has_input = r.desc.needs_input && from != nullptr;
 
   auto composite_output = [&](Texture* color_tex, bool needs_premul,
-                              bool has_depth, uint32_t crw, uint32_t crh) {
+                              bool bottom_up, bool has_depth, uint32_t crw,
+                              uint32_t crh) {
     WGPUTexture colorW = stage_wgpu_of(s, color_tex);
     WGPUTexture toW = stage_wgpu_of(s, to);
     const bool zmerge_on =
@@ -1328,24 +1343,27 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       }
       if (zmerge_slot) {
         const float zparams[4] = {(float)cam.near_plane,
-                                  needs_premul ? 1.f : 0.f, 0.f, 0.f};
+                                  needs_premul ? 1.f : 0.f,
+                                  bottom_up ? 1.f : 0.f, 0.f};
         WGPUTexture texs[3] = {colorW, r.out_depth_wgpu, s.behindDepthWgpu};
         zmerge_slot->draw(*s.dawn, texs, 3, toW, zparams, sizeof(zparams));
         return;
       }
     }
-    if (needs_premul && s.dawn && colorW && toW) {
+    if ((needs_premul || bottom_up) && s.dawn && colorW && toW) {
       auto& premul_slot = screen_cache(s).workerScreens["__worker_premul"];
       if (!premul_slot) {
         std::string pwhy;
         premul_slot = DawnPass::create(*s.dawn, "worker_premul", kPremulWgsl, 1,
-                                       0, {}, &pwhy);
+                                       16, {}, &pwhy);
         if (!premul_slot)
           std::fprintf(stderr, "worker premul shader failed: %s\n",
                        pwhy.c_str());
       }
       if (premul_slot) {
-        premul_slot->draw(*s.dawn, &colorW, 1, toW);
+        const float pparams[4] = {needs_premul ? 1.f : 0.f,
+                                  bottom_up ? 1.f : 0.f, 0.f, 0.f};
+        premul_slot->draw(*s.dawn, &colorW, 1, toW, pparams, sizeof(pparams));
         return;
       }
     }
@@ -1384,8 +1402,8 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
         return;
       }
     } else if (!r.cached_direct && r.cached_color_tex) {
-      composite_output(r.cached_color_tex, r.cached_premul, r.cached_has_depth,
-                       r.cached_rw, r.cached_rh);
+      composite_output(r.cached_color_tex, r.cached_premul, r.cached_bottom_up,
+                       r.cached_has_depth, r.cached_rw, r.cached_rh);
       ++r.cache_hits;
       return;
     }
@@ -1638,6 +1656,8 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
 
   Texture* color_tex = nullptr;
   bool needs_premul = false;
+  bool bottom_up = d.HasMember("bottomUp") && d["bottomUp"].IsBool() &&
+                   d["bottomUp"].GetBool();
   r.last_used_gpu = false;
 
   // 1. Worker-owned external GPU surface (e.g. Syphon / Metal / Spout2 / vork).
@@ -1745,10 +1765,11 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     r.cached_rw = rw;
     r.cached_rh = rh;
     r.cached_premul = needs_premul;
+    r.cached_bottom_up = bottom_up;
     r.cached_has_depth = has_depth;
     r.cached_direct = false;
   }
-  composite_output(color_tex, needs_premul, has_depth, rw, rh);
+  composite_output(color_tex, needs_premul, bottom_up, has_depth, rw, rh);
 }
 
 bool worker_fx_analyze(const std::string& file, const std::string& payload_json,
