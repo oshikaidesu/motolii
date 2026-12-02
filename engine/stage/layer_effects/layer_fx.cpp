@@ -891,4 +891,129 @@ void thing_fx_off(Stage& s, ThingFx& e) {
   stage_set_tone_keep(s, s.toneKeep, /*force=*/true);
 }
 
+void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
+                   ScreenNumbers numbers, ScreenTextures textures) {
+  bool hasExternal = false;
+  for (const std::string& entry : script_files(files)) {
+    if (entry == "none") continue;
+    const std::string path = fx_entry_path(entry);
+    if (worker_fx_is(path) || aviutl_is(path) || vision_fx_is(path) ||
+        ae_plugin_is(path)) {
+      hasExternal = true;
+      break;
+    }
+  }
+  if (!hasExternal) {
+    screen_effects(s, st, files, std::move(numbers), std::move(textures));
+    return;
+  }
+  if (st.files == files) return;
+  s.over = nullptr;
+  s.drawTarget = nullptr;
+  s.view->setRenderTarget(nullptr);
+  thing_effects(s, st, files);
+  if (st.steps.empty()) return;
+  if (!st.shot) {
+    st.shot = screen_texture(s);
+    st.depth = Texture::Builder()
+                   .width((uint32_t)s.w)
+                   .height((uint32_t)s.h)
+                   .levels(1)
+                   .usage(Texture::Usage::DEPTH_ATTACHMENT |
+                          Texture::Usage::SAMPLEABLE)
+                   .format(Texture::InternalFormat::DEPTH32F)
+                   .build(*s.engine);
+    st.target = RenderTarget::Builder()
+                    .texture(RenderTarget::AttachmentPoint::COLOR, st.shot)
+                    .texture(RenderTarget::AttachmentPoint::DEPTH, st.depth)
+                    .build(*s.engine);
+  }
+  for (int k = 0; k < 2; ++k)
+    if (!st.between[k])
+      st.between[k] = screen_texture(s),
+      st.betweenTarget[k] =
+          RenderTarget::Builder()
+              .texture(RenderTarget::AttachmentPoint::COLOR, st.between[k])
+              .build(*s.engine);
+  s.view->setRenderTarget(st.target);
+  s.drawTarget = st.shot;
+  s.over = [&s, &st, numbers, textures] {
+    screen_frame_begin(s);
+    for (ScreenFx* fx : st.fx) screen_fresh(s, *fx);
+    const uint32_t w = (uint32_t)s.w, h = (uint32_t)s.h;
+    const bool needsDepth =
+        std::any_of(st.fx.begin(), st.fx.end(),
+                    [](const ScreenFx* fx) { return fx && fx->depthMask != 0; }) ||
+        std::any_of(st.workers.begin(), st.workers.end(),
+                    [](const std::shared_ptr<WorkerFxRun>& wr) {
+                      return wr && wr->desc.needs_depth;
+                    });
+    if (needsDepth && st.depth) {
+      if (!st.depthView) {
+        st.depthColor = Texture::Builder()
+                            .width(w)
+                            .height(h)
+                            .levels(1)
+                            .usage(Texture::Usage::COLOR_ATTACHMENT)
+                            .format(Texture::InternalFormat::RGBA8)
+                            .build(*s.engine);
+        st.depthTarget =
+            RenderTarget::Builder()
+                .texture(RenderTarget::AttachmentPoint::COLOR, st.depthColor)
+                .texture(RenderTarget::AttachmentPoint::DEPTH, st.depth)
+                .build(*s.engine);
+        st.depthView = s.engine->createView();
+        st.depthView->setScene(s.scene);
+        st.depthView->setPostProcessingEnabled(false);
+        st.depthView->setShadowingEnabled(false);
+        st.depthView->setVisibleLayers(0xFF, 0xFF);
+        st.depthView->setRenderTarget(st.depthTarget);
+      }
+      st.depthView->setCamera(&s.view->getCamera());
+      st.depthView->setViewport(s.view->getViewport());
+      s.renderer->render(st.depthView);
+    }
+    Texture* cur = st.shot;
+    size_t iFx = 0, iAv = 0, iAe = 0, iVi = 0, iWk = 0;
+    for (size_t idx = 0; idx < st.steps.size(); ++idx) {
+      const char kind = st.steps[idx];
+      const bool last = idx + 1 == st.steps.size();
+      const int slot = cur == st.between[0] ? 1 : 0;
+      if (kind == 0) {
+        ScreenFx& one = *st.fx[iFx++];
+        one.othersNow.clear();
+        for (const std::string& nm : one.others) {
+          if (nm == "depth")
+            one.othersNow.push_back(st.depth);
+          else
+            one.othersNow.push_back(
+                textures ? textures(one.numbers_key(), nm) : nullptr);
+        }
+        screen_draw(s, st, one, cur, last ? s.out : st.betweenTarget[slot],
+                    numbers, w, h);
+        cur = last ? nullptr : st.between[slot];
+        continue;
+      }
+      RenderTarget* destRt = last ? s.out : st.betweenTarget[slot];
+      Texture* destTex = last ? nullptr : st.between[slot];
+      if (kind == 'w') {
+        auto& wr = *st.workers[iWk++];
+        worker_fx_draw_step(s, wr, cur, destRt, numbers, w, h,
+                            wr.desc.needs_depth ? st.depth : nullptr, nullptr);
+      } else if (kind == 'a') {
+        auto& run = *st.aviutl[iAv++];
+        run.ground = st.ground;
+        run.sounds = &st.sounds;
+        aviutl_draw_step(s, run, cur, destRt, numbers, w, h);
+      } else if (kind == 'v') {
+        vision_fx_draw_step(s, *st.visionFx[iVi++], cur, destRt, numbers, w, h);
+      } else if (kind == 'p') {
+        ae_plugin_draw_step(s, *st.aePlugins[iAe++], cur, destRt, numbers,
+                            textures, w, h);
+      }
+      cur = destTex;
+    }
+  };
+}
+
 }  // namespace motolii

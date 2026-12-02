@@ -30,6 +30,11 @@ namespace motolii {
 // Rebuilds the effect chain from `files`. No-op if unchanged. Fills st.steps
 // (0 = GPU effect, 'a' = AviUtl2). Sets st.readsBehind and st.wide.
 void thing_effects(Stage& s, ScreenStack& st, const std::string& files);
+// Full-stage post/generator chain (Layer 0): delegates pure WGSL/ISF chains to
+// `screen_effects`, and handles worker (.tsl.js/.webgpu.js/.py), AviUtl2,
+// Vision, and AE plugin steps transparently across the full stage viewport.
+void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
+                   ScreenNumbers numbers, ScreenTextures textures = nullptr);
 // Creates offscreen textures sized to the view. Called before the frame.
 // When `needShot` is false (flat 2D bypass), skips allocating `st.shot`.
 void thing_fx_textures(Stage& s, ScreenStack& st, filament::View* v,

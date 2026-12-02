@@ -51,6 +51,7 @@
 #include "stage/canvas/canvas_flat.h"
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/effects/screen_fx.h"
+#include "stage/layer_effects/layer_fx.h"
 #include "stage/effects/viewer_settings.h"
 #include "stage/render/render_draw.h"
 #include "stage/render/render_layers.h"
@@ -390,7 +391,7 @@ void doc_look(Doc& d) {
     return doc_sound_now(d, 0, file, name, fft, wide);
   };
   // Supplies the parameter values of the canvas effects.
-  screen_effects(
+  stage_effects(
       s, d.effects.screen, doc_word(d, 0, "script"),
       [&d](const std::string& file, const std::string& name, double usual) {
         // Called while the frame is drawn, when the render thread does not hold
