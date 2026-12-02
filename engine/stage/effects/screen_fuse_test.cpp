@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 #include "community/isf/isf.h"
@@ -252,6 +253,47 @@ TEST(ScreenFuse, TintFusedNodeOutputParsesCleanly) {
       << "Tint rejected fused WGSL:\n"
       << fused;
   EXPECT_EQ(fusedAnalysis.sampleCalls, 1);
+}
+
+TEST(ScreenFuse, RawGlslFragFshShadertoyFilesCompileThroughIsfToWgsl) {
+  EXPECT_TRUE(isf_is("a.fs"));
+  EXPECT_TRUE(isf_is("a.glsl"));
+  EXPECT_TRUE(isf_is("a.frag"));
+  EXPECT_TRUE(isf_is("a.fsh"));
+  EXPECT_TRUE(isf_is("A~2.GLSL"));
+  EXPECT_FALSE(isf_is("a.wgsl"));
+
+  const auto tmp = std::filesystem::temp_directory_path();
+  const auto glslPath = tmp / "motolii_raw_shadertoy_test.glsl";
+  const auto fragPath = tmp / "motolii_raw_shadertoy_ascii.frag";
+  {
+    std::ofstream(glslPath)
+        << "void mainImage(out vec4 O, vec2 F) {\n"
+        << "  vec2 uv = F / iResolution.xy;\n"
+        << "  O = vec4(0.5 + 0.5 * cos(iTime + uv.xyx + vec3(0, 2, 4)), 1.0);\n"
+        << "}\n";
+    std::ofstream(fragPath)
+        << "void mainImage(out vec4 fragColor, in vec2 fragCoord) {\n"
+        << "  vec3 c = texture(iChannel0, fragCoord / iResolution.xy).rgb;\n"
+        << "  int mask = 11512810;\n"
+        << "  float bit = float((mask >> 3) & 1);\n"
+        << "  fragColor = vec4(c * bit, 1.0);\n"
+        << "}\n";
+  }
+  ScreenFx fx1;
+  fx1.file = glslPath.generic_string();
+  std::string wgsl1;
+  EXPECT_TRUE(screen_read(fx1, wgsl1)) << isf_trouble(fx1.file);
+  EXPECT_NE(wgsl1.find("@fragment"), std::string::npos);
+
+  ScreenFx fx2;
+  fx2.file = fragPath.generic_string();
+  std::string wgsl2;
+  EXPECT_TRUE(screen_read(fx2, wgsl2)) << isf_trouble(fx2.file);
+  EXPECT_NE(wgsl2.find("@fragment"), std::string::npos);
+
+  std::filesystem::remove(glslPath);
+  std::filesystem::remove(fragPath);
 }
 
 }  // namespace

@@ -87,7 +87,7 @@ DocScript* doc_script_of(Doc& d, const std::string& file, bool runs) {
   // own Lua runs, see engine/community/aviutl/aviutl_fx.h. A .mjs file is a
   // PlayCanvas splat effect whose parameters are its attributes, see
   // engine/community/playcanvas/splatfx.h.
-  const bool screen = ext == ".wgsl" || ext == ".fs" || ext == ".mjs" ||
+  const bool screen = ext == ".wgsl" || isf_is(file) || ext == ".mjs" ||
                       ext == ".mat" || three_is(file) || tgpu_is(file) ||
                       solid_is(file) || aviutl_is(file) || ae_plugin_is(file) ||
                       vision_fx_is(file) || worker_fx_is(file);

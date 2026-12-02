@@ -43,9 +43,12 @@ struct WgslReflection {
 bool wgsl_reflect(const std::string& wgsl, WgslReflection& out,
                   std::string& why);
 
+// True when `file` is a GLSL/ISF fragment shader (.fs, .glsl, .frag, .fsh).
+bool isf_is(const std::string& file);
+
 // Returns the .wgsl file to read for an effect file. A file that is not ISF is
-// returned as it is. For a .fs file, returns the converted .wgsl, or "" if the
-// conversion failed.
+// returned as it is. For a GLSL/ISF file, returns the converted .wgsl, or "" if
+// the conversion failed.
 std::string isf_file(const std::string& file);
 
 // Returns why the current content of the file could not be converted to WGSL.

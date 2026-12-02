@@ -298,7 +298,7 @@ bool screen_read(ScreenFx& fx, std::string& code) {
   const bool hasResolution = std::any_of(
       fx.fields.begin(), fx.fields.end(),
       [](const ScreenFx::Field& f) { return f.name == "resolution"; });
-  const bool isFs = fx.file.ends_with(".fs");
+  const bool isFs = isf_is(fx.file);
   for (ScreenFx::Field& f : fx.fields) {
     using K = ScreenFx::FieldKind;
     if (f.name == "time")

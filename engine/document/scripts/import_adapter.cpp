@@ -514,7 +514,7 @@ std::string doc_code_saved(Doc& d, const std::string& file) {
   // and the reason is reported (see community/isf/isf.cpp). The reason is
   // stored here and not in `why`, because doc_match may have erased `why`. See
   // doc_script_of.
-  if (ext == ".fs")
+  if (isf_is(file))
     isf_file(file), doc_scripts_kept(d).why[file] = isf_trouble(file);
   return doc_scripts_kept(d).why[file];
 }

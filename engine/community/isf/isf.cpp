@@ -164,6 +164,12 @@ std::string isf_trouble(const std::string& asked) {
   const auto why = isf_why.find(fx_source(asked));
   return why == isf_why.end() ? "" : why->second;
 }
+bool isf_is(const std::string& asked) {
+  std::string ext =
+      std::filesystem::path(fx_source(asked)).extension().generic_string();
+  for (char& c : ext) c = (char)std::tolower((unsigned char)c);
+  return ext == ".fs" || ext == ".glsl" || ext == ".frag" || ext == ".fsh";
+}
 // See isf.h. Conversions are cached by the file's path, modification time and
 // size.
 std::string isf_file(const std::string& asked) {
@@ -173,9 +179,7 @@ std::string isf_file(const std::string& asked) {
   const bool isTgpu = tgpu_is(file);
   // A three.js effect is converted to ISF first (three_isf.cpp); a TypeGPU
   // `.tgpu.js` module compiles directly to WGSL via QuickJS (tgpu_compile.cpp).
-  if (std::filesystem::path(file).extension() != ".fs" && !three_is(file) &&
-      !isTgpu)
-    return file;
+  if (!isf_is(file) && !three_is(file) && !isTgpu) return file;
   std::error_code missing;
   const auto when = std::filesystem::last_write_time(file, missing);
   const auto size = std::filesystem::file_size(file, missing);
