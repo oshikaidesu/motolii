@@ -59,6 +59,12 @@ struct WorkerMeshInput {
   uint64_t version = 0;
 };
 
+struct WorkerAudioInput {
+  float fft[4] = {0.f, 0.f, 0.f, 0.f};
+  float level = 0.f;
+  bool valid = false;
+};
+
 struct WorkerFxRun {
   struct DirectShader {
     interop::Screen* screen = nullptr;
@@ -149,7 +155,8 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, filament::Texture* from,
                          filament::RenderTarget* to,
                          const ScreenNumbers& numbers, uint32_t w, uint32_t h,
                          filament::Texture* depth_in = nullptr,
-                         const WorkerMeshInput* mesh_in = nullptr);
+                         const WorkerMeshInput* mesh_in = nullptr,
+                         const WorkerAudioInput* audio_in = nullptr);
 
 // Headless CPU buffer render (straight RGBA8 in -> straight RGBA8 out + optional
 // linear float32 depth) using a persistent WorkerFxRun.
@@ -159,7 +166,8 @@ bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba,
                              const std::map<std::string, double>& params,
                              std::vector<uint8_t>& out_rgba,
                              std::string& error, int timeout_ms = 5000,
-                             std::vector<float>* out_depth = nullptr);
+                             std::vector<float>* out_depth = nullptr,
+                             const WorkerAudioInput* audio_in = nullptr);
 
 // Runs a one-shot `analyze` op on a worker script and returns its JSON result.
 bool worker_fx_analyze(const std::string& file, const std::string& payload_json,

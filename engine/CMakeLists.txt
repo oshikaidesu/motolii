@@ -302,8 +302,16 @@ add_library(motolii_community_after_effects STATIC
   ${LOTTIE_BYTECODE_CC})
 target_link_libraries(motolii_community_after_effects PUBLIC motolii_flags motolii_base motolii_community_quickjs)
 
-# Interop with Filament's WebGPU backend; its sources are built inside Filament's own build (gpu/CMakeLists.txt).
-add_library(motolii_gpu INTERFACE)
+# Primary Google Dawn host, pure Dawn render/compositor passes, and legacy
+# Filament interop headers (gpu/CMakeLists.txt builds libmotolii_interop.a).
+add_library(motolii_gpu STATIC
+  gpu/dawn_host.cpp
+  gpu/dawn_pass.cpp)
+# Filament's backend libraries are built with -fno-rtti; match it for the
+# WebGPUPlatform subclass in dawn_host.cpp.
+set_source_files_properties(gpu/dawn_host.cpp PROPERTIES
+  COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/GR-,-fno-rtti>")
+target_link_libraries(motolii_gpu PUBLIC motolii_flags filament_libraries)
 
 # Where the shelves are on disk.
 add_library(motolii_shelf STATIC
@@ -348,7 +356,7 @@ add_library(motolii_stage_render STATIC
   $<IF:$<BOOL:${APPLE}>,stage/render/render_draw.mm,stage/render/render_draw_png.cpp>
   stage/render/render_layers.cpp
   stage/render/render_stage.cpp)
-target_link_libraries(motolii_stage_render PUBLIC motolii_flags motolii_base motolii_community_playcanvas)
+target_link_libraries(motolii_stage_render PUBLIC motolii_flags motolii_base motolii_gpu motolii_community_playcanvas)
 target_link_libraries(motolii_stage_render PUBLIC filament_libraries)
 
 # Screen effects.
@@ -853,7 +861,7 @@ if(BUILD_TESTING)
       gtest_discover_tests(${module}_test DISCOVERY_MODE PRE_TEST)
     endif()
   endfunction()
-  foreach(folder base core shelf motion media preview stage entry)
+  foreach(folder base core gpu shelf motion media preview stage entry)
     motolii_module_tests(motolii_${folder} ${folder}/*_test.cpp)
   endforeach()
   foreach(folder absent_motion after_effects after_effects_plugin aviutl glsl hydra isf jolt p5js playcanvas quickjs script_runner sites three worker)

@@ -332,6 +332,21 @@ int doc_door(Doc& d, const std::string& said, int picked) {
     doc_fx_file(d, picked, file.generic_string().c_str(), d.stage->now);
     return doc_acted(d) ? picked : 0;
   }
+  // Native WebGPU / Three.js WebGPU scripts run directly on Google Dawn
+  // (dawn_webgpu_runner.mjs) with zero translation.
+  if (form == "webgpu") {
+    const char* ext =
+        adapter_has(came, "three/tsl") ? ".tsl.js" : ".webgpu.js";
+    const std::filesystem::path file = stored(ext);
+    doc_act(d);
+    int layer = picked;
+    if (!layer && (layer = doc_add(d, "shape", "rect")) &&
+        doc_say(d, layer, "name", adapter_name(form).c_str()))
+      doc_fit(d, layer, "stretch");
+    if (!layer) return d.act.ok = false, doc_acted(d), 0;
+    doc_fx_file(d, layer, file.generic_string().c_str(), d.stage->now);
+    return doc_acted(d) ? layer : 0;
+  }
   // three.js Shading Language is written as shelf files by three.js's own
   // builder (community/three/tsl_shelf.h): the colour as an effect, on the
   // selected layer or on a rectangle over the canvas, and what moves the

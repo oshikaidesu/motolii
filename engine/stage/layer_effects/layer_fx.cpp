@@ -111,7 +111,7 @@ class WorkerPlugin final : public FxPlugin {
       c.needsDepth = run_->desc.needs_depth;
       c.needsMesh = run_->desc.needs_mesh;
       c.opaqueGenerator = !run_->desc.needs_input;
-      c.cacheable = !outDepth && !run_->desc.needs_input;
+      c.cacheable = !outDepth && !run_->desc.needs_input && !run_->desc.needs_audio;
     }
     return c;
   }
@@ -157,10 +157,23 @@ class WorkerPlugin final : public FxPlugin {
       meshIn.version = mh ? mh : 1ull;
       meshPtr = &meshIn;
     }
+    WorkerAudioInput audioIn;
+    const WorkerAudioInput* audioPtr = nullptr;
+    if (run_->desc.needs_audio && ctx.stack.sounds) {
+      const std::vector<float> bands = ctx.stack.sounds(run_->file, "", true, 4);
+      float sum = 0.f;
+      for (int b = 0; b < 4; ++b) {
+        audioIn.fft[b] = (size_t)b < bands.size() ? bands[(size_t)b] : 0.f;
+        sum += audioIn.fft[b];
+      }
+      audioIn.level = sum * 0.25f;
+      audioIn.valid = true;
+      audioPtr = &audioIn;
+    }
     worker_fx_draw_step(ctx.stage, *run_, ctx.inputColor, ctx.outputTarget,
                         ctx.numbers, ctx.width, ctx.height,
                         run_->desc.needs_depth ? ctx.inputDepth : nullptr,
-                        meshPtr);
+                        meshPtr, audioPtr);
   }
 
  private:

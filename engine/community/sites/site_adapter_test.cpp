@@ -115,5 +115,26 @@ TEST(SiteAdapter, ZeroInitializesUninitializedGlslForLoopDeclarations) {
   EXPECT_NE(isf.find("for(n=1.;n++<4.;)"), std::string::npos);
 }
 
+TEST(SiteAdapter, DetectsNativeWebGpuOverStaticTsl) {
+  const std::string three_webgpu =
+      "import * as THREE from 'three/webgpu';\n"
+      "import { uv, color } from 'three/tsl';\n"
+      "const mat = new THREE.MeshBasicNodeMaterial();\n"
+      "mat.colorNode = color(1, 0, 0);\n";
+  EXPECT_EQ(adapter_form(three_webgpu), "webgpu");
+
+  const std::string raw_webgpu =
+      "export function render({ device }) {\n"
+      "  const mod = device.createShaderModule({ code: '' });\n"
+      "  return mod;\n"
+      "}\n";
+  EXPECT_EQ(adapter_form(raw_webgpu), "webgpu");
+
+  const std::string tsl_snippet =
+      "import { sin, time } from 'three/tsl';\n"
+      "material.colorNode = sin(time);\n";
+  EXPECT_EQ(adapter_form(tsl_snippet), "tsl");
+}
+
 }  // namespace
 }  // namespace motolii

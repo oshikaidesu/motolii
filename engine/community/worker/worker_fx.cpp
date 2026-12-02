@@ -929,7 +929,8 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
                                  const std::string& instance_id = "",
                                  const std::string& script_path = "",
                                  const WorkerGpuSurface* gpu_prev = nullptr,
-                                 bool feedback_reset = false) {
+                                 bool feedback_reset = false,
+                                 const WorkerAudioInput* audio = nullptr) {
   rapidjson::StringBuffer sb;
   rapidjson::Writer<rapidjson::StringBuffer> wr(sb);
   wr.StartObject();
@@ -981,6 +982,14 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
     wr.Key("proj"), wr.StartArray();
     for (double v : cam.proj) wr.Double(std::isfinite(v) ? v : 0.0);
     wr.EndArray();
+    wr.EndObject();
+  }
+  if (audio && audio->valid) {
+    wr.Key("audio"), wr.StartObject();
+    wr.Key("fft"), wr.StartArray();
+    for (float b : audio->fft) wr.Double(std::isfinite(b) ? b : 0.0);
+    wr.EndArray();
+    wr.Key("level"), wr.Double(std::isfinite(audio->level) ? audio->level : 0.0);
     wr.EndObject();
   }
   wr.Key("params"), wr.StartObject();
@@ -1122,7 +1131,8 @@ bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba,
                              const std::map<std::string, double>& params,
                              std::vector<uint8_t>& out_rgba,
                              std::string& error, int timeout_ms,
-                             std::vector<float>* out_depth) {
+                             std::vector<float>* out_depth,
+                             const WorkerAudioInput* audio_in) {
   if (!w || !h) return error = "invalid dimensions", false;
   if (r.spec.id.empty() && !find_spec_for(r.file, r.spec))
     return error = "no runner for file: " + r.file, false;
@@ -1143,7 +1153,7 @@ bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba,
       px_bytes, want_depth ? (int64_t)(px_bytes * 2) : -1, has_input, cam,
       params, nullptr, nullptr, false, nullptr, nullptr,
       r.spec.multiplex ? r.multiplex_inst_id : "",
-      r.spec.multiplex ? r.file : "");
+      r.spec.multiplex ? r.file : "", nullptr, false, audio_in);
   std::string resp;
   if (r.spec.multiplex) {
     auto d = std::static_pointer_cast<WorkerDaemon>(r.daemon);
@@ -1190,7 +1200,8 @@ bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba,
 void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
                          RenderTarget* to, const ScreenNumbers& numbers,
                          uint32_t w, uint32_t h, Texture* depth_in,
-                         const WorkerMeshInput* mesh_in) {
+                         const WorkerMeshInput* mesh_in,
+                         const WorkerAudioInput* audio_in) {
   auto passthrough = [&]() {
     if (from) screen_place(s, from, to, w, h, nullptr);
   };
@@ -1226,6 +1237,11 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     for (int i = 0; i < 16; ++i) sig << cam.view[i] << ',';
     for (int i = 0; i < 16; ++i) sig << cam.proj[i] << ',';
     sig << cam.near_plane;
+  }
+  if (r.desc.needs_audio && audio_in && audio_in->valid) {
+    sig << "|aud:";
+    for (float b : audio_in->fft) sig << b << ',';
+    sig << audio_in->level;
   }
   const std::string cur_sig = sig.str();
   if (r.stuck && *r.stuck == cur_sig) return passthrough();
@@ -1441,7 +1457,8 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       want_depth ? (int64_t)(px_bytes * 2) : -1, has_input, cam, params,
       gpu_in_ptr, gpu_out_ptr, want_direct, gpu_depth_in_ptr, mesh_wire_ptr,
       r.spec.multiplex ? r.multiplex_inst_id : "",
-      r.spec.multiplex ? r.file : "", gpu_prev_ptr, feedback_reset);
+      r.spec.multiplex ? r.file : "", gpu_prev_ptr, feedback_reset,
+      (r.desc.needs_audio && audio_in && audio_in->valid) ? audio_in : nullptr);
   std::string resp;
   if (r.spec.multiplex) {
     auto d = std::static_pointer_cast<WorkerDaemon>(r.daemon);

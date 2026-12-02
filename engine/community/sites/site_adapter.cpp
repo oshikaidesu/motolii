@@ -626,6 +626,7 @@ std::string adapter_name(const std::string& form) {
       {"hydra", "Hydra"},
       {"dweet", "Dwitter"},
       {"after_effects", "After Effects"},
+      {"webgpu", "WebGPU"},
       {"tsl", "TSL"},
       {"tixy", "tixy"},
       {"turtle", "Turtletoy"},
@@ -662,6 +663,12 @@ std::string adapter_form(const std::string& t) {
       !adapter_has(t, "function relate") && !adapter_has(t, "function force") &&
       !adapter_has(t, "function draw") && !adapter_has(t, "function setup"))
     return "after_effects";
+  if (adapter_has(t, "three/webgpu") || adapter_has(t, "WebGPURenderer") ||
+      adapter_has(t, "navigator.gpu") ||
+      adapter_has(t, "createRenderPipeline") ||
+      adapter_has(t, "createComputePipeline") ||
+      adapter_has(t, "createShaderModule"))
+    return "webgpu";
   if (adapter_has(t, "three/tsl") || adapter_has(t, "NodeMaterial") ||
       adapter_has(t, "colorNode") || adapter_has(t, "positionNode"))
     return "tsl";

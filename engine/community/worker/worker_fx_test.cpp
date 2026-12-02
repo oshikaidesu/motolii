@@ -1002,5 +1002,99 @@ TEST(WorkerFx, SandboxBlocksHostileWorkerAttacks) {
 }
 #endif
 
+TEST(WorkerFx, DawnIntersectionBusAudioAndDepthOutput) {
+  TempPy script(
+      "dawn_audio_depth.webgpu.js",
+      "export const TITLE = 'Dawn Audio+Depth Bus';\n"
+      "export const NEEDS_INPUT = false;\n"
+      "export const NEEDS_AUDIO = true;\n"
+      "export const OUTPUTS_DEPTH = true;\n"
+      "let colorPipe = null, depthPipe = null, uBuf = null, depthTex = null, dw = 0, dh = 0;\n"
+      "const VS = `\n"
+      "struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f };\n"
+      "@vertex fn vs(@builtin(vertex_index) i: u32) -> O {\n"
+      "  var pts = array<vec2f,3>(vec2f(-1,-1), vec2f(3,-1), vec2f(-1,3));\n"
+      "  let xy = pts[i];\n"
+      "  return O(vec4f(xy, 0, 1), vec2f(xy.x*0.5+0.5, 0.5-xy.y*0.5));\n"
+      "}`;\n"
+      "const COLOR_FS = `\n"
+      "@group(0) @binding(0) var<uniform> u: vec4f;\n"
+      "@fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n"
+      "  return vec4f(u.x, u.y, u.z, 1.0);\n"
+      "}`;\n"
+      "const DEPTH_FS = `\n"
+      "@fragment fn fs(@location(0) uv: vec2f) -> @location(0) f32 {\n"
+      "  return select(8.5, 1.5, uv.x < 0.5);\n"
+      "}`;\n"
+      "export function render({ device, canvas, width, height, audio, writeDepth }) {\n"
+      "  if (!colorPipe) {\n"
+      "    uBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });\n"
+      "    colorPipe = device.createRenderPipeline({\n"
+      "      layout: 'auto',\n"
+      "      vertex: { module: device.createShaderModule({ code: VS }), entryPoint: 'vs' },\n"
+      "      fragment: { module: device.createShaderModule({ code: COLOR_FS }), entryPoint: 'fs', targets: [{ format: 'bgra8unorm' }] },\n"
+      "    });\n"
+      "    depthPipe = device.createRenderPipeline({\n"
+      "      layout: 'auto',\n"
+      "      vertex: { module: device.createShaderModule({ code: VS }), entryPoint: 'vs' },\n"
+      "      fragment: { module: device.createShaderModule({ code: DEPTH_FS }), entryPoint: 'fs', targets: [{ format: 'r32float' }] },\n"
+      "    });\n"
+      "  }\n"
+      "  if (!depthTex || dw !== width || dh !== height) {\n"
+      "    if (depthTex) depthTex.destroy();\n"
+      "    depthTex = device.createTexture({\n"
+      "      size: [width, height, 1],\n"
+      "      format: 'r32float',\n"
+      "      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,\n"
+      "    });\n"
+      "    dw = width; dh = height;\n"
+      "  }\n"
+      "  const fft = (audio && audio.fft) ? audio.fft : [0, 0, 0, 0];\n"
+      "  device.queue.writeBuffer(uBuf, 0, new Float32Array([fft[0], fft[1], fft[2], 1]));\n"
+      "  const bg = device.createBindGroup({ layout: colorPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uBuf } }] });\n"
+      "  const enc = device.createCommandEncoder();\n"
+      "  const outTex = canvas.getContext('webgpu').getCurrentTexture();\n"
+      "  const p1 = enc.beginRenderPass({ colorAttachments: [{ view: outTex.createView(), loadOp: 'clear', storeOp: 'store' }] });\n"
+      "  p1.setPipeline(colorPipe); p1.setBindGroup(0, bg); p1.draw(3); p1.end();\n"
+      "  const p2 = enc.beginRenderPass({ colorAttachments: [{ view: depthTex.createView(), loadOp: 'clear', storeOp: 'store' }] });\n"
+      "  p2.setPipeline(depthPipe); p2.draw(3); p2.end();\n"
+      "  device.queue.submit([enc.finish()]);\n"
+      "  writeDepth(depthTex);\n"
+      "}\n");
+
+  const WorkerDescribe desc = worker_fx_describe(script.file.generic_string());
+  ASSERT_TRUE(desc.ok) << desc.error;
+  EXPECT_TRUE(desc.needs_audio);
+  EXPECT_TRUE(desc.outputs_depth);
+
+  WorkerFxRun run;
+  run.file = script.file.generic_string();
+  WorkerAudioInput audio;
+  audio.fft[0] = 0.8f;
+  audio.fft[1] = 0.2f;
+  audio.fft[2] = 0.6f;
+  audio.fft[3] = 0.1f;
+  audio.level = 0.425f;
+  audio.valid = true;
+
+  std::vector<uint8_t> rgba;
+  std::vector<float> depth;
+  std::string err;
+  ASSERT_TRUE(worker_fx_render_buffer(run, nullptr, 16, 16, 0.5, 5.0, 30, 60.0,
+                                      {}, rgba, err, 15000, &depth, &audio))
+      << err;
+  ASSERT_EQ(rgba.size(), 16u * 16u * 4u);
+  ASSERT_EQ(depth.size(), 16u * 16u);
+
+  const uint8_t* px = &rgba[(8 * 16 + 8) * 4];
+  EXPECT_NEAR(px[0], 204, 4);  // 0.8 * 255
+  EXPECT_NEAR(px[1], 51, 4);   // 0.2 * 255
+  EXPECT_NEAR(px[2], 153, 4);  // 0.6 * 255
+  EXPECT_EQ(px[3], 255);
+
+  EXPECT_NEAR(depth[8 * 16 + 2], 1.5f, 0.01f);
+  EXPECT_NEAR(depth[8 * 16 + 13], 8.5f, 0.01f);
+}
+
 }  // namespace
 }  // namespace motolii

@@ -34,6 +34,8 @@
 #include <string>
 #include <vector>
 
+#include "gpu/dawn_host.h"
+
 namespace interop {
 struct Screen;
 }  // namespace interop
@@ -105,6 +107,7 @@ filament::backend::BufferDescriptor copied(const void* from, size_t bytes);
 // cameras, helper images, and the entities put on it.
 struct Stage {
   int w, h;
+  std::shared_ptr<DawnHost> dawn;
   filament::Engine* engine;
   filament::Renderer* renderer;
   filament::Scene* scene;

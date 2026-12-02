@@ -74,7 +74,9 @@ backend::BufferDescriptor copied(const void* from, size_t bytes) {
 }
 
 Stage open_stage(int w, int h) {
-  Stage s{w, h};
+  Stage s{};
+  s.w = w;
+  s.h = h;
   const char* backend = getenv("BACKEND");
 #ifdef __APPLE__
   const Engine::Backend chosen = (backend && !strcmp(backend, "metal"))
@@ -84,7 +86,23 @@ Stage open_stage(int w, int h) {
   (void)backend;
   const Engine::Backend chosen = Engine::Backend::WEBGPU;
 #endif
-  s.engine = Engine::Builder().backend(chosen).build();
+  if (chosen == Engine::Backend::WEBGPU) {
+    // Motolii owns the Google Dawn device; Filament attaches as a child.
+    std::string dawn_err;
+    s.dawn = DawnHost::create(&dawn_err);
+    if (s.dawn) {
+      s.engine = Engine::Builder()
+                     .backend(chosen)
+                     .platform(s.dawn->filament_platform())
+                     .build();
+    } else {
+      fprintf(stderr, "[open_stage] DawnHost::create failed (%s); falling back\n",
+              dawn_err.c_str());
+      s.engine = Engine::Builder().backend(chosen).build();
+    }
+  } else {
+    s.engine = Engine::Builder().backend(chosen).build();
+  }
   // An image that does nothing to its colours gets them through exactly.
   // Filament may then use its one-dimensional lookup table instead of a coarse
   // block of values. With the block a white of 255 comes out as 249.
@@ -232,6 +250,7 @@ void close_stage(Stage& s) {
   s.renderer = nullptr;
   s.engine = nullptr;
   Engine::destroy(&e);
+  s.dawn.reset();
 }
 
 void apply_scissor(Stage& s, MaterialInstance* look, const double* box,

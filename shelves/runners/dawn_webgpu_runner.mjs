@@ -420,6 +420,47 @@ async function readbackToShm(tex, w, h, shmPath, outOffset) {
   }
 }
 
+async function readbackDepthToShm(depthSrc, w, h, shmPath, depthOutOffset) {
+  if (!depthSrc || !shmPath || depthOutOffset < 0) return false;
+  const count = w * h;
+  let floats = null;
+  if (depthSrc instanceof Float32Array) {
+    floats = depthSrc.length === count ? depthSrc : depthSrc.subarray(0, count);
+  } else {
+    // GPUTexture (r32float): copy to shared staging buffer and pack tightly.
+    const bpr = (w * 4 + 255) & ~255;
+    const total = bpr * h;
+    if (!readbackBuf || readbackBufSize < total) {
+      if (readbackBuf) readbackBuf.destroy();
+      readbackBuf = device.createBuffer({
+        size: total,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      });
+      readbackBufSize = total;
+    }
+    const enc = device.createCommandEncoder();
+    enc.copyTextureToBuffer({ texture: depthSrc }, { buffer: readbackBuf, bytesPerRow: bpr, rowsPerImage: h }, [w, h, 1]);
+    device.queue.submit([enc.finish()]);
+    await readbackBuf.mapAsync(GPUMapMode.READ, 0, total);
+    const srcBytes = new Uint8Array(readbackBuf.getMappedRange(0, total));
+    floats = new Float32Array(count);
+    const outBytes = new Uint8Array(floats.buffer);
+    const rowBytes = w * 4;
+    for (let y = 0; y < h; y++) {
+      outBytes.set(srcBytes.subarray(y * bpr, y * bpr + rowBytes), y * rowBytes);
+    }
+    readbackBuf.unmap();
+  }
+  const fd = fs.openSync(shmPath, 'r+');
+  try {
+    const raw = new Uint8Array(floats.buffer, floats.byteOffset, floats.byteLength);
+    fs.writeSync(fd, raw, 0, raw.byteLength, Number(depthOutOffset));
+  } finally {
+    fs.closeSync(fd);
+  }
+  return true;
+}
+
 const defaultScriptPath = _proc.argv[2] || '';
 
 // Defense-in-depth: hide globalThis.process from user scripts (OS Seatbelt is
@@ -547,9 +588,10 @@ async function handleRender(inst, req) {
   inst.gui.applyParams(params);
 
   let err = null;
+  let pendingDepth = null;
   try {
     if (typeof inst.userMod.render === 'function') {
-      await inst.userMod.render({
+      const res = await inst.userMod.render({
         device,
         gui: inst.gui,
         canvas: inst.canvas,
@@ -561,13 +603,19 @@ async function handleRender(inst, req) {
         fps: Number(req.fps || 60),
         params,
         camera: req.camera || null,
+        audio: req.audio || null,
         hasInput: Boolean(req.hasInput),
         inputTexture: inSlot ? inSlot.texture : null,
         depthTexture: depthSlot ? depthSlot.texture : null,
         prevTexture: prevSlot ? prevSlot.texture : null,
         feedbackReset: Boolean(req.feedbackReset),
         mesh,
+        writeDepth(src) { pendingDepth = src; },
       });
+      if (!pendingDepth && res && typeof res === 'object') {
+        if (res.depthTexture) pendingDepth = res.depthTexture;
+        else if (res.depth) pendingDepth = res.depth;
+      }
     } else {
       const q = inst.rafQueue;
       inst.rafQueue = [];
@@ -590,11 +638,16 @@ async function handleRender(inst, req) {
     await readbackToShm(inst.currentOutputTexture, w, h, req.shmPath, req.outOffset);
   }
 
+  let hasDepth = false;
+  if (pendingDepth && req.shmPath && Number(req.depthOutOffset ?? -1) >= 0) {
+    hasDepth = await readbackDepthToShm(pendingDepth, w, h, req.shmPath, Number(req.depthOutOffset));
+  }
+
   return {
     ok: true,
     usedGpuOut: Boolean(outSlot),
     premultiplied: false,
-    hasDepth: false,
+    hasDepth,
   };
 }
 
