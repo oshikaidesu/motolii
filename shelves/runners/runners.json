@@ -11,20 +11,12 @@
     },
     {
       "id": "dawn_webgpu",
-      "extensions": [".tsl.js", ".webgpu.js"],
+      "extensions": [".tsl.js", ".webgpu.js", ".ts"],
       "script": "dawn_webgpu_runner.mjs",
       "env": "MOTOLII_NODE",
       "commands": ["node"],
-      "args": ["--permission", "--allow-addons"],
+      "args": ["--experimental-strip-types", "--permission", "--allow-addons"],
       "multiplex": true
-    },
-    {
-      "id": "webgpu",
-      "extensions": [".ts"],
-      "script": "webgpu_runner.ts",
-      "env": "MOTOLII_DENO",
-      "commands": ["deno"],
-      "args": ["run", "--no-prompt", "--cached-only"]
     }
   ]
 }

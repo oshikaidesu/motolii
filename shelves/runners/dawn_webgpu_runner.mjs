@@ -179,6 +179,51 @@ class MotoliiGui {
 }
 
 // Per-layer isolated runtime context sharing the same V8 isolate and WGPUDevice.
+const FULLSCREEN_VS_WGSL = `
+struct VsOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
+@vertex fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
+  var pts = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+  let xy = pts[vid];
+  return VsOut(vec4f(xy, 0.0, 1.0), vec2f(xy.x * 0.5 + 0.5, 0.5 - xy.y * 0.5));
+}
+`;
+let sharedFullscreenVs = null;
+let sharedLinearSampler = null;
+let sharedDummyTex = null;
+let sharedShaderBgl = null;
+let sharedShaderPl = null;
+function ensureShaderHelpers() {
+  if (!sharedFullscreenVs) {
+    sharedFullscreenVs = device.createShaderModule({ code: FULLSCREEN_VS_WGSL });
+  }
+  if (!sharedLinearSampler) {
+    sharedLinearSampler = device.createSampler({
+      magFilter: 'linear',
+      minFilter: 'linear',
+      addressModeU: 'clamp-to-edge',
+      addressModeV: 'clamp-to-edge',
+    });
+  }
+  if (!sharedDummyTex) {
+    sharedDummyTex = device.createTexture({
+      size: [1, 1, 1],
+      format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    device.queue.writeTexture({ texture: sharedDummyTex }, new Uint8Array([0, 0, 0, 0]), { bytesPerRow: 4 }, [1, 1, 1]);
+  }
+  if (!sharedShaderBgl) {
+    sharedShaderBgl = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+        { binding: 2, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      ],
+    });
+    sharedShaderPl = device.createPipelineLayout({ bindGroupLayouts: [sharedShaderBgl] });
+  }
+}
+
 function createInstance(id, scriptPath) {
   const inst = {
     id,
@@ -191,6 +236,13 @@ function createInstance(id, scriptPath) {
     fallbackOutputTex: null,
     fallbackW: 0,
     fallbackH: 0,
+    shmInputTex: null,
+    shmInputW: 0,
+    shmInputH: 0,
+    shaderDepthTex: null,
+    shaderDepthW: 0,
+    shaderDepthH: 0,
+    shaderPipelines: new Map(),
     cachedMesh: null,
     canvas: null,
     webgpuContext: null,
@@ -208,6 +260,41 @@ function createInstance(id, scriptPath) {
     inst.fallbackW = w;
     inst.fallbackH = h;
     return inst.fallbackOutputTex;
+  };
+  inst.ensureShmInput = (w, h, shmPath, inOffset) => {
+    if (!inst.shmInputTex || inst.shmInputW !== w || inst.shmInputH !== h) {
+      if (inst.shmInputTex) inst.shmInputTex.destroy();
+      inst.shmInputTex = device.createTexture({
+        size: [w, h, 1],
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      });
+      inst.shmInputW = w;
+      inst.shmInputH = h;
+    }
+    const pxBytes = w * h * 4;
+    const buf = Buffer.allocUnsafe(pxBytes);
+    const fd = fs.openSync(shmPath, 'r');
+    try {
+      fs.readSync(fd, buf, 0, pxBytes, Number(inOffset || 0));
+    } finally {
+      fs.closeSync(fd);
+    }
+    device.queue.writeTexture({ texture: inst.shmInputTex }, buf, { bytesPerRow: w * 4, rowsPerImage: h }, [w, h, 1]);
+    return inst.shmInputTex;
+  };
+  inst.ensureShaderDepth = (w, h) => {
+    if (!inst.shaderDepthTex || inst.shaderDepthW !== w || inst.shaderDepthH !== h) {
+      if (inst.shaderDepthTex) inst.shaderDepthTex.destroy();
+      inst.shaderDepthTex = device.createTexture({
+        size: [w, h, 1],
+        format: 'r32float',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+      });
+      inst.shaderDepthW = w;
+      inst.shaderDepthH = h;
+    }
+    return inst.shaderDepthTex;
   };
   inst.webgpuContext = {
     configure() {},
@@ -497,6 +584,18 @@ function releaseInstance(id) {
     inst.fallbackOutputTex.destroy();
     inst.fallbackOutputTex = null;
   }
+  if (inst.shmInputTex) {
+    inst.shmInputTex.destroy();
+    inst.shmInputTex = null;
+  }
+  if (inst.shaderDepthTex) {
+    inst.shaderDepthTex.destroy();
+    inst.shaderDepthTex = null;
+  }
+  for (const rec of inst.shaderPipelines.values()) {
+    if (rec.uBuf) rec.uBuf.destroy();
+  }
+  inst.shaderPipelines.clear();
   inst.userMod = null;
   inst.cachedMesh = null;
   instances.delete(id);
@@ -589,6 +688,75 @@ async function handleRender(inst, req) {
 
   let err = null;
   let pendingDepth = null;
+  let inputTexForRender = inSlot ? inSlot.texture : null;
+  if (!inputTexForRender && req.hasInput && req.shmPath) {
+    inputTexForRender = inst.ensureShmInput(w, h, req.shmPath, req.inOffset);
+  }
+  const renderShader = ({ key, wgsl, uniforms, outputsDepth = false }) => {
+    ensureShaderHelpers();
+    const cacheKey = `${key || 'main'}|${outputsDepth ? 1 : 0}`;
+    let rec = inst.shaderPipelines.get(cacheKey);
+    if (!rec) {
+      const fsMod = device.createShaderModule({ code: wgsl });
+      const targets = [{ format: 'bgra8unorm' }];
+      if (outputsDepth) targets.push({ format: 'r32float' });
+      const pipeline = device.createRenderPipeline({
+        layout: sharedShaderPl,
+        vertex: { module: sharedFullscreenVs, entryPoint: 'vs_main' },
+        fragment: { module: fsMod, entryPoint: 'fs_main', targets },
+      });
+      rec = { pipeline, uBuf: null, uSize: 0 };
+      inst.shaderPipelines.set(cacheKey, rec);
+    }
+    const rawU = uniforms instanceof Float32Array
+      ? uniforms
+      : new Float32Array(Array.isArray(uniforms) ? uniforms : [0, 0, 0, 0]);
+    const paddedBytes = Math.max(16, (rawU.byteLength + 15) & ~15);
+    if (!rec.uBuf || rec.uSize < paddedBytes) {
+      if (rec.uBuf) rec.uBuf.destroy();
+      rec.uBuf = device.createBuffer({
+        size: paddedBytes,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      rec.uSize = paddedBytes;
+    }
+    const upload = new Uint8Array(paddedBytes);
+    upload.set(new Uint8Array(rawU.buffer, rawU.byteOffset, rawU.byteLength));
+    device.queue.writeBuffer(rec.uBuf, 0, upload);
+    const bg = device.createBindGroup({
+      layout: sharedShaderBgl,
+      entries: [
+        { binding: 0, resource: (inputTexForRender || sharedDummyTex).createView() },
+        { binding: 1, resource: sharedLinearSampler },
+        { binding: 2, resource: { buffer: rec.uBuf, size: paddedBytes } },
+      ],
+    });
+    const outTex = inst.currentOutputTexture;
+    const colorAttachments = [{
+      view: outTex.createView(),
+      loadOp: 'clear',
+      storeOp: 'store',
+      clearValue: { r: 0, g: 0, b: 0, a: 0 },
+    }];
+    let depthOutTex = null;
+    if (outputsDepth) {
+      depthOutTex = inst.ensureShaderDepth(w, h);
+      colorAttachments.push({
+        view: depthOutTex.createView(),
+        loadOp: 'clear',
+        storeOp: 'store',
+        clearValue: { r: 0, g: 0, b: 0, a: 0 },
+      });
+    }
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginRenderPass({ colorAttachments });
+    pass.setPipeline(rec.pipeline);
+    pass.setBindGroup(0, bg);
+    pass.draw(3);
+    pass.end();
+    device.queue.submit([enc.finish()]);
+    if (depthOutTex) pendingDepth = depthOutTex;
+  };
   try {
     if (typeof inst.userMod.render === 'function') {
       const res = await inst.userMod.render({
@@ -605,11 +773,12 @@ async function handleRender(inst, req) {
         camera: req.camera || null,
         audio: req.audio || null,
         hasInput: Boolean(req.hasInput),
-        inputTexture: inSlot ? inSlot.texture : null,
+        inputTexture: inputTexForRender,
         depthTexture: depthSlot ? depthSlot.texture : null,
         prevTexture: prevSlot ? prevSlot.texture : null,
         feedbackReset: Boolean(req.feedbackReset),
         mesh,
+        renderShader,
         writeDepth(src) { pendingDepth = src; },
       });
       if (!pendingDepth && res && typeof res === 'object') {
