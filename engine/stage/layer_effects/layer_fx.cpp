@@ -13,6 +13,7 @@
 #include "community/worker/worker_fx.h"
 #include "gpu/gpu_interop.h"
 #include "stage/canvas/canvas_edge.h"
+#include "stage/effects/angle_plugin.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/layer_effects/fx_kind.h"
 #include "stage/render/render_draw.h"
@@ -252,6 +253,63 @@ class AeFxPlugin final : public FxPlugin {
   std::shared_ptr<AePluginRun> run_;
 };
 
+class AnglePlugin final : public FxPlugin {
+ public:
+  AnglePlugin(std::string entry, std::string id,
+              std::shared_ptr<AnglePluginRun> run)
+      : key_(std::move(entry)), id_(std::move(id)), run_(std::move(run)) {}
+  std::string key() const override { return key_; }
+  std::string instanceId() const override { return id_; }
+  FxCaps caps() const override {
+    FxCaps c;
+    if (run_) {
+      c.readsBehind = run_->reads_behind;
+      c.readsBackdropDirect = run_->reads_backdrop;
+      c.hasEndImage = run_->has_end_image;
+      c.opaqueGenerator = !run_->has_image_inputs;
+      c.cacheable =
+          !run_->has_image_inputs && !run_->has_persistent && !run_->has_audio;
+      c.wantsBottomLeft = true;
+    }
+    return c;
+  }
+  void refresh(Stage& s) override {
+    if (run_) angle_plugin_refresh(s, *run_);
+  }
+  void mixCacheKey(Stage& s, const ScreenNumbers& numbers,
+                   uint64_t& hash) const override {
+    if (!run_) return;
+    fnv_mix(hash, &s.now, sizeof(s.now));
+    fnv_mix(hash, &run_->fs_stamp, sizeof(run_->fs_stamp));
+    const std::string nkey = run_->numbers_key();
+    for (const auto& inp : run_->prep.inputs) {
+      if (inp.type == "image" || inp.type == "audio" || inp.type == "audioFFT")
+        continue;
+      if (inp.type == "point2D" || inp.type == "color") {
+        const int n = (inp.type == "point2D") ? 2 : 4;
+        const char* comp = (inp.type == "point2D") ? "xy" : "rgba";
+        for (int i = 0; i < n; ++i) {
+          const double v =
+              numbers ? numbers(nkey, inp.name + "." + comp[i], inp.def_val[i])
+                      : inp.def_val[i];
+          fnv_mix(hash, &v, sizeof(v));
+        }
+      } else {
+        const double v = numbers ? numbers(nkey, inp.name, inp.def_val[0])
+                                 : inp.def_val[0];
+        fnv_mix(hash, &v, sizeof(v));
+      }
+    }
+  }
+  void process(const FxProcessContext& ctx) override {
+    if (run_) angle_plugin_draw(ctx, *run_);
+  }
+
+ private:
+  std::string key_, id_;
+  std::shared_ptr<AnglePluginRun> run_;
+};
+
 }  // namespace
 
 void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
@@ -309,6 +367,11 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
             path, id, aviutl_open(s, path, first_aviutl_lua()));
       if (const auto* av = dynamic_cast<const AviutlPlugin*>(slot.get()))
         aviutlRuns.push_back(av->run());
+    } else if (kind == FxKind::Isf && s.ensure_angle() != nullptr) {
+      slot = find_prev(entry);
+      if (!slot)
+        slot = std::make_shared<AnglePlugin>(entry, id,
+                                             angle_plugin_open(s, entry));
     } else if (fx_is_gpu_shader(kind)) {
       ScreenFx* built = screen_built(s, st, entry);
       if (built->interop || (built->isCompute && built->computeProg)) {
@@ -627,7 +690,16 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
                 {useFlat ? PlanStep::FlatBlit : PlanStep::ToSrgb});
   if (!linearFolded) plan.push_back({PlanStep::ToLinear});
 
-  if (!useFlat && !headIsOpaqueGenerator) renderLayer(st.target);
+  const bool usesDirectDawn = std::any_of(
+      active.begin(), active.end(),
+      [](const ActiveStep& a) { return a.plugin->caps().wantsBottomLeft; });
+
+  if (!useFlat && !headIsOpaqueGenerator) {
+    renderLayer(st.target);
+    // Ensure Filament's driver thread submits the 3D layer pass before direct
+    // Dawn/ANGLE passes consume st.shotSlot->shared on the render thread.
+    if (usesDirectDawn) s.engine->flushAndWait();
+  }
   const bool wantHdr = !st.hasExternalSteps();
   PooledLayerSlot* scratchSlot =
       plan.size() > 1 ? screen_pool_acquire_layer(s, w, h, false, wantHdr)
@@ -670,17 +742,36 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     RenderTarget* destRt =
         toOut ? st.betweenTarget[0] : scratchSlot->colorTarget;
     Texture* destTex = toOut ? st.between[0] : scratchSlot->tex;
+    SharedImage* curSh = screen_pool_find_shared(s, cur);
+    SharedImage* destSh =
+        toOut ? (st.outSlot ? st.outSlot->shared.get() : nullptr)
+              : (scratchSlot ? scratchSlot->shared.get() : nullptr);
+    const bool nextWantsBL =
+        (k + 1 < total) && plan[k + 1].kind == PlanStep::Plugin &&
+        plan[k + 1].plugin && plan[k + 1].plugin->caps().wantsBottomLeft;
     const PlanStep& step = plan[k];
     switch (step.kind) {
       case PlanStep::ToSrgb:
-        screen_tone(s, cur, destRt, w, h, true);
+        if (usesDirectDawn && curSh && destSh) {
+          screen_tone_shared(s, *curSh, *destSh, true,
+                             nextWantsBL ? SharedImageOrigin::BottomLeft
+                                         : SharedImageOrigin::TopLeft);
+        } else {
+          screen_tone(s, cur, destRt, w, h, true);
+        }
         break;
       case PlanStep::FlatBlit:
         screen_blit_flat(s, cur, destRt, w, h, owner->flatRect, owner->flatWash,
                          /*toLinear=*/false);
+        if (usesDirectDawn) s.engine->flushAndWait();
         break;
       case PlanStep::ToLinear:
-        screen_tone(s, cur, destRt, w, h, false);
+        if (usesDirectDawn && curSh && destSh) {
+          screen_tone_shared(s, *curSh, *destSh, false,
+                             SharedImageOrigin::TopLeft);
+        } else {
+          screen_tone(s, cur, destRt, w, h, false);
+        }
         break;
       case PlanStep::Fused: {
         const size_t n = step.fusedNodes.size();

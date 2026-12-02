@@ -353,22 +353,23 @@ bool DawnPass::draw(const DawnHost& host, WGPUTexture const* inputs,
 bool DawnPass::draw_shared(const DawnHost& host, SharedImage* const* inputs,
                            int input_count, SharedImage& target,
                            const void* uniform_data, uint32_t uniform_bytes,
-                           bool clear_target) const {
+                           bool clear_target,
+                           SharedImageOrigin out_origin) const {
   if (!impl_ || input_count < impl_->texture_count) return false;
   std::vector<WGPUTexture> in_texs((size_t)input_count, nullptr);
-  bool flip_y = false;
+  SharedImageOrigin in_origin = SharedImageOrigin::TopLeft;
   for (int i = 0; i < input_count; ++i) {
     if (!inputs || !inputs[i]) return false;
     in_texs[(size_t)i] = inputs[i]->begin_dawn(true);
     if (!in_texs[(size_t)i]) return false;
-    if (i == 0 && inputs[i]->origin() == SharedImageOrigin::BottomLeft)
-      flip_y = true;
+    if (i == 0) in_origin = inputs[i]->origin();
   }
   WGPUTexture out_tex = target.begin_dawn(!clear_target);
   if (!out_tex) return false;
+  const bool flip_y = (input_count > 0 && in_origin != out_origin);
   const bool ok = draw(host, in_texs.data(), input_count, out_tex, uniform_data,
                        uniform_bytes, clear_target, flip_y);
-  target.set_origin(SharedImageOrigin::TopLeft);
+  target.set_origin(out_origin);
   // Keep Dawn access open lazily: Dawn->Dawn passes pay zero End/Begin overhead,
   // and SharedImage::begin_angle() automatically calls end_dawn() + exports the
   // MTLSharedEvent fence when crossing into ANGLE.

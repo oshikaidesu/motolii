@@ -369,6 +369,7 @@ target_link_libraries(motolii_stage_render PUBLIC filament_libraries)
 
 # Screen effects.
 add_library(motolii_stage_effects STATIC
+  stage/effects/angle_plugin.cpp
   stage/effects/screen_compute.cpp
   stage/effects/screen_fuse.cpp
   stage/effects/screen_fx.cpp

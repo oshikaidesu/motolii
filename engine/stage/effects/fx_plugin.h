@@ -40,6 +40,7 @@ struct FxCaps {
   bool needsMesh = false;
   bool opaqueGenerator = false;
   bool cacheable = false;
+  bool wantsBottomLeft = false;  // True for OpenGL/ANGLE plugins
 };
 
 // Uniform per-frame execution context passed to every plugin in a rack.

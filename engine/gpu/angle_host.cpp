@@ -305,12 +305,15 @@ std::shared_ptr<AngleHost> AngleHost::create(std::string* error) {
     return nullptr;
   }
 
-  static constexpr float kTri[6] = {-1.f, -1.f, 3.f, -1.f, -1.f, 3.f};
+  // Fullscreen quad with exact [0, 1] corner UVs (required by ISF custom .vs
+  // shaders that clamp or offset isf_FragNormCoord per vertex).
+  static constexpr float kQuad[8] = {-1.f, -1.f, 1.f, -1.f,
+                                     -1.f, 1.f,  1.f, 1.f};
   glGenVertexArrays(1, &impl->quad_vao);
   glBindVertexArray(impl->quad_vao);
   glGenBuffers(1, &impl->quad_vbo);
   glBindBuffer(GL_ARRAY_BUFFER, impl->quad_vbo);
-  glBufferData(GL_ARRAY_BUFFER, sizeof(kTri), kTri, GL_STATIC_DRAW);
+  glBufferData(GL_ARRAY_BUFFER, sizeof(kQuad), kQuad, GL_STATIC_DRAW);
   glBindVertexArray(0);
 
   return std::shared_ptr<AngleHost>(new AngleHost(std::move(impl)));
@@ -714,7 +717,7 @@ bool AngleHost::draw_pass(const AngleProgram& program,
       program.impl_->pos_loc >= 0 ? (GLuint)program.impl_->pos_loc : 0u;
   glEnableVertexAttribArray(loc);
   glVertexAttribPointer(loc, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
-  glDrawArrays(GL_TRIANGLES, 0, 3);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
   glDisableVertexAttribArray(loc);
   glBindVertexArray(0);
   glBindFramebuffer(GL_FRAMEBUFFER, 0);

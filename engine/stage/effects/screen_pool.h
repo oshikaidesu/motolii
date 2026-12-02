@@ -173,10 +173,13 @@ void screen_pool_release_layer(Stage& s, PooledLayerSlot* slot);
 // Looks up the backing SharedImage for a pooled Filament texture (or nullptr).
 SharedImage* screen_pool_find_shared(Stage& s, filament::Texture* tex);
 // Pure Dawn premultiplied linear<->sRGB tone conversion across SharedImages.
-bool screen_tone_shared(Stage& s, SharedImage& src, SharedImage& dst,
-                        bool toSrgb);
-// Pure Dawn copy across SharedImages (handles BottomLeft->TopLeft via vertex UV).
-bool screen_copy_shared(Stage& s, SharedImage& src, SharedImage& dst);
+bool screen_tone_shared(
+    Stage& s, SharedImage& src, SharedImage& dst, bool toSrgb,
+    SharedImageOrigin out_origin = SharedImageOrigin::TopLeft);
+// Pure Dawn copy across SharedImages (handles origin changes via vertex UV).
+bool screen_copy_shared(
+    Stage& s, SharedImage& src, SharedImage& dst,
+    SharedImageOrigin out_origin = SharedImageOrigin::TopLeft);
 
 // Borrows a transient ISF pass target (RGBA8 or RGBA16F). Return with
 // `screen_pool_release_target`.

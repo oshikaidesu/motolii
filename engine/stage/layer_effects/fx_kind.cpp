@@ -12,6 +12,7 @@
 #include "community/three/solid_three.h"
 #include "community/vision/vision_fx.h"
 #include "community/worker/worker_fx.h"
+#include "stage/effects/angle_plugin.h"
 #include "stage/layer_effects/layer_fx.h"
 
 namespace motolii {
@@ -92,6 +93,14 @@ bool fx_runtime_parameters(const std::string& entry,
     case FxKind::Worker:
       out = worker_fx_parameters(path);
       return true;
+    case FxKind::Isf: {
+      auto p = angle_plugin_parameters(path);
+      if (!p.empty()) {
+        out = std::move(p);
+        return true;
+      }
+      return false;
+    }
     default:
       return false;
   }
@@ -99,6 +108,8 @@ bool fx_runtime_parameters(const std::string& entry,
 
 std::string fx_trouble_message(const std::string& entry) {
   const std::string path = fx_entry_path(entry);
+  const std::string awhy = angle_plugin_trouble(path);
+  if (!awhy.empty()) return awhy;
   const std::string why = isf_trouble(path);
   if (!why.empty()) return why;
   return "";

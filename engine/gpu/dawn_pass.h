@@ -10,10 +10,9 @@
 #include <string>
 
 #include "gpu/dawn_host.h"
+#include "gpu/shared_image.h"
 
 namespace motolii {
-
-class SharedImage;
 
 enum class DawnBlend : uint8_t {
   Replace = 0,
@@ -57,13 +56,13 @@ class DawnPass {
             uint32_t uniform_bytes = 0, bool clear_target = true,
             bool flip_y = false) const;
 
-  // Draws directly across SharedImages, handling GPU SharedFence acquire/release
-  // and automatic Y-origin adaptation with zero copies or CPU stalls.
-  bool draw_shared(const DawnHost& host, SharedImage* const* inputs,
-                   int input_count, SharedImage& target,
-                   const void* uniform_data = nullptr,
-                   uint32_t uniform_bytes = 0,
-                   bool clear_target = true) const;
+  // Draws directly across SharedImages, handling GPU SharedFence acquire and
+  // automatic Y-origin adaptation (flip_y when input/output origins differ).
+  bool draw_shared(
+      const DawnHost& host, SharedImage* const* inputs, int input_count,
+      SharedImage& target, const void* uniform_data = nullptr,
+      uint32_t uniform_bytes = 0, bool clear_target = true,
+      SharedImageOrigin out_origin = SharedImageOrigin::TopLeft) const;
 
  private:
   struct Impl;
