@@ -221,8 +221,9 @@ void sketch_host_sync(Doc& d, int layer, DocShownLayer& t, double now) {
   for (const auto& [other, _] : d.on_stage.shown) {
     if (other == layer) continue;
     mix((uint64_t)other);
-    for (const char* prop : {"x", "y", "z", "size", "scale_x", "scale_y",
-                             "rotate", "opacity", "trim", "trim_begin"})
+    for (const char* prop :
+         {"x", "y", "z", "size", "scale_x", "scale_y", "rotate", "opacity",
+          "trim", "trim_begin", "round", "bloat", "zigzag", "offset", "rough"})
       mix_d(doc_number(d, other, prop, now, 0));
   }
   if (h != t.drawn->sketchLiveStamp) {
@@ -378,8 +379,19 @@ void layer_evaluated(const Evaluation& evaluation, size_t i) {
 }  // namespace
 
 void evaluate_layers(const Evaluation& evaluation) {
-  for (size_t i = 0; i < evaluation.lies.size(); ++i)
-    layer_evaluated(evaluation, i);
+  // Evaluate non-sketch layers before live script sketches so sketches calling
+  // distanceToPath()/pathPoints()/sampleImage() see every shape's current-frame
+  // deformation (bend_at/trim_at) regardless of layer stack order.
+  for (size_t i = 0; i < evaluation.lies.size(); ++i) {
+    const DocShownLayer* sh = evaluation.lies[i].shown;
+    if (!sh || !sh->drawn || !sh->drawn->sketchRun)
+      layer_evaluated(evaluation, i);
+  }
+  for (size_t i = 0; i < evaluation.lies.size(); ++i) {
+    const DocShownLayer* sh = evaluation.lies[i].shown;
+    if (sh && sh->drawn && sh->drawn->sketchRun)
+      layer_evaluated(evaluation, i);
+  }
 }
 
 // The 3D layers of an After Effects composition shown as a layer. Each is
