@@ -38,9 +38,10 @@
 
 namespace motolii {
 
-// Draws the commands in `o` onto the canvas of `d`. Nothing is drawn if `o` is
-// empty. The canvas is cleared first when o[0] is nonzero.
-void sketch_draw(Canvas2D* d, const std::vector<double>& o);
+// Draws the commands in `o` onto the canvas of `d` via native Skia Graphite on
+// Dawn (falling back to ThorVG only if Graphite is unavailable). Nothing is
+// drawn if `o` is empty. The canvas is cleared first when o[0] is nonzero.
+void sketch_draw(Stage& s, Canvas2D* d, const std::vector<double>& o);
 // Rasterizes a 2D sketch's paint commands `o` onto a CPU RGBA buffer (longest
 // side capped at `maxSide` px) so script queries can read live sketch layers.
 // `d` may be null for headless rasterization without a stage canvas.

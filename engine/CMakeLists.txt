@@ -152,7 +152,13 @@ else()
     d3d12 d3d11 dxgi dxguid onecore_apiset user32 gdi32 shlwapi ws2_32 winmm ole32 opengl32 dwrite)
 endif()
 add_library(skia_libraries INTERFACE)
-target_link_libraries(skia_libraries INTERFACE ${SKIA}/out/path/libpathops.a ${SKIA}/out/path/libskia.a)
+target_link_libraries(skia_libraries INTERFACE
+  ${SKIA}/out/graphite_dawn/libpathops.a
+  ${SKIA}/out/graphite_dawn/libskia.a)
+if(APPLE)
+  target_link_libraries(skia_libraries INTERFACE
+    "-framework CoreText" "-framework CoreGraphics" "-framework CoreFoundation" "-framework ApplicationServices")
+endif()
 
 # ---- Sanitizers: ASan + UBSan (opt-in).  ./build.sh sanitize, or cmake -DMOTOLII_SANITIZE=ON.
 option(MOTOLII_SANITIZE "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
@@ -309,14 +315,15 @@ add_library(motolii_gpu STATIC
   gpu/compute_interop.cpp
   gpu/dawn_host.cpp
   gpu/dawn_pass.cpp
-  gpu/shared_image.cpp)
+  gpu/shared_image.cpp
+  gpu/skia_graphite.cpp)
 set_source_files_properties(gpu/compute_interop.cpp PROPERTIES
   INCLUDE_DIRECTORIES "${FILAMENT}/filament/src;${FILAMENT}/filament/include;${FILAMENT}/filament/backend/include;${FILAMENT}/libs/filabridge/include;${FILAMENT}/libs/filaflat/include;${FILAMENT}/libs/utils/include;${FILAMENT}/libs/math/include;${FILAMENT}/out/wgpu/filament/src/generated")
 # Filament's backend libraries are built with -fno-rtti; match it for the
 # WebGPUPlatform subclass in dawn_host.cpp.
 set_source_files_properties(gpu/dawn_host.cpp PROPERTIES
   COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/GR-,-fno-rtti>")
-target_link_libraries(motolii_gpu PUBLIC motolii_flags filament_libraries)
+target_link_libraries(motolii_gpu PUBLIC motolii_flags filament_libraries skia_libraries)
 if(APPLE AND EXISTS ${THIRD_PARTY}/angle/libEGL.dylib AND EXISTS ${THIRD_PARTY}/angle/libGLESv2.dylib)
   target_compile_definitions(motolii_gpu PRIVATE MOTOLII_HAS_ANGLE=1)
   target_include_directories(motolii_gpu PRIVATE ${THIRD_PARTY}/angle/include)
@@ -490,6 +497,7 @@ add_library(motolii_stage_canvas STATIC
   stage/canvas/canvas_renderables.cpp
   stage/canvas/canvas_shape.cpp
   stage/canvas/canvas_sketch.cpp
+  stage/canvas/canvas_sketch_graphite.cpp
   stage/canvas/canvas_type.cpp
   stage/canvas/image_pixels.cpp)
 target_link_libraries(motolii_stage_canvas PUBLIC motolii_flags motolii_base motolii_community_css motolii_community_absent_motion motolii_gpu motolii_shelf motolii_stage_render motolii_community_script_runner)

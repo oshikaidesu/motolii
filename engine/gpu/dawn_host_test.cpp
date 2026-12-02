@@ -7,11 +7,22 @@
 #include <gtest/gtest.h>
 #include <webgpu/webgpu.h>
 
+#include <include/core/SkCanvas.h>
+#include <include/core/SkFont.h>
+#include <include/core/SkPaint.h>
+#include <include/core/SkPath.h>
+#include <include/core/SkPathBuilder.h>
+#include <include/effects/SkGradient.h>
+
+#include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
 #include "gpu/dawn_pass.h"
+#include "gpu/shared_image.h"
+#include "gpu/skia_graphite.h"
 
 namespace motolii {
 namespace {
@@ -174,6 +185,78 @@ struct Solid { color: vec4f };
   wgpuTextureRelease(out_color);
   wgpuTextureRelease(over_color);
   wgpuTextureRelease(base_color);
+}
+
+TEST(DawnHost, SkiaGraphiteOnDawnZeroCopy1080p) {
+  auto host = DawnHost::create();
+  ASSERT_NE(host, nullptr);
+  auto skia = SkiaGraphiteHost::create(*host);
+  ASSERT_NE(skia, nullptr);
+
+  auto img = SharedImage::create(*host, 1920, 1080, SharedImageFormat::BGRA8);
+  ASSERT_NE(img, nullptr);
+
+  auto draw_frame = [&](int frame) {
+    return skia->draw(*img, [&](SkCanvas& c) {
+      c.clear(SkColorSetARGB(255, 16, 20, 32));
+      SkPaint grad;
+      const SkPoint pts[2] = {{0.f, 0.f}, {1920.f, 0.f}};
+      const SkColor4f cols[2] = {
+          SkColor4f::FromColor(SkColorSetARGB(255, 240, 40, 80)),
+          SkColor4f::FromColor(SkColorSetARGB(255, 30, 140, 250)),
+      };
+      grad.setShader(SkShaders::LinearGradient(
+          pts, SkGradient(SkGradient::Colors(cols, SkTileMode::kClamp), {})));
+      c.drawRect(SkRect::MakeXYWH(0.f, 0.f, 1920.f, 540.f), grad);
+
+      SkPaint ring;
+      ring.setAntiAlias(true);
+      ring.setStyle(SkPaint::kStroke_Style);
+      ring.setStrokeWidth(18.f);
+      ring.setColor(SkColorSetARGB(255, 255, 220, 60));
+      c.drawCircle(960.f, 540.f, 220.f + (float)(frame % 30), ring);
+
+      if (auto tf = skia->typeface("")) {
+        SkFont font(tf, 64.f);
+        SkPaint tp;
+        tp.setAntiAlias(true);
+        tp.setColor(SK_ColorWHITE);
+        c.drawString("SKIA GRAPHITE ON DAWN", 520.f, 900.f, font, tp);
+      }
+    });
+  };
+
+  ASSERT_TRUE(draw_frame(0));
+  std::vector<uint8_t> rgba(1920u * 1080u * 4u, 0);
+  ASSERT_TRUE(host->readback_rgba8(img->dawn_texture(), 1920, 1080, rgba.data()));
+
+  // Top-left must be crimson-red from the linear gradient.
+  const size_t tl = (100u * 1920u + 40u) * 4u;
+  EXPECT_GT(rgba[tl + 0], 210);
+  EXPECT_LT(rgba[tl + 2], 100);
+  // Top-right must be bright blue from the linear gradient.
+  const size_t tr = (100u * 1920u + 1880u) * 4u;
+  EXPECT_LT(rgba[tr + 0], 80);
+  EXPECT_GT(rgba[tr + 2], 210);
+  // Bottom-left must be dark slate background.
+  const size_t bl = (980u * 1920u + 40u) * 4u;
+  EXPECT_LT(rgba[bl + 0], 40);
+  EXPECT_LT(rgba[bl + 1], 40);
+
+  // Measure steady-state 1080p Skia Graphite GPU frame time (60 frames).
+  constexpr int kFrames = 60;
+  const auto t0 = std::chrono::steady_clock::now();
+  for (int i = 1; i <= kFrames; ++i) ASSERT_TRUE(draw_frame(i));
+  host->wait_idle();
+  const double ms =
+      std::chrono::duration<double, std::milli>(
+          std::chrono::steady_clock::now() - t0)
+          .count() /
+      kFrames;
+  std::fprintf(stderr,
+               "[Skia Graphite on Dawn 1080p SharedImage] %.3f ms/frame (%.0f FPS)\n",
+               ms, 1000.0 / ms);
+  EXPECT_LT(ms, 8.0);
 }
 
 }  // namespace

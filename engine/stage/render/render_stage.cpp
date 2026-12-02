@@ -196,6 +196,7 @@ void close_stage(Stage& s) {
   if (s.edgeDrop) s.edgeDrop(s), s.edgeDrop = nullptr;
   if (s.pointsDrop) s.pointsDrop(s), s.pointsDrop = nullptr;
   if (s.solidsDrop) s.solidsDrop(s), s.solidsDrop = nullptr;
+  s.skia.reset();
   if (s.iblPrefilter) {
     delete s.iblPrefilter;
     s.iblPrefilter = nullptr;

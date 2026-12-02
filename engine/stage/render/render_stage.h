@@ -37,6 +37,7 @@
 
 #include "gpu/angle_host.h"
 #include "gpu/dawn_host.h"
+#include "gpu/skia_graphite.h"
 #include "gpu/dawn_pass.h"
 #include "gpu/shared_image.h"
 
@@ -109,6 +110,7 @@ struct Stage {
   int w, h;
   std::shared_ptr<DawnHost> dawn;
   std::shared_ptr<AngleHost> angle;
+  std::shared_ptr<SkiaGraphiteHost> skia;
   filament::Engine* engine;
   WGPUDevice dawn_device() const { return dawn ? dawn->device() : nullptr; }
   WGPUInstance dawn_instance() const {
@@ -118,6 +120,10 @@ struct Stage {
   AngleHost* ensure_angle() {
     if (!angle) angle = AngleHost::create();
     return angle.get();
+  }
+  SkiaGraphiteHost* ensure_skia() {
+    if (!skia && dawn) skia = SkiaGraphiteHost::create(*dawn);
+    return skia.get();
   }
   filament::Renderer* renderer;
   filament::Scene* scene;

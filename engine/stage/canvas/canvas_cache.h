@@ -192,6 +192,8 @@ struct Canvas2D {
   int sketchAt = -1;
   // The ThorVG scene the sketch's paints are added to. Driver thread only.
   tvg::Scene* sketchScene = nullptr;
+  // Coordinate scale from sketch pixels into `target` texture pixels (Skia Graphite).
+  float sketchScale = 1.f;
   // ThorVG's name and path of the font the sketch's text is set in, plus a
   // lazily resolved fallback font for CJK / non-ASCII glyphs.
   std::string sketchFont;

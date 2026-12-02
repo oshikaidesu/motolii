@@ -206,7 +206,7 @@ void cache_draw(Stage& s, Canvas2D* d, int at, bool keep, bool hasLook,
                 const std::filesystem::path& file, int age,
                 const std::vector<double>* paints = nullptr) {
   if (paints)
-    sketch_draw(d, *paints), d->targetAt = at;
+    sketch_draw(s, d, *paints), d->targetAt = at;
   else if (d->redraw)
     d->redraw(at), d->canvas->update(), d->canvas->draw(true),
         d->stale = true, d->canvas->sync(), d->targetAt = at;

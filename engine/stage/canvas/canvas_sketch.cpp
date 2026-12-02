@@ -1,4 +1,5 @@
 #include "stage/canvas/canvas_sketch.h"
+#include "stage/canvas/canvas_sketch_graphite.h"
 
 #include <math/mat4.h>
 #include <math/vec3.h>
@@ -397,8 +398,12 @@ void sketch_replay(
 
 }  // namespace
 
-void sketch_draw(Canvas2D* d, const std::vector<double>& o) {
+void sketch_draw(Stage& s, Canvas2D* d, const std::vector<double>& o) {
   if (o.empty()) return;
+  if (sketch_draw_graphite(s, d, o)) {
+    d->stale = true;
+    return;
+  }
   d->sketchScene->remove();
   sketch_replay(
       d, o, true,
@@ -483,7 +488,8 @@ Canvas2D* sketch_canvas(Stage& s, std::shared_ptr<Script> run,
         d->sketchScene = tvg::Scene::gen();
         // Paint coordinates are in the sketch canvas's own pixels, and
         // pixelDensity(2) gives it twice as many pixels as its width says.
-        d->sketchScene->scale(fit / run->density());
+        d->sketchScale = fit / run->density();
+        d->sketchScene->scale(d->sketchScale);
         d->sketchLines = std::make_shared<std::map<int, double>>();
         for (const int line : run->lines()) (*d->sketchLines)[line] = 1.0;
         d->sketchRun = run;
@@ -529,6 +535,7 @@ Canvas2D* sketch_texture(Stage& s, Script* run, const std::string& fontFile,
           d->sketchFont =
               std::filesystem::path(fontFile).stem().generic_string();
         d->sketchScene = tvg::Scene::gen();
+        d->sketchScale = 1.f;
         d->sketch = [run, d, pic](int at, int had) {
           std::vector<double> o = run->paints(at, had, pic);
           sketch_bitmaps(d, run, o);
