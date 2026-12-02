@@ -196,7 +196,7 @@ std::string isf_file(const std::string& asked) {
                 ":" + std::to_string(vsSize);
   }
   const std::string key =
-      "isf 19|" + file + "|" +
+      "isf 20|" + file + "|" +
       std::to_string((long long)when.time_since_epoch().count()) + "|" +
       std::to_string(size) + vsStamp;
   // What each file, as it is now, became: its last good output, or "" if it
