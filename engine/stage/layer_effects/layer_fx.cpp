@@ -481,7 +481,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     clear.clearColor = {0, 0, 0, 0}, clear.clear = true, clear.discard = true;
     s.renderer->setClearOptions(clear);
     v->setRenderTarget(target);
-    s.renderer->render(v);
+    filament_render_offscreen(s, v);
     v->setRenderTarget(was);
     s.renderer->setClearOptions(clearWas);
   };
@@ -696,9 +696,9 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
 
   if (!useFlat && !headIsOpaqueGenerator) {
     renderLayer(st.target);
-    // Ensure Filament's driver thread submits the 3D layer pass before direct
-    // Dawn/ANGLE passes consume st.shotSlot->shared on the render thread.
-    if (usesDirectDawn) s.engine->flushAndWait();
+    // Sync only Filament's CPU submit (wgpuQueueSubmit, 0 ms GPU wait) before
+    // Dawn/ANGLE passes consume st.shotSlot->shared via GPU SharedFence.
+    if (usesDirectDawn) filament_sync_submit(s);
   }
   const bool wantHdr = !st.hasExternalSteps();
   PooledLayerSlot* scratchSlot =
@@ -763,7 +763,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       case PlanStep::FlatBlit:
         screen_blit_flat(s, cur, destRt, w, h, owner->flatRect, owner->flatWash,
                          /*toLinear=*/false);
-        if (usesDirectDawn) s.engine->flushAndWait();
+        if (usesDirectDawn) filament_sync_submit(s);
         break;
       case PlanStep::ToLinear:
         if (usesDirectDawn && curSh && destSh) {
@@ -975,90 +975,131 @@ void thing_fx_off(Stage& s, ThingFx& e) {
 
 void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
                    ScreenNumbers numbers, ScreenTextures textures) {
-  bool hasExternal = false;
+  bool hasRack = false;
   for (const std::string& entry : script_files(files)) {
-    if (fx_is_external_step(fx_kind(entry))) {
-      hasExternal = true;
+    const FxKind k = fx_kind(entry);
+    if (fx_is_external_step(k) || k == FxKind::Isf) {
+      hasRack = true;
       break;
     }
   }
-  if (!hasExternal) {
+  if (!hasRack) {
     screen_effects(s, st, files, std::move(numbers), std::move(textures));
     return;
   }
   if (st.files == files) return;
   s.over = nullptr;
+  s.vizOver = nullptr;
   s.drawTarget = nullptr;
   s.view->setRenderTarget(nullptr);
   thing_effects(s, st, files);
   if (st.rack.empty()) return;
   if (!st.shot) {
-    st.shot = screen_texture(s);
-    st.depth = Texture::Builder()
-                   .width((uint32_t)s.w)
-                   .height((uint32_t)s.h)
-                   .levels(1)
-                   .usage(Texture::Usage::DEPTH_ATTACHMENT |
-                          Texture::Usage::SAMPLEABLE)
-                   .format(Texture::InternalFormat::DEPTH32F)
-                   .build(*s.engine);
-    st.target = RenderTarget::Builder()
-                    .texture(RenderTarget::AttachmentPoint::COLOR, st.shot)
-                    .texture(RenderTarget::AttachmentPoint::DEPTH, st.depth)
-                    .build(*s.engine);
+    st.shotSlot =
+        screen_pool_acquire_layer(s, (uint32_t)s.w, (uint32_t)s.h, true, false);
+    if (st.shotSlot) {
+      st.shot = st.shotSlot->tex;
+      st.depth = screen_pool_depth(s, (uint32_t)s.w, (uint32_t)s.h);
+      st.target = st.shotSlot->depthTarget ? st.shotSlot->depthTarget
+                                           : st.shotSlot->colorTarget;
+    } else {
+      st.shot = screen_texture(s);
+      st.depth = Texture::Builder()
+                     .width((uint32_t)s.w)
+                     .height((uint32_t)s.h)
+                     .levels(1)
+                     .usage(Texture::Usage::DEPTH_ATTACHMENT |
+                            Texture::Usage::SAMPLEABLE)
+                     .format(Texture::InternalFormat::DEPTH32F)
+                     .build(*s.engine);
+      st.target = RenderTarget::Builder()
+                      .texture(RenderTarget::AttachmentPoint::COLOR, st.shot)
+                      .texture(RenderTarget::AttachmentPoint::DEPTH, st.depth)
+                      .build(*s.engine);
+    }
   }
-  for (int k = 0; k < 2; ++k)
-    if (!st.between[k])
-      st.between[k] = screen_texture(s),
-      st.betweenTarget[k] =
-          RenderTarget::Builder()
-              .texture(RenderTarget::AttachmentPoint::COLOR, st.between[k])
-              .build(*s.engine);
   s.view->setRenderTarget(st.target);
   s.drawTarget = st.shot;
-  s.over = [&s, &st, numbers, textures] {
+  // Optional Filament depth pre-pass runs inside Filament's frame.
+  s.over = [&s, &st] {
+    if (!st.needsDepth() || !st.depth) return;
+    const uint32_t w = (uint32_t)s.w, h = (uint32_t)s.h;
+    if (!st.depthView) {
+      st.depthColor = Texture::Builder()
+                          .width(w)
+                          .height(h)
+                          .levels(1)
+                          .usage(Texture::Usage::COLOR_ATTACHMENT)
+                          .format(Texture::InternalFormat::RGBA8)
+                          .build(*s.engine);
+      st.depthTarget =
+          RenderTarget::Builder()
+              .texture(RenderTarget::AttachmentPoint::COLOR, st.depthColor)
+              .texture(RenderTarget::AttachmentPoint::DEPTH, st.depth)
+              .build(*s.engine);
+      st.depthView = s.engine->createView();
+      st.depthView->setScene(s.scene);
+      st.depthView->setPostProcessingEnabled(false);
+      st.depthView->setShadowingEnabled(false);
+      st.depthView->setVisibleLayers(0xFF, 0xFF);
+      st.depthView->setRenderTarget(st.depthTarget);
+    }
+    st.depthView->setCamera(&s.view->getCamera());
+    st.depthView->setViewport(s.view->getViewport());
+    s.renderer->render(st.depthView);
+  };
+  // Viz Compositor phase: executes outside Filament's beginFrame/endFrame after
+  // zero-stall CPU submit sync, passing SharedImages directly via SharedFence.
+  s.vizOver = [&s, &st, numbers, textures] {
     screen_frame_begin(s);
     for (const auto& plugin : st.rack)
       if (plugin) plugin->refresh(s);
     const uint32_t w = (uint32_t)s.w, h = (uint32_t)s.h;
-    if (st.needsDepth() && st.depth) {
-      if (!st.depthView) {
-        st.depthColor = Texture::Builder()
-                            .width(w)
-                            .height(h)
-                            .levels(1)
-                            .usage(Texture::Usage::COLOR_ATTACHMENT)
-                            .format(Texture::InternalFormat::RGBA8)
-                            .build(*s.engine);
-        st.depthTarget =
-            RenderTarget::Builder()
-                .texture(RenderTarget::AttachmentPoint::COLOR, st.depthColor)
-                .texture(RenderTarget::AttachmentPoint::DEPTH, st.depth)
-                .build(*s.engine);
-        st.depthView = s.engine->createView();
-        st.depthView->setScene(s.scene);
-        st.depthView->setPostProcessingEnabled(false);
-        st.depthView->setShadowingEnabled(false);
-        st.depthView->setVisibleLayers(0xFF, 0xFF);
-        st.depthView->setRenderTarget(st.depthTarget);
-      }
-      st.depthView->setCamera(&s.view->getCamera());
-      st.depthView->setViewport(s.view->getViewport());
-      s.renderer->render(st.depthView);
+    if (!st.outSlot || st.outSlot->w != w || st.outSlot->h != h) {
+      if (st.outSlot) screen_pool_release_layer(s, st.outSlot);
+      st.outSlot = screen_pool_acquire_layer(s, w, h, false, false);
+      st.between[0] = st.outSlot ? st.outSlot->tex : nullptr;
+      st.betweenTarget[0] = st.outSlot ? st.outSlot->colorTarget : nullptr;
     }
+    PooledLayerSlot* scratch =
+        st.rack.size() > 1 ? screen_pool_acquire_layer(s, w, h, false, false)
+                           : nullptr;
     Texture* cur = st.shot;
+    SharedImage* curShared =
+        st.shotSlot ? st.shotSlot->shared.get() : nullptr;
     for (size_t idx = 0; idx < st.rack.size(); ++idx) {
       FxPlugin* plugin = st.rack[idx].get();
       if (!plugin) continue;
       const bool last = idx + 1 == st.rack.size();
-      const int slot = cur == st.between[0] ? 1 : 0;
-      RenderTarget* destRt = last ? s.out : st.betweenTarget[slot];
-      Texture* destTex = last ? nullptr : st.between[slot];
+      const bool directToOut =
+          last && s.outShared && !s.vizLastly && !plugin->caps().wantsBottomLeft;
+      PooledLayerSlot* dstSlot =
+          ((st.rack.size() - idx) % 2 == 1 || !scratch) ? st.outSlot : scratch;
+      RenderTarget* destRt =
+          directToOut ? s.out : (dstSlot ? dstSlot->colorTarget : s.out);
+      SharedImage* destShared =
+          directToOut ? s.outShared
+                      : (dstSlot ? dstSlot->shared.get() : s.outShared);
       plugin->process(FxProcessContext{
           s, st, cur, st.depth, destRt, w, h, numbers, textures, nullptr,
-          math::mat4{}, true});
-      cur = destTex;
+          math::mat4{}, true, curShared, destShared});
+      if (!plugin->caps().wantsBottomLeft && !last) {
+        filament_sync_submit(s);
+      }
+      cur = directToOut ? nullptr : (dstSlot ? dstSlot->tex : nullptr);
+      curShared = destShared;
     }
+    // Present to Live SharedImage directly when needed (vertex UV absorbs
+    // BottomLeft in 1 pass with zero extra copy). Export & desk placement
+    // consume `s.vizOut` directly with zero extra passes.
+    if (curShared && s.outShared && !s.vizLastly && curShared != s.outShared) {
+      screen_copy_shared(s, *curShared, *s.outShared,
+                         SharedImageOrigin::TopLeft);
+      s.vizOut = s.outShared;
+    } else {
+      s.vizOut = curShared;
+    }
+    if (scratch) screen_pool_release_layer(s, scratch);
   };
 }
 

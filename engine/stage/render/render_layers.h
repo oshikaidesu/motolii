@@ -100,6 +100,24 @@ filament::Camera* god_view(Stage& s, bool on);
 // moved to that time for the next frame drawn.
 void time_is(Stage& s, double seconds);
 
+// Renders an offscreen View on Filament: uses Renderer::render() if currently
+// inside beginFrame/endFrame, otherwise Renderer::renderStandaloneView() which
+// immediately flushes/submits the Dawn command buffer without a GPU stall.
+void filament_render_offscreen(Stage& s, filament::View* view);
+
+// Waits ONLY for Filament's CPU driver thread (FEngine::loop) to finish
+// submitting preceding Dawn commands (0 ms GPU wait, zero flushAndWait stall).
+void filament_sync_submit(Stage& s);
+
+// Runs per-layer pre-passes (backdropRead, once, before) outside Filament's
+// main beginFrame/endFrame so Dawn/ANGLE layer effects execute with zero GPU
+// stalls and zero FEngine::loop races.
+void stage_run_pre_passes(Stage& s);
+
+// Runs Viz Compositor passes (vizOver, vizLastly) after Filament submits its
+// main frame, keeping Dawn/ANGLE/ThorVG strictly outside Filament's frame.
+void stage_run_viz(Stage& s);
+
 // Begins a frame (Filament's beginFrame). Returns false if this frame is to be
 // skipped. Filament uploads material parameters when a frame begins, so the
 // view-projection matrix of each matte's camera is set just before. Nothing

@@ -18,7 +18,9 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 
+#include "gpu/shared_image.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -33,7 +35,7 @@ struct Live {
   void* buffer[N] = {};
   void* handle[N] = {};
   uint32_t w = 0, h = 0;
-  WGPUSharedTextureMemory lent[N] = {};
+  std::shared_ptr<SharedImage> sharedImg[N];
   WGPUTexture shared[N] = {};
   filament::Texture* seen[N] = {};
   filament::RenderTarget* target[N] = {};
@@ -49,6 +51,7 @@ struct Live {
   // Up to N - 1 frames may run in flight so CPU and GPU overlap cleanly.
   struct InFlight {
     filament::Fence* fence = nullptr;
+    std::shared_ptr<std::atomic<bool>> dawnDone;
     int mainSlot = -1;
     int deskSlot = -1;
   };
@@ -102,6 +105,7 @@ void* live_front(Live* l);
 // still holds one keeps it).
 bool live_buffers(Live* l);
 WGPUSharedTextureMemory live_share(Live* l, int i, void* device);
+void* live_surface(Live* l, int i);
 void live_unshare(Live* l);
 
 }  // namespace motolii

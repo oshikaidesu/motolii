@@ -75,6 +75,7 @@ constexpr std::array kOptionalFeatures = {
     wgpu::FeatureName::Float32Blendable,
     wgpu::FeatureName::TextureComponentSwizzle,
     wgpu::FeatureName::IndirectFirstInstance,
+    wgpu::FeatureName::ImplicitDeviceSynchronization,
 #if defined(__APPLE__)
     wgpu::FeatureName::SharedTextureMemoryIOSurface,
     wgpu::FeatureName::SharedFenceMTLSharedEvent,
@@ -338,7 +339,7 @@ WGPUTexture DawnHost::create_texture(uint32_t w, uint32_t h,
 }
 
 bool DawnHost::readback_rgba8(WGPUTexture texture, uint32_t w, uint32_t h,
-                              uint8_t* out_rgba) const {
+                              uint8_t* out_rgba, bool flip_y) const {
   if (!impl_ || !impl_->device || !impl_->queue || !texture || !w || !h ||
       !out_rgba)
     return false;
@@ -385,7 +386,8 @@ bool DawnHost::readback_rgba8(WGPUTexture texture, uint32_t w, uint32_t h,
   const bool bgra = (fmt == WGPUTextureFormat_BGRA8Unorm ||
                      fmt == WGPUTextureFormat_BGRA8UnormSrgb);
   for (uint32_t y = 0; y < h; ++y) {
-    const uint8_t* row = ptr + (size_t)y * bpr;
+    const uint32_t src_y = flip_y ? (h - 1u - y) : y;
+    const uint8_t* row = ptr + (size_t)src_y * bpr;
     uint8_t* out_row = out_rgba + (size_t)y * w * 4;
     if (!bgra) {
       std::memcpy(out_row, row, (size_t)w * 4);

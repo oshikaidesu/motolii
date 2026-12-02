@@ -14,8 +14,8 @@
 #include <cstdint>
 #include <initializer_list>
 
-#include "gpu/gpu_interop.h"
 #include "stage/effects/screen_fx.h"
+#include "stage/effects/screen_pool.h"
 #include "stage/render/render_layers.h"
 #include "stage/render/render_stage.h"
 
@@ -32,21 +32,16 @@ namespace {
 // Draws the editing overlay on top of the frame in buffer i of the editing
 // window's Live.
 //
-// ThorVG draws into the same buffer after Filament has finished, without
-// clearing it, on the same device and queue (the approach canvas.h uses). The
-// overlay has a half-transparent cover over the area outside the stage, then
-// for the selected layer its outline, four corner handles, a rotation handle,
-// and the pivot, and a thin outline for the layer under the pointer. It
-// reproduces what stage_view.dart used to draw in the app.
+// ThorVG draws directly on DawnHost into buffer i after Filament has submitted
+// (zero CPU GPU-wait, zero interop::on_driver), without clearing existing
+// pixels.
 void desk_marks(Stage& s, Live* l, int i) {
+  if (!s.dawn || !l || !l->shared[i]) return;
   const auto k = s.desk;
-
-  void *device = s.dawn_device() ? (void*)s.dawn_device()
-                                 : interop::device(s.engine),
-       *instance = s.dawn_instance() ? (void*)s.dawn_instance()
-                                     : interop::instance(s.engine);
+  void* device = (void*)s.dawn_device();
+  void* instance = (void*)s.dawn_instance();
   const int s_w = s.w, s_h = s.h;
-  interop::on_driver(s.engine, [l, i, k, device, instance, s_w, s_h] {
+  {
     auto& canvas = reinterpret_cast<tvg::WgCanvas*&>(l->marks[i]);
     if (!canvas) {
       // Same as canvas.h. Initialization is reference counted, so once is
@@ -266,12 +261,32 @@ void desk_marks(Stage& s, Live* l, int i) {
     // replacing it (target type 2, thorvg_over.patch).
     canvas->draw(true);
     canvas->sync();
-  });
+  }
+}
+
+std::shared_ptr<std::atomic<bool>> queue_dawn_done(Stage& s) {
+  auto done = std::make_shared<std::atomic<bool>>(false);
+  if (!s.dawn_queue()) {
+    done->store(true, std::memory_order_release);
+    return done;
+  }
+  auto* holder = new std::shared_ptr<std::atomic<bool>>(done);
+  WGPUQueueWorkDoneCallbackInfo info{};
+  info.mode = WGPUCallbackMode_AllowProcessEvents;
+  info.callback = [](WGPUQueueWorkDoneStatus, WGPUStringView, void* u1, void*) {
+    auto* p = static_cast<std::shared_ptr<std::atomic<bool>>*>(u1);
+    (*p)->store(true, std::memory_order_release);
+    delete p;
+  };
+  info.userdata1 = holder;
+  wgpuQueueOnSubmittedWorkDone(s.dawn_queue(), info);
+  return done;
 }
 
 }  // namespace
 
 Live* live_open(Stage& s, uint32_t w, uint32_t h) {
+  if (!s.dawn) return nullptr;
   Live* l = new Live;
   if (!w) w = (uint32_t)s.w, h = (uint32_t)s.h;
   l->w = w, l->h = h;
@@ -280,28 +295,17 @@ Live* live_open(Stage& s, uint32_t w, uint32_t h) {
     delete l;
     return nullptr;
   }
-  Engine* engine = s.engine;
-  interop::on_driver(engine, [l, engine, w, h] {
-    for (int i = 0; i < Live::N; ++i) {
-      l->lent[i] = live_share(l, i, interop::device(engine));
-      if (!l->lent[i]) continue;
-      WGPUTextureDescriptor as{};
-      as.size = {w, h, 1};
-      as.format = WGPUTextureFormat_BGRA8Unorm;
-      as.usage =
-          WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
-      as.dimension = WGPUTextureDimension_2D;
-      as.mipLevelCount = 1;
-      as.sampleCount = 1;
-      l->shared[i] = wgpuSharedTextureMemoryCreateTexture(l->lent[i], &as);
-      if (!l->shared[i]) continue;
-      // Access stays open while the stage is live. On macOS this locks nothing.
-      WGPUSharedTextureMemoryBeginAccessDescriptor lend{};
-      lend.initialized = false;
-      wgpuSharedTextureMemoryBeginAccess(l->lent[i], l->shared[i], &lend);
-    }
-  });
-  s.engine->flushAndWait();
+  for (int i = 0; i < Live::N; ++i) {
+    WGPUSharedTextureMemory mem = live_share(l, i, (void*)s.dawn_device());
+    if (!mem) continue;
+    auto img = SharedImage::wrap_shared_memory(
+        *s.dawn, mem, w, h, SharedImageFormat::BGRA8, live_surface(l, i));
+    if (!img) continue;
+    WGPUTexture tex = img->begin_dawn(false);
+    if (!tex) continue;
+    l->sharedImg[i] = std::shared_ptr<SharedImage>(std::move(img));
+    l->shared[i] = tex;
+  }
   for (int i = 0; i < Live::N; ++i) {
     if (!l->shared[i]) {
       live_close(s, l);
@@ -327,82 +331,80 @@ Live* live_open(Stage& s, uint32_t w, uint32_t h) {
 
 void live_close(Stage& s, Live* l) {
   if (!l) return;
-  s.engine->flushAndWait();
-  interop::on_driver(s.engine, [l] {
-    for (void* c : l->marks) delete reinterpret_cast<tvg::WgCanvas*>(c);
-  });
-  for (int i = 0; i < Live::N; ++i) {
-    if (l->target[i]) s.engine->destroy(l->target[i]);
-    if (l->seen[i]) s.engine->destroy(l->seen[i]);
+  if (s.engine) s.engine->flushAndWait();
+  if (s.dawn) s.dawn->wait_idle();
+  for (void*& c : l->marks) {
+    delete reinterpret_cast<tvg::WgCanvas*>(c);
+    c = nullptr;
   }
-  s.engine->flushAndWait();
-  interop::on_driver(s.engine, [l] {
-    for (int i = 0; i < Live::N; ++i) {
-      if (l->lent[i] && l->shared[i]) {
-        WGPUSharedTextureMemoryEndAccessState ended{};
-        wgpuSharedTextureMemoryEndAccess(l->lent[i], l->shared[i], &ended);
-        wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
-      }
-      if (l->shared[i]) wgpuTextureRelease(l->shared[i]);
-      if (l->lent[i]) wgpuSharedTextureMemoryRelease(l->lent[i]);
-    }
-  });
-  s.engine->flushAndWait();
+  for (int i = 0; i < Live::N; ++i) {
+    if (l->target[i]) s.engine->destroy(l->target[i]), l->target[i] = nullptr;
+    if (l->seen[i]) s.engine->destroy(l->seen[i]), l->seen[i] = nullptr;
+  }
+  if (s.engine) s.engine->flushAndWait();
+  for (int i = 0; i < Live::N; ++i) {
+    l->sharedImg[i].reset();
+    l->shared[i] = nullptr;
+  }
   live_unshare(l);
   for (int i = 0; i < l->flightCount; ++i) {
     auto& f = l->flight[(l->flightHead + i) % Live::MAX_FLIGHT];
     if (f.fence) s.engine->destroy(f.fence), f.fence = nullptr;
+    f.dawnDone.reset();
   }
   l->flightCount = 0;
   delete l;
 }
 
 void live_draw(Stage& s, Live* l) {
-  interop::begin_frame();
   Live* desk = l->desk && s.desk.w ? l->desk : nullptr;
-  // A full-screen effect reads the whole frame, so the stage is drawn the way
-  // an exported video frame is drawn -- into an offscreen comp-sized target --
-  // and then placed in the editing window where the stage lies. This is the
-  // usual post-processing arrangement: render the scene into an offscreen
-  // target, apply the effect to that, then present.
-  //
-  // A per-layer effect does not need this: its own image is drawn ahead of the
-  // frame (see s.before / layer_fx.h), and the result is a sheet in the scene.
-  // So in the editor it draws straight into the desk, the same path as a plain
-  // layer, and what falls outside the comp frame is kept rather than clipped at
-  // the comp buffer's edge (the desk shows off-stage; see render_stage.h).
-  // Export has no desk, so `placed` is false there and the comp target is used
-  // either way -- its frame is the comp, as it should be.
-  const bool placed = desk && s.over;
+  const bool hasOver = (s.over != nullptr || s.vizOver != nullptr);
+  const bool placed = desk && hasOver;
   s.out = desk && !placed ? desk->target[desk->next] : l->target[l->next];
+  s.outShared = desk && !placed ? desk->sharedImg[desk->next].get()
+                                : l->sharedImg[l->next].get();
   if (desk && !placed) desk_lay(s, true);
-  // The texture the views draw into, for a view that reads what is beneath it
-  // (see render.h).
   Texture* const wasInto = s.drawTarget;
-  if (!s.over)
+  if (!hasOver)
     s.drawTarget = desk && !placed ? desk->seen[desk->next] : l->seen[l->next];
   if (placed) {
     const int i = l->next, j = desk->next;
-    const int at[4] = {
-        (int)std::lround(s.desk.x),
-        (int)std::lround((double)s.desk.h - s.desk.y - s.h * s.desk.scale),
-        (int)std::lround(s.w * s.desk.scale),
-        (int)std::lround(s.h * s.desk.scale)};
-    s.lastly = [&s, l, desk, i, j, at] {
-      screen_place(s, l->seen[i], desk->target[j], s.desk.w, s.desk.h, at);
-    };
+    if (s.vizOver) {
+      const int atTopLeft[4] = {(int)std::lround(s.desk.x),
+                                (int)std::lround(s.desk.y),
+                                (int)std::lround(s.w * s.desk.scale),
+                                (int)std::lround(s.h * s.desk.scale)};
+      s.vizLastly = [&s, desk, j, atTopLeft] {
+        if (s.vizOut && desk->sharedImg[j]) {
+          screen_copy_shared(s, *s.vizOut, *desk->sharedImg[j],
+                             SharedImageOrigin::TopLeft, atTopLeft);
+        }
+      };
+    } else {
+      const int at[4] = {
+          (int)std::lround(s.desk.x),
+          (int)std::lround((double)s.desk.h - s.desk.y - s.h * s.desk.scale),
+          (int)std::lround(s.w * s.desk.scale),
+          (int)std::lround(s.h * s.desk.scale)};
+      s.lastly = [&s, l, desk, i, j, at] {
+        screen_place(s, l->seen[i], desk->target[j], s.desk.w, s.desk.h, at);
+      };
+    }
   }
-  // With a full-screen effect the stage draws to its own texture and the effect
-  // draws to this one (see screen_fx.h).
-  if (!s.over) {
+  if (!hasOver) {
     s.view->setRenderTarget(s.out);
   }
   s.view->setBlendMode(s.transparentStage ? filament::View::BlendMode::TRANSLUCENT
                                           : filament::View::BlendMode::OPAQUE);
   draw(s, nullptr, false);
   s.lastly = nullptr;
+  s.vizLastly = nullptr;
   s.drawTarget = wasInto;
-  if (desk) desk_marks(s, desk, desk->next);
+  if (desk) {
+    // Ensure Filament submitted the frame before ThorVG draws directly on Dawn.
+    if (!s.vizOver && !placed) filament_sync_submit(s);
+    desk_marks(s, desk, desk->next);
+  }
   int deskSlot = -1;
   if (desk) {
     if (!placed) desk_lay(s, false);
@@ -411,10 +413,14 @@ void live_draw(Stage& s, Live* l) {
   }
   const int mainSlot = (desk && !placed) ? -1 : l->next;
   if (mainSlot >= 0) l->next = (l->next + 1) % Live::N;
-  // Queue a fence for this slot; live_ready drains completed entries in FIFO
-  // order while up to N - 1 frames overlap on CPU/GPU.
   if (l->flightCount >= Live::MAX_FLIGHT) {
     auto& oldest = l->flight[l->flightHead];
+    if (oldest.dawnDone) {
+      while (!oldest.dawnDone->load(std::memory_order_acquire)) {
+        if (s.dawn_instance()) wgpuInstanceProcessEvents(s.dawn_instance());
+      }
+      oldest.dawnDone.reset();
+    }
     if (oldest.fence) {
       oldest.fence->wait(Fence::Mode::FLUSH);
       s.engine->destroy(oldest.fence);
@@ -427,17 +433,22 @@ void live_draw(Stage& s, Live* l) {
     --l->flightCount;
   }
   auto& slot = l->flight[(l->flightHead + l->flightCount) % Live::MAX_FLIGHT];
-  slot = {s.engine->createFence(), mainSlot, deskSlot};
+  if (s.dawn) {
+    if (!desk && !s.vizOver) filament_sync_submit(s);
+    slot = {nullptr, queue_dawn_done(s), mainSlot, deskSlot};
+  } else {
+    slot = {s.engine->createFence(), nullptr, mainSlot, deskSlot};
+    s.engine->flush();
+  }
   ++l->flightCount;
-  s.engine->flush();
-  if (!s.over) {
+  if (!hasOver) {
     s.view->setRenderTarget(nullptr);
   }
   s.out = nullptr;
+  s.outShared = nullptr;
 }
 
 void live_show(Stage& s, Live* l, Texture* frameTexture) {
-  interop::begin_frame();
   Live* desk = l->desk && s.desk.w ? l->desk : nullptr;
   if (!begins(s)) return;
   if (desk) {
@@ -452,8 +463,10 @@ void live_show(Stage& s, Live* l, Texture* frameTexture) {
     screen_place(s, frameTexture, l->target[l->next], (uint32_t)s.w,
                  (uint32_t)s.h, nullptr);
   s.renderer->endFrame();
+  s.inFilamentFrame = false;
   int deskSlot = -1;
   if (desk) {
+    filament_sync_submit(s);
     desk_marks(s, desk, desk->next);
     deskSlot = desk->next;
     desk->next = (desk->next + 1) % Live::N;
@@ -462,6 +475,12 @@ void live_show(Stage& s, Live* l, Texture* frameTexture) {
   if (mainSlot >= 0) l->next = (l->next + 1) % Live::N;
   if (l->flightCount >= Live::MAX_FLIGHT) {
     auto& oldest = l->flight[l->flightHead];
+    if (oldest.dawnDone) {
+      while (!oldest.dawnDone->load(std::memory_order_acquire)) {
+        if (s.dawn_instance()) wgpuInstanceProcessEvents(s.dawn_instance());
+      }
+      oldest.dawnDone.reset();
+    }
     if (oldest.fence) {
       oldest.fence->wait(Fence::Mode::FLUSH);
       s.engine->destroy(oldest.fence);
@@ -474,19 +493,30 @@ void live_show(Stage& s, Live* l, Texture* frameTexture) {
     --l->flightCount;
   }
   auto& slot = l->flight[(l->flightHead + l->flightCount) % Live::MAX_FLIGHT];
-  slot = {s.engine->createFence(), mainSlot, deskSlot};
+  if (s.dawn) {
+    if (!desk) filament_sync_submit(s);
+    slot = {nullptr, queue_dawn_done(s), mainSlot, deskSlot};
+  } else {
+    slot = {s.engine->createFence(), nullptr, mainSlot, deskSlot};
+    s.engine->flush();
+  }
   ++l->flightCount;
-  s.engine->flush();
 }
 
 bool live_ready(Stage& s, Live* l) {
+  if (s.dawn_instance()) wgpuInstanceProcessEvents(s.dawn_instance());
   while (l->flightCount > 0) {
     auto& f = l->flight[l->flightHead];
-    if (f.fence->wait(Fence::Mode::DONT_FLUSH, 0) !=
-        Fence::FenceStatus::CONDITION_SATISFIED)
-      break;
-    s.engine->destroy(f.fence);
-    f.fence = nullptr;
+    if (f.dawnDone) {
+      if (!f.dawnDone->load(std::memory_order_acquire)) break;
+      f.dawnDone.reset();
+    } else if (f.fence) {
+      if (f.fence->wait(Fence::Mode::DONT_FLUSH, 0) !=
+          Fence::FenceStatus::CONDITION_SATISFIED)
+        break;
+      s.engine->destroy(f.fence);
+      f.fence = nullptr;
+    }
     if (f.mainSlot >= 0) l->front = f.mainSlot, ++l->frames;
     if (Live* desk = l->desk; desk && f.deskSlot >= 0)
       desk->front = f.deskSlot, ++desk->frames;

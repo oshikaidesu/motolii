@@ -36,6 +36,11 @@ WGPUSharedTextureMemory live_share(Live* l, int i, void* device) {
   return wgpuDeviceImportSharedTextureMemory((WGPUDevice)device, &what);
 }
 
+void* live_surface(Live* l, int i) {
+  if (!l || i < 0 || i >= Live::N || !l->buffer[i]) return nullptr;
+  return (void*)CVPixelBufferGetIOSurface((CVPixelBufferRef)l->buffer[i]);
+}
+
 void live_unshare(Live* l) {
   // An app that still holds a buffer keeps it alive until it releases it.
   for (void*& b : l->buffer)

@@ -51,10 +51,12 @@ class DawnPass {
   // Draws one fullscreen pass directly onto `target` on `host.queue()`.
   // When `flip_y` is true, vertex UVs flip vertically (zero extra passes) so
   // BottomLeft OpenGL/ANGLE images sample right-side up in Dawn.
+  // Optional `viewport` `{x, y, w, h}` (top-left coordinates) restricts draw
+  // output to a sub-rectangle of `target` (e.g. editor desk placement).
   bool draw(const DawnHost& host, WGPUTexture const* inputs, int input_count,
             WGPUTexture target, const void* uniform_data = nullptr,
             uint32_t uniform_bytes = 0, bool clear_target = true,
-            bool flip_y = false) const;
+            bool flip_y = false, const int viewport[4] = nullptr) const;
 
   // Draws directly across SharedImages, handling GPU SharedFence acquire and
   // automatic Y-origin adaptation (flip_y when input/output origins differ).
@@ -62,7 +64,8 @@ class DawnPass {
       const DawnHost& host, SharedImage* const* inputs, int input_count,
       SharedImage& target, const void* uniform_data = nullptr,
       uint32_t uniform_bytes = 0, bool clear_target = true,
-      SharedImageOrigin out_origin = SharedImageOrigin::TopLeft) const;
+      SharedImageOrigin out_origin = SharedImageOrigin::TopLeft,
+      const int viewport[4] = nullptr) const;
 
  private:
   struct Impl;

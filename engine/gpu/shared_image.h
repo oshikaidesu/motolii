@@ -46,6 +46,17 @@ class SharedImage {
       SharedImageOrigin origin = SharedImageOrigin::TopLeft,
       std::string* error = nullptr);
 
+  // Wraps an already-imported WGPUSharedTextureMemory (takes ownership of
+  // `shared_mem`; retains `native_surface` if provided on Apple). Used for
+  // Flutter Live CVPixelBuffer/DXGI buffers so they participate natively as
+  // SharedImages on both macOS and Windows.
+  static std::unique_ptr<SharedImage> wrap_shared_memory(
+      const DawnHost& dawn, WGPUSharedTextureMemory shared_mem, uint32_t width,
+      uint32_t height, SharedImageFormat format = SharedImageFormat::BGRA8,
+      void* native_surface = nullptr,
+      SharedImageOrigin origin = SharedImageOrigin::TopLeft,
+      std::string* error = nullptr);
+
   uint32_t width() const;
   uint32_t height() const;
   SharedImageFormat format() const;

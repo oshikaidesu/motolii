@@ -36,6 +36,7 @@
 
 #include "gpu/angle_host.h"
 #include "gpu/dawn_host.h"
+#include "gpu/shared_image.h"
 
 namespace interop {
 struct Screen;
@@ -286,8 +287,11 @@ struct Stage {
     double pick[8] = {}, hover[8] = {};
     std::vector<CameraGizmo> cameras;
   } desk;
-  // Post-process pass (screen_fx.h).
+  // Legacy Filament-side post-process pass (screen_fx.h).
   std::function<void()> over;
+  // Viz Compositor post-process pass (Dawn/ANGLE over SharedImages), executed
+  // outside Filament's beginFrame/endFrame after zero-stall submit sync.
+  std::function<void()> vizOver;
   // One-shot pre-frame work, keyed by owner (e.g. edge distance,
   // canvas_edge.h).
   std::map<const void*, std::function<void()>> once;
@@ -296,12 +300,20 @@ struct Stage {
   // Run before each frame to set effect images and material parameters
   // (must precede FRenderer::beginFrame).
   std::vector<std::function<void()>> aim;
-  // Run last in the frame (e.g. blit stage to preview panel, live.h).
+  // Run last in Filament's frame (legacy blit to preview panel).
   std::function<void()> lastly;
+  // Run last in Viz Compositor phase (Dawn/SharedImage placement to desk).
+  std::function<void()> vizLastly;
+  // True while inside Filament's beginFrame()..endFrame().
+  bool inFilamentFrame = false;
   // Render target texture. Null = screen.
   filament::Texture* drawTarget = nullptr;
-  // Final output. Null = screen.
+  // Final Filament output. Null = screen.
   filament::RenderTarget* out = nullptr;
+  // Final SharedImage output for Viz Compositor (Live buffer or null for export).
+  SharedImage* outShared = nullptr;
+  // SharedImage produced by `vizOver` for desk placement or direct readback.
+  SharedImage* vizOut = nullptr;
   // Incremented when a bent outline moves and flagged on texture overflow.
   // Shared atomics keep Stage movable while eliminating driver↔render races.
   struct BentSync {

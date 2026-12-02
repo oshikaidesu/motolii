@@ -399,6 +399,7 @@ void screen_effects(Stage& s, ScreenStack& st, const std::string& files,
   st.files = files;
   // Release what was there: the stage draws to the screen again.
   s.over = nullptr;
+  s.vizOver = nullptr;
   s.drawTarget = nullptr;
   s.view->setRenderTarget(nullptr);
   st.fx.clear();
@@ -555,6 +556,10 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
   st.fx.clear();
   st.rack.clear();
   if (st.copy) interop::drop(s.engine, st.copy), st.copy = nullptr;
+  if (st.depthView) s.engine->destroy(st.depthView), st.depthView = nullptr;
+  if (st.depthTarget)
+    s.engine->destroy(st.depthTarget), st.depthTarget = nullptr;
+  if (st.depthColor) s.engine->destroy(st.depthColor), st.depthColor = nullptr;
   // Return pooled per-layer textures to StageFxCache without destroying them,
   // avoiding GPU reallocations and descriptor-set invalidation across cuts.
   if (st.shotSlot) {
@@ -562,16 +567,13 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
     st.shotSlot = nullptr;
     st.shot = nullptr;
     st.target = nullptr;
+    st.depth = nullptr;
   } else {
     if (st.target) s.engine->destroy(st.target), st.target = nullptr;
     if (st.shot)
       s.engine->destroy(st.shot), st.shot = nullptr, destroyedTex = true;
+    if (st.depth) s.engine->destroy(st.depth), st.depth = nullptr;
   }
-  if (st.depthView) s.engine->destroy(st.depthView), st.depthView = nullptr;
-  if (st.depthTarget)
-    s.engine->destroy(st.depthTarget), st.depthTarget = nullptr;
-  if (st.depthColor) s.engine->destroy(st.depthColor), st.depthColor = nullptr;
-  if (st.depth) s.engine->destroy(st.depth), st.depth = nullptr;
   if (st.clear)
     s.engine->destroy(st.clear), st.clear = nullptr, destroyedTex = true;
   if (st.outSlot) {

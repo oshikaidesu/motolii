@@ -1451,7 +1451,7 @@ void doc_layers_read(Doc& d,
               faces.setLayerMask(faces.getInstance(e), 0xFF, 0x02);
         RenderTarget* const was = s.view_behind->getRenderTarget();
         s.view_behind->setRenderTarget(into);
-        s.renderer->render(s.view_behind);
+        filament_render_offscreen(s, s.view_behind);
         s.view_behind->setRenderTarget(was);
         for (size_t k = 0; k < over.size(); ++k)
           faces.setLayerMask(faces.getInstance(over[k]), 0xFF, masks[k]);

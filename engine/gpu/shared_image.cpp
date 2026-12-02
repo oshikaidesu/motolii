@@ -280,6 +280,50 @@ std::unique_ptr<SharedImage> SharedImage::import_external(
 #endif
 }
 
+std::unique_ptr<SharedImage> SharedImage::wrap_shared_memory(
+    const DawnHost& dawn, WGPUSharedTextureMemory shared_mem, uint32_t width,
+    uint32_t height, SharedImageFormat format, void* native_surface,
+    SharedImageOrigin origin, std::string* error) {
+  if (!dawn.device() || !shared_mem || !width || !height) {
+    if (shared_mem) wgpuSharedTextureMemoryRelease(shared_mem);
+    if (error) *error = "invalid arguments to SharedImage::wrap_shared_memory";
+    return nullptr;
+  }
+  auto s = std::make_unique<Impl>();
+  s->dawn_device = dawn.device();
+  s->width = width;
+  s->height = height;
+  s->format = format;
+  s->origin = origin;
+  s->dawn_mem = shared_mem;
+#if defined(__APPLE__)
+  if (native_surface) {
+    s->iosurface = static_cast<IOSurfaceRef>(native_surface);
+    CFRetain(s->iosurface);
+    s->iosurface_id = (uint64_t)IOSurfaceGetID(s->iosurface);
+  }
+#else
+  (void)native_surface;
+#endif
+
+  WGPUTextureDescriptor td{};
+  td.label = {"motolii_shared_image_wrapped", WGPU_STRLEN};
+  td.usage = WGPUTextureUsage_TextureBinding |
+             WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc |
+             WGPUTextureUsage_CopyDst;
+  td.dimension = WGPUTextureDimension_2D;
+  td.size = {width, height, 1};
+  td.format = to_wgpu_format(format);
+  td.mipLevelCount = 1;
+  td.sampleCount = 1;
+  s->dawn_tex = wgpuSharedTextureMemoryCreateTexture(s->dawn_mem, &td);
+  if (!s->dawn_tex) {
+    if (error) *error = "wgpuSharedTextureMemoryCreateTexture failed";
+    return nullptr;
+  }
+  return std::unique_ptr<SharedImage>(new SharedImage(std::move(s)));
+}
+
 WGPUTexture SharedImage::begin_dawn(bool initialized) {
   if (!impl_ || !impl_->dawn_tex) return nullptr;
   if (!impl_->dawn_mem) return impl_->dawn_tex;

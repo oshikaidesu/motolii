@@ -8,6 +8,7 @@
 #include <filament/Material.h>
 #include <filament/MaterialInstance.h>
 #include <filament/RenderTarget.h>
+#include <filament/Fence.h>
 #include <filament/RenderableManager.h>
 #include <filament/Renderer.h>
 #include <filament/Scene.h>
@@ -409,12 +410,47 @@ void time_is(Stage& s, double seconds) {
       it->second(seconds);
 }
 
+void filament_render_offscreen(Stage& s, View* view) {
+  if (!s.renderer || !view) return;
+  if (s.inFilamentFrame) {
+    s.renderer->render(view);
+  } else {
+    s.renderer->renderStandaloneView(view);
+  }
+}
+
+void filament_sync_submit(Stage& s) {
+  if (!s.engine) return;
+  // FFence::wait() only waits for FEngine::loop's CPU command queue to pass
+  // this point (after WebGPUDriver::flush/commit calls wgpuQueueSubmit),
+  // without stalling the CPU for GPU execution completion.
+  filament::Fence::waitAndDestroy(s.engine->createFence(),
+                                  filament::Fence::Mode::FLUSH);
+}
+
+void stage_run_pre_passes(Stage& s) {
+  // Offscreen per-layer producers & effects run outside beginFrame/endFrame so
+  // Filament submits via renderStandaloneView() and Dawn/ANGLE passes consume
+  // SharedImages over MTLSharedEvent with zero GPU stalls.
+  if (s.backdropRead) filament_render_offscreen(s, s.view_behind);
+  for (const auto& [of, one] : s.once) one();
+  s.once.clear();
+  for (const auto& one : s.before) one();
+}
+
+void stage_run_viz(Stage& s) {
+  s.vizOut = nullptr;
+  if (!s.vizOver && !s.vizLastly) return;
+  filament_sync_submit(s);
+  if (s.vizOver) s.vizOver();
+  if (s.vizLastly) s.vizLastly();
+}
+
 bool begins(Stage& s) {
   ++s.frameCount;
   static const char* const eyes[] = {"matteEye0", "matteEye1", "matteEye2",
                                      "matteEye3"};
-  // Aim offscreen views once per frame before beginFrame, then yield briefly
-  // if the backend is busy rather than re-running aim callbacks in a spin loop.
+  // Aim offscreen views once per frame before pre-passes & beginFrame.
   for (const auto& one : s.aim) one();
   for (const Stage::Cut& c : s.cuts) {
     if (c.matte < 0 || c.matte >= (int)s.mattes.size()) continue;
@@ -423,23 +459,16 @@ bool begins(Stage& s) {
     c.look->setParameter(
         eyes[c.slot], mat4f(eye->getProjectionMatrix() * eye->getViewMatrix()));
   }
+  stage_run_pre_passes(s);
   for (int tries = 0; !s.renderer->beginFrame(s.swap); ++tries) {
     if (tries >= 400) return false;
     std::this_thread::sleep_for(std::chrono::microseconds(250));
   }
+  s.inFilamentFrame = true;
   return true;
 }
 
 void textures_of(Stage& s) {
-  // The image of what is behind, for an effect that reads it as its backdrop,
-  // see screen_fx.h. It is drawn before the effects, without the layers' own
-  // sheets.
-  if (s.backdropRead) s.renderer->render(s.view_behind);
-  for (const auto& [of, one] : s.once) one();
-  s.once.clear();
-  // Layers with effects of their own are each drawn alone first, as FilamentApp
-  // draws its offscreen views before all others, see layer_fx.h.
-  for (const auto& one : s.before) one();
   for (Stage::Matte& m : s.mattes) {
     if (!m.view) continue;
     s.renderer->render(m.view);
@@ -473,14 +502,30 @@ void textures_of(Stage& s) {
 void draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
   if (!begins(s)) return;
   textures_of(s);
-  if (pic)
+  const bool vizHandlesOutput = (s.vizOver != nullptr);
+  if (pic && !vizHandlesOutput)
     s.renderer->readPixels(
         0, 0, (uint32_t)s.w, (uint32_t)s.h,
         backend::PixelBufferDescriptor(pic->data(), pic->size(),
                                        backend::PixelDataFormat::RGBA,
                                        backend::PixelDataType::UBYTE));
   s.renderer->endFrame();
-  if (wait) s.engine->flushAndWait();
+  s.inFilamentFrame = false;
+  stage_run_viz(s);
+  if (pic && vizHandlesOutput && s.vizOut && s.dawn) {
+    WGPUTexture tex = s.vizOut->begin_dawn(true);
+    if (tex) {
+      s.dawn->readback_rgba8(
+          tex, (uint32_t)s.w, (uint32_t)s.h, pic->data(),
+          s.vizOut->origin() == SharedImageOrigin::BottomLeft);
+    }
+  } else if (wait) {
+    if (s.vizOver || s.vizLastly) {
+      if (s.dawn) s.dawn->wait_idle();
+    } else {
+      s.engine->flushAndWait();
+    }
+  }
 }
 
 void take_off(Stage& s, Mesh* m) {

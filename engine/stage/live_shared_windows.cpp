@@ -54,6 +54,8 @@ WGPUSharedTextureMemory live_share(Live* l, int i, void* device) {
   return wgpuDeviceImportSharedTextureMemory((WGPUDevice)device, &what);
 }
 
+void* live_surface(Live*, int) { return nullptr; }
+
 void live_unshare(Live* l) {
   // ANGLE holds its own reference to a texture it opened, so the app keeps a
   // frame it still shows.

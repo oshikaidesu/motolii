@@ -3,6 +3,7 @@
 
 #include "gpu/shared_image.h"
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -266,7 +267,8 @@ std::unique_ptr<DawnPass> DawnPass::create(
 bool DawnPass::draw(const DawnHost& host, WGPUTexture const* inputs,
                     int input_count, WGPUTexture target,
                     const void* uniform_data, uint32_t uniform_bytes,
-                    bool clear_target, bool flip_y) const {
+                    bool clear_target, bool flip_y,
+                    const int viewport[4]) const {
   if (!impl_ || !impl_->pipe || !host.device() || !host.queue() || !target)
     return false;
   if (input_count < impl_->texture_count) return false;
@@ -334,6 +336,17 @@ bool DawnPass::draw(const DawnHost& host, WGPUTexture const* inputs,
   WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(dev, nullptr);
   WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rpd);
   wgpuRenderPassEncoderSetPipeline(pass, impl_->pipe);
+  if (viewport && viewport[2] > 0 && viewport[3] > 0) {
+    const float tw = (float)wgpuTextureGetWidth(target);
+    const float th = (float)wgpuTextureGetHeight(target);
+    const float vx = std::max(0.f, std::min(tw, (float)viewport[0]));
+    const float vy = std::max(0.f, std::min(th, (float)viewport[1]));
+    const float vw = std::max(0.f, std::min(tw - vx, (float)viewport[2]));
+    const float vh = std::max(0.f, std::min(th - vy, (float)viewport[3]));
+    if (vw > 0.f && vh > 0.f) {
+      wgpuRenderPassEncoderSetViewport(pass, vx, vy, vw, vh, 0.f, 1.f);
+    }
+  }
   wgpuRenderPassEncoderSetBindGroup(pass, 0, bg, 0, nullptr);
   wgpuRenderPassEncoderDraw(pass, 3, 1, flip_y ? 3u : 0u, 0);
   wgpuRenderPassEncoderEnd(pass);
@@ -353,8 +366,8 @@ bool DawnPass::draw(const DawnHost& host, WGPUTexture const* inputs,
 bool DawnPass::draw_shared(const DawnHost& host, SharedImage* const* inputs,
                            int input_count, SharedImage& target,
                            const void* uniform_data, uint32_t uniform_bytes,
-                           bool clear_target,
-                           SharedImageOrigin out_origin) const {
+                           bool clear_target, SharedImageOrigin out_origin,
+                           const int viewport[4]) const {
   if (!impl_ || input_count < impl_->texture_count) return false;
   std::vector<WGPUTexture> in_texs((size_t)input_count, nullptr);
   SharedImageOrigin in_origin = SharedImageOrigin::TopLeft;
@@ -368,7 +381,7 @@ bool DawnPass::draw_shared(const DawnHost& host, SharedImage* const* inputs,
   if (!out_tex) return false;
   const bool flip_y = (input_count > 0 && in_origin != out_origin);
   const bool ok = draw(host, in_texs.data(), input_count, out_tex, uniform_data,
-                       uniform_bytes, clear_target, flip_y);
+                       uniform_bytes, clear_target, flip_y, viewport);
   target.set_origin(out_origin);
   // Keep Dawn access open lazily: Dawn->Dawn passes pay zero End/Begin overhead,
   // and SharedImage::begin_angle() automatically calls end_dawn() + exports the

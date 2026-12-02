@@ -250,29 +250,46 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
                             std::chrono::steady_clock::now() - t0)
                             .count();
   RenderTarget* wasOut = s.out;
+  SharedImage* wasOutShared = s.outShared;
   Texture* const wasInto = s.drawTarget;
+  const bool hasOver = (s.over != nullptr || s.vizOver != nullptr);
   s.out = k.target;
-  if (!s.over) {
+  s.outShared = nullptr;
+  if (!hasOver) {
     s.drawTarget = k.into;
     s.view->setRenderTarget(k.target);
   }
   auto* pixels = new std::vector<uint8_t>((size_t)s.w * s.h * 4);
   if (!begins(s)) {
-    if (!s.over) s.view->setRenderTarget(nullptr);
-    s.out = wasOut, s.drawTarget = wasInto;
+    if (!hasOver) s.view->setRenderTarget(nullptr);
+    s.out = wasOut, s.outShared = wasOutShared, s.drawTarget = wasInto;
     s.now = playhead;
     delete pixels;
     return false;
   }
   textures_of(s);
-  s.renderer->readPixels(
-      k.target, 0, 0, (uint32_t)s.w, (uint32_t)s.h,
-      backend::PixelBufferDescriptor(pixels->data(), pixels->size(),
-                                     backend::PixelDataFormat::RGBA,
-                                     backend::PixelDataType::UBYTE));
+  if (!s.vizOver) {
+    s.renderer->readPixels(
+        k.target, 0, 0, (uint32_t)s.w, (uint32_t)s.h,
+        backend::PixelBufferDescriptor(pixels->data(), pixels->size(),
+                                       backend::PixelDataFormat::RGBA,
+                                       backend::PixelDataType::UBYTE));
+  }
   s.renderer->endFrame();
-  // The render thread is idle, so it may wait for this one frame.
-  s.engine->flushAndWait();
+  s.inFilamentFrame = false;
+  if (s.vizOver) {
+    stage_run_viz(s);
+    if (s.vizOut && s.dawn) {
+      if (WGPUTexture tex = s.vizOut->begin_dawn(true)) {
+        s.dawn->readback_rgba8(
+            tex, (uint32_t)s.w, (uint32_t)s.h, pixels->data(),
+            s.vizOut->origin() == SharedImageOrigin::BottomLeft);
+      }
+    }
+  } else {
+    // The render thread is idle, so it may wait for this one frame.
+    s.engine->flushAndWait();
+  }
   // The GPU's share of the time, from Filament's frame info for its last
   // frames. During playback the two shares run side by side, so either one can
   // make the frame late.
@@ -285,12 +302,12 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
   if (std::getenv("MOTOLII_KEEP_LOG"))
     std::fprintf(stderr, "CACHED %d moment %.1f gpu %.1f ms\n", at, moment,
                  gpu);
-  if (!s.over) {
+  if (!hasOver) {
     s.view->setRenderTarget(nullptr);
   }
   // The layers stay at the cached frame's time. The next frame shown sets its
   // own time first, so videos step forward instead of seeking back.
-  s.out = wasOut, s.drawTarget = wasInto;
+  s.out = wasOut, s.outShared = wasOutShared, s.drawTarget = wasInto;
   // The stage's time goes back to the playhead. Leaving it at the cached
   // frame's time made a song placed with the playhead at 0 start at 4.6 s.
   s.now = playhead;

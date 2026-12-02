@@ -421,7 +421,8 @@ fn tone(c: vec3f) -> vec3f {
 }
 
 bool screen_copy_shared(Stage& s, SharedImage& src, SharedImage& dst,
-                        SharedImageOrigin out_origin) {
+                        SharedImageOrigin out_origin,
+                        const int viewport[4]) {
   if (!s.dawn) return false;
   StageFxCache& cache = screen_cache(s);
   const int hi = dst.format() == SharedImageFormat::RGBA16F ? 1 : 0;
@@ -439,7 +440,8 @@ bool screen_copy_shared(Stage& s, SharedImage& src, SharedImage& dst,
   }
   if (!pass) return false;
   SharedImage* in[1] = {&src};
-  return pass->draw_shared(*s.dawn, in, 1, dst, nullptr, 0, true, out_origin);
+  return pass->draw_shared(*s.dawn, in, 1, dst, nullptr, 0, true, out_origin,
+                           viewport);
 }
 
 PooledTarget* screen_pool_acquire_target(Stage& s, uint32_t w, uint32_t h,

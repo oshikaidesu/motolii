@@ -47,8 +47,10 @@ class DawnHost {
                              const char* label = nullptr) const;
 
   // Reads a 2D RGBA8/BGRA8 texture back to CPU memory (tests & export).
+  // When `flip_y` is true, rows are copied bottom-to-top (absorbs BottomLeft
+  // ANGLE/OpenGL origin on readback with zero extra GPU passes).
   bool readback_rgba8(WGPUTexture texture, uint32_t w, uint32_t h,
-                      uint8_t* out_rgba) const;
+                      uint8_t* out_rgba, bool flip_y = false) const;
 
  private:
   struct Impl;
