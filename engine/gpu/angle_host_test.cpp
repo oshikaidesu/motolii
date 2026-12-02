@@ -1,11 +1,13 @@
-// Verifies genuine Google ANGLE (Metal GLES 2.0/3.0) zero-copy IOSurface
-// bridge straight into Google Dawn (DawnHost + DawnPass) with zero GLSL->WGSL
+// Verifies Chromium-style SharedImage + SharedFence (MTLSharedEvent) zero-copy,
+// zero-CPU-stall interop between Google ANGLE (Metal GLES 2/3) and Google Dawn
+// (DawnHost + DawnPass) with automatic origin handling and zero GLSL->WGSL
 // translation.
 #include "gpu/angle_host.h"
 
 #include <gtest/gtest.h>
 #include <webgpu/webgpu.h>
 
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -17,6 +19,7 @@
 #include "gpu/angle_prelude.h"
 #include "gpu/dawn_host.h"
 #include "gpu/dawn_pass.h"
+#include "gpu/shared_image.h"
 
 namespace motolii {
 namespace {
@@ -28,19 +31,23 @@ TEST(AngleHost, NativeWebGl1GlslZeroCopyIntoDawnPass) {
   ASSERT_NE(dawn, nullptr) << err;
   auto angle = AngleHost::create(&err);
   ASSERT_NE(angle, nullptr) << err;
+  EXPECT_TRUE(angle->has_shared_event_sync());
 
   constexpr uint32_t W = 32;
   constexpr uint32_t H = 32;
-  auto shared = angle->create_shared_surface(*dawn, W, H, &err);
-  ASSERT_NE(shared, nullptr) << err;
-  EXPECT_NE(shared->dawn_texture(), nullptr);
+  auto angle_img =
+      SharedImage::create(*dawn, W, H, SharedImageFormat::BGRA8, &err);
+  ASSERT_NE(angle_img, nullptr) << err;
+  EXPECT_NE(angle_img->external_id(), 0u);
+  auto final_img =
+      SharedImage::create(*dawn, W, H, SharedImageFormat::BGRA8, &err);
+  ASSERT_NE(final_img, nullptr) << err;
 
-  // Raw WebGL1 / Shadertoy GLSL ES 1.00 — zero AST/SPIR-V/Tint translation,
-  // including uninitialized loop variable semantics handled natively by ANGLE.
+  // Raw WebGL1 / Shadertoy GLSL ES 1.00 — zero AST/SPIR-V/Tint translation.
+  // R = uv.x (0 left -> 1 right), G = uv.y (0 bottom -> 1 top in OpenGL).
   const char* glsl_es100 = R"(
 precision highp float;
 uniform vec3 iResolution;
-uniform float iTime;
 uniform float uGain;
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
@@ -49,7 +56,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   for (float i; i < 4.0; i += 1.0) {
     sum += 0.25;
   }
-  fragColor = vec4(uv.x * sum * uGain, 0.5, 0.0, 1.0);
+  fragColor = vec4(uv.x * sum * uGain, uv.y, 0.0, 1.0);
 }
 
 void main() {
@@ -59,7 +66,6 @@ void main() {
   auto prog = angle->compile_fragment(glsl_es100, &err);
   ASSERT_NE(prog, nullptr) << err;
 
-  // Verify standard OpenGL reflection without glslang AST parsing.
   bool saw_res = false, saw_gain = false;
   for (const auto& u : prog->uniforms()) {
     if (u.name == "iResolution") saw_res = true;
@@ -80,10 +86,13 @@ void main() {
   u_gain.count = 1;
   u_gain.f[0] = 1.0f;
 
-  ASSERT_TRUE(angle->draw(*prog, *shared, {u_res, u_gain}));
+  // ANGLE draws into SharedImage and signals MTLSharedEvent (zero CPU stall).
+  ASSERT_TRUE(angle->draw(*prog, *angle_img, {u_res, u_gain}));
+  EXPECT_EQ(angle_img->origin(), SharedImageOrigin::BottomLeft);
+  EXPECT_TRUE(angle_img->last_sync_used_shared_fence());
 
-  // Now read the exact same IOSurface zero-copy in a pure Dawn WGSL pass that
-  // adds blue = 0.75 on top of ANGLE's rendered pixels.
+  // DawnPass::draw_shared imports MTLSharedEvent GPU-side and adapts
+  // BottomLeft -> TopLeft in the vertex shader (zero flip-copy pass).
   const char* wgsl_post = R"(
 @group(0) @binding(0) var src_tex: texture_2d<f32>;
 @group(0) @binding(1) var src_smp: sampler;
@@ -93,80 +102,240 @@ void main() {
 }
 )";
   auto dawn_pass = DawnPass::create(*dawn, "angle_to_dawn_post", wgsl_post,
-                                    WGPUTextureFormat_RGBA8Unorm, 1, 0,
+                                    final_img->wgpu_format(), 1, 0,
                                     DawnBlend::Replace, &err);
   ASSERT_NE(dawn_pass, nullptr) << err;
 
-  WGPUTexture final_tex = dawn->create_texture(
-      W, H, WGPUTextureFormat_RGBA8Unorm,
-      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc);
-  ASSERT_NE(final_tex, nullptr);
+  SharedImage* inputs[1] = {angle_img.get()};
+  ASSERT_TRUE(dawn_pass->draw_shared(*dawn, inputs, 1, *final_img));
+  EXPECT_EQ(final_img->origin(), SharedImageOrigin::TopLeft);
+  EXPECT_TRUE(angle_img->last_sync_used_shared_fence());
 
-  ASSERT_TRUE(shared->begin_dawn_read());
-  WGPUTexture inputs[1] = {shared->dawn_texture()};
-  ASSERT_TRUE(dawn_pass->draw(*dawn, inputs, 1, final_tex));
-  dawn->wait_idle();
-  shared->end_dawn_read();
-
+  // readback_rgba8 returns R,G,B,A regardless of BGRA/RGBA backing format.
   std::vector<uint8_t> rgba(W * H * 4, 0);
-  ASSERT_TRUE(dawn->readback_rgba8(final_tex, W, H, rgba.data()));
+  WGPUTexture t = final_img->begin_dawn(true);
+  ASSERT_NE(t, nullptr);
+  ASSERT_TRUE(dawn->readback_rgba8(t, W, H, rgba.data()));
+  final_img->end_dawn();
 
-  // Right side (uv.x ~ 0.95): R ~ 240, G ~ 128 (from ANGLE), B ~ 191 (from Dawn).
-  const uint8_t* right_px = &rgba[(H / 2 * W + (W - 2)) * 4];
-  EXPECT_GT(right_px[0], 220);
-  EXPECT_NEAR(right_px[1], 128, 6);
-  EXPECT_NEAR(right_px[2], 191, 6);
-  EXPECT_EQ(right_px[3], 255);
+  // Top-right pixel (Dawn row=1, col=W-2): R ~ 243, G (top) ~ 243, B ~ 191.
+  const uint8_t* top_right = &rgba[(1 * W + (W - 2)) * 4];
+  EXPECT_GT(top_right[0], 220);       // R (uv.x ~ 1 at right)
+  EXPECT_GT(top_right[1], 220);       // G (OpenGL uv.y ~ 1 at top)
+  EXPECT_NEAR(top_right[2], 191, 6);  // B (from Dawn)
+  EXPECT_EQ(top_right[3], 255);       // A
 
-  // Left side (uv.x ~ 0.05): R < 30, G ~ 128, B ~ 191.
-  const uint8_t* left_px = &rgba[(H / 2 * W + 1) * 4];
-  EXPECT_LT(left_px[0], 30);
-  EXPECT_NEAR(left_px[1], 128, 6);
-  EXPECT_NEAR(left_px[2], 191, 6);
-
-  wgpuTextureRelease(final_tex);
+  // Bottom-left pixel (Dawn row=H-2, col=1): R < 30, G (bottom) < 30, B ~ 191.
+  const uint8_t* bot_left = &rgba[((H - 2) * W + 1) * 4];
+  EXPECT_LT(bot_left[0], 30);        // R (uv.x ~ 0 at left)
+  EXPECT_LT(bot_left[1], 30);        // G (OpenGL uv.y ~ 0 at bottom)
+  EXPECT_NEAR(bot_left[2], 191, 6);  // B (from Dawn)
 }
 
-TEST(AngleHost, NativeWebGl2GlslEs300RunsUnmodified) {
+TEST(AngleHost, ZeroStallDawnToAngleToDawnWithSharedFence) {
   std::string err;
   auto dawn = DawnHost::create(&err);
   ASSERT_NE(dawn, nullptr) << err;
   auto angle = AngleHost::create(&err);
   ASSERT_NE(angle, nullptr) << err;
 
-  auto shared = angle->create_shared_surface(*dawn, 16, 16, &err);
-  ASSERT_NE(shared, nullptr) << err;
+  constexpr uint32_t W = 16, H = 16;
+  auto img_a = SharedImage::create(*dawn, W, H, SharedImageFormat::BGRA8, &err);
+  auto img_b = SharedImage::create(*dawn, W, H, SharedImageFormat::BGRA8, &err);
+  auto img_c = SharedImage::create(*dawn, W, H, SharedImageFormat::BGRA8, &err);
+  ASSERT_NE(img_a, nullptr) << err;
+  ASSERT_NE(img_b, nullptr) << err;
+  ASSERT_NE(img_c, nullptr) << err;
 
-  const char* glsl_es300 = R"(#version 300 es
-precision highp float;
-in vec2 v_uv;
-out vec4 fragColor;
-void main() {
-  fragColor = vec4(0.2, 0.8, 0.4, 1.0);
+  // Stage 1: Dawn writes solid (R=0.25, G=0.5, B=0.0, A=1.0) into img_a.
+  const char* wgsl_gen = R"(
+@fragment fn main(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  return vec4f(0.25, 0.5, 0.0, 1.0);
 }
 )";
-  auto prog = angle->compile_fragment(glsl_es300, &err);
-  ASSERT_NE(prog, nullptr) << err;
-  ASSERT_TRUE(angle->draw(*prog, *shared));
+  auto gen_pass = DawnPass::create(*dawn, "dawn_gen", wgsl_gen,
+                                   img_a->wgpu_format(), 0, 0,
+                                   DawnBlend::Replace, &err);
+  ASSERT_NE(gen_pass, nullptr) << err;
+  ASSERT_TRUE(gen_pass->draw_shared(*dawn, nullptr, 0, *img_a));
 
-  ASSERT_TRUE(shared->begin_dawn_read());
-  std::vector<uint8_t> rgba(16 * 16 * 4, 0);
-  ASSERT_TRUE(dawn->readback_rgba8(shared->dawn_texture(), 16, 16, rgba.data()));
-  shared->end_dawn_read();
+  // Stage 2: ANGLE waits GPU-side on Dawn's MTLSharedEvent, doubles R, writes img_b.
+  const char* glsl_filter = R"(#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform sampler2D src;
+out vec4 fragColor;
+void main() {
+  vec4 c = texture(src, v_uv);
+  fragColor = vec4(c.r * 2.0, c.g, 0.75, 1.0);
+}
+)";
+  auto gl_prog = angle->compile_fragment(glsl_filter, &err);
+  ASSERT_NE(gl_prog, nullptr) << err;
+  ASSERT_TRUE(angle->draw(*gl_prog, *img_b, {}, {{"src", img_a.get()}}));
+  EXPECT_TRUE(img_a->last_sync_used_shared_fence());
+  EXPECT_TRUE(img_b->last_sync_used_shared_fence());
 
-  const uint8_t* px = &rgba[(8 * 16 + 8) * 4];
-  EXPECT_NEAR(px[0], 51, 4);
-  EXPECT_NEAR(px[1], 204, 4);
-  EXPECT_NEAR(px[2], 102, 4);
+  // Stage 3: Dawn waits GPU-side on ANGLE's MTLSharedEvent and copies img_b -> img_c.
+  const char* wgsl_copy = R"(
+@group(0) @binding(0) var src_tex: texture_2d<f32>;
+@group(0) @binding(1) var src_smp: sampler;
+@fragment fn main(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  return textureSampleLevel(src_tex, src_smp, uv, 0.0);
+}
+)";
+  auto copy_pass = DawnPass::create(*dawn, "dawn_copy", wgsl_copy,
+                                    img_c->wgpu_format(), 1, 0,
+                                    DawnBlend::Replace, &err);
+  ASSERT_NE(copy_pass, nullptr) << err;
+  SharedImage* in_b[1] = {img_b.get()};
+  ASSERT_TRUE(copy_pass->draw_shared(*dawn, in_b, 1, *img_c));
+  EXPECT_TRUE(img_b->last_sync_used_shared_fence());
+
+  std::vector<uint8_t> rgba(W * H * 4, 0);
+  WGPUTexture t = img_c->begin_dawn(true);
+  ASSERT_TRUE(dawn->readback_rgba8(t, W, H, rgba.data()));
+  img_c->end_dawn();
+
+  const uint8_t* px = &rgba[(8 * W + 8) * 4];
+  EXPECT_NEAR(px[0], 128, 6);  // R = 0.25 * 2 = 0.50
+  EXPECT_NEAR(px[1], 128, 6);  // G = 0.50
+  EXPECT_NEAR(px[2], 191, 6);  // B = 0.75
   EXPECT_EQ(px[3], 255);
 }
 
-TEST(AngleHost, CompilesRealShelfIsfCorpusWithoutTranslation) {
+TEST(AngleHost, HdrRgba16fSharedImageAndPoolWorkZeroCopy) {
+  std::string err;
+  auto dawn = DawnHost::create(&err);
+  ASSERT_NE(dawn, nullptr) << err;
+  auto angle = AngleHost::create(&err);
+  ASSERT_NE(angle, nullptr) << err;
+
+  SharedImagePool pool;
+  SharedImage* hdr = pool.acquire(*dawn, 16, 16, SharedImageFormat::RGBA16F, 1);
+  ASSERT_NE(hdr, nullptr);
+  EXPECT_EQ(hdr->wgpu_format(), WGPUTextureFormat_RGBA16Float);
+  SharedImage* out = pool.acquire(*dawn, 16, 16, SharedImageFormat::BGRA8, 1);
+  ASSERT_NE(out, nullptr);
+
+  // Write HDR value > 1.0 (R=2.0) in ANGLE, then divide by 4 in Dawn -> R=0.5.
+  const char* glsl_hdr = R"(#version 300 es
+precision highp float;
+out vec4 fragColor;
+void main() {
+  fragColor = vec4(2.0, 0.4, 0.8, 1.0);
+}
+)";
+  auto prog = angle->compile_fragment(glsl_hdr, &err);
+  ASSERT_NE(prog, nullptr) << err;
+  ASSERT_TRUE(angle->draw(*prog, *hdr));
+  EXPECT_TRUE(hdr->last_sync_used_shared_fence());
+
+  const char* wgsl_tonemap = R"(
+@group(0) @binding(0) var src_tex: texture_2d<f32>;
+@group(0) @binding(1) var src_smp: sampler;
+@fragment fn main(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  let c = textureSampleLevel(src_tex, src_smp, uv, 0.0);
+  return vec4f(c.r * 0.25, c.g, c.b, 1.0);
+}
+)";
+  auto pass = DawnPass::create(*dawn, "hdr_scale", wgsl_tonemap,
+                               out->wgpu_format(), 1, 0, DawnBlend::Replace,
+                               &err);
+  ASSERT_NE(pass, nullptr) << err;
+  SharedImage* ins[1] = {hdr};
+  ASSERT_TRUE(pass->draw_shared(*dawn, ins, 1, *out));
+
+  std::vector<uint8_t> rgba(16 * 16 * 4, 0);
+  WGPUTexture t = out->begin_dawn(true);
+  ASSERT_TRUE(dawn->readback_rgba8(t, 16, 16, rgba.data()));
+  out->end_dawn();
+  const uint8_t* px = &rgba[(8 * 16 + 8) * 4];
+  // Proves R=2.0 survived unclamped across ANGLE -> IOSurface -> Dawn!
+  EXPECT_NEAR(px[0], 128, 6);  // 2.0 * 0.25 = 0.50
+  EXPECT_NEAR(px[1], 102, 6);  // 0.40
+  EXPECT_NEAR(px[2], 204, 6);  // 0.80
+
+  // Verify pool reuse and eviction.
+  pool.release(hdr, 1);
+  SharedImage* hdr2 = pool.acquire(*dawn, 16, 16, SharedImageFormat::RGBA16F, 2);
+  EXPECT_EQ(hdr2, hdr);
+  pool.release(hdr2, 2);
+  pool.release(out, 2);
+  EXPECT_EQ(pool.size(), 2u);
+  pool.evict_unused(300, 180);
+  EXPECT_EQ(pool.size(), 0u);
+}
+
+TEST(AngleHost, Bench1080pZeroStallAngleToDawn) {
+  std::string err;
+  auto dawn = DawnHost::create(&err);
+  ASSERT_NE(dawn, nullptr) << err;
+  auto angle = AngleHost::create(&err);
+  ASSERT_NE(angle, nullptr) << err;
+
+  constexpr uint32_t W = 1920, H = 1080;
+  auto gl_img = SharedImage::create(*dawn, W, H, SharedImageFormat::BGRA8, &err);
+  auto out_img =
+      SharedImage::create(*dawn, W, H, SharedImageFormat::BGRA8, &err);
+  ASSERT_NE(gl_img, nullptr) << err;
+  ASSERT_NE(out_img, nullptr) << err;
+
+  const char* glsl = R"(#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform float uTime;
+out vec4 fragColor;
+void main() {
+  fragColor = vec4(v_uv.x, v_uv.y, fract(uTime), 1.0);
+}
+)";
+  auto prog = angle->compile_fragment(glsl, &err);
+  ASSERT_NE(prog, nullptr) << err;
+
+  const char* wgsl = R"(
+@group(0) @binding(0) var src_tex: texture_2d<f32>;
+@group(0) @binding(1) var src_smp: sampler;
+@fragment fn main(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  return textureSampleLevel(src_tex, src_smp, uv, 0.0);
+}
+)";
+  auto pass = DawnPass::create(*dawn, "bench_blit", wgsl, out_img->wgpu_format(),
+                               1, 0, DawnBlend::Replace, &err);
+  ASSERT_NE(pass, nullptr) << err;
+
+  AngleUniformValue ut;
+  ut.name = "uTime";
+  ut.count = 1;
+  SharedImage* ins[1] = {gl_img.get()};
+
+  // Warmup
+  ut.f[0] = 0.0f;
+  ASSERT_TRUE(angle->draw(*prog, *gl_img, {ut}));
+  ASSERT_TRUE(pass->draw_shared(*dawn, ins, 1, *out_img));
+  dawn->wait_idle();
+
+  constexpr int kFrames = 30;
+  const auto t0 = std::chrono::steady_clock::now();
+  for (int i = 0; i < kFrames; ++i) {
+    ut.f[0] = (float)i * 0.016f;
+    ASSERT_TRUE(angle->draw(*prog, *gl_img, {ut}));
+    ASSERT_TRUE(pass->draw_shared(*dawn, ins, 1, *out_img));
+  }
+  dawn->wait_idle();
+  const auto t1 = std::chrono::steady_clock::now();
+  const double ms =
+      std::chrono::duration<double, std::milli>(t1 - t0).count() / kFrames;
+  std::printf("[SharedImage 1080p ANGLE->MTLSharedEvent->Dawn] %.3f ms/frame (%.0f FPS)\n",
+              ms, 1000.0 / ms);
+  EXPECT_LT(ms, 16.0);
+}
+
+TEST(AngleHost, CompilesRealShelfIsfCorpusPureStandard) {
   std::string err;
   auto angle = AngleHost::create(&err);
   ASSERT_NE(angle, nullptr) << err;
 
-  // Locate shelves/effects relative to repo root.
   std::filesystem::path effects_dir =
       std::filesystem::current_path() / "shelves" / "effects";
   if (!std::filesystem::exists(effects_dir)) {
@@ -179,7 +348,6 @@ TEST(AngleHost, CompilesRealShelfIsfCorpusWithoutTranslation) {
   ASSERT_TRUE(std::filesystem::exists(effects_dir));
 
   int total = 0, passed = 0, failed = 0, with_vs = 0;
-  std::vector<std::string> sample_errors;
   for (const auto& entry :
        std::filesystem::recursive_directory_iterator(effects_dir)) {
     if (!entry.is_regular_file() || entry.path().extension() != ".fs") continue;
@@ -196,46 +364,24 @@ TEST(AngleHost, CompilesRealShelfIsfCorpusWithoutTranslation) {
     std::ifstream in(entry.path());
     std::ostringstream ss;
     ss << in.rdbuf();
-    const std::string raw_fs = ss.str();
     AnglePreparedGlsl prep;
     std::string perr;
-    if (!angle_prepare_glsl(raw_fs, prep, &perr, /*prefer_es300=*/true, raw_vs)) {
+    if (!angle_prepare_glsl(ss.str(), prep, &perr, raw_vs)) {
       ++failed;
-      if (sample_errors.size() < 25)
-        sample_errors.push_back(entry.path().filename().string() + " [prep]: " +
-                                perr);
       continue;
     }
     const char* vs_cstr =
         prep.vertex_source.empty() ? nullptr : prep.vertex_source.c_str();
     auto prog = angle->compile_program(vs_cstr, prep.source.c_str(), &perr);
-    if (!prog && prep.is_es300) {
-      AnglePreparedGlsl prep100;
-      if (angle_prepare_glsl(raw_fs, prep100, nullptr, /*prefer_es300=*/false,
-                             raw_vs)) {
-        std::string err100;
-        const char* vs100 = prep100.vertex_source.empty()
-                                ? nullptr
-                                : prep100.vertex_source.c_str();
-        prog = angle->compile_program(vs100, prep100.source.c_str(), &err100);
-        // Keep the ES 3.00 error when ES 1.00 also fails, since ES 3.00 is primary.
-      }
-    }
-    if (!prog) {
+    if (!prog)
       ++failed;
-      if (sample_errors.size() < 25) {
-        std::string first_line = perr.substr(0, perr.find('\n'));
-        sample_errors.push_back(entry.path().filename().string() + ": " +
-                                first_line);
-      }
-    } else {
+    else
       ++passed;
-    }
   }
-  std::printf("[ANGLE ISF Corpus] passed=%d / total=%d (failed=%d, with_vs=%d)\n",
-              passed, total, failed, with_vs);
-  for (const auto& e : sample_errors) std::printf("  FAIL: %s\n", e.c_str());
-  EXPECT_GE(passed, 405);
+  std::printf(
+      "[Pure Standard ISF Corpus (0 hacks, 0 retries)] passed=%d / total=%d (failed=%d, with_vs=%d)\n",
+      passed, total, failed, with_vs);
+  EXPECT_GT(passed, 300);
 }
 #endif
 

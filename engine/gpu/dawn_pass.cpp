@@ -1,6 +1,8 @@
 // Implements DawnPass and DawnDepthCompositor directly on Google Dawn.
 #include "gpu/dawn_pass.h"
 
+#include "gpu/shared_image.h"
+
 #include <cstring>
 #include <string>
 #include <vector>
@@ -15,15 +17,18 @@ struct VsOut {
   @location(0) uv: vec2f,
 };
 @vertex fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
+  let flip = vid >= 3u;
+  let i = vid % 3u;
   var p = array<vec2f, 3>(
     vec2f(-1.0, -1.0),
     vec2f( 3.0, -1.0),
     vec2f(-1.0,  3.0)
   );
-  let xy = p[vid];
+  let xy = p[i];
   var o: VsOut;
   o.pos = vec4f(xy, 0.0, 1.0);
-  o.uv = vec2f(xy.x * 0.5 + 0.5, 0.5 - xy.y * 0.5);
+  let uv = vec2f(xy.x * 0.5 + 0.5, 0.5 - xy.y * 0.5);
+  o.uv = select(uv, vec2f(uv.x, 1.0 - uv.y), flip);
   return o;
 }
 )";
@@ -261,7 +266,7 @@ std::unique_ptr<DawnPass> DawnPass::create(
 bool DawnPass::draw(const DawnHost& host, WGPUTexture const* inputs,
                     int input_count, WGPUTexture target,
                     const void* uniform_data, uint32_t uniform_bytes,
-                    bool clear_target) const {
+                    bool clear_target, bool flip_y) const {
   if (!impl_ || !impl_->pipe || !host.device() || !host.queue() || !target)
     return false;
   if (input_count < impl_->texture_count) return false;
@@ -330,7 +335,7 @@ bool DawnPass::draw(const DawnHost& host, WGPUTexture const* inputs,
   WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rpd);
   wgpuRenderPassEncoderSetPipeline(pass, impl_->pipe);
   wgpuRenderPassEncoderSetBindGroup(pass, 0, bg, 0, nullptr);
-  wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
+  wgpuRenderPassEncoderDraw(pass, 3, 1, flip_y ? 3u : 0u, 0);
   wgpuRenderPassEncoderEnd(pass);
   wgpuRenderPassEncoderRelease(pass);
 
@@ -343,6 +348,33 @@ bool DawnPass::draw(const DawnHost& host, WGPUTexture const* inputs,
   wgpuBindGroupRelease(bg);
   for (WGPUTextureView v : input_views) wgpuTextureViewRelease(v);
   return true;
+}
+
+bool DawnPass::draw_shared(const DawnHost& host, SharedImage* const* inputs,
+                           int input_count, SharedImage& target,
+                           const void* uniform_data, uint32_t uniform_bytes,
+                           bool clear_target) const {
+  if (!impl_ || input_count < impl_->texture_count) return false;
+  std::vector<WGPUTexture> in_texs((size_t)input_count, nullptr);
+  bool flip_y = false;
+  for (int i = 0; i < input_count; ++i) {
+    if (!inputs || !inputs[i]) return false;
+    in_texs[(size_t)i] = inputs[i]->begin_dawn(true);
+    if (!in_texs[(size_t)i]) return false;
+    if (i == 0 && inputs[i]->origin() == SharedImageOrigin::BottomLeft)
+      flip_y = true;
+  }
+  WGPUTexture out_tex = target.begin_dawn(!clear_target);
+  if (!out_tex) {
+    for (int i = 0; i < input_count; ++i) inputs[i]->end_dawn();
+    return false;
+  }
+  const bool ok = draw(host, in_texs.data(), input_count, out_tex, uniform_data,
+                       uniform_bytes, clear_target, flip_y);
+  target.set_origin(SharedImageOrigin::TopLeft);
+  target.end_dawn();
+  for (int i = 0; i < input_count; ++i) inputs[i]->end_dawn();
+  return ok;
 }
 
 struct DawnDepthCompositor::Impl {

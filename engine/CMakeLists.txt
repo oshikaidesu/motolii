@@ -309,7 +309,8 @@ add_library(motolii_gpu STATIC
   gpu/angle_host.cpp
   gpu/angle_prelude.cpp
   gpu/dawn_host.cpp
-  gpu/dawn_pass.cpp)
+  gpu/dawn_pass.cpp
+  gpu/shared_image.cpp)
 # Filament's backend libraries are built with -fno-rtti; match it for the
 # WebGPUPlatform subclass in dawn_host.cpp.
 set_source_files_properties(gpu/dawn_host.cpp PROPERTIES

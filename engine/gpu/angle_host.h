@@ -1,19 +1,19 @@
 #ifndef MOTOLII_GPU_ANGLE_HOST_H_
 #define MOTOLII_GPU_ANGLE_HOST_H_
-// Native OpenGL ES 2.0/3.0 (WebGL 1/2) host backed by Google ANGLE on Metal
-// with zero-copy IOSurface sharing straight into Google Dawn (DawnHost).
-// Runs GLSL ES 1.00 / 3.00 unmodified — zero SPIR-V/Tint/WGSL translation.
-
-#include <webgpu/webgpu.h>
+// Native OpenGL ES 2.0/3.0 (WebGL 1/2) host backed by Google ANGLE on Metal.
+// Draws directly into unified SharedImages (zero-copy IOSurface + MTLSharedEvent
+// SharedFence sync) with zero GLSL->WGSL translation.
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
-#include "gpu/dawn_host.h"
-
 namespace motolii {
+
+class SharedImage;
 
 struct AngleUniformInfo {
   std::string name;
@@ -30,32 +30,52 @@ struct AngleUniformValue {
   bool is_int = false;
 };
 
-// Zero-copy shared GPU surface backed by one OS surface (IOSurface on macOS),
-// writable by Google ANGLE (GLES) and readable zero-copy by Google Dawn (WGPU).
-class AngleSharedSurface {
+// Pure ANGLE offscreen FBO texture for intermediate / persistent multi-pass
+// targets (RGBA8 or RGBA16F without IOSurface overhead).
+class AngleRenderTarget {
  public:
-  ~AngleSharedSurface();
-  AngleSharedSurface(const AngleSharedSurface&) = delete;
-  AngleSharedSurface& operator=(const AngleSharedSurface&) = delete;
+  ~AngleRenderTarget();
+  AngleRenderTarget(const AngleRenderTarget&) = delete;
+  AngleRenderTarget& operator=(const AngleRenderTarget&) = delete;
 
   uint32_t width() const;
   uint32_t height() const;
-  WGPUTexture dawn_texture() const;
-  void* native_surface() const;  // IOSurfaceRef on macOS
-
-  // Acquires/releases Dawn shared memory access around Dawn passes that read
-  // this surface after ANGLE finishes drawing into it.
-  bool begin_dawn_read() const;
-  void end_dawn_read() const;
+  bool is_float() const;
+  void clear();
 
  private:
   friend class AngleHost;
   struct Impl;
   std::unique_ptr<Impl> impl_;
-  explicit AngleSharedSurface(std::unique_ptr<Impl> impl);
+  explicit AngleRenderTarget(std::unique_ptr<Impl> impl);
 };
 
-// Compiled native GLSL ES 1.00 or 3.00 fragment program on Google ANGLE.
+// Pure ANGLE 2D texture for CPU-uploaded strips (e.g. ISF audio / audioFFT).
+class AngleTexture {
+ public:
+  ~AngleTexture();
+  AngleTexture(const AngleTexture&) = delete;
+  AngleTexture& operator=(const AngleTexture&) = delete;
+
+  uint32_t width() const;
+  uint32_t height() const;
+  bool upload_rgba8(uint32_t w, uint32_t h, const uint8_t* rgba);
+
+ private:
+  friend class AngleHost;
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+  explicit AngleTexture(std::unique_ptr<Impl> impl);
+};
+
+struct AngleSamplerBinding {
+  std::string name;
+  SharedImage* shared = nullptr;
+  const AngleRenderTarget* target = nullptr;
+  const AngleTexture* texture = nullptr;
+};
+
+// Compiled native GLSL ES 1.00 or 3.00 shader program on Google ANGLE.
 class AngleProgram {
  public:
   ~AngleProgram();
@@ -80,10 +100,17 @@ class AngleHost {
   // Initializes a headless Google ANGLE EGL/GLES3 context on Metal.
   static std::shared_ptr<AngleHost> create(std::string* error = nullptr);
 
-  // Allocates a zero-copy surface shared between this ANGLE host and DawnHost.
-  std::unique_ptr<AngleSharedSurface> create_shared_surface(
-      const DawnHost& dawn, uint32_t w, uint32_t h,
+  // True when EGL_ANGLE_metal_shared_event_sync is available for zero-stall
+  // GPU-to-GPU synchronization with Google Dawn.
+  bool has_shared_event_sync() const;
+
+  // Allocates a pure ANGLE offscreen target for intermediate multi-pass FBOs.
+  std::unique_ptr<AngleRenderTarget> create_render_target(
+      uint32_t w, uint32_t h, bool is_float = false,
       std::string* error = nullptr);
+
+  // Allocates an uploadable GLES texture (e.g. audio / audioFFT strips).
+  std::unique_ptr<AngleTexture> create_texture(std::string* error = nullptr);
 
   // Compiles unmodified GLSL ES 1.00 or 3.00 shaders on ANGLE and reflects
   // active uniforms via standard glGetActiveUniform. Pass nullptr for
@@ -94,16 +121,35 @@ class AngleHost {
   std::unique_ptr<AngleProgram> compile_fragment(
       const char* fragment_glsl, std::string* error = nullptr);
 
-  // Renders one fullscreen pass of `program` directly into `target` (zero-copy
-  // IOSurface), binding optional input shared surfaces and uniform values.
-  bool draw(const AngleProgram& program, AngleSharedSurface& target,
+  // Renders one fullscreen pass directly into `target` (zero-copy SharedImage
+  // with GPU-to-GPU SharedFence sync, zero CPU stall).
+  bool draw(const AngleProgram& program, SharedImage& target,
             const std::vector<AngleUniformValue>& uniforms = {},
-            const std::vector<std::pair<std::string, AngleSharedSurface*>>&
-                textures = {});
+            const std::vector<std::pair<std::string, SharedImage*>>& textures =
+                {});
+
+  // Renders one pass into either a SharedImage or an intermediate
+  // AngleRenderTarget with mixed sampler bindings.
+  bool draw_pass(const AngleProgram& program, SharedImage* shared_target,
+                 AngleRenderTarget* offscreen_target,
+                 const std::vector<AngleUniformValue>& uniforms,
+                 const std::vector<AngleSamplerBinding>& bindings);
 
  private:
-  friend class AngleSharedSurface;
+  friend class SharedImage;
+  friend class AngleRenderTarget;
+  friend class AngleTexture;
   friend class AngleProgram;
+
+  // Internal zero-copy IOSurface + MTLSharedEvent hooks used by SharedImage.
+  // Returns a safe detach closure (capturing weak host ref) on success.
+  bool attach_iosurface(void* iosurface, uint32_t w, uint32_t h,
+                        bool is_float16, uint32_t* gl_tex_out,
+                        uint32_t* gl_fbo_out, uint32_t* gl_target_out,
+                        std::function<void()>* detach_out);
+  bool wait_mtl_shared_event(void* mtl_event, uint64_t value);
+  bool signal_mtl_shared_event(void** mtl_event_out, uint64_t* value_out);
+
   struct Impl;
   std::shared_ptr<Impl> impl_;
   explicit AngleHost(std::shared_ptr<Impl> impl);

@@ -1,21 +1,20 @@
 // Implements AngleHost: native Google ANGLE (OpenGL ES 3.0 on Metal) with
-// EGL_ANGLE_iosurface_client_buffer zero-copy sharing into Google Dawn.
+// zero-copy IOSurface + EGL_ANGLE_metal_shared_event_sync SharedImage bridge.
 #include "gpu/angle_host.h"
+
+#include "gpu/shared_image.h"
 
 #if defined(__APPLE__) && defined(MOTOLII_HAS_ANGLE)
 
 #include <CoreFoundation/CoreFoundation.h>
-#include <CoreVideo/CoreVideo.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <EGL/eglext_angle.h>
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
 #include <GLES2/gl2ext_angle.h>
-#include <IOSurface/IOSurface.h>
 
 #include <algorithm>
-#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -58,6 +57,19 @@ bool is_es300_source(const char* src) {
   return std::strncmp(src, "#version 300", 12) == 0;
 }
 
+bool has_egl_extension(const char* exts, const char* name) {
+  if (!exts || !name) return false;
+  const size_t nlen = std::strlen(name);
+  const char* p = exts;
+  while ((p = std::strstr(p, name)) != nullptr) {
+    const bool left = (p == exts || p[-1] == ' ');
+    const bool right = (p[nlen] == '\0' || p[nlen] == ' ');
+    if (left && right) return true;
+    p += nlen;
+  }
+  return false;
+}
+
 GLuint compile_shader(GLenum type, const char* src, std::string* error) {
   GLuint s = glCreateShader(type);
   glShaderSource(s, 1, &src, nullptr);
@@ -77,32 +89,6 @@ GLuint compile_shader(GLenum type, const char* src, std::string* error) {
   return s;
 }
 
-IOSurfaceRef create_bgra_iosurface(uint32_t w, uint32_t h) {
-  const uint32_t bpp = 4;
-  const uint32_t bpr = (w * bpp + 15u) & ~15u;
-  const uint32_t alloc = bpr * h;
-  const uint32_t fmt = kCVPixelFormatType_32BGRA;
-
-  CFStringRef keys[6] = {
-      kIOSurfaceWidth,           kIOSurfaceHeight,
-      kIOSurfaceBytesPerElement, kIOSurfaceBytesPerRow,
-      kIOSurfaceAllocSize,       kIOSurfacePixelFormat,
-  };
-  int32_t vals[6] = {(int32_t)w, (int32_t)h,   (int32_t)bpp,
-                     (int32_t)bpr, (int32_t)alloc, (int32_t)fmt};
-  CFNumberRef nums[6];
-  for (int i = 0; i < 6; ++i)
-    nums[i] = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &vals[i]);
-  CFDictionaryRef dict = CFDictionaryCreate(
-      kCFAllocatorDefault, reinterpret_cast<const void**>(keys),
-      reinterpret_cast<const void**>(nums), 6, &kCFTypeDictionaryKeyCallBacks,
-      &kCFTypeDictionaryValueCallBacks);
-  for (int i = 0; i < 6; ++i) CFRelease(nums[i]);
-  IOSurfaceRef surf = IOSurfaceCreate(dict);
-  CFRelease(dict);
-  return surf;
-}
-
 }  // namespace
 
 struct AngleHost::Impl {
@@ -114,6 +100,10 @@ struct AngleHost::Impl {
   GLenum gl_tex_target = GL_TEXTURE_2D;
   GLuint quad_vbo = 0;
   GLuint quad_vao = 0;
+  bool shared_event_sync = false;
+  PFNEGLCOPYMETALSHAREDEVENTANGLEPROC copy_shared_event = nullptr;
+  void* shared_event = nullptr;  // Single reusable MTLSharedEvent* (owned)
+  uint64_t shared_event_value = 0;
 
   bool make_current() const {
     return eglMakeCurrent(display, dummy_surface, dummy_surface, context) ==
@@ -121,6 +111,10 @@ struct AngleHost::Impl {
   }
 
   ~Impl() {
+    if (shared_event) {
+      CFRelease(shared_event);
+      shared_event = nullptr;
+    }
     if (display != EGL_NO_DISPLAY) {
       if (context != EGL_NO_CONTEXT) {
         make_current();
@@ -136,76 +130,76 @@ struct AngleHost::Impl {
   }
 };
 
-struct AngleSharedSurface::Impl {
+struct AngleRenderTarget::Impl {
   std::shared_ptr<AngleHost::Impl> host;
   uint32_t width = 0;
   uint32_t height = 0;
-  IOSurfaceRef iosurface = nullptr;
-  EGLSurface egl_pbuffer = EGL_NO_SURFACE;
+  bool is_float = false;
   GLuint gl_tex = 0;
   GLuint gl_fbo = 0;
-  WGPUSharedTextureMemory dawn_mem = nullptr;
-  WGPUTexture dawn_tex = nullptr;
-  mutable bool dawn_in_access = false;
 
   ~Impl() {
-    if (dawn_in_access && dawn_mem && dawn_tex) {
-      WGPUSharedTextureMemoryEndAccessState ended{};
-      wgpuSharedTextureMemoryEndAccess(dawn_mem, dawn_tex, &ended);
-      wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
-      dawn_in_access = false;
-    }
-    if (dawn_tex) wgpuTextureRelease(dawn_tex);
-    if (dawn_mem) wgpuSharedTextureMemoryRelease(dawn_mem);
     if (host && host->display != EGL_NO_DISPLAY) {
       host->make_current();
       if (gl_fbo) glDeleteFramebuffers(1, &gl_fbo);
-      if (egl_pbuffer != EGL_NO_SURFACE) {
-        eglReleaseTexImage(host->display, egl_pbuffer, EGL_BACK_BUFFER);
-        eglDestroySurface(host->display, egl_pbuffer);
-      }
       if (gl_tex) glDeleteTextures(1, &gl_tex);
     }
-    if (iosurface) CFRelease(iosurface);
   }
 };
 
-AngleSharedSurface::AngleSharedSurface(std::unique_ptr<Impl> impl)
+AngleRenderTarget::AngleRenderTarget(std::unique_ptr<Impl> impl)
     : impl_(std::move(impl)) {}
-AngleSharedSurface::~AngleSharedSurface() = default;
+AngleRenderTarget::~AngleRenderTarget() = default;
+uint32_t AngleRenderTarget::width() const { return impl_ ? impl_->width : 0; }
+uint32_t AngleRenderTarget::height() const { return impl_ ? impl_->height : 0; }
+bool AngleRenderTarget::is_float() const {
+  return impl_ ? impl_->is_float : false;
+}
+void AngleRenderTarget::clear() {
+  if (!impl_ || !impl_->host || !impl_->gl_fbo) return;
+  if (!impl_->host->make_current()) return;
+  glBindFramebuffer(GL_FRAMEBUFFER, impl_->gl_fbo);
+  glViewport(0, 0, (GLsizei)impl_->width, (GLsizei)impl_->height);
+  glClearColor(0.f, 0.f, 0.f, 0.f);
+  glClear(GL_COLOR_BUFFER_BIT);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
 
-uint32_t AngleSharedSurface::width() const { return impl_ ? impl_->width : 0; }
-uint32_t AngleSharedSurface::height() const {
-  return impl_ ? impl_->height : 0;
-}
-WGPUTexture AngleSharedSurface::dawn_texture() const {
-  return impl_ ? impl_->dawn_tex : nullptr;
-}
-void* AngleSharedSurface::native_surface() const {
-  return impl_ ? static_cast<void*>(impl_->iosurface) : nullptr;
-}
+struct AngleTexture::Impl {
+  std::shared_ptr<AngleHost::Impl> host;
+  uint32_t width = 0;
+  uint32_t height = 0;
+  GLuint gl_tex = 0;
 
-bool AngleSharedSurface::begin_dawn_read() const {
-  if (!impl_ || !impl_->dawn_mem || !impl_->dawn_tex) return false;
-  if (impl_->dawn_in_access) return true;
-  WGPUSharedTextureMemoryBeginAccessDescriptor desc{};
-  desc.concurrentRead = false;
-  desc.initialized = true;
-  if (wgpuSharedTextureMemoryBeginAccess(impl_->dawn_mem, impl_->dawn_tex,
-                                         &desc) != WGPUStatus_Success) {
-    return false;
+  ~Impl() {
+    if (host && host->display != EGL_NO_DISPLAY && gl_tex) {
+      host->make_current();
+      glDeleteTextures(1, &gl_tex);
+    }
   }
-  impl_->dawn_in_access = true;
-  return true;
-}
+};
 
-void AngleSharedSurface::end_dawn_read() const {
-  if (!impl_ || !impl_->dawn_in_access || !impl_->dawn_mem || !impl_->dawn_tex)
-    return;
-  WGPUSharedTextureMemoryEndAccessState ended{};
-  wgpuSharedTextureMemoryEndAccess(impl_->dawn_mem, impl_->dawn_tex, &ended);
-  wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
-  impl_->dawn_in_access = false;
+AngleTexture::AngleTexture(std::unique_ptr<Impl> impl)
+    : impl_(std::move(impl)) {}
+AngleTexture::~AngleTexture() = default;
+uint32_t AngleTexture::width() const { return impl_ ? impl_->width : 0; }
+uint32_t AngleTexture::height() const { return impl_ ? impl_->height : 0; }
+bool AngleTexture::upload_rgba8(uint32_t w, uint32_t h, const uint8_t* rgba) {
+  if (!impl_ || !impl_->host || !w || !h || !rgba) return false;
+  if (!impl_->host->make_current()) return false;
+  glBindTexture(GL_TEXTURE_2D, impl_->gl_tex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  if (impl_->width == w && impl_->height == h) {
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)w, (GLsizei)h, GL_RGBA,
+                    GL_UNSIGNED_BYTE, rgba);
+  } else {
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)w, (GLsizei)h, 0, GL_RGBA,
+                 GL_UNSIGNED_BYTE, rgba);
+    impl_->width = w;
+    impl_->height = h;
+  }
+  glBindTexture(GL_TEXTURE_2D, 0);
+  return true;
 }
 
 struct AngleProgram::Impl {
@@ -234,6 +228,10 @@ const std::vector<AngleUniformInfo>& AngleProgram::uniforms() const {
 AngleHost::AngleHost(std::shared_ptr<Impl> impl) : impl_(std::move(impl)) {}
 AngleHost::~AngleHost() = default;
 
+bool AngleHost::has_shared_event_sync() const {
+  return impl_ && impl_->shared_event_sync;
+}
+
 std::shared_ptr<AngleHost> AngleHost::create(std::string* error) {
   auto impl = std::make_shared<Impl>();
 
@@ -254,6 +252,14 @@ std::shared_ptr<AngleHost> AngleHost::create(std::string* error) {
   if (eglInitialize(impl->display, &major, &minor) != EGL_TRUE) {
     if (error) *error = "eglInitialize failed";
     return nullptr;
+  }
+
+  const char* exts = eglQueryString(impl->display, EGL_EXTENSIONS);
+  if (has_egl_extension(exts, "EGL_ANGLE_metal_shared_event_sync")) {
+    impl->copy_shared_event =
+        reinterpret_cast<PFNEGLCOPYMETALSHAREDEVENTANGLEPROC>(
+            eglGetProcAddress("eglCopyMetalSharedEventANGLE"));
+    impl->shared_event_sync = (impl->copy_shared_event != nullptr);
   }
 
   const EGLint cfg_attrs[] = {
@@ -310,101 +316,231 @@ std::shared_ptr<AngleHost> AngleHost::create(std::string* error) {
   return std::shared_ptr<AngleHost>(new AngleHost(std::move(impl)));
 }
 
-std::unique_ptr<AngleSharedSurface> AngleHost::create_shared_surface(
-    const DawnHost& dawn, uint32_t w, uint32_t h, std::string* error) {
-  if (!impl_ || !dawn.device() || !w || !h) {
-    if (error) *error = "invalid arguments to create_shared_surface";
+bool AngleHost::attach_iosurface(void* iosurface, uint32_t w, uint32_t h,
+                                 bool is_float16, uint32_t* gl_tex_out,
+                                 uint32_t* gl_fbo_out, uint32_t* gl_target_out,
+                                 std::function<void()>* detach_out) {
+  if (!impl_ || !iosurface || !w || !h || !impl_->make_current()) return false;
+
+  const EGLint internal_fmt = is_float16 ? GL_RGBA : GL_BGRA_EXT;
+  const EGLint pixel_type = is_float16 ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE;
+  const EGLint pbuf_attrs[] = {
+      EGL_WIDTH, (EGLint)w,
+      EGL_HEIGHT, (EGLint)h,
+      EGL_IOSURFACE_PLANE_ANGLE, 0,
+      EGL_TEXTURE_TARGET, impl_->io_tex_target,
+      EGL_TEXTURE_INTERNAL_FORMAT_ANGLE, internal_fmt,
+      EGL_TEXTURE_FORMAT, EGL_TEXTURE_RGBA,
+      EGL_TEXTURE_TYPE_ANGLE, pixel_type,
+      EGL_IOSURFACE_USAGE_HINT_ANGLE,
+      EGL_IOSURFACE_READ_HINT_ANGLE | EGL_IOSURFACE_WRITE_HINT_ANGLE,
+      EGL_NONE,
+  };
+  EGLSurface pb = eglCreatePbufferFromClientBuffer(
+      impl_->display, EGL_IOSURFACE_ANGLE, iosurface, impl_->config,
+      pbuf_attrs);
+  if (pb == EGL_NO_SURFACE) return false;
+
+  GLuint tex = 0;
+  glGenTextures(1, &tex);
+  glBindTexture(impl_->gl_tex_target, tex);
+  glTexParameteri(impl_->gl_tex_target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(impl_->gl_tex_target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(impl_->gl_tex_target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(impl_->gl_tex_target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  if (eglBindTexImage(impl_->display, pb, EGL_BACK_BUFFER) != EGL_TRUE) {
+    glDeleteTextures(1, &tex);
+    eglDestroySurface(impl_->display, pb);
+    return false;
+  }
+
+  GLuint fbo = 0;
+  glGenFramebuffers(1, &fbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                         impl_->gl_tex_target, tex, 0);
+  const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  if (status != GL_FRAMEBUFFER_COMPLETE) {
+    glDeleteFramebuffers(1, &fbo);
+    eglReleaseTexImage(impl_->display, pb, EGL_BACK_BUFFER);
+    eglDestroySurface(impl_->display, pb);
+    glDeleteTextures(1, &tex);
+    return false;
+  }
+
+  *gl_tex_out = tex;
+  *gl_fbo_out = fbo;
+  if (gl_target_out) *gl_target_out = (uint32_t)impl_->gl_tex_target;
+  if (detach_out) {
+    std::weak_ptr<Impl> weak_host = impl_;
+    *detach_out = [weak_host, pb, tex, fbo]() {
+      if (auto h = weak_host.lock()) {
+        if (h->display == EGL_NO_DISPLAY) return;
+        h->make_current();
+        if (fbo) {
+          GLuint f = fbo;
+          glDeleteFramebuffers(1, &f);
+        }
+        if (pb != EGL_NO_SURFACE) {
+          eglReleaseTexImage(h->display, pb, EGL_BACK_BUFFER);
+          eglDestroySurface(h->display, pb);
+        }
+        if (tex) {
+          GLuint t = tex;
+          glDeleteTextures(1, &t);
+        }
+      }
+    };
+  }
+  return true;
+}
+
+bool AngleHost::wait_mtl_shared_event(void* mtl_event, uint64_t value) {
+  if (!impl_ || !impl_->shared_event_sync || !mtl_event) return false;
+  if (!impl_->make_current()) return false;
+  const EGLAttrib attrs[] = {
+      EGL_SYNC_METAL_SHARED_EVENT_OBJECT_ANGLE,
+      reinterpret_cast<EGLAttrib>(mtl_event),
+      EGL_SYNC_METAL_SHARED_EVENT_SIGNAL_VALUE_LO_ANGLE,
+      static_cast<EGLAttrib>(value & 0xFFFFFFFFu),
+      EGL_SYNC_METAL_SHARED_EVENT_SIGNAL_VALUE_HI_ANGLE,
+      static_cast<EGLAttrib>((value >> 32) & 0xFFFFFFFFu),
+      EGL_SYNC_CONDITION,
+      EGL_SYNC_METAL_SHARED_EVENT_SIGNALED_ANGLE,
+      EGL_NONE,
+  };
+  EGLSync sync =
+      eglCreateSync(impl_->display, EGL_SYNC_METAL_SHARED_EVENT_ANGLE, attrs);
+  if (sync == EGL_NO_SYNC) return false;
+  const EGLBoolean ok = eglWaitSync(impl_->display, sync, 0);
+  eglDestroySync(impl_->display, sync);
+  return ok == EGL_TRUE;
+}
+
+bool AngleHost::signal_mtl_shared_event(void** mtl_event_out,
+                                        uint64_t* value_out) {
+  if (!impl_ || !impl_->make_current()) return false;
+  if (!impl_->shared_event_sync || !impl_->copy_shared_event) {
+    glFinish();
+    return false;
+  }
+  const uint64_t next_val = ++impl_->shared_event_value;
+  EGLSync sync = EGL_NO_SYNC;
+  if (!impl_->shared_event) {
+    const EGLAttrib attrs[] = {
+        EGL_SYNC_METAL_SHARED_EVENT_SIGNAL_VALUE_LO_ANGLE,
+        static_cast<EGLAttrib>(next_val & 0xFFFFFFFFu),
+        EGL_SYNC_METAL_SHARED_EVENT_SIGNAL_VALUE_HI_ANGLE,
+        static_cast<EGLAttrib>((next_val >> 32) & 0xFFFFFFFFu),
+        EGL_NONE,
+    };
+    sync = eglCreateSync(impl_->display, EGL_SYNC_METAL_SHARED_EVENT_ANGLE,
+                         attrs);
+    if (sync == EGL_NO_SYNC) {
+      glFinish();
+      return false;
+    }
+    impl_->shared_event = impl_->copy_shared_event(impl_->display, sync);
+  } else {
+    const EGLAttrib attrs[] = {
+        EGL_SYNC_METAL_SHARED_EVENT_OBJECT_ANGLE,
+        reinterpret_cast<EGLAttrib>(impl_->shared_event),
+        EGL_SYNC_METAL_SHARED_EVENT_SIGNAL_VALUE_LO_ANGLE,
+        static_cast<EGLAttrib>(next_val & 0xFFFFFFFFu),
+        EGL_SYNC_METAL_SHARED_EVENT_SIGNAL_VALUE_HI_ANGLE,
+        static_cast<EGLAttrib>((next_val >> 32) & 0xFFFFFFFFu),
+        EGL_NONE,
+    };
+    sync = eglCreateSync(impl_->display, EGL_SYNC_METAL_SHARED_EVENT_ANGLE,
+                         attrs);
+  }
+  if (sync == EGL_NO_SYNC || !impl_->shared_event) {
+    if (sync != EGL_NO_SYNC) eglDestroySync(impl_->display, sync);
+    glFinish();
+    return false;
+  }
+  // GPU-only flush: ANGLE encodes the MTLSharedEvent signal without CPU stall.
+  glFlush();
+  eglDestroySync(impl_->display, sync);
+  CFRetain(impl_->shared_event);
+  *mtl_event_out = impl_->shared_event;
+  *value_out = next_val;
+  return true;
+}
+
+std::unique_ptr<AngleRenderTarget> AngleHost::create_render_target(
+    uint32_t w, uint32_t h, bool is_float, std::string* error) {
+  if (!impl_ || !w || !h) {
+    if (error) *error = "invalid arguments to create_render_target";
     return nullptr;
   }
   if (!impl_->make_current()) {
     if (error) *error = "eglMakeCurrent failed";
     return nullptr;
   }
+  auto rt = std::make_unique<AngleRenderTarget::Impl>();
+  rt->host = impl_;
+  rt->width = w;
+  rt->height = h;
+  rt->is_float = is_float;
 
-  auto s = std::make_unique<AngleSharedSurface::Impl>();
-  s->host = impl_;
-  s->width = w;
-  s->height = h;
-  s->iosurface = create_bgra_iosurface(w, h);
-  if (!s->iosurface) {
-    if (error) *error = "IOSurfaceCreate failed";
-    return nullptr;
+  glGenTextures(1, &rt->gl_tex);
+  glBindTexture(GL_TEXTURE_2D, rt->gl_tex);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  if (is_float) {
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, (GLsizei)w, (GLsizei)h, 0,
+                 GL_RGBA, GL_HALF_FLOAT, nullptr);
+  } else {
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)w, (GLsizei)h, 0, GL_RGBA,
+                 GL_UNSIGNED_BYTE, nullptr);
   }
 
-  // Bind the IOSurface as a zero-copy EGL pbuffer texture in ANGLE.
-  const EGLint pbuf_attrs[] = {
-      EGL_WIDTH, (EGLint)w,
-      EGL_HEIGHT, (EGLint)h,
-      EGL_IOSURFACE_PLANE_ANGLE, 0,
-      EGL_TEXTURE_TARGET, impl_->io_tex_target,
-      EGL_TEXTURE_INTERNAL_FORMAT_ANGLE, GL_BGRA_EXT,
-      EGL_TEXTURE_FORMAT, EGL_TEXTURE_RGBA,
-      EGL_TEXTURE_TYPE_ANGLE, GL_UNSIGNED_BYTE,
-      EGL_IOSURFACE_USAGE_HINT_ANGLE,
-      EGL_IOSURFACE_READ_HINT_ANGLE | EGL_IOSURFACE_WRITE_HINT_ANGLE,
-      EGL_NONE,
-  };
-  s->egl_pbuffer = eglCreatePbufferFromClientBuffer(
-      impl_->display, EGL_IOSURFACE_ANGLE, s->iosurface, impl_->config,
-      pbuf_attrs);
-  if (s->egl_pbuffer == EGL_NO_SURFACE) {
-    if (error) *error = "eglCreatePbufferFromClientBuffer(IOSurface) failed";
-    return nullptr;
+  glGenFramebuffers(1, &rt->gl_fbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, rt->gl_fbo);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                         rt->gl_tex, 0);
+  GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+  if (status != GL_FRAMEBUFFER_COMPLETE && is_float) {
+    rt->is_float = false;
+    glBindTexture(GL_TEXTURE_2D, rt->gl_tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)w, (GLsizei)h, 0, GL_RGBA,
+                 GL_UNSIGNED_BYTE, nullptr);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                           rt->gl_tex, 0);
+    status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
   }
-
-  glGenTextures(1, &s->gl_tex);
-  glBindTexture(impl_->gl_tex_target, s->gl_tex);
-  glTexParameteri(impl_->gl_tex_target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(impl_->gl_tex_target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  glTexParameteri(impl_->gl_tex_target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParameteri(impl_->gl_tex_target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  if (eglBindTexImage(impl_->display, s->egl_pbuffer, EGL_BACK_BUFFER) !=
-      EGL_TRUE) {
-    if (error) *error = "eglBindTexImage(IOSurface) failed";
-    return nullptr;
-  }
-
-  glGenFramebuffers(1, &s->gl_fbo);
-  glBindFramebuffer(GL_FRAMEBUFFER, s->gl_fbo);
-  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                         impl_->gl_tex_target, s->gl_tex, 0);
-  const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-  glBindFramebuffer(GL_FRAMEBUFFER, 0);
   if (status != GL_FRAMEBUFFER_COMPLETE) {
-    if (error) *error = "ANGLE FBO over IOSurface is incomplete";
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (error) *error = "ANGLE offscreen FBO is incomplete";
     return nullptr;
   }
+  glViewport(0, 0, (GLsizei)w, (GLsizei)h);
+  glClearColor(0.f, 0.f, 0.f, 0.f);
+  glClear(GL_COLOR_BUFFER_BIT);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  return std::unique_ptr<AngleRenderTarget>(
+      new AngleRenderTarget(std::move(rt)));
+}
 
-  // Import the exact same IOSurface zero-copy into Google Dawn.
-  WGPUSharedTextureMemoryIOSurfaceDescriptor io_desc{};
-  io_desc.chain.sType = WGPUSType_SharedTextureMemoryIOSurfaceDescriptor;
-  io_desc.ioSurface = s->iosurface;
-  WGPUSharedTextureMemoryDescriptor mem_desc{};
-  mem_desc.nextInChain = &io_desc.chain;
-  s->dawn_mem = wgpuDeviceImportSharedTextureMemory(dawn.device(), &mem_desc);
-  if (!s->dawn_mem) {
-    if (error) *error = "wgpuDeviceImportSharedTextureMemory(IOSurface) failed";
+std::unique_ptr<AngleTexture> AngleHost::create_texture(std::string* error) {
+  if (!impl_ || !impl_->make_current()) {
+    if (error) *error = "invalid AngleHost";
     return nullptr;
   }
-
-  WGPUTextureDescriptor td{};
-  td.label = {"angle_dawn_shared_iosurface", WGPU_STRLEN};
-  td.usage = WGPUTextureUsage_TextureBinding |
-             WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc |
-             WGPUTextureUsage_CopyDst;
-  td.dimension = WGPUTextureDimension_2D;
-  td.size = {w, h, 1};
-  td.format = WGPUTextureFormat_BGRA8Unorm;
-  td.mipLevelCount = 1;
-  td.sampleCount = 1;
-  s->dawn_tex = wgpuSharedTextureMemoryCreateTexture(s->dawn_mem, &td);
-  if (!s->dawn_tex) {
-    if (error) *error = "wgpuSharedTextureMemoryCreateTexture failed";
-    return nullptr;
-  }
-
-  return std::unique_ptr<AngleSharedSurface>(
-      new AngleSharedSurface(std::move(s)));
+  auto t = std::make_unique<AngleTexture::Impl>();
+  t->host = impl_;
+  glGenTextures(1, &t->gl_tex);
+  glBindTexture(GL_TEXTURE_2D, t->gl_tex);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  return std::unique_ptr<AngleTexture>(new AngleTexture(std::move(t)));
 }
 
 std::unique_ptr<AngleProgram> AngleHost::compile_program(
@@ -481,18 +617,52 @@ std::unique_ptr<AngleProgram> AngleHost::compile_fragment(
   return compile_program(nullptr, fragment_glsl, error);
 }
 
-bool AngleHost::draw(
-    const AngleProgram& program, AngleSharedSurface& target,
-    const std::vector<AngleUniformValue>& uniforms,
-    const std::vector<std::pair<std::string, AngleSharedSurface*>>& textures) {
-  if (!impl_ || !program.impl_ || !target.impl_) return false;
+bool AngleHost::draw_pass(const AngleProgram& program,
+                          SharedImage* shared_target,
+                          AngleRenderTarget* offscreen_target,
+                          const std::vector<AngleUniformValue>& uniforms,
+                          const std::vector<AngleSamplerBinding>& bindings) {
+  if (!impl_ || !program.impl_) return false;
+  if (!shared_target && !offscreen_target) return false;
   if (!impl_->make_current()) return false;
 
-  // Ensure Dawn is not holding shared-memory access while ANGLE writes.
-  target.end_dawn_read();
+  GLuint fbo = 0;
+  uint32_t tw = 0, th = 0;
+  if (shared_target) {
+    uint32_t unused_tex = 0;
+    if (!shared_target->begin_angle(*this, &unused_tex, &fbo)) return false;
+    tw = shared_target->width();
+    th = shared_target->height();
+  } else {
+    if (!offscreen_target->impl_) return false;
+    fbo = offscreen_target->impl_->gl_fbo;
+    tw = offscreen_target->impl_->width;
+    th = offscreen_target->impl_->height;
+  }
 
-  glBindFramebuffer(GL_FRAMEBUFFER, target.impl_->gl_fbo);
-  glViewport(0, 0, (GLsizei)target.impl_->width, (GLsizei)target.impl_->height);
+  // Acquire all SharedImage sampler inputs (issues GPU-side SharedFence waits).
+  std::vector<SharedImage*> acquired_inputs;
+  std::vector<std::tuple<std::string, GLuint, GLenum, uint32_t, uint32_t>>
+      resolved;
+  resolved.reserve(bindings.size());
+  for (const AngleSamplerBinding& b : bindings) {
+    if (b.shared) {
+      uint32_t tex = 0, unused_fbo = 0, tgt = GL_TEXTURE_2D;
+      if (!b.shared->begin_angle(*this, &tex, &unused_fbo, &tgt)) continue;
+      acquired_inputs.push_back(b.shared);
+      resolved.emplace_back(b.name, (GLuint)tex, (GLenum)tgt,
+                            b.shared->width(), b.shared->height());
+    } else if (b.target && b.target->impl_) {
+      resolved.emplace_back(b.name, b.target->impl_->gl_tex, GL_TEXTURE_2D,
+                            b.target->impl_->width, b.target->impl_->height);
+    } else if (b.texture && b.texture->impl_) {
+      resolved.emplace_back(b.name, b.texture->impl_->gl_tex, GL_TEXTURE_2D,
+                            b.texture->impl_->width, b.texture->impl_->height);
+    }
+  }
+
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  glViewport(0, 0, (GLsizei)tw, (GLsizei)th);
   glDisable(GL_DEPTH_TEST);
   glDisable(GL_BLEND);
   glClearColor(0.f, 0.f, 0.f, 0.f);
@@ -517,20 +687,31 @@ bool AngleHost::draw(
   }
 
   int unit = 0;
-  for (const auto& [uname, surf] : textures) {
-    if (!surf || !surf->impl_) continue;
-    const GLint loc =
-        glGetUniformLocation(program.impl_->program, uname.c_str());
-    if (loc < 0) continue;
-    glActiveTexture(GL_TEXTURE0 + unit);
-    glBindTexture(impl_->gl_tex_target, surf->impl_->gl_tex);
-    glUniform1i(loc, unit);
-    ++unit;
+  for (const auto& [name, tex, tgt, bw, bh] : resolved) {
+    const GLint loc = glGetUniformLocation(program.impl_->program, name.c_str());
+    if (loc >= 0) {
+      glActiveTexture(GL_TEXTURE0 + unit);
+      glBindTexture(tgt, tex);
+      glUniform1i(loc, unit);
+      ++unit;
+    }
+    if (bw && bh) {
+      const GLint sz_loc = glGetUniformLocation(
+          program.impl_->program, ("_" + name + "_imgSize").c_str());
+      if (sz_loc >= 0) glUniform2f(sz_loc, (float)bw, (float)bh);
+      const GLint rc_loc = glGetUniformLocation(
+          program.impl_->program, ("_" + name + "_imgRect").c_str());
+      if (rc_loc >= 0) glUniform4f(rc_loc, 0.f, 0.f, (float)bw, (float)bh);
+      const GLint fl_loc = glGetUniformLocation(
+          program.impl_->program, ("_" + name + "_flip").c_str());
+      if (fl_loc >= 0) glUniform1i(fl_loc, 0);
+    }
   }
 
   glBindVertexArray(impl_->quad_vao);
   glBindBuffer(GL_ARRAY_BUFFER, impl_->quad_vbo);
-  const GLuint loc = program.impl_->pos_loc >= 0 ? (GLuint)program.impl_->pos_loc : 0u;
+  const GLuint loc =
+      program.impl_->pos_loc >= 0 ? (GLuint)program.impl_->pos_loc : 0u;
   glEnableVertexAttribArray(loc);
   glVertexAttribPointer(loc, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
   glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -538,9 +719,27 @@ bool AngleHost::draw(
   glBindVertexArray(0);
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-  // Flush Metal commands so Dawn sees completed IOSurface contents immediately.
-  glFinish();
+  for (SharedImage* in_img : acquired_inputs) in_img->end_angle(*this, false);
+  if (shared_target) {
+    shared_target->set_origin(SharedImageOrigin::BottomLeft);
+    shared_target->end_angle(*this, true);
+  }
   return true;
+}
+
+bool AngleHost::draw(
+    const AngleProgram& program, SharedImage& target,
+    const std::vector<AngleUniformValue>& uniforms,
+    const std::vector<std::pair<std::string, SharedImage*>>& textures) {
+  std::vector<AngleSamplerBinding> bindings;
+  bindings.reserve(textures.size());
+  for (const auto& [name, img] : textures) {
+    AngleSamplerBinding b;
+    b.name = name;
+    b.shared = img;
+    bindings.push_back(std::move(b));
+  }
+  return draw_pass(program, &target, nullptr, uniforms, bindings);
 }
 
 }  // namespace motolii
@@ -550,18 +749,26 @@ bool AngleHost::draw(
 namespace motolii {
 
 struct AngleHost::Impl {};
-struct AngleSharedSurface::Impl {};
+struct AngleRenderTarget::Impl {};
+struct AngleTexture::Impl {};
 struct AngleProgram::Impl {};
 
-AngleSharedSurface::AngleSharedSurface(std::unique_ptr<Impl> impl)
+AngleRenderTarget::AngleRenderTarget(std::unique_ptr<Impl> impl)
     : impl_(std::move(impl)) {}
-AngleSharedSurface::~AngleSharedSurface() = default;
-uint32_t AngleSharedSurface::width() const { return 0; }
-uint32_t AngleSharedSurface::height() const { return 0; }
-WGPUTexture AngleSharedSurface::dawn_texture() const { return nullptr; }
-void* AngleSharedSurface::native_surface() const { return nullptr; }
-bool AngleSharedSurface::begin_dawn_read() const { return false; }
-void AngleSharedSurface::end_dawn_read() const {}
+AngleRenderTarget::~AngleRenderTarget() = default;
+uint32_t AngleRenderTarget::width() const { return 0; }
+uint32_t AngleRenderTarget::height() const { return 0; }
+bool AngleRenderTarget::is_float() const { return false; }
+void AngleRenderTarget::clear() {}
+
+AngleTexture::AngleTexture(std::unique_ptr<Impl> impl)
+    : impl_(std::move(impl)) {}
+AngleTexture::~AngleTexture() = default;
+uint32_t AngleTexture::width() const { return 0; }
+uint32_t AngleTexture::height() const { return 0; }
+bool AngleTexture::upload_rgba8(uint32_t, uint32_t, const uint8_t*) {
+  return false;
+}
 
 AngleProgram::AngleProgram(std::unique_ptr<Impl> impl)
     : impl_(std::move(impl)) {}
@@ -573,13 +780,18 @@ const std::vector<AngleUniformInfo>& AngleProgram::uniforms() const {
 
 AngleHost::AngleHost(std::shared_ptr<Impl> impl) : impl_(std::move(impl)) {}
 AngleHost::~AngleHost() = default;
+bool AngleHost::has_shared_event_sync() const { return false; }
 
 std::shared_ptr<AngleHost> AngleHost::create(std::string* error) {
   if (error) *error = "Google ANGLE is not enabled in this build";
   return nullptr;
 }
-std::unique_ptr<AngleSharedSurface> AngleHost::create_shared_surface(
-    const DawnHost&, uint32_t, uint32_t, std::string* error) {
+std::unique_ptr<AngleRenderTarget> AngleHost::create_render_target(
+    uint32_t, uint32_t, bool, std::string* error) {
+  if (error) *error = "Google ANGLE is not enabled in this build";
+  return nullptr;
+}
+std::unique_ptr<AngleTexture> AngleHost::create_texture(std::string* error) {
   if (error) *error = "Google ANGLE is not enabled in this build";
   return nullptr;
 }
@@ -595,11 +807,23 @@ std::unique_ptr<AngleProgram> AngleHost::compile_fragment(const char*,
   return nullptr;
 }
 bool AngleHost::draw(
-    const AngleProgram&, AngleSharedSurface&,
+    const AngleProgram&, SharedImage&,
     const std::vector<AngleUniformValue>&,
-    const std::vector<std::pair<std::string, AngleSharedSurface*>>&) {
+    const std::vector<std::pair<std::string, SharedImage*>>&) {
   return false;
 }
+bool AngleHost::draw_pass(const AngleProgram&, SharedImage*,
+                          AngleRenderTarget*,
+                          const std::vector<AngleUniformValue>&,
+                          const std::vector<AngleSamplerBinding>&) {
+  return false;
+}
+bool AngleHost::attach_iosurface(void*, uint32_t, uint32_t, bool, uint32_t*,
+                                 uint32_t*, uint32_t*, std::function<void()>*) {
+  return false;
+}
+bool AngleHost::wait_mtl_shared_event(void*, uint64_t) { return false; }
+bool AngleHost::signal_mtl_shared_event(void**, uint64_t*) { return false; }
 
 }  // namespace motolii
 

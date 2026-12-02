@@ -1,0 +1,110 @@
+#ifndef MOTOLII_GPU_SHARED_IMAGE_H_
+#define MOTOLII_GPU_SHARED_IMAGE_H_
+// Unified zero-copy GPU texture shared across Dawn, ANGLE (GLES/WebGL),
+// dawn.node workers, ThorVG/Skia, and Filament — modeled on Chromium's
+// SharedImage (OS backing + per-API representations + GPU SharedFence sync).
+
+#include <webgpu/webgpu.h>
+
+#include <cstdint>
+#include <list>
+#include <memory>
+#include <string>
+
+#include "gpu/dawn_host.h"
+
+namespace motolii {
+
+class AngleHost;
+
+enum class SharedImageFormat : uint8_t {
+  BGRA8 = 0,
+  RGBA16F,
+};
+
+enum class SharedImageOrigin : uint8_t {
+  TopLeft = 0,     // Dawn / Metal / Filament / ThorVG / Skia
+  BottomLeft = 1,  // OpenGL ES / ANGLE / ISF / Shadertoy
+};
+
+class SharedImage {
+ public:
+  ~SharedImage();
+  SharedImage(const SharedImage&) = delete;
+  SharedImage& operator=(const SharedImage&) = delete;
+
+  // Allocates a new OS-backed shared image (IOSurface on macOS) imported into
+  // DawnHost. Per-API representations (e.g. ANGLE) are created lazily on use.
+  static std::unique_ptr<SharedImage> create(
+      const DawnHost& dawn, uint32_t width, uint32_t height,
+      SharedImageFormat format = SharedImageFormat::BGRA8,
+      std::string* error = nullptr);
+
+  // Imports an existing OS shared handle (e.g. IOSurfaceID from dawn.node).
+  static std::unique_ptr<SharedImage> import_external(
+      const DawnHost& dawn, uint64_t handle_id,
+      SharedImageOrigin origin = SharedImageOrigin::TopLeft,
+      std::string* error = nullptr);
+
+  uint32_t width() const;
+  uint32_t height() const;
+  SharedImageFormat format() const;
+  WGPUTextureFormat wgpu_format() const;
+
+  SharedImageOrigin origin() const;
+  void set_origin(SharedImageOrigin origin);
+
+  // Cross-process handle (IOSurfaceID on macOS) for dawn.node / workers.
+  uint64_t external_id() const;
+  void* native_surface() const;  // IOSurfaceRef on macOS
+
+  // --- Dawn representation ---
+  // Acquires Dawn GPU access and imports any pending cross-API SharedFences
+  // (MTLSharedEvent) so Dawn waits GPU-side with zero CPU stall.
+  WGPUTexture begin_dawn(bool initialized = true);
+  // Releases Dawn access and exports Dawn's signaled SharedFences so the next
+  // API (e.g. ANGLE) can wait GPU-side without CPU stalls.
+  void end_dawn();
+  WGPUTexture dawn_texture() const;
+
+  // --- ANGLE representation (lazily bound on first ANGLE access) ---
+  // Acquires GLES texture/FBO over the same OS backing and waits GPU-side on
+  // any pending Dawn fences via EGL_ANGLE_metal_shared_event_sync.
+  bool begin_angle(AngleHost& angle, uint32_t* gl_tex_out, uint32_t* gl_fbo_out,
+                   uint32_t* gl_target_out = nullptr);
+  // Signals a Metal SharedEvent fence + glFlush() (zero CPU stall) so Dawn can
+  // wait GPU-side for ANGLE's writes.
+  void end_angle(AngleHost& angle, bool wrote = true);
+
+  // True when GPU-to-GPU SharedFence sync was used on the last handoff.
+  bool last_sync_used_shared_fence() const;
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+  explicit SharedImage(std::unique_ptr<Impl> impl);
+};
+
+// Stage-wide pool of transient SharedImages keyed by (width, height, format).
+// Replaces separate Filament/worker/ANGLE texture pools with one unified pool.
+class SharedImagePool {
+ public:
+  SharedImage* acquire(const DawnHost& dawn, uint32_t width, uint32_t height,
+                       SharedImageFormat format, uint64_t frame_id);
+  void release(SharedImage* img, uint64_t frame_id);
+  void evict_unused(uint64_t current_frame, uint64_t max_idle_frames = 180);
+  void clear();
+  size_t size() const { return entries_.size(); }
+
+ private:
+  struct Entry {
+    std::unique_ptr<SharedImage> image;
+    bool in_use = false;
+    uint64_t last_used_frame = 0;
+  };
+  std::list<Entry> entries_;
+};
+
+}  // namespace motolii
+
+#endif  // MOTOLII_GPU_SHARED_IMAGE_H_
