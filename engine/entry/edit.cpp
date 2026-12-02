@@ -17,6 +17,9 @@
 #include <vector>
 
 #include "entry/motolii.h"
+#ifdef __APPLE__
+#include <gst/gstmacos.h>
+#endif
 
 // The text printed by `help` and after a line that is not a call.
 static const char* const calls =
@@ -38,7 +41,7 @@ static const char* const calls =
 
 // Opens the project named by the first argument and runs the calls read from
 // standard input.
-int main(int argc, char** argv) {
+static int edit_main(int argc, char** argv) {
   if (argc < 2) return std::printf("FAIL edit <document>\n"), 1;
   // The size of a new project; set SIZE=1920x1080 for another. A project that
   // stores its own size is opened at that size.
@@ -377,4 +380,12 @@ int main(int argc, char** argv) {
     }
   motolii_close(m);
   return 0;
+}
+
+int main(int argc, char** argv) {
+#ifdef __APPLE__
+  return gst_macos_main((GstMainFunc)edit_main, argc, argv, nullptr);
+#else
+  return edit_main(argc, argv);
+#endif
 }

@@ -7,12 +7,7 @@
 #if defined(__APPLE__) && defined(MOTOLII_HAS_ANGLE)
 
 #include <CoreFoundation/CoreFoundation.h>
-#include <EGL/egl.h>
-#include <EGL/eglext.h>
-#include <EGL/eglext_angle.h>
-#include <GLES3/gl3.h>
-#include <GLES2/gl2ext.h>
-#include <GLES2/gl2ext_angle.h>
+#include "gpu/angle_loader.h"
 
 #include <algorithm>
 #include <cstring>
@@ -233,6 +228,7 @@ bool AngleHost::has_shared_event_sync() const {
 }
 
 std::shared_ptr<AngleHost> AngleHost::create(std::string* error) {
+  if (!angle_dyn::ensure_loaded(error)) return nullptr;
   auto impl = std::make_shared<Impl>();
 
   const EGLAttrib display_attrs[] = {

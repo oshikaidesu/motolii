@@ -325,11 +325,12 @@ set_source_files_properties(gpu/dawn_host.cpp PROPERTIES
   COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/GR-,-fno-rtti>")
 target_link_libraries(motolii_gpu PUBLIC motolii_flags filament_libraries skia_libraries)
 if(APPLE AND EXISTS ${THIRD_PARTY}/angle/libEGL.dylib AND EXISTS ${THIRD_PARTY}/angle/libGLESv2.dylib)
-  target_compile_definitions(motolii_gpu PRIVATE MOTOLII_HAS_ANGLE=1)
+  # Load ANGLE with RTLD_LOCAL via angle_loader.h so ANGLE's libGLESv2.dylib
+  # never shadows macOS OpenGL.framework symbols (e.g. glGetString in GStreamer).
+  target_compile_definitions(motolii_gpu PRIVATE
+    MOTOLII_HAS_ANGLE=1
+    MOTOLII_ANGLE_DIR="${THIRD_PARTY}/angle")
   target_include_directories(motolii_gpu PRIVATE ${THIRD_PARTY}/angle/include)
-  target_link_directories(motolii_gpu PUBLIC ${THIRD_PARTY}/angle)
-  target_link_libraries(motolii_gpu PUBLIC EGL GLESv2)
-  target_link_options(motolii_gpu PUBLIC -Wl,-rpath,${THIRD_PARTY}/angle)
 endif()
 
 # Where the shelves are on disk.
@@ -754,6 +755,9 @@ set_target_properties(motolii PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${ENGINE}/out 
 add_executable(edit_wgpu entry/edit.cpp)
 target_include_directories(edit_wgpu PRIVATE ${VIEWS}/motolii_entry)
 target_link_libraries(edit_wgpu PRIVATE motolii)
+if(APPLE)
+  target_link_libraries(edit_wgpu PRIVATE PkgConfig::GSTREAMER)
+endif()
 set_target_properties(edit_wgpu PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${ENGINE}/out BUILD_RPATH "@executable_path")
 
 # ---- Official Google Dawn N-API addon (engine/out/dawn.node) + Motolii zero-copy IOSurface helpers.

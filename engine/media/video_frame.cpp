@@ -328,7 +328,7 @@ bool video_show(Stage& s, Video* v) {
     wgpuSharedTextureMemoryBeginAccess(memory, shared, &lend);
     planes->lent = memory;
     planes->shared = shared;
-    return false;
+    found = v->seen.find(IOSurfaceGetID(surface));
   }
   Video::Planes& planes = found->second;
   if (planes.failed.load(std::memory_order_acquire))
