@@ -293,6 +293,123 @@ bool rewrite_texture_first_arg(
   return hit;
 }
 
+// Explicitly zero-initializes uninitialized scalar/vector declarations inside
+// GLSL `for(...)` init clauses (e.g. `for(float j; j++<9.;)`), matching WebGL
+// ANGLE semantics so glslang -> SPIR-V -> Tint resets inner loop counters on
+// every outer iteration.
+void zero_init_for_decls(std::string& s) {
+  static const std::set<std::string_view> kGlslTypes = {
+      "float", "int",   "uint",  "bool",  "vec2",  "vec3",  "vec4", "ivec2",
+      "ivec3", "ivec4", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4"};
+  bool changed = false;
+  std::string out;
+  out.reserve(s.size() + 64);
+  for (size_t i = 0; i < s.size();) {
+    if (i + 1 < s.size() && s[i] == '/' && s[i + 1] == '/') {
+      const size_t start = i;
+      while (i < s.size() && s[i] != '\n') ++i;
+      out.append(s.data() + start, i - start);
+      continue;
+    }
+    if (i + 1 < s.size() && s[i] == '/' && s[i + 1] == '*') {
+      const size_t start = i;
+      i += 2;
+      while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) ++i;
+      if (i + 1 < s.size()) i += 2;
+      out.append(s.data() + start, i - start);
+      continue;
+    }
+    if (is_ident_start(s[i])) {
+      const size_t kwStart = i;
+      while (i < s.size() && is_ident_char(s[i])) ++i;
+      const std::string_view kw(s.data() + kwStart, i - kwStart);
+      if (kw == "for") {
+        size_t p = skip_ws(s, i);
+        if (p < s.size() && s[p] == '(') {
+          size_t tStart = skip_ws(s, p + 1), tEnd = tStart;
+          while (tEnd < s.size() && is_ident_char(s[tEnd])) ++tEnd;
+          const std::string_view ty(s.data() + tStart, tEnd - tStart);
+          if (tEnd > tStart && kGlslTypes.count(ty) && tEnd < s.size() &&
+              std::isspace((unsigned char)s[tEnd])) {
+            out.append(s.data() + kwStart, tEnd - kwStart);
+            size_t cur = tEnd;
+            while (cur < s.size()) {
+              const size_t wsEnd = skip_ws(s, cur);
+              out.append(s.data() + cur, wsEnd - cur);
+              cur = wsEnd;
+              if (cur >= s.size() || !is_ident_start(s[cur])) break;
+              const size_t nStart = cur;
+              while (cur < s.size() && is_ident_char(s[cur])) ++cur;
+              out.append(s.data() + nStart, cur - nStart);
+              const size_t afterName = skip_ws(s, cur);
+              out.append(s.data() + cur, afterName - cur);
+              cur = afterName;
+              if (cur >= s.size()) break;
+              if (s[cur] == ',' || s[cur] == ';') {
+                out += "=";
+                out.append(ty.data(), ty.size());
+                out += "(0)";
+                changed = true;
+                const char sep = s[cur++];
+                out.push_back(sep);
+                if (sep == ';') break;
+              } else if (s[cur] == '=' || s[cur] == '[') {
+                int paren = 0, bracket = 0;
+                while (cur < s.size()) {
+                  if (cur + 1 < s.size() && s[cur] == '/' && s[cur + 1] == '/') {
+                    while (cur < s.size() && s[cur] != '\n')
+                      out.push_back(s[cur++]);
+                    continue;
+                  }
+                  if (cur + 1 < s.size() && s[cur] == '/' && s[cur + 1] == '*') {
+                    out.push_back(s[cur++]);
+                    out.push_back(s[cur++]);
+                    while (cur + 1 < s.size() &&
+                           !(s[cur] == '*' && s[cur + 1] == '/'))
+                      out.push_back(s[cur++]);
+                    if (cur + 1 < s.size()) {
+                      out.push_back(s[cur++]);
+                      out.push_back(s[cur++]);
+                    }
+                    continue;
+                  }
+                  const char c = s[cur];
+                  if (c == '(')
+                    ++paren;
+                  else if (c == ')' && paren > 0)
+                    --paren;
+                  else if (c == '[')
+                    ++bracket;
+                  else if (c == ']' && bracket > 0)
+                    --bracket;
+                  else if (paren == 0 && bracket == 0 &&
+                           (c == ',' || c == ';')) {
+                    out.push_back(s[cur++]);
+                    if (c == ';') goto done_for_init;
+                    break;
+                  } else if (paren == 0 && bracket == 0 && c == ')') {
+                    goto done_for_init;
+                  }
+                  out.push_back(s[cur++]);
+                }
+              } else {
+                break;
+              }
+            }
+          done_for_init:
+            i = cur;
+            continue;
+          }
+        }
+      }
+      out.append(kw.data(), kw.size());
+    } else {
+      out.push_back(s[i++]);
+    }
+  }
+  if (changed) s = std::move(out);
+}
+
 std::string adapter_called(const std::string& name, std::string body,
                            const std::set<std::string_view>& pastNames,
                            const std::string& before, const std::string& start,
@@ -951,6 +1068,7 @@ std::string adapter_isf(const std::string& text) {
   if (form == "shadertoy") {
     AdapterTab tab;
     tab.name = "Image", tab.code = adapter_toy_clean(text);
+    zero_init_for_decls(tab.code);
     const bool reads = adapter_has(text, "iChannel");
     if (reads) std::fill(tab.channel, tab.channel + 4, 0);
     return adapter_tabs_isf("", {tab}, reads);
@@ -974,6 +1092,7 @@ std::string adapter_isf(const std::string& text) {
             return true;
           return false;
         });
+    zero_init_for_decls(body);
     rewrite_texture_first_arg(
         body, {"texture", "texture2D", "texture1D", "textureLod", "texelFetch"},
         [&](std::string_view a) {
@@ -1006,6 +1125,7 @@ std::string adapter_isf(const std::string& text) {
             return true;
           return false;
         });
+    zero_init_for_decls(body);
     const std::string given =
         has_void_main(text) && !has_word(text, {"FC"}) ? "" : twigl_noise;
     return adapter_called(
@@ -1031,6 +1151,7 @@ std::string adapter_isf(const std::string& text) {
             return true;
           return false;
         });
+    zero_init_for_decls(body);
     replace_void_main_sig(body, "void main()");
     if (adapter_has(body, "backbuffer")) {
       body = strip_glsl_lines(

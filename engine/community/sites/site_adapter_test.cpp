@@ -90,5 +90,30 @@ TEST(SiteAdapter, ShadertoyMultiTabRenamesCollisionsWithoutCorruptingSwizzles) {
   EXPECT_NE(isf.find("void adapter_tab_1("), std::string::npos);
 }
 
+TEST(SiteAdapter, ZeroInitializesUninitializedGlslForLoopDeclarations) {
+  const std::string twigl =
+      "vec3 v=vec3(1,3,7),p;\n"
+      "float n,e,g,k=t*.2;\n"
+      "for(float i;i++<1e2;o.rgb+=.1){\n"
+      "  p=vec3((FC.xy-r*.5)/r.y*g,g);\n"
+      "  for(float j;j++<9.;){\n"
+      "    p+=p-v;\n"
+      "  }\n"
+      "  for(float a,b=1.,c;a<3.;a++){\n"
+      "    g+=a+b+c;\n"
+      "  }\n"
+      "  for(vec2 q=vec2(1,2),w;q.x<2.;q.x++){}\n"
+      "  for(n=1.;n++<4.;){}\n"
+      "}\n";
+  const std::string isf = adapter_isf(twigl);
+  EXPECT_NE(isf.find("for(float i=float(0);i++<1e2;"), std::string::npos);
+  EXPECT_NE(isf.find("for(float j=float(0);j++<9.;)"), std::string::npos);
+  EXPECT_NE(isf.find("for(float a=float(0),b=1.,c=float(0);a<3.;"),
+            std::string::npos);
+  EXPECT_NE(isf.find("for(vec2 q=vec2(1,2),w=vec2(0);q.x<2.;"),
+            std::string::npos);
+  EXPECT_NE(isf.find("for(n=1.;n++<4.;)"), std::string::npos);
+}
+
 }  // namespace
 }  // namespace motolii
