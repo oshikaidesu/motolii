@@ -250,6 +250,7 @@ void close_stage(Stage& s) {
   s.renderer = nullptr;
   s.engine = nullptr;
   Engine::destroy(&e);
+  s.angle.reset();
   s.dawn.reset();
 }
 

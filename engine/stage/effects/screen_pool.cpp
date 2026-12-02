@@ -46,10 +46,12 @@ void destroy_layer_slot(Stage& s, PooledLayerSlot& slot) {
   if (slot.depthTarget) s.engine->destroy(slot.depthTarget);
   if (slot.colorTarget) s.engine->destroy(slot.colorTarget);
   if (slot.tex) s.engine->destroy(slot.tex);
-  if (slot.device) {
-    void* dev = slot.device;
-    interop::on_driver(s.engine,
-                       [dev] { wgpuTextureRelease((WGPUTexture)dev); });
+  if (slot.shared) {
+    // Keep SharedImage alive until Filament's driver finishes destroying `tex`.
+    auto held = std::move(slot.shared);
+    interop::on_driver(s.engine, [held = std::move(held)]() mutable {
+      held.reset();
+    });
   }
   slot = PooledLayerSlot{};
 }
@@ -325,20 +327,13 @@ PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
       return &slot;
     }
   }
-  auto* wgpuDev = (WGPUDevice)interop::device(s.engine);
-  if (!wgpuDev) return nullptr;
-  WGPUTextureDescriptor like{};
-  like.size = {w, h, 1};
-  like.format =
-      hdr ? WGPUTextureFormat_RGBA16Float : WGPUTextureFormat_BGRA8Unorm;
-  like.usage = WGPUTextureUsage_RenderAttachment |
-               WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc |
-               WGPUTextureUsage_CopyDst;
-  like.dimension = WGPUTextureDimension_2D;
-  like.mipLevelCount = 1, like.sampleCount = 1;
-  like.label = {hdr ? "fx pooled layer 16f" : "fx pooled layer", WGPU_STRLEN};
-  void* dev = wgpuDeviceCreateTexture(wgpuDev, &like);
-  if (!dev) return nullptr;
+  if (!s.dawn) return nullptr;
+  const SharedImageFormat fmt =
+      hdr ? SharedImageFormat::RGBA16F : SharedImageFormat::BGRA8;
+  auto shared = SharedImage::create(*s.dawn, w, h, fmt);
+  if (!shared) return nullptr;
+  WGPUTexture wgpu_tex = shared->begin_dawn(false);
+  if (!wgpu_tex) return nullptr;
   Texture* tex =
       Texture::Builder()
           .width(w)
@@ -348,13 +343,13 @@ PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
                       : Texture::InternalFormat::RGBA8)
           .usage(Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE |
                  Texture::Usage::BLIT_SRC)
-          .import((intptr_t)dev)
+          .import((intptr_t)wgpu_tex)
           .build(*s.engine);
   PooledLayerSlot slot;
   slot.w = w, slot.h = h, slot.withDepth = withDepth, slot.hdr = hdr,
   slot.inUse = true;
   slot.lastUsedFrame = s.frameCount;
-  slot.device = dev;
+  slot.shared = std::shared_ptr<SharedImage>(std::move(shared));
   slot.tex = tex;
   slot.colorTarget = RenderTarget::Builder()
                          .texture(RenderTarget::AttachmentPoint::COLOR, tex)
@@ -366,7 +361,7 @@ PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
                                     screen_pool_depth(s, w, h))
                            .build(*s.engine);
   }
-  cache.layerSlots.push_back(slot);
+  cache.layerSlots.push_back(std::move(slot));
   return &cache.layerSlots.back();
 }
 
@@ -374,6 +369,76 @@ void screen_pool_release_layer(Stage& s, PooledLayerSlot* slot) {
   if (!s.fxCache || !slot) return;
   slot->inUse = false;
   slot->lastUsedFrame = s.frameCount;
+}
+
+SharedImage* screen_pool_find_shared(Stage& s, Texture* tex) {
+  if (!s.fxCache || !tex) return nullptr;
+  for (PooledLayerSlot& slot : s.fxCache->layerSlots) {
+    if (slot.tex == tex) return slot.shared.get();
+  }
+  return nullptr;
+}
+
+bool screen_tone_shared(Stage& s, SharedImage& src, SharedImage& dst,
+                        bool toSrgb) {
+  if (!s.dawn) return false;
+  StageFxCache& cache = screen_cache(s);
+  const int hi = dst.format() == SharedImageFormat::RGBA16F ? 1 : 0;
+  const int ti = toSrgb ? 1 : 0;
+  auto& pass = cache.dawnTone[hi][ti];
+  if (!pass) {
+    static const char* const kToSrgbWgsl = R"(
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var near: sampler;
+fn tone(c: vec3f) -> vec3f {
+  return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
+}
+@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  let p = textureSampleLevel(source, near, uv, 0.0);
+  if (p.a <= 0.0) { return vec4f(0.0); }
+  return vec4f(tone(clamp(p.rgb / p.a, vec3f(0.0), vec3f(1.0))) * p.a, p.a);
+}
+)";
+    static const char* const kToLinearWgsl = R"(
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var near: sampler;
+fn tone(c: vec3f) -> vec3f {
+  return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
+}
+@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  let p = textureSampleLevel(source, near, uv, 0.0);
+  if (p.a <= 0.0) { return vec4f(0.0); }
+  return vec4f(tone(clamp(p.rgb / p.a, vec3f(0.0), vec3f(1.0))) * p.a, p.a);
+}
+)";
+    pass = DawnPass::create(*s.dawn, toSrgb ? "dawn_to_srgb" : "dawn_to_linear",
+                            toSrgb ? kToSrgbWgsl : kToLinearWgsl,
+                            dst.wgpu_format(), 1, 0, DawnBlend::Replace);
+  }
+  if (!pass) return false;
+  SharedImage* in[1] = {&src};
+  return pass->draw_shared(*s.dawn, in, 1, dst);
+}
+
+bool screen_copy_shared(Stage& s, SharedImage& src, SharedImage& dst) {
+  if (!s.dawn) return false;
+  StageFxCache& cache = screen_cache(s);
+  const int hi = dst.format() == SharedImageFormat::RGBA16F ? 1 : 0;
+  auto& pass = cache.dawnCopy[hi];
+  if (!pass) {
+    static const char* const kCopyWgsl = R"(
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var near: sampler;
+@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  return textureSampleLevel(source, near, uv, 0.0);
+}
+)";
+    pass = DawnPass::create(*s.dawn, "dawn_copy_shared", kCopyWgsl,
+                            dst.wgpu_format(), 1, 0, DawnBlend::Replace);
+  }
+  if (!pass) return false;
+  SharedImage* in[1] = {&src};
+  return pass->draw_shared(*s.dawn, in, 1, dst);
 }
 
 PooledTarget* screen_pool_acquire_target(Stage& s, uint32_t w, uint32_t h,

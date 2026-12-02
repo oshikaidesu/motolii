@@ -365,15 +365,13 @@ bool DawnPass::draw_shared(const DawnHost& host, SharedImage* const* inputs,
       flip_y = true;
   }
   WGPUTexture out_tex = target.begin_dawn(!clear_target);
-  if (!out_tex) {
-    for (int i = 0; i < input_count; ++i) inputs[i]->end_dawn();
-    return false;
-  }
+  if (!out_tex) return false;
   const bool ok = draw(host, in_texs.data(), input_count, out_tex, uniform_data,
                        uniform_bytes, clear_target, flip_y);
   target.set_origin(SharedImageOrigin::TopLeft);
-  target.end_dawn();
-  for (int i = 0; i < input_count; ++i) inputs[i]->end_dawn();
+  // Keep Dawn access open lazily: Dawn->Dawn passes pay zero End/Begin overhead,
+  // and SharedImage::begin_angle() automatically calls end_dawn() + exports the
+  // MTLSharedEvent fence when crossing into ANGLE.
   return ok;
 }
 

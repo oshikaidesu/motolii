@@ -34,6 +34,7 @@
 #include <string>
 #include <vector>
 
+#include "gpu/angle_host.h"
 #include "gpu/dawn_host.h"
 
 namespace interop {
@@ -108,12 +109,17 @@ filament::backend::BufferDescriptor copied(const void* from, size_t bytes);
 struct Stage {
   int w, h;
   std::shared_ptr<DawnHost> dawn;
+  std::shared_ptr<AngleHost> angle;
   filament::Engine* engine;
   WGPUDevice dawn_device() const { return dawn ? dawn->device() : nullptr; }
   WGPUInstance dawn_instance() const {
     return dawn ? dawn->instance() : nullptr;
   }
   WGPUQueue dawn_queue() const { return dawn ? dawn->queue() : nullptr; }
+  AngleHost* ensure_angle() {
+    if (!angle) angle = AngleHost::create();
+    return angle.get();
+  }
   filament::Renderer* renderer;
   filament::Scene* scene;
   filament::View* view;

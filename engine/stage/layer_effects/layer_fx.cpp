@@ -735,10 +735,16 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
                 ? screen_pool_acquire_layer(s, w, h, false, wantHdr)
                 : nullptr;
         RenderTarget* stepDest = compSlot ? compSlot->colorTarget : destRt;
+        SharedImage* inSh = screen_pool_find_shared(s, cur);
+        SharedImage* outSh =
+            compSlot ? compSlot->shared.get()
+                     : (toOut ? (st.outSlot ? st.outSlot->shared.get() : nullptr)
+                              : (scratchSlot ? scratchSlot->shared.get()
+                                             : nullptr));
         step.plugin->process(FxProcessContext{
             s, st, cur, layerDepth, stepDest, w, h, numbers, textures,
             owner ? owner->workerMesh : nullptr,
-            owner ? owner->workerMeshModel : math::mat4{}, false});
+            owner ? owner->workerMeshModel : math::mat4{}, false, inSh, outSh});
         if (compSlot) {
           static const StepComposite kDefaultComp;
           const StepComposite* c = step_comp(step.stepIdx);

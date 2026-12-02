@@ -15,7 +15,9 @@
 #include <string>
 #include <vector>
 
+#include "gpu/dawn_pass.h"
 #include "gpu/screen_interop.h"
+#include "gpu/shared_image.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"
 
@@ -51,14 +53,14 @@ struct FusedScreen {
   std::vector<std::filesystem::file_time_type> stamps;
 };
 
-// A transient BGRA8 or RGBA16F HDR + WGPUTexture slot for layer shot / scratch.
+// A transient BGRA8 or RGBA16F HDR SharedImage slot for layer shot / scratch.
 struct PooledLayerSlot {
   uint32_t w = 0, h = 0;
   bool withDepth = false;
   bool hdr = false;
   bool inUse = false;
   uint64_t lastUsedFrame = 0;
-  void* device = nullptr;
+  std::shared_ptr<SharedImage> shared;
   filament::Texture* tex = nullptr;
   filament::RenderTarget* colorTarget = nullptr;
   filament::RenderTarget* depthTarget = nullptr;
@@ -137,6 +139,10 @@ struct StageFxCache {
   // for the Stage's lifetime so Filament's WebGPUPipelineLayoutCache never hits
   // pointer-reuse ABA on DescriptorSetLayout handles.
   std::map<std::string, interop::Screen*> workerScreens;
+  // Pure Dawn passes for SharedImage->SharedImage tone conversion & copy
+  // ([hdr 0..1][toSrgb 0..1]) without Filament interop.
+  std::unique_ptr<DawnPass> dawnTone[2][2];
+  std::unique_ptr<DawnPass> dawnCopy[2];
   // Reusable 4x4 transparent-black probe textures for empirical fillsAlpha detection.
   filament::Texture* probeClearTex = nullptr;
   filament::Texture* probeOutTex = nullptr;
@@ -164,6 +170,13 @@ filament::Texture* screen_pool_depth(Stage& s, uint32_t w, uint32_t h);
 PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
                                            bool withDepth, bool hdr = false);
 void screen_pool_release_layer(Stage& s, PooledLayerSlot* slot);
+// Looks up the backing SharedImage for a pooled Filament texture (or nullptr).
+SharedImage* screen_pool_find_shared(Stage& s, filament::Texture* tex);
+// Pure Dawn premultiplied linear<->sRGB tone conversion across SharedImages.
+bool screen_tone_shared(Stage& s, SharedImage& src, SharedImage& dst,
+                        bool toSrgb);
+// Pure Dawn copy across SharedImages (handles BottomLeft->TopLeft via vertex UV).
+bool screen_copy_shared(Stage& s, SharedImage& src, SharedImage& dst);
 
 // Borrows a transient ISF pass target (RGBA8 or RGBA16F). Return with
 // `screen_pool_release_target`.

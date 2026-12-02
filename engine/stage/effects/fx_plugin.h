@@ -13,6 +13,7 @@
 #include <functional>
 #include <string>
 
+#include "gpu/shared_image.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -55,6 +56,9 @@ struct FxProcessContext {
   const Mesh* mesh = nullptr;
   filament::math::mat4 meshModel{};
   bool isStage = false;
+  // Unified Dawn SharedImage handles backing inputColor / outputTarget (zero-copy).
+  SharedImage* inputShared = nullptr;
+  SharedImage* outputShared = nullptr;
 };
 
 // Single polymorphic slot in ScreenStack::rack. Host code (layer tracks,
