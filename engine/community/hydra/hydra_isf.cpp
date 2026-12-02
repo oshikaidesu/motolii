@@ -242,15 +242,23 @@ std::shared_ptr<HydraLive> hydra_live_open(const std::string& folder,
 }
 
 bool hydra_live_eval(HydraLive& live, const std::string& name, double time,
-                     double& out) {
+                     const float* fft, size_t fftCount, double& out) {
   if (!live.names.count(name)) return false;
   std::lock_guard<std::mutex> hold(live.lock);
-  JSValue args[2] = {JS_NewStringLen(live.cx, name.c_str(), name.size()),
-                     JS_NewFloat64(live.cx, time)};
+  const auto band = [&](size_t idx) -> double {
+    return (fft && idx < fftCount && std::isfinite(fft[idx]))
+               ? (double)fft[idx]
+               : 0.0;
+  };
+  JSValue args[6] = {JS_NewStringLen(live.cx, name.c_str(), name.size()),
+                     JS_NewFloat64(live.cx, time),
+                     JS_NewFloat64(live.cx, band(0)),
+                     JS_NewFloat64(live.cx, band(1)),
+                     JS_NewFloat64(live.cx, band(2)),
+                     JS_NewFloat64(live.cx, band(3))};
   JSValue res =
-      JS_Call(live.cx, live.evalFn, JS_UNDEFINED, 2, args);
-  JS_FreeValue(live.cx, args[0]);
-  JS_FreeValue(live.cx, args[1]);
+      JS_Call(live.cx, live.evalFn, JS_UNDEFINED, 6, args);
+  for (JSValue& a : args) JS_FreeValue(live.cx, a);
   if (JS_IsException(res)) {
     JSValue ex = JS_GetException(live.cx);
     JS_FreeValue(live.cx, ex);

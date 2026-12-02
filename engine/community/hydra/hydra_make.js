@@ -60,7 +60,8 @@ try {
   let head = '', bodies = {}, inputs = [], extraImages = [];
   const live = {};
   let reads = false;
-  const sampled = f => { const all = []; for (let t = 0; t <= g.__seconds + 1e-9; t += g.__step) { g.time = t * g.speed; let v = 0; try { v = f(null, { time: g.time, bpm: g.bpm }, 0); } catch (e) {} all.push(typeof v === 'number' && isFinite(v) ? v : 0); } return all; };
+  const sampled = f => { const all = []; g.a.fft = [0, 0, 0, 0]; for (let t = 0; t <= g.__seconds + 1e-9; t += g.__step) { g.time = t * g.speed; let v = 0; try { v = f(null, { time: g.time, bpm: g.bpm }, 0); } catch (e) {} all.push(typeof v === 'number' && isFinite(v) ? v : 0); } return all; };
+  const probeFft = f => { g.a.fft = [1, 1, 1, 1]; g.time = 0; let v = 0; try { v = f(null, { time: 0, bpm: g.bpm }, 0); } catch (e) {} g.a.fft = [0, 0, 0, 0]; return typeof v === 'number' && isFinite(v) ? v : 0; };
   const fns = new Set();
   for (const n of built) {
     const { frag, uniforms } = outs[n];
@@ -81,11 +82,12 @@ try {
           continue;
         }
         const all = sampled(value), low = Math.min(...all), high = Math.max(...all);
-        inputs.push({ NAME: own, TYPE: 'float', DEFAULT: all[0], MIN: Math.min(0, low * 2), MAX: Math.max(1, high * 2) });
-        if (low !== high) {
-          (g.__moving = g.__moving || []).push({ name: own, keys: all });
-          live[own] = value;
-        }
+        const fftVal = probeFft(value);
+        const fftDiff = Math.abs(fftVal - all[0]) > 1e-9;
+        const lo = Math.min(low, fftVal), hi = Math.max(high, fftVal);
+        inputs.push({ NAME: own, TYPE: 'float', DEFAULT: all[0], MIN: Math.min(0, lo * 2), MAX: Math.max(1, hi * 2) });
+        if (low !== high) (g.__moving = g.__moving || []).push({ name: own, keys: all });
+        if (low !== high || fftDiff) live[own] = value;
       }
       if (own !== name) body = body.replace(word, own);
     }
@@ -107,10 +109,14 @@ try {
   g.__isf = '/*' + JSON.stringify(isf) + '*/\n' + head + '\n' + main;
   g.__parameters = JSON.stringify(g.__moving || []);
   g.__liveNames = Object.keys(live);
-  g.__evalLive = (name, t) => {
+  g.__evalLive = (name, t, f0, f1, f2, f3) => {
     const fn = live[name];
     if (!fn) return NaN;
     g.time = t * g.speed;
+    g.a.fft[0] = f0 || 0;
+    g.a.fft[1] = f1 || 0;
+    g.a.fft[2] = f2 || 0;
+    g.a.fft[3] = f3 || 0;
     try {
       const v = fn(null, { time: g.time, bpm: g.bpm }, 0);
       return typeof v === 'number' && isFinite(v) ? v : 0;

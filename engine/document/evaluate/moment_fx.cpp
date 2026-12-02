@@ -346,8 +346,8 @@ bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
     if (doc_layer_grade_spec(d, layer, tmWord, told)) return false;
   }
   thing_effects(*d.stage, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
-  if (e.st.readsBackdropDirect || e.st.wide || !e.st.aviutl.empty() ||
-      !e.st.aePlugins.empty() || !e.st.workers.empty() || doc_holds_fx(d, layer))
+  if (e.st.readsBackdropDirect || e.st.wide || e.st.hasExternalSteps() ||
+      doc_holds_fx(d, layer))
     return false;
   for (const std::string& w : doc_fx_list(d, layer))
     if (solid_is(w) || points_is(w)) return false;
@@ -371,8 +371,7 @@ bool doc_layer_shows(Doc& d, int layer, ThingFx& e) {
   float2 half{0.f};
   float deep = 0.f;
   return shown != d.on_stage.shown.end() && shown->second.space != 2 &&
-         !e.st.readsBehind && !e.st.wide && e.st.aviutl.empty() &&
-         e.st.aePlugins.empty() && e.st.workers.empty() &&
+         !e.st.readsBehind && !e.st.wide && !e.st.hasExternalSteps() &&
          (shown->second.solid ||
           (doc_half(d, layer, &half, &deep) && deep > 0.f));
 }
@@ -756,7 +755,7 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e) {
     const bool isGroupMask =
         parentMask == "mask" || parentMask == "exclude";
     if (!e.ownGrading && e.world && !e.shell && e.solidFile.empty() &&
-        !e.st.steps.empty() && !isGroupMask &&
+        !e.st.rack.empty() && !isGroupMask &&
         shownIt != d.on_stage.shown.end() &&
         doc_members(d, layer) == 1 &&
         doc_sheet_material(d, layer).empty() &&
@@ -823,8 +822,7 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     const auto found = d.on_stage.shown.find(layer);
     const bool fxCacheable =
-        !e.st.steps.empty() && e.st.aviutl.empty() &&
-        e.st.aePlugins.empty() && e.st.visionFx.empty() &&
+        !e.st.rack.empty() && e.st.allExternalCacheable() &&
         !e.st.readsBehind &&
         std::all_of(e.st.fx.begin(), e.st.fx.end(), [](const ScreenFx* f) {
           if (!f || f->historyFrames != 0 || !f->others.empty())
@@ -846,8 +844,8 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
     bool needsGeneratorHead = false;
     if (layerCacheable) {
       const DocShownLayer& sh = found->second;
-      const bool workerCarrier = !e.st.workers.empty() && !e.st.steps.empty() &&
-                                 e.st.steps[0] == 'w';
+      const bool workerCarrier = !e.st.rack.empty() && e.st.rack[0] &&
+                                 e.st.rack[0]->caps().opaqueGenerator;
       if (sh.video || sh.sketch || (sh.solid && !workerCarrier) || sh.grains ||
           !sh.deep.empty() || sh.wordsMove || sh.textMove || sh.celMove)
         layerCacheable = false;
@@ -860,7 +858,7 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
       }
     }
     e.workerMesh = nullptr;
-    if (!e.st.workers.empty()) {
+    if (e.st.needsMesh()) {
       int meshLayer = 0;
       if (e.solid) {
         e.workerMesh = e.solid;
@@ -1076,9 +1074,7 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e) {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     const std::string fxWord = doc_word(d, layer, "fx");
     const double now = d.stage->now;
-    const bool baseBounded = !e.st.steps.empty() && e.st.aviutl.empty() &&
-                             e.st.aePlugins.empty() &&
-                             e.st.visionFx.empty() && e.st.workers.empty() &&
+    const bool baseBounded = !e.st.rack.empty() && !e.st.hasExternalSteps() &&
                              !e.st.readsBackdropDirect && !e.st.wide;
     bool bounded = baseBounded;
     bool anyFrame = false;
@@ -1086,8 +1082,8 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e) {
     e.st.isAdjustmentLayer = doc_holds_fx(d, layer);
     // Evaluate per-step Composite controls first so steps clipped to the
     // object's own alpha stay bounded to the object's gizmo rectangle.
-    e.st.stepComposites.assign(e.st.steps.size(), StepComposite{});
-    for (size_t si = 0; si < e.st.steps.size(); ++si) {
+    e.st.stepComposites.assign(e.st.rack.size(), StepComposite{});
+    for (size_t si = 0; si < e.st.rack.size(); ++si) {
       const std::string& sid =
           si < e.st.stepIds.size() ? e.st.stepIds[si] : std::string();
       const auto k = [&](const char* prop) {
@@ -1135,16 +1131,22 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e) {
           doc_number(d, layer, k("effect_opacity").c_str(), now, 1.0), 0.0,
           1.0);
     }
-    size_t fxCursor = 0;
-    for (size_t si = 0; si < e.st.steps.size(); ++si) {
-      if (e.st.steps[si] != 0 || fxCursor >= e.st.fx.size()) continue;
-      ScreenFx* fx = e.st.fx[fxCursor++];
+    for (size_t si = 0; si < e.st.rack.size(); ++si) {
+      ScreenFx* fx = e.st.rack[si] ? e.st.rack[si]->gpuFx() : nullptr;
       if (!fx) continue;
       screen_fresh(s, *fx);
       anyFrame |= fx->hasFrameRect;
       const bool synthMotionBlur =
           fx->file.ends_with("am_directionalblur.wgsl") &&
           fxWord.find("am_directionalblur.wgsl") == std::string::npos;
+      if (fx->liveParam) {
+        const std::vector<float> bands =
+            e.st.sounds ? e.st.sounds(fx->file, "", true, 4)
+                        : std::vector<float>{};
+        for (int b = 0; b < 4; ++b)
+          fx->liveFft[b] = (size_t)b < bands.size() ? bands[(size_t)b] : 0.f;
+      }
+      const LiveParamInput liveIn{now, fx->liveFft, 4};
       for (ScreenFx::Field& f : fx->fields) {
         if (f.kind != ScreenFx::FieldKind::Param) continue;
         if (f.hasDynamicKey ||
@@ -1155,7 +1157,7 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e) {
         }
         for (uint32_t i = 0; i < f.floats && i < 4; ++i) {
           double fallback = f.usual[i];
-          if (fx->liveParam) fx->liveParam(f.paramNames[i], now, fallback);
+          if (fx->liveParam) fx->liveParam(f.paramNames[i], liveIn, fallback);
           f.paramVal[i] = (float)doc_number(
               d, layer, f.docParamKeys[i].c_str(), now, fallback);
         }

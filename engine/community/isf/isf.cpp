@@ -198,8 +198,9 @@ LiveParamFn isf_live_param(const std::string& asked) {
     }
   }
   if (!live) return {};
-  return [live](const std::string& name, double time, double& out) {
-    return hydra_live_eval(*live, name, time, out);
+  return [live](const std::string& name, const LiveParamInput& in,
+                double& out) {
+    return hydra_live_eval(*live, name, in.time, in.fft, in.fftCount, out);
   };
 }
 bool isf_is(const std::string& asked) {

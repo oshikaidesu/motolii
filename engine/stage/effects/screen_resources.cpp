@@ -88,6 +88,12 @@ Texture* screen_image(Stage& s, const std::string& file) {
 // and uploaded with Filament's setImage; the value buffer is freed by the
 // PixelBufferDescriptor callback once it is sent.
 void screen_sounds(Stage& s, ScreenStack& st, ScreenFx& fx) {
+  if (fx.liveParam) {
+    const std::vector<float> bands =
+        st.sounds ? st.sounds(fx.file, "", true, 4) : std::vector<float>{};
+    for (int i = 0; i < 4; ++i)
+      fx.liveFft[i] = (size_t)i < bands.size() ? bands[(size_t)i] : 0.f;
+  }
   fx.othersNow.resize(fx.others.size(), nullptr);
   fx.imagesBuilt.resize(fx.others.size(), nullptr);
   for (size_t k = 0; k < fx.images.size(); ++k) {
@@ -216,9 +222,10 @@ void screen_fill_parameters(Stage& s, ScreenFx& fx,
         if (fx.paramValsFrame == s.frameCount && f.useCachedVal) {
           for (uint32_t i = 0; i < f.floats && i < 4; ++i) v[i] = f.paramVal[i];
         } else {
+          const LiveParamInput liveIn{s.now, fx.liveFft, 4};
           for (uint32_t i = 0; i < f.floats && i < 4; ++i) {
             double fallback = f.usual[i];
-            if (fx.liveParam) fx.liveParam(f.paramNames[i], s.now, fallback);
+            if (fx.liveParam) fx.liveParam(f.paramNames[i], liveIn, fallback);
             v[i] = (float)numbers(key, f.paramNames[i], fallback);
           }
         }

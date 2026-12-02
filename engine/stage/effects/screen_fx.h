@@ -15,19 +15,13 @@
 #include <string>
 #include <vector>
 
+#include "community/isf/isf.h"
 #include "community/quickjs/script.h"
 #include "gpu/screen_interop.h"
+#include "stage/effects/fx_plugin.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
-
-// Returns a parameter's current value. The file is part of the key because
-// two effects may share a parameter name.
-using ScreenNumbers = std::function<double(
-    const std::string& file, const std::string& parameter, double usual)>;
-// Returns another layer's image that an effect reads as an input.
-using ScreenTextures = std::function<filament::Texture*(
-    const std::string& file, const std::string& name)>;
 
 // One loaded effect: source, parameters, uniform layout, GPU objects, per-frame
 // state. `trouble` is the last error text, empty when none.
@@ -142,8 +136,9 @@ struct ScreenFx {
   std::shared_ptr<struct ComputeInstance> computeInst;
   // Optional plugin-provided live default parameter evaluator (VST-style
   // per-frame fallback overridden whenever host automation/keyframes exist).
-  std::function<bool(const std::string& name, double time, double& out)>
-      liveParam;
+  LiveParamFn liveParam;
+  // Latest 4-band audio FFT sidechain values fed to `liveParam`.
+  float liveFft[4] = {0.f, 0.f, 0.f, 0.f};
   // Image count: stage image + one per ISF pass target.
   int textureCount = 1;
   // `// --spill`: effect adds light beyond the layer's shape (rays, trails).
@@ -324,18 +319,33 @@ struct ScreenStack {
   struct PooledLayerSlot* outSlot = nullptr;
   // Passthrough copy for effects whose last pass draws into their own target.
   interop::Screen* copy = nullptr;
-  // Steps in order: 0 = next GPU effect, 'a' = AviUtl2 script,
-  // 'p' = After Effects plugin, 'v' = Vision/ONNX recognition effect,
-  // 'w' = external expression worker.
-  std::vector<char> steps;
-  // Document instance ID per step (empty when unprefixed) and its per-frame
-  // compositing & masking controls.
+  // Ordered VST-style plugin rack (GPU shaders + external runtimes in one
+  // polymorphic chain). Host code queries `caps()` and calls `process()`.
+  std::vector<std::shared_ptr<FxPlugin>> rack;
+  // Document instance ID per rack slot (empty when unprefixed) and its
+  // per-frame compositing & masking controls.
   std::vector<std::string> stepIds;
   std::vector<StepComposite> stepComposites;
-  std::vector<std::shared_ptr<struct AviutlRun>> aviutl;
-  std::vector<std::shared_ptr<struct AePluginRun>> aePlugins;
-  std::vector<std::shared_ptr<struct VisionFxRun>> visionFx;
-  std::vector<std::shared_ptr<struct WorkerFxRun>> workers;
+  bool hasExternalSteps() const {
+    for (const auto& p : rack)
+      if (p && !p->caps().gpuShader) return true;
+    return false;
+  }
+  bool needsDepth() const {
+    for (const auto& p : rack)
+      if (p && p->caps().needsDepth) return true;
+    return false;
+  }
+  bool needsMesh() const {
+    for (const auto& p : rack)
+      if (p && p->caps().needsMesh) return true;
+    return false;
+  }
+  bool allExternalCacheable() const {
+    for (const auto& p : rack)
+      if (p && !p->caps().gpuShader && !p->caps().cacheable) return false;
+    return true;
+  }
   void* device[3] = {nullptr, nullptr, nullptr};
   filament::Texture* seen = nullptr;
   // Audio input values at the current time. Empty/null = silent.

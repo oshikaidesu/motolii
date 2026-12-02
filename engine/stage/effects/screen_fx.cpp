@@ -553,11 +553,7 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
   }
   st.built.clear();
   st.fx.clear();
-  st.steps.clear();
-  st.aviutl.clear();
-  st.aePlugins.clear();
-  st.visionFx.clear();
-  st.workers.clear();
+  st.rack.clear();
   if (st.copy) interop::drop(s.engine, st.copy), st.copy = nullptr;
   // Return pooled per-layer textures to StageFxCache without destroying them,
   // avoiding GPU reallocations and descriptor-set invalidation across cuts.

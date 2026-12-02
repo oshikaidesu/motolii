@@ -57,11 +57,17 @@ std::string isf_file(const std::string& file);
 // yet. Meanwhile isf_file keeps returning the last successful conversion.
 std::string isf_trouble(const std::string& file);
 
-// Plugin-provided live parameter default evaluator for a given time in
-// seconds; returns true and writes `out` when the plugin computes a live
-// default for `name` (automatically overridden if the user automated it).
-using LiveParamFn =
-    std::function<bool(const std::string& name, double time, double& out)>;
+// Per-frame sidechain input passed to a plugin's live default parameter hook.
+struct LiveParamInput {
+  double time = 0.0;
+  const float* fft = nullptr;
+  size_t fftCount = 0;
+};
+// Plugin-provided live parameter default evaluator for a given frame; returns
+// true and writes `out` when the plugin computes a live default for `name`
+// (automatically overridden if the user automated/keyframed the parameter).
+using LiveParamFn = std::function<bool(const std::string& name,
+                                       const LiveParamInput& in, double& out)>;
 LiveParamFn isf_live_param(const std::string& file);
 
 // Metadata of an ISF (.fs) effect parsed from its JSON header without compiling

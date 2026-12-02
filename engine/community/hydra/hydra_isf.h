@@ -38,7 +38,7 @@ std::shared_ptr<HydraLive> hydra_live_open(const std::string& folder,
                                            const std::string& code,
                                            std::string& why);
 bool hydra_live_eval(HydraLive& live, const std::string& name, double time,
-                     double& out);
+                     const float* fft, size_t fftCount, double& out);
 
 }  // namespace motolii
 

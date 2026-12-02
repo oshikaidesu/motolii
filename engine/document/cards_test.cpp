@@ -32,6 +32,8 @@
 #include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"
 #include "document/evaluate/value_at.h"
+#include "stage/effects/fx_plugin.h"
+#include "stage/effects/screen_fx.h"
 #include "stage/layer_effects/fx_kind.h"
 #include "document/scripts/expressions.h"
 
@@ -748,18 +750,83 @@ TEST(Cards, LiveParamEvaluatesHydraClosureAtArbitraryTimeAndReportsTrouble) {
     const LiveParamFn live = isf_live_param(river.generic_string());
     ASSERT_TRUE(static_cast<bool>(live));
     double v0 = -99.0, vHalfPi = -99.0, v100 = -99.0, vStatic = 42.0;
-    EXPECT_TRUE(live("offset0", 0.0, v0));
+    EXPECT_TRUE(live("offset0", LiveParamInput{0.0, nullptr, 0}, v0));
     EXPECT_NEAR(v0, 0.0, 1e-5);
-    EXPECT_TRUE(live("offset0", 1.57079632679, vHalfPi));
+    EXPECT_TRUE(
+        live("offset0", LiveParamInput{1.57079632679, nullptr, 0}, vHalfPi));
     EXPECT_NEAR(vHalfPi, 3.0, 1e-4);
-    EXPECT_TRUE(live("offset0", 100.0, v100));
+    EXPECT_TRUE(live("offset0", LiveParamInput{100.0, nullptr, 0}, v100));
     EXPECT_NEAR(v100, std::sin(100.0) * 3.0, 1e-4);
     // Static parameters return false so host/default value stays untouched.
-    EXPECT_FALSE(live("frequency0", 1.5, vStatic));
+    EXPECT_FALSE(live("frequency0", LiveParamInput{1.5, nullptr, 0}, vStatic));
     EXPECT_DOUBLE_EQ(vStatic, 42.0);
+
+    // Audio-reactive Hydra closure (`a.fft[0..3]`) receives live FFT sidechain
+    // bands without any static baking or audio-specific shader codegen.
+    const std::filesystem::path audioRiver = dir / "audio_osc.hydra";
+    {
+      std::ofstream(audioRiver)
+          << "osc(10, 0.1, () => 1 + a.fft[0] * 2 + a.fft[1] * 4).out(o0)\n";
+    }
+    const LiveParamFn audioLive = isf_live_param(audioRiver.generic_string());
+    ASSERT_TRUE(static_cast<bool>(audioLive));
+    const float quiet[4] = {0.f, 0.f, 0.f, 0.f};
+    const float beat[4] = {0.5f, 0.25f, 0.f, 0.f};
+    double vQuiet = -1.0, vBeat = -1.0;
+    EXPECT_TRUE(audioLive("offset0", LiveParamInput{0.0, quiet, 4}, vQuiet));
+    EXPECT_NEAR(vQuiet, 1.0, 1e-5);
+    EXPECT_TRUE(audioLive("offset0", LiveParamInput{0.0, beat, 4}, vBeat));
+    EXPECT_NEAR(vBeat, 3.0, 1e-5);
   }
 
   std::filesystem::remove_all(dir, ec);
+}
+
+TEST(Cards, VstRackAggregatesPluginCapabilitiesUniformly) {
+  struct StubPlugin final : public FxPlugin {
+    std::string k, id;
+    FxCaps c;
+    StubPlugin(std::string k_, std::string id_, FxCaps c_)
+        : k(std::move(k_)), id(std::move(id_)), c(c_) {}
+    std::string key() const override { return k; }
+    std::string instanceId() const override { return id; }
+    FxCaps caps() const override { return c; }
+    void process(const FxProcessContext&) override {}
+  };
+
+  ScreenStack st;
+  EXPECT_FALSE(st.hasExternalSteps());
+  EXPECT_FALSE(st.needsDepth());
+  EXPECT_FALSE(st.needsMesh());
+  EXPECT_TRUE(st.allExternalCacheable());
+
+  FxCaps gpuCaps;
+  gpuCaps.gpuShader = true;
+  gpuCaps.cacheable = true;
+  st.rack.push_back(std::make_shared<StubPlugin>("glow.fs", "", gpuCaps));
+  EXPECT_FALSE(st.hasExternalSteps());
+  EXPECT_FALSE(st.needsDepth());
+  EXPECT_FALSE(st.needsMesh());
+  EXPECT_TRUE(st.allExternalCacheable());
+
+  FxCaps workerCaps;
+  workerCaps.needsDepth = true;
+  workerCaps.needsMesh = true;
+  workerCaps.opaqueGenerator = true;
+  workerCaps.cacheable = true;
+  st.rack.push_back(
+      std::make_shared<StubPlugin>("a1:fluid.tsl.js", "a1", workerCaps));
+  EXPECT_TRUE(st.hasExternalSteps());
+  EXPECT_TRUE(st.needsDepth());
+  EXPECT_TRUE(st.needsMesh());
+  EXPECT_TRUE(st.allExternalCacheable());
+
+  FxCaps visionCaps;
+  visionCaps.cacheable = false;
+  st.rack.push_back(
+      std::make_shared<StubPlugin>("b2:mask.vision", "b2", visionCaps));
+  EXPECT_TRUE(st.hasExternalSteps());
+  EXPECT_FALSE(st.allExternalCacheable());
 }
 
 }  // namespace

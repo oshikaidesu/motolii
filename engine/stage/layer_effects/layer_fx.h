@@ -27,8 +27,7 @@
 
 namespace motolii {
 
-// Rebuilds the effect chain from `files`. No-op if unchanged. Fills st.steps
-// (0 = GPU effect, 'a' = AviUtl2). Sets st.readsBehind and st.wide.
+// Rebuilds the VST-style effect rack from `files`. No-op if unchanged.
 void thing_effects(Stage& s, ScreenStack& st, const std::string& files);
 // Full-stage post/generator chain (Layer 0): delegates pure WGSL/ISF chains to
 // `screen_effects`, and handles worker (.tsl.js/.webgpu.js/.py), AviUtl2,
@@ -41,7 +40,7 @@ void thing_fx_textures(Stage& s, ScreenStack& st, filament::View* v,
                        bool needShot = true);
 // The layer's image after effects (or its own image if none).
 inline filament::Texture* thing_fx_seen(const ScreenStack& st) {
-  return st.steps.empty() ? st.shot : st.between[0];
+  return st.rack.empty() ? st.shot : st.between[0];
 }
 struct ThingFx;
 // Draws the layer alone, runs effects through alternating textures.

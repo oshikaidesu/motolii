@@ -243,7 +243,7 @@ void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
 
 void thing_fx_cover(Stage& s, ThingFx& e, int cells) {
   Texture* const fromTex =
-      e.st.steps.empty() ? e.st.shot : e.st.between[0];
+      e.st.rack.empty() ? e.st.shot : e.st.between[0];
   const Viewport vp = e.view->getViewport();
   if (!fromTex || !vp.width || !vp.height) return;
   const double every =

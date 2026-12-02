@@ -35,113 +35,283 @@ using filament::math::mat4f;
 namespace backend = filament::backend;
 namespace math = filament::math;
 
+namespace {
+
+inline void fnv_mix(uint64_t& h, const void* data, size_t n) {
+  const auto* p = static_cast<const uint8_t*>(data);
+  for (size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 1099511628211ull;
+}
+
+class GpuShaderPlugin final : public FxPlugin {
+ public:
+  GpuShaderPlugin(std::string entry, std::string id, ScreenFx* fx)
+      : key_(std::move(entry)), id_(std::move(id)), fx_(fx) {}
+  std::string key() const override { return key_; }
+  std::string instanceId() const override { return id_; }
+  ScreenFx* gpuFx() const override { return fx_; }
+  FxCaps caps() const override {
+    FxCaps c;
+    c.gpuShader = true;
+    c.cacheable = true;
+    if (fx_) {
+      c.needsDepth = fx_->depthMask != 0;
+      for (const std::string& nm : fx_->others) {
+        if (nm == "backdrop") {
+          c.readsBehind = true;
+          c.readsBackdropDirect = true;
+        } else if (nm == "endImage") {
+          c.readsBehind = true;
+          c.hasEndImage = true;
+        }
+      }
+    }
+    return c;
+  }
+  void refresh(Stage& s) override {
+    if (!fx_) return;
+    screen_fresh(s, *fx_);
+    screen_probe_fills_alpha(s, *fx_);
+  }
+  void process(const FxProcessContext& ctx) override {
+    if (!fx_) return;
+    fx_->othersNow.clear();
+    for (const std::string& nm : fx_->others) {
+      if (nm == "sdf" && !ctx.isStage)
+        fx_->othersNow.push_back(
+            edge_compute(ctx.stage, ctx.inputColor, ctx.width, ctx.height, 64));
+      else if (nm == "depth" && ctx.isStage)
+        fx_->othersNow.push_back(ctx.inputDepth);
+      else
+        fx_->othersNow.push_back(
+            ctx.textures ? ctx.textures(fx_->numbers_key(), nm) : nullptr);
+    }
+    screen_draw(ctx.stage, ctx.stack, *fx_, ctx.inputColor, ctx.outputTarget,
+                ctx.numbers, ctx.width, ctx.height);
+  }
+
+ private:
+  std::string key_, id_;
+  ScreenFx* fx_ = nullptr;
+};
+
+class WorkerPlugin final : public FxPlugin {
+ public:
+  WorkerPlugin(std::string entry, std::string id,
+               std::shared_ptr<WorkerFxRun> run)
+      : key_(std::move(entry)), id_(std::move(id)), run_(std::move(run)) {}
+  std::string key() const override { return key_; }
+  std::string instanceId() const override { return id_; }
+  FxCaps caps() const override {
+    FxCaps c;
+    if (run_) {
+      const bool outDepth = run_->desc.outputs_depth;
+      c.readsBehind = outDepth;
+      c.readsBackdropDirect = outDepth;
+      c.wide = outDepth;
+      c.needsDepth = run_->desc.needs_depth;
+      c.needsMesh = run_->desc.needs_mesh;
+      c.opaqueGenerator = !run_->desc.needs_input;
+      c.cacheable = !outDepth && !run_->desc.needs_input;
+    }
+    return c;
+  }
+  void mixCacheKey(Stage& s, const ScreenNumbers& numbers,
+                   uint64_t& hash) const override {
+    if (!run_) return;
+    fnv_mix(hash, &s.now, sizeof(s.now));
+    if (s.camera) {
+      const math::mat4 camModel = s.camera->getModelMatrix();
+      const math::mat4 camProj = s.camera->getProjectionMatrix();
+      fnv_mix(hash, &camModel, sizeof(camModel));
+      fnv_mix(hash, &camProj, sizeof(camProj));
+    }
+    fnv_mix(hash, &run_->stamp, sizeof(run_->stamp));
+    fnv_mix(hash, &run_->reload_gen, sizeof(run_->reload_gen));
+    const std::string wkey = run_->numbers_key();
+    for (const auto& p : run_->desc.params) {
+      const double v = numbers ? numbers(wkey, p.name, p.usual) : p.usual;
+      fnv_mix(hash, &v, sizeof(v));
+    }
+  }
+  void process(const FxProcessContext& ctx) override {
+    if (!run_) return;
+    WorkerMeshInput meshIn;
+    const WorkerMeshInput* meshPtr = nullptr;
+    if (run_->desc.needs_mesh && ctx.mesh && !ctx.mesh->pos.empty()) {
+      const Mesh& m = *ctx.mesh;
+      meshIn.pos = &m.pos;
+      meshIn.nrm = &m.nrm;
+      meshIn.uv = &m.uv;
+      meshIn.idx = &m.idx;
+      for (int c = 0; c < 4; ++c)
+        for (int r = 0; r < 4; ++r)
+          meshIn.model[c * 4 + r] = (float)ctx.meshModel[c][r];
+      uint64_t mh = 14695981039346656037ull;
+      const size_t np = m.pos.size(), ni = m.idx.size();
+      fnv_mix(mh, &np, sizeof(np));
+      fnv_mix(mh, &ni, sizeof(ni));
+      fnv_mix(mh, &m.pos.front(), sizeof(float3));
+      fnv_mix(mh, &m.pos[np / 2], sizeof(float3));
+      fnv_mix(mh, &m.pos.back(), sizeof(float3));
+      if (ni > 0) fnv_mix(mh, &m.idx.back(), sizeof(uint32_t));
+      meshIn.version = mh ? mh : 1ull;
+      meshPtr = &meshIn;
+    }
+    worker_fx_draw_step(ctx.stage, *run_, ctx.inputColor, ctx.outputTarget,
+                        ctx.numbers, ctx.width, ctx.height,
+                        run_->desc.needs_depth ? ctx.inputDepth : nullptr,
+                        meshPtr);
+  }
+
+ private:
+  std::string key_, id_;
+  std::shared_ptr<WorkerFxRun> run_;
+};
+
+class AviutlPlugin final : public FxPlugin {
+ public:
+  AviutlPlugin(std::string path, std::string id, std::shared_ptr<AviutlRun> run)
+      : path_(std::move(path)), id_(std::move(id)), run_(std::move(run)) {}
+  std::string key() const override { return path_; }
+  std::string instanceId() const override { return id_; }
+  const std::shared_ptr<AviutlRun>& run() const { return run_; }
+  FxCaps caps() const override {
+    FxCaps c;
+    if (run_) {
+      c.readsBehind = run_->behind;
+      c.readsBackdropDirect = run_->behind;
+      c.wide = run_->wide;
+    }
+    return c;
+  }
+  void process(const FxProcessContext& ctx) override {
+    if (!run_) return;
+    if (!ctx.isStage) {
+      std::copy(ctx.stack.box, ctx.stack.box + 4, run_->box);
+      std::copy(ctx.stack.thingSeen, ctx.stack.thingSeen + 4, run_->seen);
+    }
+    run_->ground = ctx.stack.ground;
+    run_->sounds = &ctx.stack.sounds;
+    aviutl_draw_step(ctx.stage, *run_, ctx.inputColor, ctx.outputTarget,
+                     ctx.numbers, ctx.width, ctx.height);
+  }
+
+ private:
+  std::string path_, id_;
+  std::shared_ptr<AviutlRun> run_;
+};
+
+class VisionPlugin final : public FxPlugin {
+ public:
+  VisionPlugin(std::string entry, std::string id,
+               std::shared_ptr<VisionFxRun> run)
+      : key_(std::move(entry)), id_(std::move(id)), run_(std::move(run)) {}
+  std::string key() const override { return key_; }
+  std::string instanceId() const override { return id_; }
+  FxCaps caps() const override { return {}; }
+  void process(const FxProcessContext& ctx) override {
+    if (!run_) return;
+    vision_fx_draw_step(ctx.stage, *run_, ctx.inputColor, ctx.outputTarget,
+                        ctx.numbers, ctx.width, ctx.height);
+  }
+
+ private:
+  std::string key_, id_;
+  std::shared_ptr<VisionFxRun> run_;
+};
+
+class AeFxPlugin final : public FxPlugin {
+ public:
+  AeFxPlugin(std::string entry, std::string id,
+             std::shared_ptr<AePluginRun> run)
+      : key_(std::move(entry)), id_(std::move(id)), run_(std::move(run)) {}
+  std::string key() const override { return key_; }
+  std::string instanceId() const override { return id_; }
+  FxCaps caps() const override { return {}; }
+  void process(const FxProcessContext& ctx) override {
+    if (!run_) return;
+    ae_plugin_draw_step(ctx.stage, *run_, ctx.inputColor, ctx.outputTarget,
+                        ctx.numbers, ctx.textures, ctx.width, ctx.height);
+  }
+
+ private:
+  std::string key_, id_;
+  std::shared_ptr<AePluginRun> run_;
+};
+
+}  // namespace
+
 void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
   if (st.files == files) return;
   st.files = files;
+  const auto prevRack = std::move(st.rack);
   st.fx.clear();
-  st.steps.clear();
+  st.rack.clear();
   st.stepIds.clear();
   st.stepComposites.clear();
   st.readsBehind = false, st.readsBackdropDirect = false,
   st.hasEndImage = false, st.wide = false;
-  std::vector<std::shared_ptr<AviutlRun>> scripts;
-  std::vector<std::shared_ptr<AePluginRun>> plugins;
-  std::vector<std::shared_ptr<VisionFxRun>> visions;
-  std::vector<std::shared_ptr<WorkerFxRun>> workers;
+
+  const auto find_prev = [&](const std::string& k) -> std::shared_ptr<FxPlugin> {
+    for (const auto& p : prevRack)
+      if (p && p->key() == k) return p;
+    return nullptr;
+  };
+  std::vector<std::shared_ptr<AviutlRun>> aviutlRuns;
+  const auto first_aviutl_lua = [&]() -> std::shared_ptr<lua_State> {
+    if (!aviutlRuns.empty()) return aviutlRuns.front()->ownedLua;
+    for (const auto& p : prevRack)
+      if (const auto* av = dynamic_cast<const AviutlPlugin*>(p.get()))
+        return av->run()->ownedLua;
+    return {};
+  };
+
   for (const std::string& entry : script_files(files)) {
     const FxKind kind = fx_kind(entry);
     if (kind == FxKind::None) continue;
-    // Each entry may carry a per-instance ID prefix ("a1b2c3:blur.wgsl"); the
-    // bare path is what the file-type gates and filesystem look-ups need, while
-    // screen_built keyes its cache on the whole entry to keep instances apart.
     const std::string id = fx_entry_id(entry);
     const std::string path = fx_entry_path(entry);
+    std::shared_ptr<FxPlugin> slot;
     if (kind == FxKind::Worker) {
-      const auto found = std::find_if(
-          st.workers.begin(), st.workers.end(),
-          [&](const auto& r) { return r->numbers_key() == entry; });
-      workers.push_back(found != st.workers.end() ? *found
-                                                  : worker_fx_open(s, entry));
-      st.steps.push_back('w');
-      st.stepIds.push_back(id);
-      if (worker_fx_describe(path).outputs_depth) {
-        st.readsBehind = true;
-        st.readsBackdropDirect = true;
-        st.wide = true;
-      }
-      continue;
-    }
-    if (kind == FxKind::Vision) {
-      const auto found = std::find_if(
-          st.visionFx.begin(), st.visionFx.end(),
-          [&](const auto& r) { return r->numbers_key() == entry; });
-      visions.push_back(found != st.visionFx.end() ? *found
-                                                   : vision_fx_open(s, entry));
-      st.steps.push_back('v');
-      st.stepIds.push_back(id);
-      continue;
-    }
-    if (kind == FxKind::AePlugin) {
-      const auto found = std::find_if(
-          st.aePlugins.begin(), st.aePlugins.end(),
-          [&](const auto& r) { return r->numbers_key() == entry; });
-      plugins.push_back(found != st.aePlugins.end() ? *found
-                                                    : ae_plugin_open(s, entry));
-      st.steps.push_back('p');
-      st.stepIds.push_back(id);
-      continue;
-    }
-    if (kind == FxKind::AviUtl) {
-      const auto found =
-          std::find_if(st.aviutl.begin(), st.aviutl.end(),
-                       [&](const auto& r) { return r->file == path; });
-      // All scripts of a layer share one Lua state. AviUtl2 runs an object's
-      // effects one after another in one Lua, so a global set by one script is
-      // read by the next. For example the CrEasy background blur reads the ox
-      // that CrEasy set.
-      const auto first = !scripts.empty()     ? scripts.front()
-                         : !st.aviutl.empty() ? st.aviutl.front()
-                                              : nullptr;
-      scripts.push_back(found != st.aviutl.end()
-                            ? *found
-                            : aviutl_open(s, path,
-                                          first ? first->ownedLua
-                                                : std::shared_ptr<lua_State>{})),
-          st.steps.push_back('a');
-      st.stepIds.push_back(id);
-      // A script that reads its frame needs what is behind the layer: the stage
-      // drawn without this layer's own sheet.
-      st.readsBehind |= scripts.back()->behind;
-      st.readsBackdropDirect |= scripts.back()->behind;
-      // A script that draws works on the whole stage, as AviUtl2 draws an
-      // object on its screen.
-      st.wide |= scripts.back()->wide;
-      continue;
-    }
-    if (!fx_is_gpu_shader(kind)) continue;
-    ScreenFx* built = screen_built(s, st, entry);
-    const bool ok = built->interop || (built->isCompute && built->computeProg);
-    if (ok) {
-      st.fx.push_back(built);
-      st.steps.push_back(0);
-      st.stepIds.push_back(id);
-    }
-    // Backdrop shaders and transitions (defaulting unassigned `endImage` to the
-    // live backdrop) need what lies behind this layer.
-    if (ok) {
-      for (const std::string& nm : built->others) {
-        if (nm == "backdrop") {
-          st.readsBehind = true;
-          st.readsBackdropDirect = true;
-        } else if (nm == "endImage") {
-          st.readsBehind = true;
-          st.hasEndImage = true;
-        }
+      slot = find_prev(entry);
+      if (!slot)
+        slot = std::make_shared<WorkerPlugin>(entry, id,
+                                              worker_fx_open(s, entry));
+    } else if (kind == FxKind::Vision) {
+      slot = find_prev(entry);
+      if (!slot)
+        slot = std::make_shared<VisionPlugin>(entry, id,
+                                              vision_fx_open(s, entry));
+    } else if (kind == FxKind::AePlugin) {
+      slot = find_prev(entry);
+      if (!slot)
+        slot = std::make_shared<AeFxPlugin>(entry, id,
+                                            ae_plugin_open(s, entry));
+    } else if (kind == FxKind::AviUtl) {
+      // All AviUtl2 scripts on a layer share one Lua state so globals set by
+      // one script are visible to the next.
+      slot = find_prev(path);
+      if (!slot)
+        slot = std::make_shared<AviutlPlugin>(
+            path, id, aviutl_open(s, path, first_aviutl_lua()));
+      if (const auto* av = dynamic_cast<const AviutlPlugin*>(slot.get()))
+        aviutlRuns.push_back(av->run());
+    } else if (fx_is_gpu_shader(kind)) {
+      ScreenFx* built = screen_built(s, st, entry);
+      if (built->interop || (built->isCompute && built->computeProg)) {
+        st.fx.push_back(built);
+        slot = std::make_shared<GpuShaderPlugin>(entry, id, built);
       }
     }
+    if (!slot) continue;
+    const FxCaps c = slot->caps();
+    st.readsBehind |= c.readsBehind;
+    st.readsBackdropDirect |= c.readsBackdropDirect;
+    st.hasEndImage |= c.hasEndImage;
+    st.wide |= c.wide;
+    st.rack.push_back(std::move(slot));
+    st.stepIds.push_back(id);
   }
-  // Returns the effect's name: for an @ file the part after '#', otherwise the
-  // file stem. Entries may carry an instance-ID prefix, so strip it first.
   const auto nameOf = [](const std::string& entry) {
     const std::string path = fx_entry_path(entry);
     const size_t hash = path.rfind('#');
@@ -149,22 +319,17 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
                ? aviutl_unword(path.substr(hash + 1))
                : std::filesystem::path(path).stem().generic_string();
   };
-  // The effect names in order. A script can ask for its neighbours with
-  // obj.getoption("script_name").
-  std::vector<std::string> names;
-  for (const std::string& entry : script_files(files))
-    if (entry != "none") names.push_back(nameOf(entry));
-  for (const auto& r : scripts)
-    r->chain = names,
-    r->at = (int)(std::find(names.begin(), names.end(), nameOf(r->file)) -
-                  names.begin());
-  st.aviutl = scripts;
-  st.aePlugins = plugins;
-  st.visionFx = visions;
-  st.workers = workers;
+  if (!aviutlRuns.empty()) {
+    std::vector<std::string> names;
+    for (const std::string& entry : script_files(files))
+      if (entry != "none") names.push_back(nameOf(entry));
+    for (const auto& r : aviutlRuns)
+      r->chain = names,
+      r->at = (int)(std::find(names.begin(), names.end(), nameOf(r->file)) -
+                    names.begin());
+  }
   st.allPointwiseTight =
-      !st.steps.empty() && st.aviutl.empty() && st.aePlugins.empty() &&
-      st.visionFx.empty() && st.workers.empty() && !st.readsBehind &&
+      !st.rack.empty() && !st.hasExternalSteps() && !st.readsBehind &&
       !st.wide &&
       std::all_of(st.fx.begin(), st.fx.end(), [](const ScreenFx* f) {
         return f && f->pointwise &&
@@ -176,13 +341,11 @@ void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
   const Viewport vp = v->getViewport();
   const uint32_t w = (uint32_t)std::max(1, vp.left + (int)vp.width),
                  h = (uint32_t)std::max(1, vp.bottom + (int)vp.height);
-  const bool needOut = !st.steps.empty();
+  const bool needOut = !st.rack.empty();
   const bool wantShot = needShot || !needOut;
   // Use 16-bit Float HDR textures for pure GPU effect stacks; keep BGRA8 for
-  // CPU plugin steps (AviUtl2, AE Plugins, Vision/ONNX, external workers) that
-  // read 4B/px back.
-  const bool wantHdr = st.aviutl.empty() && st.aePlugins.empty() &&
-                       st.visionFx.empty() && st.workers.empty();
+  // external runtime plugins that read 4B/px back.
+  const bool wantHdr = !st.hasExternalSteps();
   const bool shotOk =
       !wantShot || (st.shot && st.shotSlot && st.shotSlot->hdr == wantHdr &&
                     st.shot->getWidth() == w && st.shot->getHeight() == h);
@@ -224,20 +387,13 @@ void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
   }
 }
 
-namespace {
-inline void fnv_mix(uint64_t& h, const void* data, size_t n) {
-  const auto* p = static_cast<const uint8_t*>(data);
-  for (size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 1099511628211ull;
-}
-}  // namespace
-
 void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
                         const ScreenNumbers& numbers,
                         const ScreenTextures& textures, ThingFx* owner) {
   if (owner && owner->culled) return;
   screen_frame_begin(s);
   const bool useFlat =
-      owner && owner->flatBypass && owner->flatTex && !st.steps.empty();
+      owner && owner->flatBypass && owner->flatTex && !st.rack.empty();
   thing_fx_textures(s, st, v, !useFlat);
   const Viewport vp = v->getViewport();
   const uint32_t w = (uint32_t)std::max(1, vp.left + (int)vp.width),
@@ -254,88 +410,55 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     s.renderer->setClearOptions(clearWas);
   };
 
-  if (st.steps.empty()) {
+  if (st.rack.empty()) {
     renderLayer(st.target);
     st.seen = st.shot;
     if (owner) owner->cacheValid = false;
     return;
   }
 
-  // Refresh compiled GPU steps and sync empirical transparent-input alpha probes.
-  for (ScreenFx* fx : st.fx) {
-    if (!fx) continue;
-    screen_fresh(s, *fx);
-    screen_probe_fills_alpha(s, *fx);
-  }
+  for (const auto& plugin : st.rack)
+    if (plugin) plugin->refresh(s);
   st.allPointwiseTight =
-      st.aviutl.empty() && st.aePlugins.empty() && st.visionFx.empty() &&
-      st.workers.empty() && !st.readsBehind && !st.wide &&
+      !st.hasExternalSteps() && !st.readsBehind && !st.wide &&
       std::all_of(st.fx.begin(), st.fx.end(), [](const ScreenFx* f) {
         return f && f->pointwise &&
                (f->preservesZeroAlpha || f->preservesAlpha);
       });
 
-  // Skip re-rendering static unchanged layers whose cached output in
-  // `st.between[0]` still matches every transform, material, camera, and
-  // evaluated effect parameter (including generator workers when time & params
-  // are unchanged).
   const auto step_comp = [&](size_t stepIdx) -> const StepComposite* {
     return stepIdx < st.stepComposites.size() ? &st.stepComposites[stepIdx]
                                               : nullptr;
   };
-  const auto step_auto_self = [&](size_t stepIdx, char kind,
-                                  size_t subIdx) -> bool {
+  const auto step_auto_self = [&](size_t stepIdx,
+                                  const FxPlugin& plugin) -> bool {
     if (st.isAdjustmentLayer) return false;
     if (const StepComposite* comp = step_comp(stepIdx);
         comp && comp->bgOpacity > 1e-4f)
       return true;
-    return kind == 0 && subIdx < st.fx.size() && st.fx[subIdx] &&
-           st.fx[subIdx]->fillsAlpha;
+    const ScreenFx* fx = plugin.gpuFx();
+    return fx && fx->fillsAlpha;
   };
-  const bool step0OpaqueWorker = [&]() {
-    if (st.steps.empty() || st.steps[0] != 'w' || st.workers.empty() ||
-        !st.workers[0] || st.workers[0]->desc.needs_input)
+  const bool step0OpaqueGenerator = [&]() {
+    if (st.rack.empty() || !st.rack[0] || !st.rack[0]->caps().opaqueGenerator)
       return false;
     const StepComposite* comp = step_comp(0);
     if (comp && comp->opacity <= 1e-4f) return false;
-    const bool autoSelf = step_auto_self(0, 'w', 0);
+    const bool autoSelf = step_auto_self(0, *st.rack[0]);
     return !(comp ? comp->active(autoSelf) : autoSelf);
   }();
   uint64_t fullKey = 0;
-  const bool workersCacheable = std::all_of(
-      st.workers.begin(), st.workers.end(),
-      [](const std::shared_ptr<WorkerFxRun>& wr) {
-        return wr && !wr->desc.outputs_depth && !wr->desc.needs_input;
-      });
   const bool canCache =
-      owner && owner->cacheEligible && workersCacheable &&
-      (!owner->cacheNeedsGeneratorHead || step0OpaqueWorker) &&
-      st.visionFx.empty() && st.aviutl.empty() && st.aePlugins.empty() &&
+      owner && owner->cacheEligible && st.allExternalCacheable() &&
+      (!owner->cacheNeedsGeneratorHead || step0OpaqueGenerator) &&
       st.between[0] && st.between[0]->getWidth() == w &&
       st.between[0]->getHeight() == h;
   if (canCache) {
     fullKey = owner->cacheBaseKey;
     fnv_mix(fullKey, &w, sizeof(w));
     fnv_mix(fullKey, &h, sizeof(h));
-    if (!st.workers.empty()) {
-      fnv_mix(fullKey, &s.now, sizeof(s.now));
-      if (s.camera) {
-        const math::mat4 camModel = s.camera->getModelMatrix();
-        const math::mat4 camProj = s.camera->getProjectionMatrix();
-        fnv_mix(fullKey, &camModel, sizeof(camModel));
-        fnv_mix(fullKey, &camProj, sizeof(camProj));
-      }
-      for (const auto& wr : st.workers) {
-        if (!wr) continue;
-        fnv_mix(fullKey, &wr->stamp, sizeof(wr->stamp));
-        fnv_mix(fullKey, &wr->reload_gen, sizeof(wr->reload_gen));
-        const std::string wkey = wr->numbers_key();
-        for (const auto& p : wr->desc.params) {
-          const double v = numbers ? numbers(wkey, p.name, p.usual) : p.usual;
-          fnv_mix(fullKey, &v, sizeof(v));
-        }
-      }
-    }
+    for (const auto& plugin : st.rack)
+      if (plugin) plugin->mixCacheKey(s, numbers, fullKey);
     for (ScreenFx* fx : st.fx) {
       const auto stampTicks = fx->stamp.time_since_epoch().count();
       fnv_mix(fullKey, &stampTicks, sizeof(stampTicks));
@@ -351,9 +474,6 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
         fx->paramBufW = w;
         fx->paramBufH = h;
         fx->paramBufPass = 0;
-        // Skip unused `time`/`frame`/`clip_time` uniform slots while hashing
-        // without mutating `paramBuf`, so `screen_draw_fused`/`screen_draw`
-        // reuse the already-filled buffer directly on cache misses.
         if (fx->usesTime) {
           fnv_mix(fullKey, fx->paramBuf.data(), fx->bytes);
         } else {
@@ -395,11 +515,6 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     owner->cacheValid = false;
   }
 
-  // Build an ordered list of logical passes, skipping GPU steps whose
-  // zero-strength bypass condition (`--bypass:<param>`) holds this frame:
-  // - Contiguous pointwise GPU steps are fused into a single WGSL shader pass.
-  // - If step 0 is pointwise, linear->sRGB is folded into that pass.
-  // - If the final step is pointwise, sRGB->linear is folded into that pass.
   const auto is_bypassed = [&](const ScreenFx& fx) -> bool {
     if (fx.bypassField < 0 || (size_t)fx.bypassField >= fx.fields.size())
       return false;
@@ -411,54 +526,24 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     return val <= fx.bypassBelow;
   };
   struct ActiveStep {
-    char kind = 0;
-    size_t idx = 0;
+    FxPlugin* plugin = nullptr;
     size_t stepIdx = 0;
     bool compActive = false;
     bool autoSelf = false;
   };
   std::vector<ActiveStep> active;
-  active.reserve(st.steps.size());
-  {
-    size_t fi = 0, ai = 0, pi = 0, vi = 0, wi = 0;
-    for (size_t si = 0; si < st.steps.size(); ++si) {
-      const char stepKind = st.steps[si];
-      const StepComposite* comp = step_comp(si);
-      if (comp && comp->opacity <= 1e-4f) {
-        if (stepKind == 0) ++fi;
-        else if (stepKind == 'a') ++ai;
-        else if (stepKind == 'p') ++pi;
-        else if (stepKind == 'v') ++vi;
-        else if (stepKind == 'w') ++wi;
-        continue;
-      }
-      if (stepKind == 0) {
-        if (fi < st.fx.size()) {
-          const bool autoSelf = step_auto_self(si, 0, fi);
-          const bool compActive =
-              comp ? comp->active(autoSelf) : autoSelf;
-          if (compActive || !is_bypassed(*st.fx[fi]))
-            active.push_back({0, fi, si, compActive, autoSelf});
-        }
-        ++fi;
-      } else if (stepKind == 'a') {
-        const bool autoSelf = step_auto_self(si, 'a', ai);
-        const bool compActive = comp ? comp->active(autoSelf) : autoSelf;
-        active.push_back({'a', ai++, si, compActive, autoSelf});
-      } else if (stepKind == 'p') {
-        const bool autoSelf = step_auto_self(si, 'p', pi);
-        const bool compActive = comp ? comp->active(autoSelf) : autoSelf;
-        active.push_back({'p', pi++, si, compActive, autoSelf});
-      } else if (stepKind == 'v') {
-        const bool autoSelf = step_auto_self(si, 'v', vi);
-        const bool compActive = comp ? comp->active(autoSelf) : autoSelf;
-        active.push_back({'v', vi++, si, compActive, autoSelf});
-      } else if (stepKind == 'w') {
-        const bool autoSelf = step_auto_self(si, 'w', wi);
-        const bool compActive = comp ? comp->active(autoSelf) : autoSelf;
-        active.push_back({'w', wi++, si, compActive, autoSelf});
-      }
+  active.reserve(st.rack.size());
+  for (size_t si = 0; si < st.rack.size(); ++si) {
+    FxPlugin* plugin = st.rack[si].get();
+    if (!plugin) continue;
+    const StepComposite* comp = step_comp(si);
+    if (comp && comp->opacity <= 1e-4f) continue;
+    const bool autoSelf = step_auto_self(si, *plugin);
+    const bool compActive = comp ? comp->active(autoSelf) : autoSelf;
+    if (ScreenFx* fx = plugin->gpuFx()) {
+      if (!compActive && is_bypassed(*fx)) continue;
     }
+    active.push_back({plugin, si, compActive, autoSelf});
   }
   if (active.empty()) {
     if (useFlat) {
@@ -479,21 +564,10 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   }
 
   struct PlanStep {
-    enum Kind {
-      ToSrgb,
-      FlatBlit,
-      Fused,
-      Gpu,
-      Aviutl,
-      AePlugin,
-      Vision,
-      Worker,
-      ToLinear
-    } kind;
+    enum Kind { ToSrgb, FlatBlit, Fused, Plugin, ToLinear } kind;
     std::vector<ScreenFx*> fusedNodes;
-    size_t fxIdx = 0;
+    FxPlugin* plugin = nullptr;
     bool foldSrgb = false, foldLinear = false, foldFlat = false;
-    size_t subIdx = 0;
     size_t stepIdx = 0;
     bool compActive = false;
     bool autoSelf = false;
@@ -501,13 +575,14 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   std::vector<PlanStep> plan;
   bool srgbFolded = false, linearFolded = false;
   for (size_t i = 0; i < active.size();) {
-    if (active[i].kind == 0 && !active[i].compActive &&
-        st.fx[active[i].idx]->pointwise) {
+    if (ScreenFx* fx = active[i].plugin->gpuFx();
+        fx && !active[i].compActive && fx->pointwise) {
       std::vector<ScreenFx*> nodes;
       size_t j = i;
-      while (j < active.size() && active[j].kind == 0 &&
-             !active[j].compActive && st.fx[active[j].idx]->pointwise) {
-        nodes.push_back(st.fx[active[j].idx]);
+      while (j < active.size()) {
+        ScreenFx* nextFx = active[j].plugin->gpuFx();
+        if (!nextFx || active[j].compActive || !nextFx->pointwise) break;
+        nodes.push_back(nextFx);
         ++j;
       }
       const bool atStart = (i == 0);
@@ -515,66 +590,41 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       if (atStart || atEnd || nodes.size() >= 2) {
         if (atStart) srgbFolded = true;
         if (atEnd) linearFolded = true;
-        PlanStep ps{PlanStep::Fused, std::move(nodes),   0, atStart && !useFlat,
-                    atEnd,           atStart && useFlat, 0};
-        plan.push_back(std::move(ps));
+        plan.push_back({PlanStep::Fused, std::move(nodes), nullptr,
+                        atStart && !useFlat, atEnd, atStart && useFlat, 0,
+                        false, false});
       } else {
         for (size_t k = i; k < j; ++k)
-          plan.push_back({PlanStep::Gpu, {}, active[k].idx, false, false, false,
-                          0, active[k].stepIdx, false, false});
+          plan.push_back({PlanStep::Plugin, {}, active[k].plugin, false, false,
+                          false, active[k].stepIdx, false, false});
       }
       i = j;
       continue;
     }
-    if (active[i].kind == 0)
-      plan.push_back({PlanStep::Gpu, {}, active[i].idx, false, false, false, 0,
-                      active[i].stepIdx, active[i].compActive,
-                      active[i].autoSelf});
-    else if (active[i].kind == 'a')
-      plan.push_back({PlanStep::Aviutl, {}, 0, false, false, false,
-                      active[i].idx, active[i].stepIdx, active[i].compActive,
-                      active[i].autoSelf});
-    else if (active[i].kind == 'p')
-      plan.push_back({PlanStep::AePlugin, {}, 0, false, false, false,
-                      active[i].idx, active[i].stepIdx, active[i].compActive,
-                      active[i].autoSelf});
-    else if (active[i].kind == 'v')
-      plan.push_back({PlanStep::Vision, {}, 0, false, false, false,
-                      active[i].idx, active[i].stepIdx, active[i].compActive,
-                      active[i].autoSelf});
-    else if (active[i].kind == 'w')
-      plan.push_back({PlanStep::Worker, {}, 0, false, false, false,
-                      active[i].idx, active[i].stepIdx, active[i].compActive,
-                      active[i].autoSelf});
+    plan.push_back({PlanStep::Plugin, {}, active[i].plugin, false, false, false,
+                    active[i].stepIdx, active[i].compActive,
+                    active[i].autoSelf});
     ++i;
   }
   const bool headIsOpaqueGenerator =
-      !active.empty() && active[0].kind == 'w' && !active[0].compActive &&
-      active[0].idx < st.workers.size() && st.workers[active[0].idx] &&
-      !st.workers[active[0].idx]->desc.needs_input;
+      !active.empty() && !active[0].compActive &&
+      active[0].plugin->caps().opaqueGenerator;
   if (!srgbFolded && !headIsOpaqueGenerator)
     plan.insert(plan.begin(),
                 {useFlat ? PlanStep::FlatBlit : PlanStep::ToSrgb});
   if (!linearFolded) plan.push_back({PlanStep::ToLinear});
 
   if (!useFlat && !headIsOpaqueGenerator) renderLayer(st.target);
-  const bool wantHdr = st.aviutl.empty() && st.aePlugins.empty() &&
-                       st.visionFx.empty() && st.workers.empty();
+  const bool wantHdr = !st.hasExternalSteps();
   PooledLayerSlot* scratchSlot =
       plan.size() > 1 ? screen_pool_acquire_layer(s, w, h, false, wantHdr)
                       : nullptr;
-  // Convert the linear backdrop behind this layer into sRGB once per frame
-  // whenever an active transition may read it as its default `endImage`.
   PooledLayerSlot* backdropSlot = nullptr;
   st.backdropSrgb = nullptr;
   if (st.backdropTex) {
     const bool needsEndBackdrop = std::any_of(
-        active.begin(), active.end(), [&](const ActiveStep& a) {
-          if (a.kind != 0 || a.idx >= st.fx.size()) return false;
-          const ScreenFx* fx = st.fx[a.idx];
-          return fx && std::find(fx->others.begin(), fx->others.end(),
-                                 "endImage") != fx->others.end();
-        });
+        active.begin(), active.end(),
+        [](const ActiveStep& a) { return a.plugin->caps().hasEndImage; });
     if (needsEndBackdrop) {
       backdropSlot = screen_pool_acquire_layer(s, w, h, false, wantHdr);
       if (backdropSlot) {
@@ -591,8 +641,6 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
 
   Texture* cur =
       headIsOpaqueGenerator ? nullptr : (useFlat ? owner->flatTex : st.shot);
-  // Choose the first output target by parity so the final pass always lands
-  // directly in `st.between[0]` (the layer's single owned output texture).
   const size_t total = plan.size();
   if (!st.between[0] || !st.betweenTarget[0] || (total > 1 && !scratchSlot)) {
     st.backdropSrgb = nullptr;
@@ -600,6 +648,10 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     if (scratchSlot) screen_pool_release_layer(s, scratchSlot);
     return;
   }
+  Texture* layerDepth = (!useFlat && !headIsOpaqueGenerator && st.shotSlot &&
+                         st.shotSlot->withDepth)
+                            ? screen_pool_depth(s, w, h)
+                            : s.behindDepth;
   for (size_t k = 0; k < total; ++k) {
     const bool toOut = ((total - k) % 2) == 1;
     RenderTarget* destRt =
@@ -623,9 +675,6 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
                                step.foldLinear, cur, destRt, numbers, w, h,
                                false, step.foldFlat ? owner->flatRect : nullptr,
                                step.foldFlat ? owner->flatWash : nullptr)) {
-          // Rare fallback if Dawn rejects the fused shader: run nodes cleanly
-          // through ping-pong scratch and land in `destRt` without ever binding
-          // `fCur` as both source texture and render target.
           PooledLayerSlot* tmp =
               screen_pool_acquire_layer(s, w, h, false, wantHdr);
           Texture* fCur = cur;
@@ -667,77 +716,16 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
         }
         break;
       }
-      case PlanStep::Gpu:
-      case PlanStep::Aviutl:
-      case PlanStep::AePlugin:
-      case PlanStep::Vision:
-      case PlanStep::Worker: {
+      case PlanStep::Plugin: {
         PooledLayerSlot* compSlot =
             step.compActive
                 ? screen_pool_acquire_layer(s, w, h, false, wantHdr)
                 : nullptr;
         RenderTarget* stepDest = compSlot ? compSlot->colorTarget : destRt;
-        if (step.kind == PlanStep::Gpu) {
-          ScreenFx& one = *st.fx[step.fxIdx];
-          one.othersNow.clear();
-          for (const std::string& nm : one.others) {
-            if (nm == "sdf")
-              one.othersNow.push_back(edge_compute(s, cur, w, h, 64));
-            else
-              one.othersNow.push_back(
-                  textures ? textures(one.numbers_key(), nm) : nullptr);
-          }
-          screen_draw(s, st, one, cur, stepDest, numbers, w, h);
-        } else if (step.kind == PlanStep::Aviutl) {
-          auto& run = st.aviutl[step.subIdx];
-          std::copy(st.box, st.box + 4, run->box);
-          std::copy(st.thingSeen, st.thingSeen + 4, run->seen);
-          run->ground = st.ground;
-          run->sounds = &st.sounds;
-          aviutl_draw_step(s, *run, cur, stepDest, numbers, w, h);
-        } else if (step.kind == PlanStep::AePlugin) {
-          ae_plugin_draw_step(s, *st.aePlugins[step.subIdx], cur, stepDest,
-                              numbers, textures, w, h);
-        } else if (step.kind == PlanStep::Vision) {
-          vision_fx_draw_step(s, *st.visionFx[step.subIdx], cur, stepDest,
-                              numbers, w, h);
-        } else {
-          auto& wr = *st.workers[step.subIdx];
-          Texture* depthIn = nullptr;
-          if (wr.desc.needs_depth) {
-            if (!useFlat && !headIsOpaqueGenerator && st.shotSlot &&
-                st.shotSlot->withDepth) {
-              depthIn = screen_pool_depth(s, w, h);
-            } else {
-              depthIn = s.behindDepth;
-            }
-          }
-          WorkerMeshInput meshIn;
-          const WorkerMeshInput* meshPtr = nullptr;
-          if (wr.desc.needs_mesh && owner && owner->workerMesh &&
-              !owner->workerMesh->pos.empty()) {
-            const Mesh& m = *owner->workerMesh;
-            meshIn.pos = &m.pos;
-            meshIn.nrm = &m.nrm;
-            meshIn.uv = &m.uv;
-            meshIn.idx = &m.idx;
-            for (int c = 0; c < 4; ++c)
-              for (int r = 0; r < 4; ++r)
-                meshIn.model[c * 4 + r] = (float)owner->workerMeshModel[c][r];
-            uint64_t mh = 14695981039346656037ull;
-            const size_t np = m.pos.size(), ni = m.idx.size();
-            fnv_mix(mh, &np, sizeof(np));
-            fnv_mix(mh, &ni, sizeof(ni));
-            fnv_mix(mh, &m.pos.front(), sizeof(float3));
-            fnv_mix(mh, &m.pos[np / 2], sizeof(float3));
-            fnv_mix(mh, &m.pos.back(), sizeof(float3));
-            if (ni > 0) fnv_mix(mh, &m.idx.back(), sizeof(uint32_t));
-            meshIn.version = mh ? mh : 1ull;
-            meshPtr = &meshIn;
-          }
-          worker_fx_draw_step(s, wr, cur, stepDest, numbers, w, h, depthIn,
-                              meshPtr);
-        }
+        step.plugin->process(FxProcessContext{
+            s, st, cur, layerDepth, stepDest, w, h, numbers, textures,
+            owner ? owner->workerMesh : nullptr,
+            owner ? owner->workerMeshModel : math::mat4{}, false});
         if (compSlot) {
           static const StepComposite kDefaultComp;
           const StepComposite* c = step_comp(step.stepIdx);
@@ -893,7 +881,7 @@ void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
   s.drawTarget = nullptr;
   s.view->setRenderTarget(nullptr);
   thing_effects(s, st, files);
-  if (st.steps.empty()) return;
+  if (st.rack.empty()) return;
   if (!st.shot) {
     st.shot = screen_texture(s);
     st.depth = Texture::Builder()
@@ -920,16 +908,10 @@ void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
   s.drawTarget = st.shot;
   s.over = [&s, &st, numbers, textures] {
     screen_frame_begin(s);
-    for (ScreenFx* fx : st.fx) screen_fresh(s, *fx);
+    for (const auto& plugin : st.rack)
+      if (plugin) plugin->refresh(s);
     const uint32_t w = (uint32_t)s.w, h = (uint32_t)s.h;
-    const bool needsDepth =
-        std::any_of(st.fx.begin(), st.fx.end(),
-                    [](const ScreenFx* fx) { return fx && fx->depthMask != 0; }) ||
-        std::any_of(st.workers.begin(), st.workers.end(),
-                    [](const std::shared_ptr<WorkerFxRun>& wr) {
-                      return wr && wr->desc.needs_depth;
-                    });
-    if (needsDepth && st.depth) {
+    if (st.needsDepth() && st.depth) {
       if (!st.depthView) {
         st.depthColor = Texture::Builder()
                             .width(w)
@@ -955,43 +937,16 @@ void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
       s.renderer->render(st.depthView);
     }
     Texture* cur = st.shot;
-    size_t iFx = 0, iAv = 0, iAe = 0, iVi = 0, iWk = 0;
-    for (size_t idx = 0; idx < st.steps.size(); ++idx) {
-      const char kind = st.steps[idx];
-      const bool last = idx + 1 == st.steps.size();
+    for (size_t idx = 0; idx < st.rack.size(); ++idx) {
+      FxPlugin* plugin = st.rack[idx].get();
+      if (!plugin) continue;
+      const bool last = idx + 1 == st.rack.size();
       const int slot = cur == st.between[0] ? 1 : 0;
-      if (kind == 0) {
-        ScreenFx& one = *st.fx[iFx++];
-        one.othersNow.clear();
-        for (const std::string& nm : one.others) {
-          if (nm == "depth")
-            one.othersNow.push_back(st.depth);
-          else
-            one.othersNow.push_back(
-                textures ? textures(one.numbers_key(), nm) : nullptr);
-        }
-        screen_draw(s, st, one, cur, last ? s.out : st.betweenTarget[slot],
-                    numbers, w, h);
-        cur = last ? nullptr : st.between[slot];
-        continue;
-      }
       RenderTarget* destRt = last ? s.out : st.betweenTarget[slot];
       Texture* destTex = last ? nullptr : st.between[slot];
-      if (kind == 'w') {
-        auto& wr = *st.workers[iWk++];
-        worker_fx_draw_step(s, wr, cur, destRt, numbers, w, h,
-                            wr.desc.needs_depth ? st.depth : nullptr, nullptr);
-      } else if (kind == 'a') {
-        auto& run = *st.aviutl[iAv++];
-        run.ground = st.ground;
-        run.sounds = &st.sounds;
-        aviutl_draw_step(s, run, cur, destRt, numbers, w, h);
-      } else if (kind == 'v') {
-        vision_fx_draw_step(s, *st.visionFx[iVi++], cur, destRt, numbers, w, h);
-      } else if (kind == 'p') {
-        ae_plugin_draw_step(s, *st.aePlugins[iAe++], cur, destRt, numbers,
-                            textures, w, h);
-      }
+      plugin->process(FxProcessContext{
+          s, st, cur, st.depth, destRt, w, h, numbers, textures, nullptr,
+          math::mat4{}, true});
       cur = destTex;
     }
   };
